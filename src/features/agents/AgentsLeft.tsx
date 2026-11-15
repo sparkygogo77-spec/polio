@@ -1,0 +1,339 @@
+"use client";
+/**
+ * LEFTDOCK (J, 2026-11-15; Pleo/handovers/open/dockleft/j-words.md): THE COORDINATOR PANEL ON THE LEFT OF THE BOARD.
+ *
+ *   · the green flag key at the far right of the board's tool row is the Agents button: it stands for the first
+ *     live coordinator, in its green. Every other live coordinator is a tab in its own colour (blue, yellow, red)
+ *     that slides out from under the key's right edge and tucks back under it;
+ *   · a press opens that coordinator's panel on the LEFT, in the place of the site panel; the board is sized down
+ *     to the right of it, whole, and nothing covers it. The same press again gives the site panel back;
+ *   · the panel is the Manager's framed column for that coordinator (`AgentsManager` docked), with the ring small
+ *     at the top right over the board;
+ *   · the helper is an outline on the key (green answering, red not; "last heard from" in its tooltip), and one
+ *     press in the panel starts it (`polio-helper://start`);
+ *   · J drags the panel's right edge to size it; the width is kept in this browser and the board refits.
+ *
+ * There is no dock on the right, no Agents button in the top bar and no red question ball any more. The helper's
+ * own page (the site bridge, `bridge.ts`, and Ask agents' Plan it / Start) still loads while the panel shows: out
+ * of sight, and shown at the top of the panel only while a part's Ask agents is open.
+ */
+import * as React from "react";
+import { createPortal } from "react-dom";
+import { Bot, Code2, ExternalLink, Lightbulb, Maximize2, Pencil, Play, RefreshCw, Server, ShieldCheck, X } from "lucide-react";
+import { cn } from "@/core/lib/cn";
+import { moltenKeyClass, moltenSeed } from "@/core/ui/molten";
+import { Tooltip } from "@/core/ui/tooltip";
+import { play } from "@/core/audio/engine";
+import { useStudio } from "@/features/studio/board/store";
+import { siteSystem } from "@/features/studio/system/api";
+import { FlagCheck } from "@/features/studio/DrawQueue";
+import { SideEdge } from "@/features/studio/page/side";
+import { startAsked } from "@/features/builds/start";
+import { ACTION_WORDS, DOCK_URL, HELPER_ORIGIN, PART_ACTIONS, START_LINK, checkContext, contextFor, installLine, uninstallLine, type AgentsContext, type PartAction, type PartLike, type SystemLike } from "./context";
+import { closeAction, closeAsk, openDock, openManager, pressCoordinator, reachHelper, useAgents } from "./store";
+import { AgentsManager } from "./AgentsManager";
+import { listen } from "./bridge";
+import { dockShown, startLive, useLive, usePrivate } from "./feed";
+import { HELPER_COLOUR, helperWords } from "./lanes";
+import { columnsOf, coordLabel, paneCount, type Column } from "./manager";
+import { veilFeed } from "./lanes";
+import { badgeOf } from "./privacy";
+
+export const ACTION_ICONS: Record<PartAction, typeof Bot> = { change: Pencil, features: Lightbulb, security: ShieldCheck, backend: Server, explain: Code2 };
+
+/** The context for a part (or the picked one), read from the board as it is now. */
+export function readContext(action: PartAction | null, partId: string | null): AgentsContext {
+  const s = useStudio.getState();
+  const id = partId ?? s.selection.find((x) => s.nodes.some((n) => n.id === x)) ?? null;
+  const node = id ? s.nodes.find((n) => n.id === id) ?? null : null;
+  const page = s.pages.find((p) => p.id === (node?.pageId ?? s.activePageId)) ?? null;
+  return contextFor(action, node as unknown as PartLike | null, page, s.frameWidth, siteSystem() as unknown as SystemLike | null);
+}
+
+/* What was handed to the frame, for the tests and for a look in the console. */
+const sent: AgentsContext[] = [];
+if (typeof window !== "undefined") { const w = window as unknown as { __agents?: Record<string, unknown> }; w.__agents = { ...(w.__agents ?? {}), sent }; }
+
+function hand(frame: HTMLIFrameElement | null, ctx: AgentsContext) {
+  if (!frame?.contentWindow) return;
+  const why = checkContext(ctx);
+  if (why.length) { console.warn("Agents: context not sent:", why.join("; ")); return; }
+  sent.push(ctx);
+  // The helper's origin, never "*": a frame that navigated elsewhere gets nothing.
+  frame.contentWindow.postMessage(ctx, HELPER_ORIGIN);
+}
+
+/** "12 s ago", ticking while it shows. */
+function useNow(ms = 1000): number {
+  const [now, setNow] = React.useState(() => Date.now());
+  React.useEffect(() => { const t = setInterval(() => setNow(Date.now()), ms); return () => clearInterval(t); }, [ms]);
+  return now;
+}
+export const heardWords = (at: number | null, now: number) => {
+  if (!at) return "never heard from in this browser";
+  const s = Math.max(0, Math.round((now - at) / 1000));
+  return `last heard from ${s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min` : s < 86400 ? `${Math.floor(s / 3600)} h` : `${Math.floor(s / 86400)} d`} ago`;
+};
+
+/** The live coordinators, oldest first, each with its colour: the green key is the first, the tabs the rest. */
+export function useCoordinators(): Column[] {
+  const read = useLive((s) => s.lanes.feed);
+  const priv = usePrivate((s) => s.on);
+  return React.useMemo(() => columnsOf(read ? veilFeed(read, priv, badgeOf) : null), [read, priv]);
+}
+
+/* ------------------------------------------------------------ the key and its tabs */
+
+/** The helper's outline on a coordinator's button: green answering, red not, grey while it is asked. */
+const outlineOf = (state: keyof typeof HELPER_COLOUR) => (state === "paired" || state === "answering" ? "#3dffae" : state === "off" ? "#ff4d4d" : HELPER_COLOUR.checking);
+
+/**
+ * The Agents key: the green flag key (J: "the icons will be changed or maybe kept the same": kept, line 14), for the
+ * first coordinator. Red is the questions waiting on J in that coordinator's column, green its finished chats.
+ */
+export function AgentsKey() {
+  const cols = useCoordinators();
+  const open = useAgents((s) => s.open && !s.manager);
+  const left = useAgents((s) => s.left);
+  const helper = useLive((s) => s.helper);
+  const feed = useLive((s) => s.lanes.feed);
+  const now = useNow(30_000);
+  React.useEffect(() => { startLive(); }, []);
+  const first = cols[0] ?? null;
+  const rest = cols.slice(1);
+  const shownId = open ? (left && cols.some((c) => c.id === left) ? left : first?.id ?? "") : null;
+  const waiting = first && feed ? paneCount(feed, first) : 0;
+  const finished = first?.foot.length ?? 0;
+  const ring = outlineOf(helper.state);
+  const heard = helper.state === "off" || helper.state === "checking" ? heardWords(helper.lastHeard, now) : "answering now";
+  const who = first ? coordLabel(first) : "the coordinator";
+  const told = `Agents · ${who}${waiting ? ` · ${waiting} ${waiting === 1 ? "question waits" : "questions wait"} on you` : ""}. ${helperWords(helper.state, helper.paired)}, ${heard}. ${shownId === (first?.id ?? "") && open ? "Press to give the site panel back." : "Press to open its panel on the left."}`;
+  return (
+    <span data-agents-keys={cols.length} data-agents-tabs={rest.length} className="relative ml-1 inline-flex shrink-0 items-center pr-1">
+      <Tooltip content={told}>
+        <button
+          type="button"
+          data-agents-key=""
+          data-agents-button=""
+          data-agents-helper-mark={helper.state}
+          data-coord={first?.id ?? ""}
+          aria-pressed={open && shownId === (first?.id ?? "")}
+          aria-label={told}
+          onClick={() => { play("confirm"); pressCoordinator(first?.id ?? ""); }}
+          className={cn(moltenKeyClass("verdant"), "process-key tactile relative z-10 flex h-7 shrink-0 select-none items-center gap-2 rounded-md pl-2 pr-2.5 text-small font-medium outline-none")}
+          style={{ ...(moltenSeed("finish") as React.CSSProperties), boxShadow: `0 0 0 2px ${ring}${open && shownId === (first?.id ?? "") ? `, 0 0 14px ${ring}` : ""}` }}
+        >
+          <span data-molten="" />
+          <FlagCheck className="size-4" />
+          <span className="num flex items-baseline gap-1.5 text-[13px] leading-none tabular-nums">
+            <span data-agents-waiting={waiting} style={{ color: "#ff5a52" }}>{waiting}</span>
+            <span style={{ color: "#5dff9a" }}>{finished}</span>
+          </span>
+        </button>
+      </Tooltip>
+      {/* Picture 4: the other coordinators' tabs come out from under the key's right edge, each peeking 16 px in its
+          colour; a hover slides one further out, and the one whose panel shows stands out and glows. */}
+      {rest.map((c, i) => {
+        const on = open && shownId === c.id;
+        return (
+          <Tooltip key={c.id} content={`${coordLabel(c)}${feed && paneCount(feed, c) ? ` · ${paneCount(feed, c)} waiting on you` : ""}. ${on ? "Press to give the site panel back." : "Press to open its panel on the left."}`}>
+            <button type="button" data-agents-tab-coord={c.id} data-colour={c.colours.outer} aria-pressed={on} aria-label={`${coordLabel(c)}: its panel on the left`}
+              onClick={() => { play("select"); pressCoordinator(c.id); }}
+              className="tactile relative flex h-6 shrink-0 items-center justify-end rounded-r-md pr-1 text-[9px] font-black transition-transform duration-200 ease-out hover:translate-x-1 focus-visible:translate-x-1"
+              style={{ width: 28, marginLeft: -12, zIndex: 9 - i, transform: on ? "translateX(5px)" : undefined, background: `linear-gradient(90deg, ${c.colours.fill}, ${c.colours.outer} 55%)`, border: `1px solid ${c.colours.inner}`, borderLeft: "none", color: "#04121c", boxShadow: on ? `0 0 0 1.5px ${ring}, 0 0 12px ${c.colours.outer}` : `0 0 0 1px ${ring}99` }}>
+              <span aria-hidden className="leading-none">{c.n % 100}</span>
+            </button>
+          </Tooltip>
+        );
+      })}
+    </span>
+  );
+}
+
+/* ------------------------------------------------------------ the panel on the left */
+
+export const LEFT_MIN = 320;
+export const LEFT_DEFAULT = 460;
+export const LEFT_KEY = "polio.agents.leftWidth";
+/* The board keeps at least 40% of the window: it is never sized away. */
+export const leftMax = () => Math.max(LEFT_MIN, Math.round((typeof window === "undefined" ? 1440 : window.innerWidth) * 0.6));
+export const clampLeft = (w: number) => Math.round(Math.min(leftMax(), Math.max(LEFT_MIN, w)));
+
+function useLeftWidth(): [number, (w: number) => void] {
+  const [w, setW] = React.useState(LEFT_DEFAULT);
+  React.useEffect(() => {
+    try { const kept = Number(localStorage.getItem(LEFT_KEY)); if (Number.isFinite(kept) && kept > 0) setW(clampLeft(kept)); } catch { /* the default stands */ }
+    const fit = () => setW((was) => clampLeft(was));
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, []);
+  const set = React.useCallback((next: number) => {
+    const v = clampLeft(next);
+    setW(v);
+    try { localStorage.setItem(LEFT_KEY, String(v)); } catch { /* kept for this visit only */ }
+  }, []);
+  return [w, set];
+}
+
+/** The commit this Builder was built from, for the install line (null until known). */
+function useBuiltCommit(): string | null {
+  const [commit, setCommit] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    let on = true;
+    fetch("/api/version", { cache: "no-store" }).then((r) => r.json()).then((v: { commit?: unknown }) => { if (on && typeof v.commit === "string") setCommit(v.commit); }).catch(() => {});
+    return () => { on = false; };
+  }, []);
+  return commit;
+}
+
+/** The helper is not answering: one press starts it; how to set it up folds under. */
+function StartHelper() {
+  const helper = useLive((s) => s.helper);
+  const checking = useAgents((s) => s.reach === "checking");
+  const now = useNow();
+  const commit = useBuiltCommit();
+  const install = installLine(commit);
+  return (
+    <div data-agents-setup="" className="flex flex-col gap-1.5 px-3 py-2 text-[11.5px]" style={{ borderBottom: "1px solid rgba(255,120,120,.35)", background: "rgba(60,8,14,.55)", color: "#ffd9d9" }}>
+      <span className="flex flex-wrap items-center gap-2">
+        <span aria-hidden className="inline-block size-2 shrink-0 rounded-full" style={{ background: HELPER_COLOUR.off }} />
+        <span className="font-semibold">Helper not answering</span>
+        <span data-agents-helper-heard="" className="opacity-80">· {heardWords(helper.lastHeard, now)}</span>
+        <a data-agents-start="" href={START_LINK} className="ml-auto inline-flex h-6 items-center gap-1 rounded-md px-2 font-bold" style={{ background: "#fff", color: "#04121c" }}><Play className="size-3" /> Start the helper</a>
+        <button type="button" data-agents-retry="" disabled={checking} className="inline-flex h-6 items-center gap-1 rounded-md px-1.5" style={{ border: "1px solid rgba(255,255,255,.3)" }} onClick={() => void reachHelper()}><RefreshCw className="size-3" />{checking ? "Looking…" : "Again"}</button>
+      </span>
+      <details data-agents-setup-steps="">
+        <summary className="cursor-pointer opacity-80">Set up the helper</summary>
+        <ol className="mt-1 list-decimal space-y-1 pl-5 opacity-90">
+          <li>Install Polio Helper once: paste this line into PowerShell. It doesn&apos;t start with Windows.
+            <code data-agents-install-line="" data-pinned={install.pinned ? "1" : "0"} className="mt-1 block select-all break-all rounded bg-black/60 p-1.5 font-mono text-[10px]">{install.line}</code></li>
+          <li>Press Start the helper. The first time, Windows asks to open Polio Helper.</li>
+          <li>When Chrome asks to connect to devices on your local network, press Allow.</li>
+        </ol>
+        <p className="mt-1 opacity-80">To remove it, paste this line:</p>
+        <code data-agents-uninstall-line="" className="mt-1 block select-all break-all rounded bg-black/60 p-1.5 font-mono text-[10px]">{uninstallLine(commit)}</code>
+        <a data-agents-fallback="" href={DOCK_URL} target="_blank" rel="noopener" className="mt-1 inline-flex items-center gap-1 underline-offset-2 hover:underline"><ExternalLink className="size-3" /> The helper&apos;s page in its own tab</a>
+      </details>
+    </div>
+  );
+}
+
+/**
+ * The helper's own page. Loaded while the panel shows, so the site bridge hears it; out of sight unless a part's
+ * Ask agents is open, when it stands at the top of the panel with the part's chips handed to it.
+ */
+function HelperFrame() {
+  const { action, partId, reach, seq, compare } = useAgents();
+  const frame = React.useRef<HTMLIFrameElement>(null);
+  const [loaded, setLoaded] = React.useState(false);
+  const picked = useStudio((s) => s.selection.join(","));
+  React.useEffect(() => { if (loaded) hand(frame.current, readContext(action, partId)); }, [loaded, action, partId, picked, seq]);
+  React.useEffect(() => (loaded && frame.current ? listen(frame.current) : undefined), [loaded]);
+  const live = useLive((s) => s.helper.state);
+  React.useEffect(() => {
+    if (live === "checking") return;
+    const want = live === "off" ? "down" : "up";
+    if (reach !== "checking" && reach !== want) useAgents.setState({ reach: want });
+  }, [live, reach]);
+  const shown = !!action && reach === "up";
+  return (
+    <div data-agents-ask-frame={shown ? "shown" : "hidden"} className={shown ? "flex h-[46%] min-h-[220px] shrink-0 flex-col" : "pointer-events-none absolute h-px w-px overflow-hidden opacity-0"} aria-hidden={!shown}>
+      {shown ? (
+        <header className="flex h-7 shrink-0 items-center justify-between px-2 text-[11px] font-bold" style={{ background: "rgba(6,3,12,.8)", borderBottom: "1px solid rgba(255,255,255,.18)", color: "#f6f1ff" }}>
+          <span>Ask agents · {ACTION_WORDS[action!]}</span>
+          <button type="button" data-agents-ask-close="" aria-label="Put the ask away" onClick={closeAction}><X className="size-3.5" /></button>
+        </header>
+      ) : null}
+      {compare && shown ? (
+        <p data-agents-compare="" className="m-0 flex items-center justify-between gap-2 px-2 py-1 text-[11px]" style={{ color: "#d9d0ee" }}>
+          <span>“{compare.name}” was big, so a copy of the site before it was kept.</span>
+          <a href={compare.href} target="_blank" rel="noopener" className="shrink-0 underline-offset-2 hover:underline">Compare</a>
+        </p>
+      ) : null}
+      {reach === "up" ? (
+        <iframe ref={frame} data-agents-frame="" title="Agents helper" src={DOCK_URL} onLoad={() => setLoaded(true)} tabIndex={shown ? 0 : -1}
+          sandbox="allow-scripts allow-forms allow-same-origin allow-popups" allow="local-network-access" className="min-h-0 flex-1 border-0 bg-white" />
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * The panel, standing where the site panel stands (StudioPage mounts it in that place): the coordinator's column,
+ * its edge to drag, and the board refitting to the right of it.
+ */
+export function AgentsLeftPanel() {
+  const [width, setWidth] = useLeftWidth();
+  const left = useAgents((s) => s.left);
+  const helper = useLive((s) => s.helper.state);
+  const manager = useAgents((s) => s.manager);
+  const cols = useCoordinators();
+  const col = cols.find((c) => c.id === left) ?? cols[0] ?? null;
+  React.useEffect(() => dockShown(), []);
+  return (
+    <aside data-agents-left="" data-coord={col?.id ?? ""} data-colour={col?.colours.outer ?? ""} aria-label={`Agents · ${col ? coordLabel(col) : "coordinator"}`}
+      className="relative flex min-h-0 shrink-0 flex-col" style={{ width, background: "#06030c", borderRight: `1px solid ${col?.colours.outer ?? "rgba(255,255,255,.2)"}` }}>
+      <SideEdge width={width} onWidth={setWidth} min={LEFT_MIN} max={leftMax()} dflt={LEFT_DEFAULT} label="Agents panel width" />
+      {helper === "off" ? <StartHelper /> : null}
+      <HelperFrame />
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        {/* One manager at a time: while the whole screen shows, it is the one that draws. */}
+        {manager ? null : <AgentsManager docked={col?.id ?? ""} />}
+      </div>
+      {/* The whole-screen manager is still one press away, from the panel's own corner. */}
+      <button type="button" data-agents-manager-open="" title="The whole screen: every coordinator's column side by side, the ring beside them" onClick={openManager}
+        className="absolute bottom-2 left-2 z-20 inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[10.5px] font-bold" style={{ color: "#f6f1ff", background: "rgba(6,3,12,.75)", border: "1px solid rgba(255,255,255,.28)" }}>
+        <Maximize2 className="size-3" /> Whole screen
+      </button>
+    </aside>
+  );
+}
+
+/* ------------------------------------------------------------ Ask agents, and the host */
+
+/** The five actions, by a part, where the wheel's tray asked for them. */
+function AskChooser() {
+  const ask = useAgents((s) => s.ask);
+  const box = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    if (!ask) return;
+    const away = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) closeAsk(); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") closeAsk(); };
+    window.addEventListener("pointerdown", away, true);
+    window.addEventListener("keydown", esc);
+    return () => { window.removeEventListener("pointerdown", away, true); window.removeEventListener("keydown", esc); };
+  }, [ask]);
+  if (!ask) return null;
+  const x = Math.max(8, Math.min(ask.x, window.innerWidth - 220));
+  const y = Math.max(8, Math.min(ask.y, window.innerHeight - 220));
+  return createPortal(
+    <div ref={box} data-agents-ask={ask.partId} role="menu" aria-label="Ask agents" style={{ left: x, top: y }} className="fixed z-[70] w-52 rounded-md border border-border bg-elevated p-1 text-fg shadow-lg">
+      <div className="px-2 py-1 text-xs text-fg-muted">Ask agents</div>
+      {PART_ACTIONS.map((a) => {
+        const Icon = ACTION_ICONS[a];
+        return (
+          <button key={a} role="menuitem" data-agents-action={a} onClick={() => openDock(a, ask.partId)} className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-xs hover:bg-hover">
+            <Icon className="size-3.5" /> {ACTION_WORDS[a]}
+          </button>
+        );
+      })}
+    </div>,
+    document.body,
+  );
+}
+
+/** Mounted once from the top bar; draws nothing there itself: the whole-screen manager and Ask agents' chooser. */
+export function AgentsHost() {
+  const open = useAgents((s) => s.open);
+  const manager = useAgents((s) => s.manager);
+  const [here, setHere] = React.useState(false);
+  /* Builds' agents entry opens the Builder with `?start=agents` (`builds/start.ts`): the panel opens with it. */
+  React.useEffect(() => { setHere(true); startLive(); if (startAsked("agents")) openDock(); }, []);
+  if (!here) return null;
+  return (
+    <>
+      {open && manager ? createPortal(<AgentsManager />, document.body) : null}
+      <AskChooser />
+    </>
+  );
+}

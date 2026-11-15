@@ -153,7 +153,7 @@ export function useSideWidth(): [number, (w: number) => void] {
 }
 
 /** The panel's edge, to drag. Arrow keys move it too; a double press puts it back to the width it starts at (SIDE_DEFAULT, 300px). */
-export function SideEdge({ width, onWidth }: { width: number; onWidth: (w: number) => void }) {
+export function SideEdge({ width, onWidth, min = SIDE_MIN, max, dflt = SIDE_DEFAULT, label = "Side panel width" }: { width: number; onWidth: (w: number) => void; min?: number; max?: number; dflt?: number; label?: string }) {
   const [dragging, setDragging] = React.useState(false);
   const start = React.useRef<{ x: number; w: number } | null>(null);
   const frame = React.useRef(0);
@@ -161,10 +161,10 @@ export function SideEdge({ width, onWidth }: { width: number; onWidth: (w: numbe
     <div
       role="separator"
       aria-orientation="vertical"
-      aria-label="Side panel width"
+      aria-label={label}
       aria-valuenow={width}
-      aria-valuemin={SIDE_MIN}
-      aria-valuemax={sideMax()}
+      aria-valuemin={min}
+      aria-valuemax={max ?? sideMax()}
       tabIndex={0}
       data-side-edge=""
       title="Drag to widen the panel. Double press to put it back to where it started."
@@ -187,7 +187,7 @@ export function SideEdge({ width, onWidth }: { width: number; onWidth: (w: numbe
         setDragging(false);
         try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch { /* already let go */ }
       }}
-      onDoubleClick={() => onWidth(SIDE_DEFAULT)}
+      onDoubleClick={() => onWidth(dflt)}
       onKeyDown={(e) => {
         if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
           e.preventDefault();

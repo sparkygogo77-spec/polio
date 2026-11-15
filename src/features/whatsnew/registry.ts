@@ -91,7 +91,7 @@ export const WHATS_NEW: WhatsNewEntry[] = [
   {
     id: "agents",
     find: "[data-agents-button]",
-    text: "Agents: ask for a change and watch the agents work, in a dock on the right",
+    text: "Agents: the green key opens the coordinator's panel on the left of the board; the board stays whole beside it",
     since: "agents-entry",
   },
   {

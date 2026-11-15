@@ -31,7 +31,8 @@
  * The rules, with sizes: Pleo/handovers/open/columns-rules.md.
  */
 import * as React from "react";
-import { AppWindow, Archive, Box, Circle, Globe, Hexagon, MoreHorizontal, PanelRight, SquareTerminal, Undo2, X } from "lucide-react";
+import { createPortal } from "react-dom";
+import { AppWindow, Archive, Box, Circle, Globe, Hexagon, MoreHorizontal, PanelLeft, SquareTerminal, Undo2, X } from "lucide-react";
 import { cn } from "@/core/lib/cn";
 import { moltenClass, moltenKeyClass, moltenSeed, type MoltenKind } from "@/core/ui/molten";
 import { openMarkup } from "@/features/markup/store";
@@ -79,7 +80,7 @@ async function post(url: string, body: Record<string, unknown>, newer = false): 
     return { ok: false, says: r.status === 403 && newer ? "Not saved on your PC: the Helper there is older than this Builder. It takes this press once it is updated." : `Not sent: ${j?.error ?? `the helper answered ${r.status}`}.` };
   } catch {
     if (window.location.origin !== LIVE_BUILDER) return { ok: false, says: "Not sent: the helper takes presses from the live Builder only, while it runs." };
-    return { ok: false, says: newer ? "Not saved on your PC: the Helper is off, or older than this Builder (it takes this press once it is updated)." : "Not sent: the helper isn't running. Start it from the dock's Helper tab, then press again." };
+    return { ok: false, says: newer ? "Not saved on your PC: the Helper is off, or older than this Builder (it takes this press once it is updated)." : "Not sent: the helper isn't running. Start it from the panel's Start the helper, then press again." };
   } finally { clearTimeout(timer); }
 }
 
@@ -752,7 +753,7 @@ function Terminal({ coord, name: named, question, qLabel, priv, now, onAnswered 
         <span style={{ color: DIM }}>· terminal</span>
       </header>
       <ol ref={list} data-manager-term-lines={lines.length} className="m-0 flex min-h-0 flex-1 list-none flex-col gap-1.5 overflow-y-auto p-0 px-3 py-2" style={{ fontSize: 12, lineHeight: 1.4 }}>
-        {!lines.length ? <li data-manager-term-empty="" style={{ color: DIM }}>{coord ? "No message from the coordinator here yet. Its messages show once the Helper on your PC is updated (the dock's Helper tab)." : "No live coordinator."}</li> : null}
+        {!lines.length ? <li data-manager-term-empty="" style={{ color: DIM }}>{coord ? "No message from the coordinator here yet. Its messages show once the Helper on your PC is updated (Start the helper, at the top of the panel)." : "No live coordinator."}</li> : null}
         {lines.map((l, i) => (
           <li key={`${l.at}:${i}`} data-manager-term-line={l.who} style={{ color: l.who === "you" ? "#c9f7ff" : INK, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
             <span style={{ color: DIM }}>{whenOf(l.at)} {l.who === "you" ? `you${KIND_WORDS[l.kind] ? ` (${KIND_WORDS[l.kind]})` : ""} ›` : `${coord?.code || "coordinator"} ›`}</span> {scrub(priv, l.text)}
@@ -864,7 +865,12 @@ function NucleusList({ chats, now, onClose, onPutBack }: { chats: LaneChat[]; no
 
 type Opened = { col: string; kind: "question"; id: string; list: string[]; label: string } | { col: string; kind: "all" } | { col: string; kind: "cube"; chat: string } | null;
 
-export function AgentsManager() {
+/**
+ * `docked` (LEFTDOCK, J 2026-11-15): the one coordinator's column, standing in the panel on the left of the board
+ * (`AgentsLeft.tsx`), with the ring small at the top right over the board. Without it, the whole-screen manager.
+ */
+export function AgentsManager({ docked }: { docked?: string } = {}) {
+  const isDocked = docked !== undefined;
   const { feed: read, base } = useLive((s) => s.lanes);
   const helper = useLive((s) => s.helper);
   const cost = useLive((s) => s.cost);
@@ -1024,9 +1030,11 @@ export function AgentsManager() {
 
   const [body, width, height] = useWidth<HTMLDivElement>();
   /* J's drawing (marks 12 and 13): the column off the left wall, the ring top right with the terminal under it. */
-  const lay = layoutOf(width, height, cols.length);
+  const lay = isDocked ? { stacked: false, gap: 8, rail: 0, col: Math.max(240, width - 16), orbsH: 0 } : layoutOf(width, height, cols.length);
   const stacked = lay.stacked;
   const colW = lay.col;
+  /* Docked: only the pressed coordinator's column (the first live one when the id is "" or gone). */
+  const dockedId = isDocked ? (cols.some((c) => c.id === docked) ? docked : cols[0]?.id ?? "") : "";
   const current = currentOf(cols);
   const allOpen = cols.flatMap((c) => c.questions);
   const openQ = (opened?.kind === "question" ? allOpen.find((d) => d.id === opened.id) : focusQ ? allOpen.find((d) => d.id === focusQ) : undefined) ?? null;
@@ -1056,10 +1064,19 @@ export function AgentsManager() {
   const head: React.CSSProperties = { height: 24, padding: "0 9px", borderRadius: 7, fontSize: 11.5, fontWeight: 700, color: INK, background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.26)" };
 
   return (
-    <section data-agents-manager="" data-manager-columns={cols.length} aria-label="Agents manager" className="fixed inset-x-0 bottom-0 top-(--topbar-h) z-[65] flex flex-col" style={{ fontFamily: mono, color: INK, background: "#06030c" }}>
-      {/* Mark 32: the same nebula the boards stand on (the workspace's own ground), not a background of its own. */}
-      <div aria-hidden data-manager-nebula="workspace" className="pointer-events-none absolute inset-0"><Workspace /></div>
-      <header className="relative z-10 flex h-9 shrink-0 items-center gap-3 px-3" style={{ borderBottom: "1px solid rgba(255,255,255,.14)", background: "rgba(6,3,12,.55)" }}>
+    <section data-agents-manager={isDocked ? undefined : ""} data-agents-docked={isDocked ? dockedId : undefined} data-manager-columns={cols.length} aria-label={isDocked ? "Coordinator panel" : "Agents manager"} className={isDocked ? "relative flex min-h-0 flex-1 flex-col" : "fixed inset-x-0 bottom-0 top-(--topbar-h) z-[65] flex flex-col"} style={{ fontFamily: mono, color: INK, background: "#06030c" }}>
+      {/* Mark 32: the same nebula the boards stand on (the workspace's own ground), not a background of its own. Docked, the board's own ground is beside it. */}
+      {isDocked ? null : <div aria-hidden data-manager-nebula="workspace" className="pointer-events-none absolute inset-0"><Workspace /></div>}
+      {isDocked ? (
+        <header data-docked-bar="" className="relative z-10 flex shrink-0 flex-wrap items-center gap-1 px-2 py-1" style={{ borderBottom: "1px solid rgba(255,255,255,.14)", background: "rgba(6,3,12,.55)" }}>
+          <button type="button" data-manager-words={words ? "on" : "off"} aria-pressed={words} style={{ ...head, height: 21, fontSize: 10.5, padding: "0 6px" }} title={words ? "Words on: every chat's sentences show. Press to hide them." : "Words off: press to show every chat's sentences."} onClick={() => setWords((w) => { keep(WORDS_KEY, { on: !w }); return !w; })}>{words ? "Words on" : "Words off"}</button>
+          <button type="button" data-manager-rounds={slides.filter((x) => x.kind === "round").length} style={{ ...head, height: 21, fontSize: 10.5, padding: "0 6px", opacity: firstRound >= 0 ? 1 : 0.5 }} disabled={firstRound < 0} title="Every open picture round" onClick={() => setSlideAt(firstRound)}>Rounds · {slides.filter((x) => x.kind === "round").length}</button>
+          <button type="button" data-manager-merges={feed?.merges?.length ?? 0} aria-expanded={mergesOpen} style={{ ...head, height: 21, fontSize: 10.5, padding: "0 6px" }} onClick={() => setMergesOpen((o) => !o)}>Merges{feed?.merges?.[0] ? ` · ${feed.merges[0].n} ${feed.merges[0].state}` : ""}</button>
+          <button type="button" data-manager-markup="" style={{ ...head, height: 21, fontSize: 10.5, padding: "0 6px" }} title="Mark up: draw on the screen to show the coordinator what is wrong" onClick={openMarkup}>✍️ Mark up</button>
+          <button type="button" data-manager-private={priv ? "on" : "off"} aria-pressed={priv} style={{ ...head, height: 21, fontSize: 10.5, padding: "0 6px" }} title={priv ? "Private: press to show names again." : "Private is off: press to hide names, memory and models for a screenshot."} onClick={() => setPrivate(!priv)}>{priv ? "🫥 Private" : "Private off"}</button>
+          <button type="button" data-manager-close="" aria-label="Give the site panel back" title="Give the site panel back" className="ml-auto" style={{ ...head, height: 21, padding: "0 5px" }} onClick={closeDock}><X className="size-3.5" /></button>
+        </header>
+      ) : <header className="relative z-10 flex h-9 shrink-0 items-center gap-3 px-3" style={{ borderBottom: "1px solid rgba(255,255,255,.14)", background: "rgba(6,3,12,.55)" }}>
         <span className="text-xs font-semibold tracking-wide">AGENTS MANAGER</span>
         <span data-manager-helper={helper.state} className="inline-flex items-center gap-1.5" style={{ fontSize: 11, color: SOFT }}>
           <span aria-hidden className="inline-block size-2 rounded-full" style={{ background: HELPER_COLOUR[helper.state] }} />{helperWords(helper.state, helper.paired)}
@@ -1076,12 +1093,12 @@ export function AgentsManager() {
           <button type="button" data-manager-merges={feed?.merges?.length ?? 0} aria-expanded={mergesOpen} style={head} onClick={() => setMergesOpen((o) => !o)}>Merges{feed?.merges?.[0] ? ` · ${feed.merges[0].n} ${feed.merges[0].state}` : ""}</button>
           <button type="button" data-manager-markup="" style={head} title="Mark up: draw on the screen to show the coordinator what is wrong; each stroke names what it touches" onClick={openMarkup}>✍️ Mark up</button>
           <button type="button" data-manager-private={priv ? "on" : "off"} aria-pressed={priv} style={head} title={priv ? "Private: names are badges, memory and models are hidden. Press to show them." : "Private is off: press to hide names, memory and models for a screenshot."} onClick={() => setPrivate(!priv)}>{priv ? "🫥 Private" : "Private off"}</button>
-          <button type="button" data-manager-to-dock="" style={head} title="Back to the dock at the side" onClick={closeManager}><PanelRight className="mr-1 inline size-3.5" />Dock</button>
+          <button type="button" data-manager-to-dock="" style={head} title="Back to the coordinator's panel beside the board" onClick={closeManager}><PanelLeft className="mr-1 inline size-3.5" />Panel</button>
           <button type="button" data-manager-close="" aria-label="Close agents" style={{ ...head, padding: "0 6px" }} onClick={closeDock}><X className="size-3.5" /></button>
         </span>
-      </header>
-      <div ref={body} data-manager-body="" className={cn("relative z-10 flex min-h-0 flex-1 gap-2 p-2", stacked ? "flex-col overflow-y-auto" : "flex-row")} style={{ paddingLeft: stacked ? 8 : lay.gap }}>
-        {!feed ? <p data-manager-empty="" className="m-auto max-w-md text-center" style={{ fontSize: 13, color: SOFT }}>The chats are listed on your PC, and the helper isn&apos;t answering. Start it from the dock&apos;s Helper tab.</p> : null}
+      </header>}
+      <div ref={body} data-manager-body="" className={cn("relative z-10 flex min-h-0 flex-1 gap-2 p-2", stacked ? "flex-col overflow-y-auto" : "flex-row")} style={{ paddingLeft: stacked || isDocked ? 8 : lay.gap }}>
+        {!feed ? <p data-manager-empty="" className="m-auto max-w-md text-center" style={{ fontSize: 13, color: SOFT }}>The chats are listed on your PC, and the helper isn&apos;t answering. Start it with the button at the top of this panel.</p> : null}
         {cols.map((col, ci) => {
           const cc = col.colours;
           const on = !!point && colOf(point)?.id === col.id;
@@ -1101,8 +1118,9 @@ export function AgentsManager() {
           const pickArea = areas.some((a) => a.area === areaPick[col.id]) ? areaPick[col.id]! : "";
           const wideCol = opened?.kind === "cube" ? opened.col : null;
           if (wideCol && wideCol !== col.id) return null;
+          if (isDocked && col.id !== dockedId) return null;
           /* Mark 45: the cube's column takes all the room left of the rail. */
-          const thisW = wideCol ? (stacked ? colW : Math.max(colW, width - lay.gap - lay.rail - 32)) : colW;
+          const thisW = isDocked ? colW : wideCol ? (stacked ? colW : Math.max(colW, width - lay.gap - lay.rail - 32)) : colW;
           return (
             <section key={col.id} data-manager-column={col.id} data-wide={wideCol ? "1" : undefined} data-label={col.label} data-current={col.current ? "1" : "0"} data-outer={cc.outer} data-inner={cc.inner} data-lit={on || over === col.id ? "1" : "0"}
               onMouseEnter={() => setOver(col.id)} onMouseLeave={() => setOver((o) => (o === col.id ? null : o))}
@@ -1216,8 +1234,10 @@ export function AgentsManager() {
                     </>
                   )}
                 </div>
+                {/* VOID's slot (⬛ VOID lane): the coordinator's own messages, when the panel is collapsed. Empty until that lane lands. */}
+                {isDocked ? <div data-panel-slot="void" hidden /> : null}
                 {/* The foot: finished chats by age, newest first; the archived ones, findable, never deleted. */}
-                <Block kind={cc.block} turn={cc.turn} seed={`${col.id}:foot`} at={ci + 1} data-manager-foot={col.id} data-open={foot ? "1" : "0"} className="shrink-0" style={{ borderTop: `${RING.inner}px solid ${cc.inner}`, padding: "10px 13px 10px" }}>
+                <Block kind={cc.block} turn={cc.turn} seed={`${col.id}:foot`} at={ci + 1} data-manager-foot={col.id} data-panel-slot="products" data-open={foot ? "1" : "0"} className="shrink-0" style={{ borderTop: `${RING.inner}px solid ${cc.inner}`, padding: "10px 13px 10px" }}>
                   <button type="button" data-manager-foot-toggle="" aria-expanded={foot} className="flex w-full items-baseline gap-2 text-left" style={{ fontSize: 12, color: INK }} onClick={() => setFootOpen((f) => ({ ...f, [col.id]: !foot }))}>
                     <b style={{ color: cc.inner, fontSize: 14 }}>Age</b>
                     <span>{foot ? "▾" : "▸"} {col.foot.length} finished{ages.length ? ` · newest ${ages[0]}, oldest ${ages[ages.length - 1]}` : ""}{col.retired.length ? ` · ${col.retired.length} retired ${col.retired.length === 1 ? "coordinator" : "coordinators"}` : ""}{col.archived.length ? ` · ${col.archived.length} archived` : ""}</span>
@@ -1256,9 +1276,16 @@ export function AgentsManager() {
           );
         })}
         {/* The nebula shows between the columns and the rail. */}
-        {!stacked ? <div aria-hidden data-manager-gap="" className="min-w-0 flex-1" /> : null}
+        {!stacked && !isDocked ? <div aria-hidden data-manager-gap="" className="min-w-0 flex-1" /> : null}
+        {/* Docked: the ring small at the top right over the board (J's "new ring placement", line 12). */}
+        {isDocked && feed ? (
+          <FloatingRing>
+            <LanesBoard beside={{ feed: beside.feed, colours: beside.colours, names: beside.names, counts: beside.counts, lit: point ?? over ?? pin, onPoint: setPoint, onPress: pressOrb, slots: beside.slots, archived: inNucleus.length, onNucleus: () => setNucleusOpen((o) => !o) }} />
+            {nucleusOpen ? <NucleusList chats={inNucleus} now={now} onClose={() => setNucleusOpen(false)} onPutBack={(x) => void archive(x, false)} /> : null}
+          </FloatingRing>
+        ) : null}
         {/* The rail (marks 9, 13): the ring in the top right, the coordinator's terminal under it, the rest of the height. */}
-        {feed ? (
+        {feed && !isDocked ? (
           <div data-manager-rail="" className="flex min-h-0 shrink-0 flex-col gap-2" style={{ width: stacked ? "100%" : lay.rail, minHeight: stacked ? 760 : undefined }}>
             <div data-manager-orbs="" className="relative shrink-0" style={{ height: lay.orbsH }}>
               <LanesBoard beside={{ feed: beside.feed, colours: beside.colours, names: beside.names, counts: beside.counts, lit: point ?? over ?? pin, onPoint: setPoint, onPress: pressOrb, slots: beside.slots, archived: inNucleus.length, onNucleus: () => setNucleusOpen((o) => !o) }} />
@@ -1291,6 +1318,33 @@ export function AgentsManager() {
       ) : null}
       {said ? <div data-manager-said="" role="status" className="absolute bottom-4 right-4 z-40 rounded-xl px-4 py-2" style={{ background: "rgba(10,6,20,.94)", border: "1px solid rgba(255,140,140,.5)", fontSize: 12.5, maxWidth: "50%" }}>{said}</div> : null}
     </section>
+  );
+}
+
+/**
+ * The ring, small, over the board's top right corner (LEFTDOCK, line 12): it follows the board's box as the panel is
+ * sized, and takes no more than a corner: 300 by 200 at most, a fifth of the board's width at least 180.
+ */
+function FloatingRing({ children }: { children: React.ReactNode }) {
+  const [at, setAt] = React.useState<{ top: number; right: number; w: number; h: number } | null>(null);
+  React.useEffect(() => {
+    const board = document.querySelector<HTMLElement>("[data-studio-scroll]");
+    if (!board) return;
+    const fit = () => {
+      const r = board.getBoundingClientRect();
+      const w = Math.round(Math.max(180, Math.min(300, r.width * 0.22)));
+      setAt({ top: Math.round(r.top + 8), right: Math.round(window.innerWidth - r.right + 12), w, h: Math.round(w * 0.66) });
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(board);
+    window.addEventListener("resize", fit);
+    return () => { ro.disconnect(); window.removeEventListener("resize", fit); };
+  }, []);
+  if (!at) return null;
+  return createPortal(
+    <div data-manager-orbs="" data-ring-floating="" className="fixed z-[45]" style={{ top: at.top, right: at.right, width: at.w, height: at.h }}>{children}</div>,
+    document.body,
   );
 }
 

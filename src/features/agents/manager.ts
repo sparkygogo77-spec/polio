@@ -34,12 +34,21 @@ export const coloursOf = (n: number): Colours => RING_PAIRS[((Math.round(n) % 6)
  * BAM mark 30 (J, 2026-11-11: "green for first purple for 2nd and amber for 3rd"): the live coordinators' colours by
  * their place, oldest first (mark 31, GUESS): the first green, the second purple, the third amber, then round again.
  */
-export const RANK_COLOURS: Colours[] = [
-  { outer: "#2fd27a", inner: "#b8ffd8", block: "verdant", turn: 0, fill: "rgba(10, 92, 52, 0.5)" },
-  { outer: "#a06bff", inner: "#d9c2ff", block: "azure", turn: 48, fill: "rgba(62, 28, 124, 0.5)" },
-  { outer: "#f2a51f", inner: "#ffe2a3", block: "lantern", turn: 0, fill: "rgba(112, 70, 8, 0.5)" },
-];
-export const rankColours = (k: number): Colours => RANK_COLOURS[((k % 3) + 3) % 3]!;
+/*
+ * LEFTDOCK (J, 2026-11-15, newer than mark 30): "this green button for the agent will represent the first coordinator …
+ * additional existing coordinators (blue, yellow, red)". So: green, blue, yellow, red, then round again; a row's own
+ * `colour` in lanes.json wins (`NAMED_COLOURS`).
+ */
+export const NAMED_COLOURS: Record<string, Colours> = {
+  green: { outer: "#2fd27a", inner: "#b8ffd8", block: "verdant", turn: 0, fill: "rgba(10, 92, 52, 0.5)" },
+  blue: { outer: "#2f7bff", inner: "#9cc4ff", block: "azure", turn: 0, fill: "rgba(12, 56, 120, 0.5)" },
+  yellow: { outer: "#f2c230", inner: "#fff09a", block: "lantern", turn: 0, fill: "rgba(112, 82, 8, 0.5)" },
+  red: { outer: "#ff4a3d", inner: "#ffb08a", block: "ember", turn: 0, fill: "rgba(120, 18, 12, 0.5)" },
+  purple: { outer: "#a06bff", inner: "#d9c2ff", block: "azure", turn: 48, fill: "rgba(62, 28, 124, 0.5)" },
+  amber: { outer: "#f2a51f", inner: "#ffe2a3", block: "lantern", turn: 0, fill: "rgba(112, 70, 8, 0.5)" },
+};
+export const RANK_COLOURS: Colours[] = [NAMED_COLOURS.green!, NAMED_COLOURS.blue!, NAMED_COLOURS.yellow!, NAMED_COLOURS.red!];
+export const rankColours = (k: number, own?: string): Colours => (own && NAMED_COLOURS[own.trim().toLowerCase()]) || RANK_COLOURS[((k % RANK_COLOURS.length) + RANK_COLOURS.length) % RANK_COLOURS.length]!;
 
 /**
  * The sizes of the ring: the outer line, the inner line, the two radii, and how far in the content starts.
@@ -154,7 +163,7 @@ export function columnsOf(feed: LanesFeed | null, gone: Record<string, boolean> 
   }
   /* Marks 30 and 31: shown oldest first, coloured by that place (green, purple, amber); the newest stays the current one. */
   const shown = [...cols].sort((a, b) => a.n - b.n);
-  shown.forEach((c, k) => { c.colours = rankColours(k); });
+  shown.forEach((c, k) => { c.colours = rankColours(k, c.coord?.colour); });
   return shown;
 }
 /** The current coordinator's column: the newest live one, where chats with no `runBy` stand and the terminal talks to. */

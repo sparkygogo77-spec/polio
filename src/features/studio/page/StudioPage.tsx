@@ -58,6 +58,8 @@ import { BAND_H, SHELF_OPEN_H, SHELF_STRIP_H, WORK_H, useNarrow, useViewportDevi
 import { WRITE_HOOKS, testHooksOpen } from "../testHooks";
 import { Toolbar } from "./toolbar";
 import { SHEET, SideTabs, useSideWidth, SideEdge, SheetHandle } from "./side";
+import { AgentsLeftPanel } from "@/features/agents/AgentsLeft";
+import { useAgents } from "@/features/agents/store";
 
 export function StudioPage() {
   useStudioHydration();
@@ -91,6 +93,8 @@ export function StudioPage() {
   const shelfLowered = useShelfLowered();
   const design = mode === "design";
   const book = mode === "book";
+  /* LEFTDOCK (J, 2026-11-15): a coordinator's panel takes the site panel's place; the board refits to the right of it. */
+  const agentsLeft = useAgents((s) => s.open);
   // The two nebula tiles every construct reads, painted once for the page.
   /*
    * J's own face on every construct, once.
@@ -351,7 +355,8 @@ export function StudioPage() {
           person reads what went into a thing. In the timeline it carries
           the card you clicked instead of the board's tabs.
         */}
-        {book && libraryOpen ? (
+        {agentsLeft ? <AgentsLeftPanel /> : null}
+        {book && libraryOpen && !agentsLeft ? (
           <aside data-side-panel="" data-side-panel-timeline="" data-side-sheet={narrow ? "" : undefined} className={SHEET} style={sideStyle}>
             <SheetHandle narrow={narrow} onClose={() => setLibraryOpen(false)} />
             {narrow ? null : <SideEdge width={sideWidth} onWidth={setSideWidth} />}
@@ -363,7 +368,7 @@ export function StudioPage() {
             </div>
           </aside>
         ) : null}
-        {!book && libraryOpen ? (
+        {!book && libraryOpen && !agentsLeft ? (
           <aside data-side-panel={design ? "" : undefined} hidden={!design} data-side-sheet={narrow ? "" : undefined} className={SHEET} style={sideStyle}>
             <SheetHandle narrow={narrow} onClose={() => setLibraryOpen(false)} />
             {narrow ? null : <SideEdge width={sideWidth} onWidth={setSideWidth} />}

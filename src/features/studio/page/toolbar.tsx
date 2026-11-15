@@ -7,6 +7,7 @@ import { UpdatesPanel } from "../Updates";
 import { BASE_ZOOM, FRAME_WIDTHS, livePath, useStudio, type Tool } from "../board/store";
 import { useRadialOpen } from "../RadialMenu";
 import { ProcessCounter } from "../DrawQueue";
+import { AgentsKey } from "@/features/agents/AgentsLeft";
 import { cn } from "@/core/lib/cn";
 import { play } from "@/core/audio/engine";
 import { Button } from "@/core/ui/button";
@@ -55,7 +56,8 @@ export function Toolbar({ libraryOpen, onToggleLibrary }: { libraryOpen: boolean
           </Button>
         </Tooltip>
         <PreviewToggle />
-        <ProcessCounter />
+        {/* LEFTDOCK (J, 2026-11-15): the green key at the end of the row is the Agents button now. */}
+        <AgentsKey />
       </div>
     );
   }
@@ -262,7 +264,10 @@ export function Toolbar({ libraryOpen, onToggleLibrary }: { libraryOpen: boolean
       <CaptureSiteDoor hidden />
       <UpdatesToggle open={updatesOpen} onOpenChange={setUpdatesOpen} />
       <PreviewToggle />
-      <ProcessCounter />
+      {/* LEFTDOCK (J, 2026-11-15): the green key at the end of the row is the Agents button, for the first coordinator.
+          Finish (the way into the timeline) is a command now; on the timeline its key stays, as the way back to the board. */}
+      {mode === "book" ? <ProcessCounter /> : null}
+      <AgentsKey />
     </div>
   );
 }
