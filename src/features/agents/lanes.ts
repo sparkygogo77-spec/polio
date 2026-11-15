@@ -53,6 +53,12 @@ export interface LaneChat {
   area?: string;
   /** LEFTDOCK: a coordinator row's own colour (green, blue, yellow, red, purple, amber); without one it takes its place's. */
   colour?: string;
+  /** KITBUILD's hooks (J, 2026-11-15: "let it be known, while also including context usage"): steps taken, the step budget, the context used in %. */
+  steps?: number;
+  budget?: number;
+  contextPct?: number;
+  /** The row's messages and log whole (the void shows them all; `messages` above keeps the last five). */
+  whole?: { messages: unknown; log: unknown };
 }
 export interface HistoryStep { at: string; text: string }
 /** Names and states only: the helper keeps notes off the Builder's page (`helper/server/lanes.ts`). */
@@ -99,7 +105,7 @@ export function readFeed(raw: unknown): LanesFeed | null {
       if (!x || typeof x.id !== "string" || !STATES.has(x.state as string)) continue;
       const history = readHistory(x.history), sentAt = typeof x.sentAt === "number" ? x.sentAt : null;
       chats.push({ id: x.id, name: words(x.name) || x.id, lane: words(x.lane), state: x.state as ChatState, sentAt, lastSeen: words(x.lastSeen), history, messages: readHistory(x.messages).slice(-5), begun: begunOf(history, sentAt, words(x.lastSeen)), helper: x.helper === true, code: words(x.code), emoji: words(x.emoji), note: words(x.note), last: words(x.last),
-        kind: words(x.kind), runBy: words(x.runBy), ...(typeof x.turns === "number" ? { turns: x.turns } : {}), model: words(x.model), effort: words(x.effort), area: words(x.area), ...(words(x.colour) ? { colour: words(x.colour) } : {}), hidden: x.hidden === true, archived: x.archived === true, report: words(x.report) });
+        kind: words(x.kind), runBy: words(x.runBy), ...(typeof x.turns === "number" ? { turns: x.turns } : {}), model: words(x.model), effort: words(x.effort), area: words(x.area), ...(words(x.colour) ? { colour: words(x.colour) } : {}), ...numbers(x), ...(Array.isArray(x.messages) || Array.isArray(x.log) ? { whole: { messages: x.messages, log: x.log } } : {}), hidden: x.hidden === true, archived: x.archived === true, report: words(x.report) });
     }
     coordinators.push({ id: c.id, name: words(c.name) || c.id, chats, retired: c.retired === true || (chats.length > 0 && chats.every((x) => x.state === "done")), note: words(c.note) });
   }
@@ -164,6 +170,16 @@ export function begunOf(history: HistoryStep[], sentAt: number | null, lastSeen:
 }
 
 /** A chat's history as written, oldest first; a step without words is left out. */
+/** The step budget's numbers, when a row has them and they are numbers; nothing otherwise. */
+function numbers(x: Record<string, unknown>): { steps?: number; budget?: number; contextPct?: number } {
+  const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined);
+  const out: { steps?: number; budget?: number; contextPct?: number } = {};
+  if (n(x.steps) !== undefined) out.steps = n(x.steps);
+  if (n(x.budget) !== undefined) out.budget = n(x.budget);
+  if (n(x.contextPct) !== undefined) out.contextPct = Math.min(100, n(x.contextPct)!);
+  return out;
+}
+
 export function readHistory(raw: unknown): HistoryStep[] {
   if (!Array.isArray(raw)) return [];
   const out: HistoryStep[] = [];

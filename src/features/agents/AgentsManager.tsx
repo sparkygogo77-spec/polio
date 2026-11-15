@@ -53,12 +53,15 @@ import {
   SAY_WHEN, LEGEND, areaColour, areaOf, areasIn, coordLabel, currentOf, endWords, labelOf, labelParts, layoutOf, newestFirst, nucleusChats, paneCount, questionGroups, ringSlots, withoutDeleted,
   type Column, type CostKind, type OwnerCost, type PcCost, type QuestionGroups, type SayKind, type Slide,
 } from "./manager";
+import { stepsOf } from "./manager";
+import { MessageVoid, ProductsPage, withWholeLines, type VoidLook } from "./panel";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 const INK = "#f6f1ff", SOFT = "#d9d0ee", DIM = "#a9b6c8";
 const EDGE = "0 1px 2px rgba(0,0,0,.95), 0 0 3px rgba(0,0,0,.7)";
 const RED = STATE_COLOUR.need;
 const GONE_KEY = "polio.manager.gone", MODEL_KEY = "polio.manager.models", OPEN_KEY = "polio.manager.open";
+const COLLAPSED_KEY = "polio.agents.collapsed";
 /** BAM: the questions J has opened here (what "new since you last looked" is measured from), and what J typed in the terminal. */
 const SEEN_KEY = "polio.manager.seen", SAID_KEY = "polio.manager.said", DELETED_KEY = "polio.manager.deleted";
 /** BAM mark 40: Words on or off (the console's switch), and the order J gave the head's blocks (mark 10/41). */
@@ -185,6 +188,17 @@ function QuestionsButton({ count, total, words, label, big, onOpen }: { count: n
   );
 }
 /** Mark 40: the turns ring of the console: how far through its five turns a chat is, as a ring with its words. */
+/** Steps against the budget and the context used (KITBUILD's fields): a ring and its words, amber past the budget; never a cut-off. */
+function StepsRing({ s }: { s: { words: string; share: number; over: boolean; ctx: number | null } }) {
+  const r = 6, c = 2 * Math.PI * r, tint = s.over ? "#ffb84d" : "#b9f2c8";
+  return (
+    <span data-manager-steps={s.over ? "over" : "ok"} data-manager-context={s.ctx ?? ""} title="Steps taken against the step budget, and the context used. Shown only; nothing is cut off." className="inline-flex shrink-0 items-center gap-1" style={{ fontSize: 10.5, fontWeight: 700, color: tint }}>
+      <svg width={16} height={16} viewBox="0 0 16 16" aria-hidden><circle cx={8} cy={8} r={r} fill="none" stroke="rgba(255,255,255,.25)" strokeWidth={2.5} /><circle cx={8} cy={8} r={r} fill="none" stroke={tint} strokeWidth={2.5} strokeDasharray={`${(c * s.share).toFixed(2)} ${c.toFixed(2)}`} transform="rotate(-90 8 8)" /></svg>
+      {s.words}
+    </span>
+  );
+}
+
 function TurnsRing({ turns }: { turns: { words: string; tone: "ok" | "full" | "over" } }) {
   const n = Number(turns.words.split("/")[0]) || 0, share = Math.min(1, n / 5), r = 6, c = 2 * Math.PI * r;
   const tint = turns.tone === "over" ? "#ff8a8a" : turns.tone === "full" ? "#ffd166" : "#9fe3ff";
@@ -348,7 +362,7 @@ function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pi
   React.useEffect(() => { if (nudge) me.current?.scrollIntoView({ block: "start" }); }, [nudge]);
   const block = PANE_BLOCK[chat.state];
   const colour = STATE_COLOUR[chat.state];
-  const age = ageOf(chat.lastSeen || chat.sentAt, now), turns = turnsOf(chat);
+  const age = ageOf(chat.lastSeen || chat.sentAt, now), turns = turnsOf(chat), steps = stepsOf(chat);
   const full = open || shown;
   const note = scrub(priv, chat.note ?? ""), last = scrub(priv, chat.report || chat.last || "");
   /* Mark 20: a pane opens at its full size, its words whole up to a long paragraph. */
@@ -426,6 +440,7 @@ function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pi
           <div data-manager-meta="" className="flex flex-wrap items-center gap-x-1.5 gap-y-1" onClick={(e) => e.stopPropagation()}>
             <ModelChip chat={chat} asked={asked} priv={priv} onAsk={onModel} />
             {turns ? <TurnsRing turns={turns} /> : null}
+            {steps ? <StepsRing s={steps} /> : null}
             <button type="button" data-manager-archive={chat.id} title="Archive: off the board, kept in the feed, one press to undo. Never deleted." aria-label={`Archive ${chat.name}`} onClick={(e) => { e.stopPropagation(); onArchive(); }}
               className="inline-flex shrink-0 items-center justify-center rounded" style={{ width: 18, height: 18, color: INK, background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.3)" }}>
               <Archive style={{ width: 11, height: 11 }} />
@@ -869,12 +884,17 @@ type Opened = { col: string; kind: "question"; id: string; list: string[]; label
  * `docked` (LEFTDOCK, J 2026-11-15): the one coordinator's column, standing in the panel on the left of the board
  * (`AgentsLeft.tsx`), with the ring small at the top right over the board. Without it, the whole-screen manager.
  */
-export function AgentsManager({ docked }: { docked?: string } = {}) {
+export function AgentsManager({ docked, look = "pour" }: { docked?: string; look?: VoidLook } = {}) {
   const isDocked = docked !== undefined;
   const { feed: read, base } = useLive((s) => s.lanes);
   const helper = useLive((s) => s.helper);
   const cost = useLive((s) => s.cost);
   const priv = usePrivate((s) => s.on);
+  /* Docked (J's line 8 and 9): collapsed is the head over the coordinator's messages; extended is the column with every chat. Kept in this browser. */
+  const [collapsed, setCollapsed] = React.useState<boolean>(() => kept<{ on?: boolean }>(COLLAPSED_KEY, { on: true }).on !== false);
+  const collapse = React.useCallback((on: boolean) => { setCollapsed(on); keep(COLLAPSED_KEY, { on }); }, []);
+  /* Line 10: what each coordinator made, a page of its own in place of the Age foot. */
+  const [products, setProducts] = React.useState(false);
   const lit = useAgents((s) => s.lit);
   const now = useNow();
   React.useEffect(() => managerShown(), []);
@@ -969,6 +989,8 @@ export function AgentsManager({ docked }: { docked?: string } = {}) {
     const d = d0!;
     const x = x0;
     setFocusQ(id);
+    /* A question opens on its chat's pane: a collapsed panel extends to show it. */
+    if (isDocked) { setCollapsed(false); setProducts(false); }
     /* Mark 27: a chat's question opens in place on its pane, which stretches down; never over the column. */
     if (x && col.panes.some((y) => y.id === x.id)) {
       setOpened(null);
@@ -1076,6 +1098,7 @@ export function AgentsManager({ docked }: { docked?: string } = {}) {
           <button type="button" data-manager-private={priv ? "on" : "off"} aria-pressed={priv} style={{ ...head, height: 21, fontSize: 10.5, padding: "0 6px" }} title={priv ? "Private: press to show names again." : "Private is off: press to hide names, memory and models for a screenshot."} onClick={() => setPrivate(!priv)}>{priv ? "🫥 Private" : "Private off"}</button>
           {/* The whole-screen manager, one press away (every coordinator's column side by side). */}
           <button type="button" data-agents-manager-open="" title="The whole screen: every coordinator's column side by side, the ring beside them" style={{ ...head, height: 21, fontSize: 10.5, padding: "0 6px" }} onClick={openManager}><Maximize2 className="mr-1 inline size-3" />Whole screen</button>
+          <button type="button" data-docked-collapse={collapsed ? "collapsed" : "extended"} aria-pressed={collapsed} style={{ ...head, height: 21, fontSize: 10.5, padding: "0 6px" }} title={collapsed ? "Extended: the column with every chat open" : "Collapsed: the head, then the coordinator's messages"} onClick={() => { collapse(!collapsed); setProducts(false); }}>{collapsed ? "▾ Every chat" : "▴ Messages"}</button>
           <button type="button" data-manager-close="" aria-label="Give the site panel back" title="Give the site panel back" className="ml-auto" style={{ ...head, height: 21, padding: "0 5px" }} onClick={closeDock}><X className="size-3.5" /></button>
         </header>
       ) : <header className="relative z-10 flex h-9 shrink-0 items-center gap-3 px-3" style={{ borderBottom: "1px solid rgba(255,255,255,.14)", background: "rgba(6,3,12,.55)" }}>
@@ -1112,7 +1135,8 @@ export function AgentsManager({ docked }: { docked?: string } = {}) {
           const coordTurns = turnsOf(col.coord);
           const coordAge = col.coord ? ageOf(col.coord.lastSeen || col.coord.sentAt, now) : "";
           const peek = [pin, point].map((id) => (id ? col.foot.find((x) => x.id === id) : undefined)).find(Boolean);
-          const foot = footOpen[col.id] ?? true;
+          /* Docked, the foot is one press to the page of what this coordinator made (line 10), not the list. */
+          const foot = isDocked ? false : footOpen[col.id] ?? true;
           const ages = col.foot.map((x) => ageOf(x.lastSeen || x.sentAt, now)).filter(Boolean);
           const groups = feed ? questionGroups(feed, col.questions, seenIds, now) : null;
           const qList = q && page?.kind === "question" ? page.list.map((id) => col.questions.find((d) => d.id === id)).filter((d): d is Decision => !!d) : [];
@@ -1178,7 +1202,12 @@ export function AgentsManager({ docked }: { docked?: string } = {}) {
                   ) : null}
                 </Block>
                 {/* The body: the chats, or the question that opened over them. */}
-                <div data-manager-column-body="" className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto" style={{ padding: RING.pad }}>
+                {isDocked && products ? (
+                  <div data-panel-slot="products" data-docked-products-page="" className="flex min-h-0 flex-1 flex-col">
+                    <ProductsPage coord={col.coord} feed={feed} colour={cc} priv={priv} base={base || undefined} onBack={() => setProducts(false)} style={{ flex: 1, minHeight: 0 }} />
+                  </div>
+                ) : null}
+                <div data-manager-column-body="" hidden={isDocked && (collapsed || products)} className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto" style={{ padding: RING.pad }}>
                   {q && feed ? (
                     <QuestionPage key={q.id} d={q} at={Math.max(0, qList.indexOf(q))} of={Math.max(1, qList.length)} label={page?.kind === "question" ? page.label : ""} who={chatsAbout(feed, q.about)[0] ? labelOf(chatsAbout(feed, q.about)[0]!) : ""} now={now} width={colW - 2 * (RING.outer + RING.inner + RING.pad)}
                       onBack={() => setOpened(null)} onStep={(by) => { const n = qList[qList.indexOf(q) + by]; if (n && page?.kind === "question") openQuestionHere(n.id, qList, page.label); }}
@@ -1236,12 +1265,16 @@ export function AgentsManager({ docked }: { docked?: string } = {}) {
                     </>
                   )}
                 </div>
-                {/* VOID's slot (⬛ VOID lane): the coordinator's own messages, when the panel is collapsed. Empty until that lane lands. */}
-                {isDocked ? <div data-panel-slot="void" hidden /> : null}
+                {/* VOID's slot (⬛ VOID lane): the coordinator's own messages, whole, when the panel is collapsed. */}
+                {isDocked ? (
+                  <div data-panel-slot="void" hidden={!collapsed || products} className="flex min-h-0 flex-1 flex-col">
+                    {collapsed && !products ? <MessageVoid coord={col.coord ? withWholeLines(col.coord, col.coord.whole ?? null) : null} feed={feed} colour={cc} priv={priv} look={look} question={openQ} name={coordLabel(col)} style={{ flex: 1, minHeight: 0 }} /> : null}
+                  </div>
+                ) : null}
                 {/* The foot: finished chats by age, newest first; the archived ones, findable, never deleted. */}
-                <Block kind={cc.block} turn={cc.turn} seed={`${col.id}:foot`} at={ci + 1} data-manager-foot={col.id} data-panel-slot="products" data-open={foot ? "1" : "0"} className="shrink-0" style={{ borderTop: `${RING.inner}px solid ${cc.inner}`, padding: "10px 13px 10px" }}>
-                  <button type="button" data-manager-foot-toggle="" aria-expanded={foot} className="flex w-full items-baseline gap-2 text-left" style={{ fontSize: 12, color: INK }} onClick={() => setFootOpen((f) => ({ ...f, [col.id]: !foot }))}>
-                    <b style={{ color: cc.inner, fontSize: 14 }}>Age</b>
+                <Block kind={cc.block} turn={cc.turn} seed={`${col.id}:foot`} at={ci + 1} data-manager-foot={col.id} data-panel-slot={isDocked && !products ? "products" : undefined} hidden={isDocked && products} data-open={foot ? "1" : "0"} className="shrink-0" style={{ borderTop: `${RING.inner}px solid ${cc.inner}`, padding: "10px 13px 10px" }}>
+                  <button type="button" data-manager-foot-toggle="" aria-expanded={foot} className="flex w-full items-baseline gap-2 text-left" style={{ fontSize: 12, color: INK }} data-docked-products={isDocked ? col.foot.length : undefined} onClick={() => (isDocked ? setProducts(true) : setFootOpen((f) => ({ ...f, [col.id]: !foot })))}>
+                    <b style={{ color: cc.inner, fontSize: 14 }}>{isDocked ? "What it made" : "Age"}</b>
                     <span>{foot ? "▾" : "▸"} {col.foot.length} finished{ages.length ? ` · newest ${ages[0]}, oldest ${ages[ages.length - 1]}` : ""}{col.retired.length ? ` · ${col.retired.length} retired ${col.retired.length === 1 ? "coordinator" : "coordinators"}` : ""}{col.archived.length ? ` · ${col.archived.length} archived` : ""}</span>
                   </button>
                   {foot ? (
