@@ -19,6 +19,8 @@ import { SAID_KEY, voidLines, type SaidLine, type VoidCoord, type VoidLook } fro
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 const INK = "#f6f1ff", DIM = "#9aa6b8";
+/** A log line (one short line per step, ECHO) sits dimmer and smaller than a message. */
+const LOG = "#8f899e";
 const EDGE = "0 1px 2px #000, 0 0 4px #000";
 const LIVE_BUILDER = "https://polio-two.vercel.app";
 
@@ -151,7 +153,7 @@ export function MessageVoid({ coord, colour, priv, look = "pour", question = nul
         {!lines.length ? <li data-void-empty="" style={{ color: DIM, textShadow: EDGE }}>{coord ? "Nothing from the coordinator yet. Its messages land here as it writes them." : "No live coordinator."}</li> : null}
         {lines.map((l) => (
           <li key={l.key} data-void-line={l.who} data-void-at={l.at}
-            style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", textShadow: EDGE, color: l.who === "you" ? colour.inner : l.who === "log" ? "#c8c2d6" : INK, paddingLeft: l.who === "you" ? 18 : 0, borderLeft: l.who === "you" ? `2px solid ${colour.outer}` : "none", marginLeft: l.who === "you" ? 18 : 0 }}>
+            style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", textShadow: EDGE, color: l.who === "you" ? colour.inner : l.who === "log" ? LOG : INK, fontSize: l.who === "log" ? 11.5 : undefined, paddingLeft: l.who === "you" ? 18 : 0, borderLeft: l.who === "you" ? `2px solid ${colour.outer}` : "none", marginLeft: l.who === "you" ? 18 : 0 }}>
             <span data-void-who="" style={{ display: "block", fontSize: 10.5, color: l.who === "you" ? colour.inner : DIM, opacity: 0.85, letterSpacing: ".02em" }}>
               {l.who === "you" ? `you${KIND[l.kind] ? ` · ${KIND[l.kind]}` : ""}` : l.who === "log" ? `${coord?.code || "coordinator"} · ${l.kind || "log"}` : coord?.code || "coordinator"}
               {whenOf(l.at) ? ` · ${whenOf(l.at)}` : ""}

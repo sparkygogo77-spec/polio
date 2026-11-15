@@ -8,13 +8,15 @@
  *   B. a new message scrolls into view (the void sticks to the bottom);
  *   C. the panel's molten fade ends in pure black (#000) where the words sit, in each of the three looks, and the
  *      fade itself is lit;
+ *   E. the Helper passes each chat's log[] to the Builder (time, words and kind per line), and the void shows its
+ *      lines dimmer than messages;
  *   D. the finished-work page has one line per finished chat, newest first, each with its pictures on the line
  *      (every round that names it), the archived ones under a strip, and a picture opens big and closes.
  *
  *   npx next start -p 3613          (a build of this branch; `next dev` works too)
  *   node tests/panel-void.mjs http://127.0.0.1:3613
  *
- * Covers: src/features/agents/panel/voidFeed.ts, src/features/agents/panel/MessageVoid.tsx, src/features/agents/panel/ProductsPage.tsx, src/features/agents/panel/MockPage.tsx, src/features/agents/panel/fixture.ts, src/features/showcase/index.ts
+ * Covers: src/features/agents/panel/voidFeed.ts, src/features/agents/panel/MessageVoid.tsx, src/features/agents/panel/ProductsPage.tsx, src/features/agents/panel/MockPage.tsx, src/features/agents/panel/fixture.ts, src/features/showcase/index.ts, helper/server/lanes.ts
  */
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -54,6 +56,16 @@ if (V && F && L) {
   check("D0 the archived chat apart", p.archived.length === 1 && p.archived[0].chat.id === "console9" && p.archived[0].pictures.length === 1);
 }
 
+/* E: the Helper passes each chat's log to the Builder (ECHO writes it), each line as its time, words and kind only. */
+try {
+  const HL = await jiti.import(join(here, '..', 'helper', 'server', 'lanes.ts'));
+  const fake = 'sk-' + 'a'.repeat(30);
+  const served = HL.blankKeys(HL.forBuilder({ coordinators: [{ id: 'c', name: 'C', chats: [{ id: 'x', name: 'n', state: 'work', pid: 7, log: [{ at: '2026-11-15T10:00:00Z', text: 'Edited store.ts', kind: 'edit', pid: 9 }, { at: '2026-11-15T10:01:00Z', text: `ran with ${fake}`, kind: 'run' }] }] }] }));
+  const x = served.coordinators[0].chats[0];
+  check("E the Helper serves a chat's log to the Builder", Array.isArray(x.log) && x.log.length === 2 && x.log[0].text === 'Edited store.ts' && x.log[0].kind === 'edit', JSON.stringify(x.log));
+  check("E each log line is its time, words and kind only; keys blanked; the chat's pid stays on the PC", JSON.stringify(Object.keys(x.log[0])) === JSON.stringify(['at', 'text', 'kind']) && !JSON.stringify(x).includes(fake) && !('pid' in x));
+} catch (e) { check('E the Helper part loads', false, String(e).slice(0, 160)); }
+
 /* ---------------------------------------------------------------- the page */
 const AT = process.env.PLAYWRIGHT_CHROMIUM ?? "";
 const browser = await chromium.launch({ args: ["--no-sandbox"], ...(AT && existsSync(AT) ? { executablePath: AT } : {}) });
@@ -71,6 +83,12 @@ try {
     const logs = await page.$$eval('[data-message-void] [data-void-line="log"] [data-void-text]', (els) => els.map((e) => e.textContent));
     check("A and every log line", JSON.stringify(logs) === JSON.stringify(row.log.map((m) => m.text)));
     const order = await page.$$eval("[data-message-void] [data-void-at]", (els) => els.map((e) => Date.parse(e.getAttribute("data-void-at"))));
+    const tone = await page.$eval('[data-message-void]', (el) => {
+      const lum = (c) => { const [r, g, b] = c.match(/\d+/g).map(Number); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+      const m = getComputedStyle(el.querySelector('[data-void-line="them"]')), l = getComputedStyle(el.querySelector('[data-void-line="log"]'));
+      return { m: lum(m.color), l: lum(l.color), mf: parseFloat(m.fontSize), lf: parseFloat(l.fontSize) };
+    });
+    check('A log lines sit dimmer and smaller than messages', tone.l < tone.m * 0.75 && tone.lf < tone.mf, JSON.stringify(tone));
     check("A newest at the bottom", order.every((t, i) => i === 0 || t >= order[i - 1]));
     const atBottom = () => page.$eval("[data-message-void] ol", (el) => el.scrollHeight - el.scrollTop - el.clientHeight);
     check("B the void opens at the bottom", (await atBottom()) < 2, String(await atBottom()));
