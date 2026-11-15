@@ -234,7 +234,7 @@ export const DUMP = ({ sheets = [], paths = false } = {}) => {
     for (let a = el.parentElement; a && a !== document.documentElement; a = a.parentElement) { up++; if (getComputedStyle(a).position !== "static") { cb = a; break; } }
     if (!cb || cb === document.body && getComputedStyle(cb).position === "static") return { ...au, of: { by: "initial", box: [0, 0, innerWidth, innerHeight] } };
     const q = cb.getBoundingClientRect();
-    const b = edges(q.left + scrollX + cb.clientLeft, q.top + scrollY + cb.clientTop, cb.clientWidth, cb.clientHeight);
+    const sc = scrollOf(cb), b = edges(q.left + sc.x + cb.clientLeft, q.top + sc.y + cb.clientTop, cb.clientWidth, cb.clientHeight);
     return { ...au, of: { by: "block", up, box: [b.x, b.y, b.w, b.h] } };
   };
   /*
@@ -332,6 +332,29 @@ export const DUMP = ({ sheets = [], paths = false } = {}) => {
   const I = new DOMMatrix();
   /* A box by its edges: the left and top rounded, and the right and bottom, so two boxes that touch still touch (the size is what is left between them). */
   const edges = (x, y, w, h) => { const x0 = round(x), y0 = round(y); return { x: x0, y: y0, w: round(x + w) - x0, h: round(y + h) - y0 }; };
+  /*
+   * WHERE THE PAGE'S SCROLL IS ADDED. A box is its window place plus the
+   * scroll, so a part in the flow reads the same at any scroll. A part pinned
+   * to the window does not move with the page: read with the page scrolled
+   * (a press's state, read before the page was back at its top), the scroll
+   * put it that far down (sol face's art viewer, a fixed full-window dialog,
+   * at y 3,528; tests/pinned-states.mjs). An element that is `position:
+   * fixed`, or inside one, with no transform, filter or perspective above it
+   * that would hold it to the page instead, takes its window place.
+   */
+  const pinnedMemo = new Map();
+  const pinnedToWindow = (el) => {
+    if (!el || el === document.body || el === document.documentElement) return false;
+    if (pinnedMemo.has(el)) return pinnedMemo.get(el);
+    const cs = getComputedStyle(el);
+    const traps = (s) => (s.transform && s.transform !== "none") || (s.filter && s.filter !== "none") || (s.perspective && s.perspective !== "none") || /transform|filter|perspective/.test(s.willChange || "") || /paint|layout|strict|content/.test(s.contain || "");
+    let v;
+    if (cs.position === "fixed") { v = true; for (let a = el.parentElement; a && a !== document.documentElement; a = a.parentElement) if (traps(getComputedStyle(a))) { v = false; break; } }
+    else v = pinnedToWindow(el.parentElement);
+    pinnedMemo.set(el, v);
+    return v;
+  };
+  const scrollOf = (el) => (pinnedToWindow(el) ? { x: 0, y: 0 } : { x: scrollX, y: scrollY });
   const mround = (m) => [m.a, m.b, m.c, m.d].map((v) => Math.round(v * 10000) / 10000).concat([m.e, m.f].map((v) => Math.round(v * 100) / 100));
   const isIdentity = (m) => !m || mround(m).every((v, i) => v === [1, 0, 0, 1, 0, 0][i]);
   const pageMatrix = (tf, origin, box) => {
@@ -690,7 +713,8 @@ export const DUMP = ({ sheets = [], paths = false } = {}) => {
   };
   const walkIn = (el, t, cs, tf, tfo, inSvg, ctx, still = {}) => {
     const r = el.getBoundingClientRect();
-    let box = { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height };
+    const sc = scrollOf(el);
+    let box = { x: r.left + sc.x, y: r.top + sc.y, w: r.width, h: r.height };
     /*
      * WORDS FOR A SCREEN READER ONLY. gotchi.gg's device says "still an egg."
      * on its screen, drawn on the canvas, and again in a 1×1 box clipped to
@@ -804,7 +828,7 @@ export const DUMP = ({ sheets = [], paths = false } = {}) => {
         const rg = document.createRange(); rg.selectNodeContents(n);
         for (const q of Array.from(rg.getClientRects())) if (q.width && q.height) { x0 = Math.min(x0, q.left); y0 = Math.min(y0, q.top); x1 = Math.max(x1, q.right); y1 = Math.max(y1, q.bottom); lineTops.push(q.top); }
       }
-      if (x1 > x0) { const b = edges(x0 + scrollX, y0 + scrollY, x1 - x0, y1 - y0); e.tb = [b.x, b.y, b.w, b.h]; }
+      if (x1 > x0) { const sc = scrollOf(el), b = edges(x0 + sc.x, y0 + sc.y, x1 - x0, y1 - y0); e.tb = [b.x, b.y, b.w, b.h]; }
       /*
        * A LINE SET AT `line-height: normal` has no number to read: its real line height is the pitch of the
        * lines the browser drew (the distance between two lines of its own words), else the height of its one line.
@@ -844,7 +868,7 @@ export const DUMP = ({ sheets = [], paths = false } = {}) => {
         const qs = Array.from(rg.getClientRects()).filter((q) => q.width > 0 && q.height > 0);
         if (!qs.length) continue;
         const [l, t, r, b] = [Math.min(...qs.map((q) => q.left)), Math.min(...qs.map((q) => q.top)), Math.max(...qs.map((q) => q.right)), Math.max(...qs.map((q) => q.bottom))];
-        const bx = edges(l + scrollX, t + scrollY, r - l, b - t);
+        const sc = scrollOf(el), bx = edges(l + sc.x, t + sc.y, r - l, b - t);
         ot.push([n.textContent.replace(/\s+/g, " "), bx.x, bx.y, bx.w, bx.h, new Set(qs.map((q) => Math.round(q.top))).size, before(n)]);
       }
       if (ot.length) e.ot = ot;

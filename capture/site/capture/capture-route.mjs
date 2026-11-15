@@ -755,6 +755,25 @@ lap("frames+worlds");
  * unmarked, so an element with no role in the tree has none here.
  */
 const STATES = new Set(["pressed", "expanded", "disabled", "checked", "selected", "current", "required", "invalid", "readonly", "modal", "hidden"]);
+/*
+ * BACK AT THE TOP, NOW. A state is read with the page back at its top
+ * (`dump.mjs` gives the flow its place plus the scroll). `scrollTo(0, 0)`
+ * on a page whose stylesheet scrolls smoothly only starts the way back, and
+ * the read came first: every part pinned to the window in that state was
+ * written as far down as the window still was (sol face's art viewer at y
+ * 3,528, sunkcoin's header at 2,210: tests/pinned-states.mjs). The scroll is
+ * made at once, waited for, and the page given two frames for what it does
+ * on a scroll (a header that drops its "scrolled" look) before the read.
+ */
+const toTopNow = async () => {
+  const roots = [document.documentElement, document.body].filter(Boolean);
+  const was = roots.map((r) => r.style.scrollBehavior);
+  for (const r of roots) r.style.scrollBehavior = "auto";
+  const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
+  for (let i = 0; i < 30 && (scrollX || scrollY); i++) { scrollTo({ top: 0, left: 0, behavior: "instant" }); await frame(); }
+  roots.forEach((r, i) => { r.style.scrollBehavior = was[i]; });
+  await frame(); await frame();
+};
 const markRoles = async () => {
 /* Marks from an earlier read on the same page (a press undone in place) would stay on an element whose state is gone: swept first. */
 await page.evaluate(() => { for (const el of document.querySelectorAll("[data-ax-role],[data-ax-name],[data-ax-state]")) { delete el.dataset.axRole; delete el.dataset.axName; delete el.dataset.axState; } }).catch(() => {});
@@ -1547,7 +1566,7 @@ if (withStates) {
         await page.evaluate(() => window.__sinkPress?.releaseAll()).catch(() => {});
         continue;
       }
-      await page.evaluate(() => scrollTo(0, 0));
+      await page.evaluate(toTopNow);
       await markRoles();
       /* A page that could not be read after the press (it was still changing, or went): no state, and the page loaded again before the next. */
       const now = await page.evaluate(DUMP, { sheets, paths: true }).catch((e) => { console.error(`state ${opt.g}:${opt.o} (${opt.name}): the page could not be read after it (${String(e.message ?? e).split("\n")[0]})`); return null; });
