@@ -12,6 +12,8 @@ import { attachCaptured, giveCopies } from "./shelf/index.ts";
 import { learnFromDoc, type LearnState } from "./learn.ts";
 import { standInFromDoc, type StandIn } from "./standIn.ts";
 import { isTaken } from "./bring-in/reimport.ts";
+import { unscrollPinned } from "./pinnedStates.ts";
+export { unscrollPinned };
 export interface DocIn {
   pages?: { id: string }[];
   nodes?: unknown[];
@@ -179,7 +181,7 @@ export function takeDoc<P extends DocPrev>(
     // A copy button nothing was decided for copies what it sits beside (library/copyButton.ts).
     nodes: (() => {
       const nodes = doc.nodes && doc.behaviours ? attachCaptured(doc.nodes as Parameters<typeof attachCaptured>[0], doc.behaviours, doc.keyframes) : doc.nodes ?? s.nodes;
-      return fitLeading(storedStacks(withOptions(giveCopies(nodes as Parameters<typeof giveCopies>[0]) as typeof nodes)));
+      return fitLeading(unscrollPinned(storedStacks(withOptions(giveCopies(nodes as Parameters<typeof giveCopies>[0]) as typeof nodes))));
     })(),
     groups: doc.groups ?? s.groups,
     shapes: doc.shapes ?? s.shapes,
