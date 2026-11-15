@@ -5,6 +5,8 @@ import dynamic from "next/dynamic";
 
 /* The route's page loads with its route: a static import here put every page of the Builder in every route's script (`tests/route-split.mjs`). */
 const ShowcasePage = dynamic<RouteProps>(() => import("./ShowcasePage").then((m) => m.ShowcasePage));
+/* The Agents coordinator panel's mock (lane VOID): its pieces from a made-up feed, judged before they are wired in. */
+const PanelMockPage = dynamic<RouteProps>(() => import("@/features/agents/panel/MockPage").then((m) => m.PanelMockPage));
 
 /**
  * Kitchen sink: every primitive, every subsystem, live. Also an example of a
@@ -19,7 +21,10 @@ export const showcase = defineFeature({
   demo: true,
   // Kept as a developer reference; the Builder's library is where components are browsed.
   hidden: true,
-  routes: [{ path: "/showcase", component: ShowcasePage, title: "Showcase" }],
+  routes: [
+    { path: "/showcase", component: ShowcasePage, title: "Showcase" },
+    { path: "/showcase/agents-panel", component: PanelMockPage, title: "Coordinator panel mock", fullBleed: true },
+  ],
   settings: [
   ],
   commands: [
