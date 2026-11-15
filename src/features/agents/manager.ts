@@ -238,6 +238,17 @@ export const slideAcross = (width: number, options: number) => Math.max(1, Math.
 
 /** A chat is mature at about five turns (lane-rules): "2/5"; `tone` is amber at five, red past it. */
 export const TURNS = 5;
+/**
+ * Steps against the budget and the context used (J, 2026-11-15: "the indicator should just let it be known, while also
+ * including context usage"): shown, never a cut-off; amber past the budget. Null when the row has neither field.
+ */
+export function stepsOf(x: LaneChat | null): { words: string; share: number; over: boolean; ctx: number | null } | null {
+  if (!x || (typeof x.steps !== "number" && typeof x.contextPct !== "number")) return null;
+  const steps = typeof x.steps === "number" ? x.steps : null, budget = typeof x.budget === "number" && x.budget > 0 ? x.budget : null;
+  const ctx = typeof x.contextPct === "number" ? Math.round(x.contextPct) : null;
+  const words = [steps !== null ? `${steps}${budget ? `/${budget}` : ""} steps` : "", ctx !== null ? `${ctx}% context` : ""].filter(Boolean).join(" · ");
+  return { words, share: steps !== null && budget ? Math.min(1, steps / budget) : ctx !== null ? ctx / 100 : 0, over: steps !== null && budget !== null && steps > budget, ctx };
+}
 export function turnsOf(x: LaneChat | null): { words: string; tone: "ok" | "full" | "over" } | null {
   if (!x || typeof x.turns !== "number") return null;
   return { words: `${x.turns}/${TURNS}`, tone: x.turns > TURNS ? "over" : x.turns === TURNS ? "full" : "ok" };
