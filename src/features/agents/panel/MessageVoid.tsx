@@ -1,0 +1,188 @@
+"use client";
+/**
+ * THE VOID (J, 2026-11-15, reading 8 of Pleo/handovers/open/dockleft/j-words.md): a collapsed coordinator panel's
+ * body. The panel's own molten effect, in the coordinator's colour, fades down into pure black, and in the black are
+ * the coordinator's messages and log lines, one to one and whole, newest at the bottom, with what J typed between
+ * them. No boxed terminal. The input row (Send, Note, New chat) stays at the foot, in the panel's colour.
+ *
+ * Props `{ coord, feed, colour, priv }` (LEFTDOCK wires it into the panel). `look` picks the fade (round
+ * `void-match`); `question` turns Send into Answer while one is open.
+ */
+import * as React from "react";
+import { moltenClass, moltenKeyClass, moltenSeed } from "@/core/ui/molten";
+import { HELPER_ORIGIN } from "../context";
+import { ANSWER_URL } from "../Decisions";
+import { whenOf, type Decision, type LanesFeed } from "../lanes";
+import { SAY_WHEN, type Colours } from "../manager";
+import { scrub } from "../privacy";
+import { SAID_KEY, voidLines, type SaidLine, type VoidCoord, type VoidLook } from "./voidFeed";
+
+const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
+const INK = "#f6f1ff", DIM = "#9aa6b8";
+const EDGE = "0 1px 2px #000, 0 0 4px #000";
+const LIVE_BUILDER = "https://polio-two.vercel.app";
+
+type Reply = { ok: true } | { ok: false; says: string };
+async function post(url: string, body: Record<string, unknown>, newer = false): Promise<Reply> {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), 4000);
+  try {
+    const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: stop.signal });
+    const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+    if (r.ok && j?.ok) return { ok: true };
+    return { ok: false, says: r.status === 403 && newer ? "Not saved on your PC: the Helper there is older than this Builder." : `Not sent: ${j?.error ?? `the helper answered ${r.status}`}.` };
+  } catch {
+    if (window.location.origin !== LIVE_BUILDER) return { ok: false, says: "Not sent: the helper takes presses from the live Builder only, while it runs." };
+    return { ok: false, says: "Not saved on your PC: the Helper is off. Start it, then press again." };
+  } finally { clearTimeout(timer); }
+}
+
+const readSaid = (): SaidLine[] => { try { const v = JSON.parse(localStorage.getItem(SAID_KEY) ?? "[]"); return Array.isArray(v) ? (v as SaidLine[]) : []; } catch { return []; } };
+const keepSaid = (v: SaidLine[]) => { try { localStorage.setItem(SAID_KEY, JSON.stringify(v)); } catch { /* not kept, still shown */ } };
+
+/** How the molten face fades into the black, per look. Every one ends in transparent, over the void's #000. */
+function Fade({ look, colour, seed }: { look: VoidLook; colour: Colours; seed: string }) {
+  const face: React.CSSProperties = { ...(moltenSeed(seed) as React.CSSProperties), position: "absolute", borderRadius: 0, filter: colour.turn ? `hue-rotate(${colour.turn}deg)` : undefined, pointerEvents: "none" };
+  if (look === "rim") {
+    const mask = "radial-gradient(ellipse 110% 85% at 50% 60%, transparent 50%, #000 100%)";
+    return (
+      <div aria-hidden data-void-fade="rim" className={moltenClass(colour.block)} style={{ ...face, inset: 0, maskImage: mask, WebkitMaskImage: mask }}>
+        <span data-molten="" />
+      </div>
+    );
+  }
+  if (look === "ember") {
+    const mask = "linear-gradient(to bottom, #000 0, #000 46px, transparent 64px)";
+    return (
+      <>
+        <div aria-hidden data-void-fade="ember" className={moltenClass(colour.block)} style={{ ...face, inset: "0 0 auto 0", height: 64, maskImage: mask, WebkitMaskImage: mask }}><span data-molten="" /></div>
+        <div aria-hidden style={{ position: "absolute", left: 0, right: 0, top: 50, height: 2, background: colour.inner, boxShadow: `0 0 10px 2px ${colour.outer}`, opacity: 0.85, pointerEvents: "none" }} />
+      </>
+    );
+  }
+  const mask = "linear-gradient(to bottom, #000 0%, rgba(0,0,0,.85) 14%, rgba(0,0,0,.35) 30%, transparent 40%)";
+  return (
+    <div aria-hidden data-void-fade="pour" className={moltenClass(colour.block)} style={{ ...face, inset: 0, maskImage: mask, WebkitMaskImage: mask }}>
+      <span data-molten="" />
+    </div>
+  );
+}
+
+export interface MessageVoidProps {
+  coord: VoidCoord | null;
+  feed?: LanesFeed | null;
+  colour: Colours;
+  priv: boolean;
+  look?: VoidLook;
+  question?: Decision | null;
+  /** The coordinator's name as the panel shows it ("C11 · PIONEER"); its code word when left out. */
+  name?: string;
+  className?: string;
+  style?: React.CSSProperties;
+}
+
+export function MessageVoid({ coord, colour, priv, look = "pour", question = null, name, className, style }: MessageVoidProps) {
+  const [said, setSaid] = React.useState<SaidLine[]>([]);
+  React.useEffect(() => setSaid(readSaid()), []);
+  const lines = React.useMemo(() => voidLines(coord, said), [coord, said]);
+  const list = React.useRef<HTMLOListElement>(null);
+  /* Stuck to the bottom until J scrolls up; back at the bottom, stuck again. */
+  const stuck = React.useRef(true);
+  const [unseen, setUnseen] = React.useState(0);
+  const seenCount = React.useRef(0);
+  React.useLayoutEffect(() => {
+    const el = list.current;
+    if (!el) return;
+    if (stuck.current) { el.scrollTop = el.scrollHeight; setUnseen(0); seenCount.current = lines.length; }
+    else setUnseen(Math.max(0, lines.length - seenCount.current));
+  }, [lines]);
+  const onScroll = () => {
+    const el = list.current;
+    if (!el) return;
+    stuck.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+    if (stuck.current) { setUnseen(0); seenCount.current = lines.length; }
+  };
+  const toBottom = () => { const el = list.current; if (!el) return; stuck.current = true; el.scrollTo({ top: el.scrollHeight, behavior: "smooth" }); setUnseen(0); seenCount.current = lines.length; };
+
+  const [text, setText] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const [says, setSays] = React.useState("");
+  const who = name || coord?.code || "the coordinator";
+  const send = async (kind: "say" | "note" | "new-chat" | "answer") => {
+    const words = text.trim();
+    if (busy || !words || !coord) return;
+    if (kind === "answer" && !question) return;
+    setBusy(true); setSays("");
+    const r = kind === "answer"
+      ? await post(ANSWER_URL, { id: question!.id, answer: words })
+      : await post(`${HELPER_ORIGIN}/lanes/press`, { kind, target: kind === "note" && question ? question.id : coord.id, text: words }, true);
+    setBusy(false);
+    if (!r.ok) { setSays(r.says); return; }
+    const row: SaidLine = { at: new Date().toISOString(), kind, text: words, to: coord.id };
+    const next = [...readSaid(), row].slice(-60);
+    keepSaid(next); setSaid(next); setText("");
+    stuck.current = true;
+    setSays(kind === "answer" ? "Answered. The coordinator reads it on its next turn." : SAY_WHEN);
+  };
+  const key = (kind: "say" | "note" | "new-chat" | "answer", words: string, primary = false) => {
+    const off = busy || !text.trim() || !coord;
+    return (
+      <button key={kind} type="button" data-void-send={kind} disabled={off} onClick={() => void send(kind)}
+        className={primary ? moltenKeyClass(colour.block) : undefined}
+        style={{ ...(primary ? (moltenSeed(`${coord?.id ?? "void"}:send`) as React.CSSProperties) : {}), height: 26, padding: "0 11px", borderRadius: 7, fontSize: 11.5, fontWeight: 800, color: INK, textShadow: EDGE, background: primary ? undefined : "transparent", border: `1px solid ${primary ? colour.inner : "rgba(255,255,255,.22)"}`, opacity: off ? 0.45 : 1, filter: primary && colour.turn ? `hue-rotate(${colour.turn}deg)` : undefined }}>
+        {primary ? <span data-molten="" /> : null}<span>{words}</span>
+      </button>
+    );
+  };
+  const KIND: Record<string, string> = { say: "", note: "note", "new-chat": "new chat", answer: "answer" };
+
+  return (
+    <section data-message-void={coord?.id ?? ""} data-void-look={look} aria-label={`Messages from ${who}`} className={className}
+      style={{ position: "relative", display: "flex", flexDirection: "column", minHeight: 0, overflow: "hidden", background: "#000", color: INK, fontFamily: mono, ...style }}>
+      <Fade look={look} colour={colour} seed={`${coord?.id ?? "void"}:void`} />
+      <ol ref={list} data-void-lines={lines.length} onScroll={onScroll}
+        style={{ position: "relative", zIndex: 1, flex: "1 1 auto", minHeight: 0, margin: 0, listStyle: "none", overflowY: "auto", padding: look === "ember" ? "72px 14px 10px" : "44px 14px 10px", display: "flex", flexDirection: "column", gap: 9, fontSize: 12.5, lineHeight: 1.5, scrollbarWidth: "thin", scrollbarColor: `${colour.outer} transparent` }}>
+        {/* The list's first child pushes the lines to the bottom while they are few. */}
+        <li aria-hidden style={{ flex: "1 1 auto" }} />
+        {!lines.length ? <li data-void-empty="" style={{ color: DIM, textShadow: EDGE }}>{coord ? "Nothing from the coordinator yet. Its messages land here as it writes them." : "No live coordinator."}</li> : null}
+        {lines.map((l) => (
+          <li key={l.key} data-void-line={l.who} data-void-at={l.at}
+            style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", textShadow: EDGE, color: l.who === "you" ? colour.inner : l.who === "log" ? "#c8c2d6" : INK, paddingLeft: l.who === "you" ? 18 : 0, borderLeft: l.who === "you" ? `2px solid ${colour.outer}` : "none", marginLeft: l.who === "you" ? 18 : 0 }}>
+            <span data-void-who="" style={{ display: "block", fontSize: 10.5, color: l.who === "you" ? colour.inner : DIM, opacity: 0.85, letterSpacing: ".02em" }}>
+              {l.who === "you" ? `you${KIND[l.kind] ? ` · ${KIND[l.kind]}` : ""}` : l.who === "log" ? `${coord?.code || "coordinator"} · ${l.kind || "log"}` : coord?.code || "coordinator"}
+              {whenOf(l.at) ? ` · ${whenOf(l.at)}` : ""}
+            </span>
+            <span data-void-text="">{scrub(priv, l.text)}</span>
+          </li>
+        ))}
+      </ol>
+      {unseen ? (
+        <button type="button" data-void-unseen={unseen} onClick={toBottom}
+          style={{ position: "absolute", zIndex: 2, right: 14, bottom: 118, padding: "2px 10px", borderRadius: 999, fontSize: 11, fontWeight: 800, color: "#000", background: colour.inner, boxShadow: `0 0 10px ${colour.outer}` }}>
+          ↓ {unseen} new
+        </button>
+      ) : null}
+      {question ? <p data-void-question={question.id} style={{ position: "relative", zIndex: 1, margin: 0, padding: "4px 14px", fontSize: 11, color: "#ffd0d0" }}>Open question · {question.question}</p> : null}
+      <form data-void-input="" onSubmit={(e) => { e.preventDefault(); void send(question ? "answer" : "say"); }}
+        style={{ position: "relative", zIndex: 1, flex: "0 0 auto", display: "flex", flexDirection: "column", gap: 6, padding: "8px 10px 9px", borderTop: `1px solid ${colour.outer}55`, background: "#000" }}>
+        <span style={{ display: "flex", alignItems: "flex-start", gap: 6 }}>
+          <span aria-hidden style={{ color: colour.inner, fontSize: 14, lineHeight: "28px", textShadow: `0 0 6px ${colour.outer}` }}>›</span>
+          <textarea data-void-text-input="" aria-label={question ? `Answer, or say something to ${who}` : `Say something to ${who}`}
+            placeholder={question ? "Type an answer, a note, or a new chat's brief" : `Say something to ${coord?.code || "the coordinator"}`}
+            value={text} rows={2} onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(question ? "answer" : "say"); } }}
+            onKeyUp={(e) => e.stopPropagation()}
+            style={{ flex: "1 1 auto", minWidth: 0, boxSizing: "border-box", minHeight: 44, maxHeight: 140, resize: "none", padding: "5px 8px", borderRadius: 7, border: `1px solid ${colour.outer}66`, background: "#000", color: "#fff", font: `12.5px ${mono}`, outlineColor: colour.inner, outlineOffset: -1 }} />
+        </span>
+        <span style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
+          {question ? key("answer", "Answer", true) : key("say", `Send to ${coord?.code || "coordinator"}`, true)}
+          {key("note", "Note")}
+          {key("new-chat", "New chat")}
+        </span>
+        <span data-void-says="" role="status" style={{ fontSize: 10.5, color: says && !says.startsWith("Saved") && !says.startsWith("Answered") ? "#ffc9c9" : DIM }}>
+          {says || "Enter sends · Shift+Enter a new line · read on the coordinator's next turn"}
+        </span>
+      </form>
+    </section>
+  );
+}
