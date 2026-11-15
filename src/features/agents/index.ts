@@ -1,6 +1,7 @@
-import { Bot } from "lucide-react";
+import { Bot, Flag } from "lucide-react";
 import { defineFeature, type MenuEntry } from "@/core/types";
-import { AgentsButton, AgentsHost, ACTION_ICONS } from "./AgentsDock";
+import { useStudio } from "@/features/studio/board/store";
+import { AgentsHost, ACTION_ICONS } from "./AgentsLeft";
 import { ACTION_WORDS, PART_ACTIONS } from "./context";
 import { openDock } from "./store";
 
@@ -19,13 +20,12 @@ function askMenu(partId: string): MenuEntry {
 export const agents = defineFeature({
   id: "agents",
   name: "Agents",
-  description: "The Agents button, the dock the helper serves, and Ask agents on a part.",
+  description: "The coordinator panel on the left of the board (the green key at the end of the tool row), and Ask agents on a part.",
   icon: Bot,
   hidden: true,
   topBarItems: [
-    /* Beside Go live (21): the other thing that changes the site from outside the board. */
-    { id: "agents.button", order: 21.5, component: AgentsButton, routes: onSiteRoutes },
-    /* The dock and the five-action chooser. Draws nothing in the bar itself. */
+    /* LEFTDOCK (J, 2026-11-15): no Agents button and no question ball in the top bar; the green key on the board's tool
+       row is the Agents button (`AgentsLeft.tsx#AgentsKey`). This draws nothing: the whole-screen manager and the chooser. */
     { id: "agents.host", order: 98.7, component: AgentsHost, routes: onSiteRoutes },
   ],
   contextMenus: [
@@ -33,6 +33,9 @@ export const agents = defineFeature({
     { scope: "studio-live-node", order: 50, items: (target) => (target.data && typeof (target.data as { id?: unknown }).id === "string" ? [{ type: "separator" }, askMenu((target.data as { id: string }).id)] : []) },
   ],
   commands: [
-    { id: "agents.open", label: "Agents: open the dock", group: "Builder", icon: Bot, keywords: ["agents", "claude", "helper", "ask"], run: () => openDock() },
+    { id: "agents.open", label: "Agents: open the coordinator panel", group: "Builder", icon: Bot, keywords: ["agents", "claude", "helper", "ask", "coordinator"], run: () => openDock() },
+    /* The green key was Finish, the way into the timeline; the timeline is still one command away (LEFTDOCK). */
+    { id: "studio.timeline", label: "Finish: the timeline, the brief and everything asked of Claude", group: "Builder", icon: Flag, keywords: ["finish", "timeline", "book", "brief", "queue"],
+      run: () => { const s = useStudio.getState(); s.setMode(s.mode === "book" ? "design" : "book"); } },
   ],
 });

@@ -119,7 +119,8 @@ if (L?.readFeed && M?.coordLabel) {
   const cols = M.columnsOf(three);
   check("24: a coordinator reads as in the console: number, emoji, code word", M.coordLabel(cols[0]) === "C8 · 🧽 PIONEER", M.coordLabel(cols[0]));
   check("29/31: three live coordinators are three columns, oldest first; the newest is still the current one", cols.map((c) => c.label).join() === "C8,C9,C10" && M.currentOf(cols)?.label === "C10" && cols[2].current, cols.map((c) => c.label).join());
-  check("30: their colours by place: green, purple, amber", cols.map((c) => c.colours.outer).join() === "#2fd27a,#a06bff,#f2a51f", cols.map((c) => c.colours.outer).join());
+  /* LEFTDOCK (J, 2026-11-15, newer than mark 30): green, blue, yellow, red by place. */
+  check("30: their colours by place: green, blue, yellow", cols.map((c) => c.colours.outer).join() === "#2fd27a,#2f7bff,#f2c230", cols.map((c) => c.colours.outer).join());
   check("29: a chat with no runBy stands under the current (newest) one", cols[2].panes.length === 0 && cols[0].panes.length === 3, cols.map((c) => c.panes.length).join());
   const feed1 = L.readFeed(FEED);
   check("25: a chat's area is read, its colour known; the areas of a list counted in J's order", feed1.coordinators[0].chats.find((x) => x.id === STAGE.id).area === "Console" && M.areaColour({ area: "Console" }) === "#c084fc" && M.areasIn([{ area: "Tests" }, { area: "Console" }, { area: "Tests" }]).map((a) => `${a.area}:${a.count}`).join() === "Console:1,Tests:2");
@@ -563,10 +564,10 @@ try {
           term: document.querySelector("[data-manager-term-name]")?.textContent, current: cs.find((c) => c.getAttribute("data-current") === "1")?.getAttribute("data-label"),
           over: document.documentElement.scrollWidth > innerWidth + 1 };
       });
-      const labels = ["C8", "C9", "C10"].slice(0, n).join(), outer = ["#2fd27a", "#a06bff", "#f2a51f"].slice(0, n).join();
+      const labels = ["C8", "C9", "C10"].slice(0, n).join(), outer = ["#2fd27a", "#2f7bff", "#f2c230"].slice(0, n).join();
       const newest = n === 2 ? "C9 · 🛰️ NINE" : "C10 · 🧭 TEN";
       check(`29-31: ${n} coordinators at ${w} px: a column each, oldest first, side by side with the rail, nothing over`, got.labels === labels && got.side && !got.over, JSON.stringify(got));
-      check(`30: ${n} coordinators at ${w} px: green, purple${n === 3 ? ", amber" : ""} in that order, columns and rings alike`, got.outer === outer && got.rings === outer, `${got.outer} | ${got.rings}`);
+      check(`30: ${n} coordinators at ${w} px: green, blue${n === 3 ? ", yellow" : ""} in that order, columns and rings alike`, got.outer === outer && got.rings === outer, `${got.outer} | ${got.rings}`);
       check(`29: ${n} coordinators at ${w} px: the terminal talks to the newest (current) one`, got.term === newest && got.current === labels.split(",").pop(), `${got.term} ${got.current}`);
     }
     await cx.close();

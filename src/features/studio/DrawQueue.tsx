@@ -273,7 +273,7 @@ function QueueQuestion({ job }: { job: DrawJob }) {
  * and the same 2px stroke as every other icon on the bar, so it sits in a row
  * with them without looking hand-made.
  */
-function FlagCheck({ className }: { className?: string }) {
+export function FlagCheck({ className }: { className?: string }) {
   return (
     <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <path d="M4 15V4.5a9 9 0 0 1 8 0 9 9 0 0 0 8 0V15a9 9 0 0 1-8 0 9 9 0 0 0-8 0Z" />

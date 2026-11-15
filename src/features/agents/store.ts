@@ -28,9 +28,30 @@ interface AgentsState {
   lit: { id: string; at: number } | null;
   /** The full-screen Agents manager (J's columns, 2026-11-11): a toggle from the dock; while it shows, a question opens over its column there. */
   manager: boolean;
+  /**
+   * LEFTDOCK (J, 2026-11-15): whose panel stands on the left of the board, by the coordinator's column id ("" is the
+   * first live coordinator, the green one). `open` says whether it shows; there is no dock on the right any more.
+   */
+  left: string;
 }
 
-export const useAgents = create<AgentsState>(() => ({ open: false, action: null, partId: null, reach: "checking", ask: null, seq: 0, compare: null, tab: "chats", lit: null, manager: false }));
+export const useAgents = create<AgentsState>(() => ({ open: false, action: null, partId: null, reach: "checking", ask: null, seq: 0, compare: null, tab: "chats", lit: null, manager: false, left: "" }));
+
+/**
+ * A coordinator's button (the green key, or a tab beside it): its panel opens on the left of the board. A second
+ * press on the same one gives the site panel back; a press on another swaps the panel to that coordinator.
+ */
+export function pressCoordinator(id: string) {
+  const s = useAgents.getState();
+  if (s.open && !s.manager && s.left === id) { closeDock(); return; }
+  if (!s.open) openDock();
+  useAgents.setState({ left: id, manager: false });
+}
+
+/** The ask a part made is answered or put away: the panel stays, the helper's page goes back out of sight. */
+export function closeAction() {
+  useAgents.setState({ action: null, partId: null, tab: "chats" });
+}
 
 /** Open one question: the dock on the chats, that question open and lit (a slice of the pie, an orb, a moon). */
 export function openQuestion(id: string) {
@@ -55,7 +76,7 @@ export function closeDock() {
   useAgents.setState({ open: false, action: null, partId: null, manager: false });
 }
 
-/** The manager takes the whole screen; the dock stays loaded under it (the site bridge lives in its frame). */
+/** The manager takes the whole screen; the left panel stays loaded under it (the site bridge lives in its frame). */
 export function openManager() {
   if (!useAgents.getState().open) openDock();
   useAgents.setState({ manager: true, tab: "chats" });
