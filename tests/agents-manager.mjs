@@ -283,7 +283,8 @@ try {
       return { outer: so.borderTopColor, ow: [so.borderTopWidth, so.borderRightWidth, so.borderBottomWidth, so.borderLeftWidth].join(), or: so.borderTopLeftRadius, inner: si.borderTopColor, iw: [si.borderTopWidth, si.borderRightWidth, si.borderBottomWidth, si.borderLeftWidth].join(), ir: si.borderTopLeftRadius, gap: [ri.left - ro.left, ri.top - ro.top, ro.right - ri.right, ro.bottom - ri.bottom].map((n) => Math.round(n * 10) / 10).join(), fill: si.backgroundColor };
     }), [C7.id, C8.id]);
     check("B: the outside ring: a 7 px band in the coordinator's colour and a 3 px line inside it, touching, even all round, rounded", ring.every((r) => r.ow === "7px,7px,7px,7px" && r.iw === "3px,3px,3px,3px" && r.gap === "7,7,7,7" && r.or === "14px" && r.ir === "7px"), JSON.stringify(ring[0]));
-    check("B (BAM mark 30): C7, the oldest, green; C8 purple; each column tinted with its colour", ring[0].outer === rgb(FIRST) && ring[0].inner === rgb(FIRST_IN) && ring[1].outer === rgb(PURPLE) && ring[0].fill !== ring[1].fill && !/rgba\(0, 0, 0, 0\)/.test(ring[0].fill), `${ring[0].outer} ${ring[0].inner} ${ring[1].outer}`);
+    /* LEFTDOCK (J, 2026-11-15): the second live coordinator is blue now. */
+    check("B (BAM mark 30, LEFTDOCK): C7, the oldest, green; C8 blue; each column tinted with its colour", ring[0].outer === rgb(FIRST) && ring[0].inner === rgb(FIRST_IN) && ring[1].outer === rgb(BLUE) && ring[0].fill !== ring[1].fill && !/rgba\(0, 0, 0, 0\)/.test(ring[0].fill), `${ring[0].outer} ${ring[0].inner} ${ring[1].outer}`);
     const head = await page.evaluate((id) => { const h = document.querySelector(`[data-manager-head="${id}"]`); return { c: h.querySelector("[data-manager-cnumber]")?.textContent, size: parseFloat(getComputedStyle(h.querySelector("[data-manager-cnumber]")).fontSize), count: h.querySelector("[data-manager-count]")?.getAttribute("data-manager-count"), turns: h.querySelector("[data-manager-turns]")?.textContent, asks: [...h.querySelectorAll("[data-manager-ask]")].map((e) => e.getAttribute("data-manager-ask")).join() }; }, C8.id);
     const head7 = await page.evaluate((id) => { const h = document.querySelector(`[data-manager-head="${id}"]`); return { turns: h.querySelector("[data-manager-turns]")?.textContent, count: h.querySelector("[data-manager-count]")?.getAttribute("data-manager-count"), asks: [...h.querySelectorAll("[data-manager-ask]")].map((e) => e.getAttribute("data-manager-ask")).join(), btn: h.querySelector("[data-manager-questions]")?.textContent }; }, C7.id);
     check("B: the head: the C-number big, the question count as a plain red disc, the coordinator's own question as a red button, its turn out of 5", head.c === "C8" && head.size >= 26 && head.count === "3" && head.asks === "" && head.turns === "# 2/5" && head7.turns === "# 21/5" && head7.count === "0" /* BAM mark 41: the count is its chat panes' questions; C7's own is in its list */ && head7.asks === "" && head7.btn === "?All" /* and its list is still one press away */ /* BAM mark 11: one question button, no pills */, JSON.stringify({ head, head7 }));
@@ -334,7 +335,7 @@ try {
     const boardBg = await page.evaluate(() => { const b = document.querySelector('[data-lanes-board="beside"]'); return [getComputedStyle(b).backgroundColor, getComputedStyle(b.querySelector("svg")).backgroundColor].join(); });
     check("C: the orb system has its own corner at the right of the columns, with no box behind it", orbs.x >= c7.r && orbs.w >= 300 && near(orbs.r, 1500, 12) && boardBg === "rgba(0, 0, 0, 0),rgba(0, 0, 0, 0)" && (await page.locator("[data-manager-orbs] [data-lanes-sun]").count()) === 1, `${JSON.stringify(orbs)} ${boardBg}`);
     const rings = await page.evaluate(() => [...document.querySelectorAll("[data-lanes-ring]")].map((r) => `${r.getAttribute("data-lanes-ring")}=${r.getAttribute("data-own")}`).sort().join());
-    check("C/S: a ring per column, each in its coordinator's colour, whatever its chats' states", rings === [`${C7.id}=${FIRST}`, `${C8.id}=${PURPLE}`].sort().join(), rings);
+    check("C/S: a ring per column, each in its coordinator's colour, whatever its chats' states", rings === [`${C7.id}=${FIRST}`, `${C8.id}=${BLUE}`].sort().join(), rings);
     check("C: the chats of a column are the orbs of its ring; finished ones beads; the retired coordinator by the sun; an archived chat nowhere", (await page.locator(`[data-lanes-orb="${VOID.id}"]`).count()) === 1 && (await page.locator(`[data-lanes-orb="${C7.id}"]`).count()) === 0 /* BAM mark 36: the ring is the coordinator */ && (await page.locator(`[data-lanes-bead="${FIN_A.id}"]`).count()) === 1 && (await page.locator("[data-lanes-retired]").count()) === 1 && (await page.locator(`[data-lanes-orb="${ARCHIVED.id}"], [data-lanes-bead="${ARCHIVED.id}"]`).count()) === 0);
     const litOf = (id) => page.evaluate((i) => document.querySelector(`[data-lanes-ring="${i}"]`)?.getAttribute("data-lit"), id);
     await page.locator(`${col(C7.id)} [data-manager-foot]`).hover();
@@ -446,10 +447,8 @@ try {
     await page.locator(`${col(C8.id)} [data-manager-archived] summary`).click();
     check("F: an archived chat stays findable in the foot, with Put back", (await page.locator(`[data-manager-archived-chat="${ARCHIVED.id}"] [data-manager-unarchive]`).count()) === 1 && (await page.locator(`[data-manager-foot-chat="${FIN_A.id}"]`).count()) === 1);
 
-    /* The pie's slice opens the question here, not in the dock under it. */
-    await page.locator('[data-agents-slice="q-own"]').click().catch(() => {});
-    await page.waitForTimeout(400);
-    check("a slice of the Agents button's pie opens its question over its column here", (await page.locator(`${col(C7.id)} [data-manager-question="q-own"]`).count()) === 1);
+    /* LEFTDOCK (J, 2026-11-15): the red question ball (the pie) is gone; the questions are on the key's red count and in the columns. */
+    check("LEFTDOCK: no pie of questions in the top bar", (await page.locator("[data-agents-slice], [data-agents-pie]").count()) === 0);
     await page.keyboard.press("Escape");
 
     /* Widths: nothing clipped, the orbs keep their corner. */
@@ -461,10 +460,10 @@ try {
     }
     await page.setViewportSize({ width: 1500, height: 1000 });
 
-    /* Back to the dock, and shut. */
+    /* Back to the coordinator's panel beside the board (LEFTDOCK: there is no dock at the side any more). */
     await page.locator("[data-manager-to-dock]").click();
     await page.waitForTimeout(500);
-    check("A: Dock goes back to the dock at the side, its own board drawing again", (await page.locator("[data-agents-manager]").count()) === 0 && (await page.locator("[data-agents-dock] [data-lanes-board]").count()) === 1);
+    check("A (LEFTDOCK): Panel goes back to the coordinator's panel on the left, its small ring drawing again", (await page.locator("[data-agents-manager]").count()) === 0 && (await page.locator("[data-agents-left] [data-manager-column]").count()) === 1 && (await page.locator("[data-ring-floating] [data-lanes-board]").count()) === 1);
     await page.locator("[data-agents-manager-open]").click();
     await page.waitForSelector("[data-agents-manager]", { timeout: 5000 }).catch(() => {});
     await page.waitForTimeout(800);

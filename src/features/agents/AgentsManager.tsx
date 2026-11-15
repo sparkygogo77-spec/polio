@@ -32,7 +32,7 @@
  */
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { AppWindow, Archive, Box, Circle, Globe, Hexagon, MoreHorizontal, PanelLeft, SquareTerminal, Undo2, X } from "lucide-react";
+import { AppWindow, Archive, Box, Circle, Globe, Hexagon, Maximize2, MoreHorizontal, PanelLeft, SquareTerminal, Undo2, X } from "lucide-react";
 import { cn } from "@/core/lib/cn";
 import { moltenClass, moltenKeyClass, moltenSeed, type MoltenKind } from "@/core/ui/molten";
 import { openMarkup } from "@/features/markup/store";
@@ -42,7 +42,7 @@ import { LanesBoard } from "./LanesBoard";
 import { Workspace } from "@/features/studio/Workspace";
 import { managerShown, readLanes, setPrivate, useLive, usePrivate } from "./feed";
 import { badgeOf, scrub } from "./privacy";
-import { closeDock, closeManager, useAgents } from "./store";
+import { closeDock, closeManager, openManager, useAgents } from "./store";
 import {
   HELPER_COLOUR, STATE_COLOUR, STATE_WORD, ageOf, carriedWords, chatLink, chatsAbout, helperWords, pictureKind, pictureUrl, veilFeed, whenOf,
   type ChatState, type Decision, type LaneChat, type LaneCoordinator, type LanesFeed, type MergeLine,
@@ -1074,6 +1074,8 @@ export function AgentsManager({ docked }: { docked?: string } = {}) {
           <button type="button" data-manager-merges={feed?.merges?.length ?? 0} aria-expanded={mergesOpen} style={{ ...head, height: 21, fontSize: 10.5, padding: "0 6px" }} onClick={() => setMergesOpen((o) => !o)}>Merges{feed?.merges?.[0] ? ` · ${feed.merges[0].n} ${feed.merges[0].state}` : ""}</button>
           <button type="button" data-manager-markup="" style={{ ...head, height: 21, fontSize: 10.5, padding: "0 6px" }} title="Mark up: draw on the screen to show the coordinator what is wrong" onClick={openMarkup}>✍️ Mark up</button>
           <button type="button" data-manager-private={priv ? "on" : "off"} aria-pressed={priv} style={{ ...head, height: 21, fontSize: 10.5, padding: "0 6px" }} title={priv ? "Private: press to show names again." : "Private is off: press to hide names, memory and models for a screenshot."} onClick={() => setPrivate(!priv)}>{priv ? "🫥 Private" : "Private off"}</button>
+          {/* The whole-screen manager, one press away (every coordinator's column side by side). */}
+          <button type="button" data-agents-manager-open="" title="The whole screen: every coordinator's column side by side, the ring beside them" style={{ ...head, height: 21, fontSize: 10.5, padding: "0 6px" }} onClick={openManager}><Maximize2 className="mr-1 inline size-3" />Whole screen</button>
           <button type="button" data-manager-close="" aria-label="Give the site panel back" title="Give the site panel back" className="ml-auto" style={{ ...head, height: 21, padding: "0 5px" }} onClick={closeDock}><X className="size-3.5" /></button>
         </header>
       ) : <header className="relative z-10 flex h-9 shrink-0 items-center gap-3 px-3" style={{ borderBottom: "1px solid rgba(255,255,255,.14)", background: "rgba(6,3,12,.55)" }}>
@@ -1332,7 +1334,7 @@ function FloatingRing({ children }: { children: React.ReactNode }) {
     if (!board) return;
     const fit = () => {
       const r = board.getBoundingClientRect();
-      const w = Math.round(Math.max(180, Math.min(300, r.width * 0.22)));
+      const w = Math.round(Math.max(150, Math.min(240, r.width * 0.18)));
       setAt({ top: Math.round(r.top + 8), right: Math.round(window.innerWidth - r.right + 12), w, h: Math.round(w * 0.66) });
     };
     fit();
@@ -1343,7 +1345,8 @@ function FloatingRing({ children }: { children: React.ReactNode }) {
   }, []);
   if (!at) return null;
   return createPortal(
-    <div data-manager-orbs="" data-ring-floating="" className="fixed z-[45]" style={{ top: at.top, right: at.right, width: at.w, height: at.h }}>{children}</div>,
+    /* Small, and only its orbs and sun take a press: the site under the rest of the corner stays reachable. */
+    <div data-manager-orbs="" data-ring-floating="" className="pointer-events-none fixed z-[45] [&_*]:pointer-events-none [&_[data-lanes-hit]]:pointer-events-auto [&_[data-lanes-sun]]:pointer-events-auto [&_button]:pointer-events-auto" style={{ top: at.top, right: at.right, width: at.w, height: at.h }}>{children}</div>,
     document.body,
   );
 }

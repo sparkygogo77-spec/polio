@@ -19,7 +19,7 @@
  */
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { Bot, Code2, ExternalLink, Lightbulb, Maximize2, Pencil, Play, RefreshCw, Server, ShieldCheck, X } from "lucide-react";
+import { Bot, Code2, ExternalLink, Lightbulb, Pencil, Play, RefreshCw, Server, ShieldCheck, X } from "lucide-react";
 import { cn } from "@/core/lib/cn";
 import { moltenKeyClass, moltenSeed } from "@/core/ui/molten";
 import { Tooltip } from "@/core/ui/tooltip";
@@ -30,7 +30,7 @@ import { FlagCheck } from "@/features/studio/DrawQueue";
 import { SideEdge } from "@/features/studio/page/side";
 import { startAsked } from "@/features/builds/start";
 import { ACTION_WORDS, DOCK_URL, HELPER_ORIGIN, PART_ACTIONS, START_LINK, checkContext, contextFor, installLine, uninstallLine, type AgentsContext, type PartAction, type PartLike, type SystemLike } from "./context";
-import { closeAction, closeAsk, openDock, openManager, pressCoordinator, reachHelper, useAgents } from "./store";
+import { closeAction, closeAsk, openDock, pressCoordinator, reachHelper, useAgents } from "./store";
 import { AgentsManager } from "./AgentsManager";
 import { listen } from "./bridge";
 import { dockShown, startLive, useLive, usePrivate } from "./feed";
@@ -102,7 +102,8 @@ export function AgentsKey() {
   const first = cols[0] ?? null;
   const rest = cols.slice(1);
   const shownId = open ? (left && cols.some((c) => c.id === left) ? left : first?.id ?? "") : null;
-  const waiting = first && feed ? paneCount(feed, first) : 0;
+  /* Every open question in the first coordinator's column: the red ball's count, now on the key. */
+  const waiting = first?.questions.length ?? 0;
   const finished = first?.foot.length ?? 0;
   const ring = outlineOf(helper.state);
   const heard = helper.state === "off" || helper.state === "checking" ? heardWords(helper.lastHeard, now) : "answering now";
@@ -142,6 +143,8 @@ export function AgentsKey() {
               className="tactile relative flex h-6 shrink-0 items-center justify-end rounded-r-md pr-1 text-[9px] font-black transition-transform duration-200 ease-out hover:translate-x-1 focus-visible:translate-x-1"
               style={{ width: 28, marginLeft: -12, zIndex: 9 - i, transform: on ? "translateX(5px)" : undefined, background: `linear-gradient(90deg, ${c.colours.fill}, ${c.colours.outer} 55%)`, border: `1px solid ${c.colours.inner}`, borderLeft: "none", color: "#04121c", boxShadow: on ? `0 0 0 1.5px ${ring}, 0 0 12px ${c.colours.outer}` : `0 0 0 1px ${ring}99` }}>
               <span aria-hidden className="leading-none">{c.n % 100}</span>
+              {/* A question waits in that coordinator's column: a red dot on its tab, as the key carries its red count. */}
+              {c.questions.length ? <span data-agents-tab-waiting={c.questions.length} aria-hidden className="absolute -top-1 right-0.5 size-2 rounded-full" style={{ background: "#ff4d4d", boxShadow: "0 0 4px #ff4d4d" }} /> : null}
             </button>
           </Tooltip>
         );
@@ -280,11 +283,6 @@ export function AgentsLeftPanel() {
         {/* One manager at a time: while the whole screen shows, it is the one that draws. */}
         {manager ? null : <AgentsManager docked={col?.id ?? ""} />}
       </div>
-      {/* The whole-screen manager is still one press away, from the panel's own corner. */}
-      <button type="button" data-agents-manager-open="" title="The whole screen: every coordinator's column side by side, the ring beside them" onClick={openManager}
-        className="absolute bottom-2 left-2 z-20 inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[10.5px] font-bold" style={{ color: "#f6f1ff", background: "rgba(6,3,12,.75)", border: "1px solid rgba(255,255,255,.28)" }}>
-        <Maximize2 className="size-3" /> Whole screen
-      </button>
     </aside>
   );
 }
