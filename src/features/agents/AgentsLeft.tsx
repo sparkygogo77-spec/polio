@@ -226,7 +226,7 @@ function StartHelper() {
  * Ask agents is open, when it stands at the top of the panel with the part's chips handed to it.
  */
 function HelperFrame() {
-  const { action, partId, reach, seq, compare } = useAgents();
+  const { action, partId, reach, seq } = useAgents();
   const frame = React.useRef<HTMLIFrameElement>(null);
   const [loaded, setLoaded] = React.useState(false);
   const picked = useStudio((s) => s.selection.join(","));
@@ -247,12 +247,6 @@ function HelperFrame() {
           <button type="button" data-agents-ask-close="" aria-label="Put the ask away" onClick={closeAction}><X className="size-3.5" /></button>
         </header>
       ) : null}
-      {compare && shown ? (
-        <p data-agents-compare="" className="m-0 flex items-center justify-between gap-2 px-2 py-1 text-[11px]" style={{ color: "#d9d0ee" }}>
-          <span>“{compare.name}” was big, so a copy of the site before it was kept.</span>
-          <a href={compare.href} target="_blank" rel="noopener" className="shrink-0 underline-offset-2 hover:underline">Compare</a>
-        </p>
-      ) : null}
       {reach === "up" ? (
         <iframe ref={frame} data-agents-frame="" title="Agents helper" src={DOCK_URL} onLoad={() => setLoaded(true)} tabIndex={shown ? 0 : -1}
           sandbox="allow-scripts allow-forms allow-same-origin allow-popups" allow="local-network-access" className="min-h-0 flex-1 border-0 bg-white" />
@@ -270,6 +264,7 @@ export function AgentsLeftPanel() {
   const left = useAgents((s) => s.left);
   const helper = useLive((s) => s.helper.state);
   const manager = useAgents((s) => s.manager);
+  const compare = useAgents((s) => s.compare);
   const cols = useCoordinators();
   const col = cols.find((c) => c.id === left) ?? cols[0] ?? null;
   React.useEffect(() => dockShown(), []);
@@ -278,6 +273,13 @@ export function AgentsLeftPanel() {
       className="relative flex min-h-0 shrink-0 flex-col" style={{ width, background: "#06030c", borderRight: `1px solid ${col?.colours.outer ?? "rgba(255,255,255,.2)"}` }}>
       <SideEdge width={width} onWidth={setWidth} min={LEFT_MIN} max={leftMax()} dflt={LEFT_DEFAULT} label="Agents panel width" />
       {helper === "off" ? <StartHelper /> : null}
+      {/* A big agent change kept a copy of the site first (`bridge.ts`): the way to compare, whatever the panel shows. */}
+      {compare ? (
+        <p data-agents-compare="" className="m-0 flex shrink-0 items-center justify-between gap-2 px-3 py-1 text-[11px]" style={{ color: "#d9d0ee", borderBottom: "1px solid rgba(255,255,255,.14)" }}>
+          <span>“{compare.name}” was big, so a copy of the site before it was kept.</span>
+          <a href={compare.href} target="_blank" rel="noopener" className="shrink-0 underline-offset-2 hover:underline">Compare before and after</a>
+        </p>
+      ) : null}
       <HelperFrame />
       <div className="relative flex min-h-0 flex-1 flex-col">
         {/* One manager at a time: while the whole screen shows, it is the one that draws. */}
