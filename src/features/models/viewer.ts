@@ -47,6 +47,8 @@ export class ModelStage {
   private ro: ResizeObserver;
   private ray = new THREE.Raycaster();
   private disposed = false;
+  /** What is drawn on the model (🎯 MARK3D): kept across a model change; the mark-up clears it. */
+  readonly overlay = new THREE.Group();
   /** Something changed that the camera does not know about (a look, a mark, a size): draw the next frame. */
   dirty = true;
   look: Look = "material";
@@ -82,6 +84,8 @@ export class ModelStage {
 
     this.grid = this.makeGrid(1);
     this.scene.add(this.grid);
+    this.overlay.name = "__mark3d";
+    this.scene.add(this.overlay);
 
     this.camera = new THREE.PerspectiveCamera(40, 1, 0.01, 1000);
     /* Workbench's studio light rides with the view: from above and to the left of the camera, whichever side is shown. */
@@ -323,6 +327,32 @@ export class ModelStage {
     az = ((az % 360) + 360) % 360;
     const t = this.controls.target;
     return { azimuth: round(az) % 360, polar: round(THREE.MathUtils.radToDeg(s.phi)), distance: round(s.radius, 3), target: [round(t.x, 3), round(t.y, 3), round(t.z, 3)], fov: this.camera.fov };
+  }
+
+  /** The ray from the camera through a point of the canvas (client coordinates). */
+  rayAt(clientX: number, clientY: number): THREE.Ray {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+    this.ray.setFromCamera(ndc, this.camera);
+    return this.ray.ray.clone();
+  }
+
+  /** A point in model space on the canvas (client coordinates), and whether it is in front of the camera. */
+  toScreen(p: THREE.Vector3): { x: number; y: number; front: boolean } {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    const v = p.clone().project(this.camera);
+    return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height, front: v.z < 1 && v.z > -1 };
+  }
+
+  /** Puts the camera exactly here, looking there (a stroke's own view, for its picture). */
+  setView(position: THREE.Vector3, target: THREE.Vector3) {
+    this.turntable = false;
+    this.controls.target.copy(target);
+    this.camera.position.copy(position);
+    this.camera.lookAt(target);
+    this.controls.update();
+    this.dirty = true;
+    this.onChange();
   }
 
   /** The part under a point of the canvas (client coordinates), or null. */
