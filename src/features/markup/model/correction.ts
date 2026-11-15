@@ -84,32 +84,44 @@ export function directionWords(v: V3): string {
   return big.length === 1 ? say(big[0]!) : `${say(big[0]!)} and ${big.slice(1).join(" and ")}`;
 }
 
-/** Zones: which way the surface faces (front, back, left, right; top and underside) and, for the sides, which third of the height. */
-export const ZONES = ["top", "underside", ...["front", "back", "left", "right"].flatMap((s) => ["upper", "middle", "lower"].map((h) => `${s} ${h}`))];
+/**
+ * Zones: which way the surface faces and which third of the height it is in. Sides are front, back, left and
+ * right; a face looking up is the top in the upper third and a ledge below it; one looking down is the underside
+ * in the lower third and an overhang above it.
+ */
+const BANDS = ["upper", "middle", "lower"];
+export const ZONES = ["top", "underside", "ledge middle", "ledge lower", "overhang upper", "overhang middle", ...["front", "back", "left", "right"].flatMap((s) => BANDS.map((h) => `${s} ${h}`))];
 export function zoneOf(p: V3, n: V3, box: { min: V3; max: V3 }): string {
-  if (n[2] > 0.7) return "top";
-  if (n[2] < -0.7) return "underside";
-  const side = Math.abs(n[0]) > Math.abs(n[1]) ? (n[0] > 0 ? "right" : "left") : n[1] > 0 ? "back" : "front";
   const h = (p[2] - box.min[2]) / Math.max(1e-9, box.max[2] - box.min[2]);
-  return `${side} ${h > 2 / 3 ? "upper" : h < 1 / 3 ? "lower" : "middle"}`;
+  const band = h > 2 / 3 ? "upper" : h < 1 / 3 ? "lower" : "middle";
+  if (n[2] > 0.7) return band === "upper" ? "top" : `ledge ${band}`;
+  if (n[2] < -0.7) return band === "lower" ? "underside" : `overhang ${band}`;
+  const side = Math.abs(n[0]) > Math.abs(n[1]) ? (n[0] > 0 ? "right" : "left") : n[1] > 0 ? "back" : "front";
+  return `${side} ${band}`;
 }
+
+/** The zones that carry most of a stroke: the leader and any with at least a third of its share, three at most. */
+export function leadingZones(zones: string[], max = 3): string[] {
+  const c = new Map<string, number>();
+  for (const z of zones) c.set(z, (c.get(z) ?? 0) + 1);
+  const sorted = [...c.entries()].sort((a, b) => b[1] - a[1]);
+  const top = sorted[0]?.[1] ?? 0;
+  return sorted.filter(([, k]) => k >= top / 3).slice(0, max).map(([z]) => z);
+}
+
+/** A loop lists at most this many faces, the most covered first. */
+export const MAX_FACES = 200;
 
 /** A part's name, if it says something (an exporter's "geometry_0" does not). */
 export const meaningful = (part: string) => !!part && !/^(geometry|mesh|object|node|primitive|unnamed)[\s_-]*\d*( part)?$/i.test(part);
 
-function most<T>(list: T[], max: number): T[] {
-  const c = new Map<T, number>();
-  for (const x of list) c.set(x, (c.get(x) ?? 0) + 1);
-  return [...c.entries()].sort((a, b) => b[1] - a[1]).slice(0, max).map(([x]) => x);
-}
-
 /** Where a stroke is, in words: its zones, its named parts, and how many faces a loop holds. */
 export function whereWords(s: Pick<Stroke, "shape" | "zones" | "parts" | "faces" | "anchors">): string {
-  const zones = s.zones.length ? s.zones : most(s.anchors.filter((a) => a.on).map((a) => a.zone), 2);
+  const zones = s.zones.length ? s.zones : leadingZones(s.anchors.filter((a) => a.on).map((a) => a.zone), 2);
   const parts = s.parts.filter(meaningful).slice(0, 2);
   let w = zones.length ? `the ${zones.slice(0, 2).join(" and ")}` : "the empty space";
   if (parts.length) w += ` of ${parts.join(" and ")}`;
-  if (s.shape === "loop" && s.faces.length) w += ` (${s.faces.length} face${s.faces.length === 1 ? "" : "s"})`;
+  if (s.shape === "loop" && s.faces.length) w += ` (${s.faces.length >= MAX_FACES ? `${MAX_FACES}+ faces` : `${s.faces.length} face${s.faces.length === 1 ? "" : "s"}`})`;
   return w;
 }
 
@@ -210,7 +222,7 @@ const SAY_STOP: Record<Stop, string> = { front: "from the front", back: "from be
  * How deep the mark-up is: which angles J looked from and marked from, which corrections lack something, which
  * zones (and named parts) nothing touches. The nudges come in that order of use, three at most.
  */
-export function meter(cs: Correction[], looked: Set<Stop>, parts: string[] = []): Meter {
+export function meter(cs: Correction[], looked: Set<Stop>, parts: string[] = [], present: string[] = ZONES): Meter {
   const marked = new Set<Stop>();
   const zoneSet = new Set<string>(), partSet = new Set<string>();
   for (const c of cs) for (const s of c.strokes) {
@@ -222,11 +234,11 @@ export function meter(cs: Correction[], looked: Set<Stop>, parts: string[] = [])
   const angles = Object.fromEntries(STOPS.map((s) => [s, marked.has(s) ? "marked" : looked.has(s) ? "looked" : "none"])) as Meter["angles"];
   const corrections = cs.map((c) => ({ n: c.n, gaps: gaps(c) }));
   const named = parts.filter(meaningful);
-  const zones = { marked: ZONES.filter((z) => zoneSet.has(z)), unmarked: ZONES.filter((z) => !zoneSet.has(z)) };
+  const zones = { marked: present.filter((z) => zoneSet.has(z)), unmarked: present.filter((z) => !zoneSet.has(z)) };
   const partsOut = { marked: named.filter((p) => partSet.has(p)), unmarked: named.filter((p) => !partSet.has(p)) };
   const complete = corrections.filter((c) => !c.gaps.length).length;
   const score = cs.length
-    ? Math.round(100 * (0.35 * (STOPS.filter((s) => angles[s] === "marked").length / STOPS.length) + 0.4 * (complete / cs.length) + 0.25 * (zones.marked.length / ZONES.length)))
+    ? Math.round(100 * (0.35 * (STOPS.filter((s) => angles[s] === "marked").length / STOPS.length) + 0.4 * (complete / cs.length) + 0.25 * (zones.marked.length / Math.max(1, present.length))))
     : 0;
   const nudges: string[] = [];
   for (const c of cs) { const q = nudgeFor(c); if (q) nudges.push(q); }
@@ -234,7 +246,7 @@ export function meter(cs: Correction[], looked: Set<Stop>, parts: string[] = [])
   for (const s of order) if (angles[s] === "none") nudges.push(`No view ${SAY_STOP[s]} yet.`);
   if (cs.length) {
     if (partsOut.unmarked.length && partsOut.marked.length) nudges.push(`Nothing marked on ${partsOut.unmarked.slice(0, 2).join(" or ")} yet.`);
-    const sides = ["back", "top", "underside", "left", "right", "front"].filter((s) => !zones.marked.some((z) => z.startsWith(s)));
+    const sides = ["back", "top", "underside", "left", "right", "front"].filter((s) => present.some((z) => z.startsWith(s)) && !zones.marked.some((z) => z.startsWith(s)));
     if (sides.length) nudges.push(`Nothing marked on the ${sides[0]} yet.`);
   }
   if (!cs.length) nudges.unshift("Draw on the model: a line, a loop round something, or an arrow.");

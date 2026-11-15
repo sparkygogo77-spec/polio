@@ -342,6 +342,11 @@ export function ModelsPage() {
     </Button>
   );
   const inkLive = tool !== "orbit" || picking;
+  /* The strip sits clear of the stroke it is about: at the top when the stroke is in the lower half of the view. */
+  const cur = session && session.current !== null ? session.get(session.current) : undefined;
+  const ys = cur?.strokes[0]?.screen.map((p) => p[1]) ?? [];
+  const stripTop = ys.length > 0 && ys.reduce((a, b) => a + b, 0) / ys.length > 0.5;
+  const strip = session ? <div className="pointer-events-auto self-start" style={{ maxWidth: "min(100%, 760px)" }} data-mark3d-strip-at={stripTop ? "top" : "bottom"}><Mark3dStrip session={session} /></div> : null;
 
   return (
     <div className="flex h-[calc(100dvh-3.5rem)] min-h-[480px] flex-col gap-2 p-3" data-models-page="">
@@ -411,6 +416,7 @@ export function ModelsPage() {
             onWheel={onInkWheel}
             data-model-ink=""
           />
+          {stripTop && <div className="pointer-events-none absolute left-2 top-2 flex flex-col" style={{ right: 340 }}>{strip}</div>}
           {/* Blender's view buttons, top right, and the angle readout bottom left. */}
           <div className="absolute right-2 top-2 flex flex-col items-end gap-1">
             <div className="flex flex-wrap justify-end gap-1">
@@ -445,7 +451,7 @@ export function ModelsPage() {
             </div>
           </div>
           <div className="pointer-events-none absolute bottom-2 left-2 right-2 flex flex-col gap-1 text-[11px] text-white/70">
-            {session && <div className="pointer-events-auto self-start" style={{ maxWidth: "min(100%, 760px)" }}><Mark3dStrip session={session} /></div>}
+            {!stripTop && strip}
             <span data-model-status="">{picking ? (armed === "colour" ? "Click the model where the colour is (Esc to stop)" : "Click the part it should be like (Esc to stop)") : status}</span>
             {cam && <span data-model-angle="">{angleLine(cam)}</span>}
           </div>

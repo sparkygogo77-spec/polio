@@ -185,6 +185,20 @@ export class Surface {
     return b.cross(c).normalize();
   }
 
+  /** Every triangle's middle, normal and area, in model space (the zones the model has). */
+  forEachTriangle(f: (centre: THREE.Vector3, normal: THREE.Vector3, area: number) => void) {
+    const P = this.pos, c = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3();
+    for (let t = 0; t < this.triangles; t++) {
+      const i = t * 9;
+      c.set((P[i]! + P[i + 3]! + P[i + 6]!) / 3, (P[i + 1]! + P[i + 4]! + P[i + 7]!) / 3, (P[i + 2]! + P[i + 5]! + P[i + 8]!) / 3);
+      a.set(P[i + 3]! - P[i]!, P[i + 4]! - P[i + 1]!, P[i + 5]! - P[i + 2]!);
+      b.set(P[i + 6]! - P[i]!, P[i + 7]! - P[i + 1]!, P[i + 8]! - P[i + 2]!);
+      const n = a.cross(b);
+      const area = n.length() / 2;
+      if (area > 0) f(c, n.normalize(), area);
+    }
+  }
+
   /** A triangle's middle and (outward-agnostic) normal, by its mesh and its index there. */
   triangle(mesh: THREE.Mesh, tri: number): { centre: THREE.Vector3; normal: THREE.Vector3 } | null {
     const mi = this.meshes.indexOf(mesh);

@@ -16,13 +16,12 @@ import { partName } from "@/features/models/viewer";
 import { quadBuilt, Surface, type SurfaceHit } from "./surface";
 import { disposeInk, inkObject, setInkOpacity } from "./ink";
 import {
-  autoSentence, directionWords, gaps, meter, round3, sentence, stopName, stopsOf, whereWords, zoneOf,
+  autoSentence, directionWords, gaps, leadingZones, MAX_FACES, meter, round3, sentence, stopName, stopsOf, whereWords, zoneOf, ZONES,
   type Amount, type Anchor, type Camera, type Correction, type FaceHit, type Meter, type Shape, type Stop, type Stroke, type Toward, type V3, type Verb,
 } from "./correction";
 
 export const INKS = ["#ff3b6b", "#2fd67f", "#ffd23f", "#4fb6ff", "#ff8a3d", "#c38bff", "#ffffff"];
 const MAX_ANCHORS = 120;
-const MAX_FACES = 200;
 const MAX_CORRECTIONS = 30;
 
 /** three.js model space to Blender's: Blender's Z is three's Y; Blender's front (-Y) is three's +Z. */
@@ -44,6 +43,8 @@ export class Mark3d {
   /** What the next stroke or click on the model is for: a target stroke, a colour, "like this part". */
   armed: Arm = null;
   looked = new Set<Stop>();
+  /** The zones this model has surface in (at least 1% of its area), for the meter. */
+  zones: string[] = ZONES;
   private ink = new Map<number, THREE.Group>();
   private nextId = 1;
   private nextN = 1;
@@ -77,6 +78,10 @@ export class Mark3d {
     const lo = toBlender(b.min), hi = toBlender(b.max);
     this.boxB = { min: [Math.min(lo[0], hi[0]), Math.min(lo[1], hi[1]), Math.min(lo[2], hi[2])], max: [Math.max(lo[0], hi[0]), Math.max(lo[1], hi[1]), Math.max(lo[2], hi[2])] };
     this.radius = Math.max(b.getSize(new THREE.Vector3()).length() / 2, 1e-6);
+    const area = new Map<string, number>();
+    let total = 0;
+    this.surface.forEachTriangle((c, n, a) => { const z = zoneOf(toBlender(c), toBlender(n), this.boxB); area.set(z, (area.get(z) ?? 0) + a); total += a; });
+    this.zones = ZONES.filter((z) => (area.get(z) ?? 0) >= total * 0.01);
     this.look();
     this.changed();
   }
@@ -202,9 +207,8 @@ export class Mark3d {
     const shape: Shape = tool === "arrow" ? "arrow" : isClosed(points) ? "loop" : "line";
     const { anchors, lifted } = this.anchorStroke(points);
     const faces = shape === "loop" ? this.facesIn(points) : [];
-    const count = (xs: string[]) => [...xs.reduce((m, z) => m.set(z, (m.get(z) ?? 0) + 1), new Map<string, number>())].sort((a, b) => b[1] - a[1]).map(([z]) => z);
-    const zones = count(shape === "loop" && faces.length ? faces.flatMap((f) => Array(f.hits).fill(f.zone) as string[]) : anchors.filter((a) => a.on).map((a) => a.zone)).slice(0, 3);
-    const parts = count(shape === "loop" && faces.length ? faces.map((f) => f.part) : anchors.filter((a) => a.on).map((a) => a.part)).slice(0, 4);
+    const zones = leadingZones(shape === "loop" && faces.length ? faces.flatMap((f) => Array(f.hits).fill(f.zone) as string[]) : anchors.filter((a) => a.on).map((a) => a.zone));
+    const parts = leadingZones(shape === "loop" && faces.length ? faces.map((f) => f.part) : anchors.filter((a) => a.on).map((a) => a.part), 4);
     const el = this.stage.renderer.domElement.getBoundingClientRect();
     const screen = thin(points, 160).map(([x, y]) => [Number(((x - el.left) / el.width).toFixed(4)), Number(((y - el.top) / el.height).toFixed(4))] as [number, number]);
     const armed = this.armed?.kind === "target" ? this.corrections.find((c) => c.n === this.armed!.correction) : undefined;
@@ -348,7 +352,7 @@ export class Mark3d {
   }
 
   meter(): Meter {
-    return meter(this.corrections, this.looked, this.stage.parts());
+    return meter(this.corrections, this.looked, this.stage.parts(), this.zones);
   }
 
   /* -------------------------------------------------------------- the press */
