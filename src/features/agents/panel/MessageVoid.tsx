@@ -68,6 +68,9 @@ function Fade({ look, colour, seed }: { look: VoidLook; colour: Colours; seed: s
   );
 }
 
+/** Per look: how far down the list starts (px) and how tall the band is where a line melts into the fire. */
+const TOP: Record<VoidLook, [number, number]> = { pour: [52, 70], rim: [14, 44], ember: [58, 22] };
+
 export interface MessageVoidProps {
   coord: VoidCoord | null;
   feed?: LanesFeed | null;
@@ -140,8 +143,9 @@ export function MessageVoid({ coord, colour, priv, look = "pour", question = nul
     <section data-message-void={coord?.id ?? ""} data-void-look={look} aria-label={`Messages from ${who}`} className={className}
       style={{ position: "relative", display: "flex", flexDirection: "column", minHeight: 0, overflow: "hidden", background: "#000", color: INK, fontFamily: mono, ...style }}>
       <Fade look={look} colour={colour} seed={`${coord?.id ?? "void"}:void`} />
+      {/* The words sit in the black: the list starts under the hottest part of the fire, and a line scrolled up melts into it. */}
       <ol ref={list} data-void-lines={lines.length} onScroll={onScroll}
-        style={{ position: "relative", zIndex: 1, flex: "1 1 auto", minHeight: 0, margin: 0, listStyle: "none", overflowY: "auto", padding: look === "ember" ? "72px 14px 10px" : "44px 14px 10px", display: "flex", flexDirection: "column", gap: 9, fontSize: 12.5, lineHeight: 1.5, scrollbarWidth: "thin", scrollbarColor: `${colour.outer} transparent` }}>
+        style={{ position: "relative", zIndex: 1, flex: "1 1 auto", minHeight: 0, margin: `${TOP[look][0]}px 0 0`, maskImage: `linear-gradient(to bottom, transparent 0, #000 ${TOP[look][1]}px)`, WebkitMaskImage: `linear-gradient(to bottom, transparent 0, #000 ${TOP[look][1]}px)`, listStyle: "none", overflowY: "auto", padding: `${Math.round(TOP[look][1] * 0.6)}px 14px 10px`, display: "flex", flexDirection: "column", gap: 9, fontSize: 12.5, lineHeight: 1.5, scrollbarWidth: "thin", scrollbarColor: `${colour.outer} transparent` }}>
         {/* The list's first child pushes the lines to the bottom while they are few. */}
         <li aria-hidden style={{ flex: "1 1 auto" }} />
         {!lines.length ? <li data-void-empty="" style={{ color: DIM, textShadow: EDGE }}>{coord ? "Nothing from the coordinator yet. Its messages land here as it writes them." : "No live coordinator."}</li> : null}
