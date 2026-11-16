@@ -8,24 +8,37 @@
  * the wheel zooms, Shift + wheel (or Turntable) turns it, double-click frames
  * a part, and Front / Right / Top / Back are Blender's numpad 1 / 3 / 7.
  * A file dropped or picked stays in this browser: nothing is uploaded.
+ * `/models?model=<url>` opens a model a server (the Helper) hands out.
  *
- * Mark up: Pick part names the mesh under the pointer; Draw, Arrow and Circle
- * draw on the screen over the view; "Copy for the modeller" copies the note,
- * the parts, the camera angle and the model's name, and downloads the view as
- * a PNG with the marks on it.
+ * Mark up (🎯 MARK3D, J 15 Nov 2026: "a system that allows me to draw and
+ * encourages me to give the most in depth interpretable corrections for the
+ * AI"): Draw and Arrow draw ON the model. Each stroke is anchored on its
+ * surface (`src/features/markup/model/`), so it turns with the model; a strip
+ * of chips under it makes it one sentence (what, how much, toward what); the
+ * meter nudges toward angles and amounts not given yet; Send saves the
+ * corrections with their cameras and pictures for the Blender chat. Pick part
+ * names a mesh; "Copy for the modeller" copies the words and downloads the view.
  */
 import * as React from "react";
-import { Box, Circle, Copy, Crosshair, Hand, Home, MoveUpRight, PenLine, RotateCw, Trash2, Undo2, Upload } from "lucide-react";
+import { Box, Copy, Crosshair, Hand, Home, MoveUpRight, PenLine, RotateCw, Trash2, Undo2, Upload } from "lucide-react";
 import { Button } from "@/core/ui/button";
 import { cn } from "@/core/lib/cn";
 import type { CameraInfo, Look, ModelStage, ViewName } from "./viewer";
+import type { Mark3d } from "@/features/markup/model/session";
+import { Mark3dStrip } from "@/features/markup/model/Mark3dStrip";
+import { Mark3dPanel } from "@/features/markup/model/Mark3dPanel";
+import { sentence } from "@/features/markup/model/correction";
 
-type Tool = "orbit" | "pick" | "pen" | "arrow" | "circle";
-type Mark = { type: "pen" | "arrow" | "circle"; color: string; pts: [number, number][] };
+type Tool = "orbit" | "pick" | "pen" | "arrow";
+type Mark = { shape: "line" | "loop" | "arrow" };
+type Pt = [number, number];
 
-/** Small samples served from `public/models` (the catalogue's dark lantern, 1.7 MB). */
-export const SAMPLES = [{ id: "dark_lantern", label: "Dark lantern", url: "/models/dark_lantern.glb" }] as const;
-const COLOURS = ["#ff3b6b", "#2fd67f", "#ffd23f", "#ffffff"];
+/** Small samples served from `public/models`: the catalogue's dark lantern (1.7 MB) and J's in-game Dark Lantern L1 (one mesh, per-face colours). */
+export const SAMPLES = [
+  { id: "dark_lantern", label: "Dark lantern", url: "/models/dark_lantern.glb" },
+  { id: "dark_lantern_L1", label: "Dark lantern L1", url: "/models/dark_lantern_L1.glb" },
+] as const;
+const INK = "#ff3b6b";
 const VIEWS: { id: ViewName; label: string; key: string }[] = [
   { id: "front", label: "Front", key: "1" },
   { id: "right", label: "Right", key: "3" },
@@ -39,10 +52,10 @@ export function angleLine(c: CameraInfo): string {
   return `orbit ${c.azimuth}° round, ${c.polar}° from the top, ${c.distance} away, looking at (${c.target.join(", ")})`;
 }
 
-/** The words that go to the modeller: what model, which parts, from where, and what should change. */
-export function modellerText(o: { model: string; parts: string[]; camera: CameraInfo; marks: Mark[]; note: string; png: string }): string {
-  const count = (t: Mark["type"]) => o.marks.filter((m) => m.type === t).length;
-  const marks = [["drawing", count("pen")], ["arrow", count("arrow")], ["circle", count("circle")]]
+/** The words that go to the modeller: what model, which parts, from where, the corrections, and the note. */
+export function modellerText(o: { model: string; parts: string[]; camera: CameraInfo; marks: Mark[]; note: string; png: string; corrections?: string[] }): string {
+  const count = (t: Mark["shape"]) => o.marks.filter((m) => m.shape === t).length;
+  const marks = [["line", count("line")], ["loop", count("loop")], ["arrow", count("arrow")]]
     .filter(([, n]) => n)
     .map(([w, n]) => `${n} ${w}${n === 1 ? "" : "s"}`)
     .join(", ");
@@ -51,8 +64,19 @@ export function modellerText(o: { model: string; parts: string[]; camera: Camera
     `View: ${angleLine(o.camera)}`,
     `Parts: ${o.parts.length ? o.parts.join(", ") : "none picked"}`,
     `Marks: ${marks || "none"}${marks ? ` (on the picture ${o.png})` : ""}`,
+    ...(o.corrections?.length ? ["Corrections:", ...o.corrections.map((c, i) => `${i + 1}. ${c}`)] : []),
     `Change: ${o.note.trim() || "(no note)"}`,
   ].join("\n");
+}
+
+/** SHA-256 of a model's bytes, hex: which file the corrections were drawn on. */
+async function sha256(buf: ArrayBuffer): Promise<string | undefined> {
+  try {
+    const d = await crypto.subtle.digest("SHA-256", buf);
+    return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  } catch {
+    return undefined;
+  }
 }
 
 export function ModelsPage() {
@@ -60,6 +84,8 @@ export function ModelsPage() {
   const inkRef = React.useRef<HTMLCanvasElement>(null);
   const fileRef = React.useRef<HTMLInputElement>(null);
   const stageRef = React.useRef<ModelStage | null>(null);
+  const [session, setSession] = React.useState<Mark3d | null>(null);
+  const sessionRef = React.useRef<Mark3d | null>(null);
   const [ready, setReady] = React.useState(false);
   const [status, setStatus] = React.useState("Loading the 3D view…");
   const [model, setModel] = React.useState<{ name: string; meshes: number; parts: string[]; groups: { name: string; meshes: number }[] } | null>(null);
@@ -68,13 +94,15 @@ export function ModelsPage() {
   const [turntable, setTurntable] = React.useState(false);
   const [look, setLookState] = React.useState<Look>("material");
   const [tool, setTool] = React.useState<Tool>("orbit");
-  const [colour, setColour] = React.useState<string>(COLOURS[0]!);
-  const [marks, setMarks] = React.useState<Mark[]>([]);
   const [parts, setParts] = React.useState<string[]>([]);
   const [note, setNote] = React.useState("");
   const [said, setSaid] = React.useState("");
   const [dragOver, setDragOver] = React.useState(false);
-  const drawing = React.useRef<Mark | null>(null);
+  const drawing = React.useRef<Pt[] | null>(null);
+  /* The mark-up's own changes (a stroke, a chip) redraw this page too: the tool's hint, the copy text. */
+  const noSub = React.useCallback(() => () => {}, []);
+  const noSnap = React.useCallback(() => null, []);
+  React.useSyncExternalStore(session?.subscribe ?? noSub, session?.getSnapshot ?? noSnap, session?.getSnapshot ?? noSnap);
 
   const open = React.useCallback(async (src: string | File[], name?: string) => {
     const st = stageRef.current;
@@ -85,9 +113,20 @@ export function ModelsPage() {
       setModel({ name: st.name, ...got, groups: st.groups() });
       setFramed("");
       setParts([]);
-      setMarks([]);
       setTurntable(false);
-      setStatus("Drag to orbit · scroll to zoom · Shift + scroll to turn · double-click a part to frame it");
+      const mk = sessionRef.current;
+      if (mk) {
+        mk.setModel({ name: st.name, ...(typeof src === "string" ? { url: src } : {}) });
+        /* Which file it was, to the byte: the Blender chat checks it has the same one. */
+        const main = typeof src === "string" ? null : src.find((f) => /\.(glb|gltf)$/i.test(f.name));
+        void (main ? main.arrayBuffer() : fetch(src as string).then((r) => r.arrayBuffer()))
+          .then(async (buf) => {
+            const h = await sha256(buf);
+            if (h && sessionRef.current === mk && mk.model?.name === st.name) mk.setHash(h, buf.byteLength);
+          })
+          .catch(() => {});
+      }
+      setStatus("Drag to orbit · scroll to zoom · Shift + scroll to turn · Draw or Arrow to mark it up");
     } catch (e) {
       setStatus(`That model could not open: ${(e as Error).message}`);
     }
@@ -97,16 +136,20 @@ export function ModelsPage() {
   React.useEffect(() => {
     let st: ModelStage | null = null;
     let gone = false;
-    void import("./viewer").then(({ ModelStage }) => {
+    void Promise.all([import("./viewer"), import("@/features/markup/model/session")]).then(([{ ModelStage }, { Mark3d, fromBlender }]) => {
       if (gone || !hostRef.current) return;
       st = new ModelStage(hostRef.current);
       stageRef.current = st;
+      const mk = new Mark3d(st);
+      sessionRef.current = mk;
+      setSession(mk);
       let pending = 0;
       st.onChange = () => {
         if (pending) return;
         pending = requestAnimationFrame(() => {
           pending = 0;
           if (stageRef.current) setCam(stageRef.current.cameraInfo());
+          mk.look();
         });
       };
       /* For the checks (tests/models-view.mjs): read and drive the stage. */
@@ -116,14 +159,32 @@ export function ModelsPage() {
         turntable: () => st!.turntable,
         open: (url: string, name?: string) => open(url, name),
       };
+      /* For the checks (tests/mark3d.mjs): the mark-up, and points of the model on the screen. */
+      (window as unknown as { __mark3d?: unknown }).__mark3d = {
+        ready: () => !!mk.surface && mk.surface.triangles > 0,
+        model: () => mk.model,
+        corrections: () => JSON.parse(JSON.stringify(mk.corrections)),
+        meter: () => mk.meter(),
+        faceAt: (x: number, y: number) => mk.faceAt(x, y),
+        onSurface: (p: [number, number, number], n: [number, number, number]) => mk.onSurface(p, n),
+        inkPoints: (id: number) => mk.inkPoints(id),
+        overlay: () => st!.overlay.children.length,
+        toScreen: (p: [number, number, number]) => st!.toScreen(fromBlender(p)),
+        spin: (deg: number) => st!.spin(deg),
+        camera: () => mk.camera(),
+      };
       setReady(true);
-      void open(SAMPLES[0].url, `${SAMPLES[0].label} (sample)`);
+      const asked = new URLSearchParams(window.location.search).get("model");
+      const first = asked && /^(\/[^/]|https?:\/\/)/.test(asked) ? { url: asked, label: decodeURIComponent(asked.split("/").pop() || "model") } : { url: SAMPLES[0].url, label: `${SAMPLES[0].label} (sample)` };
+      void open(first.url, first.label);
     });
     return () => {
       gone = true;
       st?.dispose();
       stageRef.current = null;
+      sessionRef.current = null;
       delete (window as unknown as { __polioModels?: unknown }).__polioModels;
+      delete (window as unknown as { __mark3d?: unknown }).__mark3d;
     };
   }, [open]);
 
@@ -132,14 +193,14 @@ export function ModelsPage() {
     if (st) st.turntable = turntable;
   }, [turntable]);
 
-  /* The drawing sits on the screen, not on the model: while there are marks, the model holds still. */
-  const locked = marks.length > 0;
+  /* The strokes sit on the model, so it turns freely whatever the tool; dragging orbits only with Move model. */
+  const armed = session?.armed?.kind;
+  const picking = armed === "colour" || armed === "part";
   React.useEffect(() => {
     const st = stageRef.current;
     if (!st) return;
-    st.controls.enabled = tool === "orbit" && !locked;
-    if (locked) setTurntable(false);
-  }, [tool, locked, ready]);
+    st.controls.enabled = tool === "orbit" && !picking;
+  }, [tool, ready, picking]);
 
   /* Blender's keys: numpad 1 / 3 / 7 (Ctrl for the far side), Home to reset, numpad . to frame the picked part. */
   React.useEffect(() => {
@@ -150,23 +211,25 @@ export function ModelsPage() {
       if (!st) return;
       const k = e.code;
       const n = k === "Numpad1" || k === "Digit1" ? 1 : k === "Numpad3" || k === "Digit3" ? 3 : k === "Numpad7" || k === "Digit7" ? 7 : 0;
-      if (n && !locked) {
+      if (n) {
         e.preventDefault();
         st.view(n === 1 ? (e.ctrlKey ? "back" : "front") : n === 3 ? (e.ctrlKey ? "left" : "right") : e.ctrlKey ? "bottom" : "top");
       } else if (k === "Home") {
         e.preventDefault();
-        if (!locked) st.reset();
+        st.reset();
         setTurntable(false);
-      } else if (k === "NumpadDecimal" && parts.length && !locked) {
+      } else if (k === "NumpadDecimal" && parts.length) {
         const m = st.meshes().find((x) => parts.includes(x.name) || parts.includes(x.parent?.name ?? ""));
         if (m) st.frame(m);
+      } else if (k === "Escape" && sessionRef.current?.armed) {
+        sessionRef.current.arm(null);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [locked, parts]);
+  }, [parts]);
 
-  /* The ink canvas matches the stage's pixels and redraws whenever the marks change. */
+  /* The ink canvas shows only the stroke being drawn: once it ends, it lives on the model. */
   const redraw = React.useCallback(() => {
     const c = inkRef.current;
     if (!c) return;
@@ -178,23 +241,23 @@ export function ModelsPage() {
     }
     const g = c.getContext("2d")!;
     g.clearRect(0, 0, c.width, c.height);
-    const all = drawing.current ? [...marks, drawing.current] : marks;
-    for (const m of all) drawMark(g, m, c.width, c.height, d);
-  }, [marks]);
+    const pts = drawing.current;
+    if (pts && pts.length > 1) drawLive(g, pts.map(([x, y]) => [(x - r.left) * d, (y - r.top) * d] as Pt), tool === "arrow", d);
+  }, [tool]);
   React.useEffect(() => {
     redraw();
     window.addEventListener("resize", redraw);
     return () => window.removeEventListener("resize", redraw);
   }, [redraw]);
 
-  const pt = (e: React.PointerEvent): [number, number] => {
-    const r = inkRef.current!.getBoundingClientRect();
-    return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
-  };
   const onInkDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const st = stageRef.current;
-    if (!st) return;
+    if (!st || e.button !== 0) return;
     e.preventDefault();
+    if (picking) {
+      setSaid(sessionRef.current?.pickAt(e.clientX, e.clientY) ? "" : "That spot misses the model: click on it.");
+      return;
+    }
     if (tool === "pick") {
       const hit = st.pick(e.clientX, e.clientY);
       if (!hit) {
@@ -208,28 +271,42 @@ export function ModelsPage() {
     }
     if (tool === "orbit") return;
     e.currentTarget.setPointerCapture(e.pointerId);
-    drawing.current = { type: tool, color: colour ?? COLOURS[0]!, pts: [pt(e)] };
+    setTurntable(false);
+    drawing.current = [[e.clientX, e.clientY]];
   };
   const onInkMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const m = drawing.current;
-    if (!m) return;
-    if (m.type === "pen") m.pts.push(pt(e));
-    else m.pts[1] = pt(e);
+    const pts = drawing.current;
+    if (!pts) return;
+    const events = (e.nativeEvent as PointerEvent).getCoalescedEvents?.() ?? [];
+    for (const x of events.length ? events : [e]) pts.push([x.clientX, x.clientY]);
     redraw();
   };
   const onInkUp = () => {
-    const m = drawing.current;
+    const pts = drawing.current;
     drawing.current = null;
-    if (m && m.pts.length > 1) setMarks((x) => [...x, m]);
-    else redraw();
+    redraw();
+    if (!pts || pts.length < 2) return;
+    const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+    if (Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) < 4) return;
+    const s = sessionRef.current?.addStroke(pts, tool === "arrow" ? "arrow" : "draw");
+    setSaid(s ? (s.anchors.some((a) => a.on) ? "" : "That stroke missed the model: it is kept in the air in front of it.") : "Too many corrections in one send: send these first.");
+  };
+  /* While drawing, the wheel still zooms and Shift + wheel still turns. */
+  const onInkWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+    const st = stageRef.current;
+    if (!st) return;
+    const d = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+    if (e.shiftKey) st.spin(Math.sign(d) * Math.min(30, Math.abs(d) / 4 + 2));
+    else st.zoom(d > 0 ? 1.1 : 1 / 1.1);
   };
 
+  const strokes = (session?.corrections ?? []).flatMap((c) => c.strokes);
   const copyForModeller = async () => {
     const st = stageRef.current;
     if (!st || !model) return;
     const base = model.name.replace(/\.(glb|gltf)$/i, "").replace(/[^\w.-]+/g, "_").replace(/^_+|_+$/g, "") || "model";
     const png = `${base}-markup.png`;
-    const url = st.snapshot(inkRef.current);
+    const url = st.snapshot();
     const a = document.createElement("a");
     a.href = url;
     a.download = png;
@@ -237,7 +314,7 @@ export function ModelsPage() {
     document.body.appendChild(a);
     a.click();
     a.remove();
-    const text = modellerText({ model: model.name, parts, camera: st.cameraInfo(), marks, note, png });
+    const text = modellerText({ model: model.name, parts, camera: st.cameraInfo(), marks: strokes, note, png, corrections: (session?.corrections ?? []).map(sentence) });
     (window as unknown as { __polioModelsLast?: unknown }).__polioModelsLast = { text, png, dataUrl: url.length };
     try {
       await navigator.clipboard.writeText(text);
@@ -258,12 +335,18 @@ export function ModelsPage() {
   };
 
   const st = stageRef.current;
-  const toolKey = (id: Tool, label: string, Icon: typeof Hand) => (
-    <Button key={id} size="sm" variant={tool === id ? "subtle" : "ghost"} aria-pressed={tool === id} data-model-tool={id} onClick={() => setTool(id)}>
+  const toolKey = (id: Tool, label: string, Icon: typeof Hand, title: string) => (
+    <Button key={id} size="sm" variant={tool === id ? "subtle" : "ghost"} aria-pressed={tool === id} data-model-tool={id} title={title} onClick={() => { setTool(id); if (session?.armed?.kind !== "target") session?.arm(null); }}>
       <Icon />
       {label}
     </Button>
   );
+  const inkLive = tool !== "orbit" || picking;
+  /* The strip sits clear of the stroke it is about: at the top when the stroke is in the lower half of the view. */
+  const cur = session && session.current !== null ? session.get(session.current) : undefined;
+  const ys = cur?.strokes[0]?.screen.map((p) => p[1]) ?? [];
+  const stripTop = ys.length > 0 && ys.reduce((a, b) => a + b, 0) / ys.length > 0.5;
+  const strip = session ? <div className="pointer-events-auto self-start" style={{ maxWidth: "min(100%, 760px)" }} data-mark3d-strip-at={stripTop ? "top" : "bottom"}><Mark3dStrip session={session} /></div> : null;
 
   return (
     <div className="flex h-[calc(100dvh-3.5rem)] min-h-[480px] flex-col gap-2 p-3" data-models-page="">
@@ -325,28 +408,30 @@ export function ModelsPage() {
           <canvas
             ref={inkRef}
             className="absolute inset-0 h-full w-full"
-            style={{ pointerEvents: tool === "orbit" ? "none" : "auto", cursor: tool === "pick" ? "crosshair" : tool === "orbit" ? "default" : "cell" }}
+            style={{ pointerEvents: inkLive ? "auto" : "none", cursor: picking || tool === "pick" ? "crosshair" : tool === "orbit" ? "default" : "cell", touchAction: "none" }}
             onPointerDown={onInkDown}
             onPointerMove={onInkMove}
             onPointerUp={onInkUp}
             onPointerCancel={onInkUp}
+            onWheel={onInkWheel}
             data-model-ink=""
           />
+          {stripTop && <div className="pointer-events-none absolute left-2 top-2 flex flex-col" style={{ right: 340 }}>{strip}</div>}
           {/* Blender's view buttons, top right, and the angle readout bottom left. */}
           <div className="absolute right-2 top-2 flex flex-col items-end gap-1">
             <div className="flex flex-wrap justify-end gap-1">
               {VIEWS.map((v) => (
-                <Button key={v.id} size="xs" variant="default" title={`${v.label} (numpad ${v.key})`} disabled={!ready || locked} data-model-view={v.id} onClick={() => st?.view(v.id)}>
+                <Button key={v.id} size="xs" variant="default" title={`${v.label} (numpad ${v.key})`} disabled={!ready} data-model-view={v.id} onClick={() => st?.view(v.id)}>
                   {v.label}
                 </Button>
               ))}
             </div>
             <div className="flex gap-1">
-              <Button size="xs" variant={turntable ? "subtle" : "default"} aria-pressed={turntable} disabled={!ready || locked} data-model-turntable="" title="Turn the model on its stand (or Shift + scroll)" onClick={() => setTurntable((t) => !t)}>
+              <Button size="xs" variant={turntable ? "subtle" : "default"} aria-pressed={turntable} disabled={!ready} data-model-turntable="" title="Turn the model on its stand (or Shift + scroll)" onClick={() => setTurntable((t) => !t)}>
                 <RotateCw />
                 Turntable
               </Button>
-              <Button size="xs" variant="default" disabled={!ready || locked} data-model-reset="" title="Reset view (Home)" onClick={() => { setTurntable(false); st?.reset(); }}>
+              <Button size="xs" variant="default" disabled={!ready} data-model-reset="" title="Reset view (Home)" onClick={() => { setTurntable(false); st?.reset(); }}>
                 <Home />
                 Reset view
               </Button>
@@ -365,57 +450,56 @@ export function ModelsPage() {
               </Button>
             </div>
           </div>
-          <div className="pointer-events-none absolute bottom-2 left-2 right-2 flex flex-col gap-0.5 text-[11px] text-white/70">
-            <span data-model-status="">{status}</span>
+          <div className="pointer-events-none absolute bottom-2 left-2 right-2 flex flex-col gap-1 text-[11px] text-white/70">
+            {!stripTop && strip}
+            <span data-model-status="">{picking ? (armed === "colour" ? "Click the model where the colour is (Esc to stop)" : "Click the part it should be like (Esc to stop)") : status}</span>
             {cam && <span data-model-angle="">{angleLine(cam)}</span>}
           </div>
           {dragOver && <div className="pointer-events-none absolute inset-0 grid place-items-center bg-black/40 text-sm text-white">Drop to open: it stays in this browser</div>}
         </div>
 
-        <aside className="flex w-72 shrink-0 flex-col gap-2 overflow-y-auto rounded-lg border border-border p-3" aria-label="Mark up for the modeller" data-model-markup="">
+        <aside className="flex w-80 shrink-0 flex-col gap-2 overflow-y-auto rounded-lg border border-border p-3" aria-label="Mark up for the modeller" data-model-markup="">
           <h2 className="text-sm font-semibold text-fg">Mark up for the modeller</h2>
           <div className="flex flex-wrap gap-1">
-            {toolKey("orbit", "Move model", Hand)}
-            {toolKey("pick", "Pick part", Crosshair)}
-            {toolKey("pen", "Draw", PenLine)}
-            {toolKey("arrow", "Arrow", MoveUpRight)}
-            {toolKey("circle", "Circle", Circle)}
-          </div>
-          <div className="flex items-center gap-1">
-            {COLOURS.map((c, i) => (
-              <button key={c} type="button" aria-label={`Colour ${i + 1}`} aria-pressed={colour === c} className={cn("size-5 rounded-full border border-black/30", colour === c && "ring-2 ring-accent ring-offset-1")} style={{ background: c }} onClick={() => setColour(c)} />
-            ))}
+            {toolKey("orbit", "Move model", Hand, "Drag to turn the model")}
+            {toolKey("pen", "Draw", PenLine, "Draw on the model: a line along something, or a loop round it")}
+            {toolKey("arrow", "Arrow", MoveUpRight, "Draw an arrow on the model: move this, this far, this way")}
+            {toolKey("pick", "Pick part", Crosshair, "Click the model to name a part")}
             <span className="flex-1" />
-            <Button size="iconXs" variant="ghost" aria-label="Undo the last mark" disabled={!marks.length} onClick={() => setMarks((m) => m.slice(0, -1))}>
+            <Button size="iconXs" variant="ghost" aria-label="Undo the last stroke" disabled={!strokes.length} onClick={() => session?.undo()}>
               <Undo2 />
             </Button>
-            <Button size="iconXs" variant="ghost" aria-label="Clear the marks and parts" data-model-clear="" disabled={!marks.length && !parts.length} onClick={() => { setMarks([]); setParts([]); stageRef.current?.mark(null); }}>
+            <Button size="iconXs" variant="ghost" aria-label="Clear the marks and parts" data-model-clear="" disabled={!strokes.length && !parts.length} onClick={() => { session?.clear(); setParts([]); stageRef.current?.mark(null); }}>
               <Trash2 />
             </Button>
           </div>
-          {locked && tool === "orbit" && <p className="text-xs text-fg-muted">The marks are drawn on the screen: clear them to move the model.</p>}
+          {(tool === "pen" || tool === "arrow") && <p className="text-xs text-fg-muted">Strokes stay on the model: scroll to zoom, Shift + scroll or the view buttons to turn it.</p>}
           <div className="flex flex-wrap gap-1" data-model-parts="">
-            {parts.length ? parts.map((p) => (
+            {parts.map((p) => (
               <span key={p} className="rounded bg-elevated px-1.5 py-0.5 text-xs text-fg">{p}</span>
-            )) : <span className="text-xs text-fg-muted">Pick part, then click the model to name a mesh.</span>}
+            ))}
           </div>
+          {session && <Mark3dPanel session={session} note={note} onSent={() => setNote("")} />}
           <textarea
-            className="min-h-24 rounded-md border border-border bg-transparent p-2 text-sm text-fg"
-            placeholder="What should change? e.g. make the nose longer, arrow: move the fins back"
+            className="min-h-14 rounded-md border border-border bg-transparent p-2 text-sm text-fg"
+            placeholder="Anything else for the modeller (optional)"
             aria-label="Note for the modeller"
             value={note}
             onChange={(e) => setNote(e.target.value)}
             data-model-note=""
           />
-          <Button size="sm" variant="primary" disabled={!model} onClick={() => void copyForModeller()} data-model-copy="">
+          <Button size="sm" variant="outline" disabled={!model} onClick={() => void copyForModeller()} data-model-copy="">
             <Copy />
             Copy for the modeller
           </Button>
           {said && <p className="text-xs text-fg-muted" data-model-said="">{said}</p>}
           {model && cam && (
-            <pre className="whitespace-pre-wrap rounded bg-elevated p-2 text-[11px] text-fg-muted" data-model-text="">
-              {modellerText({ model: model.name, parts, camera: cam, marks, note, png: "(downloaded with Copy)" })}
-            </pre>
+            <details className="text-[11px] text-fg-muted">
+              <summary className="cursor-pointer">The words Copy gives</summary>
+              <pre className="whitespace-pre-wrap rounded bg-elevated p-2" data-model-text="">
+                {modellerText({ model: model.name, parts, camera: cam, marks: strokes, note, png: "(downloaded with Copy)", corrections: (session?.corrections ?? []).map(sentence) })}
+              </pre>
+            </details>
           )}
         </aside>
       </div>
@@ -423,35 +507,24 @@ export function ModelsPage() {
   );
 }
 
-function drawMark(g: CanvasRenderingContext2D, m: Mark, w: number, h: number, d: number) {
-  const P = m.pts.map(([x, y]) => [x * w, y * h] as const);
-  g.strokeStyle = m.color;
-  g.fillStyle = m.color;
+/** The stroke being drawn, on the screen, until it lands on the model. */
+function drawLive(g: CanvasRenderingContext2D, P: Pt[], arrow: boolean, d: number) {
+  g.strokeStyle = INK;
   g.lineWidth = 3 * d;
   g.lineCap = "round";
   g.lineJoin = "round";
   g.beginPath();
-  if (m.type === "pen") {
-    P.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
-    g.stroke();
-  } else if (m.type === "arrow" && P[1]) {
-    const [x0, y0] = P[0]!;
-    const [x1, y1] = P[1];
-    g.moveTo(x0, y0);
-    g.lineTo(x1, y1);
-    g.stroke();
+  P.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+  g.stroke();
+  if (arrow && P.length > 1) {
+    const [x1, y1] = P[P.length - 1]!;
+    const [x0, y0] = [...P].reverse().find(([x, y]) => Math.hypot(x - x1, y - y1) > 12 * d) ?? P[0]!;
     const a = Math.atan2(y1 - y0, x1 - x0);
     const s = 14 * d;
     g.beginPath();
-    g.moveTo(x1, y1);
-    g.lineTo(x1 - s * Math.cos(a - 0.45), y1 - s * Math.sin(a - 0.45));
+    g.moveTo(x1 - s * Math.cos(a - 0.45), y1 - s * Math.sin(a - 0.45));
+    g.lineTo(x1, y1);
     g.lineTo(x1 - s * Math.cos(a + 0.45), y1 - s * Math.sin(a + 0.45));
-    g.closePath();
-    g.fill();
-  } else if (m.type === "circle" && P[1]) {
-    const [x0, y0] = P[0]!;
-    const [x1, y1] = P[1];
-    g.ellipse((x0 + x1) / 2, (y0 + y1) / 2, Math.abs(x1 - x0) / 2, Math.abs(y1 - y0) / 2, 0, 0, Math.PI * 2);
     g.stroke();
   }
 }
