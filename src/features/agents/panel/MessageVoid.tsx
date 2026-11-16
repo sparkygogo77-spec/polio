@@ -15,6 +15,7 @@ import { ANSWER_URL } from "../Decisions";
 import { whenOf, type Decision, type LanesFeed } from "../lanes";
 import { SAY_WHEN, type Colours } from "../manager";
 import { scrub } from "../privacy";
+import { BLOCKED_WORDS, useConnect } from "./connect";
 import { SAID_KEY, voidLines, type SaidLine, type VoidCoord, type VoidLook } from "./voidFeed";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
@@ -24,17 +25,20 @@ const LOG = "#8f899e";
 const EDGE = "0 1px 2px #000, 0 0 4px #000";
 const LIVE_BUILDER = "https://polio-two.vercel.app";
 
-type Reply = { ok: true } | { ok: false; says: string };
-async function post(url: string, body: Record<string, unknown>, newer = false): Promise<Reply> {
+type Reply = { ok: true } | { ok: false; says: string; status?: number };
+/** One press to the helper (shared with the quote composer, QUOTE). `status` is the helper's answer when it gave one. */
+export async function post(url: string, body: Record<string, unknown>, newer = false): Promise<Reply> {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), 4000);
   try {
     const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: stop.signal });
     const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
     if (r.ok && j?.ok) return { ok: true };
-    return { ok: false, says: r.status === 403 && newer ? "Not saved on your PC: the Helper there is older than this Builder." : `Not sent: ${j?.error ?? `the helper answered ${r.status}`}.` };
+    if (r.status === 401) return { ok: false, status: 401, says: "Not sent: this browser is not paired with your PC." };
+    return { ok: false, status: r.status, says: r.status === 403 && newer ? "Not saved on your PC: the Helper there is older than this Builder." : `Not sent: ${j?.error ?? `the helper answered ${r.status}`}.` };
   } catch {
     if (window.location.origin !== LIVE_BUILDER) return { ok: false, says: "Not sent: the helper takes presses from the live Builder only, while it runs." };
+    if (useConnect.getState().access === "denied") return { ok: false, says: `Not sent. ${BLOCKED_WORDS}` };
     return { ok: false, says: "Not saved on your PC: the Helper is off. Start it, then press again." };
   } finally { clearTimeout(timer); }
 }

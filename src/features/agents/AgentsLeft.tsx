@@ -34,10 +34,11 @@ import { closeAction, closeAsk, openDock, pressCoordinator, reachHelper, useAgen
 import { AgentsManager } from "./AgentsManager";
 import { listen } from "./bridge";
 import { dockShown, startLive, useLive, usePrivate } from "./feed";
-import { HELPER_COLOUR, helperWords } from "./lanes";
+import { HELPER_COLOUR } from "./lanes";
 import { columnsOf, coordLabel, paneCount, type Column } from "./manager";
 import { veilFeed } from "./lanes";
 import { badgeOf } from "./privacy";
+import { BLOCKED_WORDS, NOT_PAIRED_WORDS, QuoteButton, QuoteComposer, canSend, hearPairing, needsPair, sendWords, startPairing, stopPairing, useConnect } from "./panel";
 
 export const ACTION_ICONS: Record<PartAction, typeof Bot> = { change: Pencil, features: Lightbulb, security: ShieldCheck, backend: Server, explain: Code2 };
 
@@ -85,7 +86,7 @@ export function useCoordinators(): Column[] {
 /* ------------------------------------------------------------ the key and its tabs */
 
 /** The helper's outline on a coordinator's button: green answering, red not, grey while it is asked. */
-const outlineOf = (state: keyof typeof HELPER_COLOUR) => (state === "paired" || state === "answering" ? "#3dffae" : state === "off" ? "#ff4d4d" : HELPER_COLOUR.checking);
+const outlineOf = (state: keyof typeof HELPER_COLOUR, can = state === "paired") => (state === "off" ? "#ff4d4d" : state === "checking" ? HELPER_COLOUR.checking : can ? "#3dffae" : HELPER_COLOUR.answering);
 
 /**
  * The Agents key: the green flag key (J: "the icons will be changed or maybe kept the same": kept, line 14), for the
@@ -105,10 +106,13 @@ export function AgentsKey() {
   /* Every open question in the first coordinator's column: the red ball's count, now on the key. */
   const waiting = first?.questions.length ?? 0;
   const finished = first?.foot.length ?? 0;
-  const ring = outlineOf(helper.state);
+  /* QUOTE A: green means THIS browser can send (the Helper's frame here is paired), not only that some browser once paired. */
+  const pair = useConnect();
+  const can = canSend(helper.state, pair);
+  const ring = outlineOf(helper.state, can);
   const heard = helper.state === "off" || helper.state === "checking" ? heardWords(helper.lastHeard, now) : "answering now";
   const who = first ? coordLabel(first) : "the coordinator";
-  const told = `Agents · ${who}${waiting ? ` · ${waiting} ${waiting === 1 ? "question waits" : "questions wait"} on you` : ""}. ${helperWords(helper.state, helper.paired)}, ${heard}. ${shownId === (first?.id ?? "") && open ? "Press to give the site panel back." : "Press to open its panel on the left."}`;
+  const told = `Agents · ${who}${waiting ? ` · ${waiting} ${waiting === 1 ? "question waits" : "questions wait"} on you` : ""}. ${sendWords(helper.state, pair)}, ${heard}. ${shownId === (first?.id ?? "") && open ? "Press to give the site panel back." : "Press to open its panel on the left."}`;
   return (
     <span data-agents-keys={cols.length} data-agents-tabs={rest.length} className="relative ml-1 inline-flex shrink-0 items-center pr-1">
       <Tooltip content={told}>
@@ -116,7 +120,7 @@ export function AgentsKey() {
           type="button"
           data-agents-key=""
           data-agents-button=""
-          data-agents-helper-mark={helper.state}
+          data-agents-helper-mark={helper.state} data-agents-can-send={can ? "1" : "0"}
           data-coord={first?.id ?? ""}
           aria-pressed={open && shownId === (first?.id ?? "")}
           aria-label={told}
@@ -196,11 +200,12 @@ function StartHelper() {
   const now = useNow();
   const commit = useBuiltCommit();
   const install = installLine(commit);
+  const blocked = useConnect((c) => c.access === "denied");
   return (
     <div data-agents-setup="" className="flex flex-col gap-1.5 px-3 py-2 text-[11.5px]" style={{ borderBottom: "1px solid rgba(255,120,120,.35)", background: "rgba(60,8,14,.55)", color: "#ffd9d9" }}>
       <span className="flex flex-wrap items-center gap-2">
         <span aria-hidden className="inline-block size-2 shrink-0 rounded-full" style={{ background: HELPER_COLOUR.off }} />
-        <span className="font-semibold">Helper not answering</span>
+        <span data-agents-blocked={blocked ? "1" : "0"} className="font-semibold">{blocked ? BLOCKED_WORDS : "Helper not answering"}</span>
         <span data-agents-helper-heard="" className="opacity-80">· {heardWords(helper.lastHeard, now)}</span>
         <a data-agents-start="" href={START_LINK} className="ml-auto inline-flex h-6 items-center gap-1 rounded-md px-2 font-bold" style={{ background: "#fff", color: "#04121c" }}><Play className="size-3" /> Start the helper</a>
         <button type="button" data-agents-retry="" disabled={checking} className="inline-flex h-6 items-center gap-1 rounded-md px-1.5" style={{ border: "1px solid rgba(255,255,255,.3)" }} onClick={() => void reachHelper()}><RefreshCw className="size-3" />{checking ? "Looking…" : "Again"}</button>
@@ -232,19 +237,21 @@ function HelperFrame() {
   const picked = useStudio((s) => s.selection.join(","));
   React.useEffect(() => { if (loaded) hand(frame.current, readContext(action, partId)); }, [loaded, action, partId, picked, seq]);
   React.useEffect(() => (loaded && frame.current ? listen(frame.current) : undefined), [loaded]);
+  React.useEffect(() => (frame.current ? hearPairing(frame.current) : undefined), [reach]);
+  const pairing = useConnect((c) => c.pairing);
   const live = useLive((s) => s.helper.state);
   React.useEffect(() => {
     if (live === "checking") return;
     const want = live === "off" ? "down" : "up";
     if (reach !== "checking" && reach !== want) useAgents.setState({ reach: want });
   }, [live, reach]);
-  const shown = !!action && reach === "up";
+  const shown = (!!action || pairing) && reach === "up";
   return (
     <div data-agents-ask-frame={shown ? "shown" : "hidden"} className={shown ? "flex h-[46%] min-h-[220px] shrink-0 flex-col" : "pointer-events-none absolute h-px w-px overflow-hidden opacity-0"} aria-hidden={!shown}>
       {shown ? (
         <header className="flex h-7 shrink-0 items-center justify-between px-2 text-[11px] font-bold" style={{ background: "rgba(6,3,12,.8)", borderBottom: "1px solid rgba(255,255,255,.18)", color: "#f6f1ff" }}>
-          <span>Ask agents · {ACTION_WORDS[action!]}</span>
-          <button type="button" data-agents-ask-close="" aria-label="Put the ask away" onClick={closeAction}><X className="size-3.5" /></button>
+          <span>{action ? `Ask agents · ${ACTION_WORDS[action]}` : "Pair this browser with your PC"}</span>
+          <button type="button" data-agents-ask-close="" aria-label={action ? "Put the ask away" : "Put the pair screen away"} onClick={() => (action ? closeAction() : stopPairing())}><X className="size-3.5" /></button>
         </header>
       ) : null}
       {reach === "up" ? (
@@ -252,6 +259,19 @@ function HelperFrame() {
           sandbox="allow-scripts allow-forms allow-same-origin allow-popups" allow="local-network-access" className="min-h-0 flex-1 border-0 bg-white" />
       ) : null}
     </div>
+  );
+}
+
+/** QUOTE A: this browser cannot send (the Helper's frame says pair, or a send came back 401): one strip, one Pair. */
+function PairStrip() {
+  const c = useConnect();
+  if (!needsPair(c)) return null;
+  return (
+    <p data-agents-pair-strip="" className="m-0 flex shrink-0 items-center gap-2 px-3 py-1.5 text-[11.5px]" style={{ borderBottom: "1px solid rgba(255,201,77,.45)", background: "rgba(60,40,6,.6)", color: "#ffe9b8" }}>
+      <span aria-hidden className="inline-block size-2 shrink-0 rounded-full" style={{ background: HELPER_COLOUR.answering }} />
+      <span className="font-semibold">{NOT_PAIRED_WORDS}</span>
+      <button type="button" data-agents-pair="" aria-pressed={c.pairing} onClick={() => (c.pairing ? stopPairing() : startPairing())} className="ml-auto inline-flex h-6 items-center rounded-md px-2 font-bold" style={{ background: "#fff", color: "#04121c" }}>{c.pairing ? "Hide" : "Pair"}</button>
+    </p>
   );
 }
 
@@ -273,6 +293,7 @@ export function AgentsLeftPanel() {
       className="relative flex min-h-0 shrink-0 flex-col" style={{ width, background: "#06030c", borderRight: `1px solid ${col?.colours.outer ?? "rgba(255,255,255,.2)"}` }}>
       <SideEdge width={width} onWidth={setWidth} min={LEFT_MIN} max={leftMax()} dflt={LEFT_DEFAULT} label="Agents panel width" />
       {helper === "off" ? <StartHelper /> : null}
+      {helper !== "off" ? <PairStrip /> : null}
       {/* A big agent change kept a copy of the site first (`bridge.ts`): the way to compare, whatever the panel shows. */}
       {compare ? (
         <p data-agents-compare="" className="m-0 flex shrink-0 items-center justify-between gap-2 px-3 py-1 text-[11px]" style={{ color: "#d9d0ee", borderBottom: "1px solid rgba(255,255,255,.14)" }}>
@@ -285,6 +306,9 @@ export function AgentsLeftPanel() {
         {/* One manager at a time: while the whole screen shows, it is the one that draws. */}
         {manager ? null : <AgentsManager docked={col?.id ?? ""} />}
       </div>
+      {/* QUOTE B: select words in a chat's messages, Comment, type under the quote, Send. */}
+      <QuoteComposer />
+      <QuoteButton />
     </aside>
   );
 }

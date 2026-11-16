@@ -20,6 +20,7 @@ import { DOCK_URL, HELPER_ORIGIN } from "./context";
 import { PRIVATE_KEY, readPrivate } from "./privacy";
 import { HELPER_POLL_MS, POLL_MS, helperStateOf, readFeed, withBeats, type HelperState, type LaneBeat, type LanesFeed } from "./lanes";
 import { readCost, type PcCost } from "./manager";
+import { readAccess } from "./panel/connect";
 
 const WAIT_MS = 2500;
 const SEEN_KEY = "polio.helper.seen";
@@ -28,7 +29,8 @@ const KEEP_KEY = "polio.lanes.last";
 const SLOW_MS = 15_000;
 
 export interface HelperNow { state: HelperState; paired: boolean | null; lastHeard: number | null; askedAt: number }
-export type Feed = { feed: LanesFeed | null; reached: boolean; base: string; readAt: number };
+/** `asked`: a read of the chats came back on this page (QUOTE A: until then the panel says "Reading the chats…"). */
+export type Feed = { feed: LanesFeed | null; reached: boolean; base: string; readAt: number; asked?: boolean };
 /** What each chat costs the PC (the manager's piece E). `asked`: the helper was asked; `pc` null then means it is off, or older than this Builder. */
 export interface Cost { pc: PcCost | null; asked: boolean }
 interface Live { helper: HelperNow; lanes: Feed; cost: Cost }
@@ -58,6 +60,7 @@ export async function readHelper(): Promise<HelperNow> {
   const now = Date.now();
   const lastHeard = state === "off" ? Number(store(HEARD_KEY)) || useLive.getState().helper.lastHeard : now;
   if (state !== "off") { put(HEARD_KEY, String(now)); put(SEEN_KEY, "1"); }
+  else void readAccess();
   const helper: HelperNow = { state, paired: health ? health.paired === true : null, lastHeard: lastHeard || null, askedAt: now };
   useLive.setState({ helper });
   return helper;
@@ -71,7 +74,7 @@ function keptRead(): Kept | null {
   try { const k = JSON.parse(store(KEEP_KEY) ?? "null") as Kept | null; if (k && readFeed(k.raw?.feed)) kept = k; } catch { /* nothing kept */ }
   return kept;
 }
-const feedOf = (k: Kept): Feed => ({ feed: withBeats(readFeed(k.raw.feed)!, k.raw.beats ?? [], k.raw.now ?? k.readAt), reached: true, base: k.base, readAt: k.readAt });
+const feedOf = (k: Kept, asked = true): Feed => ({ feed: withBeats(readFeed(k.raw.feed)!, k.raw.beats ?? [], k.raw.now ?? k.readAt), reached: true, base: k.base, readAt: k.readAt, asked });
 
 async function json(url: string): Promise<{ feed: unknown; beats?: LaneBeat[]; now?: number } | null> {
   const r = await get(url);
@@ -86,7 +89,9 @@ export async function readLanes(): Promise<void> {
     const k: Kept = { raw: got, base: viaHelper ? `${HELPER_ORIGIN}/lanes/file` : "/api/lanes/file", readAt: Date.now() };
     keep(k);
     useLive.setState({ lanes: feedOf(k) });
-  } else useLive.setState((s) => (s.lanes.feed ? s : { lanes: { ...s.lanes, feed: null, reached: !!got } }));
+  } else useLive.setState((s) => (s.lanes.feed ? { lanes: { ...s.lanes, asked: true } } : { lanes: { ...s.lanes, feed: null, reached: !!got, asked: true } }));
+  /* QUOTE A: nothing came back: is it Chrome saying no? */
+  if (!got) void readAccess();
 }
 
 /* Who wants it, and how fast: the board asks for the feed every 5 s; the button and the dock's top line are content with the slow pace. */
@@ -106,7 +111,7 @@ export function startLive() {
   if (started || typeof window === "undefined") return;
   started = true;
   const was = keptRead();
-  if (was) useLive.setState({ lanes: feedOf(was) });
+  if (was) useLive.setState({ lanes: feedOf(was, false) });
   const heard = Number(store(HEARD_KEY));
   if (heard) useLive.setState((s) => ({ helper: { ...s.helper, lastHeard: heard } }));
   if (allowed()) { void readHelper(); void readLanes(); }
@@ -115,7 +120,8 @@ export function startLive() {
 }
 /** The dock opened: the helper is asked at once, whether or not this browser has met it. */
 export function dockShown(): () => void {
-  docks++; startLive(); void readHelper();
+  /* QUOTE A: the chats are read at once with it, not after the first slow tick. */
+  docks++; startLive(); void readHelper(); void readLanes();
   return () => { docks--; };
 }
 /** The board shows: the feed is read at once, then every 5 s. */

@@ -11,6 +11,8 @@ import { readFeed } from "../lanes";
 import { RANK_COLOURS } from "../manager";
 import { FIXTURE_COORD_ID, FIXTURE_COORD_ROW, FIXTURE_RAW } from "./fixture";
 import { MessageVoid } from "./MessageVoid";
+import { AgentsLeftPanel } from "../AgentsLeft";
+import { openDock, useAgents } from "../store";
 import { ProductsPage } from "./ProductsPage";
 import { LOOK_WORDS, VOID_LOOKS, withWholeLines, type VoidLook } from "./voidFeed";
 
@@ -35,6 +37,8 @@ export function PanelMockPage(_: RouteProps) {
   const panel: React.CSSProperties = { width: q.w, height: q.h, flex: "0 0 auto", border: `7px solid ${colour.outer}`, borderRadius: 14, boxShadow: `0 0 0 3px ${colour.inner}` };
 
   if (!q.ready) return <div style={{ minHeight: "100vh", background: "#06030c" }} />;
+  /* QUOTE: `?only=left` is the real left panel, docked, reading the feed like the Builder does (the tests fake the Helper). */
+  if (q.only === "left") return <LeftOnly h={q.h} collapsed={new URLSearchParams(window.location.search).get("collapsed") !== "0"} />;
   if (q.only === "products") return <div data-mock-ready="" style={{ padding: 16, background: "#06030c", minHeight: "100vh" }}><ProductsPage coord={coord} feed={feed} colour={colour} priv={false} base="" style={{ ...panel, width: 420 }} /></div>;
   const looks = q.look ? [q.look] : VOID_LOOKS;
   return (
@@ -54,4 +58,12 @@ export function PanelMockPage(_: RouteProps) {
       </div>
     </div>
   );
+}
+
+function LeftOnly({ h, collapsed }: { h: number; collapsed: boolean }) {
+  /* The view (Messages or Every chat) is set before the panel mounts: the manager reads it once. */
+  const [ready, setReady] = React.useState(false);
+  React.useEffect(() => { try { localStorage.setItem("polio.agents.collapsed", JSON.stringify({ on: collapsed })); } catch { /* default */ } openDock(); useAgents.setState({ left: "" }); setReady(true); }, [collapsed]);
+  if (!ready) return null;
+  return <div data-mock-ready="" data-mock-left="" style={{ display: "flex", height: h, marginTop: "var(--topbar-h, 48px)", background: "#06030c" }}><AgentsLeftPanel /></div>;
 }
