@@ -110,6 +110,8 @@ const live = liveHelper({
     $("[data-pair]").hidden = s !== "pair";
     $("[data-helper]").textContent = s === "live" ? "on your PC, paired" : s === "pair" ? "pair with your PC first" : `helper not reachable${why ? ` (${why})` : ""}, trying again`;
     document.body.dataset.helperState = s;
+    /* QUOTE A: tell the Builder whether THIS browser is paired, so its button is green only when it can send. State only, never the token. */
+    if (window.parent !== window) window.parent.postMessage({ source: "polio-dock", kind: "pair-state", state: s }, BUILDER);
     if (s === "live") readCaps(true);
   },
 }, {});

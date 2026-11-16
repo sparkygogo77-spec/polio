@@ -54,7 +54,7 @@ import {
   type Column, type CostKind, type OwnerCost, type PcCost, type QuestionGroups, type SayKind, type Slide,
 } from "./manager";
 import { stepsOf } from "./manager";
-import { MessageVoid, ProductsPage, withWholeLines, type VoidLook } from "./panel";
+import { MessageVoid, Parts, ProductsPage, emptyWords, keepUnit, readUnit, stepParts, useConnect, withWholeLines, type ContextUnit, type VoidLook } from "./panel";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 const INK = "#f6f1ff", SOFT = "#d9d0ee", DIM = "#a9b6c8";
@@ -189,12 +189,16 @@ function QuestionsButton({ count, total, words, label, big, onOpen }: { count: n
 }
 /** Mark 40: the turns ring of the console: how far through its five turns a chat is, as a ring with its words. */
 /** Steps against the budget and the context used (KITBUILD's fields): a ring and its words, amber past the budget; never a cut-off. */
-function StepsRing({ s }: { s: { words: string; share: number; over: boolean; ctx: number | null } }) {
+function StepsRing({ s, chat }: { s: { words: string; share: number; over: boolean; ctx: number | null }; chat: LaneChat }) {
   const r = 6, c = 2 * Math.PI * r, tint = s.over ? "#ffb84d" : "#b9f2c8";
+  /* QUOTE C: values that keep their unit and their field; the context flips between percent and tokens, remembered. */
+  const [unit, setUnit] = React.useState<ContextUnit>("pct");
+  React.useEffect(() => setUnit(readUnit()), []);
+  const flip = () => setUnit((u) => { const n: ContextUnit = u === "pct" ? "tokens" : "pct"; keepUnit(n); return n; });
   return (
     <span data-manager-steps={s.over ? "over" : "ok"} data-manager-context={s.ctx ?? ""} title="Steps taken against the step budget, and the context used. Shown only; nothing is cut off." className="inline-flex shrink-0 items-center gap-1" style={{ fontSize: 10.5, fontWeight: 700, color: tint }}>
       <svg width={16} height={16} viewBox="0 0 16 16" aria-hidden><circle cx={8} cy={8} r={r} fill="none" stroke="rgba(255,255,255,.25)" strokeWidth={2.5} /><circle cx={8} cy={8} r={r} fill="none" stroke={tint} strokeWidth={2.5} strokeDasharray={`${(c * s.share).toFixed(2)} ${c.toFixed(2)}`} transform="rotate(-90 8 8)" /></svg>
-      {s.words}
+      <span data-manager-steps-words="">{(() => { const parts = stepParts(chat, unit, flip); return parts.length ? <Parts parts={parts} /> : s.words; })()}</span>
     </span>
   );
 }
@@ -440,7 +444,7 @@ function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pi
           <div data-manager-meta="" className="flex flex-wrap items-center gap-x-1.5 gap-y-1" onClick={(e) => e.stopPropagation()}>
             <ModelChip chat={chat} asked={asked} priv={priv} onAsk={onModel} />
             {turns ? <TurnsRing turns={turns} /> : null}
-            {steps ? <StepsRing s={steps} /> : null}
+            {steps ? <StepsRing s={steps} chat={chat} /> : null}
             <button type="button" data-manager-archive={chat.id} title="Archive: off the board, kept in the feed, one press to undo. Never deleted." aria-label={`Archive ${chat.name}`} onClick={(e) => { e.stopPropagation(); onArchive(); }}
               className="inline-flex shrink-0 items-center justify-center rounded" style={{ width: 18, height: 18, color: INK, background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.3)" }}>
               <Archive style={{ width: 11, height: 11 }} />
@@ -888,6 +892,8 @@ export function AgentsManager({ docked, look = "pour" }: { docked?: string; look
   const isDocked = docked !== undefined;
   const { feed: read, base } = useLive((s) => s.lanes);
   const helper = useLive((s) => s.helper);
+  const lanesAsked = useLive((s) => !!s.lanes.asked), lanesReached = useLive((s) => s.lanes.reached);
+  const access = useConnect((s) => s.access);
   const cost = useLive((s) => s.cost);
   const priv = usePrivate((s) => s.on);
   /* Docked (J's line 8 and 9): collapsed is the head over the coordinator's messages; extended is the column with every chat. Kept in this browser. */
@@ -1123,7 +1129,8 @@ export function AgentsManager({ docked, look = "pour" }: { docked?: string; look
         </span>
       </header>}
       <div ref={body} data-manager-body="" className={cn("relative z-10 flex min-h-0 flex-1 gap-2 p-2", stacked ? "flex-col overflow-y-auto" : "flex-row")} style={{ paddingLeft: stacked || isDocked ? 8 : lay.gap }}>
-        {!feed ? <p data-manager-empty="" className="m-auto max-w-md text-center" style={{ fontSize: 13, color: SOFT }}>The chats are listed on your PC, and the helper isn&apos;t answering. Start it with the button at the top of this panel.</p> : null}
+        {/* QUOTE A: never "isn't answering" before a read has come back; Chrome's block in its own words. */}
+        {!feed ? <p data-manager-empty={lanesAsked ? "answered" : "reading"} className="m-auto max-w-md text-center" style={{ fontSize: 13, color: SOFT }}>{emptyWords({ asked: lanesAsked, helperState: helper.state, access, reached: lanesReached })}</p> : null}
         {cols.map((col, ci) => {
           const cc = col.colours;
           const on = !!point && colOf(point)?.id === col.id;
