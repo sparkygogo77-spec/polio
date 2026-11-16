@@ -53,9 +53,10 @@ export interface LaneChat {
   area?: string;
   /** LEFTDOCK: a coordinator row's own colour (green, blue, yellow, red, purple, amber); without one it takes its place's. */
   colour?: string;
-  /** KITBUILD's hooks (J, 2026-11-15: "let it be known, while also including context usage"): steps taken, the step budget, the context used in %. */
+  /** KITBUILD's hooks (J, 2026-11-15: "let it be known, while also including context usage"): steps taken, the step budget, the context used in tokens and in %. */
   steps?: number;
   budget?: number;
+  contextTokens?: number;
   contextPct?: number;
   /** The row's messages and log whole (the void shows them all; `messages` above keeps the last five). */
   whole?: { messages: unknown; log: unknown };
@@ -171,11 +172,12 @@ export function begunOf(history: HistoryStep[], sentAt: number | null, lastSeen:
 
 /** A chat's history as written, oldest first; a step without words is left out. */
 /** The step budget's numbers, when a row has them and they are numbers; nothing otherwise. */
-function numbers(x: Record<string, unknown>): { steps?: number; budget?: number; contextPct?: number } {
+function numbers(x: Record<string, unknown>): { steps?: number; budget?: number; contextTokens?: number; contextPct?: number } {
   const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined);
-  const out: { steps?: number; budget?: number; contextPct?: number } = {};
+  const out: { steps?: number; budget?: number; contextTokens?: number; contextPct?: number } = {};
   if (n(x.steps) !== undefined) out.steps = n(x.steps);
   if (n(x.budget) !== undefined) out.budget = n(x.budget);
+  if (n(x.contextTokens) !== undefined) out.contextTokens = n(x.contextTokens);
   if (n(x.contextPct) !== undefined) out.contextPct = Math.min(100, n(x.contextPct)!);
   return out;
 }
