@@ -33,12 +33,13 @@ import { ACTION_WORDS, DOCK_URL, HELPER_ORIGIN, PART_ACTIONS, START_LINK, checkC
 import { closeAction, closeAsk, openDock, pressCoordinator, reachHelper, useAgents } from "./store";
 import { AgentsManager } from "./AgentsManager";
 import { listen } from "./bridge";
-import { dockShown, startLive, useLive, usePrivate } from "./feed";
+import { dockShown, readHelper, readLanes, startLive, useLive, usePrivate } from "./feed";
 import { HELPER_COLOUR } from "./lanes";
 import { columnsOf, coordLabel, paneCount, type Column } from "./manager";
 import { veilFeed } from "./lanes";
 import { badgeOf } from "./privacy";
-import { BLOCKED_WORDS, NOT_PAIRED_WORDS, QuoteButton, QuoteComposer, canSend, hearPairing, needsPair, sendWords, startPairing, stopPairing, useConnect } from "./panel";
+import { askWords, blockedWords, pressAllow, reachCase, useAllow } from "./panel/connect";
+import { NOT_PAIRED_WORDS, QuoteButton, QuoteComposer, canSend, hearPairing, needsPair, sendWords, startPairing, stopPairing, useConnect } from "./panel";
 
 export const ACTION_ICONS: Record<PartAction, typeof Bot> = { change: Pencil, features: Lightbulb, security: ShieldCheck, backend: Server, explain: Code2 };
 
@@ -200,16 +201,30 @@ function StartHelper() {
   const now = useNow();
   const commit = useBuiltCommit();
   const install = installLine(commit);
-  const blocked = useConnect((c) => c.access === "denied");
+  /* REACH: why the read failed, by Chrome's own answer (connect.ts): the Helper off, Chrome's block, or not yet allowed. */
+  const why = reachCase(useConnect((c) => c.access));
+  const blocked = why === "blocked";
+  const ask = why === "ask";
+  const { after, name } = useAllow();
+  const kept = useLive((s) => (s.lanes.feed ? s.lanes.readAt : 0));
+  const words = blocked ? blockedWords(name) : ask ? askWords(after, name) : "Helper not answering";
+  const start = (main: boolean) => (
+    <a data-agents-start="" href={START_LINK} className={cn("inline-flex h-6 items-center gap-1 rounded-md px-2", main ? "ml-auto font-bold" : "")} style={main ? { background: "#fff", color: "#04121c" } : { border: "1px solid rgba(255,255,255,.3)" }}><Play className="size-3" /> Start the helper</a>
+  );
   return (
-    <div data-agents-setup="" className="flex flex-col gap-1.5 px-3 py-2 text-[11.5px]" style={{ borderBottom: "1px solid rgba(255,120,120,.35)", background: "rgba(60,8,14,.55)", color: "#ffd9d9" }}>
+    <div data-agents-setup="" data-agents-reach={why} className="flex flex-col gap-1.5 px-3 py-2 text-[11.5px]" style={{ borderBottom: `1px solid ${ask ? "rgba(255,201,77,.45)" : "rgba(255,120,120,.35)"}`, background: ask ? "rgba(60,40,6,.6)" : "rgba(60,8,14,.55)", color: ask ? "#ffe9b8" : "#ffd9d9" }}>
       <span className="flex flex-wrap items-center gap-2">
-        <span aria-hidden className="inline-block size-2 shrink-0 rounded-full" style={{ background: HELPER_COLOUR.off }} />
-        <span data-agents-blocked={blocked ? "1" : "0"} className="font-semibold">{blocked ? BLOCKED_WORDS : "Helper not answering"}</span>
-        <span data-agents-helper-heard="" className="opacity-80">· {heardWords(helper.lastHeard, now)}</span>
-        <a data-agents-start="" href={START_LINK} className="ml-auto inline-flex h-6 items-center gap-1 rounded-md px-2 font-bold" style={{ background: "#fff", color: "#04121c" }}><Play className="size-3" /> Start the helper</a>
+        <span aria-hidden className="inline-block size-2 shrink-0 rounded-full" style={{ background: ask ? HELPER_COLOUR.answering : HELPER_COLOUR.off }} />
+        <span data-agents-blocked={blocked ? "1" : "0"} data-agents-ask-words={ask ? after : undefined} className="font-semibold">{words}</span>
+        {ask ? null : <span data-agents-helper-heard="" className="opacity-80">· {heardWords(helper.lastHeard, now)}</span>}
+        {ask && after !== "open-in-chrome" ? (
+          <button type="button" data-agents-allow="" disabled={after === "asking"} onClick={() => void pressAllow(() => Promise.all([readHelper(), reachHelper(), readLanes()]))} className="ml-auto inline-flex h-6 items-center gap-1 rounded-md px-2 font-bold" style={{ background: "#fff", color: "#04121c" }}><ShieldCheck className="size-3" />{after === "asking" ? "Asking Chrome…" : "Allow"}</button>
+        ) : null}
+        {start(!ask)}
         <button type="button" data-agents-retry="" disabled={checking} className="inline-flex h-6 items-center gap-1 rounded-md px-1.5" style={{ border: "1px solid rgba(255,255,255,.3)" }} onClick={() => void reachHelper()}><RefreshCw className="size-3" />{checking ? "Looking…" : "Again"}</button>
       </span>
+      {/* REACH D: the list below is the copy this browser kept, not the PC now. */}
+      {kept && now - kept > 30_000 ? <span data-agents-kept-as-of="" className="opacity-90">The chats below are as of {heardWords(kept, now).replace("last heard from ", "")}, not now.</span> : null}
       <details data-agents-setup-steps="">
         <summary className="cursor-pointer opacity-80">Set up the helper</summary>
         <ol className="mt-1 list-decimal space-y-1 pl-5 opacity-90">
@@ -256,7 +271,7 @@ function HelperFrame() {
       ) : null}
       {reach === "up" ? (
         <iframe ref={frame} data-agents-frame="" title="Agents helper" src={DOCK_URL} onLoad={() => setLoaded(true)} tabIndex={shown ? 0 : -1}
-          sandbox="allow-scripts allow-forms allow-same-origin allow-popups" allow="local-network-access" className="min-h-0 flex-1 border-0 bg-white" />
+          sandbox="allow-scripts allow-forms allow-same-origin allow-popups" allow="loopback-network; local-network; local-network-access" className="min-h-0 flex-1 border-0 bg-white" />
       ) : null}
     </div>
   );
