@@ -20,7 +20,7 @@ import { DOCK_URL, HELPER_ORIGIN } from "./context";
 import { PRIVATE_KEY, readPrivate } from "./privacy";
 import { HELPER_POLL_MS, POLL_MS, helperStateOf, readFeed, withBeats, type HelperState, type LaneBeat, type LanesFeed } from "./lanes";
 import { readCost, type PcCost } from "./manager";
-import { readAccess } from "./panel/connect";
+import { onAccessChange, readAccess } from "./panel/connect";
 
 const WAIT_MS = 2500;
 const SEEN_KEY = "polio.helper.seen";
@@ -50,8 +50,18 @@ async function get(url: string, init: RequestInit = {}): Promise<Response | null
   try { return await fetch(url, { cache: "no-store", signal: stop.signal, ...init }); } catch { return null; } finally { clearTimeout(timer); }
 }
 
+/* REACH: the moment Chrome allows (its question, or site settings), the helper and the chats are read again, so the
+ * strip clears by itself. Heard once per page, from the first read. */
+let hearing = false;
+function hearAccess() {
+  if (hearing) return;
+  hearing = true;
+  onAccessChange((v) => { if (v === "granted") { void readHelper(); void readLanes(); } });
+}
+
 /** One read of the helper. `/health` answers the live Builder with whether a dock is paired; any other Builder gets a refusal, which still says something listens. */
 export async function readHelper(): Promise<HelperNow> {
+  hearAccess();
   const r = await get(`${HELPER_ORIGIN}/health`);
   let health: { paired?: unknown } | null = null;
   if (r?.ok) health = (await r.json().catch(() => null)) as { paired?: unknown } | null;

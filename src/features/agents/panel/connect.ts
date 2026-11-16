@@ -44,6 +44,7 @@ export const canSend = (helperState: string, c: Pick<Connect, "frame" | "refused
  */
 export function emptyWords(o: { asked: boolean; helperState: string; access: LocalAccess; reached: boolean }): string {
   if (o.access === "denied") return BLOCKED_WORDS;
+  if (o.access === "prompt" && o.asked && o.helperState === "off") return ASK_WORDS;
   if (!o.asked || o.helperState === "checking") return READING_WORDS;
   if (o.reached) return "No chats yet: the helper has no lanes.json on this PC.";
   return "The chats are listed on your PC, and the helper isn't answering. Start it with the button at the top of this panel.";
@@ -58,16 +59,102 @@ export function sendWords(helperState: string, c: Pick<Connect, "frame" | "refus
   return helperState === "paired" ? "Helper on and answering; pairing of this browser not known yet" : "Helper on and answering, not paired";
 }
 
-/** Chrome's own answer, where it gives one. Never throws. */
+/*
+ * REACH (J, 2026-11-16: "my new pairing option is not in this pane"): a failed read of the Helper is told apart three
+ * ways, by Chrome's own answer read again after every failed read.
+ *
+ *   · Chrome says `granted`, or gives no answer: the Helper is off (Start the helper);
+ *   · Chrome says `denied`: the block J must lift by hand;
+ *   · Chrome says `prompt`: Chrome has not yet let the Builder reach this PC (no question was shown, or it was put
+ *     away). One Allow press asks again so Chrome can show its own question; still not given, the way by hand; a
+ *     browser that is not Chrome itself and never asks gets one line: open the Builder in Chrome.
+ *
+ * The names (developer.chrome.com, "Local Network Access", read 16 Nov 2026): since Chrome 145 the one permission
+ * `local-network-access` is two, `loopback-network` (127.0.0.1, the Helper) and `local-network` (the LAN); the old
+ * name stays as an alias that answers for both. Site settings call them "Loopback network" and "Local network".
+ */
+
+/** The permission names, newest first: the Helper is on the loopback address, so `loopback-network` where known. */
+export const ACCESS_NAMES = ["loopback-network", "local-network-access"] as const;
+export type AccessName = (typeof ACCESS_NAMES)[number];
+/** What Chrome's site settings call each, for the way by hand. */
+export const SETTING_NAME: Record<AccessName, string> = { "loopback-network": "Loopback network", "local-network-access": "Local network access" };
+
+/** The three things a failed read can mean. */
+export type ReachCase = "off" | "blocked" | "ask";
+/** `granted` or no answer: the Helper is off. `denied`: blocked. `prompt`: Chrome has not been asked yet, or the question went away. */
+export const reachCase = (access: LocalAccess): ReachCase => (access === "denied" ? "blocked" : access === "prompt" ? "ask" : "off");
+
+export const ASK_WORDS = "Chrome has not yet allowed the Builder to reach this PC. Your helper may well be on: press Allow, then say yes to Chrome.";
+/** After Allow changed nothing, in Chrome itself: the way by hand, with the setting's real name. */
+export const byHandWords = (name: AccessName) => `Chrome did not ask. Press the icon left of the address, then Site settings, set ${SETTING_NAME[name]} to Allow, and come back here.`;
+/** After Allow changed nothing, in a browser that is not Chrome itself (an app's own browser pane never asks). */
+export const OPEN_IN_CHROME_WORDS = "This browser cannot let the Builder reach your PC. Open the Builder in Chrome itself.";
+/** The blocked words with the setting's real name (BLOCKED_WORDS keeps the old name's words). */
+export const blockedWords = (name: AccessName) => (name === "local-network-access" ? BLOCKED_WORDS : `Chrome is not letting the Builder reach your PC: press the icon left of the address, Site settings, ${SETTING_NAME[name]}, Allow.`);
+
+type Brands = { userAgentData?: { brands?: { brand: string }[] } };
+/** Chrome itself (not Chromium inside an app, not headless): its brands say "Google Chrome". */
+export function isChromeItself(nav: Brands | undefined = typeof navigator === "undefined" ? undefined : (navigator as unknown as Brands)): boolean {
+  return !!nav?.userAgentData?.brands?.some((b) => b.brand === "Google Chrome");
+}
+
+/** What the Allow press found: not pressed, asking, the way by hand, or open in Chrome. */
+export type AllowAfter = "none" | "asking" | "by-hand" | "open-in-chrome";
+export const useAllow = create<{ after: AllowAfter; name: AccessName }>(() => ({ after: "none", name: "local-network-access" }));
+
+/** What the strip says when Chrome has not allowed, by what the Allow press found. */
+export function askWords(after: AllowAfter, name: AccessName): string {
+  if (after === "by-hand") return byHandWords(name);
+  if (after === "open-in-chrome") return OPEN_IN_CHROME_WORDS;
+  return ASK_WORDS;
+}
+
+/* The permission's own `change` event: the strip clears by itself the moment J allows. */
+const watched = new Set<string>();
+const changeHearers = new Set<(v: LocalAccess) => void>();
+/** Hear Chrome's answer change (J allowed in its question or in site settings). Returns the stop. */
+export function onAccessChange(fn: (v: LocalAccess) => void): () => void { changeHearers.add(fn); return () => { changeHearers.delete(fn); }; }
+
+const stateOf = (s: string): LocalAccess => (s === "granted" || s === "denied" || s === "prompt" ? s : "unknown");
+
+/** Chrome's own answer, where it gives one: `loopback-network` first, then the old name. Never throws. */
 export async function readAccess(): Promise<LocalAccess> {
-  try {
-    const p = (navigator as Navigator & { permissions?: Permissions }).permissions;
-    if (!p?.query) return "unknown";
-    const s = await p.query({ name: "local-network-access" as PermissionName });
-    const v = s.state === "granted" || s.state === "denied" || s.state === "prompt" ? s.state : "unknown";
+  const p = typeof navigator === "undefined" ? undefined : (navigator as Navigator & { permissions?: Permissions }).permissions;
+  if (!p?.query) return "unknown";
+  for (const name of ACCESS_NAMES) {
+    let s: PermissionStatus;
+    try { s = await p.query({ name: name as PermissionName }); } catch { continue; /* this browser does not know the name */ }
+    const v = stateOf(s.state);
+    if (useAllow.getState().name !== name) useAllow.setState({ name });
+    if (!watched.has(name)) {
+      watched.add(name);
+      s.addEventListener?.("change", () => {
+        const now = stateOf(s.state);
+        useConnect.setState({ access: now });
+        if (now === "granted") useAllow.setState({ after: "none" });
+        changeHearers.forEach((f) => f(now));
+      });
+    }
     useConnect.setState({ access: v });
     return v;
-  } catch { return "unknown"; }
+  }
+  return "unknown";
+}
+
+/**
+ * The Allow press (a real click: Chrome shows its question only after one). It asks the Helper again, a read of
+ * `/health` and nothing else, so Chrome can put its question; then reads Chrome's answer again. Still not given:
+ * the way by hand in Chrome itself, else "open the Builder in Chrome". `again` is the panel's own re-read of the Helper.
+ */
+export async function pressAllow(again: () => Promise<unknown>): Promise<LocalAccess> {
+  useAllow.setState({ after: "asking" });
+  try { await fetch(`${HELPER_ORIGIN}/health`, { cache: "no-store" }); } catch { /* Chrome said no, or its question is up */ }
+  const v = await readAccess();
+  await again();
+  if (v === "granted") { useAllow.setState({ after: "none" }); return v; }
+  useAllow.setState({ after: isChromeItself() ? "by-hand" : "open-in-chrome" });
+  return v;
 }
 
 /** The message the dock sends its parent (helper/dock/dock.ts). */
