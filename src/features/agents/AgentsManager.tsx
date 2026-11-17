@@ -54,6 +54,7 @@ import {
   type Column, type CostKind, type OwnerCost, type PcCost, type QuestionGroups, type SayKind, type Slide,
 } from "./manager";
 import { stepsOf } from "./manager";
+import { openNaming } from "./naming/store";
 import { MessageVoid, Parts, ProductsPage, emptyWords, keepUnit, readUnit, stepParts, useConnect, withWholeLines, type ContextUnit, type VoidLook } from "./panel";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
@@ -752,6 +753,8 @@ function Terminal({ coord, name: named, question, qLabel, priv, now, onAnswered 
     const row: Said = { at: new Date().toISOString(), kind, text: words, to: coord.id };
     setMine((m) => { const n = [...m, row].slice(-30); keep(SAID_KEY, n); return n; });
     setText("");
+    /* 🏷️ NAMETAG: the press is saved first and never waits; the naming card opens beside it for 30 s. */
+    if (kind === "new-chat") openNaming({ key: `press:${String(r.j.at)}`, task: words, coordinator: named || coord.code || "the coordinator", options: [], target: { kind: "press", at: String(r.j.at) }, at: Date.now() });
     setSays(kind === "answer" ? "Answered. The coordinator reads it on its next turn." : SAY_WHEN);
     if (kind === "answer" && question) onAnswered(question);
   };
@@ -816,6 +819,8 @@ function NewCoordinator() {
     const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "new-coordinator", target: "new", mode, text: text.trim(), model, effort }, true);
     setSays(r.ok ? "Saved: the coordinator starts the new one on its next turn." : r.says);
     if (r.ok) setText("");
+    /* 🏷️ NAMETAG: the new coordinator gets its naming card too, beside the saved press. */
+    if (r.ok) openNaming({ key: `press:${String(r.j.at)}`, task: text.trim() || "A new coordinator", coordinator: "a new coordinator seat", options: [], target: { kind: "press", at: String(r.j.at) }, at: Date.now() });
   };
   return (
     <section data-manager-new-coord="" className="flex shrink-0 flex-col gap-1.5 rounded-xl p-2" style={{ background: "rgba(3,2,8,.86)", border: "1px solid rgba(159,227,255,.25)", fontSize: 11 }}>
