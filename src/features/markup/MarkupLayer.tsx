@@ -4,30 +4,40 @@
  * be able to mark for you whats missing with something that you automatically register my drawn lines instead of
  * having to look and decide where they are"; 6:05 pm: "where is my snapshot to edit button").
  *
- * Mark up freezes the view (a layer over everything takes every press; the page's animations pause) and J draws
- * with the mouse or a pen: a free line, a loop (a circle: everything inside it), or an arrow (what its head points
- * at). Each stroke is registered as it ends (`register.ts`) and takes an optional note. Send saves one press for
- * the coordinator through the Helper: the strokes with what each touched, the note, and pictures (the board under
- * each stroke with the stroke drawn on it). Snapshot saves the whole view's picture and the map of every element
- * on screen, so the coordinator can publish it for comments. Nothing on the board moves or changes.
+ * 🧲 SHIFT (J, 2026-11-16): "the more I can actively swap around the more changes i can make at once so being able
+ * to drag and drop all the things im drawing over is important", and "select and reduce to a small area".
+ *
+ * Mark up freezes the view (a layer over everything takes every press; the page's animations pause). Four tools:
+ * Line / circle and Arrow draw strokes (each registered as it ends, `register.ts`); ▭ Area boxes part of the
+ * screen (moved by its middle, resized by its corners; Send's picture is then the areas only, and an area lists
+ * only what is inside it); ✥ Move picks up any part, a board part or a Builder panel part, and drops a see-through
+ * copy of it where it should go (before, after or inside another part, or right on one to swap the two). Every
+ * stroke, area and move is one numbered edit in the list above the bar, with an optional note, an order J can
+ * drag, and "after #n" marks. Send saves all of it as one press for the coordinator through the Helper, in the
+ * form written up in handovers/open/markup3-format.md. Snapshot saves the whole view's picture and the map of
+ * every element on screen. Nothing on the board moves or changes: moves are proposals the chat makes.
  */
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { HELPER_ORIGIN } from "@/features/agents/context";
 import { shootBoard, type Crop } from "@/features/agents/shot";
+import { areaHolding, boxOfEdit, doOrder, pressEdits, reorder, rowWords, summaryOf, toggleAfter, without, type AreaEdit, type Edit, type StrokeEdit } from "./edits";
+import { boardParents, boxOfEl, copyOf, landingAt, landingFrom, partOf, pickAt, scaleOf, type Over } from "./moves";
 import { boardFrame, boxOf, elementMap, isClosed, register, thin, toPage, type Box, type Pt, type Registered, type Shape } from "./register";
 import { closeMarkup, useMarkup } from "./store";
 
-type Stroke = { shape: Shape; points: Pt[]; note: string; elements: Registered[]; near: Registered[] };
 type Pic = { mime: string; data: string };
-type Tool = "auto" | "arrow";
+type Tool = "auto" | "arrow" | "area" | "move";
+type Paint = (g: CanvasRenderingContext2D, map: (p: Pt) => Pt, k: number) => void;
 
 const INK = "#ff3b6b";
+const BLUE = "#3aa0ff";
+const AMBER = "#ffc23a";
 const LIVE_BUILDER = "https://polio-two.vercel.app";
 const PAD = 28;
 
 /** A short name for what a stroke registered, for J to see at once. */
-export function strokeWords(s: Pick<Stroke, "elements" | "near" | "shape">): string {
+export function strokeWords(s: Pick<StrokeEdit, "elements" | "near" | "shape">): string {
   const names = s.elements.map((e) => e.name || e.text || e.attr || e.tag).filter(Boolean);
   if (!names.length) return s.near.length ? `empty board, near ${s.near.map((e) => e.name || e.nodeId).slice(0, 2).join(", ")}` : "nothing named here";
   const first = names.slice(0, 3).map((n) => (n!.length > 28 ? `${n!.slice(0, 27)}…` : n)).join(", ");
@@ -58,7 +68,7 @@ const pad = (b: Box, by = PAD, min = { w: 220, h: 140 }): Box => {
 export function tagPlaces(boxes: Box[], view: { w: number; h: number }, heights: readonly number[] = [], top = 8): { left: number; top: number }[] {
   const placed: Box[] = [];
   return boxes.map((b, i) => {
-    const size = { w: 296, h: (heights[i] || 50) + 6 };
+    const size = { w: 236, h: (heights[i] || 30) + 6 };
     const left = Math.min(view.w - size.w - 6, Math.max(6, b.x + b.w + 6));
     let y = Math.min(view.h - size.h - 70, Math.max(top, b.y));
     for (let i = 0; i < 40 && placed.some((p) => left < p.x + p.w && left + size.w > p.x && y < p.y + p.h && y + size.h > p.y); i++) y += 18;
@@ -67,8 +77,11 @@ export function tagPlaces(boxes: Box[], view: { w: number; h: number }, heights:
   });
 }
 const union = (bs: Box[]): Box => boxOf(bs.flatMap((b) => [[b.x, b.y], [b.x + b.w, b.y + b.h]] as Pt[]));
+const midIn = (e: Box, a: Box) => { const cx = e.x + e.w / 2, cy = e.y + e.h / 2; return cx >= a.x && cx <= a.x + a.w && cy >= a.y && cy <= a.y + a.h; };
+const ringOf = (b: Box): Pt[] => [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h], [b.x, b.y]];
+const centre = (b: Box): Pt => [b.x + b.w / 2, b.y + b.h / 2];
 
-function drawStroke(g: CanvasRenderingContext2D, s: Pick<Stroke, "points" | "shape">, map: (p: Pt) => Pt, width: number) {
+function drawStroke(g: CanvasRenderingContext2D, s: Pick<StrokeEdit, "points" | "shape">, map: (p: Pt) => Pt, width: number) {
   const pts = s.points.map(map);
   if (pts.length < 2) return;
   g.save();
@@ -92,13 +105,41 @@ function arrowHead(g: CanvasRenderingContext2D, pts: Pt[], size: number) {
   g.stroke();
 }
 
+function rect(g: CanvasRenderingContext2D, b: Box, map: (p: Pt) => Pt, color: string, width: number, dash: number[] = []) {
+  const [x0, y0] = map([b.x, b.y]), [x1, y1] = map([b.x + b.w, b.y + b.h]);
+  g.save(); g.strokeStyle = color; g.lineWidth = width; g.setLineDash(dash); g.strokeRect(x0, y0, x1 - x0, y1 - y0); g.restore();
+}
+function label(g: CanvasRenderingContext2D, text: string, at: Pt, color: string) {
+  g.save(); g.font = "bold 13px ui-monospace, monospace";
+  const w = g.measureText(text).width + 8;
+  g.fillStyle = color; g.fillRect(at[0], at[1] - 16, w, 18); g.fillStyle = "#04121c"; g.fillText(text, at[0] + 4, at[1] - 3); g.restore();
+}
+
+/** One edit drawn on a picture: a stroke as drawn, an area as its box, a move as where it was, where it goes, and an arrow between. */
+function paintEdit(e: Edit, n: number): Paint {
+  return (g, map, k) => {
+    const w = Math.max(2, 3 * k);
+    if (e.kind === "stroke") drawStroke(g, e, map, w);
+    else if (e.kind === "area") { rect(g, e.box, map, AMBER, w, [8, 5]); const [x, y] = map([e.box.x, e.box.y]); label(g, `#${n}`, [x + 3, y + 21], AMBER); }
+    else {
+      rect(g, e.from, map, e.kind === "swap" ? BLUE : "rgba(255,255,255,.85)", w, [6, 4]);
+      rect(g, e.drop, map, BLUE, w);
+      const a = map(centre(e.from)), b = map(centre(e.drop));
+      g.save(); g.strokeStyle = BLUE; g.lineWidth = w; g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke(); arrowHead(g, [a, b], w * 4);
+      if (e.kind === "swap") arrowHead(g, [b, a], w * 4);
+      g.restore();
+      label(g, `#${n}`, map([e.drop.x, e.drop.y]), BLUE);
+    }
+  };
+}
+
 const toPic = (c: HTMLCanvasElement): Pic => { const url = c.toDataURL("image/webp", 0.85); return { mime: url.slice(5, url.indexOf(";")), data: url.slice(url.indexOf(",") + 1) }; };
 
 /**
- * The picture of an area of the screen with these strokes drawn on it: the board under it as it is drawn
+ * The picture of an area of the screen with these edits drawn on it: the board under it as it is drawn
  * (`shootBoard`), or, where the area is off the board, the boxes of what was registered, named.
  */
-async function pictureOf(area: Box, strokes: Stroke[], missing: Set<string>, side = 640): Promise<Pic | null> {
+async function pictureOf(area: Box, paint: Paint[], named: Registered[], missing: Set<string>, side = 640): Promise<Pic | null> {
   const f = boardFrame();
   const page = f ? toPage(area, f) : undefined;
   let base: HTMLImageElement | null = null, k = 1, crop: Crop | null = null;
@@ -108,7 +149,7 @@ async function pictureOf(area: Box, strokes: Stroke[], missing: Set<string>, sid
       for (const m of shot.missing) missing.add(m);
       base = new Image(); base.src = `data:${shot.mime};base64,${shot.data}`; await base.decode();
       crop = shot.crop; k = shot.scale;
-    } catch { missing.add("the board under a stroke could not be drawn"); base = null; }
+    } catch { missing.add("the board under an edit could not be drawn"); base = null; }
   }
   /* Screen pixels to the picture's pixels. */
   const scale = base && f && crop ? f.scale : 1;
@@ -121,24 +162,41 @@ async function pictureOf(area: Box, strokes: Stroke[], missing: Set<string>, sid
   if (!g) return null;
   if (base) g.drawImage(base, 0, 0);
   else {
-    missing.add("a stroke off the board: its picture is the named boxes, not the screen");
+    missing.add("an edit off the board: its picture is the named boxes, not the screen");
     g.fillStyle = "#0b0814"; g.fillRect(0, 0, c.width, c.height);
     g.font = "11px ui-monospace, monospace";
-    for (const s of strokes) for (const e of [...s.elements, ...s.near]) {
+    for (const e of named) {
       const [x, y] = map([e.box.x, e.box.y]);
       g.strokeStyle = "#7fd3ff"; g.lineWidth = 1; g.strokeRect(x, y, e.box.w * sx, e.box.h * sx);
       g.fillStyle = "#cfeaff"; g.fillText((e.name || e.text || e.attr || e.tag).slice(0, 40), x + 3, y + 12);
     }
   }
-  for (const s of strokes) drawStroke(g, s, map, Math.max(2, 3 * sx));
+  for (const p of paint) p(g, map, sx);
   return toPic(c);
 }
+
+/** What an edit names, for a picture drawn off the board. */
+const namedIn = (e: Edit): Registered[] => e.kind === "move" ? [e.target] : e.kind === "swap" ? [e.target, e.other] : e.kind === "area" ? e.elements : [...e.elements, ...e.near];
+/** The boxes an edit covers on screen. */
+const boxesOf = (e: Edit): Box[] => (e.kind === "move" || e.kind === "swap" ? [e.from, e.drop] : [boxOfEdit(e)]);
 
 /** Pause what moves on the page while J draws; play it again after. */
 function freeze(): () => void {
   const paused = (document.getAnimations?.() ?? []).filter((a) => a.playState === "running");
   for (const a of paused) { try { a.pause(); } catch { /* gone already */ } }
   return () => { for (const a of paused) { try { a.play(); } catch { /* gone already */ } } };
+}
+
+/** A see-through copy of a part, drawn in the layer at a box. */
+function Copy({ el, box, opacity = 0.6, ...rest }: { el: Element; box: Box; opacity?: number } & React.HTMLAttributes<HTMLDivElement>) {
+  const host = React.useRef<HTMLDivElement | null>(null);
+  React.useLayoutEffect(() => {
+    if (!host.current) return;
+    const c = copyOf(el);
+    c.style.transform = `scale(${scaleOf(el)})`;
+    host.current.replaceChildren(c);
+  }, [el]);
+  return <div ref={host} {...rest} className="absolute overflow-hidden" style={{ left: box.x, top: box.y, width: box.w, height: box.h, opacity, outline: `2px solid ${BLUE}`, borderRadius: 3, ...rest.style }} />;
 }
 
 export function MarkupLayer() {
@@ -149,18 +207,30 @@ export function MarkupLayer() {
   return createPortal(<Layer />, document.body);
 }
 
+type NewEdit = Edit extends infer E ? (E extends Edit ? Omit<E, "id" | "note" | "after"> & { id?: number } : never) : never;
+type Drag = { id?: number; el: Element; grab: Pt; start: Pt; at: Pt; size: { w: number; h: number }; over: Over | null };
+type AreaGrip = { id: number; kind: "draw" | "move" | "corner"; ax: number; ay: number; dx: number; dy: number; from: Box };
+
 function Layer() {
-  const [strokes, setStrokes] = React.useState<Stroke[]>([]);
+  const [edits, setEdits] = React.useState<Edit[]>([]);
   const [drawing, setDrawing] = React.useState<Pt[] | null>(null);
   const [tool, setTool] = React.useState<Tool>("auto");
   const [note, setNote] = React.useState("");
   const [said, setSaid] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [editing, setEditing] = React.useState<number | null>(null);
+  const [drag, setDrag] = React.useState<Drag | null>(null);
+  const [rowDrag, setRowDrag] = React.useState<{ from: number; to: number } | null>(null);
+  const nextId = React.useRef(1);
   const pointer = React.useRef<number | null>(null);
+  /* The parts each move or swap picked up, by edit id: the copies are drawn from them. */
+  const parts = React.useRef(new Map<number, { el: Element; other?: Element }>());
+  const editsRef = React.useRef(edits);
+  editsRef.current = edits;
   /* Each tag's real height, so the tags are placed clear of one another however their words wrap. */
   const [heights, setHeights] = React.useState<number[]>([]);
   const layer = React.useRef<HTMLDivElement | null>(null);
+  const list = React.useRef<HTMLDivElement | null>(null);
   React.useLayoutEffect(() => {
     const got = [...(layer.current?.querySelectorAll<HTMLElement>("[data-markup-tag]") ?? [])].map((e) => Math.ceil(e.offsetHeight));
     if (got.join() !== heights.join()) setHeights(got);
@@ -173,26 +243,106 @@ function Layer() {
     window.addEventListener("keydown", k, true);
     return () => window.removeEventListener("keydown", k, true);
   }, []);
-  /* For the checks: the strokes as registered (`tests/markup.mjs`). */
+  /* For the checks: the strokes as registered and the edits (`tests/markup.mjs`, `tests/markup-moves.mjs`). */
   React.useEffect(() => {
     const w = window as unknown as { __markup?: unknown };
-    w.__markup = { strokes: () => strokes };
+    w.__markup = {
+      strokes: () => edits.filter((e): e is StrokeEdit => e.kind === "stroke").map(({ shape, points, note: n, elements, near }) => ({ shape, points, note: n, elements, near })),
+      edits: () => edits,
+      parents: boardParents,
+      press: () => ({ summary: summaryOf(edits), order: doOrder(edits).map((i) => i + 1), edits: pressEdits(edits, (b) => toPage(b)) }),
+    };
     return () => { delete w.__markup; };
-  }, [strokes]);
+  }, [edits]);
 
+  const add = (e: NewEdit): number => {
+    const id = e.id ?? nextId.current++;
+    setEdits((all) => [...all, { note: "", after: [], ...e, id } as unknown as Edit]);
+    setSaid("");
+    return id;
+  };
+  const patch = (id: number, f: (e: Edit) => Edit) => setEdits((all) => all.map((x) => (x.id === id ? f(x) : x)));
+  const remove = (id: number) => { setEdits((all) => without(all, id)); parts.current.delete(id); setEditing(null); };
+
+  /* ---------------------------------------------------------------- a part picked up and dropped */
+  const startDrag = (e: React.PointerEvent, el: Element, id?: number) => {
+    const ed = id === undefined ? undefined : editsRef.current.find((x) => x.id === id);
+    const at = ed && (ed.kind === "move" || ed.kind === "swap") ? ed.kind === "move" ? ed.drop : ed.from : boxOfEl(el);
+    const from = id === undefined ? boxOfEl(el) : at;
+    const d: Drag = { id, el, start: [e.clientX, e.clientY], at: [e.clientX, e.clientY], grab: [e.clientX - at.x, e.clientY - at.y], size: { w: from.w, h: from.h }, over: null };
+    setDrag(d);
+    let last = d;
+    const mv = (ev: PointerEvent) => { last = { ...last, at: [ev.clientX, ev.clientY], over: landingAt(ev.clientX, ev.clientY, el) }; setDrag(last); };
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener("pointermove", mv, true); window.removeEventListener("pointerup", up, true); window.removeEventListener("pointercancel", up, true);
+      setDrag(null);
+      const over = landingAt(ev.clientX, ev.clientY, el);
+      if (Math.hypot(ev.clientX - last.start[0], ev.clientY - last.start[1]) < 4 || !over) {
+        if (!over && Math.hypot(ev.clientX - last.start[0], ev.clientY - last.start[1]) >= 4) setSaid("Not moved: drop it on a part, or before or after one.");
+        return;
+      }
+      drop(el, over, [ev.clientX - last.grab[0], ev.clientY - last.grab[1]], id);
+    };
+    window.addEventListener("pointermove", mv, true); window.addEventListener("pointerup", up, true); window.addEventListener("pointercancel", up, true);
+  };
+  const drop = (el: Element, over: Over, at: Pt, id?: number) => {
+    const old = id === undefined ? undefined : editsRef.current.find((x) => x.id === id);
+    const target = old && (old.kind === "move" || old.kind === "swap") ? old.target : partOf(el);
+    const from = old && (old.kind === "move" || old.kind === "swap") ? old.from : boxOfEl(el);
+    const keep = old ? { id: old.id, note: old.note, after: old.after } : null;
+    const next: Edit = over.relation === "swap"
+      ? { kind: "swap", target, other: over.part, from, drop: boxOfEl(over.el), ...(keep ?? { id: nextId.current++, note: "", after: [] }) }
+      : { kind: "move", target, from, drop: { x: Math.round(at[0]), y: Math.round(at[1]), w: from.w, h: from.h }, landing: landingFrom(over), ...(keep ?? { id: nextId.current++, note: "", after: [] }) };
+    parts.current.set(next.id, { el, ...(next.kind === "swap" ? { other: over.el } : {}) });
+    if (old) patch(old.id, () => next);
+    else { setEdits((all) => [...all, next]); setSaid(""); }
+  };
+
+  /* ---------------------------------------------------------------- an area */
+  const gripArea = (e: React.PointerEvent, g: AreaGrip) => {
+    e.preventDefault(); e.stopPropagation();
+    const mv = (ev: PointerEvent) => {
+      const x = ev.clientX, y = ev.clientY;
+      let b: Box;
+      if (g.kind === "move") b = { ...g.from, x: Math.max(0, Math.min(window.innerWidth - g.from.w, x - g.dx)), y: Math.max(0, Math.min(window.innerHeight - g.from.h, y - g.dy)) };
+      else b = { x: Math.min(g.ax, x), y: Math.min(g.ay, y), w: Math.abs(x - g.ax), h: Math.abs(y - g.ay) };
+      patch(g.id, (a) => (a.kind === "area" ? { ...a, box: { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h) } } : a));
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", mv, true); window.removeEventListener("pointerup", up, true); window.removeEventListener("pointercancel", up, true);
+      const a = editsRef.current.find((x): x is AreaEdit => x.id === g.id && x.kind === "area");
+      if (!a) return;
+      if (a.box.w < 8 || a.box.h < 8) { if (g.kind === "draw") remove(a.id); return; }
+      const r = register(ringOf(a.box), "circle");
+      patch(a.id, (x) => (x.kind === "area" ? { ...x, elements: r.elements.map((el) => ({ ...el, how: "in-area" as const })) } : x));
+    };
+    window.addEventListener("pointermove", mv, true); window.addEventListener("pointerup", up, true); window.addEventListener("pointercancel", up, true);
+  };
+
+  /* ---------------------------------------------------------------- strokes */
   const down = (e: React.PointerEvent) => {
     if (e.button !== 0 || busy) return;
     e.preventDefault();
+    setEditing(null);
+    if (tool === "move") {
+      const el = pickAt(e.clientX, e.clientY);
+      if (el) startDrag(e, el);
+      return;
+    }
+    if (tool === "area") {
+      const id = add({ kind: "area", box: { x: e.clientX, y: e.clientY, w: 0, h: 0 }, elements: [] });
+      gripArea(e, { id, kind: "draw", ax: e.clientX, ay: e.clientY, dx: 0, dy: 0, from: { x: e.clientX, y: e.clientY, w: 0, h: 0 } });
+      return;
+    }
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
     pointer.current = e.pointerId;
-    setEditing(null);
     setDrawing([[e.clientX, e.clientY]]);
   };
   const move = (e: React.PointerEvent) => {
     if (pointer.current !== e.pointerId || !drawing) return;
     const events = (e.nativeEvent as PointerEvent).getCoalescedEvents?.() ?? [];
-    const add: Pt[] = (events.length ? events : [e]).map((x) => [x.clientX, x.clientY]);
-    setDrawing((d) => (d ? [...d, ...add] : d));
+    const more: Pt[] = (events.length ? events : [e]).map((x) => [x.clientX, x.clientY]);
+    setDrawing((d) => (d ? [...d, ...more] : d));
   };
   const up = (e: React.PointerEvent) => {
     if (pointer.current !== e.pointerId) return;
@@ -202,26 +352,52 @@ function Layer() {
     if (!pts || pts.length < 2 || Math.hypot(boxOf(pts).w, boxOf(pts).h) < 4) return;
     const shape: Shape = tool === "arrow" ? "arrow" : isClosed(pts) ? "circle" : "line";
     const r = register(pts, shape);
-    setStrokes((s) => [...s, { shape, points: pts, note: "", ...r }]);
-    setEditing(strokes.length);
-    setSaid("");
+    /* The note no longer opens by itself (J did not like note boxes): "+ note" is a click away. */
+    add({ kind: "stroke", shape, points: pts, ...r });
+  };
+
+  /* ---------------------------------------------------------------- the list: drag a row to change the order */
+  const gripRow = (e: React.PointerEvent, from: number) => {
+    e.preventDefault(); e.stopPropagation();
+    let to = from;
+    setRowDrag({ from, to });
+    const mv = (ev: PointerEvent) => {
+      const rows = [...(list.current?.querySelectorAll<HTMLElement>("[data-markup-row]") ?? [])];
+      const i = rows.findIndex((r) => ev.clientY < r.getBoundingClientRect().top + r.getBoundingClientRect().height / 2);
+      to = i < 0 ? rows.length - 1 : i > from ? i - 1 : i;
+      setRowDrag({ from, to });
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", mv, true); window.removeEventListener("pointerup", up, true); window.removeEventListener("pointercancel", up, true);
+      setRowDrag(null);
+      if (to !== from) setEdits((all) => reorder(all, from, to));
+    };
+    window.addEventListener("pointermove", mv, true); window.addEventListener("pointerup", up, true); window.addEventListener("pointercancel", up, true);
   };
 
   const send = async () => {
-    if (!strokes.length || busy) return;
+    if (!edits.length || busy) return;
     setBusy(true); setSaid("Saving…");
     const missing = new Set<string>();
-    const out = [];
-    for (const s of strokes) {
-      const area = pad(boxOf(s.points));
-      out.push({ shape: s.shape, points: thin(s.points), note: s.note.trim() || undefined, box: boxOf(s.points), pageBox: toPage(boxOf(s.points)), elements: s.elements, near: s.near.length ? s.near : undefined, picture: await pictureOf(area, [s], missing, 520) });
+    /* A stroke inside an area lists only what is inside the area, and is drawn on the area's picture, not its own. */
+    const out = edits.map((e) => { const a = areaHolding(e, edits); return a && e.kind === "stroke" ? { ...e, elements: e.elements.filter((x) => midIn(x.box, a.box)) } : e; });
+    const rows = pressEdits(out, (b) => toPage(b));
+    for (const [i, e] of out.entries()) {
+      if (e.kind === "stroke" && areaHolding(e, out)) continue;
+      const held = e.kind === "area" ? out.map((s, j) => [s, j] as const).filter(([s]) => s.kind === "stroke" && areaHolding(s, out)?.id === e.id) : [];
+      const box = e.kind === "area" ? e.box : pad(union(boxesOf(e)));
+      rows[i]!.picture = await pictureOf(box, [paintEdit(e, i + 1), ...held.map(([s, j]) => paintEdit(s, j + 1))], namedIn(e), missing, 520);
     }
-    const all = await pictureOf(pad(union(strokes.map((s) => boxOf(s.points)))), strokes, missing, 1100);
-    const r = await post({ kind: "markup", target: "coordinator", note: note.trim() || undefined, strokes: out, picture: all, missing: [...missing], view: viewOf() });
+    const areas = out.filter((e): e is AreaEdit => e.kind === "area");
+    const whole = areas.length ? union(areas.map((a) => a.box)) : pad(union(out.flatMap(boxesOf)));
+    /* With areas, the whole picture is the areas and what is drawn in them: a move has its own picture. */
+    const drawn = areas.length ? out.map((e, i) => [e, i] as const).filter(([e]) => e.kind === "area" || (e.kind === "stroke" && areaHolding(e, out))) : out.map((e, i) => [e, i] as const);
+    const all = await pictureOf(whole, drawn.map(([e, i]) => paintEdit(e, i + 1)), drawn.flatMap(([e]) => namedIn(e)), missing, 1100);
+    const r = await post({ kind: "markup", format: 3, target: "coordinator", note: note.trim() || undefined, summary: summaryOf(out), order: doOrder(out).map((i) => i + 1), edits: rows, picture: all, missing: [...missing], view: viewOf() });
     setBusy(false);
     if (r) { setSaid(r); return; }
-    setSaid(`Sent ${strokes.length} ${strokes.length === 1 ? "stroke" : "strokes"}: the coordinator reads them on its next turn.`);
-    setStrokes([]); setNote("");
+    setSaid(`Sent ${edits.length} ${edits.length === 1 ? "edit" : "edits"} to the coordinator: it reads them on its next turn.`);
+    setEdits([]); setNote(""); parts.current.clear();
   };
 
   const snapshot = async () => {
@@ -231,63 +407,136 @@ function Layer() {
     const view: Box = { x: 0, y: 0, w: window.innerWidth, h: window.innerHeight };
     const f = boardFrame();
     const area = f ? { x: Math.max(0, f.rect.left), y: Math.max(0, f.rect.top), w: Math.min(view.w, f.rect.right) - Math.max(0, f.rect.left), h: Math.min(view.h, f.rect.bottom) - Math.max(0, f.rect.top) } : view;
-    const picture = area.w > 0 && area.h > 0 ? await pictureOf(area, strokes, missing, 1400) : null;
+    const picture = area.w > 0 && area.h > 0 ? await pictureOf(area, edits.map((e, i) => paintEdit(e, i + 1)), [], missing, 1400) : null;
     const r = await post({ kind: "snapshot", target: "coordinator", note: note.trim() || undefined, picture, map: elementMap(), missing: [...missing], view: viewOf() });
     setBusy(false);
     setSaid(r || "Snapshot saved: the coordinator can publish it for your comments.");
   };
 
-  const places = tagPlaces(strokes.map((s) => boxOf(s.points)), { w: window.innerWidth, h: window.innerHeight }, heights);
+  const tagBox = (e: Edit) => (e.kind === "move" || e.kind === "swap" ? e.drop : boxOfEdit(e));
+  const places = tagPlaces(edits.map(tagBox), { w: window.innerWidth, h: window.innerHeight }, heights);
   const live = drawing && drawing.length > 1 ? drawing : null;
   const pathOf = (pts: Pt[], closed = false) => `M${pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join("L")}${closed ? "Z" : ""}`;
   const btn: React.CSSProperties = { height: 26, padding: "0 10px", borderRadius: 6, fontSize: 12, fontWeight: 700, color: "#fff", background: "rgba(255,255,255,.12)", border: "1px solid rgba(255,255,255,.3)" };
+  const toolBtn = (t: Tool, text: string, title: string) => (
+    <button type="button" data-markup-tool={t} aria-pressed={tool === t} style={{ ...btn, background: tool === t ? INK : btn.background }} title={title} onClick={() => setTool(t)}>{text}</button>
+  );
+  const nOf = (id: number) => edits.findIndex((e) => e.id === id) + 1;
+  const strokesNow = edits.filter((e): e is StrokeEdit => e.kind === "stroke");
+  const shown = rowDrag ? reorder(edits, rowDrag.from, rowDrag.to) : edits;
 
   return (
-    <div ref={layer} data-markup-layer="" className="fixed inset-0" style={{ zIndex: 90, cursor: "crosshair", touchAction: "none" }} onKeyDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
-      <svg data-markup-ink={strokes.length} className="absolute inset-0 h-full w-full" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
+    <div ref={layer} data-markup-layer="" className="fixed inset-0" style={{ zIndex: 90, cursor: tool === "move" ? "grab" : "crosshair", touchAction: "none" }} onKeyDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
+      <svg data-markup-ink={strokesNow.length} className="absolute inset-0 h-full w-full" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
         style={{ background: "rgba(255,59,107,.04)", outline: `3px solid ${INK}`, outlineOffset: -3 }}>
         <defs><marker id="markup-head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0L10,5L0,10" fill="none" stroke={INK} strokeWidth="2" /></marker></defs>
-        {strokes.map((s, i) => (
-          <g key={i} data-markup-stroke={i + 1} data-markup-shape={s.shape} data-markup-count={s.elements.length}>
+        {edits.map((s) => s.kind !== "stroke" ? null : (
+          <g key={s.id} data-markup-stroke={nOf(s.id)} data-markup-shape={s.shape} data-markup-count={s.elements.length}>
             {s.elements.map((e, j) => <rect key={j} x={e.box.x} y={e.box.y} width={e.box.w} height={e.box.h} fill="none" stroke="#7fd3ff" strokeOpacity={0.55} strokeDasharray="4 3" />)}
             <path d={pathOf(s.points, s.shape === "circle")} fill="none" stroke={INK} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" markerEnd={s.shape === "arrow" ? "url(#markup-head)" : undefined} />
           </g>
         ))}
+        {/* Where a moved part came from: a faint outline. */}
+        {edits.map((e) => e.kind === "move" || e.kind === "swap" ? <rect key={`f${e.id}`} data-markup-from={nOf(e.id)} x={e.from.x} y={e.from.y} width={e.from.w} height={e.from.h} fill="rgba(58,160,255,.06)" stroke={BLUE} strokeOpacity={0.5} strokeDasharray="5 4" /> : null)}
         {live ? <path d={pathOf(live)} fill="none" stroke={INK} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" markerEnd={tool === "arrow" ? "url(#markup-head)" : undefined} /> : null}
       </svg>
-      {/* Each stroke's tag: its number, what it registered, and its note. */}
-      {strokes.map((s, i) => {
-        const { left, top } = places[i]!;
+      {/* Areas: a box J can slide by its middle and size by its corners, with the ▭ Area tool. */}
+      {edits.map((a) => a.kind !== "area" ? null : (
+        <div key={a.id} data-markup-area={nOf(a.id)} data-markup-area-count={a.elements.length} className="absolute" style={{ left: a.box.x, top: a.box.y, width: a.box.w, height: a.box.h, outline: `2px dashed ${AMBER}`, background: "rgba(255,194,58,.06)", pointerEvents: tool === "area" ? "auto" : "none", cursor: "move" }}
+          onPointerDown={(e) => gripArea(e, { id: a.id, kind: "move", ax: 0, ay: 0, dx: e.clientX - a.box.x, dy: e.clientY - a.box.y, from: a.box })}>
+          {tool === "area" ? ([["nw", a.box.x + a.box.w, a.box.y + a.box.h, 0, 0], ["ne", a.box.x, a.box.y + a.box.h, 1, 0], ["sw", a.box.x + a.box.w, a.box.y, 0, 1], ["se", a.box.x, a.box.y, 1, 1]] as const).map(([k, ax, ay, fx, fy]) => (
+            <div key={k} data-markup-corner={k} className="absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-[2px] border border-white" style={{ left: `${fx * 100}%`, top: `${fy * 100}%`, background: AMBER, cursor: k === "nw" || k === "se" ? "nwse-resize" : "nesw-resize" }}
+              onPointerDown={(e) => gripArea(e, { id: a.id, kind: "corner", ax, ay, dx: 0, dy: 0, from: a.box })} />
+          )) : null}
+        </div>
+      ))}
+      {/* Moves: the see-through copy where J left it (a swap: both copies trade places). Drag a copy again to change your mind. */}
+      {edits.map((e) => {
+        if ((e.kind !== "move" && e.kind !== "swap") || drag?.id === e.id) return null;
+        const p = parts.current.get(e.id);
+        if (!p) return null;
         return (
-          <div key={i} data-markup-tag={i + 1} className="absolute flex flex-col gap-1" style={{ pointerEvents: "none", left, top, width: 290, fontSize: 11.5, color: "#fff", background: "rgba(10,6,18,.9)", border: `1px solid ${INK}`, borderRadius: 7, padding: "4px 7px", fontFamily: "ui-monospace, monospace" }}>
+          <React.Fragment key={`c${e.id}`}>
+            <Copy el={p.el} box={e.kind === "swap" ? { ...e.drop, w: e.from.w, h: e.from.h } : e.drop} data-markup-copy={nOf(e.id)} style={{ pointerEvents: tool === "move" ? "auto" : "none", cursor: "grab" }}
+              onPointerDown={(ev) => { if (ev.button !== 0) return; ev.preventDefault(); ev.stopPropagation(); startDrag(ev, p.el, e.id); }} />
+            {e.kind === "swap" && p.other ? <Copy el={p.other} box={{ ...e.from, w: e.drop.w, h: e.drop.h }} data-markup-copy-other={nOf(e.id)} style={{ pointerEvents: "none" }} /> : null}
+          </React.Fragment>
+        );
+      })}
+      {/* The part being dragged, and where it would land. */}
+      {drag ? (
+        <>
+          {drag.over ? <div data-markup-landing-line={drag.over.relation} className="pointer-events-none absolute" style={{ left: drag.over.line.x, top: drag.over.line.y, width: drag.over.line.w, height: drag.over.line.h, ...(drag.over.relation === "before" || drag.over.relation === "after" ? { background: BLUE } : { outline: `2px ${drag.over.relation === "inside" ? "dashed" : "solid"} ${BLUE}`, background: "rgba(58,160,255,.08)" }) }} /> : null}
+          <Copy el={drag.el} box={{ x: drag.at[0] - drag.grab[0], y: drag.at[1] - drag.grab[1], ...drag.size }} opacity={0.5} data-markup-ghost="" style={{ pointerEvents: "none" }} />
+          <span data-markup-landing="" className="pointer-events-none absolute" style={{ left: drag.at[0] + 14, top: drag.at[1] + 14, fontSize: 12, fontWeight: 700, color: "#04121c", background: drag.over ? BLUE : "#aab", borderRadius: 4, padding: "1px 6px", fontFamily: "ui-monospace, monospace", whiteSpace: "nowrap" }}>{drag.over?.words ?? "no place here"}</span>
+        </>
+      ) : null}
+      {/* Each edit's tag: its number, what it is, and × to take it back. */}
+      {edits.map((s, i) => {
+        const { left, top } = places[i]!;
+        const color = s.kind === "area" ? AMBER : s.kind === "stroke" ? INK : BLUE;
+        return (
+          <div key={s.id} data-markup-tag={i + 1} data-markup-kind={s.kind} className="absolute flex flex-col gap-0.5" style={{ pointerEvents: "none", left, top, width: 230, fontSize: 11.5, color: "#fff", background: "rgba(10,6,18,.9)", border: `1px solid ${color}`, borderRadius: 7, padding: "3px 7px", fontFamily: "ui-monospace, monospace" }}>
             <span className="flex items-center gap-1.5">
-              <b style={{ color: INK }}>{i + 1}</b>
-              <span data-markup-words="" style={{ overflowWrap: "anywhere" }}>{strokeWords(s)}</span>
-              <button type="button" data-markup-remove={i + 1} aria-label={`Remove stroke ${i + 1}`} className="ml-auto" style={{ pointerEvents: "auto", color: "#ffb0c4", fontWeight: 900 }} onClick={() => { setStrokes((all) => all.filter((_, j) => j !== i)); setEditing(null); }}>×</button>
+              <b style={{ color }}>{i + 1}</b>
+              <span data-markup-words="" style={{ overflowWrap: "anywhere" }}>{s.kind === "stroke" ? strokeWords(s) : rowWords(s)}</span>
+              <button type="button" data-markup-remove={i + 1} aria-label={`Take back edit ${i + 1}`} className="ml-auto" style={{ pointerEvents: "auto", color: "#ffb0c4", fontWeight: 900 }} onClick={() => remove(s.id)}>×</button>
             </span>
-            {editing === i ? (
-              <input data-markup-stroke-note={i + 1} autoFocus value={s.note} placeholder="A note for this stroke (Enter)" maxLength={1000}
-                onChange={(e) => { const v = e.target.value; setStrokes((all) => all.map((x, j) => (j === i ? { ...x, note: v } : x))); }}
-                onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter" || e.key === "Escape") setEditing(null); }}
-                style={{ pointerEvents: "auto", background: "#000", color: "#fff", border: "1px solid rgba(255,255,255,.35)", borderRadius: 4, padding: "2px 5px", fontSize: 11.5 }} />
-            ) : (
-              <button type="button" data-markup-note-open={i + 1} className="self-start text-left" style={{ pointerEvents: "auto", color: s.note ? "#fff" : "#a9b6c8" }} onClick={() => setEditing(i)}>{s.note || "+ note"}</button>
-            )}
+            <button type="button" data-markup-note-open={i + 1} className="self-start text-left" style={{ pointerEvents: "auto", color: s.note ? "#fff" : "#a9b6c8" }} onClick={() => setEditing(s.id)}>{s.note || "+ note"}</button>
           </div>
         );
       })}
-      {/* The bar: how to draw, the note for the whole mark-up, Send, Snapshot, Done. */}
-      <div data-markup-bar="" className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-lg" style={{ background: "rgba(10,6,18,.94)", border: `2px solid ${INK}`, padding: "5px 7px", color: "#fff", fontFamily: "ui-monospace, monospace", maxWidth: "calc(100vw - 16px)", flexWrap: "wrap" }}>
-        <b style={{ fontSize: 12.5 }}>✍️ Mark up</b>
-        <button type="button" data-markup-tool="auto" aria-pressed={tool === "auto"} style={{ ...btn, background: tool === "auto" ? INK : btn.background }} title="Draw a line over things, or a loop round them" onClick={() => setTool("auto")}>Line / circle</button>
-        <button type="button" data-markup-tool="arrow" aria-pressed={tool === "arrow"} style={{ ...btn, background: tool === "arrow" ? INK : btn.background }} title="Draw an arrow: its head names what it points at" onClick={() => setTool("arrow")}>Arrow</button>
-        <button type="button" data-markup-undo="" disabled={!strokes.length} style={{ ...btn, opacity: strokes.length ? 1 : 0.45 }} onClick={() => { setStrokes((s) => s.slice(0, -1)); setEditing(null); }}>Undo</button>
-        <input data-markup-note="" value={note} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => e.stopPropagation()} placeholder="What is wrong (optional)" maxLength={4000}
-          style={{ width: 220, height: 26, background: "#000", color: "#fff", border: "1px solid rgba(255,255,255,.35)", borderRadius: 6, padding: "0 7px", fontSize: 12 }} />
-        <button type="button" data-markup-send={strokes.length} disabled={!strokes.length || busy} style={{ ...btn, color: "#04121c", background: strokes.length ? "#fff" : "rgba(255,255,255,.4)" }} onClick={() => void send()}>Send{strokes.length ? ` · ${strokes.length}` : ""}</button>
-        <button type="button" data-markup-snapshot="" disabled={busy} style={btn} title="Save the whole view and every element on it, for the coordinator to publish for your comments" onClick={() => void snapshot()}>📸 Snapshot</button>
-        <button type="button" data-markup-close="" style={btn} title="Leave mark-up (Esc)" onClick={closeMarkup}>Done</button>
-        {said ? <span data-markup-said="" style={{ fontSize: 11.5, color: "#ffe1ea", flexBasis: "100%" }}>{said}</span> : null}
+      {/* The edit list, above the bar: number, what it is, its note, "after #n" marks; drag ⠿ to change the order. */}
+      <div className="pointer-events-none absolute inset-x-2 bottom-3 flex flex-col items-center gap-1.5 [&>*]:pointer-events-auto">
+        {edits.length ? (
+          <div ref={list} data-markup-list={edits.length} className="flex flex-col gap-0.5 overflow-y-auto rounded-lg" style={{ maxHeight: 220, maxWidth: "100%", background: "rgba(10,6,18,.94)", border: "1px solid rgba(255,255,255,.25)", padding: "4px 6px", color: "#fff", fontFamily: "ui-monospace, monospace", fontSize: 11.5 }}>
+            {shown.map((e) => {
+              const n = shown.indexOf(e) + 1, earlier = shown.slice(0, n - 1);
+              const chips = [...earlier.slice(-4), ...earlier.slice(0, -4).filter((x) => e.after.includes(x.id))].sort((a, b) => shown.indexOf(a) - shown.indexOf(b));
+              const later = e.after.filter((a) => !earlier.some((x) => x.id === a));
+              return (
+                <div key={e.id} data-markup-row={n} data-markup-row-id={e.id} className="flex items-center gap-1.5" style={{ opacity: rowDrag && shown[rowDrag.to]?.id === e.id ? 0.55 : 1, minHeight: 22 }}>
+                  <span data-markup-grip={n} title="Drag to change the order" style={{ cursor: "grab", color: "#a9b6c8", userSelect: "none", padding: "0 2px" }} onPointerDown={(ev) => gripRow(ev, edits.indexOf(e))}>⠿</span>
+                  <b style={{ color: e.kind === "area" ? AMBER : e.kind === "stroke" ? INK : BLUE, width: 18, textAlign: "right" }}>{n}</b>
+                  <span data-markup-row-words="" style={{ maxWidth: 300, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{rowWords(e)}</span>
+                  {editing === e.id ? (
+                    <input data-markup-edit-note={n} autoFocus value={e.note} placeholder="A one-line note (Enter)" maxLength={1000}
+                      onChange={(ev) => { const v = ev.target.value; patch(e.id, (x) => ({ ...x, note: v })); }}
+                      onKeyDown={(ev) => { ev.stopPropagation(); if (ev.key === "Enter" || ev.key === "Escape") setEditing(null); }}
+                      onBlur={() => setEditing(null)}
+                      style={{ width: 200, background: "#000", color: "#fff", border: "1px solid rgba(255,255,255,.35)", borderRadius: 4, padding: "1px 5px", fontSize: 11.5 }} />
+                  ) : (
+                    <button type="button" data-markup-row-note={n} style={{ color: e.note ? "#fff" : "#a9b6c8", maxWidth: 200, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} onClick={() => setEditing(e.id)}>{e.note ? `“${e.note}”` : "+ note"}</button>
+                  )}
+                  <span className="ml-auto flex items-center gap-1">
+                    {chips.map((x) => {
+                      const on = e.after.includes(x.id), m = shown.indexOf(x) + 1;
+                      return <button key={x.id} type="button" data-markup-after={`${n}:${m}`} aria-pressed={on} title={on ? `Edit ${n} waits for edit ${m}: click to clear` : `Edit ${n} only makes sense once edit ${m} is done`}
+                        style={{ fontSize: 10.5, padding: "0 5px", borderRadius: 9, border: `1px solid ${on ? AMBER : "rgba(255,255,255,.25)"}`, color: on ? "#04121c" : "#a9b6c8", background: on ? AMBER : "transparent" }}
+                        onClick={() => setEdits((all) => toggleAfter(all, e.id, x.id))}>after #{m}</button>;
+                    })}
+                    {later.map((a) => <button key={a} type="button" data-markup-after={`${n}:${nOf(a)}`} aria-pressed title="Waits for an edit listed below it: click to clear" style={{ fontSize: 10.5, padding: "0 5px", borderRadius: 9, color: "#04121c", background: AMBER }} onClick={() => setEdits((all) => toggleAfter(all, e.id, a))}>after #{nOf(a)}</button>)}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        ) : null}
+        {/* The bar: the tools, the note for the whole mark-up, Send, Snapshot, Done. */}
+        <div data-markup-bar="" className="flex items-center gap-1.5 rounded-lg" style={{ maxWidth: "100%", background: "rgba(10,6,18,.94)", border: `2px solid ${INK}`, padding: "5px 7px", color: "#fff", fontFamily: "ui-monospace, monospace", flexWrap: "wrap" }}>
+          <b style={{ fontSize: 12.5 }}>✍️ Mark up</b>
+          {toolBtn("auto", "Line / circle", "Draw a line over things, or a loop round them")}
+          {toolBtn("arrow", "Arrow", "Draw an arrow: its head names what it points at")}
+          {toolBtn("area", "▭ Area", "Box a small area: Send's picture is the area only, and it lists only what is inside it")}
+          {toolBtn("move", "✥ Move", "Drag any part to where it should go; drop it right on another part to swap them")}
+          <button type="button" data-markup-undo="" disabled={!edits.length} style={{ ...btn, opacity: edits.length ? 1 : 0.45 }} onClick={() => { const last = Math.max(...edits.map((e) => e.id)); if (Number.isFinite(last)) remove(last); }}>Undo</button>
+          <input data-markup-note="" value={note} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => e.stopPropagation()} placeholder="What is wrong (optional)" maxLength={4000}
+            style={{ width: 200, height: 26, background: "#000", color: "#fff", border: "1px solid rgba(255,255,255,.35)", borderRadius: 6, padding: "0 7px", fontSize: 12 }} />
+          <button type="button" data-markup-send={edits.length} disabled={!edits.length || busy} style={{ ...btn, color: "#04121c", background: edits.length ? "#fff" : "rgba(255,255,255,.4)" }} onClick={() => void send()}>Send{edits.length ? ` · ${edits.length}` : ""}</button>
+          <button type="button" data-markup-snapshot="" disabled={busy} style={btn} title="Save the whole view and every element on it, for the coordinator to publish for your comments" onClick={() => void snapshot()}>📸 Snapshot</button>
+          <button type="button" data-markup-close="" style={btn} title="Leave mark-up (Esc)" onClick={closeMarkup}>Done</button>
+          {said ? <span data-markup-said="" style={{ fontSize: 11.5, color: "#ffe1ea", flexBasis: "100%" }}>{said}</span> : null}
+        </div>
       </div>
     </div>
   );

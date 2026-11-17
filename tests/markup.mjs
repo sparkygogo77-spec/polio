@@ -166,9 +166,12 @@ async function onBoard(browser, label, open) {
     check(`${label} 2: a line over a known part registers that part by its name`, s?.shape === "line" && s.elements.some((e) => e.nodeId === p.id && e.name === p.label && e.how === "crossed" && e.pageBox), `${p.label} → ${String(JSON.stringify(s?.elements?.map((e) => e.name || e.attr))).slice(0, 200)}`);
     const tag = await page.locator("[data-markup-tag='1'] [data-markup-words]").textContent().catch(() => "");
     check(`${label} 2: the stroke's tag shows J what it registered`, !!tag && tag.includes(p.label.slice(0, 20)), tag);
+    /* 🧲 SHIFT: the note no longer opens by itself (J did not like note boxes); "+ note" is one click away. */
+    const opened = await page.locator("[data-markup-edit-note]").count();
+    await page.locator("[data-markup-note-open='1']").click();
     await page.keyboard.type("Too low");
     await page.keyboard.press("Enter");
-    check(`${label} 2: a stroke takes a note, typed straight after it`, (await strokes(page))?.[0]?.note === "Too low");
+    check(`${label} 2: a stroke's note box does not open by itself; "+ note" opens it, and it takes a note`, opened === 0 && (await strokes(page))?.[0]?.note === "Too low");
   } else check(`${label}: a named part to aim at`, false);
 
   /* A loop round an area: everything whose middle is inside it, and nothing else. */
@@ -239,13 +242,15 @@ async function onBoard(browser, label, open) {
   await page.locator("[data-markup-send]").click();
   await page.waitForFunction(() => /Sent|Not saved/.test(document.querySelector("[data-markup-said]")?.textContent ?? ""), null, { timeout: 60000 }).catch(() => {});
   const sent = posts.find((x) => x.path === "/lanes/press" && x.kind === "markup");
-  check(`${label} 3: Send saves one markup press through the Helper with every stroke, its note and pictures`, !!sent && sent.target === "coordinator" && sent.note === "What is missing here" && sent.strokes.length === n && sent.strokes[0].note === "Too low" && sent.strokes.every((s) => s.picture?.data && s.points.length >= 2) && sent.picture?.mime === "image/webp", JSON.stringify(sent ? { n: sent.strokes.length, pics: sent.strokes.map((s) => !!s.picture) } : await page.locator("[data-markup-said]").textContent().catch(() => "")));
-  if (sent && process.env.MARKUP_SHOTS && label === "solface") { writeFileSync(join(process.env.MARKUP_SHOTS, "sent-all.webp"), Buffer.from(sent.picture.data, "base64")); sent.strokes.forEach((s, i) => writeFileSync(join(process.env.MARKUP_SHOTS, `sent-s${i + 1}.webp`), Buffer.from(s.picture.data, "base64"))); }
+  /* 🧲 SHIFT: every stroke is one numbered edit (handovers/open/markup3-format.md). */
+  check(`${label} 3: Send saves one markup press through the Helper with every stroke as an edit, its note and pictures`, !!sent && sent.target === "coordinator" && sent.note === "What is missing here" && sent.edits?.length === n && sent.edits.every((e) => e.kind === "stroke") && sent.edits[0].note === "Too low" && sent.edits.every((s) => s.picture?.data && s.points.length >= 2) && sent.picture?.mime === "image/webp" && /^1\. /.test(sent.summary ?? ""), JSON.stringify(sent ? { n: sent.edits?.length, pics: sent.edits?.map((s) => !!s.picture) } : await page.locator("[data-markup-said]").textContent().catch(() => "")));
+  check(`${label} 3: Send says how many edits went`, new RegExp(`Sent ${n} edits? to the coordinator`).test(await page.locator("[data-markup-said]").textContent().catch(() => "")));
+  if (sent && process.env.MARKUP_SHOTS && label === "solface") { writeFileSync(join(process.env.MARKUP_SHOTS, "sent-all.webp"), Buffer.from(sent.picture.data, "base64")); sent.edits.forEach((s, i) => writeFileSync(join(process.env.MARKUP_SHOTS, `sent-s${i + 1}.webp`), Buffer.from(s.picture.data, "base64"))); }
   if (sent && HL?.pressLanes) {
     const file = join(tmp, `${label.replace(/\W+/g, "-")}-presses.json`);
     const saved = HL.pressLanes(file, sent);
     const row = saved.ok ? JSON.parse(readFileSync(file, "utf8"))[0] : null;
-    check(`${label} 3: the Helper takes the Builder's press whole and writes its pictures`, saved.ok && row.strokes.length === n && row.strokes[0].elements.some((e) => e.nodeId === p?.id) && existsSync(join(tmp, ...row.picture.split("/"))) && JSON.stringify(sent).length < 12 << 20, JSON.stringify(saved).slice(0, 160));
+    check(`${label} 3: the Helper takes the Builder's press whole and writes its pictures`, saved.ok && row.edits.length === n && row.edits[0].targets.some((e) => e.nodeId === p?.id) && existsSync(join(tmp, ...row.picture.split("/"))) && JSON.stringify(sent).length < 12 << 20, JSON.stringify(saved).slice(0, 160));
   }
   check(`${label} 3: after Send the strokes are cleared`, ((await strokes(page)) ?? [1]).length === 0);
 

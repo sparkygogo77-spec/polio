@@ -19,7 +19,7 @@ export type { Box, Pt } from "./geometry";
 export type Shape = "line" | "circle" | "arrow";
 export type Owner = { attr: string; id: string };
 export type Registered = {
-  how: "crossed" | "circled" | "points-at" | "near" | "in-view";
+  how: "crossed" | "circled" | "points-at" | "near" | "in-view" | "moved" | "dropped-on" | "in-area";
   nodeId?: string; name?: string; feature?: string; role?: string; tag: string; text?: string; attr?: string;
   owner?: Owner; box: Box; pageBox?: Box; hits?: number;
 };
@@ -55,7 +55,7 @@ export function toPage(b: Box, f = boardFrame()): Box | undefined {
 const inLayer = (el: Element) => !!el.closest(LAYER);
 
 /** Whether an element can be named on its own: a part, a thing with a name or a role, a control, or words. */
-function nameable(el: Element): boolean {
+export function nameable(el: Element): boolean {
   if (el.hasAttribute("data-node-id") || el.hasAttribute("aria-label") || el.hasAttribute("role") || el.id) return true;
   if (TAGS.has(el.tagName.toUpperCase())) return true;
   if ([...el.attributes].some((a) => NAMED_ATTR.test(a.name) && a.name !== "data-state")) return true;

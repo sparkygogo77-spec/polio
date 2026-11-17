@@ -17,6 +17,10 @@ export const MAX_STROKES = 40;
 export const MAX_POINTS = 240;
 export const MAX_ELEMENTS = 60;
 export const MAX_MAP = 1500;
+/** 🧲 SHIFT: a mark-up of numbered edits (moves, swaps, strokes, areas; handovers/open/markup3-format.md). */
+export const MAX_EDITS = 40;
+export const EDIT_KINDS = ["move", "swap", "stroke", "area"] as const;
+export const RELATIONS = ["before", "after", "inside"] as const;
 /** A picture as base64, at most this long (about 1.5 MB of picture). */
 export const MAX_PICTURE = 2_000_000;
 /** The body a mark-up press may be: its pictures are in it. The other presses keep the helper's 1 MB. */
@@ -41,7 +45,7 @@ const box = (v: unknown) => {
 function element(v: unknown) {
   const e = (v ?? {}) as Record<string, unknown>;
   const out: Record<string, unknown> = {};
-  for (const [k, max] of [["how", 12], ["nodeId", 120], ["name", 160], ["feature", 80], ["role", 60], ["tag", 20], ["text", 200], ["attr", 160]] as const) {
+  for (const [k, max] of [["how", 12], ["nodeId", 120], ["name", 160], ["feature", 80], ["role", 60], ["tag", 20], ["text", 200], ["attr", 160], ["place", 120]] as const) {
     const s = str(e[k], max);
     if (s) out[k] = s;
   }
@@ -62,6 +66,64 @@ function picture(v: unknown): { ext: string; data: Buffer } | null | "bad" {
   const ext = PIC_TYPES[p.mime];
   if (!ext || p.data.length > MAX_PICTURE || !/^[A-Za-z0-9+/]+=*$/.test(p.data)) return "bad";
   return { ext, data: Buffer.from(p.data, "base64") };
+}
+
+const points = (v: unknown) => (Array.isArray(v) ? (v as unknown[]).slice(0, MAX_POINTS).map((p) => (Array.isArray(p) ? [num(p[0]), num(p[1])] : null)).filter((p): p is [number, number] => !!p && p[0] !== null && p[1] !== null) : []);
+const whole = (v: unknown, lo: number, hi: number) => (typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi ? v : null);
+
+/**
+ * 🧲 SHIFT: the numbered edits of a mark-up (format 3), checked and cut to size; the words and data go in the row,
+ * each edit's picture beside it. A string back is why it was refused.
+ */
+function editsRow(b: Record<string, unknown>, stamp: string, rel: string, files: { name: string; data: Buffer | string }[]): Record<string, unknown> | string {
+  const raw = b.edits as unknown[];
+  if (!raw.length) return "a mark-up has at least one edit";
+  if (raw.length > MAX_EDITS) return `at most ${MAX_EDITS} edits in one mark-up`;
+  const count = raw.length;
+  const edits: Record<string, unknown>[] = [];
+  for (const [i, r] of raw.entries()) {
+    const e = (r ?? {}) as Record<string, unknown>;
+    const n = i + 1;
+    const kind = (EDIT_KINDS as readonly string[]).includes(e.kind as string) ? (e.kind as string) : null;
+    if (!kind) return `edit ${n} is a move, swap, stroke or area`;
+    const row: Record<string, unknown> = { n, kind };
+    const words = str(e.words, 300);
+    if (words) row.words = words;
+    row.targets = Array.isArray(e.targets) ? (e.targets as unknown[]).slice(0, MAX_ELEMENTS).map(element).filter(Boolean) : [];
+    const bx = box(e.box), pb = box(e.pageBox);
+    if (bx) row.box = bx;
+    if (pb) row.pageBox = pb;
+    if (kind === "move") {
+      const l = (e.landing ?? {}) as Record<string, unknown>;
+      const relation = (RELATIONS as readonly string[]).includes(l.relation as string) ? (l.relation as string) : null;
+      const of = str(l.of, 160);
+      if (!relation || !of) return `edit ${n} is a move with a landing: before, after or inside a part`;
+      row.landing = { relation, of, ...(str(l.ofName, 160) ? { ofName: str(l.ofName, 160) } : {}), ...(str(l.words, 300) ? { words: str(l.words, 300) } : {}) };
+    }
+    if (kind === "move" || kind === "swap") { const d = box(e.drop); if (d) row.drop = d; }
+    if (kind === "swap" && (row.targets as unknown[]).length < 2) return `edit ${n} is a swap of two parts`;
+    if (kind === "stroke") {
+      const shape = ["line", "circle", "arrow"].includes(e.shape as string) ? (e.shape as string) : null;
+      const pts = points(e.points);
+      if (!shape || pts.length < 2) return `edit ${n} is a line, circle or arrow with at least two points`;
+      row.shape = shape; row.points = pts;
+      const inArea = whole(e.in, 1, count);
+      if (inArea !== null && inArea !== n) row.in = inArea;
+    }
+    row.after = Array.isArray(e.after) ? [...new Set((e.after as unknown[]).map((a) => whole(a, 1, count)).filter((a): a is number => a !== null && a !== n))].sort((x, y) => x - y) : [];
+    const note = str(e.note, 1000);
+    if (note) row.note = note;
+    const sp = picture(e.picture);
+    if (sp === "bad") return `edit ${n}'s picture is not one the helper takes`;
+    if (sp) { const name = `${stamp}-e${n}.${sp.ext}`; files.push({ name, data: sp.data }); row.picture = `${rel}/${name}`; }
+    edits.push(row);
+  }
+  const out: Record<string, unknown> = { format: 3, edits };
+  const summary = str(b.summary, 12_000);
+  if (summary) out.summary = summary;
+  const order = Array.isArray(b.order) ? (b.order as unknown[]).map((a) => whole(a, 1, count)).filter((a): a is number => a !== null) : [];
+  out.order = order.length === count && new Set(order).size === count ? order : edits.map((_, i) => i + 1);
+  return out;
 }
 
 export type MarkupDone = { ok: true; extra: Record<string, unknown> } | { ok: false; status: number; error: string };
@@ -88,7 +150,11 @@ export function markupRow(handovers: string, kind: (typeof MARKUP_KINDS)[number]
   const missing = Array.isArray(b.missing) ? b.missing.map((m) => str(m, 120)).filter(Boolean).slice(0, 10) : [];
   if (missing.length) extra.missing = missing;
 
-  if (kind === "markup") {
+  if (kind === "markup" && Array.isArray(b.edits)) {
+    const done = editsRow(b, stamp, rel, files);
+    if (typeof done === "string") return { ok: false, status: 400, error: done };
+    Object.assign(extra, done);
+  } else if (kind === "markup") {
     if (!Array.isArray(b.strokes) || !b.strokes.length) return { ok: false, status: 400, error: "a mark-up has at least one stroke" };
     if (b.strokes.length > MAX_STROKES) return { ok: false, status: 400, error: `at most ${MAX_STROKES} strokes in one mark-up` };
     const strokes: Record<string, unknown>[] = [];
