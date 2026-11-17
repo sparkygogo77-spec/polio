@@ -210,6 +210,14 @@ async function onBoard(browser, label, open, full) {
   const c1 = page.locator("[data-void-chips] [data-box-chip='1']");
   const face = await c1.locator("[data-chip-face]").getAttribute("data-chip-face").catch(() => null);
   check(`${label} 1: the message box shows one chip per edit; the move's has the part's picture in its ring and ✥ under it`, (await page.locator("[data-void-chips] [data-box-chip]").count()) === n && (await c1.getAttribute("data-chip-kind").catch(() => null)) === "move" && face === "picture" && (await c1.locator("[data-chip-mark='move'],[data-chip-mark='swap']").count()) === 1, `face ${face}`);
+  /* J's picks (17 Nov): a move has no number and says where it lands as a side bubble; a rename shows old words struck through → new. */
+  const side = await c1.locator("[data-chip-side]").textContent().catch(() => "");
+  const want = e1.kind === "move" ? e1.landing.words : "swap with";
+  check(`${label} 1: the move's chip has no number and says where it lands as a side bubble beside it`, !!side && side.includes(want) && (await c1.locator("[data-chip-number]").count()) === 0, side);
+  if (n === 2) {
+    const c2 = page.locator("[data-void-chips] [data-box-chip='2']");
+    check(`${label} 5: the rename's chip shows the old words struck through, an arrow, and the new words under its green ring`, (await c2.getAttribute("data-chip-kind")) === "change" && (await c2.locator("[data-chip-swap] s").count()) === 1 && /→\s*Brand new words/.test((await c2.locator("[data-chip-swap]").textContent()) ?? ""));
+  }
   if (SHOTS && label === "solface") await page.screenshot({ path: join(SHOTS, "message-box.png"), clip: (await mbox.boundingBox()) ?? undefined });
   const input = page.locator("[data-void-text-input]");
   await input.fill("so this logo should sit left of the title");

@@ -6,12 +6,12 @@
  * blue cross arrows across vertically and horizontally under the image"; "color coded like the rest of the site";
  * "blue move arrows is good").
  *
- * Colour by kind: blue is a move or swap (✥ under the part), green a change (rename: a pen under it), red a remove
- * (kept for 🧲 SHIFT's remove). Strokes and areas stay neutral. Design 1 of each colour from the chip round
- * (handovers/open/markup-clip/chips-round-1/): the part's picture in a thin ring of its colour, the mark under it.
+ * Colour by kind: blue is a move or swap, green a change (rename), red a remove (🧲 SHIFT's next lane: a red minus
+ * disc under the ring). Strokes and areas stay neutral. J's picks (brief "J's chip picks", 17 Nov): one layout, the
+ * part's picture in a ring of its colour with the mark underneath.
  *
- * `BoardChip` is the board's: no bigger than 28 px, its number in the ring and the mark at its foot.
- * `BoxChip` is the message box's: the part's picture in the ring, the mark under it, its number, × to drop it.
+ * `BoardChip` is the board's: no bigger than 28 px, its number in the ring (it ties the chip to its list row) and
+ * the mark at its foot. `BoxChip` is the message box's: see its own note.
  */
 import * as React from "react";
 import type { Edit } from "./edits";
@@ -74,16 +74,43 @@ export function BoardChip({ n, edit, words, open = false, style }: { n: number; 
   );
 }
 
-/** The message box's chip: the part's picture in its ring, the mark under it, its number; × drops it. */
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+/** J's pick for a move (17 Nov: "instead of adding text can you make it like side replies?"): where it lands, as a side bubble with a tail. */
+function SideBubble({ words, colour }: { words: string; colour: string }) {
+  return (
+    <span data-chip-side="" style={{ position: "relative", marginLeft: 7, alignSelf: "center", padding: "2px 7px", borderRadius: 9, border: `1px solid ${colour}`, background: "rgba(58,160,255,.10)", color: "#dcebff", font: "600 10.5px ui-monospace, monospace", whiteSpace: "nowrap", maxWidth: 170, overflow: "hidden", textOverflow: "ellipsis" }}>
+      <span aria-hidden style={{ position: "absolute", left: -4.5, top: "50%", width: 7, height: 7, marginTop: -3.5, transform: "rotate(45deg)", borderLeft: `1px solid ${colour}`, borderBottom: `1px solid ${colour}`, background: "#06101c" }} />
+      {words}
+    </span>
+  );
+}
+
+/**
+ * The message box's chip, as J picked (17 Nov; brief "J's chip picks"): one layout for every colour, the part's
+ * picture in a ring of its colour with the mark underneath. Blue (move): ✥ under it, no number, and where it lands as
+ * a side bubble beside it. Green (rename): the old words struck through, an arrow, the new words in green, under
+ * the ring. Red (remove, 🧲 SHIFT's next lane): a red minus disc under it. × drops the edit.
+ */
 export function BoxChip({ n, edit, picture, words, onRemove, onOpen }: { n: number; edit: Edit; picture?: string | null; words: string; onRemove?: () => void; onOpen?: () => void }) {
   const c = chipColour(chipKind(edit));
+  const moving = edit.kind === "move" || edit.kind === "swap";
+  const lands = edit.kind === "move" ? edit.landing.words : edit.kind === "swap" ? `swap with "${nameOf(edit.other)}"` : "";
   return (
     <span data-box-chip={n} data-chip-kind={chipKind(edit)} data-markup-kind={edit.kind} title={`${n}. ${words}`}
-      style={{ position: "relative", display: "inline-flex", flexDirection: "column", alignItems: "center", gap: 1, padding: "3px 3px 1px", borderRadius: 7, background: "rgba(255,255,255,.04)", border: "1px solid rgba(255,255,255,.08)", cursor: onOpen ? "pointer" : "default" }}
+      style={{ position: "relative", display: "inline-flex", alignItems: "flex-start", cursor: onOpen ? "pointer" : "default" }}
       onClick={onOpen}>
-      <Face edit={edit} src={picture} size={22} />
-      <ChipMark edit={edit} size={10} />
-      <b aria-hidden style={{ position: "absolute", left: -3, top: -4, minWidth: 12, height: 12, padding: "0 2px", borderRadius: 6, background: c, color: "#04121c", font: "800 8.5px/12px ui-monospace, monospace", textAlign: "center" }}>{n}</b>
+      <span style={{ position: "relative", display: "inline-flex", flexDirection: "column", alignItems: "center", gap: 1, padding: "3px 3px 1px", borderRadius: 7, background: "rgba(255,255,255,.04)", border: "1px solid rgba(255,255,255,.08)" }}>
+        <Face edit={edit} src={picture} size={22} />
+        <ChipMark edit={edit} size={10} />
+        {edit.kind === "rename" ? (
+          <span data-chip-swap="" style={{ font: "600 9.5px ui-monospace, monospace", whiteSpace: "nowrap", maxWidth: 150, overflow: "hidden", textOverflow: "ellipsis" }}>
+            <s style={{ color: "#9c97ab" }}>{clip(edit.from, 16)}</s> <span style={{ color: "#9c97ab" }}>→</span> <span style={{ color: c }}>{clip(edit.to, 18)}</span>
+          </span>
+        ) : null}
+        {moving ? null : <b aria-hidden data-chip-number="" style={{ position: "absolute", left: -3, top: -4, minWidth: 12, height: 12, padding: "0 2px", borderRadius: 6, background: c, color: "#04121c", font: "800 8.5px/12px ui-monospace, monospace", textAlign: "center" }}>{n}</b>}
+      </span>
+      {moving ? <SideBubble words={lands} colour={c} /> : null}
       {onRemove ? (
         <button type="button" data-box-chip-remove={n} aria-label={`Drop edit ${n}`} onClick={(e) => { e.stopPropagation(); onRemove(); }}
           style={{ position: "absolute", right: -4, top: -4, width: 12, height: 12, borderRadius: 6, background: "#2a2233", color: "#ffb0c4", font: "900 9px/12px ui-monospace, monospace", textAlign: "center", border: "none", padding: 0 }}>×</button>
