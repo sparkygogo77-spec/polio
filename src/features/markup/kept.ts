@@ -1,0 +1,107 @@
+"use client";
+/**
+ * 💭 BUBBLE: MARK UP'S EDITS ARE KEPT, AND THEY GO IN THE COORDINATOR'S MESSAGE BOX (J, 2026-11-17: "id rather the
+ * comments go straight into the coordinator prompt box"; "I will need an option that lets me save things like this
+ * better so i dont have to lose my progress when i close it").
+ *
+ * Every edit J makes in Mark up is kept here and in this browser (localStorage), with its picture and a small chip
+ * picture of the part it is about, so closing the Builder, leaving Mark up, or a Helper that is off loses nothing.
+ * The coordinator's message box (`agents/panel/MessageVoid.tsx`) shows the kept edits as chips beside J's words, and
+ * its Send carries both in one press (`pressOf`). A send that fails keeps every edit, with "Send again".
+ *
+ * Focus (a box round part of the screen, the rest darkened, optionally zoomed) is kept here too: pictures made while
+ * it is on are of the box only.
+ */
+import { create } from "zustand";
+import { doOrder, pressEdits, summaryOf, type Edit } from "./edits.ts";
+import type { Box } from "./geometry.ts";
+
+export type Pic = { mime: string; data: string };
+/** What an edit's pictures were made from: a new move, a resized area or a re-dragged copy makes them again. */
+export const sigOf = (e: Edit): string => JSON.stringify(e.kind === "stroke" ? [e.kind, e.points.length, e.points[0], e.points[e.points.length - 1]] : e.kind === "area" ? [e.kind, e.box] : e.kind === "rename" ? [e.kind, e.box, e.to] : [e.kind, e.from, e.drop]);
+/** One edit's pictures: the edit drawn on its part of the screen (for the chat), and a small picture of the part (for its chip). */
+export type Pics = { sig: string; picture: Pic | null; chip: string | null; missing: string[] };
+
+type State = {
+  edits: Edit[];
+  pics: Record<number, Pics>;
+  focus: Box | null;
+  zoom: boolean;
+  /** Why the last send failed, while the edits wait for "Send again". */
+  failed: string;
+};
+
+const KEY = "polio.markup.kept.v1";
+const empty: State = { edits: [], pics: {}, focus: null, zoom: false, failed: "" };
+
+function load(): State {
+  try {
+    const raw = typeof window === "undefined" ? null : window.localStorage.getItem(KEY);
+    if (!raw) return empty;
+    const j = JSON.parse(raw) as Partial<State>;
+    return { ...empty, ...j, edits: Array.isArray(j.edits) ? j.edits : [], pics: j.pics && typeof j.pics === "object" ? j.pics : {} };
+  } catch { return empty; }
+}
+
+export const useKept = create<State>(() => empty);
+
+let loaded = false;
+/** Read what this browser kept, once (on the client only, so the server's first paint and the client's agree). */
+export function loadKept() {
+  if (loaded || typeof window === "undefined") return;
+  loaded = true;
+  useKept.setState(load());
+  window.addEventListener("storage", (e) => { if (e.key === KEY) useKept.setState(load()); });
+}
+
+/* Written on every change; a browser too full for the pictures keeps the edits and their chips without them. */
+useKept.subscribe((s) => {
+  if (!loaded || typeof window === "undefined") return;
+  const out = { edits: s.edits, pics: s.pics, focus: s.focus, zoom: s.zoom, failed: s.failed };
+  try { window.localStorage.setItem(KEY, JSON.stringify(out)); }
+  catch {
+    try { window.localStorage.setItem(KEY, JSON.stringify({ ...out, pics: Object.fromEntries(Object.entries(s.pics).map(([k, p]) => [k, { ...p, picture: null, missing: [...p.missing, "this browser was too full to keep the edit's picture"] }])) })); }
+    catch { /* nothing more to try: the edits stay in this tab */ }
+  }
+});
+
+export const setEdits = (f: (all: Edit[]) => Edit[]) => useKept.setState((s) => {
+  const edits = f(s.edits);
+  const ids = new Set(edits.map((e) => e.id));
+  const pics = Object.fromEntries(Object.entries(s.pics).filter(([k]) => ids.has(Number(k))));
+  return { edits, pics };
+});
+export const setPics = (id: number, p: Pics) => useKept.setState((s) => (s.edits.some((e) => e.id === id) ? { pics: { ...s.pics, [id]: p } } : {}));
+export const setFocus = (focus: Box | null) => useKept.setState({ focus });
+export const setZoom = (zoom: boolean) => useKept.setState({ zoom });
+export const removeKept = (id: number) => setEdits((all) => all.filter((e) => e.id !== id).map((e) => (e.after.includes(id) ? { ...e, after: e.after.filter((a) => a !== id) } : e)));
+/** After a send went through: nothing waits any more. */
+export const clearKept = () => useKept.setState({ edits: [], pics: {}, failed: "" });
+export const nextIdOf = (edits: readonly Edit[]) => Math.max(0, ...edits.map((e) => e.id)) + 1;
+
+/** The box two boxes share, or null. */
+export function overlapOf(a: Box, b: Box): Box | null {
+  const x = Math.max(a.x, b.x), y = Math.max(a.y, b.y), r = Math.min(a.x + a.w, b.x + b.w), btm = Math.min(a.y + a.h, b.y + b.h);
+  return r - x > 1 && btm - y > 1 ? { x, y, w: r - x, h: btm - y } : null;
+}
+
+/**
+ * The press the message box sends: J's words and the kept edits as one mark-up (format 3), each edit with the picture
+ * made when it was drawn. `target` is the coordinator's chat id.
+ */
+export function pressOf(edits: readonly Edit[], pics: Record<number, Pics>, words: string, target: string, view?: Record<string, unknown>) {
+  const rows = pressEdits(edits).map((r, i) => ({ ...r, ...(pics[edits[i]!.id]?.picture ? { picture: pics[edits[i]!.id]!.picture } : {}) }));
+  const missing = new Set<string>();
+  for (const e of edits) { const p = pics[e.id]; if (!p) missing.add("an edit's picture was not made before it was sent"); for (const m of p?.missing ?? []) missing.add(m); }
+  missing.add("sent from the message box: each edit has its own picture, there is no picture of the whole view");
+  return { kind: "markup", format: 3, target, note: words.trim() || undefined, summary: summaryOf([...edits]), order: doOrder(edits).map((i) => i + 1), edits: rows, picture: null, missing: [...missing], ...(view ? { view } : {}) };
+}
+
+/**
+ * A Helper older than renames refuses a press with one (it takes moves, swaps, strokes and areas): the same press
+ * with each rename carried as an area over the part, its words saying the change.
+ */
+export function withoutRenames<T extends { edits: Record<string, unknown>[] }>(press: T): T {
+  return { ...press, edits: press.edits.map((r) => (r.kind === "rename" ? { ...r, kind: "area", targets: r.targets, words: r.words } : r)) };
+}
+export const refusedRename = (error: string) => /is a move, swap, stroke or area/.test(error);

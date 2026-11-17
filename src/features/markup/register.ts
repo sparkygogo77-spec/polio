@@ -19,7 +19,7 @@ export type { Box, Pt } from "./geometry";
 export type Shape = "line" | "circle" | "arrow";
 export type Owner = { attr: string; id: string };
 export type Registered = {
-  how: "crossed" | "circled" | "points-at" | "near" | "in-view" | "moved" | "dropped-on" | "in-area";
+  how: "crossed" | "circled" | "points-at" | "near" | "in-view" | "moved" | "dropped-on" | "in-area" | "renamed";
   nodeId?: string; name?: string; feature?: string; role?: string; tag: string; text?: string; attr?: string;
   owner?: Owner; box: Box; pageBox?: Box; hits?: number;
 };

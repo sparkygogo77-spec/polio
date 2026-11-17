@@ -227,7 +227,8 @@ async function onBoard(browser, label, open) {
     moves++;
     /* × on its tag takes the move back. */
     const n = (await edits(page)).length;
-    await page.locator(`[data-markup-remove='${n}']`).click();
+    /* 💭 BUBBLE: the tag is a 28 px chip now; its × is on its row in the list. */
+    await page.locator(`[data-markup-row-remove='${n}']`).click();
     check(`${label} 2: × on a move's tag takes it back`, (await edits(page)).length === n - 1 && (await page.locator("[data-markup-copy-other]").count()) === 0);
     moves--;
   } else console.log(`  --   ${label}: no two parts side by side to move`);

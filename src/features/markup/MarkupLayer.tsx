@@ -16,18 +16,26 @@
  * drag, and "after #n" marks. Send saves all of it as one press for the coordinator through the Helper, in the
  * form written up in handovers/open/markup3-format.md. Snapshot saves the whole view's picture and the map of
  * every element on screen. Nothing on the board moves or changes: moves are proposals the chat makes.
+ *
+ * 💭 BUBBLE (J, 2026-11-17): each edit is one small chip on the board (its number in a ring of its colour: blue a
+ * move, green a change; `Chip.tsx`), the edits are kept in this browser through a close or a Helper that is off
+ * (`kept.ts`) and wait as chips in the coordinator's message box, ⌖ Focus darkens all but a box (and can zoom to
+ * it; pictures are then of the box only), and Aa Rename types new words over a part's words without changing the
+ * page ("Change 'X' to 'Y'"). The overlap with the Builder's own tools: handovers/open/markup-clip-overlap.md.
  */
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { HELPER_ORIGIN } from "@/features/agents/context";
 import { shootBoard, type Crop } from "@/features/agents/shot";
+import { wordsElement } from "@/features/studio/WordsInPlace";
+import { BoardChip, CHIP, chipColour, chipKind } from "./Chip";
 import { areaHolding, boxOfEdit, doOrder, pressEdits, reorder, rowWords, summaryOf, toggleAfter, without, type AreaEdit, type Edit, type StrokeEdit } from "./edits";
+import { clearKept, loadKept, nextIdOf, overlapOf, refusedRename, setEdits as keepEdits, setFocus, setPics, setZoom, sigOf, useKept, withoutRenames, type Pic, type Pics } from "./kept";
 import { boardParents, boxOfEl, copyOf, landingAt, landingFrom, partOf, pickAt, scaleOf, type Over } from "./moves";
-import { boardFrame, boxOf, elementMap, isClosed, register, thin, toPage, type Box, type Pt, type Registered, type Shape } from "./register";
+import { boardFrame, boxOf, elementMap, isClosed, LAYER, register, subjectOf, toPage, type Box, type Pt, type Registered, type Shape } from "./register";
 import { closeMarkup, useMarkup } from "./store";
 
-type Pic = { mime: string; data: string };
-type Tool = "auto" | "arrow" | "area" | "move";
+type Tool = "auto" | "arrow" | "area" | "move" | "focus" | "rename";
 type Paint = (g: CanvasRenderingContext2D, map: (p: Pt) => Pt, k: number) => void;
 
 const INK = "#ff3b6b";
@@ -42,6 +50,12 @@ export function strokeWords(s: Pick<StrokeEdit, "elements" | "near" | "shape">):
   if (!names.length) return s.near.length ? `empty board, near ${s.near.map((e) => e.name || e.nodeId).slice(0, 2).join(", ")}` : "nothing named here";
   const first = names.slice(0, 3).map((n) => (n!.length > 28 ? `${n!.slice(0, 27)}…` : n)).join(", ");
   return names.length > 3 ? `${first} +${names.length - 3}` : first;
+}
+
+/** Post a press; a Helper older than renames is sent the same press with them as areas (`withoutRenames`). */
+export async function postPress(body: Record<string, unknown> & { edits?: Record<string, unknown>[] }): Promise<string> {
+  const r = await post(body);
+  return r && refusedRename(r) && body.edits ? post(withoutRenames(body as typeof body & { edits: Record<string, unknown>[] })) : r;
 }
 
 async function post(body: Record<string, unknown>): Promise<string> {
@@ -74,6 +88,19 @@ export function tagPlaces(boxes: Box[], view: { w: number; h: number }, heights:
     for (let i = 0; i < 40 && placed.some((p) => left < p.x + p.w && left + size.w > p.x && y < p.y + p.h && y + size.h > p.y); i++) y += 18;
     placed.push({ x: left, y, w: size.w, h: size.h });
     return { left, top: y };
+  });
+}
+/** 💭 BUBBLE: where each edit's 28 px chip sits: at the top right corner of what it is about, moved along past any chip already there, on screen. */
+export function chipPlaces(boxes: Box[], view: { w: number; h: number }, size = 28): { left: number; top: number }[] {
+  const placed: Box[] = [];
+  return boxes.map((b) => {
+    let left = Math.min(view.w - size - 4, Math.max(4, b.x + b.w - size / 2)), top = Math.min(view.h - size - 70, Math.max(4, b.y - size / 2));
+    for (let i = 0; i < 60 && placed.some((p) => left < p.x + p.w && left + size > p.x && top < p.y + p.h && top + size > p.y); i++) {
+      left += size + 2;
+      if (left > view.w - size - 4) { left = Math.max(4, b.x); top = Math.min(view.h - size - 70, top + size + 2); }
+    }
+    placed.push({ x: left, y: top, w: size, h: size });
+    return { left, top };
   });
 }
 const union = (bs: Box[]): Box => boxOf(bs.flatMap((b) => [[b.x, b.y], [b.x + b.w, b.y + b.h]] as Pt[]));
@@ -121,6 +148,7 @@ function paintEdit(e: Edit, n: number): Paint {
     const w = Math.max(2, 3 * k);
     if (e.kind === "stroke") drawStroke(g, e, map, w);
     else if (e.kind === "area") { rect(g, e.box, map, AMBER, w, [8, 5]); const [x, y] = map([e.box.x, e.box.y]); label(g, `#${n}`, [x + 3, y + 21], AMBER); }
+    else if (e.kind === "rename") { rect(g, e.box, map, CHIP.green, w); label(g, `#${n} → ${e.to.slice(0, 40)}`, map([e.box.x, e.box.y]), CHIP.green); }
     else {
       rect(g, e.from, map, e.kind === "swap" ? BLUE : "rgba(255,255,255,.85)", w, [6, 4]);
       rect(g, e.drop, map, BLUE, w);
@@ -176,9 +204,63 @@ async function pictureOf(area: Box, paint: Paint[], named: Registered[], missing
 }
 
 /** What an edit names, for a picture drawn off the board. */
-const namedIn = (e: Edit): Registered[] => e.kind === "move" ? [e.target] : e.kind === "swap" ? [e.target, e.other] : e.kind === "area" ? e.elements : [...e.elements, ...e.near];
+const namedIn = (e: Edit): Registered[] => e.kind === "move" || e.kind === "rename" ? [e.target] : e.kind === "swap" ? [e.target, e.other] : e.kind === "area" ? e.elements : [...e.elements, ...e.near];
 /** The boxes an edit covers on screen. */
 const boxesOf = (e: Edit): Box[] => (e.kind === "move" || e.kind === "swap" ? [e.from, e.drop] : [boxOfEdit(e)]);
+
+/** 💭 BUBBLE: a small picture of the part an edit is about, for its chip (the board under it; none off the board). */
+async function thumbOf(e: Edit): Promise<string | null> {
+  const b = e.kind === "move" || e.kind === "swap" ? e.from : boxOfEdit(e);
+  const page = toPage(b);
+  if (!page || page.w < 2 || page.h < 2) return null;
+  try {
+    const s = await shootBoard({ x: Math.round(page.x), y: Math.round(page.y), w: Math.max(1, Math.round(page.w)), h: Math.max(1, Math.round(page.h)) }, 64);
+    return `data:${s.mime};base64,${s.data}`;
+  } catch { return null; }
+}
+
+/**
+ * 💭 BUBBLE: an edit's pictures, made as soon as it is drawn so the message box can send it with the layer closed:
+ * the edit drawn on its part of the screen (inside Focus: of the focus box only), and its chip's picture.
+ */
+async function picsOf(e: Edit, edits: readonly Edit[], focus: Box | null): Promise<Omit<Pics, "sig">> {
+  const missing = new Set<string>();
+  if (e.kind === "stroke" && areaHolding(e, edits)) return { picture: null, chip: await thumbOf(e), missing: [] };
+  const held = e.kind === "area" ? edits.map((s, j) => [s, j] as const).filter(([s]) => s.kind === "stroke" && areaHolding(s, edits)?.id === e.id) : [];
+  let box = e.kind === "area" ? e.box : pad(union(boxesOf(e)));
+  if (focus) box = overlapOf(box, focus) ?? focus;
+  const n = edits.indexOf(e) + 1;
+  const picture = await pictureOf(box, [paintEdit(e, n), ...held.map(([s, j]) => paintEdit(s, j + 1))], namedIn(e), missing, 520);
+  return { picture, chip: await thumbOf(e), missing: [...missing] };
+}
+
+/** 💭 BUBBLE: the words J double-clicks: a board part's own words element (as the Builder's words in place finds it), else the smallest thing under the pointer with words of its own. */
+function wordsAt(x: number, y: number): HTMLElement | null {
+  const hits = document.elementsFromPoint(x, y).filter((e) => !e.closest(LAYER));
+  const part = hits.find((e) => e.closest("[data-node-id]"))?.closest("[data-node-id]");
+  const own = part ? wordsElement(part.getAttribute("data-node-id") ?? "") : null;
+  if (own) return own;
+  /* A part's drawing takes no presses itself: the deepest element in it with words of its own, under the point. */
+  if (part) {
+    let best: HTMLElement | null = null;
+    for (const e of part.querySelectorAll<HTMLElement>("*")) {
+      if (e.closest("[data-node-id]") !== part || ![...e.childNodes].some((c) => c.nodeType === 3 && (c.textContent ?? "").trim())) continue;
+      const r = e.getBoundingClientRect();
+      if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) best = e;
+    }
+    if (best) return best;
+  }
+  for (const e of hits) if ([...e.childNodes].some((c) => c.nodeType === 3 && (c.textContent ?? "").trim())) return e as HTMLElement;
+  return null;
+}
+
+/** 💭 BUBBLE: Focus's zoom: how much, and where to, so the box fills most of the view above the bar. */
+export function zoomFor(f: Box, view: { w: number; h: number }): { k: number; tx: number; ty: number } {
+  const room = { w: view.w * 0.92, h: (view.h - 110) * 0.92 };
+  const k = Math.min(4, room.w / Math.max(1, f.w), room.h / Math.max(1, f.h));
+  if (k <= 1.05) return { k: 1, tx: 0, ty: 0 };
+  return { k, tx: view.w / 2 - (f.x + f.w / 2) * k, ty: (view.h - 110) / 2 - (f.y + f.h / 2) * k };
+}
 
 /** Pause what moves on the page while J draws; play it again after. */
 function freeze(): () => void {
@@ -202,7 +284,7 @@ function Copy({ el, box, opacity = 0.6, ...rest }: { el: Element; box: Box; opac
 export function MarkupLayer() {
   const on = useMarkup((s) => s.on);
   const [here, setHere] = React.useState(false);
-  React.useEffect(() => setHere(true), []);
+  React.useEffect(() => { loadKept(); setHere(true); }, []);
   if (!here || !on) return null;
   return createPortal(<Layer />, document.body);
 }
@@ -210,10 +292,26 @@ export function MarkupLayer() {
 type NewEdit = Edit extends infer E ? (E extends Edit ? Omit<E, "id" | "note" | "after"> & { id?: number } : never) : never;
 type Drag = { id?: number; el: Element; grab: Pt; start: Pt; at: Pt; size: { w: number; h: number }; over: Over | null };
 type AreaGrip = { id: number; kind: "draw" | "move" | "corner"; ax: number; ay: number; dx: number; dy: number; from: Box };
+/** Where a box goes as it is drawn, moved by its middle, or sized by a corner (an area and Focus alike). */
+function gripBox(g: AreaGrip, x: number, y: number): Box {
+  const b = g.kind === "move"
+    ? { ...g.from, x: Math.max(0, Math.min(window.innerWidth - g.from.w, x - g.dx)), y: Math.max(0, Math.min(window.innerHeight - g.from.h, y - g.dy)) }
+    : { x: Math.min(g.ax, x), y: Math.min(g.ay, y), w: Math.abs(x - g.ax), h: Math.abs(y - g.ay) };
+  return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h) };
+}
 
 function Layer() {
-  const [edits, setEdits] = React.useState<Edit[]>([]);
+  /* 💭 BUBBLE: the edits live in `kept.ts`, so they outlast this layer, the page and a Helper that is off. */
+  const edits = useKept((s) => s.edits);
+  const pics = useKept((s) => s.pics);
+  const focus = useKept((s) => s.focus);
+  const zoom = useKept((s) => s.zoom);
+  const failed = useKept((s) => s.failed);
+  const setEdits = keepEdits;
+  const [renaming, setRenaming] = React.useState<{ el: HTMLElement; box: Box; from: string; font: React.CSSProperties } | null>(null);
   const [drawing, setDrawing] = React.useState<Pt[] | null>(null);
+  /* The edit whose row J points at in the list: its chip on the board says what it is. */
+  const [pointed, setPointed] = React.useState<number | null>(null);
   const [tool, setTool] = React.useState<Tool>("auto");
   const [note, setNote] = React.useState("");
   const [said, setSaid] = React.useState("");
@@ -221,22 +319,51 @@ function Layer() {
   const [editing, setEditing] = React.useState<number | null>(null);
   const [drag, setDrag] = React.useState<Drag | null>(null);
   const [rowDrag, setRowDrag] = React.useState<{ from: number; to: number } | null>(null);
-  const nextId = React.useRef(1);
+  const newId = () => nextIdOf(useKept.getState().edits);
   const pointer = React.useRef<number | null>(null);
   /* The parts each move or swap picked up, by edit id: the copies are drawn from them. */
   const parts = React.useRef(new Map<number, { el: Element; other?: Element }>());
   const editsRef = React.useRef(edits);
   editsRef.current = edits;
-  /* Each tag's real height, so the tags are placed clear of one another however their words wrap. */
-  const [heights, setHeights] = React.useState<number[]>([]);
   const layer = React.useRef<HTMLDivElement | null>(null);
   const list = React.useRef<HTMLDivElement | null>(null);
-  React.useLayoutEffect(() => {
-    const got = [...(layer.current?.querySelectorAll<HTMLElement>("[data-markup-tag]") ?? [])].map((e) => Math.ceil(e.offsetHeight));
-    if (got.join() !== heights.join()) setHeights(got);
-  });
 
   React.useEffect(() => freeze(), []);
+
+  /* 💭 BUBBLE: each edit's pictures, made a moment after it settles (and again when it changes), one at a time. */
+  const busyDrawing = !!drag || !!drawing;
+  React.useEffect(() => {
+    if (busyDrawing) return;
+    let stop = false;
+    const t = setTimeout(async () => {
+      for (const e of edits) {
+        if (stop) return;
+        if (e.kind === "area" && (e.box.w < 8 || e.box.h < 8)) continue;
+        const sig = `${sigOf(e)}|${edits.indexOf(e)}|${JSON.stringify(focus)}`;
+        if (useKept.getState().pics[e.id]?.sig === sig) continue;
+        const p = await picsOf(e, edits, focusRef.current);
+        if (!stop) setPics(e.id, { ...p, sig });
+      }
+    }, 250);
+    return () => { stop = true; clearTimeout(t); };
+  }, [edits, focus, busyDrawing]);
+
+  /* 💭 BUBBLE: Focus's zoom: the page under the layer is scaled so the focus box fills the view (the layer is not). */
+  const view = { w: window.innerWidth, h: window.innerHeight };
+  const z = focus && zoom ? zoomFor(focus, view) : { k: 1, tx: 0, ty: 0 };
+  React.useEffect(() => {
+    if (z.k === 1) return;
+    const root = layer.current;
+    const els = [...document.body.children].filter((e): e is HTMLElement => e instanceof HTMLElement && e !== root && !e.contains(root) && e.tagName !== "SCRIPT");
+    const was = els.map((e) => [e.style.transform, e.style.transformOrigin] as const);
+    for (const e of els) { e.style.transformOrigin = "0 0"; e.style.transform = `translate(${z.tx}px, ${z.ty}px) scale(${z.k})`; }
+    return () => els.forEach((e, i) => { e.style.transform = was[i]![0]; e.style.transformOrigin = was[i]![1]; });
+  }, [z.k, z.tx, z.ty]);
+  /* The focus box on screen: where it was drawn, or, zoomed, where the zoom put it. */
+  const focusOnScreen = focus ? (z.k === 1 ? focus : { x: focus.x * z.k + z.tx, y: focus.y * z.k + z.ty, w: focus.w * z.k, h: focus.h * z.k }) : null;
+  /* Pictures are of the focus box as it is on screen when the edit is drawn. */
+  const focusRef = React.useRef(focusOnScreen);
+  focusRef.current = focusOnScreen;
   /* Escape leaves; the board's own keys never see what is typed here. */
   React.useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === "Escape" && !(e.target as HTMLElement)?.closest?.("input,textarea")) { e.preventDefault(); closeMarkup(); } };
@@ -256,7 +383,7 @@ function Layer() {
   }, [edits]);
 
   const add = (e: NewEdit): number => {
-    const id = e.id ?? nextId.current++;
+    const id = e.id ?? newId();
     setEdits((all) => [...all, { note: "", after: [], ...e, id } as unknown as Edit]);
     setSaid("");
     return id;
@@ -291,8 +418,8 @@ function Layer() {
     const from = old && (old.kind === "move" || old.kind === "swap") ? old.from : boxOfEl(el);
     const keep = old ? { id: old.id, note: old.note, after: old.after } : null;
     const next: Edit = over.relation === "swap"
-      ? { kind: "swap", target, other: over.part, from, drop: boxOfEl(over.el), ...(keep ?? { id: nextId.current++, note: "", after: [] }) }
-      : { kind: "move", target, from, drop: { x: Math.round(at[0]), y: Math.round(at[1]), w: from.w, h: from.h }, landing: landingFrom(over), ...(keep ?? { id: nextId.current++, note: "", after: [] }) };
+      ? { kind: "swap", target, other: over.part, from, drop: boxOfEl(over.el), ...(keep ?? { id: newId(), note: "", after: [] }) }
+      : { kind: "move", target, from, drop: { x: Math.round(at[0]), y: Math.round(at[1]), w: from.w, h: from.h }, landing: landingFrom(over), ...(keep ?? { id: newId(), note: "", after: [] }) };
     parts.current.set(next.id, { el, ...(next.kind === "swap" ? { other: over.el } : {}) });
     if (old) patch(old.id, () => next);
     else { setEdits((all) => [...all, next]); setSaid(""); }
@@ -302,11 +429,8 @@ function Layer() {
   const gripArea = (e: React.PointerEvent, g: AreaGrip) => {
     e.preventDefault(); e.stopPropagation();
     const mv = (ev: PointerEvent) => {
-      const x = ev.clientX, y = ev.clientY;
-      let b: Box;
-      if (g.kind === "move") b = { ...g.from, x: Math.max(0, Math.min(window.innerWidth - g.from.w, x - g.dx)), y: Math.max(0, Math.min(window.innerHeight - g.from.h, y - g.dy)) };
-      else b = { x: Math.min(g.ax, x), y: Math.min(g.ay, y), w: Math.abs(x - g.ax), h: Math.abs(y - g.ay) };
-      patch(g.id, (a) => (a.kind === "area" ? { ...a, box: { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h) } } : a));
+      const b = gripBox(g, ev.clientX, ev.clientY);
+      patch(g.id, (a) => (a.kind === "area" ? { ...a, box: b } : a));
     };
     const up = () => {
       window.removeEventListener("pointermove", mv, true); window.removeEventListener("pointerup", up, true); window.removeEventListener("pointercancel", up, true);
@@ -319,11 +443,50 @@ function Layer() {
     window.addEventListener("pointermove", mv, true); window.addEventListener("pointerup", up, true); window.addEventListener("pointercancel", up, true);
   };
 
+  /* ---------------------------------------------------------------- 💭 BUBBLE: Focus, the same hand as an area (draw, move by its middle, size by its corners) */
+  const gripFocus = (e: React.PointerEvent, g: Omit<AreaGrip, "id">) => {
+    e.preventDefault(); e.stopPropagation();
+    const mv = (ev: PointerEvent) => setFocus(gripBox({ ...g, id: 0 }, ev.clientX, ev.clientY));
+    const up = () => {
+      window.removeEventListener("pointermove", mv, true); window.removeEventListener("pointerup", up, true); window.removeEventListener("pointercancel", up, true);
+      const f = useKept.getState().focus;
+      if (f && (f.w < 16 || f.h < 16)) setFocus(null);
+    };
+    window.addEventListener("pointermove", mv, true); window.addEventListener("pointerup", up, true); window.addEventListener("pointercancel", up, true);
+  };
+
+  /* ---------------------------------------------------------------- 💭 BUBBLE: Rename, new words typed over a part's words; the page is not changed */
+  const openRename = (x: number, y: number) => {
+    const el = wordsAt(x, y);
+    if (!el) { setSaid("No words here to rename: double-click on words."); return; }
+    const r = el.getBoundingClientRect(), st = getComputedStyle(el), k = scaleOf(el);
+    const px = (v: string) => (v.endsWith("px") ? `${parseFloat(v) * k}px` : v);
+    setRenaming({
+      el, from: (el.innerText || el.textContent || "").trim(),
+      box: { x: Math.round(r.left), y: Math.round(r.top), w: Math.max(60, Math.round(r.width)), h: Math.max(22, Math.round(r.height)) },
+      font: { fontFamily: st.fontFamily, fontSize: px(st.fontSize), fontWeight: st.fontWeight as React.CSSProperties["fontWeight"], fontStyle: st.fontStyle, lineHeight: px(st.lineHeight), letterSpacing: px(st.letterSpacing), textAlign: st.textAlign as React.CSSProperties["textAlign"], textTransform: st.textTransform as React.CSSProperties["textTransform"], color: st.color },
+    });
+  };
+  const doneRename = (to: string | null) => {
+    const r = renaming;
+    setRenaming(null);
+    if (!r || to === null) return;
+    const words = to.replace(/\s+\n/g, "\n").trim();
+    if (!words || words === r.from) return;
+    add({ kind: "rename", target: partOf(subjectOf(r.el) ?? r.el, "renamed"), from: r.from, to: words, box: r.box });
+  };
+
   /* ---------------------------------------------------------------- strokes */
   const down = (e: React.PointerEvent) => {
     if (e.button !== 0 || busy) return;
     e.preventDefault();
     setEditing(null);
+    if (tool === "rename") { openRename(e.clientX, e.clientY); return; }
+    if (tool === "focus") {
+      if (zoom) setZoom(false);
+      gripFocus(e, { kind: "draw", ax: e.clientX, ay: e.clientY, dx: 0, dy: 0, from: { x: e.clientX, y: e.clientY, w: 0, h: 0 } });
+      return;
+    }
     if (tool === "move") {
       const el = pickAt(e.clientX, e.clientY);
       if (el) startDrag(e, el);
@@ -385,19 +548,22 @@ function Layer() {
     for (const [i, e] of out.entries()) {
       if (e.kind === "stroke" && areaHolding(e, out)) continue;
       const held = e.kind === "area" ? out.map((s, j) => [s, j] as const).filter(([s]) => s.kind === "stroke" && areaHolding(s, out)?.id === e.id) : [];
-      const box = e.kind === "area" ? e.box : pad(union(boxesOf(e)));
+      let box = e.kind === "area" ? e.box : pad(union(boxesOf(e)));
+      /* 💭 BUBBLE: inside Focus, every picture is of the focus box only. */
+      if (focusOnScreen) box = overlapOf(box, focusOnScreen) ?? focusOnScreen;
       rows[i]!.picture = await pictureOf(box, [paintEdit(e, i + 1), ...held.map(([s, j]) => paintEdit(s, j + 1))], namedIn(e), missing, 520);
     }
     const areas = out.filter((e): e is AreaEdit => e.kind === "area");
-    const whole = areas.length ? union(areas.map((a) => a.box)) : pad(union(out.flatMap(boxesOf)));
+    const whole = focusOnScreen ?? (areas.length ? union(areas.map((a) => a.box)) : pad(union(out.flatMap(boxesOf))));
     /* With areas, the whole picture is the areas and what is drawn in them: a move has its own picture. */
     const drawn = areas.length ? out.map((e, i) => [e, i] as const).filter(([e]) => e.kind === "area" || (e.kind === "stroke" && areaHolding(e, out))) : out.map((e, i) => [e, i] as const);
     const all = await pictureOf(whole, drawn.map(([e, i]) => paintEdit(e, i + 1)), drawn.flatMap(([e]) => namedIn(e)), missing, 1100);
-    const r = await post({ kind: "markup", format: 3, target: "coordinator", note: note.trim() || undefined, summary: summaryOf(out), order: doOrder(out).map((i) => i + 1), edits: rows, picture: all, missing: [...missing], view: viewOf() });
+    const r = await postPress({ kind: "markup", format: 3, target: "coordinator", note: note.trim() || undefined, summary: summaryOf(out), order: doOrder(out).map((i) => i + 1), edits: rows, picture: all, missing: [...missing], view: viewOf() });
     setBusy(false);
-    if (r) { setSaid(r); return; }
+    /* 💭 BUBBLE: a send that fails keeps every edit (here and in this browser) for Send again. */
+    if (r) { setSaid(`${r} Your edits are kept: press Send again when it's ready.`); useKept.setState({ failed: r }); return; }
     setSaid(`Sent ${edits.length} ${edits.length === 1 ? "edit" : "edits"} to the coordinator: it reads them on its next turn.`);
-    setEdits([]); setNote(""); parts.current.clear();
+    clearKept(); setNote(""); parts.current.clear();
   };
 
   const snapshot = async () => {
@@ -414,7 +580,7 @@ function Layer() {
   };
 
   const tagBox = (e: Edit) => (e.kind === "move" || e.kind === "swap" ? e.drop : boxOfEdit(e));
-  const places = tagPlaces(edits.map(tagBox), { w: window.innerWidth, h: window.innerHeight }, heights);
+  const places = chipPlaces(edits.map(tagBox), view);
   const live = drawing && drawing.length > 1 ? drawing : null;
   const pathOf = (pts: Pt[], closed = false) => `M${pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join("L")}${closed ? "Z" : ""}`;
   const btn: React.CSSProperties = { height: 26, padding: "0 10px", borderRadius: 6, fontSize: 12, fontWeight: 700, color: "#fff", background: "rgba(255,255,255,.12)", border: "1px solid rgba(255,255,255,.3)" };
@@ -428,6 +594,7 @@ function Layer() {
   return (
     <div ref={layer} data-markup-layer="" className="fixed inset-0" style={{ zIndex: 90, cursor: tool === "move" ? "grab" : "crosshair", touchAction: "none" }} onKeyDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
       <svg data-markup-ink={strokesNow.length} className="absolute inset-0 h-full w-full" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
+        onDoubleClick={(e) => { if (tool === "auto" || tool === "arrow" || tool === "move") openRename(e.clientX, e.clientY); }}
         style={{ background: "rgba(255,59,107,.04)", outline: `3px solid ${INK}`, outlineOffset: -3 }}>
         <defs><marker id="markup-head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0L10,5L0,10" fill="none" stroke={INK} strokeWidth="2" /></marker></defs>
         {edits.map((s) => s.kind !== "stroke" ? null : (
@@ -471,19 +638,34 @@ function Layer() {
           <span data-markup-landing="" className="pointer-events-none absolute" style={{ left: drag.at[0] + 14, top: drag.at[1] + 14, fontSize: 12, fontWeight: 700, color: "#04121c", background: drag.over ? BLUE : "#aab", borderRadius: 4, padding: "1px 6px", fontFamily: "ui-monospace, monospace", whiteSpace: "nowrap" }}>{drag.over?.words ?? "no place here"}</span>
         </>
       ) : null}
-      {/* Each edit's tag: its number, what it is, and × to take it back. */}
+      {/* 💭 BUBBLE: a rename's new words, where the old ones are (the page itself is not changed). */}
+      {edits.map((e) => e.kind !== "rename" ? null : (
+        <div key={`r${e.id}`} data-markup-renamed={nOf(e.id)} className="pointer-events-none absolute overflow-hidden" title={`Change '${e.from}' to '${e.to}'`}
+          style={{ left: e.box.x, top: e.box.y, minWidth: e.box.w, minHeight: e.box.h, outline: `2px solid ${CHIP.green}`, background: "rgba(8,24,14,.9)", color: "#dfffe9", font: "700 13px ui-monospace, monospace", padding: "1px 4px", whiteSpace: "pre-wrap" }}>{e.to}</div>
+      ))}
+      {renaming ? (
+        <textarea data-markup-rename-input="" autoFocus defaultValue={renaming.from} aria-label={`New words for '${renaming.from.slice(0, 40)}'`}
+          onFocus={(ev) => ev.currentTarget.select()}
+          onKeyDown={(ev) => { ev.stopPropagation(); if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); doneRename(ev.currentTarget.value); } if (ev.key === "Escape") { ev.preventDefault(); doneRename(null); } }}
+          onBlur={(ev) => doneRename(ev.currentTarget.value)}
+          className="absolute" style={{ ...renaming.font, left: renaming.box.x - 3, top: renaming.box.y - 3, width: renaming.box.w + 6, height: renaming.box.h + 6, padding: 2, resize: "none", overflow: "hidden", background: "rgba(8,14,10,.92)", outline: `2px solid ${CHIP.green}`, border: "none", borderRadius: 3, zIndex: 3 }} />
+      ) : null}
+      {/* 💭 BUBBLE: Focus: everything but the box goes dark; ⌖ Focus moves it by its middle and sizes it by its corners. */}
+      {focusOnScreen ? (
+        <div data-markup-focus={`${focus!.x},${focus!.y},${focus!.w},${focus!.h}`} data-markup-zoomed={z.k === 1 ? "" : z.k.toFixed(2)} className="absolute"
+          style={{ left: focusOnScreen.x, top: focusOnScreen.y, width: focusOnScreen.w, height: focusOnScreen.h, boxShadow: "0 0 0 200vmax rgba(0,0,0,.62)", outline: "1.5px dashed rgba(255,255,255,.8)", pointerEvents: tool === "focus" && z.k === 1 ? "auto" : "none", cursor: "move" }}
+          onPointerDown={(e) => gripFocus(e, { kind: "move", ax: 0, ay: 0, dx: e.clientX - focus!.x, dy: e.clientY - focus!.y, from: focus! })}>
+          {tool === "focus" && z.k === 1 ? ([["nw", focus!.x + focus!.w, focus!.y + focus!.h, 0, 0], ["ne", focus!.x, focus!.y + focus!.h, 1, 0], ["sw", focus!.x + focus!.w, focus!.y, 0, 1], ["se", focus!.x, focus!.y, 1, 1]] as const).map(([k, ax, ay, fx, fy]) => (
+            <div key={k} data-markup-focus-corner={k} className="absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-[2px] border border-white" style={{ left: `${fx * 100}%`, top: `${fy * 100}%`, background: "#fff", cursor: k === "nw" || k === "se" ? "nwse-resize" : "nesw-resize" }}
+              onPointerDown={(e) => gripFocus(e, { kind: "corner", ax, ay, dx: 0, dy: 0, from: focus! })} />
+          )) : null}
+        </div>
+      ) : null}
+      {/* 💭 BUBBLE: each edit is one small chip (28 px): its number in a ring of its colour; hover says what it is. */}
       {edits.map((s, i) => {
         const { left, top } = places[i]!;
-        const color = s.kind === "area" ? AMBER : s.kind === "stroke" ? INK : BLUE;
         return (
-          <div key={s.id} data-markup-tag={i + 1} data-markup-kind={s.kind} className="absolute flex flex-col gap-0.5" style={{ pointerEvents: "none", left, top, width: 230, fontSize: 11.5, color: "#fff", background: "rgba(10,6,18,.9)", border: `1px solid ${color}`, borderRadius: 7, padding: "3px 7px", fontFamily: "ui-monospace, monospace" }}>
-            <span className="flex items-center gap-1.5">
-              <b style={{ color }}>{i + 1}</b>
-              <span data-markup-words="" style={{ overflowWrap: "anywhere" }}>{s.kind === "stroke" ? strokeWords(s) : rowWords(s)}</span>
-              <button type="button" data-markup-remove={i + 1} aria-label={`Take back edit ${i + 1}`} className="ml-auto" style={{ pointerEvents: "auto", color: "#ffb0c4", fontWeight: 900 }} onClick={() => remove(s.id)}>×</button>
-            </span>
-            <button type="button" data-markup-note-open={i + 1} className="self-start text-left" style={{ pointerEvents: "auto", color: s.note ? "#fff" : "#a9b6c8" }} onClick={() => setEditing(s.id)}>{s.note || "+ note"}</button>
-          </div>
+          <BoardChip key={s.id} n={i + 1} edit={s} words={s.kind === "stroke" ? strokeWords(s) : rowWords(s)} open={pointed === s.id} style={{ left, top }} />
         );
       })}
       {/* The edit list, above the bar: number, what it is, its note, "after #n" marks; drag ⠿ to change the order. */}
@@ -495,9 +677,9 @@ function Layer() {
               const chips = [...earlier.slice(-4), ...earlier.slice(0, -4).filter((x) => e.after.includes(x.id))].sort((a, b) => shown.indexOf(a) - shown.indexOf(b));
               const later = e.after.filter((a) => !earlier.some((x) => x.id === a));
               return (
-                <div key={e.id} data-markup-row={n} data-markup-row-id={e.id} className="flex items-center gap-1.5" style={{ opacity: rowDrag && shown[rowDrag.to]?.id === e.id ? 0.55 : 1, minHeight: 22 }}>
+                <div key={e.id} data-markup-row={n} data-markup-row-id={e.id} className="flex items-center gap-1.5" onPointerEnter={() => setPointed(e.id)} onPointerLeave={() => setPointed((p) => (p === e.id ? null : p))} style={{ opacity: rowDrag && shown[rowDrag.to]?.id === e.id ? 0.55 : 1, minHeight: 22 }}>
                   <span data-markup-grip={n} title="Drag to change the order" style={{ cursor: "grab", color: "#a9b6c8", userSelect: "none", padding: "0 2px" }} onPointerDown={(ev) => gripRow(ev, edits.indexOf(e))}>⠿</span>
-                  <b style={{ color: e.kind === "area" ? AMBER : e.kind === "stroke" ? INK : BLUE, width: 18, textAlign: "right" }}>{n}</b>
+                  <b style={{ color: chipColour(chipKind(e)), width: 18, textAlign: "right" }}>{n}</b>
                   <span data-markup-row-words="" style={{ maxWidth: 300, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{rowWords(e)}</span>
                   {editing === e.id ? (
                     <input data-markup-edit-note={n} autoFocus value={e.note} placeholder="A one-line note (Enter)" maxLength={1000}
@@ -516,6 +698,7 @@ function Layer() {
                         onClick={() => setEdits((all) => toggleAfter(all, e.id, x.id))}>after #{m}</button>;
                     })}
                     {later.map((a) => <button key={a} type="button" data-markup-after={`${n}:${nOf(a)}`} aria-pressed title="Waits for an edit listed below it: click to clear" style={{ fontSize: 10.5, padding: "0 5px", borderRadius: 9, color: "#04121c", background: AMBER }} onClick={() => setEdits((all) => toggleAfter(all, e.id, a))}>after #{nOf(a)}</button>)}
+                    <button type="button" data-markup-row-remove={n} aria-label={`Take back edit ${n}`} title="Take this edit back" style={{ color: "#ffb0c4", fontWeight: 900, padding: "0 3px" }} onClick={() => remove(e.id)}>×</button>
                   </span>
                 </div>
               );
@@ -529,10 +712,18 @@ function Layer() {
           {toolBtn("arrow", "Arrow", "Draw an arrow: its head names what it points at")}
           {toolBtn("area", "▭ Area", "Box a small area: Send's picture is the area only, and it lists only what is inside it")}
           {toolBtn("move", "✥ Move", "Drag any part to where it should go; drop it right on another part to swap them")}
+          {toolBtn("rename", "Aa Rename", "Click (or double-click with any tool) on words and type new ones: the page is not changed, the edit says Change 'X' to 'Y'")}
+          {toolBtn("focus", "⌖ Focus", "Box the part of the screen you are working on: the rest goes dark, and pictures are of the box only")}
+          {focus ? (
+            <>
+              <button type="button" data-markup-zoom="" aria-pressed={zoom} style={{ ...btn, background: zoom ? "#fff" : btn.background, color: zoom ? "#04121c" : "#fff" }} title="Zoom the focus box to fill the view" onClick={() => setZoom(!zoom)}>Zoom</button>
+              <button type="button" data-markup-focus-clear="" style={btn} title="Leave Focus: the whole screen again" onClick={() => { setZoom(false); setFocus(null); }}>× Focus</button>
+            </>
+          ) : null}
           <button type="button" data-markup-undo="" disabled={!edits.length} style={{ ...btn, opacity: edits.length ? 1 : 0.45 }} onClick={() => { const last = Math.max(...edits.map((e) => e.id)); if (Number.isFinite(last)) remove(last); }}>Undo</button>
           <input data-markup-note="" value={note} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => e.stopPropagation()} placeholder="What is wrong (optional)" maxLength={4000}
             style={{ width: 200, height: 26, background: "#000", color: "#fff", border: "1px solid rgba(255,255,255,.35)", borderRadius: 6, padding: "0 7px", fontSize: 12 }} />
-          <button type="button" data-markup-send={edits.length} disabled={!edits.length || busy} style={{ ...btn, color: "#04121c", background: edits.length ? "#fff" : "rgba(255,255,255,.4)" }} onClick={() => void send()}>Send{edits.length ? ` · ${edits.length}` : ""}</button>
+          <button type="button" data-markup-send={edits.length} data-markup-again={failed ? "" : undefined} disabled={!edits.length || busy} style={{ ...btn, color: "#04121c", background: edits.length ? "#fff" : "rgba(255,255,255,.4)" }} onClick={() => void send()}>{failed ? "Send again" : "Send"}{edits.length ? ` · ${edits.length}` : ""}</button>
           <button type="button" data-markup-snapshot="" disabled={busy} style={btn} title="Save the whole view and every element on it, for the coordinator to publish for your comments" onClick={() => void snapshot()}>📸 Snapshot</button>
           <button type="button" data-markup-close="" style={btn} title="Leave mark-up (Esc)" onClick={closeMarkup}>Done</button>
           {said ? <span data-markup-said="" style={{ fontSize: 11.5, color: "#ffe1ea", flexBasis: "100%" }}>{said}</span> : null}
