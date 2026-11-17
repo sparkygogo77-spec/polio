@@ -168,7 +168,8 @@ async function onBoard(browser, label, open) {
     check(`${label} 2: the stroke's tag shows J what it registered`, !!tag && tag.includes(p.label.slice(0, 20)), tag);
     /* 🧲 SHIFT: the note no longer opens by itself (J did not like note boxes); "+ note" is one click away. */
     const opened = await page.locator("[data-markup-edit-note]").count();
-    await page.locator("[data-markup-note-open='1']").click();
+    /* 💭 BUBBLE: the tag is a 28 px chip now; its "+ note" is on its row in the list. */
+    await page.locator("[data-markup-row-note='1']").click();
     await page.keyboard.type("Too low");
     await page.keyboard.press("Enter");
     check(`${label} 2: a stroke's note box does not open by itself; "+ note" opens it, and it takes a note`, opened === 0 && (await strokes(page))?.[0]?.note === "Too low");

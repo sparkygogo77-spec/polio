@@ -22,7 +22,13 @@ export type StrokeEdit = Base & { kind: "stroke"; shape: Shape; points: Pt[]; el
 export type AreaEdit = Base & { kind: "area"; box: Box; elements: Registered[] };
 export type MoveEdit = Base & { kind: "move"; target: Part; from: Box; drop: Box; landing: Landing };
 export type SwapEdit = Base & { kind: "swap"; target: Part; other: Part; from: Box; drop: Box };
-export type Edit = StrokeEdit | AreaEdit | MoveEdit | SwapEdit;
+/** 💭 BUBBLE: words renamed in place in Mark up (the page itself is unchanged): "Change 'X' to 'Y'". */
+export type RenameEdit = Base & { kind: "rename"; target: Part; from: string; to: string; box: Box };
+export type Edit = StrokeEdit | AreaEdit | MoveEdit | SwapEdit | RenameEdit;
+
+const clip = (s: string, n = 60) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+/** A rename in words: what J reads in the list, and what the chat reads first. */
+export const renameWords = (e: Pick<RenameEdit, "from" | "to">) => `Change '${clip(e.from)}' to '${clip(e.to)}'`;
 
 /* ---------------------------------------------------------------- where a drop lands */
 
@@ -118,6 +124,7 @@ export function editWords(e: Edit, nOf: (id: number) => number, inArea?: number)
   let s: string;
   if (e.kind === "move") s = `Move ${partSay(e.target)} to ${e.landing.words}`;
   else if (e.kind === "swap") s = `Swap ${partSay(e.target)} with ${partSay(e.other)}`;
+  else if (e.kind === "rename") s = `${renameWords(e)} in ${partSay(e.target)}`;
   else if (e.kind === "area") s = `Area over ${listNames(e.elements) || "empty board"} (${Math.round(e.box.w)} × ${Math.round(e.box.h)} on screen)`;
   else {
     const how = e.shape === "circle" ? "Circle round" : e.shape === "arrow" ? "Arrow at" : "Line across";
@@ -135,13 +142,14 @@ export function rowWords(e: Edit): string {
   if (e.kind === "move") return `Move "${nameOf(e.target)}" ${e.landing.words}`;
   if (e.kind === "swap") return `Swap "${nameOf(e.target)}" ↔ "${nameOf(e.other)}"`;
   if (e.kind === "area") return `Area: ${listNames(e.elements, 2) || "empty board"}`;
+  if (e.kind === "rename") return renameWords(e);
   const how = e.shape === "circle" ? "Circle" : e.shape === "arrow" ? "Arrow" : "Line";
   return `${how}: ${listNames(e.elements, 2) || (e.near.length ? `near ${listNames(e.near, 1)}` : "nothing named")}`;
 }
 
 /** The box an edit takes on screen. */
 export function boxOfEdit(e: Edit): Box {
-  if (e.kind === "area") return e.box;
+  if (e.kind === "area" || e.kind === "rename") return e.box;
   if (e.kind === "move" || e.kind === "swap") return e.from;
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const [x, y] of e.points) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
@@ -184,13 +192,14 @@ export function pressEdits(edits: readonly Edit[], toPageBox: (b: Box) => Box | 
     const pageBox = toPageBox(box);
     const row: Record<string, unknown> = {
       n: i + 1, kind: e.kind, words: editWords(e, nOf, area ? nOf(area.id) : undefined),
-      targets: e.kind === "move" ? [e.target] : e.kind === "swap" ? [e.target, e.other] : e.kind === "stroke" && !e.elements.length ? e.near : e.elements,
+      targets: e.kind === "move" || e.kind === "rename" ? [e.target] : e.kind === "swap" ? [e.target, e.other] : e.kind === "stroke" && !e.elements.length ? e.near : e.elements,
       box, ...(pageBox ? { pageBox } : {}),
       after: e.after.map(nOf).filter((n) => n > 0).sort((a, b) => a - b),
       ...(e.note.trim() ? { note: e.note.trim() } : {}),
     };
     if (e.kind === "move") { row.landing = e.landing; row.drop = rbox(e.drop); }
     if (e.kind === "swap") row.drop = rbox(e.drop);
+    if (e.kind === "rename") { row.from = e.from; row.to = e.to; }
     if (e.kind === "stroke") { row.shape = e.shape; row.points = e.points; if (area) row.in = nOf(area.id); }
     return row;
   });

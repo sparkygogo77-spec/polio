@@ -17,6 +17,10 @@ import { SAY_WHEN, type Colours } from "../manager";
 import { scrub } from "../privacy";
 import { BLOCKED_WORDS, useConnect } from "./connect";
 import { SAID_KEY, voidLines, type SaidLine, type VoidCoord, type VoidLook } from "./voidFeed";
+import { BoxChip } from "@/features/markup/Chip";
+import { rowWords } from "@/features/markup/edits";
+import { clearKept, loadKept, pressOf, refusedRename, removeKept, useKept, withoutRenames } from "@/features/markup/kept";
+import { openMarkup } from "@/features/markup/store";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 const INK = "#f6f1ff", DIM = "#9aa6b8";
@@ -27,9 +31,9 @@ const LIVE_BUILDER = "https://polio-two.vercel.app";
 
 type Reply = { ok: true } | { ok: false; says: string; status?: number };
 /** One press to the helper (shared with the quote composer, QUOTE). `status` is the helper's answer when it gave one. */
-export async function post(url: string, body: Record<string, unknown>, newer = false): Promise<Reply> {
+export async function post(url: string, body: Record<string, unknown>, newer = false, wait = 4000): Promise<Reply> {
   const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(), 4000);
+  const timer = setTimeout(() => stop.abort(), wait);
   try {
     const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: stop.signal });
     const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
@@ -117,8 +121,28 @@ export function MessageVoid({ coord, colour, priv, look = "pour", question = nul
   const [busy, setBusy] = React.useState(false);
   const [says, setSays] = React.useState("");
   const who = name || coord?.code || "the coordinator";
+  /* 💭 BUBBLE: Mark up's kept edits wait here as chips beside J's words; Send carries both in one press. */
+  React.useEffect(() => loadKept(), []);
+  const kept = useKept((s) => s.edits);
+  const keptPics = useKept((s) => s.pics);
+  const keptFailed = useKept((s) => s.failed);
+  const sendEdits = async (words: string) => {
+    if (!coord) return;
+    setBusy(true); setSays("");
+    const press = pressOf(kept, keptPics, words, coord.id, { w: window.innerWidth, h: window.innerHeight, page: window.location.pathname });
+    let r = await post(`${HELPER_ORIGIN}/lanes/press`, press, true, 20_000);
+    if (!r.ok && refusedRename(r.says)) r = await post(`${HELPER_ORIGIN}/lanes/press`, withoutRenames(press), true, 20_000);
+    setBusy(false);
+    if (!r.ok) { useKept.setState({ failed: r.says }); setSays(`${r.says} Your words and ${kept.length === 1 ? "edit are" : `${kept.length} edits are`} kept: press Send again.`); return; }
+    const row: SaidLine = { at: new Date().toISOString(), kind: "say", text: `${words ? `${words}\n` : ""}${kept.map((e, i) => `${i + 1}. ${rowWords(e)}`).join("\n")}`, to: coord.id };
+    const next = [...readSaid(), row].slice(-60);
+    keepSaid(next); setSaid(next); setText(""); clearKept();
+    stuck.current = true;
+    setSays(SAY_WHEN);
+  };
   const send = async (kind: "say" | "note" | "new-chat" | "answer") => {
     const words = text.trim();
+    if (kind === "say" && kept.length && !busy && coord) return sendEdits(words);
     if (busy || !words || !coord) return;
     if (kind === "answer" && !question) return;
     setBusy(true); setSays("");
@@ -134,7 +158,7 @@ export function MessageVoid({ coord, colour, priv, look = "pour", question = nul
     setSays(kind === "answer" ? "Answered. The coordinator reads it on its next turn." : SAY_WHEN);
   };
   const key = (kind: "say" | "note" | "new-chat" | "answer", words: string, primary = false) => {
-    const off = busy || !text.trim() || !coord;
+    const off = busy || !coord || (!text.trim() && !(kind === "say" && kept.length));
     return (
       <button key={kind} type="button" data-void-send={kind} disabled={off} onClick={() => void send(kind)}
         className={primary ? moltenKeyClass(colour.block) : undefined}
@@ -175,6 +199,13 @@ export function MessageVoid({ coord, colour, priv, look = "pour", question = nul
       {question ? <p data-void-question={question.id} style={{ position: "relative", zIndex: 1, margin: 0, padding: "4px 14px", fontSize: 11, color: "#ffd0d0" }}>Open question · {question.question}</p> : null}
       <form data-void-input="" onSubmit={(e) => { e.preventDefault(); void send(question ? "answer" : "say"); }}
         style={{ position: "relative", zIndex: 1, flex: "0 0 auto", display: "flex", flexDirection: "column", gap: 6, padding: "8px 10px 9px", borderTop: `1px solid ${colour.outer}55`, background: "#000" }}>
+        {/* 💭 BUBBLE: Mark up's edits waiting to go, one small chip each (click one to open Mark up, × to drop it). */}
+        {kept.length ? (
+          <span data-void-chips={kept.length} data-void-chips-failed={keptFailed ? "" : undefined} style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", gap: 7, padding: "4px 0 0 20px" }}>
+            {kept.map((e, i) => <BoxChip key={e.id} n={i + 1} edit={e} picture={keptPics[e.id]?.chip} words={rowWords(e)} onRemove={() => removeKept(e.id)} onOpen={openMarkup} />)}
+            <span style={{ fontSize: 10.5, color: keptFailed ? "#ffc9c9" : DIM, alignSelf: "center" }}>{keptFailed ? "not sent yet: kept" : `${kept.length === 1 ? "edit goes" : "edits go"} with your words`}</span>
+          </span>
+        ) : null}
         <span style={{ display: "flex", alignItems: "flex-start", gap: 6 }}>
           <span aria-hidden style={{ color: colour.inner, fontSize: 14, lineHeight: "28px", textShadow: `0 0 6px ${colour.outer}` }}>›</span>
           <textarea data-void-text-input="" aria-label={question ? `Answer, or say something to ${who}` : `Say something to ${who}`}
@@ -185,7 +216,8 @@ export function MessageVoid({ coord, colour, priv, look = "pour", question = nul
             style={{ flex: "1 1 auto", minWidth: 0, boxSizing: "border-box", minHeight: 44, maxHeight: 140, resize: "none", padding: "5px 8px", borderRadius: 7, border: `1px solid ${colour.outer}66`, background: "#000", color: "#fff", font: `12.5px ${mono}`, outlineColor: colour.inner, outlineOffset: -1 }} />
         </span>
         <span style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
-          {question ? key("answer", "Answer", true) : key("say", `Send to ${coord?.code || "coordinator"}`, true)}
+          {question ? key("answer", "Answer", true) : null}
+          {!question || kept.length ? key("say", `${kept.length && keptFailed ? "Send again" : "Send"} to ${coord?.code || "coordinator"}${kept.length ? ` · ${kept.length}` : ""}`, !question) : null}
           {key("note", "Note")}
           {key("new-chat", "New chat")}
         </span>
