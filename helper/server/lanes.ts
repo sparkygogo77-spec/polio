@@ -75,7 +75,7 @@ export function publicHistory(raw: unknown): { at: unknown; text: unknown }[] {
 export const STEP_KEYS = ["steps", "budget", "contextTokens", "contextPct"] as const;
 const plainNumber = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
 /** What a chat shows the Builder. Since piece G its note and latest line too; since VOID (15 Nov) its log, each line as its time, words and kind only; anything else on it (a pid) stays here. */
-const CHAT_KEYS = ["id", "name", "lane", "code", "emoji", "state", "sentAt", "lastSeen", "helper", "note", "last", "kind", "runBy", "turns", "model", "effort", "hidden", "archived", "archivedAt", "report", "messages", "area", "log", ...STEP_KEYS];
+const CHAT_KEYS = ["id", "name", "lane", "code", "emoji", "state", "sentAt", "lastSeen", "helper", "note", "last", "kind", "runBy", "turns", "model", "effort", "hidden", "archived", "archivedAt", "report", "messages", "area", "log", "naming", "badge", "namedAt", ...STEP_KEYS];
 /** A chat's log (ECHO writes one short line per step): each line as its time, words and kind, nothing else. */
 export function logLines(raw: unknown): { at: unknown; text: unknown; kind: unknown }[] {
   if (!Array.isArray(raw)) return [];
@@ -252,7 +252,7 @@ export function archiveLanes(file: string, body: unknown, now = new Date()): Arc
  * check ticked; and, from the manager's terminal (BAM, J 2026-11-11: "a terminal … is how you chat"), words: said
  * to the coordinator, a note on a question or a chat, or the brief of a new chat.
  */
-export const PRESS_KINDS = ["model", "choose", "check", "say", "note", "new-chat", "delete", "end", "continue", "new-coordinator", "merge", ...MARKUP_KINDS, MODEL_KIND] as const;
+export const PRESS_KINDS = ["model", "choose", "check", "say", "note", "new-chat", "delete", "end", "continue", "new-coordinator", "merge", "name", ...MARKUP_KINDS, MODEL_KIND] as const;
 /**
  * BAM (J, 2026-11-11: "I should be able to delete questions and end the orbs from the builder"): `delete` a question or
  * a picture round (the coordinator closes it in lanes.json with a backup), `end` a chat (the coordinator stops or
@@ -303,6 +303,12 @@ export function pressLanes(file: string, body: unknown, now = new Date()): Press
     if (!COORD_MODES.includes(b.mode as string)) return { ok: false, status: 400, error: "a new coordinator is fresh or carry" };
     if (!PRESS_MODELS.includes(b.model as string) || !PRESS_EFFORTS.includes(b.effort as string)) return { ok: false, status: 400, error: "a new coordinator names one of the four models and an effort" };
     row.mode = b.mode; row.model = b.model; row.effort = b.effort;
+  }
+  /* 🏷️ NAMETAG: a name J picked on the naming card, for a chat (its id) or for the chat a press asked for ("press:<at>"). */
+  if (kind === "name") {
+    const n = readName(b);
+    if (!n.ok) return n;
+    Object.assign(row, n.name);
   }
   /* ✍️ MARKUP: what J drew, each stroke with the elements it touched; its pictures are written beside, the words go in the row. */
   if (kind === "markup" || kind === "snapshot") {
@@ -377,4 +383,66 @@ export function costFor(pc: unknown): { at: number; memTotal: number; owners: Co
   }
   for (const o of owners.values()) o.kinds.sort((a, b) => b.memBytes - a.memBytes);
   return { at: num(p.at), memTotal: num(p.memory?.totalBytes), owners: [...owners.values()] };
+}
+
+/* ------------------------------------------------------------------ 🏷️ NAMETAG: the naming card (J, 17 Nov 2026) */
+/** A badge J made in the emoji library: the emoji on a ring or a tile in one colour. */
+export type NameBadge = { shape: "ring" | "tile"; colour: string };
+export type ChatName = { code: string; emoji: string; badge?: NameBadge };
+/** One code word: letters and digits, 2 to 16, kept upper case as every chat's code is. */
+export const codeOf = (v: unknown): string | null => {
+  if (typeof v !== "string") return null;
+  const c = v.normalize("NFKC").replace(/[^\p{L}\p{N}]+/gu, "").toUpperCase();
+  return c.length >= 2 && c.length <= 16 ? c : null;
+};
+/** One emoji (a short run of pictographs, joiners and selectors), never words. */
+export const emojiOf = (v: unknown): string | null => {
+  if (typeof v !== "string") return null;
+  const e = v.trim();
+  if (!e || e.length > 16 || !/\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(e)) return null;
+  return /[\p{L}\p{N}\s]/u.test(e.replace(/[\u{1F1E6}-\u{1F1FF}\u{FE0F}\u{200D}\u{20E3}#*0-9]/gu, "")) ? null : e;
+};
+function readName(b: Record<string, unknown>): { ok: true; name: ChatName } | { ok: false; status: number; error: string } {
+  const code = codeOf(b.code), emoji = emojiOf(b.emoji);
+  if (!code || !emoji) return { ok: false, status: 400, error: "a name is {code, emoji}: one code word of 2 to 16 letters or digits, and one emoji" };
+  const name: ChatName = { code, emoji };
+  const g = b.badge as { shape?: unknown; colour?: unknown } | undefined;
+  if (g && typeof g === "object") {
+    if ((g.shape !== "ring" && g.shape !== "tile") || typeof g.colour !== "string" || !/^#[0-9a-f]{6}$/i.test(g.colour)) return { ok: false, status: 400, error: "a badge is {shape: ring or tile, colour: #rrggbb}" };
+    name.badge = { shape: g.shape, colour: g.colour.toLowerCase() };
+  }
+  return { ok: true, name };
+}
+
+export type NameResult = { ok: true; id: string; code: string; emoji: string; namedAt: string } | { ok: false; status: number; error: string };
+/**
+ * J picked a name on the naming card for a chat that is already running:
+ * `{id, code, emoji, badge?}` sets that chat's `code`, `emoji`, `badge` and
+ * `namedAt` in lanes.json at once (the console and the Builder show it on
+ * their next read), and saves a `name` press beside it so the coordinator
+ * also retitles the chat's session, which only it can do. The chat is never
+ * paused or told to wait.
+ */
+export function nameLanes(file: string, body: unknown, now = new Date()): NameResult {
+  const b = (body ?? {}) as Record<string, unknown>;
+  if (typeof b.id !== "string" || !b.id || b.id.length > 120) return { ok: false, status: 400, error: "it is {id, code, emoji}: a chat's id and its new name" };
+  const n = readName(b);
+  if (!n.ok) return n;
+  let text: string;
+  try { text = readFileSync(file, "utf8"); } catch { return { ok: false, status: 404, error: "there is no lanes.json on this PC" }; }
+  let feed: { coordinators?: unknown };
+  try { feed = JSON.parse(text); } catch { return { ok: false, status: 409, error: "lanes.json is being written just now: press again" }; }
+  const chats = (Array.isArray(feed?.coordinators) ? (feed.coordinators as { chats?: unknown }[]) : []).flatMap((c) => (c && Array.isArray(c.chats) ? (c.chats as Record<string, unknown>[]) : []));
+  const x = chats.find((c) => c && typeof c === "object" && c.id === b.id);
+  if (!x) return { ok: false, status: 404, error: "no chat with that id" };
+  const at = now.toISOString();
+  x.code = n.name.code; x.emoji = n.name.emoji;
+  if (n.name.badge) x.badge = n.name.badge; else delete x.badge;
+  x.namedAt = at;
+  if (x.naming && typeof x.naming === "object") (x.naming as Record<string, unknown>).chosen = { code: n.name.code, emoji: n.name.emoji };
+  const bad = swapIn(file, text, feed);
+  if (bad) return bad;
+  const p = pressLanes(join(dirname(file), "console-presses.json"), { kind: "name", target: b.id, ...n.name }, now);
+  if (!p.ok) return p;
+  return { ok: true, id: b.id, code: n.name.code, emoji: n.name.emoji, namedAt: at };
 }

@@ -20,7 +20,10 @@
  *                                    /lanes/press, one row appended to
  *                                    console-presses.json for the
  *                                    coordinator (a model asked for, a
- *                                    picture chosen, a check ticked); and
+ *                                    picture chosen, a check ticked);
+ *                                    POST /lanes/name, a chat renamed on
+ *                                    the naming card (its code and emoji
+ *                                    in lanes.json, plus a name press); and
  *                                    GET /lanes/pc, what each chat costs
  *                                    the PC as sums and kinds, never a
  *                                    pid, a path or a command line (CORS
@@ -64,7 +67,7 @@ import { fileURLToPath } from "node:url";
 import { problems, type Message, type Plan } from "../contract.ts";
 import type { ControlResult } from "../agents/runner.ts";
 import { describeCall, type BridgeLog } from "./bridgeLog.ts";
-import { answerLanes, archiveLanes, askLanes, costFor, lanesFileAt, lanesFileHeaders, pressLanes, readLanes, type LanesFiles } from "./lanes.ts";
+import { answerLanes, archiveLanes, askLanes, costFor, lanesFileAt, lanesFileHeaders, nameLanes, pressLanes, readLanes, type LanesFiles } from "./lanes.ts";
 import { MARKUP_MAX_BODY } from "./markup.ts";
 import type { Pairing } from "./pairing.ts";
 import type { SiteTickets } from "./tickets.ts";
@@ -183,7 +186,7 @@ export async function startHelperServer(opts: {
         res.writeHead(204, { ...cors, "access-control-allow-methods": "GET", "access-control-max-age": "600" });
         return res.end();
       }
-      const WRITES = ["/lanes/answer", "/lanes/ask", "/lanes/archive", "/lanes/press"];
+      const WRITES = ["/lanes/answer", "/lanes/ask", "/lanes/archive", "/lanes/press", "/lanes/name"];
       if (WRITES.includes(path) && method === "OPTIONS") {
         res.writeHead(204, { ...cors, "access-control-allow-methods": "POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" });
         return res.end();
@@ -194,6 +197,7 @@ export async function startHelperServer(opts: {
         try { b = await body(req, path === "/lanes/press" ? MARKUP_MAX_BODY : MAX_BODY); } catch (e) { return send(res, 400, { ok: false, error: String((e as Error).message) }, cors); }
         const r = path === "/lanes/ask" ? askLanes(opts.lanes.file, b)
           : path === "/lanes/archive" ? archiveLanes(opts.lanes.file, b)
+          : path === "/lanes/name" ? nameLanes(opts.lanes.file, b)
           : path === "/lanes/press" ? pressLanes(join(dirname(opts.lanes.file), "console-presses.json"), b)
           : answerLanes(opts.lanes.file, b);
         return send(res, r.ok ? 200 : r.status, r, cors);

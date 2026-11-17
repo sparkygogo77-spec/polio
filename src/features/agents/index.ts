@@ -3,6 +3,7 @@ import { defineFeature, type MenuEntry } from "@/core/types";
 import { useStudio } from "@/features/studio/board/store";
 import { AgentsHost, ACTION_ICONS } from "./AgentsLeft";
 import { ACTION_WORDS, PART_ACTIONS } from "./context";
+import { NamingLayer } from "./naming/NamingLayer";
 import { openDock } from "./store";
 
 const onSiteRoutes = ["/builder", "/builder/*", "/studio", "/studio/*"];
@@ -27,6 +28,8 @@ export const agents = defineFeature({
     /* LEFTDOCK (J, 2026-11-15): no Agents button and no question ball in the top bar; the green key on the board's tool
        row is the Agents button (`AgentsLeft.tsx#AgentsKey`). This draws nothing: the whole-screen manager and the chooser. */
     { id: "agents.host", order: 98.7, component: AgentsHost, routes: onSiteRoutes },
+    /* 🏷️ NAMETAG (J, 17 Nov 2026): the naming card every new chat opens with, at the bottom right; draws nothing until one is open. */
+    { id: "agents.naming", order: 98.8, component: NamingLayer, routes: onSiteRoutes },
   ],
   contextMenus: [
     /* A part in Live: its right-click is the list menu, not the wheel. On the board the wheel's tray has it (RadialMenu.tsx). */
