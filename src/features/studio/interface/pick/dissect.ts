@@ -101,6 +101,8 @@ export function biggerPart(el: Element, idx: HookIndex): Element | null {
 }
 
 export interface Dissected {
+  /** This pick, once: a second landing of the same pick is refused (`place`). */
+  id?: string;
   name: string;
   w: number;
   h: number;
@@ -143,7 +145,7 @@ export function dissect(el: Element, idx: HookIndex): Dissected {
   }
   /* A part with no named parts inside still comes apart: its visible children, each tied to the code around them. */
   if (!sections.length) for (const c of el.children) if (visible(c) && sections.length < MAX_PARTS) take(c);
-  return { name: nameOf(el, idx.noise), w, h, code: codeOf(el, idx), sections };
+  return { id: `pick${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, name: nameOf(el, idx.noise), w, h, code: codeOf(el, idx), sections };
 }
 
 /* ---- onto the board ---- */
@@ -172,6 +174,7 @@ export function pickParts(pick: Dissected, pic: Picture | null): Part[] {
   /* Where each part started, against its picture: what J moves on the board can be read back as "what moved where" (`movesText`). */
   const key = `pk${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   shot.hooks["data-pick-key"] = key;
+  if (pick.id) shot.hooks["data-pick-id"] = pick.id;
   for (const p of secs) {
     if (!p.hooks?.["data-code"]) p.prompt = "No known code file: nothing on it or around it carries a hook the code index knows.";
     p.hooks = { ...(p.hooks ?? {}), "data-in": key, "data-was": `${p.x - shot.x},${p.y - shot.y},${p.w},${p.h}`, "data-name": p.label };
@@ -207,7 +210,17 @@ export function movesText(nodes: readonly StudioNode[]): string {
   return lines.length ? ["Make the real interface match the board. Picked parts changed on the board (sizes are as laid on the board):", ...lines].join("\n") : "";
 }
 
+/** Whether this pick is on the open document already. */
+const landed = (pick: Dissected) => !!pick.id && (useStudio.getState().nodes as readonly Part[]).some((n) => n.hooks?.["data-pick-id"] === pick.id);
+
+/**
+ * One pick lands one copy (🪞 TWIN, J 18 Nov: one pick of the flag key came in twice). A pick can reach the
+ * board by two roads (straight away, or waiting in storage for its build to open, from the take itself and
+ * from the top bar's landing on a build switch or a page load), so the landing itself refuses a pick that is
+ * already there.
+ */
 function place(pick: Dissected, pic: Picture | null): string[] {
+  if (landed(pick)) return [];
   return useStudio.getState().placeNodes(pickParts(pick, pic));
 }
 
@@ -240,13 +253,24 @@ export function landPending(): string[] {
  * build's board, or the one picks went to last, or a new one.
  * Answers the ids laid, or none when it waits for a page change.
  */
-export async function takePart(el: Element): Promise<{ ids: string[]; name: string; build: string; sections: number }> {
+let taking: Promise<{ ids: string[]; name: string; build: string; sections: number }> | null = null;
+
+export function takePart(el: Element): Promise<{ ids: string[]; name: string; build: string; sections: number }> {
+  /* One take at a time, whichever press or key started it. */
+  if (taking) return taking.then((r) => ({ ...r, ids: [] }));
+  taking = takeOnce(el).finally(() => { taking = null; });
+  return taking;
+}
+
+async function takeOnce(el: Element): Promise<{ ids: string[]; name: string; build: string; sections: number }> {
   const idx = await loadHooks();
   const pick = dissect(el, idx);
   let pic: Picture | null = null;
   try {
     const shot = await snapshot(el);
-    pic = await put(shot.blob, { alt: pick.name, name: pick.name });
+    /* The picture is the part itself, its own corners and glow drawn in: on the board with no frame or floor of its own (as a
+       cleared picture is drawn), so the copy looks as the part does, not as a framed photo of it (🪞 TWIN). */
+    pic = { ...(await put(shot.blob, { alt: pick.name, name: pick.name })), seeThrough: true };
   } catch { /* the parts still come, over an empty frame */ }
   const build = targetBuild();
   try { localStorage.setItem(BUILD_KEY, build); } catch { /* fine */ }
