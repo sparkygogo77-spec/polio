@@ -32,7 +32,7 @@
  */
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { AppWindow, Archive, Circle, Globe, Hexagon, MoreHorizontal, PanelLeft, SquareTerminal, Undo2, X } from "lucide-react";
+import { AppWindow, Archive, ChevronDown, ChevronUp, Circle, CornerDownLeft, Globe, Hexagon, MessageSquarePlus, PanelLeft, Plus, Reply, SquareTerminal, StickyNote, Undo2, X } from "lucide-react";
 import { cn } from "@/core/lib/cn";
 import { moltenClass, moltenKeyClass, moltenSeed, type MoltenKind } from "@/core/ui/molten";
 import { openMarkup, useMarkup } from "@/features/markup/store";
@@ -49,15 +49,15 @@ import {
   type ChatState, type Decision, type LaneChat, type LaneCoordinator, type LanesFeed, type MergeLine,
 } from "./lanes";
 import {
-  EFFORTS, KIND_WORD, MODELS, PANE_BLOCK, RING, asksOf, chipWords, columnCost, columnWidth, columnsOf, costOf, cpuWords, cubeOf, cutAt, hasPictures, memWords, modelOf, pillShare, shareLines,
+  EFFORTS, KIND_WORD, MODELS, PANE_BLOCK, RING, asksOf, columnCost, columnWidth, columnsOf, costOf, cpuWords, cubeOf, cutAt, hasPictures, memWords, modelOf, pillShare, shareLines,
   slidesOf, stepSlide, unowned, upWords,
-  SAY_WHEN, LEGEND, areaColour, areaOf, areasIn, coordLabel, currentOf, endWords, labelOf, labelParts, layoutOf, newestFirst, nucleusChats, paneCount, questionGroups, ringSlots, withoutDeleted,
+  SAY_WHEN, LEGEND, areasIn, coordLabel, currentOf, endWords, labelOf, labelParts, layoutOf, newestFirst, nucleusChats, paneCount, questionGroups, ringSlots, withoutDeleted,
   type Column, type CostKind, type OwnerCost, type PcCost, type QuestionGroups, type SayKind, type Slide,
 } from "./manager";
 import { stepsOf } from "./manager";
 import { openNaming } from "./naming/store";
 import { MessageVoid, Parts, ProductsPage, emptyWords, keepUnit, readUnit, stepParts, useConnect, withWholeLines, type ContextUnit, type VoidLook } from "./panel";
-import { AgeMark, PANE_POLISH_CSS, PcBar, PicturePeek, SolidCube, readPcBarLook, usageOf, type PcBarLook, type PeekPictures } from "./panel/PanePolish";
+import { AgeMark, BuildIcons, HEAD_FONT, IconKey, PANE_POLISH_CSS, PcBar, longChip, shortChip, PicturePeek, SolidCube, readPcBarLook, usageOf, type PcBarLook, type PeekPictures } from "./panel/PanePolish";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 const INK = "#f6f1ff", SOFT = "#d9d0ee", DIM = "#a9b6c8";
@@ -280,8 +280,10 @@ function Emoji({ e, size }: { e: string; size: number }) {
   return <span data-manager-emoji="" aria-hidden className="inline-flex shrink-0 items-center justify-center" style={{ fontSize: size + 2, lineHeight: 1, padding: "2px 3px", borderRadius: 6, background: "rgba(255,255,255,.86)", boxShadow: "0 0 0 1px rgba(0,0,0,.3)", textShadow: "none", verticalAlign: "middle" }}>{e}</span>;
 }
 /** "🎛️ STAGE · Console stage", the emoji on its chip. */
-function NameLabel({ x, size }: { x: LaneChat; size: number }) {
+function NameLabel({ x, size, href }: { x: LaneChat; size: number; href?: string | null }) {
   const p = labelParts(x);
+  /* 💠 POLISH2 (16:42, mark 8): the chat's own icon opens it in the desktop app; there is no separate "Open" link. */
+  if (href) return <><a data-manager-open-chat="" href={href} title="Open this chat in the desktop app" aria-label={`Open ${x.name} in the desktop app`} onClick={(e) => e.stopPropagation()} style={{ textDecoration: "none", cursor: "pointer" }}><Emoji e={p.emoji || (x.emoji ?? "").trim() || "💬"} size={size} /></a>{" "}{p.words}</>;
   return <>{p.emoji ? <><Emoji e={p.emoji} size={size} />{" "}</> : null}{p.words}</>;
 }
 /**
@@ -309,9 +311,10 @@ function ModelChip({ chat, asked, priv, onAsk }: { chat: LaneChat; asked: { mode
   const pick = (on: boolean): React.CSSProperties => ({ padding: "1px 7px", borderRadius: 999, fontSize: 10.5, fontWeight: 700, textShadow: "none", color: on ? "#04121c" : INK, background: on ? "#9fe3ff" : "rgba(255,255,255,.12)", border: "1px solid rgba(255,255,255,.3)" });
   return (
     <span data-manager-chip={chat.id} data-open={open ? "1" : "0"} style={{ display: "contents" }} onClick={(e) => e.stopPropagation()}>
-      <button type="button" data-manager-chip-open="" aria-expanded={open} title="What this chat runs on. Press to ask for another model." onClick={() => setOpen((o) => !o)}
-        className="inline-flex min-w-0 max-w-full items-center text-left" style={{ minHeight: 18, padding: "1px 7px", borderRadius: 9, fontSize: 10.5, lineHeight: "14px", fontWeight: 700, color: INK, background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.35)", textShadow: "none", whiteSpace: "normal", overflowWrap: "anywhere" }}>
-        ▸ {chipWords(now, asked, priv && !open)}
+      <button type="button" data-manager-chip-open="" aria-expanded={open} title={longChip(now, asked)} data-manager-chip-words={shortChip(now, asked)} onClick={() => setOpen((o) => !o)}
+        className="inline-flex min-w-0 max-w-full items-center text-left" style={{ minHeight: 18, padding: "1px 7px", borderRadius: 9, fontSize: 10.5, lineHeight: "14px", fontWeight: 800, letterSpacing: ".02em", color: INK, background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.35)", textShadow: "none", whiteSpace: "nowrap" }}>
+        {/* 💠 POLISH2 (16:42, mark 7): the short name, "O5.5M"; the whole words on hover. A short code names nobody, so Private leaves it. */}
+        {shortChip(now, asked)}
       </button>
       {open ? (
         <span data-manager-chip-choices="" className="flex w-full flex-col gap-1" style={{ flexBasis: "100%", order: 9, background: "rgba(0,0,0,.5)", borderRadius: 8, padding: 6 }}>
@@ -348,7 +351,6 @@ type PaneProps = {
  * fill its state's design block.
  */
 function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pinned, peek, asked, qOpen = null, nudge = 0, width = 300, onFlip, onPoint, onAsk, onCube, onArchive, onModel, onFold, onAnswered, onSay, onSlides, onDelete, onEnd, pcKnown = false, words = true, onPress, barLook = "a", pics = null, onPeek }: PaneProps) {
-  const [asMenu, setAsMenu] = React.useState(false);
   const [past, setPast] = React.useState(false);
   const [shares, setShares] = React.useState<CostKind | "all" | null>(null);
   /* 💠 POLISH2 (mark 13): pressed open, the pane's terminal runs down to the foot of the column's bottom chat pane. */
@@ -406,7 +408,7 @@ function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pi
         onMouseEnter={() => peekAt(true)} onMouseLeave={() => peekAt(false)} onFocus={() => peekAt(true)} onBlur={() => peekAt(false)}
         className="flex cursor-pointer items-stretch gap-x-2">
         <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1" style={{ minHeight: 20 }}>
-          <b data-manager-name="" className="min-w-0" style={{ fontSize: 14, color: "#fff", overflowWrap: "anywhere" }}><NameLabel x={chat} size={14} /></b>
+          <b data-manager-name="" className="min-w-0" style={{ fontSize: 14, color: "#fff", overflowWrap: "anywhere" }}><NameLabel x={chat} size={14} href={link} /></b>
           {/* 💠 POLISH2 (marks 1, 2, 4, 6, 12): no state dot (the pane's colour says it), no area tag, no turns count. The
               long bar says what the chat uses on the PC, and the dot inside it whether the chat is using usage now. */}
           <PcBar chat={chat} cost={cost} heaviest={heaviest} pcKnown={pcKnown} priv={priv} look={barLook} last={cutAt(scrub(priv, chat.history[chat.history.length - 1]?.text || chat.last || ""), 60).words} onOver={(on) => setShares(on ? "all" : null)} />
@@ -467,7 +469,6 @@ function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pi
               className="inline-flex shrink-0 items-center justify-center rounded" style={{ width: 18, height: 18, color: INK, background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.3)" }}>
               <Archive style={{ width: 11, height: 11 }} />
             </button>
-            {link ? <a data-manager-open-chat="" href={link} title="Open this chat in the desktop app" className="shrink-0 underline" style={{ fontSize: 10.5, color: "#9fe3ff" }}>Open</a> : null}
             {/* Mark 43: End this chat: its orb leaves the ring at once; the coordinator stops or retires it. */}
             {onEnd ? <button type="button" data-manager-end={chat.id} title="End this chat: it leaves the ring at once (to the archive, not erased); the coordinator stops or retires it" onClick={(e) => { e.stopPropagation(); onEnd(); }}
               className="shrink-0 rounded font-bold" style={{ height: 18, padding: "0 6px", fontSize: 10.5, color: "#ffd0d0", background: "rgba(0,0,0,.35)", border: "1px solid rgba(255,140,140,.55)" }}>End</button> : null}
@@ -478,27 +479,21 @@ function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pi
               {earlier.map((h, i) => <li key={i} style={{ overflowWrap: "anywhere" }}><span style={{ color: DIM }}>{whenOf(h.at)}</span> {scrub(priv, h.text)}</li>)}
             </ol>
           ) : null}
-          {/* Mark 27: the terminal line: plain black, no placeholder words, no name, one small send mark at the far right. */}
-          <form data-manager-bar="" className="flex items-center" style={{ background: "#000", borderRadius: 4, padding: "0 2px 0 6px", textShadow: "none" }} onClick={(e) => { e.stopPropagation(); setPast(true); }} onSubmit={(e) => { e.preventDefault(); void say(); }}>
+          {/* Mark 27, then 💠 POLISH2 (16:42, marks 9 and 11): the terminal line, slimmer, one black pill with no box inside
+              a box; Note, New chat and Answer are one picture button each, named on hover, beside the send mark. */}
+          <form data-manager-bar="" className="flex items-center" style={{ height: 20, background: "#000", borderRadius: 10, padding: "0 3px 0 9px", gap: 1, textShadow: "none" }} onClick={(e) => { e.stopPropagation(); setPast(true); }} onSubmit={(e) => { e.preventDefault(); void say(); }}>
             <span aria-hidden style={{ color: DIM, fontSize: 11.5, fontFamily: mono }}>›</span>
             <input data-manager-say="" aria-label={`Say something to ${chat.name}`} value={text} onChange={(e) => setText(e.target.value)} onFocus={() => setPast(true)}
               onKeyDown={(e) => e.stopPropagation()} onKeyUp={(e) => e.stopPropagation()}
-              className="min-w-0 flex-1" style={{ boxSizing: "border-box", height: 22, padding: "0 6px", border: 0, outlineOffset: -1, background: "transparent", color: "#fff", font: `11.5px ${mono}` }} />
-            {/* Mark 40: the console's other ways to send the line, under ⋯: Note, New chat, Answer (the open question). */}
-            <button type="button" data-manager-say-more="" aria-expanded={asMenu} aria-label="Other ways to send" onClick={(e) => { e.stopPropagation(); setAsMenu((o) => !o); }} className="inline-flex shrink-0 items-center justify-center" style={{ width: 18, height: 20, fontSize: 12, color: "#9fe3ff", background: "transparent", border: 0 }}><MoreHorizontal style={{ width: 14, height: 14 }} /></button>
-            <button type="submit" data-manager-say-send="" aria-label={`Send to ${chat.name}`} title="Send: saved for this chat, read on its next turn" disabled={!text.trim()}
-              className="inline-flex shrink-0 items-center justify-center" style={{ width: 20, height: 20, fontSize: 11, color: text.trim() ? "#9fe3ff" : "#5b6472", background: "transparent", border: 0 }}>➤</button>
+              className="min-w-0 flex-1" style={{ boxSizing: "border-box", height: 18, padding: "0 6px", border: 0, background: "transparent", color: "#fff", font: `11.5px ${mono}` }} />
+            <IconKey data-manager-say-as="note" label="Save as a note" on={!!text.trim() && !!onPress} disabled={!text.trim() || !onPress}
+              onClick={() => void onPress?.("note", text.trim()).then((r) => { setSaid(r || SAY_WHEN); if (!r) setText(""); })}><StickyNote style={{ width: 12, height: 12 }} /></IconKey>
+            <IconKey data-manager-say-as="new-chat" label="Start a new chat with it" on={!!text.trim() && !!onPress} disabled={!text.trim() || !onPress}
+              onClick={() => void onPress?.("new-chat", text.trim()).then((r) => { setSaid(r || SAY_WHEN); if (!r) setText(""); })}><MessageSquarePlus style={{ width: 12, height: 12 }} /></IconKey>
+            {q ? <IconKey data-manager-say-as="answer" label="Answer the open question with it" on={!!text.trim()} disabled={!text.trim()}
+              onClick={() => void post(ANSWER_URL, { id: q.id, answer: text.trim() }).then((r) => { if (!r.ok) { setSaid(r.says); return; } setSaid("Answered. The coordinator reads it on its next turn."); setText(""); onAnswered?.(q); })}><Reply style={{ width: 12, height: 12 }} /></IconKey> : null}
+            <IconKey type="submit" data-manager-say-send="" label="Send: saved for this chat, read on its next turn" on={!!text.trim()} disabled={!text.trim()}><CornerDownLeft style={{ width: 12, height: 12 }} /></IconKey>
           </form>
-          {asMenu ? (
-            <span data-manager-say-menu="" className="flex flex-wrap gap-1" onClick={(e) => e.stopPropagation()}>
-              {([["note", "Save as a note"], ["new-chat", "Start a new chat with it"]] as const).map(([k, w]) => (
-                <button key={k} type="button" data-manager-say-as={k} disabled={!text.trim() || !onPress} className="rounded font-bold" style={{ height: 20, padding: "0 7px", fontSize: 10.5, color: INK, background: "rgba(255,255,255,.12)", border: "1px solid rgba(255,255,255,.3)", opacity: text.trim() ? 1 : 0.5 }}
-                  onClick={() => void onPress?.(k, text.trim()).then((r) => { setSaid(r || SAY_WHEN); if (!r) { setText(""); setAsMenu(false); } })}>{w}</button>
-              ))}
-              {q ? <button type="button" data-manager-say-as="answer" disabled={!text.trim()} className="rounded font-bold" style={{ height: 20, padding: "0 7px", fontSize: 10.5, color: "#04121c", background: "#9fe3ff", opacity: text.trim() ? 1 : 0.5 }}
-                onClick={() => void post(ANSWER_URL, { id: q.id, answer: text.trim() }).then((r) => { if (!r.ok) { setSaid(r.says); return; } setSaid("Answered. The coordinator reads it on its next turn."); setText(""); setAsMenu(false); onAnswered?.(q); })}>Answer the open question</button> : null}
-            </span>
-          ) : null}
           {said ? <div data-manager-said="" role="status" style={{ fontSize: 10.5, color: DIM }}>{said}</div> : null}
         </>
       ) : null}
@@ -917,6 +912,7 @@ export function AgentsManager({ docked, look = "pour" }: { docked?: string; look
   /* 🪐 SKY round 2 (J, 18 Nov, 7:00 pm): every chat always shows; the terminal is one line at the panel's foot that opens
      upward over the chats, its darkness spreading over the green, and shuts the same way (the line again, or Esc). */
   const [termOpen, setTermOpen] = React.useState(false);
+  const [newCoord, setNewCoord] = React.useState(false);
   /* Item 9: the board-place stage grown over nearly the whole nebula. */
   const [stageWide, setStageWide] = React.useState(false);
   /* Line 10: what each coordinator made, a page of its own in place of the Age foot. */
@@ -957,7 +953,6 @@ export function AgentsManager({ docked, look = "pour" }: { docked?: string; look
   const [nudges, setNudges] = React.useState<Record<string, number>>({});
   const [focusQ, setFocusQ] = React.useState<string | null>(null);
   /* Mark 25: the area each column shows ("" for all). */
-  const [areaPick, setAreaPick] = React.useState<Record<string, string>>({});
   /* Mark 42: what J deleted here, gone from view until the feed drops it too. */
   const [deleted, setDeleted] = React.useState<Record<string, boolean>>(() => kept(DELETED_KEY, {}));
   /* Mark 44: the chat waiting for a second press before it is ended. */
@@ -1041,7 +1036,6 @@ export function AgentsManager({ docked, look = "pour" }: { docked?: string; look
       setOpened(null);
       setInPane((m) => ({ ...m, [x.id]: id }));
       setFlipped((f) => (f[x.id] === false ? { ...f, [x.id]: true } : f));
-      setAreaPick((a) => (a[col.id] && a[col.id] !== areaOf(x) ? { ...a, [col.id]: "" } : a));
       setNudges((n) => ({ ...n, [x.id]: (n[x.id] ?? 0) + 1 }));
       return;
     }
@@ -1201,7 +1195,6 @@ export function AgentsManager({ docked, look = "pour" }: { docked?: string; look
           const groups = feed ? questionGroups(feed, col.questions, seenIds, now) : null;
           const qList = q && page?.kind === "question" ? page.list.map((id) => col.questions.find((d) => d.id === id)).filter((d): d is Decision => !!d) : [];
           const areas = areasIn(col.panes);
-          const pickArea = areas.some((a) => a.area === areaPick[col.id]) ? areaPick[col.id]! : "";
           const wideCol = opened?.kind === "cube" ? opened.col : null;
           if (wideCol && wideCol !== col.id) return null;
           if (isDocked && col.id !== dockedId) return null;
@@ -1219,7 +1212,9 @@ export function AgentsManager({ docked, look = "pour" }: { docked?: string; look
                   {/* As drawn: the C-number big at the left, the turn number at the right of the first line. */}
                   <div className="flex items-start gap-x-2">
                     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1">
-                    <b data-manager-cnumber="" style={{ fontSize: 30, lineHeight: "30px", fontWeight: 900, color: cc.inner, letterSpacing: "-0.02em" }}>{col.label}</b>
+                    <b data-manager-cnumber="" style={{ fontFamily: HEAD_FONT, fontSize: 31, lineHeight: "30px", fontWeight: 700, color: cc.inner, letterSpacing: ".01em", fontVariantNumeric: "lining-nums" }}>{col.label}</b>
+                    {/* 💠 POLISH2 (16:42, mark 3): after it, a folder for each build its chats work on. */}
+                    <BuildIcons areas={areas} />
                     {/* Mark 24: as in the console, "C8 · 🧽 PIONEER". */}
                     {nameTwice ? null : (
                       <b data-manager-head-name="" data-manager-coord-label={coordLabel(col)} className="min-w-0" style={{ fontSize: 15, color: "#fff", overflowWrap: "anywhere" }}>
@@ -1298,18 +1293,8 @@ export function AgentsManager({ docked, look = "pour" }: { docked?: string; look
                     <>
                       {peek && feed ? <Pane key={`peek:${peek.id}`} peek chat={peek} asks={[]} cube={0} cost={costOf(pc, peek)} heaviest={heaviest} now={now} priv={priv} at={0} open shown pinned={pin === peek.id} asked={models[peek.id] ?? null}
                         onFlip={() => setPin(null)} onPoint={() => {}} onAsk={openQuestionHere} onCube={() => {}} onArchive={() => void archive(peek, true)} onModel={(m, e) => askModel(peek, m, e)} /> : null}
-                      {/* Mark 25: the column shows one area, or all of them. */}
-                      {areas.length >= 2 ? (
-                        <div data-manager-area-filter={pickArea || "all"} className="flex flex-wrap gap-1" style={{ fontSize: 10.5 }}>
-                          {[{ area: "", count: col.panes.length }, ...areas].map((a) => (
-                            <button key={a.area || "all"} type="button" data-manager-area-pick={a.area || "all"} aria-pressed={pickArea === a.area} onClick={() => setAreaPick((m) => ({ ...m, [col.id]: a.area }))}
-                              className="rounded-full font-bold" style={{ height: 20, padding: "0 8px", color: pickArea === a.area ? "#04121c" : INK, background: pickArea === a.area ? "#fff" : "rgba(0,0,0,.35)", border: `1px solid ${a.area ? areaColour({ area: a.area }) : "rgba(255,255,255,.4)"}` }}>
-                              {a.area || "All"} · {a.count}
-                            </button>
-                          ))}
-                        </div>
-                      ) : null}
-                      {col.panes.filter((x) => !pickArea || areaOf(x) === pickArea).map((x, i) => {
+                      {/* 💠 POLISH2 (16:42, marks 5 and 6): no area chips; every chat shows, and the head's folders say the builds. */}
+                      {col.panes.map((x, i) => {
                         /* Mark 20: a pane opens at its full size unless J folded it. */
                         const openNow = flipped[x.id] ?? true;
                         const asks = feed ? asksOf(feed, col, x) : [];
@@ -1348,13 +1333,24 @@ export function AgentsManager({ docked, look = "pour" }: { docked?: string; look
                 {isDocked ? (
                   <div data-panel-slot="void" data-terminal={termOpen ? "open" : "shut"} className="absolute inset-x-0 bottom-0 z-20 flex flex-col overflow-hidden"
                     style={{ height: termOpen ? "100%" : TERM_LINE_H, transition: "height .6s cubic-bezier(.2,.7,.2,1), background .6s ease", background: termOpen ? "linear-gradient(to bottom, rgba(0,0,0,.94), #000 60px)" : "rgba(0,0,0,.92)", backdropFilter: "blur(2px)", borderTop: `1px solid ${cc.inner}66` }}>
-                    <button type="button" data-terminal-line="" aria-expanded={termOpen} onClick={() => setTermOpen((o) => !o)} title={termOpen ? "Shut the terminal (Esc)" : "Open the terminal"}
-                      className="flex shrink-0 items-center gap-2 px-3 text-left" style={{ height: TERM_LINE_H, fontSize: 11.5, color: INK, fontFamily: mono }}>
-                      <SquareTerminal className="size-3.5 shrink-0" style={{ color: cc.inner }} />
-                      <b style={{ color: cc.inner }}>{termOpen ? "▾" : "▴"} Terminal</b>
-                      <span className="min-w-0 flex-1 truncate" style={{ color: SOFT }}>{termOpen ? "Esc shuts it" : scrub(priv, col.coord?.messages?.[col.coord.messages.length - 1]?.text ?? "")}</span>
-                    </button>
+                    {/* 💠 POLISH2 (16:42, mark 2): a blank line with a blinking cursor, no terminal picture and no word; its
+                        buttons at the right: New coordinator, and open or shut. */}
+                    <div data-terminal-row="" className="flex shrink-0 items-center" style={{ height: TERM_LINE_H }}>
+                      <button type="button" data-terminal-line="" aria-expanded={termOpen} aria-label={termOpen ? "Shut the terminal (Esc)" : "Open the terminal"} onClick={() => setTermOpen((o) => !o)} title={termOpen ? "Shut the terminal (Esc)" : "Open the terminal"}
+                        className="flex min-w-0 flex-1 items-center px-3 text-left" style={{ height: TERM_LINE_H, cursor: termOpen ? "pointer" : "text" }}>
+                        {termOpen ? null : <span data-terminal-caret="" aria-hidden className="inline-block" style={{ width: 7, height: 15, background: cc.inner }} />}
+                      </button>
+                      <span className="flex shrink-0 items-center pr-2" style={{ gap: 2 }}>
+                        <IconKey data-terminal-new-coord="" aria-expanded={newCoord} label="New coordinator" tint={cc.inner} onClick={() => setNewCoord((o) => !o)}><Plus style={{ width: 14, height: 14 }} /></IconKey>
+                        <IconKey data-terminal-toggle="" label={termOpen ? "Shut the terminal (Esc)" : "Open the terminal"} tint={cc.inner} onClick={() => setTermOpen((o) => !o)}>{termOpen ? <ChevronDown style={{ width: 14, height: 14 }} /> : <ChevronUp style={{ width: 14, height: 14 }} />}</IconKey>
+                      </span>
+                    </div>
                     {termOpen ? <MessageVoid coord={col.coord ? withWholeLines(col.coord, col.coord.whole ?? null) : null} feed={feed} colour={cc} priv={priv} look={look} question={openQ} name={coordLabel(col)} asked={col.coord ? models[col.coord.id] ?? null : null} onModel={col.coord ? (m, e) => askModel(col.coord!, m, e) : undefined} pictures={boxPictures} onPicture={(id) => { const at = slides.findIndex((sl) => sl.id === id); if (at >= 0) { markSeen(id); setSlideAt(at); } }} style={{ flex: 1, minHeight: 0 }} /> : null}
+                  </div>
+                ) : null}
+                {isDocked && newCoord ? (
+                  <div data-terminal-new-coord-box="" className="absolute z-30" style={{ left: 8, right: 8, bottom: TERM_LINE_H + 6, boxShadow: "0 8px 30px rgba(0,0,0,.7)", borderRadius: 12 }}>
+                    <NewCoordinator />
                   </div>
                 ) : null}
                 </div>
