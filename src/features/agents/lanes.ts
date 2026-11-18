@@ -89,7 +89,7 @@ export interface Check { id: string; lane: string; what: string; checked: boolea
 export interface Crop { x: number; y: number; w: number; h: number }
 export interface RoundOption { key: string; label: string; picture: string; crop?: Crop }
 /** `drawing`: J's drawing, shown once behind "Your drawing" (else the other half of a half `crop`). */
-export interface PictureRound { id: string; lane: string; title: string; options: RoundOption[]; pick: string; chosen: string; crop?: Crop; drawing?: string }
+export interface PictureRound { id: string; lane: string; title: string; options: RoundOption[]; pick: string; chosen: string; crop?: Crop; drawing?: string; /** 🎞️ STRIP: when it was put up, as the feed wrote it (newest first in the strip). */ at?: string }
 /** `decisions` is how many questions wait on J; `questions` are those questions, answered ones included. */
 /** BAM mark 40: one line of the merges list (`merges[]` in lanes.json): its number, title and state ("ready", "sent", "live", …). */
 export interface MergeLine { n: number; title: string; state: string; at: string; note: string; lane?: string }
@@ -165,7 +165,7 @@ export function readRounds(raw: unknown): PictureRound[] {
     /* The pick is the round's `pick`, or (lane rules, 18 Nov) the option marked `pick: true`. */
     const marked = (r.options as Record<string, unknown>[]).find((o) => o && o.pick === true && typeof o.key === "string");
     const crop = readCrop(r.crop), drawing = underHandovers(words(r.drawing));
-    return options.length ? [{ id: r.id, lane: words(r.lane), title: words(r.title) || r.id, options, pick: words(r.pick) || (marked ? String(marked.key) : ""), chosen: words(r.chosen), ...(crop ? { crop } : {}), ...(pictureKind(drawing) === "image" ? { drawing } : {}) }] : [];
+    return options.length ? [{ id: r.id, lane: words(r.lane), title: words(r.title) || r.id, options, pick: words(r.pick) || (marked ? String(marked.key) : ""), chosen: words(r.chosen), ...(words(r.at) ? { at: words(r.at) } : {}), ...(crop ? { crop } : {}), ...(pictureKind(drawing) === "image" ? { drawing } : {}) }] : [];
   });
 }
 

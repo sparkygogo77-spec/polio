@@ -1158,19 +1158,25 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   const continueIn = async (d: Decision): Promise<string> => { const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "continue", target: d.id, text: "" }, true); return r.ok ? "Saved: the coordinator starts a chat to carry it on." : r.says; };
   const pressFor = async (kind: string, target: string, text: string): Promise<string> => { const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind, target, text }, true); return r.ok ? "" : r.says; };
   const firstRound = slides.findIndex((x) => x.kind === "round");
-  /* 🪐 SKY (edit 13): the open picture questions and rounds go to the message box's three boxes, newest last; a press opens its slide. */
-  const boxPictures = React.useMemo(() => slides.map((x) => {
-    /* 🔀 SWAP item 8: the thumbnail is Claude's pick alone; a press opens the round's grid. */
-    return { id: x.id, kind: x.kind, title: x.title, src: pickPicture(x, base) };
-  }), [slides, base]);
+  /* 🪐 SKY (edit 13): the open picture questions and rounds go to the message box's boxes; a press opens its slide.
+     🎞️ STRIP (J, 18 Nov): newest first, each in the border of the chat that made it, with that chat's icon. */
+  const boxPictures = React.useMemo(() => {
+    const chats = cols.flatMap((c) => [...(c.coord ? [c.coord] : []), ...c.panes, ...c.foot]);
+    const timeOf = (x: (typeof slides)[number]) => { const t = Date.parse(x.kind === "round" ? x.r.at ?? "" : x.d.asked || x.d.askedAt); return Number.isFinite(t) ? t : 0; };
+    return slides.map((x, i) => ({ x, i, t: timeOf(x) })).sort((a, b) => b.t - a.t || b.i - a.i).map(({ x }) => {
+      const chat = chats.find((c) => c.name === x.who);
+      const icon = chat ? labelParts(chat).emoji || (chat.emoji ?? "").trim() || "💬" : undefined;
+      /* 🔀 SWAP item 8: the thumbnail is Claude's pick alone; a press opens the round's grid. */
+      return { id: x.id, kind: x.kind, title: x.title, src: pickPicture(x, base), ...(chat ? { frame: STATE_COLOUR[chat.state], icon, who: labelOf(chat) } : {}) };
+    });
+  }, [slides, cols, base]);
   const sayTo = async (x: LaneChat, words: string): Promise<string> => { const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "say", target: x.id, text: words }, true); return r.ok ? "" : r.says; };
-  /* 💠 POLISH2 (mark 13): a chat's first open question with pictures, else its first open picture round. */
+  /* 💠 POLISH2 (mark 13): a chat's first open question with pictures. 🎞️ STRIP (J, 18 Nov): rounds show only in the
+     message box's strip now, never by their chat. */
   const picsOf = (x: LaneChat, asks: Decision[]): Omit<PeekPictures, "right" | "top"> | null => {
     const shots = (o: { key: string; label: string; picture: string }[]) => o.filter((p) => pictureKind(p.picture) === "image").map((p) => ({ key: p.key, label: p.label, src: pictureUrl(base, p.picture) }));
     const d = newestFirst(asks).find(hasPictures);
-    if (d) return { id: d.id, chat: x.id, title: d.question, pictures: shots(d.options) };
-    const r = feed ? cubeOf(feed, x).rounds.find((k) => shots(k.options).length) : undefined;
-    return r ? { id: r.id, chat: x.id, title: r.title, pictures: shots(r.options) } : null;
+    return d ? { id: d.id, chat: x.id, title: d.question, pictures: shots(d.options) } : null;
   };
   const loose = unowned(pc, cols);
   const flip = (x: LaneChat, was: boolean) => setFlipped((f) => { const n = { ...f, [x.id]: !was }; keep(OPEN_KEY, n); return n; });
