@@ -4,6 +4,7 @@
   "private": true,
   "description": "Terminal-grade UI template: a foundation any prompt-driven agent can extend into any kind of website.",
   "scripts": {
+    "predev": "node scripts/interface-hooks.mjs",
     "dev": "next dev",
     "prebuild": "node scripts/interface-hooks.mjs",
     "build": "next build",

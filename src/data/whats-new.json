@@ -97,6 +97,16 @@
           "h": 30
         }
       ]
+    },
+    {
+      "merge": 113,
+      "commit": "lane",
+      "at": "2026-11-17T20:40:00-08:00",
+      "added": [
+        { "words": "Pick any part of the Builder (the coordinator panel too) and it goes onto a board, cut into named parts tied to their code", "where": "[data-dissect-press]" },
+        { "words": "Command: Interface, copy what moved: picked parts you moved, resized or renamed, with their code files, for a chat", "where": "[data-dissect-press]" }
+      ],
+      "removed": []
     }
   ]
 }

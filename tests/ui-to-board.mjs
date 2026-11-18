@@ -13,7 +13,7 @@
  *   4. on the board every tool works on it: drag, rename in its Name field, undo with the keys, a Mark up stroke;
  *      "copy what moved" lists what was changed on picked parts, each with its code file;
  *   5. a part with no hook says it has no known file instead of guessing; a reload keeps it all;
- *   6. the code index is current with the source.
+ *   6. the served code index ties hooks to the files the source writes them in.
  * Real presses only (no `__studioHistory.act`): live-safe.
  *
  *   npx next dev --webpack -p 3487
@@ -24,17 +24,18 @@
  * scripts/interface-hooks.mjs, public/interface/hooks.json
  */
 import { chromium } from "playwright-core";
-import { readFileSync } from "node:fs";
 import { buildIndex } from "../scripts/interface-hooks.mjs";
 
 const BASE = (process.argv[2] ?? "http://127.0.0.1:3487").replace(/\/$/, "");
 const results = [];
 const check = (name, ok, detail = "") => { results.push(ok === true); console.log(`${ok === true ? "  ok  " : " FAIL "} ${name}${detail ? ` — ${detail}` : ""}`); };
 
-/* 6 first: it needs no browser. */
-const shipped = JSON.parse(readFileSync(new URL("../public/interface/hooks.json", import.meta.url), "utf8"));
-check("the code index is current with the source", JSON.stringify(shipped) === JSON.stringify(buildIndex()));
-const hooks = shipped.attrs;
+/* 6 first. The served index is rebuilt before every build (`prebuild`), so it is checked for what this test picks, not byte for byte. */
+const fresh = buildIndex();
+const served = await fetch(`${BASE}/interface/hooks.json`).then((r) => r.json()).catch(() => null);
+const sameFile = (a) => served?.attrs?.[a]?.[0]?.[0] && served.attrs[a][0][0] === fresh.attrs[a]?.[0]?.[0];
+check("the served code index ties each hook to the file the source writes it in", ["data-side-tab", "data-side-tabs", "data-manager-column", "data-app-topbar"].every(sameFile), JSON.stringify(["data-side-tab", "data-manager-column"].map((a) => served?.attrs?.[a]?.[0])));
+const hooks = served?.attrs ?? fresh.attrs;
 
 const browser = await chromium.launch({ args: ["--no-sandbox"] });
 const errors = [];
