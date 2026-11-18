@@ -192,6 +192,16 @@
         { "words": "A picked part lands as a true copy: no boxes or frames, one copy per pick" }
       ],
       "removed": []
+    },
+    {
+      "merge": 126,
+      "commit": "lane",
+      "at": "2026-11-18T10:30:00-08:00",
+      "added": [
+        { "words": "🪟 Float: the coordinator panel, live, floating over the board's nebula; drag its head to move it, its corner to size it", "where": "[data-float-panel]" },
+        { "words": "Pick and Mark up name the floating panel as its own board", "where": "[data-float-toggle]" }
+      ],
+      "removed": []
     }
   ]
 }

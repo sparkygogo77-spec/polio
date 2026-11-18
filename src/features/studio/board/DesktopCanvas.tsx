@@ -27,6 +27,7 @@ import type { CarriedFont } from "../look";
 import { SpaceForming,SpaceInk,SpaceMarks,SpaceRefused,SpaceSide } from "../SpaceLayer";
 import { BringHost } from "../bring-in/ui";
 import { LearnBadge } from "../LearnPanel";
+import { FloatPanel } from "@/features/agents/FloatPanel";
 import { partLearned } from "../learn";
 import { useDecideAll } from "../states/ui";
 import { useImportPreview } from "../ImportFlow";
@@ -2299,6 +2300,8 @@ export function DesktopCanvas() {
       <BringHost />
       {/* The Learn queue, one press for all of it (`LearnPanel.tsx`). */}
       <LearnBadge />
+      {/* 🪟 FLOAT (J's mark 4): the coordinator panel's live twin, floating over the nebula, out of the board doc (`agents/FloatPanel.tsx`). */}
+      <FloatPanel />
     </div>
   );
 }

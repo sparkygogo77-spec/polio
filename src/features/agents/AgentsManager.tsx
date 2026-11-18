@@ -37,6 +37,7 @@ import { cn } from "@/core/lib/cn";
 import { moltenClass, moltenKeyClass, moltenSeed, type MoltenKind } from "@/core/ui/molten";
 import { openMarkup, useMarkup } from "@/features/markup/store";
 import { HELPER_ORIGIN } from "./context";
+import { toggleFloat, useFloat } from "./FloatPanel";
 import { ANSWER_URL, ASK_URL, PageFrame } from "./Decisions";
 import { LanesBoard } from "./LanesBoard";
 import { RoundGrid, SwapButton, pickPicture } from "./RoundSwap";
@@ -901,7 +902,7 @@ type Opened = { col: string; kind: "question"; id: string; list: string[]; label
  * `docked` (LEFTDOCK, J 2026-11-15): the one coordinator's column, standing in the panel on the left of the board
  * (`AgentsLeft.tsx`), with the ring small at the top right over the board. Without it, the whole-screen manager.
  */
-export function AgentsManager({ docked, look = "pour" }: { docked?: string; look?: VoidLook } = {}) {
+export function AgentsManager({ docked, look = "pour", twin = false }: { docked?: string; look?: VoidLook; twin?: boolean } = {}) {
   const isDocked = docked !== undefined;
   const { feed: read, base } = useLive((s) => s.lanes);
   const helper = useLive((s) => s.helper);
@@ -930,6 +931,7 @@ export function AgentsManager({ docked, look = "pour" }: { docked?: string; look
     return () => window.removeEventListener("keydown", esc);
   }, [termOpen, isDocked]);
   const lit = useAgents((s) => s.lit);
+  const floatOn = useFloat((s) => s.on);
   const now = useNow();
   React.useEffect(() => managerShown(), []);
 
@@ -1139,7 +1141,7 @@ export function AgentsManager({ docked, look = "pour" }: { docked?: string; look
   const head: React.CSSProperties = { height: 24, padding: "0 9px", borderRadius: 7, fontSize: 11.5, fontWeight: 700, color: INK, background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.26)" };
 
   return (
-    <section data-agents-manager={isDocked ? undefined : ""} data-agents-docked={isDocked ? dockedId : undefined} data-manager-columns={cols.length} aria-label={isDocked ? "Coordinator panel" : "Agents manager"} className={isDocked ? "relative flex min-h-0 flex-1 flex-col" : "fixed inset-x-0 bottom-0 top-(--topbar-h) z-[65] flex flex-col"} style={{ fontFamily: mono, color: INK, background: isDocked ? "transparent" : "#06030c" }}>
+    <section data-agents-manager={isDocked ? undefined : ""} data-agents-docked={isDocked ? dockedId : undefined} data-agents-twin={twin ? dockedId : undefined} data-manager-columns={cols.length} aria-label={isDocked ? "Coordinator panel" : "Agents manager"} className={isDocked ? "relative flex min-h-0 flex-1 flex-col" : "fixed inset-x-0 bottom-0 top-(--topbar-h) z-[65] flex flex-col"} style={{ fontFamily: mono, color: INK, background: isDocked ? "transparent" : "#06030c" }}>
       {/* Mark 32: the same nebula the boards stand on (the workspace's own ground), not a background of its own. Docked, the board's own ground is beside it. */}
       {isDocked ? null : <div aria-hidden data-manager-nebula="workspace" className="pointer-events-none absolute inset-0"><Workspace /></div>}
       <style data-pane-polish="">{PANE_POLISH_CSS}</style>
@@ -1269,7 +1271,9 @@ export function AgentsManager({ docked, look = "pour" }: { docked?: string; look
                     <button type="button" data-manager-private={priv ? "on" : "off"} aria-pressed={priv} style={tab} title={priv ? "Private: press to show names again." : "Private is off: press to hide names, memory and models for a screenshot."} onClick={() => setPrivate(!priv)}>{priv ? "🫥 Private" : "Private off"}</button>
                     {/* Edit 3 of the 6:26 pm note (GUESS where his line was cut): what it made, one small press up here; the messages run to the bottom. */}
                     <button type="button" data-docked-products={col.foot.length} aria-pressed={products} style={{ ...tab, color: products ? "#04121c" : INK, background: products ? cc.inner : tab.background }} title="What this coordinator made: its finished chats" onClick={() => setProducts((p) => !p)}>What it made · {col.foot.length}</button>
-                    <button type="button" data-manager-close="" aria-label="Give the site panel back" title="Give the site panel back" className="ml-auto" style={{ ...tab, padding: "0 5px" }} onClick={closeDock}><X className="size-3.5" /></button>
+                    {/* 🪟 FLOAT (J's mark 4): the same panel, live, floating over the board's nebula; the twin itself has no Float. */}
+                    {twin ? null : <button type="button" data-float-toggle={floatOn ? "on" : "off"} aria-pressed={floatOn} style={{ ...tab, color: floatOn ? "#04121c" : INK, background: floatOn ? cc.inner : tab.background }} title={floatOn ? "Put the floating panel away" : "Float this panel over the board: a live twin you can move and size, taking no board space"} onClick={toggleFloat}>🪟 Float</button>}
+                    {twin ? null : <button type="button" data-manager-close="" aria-label="Give the site panel back" title="Give the site panel back" className="ml-auto" style={{ ...tab, padding: "0 5px" }} onClick={closeDock}><X className="size-3.5" /></button>}
                   </nav>
                 ) : null}
                 {/* The body: the chats, or the question that opened over them; docked, the terminal line stands over its foot. */}

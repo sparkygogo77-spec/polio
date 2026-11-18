@@ -5,6 +5,7 @@ import { AgentsHost, ACTION_ICONS } from "./AgentsLeft";
 import { ACTION_WORDS, PART_ACTIONS } from "./context";
 import { NamingLayer } from "./naming/NamingLayer";
 import { openDock } from "./store";
+import { toggleFloat } from "./FloatPanel";
 
 const onSiteRoutes = ["/builder", "/builder/*", "/studio", "/studio/*"];
 
@@ -37,6 +38,8 @@ export const agents = defineFeature({
   ],
   commands: [
     { id: "agents.open", label: "Agents: open the coordinator panel", group: "Builder", icon: Bot, keywords: ["agents", "claude", "helper", "ask", "coordinator"], run: () => openDock() },
+    /* 🪟 FLOAT (J's mark 4): the panel's live twin over the board's nebula. */
+    { id: "agents.float", label: "Agents: float the coordinator panel over the board", group: "Builder", icon: Bot, keywords: ["agents", "float", "twin", "coordinator", "panel"], run: () => toggleFloat() },
     /* The green key was Finish, the way into the timeline; the timeline is still one command away (LEFTDOCK). */
     { id: "studio.timeline", label: "Finish: the timeline, the brief and everything asked of Claude", group: "Builder", icon: Flag, keywords: ["finish", "timeline", "book", "brief", "queue"],
       run: () => { const s = useStudio.getState(); s.setMode(s.mode === "book" ? "design" : "book"); } },

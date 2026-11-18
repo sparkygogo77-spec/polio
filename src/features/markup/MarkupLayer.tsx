@@ -126,6 +126,12 @@ const sameHome = (a: Home | null, b: Home | null) => a === b || (!!a && !!b && a
 
 /** A short name for what a stroke registered, for J to see at once. */
 export function strokeWords(s: Pick<StrokeEdit, "elements" | "near" | "shape">): string {
+  /* 🪟 FLOAT: a stroke on a board of its own (the coordinator panel's floating twin) says which board it was on. */
+  const own = s.elements.find((e) => e.board)?.board;
+  return own ? `[${own === "coordinator-twin" ? "floating coordinator panel" : own}] ${wordsOfStroke(s)}` : wordsOfStroke(s);
+}
+
+function wordsOfStroke(s: Pick<StrokeEdit, "elements" | "near" | "shape">): string {
   const names = s.elements.map((e) => e.name || e.text || e.attr || e.tag).filter(Boolean);
   if (names.length && s.shape === "circle" && s.elements.every((e) => e.how === "under")) return `on ${names[0]!.slice(0, 28)}${s.near.length ? `, near ${s.near.map((e) => e.name || e.text || e.attr || e.tag).slice(0, 2).join(", ")}` : ""}`;
   if (!names.length) return s.near.length ? `empty board, near ${s.near.map((e) => e.name || e.nodeId).slice(0, 2).join(", ")}` : "nothing named here";

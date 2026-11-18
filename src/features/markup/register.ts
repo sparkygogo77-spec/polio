@@ -22,6 +22,8 @@ export type Registered = {
   how: "crossed" | "circled" | "points-at" | "near" | "in-view" | "moved" | "dropped-on" | "in-area" | "renamed" | "under";
   nodeId?: string; name?: string; feature?: string; role?: string; tag: string; text?: string; attr?: string;
   owner?: Owner; box: Box; pageBox?: Box; hits?: number;
+  /** 🪟 FLOAT: the board of its own the element stands on (`data-own-board`, the coordinator panel's floating twin), when not the site's board. */
+  board?: string;
 };
 
 /** The layer J draws on and its bar: never registered. */
@@ -115,6 +117,13 @@ export function describe(el: Element, how: Registered["how"], f = boardFrame()):
   if (a) out.attr = a;
   const o = ownerOf(el);
   if (o) out.owner = o;
+  const own = el.closest("[data-own-board]");
+  if (own) {
+    out.board = own.getAttribute("data-own-board") || "own board";
+    /* Its box on that board, as a part's box is on the site's page. */
+    const ob = own.getBoundingClientRect();
+    out.pageBox = { x: Math.round(r.left - ob.left), y: Math.round(r.top - ob.top), w: b.w, h: b.h };
+  }
   return out;
 }
 
