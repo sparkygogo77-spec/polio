@@ -48,7 +48,26 @@ export const NAMED_COLOURS: Record<string, Colours> = {
   amber: { outer: "#f2a51f", inner: "#ffe2a3", block: "lantern", turn: 0, fill: "rgba(112, 70, 8, 0.5)" },
 };
 export const RANK_COLOURS: Colours[] = [NAMED_COLOURS.green!, NAMED_COLOURS.blue!, NAMED_COLOURS.yellow!, NAMED_COLOURS.red!];
-export const rankColours = (k: number, own?: string): Colours => (own && NAMED_COLOURS[own.trim().toLowerCase()]) || RANK_COLOURS[((k % RANK_COLOURS.length) + RANK_COLOURS.length) % RANK_COLOURS.length]!;
+export const rankColours = (k: number, own?: string): Colours => (own && (NAMED_COLOURS[own.trim().toLowerCase()] ?? hexColours(own))) || RANK_COLOURS[((k % RANK_COLOURS.length) + RANK_COLOURS.length) % RANK_COLOURS.length]!;
+
+/**
+ * 📶 QBAR (J, 18 Nov: "give me some options on the coorinator button to assign the colors of my coorindators"): a
+ * colour J picked, "#rrggbb", as a pair. The inner line is it lifted towards white, the fill it darkened, and the
+ * molten block the nearest of the four by its hue. Anything else is null (the place's colour stands).
+ */
+export function hexColours(hex: string): Colours | null {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex.trim());
+  if (!m) return null;
+  const [r, g, b] = [m[1], m[2], m[3]].map((x) => parseInt(x!, 16)) as [number, number, number];
+  const mix = (c: number, t: number, to: number) => Math.round(c + (to - c) * t);
+  const inner = `#${[r, g, b].map((c) => mix(c, 0.6, 255).toString(16).padStart(2, "0")).join("")}`;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  let hue = 0;
+  if (max !== min) hue = max === r ? ((g - b) / (max - min)) * 60 : max === g ? (2 + (b - r) / (max - min)) * 60 : (4 + (r - g) / (max - min)) * 60;
+  hue = (hue + 360) % 360;
+  const block: Colours["block"] = hue < 30 || hue >= 330 ? "ember" : hue < 70 ? "lantern" : hue < 165 ? "verdant" : "azure";
+  return { outer: `#${m[1]}${m[2]}${m[3]}`.toLowerCase(), inner, block, turn: 0, fill: `rgba(${mix(r, 0.55, 0)}, ${mix(g, 0.55, 0)}, ${mix(b, 0.55, 0)}, 0.5)` };
+}
 
 /**
  * The sizes of the ring: the outer line, the inner line, the two radii, and how far in the content starts.
