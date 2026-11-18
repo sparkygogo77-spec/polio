@@ -229,7 +229,7 @@ function GroupSection({ group, children, count }: { group: ProjectGroup; childre
       {count === 0 ? (
         <p className="rounded-lg border border-dashed border-border px-3 py-6 text-center text-plain text-fg-faint">Empty. Drag a card here, or use Move to project on a card.</p>
       ) : (
-        <ul data-project-list={group.id} className="grid gap-4 sm:grid-cols-2">{children}</ul>
+        <ul data-project-list={group.id} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1 2xl:grid-cols-2">{children}</ul>
       )}
     </section>
   );
@@ -999,7 +999,7 @@ export function BuildsPage() {
             {groups.length ? <h3 className={cn(heading, "mb-3")}>Not in a project</h3> : null}
             <ul
               data-builds-list=""
-              className="grid gap-4 sm:grid-cols-2"
+              className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1 2xl:grid-cols-2"
               /* A card dropped here leaves its project. */
               onDragOver={(e) => { if (groups.length && e.dataTransfer.types.includes(DRAG_TYPE)) e.preventDefault(); }}
               onDrop={(e) => { const id = e.dataTransfer.getData(DRAG_TYPE); if (id) { e.preventDefault(); moveToGroup(id, null); } }}

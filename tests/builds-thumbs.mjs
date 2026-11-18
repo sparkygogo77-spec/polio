@@ -89,7 +89,8 @@ check("…and not a keyboard stop", imgs.every((i) => i.tab === -1));
 check("nothing of any site's own parts is drawn on the page", (await page.locator("[data-builds-list] li button [data-feature], [data-thumb-maker]").count()) === 0);
 check("the page is light: under 1,500 elements", after.elements < 1500, `${after.elements}`);
 /* 70 since KINDS (17 Nov 2026): the page's own new controls, Move to project on each of the four cards, New project, Interface and three "soon" chips (58 + 9). Still no site's own controls. */
-  check("keyboard stops are the page's own controls only: under 70", after.stops < 70, `${after.stops}`);
+/* 76 since DOCK (17 Nov 2026): the panel on the right, up to four coordinator rows and Pairing code (or none when connected). */
+  check("keyboard stops are the page's own controls only: under 76", after.stops < 76, `${after.stops}`);
 await page.screenshot({ path: ".screenshots/builds-thumbs-cards.png", fullPage: true });
 
 /* The pictures are kept: a reload draws no site to show them. */
