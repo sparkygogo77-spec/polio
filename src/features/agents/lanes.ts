@@ -79,8 +79,15 @@ export interface Decision {
 }
 /** One thing to look at that is not a question (`checks[]`), and one picture round (`iterations[]`): what a chat's cube counts. */
 export interface Check { id: string; lane: string; what: string; checked: boolean }
-export interface RoundOption { key: string; label: string; picture: string }
-export interface PictureRound { id: string; lane: string; title: string; options: RoundOption[]; pick: string; chosen: string }
+/**
+ * 🔀 SWAP item 9: the part of an option picture that is the result, as fractions of the picture (old drawing-loop rounds
+ * put J's drawing beside the result in every option). Written `"left" | "right" | "top" | "bottom"` (that half) or
+ * `{x, y, w, h}`, on the round or on one option.
+ */
+export interface Crop { x: number; y: number; w: number; h: number }
+export interface RoundOption { key: string; label: string; picture: string; crop?: Crop }
+/** `drawing`: J's drawing, shown once behind "Your drawing" (else the other half of a half `crop`). */
+export interface PictureRound { id: string; lane: string; title: string; options: RoundOption[]; pick: string; chosen: string; crop?: Crop; drawing?: string }
 /** `decisions` is how many questions wait on J; `questions` are those questions, answered ones included. */
 /** BAM mark 40: one line of the merges list (`merges[]` in lanes.json): its number, title and state ("ready", "sent", "live", …). */
 export interface MergeLine { n: number; title: string; state: string; at: string; note: string }
@@ -132,6 +139,15 @@ export function readChecks(raw: unknown): Check[] {
 }
 /** A round's pictures are written from the Pleo root ("handovers/open/x/a.png"); the picture door starts inside handovers/. */
 export const underHandovers = (p: string) => p.replace(/^handovers[/]/, "");
+const HALVES: Record<string, Crop> = { left: { x: 0, y: 0, w: 0.5, h: 1 }, right: { x: 0.5, y: 0, w: 0.5, h: 1 }, top: { x: 0, y: 0, w: 1, h: 0.5 }, bottom: { x: 0, y: 0.5, w: 1, h: 0.5 } };
+/** A `crop` as written (a half's name or `{x, y, w, h}` fractions), or undefined when it is not one. */
+export function readCrop(v: unknown): Crop | undefined {
+  if (typeof v === "string") return HALVES[v.trim().toLowerCase()];
+  if (!v || typeof v !== "object") return undefined;
+  const c = v as Record<string, unknown>, n = (k: string) => (typeof c[k] === "number" && Number.isFinite(c[k]) ? (c[k] as number) : NaN);
+  const x = n("x"), y = n("y"), w = n("w"), h = n("h");
+  return x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= 1.0001 && y + h <= 1.0001 ? { x, y, w, h } : undefined;
+}
 /** The feed's `iterations[]`: the options that have a picture; a round with none is left out. */
 export function readRounds(raw: unknown): PictureRound[] {
   if (!Array.isArray(raw)) return [];
@@ -139,9 +155,13 @@ export function readRounds(raw: unknown): PictureRound[] {
     if (!r || typeof r.id !== "string" || !Array.isArray(r.options)) return [];
     const options = (r.options as Record<string, unknown>[]).flatMap((o) => {
       const picture = underHandovers(words(o?.picture));
-      return o && typeof o.key === "string" && pictureKind(picture) ? [{ key: o.key, label: words(o.label) || o.key, picture }] : [];
+      const crop = readCrop(o?.crop);
+      return o && typeof o.key === "string" && pictureKind(picture) ? [{ key: o.key, label: words(o.label) || o.key, picture, ...(crop ? { crop } : {}) }] : [];
     });
-    return options.length ? [{ id: r.id, lane: words(r.lane), title: words(r.title) || r.id, options, pick: words(r.pick), chosen: words(r.chosen) }] : [];
+    /* The pick is the round's `pick`, or (lane rules, 18 Nov) the option marked `pick: true`. */
+    const marked = (r.options as Record<string, unknown>[]).find((o) => o && o.pick === true && typeof o.key === "string");
+    const crop = readCrop(r.crop), drawing = underHandovers(words(r.drawing));
+    return options.length ? [{ id: r.id, lane: words(r.lane), title: words(r.title) || r.id, options, pick: words(r.pick) || (marked ? String(marked.key) : ""), chosen: words(r.chosen), ...(crop ? { crop } : {}), ...(pictureKind(drawing) === "image" ? { drawing } : {}) }] : [];
   });
 }
 
