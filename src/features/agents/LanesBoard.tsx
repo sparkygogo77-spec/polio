@@ -22,6 +22,7 @@
  * filter: a filter on something that moves repaints every frame on the CPU.
  */
 import * as React from "react";
+import { MERGE_COLOUR, type MergeLook } from "./panel/merge";
 import { Archive, ChevronDown, ChevronUp, Sliders } from "lucide-react";
 import { openQuestion, setDockTab, useAgents } from "./store";
 import { Decisions } from "./Decisions";
@@ -154,6 +155,8 @@ export interface BesideColumns {
   slots?: Map<string, number>;
   archived?: number;
   onNucleus?: () => void;
+  /** ☀️ SUNMERGE: the sun is the Merge button too: purple when a chat waits to merge, red while sent, yellow when live. */
+  merge?: { look: MergeLook; words: string; title: string; onPress: () => void };
 }
 /** Beside the columns the board has room round it, so a ring at its tallest and its orbs stay inside the box (mark 13). */
 const BESIDE_VIEW = { x: VIEW.x - 50, y: VIEW.y - 50, w: VIEW.w + 100, h: VIEW.h + 100 };
@@ -1030,7 +1033,15 @@ function Orrery({ beside }: { beside: BesideColumns }) {
     const sunAt = at(project(0, 0, 0, 0, 0));
     const breath = clock.current.still ? 0 : Math.sin(t * 1.4);
     const chats = workingChats(c);
-    if (si === 0 && beside.onNucleus) {
+    /* ☀️ SUNMERGE: while a merge waits, is sent or has just gone live, a press on the sun is the merge press. */
+    const mergeOn = si === 0 && beside.merge && beside.merge.look !== "plain" ? beside.merge : null;
+    if (mergeOn) {
+      const go = mergeOn.onPress;
+      hits.push(<circle key={`merge:${c.id}`} data-lanes-hit="merge" data-orrery-merge-hit={mergeOn.look} cx={fmt(sunAt.x)} cy={fmt(sunAt.y)} r={(ORRERY_SUN_R * 1.3 * s).toFixed(1)} fill="transparent" style={{ cursor: "pointer" }}
+        role="button" tabIndex={0} aria-label={`${mergeOn.words}. ${mergeOn.title}`}
+        onMouseEnter={enter(c.id)} onMouseLeave={leave(c.id)}
+        data-orrery-press="merge" onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } }}><title>{mergeOn.title}</title></circle>);
+    } else if (si === 0 && beside.onNucleus) {
       const open = beside.onNucleus;
       hits.push(<circle key={`nucleus:${c.id}`} data-lanes-hit="nucleus" data-lanes-nucleus={beside.archived ?? 0} cx={fmt(sunAt.x)} cy={fmt(sunAt.y)} r={(ORRERY_SUN_R * 1.3 * s).toFixed(1)} fill="transparent" style={{ cursor: "pointer" }}
         role="button" tabIndex={0} aria-label={`${name}: ${beside.archived ?? 0} archived chats behind it. Press to show them.`}
@@ -1043,12 +1054,25 @@ function Orrery({ beside }: { beside: BesideColumns }) {
         <circle r={ORRERY_SUN_R * (1.5 + 0.05 * breath)} fill={`url(#orrery-corona-${si})`} opacity={0.9} />
         <circle r={ORRERY_SUN_R} fill={`url(#orrery-core-${si})`} />
         <circle r={ORRERY_SUN_R} fill="url(#lanes-sphere)" opacity={0.55} />
+        {mergeOn ? (
+          <g data-orrery-merge={mergeOn.look}>
+            <circle r={ORRERY_SUN_R * (2.2 + 0.2 * breath)} fill={MERGE_COLOUR[mergeOn.look]} opacity={0.28} />
+            <circle r={ORRERY_SUN_R * 1.02} fill={MERGE_COLOUR[mergeOn.look]} opacity={0.85} />
+            <circle r={ORRERY_SUN_R} fill="url(#lanes-sphere)" opacity={0.45} />
+          </g>
+        ) : null}
       </g>
     ) });
     labels.push(
       <text key={`sun-name:${c.id}`} data-orrery-sun-name={c.id} x={fmt(sunAt.x)} y={fmt(sunAt.y + ORRERY_SUN_R * s + px(16))} textAnchor="middle" stroke="#05030a" paintOrder="stroke" fill={beside.colours[c.id]?.[1] ?? seat}
         strokeWidth={px(3)} style={{ font: `800 ${fmt(px(12))}px ${mono}`, pointerEvents: "none" }}>
         {name}{beside.counts?.[c.id] ? ` · ${beside.counts[c.id]} ?` : ""}
+      </text>,
+    );
+    if (mergeOn) labels.push(
+      <text key={`sun-merge:${c.id}`} data-orrery-merge-words={mergeOn.look} x={fmt(sunAt.x)} y={fmt(sunAt.y - ORRERY_SUN_R * s - px(8))} textAnchor="middle" stroke="#05030a" paintOrder="stroke" fill={MERGE_COLOUR[mergeOn.look]}
+        strokeWidth={px(3)} style={{ font: `800 ${fmt(px(11))}px ${mono}`, pointerEvents: "none" }}>
+        {mergeOn.words}
       </text>,
     );
 
@@ -1132,7 +1156,7 @@ function Orrery({ beside }: { beside: BesideColumns }) {
       const tt = turn.current; turn.current = null;
       if (moved && tt) { setTune(BOARD_TUNE, { axis: Math.round(tt.yaw), tilt: Math.round(tt.pitch) }); return; }
       if (ev.type !== "pointerup" || !on) return;
-      if (on === "nucleus") besideRef.current.onNucleus?.(); else press(on);
+      if (on === "merge") besideRef.current.merge?.onPress(); else if (on === "nucleus") besideRef.current.onNucleus?.(); else press(on);
     };
     window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up);
   }
