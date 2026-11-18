@@ -1,5 +1,5 @@
 import { DEFAULT_REMAKE_MODEL, REMAKE_MODEL_SETTING, REMAKE_MODELS } from "./pictures";
-import { Brush, CircleDashed, ClipboardPaste, Copy, Download, Eraser, Eye, EyeOff, Frame, GitBranch, Group, Layers, LayoutTemplate, Lightbulb, Link, Link2, Link2Off, Lock, MousePointer2, Palette as PaletteIcon, Pencil, Plus, Redo2, Rocket, RotateCcw, Send, Sparkles, Trash2, Undo2, Ungroup, Unlock, Upload, Wand2, ZoomIn } from "lucide-react";
+import { Brush, CircleDashed, ClipboardPaste, Copy, Crosshair, Download, Eraser, Eye, EyeOff, Frame, GitBranch, Group, Layers, LayoutTemplate, Lightbulb, Link, Link2, Link2Off, Lock, MousePointer2, Palette as PaletteIcon, Pencil, Plus, Redo2, Rocket, RotateCcw, Send, Sparkles, Trash2, Undo2, Ungroup, Unlock, Upload, Wand2, ZoomIn } from "lucide-react";
 import { openLearned } from "./LearnedPanel";
 import { defineFeature, type RouteProps, type ActionContext, type ContextTarget, type MenuEntry } from "@/core/types";
 import { GithubButton } from "./GithubButton";
@@ -13,6 +13,7 @@ import { PublishCheckDialog } from "./PublishCheck";
 import { ExportDialog, openExportDialog } from "./ExportDialog";
 import { LaunchKitKey } from "./LaunchKit";
 import { interfaceAddEntries, interfaceOpen, siteOnly } from "./interface/onBoard";
+import { copyMoves, PickPress, togglePick } from "./interface/pick/PickMode";
 import { isLinkable } from "./shelf/ui";
 import { CATEGORIES, categoryOf, featuresByCategory, getFeature, type FeatureDef } from "./shelf";
 import { FORMAT_FIELDS } from "./format";
@@ -215,6 +216,8 @@ export const studio = defineFeature({
     /* Whether the board is kept, and its backups: a glance, before the work in flight (`SaveLine.tsx`). */
     { id: "studio.saved", order: 5, slot: "status", component: SaveLine, routes: onSiteRoutes },
     { id: "studio.queue", order: 10, slot: "status", component: QueueStrip },
+    /* Pick any part of the Builder onto an Interface board, dissected (🧬 DISSECT). */
+    { id: "studio.pick", order: 19, component: PickPress },
     { id: "studio.github", order: 20, component: siteOnly(GithubButton), routes: onSiteRoutes },
     /* The site's website, from its repository on GitHub, in a new tab (`LiveSiteLink.tsx`). */
     { id: "studio.liveSite", order: 20.5, component: siteOnly(LiveSiteLink), routes: onSiteRoutes },
@@ -231,6 +234,8 @@ export const studio = defineFeature({
   ],
 
   commands: [
+    { id: "studio.pick", label: "Pick a part onto a board: any part of the Builder, cut into named parts tied to their code", group: "Builder", icon: Crosshair, keywords: ["dissect", "interface", "pick", "panel", "coordinator", "capture"], run: () => togglePick() },
+    { id: "studio.pickMoves", label: "Interface: copy what moved (picked parts moved, resized or renamed, with their code files)", group: "Builder", icon: Copy, keywords: ["dissect", "reformat", "layout", "moves", "interface"], when: () => interfaceOpen(), run: () => { void copyMoves(); } },
     { id: "studio.open", label: "Open the Builder", group: "Builder", icon: LayoutTemplate, keywords: ["board", "parts", "design"], run: (c) => c.navigate("/builder") },
     {
       id: "studio.launchKit", label: "Launch kit: share card, X banner, site icon, memes", group: "Builder", icon: Rocket,
