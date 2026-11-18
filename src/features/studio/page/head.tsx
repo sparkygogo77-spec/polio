@@ -1,4 +1,5 @@
 "use client";
+import { QueueBars } from "@/features/queuebar/QueueBars";
 import { closePanelsPage, openPanelsPage, usePanelsPageOpen } from "../states/ui";
 import { useSceneKeys } from "../states/ui";
 import * as React from "react";
@@ -89,6 +90,7 @@ export function BuilderLead() {
         </Button>
       </Tooltip>
       <AgentsKey />
+      <QueueBars />
     </span>
   );
 }

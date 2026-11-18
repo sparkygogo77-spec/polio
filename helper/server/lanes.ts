@@ -252,7 +252,7 @@ export function archiveLanes(file: string, body: unknown, now = new Date()): Arc
  * check ticked; and, from the manager's terminal (BAM, J 2026-11-11: "a terminal … is how you chat"), words: said
  * to the coordinator, a note on a question or a chat, or the brief of a new chat.
  */
-export const PRESS_KINDS = ["model", "choose", "check", "say", "note", "new-chat", "delete", "end", "continue", "new-coordinator", "merge", "name", ...MARKUP_KINDS, MODEL_KIND] as const;
+export const PRESS_KINDS = ["model", "choose", "check", "say", "note", "new-chat", "delete", "end", "continue", "new-coordinator", "merge", "name", "colour", ...MARKUP_KINDS, MODEL_KIND] as const;
 /**
  * BAM (J, 2026-11-11: "I should be able to delete questions and end the orbs from the builder"): `delete` a question or
  * a picture round (the coordinator closes it in lanes.json with a backup), `end` a chat (the coordinator stops or
@@ -320,6 +320,15 @@ export function pressLanes(file: string, body: unknown, now = new Date()): Press
        🪐 SKY's "Next send goes to a new coordinator" ticked, a new coordinator. */
     if (kind === "markup" && (b.ask === "new-chat" || b.ask === "new-coordinator")) row.ask = b.ask;
   }
+  /* 📶 QBAR: J's own colour for a coordinator, `{kind: "colour", target: <its chat id>, value: "#rrggbb"}`: saved on its
+     lanes.json row as `colour` (the column, ring and button take it on the next read), and kept as a press row too. */
+  if (kind === "colour") {
+    const value = typeof b.value === "string" && /^#[0-9a-f]{6}$/i.test(b.value.trim()) ? b.value.trim().toLowerCase() : null;
+    if (!value) return { ok: false, status: 400, error: "a colour press names a colour as #rrggbb" };
+    const set = colourRow(join(dirname(file), "lanes.json"), target, value);
+    if (!set.ok) return set;
+    row.value = value;
+  }
   /* 🎯 MARK3D: corrections drawn on a 3D model; the data file and pictures are written beside, the sentences go in the row. */
   if (kind === MODEL_KIND) {
     if (existsSync(file)) { try { if (!Array.isArray(JSON.parse(readFileSync(file, "utf8").trim() || "[]"))) throw 0; } catch { return { ok: false, status: 409, error: "console-presses.json does not parse, so nothing was saved: ask the coordinator to fix it" }; } }
@@ -341,6 +350,30 @@ export function pressLanes(file: string, body: unknown, now = new Date()): Press
     catch { writeFileSync(file, out); try { unlinkSync(tmp); } catch { /* left for the next tidy */ } }
   } catch (e) { return { ok: false, status: 500, error: `couldn't write console-presses.json: ${(e as Error).message}` }; }
   return { ok: true, at: row.at as string, kind, target };
+}
+
+/**
+ * 📶 QBAR: sets one coordinator row's `colour` in lanes.json, touching nothing else. Only a coordinator's own row
+ * (`kind: "coordinator"` or a "Coordinator <n>" name) takes it; a file that does not parse is never overwritten.
+ */
+export function colourRow(file: string, id: string, value: string): { ok: true } | { ok: false; status: number; error: string } {
+  if (!existsSync(file)) return { ok: false, status: 404, error: "there is no lanes.json to save the colour in" };
+  let j: { coordinators?: { chats?: Record<string, unknown>[] }[] };
+  try { j = JSON.parse(readFileSync(file, "utf8")); if (!j || typeof j !== "object" || !Array.isArray(j.coordinators)) throw 0; }
+  catch { return { ok: false, status: 409, error: "lanes.json does not parse, so the colour was not saved: ask the coordinator to fix it" }; }
+  const row = j.coordinators.flatMap((c) => (Array.isArray(c.chats) ? c.chats : [])).find((x) => x && x.id === id);
+  if (!row) return { ok: false, status: 404, error: "no chat with that id in lanes.json" };
+  const isCoord = row.kind === "coordinator" || (!row.kind && /coordinator\s*\d/i.test(String(row.name ?? "")));
+  if (!isCoord) return { ok: false, status: 400, error: "only a coordinator takes a colour" };
+  row.colour = value;
+  const out = `${JSON.stringify(j, null, 1)}\n`;
+  const tmp = `${file}.${process.pid}-${Date.now()}.tmp`;
+  try {
+    writeFileSync(tmp, out);
+    try { renameSync(tmp, file); }
+    catch { writeFileSync(file, out); try { unlinkSync(tmp); } catch { /* left for the next tidy */ } }
+  } catch (e) { return { ok: false, status: 500, error: `couldn't write lanes.json: ${(e as Error).message}` }; }
+  return { ok: true };
 }
 
 /* ---- what each chat costs the PC (the manager's piece E) ---- */
