@@ -7,6 +7,10 @@
  * Three equal big boxes above the message box, always there. What fills them, in order: Mark up's kept edits (each
  * its chip, × drops it), then the open picture questions and rounds (their first picture; a press opens them). More
  * than three: the third says how many more wait. An empty box says what lands in it.
+ *
+ * 🎞️ STRIP (J, 18 Nov 2026): the strip is the one place rounds show (no picture per chat). Newest first, left to
+ * right; more than fit scroll sideways (no "+n"). Each picture wears its chat's pane border (state colour, pane frame)
+ * and nothing else, with the chat's icon in its top-left corner; under it the round's title, cut short, whole on hover.
  */
 import * as React from "react";
 import { BoxChip } from "@/features/markup/Chip";
@@ -17,7 +21,13 @@ export const BOX_COUNT = 3;
 export const BOX_H = 76;
 
 /** A picture question or round, as a box shows it: its picture (an image URL, or "" for none) and its title. */
-export interface BoxPicture { id: string; kind: "question" | "round"; title: string; src: string }
+export interface BoxPicture {
+  id: string; kind: "question" | "round"; title: string; src: string;
+  /** 🎞️ STRIP: the chat that made it: its pane's border colour, its icon and name. Left out: the plain frame. */
+  frame?: string; icon?: string; who?: string;
+}
+/** 🎞️ STRIP: the border every chat pane wears (manager RING.pane, RING.paneRadius). */
+export const PANE_BORDER = 2, PANE_RADIUS = 8;
 
 export type BoxItem = { kind: "edit"; edit: Edit; n: number; picture?: string | null } | { kind: "picture"; p: BoxPicture };
 
@@ -37,15 +47,15 @@ export function Boxes({ items, colour, failed, onRemove, onOpenEdit, onOpenPictu
   onOpenEdit: () => void;
   onOpenPicture?: (id: string) => void;
 }) {
-  const shown = items.slice(0, BOX_COUNT);
-  const more = Math.max(0, items.length - BOX_COUNT);
   const edits = items.filter((x) => x.kind === "edit").length;
+  /* 🎞️ STRIP: every item gets a box, three across in view; past three the strip scrolls sideways. */
+  const slots = Math.max(BOX_COUNT, items.length);
   return (
     <div data-void-boxes={items.length} data-void-chips={edits || undefined} data-void-chips-failed={failed && edits ? "" : undefined}
-      style={{ display: "grid", gridTemplateColumns: `repeat(${BOX_COUNT}, minmax(0, 1fr))`, gap: 6 }}>
-      {Array.from({ length: BOX_COUNT }, (_, i) => {
-        const it = shown[i];
-        const last = i === BOX_COUNT - 1 && more > 0;
+      onWheel={(e) => { const el = e.currentTarget; if (el.scrollWidth > el.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) el.scrollLeft += e.deltaY; }}
+      style={{ display: "grid", gridAutoFlow: "column", gridAutoColumns: `calc((100% - ${(BOX_COUNT - 1) * 6}px) / ${BOX_COUNT})`, gap: 6, overflowX: "auto", overflowY: "hidden", padding: "2px 0 4px", scrollbarWidth: "thin", scrollbarColor: `${colour.outer} transparent` }}>
+      {Array.from({ length: slots }, (_, i) => {
+        const it = items[i];
         const frame: React.CSSProperties = { position: "relative", boxSizing: "border-box", height: BOX_H, minWidth: 0, borderRadius: 9, overflow: "hidden", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 3, padding: 5, fontFamily: mono };
         if (!it) {
           return (
@@ -59,22 +69,22 @@ export function Boxes({ items, colour, failed, onRemove, onOpenEdit, onOpenPictu
             <div key={it.edit.id} data-void-box={i + 1} data-void-box-kind="edit" style={{ ...frame, border: `1px solid ${colour.inner}`, background: "rgba(0,0,0,.55)", boxShadow: `0 0 8px ${colour.outer}55` }}>
               <BoxChip n={it.n} edit={it.edit} picture={it.picture} words={rowWords(it.edit)} onRemove={() => onRemove(it.edit.id)} onOpen={onOpenEdit} />
               <span style={{ maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 9.5, color: "#c9c6d6" }}>{rowWords(it.edit)}</span>
-              {last ? <More n={more} /> : null}
             </div>
           );
         }
         const p = it.p;
+        const edge = p.frame ?? (p.kind === "round" ? "#9fe3ff" : "#ff8a8a");
         return (
-          <button key={p.id} type="button" data-void-box={i + 1} data-void-box-kind={p.kind} data-void-box-id={p.id} title={p.title} onClick={() => onOpenPicture?.(p.id)}
-            style={{ ...frame, border: `1px solid ${p.kind === "round" ? "#9fe3ff" : "#ff8a8a"}`, background: "#000", color: "#fff", cursor: onOpenPicture ? "pointer" : "default" }}>
+          <button key={p.id} type="button" data-void-box={i + 1} data-void-box-kind={p.kind} data-void-box-id={p.id} data-void-box-who={p.who ?? undefined} title={p.who ? `${p.title} (${p.who})` : p.title} onClick={() => onOpenPicture?.(p.id)}
+            style={{ ...frame, borderRadius: p.frame ? PANE_RADIUS : 9, border: `${p.frame ? PANE_BORDER : 1}px solid ${edge}`, background: "#000", color: "#fff", cursor: onOpenPicture ? "pointer" : "default" }}>
             {p.src ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={p.src} alt="" loading="lazy" draggable={false} onError={(e) => { e.currentTarget.style.display = "none"; }} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", opacity: 0.85 }} />
             ) : null}
-            <span style={{ position: "relative", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 9.5, fontWeight: 800, padding: "1px 4px", borderRadius: 4, background: "rgba(0,0,0,.6)", alignSelf: "stretch", textAlign: "center", marginTop: "auto" }}>
-              {p.kind === "round" ? "Round · " : "Question · "}{p.title}
+            {p.icon ? <span data-void-box-icon="" aria-hidden style={{ position: "absolute", left: 3, top: 3, zIndex: 1, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 12, lineHeight: 1, padding: "2px 3px", borderRadius: 5, background: "rgba(255,255,255,.86)", boxShadow: "0 0 0 1px rgba(0,0,0,.3)" }}>{p.icon}</span> : null}
+            <span data-void-box-label="" style={{ position: "relative", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 9.5, fontWeight: 800, padding: "1px 4px", borderRadius: 4, background: "rgba(0,0,0,.6)", alignSelf: "stretch", textAlign: "center", marginTop: "auto" }}>
+              {p.kind === "round" ? "" : "Question · "}{p.title}
             </span>
-            {last ? <More n={more} /> : null}
           </button>
         );
       })}
@@ -82,6 +92,3 @@ export function Boxes({ items, colour, failed, onRemove, onOpenEdit, onOpenPictu
   );
 }
 
-function More({ n }: { n: number }) {
-  return <b data-void-box-more={n} style={{ position: "absolute", right: 4, top: 3, padding: "0 5px", borderRadius: 6, fontSize: 9.5, color: "#04121c", background: "#fff" }}>+{n}</b>;
-}

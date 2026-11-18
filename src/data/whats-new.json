@@ -202,6 +202,19 @@
         { "words": "Pick and Mark up name the floating panel as its own board", "where": "[data-float-toggle]" }
       ],
       "removed": []
+    },
+    {
+      "merge": 128,
+      "commit": "lane",
+      "at": "2026-11-18T15:30:00-08:00",
+      "added": [
+        { "words": "🎞️ Every open picture round sits in the one strip above the message box, newest first; it scrolls sideways when there are more", "where": "[data-void-boxes]" },
+        { "words": "Each round wears the border of the chat that made it, with that chat's icon in its top-left corner", "where": "[data-void-box-kind='round']" }
+      ],
+      "removed": [
+        { "words": "A round's pictures popping up beside a chat when you point at it" },
+        { "words": "The +n count on the third box" }
+      ]
     }
   ]
 }
