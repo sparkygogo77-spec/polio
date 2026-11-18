@@ -183,6 +183,15 @@
         { "words": "The All / Builder / Blender chips above the chats" },
         { "words": "The blue Open link, the three dots on a chat's message line, and the word Terminal at the foot" }
       ]
+    },
+    {
+      "merge": 125,
+      "commit": "lane",
+      "at": "2026-11-18T09:10:00-08:00",
+      "added": [
+        { "words": "A picked part lands as a true copy: no boxes or frames, one copy per pick" }
+      ],
+      "removed": []
     }
   ]
 }
