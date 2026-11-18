@@ -10,7 +10,11 @@
  *      chat), as Send does;
  *   4. what J reads back in the Agents panel is whole: his words, then every edit with its whole note, from the
  *      message box's Send and New chat and from Mark up's own Send;
- *   5. a press on a ✍️ Mark up button while marking reaches it: Mark up is left, as the button says.
+ *   5. a press on a ✍️ Mark up button while marking reaches it: Mark up is left, as the button says;
+ *   6. J, 6:26 pm and 6:33 pm ("I SHOULD BE ABLE TO MARK UP ALL STATES OF THE TERMINAL TOO"): Mark up leaves the
+ *      Agents panel in the state J had it, and the terminal takes marks in each: on its chats, on its messages scrolled
+ *      up, with a reply coming in, with chips waiting, and whole-screen. A line over the page pane marks the page.
+ *      Only the tool row, the typing box and its Send row take presses instead.
  *
  * Part 1 needs no server. The rest drives a build of this branch:
  *   npx next start -p 3149
@@ -155,6 +159,82 @@ if (BASE) {
     await page.waitForTimeout(300);
     const read2 = await saidLast(page);
     check("4: and the Agents panel shows it, with the whole note", read2.includes(NOTE2), read2.slice(0, 60));
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(300);
+
+    /* 6. The terminal in every state takes marks, and Mark up leaves its state as J had it; the page pane marks the page. */
+    const view = () => page.locator("[data-docked-collapse]").first().getAttribute("data-docked-collapse").catch(() => null);
+    const inside = (sel) => page.evaluate((s) => { const r = document.querySelector(s)?.getBoundingClientRect(); return r ? { x: r.x, y: r.y, w: r.width, h: r.height } : null; }, sel);
+    /** A line drawn across a box (at a share of its height); the edit it made, or null. */
+    const across = async (b, at = 0.5) => {
+      const n0 = ((await page.evaluate(() => window.__markup?.edits?.())) ?? []).length;
+      const y = b.y + b.h * at;
+      await dragTo(page, [b.x + 12, y], [b.x + b.w - 12, y + 2]);
+      const es = (await page.evaluate(() => window.__markup?.edits?.())) ?? [];
+      return es.length > n0 ? es.at(-1) : null;
+    };
+    const names = (e) => (e?.elements ?? []).map((x) => x.attr || x.nodeId || x.name || x.tag).join(" ; ");
+    if (!(await page.locator("[data-agents-docked]").count())) { await page.locator("[data-agents-button]").click(); await page.locator("[data-agents-docked]").waitFor({ timeout: 15000 }).catch(() => {}); }
+    if ((await view()) === "collapsed") { await page.locator("[data-docked-collapse]").first().click(); await page.waitForTimeout(400); }
+    const extended = await view();
+    await page.locator("[data-markup-button]").click();
+    await page.locator("[data-markup-layer]").waitFor({ timeout: 10000 }).catch(() => {});
+    await page.waitForTimeout(600);
+    check("6: with the panel open on its chats, Mark up leaves it there (the terminal does not change)", extended === "extended" && (await view()) === "extended", `${extended} → ${await view()}`);
+    const docked = await inside("[data-agents-docked]");
+    const e1 = docked ? await across({ ...docked, x: docked.x, w: docked.w }, 0.35) : null;
+    check("6: the panel on its chats takes a mark, which names what it is on there", !!e1 && (e1.elements ?? []).length > 0 && (e1.elements ?? []).every((x) => x.box.x < docked.x + docked.w), names(e1));
+    const pane = await inside("[data-studio-pane]");
+    const e2 = pane ? await across({ x: pane.x + 80, y: pane.y + 120, w: pane.w * 0.5, h: pane.h * 0.4 }) : null;
+    check("6: a line over the page pane marks the page, not the terminal, and the terminal stays as it was", !!e2 && (e2.elements ?? []).some((x) => x.nodeId || x.attr === "data-studio-pane") && !(e2.elements ?? []).some((x) => x.box.x + x.box.w <= pane.x) && (await view()) === "extended", names(e2));
+    await page.locator("[data-markup-close]").click().catch(() => page.keyboard.press("Escape"));
+    await page.waitForTimeout(300);
+
+    /* The messages (collapsed) view: scrolled up, a reply coming in, chips waiting. */
+    await page.locator("[data-docked-collapse]").first().click();
+    await page.waitForTimeout(400);
+    await page.locator("[data-markup-button]").click();
+    await page.locator("[data-void-input] [data-markup-bar]").waitFor({ timeout: 15000 }).catch(() => {});
+    await page.waitForTimeout(400);
+    check("6: with the panel on its messages, Mark up leaves it there", (await view()) === "collapsed");
+    await page.evaluate(() => { const l = document.querySelector("[data-void-lines]"); if (l) l.scrollTop = 0; });
+    await page.waitForTimeout(200);
+    const lines = await inside("[data-void-lines]");
+    const e3 = lines ? await across(lines, 0.55) : null;
+    check("6: scrolled up, the messages take a mark that names the lines it crossed", !!e3 && (e3.elements ?? []).some((x) => /data-void/.test(x.attr ?? "") || x.owner?.attr?.startsWith?.("data-void")), names(e3));
+    const had = await page.locator("[data-void-line='them']").count();
+    C14.messages.push({ at: new Date().toISOString(), text: "A reply arriving while J marks up." });
+    const came = await page.waitForFunction((n) => document.querySelectorAll("[data-void-line='them']").length > n, had, { timeout: 25000 }).then(() => true).catch(() => false);
+    if (came) {
+      await page.evaluate(() => { const l = document.querySelector("[data-void-lines]"); if (l) l.scrollTop = l.scrollHeight; });
+      await page.waitForTimeout(200);
+      const last = await page.evaluate(() => { const r = [...document.querySelectorAll("[data-void-line='them']")].at(-1)?.getBoundingClientRect(); return r ? { x: r.x, y: r.y, w: r.width, h: r.height } : null; });
+      const e4 = last ? await across(last) : null;
+      check("6: a reply that came in while marking takes a mark too", !!e4 && JSON.stringify(e4.elements ?? []).includes("A reply arriving"), names(e4));
+    } else console.log("  --   no reply came in within 25 s (the panel's poll): the streaming state was not reached");
+    const chips = await inside("[data-void-chips]");
+    const e5 = chips ? await across(chips) : null;
+    check("6: with chips waiting, the chip row takes a mark that names the chips", !!e5 && (e5.elements ?? []).some((x) => /data-box-chip|data-void-chips/.test(`${x.attr ?? ""} ${x.owner?.attr ?? ""}`)), `${chips ? "" : "no chips "}${names(e5)}`);
+    const hit = await page.evaluate(() => {
+      const top = (sel) => { const e = document.querySelector(sel); if (!e) return false; const r = e.getBoundingClientRect(); const t = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!t && (t === e || e.contains(t)); };
+      return { box: top("[data-void-text-input]"), send: top("[data-void-send='new-chat']"), tool: top("[data-markup-tool='move']"), holes: Number(document.querySelector("[data-markup-layer]")?.getAttribute("data-markup-holes") ?? 0) };
+    });
+    check("6: the typing box, its Send row and the tool row still take presses", hit.box && hit.send && hit.tool && hit.holes >= 3, JSON.stringify(hit));
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(300);
+
+    /* The whole-screen manager. */
+    await page.locator("[data-agents-manager-open]").first().click().catch(() => {});
+    const whole = await page.locator("[data-agents-manager]").waitFor({ timeout: 15000 }).then(() => true).catch(() => false);
+    if (whole) {
+      await page.locator("[data-agents-manager] [data-manager-markup]").first().click().catch(() => {});
+      await page.locator("[data-markup-layer]").waitFor({ timeout: 10000 }).catch(() => {});
+      await page.waitForTimeout(400);
+      const m = await inside("[data-agents-manager]");
+      const e6 = m ? await across({ x: m.x + 20, y: m.y + 150, w: Math.min(600, m.w - 40), h: 200 }) : null;
+      check("6: the whole-screen manager takes a mark that names what it is on", !!e6 && (e6.elements ?? []).length > 0, names(e6));
+      await page.keyboard.press("Escape");
+    } else console.log("  --   the whole-screen manager did not open: that state was not reached");
     await ctx.close();
   } finally { await browser.close(); }
   check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));

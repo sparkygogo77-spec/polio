@@ -52,7 +52,14 @@ const LINE = "rgba(255,255,255,.22)";
  * (`MessageVoid`), when that box is on screen and nothing covers it. `hole` is the box's whole form: the layer is cut
  * away there, so the row's buttons and the message box take presses while everything else stays frozen.
  */
-type Home = { slot: HTMLElement; hole: Box; tint: string };
+type Home = { slot: HTMLElement; hole: Box; holes: Box[]; tint: string };
+/**
+ * ✍️ WORDS (J, 18 Nov 2026: "I SHOULD BE ABLE TO MARK UP ALL STATES OF THE TERMINAL TOO"): the layer is cut away only
+ * where J must press or type: the tool row (the slot), the typing box and its Send row. The lines, the chips and the
+ * status line round them take marks like the rest of the screen. `hole` stays the form's box, for the checks.
+ */
+const PRESSED = ["[data-void-type]", "[data-void-keys]"];
+const rectOf = (e: Element): Box | null => { const r = e.getBoundingClientRect(); return r.width < 1 || r.height < 1 ? null : { x: Math.floor(r.left), y: Math.floor(r.top), w: Math.ceil(r.width), h: Math.ceil(r.height) }; };
 function findHome(): Home | null {
   for (const slot of document.querySelectorAll<HTMLElement>("[data-markup-slot]")) {
     const form = slot.closest<HTMLElement>("[data-void-input]") ?? slot;
@@ -60,7 +67,10 @@ function findHome(): Home | null {
     if (r.width < 120 || r.height < 20 || r.bottom <= 0 || r.right <= 0 || r.left >= window.innerWidth || r.top >= window.innerHeight) continue;
     const top = document.elementsFromPoint(r.left + r.width / 2, r.bottom - 8).find((e) => !e.closest(LAYER));
     if (!top || !form.contains(top)) continue;
-    return { slot, hole: { x: Math.floor(r.left), y: Math.floor(r.top), w: Math.ceil(r.width), h: Math.ceil(r.height) }, tint: getComputedStyle(slot).getPropertyValue("--mk-inner").trim() || SOFT };
+    const hole = { x: Math.floor(r.left), y: Math.floor(r.top), w: Math.ceil(r.width), h: Math.ceil(r.height) };
+    const parts = form === slot ? [slot] : [slot, ...PRESSED.map((q) => form.querySelector(q))];
+    const holes = parts.filter((e): e is Element => !!e).map(rectOf).filter((b): b is Box => !!b);
+    return { slot, hole, holes: holes.length ? holes : [hole], tint: getComputedStyle(slot).getPropertyValue("--mk-inner").trim() || SOFT };
   }
   return null;
 }
@@ -70,7 +80,7 @@ function markupButtonAt(x: number, y: number): Element | null {
   for (const el of document.elementsFromPoint(x, y)) { if (el.closest(LAYER)) continue; return el.closest(MARKUP_BUTTONS); }
   return null;
 }
-const sameHome = (a: Home | null, b: Home | null) => a === b || (!!a && !!b && a.slot === b.slot && a.tint === b.tint && a.hole.x === b.hole.x && a.hole.y === b.hole.y && a.hole.w === b.hole.w && a.hole.h === b.hole.h);
+const sameHome = (a: Home | null, b: Home | null) => a === b || (!!a && !!b && a.slot === b.slot && a.tint === b.tint && a.hole.x === b.hole.x && a.hole.y === b.hole.y && a.hole.w === b.hole.w && a.hole.h === b.hole.h && JSON.stringify(a.holes) === JSON.stringify(b.holes));
 
 /** A short name for what a stroke registered, for J to see at once. */
 export function strokeWords(s: Pick<StrokeEdit, "elements" | "near" | "shape">): string {
@@ -687,8 +697,8 @@ function Layer() {
   const shown = rowDrag ? reorder(edits, rowDrag.from, rowDrag.to) : edits;
 
   return (
-    <div ref={layer} data-markup-layer="" className="fixed inset-0" data-markup-hole={home ? `${home.hole.x},${home.hole.y},${home.hole.w},${home.hole.h}` : undefined}
-      style={{ zIndex: 90, cursor: tool === "move" ? "grab" : "crosshair", touchAction: "none", clipPath: home ? `path(evenodd, "M0 0H${view.w}V${view.h}H0Z M${home.hole.x} ${home.hole.y}h${home.hole.w}v${home.hole.h}h${-home.hole.w}Z")` : undefined }} onKeyDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
+    <div ref={layer} data-markup-layer="" className="fixed inset-0" data-markup-hole={home ? `${home.hole.x},${home.hole.y},${home.hole.w},${home.hole.h}` : undefined} data-markup-holes={home ? home.holes.length : undefined}
+      style={{ zIndex: 90, cursor: tool === "move" ? "grab" : "crosshair", touchAction: "none", clipPath: home ? `path(evenodd, "M0 0H${view.w}V${view.h}H0Z${home.holes.map((h) => ` M${h.x} ${h.y}h${h.w}v${h.h}h${-h.w}Z`).join("")}")` : undefined }} onKeyDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
       <svg data-markup-ink={strokesNow.length} className="absolute inset-0 h-full w-full" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
         onDoubleClick={(e) => { if (tool === "auto" || tool === "arrow" || tool === "move") openRename(e.clientX, e.clientY); }}
         style={{ background: "rgba(255,255,255,.015)", outline: `3px solid ${home?.tint ?? SOFT}`, outlineOffset: -3 }}>

@@ -249,7 +249,7 @@ export function MessageVoid({ coord, colour, priv, look = "pour", question = nul
         ) : null}
         {/* 🧰 MBAR: Mark up's tools, edit list and Send, directly above the box, in this panel's colours. */}
         {marking ? <div data-markup-slot="" style={{ "--mk-inner": colour.inner, "--mk-outer": colour.outer, minWidth: 0 } as React.CSSProperties} /> : null}
-        <span style={{ display: "flex", alignItems: "flex-start", gap: 6 }}>
+        <span data-void-type="" style={{ display: "flex", alignItems: "flex-start", gap: 6 }}>
           <OrbColumn text={text} />
           <textarea data-void-text-input="" aria-label={question ? `Answer, or say something to ${who}` : `Say something to ${who}`}
             placeholder={question ? "Type an answer, a note, or a new chat's brief" : `Say something to ${coord?.code || "the coordinator"}`}
@@ -271,7 +271,7 @@ export function MessageVoid({ coord, colour, priv, look = "pour", question = nul
             style={{ flex: "1 1 auto", minWidth: 0, boxSizing: "border-box", minHeight: 44, maxHeight: 140, resize: "none", padding: "5px 8px", borderRadius: 7, border: `1px solid ${colour.outer}66`, background: "#000", color: "#fff", font: `12.5px ${mono}`, outlineColor: colour.inner, outlineOffset: -1 }} />
         </span>
         <SizeReadLine text={text} caretLine={caretLine} past={past} />
-        <span style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
+        <span data-void-keys="" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
           {question ? key("answer", "Answer", true) : null}
           {!question || kept.length ? key("say", many ? `Send · ${ventureList.length} new chats` : `${kept.length && keptFailed ? "Send again" : "Send"} to ${coord?.code || "coordinator"}${kept.length ? ` · ${kept.length}` : ""}`, !question) : null}
           {key("note", "Note")}

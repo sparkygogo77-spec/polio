@@ -906,9 +906,12 @@ export function AgentsManager({ docked, look = "pour" }: { docked?: string; look
   const collapse = React.useCallback((on: boolean) => { setCollapsed(on); keep(COLLAPSED_KEY, { on }); }, []);
   /* Line 10: what each coordinator made, a page of its own in place of the Age foot. */
   const [products, setProducts] = React.useState(false);
-  /* 🧰 MBAR: Mark up's tool row lives above the message box, so marking shows Messages (not kept: J's view comes back on the next visit). */
+  /* 🧰 MBAR: Mark up's tool row lives above the message box, so a panel Mark up opened itself shows Messages (not kept:
+     J's view comes back on the next visit). ✍️ WORDS (J, 18 Nov 2026: "the terminal which changes up while in markup mode
+     which is an issue"): a panel J had open already stays as it is, so whatever state it is in can be marked; with no
+     message box on screen the tool row floats under the top bar. */
   const marking = useMarkup((s) => s.on);
-  React.useEffect(() => { if (marking && isDocked) { setCollapsed(true); setProducts(false); } }, [marking, isDocked]);
+  React.useEffect(() => { if (marking && isDocked && useMarkup.getState().openedDock) { setCollapsed(true); setProducts(false); } }, [marking, isDocked]);
   const lit = useAgents((s) => s.lit);
   const now = useNow();
   React.useEffect(() => managerShown(), []);
