@@ -35,7 +35,7 @@ import { createPortal } from "react-dom";
 import { AppWindow, Archive, Box, Circle, Globe, Hexagon, Maximize2, MoreHorizontal, PanelLeft, SquareTerminal, Undo2, X } from "lucide-react";
 import { cn } from "@/core/lib/cn";
 import { moltenClass, moltenKeyClass, moltenSeed, type MoltenKind } from "@/core/ui/molten";
-import { openMarkup } from "@/features/markup/store";
+import { openMarkup, useMarkup } from "@/features/markup/store";
 import { HELPER_ORIGIN } from "./context";
 import { ANSWER_URL, ASK_URL, PageFrame } from "./Decisions";
 import { LanesBoard } from "./LanesBoard";
@@ -906,6 +906,9 @@ export function AgentsManager({ docked, look = "pour" }: { docked?: string; look
   const collapse = React.useCallback((on: boolean) => { setCollapsed(on); keep(COLLAPSED_KEY, { on }); }, []);
   /* Line 10: what each coordinator made, a page of its own in place of the Age foot. */
   const [products, setProducts] = React.useState(false);
+  /* 🧰 MBAR: Mark up's tool row lives above the message box, so marking shows Messages (not kept: J's view comes back on the next visit). */
+  const marking = useMarkup((s) => s.on);
+  React.useEffect(() => { if (marking && isDocked) { setCollapsed(true); setProducts(false); } }, [marking, isDocked]);
   const lit = useAgents((s) => s.lit);
   const now = useNow();
   React.useEffect(() => managerShown(), []);

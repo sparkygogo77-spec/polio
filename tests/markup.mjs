@@ -146,6 +146,11 @@ async function onBoard(browser, label, open) {
   page.setDefaultTimeout(120_000);
   page.on("pageerror", (e) => errors.push(`${label}: ${e.message}`));
   await open(page);
+  /* 🧰 MBAR: Mark up's tool row lives above the coordinator's message box, and Mark up opens the Agents panel when it
+     is closed (the board then fits the room beside it). Here the panel is open first, so "to the pixel" below is
+     about Mark up alone; tests/markup-bar.mjs covers the panel opening and closing. */
+  await page.locator("[data-agents-button]").click().catch(() => {});
+  await page.locator("[data-agents-docked]").waitFor({ timeout: 15000 }).catch(() => {});
   /* The board settles on its own first (a face arriving moves a part by a pixel): wait for three readings alike, a second apart. */
   let before = await settled(page);
   for (let i = 0, same = 0; i < 20 && same < 3; i++) { await page.waitForTimeout(1000); const b = await settled(page); same = b === before ? same + 1 : 0; before = b; }
@@ -236,7 +241,8 @@ async function onBoard(browser, label, open) {
 
   /* Send: one press, every stroke with what it touched and a picture; the Helper writes it as it would on J's PC. */
   posts.length = 0;
-  await page.locator("[data-markup-note]").fill("What is missing here");
+  /* 🧰 MBAR: above the message box, the words typed in the box are the mark-up's note. */
+  await page.locator((await page.locator("[data-markup-note]").count()) ? "[data-markup-note]" : "[data-void-text-input]").fill("What is missing here");
   /* For the picture round: the layer as J sees it, and what Send makes of it (MARKUP_SHOTS=<folder>). */
   if (process.env.MARKUP_SHOTS && label === "solface") await page.screenshot({ path: join(process.env.MARKUP_SHOTS, "layer.png") });
   if (!n) { check(`${label}: strokes to send`, false); await ctx.close(); return; }
