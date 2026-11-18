@@ -266,8 +266,7 @@ export function MessageVoid({ coord, colour, priv, look = "pour", question = nul
         {/* 🪐 SKY (edit 13): three equal big boxes: Mark up's kept edits, then question pictures and rounds. */}
         <Boxes items={boxItems(kept, keptPics, pictures)} colour={colour} failed={!!keptFailed} onRemove={removeKept} onOpenEdit={openMarkup} onOpenPicture={onPicture} />
         {kept.length ? <span data-void-chips-words="" style={{ fontSize: 10.5, color: keptFailed ? "#ffc9c9" : DIM }}>{keptFailed ? "not sent yet: kept" : `${kept.length === 1 ? "edit goes" : "edits go"} with your words`}</span> : null}
-        {/* 🧰 MBAR: Mark up's tools, edit list and Send, directly above the box, in this panel's colours. */}
-        {marking ? <div data-markup-slot="" style={{ "--mk-inner": colour.inner, "--mk-outer": colour.outer, minWidth: 0 } as React.CSSProperties} /> : null}
+        {/* ✍️ WORDS (J, 18 Nov 2026, 7:47 pm): Mark up's tools moved to the Add bar; this box keeps the note. */}
         <span data-void-type="" style={{ display: "flex", alignItems: "flex-start", gap: 6 }}>
           <OrbColumn text={text} />
           <textarea data-void-text-input="" aria-label={question ? `Answer, or say something to ${who}` : `Say something to ${who}`}

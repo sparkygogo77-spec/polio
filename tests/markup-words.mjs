@@ -100,11 +100,13 @@ const middle = (page, sel) => page.evaluate((s) => { const e = [...document.quer
 /** Draw one line on the board, and give it a note through the list's "+ note". */
 async function markOne(page, note) {
   await dragTo(page, [700, 420], [1000, 440]);
+  if (!(await page.locator("[data-markup-row-note]").count())) await page.locator("[data-markup-more]").click();
   await page.locator("[data-markup-row-note]").last().click();
   const box = page.locator("[data-markup-edit-note]");
   await box.fill(note);
   const kept = await box.inputValue();
   await box.press("Enter");
+  if ((await page.locator("[data-markup-more][aria-pressed='true']").count())) await page.locator("[data-markup-more]").click();
   return kept;
 }
 const saidLast = (page) => page.evaluate(() => [...document.querySelectorAll("[data-void-line='you'] [data-void-text]")].at(-1)?.textContent ?? "");
@@ -126,7 +128,7 @@ if (BASE) {
 
     /* 5. The top bar's ✍️ Mark up, pressed while marking, leaves Mark up. */
     await page.locator("[data-markup-button]").click();
-    await page.locator("[data-void-input] [data-markup-bar]").waitFor({ timeout: 15000 }).catch(() => {});
+    await page.locator("[data-markup-dock] [data-markup-bar]").waitFor({ timeout: 15000 }).catch(() => {});
     const at = await middle(page, "[data-markup-button]");
     if (at) await page.mouse.click(at[0], at[1]);
     await page.waitForTimeout(300);
@@ -134,7 +136,7 @@ if (BASE) {
 
     /* 2 and 3. A long note, kept whole; New chat with no typed words sends every mark. */
     await page.locator("[data-markup-button]").click();
-    await page.locator("[data-void-input] [data-markup-bar]").waitFor({ timeout: 15000 }).catch(() => {});
+    await page.locator("[data-markup-dock] [data-markup-bar]").waitFor({ timeout: 15000 }).catch(() => {});
     const kept = await markOne(page, LONG);
     check("2: the note box takes a long note whole", kept === LONG, `${kept.length} of ${LONG.length}`);
     await page.locator("[data-markup-close]").click();
@@ -155,7 +157,7 @@ if (BASE) {
 
     /* 4. Mark up's own Send shows there too, whole. */
     await page.locator("[data-markup-button]").click();
-    await page.locator("[data-void-input] [data-markup-bar]").waitFor({ timeout: 15000 }).catch(() => {});
+    await page.locator("[data-markup-dock] [data-markup-bar]").waitFor({ timeout: 15000 }).catch(() => {});
     const NOTE2 = `${NOTE1} (sent from the tool row)`;
     await markOne(page, NOTE2);
     posts.length = 0;
@@ -202,7 +204,7 @@ if (BASE) {
     /* The messages (collapsed) view: scrolled up, a reply coming in, chips waiting. */
     await toView("terminal");
     await markOn();
-    await page.locator("[data-void-input] [data-markup-bar]").waitFor({ timeout: 15000 }).catch(() => {});
+    await page.locator("[data-markup-dock] [data-markup-bar]").waitFor({ timeout: 15000 }).catch(() => {});
     check("6: with the panel on its messages, Mark up leaves it there", (await marking()) && (await view()) === "terminal");
     /* J, 7:03 pm: "still cant draw over the coordinator panel". Every point of the column takes ink, but the three rows J presses. */
     const ink = await page.evaluate(() => {
@@ -249,7 +251,7 @@ if (BASE) {
     });
     check("6: the typing box, its Send row and the tool row still take presses", hit.box === true && hit.send === true && hit.tool === true && hit.holes >= 3, JSON.stringify(hit));
     const steady = await page.evaluate(async () => { const seen = new Set(); for (let i = 0; i < 20; i++) { seen.add(document.querySelector("[data-markup-bar]")?.getAttribute("data-markup-bar")); await new Promise((r) => setTimeout(r, 50)); } return [...seen]; });
-    check("6: with a long list the tool row stays above the message box (it does not jump out and back)", steady.length === 1 && steady[0] === "panel", JSON.stringify(steady));
+    check("6: with a long list the tool row stays in the Add bar (it does not jump out and back)", steady.length === 1 && steady[0] === "dock", JSON.stringify(steady));
     /* J, 7:25 pm: "markup is unusable once I close the terminal ... the pen goes away". Shut it from its line while marking. */
     const tl = await inside("[data-terminal-line]");
     if (tl) await page.mouse.click(tl.x + tl.w / 2, tl.y + tl.h / 2);
