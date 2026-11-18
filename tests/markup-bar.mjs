@@ -97,6 +97,8 @@ function near(a, b) {
 }
 const settle = async (page) => { let s = await settled(page); for (let i = 0, same = 0; i < 20 && same < 3; i++) { await page.waitForTimeout(1000); const b = await settled(page); same = b === s ? same + 1 : 0; s = b; } return s; };
 const edits = (page) => page.evaluate(() => window.__markup?.edits?.() ?? null);
+/** ✍️ WORDS: the folded Add bar's "⋯" (every tool and the list) on or off. */
+const more = async (page, on) => { const lit = (await page.locator("[data-markup-more][aria-pressed='true']").count()) > 0; if (lit !== on) await page.locator("[data-markup-more]").click(); };
 const kinds = async (page) => ((await edits(page)) ?? []).map((e) => e.kind);
 
 /** Named parts on the board, visible, the top thing at their middle, clear of the screen's edges. */
@@ -155,7 +157,7 @@ const rowOf = (page) => page.evaluate(() => {
   const low = document.elementsFromPoint(innerWidth / 2, innerHeight - 30).concat(document.elementsFromPoint(innerWidth * 0.7, innerHeight - 30));
   return {
     where: bar.getAttribute("data-markup-bar"), bar: r(bar), box: box ? r(box) : null, form: form ? r(form) : null,
-    inForm: !!form && !!box && form.contains(box), inLayer: !!bar.closest("[data-markup-layer]"),
+    inForm: !!form && !!box && form.contains(box), inLayer: !!bar.closest("[data-markup-layer]"), inDrawer: !!bar.closest("[data-drawer]"), folded: bar.hasAttribute("data-markup-folded"), inBox: !!bar.closest("[data-void-input]"),
     before: !!box && !!(bar.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING),
     tools: [...bar.querySelectorAll("[data-markup-tool]")].map((b) => b.getAttribute("data-markup-tool")),
     tops: [...bar.querySelectorAll("button")].map((b) => Math.round(b.getBoundingClientRect().top)),
@@ -181,14 +183,20 @@ async function onBoard(browser, label, open) {
   const panelWas = await page.locator("[data-agents-docked]").count();
   await page.locator("[data-markup-button]").click();
   const layer = await page.locator("[data-markup-layer]").waitFor({ timeout: 10000 }).then(() => true).catch(() => false);
-  await page.locator("[data-void-input] [data-markup-bar]").waitFor({ timeout: 15000 }).catch(() => {});
+  await page.locator("[data-markup-dock] [data-markup-bar]").waitFor({ timeout: 15000 }).catch(() => {});
   let row = await rowOf(page);
   check(`${label} 1: Mark up opens the Agents panel when it is closed, on the coordinator's messages`, layer && panelWas === 0 && (await page.locator("[data-agents-docked] [data-message-void]").count()) === 1);
-  check(`${label} 1: the tool row is in the message box's own form, directly above the box`, !!row && row.where === "panel" && row.inForm && !row.inLayer && row.before && !!row.box && row.bar.b <= row.box.y + 1 && row.box.y - row.bar.b < 14 && row.bar.x >= row.form.x && row.bar.r <= row.form.r + 1, JSON.stringify(row && { where: row.where, bar: row.bar, box: row.box }));
-  if (!row || row.where !== "panel") { if (SHOTS && label === "solface") await page.screenshot({ path: join(SHOTS, "base.png") }); await ctx.close(); return; }
-  check(`${label} 1: Draw, Arrow, Area, Move, Rename and Focus are all in it, with Undo, Send, Snapshot and Done; the box below is its note`, ["auto", "arrow", "area", "move", "rename", "focus"].every((t) => row.tools.includes(t)) && row.has.undo && row.has.send && row.has.snapshot && row.has.close && !row.has.note, JSON.stringify({ tools: row.tools, has: row.has }));
+  /* ✍️ WORDS (J, 18 Nov 2026, 7:47 pm): the tools sit at the foot of the board's Add bar; the message box keeps the note. */
+  check(`${label} 1: the tool row is in the Add bar at the foot of the board, folded there with the bar`, !!row && row.where === "dock" && row.inDrawer && row.folded && !row.inLayer && !row.inBox && row.bar.b > 950 * 0.8, JSON.stringify(row && { where: row.where, bar: row.bar, drawer: row.inDrawer, folded: row.folded }));
+  if (!row || row.where !== "dock") { if (SHOTS && label === "solface") await page.screenshot({ path: join(SHOTS, "base.png") }); await ctx.close(); return; }
+  check(`${label} 1: folded, it shows the tools used last (Draw, Area, Move, Arrow at first) with Undo, Send and Done, and no note box of its own`, ["auto", "arrow", "area", "move"].every((t) => row.tools.includes(t)) && !row.tools.includes("rename") && row.has.undo && row.has.send && row.has.close && !row.has.note, JSON.stringify({ tools: row.tools, has: row.has }));
+  await page.locator("[data-markup-more]").click();
+  const all = await rowOf(page);
+  check(`${label} 1: "⋯" shows every tool and Snapshot without opening the shelf`, ["auto", "arrow", "area", "move", "rename", "focus"].every((t) => all.tools.includes(t)) && all.has.snapshot, JSON.stringify(all.tools));
+  await page.locator("[data-markup-more]").click();
+  check(`${label} 1: the message box keeps its typing box, with no tool row in it`, (await page.locator("[data-void-input] [data-markup-bar]").count()) === 0 && (await page.locator("[data-void-text-input]").count()) === 1);
   check(`${label} 1: it is one row`, new Set(row.tops).size === 1 && row.bar.h <= 30, JSON.stringify({ tops: [...new Set(row.tops)], h: row.bar.h }));
-  check(`${label} 2: no bar at the bottom of the screen`, !row.lowUi && (await page.locator("[data-markup-layer] [data-markup-bar]").count()) === 0);
+  check(`${label} 2: the row is not drawn in the layer`, (await page.locator("[data-markup-layer] [data-markup-bar]").count()) === 0);
   check(`${label} 2: no pink in the row or round the screen`, row.pink.length === 0, row.pink.slice(0, 4).join(" | "));
   const hit = await page.evaluate(() => {
     const at = (sel) => { const e = document.querySelector(sel); if (!e) return false; const r = e.getBoundingClientRect(); const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!top && (top === e || e.contains(top)); };
@@ -202,12 +210,14 @@ async function onBoard(browser, label, open) {
   if (two) {
     const [a, b] = two;
     await dragTo(page, [b.x + 3, b.cy], [b.x + b.w - 3, b.cy + 1]);
+    const after = await page.evaluate(() => ["area", "move"].map((t) => { const e = document.querySelector(`[data-markup-tool='${t}']`); if (!e) return false; const r = e.getBoundingClientRect(); const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!top && (top === e || e.contains(top)); }));
+    check(`${label} 3: after a stroke, Area and Move are still there and take presses`, after.every(Boolean), JSON.stringify(after));
     check(`${label} 3: Draw makes a stroke that names what it crossed`, (await kinds(page))[n++] === "stroke" && !!(await edits(page))?.[0]?.elements?.some((e) => e.nodeId === b.id));
     await page.locator("[data-markup-tool='area']").click();
     await dragTo(page, [Math.max(a.x - 6, 2), Math.max(a.y - 6, 62)], [a.x + a.w + 6, a.y + a.h + 6]);
     check(`${label} 3: Area boxes part of the screen`, (await kinds(page))[n++] === "area" && (await page.locator("[data-markup-area]").count()) === 1, (await kinds(page)).join());
     await page.locator("[data-markup-tool='move']").click();
-    check(`${label} 3: Move is a tool in the row like the others, and lights in the panel's colour`, await page.evaluate(() => { const b = document.querySelector("[data-markup-tool='move']"), o = document.querySelector("[data-markup-tool='area']"); return b.getAttribute("aria-pressed") === "true" && !!b.closest("[data-void-input]") && getComputedStyle(b).backgroundColor !== getComputedStyle(o).backgroundColor; }));
+    check(`${label} 3: Move is a tool in the row like the others, and lights in the panel's colour`, await page.evaluate(() => { const b = document.querySelector("[data-markup-tool='move']"), o = document.querySelector("[data-markup-tool='area']"); return b.getAttribute("aria-pressed") === "true" && !!b.closest("[data-markup-dock]") && getComputedStyle(b).backgroundColor !== getComputedStyle(o).backgroundColor; }));
     await dragTo(page, [a.cx, a.cy], [b.cx, b.cy]);
     const k = (await kinds(page))[n];
     check(`${label} 3: Move picks a part up and drops it (a move or a swap)`, k === "move" || k === "swap", String(k));
@@ -215,7 +225,9 @@ async function onBoard(browser, label, open) {
   } else console.log(`  --   ${label}: no two named parts in view to mark`);
   const w = await someWords(page);
   if (w) {
+    await more(page, true);
     await page.locator("[data-markup-tool='rename']").click();
+    await more(page, false);
     await page.mouse.click(w.x, w.y);
     const input = await page.locator("[data-markup-rename-input]").waitFor({ timeout: 5000 }).then(() => true).catch(() => false);
     if (input) { await page.keyboard.type("New words here"); await page.keyboard.press("Enter"); await page.waitForTimeout(150); }
@@ -223,15 +235,17 @@ async function onBoard(browser, label, open) {
     check(`${label} 3: Rename types new words over a part's words`, input && k === "rename", String(k));
     if (k === "rename") n++;
   } else console.log(`  --   ${label}: no words in view to rename`);
+  await more(page, true);
   await page.locator("[data-markup-tool='focus']").click();
   await dragTo(page, [700, 300], [1100, 600]);
-  check(`${label} 3: Focus darkens all but a box, and its Zoom and × join the row`, (await page.locator("[data-markup-focus]").count()) === 1 && (await page.locator("[data-void-input] [data-markup-zoom]").count()) === 1 && (await page.locator("[data-void-input] [data-markup-focus-clear]").count()) === 1);
+  check(`${label} 3: Focus darkens all but a box, and its Zoom and × join the row`, (await page.locator("[data-markup-focus]").count()) === 1 && (await page.locator("[data-markup-dock] [data-markup-zoom]").count()) === 1 && (await page.locator("[data-markup-dock] [data-markup-focus-clear]").count()) === 1);
   await page.locator("[data-markup-focus-clear]").click();
   await page.locator("[data-markup-tool='auto']").click();
   row = await rowOf(page);
   const count = await page.locator("[data-markup-send]").getAttribute("data-markup-send");
-  check(`${label} 3: the edit list is above the row, in the same form, and Send carries the count`, n > 0 && !!row.list && row.list.inForm && row.list.b <= row.bar.y + 1 && Number(count) === n && new RegExp(`· ${n}$`).test((await page.locator("[data-markup-send]").textContent()) ?? ""), JSON.stringify({ n, count, list: row.list, bar: row.bar }));
-  check(`${label} 2: still no pink with the list open, and nothing at the bottom of the screen`, row.pink.length === 0 && !row.lowUi, row.pink.slice(0, 4).join(" | "));
+  check(`${label} 3: with "⋯" the edit list pops up above the row, and Send carries the count`, n > 0 && !!row.list && row.list.b <= row.bar.y + 1 && Number(count) === n && new RegExp(`· ${n}$`).test((await page.locator("[data-markup-send]").textContent()) ?? ""), JSON.stringify({ n, count, list: row.list, bar: row.bar }));
+  check(`${label} 2: still no pink with the list open`, row.pink.length === 0, row.pink.slice(0, 4).join(" | "));
+  await more(page, false);
   if (SHOTS && label === "solface") await page.screenshot({ path: join(SHOTS, "row.png") });
   if (!n) { check(`${label}: an edit to send`, false); await ctx.close(); return; }
 
@@ -242,8 +256,9 @@ async function onBoard(browser, label, open) {
   const mid = await settled(page);
   check(`${label} 5: Done leaves and gives the site panel back; every part is where it was (the board fits the room again: within a pixel)`, closed.layer === 0 && closed.panel === 0 && closed.row === 0 && near(before, mid) && before.length > 50, `${JSON.stringify(closed)} ${diffOf(before, mid)}`);
   await page.locator("[data-markup-button]").click();
-  await page.locator("[data-void-input] [data-markup-bar]").waitFor({ timeout: 15000 }).catch(() => {});
-  check(`${label} 5: the edits are kept through a close, as chips in the message box and rows in the list`, ((await edits(page)) ?? []).length === n && Number(await page.locator("[data-void-chips]").getAttribute("data-void-chips")) === n && (await page.locator("[data-markup-row]").count()) === n);
+  await page.locator("[data-markup-dock] [data-markup-bar]").waitFor({ timeout: 15000 }).catch(() => {});
+  check(`${label} 5: the edits are kept through a close, as chips in the message box`, ((await edits(page)) ?? []).length === n && Number(await page.locator("[data-void-chips]").getAttribute("data-void-chips")) === n);
+  check(`${label} 5: folded, the tools used last are kept through a close (Focus and Rename were picked)`, (await page.locator("[data-markup-dock] [data-markup-tool='focus']").count()) === 1 && (await page.locator("[data-markup-dock] [data-markup-tool='rename']").count()) === 1 && (await page.locator("[data-markup-more][aria-pressed='true']").count()) === 0);
 
   /* 4. The message box takes typing while marking; its words go with the row's one Send. */
   posts.length = 0;
@@ -269,8 +284,8 @@ async function onBoard(browser, label, open) {
   const open0 = await settle(page);
   const form0 = await page.evaluate(() => Math.round(document.querySelector("[data-void-input]")?.getBoundingClientRect().height ?? 0));
   await page.locator("[data-manager-markup]").click();
-  await page.locator("[data-void-input] [data-markup-bar]").waitFor({ timeout: 15000 }).catch(() => {});
-  const there = await page.locator("[data-void-input] [data-markup-bar]").count();
+  await page.locator("[data-markup-dock] [data-markup-bar]").waitFor({ timeout: 15000 }).catch(() => {});
+  const there = await page.locator("[data-markup-dock] [data-markup-bar]").count();
   const two2 = await boardParts(page);
   if (two2) await dragTo(page, [two2[1].x + 3, two2[1].cy], [two2[1].x + two2[1].w - 3, two2[1].cy + 1]);
   await page.locator("[data-markup-undo]").click().catch(() => {});
@@ -278,7 +293,7 @@ async function onBoard(browser, label, open) {
   await page.waitForTimeout(300);
   const open1 = await settled(page);
   const form1 = await page.evaluate(() => Math.round(document.querySelector("[data-void-input]")?.getBoundingClientRect().height ?? 0));
-  check(`${label} 1: from a panel J had open, the row is there too, and Done leaves the panel open with its box as it was`, there === 1 && (await page.locator("[data-agents-docked]").count()) === 1 && (await page.locator("[data-markup-slot]").count()) === 0 && form0 > 0 && form0 === form1, `${form0} → ${form1}`);
+  check(`${label} 1: from a panel J had open, the row is there too, and Done leaves the panel open with its box as it was`, there === 1 && (await page.locator("[data-agents-docked]").count()) === 1 && (await page.locator("[data-markup-dock]").count()) === 0 && form0 > 0 && form0 === form1, `${form0} → ${form1}`);
   check(`${label} 5: with the panel open already, marking up moves nothing on the board, to the pixel`, open0 === open1 && open0.length > 50, diffOf(open0, open1));
   await ctx.close();
 }
@@ -318,12 +333,12 @@ async function onAppParts(browser) {
   await page.locator("[data-agents-button]").click();
   await page.locator("[data-agents-docked]").waitFor({ timeout: 15000 }).catch(() => {});
   await page.locator("[data-markup-button]").click();
-  await page.locator("[data-void-input] [data-markup-bar]").waitFor({ timeout: 15000 }).catch(() => {});
+  await page.locator("[data-markup-dock] [data-markup-bar]").waitFor({ timeout: 15000 }).catch(() => {});
   /* An empty stretch of a bar of the Builder's own: points whose topmost thing (the layer aside) is a holder of at least three named things, with the nearest of them to its right. */
   const spot = await page.evaluate(() => {
     const under = (x, y) => document.elementsFromPoint(x, y).find((e) => !e.closest("[data-markup-layer]"));
     for (const bar of document.querySelectorAll("[data-app-topbar], header, [role='toolbar']")) {
-      if (bar.closest("[data-markup-slot], [data-agents-docked], [data-node-id]")) continue;
+      if (bar.closest("[data-markup-slot], [data-markup-dock], [data-drawer], [data-agents-docked], [data-node-id]")) continue;
       const r = bar.getBoundingClientRect();
       if (r.width < 400 || r.height < 20 || r.top > 200) continue;
       for (let x = r.left + 8; x < r.right - 40; x += 6) {
