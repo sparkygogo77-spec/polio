@@ -89,7 +89,11 @@ await open();
   check("a project can be renamed", (await page.locator("[data-project-name]").innerText()) === "Coins");
 
   /* Drag Mochi in. */
-  await card("b").dragTo(page.locator("[data-project-group]"));
+  /* DOCK (17 Nov 2026): with the panel on the right the cards stand one to a row at 1440, so the project and Mochi are
+   * not both in a 1000-tall window: scroll to where the project's foot and Mochi both show, and drop on the foot. */
+  const gBox = await page.evaluate(() => { const r = document.querySelector("[data-project-group]").getBoundingClientRect(); return { bottom: r.bottom + scrollY, h: r.height }; });
+  await page.evaluate((y) => window.scrollTo(0, y), Math.max(0, gBox.bottom - 120));
+  await card("b").dragTo(page.locator("[data-project-group]"), { targetPosition: { x: 60, y: gBox.h - 40 } });
   await page.waitForTimeout(300);
   check("dragging a card onto a project puts it there", (await page.locator('[data-project-group] [data-build-id="b"]').count()) === 1);
 }

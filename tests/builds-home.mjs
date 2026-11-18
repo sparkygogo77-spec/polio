@@ -194,8 +194,9 @@ const projectsIn = (page) => page.evaluate(() => JSON.parse(localStorage.getItem
   /* 5. No page errors, no new request. */
   check("no page errors on the Builds page", errors.length === 0, errors.join(" | ").slice(0, 200));
   const base = new URL(BASE);
-  const strange = requests.filter((u) => { const x = new URL(u); if (x.host !== base.host) return true; return /^\/api\//.test(x.pathname) && !/^\/api\/(version|studio\/repo)$/.test(x.pathname); });
-  check("the page makes no request beyond its own files, /api/version and /api/studio/repo", strange.length === 0, strange.slice(0, 5).join(", "));
+  /* DOCK (17 Nov 2026): the panel on the right reads the chats (/api/lanes) and the Helper on this PC, as the Agents panel does. */
+  const strange = requests.filter((u) => { const x = new URL(u); if (x.origin === "http://127.0.0.1:47821") return false; if (x.host !== base.host) return true; return /^\/api\//.test(x.pathname) && !/^\/api\/(version|studio\/repo|lanes)$/.test(x.pathname); });
+  check("the page makes no request beyond its own files, /api/version, /api/studio/repo and the dock's reads (/api/lanes, the Helper)", strange.length === 0, strange.slice(0, 5).join(", "));
 
   /* 4. The dock's message is taken into the record. */
   const taken = await page.evaluate(() => new Promise((done) => {
