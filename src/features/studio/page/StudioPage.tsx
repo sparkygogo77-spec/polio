@@ -335,7 +335,11 @@ export function StudioPage() {
 
       <Toolbar libraryOpen={libraryOpen} onToggleLibrary={() => setLibraryOpen((v) => !v)} />
 
-      <div className="flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1">
+        {/* 🪐 SKY (J, 18 Nov, edit 1): with a coordinator's panel open, the one ground spans the panel and the board, so
+            the coordinator stands on the same nebula as the board instead of a section of its own. First child, so
+            the panel and the board (both positioned, later) paint over it. */}
+        {agentsLeft ? <Workspace /> : null}
         {/* Colour and texture on the left; the parts library lives under the
             board now, so the board keeps the width. */}
         {/*
@@ -451,7 +455,7 @@ export function StudioPage() {
               (J, 2026-10-06, `tests/board-top-strip.mjs`). */}
           <NewSiteOffer />
           <ImportStrip />
-          <Workspace />
+          {agentsLeft ? null : <Workspace />}
           {/* The little live window floats over the column, not inside the
               scroll: a companion that slid away as the page went by would be
               a poor companion. `offsetParent` is this element. */}
