@@ -117,11 +117,12 @@ try {
 
   /* Mark up: a line and an area on the board, then Send. */
   await page.locator("[data-markup-button]").click();
-  await page.locator("[data-void-input] [data-markup-bar]").waitFor({ timeout: 90000 }).catch(async (e) => { if (SHOTS) await page.screenshot({ path: join(SHOTS, "no-bar.png") }); throw e; });
+  await page.locator("[data-markup-bar]").first().waitFor({ timeout: 90000 }).catch(async (e) => { if (SHOTS) await page.screenshot({ path: join(SHOTS, "no-bar.png") }); throw e; });
   await page.waitForTimeout(800);
   const f = await page.evaluate(() => { const r = document.querySelector("[data-frame]").getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
   const a = [f.x + f.w * 0.08, f.y + 400], b = [f.x + f.w * 0.4, f.y + 410];
   await dragTo(page, a, b);
+  if (!(await page.locator("[data-markup-tool='area']").isVisible().catch(() => false))) await page.locator("[data-markup-more]").first().click().catch(() => {});
   await page.locator("[data-markup-tool='area']").click();
   await dragTo(page, [f.x + f.w * 0.1, f.y + 470], [f.x + f.w * 0.35, f.y + 560]);
   const before = await boxes(page);
