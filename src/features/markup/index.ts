@@ -2,6 +2,7 @@ import { PenLine } from "lucide-react";
 import { defineFeature } from "@/core/types";
 import { MarkupButton } from "./MarkupButton";
 import { MarkupLayer } from "./MarkupLayer";
+import { PendingMarks } from "./PendingMarks";
 import { openMarkup } from "./store";
 
 const onSiteRoutes = ["/builder", "/builder/*", "/studio", "/studio/*"];
@@ -17,6 +18,8 @@ export const markup = defineFeature({
     /* Beside Agents (21.5): it is a message to the agents, drawn. */
     { id: "markup.button", order: 21.6, component: MarkupButton, routes: onSiteRoutes },
     { id: "markup.layer", order: 98.8, component: MarkupLayer, routes: onSiteRoutes },
+    /* 🌱 GROW: sent edits stay on the board as ghosts, with the coordinator's Queued changes list. */
+    { id: "markup.pending", order: 98.9, component: PendingMarks, routes: onSiteRoutes },
   ],
   commands: [
     { id: "markup.open", label: "Mark up: draw what is wrong", group: "Builder", icon: PenLine, keywords: ["mark", "draw", "snapshot", "annotate", "coordinator"], run: () => openMarkup() },

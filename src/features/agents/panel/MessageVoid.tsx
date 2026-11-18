@@ -19,6 +19,8 @@ import { BLOCKED_WORDS, useConnect } from "./connect";
 import { SAID_KEY, voidLines, type SaidLine, type VoidCoord, type VoidLook } from "./voidFeed";
 import { BoxChip } from "@/features/markup/Chip";
 import { rowWords } from "@/features/markup/edits";
+import { keepSent } from "@/features/markup/pending";
+import { toPage } from "@/features/markup/register";
 import { clearKept, loadKept, pressOf, refusedRename, removeKept, sentWords, useKept, withoutRenames } from "@/features/markup/kept";
 import { openMarkup, setMarkupWords, useMarkup } from "@/features/markup/store";
 import { OrbColumn, SizeReadLine } from "./orb/Orb";
@@ -31,15 +33,15 @@ const LOG = "#8f899e";
 const EDGE = "0 1px 2px #000, 0 0 4px #000";
 const LIVE_BUILDER = "https://polio-two.vercel.app";
 
-type Reply = { ok: true } | { ok: false; says: string; status?: number };
+type Reply = { ok: true; at?: string } |{ ok: false; says: string; status?: number };
 /** One press to the helper (shared with the quote composer, QUOTE). `status` is the helper's answer when it gave one. */
 export async function post(url: string, body: Record<string, unknown>, newer = false, wait = 4000): Promise<Reply> {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), wait);
   try {
     const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: stop.signal });
-    const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
-    if (r.ok && j?.ok) return { ok: true };
+    const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string; at?: string } | null;
+    if (r.ok && j?.ok) return { ok: true, ...(typeof j.at === "string" ? { at: j.at } : {}) };
     if (r.status === 401) return { ok: false, status: 401, says: "Not sent: this browser is not paired with your PC." };
     return { ok: false, status: r.status, says: r.status === 403 && newer ? "Not saved on your PC: the Helper there is older than this Builder." : `Not sent: ${j?.error ?? `the helper answered ${r.status}`}.` };
   } catch {
@@ -175,6 +177,8 @@ export function MessageVoid({ coord, colour, priv, look = "pour", question = nul
     if (!r.ok) { useKept.setState({ failed: r.says }); setSays(`${r.says} Your words and ${kept.length === 1 ? "edit are" : `${kept.length} edits are`} kept: press Send again.`); return; }
     const row: SaidLine = { at: new Date().toISOString(), kind: ask ?? "say", text: sentWords(kept, words), to: coord.id };
     const next = [...readSaid(), row].slice(-60);
+    /* 🌱 GROW: the edits that went stay on the board as ghosts until they are built. */
+    keepSent(kept, r.at, (bx) => toPage(bx));
     keepSaid(next); setSaid(next); setText(""); clearKept();
     stuck.current = true;
     setSays(SAY_WHEN);

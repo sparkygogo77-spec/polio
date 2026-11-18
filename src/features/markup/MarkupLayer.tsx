@@ -30,6 +30,7 @@ import { shootBoard, type Crop } from "@/features/agents/shot";
 import { wordsElement } from "@/features/studio/WordsInPlace";
 import { BoardChip, CHIP, chipColour, chipKind } from "./Chip";
 import { areaHolding, boxOfEdit, doOrder, pressEdits, reorder, rowWords, summaryOf, toggleAfter, without, type AreaEdit, type Edit, type StrokeEdit } from "./edits";
+import { keepSent } from "./pending";
 import { clearKept, loadKept, nextIdOf, overlapOf, refusedRename, sentWords, setEdits as keepEdits, setFocus, setPics, setZoom, sigOf, useKept, withoutRenames, type Pic, type Pics } from "./kept";
 import { boardParents, boxOfEl, copyOf, landingAt, landingFrom, partOf, pickAt, scaleOf, type Over } from "./moves";
 import { boardFrame, boxOf, elementMap, isClosed, LAYER, register, subjectOf, toPage, type Box, type Pt, type Registered, type Shape } from "./register";
@@ -97,13 +98,17 @@ export async function postPress(body: Record<string, unknown> & { edits?: Record
   return r && refusedRename(r) && body.edits ? post(withoutRenames(body as typeof body & { edits: Record<string, unknown>[] })) : r;
 }
 
+/** 🌱 GROW: the `at` the Helper gave the last press that went through. */
+let lastAt: string | undefined;
 async function post(body: Record<string, unknown>): Promise<string> {
+  lastAt = undefined;
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), 20_000);
   try {
     const r = await fetch(`${HELPER_ORIGIN}/lanes/press`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: stop.signal });
-    const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
-    if (r.ok && j?.ok) return "";
+    const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string; at?: string } | null;
+    /* 🌱 GROW: the press's own time, so its edits' ghosts can find their group in marks-status.json. */
+    if (r.ok && j?.ok) { lastAt = typeof j.at === "string" ? j.at : undefined; return ""; }
     return r.status === 403 ? "Not saved: the Helper on your PC is older than this Builder. It takes mark-ups once it is updated." : `Not saved: ${j?.error ?? `the Helper answered ${r.status}`}.`;
   } catch {
     if (window.location.origin !== LIVE_BUILDER) return "Not saved: the Helper takes presses from the live Builder only.";
@@ -663,6 +668,8 @@ function Layer() {
     /* 💭 BUBBLE: a send that fails keeps every edit (here and in this browser) for Send again. */
     if (r) { setSaid(`${r} Your edits are kept: press Send again when it's ready.`); useKept.setState({ failed: r }); return; }
     setSaid(`Sent ${edits.length} ${edits.length === 1 ? "edit" : "edits"} to the coordinator: it reads them on its next turn.`);
+    /* 🌱 GROW: what went stays on the board as ghosts until it is built. */
+    keepSent(out, lastAt, (bx) => toPage(bx));
     clearKept(); setNote(""); markSent(sentWords(out, wordsNow())); parts.current.clear();
   };
 
