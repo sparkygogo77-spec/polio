@@ -12,6 +12,7 @@ import { SaveLine } from "./SaveLine";
 import { PublishCheckDialog } from "./PublishCheck";
 import { ExportDialog, openExportDialog } from "./ExportDialog";
 import { LaunchKitKey } from "./LaunchKit";
+import { interfaceAddEntries, interfaceOpen, siteOnly } from "./interface/onBoard";
 import { isLinkable } from "./shelf/ui";
 import { CATEGORIES, categoryOf, featuresByCategory, getFeature, type FeatureDef } from "./shelf";
 import { FORMAT_FIELDS } from "./format";
@@ -35,6 +36,8 @@ const PreviewPage = dynamic<RouteProps>(() => import("./live/PreviewPage").then(
 /** The Builder answers on /builder and keeps the old /studio addresses working. */
 const onSiteRoutes = ["/builder", "/builder/*", "/studio", "/studio/*"];
 const onStudio = () => typeof window !== "undefined" && /^\/(builder|studio)/.test(window.location.pathname);
+/** On the Builder with a site open: an Interface build has no Export or launch kit (J, 18 Nov 2026). */
+const onSiteStudio = () => onStudio() && !interfaceOpen();
 const onPreview = () => typeof window !== "undefined" && /^\/builder\/preview/.test(window.location.pathname);
 const onBoard = () => onStudio() && !onPreview();
 const onDesign = onBoard;
@@ -212,17 +215,17 @@ export const studio = defineFeature({
     /* Whether the board is kept, and its backups: a glance, before the work in flight (`SaveLine.tsx`). */
     { id: "studio.saved", order: 5, slot: "status", component: SaveLine, routes: onSiteRoutes },
     { id: "studio.queue", order: 10, slot: "status", component: QueueStrip },
-    { id: "studio.github", order: 20, component: GithubButton, routes: onSiteRoutes },
+    { id: "studio.github", order: 20, component: siteOnly(GithubButton), routes: onSiteRoutes },
     /* The site's website, from its repository on GitHub, in a new tab (`LiveSiteLink.tsx`). */
-    { id: "studio.liveSite", order: 20.5, component: LiveSiteLink, routes: onSiteRoutes },
+    { id: "studio.liveSite", order: 20.5, component: siteOnly(LiveSiteLink), routes: onSiteRoutes },
     /* Beside it, labelled: the owner could not find Go live at the foot of the book. */
-    { id: "studio.golive", order: 21, component: GoLiveButton, routes: onSiteRoutes },
+    { id: "studio.golive", order: 21, component: siteOnly(GoLiveButton), routes: onSiteRoutes },
     /* The list Update live site shows first when the board has something wrong (`PublishCheck.tsx`). Draws nothing in the bar itself. */
     { id: "studio.publishCheck", order: 98, component: PublishCheckDialog },
     /* The Export dialog: Exact look or Clean code, Next.js + Tailwind, to the site's repository or a zip (`ExportDialog.tsx`). Draws nothing in the bar itself. */
     { id: "studio.exportDialog", order: 98.5, component: ExportDialog },
     /* The launch kit: share card, X banner, icons and memes from the site's own style (`LaunchKit.tsx`). */
-    { id: "studio.launchKit", order: 22, component: LaunchKitKey, routes: onSiteRoutes },
+    { id: "studio.launchKit", order: 22, component: siteOnly(LaunchKitKey), routes: onSiteRoutes },
     /* The one repo menu, mounted once so every way in opens the same one. It draws nothing in the bar itself. */
     { id: "studio.repoMenu", order: 99, component: RepoMenuHost },
   ],
@@ -231,13 +234,13 @@ export const studio = defineFeature({
     { id: "studio.open", label: "Open the Builder", group: "Builder", icon: LayoutTemplate, keywords: ["board", "parts", "design"], run: (c) => c.navigate("/builder") },
     {
       id: "studio.launchKit", label: "Launch kit: share card, X banner, site icon, memes", group: "Builder", icon: Rocket,
-      keywords: ["launch", "share", "card", "og", "banner", "icon", "favicon", "meme", "social"], when: onStudio,
+      keywords: ["launch", "share", "card", "og", "banner", "icon", "favicon", "meme", "social"], when: onSiteStudio,
       run: () => { void import("./LaunchKit").then((m) => m.openLaunchKit()); },
     },
     /* The Export dialog (create-system "(d) Export"): Exact look or Clean code. */
     {
       id: "studio.export", label: "Export…: exact look or clean code (Next.js + Tailwind)", group: "Builder", icon: Download,
-      keywords: ["export", "code", "next", "nextjs", "tailwind", "tokens", "components", "repo", "zip", "clean", "exact"], when: onStudio,
+      keywords: ["export", "code", "next", "nextjs", "tailwind", "tokens", "components", "repo", "zip", "clean", "exact"], when: onSiteStudio,
       run: () => openExportDialog(),
     },
     /* The site as a builder-ready repository a code chat builds on (`exportForCode.ts`, kit/PIPELINE.md route 1). */
@@ -247,7 +250,7 @@ export const studio = defineFeature({
       group: "Builder",
       icon: Download,
       keywords: ["export", "code", "kit", "hooks", "builder.json", "repo", "zip", "download", "claude"],
-      when: onStudio,
+      when: onSiteStudio,
       run: async (c) => {
         const { downloadForCode } = await import("./exportForCode");
         const r = await downloadForCode();
@@ -261,7 +264,7 @@ export const studio = defineFeature({
       group: "Builder",
       icon: GitBranch,
       keywords: ["export", "code", "kit", "hooks", "branch", "design", "pull request", "repo", "github"],
-      when: onStudio,
+      when: onSiteStudio,
       run: async (c) => {
         const { exportForCodeToBranch } = await import("./exportForCode");
         /* One card that says each step as it goes, then the outcome in the same place: a big site takes a while, and never fails without a word. */
@@ -589,6 +592,8 @@ export const studio = defineFeature({
           },
           ...(nodesHeld ? [{ id: "studio.canvas.paste", label: `Paste ${nodesHeld.nodes.length === 1 ? nodesHeld.nodes[0]!.label : `${nodesHeld.nodes.length} parts`}`, icon: ClipboardPaste, shortcut: "mod+v", onSelect: () => s.pasteNodes() } satisfies MenuEntry] : []),
           addFeatureMenu(at),
+          /* An Interface build: a screen of the Builder, or a picture of any app (`interface/onBoard.ts`). */
+          ...interfaceAddEntries(),
           { id: "studio.canvas.idea", label: "Drop a new idea here", icon: Lightbulb, onSelect: () => { addFeatureToCanvas("custom-idea", { at }); } },
           { id: "studio.canvas.note", label: "Pin a note here", icon: Wand2, onSelect: () => { s.addNode("note", at.x - 66, at.y - 38); } },
           // A space is the third thing a press on the page can put down: not
