@@ -43,6 +43,8 @@ const ctx = await browser.newContext({ viewport: { width: 1500, height: 950 }, r
 const page = await ctx.newPage();
 page.setDefaultTimeout(30_000);
 page.on("pageerror", (e) => errors.push(e.message));
+/* The code index arriving late, as it can on the live site (Merges 115 live check): the first outline must not wait for a second move. */
+await page.route(/\/interface\/hooks\.json$/, async (r) => { await new Promise((ok) => setTimeout(ok, 1500)); await r.continue(); });
 await page.route(/https:\/\/api\.(github|vercel)\.com\/.*/, (r) => r.fulfill({ status: 404, contentType: "application/json", body: "{}" }));
 
 const page1 = { id: "page_home", name: "Home", path: "/", prompt: "", scroll: "inherit" };
@@ -77,7 +79,7 @@ await press.click();
 check("pressing it turns pick mode on", (await press.getAttribute("data-on")) === "1");
 const tabAt = await centre("[data-side-tab]");
 await page.mouse.move(tabAt[0], tabAt[1], { steps: 4 });
-await page.waitForTimeout(400);
+await page.waitForSelector("[data-dissect-name]", { timeout: 5000 }).catch(() => {});
 const tag = async () => page.evaluate(() => ({ name: document.querySelector("[data-dissect-name]")?.textContent ?? null, code: document.querySelector("[data-dissect-code]")?.getAttribute("data-dissect-code") ?? null, sure: document.querySelector("[data-dissect-code]")?.getAttribute("data-sure") ?? null }));
 const t1 = await tag();
 const tabFile = hooks["data-side-tab"]?.[0]?.[0];
@@ -154,9 +156,15 @@ await settle();
 /* The biggest part with none of its own inside: a press on its middle is a press on it. */
 const inside = (o, i) => o !== i && i.x >= o.x && i.y >= o.y && i.x + i.w <= o.x + o.w && i.y + i.h <= o.y + o.h;
 const all = ((await store())?.nodes ?? []).filter((n) => n.featureId === "box");
-const sec = all.filter((m) => m.hooks?.["data-sure"] === "MEASURED" && !all.some((o) => inside(m, o))).sort((a, b) => b.w * b.h - a.w * a.h)[0];
+/* …and nothing else drawn over its middle (a part of another list can overlap it without being inside it). */
+let sec = null;
+for (const m of all.filter((m) => m.hooks?.["data-sure"] === "MEASURED" && !all.some((o) => inside(m, o))).sort((a, b) => b.w * b.h - a.w * a.h).slice(0, 25)) {
+  const loc = page.locator(`[data-node-id="${m.id}"]`);
+  await loc.scrollIntoViewIfNeeded().catch(() => {});
+  const b = await loc.boundingBox().catch(() => null);
+  if (b && b.width > 24 && b.height > 14 && (await page.evaluate(([x, y, id]) => document.elementFromPoint(x, y)?.closest("[data-node-id]")?.getAttribute("data-node-id") === id, [b.x + b.width / 2, b.y + b.height / 2, m.id]))) { sec = m; break; }
+}
 const el = page.locator(`[data-node-id="${sec?.id}"]`);
-await el.scrollIntoViewIfNeeded().catch(() => {});
 let box = await el.boundingBox().catch(() => null);
 if (box) {
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
