@@ -154,6 +154,26 @@ try {
   check("13: three equal big boxes above the message box", boxes.length === 3 && boxes.every((b) => Math.abs(b.w - boxes[0].w) <= 1 && b.h >= 60) && boxes[0].w >= 80, JSON.stringify(boxes));
   check("13: the picture question shows in a box, not only on the board", boxes.some((b) => b.kind === "question"), boxes.map((b) => b.kind).join());
 
+  /* R8: a picture box opens in place of the board, on the nebula right of the panel, not inside the column */
+  await page.locator('[data-agents-left] [data-void-box-kind="question"]').first().click().catch(() => {});
+  await page.waitForSelector("[data-board-stage] [data-manager-slides]", { timeout: 10_000 }).catch(() => {});
+  await page.waitForTimeout(500);
+  const stageB = await box(page, "[data-board-stage]"), boardB = await box(page, "[data-studio-scroll]"), panB = await box(page, "[data-agents-left]");
+  check("R8: a picture question opens in place of the board, right of the panel, not in the column", !!stageB && !!boardB && !!panB && Math.abs(stageB.x - boardB.x) <= 2 && Math.abs(stageB.w - boardB.w) <= 2 && stageB.x >= panB.r - 1 && (await page.locator("[data-agents-left] [data-manager-slides]").count()) === 0, `stage ${JSON.stringify(stageB)} board ${JSON.stringify(boardB)}`);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/stage.png` });
+  /* R9: expand covers nearly the whole nebula, the panel too; the same press shrinks it */
+  await page.locator("[data-board-stage] [data-manager-slides-expand]").click().catch(() => {});
+  await page.waitForTimeout(600);
+  const wideB = await box(page, "[data-board-stage]");
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/stage-wide.png` });
+  await page.locator("[data-board-stage] [data-manager-slides-expand]").click().catch(() => {});
+  await page.waitForTimeout(600);
+  const backB = await box(page, "[data-board-stage]");
+  check("R9: Expand covers nearly the whole nebula, the coordinator too; the same press shrinks it back", !!wideB && !!panB && wideB.x <= panB.x + 16 && wideB.r >= boardB.r - 16 && wideB.w >= 1440 - 40 && !!backB && Math.abs(backB.x - boardB.x) <= 2, `wide ${JSON.stringify(wideB)} back ${JSON.stringify(backB)}`);
+  await page.locator("[data-board-stage] [data-manager-slides-back]").click().catch(() => {});
+  await page.waitForTimeout(300);
+  check("R8: Back returns to the board", (await page.locator("[data-board-stage]").count()) === 0);
+
   /* 6:26 pm: the checkbox instead of New chat */
   check("6:26 pm: no New chat button in the message box", (await page.locator('[data-agents-left] [data-void-send="new-chat"]').count()) === 0);
   const tick = page.locator("[data-agents-left] [data-void-new-coord-box]");

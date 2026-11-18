@@ -622,7 +622,7 @@ function CubePage({ feed, chat, base, onBack, onSlide, onCheck, onChoose, onDele
  * and down: the buttons, the arrow keys, and the wheel once the slide itself
  * has no further to scroll. Each option as large as fits, its Choose showing.
  */
-function Slides({ slides, at, base, onStep, onBack, onChoose, onDelete }: { slides: Slide[]; at: number; base: string; onStep: (by: number) => void; onBack: () => void; onChoose: (s: Slide, key: string) => Promise<string>; onDelete: (id: string) => void }) {
+function Slides({ slides, at, base, onStep, onBack, onChoose, onDelete, back = "◂ Back to the columns", expand }: { slides: Slide[]; at: number; base: string; onStep: (by: number) => void; onBack: () => void; onChoose: (s: Slide, key: string) => Promise<string>; onDelete: (id: string) => void; back?: string; expand?: { on: boolean; toggle: () => void } }) {
   const [box, width] = useWidth<HTMLDivElement>();
   const [said, setSaid] = React.useState("");
   const s = slides[at];
@@ -654,7 +654,9 @@ function Slides({ slides, at, base, onStep, onBack, onChoose, onDelete }: { slid
   return (
     <div ref={box} data-manager-slides={slides.length} data-slide-at={at} onWheel={wheel} className="absolute inset-0 z-30 flex flex-col gap-2 overflow-y-auto p-3" style={{ background: "rgba(6,3,12,.9)", color: INK, fontFamily: mono }}>
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" data-manager-slides-back="" style={small} onClick={onBack}>◂ Back to the columns</button>
+        <button type="button" data-manager-slides-back="" style={small} onClick={onBack}>{back}</button>
+        {/* 🪐 SKY round 2, item 9: one press grows the stage over nearly the whole nebula, the coordinator too; the same press shrinks it. */}
+        {expand ? <button type="button" data-manager-slides-expand={expand.on ? "on" : "off"} aria-pressed={expand.on} style={small} title={expand.on ? "Back to the board's place" : "Over the whole nebula"} onClick={expand.toggle}>{expand.on ? "⤡ Smaller" : "⤢ Expand"}</button> : null}
         <h3 data-manager-slide={s.id} className="m-0 min-w-0 flex-1 font-bold" style={{ fontSize: 17, color: "#fff" }}>{s.title}</h3>
         <DeleteButton id={s.id} what={s.kind === "round" ? "picture round" : "question"} onDelete={onDelete} />
         <span data-manager-slide-count="" style={{ fontSize: 12, color: SOFT }}>{s.who} · picture round {at + 1} of {slides.length}</span>
@@ -908,6 +910,8 @@ export function AgentsManager({ docked, look = "pour" }: { docked?: string; look
   /* 🪐 SKY round 2 (J, 18 Nov, 7:00 pm): every chat always shows; the terminal is one line at the panel's foot that opens
      upward over the chats, its darkness spreading over the green, and shuts the same way (the line again, or Esc). */
   const [termOpen, setTermOpen] = React.useState(false);
+  /* Item 9: the board-place stage grown over nearly the whole nebula. */
+  const [stageWide, setStageWide] = React.useState(false);
   /* Line 10: what each coordinator made, a page of its own in place of the Age foot. */
   const [products, setProducts] = React.useState(false);
   /* 🧰 MBAR: Mark up's tool row lives above the message box, so marking shows Messages (not kept: J's view comes back on the next visit). */
@@ -1381,7 +1385,16 @@ export function AgentsManager({ docked, look = "pour" }: { docked?: string; look
           </div>
         ) : null}
         {slideAt !== null && slides.length ? (
-          <Slides onDelete={deleteItem} slides={slides} at={Math.min(slideAt, slides.length - 1)} base={base} onStep={(by) => setSlideAt((a) => stepSlide(Math.min(a ?? 0, slides.length - 1), by, slides.length))} onBack={() => setSlideAt(null)} onChoose={choose} />
+          /* 🪐 SKY round 2, item 8 (J's edit 13, 6:17 pm): docked, a picture round or question opens in place of the board,
+             on the nebula right of the panel, never inside the coordinator's column. */
+          isDocked ? (
+            <BoardStage wide={stageWide}>
+              <Slides onDelete={deleteItem} slides={slides} at={Math.min(slideAt, slides.length - 1)} base={base} back="◂ Back to the board" expand={{ on: stageWide, toggle: () => setStageWide((w) => !w) }}
+                onStep={(by) => setSlideAt((a) => stepSlide(Math.min(a ?? 0, slides.length - 1), by, slides.length))} onBack={() => { setSlideAt(null); setStageWide(false); }} onChoose={choose} />
+            </BoardStage>
+          ) : (
+            <Slides onDelete={deleteItem} slides={slides} at={Math.min(slideAt, slides.length - 1)} base={base} onStep={(by) => setSlideAt((a) => stepSlide(Math.min(a ?? 0, slides.length - 1), by, slides.length))} onBack={() => setSlideAt(null)} onChoose={choose} />
+          )
         ) : null}
       </div>
       {mergesOpen && feed ? <MergesList merges={feed.merges ?? []} onClose={() => setMergesOpen(false)} onMerge={(m) => pressFor("merge", String(m.n), m.title)} /> : null}
@@ -1400,6 +1413,39 @@ export function AgentsManager({ docked, look = "pour" }: { docked?: string; look
       ) : null}
       {said ? <div data-manager-said="" role="status" className="absolute bottom-4 right-4 z-40 rounded-xl px-4 py-2" style={{ background: "rgba(10,6,20,.94)", border: "1px solid rgba(255,140,140,.5)", fontSize: 12.5, maxWidth: "50%" }}>{said}</div> : null}
     </section>
+  );
+}
+
+/**
+ * 🪐 SKY round 2 (items 8 and 9): where a docked coordinator's picture rounds and question pictures open: the board's
+ * own box, on the nebula right of the panel; `wide`, nearly the whole nebula, the panel included (12 px in from its
+ * edges). It follows the boxes as the panel is sized or the window changes.
+ */
+function BoardStage({ wide, children }: { wide: boolean; children: React.ReactNode }) {
+  const [at, setAt] = React.useState<{ left: number; top: number; width: number; height: number } | null>(null);
+  React.useEffect(() => {
+    const board = document.querySelector<HTMLElement>("[data-studio-scroll]");
+    const panel = document.querySelector<HTMLElement>("[data-agents-left]");
+    if (!board) return;
+    const fit = () => {
+      const b = board.getBoundingClientRect();
+      const p = panel?.getBoundingClientRect();
+      const left = wide && p ? p.left : b.left, top = wide && p ? Math.min(p.top, b.top) : b.top;
+      const right = b.right, bottom = wide && p ? Math.max(p.bottom, b.bottom) : b.bottom;
+      const inset = wide ? 12 : 0;
+      setAt({ left: Math.round(left + inset), top: Math.round(top + inset), width: Math.round(right - left - 2 * inset), height: Math.round(bottom - top - 2 * inset) });
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(board);
+    if (panel) ro.observe(panel);
+    window.addEventListener("resize", fit);
+    return () => { ro.disconnect(); window.removeEventListener("resize", fit); };
+  }, [wide]);
+  if (!at) return null;
+  return createPortal(
+    <div data-board-stage={wide ? "wide" : "board"} className="fixed z-[46] overflow-hidden" style={{ ...at, borderRadius: wide ? 14 : 0, boxShadow: wide ? "0 0 40px rgba(0,0,0,.7)" : "none", transition: "left .35s ease, top .35s ease, width .35s ease, height .35s ease" }}>{children}</div>,
+    document.body,
   );
 }
 
