@@ -58,10 +58,12 @@ export function screenParts(
   pic: Picture | null,
   top: number,
   pageId = PAGE_ID,
+  /** How wide the screen is laid: the desktop frame for a whole screen; a picked part keeps its own size (`pick/`). */
+  wide = SCREEN_W,
 ): Part[] {
-  const k = SCREEN_W / (s.w || SCREEN_W);
+  const k = wide / (s.w || wide);
   const shotId = partId("iscr");
-  const shot = bare(shotId, "picture", s.name, { x: 0, y: top, w: SCREEN_W, h: s.h * k }, pageId);
+  const shot = bare(shotId, "picture", s.name, { x: 0, y: top, w: wide, h: s.h * k }, pageId);
   shot.prompt = `A screen of this Interface${s.mapId ? ` (the Builder's ${s.mapId})` : ""}.`;
   if (pic) (shot as Part & { picture?: Picture }).picture = pic;
   shot.hooks = { "data-iface-screen": s.mapId ?? shotId };

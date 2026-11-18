@@ -1,0 +1,259 @@
+"use client";
+/**
+ * ANY PART OF ANY INTERFACE ONTO THE BOARD, DISSECTED (🧬 DISSECT, J 18 Nov
+ * 2026: "i should be able to take any interface since i have the code and
+ * make it a part dissectable code associated reformat mappable draggable
+ * board like my other sites").
+ *
+ * A picked element becomes what an Interface screen is on the board
+ * (`toBoard.ts`): a picture part of it, and over it a named part for each of
+ * its own parts, each tied to the file and line that draws it. The tie comes
+ * from the code, never a guess at the words: `public/interface/hooks.json`
+ * (every `data-*` the source writes, `scripts/interface-hooks.mjs`).
+ *   - its own hook is in the code index: MEASURED, that file and line;
+ *   - only a part around it has one: GUESSED, the outer part's file;
+ *   - nothing has one: it says so, with no file.
+ */
+import { activeProject, kindOf, useBuilds } from "@/features/builds/store";
+import { useStudio, type StudioNode } from "@/features/studio/board/store";
+import { put, type Picture } from "@/features/studio/pictures/pictures";
+import type { Box, FileRef, Sure } from "../board";
+import { nextTop, screenParts, SCREEN_W } from "../toBoard";
+import { snapshot } from "./snapshot";
+
+/* ---- the code index ---- */
+
+type Hit = [string, number, string?];
+interface HookIndex { noise: RegExp; attrs: Record<string, Hit[]> }
+let index: Promise<HookIndex> | null = null;
+
+export function loadHooks(): Promise<HookIndex> {
+  index ??= fetch("/interface/hooks.json")
+    .then((r) => (r.ok ? r.json() : { noise: "^$", attrs: {} }))
+    .then((j: { noise?: string; attrs?: Record<string, Hit[]> }) => ({ noise: new RegExp(j.noise ?? "^$"), attrs: j.attrs ?? {} }))
+    .catch(() => { index = null; return { noise: /^$/, attrs: {} }; });
+  return index;
+}
+
+/** The attributes on `el` that name it (not state, theme or library plumbing). */
+export function namingAttrs(el: Element, noise: RegExp): Attr[] {
+  return [...el.attributes].filter((a) => a.name.startsWith("data-") && !noise.test(a.name) && !a.name.startsWith("data-dissect"));
+}
+
+export interface CodeTie { files: FileRef[]; sure: Sure; how: string }
+
+/** Where `el`'s code is: its own hook, else the nearest part around it with one, else none. */
+export function codeOf(el: Element, idx: HookIndex): CodeTie {
+  const own = (e: Element): { files: FileRef[]; attr: string } | null => {
+    for (const a of namingAttrs(e, idx.noise)) {
+      const hits = idx.attrs[a.name];
+      if (!hits?.length) continue;
+      const exact = hits.filter((h) => h[2] && h[2] === a.value);
+      const pick = (exact.length ? exact : hits).slice(0, 2);
+      return { files: pick.map(([file, line]) => ({ file, line })), attr: a.name };
+    }
+    return null;
+  };
+  const mine = own(el);
+  if (mine) return { files: mine.files, sure: "MEASURED", how: mine.attr };
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const up = own(p);
+    if (up) return { files: up.files.slice(0, 1), sure: "GUESSED", how: `inside ${up.attr}` };
+  }
+  return { files: [], sure: "GUESSED", how: "none" };
+}
+
+const words = (s: string | null | undefined, n = 48) => (s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
+
+/** The name J sees: what the part calls itself, else its hook in words. */
+export function nameOf(el: Element, noise: RegExp): string {
+  const said = words(el.getAttribute("aria-label")) || words(el.getAttribute("data-label")) || words(el.getAttribute("title"));
+  const hook = namingAttrs(el, noise)[0];
+  const hookWords = hook ? hook.name.replace(/^data-/, "").replace(/-/g, " ") : "";
+  const hookValue = hook && hook.value && hook.value.length < 30 && !/^(true|false|\d+|)$/.test(hook.value) ? hook.value : "";
+  if (said) return said;
+  if (hookWords) return `${hookWords.charAt(0).toUpperCase()}${hookWords.slice(1)}${hookValue ? `: ${hookValue}` : ""}`;
+  /* No name of its own: its first words, as J would call it. */
+  return words((el as HTMLElement).innerText, 32) || el.tagName.toLowerCase();
+}
+
+/* ---- the part J points at ---- */
+
+const visible = (el: Element) => {
+  const r = el.getBoundingClientRect();
+  if (r.width < 8 || r.height < 8) return false;
+  const cs = getComputedStyle(el);
+  return cs.visibility !== "hidden" && cs.display !== "none" && cs.opacity !== "0";
+};
+
+/** The part under the pointer: the element itself when it names itself, else the nearest one around it that does. */
+export function partAt(el: Element | null, idx: HookIndex): Element | null {
+  for (let e = el; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
+    if (e.closest("[data-dissect-ui]")) return null;
+    if (namingAttrs(e, idx.noise).length && visible(e)) return e;
+  }
+  return el && el !== document.body && !el.closest("[data-dissect-ui]") ? el : null;
+}
+
+/** The next bigger part around `el` (one press of ↑ in pick mode). */
+export function biggerPart(el: Element, idx: HookIndex): Element | null {
+  return el.parentElement ? partAt(el.parentElement, idx) : null;
+}
+
+export interface Dissected {
+  name: string;
+  w: number;
+  h: number;
+  code: CodeTie;
+  sections: { name: string; box: Box; files: FileRef[]; sure: Sure }[];
+}
+
+const MAX_PARTS = 150;
+const SAME_HOOK = 8;
+
+/** The part and its own parts: each named, boxed inside it, tied to its code. */
+export function dissect(el: Element, idx: HookIndex): Dissected {
+  const r = el.getBoundingClientRect();
+  const w = Math.round(r.width), h = Math.round(r.height);
+  const box = (e: Element): Box => {
+    const b = e.getBoundingClientRect();
+    const x = Math.max(0, b.left - r.left), y = Math.max(0, b.top - r.top);
+    return { x: Math.round(x), y: Math.round(y), w: Math.round(Math.min(b.right - r.left, w) - x), h: Math.round(Math.min(b.bottom - r.top, h) - y) };
+  };
+  const sections: Dissected["sections"] = [];
+  const perHook = new Map<string, number>();
+  const take = (e: Element) => {
+    const b = box(e);
+    if (b.w < 8 || b.h < 8) return;
+    const tie = codeOf(e, idx);
+    sections.push({ name: nameOf(e, idx.noise), box: b, files: tie.files, sure: tie.sure });
+  };
+  for (const e of el.querySelectorAll("*")) {
+    if (sections.length >= MAX_PARTS) break;
+    if (e.closest("[data-dissect-ui]")) continue;
+    const hooks = namingAttrs(e, idx.noise);
+    if (!hooks.length || !visible(e)) continue;
+    /* a list of forty rows: the first few place it */
+    const lead = hooks[0]!;
+    const n = (perHook.get(lead.name) ?? 0) + 1;
+    perHook.set(lead.name, n);
+    if (n > SAME_HOOK && !lead.value) continue;
+    if (n > SAME_HOOK * 3) continue;
+    take(e);
+  }
+  /* A part with no named parts inside still comes apart: its visible children, each tied to the code around them. */
+  if (!sections.length) for (const c of el.children) if (visible(c) && sections.length < MAX_PARTS) take(c);
+  return { name: nameOf(el, idx.noise), w, h, code: codeOf(el, idx), sections };
+}
+
+/* ---- onto the board ---- */
+
+export const PENDING_KEY = "builder.dissect.pending";
+export const BUILD_KEY = "builder.dissect.build";
+type Pending = { build: string; at: number; pick: Dissected; pic: Picture | null };
+
+type Part = StudioNode & { hooks?: Record<string, string> | null; source?: unknown };
+
+const where = (f: FileRef | undefined) => (f ? `${f.file}${f.line ? `:${f.line}` : ""}` : "");
+
+/** The picked part's board parts, laid under the lowest part on the open page. */
+export function pickParts(pick: Dissected, pic: Picture | null): Part[] {
+  const s = useStudio.getState();
+  const top = nextTop(s.nodes, s.activePageId);
+  const wide = Math.min(pick.w, SCREEN_W);
+  const parts = screenParts({ name: pick.name, w: pick.w, h: pick.h, sections: pick.sections }, pic, top, s.activePageId, wide) as Part[];
+  const [shot, ...secs] = parts as [Part, ...Part[]];
+  const first = pick.code.files[0];
+  shot.prompt = first
+    ? `Picked from the Builder. Code: ${pick.code.files.map(where).join(", ")} (${pick.code.sure === "MEASURED" ? "measured" : "guessed"})`
+    : "Picked from the Builder. No known code file: nothing on it or around it carries a hook the code index knows.";
+  shot.hooks = { ...(shot.hooks ?? {}), "data-iface-pick": pick.name, "data-sure": pick.code.sure, ...(first ? { "data-code": where(first) } : {}) };
+  if (first) shot.source = { file: first.file, ...(first.line ? { line: first.line } : {}), hook: null, was: { box: {}, words: {} } } as unknown as Part["source"];
+  /* Where each part started, against its picture: what J moves on the board can be read back as "what moved where" (`movesText`). */
+  const key = `pk${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  shot.hooks["data-pick-key"] = key;
+  for (const p of secs) {
+    if (!p.hooks?.["data-code"]) p.prompt = "No known code file: nothing on it or around it carries a hook the code index knows.";
+    p.hooks = { ...(p.hooks ?? {}), "data-in": key, "data-was": `${p.x - shot.x},${p.y - shot.y},${p.w},${p.h}`, "data-name": p.label };
+  }
+  return parts;
+}
+
+/**
+ * What J changed on the picked parts, in words a chat can make the real UI
+ * match with: each part moved, resized or renamed against where it was
+ * picked, with the file that draws it. Empty when nothing changed.
+ */
+export function movesText(nodes: readonly StudioNode[]): string {
+  const all = nodes as readonly Part[];
+  const pics = new Map(all.filter((n) => n.hooks?.["data-pick-key"]).map((n) => [n.hooks!["data-pick-key"]!, n]));
+  const lines: string[] = [];
+  for (const n of all) {
+    const h = n.hooks;
+    const pic = h?.["data-in"] ? pics.get(h["data-in"]) : undefined;
+    if (!h?.["data-was"] || !pic) continue;
+    const [x, y, w, hh] = h["data-was"].split(",").map(Number) as [number, number, number, number];
+    const nx = n.x - pic.x, ny = n.y - pic.y;
+    const said: string[] = [];
+    if (Math.abs(nx - x) > 2 || Math.abs(ny - y) > 2) {
+      const dx = nx - x, dy = ny - y;
+      said.push(`moved ${[dx ? `${Math.abs(dx)} px ${dx > 0 ? "right" : "left"}` : "", dy ? `${Math.abs(dy)} px ${dy > 0 ? "down" : "up"}` : ""].filter(Boolean).join(" and ")} (from ${x},${y} to ${nx},${ny} in "${pic.label}")`);
+    }
+    if (Math.abs(n.w - w) > 2 || Math.abs(n.h - hh) > 2) said.push(`resized from ${w}×${hh} to ${n.w}×${n.h}`);
+    if (h["data-name"] && n.label !== h["data-name"]) said.push(`renamed to "${n.label}"`);
+    if (!said.length) continue;
+    lines.push(`- "${h["data-name"] ?? n.label}" (${h["data-code"] ?? "no known code file"}): ${said.join("; ")}.`);
+  }
+  return lines.length ? ["Make the real interface match the board. Picked parts changed on the board (sizes are as laid on the board):", ...lines].join("\n") : "";
+}
+
+function place(pick: Dissected, pic: Picture | null): string[] {
+  return useStudio.getState().placeNodes(pickParts(pick, pic));
+}
+
+const onBuilder = () => /^\/builder(\/|$)/.test(window.location.pathname);
+
+/** The Interface build picks go to: the open one, else the last one picks went to, else a new one. */
+function targetBuild(): string {
+  const open = activeProject();
+  if (kindOf(open) === "interface" && open) return open.id;
+  const b = useBuilds.getState();
+  let last: string | null = null;
+  try { last = localStorage.getItem(BUILD_KEY); } catch { /* none */ }
+  if (last && kindOf(b.projects.find((p) => p.id === last)) === "interface") return last;
+  return b.createKind("interface", "Picked from the Builder");
+}
+
+/** Lay a pick that waited for its build to open (a pick made away from the board, or before a build switch). */
+export function landPending(): string[] {
+  let p: Pending | null = null;
+  try { p = JSON.parse(localStorage.getItem(PENDING_KEY) ?? "null") as Pending | null; } catch { /* none */ }
+  if (!p || !onBuilder()) return [];
+  const open = activeProject();
+  if (!open || open.id !== p.build || kindOf(open) !== "interface") return [];
+  try { localStorage.removeItem(PENDING_KEY); } catch { /* gone */ }
+  return place(p.pick, p.pic);
+}
+
+/**
+ * Take `el`: its picture, its parts, its code; onto the open Interface
+ * build's board, or the one picks went to last, or a new one.
+ * Answers the ids laid, or none when it waits for a page change.
+ */
+export async function takePart(el: Element): Promise<{ ids: string[]; name: string; build: string; sections: number }> {
+  const idx = await loadHooks();
+  const pick = dissect(el, idx);
+  let pic: Picture | null = null;
+  try {
+    const shot = await snapshot(el);
+    pic = await put(shot.blob, { alt: pick.name, name: pick.name });
+  } catch { /* the parts still come, over an empty frame */ }
+  const build = targetBuild();
+  try { localStorage.setItem(BUILD_KEY, build); } catch { /* fine */ }
+  const open = activeProject();
+  if (open?.id === build && onBuilder()) return { ids: place(pick, pic), name: pick.name, build, sections: pick.sections.length };
+  try { localStorage.setItem(PENDING_KEY, JSON.stringify({ build, at: Date.now(), pick, pic } satisfies Pending)); } catch { /* storage full: nothing waits */ }
+  if (open?.id !== build) await useBuilds.getState().open(build);
+  if (!onBuilder()) { window.location.assign("/builder"); return { ids: [], name: pick.name, build, sections: pick.sections.length }; }
+  return { ids: landPending(), name: pick.name, build, sections: pick.sections.length };
+}
