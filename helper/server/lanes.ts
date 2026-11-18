@@ -260,7 +260,8 @@ export const PRESS_KINDS = ["model", "choose", "check", "say", "note", "new-chat
  * carry, a model and an effort (`text` optional), as the console writes it.
  */
 export const COORD_MODES = ["fresh", "carry"];
-export const MAX_SAY = 4000;
+/** ✍️ WORDS: what J types is never cut, and only a broken page sends more than this (J, 18 Nov 2026). */
+export const MAX_SAY = 100_000;
 export const PRESS_MODELS = ["Fable 5.2", "Opus 5.5", "Sonnet 5.5", "Haiku 5.5"];
 export const PRESS_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 export type PressResult = { ok: true; at: string; kind: string; target: string } | { ok: false; status: number; error: string };
@@ -315,7 +316,8 @@ export function pressLanes(file: string, body: unknown, now = new Date()): Press
     if (existsSync(file)) { try { if (!Array.isArray(JSON.parse(readFileSync(file, "utf8").trim() || "[]"))) throw 0; } catch { return { ok: false, status: 409, error: "console-presses.json does not parse, so nothing was saved: ask the coordinator to fix it" }; } }
     const m = markupRow(dirname(file), kind, b, now);
     if (!m.ok) return m;
-    Object.assign(row, m.extra);
+    Object.assign(row, m.extra);    /* ✍️ WORDS: New chat pressed with marks (and maybe no words): the coordinator starts a new chat with all of it. */
+    if (kind === "markup" && b.ask === "new-chat") row.ask = "new-chat";
   }
   /* 🎯 MARK3D: corrections drawn on a 3D model; the data file and pictures are written beside, the sentences go in the row. */
   if (kind === MODEL_KIND) {

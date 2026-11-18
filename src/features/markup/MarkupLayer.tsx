@@ -30,7 +30,7 @@ import { shootBoard, type Crop } from "@/features/agents/shot";
 import { wordsElement } from "@/features/studio/WordsInPlace";
 import { BoardChip, CHIP, chipColour, chipKind } from "./Chip";
 import { areaHolding, boxOfEdit, doOrder, pressEdits, reorder, rowWords, summaryOf, toggleAfter, without, type AreaEdit, type Edit, type StrokeEdit } from "./edits";
-import { clearKept, loadKept, nextIdOf, overlapOf, refusedRename, setEdits as keepEdits, setFocus, setPics, setZoom, sigOf, useKept, withoutRenames, type Pic, type Pics } from "./kept";
+import { clearKept, loadKept, nextIdOf, overlapOf, refusedRename, sentWords, setEdits as keepEdits, setFocus, setPics, setZoom, sigOf, useKept, withoutRenames, type Pic, type Pics } from "./kept";
 import { boardParents, boxOfEl, copyOf, landingAt, landingFrom, partOf, pickAt, scaleOf, type Over } from "./moves";
 import { boardFrame, boxOf, elementMap, isClosed, LAYER, register, subjectOf, toPage, type Box, type Pt, type Registered, type Shape } from "./register";
 import { closeMarkup, markSent, useMarkup } from "./store";
@@ -62,6 +62,12 @@ function findHome(): Home | null {
     if (!top || !form.contains(top)) continue;
     return { slot, hole: { x: Math.floor(r.left), y: Math.floor(r.top), w: Math.ceil(r.width), h: Math.ceil(r.height) }, tint: getComputedStyle(slot).getPropertyValue("--mk-inner").trim() || SOFT };
   }
+  return null;
+}
+/** ✍️ WORDS: a ✍️ Mark up button (the top bar's, or the Agents panel's) under the layer at a point. */
+export const MARKUP_BUTTONS = "[data-markup-button],[data-manager-markup]";
+function markupButtonAt(x: number, y: number): Element | null {
+  for (const el of document.elementsFromPoint(x, y)) { if (el.closest(LAYER)) continue; return el.closest(MARKUP_BUTTONS); }
   return null;
 }
 const sameHome = (a: Home | null, b: Home | null) => a === b || (!!a && !!b && a.slot === b.slot && a.tint === b.tint && a.hole.x === b.hole.x && a.hole.y === b.hole.y && a.hole.w === b.hole.w && a.hole.h === b.hole.h);
@@ -559,6 +565,9 @@ function Layer() {
   const down = (e: React.PointerEvent) => {
     if (e.button !== 0 || busy) return;
     e.preventDefault();
+    /* ✍️ WORDS (J, 18 Nov 2026: Mark up's buttons "are then inaccessible" while marking): a press on a ✍️ Mark up
+       button under the layer leaves Mark up, as the button says. With ✥ Move it is a part like any other, to drag. */
+    if (tool !== "move" && markupButtonAt(e.clientX, e.clientY)) { closeMarkup(); return; }
     setEditing(null);
     if (tool === "rename") { openRename(e.clientX, e.clientY); return; }
     if (tool === "focus") {
@@ -644,7 +653,7 @@ function Layer() {
     /* 💭 BUBBLE: a send that fails keeps every edit (here and in this browser) for Send again. */
     if (r) { setSaid(`${r} Your edits are kept: press Send again when it's ready.`); useKept.setState({ failed: r }); return; }
     setSaid(`Sent ${edits.length} ${edits.length === 1 ? "edit" : "edits"} to the coordinator: it reads them on its next turn.`);
-    clearKept(); setNote(""); markSent(); parts.current.clear();
+    clearKept(); setNote(""); markSent(sentWords(out, wordsNow())); parts.current.clear();
   };
 
   const snapshot = async () => {
@@ -770,7 +779,7 @@ function Layer() {
                   <b style={{ color: chipColour(chipKind(e)), width: 18, textAlign: "right" }}>{n}</b>
                   <span data-markup-row-words="" style={{ flex: "0 1 auto", minWidth: 40, maxWidth: 300, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{rowWords(e)}</span>
                   {editing === e.id ? (
-                    <input data-markup-edit-note={n} autoFocus value={e.note} placeholder="A one-line note (Enter)" maxLength={1000}
+                    <input data-markup-edit-note={n} autoFocus value={e.note} placeholder="A note (Enter)"
                       onChange={(ev) => { const v = ev.target.value; patch(e.id, (x) => ({ ...x, note: v })); }}
                       onKeyDown={(ev) => { ev.stopPropagation(); if (ev.key === "Enter" || ev.key === "Escape") { ev.preventDefault(); setEditing(null); } }}
                       onBlur={() => setEditing(null)}
@@ -808,7 +817,7 @@ function Layer() {
             </>
           ) : null}
           <button type="button" data-markup-undo="" disabled={!edits.length} style={{ ...btn, opacity: edits.length ? 1 : 0.45 }} title="Undo: take the last edit back" aria-label="Undo" onClick={() => { const last = Math.max(...edits.map((e) => e.id)); if (Number.isFinite(last)) remove(last); }}>↶</button>
-          {home ? null : <input data-markup-note="" value={note} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => e.stopPropagation()} placeholder="What is wrong (optional)" maxLength={4000}
+          {home ? null : <input data-markup-note="" value={note} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => e.stopPropagation()} placeholder="What is wrong (optional)"
             style={{ width: 200, height: 22, background: "#000", color: "#fff", border: `1px solid ${LINE}`, borderRadius: 6, padding: "0 7px", fontSize: 11 }} />}
           <button type="button" data-markup-send={edits.length} data-markup-again={failed ? "" : undefined} disabled={!edits.length || busy} title={home ? "Send every edit to the coordinator, with the words in the box below" : "Send every edit to the coordinator"} style={{ ...btn, marginLeft: home ? "auto" : undefined, color: "#04121c", background: edits.length ? "#fff" : "rgba(255,255,255,.4)" }} onClick={() => void send()}>{failed ? "Send again" : "Send"}{edits.length ? ` · ${edits.length}` : ""}</button>
           <button type="button" data-markup-snapshot="" disabled={busy} style={btn} title="Save the whole view and every element on it, for the coordinator to publish for your comments" aria-label="Snapshot" onClick={() => void snapshot()}>📸</button>
