@@ -576,7 +576,7 @@ function QuestionPage({ d, at, of, label, who, now, width, back = "◂ Back to t
 }
 
 /** The cube opened over the column: the things to look at, and the picture rounds (which open as slides). */
-function CubePage({ feed, chat, base, onBack, onSlide, onCheck, onChoose, onDelete }: { feed: LanesFeed; chat: LaneChat; base: string; onBack: () => void; onSlide: (id: string) => void; onCheck: (id: string) => Promise<string>; onChoose: (roundId: string, key: string) => Promise<string>; onDelete: (id: string) => void }) {
+function CubePage({ feed, chat, base, away, onBack, onSlide, onCheck, onChoose, onDelete }: { feed: LanesFeed; chat: LaneChat; base: string; away?: boolean; onBack: () => void; onSlide: (id: string) => void; onCheck: (id: string) => Promise<string>; onChoose: (roundId: string, key: string) => Promise<string>; onDelete: (id: string) => void }) {
   const { checks, rounds } = cubeOf(feed, chat);
   const [said, setSaid] = React.useState<Record<string, string>>({});
   const small: React.CSSProperties = { height: 26, padding: "0 10px", borderRadius: 8, fontSize: 11.5, fontWeight: 700, color: INK, background: "rgba(255,255,255,.14)", border: "1px solid rgba(255,255,255,.3)" };
@@ -591,8 +591,16 @@ function CubePage({ feed, chat, base, onBack, onSlide, onCheck, onChoose, onDele
           {said[c.id] ? <span role="status" style={{ fontSize: 11, color: SOFT }}>{said[c.id]}</span> : null}
         </Block>
       ))}
+      {/* 🔀 SWAP (J, 7:55 pm: "they should match the one open … the images also shouldnt stay within the coordinator panel"):
+          docked, a round is one line here and opens in place of the board, the same view as everywhere else. */}
+      {away ? rounds.map((r) => (
+        <div key={r.id} data-manager-round={r.id} data-manager-round-away="" className="flex items-center gap-2 rounded-lg" style={{ padding: "7px 10px", background: "rgba(0,0,0,.35)", border: "1px solid rgba(255,255,255,.16)" }}>
+          <button type="button" data-manager-open-slides={r.id} className="min-w-0 flex-1 truncate text-left font-bold" style={{ fontSize: 12.5, color: "#fff" }} title="Open in place of the board" onClick={() => onSlide(r.id)}>{r.title} · {r.options.length} pictures ▸</button>
+          <DeleteButton id={r.id} what="picture round" onDelete={onDelete} />
+        </div>
+      )) : null}
       {/* Mark 45: a pressed cube is one wide column: each round's words and choices on the left, its pictures on the right half. */}
-      {rounds.map((r, i) => (
+      {away ? null : rounds.map((r, i) => (
         <Block key={r.id} kind="azure" seed={r.id} at={i} data-manager-round={r.id} className="grid gap-3 rounded-lg" style={{ padding: "11px 13px 11px", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)" }}>
           <div data-manager-round-words="" className="flex min-w-0 flex-col gap-1.5">
             <span className="flex items-start gap-2"><span className="min-w-0 flex-1" style={{ fontSize: 13, fontWeight: 700 }}>{r.title}</span><DeleteButton id={r.id} what="picture round" onDelete={onDelete} /></span>
@@ -652,20 +660,22 @@ function Slides({ slides, at, base, onStep, onBack, onChoose, onDelete, back = "
   const small: React.CSSProperties = { height: 28, padding: "0 12px", borderRadius: 8, fontSize: 12, fontWeight: 700, color: INK, background: "rgba(255,255,255,.14)", border: "1px solid rgba(255,255,255,.3)" };
   return (
     <div ref={box} data-manager-slides={slides.length} data-slide-at={at} onWheel={wheel} className="absolute inset-0 z-30 flex flex-col gap-2 overflow-y-auto p-3" style={{ background: expand ? "transparent" : "rgba(6,3,12,.9)", color: INK, fontFamily: mono, textShadow: expand ? EDGE : undefined }}>
-      <div className="flex flex-wrap items-center gap-2">
+      {/* 🔀 SWAP (J, 7:55 pm: the title wrapped a word a line between the buttons): the buttons in one row, the title and question full width under them. */}
+      <div data-manager-slides-bar="" className="flex shrink-0 items-center gap-2 overflow-x-auto" style={{ whiteSpace: "nowrap", scrollbarWidth: "none" }}>
         <button type="button" data-manager-slides-back="" style={small} onClick={onBack}>{back}</button>
         {/* 🪐 SKY round 2, item 9: one press grows the stage over nearly the whole nebula, the coordinator too; the same press shrinks it. */}
         {expand ? <button type="button" data-manager-slides-expand={expand.on ? "on" : "off"} aria-pressed={expand.on} style={small} title={expand.on ? "Back to the board's place" : "Over the whole nebula"} onClick={expand.toggle}>{expand.on ? "⤡ Smaller" : "⤢ Expand"}</button> : null}
         <SwapButton slide={s} base={base} onChoose={onChoose} style={small} />
-        <h3 data-manager-slide={s.id} className="m-0 min-w-0 flex-1 font-bold" style={{ fontSize: 17, color: "#fff" }}>{s.title}</h3>
+        <span className="flex-1" />
         <DeleteButton id={s.id} what={s.kind === "round" ? "picture round" : "question"} onDelete={onDelete} />
         <span data-manager-slide-count="" style={{ fontSize: 12, color: SOFT }}>{s.who} · picture round {at + 1} of {slides.length}</span>
         <button type="button" data-manager-slide-step="up" disabled={at <= 0} style={{ ...small, opacity: at <= 0 ? 0.4 : 1 }} onClick={() => onStep(-1)}>▲ Previous</button>
         <button type="button" data-manager-slide-step="down" disabled={at >= slides.length - 1} style={{ ...small, opacity: at >= slides.length - 1 ? 0.4 : 1 }} onClick={() => onStep(1)}>▼ Next</button>
       </div>
+      <h3 data-manager-slide={s.id} className="m-0 shrink-0 font-bold" style={{ fontSize: 17, lineHeight: 1.3, color: "#fff", overflowWrap: "anywhere" }}>{s.title}</h3>
+      {s.kind === "question" && [s.d.what, s.d.why, s.d.how].some(Boolean) ? <p data-manager-slide-words="" className="m-0 shrink-0" style={{ fontSize: 12.5, lineHeight: 1.35, color: SOFT }}>{[s.d.what, s.d.why, s.d.how].filter(Boolean).join(" · ")}</p> : null}
       {/* 🔀 SWAP item 6: the options as a plain grid on the nebula, as large as fits; a picture opens full screen. */}
       <RoundGrid slide={s} base={base} onChoose={onChoose} />
-      {s.kind === "question" ? <p className="m-0" style={{ fontSize: 12, color: SOFT }}>{[s.d.what, s.d.why, s.d.how].filter(Boolean).join(" · ")}</p> : null}
     </div>
   );
 }
@@ -920,6 +930,8 @@ export function AgentsManager({ docked, look = "pour" }: { docked?: string; look
   const [flipped, setFlipped] = React.useState<Record<string, boolean>>(() => kept(OPEN_KEY, {}));
   const [opened, setOpened] = React.useState<Opened>(null);
   const [slideAt, setSlideAt] = React.useState<number | null>(null);
+  /* 🔀 SWAP (J, 7:55 pm): docked, a round shows in one place only: opening one on the board shuts the panel's "To look at" page. */
+  React.useEffect(() => { if (isDocked && slideAt !== null) setOpened((o) => (o?.kind === "cube" ? null : o)); }, [isDocked, slideAt]);
   const [point, setPoint] = React.useState<string | null>(null);
   const [over, setOver] = React.useState<string | null>(null);
   const [pin, setPin] = React.useState<string | null>(null);
@@ -1000,7 +1012,8 @@ export function AgentsManager({ docked, look = "pour" }: { docked?: string; look
     const d0 = col?.questions.find((q) => q.id === id);
     const x0 = d0 && feed ? chatsAbout(feed, d0.about)[0] : undefined;
     /* A picture question opens as slides unless its chat has a pane, where it opens in place with a press to the slides. */
-    if (at >= 0 && !(x0 && col?.panes.some((y) => y.id === x0.id))) { setSlideAt(at); return; }
+    /* 🔀 SWAP (J, 7:55 pm: "the images also shouldnt stay within the coordinator panel anymore"): docked, a picture question always opens in place of the board. */
+    if (at >= 0 && (isDocked || !(x0 && col?.panes.some((y) => y.id === x0.id)))) { if (isDocked) setOpened(null); setSlideAt(at); return; }
     if (!col || !feed) return;
     const d = d0!;
     const x = x0;
@@ -1018,7 +1031,7 @@ export function AgentsManager({ docked, look = "pour" }: { docked?: string; look
     }
     const mine = list ?? newestFirst(col.questions.filter((q) => (x ? chatsAbout(feed, q.about).some((y) => y.id === x.id) : !chatsAbout(feed, q.about).length)));
     setOpened({ col: col.id, kind: "question", id, list: mine.map((q) => q.id), label: label ?? (x ? x.code || x.name : col.label) });
-  }, [cols, slides, feed, markSeen]);
+  }, [cols, slides, feed, markSeen, isDocked]);
   /* A slice of the pie, a moon or an orb asked for a question: it opens over its column here. */
   React.useEffect(() => { if (lit && Date.now() - lit.at < 2000) openQuestionHere(lit.id); }, [lit, openQuestionHere]);
   React.useEffect(() => {
@@ -1252,7 +1265,7 @@ export function AgentsManager({ docked, look = "pour" }: { docked?: string; look
                   ) : page?.kind === "all" && feed && groups ? (
                     <AllQuestions feed={feed} groups={groups} label={coordLabel(col)} now={now} onBack={() => setOpened(null)} onOpen={(d, list) => openQuestionHere(d.id, list, list === groups.fresh ? "new" : list === groups.older ? "older" : (chatsAbout(feed, d.about)[0]?.code || col.label))} onDelete={deleteItem} />
                   ) : cubeChat && feed ? (
-                    <CubePage feed={feed} chat={cubeChat} base={base} onBack={() => setOpened(null)} onSlide={(id) => { const at = slides.findIndex((s) => s.id === id); if (at >= 0) setSlideAt(at); }} onCheck={check}
+                    <CubePage feed={feed} chat={cubeChat} base={base} away={isDocked} onBack={() => setOpened(null)} onSlide={(id) => { const at = slides.findIndex((s) => s.id === id); if (at >= 0) { if (isDocked) setOpened(null); setSlideAt(at); } }} onCheck={check}
                       onChoose={async (rid, key) => { const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "choose", target: rid, option: key }, true); if (r.ok) setTimeout(() => void readLanes(), 300); return r.ok ? "" : r.says; }} onDelete={deleteItem} />
                   ) : (
                     <>
@@ -1275,7 +1288,9 @@ export function AgentsManager({ docked, look = "pour" }: { docked?: string; look
                         const asks = feed ? asksOf(feed, col, x) : [];
                         /* Mark 27: its newest question open first, unless J folded it or opened another. */
                         const was = inPane[x.id];
-                        const qOpen = was === null ? null : was && asks.some((d) => d.id === was) ? was : newestFirst(asks)[0]?.id ?? null;
+                        /* 🔀 SWAP (J, 7:55 pm): docked, a picture question never opens on the pane; pressed, it opens in place of the board. */
+                        const inPlace = isDocked ? asks.filter((d) => !slides.some((sl) => sl.id === d.id)) : asks;
+                        const qOpen = was === null ? null : was && inPlace.some((d) => d.id === was) ? was : newestFirst(inPlace)[0]?.id ?? null;
                         return <Pane key={x.id} chat={x} asks={asks} cube={feed ? cubeOf(feed, x).count : 0} cost={costOf(pc, x)} heaviest={heaviest} now={now} priv={priv} at={i}
                           open={openNow} shown={point === x.id || pin === x.id} pinned={pin === x.id} asked={models[x.id] ?? null}
                           qOpen={qOpen} nudge={nudges[x.id] ?? 0} width={colW - 2 * (RING.outer + RING.inner + RING.pad) - 46}
