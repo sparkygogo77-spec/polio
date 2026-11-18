@@ -56,6 +56,8 @@ function Outline({ seen, depth }: { seen: Seen; depth: number }) {
       <div data-dissect-outline="" className="absolute rounded-[3px]" style={{ left: b.left, top: b.top, width: b.width, height: b.height, outline: "2px solid #7c5cff", background: "rgba(124,92,255,0.10)", boxShadow: "0 0 0 1px rgba(255,255,255,0.6) inset" }} />
       <div data-dissect-tag="" className="absolute max-w-[min(560px,90vw)] truncate rounded-md px-2 py-1 text-[11px] leading-tight text-white shadow-lg"
         style={{ left: Math.max(4, Math.min(b.left, window.innerWidth - 300)), top: below ? b.bottom + 6 : b.top - 30, background: "#1d1530" }}>
+        {/* 🪟 FLOAT: a part of a board of its own (the coordinator panel's floating twin) says which board it is on. */}
+        {seen.el.closest("[data-own-board]") ? <span data-dissect-board={seen.el.closest("[data-own-board]")!.getAttribute("data-own-board") ?? ""} className="mr-1.5 rounded px-1 opacity-90" style={{ background: "#3b2c6b" }}>floating panel</span> : null}
         <b data-dissect-name="">{seen.name}</b>
         <span className="ml-2 opacity-80" data-dissect-code={f ? where : ""} data-sure={seen.code.sure}>{where}{f && seen.code.sure !== "MEASURED" ? " (around it)" : ""}</span>
         <span className="ml-2 opacity-60">{depth ? `${depth} out · ` : ""}↑ bigger · ↓ smaller · click takes it · Esc stops</span>
