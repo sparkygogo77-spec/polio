@@ -21,6 +21,8 @@ import { BoxChip } from "@/features/markup/Chip";
 import { rowWords } from "@/features/markup/edits";
 import { clearKept, loadKept, pressOf, refusedRename, removeKept, useKept, withoutRenames } from "@/features/markup/kept";
 import { openMarkup, setMarkupWords, useMarkup } from "@/features/markup/store";
+import { OrbColumn, SizeReadLine } from "./orb/Orb";
+import { sizeRead, ventures } from "./orb/size";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 const INK = "#f6f1ff", DIM = "#9aa6b8";
@@ -132,6 +134,27 @@ export function MessageVoid({ coord, colour, priv, look = "pour", question = nul
   const markupSent = useMarkup((s) => s.sentAt);
   React.useEffect(() => { if (marking) setMarkupWords(text); }, [marking, text]);
   React.useEffect(() => { if (markupSent) setText(""); }, [markupSent]);
+  /* 🔆 ORB: each line of the box is its own venture, a new chat with its own orb; Send sends each line to a new chat. */
+  const [caretLine, setCaretLine] = React.useState(0);
+  const lineOf = (el: HTMLTextAreaElement) => setCaretLine(el.value.slice(0, el.selectionStart ?? 0).split("\n").length - 1);
+  const ventureList = React.useMemo(() => ventures(text), [text]);
+  const many = ventureList.length > 1 && !kept.length && !question && !marking;
+  const past = React.useMemo(() => said.filter((s) => s.to === coord?.id && s.kind !== "answer").slice(-20).map((s) => sizeRead(s.text).tokens), [said, coord?.id]);
+  const sendLines = async () => {
+    if (busy || !coord || ventureList.length < 2) return;
+    setBusy(true); setSays("");
+    const done: SaidLine[] = [];
+    let failed = "";
+    for (const v of ventureList) {
+      const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "new-chat", target: coord.id, text: v.text }, true);
+      if (!r.ok) { failed = r.says; break; }
+      done.push({ at: new Date().toISOString(), kind: "new-chat", text: v.text, to: coord.id });
+    }
+    setBusy(false);
+    if (done.length) { const next = [...readSaid(), ...done].slice(-60); keepSaid(next); setSaid(next); stuck.current = true; }
+    setText(ventureList.slice(done.length).map((v) => v.text).join("\n"));
+    setSays(failed ? `${failed} ${done.length ? `${done.length} sent; the rest are` : "Your lines are"} kept: press Send again.` : `${done.length} new chats asked for. ${SAY_WHEN}`);
+  };
   const sendEdits = async (words: string) => {
     if (!coord) return;
     setBusy(true); setSays("");
@@ -149,6 +172,7 @@ export function MessageVoid({ coord, colour, priv, look = "pour", question = nul
   const send = async (kind: "say" | "note" | "new-chat" | "answer") => {
     const words = text.trim();
     if (kind === "say" && kept.length && !busy && coord) return sendEdits(words);
+    if (kind === "say" && many) return sendLines();
     if (busy || !words || !coord) return;
     if (kind === "answer" && !question) return;
     setBusy(true); setSays("");
@@ -203,7 +227,7 @@ export function MessageVoid({ coord, colour, priv, look = "pour", question = nul
         </button>
       ) : null}
       {question ? <p data-void-question={question.id} style={{ position: "relative", zIndex: 1, margin: 0, padding: "4px 14px", fontSize: 11, color: "#ffd0d0" }}>Open question · {question.question}</p> : null}
-      <form data-void-input="" onSubmit={(e) => { e.preventDefault(); void send(question ? "answer" : "say"); }}
+      <form data-void-input="" data-void-ventures={ventureList.length} onSubmit={(e) => { e.preventDefault(); void send(question ? "answer" : "say"); }}
         style={{ position: "relative", zIndex: 1, flex: "0 0 auto", display: "flex", flexDirection: "column", gap: 6, padding: "8px 10px 9px", borderTop: `1px solid ${colour.outer}55`, background: "#000" }}>
         {/* 💭 BUBBLE: Mark up's edits waiting to go, one small chip each (click one to open Mark up, × to drop it). */}
         {kept.length ? (
@@ -215,22 +239,35 @@ export function MessageVoid({ coord, colour, priv, look = "pour", question = nul
         {/* 🧰 MBAR: Mark up's tools, edit list and Send, directly above the box, in this panel's colours. */}
         {marking ? <div data-markup-slot="" style={{ "--mk-inner": colour.inner, "--mk-outer": colour.outer, minWidth: 0 } as React.CSSProperties} /> : null}
         <span style={{ display: "flex", alignItems: "flex-start", gap: 6 }}>
-          <span aria-hidden style={{ color: colour.inner, fontSize: 14, lineHeight: "28px", textShadow: `0 0 6px ${colour.outer}` }}>›</span>
+          <OrbColumn text={text} />
           <textarea data-void-text-input="" aria-label={question ? `Answer, or say something to ${who}` : `Say something to ${who}`}
             placeholder={question ? "Type an answer, a note, or a new chat's brief" : `Say something to ${coord?.code || "the coordinator"}`}
-            value={text} rows={2} onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(question ? "answer" : "say"); } }}
+            value={text} rows={2} onChange={(e) => { setText(e.target.value); lineOf(e.target); }} onSelect={(e) => lineOf(e.currentTarget)}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+              /* 🔆 ORB: Ctrl+Enter sends; Enter starts a new line, a new chat with its own orb; Shift+Enter keeps writing on this one. */
+              if (e.ctrlKey || e.metaKey) { e.preventDefault(); void send(question ? "answer" : "say"); return; }
+              if (e.shiftKey) {
+                e.preventDefault();
+                /* Written into the box itself, caret after it, so React's value matches and the caret never jumps. */
+                const el = e.currentTarget;
+                el.setRangeText("\n  ", el.selectionStart ?? el.value.length, el.selectionEnd ?? el.value.length, "end");
+                setText(el.value); lineOf(el);
+              }
+            }}
             onKeyUp={(e) => e.stopPropagation()}
             style={{ flex: "1 1 auto", minWidth: 0, boxSizing: "border-box", minHeight: 44, maxHeight: 140, resize: "none", padding: "5px 8px", borderRadius: 7, border: `1px solid ${colour.outer}66`, background: "#000", color: "#fff", font: `12.5px ${mono}`, outlineColor: colour.inner, outlineOffset: -1 }} />
         </span>
+        <SizeReadLine text={text} caretLine={caretLine} past={past} />
         <span style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
           {question ? key("answer", "Answer", true) : null}
-          {!question || kept.length ? key("say", `${kept.length && keptFailed ? "Send again" : "Send"} to ${coord?.code || "coordinator"}${kept.length ? ` · ${kept.length}` : ""}`, !question) : null}
+          {!question || kept.length ? key("say", many ? `Send · ${ventureList.length} new chats` : `${kept.length && keptFailed ? "Send again" : "Send"} to ${coord?.code || "coordinator"}${kept.length ? ` · ${kept.length}` : ""}`, !question) : null}
           {key("note", "Note")}
           {key("new-chat", "New chat")}
         </span>
         <span data-void-says="" role="status" style={{ fontSize: 10.5, color: says && !says.startsWith("Saved") && !says.startsWith("Answered") ? "#ffc9c9" : DIM }}>
-          {says || "Enter sends · Shift+Enter a new line · read on the coordinator's next turn"}
+          {says || "Ctrl+Enter sends · Enter: a new line, a new chat · Shift+Enter keeps writing on this one"}
         </span>
       </form>
     </section>
