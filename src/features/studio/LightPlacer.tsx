@@ -51,7 +51,7 @@ export function visiblePage(): Rect | null {
   if (!page) return null;
   let bottom = page.y + page.h;
   if (board) bottom = Math.min(bottom, board.y + board.h);
-  const shelf = document.querySelector("[data-studio-scroll] [data-drawer]")?.getBoundingClientRect();
+  const shelf = document.querySelector("[data-drawer]")?.getBoundingClientRect();
   if (shelf && shelf.height > 0 && shelf.top > page.y) bottom = Math.min(bottom, shelf.top);
   const top = board ? Math.max(page.y, board.y) : page.y;
   return bottom > top ? { x: page.x, y: top, w: page.w, h: bottom - top } : null;

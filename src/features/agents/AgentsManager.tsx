@@ -62,7 +62,6 @@ const INK = "#f6f1ff", SOFT = "#d9d0ee", DIM = "#a9b6c8";
 const EDGE = "0 1px 2px rgba(0,0,0,.95), 0 0 3px rgba(0,0,0,.7)";
 const RED = STATE_COLOUR.need;
 const GONE_KEY = "polio.manager.gone", MODEL_KEY = "polio.manager.models", OPEN_KEY = "polio.manager.open";
-const COLLAPSED_KEY = "polio.agents.collapsed";
 /** BAM: the questions J has opened here (what "new since you last looked" is measured from), and what J typed in the terminal. */
 const SEEN_KEY = "polio.manager.seen", SAID_KEY = "polio.manager.said", DELETED_KEY = "polio.manager.deleted";
 /** BAM mark 40: Words on or off (the console's switch), and the order J gave the head's blocks (mark 10/41). */
@@ -90,6 +89,8 @@ async function post(url: string, body: Record<string, unknown>, newer = false): 
 
 /** 🪐 SKY: how tall the ring board stands above the docked coordinator (J, 18 Nov, edit 4). */
 export const RING_TOP_H = 190;
+/** 🪐 SKY round 2: the terminal shut is one line this tall at the foot of the panel. */
+export const TERM_LINE_H = 32;
 
 function useNow(ms = 1000): number {
   const [now, setNow] = React.useState(() => Date.now());
@@ -621,7 +622,7 @@ function CubePage({ feed, chat, base, onBack, onSlide, onCheck, onChoose, onDele
  * and down: the buttons, the arrow keys, and the wheel once the slide itself
  * has no further to scroll. Each option as large as fits, its Choose showing.
  */
-function Slides({ slides, at, base, onStep, onBack, onChoose, onDelete }: { slides: Slide[]; at: number; base: string; onStep: (by: number) => void; onBack: () => void; onChoose: (s: Slide, key: string) => Promise<string>; onDelete: (id: string) => void }) {
+function Slides({ slides, at, base, onStep, onBack, onChoose, onDelete, back = "◂ Back to the columns", expand }: { slides: Slide[]; at: number; base: string; onStep: (by: number) => void; onBack: () => void; onChoose: (s: Slide, key: string) => Promise<string>; onDelete: (id: string) => void; back?: string; expand?: { on: boolean; toggle: () => void } }) {
   const [box, width] = useWidth<HTMLDivElement>();
   const [said, setSaid] = React.useState("");
   const s = slides[at];
@@ -653,7 +654,9 @@ function Slides({ slides, at, base, onStep, onBack, onChoose, onDelete }: { slid
   return (
     <div ref={box} data-manager-slides={slides.length} data-slide-at={at} onWheel={wheel} className="absolute inset-0 z-30 flex flex-col gap-2 overflow-y-auto p-3" style={{ background: "rgba(6,3,12,.9)", color: INK, fontFamily: mono }}>
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" data-manager-slides-back="" style={small} onClick={onBack}>◂ Back to the columns</button>
+        <button type="button" data-manager-slides-back="" style={small} onClick={onBack}>{back}</button>
+        {/* 🪐 SKY round 2, item 9: one press grows the stage over nearly the whole nebula, the coordinator too; the same press shrinks it. */}
+        {expand ? <button type="button" data-manager-slides-expand={expand.on ? "on" : "off"} aria-pressed={expand.on} style={small} title={expand.on ? "Back to the board's place" : "Over the whole nebula"} onClick={expand.toggle}>{expand.on ? "⤡ Smaller" : "⤢ Expand"}</button> : null}
         <h3 data-manager-slide={s.id} className="m-0 min-w-0 flex-1 font-bold" style={{ fontSize: 17, color: "#fff" }}>{s.title}</h3>
         <DeleteButton id={s.id} what={s.kind === "round" ? "picture round" : "question"} onDelete={onDelete} />
         <span data-manager-slide-count="" style={{ fontSize: 12, color: SOFT }}>{s.who} · picture round {at + 1} of {slides.length}</span>
@@ -904,9 +907,11 @@ export function AgentsManager({ docked, look = "pour" }: { docked?: string; look
   const access = useConnect((s) => s.access);
   const cost = useLive((s) => s.cost);
   const priv = usePrivate((s) => s.on);
-  /* Docked (J's line 8 and 9): collapsed is the head over the coordinator's messages; extended is the column with every chat. Kept in this browser. */
-  const [collapsed, setCollapsed] = React.useState<boolean>(() => kept<{ on?: boolean }>(COLLAPSED_KEY, { on: true }).on !== false);
-  const collapse = React.useCallback((on: boolean) => { setCollapsed(on); keep(COLLAPSED_KEY, { on }); }, []);
+  /* 🪐 SKY round 2 (J, 18 Nov, 7:00 pm): every chat always shows; the terminal is one line at the panel's foot that opens
+     upward over the chats, its darkness spreading over the green, and shuts the same way (the line again, or Esc). */
+  const [termOpen, setTermOpen] = React.useState(false);
+  /* Item 9: the board-place stage grown over nearly the whole nebula. */
+  const [stageWide, setStageWide] = React.useState(false);
   /* Line 10: what each coordinator made, a page of its own in place of the Age foot. */
   const [products, setProducts] = React.useState(false);
   /* 🧰 MBAR: Mark up's tool row lives above the message box, so a panel Mark up opened itself shows Messages (not kept:
@@ -914,7 +919,13 @@ export function AgentsManager({ docked, look = "pour" }: { docked?: string; look
      which is an issue"): a panel J had open already stays as it is, so whatever state it is in can be marked; with no
      message box on screen the tool row floats under the top bar. */
   const marking = useMarkup((s) => s.on);
-  React.useEffect(() => { if (marking && isDocked && useMarkup.getState().openedDock) { setCollapsed(true); setProducts(false); } }, [marking, isDocked]);
+  React.useEffect(() => { if (marking && isDocked && useMarkup.getState().openedDock) { setTermOpen(true); setProducts(false); } }, [marking, isDocked]);
+  React.useEffect(() => {
+    if (!termOpen || !isDocked) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented && !useMarkup.getState().on) setTermOpen(false); /* ✍️ WORDS: not the Esc that left Mark up */ };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [termOpen, isDocked]);
   const lit = useAgents((s) => s.lit);
   const now = useNow();
   React.useEffect(() => managerShown(), []);
@@ -1009,8 +1020,8 @@ export function AgentsManager({ docked, look = "pour" }: { docked?: string; look
     const d = d0!;
     const x = x0;
     setFocusQ(id);
-    /* A question opens on its chat's pane: a collapsed panel extends to show it. */
-    if (isDocked) { setCollapsed(false); setProducts(false); }
+    /* A question opens on its chat's pane: an open terminal shuts to show it. */
+    if (isDocked) { setTermOpen(false); setProducts(false); }
     /* Mark 27: a chat's question opens in place on its pane, which stretches down; never over the column. */
     if (x && col.panes.some((y) => y.id === x.id)) {
       setOpened(null);
@@ -1237,19 +1248,19 @@ export function AgentsManager({ docked, look = "pour" }: { docked?: string; look
                     <button type="button" data-manager-merges={feed?.merges?.length ?? 0} aria-expanded={mergesOpen} style={tab} onClick={() => setMergesOpen((o) => !o)}>Merges{feed?.merges?.[0] ? ` · ${feed.merges[0].n} ${feed.merges[0].state}` : ""}</button>
                     <button type="button" data-manager-markup="" style={tab} title="Mark up: draw on the screen to show the coordinator what is wrong" onClick={openMarkup}>✍️ Mark up</button>
                     <button type="button" data-manager-private={priv ? "on" : "off"} aria-pressed={priv} style={tab} title={priv ? "Private: press to show names again." : "Private is off: press to hide names, memory and models for a screenshot."} onClick={() => setPrivate(!priv)}>{priv ? "🫥 Private" : "Private off"}</button>
-                    <button type="button" data-docked-collapse={collapsed ? "collapsed" : "extended"} aria-pressed={collapsed} style={tab} title={collapsed ? "Extended: the column with every chat open" : "Collapsed: the head, then the coordinator's messages"} onClick={() => { collapse(!collapsed); setProducts(false); }}>{collapsed ? "▾ Every chat" : "▴ Messages"}</button>
                     {/* Edit 3 of the 6:26 pm note (GUESS where his line was cut): what it made, one small press up here; the messages run to the bottom. */}
                     <button type="button" data-docked-products={col.foot.length} aria-pressed={products} style={{ ...tab, color: products ? "#04121c" : INK, background: products ? cc.inner : tab.background }} title="What this coordinator made: its finished chats" onClick={() => setProducts((p) => !p)}>What it made · {col.foot.length}</button>
                     <button type="button" data-manager-close="" aria-label="Give the site panel back" title="Give the site panel back" className="ml-auto" style={{ ...tab, padding: "0 5px" }} onClick={closeDock}><X className="size-3.5" /></button>
                   </nav>
                 ) : null}
-                {/* The body: the chats, or the question that opened over them. */}
+                {/* The body: the chats, or the question that opened over them; docked, the terminal line stands over its foot. */}
+                <div data-docked-stage={isDocked ? (termOpen ? "terminal" : "chats") : undefined} className={isDocked ? "relative flex min-h-0 flex-1 flex-col" : "contents"}>
                 {isDocked && products ? (
                   <div data-panel-slot="products" data-docked-products-page="" className="flex min-h-0 flex-1 flex-col">
                     <ProductsPage coord={col.coord} feed={feed} colour={cc} priv={priv} base={base || undefined} onBack={() => setProducts(false)} style={{ flex: 1, minHeight: 0 }} />
                   </div>
                 ) : null}
-                <div data-manager-column-body="" hidden={isDocked && (collapsed || products)} className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto" style={{ padding: RING.pad }}>
+                <div data-manager-column-body="" hidden={isDocked && products} aria-hidden={isDocked && termOpen ? true : undefined} className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto" style={{ padding: RING.pad, paddingBottom: isDocked ? TERM_LINE_H + RING.pad : RING.pad }}>
                   {q && feed ? (
                     <QuestionPage key={q.id} d={q} at={Math.max(0, qList.indexOf(q))} of={Math.max(1, qList.length)} label={page?.kind === "question" ? page.label : ""} who={chatsAbout(feed, q.about)[0] ? labelOf(chatsAbout(feed, q.about)[0]!) : ""} now={now} width={colW - 2 * (RING.outer + RING.inner + RING.pad)}
                       onBack={() => setOpened(null)} onStep={(by) => { const n = qList[qList.indexOf(q) + by]; if (n && page?.kind === "question") openQuestionHere(n.id, qList, page.label); }}
@@ -1307,12 +1318,20 @@ export function AgentsManager({ docked, look = "pour" }: { docked?: string; look
                     </>
                   )}
                 </div>
-                {/* VOID's slot (⬛ VOID lane): the coordinator's own messages, whole, when the panel is collapsed. */}
+                {/* VOID's slot (⬛ VOID lane), as 🪐 SKY round 2 has it: one line at the foot; pressed, it rises over the chats. */}
                 {isDocked ? (
-                  <div data-panel-slot="void" hidden={!collapsed || products} className="flex min-h-0 flex-1 flex-col">
-                    {collapsed && !products ? <MessageVoid coord={col.coord ? withWholeLines(col.coord, col.coord.whole ?? null) : null} feed={feed} colour={cc} priv={priv} look={look} question={openQ} name={coordLabel(col)} asked={col.coord ? models[col.coord.id] ?? null : null} onModel={col.coord ? (m, e) => askModel(col.coord!, m, e) : undefined} pictures={boxPictures} onPicture={(id) => { const at = slides.findIndex((sl) => sl.id === id); if (at >= 0) { markSeen(id); setSlideAt(at); } }} style={{ flex: 1, minHeight: 0 }} /> : null}
+                  <div data-panel-slot="void" data-terminal={termOpen ? "open" : "shut"} className="absolute inset-x-0 bottom-0 z-20 flex flex-col overflow-hidden"
+                    style={{ height: termOpen ? "100%" : TERM_LINE_H, transition: "height .6s cubic-bezier(.2,.7,.2,1), background .6s ease", background: termOpen ? "linear-gradient(to bottom, rgba(0,0,0,.94), #000 60px)" : "rgba(0,0,0,.92)", backdropFilter: "blur(2px)", borderTop: `1px solid ${cc.inner}66` }}>
+                    <button type="button" data-terminal-line="" aria-expanded={termOpen} onClick={() => setTermOpen((o) => !o)} title={termOpen ? "Shut the terminal (Esc)" : "Open the terminal"}
+                      className="flex shrink-0 items-center gap-2 px-3 text-left" style={{ height: TERM_LINE_H, fontSize: 11.5, color: INK, fontFamily: mono }}>
+                      <SquareTerminal className="size-3.5 shrink-0" style={{ color: cc.inner }} />
+                      <b style={{ color: cc.inner }}>{termOpen ? "▾" : "▴"} Terminal</b>
+                      <span className="min-w-0 flex-1 truncate" style={{ color: SOFT }}>{termOpen ? "Esc shuts it" : scrub(priv, col.coord?.messages?.[col.coord.messages.length - 1]?.text ?? "")}</span>
+                    </button>
+                    {termOpen ? <MessageVoid coord={col.coord ? withWholeLines(col.coord, col.coord.whole ?? null) : null} feed={feed} colour={cc} priv={priv} look={look} question={openQ} name={coordLabel(col)} asked={col.coord ? models[col.coord.id] ?? null : null} onModel={col.coord ? (m, e) => askModel(col.coord!, m, e) : undefined} pictures={boxPictures} onPicture={(id) => { const at = slides.findIndex((sl) => sl.id === id); if (at >= 0) { markSeen(id); setSlideAt(at); } }} style={{ flex: 1, minHeight: 0 }} /> : null}
                   </div>
                 ) : null}
+                </div>
                 {/* The foot: finished chats by age, newest first; the archived ones, findable, never deleted. */}
                 <Block kind={cc.block} turn={cc.turn} seed={`${col.id}:foot`} at={ci + 1} data-manager-foot={col.id} hidden={isDocked} data-open={foot ? "1" : "0"} className="shrink-0" style={{ borderTop: `${RING.inner}px solid ${cc.inner}`, padding: "10px 13px 10px" }}>
                   <button type="button" data-manager-foot-toggle="" aria-expanded={foot} className="flex w-full items-baseline gap-2 text-left" style={{ fontSize: 12, color: INK }} onClick={() => (isDocked ? setProducts(true) : setFootOpen((f) => ({ ...f, [col.id]: !foot })))}>
@@ -1369,7 +1388,16 @@ export function AgentsManager({ docked, look = "pour" }: { docked?: string; look
           </div>
         ) : null}
         {slideAt !== null && slides.length ? (
-          <Slides onDelete={deleteItem} slides={slides} at={Math.min(slideAt, slides.length - 1)} base={base} onStep={(by) => setSlideAt((a) => stepSlide(Math.min(a ?? 0, slides.length - 1), by, slides.length))} onBack={() => setSlideAt(null)} onChoose={choose} />
+          /* 🪐 SKY round 2, item 8 (J's edit 13, 6:17 pm): docked, a picture round or question opens in place of the board,
+             on the nebula right of the panel, never inside the coordinator's column. */
+          isDocked ? (
+            <BoardStage wide={stageWide}>
+              <Slides onDelete={deleteItem} slides={slides} at={Math.min(slideAt, slides.length - 1)} base={base} back="◂ Back to the board" expand={{ on: stageWide, toggle: () => setStageWide((w) => !w) }}
+                onStep={(by) => setSlideAt((a) => stepSlide(Math.min(a ?? 0, slides.length - 1), by, slides.length))} onBack={() => { setSlideAt(null); setStageWide(false); }} onChoose={choose} />
+            </BoardStage>
+          ) : (
+            <Slides onDelete={deleteItem} slides={slides} at={Math.min(slideAt, slides.length - 1)} base={base} onStep={(by) => setSlideAt((a) => stepSlide(Math.min(a ?? 0, slides.length - 1), by, slides.length))} onBack={() => setSlideAt(null)} onChoose={choose} />
+          )
         ) : null}
       </div>
       {mergesOpen && feed ? <MergesList merges={feed.merges ?? []} onClose={() => setMergesOpen(false)} onMerge={(m) => pressFor("merge", String(m.n), m.title)} /> : null}
@@ -1388,6 +1416,39 @@ export function AgentsManager({ docked, look = "pour" }: { docked?: string; look
       ) : null}
       {said ? <div data-manager-said="" role="status" className="absolute bottom-4 right-4 z-40 rounded-xl px-4 py-2" style={{ background: "rgba(10,6,20,.94)", border: "1px solid rgba(255,140,140,.5)", fontSize: 12.5, maxWidth: "50%" }}>{said}</div> : null}
     </section>
+  );
+}
+
+/**
+ * 🪐 SKY round 2 (items 8 and 9): where a docked coordinator's picture rounds and question pictures open: the board's
+ * own box, on the nebula right of the panel; `wide`, nearly the whole nebula, the panel included (12 px in from its
+ * edges). It follows the boxes as the panel is sized or the window changes.
+ */
+function BoardStage({ wide, children }: { wide: boolean; children: React.ReactNode }) {
+  const [at, setAt] = React.useState<{ left: number; top: number; width: number; height: number } | null>(null);
+  React.useEffect(() => {
+    const board = document.querySelector<HTMLElement>("[data-studio-scroll]");
+    const panel = document.querySelector<HTMLElement>("[data-agents-left]");
+    if (!board) return;
+    const fit = () => {
+      const b = board.getBoundingClientRect();
+      const p = panel?.getBoundingClientRect();
+      const left = wide && p ? p.left : b.left, top = wide && p ? Math.min(p.top, b.top) : b.top;
+      const right = b.right, bottom = wide && p ? Math.max(p.bottom, b.bottom) : b.bottom;
+      const inset = wide ? 12 : 0;
+      setAt({ left: Math.round(left + inset), top: Math.round(top + inset), width: Math.round(right - left - 2 * inset), height: Math.round(bottom - top - 2 * inset) });
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(board);
+    if (panel) ro.observe(panel);
+    window.addEventListener("resize", fit);
+    return () => { ro.disconnect(); window.removeEventListener("resize", fit); };
+  }, [wide]);
+  if (!at) return null;
+  return createPortal(
+    <div data-board-stage={wide ? "wide" : "board"} className="fixed z-[46] overflow-hidden" style={{ ...at, borderRadius: wide ? 14 : 0, boxShadow: wide ? "0 0 40px rgba(0,0,0,.7)" : "none", transition: "left .35s ease, top .35s ease, width .35s ease, height .35s ease" }}>{children}</div>,
+    document.body,
   );
 }
 

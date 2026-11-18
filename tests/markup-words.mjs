@@ -138,7 +138,8 @@ if (BASE) {
     check("2: the note box takes a long note whole", kept === LONG, `${kept.length} of ${LONG.length}`);
     await page.locator("[data-markup-close]").click();
     await page.waitForTimeout(300);
-    if (!(await page.locator("[data-agents-docked]").count())) { await page.locator("[data-agents-button]").click(); await page.locator("[data-void-input]").waitFor({ timeout: 15000 }).catch(() => {}); }
+    if (!(await page.locator("[data-agents-docked]").count())) { await page.locator("[data-agents-button]").click(); await page.locator("[data-agents-docked]").waitFor({ timeout: 15000 }).catch(() => {}); }
+    if (!(await page.locator("[data-void-input]").count())) { await page.locator("[data-terminal-line]").first().click().catch(() => {}); await page.locator("[data-void-input]").waitFor({ timeout: 15000 }).catch(() => {}); }
     /* 🪐 SKY made New chat a box: "Next send goes to a new coordinator". Ticked, Send carries the marks there. */
     await page.locator("[data-void-new-coord-box]").check().catch(() => {});
     const nc = page.locator("[data-void-send='say']");
@@ -168,7 +169,9 @@ if (BASE) {
     await page.waitForTimeout(300);
 
     /* 6. The terminal in every state takes marks, and Mark up leaves its state as J had it; the page pane marks the page. */
-    const view = () => page.locator("[data-docked-collapse]").first().getAttribute("data-docked-collapse").catch(() => null);
+    /* 🪐 SKY: the docked panel shows its chats, or its terminal opened over them (the "Terminal" line). */
+    const view = () => page.locator("[data-docked-stage]").first().getAttribute("data-docked-stage").catch(() => null);
+    const toView = async (want) => { if ((await view()) !== want) { await page.locator("[data-terminal-line]").first().click(); await page.waitForTimeout(800); } };
     const inside = (sel) => page.evaluate((s) => { const r = document.querySelector(s)?.getBoundingClientRect(); return r ? { x: r.x, y: r.y, w: r.width, h: r.height } : null; }, sel);
     /** A line drawn across a box (at a share of its height); the edit it made, or null. */
     const across = async (b, at = 0.5) => {
@@ -183,23 +186,23 @@ if (BASE) {
     const markOn = async (sel = "[data-markup-button]") => { if (!(await marking())) await page.locator(sel).first().click(); await page.locator("[data-markup-layer]").waitFor({ timeout: 10000 }).catch(() => {}); await page.waitForTimeout(600); };
     const markOff = async () => { for (let i = 0; i < 3 && (await marking()); i++) { await page.keyboard.press("Escape"); await page.waitForTimeout(300); } };
     if (!(await page.locator("[data-agents-docked]").count())) { await page.locator("[data-agents-button]").click(); await page.locator("[data-agents-docked]").waitFor({ timeout: 15000 }).catch(() => {}); }
-    if ((await view()) === "collapsed") { await page.locator("[data-docked-collapse]").first().click(); await page.waitForTimeout(400); }
+    await toView("chats");
     const extended = await view();
     await markOn();
-    check("6: with the panel open on its chats, Mark up leaves it there (the terminal does not change)", extended === "extended" && (await view()) === "extended", `${extended} → ${await view()}`);
+    check("6: with the panel open on its chats, Mark up leaves it there (the terminal does not change)", extended === "chats" && (await view()) === "chats", `${extended} → ${await view()}`);
     const docked = await inside("[data-agents-docked]");
     const e1 = docked ? await across({ ...docked, x: docked.x, w: docked.w }, 0.35) : null;
     check("6: the panel on its chats takes a mark, which names what it is on there", !!e1 && (e1.elements ?? []).length > 0 && (e1.elements ?? []).every((x) => x.box.x < docked.x + docked.w), names(e1));
     const pane = await inside("[data-studio-pane]");
     const e2 = pane ? await across({ x: pane.x + 80, y: pane.y + 120, w: pane.w * 0.5, h: pane.h * 0.4 }) : null;
-    check("6: a line over the page pane marks the page, not the terminal, and the terminal stays as it was", !!e2 && (e2.elements ?? []).some((x) => x.nodeId || x.attr === "data-studio-pane") && !(e2.elements ?? []).some((x) => x.box.x + x.box.w <= pane.x) && (await view()) === "extended", names(e2));
+    check("6: a line over the page pane marks the page, not the terminal, and the terminal stays as it was", !!e2 && (e2.elements ?? []).some((x) => x.nodeId || x.attr === "data-studio-pane") && !(e2.elements ?? []).some((x) => x.box.x + x.box.w <= pane.x) && (await view()) === "chats", names(e2));
     await markOff();
 
     /* The messages (collapsed) view: scrolled up, a reply coming in, chips waiting. */
-    if ((await view()) !== "collapsed") { await page.locator("[data-docked-collapse]").first().click(); await page.waitForTimeout(400); }
+    await toView("terminal");
     await markOn();
     await page.locator("[data-void-input] [data-markup-bar]").waitFor({ timeout: 15000 }).catch(() => {});
-    check("6: with the panel on its messages, Mark up leaves it there", (await marking()) && (await view()) === "collapsed");
+    check("6: with the panel on its messages, Mark up leaves it there", (await marking()) && (await view()) === "terminal");
     /* J, 7:03 pm: "still cant draw over the coordinator panel". Every point of the column takes ink, but the three rows J presses. */
     const ink = await page.evaluate(() => {
       const col = document.querySelector("[data-agents-docked]")?.getBoundingClientRect();
