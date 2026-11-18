@@ -39,6 +39,7 @@ import { Tooltip } from "@/core/ui/tooltip";
 import { addFeatureToCanvas, RemovedCard, OPEN_AT_MOST, CARD_MIN, PLANET_DISC, PLANET_MARK, PLANET_CELL, shelfOpen, setShelfOpen, SHELF_MIN, shelfMax, shelfTall, setShelfTall, setShelfFolded, useShelfFolded } from "./shelf";
 import { CategorySection, EntryCard, Band } from "./cards";
 import { ShelfGrip, onThisPage, OnThisPage } from "./onPage";
+import { useMarkup } from "@/features/markup/store";
 
 const SKETCHES_KEY = "builder.shelf.sketches";
 
@@ -65,6 +66,7 @@ export function Palette() {
 
 /** The shelf folded away: one "+ Add" button, which opens the categories. */
 function ShelfStrip() {
+  const marking = useMarkup((m) => m.on);
   return (
     <div data-drawer="" data-shelf-folded="" className="flex h-full items-center gap-2 border-t border-border bg-panel/50 px-3">
       <button
@@ -77,11 +79,14 @@ function ShelfStrip() {
         <Plus className="size-3.5 text-accent" />
         Add
       </button>
+      {/* ✍️ WORDS (J, 18 Nov 2026, 7:47 pm): Mark up's tools sit at the Add bar's foot while marking; folded, the ones used last. */}
+      {marking ? <div data-markup-dock="folded" className="ml-auto flex min-w-10 items-center" style={{ minHeight: 24 }} /> : null}
     </div>
   );
 }
 
 function OpenShelf() {
+  const marking = useMarkup((m) => m.on);
   const [query, setQuery] = React.useState("");
   /*
    * Which category is open. One at a time, and it may be none.
@@ -705,6 +710,7 @@ function OpenShelf() {
           <button
             type="button"
             onClick={() => { play("select"); setShelfFolded(true); }}
+            data-shelf-fold=""
             aria-label="Fold the parts shelf away"
             className="tactile rounded-sm p-1 hover:bg-hover"
             style={{ color: SCREEN.dim }}
@@ -713,6 +719,8 @@ function OpenShelf() {
           </button>
         </Tooltip>
       </div>
+      {/* ✍️ WORDS: open, every Mark up tool and the edit list, at the shelf's lower edge. */}
+      {marking ? <div data-markup-dock="open" className="shrink-0 border-t border-border px-2 py-1" style={{ minHeight: 30 }} /> : null}
     </div>
   );
 }

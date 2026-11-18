@@ -274,13 +274,12 @@ check("bringing another repository into a site brought in from one is refused in
 check("and nothing changes", (await doc()).nodes === bound.nodes);
 await page.keyboard.press("Escape"); await page.waitForTimeout(300);
 
-/* A new site: offered an import at once. */
+/* A new site: no offer across the board (QUIET, J 18 Nov); the GitHub button's repo menu holds both doors. */
 await page.locator("[data-builds-switch]").first().click(); await page.waitForTimeout(400);
 await page.getByRole("button", { name: /New site/ }).first().click(); await page.waitForTimeout(900);
-const offer = await page.evaluate(() => { const e = document.querySelector("[data-new-site-offer]"); return e ? { text: e.textContent, bring: !!e.querySelector("[data-offer-bring]"), make: !!e.querySelector("[data-offer-make]"), later: !!e.querySelector("[data-offer-later]") } : null; });
-check("a new site is offered an import straight away, with both doors and a way to say not now", !!offer && /not on GitHub yet/.test(offer.text ?? "") && offer.bring && offer.make && offer.later, JSON.stringify(offer));
-await page.locator("[data-offer-bring]").click(); await page.waitForTimeout(700);
-check("the bring door opens the one repo menu, with the hand in Bring in", await page.evaluate(() => document.activeElement?.getAttribute("aria-label") === "Find a repository" && !!document.activeElement.closest('[data-repo-section="bring"]')));
+check("a new site shows no GitHub offer across the board", (await page.locator("[data-new-site-offer]").count()) === 0);
+await page.locator("[data-github-button]").first().click(); await page.waitForTimeout(700);
+check("the repo menu says it has no repo yet and offers Bring in", await page.evaluate(() => /No repo of its own yet/.test(document.querySelector("[data-repo-line]")?.textContent ?? "") && !!document.querySelector('[data-repo-section="bring"]')));
 /* On the new site, publishing to the repository another site was brought in from is refused. */
 await page.evaluate(() => { const v = JSON.parse(localStorage.getItem("builder.builds")); v.state.projects.find((p) => p.source && p.source.name === "madeless").name = "Madeless site"; localStorage.setItem("builder.builds", JSON.stringify(v)); });
 const connectSaid = await page.evaluate(async () => {
@@ -290,10 +289,6 @@ const connectSaid = await page.evaluate(async () => {
 });
 check("publishing a site to a repository another site was brought in from is refused", /him\/madeless is where .+ was brought in from/.test(connectSaid) || connectSaid === "no such row", connectSaid.slice(0, 140));
 await page.keyboard.press("Escape"); await page.waitForTimeout(300);
-await page.locator("[data-offer-later]").click(); await page.waitForTimeout(300);
-check("not now takes the offer away", (await page.locator("[data-new-site-offer]").count()) === 0);
-await page.reload({ waitUntil: "networkidle" }); await page.waitForTimeout(900);
-check("and it stays away for that site", (await page.locator("[data-new-site-offer]").count()) === 0);
 await page.locator("[data-builds-switch]").first().click(); await page.waitForTimeout(400);
 await page.getByRole("button", { name: /Madeless/ }).first().click(); await page.waitForTimeout(900);
 

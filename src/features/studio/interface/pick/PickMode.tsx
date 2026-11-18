@@ -1,0 +1,180 @@
+"use client";
+/**
+ * PICK A PART OF THE BUILDER ONTO A BOARD (🧬 DISSECT, J 18 Nov 2026: "i
+ * should not only be able to select what part of the ui instantly goes in").
+ *
+ * A press in the top bar (or the command "Pick a part onto a board") turns
+ * pick mode on. Moving over the Builder outlines the part under the pointer
+ * with its name and the code file that draws it; ↑ takes the next bigger part
+ * around it (all the way out to a whole column or panel), ↓ goes back in;
+ * a click or Enter takes it, Esc stops. The part, cut into its own named
+ * parts, lands on the open Interface build's board (`dissect.ts`).
+ */
+import * as React from "react";
+import { createPortal } from "react-dom";
+import { Crosshair } from "lucide-react";
+import { create } from "zustand";
+import { publish } from "@/core/toasts/store";
+import { Button } from "@/core/ui/button";
+import { Tooltip } from "@/core/ui/tooltip";
+import { useBuilds } from "@/features/builds/store";
+import { useStudio } from "@/features/studio/board/store";
+import { codeOf, landPending, loadHooks, movesText, nameOf, partAt, takePart, type CodeTie } from "./dissect";
+
+export const usePick = create<{ on: boolean; busy: boolean; set: (on: boolean) => void }>()((set) => ({
+  on: false,
+  busy: false,
+  set: (on) => set({ on }),
+}));
+
+/** Pick mode on or off, from a command or a key. */
+export const togglePick = () => usePick.getState().set(!usePick.getState().on);
+
+/** "Reformat": what J moved, resized or renamed among the picked parts, copied as words for a chat. */
+export async function copyMoves(): Promise<string> {
+  const text = movesText(useStudio.getState().nodes);
+  if (!text) {
+    publish({ key: "dissect", title: "Nothing moved yet", body: "Drag, resize or rename a picked part on the board, then copy what moved.", level: "info", source: "dissect" });
+    return "";
+  }
+  try { await navigator.clipboard.writeText(text); } catch { /* shown below */ }
+  const n = text.split("\n").length - 1;
+  publish({ key: "dissect", title: "What moved is copied", body: `${n} change${n === 1 ? "" : "s"}, each with its code file: paste it to a chat or into Mark up's note.`, level: "success", source: "dissect" });
+  return text;
+}
+
+interface Seen { el: Element; name: string; code: CodeTie; box: DOMRect }
+
+function Outline({ seen, depth }: { seen: Seen; depth: number }) {
+  const b = seen.box;
+  const f = seen.code.files[0];
+  const where = f ? `${f.file}${f.line ? `:${f.line}` : ""}` : "no known code file";
+  const below = b.top < 40;
+  return (
+    <div data-dissect-ui="" aria-hidden className="pointer-events-none fixed inset-0 z-[2147483000]">
+      <div data-dissect-outline="" className="absolute rounded-[3px]" style={{ left: b.left, top: b.top, width: b.width, height: b.height, outline: "2px solid #7c5cff", background: "rgba(124,92,255,0.10)", boxShadow: "0 0 0 1px rgba(255,255,255,0.6) inset" }} />
+      <div data-dissect-tag="" className="absolute max-w-[min(560px,90vw)] truncate rounded-md px-2 py-1 text-[11px] leading-tight text-white shadow-lg"
+        style={{ left: Math.max(4, Math.min(b.left, window.innerWidth - 300)), top: below ? b.bottom + 6 : b.top - 30, background: "#1d1530" }}>
+        <b data-dissect-name="">{seen.name}</b>
+        <span className="ml-2 opacity-80" data-dissect-code={f ? where : ""} data-sure={seen.code.sure}>{where}{f && seen.code.sure !== "MEASURED" ? " (around it)" : ""}</span>
+        <span className="ml-2 opacity-60">{depth ? `${depth} out · ` : ""}↑ bigger · ↓ smaller · click takes it · Esc stops</span>
+      </div>
+    </div>
+  );
+}
+
+function PickLayer() {
+  const [seen, setSeen] = React.useState<Seen | null>(null);
+  const trail = React.useRef<Element[]>([]);
+  const point = React.useRef<Element | null>(null);
+  const off = React.useCallback(() => usePick.getState().set(false), []);
+
+  React.useEffect(() => {
+    let alive = true;
+    let idx: Awaited<ReturnType<typeof loadHooks>> | null = null;
+    void loadHooks().then((i) => { idx = i; });
+    const show = (el: Element | null) => {
+      if (!el || !idx) { setSeen(null); return; }
+      setSeen({ el, name: nameOf(el, idx.noise), code: codeOf(el, idx), box: el.getBoundingClientRect() });
+    };
+    const current = () => trail.current[trail.current.length - 1] ?? null;
+    const take = async () => {
+      const el = current();
+      if (!el || usePick.getState().busy) return;
+      usePick.setState({ busy: true });
+      setSeen(null);
+      off();
+      try {
+        const r = await takePart(el);
+        if (!alive && !r.ids.length) return;
+        publish({ key: "dissect", title: `${r.name} is on the board`, body: `${r.sections} named part${r.sections === 1 ? "" : "s"}, each tied to its code. Move, rename and mark them up there.`, level: "success", source: "dissect" });
+      } catch (e) {
+        publish({ key: "dissect", title: "That part could not be taken", body: e instanceof Error ? e.message : String(e), level: "error", source: "dissect" });
+      } finally {
+        usePick.setState({ busy: false });
+      }
+    };
+    const move = (e: PointerEvent) => {
+      if (!idx) return;
+      const under = document.elementFromPoint(e.clientX, e.clientY);
+      if (under === point.current) return;
+      point.current = under;
+      const part = partAt(under, idx);
+      trail.current = part ? [part] : [];
+      show(part);
+    };
+    const ours = (t: EventTarget | null) => t instanceof Element && !!t.closest("[data-dissect-ui], [data-dissect-press]");
+    const press = (e: PointerEvent | MouseEvent) => {
+      if (ours(e.target)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      if (e.type === "pointerdown" && (e as PointerEvent).button === 0) void take();
+    };
+    const key = (e: KeyboardEvent) => {
+      if (!idx) return;
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); off(); return; }
+      if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); void take(); return; }
+      if (e.key === "ArrowUp") {
+        e.preventDefault(); e.stopPropagation();
+        const el = current();
+        const up = el?.parentElement ? partAt(el.parentElement, idx) : null;
+        if (up) { trail.current.push(up); show(up); }
+      }
+      if (e.key === "ArrowDown") {
+        e.preventDefault(); e.stopPropagation();
+        if (trail.current.length > 1) trail.current.pop();
+        show(current());
+      }
+    };
+    const redraw = () => show(current());
+    window.addEventListener("pointermove", move, true);
+    for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "dblclick", "contextmenu"] as const) window.addEventListener(t, press, true);
+    window.addEventListener("keydown", key, true);
+    window.addEventListener("scroll", redraw, true);
+    window.addEventListener("resize", redraw);
+    document.documentElement.style.cursor = "crosshair";
+    return () => {
+      alive = false;
+      window.removeEventListener("pointermove", move, true);
+      for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "dblclick", "contextmenu"] as const) window.removeEventListener(t, press, true);
+      window.removeEventListener("keydown", key, true);
+      window.removeEventListener("scroll", redraw, true);
+      window.removeEventListener("resize", redraw);
+      document.documentElement.style.cursor = "";
+    };
+  }, [off]);
+
+  return seen ? createPortal(<Outline seen={seen} depth={trail.current.length - 1} />, document.body) : null;
+}
+
+/** The top bar's press, the layer while picking, and a pick that waited for its build to open. */
+export function PickPress() {
+  const on = usePick((s) => s.on);
+  const busy = usePick((s) => s.busy);
+  const activeId = useBuilds((s) => s.activeId);
+  React.useEffect(() => {
+    /* After a build switch or the page change to /builder, the board needs a moment to have the new document. */
+    let t = 0;
+    const land = () => {
+      t = window.setTimeout(() => {
+        const ids = landPending();
+        if (ids.length) publish({ key: "dissect", title: "Your picked part is on the board", body: "Each of its parts is named and tied to its code.", level: "success", source: "dissect" });
+      }, 400);
+    };
+    /* Only onto the document as read: a pick laid before the board has read it would be written over. */
+    const stop = useStudio.persist.hasHydrated() ? (land(), () => {}) : useStudio.persist.onFinishHydration(land);
+    return () => { stop(); window.clearTimeout(t); };
+  }, [activeId]);
+  return (
+    <>
+      <Tooltip content={on ? "Stop picking (Esc)" : "Pick a part of the Builder onto a board"}>
+        <Button variant={on ? "default" : "ghost"} size="icon" data-dissect-press="" data-on={on ? "1" : "0"} aria-pressed={on} disabled={busy}
+          aria-label={on ? "Stop picking" : "Pick a part onto a board"} onClick={togglePick}>
+          <Crosshair />
+        </Button>
+      </Tooltip>
+      {on ? <PickLayer /> : null}
+    </>
+  );
+}

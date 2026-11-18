@@ -13,11 +13,11 @@ import { moltenClass, moltenKeyClass, moltenSeed } from "@/core/ui/molten";
 import { HELPER_ORIGIN } from "../context";
 import { ANSWER_URL } from "../Decisions";
 import { whenOf, type Decision, type LanesFeed } from "../lanes";
-import { SAY_WHEN, type Colours } from "../manager";
+import { EFFORTS, MODELS, SAY_WHEN, modelOf, type Colours } from "../manager";
 import { scrub } from "../privacy";
 import { BLOCKED_WORDS, useConnect } from "./connect";
-import { SAID_KEY, voidLines, type SaidLine, type VoidCoord, type VoidLook } from "./voidFeed";
-import { BoxChip } from "@/features/markup/Chip";
+import { SAID_KEY, headersOf, voidLines, type SaidLine, type VoidCoord, type VoidLook } from "./voidFeed";
+import { Boxes, boxItems, type BoxPicture } from "./Boxes";
 import { rowWords } from "@/features/markup/edits";
 import { keepSent } from "@/features/markup/pending";
 import { toPage } from "@/features/markup/register";
@@ -94,14 +94,21 @@ export interface MessageVoidProps {
   question?: Decision | null;
   /** The coordinator's name as the panel shows it ("C11 · PIONEER"); its code word when left out. */
   name?: string;
+  /** 🪐 SKY: the open picture questions and rounds, for the three boxes; a press opens one. */
+  pictures?: BoxPicture[];
+  onPicture?: (id: string) => void;
+  /** 🪐 SKY (6:30 pm): what the coordinator runs on, asked for from a very small drop-down by the box. */
+  asked?: { model: string; effort: string } | null;
+  onModel?: (model: string, effort: string) => Promise<string>;
   className?: string;
   style?: React.CSSProperties;
 }
 
-export function MessageVoid({ coord, colour, priv, look = "pour", question = null, name, className, style }: MessageVoidProps) {
+export function MessageVoid({ coord, colour, priv, look = "pour", question = null, name, pictures = [], onPicture, asked = null, onModel, className, style }: MessageVoidProps) {
   const [said, setSaid] = React.useState<SaidLine[]>([]);
   React.useEffect(() => setSaid(readSaid()), []);
   const lines = React.useMemo(() => voidLines(coord, said), [coord, said]);
+  const heads = React.useMemo(() => headersOf(lines), [lines]);
   const list = React.useRef<HTMLOListElement>(null);
   /* Stuck to the bottom until J scrolls up; back at the bottom, stuck again. */
   const stuck = React.useRef(true);
@@ -167,7 +174,7 @@ export function MessageVoid({ coord, colour, priv, look = "pour", question = nul
   };
   /* ✍️ WORDS (J, 18 Nov 2026: "Shouldnt have to type to send to a new chat"): Send and New chat both carry the kept
      edits with or without typed words; New chat asks the coordinator for a new chat with all of it. */
-  const sendEdits = async (words: string, ask?: "new-chat") => {
+  const sendEdits = async (words: string, ask?: "new-chat" | "new-coordinator") => {
     if (!coord) return;
     setBusy(true); setSays("");
     const press = pressOf(kept, keptPics, words, coord.id, { w: window.innerWidth, h: window.innerHeight, page: window.location.pathname }, ask);
@@ -180,12 +187,30 @@ export function MessageVoid({ coord, colour, priv, look = "pour", question = nul
     /* 🌱 GROW: the edits that went stay on the board as ghosts until they are built. */
     keepSent(kept, r.at, (bx) => toPage(bx));
     keepSaid(next); setSaid(next); setText(""); clearKept();
+    if (ask === "new-coordinator") setToNew(false);
     stuck.current = true;
-    setSays(SAY_WHEN);
+    setSays(ask === "new-coordinator" ? "Saved: the coordinator starts a new coordinator with every edit on its next turn." : SAY_WHEN);
+  };
+  /* 🪐 SKY (J, 18 Nov, 6:26 pm): New chat is a checkbox now: the next Send starts a new coordinator with the words as
+     its brief (carrying this one's work), then the box unticks itself. */
+  const [toNew, setToNew] = React.useState(false);
+  const sendNewCoordinator = async (words: string) => {
+    if (busy || !words) return;
+    setBusy(true); setSays("");
+    const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "new-coordinator", target: "new", mode: "carry", text: words, model: "Opus 5.5", effort: "medium" }, true);
+    setBusy(false);
+    if (!r.ok) { setSays(`${r.says} The box stays ticked.`); return; }
+    const row: SaidLine = { at: new Date().toISOString(), kind: "new-coordinator", text: words, to: coord?.id ?? "" };
+    const next = [...readSaid(), row].slice(-60);
+    keepSaid(next); setSaid(next); setText(""); setToNew(false);
+    stuck.current = true;
+    setSays("Saved: the coordinator starts a new coordinator with it on its next turn.");
   };
   const send = async (kind: "say" | "note" | "new-chat" | "answer") => {
     const words = text.trim();
-    if (kind === "say" && kept.length && !busy && coord) return sendEdits(words);
+    if (kind === "say" && toNew && !kept.length) return sendNewCoordinator(words);
+    /* ✍️ WORDS + 🪐 SKY: with the box ticked, the marks (and any words) go to a new coordinator, whole; no typing needed. */
+    if (kind === "say" && kept.length && !busy && coord) return sendEdits(words, toNew ? "new-coordinator" : undefined);
     if (kind === "new-chat" && kept.length && !busy && coord) return sendEdits(words, "new-chat");
     if (kind === "say" && many) return sendLines();
     if (busy || !words || !coord) return;
@@ -212,7 +237,7 @@ export function MessageVoid({ coord, colour, priv, look = "pour", question = nul
       </button>
     );
   };
-  const KIND: Record<string, string> = { say: "", note: "note", "new-chat": "new chat", answer: "answer" };
+  const KIND: Record<string, string> = { say: "", note: "note", "new-chat": "new chat", "new-coordinator": "new coordinator", answer: "answer" };
 
   return (
     <section data-message-void={coord?.id ?? ""} data-void-look={look} aria-label={`Messages from ${who}`} className={className}
@@ -220,17 +245,15 @@ export function MessageVoid({ coord, colour, priv, look = "pour", question = nul
       <Fade look={look} colour={colour} seed={`${coord?.id ?? "void"}:void`} />
       {/* The words sit in the black: the list starts under the hottest part of the fire, and a line scrolled up melts into it. */}
       <ol ref={list} data-void-lines={lines.length} onScroll={onScroll}
-        style={{ position: "relative", zIndex: 1, flex: "1 1 auto", minHeight: 0, margin: `${TOP[look][0]}px 0 0`, maskImage: `linear-gradient(to bottom, transparent 0, #000 ${TOP[look][1]}px)`, WebkitMaskImage: `linear-gradient(to bottom, transparent 0, #000 ${TOP[look][1]}px)`, listStyle: "none", overflowY: "auto", padding: `${Math.round(TOP[look][1] * 0.6)}px 14px 10px`, display: "flex", flexDirection: "column", gap: 9, fontSize: 12.5, lineHeight: 1.5, scrollbarWidth: "thin", scrollbarColor: `${colour.outer} transparent` }}>
+        style={{ position: "relative", zIndex: 1, flex: "1 1 auto", minHeight: 0, margin: `${TOP[look][0]}px 0 0`, maskImage: `linear-gradient(to bottom, transparent 0, #000 ${TOP[look][1]}px, #000 calc(100% - 22px), transparent 100%)`, WebkitMaskImage: `linear-gradient(to bottom, transparent 0, #000 ${TOP[look][1]}px, #000 calc(100% - 22px), transparent 100%)`, listStyle: "none", overflowY: "auto", padding: `${Math.round(TOP[look][1] * 0.6)}px 14px 24px`, display: "flex", flexDirection: "column", gap: 9, fontSize: 12.5, lineHeight: 1.5, scrollbarWidth: "thin", scrollbarColor: `${colour.outer} transparent` }}>
         {/* The list's first child pushes the lines to the bottom while they are few. */}
         <li aria-hidden style={{ flex: "1 1 auto" }} />
         {!lines.length ? <li data-void-empty="" style={{ color: DIM, textShadow: EDGE }}>{coord ? "Nothing from the coordinator yet. Its messages land here as it writes them." : "No live coordinator."}</li> : null}
-        {lines.map((l) => (
+        {lines.map((l, i) => (
           <li key={l.key} data-void-line={l.who} data-void-at={l.at}
             style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", textShadow: EDGE, color: l.who === "you" ? colour.inner : l.who === "log" ? LOG : INK, fontSize: l.who === "log" ? 11.5 : undefined, paddingLeft: l.who === "you" ? 18 : 0, borderLeft: l.who === "you" ? `2px solid ${colour.outer}` : "none", marginLeft: l.who === "you" ? 18 : 0 }}>
-            <span data-void-who="" style={{ display: "block", fontSize: 10.5, color: l.who === "you" ? colour.inner : DIM, opacity: 0.85, letterSpacing: ".02em" }}>
-              {l.who === "you" ? `you${KIND[l.kind] ? ` · ${KIND[l.kind]}` : ""}` : l.who === "log" ? `${coord?.code || "coordinator"} · ${l.kind || "log"}` : coord?.code || "coordinator"}
-              {whenOf(l.at) ? ` · ${whenOf(l.at)}` : ""}
-            </span>
+            {/* 6:34 pm: the time alone, "06 30", one header at most every 5 minutes. */}
+            {heads[i] ? <span data-void-who="" style={{ display: "block", fontSize: 10.5, color: l.who === "you" ? colour.inner : DIM, opacity: 0.85, letterSpacing: ".04em" }}>{heads[i]}</span> : null}
             <span data-void-text="">{scrub(priv, l.text)}</span>
           </li>
         ))}
@@ -243,16 +266,11 @@ export function MessageVoid({ coord, colour, priv, look = "pour", question = nul
       ) : null}
       {question ? <p data-void-question={question.id} style={{ position: "relative", zIndex: 1, margin: 0, padding: "4px 14px", fontSize: 11, color: "#ffd0d0" }}>Open question · {question.question}</p> : null}
       <form data-void-input="" data-void-ventures={ventureList.length} onSubmit={(e) => { e.preventDefault(); void send(question ? "answer" : "say"); }}
-        style={{ position: "relative", zIndex: 1, flex: "0 0 auto", display: "flex", flexDirection: "column", gap: 6, padding: "8px 10px 9px", borderTop: `1px solid ${colour.outer}55`, background: "#000" }}>
-        {/* 💭 BUBBLE: Mark up's edits waiting to go, one small chip each (click one to open Mark up, × to drop it). */}
-        {kept.length ? (
-          <span data-void-chips={kept.length} data-void-chips-failed={keptFailed ? "" : undefined} style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", gap: 7, padding: "4px 0 0 20px" }}>
-            {kept.map((e, i) => <BoxChip key={e.id} n={i + 1} edit={e} picture={keptPics[e.id]?.chip} words={rowWords(e)} onRemove={() => removeKept(e.id)} onOpen={openMarkup} />)}
-            <span style={{ fontSize: 10.5, color: keptFailed ? "#ffc9c9" : DIM, alignSelf: "center" }}>{keptFailed ? "not sent yet: kept" : `${kept.length === 1 ? "edit goes" : "edits go"} with your words`}</span>
-          </span>
-        ) : null}
-        {/* 🧰 MBAR: Mark up's tools, edit list and Send, directly above the box, in this panel's colours. */}
-        {marking ? <div data-markup-slot="" style={{ "--mk-inner": colour.inner, "--mk-outer": colour.outer, minWidth: 0 } as React.CSSProperties} /> : null}
+        style={{ position: "relative", zIndex: 1, flex: "0 0 auto", display: "flex", flexDirection: "column", gap: 6, padding: "8px 10px 9px", background: "linear-gradient(to bottom, rgba(0,0,0,0), rgba(0,0,0,.85) 26px)" }}>
+        {/* 🪐 SKY (edit 13): three equal big boxes: Mark up's kept edits, then question pictures and rounds. */}
+        <Boxes items={boxItems(kept, keptPics, pictures)} colour={colour} failed={!!keptFailed} onRemove={removeKept} onOpenEdit={openMarkup} onOpenPicture={onPicture} />
+        {kept.length ? <span data-void-chips-words="" style={{ fontSize: 10.5, color: keptFailed ? "#ffc9c9" : DIM }}>{keptFailed ? "not sent yet: kept" : `${kept.length === 1 ? "edit goes" : "edits go"} with your words`}</span> : null}
+        {/* ✍️ WORDS (J, 18 Nov 2026, 7:47 pm): Mark up's tools moved to the Add bar; this box keeps the note. */}
         <span data-void-type="" style={{ display: "flex", alignItems: "flex-start", gap: 6 }}>
           <OrbColumn text={text} />
           <textarea data-void-text-input="" aria-label={question ? `Answer, or say something to ${who}` : `Say something to ${who}`}
@@ -276,15 +294,38 @@ export function MessageVoid({ coord, colour, priv, look = "pour", question = nul
         </span>
         <SizeReadLine text={text} caretLine={caretLine} past={past} />
         <span data-void-keys="" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
+          {coord && onModel ? <ModelPick now={modelOf(coord)} asked={asked} onModel={onModel} onSays={setSays} /> : null}
           {question ? key("answer", "Answer", true) : null}
-          {!question || kept.length ? key("say", many ? `Send · ${ventureList.length} new chats` : `${kept.length && keptFailed ? "Send again" : "Send"} to ${coord?.code || "coordinator"}${kept.length ? ` · ${kept.length}` : ""}`, !question) : null}
+          {!question || kept.length ? key("say", toNew && kept.length ? `Send · ${kept.length} to a new coordinator` : toNew && !kept.length ? "Send to a new coordinator" : many ? `Send · ${ventureList.length} new chats` : `${kept.length && keptFailed ? "Send again" : "Send"} to ${coord?.code || "coordinator"}${kept.length ? ` · ${kept.length}` : ""}`, !question) : null}
           {key("note", "Note")}
-          {key("new-chat", "New chat")}
+          <label data-void-new-coord={toNew ? "on" : "off"} title="Tick it and your next Send starts a new coordinator with these words as its brief"
+            style={{ display: "inline-flex", alignItems: "center", gap: 5, height: 26, padding: "0 9px", borderRadius: 7, fontSize: 11, fontWeight: 800, cursor: "pointer", color: toNew ? "#04121c" : INK, background: toNew ? "#ffd166" : "transparent", border: `1px solid ${toNew ? "#ffd166" : "rgba(255,255,255,.22)"}`, boxShadow: toNew ? "0 0 12px #ffd166aa" : "none", textShadow: toNew ? "none" : EDGE }}>
+            <input type="checkbox" data-void-new-coord-box="" checked={toNew} onChange={(e) => setToNew(e.target.checked)} style={{ accentColor: "#04121c", margin: 0 }} />
+            Next send goes to a new coordinator
+          </label>
         </span>
         <span data-void-says="" role="status" style={{ fontSize: 10.5, color: says && !says.startsWith("Saved") && !says.startsWith("Answered") ? "#ffc9c9" : DIM }}>
           {says || "Ctrl+Enter sends · Enter: a new line, a new chat · Shift+Enter keeps writing on this one"}
         </span>
       </form>
     </section>
+  );
+}
+
+/**
+ * 🪐 SKY (J's Mark up, 18 Nov 2026, 6:30 pm): "a very small model drop down … just the model is okay, the name and
+ * effort", by the message box, in place of the head's big Runs on block. A pick is saved for the coordinator, who
+ * alone sets it.
+ */
+function ModelPick({ now, asked, onModel, onSays }: { now: { model: string; effort: string } | null; asked: { model: string; effort: string } | null; onModel: (model: string, effort: string) => Promise<string>; onSays: (s: string) => void }) {
+  const shown = asked ?? now;
+  const value = shown ? `${shown.model}|${shown.effort || "medium"}` : "";
+  return (
+    <select data-void-model="" aria-label="The model the coordinator runs on" title="What the coordinator runs on: pick to ask for another" value={value}
+      onChange={(e) => { const [m, ef] = e.target.value.split("|"); if (m && ef) void onModel(m, ef).then((r) => onSays(r || `Saved: the coordinator moves to ${m} · ${ef}.`)); }}
+      style={{ marginRight: "auto", height: 22, maxWidth: 150, padding: "0 4px", borderRadius: 6, fontSize: 10.5, fontWeight: 700, color: INK, background: "#000", border: "1px solid rgba(255,255,255,.22)", fontFamily: mono }}>
+      {value ? null : <option value="">Model</option>}
+      {MODELS.flatMap((m) => EFFORTS.map((ef) => <option key={`${m}|${ef}`} value={`${m}|${ef}`}>{m} · {ef}</option>))}
+    </select>
   );
 }

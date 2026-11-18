@@ -316,8 +316,9 @@ export function pressLanes(file: string, body: unknown, now = new Date()): Press
     if (existsSync(file)) { try { if (!Array.isArray(JSON.parse(readFileSync(file, "utf8").trim() || "[]"))) throw 0; } catch { return { ok: false, status: 409, error: "console-presses.json does not parse, so nothing was saved: ask the coordinator to fix it" }; } }
     const m = markupRow(dirname(file), kind, b, now);
     if (!m.ok) return m;
-    Object.assign(row, m.extra);    /* ✍️ WORDS: New chat pressed with marks (and maybe no words): the coordinator starts a new chat with all of it. */
-    if (kind === "markup" && b.ask === "new-chat") row.ask = "new-chat";
+    Object.assign(row, m.extra);    /* ✍️ WORDS: New chat pressed with marks (and maybe no words): the coordinator starts a new chat with all of it; with
+       🪐 SKY's "Next send goes to a new coordinator" ticked, a new coordinator. */
+    if (kind === "markup" && (b.ask === "new-chat" || b.ask === "new-coordinator")) row.ask = b.ask;
   }
   /* 🎯 MARK3D: corrections drawn on a 3D model; the data file and pictures are written beside, the sentences go in the row. */
   if (kind === MODEL_KIND) {

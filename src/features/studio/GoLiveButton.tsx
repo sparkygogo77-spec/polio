@@ -237,17 +237,14 @@ function GoLiveControl() {
           variant="outline"
           size="sm"
           data-go-live=""
+          data-go-live-missing={missing.join(" + ") || undefined}
           data-go-live-state={shared ? "shared" : board && keys === null ? "checking" : why ? "blocked" : liveAt ? "live" : "ready"}
           aria-disabled={shared || (why && keys !== null) ? true : undefined}
           onClick={() => { void press(); }}
         >
           <Globe /> {liveAt ? "Update live site" : "Go live"}
         </Button>
-        {why && missing.length ? (
-          <span data-go-live-why="" className="ml-1.5 hidden max-w-[220px] truncate text-fine text-fg-muted lg:inline" title={why}>
-            needs {missing.join(" + ")}
-          </span>
-        ) : null}
+        {/* QUIET (J, 18 Nov: "dont tell me this all the time only when im in the associated settings"): no "needs Vercel" beside the button. The tooltip and a press still say it, and the keys panel names the missing token in its own section (`KeysPanel.tsx`, data-go-live-why). */}
       </span>
     </Tooltip>
   );

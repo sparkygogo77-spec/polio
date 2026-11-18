@@ -5,6 +5,10 @@ import { Blocks, Clapperboard, Image as ImageIcon, Layers, Palette as PaletteIco
 import { cn } from "@/core/lib/cn";
 import { Button } from "@/core/ui/button";
 import { play } from "@/core/audio/engine";
+import { useInterfaceOpen } from "../interface/onBoard";
+
+/** The side tabs that belong to a site: an Interface build has no Look or Motion (J, 18 Nov 2026). */
+const SITE_ONLY_TABS: readonly string[] = ["look", "motion"];
 
 /**
  * The side panel's tabs: one set, in one order, always all six.
@@ -74,6 +78,7 @@ export const tabOf = (panel: string) => SIDE_TABS.find((t) => t.value === panel 
  */
 export function SideTabs({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const lit = tabOf(value);
+  const iface = useInterfaceOpen();
   return (
     <ToggleGroup.Root
       type="single"
@@ -83,7 +88,7 @@ export function SideTabs({ value, onChange }: { value: string; onChange: (v: str
       data-side-tabs=""
       className="grid grid-cols-3 gap-1 rounded-[18px] border border-border-strong bg-elevated p-1 shadow-[inset_0_1px_0_oklch(0.5_0.08_var(--void-h)/0.45),0_2px_8px_oklch(0_0_0/0.4)]"
     >
-      {SIDE_TABS.map((t) => (
+      {SIDE_TABS.filter((t) => !iface || !SITE_ONLY_TABS.includes(t.value)).map((t) => (
         <ToggleGroup.Item
           key={t.value}
           value={t.value}

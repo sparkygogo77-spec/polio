@@ -1,0 +1,331 @@
+"use client";
+/**
+ * 🔀 SWAP (J, 18 Nov 2026; brief Pleo/handovers/open/swap-rounds-brief.md): how a picture round is looked at.
+ *
+ * ~7:28 pm: "I should be able to swap between the 4 images in full screen … as i swap i notice the differences better".
+ * `RoundSwap`: one option's picture fills the screen over the nebula and the panel, at its true aspect, with a slim
+ * strip at the foot. Every option's picture is laid out at once and only the one in view is shown, so a swap is instant
+ * (no slide, no fade) and the picture never moves.
+ *
+ *   ← / →        the option before / after (round and round)
+ *   1–4 (…9)     that option
+ *   Space held   the option seen before this one, while held (an A/B blink); let go to come back
+ *   Esc          leave
+ *
+ * The strip: the option letters (press one to swap), the letter and label in view, Choose (the same answer the round's
+ * card sends), Tweak (a picture question: "new options, because…", as its card asks; a round: a note on the round for
+ * the coordinator, naming the option), "Open rounds full screen", and ✕.
+ *
+ * ~7:42 pm: "the 3 shapes should try and cover as much space as possible … the option alone grided with the others …
+ * over the nebula not this background or the panel material". `RoundGrid`: the round view's options as a plain grid,
+ * no frame behind each, the columns chosen so the pictures come out as large as the space allows for their shape.
+ * Each option is its own cell (picture, letter and label, Choose) so later tools (mix and match, editing) can sit on
+ * each option in place. An old drawing-loop picture shows only its result (`crop`), and J's drawing at most once,
+ * behind "Your drawing".
+ */
+import * as React from "react";
+import { createPortal } from "react-dom";
+import { HELPER_ORIGIN } from "./context";
+import { ASK_URL } from "./Decisions";
+import { pictureKind, pictureUrl, type Crop } from "./lanes";
+import type { Slide } from "./manager";
+
+const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
+const INK = "#f6f1ff", SOFT = "#d9d0ee";
+/** J's switch: rounds open straight in the full-screen view. */
+export const SWAP_FIRST_KEY = "polio.manager.swapFirst";
+export const STRIP_H = 44;
+/** A plain page shot's shape (lane rules: J's window, 1523×1167) until the picture itself says. */
+const PAGE_ASPECT = 1523 / 1167;
+const WHOLE: Crop = { x: 0, y: 0, w: 1, h: 1 };
+
+type Option = { key: string; label: string; picture: string; crop: Crop; pick: boolean; desc: string };
+export const optionsOf = (s: Slide): Option[] => s.kind === "question"
+  ? s.d.options.map((o) => ({ key: o.key, label: o.label, picture: o.picture ?? "", crop: WHOLE, pick: o.pick, desc: o.desc }))
+  : s.r.options.map((o) => ({ key: o.key, label: o.label, picture: o.picture ?? "", crop: o.crop ?? s.r.crop ?? WHOLE, pick: s.r.pick === o.key, desc: "" }));
+
+/** Item 8: the one picture a round is shown by (the big boxes' thumbnail): Claude's pick, else the first with a picture. */
+export function pickPicture(s: Slide, base: string): string {
+  const opts = optionsOf(s).filter((o) => pictureKind(o.picture) === "image");
+  const o = opts.find((x) => x.pick) ?? opts[0];
+  return o && base ? pictureUrl(base, o.picture) : "";
+}
+
+/** Item 9: J's drawing, once: the round's own `drawing`, else the other half of a half `crop` of the first picture. */
+function drawingOf(s: Slide): { picture: string; crop: Crop } | null {
+  if (s.kind !== "round") return null;
+  if (s.r.drawing) return { picture: s.r.drawing, crop: WHOLE };
+  const c = s.r.crop, first = s.r.options.find((o) => pictureKind(o.picture) === "image");
+  if (!c || !first) return null;
+  const other: Crop | null = c.w === 0.5 && c.h === 1 ? { x: c.x === 0 ? 0.5 : 0, y: 0, w: 0.5, h: 1 } : c.h === 0.5 && c.w === 1 ? { x: 0, y: c.y === 0 ? 0.5 : 0, w: 1, h: 0.5 } : null;
+  return other ? { picture: first.picture, crop: other } : null;
+}
+
+const readFirst = () => { try { return localStorage.getItem(SWAP_FIRST_KEY) === "1"; } catch { return false; } };
+const keepFirst = (on: boolean) => { try { localStorage.setItem(SWAP_FIRST_KEY, on ? "1" : "0"); } catch { /* live only */ } };
+
+/** One press to the helper; a refusal comes back in plain words ("" when saved). */
+async function send(url: string, body: Record<string, unknown>): Promise<string> {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), 4000);
+  try {
+    const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: stop.signal });
+    const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+    return r.ok && j?.ok ? "" : `Not sent: ${j?.error ?? `the helper answered ${r.status}`}.`;
+  } catch {
+    return "Not sent: the helper isn't running. Start it from the panel's Start the helper, then press again.";
+  } finally { clearTimeout(timer); }
+}
+
+/** The next option round and round: `by` ±1 from `at` among `n`. */
+export const swapStep = (at: number, by: number, n: number) => (n ? (((at + by) % n) + n) % n : 0);
+
+/**
+ * Item 6: how many columns make `n` pictures of shape `aspect` (width / height) largest in a `w`×`h` space, each with
+ * `under` px below it for its label and Choose, `gap` px apart. Returns the columns and one picture's size.
+ */
+export function gridFit(n: number, aspect: number, w: number, h: number, under: number, gap: number): { cols: number; pw: number; ph: number } {
+  let best = { cols: 1, pw: 0, ph: 0 };
+  for (let cols = 1; cols <= Math.max(1, n); cols++) {
+    const rows = Math.ceil(n / cols);
+    const cellW = (w - gap * (cols - 1)) / cols, picH = (h - gap * (rows - 1)) / rows - under;
+    if (cellW <= 0 || picH <= 0) continue;
+    const pw = Math.min(cellW, picH * aspect);
+    if (pw > best.pw + 0.5) best = { cols, pw: Math.floor(pw), ph: Math.floor(pw / aspect) };
+  }
+  return best;
+}
+
+/** A box's inner size, kept up to date. */
+function useSize<T extends HTMLElement>(): [React.RefObject<T | null>, { w: number; h: number }] {
+  const ref = React.useRef<T>(null);
+  const [size, setSize] = React.useState({ w: 0, h: 0 });
+  React.useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const fit = () => setSize((s) => (s.w === el.clientWidth && s.h === el.clientHeight ? s : { w: el.clientWidth, h: el.clientHeight }));
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, size];
+}
+
+/** Each picture's natural size once it has loaded (by url). */
+function useNatural(urls: string[]): Record<string, { w: number; h: number }> {
+  const [got, setGot] = React.useState<Record<string, { w: number; h: number }>>({});
+  const key = urls.join("\n");
+  React.useEffect(() => {
+    let live = true;
+    for (const u of key ? key.split("\n") : []) {
+      const im = new Image();
+      im.onload = () => { if (live && im.naturalWidth) setGot((g) => (g[u] ? g : { ...g, [u]: { w: im.naturalWidth, h: im.naturalHeight } })); };
+      im.src = u;
+    }
+    return () => { live = false; };
+  }, [key]);
+  return got;
+}
+
+/** The shape of what is shown of a picture: its natural shape through its crop; a page's, until it loads. */
+const shapeOf = (nat: { w: number; h: number } | undefined, crop: Crop) => (nat ? (nat.w * crop.w) / (nat.h * crop.h) : PAGE_ASPECT * (crop.w / crop.h));
+
+/** A picture drawn `w`×`h`, showing only its `crop` (the whole of it when there is none). */
+function Pic({ src, kind, crop, w, h, title, attrs, style }: { src: string; kind: "image" | "page" | null; crop: Crop; w: number; h: number; title: string; attrs?: Record<string, string>; style?: React.CSSProperties }) {
+  const inner: React.CSSProperties = { position: "absolute", left: `${(-crop.x / crop.w) * 100}%`, top: `${(-crop.y / crop.h) * 100}%`, width: `${100 / crop.w}%`, height: `${100 / crop.h}%`, maxWidth: "none", border: 0, display: "block" };
+  return (
+    <div {...attrs} style={{ position: "relative", width: w, height: h, overflow: "hidden", background: "#000", ...style }}>
+      {kind === "image" ? <img src={src} alt={title} draggable={false} style={inner} />
+        : kind === "page" ? <iframe src={src} title={title} sandbox="allow-scripts allow-same-origin" style={{ ...inner, background: "#fff" }} />
+        : <div className="grid h-full place-items-center" style={{ color: SOFT, fontSize: 12 }}>no picture</div>}
+    </div>
+  );
+}
+
+/**
+ * Item 6: the round view's options, a plain grid straight on the nebula, as large as the space allows for their shape.
+ * Each cell: the picture, the letter and short label (Claude's pick marked), Choose. Pressing a picture opens it full
+ * screen (items 1 to 4).
+ */
+export function RoundGrid({ slide, base, onChoose }: { slide: Slide; base: string; onChoose: (s: Slide, key: string) => Promise<string> }) {
+  const options = React.useMemo(() => optionsOf(slide), [slide]);
+  const [box, size] = useSize<HTMLDivElement>();
+  const [said, setSaid] = React.useState("");
+  const [full, setFull] = React.useState<number | null>(null);
+  const [drawingOpen, setDrawingOpen] = React.useState(false);
+  React.useEffect(() => { setSaid(""); setDrawingOpen(false); }, [slide.id]);
+  const urls = options.map((o) => (pictureKind(o.picture) === "image" ? pictureUrl(base, o.picture) : "")).filter(Boolean);
+  const nat = useNatural(urls);
+  const first = options.find((o) => pictureKind(o.picture) === "image");
+  const aspect = shapeOf(first ? nat[pictureUrl(base, first.picture)] : undefined, first?.crop ?? WHOLE);
+  const UNDER = 58, GAP = 12;
+  const fit = gridFit(options.length, aspect, size.w, size.h, UNDER, GAP);
+  const drawing = drawingOf(slide);
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      {drawing ? (
+        <div className="flex items-center gap-2">
+          <button type="button" data-round-drawing={drawingOpen ? "open" : "shut"} aria-pressed={drawingOpen} onClick={() => setDrawingOpen((d) => !d)}
+            style={{ height: 24, padding: "0 10px", borderRadius: 7, fontSize: 11.5, fontWeight: 700, color: INK, background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.26)" }}>{drawingOpen ? "Hide your drawing" : "Your drawing"}</button>
+        </div>
+      ) : null}
+      <div ref={box} className="relative min-h-0 flex-1">
+        {drawingOpen && drawing ? (
+          <div data-round-drawing-view="" className="absolute inset-0 z-10 grid place-items-center" style={{ background: "rgba(0,0,0,.82)" }} onClick={() => setDrawingOpen(false)}>
+            {(() => { const u = pictureUrl(base, drawing.picture), a = shapeOf(nat[u], drawing.crop), w = Math.min(size.w, size.h * a); return <Pic src={u} kind="image" crop={drawing.crop} w={Math.floor(w)} h={Math.floor(w / a)} title="Your drawing" />; })()}
+          </div>
+        ) : null}
+        <div data-manager-slide-options={fit.cols} className="grid content-center justify-center" style={{ gap: GAP, gridTemplateColumns: `repeat(${fit.cols}, ${fit.pw}px)`, height: "100%" }}>
+          {fit.pw > 0 ? options.map((o, i) => {
+            const kind = pictureKind(o.picture), src = kind ? pictureUrl(base, o.picture) : "";
+            return (
+              <div key={o.key} data-manager-slide-option={o.key} className="flex min-w-0 flex-col gap-1">
+                <button type="button" data-round-open={o.key} title="Full screen: swap with ← →" onClick={() => setFull(i)} style={{ padding: 0, border: 0, background: "none", cursor: "zoom-in", display: "block" }}>
+                  <Pic src={src} kind={kind} crop={o.crop} w={fit.pw} h={fit.ph} title={`${o.label}, as drawn`} attrs={{ "data-manager-slide-picture": o.key }} style={{ borderRadius: 4 }} />
+                </button>
+                <div className="flex min-w-0 items-center gap-2" style={{ height: UNDER - 8 }}>
+                  <span className="min-w-0 flex-1 truncate" title={o.desc || o.label} style={{ fontSize: 13, color: INK, textShadow: "0 1px 3px #000" }}>
+                    <b>{o.key.toUpperCase()}</b> {o.label}{o.pick ? <span data-round-pick="" className="ml-1 rounded-full px-1.5 font-bold" style={{ fontSize: 10, color: "#04140b", background: "#3dffae", textShadow: "none" }}>pick</span> : null}
+                  </span>
+                  <button type="button" data-manager-slide-choose={o.key} className="shrink-0 rounded-md font-black" style={{ padding: "4px 14px", fontSize: 13, color: "#04121c", background: "#fff", textShadow: "none" }}
+                    onClick={() => void onChoose(slide, o.key).then(setSaid)}>Choose</button>
+                </div>
+              </div>
+            );
+          }) : null}
+        </div>
+      </div>
+      {said ? <p data-manager-slide-said="" role="status" className="m-0" style={{ fontSize: 12, color: "#ffc9c9" }}>{said}</p> : null}
+      {full !== null ? <RoundSwap slide={slide} base={base} start={full} onChoose={onChoose} onClose={() => setFull(null)} /> : null}
+    </div>
+  );
+}
+
+/** What the round view mounts: a press that opens the full-screen view (and opens it at once when J asked for that). */
+export function SwapButton({ slide, base, onChoose, style }: { slide: Slide; base: string; onChoose: (s: Slide, key: string) => Promise<string>; style?: React.CSSProperties }) {
+  const [open, setOpen] = React.useState(readFirst);
+  /* A new round in the view: straight here again if J asked for that, else the view as it was. */
+  React.useEffect(() => { setOpen((was) => was || readFirst()); }, [slide.id]);
+  if (!optionsOf(slide).some((o) => pictureKind(o.picture))) return null;
+  return (
+    <>
+      <button type="button" data-swap-open={slide.id} title="Full screen: swap the options with ← →, hold Space to flick back" style={style} onClick={() => setOpen(true)}>⛶ Full screen</button>
+      {open ? <RoundSwap key={slide.id} slide={slide} base={base} onChoose={onChoose} onClose={() => setOpen(false)} /> : null}
+    </>
+  );
+}
+
+export function RoundSwap({ slide, base, start = 0, onChoose, onClose }: { slide: Slide; base: string; start?: number; onChoose: (s: Slide, key: string) => Promise<string>; onClose: () => void }) {
+  const options = React.useMemo(() => optionsOf(slide), [slide]);
+  const [at, setAt] = React.useState(() => Math.min(Math.max(0, start), Math.max(0, options.length - 1)));
+  /* The option seen before this one (Space flicks to it), and whether Space is held now. */
+  const [prev, setPrev] = React.useState<number | null>(null);
+  const [held, setHeld] = React.useState(false);
+  const [first, setFirst] = React.useState(readFirst);
+  const [tweaking, setTweaking] = React.useState(false);
+  const [words, setWords] = React.useState("");
+  const [said, setSaid] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const [stage, size] = useSize<HTMLDivElement>();
+  const nat = useNatural(options.map((o) => (pictureKind(o.picture) === "image" ? pictureUrl(base, o.picture) : "")).filter(Boolean));
+  const n = options.length;
+  const go = React.useCallback((to: number) => {
+    setAt((a) => { if (to === a || to < 0 || to >= n) return a; setPrev(a); return to; });
+    setSaid("");
+  }, [n]);
+  const shown = held && prev !== null ? prev : at;
+  const o = options[shown];
+
+  /* Keys are heard first and not passed on: the round view and the Builder underneath have their own use for them. */
+  const live = React.useRef({ at, go, onClose, n, tweaking });
+  live.current = { at, go, onClose, n, tweaking };
+  React.useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      const typing = !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA");
+      const L = live.current;
+      if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); if (L.tweaking) setTweaking(false); else L.onClose(); return; }
+      if (typing) return;
+      let used = true;
+      if (e.key === "ArrowRight") L.go(swapStep(L.at, 1, L.n));
+      else if (e.key === "ArrowLeft") L.go(swapStep(L.at, -1, L.n));
+      else if (/^[1-9]$/.test(e.key) && Number(e.key) <= L.n) L.go(Number(e.key) - 1);
+      else if (e.key === " " || e.code === "Space") setHeld(true);
+      else if (e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "PageUp" || e.key === "PageDown") { /* swallowed: no stepping rounds behind the view */ }
+      else used = false;
+      if (used) { e.preventDefault(); e.stopImmediatePropagation(); }
+    };
+    const up = (e: KeyboardEvent) => {
+      if (e.key === " " || e.code === "Space") {
+        const t = e.target as HTMLElement | null;
+        if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
+        e.preventDefault(); e.stopImmediatePropagation(); setHeld(false);
+      }
+    };
+    const lost = () => setHeld(false);
+    window.addEventListener("keydown", down, true);
+    window.addEventListener("keyup", up, true);
+    window.addEventListener("blur", lost);
+    return () => { window.removeEventListener("keydown", down, true); window.removeEventListener("keyup", up, true); window.removeEventListener("blur", lost); };
+  }, []);
+
+  const choose = async () => {
+    if (busy || !o) return;
+    setBusy(true);
+    const r = await onChoose(slide, o.key);
+    setBusy(false);
+    setSaid(r || `Chose ${o.key.toUpperCase()}.`);
+  };
+  const tweak = async () => {
+    const w = words.trim();
+    if (busy || !w || !o) return;
+    setBusy(true);
+    const r = slide.kind === "question"
+      ? await send(ASK_URL, { id: slide.id, ask: `${o.key.toUpperCase()} (${o.label}): ${w}` })
+      : await send(`${HELPER_ORIGIN}/lanes/press`, { kind: "note", target: slide.id, text: `Tweak ${o.key.toUpperCase()} (${o.label}): ${w}` });
+    setBusy(false);
+    if (r) { setSaid(r); return; }
+    setWords(""); setTweaking(false); setSaid(`Tweak for ${o.key.toUpperCase()} sent.`);
+  };
+
+  const btn: React.CSSProperties = { height: 28, padding: "0 12px", borderRadius: 7, fontSize: 12, fontWeight: 700, color: INK, background: "rgba(255,255,255,.12)", border: "1px solid rgba(255,255,255,.28)", fontFamily: mono, cursor: "pointer" };
+  return createPortal(
+    <div data-swap={slide.id} data-swap-at={options[at]?.key ?? ""} data-swap-shown={o?.key ?? ""} data-swap-held={held ? "1" : "0"} role="dialog" aria-modal="true" aria-label={`${slide.title}, full screen`}
+      className="fixed inset-0" style={{ zIndex: 2147483646, background: "#000", color: INK, fontFamily: mono }} onWheel={(e) => e.stopPropagation()}>
+      {/* Every picture laid out at once, only the one in view shown: the swap is instant and nothing moves. */}
+      <div ref={stage} data-swap-stage="" className="absolute" style={{ left: 0, top: 0, right: 0, bottom: STRIP_H }}>
+        {size.w > 0 ? options.map((x, i) => {
+          const kind = pictureKind(x.picture), src = kind ? pictureUrl(base, x.picture) : "", on = i === shown;
+          const a = shapeOf(nat[src], x.crop), w = Math.floor(Math.min(size.w, size.h * a)), h = Math.floor(w / a);
+          return <Pic key={x.key} src={src} kind={kind} crop={x.crop} w={w} h={h} title={`${x.key.toUpperCase()} ${x.label}`} attrs={{ "data-swap-picture": x.key, "data-on": on ? "1" : "0" }}
+            style={{ position: "absolute", left: Math.round((size.w - w) / 2), top: Math.round((size.h - h) / 2), visibility: on ? "visible" : "hidden" }} />;
+        }) : null}
+      </div>
+      <div data-swap-strip="" className="absolute flex items-center gap-2" style={{ left: 0, right: 0, bottom: 0, height: STRIP_H, padding: "0 10px", background: "rgba(10,6,18,.96)", borderTop: "1px solid rgba(255,255,255,.14)", fontSize: 12.5 }}>
+        <div className="flex gap-1">
+          {options.map((x, i) => (
+            <button key={x.key} type="button" data-swap-letter={x.key} aria-pressed={i === shown} title={x.label} onClick={() => go(i)}
+              style={{ ...btn, width: 32, padding: 0, fontWeight: 900, ...(i === shown ? { color: "#04121c", background: "#fff", borderColor: "#fff" } : null) }}>{x.key.toUpperCase()}</button>
+          ))}
+        </div>
+        <span data-swap-label="" className="min-w-0 truncate" style={{ flex: tweaking ? "0 1 auto" : 1 }}><b>{o?.key.toUpperCase()}</b> {o?.label}{held ? <span style={{ color: SOFT }}> · held</span> : null}</span>
+        {tweaking ? (
+          <form className="flex min-w-0 flex-1 gap-1" onSubmit={(e) => { e.preventDefault(); void tweak(); }}>
+            <input data-swap-tweak-words="" autoFocus aria-label={`Tweak ${o?.key.toUpperCase()}`} placeholder={`Tweak ${o?.key.toUpperCase()}: what to change…`} value={words} onChange={(e) => setWords(e.target.value)}
+              style={{ flex: 1, minWidth: 0, height: 28, padding: "0 10px", borderRadius: 7, border: "1px solid rgba(255,255,255,.3)", background: "rgba(0,0,0,.6)", color: "#fff", font: `12px ${mono}` }} />
+            <button type="submit" data-swap-tweak-send="" disabled={busy || !words.trim()} style={{ ...btn, opacity: busy || !words.trim() ? 0.5 : 1 }}>Send</button>
+          </form>
+        ) : null}
+        {said ? <span data-swap-said="" role="status" className="truncate" style={{ maxWidth: 320, color: /^Not/.test(said) ? "#ffc9c9" : "#b8f5c8" }}>{said}</span> : null}
+        <button type="button" data-swap-choose={o?.key ?? ""} disabled={busy} onClick={() => void choose()} style={{ ...btn, color: "#04121c", background: "#fff", borderColor: "#fff", fontWeight: 900 }}>Choose {o?.key.toUpperCase()}</button>
+        <button type="button" data-swap-tweak={o?.key ?? ""} aria-pressed={tweaking} onClick={() => setTweaking((t) => !t)} style={btn}>Tweak</button>
+        <label data-swap-first={first ? "on" : "off"} className="flex items-center gap-1" title="Every round you open comes straight to this view" style={{ fontSize: 11, color: SOFT, cursor: "pointer" }}>
+          <input type="checkbox" checked={first} onChange={(e) => { setFirst(e.target.checked); keepFirst(e.target.checked); }} /> Open rounds full screen
+        </label>
+        <button type="button" data-swap-close="" aria-label="Leave full screen (Esc)" title="Leave (Esc)" onClick={onClose} style={{ ...btn, width: 30, padding: 0 }}>✕</button>
+      </div>
+    </div>,
+    document.body,
+  );
+}

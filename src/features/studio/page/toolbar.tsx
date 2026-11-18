@@ -1,8 +1,9 @@
 "use client";
 import * as React from "react";
-import { Camera, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Ellipsis, Eye, EyeOff, History, Link2, Link2Off, Monitor, PanelLeft, PauseCircle, PlayCircle, Search, Smartphone, Square, Tablet, TriangleDashed, ZoomIn, ZoomOut } from "lucide-react";
+import { Camera, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Ellipsis, Eye, EyeOff, History, Link2, Link2Off, Monitor, PanelLeft, PauseCircle, PlayCircle, Search, Sparkle, Smartphone, Square, Tablet, TriangleDashed, ZoomIn, ZoomOut } from "lucide-react";
 import { HistoryControls } from "../HistoryControls";
 import { CaptureSiteDoor } from "../CaptureSiteDialog";
+import { useInterfaceOpen } from "../interface/onBoard";
 import { UpdatesPanel } from "../Updates";
 import { BASE_ZOOM, FRAME_WIDTHS, livePath, useStudio, type Tool } from "../board/store";
 import { useRadialOpen } from "../RadialMenu";
@@ -19,9 +20,14 @@ import { Dropdown } from "@/core/ui/dropdown-menu";
 import { TOOLS, useMedia, FOLDING } from "./sizes";
 import { SiteHead, PageChips } from "./head";
 import { ShowSwitch } from "../states/ui";
+import { pressSidePanel, useAgents } from "@/features/agents/store";
 import { setBoardMotion, useBoardMotion } from "../board/themeDraw";
 
 export function Toolbar({ libraryOpen, onToggleLibrary }: { libraryOpen: boolean; onToggleLibrary: () => void }) {
+  const iface = useInterfaceOpen();
+  const agentsOpen = useAgents((s) => s.open);
+  const agentsWhole = useAgents((s) => s.manager);
+  const sideOn = agentsOpen ? !agentsWhole : libraryOpen;
   // The More key exists only while the bar is folding controls away: on a
   // wide bar it is not drawn at all, because a hidden control is a control.
   const folding = useMedia(FOLDING);
@@ -145,8 +151,9 @@ export function Toolbar({ libraryOpen, onToggleLibrary }: { libraryOpen: boolean
       <span className="mx-1 hidden h-4 w-px bg-border md:block" />
       <PageChips />
       <span className="mx-1 hidden h-4 w-px bg-border md:block" />
-      <Tooltip content={libraryOpen ? "Hide the side panel" : "Show the side panel"} shortcut="l">
-        <Button variant={libraryOpen ? "subtle" : "ghost"} size="iconXs" aria-label="Toggle the side panel" aria-pressed={libraryOpen} onClick={onToggleLibrary}>
+      {/* 🪐 SKY (J, 18 Nov, edit 3): with a coordinator's panel open, this key is that panel's: off puts the coordinator on the whole screen. */}
+      <Tooltip content={agentsOpen ? (sideOn ? "Put the coordinator on the whole screen" : "Bring the coordinator back beside the board") : libraryOpen ? "Hide the side panel" : "Show the side panel"} shortcut="l">
+        <Button variant={sideOn ? "subtle" : "ghost"} size="iconXs" aria-label="Toggle the side panel" aria-pressed={sideOn} data-agents-manager-open={agentsOpen && sideOn ? "" : undefined} onClick={() => { if (!pressSidePanel()) onToggleLibrary(); }}>
           <PanelLeft />
         </Button>
       </Tooltip>
@@ -243,7 +250,8 @@ export function Toolbar({ libraryOpen, onToggleLibrary }: { libraryOpen: boolean
       {/* The two ways out of Design, at the end of the bar and in that order:
           look at it, then finish it. */}
       <span className="mx-1 hidden h-4 w-px bg-border md:block" />
-      <MotionSwitch />
+      {/* An Interface build is pictures of screens: no motion to play, and no site to capture (J, 18 Nov 2026). */}
+      {iface ? null : <MotionSwitch />}
       <DecideCount />
       <MoreTools folding={folding} shape={shape} menuOpen={menuOpen} showWires={showWires} zoom={zoom} tool={tool} inkHue={inkHue} onUpdates={() => setUpdatesOpen(true)} />
       {/* THE WAY IN, and it lives in the bar because a row above the board
@@ -259,7 +267,7 @@ export function Toolbar({ libraryOpen, onToggleLibrary }: { libraryOpen: boolean
           (`tests/phone-way-out.mjs`). Bring stays, being the way in on a
           phone too (`tests/bring-repo-door.mjs`). The capture dialog stays
           mounted either way; it is drawn in a portal, and More opens it. */}
-      <CaptureSiteDoor hidden />
+      {iface ? null : <CaptureSiteDoor hidden />}
       <UpdatesToggle open={updatesOpen} onOpenChange={setUpdatesOpen} />
       <PreviewToggle />
       {/* Finish (the way into the timeline) is a command now; on the timeline its key stays, as the way back to the board.
@@ -286,7 +294,10 @@ export function MoreTools({ folding, shape, menuOpen, showWires, zoom, tool, ink
   const toggleWires = () => useStudio.getState().setShowWires(!showWires);
   const toggleShape = () => { play("tap"); useStudio.getState().setMenuShape(shape === "square" ? "round" : "square"); };
   const openCapture = () => { setOpen(false); window.dispatchEvent(new Event("studio:capture-site")); };
+  const iface = useInterfaceOpen();
   const openUpdates = () => { setOpen(false); onUpdates(); };
+  /* ✨ NEWS: the last few merges again, glowing on the Builder (`features/whatsnew/MergeNews.tsx`). */
+  const openNews = () => { setOpen(false); window.dispatchEvent(new Event("studio:whats-new")); };
   return (
     <Popover
       open={open}
@@ -316,15 +327,21 @@ export function MoreTools({ folding, shape, menuOpen, showWires, zoom, tool, ink
             <button type="button" data-more-word="shape" className={word} onClick={toggleShape}>{shape === "square" ? "Part menu: square edge" : "Part menu: round edge"}</button>
           </div>
           {folding ? <ToolOptions tool={tool as Tool} compact /> : null}
+          {iface ? null : (
           <div className={row}>
             <Button variant="ghost" size="iconXs" data-capture-site="" aria-label="Capture a site" onClick={openCapture}><Camera /></Button>
             <button type="button" data-more-word="capture" className={word} onClick={openCapture}>Capture a site</button>
           </div>
+          )}
           <div className={row}>
             <Button variant="ghost" size="iconXs" data-updates-toggle="" aria-label="Updates" onClick={openUpdates}>
               <History />
             </Button>
             <button type="button" data-more-word="updates" className={word} onClick={openUpdates}>Updates</button>
+          </div>
+          <div className={row}>
+            <Button variant="ghost" size="iconXs" data-whats-new-open="" aria-label="What's new" onClick={openNews}><Sparkle /></Button>
+            <button type="button" data-more-word="whats-new" className={word} onClick={openNews}>What&apos;s new</button>
           </div>
           {folding ? <div className={row}><SearchTools always /></div> : null}
         </div>

@@ -1,0 +1,122 @@
+{
+  "about": "What changed in the Builder, one entry per merge, newest last. Each lane adds its own entry in its own branch: merge (the Merges number), commit (short, or \"lane\" until merged), at (ISO time), added and removed (one plain line each). 'where' is a CSS selector of the part on screen (added) or the selector it had (removed); a removed thing may name 'near' (a selector still on screen) and 'side' (right, left, below, above, top) with w and h for the faint outline of where it was. Read by src/features/whatsnew/merges.ts.",
+  "merges": [
+    {
+      "merge": 104,
+      "commit": "34f9278",
+      "at": "2026-11-17T18:37:30-08:00",
+      "added": [
+        { "words": "Mark up words now arrive whole, however long", "where": "[data-markup-button]" },
+        { "words": "New chat sends your marks even with nothing typed", "where": "[data-void-send='new-chat']" },
+        { "words": "The Agents panel shows every send in full", "where": "[data-void-line='you']" }
+      ],
+      "removed": [
+        { "words": "The cut that clipped long Mark up notes" }
+      ]
+    },
+    {
+      "merge": 105,
+      "commit": "47bdc79",
+      "at": "2026-11-17T18:46:46-08:00",
+      "added": [
+        { "words": "The coordinator panel stands on the board's nebula, rings top left", "where": "[data-agents-left]" },
+        { "words": "A box: next send goes to a new coordinator", "where": "[data-void-new-coord]" },
+        { "words": "A small model drop-down by the message box", "where": "[data-void-model]" }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 106,
+      "commit": "8f6f78e",
+      "at": "2026-11-17T18:48:39-08:00",
+      "added": [
+        { "words": "Saving shows as a small icon, only around a save", "where": "[data-save-line]" },
+        { "words": "The keys panel says which token Go live needs", "where": "[data-keys-panel] [data-go-live-why]" }
+      ],
+      "removed": [
+        { "words": "\"needs Vercel\" beside Go live", "where": "[data-go-live] ~ [data-go-live-why]", "near": "[data-go-live]", "side": "below", "w": 150, "h": 20 },
+        { "words": "The \"not on GitHub yet\" bar across the board", "where": "[data-new-site-offer]", "near": "[data-studio-scroll]", "side": "top", "h": 34 }
+      ]
+    },
+    {
+      "merge": 107,
+      "commit": "2ab867b",
+      "at": "2026-11-17T18:54:53-08:00",
+      "added": [
+        { "words": "An Interface card opens on the real board, with every board tool", "where": "[data-build-kind='interface']" },
+        { "words": "Add a screen of the Builder from the add menu", "where": "[data-iface-screen]" }
+      ],
+      "removed": [
+        { "words": "The separate Interface page and its own tools", "where": "[data-iface-board]" }
+      ]
+    },
+    {
+      "merge": 111,
+      "commit": "7312f33",
+      "at": "2026-11-17T19:30:00-08:00",
+      "added": [
+        {
+          "words": "Mark up draws anywhere on the coordinator panel, open or shut",
+          "where": "[data-agents-docked]"
+        },
+        {
+          "words": "Mark up leaves the panel as you had it; the Terminal line still opens and shuts it",
+          "where": "[data-terminal-line]"
+        },
+        {
+          "words": "With the new-coordinator box ticked, Send carries your marks there",
+          "where": "[data-void-new-coord]"
+        }
+      ],
+      "removed": [
+        {
+          "words": "Mark up dropping its pen mid-stroke over the panel"
+        }
+      ]
+    },
+    {
+      "merge": 112,
+      "commit": "lane",
+      "at": "2026-11-17T20:05:00-08:00",
+      "added": [
+        {
+          "words": "Mark up's tools sit at the foot of the Add bar, as small icons",
+          "where": "[data-markup-dock]"
+        },
+        {
+          "words": "Folded, the Add bar keeps the Mark up tools you used last; ⋯ shows them all",
+          "where": "[data-markup-more]"
+        }
+      ],
+      "removed": [
+        {
+          "words": "Mark up's tool row above the coordinator's message box (the box keeps your note)",
+          "near": "[data-void-input]",
+          "side": "top",
+          "w": 420,
+          "h": 30
+        }
+      ]
+    },
+    {
+      "merge": 113,
+      "commit": "lane",
+      "at": "2026-11-17T20:40:00-08:00",
+      "added": [
+        { "words": "Pick any part of the Builder (the coordinator panel too) and it goes onto a board, cut into named parts tied to their code", "where": "[data-dissect-press]" },
+        { "words": "Command: Interface, copy what moved: picked parts you moved, resized or renamed, with their code files, for a chat", "where": "[data-dissect-press]" }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 117,
+      "commit": "lane",
+      "at": "2026-11-17T21:00:00-08:00",
+      "added": [
+        { "words": "Edits you send from Mark up stay on the board as faint ghosts until they are built, with a tag saying where each is at", "where": "[data-ghost-tag]" },
+        { "words": "A Queued changes box on the board: how many changes you have, grouped by the coordinator, and where each is at", "where": "[data-queued-changes]" }
+      ],
+      "removed": []
+    }
+  ]
+}

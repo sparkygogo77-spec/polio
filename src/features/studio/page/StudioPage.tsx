@@ -18,8 +18,12 @@ import * as React from "react";
 import { Bakers } from "../Bakers";
 import { Canvas } from "../Canvas";
 import { rollOnto, startNewSite } from "../newSite";
-import { ImportStrip } from "../bring-in/ui";
-import { NewSiteOffer } from "../NewSiteOffer";
+import { ImportStrip as AnyImportStrip } from "../bring-in/ui";
+import { NewSiteOffer as AnyNewSiteOffer } from "../NewSiteOffer";
+import { siteOnly } from "../interface/onBoard";
+/* Bringing a site in is a site's offer, never an Interface's (J, 18 Nov 2026). */
+const NewSiteOffer = siteOnly(AnyNewSiteOffer);
+const ImportStrip = siteOnly(AnyImportStrip);
 import { placeBring, takeKeptBring } from "../bringRepo";
 import { Workspace } from "../Workspace";
 import { useBuilds } from "@/features/builds/store";
@@ -59,6 +63,7 @@ import { WRITE_HOOKS, testHooksOpen } from "../testHooks";
 import { Toolbar } from "./toolbar";
 import { SHEET, SideTabs, useSideWidth, SideEdge, SheetHandle } from "./side";
 import { AgentsLeftPanel } from "@/features/agents/AgentsLeft";
+import { MergeNews } from "@/features/whatsnew/MergeNews";
 import { useAgents } from "@/features/agents/store";
 
 export function StudioPage() {
@@ -324,6 +329,27 @@ export function StudioPage() {
     };
   }, []);
 
+  /* The shelf band (the Add bar): under the board, or the whole width under the coordinator's panel and the board (🪐 SKY round 2). */
+  const shelfBand = design ? (
+                <div
+                  data-studio-band=""
+                  data-band-over=""
+                  /* The tallest the shelf opens to without his hand on it: the phone window stands above this, so it neither moves as a category opens nor sits over the cards (`Preview.tsx`). */
+                  data-band-reach={SHELF_OPEN_H}
+                  data-band-set={shelfTall == null ? undefined : "1"}
+                  data-band-folded={shelfFolded ? "" : undefined}
+                  data-band-lowered={shelfLowered ? "" : undefined}
+                  className={cn("relative z-10 w-full shrink-0 border-t border-border bg-bg", shelfLowered && "overflow-hidden transition-[height] duration-150 ease-in")}
+                  /* His height if he has set one with the wheel over the
+                     categories, otherwise the two the band has always had. */
+                  /* ONE HEIGHT, OPEN OR SHUT (J, after #19): the board stays its size and only scrolls; opening a category never takes room from it. The band keeps its shut height and the open category's cards scroll inside it. Only his own fold or grip changes it. */
+                  style={{ height: shelfFolded || shelfLowered ? SHELF_STRIP_H : shelfTall != null ? `${shelfTall}px` : BAND_H }}
+                >
+                  {/* The Panels shelf went: panels and their states have their own page (`PanelsPage.tsx`, J 2026-10-06). */}
+                  <Palette />
+                </div>
+  ) : null;
+
   return (
     // Fixed height, never min-height: the board must fit the viewport exactly so
     // the page behind it cannot scroll while you are drawing on it.
@@ -332,10 +358,16 @@ export function StudioPage() {
           a patch re-rolled on the wheel has to cook whether or not Look is
           open. Renders nothing. */}
       <Bakers />
+      {/* ✨ NEWS (J, 18 Nov): what changed since the last look, glowing and fading on the Builder; one press clears it. */}
+      <MergeNews />
 
       <Toolbar libraryOpen={libraryOpen} onToggleLibrary={() => setLibraryOpen((v) => !v)} />
 
-      <div className="flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1">
+        {/* 🪐 SKY (J, 18 Nov, edit 1): with a coordinator's panel open, the one ground spans the panel and the board, so
+            the coordinator stands on the same nebula as the board instead of a section of its own. First child, so
+            the panel and the board (both positioned, later) paint over it. */}
+        {agentsLeft ? <Workspace /> : null}
         {/* Colour and texture on the left; the parts library lives under the
             board now, so the board keeps the width. */}
         {/*
@@ -448,10 +480,11 @@ export function StudioPage() {
           {/* Both strips are `relative z-[1]`: as plain blocks the ground,
               positioned after them, painted over them, so a new site's offer
               was an unseen 34px band and the board slid under a line of sky
-              (J, 2026-10-06, `tests/board-top-strip.mjs`). */}
+              (J, 2026-10-06). The offer strip itself is gone since QUIET
+              (J, 18 Nov 2026): NewSiteOffer keeps only the idea dialog. */}
           <NewSiteOffer />
           <ImportStrip />
-          <Workspace />
+          {agentsLeft ? null : <Workspace />}
           {/* The little live window floats over the column, not inside the
               scroll: a companion that slid away as the page went by would be
               a poor companion. `offsetParent` is this element. */}
@@ -597,28 +630,12 @@ export function StudioPage() {
               the board went (J, 2026-10-06). */}
           {/* A part alone, at real size, with every state it goes through side by side (`PartFocus.tsx`). */}
           {design ? <PartFocus /> : null}
-          {design ? (
-                <div
-                  data-studio-band=""
-                  data-band-over=""
-                  /* The tallest the shelf opens to without his hand on it: the phone window stands above this, so it neither moves as a category opens nor sits over the cards (`Preview.tsx`). */
-                  data-band-reach={SHELF_OPEN_H}
-                  data-band-set={shelfTall == null ? undefined : "1"}
-                  data-band-folded={shelfFolded ? "" : undefined}
-                  data-band-lowered={shelfLowered ? "" : undefined}
-                  className={cn("relative z-10 w-full shrink-0 border-t border-border bg-bg", shelfLowered && "overflow-hidden transition-[height] duration-150 ease-in")}
-                  /* His height if he has set one with the wheel over the
-                     categories, otherwise the two the band has always had. */
-                  /* ONE HEIGHT, OPEN OR SHUT (J, after #19): the board stays its size and only scrolls; opening a category never takes room from it. The band keeps its shut height and the open category's cards scroll inside it. Only his own fold or grip changes it. */
-                  style={{ height: shelfFolded || shelfLowered ? SHELF_STRIP_H : shelfTall != null ? `${shelfTall}px` : BAND_H }}
-                >
-                  {/* The Panels shelf went: panels and their states have their own page (`PanelsPage.tsx`, J 2026-10-06). */}
-                  <Palette />
-                </div>
-          ) : null}
+          {agentsLeft ? null : shelfBand}
         </div>
 
       </div>
+      {/* 🪐 SKY round 2 (J, 18 Nov, 7:00 pm): with a coordinator's panel open, the Add bar runs the whole width, under the panel too. */}
+      {agentsLeft ? shelfBand : null}
 
       <DrawQueue />
       {/* Import's own surface: the scrubber, and where the frame lands. It
