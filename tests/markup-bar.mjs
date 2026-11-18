@@ -12,6 +12,12 @@
  *   4. the message box takes typing while J marks up: its words are the note the row's one Send carries;
  *   5. the edits are kept through a close; Done gives the site panel back and the board is where it was, to the pixel.
  *
+ * And the three faults in J's real send of 17 Nov, 5:19 pm (handovers/console-presses.json, 2026-11-18T01:19:23.691Z):
+ *   6. a drop inside a part that holds parts says where among them it fell (three drops at the far left of the top
+ *      bar had all read "at its end");
+ *   7. a circle with nothing inside it names what it was drawn on, and what is beside it there;
+ *   8. a picture off the board shows the Builder's own parts as named outlines, not an empty strip.
+ *
  *   npx next start -p 3147          (a build of this branch)
  *   node tests/markup-bar.mjs http://127.0.0.1:3147 [fixtures folder with sites/<name>/site/document.json]
  *
@@ -28,6 +34,21 @@ const HELPER = "http://127.0.0.1:47821";
 const SHOTS = process.env.MARKUP_SHOTS ?? "";
 const results = [];
 const check = (name, ok, detail = "") => { results.push(ok === true); console.log(`${ok === true ? "  ok  " : " FAIL "} ${name}${detail ? ` — ${detail}` : ""}`); };
+
+/* ------------------------------------------------------------ 0. pure: the words */
+const E = await import("../src/features/markup/edits.ts").catch((e) => { check("src/features/markup/edits.ts loads", false, String(e?.message ?? e).split("\n")[0]); return null; });
+if (E) {
+  const part = (name, how = "moved") => ({ how, name, tag: "button", box: { x: 0, y: 0, w: 60, h: 24 } });
+  check("6: a drop inside a part reads where it fell: before the first part held (at its start), after the last (at its end), or between",
+    E.landingWords("inside", "Top bar", { relation: "before", of: "a", ofName: "Builds", edge: "start" }) === 'inside "Top bar", before "Builds" (at its start)'
+    && E.landingWords("inside", "Top bar", { relation: "after", of: "b", ofName: "Publish", edge: "end" }) === 'inside "Top bar", after "Publish" (at its end)'
+    && E.landingWords("inside", "Top bar", { relation: "after", of: "c", ofName: "Refresh" }) === 'inside "Top bar", after "Refresh"'
+    && E.landingWords("inside", "Empty box") === 'inside "Empty box" (at its end)' && E.landingWords("before", "Footer") === 'before "Footer"');
+  const circle = { id: 1, note: "a switch here", after: [], kind: "stroke", shape: "circle", points: [[0, 0], [10, 0], [10, 10], [0, 0]], elements: [part("Top bar", "under")], near: [part("Builds", "near"), part("Home", "near")] };
+  const row = E.pressEdits([circle])[0];
+  check("7: a circle with nothing inside it reads as on what it was drawn on, near what is beside it, and carries both", E.editWords(circle, () => 1) === 'Circle on "Top bar", near "Builds", "Home": "a switch here"' && E.rowWords(circle) === 'Circle on "Top bar", near "Builds" +1' && row.targets.length === 3 && row.targets[0].how === "under", `${E.editWords(circle, () => 1)} | ${E.rowWords(circle)}`);
+  check("7: a circle round things still reads as before", E.editWords({ ...circle, note: "", elements: [part("Price", "circled")], near: [] }, () => 1) === 'Circle round "Price"');
+}
 
 const posts = [];
 const errors = [];
@@ -281,6 +302,73 @@ async function inManager(browser) {
   await ctx.close();
 }
 
+/**
+ * J's send of 17 Nov, 5:19 pm, again: parts of the Builder's own top bar dropped at its far left, a circle on an
+ * empty stretch of it, and the picture Send makes of them.
+ */
+async function onAppParts(browser) {
+  const ctx = await browser.newContext({ viewport: { width: 1500, height: 950 }, reducedMotion: "reduce" });
+  await standIn(ctx, new URL(BASE).origin);
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(120_000);
+  page.on("pageerror", (e) => errors.push(`app parts: ${e.message}`));
+  await openBoard(page, BASE, "solface");
+  await page.locator("[data-agents-button]").click();
+  await page.locator("[data-agents-docked]").waitFor({ timeout: 15000 }).catch(() => {});
+  await page.locator("[data-markup-button]").click();
+  await page.locator("[data-void-input] [data-markup-bar]").waitFor({ timeout: 15000 }).catch(() => {});
+  /* An empty stretch of a bar of the Builder's own: points whose topmost thing (the layer aside) is a holder of at least three named things, with the nearest of them to its right. */
+  const spot = await page.evaluate(() => {
+    const under = (x, y) => document.elementsFromPoint(x, y).find((e) => !e.closest("[data-markup-layer]"));
+    for (const bar of document.querySelectorAll("[data-app-topbar], header, [role='toolbar']")) {
+      if (bar.closest("[data-markup-slot], [data-agents-docked], [data-node-id]")) continue;
+      const r = bar.getBoundingClientRect();
+      if (r.width < 400 || r.height < 20 || r.top > 200) continue;
+      for (let x = r.left + 8; x < r.right - 40; x += 6) {
+        const y = r.top + r.height / 2;
+        const ok = [0, 12, 24, 36].every((d) => under(x + d, y) === bar);
+        if (!ok) continue;
+        const kids = [...bar.querySelectorAll("button, a")].filter((b) => { const q = b.getBoundingClientRect(); return q.width > 0 && q.height > 0; });
+        const right = kids.filter((b) => b.getBoundingClientRect().left > x + 36), left = kids.filter((b) => b.getBoundingClientRect().right < x);
+        if (kids.length < 3 || !right.length) continue;
+        const pick = right[right.length - 1].getBoundingClientRect();
+        return { x: x + 8, y, bar: [...bar.attributes].find((a) => a.name.startsWith("data-"))?.name ?? bar.tagName, leftCount: left.length, from: [pick.left + pick.width / 2, pick.top + pick.height / 2] };
+      }
+    }
+    return null;
+  });
+  if (!spot) { console.log("  --   app parts: no empty stretch of a bar of the Builder's own in view"); await ctx.close(); return; }
+  await page.locator("[data-markup-tool='move']").click();
+  await dragTo(page, spot.from, [spot.x + 10, spot.y]);
+  const mv = ((await edits(page)) ?? []).at(-1);
+  check("6: a part of a bar dropped on an empty stretch of it lands inside the bar, beside the part nearest the drop, in words too", mv?.kind === "move" && mv.landing.relation === "inside" && !!mv.landing.beside && new RegExp(`^inside ".+", ${mv.landing.beside.relation} ".+"`).test(mv.landing.words) && !/^inside "[^"]+" \(at its end\)$/.test(mv.landing.words), JSON.stringify(mv?.landing ?? mv?.kind ?? null).slice(0, 300));
+  if (spot.leftCount === 0) check("6: at the bar's far left, that is before its first part (at its start), not at its end", mv?.landing?.beside?.relation === "before" && mv.landing.beside.edge === "start" && / \(at its start\)$/.test(mv.landing.words), mv?.landing?.words);
+  await page.locator("[data-markup-tool='auto']").click();
+  const ring = Array.from({ length: 33 }, (_, i) => [spot.x + 12 + 14 * Math.cos((i / 32) * 2 * Math.PI), spot.y + 7 * Math.sin((i / 32) * 2 * Math.PI)]);
+  await page.mouse.move(ring[0][0], ring[0][1]); await page.mouse.down();
+  for (const p of ring.slice(1)) await page.mouse.move(p[0], p[1], { steps: 2 });
+  await page.mouse.up(); await page.waitForTimeout(200);
+  const st = ((await edits(page)) ?? []).at(-1);
+  check("7: a circle on an empty stretch of a bar names the bar under it and what is beside it", st?.kind === "stroke" && st.shape === "circle" && st.elements.length === 1 && st.elements[0].how === "under" && st.near.length >= 1 && st.near.every((e) => e.how === "near"), JSON.stringify(st && { els: st.elements.map((e) => [e.how, e.attr ?? e.name ?? e.tag]), near: st.near.map((e) => e.text ?? e.name ?? e.attr) }).slice(0, 300));
+  posts.length = 0;
+  await page.locator("[data-markup-send]").click();
+  await page.waitForFunction(() => /Sent|Not saved/.test(document.querySelector("[data-markup-said]")?.textContent ?? ""), null, { timeout: 60000 }).catch(() => {});
+  const sent = posts.find((x) => x.path === "/lanes/press" && x.kind === "markup");
+  const pic = sent?.picture && await page.evaluate(async (p) => {
+    const i = new Image(); i.src = `data:${p.mime};base64,${p.data}`; await i.decode();
+    const c = document.createElement("canvas"); c.width = i.naturalWidth; c.height = i.naturalHeight;
+    const g = c.getContext("2d"); g.drawImage(i, 0, 0);
+    const d = g.getImageData(0, 0, c.width, c.height).data;
+    let dark = 0, lines = 0, clear = 0;
+    for (let k = 0; k < d.length; k += 4) { if (d[k + 3] < 200) clear++; else if (d[k] < 40 && d[k + 1] < 40 && d[k + 2] < 60) dark++; else if (d[k + 2] > 150 && d[k + 1] > 120 && d[k] < 215 && d[k] < d[k + 2]) lines++; }
+    return { w: c.width, h: c.height, dark: dark / (d.length / 4), lines, clear: clear / (d.length / 4) };
+  }, sent.picture);
+  if (SHOTS && sent?.picture) { const { writeFileSync } = await import("node:fs"); writeFileSync(join(SHOTS, "sent-app-parts.webp"), Buffer.from(sent.picture.data, "base64")); sent.edits.forEach((e, i) => e.picture && writeFileSync(join(SHOTS, `sent-app-parts-e${i + 1}.webp`), Buffer.from(e.picture.data, "base64"))); await page.screenshot({ path: join(SHOTS, "app-parts.png") }); }
+  check("8: the picture of edits off the board is the Builder's own parts as named outlines on the dark, with nothing left blank, and says so", !!pic && pic.clear < 0.02 && pic.dark > 0.3 && pic.lines > 150 && (sent.missing ?? []).some((m) => /named outlines/.test(m)), JSON.stringify({ pic, missing: sent?.missing }));
+  check("6/7: the press reads the same: the move's words say where, the circle's what it is on", !!sent && /, (before|after) "/.test(sent.edits[0]?.words ?? "") && /^Circle on "/.test(sent.edits[1]?.words ?? "") && sent.edits[1].targets.length >= 2, JSON.stringify(sent?.edits?.map((e) => e.words)).slice(0, 400));
+  await ctx.close();
+}
+
 let browser;
 try {
   if (SHOTS) mkdirSync(SHOTS, { recursive: true });
@@ -288,6 +376,7 @@ try {
   if (!process.env.ONLY_SITE) {
     await onBoard(browser, "solface", (page) => openBoard(page, BASE, "solface"));
     await inManager(browser);
+    await onAppParts(browser);
   }
   if (SINK) {
     for (const site of ["share-xyz", "trumpmorty-fun", "gotchi-gg", "stonkfun-xyz", "parasiteonsol-fun", "trendtrader-pro"]) {

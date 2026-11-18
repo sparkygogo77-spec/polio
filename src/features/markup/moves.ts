@@ -12,7 +12,7 @@
  */
 import { useStudio, type StudioNode } from "@/features/studio/board/store";
 import { parentOf } from "@/features/studio/owner";
-import { landingOf, landingWords, nameOf, placeWords, type Landing, type Part, type Relation } from "./edits";
+import { landingOf, landingWords, nameOf, placeWords, type Landing, type Part, type Relation, type Spot } from "./edits";
 import { describe, LAYER, nameable, subjectOf, type Box, type Registered } from "./register";
 
 const inLayer = (el: Element) => !!el.closest(LAYER);
@@ -103,7 +103,38 @@ export function partOf(el: Element, how: Registered["how"] = "moved"): Part {
 /** How a part is pointed at in a landing: its node id on the board, else its own attribute, else its words. */
 export const refOf = (p: Registered) => p.nodeId ?? p.attr ?? p.name ?? p.text ?? p.tag;
 
-export type Over = { el: Element; part: Part; relation: Relation | "swap"; line: Box; words: string };
+export type Over = { el: Element; part: Part; relation: Relation | "swap"; line: Box; words: string; spot?: Spot; mark?: Box };
+
+/** The parts a part holds, as J sees them, without the one being moved. */
+function kidsOf(el: Element, moving: Element): Element[] {
+  const id = idOf(el);
+  const pool = id
+    ? (board().kids.get(id) ?? []).map((k) => partEl(k)).filter((e): e is Element => !!e)
+    : [...el.querySelectorAll("*")].slice(0, 2000).filter((e) => nameable(e) && subjectOf(e) === e && holderOf(e) === el);
+  return pool.filter((e) => { if (inLayer(e) || within(e, moving)) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; }).slice(0, 400);
+}
+
+/**
+ * 🧰 MBAR: where inside a part a drop falls: beside the held part nearest the pointer, before it when the pointer
+ * is on its near half (left of its middle in a row, above it in a column), after it otherwise.
+ */
+function spotIn(el: Element, x: number, y: number, moving: Element): { spot: Spot; mark: Box } | null {
+  const kids = kidsOf(el, moving);
+  if (!kids.length) return null;
+  const far = (e: Element) => { const r = e.getBoundingClientRect(); return Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom)); };
+  const near = kids.reduce((a, b) => (far(b) < far(a) ? b : a));
+  const r = near.getBoundingClientRect();
+  /* Which way the held parts run, from the ones in line with the nearest. */
+  const across = kids.some((o) => { if (o === near) return false; const q = o.getBoundingClientRect(); return Math.min(q.bottom, r.bottom) - Math.max(q.top, r.top) > 0.5 * Math.min(q.height, r.height) && (q.right <= r.left + 2 || q.left >= r.right - 2); })
+    || (kids.length === 1 && r.width < el.getBoundingClientRect().width * 0.6);
+  const relation = (across ? x < r.left + r.width / 2 : y < r.top + r.height / 2) ? "before" : "after";
+  const order = [...kids].sort((a, b) => { const p = a.getBoundingClientRect(), q = b.getBoundingClientRect(); return across ? p.top - q.top > Math.min(p.height, q.height) / 2 || q.top - p.top > Math.min(p.height, q.height) / 2 ? p.top - q.top : p.left - q.left : p.top - q.top || p.left - q.left; });
+  const i = order.indexOf(near);
+  const d = describe(near, "near");
+  const b = boxOfEl(near), t = 3;
+  const mark: Box = across ? { x: relation === "before" ? b.x - t : b.x + b.w, y: b.y, w: t, h: b.h } : { x: b.x, y: relation === "before" ? b.y - t : b.y + b.h, w: b.w, h: t };
+  return { spot: { relation, of: refOf(d), ofName: nameOf(d), ...(relation === "before" && i === 0 ? { edge: "start" as const } : relation === "after" && i === order.length - 1 ? { edge: "end" as const } : {}) }, mark };
+}
 
 /** Where the part `moving` would land if dropped at (x, y): what is under the pointer, other than the part itself and what is in it. */
 export function landingAt(x: number, y: number, moving: Element): Over | null {
@@ -125,12 +156,13 @@ export function landingAt(x: number, y: number, moving: Element): Over | null {
     : relation === "after" ? (across ? { x: b.x + b.w, y: b.y, w: t, h: b.h } : { x: b.x, y: b.y + b.h, w: b.w, h: t })
     : b;
   const part = partOf(el, "dropped-on");
-  const words = relation === "swap" ? `swap with "${nameOf(part)}"` : landingWords(relation, nameOf(part));
-  return { el, part, relation, line, words };
+  const where = relation === "inside" ? spotIn(el, x, y, moving) : null;
+  const words = relation === "swap" ? `swap with "${nameOf(part)}"` : landingWords(relation, nameOf(part), where?.spot);
+  return { el, part, relation, line, words, ...(where ?? {}) };
 }
 
 /** The landing a drop records. */
-export const landingFrom = (o: Over): Landing => ({ relation: o.relation as Relation, of: refOf(o.part), ofName: nameOf(o.part), words: o.words });
+export const landingFrom = (o: Over): Landing => ({ relation: o.relation as Relation, of: refOf(o.part), ofName: nameOf(o.part), words: o.words, ...(o.spot ? { beside: o.spot } : {}) });
 
 /** A copy of a part for the layer: the same look, nothing in it that the page could mistake for the part itself. */
 export function copyOf(el: Element): HTMLElement {

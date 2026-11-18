@@ -19,7 +19,7 @@ export type { Box, Pt } from "./geometry";
 export type Shape = "line" | "circle" | "arrow";
 export type Owner = { attr: string; id: string };
 export type Registered = {
-  how: "crossed" | "circled" | "points-at" | "near" | "in-view" | "moved" | "dropped-on" | "in-area" | "renamed";
+  how: "crossed" | "circled" | "points-at" | "near" | "in-view" | "moved" | "dropped-on" | "in-area" | "renamed" | "under";
   nodeId?: string; name?: string; feature?: string; role?: string; tag: string; text?: string; attr?: string;
   owner?: Owner; box: Box; pageBox?: Box; hits?: number;
 };
@@ -168,6 +168,18 @@ export function nearestParts(b: Box, count = 3): Element[] {
     .map((x) => x.el);
 }
 
+/** The named things in `holder` nearest a box that is not on any of them, nearest first. */
+function besideIn(holder: Element, b: Box, count = 2): Element[] {
+  const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+  return [...holder.querySelectorAll("*")].slice(0, 1500)
+    .filter((el) => !inLayer(el) && nameable(el) && subjectOf(el) === el && subjectOf(el.parentElement) === holder)
+    .map((el) => { const r = el.getBoundingClientRect(); return { el, r, d: Math.hypot(Math.max(r.left - cx, 0, cx - r.right), Math.max(r.top - cy, 0, cy - r.bottom)) }; })
+    .filter((x) => x.r.width > 0 && x.r.height > 0 && x.d > 0 && seen(x.el))
+    .sort((a, c) => a.d - c.d)
+    .slice(0, count)
+    .map((x) => x.el);
+}
+
 export type Registration = { elements: Registered[]; near: Registered[] };
 
 /** What one stroke touches, on the page as it is now. */
@@ -187,7 +199,19 @@ export function register(points: readonly Pt[], shape: Shape): Registration {
   }
   /* On empty board (only the board's own page or nothing under it): name the nearest parts. */
   const parts = elements.filter((e) => e.nodeId);
-  const near = !parts.length && f && toPage(boxOf(points), f) ? nearestParts(boxOf(points)).map((el) => describe(el, "near", f)) : [];
+  let near = !parts.length && f && toPage(boxOf(points), f) ? nearestParts(boxOf(points)).map((el) => describe(el, "near", f)) : [];
+  /*
+   * 🧰 MBAR (J's send of 17 Nov, 5:19 pm: "a circle with words named no element"): a loop with nothing inside it, on
+   * an empty stretch of a bar say, names what it was drawn on, and the two named things nearest it there.
+   */
+  if (shape === "circle" && !elements.length) {
+    const b = boxOf(points), cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+    const under = subjectOf(document.elementsFromPoint(cx, cy).find((e) => !inLayer(e)) ?? null);
+    if (under) {
+      add(under, "under");
+      if (!near.length) near = besideIn(under, b).map((el) => describe(el, "near", f));
+    }
+  }
   return { elements: elements.slice(0, 60), near };
 }
 
