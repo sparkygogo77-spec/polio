@@ -11,7 +11,10 @@
  *   6. the round view: a plain grid on the nebula, no panel behind each option, as large as fits (tall pages 3 across);
  *   7. the round's title stays above;
  *   8. the big box's thumbnail is Claude's pick alone, and pressing it opens the round;
- *   9. an old side-by-side picture shows only its result (`crop`), J's drawing once behind "Your drawing".
+ *   9. an old side-by-side picture shows only its result (`crop`), J's drawing once behind "Your drawing";
+ *   7:55 pm (a) Full screen works from the board's round view and from a round opened from the panel;
+ *           (b) one view: a round or picture question pressed in the panel opens in place of the board, never in the panel;
+ *           (c) the buttons in one row, the title full width under them (not a word a line between the buttons).
  *
  *   npx next dev --webpack -p 3193     (or a build of this branch)
  *   node tests/round-swap.mjs http://localhost:3193
@@ -140,6 +143,10 @@ try {
   await page.waitForTimeout(500);
   const panelBack = await page.evaluate(() => [...document.querySelectorAll("[data-agents-left] > *")].every((e) => getComputedStyle(e).visibility === "visible"));
   check("6: expanded, the panel steps out of sight too, and comes back when it shrinks", panelGone && panelBack, `${panelGone} ${panelBack}`);
+  /* (c) the buttons in one row, the title full width under them, on one line */
+  const bar = await box(page, "[data-board-stage] [data-manager-slides-bar]"), sl = await box(page, "[data-board-stage] [data-manager-slides]");
+  check("7:55 (c): the buttons sit in one row", !!bar && bar.h <= 34, JSON.stringify(bar));
+  check("7:55 (c): the title runs full width under the buttons, on one line", !!title && !!bar && !!sl && title.y >= bar.b - 1 && title.w >= sl.w - 40 && title.h <= 30, `title ${JSON.stringify(title)} slides ${JSON.stringify(sl)}`);
   check("7: the round's title stays above the pictures", !!title && g1.pics.every((p) => p.y >= title.b - 1), JSON.stringify(title));
   check("8: Claude's pick is marked under its picture", (await page.locator('[data-manager-slide-option="c"] [data-round-pick]').count()) === 1);
 
@@ -222,6 +229,39 @@ try {
   check("9: full screen shows the result half alone too", cropped.key === "b" && Math.abs(cropped.w / cropped.h - 1.5) < 0.01, JSON.stringify(cropped));
   await page.keyboard.press("Escape");
 
+  /* 7:55 (b): from the panel, a round opens in place of the board, never inside the panel; (a) Full screen works there */
+  await page.locator("[data-board-stage] [data-manager-slides-back]").click();
+  await page.waitForTimeout(200);
+  if (await page.locator("[data-agents-left] [data-message-void]").count()) { await page.keyboard.press("Escape"); await page.waitForTimeout(400); }
+  const paneCube = page.locator(`[data-agents-left] [data-manager-pane="${QBAR.id}"] [data-manager-cube]`).first();
+  await paneCube.waitFor({ timeout: 10_000 }).catch(() => {});
+  await paneCube.click().catch(() => {});
+  await page.waitForSelector("[data-agents-left] [data-manager-cube-page]", { timeout: 5000 }).catch(() => {});
+  const inPanel = await page.evaluate(() => { const c = document.querySelector("[data-agents-left] [data-manager-cube-page]"); return c ? { rows: c.querySelectorAll("[data-manager-round-away]").length, imgs: c.querySelectorAll("img").length, chooses: c.querySelectorAll("[data-manager-round-choose]").length } : null; });
+  check("7:55 (b): the panel's To look at lists the rounds as lines, no pictures or options inside the panel", !!inPanel && inPanel.rows >= 3 && inPanel.imgs === 0 && inPanel.chooses === 0, JSON.stringify(inPanel));
+  await page.locator('[data-agents-left] [data-manager-open-slides="qbar-tall"]').click().catch(() => {});
+  await page.waitForSelector('[data-board-stage] [data-manager-slide="qbar-tall"]', { timeout: 5000 }).catch(() => {});
+  const one = await page.evaluate(() => ({ board: !!document.querySelector('[data-board-stage] [data-manager-slide="qbar-tall"]'), cube: !!document.querySelector("[data-agents-left] [data-manager-cube-page]"), panelPics: document.querySelectorAll("[data-agents-left] [data-manager-slide-option], [data-agents-left] [data-manager-round-pictures]").length }));
+  check("7:55 (b): pressed in the panel, the round opens in place of the board, and only there", one.board && !one.cube && one.panelPics === 0, JSON.stringify(one));
+  await page.locator("[data-board-stage] [data-swap-open]").click().catch(() => {});
+  const fsOk = await page.waitForSelector("[data-swap=qbar-tall]", { timeout: 5000 }).then(() => true).catch(() => false);
+  await page.keyboard.press("ArrowRight").catch(() => {});
+  const fsKey = fsOk ? (await seen(page)).key : "";
+  check("7:55 (a): Full screen works on a round opened from the panel (and → swaps)", fsOk && fsKey === "b", `${fsOk} ${fsKey}`);
+  if (fsOk) await page.keyboard.press("Escape");
+  await page.locator("[data-board-stage] [data-manager-slides-back]").click().catch(() => {});
+  await page.waitForTimeout(200);
+  const paneQ = page.locator(`[data-agents-left] [data-manager-pane="${QBAR.id}"] [data-manager-pane-question="q-pic"]`).first();
+  await paneQ.waitFor({ timeout: 5000 }).catch(() => {});
+  await paneQ.click().catch(() => {});
+  await page.waitForSelector('[data-board-stage] [data-manager-slide="q-pic"]', { timeout: 5000 }).catch(() => {});
+  const qOne = await page.evaluate(() => ({ board: !!document.querySelector('[data-board-stage] [data-manager-slide="q-pic"]'), panelQ: document.querySelectorAll("[data-agents-left] [data-manager-question]").length, words: !!document.querySelector("[data-board-stage] [data-manager-slide-words]") }));
+  check("7:55 (b): a picture question pressed on a chat's pane opens in place of the board, not in the pane", qOne.board && qOne.panelQ === 0, JSON.stringify(qOne));
+  await page.locator("[data-board-stage] [data-manager-slides-back]").click().catch(() => {});
+  await page.waitForTimeout(200);
+  await page.locator("[data-agents-left] [data-manager-rounds]").first().click();
+  await page.waitForSelector("[data-board-stage] [data-manager-slides]", { timeout: 5000 }).catch(() => {});
+
   /* 5: ticked, a round opened from anywhere comes straight to the view */
   await page.locator("[data-board-stage] [data-swap-open]").click();
   await page.locator("[data-swap-first] input").check();
@@ -238,6 +278,7 @@ try {
   check("4: Choose sends the round's own answer (choose, the round, B)", !!ch && ch.target === "qbar-look-1" && ch.option === "b", JSON.stringify(ch ?? null));
   if ((await page.locator("[data-swap]").count())) await page.keyboard.press("Escape");
   if ((await page.locator("[data-manager-slides-back]").count())) await page.locator("[data-manager-slides-back]").click();
+  if (!(await page.locator("[data-agents-left] [data-message-void]").count())) await page.locator("[data-agents-left] [data-terminal-line]").click().catch(() => {});
   await page.waitForSelector('[data-agents-left] [data-void-box-kind="question"]', { timeout: 10_000 }).catch(() => {});
   await page.locator('[data-agents-left] [data-void-box-kind="question"]').first().click().catch(() => {});
   const fromBox = await page.waitForSelector("[data-swap=q-pic]", { timeout: 5000 }).then(() => true).catch(() => false);
