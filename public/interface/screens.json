@@ -1,0 +1,1759 @@
+{
+ "about": "The Builder's own screens for an Interface build's Add a screen: a picture each and the sections handovers/interface-map.json suggests. Made by scripts/interface-shots.mjs.",
+ "map": {
+  "made": "2026-11-18T00:43:16.883Z",
+  "commit": "0318b5df8a731378580af22dfa0b192f70af9055"
+ },
+ "from": "https://polio-two.vercel.app",
+ "screens": [
+  {
+   "id": "builds",
+   "name": "Builds (home)",
+   "path": "/",
+   "picture": "/interface/builds.jpg",
+   "w": 1600,
+   "h": 1000,
+   "parts": 36,
+   "sections": [
+    {
+     "name": "Top bar",
+     "box": {
+      "x": 0,
+      "y": 0,
+      "w": 1600,
+      "h": 44
+     },
+     "files": [
+      {
+       "file": "src/core/shell/TopBar.tsx",
+       "line": 31
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Builds list",
+     "box": {
+      "x": 124,
+      "y": 424,
+      "w": 940,
+      "h": 411
+     },
+     "files": [
+      {
+       "file": "src/features/builds/BuildsPage.tsx",
+       "line": 794
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "New build row",
+     "box": {
+      "x": 124,
+      "y": 226,
+      "w": 1352,
+      "h": 139
+     },
+     "files": [
+      {
+       "file": "src/features/builds/StartRow.tsx",
+       "line": 77
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Repos",
+     "box": {
+      "x": 1096,
+      "y": 396,
+      "w": 380,
+      "h": 331
+     },
+     "files": [
+      {
+       "file": "src/features/builds/BuildsPage.tsx",
+       "line": 801
+      }
+     ],
+     "sure": "MEASURED"
+    }
+   ]
+  },
+  {
+   "id": "builder",
+   "name": "Builder",
+   "path": "/builder",
+   "picture": "/interface/builder.jpg",
+   "w": 1600,
+   "h": 1000,
+   "parts": 118,
+   "sections": [
+    {
+     "name": "Top bar",
+     "box": {
+      "x": 0,
+      "y": 0,
+      "w": 1600,
+      "h": 44
+     },
+     "files": [
+      {
+       "file": "src/core/shell/TopBar.tsx",
+       "line": 31
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Studio bar",
+     "box": {
+      "x": 0,
+      "y": 44,
+      "w": 1600,
+      "h": 43
+     },
+     "files": [
+      {
+       "file": "src/features/studio/page/toolbar.tsx",
+       "line": 45
+      },
+      {
+       "file": "src/features/studio/page/toolbar.tsx",
+       "line": 115
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Side tabs",
+     "box": {
+      "x": 8,
+      "y": 95,
+      "w": 283,
+      "h": 78
+     },
+     "files": [
+      {
+       "file": "src/features/studio/page/side.tsx",
+       "line": 83
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Side panel",
+     "box": {
+      "x": 0,
+      "y": 87,
+      "w": 300,
+      "h": 913
+     },
+     "files": [
+      {
+       "file": "src/features/studio/page/StudioPage.tsx",
+       "line": 360
+      },
+      {
+       "file": "src/features/studio/page/StudioPage.tsx",
+       "line": 372
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Panel inside",
+     "box": {
+      "x": 0,
+      "y": 177,
+      "w": 299,
+      "h": 823
+     },
+     "files": [
+      {
+       "file": "src/features/studio/look/LookPanel.tsx",
+       "line": 614
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Board",
+     "box": {
+      "x": 300,
+      "y": 121,
+      "w": 1300,
+      "h": 849
+     },
+     "files": [
+      {
+       "file": "src/features/studio/page/StudioPage.tsx",
+       "line": 478
+      },
+      {
+       "file": "src/features/studio/shelf/library/behaviourScripts/effects.ts",
+       "line": 395
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Page window",
+     "box": {
+      "x": 364,
+      "y": 141,
+      "w": 1172,
+      "h": 733
+     },
+     "files": [
+      {
+       "file": "src/features/studio/board/DesktopCanvas.tsx",
+       "line": 1890
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Shelf band",
+     "box": {
+      "x": 300,
+      "y": 970,
+      "w": 1300,
+      "h": 30
+     },
+     "files": [
+      {
+       "file": "src/features/studio/loop/timeline/Timeline.tsx",
+       "line": 843
+      },
+      {
+       "file": "src/features/studio/page/StudioPage.tsx",
+       "line": 578
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Agents (chat)",
+     "box": {
+      "x": 1526,
+      "y": 51,
+      "w": 66,
+      "h": 28
+     },
+     "files": [
+      {
+       "file": "src/features/agents/AgentsLeft.tsx",
+       "line": 118
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "new site offer",
+     "box": {
+      "x": 300,
+      "y": 87,
+      "w": 1300,
+      "h": 34
+     },
+     "files": [
+      {
+       "file": "src/features/studio/NewSiteOffer.tsx",
+       "line": 44
+      }
+     ],
+     "sure": "GUESSED"
+    }
+   ]
+  },
+  {
+   "id": "side-tab:inspector",
+   "name": "Builder, side tab: Parts",
+   "path": "/builder",
+   "picture": "/interface/side-tab-inspector.jpg",
+   "w": 1600,
+   "h": 1000,
+   "parts": 90,
+   "sections": [
+    {
+     "name": "Top bar",
+     "box": {
+      "x": 0,
+      "y": 0,
+      "w": 1600,
+      "h": 44
+     },
+     "files": [
+      {
+       "file": "src/core/shell/TopBar.tsx",
+       "line": 31
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Studio bar",
+     "box": {
+      "x": 0,
+      "y": 44,
+      "w": 1600,
+      "h": 43
+     },
+     "files": [
+      {
+       "file": "src/features/studio/page/toolbar.tsx",
+       "line": 45
+      },
+      {
+       "file": "src/features/studio/page/toolbar.tsx",
+       "line": 115
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Side tabs",
+     "box": {
+      "x": 8,
+      "y": 95,
+      "w": 283,
+      "h": 78
+     },
+     "files": [
+      {
+       "file": "src/features/studio/page/side.tsx",
+       "line": 83
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Side panel",
+     "box": {
+      "x": 0,
+      "y": 87,
+      "w": 300,
+      "h": 913
+     },
+     "files": [
+      {
+       "file": "src/features/studio/page/StudioPage.tsx",
+       "line": 360
+      },
+      {
+       "file": "src/features/studio/page/StudioPage.tsx",
+       "line": 372
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Board",
+     "box": {
+      "x": 300,
+      "y": 121,
+      "w": 1300,
+      "h": 849
+     },
+     "files": [
+      {
+       "file": "src/features/studio/page/StudioPage.tsx",
+       "line": 478
+      },
+      {
+       "file": "src/features/studio/shelf/library/behaviourScripts/effects.ts",
+       "line": 395
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Page window",
+     "box": {
+      "x": 364,
+      "y": 141,
+      "w": 1172,
+      "h": 733
+     },
+     "files": [
+      {
+       "file": "src/features/studio/board/DesktopCanvas.tsx",
+       "line": 1890
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Shelf band",
+     "box": {
+      "x": 300,
+      "y": 970,
+      "w": 1300,
+      "h": 30
+     },
+     "files": [
+      {
+       "file": "src/features/studio/loop/timeline/Timeline.tsx",
+       "line": 843
+      },
+      {
+       "file": "src/features/studio/page/StudioPage.tsx",
+       "line": 578
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Agents (chat)",
+     "box": {
+      "x": 1526,
+      "y": 51,
+      "w": 66,
+      "h": 28
+     },
+     "files": [
+      {
+       "file": "src/features/agents/AgentsLeft.tsx",
+       "line": 118
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "new site offer",
+     "box": {
+      "x": 300,
+      "y": 87,
+      "w": 1300,
+      "h": 34
+     },
+     "files": [
+      {
+       "file": "src/features/studio/NewSiteOffer.tsx",
+       "line": 44
+      }
+     ],
+     "sure": "GUESSED"
+    }
+   ]
+  },
+  {
+   "id": "side-tab:look",
+   "name": "Builder, side tab: Look",
+   "path": "/builder",
+   "picture": "/interface/side-tab-look.jpg",
+   "w": 1600,
+   "h": 1000,
+   "parts": 118,
+   "sections": [
+    {
+     "name": "Top bar",
+     "box": {
+      "x": 0,
+      "y": 0,
+      "w": 1600,
+      "h": 44
+     },
+     "files": [
+      {
+       "file": "src/core/shell/TopBar.tsx",
+       "line": 31
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Studio bar",
+     "box": {
+      "x": 0,
+      "y": 44,
+      "w": 1600,
+      "h": 43
+     },
+     "files": [
+      {
+       "file": "src/features/studio/page/toolbar.tsx",
+       "line": 45
+      },
+      {
+       "file": "src/features/studio/page/toolbar.tsx",
+       "line": 115
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Side tabs",
+     "box": {
+      "x": 8,
+      "y": 95,
+      "w": 283,
+      "h": 78
+     },
+     "files": [
+      {
+       "file": "src/features/studio/page/side.tsx",
+       "line": 83
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Side panel",
+     "box": {
+      "x": 0,
+      "y": 87,
+      "w": 300,
+      "h": 913
+     },
+     "files": [
+      {
+       "file": "src/features/studio/page/StudioPage.tsx",
+       "line": 360
+      },
+      {
+       "file": "src/features/studio/page/StudioPage.tsx",
+       "line": 372
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Panel inside",
+     "box": {
+      "x": 0,
+      "y": 177,
+      "w": 299,
+      "h": 823
+     },
+     "files": [
+      {
+       "file": "src/features/studio/look/LookPanel.tsx",
+       "line": 614
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Board",
+     "box": {
+      "x": 300,
+      "y": 121,
+      "w": 1300,
+      "h": 849
+     },
+     "files": [
+      {
+       "file": "src/features/studio/page/StudioPage.tsx",
+       "line": 478
+      },
+      {
+       "file": "src/features/studio/shelf/library/behaviourScripts/effects.ts",
+       "line": 395
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Page window",
+     "box": {
+      "x": 364,
+      "y": 141,
+      "w": 1172,
+      "h": 733
+     },
+     "files": [
+      {
+       "file": "src/features/studio/board/DesktopCanvas.tsx",
+       "line": 1890
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Shelf band",
+     "box": {
+      "x": 300,
+      "y": 970,
+      "w": 1300,
+      "h": 30
+     },
+     "files": [
+      {
+       "file": "src/features/studio/loop/timeline/Timeline.tsx",
+       "line": 843
+      },
+      {
+       "file": "src/features/studio/page/StudioPage.tsx",
+       "line": 578
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Agents (chat)",
+     "box": {
+      "x": 1526,
+      "y": 51,
+      "w": 66,
+      "h": 28
+     },
+     "files": [
+      {
+       "file": "src/features/agents/AgentsLeft.tsx",
+       "line": 118
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "new site offer",
+     "box": {
+      "x": 300,
+      "y": 87,
+      "w": 1300,
+      "h": 34
+     },
+     "files": [
+      {
+       "file": "src/features/studio/NewSiteOffer.tsx",
+       "line": 44
+      }
+     ],
+     "sure": "GUESSED"
+    }
+   ]
+  },
+  {
+   "id": "side-tab:motion",
+   "name": "Builder, side tab: Motion",
+   "path": "/builder",
+   "picture": "/interface/side-tab-motion.jpg",
+   "w": 1600,
+   "h": 1000,
+   "parts": 82,
+   "sections": [
+    {
+     "name": "Top bar",
+     "box": {
+      "x": 0,
+      "y": 0,
+      "w": 1600,
+      "h": 44
+     },
+     "files": [
+      {
+       "file": "src/core/shell/TopBar.tsx",
+       "line": 31
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Studio bar",
+     "box": {
+      "x": 0,
+      "y": 44,
+      "w": 1600,
+      "h": 43
+     },
+     "files": [
+      {
+       "file": "src/features/studio/page/toolbar.tsx",
+       "line": 45
+      },
+      {
+       "file": "src/features/studio/page/toolbar.tsx",
+       "line": 115
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Side tabs",
+     "box": {
+      "x": 8,
+      "y": 95,
+      "w": 283,
+      "h": 78
+     },
+     "files": [
+      {
+       "file": "src/features/studio/page/side.tsx",
+       "line": 83
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Side panel",
+     "box": {
+      "x": 0,
+      "y": 87,
+      "w": 300,
+      "h": 913
+     },
+     "files": [
+      {
+       "file": "src/features/studio/page/StudioPage.tsx",
+       "line": 360
+      },
+      {
+       "file": "src/features/studio/page/StudioPage.tsx",
+       "line": 372
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Panel inside",
+     "box": {
+      "x": 0,
+      "y": 177,
+      "w": 299,
+      "h": 187
+     },
+     "files": [
+      {
+       "file": "src/features/studio/panels/MotionPanel.tsx",
+       "line": 134
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Board",
+     "box": {
+      "x": 300,
+      "y": 121,
+      "w": 1300,
+      "h": 849
+     },
+     "files": [
+      {
+       "file": "src/features/studio/page/StudioPage.tsx",
+       "line": 478
+      },
+      {
+       "file": "src/features/studio/shelf/library/behaviourScripts/effects.ts",
+       "line": 395
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Page window",
+     "box": {
+      "x": 364,
+      "y": 141,
+      "w": 1172,
+      "h": 733
+     },
+     "files": [
+      {
+       "file": "src/features/studio/board/DesktopCanvas.tsx",
+       "line": 1890
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Shelf band",
+     "box": {
+      "x": 300,
+      "y": 970,
+      "w": 1300,
+      "h": 30
+     },
+     "files": [
+      {
+       "file": "src/features/studio/loop/timeline/Timeline.tsx",
+       "line": 843
+      },
+      {
+       "file": "src/features/studio/page/StudioPage.tsx",
+       "line": 578
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Agents (chat)",
+     "box": {
+      "x": 1526,
+      "y": 51,
+      "w": 66,
+      "h": 28
+     },
+     "files": [
+      {
+       "file": "src/features/agents/AgentsLeft.tsx",
+       "line": 118
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "new site offer",
+     "box": {
+      "x": 300,
+      "y": 87,
+      "w": 1300,
+      "h": 34
+     },
+     "files": [
+      {
+       "file": "src/features/studio/NewSiteOffer.tsx",
+       "line": 44
+      }
+     ],
+     "sure": "GUESSED"
+    }
+   ]
+  },
+  {
+   "id": "side-tab:pages",
+   "name": "Builder, side tab: Pages",
+   "path": "/builder",
+   "picture": "/interface/side-tab-pages.jpg",
+   "w": 1600,
+   "h": 1000,
+   "parts": 87,
+   "sections": [
+    {
+     "name": "Top bar",
+     "box": {
+      "x": 0,
+      "y": 0,
+      "w": 1600,
+      "h": 44
+     },
+     "files": [
+      {
+       "file": "src/core/shell/TopBar.tsx",
+       "line": 31
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Studio bar",
+     "box": {
+      "x": 0,
+      "y": 44,
+      "w": 1600,
+      "h": 43
+     },
+     "files": [
+      {
+       "file": "src/features/studio/page/toolbar.tsx",
+       "line": 45
+      },
+      {
+       "file": "src/features/studio/page/toolbar.tsx",
+       "line": 115
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Side tabs",
+     "box": {
+      "x": 8,
+      "y": 95,
+      "w": 283,
+      "h": 78
+     },
+     "files": [
+      {
+       "file": "src/features/studio/page/side.tsx",
+       "line": 83
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Side panel",
+     "box": {
+      "x": 0,
+      "y": 87,
+      "w": 300,
+      "h": 913
+     },
+     "files": [
+      {
+       "file": "src/features/studio/page/StudioPage.tsx",
+       "line": 360
+      },
+      {
+       "file": "src/features/studio/page/StudioPage.tsx",
+       "line": 372
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Board",
+     "box": {
+      "x": 300,
+      "y": 121,
+      "w": 1300,
+      "h": 849
+     },
+     "files": [
+      {
+       "file": "src/features/studio/page/StudioPage.tsx",
+       "line": 478
+      },
+      {
+       "file": "src/features/studio/shelf/library/behaviourScripts/effects.ts",
+       "line": 395
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Page window",
+     "box": {
+      "x": 364,
+      "y": 141,
+      "w": 1172,
+      "h": 733
+     },
+     "files": [
+      {
+       "file": "src/features/studio/board/DesktopCanvas.tsx",
+       "line": 1890
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Shelf band",
+     "box": {
+      "x": 300,
+      "y": 970,
+      "w": 1300,
+      "h": 30
+     },
+     "files": [
+      {
+       "file": "src/features/studio/loop/timeline/Timeline.tsx",
+       "line": 843
+      },
+      {
+       "file": "src/features/studio/page/StudioPage.tsx",
+       "line": 578
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Agents (chat)",
+     "box": {
+      "x": 1526,
+      "y": 51,
+      "w": 66,
+      "h": 28
+     },
+     "files": [
+      {
+       "file": "src/features/agents/AgentsLeft.tsx",
+       "line": 118
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "new site offer",
+     "box": {
+      "x": 300,
+      "y": 87,
+      "w": 1300,
+      "h": 34
+     },
+     "files": [
+      {
+       "file": "src/features/studio/NewSiteOffer.tsx",
+       "line": 44
+      }
+     ],
+     "sure": "GUESSED"
+    }
+   ]
+  },
+  {
+   "id": "side-tab:format",
+   "name": "Builder, side tab: Site",
+   "path": "/builder",
+   "picture": "/interface/side-tab-format.jpg",
+   "w": 1600,
+   "h": 1000,
+   "parts": 97,
+   "sections": [
+    {
+     "name": "Top bar",
+     "box": {
+      "x": 0,
+      "y": 0,
+      "w": 1600,
+      "h": 44
+     },
+     "files": [
+      {
+       "file": "src/core/shell/TopBar.tsx",
+       "line": 31
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Studio bar",
+     "box": {
+      "x": 0,
+      "y": 44,
+      "w": 1600,
+      "h": 43
+     },
+     "files": [
+      {
+       "file": "src/features/studio/page/toolbar.tsx",
+       "line": 45
+      },
+      {
+       "file": "src/features/studio/page/toolbar.tsx",
+       "line": 115
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Side tabs",
+     "box": {
+      "x": 8,
+      "y": 95,
+      "w": 283,
+      "h": 78
+     },
+     "files": [
+      {
+       "file": "src/features/studio/page/side.tsx",
+       "line": 83
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Side panel",
+     "box": {
+      "x": 0,
+      "y": 87,
+      "w": 300,
+      "h": 913
+     },
+     "files": [
+      {
+       "file": "src/features/studio/page/StudioPage.tsx",
+       "line": 360
+      },
+      {
+       "file": "src/features/studio/page/StudioPage.tsx",
+       "line": 372
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Panel inside",
+     "box": {
+      "x": 0,
+      "y": 177,
+      "w": 299,
+      "h": 823
+     },
+     "files": [
+      {
+       "file": "src/features/studio/panels/SitePanel.tsx",
+       "line": 23
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Board",
+     "box": {
+      "x": 300,
+      "y": 121,
+      "w": 1300,
+      "h": 849
+     },
+     "files": [
+      {
+       "file": "src/features/studio/page/StudioPage.tsx",
+       "line": 478
+      },
+      {
+       "file": "src/features/studio/shelf/library/behaviourScripts/effects.ts",
+       "line": 395
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Page window",
+     "box": {
+      "x": 364,
+      "y": 141,
+      "w": 1172,
+      "h": 733
+     },
+     "files": [
+      {
+       "file": "src/features/studio/board/DesktopCanvas.tsx",
+       "line": 1890
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Shelf band",
+     "box": {
+      "x": 300,
+      "y": 970,
+      "w": 1300,
+      "h": 30
+     },
+     "files": [
+      {
+       "file": "src/features/studio/loop/timeline/Timeline.tsx",
+       "line": 843
+      },
+      {
+       "file": "src/features/studio/page/StudioPage.tsx",
+       "line": 578
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Agents (chat)",
+     "box": {
+      "x": 1526,
+      "y": 51,
+      "w": 66,
+      "h": 28
+     },
+     "files": [
+      {
+       "file": "src/features/agents/AgentsLeft.tsx",
+       "line": 118
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "new site offer",
+     "box": {
+      "x": 300,
+      "y": 87,
+      "w": 1300,
+      "h": 34
+     },
+     "files": [
+      {
+       "file": "src/features/studio/NewSiteOffer.tsx",
+       "line": 44
+      }
+     ],
+     "sure": "GUESSED"
+    }
+   ]
+  },
+  {
+   "id": "side-tab:pictures",
+   "name": "Builder, side tab: Draw",
+   "path": "/builder",
+   "picture": "/interface/side-tab-pictures.jpg",
+   "w": 1600,
+   "h": 1000,
+   "parts": 101,
+   "sections": [
+    {
+     "name": "Top bar",
+     "box": {
+      "x": 0,
+      "y": 0,
+      "w": 1600,
+      "h": 44
+     },
+     "files": [
+      {
+       "file": "src/core/shell/TopBar.tsx",
+       "line": 31
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Studio bar",
+     "box": {
+      "x": 0,
+      "y": 44,
+      "w": 1600,
+      "h": 43
+     },
+     "files": [
+      {
+       "file": "src/features/studio/page/toolbar.tsx",
+       "line": 45
+      },
+      {
+       "file": "src/features/studio/page/toolbar.tsx",
+       "line": 115
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Side tabs",
+     "box": {
+      "x": 8,
+      "y": 95,
+      "w": 283,
+      "h": 78
+     },
+     "files": [
+      {
+       "file": "src/features/studio/page/side.tsx",
+       "line": 83
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Side panel",
+     "box": {
+      "x": 0,
+      "y": 87,
+      "w": 300,
+      "h": 913
+     },
+     "files": [
+      {
+       "file": "src/features/studio/page/StudioPage.tsx",
+       "line": 360
+      },
+      {
+       "file": "src/features/studio/page/StudioPage.tsx",
+       "line": 372
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Panel inside",
+     "box": {
+      "x": 0,
+      "y": 177,
+      "w": 299,
+      "h": 840
+     },
+     "files": [
+      {
+       "file": "src/features/studio/pictures/PicturesPanel.tsx",
+       "line": 31
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Board",
+     "box": {
+      "x": 300,
+      "y": 121,
+      "w": 1300,
+      "h": 849
+     },
+     "files": [
+      {
+       "file": "src/features/studio/page/StudioPage.tsx",
+       "line": 478
+      },
+      {
+       "file": "src/features/studio/shelf/library/behaviourScripts/effects.ts",
+       "line": 395
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Page window",
+     "box": {
+      "x": 364,
+      "y": 141,
+      "w": 1172,
+      "h": 733
+     },
+     "files": [
+      {
+       "file": "src/features/studio/board/DesktopCanvas.tsx",
+       "line": 1890
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Shelf band",
+     "box": {
+      "x": 300,
+      "y": 970,
+      "w": 1300,
+      "h": 30
+     },
+     "files": [
+      {
+       "file": "src/features/studio/loop/timeline/Timeline.tsx",
+       "line": 843
+      },
+      {
+       "file": "src/features/studio/page/StudioPage.tsx",
+       "line": 578
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Agents (chat)",
+     "box": {
+      "x": 1526,
+      "y": 51,
+      "w": 66,
+      "h": 28
+     },
+     "files": [
+      {
+       "file": "src/features/agents/AgentsLeft.tsx",
+       "line": 118
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "new site offer",
+     "box": {
+      "x": 300,
+      "y": 87,
+      "w": 1300,
+      "h": 34
+     },
+     "files": [
+      {
+       "file": "src/features/studio/NewSiteOffer.tsx",
+       "line": 44
+      }
+     ],
+     "sure": "GUESSED"
+    }
+   ]
+  },
+  {
+   "id": "markup",
+   "name": "Builder, Mark up on",
+   "path": "/builder",
+   "picture": "/interface/markup.jpg",
+   "w": 1600,
+   "h": 1000,
+   "parts": 132,
+   "sections": [
+    {
+     "name": "Top bar",
+     "box": {
+      "x": 0,
+      "y": 0,
+      "w": 1600,
+      "h": 44
+     },
+     "files": [
+      {
+       "file": "src/core/shell/TopBar.tsx",
+       "line": 31
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Studio bar",
+     "box": {
+      "x": 0,
+      "y": 44,
+      "w": 1600,
+      "h": 43
+     },
+     "files": [
+      {
+       "file": "src/features/studio/page/toolbar.tsx",
+       "line": 45
+      },
+      {
+       "file": "src/features/studio/page/toolbar.tsx",
+       "line": 115
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Side tabs",
+     "box": {
+      "x": 8,
+      "y": 95,
+      "w": 283,
+      "h": 78
+     },
+     "files": [
+      {
+       "file": "src/features/studio/page/side.tsx",
+       "line": 83
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Side panel",
+     "box": {
+      "x": 0,
+      "y": 87,
+      "w": 300,
+      "h": 913
+     },
+     "files": [
+      {
+       "file": "src/features/studio/page/StudioPage.tsx",
+       "line": 360
+      },
+      {
+       "file": "src/features/studio/page/StudioPage.tsx",
+       "line": 372
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Panel inside",
+     "box": {
+      "x": 0,
+      "y": 177,
+      "w": 299,
+      "h": 823
+     },
+     "files": [
+      {
+       "file": "src/features/studio/look/LookPanel.tsx",
+       "line": 614
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Board",
+     "box": {
+      "x": 300,
+      "y": 121,
+      "w": 1300,
+      "h": 849
+     },
+     "files": [
+      {
+       "file": "src/features/studio/page/StudioPage.tsx",
+       "line": 478
+      },
+      {
+       "file": "src/features/studio/shelf/library/behaviourScripts/effects.ts",
+       "line": 395
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Page window",
+     "box": {
+      "x": 364,
+      "y": 141,
+      "w": 1172,
+      "h": 733
+     },
+     "files": [
+      {
+       "file": "src/features/studio/board/DesktopCanvas.tsx",
+       "line": 1890
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Shelf band",
+     "box": {
+      "x": 300,
+      "y": 970,
+      "w": 1300,
+      "h": 30
+     },
+     "files": [
+      {
+       "file": "src/features/studio/loop/timeline/Timeline.tsx",
+       "line": 843
+      },
+      {
+       "file": "src/features/studio/page/StudioPage.tsx",
+       "line": 578
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Mark up bar",
+     "box": {
+      "x": 277,
+      "y": 948,
+      "w": 1046,
+      "h": 40
+     },
+     "files": [
+      {
+       "file": "src/features/markup/MarkupLayer.tsx",
+       "line": 709
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Agents (chat)",
+     "box": {
+      "x": 1526,
+      "y": 51,
+      "w": 66,
+      "h": 28
+     },
+     "files": [
+      {
+       "file": "src/features/agents/AgentsLeft.tsx",
+       "line": 118
+      }
+     ],
+     "sure": "MEASURED"
+    }
+   ]
+  },
+  {
+   "id": "agents",
+   "name": "Builder, Agents open",
+   "path": "/builder",
+   "picture": "/interface/agents.jpg",
+   "w": 1600,
+   "h": 1000,
+   "parts": 85,
+   "sections": [
+    {
+     "name": "Top bar",
+     "box": {
+      "x": 0,
+      "y": 0,
+      "w": 1600,
+      "h": 44
+     },
+     "files": [
+      {
+       "file": "src/core/shell/TopBar.tsx",
+       "line": 31
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Studio bar",
+     "box": {
+      "x": 0,
+      "y": 44,
+      "w": 1600,
+      "h": 43
+     },
+     "files": [
+      {
+       "file": "src/features/studio/page/toolbar.tsx",
+       "line": 45
+      },
+      {
+       "file": "src/features/studio/page/toolbar.tsx",
+       "line": 115
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Board",
+     "box": {
+      "x": 460,
+      "y": 121,
+      "w": 1140,
+      "h": 849
+     },
+     "files": [
+      {
+       "file": "src/features/studio/page/StudioPage.tsx",
+       "line": 478
+      },
+      {
+       "file": "src/features/studio/shelf/library/behaviourScripts/effects.ts",
+       "line": 395
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Page window",
+     "box": {
+      "x": 524,
+      "y": 141,
+      "w": 1012,
+      "h": 633
+     },
+     "files": [
+      {
+       "file": "src/features/studio/board/DesktopCanvas.tsx",
+       "line": 1890
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Shelf band",
+     "box": {
+      "x": 460,
+      "y": 970,
+      "w": 1140,
+      "h": 30
+     },
+     "files": [
+      {
+       "file": "src/features/studio/loop/timeline/Timeline.tsx",
+       "line": 843
+      },
+      {
+       "file": "src/features/studio/page/StudioPage.tsx",
+       "line": 578
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "Agents (chat)",
+     "box": {
+      "x": 1526,
+      "y": 51,
+      "w": 66,
+      "h": 28
+     },
+     "files": [
+      {
+       "file": "src/features/agents/AgentsLeft.tsx",
+       "line": 118
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "agents left",
+     "box": {
+      "x": 0,
+      "y": 87,
+      "w": 460,
+      "h": 913
+     },
+     "files": [
+      {
+       "file": "src/features/agents/AgentsLeft.tsx",
+       "line": 307
+      }
+     ],
+     "sure": "GUESSED"
+    },
+    {
+     "name": "new site offer",
+     "box": {
+      "x": 460,
+      "y": 87,
+      "w": 1140,
+      "h": 34
+     },
+     "files": [
+      {
+       "file": "src/features/studio/NewSiteOffer.tsx",
+       "line": 44
+      }
+     ],
+     "sure": "GUESSED"
+    }
+   ]
+  },
+  {
+   "id": "models",
+   "name": "Models",
+   "path": "/models",
+   "picture": "/interface/models.jpg",
+   "w": 1600,
+   "h": 1000,
+   "parts": 45,
+   "sections": [
+    {
+     "name": "Top bar",
+     "box": {
+      "x": 0,
+      "y": 0,
+      "w": 1600,
+      "h": 44
+     },
+     "files": [
+      {
+       "file": "src/core/shell/TopBar.tsx",
+       "line": 31
+      }
+     ],
+     "sure": "MEASURED"
+    },
+    {
+     "name": "model stage",
+     "box": {
+      "x": 12,
+      "y": 92,
+      "w": 1244,
+      "h": 884
+     },
+     "files": [
+      {
+       "file": "src/features/models/ModelsPage.tsx",
+       "line": 405
+      }
+     ],
+     "sure": "GUESSED"
+    },
+    {
+     "name": "tweet console",
+     "box": {
+      "x": 568,
+      "y": 52,
+      "w": 1040,
+      "h": 940
+     },
+     "files": [
+      {
+       "file": "src/features/tweets/TweetConsole.tsx",
+       "line": 1077
+      }
+     ],
+     "sure": "GUESSED"
+    }
+   ]
+  }
+ ]
+}
