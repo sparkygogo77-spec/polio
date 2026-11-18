@@ -34,6 +34,8 @@ import { hasPicture,pictureFrom,readDrop } from "../pictureDrop";
 import { put as putPicture } from "../pictures";
 import { isBoundary,spaceAtLine } from "../space";
 import { BASE_ZOOM,BACKGROUND_ID,FIT_MIN,holdSaves,useSteady } from "./store";
+import { interfaceOpen, useInterfaceOpen } from "../interface/onBoard";
+import { rightMost, useRoomDown } from "./boardFit";
 import { useDrawKit } from "../DrawKits";
 import { insideOutline,lineFromStroke,nearlyClosed,PATH_WORDS,PATH_WORDS_SAMPLE,shapeFromLine,toBox,wornFor,type Worn } from "../wornModel";
 import { SmallBoard } from "../SmallBoard";
@@ -331,7 +333,11 @@ export function DesktopCanvas() {
     for (const n of nodes) { if (!shows(n)) continue; const b = places.get(n.id) ?? n; m = Math.max(m, b.y + b.h); }
     return Math.round(m);
   });
-  const wanted = Math.max(stock, frameHeight(nodes, 900, { shapes, spaces }), statesFoot);
+  /* 📐 FIT (J, 18 Nov): an Interface's Screens board runs down to the pane's foot (`boardFit.ts`); a site's does not. */
+  const iface = useInterfaceOpen();
+  const roomDown = useRoomDown(ref, iface);
+  const fillDown = iface && roomDown > TOP_GUTTER ? Math.floor((roomDown - TOP_GUTTER) / zoom) : 0;
+  const wanted = Math.max(stock, frameHeight(nodes, 900, { shapes, spaces }), statesFoot, fillDown);
   const settled = React.useRef(wanted);
   /* A drag that moves or resizes something. A pan is not one: it changes
      nothing about the document, so there is nothing to hold still. */
@@ -800,6 +806,8 @@ export function DesktopCanvas() {
         return;
       }
       if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+        /* 📐 FIT: an Interface's pane scrolls across on its own (Shift turns the wheel sideways in the browser). */
+        if (interfaceOpen()) return;
         e.preventDefault();
         store.setPan({ x: store.pan.x - e.deltaX, y: store.pan.y });
         return;
@@ -1802,7 +1810,8 @@ export function DesktopCanvas() {
       data-board-tool={tool}
       /* A drag in hand: the hover outlines stand down (globals.css `[data-hover-depth]`). */
       data-board-drag={drag && drag.kind !== "pan" ? drag.kind : undefined}
-      style={{ cursor, height: boardH }}
+      /* 📐 FIT: on an Interface, as wide as its right-most screen so the pane scrolls across to it (`boardFit.ts`). */
+      style={{ cursor, height: boardH, minWidth: iface ? Math.ceil(pan.x + rightMost(nodes, frameWidth) * zoom + FRAME_GUTTER / 2) : undefined }}
       onDragOver={(e) => e.preventDefault()}
       onDrop={onDrop}
       onPointerDown={onPointerDown}

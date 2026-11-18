@@ -20,7 +20,8 @@ import { Canvas } from "../Canvas";
 import { rollOnto, startNewSite } from "../newSite";
 import { ImportStrip as AnyImportStrip } from "../bring-in/ui";
 import { NewSiteOffer as AnyNewSiteOffer } from "../NewSiteOffer";
-import { siteOnly } from "../interface/onBoard";
+import { siteOnly, useInterfaceOpen } from "../interface/onBoard";
+import { SideScrollBar } from "./sideScroll";
 /* Bringing a site in is a site's offer, never an Interface's (J, 18 Nov 2026). */
 const NewSiteOffer = siteOnly(AnyNewSiteOffer);
 const ImportStrip = siteOnly(AnyImportStrip);
@@ -101,6 +102,8 @@ export function StudioPage() {
   const book = mode === "book";
   /* LEFTDOCK (J, 2026-11-15): a coordinator's panel takes the site panel's place; the board refits to the right of it. */
   const agentsLeft = useAgents((s) => s.open);
+  /* 📐 FIT (J, 18 Nov): an Interface's Screens board runs to the foot and scrolls across (`board/boardFit.ts`). */
+  const fitSideways = useInterfaceOpen() && design;
   // The two nebula tiles every construct reads, painted once for the page.
   /*
    * J's own face on every construct, once.
@@ -519,7 +522,9 @@ export function StudioPage() {
                261px to compensate — the site jumping upward on its own the
                moment a category was pressed. Where the site sits is the
                person's, not the browser's. */
-            className="no-bars relative flex min-h-0 w-full flex-1 flex-col overflow-y-auto overflow-x-hidden [overflow-anchor:none]"
+            /* 📐 FIT (J, 18 Nov): an Interface's Screens board scrolls left and right too, by the thin bar under it. */
+            data-side-scrolls={fitSideways ? "" : undefined}
+            className={cn("no-bars relative flex min-h-0 w-full flex-1 flex-col overflow-y-auto [overflow-anchor:none]", fitSideways ? "overflow-x-auto" : "overflow-x-hidden")}
           >
             {design ? null : book ? (
               <Timeline />
@@ -631,6 +636,7 @@ export function StudioPage() {
               the board went (J, 2026-10-06). */}
           {/* A part alone, at real size, with every state it goes through side by side (`PartFocus.tsx`). */}
           {design ? <PartFocus /> : null}
+          {fitSideways ? <SideScrollBar /> : null}
           {agentsLeft ? null : shelfBand}
         </div>
 
