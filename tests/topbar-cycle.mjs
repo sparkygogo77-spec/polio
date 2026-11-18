@@ -107,7 +107,12 @@ check("it counts the three sites, not the Interface", (await page.locator("[data
 check("with the open site's name between the arrows", (await name()) === "Sol face", await name());
 
 /* 3. Saved before the swap: an edit on Sol face. */
-await page.evaluate(() => window.__studioHistory.act("updateNode", "n1", { content: "edited on a" }));
+/* Through the board itself, as a person would (the store's write hooks are only on this PC, `testHooks.ts`): select the part, press Delete. */
+const parts = () => page.evaluate(() => window.__studioHistory.doc().nodes.length);
+await page.locator('[data-node-id="n1"]').first().click();
+await page.keyboard.press("Delete");
+await page.waitForFunction(() => window.__studioHistory.doc().nodes.length === 0, null, { timeout: 10_000 }).catch(() => {});
+check("the edit: Sol face's one part deleted on the board", (await parts()) === 0, `${await parts()} parts`);
 await page.waitForTimeout(400);
 
 const press = async (which, want) => {
@@ -125,10 +130,13 @@ const back = [];
 back.push(await press("prev", "Sunk"));
 back.push(await press("prev", "Sol face"));
 check("‹ comes back the same way, to where it started", back.map((o) => o.name).join() === "Sunk,Sol face" && back[1].id === "a", back.map((o) => `${o.name}(${o.id})`).join());
-check("the edit made before the first swap is still there", (await doc()) === "edited on a", await doc());
+check("the edit made before the first swap is still there", (await parts()) === 0, `${await parts()} parts: ${await doc()}`);
 
 /* 4. The six repo fixtures. */
-for (const site of ["share-xyz", "trumpmorty-fun", "gotchi-gg", "stonkfun-xyz", "parasiteonsol-fun", "trendtrader-pro"]) {
+/* Putting a whole document on the board is a write hook, only on this PC's own addresses: on the live site this pass is skipped and says so. */
+const canLoad = await page.evaluate(() => typeof window.__studioLoadDoc === "function");
+if (!canLoad) console.log("  --   the six fixtures: skipped here (no __studioLoadDoc off this PC); run against a local server for them");
+for (const site of canLoad ? ["share-xyz", "trumpmorty-fun", "gotchi-gg", "stonkfun-xyz", "parasiteonsol-fun", "trendtrader-pro"] : []) {
   const file = SITES && join(SITES, site, "site", "document.json");
   if (!file || !existsSync(file)) { check(`${site}: its capture is here`, false, file || "no sites folder given"); continue; }
   const d = JSON.parse(readFileSync(file, "utf8"));
