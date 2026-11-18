@@ -163,7 +163,7 @@ try {
       await page.waitForTimeout(300);
     }
     const pan2 = await box(page, "[data-agents-left]"), board3 = await box(page, "[data-studio-scroll]");
-    const kept = await page.evaluate(() => localStorage.getItem("polio.agents.leftWidth"));
+    const kept = await page.evaluate(() => localStorage.getItem("polio.agents.leftWidth.fit"));
     check(`11 @${W}: dragging the edge widens the panel and the board refits beside it`, !!edge && !!pan2 && Math.abs(pan2.w - pan.w - 120) <= 4 && !!board3 && board3.x >= pan2.r - 1 && board3.r <= W + 0.5 && Number(kept) === Math.round(pan2.w), `was ${pan?.w}, now ${pan2?.w}, kept ${kept}, board ${JSON.stringify(board3)}`);
     const frame = await box(page, "[data-frame]");
     check(`5 @${W}: the site is whole in the board beside the panel`, !!frame && frame.x >= board3.x - 1 && frame.r <= board3.r + 1, `frame ${JSON.stringify(frame)} board ${JSON.stringify(board3)}`);

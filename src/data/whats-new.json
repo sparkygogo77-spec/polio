@@ -117,6 +117,56 @@
         { "words": "A Queued changes box on the board: how many changes you have, grouped by the coordinator, and where each is at", "where": "[data-queued-changes]" }
       ],
       "removed": []
+    },
+    {
+      "merge": 120,
+      "commit": "lane",
+      "at": "2026-11-18T23:00:00-08:00",
+      "added": [
+        { "words": "On an Interface the Screens board runs down to the foot of the window", "where": "[data-frame]" },
+        { "words": "A thin bar under the Screens board scrolls it left and right (or the wheel with Shift)", "where": "[data-side-scroll]" },
+        { "words": "The coordinator panel is 15% narrower, so the board gets the room", "where": "[data-agents-left]" }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 121,
+      "commit": "lane",
+      "at": "2026-11-17T22:56:26-08:00",
+      "added": [
+        { "words": "The ring board shows your coordinator as the sun and each chat as a ring with its work as planets", "where": "[data-lanes-board]" },
+        { "words": "Rings tilt all the way round and keep their tilt" }
+      ],
+      "removed": [
+        { "words": "Rings stopping at a 70° tilt" }
+      ]
+    },
+    {
+      "merge": 122,
+      "commit": "lane",
+      "at": "2026-11-18T23:30:00-08:00",
+      "added": [
+        { "words": "Drag the rings from anywhere on them (a ring, a name, a planet or the sun) to tilt them", "where": "[data-lanes-board]" }
+      ],
+      "removed": [
+        { "words": "The stop sign, and a faint second copy of the names, when you drag a ring" }
+      ]
+    },
+    {
+      "merge": 123,
+      "commit": "lane",
+      "at": "2026-11-18T08:30:00-08:00",
+      "added": [
+        { "words": "The long bar on each chat says what it uses on your PC (memory, a bar, CPU); the dot in it glows and pulses while that chat is using usage", "where": "[data-manager-pill]" },
+        { "words": "Hover a chat's name row to see its first open question's pictures beside the panel", "where": "[data-manager-pane-head]" },
+        { "words": "The cube is solid: red, green and light blue", "where": "[data-manager-cube]" },
+        { "words": "Ages read 5h or 5m, small, in the bottom right", "where": "[data-manager-age]" },
+        { "words": "One border round the coordinator panel", "where": "[data-manager-column]" }
+      ],
+      "removed": [
+        { "words": "The red question button, the turns count and the repeated name on the coordinator's head" },
+        { "words": "The state dot, the Builder / Blender tag and the turns count on each chat" }
+      ]
     }
   ]
 }
