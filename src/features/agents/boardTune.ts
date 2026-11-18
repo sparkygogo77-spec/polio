@@ -17,7 +17,8 @@ export const BOARD_TUNE: TuneSchema = {
   label: "Agents board",
   groups: [
     { id: "orientation", label: "Orientation", controls: [
-      { key: "tilt", label: "Tilt", kind: "slider", min: 0, max: 70, step: 1, value: 22, unit: "°" },
+      /* 🪐 ORRERY (J, 18 Nov): the rings tilt all the way round, no stop. */
+      { key: "tilt", label: "Tilt", kind: "slider", min: -180, max: 180, step: 1, value: 22, unit: "°" },
       { key: "axis", label: "Spin axis", kind: "slider", min: -180, max: 180, step: 1, value: 0, unit: "°" },
     ] },
     { id: "order", label: "Order", controls: [

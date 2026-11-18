@@ -633,3 +633,60 @@ export function settleAnswered(feed: LanesFeed): LanesFeed {
   }) }));
   return changed ? { ...feed, coordinators } : feed;
 }
+
+/* ------------------------------------------------------------ 🪐 ORRERY (J, 18 Nov 2026) */
+/*
+ * J: "make the coordinators the sun in the middle, the rings instead of coordinators become each chat, the orbs on
+ * each are the work of each chats". Beside the columns: one sun per live coordinator, a ring per chat still working
+ * for it, and that chat's work riding its ring as planets.
+ */
+
+/** A piece of a chat's work, one planet: `done` glows, `wait` (on J) pulses, `open` is under way. */
+export type PieceState = "done" | "wait" | "open";
+export interface WorkPiece { id: string; kind: "task" | "question" | "round" | "check" | "merge"; title: string; state: PieceState }
+
+const plainWord = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+/** Whether a row's `lane` (or a merge's title) names this chat: its id, folder, code word or name. */
+export function namesChat(chat: LaneChat, words: string, within = false): boolean {
+  const a = plainWord(words);
+  if (!a) return false;
+  const keys = [chat.id, chat.lane, chat.code ?? "", chat.realName ?? chat.name].map(plainWord).filter((k) => k.length >= 3);
+  return words === chat.id || keys.some((k) => (within ? a.includes(k) : a === k));
+}
+
+/** A coordinator's chats still working for it (not finished, hidden or archived), each one ring, oldest-begun innermost. */
+export function workingChats(c: LaneCoordinator): LaneChat[] {
+  return c.chats.filter((x) => x.state !== "done" && !x.hidden && !x.archived).sort((a, b) => (a.begun ?? a.sentAt ?? 0) - (b.begun ?? b.sentAt ?? 0) || a.id.localeCompare(b.id));
+}
+
+/** At most this many planets ride one ring; the rest are counted, not drawn. */
+export const MAX_PLANETS = 8;
+
+/** A chat's work, one planet each: its open task, its questions to J, its picture rounds, its checks, and the merges that name it. */
+export function workOf(feed: LanesFeed, chat: LaneChat): WorkPiece[] {
+  const out: WorkPiece[] = [{ id: `task:${chat.id}`, kind: "task", title: chat.note || chat.name, state: chat.state === "need" ? "wait" : "open" }];
+  for (const d of questionsOf(feed, chat.id)) out.push({ id: `q:${d.id}`, kind: "question", title: d.question, state: "wait" });
+  for (const r of feed.rounds ?? []) if (namesChat(chat, r.lane)) out.push({ id: `round:${r.id}`, kind: "round", title: r.title, state: r.chosen ? "done" : "wait" });
+  for (const k of feed.checks ?? []) if (namesChat(chat, k.lane)) out.push({ id: `check:${k.id}`, kind: "check", title: k.what, state: k.checked ? "done" : "wait" });
+  for (const m of feed.merges ?? []) if (namesChat(chat, m.title, true)) out.push({ id: `merge:${m.n}`, kind: "merge", title: `Merge ${m.n}: ${m.title}`, state: /live|merged|done/i.test(m.state) ? "done" : "open" });
+  return out;
+}
+
+/** Ring k of a sun (0 innermost): its radius, a small incline of its own and the way it leans, so no two rings lie on one another. */
+export function orbitOf(k: number, n: number, scale = 1): { r: number; tilt: number; axis: number } {
+  const step = n > 1 ? Math.min(70, 200 / (n - 1)) : 0;
+  return { r: (110 + step * k) * scale, tilt: (k % 2 ? -1 : 1) * (4 + 3 * k), axis: k * 37 };
+}
+
+/** Where a planet rides: the j-th of m, evenly spaced, the whole set going round; inner rings go faster, as planets do. */
+export const planetAngle = (j: number, m: number, k: number, t: number) => Math.PI / 2 + (j / Math.max(1, m)) * 2 * Math.PI + t * (0.3 / Math.sqrt(1 + k));
+
+/** Where each sun stands: one live coordinator in the middle, more side by side, each system smaller. */
+export function sunsAt(n: number): { x: number; scale: number }[] {
+  if (n <= 1) return [{ x: 0, scale: 1 }];
+  const scale = Math.max(0.35, 1 / n * 1.15), gap = VIEW.w / n;
+  return Array.from({ length: n }, (_, i) => ({ x: -VIEW.w / 2 + gap * (i + 0.5), scale }));
+}
+
+/** A camera turn, wrapped to −180…180 so tilt and spin keep going all the way round with no stop. */
+export const wrapTurn = (d: number) => ((((d + 180) % 360) + 360) % 360) - 180;

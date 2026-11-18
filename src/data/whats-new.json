@@ -128,6 +128,18 @@
         { "words": "The coordinator panel is 15% narrower, so the board gets the room", "where": "[data-agents-left]" }
       ],
       "removed": []
+    },
+    {
+      "merge": 121,
+      "commit": "lane",
+      "at": "2026-11-17T22:56:26-08:00",
+      "added": [
+        { "words": "The ring board shows your coordinator as the sun and each chat as a ring with its work as planets", "where": "[data-lanes-board]" },
+        { "words": "Rings tilt all the way round and keep their tilt" }
+      ],
+      "removed": [
+        { "words": "Rings stopping at a 70° tilt" }
+      ]
     }
   ]
 }
