@@ -40,6 +40,8 @@ export type BuildKind = (typeof BUILD_KINDS)[number];
 export const kindOf = (p: Pick<Project, "kind"> | null | undefined): BuildKind =>
   p?.kind && (BUILD_KINDS as readonly string[]).includes(p.kind) ? p.kind : "site";
 export const isSite = (p: Pick<Project, "kind"> | null | undefined): boolean => kindOf(p) === "site";
+/** Where an Interface build is worked on: its own board of screens (`src/app/interface`). */
+export const interfacePath = (id: string): string => `/interface/${encodeURIComponent(id)}`;
 /** How each kind is called, in one word. */
 export const KIND_WORDS: Record<BuildKind, string> = { site: "Site", interface: "Interface", files: "Files", button: "Button", model: "Model" };
 
@@ -401,8 +403,16 @@ export const useBuilds = create<Builds>()(
       open: async (id) => {
         await caughtUp();
         if (get().activeId === id) return;
-        /* Only a site goes onto the board: an Interface, files, a button or a model has a page of its own. */
-        if (!isSite(get().projects.find((p) => p.id === id))) return;
+        /* Only a site goes onto the board: an Interface, files, a button or a model has a page of its own.
+           An Interface opens on its board of screens (`/interface/<id>`, its own root: a full load),
+           and the open site stays the open site. */
+        const kind = kindOf(get().projects.find((p) => p.id === id));
+        if (kind === "interface") {
+          await get().save();
+          if (typeof window !== "undefined") window.location.assign(interfacePath(id));
+          return;
+        }
+        if (kind !== "site") return;
         await get().save();
         const held = await read(slot(id));
         await write(LIVE, held);
@@ -537,6 +547,25 @@ export const useBuilds = create<Builds>()(
     },
   ),
 );
+
+/*
+ * PRESSING AN INTERFACE CARD OPENS IT (J, 17 Nov 2026: "why am i not in the
+ * interface yet"). The card's picture (`[data-build-kind="interface"]`, drawn
+ * by the Builds page) is the door, as a site's is: one press goes through
+ * `open`, which takes it to its board. Only the picture, never its buttons,
+ * name or menu; one listener for the whole app, installed once.
+ */
+if (typeof document !== "undefined" && !(globalThis as { __interfaceDoor?: boolean }).__interfaceDoor) {
+  (globalThis as { __interfaceDoor?: boolean }).__interfaceDoor = true;
+  document.addEventListener("click", (e) => {
+    const t = e.target as Element | null;
+    const card = t?.closest?.('[data-build-kind="interface"][data-build-id]');
+    const picture = card?.firstElementChild;
+    if (!card || !picture || !picture.contains(t) || t?.closest("button, a, input, textarea, select, [role=menuitem]") !== picture.closest("button, a, input, textarea, select, [role=menuitem]")) return;
+    const id = card.getAttribute("data-build-id");
+    if (id) void useBuilds.getState().open(id);
+  });
+}
 
 /** The project the Builder is on, when there is one. */
 export const activeProject = (): Project | null => {
