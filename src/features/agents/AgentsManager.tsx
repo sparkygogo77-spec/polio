@@ -39,6 +39,7 @@ import { openMarkup, useMarkup } from "@/features/markup/store";
 import { HELPER_ORIGIN } from "./context";
 import { ANSWER_URL, ASK_URL, PageFrame } from "./Decisions";
 import { LanesBoard } from "./LanesBoard";
+import { SwapButton } from "./RoundSwap";
 import { Workspace } from "@/features/studio/Workspace";
 import { managerShown, readLanes, setPrivate, useLive, usePrivate } from "./feed";
 import { badgeOf, scrub } from "./privacy";
@@ -657,6 +658,7 @@ function Slides({ slides, at, base, onStep, onBack, onChoose, onDelete, back = "
         <button type="button" data-manager-slides-back="" style={small} onClick={onBack}>{back}</button>
         {/* 🪐 SKY round 2, item 9: one press grows the stage over nearly the whole nebula, the coordinator too; the same press shrinks it. */}
         {expand ? <button type="button" data-manager-slides-expand={expand.on ? "on" : "off"} aria-pressed={expand.on} style={small} title={expand.on ? "Back to the board's place" : "Over the whole nebula"} onClick={expand.toggle}>{expand.on ? "⤡ Smaller" : "⤢ Expand"}</button> : null}
+        <SwapButton slide={s} base={base} onChoose={onChoose} style={small} />
         <h3 data-manager-slide={s.id} className="m-0 min-w-0 flex-1 font-bold" style={{ fontSize: 17, color: "#fff" }}>{s.title}</h3>
         <DeleteButton id={s.id} what={s.kind === "round" ? "picture round" : "question"} onDelete={onDelete} />
         <span data-manager-slide-count="" style={{ fontSize: 12, color: SOFT }}>{s.who} · picture round {at + 1} of {slides.length}</span>
