@@ -140,6 +140,17 @@
       "removed": [
         { "words": "Rings stopping at a 70° tilt" }
       ]
+    },
+    {
+      "merge": 122,
+      "commit": "lane",
+      "at": "2026-11-18T23:30:00-08:00",
+      "added": [
+        { "words": "Drag the rings from anywhere on them (a ring, a name, a planet or the sun) to tilt them", "where": "[data-lanes-board]" }
+      ],
+      "removed": [
+        { "words": "The stop sign, and a faint second copy of the names, when you drag a ring" }
+      ]
     }
   ]
 }
