@@ -89,13 +89,21 @@ export function overlapOf(a: Box, b: Box): Box | null {
  * The press the message box sends: J's words and the kept edits as one mark-up (format 3), each edit with the picture
  * made when it was drawn. `target` is the coordinator's chat id.
  */
-export function pressOf(edits: readonly Edit[], pics: Record<number, Pics>, words: string, target: string, view?: Record<string, unknown>) {
+export function pressOf(edits: readonly Edit[], pics: Record<number, Pics>, words: string, target: string, view?: Record<string, unknown>, ask?: "new-chat") {
   const rows = pressEdits(edits).map((r, i) => ({ ...r, ...(pics[edits[i]!.id]?.picture ? { picture: pics[edits[i]!.id]!.picture } : {}) }));
   const missing = new Set<string>();
   for (const e of edits) { const p = pics[e.id]; if (!p) missing.add("an edit's picture was not made before it was sent"); for (const m of p?.missing ?? []) missing.add(m); }
   missing.add("sent from the message box: each edit has its own picture, there is no picture of the whole view");
-  return { kind: "markup", format: 3, target, note: words.trim() || undefined, summary: summaryOf([...edits]), order: doOrder(edits).map((i) => i + 1), edits: rows, picture: null, missing: [...missing], ...(view ? { view } : {}) };
+  return { kind: "markup", format: 3, target, note: words.trim() || undefined, summary: summaryOf([...edits]), order: doOrder(edits).map((i) => i + 1), edits: rows, picture: null, missing: [...missing], ...(view ? { view } : {}), ...(ask ? { ask } : {}) };
 }
+
+/**
+ * ✍️ WORDS (J, 18 Nov 2026: "lets hope it takes up everything properly as i will start reading from here"): what the
+ * Agents panel shows J he sent with his edits: his words, then every edit's whole line with its note, then the order.
+ * Nothing is cut; it is the same summary the chat reads.
+ */
+export const sentWords = (edits: readonly Edit[], words: string) => `${words.trim() ? `${words.trim()}
+` : ""}${summaryOf([...edits])}`;
 
 /**
  * A Helper older than renames refuses a press with one (it takes moves, swaps, strokes and areas): the same press

@@ -10,7 +10,9 @@
 import { create } from "zustand";
 import { closeDock, openDock, useAgents } from "@/features/agents/store";
 
-export const useMarkup = create<{ on: boolean; openedDock: boolean; words: string; sentAt: number }>(() => ({ on: false, openedDock: false, words: "", sentAt: 0 }));
+/** `sent`: ✍️ WORDS: what the tool row's last Send carried, whole (J's words and every edit's line and note), so the
+ *  Agents panel shows J what went, as he reads his chats there (J, 18 Nov 2026). */
+export const useMarkup = create<{ on: boolean; openedDock: boolean; words: string; sentAt: number; sent: string }>(() => ({ on: false, openedDock: false, words: "", sentAt: 0, sent: "" }));
 export const openMarkup = () => {
   if (useMarkup.getState().on) return;
   const opened = !useAgents.getState().open;
@@ -26,4 +28,4 @@ export const toggleMarkup = () => (useMarkup.getState().on ? closeMarkup() : ope
 /** The words in the coordinator's message box, as J types them: the note a Send from the tool row carries. */
 export const setMarkupWords = (words: string) => { if (useMarkup.getState().words !== words) useMarkup.setState({ words }); };
 /** The tool row's Send went: the message box clears the words it carried. */
-export const markSent = () => useMarkup.setState({ sentAt: Date.now(), words: "" });
+export const markSent = (sent = "") => useMarkup.setState({ sentAt: Date.now(), words: "", sent });

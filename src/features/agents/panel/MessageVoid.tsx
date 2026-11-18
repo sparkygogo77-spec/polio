@@ -19,7 +19,7 @@ import { BLOCKED_WORDS, useConnect } from "./connect";
 import { SAID_KEY, voidLines, type SaidLine, type VoidCoord, type VoidLook } from "./voidFeed";
 import { BoxChip } from "@/features/markup/Chip";
 import { rowWords } from "@/features/markup/edits";
-import { clearKept, loadKept, pressOf, refusedRename, removeKept, useKept, withoutRenames } from "@/features/markup/kept";
+import { clearKept, loadKept, pressOf, refusedRename, removeKept, sentWords, useKept, withoutRenames } from "@/features/markup/kept";
 import { openMarkup, setMarkupWords, useMarkup } from "@/features/markup/store";
 import { OrbColumn, SizeReadLine } from "./orb/Orb";
 import { sizeRead, ventures } from "./orb/size";
@@ -133,7 +133,15 @@ export function MessageVoid({ coord, colour, priv, look = "pour", question = nul
   const marking = useMarkup((s) => s.on);
   const markupSent = useMarkup((s) => s.sentAt);
   React.useEffect(() => { if (marking) setMarkupWords(text); }, [marking, text]);
-  React.useEffect(() => { if (markupSent) setText(""); }, [markupSent]);
+  /* ✍️ WORDS: a Send from the tool row shows here whole, as every other thing J sends does (he reads his chats here). */
+  React.useEffect(() => {
+    if (!markupSent) return;
+    setText("");
+    const sent = useMarkup.getState().sent;
+    if (!sent || !coord) return;
+    const next = [...readSaid(), { at: new Date(markupSent).toISOString(), kind: "say", text: sent, to: coord.id } as SaidLine].slice(-60);
+    keepSaid(next); setSaid(next); stuck.current = true;
+  }, [markupSent]); // eslint-disable-line react-hooks/exhaustive-deps
   /* 🔆 ORB: each line of the box is its own venture, a new chat with its own orb; Send sends each line to a new chat. */
   const [caretLine, setCaretLine] = React.useState(0);
   const lineOf = (el: HTMLTextAreaElement) => setCaretLine(el.value.slice(0, el.selectionStart ?? 0).split("\n").length - 1);
@@ -155,15 +163,17 @@ export function MessageVoid({ coord, colour, priv, look = "pour", question = nul
     setText(ventureList.slice(done.length).map((v) => v.text).join("\n"));
     setSays(failed ? `${failed} ${done.length ? `${done.length} sent; the rest are` : "Your lines are"} kept: press Send again.` : `${done.length} new chats asked for. ${SAY_WHEN}`);
   };
-  const sendEdits = async (words: string) => {
+  /* ✍️ WORDS (J, 18 Nov 2026: "Shouldnt have to type to send to a new chat"): Send and New chat both carry the kept
+     edits with or without typed words; New chat asks the coordinator for a new chat with all of it. */
+  const sendEdits = async (words: string, ask?: "new-chat") => {
     if (!coord) return;
     setBusy(true); setSays("");
-    const press = pressOf(kept, keptPics, words, coord.id, { w: window.innerWidth, h: window.innerHeight, page: window.location.pathname });
+    const press = pressOf(kept, keptPics, words, coord.id, { w: window.innerWidth, h: window.innerHeight, page: window.location.pathname }, ask);
     let r = await post(`${HELPER_ORIGIN}/lanes/press`, press, true, 20_000);
     if (!r.ok && refusedRename(r.says)) r = await post(`${HELPER_ORIGIN}/lanes/press`, withoutRenames(press), true, 20_000);
     setBusy(false);
     if (!r.ok) { useKept.setState({ failed: r.says }); setSays(`${r.says} Your words and ${kept.length === 1 ? "edit are" : `${kept.length} edits are`} kept: press Send again.`); return; }
-    const row: SaidLine = { at: new Date().toISOString(), kind: "say", text: `${words ? `${words}\n` : ""}${kept.map((e, i) => `${i + 1}. ${rowWords(e)}`).join("\n")}`, to: coord.id };
+    const row: SaidLine = { at: new Date().toISOString(), kind: ask ?? "say", text: sentWords(kept, words), to: coord.id };
     const next = [...readSaid(), row].slice(-60);
     keepSaid(next); setSaid(next); setText(""); clearKept();
     stuck.current = true;
@@ -172,6 +182,7 @@ export function MessageVoid({ coord, colour, priv, look = "pour", question = nul
   const send = async (kind: "say" | "note" | "new-chat" | "answer") => {
     const words = text.trim();
     if (kind === "say" && kept.length && !busy && coord) return sendEdits(words);
+    if (kind === "new-chat" && kept.length && !busy && coord) return sendEdits(words, "new-chat");
     if (kind === "say" && many) return sendLines();
     if (busy || !words || !coord) return;
     if (kind === "answer" && !question) return;
@@ -188,7 +199,7 @@ export function MessageVoid({ coord, colour, priv, look = "pour", question = nul
     setSays(kind === "answer" ? "Answered. The coordinator reads it on its next turn." : SAY_WHEN);
   };
   const key = (kind: "say" | "note" | "new-chat" | "answer", words: string, primary = false) => {
-    const off = busy || !coord || (!text.trim() && !(kind === "say" && kept.length));
+    const off = busy || !coord || (!text.trim() && !((kind === "say" || kind === "new-chat") && kept.length));
     return (
       <button key={kind} type="button" data-void-send={kind} disabled={off} onClick={() => void send(kind)}
         className={primary ? moltenKeyClass(colour.block) : undefined}
