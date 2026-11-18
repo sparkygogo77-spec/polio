@@ -132,20 +132,21 @@ try {
     check(`6/9 @${W}: the panel is the first coordinator's column, alone`, cols.join() === "C11" && (await page.getAttribute("[data-agents-left]", "data-coord")) === C11.id, cols.join());
     check(`6 @${W}: VOID's slot is there, and What it made is one press in the tab bar (🪐 SKY)`, (await page.locator("[data-agents-left] [data-panel-slot=void]").count()) === 1 && (await page.locator("[data-agents-left] [data-docked-bar] [data-docked-products]").count()) === 1);
     if (W === 1280) {
-      /* 8/10: VOID's pieces in the slots. Collapsed first (kept per browser; it starts collapsed). */
-      await page.waitForSelector("[data-agents-left] [data-panel-slot=void] [data-message-void]", { timeout: 15_000 }).catch(() => {});
-      const said = await page.$$eval("[data-agents-left] [data-message-void] [data-void-text]", (els) => els.map((e) => e.textContent));
-      check("8: collapsed, the coordinator's messages fill the panel under its head, all seven whole (not the reader's five)", MSGS.every((m) => said.includes(m.text)) && (await page.locator("[data-agents-left] [data-manager-column-body]").isHidden()), `${said.length} lines`);
-      await page.locator("[data-docked-collapse]").click();
-      await page.waitForSelector("[data-agents-left] [data-manager-pane]", { timeout: 10_000 }).catch(() => {});
-      check("9: extended, the column with its chats; the void put away", (await page.locator("[data-agents-left] [data-manager-pane]").count()) >= 2 && (await page.locator("[data-agents-left] [data-message-void]").count()) === 0);
+      /* 8/10, as 🪐 SKY round 2 has them (J, 18 Nov, 7:00 pm): every chat always shows; the messages are behind the terminal line. */
+      await page.waitForSelector("[data-agents-left] [data-manager-pane]", { timeout: 15_000 }).catch(() => {});
+      check("9: the column with its chats always shows; no Every chat toggle", (await page.locator("[data-agents-left] [data-manager-pane]").count()) >= 2 && (await page.locator("[data-docked-collapse]").count()) === 0);
       const steps = await page.getAttribute(`[data-manager-pane="${LEFT.id}"] [data-manager-steps]`, "data-manager-steps").catch(() => null);
       check("steps: the pane shows steps against budget and context used, amber past the budget; the other pane shows none", steps === "over" && ((t) => t.includes("52/40 steps · 63% context"))((await page.locator(`[data-manager-pane="${LEFT.id}"] [data-manager-steps]`).textContent()) ?? "") && (await page.locator(`[data-manager-pane="${VOID.id}"] [data-manager-steps]`).count()) === 0, String(steps));
+      await page.locator("[data-agents-left] [data-terminal-line]").click();
+      await page.waitForSelector("[data-agents-left] [data-panel-slot=void] [data-message-void]", { timeout: 15_000 }).catch(() => {});
+      const said = await page.$$eval("[data-agents-left] [data-message-void] [data-void-text]", (els) => els.map((e) => e.textContent));
+      check("8: the terminal line opens the coordinator's messages over the column, all seven whole (not the reader's five)", MSGS.every((m) => said.includes(m.text)), `${said.length} lines`);
+      await page.locator("[data-agents-left] [data-terminal-line]").click();
+      await page.waitForTimeout(700);
       await page.locator("[data-agents-left] [data-docked-products]").click();
       await page.waitForSelector("[data-agents-left] [data-products-line]", { timeout: 10_000 }).catch(() => {});
-      check("10: the foot opens the page of what the coordinator made, a line per finished chat", (await page.locator(`[data-agents-left] [data-products-line="${DONE.id}"]`).count()) === 1 && (await page.locator("[data-agents-left] [data-panel-slot=products]").count()) === 1);
-      await page.locator("[data-docked-collapse]").click();
-      await page.waitForSelector("[data-agents-left] [data-message-void]", { timeout: 10_000 }).catch(() => {});
+      check("10: What it made opens the page of what the coordinator made, a line per finished chat", (await page.locator(`[data-agents-left] [data-products-line="${DONE.id}"]`).count()) === 1 && (await page.locator("[data-agents-left] [data-panel-slot=products]").count()) === 1);
+      await page.locator("[data-agents-left] [data-docked-products]").click();
     }
     /* 🪐 SKY (J, 18 Nov, edit 4): the ring board moved from the board's corner to the panel's top left, above the coordinator. */
     await page.waitForSelector("[data-agents-left] [data-ring-top] [data-lanes-sun]", { timeout: 15_000 }).catch(() => {});
