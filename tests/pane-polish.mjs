@@ -16,6 +16,18 @@
  *  10. (mark 13) hovering a chat's info row shows its first open question's pictures right of the column, without
  *      opening anything; a press to expand runs the pane down to the foot of the column's bottom chat pane.
  *
+ * Then J's second Mark up (18 Nov 2026, 16:42 UTC; Pleo/handovers/open/markup-1642-coordinator.md), its mark numbers:
+ *
+ *  m2. the terminal row at the foot has no terminal picture and no word: a blank line with a blinking cursor, its
+ *      buttons at the right, New coordinator among them;
+ *  m3. the C-number in a better face; after it a folder for each build its chats work on;
+ *  m5, m6. no All / Builder / Blender chips (nor the long one beside them);
+ *  m7. the model button says "O5.5M" / "F5.2H";
+ *  m8. no blue "Open" link: the chat's own icon opens it;
+ *  m9. the message line is slimmer, with no boxed end and no arrow;
+ *  m10. the PC-use bar is shorter (132 px at most);
+ *  m11. Save as a note, Start a new chat: one picture button each, named on hover, with no "..." to open first.
+ *
  *   npx next dev --webpack -p 3196     (or a build of this branch)
  *   node tests/pane-polish.mjs http://localhost:3196
  *   SHOT=<folder> saves after.png and look-a/b/c.png at 1523×1167.
@@ -43,8 +55,8 @@ const ago = (m) => new Date(Date.now() - m * 60_000).toISOString();
 const uid = (k) => `local_${String(k).padStart(8, "0")}-0000-4000-8000-000000000000`;
 const row = (k, name, state, extra = {}) => ({ id: uid(k), name, lane: name.toLowerCase().replace(/\s+/g, "-"), state, kind: "lane", lastSeen: ago(k), turns: 1, ...extra });
 const C15 = row(5, "Coordinator 15", "work", { kind: "coordinator", lane: "coordinator-15", code: "C15", emoji: "🧭", turns: 0, note: "Steering the panel polish.", messages: [{ at: ago(3), text: "POLISH2 is building." }] });
-const ORBART = row(300, "Orbart", "work", { code: "ORBART", emoji: "🌌", runBy: C15.id, area: "Blender", note: "Blender frames: sun in purple nebula fog for the orb.", turns: 2, steps: 64, budget: 120, contextTokens: 212000, contextPct: 41, history: [{ at: ago(301), text: "Rendered take 3 of the sun." }] });
-const TWIN = row(240, "Twin", "work", { code: "TWIN", emoji: "👯", runBy: C15.id, area: "Builder", note: "Two boards side by side.", turns: 1, steps: 20, budget: 120, contextPct: 12, history: [{ at: ago(241), text: "Type check clean." }] });
+const ORBART = row(300, "Orbart", "work", { code: "ORBART", emoji: "🌌", runBy: C15.id, area: "Blender", model: "Opus 5.5", effort: "medium", note: "Blender frames: sun in purple nebula fog for the orb.", turns: 2, steps: 64, budget: 120, contextTokens: 212000, contextPct: 41, history: [{ at: ago(301), text: "Rendered take 3 of the sun." }] });
+const TWIN = row(240, "Twin", "work", { code: "TWIN", emoji: "👯", runBy: C15.id, area: "Builder", model: "Fable 5.2 high", note: "Two boards side by side.", turns: 1, steps: 20, budget: 120, contextPct: 12, history: [{ at: ago(241), text: "Type check clean." }] });
 const FIT = row(360, "Fit", "done", { code: "FIT", emoji: "📐", runBy: C15.id, area: "Blender", note: "Fit the model to its frame.", turns: 1, contextPct: 63 });
 const K3D = row(2900, "K3d", "need", { code: "K3D", emoji: "🧊", runBy: C15.id, area: "Blender", note: "Which key shape?", turns: 1 });
 const DOCK = row(3000, "Leftdock", "park", { code: "LEFTDOCK", emoji: "⚓", runBy: C15.id, area: "Builder", note: "Parked until the panel settles.", turns: 1 });
@@ -71,6 +83,7 @@ const svg = (k) => { const fill = { a: "#d33", b: "#3a3", c: "#33d" }[k] ?? "#88
 const AT = process.env.PLAYWRIGHT_CHROMIUM ?? "/opt/pw-browsers/chromium";
 const browser = await chromium.launch({ args: ["--no-sandbox"], ...(existsSync(AT) ? { executablePath: AT } : {}) });
 const errors = [];
+const presses = [];
 const pane = (x) => `[data-agents-left] [data-manager-pane="${x.id}"]`;
 const HEAD = "[data-agents-left] [data-manager-head]";
 
@@ -86,7 +99,7 @@ async function open(look) {
     if (u.pathname.startsWith("/lanes/file/")) return file(r);
     if (u.pathname === "/health") return json({ helper: true, paired: true });
     if (u.pathname === "/lanes/pc") return json(pcNow());
-    if (method === "POST") return json({ ok: true, at: Date.now() });
+    if (method === "POST") { try { presses.push({ path: u.pathname, ...JSON.parse(r.request().postData() || "{}") }); } catch {} return json({ ok: true, at: Date.now() }); }
     if (u.pathname === "/lanes") return json({ feed: FEED, beats: [], now: Date.now() });
     return r.fulfill({ status: 200, contentType: "text/html", headers: { "access-control-allow-origin": "*" }, body: "<!doctype html><title>helper stub</title><body>helper" });
   });
@@ -143,7 +156,7 @@ try {
   check("5: hovering the bar says the chat's usage (tokens, context) and each kind's share on the PC", /212k tokens/.test(said ?? "") && /41% of its context/.test(said ?? "") && (await page.locator(`${pane(ORBART)} [data-manager-shares]`).count()) === 1, said ?? "");
   await page.mouse.move(1200, 700);
   check("6: no Builder or Blender tag on a pane", rows.every((r) => r.area === 0));
-  check("7: the PC-use bar is one long bar (130 px or more), look a by default, RAM in words on it", rows.every((r) => r.barW >= 130 && r.look === "a") && /MB|GB/.test((await page.locator(`${pane(ORBART)} [data-manager-mem]`).textContent()) ?? ""), JSON.stringify(rows.map((r) => r.barW)));
+  check("7 and m10: the PC-use bar is one bar, shorter now (90 to 132 px), look a by default, RAM in words on it", rows.every((r) => r.barW >= 90 && r.barW <= 132 && r.look === "a") && /MB|GB/.test((await page.locator(`${pane(ORBART)} [data-manager-mem]`).textContent()) ?? ""), JSON.stringify(rows.map((r) => r.barW)));
 
   /* 8: the cube */
   const cube = await page.evaluate((sel) => { const b = document.querySelector(`${sel} [data-manager-cube]`); if (!b) return null; const cs = getComputedStyle(b), r = b.getBoundingClientRect(); return { bg: cs.backgroundColor, h: Math.round(r.height), fills: [...b.querySelectorAll("polygon")].map((p) => p.getAttribute("fill")), opacity: [...b.querySelectorAll("polygon")].map((p) => getComputedStyle(p).fillOpacity), lucide: b.querySelectorAll("svg.lucide").length }; }, pane(VOID));
@@ -171,6 +184,37 @@ try {
   await page.waitForSelector('[data-manager-peek-pictures="void-look"]', { timeout: 4000 }).catch(() => {});
   check("10: a chat with no picture question shows its first open picture round instead; one with neither shows nothing", (await page.locator('[data-manager-peek-pictures="void-look"] img').count()) === 2 && (await page.locator(`${pane(TWIN)} [data-manager-name]`).hover().then(() => page.waitForTimeout(250)).then(() => page.locator("[data-manager-peek-pictures]").count())) === 0);
   /* fold ORBART (the top pane), then press it open */
+  /* J's second Mark up */
+  const L = "[data-agents-left]";
+  const term = await page.evaluate((L) => {
+    const row = document.querySelector(`${L} [data-terminal-row]`), line = row?.querySelector("[data-terminal-line]"), caret = line?.querySelector("[data-terminal-caret]"), nc = row?.querySelector("[data-terminal-new-coord]");
+    return row && line ? { svgs: line.querySelectorAll("svg").length, words: line.textContent.trim(), caret: caret ? getComputedStyle(caret).animationName : "", caretW: Math.round(caret?.getBoundingClientRect().width ?? 0), ncRight: nc ? Math.round(row.getBoundingClientRect().right - nc.getBoundingClientRect().right) : -1, ncAfter: nc ? nc.getBoundingClientRect().left >= line.getBoundingClientRect().right - 1 : false, ncSays: nc?.getAttribute("title") ?? "" } : null;
+  }, L);
+  check("m2: the terminal row has no terminal picture and no word: a blank line with a blinking cursor", !!term && term.svgs === 0 && term.words === "" && term.caret === "pane-caret" && term.caretW >= 5, JSON.stringify(term));
+  check("m2: New coordinator is a button at the right of that line", !!term && term.ncAfter && term.ncRight >= 0 && term.ncRight <= 60 && term.ncSays === "New coordinator", JSON.stringify(term));
+  await page.locator(`${L} [data-terminal-new-coord]`).click();
+  const ncBox = await page.locator(`${L} [data-terminal-new-coord-box] [data-manager-new-coord-start]`).count();
+  await page.locator(`${L} [data-terminal-new-coord]`).click();
+  check("m2: pressed, it opens the new coordinator's box over the line; pressed again, the box goes", ncBox === 1 && (await page.locator(`${L} [data-terminal-new-coord-box]`).count()) === 0 && (await page.locator(`${L} [data-docked-stage]`).getAttribute("data-docked-stage")) === "chats");
+  await page.mouse.move(1200, 700);
+  const head2 = await page.evaluate((sel) => { const h = document.querySelector(sel), c = h?.querySelector("[data-manager-cnumber]"), b = [...(h?.querySelectorAll("[data-manager-build]") ?? [])]; return c ? { font: getComputedStyle(c).fontFamily, builds: b.map((x) => x.getAttribute("data-manager-build")), says: b.map((x) => x.getAttribute("title")), after: b.every((x) => x.getBoundingClientRect().left >= c.getBoundingClientRect().right), svg: b.every((x) => x.querySelector("svg")) } : null; }, HEAD);
+  check("m3: the C-number is in the head's own face; after it one folder for each build worked on (Builder, Blender), named on hover", !!head2 && /Bahnschrift/.test(head2.font) && head2.builds.join() === "Builder,Blender" && head2.after && head2.svg && /Blender: 2 chats/.test(head2.says.join("|")), JSON.stringify(head2));
+  check("m5, m6: no All / Builder / Blender chips", (await page.locator(`${L} [data-manager-area-filter], ${L} [data-manager-area-pick]`).count()) === 0 && (await page.locator(`${L} [data-manager-pane]`).count()) === 5);
+  const chips = [await page.locator(`${pane(ORBART)} [data-manager-chip-open]`).textContent(), await page.locator(`${pane(TWIN)} [data-manager-chip-open]`).textContent()].map((t) => (t ?? "").trim());
+  check("m7: the model button says \"O5.5M\" and \"F5.2H\"", chips[0] === "O5.5M" && chips[1] === "F5.2H", JSON.stringify(chips));
+  const opens = await page.evaluate((sel) => { const p = document.querySelector(sel), a = [...p.querySelectorAll("a")]; const icon = p.querySelector("[data-manager-name] a[data-manager-open-chat]"); return { worded: a.filter((x) => /open/i.test(x.textContent)).length, links: p.querySelectorAll("[data-manager-open-chat]").length, icon: !!icon?.querySelector("[data-manager-emoji]"), href: icon?.getAttribute("href") ?? "" }; }, pane(ORBART));
+  check("m8: no \"Open\" link; the chat's own icon is the link that opens it", opens.worded === 0 && opens.links === 1 && opens.icon && opens.href.endsWith(ORBART.id), JSON.stringify(opens));
+  const line = await page.evaluate((sel) => { const p = document.querySelector(sel), f = p.querySelector("[data-manager-bar]"), i = f.querySelector("input"), cs = getComputedStyle(i), keys = [...f.querySelectorAll("button")]; return { h: Math.round(f.getBoundingClientRect().height), inputBorder: cs.borderTopWidth, text: f.textContent.replace(/[›\s]/g, ""), more: p.querySelectorAll("[data-manager-say-more], [data-manager-say-menu]").length, keys: keys.map((k) => ({ as: k.getAttribute("data-manager-say-as") ?? (k.hasAttribute("data-manager-say-send") ? "send" : ""), says: k.getAttribute("title") ?? "", w: Math.round(k.getBoundingClientRect().width), svg: k.querySelectorAll("svg").length, words: k.textContent.trim() })) }; }, pane(ORBART));
+  check("m9: the message line is slimmer (20 px or less), nothing boxed inside it, no arrow character", line.h <= 20 && line.h >= 16 && line.inputBorder === "0px" && line.text === "", JSON.stringify({ h: line.h, b: line.inputBorder, t: line.text }));
+  check("m11: Save as a note and Start a new chat are one picture button each on the line, named on hover, with no \"...\" to open first", line.more === 0 && ["note", "new-chat", "send"].every((k) => line.keys.some((x) => x.as === k && x.svg === 1 && x.words === "" && x.w <= 22 && x.says.length > 6)) && /Save as a note/.test(line.keys.find((x) => x.as === "note")?.says ?? "") && /Start a new chat/.test(line.keys.find((x) => x.as === "new-chat")?.says ?? ""), JSON.stringify(line.keys));
+  await page.locator(`${pane(TWIN)} [data-manager-say]`).fill("keep the left board still");
+  await page.locator(`${pane(TWIN)} [data-manager-say-as="note"]`).click();
+  await page.waitForTimeout(400);
+  const kept = presses.find((x) => x.kind === "note" && x.target === TWIN.id);
+  check("m11: with words on the line, the note button saves them as a note for that chat", !!kept && kept.text === "keep the left board still" && (await page.locator(`${pane(TWIN)} [data-manager-say]`).inputValue()) === "", JSON.stringify(presses.slice(-2)));
+  await page.mouse.move(1200, 700);
+  if (SHOT) await page.screenshot({ path: `${SHOT}/after-2.png` });
+
   const headRow = page.locator(`${pane(ORBART)} [data-manager-pane-head] [data-manager-name]`);
   /* a hovered pane shows its Timeline line, which moves the rows: let the pointer settle before each press */
   const press = async () => { await headRow.hover(); await page.waitForTimeout(300); await headRow.click(); };
