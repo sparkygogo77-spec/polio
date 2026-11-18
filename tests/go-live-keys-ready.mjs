@@ -62,9 +62,9 @@ const t0 = Date.now();
 for (let i = 0; i < 60; i++) {
   const s = await page.evaluate(() => {
     const b = document.querySelector("header [data-go-live]");
-    return b ? { state: b.getAttribute("data-go-live-state"), why: document.querySelector("header [data-go-live-why]")?.textContent ?? null } : null;
+    return b ? { state: b.getAttribute("data-go-live-state"), missing: b.getAttribute("data-go-live-missing") } : null;
   });
-  if (s) { seen.add(s.state); if (s.why) hint = s.why; }
+  if (s) { seen.add(s.state); if (s.missing) hint = s.missing; }
   if (s?.state === "ready") break;
   await page.waitForTimeout(50);
 }

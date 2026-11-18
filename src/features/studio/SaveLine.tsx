@@ -42,6 +42,8 @@ import { keepThisTab, loadNewer, onBoardEdit, onOtherTab, otherTab } from "./boa
 const LIVE = "builder.studio";
 /** Edits to one site in one visit before the one reminder may show. */
 export const NUDGE_AFTER = 10;
+/** How long the save icon stays after a change has been kept. */
+export const SHOW_AFTER_SAVE_MS = 2500;
 
 /*
  * Quiet: a write takes a tenth of a second and happens on every edit, so a
@@ -77,6 +79,25 @@ function SaveLineInner() {
   const [nudge, setNudge] = React.useState(false);
   const [busy, setBusy] = React.useState<"down" | "up" | null>(null);
   const [said, setSaid] = React.useState<{ says: string; ok: boolean; id?: string } | null>(null);
+  /*
+   * QUIET (J, 18 Nov: "id prefer it never did [say the sentence], and the
+   * icon only pops up when changes are made to the site"). The words live in
+   * the tooltip and the card only; the icon shows while a change is being
+   * kept and for a few seconds after it lands, always when something is not
+   * kept, and otherwise fades out (hover or focus still finds it, so the
+   * backups stay one press away). `tests/chrome-quiet.mjs`.
+   */
+  const [fresh, setFresh] = React.useState(false);
+  React.useEffect(() => {
+    let t = 0;
+    const off = onBoardEdit(() => { setFresh(true); window.clearTimeout(t); t = window.setTimeout(() => setFresh(false), SHOW_AFTER_SAVE_MS); });
+    return () => { off(); window.clearTimeout(t); };
+  }, []);
+  React.useEffect(() => {
+    if (!fresh || st?.state !== "saved") return;
+    const t = window.setTimeout(() => setFresh(false), SHOW_AFTER_SAVE_MS);
+    return () => window.clearTimeout(t);
+  }, [fresh, st?.at, st?.state]);
 
   /* THE ONE REMINDER. Counted per site and per visit; shown once, ever, for a site never backed up or published. */
   const edits = React.useRef<{ id: string | null; n: number }>({ id: null, n: 0 });
@@ -106,6 +127,8 @@ function SaveLineInner() {
         : saving
           ? "Saving…"
           : `Saved in this browser${at ? `, ${timeWords(at)}` : ""}`;
+
+  const shown = notKept || saving || fresh || open || nudge;
 
   const download = async () => {
     if (!project) return;
@@ -165,15 +188,16 @@ function SaveLineInner() {
       <button
         type="button"
         data-save-line={st?.state ?? "idle"}
+        data-save-shown={shown ? "1" : "0"}
         aria-label={words}
         title={`${words}. Press for backups.`}
         className={cn(
-          "tactile hidden h-7 shrink-0 items-center gap-1 rounded-md px-1.5 text-small sm:inline-flex",
+          "tactile hidden h-7 shrink-0 items-center gap-1 rounded-md px-1.5 text-small transition-opacity duration-300 sm:inline-flex",
           notKept ? "text-down" : "text-fg-faint hover:text-fg-muted",
+          shown ? "opacity-100" : "opacity-0 hover:opacity-100 focus-visible:opacity-100",
         )}
       >
         {notKept ? <TriangleAlert className="size-3.5" /> : saving ? <Loader2 className="size-3.5 animate-spin" /> : <HardDrive className="size-3.5" />}
-        <span className="hidden max-w-[220px] truncate lg:inline">{words}</span>
       </button>
     </Popover>
     {elsewhere ? (
