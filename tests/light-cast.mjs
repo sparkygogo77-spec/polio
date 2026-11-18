@@ -67,7 +67,7 @@ await ui.waitForTimeout(500);
 /* 1. */
 const ring = await ui.evaluate(() => {
   const dim = document.querySelector("[data-light-dim] > div")?.getBoundingClientRect();
-  const shelf = document.querySelector("[data-studio-scroll] [data-drawer]")?.getBoundingClientRect();
+  const shelf = document.querySelector("[data-drawer]")?.getBoundingClientRect();
   return dim && shelf ? { bottom: Math.round(dim.bottom), shelf: Math.round(shelf.top) } : null;
 });
 check("1. the page's ring stops at the shelf", !!ring && ring.bottom <= ring.shelf + 1, JSON.stringify(ring));

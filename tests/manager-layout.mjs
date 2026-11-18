@@ -76,10 +76,33 @@ try {
   await page.locator("[data-agents-key]").waitFor({ timeout: 30_000 });
   await page.locator("[data-agents-key]").click();
   await page.waitForSelector("[data-agents-left] [data-manager-column]", { timeout: 20_000 }).catch(() => {});
-  await page.waitForSelector("[data-agents-left] [data-message-void]", { timeout: 15_000 }).catch(() => {});
+  await page.waitForSelector("[data-agents-left] [data-terminal-line]", { timeout: 15_000 }).catch(() => {});
   await page.waitForTimeout(500);
-  /* SHOT=<folder>: a picture of the panel for the drawing loop (no check rests on it). */
-  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/panel.png` });
+  /* SHOT=<folder>: pictures of the panel for the drawing loop (no check rests on them). */
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/panel-shut.png` });
+
+  /* ---------------- round 2 (J, 18 Nov, 7:00 pm) ---------------- */
+  /* R1: the Add bar the whole width, under the panel too */
+  const drawer = await box(page, "[data-drawer]"), pan0 = await box(page, "[data-agents-left]");
+  check("R1: the Add bar runs the whole width, under the coordinator panel too", !!drawer && !!pan0 && drawer.x <= 1 && drawer.r >= 1440 - 1 && drawer.y >= pan0.b - 1, `drawer ${JSON.stringify(drawer)} panel ${JSON.stringify(pan0)}`);
+  /* R2: Every chat is no toggle: the panes show */
+  check("R2: no Every chat / Messages toggle; the chat panes always show", (await page.locator("[data-agents-left] [data-docked-collapse]").count()) === 0 && (await page.locator(`[data-agents-left] [data-manager-pane="${SKY.id}"]`).isVisible()));
+  /* R3: the terminal is one line at the panel's foot */
+  const line = await box(page, "[data-agents-left] [data-terminal-line]"), colS = await box(page, "[data-agents-left] [data-manager-column]");
+  check("R3: the terminal is one line at the bottom of the coordinator panel", !!line && !!colS && line.h <= 36 && colS.b - line.b <= 16 && (await page.locator("[data-agents-left] [data-message-void]").count()) === 0, `line ${JSON.stringify(line)} column ${JSON.stringify(colS)}`);
+  /* R4: pressed, it opens upward over the chats */
+  await page.locator("[data-agents-left] [data-terminal-line]").click();
+  await page.waitForTimeout(900);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/panel-open.png` });
+  const slot = await box(page, "[data-agents-left] [data-panel-slot=void]"), stage = await box(page, "[data-agents-left] [data-docked-stage]");
+  const covered = await page.evaluate((id) => { const p = document.querySelector(`[data-agents-left] [data-manager-pane="${id}"]`); if (!p) return false; const r = p.getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + Math.min(12, r.height / 2)); return !!e?.closest("[data-panel-slot=void]"); }, SKY.id);
+  check("R4: pressing the line opens the terminal upward, its darkness over the chats", (await page.getAttribute("[data-agents-left] [data-panel-slot=void]", "data-terminal")) === "open" && !!slot && !!stage && Math.abs(slot.y - stage.y) <= 2 && covered, `slot ${JSON.stringify(slot)} stage ${JSON.stringify(stage)} covered ${covered}`);
+  /* R5: its buttons stay in view while the messages scroll */
+  const sendB = await box(page, '[data-agents-left] [data-void-send="say"]'), tickB = await box(page, "[data-agents-left] [data-void-new-coord]");
+  check("R5: the terminal's buttons stay in view at its foot", !!sendB && !!tickB && !!slot && sendB.b <= slot.b && tickB.b <= slot.b && sendB.y >= slot.y, `send ${JSON.stringify(sendB)} slot ${JSON.stringify(slot)}`);
+  /* R6: the strip left at the top is the button row */
+  const barO = await box(page, "[data-agents-left] [data-docked-bar]");
+  check("R6: the strip left above the open terminal is the button row (Mark up and the tabs)", !!barO && !!slot && barO.b <= slot.y + 1 && (await page.locator("[data-agents-left] [data-docked-bar] [data-manager-markup]").isVisible()), `bar ${JSON.stringify(barO)} slot ${JSON.stringify(slot)}`);
 
   /* 1: one ground, under the panel and the board */
   const grounds = await page.$$eval("[data-workspace-ground]", (els) => els.map((e) => { const r = e.getBoundingClientRect(); return { x: r.x, r: r.right }; }));
@@ -121,7 +144,10 @@ try {
     const back = await page.locator("[data-agents-left] [data-manager-column]").waitFor({ timeout: 10_000 }).then(() => true).catch(() => false);
     check("3: Panel brings it back beside the board, the key on again", back && (await page.locator("[data-agents-manager]").count()) === 0 && (await key.getAttribute("aria-pressed")) === "true");
   }
+  await page.waitForSelector("[data-agents-left] [data-terminal-line]", { timeout: 15_000 }).catch(() => {});
+  await page.locator("[data-agents-left] [data-terminal-line]").click().catch(() => {});
   await page.waitForSelector("[data-agents-left] [data-message-void]", { timeout: 15_000 }).catch(() => {});
+  await page.waitForTimeout(800);
 
   /* 13: three equal big boxes, the picture question in one */
   const boxes = await page.$$eval("[data-agents-left] [data-void-box]", (els) => els.map((e) => { const r = e.getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height), kind: e.getAttribute("data-void-box-kind") }; }));
@@ -147,6 +173,13 @@ try {
   const foot = await page.locator("[data-agents-left] [data-manager-foot]").isVisible().catch(() => false);
   const vd2 = await box(page, "[data-agents-left] [data-message-void]"), col2 = await box(page, "[data-agents-left] [data-manager-column]");
   check("6:26 pm: the messages run to the bottom of the column; What it made is a press in the tab bar", !foot && !!vd2 && !!col2 && col2.b - vd2.b <= 16 && (await page.locator("[data-agents-left] [data-docked-bar] [data-docked-products]").count()) === 1, `void ends ${vd2?.b}, column ${col2?.b}`);
+
+  /* R7: Esc shuts it the same way, back to the line */
+  await page.locator("[data-agents-left] [data-docked-bar]").click({ position: { x: 2, y: 2 } }).catch(() => {});
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(900);
+  const shut = await box(page, "[data-agents-left] [data-panel-slot=void]");
+  check("R7: Esc shuts the terminal back to its line", (await page.getAttribute("[data-agents-left] [data-panel-slot=void]", "data-terminal")) === "shut" && !!shut && shut.h <= 36, JSON.stringify(shut));
 
   check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
   await ctx.close();
