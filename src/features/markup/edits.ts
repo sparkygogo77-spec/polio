@@ -15,7 +15,12 @@ import type { Registered, Shape } from "./register";
 export type Relation = "before" | "after" | "inside";
 /** A part as the press names it: what `register.ts` read, plus where it sat among the parts beside it. */
 export type Part = Registered & { place?: string };
-export type Landing = { relation: Relation; of: string; ofName?: string; words: string };
+/**
+ * 🧰 MBAR (J's send of 17 Nov, 5:19 pm: three drops at the far left of the top bar all read "at its end"): a drop
+ * inside a part that holds parts also says where among them it fell: before or after the part nearest the pointer.
+ */
+export type Spot = { relation: "before" | "after"; of: string; ofName: string; edge?: "start" | "end" };
+export type Landing = { relation: Relation; of: string; ofName?: string; words: string; beside?: Spot };
 
 type Base = { id: number; note: string; after: number[] };
 export type StrokeEdit = Base & { kind: "stroke"; shape: Shape; points: Pt[]; elements: Registered[]; near: Registered[] };
@@ -56,8 +61,11 @@ export function placeWords(index: number, count: number, parent?: string, across
   return `${across ? "column" : "row"} ${index + 1} of ${count}${parent ? ` in "${parent}"` : " on the page"}`;
 }
 
-export function landingWords(relation: Relation, ofName: string): string {
-  return relation === "inside" ? `inside "${ofName}" (at its end)` : `${relation} "${ofName}"`;
+export function landingWords(relation: Relation, ofName: string, spot?: Spot | null): string {
+  if (relation !== "inside") return `${relation} "${ofName}"`;
+  /* Nothing in it to be beside: inside it is all there is to say. */
+  if (!spot) return `inside "${ofName}" (at its end)`;
+  return `inside "${ofName}", ${spot.relation} "${spot.ofName}"${spot.edge ? ` (at its ${spot.edge})` : ""}`;
 }
 
 /* ---------------------------------------------------------------- the list */
@@ -127,8 +135,11 @@ export function editWords(e: Edit, nOf: (id: number) => number, inArea?: number)
   else if (e.kind === "rename") s = `${renameWords(e)} in ${partSay(e.target)}`;
   else if (e.kind === "area") s = `Area over ${listNames(e.elements) || "empty board"} (${Math.round(e.box.w)} × ${Math.round(e.box.h)} on screen)`;
   else {
-    const how = e.shape === "circle" ? "Circle round" : e.shape === "arrow" ? "Arrow at" : "Line across";
-    const what = listNames(e.elements) || (e.near.length ? `empty board near ${listNames(e.near, 2)}` : "nothing named");
+    /* 🧰 MBAR: a circle with nothing inside it names what it was drawn on ("under"), and what is beside it there. */
+    const on = e.shape === "circle" && e.elements.length > 0 && e.elements.every((x) => x.how === "under");
+    const how = e.shape === "circle" ? (on ? "Circle on" : "Circle round") : e.shape === "arrow" ? "Arrow at" : "Line across";
+    const what = on ? `${listNames(e.elements)}${e.near.length ? `, near ${listNames(e.near, 2)}` : ""}`
+      : listNames(e.elements) || (e.near.length ? `empty board near ${listNames(e.near, 2)}` : "nothing named");
     s = `${how} ${what}${inArea ? ` in area #${inArea}` : ""}`;
   }
   if (e.note.trim()) s += `: "${e.note.trim()}"`;
@@ -144,6 +155,7 @@ export function rowWords(e: Edit): string {
   if (e.kind === "area") return `Area: ${listNames(e.elements, 2) || "empty board"}`;
   if (e.kind === "rename") return renameWords(e);
   const how = e.shape === "circle" ? "Circle" : e.shape === "arrow" ? "Arrow" : "Line";
+  if (e.shape === "circle" && e.elements.length && e.elements.every((x) => x.how === "under")) return `Circle on ${listNames(e.elements, 1)}${e.near.length ? `, near ${listNames(e.near, 1)}` : ""}`;
   return `${how}: ${listNames(e.elements, 2) || (e.near.length ? `near ${listNames(e.near, 1)}` : "nothing named")}`;
 }
 
@@ -192,7 +204,7 @@ export function pressEdits(edits: readonly Edit[], toPageBox: (b: Box) => Box | 
     const pageBox = toPageBox(box);
     const row: Record<string, unknown> = {
       n: i + 1, kind: e.kind, words: editWords(e, nOf, area ? nOf(area.id) : undefined),
-      targets: e.kind === "move" || e.kind === "rename" ? [e.target] : e.kind === "swap" ? [e.target, e.other] : e.kind === "stroke" && !e.elements.length ? e.near : e.elements,
+      targets: e.kind === "move" || e.kind === "rename" ? [e.target] : e.kind === "swap" ? [e.target, e.other] : e.kind === "stroke" && !e.elements.length ? e.near : e.kind === "stroke" && e.elements.every((x) => x.how === "under") ? [...e.elements, ...e.near] : e.elements,
       box, ...(pageBox ? { pageBox } : {}),
       after: e.after.map(nOf).filter((n) => n > 0).sort((a, b) => a - b),
       ...(e.note.trim() ? { note: e.note.trim() } : {}),

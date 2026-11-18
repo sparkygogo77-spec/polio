@@ -69,6 +69,7 @@ const sameHome = (a: Home | null, b: Home | null) => a === b || (!!a && !!b && a
 /** A short name for what a stroke registered, for J to see at once. */
 export function strokeWords(s: Pick<StrokeEdit, "elements" | "near" | "shape">): string {
   const names = s.elements.map((e) => e.name || e.text || e.attr || e.tag).filter(Boolean);
+  if (names.length && s.shape === "circle" && s.elements.every((e) => e.how === "under")) return `on ${names[0]!.slice(0, 28)}${s.near.length ? `, near ${s.near.map((e) => e.name || e.text || e.attr || e.tag).slice(0, 2).join(", ")}` : ""}`;
   if (!names.length) return s.near.length ? `empty board, near ${s.near.map((e) => e.name || e.nodeId).slice(0, 2).join(", ")}` : "nothing named here";
   const first = names.slice(0, 3).map((n) => (n!.length > 28 ? `${n!.slice(0, 27)}…` : n)).join(", ");
   return names.length > 3 ? `${first} +${names.length - 3}` : first;
@@ -183,6 +184,38 @@ function paintEdit(e: Edit, n: number): Paint {
   };
 }
 
+/*
+ * 🧰 MBAR (J's send of 17 Nov, 5:19 pm: edits on the Builder's own bars sent a picture with no screen under them):
+ * `shootBoard` draws the board only, so what is off the board is drawn here as it is laid out: every named thing of
+ * the Builder's own bars and panels in the picture's area, as an outline with its name. Read once for a run of pictures.
+ */
+let appMap: { at: number; els: Registered[] } | null = null;
+function appParts(area: Box): Registered[] {
+  if (!appMap || Date.now() - appMap.at > 1500) appMap = { at: Date.now(), els: elementMap(2500).filter((e) => !e.nodeId) };
+  return appMap.els.filter((e) => e.box.x < area.x + area.w && e.box.x + e.box.w > area.x && e.box.y < area.y + area.h && e.box.y + e.box.h > area.y);
+}
+function drawAppParts(g: CanvasRenderingContext2D, area: Box, map: (p: Pt) => Pt, k: number) {
+  const els = appParts(area).sort((a, b) => b.box.w * b.box.h - a.box.w * a.box.h);
+  g.save();
+  g.fillStyle = "#0b0814"; g.fillRect(0, 0, g.canvas.width, g.canvas.height);
+  const size = Math.max(9, Math.min(12, 11 * k));
+  g.font = `${size}px ui-monospace, monospace`; g.textBaseline = "middle";
+  for (const e of els) {
+    const [x, y] = map([e.box.x, e.box.y]), w = e.box.w * k, h = e.box.h * k;
+    const leaf = e.tag === "button" || e.tag === "a" || e.tag === "input" || e.tag === "img" || e.tag === "textarea" || e.tag === "select" || !!e.role;
+    g.strokeStyle = leaf ? "rgba(127,211,255,.75)" : "rgba(127,211,255,.22)"; g.lineWidth = 1;
+    g.strokeRect(Math.round(x) + 0.5, Math.round(y) + 0.5, w, h);
+    /* A name only where it fits in its own box, so a bar of buttons reads as that bar. */
+    const name = (e.text || e.name || "").replace(/\s+/g, " ").trim();
+    if (!leaf || !name || h < size || w < 14) continue;
+    let words = name;
+    while (words.length > 1 && g.measureText(words).width > w - 4) words = words.slice(0, -1);
+    if (words.length < Math.min(name.length, 2)) continue;
+    g.fillStyle = "#cfeaff"; g.fillText(words === name ? words : `${words.slice(0, -1)}…`, x + 3, y + h / 2);
+  }
+  g.restore();
+}
+
 const toPic = (c: HTMLCanvasElement): Pic => { const url = c.toDataURL("image/webp", 0.85); return { mime: url.slice(5, url.indexOf(";")), data: url.slice(url.indexOf(",") + 1) }; };
 
 /**
@@ -210,17 +243,21 @@ async function pictureOf(area: Box, paint: Paint[], named: Registered[], missing
   c.width = base ? base.naturalWidth : Math.max(1, Math.round(area.w * sx)); c.height = base ? base.naturalHeight : Math.max(1, Math.round(area.h * sx));
   const g = c.getContext("2d");
   if (!g) return null;
-  if (base) g.drawImage(base, 0, 0);
-  else {
-    missing.add("an edit off the board: its picture is the named boxes, not the screen");
-    g.fillStyle = "#0b0814"; g.fillRect(0, 0, c.width, c.height);
-    g.font = "11px ui-monospace, monospace";
-    for (const e of named) {
-      const [x, y] = map([e.box.x, e.box.y]);
-      g.strokeStyle = "#7fd3ff"; g.lineWidth = 1; g.strokeRect(x, y, e.box.w * sx, e.box.h * sx);
-      g.fillStyle = "#cfeaff"; g.fillText((e.name || e.text || e.attr || e.tag).slice(0, 40), x + 3, y + 12);
+  /* Off the board (all of the area, or the part of it the board does not reach): the Builder's own parts as named outlines, the board's picture over them. */
+  const fr = f?.rect;
+  const allBoard = !!base && !!fr && area.x >= fr.left && area.y >= fr.top && area.x + area.w <= fr.right && area.y + area.h <= fr.bottom;
+  if (!allBoard) {
+    missing.add(base ? "the Builder's own bars and panels round the board: drawn as named outlines, not as pixels" : "an edit off the board: its picture is the Builder's own parts as named outlines, not the screen");
+    drawAppParts(g, area, map, sx);
+    if (!base) {
+      g.font = "11px ui-monospace, monospace";
+      for (const e of named) {
+        const [x, y] = map([e.box.x, e.box.y]);
+        g.strokeStyle = "#7fd3ff"; g.lineWidth = 1.5; g.strokeRect(x, y, e.box.w * sx, e.box.h * sx);
+      }
     }
   }
+  if (base) g.drawImage(base, 0, 0);
   for (const p of paint) p(g, map, sx);
   return toPic(c);
 }
@@ -684,6 +721,7 @@ function Layer() {
       {drag ? (
         <>
           {drag.over ? <div data-markup-landing-line={drag.over.relation} className="pointer-events-none absolute" style={{ left: drag.over.line.x, top: drag.over.line.y, width: drag.over.line.w, height: drag.over.line.h, ...(drag.over.relation === "before" || drag.over.relation === "after" ? { background: BLUE } : { outline: `2px ${drag.over.relation === "inside" ? "dashed" : "solid"} ${BLUE}`, background: "rgba(58,160,255,.08)" }) }} /> : null}
+          {drag.over?.mark ? <div data-markup-landing-mark={drag.over.spot?.relation} className="pointer-events-none absolute" style={{ left: drag.over.mark.x, top: drag.over.mark.y, width: drag.over.mark.w, height: drag.over.mark.h, background: BLUE }} /> : null}
           <Copy el={drag.el} box={{ x: drag.at[0] - drag.grab[0], y: drag.at[1] - drag.grab[1], ...drag.size }} opacity={0.5} data-markup-ghost="" style={{ pointerEvents: "none" }} />
           <span data-markup-landing="" className="pointer-events-none absolute" style={{ left: drag.at[0] + 14, top: drag.at[1] + 14, fontSize: 12, fontWeight: 700, color: "#04121c", background: drag.over ? BLUE : "#aab", borderRadius: 4, padding: "1px 6px", fontFamily: "ui-monospace, monospace", whiteSpace: "nowrap" }}>{drag.over?.words ?? "no place here"}</span>
         </>
