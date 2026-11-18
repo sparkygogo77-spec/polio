@@ -12,6 +12,7 @@
  *      comes in the same way, under the first;
  *   4. on the board every tool works on it: drag, rename in its Name field, undo with the keys, a Mark up stroke;
  *      "copy what moved" lists what was changed on picked parts, each with its code file;
+ *      the + wheel (right press on the bare page) has Add a screen: a Builder screen, a picture, Pick a part;
  *   5. a part with no hook says it has no known file instead of guessing; a reload keeps it all;
  *   6. the served code index ties hooks to the files the source writes them in.
  * Real presses only (no `__studioHistory.act`): live-safe.
@@ -224,6 +225,34 @@ await page.keyboard.press("Enter");
 await page.waitForTimeout(800);
 const moved = await page.evaluate(() => navigator.clipboard.readText().catch(() => ""));
 check("copy what moved lists the renamed part with its code file", moved.includes('renamed to "Renamed part"') && moved.includes(sec?.hooks?.["data-code"] ?? "?"), moved.slice(0, 200));
+
+/* The + wheel (a right press on the bare page): Add a screen where Import is, holding a Builder screen, a picture and Pick a part. */
+const bare = async () => page.evaluate(() => { const f = document.querySelector("[data-frame]").getBoundingClientRect(); for (let y = f.bottom - 20; y > f.top + 20; y -= 30) for (let x = f.right - 20; x > f.left + 20; x -= 40) { if (y > innerHeight - 60 || x > innerWidth - 20) continue; if (document.elementFromPoint(x, y)?.hasAttribute("data-frame")) return [x, y]; } return null; });
+const wheelAt = async () => { const at = await bare(); if (at) { await page.mouse.click(at[0], at[1], { button: "right" }); await page.waitForTimeout(600); } return at; };
+await page.keyboard.press("Escape").catch(() => {});
+let spot = await wheelAt();
+const addPiece = page.locator('[data-radial] [aria-label="Add a screen"]');
+check("the + wheel on an Interface shows Add a screen", !!spot && (await addPiece.count()) > 0, spot ? "" : "no bare spot on the page");
+if (await addPiece.count()) {
+  await addPiece.first().click();
+  await page.waitForTimeout(500);
+  const opts = await page.evaluate(() => [...document.querySelectorAll("[data-radial] [aria-label]")].map((e) => e.getAttribute("aria-label")));
+  check("…holding A Builder screen, A picture and Pick a part", ["A Builder screen", "A picture", "Pick a part"].every((w) => opts.includes(w)), JSON.stringify(opts).slice(0, 160));
+  await page.locator('[data-radial] [aria-label="A Builder screen"]').first().click().catch(() => {});
+  await page.waitForTimeout(800);
+  const n1 = (await store())?.nodes?.length ?? 0;
+  const models = page.locator('[data-iface-screen-choice="models"]');
+  check("A Builder screen lists the Builder's screens", (await models.count()) === 1);
+  await models.click().catch(() => {});
+  await page.waitForTimeout(2500);
+  const got = (await store())?.nodes?.slice(n1) ?? [];
+  check("pressing one lays that screen and its sections on the board", got[0]?.featureId === "picture" && got[0]?.hooks?.["data-iface-screen"] === "models" && got.length > 1, JSON.stringify(got.map((n) => n.label)).slice(0, 120));
+  spot = await wheelAt();
+  if (await addPiece.count()) { await addPiece.first().click(); await page.waitForTimeout(400); await page.locator('[data-radial] [aria-label="Pick a part"]').first().click().catch(() => {}); await page.waitForTimeout(400); }
+  check("Pick a part on the wheel turns pick mode on", (await press.getAttribute("data-on")) === "1");
+  await page.keyboard.press("Escape").catch(() => {});
+  await page.waitForTimeout(300);
+}
 
 /* 5. No hook, no guess: a part nothing in the code index marks (put on the page by this test, outside the app's tree). */
 await page.keyboard.press("Escape").catch(() => {});

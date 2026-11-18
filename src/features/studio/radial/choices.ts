@@ -1,4 +1,4 @@
-import { Box, Boxes, Brush, ChevronsDown, ChevronsUp, CircleDashed, ClipboardPaste, Copy, Paintbrush, Database, Ellipsis, Eraser, Eye, Flag, Gauge, Grid2x2, ImagePlus, Link2, ListTree, Orbit, Palette as PaletteIcon, Pencil, Pipette, Play, SlidersHorizontal, Sparkles, SquareDashed, Sun, Tag, Trash2, Type, Wand2, Wind } from "lucide-react";
+import { Box, Boxes, Brush, Crosshair, Monitor, ChevronsDown, ChevronsUp, CircleDashed, ClipboardPaste, Copy, Paintbrush, Database, Ellipsis, Eraser, Eye, Flag, Gauge, Grid2x2, ImagePlus, Link2, ListTree, Orbit, Palette as PaletteIcon, Pencil, Pipette, Play, SlidersHorizontal, Sparkles, SquareDashed, Sun, Tag, Trash2, Type, Wand2, Wind } from "lucide-react";
 import { type StudioNode } from "../board/store";
 import { getFeature, MOTION_OPTION_IDS } from "../shelf";
 import {
@@ -6,7 +6,10 @@ BLUE_RINGS, type Pt
 } from "../menuGeometry";
 import { play } from "@/core/audio/engine";
 import { showCube } from "../solidRun";
-import { useRadial } from "./open";
+import { closeRadial, current, useRadial } from "./open";
+import { choosePictures, interfaceOpen } from "../interface/onBoard";
+import { togglePick } from "../interface/pick/PickMode";
+import { openScreenList } from "../interface/pick/ScreenList";
 
 /**
  * The pull: where the line starts showing, and how far out either end is.
@@ -224,6 +227,22 @@ export const SLOTS_BG: Record<Exclude<SlotId, "edit">, Slot> = {
 };
 
 /**
+ * The background's wheel when an Interface is open (J, 18 Nov 2026: he could
+ * not find Add a screen; it was only in the right-click list). Import's piece
+ * becomes Add, holding a Builder screen, a picture of any app, and pick mode.
+ */
+export const SLOT_IFACE_ADD: Slot = { id: "duplicate", label: "Add a screen", icon: Monitor, hue: 205, kind: "group" };
+export const bgSlots = (): Record<Exclude<SlotId, "edit">, Slot> => (interfaceOpen() ? { ...SLOTS_BG, duplicate: SLOT_IFACE_ADD } : SLOTS_BG);
+
+/** Close the wheel, then do it: a list or a chooser opens where the wheel was. */
+const thenClose = (go: (x: number, y: number) => void) => () => {
+  const o = current;
+  closeRadial();
+  play("open");
+  go(o?.x ?? window.innerWidth / 2, o?.y ?? window.innerHeight / 2);
+};
+
+/**
  * What the green level holds for each blue group, when the subject is the page.
  *
  * `at` is where the press landed on the page, in canvas space — the same
@@ -233,6 +252,14 @@ export const SLOTS_BG: Record<Exclude<SlotId, "edit">, Slot> = {
  */
 export function bgChoicesFor(group: SlotId, at: { x: number; y: number } | null): Choice[] {
   switch (group) {
+    case "duplicate":
+      return interfaceOpen()
+        ? [
+            { id: "iface-screen", label: "A Builder screen", icon: Monitor, act: thenClose((x, y) => openScreenList(x, y)) },
+            { id: "iface-picture", label: "A picture", icon: ImagePlus, act: thenClose(() => choosePictures()) },
+            { id: "iface-pick", label: "Pick a part", icon: Crosshair, act: thenClose(() => togglePick()) },
+          ]
+        : [];
     case "look":
       // Color is one editor: the page's colour off the spectrum, the fill
       // and the veil beside it — three slabs, none empty. Texture is the
