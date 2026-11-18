@@ -33,6 +33,8 @@ export interface LaneChat {
   /** Its badge (lane-rules, J 2026-11-10): one code word and an emoji; what a private screen shows in place of its name. */
   code?: string;
   emoji?: string;
+  /** ☀️ SUNMERGE: its branch is finished and waits to merge (the feed's state `merge`); drawn as done. */
+  toMerge?: boolean;
   /** Piece Q: every question about it is answered, so it no longer waits on J (drawn working until the coordinator says otherwise). */
   answered?: boolean;
   /** Its name as written, kept for matching a question's `about` while the drawn name is its badge. */
@@ -90,7 +92,7 @@ export interface RoundOption { key: string; label: string; picture: string; crop
 export interface PictureRound { id: string; lane: string; title: string; options: RoundOption[]; pick: string; chosen: string; crop?: Crop; drawing?: string }
 /** `decisions` is how many questions wait on J; `questions` are those questions, answered ones included. */
 /** BAM mark 40: one line of the merges list (`merges[]` in lanes.json): its number, title and state ("ready", "sent", "live", …). */
-export interface MergeLine { n: number; title: string; state: string; at: string; note: string }
+export interface MergeLine { n: number; title: string; state: string; at: string; note: string; lane?: string }
 export interface LanesFeed { coordinators: LaneCoordinator[]; decisions: number; questions: Decision[]; checks?: Check[]; rounds?: PictureRound[]; merges?: MergeLine[] }
 export interface LaneBeat { session: string; name: string; at: number }
 
@@ -112,9 +114,11 @@ export function readFeed(raw: unknown): LanesFeed | null {
     if (!c || typeof c.id !== "string" || !Array.isArray(c.chats)) continue;
     const chats: LaneChat[] = [];
     for (const x of c.chats as Record<string, unknown>[]) {
-      if (!x || typeof x.id !== "string" || !STATES.has(x.state as string)) continue;
+      /* ☀️ SUNMERGE: a chat in state `merge` has finished and waits to merge: read as done, marked to merge. */
+      const toMerge = x?.state === "merge";
+      if (!x || typeof x.id !== "string" || (!STATES.has(x.state as string) && !toMerge)) continue;
       const history = readHistory(x.history), sentAt = typeof x.sentAt === "number" ? x.sentAt : null;
-      chats.push({ id: x.id, name: words(x.name) || x.id, lane: words(x.lane), state: x.state as ChatState, sentAt, lastSeen: words(x.lastSeen), history, messages: readHistory(x.messages).slice(-5), begun: begunOf(history, sentAt, words(x.lastSeen)), helper: x.helper === true, code: words(x.code), emoji: words(x.emoji), note: words(x.note), last: words(x.last),
+      chats.push({ id: x.id, name: words(x.name) || x.id, lane: words(x.lane), state: toMerge ? "done" : (x.state as ChatState), ...(toMerge ? { toMerge } : {}), sentAt, lastSeen: words(x.lastSeen), history, messages: readHistory(x.messages).slice(-5), begun: begunOf(history, sentAt, words(x.lastSeen)), helper: x.helper === true, code: words(x.code), emoji: words(x.emoji), note: words(x.note), last: words(x.last),
         kind: words(x.kind), runBy: words(x.runBy), ...(typeof x.turns === "number" ? { turns: x.turns } : {}), model: words(x.model), effort: words(x.effort), area: words(x.area), ...(words(x.colour) ? { colour: words(x.colour) } : {}), ...numbers(x), ...(Array.isArray(x.messages) || Array.isArray(x.log) ? { whole: { messages: x.messages, log: x.log } } : {}), hidden: x.hidden === true, archived: x.archived === true, report: words(x.report), ...(x.naming && typeof x.naming === "object" ? { naming: x.naming } : {}) });
     }
     coordinators.push({ id: c.id, name: words(c.name) || c.id, chats, retired: c.retired === true || (chats.length > 0 && chats.every((x) => x.state === "done")), note: words(c.note) });
@@ -130,7 +134,7 @@ export function readFeed(raw: unknown): LanesFeed | null {
 /** The feed's `merges[]`, newest first; a line without a number is left out. */
 export function readMerges(raw: unknown): MergeLine[] {
   if (!Array.isArray(raw)) return [];
-  return (raw as Record<string, unknown>[]).flatMap((m) => (m && typeof m.n === "number" ? [{ n: m.n, title: words(m.title), state: words(m.state), at: words(m.at), note: words(m.note) }] : [])).sort((a, b) => b.n - a.n);
+  return (raw as Record<string, unknown>[]).flatMap((m) => (m && typeof m.n === "number" ? [{ n: m.n, title: words(m.title), state: words(m.state), at: words(m.at), note: words(m.note), ...(words(m.lane) ? { lane: words(m.lane) } : {}) }] : [])).sort((a, b) => b.n - a.n);
 }
 /** The feed's `checks[]` as written; a row without an id or words is left out. */
 export function readChecks(raw: unknown): Check[] {
