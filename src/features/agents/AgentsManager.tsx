@@ -39,6 +39,7 @@ import { openMarkup, useMarkup } from "@/features/markup/store";
 import { HELPER_ORIGIN } from "./context";
 import { ANSWER_URL, ASK_URL, PageFrame } from "./Decisions";
 import { LanesBoard } from "./LanesBoard";
+import { SwapButton } from "./RoundSwap";
 import { Workspace } from "@/features/studio/Workspace";
 import { managerShown, readLanes, setPrivate, useLive, usePrivate } from "./feed";
 import { badgeOf, scrub } from "./privacy";
@@ -657,6 +658,7 @@ function Slides({ slides, at, base, onStep, onBack, onChoose, onDelete, back = "
         <button type="button" data-manager-slides-back="" style={small} onClick={onBack}>{back}</button>
         {/* 🪐 SKY round 2, item 9: one press grows the stage over nearly the whole nebula, the coordinator too; the same press shrinks it. */}
         {expand ? <button type="button" data-manager-slides-expand={expand.on ? "on" : "off"} aria-pressed={expand.on} style={small} title={expand.on ? "Back to the board's place" : "Over the whole nebula"} onClick={expand.toggle}>{expand.on ? "⤡ Smaller" : "⤢ Expand"}</button> : null}
+        <SwapButton slide={s} base={base} onChoose={onChoose} style={small} />
         <h3 data-manager-slide={s.id} className="m-0 min-w-0 flex-1 font-bold" style={{ fontSize: 17, color: "#fff" }}>{s.title}</h3>
         <DeleteButton id={s.id} what={s.kind === "round" ? "picture round" : "question"} onDelete={onDelete} />
         <span data-manager-slide-count="" style={{ fontSize: 12, color: SOFT }}>{s.who} · picture round {at + 1} of {slides.length}</span>
@@ -914,12 +916,15 @@ export function AgentsManager({ docked, look = "pour" }: { docked?: string; look
   const [stageWide, setStageWide] = React.useState(false);
   /* Line 10: what each coordinator made, a page of its own in place of the Age foot. */
   const [products, setProducts] = React.useState(false);
-  /* 🧰 MBAR: Mark up's tool row lives above the message box, so marking shows Messages (not kept: J's view comes back on the next visit). */
+  /* 🧰 MBAR: Mark up's tool row lives above the message box, so a panel Mark up opened itself shows Messages (not kept:
+     J's view comes back on the next visit). ✍️ WORDS (J, 18 Nov 2026: "the terminal which changes up while in markup mode
+     which is an issue"): a panel J had open already stays as it is, so whatever state it is in can be marked; with no
+     message box on screen the tool row floats under the top bar. */
   const marking = useMarkup((s) => s.on);
-  React.useEffect(() => { if (marking && isDocked) { setTermOpen(true); setProducts(false); } }, [marking, isDocked]);
+  React.useEffect(() => { if (marking && isDocked && useMarkup.getState().openedDock) { setTermOpen(true); setProducts(false); } }, [marking, isDocked]);
   React.useEffect(() => {
     if (!termOpen || !isDocked) return;
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape" && !useMarkup.getState().on) setTermOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented && !useMarkup.getState().on) setTermOpen(false); /* ✍️ WORDS: not the Esc that left Mark up */ };
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
   }, [termOpen, isDocked]);

@@ -52,25 +52,76 @@ const LINE = "rgba(255,255,255,.22)";
  * (`MessageVoid`), when that box is on screen and nothing covers it. `hole` is the box's whole form: the layer is cut
  * away there, so the row's buttons and the message box take presses while everything else stays frozen.
  */
-type Home = { slot: HTMLElement; hole: Box; tint: string };
+type Home = { slot: HTMLElement; hole: Box; holes: Box[]; tint: string; folded: boolean; typing: boolean };
+/**
+ * ✍️ WORDS (J, 18 Nov 2026, 7:47 pm: "put the mark up settings on the bottom of the add button in as little buttons
+ * and words as you can ... since it is closed I want it to keep the most recently used tools"): the tool row lives in
+ * the board's Add bar (the shelf, `[data-markup-dock]` at its foot), so no panel, terminal or chat can hide it. The
+ * coordinator's message box keeps only the note: the layer is cut away over the dock and over the box's typing row
+ * and Send row; the lines, chips and status line round them take marks like the rest of the screen.
+ */
+const PRESSED = ["[data-void-type]", "[data-void-keys]"];
+const rectOf = (e: Element): Box | null => { const r = e.getBoundingClientRect(); return r.width < 1 || r.height < 1 ? null : { x: Math.floor(r.left), y: Math.floor(r.top), w: Math.ceil(r.width), h: Math.ceil(r.height) }; };
+const onScreen = (r: DOMRect) => r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.left < window.innerWidth && r.top < window.innerHeight;
+/** Nothing but the layer over an element at its middle (or at `at`, the typing box, which stays in view). */
+const uncovered = (el: Element, at?: Element | null) => {
+  const r = (at ?? el).getBoundingClientRect();
+  if (!onScreen(r)) return false;
+  const top = document.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2).find((e) => !e.closest("[data-markup-layer]"));
+  return !!top && el.contains(top);
+};
 function findHome(): Home | null {
-  for (const slot of document.querySelectorAll<HTMLElement>("[data-markup-slot]")) {
-    const form = slot.closest<HTMLElement>("[data-void-input]") ?? slot;
-    const r = form.getBoundingClientRect();
-    if (r.width < 120 || r.height < 20 || r.bottom <= 0 || r.right <= 0 || r.left >= window.innerWidth || r.top >= window.innerHeight) continue;
-    const top = document.elementsFromPoint(r.left + r.width / 2, r.bottom - 8).find((e) => !e.closest(LAYER));
-    if (!top || !form.contains(top)) continue;
-    return { slot, hole: { x: Math.floor(r.left), y: Math.floor(r.top), w: Math.ceil(r.width), h: Math.ceil(r.height) }, tint: getComputedStyle(slot).getPropertyValue("--mk-inner").trim() || SOFT };
+  const dock = [...document.querySelectorAll<HTMLElement>("[data-markup-dock]")].find((d) => uncovered(d));
+  if (!dock) return null;
+  const hole = rectOf(dock)!;
+  const holes = [hole];
+  /* Folded, "⋯" pops the list up above the strip: it takes presses too. */
+  const pop = dock.querySelector("[data-markup-list]");
+  const popBox = pop && dock.dataset.markupDock === "folded" ? rectOf(pop) : null;
+  if (popBox) holes.push(popBox);
+  let typing = false;
+  for (const form of document.querySelectorAll<HTMLElement>("[data-void-input]")) {
+    const type = form.querySelector("[data-void-text-input]");
+    if (!type || !uncovered(form, type)) continue;
+    typing = true;
+    for (const q of PRESSED) { const e = form.querySelector(q); const r = e ? rectOf(e) : null; if (r) holes.push(r); }
+    break;
   }
-  return null;
+  return { slot: dock, hole, holes, tint: SOFT, folded: dock.dataset.markupDock === "folded", typing };
 }
+/** The tools J used last, newest first, kept in this browser: the folded Add bar shows these. */
+const RECENT_KEY = "polio.markup.recent.v1";
+const ALL_TOOLS: Tool[] = ["auto", "arrow", "area", "move", "rename", "focus"];
+function readRecent(): Tool[] {
+  try { const v = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "null"); if (Array.isArray(v)) { const ok = v.filter((t): t is Tool => ALL_TOOLS.includes(t as Tool)); if (ok.length) return ok.slice(0, 4); } } catch { /* the default */ }
+  return ["auto", "area", "move", "arrow"];
+}
+function keepRecent(t: Tool): Tool[] {
+  const next = [t, ...readRecent().filter((x) => x !== t)].slice(0, 4);
+  try { localStorage.setItem(RECENT_KEY, JSON.stringify(next)); } catch { /* kept for this page only */ }
+  return next;
+}
+const TOOL_ICON: Record<Tool, string> = { auto: "✎", arrow: "→", area: "▭", move: "✥", rename: "Aa", focus: "⌖" };
+const TOOL_WORDS: Record<Tool, string> = { auto: "✎ Draw", arrow: "→", area: "▭ Area", move: "✥ Move", rename: "Aa Rename", focus: "⌖ Focus" };
+const TOOL_TITLE: Record<Tool, string> = {
+  auto: "Draw: a line over things, or a loop round them",
+  arrow: "Arrow: draw an arrow, its head names what it points at",
+  area: "Area: box a small area; Send's picture is the area only, and it lists only what is inside it",
+  move: "Move and swap: drag any part to where it should go; drop it right on another part to swap them",
+  rename: "Rename: click (or double-click with any tool) on words and type new ones; the page is not changed",
+  focus: "Focus: box the part of the screen you are working on; the rest goes dark, and pictures are of the box only",
+};
 /** ✍️ WORDS: a ✍️ Mark up button (the top bar's, or the Agents panel's) under the layer at a point. */
 export const MARKUP_BUTTONS = "[data-markup-button],[data-manager-markup]";
-function markupButtonAt(x: number, y: number): Element | null {
-  for (const el of document.elementsFromPoint(x, y)) { if (el.closest(LAYER)) continue; return el.closest(MARKUP_BUTTONS); }
-  return null;
-}
-const sameHome = (a: Home | null, b: Home | null) => a === b || (!!a && !!b && a.slot === b.slot && a.tint === b.tint && a.hole.x === b.hole.x && a.hole.y === b.hole.y && a.hole.w === b.hole.w && a.hole.h === b.hole.h);
+const underAt = (x: number, y: number): Element | null => document.elementsFromPoint(x, y).find((el) => !el.closest(LAYER)) ?? null;
+function markupButtonAt(x: number, y: number): Element | null { return underAt(x, y)?.closest(MARKUP_BUTTONS) ?? null; }
+/** ✍️ WORDS (J, 18 Nov 2026, 7:25 pm: "markup is unusable once I close the terminal"): the panel's "Terminal" line under the layer at a point. */
+const TERMINAL_LINE = "[data-terminal-line], [data-shelf-add], [data-shelf-fold]";
+/* ✍️ WORDS (J, 18 Nov 2026, 7:03 pm: "still cant draw over the coordinator panel"): boxes a pixel apart are the same
+   place, so a row that settles by a pixel never sets the home again and again (React's "Maximum update depth", which
+   dropped the whole layer mid-stroke). */
+const near = (a: Box, b: Box) => Math.abs(a.x - b.x) <= 1 && Math.abs(a.y - b.y) <= 1 && Math.abs(a.w - b.w) <= 1 && Math.abs(a.h - b.h) <= 1;
+const sameHome = (a: Home | null, b: Home | null) => a === b || (!!a && !!b && a.slot === b.slot && a.tint === b.tint && a.folded === b.folded && a.typing === b.typing && near(a.hole, b.hole) && a.holes.length === b.holes.length && a.holes.every((h, i) => near(h, b.holes[i]!)));
 
 /** A short name for what a stroke registered, for J to see at once. */
 export function strokeWords(s: Pick<StrokeEdit, "elements" | "near" | "shape">): string {
@@ -377,7 +428,11 @@ function Layer() {
   const [drawing, setDrawing] = React.useState<Pt[] | null>(null);
   /* The edit whose row J points at in the list: its chip on the board says what it is. */
   const [pointed, setPointed] = React.useState<number | null>(null);
-  const [tool, setTool] = React.useState<Tool>("auto");
+  const [tool, setToolNow] = React.useState<Tool>("auto");
+  const [recent, setRecent] = React.useState<Tool[]>(() => readRecent());
+  const setTool = (t: Tool) => { setToolNow(t); setRecent(keepRecent(t)); };
+  /* Folded Add bar: "⋯" shows every tool and the edit list without opening the shelf (the board keeps its size). */
+  const [more, setMore] = React.useState(false);
   const [note, setNote] = React.useState("");
   const [said, setSaid] = React.useState("");
   const [busy, setBusy] = React.useState(false);
@@ -434,8 +489,13 @@ function Layer() {
     const t = setInterval(look, 150);
     return () => clearInterval(t);
   }, [look]);
-  /* The hole follows the form at once as the row and the list grow in it (every commit), and as the panel is sized. */
-  React.useLayoutEffect(() => { look(); });
+  /* The hole follows the form as the row and the list grow in it (once a frame after any commit, never in a loop), and as the panel is sized. */
+  const lookSoon = React.useRef(0);
+  React.useLayoutEffect(() => {
+    if (lookSoon.current) return;
+    lookSoon.current = requestAnimationFrame(() => { lookSoon.current = 0; look(); });
+  });
+  React.useEffect(() => () => cancelAnimationFrame(lookSoon.current), []);
   const homeSlot = home?.slot ?? null;
   React.useEffect(() => {
     const form = homeSlot?.closest("[data-void-input]");
@@ -568,6 +628,9 @@ function Layer() {
     /* ✍️ WORDS (J, 18 Nov 2026: Mark up's buttons "are then inaccessible" while marking): a press on a ✍️ Mark up
        button under the layer leaves Mark up, as the button says. With ✥ Move it is a part like any other, to drag. */
     if (tool !== "move" && markupButtonAt(e.clientX, e.clientY)) { closeMarkup(); return; }
+    /* The Terminal line opens and shuts the terminal while marking; Mark up stays on and the pen keeps drawing. */
+    const line = tool !== "move" ? underAt(e.clientX, e.clientY)?.closest<HTMLElement>(TERMINAL_LINE) : null;
+    if (line) { line.click(); return; }
     setEditing(null);
     if (tool === "rename") { openRename(e.clientX, e.clientY); return; }
     if (tool === "focus") {
@@ -627,7 +690,7 @@ function Layer() {
   };
 
   /* 🧰 MBAR: above the message box, the words typed in the box are the note; floating, the row has its own. */
-  const wordsNow = () => (home ? useMarkup.getState().words : note).trim();
+  const wordsNow = () => (home?.typing ? useMarkup.getState().words : note).trim();
   const send = async () => {
     if (!edits.length || busy) return;
     setBusy(true); setSaid("Saving…");
@@ -681,14 +744,14 @@ function Layer() {
   const nOf = (id: number) => edits.findIndex((e) => e.id === id) + 1;
   /* 🧰 MBAR: the list and the row go into the slot above the message box; with no box on screen they float under the top bar. */
   const place = (ui: React.ReactNode) => home
-    ? createPortal(<div data-markup-ui="panel" style={{ display: "flex", flexDirection: "column", gap: 5, minWidth: 0 }}>{ui}</div>, home.slot)
+    ? createPortal(<div data-markup-ui="dock" style={{ position: "relative", display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>{ui}</div>, home.slot)
     : <div data-markup-ui="floating" className="absolute left-1/2 flex -translate-x-1/2 flex-col items-center gap-1.5" style={{ top: "calc(var(--topbar-h, 48px) + 44px)", maxWidth: "calc(100% - 16px)", cursor: "default" }}>{ui}</div>;
   const strokesNow = edits.filter((e): e is StrokeEdit => e.kind === "stroke");
   const shown = rowDrag ? reorder(edits, rowDrag.from, rowDrag.to) : edits;
 
   return (
-    <div ref={layer} data-markup-layer="" className="fixed inset-0" data-markup-hole={home ? `${home.hole.x},${home.hole.y},${home.hole.w},${home.hole.h}` : undefined}
-      style={{ zIndex: 90, cursor: tool === "move" ? "grab" : "crosshair", touchAction: "none", clipPath: home ? `path(evenodd, "M0 0H${view.w}V${view.h}H0Z M${home.hole.x} ${home.hole.y}h${home.hole.w}v${home.hole.h}h${-home.hole.w}Z")` : undefined }} onKeyDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
+    <div ref={layer} data-markup-layer="" className="fixed inset-0" data-markup-hole={home ? `${home.hole.x},${home.hole.y},${home.hole.w},${home.hole.h}` : undefined} data-markup-holes={home ? home.holes.length : undefined}
+      style={{ zIndex: 90, cursor: tool === "move" ? "grab" : "crosshair", touchAction: "none", clipPath: home ? `path(evenodd, "M0 0H${view.w}V${view.h}H0Z${home.holes.map((h) => ` M${h.x} ${h.y}h${h.w}v${h.h}h${-h.w}Z`).join("")}")` : undefined }} onKeyDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
       <svg data-markup-ink={strokesNow.length} className="absolute inset-0 h-full w-full" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
         onDoubleClick={(e) => { if (tool === "auto" || tool === "arrow" || tool === "move") openRename(e.clientX, e.clientY); }}
         style={{ background: "rgba(255,255,255,.015)", outline: `3px solid ${home?.tint ?? SOFT}`, outlineOffset: -3 }}>
@@ -767,8 +830,8 @@ function Layer() {
       })}
       {/* 🧰 MBAR: the edit list and, under it, the tool row: above the coordinator's message box (floating under the top bar only when that box is not on screen). */}
       {place(<>
-        {edits.length ? (
-          <div ref={list} data-markup-list={edits.length} className="flex flex-col gap-0.5 overflow-y-auto rounded-lg" style={{ maxHeight: home ? 132 : 220, maxWidth: "100%", background: "rgba(10,6,18,.94)", border: `1px solid ${LINE}`, padding: "4px 6px", color: "#fff", fontFamily: "ui-monospace, monospace", fontSize: 11.5, scrollbarWidth: "thin" }}>
+        {edits.length && (!home?.folded || more) ? (
+          <div ref={list} data-markup-list={edits.length} className="flex flex-col gap-0.5 overflow-y-auto rounded-lg" style={{ ...(home?.folded ? { position: "absolute", right: 0, bottom: "calc(100% + 6px)", width: 460, zIndex: 1 } : {}), maxHeight: home?.folded ? 220 : home ? 74 : 220, maxWidth: "100%", background: "rgba(10,6,18,.94)", border: `1px solid ${LINE}`, padding: "4px 6px", color: "#fff", fontFamily: "ui-monospace, monospace", fontSize: 11.5, scrollbarWidth: "thin" }}>
             {shown.map((e) => {
               const n = shown.indexOf(e) + 1, earlier = shown.slice(0, n - 1);
               const chips = [...earlier.slice(-4), ...earlier.slice(0, -4).filter((x) => e.after.includes(x.id))].sort((a, b) => shown.indexOf(a) - shown.indexOf(b));
@@ -803,13 +866,9 @@ function Layer() {
           </div>
         ) : null}
         {/* The row: the tools, Send, Snapshot, Done. Above the message box the words typed in the box are its note. */}
-        <div data-markup-bar={home ? "panel" : "floating"} role="toolbar" aria-label="Mark up tools" className="flex items-center rounded-lg" style={{ gap: 2, maxWidth: "100%", color: "#f6f1ff", fontFamily: "ui-monospace, monospace", flexWrap: "wrap", ...(home ? {} : { background: "rgba(10,6,18,.94)", border: `1px solid ${LINE}`, padding: "5px 7px" }) }}>
-          {toolBtn("auto", home ? "✎" : "✎ Draw", "Draw: a line over things, or a loop round them")}
-          {toolBtn("arrow", "→", "Arrow: draw an arrow, its head names what it points at")}
-          {toolBtn("area", "▭ Area", "Box a small area: Send's picture is the area only, and it lists only what is inside it")}
-          {toolBtn("move", "✥ Move", "Move and swap: drag any part to where it should go; drop it right on another part to swap them")}
-          {toolBtn("rename", home ? "Aa" : "Aa Rename", "Rename: click (or double-click with any tool) on words and type new ones: the page is not changed, the edit says Change 'X' to 'Y'")}
-          {toolBtn("focus", "⌖ Focus", "Box the part of the screen you are working on: the rest goes dark, and pictures are of the box only")}
+        <div data-markup-bar={home ? "dock" : "floating"} data-markup-folded={home?.folded ? "" : undefined} role="toolbar" aria-label="Mark up tools" className="flex items-center rounded-lg" style={{ gap: 2, maxWidth: "100%", color: "#f6f1ff", fontFamily: "ui-monospace, monospace", flexWrap: home?.folded ? "nowrap" : "wrap", ...(home ? {} : { background: "rgba(10,6,18,.94)", border: `1px solid ${LINE}`, padding: "5px 7px" }) }}>
+          {/* ✍️ WORDS: in the Add bar, icons only (names on hover); folded, only the tools used last. */}
+          {(home?.folded && !more ? ALL_TOOLS.filter((t) => recent.includes(t) || t === tool) : ALL_TOOLS).map((t) => <React.Fragment key={t}>{toolBtn(t, home ? TOOL_ICON[t] : TOOL_WORDS[t], TOOL_TITLE[t])}</React.Fragment>)}
           {focus ? (
             <>
               <button type="button" data-markup-zoom="" aria-pressed={zoom} style={{ ...btn, ...(zoom ? lit : {}) }} title="Zoom the focus box to fill the view" onClick={() => setZoom(!zoom)}>Zoom</button>
@@ -817,12 +876,13 @@ function Layer() {
             </>
           ) : null}
           <button type="button" data-markup-undo="" disabled={!edits.length} style={{ ...btn, opacity: edits.length ? 1 : 0.45 }} title="Undo: take the last edit back" aria-label="Undo" onClick={() => { const last = Math.max(...edits.map((e) => e.id)); if (Number.isFinite(last)) remove(last); }}>↶</button>
-          {home ? null : <input data-markup-note="" value={note} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => e.stopPropagation()} placeholder="What is wrong (optional)"
+          {home?.typing || home?.folded ? null : <input data-markup-note="" value={note} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => e.stopPropagation()} placeholder="What is wrong (optional)"
             style={{ width: 200, height: 22, background: "#000", color: "#fff", border: `1px solid ${LINE}`, borderRadius: 6, padding: "0 7px", fontSize: 11 }} />}
-          <button type="button" data-markup-send={edits.length} data-markup-again={failed ? "" : undefined} disabled={!edits.length || busy} title={home ? "Send every edit to the coordinator, with the words in the box below" : "Send every edit to the coordinator"} style={{ ...btn, marginLeft: home ? "auto" : undefined, color: "#04121c", background: edits.length ? "#fff" : "rgba(255,255,255,.4)" }} onClick={() => void send()}>{failed ? "Send again" : "Send"}{edits.length ? ` · ${edits.length}` : ""}</button>
-          <button type="button" data-markup-snapshot="" disabled={busy} style={btn} title="Save the whole view and every element on it, for the coordinator to publish for your comments" aria-label="Snapshot" onClick={() => void snapshot()}>📸</button>
+          <button type="button" data-markup-send={edits.length} data-markup-again={failed ? "" : undefined} disabled={!edits.length || busy} title={home?.typing ? "Send every edit to the coordinator, with the words in its message box" : "Send every edit to the coordinator"} style={{ ...btn, marginLeft: home ? "auto" : undefined, color: "#04121c", background: edits.length ? "#fff" : "rgba(255,255,255,.4)" }} onClick={() => void send()}>{failed ? "Send again" : "Send"}{edits.length ? ` · ${edits.length}` : ""}</button>
+          {home?.folded ? <button type="button" data-markup-more="" aria-pressed={more} style={{ ...btn, ...(more ? lit : {}) }} title={more ? "Fewer: only the tools you used last" : "Every tool, and the list of edits"} aria-label="More tools" onClick={() => setMore((m) => !m)}>⋯</button> : null}
+          {home?.folded && !more ? null : <button type="button" data-markup-snapshot="" disabled={busy} style={btn} title="Save the whole view and every element on it, for the coordinator to publish for your comments" aria-label="Snapshot" onClick={() => void snapshot()}>📸</button>}
           <button type="button" data-markup-close="" style={btn} title="Leave mark-up (Esc)" onClick={closeMarkup}>Done</button>
-          {said ? <span data-markup-said="" role="status" style={{ fontSize: 10.5, color: SOFT, flexBasis: "100%" }}>{said}</span> : null}
+          {said ? <span data-markup-said="" role="status" title={said} style={{ fontSize: 10.5, color: SOFT, ...(home?.folded ? { maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } : { flexBasis: "100%" }) }}>{said}</span> : null}
         </div>
       </>)}
     </div>
