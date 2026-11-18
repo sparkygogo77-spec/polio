@@ -52,25 +52,43 @@ const LINE = "rgba(255,255,255,.22)";
  * (`MessageVoid`), when that box is on screen and nothing covers it. `hole` is the box's whole form: the layer is cut
  * away there, so the row's buttons and the message box take presses while everything else stays frozen.
  */
-type Home = { slot: HTMLElement; hole: Box; tint: string };
+type Home = { slot: HTMLElement; hole: Box; holes: Box[]; tint: string };
+/**
+ * ✍️ WORDS (J, 18 Nov 2026: "I SHOULD BE ABLE TO MARK UP ALL STATES OF THE TERMINAL TOO"): the layer is cut away only
+ * where J must press or type: the tool row (the slot), the typing box and its Send row. The lines, the chips and the
+ * status line round them take marks like the rest of the screen. `hole` stays the form's box, for the checks.
+ */
+const PRESSED = ["[data-void-type]", "[data-void-keys]"];
+const rectOf = (e: Element): Box | null => { const r = e.getBoundingClientRect(); return r.width < 1 || r.height < 1 ? null : { x: Math.floor(r.left), y: Math.floor(r.top), w: Math.ceil(r.width), h: Math.ceil(r.height) }; };
 function findHome(): Home | null {
   for (const slot of document.querySelectorAll<HTMLElement>("[data-markup-slot]")) {
     const form = slot.closest<HTMLElement>("[data-void-input]") ?? slot;
     const r = form.getBoundingClientRect();
     if (r.width < 120 || r.height < 20 || r.bottom <= 0 || r.right <= 0 || r.left >= window.innerWidth || r.top >= window.innerHeight) continue;
-    const top = document.elementsFromPoint(r.left + r.width / 2, r.bottom - 8).find((e) => !e.closest(LAYER));
+    /* ✍️ WORDS: looked for at the typing box, which stays in view: the form's foot can fall below the panel once the
+       row and a long list sit in it, and judging by the foot made the row leave and come back every frame. */
+    const type = form.querySelector("[data-void-text-input]")?.getBoundingClientRect();
+    const [px, py] = type && type.height > 0 ? [type.left + type.width / 2, type.top + type.height / 2] : [r.left + r.width / 2, r.bottom - 8];
+    const top = document.elementsFromPoint(px, py).find((e) => !e.closest(LAYER));
     if (!top || !form.contains(top)) continue;
-    return { slot, hole: { x: Math.floor(r.left), y: Math.floor(r.top), w: Math.ceil(r.width), h: Math.ceil(r.height) }, tint: getComputedStyle(slot).getPropertyValue("--mk-inner").trim() || SOFT };
+    const hole = { x: Math.floor(r.left), y: Math.floor(r.top), w: Math.ceil(r.width), h: Math.ceil(r.height) };
+    const parts = form === slot ? [slot] : [slot, ...PRESSED.map((q) => form.querySelector(q))];
+    const holes = parts.filter((e): e is Element => !!e).map(rectOf).filter((b): b is Box => !!b);
+    return { slot, hole, holes: holes.length ? holes : [hole], tint: getComputedStyle(slot).getPropertyValue("--mk-inner").trim() || SOFT };
   }
   return null;
 }
 /** ✍️ WORDS: a ✍️ Mark up button (the top bar's, or the Agents panel's) under the layer at a point. */
 export const MARKUP_BUTTONS = "[data-markup-button],[data-manager-markup]";
-function markupButtonAt(x: number, y: number): Element | null {
-  for (const el of document.elementsFromPoint(x, y)) { if (el.closest(LAYER)) continue; return el.closest(MARKUP_BUTTONS); }
-  return null;
-}
-const sameHome = (a: Home | null, b: Home | null) => a === b || (!!a && !!b && a.slot === b.slot && a.tint === b.tint && a.hole.x === b.hole.x && a.hole.y === b.hole.y && a.hole.w === b.hole.w && a.hole.h === b.hole.h);
+const underAt = (x: number, y: number): Element | null => document.elementsFromPoint(x, y).find((el) => !el.closest(LAYER)) ?? null;
+function markupButtonAt(x: number, y: number): Element | null { return underAt(x, y)?.closest(MARKUP_BUTTONS) ?? null; }
+/** ✍️ WORDS (J, 18 Nov 2026, 7:25 pm: "markup is unusable once I close the terminal"): the panel's "Terminal" line under the layer at a point. */
+const TERMINAL_LINE = "[data-terminal-line]";
+/* ✍️ WORDS (J, 18 Nov 2026, 7:03 pm: "still cant draw over the coordinator panel"): boxes a pixel apart are the same
+   place, so a row that settles by a pixel never sets the home again and again (React's "Maximum update depth", which
+   dropped the whole layer mid-stroke). */
+const near = (a: Box, b: Box) => Math.abs(a.x - b.x) <= 1 && Math.abs(a.y - b.y) <= 1 && Math.abs(a.w - b.w) <= 1 && Math.abs(a.h - b.h) <= 1;
+const sameHome = (a: Home | null, b: Home | null) => a === b || (!!a && !!b && a.slot === b.slot && a.tint === b.tint && near(a.hole, b.hole) && a.holes.length === b.holes.length && a.holes.every((h, i) => near(h, b.holes[i]!)));
 
 /** A short name for what a stroke registered, for J to see at once. */
 export function strokeWords(s: Pick<StrokeEdit, "elements" | "near" | "shape">): string {
@@ -434,8 +452,13 @@ function Layer() {
     const t = setInterval(look, 150);
     return () => clearInterval(t);
   }, [look]);
-  /* The hole follows the form at once as the row and the list grow in it (every commit), and as the panel is sized. */
-  React.useLayoutEffect(() => { look(); });
+  /* The hole follows the form as the row and the list grow in it (once a frame after any commit, never in a loop), and as the panel is sized. */
+  const lookSoon = React.useRef(0);
+  React.useLayoutEffect(() => {
+    if (lookSoon.current) return;
+    lookSoon.current = requestAnimationFrame(() => { lookSoon.current = 0; look(); });
+  });
+  React.useEffect(() => () => cancelAnimationFrame(lookSoon.current), []);
   const homeSlot = home?.slot ?? null;
   React.useEffect(() => {
     const form = homeSlot?.closest("[data-void-input]");
@@ -568,6 +591,9 @@ function Layer() {
     /* ✍️ WORDS (J, 18 Nov 2026: Mark up's buttons "are then inaccessible" while marking): a press on a ✍️ Mark up
        button under the layer leaves Mark up, as the button says. With ✥ Move it is a part like any other, to drag. */
     if (tool !== "move" && markupButtonAt(e.clientX, e.clientY)) { closeMarkup(); return; }
+    /* The Terminal line opens and shuts the terminal while marking; Mark up stays on and the pen keeps drawing. */
+    const line = tool !== "move" ? underAt(e.clientX, e.clientY)?.closest<HTMLElement>(TERMINAL_LINE) : null;
+    if (line) { line.click(); return; }
     setEditing(null);
     if (tool === "rename") { openRename(e.clientX, e.clientY); return; }
     if (tool === "focus") {
@@ -687,8 +713,8 @@ function Layer() {
   const shown = rowDrag ? reorder(edits, rowDrag.from, rowDrag.to) : edits;
 
   return (
-    <div ref={layer} data-markup-layer="" className="fixed inset-0" data-markup-hole={home ? `${home.hole.x},${home.hole.y},${home.hole.w},${home.hole.h}` : undefined}
-      style={{ zIndex: 90, cursor: tool === "move" ? "grab" : "crosshair", touchAction: "none", clipPath: home ? `path(evenodd, "M0 0H${view.w}V${view.h}H0Z M${home.hole.x} ${home.hole.y}h${home.hole.w}v${home.hole.h}h${-home.hole.w}Z")` : undefined }} onKeyDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
+    <div ref={layer} data-markup-layer="" className="fixed inset-0" data-markup-hole={home ? `${home.hole.x},${home.hole.y},${home.hole.w},${home.hole.h}` : undefined} data-markup-holes={home ? home.holes.length : undefined}
+      style={{ zIndex: 90, cursor: tool === "move" ? "grab" : "crosshair", touchAction: "none", clipPath: home ? `path(evenodd, "M0 0H${view.w}V${view.h}H0Z${home.holes.map((h) => ` M${h.x} ${h.y}h${h.w}v${h.h}h${-h.w}Z`).join("")}")` : undefined }} onKeyDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
       <svg data-markup-ink={strokesNow.length} className="absolute inset-0 h-full w-full" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
         onDoubleClick={(e) => { if (tool === "auto" || tool === "arrow" || tool === "move") openRename(e.clientX, e.clientY); }}
         style={{ background: "rgba(255,255,255,.015)", outline: `3px solid ${home?.tint ?? SOFT}`, outlineOffset: -3 }}>
@@ -768,7 +794,7 @@ function Layer() {
       {/* 🧰 MBAR: the edit list and, under it, the tool row: above the coordinator's message box (floating under the top bar only when that box is not on screen). */}
       {place(<>
         {edits.length ? (
-          <div ref={list} data-markup-list={edits.length} className="flex flex-col gap-0.5 overflow-y-auto rounded-lg" style={{ maxHeight: home ? 132 : 220, maxWidth: "100%", background: "rgba(10,6,18,.94)", border: `1px solid ${LINE}`, padding: "4px 6px", color: "#fff", fontFamily: "ui-monospace, monospace", fontSize: 11.5, scrollbarWidth: "thin" }}>
+          <div ref={list} data-markup-list={edits.length} className="flex flex-col gap-0.5 overflow-y-auto rounded-lg" style={{ maxHeight: home ? 74 : 220, maxWidth: "100%", background: "rgba(10,6,18,.94)", border: `1px solid ${LINE}`, padding: "4px 6px", color: "#fff", fontFamily: "ui-monospace, monospace", fontSize: 11.5, scrollbarWidth: "thin" }}>
             {shown.map((e) => {
               const n = shown.indexOf(e) + 1, earlier = shown.slice(0, n - 1);
               const chips = [...earlier.slice(-4), ...earlier.slice(0, -4).filter((x) => e.after.includes(x.id))].sort((a, b) => shown.indexOf(a) - shown.indexOf(b));

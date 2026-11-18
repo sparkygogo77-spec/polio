@@ -89,7 +89,7 @@ export function overlapOf(a: Box, b: Box): Box | null {
  * The press the message box sends: J's words and the kept edits as one mark-up (format 3), each edit with the picture
  * made when it was drawn. `target` is the coordinator's chat id.
  */
-export function pressOf(edits: readonly Edit[], pics: Record<number, Pics>, words: string, target: string, view?: Record<string, unknown>, ask?: "new-chat") {
+export function pressOf(edits: readonly Edit[], pics: Record<number, Pics>, words: string, target: string, view?: Record<string, unknown>, ask?: "new-chat" | "new-coordinator") {
   const rows = pressEdits(edits).map((r, i) => ({ ...r, ...(pics[edits[i]!.id]?.picture ? { picture: pics[edits[i]!.id]!.picture } : {}) }));
   const missing = new Set<string>();
   for (const e of edits) { const p = pics[e.id]; if (!p) missing.add("an edit's picture was not made before it was sent"); for (const m of p?.missing ?? []) missing.add(m); }

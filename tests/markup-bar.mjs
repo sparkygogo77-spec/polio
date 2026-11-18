@@ -243,7 +243,7 @@ async function onBoard(browser, label, open) {
   check(`${label} 5: Done leaves and gives the site panel back; every part is where it was (the board fits the room again: within a pixel)`, closed.layer === 0 && closed.panel === 0 && closed.row === 0 && near(before, mid) && before.length > 50, `${JSON.stringify(closed)} ${diffOf(before, mid)}`);
   await page.locator("[data-markup-button]").click();
   await page.locator("[data-void-input] [data-markup-bar]").waitFor({ timeout: 15000 }).catch(() => {});
-  check(`${label} 5: the edits are kept through a close, as chips in the message box and rows in the list`, ((await edits(page)) ?? []).length === n && (await page.locator("[data-void-chips] [data-box-chip]").count()) === n && (await page.locator("[data-markup-row]").count()) === n);
+  check(`${label} 5: the edits are kept through a close, as chips in the message box and rows in the list`, ((await edits(page)) ?? []).length === n && Number(await page.locator("[data-void-chips]").getAttribute("data-void-chips")) === n && (await page.locator("[data-markup-row]").count()) === n);
 
   /* 4. The message box takes typing while marking; its words go with the row's one Send. */
   posts.length = 0;
@@ -264,6 +264,8 @@ async function onBoard(browser, label, open) {
   /* A panel J had open already stays open after Mark up, on the view it was. */
   await page.locator("[data-agents-button]").click();
   await page.locator("[data-agents-docked]").waitFor({ timeout: 15000 }).catch(() => {});
+  /* ✍️ WORDS (J, 18 Nov 2026): Mark up no longer opens a terminal J had shut, so J opens it, as he would to type. */
+  if (!(await page.locator("[data-void-input]").count())) { await page.locator("[data-terminal-line]").first().click().catch(() => {}); await page.locator("[data-void-input]").waitFor({ timeout: 15000 }).catch(() => {}); }
   const open0 = await settle(page);
   const form0 = await page.evaluate(() => Math.round(document.querySelector("[data-void-input]")?.getBoundingClientRect().height ?? 0));
   await page.locator("[data-manager-markup]").click();
