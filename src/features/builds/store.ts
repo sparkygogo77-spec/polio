@@ -403,24 +403,28 @@ export const useBuilds = create<Builds>()(
       open: async (id) => {
         await caughtUp();
         if (get().activeId === id) return;
-        /* Only a site goes onto the board: an Interface, files, a button or a model has a page of its own.
-           An Interface opens on its board of screens (`/interface/<id>`, its own root: a full load),
-           and the open site stays the open site. */
-        const kind = kindOf(get().projects.find((p) => p.id === id));
-        if (kind === "interface") {
-          await get().save();
-          if (typeof window !== "undefined") window.location.assign(interfacePath(id));
-          return;
-        }
-        if (kind !== "site") return;
+        /* A site and an Interface go onto the board (J, 18 Nov 2026: "can we put our interfaces into a
+           board yet??"); files, a button or a model has a page of its own. An Interface's document is
+           its screens as picture parts and their sections as named parts over them (`interface/toBoard.ts`):
+           made the first time it opens, from what J made on the old Interface page, then kept in its slot. */
+        const build = get().projects.find((p) => p.id === id);
+        const kind = kindOf(build);
+        if (kind !== "site" && kind !== "interface") return;
         await get().save();
-        const held = await read(slot(id));
+        let held = await read(slot(id));
+        if (kind === "interface" && !held) {
+          const { interfaceDoc } = await import("@/features/studio/interface/toBoard");
+          held = await interfaceDoc(id, build?.name ?? "Interface");
+          await write(slot(id), held);
+        }
         await write(LIVE, held);
         set({ activeId: id });
         // Every panel and the canvas come back on the new document without a
         // reload, and an empty site comes back empty.
         swapDoc(held);
         carryRepos();
+        /* Pressing an Interface's card takes you to it on the board (a site's card switches in place). */
+        if (kind === "interface" && typeof window !== "undefined" && !/^\/builder(\/|$)/.test(window.location.pathname)) window.location.assign("/builder");
       },
 
       rename: (id, name) =>

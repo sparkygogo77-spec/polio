@@ -18,8 +18,12 @@ import * as React from "react";
 import { Bakers } from "../Bakers";
 import { Canvas } from "../Canvas";
 import { rollOnto, startNewSite } from "../newSite";
-import { ImportStrip } from "../bring-in/ui";
-import { NewSiteOffer } from "../NewSiteOffer";
+import { ImportStrip as AnyImportStrip } from "../bring-in/ui";
+import { NewSiteOffer as AnyNewSiteOffer } from "../NewSiteOffer";
+import { siteOnly } from "../interface/onBoard";
+/* Bringing a site in is a site's offer, never an Interface's (J, 18 Nov 2026). */
+const NewSiteOffer = siteOnly(AnyNewSiteOffer);
+const ImportStrip = siteOnly(AnyImportStrip);
 import { placeBring, takeKeptBring } from "../bringRepo";
 import { Workspace } from "../Workspace";
 import { useBuilds } from "@/features/builds/store";
