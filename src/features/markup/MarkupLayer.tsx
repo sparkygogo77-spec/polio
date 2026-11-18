@@ -727,7 +727,7 @@ function Layer() {
               const chips = [...earlier.slice(-4), ...earlier.slice(0, -4).filter((x) => e.after.includes(x.id))].sort((a, b) => shown.indexOf(a) - shown.indexOf(b));
               const later = e.after.filter((a) => !earlier.some((x) => x.id === a));
               return (
-                <div key={e.id} data-markup-row={n} data-markup-row-id={e.id} className="flex items-center gap-1.5" onPointerEnter={() => setPointed(e.id)} onPointerLeave={() => setPointed((p) => (p === e.id ? null : p))} style={{ opacity: rowDrag && shown[rowDrag.to]?.id === e.id ? 0.55 : 1, minHeight: 22, flexWrap: "wrap" }}>
+                <div key={e.id} data-markup-row={n} data-markup-row-id={e.id} className="flex items-center gap-1.5" onPointerEnter={() => setPointed(e.id)} onPointerLeave={() => setPointed((p) => (p === e.id ? null : p))} style={{ opacity: rowDrag && shown[rowDrag.to]?.id === e.id ? 0.55 : 1, minHeight: 22, flexWrap: "wrap", flexShrink: 0 }}>
                   <span data-markup-grip={n} title="Drag to change the order" style={{ cursor: "grab", color: "#a9b6c8", userSelect: "none", padding: "0 2px" }} onPointerDown={(ev) => gripRow(ev, edits.indexOf(e))}>⠿</span>
                   <b style={{ color: chipColour(chipKind(e)), width: 18, textAlign: "right" }}>{n}</b>
                   <span data-markup-row-words="" style={{ flex: "0 1 auto", minWidth: 40, maxWidth: 300, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{rowWords(e)}</span>
