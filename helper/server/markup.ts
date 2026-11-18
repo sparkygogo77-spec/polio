@@ -20,7 +20,8 @@ export const MAX_MAP = 1500;
 /** 🧲 SHIFT: a mark-up of numbered edits (moves, swaps, strokes, areas; handovers/open/markup3-format.md). */
 export const MAX_EDITS = 40;
 /** 💭 BUBBLE: and a rename ("Change 'X' to 'Y'", the page unchanged). */
-export const EDIT_KINDS = ["move", "swap", "stroke", "area", "rename"] as const;
+/** 🔮 PLACE: and a place ("Put <feature> here, w×h": an unplaced feature's orb dropped and stretched; `group` is its id). */
+export const EDIT_KINDS = ["move", "swap", "stroke", "area", "rename", "place"] as const;
 export const RELATIONS = ["before", "after", "inside"] as const;
 /** A picture as base64, at most this long (about 1.5 MB of picture). */
 export const MAX_PICTURE = 2_000_000;
@@ -92,7 +93,7 @@ function editsRow(b: Record<string, unknown>, stamp: string, rel: string, files:
     const e = (r ?? {}) as Record<string, unknown>;
     const n = i + 1;
     const kind = (EDIT_KINDS as readonly string[]).includes(e.kind as string) ? (e.kind as string) : null;
-    if (!kind) return `edit ${n} is a move, swap, stroke, area or rename`;
+    if (!kind) return `edit ${n} is a move, swap, stroke, area, rename or place`;
     const row: Record<string, unknown> = { n, kind };
     const words = str(e.words, MAX_WORDS);
     if (words) row.words = words;
@@ -109,6 +110,7 @@ function editsRow(b: Record<string, unknown>, stamp: string, rel: string, files:
     }
     if (kind === "move" || kind === "swap") { const d = box(e.drop); if (d) row.drop = d; }
     if (kind === "swap" && (row.targets as unknown[]).length < 2) return `edit ${n} is a swap of two parts`;
+    if (kind === "place") { const g = str(e.group, 60); if (!g || !row.box) return `edit ${n} is a place with its feature's group and a box`; row.group = g; }
     if (kind === "rename") {
       const from = str(e.from, 2000), to = str(e.to, 2000);
       if (!from || !to) return `edit ${n} is a rename from some words to others`;
