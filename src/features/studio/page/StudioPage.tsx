@@ -64,6 +64,7 @@ import { Toolbar } from "./toolbar";
 import { SHEET, SideTabs, useSideWidth, SideEdge, SheetHandle } from "./side";
 import { AgentsLeftPanel } from "@/features/agents/AgentsLeft";
 import { useAgents } from "@/features/agents/store";
+import { PlaceOrbs } from "@/features/placeorbs/PlaceOrbs";
 
 export function StudioPage() {
   useStudioHydration();
@@ -638,6 +639,8 @@ export function StudioPage() {
       <FeatureOffers />
       <LightPlacer />
       <EmbedBox />
+      {/* 🔮 PLACE (J, 18 Nov): features asked for with no place, as orbs to drop where they go and stretch. */}
+      <PlaceOrbs />
       <BriefDialog open={briefOpen && !book} onOpenChange={setBriefOpen} />
     </div>
   );
