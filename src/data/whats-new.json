@@ -204,7 +204,17 @@
       "removed": []
     },
     {
-      "merge": 128,
+      "merge": 127,
+      "commit": "lane",
+      "at": "2026-11-18T15:40:00-08:00",
+      "added": [
+        { "words": "A Merge button at the top of the coordinator panel: purple when a chat waits, red while sent, yellow when live", "where": "[data-merge-button]" },
+        { "words": "The sun turns the same colour and merges on a press", "where": "[data-orrery-merge]" }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 129,
       "commit": "lane",
       "at": "2026-11-18T15:30:00-08:00",
       "added": [
