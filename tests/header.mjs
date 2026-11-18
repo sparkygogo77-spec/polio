@@ -213,10 +213,11 @@ const builds = await page.getByRole("button", { name: "Builds" }).first().boundi
 const mark = await page.locator("[data-site-mark]").boundingBox();
 const build = await page.locator("[data-site-build]").boundingBox();
 const pages = await page.locator("[data-page-strip]").boundingBox();
+/* J's Mark up (17 Nov 2026): the mark and Builds went up into the top bar's far left, in that order; the bar under it reads the build, then its pages (`tests/topbar-cycle.mjs`). */
 check(
-  "it reads Builds, the site's mark, its build, then its pages",
-  builds && mark && build && pages && builds.x < mark.x && mark.x < build.x && build.x < pages.x,
-  [builds?.x, mark?.x, build?.x, pages?.x].map((n) => Math.round(n ?? -1)).join(" < "),
+  "the top bar opens on the site's mark, then Builds; the bar reads its build, then its pages",
+  builds && mark && build && pages && mark.x < builds.x && mark.y < build.y && build.x < pages.x,
+  [mark?.x, builds?.x, build?.x, pages?.x].map((n) => Math.round(n ?? -1)).join(" < "),
 );
 check("the mark is the site's own initial", (await page.locator("[data-site-mark]").innerText()).trim() === "B");
 check("and the build is the site's name", (await page.locator("[data-site-build]").innerText()).trim() === "BLACKORB");

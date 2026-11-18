@@ -10,6 +10,8 @@ import { usePicture } from "../pictures";
 import { siteLogo } from "../siteMark";
 import { useHeldStudio, useStudio } from "../board/store";
 import { cn } from "@/core/lib/cn";
+import { AgentsKey } from "@/features/agents/AgentsLeft";
+import { CycleSwitch } from "@/features/builds/switcher/CycleSwitch";
 import { ctxProps } from "@/core/context-menu/ctx";
 import { play } from "@/core/audio/engine";
 import { Button } from "@/core/ui/button";
@@ -17,17 +19,27 @@ import { Tooltip } from "@/core/ui/tooltip";
 import { Popover } from "@/core/ui/popover";
 
 /**
- * Where you are, at the left of the bar: Builds, this site, its pages.
+ * Where you are.
  *
- * It used to open on a Design / Preview / Book switch, which named three
- * screens of the editor and never said *which site* you had open — and
- * "Design" was a button for the screen you were already on. The bar reads as
- * a place now: out to Builds, the site's own mark and name, then its pages.
- * Design is not a button because it is the ground state; Preview and Finish
- * are on the right, and pressing either again brings you back to it.
+ * The bar used to read Builds · the site's mark · its build · its pages. In
+ * his Mark up of 17 Nov 2026 J moved the mark, Builds and the Agents key up
+ * into the app's top bar, at the far left and in that order (`BuilderLead`,
+ * shown there through `slot: "lead"`), and asked, just under them, for a way
+ * to cycle back and forth between the builds this Builder opens. So the head
+ * of this bar is that cycle now, with the open build's name between its
+ * arrows (`builds/switcher`), and its pages after it.
  */
 export function SiteHead() {
-  const router = useRouter();
+  const brief = useHeldStudio((s) => s.brief);
+  const projects = useBuilds((s) => s.projects);
+  const activeId = useBuilds((s) => s.activeId);
+  const project = projects.find((p) => p.id === activeId) ?? null;
+  const name = brief.name.trim() || project?.name?.trim() || "This site";
+  return <CycleSwitch name={name} />;
+}
+
+/** The open site's mark: its own logo when it has one (`siteMark.ts`), else its first letter in its own accent. */
+export function SiteMark() {
   const brief = useHeldStudio((s) => s.brief);
   const format = useHeldStudio((s) => s.format);
   const look = useHeldStudio((s) => s.look);
@@ -39,56 +51,45 @@ export function SiteHead() {
   // letter in its own accent — the same thing the brief promises.
   const name = brief.name.trim() || project?.name?.trim() || "This site";
   const initial = [...name][0]?.toUpperCase() ?? "S";
-  // Its own logo when it has one (`siteMark.ts`), the letter when it has no
-  // pictures or this browser no longer holds the bytes.
   const nodes = useHeldStudio((s) => s.nodes);
   /* The icon the head names, when it names one: that is what the published site ships (`siteHead.ts`). */
   const headIcon = brief.head?.icons?.find((i) => i.rel === "icon" || i.rel === "shortcut icon")?.picture ?? brief.head?.icons?.[0]?.picture ?? null;
   const logo = React.useMemo(() => headIcon ?? siteLogo(nodes), [nodes, headIcon]);
   const { src: logoSrc } = usePicture(logo);
   return (
-    <>
+    <span
+      data-site-mark=""
+      aria-hidden
+      /* Not a control: the open site in one letter, or its logo. Out of the bar below md, where the room goes to the controls. */
+      className="hidden size-[18px] shrink-0 items-center justify-center rounded-[5px] text-small font-bold leading-none md:flex"
+      style={logo && logoSrc ? undefined : { background: palette.accent, color: palette.bg }}
+    >
+      {logo && logoSrc ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={logoSrc} alt="" data-picture-id={logo.id} className="size-full rounded-[5px] object-contain" />
+      ) : initial}
+    </span>
+  );
+}
+
+/**
+ * The top bar's far left on the Builder (J's Mark up, 17 Nov 2026): the
+ * site's mark, Builds, then the Agents key. Builds keeps its word: it is the
+ * only way out of the Builder, and a bare glyph there would be a guess.
+ */
+export function BuilderLead() {
+  const router = useRouter();
+  return (
+    <span data-builder-lead="" className="flex shrink-0 items-center gap-1 pl-1">
+      <SiteMark />
       <Tooltip content="Every site this browser is holding">
-        <Button variant="ghost" size="xs" onClick={() => { play("navigate"); router.push("/builds"); }}>
+        <Button variant="ghost" size="xs" data-builds-key="" onClick={() => { play("navigate"); router.push("/builds"); }}>
           <Layers />
           Builds
         </Button>
       </Tooltip>
-      <span className="mx-0.5 hidden h-4 w-px bg-border md:block" />
-      <span
-        data-site-mark=""
-        aria-hidden
-        /*
-         * Out of the bar below md, and it is the one thing here that is not
-         * a control. The ladder's own words: "The site's name beside it is
-         * not a control at all, it is what you have open." Its mark is the
-         * same sentence in one letter, and `Builds` is immediately left of
-         * it doing the wayfinding.
-         *
-         * It costs 18 plus a separator and two gaps — about 24 — and the
-         * first line was missing the three device keys by two pixels. This
-         * is what makes the bar two lines rather than three, and it is worth
-         * more than a decoration.
-         */
-        className="hidden size-[18px] shrink-0 items-center justify-center rounded-[5px] text-small font-bold leading-none md:flex"
-        style={logo && logoSrc ? undefined : { background: palette.accent, color: palette.bg }}
-      >
-        {logo && logoSrc ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={logoSrc} alt="" data-picture-id={logo.id} className="size-full rounded-[5px] object-contain" />
-        ) : initial}
-      </span>
-      {/*
-       * `pr-0.5`: sized to its words, the box ends where the last letter's
-       * advance does, and a bold R's leg reaches a third of a pixel past it
-       * in Arial and Helvetica — so the clip cut through the R with no
-       * ellipsis to say so ("SOLCINERATO"). Two pixels hold the ink; a name
-       * too long still ends in an ellipsis (tests/site-picture.mjs).
-       */}
-      <span data-site-build="" className="hidden max-w-[170px] truncate pr-0.5 text-large font-semibold text-fg sm:inline" title={name}>
-        {name}
-      </span>
-    </>
+      <AgentsKey />
+    </span>
   );
 }
 

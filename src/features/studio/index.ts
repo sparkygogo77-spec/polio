@@ -28,6 +28,8 @@ import dynamic from "next/dynamic";
 
 /* The route's page loads with its route: a static import here put every page of the Builder in every route's script (`tests/route-split.mjs`). */
 const StudioPage = dynamic<RouteProps>(() => import("./StudioPage").then((m) => m.StudioPage));
+/* The top bar's far left on the Builder: the site's mark, Builds, the Agents key (J's Mark up, 17 Nov 2026). Loaded with the Builder, not with every route. */
+const BuilderLead = dynamic(() => import("./page/head").then((m) => m.BuilderLead), { ssr: false });
 const PreviewPage = dynamic<RouteProps>(() => import("./live/PreviewPage").then((m) => m.PreviewPage));
 
 /** The Builder answers on /builder and keeps the old /studio addresses working. */
@@ -203,6 +205,7 @@ export const studio = defineFeature({
    * nothing stay everywhere.
    */
   topBarItems: [
+    { id: "studio.lead", order: 0, slot: "lead", component: BuilderLead, routes: ["/builder", "/studio"] },
     /* Work in flight goes on the near side of the bell, where the eye already
        looks to find out what is happening; the repository link is a control
        and stays over with the rest of them. */
