@@ -11,21 +11,33 @@
  *   Make variations      pick a site, and its Variations page;
  *   Blank site           a blank site, open in the Builder;
  *   Agents               the dock, open (`?start=agents`); "Set up agents"
- *                        until the dock has paired on this PC.
+ *                        until the dock has paired on this PC;
+ *   Interface            an empty build that is not a site (J, 17 Nov 2026):
+ *                        the screens of an app, to mark up. It sits on the
+ *                        Builds page; screens are added on it later.
+ *
+ * Under them, Files, Button and Model as "soon" chips: each makes an empty
+ * build of that kind and nothing more.
  *
  * No call is made to decide the agents entry's words: the record the dock
  * leaves (`agentsOnSite.ts`) says whether it has paired lately.
  */
 import * as React from "react";
-import { Bot, Camera, Dices, FilePlus2, LayoutGrid, Sparkles } from "lucide-react";
+import { AppWindow, Bot, Box, Camera, Dices, FilePlus2, FolderOpen, LayoutGrid, MousePointerClick, Sparkles } from "lucide-react";
 import { Popover } from "@/core/ui/popover";
 import { cn } from "@/core/lib/cn";
 import { useActions } from "@/core/actions";
-import { useBuilds } from "./store";
+import { isSite, useBuilds, type BuildKind } from "./store";
 import { pairedRecently } from "./agentsOnSite";
 import { startHref } from "./start";
 
-export const START_ENTRIES = ["capture", "idea", "concepts", "variations", "blank", "agents"] as const;
+export const START_ENTRIES = ["capture", "idea", "concepts", "variations", "blank", "agents", "interface"] as const;
+/** Kinds not built yet: a chip each, that makes an empty build of that kind. */
+const SOON: { kind: Exclude<BuildKind, "site" | "interface">; icon: React.ComponentType<{ className?: string }>; title: string }[] = [
+  { kind: "files", icon: FolderOpen, title: "Files" },
+  { kind: "button", icon: MousePointerClick, title: "Button" },
+  { kind: "model", icon: Box, title: "Model" },
+];
 export type StartEntry = (typeof START_ENTRIES)[number];
 
 function Entry({ id, icon: Icon, title, body, onClick, children }: { id: StartEntry; icon: React.ComponentType<{ className?: string }>; title: string; body: string; onClick?: () => void; children?: React.ReactNode }) {
@@ -57,7 +69,8 @@ function Entry({ id, icon: Icon, title, body, onClick, children }: { id: StartEn
 
 export function StartRow() {
   const ctx = useActions();
-  const projects = useBuilds((s) => s.projects);
+  /* Variations are of a site: an Interface or a model has none. */
+  const projects = useBuilds((s) => s.projects).filter(isSite);
   const activeId = useBuilds((s) => s.activeId);
   const [picking, setPicking] = React.useState(false);
   /* Read on the client after mount: the record is this browser's, and the server has none. */
@@ -69,6 +82,13 @@ export function StartRow() {
     return () => window.removeEventListener("builds:agents", read);
   }, []);
 
+  const [made, setMade] = React.useState<string | null>(null);
+  const makeKind = (kind: Exclude<BuildKind, "site">) => {
+    const id = useBuilds.getState().createKind(kind);
+    setMade(id);
+    /* The new card, in view: it lands first in the list. */
+    requestAnimationFrame(() => document.querySelector(`[data-build-id="${id}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }));
+  };
   const blank = (then: string) => { useBuilds.getState().create(); ctx.navigate(then); };
   const variationsOf = (id: string) => { setPicking(false); ctx.navigate(`/builder/variations?of=${encodeURIComponent(id)}`); };
   const entryCls = "tactile group flex h-full w-full items-start gap-3 rounded-xl border border-border bg-panel p-3.5 text-left transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:border-accent/55 hover:shadow-[0_18px_36px_-22px_var(--accent)] motion-reduce:transition-none motion-reduce:hover:translate-y-0";
@@ -76,7 +96,7 @@ export function StartRow() {
   return (
     <section aria-labelledby="builds-start" data-start-row="" className="mt-8">
       <h2 id="builds-start" className="flex items-center gap-2 text-small font-medium uppercase tracking-[0.12em] text-fg-faint">Start something</h2>
-      <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+      <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
         <Entry id="capture" icon={Camera} title="Import a site" body="Paste an address: it is captured and brought in, every part editable." onClick={() => ctx.navigate(startHref("capture"))} />
         <Entry id="idea" icon={Sparkles} title="Start from an idea" body="Say what the site is, and Claude drafts it in the house style." onClick={() => blank(startHref("idea"))} />
         <Entry id="concepts" icon={LayoutGrid} title="Concepts" body="Three concepts from one line, side by side, each a page you can edit; mix and promote one." onClick={() => ctx.navigate("/builder/concepts")} />
@@ -129,7 +149,26 @@ export function StartRow() {
           body={paired ? "Ask for a change and watch the agents work on the open site." : "The agents run through Polio Helper on this PC. Pair it once."}
           onClick={() => ctx.navigate(startHref("agents"))}
         />
+        <Entry id="interface" icon={AppWindow} title="Interface" body="Not a site: the screens of an app, its panels and parts, to mark up." onClick={() => makeKind("interface")} />
       </ul>
+      <div data-start-soon-row="" className="mt-2.5 flex flex-wrap items-center gap-2 text-small text-fg-faint">
+        <span>Also, soon:</span>
+        {SOON.map(({ kind, icon: Icon, title }) => (
+          <button
+            key={kind}
+            type="button"
+            data-start-soon={kind}
+            onClick={() => makeKind(kind)}
+            title={`An empty ${title} build. More for it comes later.`}
+            className="tactile inline-flex items-center gap-1.5 rounded-full border border-border bg-panel px-2.5 py-1 text-fg-muted hover:border-accent/55 hover:text-fg"
+          >
+            <Icon className="size-3.5" />
+            {title}
+            <span className="rounded-full bg-elevated px-1.5 text-[10px] uppercase tracking-wider text-fg-faint">soon</span>
+          </button>
+        ))}
+        {made ? <span data-start-made="" role="status" className="text-up">Made. It is first in the list below.</span> : null}
+      </div>
     </section>
   );
 }
