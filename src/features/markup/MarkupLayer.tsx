@@ -80,10 +80,10 @@ function findHome(): Home | null {
 }
 /** ✍️ WORDS: a ✍️ Mark up button (the top bar's, or the Agents panel's) under the layer at a point. */
 export const MARKUP_BUTTONS = "[data-markup-button],[data-manager-markup]";
-function markupButtonAt(x: number, y: number): Element | null {
-  for (const el of document.elementsFromPoint(x, y)) { if (el.closest(LAYER)) continue; return el.closest(MARKUP_BUTTONS); }
-  return null;
-}
+const underAt = (x: number, y: number): Element | null => document.elementsFromPoint(x, y).find((el) => !el.closest(LAYER)) ?? null;
+function markupButtonAt(x: number, y: number): Element | null { return underAt(x, y)?.closest(MARKUP_BUTTONS) ?? null; }
+/** ✍️ WORDS (J, 18 Nov 2026, 7:25 pm: "markup is unusable once I close the terminal"): the panel's "Terminal" line under the layer at a point. */
+const TERMINAL_LINE = "[data-terminal-line]";
 /* ✍️ WORDS (J, 18 Nov 2026, 7:03 pm: "still cant draw over the coordinator panel"): boxes a pixel apart are the same
    place, so a row that settles by a pixel never sets the home again and again (React's "Maximum update depth", which
    dropped the whole layer mid-stroke). */
@@ -591,6 +591,9 @@ function Layer() {
     /* ✍️ WORDS (J, 18 Nov 2026: Mark up's buttons "are then inaccessible" while marking): a press on a ✍️ Mark up
        button under the layer leaves Mark up, as the button says. With ✥ Move it is a part like any other, to drag. */
     if (tool !== "move" && markupButtonAt(e.clientX, e.clientY)) { closeMarkup(); return; }
+    /* The Terminal line opens and shuts the terminal while marking; Mark up stays on and the pen keeps drawing. */
+    const line = tool !== "move" ? underAt(e.clientX, e.clientY)?.closest<HTMLElement>(TERMINAL_LINE) : null;
+    if (line) { line.click(); return; }
     setEditing(null);
     if (tool === "rename") { openRename(e.clientX, e.clientY); return; }
     if (tool === "focus") {
@@ -791,7 +794,7 @@ function Layer() {
       {/* 🧰 MBAR: the edit list and, under it, the tool row: above the coordinator's message box (floating under the top bar only when that box is not on screen). */}
       {place(<>
         {edits.length ? (
-          <div ref={list} data-markup-list={edits.length} className="flex flex-col gap-0.5 overflow-y-auto rounded-lg" style={{ maxHeight: home ? 132 : 220, maxWidth: "100%", background: "rgba(10,6,18,.94)", border: `1px solid ${LINE}`, padding: "4px 6px", color: "#fff", fontFamily: "ui-monospace, monospace", fontSize: 11.5, scrollbarWidth: "thin" }}>
+          <div ref={list} data-markup-list={edits.length} className="flex flex-col gap-0.5 overflow-y-auto rounded-lg" style={{ maxHeight: home ? 74 : 220, maxWidth: "100%", background: "rgba(10,6,18,.94)", border: `1px solid ${LINE}`, padding: "4px 6px", color: "#fff", fontFamily: "ui-monospace, monospace", fontSize: 11.5, scrollbarWidth: "thin" }}>
             {shown.map((e) => {
               const n = shown.indexOf(e) + 1, earlier = shown.slice(0, n - 1);
               const chips = [...earlier.slice(-4), ...earlier.slice(0, -4).filter((x) => e.after.includes(x.id))].sort((a, b) => shown.indexOf(a) - shown.indexOf(b));

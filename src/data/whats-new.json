@@ -49,6 +49,30 @@
       "removed": [
         { "words": "The separate Interface page and its own tools", "where": "[data-iface-board]" }
       ]
+    },
+    {
+      "merge": 110,
+      "commit": "lane",
+      "at": "2026-11-17T19:30:00-08:00",
+      "added": [
+        {
+          "words": "Mark up draws anywhere on the coordinator panel, open or shut",
+          "where": "[data-agents-docked]"
+        },
+        {
+          "words": "Mark up leaves the panel as you had it; the Terminal line still opens and shuts it",
+          "where": "[data-terminal-line]"
+        },
+        {
+          "words": "With the new-coordinator box ticked, Send carries your marks there",
+          "where": "[data-void-new-coord]"
+        }
+      ],
+      "removed": [
+        {
+          "words": "Mark up dropping its pen mid-stroke over the panel"
+        }
+      ]
     }
   ]
 }

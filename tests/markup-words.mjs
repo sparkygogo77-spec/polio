@@ -76,7 +76,8 @@ const posts = [];
 const errors = [];
 const uid = (k) => `local_${String(k).padStart(8, "0")}-0000-4000-8000-000000000000`;
 const C14 = { id: uid(14), name: "Coordinator 14", kind: "coordinator", state: "work", lane: "coordinator-14", code: "INPUTS2", emoji: "🎛️", lastSeen: new Date().toISOString(), turns: 1, messages: [{ at: new Date().toISOString(), text: "Ready for your edits." }] };
-const FEED = { decisions: [], merges: [], checks: [], iterations: [], coordinators: [{ id: "c", name: "Coordinator", chats: [C14] }] };
+const LANE = { id: uid(21), name: "WORDS", lane: "words", code: "WORDS", emoji: "✍️", state: "work", kind: "lane", runBy: uid(14), lastSeen: new Date().toISOString(), turns: 1, messages: [{ at: new Date().toISOString(), text: "Working on Mark up." }] };
+const FEED = { decisions: [], merges: [], checks: [], iterations: [], coordinators: [{ id: "c", name: "Coordinator", chats: [C14, LANE] }] };
 async function standIn(ctx, origin) {
   await ctx.route(`${HELPER}/**`, (r) => {
     const u = new URL(r.request().url()), method = r.request().method();
@@ -242,12 +243,21 @@ if (BASE) {
     const e5 = chips ? await across(chips) : null;
     check("6: with chips waiting, the chip row takes a mark that names the chips", !!e5 && (e5.elements ?? []).some((x) => /data-box-chip|data-void-chips/.test(`${x.attr ?? ""} ${x.owner?.attr ?? ""}`)), `${chips ? "" : "no chips "}${names(e5)}`);
     const hit = await page.evaluate(() => {
-      const top = (sel) => { const e = document.querySelector(sel); if (!e) return false; const r = e.getBoundingClientRect(); const t = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!t && (t === e || e.contains(t)); };
+      const form = document.querySelector("[data-markup-slot]")?.closest("[data-void-input]") ?? document;
+      const top = (sel) => { const e = [...form.querySelectorAll(sel)].find((x) => x.getBoundingClientRect().width > 0); if (!e) return `none`; const r = e.getBoundingClientRect(); const t = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!t && (t === e || e.contains(t)) ? true : `${Math.round(r.x)},${Math.round(r.y)} under ${t?.tagName}[${t?.getAttributeNames().filter((n) => n.startsWith("data-"))[0] ?? ""}]`; };
       return { box: top("[data-void-text-input]"), send: top("[data-void-send='say']"), tool: top("[data-markup-tool='move']"), holes: Number(document.querySelector("[data-markup-layer]")?.getAttribute("data-markup-holes") ?? 0) };
     });
-    check("6: the typing box, its Send row and the tool row still take presses", hit.box && hit.send && hit.tool && hit.holes >= 3, JSON.stringify(hit));
+    check("6: the typing box, its Send row and the tool row still take presses", hit.box === true && hit.send === true && hit.tool === true && hit.holes >= 3, JSON.stringify(hit));
     const steady = await page.evaluate(async () => { const seen = new Set(); for (let i = 0; i < 20; i++) { seen.add(document.querySelector("[data-markup-bar]")?.getAttribute("data-markup-bar")); await new Promise((r) => setTimeout(r, 50)); } return [...seen]; });
     check("6: with a long list the tool row stays above the message box (it does not jump out and back)", steady.length === 1 && steady[0] === "panel", JSON.stringify(steady));
+    /* J, 7:25 pm: "markup is unusable once I close the terminal ... the pen goes away". Shut it from its line while marking. */
+    const tl = await inside("[data-terminal-line]");
+    if (tl) await page.mouse.click(tl.x + tl.w / 2, tl.y + tl.h / 2);
+    await page.waitForTimeout(900);
+    check("6: the Terminal line shuts the terminal while marking, and Mark up stays on", !!tl && (await view()) === "chats" && (await marking()), `${await view()} marking=${await marking()}`);
+    const chatPane = await page.evaluate(() => { const e = [...document.querySelectorAll("[data-manager-pane]")].find((x) => { const r = x.getBoundingClientRect(); return r.width > 40 && r.height > 20; }); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, id: e.getAttribute("data-manager-pane") }; });
+    const e7 = chatPane ? await across(chatPane) : null;
+    check("6: with the terminal shut, a line across a chat pane lands and names that pane", !!e7 && JSON.stringify(e7.elements ?? []).includes(chatPane.id) && (await marking()), `${chatPane ? "" : "no chat pane "}${names(e7)} marking=${await marking()}`);
     await markOff();
 
     /* The whole-screen manager. */
