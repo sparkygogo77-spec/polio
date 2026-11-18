@@ -172,7 +172,7 @@ export function MessageVoid({ coord, colour, priv, look = "pour", question = nul
   };
   /* ✍️ WORDS (J, 18 Nov 2026: "Shouldnt have to type to send to a new chat"): Send and New chat both carry the kept
      edits with or without typed words; New chat asks the coordinator for a new chat with all of it. */
-  const sendEdits = async (words: string, ask?: "new-chat") => {
+  const sendEdits = async (words: string, ask?: "new-chat" | "new-coordinator") => {
     if (!coord) return;
     setBusy(true); setSays("");
     const press = pressOf(kept, keptPics, words, coord.id, { w: window.innerWidth, h: window.innerHeight, page: window.location.pathname }, ask);
@@ -183,8 +183,9 @@ export function MessageVoid({ coord, colour, priv, look = "pour", question = nul
     const row: SaidLine = { at: new Date().toISOString(), kind: ask ?? "say", text: sentWords(kept, words), to: coord.id };
     const next = [...readSaid(), row].slice(-60);
     keepSaid(next); setSaid(next); setText(""); clearKept();
+    if (ask === "new-coordinator") setToNew(false);
     stuck.current = true;
-    setSays(SAY_WHEN);
+    setSays(ask === "new-coordinator" ? "Saved: the coordinator starts a new coordinator with every edit on its next turn." : SAY_WHEN);
   };
   /* 🪐 SKY (J, 18 Nov, 6:26 pm): New chat is a checkbox now: the next Send starts a new coordinator with the words as
      its brief (carrying this one's work), then the box unticks itself. */
@@ -204,7 +205,8 @@ export function MessageVoid({ coord, colour, priv, look = "pour", question = nul
   const send = async (kind: "say" | "note" | "new-chat" | "answer") => {
     const words = text.trim();
     if (kind === "say" && toNew && !kept.length) return sendNewCoordinator(words);
-    if (kind === "say" && kept.length && !busy && coord) return sendEdits(words);
+    /* ✍️ WORDS + 🪐 SKY: with the box ticked, the marks (and any words) go to a new coordinator, whole; no typing needed. */
+    if (kind === "say" && kept.length && !busy && coord) return sendEdits(words, toNew ? "new-coordinator" : undefined);
     if (kind === "new-chat" && kept.length && !busy && coord) return sendEdits(words, "new-chat");
     if (kind === "say" && many) return sendLines();
     if (busy || !words || !coord) return;
@@ -291,7 +293,7 @@ export function MessageVoid({ coord, colour, priv, look = "pour", question = nul
         <span data-void-keys="" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
           {coord && onModel ? <ModelPick now={modelOf(coord)} asked={asked} onModel={onModel} onSays={setSays} /> : null}
           {question ? key("answer", "Answer", true) : null}
-          {!question || kept.length ? key("say", toNew && !kept.length ? "Send to a new coordinator" : many ? `Send · ${ventureList.length} new chats` : `${kept.length && keptFailed ? "Send again" : "Send"} to ${coord?.code || "coordinator"}${kept.length ? ` · ${kept.length}` : ""}`, !question) : null}
+          {!question || kept.length ? key("say", toNew && kept.length ? `Send · ${kept.length} to a new coordinator` : toNew && !kept.length ? "Send to a new coordinator" : many ? `Send · ${ventureList.length} new chats` : `${kept.length && keptFailed ? "Send again" : "Send"} to ${coord?.code || "coordinator"}${kept.length ? ` · ${kept.length}` : ""}`, !question) : null}
           {key("note", "Note")}
           <label data-void-new-coord={toNew ? "on" : "off"} title="Tick it and your next Send starts a new coordinator with these words as its brief"
             style={{ display: "inline-flex", alignItems: "center", gap: 5, height: 26, padding: "0 9px", borderRadius: 7, fontSize: 11, fontWeight: 800, cursor: "pointer", color: toNew ? "#04121c" : INK, background: toNew ? "#ffd166" : "transparent", border: `1px solid ${toNew ? "#ffd166" : "rgba(255,255,255,.22)"}`, boxShadow: toNew ? "0 0 12px #ffd166aa" : "none", textShadow: toNew ? "none" : EDGE }}>

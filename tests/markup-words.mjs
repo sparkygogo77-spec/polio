@@ -6,8 +6,8 @@
  *   1. J's words are never cut: an edit's line and its note reach console-presses.json whole (the Helper kept 300 and
  *      1000 characters: "…around the cooradin"), and a typed message past 4000 characters is taken, not refused;
  *   2. the note box in Mark up's list has no length limit;
- *   3. New chat with marks and no typed words is pressable, and sends every mark (a mark-up press asking for a new
- *      chat), as Send does;
+ *   3. marks with no typed words send, and with 🪐 SKY's "Next send goes to a new coordinator" ticked they go to a new
+ *      coordinator, whole (a mark-up press with `ask`);
  *   4. what J reads back in the Agents panel is whole: his words, then every edit with its whole note, from the
  *      message box's Send and New chat and from Mark up's own Send;
  *   5. a press on a ✍️ Mark up button while marking reaches it: Mark up is left, as the button says;
@@ -55,7 +55,9 @@ if (HL) {
     const ask = HL.pressLanes(file, { kind: "markup", format: 3, target: "local_c", ask: "new-chat", edits: [{ n: 1, kind: "stroke", shape: "circle", points: pts, targets: [], after: [], words: "Circle round nothing named" }], missing: [] });
     check("3: a mark-up pressed with New chat keeps that it asks for a new chat", ask.ok === true && JSON.parse(readFileSync(file, "utf8")).at(-1)?.ask === "new-chat");
     const plain = HL.pressLanes(file, { kind: "markup", format: 3, target: "local_c", ask: "anything else", edits: [{ n: 1, kind: "stroke", shape: "circle", points: pts, targets: [], after: [], words: "x" }], missing: [] });
-    check("3: no other ask is kept", plain.ok === true && !("ask" in JSON.parse(readFileSync(file, "utf8")).at(-1)));
+    const coordAsk = HL.pressLanes(file, { kind: "markup", format: 3, target: "local_c", ask: "new-coordinator", edits: [{ n: 1, kind: "stroke", shape: "circle", points: pts, targets: [], after: [], words: "x" }], missing: [] });
+    check("3: a mark-up sent with the new-coordinator box ticked keeps that ask", coordAsk.ok === true && JSON.parse(readFileSync(file, "utf8")).at(-1)?.ask === "new-coordinator");
+    check("3: no other ask is kept", plain.ok === true && !("ask" in JSON.parse(readFileSync(file, "utf8")).at(-2)));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 if (K) {
@@ -117,6 +119,7 @@ if (BASE) {
     const page = await ctx.newPage();
     page.setDefaultTimeout(120_000);
     page.on("pageerror", (e) => errors.push(e.message));
+    const consoleErrs = []; page.on("console", (m) => { if (m.type() === "error") consoleErrs.push(m.text().slice(0, 400)); });
     await openBoard(page, BASE, "solface");
     await page.waitForTimeout(1500);
 
@@ -136,15 +139,17 @@ if (BASE) {
     await page.locator("[data-markup-close]").click();
     await page.waitForTimeout(300);
     if (!(await page.locator("[data-agents-docked]").count())) { await page.locator("[data-agents-button]").click(); await page.locator("[data-void-input]").waitFor({ timeout: 15000 }).catch(() => {}); }
-    const nc = page.locator("[data-void-send='new-chat']");
-    check("3: with marks waiting and no typed words, New chat can be pressed", (await page.locator("[data-void-text-input]").inputValue()) === "" && (await nc.isEnabled().catch(() => false)));
+    /* 🪐 SKY made New chat a box: "Next send goes to a new coordinator". Ticked, Send carries the marks there. */
+    await page.locator("[data-void-new-coord-box]").check().catch(() => {});
+    const nc = page.locator("[data-void-send='say']");
+    check("3: with marks waiting, the box ticked and no typed words, Send can be pressed and says where it goes", (await page.locator("[data-void-text-input]").inputValue()) === "" && (await nc.isEnabled().catch(() => false)) && /new coordinator/.test((await nc.textContent()) ?? ""), (await nc.textContent()) ?? "");
     posts.length = 0;
     await nc.click().catch(() => {});
     await page.waitForFunction(() => !document.querySelector("[data-void-chips]"), null, { timeout: 30000 }).catch(() => {});
     const asked = posts.filter((x) => x.path === "/lanes/press");
-    check("3: New chat sends one mark-up asking for a new chat, with the mark and its whole note", asked.length === 1 && asked[0].kind === "markup" && asked[0].ask === "new-chat" && asked[0].edits?.length === 1 && asked[0].edits[0].note === LONG, JSON.stringify(asked.map((a) => ({ kind: a.kind, ask: a.ask, n: a.edits?.length, text: a.text?.slice(0, 40) }))));
+    check("3: it sends one mark-up asking for a new coordinator, with the mark and its whole note, and the box unticks", asked.length === 1 && asked[0].kind === "markup" && asked[0].ask === "new-coordinator" && asked[0].edits?.length === 1 && asked[0].edits[0].note === LONG && (await page.locator("[data-void-new-coord='off']").count()) === 1, JSON.stringify(asked.map((a) => ({ kind: a.kind, ask: a.ask, n: a.edits?.length, text: a.text?.slice(0, 40) }))));
     const read1 = await saidLast(page);
-    check("4: the Agents panel shows the New chat send with the whole note", read1.includes(LONG), `${read1.length}: ${read1.slice(0, 60)}`);
+    check("4: the Agents panel shows that send with the whole note", read1.includes(LONG), `${read1.length}: ${read1.slice(0, 60)}`);
 
     /* 4. Mark up's own Send shows there too, whole. */
     await page.locator("[data-markup-button]").click();
@@ -174,12 +179,13 @@ if (BASE) {
       return es.length > n0 ? es.at(-1) : null;
     };
     const names = (e) => (e?.elements ?? []).map((x) => x.attr || x.nodeId || x.name || x.tag).join(" ; ");
+    const marking = async () => (await page.locator("[data-markup-layer]").count()) > 0;
+    const markOn = async (sel = "[data-markup-button]") => { if (!(await marking())) await page.locator(sel).first().click(); await page.locator("[data-markup-layer]").waitFor({ timeout: 10000 }).catch(() => {}); await page.waitForTimeout(600); };
+    const markOff = async () => { for (let i = 0; i < 3 && (await marking()); i++) { await page.keyboard.press("Escape"); await page.waitForTimeout(300); } };
     if (!(await page.locator("[data-agents-docked]").count())) { await page.locator("[data-agents-button]").click(); await page.locator("[data-agents-docked]").waitFor({ timeout: 15000 }).catch(() => {}); }
     if ((await view()) === "collapsed") { await page.locator("[data-docked-collapse]").first().click(); await page.waitForTimeout(400); }
     const extended = await view();
-    await page.locator("[data-markup-button]").click();
-    await page.locator("[data-markup-layer]").waitFor({ timeout: 10000 }).catch(() => {});
-    await page.waitForTimeout(600);
+    await markOn();
     check("6: with the panel open on its chats, Mark up leaves it there (the terminal does not change)", extended === "extended" && (await view()) === "extended", `${extended} → ${await view()}`);
     const docked = await inside("[data-agents-docked]");
     const e1 = docked ? await across({ ...docked, x: docked.x, w: docked.w }, 0.35) : null;
@@ -187,16 +193,33 @@ if (BASE) {
     const pane = await inside("[data-studio-pane]");
     const e2 = pane ? await across({ x: pane.x + 80, y: pane.y + 120, w: pane.w * 0.5, h: pane.h * 0.4 }) : null;
     check("6: a line over the page pane marks the page, not the terminal, and the terminal stays as it was", !!e2 && (e2.elements ?? []).some((x) => x.nodeId || x.attr === "data-studio-pane") && !(e2.elements ?? []).some((x) => x.box.x + x.box.w <= pane.x) && (await view()) === "extended", names(e2));
-    await page.locator("[data-markup-close]").click().catch(() => page.keyboard.press("Escape"));
-    await page.waitForTimeout(300);
+    await markOff();
 
     /* The messages (collapsed) view: scrolled up, a reply coming in, chips waiting. */
-    await page.locator("[data-docked-collapse]").first().click();
-    await page.waitForTimeout(400);
-    await page.locator("[data-markup-button]").click();
+    if ((await view()) !== "collapsed") { await page.locator("[data-docked-collapse]").first().click(); await page.waitForTimeout(400); }
+    await markOn();
     await page.locator("[data-void-input] [data-markup-bar]").waitFor({ timeout: 15000 }).catch(() => {});
-    await page.waitForTimeout(400);
-    check("6: with the panel on its messages, Mark up leaves it there", (await view()) === "collapsed");
+    check("6: with the panel on its messages, Mark up leaves it there", (await marking()) && (await view()) === "collapsed");
+    /* J, 7:03 pm: "still cant draw over the coordinator panel". Every point of the column takes ink, but the three rows J presses. */
+    const ink = await page.evaluate(() => {
+      const col = document.querySelector("[data-agents-docked]")?.getBoundingClientRect();
+      const pressed = [...document.querySelectorAll("[data-markup-slot], [data-void-type], [data-void-keys]")].map((e) => e.getBoundingClientRect());
+      if (!col) return { n: 0, miss: ["no column"] };
+      const miss = []; let n = 0;
+      for (let y = col.y + 6; y < col.bottom - 4; y += 24) for (let x = col.x + 6; x < col.right - 4; x += 40) {
+        if (pressed.some((r) => x >= r.left - 1 && x <= r.right + 1 && y >= r.top - 1 && y <= r.bottom + 1)) continue;
+        n++;
+        const t = document.elementFromPoint(x, y);
+        if (!t?.closest("[data-markup-layer]")) miss.push(`${Math.round(x)},${Math.round(y)} ${t?.tagName.toLowerCase()}${t?.getAttributeNames().filter((a) => a.startsWith("data-")).slice(0, 1).map((a) => `[${a}]`).join("") ?? ""}`);
+      }
+      return { n, miss };
+    });
+    check("6: anywhere inside the coordinator column takes ink, all but the tool row, the typing box and its Send row", ink.n > 100 && ink.miss.length === 0, `${ink.n} points, missed ${ink.miss.length}: ${ink.miss.slice(0, 4).join(" | ")}`);
+    const colBox = await inside("[data-agents-docked]");
+    const down = colBox ? await page.evaluate(() => window.__markup?.edits?.()?.length ?? 0) : 0;
+    if (colBox) await dragTo(page, [colBox.x + colBox.w * 0.3, colBox.y + 30], [colBox.x + colBox.w * 0.7, colBox.y + colBox.h * 0.5]);
+    const tall = ((await page.evaluate(() => window.__markup?.edits?.())) ?? []).slice(down)[0];
+    check("6: a line drawn down the column, from its head into its messages, is one mark", !!tall && tall.kind === "stroke" && (tall.points ?? []).length > 5, `${names(tall)} marking=${await marking()}`);
     await page.evaluate(() => { const l = document.querySelector("[data-void-lines]"); if (l) l.scrollTop = 0; });
     await page.waitForTimeout(200);
     const lines = await inside("[data-void-lines]");
@@ -220,21 +243,19 @@ if (BASE) {
       return { box: top("[data-void-text-input]"), send: top("[data-void-send='new-chat']"), tool: top("[data-markup-tool='move']"), holes: Number(document.querySelector("[data-markup-layer]")?.getAttribute("data-markup-holes") ?? 0) };
     });
     check("6: the typing box, its Send row and the tool row still take presses", hit.box && hit.send && hit.tool && hit.holes >= 3, JSON.stringify(hit));
-    await page.keyboard.press("Escape");
-    await page.waitForTimeout(300);
+    await markOff();
 
     /* The whole-screen manager. */
     await page.locator("[data-agents-manager-open]").first().click().catch(() => {});
     const whole = await page.locator("[data-agents-manager]").waitFor({ timeout: 15000 }).then(() => true).catch(() => false);
     if (whole) {
-      await page.locator("[data-agents-manager] [data-manager-markup]").first().click().catch(() => {});
-      await page.locator("[data-markup-layer]").waitFor({ timeout: 10000 }).catch(() => {});
-      await page.waitForTimeout(400);
+      await markOn("[data-agents-manager] [data-manager-markup]");
       const m = await inside("[data-agents-manager]");
       const e6 = m ? await across({ x: m.x + 20, y: m.y + 150, w: Math.min(600, m.w - 40), h: 200 }) : null;
       check("6: the whole-screen manager takes a mark that names what it is on", !!e6 && (e6.elements ?? []).length > 0, names(e6));
       await page.keyboard.press("Escape");
     } else console.log("  --   the whole-screen manager did not open: that state was not reached");
+    check("6: Mark up's layer never threw (no endless update) through every state", !consoleErrs.some((m) => /markup\.layer|#185|Maximum update depth/.test(m)), consoleErrs.filter((m) => /markup|#185/.test(m)).slice(0, 2).join(" | ").slice(0, 200));
     await ctx.close();
   } finally { await browser.close(); }
   check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));

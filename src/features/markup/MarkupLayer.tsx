@@ -80,7 +80,11 @@ function markupButtonAt(x: number, y: number): Element | null {
   for (const el of document.elementsFromPoint(x, y)) { if (el.closest(LAYER)) continue; return el.closest(MARKUP_BUTTONS); }
   return null;
 }
-const sameHome = (a: Home | null, b: Home | null) => a === b || (!!a && !!b && a.slot === b.slot && a.tint === b.tint && a.hole.x === b.hole.x && a.hole.y === b.hole.y && a.hole.w === b.hole.w && a.hole.h === b.hole.h && JSON.stringify(a.holes) === JSON.stringify(b.holes));
+/* ✍️ WORDS (J, 18 Nov 2026, 7:03 pm: "still cant draw over the coordinator panel"): boxes a pixel apart are the same
+   place, so a row that settles by a pixel never sets the home again and again (React's "Maximum update depth", which
+   dropped the whole layer mid-stroke). */
+const near = (a: Box, b: Box) => Math.abs(a.x - b.x) <= 1 && Math.abs(a.y - b.y) <= 1 && Math.abs(a.w - b.w) <= 1 && Math.abs(a.h - b.h) <= 1;
+const sameHome = (a: Home | null, b: Home | null) => a === b || (!!a && !!b && a.slot === b.slot && a.tint === b.tint && near(a.hole, b.hole) && a.holes.length === b.holes.length && a.holes.every((h, i) => near(h, b.holes[i]!)));
 
 /** A short name for what a stroke registered, for J to see at once. */
 export function strokeWords(s: Pick<StrokeEdit, "elements" | "near" | "shape">): string {
@@ -444,8 +448,13 @@ function Layer() {
     const t = setInterval(look, 150);
     return () => clearInterval(t);
   }, [look]);
-  /* The hole follows the form at once as the row and the list grow in it (every commit), and as the panel is sized. */
-  React.useLayoutEffect(() => { look(); });
+  /* The hole follows the form as the row and the list grow in it (once a frame after any commit, never in a loop), and as the panel is sized. */
+  const lookSoon = React.useRef(0);
+  React.useLayoutEffect(() => {
+    if (lookSoon.current) return;
+    lookSoon.current = requestAnimationFrame(() => { lookSoon.current = 0; look(); });
+  });
+  React.useEffect(() => () => cancelAnimationFrame(lookSoon.current), []);
   const homeSlot = home?.slot ?? null;
   React.useEffect(() => {
     const form = homeSlot?.closest("[data-void-input]");
