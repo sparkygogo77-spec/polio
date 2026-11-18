@@ -135,6 +135,38 @@ try {
   await page.locator("[data-agents-key]").click().catch(() => {});
   await page.locator("[data-manager-orbs] [data-lanes-board]").waitFor({ timeout: 30_000 }).catch(() => {});
   check("5: the turn is kept after a reload", (await cameraOf(page)) === after, await cameraOf(page));
+
+  /* 6 (J, 18 Nov: "trying to drag the rings gives me the stop sign and stops"): a real mouse drag that starts ON a
+     ring or ON a ring's name tilts the rings, and never starts the browser's own drag (the stop sign) or a selection. */
+  await page.waitForSelector("[data-manager-orbs] [data-ring-seg]", { timeout: 30_000 }).catch(() => {});
+  await page.evaluate(() => { window.__nativeDrags = 0; window.addEventListener("dragstart", () => { window.__nativeDrags++; }, true); });
+  const ringAt = () => page.evaluate((id) => {
+    /* A point on the ring's own stroke, near the middle of its nearest piece, in screen pixels. */
+    const segs = [...document.querySelectorAll(`[data-manager-orbs] [data-ring-seg="${id}"] path`)].filter((p, k) => k % 2 === 0);
+    for (const p of segs.sort((a, b) => Number(b.parentElement?.getAttribute("data-z") ?? 0) - Number(a.parentElement?.getAttribute("data-z") ?? 0))) {
+      const q = p.getPointAtLength(p.getTotalLength() / 2), m = p.getScreenCTM();
+      if (!m) continue;
+      const s = new DOMPoint(q.x, q.y).matrixTransform(m);
+      const hit = document.elementFromPoint(s.x, s.y);
+      if (hit?.closest(`[data-ring-seg="${id}"]`)) return { x: s.x, y: s.y };
+    }
+    return null;
+  }, A.id);
+  const nameAt = () => page.evaluate((id) => { const e = document.querySelector(`[data-manager-orbs] [data-orrery-ring-name="${id}"]`); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, C.id);
+  for (const [what, at] of [["a ring", ringAt], ["a ring's name", nameAt]]) {
+    const p = await at();
+    const was = await cameraOf(page);
+    if (p) {
+      await page.mouse.move(p.x, p.y); await page.mouse.down();
+      for (let k = 1; k <= 10; k++) await page.mouse.move(p.x + k * 6, p.y + k * 6);
+      await page.mouse.up();
+    }
+    await page.waitForTimeout(300);
+    const now = await cameraOf(page);
+    const native = await page.evaluate(() => ({ drags: window.__nativeDrags, sel: String(window.getSelection?.() ?? "") }));
+    check(`6: a mouse drag starting on ${what} tilts the rings (60 px down is 30°)`, !!p && pitch(now) === ((((pitch(was) + 30 + 180) % 360) + 360) % 360) - 180, `at ${JSON.stringify(p)}: ${was} → ${now}`);
+    check(`6: … and starts no browser drag (the stop sign) and selects nothing`, native.drags === 0 && native.sel === "", JSON.stringify(native));
+  }
   await ctx.close();
 } catch (e) {
   check("the Builder run", false, String(e?.message ?? e).split("\n")[0]);
