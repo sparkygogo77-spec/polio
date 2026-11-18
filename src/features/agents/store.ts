@@ -85,6 +85,18 @@ export function closeManager() {
   useAgents.setState({ manager: false });
 }
 
+/**
+ * 🪐 SKY (J, 18 Nov, edit 3): the board's side-panel key governs the coordinator's panel too. While a coordinator's
+ * panel is open, turning the key off puts that coordinator on the whole screen, and on again brings the panel back
+ * beside the board. Says whether it took the press (false: no coordinator is open, the key is the site panel's).
+ */
+export function pressSidePanel(): boolean {
+  const s = useAgents.getState();
+  if (!s.open) return false;
+  if (s.manager) closeManager(); else openManager();
+  return true;
+}
+
 export function openAsk(partId: string, x: number, y: number) {
   useAgents.setState({ ask: { partId, x, y } });
 }

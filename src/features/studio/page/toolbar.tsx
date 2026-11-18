@@ -20,10 +20,14 @@ import { Dropdown } from "@/core/ui/dropdown-menu";
 import { TOOLS, useMedia, FOLDING } from "./sizes";
 import { SiteHead, PageChips } from "./head";
 import { ShowSwitch } from "../states/ui";
+import { pressSidePanel, useAgents } from "@/features/agents/store";
 import { setBoardMotion, useBoardMotion } from "../board/themeDraw";
 
 export function Toolbar({ libraryOpen, onToggleLibrary }: { libraryOpen: boolean; onToggleLibrary: () => void }) {
   const iface = useInterfaceOpen();
+  const agentsOpen = useAgents((s) => s.open);
+  const agentsWhole = useAgents((s) => s.manager);
+  const sideOn = agentsOpen ? !agentsWhole : libraryOpen;
   // The More key exists only while the bar is folding controls away: on a
   // wide bar it is not drawn at all, because a hidden control is a control.
   const folding = useMedia(FOLDING);
@@ -147,8 +151,9 @@ export function Toolbar({ libraryOpen, onToggleLibrary }: { libraryOpen: boolean
       <span className="mx-1 hidden h-4 w-px bg-border md:block" />
       <PageChips />
       <span className="mx-1 hidden h-4 w-px bg-border md:block" />
-      <Tooltip content={libraryOpen ? "Hide the side panel" : "Show the side panel"} shortcut="l">
-        <Button variant={libraryOpen ? "subtle" : "ghost"} size="iconXs" aria-label="Toggle the side panel" aria-pressed={libraryOpen} onClick={onToggleLibrary}>
+      {/* 🪐 SKY (J, 18 Nov, edit 3): with a coordinator's panel open, this key is that panel's: off puts the coordinator on the whole screen. */}
+      <Tooltip content={agentsOpen ? (sideOn ? "Put the coordinator on the whole screen" : "Bring the coordinator back beside the board") : libraryOpen ? "Hide the side panel" : "Show the side panel"} shortcut="l">
+        <Button variant={sideOn ? "subtle" : "ghost"} size="iconXs" aria-label="Toggle the side panel" aria-pressed={sideOn} data-agents-manager-open={agentsOpen && sideOn ? "" : undefined} onClick={() => { if (!pressSidePanel()) onToggleLibrary(); }}>
           <PanelLeft />
         </Button>
       </Tooltip>

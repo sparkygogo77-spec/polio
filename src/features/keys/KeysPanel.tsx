@@ -339,6 +339,10 @@ function HeldKeys({ server }: { server: ServerStatus | null }) {
                 ) : (
                   <Badge variant="default" size="sm">not on the server</Badge>
                 )}
+                {/* Said here, in its own settings, and no longer beside Go live in the top bar (QUIET, J 18 Nov). */}
+                {(s.id === "github" || s.id === "vercel") && !onServer && !values[keyField] ? (
+                  <span data-go-live-why={s.id} className="text-small text-warning">Go live needs this token</span>
+                ) : null}
                 <span className="flex-1" />
                 <a href={s.where} target="_blank" rel="noopener noreferrer" className="text-small text-accent underline underline-offset-2">where to get one</a>
               </header>

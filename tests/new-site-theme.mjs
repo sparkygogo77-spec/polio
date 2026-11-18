@@ -72,7 +72,7 @@ const starter = d.nodes.filter((n) => n.id.startsWith("st_"));
 check("New site opens on a sample page", starter.length >= 30 && !!d.look?.theme, `${starter.length} parts, ${d.look?.theme?.name}`);
 check("…built from generic parts only, nothing captured, no picture", starter.every((n) => ["box", "prose", "cta-primary"].includes(n.featureId) || n.id.startsWith("st_try_")) && starter.every((n) => !n.from && !n.picture));
 check("…with a header, a first screen, a row of cards and a footer", ["st_logo", "st_nav_1", "st_hero_title", "st_copy_bar", "st_button_main", "st_button_other", "st_card_1", "st_footer", "st_social_1", "st_footer_small"].every((id) => starter.some((n) => n.id === id)));
-check("…and the offer to put it on GitHub still stands over it", (await page.locator("[data-new-site-offer]").count()) === 1);
+check("…and no GitHub offer across the board (it lives in the repo menu)", (await page.locator("[data-new-site-offer]").count()) === 0);
 check("…with nothing to undo back to", await page.locator("[data-history-undo]").isDisabled());
 
 /* ------------------------------------------------------------ the Look tab leads with the theme */

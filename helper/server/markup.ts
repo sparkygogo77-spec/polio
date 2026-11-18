@@ -24,6 +24,12 @@ export const EDIT_KINDS = ["move", "swap", "stroke", "area", "rename"] as const;
 export const RELATIONS = ["before", "after", "inside"] as const;
 /** A picture as base64, at most this long (about 1.5 MB of picture). */
 export const MAX_PICTURE = 2_000_000;
+/**
+ * ✍️ WORDS (J, 18 Nov 2026: his notes reached the coordinator cut mid-word at about 200 characters): J's own words,
+ * an edit's line, its note and the press's note, are kept whole. This is only a guard against a broken page, far past
+ * anything J types; the body limit below is the real bound.
+ */
+export const MAX_WORDS = 100_000;
 /** The body a mark-up press may be: its pictures are in it. The other presses keep the helper's 1 MB. */
 export const MARKUP_MAX_BODY = 12 << 20;
 
@@ -88,7 +94,7 @@ function editsRow(b: Record<string, unknown>, stamp: string, rel: string, files:
     const kind = (EDIT_KINDS as readonly string[]).includes(e.kind as string) ? (e.kind as string) : null;
     if (!kind) return `edit ${n} is a move, swap, stroke, area or rename`;
     const row: Record<string, unknown> = { n, kind };
-    const words = str(e.words, 300);
+    const words = str(e.words, MAX_WORDS);
     if (words) row.words = words;
     row.targets = Array.isArray(e.targets) ? (e.targets as unknown[]).slice(0, MAX_ELEMENTS).map(element).filter(Boolean) : [];
     const bx = box(e.box), pb = box(e.pageBox);
@@ -99,7 +105,7 @@ function editsRow(b: Record<string, unknown>, stamp: string, rel: string, files:
       const relation = (RELATIONS as readonly string[]).includes(l.relation as string) ? (l.relation as string) : null;
       const of = str(l.of, 160);
       if (!relation || !of) return `edit ${n} is a move with a landing: before, after or inside a part`;
-      row.landing = { relation, of, ...(str(l.ofName, 160) ? { ofName: str(l.ofName, 160) } : {}), ...(str(l.words, 300) ? { words: str(l.words, 300) } : {}) };
+      row.landing = { relation, of, ...(str(l.ofName, 160) ? { ofName: str(l.ofName, 160) } : {}), ...(str(l.words, MAX_WORDS) ? { words: str(l.words, MAX_WORDS) } : {}) };
     }
     if (kind === "move" || kind === "swap") { const d = box(e.drop); if (d) row.drop = d; }
     if (kind === "swap" && (row.targets as unknown[]).length < 2) return `edit ${n} is a swap of two parts`;
@@ -117,7 +123,7 @@ function editsRow(b: Record<string, unknown>, stamp: string, rel: string, files:
       if (inArea !== null && inArea !== n) row.in = inArea;
     }
     row.after = Array.isArray(e.after) ? [...new Set((e.after as unknown[]).map((a) => whole(a, 1, count)).filter((a): a is number => a !== null && a !== n))].sort((x, y) => x - y) : [];
-    const note = str(e.note, 1000);
+    const note = str(e.note, MAX_WORDS);
     if (note) row.note = note;
     const sp = picture(e.picture);
     if (sp === "bad") return `edit ${n}'s picture is not one the helper takes`;
@@ -125,7 +131,7 @@ function editsRow(b: Record<string, unknown>, stamp: string, rel: string, files:
     edits.push(row);
   }
   const out: Record<string, unknown> = { format: 3, edits };
-  const summary = str(b.summary, 12_000);
+  const summary = str(b.summary, MAX_WORDS * 4);
   if (summary) out.summary = summary;
   const order = Array.isArray(b.order) ? (b.order as unknown[]).map((a) => whole(a, 1, count)).filter((a): a is number => a !== null) : [];
   out.order = order.length === count && new Set(order).size === count ? order : edits.map((_, i) => i + 1);
@@ -144,7 +150,7 @@ export function markupRow(handovers: string, kind: (typeof MARKUP_KINDS)[number]
   const rel = `open/markup/${day}`;
   const files: { name: string; data: Buffer | string }[] = [];
   const extra: Record<string, unknown> = {};
-  const note = str(b.note, 4000);
+  const note = str(b.note, MAX_WORDS);
   if (note) extra.note = note;
   const view = (b.view ?? {}) as Record<string, unknown>;
   const vw = num(view.w), vh = num(view.h);

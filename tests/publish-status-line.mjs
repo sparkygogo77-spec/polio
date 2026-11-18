@@ -144,7 +144,7 @@ await page.waitForTimeout(1500);
   for (let i = 0; i < 40 && (await bar().getAttribute("data-go-live-state")) === "checking"; i++) await page.waitForTimeout(250);
   const state = await bar().getAttribute("data-go-live-state");
   const why = await page.evaluate(() => document.querySelector("header [data-go-live-why]")?.textContent ?? null);
-  check("with no Vercel key the button is off and names the key", state === "blocked" && /Vercel/.test(why ?? ""), `${state} ${J(why)}`);
+  check("with no Vercel key the button is off, with no note beside it (the keys panel names it)", state === "blocked" && why === null, `${state} ${J(why)}`);
 }
 
 check("no page error on the way", errors.length === 0, errors.join(" / "));
