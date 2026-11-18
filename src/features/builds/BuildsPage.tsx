@@ -29,6 +29,7 @@
  */
 import * as React from "react";
 import Link from "next/link";
+import { BuildsDock } from "./dock/BuildsDock";
 import {
   ArrowRight,
   Check,
@@ -228,7 +229,7 @@ function GroupSection({ group, children, count }: { group: ProjectGroup; childre
       {count === 0 ? (
         <p className="rounded-lg border border-dashed border-border px-3 py-6 text-center text-plain text-fg-faint">Empty. Drag a card here, or use Move to project on a card.</p>
       ) : (
-        <ul data-project-list={group.id} className="grid gap-4 sm:grid-cols-2">{children}</ul>
+        <ul data-project-list={group.id} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1 2xl:grid-cols-2">{children}</ul>
       )}
     </section>
   );
@@ -900,6 +901,9 @@ export function BuildsPage() {
   const heading = "flex items-center gap-2 text-small font-medium uppercase tracking-[0.12em] text-fg-faint";
 
   return (
+    <div data-builds-page="" className="lg:pr-[320px]">
+    {/* DOCK (J, 17 Nov 2026): the coordinators and the Helper's pairing, always on the right edge (`dock/BuildsDock.tsx`). */}
+    <BuildsDock />
     <div className="mx-auto w-full max-w-[1400px] px-6 py-10" {...ctxProps("builds", "page", null)}>
       {/* Where the card pictures are drawn, one site at a time, off screen (`thumbs.tsx`). */}
       <ThumbMaker />
@@ -995,7 +999,7 @@ export function BuildsPage() {
             {groups.length ? <h3 className={cn(heading, "mb-3")}>Not in a project</h3> : null}
             <ul
               data-builds-list=""
-              className="grid gap-4 sm:grid-cols-2"
+              className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1 2xl:grid-cols-2"
               /* A card dropped here leaves its project. */
               onDragOver={(e) => { if (groups.length && e.dataTransfer.types.includes(DRAG_TYPE)) e.preventDefault(); }}
               onDrop={(e) => { const id = e.dataTransfer.getData(DRAG_TYPE); if (id) { e.preventDefault(); moveToGroup(id, null); } }}
@@ -1031,6 +1035,7 @@ export function BuildsPage() {
           </aside>
         </div>
       )}
+    </div>
     </div>
   );
 }

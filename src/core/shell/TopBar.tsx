@@ -35,7 +35,18 @@ export function TopBar() {
         It sat top left saying the name of the tool you were already inside,
         beside a tab row that has gone and above a bar that says which site is
         open. The way home is the Builds button at the head of that bar.
+
+        What a page puts first goes first, at the far left (`slot: "lead"`):
+        on the Builder that is the site's mark, Builds and the Agents key,
+        where J dropped them in his Mark up of 17 Nov 2026.
       */}
+      {items.some((i) => i.slot === "lead") ? (
+        <div data-topbar-lead="" className="flex shrink-0 items-center gap-1">
+          {items.filter((i) => i.slot === "lead").map((i) => (
+            <Guarded key={i.id} id={i.id}><i.component /></Guarded>
+          ))}
+        </div>
+      ) : null}
 
       {topTabs ? (
         <nav className="ml-2 hidden h-full items-end gap-0.5 md:flex" aria-label="Primary">
@@ -101,7 +112,7 @@ export function TopBar() {
 
         {/* What the modules put here: the repository, the keys panel. The bar
             knows none of them by name. */}
-        {items.filter((i) => i.slot !== "status").map((i) => (
+        {items.filter((i) => i.slot !== "status" && i.slot !== "lead").map((i) => (
           <Guarded key={i.id} id={i.id}><i.component /></Guarded>
         ))}
 
