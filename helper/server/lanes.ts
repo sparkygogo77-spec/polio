@@ -449,3 +449,20 @@ export function nameLanes(file: string, body: unknown, now = new Date()): NameRe
   if (!p.ok) return p;
   return { ok: true, id: b.id, code: n.name.code, emoji: n.name.emoji, namedAt: at };
 }
+
+/**
+ * 🌱 GROW: the coordinator's grouping of J's Mark up sends, `handovers/marks-status.json`, for the Builder to read
+ * (GET /lanes/marks). Read-only: only the coordinator writes it. No file is an empty list; one that does not parse
+ * says so and is left alone.
+ */
+export function readMarks(handovers: string): { status: number; body: Record<string, unknown> } {
+  const file = join(handovers, "marks-status.json");
+  if (!existsSync(file)) return { status: 200, body: { ok: true, groups: [] } };
+  try {
+    const j = JSON.parse(readFileSync(file, "utf8")) as { updated?: unknown; by?: unknown; groups?: unknown };
+    if (!j || !Array.isArray(j.groups)) throw new Error("no groups");
+    return { status: 200, body: { ok: true, updated: j.updated, by: j.by, groups: j.groups } };
+  } catch {
+    return { status: 409, body: { ok: false, error: "marks-status.json does not parse: ask the coordinator to fix it" } };
+  }
+}

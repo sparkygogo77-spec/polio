@@ -21,6 +21,8 @@
  *                                    console-presses.json for the
  *                                    coordinator (a model asked for, a
  *                                    picture chosen, a check ticked);
+ *                                    GET /lanes/marks, the coordinator's
+ *                                    marks-status.json as it is (🌱 GROW);
  *                                    POST /lanes/name, a chat renamed on
  *                                    the naming card (its code and emoji
  *                                    in lanes.json, plus a name press); and
@@ -67,7 +69,7 @@ import { fileURLToPath } from "node:url";
 import { problems, type Message, type Plan } from "../contract.ts";
 import type { ControlResult } from "../agents/runner.ts";
 import { describeCall, type BridgeLog } from "./bridgeLog.ts";
-import { answerLanes, archiveLanes, askLanes, costFor, lanesFileAt, lanesFileHeaders, nameLanes, pressLanes, readLanes, type LanesFiles } from "./lanes.ts";
+import { answerLanes, archiveLanes, askLanes, costFor, lanesFileAt, lanesFileHeaders, nameLanes, pressLanes, readLanes, readMarks, type LanesFiles } from "./lanes.ts";
 import { MARKUP_MAX_BODY } from "./markup.ts";
 import type { Pairing } from "./pairing.ts";
 import type { SiteTickets } from "./tickets.ts";
@@ -182,7 +184,7 @@ export async function startHelperServer(opts: {
     // The Builder page may only ask whether a helper is here, read the lanes, and answer a question or ask for new options on it.
     if (who === "builder") {
       const cors = { "access-control-allow-origin": builder, vary: "Origin" };
-      if ((path === "/health" || path === "/lanes" || path === "/lanes/pc") && method === "OPTIONS") {
+      if ((path === "/health" || path === "/lanes" || path === "/lanes/pc" || path === "/lanes/marks") && method === "OPTIONS") {
         res.writeHead(204, { ...cors, "access-control-allow-methods": "GET", "access-control-max-age": "600" });
         return res.end();
       }
@@ -204,6 +206,12 @@ export async function startHelperServer(opts: {
       }
       if (path === "/health" && method === "GET") return send(res, 200, { helper: true, paired: opts.pairing.paired }, cors);
       if (path === "/lanes" && method === "GET") return send(res, 200, opts.lanes ? readLanes(opts.lanes) : { feed: null, beats: [], now: Date.now() }, cors);
+      /* 🌱 GROW: the coordinator's grouping of J's Mark up sends, read-only. */
+      if (path === "/lanes/marks" && method === "GET") {
+        if (!opts.lanes) return send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
+        const m = readMarks(dirname(opts.lanes.file));
+        return send(res, m.status, m.body, cors);
+      }
       if (path === "/lanes/pc" && method === "GET") {
         if (!opts.pc) return send(res, 404, { ok: false, error: "this helper doesn't read the PC" }, cors);
         try { return send(res, 200, { ok: true, ...costFor(await opts.pc.read()) }, cors); }
