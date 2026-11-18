@@ -117,6 +117,17 @@
         { "words": "A Queued changes box on the board: how many changes you have, grouped by the coordinator, and where each is at", "where": "[data-queued-changes]" }
       ],
       "removed": []
+    },
+    {
+      "merge": 120,
+      "commit": "lane",
+      "at": "2026-11-18T23:00:00-08:00",
+      "added": [
+        { "words": "On an Interface the Screens board runs down to the foot of the window", "where": "[data-frame]" },
+        { "words": "A thin bar under the Screens board scrolls it left and right (or the wheel with Shift)", "where": "[data-side-scroll]" },
+        { "words": "The coordinator panel is 15% narrower, so the board gets the room", "where": "[data-agents-left]" }
+      ],
+      "removed": []
     }
   ]
 }

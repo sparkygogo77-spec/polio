@@ -160,9 +160,13 @@ export function AgentsKey() {
 
 /* ------------------------------------------------------------ the panel on the left */
 
-export const LEFT_MIN = 320;
-export const LEFT_DEFAULT = 460;
-export const LEFT_KEY = "polio.agents.leftWidth";
+/* 📐 FIT (J, 18 Nov: "reduce panel width by 15%"): every width, the default, the floor and his kept one, 0.85 of
+   what it was (460 → 391, 320 → 272). His kept width moves to a new key once, narrowed by the same share. */
+export const PANEL_SHARE = 0.85;
+export const LEFT_MIN = Math.round(320 * PANEL_SHARE);
+export const LEFT_DEFAULT = Math.round(460 * PANEL_SHARE);
+export const LEFT_KEY = "polio.agents.leftWidth.fit";
+const LEFT_KEY_BEFORE = "polio.agents.leftWidth";
 /* The board keeps at least 40% of the window: it is never sized away. */
 export const leftMax = () => Math.max(LEFT_MIN, Math.round((typeof window === "undefined" ? 1440 : window.innerWidth) * 0.6));
 export const clampLeft = (w: number) => Math.round(Math.min(leftMax(), Math.max(LEFT_MIN, w)));
@@ -170,7 +174,14 @@ export const clampLeft = (w: number) => Math.round(Math.min(leftMax(), Math.max(
 function useLeftWidth(): [number, (w: number) => void] {
   const [w, setW] = React.useState(LEFT_DEFAULT);
   React.useEffect(() => {
-    try { const kept = Number(localStorage.getItem(LEFT_KEY)); if (Number.isFinite(kept) && kept > 0) setW(clampLeft(kept)); } catch { /* the default stands */ }
+    try {
+      let kept = Number(localStorage.getItem(LEFT_KEY));
+      if (!(Number.isFinite(kept) && kept > 0)) {
+        const before = Number(localStorage.getItem(LEFT_KEY_BEFORE));
+        if (Number.isFinite(before) && before > 0) { kept = clampLeft(before * PANEL_SHARE); localStorage.setItem(LEFT_KEY, String(kept)); }
+      }
+      if (Number.isFinite(kept) && kept > 0) setW(clampLeft(kept));
+    } catch { /* the default stands */ }
     const fit = () => setW((was) => clampLeft(was));
     window.addEventListener("resize", fit);
     return () => window.removeEventListener("resize", fit);
