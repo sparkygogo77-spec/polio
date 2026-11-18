@@ -19,7 +19,7 @@
  */
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { Bot, Code2, ExternalLink, Lightbulb, Pencil, Play, RefreshCw, Server, ShieldCheck, X } from "lucide-react";
+import { Bot, ChevronDown, Code2, ExternalLink, Lightbulb, Pencil, Play, RefreshCw, Server, ShieldCheck, X } from "lucide-react";
 import { cn } from "@/core/lib/cn";
 import { moltenKeyClass, moltenSeed } from "@/core/ui/molten";
 import { Tooltip } from "@/core/ui/tooltip";
@@ -38,6 +38,7 @@ import { HELPER_COLOUR } from "./lanes";
 import { columnsOf, coordLabel, paneCount, type Column } from "./manager";
 import { veilFeed } from "./lanes";
 import { badgeOf } from "./privacy";
+import { ColourMenu } from "@/features/queuebar/ColourMenu";
 import { askWords, blockedWords, pressAllow, reachCase, useAllow } from "./panel/connect";
 import { NOT_PAIRED_WORDS, QuoteButton, QuoteComposer, canSend, hearPairing, needsPair, sendWords, startPairing, stopPairing, useConnect } from "./panel";
 
@@ -113,6 +114,9 @@ export function AgentsKey() {
   const ring = outlineOf(helper.state, can);
   const heard = helper.state === "off" || helper.state === "checking" ? heardWords(helper.lastHeard, now) : "answering now";
   const who = first ? coordLabel(first) : "the coordinator";
+  /* 📶 QBAR: the colour menu off the key (a right-click on it, or its small ▾). */
+  const [colours, setColours] = React.useState<{ x: number; y: number } | null>(null);
+  const openColours = (el: Element) => { const r = el.getBoundingClientRect(); setColours((o) => (o ? null : { x: r.left, y: r.bottom + 6 })); };
   const told = `Agents · ${who}${waiting ? ` · ${waiting} ${waiting === 1 ? "question waits" : "questions wait"} on you` : ""}. ${sendWords(helper.state, pair)}, ${heard}. ${shownId === (first?.id ?? "") && open ? "Press to give the site panel back." : "Press to open its panel on the left."}`;
   return (
     <span data-agents-keys={cols.length} data-agents-tabs={rest.length} className="relative ml-1 inline-flex shrink-0 items-center pr-1">
@@ -126,8 +130,9 @@ export function AgentsKey() {
           aria-pressed={open && shownId === (first?.id ?? "")}
           aria-label={told}
           onClick={() => { play("confirm"); pressCoordinator(first?.id ?? ""); }}
-          className={cn(moltenKeyClass("verdant"), "process-key tactile relative z-10 flex h-7 shrink-0 select-none items-center gap-2 rounded-md pl-2 pr-2.5 text-small font-medium outline-none")}
-          style={{ ...(moltenSeed("finish") as React.CSSProperties), boxShadow: `0 0 0 2px ${ring}${open && shownId === (first?.id ?? "") ? `, 0 0 14px ${ring}` : ""}` }}
+          onContextMenu={(e) => { e.preventDefault(); openColours(e.currentTarget); }}
+          className={cn(moltenKeyClass(first?.colours.block ?? "verdant"), "process-key tactile relative z-10 flex h-7 shrink-0 select-none items-center gap-2 rounded-md pl-2 pr-2.5 text-small font-medium outline-none")}
+          style={{ ...(moltenSeed("finish") as React.CSSProperties), ...(first?.colours.turn ? { filter: `hue-rotate(${first.colours.turn}deg)` } : {}), boxShadow: `0 0 0 2px ${ring}${open && shownId === (first?.id ?? "") ? `, 0 0 14px ${ring}` : ""}` }}
         >
           <span data-molten="" />
           <FlagCheck className="size-4" />
@@ -154,6 +159,12 @@ export function AgentsKey() {
           </Tooltip>
         );
       })}
+      <Tooltip content="Each coordinator's colour">
+        <button type="button" data-agents-colours="" aria-label="Each coordinator's colour" aria-expanded={!!colours}
+          onClick={(e) => { play("select"); openColours(e.currentTarget.parentElement ?? e.currentTarget); }}
+          className="tactile ml-0.5 grid h-6 w-4 shrink-0 place-items-center rounded text-fg-muted hover:bg-panel hover:text-fg"><ChevronDown className="size-3.5" /></button>
+      </Tooltip>
+      {colours ? <ColourMenu cols={cols} at={colours} onClose={() => setColours(null)} /> : null}
     </span>
   );
 }
