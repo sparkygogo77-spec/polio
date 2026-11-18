@@ -96,6 +96,9 @@ const fresh = async (o) => {
   page.setDefaultTimeout(30_000);
   await page.goto(`${BASE}/builds`, { waitUntil: "domcontentloaded" });
   await page.waitForSelector("[data-builds-dock]", { timeout: 30_000 }).catch(() => {});
+  /* The live build sends the panel's HTML before React takes it over (hydration): a press before then does nothing.
+   * Wait until React holds the panel, as a person's first press would after the page settles. */
+  await page.waitForFunction(() => { const e = document.querySelector("[data-builds-dock]"); return !!e && Object.keys(e).some((k) => k.startsWith("__reactFiber")); }, null, { timeout: 30_000 }).catch(() => {});
   return { ctx, page };
 };
 
