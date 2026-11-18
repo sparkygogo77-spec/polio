@@ -48,6 +48,7 @@ if (R?.dockRows && M && L) {
   check("1: the live coordinators newest first, the newest marked, then the most recently retired", rows.length === 3 && rows[0].id === C14.id && rows[0].newest && rows[1].id === C13.id && rows[2].id === C9.id && rows[2].kind === "last", said);
   check("1: each row carries its emoji and code word", /🧭 STEER/.test(rows[0].label) && /🧽 PIONEER/.test(rows[1].label), said);
   check("1: no feed, no rows", R.dockRows(M.columnsOf(null)).length === 0);
+  check("1: connected is the Helper's own page saying paired, not a read of /health", R.pairedHere?.({ frame: "live", refused: false }) === true && R.pairedHere({ frame: "pair", refused: false }) === false && R.pairedHere({ frame: "live", refused: true }) === false);
 }
 
 /* ------------------------------------------------------------ the Helper stand-in */
@@ -71,6 +72,8 @@ document.querySelector("[data-pair-send]").onclick = async () => {
 async function standIn(ctx, origin, o) {
   await ctx.route(`${HELPER}/**`, async (r) => {
     const u = new URL(r.request().url()), method = r.request().method();
+    /* As on the https site: Chrome refuses the Builder's own reads of 127.0.0.1 while the Helper's page still loads in a frame. */
+    if (o.blocked && r.request().frame() === r.request().frame().page().mainFrame()) return r.abort();
     const cors = { "access-control-allow-origin": origin, vary: "Origin" };
     const json = (body) => r.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify(body) });
     if (method === "OPTIONS") return r.fulfill({ status: 204, headers: { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type" }, body: "" });
@@ -123,28 +126,29 @@ try {
     await ctx.close();
   }
 
-  /* 5: not paired. */
-  {
-    const o = { paired: false, sent: [] };
+  /* 5: not paired; 5b: the same with the Builder's own reads of the Helper refused (the live site). */
+  for (const blocked of [false, true]) {
+    const o = { paired: false, sent: [], blocked };
+    const tag = blocked ? "5b (Builder's reads refused)" : "5";
     const { ctx, page } = await fresh(o);
     const btn = page.locator("[data-builds-dock-pair]");
     await btn.waitFor({ timeout: 15_000 }).catch(() => {});
-    check("5: not connected: the Pairing code button shows, and no connected mark", (await btn.count()) === 1 && /Pairing code/.test(await btn.innerText()) && (await page.locator("[data-builds-dock-connected]").count()) === 0);
+    check(`${tag}: not connected: the Pairing code button shows, and no connected mark`, (await btn.count()) === 1 && /Pairing code/.test(await btn.innerText()) && (await page.locator("[data-builds-dock-connected]").count()) === 0);
     const helperButtons = await page.locator("[data-builds-dock] button").evaluateAll((els) => els.filter((e) => !e.hasAttribute("data-builds-dock-coord")).map((e) => e.innerText.trim()));
-    check("5: it is the panel's only Helper control", helperButtons.length === 1 && helperButtons[0] === "Pairing code", helperButtons.join(" | "));
-    check("5: the popup is closed until pressed", (await page.locator('[data-builds-dock-popup="open"]').count()) === 0);
+    check(`${tag}: it is the panel's only Helper control`, helperButtons.length === 1 && helperButtons[0] === "Pairing code", helperButtons.join(" | "));
+    check(`${tag}: the popup is closed until pressed`, (await page.locator('[data-builds-dock-popup="open"]').count()) === 0);
     await btn.click();
     await page.waitForSelector('[data-builds-dock-popup="open"]', { timeout: 5000 }).catch(() => {});
     const frame = page.frameLocator("[data-builds-dock-frame]");
     const code = frame.locator("[data-pair-code]");
     const seen = await code.isVisible().catch(() => false);
     const fb = await page.evaluate(() => { const r = document.querySelector("[data-builds-dock-frame]").getBoundingClientRect(); return { w: r.width, h: r.height }; });
-    check("5: pressed, the popup shows the Helper's code box", seen && fb.w > 200 && fb.h > 150, JSON.stringify(fb));
+    check(`${tag}: pressed, the popup shows the Helper's code box`, seen && fb.w > 200 && fb.h > 150, JSON.stringify(fb));
     await code.fill("123 456");
     await frame.locator("[data-pair-send]").click();
     await page.waitForSelector("[data-builds-dock-connected]", { timeout: 15_000 }).catch(() => {});
-    check("5: the code is sent to the Helper", o.sent.at(-1) === "123456", o.sent.join());
-    check("5: paired, the popup closes and the connected mark takes the button's place", (await page.locator('[data-builds-dock-popup="open"]').count()) === 0 && (await page.locator("[data-builds-dock-connected]").count()) === 1 && (await btn.count()) === 0);
+    check(`${tag}: the code is sent to the Helper`, o.sent.at(-1) === "123456", o.sent.join());
+    check(`${tag}: paired, the popup closes and the connected mark takes the button's place`, (await page.locator('[data-builds-dock-popup="open"]').count()) === 0 && (await page.locator("[data-builds-dock-connected]").count()) === 1 && (await btn.count()) === 0);
     await ctx.close();
   }
   check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
