@@ -86,7 +86,7 @@ import { canTrade, tradePlaces } from "../board/tradePlaces";
 import { hasOwnHover, hoverFill, hoverLift } from "../hoverLook";
 import { openSection } from "../panels/PartTreePanel";
 import { openAsk } from "@/features/agents/store";
-import { PULL_FROM, PULL_LOCK, TRAY_DROP, PullStage, Pull, SlotId, Slot, SLOTS, GREEN, GREEN_SHRINK, ANIM_SLAB, Choice, choicesFor, SLOTS_BG, bgChoicesFor, motionOptions } from "./choices";
+import { PULL_FROM, PULL_LOCK, TRAY_DROP, PullStage, Pull, SlotId, Slot, SLOTS, GREEN, GREEN_SHRINK, ANIM_SLAB, Choice, choicesFor, bgSlots, bgChoicesFor, motionOptions } from "./choices";
 import { PullLine, PullEnds, RingPiece, inkOn, Ring, HueSwatch, textureWear, AuraSwatch, Editor } from "./ring";
 
 /* ------------------------------------------------------------------ */
@@ -436,7 +436,8 @@ export function RadialMenu() {
     );
   }
   if (!node && !bg) return null;
-  const slots = bg ? SLOTS_BG : SLOTS;
+  /* An Interface's page wheel has Add a screen where Import is (`bgSlots`). */
+  const slots = bg ? bgSlots() : SLOTS;
 
   const fire = (id: SlotId) => {
     if (bg) {
