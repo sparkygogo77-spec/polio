@@ -346,9 +346,11 @@ export interface TopBarItemDef {
    * `action` is the default and the old behaviour: a control, over on the
    * right with the theme and the settings. `status` is for something that
    * *shows* rather than does — it sits ahead of them, where the eye already
-   * goes to find out what is happening.
+   * goes to find out what is happening. `lead` opens the bar at the far left,
+   * ahead of everything: the Builder's own way-finding (its site mark, Builds
+   * and the Agents key, J's Mark up of 17 Nov 2026).
    */
-  slot?: "status" | "action";
+  slot?: "status" | "action" | "lead";
   /**
    * The pages it shows on, as route paths (`/builder`, `/builder/*`).
    *

@@ -98,12 +98,13 @@ try {
     await openBoard(page, BASE, "solface");
     const key = page.locator("[data-agents-key]");
     const there = await key.waitFor({ timeout: 30_000 }).then(() => true).catch(() => false);
-    check(`1 @${W}: the green key is on the board's tool row`, there && (await page.locator("[data-studio-bar] [data-agents-key]").count()) === 1);
+    /* J's Mark up (17 Nov 2026) moved the key from the tool row's right end up into the top bar's far left (`tests/topbar-cycle.mjs`). */
+    check(`1 @${W}: the green key is in the top bar`, there && (await page.locator("[data-app-topbar] [data-agents-key]").count()) === 1 && (await page.locator("[data-studio-bar] [data-agents-key]").count()) === 0);
     if (!there) { await ctx.close(); continue; }
-    const bar = await box(page, "[data-studio-bar]"), kb = await box(page, "[data-agents-key]");
-    check(`1 @${W}: at the far right of the row`, !!bar && !!kb && bar.r - kb.r < 90, `bar ends ${bar?.r}, key ends ${kb?.r}`);
-    check(`3/4 @${W}: no question ball, no Agents button in the top bar, no dock on the right`,
-      (await page.locator("[data-agents-pie], [data-agents-dock]").count()) === 0 && (await page.locator("[data-agents-button]").count()) === 1 && (await page.locator("header [data-agents-key]").count()) === 0);
+    const bar = await box(page, "[data-app-topbar]"), kb = await box(page, "[data-agents-key]");
+    check(`1 @${W}: at its far left`, !!bar && !!kb && kb.x - bar.x < 200, `bar starts ${bar?.x}, key starts ${kb?.x}`);
+    check(`3/4 @${W}: no question ball, one Agents button, no dock on the right`,
+      (await page.locator("[data-agents-pie], [data-agents-dock]").count()) === 0 && (await page.locator("[data-agents-button]").count()) === 1 );
     await page.waitForSelector("[data-agents-tab-coord]", { timeout: 20_000 }).catch(() => {});
     const tabs = await page.$$eval("[data-agents-tab-coord]", (els) => els.map((e) => ({ id: e.getAttribute("data-agents-tab-coord"), colour: e.getAttribute("data-colour") })));
     check(`2 @${W}: one tab per other live coordinator, in its colour, oldest first`, tabs.map((t) => t.id).join() === [C12.id, C13.id].join() && tabs[0]?.colour === "#2f7bff" && tabs[1]?.colour === "#ff4a3d", JSON.stringify(tabs));
