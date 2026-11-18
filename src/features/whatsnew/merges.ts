@@ -1,0 +1,69 @@
+/**
+ * What changed since J last looked: the merge list (`src/data/whats-new.json`)
+ * and which merge this browser has seen.
+ *
+ * J (18 Nov 2026): merges go live several times an hour and he can't tell what
+ * changed. On a reload the Builder shows each newer merge's added parts with a
+ * glow and its removed things as fading ghosts; one press clears them all and
+ * marks them seen, so a merge is never shown twice. `MergeNews.tsx` draws it.
+ *
+ * Pure apart from the two storage calls (each in a try): `tests/merge-news.mjs`
+ * reads the same JSON.
+ */
+import data from "@/data/whats-new.json";
+
+export interface Added { words: string; where?: string }
+export interface Removed { words: string; where?: string; near?: string; side?: "right" | "left" | "below" | "above" | "top"; w?: number; h?: number }
+export interface MergeEntry { merge: number; commit: string; at: string; added: Added[]; removed: Removed[] }
+
+export const MERGES: MergeEntry[] = [...(data.merges as MergeEntry[])].sort((a, b) => a.merge - b.merge);
+
+/** The highest merge this browser has seen. */
+export const SEEN_KEY = "polio.whatsnew.merge";
+
+export function readSeen(): number | null {
+  try {
+    const v = localStorage.getItem(SEEN_KEY);
+    if (v == null) return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  } catch { return null; }
+}
+
+export function writeSeen(merge: number) {
+  try {
+    const was = readSeen();
+    if (was == null || merge > was) localStorage.setItem(SEEN_KEY, String(merge));
+  } catch { /* kept for this visit only */ }
+}
+
+/** The merges newer than `seen` (all of them when nothing is seen yet), oldest first. */
+export function unseen(seen: number | null, list: MergeEntry[] = MERGES): MergeEntry[] {
+  return list.filter((m) => seen == null || m.merge > seen);
+}
+
+/** The last few, for the "What's new" press. */
+export function lastFew(n = 3, list: MergeEntry[] = MERGES): MergeEntry[] {
+  return list.slice(-n);
+}
+
+/** "Merge 107" or "Merges 104 to 107". */
+export function rangeWords(list: MergeEntry[]): string {
+  if (!list.length) return "";
+  const a = list[0]!.merge, b = list[list.length - 1]!.merge;
+  return a === b ? `Merge ${a}` : `Merges ${a} to ${b}`;
+}
+
+/** Where a removed thing's faint outline goes, from the box of the part it sat by. */
+export function ghostBox(r: Removed, near: { left: number; top: number; width: number; height: number }): { left: number; top: number; width: number; height: number } {
+  const gap = 6;
+  const w = r.w ?? near.width, h = r.h ?? near.height;
+  switch (r.side) {
+    case "right": return { left: near.left + near.width + gap, top: near.top + (near.height - h) / 2, width: w, height: h };
+    case "left": return { left: near.left - gap - w, top: near.top + (near.height - h) / 2, width: w, height: h };
+    case "below": return { left: near.left, top: near.top + near.height + gap, width: w, height: h };
+    case "above": return { left: near.left, top: near.top - gap - h, width: w, height: h };
+    case "top": return { left: near.left, top: near.top, width: r.w ?? near.width, height: h };
+    default: return { left: near.left, top: near.top, width: near.width, height: near.height };
+  }
+}
