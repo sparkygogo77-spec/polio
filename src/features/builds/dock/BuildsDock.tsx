@@ -12,8 +12,12 @@
  *     the retired one opens the Agents manager, where retired coordinators are listed.
  *     The list is the one the Agents manager draws: the lanes feed (`/api/lanes` on this PC, else the Helper's
  *     `/lanes`), read by `feed.ts`, made into columns by `columnsOf`, veiled by Private.
- *   · Helper: connected (this browser can send: `canSend`) shows a small "Helper connected" mark and nothing else.
- *     Not connected shows one button, "Pairing code", and its popup.
+ *   · Helper: connected (the Helper's own page says this browser is paired: `pairedHere`) shows a small "Helper
+ *     connected" mark and nothing else. Not connected shows one button, "Pairing code", and its popup.
+ *
+ * LIVE (Merges 95, 17 Nov 2026): on the https site Chrome can refuse the Builder's own reads of 127.0.0.1 (its local
+ * network permission) while the Helper's page still loads in a frame. So neither the mark nor the popup may wait on
+ * the Builder's read: the mark follows the Helper's page, and the popup always shows the Helper's code box.
  *
  * WHY THE POPUP HOLDS THE HELPER'S OWN PAGE. The Helper takes a pairing code only from its own page
  * (`127.0.0.1:47821/dock`): a code sent from the Builder's origin is refused (tests/agents-runner-pairing.mjs), and the
@@ -29,9 +33,9 @@ import { dockShown, useLive, usePrivate } from "@/features/agents/feed";
 import { veilFeed } from "@/features/agents/lanes";
 import { columnsOf } from "@/features/agents/manager";
 import { badgeOf } from "@/features/agents/privacy";
-import { canSend, hearPairing, useConnect } from "@/features/agents/panel/connect";
+import { BLOCKED_WORDS, hearPairing, useConnect } from "@/features/agents/panel/connect";
 import { openManager, pressCoordinator } from "@/features/agents/store";
-import { dockRows, type DockRow } from "./rows";
+import { dockRows, pairedHere, type DockRow } from "./rows";
 
 /** The dock's width: the Agents side panel's narrowest (LEFT_MIN in AgentsLeft.tsx), so the cards keep their room. */
 export const DOCK_WIDTH = 320;
@@ -48,7 +52,7 @@ export function BuildsDock() {
   const asked = useLive((s) => s.lanes.asked === true);
   const helper = useLive((s) => s.helper.state);
   const pair = useConnect();
-  const connected = canSend(helper, pair);
+  const connected = pairedHere(pair);
   const [open, setOpen] = React.useState(false);
   const frame = React.useRef<HTMLIFrameElement>(null);
 
@@ -138,7 +142,7 @@ export function BuildsDock() {
           </header>
         ) : null}
         {helper === "off" && open ? (
-          <p data-builds-dock-helper-off="" className="m-0 px-3 pb-3 text-[12px] text-fg-muted">The Helper isn&apos;t answering on this PC. Start Polio Helper, then press Pairing code again.</p>
+          <p data-builds-dock-helper-off="" className="m-0 px-3 pb-2 text-[12px] text-fg-muted">{pair.access === "denied" ? BLOCKED_WORDS : "If the box below stays empty, start Polio Helper on this PC."}</p>
         ) : null}
         <iframe
           ref={frame}
@@ -149,7 +153,7 @@ export function BuildsDock() {
           scrolling="no"
           sandbox="allow-scripts allow-forms allow-same-origin"
           allow="loopback-network; local-network; local-network-access"
-          className={open && helper !== "off" ? "h-[230px] w-full border-0 bg-white" : "h-px w-px border-0"}
+          className={open ? "h-[230px] w-full border-0 bg-white" : "h-px w-px border-0"}
         />
       </div>
     </>

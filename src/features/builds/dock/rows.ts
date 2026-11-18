@@ -26,3 +26,10 @@ export function dockRows(cols: Column[]): DockRow[] {
   return live;
 }
 
+
+/**
+ * LIVE (Merges 95): the Helper is connected when ITS page says this browser is paired ("live"), and no send has come
+ * back refused since. Not the Builder's own read of `/health`, which Chrome may refuse on the https site while the
+ * Helper's page in the frame still loads.
+ */
+export const pairedHere = (c: { frame: string; refused: boolean }) => c.frame === "live" && !c.refused;
