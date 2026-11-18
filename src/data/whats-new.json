@@ -167,6 +167,22 @@
         { "words": "The red question button, the turns count and the repeated name on the coordinator's head" },
         { "words": "The state dot, the Builder / Blender tag and the turns count on each chat" }
       ]
+    },
+    {
+      "merge": 124,
+      "commit": "lane",
+      "at": "2026-11-18T09:15:00-08:00",
+      "added": [
+        { "words": "The line at the foot of the coordinator panel is blank with a blinking cursor; New coordinator is the + at its right", "where": "[data-terminal-row]" },
+        { "words": "A folder after the coordinator's number for each build its chats work on", "where": "[data-manager-builds]" },
+        { "words": "A chat's model reads short: O5.5M is Opus 5.5 on medium, F5.2H is Fable 5.2 on high", "where": "[data-manager-chip-open]" },
+        { "words": "Press a chat's own icon to open it in the desktop app", "where": "[data-manager-open-chat]" },
+        { "words": "Save as a note and Start a new chat are small buttons on a chat's message line; hover says which", "where": "[data-manager-bar]" }
+      ],
+      "removed": [
+        { "words": "The All / Builder / Blender chips above the chats" },
+        { "words": "The blue Open link, the three dots on a chat's message line, and the word Terminal at the foot" }
+      ]
     }
   ]
 }

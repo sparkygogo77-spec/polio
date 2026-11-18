@@ -17,7 +17,7 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import type { LaneChat } from "../lanes";
-import { cpuWords, memWords, pillShare, type OwnerCost } from "../manager";
+import { areaColour, cpuWords, memWords, pillShare, type OwnerCost } from "../manager";
 
 /** "5 min" → "5m", "5 h" → "5h", "12 s" → "12s", "3 d" → "3d". */
 export function tightAge(age: string): string {
@@ -71,7 +71,13 @@ function useTrail(id: string, mem: number | null): number[] {
 
 export const PANE_POLISH_CSS = `@keyframes pane-usage-pulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(.72);opacity:.55}}
 @media (prefers-reduced-motion: reduce){[data-manager-usage]{animation:none!important}}
-[data-manager-column-body]{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.28) transparent}`;
+[data-manager-column-body]{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.28) transparent}
+@keyframes pane-caret{0%,49%{opacity:1}50%,100%{opacity:0}}
+[data-terminal-caret]{animation:pane-caret 1.06s steps(1) infinite}
+@media (prefers-reduced-motion: reduce){[data-terminal-caret]{animation:none!important}}
+[data-manager-bar]:focus-within{box-shadow:inset 0 0 0 1px rgba(159,227,255,.55)}
+[data-manager-bar] input:focus{outline:none}
+[data-manager-icon-key]:not(:disabled):hover{color:#fff!important;background:rgba(255,255,255,.14)!important}`;
 
 /**
  * The PC-use bar of a chat pane. `cost` null: nothing of the chat runs on the PC (`pcKnown`), or the Helper has not
@@ -128,7 +134,7 @@ export function PcBar({ chat, cost, heaviest, pcKnown, priv, look, last, onOver 
     <span data-manager-pill="" data-manager-pcbar={look} data-empty={cost ? undefined : "1"} tabIndex={0} title={title}
       onMouseEnter={() => onOver(true)} onMouseLeave={() => onOver(false)} onFocus={() => onOver(true)} onBlur={() => onOver(false)}
       className="inline-flex min-w-0 items-center"
-      style={{ flex: "1 1 150px", maxWidth: 240, height: 18, boxSizing: "border-box", gap: 6, padding: "0 8px 0 4px", borderRadius: 999, background: "rgba(4,6,12,.74)", border: "1px solid rgba(255,255,255,.34)", color: "#fff", textShadow: "none", font: `800 10px/1 ${SANS}`, fontVariantNumeric: "tabular-nums", cursor: "help" }}>
+      style={{ flex: "0 1 132px", maxWidth: 132, height: 18, boxSizing: "border-box", gap: 6, padding: "0 8px 0 4px", borderRadius: 999, background: "rgba(4,6,12,.74)", border: "1px solid rgba(255,255,255,.34)", color: "#fff", textShadow: "none", font: `800 10px/1 ${SANS}`, fontVariantNumeric: "tabular-nums", cursor: "help" }}>
       <span data-manager-usage={use.on ? "on" : "off"} role="img" aria-label={use.words} className="inline-block shrink-0 rounded-full"
         style={{ width: 10, height: 10, boxSizing: "border-box", background: use.on ? "#3dffae" : "#141922", border: `1px solid ${use.on ? "#dcfff1" : "#56607a"}`, boxShadow: use.on ? "0 0 7px #3dffae" : "none", animation: use.on ? "pane-usage-pulse 1.2s ease-in-out infinite" : "none" }} />
       {inside}
@@ -173,5 +179,75 @@ export function PicturePeek({ peek }: { peek: PeekPictures | null }) {
       </div>
     </div>,
     document.body,
+  );
+}
+
+/* ------------------------------------------------------------ J's second Mark up (18 Nov 2026, 16:42 UTC) */
+
+/** The head's C-number: a clean DIN-style face that is on J's PC already (nothing is downloaded), then near kin. */
+export const HEAD_FONT = "'Bahnschrift', 'DIN Alternate', 'Avenir Next', 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif";
+
+/** Mark 7: "Opus 5.5" + "medium" reads "O5.5M"; Fable "F5.2", Sonnet "S5.5", Haiku "H5.5"; high "H", low "L", xhigh "XH", max "MAX". */
+export function shortModel(model: string, effort = ""): string {
+  const m = model.trim();
+  if (!m) return "";
+  const word = (m.match(/[A-Za-z]+/) ?? [""])[0], n = (m.match(/\d+(?:\.\d+)?/) ?? [""])[0];
+  const e = effort.trim().toLowerCase();
+  const tail = e === "xhigh" ? "XH" : e === "max" ? "MAX" : e ? e[0]!.toUpperCase() : "";
+  return `${word ? word[0]!.toUpperCase() : ""}${n}${tail}` || m;
+}
+/** The model button's words: "O5.5M", and "O5.5M → F5.2H" while another was asked for and not yet set. */
+export function shortChip(now: { model: string; effort: string } | null, asked: { model: string; effort: string } | null): string {
+  const was = now ? shortModel(now.model, now.effort) : "?";
+  return asked && !(now && now.model === asked.model && now.effort === asked.effort) ? `${was} → ${shortModel(asked.model, asked.effort)}` : was;
+}
+/** The same in whole words, for the hover. */
+export function longChip(now: { model: string; effort: string } | null, asked: { model: string; effort: string } | null): string {
+  const say = (m: { model: string; effort: string }) => (m.effort ? `${m.model}, ${m.effort} effort` : m.model);
+  return `${now ? `Runs on ${say(now)}` : "Its model is not said"}${asked && !(now && now.model === asked.model && now.effort === asked.effort) ? `; ${say(asked)} asked for` : ""}. Press to ask for another.`;
+}
+
+const GLYPH: Record<string, React.ReactNode> = {
+  /* a page with its top bar: the site Builder */
+  builder: <><rect x="7" y="8.5" width="10" height="7" rx="1" fill="none" stroke="currentColor" strokeWidth="1.4" /><path d="M7 11h10" stroke="currentColor" strokeWidth="1.4" /></>,
+  /* a cube: 3D work */
+  blender: <path d="M12 7.6l4.4 2.3v4.4L12 16.6l-4.4-2.3V9.9zM7.6 9.9L12 12.2l4.4-2.3M12 12.2v4.4" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />,
+  /* a prompt: the console */
+  console: <path d="M7.5 9.5l3 2.5-3 2.5M12.5 15h4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />,
+  /* a tick: tests */
+  tests: <path d="M7.8 12.2l2.8 2.8 5.6-5.8" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />,
+};
+/**
+ * Mark 3: after the C-number, one folder for each build its chats work on (the Builder, Blender, the console …), in
+ * that build's colour with its sign on the front. Hover says the build and how many chats are on it.
+ */
+export function BuildIcons({ areas }: { areas: { area: string; count: number }[] }) {
+  if (!areas.length) return null;
+  return (
+    <span data-manager-builds={areas.length} className="inline-flex shrink-0 items-center" style={{ gap: 5 }}>
+      {areas.slice(0, 6).map((a) => {
+        const key = a.area.trim().toLowerCase(), tint = areaColour({ area: a.area }) || "#b9b3c9";
+        const words = `${a.area}: ${a.count} ${a.count === 1 ? "chat" : "chats"} working on it`;
+        return (
+          <span key={a.area} data-manager-build={a.area} role="img" aria-label={words} title={words} tabIndex={0} className="inline-flex" style={{ color: "#06101a", cursor: "help" }}>
+            <svg width="26" height="22" viewBox="0 0 24 20" aria-hidden>
+              <path d="M2 4.2C2 3 3 2 4.2 2h4.3c.7 0 1.3.3 1.7.9l.9 1.3h8.7C21 4.2 22 5.2 22 6.4v9.4c0 1.2-1 2.2-2.2 2.2H4.2C3 18 2 17 2 15.8z" fill={tint} stroke="rgba(0,0,0,.55)" strokeWidth="1" />
+              <path d="M2 7h20" stroke="rgba(255,255,255,.55)" strokeWidth="1" />
+              {GLYPH[key] ?? <text x="12" y="15.6" textAnchor="middle" fontSize="8.5" fontWeight="900" fill="currentColor" fontFamily={SANS}>{(a.area.trim()[0] ?? "?").toUpperCase()}</text>}
+            </svg>
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
+/** Marks 9 and 11: one small picture button on a chat's message line; its hover label says what it does. */
+export function IconKey({ label, on = true, tint = "#9fe3ff", children, ...rest }: { label: string; on?: boolean; tint?: string; children: React.ReactNode } & Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "title" | "aria-label">) {
+  return (
+    <button type="button" data-manager-icon-key="" title={label} aria-label={label} {...rest}
+      className="inline-flex shrink-0 items-center justify-center" style={{ width: 20, height: 18, borderRadius: 4, border: 0, background: "transparent", color: on ? tint : "#5b6472", transition: "color .12s, background .12s" }}>
+      {children}
+    </button>
   );
 }
