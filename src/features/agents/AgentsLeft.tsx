@@ -305,7 +305,9 @@ export function AgentsLeftPanel() {
   React.useEffect(() => dockShown(), []);
   return (
     <aside data-agents-left="" data-coord={col?.id ?? ""} data-colour={col?.colours.outer ?? ""} aria-label={`Agents · ${col ? coordLabel(col) : "coordinator"}`}
-      className="relative flex min-h-0 shrink-0 flex-col" style={{ width, background: "#06030c", borderRight: `1px solid ${col?.colours.outer ?? "rgba(255,255,255,.2)"}` }}>
+      className="relative flex min-h-0 shrink-0 flex-col" style={{ width, background: "transparent" }}>
+      {/* 🪐 SKY (J, 18 Nov, edit 1): no section of its own: the board's nebula (mounted once under this panel and the
+          board, StudioPage) shows round the coordinator's ring. */}
       <SideEdge width={width} onWidth={setWidth} min={LEFT_MIN} max={leftMax()} dflt={LEFT_DEFAULT} label="Agents panel width" />
       {helper === "off" ? <StartHelper /> : null}
       {helper !== "off" ? <PairStrip /> : null}

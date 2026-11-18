@@ -48,6 +48,26 @@ export function voidLines(coord: VoidCoord | null, said: SaidLine[] = []): VoidL
   return rows.sort((a, b) => time(a.at) - time(b.at) || a.n - b.n).map(({ n: _n, ...l }) => l);
 }
 
+/** 🪐 SKY (J's Mark up, 18 Nov 2026, 6:34 pm): a header in the void is the time alone, "06 30", at most one every 5 minutes. */
+export const HEADER_EVERY_MS = 5 * 60_000;
+export function headerTime(at: string): string {
+  const t = Date.parse(at);
+  if (!Number.isFinite(t)) return "";
+  const d = new Date(t);
+  const h = d.getHours() % 12 || 12;
+  return `${String(h).padStart(2, "0")} ${String(d.getMinutes()).padStart(2, "0")}`;
+}
+/** Per line, its header ("06 30") or "" when a header came less than 5 minutes before it. */
+export function headersOf(lines: Pick<VoidLine, "at">[]): string[] {
+  let last = -Infinity;
+  return lines.map((l) => {
+    const t = time(l.at);
+    if (!t || t - last < HEADER_EVERY_MS) return "";
+    last = t;
+    return headerTime(l.at);
+  });
+}
+
 /**
  * What J got from a chat, in plain words: its "You get:" sentence when its report or last line has one (lane-rules:
  * reports are You get · Look at · Not done), else the whole of its last line.

@@ -32,7 +32,7 @@
  */
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { AppWindow, Archive, Box, Circle, Globe, Hexagon, Maximize2, MoreHorizontal, PanelLeft, SquareTerminal, Undo2, X } from "lucide-react";
+import { AppWindow, Archive, Box, Circle, Globe, Hexagon, MoreHorizontal, PanelLeft, SquareTerminal, Undo2, X } from "lucide-react";
 import { cn } from "@/core/lib/cn";
 import { moltenClass, moltenKeyClass, moltenSeed, type MoltenKind } from "@/core/ui/molten";
 import { openMarkup, useMarkup } from "@/features/markup/store";
@@ -42,7 +42,7 @@ import { LanesBoard } from "./LanesBoard";
 import { Workspace } from "@/features/studio/Workspace";
 import { managerShown, readLanes, setPrivate, useLive, usePrivate } from "./feed";
 import { badgeOf, scrub } from "./privacy";
-import { closeDock, closeManager, openManager, useAgents } from "./store";
+import { closeDock, closeManager, useAgents } from "./store";
 import {
   HELPER_COLOUR, STATE_COLOUR, STATE_WORD, ageOf, carriedWords, chatLink, chatsAbout, helperWords, pictureKind, pictureUrl, veilFeed, whenOf,
   type ChatState, type Decision, type LaneChat, type LaneCoordinator, type LanesFeed, type MergeLine,
@@ -87,6 +87,9 @@ async function post(url: string, body: Record<string, unknown>, newer = false): 
     return { ok: false, says: newer ? "Not saved on your PC: the Helper is off, or older than this Builder (it takes this press once it is updated)." : "Not sent: the helper isn't running. Start it from the panel's Start the helper, then press again." };
   } finally { clearTimeout(timer); }
 }
+
+/** 🪐 SKY: how tall the ring board stands above the docked coordinator (J, 18 Nov, edit 4). */
+export const RING_TOP_H = 190;
 
 function useNow(ms = 1000): number {
   const [now, setNow] = React.useState(() => Date.now());
@@ -1097,27 +1100,30 @@ export function AgentsManager({ docked, look = "pour" }: { docked?: string; look
   const continueIn = async (d: Decision): Promise<string> => { const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "continue", target: d.id, text: "" }, true); return r.ok ? "Saved: the coordinator starts a chat to carry it on." : r.says; };
   const pressFor = async (kind: string, target: string, text: string): Promise<string> => { const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind, target, text }, true); return r.ok ? "" : r.says; };
   const firstRound = slides.findIndex((x) => x.kind === "round");
+  /* 🪐 SKY (edit 13): the open picture questions and rounds go to the message box's three boxes, newest last; a press opens its slide. */
+  const boxPictures = React.useMemo(() => slides.map((x) => {
+    const opts = x.kind === "question" ? x.d.options : x.r.options;
+    const img = opts.map((o) => o.picture).find((pic) => !!pic && pictureKind(pic) === "image") ?? "";
+    return { id: x.id, kind: x.kind, title: x.title, src: img && base ? pictureUrl(base, img) : "" };
+  }), [slides, base]);
   const sayTo = async (x: LaneChat, words: string): Promise<string> => { const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "say", target: x.id, text: words }, true); return r.ok ? "" : r.says; };
   const loose = unowned(pc, cols);
   const flip = (x: LaneChat, was: boolean) => setFlipped((f) => { const n = { ...f, [x.id]: !was }; keep(OPEN_KEY, n); return n; });
+  const tab: React.CSSProperties = { height: 21, padding: "0 6px", borderRadius: 7, fontSize: 10.5, fontWeight: 700, color: INK, background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.26)" };
   const head: React.CSSProperties = { height: 24, padding: "0 9px", borderRadius: 7, fontSize: 11.5, fontWeight: 700, color: INK, background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.26)" };
 
   return (
-    <section data-agents-manager={isDocked ? undefined : ""} data-agents-docked={isDocked ? dockedId : undefined} data-manager-columns={cols.length} aria-label={isDocked ? "Coordinator panel" : "Agents manager"} className={isDocked ? "relative flex min-h-0 flex-1 flex-col" : "fixed inset-x-0 bottom-0 top-(--topbar-h) z-[65] flex flex-col"} style={{ fontFamily: mono, color: INK, background: "#06030c" }}>
+    <section data-agents-manager={isDocked ? undefined : ""} data-agents-docked={isDocked ? dockedId : undefined} data-manager-columns={cols.length} aria-label={isDocked ? "Coordinator panel" : "Agents manager"} className={isDocked ? "relative flex min-h-0 flex-1 flex-col" : "fixed inset-x-0 bottom-0 top-(--topbar-h) z-[65] flex flex-col"} style={{ fontFamily: mono, color: INK, background: isDocked ? "transparent" : "#06030c" }}>
       {/* Mark 32: the same nebula the boards stand on (the workspace's own ground), not a background of its own. Docked, the board's own ground is beside it. */}
       {isDocked ? null : <div aria-hidden data-manager-nebula="workspace" className="pointer-events-none absolute inset-0"><Workspace /></div>}
       {isDocked ? (
-        <header data-docked-bar="" className="relative z-10 flex shrink-0 flex-wrap items-center gap-1 px-2 py-1" style={{ borderBottom: "1px solid rgba(255,255,255,.14)", background: "rgba(6,3,12,.55)" }}>
-          <button type="button" data-manager-words={words ? "on" : "off"} aria-pressed={words} style={{ ...head, height: 21, fontSize: 10.5, padding: "0 6px" }} title={words ? "Words on: every chat's sentences show. Press to hide them." : "Words off: press to show every chat's sentences."} onClick={() => setWords((w) => { keep(WORDS_KEY, { on: !w }); return !w; })}>{words ? "Words on" : "Words off"}</button>
-          <button type="button" data-manager-rounds={slides.filter((x) => x.kind === "round").length} style={{ ...head, height: 21, fontSize: 10.5, padding: "0 6px", opacity: firstRound >= 0 ? 1 : 0.5 }} disabled={firstRound < 0} title="Every open picture round" onClick={() => setSlideAt(firstRound)}>Rounds · {slides.filter((x) => x.kind === "round").length}</button>
-          <button type="button" data-manager-merges={feed?.merges?.length ?? 0} aria-expanded={mergesOpen} style={{ ...head, height: 21, fontSize: 10.5, padding: "0 6px" }} onClick={() => setMergesOpen((o) => !o)}>Merges{feed?.merges?.[0] ? ` · ${feed.merges[0].n} ${feed.merges[0].state}` : ""}</button>
-          <button type="button" data-manager-markup="" style={{ ...head, height: 21, fontSize: 10.5, padding: "0 6px" }} title="Mark up: draw on the screen to show the coordinator what is wrong" onClick={openMarkup}>✍️ Mark up</button>
-          <button type="button" data-manager-private={priv ? "on" : "off"} aria-pressed={priv} style={{ ...head, height: 21, fontSize: 10.5, padding: "0 6px" }} title={priv ? "Private: press to show names again." : "Private is off: press to hide names, memory and models for a screenshot."} onClick={() => setPrivate(!priv)}>{priv ? "🫥 Private" : "Private off"}</button>
-          {/* The whole-screen manager, one press away (every coordinator's column side by side). */}
-          <button type="button" data-agents-manager-open="" title="The whole screen: every coordinator's column side by side, the ring beside them" style={{ ...head, height: 21, fontSize: 10.5, padding: "0 6px" }} onClick={openManager}><Maximize2 className="mr-1 inline size-3" />Whole screen</button>
-          <button type="button" data-docked-collapse={collapsed ? "collapsed" : "extended"} aria-pressed={collapsed} style={{ ...head, height: 21, fontSize: 10.5, padding: "0 6px" }} title={collapsed ? "Extended: the column with every chat open" : "Collapsed: the head, then the coordinator's messages"} onClick={() => { collapse(!collapsed); setProducts(false); }}>{collapsed ? "▾ Every chat" : "▴ Messages"}</button>
-          <button type="button" data-manager-close="" aria-label="Give the site panel back" title="Give the site panel back" className="ml-auto" style={{ ...head, height: 21, padding: "0 5px" }} onClick={closeDock}><X className="size-3.5" /></button>
-        </header>
+        /* 🪐 SKY (J, 18 Nov, edit 4): the whole ring board at the top left, above the coordinator, on the nebula. */
+        feed ? (
+          <div data-manager-orbs="" data-ring-top="" className="relative z-10 shrink-0" style={{ height: RING_TOP_H, width: "100%", maxWidth: 420 }}>
+            <LanesBoard beside={{ feed: beside.feed, colours: beside.colours, names: beside.names, counts: beside.counts, lit: point ?? over ?? pin, onPoint: setPoint, onPress: pressOrb, slots: beside.slots, archived: inNucleus.length, onNucleus: () => setNucleusOpen((o) => !o) }} />
+            {nucleusOpen ? <NucleusList chats={inNucleus} now={now} onClose={() => setNucleusOpen(false)} onPutBack={(x) => void archive(x, false)} /> : null}
+          </div>
+        ) : null
       ) : <header className="relative z-10 flex h-9 shrink-0 items-center gap-3 px-3" style={{ borderBottom: "1px solid rgba(255,255,255,.14)", background: "rgba(6,3,12,.55)" }}>
         <span className="text-xs font-semibold tracking-wide">AGENTS MANAGER</span>
         <span data-manager-helper={helper.state} className="inline-flex items-center gap-1.5" style={{ fontSize: 11, color: SOFT }}>
@@ -1198,6 +1204,8 @@ export function AgentsManager({ docked, look = "pour" }: { docked?: string; look
                       {/* Marks 10 and 41: the head's details as blocks J moves himself. */}
                       <HeadBlocks order={blocks} onOrder={(o) => { setBlocks(o); keep(BLOCKS_KEY, o); }} render={(b) => {
                         const k = col.coord!;
+                        /* 🪐 SKY (6:30 pm): docked, the model is a very small drop-down by the message box instead. */
+                        if (b === "model" && isDocked) return null;
                         if (b === "model") return <ModelChip chat={k} asked={models[k.id] ?? null} priv={priv} onAsk={(m, e) => askModel(k, m, e)} />;
                         const t = b === "doing" ? k.note : k.last;
                         return words && t ? <p data-manager-head-details="" className="m-0" style={{ fontSize: 11.5, color: INK, overflowWrap: "anywhere" }}>{scrub(priv, t)}</p> : null;
@@ -1219,6 +1227,22 @@ export function AgentsManager({ docked, look = "pour" }: { docked?: string; look
                     </>
                   ) : null}
                 </Block>
+                {/* 🪐 SKY (J, 18 Nov, edit 6): the tab bar right under the coordinator's information, above its messages, inside
+                    the panel's own ring so nothing bleeds over its colour. The whole-screen button is gone (edit 3): the
+                    side-panel key in the board's tool row turns the panel to the whole screen and back. */}
+                {isDocked ? (
+                  <nav data-docked-bar="" aria-label="Coordinator tabs" className="flex shrink-0 flex-wrap items-center gap-1 px-2 py-1" style={{ borderBottom: `1px solid ${cc.inner}55`, background: "rgba(0,0,0,.35)" }}>
+                    <button type="button" data-manager-words={words ? "on" : "off"} aria-pressed={words} style={tab} title={words ? "Words on: every chat's sentences show. Press to hide them." : "Words off: press to show every chat's sentences."} onClick={() => setWords((w) => { keep(WORDS_KEY, { on: !w }); return !w; })}>{words ? "Words on" : "Words off"}</button>
+                    <button type="button" data-manager-rounds={slides.filter((x) => x.kind === "round").length} style={{ ...tab, opacity: firstRound >= 0 ? 1 : 0.5 }} disabled={firstRound < 0} title="Every open picture round" onClick={() => setSlideAt(firstRound)}>Rounds · {slides.filter((x) => x.kind === "round").length}</button>
+                    <button type="button" data-manager-merges={feed?.merges?.length ?? 0} aria-expanded={mergesOpen} style={tab} onClick={() => setMergesOpen((o) => !o)}>Merges{feed?.merges?.[0] ? ` · ${feed.merges[0].n} ${feed.merges[0].state}` : ""}</button>
+                    <button type="button" data-manager-markup="" style={tab} title="Mark up: draw on the screen to show the coordinator what is wrong" onClick={openMarkup}>✍️ Mark up</button>
+                    <button type="button" data-manager-private={priv ? "on" : "off"} aria-pressed={priv} style={tab} title={priv ? "Private: press to show names again." : "Private is off: press to hide names, memory and models for a screenshot."} onClick={() => setPrivate(!priv)}>{priv ? "🫥 Private" : "Private off"}</button>
+                    <button type="button" data-docked-collapse={collapsed ? "collapsed" : "extended"} aria-pressed={collapsed} style={tab} title={collapsed ? "Extended: the column with every chat open" : "Collapsed: the head, then the coordinator's messages"} onClick={() => { collapse(!collapsed); setProducts(false); }}>{collapsed ? "▾ Every chat" : "▴ Messages"}</button>
+                    {/* Edit 3 of the 6:26 pm note (GUESS where his line was cut): what it made, one small press up here; the messages run to the bottom. */}
+                    <button type="button" data-docked-products={col.foot.length} aria-pressed={products} style={{ ...tab, color: products ? "#04121c" : INK, background: products ? cc.inner : tab.background }} title="What this coordinator made: its finished chats" onClick={() => setProducts((p) => !p)}>What it made · {col.foot.length}</button>
+                    <button type="button" data-manager-close="" aria-label="Give the site panel back" title="Give the site panel back" className="ml-auto" style={{ ...tab, padding: "0 5px" }} onClick={closeDock}><X className="size-3.5" /></button>
+                  </nav>
+                ) : null}
                 {/* The body: the chats, or the question that opened over them. */}
                 {isDocked && products ? (
                   <div data-panel-slot="products" data-docked-products-page="" className="flex min-h-0 flex-1 flex-col">
@@ -1286,12 +1310,12 @@ export function AgentsManager({ docked, look = "pour" }: { docked?: string; look
                 {/* VOID's slot (⬛ VOID lane): the coordinator's own messages, whole, when the panel is collapsed. */}
                 {isDocked ? (
                   <div data-panel-slot="void" hidden={!collapsed || products} className="flex min-h-0 flex-1 flex-col">
-                    {collapsed && !products ? <MessageVoid coord={col.coord ? withWholeLines(col.coord, col.coord.whole ?? null) : null} feed={feed} colour={cc} priv={priv} look={look} question={openQ} name={coordLabel(col)} style={{ flex: 1, minHeight: 0 }} /> : null}
+                    {collapsed && !products ? <MessageVoid coord={col.coord ? withWholeLines(col.coord, col.coord.whole ?? null) : null} feed={feed} colour={cc} priv={priv} look={look} question={openQ} name={coordLabel(col)} asked={col.coord ? models[col.coord.id] ?? null : null} onModel={col.coord ? (m, e) => askModel(col.coord!, m, e) : undefined} pictures={boxPictures} onPicture={(id) => { const at = slides.findIndex((sl) => sl.id === id); if (at >= 0) { markSeen(id); setSlideAt(at); } }} style={{ flex: 1, minHeight: 0 }} /> : null}
                   </div>
                 ) : null}
                 {/* The foot: finished chats by age, newest first; the archived ones, findable, never deleted. */}
-                <Block kind={cc.block} turn={cc.turn} seed={`${col.id}:foot`} at={ci + 1} data-manager-foot={col.id} data-panel-slot={isDocked && !products ? "products" : undefined} hidden={isDocked && products} data-open={foot ? "1" : "0"} className="shrink-0" style={{ borderTop: `${RING.inner}px solid ${cc.inner}`, padding: "10px 13px 10px" }}>
-                  <button type="button" data-manager-foot-toggle="" aria-expanded={foot} className="flex w-full items-baseline gap-2 text-left" style={{ fontSize: 12, color: INK }} data-docked-products={isDocked ? col.foot.length : undefined} onClick={() => (isDocked ? setProducts(true) : setFootOpen((f) => ({ ...f, [col.id]: !foot })))}>
+                <Block kind={cc.block} turn={cc.turn} seed={`${col.id}:foot`} at={ci + 1} data-manager-foot={col.id} hidden={isDocked} data-open={foot ? "1" : "0"} className="shrink-0" style={{ borderTop: `${RING.inner}px solid ${cc.inner}`, padding: "10px 13px 10px" }}>
+                  <button type="button" data-manager-foot-toggle="" aria-expanded={foot} className="flex w-full items-baseline gap-2 text-left" style={{ fontSize: 12, color: INK }} onClick={() => (isDocked ? setProducts(true) : setFootOpen((f) => ({ ...f, [col.id]: !foot })))}>
                     <b style={{ color: cc.inner, fontSize: 14 }}>{isDocked ? "What it made" : "Age"}</b>
                     <span>{foot ? "▾" : "▸"} {col.foot.length} finished{ages.length ? ` · newest ${ages[0]}, oldest ${ages[ages.length - 1]}` : ""}{col.retired.length ? ` · ${col.retired.length} retired ${col.retired.length === 1 ? "coordinator" : "coordinators"}` : ""}{col.archived.length ? ` · ${col.archived.length} archived` : ""}</span>
                   </button>
@@ -1330,13 +1354,6 @@ export function AgentsManager({ docked, look = "pour" }: { docked?: string; look
         })}
         {/* The nebula shows between the columns and the rail. */}
         {!stacked && !isDocked ? <div aria-hidden data-manager-gap="" className="min-w-0 flex-1" /> : null}
-        {/* Docked: the ring small at the top right over the board (J's "new ring placement", line 12). */}
-        {isDocked && feed ? (
-          <FloatingRing>
-            <LanesBoard beside={{ feed: beside.feed, colours: beside.colours, names: beside.names, counts: beside.counts, lit: point ?? over ?? pin, onPoint: setPoint, onPress: pressOrb, slots: beside.slots, archived: inNucleus.length, onNucleus: () => setNucleusOpen((o) => !o) }} />
-            {nucleusOpen ? <NucleusList chats={inNucleus} now={now} onClose={() => setNucleusOpen(false)} onPutBack={(x) => void archive(x, false)} /> : null}
-          </FloatingRing>
-        ) : null}
         {/* The rail (marks 9, 13): the ring in the top right, the coordinator's terminal under it, the rest of the height. */}
         {feed && !isDocked ? (
           <div data-manager-rail="" className="flex min-h-0 shrink-0 flex-col gap-2" style={{ width: stacked ? "100%" : lay.rail, minHeight: stacked ? 760 : undefined }}>
@@ -1371,34 +1388,6 @@ export function AgentsManager({ docked, look = "pour" }: { docked?: string; look
       ) : null}
       {said ? <div data-manager-said="" role="status" className="absolute bottom-4 right-4 z-40 rounded-xl px-4 py-2" style={{ background: "rgba(10,6,20,.94)", border: "1px solid rgba(255,140,140,.5)", fontSize: 12.5, maxWidth: "50%" }}>{said}</div> : null}
     </section>
-  );
-}
-
-/**
- * The ring, small, over the board's top right corner (LEFTDOCK, line 12): it follows the board's box as the panel is
- * sized, and takes no more than a corner: 300 by 200 at most, a fifth of the board's width at least 180.
- */
-function FloatingRing({ children }: { children: React.ReactNode }) {
-  const [at, setAt] = React.useState<{ top: number; right: number; w: number; h: number } | null>(null);
-  React.useEffect(() => {
-    const board = document.querySelector<HTMLElement>("[data-studio-scroll]");
-    if (!board) return;
-    const fit = () => {
-      const r = board.getBoundingClientRect();
-      const w = Math.round(Math.max(150, Math.min(240, r.width * 0.18)));
-      setAt({ top: Math.round(r.top + 8), right: Math.round(window.innerWidth - r.right + 12), w, h: Math.round(w * 0.66) });
-    };
-    fit();
-    const ro = new ResizeObserver(fit);
-    ro.observe(board);
-    window.addEventListener("resize", fit);
-    return () => { ro.disconnect(); window.removeEventListener("resize", fit); };
-  }, []);
-  if (!at) return null;
-  return createPortal(
-    /* Small, and only its orbs and sun take a press: the site under the rest of the corner stays reachable. */
-    <div data-manager-orbs="" data-ring-floating="" className="pointer-events-none fixed z-[45] [&_*]:pointer-events-none [&_[data-lanes-hit]]:pointer-events-auto [&_[data-lanes-sun]]:pointer-events-auto [&_button]:pointer-events-auto" style={{ top: at.top, right: at.right, width: at.w, height: at.h }}>{children}</div>,
-    document.body,
   );
 }
 

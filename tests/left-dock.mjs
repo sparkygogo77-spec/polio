@@ -130,7 +130,7 @@ try {
     check(`5 @${W}: nothing stands over the board`, covering.length === 0, covering.join(" | "));
     const cols = await page.$$eval("[data-manager-column]", (els) => els.map((e) => e.getAttribute("data-label")));
     check(`6/9 @${W}: the panel is the first coordinator's column, alone`, cols.join() === "C11" && (await page.getAttribute("[data-agents-left]", "data-coord")) === C11.id, cols.join());
-    check(`6 @${W}: VOID's two slots are there`, (await page.locator("[data-agents-left] [data-panel-slot=void]").count()) === 1 && (await page.locator("[data-agents-left] [data-panel-slot=products]").count()) === 1);
+    check(`6 @${W}: VOID's slot is there, and What it made is one press in the tab bar (🪐 SKY)`, (await page.locator("[data-agents-left] [data-panel-slot=void]").count()) === 1 && (await page.locator("[data-agents-left] [data-docked-bar] [data-docked-products]").count()) === 1);
     if (W === 1280) {
       /* 8/10: VOID's pieces in the slots. Collapsed first (kept per browser; it starts collapsed). */
       await page.waitForSelector("[data-agents-left] [data-panel-slot=void] [data-message-void]", { timeout: 15_000 }).catch(() => {});
@@ -147,9 +147,10 @@ try {
       await page.locator("[data-docked-collapse]").click();
       await page.waitForSelector("[data-agents-left] [data-message-void]", { timeout: 10_000 }).catch(() => {});
     }
-    await page.waitForSelector("[data-ring-floating] [data-lanes-sun]", { timeout: 15_000 }).catch(() => {});
-    const ring = await box(page, "[data-ring-floating]"), board2 = await box(page, "[data-studio-scroll]");
-    check(`12 @${W}: the ring sits small in the board's top right corner`, !!ring && !!board2 && ring.r <= board2.r && ring.x >= board2.x + board2.w / 2 && ring.y >= board2.y && ring.y < board2.y + 40 && ring.w <= 300, `ring ${JSON.stringify(ring)} board ${JSON.stringify(board2)}`);
+    /* 🪐 SKY (J, 18 Nov, edit 4): the ring board moved from the board's corner to the panel's top left, above the coordinator. */
+    await page.waitForSelector("[data-agents-left] [data-ring-top] [data-lanes-sun]", { timeout: 15_000 }).catch(() => {});
+    const ring = await box(page, "[data-agents-left] [data-ring-top]"), col0 = await box(page, "[data-agents-left] [data-manager-column]");
+    check(`12 @${W}: the ring board sits at the panel's top left, above the coordinator`, !!ring && !!col0 && ring.x <= col0.x + 12 && ring.b <= col0.y + 1, `ring ${JSON.stringify(ring)} column ${JSON.stringify(col0)}`);
 
     /* 11: the edge */
     const edge = await box(page, "[data-agents-left] [data-side-edge]");
