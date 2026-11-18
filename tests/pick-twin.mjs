@@ -142,16 +142,19 @@ async function compare(liveBuf, shot, rect) {
 async function lines(shot) {
   const st = await store();
   const secs = (st?.nodes ?? []).filter((n) => n.hooks?.["data-in"] === shot.hooks?.["data-pick-key"]);
-  /* A selected part shows the selection's line: that is asked for. */
-  const picked = new Set(st?.selection ?? []);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(200);
   const idle = await page.evaluate((ids) => ids.map((id) => {
+    const n = document.querySelector(`[data-node-id="${id}"]`);
+    /* A selected part shows the selection's line: that is asked for. */
+    if (n && (n.hasAttribute("data-picked") || n.querySelector("[data-picked]")?.closest("[data-node-id]") === n)) return { id, selected: true, line: true, fill: true, border: true };
     const d = document.querySelector(`[data-node-id="${id}"] [data-part-drawn]`);
     const p = document.querySelector(`[data-node-id="${id}"] [data-part]`);
     if (!d || !p) return { id, gone: true };
     const clear = (c) => c === "transparent" || /rgba\(.*,\s*0\)$/.test(c) || c === "rgba(0, 0, 0, 0)";
     const cs = getComputedStyle(d), ps = getComputedStyle(p);
     return { id, oc: cs.outlineColor, mark: d.parentElement?.getAttribute("data-point-mark"), line: cs.outlineStyle === "none" || clear(cs.outlineColor) || parseFloat(cs.outlineWidth) === 0, fill: clear(ps.backgroundColor) && ps.backgroundImage === "none", border: parseFloat(ps.borderTopWidth) === 0 || clear(ps.borderTopColor) };
-  }), secs.filter((s) => !picked.has(s.id)).map((s) => s.id));
+  }), secs.map((s) => s.id));
   return { secs, idle };
 }
 
@@ -159,14 +162,27 @@ const takes = [];
 /* The green flag key (J's pick). */
 takes.push(await pickAndShoot(() => document.querySelector("[data-agents-key]"), "flag-key"));
 await page.mouse.move(1200, 700);
+/* The side panel (before the agents panel opens over it). */
+await page.keyboard.press("Escape");
+for (let i = 0; i < 3 && !(await page.evaluate(() => [...document.querySelectorAll("[data-side-panel]")].some((e) => e.getBoundingClientRect().width > 40))); i++) {
+  /* The coordinator's panel takes the side panel's place: the key closes it. */
+  if (await page.locator("[data-manager-pane]").count()) await page.locator("[data-agents-key]").first().click().catch(() => {});
+  await page.waitForTimeout(1500);
+}
+console.log("  side panel shown:", await page.evaluate(() => [...document.querySelectorAll("[data-side-panel]")].map((e) => Math.round(e.getBoundingClientRect().width)).join(",")), "panes", await page.locator("[data-manager-pane]").count());
+takes.push(await pickAndShoot(() => [...document.querySelectorAll("[data-side-panel]")].find((e) => e.getBoundingClientRect().width > 40), "side-panel"));
+await page.mouse.move(1200, 700);
 /* A coordinator chat pane: the panel open on the left, the pane around its head row. */
-await page.locator("[data-agents-key]").first().click().catch(() => {});
-await page.waitForSelector("[data-manager-pane]", { timeout: 25_000 }).catch(() => {});
+await page.keyboard.press("Escape");
+await page.keyboard.press("Escape");
+/* The key opens and closes the panel: press until a pane shows (after a pick the first press can land on the pick's own leftovers). */
+for (let i = 0; i < 3 && !(await page.locator("[data-manager-pane]").count()); i++) {
+  await page.locator("[data-agents-key]").first().click().catch(() => {});
+  await page.waitForSelector("[data-manager-pane]", { timeout: 8_000 }).catch(() => {});
+}
 await page.waitForTimeout(1200);
 takes.push(await pickAndShoot(() => [...document.querySelectorAll("[data-manager-pane]")].find((e) => e.getBoundingClientRect().height > 30), "chat-pane"));
 await page.mouse.move(1200, 700);
-/* The side panel. */
-takes.push(await pickAndShoot(() => [...document.querySelectorAll("[data-side-panel]")].find((e) => e.getBoundingClientRect().width > 40), "side-panel"));
 
 /* 1 and 2 for each. */
 for (const t of takes) {
@@ -202,4 +218,23 @@ if (flag) {
   await page.mouse.move(5, 940);
 }
 
+/* 3b: the same pick offered again by the other road (waiting in storage, landed on page load): it is on the document already, so nothing lands. */
+if (flag) {
+  const count = async () => ((await store())?.nodes ?? []).filter((n) => n.hooks?.["data-iface-pick"]).length;
+  const had = await count();
+  await page.evaluate(({ id, build }) => {
+    localStorage.setItem("builder.dissect.pending", JSON.stringify({ build, at: Date.now(), pick: { id, name: "Agents key", w: 152, h: 56, code: { files: [], sure: "GUESSED", how: "" }, sections: [] }, pic: null }));
+  }, { id: flag.hooks?.["data-pick-id"] ?? "pick-twin-3b", build: await page.evaluate(() => localStorage.getItem("builder.dissect.build")) });
+  await page.reload();
+  await page.waitForFunction(() => !!window.__studioHistory?.doc, null, { timeout: 40_000 }).catch(() => {});
+  await page.waitForTimeout(4000);
+  const now = await count();
+  check("3b: the same pick offered again lands no second copy", now === had, `${had} before, ${now} after`);
+}
 
+check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
+await browser.close();
+const bad = results.filter((x) => !x).length;
+console.log(`
+${results.length - bad}/${results.length} passed`);
+process.exit(bad ? 1 : 0);

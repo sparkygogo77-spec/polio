@@ -125,6 +125,9 @@ function copyOf(src: Element, families: Set<string>): Node | null {
   return out;
 }
 
+/** A file fetched for the picture, given up after a few seconds so one slow file never stalls the pick. */
+const fetchSoon = (u: string) => fetch(u, { signal: AbortSignal.timeout(4000) }).then((res) => { if (!res.ok) throw new Error(String(res.status)); return res.blob(); });
+
 const blobData = (b: Blob) => new Promise<string>((done, no) => { const r = new FileReader(); r.onload = () => done(String(r.result)); r.onerror = () => no(r.error); r.readAsDataURL(b); });
 
 /** The @font-face rules for the families the part uses, their files carried as data. */
@@ -146,7 +149,7 @@ async function fontCss(families: Set<string>): Promise<string> {
     for (const [, u = ""] of rule.matchAll(/url\("([^"]+)"\)/g)) {
       if (!u || u.startsWith("data:") || budget <= 0) continue;
       try {
-        const b = await (await fetch(u)).blob();
+        const b = await fetchSoon(u);
         budget -= b.size;
         text = text.replace(u, await blobData(b));
       } catch { /* the face is left by its address */ }
@@ -169,7 +172,7 @@ async function inlineUrls(xhtml: string): Promise<string> {
   for (const u of [...found].slice(0, 40)) {
     if (budget <= 0) break;
     try {
-      const b = await (await fetch(new URL(u.replace(/&amp;/g, "&"), location.href).href)).blob();
+      const b = await fetchSoon(new URL(u.replace(/&amp;/g, "&"), location.href).href);
       budget -= b.size;
       const data = await blobData(b);
       out = out.split(u).join(data);
@@ -218,7 +221,7 @@ export async function snapshot(el: Element): Promise<Snapshot> {
     try {
       const img = new Image();
       img.src = url;
-      await img.decode();
+      await Promise.race([img.decode(), new Promise((_, no) => setTimeout(() => no(new Error("slow")), 8000))]);
       const scale = Math.min(2, window.devicePixelRatio || 1, 8192 / Math.max(w, h));
       const c = document.createElement("canvas");
       c.width = Math.round(w * scale);
