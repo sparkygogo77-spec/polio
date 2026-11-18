@@ -21,6 +21,7 @@ import { VOID } from "@/core/ui/void";
 import { useStudio } from "@/features/studio/board/store";
 import { onScreen, WHATS_NEW } from "./registry";
 import { autoAllowed, useWhatsNew } from "./store";
+import { mergeNewsShowing } from "./MergeNews";
 
 const TIP_W = 300;
 const TIP_H = 92;
@@ -76,7 +77,8 @@ export function WhatsNew() {
   const builder = path.startsWith("/builder");
   React.useEffect(() => {
     if (!builder || !autoAllowed()) return;
-    const t = window.setTimeout(() => useWhatsNew.getState().startNew(), 1500);
+    /* One card at a time: while the merge card (`MergeNews`) is up, the tips wait for the next open. */
+    const t = window.setTimeout(() => { if (!mergeNewsShowing()) useWhatsNew.getState().startNew(); }, 1500);
     return () => window.clearTimeout(t);
   }, [builder]);
 

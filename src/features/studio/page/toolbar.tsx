@@ -1,6 +1,6 @@
 "use client";
 import * as React from "react";
-import { Camera, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Ellipsis, Eye, EyeOff, History, Link2, Link2Off, Monitor, PanelLeft, PauseCircle, PlayCircle, Search, Smartphone, Square, Tablet, TriangleDashed, ZoomIn, ZoomOut } from "lucide-react";
+import { Camera, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Ellipsis, Eye, EyeOff, History, Link2, Link2Off, Monitor, PanelLeft, PauseCircle, PlayCircle, Search, Sparkle, Smartphone, Square, Tablet, TriangleDashed, ZoomIn, ZoomOut } from "lucide-react";
 import { HistoryControls } from "../HistoryControls";
 import { CaptureSiteDoor } from "../CaptureSiteDialog";
 import { useInterfaceOpen } from "../interface/onBoard";
@@ -296,6 +296,8 @@ export function MoreTools({ folding, shape, menuOpen, showWires, zoom, tool, ink
   const openCapture = () => { setOpen(false); window.dispatchEvent(new Event("studio:capture-site")); };
   const iface = useInterfaceOpen();
   const openUpdates = () => { setOpen(false); onUpdates(); };
+  /* ✨ NEWS: the last few merges again, glowing on the Builder (`features/whatsnew/MergeNews.tsx`). */
+  const openNews = () => { setOpen(false); window.dispatchEvent(new Event("studio:whats-new")); };
   return (
     <Popover
       open={open}
@@ -336,6 +338,10 @@ export function MoreTools({ folding, shape, menuOpen, showWires, zoom, tool, ink
               <History />
             </Button>
             <button type="button" data-more-word="updates" className={word} onClick={openUpdates}>Updates</button>
+          </div>
+          <div className={row}>
+            <Button variant="ghost" size="iconXs" data-whats-new-open="" aria-label="What's new" onClick={openNews}><Sparkle /></Button>
+            <button type="button" data-more-word="whats-new" className={word} onClick={openNews}>What&apos;s new</button>
           </div>
           {folding ? <div className={row}><SearchTools always /></div> : null}
         </div>

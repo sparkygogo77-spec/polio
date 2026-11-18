@@ -63,6 +63,7 @@ import { WRITE_HOOKS, testHooksOpen } from "../testHooks";
 import { Toolbar } from "./toolbar";
 import { SHEET, SideTabs, useSideWidth, SideEdge, SheetHandle } from "./side";
 import { AgentsLeftPanel } from "@/features/agents/AgentsLeft";
+import { MergeNews } from "@/features/whatsnew/MergeNews";
 import { useAgents } from "@/features/agents/store";
 
 export function StudioPage() {
@@ -336,6 +337,8 @@ export function StudioPage() {
           a patch re-rolled on the wheel has to cook whether or not Look is
           open. Renders nothing. */}
       <Bakers />
+      {/* ✨ NEWS (J, 18 Nov): what changed since the last look, glowing and fading on the Builder; one press clears it. */}
+      <MergeNews />
 
       <Toolbar libraryOpen={libraryOpen} onToggleLibrary={() => setLibraryOpen((v) => !v)} />
 
