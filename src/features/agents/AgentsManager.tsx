@@ -58,6 +58,7 @@ import {
 import { stepsOf } from "./manager";
 import { openNaming } from "./naming/store";
 import { MessageVoid, Parts, ProductsPage, emptyWords, keepUnit, readUnit, stepParts, useConnect, withWholeLines, type ContextUnit, type VoidLook } from "./panel";
+import { MERGE_COLOUR, mergeState, useMergePress, wentLive, type MergeState } from "./panel/merge";
 import { AgeMark, BuildIcons, HEAD_FONT, IconKey, PANE_POLISH_CSS, PcBar, longChip, shortChip, PicturePeek, SolidCube, readPcBarLook, usageOf, type PcBarLook, type PeekPictures } from "./panel/PanePolish";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
@@ -88,6 +89,20 @@ async function post(url: string, body: Record<string, unknown>, newer = false): 
     if (window.location.origin !== LIVE_BUILDER) return { ok: false, says: "Not sent: the helper takes presses from the live Builder only, while it runs." };
     return { ok: false, says: newer ? "Not saved on your PC: the Helper is off, or older than this Builder (it takes this press once it is updated)." : "Not sent: the helper isn't running. Start it from the panel's Start the helper, then press again." };
   } finally { clearTimeout(timer); }
+}
+
+/** ☀️ SUNMERGE: the head's Merge button: purple when a finished chat waits, red while sent, yellow when live, grey otherwise. */
+function MergeButton({ m, onPress }: { m: MergeState; onPress: () => void }) {
+  const c = MERGE_COLOUR[m.look], lit = m.look !== "plain";
+  const ink = m.look === "live" ? "#1a1200" : "#fff";
+  return (
+    <button type="button" data-merge-button={m.look} data-merge-n={m.n ?? undefined} aria-disabled={!lit} title={m.title} onClick={onPress}
+      className="inline-flex shrink-0 items-center gap-1 rounded-full font-bold"
+      style={{ height: 22, padding: "0 9px", fontSize: 11, color: lit ? ink : "rgba(255,255,255,.55)", background: lit ? c : "rgba(255,255,255,.06)", border: `1px solid ${lit ? c : "rgba(255,255,255,.2)"}`, boxShadow: lit ? `0 0 12px ${c}aa` : "none", cursor: lit ? "pointer" : "default", transition: "background .2s, box-shadow .2s" }}>
+      <span aria-hidden className="inline-block size-1.5 rounded-full" style={{ background: lit ? ink : "rgba(255,255,255,.4)" }} />
+      {m.words}
+    </button>
+  );
 }
 
 /** 🪐 SKY: how tall the ring board stands above the docked coordinator (J, 18 Nov, edit 4). */
@@ -994,6 +1009,28 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   const inNucleus = React.useMemo(() => nucleusChats(feed, minute * 60_000), [feed, minute]);
 
   /* The board beside the columns: a ring per column, in its colour; the retired coordinators by the sun. */
+  /* ☀️ SUNMERGE: one merge state for the head's Merge button and the orrery's sun. */
+  const mergeKept = useMergePress();
+  React.useEffect(() => useMergePress.getState().load(), []);
+  const mergeWatched = React.useRef(new Set<number>());
+  const merge = React.useMemo(() => mergeState(feed, mergeKept, now), [feed, mergeKept, now]);
+  React.useEffect(() => {
+    if (merge.look === "sending" && merge.n !== null) mergeWatched.current.add(merge.n);
+    const went = wentLive(feed, useMergePress.getState(), mergeWatched.current);
+    if (went.length) useMergePress.getState().went(went, Date.now());
+  }, [feed, merge.look, merge.n]);
+  const pressMerge = React.useCallback(async (m: MergeState) => {
+    const store = useMergePress.getState();
+    if (m.look === "sending" && m.n !== null) { setSaid(`Merges ${m.n} was sent already: it is being checked, and turns yellow when it is live.`); return; }
+    if (m.look === "live" && m.n !== null) { store.see(m.n); return; }
+    const w = m.look === "ready" ? m.waiting[0] : undefined;
+    if (!w) { setSaid("Nothing to merge: no finished chat is waiting."); return; }
+    if (store.pressed[w.n]) { setSaid(`Merges ${w.n} was sent already.`); return; }
+    store.press(w.n);
+    const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "merge", target: String(w.n), text: w.code, sent: true }, true);
+    if (r.ok) setSaid(`Sent: Merges ${w.n} (${w.code}). The coordinator sends it to be merged now.`);
+    else { useMergePress.getState().unpress(w.n); setSaid(r.says); }
+  }, []);
   const beside = React.useMemo(() => {
     if (!feed) return { feed: null as LanesFeed | null, colours: {}, names: {}, counts: {} as Record<string, number>, slots: new Map<string, number>() };
     /* Mark 16: the chats in the nucleus are off the rings; mark 18: the rest each have their own place by when they began. */
@@ -1150,7 +1187,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
         /* 🪐 SKY (J, 18 Nov, edit 4): the whole ring board at the top left, above the coordinator, on the nebula. */
         feed ? (
           <div data-manager-orbs="" data-ring-top="" className="relative z-10 shrink-0" style={{ height: RING_TOP_H, width: "100%", maxWidth: 420 }}>
-            <LanesBoard beside={{ feed: beside.feed, colours: beside.colours, names: beside.names, counts: beside.counts, lit: point ?? over ?? pin, onPoint: setPoint, onPress: pressOrb, slots: beside.slots, archived: inNucleus.length, onNucleus: () => setNucleusOpen((o) => !o) }} />
+            <LanesBoard beside={{ feed: beside.feed, colours: beside.colours, names: beside.names, counts: beside.counts, lit: point ?? over ?? pin, onPoint: setPoint, onPress: pressOrb, slots: beside.slots, archived: inNucleus.length, onNucleus: () => setNucleusOpen((o) => !o), merge: { look: merge.look, words: merge.words, title: merge.title, onPress: () => void pressMerge(merge) } }} />
             {nucleusOpen ? <NucleusList chats={inNucleus} now={now} onClose={() => setNucleusOpen(false)} onPutBack={(x) => void archive(x, false)} /> : null}
           </div>
         ) : null
@@ -1217,6 +1254,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     <b data-manager-cnumber="" style={{ fontFamily: HEAD_FONT, fontSize: 31, lineHeight: "30px", fontWeight: 700, color: cc.inner, letterSpacing: ".01em", fontVariantNumeric: "lining-nums" }}>{col.label}</b>
                     {/* 💠 POLISH2 (16:42, mark 3): after it, a folder for each build its chats work on. */}
                     <BuildIcons areas={areas} />
+                    {/* ☀️ SUNMERGE (J, 18 Nov: "a merge button in the builder in the coordinator panel at the top"). */}
+                    {col.coord && (isDocked || col.current) ? <MergeButton m={merge} onPress={() => void pressMerge(merge)} /> : null}
                     {/* Mark 24: as in the console, "C8 · 🧽 PIONEER". */}
                     {nameTwice ? null : (
                       <b data-manager-head-name="" data-manager-coord-label={coordLabel(col)} className="min-w-0" style={{ fontSize: 15, color: "#fff", overflowWrap: "anywhere" }}>
@@ -1403,7 +1442,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
         {feed && !isDocked ? (
           <div data-manager-rail="" className="flex min-h-0 shrink-0 flex-col gap-2" style={{ width: stacked ? "100%" : lay.rail, minHeight: stacked ? 760 : undefined }}>
             <div data-manager-orbs="" className="relative shrink-0" style={{ height: lay.orbsH }}>
-              <LanesBoard beside={{ feed: beside.feed, colours: beside.colours, names: beside.names, counts: beside.counts, lit: point ?? over ?? pin, onPoint: setPoint, onPress: pressOrb, slots: beside.slots, archived: inNucleus.length, onNucleus: () => setNucleusOpen((o) => !o) }} />
+              <LanesBoard beside={{ feed: beside.feed, colours: beside.colours, names: beside.names, counts: beside.counts, lit: point ?? over ?? pin, onPoint: setPoint, onPress: pressOrb, slots: beside.slots, archived: inNucleus.length, onNucleus: () => setNucleusOpen((o) => !o), merge: { look: merge.look, words: merge.words, title: merge.title, onPress: () => void pressMerge(merge) } }} />
               <OrbCard chat={(() => { const id = point ?? pin; return id ? everyChat.find((x) => x.id === id && !x.kind?.includes("coordinator")) ?? null : null; })()}
                 ring={(() => { const id = point ?? over; const c = id ? cols.find((k) => k.id === id || k.coord?.id === id) : null; return c && feed ? { label: coordLabel(c), count: paneCount(feed, c) } : null; })()} onEnd={(x) => endChat(x)} />
               {nucleusOpen ? <NucleusList chats={inNucleus} now={now} onClose={() => setNucleusOpen(false)} onPutBack={(x) => void archive(x, false)} /> : null}
