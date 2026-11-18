@@ -212,6 +212,15 @@
         { "words": "The sun turns the same colour and merges on a press", "where": "[data-orrery-merge]" }
       ],
       "removed": []
+    },
+    {
+      "merge": 128,
+      "commit": "lane",
+      "at": "2026-11-18T15:50:00-08:00",
+      "added": [
+        { "words": "A rainbow bar for each waiting change beside the coordinator key; pick each coordinator's colour from its chevron" }
+      ],
+      "removed": []
     }
   ]
 }
