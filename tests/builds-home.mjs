@@ -108,7 +108,7 @@ const projectsIn = (page) => page.evaluate(() => JSON.parse(localStorage.getItem
   const row = page.locator("[data-start-row]");
   check("the Start row is on the page", (await row.count()) === 1);
   const ids = await row.locator("[data-start]").evaluateAll((els) => els.map((e) => e.getAttribute("data-start")));
-  check("â€¦with the six entries, in order (Concepts since Merges 71)", JSON.stringify(ids) === JSON.stringify(["capture", "idea", "concepts", "variations", "blank", "agents"]), ids.join(", "));
+  check("â€¦with the seven entries, in order (Concepts since Merges 71, Interface since KINDS)", JSON.stringify(ids) === JSON.stringify(["capture", "idea", "concepts", "variations", "blank", "agents", "interface"]), ids.join(", "));
   check("the agents entry says Open the agents dock when the dock has paired lately", /Open the agents dock/.test(await row.locator('[data-start="agents"]').innerText()));
 
   /* Import a site â†’ the capture dialog. */

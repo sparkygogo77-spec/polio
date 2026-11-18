@@ -28,10 +28,41 @@ const LIVE = "builder.studio";
 /** Where a project that is not open keeps its own. */
 const slot = (id: string) => `builder.doc:${id}`;
 
+/**
+ * WHAT A BUILD IS (J, 17 Nov 2026): a site, or something that is not a site.
+ * An Interface is the screens of an app to mark up; Files, Button and Model
+ * are kept for later and start empty. Every build saved before this has no
+ * kind, and reads as a site (`kindOf`).
+ */
+export const BUILD_KINDS = ["site", "interface", "files", "button", "model"] as const;
+export type BuildKind = (typeof BUILD_KINDS)[number];
+/** A build's kind; one saved before kinds were kept is a site. */
+export const kindOf = (p: Pick<Project, "kind"> | null | undefined): BuildKind =>
+  p?.kind && (BUILD_KINDS as readonly string[]).includes(p.kind) ? p.kind : "site";
+export const isSite = (p: Pick<Project, "kind"> | null | undefined): boolean => kindOf(p) === "site";
+/** How each kind is called, in one word. */
+export const KIND_WORDS: Record<BuildKind, string> = { site: "Site", interface: "Interface", files: "Files", button: "Button", model: "Model" };
+
+/**
+ * A PROJECT holds builds of any kind (J, 17 Nov 2026): his sites, an
+ * Interface, files, buttons, a model. A build names the project it is in
+ * (`Project.group`); a build in none sits where every build sat before.
+ * Removing a project never removes a build: its builds go back to none.
+ */
+export interface ProjectGroup {
+  id: string;
+  name: string;
+  madeAt: number;
+}
+
 export interface Project {
   id: string;
   name: string;
   updatedAt: number;
+  /** What it is. Absent on every build saved before kinds: a site (`kindOf`). */
+  kind?: BuildKind;
+  /** The project it is in (`ProjectGroup.id`), or none. */
+  group?: string;
   /**
    * WHERE IT PUBLISHES TO, and only that. Unset until someone says, or
    * until the first Publish makes it a repository of its own.
@@ -122,6 +153,20 @@ export interface Shape {
 interface Builds {
   projects: Project[];
   activeId: string | null;
+  /** The projects builds are grouped into, in the order they were made. */
+  groups: ProjectGroup[];
+  /** A new project, empty. Its id. */
+  makeGroup: (name?: string) => string;
+  renameGroup: (id: string, name: string) => void;
+  /** The project goes; its builds stay, in no project. */
+  removeGroup: (id: string) => void;
+  /** Put a build into a project, or (null) into none. */
+  moveToGroup: (buildId: string, groupId: string | null) => void;
+  /**
+   * A build that is not a site (`kind`), empty, beside the rest. It is not
+   * opened in the Builder: the board and Publish are a site's. Its id.
+   */
+  createKind: (kind: Exclude<BuildKind, "site">, name?: string, group?: string | null) => string;
   /**
    * The last write to this browser's storage failed, so what is on screen
    * is not what a reload brings back. A full quota is the usual cause: the
@@ -250,7 +295,42 @@ export const useBuilds = create<Builds>()(
     (set, get) => ({
       projects: [],
       activeId: null,
+      groups: [],
       saveFailed: false,
+
+      makeGroup: (name) => {
+        const id = uid();
+        set((s) => ({ groups: [...s.groups, { id, name: name?.trim() || `Project ${s.groups.length + 1}`, madeAt: Date.now() }] }));
+        return id;
+      },
+
+      renameGroup: (id, name) =>
+        set((s) => ({ groups: s.groups.map((g) => (g.id === id ? { ...g, name: name.trim() || g.name } : g)) })),
+
+      removeGroup: (id) =>
+        set((s) => ({
+          groups: s.groups.filter((g) => g.id !== id),
+          projects: s.projects.map((p) => (p.group === id ? { ...p, group: undefined } : p)),
+        })),
+
+      moveToGroup: (buildId, groupId) =>
+        set((s) => {
+          const to = groupId && s.groups.some((g) => g.id === groupId) ? groupId : undefined;
+          return { projects: s.projects.map((p) => (p.id === buildId ? { ...p, group: to } : p)) };
+        }),
+
+      createKind: (kind, name, group) => {
+        const id = uid();
+        const words = KIND_WORDS[kind] ?? "Build";
+        /* Never the active build, and never swapped onto the board: nothing
+           of a site's (Publish, Go live, the live key) ever names it. */
+        set((s) => {
+          const n = s.projects.filter((p) => kindOf(p) === kind).length + 1;
+          const into = group && s.groups.some((g) => g.id === group) ? group : undefined;
+          return { projects: [{ id, name: name?.trim() || `${words} ${n}`, updatedAt: Date.now(), kind, ...(into ? { group: into } : {}) }, ...s.projects] };
+        });
+        return id;
+      },
 
       adopt: () => {
         if (get().projects.length) { carryRepos(); return; }
@@ -321,6 +401,8 @@ export const useBuilds = create<Builds>()(
       open: async (id) => {
         await caughtUp();
         if (get().activeId === id) return;
+        /* Only a site goes onto the board: an Interface, files, a button or a model has a page of its own. */
+        if (!isSite(get().projects.find((p) => p.id === id))) return;
         await get().save();
         const held = await read(slot(id));
         await write(LIVE, held);
@@ -355,7 +437,7 @@ export const useBuilds = create<Builds>()(
         void dropRecords(id);
         set((s) => {
           const left = s.projects.filter((p) => p.id !== id);
-          return { projects: left, activeId: s.activeId === id ? (left[0]?.id ?? null) : s.activeId };
+          return { projects: left, activeId: s.activeId === id ? (left.find(isSite)?.id ?? null) : s.activeId };
         });
         /* Removing the one that was open leaves the Builder on whatever is
            next, rather than on a document with nothing behind it — and by the
@@ -433,7 +515,7 @@ export const useBuilds = create<Builds>()(
           if (useBuilds.getState().saveFailed !== failed) useBuilds.setState({ saveFailed: failed });
         },
       })),
-      partialize: (s) => ({ projects: s.projects, activeId: s.activeId }) as Builds,
+      partialize: (s) => ({ projects: s.projects, activeId: s.activeId, groups: s.groups }) as Builds,
       /* The source a site was brought in from is its own field. A browser
          that saved before that has sites whose `repo` is where they came
          from, and they are read as brought in from it, on every hydration.
@@ -447,7 +529,9 @@ export const useBuilds = create<Builds>()(
         const projects = settle(list);
         /* Written back by `carryRepos`, which runs after every hydration. */
         if (projects.some((p, i) => p !== list[i])) unsettled = true;
-        return { ...current, ...was, projects };
+        /* A list saved before projects has none: every build in no project, as it was. */
+        const groups = Array.isArray(was.groups) ? was.groups.filter((g) => g && typeof g.id === "string") : current.groups;
+        return { ...current, ...was, projects, groups };
       },
       skipHydration: true,
     },

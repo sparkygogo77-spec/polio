@@ -15,10 +15,12 @@ import { Button } from "@/core/ui/button";
 import { Popover } from "@/core/ui/popover";
 import { cn } from "@/core/lib/cn";
 import { fmtAge } from "@/core/lib/format";
-import { sharedTarget, useBuilds } from "./store";
+import { isSite, sharedTarget, useBuilds } from "./store";
 
 export function SwitchButton() {
-  const projects = useBuilds((s) => s.projects);
+  /* Only a site opens on the board: an Interface, files, a button or a model is not switched to. */
+  const all = useBuilds((s) => s.projects);
+  const projects = React.useMemo(() => all.filter(isSite), [all]);
   const activeId = useBuilds((s) => s.activeId);
   const [open, setOpen] = React.useState(false);
 

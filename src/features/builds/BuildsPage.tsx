@@ -50,7 +50,14 @@ import {
   Search,
   Trash2,
   Upload,
+  AppWindow,
+  FolderInput,
+  FolderOpen,
+  FolderPlus,
+  MousePointerClick,
+  X,
 } from "lucide-react";
+import { Popover } from "@/core/ui/popover";
 import site from "@site";
 import { BuildMark } from "./BuildMark";
 import { Button } from "@/core/ui/button";
@@ -61,7 +68,7 @@ import { cn } from "@/core/lib/cn";
 import { fmtAge } from "@/core/lib/format";
 import { ctxProps } from "@/core/context-menu/ctx";
 import { useTour } from "@/features/tour/store";
-import { docOf, docOfStored, shapeOf, repoLabel as labelOf, sharedTargetSays, sourceOf, sourceWords, targetKey, targetWords, useBuilds, type Project } from "./store";
+import { docOf, docOfStored, isSite, kindOf, KIND_WORDS, shapeOf, repoLabel as labelOf, sharedTargetSays, sourceOf, sourceWords, targetKey, targetWords, useBuilds, type BuildKind, type Project, type ProjectGroup } from "./store";
 import { SitePreview } from "@/features/studio/SitePreview";
 import { compareHref } from "@/features/studio/compare/model";
 import { Dialog } from "@/core/ui/dialog";
@@ -87,6 +94,145 @@ function parseRepo(text: string): { owner: string; name: string } | null {
 }
 
 const repoLabel = (p: Project) => (p.repo ? `${p.repo.owner}/${p.repo.name}` : "");
+
+/* ------------------------------------------------------------------ */
+/* Kinds and projects (J, 17 Nov 2026)                                 */
+/* ------------------------------------------------------------------ */
+
+/** What a card dragged onto a project carries: the build's id. */
+const DRAG_TYPE = "application/x-polio-build";
+
+const KIND_ICON: Record<BuildKind, React.ComponentType<{ className?: string }>> = {
+  site: LayoutTemplate, interface: AppWindow, files: FolderOpen, button: MousePointerClick, model: ModelIcon,
+};
+
+/** What a build that is not a site says on its card, until it has more of its own. */
+const KIND_SAYS: Record<BuildKind, string> = {
+  site: "",
+  interface: "The screens of an app, to mark up. Screens and sections come next.",
+  files: "Folders and files. Soon: nothing to add yet.",
+  button: "Button designs. Soon: nothing to add yet.",
+  model: "A 3D model: looked at and marked up on the Models page.",
+};
+
+/** A build with no picture of its own yet: its kind, drawn plain. */
+function KindThumb({ kind }: { kind: BuildKind }) {
+  const Icon = KIND_ICON[kind];
+  return (
+    <span data-kind-thumb={kind} className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 text-fg-faint">
+      <Icon className="size-8" />
+      <span className="text-small uppercase tracking-[0.12em]">{KIND_WORDS[kind]}</span>
+    </span>
+  );
+}
+
+/** Put a build into a project, or take it out: the menu on every card. */
+function MoveToProject({ project }: { project: Project }) {
+  const groups = useBuilds((s) => s.groups);
+  const [open, setOpen] = React.useState(false);
+  const [naming, setNaming] = React.useState("");
+  const move = (to: string | null) => { useBuilds.getState().moveToGroup(project.id, to); setOpen(false); };
+  const makeAndMove = () => {
+    const id = useBuilds.getState().makeGroup(naming);
+    setNaming("");
+    move(id);
+  };
+  const row = "tactile flex w-full items-center gap-2 rounded-sm px-1.5 py-1.5 text-left text-xs text-fg-muted hover:bg-hover hover:text-fg";
+  return (
+    <Popover
+      open={open}
+      onOpenChange={setOpen}
+      align="start"
+      className="w-60 bg-panel p-1.5"
+      content={
+        <div data-move-menu={project.id}>
+          <div className="px-1.5 pb-1 pt-0.5 text-small font-medium uppercase tracking-wider text-fg-faint">Move to project</div>
+          <ul className="max-h-60 overflow-y-auto">
+            {groups.map((g) => (
+              <li key={g.id}>
+                <button type="button" data-move-to={g.id} disabled={project.group === g.id} onClick={() => move(g.id)} className={cn(row, project.group === g.id && "text-accent")}>
+                  <FolderOpen className="size-3.5 shrink-0" />
+                  <span className="min-w-0 flex-1 truncate">{g.name}</span>
+                  {project.group === g.id ? <Check className="size-3.5 shrink-0" /> : null}
+                </button>
+              </li>
+            ))}
+            {project.group ? (
+              <li>
+                <button type="button" data-move-to="" onClick={() => move(null)} className={row}>
+                  <X className="size-3.5 shrink-0" />
+                  <span className="min-w-0 flex-1 truncate">Out of its project</span>
+                </button>
+              </li>
+            ) : null}
+          </ul>
+          <form className="mt-1 flex items-center gap-1 border-t border-border pt-1.5" onSubmit={(e) => { e.preventDefault(); makeAndMove(); }}>
+            <Input value={naming} onChange={(e) => setNaming(e.target.value)} placeholder="New project name" aria-label="New project name" data-move-new-name="" className="h-7 text-xs" />
+            <Button type="submit" size="sm" variant="outline" data-move-new="">
+              <FolderPlus />
+              New
+            </Button>
+          </form>
+        </div>
+      }
+    >
+      <span>
+        <Tooltip content="Move to a project">
+          <Button variant="ghost" size="iconXs" aria-label={`Move ${project.name} to a project`} data-card-move="" aria-expanded={open}>
+            <FolderInput />
+          </Button>
+        </Tooltip>
+      </span>
+    </Popover>
+  );
+}
+
+/**
+ * A PROJECT, as a band on the Builds page: its name, its builds of every
+ * kind, and a place to drop a card. Double-click the name to rename it;
+ * the cross takes the project away and leaves its builds in none.
+ */
+function GroupSection({ group, children, count }: { group: ProjectGroup; children: React.ReactNode; count: number }) {
+  const { renameGroup, removeGroup, moveToGroup } = useBuilds();
+  const [editing, setEditing] = React.useState(false);
+  const [draft, setDraft] = React.useState(group.name);
+  const [over, setOver] = React.useState(false);
+  const commit = () => { renameGroup(group.id, draft); setEditing(false); };
+  return (
+    <section
+      data-project-group={group.id}
+      aria-label={`Project ${group.name}`}
+      onDragOver={(e) => { if (e.dataTransfer.types.includes(DRAG_TYPE)) { e.preventDefault(); setOver(true); } }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => { e.preventDefault(); setOver(false); const id = e.dataTransfer.getData(DRAG_TYPE); if (id) moveToGroup(id, group.id); }}
+      className={cn("rounded-xl border border-dashed p-3 transition-colors", over ? "border-accent bg-accent-soft/20" : "border-border bg-panel/30")}
+    >
+      <div className="mb-3 flex items-center gap-2">
+        <FolderOpen className="size-4 shrink-0 text-accent" />
+        {editing ? (
+          <Input autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={commit}
+            onKeyDown={(e) => { if (e.key === "Enter") commit(); if (e.key === "Escape") { setDraft(group.name); setEditing(false); } }}
+            className="h-7 max-w-xs text-sm" aria-label="Name of this project" data-project-name-input="" />
+        ) : (
+          <h3 data-project-name="" onDoubleClick={() => { setDraft(group.name); setEditing(true); }} className="min-w-0 truncate text-sm font-semibold tracking-tight text-fg" title="Double-click to rename">{group.name}</h3>
+        )}
+        <span className="text-plain text-fg-faint"><span className="num">{count}</span> {count === 1 ? "build" : "builds"}</span>
+        <span className="flex-1" />
+        <Tooltip content="Rename this project">
+          <Button variant="ghost" size="iconXs" aria-label={`Rename project ${group.name}`} onClick={() => { setDraft(group.name); setEditing(true); }}><Pencil /></Button>
+        </Tooltip>
+        <Tooltip content="Remove this project. Its builds stay, in no project.">
+          <Button variant="ghost" size="iconXs" aria-label={`Remove project ${group.name}`} data-project-remove={group.id} onClick={() => removeGroup(group.id)} className="hover:text-down"><Trash2 /></Button>
+        </Tooltip>
+      </div>
+      {count === 0 ? (
+        <p className="rounded-lg border border-dashed border-border px-3 py-6 text-center text-plain text-fg-faint">Empty. Drag a card here, or use Move to project on a card.</p>
+      ) : (
+        <ul data-project-list={group.id} className="grid gap-4 sm:grid-cols-2">{children}</ul>
+      )}
+    </section>
+  );
+}
 
 /* ------------------------------------------------------------------ */
 /* A row                                                               */
@@ -135,6 +281,9 @@ function SiteCard({ project, active }: { project: Project; active: boolean }) {
     setEditing(false);
   };
   const changes = changeState(project);
+  /* Not a site: no board, no Publish, Go live, "changed since published" or Export (J, 17 Nov 2026). */
+  const kind = kindOf(project);
+  const site = kind === "site";
   const [backingUp, setBackingUp] = React.useState(false);
   const backup = async () => {
     setBackingUp(true);
@@ -154,9 +303,13 @@ function SiteCard({ project, active }: { project: Project; active: boolean }) {
       )}
       {...ctxProps("builds", "project", project.id)}
       data-build-id={project.id}
+      data-build-kind={kind}
+      draggable
+      onDragStart={(e) => { e.dataTransfer.setData(DRAG_TYPE, project.id); e.dataTransfer.effectAllowed = "move"; }}
     >
       {/* The site. Pressing it is the same as pressing Open or Switch: the
           picture is the door, and a picture you cannot press is a poster. */}
+      {site ? (
       <button
         type="button"
         onClick={() => (active ? undefined : open(project.id))}
@@ -171,8 +324,18 @@ function SiteCard({ project, active }: { project: Project; active: boolean }) {
           </span>
         ) : null}
       </button>
+      ) : kind === "model" ? (
+        /* A model is looked at on the Models page, never on the site board. */
+        <Link href="/models" aria-label={`${project.name}: open Models`} data-card-kind-door="model" className="relative block aspect-[15/7] w-full overflow-hidden border-b border-border bg-elevated/40">
+          <KindThumb kind={kind} />
+        </Link>
+      ) : (
+        <div className="relative block aspect-[15/7] w-full overflow-hidden border-b border-border bg-elevated/40">
+          <KindThumb kind={kind} />
+        </div>
+      )}
       {/* Beside the picture's button, never inside it: a link in a button is two presses in one place, and the live site opens in a new tab with the Builder left where it was. */}
-      {project.live ? (
+      {site && project.live ? (
         <a
           data-card-live=""
           href={project.live.url}
@@ -211,7 +374,9 @@ function SiteCard({ project, active }: { project: Project; active: boolean }) {
             {project.name}
           </span>
         )}
+        {!site ? <span data-card-kind={kind} className="w-fit rounded-full border border-accent/35 bg-accent-soft/40 px-2 py-px text-small text-accent">{KIND_WORDS[kind]}</span> : null}
 
+        {site ? (<>
         <p className="flex flex-wrap items-center gap-x-1.5 text-plain text-fg-muted">
           {/* A site nobody has opened yet has no document at all, which is not
               the same as a document with nothing in it. */}
@@ -246,6 +411,9 @@ function SiteCard({ project, active }: { project: Project; active: boolean }) {
         <SiteStatusLines project={project} doc={doc} />
         {/* The last publish's two pages, from what that publish answered. */}
         <PublishLinks deployment={project.live?.inspectorUrl} commit={project.published?.commitUrl} />
+        </>) : (
+          <p data-card-kind-says="" className="text-plain text-fg-muted">{KIND_SAYS[kind]}</p>
+        )}
 
         {/* The options bar. Everything that can be done to this site, in one
             row under it, rather than appearing on hover somewhere else. Pushed
@@ -274,6 +442,8 @@ function SiteCard({ project, active }: { project: Project; active: boolean }) {
               <Trash2 />
             </Button>
           </Tooltip>
+          <MoveToProject project={project} />
+          {site ? (<>
           <Tooltip content="Download a backup: one file with this site and its pictures">
             <Button variant="ghost" size="iconXs" aria-label={`Download a backup of ${project.name}`} data-card-backup="" loading={backingUp} onClick={() => void backup()}>
               <Download />
@@ -291,9 +461,17 @@ function SiteCard({ project, active }: { project: Project; active: boolean }) {
               <Eye />
             </Button>
           </Tooltip>
+          </>) : null}
           <span className="flex-1" />
           {preview ? <PreviewDialog name={project.name} doc={doc} onClose={() => setPreview(false)} /> : null}
-          {active ? (
+          {kind === "model" ? (
+            <Button asChild size="sm" variant="outline">
+              <Link href="/models" data-card-models="">
+                Models
+                <ArrowRight />
+              </Link>
+            </Button>
+          ) : !site ? null : active ? (
             <Button asChild size="sm" variant="primary">
               <Link href="/builder">
                 <LayoutTemplate />
@@ -700,7 +878,11 @@ function MyRepoList({ mine }: { mine: MyRepos }) {
 /* ------------------------------------------------------------------ */
 
 export function BuildsPage() {
-  const { projects, activeId, adopt, create } = useBuilds();
+  const { projects, activeId, adopt, create, groups, makeGroup, moveToGroup } = useBuilds();
+  /* Only a site publishes: the Repos column lists sites alone. */
+  const sites = projects.filter(isSite);
+  /* A build whose project is gone (another tab removed it) sits in none. */
+  const loose = projects.filter((p) => !p.group || !groups.some((g) => g.id === p.group));
   const [loaded, setLoaded] = React.useState<{ ok: boolean; says: string } | null>(null);
   const mine = useMyRepos();
   const loadOne = async () => {
@@ -785,14 +967,40 @@ export function BuildsPage() {
             <div className="mb-3 flex items-center justify-between gap-3">
               <h2 id="builds-sites" className={heading}>
                 <Layers className="size-3.5" />
-                Sites
+                {sites.length === projects.length ? "Sites" : "Builds"}
               </h2>
-              <span className="text-plain text-fg-faint" title="Sites are kept in this browser only: clearing its data loses them. Download a backup from a card to keep a copy anywhere.">
-                <span className="num">{projects.length}</span> {projects.length === 1 ? "site" : "sites"} in this browser
+              <span className="flex items-center gap-3">
+                <span className="text-plain text-fg-faint" title="Builds are kept in this browser only: clearing its data loses them. Download a backup from a card to keep a copy anywhere.">
+                  <span className="num">{projects.length}</span> {sites.length === projects.length ? (projects.length === 1 ? "site" : "sites") : (projects.length === 1 ? "build" : "builds")} in this browser
+                </span>
+                {/* A project groups builds of every kind: sites, an Interface, files, buttons, a model. */}
+                <Button size="sm" variant="outline" data-builds-new-project="" onClick={() => makeGroup()}>
+                  <FolderPlus />
+                  New project
+                </Button>
               </span>
             </div>
-            <ul data-builds-list="" className="grid gap-4 sm:grid-cols-2">
-              {projects.map((p) => (
+            {groups.length ? (
+              <div data-builds-projects="" className="mb-6 flex flex-col gap-4">
+                {groups.map((g) => {
+                  const inside = projects.filter((p) => p.group === g.id);
+                  return (
+                    <GroupSection key={g.id} group={g} count={inside.length}>
+                      {inside.map((p) => <SiteCard key={p.id} project={p} active={p.id === activeId} />)}
+                    </GroupSection>
+                  );
+                })}
+              </div>
+            ) : null}
+            {groups.length ? <h3 className={cn(heading, "mb-3")}>Not in a project</h3> : null}
+            <ul
+              data-builds-list=""
+              className="grid gap-4 sm:grid-cols-2"
+              /* A card dropped here leaves its project. */
+              onDragOver={(e) => { if (groups.length && e.dataTransfer.types.includes(DRAG_TYPE)) e.preventDefault(); }}
+              onDrop={(e) => { const id = e.dataTransfer.getData(DRAG_TYPE); if (id) { e.preventDefault(); moveToGroup(id, null); } }}
+            >
+              {loose.map((p) => (
                 <SiteCard key={p.id} project={p} active={p.id === activeId} />
               ))}
             </ul>
@@ -810,7 +1018,7 @@ export function BuildsPage() {
               </p>
             </div>
             <ul className="space-y-2">
-              {projects.map((p) => (
+              {sites.map((p) => (
                 <RepoRow key={p.id} project={p} active={p.id === activeId} mine={mine.state === "read" ? mine.repos : null} />
               ))}
             </ul>
