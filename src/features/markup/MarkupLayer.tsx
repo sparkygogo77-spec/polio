@@ -33,7 +33,7 @@ import { areaHolding, boxOfEdit, doOrder, pressEdits, reorder, rowWords, summary
 import { clearKept, loadKept, nextIdOf, overlapOf, refusedRename, setEdits as keepEdits, setFocus, setPics, setZoom, sigOf, useKept, withoutRenames, type Pic, type Pics } from "./kept";
 import { boardParents, boxOfEl, copyOf, landingAt, landingFrom, partOf, pickAt, scaleOf, type Over } from "./moves";
 import { boardFrame, boxOf, elementMap, isClosed, LAYER, register, subjectOf, toPage, type Box, type Pt, type Registered, type Shape } from "./register";
-import { closeMarkup, useMarkup } from "./store";
+import { closeMarkup, markSent, useMarkup } from "./store";
 
 type Tool = "auto" | "arrow" | "area" | "move" | "focus" | "rename";
 type Paint = (g: CanvasRenderingContext2D, map: (p: Pt) => Pt, k: number) => void;
@@ -43,6 +43,28 @@ const BLUE = "#3aa0ff";
 const AMBER = "#ffc23a";
 const LIVE_BUILDER = "https://polio-two.vercel.app";
 const PAD = 28;
+/* 🧰 MBAR: the tool row's own colours when it has no panel to take them from (the panel gives --mk-inner / --mk-outer). */
+const SOFT = "#c9c6d6";
+const LINE = "rgba(255,255,255,.22)";
+
+/**
+ * 🧰 MBAR (J, 2026-11-17): where the tool row lives: the slot right above the coordinator's message box
+ * (`MessageVoid`), when that box is on screen and nothing covers it. `hole` is the box's whole form: the layer is cut
+ * away there, so the row's buttons and the message box take presses while everything else stays frozen.
+ */
+type Home = { slot: HTMLElement; hole: Box; tint: string };
+function findHome(): Home | null {
+  for (const slot of document.querySelectorAll<HTMLElement>("[data-markup-slot]")) {
+    const form = slot.closest<HTMLElement>("[data-void-input]") ?? slot;
+    const r = form.getBoundingClientRect();
+    if (r.width < 120 || r.height < 20 || r.bottom <= 0 || r.right <= 0 || r.left >= window.innerWidth || r.top >= window.innerHeight) continue;
+    const top = document.elementsFromPoint(r.left + r.width / 2, r.bottom - 8).find((e) => !e.closest(LAYER));
+    if (!top || !form.contains(top)) continue;
+    return { slot, hole: { x: Math.floor(r.left), y: Math.floor(r.top), w: Math.ceil(r.width), h: Math.ceil(r.height) }, tint: getComputedStyle(slot).getPropertyValue("--mk-inner").trim() || SOFT };
+  }
+  return null;
+}
+const sameHome = (a: Home | null, b: Home | null) => a === b || (!!a && !!b && a.slot === b.slot && a.tint === b.tint && a.hole.x === b.hole.x && a.hole.y === b.hole.y && a.hole.w === b.hole.w && a.hole.h === b.hole.h);
 
 /** A short name for what a stroke registered, for J to see at once. */
 export function strokeWords(s: Pick<StrokeEdit, "elements" | "near" | "shape">): string {
@@ -359,6 +381,26 @@ function Layer() {
     for (const e of els) { e.style.transformOrigin = "0 0"; e.style.transform = `translate(${z.tx}px, ${z.ty}px) scale(${z.k})`; }
     return () => els.forEach((e, i) => { e.style.transform = was[i]![0]; e.style.transformOrigin = was[i]![1]; });
   }, [z.k, z.tx, z.ty]);
+  /* 🧰 MBAR: the row's home, looked for again a few times a second (the panel opens, is sized, or is covered). Zoomed,
+     the panel is scaled with the page, so the row floats in the layer instead. */
+  const [home, setHome] = React.useState<Home | null>(null);
+  const zoomed = z.k !== 1;
+  const look = React.useCallback(() => { const next = zoomed ? null : findHome(); setHome((was) => (sameHome(was, next) ? was : next)); }, [zoomed]);
+  React.useLayoutEffect(() => {
+    look();
+    const t = setInterval(look, 150);
+    return () => clearInterval(t);
+  }, [look]);
+  /* The hole follows the form at once as the row and the list grow in it (every commit), and as the panel is sized. */
+  React.useLayoutEffect(() => { look(); });
+  const homeSlot = home?.slot ?? null;
+  React.useEffect(() => {
+    const form = homeSlot?.closest("[data-void-input]");
+    if (!form || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => look());
+    ro.observe(form);
+    return () => ro.disconnect();
+  }, [homeSlot, look]);
   /* The focus box on screen: where it was drawn, or, zoomed, where the zoom put it. */
   const focusOnScreen = focus ? (z.k === 1 ? focus : { x: focus.x * z.k + z.tx, y: focus.y * z.k + z.ty, w: focus.w * z.k, h: focus.h * z.k }) : null;
   /* Pictures are of the focus box as it is on screen when the edit is drawn. */
@@ -538,6 +580,8 @@ function Layer() {
     window.addEventListener("pointermove", mv, true); window.addEventListener("pointerup", up, true); window.addEventListener("pointercancel", up, true);
   };
 
+  /* 🧰 MBAR: above the message box, the words typed in the box are the note; floating, the row has its own. */
+  const wordsNow = () => (home ? useMarkup.getState().words : note).trim();
   const send = async () => {
     if (!edits.length || busy) return;
     setBusy(true); setSaid("Saving…");
@@ -558,12 +602,12 @@ function Layer() {
     /* With areas, the whole picture is the areas and what is drawn in them: a move has its own picture. */
     const drawn = areas.length ? out.map((e, i) => [e, i] as const).filter(([e]) => e.kind === "area" || (e.kind === "stroke" && areaHolding(e, out))) : out.map((e, i) => [e, i] as const);
     const all = await pictureOf(whole, drawn.map(([e, i]) => paintEdit(e, i + 1)), drawn.flatMap(([e]) => namedIn(e)), missing, 1100);
-    const r = await postPress({ kind: "markup", format: 3, target: "coordinator", note: note.trim() || undefined, summary: summaryOf(out), order: doOrder(out).map((i) => i + 1), edits: rows, picture: all, missing: [...missing], view: viewOf() });
+    const r = await postPress({ kind: "markup", format: 3, target: "coordinator", note: wordsNow() || undefined, summary: summaryOf(out), order: doOrder(out).map((i) => i + 1), edits: rows, picture: all, missing: [...missing], view: viewOf() });
     setBusy(false);
     /* 💭 BUBBLE: a send that fails keeps every edit (here and in this browser) for Send again. */
     if (r) { setSaid(`${r} Your edits are kept: press Send again when it's ready.`); useKept.setState({ failed: r }); return; }
     setSaid(`Sent ${edits.length} ${edits.length === 1 ? "edit" : "edits"} to the coordinator: it reads them on its next turn.`);
-    clearKept(); setNote(""); parts.current.clear();
+    clearKept(); setNote(""); markSent(); parts.current.clear();
   };
 
   const snapshot = async () => {
@@ -574,7 +618,7 @@ function Layer() {
     const f = boardFrame();
     const area = f ? { x: Math.max(0, f.rect.left), y: Math.max(0, f.rect.top), w: Math.min(view.w, f.rect.right) - Math.max(0, f.rect.left), h: Math.min(view.h, f.rect.bottom) - Math.max(0, f.rect.top) } : view;
     const picture = area.w > 0 && area.h > 0 ? await pictureOf(area, edits.map((e, i) => paintEdit(e, i + 1)), [], missing, 1400) : null;
-    const r = await post({ kind: "snapshot", target: "coordinator", note: note.trim() || undefined, picture, map: elementMap(), missing: [...missing], view: viewOf() });
+    const r = await post({ kind: "snapshot", target: "coordinator", note: wordsNow() || undefined, picture, map: elementMap(), missing: [...missing], view: viewOf() });
     setBusy(false);
     setSaid(r || "Snapshot saved: the coordinator can publish it for your comments.");
   };
@@ -583,19 +627,25 @@ function Layer() {
   const places = chipPlaces(edits.map(tagBox), view);
   const live = drawing && drawing.length > 1 ? drawing : null;
   const pathOf = (pts: Pt[], closed = false) => `M${pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join("L")}${closed ? "Z" : ""}`;
-  const btn: React.CSSProperties = { height: 26, padding: "0 10px", borderRadius: 6, fontSize: 12, fontWeight: 700, color: "#fff", background: "rgba(255,255,255,.12)", border: "1px solid rgba(255,255,255,.3)" };
+  const btn: React.CSSProperties = { height: 22, minWidth: 20, padding: "0 4px", borderRadius: 6, fontSize: 10.5, fontWeight: 700, color: "#f6f1ff", background: "transparent", border: `1px solid ${LINE}`, whiteSpace: "nowrap", flex: "none", cursor: "pointer" };
+  const lit: React.CSSProperties = { background: `var(--mk-inner, ${SOFT})`, borderColor: `var(--mk-inner, ${SOFT})`, color: "#04121c" };
   const toolBtn = (t: Tool, text: string, title: string) => (
-    <button type="button" data-markup-tool={t} aria-pressed={tool === t} style={{ ...btn, background: tool === t ? INK : btn.background }} title={title} onClick={() => setTool(t)}>{text}</button>
+    <button type="button" data-markup-tool={t} aria-pressed={tool === t} aria-label={title.split(":")[0]} style={{ ...btn, ...(tool === t ? lit : {}) }} title={title} onClick={() => setTool(t)}>{text}</button>
   );
   const nOf = (id: number) => edits.findIndex((e) => e.id === id) + 1;
+  /* 🧰 MBAR: the list and the row go into the slot above the message box; with no box on screen they float under the top bar. */
+  const place = (ui: React.ReactNode) => home
+    ? createPortal(<div data-markup-ui="panel" style={{ display: "flex", flexDirection: "column", gap: 5, minWidth: 0 }}>{ui}</div>, home.slot)
+    : <div data-markup-ui="floating" className="absolute left-1/2 flex -translate-x-1/2 flex-col items-center gap-1.5" style={{ top: "calc(var(--topbar-h, 48px) + 44px)", maxWidth: "calc(100% - 16px)", cursor: "default" }}>{ui}</div>;
   const strokesNow = edits.filter((e): e is StrokeEdit => e.kind === "stroke");
   const shown = rowDrag ? reorder(edits, rowDrag.from, rowDrag.to) : edits;
 
   return (
-    <div ref={layer} data-markup-layer="" className="fixed inset-0" style={{ zIndex: 90, cursor: tool === "move" ? "grab" : "crosshair", touchAction: "none" }} onKeyDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
+    <div ref={layer} data-markup-layer="" className="fixed inset-0" data-markup-hole={home ? `${home.hole.x},${home.hole.y},${home.hole.w},${home.hole.h}` : undefined}
+      style={{ zIndex: 90, cursor: tool === "move" ? "grab" : "crosshair", touchAction: "none", clipPath: home ? `path(evenodd, "M0 0H${view.w}V${view.h}H0Z M${home.hole.x} ${home.hole.y}h${home.hole.w}v${home.hole.h}h${-home.hole.w}Z")` : undefined }} onKeyDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
       <svg data-markup-ink={strokesNow.length} className="absolute inset-0 h-full w-full" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
         onDoubleClick={(e) => { if (tool === "auto" || tool === "arrow" || tool === "move") openRename(e.clientX, e.clientY); }}
-        style={{ background: "rgba(255,59,107,.04)", outline: `3px solid ${INK}`, outlineOffset: -3 }}>
+        style={{ background: "rgba(255,255,255,.015)", outline: `3px solid ${home?.tint ?? SOFT}`, outlineOffset: -3 }}>
         <defs><marker id="markup-head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0L10,5L0,10" fill="none" stroke={INK} strokeWidth="2" /></marker></defs>
         {edits.map((s) => s.kind !== "stroke" ? null : (
           <g key={s.id} data-markup-stroke={nOf(s.id)} data-markup-shape={s.shape} data-markup-count={s.elements.length}>
@@ -668,27 +718,27 @@ function Layer() {
           <BoardChip key={s.id} n={i + 1} edit={s} words={s.kind === "stroke" ? strokeWords(s) : rowWords(s)} open={pointed === s.id} style={{ left, top }} />
         );
       })}
-      {/* The edit list, above the bar: number, what it is, its note, "after #n" marks; drag ⠿ to change the order. */}
-      <div className="pointer-events-none absolute inset-x-2 bottom-3 flex flex-col items-center gap-1.5 [&>*]:pointer-events-auto">
+      {/* 🧰 MBAR: the edit list and, under it, the tool row: above the coordinator's message box (floating under the top bar only when that box is not on screen). */}
+      {place(<>
         {edits.length ? (
-          <div ref={list} data-markup-list={edits.length} className="flex flex-col gap-0.5 overflow-y-auto rounded-lg" style={{ maxHeight: 220, maxWidth: "100%", background: "rgba(10,6,18,.94)", border: "1px solid rgba(255,255,255,.25)", padding: "4px 6px", color: "#fff", fontFamily: "ui-monospace, monospace", fontSize: 11.5 }}>
+          <div ref={list} data-markup-list={edits.length} className="flex flex-col gap-0.5 overflow-y-auto rounded-lg" style={{ maxHeight: home ? 132 : 220, maxWidth: "100%", background: "rgba(10,6,18,.94)", border: `1px solid ${LINE}`, padding: "4px 6px", color: "#fff", fontFamily: "ui-monospace, monospace", fontSize: 11.5, scrollbarWidth: "thin" }}>
             {shown.map((e) => {
               const n = shown.indexOf(e) + 1, earlier = shown.slice(0, n - 1);
               const chips = [...earlier.slice(-4), ...earlier.slice(0, -4).filter((x) => e.after.includes(x.id))].sort((a, b) => shown.indexOf(a) - shown.indexOf(b));
               const later = e.after.filter((a) => !earlier.some((x) => x.id === a));
               return (
-                <div key={e.id} data-markup-row={n} data-markup-row-id={e.id} className="flex items-center gap-1.5" onPointerEnter={() => setPointed(e.id)} onPointerLeave={() => setPointed((p) => (p === e.id ? null : p))} style={{ opacity: rowDrag && shown[rowDrag.to]?.id === e.id ? 0.55 : 1, minHeight: 22 }}>
+                <div key={e.id} data-markup-row={n} data-markup-row-id={e.id} className="flex items-center gap-1.5" onPointerEnter={() => setPointed(e.id)} onPointerLeave={() => setPointed((p) => (p === e.id ? null : p))} style={{ opacity: rowDrag && shown[rowDrag.to]?.id === e.id ? 0.55 : 1, minHeight: 22, flexWrap: "wrap" }}>
                   <span data-markup-grip={n} title="Drag to change the order" style={{ cursor: "grab", color: "#a9b6c8", userSelect: "none", padding: "0 2px" }} onPointerDown={(ev) => gripRow(ev, edits.indexOf(e))}>⠿</span>
                   <b style={{ color: chipColour(chipKind(e)), width: 18, textAlign: "right" }}>{n}</b>
-                  <span data-markup-row-words="" style={{ maxWidth: 300, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{rowWords(e)}</span>
+                  <span data-markup-row-words="" style={{ flex: "0 1 auto", minWidth: 40, maxWidth: 300, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{rowWords(e)}</span>
                   {editing === e.id ? (
                     <input data-markup-edit-note={n} autoFocus value={e.note} placeholder="A one-line note (Enter)" maxLength={1000}
                       onChange={(ev) => { const v = ev.target.value; patch(e.id, (x) => ({ ...x, note: v })); }}
-                      onKeyDown={(ev) => { ev.stopPropagation(); if (ev.key === "Enter" || ev.key === "Escape") setEditing(null); }}
+                      onKeyDown={(ev) => { ev.stopPropagation(); if (ev.key === "Enter" || ev.key === "Escape") { ev.preventDefault(); setEditing(null); } }}
                       onBlur={() => setEditing(null)}
-                      style={{ width: 200, background: "#000", color: "#fff", border: "1px solid rgba(255,255,255,.35)", borderRadius: 4, padding: "1px 5px", fontSize: 11.5 }} />
+                      style={{ width: home ? 150 : 200, background: "#000", color: "#fff", border: "1px solid rgba(255,255,255,.35)", borderRadius: 4, padding: "1px 5px", fontSize: 11.5 }} />
                   ) : (
-                    <button type="button" data-markup-row-note={n} style={{ color: e.note ? "#fff" : "#a9b6c8", maxWidth: 200, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} onClick={() => setEditing(e.id)}>{e.note ? `“${e.note}”` : "+ note"}</button>
+                    <button type="button" data-markup-row-note={n} style={{ color: e.note ? "#fff" : "#a9b6c8", maxWidth: home ? 130 : 200, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} onClick={() => setEditing(e.id)}>{e.note ? `“${e.note}”` : "+ note"}</button>
                   )}
                   <span className="ml-auto flex items-center gap-1">
                     {chips.map((x) => {
@@ -698,37 +748,36 @@ function Layer() {
                         onClick={() => setEdits((all) => toggleAfter(all, e.id, x.id))}>after #{m}</button>;
                     })}
                     {later.map((a) => <button key={a} type="button" data-markup-after={`${n}:${nOf(a)}`} aria-pressed title="Waits for an edit listed below it: click to clear" style={{ fontSize: 10.5, padding: "0 5px", borderRadius: 9, color: "#04121c", background: AMBER }} onClick={() => setEdits((all) => toggleAfter(all, e.id, a))}>after #{nOf(a)}</button>)}
-                    <button type="button" data-markup-row-remove={n} aria-label={`Take back edit ${n}`} title="Take this edit back" style={{ color: "#ffb0c4", fontWeight: 900, padding: "0 3px" }} onClick={() => remove(e.id)}>×</button>
+                    <button type="button" data-markup-row-remove={n} aria-label={`Take back edit ${n}`} title="Take this edit back" style={{ color: SOFT, fontWeight: 900, padding: "0 3px" }} onClick={() => remove(e.id)}>×</button>
                   </span>
                 </div>
               );
             })}
           </div>
         ) : null}
-        {/* The bar: the tools, the note for the whole mark-up, Send, Snapshot, Done. */}
-        <div data-markup-bar="" className="flex items-center gap-1.5 rounded-lg" style={{ maxWidth: "100%", background: "rgba(10,6,18,.94)", border: `2px solid ${INK}`, padding: "5px 7px", color: "#fff", fontFamily: "ui-monospace, monospace", flexWrap: "wrap" }}>
-          <b style={{ fontSize: 12.5 }}>✍️ Mark up</b>
-          {toolBtn("auto", "Line / circle", "Draw a line over things, or a loop round them")}
-          {toolBtn("arrow", "Arrow", "Draw an arrow: its head names what it points at")}
+        {/* The row: the tools, Send, Snapshot, Done. Above the message box the words typed in the box are its note. */}
+        <div data-markup-bar={home ? "panel" : "floating"} role="toolbar" aria-label="Mark up tools" className="flex items-center rounded-lg" style={{ gap: 2, maxWidth: "100%", color: "#f6f1ff", fontFamily: "ui-monospace, monospace", flexWrap: "wrap", ...(home ? {} : { background: "rgba(10,6,18,.94)", border: `1px solid ${LINE}`, padding: "5px 7px" }) }}>
+          {toolBtn("auto", home ? "✎" : "✎ Draw", "Draw: a line over things, or a loop round them")}
+          {toolBtn("arrow", "→", "Arrow: draw an arrow, its head names what it points at")}
           {toolBtn("area", "▭ Area", "Box a small area: Send's picture is the area only, and it lists only what is inside it")}
-          {toolBtn("move", "✥ Move", "Drag any part to where it should go; drop it right on another part to swap them")}
-          {toolBtn("rename", "Aa Rename", "Click (or double-click with any tool) on words and type new ones: the page is not changed, the edit says Change 'X' to 'Y'")}
+          {toolBtn("move", "✥ Move", "Move and swap: drag any part to where it should go; drop it right on another part to swap them")}
+          {toolBtn("rename", home ? "Aa" : "Aa Rename", "Rename: click (or double-click with any tool) on words and type new ones: the page is not changed, the edit says Change 'X' to 'Y'")}
           {toolBtn("focus", "⌖ Focus", "Box the part of the screen you are working on: the rest goes dark, and pictures are of the box only")}
           {focus ? (
             <>
-              <button type="button" data-markup-zoom="" aria-pressed={zoom} style={{ ...btn, background: zoom ? "#fff" : btn.background, color: zoom ? "#04121c" : "#fff" }} title="Zoom the focus box to fill the view" onClick={() => setZoom(!zoom)}>Zoom</button>
-              <button type="button" data-markup-focus-clear="" style={btn} title="Leave Focus: the whole screen again" onClick={() => { setZoom(false); setFocus(null); }}>× Focus</button>
+              <button type="button" data-markup-zoom="" aria-pressed={zoom} style={{ ...btn, ...(zoom ? lit : {}) }} title="Zoom the focus box to fill the view" onClick={() => setZoom(!zoom)}>Zoom</button>
+              <button type="button" data-markup-focus-clear="" style={btn} title="Leave Focus: the whole screen again" aria-label="Leave Focus" onClick={() => { setZoom(false); setFocus(null); }}>{home ? "×" : "× Focus"}</button>
             </>
           ) : null}
-          <button type="button" data-markup-undo="" disabled={!edits.length} style={{ ...btn, opacity: edits.length ? 1 : 0.45 }} onClick={() => { const last = Math.max(...edits.map((e) => e.id)); if (Number.isFinite(last)) remove(last); }}>Undo</button>
-          <input data-markup-note="" value={note} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => e.stopPropagation()} placeholder="What is wrong (optional)" maxLength={4000}
-            style={{ width: 200, height: 26, background: "#000", color: "#fff", border: "1px solid rgba(255,255,255,.35)", borderRadius: 6, padding: "0 7px", fontSize: 12 }} />
-          <button type="button" data-markup-send={edits.length} data-markup-again={failed ? "" : undefined} disabled={!edits.length || busy} style={{ ...btn, color: "#04121c", background: edits.length ? "#fff" : "rgba(255,255,255,.4)" }} onClick={() => void send()}>{failed ? "Send again" : "Send"}{edits.length ? ` · ${edits.length}` : ""}</button>
-          <button type="button" data-markup-snapshot="" disabled={busy} style={btn} title="Save the whole view and every element on it, for the coordinator to publish for your comments" onClick={() => void snapshot()}>📸 Snapshot</button>
+          <button type="button" data-markup-undo="" disabled={!edits.length} style={{ ...btn, opacity: edits.length ? 1 : 0.45 }} title="Undo: take the last edit back" aria-label="Undo" onClick={() => { const last = Math.max(...edits.map((e) => e.id)); if (Number.isFinite(last)) remove(last); }}>↶</button>
+          {home ? null : <input data-markup-note="" value={note} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => e.stopPropagation()} placeholder="What is wrong (optional)" maxLength={4000}
+            style={{ width: 200, height: 22, background: "#000", color: "#fff", border: `1px solid ${LINE}`, borderRadius: 6, padding: "0 7px", fontSize: 11 }} />}
+          <button type="button" data-markup-send={edits.length} data-markup-again={failed ? "" : undefined} disabled={!edits.length || busy} title={home ? "Send every edit to the coordinator, with the words in the box below" : "Send every edit to the coordinator"} style={{ ...btn, marginLeft: home ? "auto" : undefined, color: "#04121c", background: edits.length ? "#fff" : "rgba(255,255,255,.4)" }} onClick={() => void send()}>{failed ? "Send again" : "Send"}{edits.length ? ` · ${edits.length}` : ""}</button>
+          <button type="button" data-markup-snapshot="" disabled={busy} style={btn} title="Save the whole view and every element on it, for the coordinator to publish for your comments" aria-label="Snapshot" onClick={() => void snapshot()}>📸</button>
           <button type="button" data-markup-close="" style={btn} title="Leave mark-up (Esc)" onClick={closeMarkup}>Done</button>
-          {said ? <span data-markup-said="" style={{ fontSize: 11.5, color: "#ffe1ea", flexBasis: "100%" }}>{said}</span> : null}
+          {said ? <span data-markup-said="" role="status" style={{ fontSize: 10.5, color: SOFT, flexBasis: "100%" }}>{said}</span> : null}
         </div>
-      </div>
+      </>)}
     </div>
   );
 }

@@ -25,7 +25,8 @@ export type Registered = {
 };
 
 /** The layer J draws on and its bar: never registered. */
-export const LAYER = "[data-markup-layer]";
+/* 🧰 MBAR: the tool row above the message box (`[data-markup-slot]`) is Mark up's own too: never registered, picked up or mapped. */
+export const LAYER = "[data-markup-layer], [data-markup-slot]";
 /** What a part is called on the board is in the store, not on the element. */
 const partOf = (id: string) => useStudio.getState().nodes.find((n) => n.id === id);
 

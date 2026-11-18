@@ -20,7 +20,7 @@ import { SAID_KEY, voidLines, type SaidLine, type VoidCoord, type VoidLook } fro
 import { BoxChip } from "@/features/markup/Chip";
 import { rowWords } from "@/features/markup/edits";
 import { clearKept, loadKept, pressOf, refusedRename, removeKept, useKept, withoutRenames } from "@/features/markup/kept";
-import { openMarkup } from "@/features/markup/store";
+import { openMarkup, setMarkupWords, useMarkup } from "@/features/markup/store";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 const INK = "#f6f1ff", DIM = "#9aa6b8";
@@ -126,6 +126,12 @@ export function MessageVoid({ coord, colour, priv, look = "pour", question = nul
   const kept = useKept((s) => s.edits);
   const keptPics = useKept((s) => s.pics);
   const keptFailed = useKept((s) => s.failed);
+  /* 🧰 MBAR: while J marks up, the whole tool row is drawn into the slot right above this box (`MarkupLayer`); the
+     words typed here are the mark-up's note, and a Send from the row clears them. */
+  const marking = useMarkup((s) => s.on);
+  const markupSent = useMarkup((s) => s.sentAt);
+  React.useEffect(() => { if (marking) setMarkupWords(text); }, [marking, text]);
+  React.useEffect(() => { if (markupSent) setText(""); }, [markupSent]);
   const sendEdits = async (words: string) => {
     if (!coord) return;
     setBusy(true); setSays("");
@@ -206,6 +212,8 @@ export function MessageVoid({ coord, colour, priv, look = "pour", question = nul
             <span style={{ fontSize: 10.5, color: keptFailed ? "#ffc9c9" : DIM, alignSelf: "center" }}>{keptFailed ? "not sent yet: kept" : `${kept.length === 1 ? "edit goes" : "edits go"} with your words`}</span>
           </span>
         ) : null}
+        {/* 🧰 MBAR: Mark up's tools, edit list and Send, directly above the box, in this panel's colours. */}
+        {marking ? <div data-markup-slot="" style={{ "--mk-inner": colour.inner, "--mk-outer": colour.outer, minWidth: 0 } as React.CSSProperties} /> : null}
         <span style={{ display: "flex", alignItems: "flex-start", gap: 6 }}>
           <span aria-hidden style={{ color: colour.inner, fontSize: 14, lineHeight: "28px", textShadow: `0 0 6px ${colour.outer}` }}>›</span>
           <textarea data-void-text-input="" aria-label={question ? `Answer, or say something to ${who}` : `Say something to ${who}`}

@@ -148,6 +148,11 @@ async function onBoard(browser, label, open, full) {
   page.setDefaultTimeout(90_000);
   page.on("pageerror", (e) => errors.push(`${label}: ${e.message}`));
   await open(page);
+  /* 🧰 MBAR: Mark up's tool row lives above the coordinator's message box, and Mark up opens the Agents panel when it
+     is closed (the board then fits the room beside it). Here the panel is open first, so "to the pixel" below is
+     about Mark up alone; tests/markup-bar.mjs covers the panel opening and closing. */
+  await page.locator("[data-agents-button]").click().catch(() => {});
+  await page.locator("[data-agents-docked]").waitFor({ timeout: 15000 }).catch(() => {});
   let before = await settled(page);
   for (let i = 0, same = 0; i < 20 && same < 3; i++) { await page.waitForTimeout(1000); const b = await settled(page); same = b === before ? same + 1 : 0; before = b; }
   await page.locator("[data-markup-button]").click();
