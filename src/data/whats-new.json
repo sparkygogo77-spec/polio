@@ -107,6 +107,15 @@
         { "words": "Command: Interface, copy what moved: picked parts you moved, resized or renamed, with their code files, for a chat", "where": "[data-dissect-press]" }
       ],
       "removed": []
+    },
+    {
+      "merge": 114,
+      "commit": "lane",
+      "at": "2026-11-17T21:10:00-08:00",
+      "added": [
+        { "words": "On an Interface, the + wheel on the page has Add a screen: a Builder screen, a picture, or Pick a part", "where": "[data-frame]" }
+      ],
+      "removed": []
     }
   ]
 }
