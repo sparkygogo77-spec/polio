@@ -40,15 +40,40 @@ function defaultsFor(tag: string): Map<string, string> {
   return m;
 }
 
-function styleText(el: Element): string {
-  const cs = getComputedStyle(el);
-  const base = defaultsFor(el.tagName.toLowerCase());
+/*
+ * Widths the browser reports as 0 only because their line style is none (a plain span's border is "0px").
+ * The page's reset gives every element `border-style: solid; border-width: 0`, so the style differs from a
+ * plain element's and is written, while the 0 width matches and was left out: the copy then drew the CSS
+ * initial width, 3 px, in the text colour (🪞 TWIN, J 18 Nov: the flag key's icon and numbers in boxes).
+ * A width is therefore always written whenever its line has a style.
+ */
+const WIDTH_OF_STYLE: Record<string, string> = {
+  "border-top-width": "border-top-style", "border-right-width": "border-right-style", "border-bottom-width": "border-bottom-style",
+  "border-left-width": "border-left-style", "outline-width": "outline-style", "column-rule-width": "column-rule-style",
+};
+
+function styleText(cs: CSSStyleDeclaration, base: Map<string, string>): string {
   let out = "";
   for (const p of Array.from(cs)) {
     if (p.startsWith("--") || SKIP_PROPS.test(p)) continue;
     const v = cs.getPropertyValue(p);
-    if (base.get(p) !== v) out += `${p}:${v};`;
+    const line = WIDTH_OF_STYLE[p];
+    if (base.get(p) !== v || (line && cs.getPropertyValue(line) !== "none")) out += `${p}:${v};`;
   }
+  return out;
+}
+
+/** A ::before or ::after as a real element of the copy: the glows, rings and icon marks drawn by CSS alone. */
+function pseudoCopy(src: Element, which: "::before" | "::after"): Element | null {
+  const cs = getComputedStyle(src, which);
+  const content = cs.content;
+  if (!content || content === "none" || content === "normal" || cs.display === "none") return null;
+  const out = document.createElement("span");
+  out.setAttribute("aria-hidden", "true");
+  const text = /^(["'])(.*)\1$/.exec(content)?.[2];
+  if (text) out.textContent = text.replace(/\\([0-9a-f]{1,6})\s?/gi, (_m, h: string) => String.fromCodePoint(parseInt(h, 16)));
+  /* Against a plain span, and inline unless the page made it something else. */
+  out.setAttribute("style", styleText(cs, defaultsFor("span")) + (cs.display === "inline" ? "" : `display:${cs.display};`));
   return out;
 }
 
@@ -84,6 +109,8 @@ function copyOf(src: Element, families: Set<string>): Node | null {
     for (const a of [...out.attributes]) if (/^on/i.test(a.name)) out.removeAttribute(a.name);
     if (src instanceof HTMLInputElement || src instanceof HTMLTextAreaElement) out.setAttribute("value", src.value);
     if (src instanceof HTMLTextAreaElement) out.textContent = src.value;
+    const before = src instanceof SVGElement ? null : pseudoCopy(src, "::before");
+    if (before) out.appendChild(before);
     for (const child of src.childNodes) {
       if (child.nodeType === Node.TEXT_NODE) out.appendChild(child.cloneNode(false));
       else if (child.nodeType === Node.ELEMENT_NODE) {
@@ -91,10 +118,15 @@ function copyOf(src: Element, families: Set<string>): Node | null {
         if (c) out.appendChild(c);
       }
     }
+    const after = src instanceof SVGElement ? null : pseudoCopy(src, "::after");
+    if (after) out.appendChild(after);
   }
-  out.setAttribute("style", styleText(src));
+  out.setAttribute("style", styleText(cs, defaultsFor(src.tagName.toLowerCase())));
   return out;
 }
+
+/** A file fetched for the picture, given up after a few seconds so one slow file never stalls the pick. */
+const fetchSoon = (u: string) => fetch(u, { signal: AbortSignal.timeout(4000) }).then((res) => { if (!res.ok) throw new Error(String(res.status)); return res.blob(); });
 
 const blobData = (b: Blob) => new Promise<string>((done, no) => { const r = new FileReader(); r.onload = () => done(String(r.result)); r.onerror = () => no(r.error); r.readAsDataURL(b); });
 
@@ -117,7 +149,7 @@ async function fontCss(families: Set<string>): Promise<string> {
     for (const [, u = ""] of rule.matchAll(/url\("([^"]+)"\)/g)) {
       if (!u || u.startsWith("data:") || budget <= 0) continue;
       try {
-        const b = await (await fetch(u)).blob();
+        const b = await fetchSoon(u);
         budget -= b.size;
         text = text.replace(u, await blobData(b));
       } catch { /* the face is left by its address */ }
@@ -127,7 +159,41 @@ async function fontCss(families: Set<string>): Promise<string> {
   return out.join("\n");
 }
 
+/*
+ * A picture drawn from an SVG loads nothing from the network: every url() in the copy's styles (a texture behind
+ * a key, an icon drawn as a mask, a border image) is fetched now and carried as data, or it drew blank
+ * (🪞 TWIN: the flag key's streaked green came across flat).
+ */
+async function inlineUrls(xhtml: string): Promise<string> {
+  const found = new Set<string>();
+  for (const m of xhtml.matchAll(/url\((?:&quot;|["'])?([^"')&]+?)(?:&quot;|["'])?\)/g)) if (m[1] && !m[1].startsWith("data:") && !m[1].startsWith("#")) found.add(m[1]);
+  let budget = 6_000_000;
+  let out = xhtml;
+  for (const u of [...found].slice(0, 40)) {
+    if (budget <= 0) break;
+    try {
+      const b = await fetchSoon(new URL(u.replace(/&amp;/g, "&"), location.href).href);
+      budget -= b.size;
+      const data = await blobData(b);
+      out = out.split(u).join(data);
+    } catch { /* another site's file: left by its address */ }
+  }
+  return out;
+}
+
 export interface Snapshot { blob: Blob; w: number; h: number }
+
+const clear = (c: string) => !c || c === "transparent" || /^rgba\(.*,\s*0\)$/.test(c);
+
+/** The colour the part stands on: the nearest part around it with a ground of its own (round corners show it, as live). */
+function behind(el: Element): string {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const c = getComputedStyle(p).backgroundColor;
+    if (!clear(c)) return c;
+  }
+  const html = getComputedStyle(document.documentElement).backgroundColor;
+  return clear(html) ? "#000" : html;
+}
 
 /** A picture of `el` as it stands now, at its own size. */
 export async function snapshot(el: Element): Promise<Snapshot> {
@@ -146,8 +212,8 @@ export async function snapshot(el: Element): Promise<Snapshot> {
   copy.style.height = `${h}px`;
   copy.style.boxSizing = "border-box";
   const fonts = await fontCss(families);
-  const page = getComputedStyle(document.body).backgroundColor;
-  const xhtml = new XMLSerializer().serializeToString(copy);
+  const page = behind(el);
+  const xhtml = await inlineUrls(new XMLSerializer().serializeToString(copy));
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><foreignObject x="0" y="0" width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml" style="width:${w}px;height:${h}px;overflow:hidden;background:${page}">${fonts ? `<style>${fonts}</style>` : ""}${xhtml}</div></foreignObject></svg>`;
   const svgBlob = new Blob([svg], { type: "image/svg+xml" });
   try {
@@ -155,7 +221,7 @@ export async function snapshot(el: Element): Promise<Snapshot> {
     try {
       const img = new Image();
       img.src = url;
-      await img.decode();
+      await Promise.race([img.decode(), new Promise((_, no) => setTimeout(() => no(new Error("slow")), 8000))]);
       const scale = Math.min(2, window.devicePixelRatio || 1, 8192 / Math.max(w, h));
       const c = document.createElement("canvas");
       c.width = Math.round(w * scale);
