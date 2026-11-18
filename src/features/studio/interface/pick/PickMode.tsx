@@ -73,7 +73,9 @@ function PickLayer() {
   React.useEffect(() => {
     let alive = true;
     let idx: Awaited<ReturnType<typeof loadHooks>> | null = null;
-    void loadHooks().then((i) => { idx = i; });
+    /* The code index can arrive after the hand has stopped (live, J 18 Nov: nothing outlined until the next move):
+       when it does, outline what is under the pointer now. */
+    void loadHooks().then((i) => { idx = i; if (alive && lastXY) aim(lastXY[0], lastXY[1]); });
     const show = (el: Element | null) => {
       if (!el || !idx) { setSeen(null); return; }
       setSeen({ el, name: nameOf(el, idx.noise), code: codeOf(el, idx), box: el.getBoundingClientRect() });
@@ -95,22 +97,27 @@ function PickLayer() {
         usePick.setState({ busy: false });
       }
     };
-    const move = (e: PointerEvent) => {
+    function aim(x: number, y: number) {
       if (!idx) return;
-      const under = document.elementFromPoint(e.clientX, e.clientY);
+      const under = document.elementFromPoint(x, y);
       if (under === point.current) return;
       point.current = under;
       const part = partAt(under, idx);
       trail.current = part ? [part] : [];
       show(part);
-    };
+    }
+    const move = (e: PointerEvent) => aim(e.clientX, e.clientY);
     const ours = (t: EventTarget | null) => t instanceof Element && !!t.closest("[data-dissect-ui], [data-dissect-press]");
     const press = (e: PointerEvent | MouseEvent) => {
       if (ours(e.target)) return;
       e.preventDefault();
       e.stopPropagation();
       e.stopImmediatePropagation();
-      if (e.type === "pointerdown" && (e as PointerEvent).button === 0) void take();
+      if (e.type === "pointerdown" && (e as PointerEvent).button === 0) {
+        /* A press with nothing outlined yet takes what is under it. */
+        if (!trail.current.length) aim(e.clientX, e.clientY);
+        void take();
+      }
     };
     const key = (e: KeyboardEvent) => {
       if (!idx) return;
@@ -150,10 +157,16 @@ function PickLayer() {
 }
 
 /** The top bar's press, the layer while picking, and a pick that waited for its build to open. */
+/* Where the pointer is, kept from before pick mode starts, so the first outline needs no move. */
+let lastXY: [number, number] | null = null;
+if (typeof window !== "undefined") window.addEventListener("pointermove", (e) => { lastXY = [e.clientX, e.clientY]; }, { passive: true, capture: true });
+
 export function PickPress() {
   const on = usePick((s) => s.on);
   const busy = usePick((s) => s.busy);
   const activeId = useBuilds((s) => s.activeId);
+  /* The code index read once the page has settled, so it is here before the first pick. */
+  React.useEffect(() => { const t = window.setTimeout(() => void loadHooks(), 2500); return () => window.clearTimeout(t); }, []);
   React.useEffect(() => {
     /* After a build switch or the page change to /builder, the board needs a moment to have the new document. */
     let t = 0;
