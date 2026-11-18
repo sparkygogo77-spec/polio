@@ -65,7 +65,11 @@ function findHome(): Home | null {
     const form = slot.closest<HTMLElement>("[data-void-input]") ?? slot;
     const r = form.getBoundingClientRect();
     if (r.width < 120 || r.height < 20 || r.bottom <= 0 || r.right <= 0 || r.left >= window.innerWidth || r.top >= window.innerHeight) continue;
-    const top = document.elementsFromPoint(r.left + r.width / 2, r.bottom - 8).find((e) => !e.closest(LAYER));
+    /* ✍️ WORDS: looked for at the typing box, which stays in view: the form's foot can fall below the panel once the
+       row and a long list sit in it, and judging by the foot made the row leave and come back every frame. */
+    const type = form.querySelector("[data-void-text-input]")?.getBoundingClientRect();
+    const [px, py] = type && type.height > 0 ? [type.left + type.width / 2, type.top + type.height / 2] : [r.left + r.width / 2, r.bottom - 8];
+    const top = document.elementsFromPoint(px, py).find((e) => !e.closest(LAYER));
     if (!top || !form.contains(top)) continue;
     const hole = { x: Math.floor(r.left), y: Math.floor(r.top), w: Math.ceil(r.width), h: Math.ceil(r.height) };
     const parts = form === slot ? [slot] : [slot, ...PRESSED.map((q) => form.querySelector(q))];

@@ -240,9 +240,11 @@ if (BASE) {
     check("6: with chips waiting, the chip row takes a mark that names the chips", !!e5 && (e5.elements ?? []).some((x) => /data-box-chip|data-void-chips/.test(`${x.attr ?? ""} ${x.owner?.attr ?? ""}`)), `${chips ? "" : "no chips "}${names(e5)}`);
     const hit = await page.evaluate(() => {
       const top = (sel) => { const e = document.querySelector(sel); if (!e) return false; const r = e.getBoundingClientRect(); const t = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!t && (t === e || e.contains(t)); };
-      return { box: top("[data-void-text-input]"), send: top("[data-void-send='new-chat']"), tool: top("[data-markup-tool='move']"), holes: Number(document.querySelector("[data-markup-layer]")?.getAttribute("data-markup-holes") ?? 0) };
+      return { box: top("[data-void-text-input]"), send: top("[data-void-send='say']"), tool: top("[data-markup-tool='move']"), holes: Number(document.querySelector("[data-markup-layer]")?.getAttribute("data-markup-holes") ?? 0) };
     });
     check("6: the typing box, its Send row and the tool row still take presses", hit.box && hit.send && hit.tool && hit.holes >= 3, JSON.stringify(hit));
+    const steady = await page.evaluate(async () => { const seen = new Set(); for (let i = 0; i < 20; i++) { seen.add(document.querySelector("[data-markup-bar]")?.getAttribute("data-markup-bar")); await new Promise((r) => setTimeout(r, 50)); } return [...seen]; });
+    check("6: with a long list the tool row stays above the message box (it does not jump out and back)", steady.length === 1 && steady[0] === "panel", JSON.stringify(steady));
     await markOff();
 
     /* The whole-screen manager. */
