@@ -29,6 +29,7 @@
  */
 import * as React from "react";
 import Link from "next/link";
+import { BuildsDock } from "./dock/BuildsDock";
 import {
   ArrowRight,
   Check,
@@ -900,6 +901,9 @@ export function BuildsPage() {
   const heading = "flex items-center gap-2 text-small font-medium uppercase tracking-[0.12em] text-fg-faint";
 
   return (
+    <div data-builds-page="" className="lg:pr-[320px]">
+    {/* DOCK (J, 17 Nov 2026): the coordinators and the Helper's pairing, always on the right edge (`dock/BuildsDock.tsx`). */}
+    <BuildsDock />
     <div className="mx-auto w-full max-w-[1400px] px-6 py-10" {...ctxProps("builds", "page", null)}>
       {/* Where the card pictures are drawn, one site at a time, off screen (`thumbs.tsx`). */}
       <ThumbMaker />
@@ -1031,6 +1035,7 @@ export function BuildsPage() {
           </aside>
         </div>
       )}
+    </div>
     </div>
   );
 }
