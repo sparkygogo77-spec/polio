@@ -51,8 +51,8 @@
       ]
     },
     {
-      "merge": 110,
-      "commit": "lane",
+      "merge": 111,
+      "commit": "7312f33",
       "at": "2026-11-17T19:30:00-08:00",
       "added": [
         {
@@ -71,6 +71,30 @@
       "removed": [
         {
           "words": "Mark up dropping its pen mid-stroke over the panel"
+        }
+      ]
+    },
+    {
+      "merge": 112,
+      "commit": "lane",
+      "at": "2026-11-17T20:05:00-08:00",
+      "added": [
+        {
+          "words": "Mark up's tools sit at the foot of the Add bar, as small icons",
+          "where": "[data-markup-dock]"
+        },
+        {
+          "words": "Folded, the Add bar keeps the Mark up tools you used last; ⋯ shows them all",
+          "where": "[data-markup-more]"
+        }
+      ],
+      "removed": [
+        {
+          "words": "Mark up's tool row above the coordinator's message box (the box keeps your note)",
+          "near": "[data-void-input]",
+          "side": "top",
+          "w": 420,
+          "h": 30
         }
       ]
     }

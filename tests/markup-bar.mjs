@@ -232,7 +232,7 @@ async function onBoard(browser, label, open) {
     const input = await page.locator("[data-markup-rename-input]").waitFor({ timeout: 5000 }).then(() => true).catch(() => false);
     if (input) { await page.keyboard.type("New words here"); await page.keyboard.press("Enter"); await page.waitForTimeout(150); }
     const k = (await kinds(page))[n];
-    check(`${label} 3: Rename types new words over a part's words`, input && k === "rename", String(k));
+    check(`${label} 3: Rename types new words over a part's words`, input && k === "rename", `${k} input=${input} at ${Math.round(w.x)},${Math.round(w.y)} more=${await page.locator("[data-markup-more][aria-pressed='true']").count()} top=${await page.evaluate(({ x, y }) => { const t = document.elementFromPoint(x, y); return t?.tagName + "[" + (t?.getAttributeNames().filter((n) => n.startsWith("data-")).slice(0, 2).join(",") ?? "") + "]"; }, w)}`);
     if (k === "rename") n++;
   } else console.log(`  --   ${label}: no words in view to rename`);
   await more(page, true);
