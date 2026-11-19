@@ -7,8 +7,8 @@ import { Button } from "@/core/ui/button";
 import { play } from "@/core/audio/engine";
 import { useInterfaceOpen } from "../interface/onBoard";
 
-/** The side tabs that belong to a site: an Interface build has no Look or Motion (J, 18 Nov 2026). */
-const SITE_ONLY_TABS: readonly string[] = ["look", "motion"];
+/** The side tabs that belong to a site: an Interface build has no Look, Motion, Pages or Site (J, 18 and 19 Nov 2026: "the interface only"). */
+export const SITE_ONLY_TABS: readonly string[] = ["look", "motion", "pages", "format", "system"];
 
 /**
  * The side panel's tabs: one set, in one order, always all six.

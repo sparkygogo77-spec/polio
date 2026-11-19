@@ -4,8 +4,9 @@ import { closePanelsPage, openPanelsPage, usePanelsPageOpen } from "../states/ui
 import { useSceneKeys } from "../states/ui";
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, FileText, Layers, Plus } from "lucide-react";
-import { useBuilds } from "@/features/builds/store";
+import { AppWindow, ChevronDown, FileText, Layers, LayoutTemplate, Plus } from "lucide-react";
+import { kindOf, useBuilds } from "@/features/builds/store";
+import { useInterfaceOpen } from "../interface/onBoard";
 import { resolvePalette } from "../shelf/run";
 import { usePicture } from "../pictures";
 import { siteLogo } from "../siteMark";
@@ -36,7 +37,69 @@ export function SiteHead() {
   const activeId = useBuilds((s) => s.activeId);
   const project = projects.find((p) => p.id === activeId) ?? null;
   const name = brief.name.trim() || project?.name?.trim() || "This site";
-  return <CycleSwitch name={name} />;
+  return (
+    <>
+      <CycleSwitch name={name} />
+      <KindHop />
+    </>
+  );
+}
+
+/* The build of each kind last open on this board, kept in this browser so the hop comes back to it. */
+const LAST_KEY = "builder.lastOfKind";
+type Last = { site?: string; interface?: string };
+const readLast = (): Last => {
+  try { return JSON.parse(localStorage.getItem(LAST_KEY) ?? "{}") as Last; } catch { return {}; }
+};
+
+/**
+ * 🔀 SWITCH (J's Mark up, 19 Nov 2026: "once i go to site i cant goback to
+ * interfaces"). One press beside the build's name goes across: from a site
+ * to the Interface you were last on, from an Interface back to the site you
+ * left. It opens through the Builds store's own `open`, so the board you
+ * leave is saved first and comes back exactly as it was.
+ */
+function KindHop() {
+  const projects = useBuilds((s) => s.projects);
+  const activeId = useBuilds((s) => s.activeId);
+  const active = projects.find((p) => p.id === activeId) ?? null;
+  const kind = kindOf(active);
+  const [busy, setBusy] = React.useState(false);
+  React.useEffect(() => {
+    if (!active || (kind !== "site" && kind !== "interface")) return;
+    try { localStorage.setItem(LAST_KEY, JSON.stringify({ ...readLast(), [kind]: active.id })); } catch { /* a full store only forgets which one */ }
+  }, [active, kind]);
+  if (kind !== "site" && kind !== "interface") return null;
+  const want = kind === "site" ? "interface" : "site";
+  const ofKind = projects.filter((p) => kindOf(p) === want);
+  if (!ofKind.length) return null;
+  const last = readLast()[want];
+  const to = ofKind.find((p) => p.id === last) ?? [...ofKind].sort((a, b) => b.updatedAt - a.updatedAt)[0];
+  if (!to) return null;
+  const Icon = want === "interface" ? AppWindow : LayoutTemplate;
+  const go = async () => {
+    if (busy) return;
+    play("navigate");
+    setBusy(true);
+    try { await useBuilds.getState().open(to.id); } finally { setBusy(false); }
+  };
+  return (
+    <Tooltip content={want === "interface" ? `Back to the Interface ${to.name}` : `Back to the site ${to.name}`}>
+      <Button
+        variant="ghost"
+        size="xs"
+        data-kind-hop={want}
+        data-hop-to={to.id}
+        aria-label={want === "interface" ? `Back to the Interface ${to.name}` : `Back to the site ${to.name}`}
+        disabled={busy}
+        onClick={() => void go()}
+        className="max-w-36 shrink-0 gap-1"
+      >
+        <Icon />
+        <span className="truncate">{want === "interface" ? "Interface" : "Site"}</span>
+      </Button>
+    </Tooltip>
+  );
 }
 
 /** The open site's mark: its own logo when it has one (`siteMark.ts`), else its first letter in its own accent. */
@@ -115,11 +178,13 @@ export function PageChips() {
   const nodes = useHeldStudio((s) => s.nodes);
   const [open, setOpen] = React.useState(false);
   const panelsOpen = usePanelsPageOpen();
+  const iface = useInterfaceOpen();
   /* ← → step the declared scenes; the States button that carried this is gone (J: Panels and Page state cover it, `PanelsMore.tsx`). */
   useSceneKeys(activeId);
   const count = (id: string) => nodes.filter((n) => n.pageId === id).length;
   const current = pages.find((p) => p.id === activeId) ?? pages[0];
-  if (!current) return null;
+  /* 🔀 SWITCH (J, 19 Nov 2026): an Interface has no site pages or Panels; its screens are the board. */
+  if (!current || iface) return null;
   const here = count(current.id);
   return (
     // One control, not a row of buttons with a stray plus after it: the pages

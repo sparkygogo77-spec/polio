@@ -3,7 +3,9 @@
  *
  * J (Mark up, 17 Nov 2026): "cycle back and forth between projects that
  * actively use the builder I am on". So: the builds that open on this board
- * (sites; an Interface, files, a button or a model has a page of its own),
+ * (sites, and since 19 Nov 2026 an Interface too, which opens on this board:
+ * 🔀 SWITCH, J: "once i go to site i cant goback to interfaces"; files, a
+ * button or a model has a page of its own),
  * newest first, and only those in the open build's project when it is in one.
  *
  * The order is held once it is taken. Opening a build saves the one you leave,
@@ -14,7 +16,7 @@
 import type { Project } from "../store";
 
 /* As `kindOf` reads it: a build is a site unless it names another kind. Kept here, type-only on the store, so the checks can load this file alone. */
-const OTHER_KINDS = ["interface", "files", "button", "model"];
+const OTHER_KINDS = ["files", "button", "model"];
 const isSite = (p: Pick<Project, "kind">) => !p.kind || !OTHER_KINDS.includes(p.kind);
 
 export function cycleOf(projects: Project[], activeId: string | null): Project[] {

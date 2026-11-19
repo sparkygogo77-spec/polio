@@ -62,7 +62,7 @@ import { giveWork, putSiteVersion } from "../ShelfCards";
 import { BAND_H, SHELF_OPEN_H, SHELF_STRIP_H, WORK_H, useNarrow, useViewportDevice } from "./sizes";
 import { WRITE_HOOKS, testHooksOpen } from "../testHooks";
 import { Toolbar } from "./toolbar";
-import { SHEET, SideTabs, useSideWidth, SideEdge, SheetHandle } from "./side";
+import { SHEET, SITE_ONLY_TABS, SideTabs, useSideWidth, SideEdge, SheetHandle } from "./side";
 import { AgentsLeftPanel } from "@/features/agents/AgentsLeft";
 import { MergeNews } from "@/features/whatsnew/MergeNews";
 import { useAgents } from "@/features/agents/store";
@@ -154,7 +154,9 @@ export function StudioPage() {
    * prompt, which is a real thing to be looking at rather than a sign saying
    * nothing is selected.
    */
-  const sideTab = leftPanel;
+  /* 🔀 SWITCH (J, 19 Nov 2026): an Interface shows no site panel; a site tab left open falls back to Parts, and the site gets it back. */
+  const ifaceOpen = useInterfaceOpen();
+  const sideTab = ifaceOpen && SITE_ONLY_TABS.includes(leftPanel) ? "inspector" : leftPanel;
   /* WHAT THE BOARD ASKS FOR. One press on a part asks for its Element
      panel (Canvas.tsx), two for its words, Add page for the page's name,
      a picture just laid for the Look panel. The tabs were icons nobody had
@@ -492,7 +494,7 @@ export function StudioPage() {
           {/* The little live window floats over the column, not inside the
               scroll: a companion that slid away as the page went by would be
               a poor companion. `offsetParent` is this element. */}
-          <PreviewWindow />
+          {ifaceOpen ? null : <PreviewWindow />}
           {/* "Remake this picture…", opened from the wheel's tray or a parts-tree row. */}
           <RemakeCard />
           {/* "Transparent background…", from the wheel's tray under a picture. */}
@@ -500,7 +502,7 @@ export function StudioPage() {
           <LearnedDialog />
           <RemixCard />
           {/* The Panels page: every data panel and its states, over the board and shelf (`PanelsPage.tsx`). */}
-          {design ? <PanelsPage /> : null}
+          {design && !ifaceOpen ? <PanelsPage /> : null}
           {/*
             The one scroller: the site, then the categories under it.
 
