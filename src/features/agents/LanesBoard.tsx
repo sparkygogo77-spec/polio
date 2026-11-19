@@ -1143,7 +1143,8 @@ function Orrery({ beside }: { beside: BesideColumns }) {
             return { key: `${x.id}:${j}`, z: sg.z * s, el: (
               <g key={`${x.id}:${j}`} data-ring-seg={x.id} data-orrery-press={x.id} style={{ cursor: "pointer" }} onMouseEnter={enter(x.id)} onMouseLeave={leave(x.id)}>
                 <path d={d} fill="none" stroke={shade(rgb, sg.z, o.r)} strokeWidth={px(on ? 2.4 : 1.6)} strokeLinecap="butt" />
-                <path d={d} fill="none" stroke="transparent" strokeWidth={px(8)} style={{ pointerEvents: "stroke" }} />
+                {/* Hidden, so it is never painted; pointer-events "stroke" still catches the pointer on a hidden path. */}
+                <path d={d} fill="none" stroke="#000" visibility="hidden" strokeWidth={px(8)} style={{ pointerEvents: "stroke" }} />
               </g>
             ) };
           }),
