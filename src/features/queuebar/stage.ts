@@ -69,8 +69,10 @@ export const editsIn = (g: StageGroup) => (g.edits ?? []).reduce((s, e) => s + M
 
 /** A colour J can give a coordinator: "#rrggbb". */
 export const HEX = /^#[0-9a-f]{6}$/i;
-/** The swatches on the coordinator button's menu (J: green, blue, amber, red, purple, pink, teal, then his own). */
+/** The swatches on the coordinator button's menu (J: green, blue, amber, red, purple, pink, teal, white, silver, graphite, black, then his own). */
 export const SWATCHES: { name: string; hex: string }[] = [
   { name: "green", hex: "#2fd27a" }, { name: "blue", hex: "#2f7bff" }, { name: "amber", hex: "#f2a51f" }, { name: "red", hex: "#ff4a3d" },
   { name: "purple", hex: "#a06bff" }, { name: "pink", hex: "#ff7ab8" }, { name: "teal", hex: "#22d3c0" },
+  /* 🧹 PANEL3 (J, 19 Nov: "maybe a white? a black even?"): the greys, light to dark. */
+  { name: "white", hex: "#f4f5f7" }, { name: "silver", hex: "#b4b9c2" }, { name: "graphite", hex: "#4a4e57" }, { name: "black", hex: "#0b0b0d" },
 ];

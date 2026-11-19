@@ -247,6 +247,26 @@
       "removed": [
         { "words": "While an Interface is open: the site's page tabs, Panels, device widths, phone window, preview key and the Look, Motion, Pages and Site tabs", "near": "[data-build-cycle]", "side": "right", "w": 420, "h": 32 }
       ]
+    },
+    {
+      "merge": 131,
+      "commit": "lane",
+      "at": "2026-11-19T00:40:00-08:00",
+      "added": [
+        { "words": "The panel's options are small icons; hover one for its name", "where": "[data-docked-bar]" },
+        { "words": "Mark up is a pencil on the panel's bottom line", "where": "[data-terminal-row] [data-manager-markup]" },
+        { "words": "Your Mark up edits wait as pencils and blue crosshairs by the cursor", "where": "[data-terminal-row] [data-terminal-line]" },
+        { "words": "One button under the chats folds them all, or opens them all", "where": "[data-manager-fold-toggle]" },
+        { "words": "Each chat shows what it is doing now, in one line", "where": "[data-manager-now]" },
+        { "words": "White, silver, graphite and black for coordinators, and an Any colour button", "where": "[data-agents-colours]" },
+        { "words": "A tip by Mark up's Send: mark everything first, then send once", "where": "[data-markup-bundle]" }
+      ],
+      "removed": [
+        { "words": "The Merges button in the panel (the Merge button at the top does it)", "near": "[data-docked-bar]", "side": "right", "w": 110, "h": 21 },
+        { "words": "Give the site panel back", "near": "[data-docked-bar]", "side": "right", "w": 27, "h": 21 },
+        { "words": "The ⋯, note box and Note on the coordinator's head", "near": "[data-manager-head]", "side": "below", "w": 260, "h": 20 },
+        { "words": "Mark up's edit list and note box in the Add bar (⋯ still opens the list)" }
+      ]
     }
   ]
 }

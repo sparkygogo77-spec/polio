@@ -102,6 +102,8 @@ function keepRecent(t: Tool): Tool[] {
   try { localStorage.setItem(RECENT_KEY, JSON.stringify(next)); } catch { /* kept for this page only */ }
   return next;
 }
+/** 🧹 PANEL3: the bundling tip by Send (one Send is one turn of the coordinator's, so marks sent together are read together). */
+export const BUNDLE_WORDS = "Mark everything first, then send once: one turn reads it all.";
 const TOOL_ICON: Record<Tool, string> = { auto: "✎", arrow: "→", area: "▭", move: "✥", rename: "Aa", focus: "⌖" };
 const TOOL_WORDS: Record<Tool, string> = { auto: "✎ Draw", arrow: "→", area: "▭ Area", move: "✥ Move", rename: "Aa Rename", focus: "⌖ Focus" };
 const TOOL_TITLE: Record<Tool, string> = {
@@ -843,8 +845,9 @@ function Layer() {
       })}
       {/* 🧰 MBAR: the edit list and, under it, the tool row: above the coordinator's message box (floating under the top bar only when that box is not on screen). */}
       {place(<>
-        {edits.length && (!home?.folded || more) ? (
-          <div ref={list} data-markup-list={edits.length} className="flex flex-col gap-0.5 overflow-y-auto rounded-lg" style={{ ...(home?.folded ? { position: "absolute", right: 0, bottom: "calc(100% + 6px)", width: 460, zIndex: 1 } : {}), maxHeight: home?.folded ? 220 : home ? 74 : 220, maxWidth: "100%", background: "rgba(10,6,18,.94)", border: `1px solid ${LINE}`, padding: "4px 6px", color: "#fff", fontFamily: "ui-monospace, monospace", fontSize: 11.5, scrollbarWidth: "thin" }}>
+        {/* 🧹 PANEL3 (J's 23:53 mark 2): docked, the edits queue as symbols on the panel's terminal line, so the list opens only from ⋯. */}
+        {edits.length && (home ? more : true) ? (
+          <div ref={list} data-markup-list={edits.length} className="flex flex-col gap-0.5 overflow-y-auto rounded-lg" style={{ ...(home ? { position: "absolute", right: 0, bottom: "calc(100% + 6px)", width: 460, zIndex: 1 } : {}), maxHeight: 220, maxWidth: "100%", background: "rgba(10,6,18,.94)", border: `1px solid ${LINE}`, padding: "4px 6px", color: "#fff", fontFamily: "ui-monospace, monospace", fontSize: 11.5, scrollbarWidth: "thin" }}>
             {shown.map((e) => {
               const n = shown.indexOf(e) + 1, earlier = shown.slice(0, n - 1);
               const chips = [...earlier.slice(-4), ...earlier.slice(0, -4).filter((x) => e.after.includes(x.id))].sort((a, b) => shown.indexOf(a) - shown.indexOf(b));
@@ -889,10 +892,12 @@ function Layer() {
             </>
           ) : null}
           <button type="button" data-markup-undo="" disabled={!edits.length} style={{ ...btn, opacity: edits.length ? 1 : 0.45 }} title="Undo: take the last edit back" aria-label="Undo" onClick={() => { const last = Math.max(...edits.map((e) => e.id)); if (Number.isFinite(last)) remove(last); }}>↶</button>
-          {home?.typing || home?.folded ? null : <input data-markup-note="" value={note} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => e.stopPropagation()} placeholder="What is wrong (optional)"
+          {home ? null : <input data-markup-note="" value={note} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => e.stopPropagation()} placeholder="What is wrong (optional)"
             style={{ width: 200, height: 22, background: "#000", color: "#fff", border: `1px solid ${LINE}`, borderRadius: 6, padding: "0 7px", fontSize: 11 }} />}
           <button type="button" data-markup-send={edits.length} data-markup-again={failed ? "" : undefined} disabled={!edits.length || busy} title={home?.typing ? "Send every edit to the coordinator, with the words in its message box" : "Send every edit to the coordinator"} style={{ ...btn, marginLeft: home ? "auto" : undefined, color: "#04121c", background: edits.length ? "#fff" : "rgba(255,255,255,.4)" }} onClick={() => void send()}>{failed ? "Send again" : "Send"}{edits.length ? ` · ${edits.length}` : ""}</button>
-          {home?.folded ? <button type="button" data-markup-more="" aria-pressed={more} style={{ ...btn, ...(more ? lit : {}) }} title={more ? "Fewer: only the tools you used last" : "Every tool, and the list of edits"} aria-label="More tools" onClick={() => setMore((m) => !m)}>⋯</button> : null}
+          {home ? <button type="button" data-markup-more="" aria-pressed={more} style={{ ...btn, ...(more ? lit : {}) }} title={more ? "Fewer: only the tools you used last" : "Every tool, and the list of edits"} aria-label="More tools" onClick={() => setMore((m) => !m)}>⋯</button> : null}
+          {/* 🧹 PANEL3 (J, 19 Nov: bundling): one quiet line by Send. */}
+          {edits.length && !said ? <span data-markup-bundle="" title={BUNDLE_WORDS} style={{ fontSize: 10.5, color: SOFT, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0, flex: "0 1 auto", padding: "0 4px" }}>{BUNDLE_WORDS}</span> : null}
           {home?.folded && !more ? null : <button type="button" data-markup-snapshot="" disabled={busy} style={btn} title="Save the whole view and every element on it, for the coordinator to publish for your comments" aria-label="Snapshot" onClick={() => void snapshot()}>📸</button>}
           <button type="button" data-markup-close="" style={btn} title="Leave mark-up (Esc)" onClick={closeMarkup}>Done</button>
           {said ? <span data-markup-said="" role="status" title={said} style={{ fontSize: 10.5, color: SOFT, ...(home?.folded ? { maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } : { flexBasis: "100%" }) }}>{said}</span> : null}
