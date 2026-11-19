@@ -300,6 +300,11 @@ export function pressLanes(file: string, body: unknown, now = new Date()): Press
     if (text.length > MAX_SAY) return { ok: false, status: 400, error: `at most ${MAX_SAY} characters` };
     row.text = text;
   }
+  /* 🪡 MEND: a Merge press keeps the chat's code word beside the merge number, so the coordinator knows whose merge it is. */
+  if (kind === "merge") {
+    const code = word(b.text, 60);
+    if (code) row.text = code;
+  }
   if (kind === "new-coordinator") {
     if (!COORD_MODES.includes(b.mode as string)) return { ok: false, status: 400, error: "a new coordinator is fresh or carry" };
     if (!PRESS_MODELS.includes(b.model as string) || !PRESS_EFFORTS.includes(b.effort as string)) return { ok: false, status: 400, error: "a new coordinator names one of the four models and an effort" };

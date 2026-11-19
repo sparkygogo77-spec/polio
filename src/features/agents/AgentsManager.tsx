@@ -1184,8 +1184,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
      🎞️ STRIP (J, 18 Nov): newest first, each in the border of the chat that made it, with that chat's icon. */
   const boxPictures = React.useMemo(() => {
     const chats = cols.flatMap((c) => [...(c.coord ? [c.coord] : []), ...c.panes, ...c.foot]);
-    const timeOf = (x: (typeof slides)[number]) => { const t = Date.parse(x.kind === "round" ? x.r.at ?? "" : x.d.asked || x.d.askedAt); return Number.isFinite(t) ? t : 0; };
-    return slides.map((x, i) => ({ x, i, t: timeOf(x) })).sort((a, b) => b.t - a.t || b.i - a.i).map(({ x }) => {
+    /* 🪡 MEND: `slidesOf` already sorts newest first, so the strip and Previous / Next share one order. */
+    return slides.map((x) => {
       const chat = chats.find((c) => c.name === x.who);
       const icon = chat ? labelParts(chat).emoji || (chat.emoji ?? "").trim() || "💬" : undefined;
       /* 🔀 SWAP item 8: the thumbnail is Claude's pick alone; a press opens the round's grid. */

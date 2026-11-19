@@ -112,15 +112,19 @@ function useSize<T extends HTMLElement>(): [React.RefObject<T | null>, { w: numb
   return [ref, size];
 }
 
+/** Natural sizes already seen, so the full-screen view opened from the grid has them at once (no jump on load). */
+const SEEN = new Map<string, { w: number; h: number }>();
 /** Each picture's natural size once it has loaded (by url). */
 function useNatural(urls: string[]): Record<string, { w: number; h: number }> {
-  const [got, setGot] = React.useState<Record<string, { w: number; h: number }>>({});
+  const [got, setGot] = React.useState<Record<string, { w: number; h: number }>>(() => Object.fromEntries(urls.flatMap((u) => { const n = SEEN.get(u); return n ? [[u, n] as const] : []; })));
   const key = urls.join("\n");
   React.useEffect(() => {
     let live = true;
     for (const u of key ? key.split("\n") : []) {
+      const had = SEEN.get(u);
+      if (had) { setGot((g) => (g[u] ? g : { ...g, [u]: had })); continue; }
       const im = new Image();
-      im.onload = () => { if (live && im.naturalWidth) setGot((g) => (g[u] ? g : { ...g, [u]: { w: im.naturalWidth, h: im.naturalHeight } })); };
+      im.onload = () => { if (!im.naturalWidth) return; SEEN.set(u, { w: im.naturalWidth, h: im.naturalHeight }); if (live) setGot((g) => (g[u] ? g : { ...g, [u]: { w: im.naturalWidth, h: im.naturalHeight } })); };
       im.src = u;
     }
     return () => { live = false; };
