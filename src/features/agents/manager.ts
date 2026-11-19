@@ -262,7 +262,9 @@ export function slidesOf(feed: LanesFeed | null, cols: Column[]): Slide[] {
   const chats = cols.flatMap((c) => [...(c.coord ? [c.coord] : []), ...c.panes, ...c.foot]);
   for (const c of cols) for (const d of c.questions) if (hasPictures(d)) out.push({ kind: "question", id: d.id, title: d.question, who: chatsAbout(feed, d.about)[0]?.name ?? d.about, d });
   for (const r of feed.rounds ?? []) if (!r.chosen) out.push({ kind: "round", id: r.id, title: r.title, who: chats.find((x) => isAbout(x, r.lane))?.name ?? r.lane, r });
-  return out;
+  /* 🪡 MEND: newest first, the round strip's own order, so Previous / Next in an opened round step the way the strip reads. */
+  const timeOf = (x: Slide) => { const t = Date.parse(x.kind === "round" ? x.r.at ?? "" : x.d.asked || x.d.askedAt); return Number.isFinite(t) ? t : 0; };
+  return out.map((x, i) => ({ x, i, t: timeOf(x) })).sort((a, b) => b.t - a.t || b.i - a.i).map(({ x }) => x);
 }
 /** The slide a step up (-1) or down (+1) lands on; the ends hold. */
 export const stepSlide = (at: number, by: number, n: number) => Math.max(0, Math.min(n - 1, at + by));

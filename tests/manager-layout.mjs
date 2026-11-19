@@ -7,7 +7,7 @@
  *   3.  no Whole screen button in the panel: the board's side-panel key puts the coordinator on the whole screen
  *       and the whole screen's Panel brings it back;
  *   4.  the ring board stands at the panel's top left, above the coordinator's column;
- *   6.  the tab bar (Words, Rounds, Merges, Mark up, Private) sits inside the column, under its head, above the messages;
+ *   6.  the tab bar (Words, Rounds, Private, What it made; PANEL3 moved Merges and Mark up out) sits inside the column, under its head, above the messages;
  *   13. three equal big boxes above the message box, a picture question in one of them;
  *   6:26 pm: no New chat button: a checkbox sends the next Send to a new coordinator, then unticks;
  *            the messages run to the bottom: What it made is a press in the tab bar, no foot under the messages.
@@ -102,7 +102,8 @@ try {
   check("R5: the terminal's buttons stay in view at its foot", !!sendB && !!tickB && !!slot && sendB.b <= slot.b && tickB.b <= slot.b && sendB.y >= slot.y, `send ${JSON.stringify(sendB)} slot ${JSON.stringify(slot)}`);
   /* R6: the strip left at the top is the button row */
   const barO = await box(page, "[data-agents-left] [data-docked-bar]");
-  check("R6: the strip left above the open terminal is the button row (Mark up and the tabs)", !!barO && !!slot && barO.b <= slot.y + 1 && (await page.locator("[data-agents-left] [data-docked-bar] [data-manager-markup]").isVisible()), `bar ${JSON.stringify(barO)} slot ${JSON.stringify(slot)}`);
+  /* 🪡 MEND: PANEL3 moved Mark up to a pencil on the terminal line, so the row left is the tabs (Words first). */
+  check("R6: the strip left above the open terminal is the button row (the tabs)", !!barO && !!slot && barO.b <= slot.y + 1 && (await page.locator("[data-agents-left] [data-docked-bar] [data-manager-words]").isVisible()), `bar ${JSON.stringify(barO)} slot ${JSON.stringify(slot)}`);
 
   /* 1: one ground, under the panel and the board */
   const grounds = await page.$$eval("[data-workspace-ground]", (els) => els.map((e) => { const r = e.getBoundingClientRect(); return { x: r.x, r: r.right }; }));
@@ -121,9 +122,10 @@ try {
   const bar = await box(page, "[data-agents-left] [data-manager-column] [data-docked-bar]");
   const head = await box(page, "[data-agents-left] [data-manager-head]");
   const vd = await box(page, "[data-agents-left] [data-message-void]");
-  const inBar = await page.$$eval("[data-agents-left] [data-manager-column] [data-docked-bar] button", (els) => els.map((e) => e.getAttribute("data-manager-words") !== null ? "words" : e.getAttribute("data-manager-rounds") !== null ? "rounds" : e.getAttribute("data-manager-merges") !== null ? "merges" : e.hasAttribute("data-manager-markup") ? "markup" : e.getAttribute("data-manager-private") !== null ? "private" : "").filter(Boolean));
+  const inBar = await page.$$eval("[data-agents-left] [data-manager-column] [data-docked-bar] button", (els) => els.map((e) => e.getAttribute("data-manager-words") !== null ? "words" : e.getAttribute("data-manager-rounds") !== null ? "rounds" : e.getAttribute("data-manager-merges") !== null ? "merges" : e.hasAttribute("data-manager-markup") ? "markup" : e.getAttribute("data-manager-private") !== null ? "private" : e.getAttribute("data-docked-products") !== null ? "made" : "").filter(Boolean));
   check("6: the tab bar sits inside the column, under its head, above the messages", !!bar && !!head && !!vd && bar.y >= head.b - 1 && bar.b <= vd.y + 1 && bar.x >= col.x && bar.r <= col.r, `bar ${JSON.stringify(bar)} head ${JSON.stringify(head)} void ${JSON.stringify(vd)}`);
-  check("6: Words, Rounds, Merges, Mark up and Private are in it", ["words", "rounds", "merges", "markup", "private"].every((k) => inBar.includes(k)), inBar.join());
+  /* 🪡 MEND: as PANEL3 left it (J's 23:53 mark 6): Merges went to the head's Merge button and Mark up to the terminal line's pencil. */
+  check("6: Words, Rounds, Private and What it made are in it; Merges and Mark up are not", ["words", "rounds", "private", "made"].every((k) => inBar.includes(k)) && !inBar.includes("merges") && !inBar.includes("markup"), inBar.join());
 
   /* 6:30 pm: the model is a very small drop-down by the message box, not a block in the head */
   const sel = await box(page, "[data-agents-left] [data-message-void] [data-void-model]");

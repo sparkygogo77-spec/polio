@@ -281,6 +281,19 @@
         { "words": "The emoji and the large type on the rings' names" },
         { "words": "The small Tune box inside the orrery that showed two options at a time" }
       ]
+    },
+    {
+      "merge": 133,
+      "commit": "lane",
+      "at": "2026-11-18T18:30:00-08:00",
+      "added": [
+        { "words": "🪡 Pressing Merge tells the coordinator which chat it is for, not just the number", "where": "[data-merge-button]" },
+        { "words": "Previous and Next in an opened round go newest first, like the round strip", "where": "[data-manager-slide-step]" },
+        { "words": "A cropped picture opens full screen at its own size, with no jump", "where": "[data-round-open]" }
+      ],
+      "removed": [
+        { "words": "Previous and Next stepping rounds in the order they were written" }
+      ]
     }
   ]
 }
