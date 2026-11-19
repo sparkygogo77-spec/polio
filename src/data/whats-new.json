@@ -234,6 +234,20 @@
         { "words": "A round's pictures popping up beside a chat when you point at it" },
         { "words": "The +n count on the third box" }
       ]
+    },
+    {
+      "merge": 132,
+      "commit": "lane",
+      "at": "2026-11-18T17:30:00-08:00",
+      "added": [
+        { "words": "🔭 The rings' names are small code words that never sit on each other, the sun or a planet; point at one for the full name", "where": "[data-orrery-ring-name]" },
+        { "words": "Tune opens as a big box under its button with every option showing at once", "where": "[data-lanes-tune-open]" },
+        { "words": "The sun is ORBART's Blender frames playing as a breathing loop", "where": "[data-orrery-sun]" }
+      ],
+      "removed": [
+        { "words": "The emoji and the large type on the rings' names" },
+        { "words": "The small Tune box inside the orrery that showed two options at a time" }
+      ]
     }
   ]
 }

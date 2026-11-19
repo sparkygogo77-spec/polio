@@ -73,3 +73,52 @@ export function stripUrl(set: TextureSet): string | null {
   urls.set(set, url);
   return url;
 }
+
+/**
+ * 🔭 RINGS (J, 18 Nov: "can we get high res live texture sun blender models or will it always be too heavy"): the
+ * orrery's sun is not a live 3D model (a real-time Blender scene in the panel is far too heavy), it is Blender frames
+ * played as a looping texture. Today those are 🌌 ORBART's eight frames of the sun in purple fog (look C, 256 px,
+ * `public/orb/`), played up and back so the sun breathes; about 63 kB (frames 4 to 8), fetched only when the orrery mounts.
+ *
+ * The true loop ORBART renders next (asked in handovers/open/rings.md): 24 frames, 384 px square, a seamless 2 s loop
+ * of the sun turning while the fog drifts, WebP with alpha, named `public/orb/sun-loop-01..24.webp` (≈ 40 kB each,
+ * under 1 MB together). When they land, `SUN_LOOP` points at them and nothing else changes.
+ */
+export const SUN_LOOP = {
+  frames: [4, 5, 6, 7, 8, 7, 6, 5].map((n) => `/orb/orb-${n}.webp`),
+  /** Frames a second; each frame cross-fades into the next, so 6 reads smooth. */
+  fps: 6,
+};
+/** The two frames to show at time `t` (seconds) and how far the second has faded in (0..1). */
+export function sunFrameAt(t: number, frames = SUN_LOOP.frames, fps = SUN_LOOP.fps) {
+  const n = frames.length, f = Math.max(0, t) * fps, i = Math.floor(f) % n;
+  return { a: frames[i]!, b: frames[(i + 1) % n]!, mix: f - Math.floor(f) };
+}
+
+/**
+ * Labels that never overlap (RINGS, J: "large text clutters names associated with the orbs"). Each label brings its
+ * spots in order of preference; it takes the first spot whose box is clear of the boxes already taken (other labels,
+ * the sun, the planets) and inside the view, else the spot it overlaps least. A label keeps last frame's spot while
+ * that spot is still clear, so names do not jump about as the planets pass.
+ */
+export interface Box { x: number; y: number; w: number; h: number }
+export interface LabelAsk { id: string; w: number; h: number; spots: { x: number; y: number }[] }
+const overlap = (a: Box, b: Box) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+export function placeLabels(asks: LabelAsk[], taken: Box[], view: Box, keep: Map<string, number> = new Map()): Map<string, Box> {
+  const out = new Map<string, Box>(), busy = [...taken];
+  const inView = (b: Box) => b.x >= view.x && b.y >= view.y && b.x + b.w <= view.x + view.w && b.y + b.h <= view.y + view.h;
+  for (const ask of asks) {
+    const boxAt = (i: number): Box => ({ x: ask.spots[i]!.x, y: ask.spots[i]!.y, w: ask.w, h: ask.h });
+    const cost = (i: number) => { const b = boxAt(i); return busy.reduce((s, o) => s + overlap(b, o), 0) + (inView(b) ? 0 : 1e6); };
+    const was = keep.get(ask.id);
+    let pick = -1;
+    if (was !== undefined && was < ask.spots.length && cost(was) === 0) pick = was;
+    if (pick < 0) { let best = Infinity; for (let i = 0; i < ask.spots.length; i++) { const c = cost(i); if (c < best) { best = c; pick = i; if (c === 0) break; } } }
+    if (pick < 0) continue;
+    keep.set(ask.id, pick);
+    const b = boxAt(pick);
+    out.set(ask.id, b);
+    busy.push(b);
+  }
+  return out;
+}
