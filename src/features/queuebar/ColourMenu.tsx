@@ -18,6 +18,9 @@ import { coordLabel, type Column } from "@/features/agents/manager";
 import { post } from "@/features/agents/panel/MessageVoid";
 import { SWATCHES } from "./stage";
 
+/** A swatch dark enough that a black check or ring would vanish on it. */
+const isDark = (hex: string) => Math.max(...[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))) < 110;
+
 /** This page's feed with one coordinator's colour set, so the column, ring and button change before the next read. */
 export function colourHere(id: string, value: string) {
   useLive.setState((s) => {
@@ -47,7 +50,7 @@ export function ColourMenu({ cols, at, onClose }: { cols: Column[]; at: { x: num
   };
   const live = cols.filter((c) => c.coord);
   return createPortal(
-    <div ref={ref} data-qbar-colours="" role="dialog" aria-label="Coordinator colours" className="fixed z-[80] w-[300px] rounded-lg border border-border bg-panel p-3 text-small text-fg shadow-xl" style={{ left: at.x, top: at.y }}>
+    <div ref={ref} data-qbar-colours="" role="dialog" aria-label="Coordinator colours" className="fixed z-[80] w-[330px] rounded-lg border border-border bg-panel p-3 text-small text-fg shadow-xl" style={{ left: at.x, top: at.y }}>
       <div className="mb-2 flex items-center">
         <span className="font-semibold">Coordinator colours</span>
         <button type="button" aria-label="Close" onClick={onClose} className="tactile ml-auto rounded p-0.5 text-fg-muted hover:text-fg"><X className="size-3.5" /></button>
@@ -61,15 +64,18 @@ export function ColourMenu({ cols, at, onClose }: { cols: Column[]; at: { x: num
           <div className="flex flex-wrap items-center gap-1.5">
             {SWATCHES.map((s) => {
               const on = c.colours.outer.toLowerCase() === s.hex;
+              const dark = isDark(s.hex);
               return (
-                <button key={s.hex} type="button" data-swatch={s.name} aria-label={`${c.label} ${s.name}`} aria-pressed={on} onClick={() => void pick(c, s.hex)}
-                  className="tactile grid size-6 place-items-center rounded-full" style={{ background: s.hex, boxShadow: on ? "0 0 0 2px #fff" : "0 0 0 1px #0006" }}>
-                  {on ? <Check className="size-3.5 text-black" /> : null}
+                <button key={s.hex} type="button" data-swatch={s.name} title={s.name} aria-label={`${c.label} ${s.name}`} aria-pressed={on} onClick={() => void pick(c, s.hex)}
+                  className="tactile grid size-6 place-items-center rounded-full" style={{ background: s.hex, boxShadow: on ? `0 0 0 2px ${dark ? "#9aa0aa" : "#fff"}` : `0 0 0 1px ${dark ? "#ffffff55" : "#0006"}` }}>
+                  {on ? <Check className="size-3.5" style={{ color: dark ? "#fff" : "#000" }} /> : null}
                 </button>
               );
             })}
-            <label className="tactile relative grid size-6 cursor-pointer place-items-center overflow-hidden rounded-full border border-border text-[10px] text-fg-muted" title="Any colour">
-              +
+            {/* 🧹 PANEL3 (J, 19 Nov: "make me color codes … or a slider"): any colour as a visible, labelled button. */}
+            <label data-swatch-any="" className="tactile relative inline-flex h-6 cursor-pointer items-center gap-1.5 overflow-hidden rounded-full border border-border px-2 text-[11px] font-medium text-fg" title="Any colour: opens a picker">
+              <span aria-hidden className="inline-block size-3.5 rounded-full" style={{ background: "conic-gradient(#ff4a3d, #f2c230, #2fd27a, #22d3c0, #2f7bff, #a06bff, #ff7ab8, #ff4a3d)" }} />
+              Any colour
               <input type="color" data-swatch="own" aria-label={`${c.label} any colour`} defaultValue={c.colours.outer} onChange={(e) => void pick(c, e.target.value.toLowerCase())} className="absolute inset-0 cursor-pointer opacity-0" />
             </label>
           </div>

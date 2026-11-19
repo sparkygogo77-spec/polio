@@ -24,6 +24,7 @@ import { toPage } from "@/features/markup/register";
 import { clearKept, loadKept, pressOf, refusedRename, removeKept, sentWords, useKept, withoutRenames } from "@/features/markup/kept";
 import { openMarkup, setMarkupWords, useMarkup } from "@/features/markup/store";
 import { OrbColumn, SizeReadLine } from "./orb/Orb";
+import { MarkQueue } from "./MarkQueue";
 import { sizeRead, ventures } from "./orb/size";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
@@ -56,7 +57,7 @@ const keepSaid = (v: SaidLine[]) => { try { localStorage.setItem(SAID_KEY, JSON.
 
 /** How the molten face fades into the black, per look. Every one ends in transparent, over the void's #000. */
 function Fade({ look, colour, seed }: { look: VoidLook; colour: Colours; seed: string }) {
-  const face: React.CSSProperties = { ...(moltenSeed(seed) as React.CSSProperties), position: "absolute", borderRadius: 0, filter: colour.turn ? `hue-rotate(${colour.turn}deg)` : undefined, pointerEvents: "none" };
+  const face: React.CSSProperties = { ...(moltenSeed(seed) as React.CSSProperties), position: "absolute", borderRadius: 0, filter: [colour.turn ? `hue-rotate(${colour.turn}deg)` : "", colour.filter ?? ""].join(" ").trim() || undefined, pointerEvents: "none" };
   if (look === "rim") {
     const mask = "radial-gradient(ellipse 110% 85% at 50% 60%, transparent 50%, #000 100%)";
     return (
@@ -232,7 +233,7 @@ export function MessageVoid({ coord, colour, priv, look = "pour", question = nul
     return (
       <button key={kind} type="button" data-void-send={kind} disabled={off} onClick={() => void send(kind)}
         className={primary ? moltenKeyClass(colour.block) : undefined}
-        style={{ ...(primary ? (moltenSeed(`${coord?.id ?? "void"}:send`) as React.CSSProperties) : {}), height: 26, padding: "0 11px", borderRadius: 7, fontSize: 11.5, fontWeight: 800, color: INK, textShadow: EDGE, background: primary ? undefined : "transparent", border: `1px solid ${primary ? colour.inner : "rgba(255,255,255,.22)"}`, opacity: off ? 0.45 : 1, filter: primary && colour.turn ? `hue-rotate(${colour.turn}deg)` : undefined }}>
+        style={{ ...(primary ? (moltenSeed(`${coord?.id ?? "void"}:send`) as React.CSSProperties) : {}), height: 26, padding: "0 11px", borderRadius: 7, fontSize: 11.5, fontWeight: 800, color: INK, textShadow: EDGE, background: primary ? undefined : "transparent", border: `1px solid ${primary ? colour.inner : "rgba(255,255,255,.22)"}`, opacity: off ? 0.45 : 1, filter: primary ? [colour.turn ? `hue-rotate(${colour.turn}deg)` : "", colour.filter ?? ""].join(" ").trim() || undefined : undefined }}>
         {primary ? <span data-molten="" /> : null}<span>{words}</span>
       </button>
     );
@@ -305,6 +306,8 @@ export function MessageVoid({ coord, colour, priv, look = "pour", question = nul
           </label>
         </span>
         <span data-void-says="" role="status" style={{ fontSize: 10.5, color: says && !says.startsWith("Saved") && !says.startsWith("Answered") ? "#ffc9c9" : DIM }}>
+          {/* 🧹 PANEL3 (J's 23:53 mark 2, line 3): Mark up's waiting edits as small symbols on this line. */}
+          <MarkQueue size={11} />
           {says || "Ctrl+Enter sends · Enter: a new line, a new chat · Shift+Enter keeps writing on this one"}
         </span>
       </form>
