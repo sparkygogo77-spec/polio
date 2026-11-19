@@ -234,6 +234,19 @@
         { "words": "A round's pictures popping up beside a chat when you point at it" },
         { "words": "The +n count on the third box" }
       ]
+    },
+    {
+      "merge": 132,
+      "commit": "lane",
+      "at": "2026-11-19T00:30:00-08:00",
+      "added": [
+        { "words": "One press beside the build's name goes between a site and its Interface", "where": "[data-kind-hop]" },
+        { "words": "The ‹ › arrows reach Interfaces too", "where": "[data-build-cycle]" },
+        { "words": "An Interface's board reads Screens and shows only its screens", "where": "[data-iface-board-label]" }
+      ],
+      "removed": [
+        { "words": "While an Interface is open: the site's page tabs, Panels, device widths, phone window, preview key and the Look, Motion, Pages and Site tabs", "near": "[data-build-cycle]", "side": "right", "w": 420, "h": 32 }
+      ]
     }
   ]
 }
