@@ -29,7 +29,8 @@ import { Decisions } from "./Decisions";
 import { boardShown, readLanes, useLive, usePrivate } from "./feed";
 import { badgeOf, scrub } from "./privacy";
 import { BOARD_TUNE, type BoardLook } from "./boardTune";
-import { stripUrl } from "./orbArt";
+import { placeLabels, stripUrl, sunFrameAt, SUN_LOOP, type Box, type LabelAsk } from "./orbArt";
+import { createPortal } from "react-dom";
 import { TuneDrawer, setTune, useTune } from "@/core/ui/tune/TuneDrawer";
 import {
   ANSWER_S, NOVA_S, STATE_COLOUR, STATE_RGB, STATE_WORD, TUMBLE_S, VIEW, ageOf, archiveOf, axisOf, byLatest, camera, chatLink, chatsAbout, doneOf, doneShare, driftOut, driftShare, fanAngle,
@@ -971,6 +972,20 @@ function Orrery({ beside }: { beside: BesideColumns }) {
   const feed = React.useMemo(() => (beside.feed ? veilFeed(beside.feed, priv, badgeOf) : null), [beside.feed, priv]);
   const look = useTune(BOARD_TUNE) as unknown as BoardLook;
   const [tuning, setTuning] = React.useState(false);
+  const tuneBtn = React.useRef<HTMLButtonElement>(null);
+  const closeTune = React.useCallback(() => setTuning(false), []);
+  const spotKeep = React.useRef(new Map<string, number>());
+  const ringCache = React.useRef(new Map<string, { key: string; glow: React.ReactNode; segs: Item[] }>());
+  const hoverNow = React.useRef<string | null>(null);
+  /* 🔭 RINGS: the sun's Blender frames are fetched when the orrery mounts, and shown once all have loaded. */
+  const [artReady, setArtReady] = React.useState(false);
+  React.useEffect(() => {
+    let live = true;
+    const srcs = SUN_LOOP.frames.filter((f, i, a) => a.indexOf(f) === i);
+    Promise.all(srcs.map((src) => new Promise<void>((ok, no) => { const im = new Image(); im.onload = () => ok(); im.onerror = no; im.src = src; })))
+      .then(() => { if (live) setArtReady(true); }, () => { /* no frames: the drawn sun stays */ });
+    return () => { live = false; };
+  }, []);
   const [hover, setHoverOnly] = React.useState<string | null>(null);
   const besideRef = React.useRef(beside);
   besideRef.current = beside;
@@ -1011,8 +1026,10 @@ function Orrery({ beside }: { beside: BesideColumns }) {
   camera.pitch = turn.current?.pitch ?? look.tilt; camera.yaw = turn.current?.yaw ?? look.axis;
   const t = clock.current.t * look.orbit;
   const pointer = hover ?? beside.lit;
+  hoverNow.current = hover;
   const enter = (id: string) => () => setHover(id);
-  const leave = (id: string) => () => { if (hover === id) setHover(null); };
+  /* Reads the pointer from a ref, so a ring's cached elements never hold a stale one. */
+  const leave = (id: string) => () => { if (hoverNow.current === id) setHover(null); };
   const press = (id: string) => beside.onPress(id);
 
   const suns = (feed?.coordinators ?? []).filter((c) => !c.retired);
@@ -1023,6 +1040,11 @@ function Orrery({ beside }: { beside: BesideColumns }) {
   const v = fitU > 0 ? { x: -box.w / fitU / 2, y: -box.h / fitU / 2, w: box.w / fitU, h: box.h / fitU } : BESIDE_VIEW;
   const px = (n: number) => (fitU > 0 ? n / fitU : n * 1.6);
   const scene: Item[] = [], hits: React.ReactNode[] = [], labels: React.ReactNode[] = [], glows: React.ReactNode[] = [];
+  /* 🔭 RINGS: every name asks for a spot; the placer keeps them off each other, the suns and the planets. */
+  const asks: LabelAsk[] = [], drawLabel = new Map<string, (b: Box) => React.ReactNode>(), bodies: Box[] = [];
+  const LABEL = { ring: px(9), sun: px(10) };
+  const textBox = (text: string, f: number) => ({ w: [...text].length * f * 0.62 + px(2), h: f * 1.3 });
+  const sunArt = sunFrameAt(clock.current.still ? 0 : clock.current.t);
   let hovered: { chat: LaneChat; piece?: WorkPiece } | null = null;
 
   suns.forEach((c, si) => {
@@ -1052,8 +1074,14 @@ function Orrery({ beside }: { beside: BesideColumns }) {
       <g key={`sun:${c.id}`} data-orrery-sun={c.id} data-lanes-sun="" data-name={name} data-colour={seat} data-rings={chats.length} transform={`translate(${fmt(sunAt.x)} ${fmt(sunAt.y)}) scale(${s.toFixed(3)})`} style={{ pointerEvents: "none" }}>
         <circle r={ORRERY_SUN_R * (3 + 0.15 * breath)} fill={`url(#orrery-corona-${si})`} opacity={Math.min(1, 0.5 * look.glow + 0.25)} />
         <circle r={ORRERY_SUN_R * (1.5 + 0.05 * breath)} fill={`url(#orrery-corona-${si})`} opacity={0.9} />
-        <circle r={ORRERY_SUN_R} fill={`url(#orrery-core-${si})`} />
-        <circle r={ORRERY_SUN_R} fill="url(#lanes-sphere)" opacity={0.55} />
+        <circle data-orrery-sun-core="" r={ORRERY_SUN_R} fill={`url(#orrery-core-${si})`} opacity={artReady ? 0.55 : 1} />
+        {artReady ? (
+          /* 🔭 RINGS: ORBART's Blender frames as a looping texture, each fading into the next (not a live 3D model). */
+          <g data-orrery-sun-tex="">
+            <image data-orrery-sun-art="" href={sunArt.a} x={-ORRERY_SUN_R * 1.9} y={-ORRERY_SUN_R * 1.9} width={ORRERY_SUN_R * 3.8} height={ORRERY_SUN_R * 3.8} />
+            <image data-orrery-sun-art-next="" href={sunArt.b} x={-ORRERY_SUN_R * 1.9} y={-ORRERY_SUN_R * 1.9} width={ORRERY_SUN_R * 3.8} height={ORRERY_SUN_R * 3.8} opacity={sunArt.mix.toFixed(2)} />
+          </g>
+        ) : <circle r={ORRERY_SUN_R} fill="url(#lanes-sphere)" opacity={0.55} />}
         {mergeOn ? (
           <g data-orrery-merge={mergeOn.look}>
             <circle r={ORRERY_SUN_R * (2.2 + 0.2 * breath)} fill={MERGE_COLOUR[mergeOn.look]} opacity={0.28} />
@@ -1063,44 +1091,86 @@ function Orrery({ beside }: { beside: BesideColumns }) {
         ) : null}
       </g>
     ) });
-    labels.push(
-      <text key={`sun-name:${c.id}`} data-orrery-sun-name={c.id} x={fmt(sunAt.x)} y={fmt(sunAt.y + ORRERY_SUN_R * s + px(16))} textAnchor="middle" stroke="#05030a" paintOrder="stroke" fill={beside.colours[c.id]?.[1] ?? seat}
-        strokeWidth={px(3)} style={{ font: `800 ${fmt(px(12))}px ${mono}`, pointerEvents: "none" }}>
-        {name}{beside.counts?.[c.id] ? ` · ${beside.counts[c.id]} ?` : ""}
-      </text>,
-    );
-    if (mergeOn) labels.push(
-      <text key={`sun-merge:${c.id}`} data-orrery-merge-words={mergeOn.look} x={fmt(sunAt.x)} y={fmt(sunAt.y - ORRERY_SUN_R * s - px(8))} textAnchor="middle" stroke="#05030a" paintOrder="stroke" fill={MERGE_COLOUR[mergeOn.look]}
-        strokeWidth={px(3)} style={{ font: `800 ${fmt(px(11))}px ${mono}`, pointerEvents: "none" }}>
-        {mergeOn.words}
-      </text>,
-    );
+    const sunR = ORRERY_SUN_R * s;
+    bodies.push({ x: sunAt.x - sunR, y: sunAt.y - sunR, w: 2 * sunR, h: 2 * sunR });
+    /* Round the sun: below, above, then the sides, a little further out each time. */
+    const roundSun = (w: number, h: number, first: "below" | "above") => [0, 1, 2, 3, 4, 5, 6, 7].flatMap((k) => {
+      const d = sunR + px(3 + 5 * k), e = d * 0.72;
+      const below = { x: sunAt.x - w / 2, y: sunAt.y + d }, above = { x: sunAt.x - w / 2, y: sunAt.y - d - h };
+      return [...(first === "below" ? [below, above] : [above, below]),
+        { x: sunAt.x + e, y: sunAt.y + e }, { x: sunAt.x - e - w, y: sunAt.y + e }, { x: sunAt.x + e, y: sunAt.y - e - h }, { x: sunAt.x - e - w, y: sunAt.y - e - h },
+        { x: sunAt.x + d, y: sunAt.y - h / 2 }, { x: sunAt.x - d - w, y: sunAt.y - h / 2 }];
+    });
+    if (mergeOn) {
+      const words = mergeOn.words.split(":")[0]!.trim(), tb = textBox(words, LABEL.sun);
+      asks.push({ id: `merge:${c.id}`, ...tb, spots: roundSun(tb.w, tb.h, "above") });
+      drawLabel.set(`merge:${c.id}`, (b) => (
+        <text key={`sun-merge:${c.id}`} data-orrery-merge-words={mergeOn.look} x={fmt(b.x + px(1))} y={fmt(b.y + LABEL.sun * 0.98)} stroke="#05030a" paintOrder="stroke" fill={MERGE_COLOUR[mergeOn.look]}
+          strokeWidth={px(2.5)} style={{ font: `800 ${fmt(LABEL.sun)}px ${mono}`, pointerEvents: "none" }}>
+          <title>{mergeOn.words}</title>{words}
+        </text>
+      ));
+    }
+    {
+      const code = c.chats.find((x) => x.kind === "coordinator" && x.code)?.code ?? name;
+      const short = `${code}${beside.counts?.[c.id] ? ` · ${beside.counts[c.id]}?` : ""}`, tb = textBox(short, LABEL.sun);
+      asks.push({ id: `sun:${c.id}`, ...tb, spots: roundSun(tb.w, tb.h, "below") });
+      drawLabel.set(`sun:${c.id}`, (b) => (
+        <text key={`sun-name:${c.id}`} data-orrery-sun-name={c.id} x={fmt(b.x + px(1))} y={fmt(b.y + LABEL.sun * 0.98)} stroke="#05030a" paintOrder="stroke" fill={beside.colours[c.id]?.[1] ?? seat}
+          strokeWidth={px(2.5)} style={{ font: `800 ${fmt(LABEL.sun)}px ${mono}`, pointerEvents: "none" }}>
+          <title>{name}</title>{short}
+        </text>
+      ));
+    }
 
     chats.forEach((x, k) => {
       const o = orbitOf(k, chats.length, look.ring);
       const on = pointer === x.id || pointer?.startsWith(`${x.id}|`) === true;
       const col = STATE_COLOUR[x.state];
       const rgb = STATE_RGB[x.state];
-      glows.push(<path key={`glow:${x.id}`} d={placePath(ringLine(o.r, o.tilt, o.axis), s, place.x)} fill="none" stroke={col} strokeOpacity={on ? 0.22 : 0.1} strokeWidth={px(on ? 9 : 6)} style={{ pointerEvents: "none" }} />);
       const all = feed ? workOf(feed, x) : [], pieces = all.slice(0, MAX_PLANETS);
       scene.push({ key: `ring-meta:${x.id}`, z: -1e6, el: <g key={`ring-meta:${x.id}`} data-orrery-ring={x.id} data-of={c.id} data-state={x.state} data-colour={col} data-planets={pieces.length} data-work={all.length} data-r={o.r.toFixed(1)} /> });
-      ringSegments(o.r, o.tilt, o.axis).forEach((sg, j) => scene.push({ key: `${x.id}:${j}`, z: sg.z * s, el: (
-        <g key={`${x.id}:${j}`} data-ring-seg={x.id} data-orrery-press={x.id} style={{ cursor: "pointer" }} onMouseEnter={enter(x.id)} onMouseLeave={leave(x.id)}>
-          <path d={placePath(sg.d, s, place.x)} fill="none" stroke={shade(rgb, sg.z, o.r)} strokeWidth={px(on ? 2.4 : 1.6)} strokeLinecap="butt" />
-          <path d={placePath(sg.d, s, place.x)} fill="none" stroke="transparent" strokeWidth={px(8)} style={{ pointerEvents: "stroke" }} />
-        </g>
-      ) }));
+      /* 🔭 RINGS (frame time): a ring only changes when the board turns, the sizes change or the pointer comes to it,
+         so its glow and 96 segments are built once for that and reused as the same elements (React skips them). */
+      const ringKey = `${o.r.toFixed(2)}|${o.tilt}|${o.axis}|${s}|${place.x}|${camera.pitch}|${camera.yaw}|${fitU.toFixed(5)}|${on}|${x.state}`;
+      let built = ringCache.current.get(x.id);
+      if (!built || built.key !== ringKey) {
+        built = {
+          key: ringKey,
+          glow: <path key={`glow:${x.id}`} d={placePath(ringLine(o.r, o.tilt, o.axis), s, place.x)} fill="none" stroke={col} strokeOpacity={on ? 0.22 : 0.1} strokeWidth={px(on ? 9 : 6)} style={{ pointerEvents: "none" }} />,
+          segs: ringSegments(o.r, o.tilt, o.axis).map((sg, j) => {
+            const d = placePath(sg.d, s, place.x);
+            return { key: `${x.id}:${j}`, z: sg.z * s, el: (
+              <g key={`${x.id}:${j}`} data-ring-seg={x.id} data-orrery-press={x.id} style={{ cursor: "pointer" }} onMouseEnter={enter(x.id)} onMouseLeave={leave(x.id)}>
+                <path d={d} fill="none" stroke={shade(rgb, sg.z, o.r)} strokeWidth={px(on ? 2.4 : 1.6)} strokeLinecap="butt" />
+                {/* Hidden, so it is never painted; pointer-events "stroke" still catches the pointer on a hidden path. */}
+                <path d={d} fill="none" stroke="#000" visibility="hidden" strokeWidth={px(8)} style={{ pointerEvents: "stroke" }} />
+              </g>
+            ) };
+          }),
+        };
+        ringCache.current.set(x.id, built);
+      }
+      glows.push(built.glow);
+      for (const sg of built.segs) scene.push(sg);
       /* The chat's emoji and code word at the ring's highest point. */
       /* Its name where the ring reaches furthest up and right, each ring at its own angle (10° to 85°), so no two names stack. */
       const lean = ((10 + (75 * k) / Math.max(1, chats.length - 1)) * Math.PI) / 180;
-      const top = at(Array.from({ length: 48 }, (_, q) => ringPoint(o.r, (q / 48) * 2 * Math.PI, o.tilt, o.axis)).sort((a, b) => (b.x * Math.cos(lean) - b.y * Math.sin(lean)) - (a.x * Math.cos(lean) - a.y * Math.sin(lean)))[0]!);
-      const badge = `${x.emoji ? `${x.emoji} ` : ""}${x.code ?? markOf(x.name)}`;
-      labels.push(
-        <text key={`ring-name:${x.id}`} data-orrery-ring-name={x.id} x={fmt(top.x + px(4))} y={fmt(Math.max(v.y + px(12), top.y - px(4)))} textAnchor="start" stroke="#05030a" strokeWidth={px(3)} paintOrder="stroke" fill={col} opacity={on ? 1 : 0.85}
-          style={{ font: `800 ${fmt(px(10.5))}px ${mono}`, cursor: "pointer" }} data-orrery-press={x.id} onMouseEnter={enter(x.id)} onMouseLeave={leave(x.id)}>
-          <title>{`${x.name}${x.note ? `: ${x.note}` : ""}`}</title>{badge}
-        </text>,
-      );
+      /* 🔭 RINGS: the code word alone, small; the emoji and full name on hover. Spots run round the ring from its own lean. */
+      const badge = x.code ?? markOf(x.name), tb = textBox(badge, LABEL.ring), gap = px(3);
+      const round = Array.from({ length: 48 }, (_, q) => at(ringPoint(o.r, (q / 48) * 2 * Math.PI, o.tilt, o.axis)))
+        .sort((a, b) => (b.x * Math.cos(lean) - b.y * Math.sin(lean)) - (a.x * Math.cos(lean) - a.y * Math.sin(lean)));
+      asks.push({ id: x.id, ...tb, spots: round.flatMap((p) => {
+        const right = p.x >= place.x, up = p.y <= sunAt.y;
+        const sx = right ? p.x + gap : p.x - gap - tb.w, sy = up ? p.y - gap - tb.h : p.y + gap;
+        return [{ x: sx, y: sy }, { x: right ? p.x - gap - tb.w : p.x + gap, y: sy }, { x: sx, y: up ? p.y + gap : p.y - gap - tb.h }];
+      }) });
+      drawLabel.set(x.id, (b) => (
+        <text key={`ring-name:${x.id}`} data-orrery-ring-name={x.id} x={fmt(b.x + px(1))} y={fmt(b.y + LABEL.ring * 0.98)} stroke="#05030a" strokeWidth={px(2.5)} paintOrder="stroke" fill={col} opacity={on ? 1 : 0.85}
+          style={{ font: `800 ${fmt(LABEL.ring)}px ${mono}`, cursor: "pointer" }} data-orrery-press={x.id} onMouseEnter={enter(x.id)} onMouseLeave={leave(x.id)}>
+          <title>{`${x.emoji ? `${x.emoji} ` : ""}${x.name}${x.note ? `: ${x.note}` : ""}`}</title>{badge}
+        </text>
+      ));
       if (pointer === x.id) hovered = { chat: x };
       pieces.forEach((pc, j) => {
         const a = planetAngle(j, pieces.length, k, t);
@@ -1110,6 +1180,7 @@ function Orrery({ beside }: { beside: BesideColumns }) {
         const r = (fitU > 0 ? px(4.5) : PLANET_R * s) * look.orb * (0.9 + 0.1 * depth) * (pc.kind === "task" ? 1.25 : 1);
         const pid = `${x.id}|${pc.id}`;
         const lit = pointer === pid;
+        bodies.push({ x: p.x - r - px(1.5), y: p.y - r - px(1.5), w: 2 * r + px(3), h: 2 * r + px(3) });
         if (lit) hovered = { chat: x, piece: pc };
         hits.push(<circle key={pid} data-lanes-hit={x.id} data-orrery-planet-hit={pc.id} cx={fmt(p.x)} cy={fmt(p.y)} r={Math.max(r + px(2), px(8)).toFixed(1)} fill="transparent" style={{ cursor: "pointer" }}
           data-orrery-press={x.id} onMouseEnter={enter(pid)} onMouseLeave={leave(pid)}><title>{`${x.name}: ${pc.title} (${PIECE_WORD[pc.state]})`}</title></circle>);
@@ -1117,7 +1188,7 @@ function Orrery({ beside }: { beside: BesideColumns }) {
           <g key={pid} data-orrery-planet={pc.id} data-of={x.id} data-kind={pc.kind} data-state={pc.state} transform={`translate(${fmt(p.x)} ${fmt(p.y)})`} opacity={(0.82 + 0.18 * depth).toFixed(2)} style={{ pointerEvents: "none" }}>
             {pc.state === "done" ? <circle r={r * 2.4} fill="url(#lanes-halo-done)" opacity={Math.min(1, look.glow)} /> : null}
             {pc.state === "wait" ? <circle data-orrery-pulse="" r={r * (1.6 + 0.9 * pulse)} fill="url(#lanes-halo-need)" opacity={(0.35 + 0.55 * pulse) * Math.min(1, look.glow)} /> : null}
-            <circle r={r} fill={PIECE_COLOUR[pc.state]} />
+            <circle data-orrery-body="" r={r} fill={PIECE_COLOUR[pc.state]} />
             <circle r={r} fill="url(#lanes-shade)" />
             <circle r={r} fill="url(#lanes-sphere)" opacity={Math.min(1, look.key)} />
             <circle r={Math.max(0.5, r - 0.5)} fill="url(#lanes-rim)" opacity={Math.min(1, look.rim)} />
@@ -1128,6 +1199,8 @@ function Orrery({ beside }: { beside: BesideColumns }) {
     });
   });
   scene.sort((a, b) => a.z - b.z);
+  const spotsTaken = placeLabels(asks, bodies, v, spotKeep.current);
+  for (const a of asks) { const b = spotsTaken.get(a.id), d = drawLabel.get(a.id); if (b && d) labels.push(d(b)); }
 
   const h = hovered as { chat: LaneChat; piece?: WorkPiece } | null;
   /**
@@ -1163,7 +1236,7 @@ function Orrery({ beside }: { beside: BesideColumns }) {
   return (
     <div data-lanes-board="beside" data-orrery="" className="relative flex h-full min-h-0 w-full flex-col select-none" style={{ color: "#fff", userSelect: "none", WebkitUserSelect: "none" }} onDragStart={(e) => e.preventDefault()}>
       <div className="absolute right-2 top-2 z-20 flex gap-1.5">
-        <button type="button" data-lanes-tune-open="" aria-expanded={tuning} onClick={() => setTuning((x) => !x)} title="Tune the board: tilt, spin, size, light, speeds"
+        <button ref={tuneBtn} type="button" data-lanes-tune-open="" aria-expanded={tuning} onClick={() => setTuning((x) => !x)} title="Tune the board: tilt, spin, size, light, speeds"
           className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold" style={{ color: "#021018", background: tuning ? "#fff" : "oklch(0.85 0.17 205)" }}>
           <Sliders className="size-3.5" /> Tune
         </button>
@@ -1206,7 +1279,39 @@ function Orrery({ beside }: { beside: BesideColumns }) {
           ) : null}
         </svg>
       </div>
-      {tuning ? <div className="absolute inset-x-2 bottom-2 z-30 max-h-[70%] overflow-y-auto rounded-xl p-2" style={{ background: "rgba(8,4,16,.88)", border: "1px solid rgba(255,255,255,.18)" }}><TuneDrawer schema={BOARD_TUNE} onClose={() => setTuning(false)} /></div> : null}
+      {tuning ? <BigTune anchor={tuneBtn.current} onClose={closeTune} /> : null}
     </div>
+  );
+}
+
+/**
+ * 🔭 RINGS (J, 18 Nov: "the Tune box is also small and hard to read only 2 options at once"): the orrery's Tune opens
+ * as a large box over the page, under its button, with the groups side by side so every option shows at once.
+ */
+const BIG_TUNE_CSS = `[data-rings-tune] [data-tune]{display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));column-gap:22px;row-gap:12px;font-size:13px;align-items:start}
+[data-rings-tune] [data-tune]>header,[data-rings-tune] [data-tune]>div,[data-rings-tune] [data-tune]>p{grid-column:1/-1}
+[data-rings-tune] [data-tune] h3{font-size:15px}[data-rings-tune] [data-tune] legend{font-size:12px}
+[data-rings-tune] [data-tune] label>span:first-child{width:7.5rem;font-size:13px}[data-rings-tune] [data-tune] select{font-size:13px}`;
+function BigTune({ anchor, onClose }: { anchor: HTMLElement | null; onClose: () => void }) {
+  const [at, setAt] = React.useState<{ top: number; left: number; width: number; cols: number } | null>(null);
+  React.useLayoutEffect(() => {
+    const place = () => {
+      const r = anchor?.getBoundingClientRect(), vw = window.innerWidth;
+      const width = Math.min(880, vw - 32), left = Math.max(16, Math.min(vw - width - 16, (r?.left ?? 16) - 8));
+      setAt({ top: Math.round((r?.bottom ?? 16) + 8), left: Math.round(left), width: Math.round(width), cols: width >= 760 ? 3 : width >= 500 ? 2 : 1 });
+    };
+    place();
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("resize", place);
+    window.addEventListener("keydown", esc);
+    return () => { window.removeEventListener("resize", place); window.removeEventListener("keydown", esc); };
+  }, [anchor, onClose]);
+  if (!at || typeof document === "undefined") return null;
+  return createPortal(
+    <div data-rings-tune="" className="fixed z-[80] overflow-y-auto rounded-2xl" style={{ top: at.top, left: at.left, width: at.width, maxHeight: `calc(100vh - ${at.top + 16}px)`, boxShadow: "0 18px 50px rgba(0,0,0,.6)", ["--cols" as string]: at.cols } as React.CSSProperties}>
+      <style>{BIG_TUNE_CSS}</style>
+      <TuneDrawer schema={BOARD_TUNE} onClose={onClose} />
+    </div>,
+    document.body,
   );
 }
