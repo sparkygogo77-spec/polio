@@ -3,13 +3,12 @@
  * THE AGENTS MANAGER (J's drawing, 2026-11-10/11; rules in Pleo/handovers/open/columns-rules.md).
  *
  *   A. a full-screen manager, a toggle from the Agents dock, on the Builder's nebula (no black box);
- *   B. columns as drawn, in J's design blocks: one per coordinator side by side, a thick outside ring of two
- *      touching lines in the coordinator's colour (a band of 7 px and a line of 3), a head (C-number, question count, turn number), chats stacked
- *      as compact panes (name, state dot, memory pill, a red question button, the cube, age, two lines, the bar),
+ *   B. columns as drawn, in J's design blocks: one per coordinator side by side, a thick outside ring in the coordinator's
+ *      colour (a band of 7 px), a head (C-number), chats stacked as compact panes (name, PC bar, the cube, age, two lines,
+ *      the bar). 🪡 MEND: the inner line, turn numbers, state dot, question buttons and the 84 px pill went (Merges 123),
  *      a foot by age; the columns size to their count;
- *   C. the orb system beside the columns, at the right, each ring in its coordinator's colour and named on hover;
- *      a column lights its ring and the other way round; hovering an orb shows that chat in its column, a press
- *      pins it;
+ *   C. the orrery beside the columns, at the right: a sun per coordinator, a ring per working chat (tests/orrery.mjs
+ *      checks it in full); a press on a chat's ring pins its pane;
  *   D. a question opens over its coordinator's column with every Choose showing; only a decision with pictures
  *      takes the full width, as slides stepped up and down;
  *   E. PC cost on each pane: memory, CPU, running time, kind icons, each kind's share on hover; a labelled
@@ -282,12 +281,16 @@ try {
       const so = getComputedStyle(o), si = getComputedStyle(i), ro = o.getBoundingClientRect(), ri = i.getBoundingClientRect();
       return { outer: so.borderTopColor, ow: [so.borderTopWidth, so.borderRightWidth, so.borderBottomWidth, so.borderLeftWidth].join(), or: so.borderTopLeftRadius, inner: si.borderTopColor, iw: [si.borderTopWidth, si.borderRightWidth, si.borderBottomWidth, si.borderLeftWidth].join(), ir: si.borderTopLeftRadius, gap: [ri.left - ro.left, ri.top - ro.top, ro.right - ri.right, ro.bottom - ri.bottom].map((n) => Math.round(n * 10) / 10).join(), fill: si.backgroundColor };
     }), [C7.id, C8.id]);
-    check("B: the outside ring: a 7 px band in the coordinator's colour and a 3 px line inside it, touching, even all round, rounded", ring.every((r) => r.ow === "7px,7px,7px,7px" && r.iw === "3px,3px,3px,3px" && r.gap === "7,7,7,7" && r.or === "14px" && r.ir === "7px"), JSON.stringify(ring[0]));
+    /* 🪡 MEND: the inner 3 px line went (the column is the 7 px band alone, its tint right inside); the head's foot line keeps the inner colour. */
+    check("B: the outside ring: a 7 px band in the coordinator's colour, even all round, rounded, no inner line", ring.every((r) => r.ow === "7px,7px,7px,7px" && r.iw === "0px,0px,0px,0px" && r.gap === "7,7,7,7" && r.or === "14px" && r.ir === "7px"), JSON.stringify(ring[0]));
     /* LEFTDOCK (J, 2026-11-15): the second live coordinator is blue now. */
-    check("B (BAM mark 30, LEFTDOCK): C7, the oldest, green; C8 blue; each column tinted with its colour", ring[0].outer === rgb(FIRST) && ring[0].inner === rgb(FIRST_IN) && ring[1].outer === rgb(BLUE) && ring[0].fill !== ring[1].fill && !/rgba\(0, 0, 0, 0\)/.test(ring[0].fill), `${ring[0].outer} ${ring[0].inner} ${ring[1].outer}`);
+    const headLine = await page.evaluate((id) => getComputedStyle(document.querySelector(`[data-manager-head="${id}"]`)).borderBottomColor, C7.id);
+    check("B (BAM mark 30, LEFTDOCK): C7, the oldest, green (its head's line the light green); C8 blue; each column tinted with its colour", ring[0].outer === rgb(FIRST) && headLine === rgb(FIRST_IN) && ring[1].outer === rgb(BLUE) && ring[0].fill !== ring[1].fill && !/rgba\(0, 0, 0, 0\)/.test(ring[0].fill), `${ring[0].outer} ${headLine} ${ring[1].outer}`);
     const head = await page.evaluate((id) => { const h = document.querySelector(`[data-manager-head="${id}"]`); return { c: h.querySelector("[data-manager-cnumber]")?.textContent, size: parseFloat(getComputedStyle(h.querySelector("[data-manager-cnumber]")).fontSize), count: h.querySelector("[data-manager-count]")?.getAttribute("data-manager-count"), turns: h.querySelector("[data-manager-turns]")?.textContent, asks: [...h.querySelectorAll("[data-manager-ask]")].map((e) => e.getAttribute("data-manager-ask")).join() }; }, C8.id);
     const head7 = await page.evaluate((id) => { const h = document.querySelector(`[data-manager-head="${id}"]`); return { turns: h.querySelector("[data-manager-turns]")?.textContent, count: h.querySelector("[data-manager-count]")?.getAttribute("data-manager-count"), asks: [...h.querySelectorAll("[data-manager-ask]")].map((e) => e.getAttribute("data-manager-ask")).join(), btn: h.querySelector("[data-manager-questions]")?.textContent }; }, C7.id);
-    check("B: the head: the C-number big, the question count as a plain red disc, the coordinator's own question as a red button, its turn out of 5", head.c === "C8" && head.size >= 26 && head.count === "3" && head.asks === "" && head.turns === "# 2/5" && head7.turns === "# 21/5" && head7.count === "0" /* BAM mark 41: the count is its chat panes' questions; C7's own is in its list */ && head7.asks === "" && head7.btn === "?All" /* and its list is still one press away */ /* BAM mark 11: one question button, no pills */, JSON.stringify({ head, head7 }));
+    /* 🪡 MEND: the head as it is now (Merges 123): the C-number big and its count kept, no turn number and no question button
+       (a chat's questions open from the big boxes over the message box). */
+    check("B: the head: the C-number big, its chat panes' question count kept, no turn number, no question button, no pills", head.c === "C8" && head.size >= 26 && head.count === "3" && head.asks === "" && head.turns === undefined && head7.turns === undefined && head7.count === "0" /* BAM mark 41: the count is its chat panes' questions */ && head7.asks === "" && head7.btn === undefined, JSON.stringify({ head, head7 }));
     const blocks = await page.evaluate(() => { const m = (s) => [...document.querySelectorAll(s)]; const is = (e) => (e.classList.contains("molten") || !!e.querySelector(":scope > .molten")) && !!e.querySelector("[data-molten]"); return { heads: m("[data-manager-head]").every(is), feet: m("[data-manager-foot]").every(is), panes: m("[data-manager-pane]:not([data-state=park])").every(is), n: m("[data-manager-pane]").length, kinds: [...new Set(m("[data-manager-pane][data-manager-block]").map((e) => `${e.dataset.state}:${e.dataset.managerBlock}`))].sort().join() }; });
     check("B/U: heads, panes and feet are J's design blocks (the Finish timeline's molten boxes), a pane's block by its state", blocks.heads && blocks.feet && blocks.panes && blocks.kinds === "done:verdant,need:ember,work:azure", JSON.stringify(blocks));
     const stack = await page.evaluate((id) => { const c = document.querySelector(`[data-manager-column="${id}"]`), b = c.querySelector("[data-manager-column-body]").getBoundingClientRect(); return [...c.querySelectorAll("[data-manager-pane]")].map((e) => { const r = e.getBoundingClientRect(); return { id: e.getAttribute("data-manager-pane"), state: e.dataset.state, open: e.dataset.open, x: Math.round(r.x - b.x), w: Math.round(r.width), bw: Math.round(b.width), y: Math.round(r.y), h: Math.round(r.height) }; }); }, C8.id);
@@ -298,12 +301,13 @@ try {
       return { name: q("[data-manager-name]")?.textContent, dot: q("[data-manager-dot]")?.getAttribute("data-manager-dot"), pill: !!q("[data-manager-pill]"), mem: q("[data-manager-mem]")?.textContent, kinds: [...hr.querySelectorAll("[data-manager-kind]")].map((e) => e.getAttribute("data-manager-kind") + (e.textContent || "")).join(), cpu: q("[data-manager-cpu]")?.textContent, cube: q("[data-manager-cube]")?.getAttribute("data-manager-cube"), age: q("[data-manager-age]")?.textContent, 
         row: [q("[data-manager-name]"), q("[data-manager-dot]"), q("[data-manager-pill]"), q("[data-manager-age]")].every((e) => e && top(e) < 12), lines: p.querySelectorAll("[data-manager-line]").length, bar: (() => { const b = p.querySelector("[data-manager-bar]"); if (!b) return null; const r = b.getBoundingClientRect(), pr = p.getBoundingClientRect(); return { w: Math.round(r.width), pw: Math.round(pr.width), below: r.top > p.querySelector("[data-manager-line]").getBoundingClientRect().bottom - 1, bg: getComputedStyle(b).backgroundColor }; })(), line1: p.querySelector('[data-manager-line="1"]')?.textContent, pw: Math.round(p.getBoundingClientRect().width), sw: p.scrollWidth, out: (() => { const pr = p.getBoundingClientRect(); return [...p.querySelectorAll("b, span, p, input, button, a")].filter((e) => !e.hasAttribute("data-molten")).some((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.left < pr.left - 1 || r.right > pr.right + 1); }); })() }; }, VOID.id);
     const p2 = await page.evaluate((id) => document.querySelector(`[data-manager-pane="${id}"] [data-manager-turns]`)?.textContent, VOID.id);
-    check("B: the pane's head row, as drawn: name, state dot, memory pill, the cube, its age", /VOID/.test(parts.name) && parts.dot === "work" && parts.pill && parts.cube === "1" && /^\d+ min$/.test(parts.age) && parts.row && p2 === "2/5", JSON.stringify(parts));
+    /* 🪡 MEND: POLISH2 (marks 1, 2, 4, 6, 12): no state dot (the pane's colour says it) and no turns count; the age is short ("33m"). */
+    check("B: the pane's head row: name, the PC bar, the cube, its age; no state dot, no turns", /VOID/.test(parts.name) && parts.dot === undefined && parts.pill && parts.cube === "1" && /^\d+(m|h|d)$/.test(parts.age) && p2 === undefined, JSON.stringify(parts));
     check("B: two lines of words under it (whole, BAM mark 20), then the solid bar along the bottom, the pane's width", parts.lines === 2 && parts.line1 === VOID.note && parts.bar && parts.bar.below && parts.bar.w >= parts.bar.pw - 30 && parts.bar.bg === "rgb(0, 0, 0)" /* BAM mark 27: plain black */, JSON.stringify(parts.bar));
     check("B: nothing in a pane runs past its sides", parts.out === false);
     const askBtn = await page.evaluate((id) => { const b = document.querySelector(`[data-manager-pane="${id}"] [data-manager-questions]`); return b ? { n: b.getAttribute("data-manager-questions"), text: b.textContent, bg: getComputedStyle(b).backgroundColor } : null; }, PANELS.id);
     check("B (BAM mark 11): a chat's pane has one red question button with its count", askBtn?.n === "1" && askBtn.text === "?1" && askBtn.bg === "rgb(255, 77, 77)", JSON.stringify(askBtn));
-    const foot = await page.evaluate((id) => { const c = document.querySelector(`[data-manager-column="${id}"]`), f = c.querySelector("[data-manager-foot]"), i = c.querySelector("[data-manager-ring-inner]"); return { text: f.textContent, atBottom: Math.abs(f.getBoundingClientRect().bottom - (i.getBoundingClientRect().bottom - 3)) < 2, open: f.dataset.open }; }, C8.id);
+    const foot = await page.evaluate((id) => { const c = document.querySelector(`[data-manager-column="${id}"]`), f = c.querySelector("[data-manager-foot]"), i = c.querySelector("[data-manager-ring-inner]"); return { text: f.textContent, atBottom: Math.abs(f.getBoundingClientRect().bottom - i.getBoundingClientRect().bottom) < 2, open: f.dataset.open }; }, C8.id);
     check("B: the foot, at the bottom of the column: finished chats by age, the retired coordinator, the archived count; folded", /^Age/.test(foot.text) && /2 finished · newest \d+ min, oldest \d+ h/.test(foot.text) && /1 retired coordinator/.test(foot.text) && /1 archived/.test(foot.text) && foot.atBottom && foot.open === "1" /* BAM mark 41: finished chats stay in view */, foot.text);
 
     /* Privacy (on by default): badges, no memory figure, no model name. */
@@ -315,7 +319,8 @@ try {
 
     /* E: PC cost. */
     const cost = await page.evaluate((id) => { const p = document.querySelector(`[data-manager-pane="${id}"]`); return { mem: p.querySelector("[data-manager-mem]")?.textContent, kinds: [...p.querySelectorAll("[data-manager-kind]")].map((e) => e.getAttribute("data-manager-kind") + (e.textContent || "")).join(), cpu: p.querySelector("[data-manager-cpu]")?.textContent, bar: p.querySelector("[data-manager-pill-bar]")?.style.width, pill: (() => { const r = p.querySelector("[data-manager-pill]").getBoundingClientRect(); return `${Math.round(r.width)}x${Math.round(r.height)}`; })() }; }, VOID.id);
-    check("E: on the pane: memory in the pill (84 × 16, its bar on one scale), the kind icons with a count, CPU now and running time", cost.mem === "700 MB" && cost.kinds === "shell2,node" && /^CPU 5% · 10 min$/.test(cost.cpu) && cost.bar === "100%" && cost.pill === "84x16", JSON.stringify(cost));
+    /* 🪡 MEND: the 84 × 16 pill became POLISH2's long PC bar (its size follows the row), and CPU reads "5% CPU". */
+    check("E: on the pane: memory in the PC bar (its bar on one scale), the kind icons with a count, CPU now", cost.mem === "700 MB" && cost.kinds === "shell2,node" && /^5% CPU/.test(cost.cpu) && cost.bar === "100%" && !!cost.pill && cost.pill !== "84x16", JSON.stringify(cost));
     check("E (BAM mark 41): a chat that runs nothing shows an empty pill; a small one's bar is small", (await page.locator(`${pane(ROUND.id)} [data-manager-pill]:not([data-empty])`).count()) === 0 && (await page.locator(`${pane(ROUND.id)} [data-manager-pill][data-empty]`).count()) === 1 && (await page.evaluate((id) => document.querySelector(`[data-manager-pane="${id}"] [data-manager-pill-bar]`)?.style.width, PANELS.id)) === "7%");
     await page.locator(`${pane(VOID.id)} [data-manager-kind="shell"]`).hover();
     await page.waitForTimeout(250);
@@ -330,48 +335,33 @@ try {
     const loose = await page.locator("[data-manager-loose]").innerText();
     check("E/Y: the tray is shown by its label's word, and nothing says 'no session'", /TRAY · 235 MB · up 7 h/.test(loose) && !/no session/i.test(await page.locator("[data-agents-manager]").innerText()), loose);
 
-    /* C: the orbs beside the columns. */
+    /* C: beside the columns. 🪡 MEND: the ring board there became 🪐 ORRERY (a sun per coordinator, a ring per working chat, its
+       work as planets); tests/orrery.mjs checks it in full. Here: where it sits, and that it still points at the columns. */
     const orbs = await box(page, "[data-manager-orbs]");
     const boardBg = await page.evaluate(() => { const b = document.querySelector('[data-lanes-board="beside"]'); return [getComputedStyle(b).backgroundColor, getComputedStyle(b.querySelector("svg")).backgroundColor].join(); });
-    check("C: the orb system has its own corner at the right of the columns, with no box behind it", orbs.x >= c7.r && orbs.w >= 300 && near(orbs.r, 1500, 12) && boardBg === "rgba(0, 0, 0, 0),rgba(0, 0, 0, 0)" && (await page.locator("[data-manager-orbs] [data-lanes-sun]").count()) === 1, `${JSON.stringify(orbs)} ${boardBg}`);
-    const rings = await page.evaluate(() => [...document.querySelectorAll("[data-lanes-ring]")].map((r) => `${r.getAttribute("data-lanes-ring")}=${r.getAttribute("data-own")}`).sort().join());
-    check("C/S: a ring per column, each in its coordinator's colour, whatever its chats' states", rings === [`${C7.id}=${FIRST}`, `${C8.id}=${BLUE}`].sort().join(), rings);
-    check("C: the chats of a column are the orbs of its ring; finished ones beads; the retired coordinator by the sun; an archived chat nowhere", (await page.locator(`[data-lanes-orb="${VOID.id}"]`).count()) === 1 && (await page.locator(`[data-lanes-orb="${C7.id}"]`).count()) === 0 /* BAM mark 36: the ring is the coordinator */ && (await page.locator(`[data-lanes-bead="${FIN_A.id}"]`).count()) === 1 && (await page.locator("[data-lanes-retired]").count()) === 1 && (await page.locator(`[data-lanes-orb="${ARCHIVED.id}"], [data-lanes-bead="${ARCHIVED.id}"]`).count()) === 0);
-    const litOf = (id) => page.evaluate((i) => document.querySelector(`[data-lanes-ring="${i}"]`)?.getAttribute("data-lit"), id);
-    await page.locator(`${col(C7.id)} [data-manager-foot]`).hover();
-    await page.waitForTimeout(400);
-    const lit7 = await litOf(C7.id), lit8 = await litOf(C8.id);
-    check("C: hovering a column lights its ring, and names it", lit7 === "1" && lit8 === "0" && /^C7 · /.test((await page.locator(`[data-lanes-ring-name="${C7.id}"]`).textContent().catch(() => "")) ?? ""), `${lit7} ${lit8}`);
-    await page.mouse.move(5, 500);
-    await page.locator(`[data-ring-seg="${C8.id}"]`).first().dispatchEvent("mouseover", { bubbles: true });
-    await page.waitForTimeout(400);
-    check("C: …and the other way round: hovering a ring lights its column", (await page.locator(col(C8.id)).getAttribute("data-lit")) === "1" && (await page.locator(col(C7.id)).getAttribute("data-lit")) === "0" && /^C8 · /.test((await page.locator(`[data-lanes-ring-name="${C8.id}"]`).textContent().catch(() => "")) ?? ""));
-    await page.locator(`[data-lanes-hit="${PARKED.id}"]`).hover({ force: true });
-    await page.waitForTimeout(400);
-    const shown = await page.evaluate((id) => { const p = document.querySelector(`[data-manager-pane="${id}"]`); return { shown: p.dataset.shown, open: p.dataset.open, lines: p.querySelectorAll("[data-manager-line]").length }; }, PARKED.id);
-    check("C/T: hovering an orb shows that chat in its column (its pane opens, lit)", shown.shown === "1" && shown.open === "1" && shown.lines >= 1, JSON.stringify(shown));
-    await page.locator(`[data-lanes-hit="${FIN_A.id}"]`).hover({ force: true });
-    await page.waitForTimeout(400);
-    check("C/T: …a finished chat's bead too, as a pane at the top of its column", (await page.locator(`${col(C8.id)} ${pane(FIN_A.id)}[data-peek]`).count()) === 1 && (await page.locator(pane(PARKED.id)).getAttribute("data-shown")) === "0");
-    await page.locator(`[data-lanes-hit="${PARKED.id}"]`).dispatchEvent("pointerdown", { button: 0, clientX: 0, clientY: 0, pointerId: 1, isPrimary: true });
-    await page.evaluate(() => window.dispatchEvent(new PointerEvent("pointerup", { button: 0, clientX: 0, clientY: 0, pointerId: 1 })));
+    const suns = await page.$$eval("[data-manager-orbs] [data-orrery-sun]", (els) => els.map((e) => e.getAttribute("data-orrery-sun")).sort().join());
+    check("C: the orrery has its own corner at the right of the columns, with no box behind it, a sun per coordinator", orbs.x >= c7.r && orbs.w >= 300 && near(orbs.r, 1500, 12) && boardBg === "rgba(0, 0, 0, 0),rgba(0, 0, 0, 0)" && suns === [C7.id, C8.id].sort().join(), `${JSON.stringify(orbs)} ${boardBg} ${suns}`);
+    const ringsNow = await page.$$eval("[data-manager-orbs] [data-orrery-ring]", (els) => els.map((e) => e.getAttribute("data-orrery-ring")));
+    check("C: a working chat is a ring round its coordinator's sun; a finished or archived chat has none", ringsNow.includes(VOID.id) && !ringsNow.includes(FIN_A.id) && !ringsNow.includes(ARCHIVED.id) && !ringsNow.includes(C7.id), ringsNow.join());
+    await page.locator(`[data-manager-orbs] [data-orrery-ring-name="${VOID.id}"]`).click({ force: true }).catch(() => {});
     await page.mouse.move(5, 500);
     await page.waitForTimeout(400);
-    check("C/T: a press pins it: it stays shown with the pointer away", (await page.locator(pane(PARKED.id)).getAttribute("data-pinned")) === "1" && (await page.locator(pane(PARKED.id)).getAttribute("data-shown")) === "1");
+    check("C/T: a press on a chat's ring pins its pane: it stays shown with the pointer away", (await page.locator(pane(VOID.id)).getAttribute("data-pinned")) === "1" && (await page.locator(pane(VOID.id)).getAttribute("data-shown")) === "1");
 
     /* G: the model chip. */
     const chip = `${pane(VOID.id)} [data-manager-chip]`;
-    check("G: the chip on a pane says what the chat runs on", ((await page.locator(`${chip} [data-manager-chip-open]`).textContent()) ?? "").trim() === "▸ Opus 5.5 · medium" && /Fable 5.2 · high/.test((await page.locator(`[data-manager-head="${C7.id}"] [data-manager-chip-open]`).textContent()) ?? ""));
+    /* 🪡 MEND: POLISH2 (mark 7) made the chip short ("O5.5M"), the whole words on hover. */
+    check("G: the chip on a pane says what the chat runs on, short, the whole words on hover", ((await page.locator(`${chip} [data-manager-chip-open]`).textContent()) ?? "").trim() === "O5.5M" && /^Runs on Opus 5\.5, medium effort\./.test((await page.locator(`${chip} [data-manager-chip-open]`).getAttribute("title")) ?? ""));
     await page.locator(`${chip} [data-manager-chip-open]`).click();
     check("G: a press opens the choices in place: four models, five efforts, what it runs on now marked", (await page.locator(`${chip} [data-manager-model]`).count()) === 4 && (await page.locator(`${chip} [data-manager-effort]`).count()) === 5 && /now/.test((await page.locator(`${chip} [data-manager-model="Opus 5.5"]`).textContent()) ?? ""));
     await page.locator(`${chip} [data-manager-model="Fable 5.2"]`).click();
     await page.locator(`${chip} [data-manager-effort="high"]`).click();
     await page.locator(`${chip} [data-manager-model-use]`).click();
-    await waitFor(page, (id) => /asked/.test(document.querySelector(`[data-manager-pane="${id}"] [data-manager-chip-open]`)?.textContent ?? ""), VOID.id, 4000);
+    await waitFor(page, (id) => /→/.test(document.querySelector(`[data-manager-pane="${id}"] [data-manager-chip-open]`)?.textContent ?? ""), VOID.id, 4000);
     const mp = posts.find((p) => p.path === "/lanes/press" && p.kind === "model");
     check("G: Use sends one press through the helper for the coordinator: {kind: model, target, model, effort}", mp?.target === VOID.id && mp.model === "Fable 5.2" && mp.effort === "high" && Object.keys(mp).sort().join() === "effort,kind,model,path,target", JSON.stringify(mp));
     const chipNow = ((await page.locator(`${chip} [data-manager-chip-open]`).textContent()) ?? "").trim();
-    check("G: …and the chip reads what was asked until the coordinator has applied it", chipNow === "▸ Opus 5.5 · medium → Fable 5.2 · high asked", chipNow);
+    check("G: …and the chip reads what was asked until the coordinator has applied it", chipNow === "O5.5M → F5.2H" && /Fable 5\.2, high effort asked for/.test((await page.locator(`${chip} [data-manager-chip-open]`).getAttribute("title")) ?? ""), chipNow);
 
     /* D (BAM mark 27): a chat's question is open first, in place on its pane; the pane stretches down in its column. */
     const scrollBefore = await page.evaluate(() => [window.scrollY, document.querySelector(`[data-manager-body]`).scrollTop].join());
@@ -396,7 +386,7 @@ try {
     await page.locator(`${pane(RINGS.id)} [data-manager-open-slides="q-rings"]`).click();
     await page.waitForSelector("[data-manager-slides]", { timeout: 4000 }).catch(() => {});
     const sl = await box(page, "[data-manager-slides]");
-    const s0 = await page.evaluate(() => { const s = document.querySelector("[data-manager-slides]"); if (!s) return null; const o = [...s.querySelectorAll("[data-manager-slide-option]")].map((e) => e.getBoundingClientRect()); return { n: s.getAttribute("data-manager-slides"), at: s.getAttribute("data-slide-at"), id: s.querySelector("[data-manager-slide]")?.getAttribute("data-manager-slide"), count: s.querySelector("[data-manager-slide-count]")?.textContent, side: o.length === 2 && Math.abs(o[0].top - o[1].top) < 2 && o[1].left > o[0].right - 1, wide: o[0]?.width, chooses: s.querySelectorAll("[data-manager-slide-choose]").length, pics: s.querySelectorAll("img[data-manager-slide-picture]").length }; });
+    const s0 = await page.evaluate(() => { const s = document.querySelector("[data-manager-slides]"); if (!s) return null; const o = [...s.querySelectorAll("[data-manager-slide-option]")].map((e) => e.getBoundingClientRect()); return { n: s.getAttribute("data-manager-slides"), at: s.getAttribute("data-slide-at"), id: s.querySelector("[data-manager-slide]")?.getAttribute("data-manager-slide"), count: s.querySelector("[data-manager-slide-count]")?.textContent, side: o.length === 2 && Math.abs(o[0].top - o[1].top) < 2 && o[1].left > o[0].right - 1, wide: o[0]?.width, chooses: s.querySelectorAll("[data-manager-slide-choose]").length, pics: s.querySelectorAll("[data-manager-slide-picture] img").length }; });
     check("D: a decision with pictures opens across the whole view (both columns and the orbs give way)", !!sl && near(sl.x, body.x, 2) && near(sl.w, body.w, 2) && near(sl.h, body.h, 2), JSON.stringify(sl));
     check("D: its options side by side, large, each with its picture and its own Choose; '1 of 2'", s0?.id === "q-rings" && s0.side && s0.wide > 500 && s0.chooses === 2 && s0.pics === 2 && /picture round 1 of 2/.test(s0.count), JSON.stringify(s0));
     await page.keyboard.press("ArrowDown");
@@ -438,7 +428,7 @@ try {
     const ap = posts.filter((p) => p.path === "/lanes/archive");
     check("F: one press archives a chat: its pane goes at once, the helper is told, an Undo shows", goneNow && ap.length === 1 && ap[0].id === PARKED.id && ap[0].archived === true, JSON.stringify(ap));
     await page.waitForTimeout(900);
-    check("F: …its orb leaves the board, and the foot counts it", (await page.locator(`[data-lanes-orb="${PARKED.id}"]`).count()) === 0 && /2 archived/.test((await page.locator(`${col(C8.id)} [data-manager-foot]`).textContent()) ?? ""));
+    check("F: …its orb leaves the board, and the foot counts it", (await page.locator(`[data-orrery-ring="${PARKED.id}"]`).count()) === 0 && /2 archived/.test((await page.locator(`${col(C8.id)} [data-manager-foot]`).textContent()) ?? ""));
     check("F: nothing is deleted: the chat's row is still in the feed", feedNow.coordinators[0].chats.length === chatsBefore && feedNow.coordinators[0].chats.find((c) => c.id === PARKED.id)?.archived === true && /Nothing is deleted/.test((await page.locator("[data-manager-undo]").textContent()) ?? ""));
     await page.locator("[data-manager-undo-press]").click();
     const backNow = await waitFor(page, (id) => !!document.querySelector(`[data-manager-pane="${id}"]`) && !document.querySelector("[data-manager-undo]"), PARKED.id, 3000);
@@ -463,7 +453,7 @@ try {
     /* Back to the coordinator's panel beside the board (LEFTDOCK: there is no dock at the side any more). */
     await page.locator("[data-manager-to-dock]").click();
     await page.waitForTimeout(500);
-    check("A (LEFTDOCK): Panel goes back to the coordinator's panel on the left, its small ring drawing again", (await page.locator("[data-agents-manager]").count()) === 0 && (await page.locator("[data-agents-left] [data-manager-column]").count()) === 1 && (await page.locator("[data-ring-floating] [data-lanes-board]").count()) === 1);
+    check("A (LEFTDOCK): Panel goes back to the coordinator's panel on the left, its small ring drawing again", (await page.locator("[data-agents-manager]").count()) === 0 && (await page.locator("[data-agents-left] [data-manager-column]").count()) === 1 && (await page.locator("[data-agents-left] [data-ring-top] [data-lanes-board]").count()) === 1 /* 🪡 MEND: SKY put the ring drawing at the panel's top */);
     await page.locator("[data-agents-manager-open]").click();
     await page.waitForSelector("[data-agents-manager]", { timeout: 5000 }).catch(() => {});
     await page.waitForTimeout(800);
