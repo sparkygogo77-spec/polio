@@ -183,7 +183,8 @@ export function Toolbar({ libraryOpen, onToggleLibrary }: { libraryOpen: boolean
       <ToolOptions tool={tool} />
 
       <span className="mx-1 hidden h-4 w-px bg-border md:block" />
-      <DeviceSwitch width={frameWidth} />
+      {/* 🔀 SWITCH: an Interface's screens have no device widths. */}
+      {iface ? null : <DeviceSwitch width={frameWidth} />}
       <CompanionToggle />
 
       {/*
@@ -269,7 +270,7 @@ export function Toolbar({ libraryOpen, onToggleLibrary }: { libraryOpen: boolean
           mounted either way; it is drawn in a portal, and More opens it. */}
       {iface ? null : <CaptureSiteDoor hidden />}
       <UpdatesToggle open={updatesOpen} onOpenChange={setUpdatesOpen} />
-      <PreviewToggle />
+      {iface ? null : <PreviewToggle />}
       {/* Finish (the way into the timeline) is a command now; on the timeline its key stays, as the way back to the board.
           The Agents key moved up into the top bar, at its far left (J's Mark up, 17 Nov 2026; `BuilderLead`). */}
       {mode === "book" ? <ProcessCounter /> : null}

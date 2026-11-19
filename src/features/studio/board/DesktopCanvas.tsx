@@ -87,7 +87,9 @@ import { groupDrag, moveDrag, readPress, resizeDrag } from "./pressRead";
  */
 export function Canvas() {
   const view = useStudio((s) => s.view);
-  return view === "tablet" || view === "phone" ? <SmallBoard device={view} /> : <DesktopCanvas />;
+  /* 🔀 SWITCH (J, 19 Nov 2026): an Interface's screens are one board, never a site's tablet or phone frame. */
+  const iface = useInterfaceOpen();
+  return !iface && (view === "tablet" || view === "phone") ? <SmallBoard device={view} /> : <DesktopCanvas />;
 }
 
 export function DesktopCanvas() {
@@ -2015,9 +2017,14 @@ export function DesktopCanvas() {
           className="pointer-events-none absolute left-0 flex items-center gap-2 whitespace-nowrap text-fg-muted"
           style={{ bottom: `calc(100% + ${-siteTop}px)`, paddingBottom: LABEL_GAP / zoom, fontSize: 11 / zoom, lineHeight: `${LABEL_LINE / zoom}px` }}
         >
-          <span className="font-medium text-fg">{page.name}</span>
-          <span>{page.path}</span>
-          <span className="num">{frameWidth} × {Math.round(frameH - siteTop)}</span>
+          {/* 🔀 SWITCH: an Interface's board is its screens, not a site's page at a width. */}
+          {iface ? <span className="font-medium text-fg" data-iface-board-label="">Screens</span> : (
+            <>
+              <span className="font-medium text-fg">{page.name}</span>
+              <span>{page.path}</span>
+              <span className="num">{frameWidth} × {Math.round(frameH - siteTop)}</span>
+            </>
+          )}
           <SiteWideRow nodes={siteWide} selection={selection} />
         </div>
         {/*

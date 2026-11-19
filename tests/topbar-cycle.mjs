@@ -36,7 +36,8 @@ if (C) {
     { id: "g1", name: "G1", updatedAt: 5, group: "g" },
     { id: "g2", name: "G2", updatedAt: 7, group: "g" },
   ];
-  check("sites only, newest first", C.cycleOf(ps, "a").map((p) => p.id).join() === "b,a,c,g2,g1", C.cycleOf(ps, "a").map((p) => p.id).join());
+  /* 🔀 SWITCH (19 Nov 2026): an Interface opens on this board now, so the cycle reaches it too. */
+  check("sites and Interfaces, newest first", C.cycleOf(ps, "a").map((p) => p.id).join() === "i,b,a,c,g2,g1", C.cycleOf(ps, "a").map((p) => p.id).join());
   check("within the open build's project when it is in one", C.cycleOf(ps, "g1").map((p) => p.id).join() === "g2,g1");
   check("› and ‹ wrap at the ends", C.stepFrom(["b", "a", "c"], "c", 1) === "b" && C.stepFrom(["b", "a", "c"], "b", -1) === "c" && C.stepFrom(["b", "a", "c"], "a", 1) === "c");
   check("nothing to step to with one build", C.stepFrom(["a"], "a", 1) === null);
@@ -70,7 +71,7 @@ await page.evaluate((NOW) => {
       { id: "a", name: "Sol face", updatedAt: NOW - 100e3 },
       { id: "b", name: "Mochi", updatedAt: NOW },
       { id: "c", name: "Sunk", updatedAt: NOW - 200e3 },
-      { id: "i", name: "Builder screens", updatedAt: NOW + 1, kind: "interface" },
+      { id: "i", name: "Builder screens", updatedAt: NOW - 50e3, kind: "interface" },
     ],
     activeId: "a",
   }));
@@ -103,7 +104,7 @@ const cyc = await box("[data-build-cycle]");
 check("the cycle is just under them, by J's circle at x194 y114", !!(cyc && top) && cyc.y >= top.y + top.height - 2 && cyc.y < 160 && cyc.x < 300, cyc ? `${Math.round(cyc.x)},${Math.round(cyc.y)}` : "not drawn");
 const name = () => page.locator("[data-build-cycle] [data-site-build]").innerText().then((t) => t.trim());
 const active = () => page.evaluate(() => JSON.parse(localStorage.getItem("builder.builds") ?? "{}").state?.activeId ?? null);
-check("it counts the three sites, not the Interface", (await page.locator("[data-build-cycle]").getAttribute("data-cycle-count")) === "3");
+check("it counts the three sites and the Interface (🔀 SWITCH: it opens on this board)", (await page.locator("[data-build-cycle]").getAttribute("data-cycle-count")) === "4");
 check("with the open site's name between the arrows", (await name()) === "Sol face", await name());
 
 /* 3. Saved before the swap: an edit on Sol face. */
