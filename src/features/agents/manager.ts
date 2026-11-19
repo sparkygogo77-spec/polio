@@ -20,7 +20,12 @@ export type { Check, PictureRound, RoundOption } from "./lanes.ts";
  * temperature) its bands wear, and `turn` the hue turned on that block for
  * the three colours no temperature has (purple, cyan, pink).
  */
-export interface Colours { outer: string; inner: string; block: "ember" | "azure" | "lantern" | "verdant"; turn: number; fill: string }
+export interface Colours {
+  outer: string; inner: string; block: "ember" | "azure" | "lantern" | "verdant"; turn: number; fill: string;
+  /** 🧹 PANEL3 (white, silver, graphite, black): a CSS filter the molten face takes (grey, lighter or darker), a hairline
+   *  round the ring so a dark one keeps its edge on the black board, and the glow's colour when the ring's own would vanish. */
+  filter?: string; edge?: string; glow?: string;
+}
 export const RING_PAIRS: Colours[] = [
   { outer: "#ff4a3d", inner: "#ffb08a", block: "ember", turn: 0, fill: "rgba(120, 18, 12, 0.5)" },
   { outer: "#2f7bff", inner: "#52e36a", block: "azure", turn: 0, fill: "rgba(12, 56, 120, 0.5)" },
@@ -66,7 +71,18 @@ export function hexColours(hex: string): Colours | null {
   if (max !== min) hue = max === r ? ((g - b) / (max - min)) * 60 : max === g ? (2 + (b - r) / (max - min)) * 60 : (4 + (r - g) / (max - min)) * 60;
   hue = (hue + 360) % 360;
   const block: Colours["block"] = hue < 30 || hue >= 330 ? "ember" : hue < 70 ? "lantern" : hue < 165 ? "verdant" : "azure";
-  return { outer: `#${m[1]}${m[2]}${m[3]}`.toLowerCase(), inner, block, turn: 0, fill: `rgba(${mix(r, 0.55, 0)}, ${mix(g, 0.55, 0)}, ${mix(b, 0.55, 0)}, 0.5)` };
+  const outer = `#${m[1]}${m[2]}${m[3]}`.toLowerCase();
+  /* 🧹 PANEL3 (J, 19 Nov: "maybe a white? a black even?"): a grey (white, silver, graphite, black) gets a grey molten
+     face and a dark fill, so white words stay readable on it; a dark ring gets a light hairline and glows in its
+     lifted colour, so its edge is not lost on the black board. */
+  const grey = max - min < 24;
+  const dark = max < 110;
+  const look: Partial<Colours> = {
+    ...(grey ? { filter: `grayscale(1) brightness(${dark ? 0.62 : max > 200 ? 1.12 : 0.95})` } : {}),
+    ...(dark ? { edge: inner, glow: inner } : {}),
+  };
+  const fill = grey ? (dark ? "rgba(14, 14, 17, 0.72)" : "rgba(34, 35, 40, 0.62)") : `rgba(${mix(r, 0.55, 0)}, ${mix(g, 0.55, 0)}, ${mix(b, 0.55, 0)}, 0.5)`;
+  return { outer, inner, block: grey ? "azure" : block, turn: 0, fill, ...look };
 }
 
 /**

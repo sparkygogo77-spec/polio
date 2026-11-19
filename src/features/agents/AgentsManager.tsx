@@ -32,7 +32,7 @@
  */
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { AppWindow, Archive, ChevronDown, ChevronUp, Circle, CornerDownLeft, Globe, Hexagon, MessageSquarePlus, PanelLeft, Plus, Reply, SquareTerminal, StickyNote, Undo2, X } from "lucide-react";
+import { AppWindow, Archive, ChevronDown, ChevronUp, ChevronsDownUp, ChevronsUpDown, Circle, CornerDownLeft, Crosshair, EyeOff, Globe, Hexagon, Images, MessageSquarePlus, Package, PanelLeft, Pencil, PictureInPicture2, Plus, Reply, SquareTerminal, StickyNote, Type, Undo2, X } from "lucide-react";
 import { cn } from "@/core/lib/cn";
 import { moltenClass, moltenKeyClass, moltenSeed, type MoltenKind } from "@/core/ui/molten";
 import { openMarkup, useMarkup } from "@/features/markup/store";
@@ -58,11 +58,15 @@ import {
 import { stepsOf } from "./manager";
 import { openNaming } from "./naming/store";
 import { MessageVoid, Parts, ProductsPage, emptyWords, keepUnit, readUnit, stepParts, useConnect, withWholeLines, type ContextUnit, type VoidLook } from "./panel";
+import { MarkQueue } from "./panel/MarkQueue";
+import { readLog } from "./panel/voidFeed";
 import { MERGE_COLOUR, mergeState, useMergePress, wentLive, type MergeState } from "./panel/merge";
 import { AgeMark, BuildIcons, HEAD_FONT, IconKey, PANE_POLISH_CSS, PcBar, longChip, shortChip, PicturePeek, SolidCube, readPcBarLook, usageOf, type PcBarLook, type PeekPictures } from "./panel/PanePolish";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 const INK = "#f6f1ff", SOFT = "#d9d0ee", DIM = "#a9b6c8";
+/** 🧹 PANEL3: the size of a tab-row icon. */
+const ICON: React.CSSProperties = { width: 13, height: 13 };
 const EDGE = "0 1px 2px rgba(0,0,0,.95), 0 0 3px rgba(0,0,0,.7)";
 const RED = STATE_COLOUR.need;
 const GONE_KEY = "polio.manager.gone", MODEL_KEY = "polio.manager.models", OPEN_KEY = "polio.manager.open";
@@ -136,8 +140,8 @@ function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number, 
  * temperature asked for. A colour no temperature has is the nearest one with
  * its hue turned, on the face only (the words above it keep their own colour).
  */
-function Block({ kind, turn = 0, seed, at, boxRef, className, style, children, ...rest }: { kind: MoltenKind; turn?: number; seed: string; at?: number; boxRef?: React.Ref<HTMLDivElement> } & React.HTMLAttributes<HTMLDivElement>) {
-  if (!turn) {
+function Block({ kind, turn = 0, tone, seed, at, boxRef, className, style, children, ...rest }: { kind: MoltenKind; turn?: number; tone?: string; seed: string; at?: number; boxRef?: React.Ref<HTMLDivElement> } & React.HTMLAttributes<HTMLDivElement>) {
+  if (!turn && !tone) {
     return (
       <div {...rest} ref={boxRef} data-manager-block={kind} className={cn(moltenClass(kind), className)} style={{ ...(moltenSeed(seed, at) as React.CSSProperties), color: INK, textShadow: EDGE, ...style }}>
         <span data-molten="" />
@@ -146,8 +150,8 @@ function Block({ kind, turn = 0, seed, at, boxRef, className, style, children, .
     );
   }
   return (
-    <div {...rest} ref={boxRef} data-manager-block={kind} data-turn={turn} className={cn("relative isolate overflow-hidden", className)} style={{ color: INK, textShadow: EDGE, ...style }}>
-      <div aria-hidden className={moltenClass(kind)} style={{ ...(moltenSeed(seed, at) as React.CSSProperties), position: "absolute", inset: 0, borderRadius: "inherit", filter: `hue-rotate(${turn}deg)` }}><span data-molten="" /></div>
+    <div {...rest} ref={boxRef} data-manager-block={kind} data-turn={turn} data-tone={tone} className={cn("relative isolate overflow-hidden", className)} style={{ color: INK, textShadow: EDGE, ...style }}>
+      <div aria-hidden className={moltenClass(kind)} style={{ ...(moltenSeed(seed, at) as React.CSSProperties), position: "absolute", inset: 0, borderRadius: "inherit", filter: [turn ? `hue-rotate(${turn}deg)` : "", tone ?? ""].join(" ").trim() || undefined }}><span data-molten="" /></div>
       <div className="relative" style={{ zIndex: 2 }}>{children}</div>
     </div>
   );
@@ -366,6 +370,18 @@ type PaneProps = {
  * A closed pane is the head row alone. Its ring is its state's colour, its
  * fill its state's design block.
  */
+/**
+ * 🧹 PANEL3: a chat's "what it is doing now", the newest of what the Helper already serves for it: the last line of
+ * its own `log[]` (one short line per step), its newest timeline step, or its latest line (`last`). Empty when none.
+ */
+function nowLine(chat: Pick<LaneChat, "history" | "last" | "whole">): string {
+  const log = readLog(chat.whole?.log);
+  const cands = [log[log.length - 1], chat.history[chat.history.length - 1]].filter((x): x is { at: string; text: string } => !!x && !!x.text.trim());
+  cands.sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0));
+  const t = (cands[0]?.text || chat.last || "").replace(/\s+/g, " ").trim();
+  return t;
+}
+
 function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pinned, peek, asked, qOpen = null, nudge = 0, width = 300, onFlip, onPoint, onAsk, onCube, onArchive, onModel, onFold, onAnswered, onSay, onSlides, onDelete, onEnd, pcKnown = false, words = true, onPress, barLook = "a", pics = null, onPeek }: PaneProps) {
   const [past, setPast] = React.useState(false);
   const [shares, setShares] = React.useState<CostKind | "all" | null>(null);
@@ -450,6 +466,14 @@ function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pi
           <AgeMark age={age} />
         </span>
       </div>
+      {/* 🧹 PANEL3 (J's 23:53 mark 9: "can i POSSIBLY see the thinking here that are the one lines that change in claude
+          app?"): the chat's newest one-line step, as the Helper serves it, folded or open. */}
+      {(() => {
+        /* The steps and context already show on the pane's own line, so this is the sentence alone; Words off hides it. */
+        const now1 = nowLine(chat);
+        if (!now1 || !words) return null;
+        return <p data-manager-now="line" title={scrub(priv, now1)} className="m-0 truncate" style={{ fontSize: 11, lineHeight: 1.3, color: SOFT, fontStyle: "italic", opacity: 0.92 }}>{scrub(priv, now1)}</p>;
+      })()}
       {shares === "all" ? <p data-manager-usage-words={use.on ? "on" : "off"} className="m-0" style={{ fontSize: 10.5, lineHeight: 1.35, color: use.on ? "#b9ffe2" : SOFT, background: "rgba(0,0,0,.45)", borderRadius: 6, padding: "3px 8px" }}>{use.words}{cost && upWords(cost.startedAt, now) ? ` · on your PC: ${upWords(cost.startedAt, now)}` : ""}</p> : null}
       {shares && cost ? <Shares cost={cost} show={shares} of="this chat" priv={priv} /> : null}
       {full ? (
@@ -977,8 +1001,6 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   /* Mark 40: Words on or off, the merges list, the head's ⋯, and the head blocks' order. */
   const [words, setWords] = React.useState<boolean>(() => kept<{ on?: boolean }>(WORDS_KEY, { on: true }).on !== false);
   const [mergesOpen, setMergesOpen] = React.useState(false);
-  const [headMore, setHeadMore] = React.useState<string | null>(null);
-  const [headNote, setHeadNote] = React.useState("");
   const [blocks, setBlocks] = React.useState<HeadBlock[]>(() => { const v = kept<HeadBlock[]>(BLOCKS_KEY, HEAD_BLOCKS); return Array.isArray(v) && v.length === HEAD_BLOCKS.length && HEAD_BLOCKS.every((b) => v.includes(b)) ? v : HEAD_BLOCKS; });
   /* 💠 POLISH2: the pictures showing right of the column (mark 13), and what the PC-use bar holds (mark 6). */
   const [peekPics, setPeekPics] = React.useState<PeekPictures | null>(null);
@@ -1181,6 +1203,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   const loose = unowned(pc, cols);
   const flip = (x: LaneChat, was: boolean) => setFlipped((f) => { const n = { ...f, [x.id]: !was }; keep(OPEN_KEY, n); return n; });
   const tab: React.CSSProperties = { height: 21, padding: "0 6px", borderRadius: 7, fontSize: 10.5, fontWeight: 700, color: INK, background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.26)" };
+  const iconTab: React.CSSProperties = { ...tab, display: "inline-flex", alignItems: "center", justifyContent: "center", minWidth: 26, padding: "0 5px" };
   const head: React.CSSProperties = { height: 24, padding: "0 9px", borderRadius: 7, fontSize: 11.5, fontWeight: 700, color: INK, background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.26)" };
 
   return (
@@ -1248,11 +1271,11 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
           return (
             <section key={col.id} data-manager-column={col.id} data-wide={wideCol ? "1" : undefined} data-label={col.label} data-current={col.current ? "1" : "0"} data-outer={cc.outer} data-inner={cc.inner} data-lit={on || over === col.id ? "1" : "0"}
               onMouseEnter={() => setOver(col.id)} onMouseLeave={() => setOver((o) => (o === col.id ? null : o))}
-              className="flex min-h-0 shrink-0 flex-col" style={{ boxSizing: "border-box", width: thisW, minHeight: stacked ? 480 : undefined, border: `${RING.outer}px solid ${cc.outer}`, borderRadius: RING.radius, boxShadow: on || over === col.id ? `0 0 0 1px #fff, 0 0 30px ${cc.outer}` : `0 0 16px ${cc.outer}66`, transition: "box-shadow .15s" }}>
+              className="flex min-h-0 shrink-0 flex-col" style={{ boxSizing: "border-box", width: thisW, minHeight: stacked ? 480 : undefined, border: `${RING.outer}px solid ${cc.outer}`, borderRadius: RING.radius, boxShadow: on || over === col.id ? `0 0 0 1px #fff, 0 0 30px ${cc.glow ?? cc.outer}` : `${cc.edge ? `0 0 0 1px ${cc.edge}, ` : ""}0 0 16px ${cc.glow ?? cc.outer}66`, transition: "box-shadow .15s" }}>
               {/* 💠 POLISH2 (mark 11): one border all round the column, the same beside the head and beside the chats: the second, inner ring is gone. */}
               <div data-manager-ring-inner="" className="flex min-h-0 flex-1 flex-col overflow-hidden" style={{ boxSizing: "border-box", border: 0, borderRadius: RING.innerRadius, background: cc.fill, backdropFilter: "saturate(1.2)" }}>
                 {/* The head band: a design block in the column's colour, divided from the chats by a line in the ring's inner colour. */}
-                <Block kind={cc.block} turn={cc.turn} seed={col.id} at={ci} data-manager-head={col.id} className="shrink-0" style={{ borderBottom: `${RING.inner}px solid ${cc.inner}`, padding: "11px 13px 10px" }}
+                <Block kind={cc.block} turn={cc.turn} tone={cc.filter} seed={col.id} at={ci} data-manager-head={col.id} className="shrink-0" style={{ borderBottom: `${RING.inner}px solid ${cc.inner}`, padding: "11px 13px 10px" }}
                   onMouseEnter={() => setPoint(col.coord?.id ?? col.id)} onMouseLeave={() => setPoint(null)}>
                   {/* As drawn: the C-number big at the left, the turn number at the right of the first line. */}
                   <div className="flex items-start gap-x-2">
@@ -1285,19 +1308,9 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                         const t = b === "doing" ? k.note : k.last;
                         return words && t ? <p data-manager-head-details="" className="m-0" style={{ fontSize: 11.5, color: INK, overflowWrap: "anywhere" }}>{scrub(priv, t)}</p> : null;
                       }} />
-                      {/* Mark 40: the head's ⋯: a note for the coordinator, fold or open every chat. */}
+                      {/* 🧹 PANEL3 (J's 23:53 mark 9): the head's ⋯, its note box and Note are gone; folding every chat is
+                          one toggle at the foot of the chat list (his line 10). */}
                       <div className="mt-1 flex flex-wrap items-center gap-1" style={{ fontSize: 10.5 }}>
-                        <button type="button" data-manager-head-more={col.id} aria-expanded={headMore === col.id} className="rounded px-1.5 font-bold" style={{ color: INK, background: "rgba(255,255,255,.12)", border: "1px solid rgba(255,255,255,.3)" }} onClick={() => setHeadMore((h) => (h === col.id ? null : col.id))}>⋯</button>
-                        {headMore === col.id ? (
-                          <>
-                            <input data-manager-head-note-text="" aria-label={`A note for ${coordLabel(col)}`} value={headNote} onChange={(e) => setHeadNote(e.target.value)} onKeyDown={(e) => e.stopPropagation()} onKeyUp={(e) => e.stopPropagation()}
-                              className="min-w-0 flex-1" style={{ height: 20, padding: "0 6px", borderRadius: 4, border: "1px solid rgba(255,255,255,.25)", background: "#000", color: "#fff", font: `11px ${mono}` }} />
-                            <button type="button" data-manager-head-note="" disabled={!headNote.trim()} className="rounded px-1.5 font-bold" style={{ color: INK, background: "rgba(255,255,255,.12)", border: "1px solid rgba(255,255,255,.3)" }}
-                              onClick={() => void pressFor("note", col.coord!.id, headNote.trim()).then((r) => { setSaid(r || "Note saved for the coordinator."); if (!r) setHeadNote(""); })}>Note</button>
-                            <button type="button" data-manager-fold-all="" className="rounded px-1.5 font-bold" style={{ color: INK, background: "rgba(255,255,255,.12)", border: "1px solid rgba(255,255,255,.3)" }} onClick={() => setFlipped((f) => { const n = { ...f, ...Object.fromEntries(col.panes.map((x) => [x.id, false])) }; keep(OPEN_KEY, n); return n; })}>Fold every chat</button>
-                            <button type="button" data-manager-open-all="" className="rounded px-1.5 font-bold" style={{ color: INK, background: "rgba(255,255,255,.12)", border: "1px solid rgba(255,255,255,.3)" }} onClick={() => setFlipped((f) => { const n = { ...f, ...Object.fromEntries(col.panes.map((x) => [x.id, true])) }; keep(OPEN_KEY, n); return n; })}>Open every chat</button>
-                          </>
-                        ) : null}
                         {/* 💠 POLISH2 (mark 9): the age, small, in the bottom right of the head. */}
                         <AgeMark age={coordAge} style={{ marginLeft: "auto" }} />
                       </div>
@@ -1309,16 +1322,23 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     side-panel key in the board's tool row turns the panel to the whole screen and back. */}
                 {isDocked ? (
                   <nav data-docked-bar="" aria-label="Coordinator tabs" className="flex shrink-0 flex-wrap items-center gap-1 px-2 py-1" style={{ borderBottom: `1px solid ${cc.inner}55`, background: "rgba(0,0,0,.35)" }}>
-                    <button type="button" data-manager-words={words ? "on" : "off"} aria-pressed={words} style={tab} title={words ? "Words on: every chat's sentences show. Press to hide them." : "Words off: press to show every chat's sentences."} onClick={() => setWords((w) => { keep(WORDS_KEY, { on: !w }); return !w; })}>{words ? "Words on" : "Words off"}</button>
-                    <button type="button" data-manager-rounds={slides.filter((x) => x.kind === "round").length} style={{ ...tab, opacity: firstRound >= 0 ? 1 : 0.5 }} disabled={firstRound < 0} title="Every open picture round" onClick={() => setSlideAt(firstRound)}>Rounds · {slides.filter((x) => x.kind === "round").length}</button>
-                    <button type="button" data-manager-merges={feed?.merges?.length ?? 0} aria-expanded={mergesOpen} style={tab} onClick={() => setMergesOpen((o) => !o)}>Merges{feed?.merges?.[0] ? ` · ${feed.merges[0].n} ${feed.merges[0].state}` : ""}</button>
-                    <button type="button" data-manager-markup="" style={tab} title="Mark up: draw on the screen to show the coordinator what is wrong" onClick={openMarkup}>✍️ Mark up</button>
-                    <button type="button" data-manager-private={priv ? "on" : "off"} aria-pressed={priv} style={tab} title={priv ? "Private: press to show names again." : "Private is off: press to hide names, memory and models for a screenshot."} onClick={() => setPrivate(!priv)}>{priv ? "🫥 Private" : "Private off"}</button>
-                    {/* Edit 3 of the 6:26 pm note (GUESS where his line was cut): what it made, one small press up here; the messages run to the bottom. */}
-                    <button type="button" data-docked-products={col.foot.length} aria-pressed={products} style={{ ...tab, color: products ? "#04121c" : INK, background: products ? cc.inner : tab.background }} title="What this coordinator made: its finished chats" onClick={() => setProducts((p) => !p)}>What it made · {col.foot.length}</button>
-                    {/* 🪟 FLOAT (J's mark 4): the same panel, live, floating over the board's nebula; the twin itself has no Float. */}
-                    {twin ? null : <button type="button" data-float-toggle={floatOn ? "on" : "off"} aria-pressed={floatOn} style={{ ...tab, color: floatOn ? "#04121c" : INK, background: floatOn ? cc.inner : tab.background }} title={floatOn ? "Put the floating panel away" : "Float this panel over the board: a live twin you can move and size, taking no board space"} onClick={toggleFloat}>🪟 Float</button>}
-                    {twin ? null : <button type="button" data-manager-close="" aria-label="Give the site panel back" title="Give the site panel back" className="ml-auto" style={{ ...tab, padding: "0 5px" }} onClick={closeDock}><X className="size-3.5" /></button>}
+                    {/* 🧹 PANEL3 (J's 23:53 mark 6): one icon button each, the name on hover. Merges went (the head's Merge
+                        button does that job), Mark up is a pencil on the terminal line (his line 7), and mark 8 deleted
+                        "Give the site panel back" (the board's side-panel key gives it back). */}
+                    {(() => {
+                      const rounds = slides.filter((x) => x.kind === "round").length;
+                      const lit = (on: boolean): React.CSSProperties => ({ ...iconTab, color: on ? "#04121c" : INK, background: on ? cc.inner : iconTab.background });
+                      return (
+                        <>
+                          <button type="button" data-manager-words={words ? "on" : "off"} data-panel-icon="words" aria-pressed={words} style={lit(words)} title={words ? "Words on: every chat's sentences show. Press to hide them." : "Words off: press to show every chat's sentences."} aria-label={words ? "Words on" : "Words off"} onClick={() => setWords((w) => { keep(WORDS_KEY, { on: !w }); return !w; })}><Type style={ICON} /></button>
+                          <button type="button" data-manager-rounds={rounds} data-panel-icon="rounds" style={{ ...iconTab, opacity: firstRound >= 0 ? 1 : 0.5 }} disabled={firstRound < 0} title={`Rounds: every open picture round (${rounds})`} aria-label={`Rounds, ${rounds}`} onClick={() => setSlideAt(firstRound)}><Images style={ICON} />{rounds ? <b style={{ fontSize: 9.5, marginLeft: 2 }}>{rounds}</b> : null}</button>
+                          <button type="button" data-manager-private={priv ? "on" : "off"} data-panel-icon="private" aria-pressed={priv} style={lit(priv)} title={priv ? "Private: press to show names again." : "Private is off: press to hide names, memory and models for a screenshot."} aria-label={priv ? "Private on" : "Private off"} onClick={() => setPrivate(!priv)}><EyeOff style={ICON} /></button>
+                          <button type="button" data-docked-products={col.foot.length} data-panel-icon="made" aria-pressed={products} style={lit(products)} title={`What it made: its finished chats (${col.foot.length})`} aria-label={`What it made, ${col.foot.length}`} onClick={() => setProducts((p) => !p)}><Package style={ICON} /></button>
+                          {/* 🪟 FLOAT (J's mark 4): the same panel, live, floating over the board's nebula; the twin itself has no Float. */}
+                          {twin ? null : <button type="button" data-float-toggle={floatOn ? "on" : "off"} data-panel-icon="float" aria-pressed={floatOn} style={lit(floatOn)} title={floatOn ? "Put the floating panel away" : "Float this panel over the board: a live twin you can move and size, taking no board space"} aria-label="Float" onClick={toggleFloat}><PictureInPicture2 style={ICON} /></button>}
+                        </>
+                      );
+                    })()}
                   </nav>
                 ) : null}
                 {/* The body: the chats, or the question that opened over them; docked, the terminal line stands over its foot. */}
@@ -1374,6 +1394,18 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                           )}
                         </div>
                       ))}
+                      {/* 🧹 PANEL3 (J's 23:53 mark 9, line 10): Fold every chat and Open every chat as one toggle at the list's foot. */}
+                      {col.panes.length > 1 ? (() => {
+                        const anyOpen = col.panes.some((x) => flipped[x.id] ?? true);
+                        const words = anyOpen ? "Fold every chat" : "Open every chat";
+                        return (
+                          <button type="button" data-manager-fold-toggle={anyOpen ? "fold" : "open"} aria-pressed={!anyOpen} title={words} aria-label={words}
+                            className="inline-flex shrink-0 items-center justify-center self-center" style={{ ...iconTab, marginTop: 2 }}
+                            onClick={() => setFlipped((f) => { const n = { ...f, ...Object.fromEntries(col.panes.map((x) => [x.id, !anyOpen])) }; keep(OPEN_KEY, n); return n; })}>
+                            {anyOpen ? <ChevronsDownUp style={ICON} /> : <ChevronsUpDown style={ICON} />}
+                          </button>
+                        );
+                      })() : null}
                       {!col.panes.length ? <p data-manager-no-panes="" className="m-0 px-1 py-2" style={{ fontSize: 12, color: SOFT }}>No chat is working under {col.label} just now.</p> : null}
                     </>
                   )}
@@ -1387,9 +1419,14 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     <div data-terminal-row="" className="flex shrink-0 items-center" style={{ height: TERM_LINE_H }}>
                       <button type="button" data-terminal-line="" aria-expanded={termOpen} aria-label={termOpen ? "Shut the terminal (Esc)" : "Open the terminal"} onClick={() => setTermOpen((o) => !o)} title={termOpen ? "Shut the terminal (Esc)" : "Open the terminal"}
                         className="flex min-w-0 flex-1 items-center px-3 text-left" style={{ height: TERM_LINE_H, cursor: termOpen ? "pointer" : "text" }}>
+                        {/* 🧹 PANEL3 (J's 23:53 mark 2, line 3): Mark up's edits queue here as small symbols, where the cursor is:
+                            a pencil for a drawn line or shape, the blue crosshair for a pick. No note box. */}
+                        <MarkQueue />
                         {termOpen ? null : <span data-terminal-caret="" aria-hidden className="inline-block" style={{ width: 7, height: 15, background: cc.inner }} />}
                       </button>
                       <span className="flex shrink-0 items-center pr-2" style={{ gap: 2 }}>
+                        {/* 🧹 PANEL3 (J's 23:53 marks 6 and 7): Mark up is a pencil, where his line 7 sits. */}
+                        <IconKey data-manager-markup="" label="Mark up: draw on the screen to show the coordinator what is wrong" tint={cc.inner} onClick={openMarkup}><Pencil style={{ width: 13, height: 13 }} /></IconKey>
                         <IconKey data-terminal-new-coord="" aria-expanded={newCoord} label="New coordinator" tint={cc.inner} onClick={() => setNewCoord((o) => !o)}><Plus style={{ width: 14, height: 14 }} /></IconKey>
                         <IconKey data-terminal-toggle="" label={termOpen ? "Shut the terminal (Esc)" : "Open the terminal"} tint={cc.inner} onClick={() => setTermOpen((o) => !o)}>{termOpen ? <ChevronDown style={{ width: 14, height: 14 }} /> : <ChevronUp style={{ width: 14, height: 14 }} />}</IconKey>
                       </span>
@@ -1404,7 +1441,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                 ) : null}
                 </div>
                 {/* The foot: finished chats by age, newest first; the archived ones, findable, never deleted. */}
-                <Block kind={cc.block} turn={cc.turn} seed={`${col.id}:foot`} at={ci + 1} data-manager-foot={col.id} hidden={isDocked} data-open={foot ? "1" : "0"} className="shrink-0" style={{ borderTop: `${RING.inner}px solid ${cc.inner}`, padding: "10px 13px 10px" }}>
+                <Block kind={cc.block} turn={cc.turn} tone={cc.filter} seed={`${col.id}:foot`} at={ci + 1} data-manager-foot={col.id} hidden={isDocked} data-open={foot ? "1" : "0"} className="shrink-0" style={{ borderTop: `${RING.inner}px solid ${cc.inner}`, padding: "10px 13px 10px" }}>
                   <button type="button" data-manager-foot-toggle="" aria-expanded={foot} className="flex w-full items-baseline gap-2 text-left" style={{ fontSize: 12, color: INK }} onClick={() => (isDocked ? setProducts(true) : setFootOpen((f) => ({ ...f, [col.id]: !foot })))}>
                     <b style={{ color: cc.inner, fontSize: 14 }}>{isDocked ? "What it made" : "Age"}</b>
                     <span>{foot ? "▾" : "▸"} {col.foot.length} finished{ages.length ? ` · newest ${ages[0]}, oldest ${ages[ages.length - 1]}` : ""}{col.retired.length ? ` · ${col.retired.length} retired ${col.retired.length === 1 ? "coordinator" : "coordinators"}` : ""}{col.archived.length ? ` · ${col.archived.length} archived` : ""}</span>
