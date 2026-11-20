@@ -82,7 +82,8 @@ public static class PolioJob1 {
 
 # Compiling takes about a second, so the assembly is kept and reused. The
 # name carries the version: change the C# above, change the 1 in both places.
-$dir = Join-Path $env:LOCALAPPDATA 'PolioHelper'
+# In the helper's own data folder (it passes it), else the old fixed place.
+$dir = if ($spec.dir) { [string]$spec.dir } else { Join-Path $env:LOCALAPPDATA 'PolioHelper' }
 $dll = Join-Path $dir 'polio-job-1.dll'
 if (-not (Test-Path $dll)) {
   New-Item -ItemType Directory -Force $dir | Out-Null

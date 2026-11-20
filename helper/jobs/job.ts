@@ -71,7 +71,7 @@ export function startJob(file: string, args: string[], opts: JobOptions): Job {
   const mark = randomUUID();
   let child: ChildProcess;
   if (platform === "win32") {
-    const spec = Buffer.from(JSON.stringify({ cmdline: commandLine(file, args), cwd: opts.cwd }), "utf8").toString("base64");
+    const spec = Buffer.from(JSON.stringify({ cmdline: commandLine(file, args), cwd: opts.cwd, dir: process.env.POLIO_HELPER_STATE ?? null }), "utf8").toString("base64");
     child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", LAUNCHER], {
       cwd: opts.cwd, env: { ...opts.env, POLIO_JOB_SPEC: spec }, stdio: "pipe", windowsHide: true,
     });

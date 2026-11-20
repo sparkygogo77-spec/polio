@@ -25,7 +25,7 @@
  */
 
 const PORT = /(127\.0\.0\.1|localhost|\[::1\]|0\.0\.0\.0|\[?::\]?):47821\b/i;
-const STATE_SEGMENT = /[\\/]PolioHelper[\\/]/i;
+const STATE_SEGMENT = /[\\/]Polio ?Helper[\\/]/i;
 const CREDENTIALS = /\b(cmdkey|vaultcmd|CredRead|CredEnumerate|Get-StoredCredential|keymgr\.dll|PolioHelper:github)\b/i;
 const FORCE_PUSH = /\bgit\b[^|;&\n]*\bpush\b[^|;&\n]*(\s--force(-with-lease)?\b|\s-f\b|\s-[a-zA-Z]*f[a-zA-Z]*\b(?=\s|$))/;
 /** git's credential plumbing, however it is spelled: `git credential fill`, `git -c x=y credential-manager get`, `git-credential-manager`. */

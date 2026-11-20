@@ -59,6 +59,7 @@ import { BASE } from "../merge/github.ts";
 import { mergeStep, type MergeJob, type MergeStep } from "../merge/route.ts";
 import { readGithubToken } from "../merge/token.ts";
 import { Pairing } from "./pairing.ts";
+import { readInstalled } from "../install/version.ts";
 import { startHelperServer, HELPER_PORT, type RunnerLike } from "./server.ts";
 import { BridgeLog } from "./bridgeLog.ts";
 import { SiteTickets, siteMcpConfig, withSiteTickets } from "./tickets.ts";
@@ -274,6 +275,7 @@ if (import.meta.main) {
     tray: { type: "boolean", default: false },
     port: { type: "string" },
     state: { type: "string" },
+    install: { type: "string" },
   } });
 
   const count = (s: string | undefined) => (s === undefined ? undefined : Number(s));
@@ -282,6 +284,10 @@ if (import.meta.main) {
   const agentsDir = resolve(values.agents ?? join(dirname(repo), "agents"));
   const stateDir = resolve(values.state ?? join(process.env.LOCALAPPDATA ?? join(homedir(), ".local", "share"), "PolioHelper"));
   const port = values.port ? Number(values.port) : HELPER_PORT;
+  // Lane jobs keep their compiled launcher here, not in a fixed folder (helper/jobs/job.ts).
+  process.env.POLIO_HELPER_STATE = stateDir;
+  const installed = readInstalled(values.install, repo);
+  console.log(`${installed.name} ${installed.version ?? "(not installed by setup)"}, commit ${installed.commit?.slice(0, 7) ?? "unknown"}`);
   // helper.json's path first; if the desktop app moved its copy, look again (find-claude.ts).
   const found = findClaude({ given: values.claude, home: homedir(), path: process.env.PATH, appData: process.env.APPDATA });
   const claudeFile = found.file ?? values.claude ?? join(homedir(), ".local", "bin", process.platform === "win32" ? "claude.exe" : "claude");
@@ -350,7 +356,7 @@ if (import.meta.main) {
   let watch: Awaited<ReturnType<typeof import("../pc/watch.ts")["pcWatch"]>> | null = null;
   const pcWatchNow = async () => (watch ??= (await import("../pc/watch.ts")).pcWatch({ labelsDir: join(agentsDir, "running") }));
   const helper = await startHelperServer({
-    runner, pairing, tickets, port, siteLog: new BridgeLog(stateDir),
+    runner, pairing, tickets, port, installed, siteLog: new BridgeLog(stateDir),
     lanes: { file: join(handoversDir, "lanes.json"), beats: join(agentsDir, "lanes") },
     caps: {
       get: () => ({ tokensPerDay: spend.opts.caps?.tokensPerDay ?? null, tokensPerRequest: spend.opts.caps?.tokensPerRequest ?? null, today: spend.today() }),
