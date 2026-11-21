@@ -77,7 +77,8 @@ const gitExe = WIN ? (spawnSync("where.exe", ["git"], { encoding: "utf8" }).stdo
 const said = (r) => `${r.stdout}\n${r.stderr}`;
 const testKey = `HKCU:\\Software\\PolioHelperFixesTest-${process.pid}`;
 const common = (name) => ["-Root", join(tmp, name, "PolioHelper"), "-Pleo", join(tmp, name, "Pleo"), "-ClassesKey", `${testKey}\\Classes`, "-TaskName", `PolioHelperFixesTest-${process.pid}`,
-  "-StartupDir", join(tmp, name, "Startup"), "-StateDir", join(tmp, name, "state"), "-Node", nodeExe, "-Git", gitExe, "-UserHome", join(tmp, name, "home")];
+  "-StartupDir", join(tmp, name, "Startup"), "-StateDir", join(tmp, name, "state"), "-Node", nodeExe, "-Git", gitExe, "-UserHome", join(tmp, name, "home"),
+  "-AppsKey", `${testKey}\\Uninstall`, "-StartMenuDir", join(tmp, name, "StartMenu"), "-DesktopDir", join(tmp, name, "Desktop"), "-OldRoot", join(tmp, name, "no-old-install")];
 
 try {
   // ---- 1. Claude Code: the desktop app's own copy, newest version -----------------
@@ -223,7 +224,7 @@ try {
   check("the install line names the commit, twice (the address and -Commit)", L.installLine(sha).line.split(sha).length === 3 && L.installLine(sha).line.endsWith(` -Commit ${sha}`));
   check("the Builder's copy of the line is the same as the helper's", C.installLine(sha).line === L.installLine(sha).line && C.installLine(null).line === L.installLine(null).line && C.uninstallLine(sha) === L.uninstallLine(sha));
   check("a value that isn't a commit never reaches the line", !C.installLine("abc; calc").line.includes("calc") && !C.installLine("abc; calc").pinned);
-  const dockTsx = read("src/features/agents/AgentsDock.tsx");
+  const dockTsx = read("src/features/agents/AgentsLeft.tsx"); // the Set up card moved here from AgentsDock.tsx
   check("Set up the helper shows the pinned line from /api/version", /installLine\(commit\)/.test(dockTsx) && /\/api\/version/.test(dockTsx) && /data-agents-install-line/.test(dockTsx));
   if (WIN && gitExe) {
     const origin = join(tmp, "origin");
@@ -252,7 +253,7 @@ try {
     check("…and says the Builder's Start the helper starts it", /Start the helper in the Builder/.test(said(real)));
     const logon = ps("install.ps1", [...common("five"), "-DryRun", "-AtLogOn", "-Claude", newest]);
     check("-AtLogOn still adds the task for whoever wants it", said(logon).split(/\r?\n/).some((l) => l.startsWith("ADD task ")));
-    ps("uninstall.ps1", ["-Root", join(tmp, "four", "PolioHelper"), "-ClassesKey", `${testKey}\\Classes`, "-TaskName", `PolioHelperFixesTest-${process.pid}`, "-StartupDir", join(tmp, "four", "Startup"), "-StateDir", join(tmp, "four", "state"), "-NoQuit", "-Everything"]);
+    ps("uninstall.ps1", ["-Root", join(tmp, "four", "PolioHelper"), "-ClassesKey", `${testKey}\\Classes`, "-TaskName", `PolioHelperFixesTest-${process.pid}`, "-StartupDir", join(tmp, "four", "Startup"), "-StateDir", join(tmp, "four", "state"), "-AppsKey", `${testKey}\\Uninstall`, "-StartMenuDir", join(tmp, "four", "StartMenu"), "-NoQuit", "-Everything", "-RemoveSettings"]);
   }
   check("the Builder no longer says the helper starts with Windows", !/It starts with Windows/.test(dockTsx) && /doesn&apos;t start with Windows/.test(dockTsx));
 

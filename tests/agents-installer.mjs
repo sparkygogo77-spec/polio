@@ -68,7 +68,7 @@ for (const n of scripts) check(`${n} is plain ASCII (Windows PowerShell 5.1 read
 check("the tray starts the helper with no window", /CreateNoWindow = true/.test(text["tray.ps1"]) && /UseShellExecute = false/.test(text["tray.ps1"]));
 check("the tray runs the helper with --tray", /'--tray'/.test(text["tray.ps1"]));
 check("the launcher starts the tray hidden (window style 0, -WindowStyle Hidden)", /sh\.Run cmd, 0, False/.test(text["install.ps1"]) && /-WindowStyle Hidden/.test(text["install.ps1"]));
-check("the log-on task (only with -AtLogOn) is hidden and limited", /-Hidden/.test(text["install.ps1"]) && /-RunLevel Limited/.test(text["install.ps1"]) && /-not \$AtLogOn/.test(text["install.ps1"]));
+check("the log-on task (only with -AtLogOn) is hidden and limited", /-Hidden/.test(text["install.ps1"]) && /-RunLevel Limited/.test(text["install.ps1"]) && /if \(\$NoTask -or -not \$wantLogOn\)/.test(text["install.ps1"]));
 check("the link is registered for this user only (HKCU)", /'HKCU:\\Software\\Classes'/.test(text["install.ps1"]));
 
 if (process.platform !== "win32") {
@@ -89,7 +89,8 @@ const listed = (out, word) => out.split(/\r?\n/).filter((l) => l.startsWith(`${w
 try {
   const root = join(tmp, "PolioHelper");
   const state = join(tmp, "state");
-  const common = ["-Root", root, "-Pleo", join(tmp, "Pleo"), "-ClassesKey", classes, "-TaskName", `PolioHelperTest-${process.pid}`, "-StartupDir", join(tmp, "Startup"), "-StateDir", state];
+  const common = ["-Root", root, "-Pleo", join(tmp, "Pleo"), "-ClassesKey", classes, "-TaskName", `PolioHelperTest-${process.pid}`, "-StartupDir", join(tmp, "Startup"), "-StateDir", state,
+    "-AppsKey", `${testKey}\\Uninstall`, "-StartMenuDir", join(tmp, "StartMenu"), "-DesktopDir", join(tmp, "Desktop"), "-OldRoot", join(tmp, "no-old-install")];
 
   // every script parses, and the tray's C# compiles
   for (const n of scripts) {
@@ -106,10 +107,10 @@ try {
   const dry = ps("install.ps1", [...common, "-DryRun"]);
   const steps = dry.stdout.split(/\r?\n/).filter((l) => l.startsWith("STEP ")).map((l) => l.split(" ")[1]);
   check("dry run: it succeeds", dry.status === 0, dry.stderr.trim().split("\n")[0]);
-  check("dry run: the steps, in order", steps.join(",") === "check-node,check-git,check-claude,folder,fetch,deps,config,launcher,link,logon,start", steps.join(","));
+  check("dry run: the steps, in order", steps.join(",") === "check-node,check-git,check-claude,stop,folder,fetch,deps,config,version,launcher,programs,link,apps,startmenu,logon,start", steps.join(","));
   const addsDry = listed(dry.stdout, "ADD");
-  check("dry run: it says what it would add (folder, link, state; no log-on task by default)",
-    JSON.stringify(addsDry.map((a) => a.split(" ")[0])) === JSON.stringify(["folder", "registry", "state"]), addsDry.join(" | "));
+  check("dry run: it says what it would add (Installed apps, folder, link, Start menu, state; no log-on task by default)",
+    JSON.stringify(addsDry.map((a) => a.split(" ")[0])) === JSON.stringify(["apps", "folder", "registry", "startmenu", "state"]), addsDry.join(" | "));
   const dryLogon = ps("install.ps1", [...common, "-DryRun", "-AtLogOn"]);
   check("dry run with -AtLogOn: it would add the log-on task too", listed(dryLogon.stdout, "ADD").some((a) => a.startsWith("task ")), listed(dryLogon.stdout, "ADD").join(" | "));
   check("dry run: nothing changed (no folder, no link)", !existsSync(root) && !regHas(classes));
@@ -167,7 +168,7 @@ try {
   // uninstall
   mkdirSync(join(state, "gates"), { recursive: true });
   const addsReal = JSON.parse(readFileSync(join(root, "installed.json"), "utf8")).added.map((a) => `${a.kind} ${a.target}`).sort();
-  const un = ps("uninstall.ps1", [...common, "-NoQuit"]);
+  const un = ps("uninstall.ps1", [...common, "-NoQuit", "-RemoveSettings"]);
   check("uninstall: it succeeds", un.status === 0, (un.stderr || un.stdout).trim().split("\n").slice(-2).join(" "));
   const removed = listed(un.stdout, "REMOVE");
   check("uninstall removes every thing installed.json lists", addsReal.every((a) => removed.includes(a)), `added ${addsReal.join(" | ")}; removed ${removed.join(" | ")}`);

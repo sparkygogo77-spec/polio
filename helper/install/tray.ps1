@@ -15,20 +15,23 @@
 # Only one tray runs at a time. A second start (another link click) just opens
 # the dock if -Open was asked, and leaves.
 # uninstall.ps1 asks it to quit through the named event Local\PolioHelperQuit.
+# Each install has its own lock and quit signal (helper.json's instance; empty
+# for the real one), so a test install never stops the real tray.
 param(
-  [string]$Root = (Join-Path $env:USERPROFILE 'PolioHelper'),
+  [string]$Root = (Join-Path $env:LOCALAPPDATA 'Programs\Polio Helper'),
   [switch]$Open
 )
 $ErrorActionPreference = 'Stop'
 
-$created = $false
-$mutex = New-Object System.Threading.Mutex($true, 'Local\PolioHelperTray', [ref]$created)
 $config = Get-Content -Raw (Join-Path $Root 'helper.json') | ConvertFrom-Json
+$instance = if ($config.instance) { [string]$config.instance } else { '' }
+$created = $false
+$mutex = New-Object System.Threading.Mutex($true, "Local\PolioHelperTray$instance", [ref]$created)
 if (-not $created) {
   if ($Open) { Start-Process $config.dock }
   return
 }
-$quitEvent = New-Object System.Threading.EventWaitHandle($false, [System.Threading.EventResetMode]::ManualReset, 'Local\PolioHelperQuit')
+$quitEvent = New-Object System.Threading.EventWaitHandle($false, [System.Threading.EventResetMode]::ManualReset, "Local\PolioHelperQuit$instance")
 [void]$quitEvent.Reset()
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -92,7 +95,7 @@ public class PolioHelperChild {
 }
 '@
 
-$logs = Join-Path $Root 'logs'
+$logs = if ($config.logs) { [string]$config.logs } else { Join-Path $Root 'logs' }
 New-Item -ItemType Directory -Force -Path $logs | Out-Null
 $log = Join-Path $logs 'helper.log'
 $main = Join-Path $config.repo 'helper\server\main.ts'
@@ -102,6 +105,9 @@ if ($config.claude) { $helperArgs += @('--claude', (& $q $config.claude)) }
 $cap = 2000000
 if ($config.tokensPerDay -and [long]$config.tokensPerDay -ge 10000) { $cap = [long]$config.tokensPerDay }
 $helperArgs += @('--tokens-per-day', [string]$cap)
+if ($config.state) { $helperArgs += @('--state', (& $q $config.state)) }
+if ($config.port) { $helperArgs += @('--port', [string]$config.port) }
+$helperArgs += @('--install', (& $q $Root))
 $argLine = $helperArgs -join ' '
 
 $script:child = $null

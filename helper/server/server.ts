@@ -119,6 +119,8 @@ export async function startHelperServer(opts: {
   caps?: { get(): CapsView; set(c: { tokensPerDay: number }): void };
   /** The PC reader behind "Everything Claude is doing" (helper/pc/watch.ts); without it /api/pc/* says so. */
   pc?: PcReader;
+  /** Which Helper this is (helper/install/version.ts); GET /health says it, so an old one shows. */
+  installed?: { version: string | null; commit: string | null };
 }): Promise<HelperServer> {
   const builder = opts.builderOrigin ?? BUILDER_ORIGIN;
   let port = opts.port ?? HELPER_PORT;
@@ -204,7 +206,7 @@ export async function startHelperServer(opts: {
           : answerLanes(opts.lanes.file, b);
         return send(res, r.ok ? 200 : r.status, r, cors);
       }
-      if (path === "/health" && method === "GET") return send(res, 200, { helper: true, paired: opts.pairing.paired }, cors);
+      if (path === "/health" && method === "GET") return send(res, 200, { helper: true, paired: opts.pairing.paired, version: opts.installed?.version ?? null, commit: opts.installed?.commit ?? null }, cors);
       if (path === "/lanes" && method === "GET") return send(res, 200, opts.lanes ? readLanes(opts.lanes) : { feed: null, beats: [], now: Date.now() }, cors);
       /* 🌱 GROW: the coordinator's grouping of J's Mark up sends, read-only. */
       if (path === "/lanes/marks" && method === "GET") {

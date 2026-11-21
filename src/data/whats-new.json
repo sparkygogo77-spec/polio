@@ -294,6 +294,18 @@
       "removed": [
         { "words": "Previous and Next stepping rounds in the order they were written" }
       ]
+    },
+    {
+      "merge": 134,
+      "commit": "lane",
+      "at": "2026-11-20T10:00:00-08:00",
+      "added": [
+        { "words": "📦 Polio Helper installs like a normal Windows program: one setup file, one folder, an entry in Settings > Apps, Start menu items (Helper, Update, Uninstall), any user name", "where": "[data-agents-install-line]" },
+        { "words": "The Helper says its version and commit, so an old one shows", "where": "[data-agents-install-line]" }
+      ],
+      "removed": [
+        { "words": "The Helper spread over two folders in your user folder (it moves into one, keeping your pairing)" }
+      ]
     }
   ]
 }
