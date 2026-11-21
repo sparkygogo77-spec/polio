@@ -58,6 +58,7 @@ import type { Reading } from "../livecheck/compare.ts";
 import { BASE } from "../merge/github.ts";
 import { mergeStep, type MergeJob, type MergeStep } from "../merge/route.ts";
 import { readGithubToken } from "../merge/token.ts";
+import { findInstall, selfRemover } from "../remove/self-remove.ts";
 import { Pairing } from "./pairing.ts";
 import { readInstalled } from "../install/version.ts";
 import { startHelperServer, HELPER_PORT, type RunnerLike } from "./server.ts";
@@ -355,8 +356,11 @@ if (import.meta.main) {
   // The PC reader starts on the dock's first look at the tab, not before (one hidden PowerShell while it is open).
   let watch: Awaited<ReturnType<typeof import("../pc/watch.ts")["pcWatch"]>> | null = null;
   const pcWatchNow = async () => (watch ??= (await import("../pc/watch.ts")).pcWatch({ labelsDir: join(agentsDir, "running") }));
+  // Only a helper that setup installed can remove itself: the folder's own installed.json has to name it.
+  const install = findInstall([values.install, dirname(repo)]);
   const helper = await startHelperServer({
     runner, pairing, tickets, port, installed, siteLog: new BridgeLog(stateDir),
+    remove: install ? selfRemover({ root: install.root, program: install.name, script: fileURLToPath(new URL("../install/uninstall.ps1", import.meta.url)) }) : undefined,
     lanes: { file: join(handoversDir, "lanes.json"), beats: join(agentsDir, "lanes") },
     caps: {
       get: () => ({ tokensPerDay: spend.opts.caps?.tokensPerDay ?? null, tokensPerRequest: spend.opts.caps?.tokensPerRequest ?? null, today: spend.today() }),

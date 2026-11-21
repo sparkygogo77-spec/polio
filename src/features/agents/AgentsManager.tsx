@@ -46,7 +46,7 @@ import { managerShown, readLanes, setPrivate, useLive, usePrivate } from "./feed
 import { badgeOf, scrub } from "./privacy";
 import { closeDock, closeManager, useAgents } from "./store";
 import {
-  HELPER_COLOUR, STATE_COLOUR, STATE_WORD, ageOf, carriedWords, chatLink, chatsAbout, helperWords, pictureKind, pictureUrl, veilFeed, whenOf,
+  HELPER_COLOUR, STATE_COLOUR, STATE_WORD, ageOf, carriedWords, chatLink, chatsAbout, helperWords, pictureKind, pictureUrl, productNow, productsBefore, veilFeed, whenOf,
   type ChatState, type Decision, type LaneChat, type LaneCoordinator, type LanesFeed, type MergeLine,
 } from "./lanes";
 import {
@@ -442,7 +442,18 @@ function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pi
         onMouseEnter={() => peekAt(true)} onMouseLeave={() => peekAt(false)} onFocus={() => peekAt(true)} onBlur={() => peekAt(false)}
         className="flex cursor-pointer items-stretch gap-x-2">
         <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1" style={{ minHeight: 20 }}>
-          <b data-manager-name="" className="min-w-0" style={{ fontSize: 14, color: "#fff", overflowWrap: "anywhere" }}><NameLabel x={chat} size={14} href={link} /></b>
+          <b data-manager-name="" data-manager-product={productNow(chat).code ?? ""} className="min-w-0" style={{ fontSize: 14, color: "#fff", overflowWrap: "anywhere" }}><NameLabel x={productNow(chat, priv)} size={14} href={link} />
+            {/* 🧾 PRODUCTS (J, 20 Nov): what the chat made before, oldest first, small icons right after its name (on its line); the name on hover. */}
+            {productsBefore(chat).map((p, k) => {
+              const said = priv ? `${p.emoji} ${p.code.toUpperCase()}`.trim() : [`${p.emoji} ${p.code}`.trim(), p.title].filter(Boolean).join(" · ");
+              return (
+                <span key={`${p.code}:${k}`} data-manager-product-old={p.code} tabIndex={0} title={`Made before: ${said}`} aria-label={`Made before: ${said}`}
+                  className="inline-flex items-center align-middle" style={{ cursor: "help", opacity: 0.8, marginLeft: 4, fontWeight: 400 }}>
+                  <Emoji e={p.emoji || "💬"} size={11} />
+                </span>
+              );
+            })}
+          </b>
           {/* 💠 POLISH2 (marks 1, 2, 4, 6, 12): no state dot (the pane's colour says it), no area tag, no turns count. The
               long bar says what the chat uses on the PC, and the dot inside it whether the chat is using usage now. */}
           <PcBar chat={chat} cost={cost} heaviest={heaviest} pcKnown={pcKnown} priv={priv} look={barLook} last={cutAt(scrub(priv, chat.history[chat.history.length - 1]?.text || chat.last || ""), 60).words} onOver={(on) => setShares(on ? "all" : null)} />

@@ -379,7 +379,35 @@
     {
       "merge": 140,
       "commit": "lane",
-      "at": "2026-11-20T22:50:00-08:00",
+      "at": "2026-11-20T23:00:00-08:00",
+      "added": [
+        {
+          "words": "A chat pane shows what the chat works on now; what it made before shows as small icons to the right of the name, named on hover",
+          "where": "[data-manager-product-old]"
+        },
+        {
+          "words": "Its ring on the ring board is named by what it works on now",
+          "where": "[data-manager-orbs] [data-orrery-ring-name]"
+        }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 141,
+      "commit": "lane",
+      "at": "2026-11-20T23:30:00-08:00",
+      "added": [
+        { "words": "Remove Helper from this PC: a red button at the bottom of the Agents dock (the page you pair on). It works only while this browser is paired, and only after you type REMOVE" },
+        { "words": "Before anything goes, the Helper lists what it will take off the PC, read from the PC just then: its folder, shortcuts, Start menu entry, Installed apps entry, link, settings, and what is still running. Your Pleo folder and work are listed as not touched" },
+        { "words": "The removal now also finds things older installs never wrote down (desktop shortcuts, Start menu, Startup), ends what is still running out of the folder, and checks each thing is gone" },
+        { "words": "Needs the Helper updated once: run Update Polio Helper after this merge" }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 142,
+      "commit": "lane",
+      "at": "2026-11-20T23:45:00-08:00",
       "added": [
         { "words": "📎 Whatever you click or select on the board shows as its exact picture just above the coordinator's message line", "where": "[data-clip-strip]" },
         { "words": "Tick a picture and it goes with your next message to the coordinator, named; tick again takes it out", "where": "[data-clip-tick]" },

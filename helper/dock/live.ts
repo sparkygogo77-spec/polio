@@ -125,6 +125,13 @@ export function liveHelper(on: LiveEvents, { base = "", retryMs = 2000 } = {}) {
     /** The token caps: what they are, and today's count. */
     caps: () => get("/caps") as Promise<CapsReply>,
     setDailyCap: (tokensPerDay: number) => call("/caps", { by: "j", tokensPerDay }) as Promise<CapsReply>,
+    /** Remove Helper from this PC: the list with its one-time code, then the removal (helper/remove/self-remove.ts). */
+    removePlan: (everything: boolean) => call("/remove/plan", { by: "j", everything }) as Promise<RemovePlanReply>,
+    remove: (code: string, typed: string) => call("/remove", { by: "j", code, typed }) as Promise<Reply & { receipt?: string }>,
+    /** Is anything still answering at the helper's address? */
+    async there() { try { await fetch(base + "/favicon.ico", { cache: "no-store" }); return true; } catch { return false; } },
+    /** Drop this browser's pairing token and stop the stream (the helper it paired with is being removed). */
+    forgetToken() { token = null; store.set(null); stopped = true; reader?.cancel().catch(() => {}); },
     /** "Everything Claude is doing" on this PC, through the helper and the token. */
     pc: {
       now: async () => {
@@ -142,4 +149,10 @@ export function liveHelper(on: LiveEvents, { base = "", retryMs = 2000 } = {}) {
   };
 }
 
+export type RemoveThing = { kind: string; target: string };
+export type RemovePlanReply = {
+  status: number; ok?: boolean; error?: string;
+  program?: string; root?: string; removes?: RemoveThing[]; keeps?: RemoveThing[]; ends?: string[];
+  left?: { what: string; how: string }[]; everything?: boolean; word?: string; code?: string; codeMs?: number;
+};
 export type CapsReply = { status: number; ok?: boolean; error?: string; tokensPerDay?: number | null; tokensPerRequest?: number | null; today?: number };
