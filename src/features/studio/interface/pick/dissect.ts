@@ -20,7 +20,8 @@ import { put, type Picture } from "@/features/studio/pictures/pictures";
 import type { Box, FileRef, Sure } from "../board";
 import { nextTop, screenParts, SCREEN_W } from "../toBoard";
 import { useFocus } from "../focus/focus";
-import { snapshot } from "./snapshot";
+import { flowSnapshot, snapshot } from "./snapshot";
+import { openFlow } from "./reflow";
 
 /* ---- the code index ---- */
 
@@ -108,14 +109,15 @@ export interface Dissected {
   w: number;
   h: number;
   code: CodeTie;
-  sections: { name: string; box: Box; files: FileRef[]; sure: Sure }[];
+  /** `n`: which element of the flow copy it is (`data-dissect-n`), so its box can be read off the copy laid out again (📐 STRETCH). */
+  sections: { name: string; box: Box; files: FileRef[]; sure: Sure; n?: string }[];
 }
 
 const MAX_PARTS = 150;
 const SAME_HOOK = 8;
 
 /** The part and its own parts: each named, boxed inside it, tied to its code. */
-export function dissect(el: Element, idx: HookIndex): Dissected {
+export function dissect(el: Element, idx: HookIndex, els?: Element[]): Dissected {
   const r = el.getBoundingClientRect();
   const w = Math.round(r.width), h = Math.round(r.height);
   const box = (e: Element): Box => {
@@ -129,7 +131,8 @@ export function dissect(el: Element, idx: HookIndex): Dissected {
     const b = box(e);
     if (b.w < 8 || b.h < 8) return;
     const tie = codeOf(e, idx);
-    sections.push({ name: nameOf(e, idx.noise), box: b, files: tie.files, sure: tie.sure });
+    sections.push({ name: nameOf(e, idx.noise), box: b, files: tie.files, sure: tie.sure, n: String(sections.length) });
+    els?.push(e);
   };
   for (const e of el.querySelectorAll("*")) {
     if (sections.length >= MAX_PARTS) break;
@@ -153,14 +156,14 @@ export function dissect(el: Element, idx: HookIndex): Dissected {
 
 export const PENDING_KEY = "builder.dissect.pending";
 export const BUILD_KEY = "builder.dissect.build";
-type Pending = { build: string; at: number; pick: Dissected; pic: Picture | null };
+type Pending = { build: string; at: number; pick: Dissected; pic: Picture | null; flow?: Picture | null };
 
 type Part = StudioNode & { hooks?: Record<string, string> | null; source?: unknown };
 
 const where = (f: FileRef | undefined) => (f ? `${f.file}${f.line ? `:${f.line}` : ""}` : "");
 
 /** The picked part's board parts, laid under the lowest part on the open page. */
-export function pickParts(pick: Dissected, pic: Picture | null): Part[] {
+export function pickParts(pick: Dissected, pic: Picture | null, flow: Picture | null = null): Part[] {
   const s = useStudio.getState();
   const top = nextTop(s.nodes, s.activePageId);
   const wide = Math.min(pick.w, SCREEN_W);
@@ -175,6 +178,8 @@ export function pickParts(pick: Dissected, pic: Picture | null): Part[] {
   /* Where each part started, against its picture: what J moves on the board can be read back as "what moved where" (`movesText`). */
   const key = `pk${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   shot.hooks["data-pick-key"] = key;
+  /* The copy that lays itself out again: a stretch of the pick or of a part in it reads where things go off it (`reflow.ts`). */
+  if (flow) (shot as Part & { flow?: Picture }).flow = flow;
   if (pick.id) shot.hooks["data-pick-id"] = pick.id;
   for (const p of secs) {
     if (!p.hooks?.["data-code"]) p.prompt = "No known code file: nothing on it or around it carries a hook the code index knows.";
@@ -220,9 +225,9 @@ const landed = (pick: Dissected) => !!pick.id && (useStudio.getState().nodes as 
  * from the top bar's landing on a build switch or a page load), so the landing itself refuses a pick that is
  * already there.
  */
-function place(pick: Dissected, pic: Picture | null): string[] {
+function place(pick: Dissected, pic: Picture | null, flow: Picture | null = null): string[] {
   if (landed(pick)) return [];
-  const ids = useStudio.getState().placeNodes(pickParts(pick, pic));
+  const ids = useStudio.getState().placeNodes(pickParts(pick, pic, flow));
   /* 🔍 FOCUS (J, 20 Nov): a picked piece opens on its own, zoomed to fit; a second joins the wheel. The board keeps them all, at their positions. */
   if (ids[0]) useFocus.getState().picked(ids[0]);
   return ids;
@@ -249,7 +254,7 @@ export function landPending(): string[] {
   const open = activeProject();
   if (!open || open.id !== p.build || kindOf(open) !== "interface") return [];
   try { localStorage.removeItem(PENDING_KEY); } catch { /* gone */ }
-  return place(p.pick, p.pic);
+  return place(p.pick, p.pic, p.flow ?? null);
 }
 
 /**
@@ -266,21 +271,50 @@ export function takePart(el: Element): Promise<{ ids: string[]; name: string; bu
   return taking;
 }
 
+/**
+ * The pick's flow copy, kept only when it is true to the part: laid out at the part's own size, every inner
+ * part must stand where it stands live (within 2 px). A copy that is not would stretch wrongly, and a pick
+ * without one says so and scales as a picture.
+ */
+async function flowCopy(el: Element, pick: Dissected): Promise<Picture | null> {
+  const shot = await flowSnapshot(el);
+  if (!shot) return null;
+  /* The file has no size of its own (it is laid out at whatever size it is drawn): the pick's size is said here. */
+  const pic = { ...(await put(shot.blob, { alt: pick.name, name: pick.name })), w: shot.w, h: shot.h };
+  const flow = await openFlow(pic);
+  if (!flow) return null;
+  const at = flow.boxes();
+  const off = pick.sections.filter((s) => {
+    const b = s.n != null ? at.get(s.n) : null;
+    return !b || Math.abs(b.x - s.box.x) > 2.5 || Math.abs(b.y - s.box.y) > 2.5 || Math.abs(b.w - s.box.w) > 2.5 || Math.abs(b.h - s.box.h) > 2.5;
+  });
+  if (off.length) { console.info(`[stretch] "${pick.name}": the flow copy is ${off.length} of ${pick.sections.length} parts off (first: ${off[0]?.name}: live ${JSON.stringify(off[0]?.box)}, copy ${JSON.stringify(off[0]?.n != null ? at.get(off[0].n) : null)}); it scales as a picture.`); return null; }
+  return { ...pic, seeThrough: true } as Picture;
+}
+
 async function takeOnce(el: Element): Promise<{ ids: string[]; name: string; build: string; sections: number }> {
   const idx = await loadHooks();
-  const pick = dissect(el, idx);
+  const els: Element[] = [];
+  const pick = dissect(el, idx, els);
+  /* Each inner part numbered on the live page while the copies are made, so the copies carry the numbers. */
+  els.forEach((e, i) => e.setAttribute("data-dissect-n", String(i)));
   let pic: Picture | null = null;
+  let flow: Picture | null = null;
+  try {
+    flow = await flowCopy(el, pick);
+  } catch { /* no flow copy: the pick is a picture, and scales */ }
   try {
     const shot = await snapshot(el);
     /* The picture is the part itself, its own corners and glow drawn in: on the board with no frame or floor of its own (as a
        cleared picture is drawn), so the copy looks as the part does, not as a framed photo of it (🪞 TWIN). */
     pic = { ...(await put(shot.blob, { alt: pick.name, name: pick.name })), seeThrough: true };
   } catch { /* the parts still come, over an empty frame */ }
+  els.forEach((e) => e.removeAttribute("data-dissect-n"));
   const build = targetBuild();
   try { localStorage.setItem(BUILD_KEY, build); } catch { /* fine */ }
   const open = activeProject();
-  if (open?.id === build && onBuilder()) return { ids: place(pick, pic), name: pick.name, build, sections: pick.sections.length };
-  try { localStorage.setItem(PENDING_KEY, JSON.stringify({ build, at: Date.now(), pick, pic } satisfies Pending)); } catch { /* storage full: nothing waits */ }
+  if (open?.id === build && onBuilder()) return { ids: place(pick, pic, flow), name: pick.name, build, sections: pick.sections.length };
+  try { localStorage.setItem(PENDING_KEY, JSON.stringify({ build, at: Date.now(), pick, pic, flow } satisfies Pending)); } catch { /* storage full: nothing waits */ }
   if (open?.id !== build) await useBuilds.getState().open(build);
   if (!onBuilder()) { window.location.assign("/builder"); return { ids: [], name: pick.name, build, sections: pick.sections.length }; }
   return { ids: landPending(), name: pick.name, build, sections: pick.sections.length };

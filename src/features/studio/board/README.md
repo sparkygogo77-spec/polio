@@ -28,6 +28,8 @@ import cycle loads a door before the file behind it.
 | `NodeView.tsx` | One part on the board: `FillTab`, `BoardSurface`, `BoardPartCopy`, `useUnshown`, `NodeView`, `DecideBadge` |
 | `selectTools.ts` | The selection's walks on what holds what: `holdersOf` (up to the page), `oneLevelIn`, `stepOutOf`, and the click spot a slow second click goes in from |
 | `hoverOutlines.ts` | `useHoverOutlines`: the part under the pointer and its holders, outlined fainter by depth (`data-hover-depth`) |
+| `stretch.ts` | Where everything a box holds goes when the box is resized: across by the fluid rules (`../fluidSite.ts`), down by where it stood; `pulled` (Shift keeps shape, Alt from the middle); pure |
+| `stretchPlan.ts` | What a resize takes with it, decided as the hand goes down: a picked piece laid out again from its own copy (`../interface/pick/reflow.ts`), a box by the rules, a picture scaled ("picture: scales") |
 | `PickBar.tsx` | The picked part's floating toolbar: Looks, Duplicate, Step out, Delete |
 
 `DesktopCanvas` is one component, so it stays in one file: splitting its body

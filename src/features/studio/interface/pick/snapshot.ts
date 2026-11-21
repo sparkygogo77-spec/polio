@@ -52,19 +52,28 @@ const WIDTH_OF_STYLE: Record<string, string> = {
   "border-left-width": "border-left-style", "outline-width": "outline-style", "column-rule-width": "column-rule-style",
 };
 
-function styleText(cs: CSSStyleDeclaration, base: Map<string, string>): string {
+/*
+ * Properties a child takes from its parent when it sets none. A value equal to a plain element's was left out,
+ * so a child that set it BACK to plain inside a styled parent took the parent's in the copy: a 16 px emoji in a
+ * 14 px row came out 14 px (its link 25 wide for 28), a word with no shadow in a shadowed row came out shadowed
+ * (📐 STRETCH, found by laying the copy out again and reading every part's box against the live one). So one of
+ * these is also written wherever it differs from the parent's.
+ */
+const INHERITED = /^(color|font|line-height|letter-spacing|word-|text-(align|indent|transform|shadow|rendering|wrap|anchor|size-adjust|underline|emphasis)|white-space|visibility|direction|list-style|quotes|tab-size|overflow-wrap|hyphen|fill|stroke|border-collapse|border-spacing|caption-side|writing-mode|-webkit-(font|text|locale)|paint-order|dominant-baseline|orphans|widows)/;
+
+function styleText(cs: CSSStyleDeclaration, base: Map<string, string>, parent: CSSStyleDeclaration | null = null): string {
   let out = "";
   for (const p of Array.from(cs)) {
     if (p.startsWith("--") || SKIP_PROPS.test(p)) continue;
     const v = cs.getPropertyValue(p);
     const line = WIDTH_OF_STYLE[p];
-    if (base.get(p) !== v || (line && cs.getPropertyValue(line) !== "none")) out += `${p}:${v};`;
+    if (base.get(p) !== v || (line && cs.getPropertyValue(line) !== "none") || (parent && INHERITED.test(p) && parent.getPropertyValue(p) !== v)) out += `${p}:${v};`;
   }
   return out;
 }
 
 /** A ::before or ::after as a real element of the copy: the glows, rings and icon marks drawn by CSS alone. */
-function pseudoCopy(src: Element, which: "::before" | "::after"): Element | null {
+function pseudoCopy(src: Element, which: "::before" | "::after", flow = false): Element | null {
   const cs = getComputedStyle(src, which);
   const content = cs.content;
   if (!content || content === "none" || content === "normal" || cs.display === "none") return null;
@@ -73,7 +82,7 @@ function pseudoCopy(src: Element, which: "::before" | "::after"): Element | null
   const text = /^(["'])(.*)\1$/.exec(content)?.[2];
   if (text) out.textContent = text.replace(/\\([0-9a-f]{1,6})\s?/gi, (_m, h: string) => String.fromCodePoint(parseInt(h, 16)));
   /* Against a plain span, and inline unless the page made it something else. */
-  out.setAttribute("style", styleText(cs, defaultsFor("span")) + (cs.display === "inline" ? "" : `display:${cs.display};`));
+  out.setAttribute("style", styleText(cs, defaultsFor("span"), getComputedStyle(src)) + (cs.display === "inline" ? "" : `display:${cs.display};`) + (flow ? pseudoFlow(cs) : ""));
   return out;
 }
 
@@ -93,7 +102,7 @@ function asData(el: Element): string | null {
 }
 
 /** The copy: same tree, every element's worked-out style written on it. */
-function copyOf(src: Element, families: Set<string>): Node | null {
+function copyOf(src: Element, families: Set<string>, flow = false, parent: CSSStyleDeclaration | null = null): Node | null {
   if (SKIP_TAGS.has(src.tagName) || src.hasAttribute("data-dissect-ui")) return null;
   const cs = getComputedStyle(src);
   if (cs.display === "none") return null;
@@ -106,22 +115,76 @@ function copyOf(src: Element, families: Set<string>): Node | null {
     else if (src instanceof HTMLImageElement && src.currentSrc) out.setAttribute("src", src.currentSrc);
   } else {
     out = src.cloneNode(false) as Element;
-    for (const a of [...out.attributes]) if (/^on/i.test(a.name)) out.removeAttribute(a.name);
+    /* No link either: a copy's `<a href>` is drawn as a link (underlined) where the page's own styles said not to. */
+    for (const a of [...out.attributes]) if (/^on/i.test(a.name) || a.name === "href") out.removeAttribute(a.name);
     if (src instanceof HTMLInputElement || src instanceof HTMLTextAreaElement) out.setAttribute("value", src.value);
     if (src instanceof HTMLTextAreaElement) out.textContent = src.value;
-    const before = src instanceof SVGElement ? null : pseudoCopy(src, "::before");
+    const before = src instanceof SVGElement ? null : pseudoCopy(src, "::before", flow);
     if (before) out.appendChild(before);
     for (const child of src.childNodes) {
       if (child.nodeType === Node.TEXT_NODE) out.appendChild(child.cloneNode(false));
       else if (child.nodeType === Node.ELEMENT_NODE) {
-        const c = copyOf(child as Element, families);
+        const c = copyOf(child as Element, families, flow, cs);
         if (c) out.appendChild(c);
       }
     }
-    const after = src instanceof SVGElement ? null : pseudoCopy(src, "::after");
+    const after = src instanceof SVGElement ? null : pseudoCopy(src, "::after", flow);
     if (after) out.appendChild(after);
   }
-  out.setAttribute("style", styleText(cs, defaultsFor(src.tagName.toLowerCase())));
+  /* A canvas, a video or a frame is carried as a picture, whose own size is not theirs: its measured size stays. */
+  const sized = src instanceof HTMLCanvasElement || src instanceof HTMLVideoElement || src instanceof HTMLIFrameElement;
+  out.setAttribute("style", styleText(cs, defaultsFor(src.tagName.toLowerCase()), parent) + (flow && !sized ? flowText(src) : ""));
+  return out;
+}
+
+/*
+ * THE COPY THAT LAYS ITSELF OUT AGAIN (📐 STRETCH, J 20 Nov 2026: "resize like it was an actual programmed
+ * feature"). The picture's copy carries every size as the browser measured it (`width: 368px` on every
+ * element), so it is rigid: right at its own size and at no other. The flow copy carries the sizes as the
+ * code wrote them: `auto`, a percentage, `flex: 1`, the grid's own tracks, the margins that centre. Those are
+ * the computed values (`computedStyleMap`), where `getComputedStyle` answers the used ones. Laid in a box of
+ * another size, it lays out as the real part would: rows widen, words wrap, an icon keeps its size.
+ */
+const FLOW_PROPS = [
+  "width", "height", "min-width", "min-height", "max-width", "max-height",
+  "inline-size", "block-size", "min-inline-size", "min-block-size", "max-inline-size", "max-block-size",
+  "top", "right", "bottom", "left", "inset-block-start", "inset-block-end", "inset-inline-start", "inset-inline-end",
+  "margin-top", "margin-right", "margin-bottom", "margin-left", "margin-block-start", "margin-block-end", "margin-inline-start", "margin-inline-end",
+  "flex-basis", "grid-template-columns", "grid-template-rows", "grid-auto-columns", "grid-auto-rows",
+  "transform", "translate", "transform-origin", "perspective-origin",
+];
+type StyleMap = { get(p: string): { toString(): string } | undefined | null };
+const mapOf = (el: Element): StyleMap | null => {
+  try { return (el as Element & { computedStyleMap?: () => StyleMap }).computedStyleMap?.() ?? null; } catch { return null; }
+};
+/** Whether this browser can read sizes as the code wrote them. */
+export const canFlow = () => typeof Element !== "undefined" && "computedStyleMap" in Element.prototype;
+
+/** The layout properties as the code wrote them, set after the measured ones so they win. */
+function flowText(src: Element): string {
+  const m = mapOf(src);
+  if (!m) return "";
+  let out = "";
+  for (const p of FLOW_PROPS) {
+    let v: string | undefined;
+    try { v = m.get(p)?.toString(); } catch { v = undefined; }
+    if (v) out += `${p}:${v};`;
+  }
+  return out;
+}
+
+/**
+ * A ::before or ::after has no computed values to read, only measured ones. One drawn over its whole element
+ * (a glow, a ring, a texture: the same distance in from both sides) is tied to both sides and grows with it;
+ * one nearer the right or the foot is tied there; anything else keeps its size at the left and top.
+ */
+function pseudoFlow(cs: CSSStyleDeclaration): string {
+  if (cs.position !== "absolute") return "";
+  const n = (p: string) => parseFloat(cs.getPropertyValue(p));
+  const l = n("left"), r = n("right"), t = n("top"), b = n("bottom");
+  let out = "";
+  if ([l, r].every(Number.isFinite)) out += Math.abs(l - r) <= 1 ? "width:auto;inline-size:auto;" : r < l ? "left:auto;inset-inline-start:auto;" : "right:auto;inset-inline-end:auto;";
+  if ([t, b].every(Number.isFinite)) out += Math.abs(t - b) <= 1 ? "height:auto;block-size:auto;" : b < t ? "top:auto;inset-block-start:auto;" : "bottom:auto;inset-block-end:auto;";
   return out;
 }
 
@@ -236,4 +299,36 @@ export async function snapshot(el: Element): Promise<Snapshot> {
     }
   } catch { /* the browser would not draw it: the SVG is the picture */ }
   return { blob: svgBlob, w, h };
+}
+
+/** The mark on the flow copy's outer box, and on the part itself inside it. */
+export const FLOW_STAGE = "data-flow-stage";
+export const FLOW_ROOT = "data-flow-root";
+
+/** The flow copy as a picture file: an SVG with no view box and no size of its own, so drawn at any size it is laid out at that size (`data-w`, `data-h`: the size it was last kept at). */
+export function flowSvg(stageXhtml: string, w: number, h: number): Blob {
+  return new Blob([`<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" data-w="${w}" data-h="${h}"><foreignObject x="0" y="0" width="100%" height="100%">${stageXhtml}</foreignObject></svg>`], { type: "image/svg+xml" });
+}
+
+/**
+ * `el` as a copy that lays itself out again at any size (see `flowText`), or null where the browser cannot
+ * read sizes as written. The part fills the picture; how tall and wide the code made it is kept on it
+ * (`data-flow-w`, `data-flow-h`), so a part as tall as its contents can be asked how tall they are now.
+ */
+export async function flowSnapshot(el: Element): Promise<Snapshot | null> {
+  if (!canFlow()) return null;
+  const r = el.getBoundingClientRect();
+  const w = Math.max(1, Math.round(r.width)), h = Math.max(1, Math.round(r.height));
+  const families = new Set<string>();
+  const copy = copyOf(el, families, true) as HTMLElement | null;
+  if (!copy) return null;
+  const m = mapOf(el);
+  copy.setAttribute(FLOW_ROOT, "");
+  copy.setAttribute("data-flow-w", m?.get("width")?.toString() ?? "auto");
+  copy.setAttribute("data-flow-h", m?.get("height")?.toString() ?? "auto");
+  for (const [p, v] of [["margin", "0"], ["position", "relative"], ["inset", "auto"], ["transform", "none"], ["translate", "none"], ["width", "100%"], ["height", "100%"], ["inline-size", "100%"], ["block-size", "100%"], ["min-width", "0"], ["max-width", "none"], ["min-height", "0"], ["max-height", "none"], ["box-sizing", "border-box"], ["flex", "none"]] as const) copy.style.setProperty(p, v);
+  const fonts = await fontCss(families);
+  const xhtml = await inlineUrls(new XMLSerializer().serializeToString(copy));
+  const stage = `<div xmlns="http://www.w3.org/1999/xhtml" ${FLOW_STAGE}="" style="width:100%;height:100%;overflow:hidden;background:${behind(el)}">${fonts ? `<style>${fonts}</style>` : ""}${xhtml}</div>`;
+  return { blob: flowSvg(stage, w, h), w, h };
 }

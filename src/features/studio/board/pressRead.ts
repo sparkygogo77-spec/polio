@@ -15,6 +15,7 @@ import { groupBounds, type StudioNode } from "./store";
 import type { StudioState } from "./store/state";
 import { DOUBLE_MS, DOUBLE_SLOP, HANDS_ON, placedOnBoard, shownOnBoard, type Drag, type Handle } from "./helpers";
 import { picksAfter, type PartFacts, type PressFacts, type Tool } from "./press";
+import { stretchPlan } from "./stretchPlan";
 
 type Point = { x: number; y: number };
 /** The press before this one, for telling a second press from a first. */
@@ -193,7 +194,10 @@ export function resizeDrag(st: StudioState, n: StudioNode, handle: Handle, p: Po
   const layers = [...new Set([...own, ...frameRiders(st.nodes, [n.id, ...own]), ...appAreaRiders(st.nodes, n.id)])];
   const origin: NonNullable<Drag["origin"]> = { [n.id]: { x: n.x, y: n.y, w: n.w, h: n.h } };
   for (const m of st.nodes) if (layers.includes(m.id) && !m.locked) origin[m.id] = { x: m.x, y: m.y, w: m.w, h: m.h };
-  return { kind: "resize", startX: p.x, startY: p.y, nodeId: n.id, handle, origin, riders: layers, frames: stateFrames(st.nodes) };
+  /* And everything else it holds goes where its layout puts it (📐 STRETCH, `stretchPlan.ts`). */
+  const stretch = stretchPlan(st, n, layers);
+  if (stretch) for (const [id, b] of Object.entries(stretch.origin)) origin[id] ??= b;
+  return { kind: "resize", startX: p.x, startY: p.y, nodeId: n.id, handle, origin, riders: layers, frames: stateFrames(st.nodes), stretch };
 }
 
 /**

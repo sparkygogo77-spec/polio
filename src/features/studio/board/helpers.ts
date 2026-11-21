@@ -8,6 +8,7 @@ import { roomForWords } from "../roomForWords";
 import { type StudioNode } from "./store";
 import { parseShadows } from "../look/styleKits";
 import { type Box as HeldBox,type Held } from "../groupScale";
+import type { StretchPlan } from "./stretchPlan";
 
 
 
@@ -326,6 +327,8 @@ export interface Drag {
   riders?: string[];
   /** The state frames as they were when the hand went down, read once rather than on every move (`stateFrames.ts`). */
   frames?: FramesRead;
+  /** A resize that takes what the part holds with it (`stretchPlan.ts`). */
+  stretch?: StretchPlan | null;
   /** A locked group being resized: its id, its box and its members as they were when the hand went down. */
   groupId?: string;
   box?: HeldBox;

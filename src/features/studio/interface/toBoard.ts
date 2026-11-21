@@ -54,7 +54,7 @@ export function codeNote(files: FileRef[], sure: Sure): string {
  * sections over it (after it, so on top of it and pressed first).
  */
 export function screenParts(
-  s: { name: string; w: number; h: number; mapId?: string; sections: { name: string; box: { x: number; y: number; w: number; h: number }; files: FileRef[]; sure: Sure }[] },
+  s: { name: string; w: number; h: number; mapId?: string; sections: { name: string; box: { x: number; y: number; w: number; h: number }; files: FileRef[]; sure: Sure; n?: string }[] },
   pic: Picture | null,
   top: number,
   pageId = PAGE_ID,
@@ -75,7 +75,7 @@ export function screenParts(
     const p = bare(partId("isec"), "box", sec.name, { x: Math.floor(b.x * k), y: top + Math.floor(b.y * k), w: Math.floor(b.w * k), h: Math.floor(b.h * k) }, pageId);
     p.prompt = codeNote(sec.files, sec.sure);
     const first = sec.files[0];
-    p.hooks = { "data-iface-section": sec.name, "data-sure": sec.sure, ...(first ? { "data-code": `${first.file}${first.line ? `:${first.line}` : ""}` } : {}) };
+    p.hooks = { "data-iface-section": sec.name, "data-sure": sec.sure, ...(sec.n != null ? { "data-flow-n": sec.n } : {}), ...(first ? { "data-code": `${first.file}${first.line ? `:${first.line}` : ""}` } : {}) };
     if (first) p.source = { file: first.file, ...(first.line ? { line: first.line } : {}), hook: null, was: { box: {}, words: {} } } as unknown as Part["source"];
     parts.push(p);
   }
