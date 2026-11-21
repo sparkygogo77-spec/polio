@@ -36,6 +36,7 @@ import { put as putPicture } from "../pictures";
 import { isBoundary,spaceAtLine } from "../space";
 import { BASE_ZOOM,BACKGROUND_ID,FIT_MIN,holdSaves,useSteady } from "./store";
 import { interfaceOpen, useInterfaceOpen } from "../interface/onBoard";
+import { aimFocus, focusTopAt, useFocus, useFocusView, viewOf } from "../interface/focus/focus";
 import { rightMost, useRoomDown } from "./boardFit";
 import { useDrawKit } from "../DrawKits";
 import { insideOutline,lineFromStroke,nearlyClosed,PATH_WORDS,PATH_WORDS_SAMPLE,shapeFromLine,toBox,wornFor,type Worn } from "../wornModel";
@@ -123,7 +124,12 @@ export function DesktopCanvas() {
    */
   /* Back to top is the exception: a button J puts where it goes, so it is drawn and dragged like a part (`onScreenButton`). */
   const siteWide = React.useMemo(() => pageAll.filter((n) => isBehaviour(n.featureId) && !onScreenButton(n)), [pageAll]);
-  const nodes = React.useMemo(() => (siteWide.length ? pageAll.filter((n) => !siteWide.includes(n)) : pageAll), [pageAll, siteWide]);
+  /* 🔍 FOCUS (J, 20 Nov 2026): one Interface piece on its own. Every other part is left out here, once, so nothing below (the drawing, a press, a snap, the lasso) sees them; the document is untouched (`interface/focus/focus.ts`). */
+  const focus = useFocusView(pageAll, useInterfaceOpen());
+  const nodes = React.useMemo(() => {
+    const on = siteWide.length ? pageAll.filter((n) => !siteWide.includes(n)) : pageAll;
+    return focus ? on.filter((n) => focus.ids.has(n.id)) : on;
+  }, [pageAll, siteWide, focus]);
   /* The parts as they were when the hand went down, while one is under it (`store/hold.ts`): what is worked out from the whole page and does not change because a part is being carried — its features, its names, which parts ask a question, where a row's words start — is worked out once for the drag, not on every move (J, 2026-10-06, "dragging elements around is still laggy"). */
   const steadyNodes = useSteady(nodes);
   /* What moves on its own (a spin, a float, the dust) plays on the board too, softly, on the drawn layer inside each part: the part's box stays put and editable (`live/runWorks.ts`, board). Again only when what they are told changes. */
@@ -429,8 +435,10 @@ export function DesktopCanvas() {
     }
     return Math.round(top);
   });
-  const above = Math.round(Math.max(frameTopReach({ shapes, spaces }), -siteTop) * zoom);
-  const boardH = Math.round(pageH * zoom) + TOP_GUTTER + above;
+  /* 🔍 FOCUS: the piece stands in the middle of the pane, so the board is the pane's own height and what is "above" is whatever puts the piece's top there (it may be less than nothing). */
+  const focusTop = focus && roomDown ? focusTopAt(focus.box, roomDown, zoom) : null;
+  const above = focus && focusTop !== null ? Math.round(focusTop - focus.box.y * zoom) - TOP_GUTTER : Math.round(Math.max(frameTopReach({ shapes, spaces }), -siteTop) * zoom);
+  const boardH = focus && roomDown ? roomDown : Math.round(pageH * zoom) + TOP_GUTTER + above;
 
   /*
    * Growing the surface upward must not move what you are looking at.
@@ -614,6 +622,10 @@ export function DesktopCanvas() {
   const fitTo = React.useCallback((pane: Element) => {
     const vw = pane.clientWidth;
     if (!vw) return;
+    /* 🔍 FOCUS: while one piece is alone in frame the fit is to that piece, not to the page's frame. */
+    const st = useStudio.getState();
+    const alone = interfaceOpen() ? viewOf(st.nodes.filter((n) => n.pageId === st.activePageId), useFocus.getState()) : null;
+    if (alone) { aimFocus(pane, alone.box); fittedFor.current = fitKey(pane); return; }
     const z = fitZoom(vw);
     /* Centred on the frame as *drawn*, which is `z` times the base and not
        `z`. Centring on the nominal size put a 1.21× frame in a 1× gap and
@@ -735,6 +747,16 @@ export function DesktopCanvas() {
    * and in a layout effect so the new page is never painted at the old
    * offset first.
    */
+  /* 🔍 FOCUS: a piece coming into frame (Focus turned on, the wheel turned) is fitted then; not while it is edited, so a part dragged out does not move the camera. */
+  const focusRoot = focus?.root ?? null;
+  React.useLayoutEffect(() => {
+    const pane = ref.current?.closest("[data-studio-pane]");
+    if (!focusRoot || !(pane instanceof HTMLElement)) return;
+    const st = useStudio.getState();
+    const v = viewOf(st.nodes.filter((n) => n.pageId === st.activePageId), useFocus.getState());
+    if (v) { aimFocus(pane, v.box); pane.scrollTop = 0; pane.scrollLeft = 0; }
+  }, [focusRoot, roomDown]);
+
   const pageId = page?.id ?? null;
   const cameFrom = React.useRef(pageId);
   React.useLayoutEffect(() => {
@@ -1826,7 +1848,9 @@ export function DesktopCanvas() {
       /* A drag in hand: the hover outlines stand down (globals.css `[data-hover-depth]`). */
       data-board-drag={drag && drag.kind !== "pan" ? drag.kind : undefined}
       /* 📐 FIT: on an Interface, as wide as its right-most screen so the pane scrolls across to it (`boardFit.ts`). */
-      style={{ cursor, height: boardH, minWidth: iface ? Math.ceil(pan.x + rightMost(nodes, frameWidth) * zoom + FRAME_GUTTER / 2) : undefined }}
+      data-board-focus={focus ? focus.root : undefined}
+      data-focus-slide={focus?.slide ? `${focus.slide.way}${focus.slide.dir > 0 ? "-next" : "-prev"}` : undefined}
+      style={{ cursor, height: boardH, minWidth: iface && !focus ? Math.ceil(pan.x + rightMost(nodes, frameWidth) * zoom + FRAME_GUTTER / 2) : undefined, overflow: focus ? "hidden" : undefined }}
       onDragOver={(e) => e.preventDefault()}
       onDrop={onDrop}
       onPointerDown={onPointerDown}

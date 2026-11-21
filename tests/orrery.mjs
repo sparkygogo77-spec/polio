@@ -5,7 +5,7 @@
  * suns axis"). The ring board at the top left of the coordinator panel:
  *
  *   1. the sun is the coordinator: one sun, in its seat colour, named C15 under it;
- *   2. one ring per chat still working for it (a finished chat and a hidden one have none), each named by its code word;
+ *   2. one ring per chat not hidden or archived (🟢 ORBS, 20 Nov: a finished one too, green), each named by its code word;
  *   3. each chat's work rides its ring as planets: its task, its questions, rounds, checks and the merges that name it;
  *      a finished piece is "done" (glows), one waiting on J is "wait" (pulses);
  *   4. a press on a ring pins that chat's pane, as a press on its orb did;
@@ -50,7 +50,7 @@ try {
   const feed = L.readFeed(FEED);
   const c = feed.coordinators[0];
   const ring = L.workingChats?.(c).map((x) => x.id) ?? [];
-  check("pure: the working chats are the rings (not done, not hidden, not the coordinator)", [...ring].sort().join() === [A.id, B.id, C.id, C15.id].sort().join() || [...ring].sort().join() === [A.id, B.id, C.id].sort().join(), ring.join());
+  check("pure: the rings are every chat not hidden (a finished one too)", [...ring].sort().join() === [A.id, B.id, C.id, DONE.id, C15.id].sort().join() || [...ring].sort().join() === [A.id, B.id, C.id, DONE.id].sort().join(), ring.join());
   const w = L.workOf?.(feed, c.chats.find((x) => x.id === A.id)) ?? [];
   check("pure: the orrery lane's work is its task, its question, its round and its live merge", w.map((p) => `${p.kind}:${p.state}`).join() === "task:open,question:wait,round:wait,merge:done", w.map((p) => `${p.kind}:${p.state}`).join());
 } catch (e) { check("pure: lanes.ts loads", false, String(e?.message ?? e).split("\n")[0]); }
@@ -97,7 +97,7 @@ try {
 
   /* 2: the rings */
   const rings = await page.$$eval("[data-manager-orbs] [data-orrery-ring]", (els) => els.map((e) => ({ id: e.getAttribute("data-orrery-ring"), planets: Number(e.getAttribute("data-planets")) })));
-  check("2: a ring per working chat (a finished and a hidden one have none)", rings.map((r) => r.id).sort().join() === [A.id, B.id, C.id].sort().join(), rings.map((r) => r.id).join());
+  check("2: a ring per chat not hidden (a finished one too; the hidden one has none)", rings.map((r) => r.id).sort().join() === [A.id, B.id, C.id, DONE.id].sort().join(), rings.map((r) => r.id).join());
   const names = await page.$$eval("[data-manager-orbs] [data-orrery-ring-name]", (els) => els.map((e) => e.textContent ?? ""));
   check("2: each ring is named by its emoji and code word", ["ORRERY", "SUNMERGE", "QUIET"].every((c) => names.some((n) => n.includes(c))), names.join(" | "));
 

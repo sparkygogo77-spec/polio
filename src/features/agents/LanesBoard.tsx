@@ -36,7 +36,7 @@ import {
   ANSWER_S, NOVA_S, STATE_COLOUR, STATE_RGB, STATE_WORD, TUMBLE_S, VIEW, ageOf, archiveOf, axisOf, byLatest, camera, chatLink, chatsAbout, doneOf, doneShare, driftOut, driftShare, fanAngle,
   hashOf, isArchived, lapAngle, lapPos, leftovers, markOf, mixRgb, moonAt, novaAt, nucleusAt, orbTarget, orderChats, project, purpleOf, questionsOf, radiusOf, restWobble, retiredOf, rgbText,
   ringLine, ringPoint, ringSegments, ringState, ringTarget, searchArchive, startTilt, stepBody, thinkingShare, tumbleAt, tumbleSpeed, veilFeed, whenOf,
-  MAX_PLANETS, orbitOf, planetAngle, sunsAt, workOf, workingChats, wrapTurn, type WorkPiece,
+  MAX_PLANETS, orbitOf, planetAngle, productNow, sunsAt, workOf, workingChats, wrapTurn, type WorkPiece,
   type Body, type Decision, type LaneChat, type LaneCoordinator, type LanesFeed, type Rgb, type Seen,
 } from "./lanes";
 import { areaColour, hitRadius, keepInside } from "./manager";
@@ -1157,7 +1157,8 @@ function Orrery({ beside }: { beside: BesideColumns }) {
       /* Its name where the ring reaches furthest up and right, each ring at its own angle (10° to 85°), so no two names stack. */
       const lean = ((10 + (75 * k) / Math.max(1, chats.length - 1)) * Math.PI) / 180;
       /* 🔭 RINGS: the code word alone, small; the emoji and full name on hover. Spots run round the ring from its own lean. */
-      const badge = x.code ?? markOf(x.name), tb = textBox(badge, LABEL.ring), gap = px(3);
+      /* 🧾 PRODUCTS: the label is what the chat works on now (its current product), its own badge when it has none. */
+      const now = productNow(x, priv), badge = now.code ?? markOf(now.name), tb = textBox(badge, LABEL.ring), gap = px(3);
       const round = Array.from({ length: 48 }, (_, q) => at(ringPoint(o.r, (q / 48) * 2 * Math.PI, o.tilt, o.axis)))
         .sort((a, b) => (b.x * Math.cos(lean) - b.y * Math.sin(lean)) - (a.x * Math.cos(lean) - a.y * Math.sin(lean)));
       asks.push({ id: x.id, ...tb, spots: round.flatMap((p) => {
@@ -1168,7 +1169,7 @@ function Orrery({ beside }: { beside: BesideColumns }) {
       drawLabel.set(x.id, (b) => (
         <text key={`ring-name:${x.id}`} data-orrery-ring-name={x.id} x={fmt(b.x + px(1))} y={fmt(b.y + LABEL.ring * 0.98)} stroke="#05030a" strokeWidth={px(2.5)} paintOrder="stroke" fill={col} opacity={on ? 1 : 0.85}
           style={{ font: `800 ${fmt(LABEL.ring)}px ${mono}`, cursor: "pointer" }} data-orrery-press={x.id} onMouseEnter={enter(x.id)} onMouseLeave={leave(x.id)}>
-          <title>{`${x.emoji ? `${x.emoji} ` : ""}${x.name}${x.note ? `: ${x.note}` : ""}`}</title>{badge}
+          <title>{`${now.emoji ? `${now.emoji} ` : ""}${now.name}${x.note ? `: ${x.note}` : ""}`}</title>{badge}
         </text>
       ));
       if (pointer === x.id) hovered = { chat: x };
