@@ -375,6 +375,22 @@
           "words": "The ring board showing an old coordinator and missing chats written as \"working\" or \"parked\""
         }
       ]
+    },
+    {
+      "merge": 140,
+      "commit": "lane",
+      "at": "2026-11-20T23:00:00-08:00",
+      "added": [
+        {
+          "words": "A chat pane shows what the chat works on now; what it made before shows as small icons to the right of the name, named on hover",
+          "where": "[data-manager-product-old]"
+        },
+        {
+          "words": "Its ring on the ring board is named by what it works on now",
+          "where": "[data-manager-orbs] [data-orrery-ring-name]"
+        }
+      ],
+      "removed": []
     }
   ]
 }

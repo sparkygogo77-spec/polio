@@ -66,7 +66,36 @@ export interface LaneChat {
   whole?: { messages: unknown; log: unknown };
   /** 📥 DOWNLOAD: the files this chat finished (`files` on its row), for the download card. */
   files?: FinishedFile[];
+  /** 🧾 PRODUCTS (J, 20 Nov): what the chat has made, oldest first; the first is what it was started for, the last what it works on now. */
+  products?: Product[];
 }
+/**
+ * 🧾 PRODUCTS (J, 20 Nov: "when one chat has multiple product names … what it creates and initially works on becomes
+ * the first product, it should represent what it is now working on but should display to the right of it previous
+ * icons"): one thing a chat made or makes, as `agents/product.mjs` writes it on the row.
+ */
+export interface Product { code: string; emoji: string; title: string; at: string }
+export function readProducts(raw: unknown): Product[] {
+  if (!Array.isArray(raw)) return [];
+  const out: Product[] = [];
+  for (const p of raw as Record<string, unknown>[]) {
+    if (!p || typeof p !== "object") continue;
+    const code = typeof p.code === "string" ? p.code.trim() : "", title = typeof p.title === "string" ? p.title.trim() : "";
+    if (!code && !title) continue;
+    out.push({ code, emoji: typeof p.emoji === "string" ? p.emoji.trim() : "", title, at: typeof p.at === "string" ? p.at : "" });
+  }
+  return out;
+}
+/** The chat as it reads now: its current product's emoji, code word and title (its own when it has none). For showing only; matching keeps the row's own. */
+export function productNow(x: LaneChat, priv = false): LaneChat {
+  const p = x.products?.[x.products.length - 1];
+  if (!p) return x;
+  const code = p.code || x.code, emoji = p.emoji || x.emoji, title = p.title || code || x.name;
+  const name = priv ? `${emoji ?? ""} ${(code ?? "").toUpperCase()}`.trim() || "a chat" : title;
+  return { ...x, code, emoji, name, realName: priv ? name : title };
+}
+/** The products before the current one, oldest first: their icons stand to the right of the chat's name. */
+export const productsBefore = (x: LaneChat): Product[] => (x.products && x.products.length > 1 ? x.products.slice(0, -1) : []);
 /**
  * 📥 DOWNLOAD (J, 21 Nov): one finished file a chat wrote on its row, `{ path, label, kind, size, version }`, path from the
  * Pleo root inside `handovers/open/`. The Helper's `filesOf` (helper/server/lanes.ts) checks the same shape and serves it.
@@ -153,7 +182,7 @@ export function readFeed(raw: unknown): LanesFeed | null {
       if (!x || !id || !read) continue;
       const history = readHistory(x.history), sentAt = typeof x.sentAt === "number" ? x.sentAt : null;
       chats.push({ id, name: words(x.name) || id, lane: words(x.lane), state: toMerge ? "done" : read, ...(toMerge ? { toMerge } : {}), sentAt, lastSeen: words(x.lastSeen), history, messages: readHistory(x.messages).slice(-5), begun: begunOf(history, sentAt, words(x.lastSeen)), helper: x.helper === true, code: words(x.code), emoji: words(x.emoji), note: words(x.note), last: words(x.last),
-        kind: words(x.kind), runBy: words(x.runBy), ...(typeof x.turns === "number" ? { turns: x.turns } : {}), model: words(x.model), effort: words(x.effort), area: words(x.area), ...(words(x.colour) ? { colour: words(x.colour) } : {}), ...numbers(x), ...(Array.isArray(x.messages) || Array.isArray(x.log) ? { whole: { messages: x.messages, log: x.log } } : {}), hidden: x.hidden === true, archived: x.archived === true, report: words(x.report), ...(readFiles(x.files).length ? { files: readFiles(x.files) } : {}), ...(x.naming && typeof x.naming === "object" ? { naming: x.naming } : {}) });
+        kind: words(x.kind), runBy: words(x.runBy), ...(typeof x.turns === "number" ? { turns: x.turns } : {}), model: words(x.model), effort: words(x.effort), area: words(x.area), ...(words(x.colour) ? { colour: words(x.colour) } : {}), ...numbers(x), ...(Array.isArray(x.messages) || Array.isArray(x.log) ? { whole: { messages: x.messages, log: x.log } } : {}), hidden: x.hidden === true, archived: x.archived === true, report: words(x.report), ...(readFiles(x.files).length ? { files: readFiles(x.files) } : {}), ...(readProducts(x.products).length ? { products: readProducts(x.products) } : {}), ...(x.naming && typeof x.naming === "object" ? { naming: x.naming } : {}) });
     }
     coordinators.push({ id: c.id, name: words(c.name) || c.id, chats, retired: c.retired === true || (chats.length > 0 && chats.every((x) => x.state === "done")), note: words(c.note) });
   }
