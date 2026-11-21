@@ -19,6 +19,7 @@ import { useStudio, type StudioNode } from "@/features/studio/board/store";
 import { put, type Picture } from "@/features/studio/pictures/pictures";
 import type { Box, FileRef, Sure } from "../board";
 import { nextTop, screenParts, SCREEN_W } from "../toBoard";
+import { useFocus } from "../focus/focus";
 import { snapshot } from "./snapshot";
 
 /* ---- the code index ---- */
@@ -221,7 +222,10 @@ const landed = (pick: Dissected) => !!pick.id && (useStudio.getState().nodes as 
  */
 function place(pick: Dissected, pic: Picture | null): string[] {
   if (landed(pick)) return [];
-  return useStudio.getState().placeNodes(pickParts(pick, pic));
+  const ids = useStudio.getState().placeNodes(pickParts(pick, pic));
+  /* 🔍 FOCUS (J, 20 Nov): a picked piece opens on its own, zoomed to fit; a second joins the wheel. The board keeps them all, at their positions. */
+  if (ids[0]) useFocus.getState().picked(ids[0]);
+  return ids;
 }
 
 const onBuilder = () => /^\/builder(\/|$)/.test(window.location.pathname);
