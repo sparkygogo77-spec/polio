@@ -23,7 +23,7 @@ export const heldBackground = () => (held?.kind === "background" ? held : null);
 export const heldNodes = () => (held?.kind === "nodes" ? held : null);
 
 /** The board actions of the studio store; spread into `useStudio` by create.ts. */
-export function boardActions(set: SetStudio, get: GetStudio, push: () => void, pushEdit: (key: string) => void): Pick<StudioState, "addShape" | "joinInk" | "splitInk" | "updateShape" | "setShapeRelation" | "removeShapes" | "draws" | "addDraw" | "removeDraw" | "bringRepo" | "learn" | "setLearn" | "standIn" | "setBringRepo" | "addSpace" | "lockSpace" | "formSpace" | "resizeSpace" | "updateSpace" | "removeSpaces" | "setPlan" | "addPage" | "removePage" | "updatePage" | "setActivePage" | "movePage" | "setSelection" | "toggleSelection" | "selectAll" | "clearSelection" | "selectBackground" | "cutBackground" | "pasteBackground" | "cutNodes" | "copyNodes" | "placeNodes" | "pasteNodes" | "cut" | "paste"> {
+export function boardActions(set: SetStudio, get: GetStudio, push: () => void, pushEdit: (key: string) => void): Pick<StudioState, "addShape" | "joinInk" | "splitInk" | "updateShape" | "setShapeRelation" | "removeShapes" | "draws" | "addDraw" | "removeDraw" | "bringRepo" | "learn" | "setLearn" | "standIn" | "setBringRepo" | "addSpace" | "lockSpace" | "formSpace" | "resizeSpace" | "updateSpace" | "removeSpaces" | "setPlan" | "addPage" | "removePage" | "updatePage" | "setActivePage" | "movePage" | "setSelection" | "toggleSelection" | "selectAll" | "clearSelection" | "selectBackground" | "stripPage" | "cutBackground" | "pasteBackground" | "cutNodes" | "copyNodes" | "placeNodes" | "pasteNodes" | "cut" | "paste"> {
   void pushEdit;
   return {
     addShape: (shape) => {
@@ -245,6 +245,34 @@ export function boardActions(set: SetStudio, get: GetStudio, push: () => void, p
     clearSelection: () => set({ selection: [] }),
 
     selectBackground: () => set({ selection: [BACKGROUND_ID] }),
+    /*
+     * Strip bare: everything on this board goes, every part and every drawing,
+     * in one step of undo (J, 20 Nov 2026: "it only did that for the
+     * background instead of deleting everything on it"). The background is
+     * left as it is; the wheel's tray still has "Strip the background only".
+     */
+    stripPage: () => {
+      const s = get();
+      const page = s.activePageId;
+      const gone = new Set(s.nodes.filter((n) => n.pageId === page).map((n) => n.id));
+      const shapesGone = new Set(s.shapes.filter((sh) => sh.pageId === page).map((sh) => sh.id));
+      if (!gone.size && !shapesGone.size) return 0;
+      push();
+      set((st) => {
+        const nodes = st.nodes.filter((n) => !gone.has(n.id));
+        const liveGroups = new Set(nodes.map((n) => n.groupId).filter(Boolean) as string[]);
+        return {
+          nodes,
+          groups: st.groups.filter((g) => liveGroups.has(g.id)),
+          shapes: st.shapes
+            .filter((sh) => !shapesGone.has(sh.id))
+            .map((sh) => (gone.has(sh.fromNodeId ?? "") || gone.has(sh.toNodeId ?? "") ? { ...sh, fromNodeId: gone.has(sh.fromNodeId ?? "") ? null : sh.fromNodeId, toNodeId: gone.has(sh.toNodeId ?? "") ? null : sh.toNodeId } : sh)),
+          selection: [],
+          handling: null,
+        };
+      });
+      return gone.size + shapesGone.size;
+    },
     // Cutting the background strips the page bare: every texture layer
     // that lands on the page goes off, and the fill goes flat. What went
     // is held, so paste puts exactly it back.

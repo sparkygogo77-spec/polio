@@ -26,6 +26,9 @@ import { openMarkup, setMarkupWords, useMarkup } from "@/features/markup/store";
 import { OrbColumn, SizeReadLine } from "./orb/Orb";
 import { MarkQueue } from "./MarkQueue";
 import { sizeRead, ventures } from "./orb/size";
+import { ParkTray } from "../park/ParkTray";
+import { loadPark, park, picSrc, pressFor, readPicture, unpark, type Parked } from "../park/park";
+import type { Pic } from "@/features/markup/kept";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 const INK = "#f6f1ff", DIM = "#9aa6b8";
@@ -105,7 +108,7 @@ export interface MessageVoidProps {
   style?: React.CSSProperties;
 }
 
-export function MessageVoid({ coord, colour, priv, look = "pour", question = null, name, pictures = [], onPicture, asked = null, onModel, className, style }: MessageVoidProps) {
+export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", question = null, name, pictures = [], onPicture, asked = null, onModel, className, style }: MessageVoidProps) {
   const [said, setSaid] = React.useState<SaidLine[]>([]);
   React.useEffect(() => setSaid(readSaid()), []);
   const lines = React.useMemo(() => voidLines(coord, said), [coord, said]);
@@ -207,8 +210,55 @@ export function MessageVoid({ coord, colour, priv, look = "pour", question = nul
     stuck.current = true;
     setSays("Saved: the coordinator starts a new coordinator with it on its next turn.");
   };
+  /* 🅿️ PARK (J, 20 Nov 2026): the whole draft (words, pictures pasted or dropped here, Mark up's kept edits) can be
+     put to the side; the tray above the box keeps them and says when to send them together. */
+  React.useEffect(() => loadPark(), []);
+  const [drop, setDrop] = React.useState<Pic[]>([]);
+  const addPictures = async (files: Iterable<File>) => {
+    const got: Pic[] = [];
+    for (const f of files) if (f.type.startsWith("image/")) { const p = await readPicture(f); if (p) got.push(p); }
+    if (got.length) setDrop((d) => [...d, ...got]);
+    return got.length;
+  };
+  const chatOf = React.useCallback((id: string) => (coord && id === coord.id ? coord : feed?.coordinators.flatMap((c) => c.chats).find((x) => x.id === id) ?? null), [coord, feed]);
+  const draftOf = (): Omit<Parked, "id" | "at"> | null => (coord && (text.trim() || kept.length || drop.length) ? { text: text.trim(), target: coord.id, targetName: name || coord.code || coord.name || "", edits: kept, pics: keptPics, pictures: drop } : null);
+  const parkNow = (): boolean => {
+    const d = draftOf();
+    if (!d || busy) return false;
+    if (!park(d)) { setSays("Not parked: this browser is too full to keep it. Send or delete a parked prompt with pictures, then press Park again."); return false; }
+    setText(""); clearKept(); setDrop([]);
+    setSays("Saved: parked above the box, kept in this browser.");
+    return true;
+  };
+  const editParked = (p: Parked) => {
+    if (draftOf() && !parkNow()) return;
+    setText(p.text); useKept.setState({ edits: p.edits, pics: p.pics, failed: "" }); setDrop(p.pictures);
+    unpark([p.id]);
+    setSays("Saved: back in the box to change. Park or Send when it is right.");
+  };
+  const sendParked = async (items: Parked[]): Promise<boolean> => {
+    if (busy || !items.length) return false;
+    setBusy(true); setSays("");
+    const { press, said: words, edits } = pressFor(items, { w: window.innerWidth, h: window.innerHeight, page: window.location.pathname });
+    const mark = press.kind === "markup";
+    let r = await post(`${HELPER_ORIGIN}/lanes/press`, press, true, mark ? 20_000 : 4000);
+    if (!r.ok && mark && refusedRename(r.says)) r = await post(`${HELPER_ORIGIN}/lanes/press`, withoutRenames(press as { edits: Record<string, unknown>[] }), true, 20_000);
+    setBusy(false);
+    if (!r.ok) { setSays(`${r.says} Nothing is lost: ${items.length === 1 ? "it is" : "they are"} still here.`); return false; }
+    if (edits.length) keepSent(edits, r.at, (bx) => toPage(bx));
+    const next = [...readSaid(), { at: new Date().toISOString(), kind: "say", text: words, to: items[0]!.target } as SaidLine].slice(-60);
+    keepSaid(next); setSaid(next); stuck.current = true;
+    setSays(items.length > 1 ? `Saved: ${items.length} parked prompts went as one message. ${SAY_WHEN}` : SAY_WHEN);
+    return true;
+  };
   const send = async (kind: "say" | "note" | "new-chat" | "answer") => {
     const words = text.trim();
+    /* 🅿️ PARK: pictures pasted on the box go with the words (and any kept edits) as one message. */
+    if (kind === "say" && drop.length && coord && !busy) {
+      if (toNew) { setSays("Pictures pasted here can't start a new coordinator yet: untick the box, or remove them."); return; }
+      if (await sendParked([{ id: "draft", at: "", ...draftOf()! }])) { setText(""); clearKept(); setDrop([]); }
+      return;
+    }
     if (kind === "say" && toNew && !kept.length) return sendNewCoordinator(words);
     /* ✍️ WORDS + 🪐 SKY: with the box ticked, the marks (and any words) go to a new coordinator, whole; no typing needed. */
     if (kind === "say" && kept.length && !busy && coord) return sendEdits(words, toNew ? "new-coordinator" : undefined);
@@ -229,7 +279,7 @@ export function MessageVoid({ coord, colour, priv, look = "pour", question = nul
     setSays(kind === "answer" ? "Answered. The coordinator reads it on its next turn." : SAY_WHEN);
   };
   const key = (kind: "say" | "note" | "new-chat" | "answer", words: string, primary = false) => {
-    const off = busy || !coord || (!text.trim() && !((kind === "say" || kind === "new-chat") && kept.length));
+    const off = busy || !coord || (!text.trim() && !((kind === "say" || kind === "new-chat") && kept.length) && !(kind === "say" && drop.length));
     return (
       <button key={kind} type="button" data-void-send={kind} disabled={off} onClick={() => void send(kind)}
         className={primary ? moltenKeyClass(colour.block) : undefined}
@@ -268,6 +318,7 @@ export function MessageVoid({ coord, colour, priv, look = "pour", question = nul
       {question ? <p data-void-question={question.id} style={{ position: "relative", zIndex: 1, margin: 0, padding: "4px 14px", fontSize: 11, color: "#ffd0d0" }}>Open question · {question.question}</p> : null}
       <form data-void-input="" data-void-ventures={ventureList.length} onSubmit={(e) => { e.preventDefault(); void send(question ? "answer" : "say"); }}
         style={{ position: "relative", zIndex: 1, flex: "0 0 auto", display: "flex", flexDirection: "column", gap: 6, padding: "8px 10px 9px", background: "linear-gradient(to bottom, rgba(0,0,0,0), rgba(0,0,0,.85) 26px)" }}>
+        <ParkTray chatOf={chatOf} busy={busy} onEdit={editParked} onSend={sendParked} />
         {/* 🪐 SKY (edit 13): three equal big boxes: Mark up's kept edits, then question pictures and rounds. */}
         <Boxes items={boxItems(kept, keptPics, pictures)} colour={colour} failed={!!keptFailed} onRemove={removeKept} onOpenEdit={openMarkup} onOpenPicture={onPicture} />
         {kept.length ? <span data-void-chips-words="" style={{ fontSize: 10.5, color: keptFailed ? "#ffc9c9" : DIM }}>{keptFailed ? "not sent yet: kept" : `${kept.length === 1 ? "edit goes" : "edits go"} with your words`}</span> : null}
@@ -291,13 +342,34 @@ export function MessageVoid({ coord, colour, priv, look = "pour", question = nul
               }
             }}
             onKeyUp={(e) => e.stopPropagation()}
+            onPaste={(e) => { const files = [...e.clipboardData.files]; if (files.some((f) => f.type.startsWith("image/"))) { e.preventDefault(); void addPictures(files); } }}
+            onDragOver={(e) => { if ([...e.dataTransfer.types].includes("Files")) e.preventDefault(); }}
+            onDrop={(e) => { const files = [...e.dataTransfer.files]; if (files.some((f) => f.type.startsWith("image/"))) { e.preventDefault(); e.stopPropagation(); void addPictures(files); } }}
             style={{ flex: "1 1 auto", minWidth: 0, boxSizing: "border-box", minHeight: 44, maxHeight: 140, resize: "none", padding: "5px 8px", borderRadius: 7, border: `1px solid ${colour.outer}66`, background: "#000", color: "#fff", font: `12.5px ${mono}`, outlineColor: colour.inner, outlineOffset: -1 }} />
         </span>
+        {drop.length ? (
+          <span data-void-pictures={drop.length} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 5, fontSize: 10.5, color: DIM }}>
+            {drop.map((p, i) => (
+              <span key={i} data-void-picture="" style={{ position: "relative", display: "inline-flex" }}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={picSrc(p)} alt={`Picture ${i + 1} of your message`} draggable={false} style={{ width: 44, height: 32, objectFit: "cover", borderRadius: 4, border: `1px solid ${colour.inner}` }} />
+                <button type="button" data-void-picture-remove="" aria-label={`Remove picture ${i + 1}`} onClick={() => setDrop((d) => d.filter((_, j) => j !== i))}
+                  style={{ position: "absolute", right: -5, top: -5, width: 14, height: 14, borderRadius: 7, fontSize: 10, lineHeight: "12px", color: "#000", background: "#fff", border: "none", padding: 0 }}>×</button>
+              </span>
+            ))}
+            {drop.length === 1 ? "picture goes" : "pictures go"} with your words
+          </span>
+        ) : null}
         <SizeReadLine text={text} caretLine={caretLine} past={past} />
         <span data-void-keys="" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
           {coord && onModel ? <ModelPick now={modelOf(coord)} asked={asked} onModel={onModel} onSays={setSays} /> : null}
           {question ? key("answer", "Answer", true) : null}
           {!question || kept.length ? key("say", toNew && kept.length ? `Send · ${kept.length} to a new coordinator` : toNew && !kept.length ? "Send to a new coordinator" : many ? `Send · ${ventureList.length} new chats` : `${kept.length && keptFailed ? "Send again" : "Send"} to ${coord?.code || "coordinator"}${kept.length ? ` · ${kept.length}` : ""}`, !question) : null}
+          <button type="button" data-void-park="" disabled={busy || !coord || !(text.trim() || kept.length || drop.length)} onClick={() => parkNow()}
+            title="Put this prompt to the side, whole (words, pictures, marks). The tray says when to send several together."
+            style={{ height: 26, padding: "0 11px", borderRadius: 7, fontSize: 11.5, fontWeight: 800, color: INK, textShadow: EDGE, background: "transparent", border: "1px solid #9fe3ff", opacity: busy || !coord || !(text.trim() || kept.length || drop.length) ? 0.45 : 1 }}>
+            Park
+          </button>
           {key("note", "Note")}
           <label data-void-new-coord={toNew ? "on" : "off"} title="Tick it and your next Send starts a new coordinator with these words as its brief"
             style={{ display: "inline-flex", alignItems: "center", gap: 5, height: 26, padding: "0 9px", borderRadius: 7, fontSize: 11, fontWeight: 800, cursor: "pointer", color: toNew ? "#04121c" : INK, background: toNew ? "#ffd166" : "transparent", border: `1px solid ${toNew ? "#ffd166" : "rgba(255,255,255,.22)"}`, boxShadow: toNew ? "0 0 12px #ffd166aa" : "none", textShadow: toNew ? "none" : EDGE }}>
@@ -308,7 +380,7 @@ export function MessageVoid({ coord, colour, priv, look = "pour", question = nul
         <span data-void-says="" role="status" style={{ fontSize: 10.5, color: says && !says.startsWith("Saved") && !says.startsWith("Answered") ? "#ffc9c9" : DIM }}>
           {/* 🧹 PANEL3 (J's 23:53 mark 2, line 3): Mark up's waiting edits as small symbols on this line. */}
           <MarkQueue size={11} />
-          {says || "Ctrl+Enter sends · Enter: a new line, a new chat · Shift+Enter keeps writing on this one"}
+          {says || "Ctrl+Enter sends · Enter: a new line, a new chat · Shift+Enter keeps writing on this one · paste or drop a picture"}
         </span>
       </form>
     </section>

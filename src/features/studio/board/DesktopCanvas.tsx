@@ -80,7 +80,7 @@ import { isChain,reasonOn,ShapeView,GROUP_HANDLES,HANDLE_CURSOR } from "./ShapeV
 import { NodeView } from "./NodeView";
 import { startEdgeScroll } from "./edgeScroll";
 import { afterWordsDeclined, pressRule } from "./press";
-import { groupDrag, moveDrag, readPress, resizeDrag } from "./pressRead";
+import { groupDrag, moveDrag, readPress, resizeDrag, SELECTION_FRAME } from "./pressRead";
 
 /**
  * The board: the desktop page with its boxes, or the page on a tablet or a
@@ -212,6 +212,18 @@ export function DesktopCanvas() {
     return b && b.members.every((m) => selection.includes(m.id)) ? [{ g, b }] : [];
   }), [groups, nodes, selection, seen]);
   const heldIds = React.useMemo(() => new Set(held.flatMap(({ b }) => b.members.map((m) => m.id))), [held]);
+  /*
+   * Many picked (a lasso): one frame round them all, one tag, one set of handles.
+   * Each part keeps only its thin outline (J, 20 Nov 2026: "this clutter is excessive and hard to read").
+   */
+  const lasso = React.useMemo(() => {
+    if (selection.length < 2) return null;
+    const picked = new Set(selection);
+    const parts = nodes.filter((n) => picked.has(n.id));
+    if (parts.length < 2) return null;
+    const b = groupBounds(parts.map((n) => ({ ...n, groupId: SELECTION_FRAME })), SELECTION_FRAME, seen);
+    return b ? { b, ids: picked, sizes: parts.slice(0, 40).map((n) => `${names.get(n.id) ?? n.label} ${n.w}×${n.h}`).join("\n") + (parts.length > 40 ? `\n…and ${parts.length - 40} more` : "") } : null;
+  }, [selection, nodes, seen, names]);
   /* The parts inside an app area (kit rule 34) are sized by the area, not by handles of their own. */
   const appHeld = React.useMemo(() => inAppAreaIds(nodes), [nodes]);
   /*
@@ -2126,6 +2138,7 @@ export function DesktopCanvas() {
             /* The words of a captured row start after what stands before them (`parts/leadIn.ts`). */
             node={tryOn(ledOf(n), trying)}
             selected={selection.includes(n.id)}
+            many={!!lasso?.ids.has(n.id)}
             inHeldGroup={heldIds.has(n.id) || appHeld.has(n.id)}
             theme={theme}
             palette={palette}
@@ -2136,7 +2149,7 @@ export function DesktopCanvas() {
             page={pageBox}
             layers={look.texture}
             flash={!!fresh && fresh.nodes.includes(n.id)}
-            decide={decideAll || (mode !== "preview" && selection.includes(n.id)) ? decide.get(n.id) ?? null : null}
+            decide={decideAll || (mode !== "preview" && selection.includes(n.id) && !lasso) ? decide.get(n.id) ?? null : null}
             name={pickedNames?.get(n.id) ?? names.get(n.id) ?? n.label}
             stack={stacks.get(n.id)}
             at={atOf.get(n.id)}
@@ -2182,6 +2195,42 @@ export function DesktopCanvas() {
             ) : null}
           </div>
         ))}
+
+        {/* Many picked: the one frame, its tag ("12 parts", each one's size on hover) and its eight handles, which size them all as one. */}
+        {lasso ? (
+          <div
+            data-lasso-frame={lasso.ids.size}
+            className="pointer-events-none absolute z-20"
+            style={{ left: lasso.b.x, top: lasso.b.y, width: lasso.b.w, height: lasso.b.h, outline: `${(1.5 / zoom).toFixed(2)}px solid var(--accent)`, outlineOffset: `${(4 / zoom).toFixed(2)}px` }}
+          >
+            <span
+              data-lasso-tag=""
+              title={lasso.sizes}
+              className="pointer-events-auto absolute left-0 origin-bottom-left whitespace-nowrap rounded-sm border border-border bg-panel/95 px-1.5 py-0.5 text-small text-fg shadow-sm"
+              style={{ top: -6 / zoom, transform: `translateY(-100%) scale(${Math.max(1, 1 / zoom)})` }}
+            >
+              {lasso.b.members.length} parts
+            </span>
+            {GROUP_HANDLES.map(([h, left, top]) => (
+              <span
+                key={h}
+                data-group-resize={h}
+                data-group-id={SELECTION_FRAME}
+                className="pointer-events-auto absolute size-2.5 rounded-[2px] border bg-panel"
+                style={{ left, top, transform: `translate(-50%, -50%) scale(${Math.max(1, 1 / zoom)})`, borderColor: "var(--accent)", cursor: HANDLE_CURSOR[h] }}
+              />
+            ))}
+            {ceiling?.groupId === SELECTION_FRAME ? (
+              <span
+                data-group-ceiling={ceiling.which}
+                className="absolute left-0 origin-top-left whitespace-nowrap rounded-sm border border-border bg-panel/95 px-1.5 py-0.5 text-small text-fg-muted shadow-sm"
+                style={{ top: "calc(100% + 8px)", transform: `scale(${Math.max(1, 1 / zoom)})` }}
+              >
+                {ceiling.which === "largest" ? "Words at their largest: 2× the site's size. The boxes kept growing." : "Words at their smallest: 0.6× the site's size. The boxes kept shrinking."}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
 
         {/* A layer set to "over everything" washes across the finished page. */}
         {theme.overlayStyle ? (

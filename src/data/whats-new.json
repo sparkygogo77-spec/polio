@@ -321,6 +321,32 @@
     {
       "merge": 136,
       "commit": "lane",
+      "at": "2026-11-20T21:30:00-08:00",
+      "added": [
+        { "words": "🅿️ Park beside Send in the coordinator's message box puts the whole prompt to the side: words, pictures, Mark up edits. It stays through a reload", "where": "[data-void-park]" },
+        { "words": "Parked prompts sit in a tray above the box, one card each: Edit, Send alone, or delete", "where": "[data-park-tray]" },
+        { "words": "One line says when to send them together and how many messages it saves, or that it is too much for one message and how to split it; one press sends a group as one numbered message", "where": "[data-park-advice]" },
+        { "words": "Paste or drop a picture on the message box and it goes with your words", "where": "[data-void-text-input]" }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 137,
+      "commit": "lane",
+      "at": "2026-11-20T21:30:00-08:00",
+      "added": [
+        { "words": "Many parts picked with the lasso: one frame, one tag (\"12 parts\", sizes on hover), one set of handles that sizes them all", "where": "[data-lasso-frame]" },
+        { "words": "Right-click the page, Strip: asks once, then clears every part on the board; undo brings them back", "where": "[data-strip-ask]" },
+        { "words": "The old background-only strip is in the page wheel tray as \"Strip the background only\"" }
+      ],
+      "removed": [
+        { "words": "A name tag, eight handles and a fill button on every lasso-picked part" },
+        { "words": "Strip taking only the background" }
+      ]
+    },
+    {
+      "merge": 138,
+      "commit": "lane",
       "at": "2026-11-20T21:40:00-08:00",
       "added": [
         { "words": "🔍 A piece you pick with the crosshair opens on its own: no board behind it, zoomed to fit", "where": "[data-board-focus]" },
