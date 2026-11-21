@@ -64,6 +64,23 @@ export interface LaneChat {
   contextPct?: number;
   /** The row's messages and log whole (the void shows them all; `messages` above keeps the last five). */
   whole?: { messages: unknown; log: unknown };
+  /** 📥 DOWNLOAD: the files this chat finished (`files` on its row), for the download card. */
+  files?: FinishedFile[];
+}
+/**
+ * 📥 DOWNLOAD (J, 21 Nov): one finished file a chat wrote on its row, `{ path, label, kind, size, version }`, path from the
+ * Pleo root inside `handovers/open/`. The Helper's `filesOf` (helper/server/lanes.ts) checks the same shape and serves it.
+ */
+export interface FinishedFile { path: string; label: string; kind: string; size: number | null; version: number | null }
+export function readFiles(raw: unknown): FinishedFile[] {
+  if (!Array.isArray(raw)) return [];
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
+  return (raw as Record<string, unknown>[]).flatMap((x) => {
+    const path = x && typeof x.path === "string" ? x.path.trim() : "";
+    if (!path.startsWith("handovers/open/") || /[\\:\0]/.test(path) || path.split("/").some((p) => !p || p === "." || p === ".." || p.startsWith("."))) return [];
+    const name = path.slice(path.lastIndexOf("/") + 1);
+    return [{ path, label: typeof x.label === "string" && x.label.trim() ? x.label.trim() : name, kind: typeof x.kind === "string" && x.kind ? x.kind : "file", size: num(x.size), version: num(x.version) }];
+  });
 }
 export interface HistoryStep { at: string; text: string }
 /** Names and states only: the helper keeps notes off the Builder's page (`helper/server/lanes.ts`). */
@@ -119,7 +136,7 @@ export function readFeed(raw: unknown): LanesFeed | null {
       if (!x || typeof x.id !== "string" || (!STATES.has(x.state as string) && !toMerge)) continue;
       const history = readHistory(x.history), sentAt = typeof x.sentAt === "number" ? x.sentAt : null;
       chats.push({ id: x.id, name: words(x.name) || x.id, lane: words(x.lane), state: toMerge ? "done" : (x.state as ChatState), ...(toMerge ? { toMerge } : {}), sentAt, lastSeen: words(x.lastSeen), history, messages: readHistory(x.messages).slice(-5), begun: begunOf(history, sentAt, words(x.lastSeen)), helper: x.helper === true, code: words(x.code), emoji: words(x.emoji), note: words(x.note), last: words(x.last),
-        kind: words(x.kind), runBy: words(x.runBy), ...(typeof x.turns === "number" ? { turns: x.turns } : {}), model: words(x.model), effort: words(x.effort), area: words(x.area), ...(words(x.colour) ? { colour: words(x.colour) } : {}), ...numbers(x), ...(Array.isArray(x.messages) || Array.isArray(x.log) ? { whole: { messages: x.messages, log: x.log } } : {}), hidden: x.hidden === true, archived: x.archived === true, report: words(x.report), ...(x.naming && typeof x.naming === "object" ? { naming: x.naming } : {}) });
+        kind: words(x.kind), runBy: words(x.runBy), ...(typeof x.turns === "number" ? { turns: x.turns } : {}), model: words(x.model), effort: words(x.effort), area: words(x.area), ...(words(x.colour) ? { colour: words(x.colour) } : {}), ...numbers(x), ...(Array.isArray(x.messages) || Array.isArray(x.log) ? { whole: { messages: x.messages, log: x.log } } : {}), hidden: x.hidden === true, archived: x.archived === true, report: words(x.report), ...(readFiles(x.files).length ? { files: readFiles(x.files) } : {}), ...(x.naming && typeof x.naming === "object" ? { naming: x.naming } : {}) });
     }
     coordinators.push({ id: c.id, name: words(c.name) || c.id, chats, retired: c.retired === true || (chats.length > 0 && chats.every((x) => x.state === "done")), note: words(c.note) });
   }

@@ -110,10 +110,71 @@ export function forBuilder(raw: unknown): unknown {
     coordinators: (r.coordinators as unknown[]).map((c) => {
       if (!c || typeof c !== "object") return c;
       const k = c as Record<string, unknown>;
-      return { ...pick(k, ["id", "name", "note", "retired"]), chats: Array.isArray(k.chats) ? k.chats.map((x) => (x && typeof x === "object" ? { ...pick(x as Record<string, unknown>, CHAT_KEYS), ...Object.fromEntries(STEP_KEYS.filter((s) => s in x).map((s) => [s, plainNumber((x as Record<string, unknown>)[s])])), ...("history" in x ? { history: allHistory((x as { history?: unknown }).history) } : {}), ...("log" in x ? { log: logLines((x as { log?: unknown }).log) } : {}) } : x)) : k.chats };
+      return { ...pick(k, ["id", "name", "note", "retired"]), chats: Array.isArray(k.chats) ? k.chats.map((x) => (x && typeof x === "object" ? { ...pick(x as Record<string, unknown>, CHAT_KEYS), ...Object.fromEntries(STEP_KEYS.filter((s) => s in x).map((s) => [s, plainNumber((x as Record<string, unknown>)[s])])), ...("history" in x ? { history: allHistory((x as { history?: unknown }).history) } : {}), ...("log" in x ? { log: logLines((x as { log?: unknown }).log) } : {}), ...("files" in x ? { files: filesOf((x as { files?: unknown }).files) } : {}) } : x)) : k.chats };
     }),
   };
 }
+/**
+ * 📥 DOWNLOAD (J, 21 Nov): a chat's finished files, `files: [{ path, label, kind, size, version }]` on its row.
+ * `path` is from the Pleo root and inside `handovers/open/`; each field as plain words or a number, anything else dropped.
+ */
+export const DOWNLOAD_ROOT = "handovers/open/";
+export interface FinishedFile { path: string; label: string; kind: string; size: number | null; version: number | null }
+export function filesOf(raw: unknown): FinishedFile[] {
+  if (!Array.isArray(raw)) return [];
+  return (raw as unknown[]).flatMap((f) => {
+    if (!f || typeof f !== "object") return [];
+    const x = f as Record<string, unknown>;
+    const path = typeof x.path === "string" ? x.path.trim() : "";
+    if (!downloadPathOk(path)) return [];
+    const name = path.slice(path.lastIndexOf("/") + 1);
+    return [{ path, label: typeof x.label === "string" && x.label.trim() ? x.label.trim() : name, kind: typeof x.kind === "string" ? x.kind : "file", size: plainNumber(x.size), version: plainNumber(x.version) }];
+  });
+}
+/** A download path's shape: under handovers/open/, no climbing, no hidden part, no backslash, colon or NUL. */
+export function downloadPathOk(rel: string): boolean {
+  if (!rel || !rel.startsWith(DOWNLOAD_ROOT) || rel.includes("\0") || rel.includes("\\") || rel.includes(":")) return false;
+  return !rel.split("/").some((s) => !s || s === "." || s === ".." || s.startsWith("."));
+}
+const DOWNLOAD_TYPES: Record<string, string> = {
+  ".zip": "application/zip", ".exe": "application/vnd.microsoft.portable-executable", ".msi": "application/x-msi", ".blend": "application/x-blender",
+  ".glb": "model/gltf-binary", ".gltf": "model/gltf+json", ".png": "image/png", ".jpg": "image/jpeg", ".pdf": "application/pdf",
+  ".txt": "text/plain; charset=utf-8", ".md": "text/markdown; charset=utf-8", ".json": "application/json",
+};
+/**
+ * The file J asked to download, or null: only a path named on some chat's `files` list in lanes.json (exactly), inside
+ * `handovers/open/` after links are followed, and a plain file. `pleo` is the folder that holds `handovers/`.
+ */
+export function downloadFileAt(lanesFile: string, rel: string): { path: string; type: string; size: number; name: string } | null {
+  if (!downloadPathOk(rel)) return null;
+  let listed = false;
+  try {
+    const j = JSON.parse(readFileSync(lanesFile, "utf8")) as { coordinators?: { chats?: { files?: unknown }[] }[] };
+    listed = (j.coordinators ?? []).some((c) => (c?.chats ?? []).some((x) => filesOf(x?.files).some((f) => f.path === rel)));
+  } catch { return null; }
+  if (!listed) return null;
+  try {
+    const pleo = resolve(dirname(lanesFile), "..");
+    const root = realpathSync(resolve(pleo, DOWNLOAD_ROOT));
+    const path = resolve(pleo, rel);
+    if (!path.startsWith(root + sep) || !existsSync(path)) return null;
+    const real = realpathSync(path);
+    if (!real.startsWith(root + sep)) return null;
+    const st = statSync(real);
+    if (!st.isFile()) return null;
+    return { path: real, type: DOWNLOAD_TYPES[extname(real).toLowerCase()] ?? "application/octet-stream", size: st.size, name: real.slice(real.lastIndexOf(sep) + 1) };
+  } catch { return null; }
+}
+/** Headers for a download: always saved, never shown or run in the page. */
+export function downloadHeaders(at: { type: string; size: number; name: string }): Record<string, string> {
+  const ascii = at.name.replace(/[^\x20-\x7e]|["\\]/g, "_");
+  return {
+    "content-type": at.type, "content-length": String(at.size), "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer",
+    "content-disposition": `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(at.name)}`,
+    "content-security-policy": "sandbox", "access-control-expose-headers": "content-length, content-disposition",
+  };
+}
+
 /** The old name: the board reads `forBuilder` now. */
 export const namesOnly = (raw: unknown): unknown => blankKeys(forBuilder(raw));
 

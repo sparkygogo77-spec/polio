@@ -150,7 +150,8 @@ export function columnsOf(feed: LanesFeed | null, gone: Record<string, boolean> 
   const coords = every.filter(isCoordinatorChat);
   const open = feed.questions.filter(isOpen);
   const isGone = (x: LaneChat) => gone[x.id] ?? x.archived === true;
-  const todo = (x: LaneChat) => cubeOf(feed, x).count > 0 || open.some((d) => chatsAbout(feed, d.about).some((y) => y.id === x.id));
+  /* 📥 DOWNLOAD: a finished chat with files keeps its pane, so its download card shows under its message. */
+  const todo = (x: LaneChat) => (x.files?.length ?? 0) > 0 || cubeOf(feed, x).count > 0 || open.some((d) => chatsAbout(feed, d.about).some((y) => y.id === x.id));
 
   const fill = (col: Column, chats: LaneChat[]) => {
     const shown = chats.filter((x) => !isGone(x) && !x.hidden);
