@@ -20,7 +20,7 @@ import {
 } from "../contract.ts";
 import { fakeRunner, fakeScript, type FakeRunner } from "../fake.ts";
 import { BUILDER_ORIGINS, takeContext } from "./context.ts";
-import { liveHelper, type SiteCall, type SiteRefusal } from "./live.ts";
+import { liveHelper, type RemovePlanReply, type SiteCall, type SiteRefusal } from "./live.ts";
 import { fakeSource, liveSource, mountPcView } from "./pcview.ts";
 import { ringSvg } from "./ring.ts";
 import { PC_MEMORY, PC_NOW, SAMPLE_LANES, SAMPLE_MERGES, SAMPLE_SPEND } from "./sample.ts";
@@ -545,10 +545,130 @@ function showTab(tab: string) {
   }
 }
 
+// ---- Remove Helper from this PC ---------------------------------------------------
+// The kill switch: one press shows what the helper will take off this PC (its
+// own list, read from the PC just now), then J types REMOVE and presses again.
+// The second press carries the one-time code that came with the list.
+
+type RemoveUi = { step: "idle" | "asking" | "list" | "removing" | "gone" | "stuck"; plan?: RemovePlanReply; said?: string; receipt?: string };
+const removeUi: RemoveUi = { step: "idle" };
+const REMOVE_KINDS: Record<string, string> = {
+  folder: "The program folder", state: "Its settings, pairing and logs", registry: "The polio-helper:// link", apps: "The Installed apps entry",
+  startmenu: "Its Start menu folder", desktop: "Desktop shortcut", shortcut: "Shortcut", task: "The start-with-Windows task", code: "The helper's code",
+};
+const FAKE_ROOT = "C:\\Users\\you\\AppData\\Local\\Programs\\Polio Helper";
+const FAKE_REMOVE_PLAN: RemovePlanReply = {
+  status: 200, ok: true, program: "Polio Helper", root: FAKE_ROOT, word: "REMOVE", code: "fake", everything: false, ends: ["node.exe 4242", "powershell.exe 4310"],
+  removes: [
+    { kind: "folder", target: FAKE_ROOT },
+    { kind: "registry", target: "HKCU:\\Software\\Classes\\polio-helper" },
+    { kind: "apps", target: "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\PolioHelper" },
+    { kind: "startmenu", target: "C:\\Users\\you\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Polio Helper" },
+    { kind: "desktop", target: "C:\\Users\\you\\Desktop\\Polio Helper.lnk" },
+    { kind: "desktop", target: "C:\\Users\\you\\Desktop\\Update Polio Helper.cmd" },
+    { kind: "state", target: `${FAKE_ROOT}\\data` },
+  ],
+  keeps: [],
+  left: [{ what: "the lanes' folders in Pleo\\agents and the handovers in Pleo", how: "They are your work. Delete a lane folder once its branch is merged." }],
+};
+
+function drawRemove() {
+  const el = $("[data-remove-body]");
+  const u = removeUi;
+  document.body.dataset.removeStep = u.step;
+  const name = esc(u.plan?.program ?? "Polio Helper");
+  if (u.step === "gone") {
+    el.innerHTML = `<p class="gone" data-remove-gone>${name} is removed from this PC.</p>
+      <p class="quiet">Nothing of it is running or installed. To put it back, open Agents in the Builder and follow Install Polio Helper (one line pasted into PowerShell), then pair again.</p>
+      ${u.receipt ? `<p class="quiet">What it did is written in <code>${esc(u.receipt)}</code>.</p>` : ""}`;
+    return;
+  }
+  if (u.step === "removing") {
+    el.innerHTML = `<p data-remove-going>Removing ${name} from this PC… This page says so when it is gone.</p>`;
+    return;
+  }
+  if (u.step === "stuck") {
+    el.innerHTML = `<p class="hint" data-remove-stuck>The helper is still answering after a minute, so something may be left. ${u.receipt ? `What it did is in <code>${esc(u.receipt)}</code>. ` : ""}You can also use Uninstall Polio Helper in the Start menu.</p>`;
+    return;
+  }
+  if (u.step !== "list" || !u.plan) {
+    el.innerHTML = `<p class="quiet">Take Polio Helper off this PC: the program, its shortcuts and its settings. Your Pleo folder, your work and your boards stay.</p>
+      <div class="go"><button class="danger" data-remove-ask ${u.step === "asking" ? "disabled" : ""}>${u.step === "asking" ? "Reading what is installed…" : "Remove Helper from this PC"}</button></div>
+      ${u.said ? `<p class="hint" data-remove-said>${esc(u.said)}</p>` : ""}`;
+    return;
+  }
+  const p = u.plan;
+  const word = esc(p.word ?? "REMOVE");
+  const row = (t: { kind: string; target: string }) => `<li data-remove-item="${esc(t.kind)}">${esc(REMOVE_KINDS[t.kind] ?? t.kind)}<br><code>${esc(t.target)}</code></li>`;
+  const ends = p.ends?.length ? `<li data-remove-ends>${p.ends.length} running part${p.ends.length === 1 ? "" : "s"} of it, ended first (the helper itself and its tray icon)</li>` : "";
+  el.innerHTML = `<p><b>This will be removed from this PC</b> <span class="quiet">(read from the PC just now)</span></p>
+    <ul data-remove-list>${ends}${(p.removes ?? []).map(row).join("")}</ul>
+    ${p.keeps?.length ? `<h3>Kept unless you tick the box</h3><ul data-remove-keeps>${p.keeps.map(row).join("")}</ul>
+      <label class="switch"><input type="checkbox" data-remove-everything> Remove that too. Lane work in it that was never pushed is lost.</label>` : ""}
+    ${p.everything ? `<p class="warnline" data-remove-all>Everything goes, the code that lane folders still use too.</p>` : ""}
+    <h3>Not touched</h3>
+    <ul data-remove-left>${(p.left ?? []).map((l) => `<li>${esc(l.what)}${l.how ? `<br><span class="quiet">${esc(l.how)}</span>` : ""}</li>`).join("")}</ul>
+    <p>Type <b>${word}</b> to confirm. This can't be undone; installing again takes a few minutes.</p>
+    <div class="reply"><input data-remove-typed autocomplete="off" spellcheck="false" placeholder="${word}">
+      <button class="danger" data-remove-go disabled>Remove it now</button><button class="small" data-remove-keep>Keep it</button></div>
+    ${u.said ? `<p class="hint" data-remove-said>${esc(u.said)}</p>` : ""}`;
+}
+
+async function removeAsk(everything = false) {
+  removeUi.step = "asking"; removeUi.said = "";
+  drawRemove();
+  let r: RemovePlanReply;
+  try { r = FAKE ? { ...FAKE_REMOVE_PLAN, everything } : await live.removePlan(everything); }
+  catch (e) { r = { status: 0, ok: false, error: `the helper isn't answering (${String((e as Error).message ?? e)})` }; }
+  if (!r.ok) { removeUi.step = "idle"; removeUi.plan = undefined; removeUi.said = r.status === 401 ? "Pair with your PC first: only the paired Builder can remove the helper." : `Not removed: ${r.error ?? "the helper said no"}`; }
+  else { removeUi.step = "list"; removeUi.plan = r; }
+  drawRemove();
+}
+
+async function removeGo() {
+  const p = removeUi.plan;
+  const typed = $<HTMLInputElement>("[data-remove-typed]")?.value ?? "";
+  if (!p?.code || typed !== (p.word ?? "REMOVE")) return;
+  removeUi.step = "removing";
+  drawRemove();
+  if (FAKE) { setTimeout(() => { removeUi.step = "gone"; drawRemove(); }, DELAY); return; }
+  let r: { status: number; ok?: boolean; error?: string; receipt?: string };
+  try { r = await live.remove(p.code, typed); } catch (e) { r = { status: 0, ok: false, error: String((e as Error).message ?? e) }; }
+  if (!r.ok) { removeUi.step = "idle"; removeUi.plan = undefined; removeUi.said = `Not removed: ${r.error ?? "the helper said no"}`; drawRemove(); return; }
+  removeUi.receipt = typeof r.receipt === "string" ? r.receipt : undefined;
+  // The helper is ended by its own removal: gone is when nothing answers any more.
+  live.forgetToken();
+  const until = Date.now() + 60_000;
+  while (Date.now() < until) {
+    await new Promise((ok) => setTimeout(ok, 1500));
+    if (!(await live.there())) {
+      removeUi.step = "gone";
+      drawRemove();
+      $("[data-helper]").textContent = "removed from this PC";
+      if (window.parent !== window) window.parent.postMessage({ source: "polio-dock", kind: "pair-state", state: "down" }, BUILDER);
+      return;
+    }
+  }
+  removeUi.step = "stuck";
+  drawRemove();
+}
+
 // ---- start ------------------------------------------------------------------
 
+document.addEventListener("input", (e) => {
+  const t = e.target as HTMLElement;
+  if (t.matches("[data-remove-typed]")) $<HTMLButtonElement>("[data-remove-go]").disabled = (t as HTMLInputElement).value !== (removeUi.plan?.word ?? "REMOVE");
+});
+document.addEventListener("change", (e) => {
+  const t = e.target as HTMLElement;
+  // A different list needs its own code: ask again with the box ticked.
+  if (t.matches("[data-remove-everything]") && (t as HTMLInputElement).checked) void removeAsk(true);
+});
 document.addEventListener("click", (e) => {
   const t = e.target as HTMLElement;
+  if (t.closest("[data-remove-ask]")) { void removeAsk(); return; }
+  if (t.closest("[data-remove-keep]")) { removeUi.step = "idle"; removeUi.plan = undefined; removeUi.said = "Kept. Nothing was removed."; drawRemove(); return; }
+  if (t.closest("[data-remove-go]")) { void removeGo(); return; }
   const tab = t.closest<HTMLElement>("[data-tab]");
   if (tab) { showTab(tab.dataset.tab!); return; }
   const chip = t.closest<HTMLElement>("[data-chip]");
@@ -592,6 +712,7 @@ drawChips();
 drawFeed();
 drawSpend();
 drawMark();
+drawRemove();
 $("[data-running-count]").textContent ||= "(0)";
 showTab(qs.get("tab") === "pc" ? "pc" : "agents");
 if (FAKE) $("[data-helper]").textContent = "fake runner (?fake=1)";

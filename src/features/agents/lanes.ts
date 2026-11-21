@@ -66,7 +66,36 @@ export interface LaneChat {
   whole?: { messages: unknown; log: unknown };
   /** 📥 DOWNLOAD: the files this chat finished (`files` on its row), for the download card. */
   files?: FinishedFile[];
+  /** 🧾 PRODUCTS (J, 20 Nov): what the chat has made, oldest first; the first is what it was started for, the last what it works on now. */
+  products?: Product[];
 }
+/**
+ * 🧾 PRODUCTS (J, 20 Nov: "when one chat has multiple product names … what it creates and initially works on becomes
+ * the first product, it should represent what it is now working on but should display to the right of it previous
+ * icons"): one thing a chat made or makes, as `agents/product.mjs` writes it on the row.
+ */
+export interface Product { code: string; emoji: string; title: string; at: string }
+export function readProducts(raw: unknown): Product[] {
+  if (!Array.isArray(raw)) return [];
+  const out: Product[] = [];
+  for (const p of raw as Record<string, unknown>[]) {
+    if (!p || typeof p !== "object") continue;
+    const code = typeof p.code === "string" ? p.code.trim() : "", title = typeof p.title === "string" ? p.title.trim() : "";
+    if (!code && !title) continue;
+    out.push({ code, emoji: typeof p.emoji === "string" ? p.emoji.trim() : "", title, at: typeof p.at === "string" ? p.at : "" });
+  }
+  return out;
+}
+/** The chat as it reads now: its current product's emoji, code word and title (its own when it has none). For showing only; matching keeps the row's own. */
+export function productNow(x: LaneChat, priv = false): LaneChat {
+  const p = x.products?.[x.products.length - 1];
+  if (!p) return x;
+  const code = p.code || x.code, emoji = p.emoji || x.emoji, title = p.title || code || x.name;
+  const name = priv ? `${emoji ?? ""} ${(code ?? "").toUpperCase()}`.trim() || "a chat" : title;
+  return { ...x, code, emoji, name, realName: priv ? name : title };
+}
+/** The products before the current one, oldest first: their icons stand to the right of the chat's name. */
+export const productsBefore = (x: LaneChat): Product[] => (x.products && x.products.length > 1 ? x.products.slice(0, -1) : []);
 /**
  * 📥 DOWNLOAD (J, 21 Nov): one finished file a chat wrote on its row, `{ path, label, kind, size, version }`, path from the
  * Pleo root inside `handovers/open/`. The Helper's `filesOf` (helper/server/lanes.ts) checks the same shape and serves it.
@@ -119,8 +148,25 @@ export const STATE_WORD: Record<ChatState, string> = { need: "needs you", work: 
 export const BEAT_MS = 2 * 60_000;
 export const POLL_MS = 5000;
 
-const STATES = new Set<string>(["need", "work", "done", "park"]);
 const words = (v: unknown) => (typeof v === "string" ? v : "");
+/**
+ * 🟢 ORBS (J, 20 Nov: "chats in the coordinator that arent archived yet dont show up … on the ring orb"): a state the
+ * coordinator wrote in full words ("working", "needs you", "parked", "finished") is the same state, not a chat to drop.
+ */
+const STATE_WORDS: Record<string, ChatState | "merge"> = {
+  need: "need", needs: "need", needsyou: "need", needyou: "need", waiting: "need", asks: "need",
+  work: "work", working: "work", busy: "work", running: "work",
+  done: "done", finished: "done", complete: "done", completed: "done",
+  park: "park", parked: "park", paused: "park", queued: "park",
+  merge: "merge", tomerge: "merge",
+};
+export const stateOf = (v: unknown): ChatState | "merge" | null => STATE_WORDS[words(v).toLowerCase().replace(/[^a-z]/g, "")] ?? null;
+/** A row with no id but a code word, folder or name is still that chat (🟢 ORBS: POLISH2 had none); its id is made from them. */
+export const rowId = (x: Record<string, unknown>): string => {
+  if (typeof x.id === "string" && x.id) return x.id;
+  const key = (words(x.code) || words(x.lane) || words(x.name)).toLowerCase().replace(/[^a-z0-9]/g, "");
+  return key ? `lane:${key}` : "";
+};
 
 /** The feed as the coordinator wrote it, or null when it isn't one. A chat it can't read is left out, never guessed at. */
 export function readFeed(raw: unknown): LanesFeed | null {
@@ -132,11 +178,11 @@ export function readFeed(raw: unknown): LanesFeed | null {
     const chats: LaneChat[] = [];
     for (const x of c.chats as Record<string, unknown>[]) {
       /* ☀️ SUNMERGE: a chat in state `merge` has finished and waits to merge: read as done, marked to merge. */
-      const toMerge = x?.state === "merge";
-      if (!x || typeof x.id !== "string" || (!STATES.has(x.state as string) && !toMerge)) continue;
+      const read = x ? stateOf(x.state) : null, toMerge = read === "merge", id = x ? rowId(x) : "";
+      if (!x || !id || !read) continue;
       const history = readHistory(x.history), sentAt = typeof x.sentAt === "number" ? x.sentAt : null;
-      chats.push({ id: x.id, name: words(x.name) || x.id, lane: words(x.lane), state: toMerge ? "done" : (x.state as ChatState), ...(toMerge ? { toMerge } : {}), sentAt, lastSeen: words(x.lastSeen), history, messages: readHistory(x.messages).slice(-5), begun: begunOf(history, sentAt, words(x.lastSeen)), helper: x.helper === true, code: words(x.code), emoji: words(x.emoji), note: words(x.note), last: words(x.last),
-        kind: words(x.kind), runBy: words(x.runBy), ...(typeof x.turns === "number" ? { turns: x.turns } : {}), model: words(x.model), effort: words(x.effort), area: words(x.area), ...(words(x.colour) ? { colour: words(x.colour) } : {}), ...numbers(x), ...(Array.isArray(x.messages) || Array.isArray(x.log) ? { whole: { messages: x.messages, log: x.log } } : {}), hidden: x.hidden === true, archived: x.archived === true, report: words(x.report), ...(readFiles(x.files).length ? { files: readFiles(x.files) } : {}), ...(x.naming && typeof x.naming === "object" ? { naming: x.naming } : {}) });
+      chats.push({ id, name: words(x.name) || id, lane: words(x.lane), state: toMerge ? "done" : read, ...(toMerge ? { toMerge } : {}), sentAt, lastSeen: words(x.lastSeen), history, messages: readHistory(x.messages).slice(-5), begun: begunOf(history, sentAt, words(x.lastSeen)), helper: x.helper === true, code: words(x.code), emoji: words(x.emoji), note: words(x.note), last: words(x.last),
+        kind: words(x.kind), runBy: words(x.runBy), ...(typeof x.turns === "number" ? { turns: x.turns } : {}), model: words(x.model), effort: words(x.effort), area: words(x.area), ...(words(x.colour) ? { colour: words(x.colour) } : {}), ...numbers(x), ...(Array.isArray(x.messages) || Array.isArray(x.log) ? { whole: { messages: x.messages, log: x.log } } : {}), hidden: x.hidden === true, archived: x.archived === true, report: words(x.report), ...(readFiles(x.files).length ? { files: readFiles(x.files) } : {}), ...(readProducts(x.products).length ? { products: readProducts(x.products) } : {}), ...(x.naming && typeof x.naming === "object" ? { naming: x.naming } : {}) });
     }
     coordinators.push({ id: c.id, name: words(c.name) || c.id, chats, retired: c.retired === true || (chats.length > 0 && chats.every((x) => x.state === "done")), note: words(c.note) });
   }
@@ -675,9 +721,13 @@ export function namesChat(chat: LaneChat, words: string, within = false): boolea
   return words === chat.id || keys.some((k) => (within ? a.includes(k) : a === k));
 }
 
-/** A coordinator's chats still working for it (not finished, hidden or archived), each one ring, oldest-begun innermost. */
+/**
+ * A coordinator's chats on its rings, each one ring, oldest-begun innermost: every chat not hidden or archived, a
+ * finished one too (🟢 ORBS, J 20 Nov: the green ones were missing), coloured by its state like its pane. A finished
+ * chat a day old with nothing waiting has already gone to the nucleus before the board gets the list.
+ */
 export function workingChats(c: LaneCoordinator): LaneChat[] {
-  return c.chats.filter((x) => x.state !== "done" && !x.hidden && !x.archived).sort((a, b) => (a.begun ?? a.sentAt ?? 0) - (b.begun ?? b.sentAt ?? 0) || a.id.localeCompare(b.id));
+  return c.chats.filter((x) => !x.hidden && !x.archived).sort((a, b) => (a.begun ?? a.sentAt ?? 0) - (b.begun ?? b.sentAt ?? 0) || a.id.localeCompare(b.id));
 }
 
 /** At most this many planets ride one ring; the rest are counted, not drawn. */
@@ -685,7 +735,7 @@ export const MAX_PLANETS = 8;
 
 /** A chat's work, one planet each: its open task, its questions to J, its picture rounds, its checks, and the merges that name it. */
 export function workOf(feed: LanesFeed, chat: LaneChat): WorkPiece[] {
-  const out: WorkPiece[] = [{ id: `task:${chat.id}`, kind: "task", title: chat.note || chat.name, state: chat.state === "need" ? "wait" : "open" }];
+  const out: WorkPiece[] = [{ id: `task:${chat.id}`, kind: "task", title: chat.note || chat.name, state: chat.state === "need" ? "wait" : chat.state === "done" ? "done" : "open" }];
   for (const d of questionsOf(feed, chat.id)) out.push({ id: `q:${d.id}`, kind: "question", title: d.question, state: "wait" });
   for (const r of feed.rounds ?? []) if (namesChat(chat, r.lane)) out.push({ id: `round:${r.id}`, kind: "round", title: r.title, state: r.chosen ? "done" : "wait" });
   for (const k of feed.checks ?? []) if (namesChat(chat, k.lane)) out.push({ id: `check:${k.id}`, kind: "check", title: k.what, state: k.checked ? "done" : "wait" });

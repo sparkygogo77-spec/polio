@@ -46,7 +46,7 @@ import { managerShown, readLanes, setPrivate, useLive, usePrivate } from "./feed
 import { badgeOf, scrub } from "./privacy";
 import { closeDock, closeManager, useAgents } from "./store";
 import {
-  HELPER_COLOUR, STATE_COLOUR, STATE_WORD, ageOf, carriedWords, chatLink, chatsAbout, helperWords, pictureKind, pictureUrl, veilFeed, whenOf,
+  HELPER_COLOUR, STATE_COLOUR, STATE_WORD, ageOf, carriedWords, chatLink, chatsAbout, helperWords, pictureKind, pictureUrl, productNow, productsBefore, veilFeed, whenOf,
   type ChatState, type Decision, type LaneChat, type LaneCoordinator, type LanesFeed, type MergeLine,
 } from "./lanes";
 import {
@@ -59,6 +59,7 @@ import { stepsOf } from "./manager";
 import { openNaming } from "./naming/store";
 import { MessageVoid, Parts, ProductsPage, emptyWords, keepUnit, readUnit, stepParts, useConnect, withWholeLines, type ContextUnit, type VoidLook } from "./panel";
 import { MarkQueue } from "./panel/MarkQueue";
+import { ClipStrip } from "./clip/ClipStrip";
 import { readLog } from "./panel/voidFeed";
 import { DownloadCard } from "./panel/DownloadCard";
 import { MERGE_COLOUR, mergeState, useMergePress, wentLive, type MergeState } from "./panel/merge";
@@ -441,7 +442,18 @@ function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pi
         onMouseEnter={() => peekAt(true)} onMouseLeave={() => peekAt(false)} onFocus={() => peekAt(true)} onBlur={() => peekAt(false)}
         className="flex cursor-pointer items-stretch gap-x-2">
         <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1" style={{ minHeight: 20 }}>
-          <b data-manager-name="" className="min-w-0" style={{ fontSize: 14, color: "#fff", overflowWrap: "anywhere" }}><NameLabel x={chat} size={14} href={link} /></b>
+          <b data-manager-name="" data-manager-product={productNow(chat).code ?? ""} className="min-w-0" style={{ fontSize: 14, color: "#fff", overflowWrap: "anywhere" }}><NameLabel x={productNow(chat, priv)} size={14} href={link} />
+            {/* 🧾 PRODUCTS (J, 20 Nov): what the chat made before, oldest first, small icons right after its name (on its line); the name on hover. */}
+            {productsBefore(chat).map((p, k) => {
+              const said = priv ? `${p.emoji} ${p.code.toUpperCase()}`.trim() : [`${p.emoji} ${p.code}`.trim(), p.title].filter(Boolean).join(" · ");
+              return (
+                <span key={`${p.code}:${k}`} data-manager-product-old={p.code} tabIndex={0} title={`Made before: ${said}`} aria-label={`Made before: ${said}`}
+                  className="inline-flex items-center align-middle" style={{ cursor: "help", opacity: 0.8, marginLeft: 4, fontWeight: 400 }}>
+                  <Emoji e={p.emoji || "💬"} size={11} />
+                </span>
+              );
+            })}
+          </b>
           {/* 💠 POLISH2 (marks 1, 2, 4, 6, 12): no state dot (the pane's colour says it), no area tag, no turns count. The
               long bar says what the chat uses on the PC, and the dot inside it whether the chat is using usage now. */}
           <PcBar chat={chat} cost={cost} heaviest={heaviest} pcKnown={pcKnown} priv={priv} look={barLook} last={cutAt(scrub(priv, chat.history[chat.history.length - 1]?.text || chat.last || ""), 60).words} onOver={(on) => setShares(on ? "all" : null)} />
@@ -1414,6 +1426,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                   )}
                 </div>
                 {/* VOID's slot (⬛ VOID lane), as 🪐 SKY round 2 has it: one line at the foot; pressed, it rises over the chats. */}
+                {/* 📎 CLIP: with the terminal shut, what J picked on the board stands just above its line, over the chats. */}
+                {isDocked && !termOpen ? <ClipStrip colour={cc} style={{ position: "absolute", left: 8, right: 8, bottom: TERM_LINE_H + 5, zIndex: 21 }} /> : null}
                 {isDocked ? (
                   <div data-panel-slot="void" data-terminal={termOpen ? "open" : "shut"} className="absolute inset-x-0 bottom-0 z-20 flex flex-col overflow-hidden"
                     style={{ height: termOpen ? "100%" : TERM_LINE_H, transition: "height .6s cubic-bezier(.2,.7,.2,1), background .6s ease", background: termOpen ? "linear-gradient(to bottom, rgba(0,0,0,.94), #000 60px)" : "rgba(0,0,0,.92)", backdropFilter: "blur(2px)", borderTop: `1px solid ${cc.inner}66` }}>
