@@ -343,6 +343,26 @@
         { "words": "A name tag, eight handles and a fill button on every lasso-picked part" },
         { "words": "Strip taking only the background" }
       ]
+    },
+    {
+      "merge": 138,
+      "commit": "lane",
+      "at": "2026-11-20T22:30:00-08:00",
+      "added": [
+        {
+          "words": "Every chat not yet archived is a ring round the live coordinator, in its pane colour: green finished ones, red ones that need you, grey parked ones",
+          "where": "[data-manager-orbs] [data-orrery-ring]"
+        },
+        {
+          "words": "Chats left by an older coordinator stand round the one that holds them now",
+          "where": "[data-manager-orbs] [data-orrery-sun]"
+        }
+      ],
+      "removed": [
+        {
+          "words": "The ring board showing an old coordinator and missing chats written as \"working\" or \"parked\""
+        }
+      ]
     }
   ]
 }
