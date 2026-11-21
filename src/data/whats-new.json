@@ -375,6 +375,17 @@
           "words": "The ring board showing an old coordinator and missing chats written as \"working\" or \"parked\""
         }
       ]
+    },
+    {
+      "merge": 140,
+      "commit": "lane",
+      "at": "2026-11-20T22:50:00-08:00",
+      "added": [
+        { "words": "📎 Whatever you click or select on the board shows as its exact picture just above the coordinator's message line", "where": "[data-clip-strip]" },
+        { "words": "Tick a picture and it goes with your next message to the coordinator, named; tick again takes it out", "where": "[data-clip-tick]" },
+        { "words": "Many picks stack upward over the chats; past eight, +N shows them all; × lets one go", "where": "[data-clip-picks]" }
+      ],
+      "removed": []
     }
   ]
 }

@@ -166,14 +166,17 @@ export function messageOf(items: readonly Parked[]): { note: string; edits: Edit
   return { note, edits, pics, pictures };
 }
 
+/** 📎 CLIP: a picture that is a part J picked on the board says which part (`clip/clip.ts` names it). */
+const picked = (p: Pic & { name?: string }) => (p.name ? `: the part he picked on the board, ${p.name}` : "");
+
 /** One press for one prompt or a group, and the words the panel shows J he sent. */
 export function pressFor(items: readonly Parked[], view?: Record<string, unknown>): { press: Record<string, unknown>; said: string; edits: Edit[] } {
   const target = items[0]!.target;
   const m = messageOf(items);
   if (!m.edits.length && !m.pictures.length) return { press: { kind: "say", target, text: m.note }, said: m.note, edits: [] };
   const base = pressOf(m.edits, m.pics, m.note, target, view);
-  const rows = [...base.edits, ...m.pictures.map((x) => ({ n: x.n, kind: "area", words: `Picture J added to ${items.length > 1 ? `item ${x.item}` : "his words"}`, targets: [], after: [], picture: x.pic }))];
-  const lines = [...(m.edits.length ? [summaryOf(m.edits)] : []), ...m.pictures.map((x) => `${x.n}. Picture J added${items.length > 1 ? ` to item ${x.item}` : ""}.`)];
+  const rows = [...base.edits, ...m.pictures.map((x) => ({ n: x.n, kind: "area", words: `Picture J added to ${items.length > 1 ? `item ${x.item}` : "his words"}${picked(x.pic)}`, targets: [], after: [], picture: { mime: x.pic.mime, data: x.pic.data } }))];
+  const lines = [...(m.edits.length ? [summaryOf(m.edits)] : []), ...m.pictures.map((x) => `${x.n}. Picture J added${items.length > 1 ? ` to item ${x.item}` : ""}${picked(x.pic)}.`)];
   const summary = lines.join("\n");
   return { press: { ...base, edits: rows, summary, order: [...base.order, ...m.pictures.map((x) => x.n)] }, said: `${m.note}${summary ? `\n${summary}` : ""}`, edits: m.edits };
 }
