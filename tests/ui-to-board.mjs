@@ -238,6 +238,9 @@ check("copy what moved lists the renamed part with its code file", moved.include
 const bare = async () => page.evaluate(() => { const f = document.querySelector("[data-frame]").getBoundingClientRect(); for (let y = f.bottom - 20; y > f.top + 20; y -= 30) for (let x = f.right - 20; x > f.left + 20; x -= 40) { if (y > innerHeight - 60 || x > innerWidth - 20) continue; if (document.elementFromPoint(x, y)?.hasAttribute("data-frame")) return [x, y]; } return null; });
 const wheelAt = async () => { const at = await bare(); if (at) { await page.mouse.click(at[0], at[1], { button: "right" }); await page.waitForTimeout(600); } return at; };
 await page.keyboard.press("Escape").catch(() => {});
+/* 🔍 FOCUS: a pick opens on its own, with no page behind it; the + wheel is the board's. */
+await page.locator("[data-focus-board]").click({ timeout: 4000 }).catch(() => {});
+await page.waitForTimeout(1000);
 let spot = await wheelAt();
 const addPiece = page.locator('[data-radial] [aria-label="Add a screen"]');
 check("the + wheel on an Interface shows Add a screen", !!spot && (await addPiece.count()) > 0, spot ? "" : "no bare spot on the page");
