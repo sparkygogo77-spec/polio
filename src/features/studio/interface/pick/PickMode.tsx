@@ -19,6 +19,7 @@ import { Button } from "@/core/ui/button";
 import { Tooltip } from "@/core/ui/tooltip";
 import { useBuilds } from "@/features/builds/store";
 import { useStudio } from "@/features/studio/board/store";
+import { FocusBar } from "../focus/FocusBar";
 import { ScreenList } from "./ScreenList";
 import { codeOf, landPending, loadHooks, movesText, nameOf, partAt, takePart, type CodeTie } from "./dissect";
 
@@ -192,6 +193,7 @@ export function PickPress() {
       </Tooltip>
       {on ? <PickLayer /> : null}
       <ScreenList />
+      <FocusBar />
     </>
   );
 }

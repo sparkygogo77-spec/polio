@@ -317,6 +317,18 @@
         { "words": "Versions opens every version, newest first; a model opens in Models to rotate and mark up", "where": "[data-download-expand]" }
       ],
       "removed": []
+    },
+    {
+      "merge": 136,
+      "commit": "lane",
+      "at": "2026-11-20T21:40:00-08:00",
+      "added": [
+        { "words": "🔍 A piece you pick with the crosshair opens on its own: no board behind it, zoomed to fit", "where": "[data-board-focus]" },
+        { "words": "Pick a second and a wheel slides between them, each zoomed to fit (arrows, the mouse wheel over it, or Alt + ← / →)", "where": "[data-focus-wheel]" },
+        { "words": "On the board puts every piece back at its position; pick a part there and press Focus to go back in", "where": "[data-focus-board]" },
+        { "words": "On its own marks a piece as not part of a site, so its build opens straight in Focus", "where": "[data-focus-own]" }
+      ],
+      "removed": []
     }
   ]
 }

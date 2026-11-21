@@ -184,6 +184,10 @@ await page.waitForTimeout(1200);
 takes.push(await pickAndShoot(() => [...document.querySelectorAll("[data-manager-pane]")].find((e) => e.getBoundingClientRect().height > 30), "chat-pane"));
 await page.mouse.move(1200, 700);
 
+/* 🔍 FOCUS: a pick opens on its own now; the copies are compared on the board, where all three stand. */
+await page.locator("[data-focus-board]").click({ timeout: 4000 }).catch(() => {});
+await page.waitForTimeout(1200);
+
 /* 1 and 2 for each. */
 for (const t of takes) {
   if (t.missing || !t.shot) { check(`${t.label}: picked`, false, t.missing ? "part not found" : "no copy landed"); continue; }
