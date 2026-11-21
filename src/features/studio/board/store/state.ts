@@ -498,6 +498,8 @@ export interface StudioState extends Doc {
   clearSelection: () => void;
   /** The page's background: picked like a part, cut, and put back. */
   selectBackground: () => void;
+  /** Remove every part and drawing on the active board in one undo step; returns how many went. */
+  stripPage: () => number;
   cutBackground: () => boolean;
   pasteBackground: () => boolean;
   /** Cut takes what is selected — parts or the background — and paste puts back whatever was cut last. */

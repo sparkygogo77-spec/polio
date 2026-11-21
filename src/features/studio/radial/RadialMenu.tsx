@@ -105,6 +105,8 @@ export function RadialMenu() {
   const [adding, setAdding] = React.useState(false);
   // Re-renders the tray when looks are copied, so Paste lights up.
   const [, setCarried] = React.useState(0);
+  /* Strip bare asks once before it clears the board: how many parts and drawings would go (J, 20 Nov 2026). */
+  const [stripAsk, setStripAsk] = React.useState<number | null>(null);
   /* The look Copy look holds (partLookApply.ts), here or on another board. */
   const heldLook = useLookClip((st) => st.look);
   const nodes = useStudio((s) => s.nodes);
@@ -177,6 +179,7 @@ export function RadialMenu() {
     setSubPick(open?.slot === "write" ? "say" : null);
     setWriteMore(false);
     setAdding(false);
+    setStripAsk(null);
   }, [seq, open?.slot]);
 
   React.useEffect(() => {
@@ -184,6 +187,7 @@ export function RadialMenu() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       if (subPick) setSubPick(null);
+      else if (stripAsk !== null) setStripAsk(null);
       else if (picked) setPicked(null);
       else if (adding) setAdding(false);
       else closeRadial();
@@ -436,6 +440,47 @@ export function RadialMenu() {
     );
   }
   if (!node && !bg) return null;
+
+  /* The old Strip, kept under its own name: the background's texture, fill and veil go, held for ⌘V. */
+  function stripBackground() {
+    const took = s().cutBackground();
+    ctx.publish({
+      key: "studio:background",
+      title: took ? "The background is stripped bare" : "The background is already bare",
+      body: took ? "⌘V puts it back." : undefined,
+      level: took ? "success" : "info",
+      source: "studio",
+      toast: true,
+    });
+    play(took ? "deny" : "tap");
+  }
+
+  /* Strip bare's one ask, where the wheel was. */
+  if (bg && stripAsk !== null) {
+    const doStrip = () => {
+      const n = s().stripPage();
+      ctx.publish({ key: "studio:strip", title: n ? `Removed ${n} part${n === 1 ? "" : "s"} from this board` : "This board is already bare", body: n ? "Undo puts them all back." : undefined, level: n ? "success" : "info", source: "studio", toast: true });
+      play(n ? "deny" : "tap");
+      closeRadial();
+    };
+    return (
+      <div data-radial className="pointer-events-none fixed inset-0 z-[68]" onContextMenu={(e) => e.preventDefault()}>
+        <div
+          data-strip-ask=""
+          role="alertdialog"
+          aria-label="Strip bare"
+          className="pointer-events-auto absolute w-64 -translate-x-1/2 -translate-y-1/2 rounded-lg border border-border bg-elevated p-3 text-small shadow-lg"
+          style={{ left: px, top: py }}
+        >
+          <p className="text-fg">Remove all {stripAsk} part{stripAsk === 1 ? "" : "s"} from this board? Undo works.</p>
+          <div className="mt-3 flex justify-end gap-2">
+            <button type="button" data-strip-keep="" className="rounded-md border border-border px-2.5 py-1 text-fg-muted hover:text-fg" onClick={() => { play("tap"); setStripAsk(null); }}>Keep</button>
+            <button type="button" data-strip-confirm="" autoFocus className="rounded-md bg-down px-2.5 py-1 text-white hover:opacity-90" onClick={doStrip}>Remove all</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
   /* An Interface's page wheel has Add a screen where Import is (`bgSlots`). */
   const slots = bg ? bgSlots() : SLOTS;
 
@@ -457,19 +502,19 @@ export function RadialMenu() {
       }
       // Import moved here when Cut went; Cut and Strip were one thing twice.
       if (id === "duplicate") { picture.current?.click(); return; }
+      /* Strip bare clears the board: every part and drawing on it, after one ask, in one step of undo (`stripPage`).
+         Taking only the background off is the tray's "Strip the background only". */
       if (id === "delete") {
-        const took = s().cutBackground();
-        ctx.publish({
-          key: "studio:background",
-          // Only Strip reaches here now, so the branch that named the other one has gone with it.
-          title: took ? "The background is stripped bare" : "The background is already bare",
-          body: took ? "⌘V puts it back." : undefined,
-          level: took ? "success" : "info",
-          source: "studio",
-          toast: true,
-        });
-        play(took ? "deny" : "tap");
-        closeRadial();
+        const st = s();
+        const count = st.nodes.filter((n) => n.pageId === st.activePageId).length + st.shapes.filter((sh) => sh.pageId === st.activePageId).length;
+        if (!count) {
+          ctx.publish({ key: "studio:strip", title: "This board is already bare", level: "info", source: "studio", toast: true });
+          play("tap");
+          closeRadial();
+          return;
+        }
+        play("open");
+        setStripAsk(count);
       }
       return;
     }
@@ -571,6 +616,7 @@ export function RadialMenu() {
     ? [
         // "Here" means here: the board's own Preview, the same as `p`, not the full address the part's tray goes to.
         { id: "preview", label: "Preview here", icon: <Eye className="size-3" />, primary: true, onClick: () => { closeRadial(); s().setMode("preview"); } },
+        { id: "strip-bg", label: "Strip the background only", icon: <Eraser className="size-3" />, onClick: () => { stripBackground(); closeRadial(); } },
         { id: "paste", label: "Put the background back", icon: <ClipboardPaste className="size-3" />, disabled: !heldBackground(), onClick: () => { s().pasteBackground(); } },
         /* A part from one of your other sites, placed here in this site's look (RemixCard.tsx). */
         { id: "remix", label: "Bring from another site…", icon: <Shuffle className="size-3" />, onClick: () => { closeRadial(); openRemix(); } },

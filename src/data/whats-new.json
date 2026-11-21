@@ -329,6 +329,20 @@
         { "words": "Paste or drop a picture on the message box and it goes with your words", "where": "[data-void-text-input]" }
       ],
       "removed": []
+    },
+    {
+      "merge": 137,
+      "commit": "lane",
+      "at": "2026-11-20T21:30:00-08:00",
+      "added": [
+        { "words": "Many parts picked with the lasso: one frame, one tag (\"12 parts\", sizes on hover), one set of handles that sizes them all", "where": "[data-lasso-frame]" },
+        { "words": "Right-click the page, Strip: asks once, then clears every part on the board; undo brings them back", "where": "[data-strip-ask]" },
+        { "words": "The old background-only strip is in the page wheel tray as \"Strip the background only\"" }
+      ],
+      "removed": [
+        { "words": "A name tag, eight handles and a fill button on every lasso-picked part" },
+        { "words": "Strip taking only the background" }
+      ]
     }
   ]
 }

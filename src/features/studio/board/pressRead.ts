@@ -169,8 +169,14 @@ function coveredHolder(st: StudioState, pickedId: string, hit: StudioNode): Stud
 }
 
 /** A locked group's resize: the group as one box, its members as they were. */
+/** The frame round many picked parts (a lasso) sizes them all as one, as a held group's frame does (`SELECTION_FRAME`). */
+export const SELECTION_FRAME = "__selection";
 export function groupDrag(st: StudioState, groupId: string, handle: Handle, p: Point): Drag | null {
-  const b = groupBounds(st.nodes.filter((n) => n.pageId === st.activePageId), groupId);
+  const onPage = st.nodes.filter((n) => n.pageId === st.activePageId);
+  const picked = new Set(st.selection);
+  const b = groupId === SELECTION_FRAME
+    ? groupBounds(onPage.filter((n) => picked.has(n.id) && !n.locked).map((n) => ({ ...n, groupId: SELECTION_FRAME })), SELECTION_FRAME)
+    : groupBounds(onPage, groupId);
   if (!b) return null;
   return {
     kind: "group", startX: p.x, startY: p.y, groupId, handle,

@@ -210,7 +210,7 @@ function turnOf(art: { transform?: string; origin?: string; rotate?: string; sca
   return { ...(tf ? { transform: tf } : {}), ...(rotate ? { rotate } : {}), ...(scale ? { scale } : {}), ...(art.origin ? { transformOrigin: art.origin } : {}) };
 }
 
-export const NodeView = React.memo(function NodeView({ node, name, selected, inHeldGroup, theme, palette, zoom, light, page, layers, flash, decide, stack, at }: { node: StudioNode; name: string; selected: boolean; inHeldGroup?: boolean; theme: ReturnType<typeof themeFrom>; palette: Palette; zoom: number; light?: Light; page: { w: number; h: number }; layers?: TextureLayer[]; flash?: boolean; decide?: Decision["why"] | null; /** How it stands: the ride a pinned part (or one inside it) takes with the view, and its level over the flow (`themeDraw.tsx#stacksOf`). */ stack?: { translate?: string; z: number }; /** Its element path's code, when a motion rule names a path it stands under (`capturedMotion.ts#codesWorn`). */ at?: string }) {
+export const NodeView = React.memo(function NodeView({ node, name, selected, many, inHeldGroup, theme, palette, zoom, light, page, layers, flash, decide, stack, at }: { node: StudioNode; name: string; selected: boolean; /** One of many picked (a lasso): a thin outline only; the board draws one frame, one tag and one set of handles round them all (J, 20 Nov 2026). */ many?: boolean; inHeldGroup?: boolean; theme: ReturnType<typeof themeFrom>; palette: Palette; zoom: number; light?: Light; page: { w: number; h: number }; layers?: TextureLayer[]; flash?: boolean; decide?: Decision["why"] | null; /** How it stands: the ride a pinned part (or one inside it) takes with the view, and its level over the flow (`themeDraw.tsx#stacksOf`). */ stack?: { translate?: string; z: number }; /** Its element path's code, when a motion rule names a path it stands under (`capturedMotion.ts#codesWorn`). */ at?: string }) {
   // What a picked part is marked in: the far side of its own aura or fill.
   // Not the app's accent, which was the loudest thing on the board and sat
   // on top of the aura you were editing.
@@ -602,8 +602,8 @@ export const NodeView = React.memo(function NodeView({ node, name, selected, inH
 
       {/* A picture being remade says so on the part, with Cancel (RemakePicture.tsx). */}
       <RemakeOnPart nodeId={node.id} />
-      {/* label chip: what this is, in the builder's words */}
-      <div
+      {/* label chip: what this is, in the builder's words. Not on one of many picked: the board's one frame says how many (J, 20 Nov 2026: forty tags piled up unreadably). */}
+      {selected && many ? null : <div
         className={cn("pointer-events-none absolute left-0 flex origin-bottom-left items-center gap-1 whitespace-nowrap rounded-sm border border-border bg-panel/95 px-1.5 py-0.5 text-small text-fg shadow-sm transition-opacity", selected ? "opacity-100" : "opacity-0 group-hover:opacity-100")}
         style={{ top: -6, transform: "translateY(-100%) scale(var(--chip-scale, 1))" }}
       >
@@ -638,10 +638,10 @@ export const NodeView = React.memo(function NodeView({ node, name, selected, inH
         {node.priority !== "must" ? <span className="rounded-xs border border-border px-1 text-fine uppercase text-fg-faint">{node.priority}</span> : null}
         {node.locked ? <span className="text-fine text-fg-faint">locked</span> : null}
         {appAreaName(node) !== null ? <span data-app-area-chip="" className="rounded-xs border border-border px-1 text-fine text-fg-muted">{appAreaLabel(appAreaName(node)!)}</span> : null}
-      </div>
+      </div>}
 
       {/* A member of a held group is sized by the group's frame, not by handles of its own. */}
-      {selected && !node.locked && !inHeldGroup
+      {selected && !many && !node.locked && !inHeldGroup
         ? hugs
           // On the path's own extremes: on a diagonal the two corner handles
           // land on the two ends of the line and the rest sit on its sides.
@@ -675,7 +675,7 @@ export const NodeView = React.memo(function NodeView({ node, name, selected, inH
               </span>
             ))
         : null}
-      {selected && !node.locked && !inHeldGroup ? <FillTab node={node} chipScale={chipScale} /> : null}
+      {selected && !many && !node.locked && !inHeldGroup ? <FillTab node={node} chipScale={chipScale} /> : null}
       {/* Not on a part only its code shows (a hidden state's buttons: the trade knobs, the tour's dots): what it does is its code's, and a badge on each stacked over the state (J, 2026-10-05). */}
       {decide && !node.state ? <DecideBadge node={node} why={decide} chipScale={chipScale} /> : null}
     </div>
