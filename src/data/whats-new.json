@@ -317,6 +317,18 @@
         { "words": "Versions opens every version, newest first; a model opens in Models to rotate and mark up", "where": "[data-download-expand]" }
       ],
       "removed": []
+    },
+    {
+      "merge": 136,
+      "commit": "lane",
+      "at": "2026-11-20T21:30:00-08:00",
+      "added": [
+        { "words": "🅿️ Park beside Send in the coordinator's message box puts the whole prompt to the side: words, pictures, Mark up edits. It stays through a reload", "where": "[data-void-park]" },
+        { "words": "Parked prompts sit in a tray above the box, one card each: Edit, Send alone, or delete", "where": "[data-park-tray]" },
+        { "words": "One line says when to send them together and how many messages it saves, or that it is too much for one message and how to split it; one press sends a group as one numbered message", "where": "[data-park-advice]" },
+        { "words": "Paste or drop a picture on the message box and it goes with your words", "where": "[data-void-text-input]" }
+      ],
+      "removed": []
     }
   ]
 }
