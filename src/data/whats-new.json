@@ -414,6 +414,21 @@
         { "words": "Many picks stack upward over the chats; past eight, +N shows them all; × lets one go", "where": "[data-clip-picks]" }
       ],
       "removed": []
+    },
+    {
+      "merge": 143,
+      "commit": "lane",
+      "at": "2026-11-20T23:30:00-08:00",
+      "added": [
+        { "words": "📐 Drag a picked panel piece by an edge and it lays itself out again like the real panel: rows widen, words wrap, icons and buttons keep their size, what sits at the right stays at the right", "where": "[data-resize]" },
+        { "words": "Drag a part inside a picked piece (its bottom handle, say) and that part grows while everything under it moves down", "where": "[data-resize='s']" },
+        { "words": "Drag a site section by an edge and what is inside follows: across it widens, centred stays centred, right stays right, words wrap and their box grows", "where": "[data-resize='e']" },
+        { "words": "A picture has no layout, so it scales and says \"picture: scales\" while you drag", "where": "[data-stretch-note]" },
+        { "words": "Hold Shift to keep the shape, Alt to pull both sides from the middle; one undo puts a whole stretch back", "where": "[data-resize='se']" }
+      ],
+      "removed": [
+        { "words": "The empty box that grew on its own when you dragged an edge" }
+      ]
     }
   ]
 }

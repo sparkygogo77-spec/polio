@@ -81,6 +81,8 @@ import { NodeView } from "./NodeView";
 import { startEdgeScroll } from "./edgeScroll";
 import { afterWordsDeclined, pressRule } from "./press";
 import { groupDrag, moveDrag, readPress, resizeDrag, SELECTION_FRAME } from "./pressRead";
+import { pulled } from "./stretch";
+import { wholePick } from "./stretchPlan";
 
 /**
  * The board: the desktop page with its boxes, or the page on a tablet or a
@@ -1174,6 +1176,9 @@ export function DesktopCanvas() {
     switch (rule) {
       case "ignore": return;
       case "group-resize": {
+        /* A whole picked piece in hand (as it is when it lands): the frame's handles stretch it as its own do, by its layout (📐 STRETCH). */
+        const piece = read.groupHandle!.dataset.groupId === SELECTION_FRAME ? wholePick(store) : null;
+        if (piece) { capture(); setCeiling(null); setDrag(resizeDrag(store, piece, read.groupHandle!.dataset.groupResize as Handle, p)); return; }
         const d = groupDrag(store, read.groupHandle!.dataset.groupId ?? "", read.groupHandle!.dataset.groupResize as Handle, p);
         if (d) { capture(); setCeiling(null); setDrag(d); }
         return;
@@ -1328,17 +1333,11 @@ export function DesktopCanvas() {
       if (!drag.moved) store.commit();
       const o = drag.origin[drag.nodeId]!;
       const h = drag.handle;
-      let { x, y, w, hgt } = { x: o.x, y: o.y, w: o.w, hgt: o.h };
-      if (h.includes("e")) w = Math.max(MIN_W, o.w + dxRaw);
-      if (h.includes("s")) hgt = Math.max(MIN_H, o.h + dyRaw);
-      if (h.includes("w")) {
-        w = Math.max(MIN_W, o.w - dxRaw);
-        x = o.x + (o.w - w);
-      }
-      if (h.includes("n")) {
-        hgt = Math.max(MIN_H, o.h - dyRaw);
-        y = o.y + (o.h - hgt);
-      }
+      /* Shift keeps its shape, Alt pulls both sides about its middle (📐 STRETCH, `stretch.ts#pulled`). */
+      const keys = { shift: "shiftKey" in e && e.shiftKey, alt: "altKey" in e && e.altKey };
+      const pull = pulled(o, h, dxRaw, dyRaw, { w: Math.min(MIN_W, o.w), h: Math.min(MIN_H, o.h) }, keys);
+      const x = pull.x, y = pull.y;
+      let w = pull.w, hgt = pull.h;
       // Right and bottom edges snap to the frame and to neighbours.
       const thr = 6 / zoom;
       const xs = [frameWidth, frameWidth / 2, ...nodes.filter((n) => n.id !== drag.nodeId).flatMap((n) => [n.x, n.x + n.w])];
@@ -1352,7 +1351,10 @@ export function DesktopCanvas() {
       const frameId = (drag.frames ?? stateFrames(store.nodes)).frameOf.get(drag.nodeId);
       const fr = frameId ? store.nodes.find((n) => n.id === frameId) : null;
       if (fr && inside(o, fr, 0)) to = keepInFrame(to, fr);
-      useStudio.setState({ nodes: store.nodes.map((n) => (n.id === drag.nodeId ? { ...n, ...to } : drag.riders?.includes(n.id) && drag.origin?.[n.id] ? { ...n, ...resizedWith(o, to, drag.origin[n.id]!) } : n)) });
+      /* What is inside goes where its layout puts it (📐 STRETCH, `stretchPlan.ts`); where the layout sizes the held part itself (a pick as tall as its words), that is its box. */
+      const follow = drag.stretch?.follow(to, h) ?? null;
+      if (follow?.[drag.nodeId]) to = follow[drag.nodeId]!;
+      useStudio.setState({ nodes: store.nodes.map((n) => (n.id === drag.nodeId ? { ...n, ...to } : follow?.[n.id] ? { ...n, ...follow[n.id] } : drag.riders?.includes(n.id) && drag.origin?.[n.id] ? { ...n, ...resizedWith(o, to, drag.origin[n.id]!) } : n)) });
       setGuides({ x: gx, y: gy });
       setDrag({ ...drag, moved: true, snapped: gx.length > 0 || gy.length > 0 });
       return;
@@ -1534,7 +1536,8 @@ export function DesktopCanvas() {
       /* What holds what may have changed: the components are read again (`components.ts`). */
       rereadComponents();
       // Grid-snap only when no guide claimed the position: a guide is more exact than the grid.
-      if (drag.kind === "resize" && drag.riders?.length) {
+      if (drag.kind === "resize") drag.stretch?.done();
+      if (drag.kind === "resize" && (drag.riders?.length || drag.stretch?.riders.length || drag.stretch?.how === "flow")) {
         /* A component resized whole is not snapped: its layers were placed on its box, and a snapped box would leave them a pixel off. */
       } else if (!drag.snapped && drag.kind === "node" && (drag.riders?.length || (drag.ids?.length ?? 0) > 1)) {
         /*
@@ -2195,6 +2198,20 @@ export function DesktopCanvas() {
             ) : null}
           </div>
         ))}
+
+        {/* A picture pulled by an edge has no layout to stretch, and says so while it is pulled (📐 STRETCH). */}
+        {drag?.kind === "resize" && drag.moved && drag.stretch?.how === "picture" ? (() => {
+          const held = nodes.find((n) => n.id === drag.nodeId);
+          return held ? (
+            <span
+              data-stretch-note="picture"
+              className="pointer-events-none absolute z-20 origin-top-left whitespace-nowrap rounded-sm border border-border bg-panel/95 px-1.5 py-0.5 text-small text-fg-muted shadow-sm"
+              style={{ left: held.x, top: held.y + held.h + 8 / zoom, transform: `scale(${Math.max(1, 1 / zoom)})` }}
+            >
+              picture: scales
+            </span>
+          ) : null;
+        })() : null}
 
         {/* Many picked: the one frame, its tag ("12 parts", each one's size on hover) and its eight handles, which size them all as one. */}
         {lasso ? (
