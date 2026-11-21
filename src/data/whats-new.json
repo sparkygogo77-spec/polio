@@ -343,6 +343,18 @@
         { "words": "A name tag, eight handles and a fill button on every lasso-picked part" },
         { "words": "Strip taking only the background" }
       ]
+    },
+    {
+      "merge": 138,
+      "commit": "lane",
+      "at": "2026-11-20T22:00:00-08:00",
+      "added": [
+        { "words": "Remove Helper from this PC: a red button at the bottom of the Agents dock (the page you pair on). It works only while this browser is paired, and only after you type REMOVE" },
+        { "words": "Before anything goes, the Helper lists what it will take off the PC, read from the PC just then: its folder, shortcuts, Start menu entry, Installed apps entry, link, settings, and what is still running. Your Pleo folder and work are listed as not touched" },
+        { "words": "The removal now also finds things older installs never wrote down (desktop shortcuts, Start menu, Startup), ends what is still running out of the folder, and checks each thing is gone" },
+        { "words": "Needs the Helper updated once: run Update Polio Helper after this merge" }
+      ],
+      "removed": []
     }
   ]
 }

@@ -45,6 +45,12 @@
  *   and never in a URL. A script on the Builder page (a captured site's,
  *   say) can't read the frame or send its Origin, so it can't drive this.
  * - Pause, Stop and the rest are taken only from the dock, and only as J.
+ * - Remove Helper from this PC (helper/remove/self-remove.ts) is two steps,
+ *   both from the paired dock as J: POST /remove/plan answers with what
+ *   would be removed and a one-time code; POST /remove takes that code back
+ *   (good once, for two minutes) with the word REMOVE typed, and only then
+ *   starts the removal. The Builder page, a lane's ticket, a request with no
+ *   Origin or no token, and a code used before are all refused.
  *
  * The stream is newline-delimited JSON over a plain streamed response, not
  * a WebSocket (Chrome's local-network rules gate those separately).
@@ -73,6 +79,7 @@ import { describeCall, type BridgeLog } from "./bridgeLog.ts";
 import { answerLanes, archiveLanes, askLanes, costFor, downloadFileAt, downloadHeaders, lanesFileAt, lanesFileHeaders, nameLanes, pressLanes, readLanes, readMarks, type LanesFiles } from "./lanes.ts";
 import { MARKUP_MAX_BODY } from "./markup.ts";
 import type { Pairing } from "./pairing.ts";
+import { REMOVE_CODE_MS, REMOVE_WORD, RemoveGate, type SelfRemover } from "../remove/self-remove.ts";
 import type { SiteTickets } from "./tickets.ts";
 
 /** What the server needs behind it: the runner alone, or the coordinator's queue in front of it. */
@@ -122,7 +129,11 @@ export async function startHelperServer(opts: {
   pc?: PcReader;
   /** Which Helper this is (helper/install/version.ts); GET /health says it, so an old one shows. */
   installed?: { version: string | null; commit: string | null };
+  /** This install taking itself off the PC; without it (a helper run from a work folder) /remove says so. */
+  remove?: SelfRemover;
 }): Promise<HelperServer> {
+  const removeGate = new RemoveGate();
+  let removing = false;
   const builder = opts.builderOrigin ?? BUILDER_ORIGIN;
   let port = opts.port ?? HELPER_PORT;
   const streams = new Set<ServerResponse>();
@@ -320,6 +331,30 @@ export async function startHelperServer(opts: {
       if (b.source !== "polio-builder" || b.kind !== "site" || typeof b.ok !== "boolean") return refuse(res, 400, "not a site reply");
       wait.answer(b.ok ? { ok: true, result: b.result } : { ok: false, says: String(b.says ?? "the Builder refused the call") });
       return send(res, 200, { ok: true });
+    }
+    // Remove Helper from this PC: the list and its one-time code, then the removal itself.
+    if (path === "/remove/plan" || path === "/remove") {
+      if (method !== "POST") return refuse(res, 405, "POST only");
+      if (!opts.remove) return refuse(res, 404, "this helper wasn't put here by setup, so there is nothing to remove");
+      const b = (await body(req)) as Record<string, unknown>;
+      if (b?.by !== "j") return refuse(res, 403, "removing the helper is J's to ask");
+      if (removing) return refuse(res, 409, "the helper is already being removed");
+      if (path === "/remove/plan") {
+        const everything = b.everything === true;
+        let plan;
+        try { plan = await opts.remove.plan({ everything }); } catch (e) { return refuse(res, 500, String((e as Error).message)); }
+        return send(res, 200, { ok: true, ...plan, everything, word: REMOVE_WORD, code: removeGate.issue(everything), codeMs: REMOVE_CODE_MS });
+      }
+      // The code first: a wrong word still ends it, so each try needs a fresh list.
+      const took = removeGate.take(b.code);
+      if (!took.ok) return refuse(res, 403, took.error);
+      if (b.typed !== REMOVE_WORD) return refuse(res, 400, `type ${REMOVE_WORD} to remove the helper`);
+      removing = true;
+      try {
+        const started = await opts.remove.run({ everything: took.everything });
+        console.log("Removing this helper from the PC, asked by J from the dock");
+        return send(res, 200, { ok: true, removing: true, ...started });
+      } catch (e) { removing = false; return refuse(res, 500, String((e as Error).message)); }
     }
     // The daily token cap (audit risk 3): see it, and J changes it.
     if (path === "/caps" && method === "GET") {
