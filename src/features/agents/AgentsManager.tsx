@@ -59,6 +59,7 @@ import { stepsOf } from "./manager";
 import { openNaming } from "./naming/store";
 import { MessageVoid, Parts, ProductsPage, emptyWords, keepUnit, readUnit, stepParts, useConnect, withWholeLines, type ContextUnit, type VoidLook } from "./panel";
 import { MarkQueue } from "./panel/MarkQueue";
+import { ClipStrip } from "./clip/ClipStrip";
 import { readLog } from "./panel/voidFeed";
 import { DownloadCard } from "./panel/DownloadCard";
 import { MERGE_COLOUR, mergeState, useMergePress, wentLive, type MergeState } from "./panel/merge";
@@ -1425,6 +1426,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                   )}
                 </div>
                 {/* VOID's slot (⬛ VOID lane), as 🪐 SKY round 2 has it: one line at the foot; pressed, it rises over the chats. */}
+                {/* 📎 CLIP: with the terminal shut, what J picked on the board stands just above its line, over the chats. */}
+                {isDocked && !termOpen ? <ClipStrip colour={cc} style={{ position: "absolute", left: 8, right: 8, bottom: TERM_LINE_H + 5, zIndex: 21 }} /> : null}
                 {isDocked ? (
                   <div data-panel-slot="void" data-terminal={termOpen ? "open" : "shut"} className="absolute inset-x-0 bottom-0 z-20 flex flex-col overflow-hidden"
                     style={{ height: termOpen ? "100%" : TERM_LINE_H, transition: "height .6s cubic-bezier(.2,.7,.2,1), background .6s ease", background: termOpen ? "linear-gradient(to bottom, rgba(0,0,0,.94), #000 60px)" : "rgba(0,0,0,.92)", backdropFilter: "blur(2px)", borderTop: `1px solid ${cc.inner}66` }}>
