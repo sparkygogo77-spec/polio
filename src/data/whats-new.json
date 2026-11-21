@@ -306,6 +306,17 @@
       "removed": [
         { "words": "The Helper spread over two folders in your user folder (it moves into one, keeping your pairing)" }
       ]
+    },
+    {
+      "merge": 135,
+      "commit": "lane",
+      "at": "2026-11-20T15:00:00-08:00",
+      "added": [
+        { "words": "📥 A chat's finished file (an installer, a model, a zip) shows as a download card under its message in the coordinator panel: name, size, version", "where": "[data-download-card]" },
+        { "words": "Pressing it asks first (Save or Cancel); only Save downloads it", "where": "[data-download-save]" },
+        { "words": "Versions opens every version, newest first; a model opens in Models to rotate and mark up", "where": "[data-download-expand]" }
+      ],
+      "removed": []
     }
   ]
 }

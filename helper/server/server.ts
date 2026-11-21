@@ -36,7 +36,8 @@
  *                                    requests, the stream and every control
  *   A request with any other Origin, or none, is refused (GET /dock alone
  *   is a page load, which carries no Origin; the page's frame-ancestors
- *   lets only the Builder frame it). GET /lanes/file/<path> is the other
+ *   lets only the Builder frame it). GET /lanes/file/<path> (and 📥 GET
+ *   /lanes/download/<path>, a file on a chat's `files` list) is the other
  *   exception: the decisions panel's pictures, files under handovers/ that
  *   an <img> or a frame loads with no Origin. Read-only, pictures and what
  *   an html design pulls in only, and an html page always sandboxed.
@@ -62,14 +63,14 @@
  *   goes down the dock's stream as a `{kind: "site-log", entry}` line.
  */
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from "node:http";
-import { existsSync, readFileSync } from "node:fs";
+import { createReadStream, existsSync, readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { problems, type Message, type Plan } from "../contract.ts";
 import type { ControlResult } from "../agents/runner.ts";
 import { describeCall, type BridgeLog } from "./bridgeLog.ts";
-import { answerLanes, archiveLanes, askLanes, costFor, lanesFileAt, lanesFileHeaders, nameLanes, pressLanes, readLanes, readMarks, type LanesFiles } from "./lanes.ts";
+import { answerLanes, archiveLanes, askLanes, costFor, downloadFileAt, downloadHeaders, lanesFileAt, lanesFileHeaders, nameLanes, pressLanes, readLanes, readMarks, type LanesFiles } from "./lanes.ts";
 import { MARKUP_MAX_BODY } from "./markup.ts";
 import type { Pairing } from "./pairing.ts";
 import type { SiteTickets } from "./tickets.ts";
@@ -181,6 +182,16 @@ export async function startHelperServer(opts: {
       if (!at) return refuse(res, 404, "no such picture");
       res.writeHead(200, { ...lanesFileHeaders(at.type, builder), ...(who === "builder" ? { "access-control-allow-origin": builder, vary: "Origin" } : {}) });
       return res.end(readFileSync(at.path));
+    }
+
+    // 📥 DOWNLOAD: a chat's finished file, only one named on a row's `files` list, under handovers/open/, always as an attachment.
+    if (method === "GET" && path.startsWith("/lanes/download/")) {
+      let rel = "";
+      try { rel = path.slice("/lanes/download/".length).split("/").map(decodeURIComponent).join("/"); } catch { /* a broken escape: no such file */ }
+      const at = opts.lanes ? downloadFileAt(opts.lanes.file, rel) : null;
+      if (!at) return refuse(res, 404, "that file isn't on any chat's finished list");
+      res.writeHead(200, { ...downloadHeaders(at), ...(who === "builder" ? { "access-control-allow-origin": builder, vary: "Origin" } : {}) });
+      return void createReadStream(at.path).on("error", () => res.destroy()).pipe(res);
     }
 
     // The Builder page may only ask whether a helper is here, read the lanes, and answer a question or ask for new options on it.
