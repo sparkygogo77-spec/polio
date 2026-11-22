@@ -415,9 +415,30 @@ export async function finish(cwd) {
   process.exitCode = 1;
 }
 
+/**
+ * For the coordinator, on J's PC, with git alone (no token): every branch
+ * marked ready that is not in base yet, and why. Run `git fetch origin` first.
+ * Returns [{ branch, p, title, state: "waits" | "not merged yet", why }].
+ */
+export function status(cwd) {
+  const rows = [];
+  for (const ref of git(cwd, "for-each-ref", "--format=%(refname:short)", "refs/remotes/origin/claude").split("\n").filter(Boolean)) {
+    const branch = ref.replace(/^origin\//, "");
+    if (branch === BASE || tryGit(cwd, "merge-base", "--is-ancestor", ref, baseRef).ok) continue;
+    // The lane's own last commit: under any "merge base in" commits this workflow added.
+    const own = git(cwd, "log", "--first-parent", "-20", "--format=%H %cn", ref).split("\n").find((l) => l.slice(41) !== BOT)?.slice(0, 40);
+    const marker = own ? readMarker(git(cwd, "log", "-1", "--format=%B", own)) : null;
+    if (!marker) continue;
+    const d = decide({ repo: REPO, fork: false, branch, actor: "owner", owner: "owner", message: git(cwd, "log", "-1", "--format=%B", own), files: git(cwd, "diff", "--name-only", `${baseRef}...${ref}`).split("\n").filter(Boolean) });
+    rows.push({ branch, p: marker.p, title: marker.title, state: d.action === "waits" ? "waits" : "not merged yet", why: d.action === "waits" ? d.why : "checks still running, red, or a conflict: see its pull request" });
+  }
+  return rows;
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const [cmd, dir = "."] = process.argv.slice(2);
   if (cmd === "prepare") await prepare(dir);
   else if (cmd === "finish") await finish(dir);
-  else { console.error("usage: node auto-merge.mjs prepare|finish <checkout>"); process.exit(2); }
+  else if (cmd === "status") { const rows = status(dir); console.log(rows.length ? rows.map((r) => `${r.state === "waits" ? "WAITS FOR J" : "NOT MERGED "}  ${r.branch}  P${r.p}  ${r.title}\n             ${r.why}`).join("\n") : "Nothing marked ready is waiting: all of it is in base."); }
+  else { console.error("usage: node auto-merge.mjs prepare|finish|status <checkout>"); process.exit(2); }
 }

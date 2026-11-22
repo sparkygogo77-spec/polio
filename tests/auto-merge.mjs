@@ -237,6 +237,11 @@ try {
   r = await run("claude/stranger", { AM_ACTOR: "stranger" });
   check("git: a stranger's push is opened and labelled; nothing of it is run or changed", !r.merged && !r.failed && r.labels.includes("waits-for-J") && !existsSync(join(process.env.RUNNER_TEMP, "auto-merge-state.json")) && git(w, "rev-parse", "origin/claude/stranger") === strangerBefore);
 
+  check("git: the coordinator's list, with git alone: what is marked ready and not in base, and why", (() => {
+    const rows = M.status(w); const by = (b) => rows.find((x) => x.branch === b);
+    return by("claude/clash")?.state === "not merged yet" && by("claude/red")?.state === "not merged yet" && by("claude/stranger")?.p === 3 && !by("claude/one") && !by("claude/two") && !by("claude/unmarked") && !by("claude/helper");
+  })(), JSON.stringify(M.status(w).map((x) => [x.branch, x.state])));
+
   // Base moves between the checks and the merge: the round is done again on the new base.
   branch("claude/late", "src/late.ts", "export {};\n", M.mergeWhatsNew(null, baseNow(), doc(E(0, "LATE"))).text, msg("Merge: ready P2"));
   calls = []; process.env.RUNNER_TEMP = mkdtempSync(join(tmp, "run-"));
