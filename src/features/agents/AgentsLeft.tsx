@@ -29,6 +29,7 @@ import { siteSystem } from "@/features/studio/system/api";
 import { FlagCheck } from "@/features/studio/DrawQueue";
 import { SideEdge } from "@/features/studio/page/side";
 import { startAsked } from "@/features/builds/start";
+import { INSTALLER_KIND, KindIcon, Ways, installerWays } from "./kinds";
 import { ACTION_WORDS, DOCK_URL, HELPER_ORIGIN, PART_ACTIONS, START_LINK, checkContext, contextFor, installLine, uninstallLine, type AgentsContext, type PartAction, type PartLike, type SystemLike } from "./context";
 import { closeAction, closeAsk, openDock, pressCoordinator, reachHelper, useAgents } from "./store";
 import { AgentsManager } from "./AgentsManager";
@@ -256,7 +257,10 @@ function StartHelper() {
             <span className="mt-1 flex flex-wrap items-center gap-2">
               <a data-agents-installer="" href="/api/helper/installer" download className="inline-flex h-6 items-center gap-1 rounded-md px-2 font-bold" style={{ background: "#fff", color: "#04121c" }}><Download className="size-3" /> Download the installer</a>
               <a data-agents-installer-zip="" href="/api/helper/installer?as=zip" download className="underline-offset-2 opacity-80 hover:underline">as a zip</a>
+              {/* 🏷️ KINDS: the installer is a script; its icon, and every way to run or install it. */}
+              <span data-agents-installer-kind={INSTALLER_KIND} className="inline-flex items-center gap-1 opacity-90"><KindIcon kind={INSTALLER_KIND} size={13} /> Script</span>
             </span>
+            <Ways ways={installerWays(install.line)} />
             <span className="mt-1 block opacity-80">Or paste this line into PowerShell. It doesn&apos;t start with Windows.</span>
             <code data-agents-install-line="" data-pinned={install.pinned ? "1" : "0"} className="mt-1 block select-all break-all rounded bg-black/60 p-1.5 font-mono text-[10px]">{install.line}</code></li>
           <li>Press Start the helper. The first time, Windows asks to open Polio Helper.</li>

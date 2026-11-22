@@ -75,7 +75,7 @@ export function publicHistory(raw: unknown): { at: unknown; text: unknown }[] {
 export const STEP_KEYS = ["steps", "budget", "contextTokens", "contextPct"] as const;
 const plainNumber = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
 /** What a chat shows the Builder. Since piece G its note and latest line too; since VOID (15 Nov) its log, each line as its time, words and kind only; anything else on it (a pid) stays here. */
-const CHAT_KEYS = ["id", "name", "lane", "code", "emoji", "state", "sentAt", "lastSeen", "helper", "note", "last", "kind", "runBy", "turns", "model", "effort", "hidden", "archived", "archivedAt", "report", "messages", "area", "log", "naming", "badge", "namedAt", ...STEP_KEYS];
+const CHAT_KEYS = ["id", "name", "lane", "code", "emoji", "state", "sentAt", "lastSeen", "helper", "note", "last", "kind", "runBy", "turns", "model", "effort", "hidden", "archived", "archivedAt", "report", "messages", "area", "log", "naming", "badge", "namedAt", "products", ...STEP_KEYS];
 /** A chat's log (ECHO writes one short line per step): each line as its time, words and kind, nothing else. */
 export function logLines(raw: unknown): { at: unknown; text: unknown; kind: unknown }[] {
   if (!Array.isArray(raw)) return [];
@@ -128,7 +128,7 @@ export function filesOf(raw: unknown): FinishedFile[] {
     const path = typeof x.path === "string" ? x.path.trim() : "";
     if (!downloadPathOk(path)) return [];
     const name = path.slice(path.lastIndexOf("/") + 1);
-    return [{ path, label: typeof x.label === "string" && x.label.trim() ? x.label.trim() : name, kind: typeof x.kind === "string" ? x.kind : "file", size: plainNumber(x.size), version: plainNumber(x.version) }];
+    return [{ path, label: typeof x.label === "string" && x.label.trim() ? x.label.trim() : name, kind: typeof x.kind === "string" ? x.kind : "file", size: plainNumber(x.size), version: plainNumber(x.version), ...(Array.isArray(x.ways) ? { ways: x.ways } : {}) }];
   });
 }
 /** A download path's shape: under handovers/open/, no climbing, no hidden part, no backslash, colon or NUL. */
