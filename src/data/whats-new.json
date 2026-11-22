@@ -431,6 +431,19 @@
       ]
     },
     {
+      "merge": 145,
+      "commit": "lane",
+      "at": "2026-11-22T14:00:00-08:00",
+      "added": [
+        { "words": "📨 A shelf on the coordinator panel: Since, Questions, Guides and Pictures, each with its count and its newest one, one press away whatever the chats say", "where": "[data-inbox-shelf]" },
+        { "words": "Questions opens every open question as a card: who asks, the question, What, Why, How, each option with what it gives, the coordinator's pick, and a line to answer", "where": "[data-inbox-jump='questions']" },
+        { "words": "Every message starts with what landed since your last one and is not yet told", "where": "[data-inbox-jump='since']" },
+        { "words": "Guides opens the newest how-to whole; Pictures opens the newest picture sent or received; older ones are one press further", "where": "[data-inbox-jump='guides']" },
+        { "words": "Pick a question card onto a board (the pick button in the top bar): it comes apart into named parts. Move them or delete one, then \"Use this board's card design\" draws every question your way", "where": "[data-dissect-press]" }
+      ],
+      "removed": []
+    },
+    {
       "merge": 146,
       "commit": "lane",
       "at": "2026-11-22T12:00:00-08:00",
@@ -438,6 +451,27 @@
         { "words": "🎚️ A slider at the top of the Agents panel sets how many chats can work at once (1 to 12); drag it and it is saved", "where": "[data-chat-room-slider]" },
         { "words": "It says the room you have: \"3 more chats can start\" and \"2 of 5 working\"; when all are busy, drag up for more room", "where": "[data-chat-room-words]" },
         { "words": "Without the Polio Helper running it shows the number and says to start the Helper to change it", "where": "[data-chat-room-why]" }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 147,
+      "commit": "lane",
+      "at": "2026-11-22T13:40:00-08:00",
+      "added": [
+        { "words": "Download the Helper's installer from the Agents panel: one file you double-click", "where": "[data-agents-installer]" },
+        { "words": "Bring the Polio Helper's screen in from a space's panel and restyle it before installing anything", "where": "[data-helper-kit]" }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 149,
+      "commit": "lane",
+      "at": "2026-11-22T21:38:42Z",
+      "added": [
+        { "words": "Go: pack this project. One press on the Builds page packs the project into one folder (and a zip) a new chat can start from, with START-HERE on top", "where": "[data-go-pack-button]" },
+        { "words": "It says how many files and how big before it runs, then Packed with Open folder and Download", "where": "[data-go-pack]" },
+        { "words": "The pack unzips anywhere: no folder path or user name of this PC is in it, and one command sets it up", "where": "[data-go-pack]" }
       ],
       "removed": []
     }
