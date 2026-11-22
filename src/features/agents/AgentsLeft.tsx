@@ -35,6 +35,7 @@ import { AgentsManager } from "./AgentsManager";
 import { listen } from "./bridge";
 import { dockShown, readHelper, readLanes, startLive, useLive, usePrivate } from "./feed";
 import { HELPER_COLOUR } from "./lanes";
+import { ChatRoom } from "./limits/ChatRoom";
 import { columnsOf, coordLabel, paneCount, type Column } from "./manager";
 import { veilFeed } from "./lanes";
 import { badgeOf } from "./privacy";
@@ -341,6 +342,7 @@ export function AgentsLeftPanel() {
         </p>
       ) : null}
       <HelperFrame />
+      <ChatRoom />
       <div className="relative flex min-h-0 flex-1 flex-col">
         {/* One manager at a time: while the whole screen shows, it is the one that draws. */}
         {manager ? null : <AgentsManager docked={col?.id ?? ""} />}
