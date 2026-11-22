@@ -78,6 +78,7 @@ import type { ControlResult } from "../agents/runner.ts";
 import { describeCall, type BridgeLog } from "./bridgeLog.ts";
 import { answerLanes, archiveLanes, askLanes, costFor, downloadFileAt, downloadHeaders, lanesFileAt, lanesFileHeaders, nameLanes, pressLanes, readLanes, readMarks, type LanesFiles } from "./lanes.ts";
 import { MARKUP_MAX_BODY } from "./markup.ts";
+import { limitsFileFor, readLimits, setChatSlots } from "./limits.ts";
 import type { Pairing } from "./pairing.ts";
 import { REMOVE_CODE_MS, REMOVE_WORD, RemoveGate, type SelfRemover } from "../remove/self-remove.ts";
 import type { SiteTickets } from "./tickets.ts";
@@ -211,6 +212,15 @@ export async function startHelperServer(opts: {
       if ((path === "/health" || path === "/lanes" || path === "/lanes/pc" || path === "/lanes/marks") && method === "OPTIONS") {
         res.writeHead(204, { ...cors, "access-control-allow-methods": "GET", "access-control-max-age": "600" });
         return res.end();
+      }
+      /* 🎚️ CHATS: the chat limit (chatSlots in agents/limits.json), read and set by the Builder's slider. */
+      if (path === "/limits") {
+        if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); }
+        if (!opts.lanes) return send(res, 404, { ok: false, error: "this helper has no Pleo folder" }, cors);
+        let lb: unknown = null;
+        if (method === "POST") { try { lb = await body(req); } catch (e) { return send(res, 400, { ok: false, error: String((e as Error).message) }, cors); } }
+        const r = method === "POST" ? setChatSlots(limitsFileFor(opts.lanes.file), lb) : method === "GET" ? readLimits(limitsFileFor(opts.lanes.file)) : { ok: false as const, status: 405, error: "GET or POST" };
+        return send(res, r.ok ? 200 : r.status, r, cors);
       }
       const WRITES = ["/lanes/answer", "/lanes/ask", "/lanes/archive", "/lanes/press", "/lanes/name"];
       if (WRITES.includes(path) && method === "OPTIONS") {
