@@ -288,6 +288,13 @@ const noWait = async () => {};
   check("github: a refusal (a protected branch, say) is held, not retried by force", (await M.mergePr(refused.d, 7, "claude/x", "abc", noWait)).done === "held" && refused.seen.filter((c) => c.method === "PUT").length === 1);
 }
 
+{
+  const hits = [];
+  const f = async (url, init) => { hits.push([url, init?.method]); return { ok: true }; };
+  check("vercel: with no deploy hook set, nothing is called", (await M.askVercel(undefined, f)) === null && (await M.askVercel("", f)) === null && hits.length === 0);
+  check("vercel: a deploy hook is called once, by POST, and only if it is Vercel's", (await M.askVercel("https://api.vercel.com/v1/integrations/deploy/prj_x/y", f)) === true && String(hits) === "https://api.vercel.com/v1/integrations/deploy/prj_x/y,POST" && (await M.askVercel("https://elsewhere.example/hook", f)) === null && hits.length === 1);
+}
+
 // ---- the workflow file ------------------------------------------------------------------
 const yml = readFileSync(join(root, ".github/workflows/auto-merge.yml"), "utf8").replace(/\r\n/g, "\n");
 const code = yml.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");

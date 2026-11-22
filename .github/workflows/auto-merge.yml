@@ -12,7 +12,7 @@
 # tests/auto-merge.mjs.
 #
 # What keeps it safe:
-# - `push` only. A fork's pull request never starts it (the repo is public),
+# - `push` only. A fork's pull request never starts it,
 #   and a push to a fork runs in the fork, with the fork's own token.
 # - Unmarked pushes skip the job before any machine starts.
 # - The decision is made by BASE's copy of auto-merge.mjs and of the gate
@@ -106,4 +106,5 @@ jobs:
         if: steps.prepare.outputs.action == 'merge' || steps.prepare.outputs.action == 'waits'
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          VERCEL_DEPLOY_HOOK: ${{ secrets.VERCEL_DEPLOY_HOOK }}   # optional; see handovers/MERGE-AUTO.md
         run: node --experimental-strip-types trusted/.github/workflows/auto-merge.mjs finish work

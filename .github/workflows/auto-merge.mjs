@@ -285,6 +285,17 @@ export async function askDeployCheck(d) {
   return (await client(d)(`/repos/${REPO}/actions/workflows/deploy-check.yml/dispatches`, "POST", { ref: BASE })).ok;
 }
 
+/**
+ * Only if J has set the secret VERCEL_DEPLOY_HOOK (a Vercel "Deploy Hook" web
+ * address): ask Vercel to build base. Needed when Vercel will not deploy a
+ * merge commit this workflow made (a private repo on a Hobby plan deploys only
+ * its owner's commits). The address is a secret: never printed.
+ */
+export async function askVercel(hook, f = fetch) {
+  if (!/^https:\/\/api\.vercel\.com\/v1\/integrations\/deploy\//.test(hook ?? "")) return null;
+  try { return (await f(hook, { method: "POST" })).ok; } catch { return false; }
+}
+
 // ---- the two commands ---------------------------------------------------------
 
 const out = (k, v) => { if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${k}=${String(v).replace(/[\r\n]+/g, " ")}\n`); };
@@ -343,7 +354,7 @@ export async function prepare(cwd, env = process.env) {
 /** The type check and the production build, with no token in their reach. */
 function checks(cwd) {
   const env = { ...process.env };
-  for (const k of Object.keys(env)) if (/TOKEN|SECRET/i.test(k)) delete env[k];
+  for (const k of Object.keys(env)) if (/TOKEN|SECRET|HOOK/i.test(k)) delete env[k];
   for (const script of ["typecheck", "build"]) {
     const r = spawnSync("npm", ["run", script], { cwd, env, stdio: "inherit", shell: process.platform === "win32" });
     if (r.status !== 0) return script;
@@ -371,8 +382,9 @@ export async function finish(cwd) {
     if (!moved) {
       const m = await mergePr(deps(), s.pr, s.branch, s.head);
       if (m.done === "merged") {
+        const hooked = await askVercel(process.env.VERCEL_DEPLOY_HOOK);
         const asked = await askDeployCheck(deps());
-        await say(deps(), s.pr, `Merged by the auto merge (type check and build green). ${asked ? "The deploy check was asked to run." : "The deploy check could not be started: run it from the Actions tab."}`);
+        await say(deps(), s.pr, `Merged by the auto merge (type check and build green). ${asked ? "The deploy check was asked to run." : "The deploy check could not be started: run it from the Actions tab."}${hooked == null ? "" : hooked ? " Vercel was asked to deploy." : " Vercel's deploy hook did not answer."}`);
         note(`Auto merge: PR #${s.pr} merged as ${m.sha}.`);
         return;
       }
