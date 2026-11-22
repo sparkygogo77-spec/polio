@@ -30,7 +30,7 @@ export function sizeWords(bytes: number): string {
 }
 
 const NO_HELPER = "Needs Polio Helper running on this PC: it is what reads your project's folder.";
-const OLD_HELPER = "This Polio Helper is too old to pack: double-click Update Polio Helper on the PC.";
+const OLD_HELPER = "This Polio Helper is too old to pack: run Update Polio Helper from the Start menu.";
 
 async function ask(path: string, init?: RequestInit): Promise<{ status: number; body: Record<string, unknown> | null } | null> {
   try {

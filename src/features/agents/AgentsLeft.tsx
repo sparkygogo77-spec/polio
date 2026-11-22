@@ -19,7 +19,7 @@
  */
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { Bot, ChevronDown, Code2, ExternalLink, Lightbulb, Pencil, Play, RefreshCw, Server, ShieldCheck, X } from "lucide-react";
+import { Bot, ChevronDown, Code2, Download, ExternalLink, Lightbulb, Pencil, Play, RefreshCw, Server, ShieldCheck, X } from "lucide-react";
 import { cn } from "@/core/lib/cn";
 import { moltenKeyClass, moltenSeed } from "@/core/ui/molten";
 import { Tooltip } from "@/core/ui/tooltip";
@@ -35,6 +35,7 @@ import { AgentsManager } from "./AgentsManager";
 import { listen } from "./bridge";
 import { dockShown, readHelper, readLanes, startLive, useLive, usePrivate } from "./feed";
 import { HELPER_COLOUR } from "./lanes";
+import { ChatRoom } from "./limits/ChatRoom";
 import { columnsOf, coordLabel, paneCount, type Column } from "./manager";
 import { veilFeed } from "./lanes";
 import { badgeOf } from "./privacy";
@@ -250,7 +251,13 @@ function StartHelper() {
       <details data-agents-setup-steps="">
         <summary className="cursor-pointer opacity-80">Set up the helper</summary>
         <ol className="mt-1 list-decimal space-y-1 pl-5 opacity-90">
-          <li>Install Polio Helper once: paste this line into PowerShell. It doesn&apos;t start with Windows.
+          <li>Install Polio Helper once: download the installer and double-click it.
+            {/* 🧰 HELPERKIT: the setup file for the live commit (/api/helper/installer); the zip is for a browser that holds a .cmd back. */}
+            <span className="mt-1 flex flex-wrap items-center gap-2">
+              <a data-agents-installer="" href="/api/helper/installer" download className="inline-flex h-6 items-center gap-1 rounded-md px-2 font-bold" style={{ background: "#fff", color: "#04121c" }}><Download className="size-3" /> Download the installer</a>
+              <a data-agents-installer-zip="" href="/api/helper/installer?as=zip" download className="underline-offset-2 opacity-80 hover:underline">as a zip</a>
+            </span>
+            <span className="mt-1 block opacity-80">Or paste this line into PowerShell. It doesn&apos;t start with Windows.</span>
             <code data-agents-install-line="" data-pinned={install.pinned ? "1" : "0"} className="mt-1 block select-all break-all rounded bg-black/60 p-1.5 font-mono text-[10px]">{install.line}</code></li>
           <li>Press Start the helper. The first time, Windows asks to open Polio Helper.</li>
           <li>When Chrome asks to connect to devices on your local network, press Allow.</li>
@@ -341,6 +348,7 @@ export function AgentsLeftPanel() {
         </p>
       ) : null}
       <HelperFrame />
+      <ChatRoom />
       <div className="relative flex min-h-0 flex-1 flex-col">
         {/* One manager at a time: while the whole screen shows, it is the one that draws. */}
         {manager ? null : <AgentsManager docked={col?.id ?? ""} />}
