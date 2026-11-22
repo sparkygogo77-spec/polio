@@ -3,7 +3,8 @@
   "git": {
     "deploymentEnabled": {
       "**": false,
-      "claude/template-ui-website-builder-11bfgl": true
+      "claude/template-ui-website-builder-11bfgl": true,
+      "ready/**": true
     }
   }
 }

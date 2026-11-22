@@ -54,7 +54,7 @@ on:
 permissions:
   contents: write        # push "merge base into the branch" and `ready/*`; merge the PR
   pull-requests: write   # open, label, comment on and merge the PR
-  actions: write         # ask `deploy check` to run after the merge (workflow_dispatch)
+  actions: write         # ask `deploy check` to run, only when AUTOMERGE_DEPLOY_CHECK is `ask`
   deployments: read      # read Vercel's answer for the exact commit
 
 jobs:

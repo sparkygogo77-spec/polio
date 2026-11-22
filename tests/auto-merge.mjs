@@ -15,7 +15,7 @@
  *   as it was.
  * - GitHub is a stand-in here (no real PRs, labels or merges): a branch that
  *   waits is opened and labelled and never merged; a green one is merged as a
- *   "merge" of exactly the checked commit and the deploy check is asked for;
+ *   "merge" of exactly the checked commit and nothing asks for the deploy check (Vercel's answer starts it);
  *   a red build is never merged.
  * - The workflow file: push only, never the base branch, three write scopes,
  *   base's copy of the rules, no commit text pasted into a shell line.
@@ -91,7 +91,8 @@ check("a branch outside claude/ does nothing", act({ branch: "main" }).action ==
 
 // ---- who builds -------------------------------------------------------------------
 const vj = (over = {}) => JSON.stringify({ git: { deploymentEnabled: { "**": false, [BASE]: true, "ready/**": true } }, ...over });
-check("vercel: the repo's vercel.json as it is today builds no ready/* branch, so GitHub's machine builds", /does not let Vercel build/.test(M.vercelBuilds(readFileSync(join(root, "vercel.json"), "utf8"), [], "")));
+check("vercel: the repo's own vercel.json lets Vercel build ready/* and still builds no other branch but base", (() => { const text = readFileSync(join(root, "vercel.json"), "utf8"); const on = JSON.parse(text).git.deploymentEnabled; return M.vercelBuilds(text, [], "") === "" && on["**"] === false && on[BASE] === true && Object.keys(on).length === 3; })());
+check("vercel: without the ready/** line GitHub's machine builds", /does not let Vercel build/.test(M.vercelBuilds(JSON.stringify({ git: { deploymentEnabled: { "**": false, [BASE]: true } } }), [], "")));
 check("vercel: with ready/** allowed and nothing overridden, Vercel's build stands in", M.vercelBuilds(vj(), ["src/a.ts", WHATS_NEW], "export default {}") === "");
 check("vercel: no vercel.json, or one that is not JSON, means GitHub's machine", M.vercelBuilds(null, [], "") !== "" && M.vercelBuilds("{", [], "") !== "");
 check("vercel: a build, install or ignore command in vercel.json means GitHub's machine", ["buildCommand", "installCommand", "ignoreCommand"].every((k) => M.vercelBuilds(vj({ [k]: "true" }), [], "").includes(k)));
@@ -259,7 +260,7 @@ try {
   check("git: the PR carries the commit's title and the line for J", r.opened?.title.startsWith("Stretch:") && /^P2\nYou get: one/.test(r.opened?.body ?? ""), JSON.stringify(r.opened));
   const put1 = calls.find((c) => c.method === "PUT");
   check("git: merged as a plain merge of exactly the checked commit", put1?.body.merge_method === "merge" && put1.body.sha === git(w, "rev-parse", "origin/claude/one"));
-  check("git: the deploy check is asked for on base after the merge", calls.some((c) => c.path.endsWith("/deploy-check.yml/dispatches") && c.body.ref === BASE) && calls.findIndex((c) => c.path.endsWith("/dispatches")) > calls.findIndex((c) => c.method === "PUT"));
+  check("git: nothing asks for the deploy check after the merge (Vercel's answer starts it)", !calls.some((c) => c.path.endsWith("/dispatches")));
   check("git: every call carries the token and none prints it", calls.every((c) => c.auth === "Bearer stand-in-token"));
   check("git: base has ONE as 144", String(numbers(baseNow())) === "142,143,144");
 
@@ -368,7 +369,7 @@ try {
   built.set(green, "green");
   a = await answer(green);
   check("vercel: green: the second run merges exactly that commit, as a plain merge", a.done === "merged" && !a.failed && puts().length === 1 && puts()[0].body.sha === green && puts()[0].body.merge_method === "merge");
-  check("vercel: after the merge the deploy check is asked for and ready/* is taken away", calls.some((c) => c.path.endsWith("/deploy-check.yml/dispatches")) && ready("v-green") === null && said(/green on Vercel/));
+  check("vercel: after the merge ready/* is taken away and nothing asks for the deploy check", !calls.some((c) => c.path.endsWith("/dispatches")) && ready("v-green") === null && said(/green on Vercel/));
   check("vercel: the second run reads and writes with the token only, and checks out nothing", calls.every((c) => c.auth === "Bearer stand-in-token"));
   a = await answer(green);
   check("vercel: the same answer a second time does nothing", a.done === "nothing" && calls.every((c) => c.method === "GET"));
@@ -441,11 +442,11 @@ try {
   check("vercel: the case check Vercel does not repeat still runs first; red is never handed over", !r.onGithub && !r.merged && r.failed && r.labels.includes("checks-failed") && ready("v-clash") === null && r.state.done === "red");
 
   const again = fresh("claude/v-again"); built.set(again, "green");
-  process.env.AM_DEPLOY_CHECK = "off";
+  process.env.AM_DEPLOY_CHECK = "ask";
   r = await go("claude/v-again");
   delete process.env.AM_DEPLOY_CHECK;
   check("vercel: a commit Vercel already built green merges in the first run", r.state.done === "merged" && !r.onGithub && r.merged && puts()[0].body.sha === again && ready("v-again") === null);
-  check("vercel: AUTOMERGE_DEPLOY_CHECK = off: the merge asks for no deploy check", !calls.some((c) => c.path.endsWith("/dispatches")));
+  check("vercel: AUTOMERGE_DEPLOY_CHECK = ask: the deploy check is asked for on base, after the merge", calls.some((c) => c.path.endsWith("/deploy-check.yml/dispatches") && c.body.ref === BASE) && calls.findIndex((c) => c.path.endsWith("/dispatches")) > calls.findIndex((c) => c.method === "PUT"));
 
   fresh("claude/v-stranger");
   r = await go("claude/v-stranger", { AM_ACTOR: "stranger" });
@@ -516,6 +517,14 @@ check("workflow: the second job's commit comes from the event and reaches the sc
 check("workflow: the round done again acts as the owner only after the note was read", (() => { const x = steps(jobs[1]).find((y) => y.includes("AM_ROUND")); return !!x && x.includes("if: steps.result.outputs.again == 'true'") && x.includes("AM_ACTOR: ${{ github.repository_owner }}") && x.includes("AM_BRANCH: ${{ steps.result.outputs.branch }}"); })());
 check("workflow: no text from the push or the event is pasted into a shell line", (() => { const runs = [...code.matchAll(/\n\s+run: (\|\n(?:\s{10,}.*\n?)+|.*)/g)].map((m) => m[1]); return runs.length >= 9 && runs.every((r) => !r.includes("${{")); })());
 check("workflow: no squash, no rebase, no force anywhere", !/squash|rebase|--force|force-with-lease|\+refs|\+HEAD/.test(code + readFileSync(join(root, ".github/workflows/auto-merge.mjs"), "utf8").split("\n").filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l) && !/never forced/.test(l)).join("\n")));
-check("workflow: base's own push still starts the deploy check, which can be asked for by hand", (() => { const d = readFileSync(join(root, ".github/workflows/deploy-check.yml"), "utf8"); return d.includes("workflow_dispatch") && d.includes(`branches: [${BASE}]`); })());
+{
+  const d = readFileSync(join(root, ".github/workflows/deploy-check.yml"), "utf8").split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
+  const top = d.slice(d.indexOf("jobs:"), d.indexOf("runs-on"));
+  check("deploy check: starts from Vercel's answer or by hand, never from a push", /\non:\n  deployment_status:\n  workflow_dispatch:/.test(d) && !/\n  push:/.test(d));
+  check("deploy check: a machine starts only for a ready Production deployment (or by hand)", top.includes("github.event_name == 'workflow_dispatch'") && top.includes("github.event.deployment_status.state == 'success'") && top.includes("startsWith(github.event.deployment.environment, 'Production')"));
+  check("deploy check: it asks about the deployed commit, and no text from the event is pasted into a shell line", d.includes("DEPLOY_SHA: ${{ github.event.deployment.sha || github.sha }}") && [...d.matchAll(/\n\s+run: (\|\n(?:\s{10,}.*\n?)+|.*)/g)].every((m) => !m[1].includes("${{")));
+  check("deploy check: one fixed Playwright, the lock file's, and the browser kept between runs", (() => { const v = /PLAYWRIGHT_VERSION: (\S+)/.exec(d)?.[1]; const lock = JSON.parse(readFileSync(join(root, "package-lock.json"), "utf8")).packages["node_modules/playwright-core"].version; return v === lock && !d.includes("@latest") && d.includes("actions/cache@v4") && d.includes("~/.cache/ms-playwright") && d.includes("env.PLAYWRIGHT_VERSION"); })());
+  check("deploy check: a stale run is cut short and reads only", /timeout-minutes: [1-9]\n/.test(d) && d.includes("cancel-in-progress: true") && /permissions:\n  contents: read\n/.test(d) && !/: write/.test(d));
+}
 
 done();

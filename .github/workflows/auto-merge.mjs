@@ -318,9 +318,10 @@ export async function mergePr(d, pr, branch, sha, wait = (ms) => new Promise((r)
 }
 
 /**
- * A merge made with the workflow's own token does not start `deploy check`
- * (GitHub starts no workflow from that token's pushes), so ask for it by name:
- * a dispatch is the one thing that token may start.
+ * `deploy check` starts by itself when Vercel says the live site is ready, so
+ * nothing here asks for it unless J sets AUTOMERGE_DEPLOY_CHECK to `ask` (for
+ * the day Vercel's answer does not arrive). A dispatch is the one thing the
+ * workflow's own token may start.
  */
 export async function askDeployCheck(d) {
   return (await client(d)(`/repos/${REPO}/actions/workflows/deploy-check.yml/dispatches`, "POST", { ref: BASE })).ok;
@@ -531,10 +532,10 @@ async function red(d, pr, what) {
   process.exitCode = 1;
 }
 
-/** After a merge: Vercel's deploy hook if J set one, the deploy check unless J switched the asking off, a line on the PR. */
+/** After a merge: Vercel's deploy hook if J set one, the deploy check only if J switched the asking on, a line on the PR. */
 async function merged(d, pr, sha, by) {
   const hooked = await askVercel(process.env.VERCEL_DEPLOY_HOOK);
-  const asked = process.env.AM_DEPLOY_CHECK === "off" ? null : await askDeployCheck(d);
+  const asked = process.env.AM_DEPLOY_CHECK === "ask" ? await askDeployCheck(d) : null;
   await say(d, pr, `Merged by the auto merge (${by}).${asked == null ? "" : asked ? " The deploy check was asked to run." : " The deploy check could not be started: run it from the Actions tab."}${hooked == null ? "" : hooked ? " Vercel was asked to deploy." : " Vercel's deploy hook did not answer."}`);
   note(`Auto merge: PR #${pr} merged as ${sha}.`);
 }
