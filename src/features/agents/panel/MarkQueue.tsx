@@ -9,7 +9,7 @@
  * Hover names the edit. No note box: the words for them are typed in the coordinator's message box.
  */
 import * as React from "react";
-import { Crosshair, Pencil } from "lucide-react";
+import { Move, Pencil } from "lucide-react";
 import { CHIP } from "@/features/markup/Chip";
 import { rowWords, type Edit } from "@/features/markup/edits";
 import { loadKept, useKept } from "@/features/markup/kept";
@@ -28,7 +28,7 @@ export function MarkQueue({ size = 12 }: { size?: number }) {
         const words = `${i + 1}. ${rowWords(e)}`;
         return (
           <span key={e.id} data-mark-symbol={kind} title={words} aria-label={words} className="inline-flex items-center" style={{ color: kind === "pick" ? CHIP.blue : "#f6f1ff" }}>
-            {kind === "pick" ? <Crosshair style={{ width: size, height: size }} /> : <Pencil style={{ width: size, height: size }} />}
+            {kind === "pick" ? <Move style={{ width: size, height: size }} /> : <Pencil style={{ width: size, height: size }} />}
           </span>
         );
       })}

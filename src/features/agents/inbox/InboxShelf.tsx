@@ -29,18 +29,18 @@ export function InboxShelf({ feed, tone = BLUE }: { feed: LanesFeed | null; tone
   const open = useInbox((s) => s.open);
   const items = React.useMemo(() => shelfOf(feed, inbox), [feed, inbox]);
   return (
-    <nav data-inbox-shelf="" aria-label="Inbox shelf" className="grid shrink-0 gap-1 px-2 py-1" style={{ gridTemplateColumns: "repeat(4, minmax(0, 1fr))", background: "rgba(0,0,0,.28)", fontFamily: mono }}>
+    <nav data-inbox-shelf="" aria-label="Inbox shelf" className="grid shrink-0 gap-1 px-2 py-1" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(132px, 1fr))", background: "rgba(0,0,0,.28)", fontFamily: mono }}>
       {items.map((s) => {
         const Icon = ICONS[s.key], on = open === s.key;
         const hint = s.newest ? `${s.label}: ${s.count}. Newest: ${s.newest}${s.when ? ` (${s.when})` : ""}` : `${s.label}: none yet`;
         return (
           <button key={s.key} type="button" data-inbox-jump={s.key} data-inbox-count={s.count} aria-pressed={on} title={hint} aria-label={hint} onClick={() => pressShelf(s.key)}
-            className="flex min-w-0 flex-col items-stretch gap-0.5 rounded-lg text-left" style={{ padding: "4px 6px", color: on ? "#04121c" : INK, background: on ? tone : "rgba(255,255,255,.08)", border: `1px solid ${on ? tone : "rgba(255,255,255,.18)"}` }}>
-            <span className="flex items-center gap-1" style={{ fontSize: 10.5, fontWeight: 700 }}>
-              <Icon style={{ width: 12, height: 12, flex: "none" }} /><span className="min-w-0 flex-1 truncate">{s.label}</span>
-              <b style={{ fontSize: 10.5, color: on ? "#04121c" : s.count && (s.key === "questions" || s.key === "since") ? STATE_COLOUR[s.key === "questions" ? "need" : "done"] : SOFT }}>{s.count}</b>
+            className="flex min-w-0 flex-col items-stretch gap-0.5 rounded-lg text-left" style={{ padding: "5px 8px", color: on ? "#04121c" : INK, background: on ? tone : "rgba(255,255,255,.08)", border: `1px solid ${on ? tone : "rgba(255,255,255,.18)"}` }}>
+            <span className="flex items-center gap-1.5" style={{ fontSize: 12, fontWeight: 700 }}>
+              <Icon style={{ width: 14, height: 14, flex: "none" }} /><span data-inbox-label="" className="min-w-0 flex-1 whitespace-nowrap">{s.label}</span>
+              <b style={{ fontSize: 12, color: on ? "#04121c" : s.count && (s.key === "questions" || s.key === "since") ? STATE_COLOUR[s.key === "questions" ? "need" : "done"] : SOFT }}>{s.count}</b>
             </span>
-            <span data-inbox-newest="" className="truncate" style={{ fontSize: 9.5, lineHeight: 1.2, color: on ? "#04121c" : DIM }}>{s.newest ? `${s.when ? `${s.when} · ` : ""}${s.newest}` : "none yet"}</span>
+            <span data-inbox-newest="" className="truncate" style={{ fontSize: 10.5, lineHeight: 1.25, color: on ? "#04121c" : DIM }}>{s.newest ? `${s.when ? `${s.when} · ` : ""}${s.newest}` : "none yet"}</span>
           </button>
         );
       })}
