@@ -78,6 +78,7 @@ import type { ControlResult } from "../agents/runner.ts";
 import { describeCall, type BridgeLog } from "./bridgeLog.ts";
 import { answerLanes, archiveLanes, askLanes, costFor, downloadFileAt, downloadHeaders, lanesFileAt, lanesFileHeaders, nameLanes, pressLanes, readLanes, readMarks, type LanesFiles } from "./lanes.ts";
 import { MARKUP_MAX_BODY } from "./markup.ts";
+import { handlePack } from "../pack/route.ts";
 import { limitsFileFor, readLimits, setChatSlots } from "./limits.ts";
 import type { Pairing } from "./pairing.ts";
 import { REMOVE_CODE_MS, REMOVE_WORD, RemoveGate, type SelfRemover } from "../remove/self-remove.ts";
@@ -185,6 +186,8 @@ export async function startHelperServer(opts: {
     if (who === null) return refuse(res, 403, "this origin may not use the helper");
     const path = new URL(req.url ?? "/", `http://127.0.0.1:${port}`).pathname;
     const method = req.method ?? "GET";
+
+    if (path === "/pack" || path.startsWith("/pack/")) return handlePack(req, res, { who, builder, method, path, lanesFile: opts.lanes?.file }); // 📦 GO: all of it in helper/pack/
 
     // A decision's picture: read-only, for whoever may load it (an <img> or a frame sends no Origin).
     if (method === "GET" && path.startsWith("/lanes/file/")) {

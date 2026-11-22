@@ -38,9 +38,11 @@ import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, statSy
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { MARKUP_KINDS, markupRow } from "./markup.ts";
 import { MODEL_KIND, markupModelRow } from "./markup-model.ts";
+import { readInbox, type InboxRead } from "./inbox.ts";
 
 export type LanesFiles = { file: string; beats: string };
-export type LanesRead = { feed: unknown; beats: { session: string; name: string; at: number }[]; now: number };
+/** `inbox` (📨 INBOX): the Since list, the guides and the Mark up pictures, read beside the feed (`inbox.ts`). */
+export type LanesRead = { feed: unknown; beats: { session: string; name: string; at: number }[]; now: number; inbox?: InboxRead };
 
 /** Beats older than this can't turn a chat blue, so they aren't worth handing over. */
 const KEEP_MS = 10 * 60_000;
@@ -58,7 +60,9 @@ export function readLanes(at: LanesFiles, now = Date.now()): LanesRead {
       if (typeof b.at === "number" && now - b.at < KEEP_MS) beats.push({ session: n.slice(0, -5), name: typeof b.name === "string" ? b.name : "", at: b.at });
     } catch { /* a beat caught mid-write: the next one will do */ }
   }
-  return { feed, beats, now };
+  let inbox: InboxRead | undefined;
+  try { inbox = blankKeys(readInbox(dirname(at.file))); } catch { /* the shelf keeps what it has */ }
+  return { feed, beats, now, ...(inbox ? { inbox } : {}) };
 }
 
 /**

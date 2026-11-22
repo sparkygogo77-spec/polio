@@ -1,0 +1,36 @@
+{
+  "about": "📦 GO: what one press of \"Go: pack this project\" puts in the folder, for the project that is the Builder itself. Read by helper/pack/pack.ts. Another project (a site J builds) gets its own list beside this one and no new code. Paths are from the project's folder (the one that holds handovers/); \"@memory\" is the chats' memory notes for that folder on this machine.",
+  "project": "polio-builder",
+  "title": "Polio (the Builder)",
+  "kind": "folder",
+  "include": [
+    { "from": "CLAUDE.md" },
+    { "from": ".claude", "deep": true },
+    { "from": "agents", "deep": true },
+    { "from": "mods", "deep": true },
+    { "from": "handovers", "deep": true },
+    { "from": "shared", "deep": false },
+    { "from": "@memory", "to": "claude-memory", "deep": true }
+  ],
+  "leaveOut": {
+    "folders": ["work-*", "node_modules", ".next", ".git", "running", "sessions", "out", "tmp-words", "archive", "archive-shots", "backups", "logs", "sites", "thumbs", "packs", "*-backup"],
+    "files": ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.gif", "*.mp4", "*.blend", "*.glb", "*.zip", "*.log", "*.pid", "*.tmp", "*.lock", "*.c20tmp", "*.bak", ".env", ".env.*", "*.pem", "*.key", "*.pfx", "id_rsa*", "id_ed25519*", "credentials*.json"],
+    "biggerThan": 2000000,
+    "says": [
+      "the work-* checkouts: clone sparkygogo77-spec/polio instead (base branch claude/template-ui-website-builder-11bfgl)",
+      "node_modules, site captures, pictures, logs, backups, session files and locks",
+      "anything that looks like a key or a .env file"
+    ]
+  },
+  "handover": ["handovers/NEW-COORDINATOR-PROMPT.md", "handovers/open/coordinator-*-brief.md", "handovers/open/coordinator-*-handover.md"],
+  "briefs": "handovers/open/*-brief.md",
+  "start": {
+    "what": "This folder is Pleo: the rules, kits, briefs, handover and guides for building Polio, J's website builder. A new chat started in it knows what to do.",
+    "readFirst": ["CLAUDE.md", "handovers/lane-rules.md", "handovers/COORDINATOR.md", "handovers/GUIDES.md"],
+    "prompt": "You are the next coordinator of Polio. Call the kit-coordinator skill, then read the newest handover START-HERE.md names and do what it says, starting with its first step.",
+    "also": [
+      "There are no work-* checkouts in this folder. Clone sparkygogo77-spec/polio (base branch claude/template-ui-website-builder-11bfgl) as one checkout with node_modules (npm ci there once) before starting a Builder lane; handovers/lane-rules.md says how lanes borrow node_modules.",
+      "This is a snapshot of one machine. Two machines must not both change handovers/ at once: ask J which machine is in charge."
+    ]
+  }
+}
