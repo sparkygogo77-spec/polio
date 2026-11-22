@@ -444,6 +444,16 @@
     {
       "merge": 147,
       "commit": "lane",
+      "at": "2026-11-22T13:40:00-08:00",
+      "added": [
+        { "words": "Download the Helper's installer from the Agents panel: one file you double-click", "where": "[data-agents-installer]" },
+        { "words": "Bring the Polio Helper's screen in from a space's panel and restyle it before installing anything", "where": "[data-helper-kit]" }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 148,
+      "commit": "lane",
       "at": "2026-11-22T12:00:00-08:00",
       "added": [
         { "words": "Finished work can merge itself: a chat marks its last commit ready and GitHub checks and merges it, with no second chat woken (it starts once you tick one box on GitHub)" },

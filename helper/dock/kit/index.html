@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en"><head>
+  <!-- The Polio Helper's screen, drawn on its sample rows (helper/dock/kit/make.mjs). Its looks are dock.css. -->
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agents</title>
+  <link rel="stylesheet" href="./dock.css">
+  
+</head>
+<body data-remove-step="idle" data-dock-ready="">
+  <main class="dock">
+    <header class="top">
+      <h1>Agents <span class="mark" data-mark="">◐2</span></h1>
+      <p class="quiet" data-helper="">fake runner (?fake=1)</p>
+    </header>
+
+    <section class="box" data-pair="" hidden="">
+      <h2>Pair with your PC</h2>
+      <p class="quiet">Polio Helper shows a code on your PC. Only someone at your PC can read it.</p>
+      <div class="go"><button data-pair-start="">Show a code on my PC</button></div>
+      <div class="reply"><input data-pair-code="" inputmode="numeric" autocomplete="off" placeholder="123 456"><button class="primary" data-pair-send="">Pair</button></div>
+      <p class="hint" data-pair-say=""></p>
+    </section>
+
+    <nav class="tabs" role="tablist">
+      <button role="tab" data-tab="agents" aria-selected="true">Agents</button>
+      <button role="tab" data-tab="pc" aria-selected="false">Everything Claude is doing</button>
+    </nav>
+
+    <div class="tab-body" data-tab-body="agents">
+    <section class="box" data-prompt-box="">
+      <h2>What should change?</h2>
+      <textarea data-prompt="" rows="3" placeholder="The hero feels crowded. Fewer badges, calmer heading."></textarea>
+      <fieldset class="targets">
+        <legend>For</legend>
+        <label><input type="radio" name="target" value="site" checked=""> <b>This site</b> <span class="quiet">and its export</span></label>
+        <label><input type="radio" name="target" value="builder-ui"> <b>Builder UI</b> <span class="quiet">panels, board, wheel</span></label>
+        <label><input type="radio" name="target" value="backend"> <b>Backend</b> <span class="quiet">capture, export, saving</span></label>
+      </fieldset>
+      <div class="chips-head quiet">Goes with it (press one to drop it)</div>
+      <div class="chips" data-chips=""><button class="chip" data-chip="0" title="Drop it">part: Hero heading <span aria-hidden="true">×</span></button><button class="chip" data-chip="1" title="Drop it">page: home <span aria-hidden="true">×</span></button><button class="chip" data-chip="2" title="Drop it">screenshot <span aria-hidden="true">×</span></button></div>
+      <div class="go">
+        <label class="switch"><input type="checkbox" data-plan-first="" checked=""> Plan first</label>
+        <button class="primary" data-plan-it="">Plan it</button>
+      </div>
+      <p class="hint" data-prompt-hint="" hidden=""></p>
+    </section>
+
+    <section class="box plan" data-plan-slot="" hidden=""></section>
+
+    <section class="box">
+      <h2>Running <span class="count" data-running-count="">(3)</span></h2>
+      <ul class="lanes" data-lanes=""><li class="lane" data-lane-row="hero-calm" data-state="working" data-steps-done="2">
+      <div class="ringcol"><svg class="ring" data-state="working" viewBox="0 0 28 28" width="28" height="28" role="img" aria-label="2 of 8 steps done, now fix"><path class="seg filled" data-i="0" d="M 14.61 4.02 A 10 10 0 0 1 20.63 6.51"></path><path class="seg filled" data-i="1" d="M 21.49 7.37 A 10 10 0 0 1 23.98 13.39"></path><path class="seg now" data-i="2" d="M 23.98 14.61 A 10 10 0 0 1 21.49 20.63"></path><path class="seg" data-i="3" d="M 20.63 21.49 A 10 10 0 0 1 14.61 23.98"></path><path class="seg" data-i="4" d="M 13.39 23.98 A 10 10 0 0 1 7.37 21.49"></path><path class="seg" data-i="5" d="M 6.51 20.63 A 10 10 0 0 1 4.02 14.61"></path><path class="seg" data-i="6" d="M 4.02 13.39 A 10 10 0 0 1 6.51 7.37"></path><path class="seg" data-i="7" d="M 7.37 6.51 A 10 10 0 0 1 13.39 4.02"></path></svg><span class="eta" data-eta="">~12 min</span></div>
+      <div class="body">
+        <div class="name"><b>hero-calm</b> <span class="tag PC" data-where="">PC</span>
+          <span class="quiet step">3/8 fix</span></div>
+        <div class="note ">lifting heading contrast, 6 of 9 parts done</div>
+        
+        <div class="row-buttons"><button data-do="steer">Steer</button><button data-do="pause">Pause</button><button data-do="stop">Stop</button></div>
+      </div>
+    </li><li class="lane" data-lane-row="wrap-in-column" data-state="working" data-steps-done="5">
+      <div class="ringcol"><svg class="ring" data-state="working" viewBox="0 0 28 28" width="28" height="28" role="img" aria-label="5 of 8 steps done, now CI"><path class="seg filled" data-i="0" d="M 14.61 4.02 A 10 10 0 0 1 20.63 6.51"></path><path class="seg filled" data-i="1" d="M 21.49 7.37 A 10 10 0 0 1 23.98 13.39"></path><path class="seg filled" data-i="2" d="M 23.98 14.61 A 10 10 0 0 1 21.49 20.63"></path><path class="seg filled" data-i="3" d="M 20.63 21.49 A 10 10 0 0 1 14.61 23.98"></path><path class="seg filled" data-i="4" d="M 13.39 23.98 A 10 10 0 0 1 7.37 21.49"></path><path class="seg now" data-i="5" d="M 6.51 20.63 A 10 10 0 0 1 4.02 14.61"></path><path class="seg" data-i="6" d="M 4.02 13.39 A 10 10 0 0 1 6.51 7.37"></path><path class="seg" data-i="7" d="M 7.37 6.51 A 10 10 0 0 1 13.39 4.02"></path></svg><span class="eta" data-eta="">~5 min</span></div>
+      <div class="body">
+        <div class="name"><b>wrap-in-column</b> <span class="tag cloud" data-where="">cloud</span>
+          <span class="quiet step">6/8 ci</span></div>
+        <div class="note ">waiting for CI, tests 16/16</div>
+        
+        <div class="row-buttons"><button data-do="steer">Steer</button><button data-do="pause">Pause</button><button data-do="stop">Stop</button></div>
+      </div>
+    </li><li class="lane" data-lane-row="capture-frog" data-state="paused" data-steps-done="3">
+      <div class="ringcol"><svg class="ring" data-state="paused" viewBox="0 0 28 28" width="28" height="28" role="img" aria-label="3 of 8 steps done, now green, paused"><path class="seg filled" data-i="0" d="M 14.61 4.02 A 10 10 0 0 1 20.63 6.51"></path><path class="seg filled" data-i="1" d="M 21.49 7.37 A 10 10 0 0 1 23.98 13.39"></path><path class="seg filled" data-i="2" d="M 23.98 14.61 A 10 10 0 0 1 21.49 20.63"></path><path class="seg here" data-i="3" d="M 20.63 21.49 A 10 10 0 0 1 14.61 23.98"></path><path class="seg" data-i="4" d="M 13.39 23.98 A 10 10 0 0 1 7.37 21.49"></path><path class="seg" data-i="5" d="M 6.51 20.63 A 10 10 0 0 1 4.02 14.61"></path><path class="seg" data-i="6" d="M 4.02 13.39 A 10 10 0 0 1 6.51 7.37"></path><path class="seg" data-i="7" d="M 7.37 6.51 A 10 10 0 0 1 13.39 4.02"></path><rect class="bar" x="10.6" y="9.5" width="2.2" height="9" rx="1"></rect><rect class="bar" x="15.2" y="9.5" width="2.2" height="9" rx="1"></rect></svg><span class="eta" data-eta=""></span></div>
+      <div class="body">
+        <div class="name"><b>capture-frog</b> <span class="tag PC" data-where="">PC</span>
+          <span class="quiet step">4/8 green</span></div>
+        <div class="note ">paused by you at 14:02</div>
+        
+        <div class="row-buttons"><button data-do="resume">Resume</button><button data-do="stop">Stop</button></div>
+      </div>
+    </li><li class="lane" data-lane-row="boxes-hug" data-state="done" data-steps-done="8">
+      <div class="ringcol"><svg class="ring" data-state="done" viewBox="0 0 28 28" width="28" height="28" role="img" aria-label="8 of 8 steps done"><path class="seg filled green" data-i="0" d="M 14.61 4.02 A 10 10 0 0 1 20.63 6.51"></path><path class="seg filled green" data-i="1" d="M 21.49 7.37 A 10 10 0 0 1 23.98 13.39"></path><path class="seg filled green" data-i="2" d="M 23.98 14.61 A 10 10 0 0 1 21.49 20.63"></path><path class="seg filled green" data-i="3" d="M 20.63 21.49 A 10 10 0 0 1 14.61 23.98"></path><path class="seg filled green" data-i="4" d="M 13.39 23.98 A 10 10 0 0 1 7.37 21.49"></path><path class="seg filled green" data-i="5" d="M 6.51 20.63 A 10 10 0 0 1 4.02 14.61"></path><path class="seg filled green" data-i="6" d="M 4.02 13.39 A 10 10 0 0 1 6.51 7.37"></path><path class="seg filled green" data-i="7" d="M 7.37 6.51 A 10 10 0 0 1 13.39 4.02"></path></svg><span class="eta" data-eta=""></span></div>
+      <div class="body">
+        <div class="name"><b>boxes-hug</b> <span class="tag cloud" data-where="">cloud</span>
+          <span class="quiet step">8/8</span></div>
+        <div class="note ">live and checked</div>
+        
+        <div class="row-buttons"></div>
+      </div>
+    </li></ul>
+    </section>
+
+    <section class="box">
+      <h2>Merges</h2>
+      <ul class="feed" data-merge-feed="">
+      <li class="merge " data-merge-line="wrap-in-column" data-status="waiting-ci">
+        <div class="name"><span class="p p2">P2</span> <b>wrap-in-column</b>
+          <span class="quiet">#411 tests green, waiting for CI</span></div>
+        <div class="note">Wrap in column keeps the row's gap <span class="quiet">gen 4</span></div>
+        <div class="row-buttons"></div>
+      </li>
+      <li class="merge " data-merge-line="boxes-hug" data-status="checked">
+        <div class="name"><span class="p p1">P1</span> <b>boxes-hug</b>
+          <span class="quiet">#405 live and checked</span></div>
+        <div class="note">Selection boxes sit on the part as drawn <span class="quiet">gen 5</span></div>
+        <div class="shots"><figure class="shot" data-shot="before" title="shots/boxes-hug-before.png"><div class="frame"></div><figcaption>before</figcaption></figure><figure class="shot" data-shot="after" title="shots/boxes-hug-after.png"><div class="frame"></div><figcaption>after</figcaption></figure></div><div class="row-buttons"><button data-undo="">Undo merge</button></div>
+      </li></ul>
+    </section>
+
+    <section class="box" data-spend="">
+      <h2>Spend</h2>
+      <div class="meters" data-meters="">
+    <div class="meter" data-meter="plan">
+      <div class="name"><b>Your Claude plan</b> <span class="right">31% of your 5-hour limit used, resets 16:00</span></div><div class="bar-track"><div class="bar-fill " style="width:31.0%"></div></div>
+    </div>
+    <div class="meter" data-spend-pc=""><div class="name"><b>PC lanes</b> <span class="right">228k tokens <span class="quiet" title="The conversation re-read from Claude Code's cache each turn. Not counted toward caps.">+ 1.9M read from cache</span></span></div></div>
+    <div class="meter" data-spend-cloud=""><div class="name"><b>Cloud lanes</b> <span class="right">on your plan, not measured</span></div></div>
+    <div class="meter" data-cap="" data-cap-value="2000000">
+      <div class="name"><b>Daily cap</b> <span class="right">228k of 2.0M today</span></div><div class="bar-track"><div class="bar-fill " style="width:11.4%"></div></div>
+      <p class="quiet">Lanes pause at 2,000,000 tokens a day. <button class="small" data-cap-change="">Change</button></p></div></div>
+      <table class="compare">
+        <thead><tr><th>Lane</th><th>Where</th><th>Tokens</th><th>Time</th><th>k/min</th></tr></thead>
+        <tbody data-compare=""><tr data-spend-row="hero-calm"><td>hero-calm</td><td><span class="tag pc">PC</span></td>
+      <td>228k</td><td>12 min</td>
+      <td>19.0</td></tr><tr data-spend-row="boxes-hug"><td>boxes-hug</td><td><span class="tag cloud">cloud</span></td>
+      <td><span class="quiet">not measured</span></td><td>25 min</td>
+      <td><span class="quiet">—</span></td></tr></tbody>
+      </table>
+      <ul class="compare-requests" data-compare-requests=""><li data-compare-request="req-sample-0">PC: 228k tokens in 12 min. Cloud: 25 min, tokens not measured. <span class="quiet">Tokens can't be compared: the cloud side isn't measured. Only time can.</span></li></ul>
+    </section>
+
+    <section class="box">
+      <h2>On your PC now <span class="quiet right" data-pc-memory="">memory 19.2 of 32 GB</span></h2>
+      <ul class="pc" data-pc="">
+    <li class="" data-pc-row="" data-mine="1">
+      <span>claude agent</span><span class="quiet">hero-calm</span><span>12m</span><span>cpu 3%</span><span>410 MB</span></li>
+    <li class="" data-pc-row="" data-mine="1">
+      <span>claude agent</span><span class="quiet">capture-frog</span><span>31m</span><span>cpu 0%</span><span>380 MB</span></li>
+    <li class="" data-pc-row="" data-mine="1">
+      <span>node next build</span><span class="quiet">hero-calm</span><span>2m</span><span>cpu 88%</span><span>3.1 GB</span></li>
+    <li class="" data-pc-row="" data-mine="1">
+      <span>chrome headless</span><span class="quiet">hero-calm</span><span>1m</span><span>cpu 22%</span><span>640 MB</span></li><li class="divider">not started by the helper, left alone</li>
+    <li class="theirs" data-pc-row="" data-mine="0">
+      <span>node :3061</span><span class="quiet"></span><span>3h</span><span>cpu 1%</span><span>520 MB</span></li>
+    <li class="theirs" data-pc-row="" data-mine="0">
+      <span>Claude desktop</span><span class="quiet"></span><span>5h</span><span>cpu 2%</span><span>900 MB</span></li></ul>
+      <button class="small see-all" data-tab="pc">See everything Claude is doing</button>
+    </section>
+
+    <section class="box remove" data-remove="">
+      <h2>This program</h2>
+      <div data-remove-body=""><p class="quiet">Take Polio Helper off this PC: the program, its shortcuts and its settings. Your Pleo folder, your work and your boards stay.</p>
+      <div class="go"><button class="danger" data-remove-ask="">Remove Helper from this PC</button></div>
+      </div>
+    </section>
+    </div>
+
+    <div class="tab-body" data-tab-body="pc" hidden="">
+      <section class="box pcview" data-pcview=""></section>
+      <section class="box" data-site-refused-box="" hidden="">
+        <h2>Site changes refused</h2>
+        <ul class="refused" data-site-refused=""></ul>
+      </section>
+    </div>
+  </main>
+
+
+</body></html>
