@@ -20,13 +20,14 @@ import * as React from "react";
 import { Users } from "lucide-react";
 import { HELPER_ORIGIN } from "../context";
 import { useLive } from "../feed";
-import { APP_RUNS, APP_WORDS, COST_WORDS, NO_HELPER_WORDS, OLD_HELPER_WORDS, SLOTS_DEFAULT, SLOTS_MAX, SLOTS_MIN, clampSlots, roomWords, workingNow, workingWords } from "./room";
+import { reachCase, useConnect } from "../panel/connect";
+import { APP_RUNS, APP_WORDS, CHROME_WORDS, COST_WORDS, NO_HELPER_WORDS, OLD_HELPER_WORDS, SLOTS_DEFAULT, SLOTS_MAX, SLOTS_MIN, clampSlots, roomWords, workingNow, workingWords } from "./room";
 
 const KEEP_KEY = "polio.chatSlots";
 const SAVE_AFTER_MS = 350;
 const READ_EVERY_MS = 30_000;
 
-type Can = "checking" | "yes" | "no-helper" | "old-helper";
+type Can = "checking" | "yes" | "no-helper" | "no-reach" | "old-helper";
 
 const kept = () => { try { const n = Number(localStorage.getItem(KEEP_KEY)); return Number.isInteger(n) && n >= SLOTS_MIN ? n : null; } catch { return null; } };
 const keep = (n: number) => { try { localStorage.setItem(KEEP_KEY, String(n)); } catch { /* private window */ } };
@@ -43,6 +44,8 @@ async function call(init?: RequestInit): Promise<{ status: number; chatSlots: nu
 export function ChatRoom({ here, tone = "#35c8ff" }: { here?: number; tone?: string }) {
   const helper = useLive((s) => s.helper.state);
   const working = useLive((s) => workingNow(s.lanes.feed));
+  /* Chrome's own answer, read again after every failed read (connect.ts): blocked or not yet allowed is not "the Helper is off". */
+  const reach = reachCase(useConnect((c) => c.access));
   const [slots, setSlots] = React.useState<number>(SLOTS_DEFAULT);
   const [can, setCan] = React.useState<Can>("checking");
   const [saving, setSaving] = React.useState(false);
@@ -52,14 +55,14 @@ export function ChatRoom({ here, tone = "#35c8ff" }: { here?: number; tone?: str
   React.useEffect(() => { const k = kept(); if (k) setSlots(k); }, []);
 
   const read = React.useCallback(async () => {
-    if (helper === "off") { setCan("no-helper"); return; }
+    if (helper === "off") { setCan(reach === "off" ? "no-helper" : "no-reach"); return; }
     if (helper === "checking") return;
     const r = await call();
     /* The Helper answers /health but not /limits: an older Helper refuses the path with no CORS, so the read fails. */
     if (!r || r.chatSlots === null) { setCan("old-helper"); return; }
     setCan("yes");
     if (!dragging.current) { setSlots(r.chatSlots); keep(r.chatSlots); }
-  }, [helper]);
+  }, [helper, reach]);
 
   React.useEffect(() => {
     void read();
@@ -80,11 +83,11 @@ export function ChatRoom({ here, tone = "#35c8ff" }: { here?: number; tone?: str
   React.useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
 
   const editable = can === "yes";
-  const why = can === "no-helper" ? NO_HELPER_WORDS : can === "old-helper" ? OLD_HELPER_WORDS : null;
-  const mine = here ?? working;
-  const said = [here !== undefined && here !== working ? `${working} chats work in all, ${mine} of them this coordinator's.` : "", "The limit is one number for every coordinator.", slots > APP_RUNS ? APP_WORDS : "", COST_WORDS].filter(Boolean).join(" · ");
+  const why = can === "no-helper" ? NO_HELPER_WORDS : can === "no-reach" ? CHROME_WORDS : can === "old-helper" ? OLD_HELPER_WORDS : null;
+  const mine = working === null ? null : here ?? working;
+  const said = [here !== undefined && working !== null && here !== working ? `${working} chats work in all, ${mine} of them this coordinator's.` : "", "The limit is one number for every coordinator.", slots > APP_RUNS ? APP_WORDS : "", COST_WORDS].filter(Boolean).join(" · ");
   return (
-    <section data-chat-room="" data-chat-slots={slots} data-chat-working={working} data-chat-here={mine} data-chat-room-can={can} aria-label="Chats at once" title={said}
+    <section data-chat-room="" data-chat-slots={slots} data-chat-working={working ?? ""} data-chat-here={mine ?? ""} data-chat-room-can={can} aria-label="Chats at once" title={said}
       className="flex shrink-0 flex-nowrap items-center gap-x-2 px-2 py-1" style={{ fontSize: 10.5, lineHeight: 1.3, borderBottom: `1px solid ${tone}55`, background: "rgba(0,0,0,.35)", color: "#d9f3ff" }} onClick={(e) => e.stopPropagation()}>
       <Users aria-hidden className="size-3.5 shrink-0" style={{ color: tone }} />
       <span data-chat-room-words="" className="min-w-0 truncate font-semibold">{roomWords(working, slots)}</span>
