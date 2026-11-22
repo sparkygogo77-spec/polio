@@ -476,6 +476,15 @@
       "removed": []
     },
     {
+      "merge": 150,
+      "commit": "lane",
+      "at": "2026-11-22T14:05:00-08:00",
+      "added": [
+        { "words": "Install the Helper shows wherever the Builder says the Helper is not connected, not only inside the setup steps", "where": "[data-install-helper]" }
+      ],
+      "removed": []
+    },
+    {
       "merge": 155,
       "commit": "lane",
       "at": "2026-11-22T15:30:00-08:00",
