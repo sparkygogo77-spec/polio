@@ -88,3 +88,19 @@ export function fakeRunner({ delayMs = 0, auto = false }: { delayMs?: number; au
   }
   return { messages: play(), send };
 }
+
+/**
+ * 📦 GO: a Helper for tests that only want its routes over a folder (`/pack`, `/lanes`…): the real server on a free
+ * port, with a runner that does nothing. `lanesFile` is `<project>/handovers/lanes.json`; without it the Helper has
+ * no project. The imports are inside so the dock, which loads this file in a browser, never pulls the server in.
+ */
+export async function fakeHelper({ lanesFile, builderOrigin }: { lanesFile?: string; builderOrigin?: string } = {}) {
+  const { startHelperServer } = await import("./server/server.ts");
+  const { Pairing } = await import("./server/pairing.ts");
+  const { dirname, join } = await import("node:path");
+  return startHelperServer({
+    runner: { control: async () => ({ ok: false }) as never, subscribe: () => () => {}, snapshot: () => [], submit: () => { throw new Error("the fake helper runs nothing"); } },
+    pairing: new Pairing({ show: () => {} }), port: 0, builderOrigin,
+    ...(lanesFile ? { lanes: { file: lanesFile, beats: join(dirname(dirname(lanesFile)), "agents", "lanes") } } : {}),
+  });
+}
