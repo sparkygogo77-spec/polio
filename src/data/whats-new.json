@@ -429,6 +429,17 @@
       "removed": [
         { "words": "The empty box that grew on its own when you dragged an edge" }
       ]
+    },
+    {
+      "merge": 149,
+      "commit": "lane",
+      "at": "2026-11-22T21:38:42Z",
+      "added": [
+        { "words": "Go: pack this project. One press on the Builds page packs the project into one folder (and a zip) a new chat can start from, with START-HERE on top", "where": "[data-go-pack-button]" },
+        { "words": "It says how many files and how big before it runs, then Packed with Open folder and Download", "where": "[data-go-pack]" },
+        { "words": "The pack unzips anywhere: no folder path or user name of this PC is in it, and one command sets it up", "where": "[data-go-pack]" }
+      ],
+      "removed": []
     }
   ]
 }
