@@ -507,6 +507,19 @@
       "removed": [
         { "words": "\"0 of 5 working\" on the chat slider when the Builder could not know how many chats work" }
       ]
+    },
+    {
+      "merge": 151,
+      "commit": "lane",
+      "at": "2026-11-22T14:00:00-08:00",
+      "added": [
+        { "words": "👁️ Every chat's row says what kind of agent it is, with its own drawn mark: coordinator, chat, helper or background job; hover or press the word for what it means", "where": "[data-watch-type-word]" },
+        { "words": "The row shows its model and its tokens, each number labelled: \"context now\" and \"spent so far\"", "where": "[data-watch-context]" },
+        { "words": "\"last step 5 s ago\" says how live it is; a working chat silent past two minutes says \"quiet for 3 min\"", "where": "[data-watch-live]" },
+        { "words": "Press the small arrow on the row for its newest steps and what it is on now", "where": "[data-watch-press]" },
+        { "words": "Helpers and background jobs show as small rows under the chat that started them", "where": "[data-watch-under]" }
+      ],
+      "removed": []
     }
   ]
 }

@@ -47,6 +47,7 @@ import { Workspace } from "@/features/studio/Workspace";
 import { managerShown, readLanes, setPrivate, useLive, usePrivate } from "./feed";
 import { badgeOf, scrub } from "./privacy";
 import { closeDock, closeManager, useAgents } from "./store";
+import { WatchLine } from "./watch/WatchLine";
 import {
   HELPER_COLOUR, STATE_COLOUR, STATE_WORD, ageOf, carriedWords, chatLink, chatsAbout, helperWords, pictureKind, pictureUrl, productNow, productsBefore, veilFeed, whenOf,
   type ChatState, type Decision, type LaneChat, type LaneCoordinator, type LanesFeed, type MergeLine,
@@ -481,6 +482,7 @@ function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pi
           <AgeMark age={age} />
         </span>
       </div>
+      <WatchLine chat={chat} now={now} priv={priv} first={at === 0 && !peek} />
       {/* 🧹 PANEL3 (J's 23:53 mark 9: "can i POSSIBLY see the thinking here that are the one lines that change in claude
           app?"): the chat's newest one-line step, as the Helper serves it, folded or open. */}
       {(() => {
