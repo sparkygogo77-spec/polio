@@ -3,11 +3,15 @@ import { join } from "node:path";
 
 /**
  * 🧰 HELPERKIT: the Helper's own files, as they are on the commit this Builder
- * runs. Read from the checkout when the server has one (a Builder on the PC,
- * the tests); otherwise from GitHub at that one commit, the same place
- * `install.ps1` comes from, so the deployed Builder needs no copy of `helper/`
- * in its function and what it hands out is never a different version.
+ * runs. Read from the code the server runs from (the deployed function carries
+ * `helper/`; so does a Builder on the PC and the tests). The read from GitHub
+ * at that commit is only a second try: the repository is private, so it
+ * answers 404 to everyone not signed in (🩹 SETUPFIX, 22 Nov: that 404 was the
+ * whole of "SETUP FAILED"), and nothing may depend on it.
  */
+
+/** The Builder everyone installs from: the lines and the scripts name this address, never GitHub's. */
+export const BUILDER = "https://polio-two.vercel.app";
 
 export const REPO_RAW = "https://raw.githubusercontent.com/sparkygogo77-spec/polio";
 const COMMIT = /^[0-9a-f]{7,40}$/;
@@ -23,6 +27,8 @@ export const HELPER_FILES = {
   setup: "helper/install/Polio Helper Setup.cmd",
   kitPage: "helper/dock/kit/index.html",
   dockCss: "helper/dock/dock.css",
+  install: "helper/install/install.ps1",
+  uninstall: "helper/install/uninstall.ps1",
 } as const;
 export type HelperFile = keyof typeof HELPER_FILES;
 
@@ -56,4 +62,34 @@ export function servedSetup(raw: string, commit: string | null): string {
   const said = `rem Downloaded from the Polio Builder at commit ${commit ?? "(a local Builder: no commit)"}.`;
   lines.splice(lines[0]?.trim().toLowerCase() === "@echo off" ? 1 : 0, 0, said);
   return lines.join("\r\n") + "\r\n";
+}
+
+/**
+ * 🩹 SETUPFIX: a setup script as plain text, for the commit this Builder runs.
+ * The installer, the paste-in line and Update Polio Helper read it here, and
+ * the same address in a browser shows it to read first.
+ *
+ * `?commit=<id>` says which commit the caller is about to install. When the
+ * Builder has moved on since the caller asked /api/version, the answer is a
+ * one-line script that stops with plain words, so a script of one commit is
+ * never run to install another. PowerShell shows only "(409) Conflict" for an
+ * error status and drops the words, which is why this is a script and not a status.
+ */
+export async function servedScript(which: "install" | "uninstall", req: Request): Promise<Response> {
+  const plain = { "content-type": "text/plain; charset=utf-8", "x-content-type-options": "nosniff", "cache-control": "no-store" };
+  const live = liveCommit();
+  const asked = new URL(req.url).searchParams.get("commit");
+  if (asked !== null && !COMMIT.test(asked)) return new Response("That is not a commit.", { status: 400, headers: plain });
+  const head = { ...plain, "x-polio-commit": live ?? "" };
+  if (asked && live && !live.startsWith(asked)) {
+    return new Response(movedOn(live), { headers: { ...head, "x-polio-moved": "1" } });
+  }
+  const raw = await helperFile(which);
+  if (!raw) return new Response("The script could not be read for this commit.", { status: 502, headers: plain });
+  return new Response(new Uint8Array(raw) as BodyInit, { headers: head });
+}
+
+/** What a caller holding an older commit runs instead: it changes nothing and says what to do. */
+export function movedOn(live: string): string {
+  return `throw 'The Builder moved to a newer version (${live.slice(0, 7)}) while this ran. Run it again; for a pasted line, copy the fresh one from the Builder first.'\r\n`;
 }
