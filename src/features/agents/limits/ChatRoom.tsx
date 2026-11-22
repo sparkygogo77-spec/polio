@@ -14,13 +14,14 @@ import * as React from "react";
 import { Users } from "lucide-react";
 import { HELPER_ORIGIN } from "../context";
 import { useLive } from "../feed";
-import { APP_RUNS, APP_WORDS, COST_WORDS, NO_HELPER_WORDS, OLD_HELPER_WORDS, SLOTS_DEFAULT, SLOTS_MAX, SLOTS_MIN, clampSlots, roomWords, workingNow, workingWords } from "./room";
+import { reachCase, useConnect } from "../panel/connect";
+import { APP_RUNS, APP_WORDS, CHROME_WORDS, COST_WORDS, NO_HELPER_WORDS, OLD_HELPER_WORDS, SLOTS_DEFAULT, SLOTS_MAX, SLOTS_MIN, clampSlots, roomWords, workingNow, workingWords } from "./room";
 
 const KEEP_KEY = "polio.chatSlots";
 const SAVE_AFTER_MS = 350;
 const READ_EVERY_MS = 30_000;
 
-type Can = "checking" | "yes" | "no-helper" | "old-helper";
+type Can = "checking" | "yes" | "no-helper" | "no-reach" | "old-helper";
 
 const kept = () => { try { const n = Number(localStorage.getItem(KEEP_KEY)); return Number.isInteger(n) && n >= SLOTS_MIN ? n : null; } catch { return null; } };
 const keep = (n: number) => { try { localStorage.setItem(KEEP_KEY, String(n)); } catch { /* private window */ } };
@@ -36,6 +37,8 @@ async function call(init?: RequestInit): Promise<{ status: number; chatSlots: nu
 export function ChatRoom() {
   const helper = useLive((s) => s.helper.state);
   const working = useLive((s) => workingNow(s.lanes.feed));
+  /* Chrome's own answer, read again after every failed read (connect.ts): blocked or not yet allowed is not "the Helper is off". */
+  const reach = reachCase(useConnect((c) => c.access));
   const [slots, setSlots] = React.useState<number>(SLOTS_DEFAULT);
   const [can, setCan] = React.useState<Can>("checking");
   const [saving, setSaving] = React.useState(false);
@@ -45,14 +48,14 @@ export function ChatRoom() {
   React.useEffect(() => { const k = kept(); if (k) setSlots(k); }, []);
 
   const read = React.useCallback(async () => {
-    if (helper === "off") { setCan("no-helper"); return; }
+    if (helper === "off") { setCan(reach === "off" ? "no-helper" : "no-reach"); return; }
     if (helper === "checking") return;
     const r = await call();
     /* The Helper answers /health but not /limits: an older Helper refuses the path with no CORS, so the read fails. */
     if (!r || r.chatSlots === null) { setCan("old-helper"); return; }
     setCan("yes");
     if (!dragging.current) { setSlots(r.chatSlots); keep(r.chatSlots); }
-  }, [helper]);
+  }, [helper, reach]);
 
   React.useEffect(() => {
     void read();
@@ -73,7 +76,7 @@ export function ChatRoom() {
   React.useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
 
   const editable = can === "yes";
-  const why = can === "no-helper" ? NO_HELPER_WORDS : can === "old-helper" ? OLD_HELPER_WORDS : null;
+  const why = can === "no-helper" ? NO_HELPER_WORDS : can === "no-reach" ? CHROME_WORDS : can === "old-helper" ? OLD_HELPER_WORDS : null;
   return (
     <section data-chat-room="" data-chat-slots={slots} data-chat-working={working ?? ""} data-chat-room-can={can} aria-label="Chats at once"
       className="flex shrink-0 flex-col gap-1 px-3 py-2 text-[11.5px]" style={{ borderBottom: "1px solid rgba(255,255,255,.14)", background: "rgba(6,20,32,.55)", color: "#d9f3ff" }}>

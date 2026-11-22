@@ -15,6 +15,8 @@ export const SLOTS_DEFAULT = 5;
 export const APP_RUNS = 5;
 
 export const NO_HELPER_WORDS = "Start the Polio Helper to change this";
+/** Chrome is what stands between the Builder and the PC (blocked, or not yet allowed): the Helper may well be running. */
+export const CHROME_WORDS = "Chrome has to let the Builder reach this PC first: see the line at the top of this panel";
 export const OLD_HELPER_WORDS = "Update the Polio Helper to change this";
 export const APP_WORDS = `the app runs ${APP_RUNS} at once; the rest wait as cards`;
 export const COST_WORDS = "more chats is faster, not cheaper: each one costs about 100k to 200k tokens to start";
