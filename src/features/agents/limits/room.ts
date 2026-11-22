@@ -1,0 +1,41 @@
+/**
+ * 🎚️ CHATS (J, 22 Nov: "the limit should be draggable and more of an encouragement to use more agents to get things
+ * done quicker, should be manageable from the builder"): the words and the reads behind the chat-limit slider.
+ *
+ * The limit is `chatSlots` in Pleo's `agents/limits.json`; the Helper reads and writes it (helper/server/limits.ts,
+ * GET and POST /limits). The words are room to use, never a warning: "3 more chats can start", "2 of 5 working",
+ * and at the limit "all 5 working: drag up for more room".
+ */
+import type { LanesFeed } from "../lanes";
+
+export const SLOTS_MIN = 1;
+export const SLOTS_MAX = 12;
+export const SLOTS_DEFAULT = 5;
+/** The desktop app itself runs this many chats at once and queues the rest as cards J presses. */
+export const APP_RUNS = 5;
+
+export const NO_HELPER_WORDS = "Start the Polio Helper to change this";
+export const OLD_HELPER_WORDS = "Update the Polio Helper to change this";
+export const APP_WORDS = `the app runs ${APP_RUNS} at once; the rest wait as cards`;
+export const COST_WORDS = "more chats is faster, not cheaper: each one costs about 100k to 200k tokens to start";
+
+/**
+ * Chats working now: every chat whose state is working, on every coordinator that isn't retired. A coordinator
+ * has no state of its own in the feed, so it counts only when it is listed as a chat.
+ */
+export function workingNow(feed: LanesFeed | null): number {
+  if (!feed) return 0;
+  return feed.coordinators.filter((c) => !c.retired).reduce((n, c) => n + c.chats.filter((x) => x.state === "work").length, 0);
+}
+
+/** The big line: how much room is left, or (at the limit) the way to get more. */
+export function roomWords(working: number, slots: number): string {
+  const left = slots - working;
+  if (left <= 0) return `all ${slots} working: drag up for more room`;
+  return `${left} more chat${left === 1 ? "" : "s"} can start`;
+}
+
+/** The small line under it. */
+export const workingWords = (working: number, slots: number) => `${Math.min(working, slots)} of ${slots} working`;
+
+export const clampSlots = (n: number) => Math.max(SLOTS_MIN, Math.min(SLOTS_MAX, Math.round(n)));
