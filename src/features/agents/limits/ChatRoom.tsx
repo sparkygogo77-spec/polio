@@ -1,6 +1,8 @@
 "use client";
 /**
  * 🎚️ CHATS (J, 22 Nov): the chat limit as a slider at the top of the Agents panel, worded as room to use.
+ * 🪶 SLIM (J, later on 22 Nov): it is one small row now, a counter ("9 / 12") and a short slider; every line below
+ * shows under the counter on a hover or a press.
  *
  *   · the big line is the room left ("3 more chats can start"), the small one how many work now ("2 of 5 working");
  *     at the limit it says "all 5 working: drag up for more room", in the same calm colour: never a scold;
@@ -73,25 +75,36 @@ export function ChatRoom() {
 
   const editable = can === "yes";
   const why = can === "no-helper" ? NO_HELPER_WORDS : can === "old-helper" ? OLD_HELPER_WORDS : null;
+  /* 🪶 SLIM (J, 22 Nov: "the slider chat should be very small and maybe just a number counter with a small slider"):
+     one row, the counter and a short slider. The words (room left, why it is read-only, the app's 5 at once, the
+     cost) open under the counter on a hover or a press; they stay in the page either way. */
+  const [over, setOver] = React.useState(false);
+  const [pinned, setPinned] = React.useState(false);
+  const open = over || pinned;
   return (
-    <section data-chat-room="" data-chat-slots={slots} data-chat-working={working} data-chat-room-can={can} aria-label="Chats at once"
-      className="flex shrink-0 flex-col gap-1 px-3 py-2 text-[11.5px]" style={{ borderBottom: "1px solid rgba(255,255,255,.14)", background: "rgba(6,20,32,.55)", color: "#d9f3ff" }}>
-      <span className="flex items-center gap-2">
-        <Users aria-hidden className="size-3.5 shrink-0" style={{ color: "#35c8ff" }} />
-        <span data-chat-room-words="" className="font-semibold">{roomWords(working, slots)}</span>
-        <span data-chat-room-working="" className="ml-auto opacity-80 tabular-nums">{workingWords(working, slots)}{saving ? " · saving…" : ""}</span>
-      </span>
-      <label className="flex items-center gap-2">
+    <section data-chat-room="" data-chat-slots={slots} data-chat-working={working} data-chat-room-can={can} data-chat-room-open={open ? "1" : "0"} aria-label="Chats at once"
+      onMouseEnter={() => setOver(true)} onMouseLeave={() => setOver(false)}
+      className="relative flex h-6 shrink-0 items-center gap-1.5 text-[11.5px]" style={{ color: "#d9f3ff" }}>
+      <button type="button" data-chat-room-count="" aria-expanded={open} aria-label={`${workingWords(working, slots)}. ${roomWords(working, slots)}${why ? `. ${why}` : ""}`}
+        onClick={() => setPinned((p) => !p)}
+        className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 font-bold tabular-nums" style={{ background: "rgba(6,20,32,.6)", border: "1px solid rgba(53,200,255,.35)", opacity: editable ? 1 : 0.6 }}>
+        <Users aria-hidden className="size-3 shrink-0" style={{ color: "#35c8ff" }} />
+        {Math.min(working, slots)} / {slots}
+      </button>
+      <label className="flex items-center">
         <span className="sr-only">Chats at once</span>
         <input type="range" data-chat-room-slider="" min={SLOTS_MIN} max={SLOTS_MAX} step={1} value={slots} disabled={!editable}
           aria-valuetext={`${slots} chats at once`}
           onChange={(e) => { const n = clampSlots(Number(e.target.value)); dragging.current = true; setSlots(n); save(n); }}
-          className="h-1.5 flex-1 cursor-pointer accent-[#35c8ff] disabled:cursor-default disabled:opacity-60" />
-        <span className="w-5 text-right font-bold tabular-nums">{slots}</span>
+          className="h-1.5 cursor-pointer accent-[#35c8ff] disabled:cursor-default disabled:opacity-50" style={{ width: 90 }} />
       </label>
-      {why ? <span data-chat-room-why="" className="opacity-90">{why}</span> : null}
-      {slots > APP_RUNS ? <span data-chat-room-app="" className="text-[10.5px] opacity-70">{APP_WORDS}</span> : null}
-      <span data-chat-room-cost="" className="text-[10.5px] opacity-60">{COST_WORDS}</span>
+      <div data-chat-room-more="" hidden={!open} className="absolute right-0 top-full z-40 w-64 flex-col gap-1 rounded-md px-2.5 py-2 text-[11.5px]" style={{ display: open ? "flex" : "none", background: "rgba(6,16,28,.96)", border: "1px solid rgba(53,200,255,.35)", boxShadow: "0 8px 24px rgba(0,0,0,.5)" }}>
+        <span data-chat-room-words="" className="font-semibold">{roomWords(working, slots)}</span>
+        <span data-chat-room-working="" className="opacity-80 tabular-nums">{workingWords(working, slots)}{saving ? " · saving…" : ""}</span>
+        {why ? <span data-chat-room-why="" className="opacity-90">{why}</span> : null}
+        {slots > APP_RUNS ? <span data-chat-room-app="" className="text-[10.5px] opacity-70">{APP_WORDS}</span> : null}
+        <span data-chat-room-cost="" className="text-[10.5px] opacity-60">{COST_WORDS}</span>
+      </div>
     </section>
   );
 }

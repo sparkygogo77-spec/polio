@@ -33,6 +33,18 @@ export const READING_WORDS = "Reading the chats…";
 export const NOT_PAIRED_WORDS = "This browser is not paired with your PC";
 export const BLOCKED_WORDS = "Chrome is not letting the Builder reach your PC: press the icon left of the address, Local network access, Allow.";
 
+/*
+ * 🪶 SLIM (J, 22 Nov: "it says not connected but below its looking like it is"): the "not answering" state says one
+ * thing. The Helper is off, and the rows under the line are the copy this browser kept: how old they are is said
+ * once, on that line, and the rows are dimmed while it is true.
+ */
+export const OFF_WORDS = "Helper off";
+/** "rows from 3 min ago": the age of the kept rows, once. */
+export const rowsFromWords = (age: string) => `rows from ${age}`;
+/** The kept rows are old enough to say so (and to dim): read more than 30 s ago. */
+export const ROWS_STALE_MS = 30_000;
+export const rowsStale = (readAt: number, now: number) => readAt > 0 && now - readAt > ROWS_STALE_MS;
+
 /** The Pair strip shows when this browser cannot send: the frame says pair, or a send was refused. */
 export const needsPair = (c: Pick<Connect, "frame" | "refused">) => c.frame === "pair" || c.refused;
 /** Green means this browser can send: the Helper says paired AND its frame here is live. */
