@@ -40,6 +40,7 @@ import {
   type Body, type Decision, type LaneChat, type LaneCoordinator, type LanesFeed, type Rgb, type Seen,
 } from "./lanes";
 import { areaColour, hitRadius, keepInside } from "./manager";
+import { InstallHelper } from "./connect/InstallHelper";
 
 /** J may drop the chat panel's field and Send; the rest of the panel stays. */
 const CHAT_BOX_SEND = true;
@@ -755,6 +756,7 @@ function RingBoard({ beside }: { beside?: BesideColumns } = {}) {
           {!feed ? (
             <p data-lanes-empty="" className="absolute inset-x-0 top-[62%] mx-auto max-w-sm text-center text-small" style={{ color: "#d8d0ee" }}>
               {reached ? "No chats yet: the helper has no lanes.json on this PC." : "The chats are listed on your PC, and the helper isn't answering. Start it from the Helper tab."}
+              {reached ? null : <span className="mt-2 block"><InstallHelper where="board" /></span>}
             </p>
           ) : null}
         </div>
