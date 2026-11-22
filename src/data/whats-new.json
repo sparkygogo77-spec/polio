@@ -429,6 +429,16 @@
       "removed": [
         { "words": "The empty box that grew on its own when you dragged an edge" }
       ]
+    },
+    {
+      "merge": 147,
+      "commit": "lane",
+      "at": "2026-11-22T13:40:00-08:00",
+      "added": [
+        { "words": "Download the Helper's installer from the Agents panel: one file you double-click", "where": "[data-agents-installer]" },
+        { "words": "Bring the Polio Helper's screen in from a space's panel and restyle it before installing anything", "where": "[data-helper-kit]" }
+      ],
+      "removed": []
     }
   ]
 }
