@@ -21,6 +21,7 @@ import { PRIVATE_KEY, readPrivate } from "./privacy";
 import { HELPER_POLL_MS, POLL_MS, helperStateOf, readFeed, withBeats, type HelperState, type LaneBeat, type LanesFeed } from "./lanes";
 import { readCost, type PcCost } from "./manager";
 import { onAccessChange, readAccess } from "./panel/connect";
+import { setInbox } from "./inbox/store";
 
 const WAIT_MS = 2500;
 const SEEN_KEY = "polio.helper.seen";
@@ -76,7 +77,7 @@ export async function readHelper(): Promise<HelperNow> {
   return helper;
 }
 
-type Kept = { raw: { feed: unknown; beats?: LaneBeat[]; now?: number }; base: string; readAt: number };
+type Kept = { raw: { feed: unknown; beats?: LaneBeat[]; now?: number; inbox?: unknown }; base: string; readAt: number };
 let kept: Kept | null = null;
 function keep(k: Kept) { kept = k; put(KEEP_KEY, JSON.stringify(k)); }
 function keptRead(): Kept | null {
@@ -86,7 +87,7 @@ function keptRead(): Kept | null {
 }
 const feedOf = (k: Kept, asked = true): Feed => ({ feed: withBeats(readFeed(k.raw.feed)!, k.raw.beats ?? [], k.raw.now ?? k.readAt), reached: true, base: k.base, readAt: k.readAt, asked });
 
-async function json(url: string): Promise<{ feed: unknown; beats?: LaneBeat[]; now?: number } | null> {
+async function json(url: string): Promise<{ feed: unknown; beats?: LaneBeat[]; now?: number; inbox?: unknown } | null> {
   const r = await get(url);
   return r?.ok ? ((await r.json().catch(() => null)) as { feed: unknown } | null) : null;
 }
@@ -98,6 +99,7 @@ export async function readLanes(): Promise<void> {
   if (got && readFeed(got.feed)) {
     const k: Kept = { raw: got, base: viaHelper ? `${HELPER_ORIGIN}/lanes/file` : "/api/lanes/file", readAt: Date.now() };
     keep(k);
+    setInbox(got.inbox);
     useLive.setState({ lanes: feedOf(k) });
   } else useLive.setState((s) => (s.lanes.feed ? { lanes: { ...s.lanes, asked: true } } : { lanes: { ...s.lanes, feed: null, reached: !!got, asked: true } }));
   /* QUOTE A: nothing came back: is it Chrome saying no? */
@@ -121,7 +123,7 @@ export function startLive() {
   if (started || typeof window === "undefined") return;
   started = true;
   const was = keptRead();
-  if (was) useLive.setState({ lanes: feedOf(was, false) });
+  if (was) { setInbox(was.raw.inbox); useLive.setState({ lanes: feedOf(was, false) }); }
   const heard = Number(store(HEARD_KEY));
   if (heard) useLive.setState((s) => ({ helper: { ...s.helper, lastHeard: heard } }));
   if (allowed()) { void readHelper(); void readLanes(); }
