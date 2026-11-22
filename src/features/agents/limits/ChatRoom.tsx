@@ -6,7 +6,8 @@
  *     at the limit it says "all 5 working: drag up for more room", in the same calm colour: never a scold;
  *   · dragging saves through the Helper (POST /limits), which writes `chatSlots` in Pleo's agents/limits.json;
  *   · with no Helper, or one too old to have /limits, the slider shows the last number it knew, read-only, with one
- *     plain line saying why;
+ *     plain line saying why; with no list of chats read yet it says only the limit ("up to 5 chats at once"), never
+ *     a count of chats working it cannot know;
  *   · above 5, one small line says the app runs 5 at once and the rest wait as cards; always one small line on cost.
  */
 import * as React from "react";
@@ -74,7 +75,7 @@ export function ChatRoom() {
   const editable = can === "yes";
   const why = can === "no-helper" ? NO_HELPER_WORDS : can === "old-helper" ? OLD_HELPER_WORDS : null;
   return (
-    <section data-chat-room="" data-chat-slots={slots} data-chat-working={working} data-chat-room-can={can} aria-label="Chats at once"
+    <section data-chat-room="" data-chat-slots={slots} data-chat-working={working ?? ""} data-chat-room-can={can} aria-label="Chats at once"
       className="flex shrink-0 flex-col gap-1 px-3 py-2 text-[11.5px]" style={{ borderBottom: "1px solid rgba(255,255,255,.14)", background: "rgba(6,20,32,.55)", color: "#d9f3ff" }}>
       <span className="flex items-center gap-2">
         <Users aria-hidden className="size-3.5 shrink-0" style={{ color: "#35c8ff" }} />
