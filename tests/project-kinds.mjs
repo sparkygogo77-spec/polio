@@ -112,6 +112,10 @@ await open();
   check("…with no Go live, no changed-since-published, no status or Export line", (await c.locator("[data-card-live], [data-card-changes], [data-site-status], [data-status-export]").count()) === 0);
   check("…no Switch, Open, backup or Preview", (await c.getByRole("button", { name: /^(Switch|Open)$/ }).count()) === 0 && (await c.locator("[data-card-backup], [data-card-preview], [data-card-compare]").count()) === 0);
   check("…a plain kind picture, not a site thumbnail", (await c.locator('[data-kind-thumb="interface"]').count()) === 1);
+  /* 🔎 BOARDCHECK (22 Nov): the card said "Screens and sections come next" after they had come, and its picture did not look pressable. */
+  const says = (await c.locator("[data-card-kind-says]").textContent().catch(() => "")) ?? "";
+  check("…its words say what it is now and how to open it (nothing \"comes next\")", !/come next/i.test(says) && /press the picture/i.test(says), says);
+  check("…and its picture reads as a door (a pointer over it)", (await c.locator('[data-card-kind-door="interface"]').evaluate((e) => getComputedStyle(e).cursor).catch(() => "")) === "pointer");
   check("…and it can go in a project too", (await c.locator("[data-card-move]").count()) === 1);
   check("the Repos column lists sites only", (await page.locator("[data-repo-row]").count()) === 3);
 }

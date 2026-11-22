@@ -485,6 +485,18 @@
       "removed": []
     },
     {
+      "merge": 155,
+      "commit": "lane",
+      "at": "2026-11-22T15:30:00-08:00",
+      "added": [
+        { "words": "🔎 Picking a part with the crosshair only picks it: the press no longer also presses what is under it (Mark up no longer turns on, a chat no longer opens in the desktop app)", "where": "[data-dissect-press]" },
+        { "words": "An Interface card says what it is now and that pressing its picture opens its board", "where": "[data-card-kind-door='interface']" }
+      ],
+      "removed": [
+        { "words": "The Interface card's line that screens and sections come next (they are here)" }
+      ]
+    },
+    {
       "merge": 156,
       "commit": "lane",
       "at": "2026-11-22T14:00:00-08:00",
