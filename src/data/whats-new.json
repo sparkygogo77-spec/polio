@@ -431,6 +431,17 @@
       ]
     },
     {
+      "merge": 146,
+      "commit": "lane",
+      "at": "2026-11-22T12:00:00-08:00",
+      "added": [
+        { "words": "🎚️ A slider at the top of the Agents panel sets how many chats can work at once (1 to 12); drag it and it is saved", "where": "[data-chat-room-slider]" },
+        { "words": "It says the room you have: \"3 more chats can start\" and \"2 of 5 working\"; when all are busy, drag up for more room", "where": "[data-chat-room-words]" },
+        { "words": "Without the Polio Helper running it shows the number and says to start the Helper to change it", "where": "[data-chat-room-why]" }
+      ],
+      "removed": []
+    },
+    {
       "merge": 147,
       "commit": "lane",
       "at": "2026-11-22T13:40:00-08:00",
