@@ -969,6 +969,23 @@ export function FromASite({ space }: { space: Space }) {
         />
       </label>
 
+      {/* 🧰 HELPERKIT: the Polio Helper's screen, drawn on its sample rows, brought in like any zip so J restyles it before installing (api/helper/kit). */}
+      <button
+        type="button"
+        data-helper-kit=""
+        disabled={working}
+        className={cn("tactile mt-1 flex h-7 items-center gap-1.5 rounded-md border px-2 text-small", working && "pointer-events-none opacity-40")}
+        style={{ borderColor: VOID.rim, background: VOID.box, color: VOID.text }}
+        title="The Helper's screen as a page: restyle it here, then ask a chat to carry the look into helper/dock/dock.css"
+        onClick={() => void fetch("/api/helper/kit", { cache: "no-store" })
+          .then(async (r) => { if (!r.ok) throw new Error(await r.text()); return new File([await r.blob()], "polio-helper-look.zip", { type: "application/zip" }); })
+          .then(readZip)
+          .catch((err: unknown) => setStage({ at: "said", says: `The Helper's screen could not be brought in: ${err instanceof Error ? err.message : String(err)}` }))}
+      >
+        <FileArchive className="size-3" />
+        <span className="truncate">Or the Polio Helper&apos;s screen</span>
+      </button>
+
       {working ? <Waiting says={stage.says} /> : null}
 
       {stage.at === "picking" ? (
