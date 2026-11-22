@@ -52,10 +52,11 @@ export const canSend = (helperState: string, c: Pick<Connect, "frame" | "refused
 
 /**
  * The words for an empty chats list, by what is known. `asked` false: no read has come back yet.
- * `blocked`: Chrome said no. Otherwise the helper is off (or the feed is empty).
+ * `blocked`: Chrome said no, told with the setting's name this Chrome has (`name`, else the one last read), so the
+ * list and the strip above it never name two settings (AGENTCHECK, 22 Nov). Otherwise the helper is off (or the feed is empty).
  */
-export function emptyWords(o: { asked: boolean; helperState: string; access: LocalAccess; reached: boolean }): string {
-  if (o.access === "denied") return BLOCKED_WORDS;
+export function emptyWords(o: { asked: boolean; helperState: string; access: LocalAccess; reached: boolean; name?: AccessName }): string {
+  if (o.access === "denied") return blockedWords(o.name ?? useAllow.getState().name);
   if (o.access === "prompt" && o.asked && o.helperState === "off") return ASK_WORDS;
   if (!o.asked || o.helperState === "checking") return READING_WORDS;
   if (o.reached) return "No chats yet: the helper has no lanes.json on this PC.";

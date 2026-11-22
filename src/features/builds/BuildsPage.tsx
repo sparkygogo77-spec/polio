@@ -111,7 +111,8 @@ const KIND_ICON: Record<BuildKind, React.ComponentType<{ className?: string }>> 
 /** What a build that is not a site says on its card, until it has more of its own. */
 const KIND_SAYS: Record<BuildKind, string> = {
   site: "",
-  interface: "The screens of an app, to mark up. Screens and sections come next.",
+  /* 🔎 BOARDCHECK (22 Nov): it said "Screens and sections come next" long after they came, and never that the picture is the door. */
+  interface: "The screens of an app on a board, cut into sections to move and mark up. Press the picture to open it.",
   files: "Folders and files. Soon: nothing to add yet.",
   button: "Button designs. Soon: nothing to add yet.",
   model: "A 3D model: looked at and marked up on the Models page.",
@@ -332,7 +333,7 @@ function SiteCard({ project, active }: { project: Project; active: boolean }) {
           <KindThumb kind={kind} />
         </Link>
       ) : (
-        <div className="relative block aspect-[15/7] w-full overflow-hidden border-b border-border bg-elevated/40">
+        <div data-card-kind-door={kind === "interface" ? "interface" : undefined} title={kind === "interface" ? "Open its board" : undefined} className={cn("relative block aspect-[15/7] w-full overflow-hidden border-b border-border bg-elevated/40", kind === "interface" && "cursor-pointer")}>
           <KindThumb kind={kind} />
         </div>
       )}

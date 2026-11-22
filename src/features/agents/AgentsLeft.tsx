@@ -277,7 +277,7 @@ function StartHelper() {
         <details data-agents-setup-steps="">
           <summary className="cursor-pointer opacity-80">Set up the helper</summary>
           <ol className="mt-1 list-decimal space-y-1 pl-5 opacity-90">
-            <li>Install Polio Helper once: download the installer and double-click it.
+            <li>Install Polio Helper once: download the installer and double-click it. It needs Node 24 or newer and Git on the PC first.
               {/* 🧰 HELPERKIT: the setup file for the live commit (/api/helper/installer); the zip is for a browser that holds a .cmd back. */}
               <span className="mt-1 flex flex-wrap items-center gap-2">
                 <a data-agents-installer="" href="/api/helper/installer" download className="inline-flex h-6 items-center gap-1 rounded-md px-2 font-bold" style={{ background: "#fff", color: "#04121c" }}><Download className="size-3" /> Download the installer</a>
