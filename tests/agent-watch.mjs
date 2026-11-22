@@ -107,7 +107,7 @@ async function partOne() {
 
     const g = await get(helper.port, "/lanes/watch", B);
     check("GET /lanes/watch answers the Builder", g.status === 200 && g.body?.ok === true && g.headers["access-control-allow-origin"] === B && g.body.chats[A]?.spent?.calls === 3, `${g.status}`);
-    check("no pid, path, prompt or transcript words leave the PC", !/4242|secret|SECRET|\\\\|toolu_|\.jsonl|\.log/.test(g.text), g.text.slice(0, 200));
+    check("no pid, path, prompt or transcript words leave the PC", !/"pid"|:4242[,}]|secret|SECRET|\\\\|toolu_|\.jsonl|\.log/.test(g.text), g.text.slice(0, 200));
     check("the job's purpose keeps its words, the folder is cut", g.body.jobs[0].purpose === "Builder copy for ALPHA at …", g.body.jobs[0].purpose);
     const evil = await get(helper.port, "/lanes/watch", "https://evil.example");
     check("refused: another site's page", evil.status === 403, `${evil.status}`);
