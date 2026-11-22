@@ -32,6 +32,8 @@ export async function GET(req: Request) {
       "content-disposition": `attachment; filename="${file}"; filename*=UTF-8''${encodeURIComponent(file)}`,
       "x-polio-commit": commit ?? "",
       "x-content-type-options": "nosniff",
+      /* 🏷️ KINDS: the installer is a script. */
+      "x-polio-kind": "script",
       "cache-control": "no-store",
     },
   });

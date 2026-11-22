@@ -465,6 +465,18 @@
       "removed": []
     },
     {
+      "merge": 148,
+      "commit": "lane",
+      "at": "2026-11-22T13:50:00-08:00",
+      "added": [
+        { "words": "What it made sorts finished work by kind, each with a drawn icon and a count; press a kind to see only it", "where": "[data-kinds-shelf]" },
+        { "words": "Anything that runs or installs lists every way to do it, each exact line whole", "where": "[data-kind-ways]" },
+        { "words": "The Helper's installer is marked a script, with all four ways to run or install it", "where": "[data-agents-installer-kind]" },
+        { "words": "Download cards show the file's kind", "where": "[data-file-kind]" }
+      ],
+      "removed": []
+    },
+    {
       "merge": 149,
       "commit": "lane",
       "at": "2026-11-22T21:38:42Z",
