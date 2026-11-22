@@ -354,6 +354,18 @@ export function ringState(c: LaneCoordinator): ChatState {
   if (c.chats.length && c.chats.every((x) => x.state === "done")) return "done";
   return c.chats.some((x) => x.state === "work") ? "work" : "park";
 }
+/**
+ * 🔎 AGENTCHECK (J, 22 Nov, by picture: "i should only see associated coordinator orbs when im on the specfic
+ * coordinator"): the rings' feed with one live coordinator left in it, the one whose panel is open (`open`, its id;
+ * the first live one when none is named). The retired ones by the sun stay. One live coordinator: the feed as it is.
+ */
+export function onlyCoordinator(feed: LanesFeed, open: string): LanesFeed {
+  const live = feed.coordinators.filter((c) => !c.retired);
+  if (live.length < 2) return feed;
+  const keep = live.find((c) => c.id === open) ?? live[0]!;
+  return { ...feed, coordinators: feed.coordinators.filter((c) => c.retired || c === keep) };
+}
+
 export const doneOf = (c: LaneCoordinator) => c.chats.filter((x) => x.state === "done").length;
 export const doneShare = (c: LaneCoordinator) => (c.chats.length ? doneOf(c) / c.chats.length : 0);
 
