@@ -12,14 +12,22 @@
  *            the type check and the production build run, and the PR is merged
  *            with a plain merge commit: never a squash, never by force
  *
+ * Who builds (22 Nov, J: "could we make the merges take less minutes"): the
+ * build is Vercel's when Vercel will do it, because Vercel's machine time is
+ * not GitHub's. The checked commit is pushed to `ready/<name>`, the run ENDS
+ * (a run that waits is billed for waiting), and Vercel's answer starts a second
+ * short run (`result`) that merges. When Vercel does not pick the commit up,
+ * or the branch touches what decides what a build checks, the type check and
+ * the build run on GitHub's machine as before (`finish`).
+ *
  * It lives beside the workflow (GitHub reads only .yml files there) so the gate
  * guards it: a branch that changes anything under `.github/` waits for J.
  * The workflow always runs BASE's copy of this file and of the gate, never the
  * pushed branch's own.
  *
  * Pure parts first (the test imports them: tests/auto-merge.mjs), then git,
- * then GitHub (fetch is passed in; the token is never printed), then the two
- * commands the workflow calls: `prepare` and `finish`.
+ * then GitHub (fetch is passed in; the token is never printed), then the
+ * commands the workflow calls: `prepare`, `finish` and `result`.
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync, appendFileSync, existsSync } from "node:fs";
@@ -33,6 +41,15 @@ export const WHATS_NEW = "src/data/whats-new.json";
 export const LABEL_AUTO = "auto-merge";
 export const LABEL_WAITS = "waits-for-J";
 export const LABEL_RED = "checks-failed";
+/** The branches Vercel builds: only this workflow pushes them, one per checked commit. */
+export const READY = "ready/";
+export const readyRef = (branch) => `${READY}${String(branch).replace(/^claude\//, "")}`;
+/** Who must have made a deployment for it to count as Vercel's answer. */
+export const VERCEL_BOT = "vercel[bot]";
+/** Who this workflow's own comments are written by (nobody else can write as it). */
+export const ROBOT = "github-actions[bot]";
+const SHA = /^[0-9a-f]{40}$/;
+const BRANCH = /^claude\/[A-Za-z0-9._\/-]+$/;
 
 // ---- the ready marker -------------------------------------------------------
 
@@ -76,7 +93,7 @@ export const ALSO_ASK_FIRST = [
 export function decide(x) {
   const nothing = (why) => ({ action: "nothing", why, marker: null });
   if (x.repo !== REPO || x.fork === true) return nothing("not this repository");
-  if (typeof x.branch !== "string" || !/^claude\/[A-Za-z0-9._\/-]+$/.test(x.branch) || x.branch.includes("..")) return nothing("not a claude/* branch");
+  if (typeof x.branch !== "string" || !BRANCH.test(x.branch) || x.branch.includes("..")) return nothing("not a claude/* branch");
   if (x.branch === BASE) return nothing("the base branch itself");
   const marker = readMarker(x.message);
   if (!marker) return nothing("the last commit is not marked ready");
@@ -90,6 +107,30 @@ export function decide(x) {
     }
   }
   return why ? { action: "waits", why, marker, ours } : { action: "merge", why: "", marker, ours };
+}
+
+// ---- who builds ---------------------------------------------------------------
+
+/**
+ * May Vercel's build stand in for `npm run typecheck` + `npm run build` here?
+ * "" when it may; otherwise the reason, and GitHub's machine does both itself.
+ *
+ * Vercel runs the same `npm run build`, and `next build` type-checks every
+ * file tsconfig names (the same list `tsc --noEmit` reads) unless told not to.
+ * So it stands in only when vercel.json lets it build `ready/*` and overrides
+ * no command, next.config does not switch the type check off, and the branch
+ * changes none of the files that decide those things.
+ */
+export function vercelBuilds(vercelJson, files = [], nextConfig = "") {
+  let v;
+  try { v = JSON.parse(vercelJson ?? ""); } catch { return "there is no vercel.json to read"; }
+  const on = v?.git?.deploymentEnabled;
+  if (!(on && typeof on === "object" && on[`${READY}**`] === true)) return `vercel.json does not let Vercel build ${READY}* branches`;
+  for (const k of ["buildCommand", "installCommand", "ignoreCommand"]) if (v[k] != null) return `vercel.json sets ${k}`;
+  const touched = files.find((f) => /^(vercel\.json|next\.config\.[cm]?[jt]s|tsconfig[^/]*\.json)$/i.test(f));
+  if (touched) return `the branch changes ${touched}, which decides what a build checks`;
+  if (/ignoreBuildErrors/.test(nextConfig ?? "")) return "next.config switches the type check off in builds";
+  return "";
 }
 
 // ---- whats-new: entries that cannot clash -------------------------------------
@@ -296,7 +337,84 @@ export async function askVercel(hook, f = fetch) {
   try { return (await f(hook, { method: "POST" })).ok; } catch { return false; }
 }
 
-// ---- the two commands ---------------------------------------------------------
+/** Base's tip, asked of GitHub (the second run has no checkout). */
+export async function baseTip(d) {
+  const r = await client(d)(`/repos/${REPO}/git/ref/heads/${BASE}`);
+  return r.ok ? r.data?.object?.sha ?? null : null;
+}
+
+/** Every `ready/*` branch and the commit it is at. */
+export async function readyBranches(d) {
+  const r = await client(d)(`/repos/${REPO}/git/matching-refs/heads/${READY}`);
+  return (r.ok && Array.isArray(r.data) ? r.data : []).map((x) => ({ name: String(x.ref).replace(`refs/heads/${READY}`, ""), sha: x.object?.sha }));
+}
+
+/** Take the `ready/*` branch away: its build is answered, or is not coming. */
+export async function dropReady(d, branch) {
+  return (await client(d)(`/repos/${REPO}/git/refs/heads/${readyRef(branch)}`, "DELETE")).ok;
+}
+
+/** The open PR of the branch into base, or null. Never opens one. */
+export async function findPr(d, branch) {
+  const r = await client(d)(`/repos/${REPO}/pulls?state=open&head=${REPO.split("/")[0]}:${encodeURIComponent(branch)}`);
+  return r.ok && Array.isArray(r.data) && r.data[0] ? r.data[0].number : null;
+}
+
+/**
+ * Vercel's answer for exactly this commit, read from GitHub's own record of
+ * deployments (never from the event that woke the run):
+ *   none     Vercel made no deployment of it
+ *   pending  it is building
+ *   green    a build of it succeeded
+ *   red      a build of it failed (url: Vercel's page with the lines)
+ * Only deployments and statuses written by Vercel's own app count.
+ */
+export async function vercelVerdict(d, sha, bot = VERCEL_BOT) {
+  const gh = client(d);
+  const list = await gh(`/repos/${REPO}/deployments?sha=${sha}&per_page=30`);
+  const mine = (list.ok && Array.isArray(list.data) ? list.data : []).filter((x) => x.sha === sha && x.creator?.login === bot);
+  if (!mine.length) return { state: "none" };
+  const vercels = (u) => (/^https:\/\/vercel\.com\//.test(u ?? "") ? u : "");
+  let red = null;
+  for (const dep of mine) {
+    const st = await gh(`/repos/${REPO}/deployments/${dep.id}/statuses?per_page=30`);
+    const said = (st.ok && Array.isArray(st.data) ? st.data : []).filter((x) => x.creator?.login === bot);
+    if (said.some((x) => x.state === "success")) return { state: "green" };
+    red ??= said.find((x) => x.state === "failure" || x.state === "error") ?? null;
+  }
+  return red ? { state: "red", url: vercels(red.log_url) || vercels(red.target_url) } : { state: "pending" };
+}
+
+/**
+ * What the first run leaves for the second: a comment on the PR, written by
+ * this workflow, naming the one commit it gated and handed to Vercel. The
+ * second run merges nothing without it, so a `ready/*` branch somebody pushed
+ * by hand merges nothing.
+ */
+const CHECKED = "auto-merge:checked";
+const approvalText = (s) => `Vercel is building \`${s.head.slice(0, 7)}\` (base merged in). ${s.action === "waits" ? "Its answer is written here; this still waits for J." : "It merges when that build is green."}\n\n<!-- ${CHECKED} ${JSON.stringify({ sha: s.head, action: s.action, base: s.base, marked: s.marked, round: s.round, branch: s.branch })} -->`;
+
+export async function readApproval(d, pr, sha) {
+  const gh = client(d);
+  let found = null;
+  for (let page = 1; page <= 5; page++) {
+    const r = await gh(`/repos/${REPO}/issues/${pr}/comments?per_page=100&page=${page}`);
+    const rows = r.ok && Array.isArray(r.data) ? r.data : [];
+    for (const c of rows) {
+      if (c.user?.login !== ROBOT) continue;
+      const m = new RegExp(`<!-- ${CHECKED} (\\{.*?\\}) -->`).exec(c.body ?? "");
+      if (!m) continue;
+      try {
+        const a = JSON.parse(m[1]);
+        if (a.sha === sha && SHA.test(a.sha) && SHA.test(a.base ?? "") && SHA.test(a.marked ?? "") && BRANCH.test(a.branch ?? "") && !a.branch.includes("..") && (a.action === "merge" || a.action === "waits") && Number.isInteger(a.round)) found = a;
+      } catch { /* not ours */ }
+    }
+    if (rows.length < 100) break;
+  }
+  return found;
+}
+
+// ---- the commands ---------------------------------------------------------
 
 const out = (k, v) => { if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${k}=${String(v).replace(/[\r\n]+/g, " ")}\n`); };
 const note = (s) => console.log(`::notice::${s.replace(/[\r\n]+/g, " ")}`);
@@ -309,9 +427,11 @@ function pushBranch(cwd, branch) {
 }
 
 /** Gate, bring base in, open the PR, label it. Writes the state `finish` reads. */
-export async function prepare(cwd, env = process.env) {
+export async function prepare(cwd, env = process.env, opts = {}) {
   const branch = env.AM_BRANCH ?? "";
   const message = git(cwd, "log", "-1", "--format=%B");
+  const marked = git(cwd, "rev-parse", "HEAD"); // the lane's own marked commit: where a later round starts again
+  const round = Number(env.AM_ROUND) || 1;
   const moved = () => { note("Auto merge: the branch moved while this ran; its newer push decides."); out("action", "nothing"); return { action: "nothing", why: "the branch moved" }; };
   if (readMarker(message) && !catchUp(cwd, branch)) return moved();
   const files = changedFiles(cwd, baseRef);
@@ -344,21 +464,160 @@ export async function prepare(cwd, env = process.env) {
   await addLabels(deps(), pr, action === "waits" ? [LABEL_AUTO, LABEL_WAITS] : [LABEL_AUTO]);
   if (action === "waits") await say(deps(), pr, `**Waits for J:** ${why}.\n\nNot merged by the auto merge. ${d.ours ? "The type check and build still run and report here" : "None of its code was run"}; J merges it with the green button (Create a merge commit).`);
   if (!d.ours) { out("action", "nothing"); out("pr", pr); note(`Auto merge: PR #${pr} waits for J (${why}); nothing of it was run.`); return { action, why, pr }; }
-  const state = { action, why, pr, branch, head: git(cwd, "rev-parse", "HEAD"), base: git(cwd, "rev-parse", baseRef) };
-  writeFileSync(stateFile(), JSON.stringify(state));
+  const state = { action, why, pr, branch, head: git(cwd, "rev-parse", "HEAD"), base: git(cwd, "rev-parse", baseRef), marked, round };
   out("action", action); out("pr", pr);
   note(`Auto merge: PR #${pr} ${action === "waits" ? `waits for J (${why})` : "will merge when the checks are green"}.`);
-  return state;
+
+  // Who builds. GitHub's own machine (the steps after this one) unless Vercel will.
+  const onGithub = (because) => {
+    writeFileSync(stateFile(), JSON.stringify(state));
+    out("build", "github");
+    note(`Auto merge: type check and build run on GitHub's machine (${because}).`);
+    return { ...state, build: "github", because };
+  };
+  const text = (file) => { try { return readFileSync(join(cwd, file), "utf8"); } catch { return null; } };
+  const no = env.AM_BUILD === "github" ? "the variable AUTOMERGE_BUILD says github"
+    : vercelBuilds(text("vercel.json"), files, ["next.config.ts", "next.config.mjs", "next.config.js", "next.config.mts"].map(text).find((t) => t != null) ?? "");
+  if (no) return onGithub(no);
+
+  // The one part of `npm run typecheck` a build on Vercel does not repeat: seconds, no install.
+  if (existsSync(join(cwd, CASE_CHECK)) && clean(cwd, process.execPath, [CASE_CHECK]) !== 0) {
+    await red(deps(), pr, `\`node ${CASE_CHECK}\` failed with base merged in. The run's log has the lines.`);
+    return { ...state, build: "none", done: "red" };
+  }
+
+  const d2 = deps();
+  await say(d2, pr, approvalText(state));
+  const to = `HEAD:refs/heads/${readyRef(branch)}`;
+  let handed = tryGit(cwd, "push", "origin", to);
+  if (!handed.ok) { await dropReady(d2, branch); handed = tryGit(cwd, "push", "origin", to); } // an older round's commit was in the way
+  if (!handed.ok) return onGithub("the commit could not be handed to Vercel");
+
+  // Did Vercel pick it up? A few seconds inside the minute already paid for, never longer.
+  const wait = opts.wait ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+  const tries = Math.max(1, Math.ceil((Number(env.AM_VERCEL_WAIT) || 15) / 3));
+  const bot = env.AM_VERCEL_BOT || VERCEL_BOT;
+  let v = { state: "none" };
+  for (let i = 0; i < tries; i++) {
+    v = await vercelVerdict(d2, state.head, bot);
+    if (v.state !== "none") break;
+    if (i < tries - 1) await wait(3000);
+  }
+  if (v.state === "none") { await dropReady(d2, branch); return onGithub("Vercel did not start a build of this commit"); }
+  if (v.state === "pending") {
+    out("build", "vercel");
+    note(`Auto merge: Vercel is building ${state.head.slice(0, 7)}. This run ends here; Vercel's answer starts the next.`);
+    return { ...state, build: "vercel" };
+  }
+  const r = await settle(d2, state, v); // built before (a run pressed again): answer now
+  if (r.done === "again") return onGithub("base moved while Vercel built");
+  out("build", "vercel");
+  return { ...state, build: "vercel", done: r.done };
+}
+
+const CASE_CHECK = "tests/no-case-clash.mjs";
+
+/** Run the branch's own code with no token in its reach. The exit code. */
+function clean(cwd, cmd, args) {
+  const env = { ...process.env };
+  for (const k of Object.keys(env)) if (/TOKEN|SECRET|HOOK/i.test(k)) delete env[k];
+  return spawnSync(cmd, args, { cwd, env, stdio: "inherit", shell: cmd === "npm" && process.platform === "win32" }).status;
+}
+
+async function red(d, pr, what) {
+  await addLabels(d, pr, [LABEL_RED]);
+  await say(d, pr, `**Not merged:** ${what} Fix, push, and mark the last commit ready again.`);
+  console.log(`::error::Auto merge: not merged. ${what.replace(/[\r\n]+/g, " ")}`);
+  process.exitCode = 1;
+}
+
+/** After a merge: Vercel's deploy hook if J set one, the deploy check unless J switched the asking off, a line on the PR. */
+async function merged(d, pr, sha, by) {
+  const hooked = await askVercel(process.env.VERCEL_DEPLOY_HOOK);
+  const asked = process.env.AM_DEPLOY_CHECK === "off" ? null : await askDeployCheck(d);
+  await say(d, pr, `Merged by the auto merge (${by}).${asked == null ? "" : asked ? " The deploy check was asked to run." : " The deploy check could not be started: run it from the Actions tab."}${hooked == null ? "" : hooked ? " Vercel was asked to deploy." : " Vercel's deploy hook did not answer."}`);
+  note(`Auto merge: PR #${pr} merged as ${sha}.`);
+}
+
+/**
+ * Vercel has answered for `s.head`: say so on the PR and merge when green.
+ * { done: "merged" | "red" | "waits" | "held" | "gone" | "again" }; "again"
+ * means base moved (or the merge no longer fits) and the round is to be done
+ * again on the new base.
+ */
+export async function settle(d, s, v, wait) {
+  if (v.state === "red") {
+    await red(d, s.pr, `Vercel's build of \`${s.head.slice(0, 7)}\` (base merged in) failed.${v.url ? ` The lines: ${v.url}` : " The lines are on Vercel, under Deployments."}`);
+    await dropReady(d, s.branch);
+    return { done: "red" };
+  }
+  if (s.action === "waits") {
+    await say(d, s.pr, "Type check and production build are green on Vercel with base merged in. Still waits for J.");
+    await dropReady(d, s.branch);
+    return { done: "waits" };
+  }
+  if ((await baseTip(d)) !== s.base) return { done: "again" };
+  const m = await mergePr(d, s.pr, s.branch, s.head, wait);
+  if (m.done === "merged") {
+    await merged(d, s.pr, m.sha, "type check and build green on Vercel");
+    await dropReady(d, s.branch);
+    return { done: "merged", sha: m.sha };
+  }
+  if (m.done === "held" && / is (already merged|closed)$/.test(m.why)) { await dropReady(d, s.branch); return { done: "gone" }; }
+  if (m.done === "held") {
+    await addLabels(d, s.pr, [LABEL_WAITS]);
+    await say(d, s.pr, `**Not merged:** ${m.why}. Waits for J.`);
+    console.log(`::error::Auto merge: ${m.why}`);
+    process.exitCode = 1;
+    await dropReady(d, s.branch);
+    return { done: "held" };
+  }
+  if (/the branch moved/.test(m.why)) return { done: "gone" }; // a lane pushed since: that push has its own run
+  return { done: "again" };
+}
+
+/**
+ * The second run, started by Vercel's answer (a `deployment_status` event,
+ * which GitHub runs from base's copy of the workflow only). It needs no
+ * checkout. It merges only when all of these hold for the event's commit:
+ * a `ready/*` branch of this repo is at it; the PR of the matching `claude/*`
+ * branch is open and at it; this workflow's own comment on that PR says it
+ * gated exactly it; and GitHub's record shows a green build of it by Vercel.
+ * Writes `again=true` (with the lane's commit, the branch and the round) when
+ * base moved meanwhile, and the workflow then does the round again.
+ */
+export async function result(env = process.env, opts = {}) {
+  const d = deps();
+  const sha = env.AM_SHA ?? "";
+  const nothing = (why) => { note(`Auto merge: nothing to do (${why}).`); return { done: "nothing", why }; };
+  if (!SHA.test(sha)) return nothing("no commit in the event");
+  const hit = (await readyBranches(d)).find((r) => r.sha === sha);
+  if (!hit) return nothing("no ready/* branch is at this commit");
+  const branch = `claude/${hit.name}`;
+  const pr = await findPr(d, branch);
+  if (pr == null) return nothing(`${branch} has no open pull request`);
+  const a = await readApproval(d, pr, sha);
+  if (!a || a.branch !== branch) return nothing(`this workflow did not hand ${sha.slice(0, 7)} to Vercel`);
+  const v = await vercelVerdict(d, sha, env.AM_VERCEL_BOT || VERCEL_BOT);
+  if (v.state === "none" || v.state === "pending") return nothing(`Vercel has not answered for ${sha.slice(0, 7)} yet`);
+  const s = { action: a.action, pr, branch, head: sha, base: a.base, marked: a.marked, round: a.round };
+  const r = await settle(d, s, v, opts.wait);
+  if (r.done !== "again") return { ...r, pr, branch };
+  if (a.round >= 3) {
+    await addLabels(d, pr, [LABEL_WAITS]);
+    await say(d, pr, "**Not merged:** base kept moving for three rounds. Mark the last commit ready again, or merge with the green button.");
+    await dropReady(d, branch);
+    process.exitCode = 1;
+    return { done: "held", pr, branch };
+  }
+  out("again", "true"); out("marked", a.marked); out("branch", branch); out("round", a.round + 1);
+  note(`Auto merge: base moved while Vercel built PR #${pr}; round ${a.round + 1} starts.`);
+  return { done: "again", pr, branch, marked: a.marked, round: a.round + 1 };
 }
 
 /** The type check and the production build, with no token in their reach. */
 function checks(cwd) {
-  const env = { ...process.env };
-  for (const k of Object.keys(env)) if (/TOKEN|SECRET|HOOK/i.test(k)) delete env[k];
-  for (const script of ["typecheck", "build"]) {
-    const r = spawnSync("npm", ["run", script], { cwd, env, stdio: "inherit", shell: process.platform === "win32" });
-    if (r.status !== 0) return script;
-  }
+  for (const script of ["typecheck", "build"]) if (clean(cwd, "npm", ["run", script]) !== 0) return script;
   return null;
 }
 
@@ -382,10 +641,7 @@ export async function finish(cwd) {
     if (!moved) {
       const m = await mergePr(deps(), s.pr, s.branch, s.head);
       if (m.done === "merged") {
-        const hooked = await askVercel(process.env.VERCEL_DEPLOY_HOOK);
-        const asked = await askDeployCheck(deps());
-        await say(deps(), s.pr, `Merged by the auto merge (type check and build green). ${asked ? "The deploy check was asked to run." : "The deploy check could not be started: run it from the Actions tab."}${hooked == null ? "" : hooked ? " Vercel was asked to deploy." : " Vercel's deploy hook did not answer."}`);
-        note(`Auto merge: PR #${s.pr} merged as ${m.sha}.`);
+        await merged(deps(), s.pr, m.sha, "type check and build green");
         return;
       }
       if (m.done === "held") {
@@ -439,6 +695,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const [cmd, dir = "."] = process.argv.slice(2);
   if (cmd === "prepare") await prepare(dir);
   else if (cmd === "finish") await finish(dir);
+  else if (cmd === "result") await result();
   else if (cmd === "status") { const rows = status(dir); console.log(rows.length ? rows.map((r) => `${r.state === "waits" ? "WAITS FOR J" : "NOT MERGED "}  ${r.branch}  P${r.p}  ${r.title}\n             ${r.why}`).join("\n") : "Nothing marked ready is waiting: all of it is in base."); }
-  else { console.error("usage: node auto-merge.mjs prepare|finish|status <checkout>"); process.exit(2); }
+  else { console.error("usage: node auto-merge.mjs prepare|finish|status <checkout>, or result"); process.exit(2); }
 }

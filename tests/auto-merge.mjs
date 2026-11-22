@@ -23,6 +23,11 @@
  * Red on the base branch (no auto-merge.mjs), green on claude/automerge.
  *
  *   node tests/auto-merge.mjs
+ * - Who builds: Vercel when vercel.json lets it build `ready/*` and it picks
+ *   the commit up; then the first run ends without building and Vercel's
+ *   answer (a second, short run) merges. A `ready/*` branch pushed by hand, a
+ *   forged note, somebody else's deployment, a red build or a moved base never
+ *   merge. When Vercel stays silent, GitHub's machine builds as before.
  */
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync } from "node:fs";
@@ -83,6 +88,37 @@ check("a fork does nothing", act({ fork: true }).action === "nothing");
 check("another repository does nothing", act({ repo: "someone/polio" }).action === "nothing");
 check("the base branch does nothing", act({ branch: BASE }).action === "nothing");
 check("a branch outside claude/ does nothing", act({ branch: "main" }).action === "nothing" && act({ branch: "claude/../x" }).action === "nothing");
+
+// ---- who builds -------------------------------------------------------------------
+const vj = (over = {}) => JSON.stringify({ git: { deploymentEnabled: { "**": false, [BASE]: true, "ready/**": true } }, ...over });
+check("vercel: the repo's vercel.json as it is today builds no ready/* branch, so GitHub's machine builds", /does not let Vercel build/.test(M.vercelBuilds(readFileSync(join(root, "vercel.json"), "utf8"), [], "")));
+check("vercel: with ready/** allowed and nothing overridden, Vercel's build stands in", M.vercelBuilds(vj(), ["src/a.ts", WHATS_NEW], "export default {}") === "");
+check("vercel: no vercel.json, or one that is not JSON, means GitHub's machine", M.vercelBuilds(null, [], "") !== "" && M.vercelBuilds("{", [], "") !== "");
+check("vercel: a build, install or ignore command in vercel.json means GitHub's machine", ["buildCommand", "installCommand", "ignoreCommand"].every((k) => M.vercelBuilds(vj({ [k]: "true" }), [], "").includes(k)));
+check("vercel: a branch that changes vercel.json, next.config or tsconfig is built on GitHub's machine", ["vercel.json", "next.config.ts", "next.config.mjs", "tsconfig.json", "tsconfig.build.json"].every((file) => M.vercelBuilds(vj(), ["src/a.ts", file], "").includes(file)) && M.vercelBuilds(vj(), ["docs/next.config.ts", "src/vercel.json.md"], "") === "");
+check("vercel: a next.config that switches the type check off means GitHub's machine", /type check off/.test(M.vercelBuilds(vj(), [], "typescript: { ignoreBuildErrors: true }")));
+check("vercel: the real next.config leaves the type check on", !/ignoreBuildErrors/.test(readFileSync(join(root, "next.config.ts"), "utf8")));
+check("vercel: claude/x is handed over as ready/x", M.readyRef("claude/stretch") === "ready/stretch" && M.readyRef("claude/a/b") === "ready/a/b");
+
+{
+  const S = "a".repeat(40);
+  const V = { login: "vercel[bot]" };
+  const gh = (deps, statuses) => ({ token: "t", fetch: async (url) => ({ ok: true, status: 200, json: async () => (String(url).includes("/statuses") ? statuses[Number(/deployments\/(\d+)/.exec(url)[1])] ?? [] : deps) }) });
+  const dep = (id, creator = V, sha = S) => ({ id, sha, creator });
+  const st = (state, creator = V, extra = {}) => ({ state, creator, ...extra });
+  check("vercel answer: no deployment of the commit is \"none\"", (await M.vercelVerdict(gh([], {}), S)).state === "none");
+  check("vercel answer: still building is \"pending\"", (await M.vercelVerdict(gh([dep(1)], { 1: [st("in_progress"), st("pending")] }), S)).state === "pending" && (await M.vercelVerdict(gh([dep(1)], { 1: [] }), S)).state === "pending");
+  check("vercel answer: a build that succeeded is green, also once GitHub has marked it inactive", (await M.vercelVerdict(gh([dep(1)], { 1: [st("inactive"), st("success"), st("pending")] }), S)).state === "green");
+  check("vercel answer: a failed build is red, with Vercel's page", (await M.vercelVerdict(gh([dep(1)], { 1: [st("failure", V, { log_url: "https://vercel.com/j/polio/abc" })] }), S)).state === "red" && (await M.vercelVerdict(gh([dep(1)], { 1: [st("failure", V, { log_url: "https://vercel.com/j/polio/abc" })] }), S)).url === "https://vercel.com/j/polio/abc" && (await M.vercelVerdict(gh([dep(1)], { 1: [st("error", V, { log_url: "https://elsewhere.example/x" })] }), S)).url === "");
+  check("vercel answer: a deployment or a status somebody else wrote does not count", (await M.vercelVerdict(gh([dep(1, { login: "stranger" })], { 1: [st("success", { login: "stranger" })] }), S)).state === "none" && (await M.vercelVerdict(gh([dep(1)], { 1: [st("success", { login: "github-actions[bot]" })] }), S)).state === "pending");
+  check("vercel answer: a deployment of another commit does not count", (await M.vercelVerdict(gh([dep(1, V, "b".repeat(40))], { 1: [st("success")] }), S)).state === "none");
+  const note = (login, o) => ({ user: { login }, body: `x\n\n<!-- auto-merge:checked ${JSON.stringify(o)} -->` });
+  const good = { sha: S, action: "merge", base: "b".repeat(40), marked: "c".repeat(40), round: 1, branch: "claude/x" };
+  const notes = (rows) => ({ token: "t", fetch: async () => ({ ok: true, status: 200, json: async () => rows }) });
+  check("the note: this workflow's own note for the commit is read", (await M.readApproval(notes([note("github-actions[bot]", good)]), 7, S))?.action === "merge");
+  check("the note: the same words written by anyone else are not a note", (await M.readApproval(notes([note("sparkygogo77-spec", good), note("stranger", good)]), 7, S)) === null);
+  check("the note: a note for another commit, or a bent one, is not a note", (await M.readApproval(notes([note("github-actions[bot]", { ...good, sha: "d".repeat(40) }), note("github-actions[bot]", { ...good, branch: "main" }), note("github-actions[bot]", { ...good, action: "force" }), note("github-actions[bot]", { ...good, marked: "HEAD; rm" })]), 7, S)) === null);
+}
 
 // ---- whats-new ------------------------------------------------------------------
 const real = readFileSync(join(root, WHATS_NEW), "utf8").replace(/\r\n/g, "\n");
@@ -153,6 +189,12 @@ try {
 
   // The stand-in for GitHub: PRs by number, every call kept.
   const prs = new Map();
+  const comments = new Map();   // PR number -> the comments on it
+  const built = new Map();      // commit -> what Vercel's stand-in says of it
+  let vercel = "off";           // what it says of any other commit a ready/* branch is at: off | pending | green | red
+  const deployments = [];
+  const readyNow = () => git(origin, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/ready").split("\n").filter(Boolean).map((l) => ({ ref: l.split(" ")[0], object: { sha: l.split(" ")[1] } }));
+  const bot = { login: M.VERCEL_BOT };
   let landed = null;
   globalThis.fetch = async (url, init = {}) => {
     const path = String(url).replace("https://api.github.com", ""), method = init.method ?? "GET";
@@ -160,7 +202,7 @@ try {
     calls.push({ method, path, body, auth: init.headers?.Authorization });
     const json = (status, data) => ({ ok: status < 300, status, json: async () => { if (data === undefined) throw new Error("no body"); return data; } });
     let m;
-    if (method === "GET" && path.startsWith(`/repos/${REPO}/pulls?`)) return json(200, [...prs.values()].filter((p) => path.includes(encodeURIComponent(p.head.ref))));
+    if (method === "GET" && path.startsWith(`/repos/${REPO}/pulls?`)) return json(200, [...prs.values()].filter((p) => p.state === "open" && path.endsWith(`:${encodeURIComponent(p.head.ref)}`)));
     if (method === "POST" && path === `/repos/${REPO}/pulls`) { const number = 600 + prs.size; prs.set(number, { number, state: "open", title: body.title, body: body.body, head: { ref: body.head, repo: { full_name: REPO } }, base: { ref: body.base } }); return json(201, { number }); }
     if (method === "GET" && (m = /\/pulls\/(\d+)$/.exec(path))) { const p = prs.get(Number(m[1])); return json(200, { ...p, head: { ...p.head, sha: git(w, "rev-parse", `origin/${p.head.ref}`) }, mergeable: true, mergeable_state: "clean" }); }
     if (method === "PUT" && (m = /\/pulls\/(\d+)\/merge$/.exec(path))) {
@@ -172,7 +214,22 @@ try {
       landed = git(w, "rev-parse", "HEAD"); p.state = "closed"; p.merged = true;
       return json(200, { sha: landed, merged: true });
     }
-    if (method === "POST" && /\/issues\/\d+\/(labels|comments)$/.test(path)) return json(201, {});
+    if (method === "POST" && (m = /\/issues\/(\d+)\/comments$/.exec(path))) { comments.set(Number(m[1]), [...(comments.get(Number(m[1])) ?? []), { user: { login: M.ROBOT }, body: body.body }]); return json(201, {}); }
+    if (method === "GET" && (m = /\/issues\/(\d+)\/comments\?/.exec(path))) return json(200, path.endsWith("page=1") ? comments.get(Number(m[1])) ?? [] : []);
+    if (method === "POST" && /\/issues\/\d+\/labels$/.test(path)) return json(201, {});
+    if (method === "GET" && path === `/repos/${REPO}/git/ref/heads/${BASE}`) return json(200, { object: { sha: git(origin, "rev-parse", BASE) } });
+    if (method === "GET" && path === `/repos/${REPO}/git/matching-refs/heads/ready/`) return json(200, readyNow());
+    if (method === "DELETE" && (m = /\/git\/refs\/(heads\/ready\/.+)$/.exec(path))) { try { git(origin, "update-ref", "-d", `refs/${m[1]}`); } catch { /* not there */ } return json(204, undefined); }
+    if (method === "GET" && (m = /\/deployments\?sha=([0-9a-f]{40})/.exec(path))) {
+      const sha = m[1];
+      if (!built.has(sha) && (vercel === "off" || !readyNow().some((r) => r.object.sha === sha))) return json(200, []);
+      if (!deployments.includes(sha)) deployments.push(sha);
+      return json(200, [{ id: deployments.indexOf(sha) + 1, sha, creator: bot }]);
+    }
+    if (method === "GET" && (m = /\/deployments\/(\d+)\/statuses/.exec(path))) {
+      const says = built.get(deployments[Number(m[1]) - 1]) ?? vercel;
+      return json(200, says === "green" ? [{ state: "success", creator: bot }, { state: "pending", creator: bot }] : says === "red" ? [{ state: "failure", creator: bot, log_url: "https://vercel.com/j/polio/red" }] : [{ state: "pending", creator: bot }]);
+    }
     if (method === "POST" && path.endsWith("/actions/workflows/deploy-check.yml/dispatches")) return json(204, undefined);
     return json(404, { message: "not in the stand-in" });
   };
@@ -256,6 +313,144 @@ try {
   git(w, "fetch", "-q", "origin");
   check("git: base moved under a run: it is brought in again, renumbered, checked again, then merged", (() => { const t = baseNow(); return calls.filter((c) => c.method === "PUT").length === 1 && String(words(t).slice(-2)) === "SNEAKED IN,LATE" && String(numbers(t).slice(-2)) === "146,147" && process.exitCode !== 1; })(), String(words(baseNow())));
   process.exitCode = 0;
+
+  // ---- Vercel builds; GitHub's machine only reads the answer ----------------------------
+  const still = async () => {};
+  const ready = (name) => readyNow().find((x) => x.ref === `refs/heads/ready/${name}`)?.object.sha ?? null;
+  const tipOf = (name) => { git(w, "fetch", "-q", "origin"); return git(w, "rev-parse", `origin/${name}`); };
+  const baseMoves = (file) => { git(w, "fetch", "-q", "origin"); git(w, "checkout", "-q", "--detach", `origin/${BASE}`); put(w, file, "export {};\n"); commit(w, `base moves: ${file}`); git(w, "push", "-q", "origin", `HEAD:${BASE}`); git(w, "fetch", "-q", "origin"); };
+  const labelsOf = () => calls.filter((c) => c.path.endsWith("/labels")).flatMap((c) => c.body.labels);
+  const puts = () => calls.filter((c) => c.method === "PUT");
+  const said = (re) => calls.some((c) => c.method === "POST" && c.path.endsWith("/comments") && re.test(c.body.body));
+  // The first run (a marked push), then the build steps only if it asked for them.
+  const go = async (name, over = {}, at = null) => {
+    calls = [];
+    process.env.RUNNER_TEMP = mkdtempSync(join(tmp, "run-"));
+    process.exitCode = 0;
+    git(w, "fetch", "-q", "origin");
+    git(w, "checkout", "-q", "--detach", at ?? `origin/${name}`);
+    const state = await M.prepare(w, { AM_REPO: REPO, AM_FORK: "false", AM_BRANCH: name, AM_ACTOR: "sparkygogo77-spec", AM_OWNER: "sparkygogo77-spec", AM_ALLOWED: "", ...over }, { wait: still });
+    const onGithub = existsSync(join(process.env.RUNNER_TEMP, "auto-merge-state.json"));
+    if (onGithub) await M.finish(w);
+    const failed = process.exitCode === 1; process.exitCode = 0;
+    return { state, onGithub, failed, merged: puts().length > 0, labels: labelsOf() };
+  };
+  // The second run (Vercel's answer for a commit).
+  const answer = async (sha) => {
+    calls = [];
+    process.exitCode = 0;
+    const r = await M.result({ AM_SHA: sha }, { wait: still });
+    const failed = process.exitCode === 1; process.exitCode = 0;
+    return { ...r, failed, merged: puts().length > 0, labels: labelsOf() };
+  };
+  const fresh = (name, file = `src/${name.replace(/\W/g, "-")}.ts`, message = msg("Merge: ready P2")) => { git(w, "fetch", "-q", "origin"); branch(name, file, "export {};\n", null, message); return git(w, "rev-parse", "HEAD"); };
+
+  // J's one change: vercel.json lets Vercel build ready/* (and the repo's case check exists).
+  git(w, "fetch", "-q", "origin"); git(w, "checkout", "-q", "--detach", `origin/${BASE}`);
+  put(w, "vercel.json", vj());
+  put(w, "tests/no-case-clash.mjs", "import { existsSync } from 'node:fs';\nprocess.exit(existsSync('CLASH.txt') ? 1 : 0);\n");
+  commit(w, "vercel.json: Vercel builds ready/*"); git(w, "push", "-q", "origin", `HEAD:${BASE}`);
+
+  vercel = "off";
+  fresh("claude/v-silent");
+  r = await go("claude/v-silent");
+  check("vercel: allowed but silent: after a short look GitHub's machine builds, and it merges", r.onGithub && r.merged && !r.failed && /did not start a build/.test(r.state.because) && ready("v-silent") === null, JSON.stringify(r.state));
+
+  vercel = "pending";
+  fresh("claude/v-green");
+  r = await go("claude/v-green");
+  const green = tipOf("claude/v-green");
+  check("vercel: picked up: the first run ends there: no build on GitHub's machine, nothing merged", r.state.build === "vercel" && !r.onGithub && !r.merged && !r.failed && r.labels.includes("auto-merge"), JSON.stringify(r.state));
+  check("vercel: the checked commit, and only it, is what Vercel was handed", ready("v-green") === green && r.state.head === green);
+  check("vercel: the first run leaves its note for exactly that commit", (comments.get(r.state.pr) ?? []).some((c) => c.user.login === M.ROBOT && c.body.includes(`"sha":"${green}"`) && c.body.includes('"action":"merge"')));
+  let a = await answer(green);
+  check("vercel: an answer that is not in yet merges nothing", a.done === "nothing" && !a.merged && ready("v-green") === green);
+  built.set(green, "green");
+  a = await answer(green);
+  check("vercel: green: the second run merges exactly that commit, as a plain merge", a.done === "merged" && !a.failed && puts().length === 1 && puts()[0].body.sha === green && puts()[0].body.merge_method === "merge");
+  check("vercel: after the merge the deploy check is asked for and ready/* is taken away", calls.some((c) => c.path.endsWith("/deploy-check.yml/dispatches")) && ready("v-green") === null && said(/green on Vercel/));
+  check("vercel: the second run reads and writes with the token only, and checks out nothing", calls.every((c) => c.auth === "Bearer stand-in-token"));
+  a = await answer(green);
+  check("vercel: the same answer a second time does nothing", a.done === "nothing" && calls.every((c) => c.method === "GET"));
+  a = await answer("f".repeat(40));
+  check("vercel: an answer for a commit no ready/* branch is at does nothing", a.done === "nothing" && calls.every((c) => c.method === "GET"));
+  a = await answer("not a commit; rm -rf");
+  check("vercel: an answer with no commit in it asks GitHub nothing", a.done === "nothing" && calls.length === 0);
+
+  // Somebody with push rights makes a ready/* branch by hand, with a green build and a forged note.
+  const hand = fresh("claude/v-hand");
+  prs.set(700, { number: 700, state: "open", title: "by hand", body: "", head: { ref: "claude/v-hand", repo: { full_name: REPO } }, base: { ref: BASE } });
+  comments.set(700, [{ user: { login: "stranger" }, body: `<!-- auto-merge:checked ${JSON.stringify({ sha: hand, action: "merge", base: git(origin, "rev-parse", BASE), marked: hand, round: 1, branch: "claude/v-hand" })} -->` }]);
+  git(w, "push", "-q", "origin", `${hand}:refs/heads/ready/v-hand`);
+  built.set(hand, "green");
+  a = await answer(hand);
+  check("vercel: a ready/* branch pushed by hand, green and with a forged note, merges nothing", a.done === "nothing" && !a.merged && /did not hand/.test(a.why), a.why);
+  prs.get(700).state = "closed"; git(origin, "update-ref", "-d", "refs/heads/ready/v-hand");
+
+  fresh("claude/v-red");
+  r = await go("claude/v-red");
+  const redSha = tipOf("claude/v-red"); built.set(redSha, "red");
+  a = await answer(redSha);
+  check("vercel: red: never merged, labelled checks-failed, Vercel's page on the PR", a.done === "red" && !a.merged && a.failed && a.labels.includes("checks-failed") && said(/vercel\.com\/j\/polio\/red/) && ready("v-red") === null);
+
+  fresh("claude/v-helper", "helper/y.ts");
+  r = await go("claude/v-helper");
+  const waitSha = tipOf("claude/v-helper"); built.set(waitSha, "green");
+  a = await answer(waitSha);
+  check("vercel: a branch that waits for J is built by Vercel too, told green, and never merged", r.state.action === "waits" && r.state.build === "vercel" && r.labels.includes("waits-for-J") && a.done === "waits" && !a.merged && said(/Still waits for J/) && ready("v-helper") === null);
+
+  const lane = fresh("claude/v-moved");
+  r = await go("claude/v-moved");
+  const one1 = tipOf("claude/v-moved");
+  baseMoves("src/moved-under.ts");
+  built.set(one1, "green");
+  a = await answer(one1);
+  check("vercel: base moved while Vercel built: not merged; the round is asked for again from the lane's commit", a.done === "again" && !a.merged && !a.failed && a.marked === lane && a.round === 2 && a.branch === "claude/v-moved", JSON.stringify(a));
+  r = await go("claude/v-moved", { AM_ROUND: "2" }, a.marked);
+  const two2 = tipOf("claude/v-moved");
+  check("vercel: the second round brings the new base in and hands Vercel the new commit", r.state.round === 2 && r.state.build === "vercel" && two2 !== one1 && ready("v-moved") === two2 && !r.merged && existsSync(join(w, "src/moved-under.ts")), JSON.stringify(r.state));
+  a = await answer(one1);
+  check("vercel: the old commit's answer, arriving late, merges nothing", a.done === "nothing" && !a.merged);
+  built.set(two2, "green");
+  a = await answer(two2);
+  check("vercel: the new commit's green answer merges it", a.done === "merged" && puts()[0]?.body.sha === two2);
+
+  fresh("claude/v-round");
+  r = await go("claude/v-round", { AM_ROUND: "3" });
+  const third = tipOf("claude/v-round"); baseMoves("src/moved-again.ts"); built.set(third, "green");
+  a = await answer(third);
+  check("vercel: base moving for a third round gives up: labelled waits-for-J, not merged", a.done === "held" && !a.merged && a.failed && a.labels.includes("waits-for-J") && ready("v-round") === null);
+
+  const lateLane = fresh("claude/v-pushed");
+  r = await go("claude/v-pushed");
+  git(w, "checkout", "-q", "--detach", "origin/claude/v-pushed"); put(w, "src/later.ts", "export {};\n"); commit(w, "a lane's later, unmarked push"); git(w, "push", "-q", "origin", "HEAD:claude/v-pushed");
+  built.set(lateLane, "green");
+  a = await answer(lateLane);
+  check("vercel: the lane pushed again while Vercel built: the old green answer merges nothing", !a.merged && !a.failed && a.done === "gone", JSON.stringify(a));
+
+  fresh("claude/v-config", "next.config.ts");
+  r = await go("claude/v-config");
+  check("vercel: a branch that changes next.config is built on GitHub's machine, never handed to Vercel", r.onGithub && r.merged && /next\.config\.ts/.test(r.state.because) && ready("v-config") === null && !said(/Vercel is building/));
+
+  fresh("claude/v-chosen");
+  r = await go("claude/v-chosen", { AM_BUILD: "github" });
+  check("vercel: the variable AUTOMERGE_BUILD = github sends every build to GitHub's machine", r.onGithub && r.merged && ready("v-chosen") === null);
+
+  fresh("claude/v-clash", "CLASH.txt");
+  r = await go("claude/v-clash");
+  check("vercel: the case check Vercel does not repeat still runs first; red is never handed over", !r.onGithub && !r.merged && r.failed && r.labels.includes("checks-failed") && ready("v-clash") === null && r.state.done === "red");
+
+  const again = fresh("claude/v-again"); built.set(again, "green");
+  process.env.AM_DEPLOY_CHECK = "off";
+  r = await go("claude/v-again");
+  delete process.env.AM_DEPLOY_CHECK;
+  check("vercel: a commit Vercel already built green merges in the first run", r.state.done === "merged" && !r.onGithub && r.merged && puts()[0].body.sha === again && ready("v-again") === null);
+  check("vercel: AUTOMERGE_DEPLOY_CHECK = off: the merge asks for no deploy check", !calls.some((c) => c.path.endsWith("/dispatches")));
+
+  fresh("claude/v-stranger");
+  r = await go("claude/v-stranger", { AM_ACTOR: "stranger" });
+  check("vercel: a stranger's push is never handed to Vercel", !r.merged && !r.onGithub && r.labels.includes("waits-for-J") && ready("v-stranger") === null && !said(/Vercel is building/));
+  process.exitCode = 0;
 } catch (e) {
   check("git: the throwaway repo ran through", false, String(e.stderr ?? e.message).split("\n")[0]);
 } finally {
@@ -304,13 +499,22 @@ const noWait = async () => {};
 const yml = readFileSync(join(root, ".github/workflows/auto-merge.yml"), "utf8").replace(/\r\n/g, "\n");
 const code = yml.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
 const on = /\non:\n([\s\S]*?)\n\S/.exec(code)?.[1] ?? "";
-check("workflow: it starts on a push and on nothing else", /^\s*push:/m.test(on) && !/pull_request|workflow_run|issue_comment|schedule|workflow_dispatch/.test(on), on);
+const jobs = code.slice(code.indexOf("\njobs:")).split(/\n  (?=[a-z-]+:\n    if:)/).slice(1);
+const steps = (job) => job.slice(job.indexOf("\n    steps:")).split("\n      - ").slice(1);
+const count = (text) => code.split(text).length - 1;
+check("workflow: it starts on a push and on Vercel's answer, and on nothing else", /^\s*push:/m.test(on) && /^\s*deployment_status:/m.test(on) && !/pull_request|workflow_run|issue_comment|schedule|workflow_dispatch|repository_dispatch|^\s*status:/m.test(on), on);
 check("workflow: claude/* branches, never the base branch", on.includes('"claude/**"') && on.includes(`"!${BASE}"`));
-check("workflow: three write scopes and no more", (() => { const p = /\npermissions:\n((?:  .*\n)+)/.exec(code)?.[1].split("\n").filter(Boolean).map((l) => l.replace(/#.*/, "").trim()).sort().join(" | "); return p === "actions: write | contents: write | pull-requests: write"; })());
-check("workflow: this repo only, not a fork, marked pushes only, with an off switch", ["github.repository == 'sparkygogo77-spec/polio'", "github.event.repository.fork == false", "vars.AUTOMERGE != 'off'", "contains(github.event.head_commit.message, 'Merge: ready P')"].every((s) => code.includes(s)));
-check("workflow: the rules run are base's copy, and their absence stops it", code.includes(`ref: ${BASE}\n          path: trusted`) && code.includes("-f trusted/.github/workflows/auto-merge.mjs") && (code.match(/node --experimental-strip-types trusted\/\.github\/workflows\/auto-merge\.mjs/g) ?? []).length === 2 && !/node[^\n]*\bwork\/\.github/.test(code));
-check("workflow: every later step waits for \"it is on base\" or for the gate", code.slice(code.indexOf("\n    steps:")).split("\n      - ").slice(3).every((s) => /\n\s+if: steps\.(armed\.outputs\.yes == 'true'|prepare\.outputs\.action == )/.test(`\n      ${s}`)));
-check("workflow: no text from the push is pasted into a shell line", (() => { const runs = [...code.matchAll(/\n\s+run: (\|\n(?:\s{10,}.*\n?)+|.*)/g)].map((m) => m[1]); return runs.length >= 4 && runs.every((r) => !r.includes("${{")); })());
+check("workflow: three write scopes, one read scope, and no more", (() => { const p = /\npermissions:\n((?:  .*\n)+)/.exec(code)?.[1].split("\n").filter(Boolean).map((l) => l.replace(/#.*/, "").trim()).sort().join(" | "); return p === "actions: write | contents: write | deployments: read | pull-requests: write"; })());
+check("workflow: two jobs, each for one event, this repo only, not a fork, with the off switch", jobs.length === 2 && jobs[0].includes("github.event_name == 'push'") && jobs[1].includes("github.event_name == 'deployment_status'") && jobs.every((j) => ["github.repository == 'sparkygogo77-spec/polio'", "github.event.repository.fork == false", "vars.AUTOMERGE != 'off'"].every((t) => j.slice(0, j.indexOf("runs-on")).includes(t))));
+check("workflow: a push starts a machine only when marked", jobs[0].slice(0, jobs[0].indexOf("runs-on")).includes("contains(github.event.head_commit.message, 'Merge: ready P')"));
+check("workflow: Vercel's answer starts a machine only for a finished build outside Production", (() => { const top = jobs[1].slice(0, jobs[1].indexOf("runs-on")); return top.includes(`contains(fromJSON('["success","failure","error"]'), github.event.deployment_status.state)`) && top.includes("!startsWith(github.event.deployment.environment, 'Production')"); })());
+check("workflow: the rules run are base's copy in both jobs, and their absence stops it", count(`ref: ${BASE}\n          path: trusted`) === 2 && count("-f trusted/.github/workflows/auto-merge.mjs") === 2 && count("node --experimental-strip-types trusted/.github/workflows/auto-merge.mjs") === 5 && !/node[^\n]*\bwork\/\.github/.test(code) && jobs.every((j) => /^Base's own copy of the rules/.test(steps(j)[0].replace("name: ", "")) && steps(j)[1].includes("id: armed")));
+check("workflow: every later step waits for \"it is on base\", for the gate, or for the note", jobs.every((j) => steps(j).slice(2).every((x) => /\n\s+if: steps\.(armed\.outputs\.yes == 'true'|prepare\.outputs\.build == 'github'|result\.outputs\.again == 'true')\n/.test(`\n      ${x}`))));
+check("workflow: install, type check and build run on GitHub's machine only when Vercel did not build", (() => { const heavy = jobs.flatMap(steps).filter((x) => /npm ci|auto-merge\.mjs finish|actions\/cache/.test(x)); return heavy.length === 6 && heavy.every((x) => x.includes("if: steps.prepare.outputs.build == 'github'")); })());
+check("workflow: no job sits and waits for a build", !/\bsleep\b|gh run watch|wait-for|while |until /.test(code));
+check("workflow: the second job's commit comes from the event and reaches the script by env only", jobs[1].includes("AM_SHA: ${{ github.event.deployment.sha }}") && !jobs[1].includes("github.actor"));
+check("workflow: the round done again acts as the owner only after the note was read", (() => { const x = steps(jobs[1]).find((y) => y.includes("AM_ROUND")); return !!x && x.includes("if: steps.result.outputs.again == 'true'") && x.includes("AM_ACTOR: ${{ github.repository_owner }}") && x.includes("AM_BRANCH: ${{ steps.result.outputs.branch }}"); })());
+check("workflow: no text from the push or the event is pasted into a shell line", (() => { const runs = [...code.matchAll(/\n\s+run: (\|\n(?:\s{10,}.*\n?)+|.*)/g)].map((m) => m[1]); return runs.length >= 9 && runs.every((r) => !r.includes("${{")); })());
 check("workflow: no squash, no rebase, no force anywhere", !/squash|rebase|--force|force-with-lease|\+refs|\+HEAD/.test(code + readFileSync(join(root, ".github/workflows/auto-merge.mjs"), "utf8").split("\n").filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l) && !/never forced/.test(l)).join("\n")));
 check("workflow: base's own push still starts the deploy check, which can be asked for by hand", (() => { const d = readFileSync(join(root, ".github/workflows/deploy-check.yml"), "utf8"); return d.includes("workflow_dispatch") && d.includes(`branches: [${BASE}]`); })());
 
