@@ -11,7 +11,7 @@ import { SETUP_NAME, SETUP_NOTE, helperFile, liveCommit, servedSetup } from "../
  * The file is `helper/install/Polio Helper Setup.cmd` on the commit this Builder
  * runs, unchanged but for one line naming that commit and Windows line endings
  * (`servedSetup`). What it does when run is the same: ask the Builder which
- * commit is live and run install.ps1 from GitHub at that commit.
+ * commit is live and run install.ps1, read from this Builder (/api/helper/install.ps1).
  */
 
 export const runtime = "nodejs";

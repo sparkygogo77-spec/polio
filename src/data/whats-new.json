@@ -485,6 +485,16 @@
       "removed": []
     },
     {
+      "merge": 152,
+      "commit": "lane",
+      "at": "2026-11-22T14:20:00-08:00",
+      "added": [
+        { "words": "The Helper installer works again: it failed with 404 Not Found because it read its script from GitHub, which is private. It reads it from the Builder now, and so do the paste-in line and Update Polio Helper", "where": "[data-agents-installer]" },
+        { "words": "If setup fails it says which address did not answer, and if Git is not signed in to GitHub it says so and what to do", "where": "[data-agents-installer]" }
+      ],
+      "removed": []
+    },
+    {
       "merge": 155,
       "commit": "lane",
       "at": "2026-11-22T15:30:00-08:00",

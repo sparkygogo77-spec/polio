@@ -1,10 +1,13 @@
 /**
  * The lines the Agents dock's "Set up the helper" shows (AGENTS-PANEL-PROPOSAL.md,
- * section 2, "Install once"). Each runs a script straight from the polio repo
- * at ONE NAMED COMMIT (audit helper-install.md, risk 4): the same address
- * opens it to read first, and the helper it installs is held at that commit,
- * so a later merge to the base branch never changes a helper already
- * installed. The Builder fills in the commit it was built from (/api/version).
+ * section 2, "Install once"). Each runs a script the Builder itself hands out
+ * (/api/helper/install.ps1: the polio repo is private, so GitHub's raw address
+ * answers 404; SETUPFIX, 22 Nov) at ONE NAMED COMMIT (audit helper-install.md,
+ * risk 4): the same address opens it to read first, and the helper it installs
+ * is held at that commit, so a later merge to the base branch never changes a
+ * helper already installed. The Builder fills in the commit it was built from
+ * (/api/version); a Builder that has moved on since answers with a script that
+ * only says so.
  *
  * `& ([scriptblock]::Create((irm …))) -Commit <id>` runs the text as a script
  * block with that parameter, so it needs no change to the execution policy
@@ -15,7 +18,7 @@
  * checks the two agree.
  */
 export const BASE_BRANCH = "claude/template-ui-website-builder-11bfgl";
-export const REPO_RAW = "https://raw.githubusercontent.com/sparkygogo77-spec/polio";
+export const BUILDER = "https://polio-two.vercel.app";
 export const COMMIT = /^[0-9a-f]{7,40}$/;
 
 const run = (url: string, args: string) => `& ([scriptblock]::Create((irm '${url}')))${args}`;
@@ -24,14 +27,13 @@ const run = (url: string, args: string) => `& ([scriptblock]::Create((irm '${url
 export function installLine(commit: string | null | undefined): { line: string; pinned: boolean } {
   const c = typeof commit === "string" && COMMIT.test(commit) ? commit : null;
   return c
-    ? { line: run(`${REPO_RAW}/${c}/helper/install/install.ps1`, ` -Commit ${c}`), pinned: true }
-    : { line: run(`${REPO_RAW}/${BASE_BRANCH}/helper/install/install.ps1`, ""), pinned: false };
+    ? { line: run(`${BUILDER}/api/helper/install.ps1?commit=${c}`, ` -Commit ${c}`), pinned: true }
+    : { line: run(`${BUILDER}/api/helper/install.ps1`, ""), pinned: false };
 }
 
-/** The uninstall line: the same shape. Uninstall changes nothing it can't name, so the branch tip is fine; a commit is used when known. */
-export function uninstallLine(commit: string | null | undefined): string {
-  const c = typeof commit === "string" && COMMIT.test(commit) ? commit : BASE_BRANCH;
-  return run(`${REPO_RAW}/${c}/helper/install/uninstall.ps1`, "");
+/** The uninstall line: the same shape. Uninstall changes nothing it can't name, so the script the Builder runs now is fine whatever commit is installed. */
+export function uninstallLine(_commit?: string | null): string {
+  return run(`${BUILDER}/api/helper/uninstall.ps1`, "");
 }
 
 /** The links the Builder may use: start the helper, or bring up its dock. Nothing else. */
