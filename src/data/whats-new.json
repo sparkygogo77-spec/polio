@@ -502,10 +502,13 @@
       "at": "2026-11-22T14:00:00-08:00",
       "added": [
         { "words": "🔎 Before any chats have been read, the chat slider says only its limit: \"up to 5 chats at once\"", "where": "[data-chat-room-words]" },
-        { "words": "Set up the helper says what the installer needs on the PC first: Node 24 or newer, and Git", "where": "[data-agents-setup-steps]" }
+        { "words": "Set up the helper says what the installer needs on the PC first: Node 24 or newer, and Git", "where": "[data-agents-setup-steps]" },
+        { "words": "The rings show only the coordinator whose panel is open; \"All 2\" by Tune shows every coordinator's again", "where": "[data-orrery-all]" },
+        { "words": "With Chrome blocking, the slider says so instead of \"Start the Polio Helper\", and the block is named one way", "where": "[data-chat-room-why]" }
       ],
       "removed": [
-        { "words": "\"0 of 5 working\" on the chat slider when the Builder could not know how many chats work" }
+        { "words": "\"0 of 5 working\" on the chat slider when the Builder could not know how many chats work" },
+        { "words": "The other coordinators' rings beside an open coordinator panel (the button brings them back)" }
       ]
     },
     {
