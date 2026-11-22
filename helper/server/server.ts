@@ -81,6 +81,7 @@ import { MARKUP_MAX_BODY } from "./markup.ts";
 import { handlePack } from "../pack/route.ts";
 import { limitsFileFor, readLimits, setChatSlots } from "./limits.ts";
 import type { Pairing } from "./pairing.ts";
+import { readWatch, watchDirsFor } from "./watch.ts";
 import { REMOVE_CODE_MS, REMOVE_WORD, RemoveGate, type SelfRemover } from "../remove/self-remove.ts";
 import type { SiteTickets } from "./tickets.ts";
 
@@ -212,7 +213,7 @@ export async function startHelperServer(opts: {
     // The Builder page may only ask whether a helper is here, read the lanes, and answer a question or ask for new options on it.
     if (who === "builder") {
       const cors = { "access-control-allow-origin": builder, vary: "Origin" };
-      if ((path === "/health" || path === "/lanes" || path === "/lanes/pc" || path === "/lanes/marks") && method === "OPTIONS") {
+      if ((path === "/health" || path === "/lanes" || path === "/lanes/pc" || path === "/lanes/marks" || path === "/lanes/watch") && method === "OPTIONS") {
         res.writeHead(204, { ...cors, "access-control-allow-methods": "GET", "access-control-max-age": "600" });
         return res.end();
       }
@@ -249,6 +250,8 @@ export async function startHelperServer(opts: {
         const m = readMarks(dirname(opts.lanes.file));
         return send(res, m.status, m.body, cors);
       }
+      /* 👁️ WATCH: tokens spent, helpers and background jobs, as sums, times and short words (watch.ts). */
+      if (path === "/lanes/watch" && method === "GET") return opts.lanes ? send(res, 200, readWatch(watchDirsFor(opts.lanes.file)), cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
       if (path === "/lanes/pc" && method === "GET") {
         if (!opts.pc) return send(res, 404, { ok: false, error: "this helper doesn't read the PC" }, cors);
         try { return send(res, 200, { ok: true, ...costFor(await opts.pc.read()) }, cors); }
