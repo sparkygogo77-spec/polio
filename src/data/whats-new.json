@@ -483,6 +483,18 @@
         { "words": "Install the Helper shows wherever the Builder says the Helper is not connected, not only inside the setup steps", "where": "[data-install-helper]" }
       ],
       "removed": []
+    },
+    {
+      "merge": 156,
+      "commit": "lane",
+      "at": "2026-11-22T14:00:00-08:00",
+      "added": [
+        { "words": "🔎 Before any chats have been read, the chat slider says only its limit: \"up to 5 chats at once\"", "where": "[data-chat-room-words]" },
+        { "words": "Set up the helper says what the installer needs on the PC first: Node 24 or newer, and Git", "where": "[data-agents-setup-steps]" }
+      ],
+      "removed": [
+        { "words": "\"0 of 5 working\" on the chat slider when the Builder could not know how many chats work" }
+      ]
     }
   ]
 }

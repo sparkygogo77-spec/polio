@@ -116,7 +116,9 @@ try {
   /* 4: the ring board at the top left, above the column */
   await page.waitForSelector("[data-agents-left] [data-ring-top] [data-lanes-sun]", { timeout: 15_000 }).catch(() => {});
   const ring = await box(page, "[data-agents-left] [data-ring-top]"), col = await box(page, "[data-agents-left] [data-manager-column]");
-  check("4: the ring board stands at the panel's top left, above the coordinator", !!ring && !!col && !!pan && ring.x <= pan.x + 12 && ring.y <= pan.y + 60 && ring.b <= col.y + 1 && (await page.locator("[data-ring-floating]").count()) === 0, `ring ${JSON.stringify(ring)} column ${JSON.stringify(col)}`);
+  /* 🎚️ CHATS (Merges 146) put the chat slider above the rings: the ring board starts right under it. */
+  const room = await box(page, "[data-agents-left] [data-chat-room]");
+  check("4: the ring board stands at the panel's top left, above the coordinator", !!ring && !!col && !!pan && ring.x <= pan.x + 12 && ring.y <= (room?.b ?? pan.y) + 60 && ring.b <= col.y + 1 && (await page.locator("[data-ring-floating]").count()) === 0, `ring ${JSON.stringify(ring)} column ${JSON.stringify(col)}`);
 
   /* 6: the tab bar under the head, inside the column, above the messages */
   const bar = await box(page, "[data-agents-left] [data-manager-column] [data-docked-bar]");
