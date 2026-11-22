@@ -483,6 +483,21 @@
         { "words": "Install the Helper shows wherever the Builder says the Helper is not connected, not only inside the setup steps", "where": "[data-install-helper]" }
       ],
       "removed": []
+    },
+    {
+      "merge": 157,
+      "commit": "lane",
+      "at": "2026-11-22T15:00:00-08:00",
+      "added": [
+        { "words": "🎚️ The chat-limit slider is one line inside each coordinator's own panel, under its tabs: the room left, that coordinator's working chats, and the slider beside them", "where": "[data-chat-room]" },
+        { "words": "🎨 The coordinators' colours are one dropdown box at the top right of the coordinator panel", "where": "[data-colour-drop]" },
+        { "words": "A colour you pick for a coordinator stays: it no longer snaps back a few seconds later", "where": "[data-manager-head]" },
+        { "words": "↕ Drag the small edge under the rings to size the top of the coordinator panel; it is remembered, and a double-click puts it back", "where": "[data-top-edge]" }
+      ],
+      "removed": [
+        { "words": "The slider strip above the rings" },
+        { "words": "The small ▾ beside the coordinator key that opened the colours" }
+      ]
     }
   ]
 }

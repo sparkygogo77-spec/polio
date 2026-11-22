@@ -47,6 +47,9 @@ import { Workspace } from "@/features/studio/Workspace";
 import { managerShown, readLanes, setPrivate, useLive, usePrivate } from "./feed";
 import { badgeOf, scrub } from "./privacy";
 import { closeDock, closeManager, useAgents } from "./store";
+import { ColourDrop } from "./coordpanel/ColourDrop";
+import { TopEdge, useTopHeight } from "./coordpanel/TopEdge";
+import { ChatRoom } from "./limits/ChatRoom";
 import {
   HELPER_COLOUR, STATE_COLOUR, STATE_WORD, ageOf, carriedWords, chatLink, chatsAbout, helperWords, pictureKind, pictureUrl, productNow, productsBefore, veilFeed, whenOf,
   type ChatState, type Decision, type LaneChat, type LaneCoordinator, type LanesFeed, type MergeLine,
@@ -960,6 +963,8 @@ type Opened = { col: string; kind: "question"; id: string; list: string[]; label
  */
 export function AgentsManager({ docked, look = "pour", twin = false }: { docked?: string; look?: VoidLook; twin?: boolean } = {}) {
   const isDocked = docked !== undefined;
+  /* ↕ The rings at the top of the docked panel take the height J dragged them to. */
+  const [topH, setTopH] = useTopHeight(RING_TOP_H);
   const { feed: read, base } = useLive((s) => s.lanes);
   const helper = useLive((s) => s.helper);
   const lanesAsked = useLive((s) => !!s.lanes.asked), lanesReached = useLive((s) => s.lanes.reached);
@@ -1234,10 +1239,13 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
       {isDocked ? (
         /* 🪐 SKY (J, 18 Nov, edit 4): the whole ring board at the top left, above the coordinator, on the nebula. */
         feed ? (
-          <div data-manager-orbs="" data-ring-top="" className="relative z-10 shrink-0" style={{ height: RING_TOP_H, width: "100%", maxWidth: 420 }}>
+          <>
+          <div data-manager-orbs="" data-ring-top="" className="relative z-10 shrink-0" style={{ height: topH, width: "100%", maxWidth: Math.max(420, Math.round(topH * 2.2)) }}>
             <LanesBoard beside={{ feed: beside.feed, colours: beside.colours, names: beside.names, counts: beside.counts, lit: point ?? over ?? pin, onPoint: setPoint, onPress: pressOrb, slots: beside.slots, archived: inNucleus.length, onNucleus: () => setNucleusOpen((o) => !o), merge: { look: merge.look, words: merge.words, title: merge.title, onPress: () => void pressMerge(merge) } }} />
             {nucleusOpen ? <NucleusList chats={inNucleus} now={now} onClose={() => setNucleusOpen(false)} onPutBack={(x) => void archive(x, false)} /> : null}
           </div>
+          <TopEdge height={topH} onHeight={setTopH} dflt={RING_TOP_H} />
+          </>
         ) : null
       ) : <header className="relative z-10 flex h-9 shrink-0 items-center gap-3 px-3" style={{ borderBottom: "1px solid rgba(255,255,255,.14)", background: "rgba(6,3,12,.55)" }}>
         <span className="text-xs font-semibold tracking-wide">AGENTS MANAGER</span>
@@ -1315,6 +1323,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     <span data-manager-count={feed ? paneCount(feed, col) : 0} hidden />
                     {col.coord ? <CubeButton count={coordCube} label={col.name} onOpen={() => setOpened({ col: col.id, kind: "cube", chat: col.coord!.id })} /> : null}
                     </div>
+                    {/* 🎨 The coordinators' colours: one dropdown box, top right of the panel. */}
+                    {isDocked && col.coord ? <ColourDrop cols={cols} col={col} /> : null}
                   </div>
                   {col.coord ? (
                     <>
@@ -1360,6 +1370,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     })()}
                   </nav>
                 ) : null}
+                {/* 🎚️ CHATS: the chat limit, one line in each coordinator's own panel; it counts this coordinator's working chats. */}
+                {isDocked ? <ChatRoom here={col.panes.filter((x) => x.state === "work").length + (col.coord?.state === "work" ? 1 : 0)} tone={cc.inner} /> : null}
                 {/* 📨 INBOX (J, 22 Nov): the shelf, always one press away whatever the chats say. */}
                 {isDocked ? <InboxShelf feed={feed} tone={cc.inner} /> : null}
                 {/* The body: the chats, or the question that opened over them; docked, the terminal line stands over its foot. */}
