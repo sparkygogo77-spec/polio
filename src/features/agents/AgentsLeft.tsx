@@ -29,6 +29,7 @@ import { siteSystem } from "@/features/studio/system/api";
 import { FlagCheck } from "@/features/studio/DrawQueue";
 import { SideEdge } from "@/features/studio/page/side";
 import { startAsked } from "@/features/builds/start";
+import { InstallHelper } from "./connect/InstallHelper";
 import { ACTION_WORDS, DOCK_URL, HELPER_ORIGIN, PART_ACTIONS, START_LINK, checkContext, contextFor, installLine, uninstallLine, type AgentsContext, type PartAction, type PartLike, type SystemLike } from "./context";
 import { closeAction, closeAsk, openDock, pressCoordinator, reachHelper, useAgents } from "./store";
 import { AgentsManager } from "./AgentsManager";
@@ -244,6 +245,8 @@ function StartHelper() {
           <button type="button" data-agents-allow="" disabled={after === "asking"} onClick={() => void pressAllow(() => Promise.all([readHelper(), reachHelper(), readLanes()]))} className="ml-auto inline-flex h-6 items-center gap-1 rounded-md px-2 font-bold" style={{ background: "#fff", color: "#04121c" }}><ShieldCheck className="size-3" />{after === "asking" ? "Asking Chrome…" : "Allow"}</button>
         ) : null}
         {start(!ask)}
+        {/* 🧰 HELPERKIT: not installed yet? The installer is offered right here, not only inside the steps. */}
+        <InstallHelper where="panel" quiet />
         <button type="button" data-agents-retry="" disabled={checking} className="inline-flex h-6 items-center gap-1 rounded-md px-1.5" style={{ border: "1px solid rgba(255,255,255,.3)" }} onClick={() => void reachHelper()}><RefreshCw className="size-3" />{checking ? "Looking…" : "Again"}</button>
       </span>
       {/* REACH D: the list below is the copy this browser kept, not the PC now. */}

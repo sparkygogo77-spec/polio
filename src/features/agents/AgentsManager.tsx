@@ -39,6 +39,8 @@ import { openMarkup, useMarkup } from "@/features/markup/store";
 import { HELPER_ORIGIN } from "./context";
 import { toggleFloat, useFloat } from "./FloatPanel";
 import { ANSWER_URL, ASK_URL, PageFrame } from "./Decisions";
+import { InboxPage, InboxShelf } from "./inbox/InboxShelf";
+import { useInbox } from "./inbox/store";
 import { LanesBoard } from "./LanesBoard";
 import { RoundGrid, SwapButton, pickPicture } from "./RoundSwap";
 import { Workspace } from "@/features/studio/Workspace";
@@ -986,6 +988,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   }, [termOpen, isDocked]);
   const lit = useAgents((s) => s.lit);
   const floatOn = useFloat((s) => s.on);
+  /* 📨 INBOX: the shelf page open over the chats (Since, Questions, Guides, Pictures), from a press on the shelf only. */
+  const inboxOpen = useInbox((s) => s.open);
   const now = useNow();
   React.useEffect(() => managerShown(), []);
 
@@ -1356,14 +1360,20 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     })()}
                   </nav>
                 ) : null}
+                {/* 📨 INBOX (J, 22 Nov): the shelf, always one press away whatever the chats say. */}
+                {isDocked ? <InboxShelf feed={feed} tone={cc.inner} /> : null}
                 {/* The body: the chats, or the question that opened over them; docked, the terminal line stands over its foot. */}
                 <div data-docked-stage={isDocked ? (termOpen ? "terminal" : "chats") : undefined} className={isDocked ? "relative flex min-h-0 flex-1 flex-col" : "contents"}>
-                {isDocked && products ? (
+                {isDocked && inboxOpen ? (
+                  <div data-panel-slot="inbox" className="flex min-h-0 flex-1 flex-col" style={{ paddingBottom: TERM_LINE_H }}>
+                    <InboxPage feed={feed} base={base} now={now} onAnswered={() => setTimeout(() => void readLanes(), 300)} />
+                  </div>
+                ) : isDocked && products ? (
                   <div data-panel-slot="products" data-docked-products-page="" className="flex min-h-0 flex-1 flex-col">
                     <ProductsPage coord={col.coord} feed={feed} colour={cc} priv={priv} base={base || undefined} onBack={() => setProducts(false)} style={{ flex: 1, minHeight: 0 }} />
                   </div>
                 ) : null}
-                <div data-manager-column-body="" hidden={isDocked && products} aria-hidden={isDocked && termOpen ? true : undefined} className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto" style={{ padding: RING.pad, paddingBottom: isDocked ? TERM_LINE_H + RING.pad : RING.pad }}>
+                <div data-manager-column-body="" hidden={isDocked && (products || !!inboxOpen)} aria-hidden={isDocked && termOpen ? true : undefined} className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto" style={{ padding: RING.pad, paddingBottom: isDocked ? TERM_LINE_H + RING.pad : RING.pad }}>
                   {q && feed ? (
                     <QuestionPage key={q.id} d={q} at={Math.max(0, qList.indexOf(q))} of={Math.max(1, qList.length)} label={page?.kind === "question" ? page.label : ""} who={chatsAbout(feed, q.about)[0] ? labelOf(chatsAbout(feed, q.about)[0]!) : ""} now={now} width={colW - 2 * (RING.outer + RING.inner + RING.pad)}
                       onBack={() => setOpened(null)} onStep={(by) => { const n = qList[qList.indexOf(q) + by]; if (n && page?.kind === "question") openQuestionHere(n.id, qList, page.label); }}

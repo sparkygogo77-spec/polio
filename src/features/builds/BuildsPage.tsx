@@ -76,6 +76,7 @@ import { Dialog } from "@/core/ui/dialog";
 import { SiteThumb, ThumbMaker } from "./thumbs";
 import { changeState } from "./publishState";
 import { StartRow } from "./StartRow";
+import { GoPack } from "./GoPack";
 import { siteStatus } from "./status";
 import { agentsOn } from "./agentsOnSite";
 import { houseOf, useSystems } from "@/features/studio/system/store";
@@ -955,6 +956,7 @@ export function BuildsPage() {
 
       {/* The five ways a site begins, big, before the list (`StartRow.tsx`). */}
       <StartRow />
+      <GoPack />
 
       {projects.length === 0 ? (
         <EmptyState
