@@ -1,0 +1,122 @@
+/**
+ * 👁️ WATCH (J, 22 Nov: "differentiating the type of agent the coordinator is using … token count will be a useful
+ * metric while im watching them run … how live is it"): the words behind each row's watch line. Pure: no page, no
+ * store.
+ *
+ * Which number is which (handovers/open/watch.md has the long form):
+ *   · "context now"   `contextTokens` on the row: what the chat holds in its head at its last step (the hooks write
+ *                     it on every tool call). Comes with the lanes feed: any Helper has it.
+ *   · "spent so far"  every token of every request the chat has made, summed from its transcript by the Helper
+ *                     (GET /lanes/watch). Mostly re-reading its own context, so it is far bigger than the context.
+ *   · "wrote"         of that, what the chat itself wrote.
+ *   · "last step"     the newest line of the row's log (one line per tool call), else when it was last heard from.
+ */
+import type { LaneChat } from "../lanes";
+
+export type AgentType = "coordinator" | "chat" | "helper" | "job";
+
+export const TYPE_WORD: Record<AgentType, string> = { coordinator: "coordinator", chat: "chat", helper: "helper", job: "background job" };
+export const TYPE_MEANS: Record<AgentType, string> = {
+  coordinator: "Coordinator: runs the others. It starts chats, answers them and asks you the questions.",
+  chat: "Chat: its own session, does one job from a brief and reports to its coordinator.",
+  helper: "Helper: a subagent inside a chat. Short, reads or checks one thing, reports back once.",
+  job: "Background job: a script or server a chat left running. It does no thinking and spends no tokens.",
+};
+export const TYPE_TINT: Record<AgentType, string> = { coordinator: "#ffd76a", chat: "#7fd6ff", helper: "#c9b6ff", job: "#9fb0c8" };
+
+/** A row of the lanes feed is a coordinator or a chat; helpers and jobs come from the Helper's watch read. */
+export const typeOf = (x: Pick<LaneChat, "kind" | "name" | "realName">): AgentType =>
+  x.kind === "coordinator" || (!x.kind && /coordinator/i.test(x.realName ?? x.name)) ? "coordinator" : "chat";
+
+/** 164463 → "164k", 8285220 → "8.3M", 950 → "950". */
+export function tokens(n: number): string {
+  if (!Number.isFinite(n) || n < 0) return "0";
+  if (n >= 999_500) return `${(n / 1e6).toFixed(n >= 9_950_000 ? 0 : 1)}M`;
+  if (n >= 1000) return `${Math.round(n / 1000)}k`;
+  return String(Math.round(n));
+}
+
+/** "claude-opus-5-5" → "Opus 5.5"; words already written for a person ("Fable 5.2 medium") stay as they are. */
+export function modelWords(model: string | undefined, effort?: string): string {
+  const m = (model ?? "").trim();
+  if (!m) return "";
+  const id = /^claude-([a-z]+)-(\d+)-(\d+)/.exec(m);
+  const fam = id?.[1] ?? "";
+  const name = id ? `${fam.slice(0, 1).toUpperCase()}${fam.slice(1)} ${id[2]}.${id[3]}` : m;
+  const e = (effort ?? "").trim();
+  return e && !name.toLowerCase().includes(e.toLowerCase()) ? `${name} ${e}` : name;
+}
+
+export interface Line { at: number; text: string; kind: string }
+/** The row's log, oldest first: one short line per tool call (kind "run" names the tool's job), as the Helper serves it. */
+export function logOf(chat: Pick<LaneChat, "whole">): Line[] {
+  const raw = chat.whole?.log;
+  if (!Array.isArray(raw)) return [];
+  return (raw as Record<string, unknown>[]).flatMap((l) => {
+    const at = l && typeof l.at === "string" ? Date.parse(l.at) : NaN;
+    return l && typeof l.text === "string" && l.text.trim() && Number.isFinite(at) ? [{ at, text: l.text.replace(/\s+/g, " ").trim(), kind: typeof l.kind === "string" ? l.kind : "" }] : [];
+  }).sort((a, b) => a.at - b.at);
+}
+
+/** When the row last moved: its newest log line, else when it was last heard from. Null: never. */
+export function lastStepAt(chat: Pick<LaneChat, "whole" | "lastSeen">, also: number | null = null): number | null {
+  const log = logOf(chat);
+  const seen = Date.parse(chat.lastSeen);
+  const at = Math.max(log[log.length - 1]?.at ?? 0, Number.isFinite(seen) ? seen : 0, also ?? 0);
+  return at > 0 ? at : null;
+}
+
+/** Past this with state working, the row says "quiet for N min". */
+export const QUIET_MS = 2 * 60_000;
+
+const ago = (ms: number): string => {
+  const s = Math.max(0, Math.round(ms / 1000));
+  if (s < 60) return `${s} s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  return h < 48 ? `${h} h` : `${Math.floor(h / 24)} days`;
+};
+
+/** "last step 5 s ago", or for a working row silent past two minutes "quiet for 3 min". */
+export function liveWords(at: number | null, now: number, working: boolean): { words: string; quiet: boolean } {
+  if (at === null) return { words: "no step yet", quiet: false };
+  const d = Math.max(0, now - at);
+  if (working && d > QUIET_MS) return { words: `quiet for ${ago(d)}`, quiet: true };
+  return { words: `last step ${ago(d)} ago`, quiet: false };
+}
+
+/* ------------------------------------------------------------ what the Helper adds (GET /lanes/watch) */
+
+export interface Spent { total: number; out: number; calls: number; at: number }
+export interface HelperRow { id: string; what: string; type: string; model: string; tokens: number; out: number; at: number; finished: boolean }
+export interface JobRow { chat: string | null; lane: string; purpose: string; port: number | null; created: number | null }
+export interface WatchRead { now: number; chats: Record<string, { spent: Spent | null; helpers: HelperRow[] }>; jobs: JobRow[] }
+
+const n0 = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
+const s0 = (v: unknown) => (typeof v === "string" ? v : "");
+
+/** The Helper's answer, checked field by field; anything else is no read. */
+export function readWatch(raw: unknown): WatchRead | null {
+  const r = raw as { ok?: unknown; now?: unknown; chats?: unknown; jobs?: unknown } | null;
+  if (!r || r.ok !== true || !r.chats || typeof r.chats !== "object") return null;
+  const chats: WatchRead["chats"] = {};
+  for (const [id, v] of Object.entries(r.chats as Record<string, { spent?: Record<string, unknown> | null; helpers?: unknown }>)) {
+    if (!v || typeof v !== "object") continue;
+    const sp = v.spent;
+    chats[id] = {
+      spent: sp && typeof sp === "object" ? { total: n0(sp.total), out: n0(sp.out), calls: n0(sp.calls), at: n0(sp.at) } : null,
+      helpers: Array.isArray(v.helpers) ? (v.helpers as Record<string, unknown>[]).flatMap((h) => (h && typeof h.id === "string" ? [{ id: h.id, what: s0(h.what), type: s0(h.type), model: s0(h.model), tokens: n0(h.tokens), out: n0(h.out), at: n0(h.at), finished: h.finished === true }] : [])) : [],
+    };
+  }
+  const jobs = Array.isArray(r.jobs) ? (r.jobs as Record<string, unknown>[]).flatMap((j) => (j && typeof j === "object" ? [{ chat: typeof j.chat === "string" ? j.chat : null, lane: s0(j.lane), purpose: s0(j.purpose), port: typeof j.port === "number" ? j.port : null, created: typeof j.created === "number" ? j.created : null }] : [])) : [];
+  return { now: n0(r.now), chats, jobs };
+}
+
+const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+/** The background jobs a chat left running: labelled with its row, else with its lane or code word. */
+export function jobsOf(read: WatchRead | null, chat: Pick<LaneChat, "id" | "lane" | "code">): JobRow[] {
+  if (!read) return [];
+  const mine = [chat.lane, chat.code ?? ""].map(plain).filter(Boolean);
+  return read.jobs.filter((j) => (j.chat ? j.chat === chat.id : !!plain(j.lane) && mine.includes(plain(j.lane))));
+}
