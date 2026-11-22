@@ -1,0 +1,411 @@
+/**
+ * The auto merge: what `.github/workflows/auto-merge.yml` runs.
+ *
+ * A lane that has finished says so with git alone: the last commit it pushes
+ * carries the line `Merge: ready P2` (or P1, P3). Nothing else is sent to
+ * anyone. This file then decides, on GitHub's own machine:
+ *
+ *   nothing  the push is not marked, or is not a `claude/*` branch of this repo
+ *   waits    the PR is opened and labelled `waits-for-J`, never merged
+ *            (same rules as helper/merge/gate.ts, plus `.github/`)
+ *   merge    base is merged into the branch (the whats-new entry renumbered),
+ *            the type check and the production build run, and the PR is merged
+ *            with a plain merge commit: never a squash, never by force
+ *
+ * It lives beside the workflow (GitHub reads only .yml files there) so the gate
+ * guards it: a branch that changes anything under `.github/` waits for J.
+ * The workflow always runs BASE's copy of this file and of the gate, never the
+ * pushed branch's own.
+ *
+ * Pure parts first (the test imports them: tests/auto-merge.mjs), then git,
+ * then GitHub (fetch is passed in; the token is never printed), then the two
+ * commands the workflow calls: `prepare` and `finish`.
+ */
+import { execFileSync, spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync, appendFileSync, existsSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { waitsForJ } from "../../helper/merge/gate.ts";
+import { prFor, REPO, BASE } from "../../helper/merge/github.ts";
+
+export { REPO, BASE };
+export const WHATS_NEW = "src/data/whats-new.json";
+export const LABEL_AUTO = "auto-merge";
+export const LABEL_WAITS = "waits-for-J";
+export const LABEL_RED = "checks-failed";
+
+// ---- the ready marker -------------------------------------------------------
+
+/**
+ * The marker a lane writes in its last commit message, on a line of its own:
+ *
+ *   Merge: ready P2
+ *   Only-you: yes            (optional: the branch adds a Builder control)
+ *   You-get: <one plain line for J>   (optional)
+ *
+ * Null when the message carries no marker.
+ */
+export function readMarker(message) {
+  const text = String(message ?? "").replace(/\r/g, "");
+  const m = /^Merge:[ \t]*ready[ \t]+P([123])[ \t]*$/im.exec(text);
+  if (!m) return null;
+  const line = (name) => new RegExp(`^${name}:[ \\t]*(.+?)[ \\t]*$`, "im").exec(text)?.[1] ?? "";
+  return {
+    p: Number(m[1]),
+    onlyYou: /^(yes|true|1)$/i.test(line("Only-you")),
+    youGet: line("You-get"),
+    title: text.split("\n")[0].trim().slice(0, 200) || "(no title)",
+  };
+}
+
+// ---- the gate ---------------------------------------------------------------
+
+/** Paths that wait for J on top of helper/merge/gate.ts's own list. */
+export const ALSO_ASK_FIRST = [
+  { test: /^\.github\//i, why: "changes what GitHub runs on its own" },
+];
+
+/**
+ * What to do with a push.
+ * `x`: { repo, fork, branch, actor, owner, allowed: string[], message, files: string[] }
+ * Returns { action: "nothing" | "waits" | "merge", why, marker, ours }.
+ * `ours`: the push came from the repository's owner (or a name J listed in
+ * the AUTOMERGE_ACTORS variable). Anyone else's branch waits, and none of its
+ * code is run.
+ */
+export function decide(x) {
+  const nothing = (why) => ({ action: "nothing", why, marker: null });
+  if (x.repo !== REPO || x.fork === true) return nothing("not this repository");
+  if (typeof x.branch !== "string" || !/^claude\/[A-Za-z0-9._\/-]+$/.test(x.branch) || x.branch.includes("..")) return nothing("not a claude/* branch");
+  if (x.branch === BASE) return nothing("the base branch itself");
+  const marker = readMarker(x.message);
+  if (!marker) return nothing("the last commit is not marked ready");
+  const ours = typeof x.actor === "string" && x.actor !== "" && (x.actor === x.owner || (x.allowed ?? []).includes(x.actor));
+  const files = x.files ?? [];
+  let why = waitsForJ({ ours, p: marker.p, onlyYou: marker.onlyYou, files });
+  if (!why) {
+    for (const f of files) {
+      const hit = ALSO_ASK_FIRST.find((a) => a.test.test(f));
+      if (hit) { why = `${hit.why} (${f})`; break; }
+    }
+  }
+  return why ? { action: "waits", why, marker, ours } : { action: "merge", why: "", marker, ours };
+}
+
+// ---- whats-new: entries that cannot clash -------------------------------------
+
+const one = (o) => `{ ${Object.entries(o).map(([k, v]) => `${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(", ")} }`;
+const list = (a) => (Array.isArray(a) && a.length ? `[\n${a.map((o) => `        ${one(o)}`).join(",\n")}\n      ]` : "[]");
+
+/** The file as the repo writes it: one added or removed thing per line. */
+export function formatWhatsNew(doc) {
+  const entry = (e) => {
+    const rows = Object.entries(e).map(([k, v]) => `      ${JSON.stringify(k)}: ${k === "added" || k === "removed" ? list(v) : JSON.stringify(v)}`);
+    return `    {\n${rows.join(",\n")}\n    }`;
+  };
+  const top = Object.entries(doc).map(([k, v]) => (k === "merges" ? `  "merges": [\n${v.map(entry).join(",\n")}\n  ]` : `  ${JSON.stringify(k)}: ${JSON.stringify(v)}`));
+  return `{\n${top.join(",\n")}\n}\n`;
+}
+
+/** An entry without its number: what makes it this entry and no other. */
+const sameAs = (e) => { const { merge: _n, ...rest } = e; return JSON.stringify(rest); };
+
+/**
+ * Three texts of src/data/whats-new.json in, one out:
+ *   ancestor  where the branch left base (null when the file was not there)
+ *   base      base now
+ *   branch    the branch now
+ * Every entry base has is kept, as base has it. Each entry the branch added is
+ * put after them and numbered on from base's highest, in the branch's order.
+ * So two branches that both wrote "merge 144" come out as 144 and 145, whichever
+ * lands first. An old entry the branch edited in place is left as base has it
+ * (named in `ignored`).
+ */
+export function mergeWhatsNew(ancestor, base, branch) {
+  const A = ancestor ? JSON.parse(ancestor) : { merges: [] };
+  const B = JSON.parse(base);
+  const H = JSON.parse(branch);
+  const inA = new Set((A.merges ?? []).map(sameAs));
+  const inB = new Set((B.merges ?? []).map(sameAs));
+  const inH = new Set((H.merges ?? []).map(sameAs));
+  const aByNumber = new Map((A.merges ?? []).map((e) => [e.merge, e]));
+  const added = [], ignored = [];
+  for (const e of H.merges ?? []) {
+    const k = sameAs(e);
+    if (inA.has(k) || inB.has(k)) continue;
+    const was = aByNumber.get(e.merge);
+    if (was && !inH.has(sameAs(was))) { ignored.push(e.merge); continue; }
+    added.push(e);
+  }
+  let n = Math.max(0, ...(B.merges ?? []).map((e) => Number(e.merge) || 0));
+  const numbers = [];
+  const merges = [...(B.merges ?? []), ...added.map((e) => { n += 1; numbers.push(n); return { ...e, merge: n }; })];
+  const text = addToText(String(base).replace(/\r\n/g, "\n"), { ...B, merges }, merges.slice((B.merges ?? []).length));
+  return { text, numbers, ignored, changed: text !== String(branch).replace(/\r\n/g, "\n") };
+}
+
+/**
+ * Base's text with the new entries written in after its last one, so no old
+ * line changes (older entries are laid out in more than one way). If the
+ * result does not read back as exactly `doc`, the whole file is written afresh.
+ */
+function addToText(baseText, doc, fresh) {
+  if (!fresh.length) return baseText;
+  const close = baseText.lastIndexOf("]");
+  const last = baseText.lastIndexOf("}", close);
+  if (close > 0 && last > 0) {
+    const text = `${baseText.slice(0, last + 1)},\n${formatWhatsNew({ merges: fresh }).split("\n").slice(2, -3).join("\n")}${baseText.slice(last + 1)}`;
+    try { if (JSON.stringify(JSON.parse(text)) === JSON.stringify(doc)) return text; } catch { /* written afresh below */ }
+  }
+  return formatWhatsNew(doc);
+}
+
+// ---- git --------------------------------------------------------------------
+
+const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 }).replace(/\n$/, "");
+const tryGit = (cwd, ...args) => { try { return { ok: true, out: git(cwd, ...args) }; } catch (e) { return { ok: false, out: `${e.stdout ?? ""}${e.stderr ?? ""}` }; } };
+const show = (cwd, rev, file) => { const r = tryGit(cwd, "show", `${rev}:${file}`); return r.ok ? `${r.out}\n` : null; };
+
+/** Every path the branch changes since it left base. */
+export function changedFiles(cwd, baseRef) {
+  return git(cwd, "diff", "--name-only", `${baseRef}...HEAD`).split("\n").filter(Boolean);
+}
+
+/**
+ * Bring base into the checked-out branch. A clash in whats-new.json is settled
+ * by mergeWhatsNew; any other clash stops it (the merge is taken back).
+ * Returns { ok: true, committed, numbers, head } or { ok: false, conflicts }.
+ */
+export function syncWithBase(cwd, baseRef, branch = "the branch") {
+  const fork = git(cwd, "merge-base", "HEAD", baseRef);
+  const baseTip = git(cwd, "rev-parse", baseRef);
+  const before = { a: show(cwd, fork, WHATS_NEW), b: show(cwd, baseRef, WHATS_NEW), h: show(cwd, "HEAD", WHATS_NEW) };
+  const settle = () => {
+    if (before.b == null && before.h == null) return { numbers: [] };
+    if (before.h == null) return { numbers: [] };
+    const r = mergeWhatsNew(before.a, before.b ?? JSON.stringify({ merges: [] }), before.h);
+    writeFileSync(join(cwd, WHATS_NEW), r.text);
+    git(cwd, "add", "--", WHATS_NEW);
+    return r;
+  };
+  const says = (r) => (r.numbers.length ? `; whats-new entry renumbered to ${r.numbers.join(", ")}` : "");
+
+  if (fork === baseTip) {
+    // Base is already in the branch: only the numbers may need putting right.
+    const r = settle();
+    if (tryGit(cwd, "diff", "--cached", "--quiet").ok) return { ok: true, committed: false, numbers: r.numbers, head: git(cwd, "rev-parse", "HEAD") };
+    git(cwd, "commit", "-m", `Auto merge: whats-new numbered after base${says(r)}`);
+    return { ok: true, committed: true, numbers: r.numbers, head: git(cwd, "rev-parse", "HEAD") };
+  }
+
+  tryGit(cwd, "merge", "--no-ff", "--no-commit", baseRef);
+  const clashes = git(cwd, "diff", "--name-only", "--diff-filter=U").split("\n").filter(Boolean);
+  const others = clashes.filter((f) => f !== WHATS_NEW);
+  if (others.length) {
+    tryGit(cwd, "merge", "--abort");
+    return { ok: false, conflicts: others };
+  }
+  const r = settle();
+  git(cwd, "commit", "--no-edit", "-m", `Merge base into ${branch}${says(r)}`);
+  return { ok: true, committed: true, numbers: r.numbers, head: git(cwd, "rev-parse", "HEAD") };
+}
+
+/** The name the workflow commits under: how its own commits on a branch are told from a lane's. */
+export const BOT = "polio auto merge";
+
+/**
+ * A run starts at the commit that was pushed. If the branch has since gained
+ * only this workflow's own "merge base in" commits (an earlier run, now being
+ * run again), carry on from the branch's tip. False when a lane pushed since:
+ * that newer push has its own run and decides.
+ */
+export function catchUp(cwd, branch) {
+  const tip = tryGit(cwd, "rev-parse", "--verify", "--quiet", `origin/${branch}`);
+  const head = git(cwd, "rev-parse", "HEAD");
+  if (!tip.ok || tip.out === head) return true;
+  if (!tryGit(cwd, "merge-base", "--is-ancestor", head, tip.out).ok) return false;
+  const who = git(cwd, "log", "--first-parent", "--format=%cn", `${head}..${tip.out}`).split("\n").filter(Boolean);
+  if (!who.every((n) => n === BOT)) return false;
+  git(cwd, "checkout", "--quiet", "--detach", tip.out);
+  return true;
+}
+
+// ---- GitHub -----------------------------------------------------------------
+
+function client(d) {
+  const api = d.api ?? "https://api.github.com";
+  return async (path, method = "GET", body) => {
+    const r = await d.fetch(`${api}${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${d.token}`, Accept: "application/vnd.github+json", "Content-Type": "application/json", "X-GitHub-Api-Version": "2022-11-28" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    return { ok: r.ok, status: r.status, data: await r.json().catch(() => null) };
+  };
+}
+
+export async function addLabels(d, pr, labels) {
+  return (await client(d)(`/repos/${REPO}/issues/${pr}/labels`, "POST", { labels })).ok;
+}
+
+export async function say(d, pr, body) {
+  return (await client(d)(`/repos/${REPO}/issues/${pr}/comments`, "POST", { body })).ok;
+}
+
+/**
+ * Merge the PR, and only as a plain merge of exactly the commit that was
+ * checked: the PR must be `branch` of this repo into base, at `sha`.
+ */
+export async function mergePr(d, pr, branch, sha, wait = (ms) => new Promise((r) => setTimeout(r, ms))) {
+  const gh = client(d);
+  let got = null;
+  for (let i = 0; i < 12; i++) {
+    got = await gh(`/repos/${REPO}/pulls/${pr}`);
+    if (!got.ok) return { done: "held", why: `GitHub answered ${got.status} for PR #${pr}` };
+    if (got.data.head?.repo?.full_name !== REPO || got.data.head?.ref !== branch || got.data.base?.ref !== BASE) return { done: "held", why: `PR #${pr} isn't ${branch} of ${REPO} into base` };
+    if (got.data.state !== "open") return { done: "held", why: `PR #${pr} is ${got.data.merged ? "already merged" : "closed"}` };
+    if (got.data.head.sha === sha && got.data.mergeable != null) break;
+    await wait(5000);
+  }
+  if (got.data.head.sha !== sha) return { done: "moved", why: "the branch moved while it was being checked" };
+  if (got.data.mergeable == null) return { done: "held", why: "GitHub did not say whether it merges cleanly" };
+  if (got.data.mergeable === false || got.data.mergeable_state === "dirty") return { done: "moved", why: "it conflicts with base" };
+  const m = await gh(`/repos/${REPO}/pulls/${pr}/merge`, "PUT", { merge_method: "merge", sha });
+  if (m.status === 409 || m.status === 405) return { done: "moved", why: `the merge was refused (${m.status}: ${m.data?.message ?? ""})` };
+  if (!m.ok) return { done: "held", why: `the merge was refused (${m.status}: ${m.data?.message ?? ""})` };
+  return { done: "merged", sha: m.data?.sha ?? sha };
+}
+
+/**
+ * A merge made with the workflow's own token does not start `deploy check`
+ * (GitHub starts no workflow from that token's pushes), so ask for it by name:
+ * a dispatch is the one thing that token may start.
+ */
+export async function askDeployCheck(d) {
+  return (await client(d)(`/repos/${REPO}/actions/workflows/deploy-check.yml/dispatches`, "POST", { ref: BASE })).ok;
+}
+
+// ---- the two commands ---------------------------------------------------------
+
+const out = (k, v) => { if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${k}=${String(v).replace(/[\r\n]+/g, " ")}\n`); };
+const note = (s) => console.log(`::notice::${s.replace(/[\r\n]+/g, " ")}`);
+const stateFile = () => join(process.env.RUNNER_TEMP ?? ".", "auto-merge-state.json");
+const baseRef = `origin/${BASE}`;
+const deps = () => ({ token: process.env.GITHUB_TOKEN ?? "", fetch });
+
+function pushBranch(cwd, branch) {
+  return tryGit(cwd, "push", "origin", `HEAD:refs/heads/${branch}`); // never forced: a branch that moved refuses it
+}
+
+/** Gate, bring base in, open the PR, label it. Writes the state `finish` reads. */
+export async function prepare(cwd, env = process.env) {
+  const branch = env.AM_BRANCH ?? "";
+  const message = git(cwd, "log", "-1", "--format=%B");
+  const moved = () => { note("Auto merge: the branch moved while this ran; its newer push decides."); out("action", "nothing"); return { action: "nothing", why: "the branch moved" }; };
+  if (readMarker(message) && !catchUp(cwd, branch)) return moved();
+  const files = changedFiles(cwd, baseRef);
+  const d = decide({
+    repo: env.AM_REPO, fork: env.AM_FORK === "true", branch, actor: env.AM_ACTOR, owner: env.AM_OWNER,
+    allowed: (env.AM_ALLOWED ?? "").split(",").map((s) => s.trim()).filter(Boolean),
+    message, files,
+  });
+  if (d.action === "nothing") { note(`Auto merge: nothing to do (${d.why}).`); out("action", "nothing"); return d; }
+
+  let action = d.action, why = d.why;
+  const sync = d.ours ? syncWithBase(cwd, baseRef, branch) : { ok: true, committed: false };
+  if (!sync.ok) { action = "waits"; why = `it conflicts with base in ${sync.conflicts.slice(0, 5).join(", ")}`; }
+  else if (sync.committed) {
+    const p = pushBranch(cwd, branch);
+    if (!p.ok) return moved();
+  }
+
+  const body = [
+    `P${d.marker.p}${d.marker.onlyYou ? " · adds a Builder control" : ""}`,
+    d.marker.youGet ? `You get: ${d.marker.youGet}` : "",
+    "", "Opened by the auto merge from the branch's ready mark.",
+  ].filter((l, i) => l !== "" || i === 2).join("\n");
+  const pr = await prFor(deps(), branch, d.marker.title, body);
+  if (pr == null) {
+    console.log("::error::Auto merge could not open the pull request. On GitHub: Settings, Actions, General, Workflow permissions, tick \"Allow GitHub Actions to create and approve pull requests\", Save. Then press Re-run jobs on this run.");
+    process.exitCode = 1; out("action", "nothing");
+    return { action: "failed" };
+  }
+  await addLabels(deps(), pr, action === "waits" ? [LABEL_AUTO, LABEL_WAITS] : [LABEL_AUTO]);
+  if (action === "waits") await say(deps(), pr, `**Waits for J:** ${why}.\n\nNot merged by the auto merge. ${d.ours ? "The type check and build still run and report here" : "None of its code was run"}; J merges it with the green button (Create a merge commit).`);
+  if (!d.ours) { out("action", "nothing"); out("pr", pr); note(`Auto merge: PR #${pr} waits for J (${why}); nothing of it was run.`); return { action, why, pr }; }
+  const state = { action, why, pr, branch, head: git(cwd, "rev-parse", "HEAD"), base: git(cwd, "rev-parse", baseRef) };
+  writeFileSync(stateFile(), JSON.stringify(state));
+  out("action", action); out("pr", pr);
+  note(`Auto merge: PR #${pr} ${action === "waits" ? `waits for J (${why})` : "will merge when the checks are green"}.`);
+  return state;
+}
+
+/** The type check and the production build, with no token in their reach. */
+function checks(cwd) {
+  const env = { ...process.env };
+  for (const k of Object.keys(env)) if (/TOKEN|SECRET/i.test(k)) delete env[k];
+  for (const script of ["typecheck", "build"]) {
+    const r = spawnSync("npm", ["run", script], { cwd, env, stdio: "inherit", shell: process.platform === "win32" });
+    if (r.status !== 0) return script;
+  }
+  return null;
+}
+
+/** Run the checks; merge when green (unless it waits). Base moving under it means: bring it in and check again. */
+export async function finish(cwd) {
+  if (!existsSync(stateFile())) return;
+  const s = JSON.parse(readFileSync(stateFile(), "utf8"));
+  for (let round = 1; round <= 3; round++) {
+    const red = checks(cwd);
+    if (red) {
+      await addLabels(deps(), s.pr, [LABEL_RED]);
+      await say(deps(), s.pr, `**Not merged:** \`npm run ${red}\` failed with base merged in. The run's log has the lines. Fix, push, and mark the last commit ready again.`);
+      console.log(`::error::Auto merge: npm run ${red} failed.`);
+      process.exitCode = 1;
+      return;
+    }
+    if (s.action === "waits") { await say(deps(), s.pr, "Type check and production build are green with base merged in. Still waits for J."); return; }
+
+    git(cwd, "fetch", "--quiet", "origin", BASE);
+    let moved = git(cwd, "rev-parse", baseRef) !== s.base;
+    if (!moved) {
+      const m = await mergePr(deps(), s.pr, s.branch, s.head);
+      if (m.done === "merged") {
+        const asked = await askDeployCheck(deps());
+        await say(deps(), s.pr, `Merged by the auto merge (type check and build green). ${asked ? "The deploy check was asked to run." : "The deploy check could not be started: run it from the Actions tab."}`);
+        note(`Auto merge: PR #${s.pr} merged as ${m.sha}.`);
+        return;
+      }
+      if (m.done === "held") {
+        await addLabels(deps(), s.pr, [LABEL_WAITS]);
+        await say(deps(), s.pr, `**Not merged:** ${m.why}. Waits for J.`);
+        console.log(`::error::Auto merge: ${m.why}`);
+        process.exitCode = 1;
+        return;
+      }
+      moved = true;
+      git(cwd, "fetch", "--quiet", "origin", BASE);
+    }
+    // Base moved (another branch landed first): bring it in, renumber, check again.
+    if (git(cwd, "rev-parse", "HEAD") !== s.head) break;
+    const sync = syncWithBase(cwd, baseRef, s.branch);
+    if (!sync.ok) {
+      await addLabels(deps(), s.pr, [LABEL_WAITS]);
+      await say(deps(), s.pr, `**Not merged:** it now conflicts with base in ${sync.conflicts.slice(0, 5).join(", ")}. Waits for its lane or J.`);
+      process.exitCode = 1;
+      return;
+    }
+    if (sync.committed && !pushBranch(cwd, s.branch).ok) { note("Auto merge: the branch moved while this ran; its newer push decides."); return; }
+    s.head = sync.head; s.base = git(cwd, "rev-parse", baseRef);
+  }
+  await addLabels(deps(), s.pr, [LABEL_WAITS]);
+  await say(deps(), s.pr, "**Not merged:** base kept moving for three rounds. Press Re-run jobs on the run, or merge with the green button.");
+  process.exitCode = 1;
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const [cmd, dir = "."] = process.argv.slice(2);
+  if (cmd === "prepare") await prepare(dir);
+  else if (cmd === "finish") await finish(dir);
+  else { console.error("usage: node auto-merge.mjs prepare|finish <checkout>"); process.exit(2); }
+}

@@ -1,0 +1,109 @@
+# A finished branch merges on its own.
+#
+# A lane says "done" with git alone: the last commit it pushes to its
+# `claude/*` branch carries the line `Merge: ready P2` (P1, P2 or P3). This
+# opens the pull request if there is none, merges base into the branch
+# (settling src/data/whats-new.json), runs the type check and the production
+# build, and merges with a plain merge commit when both are green. A P1, or a
+# branch touching helper/, .claude/, .github/, keys, the Account, saving, or
+# the capture or export engine, is opened and labelled `waits-for-J` and is
+# never merged here. Rules and how to turn it off: handovers/MERGE-AUTO.md in
+# J's Pleo folder; the logic and its test: auto-merge.mjs beside this file and
+# tests/auto-merge.mjs.
+#
+# What keeps it safe:
+# - `push` only. A fork's pull request never starts it (the repo is public),
+#   and a push to a fork runs in the fork, with the fork's own token.
+# - Unmarked pushes skip the job before any machine starts.
+# - The decision is made by BASE's copy of auto-merge.mjs and of the gate
+#   (checked out to trusted/), not by the pushed branch's. Until this workflow
+#   is on base there is no such copy, and the job stops having done nothing.
+# - The token is the run's own GITHUB_TOKEN with three write scopes, and the
+#   type check and build run without it.
+# - Off switch: repository variable AUTOMERGE = off, or Disable workflow in
+#   the Actions tab.
+name: auto merge
+
+on:
+  push:
+    branches:
+      - "claude/**"
+      - "!claude/template-ui-website-builder-11bfgl"
+
+permissions:
+  contents: write        # push "merge base into the branch" to the branch; merge the PR
+  pull-requests: write   # open, label, comment on and merge the PR
+  actions: write         # ask `deploy check` to run after the merge (workflow_dispatch)
+
+jobs:
+  merge-when-ready:
+    if: >-
+      github.repository == 'sparkygogo77-spec/polio'
+      && github.event.repository.fork == false
+      && github.event.deleted == false
+      && vars.AUTOMERGE != 'off'
+      && contains(github.event.head_commit.message, 'Merge: ready P')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      BASE: claude/template-ui-website-builder-11bfgl
+    steps:
+      - name: Base's own copy of the rules
+        uses: actions/checkout@v4
+        with:
+          ref: claude/template-ui-website-builder-11bfgl
+          path: trusted
+          persist-credentials: false
+          sparse-checkout: |
+            .github/workflows
+            helper/merge
+
+      - name: Is the auto merge on base yet?
+        id: armed
+        run: |
+          if [ -f trusted/.github/workflows/auto-merge.mjs ] && [ -f trusted/.github/workflows/auto-merge.yml ]; then
+            echo "yes=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Auto merge is not on the base branch yet: nothing done."
+          fi
+
+      - name: The pushed branch
+        if: steps.armed.outputs.yes == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: work
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        if: steps.armed.outputs.yes == 'true'
+        with:
+          node-version: 22
+
+      - name: Gate, bring base in, open the pull request
+        id: prepare
+        if: steps.armed.outputs.yes == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          AM_REPO: ${{ github.repository }}
+          AM_FORK: ${{ github.event.repository.fork }}
+          AM_BRANCH: ${{ github.ref_name }}
+          AM_ACTOR: ${{ github.actor }}
+          AM_OWNER: ${{ github.repository_owner }}
+          AM_ALLOWED: ${{ vars.AUTOMERGE_ACTORS }}
+        run: |
+          git -C work config user.name "polio auto merge"
+          git -C work config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C work fetch --quiet origin "$BASE"
+          node --experimental-strip-types trusted/.github/workflows/auto-merge.mjs prepare work
+
+      - name: Install
+        if: steps.prepare.outputs.action == 'merge' || steps.prepare.outputs.action == 'waits'
+        working-directory: work
+        run: npm ci
+
+      - name: Type check, build, merge when green
+        if: steps.prepare.outputs.action == 'merge' || steps.prepare.outputs.action == 'waits'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node --experimental-strip-types trusted/.github/workflows/auto-merge.mjs finish work

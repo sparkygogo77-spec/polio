@@ -429,6 +429,16 @@
       "removed": [
         { "words": "The empty box that grew on its own when you dragged an edge" }
       ]
+    },
+    {
+      "merge": 144,
+      "commit": "lane",
+      "at": "2026-11-22T12:00:00-08:00",
+      "added": [
+        { "words": "Finished work can merge itself: a chat marks its last commit ready and GitHub checks and merges it, with no second chat woken (it starts once you tick one box on GitHub)" },
+        { "words": "Two chats finishing at once no longer trip over this list: each entry gets the next free number as it lands" }
+      ],
+      "removed": []
     }
   ]
 }
