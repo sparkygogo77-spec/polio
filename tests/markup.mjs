@@ -174,6 +174,8 @@ async function onBoard(browser, label, open) {
     /* 🧲 SHIFT: the note no longer opens by itself (J did not like note boxes); "+ note" is one click away. */
     const opened = await page.locator("[data-markup-edit-note]").count();
     /* 💭 BUBBLE: the tag is a 28 px chip now; its "+ note" is on its row in the list. */
+    /* 🧹 PANEL3: docked, the edit list opens only from ⋯ (🔎 BOARDCHECK, 22 Nov: this test still looked for it open). */
+    if (!(await page.locator("[data-markup-row-note='1']").count())) await page.locator("[data-markup-more]").click();
     await page.locator("[data-markup-row-note='1']").click();
     await page.keyboard.type("Too low");
     await page.keyboard.press("Enter");
