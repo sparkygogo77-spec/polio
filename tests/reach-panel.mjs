@@ -121,10 +121,10 @@ try {
     const { ctx, page } = await open({ grant: true, kept });
     const off = await waitFor(page, () => document.querySelector("[data-agents-setup]")?.getAttribute("data-agents-reach") === "off");
     const t = await text(page);
-    check("3 permission given, stub down: 'Helper not answering' and Start the helper, as today", off && t.includes("Helper not answering") && (await page.locator("[data-agents-start]").count()) === 1 && (await page.locator("[data-agents-allow]").count()) === 0);
+    check("3 permission given, stub down: 'Helper off' (SLIM, 22 Nov: one row) and Start the helper", off && t.includes("Helper off") && (await page.locator("[data-agents-start]").count()) === 1 && (await page.locator("[data-agents-allow]").count()) === 0);
     const asOf = await waitFor(page, () => !!document.querySelector("[data-agents-kept-as-of]"));
     const line = asOf ? await page.locator("[data-agents-kept-as-of]").innerText() : "";
-    check("4 the kept copy drawn: the 'as of' line shows", asOf && /as of 2 h ago, not now/.test(line), line);
+    check("4 the kept copy drawn: its age shows, once, on the Helper's line (SLIM)", asOf && /rows from 2 h ago/.test(line), line);
     await page.screenshot({ path: join(here, "..", "..", "handovers", "open", "reach", "case-3-4-off-as-of.png") }).catch(() => {});
     await ctx.close();
   }

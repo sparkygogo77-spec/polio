@@ -545,6 +545,20 @@
         { "words": "Helpers and background jobs show as small rows under the chat that started them", "where": "[data-watch-under]" }
       ],
       "removed": []
+    },
+    {
+      "merge": 154,
+      "commit": "lane",
+      "at": "2026-11-22T15:10:00-08:00",
+      "added": [
+        { "words": "The Agents panel is mostly the coordinator: the Helper line and the chat limit are one small row each", "where": "[data-agents-slim-row]" },
+        { "words": "The chat limit is a counter and a short slider; hover or press the counter for the words", "where": "[data-chat-room-count]" },
+        { "words": "Fold the orbit away with one press; it stays folded, and starts folded on a short window", "where": "[data-agents-orbit-press]" },
+        { "words": "With the Helper off, the line says once how old the rows are, and the rows are dimmed", "where": "[data-agents-setup]" }
+      ],
+      "removed": [
+        { "words": "The tall Helper box and the tall chat-limit box: Install, Again and Set up are behind one more press", "where": "[data-agents-setup-more-press]" }
+      ]
     }
   ]
 }
