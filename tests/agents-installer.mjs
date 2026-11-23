@@ -1,8 +1,12 @@
 /**
  * Agents panel, the installer (helper/install/*).
  *
- * - The one line the dock shows runs install.ps1 at one named commit, and
- *   holds the helper there (-Commit); without a commit, the branch tip.
+ * - The one line the dock shows runs install.ps1 as the Builder hands it out
+ *   for one named commit, and holds the helper there (-Commit); without a
+ *   commit, the script the Builder runs now. Never GitHub's raw address: the
+ *   repository is private (SETUPFIX; tests/setupfix-installer.mjs).
+ * - A Git that is not signed in to GitHub stops the install with one plain
+ *   line saying so, and what install writes for Update names the Builder.
  * - The scripts never ask for admin, an API key or a sign-in token, and never
  *   touch certificates, trust stores or security settings.
  * - Install's steps, in dry-run: the order, what each adds, and that nothing
@@ -46,10 +50,11 @@ const scripts = ["install.ps1", "uninstall.ps1", "tray.ps1"];
 const L = await import("../helper/install/line.ts");
 const sha = "0123456789abcdef0123456789abcdef01234567";
 check("the line runs install.ps1 at one commit, and holds the helper there",
-  L.installLine(sha).line === `& ([scriptblock]::Create((irm 'https://raw.githubusercontent.com/sparkygogo77-spec/polio/${sha}/helper/install/install.ps1'))) -Commit ${sha}` && L.installLine(sha).pinned, L.installLine(sha).line);
-check("without a commit it says it isn't pinned", !L.installLine(null).pinned && L.installLine(null).line.includes("/claude/template-ui-website-builder-11bfgl/helper/install/install.ps1"));
+  L.installLine(sha).line === `& ([scriptblock]::Create((irm 'https://polio-two.vercel.app/api/helper/install.ps1?commit=${sha}'))) -Commit ${sha}` && L.installLine(sha).pinned, L.installLine(sha).line);
+check("without a commit it says it isn't pinned", !L.installLine(null).pinned && L.installLine(null).line.includes("(irm 'https://polio-two.vercel.app/api/helper/install.ps1')") && !L.installLine(null).line.includes("-Commit"));
 check("a commit that isn't one is not put in the line", !L.installLine("main; calc").pinned && !L.installLine("main; calc").line.includes("calc"));
-check("the uninstall line is the same shape", L.uninstallLine(sha).endsWith(`/${sha}/helper/install/uninstall.ps1')))`));
+check("the uninstall line is the same shape", L.uninstallLine(sha) === `& ([scriptblock]::Create((irm 'https://polio-two.vercel.app/api/helper/uninstall.ps1')))`);
+check("no line reads from GitHub's raw address (the repository is private)", ![L.installLine(sha).line, L.installLine(null).line, L.uninstallLine(sha)].some((l) => /raw\.githubusercontent/.test(l)));
 check("the Builder's links are start and open only", JSON.stringify(Object.values(L.LINKS)) === '["polio-helper://start","polio-helper://open"]');
 
 // ---- what the scripts never do ------------------------------------------------
@@ -127,6 +132,20 @@ try {
   check("Node 22: it stops and says Node 24", tooOld.status !== 0 && /Node 24/.test(tooOld.stdout + tooOld.stderr), (tooOld.stdout + tooOld.stderr).split("\n").find((l) => /Node/.test(l)));
   check("Node 22: it stops before the first change", !/STEP folder/.test(tooOld.stdout) && !existsSync(root));
 
+  // Git not signed in to GitHub: a stand-in git that answers as GitHub does for a private repository.
+  const noSignIn = join(tmp, "git-nosignin.cmd");
+  writeFileSync(noSignIn, "@echo off\r\nif \"%1\"==\"--version\" (echo git version 2.99.0& exit /b 0)\r\necho remote: Repository not found. 1>&2\r\necho fatal: repository 'https://github.com/sparkygogo77-spec/polio.git/' not found 1>&2\r\nexit /b 128\r\n");
+  const root2 = join(tmp, "NoSignIn");
+  const locked = ps("install.ps1", [...common.map((a) => (a === root ? root2 : a)), "-Git", noSignIn, "-NoDeps", "-NoTask", "-NoStart"]);
+  const lockedSaid = (locked.stdout + locked.stderr).replace(/\s+/g, " ");
+  check("Git not signed in: it stops and says to sign in to GitHub in Git, then run this again", locked.status !== 0 && /not signed in to GitHub/.test(lockedSaid) && /Sign in to GitHub in Git \(run: git credential-manager github login\), then run this again\./.test(lockedSaid), lockedSaid.slice(-200));
+  check("Git not signed in: no raw git words, and nothing registered", !/fatal:|remote:|exit 128/.test(lockedSaid) && !existsSync(join(root2, "installed.json")) && !regHas(classes));
+  const brokenGit = join(tmp, "git-broken.cmd");
+  writeFileSync(brokenGit, "@echo off\r\nif \"%1\"==\"--version\" (echo git version 2.99.0& exit /b 0)\r\necho fatal: unable to access the remote: Could not resolve host 1>&2\r\nexit /b 128\r\n");
+  const offline = ps("install.ps1", [...common.map((a) => (a === root ? join(tmp, "Offline") : a)), "-Git", brokenGit, "-NoDeps", "-NoTask", "-NoStart"]);
+  const offlineSaid = (offline.stdout + offline.stderr).replace(/\s+/g, " ");
+  check("another git failure keeps git's own last line, and is not called a sign-in", offline.status !== 0 && /Git couldn't fetch the helper \(exit 128\): fatal: unable to access the remote/.test(offlineSaid) && !/not signed in/.test(offlineSaid), offlineSaid.slice(-200));
+
   // a tiny origin for the real (sandboxed) run
   const origin = join(tmp, "origin");
   mkdirSync(join(origin, "helper", "install"), { recursive: true });
@@ -141,6 +160,11 @@ try {
   const launcher = join(root, "launch.vbs");
   check("sandboxed install: the clone, helper.json, launch.vbs and installed.json are there",
     ["polio/helper/install/tray.ps1", "helper.json", "launch.vbs", "installed.json"].every((p) => existsSync(join(root, p))));
+  const wrote = JSON.parse(readFileSync(join(root, "installed.json"), "utf8"));
+  const updater = existsSync(join(root, "update.ps1")) ? readFileSync(join(root, "update.ps1"), "utf8") : "";
+  check("what install writes for Update names the Builder, never GitHub's raw address",
+    wrote.scriptUrl === "https://polio-two.vercel.app/api/helper/install.ps1" && wrote.versionUrl === "https://polio-two.vercel.app/api/version" && !("rawUrl" in wrote)
+    && /scriptUrl/.test(updater) && !/raw\.githubusercontent/.test(updater + JSON.stringify(wrote)), JSON.stringify({ scriptUrl: wrote.scriptUrl, update: updater.length }));
   const cmd = regValue(`${classes}\\polio-helper\\shell\\open\\command`);
   check("the link runs only the launcher, with the link as its one argument", /^"[^"]*\\wscript\.exe" "[^"]*\\launch\.vbs" "%1"$/i.test(cmd), cmd);
   check("the link is marked as a URL protocol", spawnSync("powershell.exe", ["-NoProfile", "-Command", `(Get-ItemProperty -Path '${classes}\\polio-helper').PSObject.Properties.Name -contains 'URL Protocol'`], { encoding: "utf8", windowsHide: true }).stdout.trim() === "True");

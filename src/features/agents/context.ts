@@ -28,23 +28,22 @@ export const START_LINK = "polio-helper://start";
 
 /*
  * The install line "Set up the helper" shows, held at ONE commit: the one
- * this Builder was built from (`/api/version`). A copy of
+ * this Builder was built from (`/api/version`), read from the Builder itself
+ * (/api/helper/install.ps1; the repository is private). A copy of
  * `helper/install/line.ts` (the helper isn't part of the Next build);
  * tests/helper-install-fixes.mjs checks the two agree.
  */
-const INSTALL_BRANCH = "claude/template-ui-website-builder-11bfgl";
-const INSTALL_RAW = "https://raw.githubusercontent.com/sparkygogo77-spec/polio";
+const INSTALL_FROM = "https://polio-two.vercel.app";
 const COMMIT_ID = /^[0-9a-f]{7,40}$/;
 const runLine = (url: string, args: string) => `& ([scriptblock]::Create((irm '${url}')))${args}`;
 export function installLine(commit: string | null | undefined): { line: string; pinned: boolean } {
   const c = typeof commit === "string" && COMMIT_ID.test(commit) ? commit : null;
   return c
-    ? { line: runLine(`${INSTALL_RAW}/${c}/helper/install/install.ps1`, ` -Commit ${c}`), pinned: true }
-    : { line: runLine(`${INSTALL_RAW}/${INSTALL_BRANCH}/helper/install/install.ps1`, ""), pinned: false };
+    ? { line: runLine(`${INSTALL_FROM}/api/helper/install.ps1?commit=${c}`, ` -Commit ${c}`), pinned: true }
+    : { line: runLine(`${INSTALL_FROM}/api/helper/install.ps1`, ""), pinned: false };
 }
-export function uninstallLine(commit: string | null | undefined): string {
-  const c = typeof commit === "string" && COMMIT_ID.test(commit) ? commit : INSTALL_BRANCH;
-  return runLine(`${INSTALL_RAW}/${c}/helper/install/uninstall.ps1`, "");
+export function uninstallLine(_commit?: string | null): string {
+  return runLine(`${INSTALL_FROM}/api/helper/uninstall.ps1`, "");
 }
 
 /** Right-click a part, Ask agents, then one of these (J, Q9). Same order as the contract. */

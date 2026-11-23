@@ -10,6 +10,7 @@
  * above. It is cut into short pieces that are depth-sorted with the orbs, so
  * rings pass in front of and behind each other.
  */
+import { kindFields, readWays, type Way } from "./kinds/kinds.ts";
 
 export type ChatState = "need" | "work" | "done" | "park";
 
@@ -74,7 +75,8 @@ export interface LaneChat {
  * the first product, it should represent what it is now working on but should display to the right of it previous
  * icons"): one thing a chat made or makes, as `agents/product.mjs` writes it on the row.
  */
-export interface Product { code: string; emoji: string; title: string; at: string }
+/** 🏷️ KINDS: a product may say its kind, the file it is, and every way to run or install it (kinds/kinds.ts). */
+export interface Product { code: string; emoji: string; title: string; at: string; kind?: string; path?: string; ways?: Way[] }
 export function readProducts(raw: unknown): Product[] {
   if (!Array.isArray(raw)) return [];
   const out: Product[] = [];
@@ -82,7 +84,7 @@ export function readProducts(raw: unknown): Product[] {
     if (!p || typeof p !== "object") continue;
     const code = typeof p.code === "string" ? p.code.trim() : "", title = typeof p.title === "string" ? p.title.trim() : "";
     if (!code && !title) continue;
-    out.push({ code, emoji: typeof p.emoji === "string" ? p.emoji.trim() : "", title, at: typeof p.at === "string" ? p.at : "" });
+    out.push({ code, emoji: typeof p.emoji === "string" ? p.emoji.trim() : "", title, at: typeof p.at === "string" ? p.at : "", ...kindFields(p) });
   }
   return out;
 }
@@ -100,7 +102,7 @@ export const productsBefore = (x: LaneChat): Product[] => (x.products && x.produ
  * 📥 DOWNLOAD (J, 21 Nov): one finished file a chat wrote on its row, `{ path, label, kind, size, version }`, path from the
  * Pleo root inside `handovers/open/`. The Helper's `filesOf` (helper/server/lanes.ts) checks the same shape and serves it.
  */
-export interface FinishedFile { path: string; label: string; kind: string; size: number | null; version: number | null }
+export interface FinishedFile { path: string; label: string; kind: string; size: number | null; version: number | null; ways?: Way[] }
 export function readFiles(raw: unknown): FinishedFile[] {
   if (!Array.isArray(raw)) return [];
   const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
@@ -108,7 +110,7 @@ export function readFiles(raw: unknown): FinishedFile[] {
     const path = x && typeof x.path === "string" ? x.path.trim() : "";
     if (!path.startsWith("handovers/open/") || /[\\:\0]/.test(path) || path.split("/").some((p) => !p || p === "." || p === ".." || p.startsWith("."))) return [];
     const name = path.slice(path.lastIndexOf("/") + 1);
-    return [{ path, label: typeof x.label === "string" && x.label.trim() ? x.label.trim() : name, kind: typeof x.kind === "string" && x.kind ? x.kind : "file", size: num(x.size), version: num(x.version) }];
+    return [{ path, label: typeof x.label === "string" && x.label.trim() ? x.label.trim() : name, kind: typeof x.kind === "string" && x.kind ? x.kind : "file", size: num(x.size), version: num(x.version), ...(readWays(x.ways).length ? { ways: readWays(x.ways) } : {}) }];
   });
 }
 export interface HistoryStep { at: string; text: string }
@@ -354,6 +356,18 @@ export function ringState(c: LaneCoordinator): ChatState {
   if (c.chats.length && c.chats.every((x) => x.state === "done")) return "done";
   return c.chats.some((x) => x.state === "work") ? "work" : "park";
 }
+/**
+ * 🔎 AGENTCHECK (J, 22 Nov, by picture: "i should only see associated coordinator orbs when im on the specfic
+ * coordinator"): the rings' feed with one live coordinator left in it, the one whose panel is open (`open`, its id;
+ * the first live one when none is named). The retired ones by the sun stay. One live coordinator: the feed as it is.
+ */
+export function onlyCoordinator(feed: LanesFeed, open: string): LanesFeed {
+  const live = feed.coordinators.filter((c) => !c.retired);
+  if (live.length < 2) return feed;
+  const keep = live.find((c) => c.id === open) ?? live[0]!;
+  return { ...feed, coordinators: feed.coordinators.filter((c) => c.retired || c === keep) };
+}
+
 export const doneOf = (c: LaneCoordinator) => c.chats.filter((x) => x.state === "done").length;
 export const doneShare = (c: LaneCoordinator) => (c.chats.length ? doneOf(c) / c.chats.length : 0);
 

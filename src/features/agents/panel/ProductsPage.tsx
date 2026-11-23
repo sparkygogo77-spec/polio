@@ -14,6 +14,7 @@ import { useLive } from "../feed";
 import { pictureKind, pictureUrl, type LaneChat, type LanesFeed } from "../lanes";
 import type { Colours } from "../manager";
 import { scrub } from "../privacy";
+import { KindsShelf } from "../kinds";
 import { dayOf, productsOf, type ProductLine, type ProductPicture } from "./voidFeed";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
@@ -109,6 +110,7 @@ export function ProductsPage({ coord, feed, colour, priv, base: given, onBack, c
         <span style={{ fontSize: 11.5, color: SOFT }}>{done.length} finished{archived.length ? ` · ${archived.length} archived` : ""}</span>
       </header>
       <div style={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", scrollbarWidth: "thin", scrollbarColor: `${colour.outer} transparent` }}>
+        <KindsShelf feed={feed} coord={coord} accent={colour.inner} />
         {done.length
           ? <ol data-products-list={done.length} style={{ margin: 0, padding: 0, listStyle: "none" }}>{done.map((l) => <Line key={l.chat.id} line={l} base={base} colour={colour} priv={priv} onOpen={(at) => setBig({ line: l, at })} />)}</ol>
           : <p data-products-empty="" style={{ margin: 0, padding: "12px", fontSize: 12, color: DIM }}>Nothing finished under {who} yet.</p>}

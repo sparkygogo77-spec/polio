@@ -465,6 +465,18 @@
       "removed": []
     },
     {
+      "merge": 148,
+      "commit": "lane",
+      "at": "2026-11-22T13:50:00-08:00",
+      "added": [
+        { "words": "What it made sorts finished work by kind, each with a drawn icon and a count; press a kind to see only it", "where": "[data-kinds-shelf]" },
+        { "words": "Anything that runs or installs lists every way to do it, each exact line whole", "where": "[data-kind-ways]" },
+        { "words": "The Helper's installer is marked a script, with all four ways to run or install it", "where": "[data-agents-installer-kind]" },
+        { "words": "Download cards show the file's kind", "where": "[data-file-kind]" }
+      ],
+      "removed": []
+    },
+    {
       "merge": 149,
       "commit": "lane",
       "at": "2026-11-22T21:38:42Z",
@@ -481,6 +493,16 @@
       "at": "2026-11-22T14:05:00-08:00",
       "added": [
         { "words": "Install the Helper shows wherever the Builder says the Helper is not connected, not only inside the setup steps", "where": "[data-install-helper]" }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 152,
+      "commit": "lane",
+      "at": "2026-11-22T14:20:00-08:00",
+      "added": [
+        { "words": "The Helper installer works again: it failed with 404 Not Found because it read its script from GitHub, which is private. It reads it from the Builder now, and so do the paste-in line and Update Polio Helper", "where": "[data-agents-installer]" },
+        { "words": "If setup fails it says which address did not answer, and if Git is not signed in to GitHub it says so and what to do", "where": "[data-agents-installer]" }
       ],
       "removed": []
     },
@@ -502,10 +524,13 @@
       "at": "2026-11-22T14:00:00-08:00",
       "added": [
         { "words": "🔎 Before any chats have been read, the chat slider says only its limit: \"up to 5 chats at once\"", "where": "[data-chat-room-words]" },
-        { "words": "Set up the helper says what the installer needs on the PC first: Node 24 or newer, and Git", "where": "[data-agents-setup-steps]" }
+        { "words": "Set up the helper says what the installer needs on the PC first: Node 24 or newer, and Git", "where": "[data-agents-setup-steps]" },
+        { "words": "The rings show only the coordinator whose panel is open; \"All 2\" by Tune shows every coordinator's again", "where": "[data-orrery-all]" },
+        { "words": "With Chrome blocking, the slider says so instead of \"Start the Polio Helper\", and the block is named one way", "where": "[data-chat-room-why]" }
       ],
       "removed": [
-        { "words": "\"0 of 5 working\" on the chat slider when the Builder could not know how many chats work" }
+        { "words": "\"0 of 5 working\" on the chat slider when the Builder could not know how many chats work" },
+        { "words": "The other coordinators' rings beside an open coordinator panel (the button brings them back)" }
       ]
     },
     {
@@ -522,7 +547,7 @@
       "removed": []
     },
     {
-      "merge": 153,
+      "merge": 154,
       "commit": "lane",
       "at": "2026-11-22T15:10:00-08:00",
       "added": [
