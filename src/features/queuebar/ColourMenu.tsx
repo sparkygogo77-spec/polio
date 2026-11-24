@@ -13,7 +13,7 @@ import { createPortal } from "react-dom";
 import { Check, X } from "lucide-react";
 import { play } from "@/core/audio/engine";
 import { HELPER_ORIGIN } from "@/features/agents/context";
-import { useLive } from "@/features/agents/feed";
+import { colourHere } from "@/features/agents/coordpanel/picks";
 import { coordLabel, type Column } from "@/features/agents/manager";
 import { post } from "@/features/agents/panel/MessageVoid";
 import { SWATCHES } from "./stage";
@@ -21,15 +21,8 @@ import { SWATCHES } from "./stage";
 /** A swatch dark enough that a black check or ring would vanish on it. */
 const isDark = (hex: string) => Math.max(...[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))) < 110;
 
-/** This page's feed with one coordinator's colour set, so the column, ring and button change before the next read. */
-export function colourHere(id: string, value: string) {
-  useLive.setState((s) => {
-    const f = s.lanes.feed;
-    if (!f) return {};
-    const coordinators = f.coordinators.map((c) => ({ ...c, chats: c.chats.map((x) => (x.id === id ? { ...x, colour: value } : x)) }));
-    return { lanes: { ...s.lanes, feed: { ...f, coordinators } } };
-  });
-}
+/* 🎨 A pick is shown at once and kept over every later read (coordpanel/picks.ts): it used to snap back. */
+export { colourHere };
 
 export function ColourMenu({ cols, at, onClose }: { cols: Column[]; at: { x: number; y: number }; onClose: () => void }) {
   const ref = React.useRef<HTMLDivElement>(null);
