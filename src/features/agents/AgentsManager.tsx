@@ -35,7 +35,7 @@ import { createPortal } from "react-dom";
 import { AppWindow, Archive, ChevronDown, ChevronUp, ChevronsDownUp, ChevronsUpDown, Circle, CornerDownLeft, Crosshair, EyeOff, Globe, Hexagon, Images, MessageSquarePlus, Package, PanelLeft, Pencil, PictureInPicture2, Plus, Reply, SquareTerminal, StickyNote, Type, Undo2, X } from "lucide-react";
 import { cn } from "@/core/lib/cn";
 import { moltenClass, moltenKeyClass, moltenSeed, type MoltenKind } from "@/core/ui/molten";
-import { openMarkup, useMarkup } from "@/features/markup/store";
+import { openMarkup, useMarkup, useNoteAsk } from "@/features/markup/store";
 import { HELPER_ORIGIN } from "./context";
 import { toggleFloat, useFloat } from "./FloatPanel";
 import { ANSWER_URL, ASK_URL, PageFrame } from "./Decisions";
@@ -977,6 +977,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   /* 🪐 SKY round 2 (J, 18 Nov, 7:00 pm): every chat always shows; the terminal is one line at the panel's foot that opens
      upward over the chats, its darkness spreading over the green, and shuts the same way (the line again, or Esc). */
   const [termOpen, setTermOpen] = React.useState(false);
+  /* 🪟 BEZEL part 2: a mark's note is typed in this box, so asking for one opens it (the line itself never moves). */
+  React.useEffect(() => useNoteAsk.subscribe((n, was) => { if (n.id !== null && n.at !== was.at) setTermOpen(true); }), []);
   const [newCoord, setNewCoord] = React.useState(false);
   /* Item 9: the board-place stage grown over nearly the whole nebula. */
   const [stageWide, setStageWide] = React.useState(false);
