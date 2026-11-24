@@ -21,6 +21,7 @@
  * new options.
  */
 import * as React from "react";
+import { helperFetch } from "@/features/agents/connect/relay";
 import { Info } from "lucide-react";
 import { HELPER_ORIGIN } from "./context";
 import { setDockTab, useAgents } from "./store";
@@ -48,7 +49,7 @@ async function send(url: string, body: Record<string, string>, atKey: "answeredA
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), SEND_WAIT_MS);
   try {
-    const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: stop.signal });
+    const r = await helperFetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: stop.signal });
     const j = (await r.json().catch(() => null)) as ({ ok?: boolean; error?: string } & Record<string, unknown>) | null;
     if (r.ok && j?.ok) return { ok: true, at: typeof j[atKey] === "string" ? (j[atKey] as string) : new Date().toISOString() };
     return { ok: false, says: `Not sent: ${j?.error ?? `the helper answered ${r.status}`}.` };

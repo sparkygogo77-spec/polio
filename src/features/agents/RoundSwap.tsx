@@ -24,6 +24,7 @@
  * behind "Your drawing".
  */
 import * as React from "react";
+import { helperFetch } from "@/features/agents/connect/relay";
 import { createPortal } from "react-dom";
 import { HELPER_ORIGIN } from "./context";
 import { ASK_URL } from "./Decisions";
@@ -69,7 +70,7 @@ async function send(url: string, body: Record<string, unknown>): Promise<string>
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), 4000);
   try {
-    const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: stop.signal });
+    const r = await helperFetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: stop.signal });
     const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
     return r.ok && j?.ok ? "" : `Not sent: ${j?.error ?? `the helper answered ${r.status}`}.`;
   } catch {

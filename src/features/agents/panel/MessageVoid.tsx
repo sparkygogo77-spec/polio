@@ -9,6 +9,7 @@
  * `void-match`); `question` turns Send into Answer while one is open.
  */
 import * as React from "react";
+import { helperFetch } from "@/features/agents/connect/relay";
 import { moltenClass, moltenKeyClass, moltenSeed } from "@/core/ui/molten";
 import { HELPER_ORIGIN } from "../context";
 import { ANSWER_URL } from "../Decisions";
@@ -45,10 +46,10 @@ export async function post(url: string, body: Record<string, unknown>, newer = f
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), wait);
   try {
-    const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: stop.signal });
+    const r = await helperFetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: stop.signal });
     const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string; at?: string } | null;
     if (r.ok && j?.ok) return { ok: true, ...(typeof j.at === "string" ? { at: j.at } : {}) };
-    if (r.status === 401) return { ok: false, status: 401, says: "Not sent: this browser is not paired with your PC." };
+    if (r.status === 401) return { ok: false, status: 401, says: "Not sent. Pair the Helper first." };
     return { ok: false, status: r.status, says: r.status === 403 && newer ? "Not saved on your PC: the Helper there is older than this Builder." : `Not sent: ${j?.error ?? `the helper answered ${r.status}`}.` };
   } catch {
     if (window.location.origin !== LIVE_BUILDER) return { ok: false, says: "Not sent: the helper takes presses from the live Builder only, while it runs." };

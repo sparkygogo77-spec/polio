@@ -12,6 +12,8 @@
  * he makes (an emoji on a ring or a tile in a colour), kept and offered again.
  */
 import * as React from "react";
+import { helperFetch } from "@/features/agents/connect/relay";
+import { PairFirst } from "@/features/agents/connect/PairFirst";
 import { HELPER_ORIGIN } from "../context";
 import { keyHeader } from "@/features/studio/loop/agent";
 import {
@@ -47,7 +49,7 @@ async function sendName(ask: NamingAsk, o: NameOption): Promise<string | null> {
   try {
     const stop = new AbortController();
     const t = setTimeout(() => stop.abort(), 4000);
-    const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: stop.signal, cache: "no-store" });
+    const r = await helperFetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: stop.signal, cache: "no-store" });
     clearTimeout(t);
     const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
     return r.ok && j?.ok ? null : `Not renamed: ${j?.error ?? `the Helper answered ${r.status}`}.`;
@@ -254,6 +256,7 @@ export function NamingCard({ ask, now }: { ask: NamingAsk; now: number }) {
         <button type="submit" data-naming-use="" style={btn("green")}>Use</button>
       </form>
       {busy || says ? <span data-naming-says="" role="status" style={{ color: says ? "#ffc9c9" : DIM, fontSize: 11.5 }}>{busy ? "Finding names…" : says}</span> : null}
+      <PairFirst where="naming" />
     </section>
   );
 }

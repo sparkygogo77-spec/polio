@@ -13,6 +13,8 @@
  *   · above 5, one small line says the app runs 5 at once and the rest wait as cards; always one small line on cost.
  */
 import * as React from "react";
+import { helperFetch } from "@/features/agents/connect/relay";
+import { PairFirst } from "@/features/agents/connect/PairFirst";
 import { Users } from "lucide-react";
 import { HELPER_ORIGIN } from "../context";
 import { useLive } from "../feed";
@@ -30,7 +32,7 @@ const keep = (n: number) => { try { localStorage.setItem(KEEP_KEY, String(n)); }
 
 async function call(init?: RequestInit): Promise<{ status: number; chatSlots: number | null } | null> {
   try {
-    const r = await fetch(`${HELPER_ORIGIN}/limits`, { cache: "no-store", ...init });
+    const r = await helperFetch(`${HELPER_ORIGIN}/limits`, { cache: "no-store", ...init });
     const b = (await r.json().catch(() => null)) as { ok?: boolean; chatSlots?: unknown } | null;
     return { status: r.status, chatSlots: r.ok && typeof b?.chatSlots === "number" ? b.chatSlots : null };
   } catch { return null; }
@@ -84,7 +86,9 @@ export function ChatRoom() {
      cost) open under the counter on a hover or a press; they stay in the page either way. */
   const [over, setOver] = React.useState(false);
   const [pinned, setPinned] = React.useState(false);
-  const open = over || pinned;
+  /* 🔐 PAIRLOCK: a refused move keeps the words open, with the pair line in them. */
+  const refused = useConnect((c) => c.refused);
+  const open = over || pinned || refused;
   return (
     <section data-chat-room="" data-chat-slots={slots} data-chat-working={working ?? ""} data-chat-room-can={can} data-chat-room-open={open ? "1" : "0"} aria-label="Chats at once"
       onMouseEnter={() => setOver(true)} onMouseLeave={() => setOver(false)}
@@ -107,6 +111,7 @@ export function ChatRoom() {
         <span data-chat-room-working="" className="opacity-80 tabular-nums">{workingWords(working, slots)}{saving ? " · saving…" : ""}</span>
         {why ? <span data-chat-room-why="" className="opacity-90">{why}</span> : null}
         {slots > APP_RUNS ? <span data-chat-room-app="" className="text-[10.5px] opacity-70">{APP_WORDS}</span> : null}
+        <PairFirst where="chat-room" />
         <span data-chat-room-cost="" className="text-[10.5px] opacity-60">{COST_WORDS}</span>
       </div>
     </section>

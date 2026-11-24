@@ -31,6 +31,7 @@
  * The rules, with sizes: Pleo/handovers/open/columns-rules.md.
  */
 import * as React from "react";
+import { helperFetch } from "@/features/agents/connect/relay";
 import { createPortal } from "react-dom";
 import { AppWindow, Archive, ChevronDown, ChevronUp, ChevronsDownUp, ChevronsUpDown, Circle, CornerDownLeft, Crosshair, EyeOff, Globe, Hexagon, Images, MessageSquarePlus, Package, PanelLeft, Pencil, PictureInPicture2, Plus, Reply, SquareTerminal, StickyNote, Type, Undo2, X } from "lucide-react";
 import { cn } from "@/core/lib/cn";
@@ -90,7 +91,7 @@ async function post(url: string, body: Record<string, unknown>, newer = false): 
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), 4000);
   try {
-    const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: stop.signal });
+    const r = await helperFetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: stop.signal });
     const j = (await r.json().catch(() => null)) as ({ ok?: boolean; error?: string } & Record<string, unknown>) | null;
     if (r.ok && j?.ok) return { ok: true, j };
     return { ok: false, says: r.status === 403 && newer ? "Not saved on your PC: the Helper there is older than this Builder. It takes this press once it is updated." : `Not sent: ${j?.error ?? `the helper answered ${r.status}`}.` };

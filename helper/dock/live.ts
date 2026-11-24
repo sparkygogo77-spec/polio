@@ -16,7 +16,8 @@
  */
 import { problems, type Control, type Message, type PcNow, type PcStop, type PcStopIdle, type PcStopped, type Plan, type Request } from "../contract.ts";
 
-const KEY = "polio-helper-token";
+/** Where this browser keeps its pairing token (the relay, relay.ts, reads it too). */
+export const KEY = "polio-helper-token";
 
 /** A site call the helper relays from a lane (helper/mcp/site.ts → bridge.ts). */
 export type SiteCall = { kind: "site"; lane: string; request: Record<string, unknown> & { id: string } };

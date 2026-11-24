@@ -100,6 +100,10 @@ const SITE_OPS = ["read", "outline", "picked", "at", "select", "shot", "apply"];
 /** How long a site call waits for the Builder before it says so. */
 export const SITE_WAIT_MS = 60_000;
 const DOCK_PAGE = fileURLToPath(new URL("../dock/index.html", import.meta.url));
+/** 🔐 PAIRLOCK: the small page the Builder frames to send its writes with this browser's token (dock/relay.ts). */
+const RELAY_PAGE = fileURLToPath(new URL("../dock/relay.html", import.meta.url));
+/** 🔐 PAIRLOCK: the Builder's writes. They need the pairing token, so they come through the relay frame, never the Builder page. */
+const WRITES = ["/lanes/answer", "/lanes/ask", "/lanes/archive", "/lanes/press", "/lanes/name", "/limits"];
 /** One plain file name inside helper/dock: no folders, no dot-dot. */
 const DOCK_FILE = /^\/dock\/[a-z0-9-]+\.(ts|css|js|mjs|svg)$/;
 /** The pure parts of helper/pc the dock's "Everything Claude is doing" imports (never read.ts, stop.ts or watch.ts). */
@@ -210,7 +214,7 @@ export async function startHelperServer(opts: {
       return void createReadStream(at.path).on("error", () => res.destroy()).pipe(res);
     }
 
-    // The Builder page may only ask whether a helper is here, read the lanes, and answer a question or ask for new options on it.
+    // The Builder page may only ask whether a helper is here and read the lanes; its writes need the token, so they come through the relay frame (🔐 PAIRLOCK).
     if (who === "builder") {
       const cors = { "access-control-allow-origin": builder, vary: "Origin" };
       if ((path === "/health" || path === "/lanes" || path === "/lanes/pc" || path === "/lanes/marks" || path === "/lanes/watch") && method === "OPTIONS") {
@@ -221,27 +225,16 @@ export async function startHelperServer(opts: {
       if (path === "/limits") {
         if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); }
         if (!opts.lanes) return send(res, 404, { ok: false, error: "this helper has no Pleo folder" }, cors);
-        let lb: unknown = null;
-        if (method === "POST") { try { lb = await body(req); } catch (e) { return send(res, 400, { ok: false, error: String((e as Error).message) }, cors); } }
-        const r = method === "POST" ? setChatSlots(limitsFileFor(opts.lanes.file), lb) : method === "GET" ? readLimits(limitsFileFor(opts.lanes.file)) : { ok: false as const, status: 405, error: "GET or POST" };
+        if (method === "POST") return send(res, 401, { ok: false, error: "pair first" }, cors);
+        const r = method === "GET" ? readLimits(limitsFileFor(opts.lanes.file)) : { ok: false as const, status: 405, error: "GET or POST" };
         return send(res, r.ok ? 200 : r.status, r, cors);
       }
-      const WRITES = ["/lanes/answer", "/lanes/ask", "/lanes/archive", "/lanes/press", "/lanes/name"];
       if (WRITES.includes(path) && method === "OPTIONS") {
         res.writeHead(204, { ...cors, "access-control-allow-methods": "POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" });
         return res.end();
       }
-      if (WRITES.includes(path) && method === "POST") {
-        if (!opts.lanes) return send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
-        let b: unknown;
-        try { b = await body(req, path === "/lanes/press" ? MARKUP_MAX_BODY : MAX_BODY); } catch (e) { return send(res, 400, { ok: false, error: String((e as Error).message) }, cors); }
-        const r = path === "/lanes/ask" ? askLanes(opts.lanes.file, b)
-          : path === "/lanes/archive" ? archiveLanes(opts.lanes.file, b)
-          : path === "/lanes/name" ? nameLanes(opts.lanes.file, b)
-          : path === "/lanes/press" ? pressLanes(join(dirname(opts.lanes.file), "console-presses.json"), b)
-          : answerLanes(opts.lanes.file, b);
-        return send(res, r.ok ? 200 : r.status, r, cors);
-      }
+      // 🔐 PAIRLOCK (J, 23 Nov): a write straight from the Builder page has no token; it goes through the relay frame.
+      if (WRITES.includes(path) && method === "POST") return send(res, 401, { ok: false, error: "pair first" }, cors);
       if (path === "/health" && method === "GET") return send(res, 200, { helper: true, paired: opts.pairing.paired, version: opts.installed?.version ?? null, commit: opts.installed?.commit ?? null }, cors);
       if (path === "/lanes" && method === "GET") return send(res, 200, opts.lanes ? readLanes(opts.lanes) : { feed: null, beats: [], now: Date.now() }, cors);
       /* 🌱 GROW: the coordinator's grouping of J's Mark up sends, read-only. */
@@ -271,8 +264,8 @@ export async function startHelperServer(opts: {
       res.writeHead(204, { "cache-control": "max-age=86400" });
       return res.end();
     }
-    if (method === "GET" && (path === "/dock/" || DOCK_FILE.test(path) || PC_FILE.test(path) || path === "/contract.ts" || path === "/fake.ts")) {
-      const file = path === "/dock/" ? DOCK_PAGE : fileURLToPath(new URL(`..${path}`, import.meta.url));
+    if (method === "GET" && (path === "/dock/" || path === "/dock/relay" || DOCK_FILE.test(path) || PC_FILE.test(path) || path === "/contract.ts" || path === "/fake.ts")) {
+      const file = path === "/dock/" ? DOCK_PAGE : path === "/dock/relay" ? RELAY_PAGE : fileURLToPath(new URL(`..${path}`, import.meta.url));
       const kind = extname(file);
       const page = path === "/dock/" && !existsSync(DOCK_PAGE);
       if (!page && !existsSync(file)) return refuse(res, 404, "no such file");
@@ -321,6 +314,19 @@ export async function startHelperServer(opts: {
     }
     if (!opts.pairing.check(bearer(req))) return refuse(res, 401, "pair first: the token is missing or wrong");
 
+    // 🔐 PAIRLOCK: the Builder's writes, from the relay frame with the token.
+    if (method === "POST" && WRITES.includes(path)) {
+      if (!opts.lanes) return refuse(res, 404, "this helper has no lanes.json");
+      let b: unknown;
+      try { b = await body(req, path === "/lanes/press" ? MARKUP_MAX_BODY : MAX_BODY); } catch (e) { return refuse(res, 400, String((e as Error).message)); }
+      const r = path === "/limits" ? setChatSlots(limitsFileFor(opts.lanes.file), b)
+        : path === "/lanes/ask" ? askLanes(opts.lanes.file, b)
+        : path === "/lanes/archive" ? archiveLanes(opts.lanes.file, b)
+        : path === "/lanes/name" ? nameLanes(opts.lanes.file, b)
+        : path === "/lanes/press" ? pressLanes(join(dirname(opts.lanes.file), "console-presses.json"), b)
+        : answerLanes(opts.lanes.file, b);
+      return send(res, r.ok ? 200 : r.status, r);
+    }
     if (method === "POST" && path === "/unpair") { opts.pairing.unpair(); for (const s of streams) s.end(); return send(res, 200, { ok: true }); }
     if (method === "GET" && path === "/stream") {
       res.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-store", "x-content-type-options": "nosniff" });

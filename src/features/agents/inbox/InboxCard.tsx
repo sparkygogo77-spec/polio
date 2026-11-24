@@ -15,6 +15,7 @@
  * new options goes to `POST /lanes/ask`.
  */
 import * as React from "react";
+import { helperFetch } from "@/features/agents/connect/relay";
 import { ANSWER_URL, ASK_URL } from "../Decisions";
 import { STATE_COLOUR, ageOf, carriedWords, whenOf, type Decision } from "../lanes";
 import { partsOf, useCardDesign, type CardPart } from "./design";
@@ -29,7 +30,7 @@ async function send(url: string, body: Record<string, string>): Promise<Reply> {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), 4000);
   try {
-    const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: stop.signal });
+    const r = await helperFetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: stop.signal });
     const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
     return r.ok && j?.ok ? { ok: true } : { ok: false, says: `Not sent: ${j?.error ?? `the Helper answered ${r.status}`}.` };
   } catch {

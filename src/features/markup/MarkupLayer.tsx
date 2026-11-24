@@ -24,6 +24,7 @@
  * page ("Change 'X' to 'Y'"). The overlap with the Builder's own tools: handovers/open/markup-clip-overlap.md.
  */
 import * as React from "react";
+import { helperFetch } from "@/features/agents/connect/relay";
 import { createPortal } from "react-dom";
 import { HELPER_ORIGIN } from "@/features/agents/context";
 import { shootBoard, type Crop } from "@/features/agents/shot";
@@ -154,7 +155,7 @@ async function post(body: Record<string, unknown>): Promise<string> {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), 20_000);
   try {
-    const r = await fetch(`${HELPER_ORIGIN}/lanes/press`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: stop.signal });
+    const r = await helperFetch(`${HELPER_ORIGIN}/lanes/press`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: stop.signal });
     const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string; at?: string } | null;
     /* 🌱 GROW: the press's own time, so its edits' ghosts can find their group in marks-status.json. */
     if (r.ok && j?.ok) { lastAt = typeof j.at === "string" ? j.at : undefined; return ""; }

@@ -5,6 +5,7 @@
  * `markup-model` through the Helper, like Mark up's. Nothing blocks a send; the nudges only ask.
  */
 import * as React from "react";
+import { helperFetch } from "@/features/agents/connect/relay";
 import { Send, X } from "lucide-react";
 import { Button } from "@/core/ui/button";
 import { HELPER_ORIGIN } from "@/features/agents/context";
@@ -17,7 +18,7 @@ async function post(body: unknown): Promise<string> {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), 30_000);
   try {
-    const r = await fetch(`${HELPER_ORIGIN}/lanes/press`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: stop.signal });
+    const r = await helperFetch(`${HELPER_ORIGIN}/lanes/press`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: stop.signal });
     const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
     if (r.ok && j?.ok) return "";
     return r.status === 403 ? "Not saved: the Helper on your PC is older than this Builder. It takes model mark-ups once it is updated." : `Not saved: ${j?.error ?? `the Helper answered ${r.status}`}.`;
