@@ -60,6 +60,7 @@ param(
   [string]$Git = '',
   [string]$Claude = '',
   [string]$AppData = $env:APPDATA,
+  [string]$LocalAppData = $env:LOCALAPPDATA,
   [string]$UserHome = $env:USERPROFILE,
   [long]$TokensPerDay = 2000000,
   [int]$Port = 47821,
@@ -167,15 +168,19 @@ Say "$gitVersion at $Git"
 
 Step 'check-claude' 'Claude Code, signed in as you (your plan; no API key)'
 # The newest claude.exe the Claude desktop app keeps for itself:
-# <AppData>\Claude\claude-code\<version>\<hash>\claude.exe. The helper looks
-# again each time it starts (helper/agents/find-claude.ts), so an app update
-# that moves it doesn't stop the lanes.
-function DesktopClaude([string]$appData) {
-  if (-not $appData) { return '' }
-  $base = Join-Path $appData 'Claude\claude-code'
-  if (-not (Test-Path $base)) { return '' }
+# <AppData>\Claude\claude-code\<version>\<hash>\claude.exe or
+# <LocalAppData>\Claude-Data\<account>\claude-code\<version>\<hash>\claude.exe.
+# The helper looks again each time it starts (helper/agents/find-claude.ts), so
+# an app update that moves it doesn't stop the lanes.
+function DesktopClaude([string]$appData, [string]$localAppData) {
+  $bases = @()
+  if ($appData) { $bases += Join-Path $appData 'Claude\claude-code' }
+  if ($localAppData) {
+    $data = Join-Path $localAppData 'Claude-Data'
+    foreach ($a in @(Get-ChildItem -Path $data -Directory -ErrorAction SilentlyContinue)) { $bases += Join-Path $a.FullName 'claude-code' }
+  }
   $best = ''; $bestVersion = $null
-  foreach ($d in @(Get-ChildItem -Path $base -Directory -ErrorAction SilentlyContinue)) {
+  foreach ($d in @($bases | Where-Object { Test-Path $_ } | ForEach-Object { Get-ChildItem -Path $_ -Directory -ErrorAction SilentlyContinue })) {
     $ver = $null
     if (-not [version]::TryParse($d.Name, [ref]$ver)) { continue }
     $exe = @(Get-ChildItem -Path $d.FullName -Directory -ErrorAction SilentlyContinue |
@@ -186,6 +191,10 @@ function DesktopClaude([string]$appData) {
   return $best
 }
 $claudeFrom = 'given with -Claude'
+# An update keeps the helper.json from the last install: its claude while that file is still there.
+$hadConfig = $null
+if (Test-Path (Join-Path $Root 'helper.json')) { try { $hadConfig = Get-Content -Raw (Join-Path $Root 'helper.json') | ConvertFrom-Json } catch { } }
+if (-not $Claude -and $hadConfig -and $hadConfig.claude -and (Test-Path ([string]$hadConfig.claude))) { $Claude = [string]$hadConfig.claude; $claudeFrom = 'kept from the last install (helper.json)' }
 if (-not $Claude) {
   $local = if ($UserHome) { Join-Path $UserHome '.local\bin\claude.exe' } else { '' }
   if ($local -and (Test-Path $local)) { $Claude = $local; $claudeFrom = 'the Claude Code install in your user folder' }
@@ -193,7 +202,7 @@ if (-not $Claude) {
     $Claude = Find '' 'claude'
     if ($Claude) { $claudeFrom = 'claude on PATH' }
     else {
-      $Claude = DesktopClaude $AppData
+      $Claude = DesktopClaude $AppData $LocalAppData
       if ($Claude) { $claudeFrom = "the Claude desktop app's own copy, the newest version" }
     }
   }
@@ -275,11 +284,33 @@ elseif (-not $DryRun) {
 # ---- 4. settings ----------------------------------------------------------------
 Step 'config' 'helper.json: where Node, the code, Pleo and Claude Code are, the port and the daily token cap'
 if ($TokensPerDay -lt 10000) { throw "-TokensPerDay must be at least 10000 (it was $TokensPerDay)." }
-if (-not $Pleo) {
-  $downloads = Join-Path $UserHome 'Downloads\Pleo'
-  $Pleo = if (Test-Path $downloads) { $downloads } else { Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Pleo' }
+# Which Pleo folder: -Pleo; else the last install's (helper.json) if it holds
+# handovers\lanes.json; else the folder under Downloads (Downloads\Pleo,
+# Downloads\*\Pleo, Downloads\Pleo*) with the newest lanes.json; else the last
+# install's anyway; else Downloads\Pleo if it is there; else Documents\Pleo.
+# An old install that picked an empty folder is moved to the real one.
+function FindPleo([string]$userHome, [string]$documents, [string]$had) {
+  $isPleo = { param($p) $p -and (Test-Path (Join-Path $p 'handovers\lanes.json')) }
+  if (& $isPleo $had) { return @($had, 'kept from the last install (helper.json)') }
+  $downloads = if ($userHome) { Join-Path $userHome 'Downloads' } else { '' }
+  if ($downloads -and (Test-Path $downloads)) {
+    $tops = @(Get-ChildItem -Path $downloads -Directory -ErrorAction SilentlyContinue)
+    $cands = @($tops | Where-Object { $_.Name -like 'Pleo*' } | ForEach-Object { $_.FullName }) +
+      @($tops | ForEach-Object { Join-Path $_.FullName 'Pleo' })
+    $best = @($cands | Where-Object { & $isPleo $_ } |
+      Sort-Object { (Get-Item (Join-Path $_ 'handovers\lanes.json')).LastWriteTime } -Descending) | Select-Object -First 1
+    if ($best) { return @([string]$best, 'the Pleo folder in Downloads with the newest lanes.json') }
+  }
+  if ($had -and (Test-Path $had)) { return @($had, 'kept from the last install (helper.json)') }
+  if ($downloads -and (Test-Path (Join-Path $downloads 'Pleo'))) { return @((Join-Path $downloads 'Pleo'), 'Downloads\Pleo') }
+  return @((Join-Path $documents 'Pleo'), 'a new folder in Documents')
 }
-Say "Pleo (your lanes and handovers, never removed by uninstall): $Pleo"
+$pleoFrom = 'given with -Pleo'
+if (-not $Pleo) {
+  $hadPleo = if ($hadConfig -and $hadConfig.pleo) { [string]$hadConfig.pleo } else { '' }
+  $Pleo, $pleoFrom = FindPleo $UserHome ([Environment]::GetFolderPath('MyDocuments')) $hadPleo
+}
+Say "Pleo (your lanes and handovers, never removed by uninstall): $Pleo ($pleoFrom)"
 if (-not $DryRun) { foreach ($d in @((Join-Path $Pleo 'handovers'), (Join-Path $Pleo 'agents'))) { if (-not (Test-Path $d)) { New-Item -ItemType Directory -Force -Path $d | Out-Null } } }
 
 # Settings from the old install (%USERPROFILE%\PolioHelper): pairing, caps, the cap in helper.json.

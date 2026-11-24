@@ -42,7 +42,7 @@ import { ANSWER_URL, ASK_URL, PageFrame } from "./Decisions";
 import { HeadButtons, RightSpace } from "./inbox/HeadButtons";
 import { LanesBoard } from "./LanesBoard";
 import { paneShown, useRingView } from "./ringView";
-import { RoundGrid, SwapButton, pickPicture } from "./RoundSwap";
+import { RoundGrid, SafePicture, SwapButton, pickPicture } from "./RoundSwap";
 import { Workspace } from "@/features/studio/Workspace";
 import { managerShown, readLanes, setPrivate, useLive, usePrivate } from "./feed";
 import { badgeOf, scrub } from "./privacy";
@@ -684,7 +684,7 @@ function CubePage({ feed, chat, base, away, onBack, onSlide, onCheck, onChoose, 
           </div>
           <div data-manager-round-pictures="" className="flex min-w-0 flex-col gap-1.5">
             {r.options.map((o) => pictureKind(o.picture) === "image"
-              ? <figure key={o.key} className="m-0"><img src={pictureUrl(base, o.picture)} alt={o.label} loading="lazy" draggable={false} style={{ display: "block", width: "100%", aspectRatio: "3 / 2", objectFit: "contain", borderRadius: 4, background: "#000" }} /><figcaption style={{ fontSize: 10.5, color: SOFT }}>{o.key.toUpperCase()} · {o.label}</figcaption></figure>
+              ? <figure key={o.key} className="m-0"><SafePicture src={pictureUrl(base, o.picture)} alt={o.label} style={{ display: "block", width: "100%", aspectRatio: "3 / 2", objectFit: "contain", borderRadius: 4, background: "#000" }} /><figcaption style={{ fontSize: 10.5, color: SOFT }}>{o.key.toUpperCase()} · {o.label}</figcaption></figure>
               : <span key={o.key} className="grid place-items-center rounded" style={{ aspectRatio: "3 / 2", background: "rgba(0,0,0,.5)", fontSize: 11 }}>{o.label}</span>)}
           </div>
         </Block>
@@ -1454,7 +1454,12 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                 {isDocked ? <LineCard tone={cc.inner} priv={priv} bottom={TERM_LINE_H + 6} /> : null}
                 {isDocked ? (
                   <div data-panel-slot="void" data-terminal={termOpen ? "open" : "shut"} className="absolute inset-x-0 bottom-0 z-20 flex flex-col overflow-hidden"
-                    style={{ height: termOpen ? "100%" : TERM_LINE_H, transition: "height .6s cubic-bezier(.2,.7,.2,1), background .6s ease", background: termOpen ? "linear-gradient(to bottom, rgba(0,0,0,.94), #000 60px)" : "rgba(0,0,0,.92)", backdropFilter: "blur(2px)", borderTop: `1px solid ${cc.inner}66` }}>
+                    style={{ height: termOpen ? "100%" : TERM_LINE_H + 1, transition: "height .45s cubic-bezier(.2,.7,.2,1)", background: "#000", borderTop: `1px solid ${cc.outer}`, boxShadow: `0 -1px 0 ${cc.outer}66, 0 -2px 7px ${cc.outer}44` }}>
+                    {/* 🪟 BEZEL (J, 23 Nov): "keep it at the bottom and expand the black of it above and slide the green outline
+                        toward the top … terminal line stays at the bottom always". The slot is pinned to the stage's foot and
+                        only its height moves, so its one thin lit top edge slides up and down; the messages open above the
+                        line, in the same black, and the line itself never moves. */}
+                    {termOpen ? <MessageVoid bare coord={col.coord ? withWholeLines(col.coord, col.coord.whole ?? null) : null} feed={feed} colour={cc} priv={priv} look={look} question={openQ} name={coordLabel(col)} asked={col.coord ? models[col.coord.id] ?? null : null} onModel={col.coord ? (m, e) => askModel(col.coord!, m, e) : undefined} pictures={boxPictures} onPicture={(id) => { const at = slides.findIndex((sl) => sl.id === id); if (at >= 0) { markSeen(id); setSlideAt(at); } }} style={{ flex: 1, minHeight: 0 }} /> : null}
                     {/* 💠 POLISH2 (16:42, mark 2): a blank line with a blinking cursor, no terminal picture and no word; its
                         buttons at the right: New coordinator, and open or shut. */}
                     <div data-terminal-row="" className="flex shrink-0 items-center" style={{ height: TERM_LINE_H }}>
@@ -1464,14 +1469,13 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                             a pencil for a drawn line or shape, the blue crosshair for a pick. No note box. */}
                         {termOpen ? null : <span data-terminal-caret="" aria-hidden className="inline-block" style={{ width: 7, height: 15, background: cc.inner }} />}
                       </button>
-                      <LineQueue tone={cc.inner} priv={priv} />
+                      <LineQueue tone={cc.inner} lineTone={cc.outer} priv={priv} />
                       <span className="flex shrink-0 items-center pr-2" style={{ gap: 2 }}>
                         {/* J, 22 Nov: no Mark up button in the panel ("having to see the coordinator panel to make a change is a design flaw"): the Builder's top-right pencil is the one. */}
-                        <IconKey data-terminal-new-coord="" aria-expanded={newCoord} label="New coordinator" tint={cc.inner} onClick={() => setNewCoord((o) => !o)}><Plus style={{ width: 14, height: 14 }} /></IconKey>
-                        <IconKey data-terminal-toggle="" label={termOpen ? "Shut the terminal (Esc)" : "Open the terminal"} tint={cc.inner} onClick={() => setTermOpen((o) => !o)}>{termOpen ? <ChevronDown style={{ width: 14, height: 14 }} /> : <ChevronUp style={{ width: 14, height: 14 }} />}</IconKey>
+                        <IconKey data-terminal-new-coord="" aria-expanded={newCoord} label="New coordinator" tint={cc.outer} onClick={() => setNewCoord((o) => !o)}><Plus style={{ width: 14, height: 14 }} /></IconKey>
+                        <IconKey data-terminal-toggle="" label={termOpen ? "Shut the terminal (Esc)" : "Open the terminal"} tint={cc.outer} onClick={() => setTermOpen((o) => !o)}>{termOpen ? <ChevronDown style={{ width: 14, height: 14 }} /> : <ChevronUp style={{ width: 14, height: 14 }} />}</IconKey>
                       </span>
                     </div>
-                    {termOpen ? <MessageVoid coord={col.coord ? withWholeLines(col.coord, col.coord.whole ?? null) : null} feed={feed} colour={cc} priv={priv} look={look} question={openQ} name={coordLabel(col)} asked={col.coord ? models[col.coord.id] ?? null : null} onModel={col.coord ? (m, e) => askModel(col.coord!, m, e) : undefined} pictures={boxPictures} onPicture={(id) => { const at = slides.findIndex((sl) => sl.id === id); if (at >= 0) { markSeen(id); setSlideAt(at); } }} style={{ flex: 1, minHeight: 0 }} /> : null}
                   </div>
                 ) : null}
                 {isDocked && newCoord ? (

@@ -135,12 +135,37 @@ function useNatural(urls: string[]): Record<string, { w: number; h: number }> {
 /** The shape of what is shown of a picture: its natural shape through its crop; a page's, until it loads. */
 const shapeOf = (nat: { w: number; h: number } | undefined, crop: Crop) => (nat ? (nat.w * crop.w) / (nat.h * crop.h) : PAGE_ASPECT * (crop.w / crop.h));
 
+/** In place of a picture whose file is not there: the words, and that it was not found. */
+export function MissingPicture({ words }: { words: string }) {
+  return (
+    <div data-picture-not-found="" role="img" aria-label={`Picture not found: ${words}`} className="flex h-full w-full flex-col items-center justify-center gap-1 text-center"
+      style={{ position: "absolute", inset: 0, padding: 10, border: "1px dashed rgba(255,255,255,.28)", borderRadius: "inherit", color: SOFT, fontSize: 12, lineHeight: 1.35, overflow: "hidden" }}>
+      <b style={{ color: INK, fontSize: 12.5 }}>Picture not found</b>
+      <span style={{ overflowWrap: "anywhere" }}>{words}</span>
+    </div>
+  );
+}
+
+/** A plain picture (`style` sizes it) that turns into the not-found box when its file is not there. */
+export function SafePicture({ src, alt, style }: { src: string; alt: string; style?: React.CSSProperties }) {
+  const [gone, setGone] = React.useState(false);
+  React.useEffect(() => setGone(false), [src]);
+  if (gone) return <div data-picture-missing="" style={{ position: "relative", ...style }}><MissingPicture words={alt} /></div>;
+  /* eslint-disable-next-line @next/next/no-img-element */
+  return <img src={src} alt={alt} loading="lazy" draggable={false} style={style} onError={() => setGone(true)} />;
+}
+
 /** A picture drawn `w`×`h`, showing only its `crop` (the whole of it when there is none). */
 function Pic({ src, kind, crop, w, h, title, attrs, style }: { src: string; kind: "image" | "page" | null; crop: Crop; w: number; h: number; title: string; attrs?: Record<string, string>; style?: React.CSSProperties }) {
   const inner: React.CSSProperties = { position: "absolute", left: `${(-crop.x / crop.w) * 100}%`, top: `${(-crop.y / crop.h) * 100}%`, width: `${100 / crop.w}%`, height: `${100 / crop.h}%`, maxWidth: "none", border: 0, display: "block" };
+  /* 🪟 BEZEL (J, 23 Nov: "images are broken"): a file the feed names but nobody kept (left out of a copy, moved to the
+     archive) shows a plain box with the option's words, never the browser's broken-picture icon. */
+  const [gone, setGone] = React.useState(false);
+  React.useEffect(() => setGone(false), [src]);
   return (
-    <div {...attrs} style={{ position: "relative", width: w, height: h, overflow: "hidden", background: "#000", ...style }}>
-      {kind === "image" ? <img src={src} alt={title} draggable={false} style={inner} />
+    <div {...attrs} data-picture-missing={kind === "image" && gone ? "" : undefined} style={{ position: "relative", width: w, height: h, overflow: "hidden", background: "#000", ...style }}>
+      {kind === "image" && gone ? <MissingPicture words={title} />
+        : kind === "image" ? <img src={src} alt={title} draggable={false} style={inner} onError={() => setGone(true)} />
         : kind === "page" ? <iframe src={src} title={title} sandbox="allow-scripts allow-same-origin" style={{ ...inner, background: "#fff" }} />
         : <div className="grid h-full place-items-center" style={{ color: SOFT, fontSize: 12 }}>no picture</div>}
     </div>
