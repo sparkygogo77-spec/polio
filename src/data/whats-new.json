@@ -582,6 +582,16 @@
       "removed": [
         { "words": "The tall Helper box and the tall chat-limit box: Install, Again and Set up are behind one more press", "where": "[data-agents-setup-more-press]" }
       ]
+    },
+    {
+      "merge": 158,
+      "commit": "lane",
+      "at": "2026-11-22T12:00:00-08:00",
+      "added": [
+        { "words": "Finished work can merge itself: a chat marks its last commit ready and GitHub checks and merges it, with no second chat woken (it starts once you tick one box on GitHub)" },
+        { "words": "Two chats finishing at once no longer trip over this list: each entry gets the next free number as it lands" }
+      ],
+      "removed": []
     }
   ]
 }
