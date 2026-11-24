@@ -90,7 +90,7 @@ export async function open(BASE, opts = {}) {
   if (!(await page.locator("[data-agents-docked]").count())) await page.locator("[data-agents-key]").first().click().catch(() => {});
   await page.waitForFunction(() => document.querySelector('[data-head-open="questions"]')?.getAttribute("data-count") === "3", null, { timeout: 40_000 }).catch(() => {});
   const close = async () => { await browser.close(); await live.close?.(); };
-  return { page, errors, close, posts };
+  return { page, errors, close, posts, handovers: join(root, "handovers") };
 }
 
 /** Where a selector stands, or null. */
