@@ -1,16 +1,20 @@
 "use client";
 /**
- * 🎚️ CHATS (J, 22 Nov): the chat limit as a slider at the top of the Agents panel, worded as room to use.
- * 🪶 SLIM (J, later on 22 Nov): it is one small row now, a counter ("9 / 12") and a short slider; every line below
- * shows under the counter on a hover or a press.
+ * 🎚️ CHATS (J, 22 Nov): the chat limit as a slider, one small row INSIDE EACH COORDINATOR'S OWN PANEL;
+ * 🪶 SLIM (J, later on 22 Nov): a counter ("9 / 12") and a short slider; every line below shows under the counter
+ * on a hover or a press.
  *
- *   · the big line is the room left ("3 more chats can start"), the small one how many work now ("2 of 5 working");
- *     at the limit it says "all 5 working: drag up for more room", in the same calm colour: never a scold;
+ *   [icon] 2 more chats can start · 3 of 5 working  [====o-----] 5
+ *
+ *   · "N more chats can start" is the room left for everyone: the limit is one number for all coordinators;
+ *   · "W of S working" counts THIS coordinator's chats and the coordinator itself (`here`): a coordinator is a
+ *     chat too and takes a place; the hover says how many work in all;
+ *   · at the limit it says "all 5 working: drag up for more room", in the same calm colour: never a scold;
  *   · dragging saves through the Helper (POST /limits), which writes `chatSlots` in Pleo's agents/limits.json;
- *   · with no Helper, or one too old to have /limits, the slider shows the last number it knew, read-only, with one
- *     plain line saying why; with no list of chats read yet it says only the limit ("up to 5 chats at once"), never
- *     a count of chats working it cannot know;
- *   · above 5, one small line says the app runs 5 at once and the rest wait as cards; always one small line on cost.
+ *   · with no Helper, or one too old to have /limits, the slider shows the last number it knew, read-only, and the
+ *     words beside it say why;
+ *   · the two small notes (the app runs 5 at once; more chats is faster, not cheaper) are on the line's hover and
+ *     read out, not drawn: the line stays one line.
  */
 import * as React from "react";
 import { Users } from "lucide-react";
@@ -36,7 +40,8 @@ async function call(init?: RequestInit): Promise<{ status: number; chatSlots: nu
   } catch { return null; }
 }
 
-export function ChatRoom() {
+/** `here`: how many of this coordinator's own chats work now; without it the line counts every chat. `tone`: the panel's line colour. */
+export function ChatRoom({ here, tone = "#35c8ff" }: { here?: number; tone?: string }) {
   const helper = useLive((s) => s.helper.state);
   const working = useLive((s) => workingNow(s.lanes.feed));
   /* Chrome's own answer, read again after every failed read (connect.ts): blocked or not yet allowed is not "the Helper is off". */
@@ -82,25 +87,26 @@ export function ChatRoom() {
   /* 🪶 SLIM (J, 22 Nov: "the slider chat should be very small and maybe just a number counter with a small slider"):
      one row, the counter and a short slider. The words (room left, why it is read-only, the app's 5 at once, the
      cost) open under the counter on a hover or a press; they stay in the page either way. */
+  const mine = working === null ? null : here ?? working;
   const [over, setOver] = React.useState(false);
   const [pinned, setPinned] = React.useState(false);
   const open = over || pinned;
   return (
-    <section data-chat-room="" data-chat-slots={slots} data-chat-working={working ?? ""} data-chat-room-can={can} data-chat-room-open={open ? "1" : "0"} aria-label="Chats at once"
-      onMouseEnter={() => setOver(true)} onMouseLeave={() => setOver(false)}
+    <section data-chat-room="" data-chat-slots={slots} data-chat-working={working ?? ""} data-chat-here={mine ?? ""} data-chat-room-can={can} data-chat-room-open={open ? "1" : "0"} aria-label="Chats at once"
+      onClick={(e) => e.stopPropagation()} onMouseEnter={() => setOver(true)} onMouseLeave={() => setOver(false)}
       className="relative flex h-6 shrink-0 items-center gap-1.5 text-[11.5px]" style={{ color: "#d9f3ff" }}>
-      <button type="button" data-chat-room-count="" aria-expanded={open} aria-label={`${[workingWords(working, slots), roomWords(working, slots), why].filter(Boolean).join(". ")}`}
+      <button type="button" data-chat-room-count="" aria-expanded={open} aria-label={`${[workingWords(mine, slots), roomWords(working, slots), why].filter(Boolean).join(". ")}`}
         onClick={() => setPinned((p) => !p)}
         className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 font-bold tabular-nums" style={{ background: "rgba(6,20,32,.6)", border: "1px solid rgba(53,200,255,.35)", opacity: editable ? 1 : 0.6 }}>
-        <Users aria-hidden className="size-3 shrink-0" style={{ color: "#35c8ff" }} />
-        {working === null ? slots : `${Math.min(working, slots)} / ${slots}`}
+        <Users aria-hidden className="size-3 shrink-0" style={{ color: tone }} />
+        {mine === null ? slots : `${Math.min(mine, slots)} / ${slots}`}
       </button>
       <label className="flex items-center">
         <span className="sr-only">Chats at once</span>
         <input type="range" data-chat-room-slider="" min={SLOTS_MIN} max={SLOTS_MAX} step={1} value={slots} disabled={!editable}
           aria-valuetext={`${slots} chats at once`}
           onChange={(e) => { const n = clampSlots(Number(e.target.value)); dragging.current = true; setSlots(n); save(n); }}
-          className="h-1.5 cursor-pointer accent-[#35c8ff] disabled:cursor-default disabled:opacity-50" style={{ width: 90 }} />
+          className="h-1.5 cursor-pointer disabled:cursor-default disabled:opacity-50" style={{ width: 90, accentColor: tone }} />
       </label>
       <div data-chat-room-more="" hidden={!open} className="absolute right-0 top-full z-40 w-64 flex-col gap-1 rounded-md px-2.5 py-2 text-[11.5px]" style={{ display: open ? "flex" : "none", background: "rgba(6,16,28,.96)", border: "1px solid rgba(53,200,255,.35)", boxShadow: "0 8px 24px rgba(0,0,0,.5)" }}>
         <span data-chat-room-words="" className="font-semibold">{roomWords(working, slots)}</span>

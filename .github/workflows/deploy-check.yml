@@ -1,17 +1,30 @@
 # Does the live site work, and is it the site we think it is?
 #
-# This runs after every push to trunk, once the deployment has actually
-# become the commit that was pushed. It exists because a deployment that is
+# This runs when Vercel says a Production deployment is ready, so the live
+# site already is the commit being asked about and nothing here sits waiting
+# for a build (the repo is private: waiting is billed, and every job is
+# rounded up to a whole minute). It exists because a deployment that is
 # eleven commits behind looks exactly like one that is current, and because
 # every other suite in this repository talks to a dev server: J drew a cube
 # on the live site and got nothing, and nothing anywhere said why.
 #
+# It used to start on every push to trunk and wait up to 12 minutes for
+# Vercel's build. Vercel's answer covers every way trunk moves (the green
+# button, the auto merge, a redeploy from Vercel), so the push start is gone.
+#
 # It can also be run by hand against any URL from the Actions tab.
+#
+# What keeps it cheap:
+# - Vercel's other answers (a build still running, a failed one, a Preview)
+#   skip the job before any machine starts. A skipped job costs nothing.
+# - One fixed Playwright version, so the browser kept from the last run is
+#   still the right one. With `@latest` every new release threw it away.
+# - The browser is the small headless one only, and the system libraries are
+#   installed only if it will not start without them.
 name: deploy check
 
 on:
-  push:
-    branches: [claude/template-ui-website-builder-11bfgl]
+  deployment_status:
   workflow_dispatch:
     inputs:
       url:
@@ -22,33 +35,64 @@ on:
 permissions:
   contents: read
 
+env:
+  # The same version as playwright-core in package-lock.json. Change both together.
+  PLAYWRIGHT_VERSION: 1.63.0
+
 jobs:
   ask-the-deployment:
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || (github.event.deployment_status.state == 'success'
+          && startsWith(github.event.deployment.environment, 'Production'))
     runs-on: ubuntu-latest
+    # The site should already be the commit. If a newer deployment took its
+    # place first, stop here and do not bill 12 minutes of asking.
+    timeout-minutes: 5
+    # A newer deployment's check replaces an older one still running. Set on
+    # the job, not the workflow, so a skipped answer cancels nothing.
+    concurrency:
+      group: deploy-check
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
         with:
           # The check counts how far behind trunk the deployment is, so it
-          # needs the history to count through.
+          # needs the history to count through: every commit, but only the
+          # files of the one checked out.
           fetch-depth: 0
+          filter: blob:none
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
 
+      - name: The browser from the last run
+        id: browser
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ env.PLAYWRIGHT_VERSION }}-chromium-shell
+
       - name: Install what the check needs
         # Playwright only: the check drives a browser and speaks HTTP, and
         # neither wants the application's own dependency tree.
+        env:
+          HAVE_BROWSER: ${{ steps.browser.outputs.cache-hit }}
         run: |
-          npm i --no-save playwright@latest
-          npx playwright install --with-deps chromium
+          npm i --no-save --no-audit --no-fund "playwright@$PLAYWRIGHT_VERSION"
+          if [ "$HAVE_BROWSER" != "true" ]; then npx playwright install chromium --only-shell; fi
+          node -e "require('playwright').chromium.launch({ headless: true, args: ['--no-sandbox'] }).then((b) => b.close())" \
+            || npx playwright install-deps chromium
 
       - name: Ask the deployment
         env:
           PLAYWRIGHT_MODULE: playwright
           DEPLOY_TRUNK: claude/template-ui-website-builder-11bfgl
+          DEPLOY_URL: ${{ inputs.url || 'https://polio-two.vercel.app' }}
+          DEPLOY_SHA: ${{ github.event.deployment.sha || github.sha }}
         run: |
-          node tests/deploy-check.mjs "${{ inputs.url || 'https://polio-two.vercel.app' }}" --wait-for "${{ github.sha }}"
+          node tests/deploy-check.mjs "$DEPLOY_URL" --wait-for "$DEPLOY_SHA"
 
       - name: Keep what it found
         if: always()

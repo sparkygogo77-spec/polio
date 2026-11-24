@@ -547,6 +547,29 @@
       "removed": []
     },
     {
+      "merge": 157,
+      "commit": "lane",
+      "at": "2026-11-22T15:00:00-08:00",
+      "added": [
+        { "words": "🎚️ The chat-limit slider is one line inside each coordinator's own panel, under its tabs: the room left, that coordinator's working chats, and the slider beside them", "where": "[data-chat-room]" },
+        { "words": "🎨 The coordinators' colours are one dropdown box at the top right of the coordinator panel", "where": "[data-colour-drop]" },
+        { "words": "A colour you pick for a coordinator stays: it no longer snaps back a few seconds later", "where": "[data-manager-head]" },
+        { "words": "↕ Drag the small edge under the rings to size the top of the coordinator panel; it is remembered, and a double-click puts it back", "where": "[data-top-edge]" },
+        { "words": "Your changes wait as small chips at the right of the panel's bottom line: a pencil for something drawn, a crosshair with arrows for a move, a small picture for a part you picked", "where": "[data-line-queue]" },
+        { "words": "Press a chip and that one change opens over the line: its own picture at a size you can read, or a move's details (what, from where, to where)", "where": "[data-line-card]" },
+        { "words": "Pressing into the bottom line to type opens an empty box; your changes stay as chips", "where": "[data-terminal-line]" },
+        { "words": "The five tabs under the coordinator's name say what they are: Words, Rounds, Private, Made, Float; the four shelf buttons show their whole word", "where": "[data-docked-bar]" },
+        { "words": "The Builder's top-right Mark up button is just a pencil", "where": "[data-markup-button]" }
+      ],
+      "removed": [
+        { "words": "The slider strip above the rings" },
+        { "words": "The small ▾ beside the coordinator key that opened the colours" },
+        { "words": "The Mark up pencil inside the coordinator panel's bottom line" },
+        { "words": "The picture cards that lay over the messages, and your changes laid out again when you opened the box to type" },
+        { "words": "The Merge pill under the coordinator's name, and the merge button on its rings" }
+      ]
+    },
+    {
       "merge": 154,
       "commit": "lane",
       "at": "2026-11-22T15:10:00-08:00",
@@ -573,6 +596,16 @@
       "removed": [
         { "words": "The Orbit redrawing itself on every frame of the screen, whether or not anything moved", "where": "[data-orrery]" }
       ]
+    },
+    {
+      "merge": 158,
+      "commit": "lane",
+      "at": "2026-11-22T12:00:00-08:00",
+      "added": [
+        { "words": "Finished work can merge itself: a chat marks its last commit ready and GitHub checks and merges it, with no second chat woken (it starts once you tick one box on GitHub)" },
+        { "words": "Two chats finishing at once no longer trip over this list: each entry gets the next free number as it lands" }
+      ],
+      "removed": []
     }
   ]
 }
