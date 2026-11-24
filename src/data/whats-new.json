@@ -613,11 +613,11 @@
       "at": "2026-11-23T20:00:00-08:00",
       "added": [
         { "words": "The coordinator panel's bottom line stays put: opening it grows the black upward, with one thin lit edge instead of the thick fire frame", "where": "[data-panel-slot='void']" },
-        { "words": "The pencils on that line are in colour (a drawn line in the ring's colour, a shape in its amber sibling) and press in and spring back out", "where": "[data-line-chip]" },
-        { "words": "A picture round whose files are missing shows 'Picture not found' with each option's words, never a broken picture", "where": "[data-manager-slide-picture]" }
+        { "words": "The pencils on that line are in colour (a drawn line in the ring's colour, a shape in its amber sibling) and press in and spring back out", "where": "[data-line-chip]", "explain": "Each change waiting to send is a coloured pencil on the bottom line; it sinks when you press it and springs back when you let go.", "in": "Agents → coordinator panel", "path": ["[data-agents-key]"] },
+        { "words": "A picture round whose files are missing shows 'Picture not found' with each option's words, never a broken picture", "where": "[data-manager-slide-picture]", "explain": "On a copy of Pleo without the round screenshots, each option now says Picture not found with its words, so you can still choose.", "in": "Agents → Rounds", "path": ["[data-agents-key]", "[data-manager-rounds]"] }
       ],
       "removed": [
-        { "words": "The fire bars at the top and bottom of the open message box", "where": "[data-panel-slot='void']" },
+        { "words": "The fire bars at the top and bottom of the open message box", "where": "[data-panel-slot='void']", "explain": "Press the chevron on the bottom line: the black grows up above the line while the line itself never moves, with a hairline edge in the panel colour.", "in": "Agents → coordinator panel", "path": ["[data-agents-key]"] },
         { "words": "The line jumping to the top of the panel when the box opens", "where": "[data-terminal-row]" }
       ]
     }
