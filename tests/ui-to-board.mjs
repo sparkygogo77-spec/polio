@@ -239,7 +239,7 @@ const bare = async () => page.evaluate(() => { const f = document.querySelector(
 const wheelAt = async () => { const at = await bare(); if (at) { await page.mouse.click(at[0], at[1], { button: "right" }); await page.waitForTimeout(600); } return at; };
 await page.keyboard.press("Escape").catch(() => {});
 /* 🔍 FOCUS: a pick opens on its own, with no page behind it; the + wheel is the board's. */
-await page.locator("[data-focus-board]").click({ timeout: 4000 }).catch(() => {});
+await page.locator("[data-focus-press='board']").click({ timeout: 4000 }).catch(() => {});
 await page.waitForTimeout(1000);
 let spot = await wheelAt();
 const addPiece = page.locator('[data-radial] [aria-label="Add a screen"]');

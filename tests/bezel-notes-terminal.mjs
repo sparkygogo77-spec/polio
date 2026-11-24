@@ -27,11 +27,12 @@ try {
     const li = document.querySelector("[data-note-line='1']");
     if (!li) return null;
     const i = li.querySelector("[data-note-input]"), tag = li.querySelector("[data-note-tag]");
-    return { kind: li.querySelector("[data-note-kind]")?.textContent, tag: tag?.textContent, tagBg: getComputedStyle(tag).backgroundColor, value: i.value, focused: document.activeElement === i, inBox: !!li.closest("[data-agents-left] [data-void-input]") };
+    return { kind: tag?.getAttribute("data-note-kind"), tag: tag?.textContent, tagColour: getComputedStyle(tag).color, value: i.value, focused: document.activeElement === i, inBox: !!li.closest("[data-agents-left] [data-void-input]") };
   });
   await shoot("notes-1-typed");
   check("1. the words land in the bottom box, on mark 1's line", !!line1?.inBox && line1.value === "make this bigger" && line1.focused, JSON.stringify(line1));
-  check("1. the line reads 1 (line): with a coloured number tag", line1?.tag === "1" && /\(line\)/.test(line1.kind ?? "") && line1.tagBg !== "rgba(0, 0, 0, 0)", JSON.stringify(line1));
+  /* 🪟 BEZEL item 14: the "(line)" word went; the number alone, coloured by kind. */
+  check("1. the line starts with mark 1's coloured number", line1?.tag === "1" && line1.kind === "stroke" && line1.tagColour !== "rgb(255, 255, 255)", JSON.stringify(line1));
   check("2. no note box on the board", (await page.locator("[data-markup-edit-note]").count()) === 0 && !(await page.locator("[data-markup-card]").first().isVisible().catch(() => false)));
   check("2. the board's number badge stays", await page.locator("[data-markup-tag='1']").isVisible());
 

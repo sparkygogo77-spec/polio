@@ -29,10 +29,10 @@ try {
 
   await page.locator(KEY).hover();
   await page.waitForTimeout(250);
-  const rows = await page.evaluate((s) => [...document.querySelectorAll(`${s} [data-note-line]`)].map((li) => { const r = li.getBoundingClientRect(); return { n: li.getAttribute("data-note-line"), y: r.y, kind: li.querySelector("[data-note-kind]")?.textContent, words: !!li.querySelector("[data-note-words]")?.textContent, x: !!li.querySelector("[data-note-remove]") }; }), STACK);
+  const rows = await page.evaluate((s) => [...document.querySelectorAll(`${s} [data-note-line]`)].map((li) => { const r = li.getBoundingClientRect(); return { n: li.getAttribute("data-note-line"), y: r.y, kind: li.querySelector("[data-note-tag]")?.getAttribute("data-note-kind"), words: !!li.querySelector("[data-note-input]"), x: !!li.querySelector("[data-note-remove]") }; }), STACK);
   const stack = await rectOf(STACK);
   await shoot("edits-1-stack");
-  check("2. pointed at, the edits stack vertically", rows.length === 2 && rows[1].y > rows[0].y && rows.every((r) => r.words && r.x && /\((line|area)\)/.test(r.kind ?? "")), JSON.stringify(rows));
+  check("2. pointed at, the edits stack vertically", rows.length === 2 && rows[1].y > rows[0].y && rows.every((r) => r.words && r.x && ["stroke", "area"].includes(r.kind ?? "")), JSON.stringify(rows));
   check("2. the stack sits above the line, the line's foot unmoved", !!stack && stack.b <= (await rectOf(ROW)).y + 0.6 && Math.abs((await rectOf(ROW)).b - foot0) < 0.6);
   await page.mouse.move(900, 200);
   await page.waitForTimeout(600);

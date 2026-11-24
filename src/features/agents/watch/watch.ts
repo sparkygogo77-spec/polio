@@ -27,10 +27,10 @@ export const TYPE_TINT: Record<AgentType, string> = { coordinator: "#ffd76a", ch
 /**
  * A row of the lanes feed is a coordinator or a chat; helpers and jobs come from the Helper's watch read.
  * 🪪 CARD (J, 24 Nov: "why is a coordinator in a coordinator it shouldnt be a coordinator then"): a coordinator row that
- * another coordinator started (`runBy` set: one job, no seat of its own) reads as a chat.
+ * another coordinator started for one job (`runBy` set) and that holds no seat reads as a chat.
  */
-export const typeOf = (x: Pick<LaneChat, "kind" | "name" | "realName"> & { runBy?: string }): AgentType =>
-  (x.kind === "coordinator" || (!x.kind && /coordinator/i.test(x.realName ?? x.name))) && !(x.runBy ?? "").trim() ? "coordinator" : "chat";
+export const typeOf = (x: Pick<LaneChat, "kind" | "name" | "realName"> & { runBy?: string; seat?: string }): AgentType =>
+  (x.kind === "coordinator" || (!x.kind && /coordinator/i.test(x.realName ?? x.name))) && (!(x.runBy ?? "").trim() || !!(x.seat ?? "").trim()) ? "coordinator" : "chat";
 
 /** 164463 → "164k", 8285220 → "8.3M", 950 → "950". */
 export function tokens(n: number): string {

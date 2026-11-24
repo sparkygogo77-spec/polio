@@ -37,7 +37,8 @@ const U = await import("../src/features/agents/panel/units.ts");
 const ago = (m) => new Date(Date.now() - m * 60_000).toISOString();
 
 check("4. a coordinator row with no runBy is a coordinator", W.typeOf({ kind: "coordinator", name: "Coordinator 26" }) === "coordinator");
-check("4. a coordinator row another coordinator started reads as a chat", W.typeOf({ kind: "coordinator", name: "Coordinator 27", runBy: "local_c26" }) === "chat");
+check("4. a coordinator row another coordinator started, with no seat, reads as a chat", W.typeOf({ kind: "coordinator", name: "Coordinator 27", runBy: "local_c26" }) === "chat");
+check("4. one started by another but holding a seat stays a coordinator", W.typeOf({ kind: "coordinator", name: "Coordinator 19", runBy: "local_c18", seat: "blue" }) === "coordinator");
 check("9. the start line is known", W.isStartLine("Started 23 Nov by coordinator 25.") && W.isStartLine("Started by coordinator 25.") && !W.isStartLine("Started on the header; the four boxes go."));
 const T = W.terminalOf({ history: [{ at: ago(60), text: "Started by coordinator 25." }], messages: [], whole: { messages: [{ at: ago(30), text: "**You get:** the header." }], log: [{ at: ago(10), text: "Edited header.md", kind: "edit" }] } });
 check("7. the terminal holds messages, timeline and steps, oldest first", T.map((t) => t.kind).join(",") === "timeline,message,step" && T[2].text === "Edited header.md", JSON.stringify(T.map((t) => t.kind)));
