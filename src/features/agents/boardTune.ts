@@ -27,6 +27,8 @@ export const BOARD_TUNE: TuneSchema = {
     { id: "size", label: "Size", controls: [
       { key: "orb", label: "Orb", kind: "slider", min: 0.6, max: 1.6, step: 0.05, value: 1, unit: "×" },
       { key: "ring", label: "Ring", kind: "slider", min: 0.4, max: 2, step: 0.05, value: 1, unit: "×" },
+      /* 💍 RINGS (J, 23 Nov): a ring left alone this long starts coming in towards its sun and dimming; by twice this it is all the way in. */
+      { key: "quiet", label: "Quiet after", kind: "slider", min: 1, max: 48, step: 1, value: 6, unit: " h" },
     ] },
     { id: "texture", label: "Texture", controls: [
       { key: "texture", label: "Texture set", kind: "choice", value: "glass", options: TEXTURE_SETS.map((t) => ({ value: t.value, label: t.label })) },
@@ -52,6 +54,9 @@ export const BOARD_TUNE: TuneSchema = {
 };
 
 export interface BoardLook {
-  tilt: number; axis: number; order: "coordinator" | "state" | "age"; orb: number; ring: number; texture: TextureSet;
+  quiet?: number; tilt: number; axis: number; order: "coordinator" | "state" | "age"; orb: number; ring: number; texture: TextureSet;
   key: number; rim: number; glow: number; orbit: number; spin: number; gravity: number; drag: number; bounce: number; settle: number; leftover: "drift" | "nova";
 }
+
+/** 💍 RINGS: frames a second the orrery draws while chats work and the pointer is elsewhere (full rate under the pointer; none at rest). */
+export const IDLE_FPS = 12;

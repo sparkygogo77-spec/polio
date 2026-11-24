@@ -775,3 +775,26 @@ export function sunsAt(n: number): { x: number; scale: number }[] {
 
 /** A camera turn, wrapped to −180…180 so tilt and spin keep going all the way round with no stop. */
 export const wrapTurn = (d: number) => ((((d + 180) % 360) + 360) % 360) - 180;
+
+/* ------------------------------------------------------------ 💍 RINGS (J, 23 Nov): quiet rings, and a board that rests */
+
+/** How far (board units) a ring J has left alone comes in towards its sun, at most. */
+export const IGNORED_PULL = 60;
+/**
+ * Hours since anything happened on a chat that J would notice: its last message, its last sign of life, or its
+ * newest open question. A chat at work is never quiet.
+ */
+export function quietHours(chat: Pick<LaneChat, "state" | "sentAt" | "lastSeen">, asks: Pick<Decision, "asked">[], now: number): number {
+  if (chat.state === "work") return 0;
+  let last = chat.sentAt ?? 0;
+  const seen = Date.parse(chat.lastSeen);
+  if (seen > last) last = seen;
+  for (const d of asks) { const a = Date.parse(d.asked); if (a > last) last = a; }
+  return last ? Math.max(0, (now - last) / 3600_000) : 0;
+}
+/** The rule, in one line: quiet for more than `after` hours it starts in, and by twice that it is all the way in (0 to 1). */
+export const ignoredShare = (hours: number, after = 6) => (after <= 0 || hours <= after ? 0 : Math.min(1, (hours - after) / after));
+/** A ring's radius once it has been left alone: in by up to `IGNORED_PULL`, never inside `floor` (its sun). */
+export const ignoredRadius = (r: number, share: number, scale = 1, floor = 0) => Math.max(Math.min(r, floor), r - IGNORED_PULL * share * scale);
+/** Does anything on the board move by itself? Only a chat at work does; with none, the board rests and draws nothing. */
+export const boardBusy = (coords: LaneCoordinator[]) => coords.some((c) => !c.retired && c.chats.some((x) => x.state === "work" && !x.hidden && !x.archived));
