@@ -87,6 +87,9 @@ function Fade({ look, colour, seed }: { look: VoidLook; colour: Colours; seed: s
 }
 
 /** Per look: how far down the list starts (px) and how tall the band is where a line melts into the fire. */
+/** 🪟 BEZEL: the bare look's lines melt only in a short band at the top, never into a frame. */
+const BARE_MASK = "linear-gradient(to bottom, transparent 0, #000 14px, #000 100%)";
+
 const TOP: Record<VoidLook, [number, number]> = { pour: [52, 70], rim: [14, 44], ember: [58, 22] };
 
 export interface MessageVoidProps {
@@ -104,11 +107,14 @@ export interface MessageVoidProps {
   /** 🪐 SKY (6:30 pm): what the coordinator runs on, asked for from a very small drop-down by the box. */
   asked?: { model: string; effort: string } | null;
   onModel?: (model: string, effort: string) => Promise<string>;
+  /** 🪟 BEZEL (J, 23 Nov: "a much much thinner bezel … the black should blend seamlessly"): no fire at all, one black
+   *  from the top to the line under it, and the height to the words; the panel draws the thin edge itself. */
+  bare?: boolean;
   className?: string;
   style?: React.CSSProperties;
 }
 
-export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", question = null, name, pictures = [], onPicture, asked = null, onModel, className, style }: MessageVoidProps) {
+export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", question = null, name, pictures = [], onPicture, asked = null, onModel, bare = false, className, style }: MessageVoidProps) {
   const [said, setSaid] = React.useState<SaidLine[]>([]);
   React.useEffect(() => setSaid(readSaid()), []);
   const lines = React.useMemo(() => voidLines(coord, said), [coord, said]);
@@ -293,15 +299,16 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
       </button>
     );
   };
+  const listLook: React.CSSProperties = { position: "relative", zIndex: 1, flex: "1 1 auto", minHeight: 0, listStyle: "none", overflowY: "auto", display: "flex", flexDirection: "column", gap: 9, fontSize: 12.5, lineHeight: 1.5, scrollbarWidth: "thin", scrollbarColor: `${colour.outer} transparent` };
   const KIND: Record<string, string> = { say: "", note: "note", "new-chat": "new chat", "new-coordinator": "new coordinator", answer: "answer" };
 
   return (
     <section data-message-void={coord?.id ?? ""} data-void-look={look} aria-label={`Messages from ${who}`} className={className}
       style={{ position: "relative", display: "flex", flexDirection: "column", minHeight: 0, overflow: "hidden", background: "#000", color: INK, fontFamily: mono, ...style }}>
-      <Fade look={look} colour={colour} seed={`${coord?.id ?? "void"}:void`} />
+      {bare ? null : <Fade look={look} colour={colour} seed={`${coord?.id ?? "void"}:void`} />}
       {/* The words sit in the black: the list starts under the hottest part of the fire, and a line scrolled up melts into it. */}
       <ol ref={list} data-void-lines={lines.length} onScroll={onScroll}
-        style={{ position: "relative", zIndex: 1, flex: "1 1 auto", minHeight: 0, margin: `${TOP[look][0]}px 0 0`, maskImage: `linear-gradient(to bottom, transparent 0, #000 ${TOP[look][1]}px, #000 calc(100% - 22px), transparent 100%)`, WebkitMaskImage: `linear-gradient(to bottom, transparent 0, #000 ${TOP[look][1]}px, #000 calc(100% - 22px), transparent 100%)`, listStyle: "none", overflowY: "auto", padding: `${Math.round(TOP[look][1] * 0.6)}px 14px 24px`, display: "flex", flexDirection: "column", gap: 9, fontSize: 12.5, lineHeight: 1.5, scrollbarWidth: "thin", scrollbarColor: `${colour.outer} transparent` }}>
+        style={bare ? { ...listLook, margin: 0, padding: "10px 14px 12px", maskImage: BARE_MASK, WebkitMaskImage: BARE_MASK } : { position: "relative", zIndex: 1, flex: "1 1 auto", minHeight: 0, margin: `${TOP[look][0]}px 0 0`, maskImage: `linear-gradient(to bottom, transparent 0, #000 ${TOP[look][1]}px, #000 calc(100% - 22px), transparent 100%)`, WebkitMaskImage: `linear-gradient(to bottom, transparent 0, #000 ${TOP[look][1]}px, #000 calc(100% - 22px), transparent 100%)`, listStyle: "none", overflowY: "auto", padding: `${Math.round(TOP[look][1] * 0.6)}px 14px 24px`, display: "flex", flexDirection: "column", gap: 9, fontSize: 12.5, lineHeight: 1.5, scrollbarWidth: "thin", scrollbarColor: `${colour.outer} transparent` }}>
         {/* The list's first child pushes the lines to the bottom while they are few. */}
         <li aria-hidden style={{ flex: "1 1 auto" }} />
         {!lines.length ? <li data-void-empty="" style={{ color: DIM, textShadow: EDGE }}>{coord ? "Nothing from the coordinator yet. Its messages land here as it writes them." : "No live coordinator."}</li> : null}
@@ -322,7 +329,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
       ) : null}
       {question ? <p data-void-question={question.id} style={{ position: "relative", zIndex: 1, margin: 0, padding: "4px 14px", fontSize: 11, color: "#ffd0d0" }}>Open question · {question.question}</p> : null}
       <form data-void-input="" data-void-ventures={ventureList.length} onSubmit={(e) => { e.preventDefault(); void send(question ? "answer" : "say"); }}
-        style={{ position: "relative", zIndex: 1, flex: "0 0 auto", display: "flex", flexDirection: "column", gap: 6, padding: "8px 10px 9px", background: "linear-gradient(to bottom, rgba(0,0,0,0), rgba(0,0,0,.85) 26px)" }}>
+        style={{ position: "relative", zIndex: 1, flex: "0 0 auto", display: "flex", flexDirection: "column", gap: 6, padding: bare ? "4px 10px 6px" : "8px 10px 9px", background: bare ? "#000" : "linear-gradient(to bottom, rgba(0,0,0,0), rgba(0,0,0,.85) 26px)" }}>
         <ParkTray chatOf={chatOf} busy={busy} onEdit={editParked} onSend={sendParked} />
         {/* 🪐 SKY (edit 13): three equal big boxes: Mark up's kept edits, then question pictures and rounds. */}
         {/* J, 22 Nov ("trying to type in the prompt box here expands the existing changes instead of clearing the box for me"): his kept edits are chips on the panel's bottom line (coordpanel/LineQueue), so the box he types in opens empty; the boxes here are question pictures and rounds only. */}
