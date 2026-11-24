@@ -123,7 +123,7 @@ try {
   await page.locator(`${H} [data-manager-name]`).hover();
   await page.waitForTimeout(250);
   const card = page.locator(`[data-card-hover="${HEADER.id}"]`);
-  const cb = await card.boundingBox();
+  const cb = await card.boundingBox({ timeout: 3000 }).catch(() => null);
   const ct = cb ? await card.innerText() : "";
   await shoot("2-hover");
   check("2. hovering the name shows the summary card", !!cb && ct.includes("The four boxes go") && ct.includes("working · Builder · Opus 5.5 medium"), ct);
@@ -139,19 +139,32 @@ try {
   console.log("   (card open before the press:", open0, ")");
   await shoot("3-open");
   const term = page.locator(`${H} [data-card-terminal]`);
-  const tb = await term.boundingBox();
-  const sc = await term.evaluate((el) => ({ sh: el.scrollHeight, ch: el.clientHeight, top: el.scrollTop, over: getComputedStyle(el).overflowY }));
+  const tb = await term.boundingBox({ timeout: 3000 }).catch(() => null);
+  const sc = await term.evaluate((el) => ({ sh: el.scrollHeight, ch: el.clientHeight, top: el.scrollTop, over: getComputedStyle(el).overflowY }), null, { timeout: 3000 }).catch(() => ({}));
   const paneBox = await page.locator(H).boundingBox();
   check("1. the terminal is a box of modest height", !!tb && tb.height <= 172 && tb.height >= 80, JSON.stringify(tb));
   check("1. it scrolls through the chat (more inside than shows), opened at the newest", sc.over === "auto" && sc.sh > sc.ch + 40 && sc.top + sc.ch >= sc.sh - 2, JSON.stringify(sc));
   check("1. the card is not stretched down the column", !!paneBox && paneBox.height < 520, JSON.stringify(paneBox));
   /* The feed's veil hides file names in step lines ("Edited hidden"), so the step is found by its verb, newest last. */
-  const lastLine = await term.evaluate((el) => { const l = [...el.querySelectorAll("[data-card-line]")].pop(); return l ? { kind: l.getAttribute("data-card-line"), text: l.textContent } : null; });
+  const lastLine = await term.evaluate((el) => { const l = [...el.querySelectorAll("[data-card-line]")].pop(); return l ? { kind: l.getAttribute("data-card-line"), text: l.textContent } : null; }, null, { timeout: 3000 }).catch(() => null);
   check("7. the step line (\"Edited header.md\") is in the chat's terminal, newest at the foot", lastLine?.kind === "step" && /Edited /.test(lastLine.text), JSON.stringify(lastLine));
   check("9. no start date line on the card", !(await page.locator(H).innerText()).includes("Started 23 Nov by coordinator 25."));
   check("10. open, the model shows once (the model chip), not on the watch line", (await page.locator(`${H} [data-watch-model]`).count()) === 0);
   const st = await page.evaluate((h) => { const g = (f) => document.querySelector(`${h} [data-value-field="${f}"]`)?.getAttribute("title") ?? ""; return { steps: g("steps"), budget: g("budget") }; }, H);
   check("5. the card's steps and budget say what they count", /tool calls/.test(st.steps) && /36 over/.test(st.budget), JSON.stringify(st));
+
+  /* Part 2 (J's 06:00 press, "delete this box entirely"): the chat expanded by a press on its head, as J does it: no
+     dark box in it runs down the pane. Every black box inside the expanded card is a modest height and scrolls. */
+  await page.locator(`${H} [data-manager-pane-head]`).click();
+  await page.waitForTimeout(500);
+  if ((await page.locator(H).getAttribute("data-open")) !== "1") { await page.locator(`${H} [data-manager-pane-head]`).click(); await page.waitForTimeout(500); }
+  await page.locator(`${H} [data-manager-bar]`).click({ position: { x: 6, y: 10 } });
+  await page.waitForTimeout(500);
+  await shoot("5-expanded");
+  const dark = await page.evaluate((h) => { const p = document.querySelector(h); if (!p) return null; const out = []; for (const el of p.querySelectorAll("*")) { const cs = getComputedStyle(el); if (cs.backgroundColor === "rgb(0, 0, 0)") { const r = el.getBoundingClientRect(); out.push({ tag: el.tagName, h: Math.round(r.height), scroll: cs.overflowY }); } } return { pane: Math.round(p.getBoundingClientRect().height), boxes: out }; }, H);
+  const tallest = dark ? Math.max(0, ...dark.boxes.map((b) => b.h)) : -1;
+  check("Part 2. expanded from its head, no dark box in the chat runs down the pane (each 180 px or less)", !!dark && dark.boxes.length > 0 && tallest <= 180, JSON.stringify(dark));
+  check("Part 2. the expanded chat's terminal scrolls on its own", (await page.locator(`${H} [data-card-terminal]`).evaluate((el) => getComputedStyle(el).overflowY).catch(() => "")) === "auto");
 
   /* 6: End, at once */
   const B = pane(BETA.id);
