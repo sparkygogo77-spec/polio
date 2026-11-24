@@ -21,7 +21,7 @@ export function checker() {
 }
 
 /** The stand-in's folder. */
-function folder() {
+function folder({ old = false, round = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), "header-"));
   const handovers = join(root, "handovers");
   mkdirSync(join(handovers, "open", "markup", "round-1"), { recursive: true });
@@ -32,9 +32,10 @@ function folder() {
   const SHELF = { id: uid(41), name: "Shelf", lane: "shelf", code: "SHELF", emoji: "📚", kind: "lane", state: "need", runBy: C.id, area: "Builder", lastSeen: ago(2), turns: 1, note: "Building the shelf.",
     files: [{ path: "handovers/open/shots/result.png", label: "The shelf, as built", kind: "picture" }], products: [{ code: "shelf", emoji: "📚", title: "The shelf page", at: ago(5), kind: "page", path: "shelf.html" }] };
   const LAMP = { id: uid(42), name: "Lamp", lane: "lamp", code: "LAMP", emoji: "🪔", kind: "lane", state: "work", runBy: C.id, area: "Blender", lastSeen: ago(3), turns: 1, note: "Modelling the lamp." };
-  const Q = (id, order, about, question) => ({ id, order, about, question, what: "w", why: "y", how: "h", asked: ago(10 + order),
+  const Q = (id, order, about, question) => ({ id, order, about, question, what: "w", why: "y", how: "h", asked: ago((old ? (about === "lamp" ? 2880 : 1800) : 10) + order),
     options: [{ key: "a", label: "plain", desc: "d", pick: true }, { key: "b", label: "careful", desc: "d" }], answer: "", answeredAt: "" });
-  const FEED = { updated: ago(0), decisions: [Q("q1", 1, "shelf", "First?"), Q("q2", 2, "shelf", "Second?"), Q("q3", 3, "lamp", "Third?")], merges: [], checks: [], iterations: [],
+  const FEED = { updated: ago(0), decisions: [Q("q1", 1, "shelf", "First?"), Q("q2", 2, "shelf", "Second?"), Q("q3", 3, "lamp", "Third?")], merges: [], checks: [],
+    iterations: round ? [{ id: "r1", lane: "SHELF", title: "Shelf look", options: [{ key: "a", label: "A", picture: "handovers/open/shots/result.png" }, { key: "b", label: "B", picture: "handovers/open/markup/round-1/mark.png" }], pick: "a", chosen: "" }] : [],
     coordinators: [{ id: "c25", name: "Coordinator 25", chats: [C, SHELF, LAMP] }] };
   const LANES = join(handovers, "lanes.json");
   writeFileSync(LANES, JSON.stringify(FEED, null, 1));
@@ -59,8 +60,9 @@ const call = (port, path, { origin = null, method = "GET", body = null } = {}) =
 });
 
 /** The stand-in Helper, a browser on the Builder with solface open and the panel docked. */
-export async function open(BASE) {
-  const { root, LANES } = folder();
+export async function open(BASE, opts = {}) {
+  const { root, LANES } = folder(opts);
+  const posts = [];
   const Sv = await import("../helper/server/server.ts");
   const { Pairing } = await import("../helper/server/pairing.ts");
   const runner = { subscribe: () => () => {}, snapshot: () => [], submit: async () => ({}), control: async () => ({ ok: true }) };
@@ -68,6 +70,7 @@ export async function open(BASE) {
   const forward = async (route) => {
     const r = route.request(), u = new URL(r.url());
     if (!(u.pathname === "/health" || u.pathname.startsWith("/lanes"))) return route.fulfill({ status: 200, contentType: "text/html", headers: { "access-control-allow-origin": "*" }, body: "<!doctype html><body>helper" });
+    if (r.method() === "POST") posts.push({ path: u.pathname, body: JSON.parse(r.postData() ?? "{}") });
     const res = await call(live.port, u.pathname + u.search, { origin: r.headers()["origin"] ?? null, method: r.method(), body: r.method() === "POST" ? r.postData() ?? "" : null });
     const headers = Object.fromEntries(Object.entries(res.headers).filter(([k]) => !["connection", "transfer-encoding", "keep-alive", "date"].includes(k)));
     return route.fulfill({ status: res.status, headers, body: res.buf });
@@ -88,7 +91,7 @@ export async function open(BASE) {
   if (!(await page.locator("[data-agents-docked]").count())) await page.locator("[data-agents-key]").first().click().catch(() => {});
   await page.waitForFunction(() => document.querySelector('[data-head-open="questions"]')?.getAttribute("data-count") === "3", null, { timeout: 40_000 }).catch(() => {});
   const close = async () => { await browser.close(); await live.close?.(); };
-  return { page, errors, close };
+  return { page, errors, close, posts, handovers: join(root, "handovers") };
 }
 
 /** Where a selector stands, or null. */

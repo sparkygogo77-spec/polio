@@ -646,7 +646,42 @@
       ]
     },
     {
-      "merge": "lane",
+      "merge": 164,
+      "commit": "lane",
+      "at": "2026-11-23T21:30:00-08:00",
+      "added": [
+        { "words": "Mark up notes are typed in the coordinator's bottom box, one line per mark ('1 (line): …'), so the whole prompt shows as you write it", "where": "[data-note-prompt]", "explain": "Draw a mark and just start typing: the words land on that mark's line in the bottom box. Enter or the arrows move between lines.", "in": "Builder → Mark up → coordinator panel", "path": ["[data-markup-button]"] },
+        { "words": "A ^ (or the words 'next line') in a note links it to the next mark you draw: '1 → 2' in the prompt and a dotted link on the board", "where": "[data-note-link]", "explain": "Handy when two marks belong together: the coordinator is told they go together.", "in": "Builder → Mark up", "path": ["[data-markup-button]"] },
+        { "words": "Iterations beside Send: off, 1, 3 or 5 attempts; on, your message asks the coordinator for that many tries, from close to bold", "where": "[data-void-iter]", "explain": "Press it to step 1 → 3 → 5 → off. It stays on until you turn it off.", "in": "Builder → coordinator panel → bottom box", "path": ["[data-agents-key]","[data-terminal-toggle]"] }
+      ],
+      "removed": [
+        { "words": "The note box that opened beside a mark on the board", "where": "[data-markup-layer]" }
+      ]
+    },
+    {
+      "merge": 165,
+      "commit": "lane",
+      "at": "2026-11-23T19:41:00-08:00",
+      "added": [
+        { "words": "A Rehash pill in the C-number head: how many questions have waited over a day, and one press queues a job to go over them again", "where": "[data-head-rehash]", "explain": "It asks first: how many old questions, from how many chats, and about how many tokens it would cost. Queue sends it to the coordinator for your next message. Run Update Polio Helper after this lands, or Queue says the Helper doesn't take it yet.", "in": "Builder → coordinator panel → C-number head" }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 166,
+      "commit": "lane",
+      "at": "2026-11-23T20:30:00-08:00",
+      "added": [
+        { "words": "Words, Private, Made and Float are small icons in the C-number head now, beside the chats-at-once slider", "where": "[data-head-icons]", "explain": "Hover one for its name. Words and Private light up while they are on.", "in": "Builder → coordinator panel → C-number head" },
+        { "words": "Pictures lists the open picture rounds at the top: a press opens one to swap its options, Choose or Tweak", "where": "[data-head-open='pictures']", "explain": "This is what the Rounds button did; it now lives in Pictures.", "in": "Builder → coordinator panel → C-number head → Pictures" }
+      ],
+      "removed": [
+        { "words": "The row of buttons under the head (Words, Rounds, Private, Made, Float); the chats move up into its room", "where": "[data-docked-bar]", "near": "[data-manager-head]", "side": "below", "w": 360, "h": 34 },
+        { "words": "The Rounds button", "where": "[data-panel-icon='rounds']" }
+      ]
+    },
+    {
+      "merge": 167,
       "commit": "lane",
       "at": "2026-11-24T03:47:10.912Z",
       "added": [
