@@ -644,6 +644,15 @@
       "removed": [
         { "words": "The four rows under the chat slider (Since, Questions, Guides, Pictures); the chats move up into that room", "where": "[data-inbox-shelf]", "near": "[data-manager-head]", "side": "below", "w": 360, "h": 150 }
       ]
+    },
+    {
+      "merge": "lane",
+      "commit": "lane",
+      "at": "2026-11-24T03:47:10.912Z",
+      "added": [
+        { "words": "The Agents manager runs lighter: the nebula hidden under it rests until it closes, and the sun pictures are kept instead of fetched again", "where": "[data-agents-button]", "in": "Builder → Agents manager" }
+      ],
+      "removed": []
     }
   ]
 }

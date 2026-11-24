@@ -111,6 +111,48 @@ const DRIFT_PX_S = 6;
  */
 const FAR = 1.1;
 
+/**
+ * EVERY GROUND ON THE PAGE, AND WHICH OF THEM CAN HIDE ANOTHER.
+ *
+ * A ground can sit wholly under another one: the Agents manager stands its
+ * own full nebula over the board's (⚡ PERF, 23 Nov 2026), and the board's
+ * kept painting thirty times a second behind it, seen by nobody — a second
+ * ground's worth of the page's at-rest cost. So a ground that is covered
+ * holds still exactly as it does in a hidden tab (no embers, the clouds'
+ * slide paused, its clock stood) and carries on the moment it is uncovered.
+ *
+ * Covered means all of: another ground that is a plain wall (not a disc and
+ * not clipped, so its opaque sky fills its whole box), later in the page
+ * than this one (later paints on top), not inside or around this one, shown
+ * at full opacity, and whose box holds this one's box entirely. Anything
+ * less, and this ground paints as before. Checked twice a second, not every
+ * frame, because it reads boxes.
+ */
+const grounds = new Map<HTMLElement, boolean>();
+const COVER_CHECK_MS = 500;
+
+/** Shown at full strength: nothing between it and the page is hidden or see-through. */
+function solid(el: HTMLElement): boolean {
+  for (let e: HTMLElement | null = el; e; e = e.parentElement) {
+    const s = getComputedStyle(e);
+    if (s.display === "none" || s.visibility === "hidden" || Number(s.opacity) < 1) return false;
+  }
+  return true;
+}
+
+/** Whether another ground lies wholly over this one (see `grounds`). */
+export function groundCovered(box: HTMLElement): boolean {
+  const r = box.getBoundingClientRect();
+  if (r.width < 1 || r.height < 1) return false;
+  for (const [other, wall] of grounds) {
+    if (!wall || other === box || other.contains(box) || box.contains(other)) continue;
+    if (!(box.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
+    const q = other.getBoundingClientRect();
+    if (q.left <= r.left && q.top <= r.top && q.right >= r.right && q.bottom >= r.bottom && solid(other)) return true;
+  }
+  return false;
+}
+
 export interface GroundOpts {
   /** How far away the weather is, 0..1. One is the disc's own. */
   dim?: number;
@@ -143,6 +185,7 @@ export function useGround(
     if (!box || !holder || !sp) return;
     const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
     const disc = shape === "disc";
+    grounds.set(box, !disc && !clip);
 
     /* The sky: the half of the weather that never moves, so it is not on a
        canvas at all. `isolate` keeps the screening inside this box rather
@@ -313,9 +356,25 @@ export function useGround(
       return () => {
         unstart();
         ro.disconnect();
+        grounds.delete(box);
         holder.replaceChildren();
       };
     }
+
+    /* Under another ground: still, as in a hidden tab (see `grounds`). */
+    let covered = false;
+    let coverAt = 0;
+    const lookCovered = (t: number) => {
+      if (t - coverAt < COVER_CHECK_MS) return covered;
+      coverAt = t;
+      const now = groundCovered(box);
+      if (now !== covered) {
+        covered = now;
+        layer.style.animationPlayState = now ? "paused" : "";
+        box.toggleAttribute("data-ground-covered", now);
+      }
+      return covered;
+    };
 
     /* The only clock left in the ground, and it drives the embers alone. The
        clouds are the compositor's business now. */
@@ -325,7 +384,7 @@ export function useGround(
       last = t;
       /* And while a part is under the hand: thirty repaints a second of the
          ground is a frame budget the drag needs more (J, 2026-10-06). */
-      if (document.hidden || isHeld()) return;
+      if (document.hidden || isHeld() || lookCovered(t)) return;
       clock += dt;
       if (clock >= nextSpark) {
         nextSpark = clock + SPARK_MS / 1000;
@@ -338,6 +397,8 @@ export function useGround(
       unstart();
       cancelAnimationFrame(raf);
       ro.disconnect();
+      grounds.delete(box);
+      box.removeAttribute("data-ground-covered");
       holder.replaceChildren();
     };
   }, [host, clouds, spark, dim, shape, clip]);
