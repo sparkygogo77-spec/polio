@@ -808,6 +808,84 @@
           "near": "[data-manager-pane]"
         }
       ]
+    },
+    {
+      "merge": 172,
+      "commit": "lane",
+      "at": "2026-11-24T12:30:00-08:00",
+      "added": [
+        {
+          "words": "One + on the panel's bottom line opens the send screen; a new coordinator is a choice there, typed in the same line",
+          "where": "[data-terminal-plus]",
+          "explain": "The + and the ^ are one key now. Press it to open the messages and Send; press it again (it turns to ×) to shut them.",
+          "in": "Agents → coordinator panel"
+        },
+        {
+          "words": "Send to is one small dropdown, and a new coordinator's model and effort are one dropdown",
+          "where": "[data-void-new-coord]",
+          "explain": "Pick where Send goes: this coordinator, or a new one that carries its work or starts fresh. Your words in the line are its brief.",
+          "in": "Agents → coordinator panel",
+          "path": [
+            "[data-terminal-plus]"
+          ]
+        },
+        {
+          "words": "Questions & guides is one small key in the send screen",
+          "where": "[data-void-questions]",
+          "explain": "The number is how many questions wait on you. Press it to open Questions & guides on the right.",
+          "in": "Agents → coordinator panel",
+          "path": [
+            "[data-terminal-plus]"
+          ]
+        },
+        {
+          "words": "The queue bars are thicker and brighter, with no grey outline; changes at the same place are one bar, and the label says how many changes wait",
+          "where": "[data-qbar]",
+          "explain": "Each bar is one or more of your changes on their way to the live site; it fills as a chat takes it, builds it and merges it. ×2 means two changes at the same place.",
+          "in": "Top bar, beside the coordinator key"
+        },
+        {
+          "words": "Show chats by colour sits in the coordinator's head, in vivid colours",
+          "where": "[data-rings-filter]",
+          "explain": "Blue working, red needs you, green done. Press a dot to hide or show those chats.",
+          "in": "Agents → coordinator panel"
+        },
+        {
+          "words": "Press the C-number to rename the coordinator; its colour button sits right after it",
+          "where": "[data-manager-cnumber]",
+          "explain": "Type a name of 2 to 16 letters or digits and press Enter; Escape keeps the old one. It is saved on your PC through the Helper.",
+          "in": "Agents → coordinator panel"
+        },
+        {
+          "words": "The orbit's fold is at the top right of the coordinator panel",
+          "where": "[data-agents-orbit-press]",
+          "explain": "Press it to show or fold the ring of chats; folded, it takes no room above the panel.",
+          "in": "Agents → coordinator panel"
+        },
+        {
+          "words": "The coordinator panel has the chat panes' thin border with a slight glow",
+          "where": "[data-manager-column]",
+          "explain": "The thick glowing bezel is gone; the border is the same thin line the chat panes have, in the coordinator's colour.",
+          "in": "Agents → coordinator panel"
+        }
+      ],
+      "removed": [
+        {
+          "words": "The New coordinator box and its row of model buttons"
+        },
+        {
+          "words": "The ^ key beside the +"
+        },
+        {
+          "words": "The Next send goes to a new coordinator tick box"
+        },
+        {
+          "words": "The Orbit row above the coordinator panel"
+        },
+        {
+          "words": "The thick glowing bezel round the coordinator panel"
+        }
+      ]
     }
   ]
 }
