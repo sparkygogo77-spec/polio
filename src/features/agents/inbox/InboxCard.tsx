@@ -1,0 +1,211 @@
+"use client";
+/**
+ * 📨 INBOX: THE DEFAULT CARDS (J, 21 Nov 2026: "I would like to see how these questions would come up, then im
+ * going to try and import that as an interface and create messages how i want to receive them").
+ *
+ * A coordinator's message as it arrives in the Builder: first the Since block (what landed since J's last message
+ * and is not yet told), then each question whole: who asks and when, the question, What / Why / How, every option
+ * with what it gives and the coordinator's pick marked, and a line to type an answer or ask for new options.
+ *
+ * Built to be picked onto a board (the top bar's pick, `studio/interface/pick`): plain parts only, words as words
+ * (no canvas, no pictures of text), and every part names itself with its own `data-inbox-part` on its own line, so
+ * the code index ties each one to the line that draws it and J can move, size and rename them there.
+ *
+ * A press answers through the Helper's `POST /lanes/answer` (the same door as the panes' questions); asking for
+ * new options goes to `POST /lanes/ask`.
+ */
+import * as React from "react";
+import { ANSWER_URL, ASK_URL } from "../Decisions";
+import { STATE_COLOUR, ageOf, carriedWords, whenOf, type Decision } from "../lanes";
+import { partsOf, useCardDesign, type CardPart } from "./design";
+import { sinceParts, type SinceLine } from "./inbox";
+
+const INK = "#f6f1ff", SOFT = "#d9d0ee", DIM = "#a9b6c8", BLUE = "#9fe3ff";
+const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
+const LIVE_BUILDER = "https://polio-two.vercel.app";
+
+type Reply = { ok: true } | { ok: false; says: string };
+async function send(url: string, body: Record<string, string>): Promise<Reply> {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), 4000);
+  try {
+    const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: stop.signal });
+    const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+    return r.ok && j?.ok ? { ok: true } : { ok: false, says: `Not sent: ${j?.error ?? `the Helper answered ${r.status}`}.` };
+  } catch {
+    return { ok: false, says: window.location.origin === LIVE_BUILDER ? "Not sent: the Helper isn't running. Start it, then press again." : "Not sent: the Helper takes answers from the live Builder only, while it runs." };
+  } finally { clearTimeout(timer); }
+}
+
+const card: React.CSSProperties = { boxSizing: "border-box", display: "flex", flexDirection: "column", gap: 8, padding: "12px 13px", borderRadius: 14, background: "#161126", border: "1px solid rgba(255,255,255,.2)", color: INK, fontFamily: mono };
+const field: React.CSSProperties = { boxSizing: "border-box", minWidth: 0, flex: 1, height: 28, padding: "0 10px", borderRadius: 8, border: "1px solid rgba(255,255,255,.28)", background: "rgba(0,0,0,.5)", color: "#fff", font: `12px ${mono}` };
+const small: React.CSSProperties = { height: 28, padding: "0 12px", borderRadius: 8, fontSize: 11.5, fontWeight: 700, color: INK, background: "rgba(255,255,255,.14)", border: "1px solid rgba(255,255,255,.3)" };
+
+/** The first part of every message: what landed since J's last message, newest first; what he was told folds under it. */
+export function SinceCard({ untold, told, folded = false }: { untold: SinceLine[]; told: SinceLine[]; folded?: boolean }) {
+  const [older, setOlder] = React.useState(false);
+  const line = (l: SinceLine, i: number, isNew: boolean) => {
+    const p = sinceParts(l.text);
+    return (
+      <li key={i} data-inbox-since-line={isNew ? "new" : "told"} className="flex flex-col gap-0.5" style={{ padding: "6px 9px", borderRadius: 9, background: isNew ? "rgba(61,255,174,.09)" : "rgba(255,255,255,.05)", borderLeft: `3px solid ${isNew ? STATE_COLOUR.done : "rgba(255,255,255,.25)"}` }}>
+        {p.when ? <span style={{ fontSize: 10.5, color: DIM }}>{p.when}</span> : null}
+        <span style={{ fontSize: 12, lineHeight: 1.35, color: isNew ? INK : SOFT, overflowWrap: "anywhere" }}>{p.words}</span>
+      </li>
+    );
+  };
+  const shown = folded ? untold.slice(0, 3) : untold;
+  return (
+    <section
+      data-inbox-card="since"
+      aria-label="Since your last message"
+      style={{ ...card, borderColor: untold.length ? STATE_COLOUR.done : "rgba(255,255,255,.2)" }}
+    >
+      <header
+        data-inbox-part="since-head"
+        data-label="Since head"
+        className="flex items-baseline gap-2"
+      >
+        <b style={{ fontSize: 13, color: "#fff" }}>Since your last message</b>
+        <span data-inbox-since-count={untold.length} style={{ fontSize: 11, color: untold.length ? STATE_COLOUR.done : DIM }}>{untold.length ? `${untold.length} not yet told` : "nothing new"}</span>
+      </header>
+      {shown.length ? (
+        <ul
+          data-inbox-part="since-new"
+          data-label="Not yet told"
+          className="m-0 flex list-none flex-col gap-1 p-0"
+        >
+          {shown.map((l, i) => line(l, i, true))}
+        </ul>
+      ) : <p data-inbox-part="since-none" data-label="Nothing new" className="m-0" style={{ fontSize: 12, color: SOFT }}>Nothing has landed since you were last told.</p>}
+      {folded && untold.length > shown.length ? <span style={{ fontSize: 11, color: DIM }}>and {untold.length - shown.length} more under Since</span> : null}
+      {!folded && told.length ? (
+        <div
+          data-inbox-part="since-told"
+          data-label="Told already"
+          className="flex flex-col gap-1"
+        >
+          <button type="button" data-inbox-told-toggle="" aria-expanded={older} className="self-start underline" style={{ fontSize: 11.5, color: BLUE }} onClick={() => setOlder((o) => !o)}>{older ? "Hide what you were told" : `Told already · ${told.length}`}</button>
+          {older ? <ul className="m-0 flex list-none flex-col gap-1 p-0">{told.map((l, i) => line(l, i, false))}</ul> : null}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+/** One question whole, answerable where it stands. `who` is the chat it is about, as J reads it. */
+export function QuestionCard({ d, who, colour, now, onAnswered }: { d: Decision; who: string; colour: string; now: number; onAnswered: (d: Decision, answer: string) => void }) {
+  const [busy, setBusy] = React.useState(false);
+  const [said, setSaid] = React.useState("");
+  const [text, setText] = React.useState("");
+  const [tweak, setTweak] = React.useState(false);
+  const [askedFor, setAskedFor] = React.useState(d.ask);
+  const press = async (answer: string) => {
+    if (busy || !answer.trim()) return;
+    setBusy(true); setSaid("");
+    const r = tweak ? await send(ASK_URL, { id: d.id, ask: answer }) : await send(ANSWER_URL, { id: d.id, answer });
+    setBusy(false);
+    if (!r.ok) { setSaid(r.says); return; }
+    setText("");
+    if (tweak) { setAskedFor(answer.trim()); setTweak(false); } else onAnswered(d, answer.trim());
+  };
+  const choose = async (key: string) => {
+    if (busy) return;
+    setBusy(true); setSaid(""); setTweak(false);
+    const r = await send(ANSWER_URL, { id: d.id, answer: key });
+    setBusy(false);
+    if (!r.ok) { setSaid(r.says); return; }
+    onAnswered(d, key);
+  };
+  const pick = d.options.find((o) => o.pick);
+  /* Piece two: the parts in J's own order (the default until he keeps one from a board), a part he left off not drawn. */
+  const design = useCardDesign((s) => s.design);
+  const shown = partsOf(design);
+  const at = (p: CardPart): React.CSSProperties => (shown.includes(p) ? { order: shown.indexOf(p) } : { display: "none" });
+  return (
+    <article
+      data-inbox-card="question"
+      data-inbox-question={d.id}
+      data-inbox-design={design ? "mine" : "default"}
+      data-inbox-order={shown.join()}
+      aria-label={`Question: ${d.question}`}
+      style={{ ...card, borderColor: colour, opacity: busy ? 0.75 : 1 }}
+    >
+      <header
+        data-inbox-part="from"
+        data-label="Who asks"
+        className="flex flex-wrap items-baseline gap-x-2"
+        style={{ fontSize: 11, ...at("from") }}
+      >
+        <b style={{ color: colour }}>{who || d.about || "the coordinator"}</b>
+        <span style={{ color: DIM }}>{carriedWords(d, who) || "asks"}{d.asked ? ` · ${whenOf(d.asked)} (${ageOf(d.asked, now)} ago)` : ""}</span>
+      </header>
+      <h3
+        data-inbox-part="question"
+        data-label="Question"
+        className="m-0 font-bold"
+        style={{ fontSize: 15, lineHeight: 1.25, color: "#fff", overflowWrap: "anywhere", ...at("question") }}
+      >
+        {d.question}
+      </h3>
+      {d.what || d.why || d.how ? (
+        <dl
+          data-inbox-part="whole"
+          data-label="What, why, how"
+          className="m-0 grid gap-x-2 gap-y-1"
+          style={{ gridTemplateColumns: "3.2em 1fr", fontSize: 12, lineHeight: 1.35, color: SOFT, ...at("whole") }}
+        >
+          {d.what ? <><dt className="font-bold text-white">What</dt><dd data-inbox-part="what" data-label="What" className="m-0">{d.what}</dd></> : null}
+          {d.why ? <><dt className="font-bold text-white">Why</dt><dd data-inbox-part="why" data-label="Why" className="m-0">{d.why}</dd></> : null}
+          {d.how ? <><dt className="font-bold text-white">How</dt><dd data-inbox-part="how" data-label="How" className="m-0">{d.how}</dd></> : null}
+        </dl>
+      ) : null}
+      {d.context ? <details data-inbox-part="background" data-label="Background" style={{ fontSize: 12, color: SOFT, ...at("background") }}><summary className="cursor-pointer" style={{ color: BLUE }}>Background</summary><p className="m-0 mt-1 whitespace-pre-wrap">{d.context}</p></details> : null}
+      <div
+        data-inbox-part="options"
+        data-label="Options"
+        className="flex flex-col gap-1.5"
+        style={at("options")}
+      >
+        {d.options.map((o) => (
+          <div
+            key={o.key}
+            data-inbox-option={o.key}
+            data-pick={o.pick ? "1" : undefined}
+            aria-label={`Option ${o.key.toUpperCase()}: ${o.label}`}
+            className="flex items-start gap-2"
+            style={{ padding: "8px 10px", borderRadius: 10, background: o.pick ? "rgba(61,255,174,.1)" : "rgba(255,255,255,.06)", border: `1px solid ${o.pick ? STATE_COLOUR.done : "rgba(255,255,255,.18)"}` }}
+          >
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span style={{ fontSize: 12.5, lineHeight: 1.25, color: "#fff" }}><b>{o.key.toUpperCase()}</b> {o.label}{o.pick ? <span data-inbox-pick="" data-label="Pick mark" className="ml-1.5 rounded-full px-1.5 font-bold" style={{ fontSize: 10, color: "#04140b", background: STATE_COLOUR.done }}>pick</span> : null}</span>
+              {o.desc ? <span data-inbox-gives="" data-label="What it gives" style={{ fontSize: 11, lineHeight: 1.3, color: SOFT }}>{o.desc}</span> : null}
+            </span>
+            <button type="button" data-inbox-choose={o.key} disabled={busy} aria-label={`Choose ${o.key.toUpperCase()}: ${o.label}`} onClick={() => void choose(o.key)} className="shrink-0 rounded-md font-black" style={{ padding: "4px 12px", fontSize: 12, color: "#04121c", background: "#fff" }}>Choose</button>
+          </div>
+        ))}
+      </div>
+      {pick ? (
+        <p
+          data-inbox-part="pick"
+          data-label="The coordinator's pick"
+          className="m-0"
+          style={{ fontSize: 11.5, color: STATE_COLOUR.done, ...at("pick") }}
+        >
+          The coordinator would pick {pick.key.toUpperCase()}: {pick.label}
+        </p>
+      ) : null}
+      <form
+        data-inbox-part="reply"
+        data-label="Type an answer"
+        className="flex gap-1.5"
+        style={at("reply")}
+        onSubmit={(e) => { e.preventDefault(); void press(text); }}
+      >
+        <input data-inbox-type={d.id} aria-label={tweak ? "New options, because" : `Or type an answer to: ${d.question}`} placeholder={tweak ? "New options, because…" : "Or type an answer"} value={text} onChange={(e) => setText(e.target.value)} style={field} />
+        <button type="submit" data-inbox-send={d.id} data-label="Send" disabled={busy || !text.trim()} style={{ ...small, flex: "none", opacity: busy || !text.trim() ? 0.5 : 1 }}>{tweak ? "Ask" : "Send"}</button>
+        <button type="button" data-inbox-tweak={tweak ? "on" : "off"} aria-pressed={tweak} title="Ask the coordinator for new options instead of answering" style={{ ...small, flex: "none", whiteSpace: "nowrap", background: tweak ? BLUE : small.background, color: tweak ? "#04121c" : INK }} onClick={() => setTweak((t) => !t)}>New options</button>
+      </form>
+      {askedFor ? <p data-inbox-asked-for="" data-label="Asked for new options" className="m-0" style={{ fontSize: 11.5, color: BLUE, order: 98 }}>Asked for new options: <span style={{ color: SOFT }}>{askedFor}</span></p> : null}
+      {said ? <p data-inbox-said={d.id} role="status" className="m-0" style={{ fontSize: 12, color: "#ffc9c9", order: 99 }}>{said}</p> : null}
+    </article>
+  );
+}

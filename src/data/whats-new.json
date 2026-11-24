@@ -6,12 +6,23 @@
       "commit": "34f9278",
       "at": "2026-11-17T18:37:30-08:00",
       "added": [
-        { "words": "Mark up words now arrive whole, however long", "where": "[data-markup-button]" },
-        { "words": "New chat sends your marks even with nothing typed", "where": "[data-void-send='new-chat']" },
-        { "words": "The Agents panel shows every send in full", "where": "[data-void-line='you']" }
+        {
+          "words": "Mark up words now arrive whole, however long",
+          "where": "[data-markup-button]"
+        },
+        {
+          "words": "New chat sends your marks even with nothing typed",
+          "where": "[data-void-send='new-chat']"
+        },
+        {
+          "words": "The Agents panel shows every send in full",
+          "where": "[data-void-line='you']"
+        }
       ],
       "removed": [
-        { "words": "The cut that clipped long Mark up notes" }
+        {
+          "words": "The cut that clipped long Mark up notes"
+        }
       ]
     },
     {
@@ -19,9 +30,18 @@
       "commit": "47bdc79",
       "at": "2026-11-17T18:46:46-08:00",
       "added": [
-        { "words": "The coordinator panel stands on the board's nebula, rings top left", "where": "[data-agents-left]" },
-        { "words": "A box: next send goes to a new coordinator", "where": "[data-void-new-coord]" },
-        { "words": "A small model drop-down by the message box", "where": "[data-void-model]" }
+        {
+          "words": "The coordinator panel stands on the board's nebula, rings top left",
+          "where": "[data-agents-left]"
+        },
+        {
+          "words": "A box: next send goes to a new coordinator",
+          "where": "[data-void-new-coord]"
+        },
+        {
+          "words": "A small model drop-down by the message box",
+          "where": "[data-void-model]"
+        }
       ],
       "removed": []
     },
@@ -30,12 +50,31 @@
       "commit": "8f6f78e",
       "at": "2026-11-17T18:48:39-08:00",
       "added": [
-        { "words": "Saving shows as a small icon, only around a save", "where": "[data-save-line]" },
-        { "words": "The keys panel says which token Go live needs", "where": "[data-keys-panel] [data-go-live-why]" }
+        {
+          "words": "Saving shows as a small icon, only around a save",
+          "where": "[data-save-line]"
+        },
+        {
+          "words": "The keys panel says which token Go live needs",
+          "where": "[data-keys-panel] [data-go-live-why]"
+        }
       ],
       "removed": [
-        { "words": "\"needs Vercel\" beside Go live", "where": "[data-go-live] ~ [data-go-live-why]", "near": "[data-go-live]", "side": "below", "w": 150, "h": 20 },
-        { "words": "The \"not on GitHub yet\" bar across the board", "where": "[data-new-site-offer]", "near": "[data-studio-scroll]", "side": "top", "h": 34 }
+        {
+          "words": "\"needs Vercel\" beside Go live",
+          "where": "[data-go-live] ~ [data-go-live-why]",
+          "near": "[data-go-live]",
+          "side": "below",
+          "w": 150,
+          "h": 20
+        },
+        {
+          "words": "The \"not on GitHub yet\" bar across the board",
+          "where": "[data-new-site-offer]",
+          "near": "[data-studio-scroll]",
+          "side": "top",
+          "h": 34
+        }
       ]
     },
     {
@@ -43,11 +82,20 @@
       "commit": "2ab867b",
       "at": "2026-11-17T18:54:53-08:00",
       "added": [
-        { "words": "An Interface card opens on the real board, with every board tool", "where": "[data-build-kind='interface']" },
-        { "words": "Add a screen of the Builder from the add menu", "where": "[data-iface-screen]" }
+        {
+          "words": "An Interface card opens on the real board, with every board tool",
+          "where": "[data-build-kind='interface']"
+        },
+        {
+          "words": "Add a screen of the Builder from the add menu",
+          "where": "[data-iface-screen]"
+        }
       ],
       "removed": [
-        { "words": "The separate Interface page and its own tools", "where": "[data-iface-board]" }
+        {
+          "words": "The separate Interface page and its own tools",
+          "where": "[data-iface-board]"
+        }
       ]
     },
     {
@@ -103,8 +151,14 @@
       "commit": "lane",
       "at": "2026-11-17T20:40:00-08:00",
       "added": [
-        { "words": "Pick any part of the Builder (the coordinator panel too) and it goes onto a board, cut into named parts tied to their code", "where": "[data-dissect-press]" },
-        { "words": "Command: Interface, copy what moved: picked parts you moved, resized or renamed, with their code files, for a chat", "where": "[data-dissect-press]" }
+        {
+          "words": "Pick any part of the Builder (the coordinator panel too) and it goes onto a board, cut into named parts tied to their code",
+          "where": "[data-dissect-press]"
+        },
+        {
+          "words": "Command: Interface, copy what moved: picked parts you moved, resized or renamed, with their code files, for a chat",
+          "where": "[data-dissect-press]"
+        }
       ],
       "removed": []
     },
@@ -113,8 +167,14 @@
       "commit": "lane",
       "at": "2026-11-17T21:00:00-08:00",
       "added": [
-        { "words": "Edits you send from Mark up stay on the board as faint ghosts until they are built, with a tag saying where each is at", "where": "[data-ghost-tag]" },
-        { "words": "A Queued changes box on the board: how many changes you have, grouped by the coordinator, and where each is at", "where": "[data-queued-changes]" }
+        {
+          "words": "Edits you send from Mark up stay on the board as faint ghosts until they are built, with a tag saying where each is at",
+          "where": "[data-ghost-tag]"
+        },
+        {
+          "words": "A Queued changes box on the board: how many changes you have, grouped by the coordinator, and where each is at",
+          "where": "[data-queued-changes]"
+        }
       ],
       "removed": []
     },
@@ -123,9 +183,18 @@
       "commit": "lane",
       "at": "2026-11-18T23:00:00-08:00",
       "added": [
-        { "words": "On an Interface the Screens board runs down to the foot of the window", "where": "[data-frame]" },
-        { "words": "A thin bar under the Screens board scrolls it left and right (or the wheel with Shift)", "where": "[data-side-scroll]" },
-        { "words": "The coordinator panel is 15% narrower, so the board gets the room", "where": "[data-agents-left]" }
+        {
+          "words": "On an Interface the Screens board runs down to the foot of the window",
+          "where": "[data-frame]"
+        },
+        {
+          "words": "A thin bar under the Screens board scrolls it left and right (or the wheel with Shift)",
+          "where": "[data-side-scroll]"
+        },
+        {
+          "words": "The coordinator panel is 15% narrower, so the board gets the room",
+          "where": "[data-agents-left]"
+        }
       ],
       "removed": []
     },
@@ -134,11 +203,18 @@
       "commit": "lane",
       "at": "2026-11-17T22:56:26-08:00",
       "added": [
-        { "words": "The ring board shows your coordinator as the sun and each chat as a ring with its work as planets", "where": "[data-lanes-board]" },
-        { "words": "Rings tilt all the way round and keep their tilt" }
+        {
+          "words": "The ring board shows your coordinator as the sun and each chat as a ring with its work as planets",
+          "where": "[data-lanes-board]"
+        },
+        {
+          "words": "Rings tilt all the way round and keep their tilt"
+        }
       ],
       "removed": [
-        { "words": "Rings stopping at a 70° tilt" }
+        {
+          "words": "Rings stopping at a 70° tilt"
+        }
       ]
     },
     {
@@ -146,10 +222,15 @@
       "commit": "lane",
       "at": "2026-11-18T23:30:00-08:00",
       "added": [
-        { "words": "Drag the rings from anywhere on them (a ring, a name, a planet or the sun) to tilt them", "where": "[data-lanes-board]" }
+        {
+          "words": "Drag the rings from anywhere on them (a ring, a name, a planet or the sun) to tilt them",
+          "where": "[data-lanes-board]"
+        }
       ],
       "removed": [
-        { "words": "The stop sign, and a faint second copy of the names, when you drag a ring" }
+        {
+          "words": "The stop sign, and a faint second copy of the names, when you drag a ring"
+        }
       ]
     },
     {
@@ -157,15 +238,34 @@
       "commit": "lane",
       "at": "2026-11-18T08:30:00-08:00",
       "added": [
-        { "words": "The long bar on each chat says what it uses on your PC (memory, a bar, CPU); the dot in it glows and pulses while that chat is using usage", "where": "[data-manager-pill]" },
-        { "words": "Hover a chat's name row to see its first open question's pictures beside the panel", "where": "[data-manager-pane-head]" },
-        { "words": "The cube is solid: red, green and light blue", "where": "[data-manager-cube]" },
-        { "words": "Ages read 5h or 5m, small, in the bottom right", "where": "[data-manager-age]" },
-        { "words": "One border round the coordinator panel", "where": "[data-manager-column]" }
+        {
+          "words": "The long bar on each chat says what it uses on your PC (memory, a bar, CPU); the dot in it glows and pulses while that chat is using usage",
+          "where": "[data-manager-pill]"
+        },
+        {
+          "words": "Hover a chat's name row to see its first open question's pictures beside the panel",
+          "where": "[data-manager-pane-head]"
+        },
+        {
+          "words": "The cube is solid: red, green and light blue",
+          "where": "[data-manager-cube]"
+        },
+        {
+          "words": "Ages read 5h or 5m, small, in the bottom right",
+          "where": "[data-manager-age]"
+        },
+        {
+          "words": "One border round the coordinator panel",
+          "where": "[data-manager-column]"
+        }
       ],
       "removed": [
-        { "words": "The red question button, the turns count and the repeated name on the coordinator's head" },
-        { "words": "The state dot, the Builder / Blender tag and the turns count on each chat" }
+        {
+          "words": "The red question button, the turns count and the repeated name on the coordinator's head"
+        },
+        {
+          "words": "The state dot, the Builder / Blender tag and the turns count on each chat"
+        }
       ]
     },
     {
@@ -173,15 +273,34 @@
       "commit": "lane",
       "at": "2026-11-18T09:15:00-08:00",
       "added": [
-        { "words": "The line at the foot of the coordinator panel is blank with a blinking cursor; New coordinator is the + at its right", "where": "[data-terminal-row]" },
-        { "words": "A folder after the coordinator's number for each build its chats work on", "where": "[data-manager-builds]" },
-        { "words": "A chat's model reads short: O5.5M is Opus 5.5 on medium, F5.2H is Fable 5.2 on high", "where": "[data-manager-chip-open]" },
-        { "words": "Press a chat's own icon to open it in the desktop app", "where": "[data-manager-open-chat]" },
-        { "words": "Save as a note and Start a new chat are small buttons on a chat's message line; hover says which", "where": "[data-manager-bar]" }
+        {
+          "words": "The line at the foot of the coordinator panel is blank with a blinking cursor; New coordinator is the + at its right",
+          "where": "[data-terminal-row]"
+        },
+        {
+          "words": "A folder after the coordinator's number for each build its chats work on",
+          "where": "[data-manager-builds]"
+        },
+        {
+          "words": "A chat's model reads short: O5.5M is Opus 5.5 on medium, F5.2H is Fable 5.2 on high",
+          "where": "[data-manager-chip-open]"
+        },
+        {
+          "words": "Press a chat's own icon to open it in the desktop app",
+          "where": "[data-manager-open-chat]"
+        },
+        {
+          "words": "Save as a note and Start a new chat are small buttons on a chat's message line; hover says which",
+          "where": "[data-manager-bar]"
+        }
       ],
       "removed": [
-        { "words": "The All / Builder / Blender chips above the chats" },
-        { "words": "The blue Open link, the three dots on a chat's message line, and the word Terminal at the foot" }
+        {
+          "words": "The All / Builder / Blender chips above the chats"
+        },
+        {
+          "words": "The blue Open link, the three dots on a chat's message line, and the word Terminal at the foot"
+        }
       ]
     },
     {
@@ -189,7 +308,9 @@
       "commit": "lane",
       "at": "2026-11-18T09:10:00-08:00",
       "added": [
-        { "words": "A picked part lands as a true copy: no boxes or frames, one copy per pick" }
+        {
+          "words": "A picked part lands as a true copy: no boxes or frames, one copy per pick"
+        }
       ],
       "removed": []
     },
@@ -198,8 +319,14 @@
       "commit": "lane",
       "at": "2026-11-18T10:30:00-08:00",
       "added": [
-        { "words": "🪟 Float: the coordinator panel, live, floating over the board's nebula; drag its head to move it, its corner to size it", "where": "[data-float-panel]" },
-        { "words": "Pick and Mark up name the floating panel as its own board", "where": "[data-float-toggle]" }
+        {
+          "words": "🪟 Float: the coordinator panel, live, floating over the board's nebula; drag its head to move it, its corner to size it",
+          "where": "[data-float-panel]"
+        },
+        {
+          "words": "Pick and Mark up name the floating panel as its own board",
+          "where": "[data-float-toggle]"
+        }
       ],
       "removed": []
     },
@@ -208,8 +335,14 @@
       "commit": "lane",
       "at": "2026-11-18T15:40:00-08:00",
       "added": [
-        { "words": "A Merge button at the top of the coordinator panel: purple when a chat waits, red while sent, yellow when live", "where": "[data-merge-button]" },
-        { "words": "The sun turns the same colour and merges on a press", "where": "[data-orrery-merge]" }
+        {
+          "words": "A Merge button at the top of the coordinator panel: purple when a chat waits, red while sent, yellow when live",
+          "where": "[data-merge-button]"
+        },
+        {
+          "words": "The sun turns the same colour and merges on a press",
+          "where": "[data-orrery-merge]"
+        }
       ],
       "removed": []
     },
@@ -218,7 +351,9 @@
       "commit": "lane",
       "at": "2026-11-18T15:50:00-08:00",
       "added": [
-        { "words": "A rainbow bar for each waiting change beside the coordinator key; pick each coordinator's colour from its chevron" }
+        {
+          "words": "A rainbow bar for each waiting change beside the coordinator key; pick each coordinator's colour from its chevron"
+        }
       ],
       "removed": []
     },
@@ -227,12 +362,22 @@
       "commit": "lane",
       "at": "2026-11-18T15:55:00-08:00",
       "added": [
-        { "words": "🎞️ Every open picture round sits in the one strip above the message box, newest first; it scrolls sideways when there are more", "where": "[data-void-boxes]" },
-        { "words": "Each round wears the border of the chat that made it, with that chat's icon in its top-left corner", "where": "[data-void-box-kind='round']" }
+        {
+          "words": "🎞️ Every open picture round sits in the one strip above the message box, newest first; it scrolls sideways when there are more",
+          "where": "[data-void-boxes]"
+        },
+        {
+          "words": "Each round wears the border of the chat that made it, with that chat's icon in its top-left corner",
+          "where": "[data-void-box-kind='round']"
+        }
       ],
       "removed": [
-        { "words": "A round's pictures popping up beside a chat when you point at it" },
-        { "words": "The +n count on the third box" }
+        {
+          "words": "A round's pictures popping up beside a chat when you point at it"
+        },
+        {
+          "words": "The +n count on the third box"
+        }
       ]
     },
     {
@@ -240,12 +385,27 @@
       "commit": "lane",
       "at": "2026-11-19T00:30:00-08:00",
       "added": [
-        { "words": "One press beside the build's name goes between a site and its Interface", "where": "[data-kind-hop]" },
-        { "words": "The ‹ › arrows reach Interfaces too", "where": "[data-build-cycle]" },
-        { "words": "An Interface's board reads Screens and shows only its screens", "where": "[data-iface-board-label]" }
+        {
+          "words": "One press beside the build's name goes between a site and its Interface",
+          "where": "[data-kind-hop]"
+        },
+        {
+          "words": "The ‹ › arrows reach Interfaces too",
+          "where": "[data-build-cycle]"
+        },
+        {
+          "words": "An Interface's board reads Screens and shows only its screens",
+          "where": "[data-iface-board-label]"
+        }
       ],
       "removed": [
-        { "words": "While an Interface is open: the site's page tabs, Panels, device widths, phone window, preview key and the Look, Motion, Pages and Site tabs", "near": "[data-build-cycle]", "side": "right", "w": 420, "h": 32 }
+        {
+          "words": "While an Interface is open: the site's page tabs, Panels, device widths, phone window, preview key and the Look, Motion, Pages and Site tabs",
+          "near": "[data-build-cycle]",
+          "side": "right",
+          "w": 420,
+          "h": 32
+        }
       ]
     },
     {
@@ -253,19 +413,60 @@
       "commit": "lane",
       "at": "2026-11-19T00:40:00-08:00",
       "added": [
-        { "words": "The panel's options are small icons; hover one for its name", "where": "[data-docked-bar]" },
-        { "words": "Mark up is a pencil on the panel's bottom line", "where": "[data-terminal-row] [data-manager-markup]" },
-        { "words": "Your Mark up edits wait as pencils and blue crosshairs by the cursor", "where": "[data-terminal-row] [data-terminal-line]" },
-        { "words": "One button under the chats folds them all, or opens them all", "where": "[data-manager-fold-toggle]" },
-        { "words": "Each chat shows what it is doing now, in one line", "where": "[data-manager-now]" },
-        { "words": "White, silver, graphite and black for coordinators, and an Any colour button", "where": "[data-agents-colours]" },
-        { "words": "A tip by Mark up's Send: mark everything first, then send once", "where": "[data-markup-bundle]" }
+        {
+          "words": "The panel's options are small icons; hover one for its name",
+          "where": "[data-docked-bar]"
+        },
+        {
+          "words": "Mark up is a pencil on the panel's bottom line",
+          "where": "[data-terminal-row] [data-manager-markup]"
+        },
+        {
+          "words": "Your Mark up edits wait as pencils and blue crosshairs by the cursor",
+          "where": "[data-terminal-row] [data-terminal-line]"
+        },
+        {
+          "words": "One button under the chats folds them all, or opens them all",
+          "where": "[data-manager-fold-toggle]"
+        },
+        {
+          "words": "Each chat shows what it is doing now, in one line",
+          "where": "[data-manager-now]"
+        },
+        {
+          "words": "White, silver, graphite and black for coordinators, and an Any colour button",
+          "where": "[data-agents-colours]"
+        },
+        {
+          "words": "A tip by Mark up's Send: mark everything first, then send once",
+          "where": "[data-markup-bundle]"
+        }
       ],
       "removed": [
-        { "words": "The Merges button in the panel (the Merge button at the top does it)", "near": "[data-docked-bar]", "side": "right", "w": 110, "h": 21 },
-        { "words": "Give the site panel back", "near": "[data-docked-bar]", "side": "right", "w": 27, "h": 21 },
-        { "words": "The ⋯, note box and Note on the coordinator's head", "near": "[data-manager-head]", "side": "below", "w": 260, "h": 20 },
-        { "words": "Mark up's edit list and note box in the Add bar (⋯ still opens the list)" }
+        {
+          "words": "The Merges button in the panel (the Merge button at the top does it)",
+          "near": "[data-docked-bar]",
+          "side": "right",
+          "w": 110,
+          "h": 21
+        },
+        {
+          "words": "Give the site panel back",
+          "near": "[data-docked-bar]",
+          "side": "right",
+          "w": 27,
+          "h": 21
+        },
+        {
+          "words": "The ⋯, note box and Note on the coordinator's head",
+          "near": "[data-manager-head]",
+          "side": "below",
+          "w": 260,
+          "h": 20
+        },
+        {
+          "words": "Mark up's edit list and note box in the Add bar (⋯ still opens the list)"
+        }
       ]
     },
     {
@@ -273,13 +474,26 @@
       "commit": "lane",
       "at": "2026-11-18T17:30:00-08:00",
       "added": [
-        { "words": "🔭 The rings' names are small code words that never sit on each other, the sun or a planet; point at one for the full name", "where": "[data-orrery-ring-name]" },
-        { "words": "Tune opens as a big box under its button with every option showing at once", "where": "[data-lanes-tune-open]" },
-        { "words": "The sun is ORBART's Blender frames playing as a breathing loop", "where": "[data-orrery-sun]" }
+        {
+          "words": "🔭 The rings' names are small code words that never sit on each other, the sun or a planet; point at one for the full name",
+          "where": "[data-orrery-ring-name]"
+        },
+        {
+          "words": "Tune opens as a big box under its button with every option showing at once",
+          "where": "[data-lanes-tune-open]"
+        },
+        {
+          "words": "The sun is ORBART's Blender frames playing as a breathing loop",
+          "where": "[data-orrery-sun]"
+        }
       ],
       "removed": [
-        { "words": "The emoji and the large type on the rings' names" },
-        { "words": "The small Tune box inside the orrery that showed two options at a time" }
+        {
+          "words": "The emoji and the large type on the rings' names"
+        },
+        {
+          "words": "The small Tune box inside the orrery that showed two options at a time"
+        }
       ]
     },
     {
@@ -287,12 +501,23 @@
       "commit": "lane",
       "at": "2026-11-18T18:30:00-08:00",
       "added": [
-        { "words": "🪡 Pressing Merge tells the coordinator which chat it is for, not just the number", "where": "[data-merge-button]" },
-        { "words": "Previous and Next in an opened round go newest first, like the round strip", "where": "[data-manager-slide-step]" },
-        { "words": "A cropped picture opens full screen at its own size, with no jump", "where": "[data-round-open]" }
+        {
+          "words": "🪡 Pressing Merge tells the coordinator which chat it is for, not just the number",
+          "where": "[data-merge-button]"
+        },
+        {
+          "words": "Previous and Next in an opened round go newest first, like the round strip",
+          "where": "[data-manager-slide-step]"
+        },
+        {
+          "words": "A cropped picture opens full screen at its own size, with no jump",
+          "where": "[data-round-open]"
+        }
       ],
       "removed": [
-        { "words": "Previous and Next stepping rounds in the order they were written" }
+        {
+          "words": "Previous and Next stepping rounds in the order they were written"
+        }
       ]
     },
     {
@@ -300,11 +525,19 @@
       "commit": "lane",
       "at": "2026-11-20T10:00:00-08:00",
       "added": [
-        { "words": "📦 Polio Helper installs like a normal Windows program: one setup file, one folder, an entry in Settings > Apps, Start menu items (Helper, Update, Uninstall), any user name", "where": "[data-agents-install-line]" },
-        { "words": "The Helper says its version and commit, so an old one shows", "where": "[data-agents-install-line]" }
+        {
+          "words": "📦 Polio Helper installs like a normal Windows program: one setup file, one folder, an entry in Settings > Apps, Start menu items (Helper, Update, Uninstall), any user name",
+          "where": "[data-agents-install-line]"
+        },
+        {
+          "words": "The Helper says its version and commit, so an old one shows",
+          "where": "[data-agents-install-line]"
+        }
       ],
       "removed": [
-        { "words": "The Helper spread over two folders in your user folder (it moves into one, keeping your pairing)" }
+        {
+          "words": "The Helper spread over two folders in your user folder (it moves into one, keeping your pairing)"
+        }
       ]
     },
     {
@@ -312,9 +545,18 @@
       "commit": "lane",
       "at": "2026-11-20T15:00:00-08:00",
       "added": [
-        { "words": "📥 A chat's finished file (an installer, a model, a zip) shows as a download card under its message in the coordinator panel: name, size, version", "where": "[data-download-card]" },
-        { "words": "Pressing it asks first (Save or Cancel); only Save downloads it", "where": "[data-download-save]" },
-        { "words": "Versions opens every version, newest first; a model opens in Models to rotate and mark up", "where": "[data-download-expand]" }
+        {
+          "words": "📥 A chat's finished file (an installer, a model, a zip) shows as a download card under its message in the coordinator panel: name, size, version",
+          "where": "[data-download-card]"
+        },
+        {
+          "words": "Pressing it asks first (Save or Cancel); only Save downloads it",
+          "where": "[data-download-save]"
+        },
+        {
+          "words": "Versions opens every version, newest first; a model opens in Models to rotate and mark up",
+          "where": "[data-download-expand]"
+        }
       ],
       "removed": []
     },
@@ -323,10 +565,22 @@
       "commit": "lane",
       "at": "2026-11-20T21:30:00-08:00",
       "added": [
-        { "words": "🅿️ Park beside Send in the coordinator's message box puts the whole prompt to the side: words, pictures, Mark up edits. It stays through a reload", "where": "[data-void-park]" },
-        { "words": "Parked prompts sit in a tray above the box, one card each: Edit, Send alone, or delete", "where": "[data-park-tray]" },
-        { "words": "One line says when to send them together and how many messages it saves, or that it is too much for one message and how to split it; one press sends a group as one numbered message", "where": "[data-park-advice]" },
-        { "words": "Paste or drop a picture on the message box and it goes with your words", "where": "[data-void-text-input]" }
+        {
+          "words": "🅿️ Park beside Send in the coordinator's message box puts the whole prompt to the side: words, pictures, Mark up edits. It stays through a reload",
+          "where": "[data-void-park]"
+        },
+        {
+          "words": "Parked prompts sit in a tray above the box, one card each: Edit, Send alone, or delete",
+          "where": "[data-park-tray]"
+        },
+        {
+          "words": "One line says when to send them together and how many messages it saves, or that it is too much for one message and how to split it; one press sends a group as one numbered message",
+          "where": "[data-park-advice]"
+        },
+        {
+          "words": "Paste or drop a picture on the message box and it goes with your words",
+          "where": "[data-void-text-input]"
+        }
       ],
       "removed": []
     },
@@ -335,13 +589,25 @@
       "commit": "lane",
       "at": "2026-11-20T21:30:00-08:00",
       "added": [
-        { "words": "Many parts picked with the lasso: one frame, one tag (\"12 parts\", sizes on hover), one set of handles that sizes them all", "where": "[data-lasso-frame]" },
-        { "words": "Right-click the page, Strip: asks once, then clears every part on the board; undo brings them back", "where": "[data-strip-ask]" },
-        { "words": "The old background-only strip is in the page wheel tray as \"Strip the background only\"" }
+        {
+          "words": "Many parts picked with the lasso: one frame, one tag (\"12 parts\", sizes on hover), one set of handles that sizes them all",
+          "where": "[data-lasso-frame]"
+        },
+        {
+          "words": "Right-click the page, Strip: asks once, then clears every part on the board; undo brings them back",
+          "where": "[data-strip-ask]"
+        },
+        {
+          "words": "The old background-only strip is in the page wheel tray as \"Strip the background only\""
+        }
       ],
       "removed": [
-        { "words": "A name tag, eight handles and a fill button on every lasso-picked part" },
-        { "words": "Strip taking only the background" }
+        {
+          "words": "A name tag, eight handles and a fill button on every lasso-picked part"
+        },
+        {
+          "words": "Strip taking only the background"
+        }
       ]
     },
     {
@@ -349,10 +615,22 @@
       "commit": "lane",
       "at": "2026-11-20T21:40:00-08:00",
       "added": [
-        { "words": "🔍 A piece you pick with the crosshair opens on its own: no board behind it, zoomed to fit", "where": "[data-board-focus]" },
-        { "words": "Pick a second and a wheel slides between them, each zoomed to fit (arrows, the mouse wheel over it, or Alt + ← / →)", "where": "[data-focus-wheel]" },
-        { "words": "On the board puts every piece back at its position; pick a part there and press Focus to go back in", "where": "[data-focus-board]" },
-        { "words": "On its own marks a piece as not part of a site, so its build opens straight in Focus", "where": "[data-focus-own]" }
+        {
+          "words": "🔍 A piece you pick with the crosshair opens on its own: no board behind it, zoomed to fit",
+          "where": "[data-board-focus]"
+        },
+        {
+          "words": "Pick a second and a wheel slides between them, each zoomed to fit (arrows, the mouse wheel over it, or Alt + ← / →)",
+          "where": "[data-focus-wheel]"
+        },
+        {
+          "words": "On the board puts every piece back at its position; pick a part there and press Focus to go back in",
+          "where": "[data-focus-board]"
+        },
+        {
+          "words": "On its own marks a piece as not part of a site, so its build opens straight in Focus",
+          "where": "[data-focus-own]"
+        }
       ],
       "removed": []
     },
@@ -397,10 +675,18 @@
       "commit": "lane",
       "at": "2026-11-20T23:30:00-08:00",
       "added": [
-        { "words": "Remove Helper from this PC: a red button at the bottom of the Agents dock (the page you pair on). It works only while this browser is paired, and only after you type REMOVE" },
-        { "words": "Before anything goes, the Helper lists what it will take off the PC, read from the PC just then: its folder, shortcuts, Start menu entry, Installed apps entry, link, settings, and what is still running. Your Pleo folder and work are listed as not touched" },
-        { "words": "The removal now also finds things older installs never wrote down (desktop shortcuts, Start menu, Startup), ends what is still running out of the folder, and checks each thing is gone" },
-        { "words": "Needs the Helper updated once: run Update Polio Helper after this merge" }
+        {
+          "words": "Remove Helper from this PC: a red button at the bottom of the Agents dock (the page you pair on). It works only while this browser is paired, and only after you type REMOVE"
+        },
+        {
+          "words": "Before anything goes, the Helper lists what it will take off the PC, read from the PC just then: its folder, shortcuts, Start menu entry, Installed apps entry, link, settings, and what is still running. Your Pleo folder and work are listed as not touched"
+        },
+        {
+          "words": "The removal now also finds things older installs never wrote down (desktop shortcuts, Start menu, Startup), ends what is still running out of the folder, and checks each thing is gone"
+        },
+        {
+          "words": "Needs the Helper updated once: run Update Polio Helper after this merge"
+        }
       ],
       "removed": []
     },
@@ -409,9 +695,18 @@
       "commit": "lane",
       "at": "2026-11-20T23:45:00-08:00",
       "added": [
-        { "words": "📎 Whatever you click or select on the board shows as its exact picture just above the coordinator's message line", "where": "[data-clip-strip]" },
-        { "words": "Tick a picture and it goes with your next message to the coordinator, named; tick again takes it out", "where": "[data-clip-tick]" },
-        { "words": "Many picks stack upward over the chats; past eight, +N shows them all; × lets one go", "where": "[data-clip-picks]" }
+        {
+          "words": "📎 Whatever you click or select on the board shows as its exact picture just above the coordinator's message line",
+          "where": "[data-clip-strip]"
+        },
+        {
+          "words": "Tick a picture and it goes with your next message to the coordinator, named; tick again takes it out",
+          "where": "[data-clip-tick]"
+        },
+        {
+          "words": "Many picks stack upward over the chats; past eight, +N shows them all; × lets one go",
+          "where": "[data-clip-picks]"
+        }
       ],
       "removed": []
     },
@@ -420,24 +715,78 @@
       "commit": "lane",
       "at": "2026-11-20T23:30:00-08:00",
       "added": [
-        { "words": "📐 Drag a picked panel piece by an edge and it lays itself out again like the real panel: rows widen, words wrap, icons and buttons keep their size, what sits at the right stays at the right", "where": "[data-resize]" },
-        { "words": "Drag a part inside a picked piece (its bottom handle, say) and that part grows while everything under it moves down", "where": "[data-resize='s']" },
-        { "words": "Drag a site section by an edge and what is inside follows: across it widens, centred stays centred, right stays right, words wrap and their box grows", "where": "[data-resize='e']" },
-        { "words": "A picture has no layout, so it scales and says \"picture: scales\" while you drag", "where": "[data-stretch-note]" },
-        { "words": "Hold Shift to keep the shape, Alt to pull both sides from the middle; one undo puts a whole stretch back", "where": "[data-resize='se']" }
+        {
+          "words": "📐 Drag a picked panel piece by an edge and it lays itself out again like the real panel: rows widen, words wrap, icons and buttons keep their size, what sits at the right stays at the right",
+          "where": "[data-resize]"
+        },
+        {
+          "words": "Drag a part inside a picked piece (its bottom handle, say) and that part grows while everything under it moves down",
+          "where": "[data-resize='s']"
+        },
+        {
+          "words": "Drag a site section by an edge and what is inside follows: across it widens, centred stays centred, right stays right, words wrap and their box grows",
+          "where": "[data-resize='e']"
+        },
+        {
+          "words": "A picture has no layout, so it scales and says \"picture: scales\" while you drag",
+          "where": "[data-stretch-note]"
+        },
+        {
+          "words": "Hold Shift to keep the shape, Alt to pull both sides from the middle; one undo puts a whole stretch back",
+          "where": "[data-resize='se']"
+        }
       ],
       "removed": [
-        { "words": "The empty box that grew on its own when you dragged an edge" }
+        {
+          "words": "The empty box that grew on its own when you dragged an edge"
+        }
       ]
+    },
+    {
+      "merge": 145,
+      "commit": "lane",
+      "at": "2026-11-22T14:00:00-08:00",
+      "added": [
+        {
+          "words": "📨 A shelf on the coordinator panel: Since, Questions, Guides and Pictures, each with its count and its newest one, one press away whatever the chats say",
+          "where": "[data-inbox-shelf]"
+        },
+        {
+          "words": "Questions opens every open question as a card: who asks, the question, What, Why, How, each option with what it gives, the coordinator's pick, and a line to answer",
+          "where": "[data-inbox-jump='questions']"
+        },
+        {
+          "words": "Every message starts with what landed since your last one and is not yet told",
+          "where": "[data-inbox-jump='since']"
+        },
+        {
+          "words": "Guides opens the newest how-to whole; Pictures opens the newest picture sent or received; older ones are one press further",
+          "where": "[data-inbox-jump='guides']"
+        },
+        {
+          "words": "Pick a question card onto a board (the pick button in the top bar): it comes apart into named parts. Move them or delete one, then \"Use this board's card design\" draws every question your way",
+          "where": "[data-dissect-press]"
+        }
+      ],
+      "removed": []
     },
     {
       "merge": 146,
       "commit": "lane",
       "at": "2026-11-22T12:00:00-08:00",
       "added": [
-        { "words": "🎚️ A slider at the top of the Agents panel sets how many chats can work at once (1 to 12); drag it and it is saved", "where": "[data-chat-room-slider]" },
-        { "words": "It says the room you have: \"3 more chats can start\" and \"2 of 5 working\"; when all are busy, drag up for more room", "where": "[data-chat-room-words]" },
-        { "words": "Without the Polio Helper running it shows the number and says to start the Helper to change it", "where": "[data-chat-room-why]" }
+        {
+          "words": "🎚️ A slider at the top of the Agents panel sets how many chats can work at once (1 to 12); drag it and it is saved",
+          "where": "[data-chat-room-slider]"
+        },
+        {
+          "words": "It says the room you have: \"3 more chats can start\" and \"2 of 5 working\"; when all are busy, drag up for more room",
+          "where": "[data-chat-room-words]"
+        },
+        {
+          "words": "Without the Polio Helper running it shows the number and says to start the Helper to change it",
+          "where": "[data-chat-room-why]"
+        }
       ],
       "removed": []
     },
@@ -446,8 +795,38 @@
       "commit": "lane",
       "at": "2026-11-22T13:40:00-08:00",
       "added": [
-        { "words": "Download the Helper's installer from the Agents panel: one file you double-click", "where": "[data-agents-installer]" },
-        { "words": "Bring the Polio Helper's screen in from a space's panel and restyle it before installing anything", "where": "[data-helper-kit]" }
+        {
+          "words": "Download the Helper's installer from the Agents panel: one file you double-click",
+          "where": "[data-agents-installer]"
+        },
+        {
+          "words": "Bring the Polio Helper's screen in from a space's panel and restyle it before installing anything",
+          "where": "[data-helper-kit]"
+        }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 148,
+      "commit": "lane",
+      "at": "2026-11-22T13:50:00-08:00",
+      "added": [
+        {
+          "words": "What it made sorts finished work by kind, each with a drawn icon and a count; press a kind to see only it",
+          "where": "[data-kinds-shelf]"
+        },
+        {
+          "words": "Anything that runs or installs lists every way to do it, each exact line whole",
+          "where": "[data-kind-ways]"
+        },
+        {
+          "words": "The Helper's installer is marked a script, with all four ways to run or install it",
+          "where": "[data-agents-installer-kind]"
+        },
+        {
+          "words": "Download cards show the file's kind",
+          "where": "[data-file-kind]"
+        }
       ],
       "removed": []
     },
@@ -456,19 +835,228 @@
       "commit": "lane",
       "at": "2026-11-22T21:38:42Z",
       "added": [
-        { "words": "Go: pack this project. One press on the Builds page packs the project into one folder (and a zip) a new chat can start from, with START-HERE on top", "where": "[data-go-pack-button]" },
-        { "words": "It says how many files and how big before it runs, then Packed with Open folder and Download", "where": "[data-go-pack]" },
-        { "words": "The pack unzips anywhere: no folder path or user name of this PC is in it, and one command sets it up", "where": "[data-go-pack]" }
+        {
+          "words": "Go: pack this project. One press on the Builds page packs the project into one folder (and a zip) a new chat can start from, with START-HERE on top",
+          "where": "[data-go-pack-button]"
+        },
+        {
+          "words": "It says how many files and how big before it runs, then Packed with Open folder and Download",
+          "where": "[data-go-pack]"
+        },
+        {
+          "words": "The pack unzips anywhere: no folder path or user name of this PC is in it, and one command sets it up",
+          "where": "[data-go-pack]"
+        }
       ],
       "removed": []
     },
     {
       "merge": 150,
       "commit": "lane",
+      "at": "2026-11-22T14:05:00-08:00",
+      "added": [
+        {
+          "words": "Install the Helper shows wherever the Builder says the Helper is not connected, not only inside the setup steps",
+          "where": "[data-install-helper]"
+        }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 152,
+      "commit": "lane",
+      "at": "2026-11-22T14:20:00-08:00",
+      "added": [
+        {
+          "words": "The Helper installer works again: it failed with 404 Not Found because it read its script from GitHub, which is private. It reads it from the Builder now, and so do the paste-in line and Update Polio Helper",
+          "where": "[data-agents-installer]"
+        },
+        {
+          "words": "If setup fails it says which address did not answer, and if Git is not signed in to GitHub it says so and what to do",
+          "where": "[data-agents-installer]"
+        }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 155,
+      "commit": "lane",
+      "at": "2026-11-22T15:30:00-08:00",
+      "added": [
+        {
+          "words": "🔎 Picking a part with the crosshair only picks it: the press no longer also presses what is under it (Mark up no longer turns on, a chat no longer opens in the desktop app)",
+          "where": "[data-dissect-press]"
+        },
+        {
+          "words": "An Interface card says what it is now and that pressing its picture opens its board",
+          "where": "[data-card-kind-door='interface']"
+        }
+      ],
+      "removed": [
+        {
+          "words": "The Interface card's line that screens and sections come next (they are here)"
+        }
+      ]
+    },
+    {
+      "merge": 156,
+      "commit": "lane",
+      "at": "2026-11-22T14:00:00-08:00",
+      "added": [
+        {
+          "words": "🔎 Before any chats have been read, the chat slider says only its limit: \"up to 5 chats at once\"",
+          "where": "[data-chat-room-words]"
+        },
+        {
+          "words": "Set up the helper says what the installer needs on the PC first: Node 24 or newer, and Git",
+          "where": "[data-agents-setup-steps]"
+        },
+        {
+          "words": "The rings show only the coordinator whose panel is open; \"All 2\" by Tune shows every coordinator's again",
+          "where": "[data-orrery-all]"
+        },
+        {
+          "words": "With Chrome blocking, the slider says so instead of \"Start the Polio Helper\", and the block is named one way",
+          "where": "[data-chat-room-why]"
+        }
+      ],
+      "removed": [
+        {
+          "words": "\"0 of 5 working\" on the chat slider when the Builder could not know how many chats work"
+        },
+        {
+          "words": "The other coordinators' rings beside an open coordinator panel (the button brings them back)"
+        }
+      ]
+    },
+    {
+      "merge": 151,
+      "commit": "lane",
+      "at": "2026-11-22T14:00:00-08:00",
+      "added": [
+        {
+          "words": "👁️ Every chat's row says what kind of agent it is, with its own drawn mark: coordinator, chat, helper or background job; hover or press the word for what it means",
+          "where": "[data-watch-type-word]"
+        },
+        {
+          "words": "The row shows its model and its tokens, each number labelled: \"context now\" and \"spent so far\"",
+          "where": "[data-watch-context]"
+        },
+        {
+          "words": "\"last step 5 s ago\" says how live it is; a working chat silent past two minutes says \"quiet for 3 min\"",
+          "where": "[data-watch-live]"
+        },
+        {
+          "words": "Press the small arrow on the row for its newest steps and what it is on now",
+          "where": "[data-watch-press]"
+        },
+        {
+          "words": "Helpers and background jobs show as small rows under the chat that started them",
+          "where": "[data-watch-under]"
+        }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 157,
+      "commit": "lane",
+      "at": "2026-11-22T15:00:00-08:00",
+      "added": [
+        {
+          "words": "🎚️ The chat-limit slider is one line inside each coordinator's own panel, under its tabs: the room left, that coordinator's working chats, and the slider beside them",
+          "where": "[data-chat-room]"
+        },
+        {
+          "words": "🎨 The coordinators' colours are one dropdown box at the top right of the coordinator panel",
+          "where": "[data-colour-drop]"
+        },
+        {
+          "words": "A colour you pick for a coordinator stays: it no longer snaps back a few seconds later",
+          "where": "[data-manager-head]"
+        },
+        {
+          "words": "↕ Drag the small edge under the rings to size the top of the coordinator panel; it is remembered, and a double-click puts it back",
+          "where": "[data-top-edge]"
+        },
+        {
+          "words": "Your changes wait as small chips at the right of the panel's bottom line: a pencil for something drawn, a crosshair with arrows for a move, a small picture for a part you picked",
+          "where": "[data-line-queue]"
+        },
+        {
+          "words": "Press a chip and that one change opens over the line: its own picture at a size you can read, or a move's details (what, from where, to where)",
+          "where": "[data-line-card]"
+        },
+        {
+          "words": "Pressing into the bottom line to type opens an empty box; your changes stay as chips",
+          "where": "[data-terminal-line]"
+        },
+        {
+          "words": "The five tabs under the coordinator's name say what they are: Words, Rounds, Private, Made, Float; the four shelf buttons show their whole word",
+          "where": "[data-docked-bar]"
+        },
+        {
+          "words": "The Builder's top-right Mark up button is just a pencil",
+          "where": "[data-markup-button]"
+        }
+      ],
+      "removed": [
+        {
+          "words": "The slider strip above the rings"
+        },
+        {
+          "words": "The small ▾ beside the coordinator key that opened the colours"
+        },
+        {
+          "words": "The Mark up pencil inside the coordinator panel's bottom line"
+        },
+        {
+          "words": "The picture cards that lay over the messages, and your changes laid out again when you opened the box to type"
+        },
+        {
+          "words": "The Merge pill under the coordinator's name, and the merge button on its rings"
+        }
+      ]
+    },
+    {
+      "merge": 154,
+      "commit": "lane",
+      "at": "2026-11-22T15:10:00-08:00",
+      "added": [
+        {
+          "words": "The Agents panel is mostly the coordinator: the Helper line and the chat limit are one small row each",
+          "where": "[data-agents-slim-row]"
+        },
+        {
+          "words": "The chat limit is a counter and a short slider; hover or press the counter for the words",
+          "where": "[data-chat-room-count]"
+        },
+        {
+          "words": "Fold the orbit away with one press; it stays folded, and starts folded on a short window",
+          "where": "[data-agents-orbit-press]"
+        },
+        {
+          "words": "With the Helper off, the line says once how old the rows are, and the rows are dimmed",
+          "where": "[data-agents-setup]"
+        }
+      ],
+      "removed": [
+        {
+          "words": "The tall Helper box and the tall chat-limit box: Install, Again and Set up are behind one more press",
+          "where": "[data-agents-setup-more-press]"
+        }
+      ]
+    },
+    {
+      "merge": 158,
+      "commit": "lane",
       "at": "2026-11-22T12:00:00-08:00",
       "added": [
-        { "words": "Finished work can merge itself: a chat marks its last commit ready and GitHub checks and merges it, with no second chat woken (it starts once you tick one box on GitHub)" },
-        { "words": "Two chats finishing at once no longer trip over this list: each entry gets the next free number as it lands" }
+        {
+          "words": "Finished work can merge itself: a chat marks its last commit ready and GitHub checks and merges it, with no second chat woken (it starts once you tick one box on GitHub)"
+        },
+        {
+          "words": "Two chats finishing at once no longer trip over this list: each entry gets the next free number as it lands"
+        }
       ],
       "removed": []
     }

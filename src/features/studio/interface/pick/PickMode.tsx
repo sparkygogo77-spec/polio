@@ -67,6 +67,28 @@ function Outline({ seen, depth }: { seen: Seen; depth: number }) {
   );
 }
 
+/**
+ * The press that takes a part is the pick's alone (🔎 BOARDCHECK, 22 Nov: taking a part turns pick mode off on
+ * pointerdown, so the release and the click of the same press reached the part underneath; picking a chat's icon
+ * also opened that chat in the desktop app). Its pointerup, mouseup and click are kept from the page until the
+ * click has passed, or a moment after the release when no click follows.
+ */
+function swallowRestOfPress() {
+  const types = ["pointerup", "mouseup", "click", "dblclick", "contextmenu"] as const;
+  let t = 0;
+  const stop = () => { window.clearTimeout(t); for (const k of types) window.removeEventListener(k, eat, true); };
+  function eat(e: Event) {
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    if (e.type === "click") stop();
+    else if (e.type === "mouseup") { window.clearTimeout(t); t = window.setTimeout(stop, 80); }
+  }
+  for (const k of types) window.addEventListener(k, eat, true);
+  /* A press never released over the window (dragged out of it) must not eat a later click. */
+  t = window.setTimeout(stop, 15_000);
+}
+
 function PickLayer() {
   const [seen, setSeen] = React.useState<Seen | null>(null);
   const trail = React.useRef<Element[]>([]);
@@ -119,6 +141,7 @@ function PickLayer() {
       if (e.type === "pointerdown" && (e as PointerEvent).button === 0) {
         /* A press with nothing outlined yet takes what is under it. */
         if (!trail.current.length) aim(e.clientX, e.clientY);
+        swallowRestOfPress();
         void take();
       }
     };

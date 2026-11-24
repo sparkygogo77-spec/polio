@@ -10,6 +10,7 @@ import * as React from "react";
 import { useUi } from "@/core/ui-state/store";
 import { useLive } from "../feed";
 import type { FinishedFile } from "../lanes";
+import { FileKind } from "../kinds";
 
 /** Bytes as J reads them. */
 export function sizeWords(n: number | null): string {
@@ -79,6 +80,7 @@ export function DownloadCard({ files, from }: { files: FinishedFile[]; from: str
               ) : null}
             </div>
             {said[top.path] ? <span data-download-said="" style={{ fontSize: 11, color: "#b9c6d8" }}>{said[top.path]}</span> : null}
+            <FileKind file={top} />
             {isOpen || (!more && MODEL_VIEW.test(top.path)) ? (
               <ol data-download-versions="" className="m-0 flex list-none flex-col gap-1 p-0">
                 {(isOpen ? g.versions : [top]).map((f: FinishedFile) => (

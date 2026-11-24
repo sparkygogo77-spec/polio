@@ -38,8 +38,10 @@ import {
   ringLine, ringPoint, ringSegments, ringState, ringTarget, searchArchive, startTilt, stepBody, thinkingShare, tumbleAt, tumbleSpeed, veilFeed, whenOf,
   MAX_PLANETS, orbitOf, planetAngle, productNow, sunsAt, workOf, workingChats, wrapTurn, type WorkPiece,
   type Body, type Decision, type LaneChat, type LaneCoordinator, type LanesFeed, type Rgb, type Seen,
+  onlyCoordinator,
 } from "./lanes";
 import { areaColour, hitRadius, keepInside } from "./manager";
+import { InstallHelper } from "./connect/InstallHelper";
 
 /** J may drop the chat panel's field and Send; the rest of the panel stays. */
 const CHAT_BOX_SEND = true;
@@ -755,6 +757,7 @@ function RingBoard({ beside }: { beside?: BesideColumns } = {}) {
           {!feed ? (
             <p data-lanes-empty="" className="absolute inset-x-0 top-[62%] mx-auto max-w-sm text-center text-small" style={{ color: "#d8d0ee" }}>
               {reached ? "No chats yet: the helper has no lanes.json on this PC." : "The chats are listed on your PC, and the helper isn't answering. Start it from the Helper tab."}
+              {reached ? null : <span className="mt-2 block"><InstallHelper where="board" /></span>}
             </p>
           ) : null}
         </div>
@@ -969,7 +972,14 @@ const placePath = (d: string, s: number, dx: number) => d.replace(/(-?\d+(?:\.\d
  */
 function Orrery({ beside }: { beside: BesideColumns }) {
   const priv = usePrivate((s) => s.on);
-  const feed = React.useMemo(() => (beside.feed ? veilFeed(beside.feed, priv, badgeOf) : null), [beside.feed, priv]);
+  /* 🔎 AGENTCHECK (J, 22 Nov): beside an open coordinator panel only that coordinator's sun and rings are drawn; the
+     button by Tune shows every coordinator's again. The whole-screen manager stands every coordinator side by side, so all. */
+  const openCoord = useAgents((s) => s.left);
+  const wholeScreen = useAgents((s) => s.manager);
+  const [allCoords, setAllCoords] = React.useState(false);
+  const liveCoords = beside.feed ? beside.feed.coordinators.filter((c) => !c.retired).length : 0;
+  const oneOnly = !wholeScreen && !allCoords && liveCoords > 1;
+  const feed = React.useMemo(() => (beside.feed ? veilFeed(oneOnly ? onlyCoordinator(beside.feed, openCoord) : beside.feed, priv, badgeOf) : null), [beside.feed, priv, oneOnly, openCoord]);
   const look = useTune(BOARD_TUNE) as unknown as BoardLook;
   const [tuning, setTuning] = React.useState(false);
   const tuneBtn = React.useRef<HTMLButtonElement>(null);
@@ -1237,6 +1247,13 @@ function Orrery({ beside }: { beside: BesideColumns }) {
   return (
     <div data-lanes-board="beside" data-orrery="" className="relative flex h-full min-h-0 w-full flex-col select-none" style={{ color: "#fff", userSelect: "none", WebkitUserSelect: "none" }} onDragStart={(e) => e.preventDefault()}>
       <div className="absolute right-2 top-2 z-20 flex gap-1.5">
+        {!wholeScreen && liveCoords > 1 ? (
+          <button type="button" data-orrery-all={allCoords ? "on" : "off"} aria-pressed={allCoords} onClick={() => setAllCoords((a) => !a)}
+            title={allCoords ? "Showing every coordinator's chats. Press for only the coordinator whose panel is open." : `Showing only this coordinator's chats. Press to show all ${liveCoords} coordinators'.`}
+            className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold" style={{ color: "#021018", background: allCoords ? "#fff" : "rgba(255,255,255,.55)" }}>
+            {allCoords ? "Only this" : `All ${liveCoords}`}
+          </button>
+        ) : null}
         <button ref={tuneBtn} type="button" data-lanes-tune-open="" aria-expanded={tuning} onClick={() => setTuning((x) => !x)} title="Tune the board: tilt, spin, size, light, speeds"
           className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold" style={{ color: "#021018", background: tuning ? "#fff" : "oklch(0.85 0.17 205)" }}>
           <Sliders className="size-3.5" /> Tune

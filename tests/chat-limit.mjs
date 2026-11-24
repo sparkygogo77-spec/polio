@@ -102,6 +102,12 @@ async function partTwo(BASE) {
     });
     await ctx.route("**/api/lanes", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ feed: null }) }));
     await ctx.addInitScript(() => { try { localStorage.setItem("polio.helper.seen", "1"); } catch {} });
+    /* Chrome allows the Builder the PC here (it just read the Helper), so a failed read later means the Helper is off:
+       a headless browser answers "prompt" whatever happened, which the slider reads as Chrome's block (AGENTCHECK). */
+    await ctx.addInitScript(() => {
+      const real = navigator.permissions.query.bind(navigator.permissions);
+      navigator.permissions.query = (d) => (d?.name === "loopback-network" ? Promise.resolve({ state: "granted", addEventListener() {}, removeEventListener() {} }) : real(d));
+    });
     const page = await ctx.newPage();
     page.on("pageerror", (e) => errors.push(e.message));
     page.setDefaultTimeout(60_000);

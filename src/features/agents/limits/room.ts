@@ -15,27 +15,31 @@ export const SLOTS_DEFAULT = 5;
 export const APP_RUNS = 5;
 
 export const NO_HELPER_WORDS = "Start the Polio Helper to change this";
+/** Chrome is what stands between the Builder and the PC (blocked, or not yet allowed): the Helper may well be running. */
+export const CHROME_WORDS = "Chrome has to let the Builder reach this PC first: see the line at the top of this panel";
 export const OLD_HELPER_WORDS = "Update the Polio Helper to change this";
 export const APP_WORDS = `the app runs ${APP_RUNS} at once; the rest wait as cards`;
 export const COST_WORDS = "more chats is faster, not cheaper: each one costs about 100k to 200k tokens to start";
 
 /**
  * Chats working now: every chat whose state is working, on every coordinator that isn't retired. A coordinator
- * has no state of its own in the feed, so it counts only when it is listed as a chat.
+ * has no state of its own in the feed, so it counts only when it is listed as a chat. With no feed (no Helper has
+ * answered in this browser yet) the count is not known: null, never a made-up 0 (AGENTCHECK, 22 Nov).
  */
-export function workingNow(feed: LanesFeed | null): number {
-  if (!feed) return 0;
+export function workingNow(feed: LanesFeed | null): number | null {
+  if (!feed) return null;
   return feed.coordinators.filter((c) => !c.retired).reduce((n, c) => n + c.chats.filter((x) => x.state === "work").length, 0);
 }
 
-/** The big line: how much room is left, or (at the limit) the way to get more. */
-export function roomWords(working: number, slots: number): string {
+/** The big line: how much room is left, or (at the limit) the way to get more; only the limit while the count is not known. */
+export function roomWords(working: number | null, slots: number): string {
+  if (working === null) return `up to ${slots} chat${slots === 1 ? "" : "s"} at once`;
   const left = slots - working;
   if (left <= 0) return `all ${slots} working: drag up for more room`;
   return `${left} more chat${left === 1 ? "" : "s"} can start`;
 }
 
-/** The small line under it. */
-export const workingWords = (working: number, slots: number) => `${Math.min(working, slots)} of ${slots} working`;
+/** The small line under it; nothing while the count is not known. */
+export const workingWords = (working: number | null, slots: number) => (working === null ? "" : `${Math.min(working, slots)} of ${slots} working`);
 
 export const clampSlots = (n: number) => Math.max(SLOTS_MIN, Math.min(SLOTS_MAX, Math.round(n)));

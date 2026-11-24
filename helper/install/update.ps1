@@ -6,11 +6,17 @@ try {
   $cfg = Get-Content -Raw (Join-Path $root 'helper.json') | ConvertFrom-Json
   $mine = Get-Content -Raw (Join-Path $root 'installed.json') | ConvertFrom-Json
   $old = (& git -C $cfg.repo rev-parse HEAD 2>$null)
-  $v = Invoke-RestMethod $mine.versionUrl
+  # The installer comes from the Builder itself (the repository is private: GitHub's raw address answers 404).
+  function ReadWeb([string]$u) { try { Invoke-RestMethod $u } catch { throw "$u did not answer: $($_.Exception.Message)" } }
+  $scriptUrl = if ($mine.scriptUrl) { $mine.scriptUrl } else { $mine.versionUrl -replace '/api/version$', '/api/helper/install.ps1' }
+  $v = ReadWeb $mine.versionUrl
   if ($old -eq $v.commit) { Write-Host "`nPolio Helper is already on the live version ($($v.short)). Nothing to do." -ForegroundColor Green }
   else {
     Write-Host "The live Builder is $($v.short). Updating Polio Helper to it."
-    $install = Invoke-RestMethod "$($mine.rawUrl)/$($v.commit)/helper/install/install.ps1"
+    $from = "$($scriptUrl)?commit=$($v.commit)"
+    $install = ReadWeb $from
+    # A wrong address on the Builder answers with a web page, not an error: never run that as a script.
+    if ($install -isnot [string] -or $install -notmatch '^(# Polio Helper|throw )') { throw "$from did not hand out the installer." }
     & ([scriptblock]::Create($install)) -Commit $v.commit -Name $mine.name -Root $root -Pleo $cfg.pleo -Port $cfg.port
     $changes = @(& git -C $cfg.repo log --reverse --format='- %ad  %s' --date=format:'%d %b' "$old..$($v.commit)" -- helper 2>$null)
     Write-Host "`nWHAT CHANGED IN THE HELPER" -ForegroundColor Cyan

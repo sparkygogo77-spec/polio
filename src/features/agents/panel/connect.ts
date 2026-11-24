@@ -33,6 +33,18 @@ export const READING_WORDS = "Reading the chats…";
 export const NOT_PAIRED_WORDS = "This browser is not paired with your PC";
 export const BLOCKED_WORDS = "Chrome is not letting the Builder reach your PC: press the icon left of the address, Local network access, Allow.";
 
+/*
+ * 🪶 SLIM (J, 22 Nov: "it says not connected but below its looking like it is"): the "not answering" state says one
+ * thing. The Helper is off, and the rows under the line are the copy this browser kept: how old they are is said
+ * once, on that line, and the rows are dimmed while it is true.
+ */
+export const OFF_WORDS = "Helper off";
+/** "rows from 3 min ago": the age of the kept rows, once. */
+export const rowsFromWords = (age: string) => `rows from ${age}`;
+/** The kept rows are old enough to say so (and to dim): read more than 30 s ago. */
+export const ROWS_STALE_MS = 30_000;
+export const rowsStale = (readAt: number, now: number) => readAt > 0 && now - readAt > ROWS_STALE_MS;
+
 /** The Pair strip shows when this browser cannot send: the frame says pair, or a send was refused. */
 export const needsPair = (c: Pick<Connect, "frame" | "refused">) => c.frame === "pair" || c.refused;
 /** Green means this browser can send: the Helper says paired AND its frame here is live. */
@@ -40,10 +52,11 @@ export const canSend = (helperState: string, c: Pick<Connect, "frame" | "refused
 
 /**
  * The words for an empty chats list, by what is known. `asked` false: no read has come back yet.
- * `blocked`: Chrome said no. Otherwise the helper is off (or the feed is empty).
+ * `blocked`: Chrome said no, told with the setting's name this Chrome has (`name`, else the one last read), so the
+ * list and the strip above it never name two settings (AGENTCHECK, 22 Nov). Otherwise the helper is off (or the feed is empty).
  */
-export function emptyWords(o: { asked: boolean; helperState: string; access: LocalAccess; reached: boolean }): string {
-  if (o.access === "denied") return BLOCKED_WORDS;
+export function emptyWords(o: { asked: boolean; helperState: string; access: LocalAccess; reached: boolean; name?: AccessName }): string {
+  if (o.access === "denied") return blockedWords(o.name ?? useAllow.getState().name);
   if (o.access === "prompt" && o.asked && o.helperState === "off") return ASK_WORDS;
   if (!o.asked || o.helperState === "checking") return READING_WORDS;
   if (o.reached) return "No chats yet: the helper has no lanes.json on this PC.";

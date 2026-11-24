@@ -1,9 +1,12 @@
 # Polio Helper: install, or update in place (handovers/open/setup-audit.md).
 #
 # Double-click "Polio Helper Setup.cmd" (next to this file), or paste the line
-# the Agents dock shows (helper/install/line.ts). Both run this file straight
-# from the polio repo at one named commit (-Commit), so you can read it first
-# at the same address and the helper's code is exactly that commit.
+# the Agents dock shows (helper/install/line.ts). Both run this file as the
+# Builder hands it out (/api/helper/install.ps1) for one named commit (-Commit),
+# so you can read it first at the same address and the helper's code is exactly
+# that commit. The code is cloned with Git from the polio repository, which is
+# private: Git on this PC must be signed in to GitHub (it uses your sign-in;
+# this script never asks for, stores or passes one).
 # Running it again updates in place: same folder, same settings, same pairing.
 #
 # What it does, as you (per-user, no admin rights, nothing elevated):
@@ -225,13 +228,25 @@ Added 'folder' $Root
 $what = if ($Commit) { "commit $Commit of $Branch" } else { "the tip of $Branch (no -Commit given)" }
 Step 'fetch' "the helper's code, from $From, $what"
 $head = ''; $stamp = ''
+# Git's own words are read, not shown: a private repository answers "not found"
+# to a Git that is not signed in, and that must be said plainly, not as a raw git error.
+function GitFetch([string[]]$a) {
+  $was = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+  try { $said = @(& $Git @a 2>&1 | ForEach-Object { "$_" }) } finally { $ErrorActionPreference = $was }
+  if ($LASTEXITCODE -eq 0) { return }
+  $code = $LASTEXITCODE
+  if (($said -join ' ') -match 'Authentication failed|could not read Username|Repository not found|terminal prompts disabled|returned error: 40[134]|Invalid username or (password|token)|Permission denied') {
+    throw "Git on this PC is not signed in to GitHub with an account that can open the polio repository (it is private). Sign in to GitHub in Git (run: git credential-manager github login), then run this again."
+  }
+  $last = @($said | Where-Object { $_.Trim() }) | Select-Object -Last 1
+  throw "Git couldn't fetch the helper (exit $code): $last"
+}
 if (-not $DryRun) {
   if (Test-Path (Join-Path $Repo '.git')) {
-    & $Git -C $Repo fetch -q origin $Branch
+    GitFetch @('-C', $Repo, 'fetch', '-q', 'origin', $Branch)
   } else {
-    & $Git clone -q --branch $Branch $From $Repo
+    GitFetch @('clone', '-q', '--branch', $Branch, $From, $Repo)
   }
-  if ($LASTEXITCODE -ne 0) { throw "Git couldn't fetch the helper (exit $LASTEXITCODE)." }
   # The helper runs from this checkout, so it is held at one commit: the one
   # the line names. Lanes branch from origin/<branch>, never from here.
   $at = if ($Commit) { $Commit } else { "origin/$Branch" }
@@ -468,7 +483,7 @@ if (-not $DryRun) {
   [ordered]@{
     name = $Name; instance = $Instance; version = $DisplayVersion; commit = $head
     installedAt = (Get-Date).ToString('o'); root = $Root; state = $StateDir
-    versionUrl = "$About/api/version"; rawUrl = 'https://raw.githubusercontent.com/sparkygogo77-spec/polio'
+    versionUrl = "$About/api/version"; scriptUrl = "$About/api/helper/install.ps1"
     added = $Added
   } | ConvertTo-Json -Depth 4 | Set-Content -Encoding ASCII $Manifest
 }
