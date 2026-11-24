@@ -110,12 +110,19 @@ export function turnHue(hex: string, deg: number): string {
 }
 
 /**
+ * 🪪 CARD mark 3 (J circled "memory ?" and the usage dot with no words, 24 Nov: read as clutter): while the Helper has
+ * not said what a chat uses on the PC, its card shows no bar at all. Set false to bring the "memory ?" bar back.
+ */
+export const FOLD_UNKNOWN_PC = true;
+
+/**
  * The PC-use bar of a chat pane. `cost` null: nothing of the chat runs on the PC (`pcKnown`), or the Helper has not
  * said yet. Hovering it tells each kind's share and the chat's usage (the pane shows them under the row).
  */
 export function PcBar({ chat, cost, heaviest, pcKnown, priv, look, last, onOver }: { chat: LaneChat; cost: OwnerCost | null; heaviest: number; pcKnown: boolean; priv: boolean; look: PcBarLook; last: string; onOver: (on: boolean) => void }) {
   const use = usageOf(chat);
   const trail = useTrail(chat.id, cost ? cost.memBytes : null);
+  if (FOLD_UNKNOWN_PC && !cost && !pcKnown) return null;
   const mem = cost ? (priv ? "memory" : memWords(cost.memBytes)) : pcKnown ? "0 MB" : "memory ?";
   const share = cost ? pillShare(cost.memBytes, heaviest) : 0;
   const cpu = cost ? cpuWords(cost.cpu).replace(/^CPU\s*/, "") : "";

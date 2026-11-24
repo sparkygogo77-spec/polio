@@ -24,9 +24,13 @@ export const TYPE_MEANS: Record<AgentType, string> = {
 };
 export const TYPE_TINT: Record<AgentType, string> = { coordinator: "#ffd76a", chat: "#7fd6ff", helper: "#c9b6ff", job: "#9fb0c8" };
 
-/** A row of the lanes feed is a coordinator or a chat; helpers and jobs come from the Helper's watch read. */
-export const typeOf = (x: Pick<LaneChat, "kind" | "name" | "realName">): AgentType =>
-  x.kind === "coordinator" || (!x.kind && /coordinator/i.test(x.realName ?? x.name)) ? "coordinator" : "chat";
+/**
+ * A row of the lanes feed is a coordinator or a chat; helpers and jobs come from the Helper's watch read.
+ * 🪪 CARD (J, 24 Nov: "why is a coordinator in a coordinator it shouldnt be a coordinator then"): a coordinator row that
+ * another coordinator started (`runBy` set: one job, no seat of its own) reads as a chat.
+ */
+export const typeOf = (x: Pick<LaneChat, "kind" | "name" | "realName"> & { runBy?: string }): AgentType =>
+  (x.kind === "coordinator" || (!x.kind && /coordinator/i.test(x.realName ?? x.name))) && !(x.runBy ?? "").trim() ? "coordinator" : "chat";
 
 /** 164463 → "164k", 8285220 → "8.3M", 950 → "950". */
 export function tokens(n: number): string {
@@ -88,7 +92,7 @@ export function liveWords(at: number | null, now: number, working: boolean): { w
 
 /* ------------------------------------------------------------ what the Helper adds (GET /lanes/watch) */
 
-export interface Spent { total: number; out: number; calls: number; at: number }
+export interface Spent { total: number; out: number; calls: number; at: number; compactions?: number }
 export interface HelperRow { id: string; what: string; type: string; model: string; tokens: number; out: number; at: number; finished: boolean }
 export interface JobRow { chat: string | null; lane: string; purpose: string; port: number | null; created: number | null }
 export interface WatchRead { now: number; chats: Record<string, { spent: Spent | null; helpers: HelperRow[] }>; jobs: JobRow[] }
@@ -105,7 +109,7 @@ export function readWatch(raw: unknown): WatchRead | null {
     if (!v || typeof v !== "object") continue;
     const sp = v.spent;
     chats[id] = {
-      spent: sp && typeof sp === "object" ? { total: n0(sp.total), out: n0(sp.out), calls: n0(sp.calls), at: n0(sp.at) } : null,
+      spent: sp && typeof sp === "object" ? { total: n0(sp.total), out: n0(sp.out), calls: n0(sp.calls), at: n0(sp.at), ...(typeof sp.compactions === "number" ? { compactions: n0(sp.compactions) } : {}) } : null,
       helpers: Array.isArray(v.helpers) ? (v.helpers as Record<string, unknown>[]).flatMap((h) => (h && typeof h.id === "string" ? [{ id: h.id, what: s0(h.what), type: s0(h.type), model: s0(h.model), tokens: n0(h.tokens), out: n0(h.out), at: n0(h.at), finished: h.finished === true }] : [])) : [],
     };
   }
@@ -119,4 +123,49 @@ export function jobsOf(read: WatchRead | null, chat: Pick<LaneChat, "id" | "lane
   if (!read) return [];
   const mine = [chat.lane, chat.code ?? ""].map(plain).filter(Boolean);
   return read.jobs.filter((j) => (j.chat ? j.chat === chat.id : !!plain(j.lane) && mine.includes(plain(j.lane))));
+}
+
+/* ------------------------------------------------------------ 🪪 CARD (J's Builder marks, 24 Nov 2026) */
+
+/** Times compacted: the row's own count, else the Helper's read of the transcript. Null: nothing records it yet. */
+export function compactionsOf(chat: Pick<LaneChat, "compactions">, spent: Spent | null): number | null {
+  if (typeof chat.compactions === "number") return chat.compactions;
+  if (spent && typeof spent.compactions === "number") return spent.compactions;
+  return null;
+}
+
+/** Mark 9 ("delete the start date line"): a note that only says when and by whom the chat was started. */
+export const isStartLine = (s: string | undefined): boolean => /^\s*started\b[^.]*\bby\b[^.]*\.?\s*$/i.test(s ?? "");
+
+export interface TermLine { at: number; text: string; kind: "message" | "step" | "timeline" }
+/**
+ * Marks 1 and 7: the chat's own terminal, oldest first: its messages, its timeline and its steps ("Edited header.md")
+ * in one list, newest at the foot. The box scrolls; nothing here is cut.
+ */
+export function terminalOf(chat: Pick<LaneChat, "messages" | "history" | "whole">): TermLine[] {
+  const out: TermLine[] = [];
+  const rawMsgs = Array.isArray(chat.whole?.messages) ? (chat.whole!.messages as Record<string, unknown>[]) : (chat.messages ?? []) as unknown as Record<string, unknown>[];
+  for (const m of rawMsgs) {
+    const at = m && typeof m.at === "string" ? Date.parse(m.at) : NaN;
+    if (m && typeof m.text === "string" && m.text.trim() && Number.isFinite(at)) out.push({ at, text: m.text.trim(), kind: "message" });
+  }
+  for (const h of chat.history ?? []) {
+    const at = Date.parse(h.at);
+    if (h.text?.trim() && Number.isFinite(at) && !out.some((o) => o.at === at && o.text === h.text.trim())) out.push({ at, text: h.text.trim(), kind: "timeline" });
+  }
+  for (const l of logOf(chat)) out.push({ at: l.at, text: l.text, kind: "step" });
+  return out.sort((a, b) => a.at - b.at);
+}
+
+/**
+ * Mark 2 ("on hover I want the best general description card summary small and short"): who it is and its job in a
+ * sentence, then one short line of how it stands. Never more than two lines.
+ */
+export function summaryOf(chat: Pick<LaneChat, "name" | "code" | "emoji" | "title" | "note" | "state" | "model" | "effort" | "area">): { head: string; job: string; stand: string } {
+  const head = [chat.emoji, chat.code || chat.name].filter((x) => (x ?? "").trim()).join(" ");
+  const raw = (chat.title || (isStartLine(chat.note) ? "" : chat.note) || "").replace(/\s+/g, " ").trim();
+  const job = raw.length > 90 ? `${raw.slice(0, raw.lastIndexOf(" ", 87) > 50 ? raw.lastIndexOf(" ", 87) : 87)}…` : raw;
+  const state = ({ work: "working", need: "waits on you", done: "finished", park: "parked" } as Record<string, string>)[chat.state] ?? chat.state;
+  const stand = [state, chat.area, modelWords(chat.model, chat.effort)].filter(Boolean).join(" · ");
+  return { head, job, stand };
 }

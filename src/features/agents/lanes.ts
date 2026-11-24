@@ -63,6 +63,10 @@ export interface LaneChat {
   budget?: number;
   contextTokens?: number;
   contextPct?: number;
+  /** 🪪 CARD (J, 24 Nov: "maybe we need a counter for that"): how many times the chat's context was compacted, when its row carries it (nothing writes it yet). */
+  compactions?: number;
+  /** 🪪 CARD: the row's one-line job (`title`), the hover summary's words. */
+  title?: string;
   /** The row's messages and log whole (the void shows them all; `messages` above keeps the last five). */
   whole?: { messages: unknown; log: unknown };
   /** 📥 DOWNLOAD: the files this chat finished (`files` on its row), for the download card. */
@@ -184,7 +188,7 @@ export function readFeed(raw: unknown): LanesFeed | null {
       if (!x || !id || !read) continue;
       const history = readHistory(x.history), sentAt = typeof x.sentAt === "number" ? x.sentAt : null;
       chats.push({ id, name: words(x.name) || id, lane: words(x.lane), state: toMerge ? "done" : read, ...(toMerge ? { toMerge } : {}), sentAt, lastSeen: words(x.lastSeen), history, messages: readHistory(x.messages).slice(-5), begun: begunOf(history, sentAt, words(x.lastSeen)), helper: x.helper === true, code: words(x.code), emoji: words(x.emoji), note: words(x.note), last: words(x.last),
-        kind: words(x.kind), runBy: words(x.runBy), ...(typeof x.turns === "number" ? { turns: x.turns } : {}), model: words(x.model), effort: words(x.effort), area: words(x.area), ...(words(x.colour) ? { colour: words(x.colour) } : {}), ...numbers(x), ...(Array.isArray(x.messages) || Array.isArray(x.log) ? { whole: { messages: x.messages, log: x.log } } : {}), hidden: x.hidden === true, archived: x.archived === true, report: words(x.report), ...(readFiles(x.files).length ? { files: readFiles(x.files) } : {}), ...(readProducts(x.products).length ? { products: readProducts(x.products) } : {}), ...(x.naming && typeof x.naming === "object" ? { naming: x.naming } : {}) });
+        kind: words(x.kind), runBy: words(x.runBy), ...(typeof x.turns === "number" ? { turns: x.turns } : {}), model: words(x.model), effort: words(x.effort), area: words(x.area), ...(words(x.colour) ? { colour: words(x.colour) } : {}), ...numbers(x), ...(Array.isArray(x.messages) || Array.isArray(x.log) ? { whole: { messages: x.messages, log: x.log } } : {}), hidden: x.hidden === true, archived: x.archived === true, report: words(x.report), ...(words(x.title) ? { title: words(x.title) } : {}), ...(readFiles(x.files).length ? { files: readFiles(x.files) } : {}), ...(readProducts(x.products).length ? { products: readProducts(x.products) } : {}), ...(x.naming && typeof x.naming === "object" ? { naming: x.naming } : {}) });
     }
     coordinators.push({ id: c.id, name: words(c.name) || c.id, chats, retired: c.retired === true || (chats.length > 0 && chats.every((x) => x.state === "done")), note: words(c.note) });
   }
@@ -263,9 +267,10 @@ export function begunOf(history: HistoryStep[], sentAt: number | null, lastSeen:
 
 /** A chat's history as written, oldest first; a step without words is left out. */
 /** The step budget's numbers, when a row has them and they are numbers; nothing otherwise. */
-function numbers(x: Record<string, unknown>): { steps?: number; budget?: number; contextTokens?: number; contextPct?: number } {
+function numbers(x: Record<string, unknown>): { steps?: number; budget?: number; contextTokens?: number; contextPct?: number; compactions?: number } {
   const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined);
-  const out: { steps?: number; budget?: number; contextTokens?: number; contextPct?: number } = {};
+  const out: { steps?: number; budget?: number; contextTokens?: number; contextPct?: number; compactions?: number } = {};
+  if (n(x.compactions) !== undefined) out.compactions = Math.round(n(x.compactions)!);
   if (n(x.steps) !== undefined) out.steps = n(x.steps);
   if (n(x.budget) !== undefined) out.budget = n(x.budget);
   if (n(x.contextTokens) !== undefined) out.contextTokens = n(x.contextTokens);

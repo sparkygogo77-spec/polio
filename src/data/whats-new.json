@@ -711,6 +711,87 @@
         { "words": "Press a line to go there: a part in a closed panel (Agents, its Orbit, Made) is opened for you, then outlined", "where": "[data-merge-news-card]", "explain": "Pressing a line no longer clears the card; it takes you to that part. Got it, Escape or a press elsewhere on the card clear it as before.", "in": "this card" }
       ],
       "removed": []
+    },
+    {
+      "merge": 170,
+      "commit": "lane",
+      "at": "2026-11-24T00:30:00-08:00",
+      "added": [
+        {
+          "words": "A chat's messages and steps sit in a box of their own height that scrolls, opened at the newest; it no longer runs down the column",
+          "where": "[data-card-terminal]",
+          "explain": "Press the chat's line to open it. Its steps (\"Edited …\") are in here now, not on the card.",
+          "in": "Builder → coordinator panel → a chat's card",
+          "path": [
+            "[data-agents-key]"
+          ]
+        },
+        {
+          "words": "Point at a chat's name for a small card: its job in a sentence and how it stands",
+          "where": "[data-manager-name]",
+          "explain": "Two short lines. It goes when you move away.",
+          "in": "Builder → coordinator panel → a chat's card",
+          "path": [
+            "[data-agents-key]"
+          ]
+        },
+        {
+          "words": "\"compacted 2×\" on a chat's line, once anything records how often its context was compacted",
+          "where": "[data-watch-compactions]",
+          "explain": "Nothing records it yet, so it does not show yet.",
+          "in": "Builder → coordinator panel → a chat's card",
+          "path": [
+            "[data-agents-key]"
+          ]
+        },
+        {
+          "words": "Hover a chat's steps or budget for what they count: tool calls that went through, and the kit's budget (how far over)",
+          "where": "[data-value-field=steps]",
+          "explain": "156/120 means 156 tool calls against a budget of 120: a nudge to hand over, not a stop.",
+          "in": "Builder → coordinator panel → a chat's card",
+          "path": [
+            "[data-agents-key]"
+          ]
+        },
+        {
+          "words": "End takes a chat off at once, with no ask",
+          "where": "[data-manager-end]",
+          "in": "Builder → coordinator panel → a chat's card",
+          "path": [
+            "[data-agents-key]"
+          ]
+        },
+        {
+          "words": "The coordinator's age sits right after \"Chats at once\"",
+          "where": "[data-head-icons] [data-manager-age]",
+          "in": "Builder → coordinator panel → C-number head",
+          "path": [
+            "[data-agents-key]"
+          ]
+        }
+      ],
+      "removed": [
+        {
+          "words": "The coordinator's line inside its first chat's card",
+          "near": "[data-manager-pane]"
+        },
+        {
+          "words": "\"chat\" with its explainer, \"quiet for 2 h\" and the second model name on a chat's line",
+          "near": "[data-watch]"
+        },
+        {
+          "words": "The step line under a chat's name (\"Edited header.md\"): it is in the chat's own box now",
+          "near": "[data-manager-pane]"
+        },
+        {
+          "words": "\"Started 23 Nov by coordinator 25.\" on a chat's card",
+          "near": "[data-manager-pane]"
+        },
+        {
+          "words": "The \"memory ?\" bar while the Helper has not said what a chat uses on the PC",
+          "near": "[data-manager-pane]"
+        }
+      ]
     }
   ]
 }
