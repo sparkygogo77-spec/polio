@@ -445,8 +445,8 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
             onChange={(e) => setToNewMode(e.target.value === "carry" || e.target.value === "fresh" ? e.target.value : false)}
             style={{ ...PICK_LOOK, marginRight: 0, color: toNew ? "#04121c" : INK, background: toNew ? "#ffd166" : "#000", border: `1px solid ${toNew ? "#ffd166" : "rgba(255,255,255,.22)"}` }}>
             <option value="">To {coord?.code || "this coordinator"}</option>
-            <option value="carry">To a new coordinator, carrying this one&apos;s work</option>
-            <option value="fresh">To a new coordinator, fresh</option>
+            <option value="carry">New coordinator · carry its work</option>
+            <option value="fresh">New coordinator · fresh</option>
           </select>
           {/* 🎛️ PANEL2 (J's e11: "this menu of questioning management should be … compacted and visible in the send …
               screen"): the head's Questions & guides, one small key here; a press opens the same list on the right. */}

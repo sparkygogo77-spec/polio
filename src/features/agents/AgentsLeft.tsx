@@ -32,12 +32,12 @@ import { startAsked } from "@/features/builds/start";
 import { INSTALLER_KIND, KindIcon, Ways, installerWays } from "./kinds";
 import { InstallHelper } from "./connect/InstallHelper";
 import { ACTION_WORDS, DOCK_URL, HELPER_ORIGIN, PART_ACTIONS, START_LINK, checkContext, contextFor, installLine, uninstallLine, type AgentsContext, type PartAction, type PartLike, type SystemLike } from "./context";
+import { readOrbit, useOrbitState } from "./coordpanel/orbit";
 import { closeAction, closeAsk, openDock, pressCoordinator, reachHelper, useAgents } from "./store";
 import { AgentsManager } from "./AgentsManager";
 import { listen } from "./bridge";
 import { dockShown, readHelper, readLanes, startLive, useLive, usePrivate } from "./feed";
-import { HELPER_COLOUR, STATE_COLOUR, isArchived } from "./lanes";
-import { RING_COLOURS, RING_COLOUR_WORD, flipColour, useRingView } from "./ringView";
+import { HELPER_COLOUR } from "./lanes";
 import { columnsOf, coordLabel, paneCount, type Column } from "./manager";
 import { veilFeed } from "./lanes";
 import { badgeOf } from "./privacy";
@@ -295,27 +295,14 @@ function StartHelper() {
 /* 🪶 SLIM: the orbit (the ring board at the top of the coordinator's column) folds to its name and a count. The
    choice is kept in this browser; with none kept, it starts folded when the panel is short. The ring itself is the
    manager's (AgentsManager, [data-manager-orbs]); folded, this panel hides it by a style rule and draws nothing new. */
-export const ORBIT_KEY = "polio.agents.orbit";
-/** Below this much panel height the orbit and the coordinator's card do not both fit whole, so it starts folded. */
-export const ORBIT_FOLD_UNDER = 900;
+/* 🎛️ PANEL2: the orbit's open or shut is shared (coordpanel/orbit), its press in the coordinator's head. */
+export { ORBIT_KEY, ORBIT_FOLD_UNDER } from "./coordpanel/orbit";
 const SLIM_CSS = `
 [data-agents-left][data-agents-orbit="shut"] [data-manager-orbs]{display:none}
 [data-agents-left][data-agents-stale="1"] [data-manager-orbs],
 [data-agents-left][data-agents-stale="1"] [data-manager-column-body]{opacity:.45;filter:saturate(.4);transition:opacity .2s,filter .2s}
 `;
 
-function useOrbit(panel: React.RefObject<HTMLElement | null>): [boolean, () => void] {
-  const [open, setOpen] = React.useState(true);
-  React.useEffect(() => {
-    let kept: string | null = null;
-    try { kept = localStorage.getItem(ORBIT_KEY); } catch { /* no choice kept */ }
-    if (kept === "open" || kept === "shut") { setOpen(kept === "open"); return; }
-    const h = panel.current?.clientHeight ?? 0;
-    if (h > 0 && h < ORBIT_FOLD_UNDER) setOpen(false);
-  }, [panel]);
-  const flip = React.useCallback(() => setOpen((o) => { try { localStorage.setItem(ORBIT_KEY, o ? "shut" : "open"); } catch { /* this visit only */ } return !o; }), []);
-  return [open, flip];
-}
 
 /**
  * The helper's own page. Loaded while the panel shows, so the site bridge hears it; out of sight unless a part's
@@ -383,10 +370,8 @@ export function AgentsLeftPanel() {
   const now = useNow(5000);
   const stale = useLive((s) => s.helper.state === "off" && rowsStale(s.lanes.feed ? s.lanes.readAt : 0, now));
   const panel = React.useRef<HTMLElement>(null);
-  const [orbit, flipOrbit] = useOrbit(panel);
-  const onRing = useLive((s) => (s.lanes.feed ? s.lanes.feed.coordinators.filter((c) => !c.retired).reduce((n, c) => n + c.chats.filter((x) => !isArchived(x)).length, 0) : 0));
-  const hasFeed = useLive((s) => !!s.lanes.feed);
-  const colours = useRingView((s) => s.colours);
+  const orbit = useOrbitState((s) => s.open);
+  React.useEffect(() => { readOrbit(panel.current?.clientHeight ?? 0); }, []);
   return (
     <aside ref={panel} data-agents-left="" data-agents-orbit={orbit ? "open" : "shut"} data-agents-stale={stale ? "1" : "0"} data-coord={col?.id ?? ""} data-colour={col?.colours.outer ?? ""} aria-label={`Agents · ${col ? coordLabel(col) : "coordinator"}`}
       className="relative flex min-h-0 shrink-0 flex-col" style={{ width, background: "transparent" }}>
@@ -404,23 +389,6 @@ export function AgentsLeftPanel() {
         </p>
       ) : null}
       <HelperFrame />
-      {/* 🪶 SLIM: one thin row: the orbit's fold. (The chat limit lives in each coordinator's own panel.) */}
-      {hasFeed ? (
-        <div data-agents-slim-row="" className="relative z-20 flex h-7 shrink-0 items-center px-3">
-          <button type="button" data-agents-orbit-press="" aria-expanded={orbit} title={orbit ? "Fold the orbit away" : "Show the orbit"} onClick={() => { play("select"); flipOrbit(); }}
-            className="inline-flex h-6 min-w-0 items-center gap-1 rounded-md px-1 text-[11.5px] font-semibold hover:bg-white/10" style={{ color: "#e6dcff" }}>
-            <ChevronDown className={cn("size-3.5 shrink-0 transition-transform", orbit ? "" : "-rotate-90")} />
-            <span className="truncate">Orbit · <span data-agents-orbit-count={onRing}>{onRing} {onRing === 1 ? "chat" : "chats"}</span></span>
-          </button>
-          {/* 💍 RINGS (J, 23 Nov): show this panel's chats by the colour their ring has: blue working, red needs you, green done. Off: no pane, and the ring dims. */}
-          <span data-rings-filter="" role="group" aria-label="Show chats by colour" className="ml-2 inline-flex shrink-0 items-center gap-1.5">
-            {RING_COLOURS.map((k) => (
-              <button key={k} type="button" data-rings-colour={k} aria-pressed={colours[k]} aria-label={RING_COLOUR_WORD[k]} title={`${RING_COLOUR_WORD[k]}. ${colours[k] ? "Press to hide these chats." : "Hidden: press to show them."}`} onClick={() => { play("select"); flipColour(k); }}
-                className="inline-block size-3.5 rounded-full" style={{ background: colours[k] ? STATE_COLOUR[k] : "transparent", border: `2px solid ${STATE_COLOUR[k]}`, opacity: colours[k] ? 1 : 0.65 }} />
-            ))}
-          </span>
-        </div>
-      ) : null}
       <div className="relative flex min-h-0 flex-1 flex-col">
         {/* One manager at a time: while the whole screen shows, it is the one that draws. */}
         {manager ? null : <AgentsManager docked={col?.id ?? ""} />}
