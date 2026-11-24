@@ -21,7 +21,7 @@ export function checker() {
 }
 
 /** The stand-in's folder. */
-function folder({ old = false } = {}) {
+function folder({ old = false, round = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), "header-"));
   const handovers = join(root, "handovers");
   mkdirSync(join(handovers, "open", "markup", "round-1"), { recursive: true });
@@ -34,7 +34,8 @@ function folder({ old = false } = {}) {
   const LAMP = { id: uid(42), name: "Lamp", lane: "lamp", code: "LAMP", emoji: "🪔", kind: "lane", state: "work", runBy: C.id, area: "Blender", lastSeen: ago(3), turns: 1, note: "Modelling the lamp." };
   const Q = (id, order, about, question) => ({ id, order, about, question, what: "w", why: "y", how: "h", asked: ago((old ? (about === "lamp" ? 2880 : 1800) : 10) + order),
     options: [{ key: "a", label: "plain", desc: "d", pick: true }, { key: "b", label: "careful", desc: "d" }], answer: "", answeredAt: "" });
-  const FEED = { updated: ago(0), decisions: [Q("q1", 1, "shelf", "First?"), Q("q2", 2, "shelf", "Second?"), Q("q3", 3, "lamp", "Third?")], merges: [], checks: [], iterations: [],
+  const FEED = { updated: ago(0), decisions: [Q("q1", 1, "shelf", "First?"), Q("q2", 2, "shelf", "Second?"), Q("q3", 3, "lamp", "Third?")], merges: [], checks: [],
+    iterations: round ? [{ id: "r1", lane: "SHELF", title: "Shelf look", options: [{ key: "a", label: "A", picture: "handovers/open/shots/result.png" }, { key: "b", label: "B", picture: "handovers/open/markup/round-1/mark.png" }], pick: "a", chosen: "" }] : [],
     coordinators: [{ id: "c25", name: "Coordinator 25", chats: [C, SHELF, LAMP] }] };
   const LANES = join(handovers, "lanes.json");
   writeFileSync(LANES, JSON.stringify(FEED, null, 1));
