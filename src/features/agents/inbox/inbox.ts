@@ -52,6 +52,13 @@ export function picturesOf(feed: LanesFeed | null, inbox: Inbox): InboxPicture[]
   return out.map((p, i) => ({ p, i })).sort((a, b) => b.p.at - a.p.at || a.i - b.i).map((o) => o.p).filter((p) => (seen.has(p.path) ? false : (seen.add(p.path), true)));
 }
 
+/** 🗂️ HEADER (J, 23 Nov): the pictures under the chat that sent each, the chat with the newest picture first. */
+export function picturesByChat(pics: InboxPicture[]): { from: string; list: InboxPicture[] }[] {
+  const m = new Map<string, InboxPicture[]>();
+  for (const p of pics) { const k = p.from || "Not said"; m.set(k, [...(m.get(k) ?? []), p]); }
+  return [...m].map(([from, list]) => ({ from, list }));
+}
+
 /** A chat as J reads it: its emoji and code word, else its name. */
 export const badge = (x: LaneChat) => (x.code ? `${x.emoji ? `${x.emoji} ` : ""}${x.code}` : x.realName ?? x.name);
 

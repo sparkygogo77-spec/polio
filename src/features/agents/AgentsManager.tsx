@@ -39,8 +39,7 @@ import { openMarkup, useMarkup } from "@/features/markup/store";
 import { HELPER_ORIGIN } from "./context";
 import { toggleFloat, useFloat } from "./FloatPanel";
 import { ANSWER_URL, ASK_URL, PageFrame } from "./Decisions";
-import { InboxPage, InboxShelf } from "./inbox/InboxShelf";
-import { useInbox } from "./inbox/store";
+import { HeadButtons, RightSpace } from "./inbox/HeadButtons";
 import { LanesBoard } from "./LanesBoard";
 import { paneShown, useRingView } from "./ringView";
 import { RoundGrid, SwapButton, pickPicture } from "./RoundSwap";
@@ -998,7 +997,6 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   const lit = useAgents((s) => s.lit);
   const floatOn = useFloat((s) => s.on);
   /* 📨 INBOX: the shelf page open over the chats (Since, Questions, Guides, Pictures), from a press on the shelf only. */
-  const inboxOpen = useInbox((s) => s.open);
   const now = useNow();
   React.useEffect(() => managerShown(), []);
 
@@ -1314,7 +1312,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1">
                     <b data-manager-cnumber="" style={{ fontFamily: HEAD_FONT, fontSize: 31, lineHeight: "30px", fontWeight: 700, color: cc.inner, letterSpacing: ".01em", fontVariantNumeric: "lining-nums" }}>{col.label}</b>
                     {/* 💠 POLISH2 (16:42, mark 3): after it, a folder for each build its chats work on. */}
-                    <BuildIcons areas={areas} />
+                    {/* 🗂️ HEADER (J, 23 Nov): docked, each folder opens on the right, with Questions & guides and Pictures beside them. */}
+                    {isDocked ? <HeadButtons areas={areas} feed={feed} tone={cc.inner} /> : <BuildIcons areas={areas} />}
                     {/* ☀️ SUNMERGE (J, 18 Nov: "a merge button in the builder in the coordinator panel at the top"). */}
                     {/* J, 22 Nov: "if merges arent handled by me remove the merge inbox": no merge pill in his docked panel (the merge state still reaches the row; the whole-screen manager keeps its button). */}
                     {col.coord && !isDocked && col.current ? <MergeButton m={merge} onPress={() => void pressMerge(merge)} /> : null}
@@ -1378,20 +1377,16 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                 ) : null}
                 {/* 🎚️ CHATS: the chat limit, one line in each coordinator's own panel; it counts this coordinator's working chats. */}
                 {isDocked ? <ChatRoom here={col.panes.filter((x) => x.state === "work").length + (col.coord?.state === "work" ? 1 : 0)} tone={cc.inner} /> : null}
-                {/* 📨 INBOX (J, 22 Nov): the shelf, always one press away whatever the chats say. */}
-                {isDocked ? <InboxShelf feed={feed} tone={cc.inner} /> : null}
+                {/* 🗂️ HEADER (J, 23 Nov: "remove these boxes"): the inbox shelf row is gone; the head's buttons open it on the right. */}
+                {isDocked ? <RightSpace feed={feed} chats={[...(col.coord ? [col.coord] : []), ...col.panes]} base={base} now={now} tone={cc.inner} onAnswered={() => setTimeout(() => void readLanes(), 300)} /> : null}
                 {/* The body: the chats, or the question that opened over them; docked, the terminal line stands over its foot. */}
                 <div data-docked-stage={isDocked ? (termOpen ? "terminal" : "chats") : undefined} className={isDocked ? "relative flex min-h-0 flex-1 flex-col" : "contents"}>
-                {isDocked && inboxOpen ? (
-                  <div data-panel-slot="inbox" className="flex min-h-0 flex-1 flex-col" style={{ paddingBottom: TERM_LINE_H }}>
-                    <InboxPage feed={feed} base={base} now={now} onAnswered={() => setTimeout(() => void readLanes(), 300)} />
-                  </div>
-                ) : isDocked && products ? (
+                {isDocked && products ? (
                   <div data-panel-slot="products" data-docked-products-page="" className="flex min-h-0 flex-1 flex-col">
                     <ProductsPage coord={col.coord} feed={feed} colour={cc} priv={priv} base={base || undefined} onBack={() => setProducts(false)} style={{ flex: 1, minHeight: 0 }} />
                   </div>
                 ) : null}
-                <div data-manager-column-body="" hidden={isDocked && (products || !!inboxOpen)} aria-hidden={isDocked && termOpen ? true : undefined} className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto" style={{ padding: RING.pad, paddingBottom: isDocked ? TERM_LINE_H + RING.pad : RING.pad }}>
+                <div data-manager-column-body="" hidden={isDocked && products} aria-hidden={isDocked && termOpen ? true : undefined} className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto" style={{ padding: RING.pad, paddingBottom: isDocked ? TERM_LINE_H + RING.pad : RING.pad }}>
                   {q && feed ? (
                     <QuestionPage key={q.id} d={q} at={Math.max(0, qList.indexOf(q))} of={Math.max(1, qList.length)} label={page?.kind === "question" ? page.label : ""} who={chatsAbout(feed, q.about)[0] ? labelOf(chatsAbout(feed, q.about)[0]!) : ""} now={now} width={colW - 2 * (RING.outer + RING.inner + RING.pad)}
                       onBack={() => setOpened(null)} onStep={(by) => { const n = qList[qList.indexOf(q) + by]; if (n && page?.kind === "question") openQuestionHere(n.id, qList, page.label); }}
