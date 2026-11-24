@@ -584,6 +584,20 @@
       ]
     },
     {
+      "merge": 160,
+      "commit": "lane",
+      "at": "2026-11-23T17:30:00-08:00",
+      "added": [
+        { "words": "Press a ring in the Orbit: only that ring shows, and only its chat in the coordinator's panel. Escape, the same ring, the empty board or \"show all\" brings everything back", "where": "[data-orrery]" },
+        { "words": "Three colour keys by the Orbit's fold: blue working, red needs you, green done. A colour off hides those chats and dims their rings", "where": "[data-rings-filter]" },
+        { "words": "A ring's place is the order its chat began (oldest innermost); it was never age. Now a ring left alone for over 6 hours comes in towards its sun and dims, all the way by 12 hours; Tune has the hours (\"Quiet after\")", "where": "[data-lanes-tune-open]" },
+        { "words": "The Orbit rests when no chat is working (it draws nothing), and drifts slowly while the pointer is elsewhere, so it stops using the processor all the time", "where": "[data-orrery]" }
+      ],
+      "removed": [
+        { "words": "The Orbit redrawing itself on every frame of the screen, whether or not anything moved", "where": "[data-orrery]" }
+      ]
+    },
+    {
       "merge": 158,
       "commit": "lane",
       "at": "2026-11-22T12:00:00-08:00",
