@@ -120,6 +120,14 @@ const nextConfig: NextConfig = {
   // so there is nothing to statically optimise per-route beyond the shell.
   typedRoutes: false,
   /*
+   * POLIO_TURBO_ROOT=<folder>: the root Turbopack may read from, off unless a lane's shell sets it (⚡ PERF,
+   * 23 Nov 2026; numbers in Pleo/handovers/open/perf-report.md). A lane's checkout borrows `node_modules`
+   * through a junction to another checkout, which Turbopack refuses as "out of the filesystem root"; naming
+   * the folder above both lets `next dev --turbopack` run there without editing this file. The deployment
+   * never sets it. (Webpack's own memory saver was measured too and saved nothing, so it is not here.)
+   */
+  ...(process.env.POLIO_TURBO_ROOT ? { turbopack: { root: process.env.POLIO_TURBO_ROOT } } : {}),
+  /*
    * The root is the Builder. Always.
    *
    * It used to redirect to /site the moment anything had been published into
@@ -136,6 +144,17 @@ const nextConfig: NextConfig = {
    */
   async redirects() {
     return [];
+  },
+  /*
+   * The orrery's sun frames (`public/orb/`), kept by the browser for ten minutes.
+   *
+   * The host serves public files as "ask me again every time" (max-age=0, must-revalidate), and the orrery swaps
+   * the sun's frame six times a second, so the same eight small pictures went back to the server again and again
+   * while the Agents dock was open (⚡ PERF, 23 Nov 2026: about twenty requests a minute, each a round trip).
+   * Ten minutes, not a year: if a frame is ever redrawn under the same name, it shows within ten minutes.
+   */
+  async headers() {
+    return [{ source: "/orb/:file*", headers: [{ key: "Cache-Control", value: "public, max-age=600, stale-while-revalidate=86400" }] }];
   },
 };
 

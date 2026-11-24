@@ -102,7 +102,9 @@ async function markOne(page, note) {
   await dragTo(page, [700, 420], [1000, 440]);
   if (!(await page.locator("[data-markup-row-note]").count())) await page.locator("[data-markup-more]").click();
   await page.locator("[data-markup-row-note]").last().click();
-  const box = page.locator("[data-markup-edit-note]");
+  /* 🪟 BEZEL part 2 (J, 23 Nov): docked, "+ note" puts the caret in that mark's line of the coordinator's bottom box. */
+  const box = page.locator("[data-markup-edit-note], [data-note-input]:focus").first();
+  await box.waitFor();
   await box.fill(note);
   const kept = await box.inputValue();
   await box.press("Enter");
@@ -209,7 +211,7 @@ if (BASE) {
     /* J, 7:03 pm: "still cant draw over the coordinator panel". Every point of the column takes ink, but the three rows J presses. */
     const ink = await page.evaluate(() => {
       const col = document.querySelector("[data-agents-docked]")?.getBoundingClientRect();
-      const pressed = [...document.querySelectorAll("[data-markup-slot], [data-void-type], [data-void-keys]")].map((e) => e.getBoundingClientRect());
+      const pressed = [...document.querySelectorAll("[data-markup-slot], [data-void-type], [data-void-keys], [data-note-prompt]")].map((e) => e.getBoundingClientRect());
       if (!col) return { n: 0, miss: ["no column"] };
       const miss = []; let n = 0;
       for (let y = col.y + 6; y < col.bottom - 4; y += 24) for (let x = col.x + 6; x < col.right - 4; x += 40) {

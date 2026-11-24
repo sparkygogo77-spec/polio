@@ -20,6 +20,7 @@
 import * as React from "react";
 import { create } from "zustand";
 import { Move, Pencil, X } from "lucide-react";
+import { pressKeyProps, turnHue } from "../panel/PanePolish";
 import { CHIP } from "@/features/markup/Chip";
 import { rowWords, type Edit } from "@/features/markup/edits";
 import { loadKept, removeKept, useKept, type Pic } from "@/features/markup/kept";
@@ -114,10 +115,12 @@ export function LineCard({ tone, priv = false, bottom }: { tone: string; priv?: 
 }
 
 /** The chips, for the right of the bottom line. */
-export function LineQueue({ tone, priv = false }: { tone: string; priv?: boolean }) {
+export function LineQueue({ tone, priv = false, lineTone = tone, shapeTone = turnHue(lineTone, -100), edits: withEdits = true }: { tone: string; priv?: boolean; lineTone?: string; shapeTone?: string; edits?: boolean }) {
   React.useEffect(() => loadKept(), []);
   React.useEffect(() => watchClip(), []);
-  const { edits, picks, items } = useItems();
+  const { edits, picks, items: every } = useItems();
+  /* 🪟 BEZEL part 3: docked, the edits are the line's one +N key (markup/NotePrompt); only the board picks stay here. */
+  const items = withEdits ? every : every.filter((x) => x.kind === "pick");
   const open = useLine((s) => s.open);
   const all = useLine((s) => s.all);
   const setOpen = (open: string | null) => useLine.setState({ open });
@@ -127,6 +130,13 @@ export function LineQueue({ tone, priv = false }: { tone: string; priv?: boolean
   const shown = all ? items : items.slice(-LINE_SHOWN);
   const more = items.length - shown.length;
   const ticked = picks.filter((p) => p.ticked).length;
+  /* 🪟 BEZEL (J, 23 Nov: "make the pencil buttons colored properly"): the drawn-line pencil in the ring's own colour,
+     the shape pencil in its sibling (the hue turned), each filled, edged and lit in it; a move keeps its blue. */
+  const pencilOf = (x: Item) => (x.kind !== "pencil" ? undefined : x.edit?.kind === "area" ? "shape" : "line");
+  const inkOf = (x: Item): React.CSSProperties => {
+    const ink = x.kind === "move" ? CHIP.blue : x.kind === "pick" ? INK : pencilOf(x) === "shape" ? shapeTone : lineTone;
+    return x.kind === "pick" ? {} : { color: ink, background: `${ink}2e`, borderColor: `${ink}aa`, boxShadow: `0 1px 0 ${ink}44, inset 0 1px 0 rgba(255,255,255,.14)` };
+  };
   const chip: React.CSSProperties = { display: "inline-flex", alignItems: "center", justifyContent: "center", width: 22, height: 22, borderRadius: 6, padding: 0, overflow: "hidden", background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.3)", color: INK };
   return (
       <span data-line-queue={items.length} data-mark-queue={edits.length || undefined} data-clip-strip={picks.length || undefined} data-clip-ticked={ticked} role="group" aria-label="Your changes, waiting to send"
@@ -137,8 +147,8 @@ export function LineQueue({ tone, priv = false }: { tone: string; priv?: boolean
           const on = open === x.key;
           return (
             <button key={x.key} type="button" data-line-chip={x.key} data-mark-symbol={x.kind === "pick" ? undefined : x.kind === "move" ? "pick" : "pencil"} data-clip-pick={x.pick?.id} data-clip-on={x.pick?.ticked ? "" : undefined}
-              aria-expanded={on} title={words} aria-label={words} onClick={() => setOpen(on ? null : x.key)}
-              style={{ ...chip, color: x.kind === "move" ? CHIP.blue : INK, borderColor: on ? tone : x.pick?.ticked ? TICK : "rgba(255,255,255,.3)", boxShadow: on ? `0 0 0 1px ${tone}` : x.pick?.ticked ? `0 0 6px ${TICK}aa` : "none" }}>
+              aria-expanded={on} title={words} aria-label={words} onClick={() => setOpen(on ? null : x.key)} data-press-key="" data-pencil={pencilOf(x)} {...pressKeyProps<HTMLButtonElement>()}
+              style={{ ...chip, ...inkOf(x), ...(on ? { borderColor: tone, boxShadow: `0 0 0 1px ${tone}` } : x.pick?.ticked ? { borderColor: TICK, boxShadow: `0 0 6px ${TICK}aa` } : {}) }}>
               {x.kind === "pick" ? (
                 x.pick!.pic
                   /* eslint-disable-next-line @next/next/no-img-element */

@@ -622,6 +622,89 @@
     {
       "merge": 162,
       "commit": "lane",
+      "at": "2026-11-23T20:00:00-08:00",
+      "added": [
+        { "words": "The coordinator panel's bottom line stays put: opening it grows the black upward, with one thin lit edge instead of the thick fire frame", "where": "[data-panel-slot='void']" },
+        { "words": "The pencils on that line are in colour (a drawn line in the ring's colour, a shape in its amber sibling) and press in and spring back out", "where": "[data-line-chip]", "explain": "Each change waiting to send is a coloured pencil on the bottom line; it sinks when you press it and springs back when you let go.", "in": "Agents → coordinator panel", "path": ["[data-agents-key]"] },
+        { "words": "A picture round whose files are missing shows 'Picture not found' with each option's words, never a broken picture", "where": "[data-manager-slide-picture]", "explain": "On a copy of Pleo without the round screenshots, each option now says Picture not found with its words, so you can still choose.", "in": "Agents → Rounds", "path": ["[data-agents-key]","[data-manager-rounds]"] }
+      ],
+      "removed": [
+        { "words": "The fire bars at the top and bottom of the open message box", "where": "[data-panel-slot='void']", "explain": "Press the chevron on the bottom line: the black grows up above the line while the line itself never moves, with a hairline edge in the panel colour.", "in": "Agents → coordinator panel", "path": ["[data-agents-key]"] },
+        { "words": "The line jumping to the top of the panel when the box opens", "where": "[data-terminal-row]" }
+      ]
+    },
+    {
+      "merge": 163,
+      "commit": "lane",
+      "at": "2026-11-23T19:30:00-08:00",
+      "added": [
+        { "words": "Two buttons in the coordinator's C-number head: Questions & guides (with how many questions wait on you) and Pictures (with how many)", "where": "[data-head-open]", "explain": "Each opens in the big space right of the panel. Questions & guides has tabs: Since, Questions, Guides. Pictures are grouped by the chat that sent them.", "in": "Builder → coordinator panel → C-number head" },
+        { "words": "Every folder in the C-number head opens in the space to the right: the chats working on that build and what they made", "where": "[data-head-folder]", "explain": "One view at a time; × or Escape closes it and the board comes back.", "in": "Builder → coordinator panel → C-number head" }
+      ],
+      "removed": [
+        { "words": "The four rows under the chat slider (Since, Questions, Guides, Pictures); the chats move up into that room", "where": "[data-inbox-shelf]", "near": "[data-manager-head]", "side": "below", "w": 360, "h": 150 }
+      ]
+    },
+    {
+      "merge": 164,
+      "commit": "lane",
+      "at": "2026-11-23T21:30:00-08:00",
+      "added": [
+        { "words": "Mark up notes are typed in the coordinator's bottom box, one line per mark ('1 (line): …'), so the whole prompt shows as you write it", "where": "[data-note-prompt]", "explain": "Draw a mark and just start typing: the words land on that mark's line in the bottom box. Enter or the arrows move between lines.", "in": "Builder → Mark up → coordinator panel", "path": ["[data-markup-button]"] },
+        { "words": "A ^ (or the words 'next line') in a note links it to the next mark you draw: '1 → 2' in the prompt and a dotted link on the board", "where": "[data-note-link]", "explain": "Handy when two marks belong together: the coordinator is told they go together.", "in": "Builder → Mark up", "path": ["[data-markup-button]"] },
+        { "words": "Iterations beside Send: off, 1, 3 or 5 attempts; on, your message asks the coordinator for that many tries, from close to bold", "where": "[data-void-iter]", "explain": "Press it to step 1 → 3 → 5 → off. It stays on until you turn it off.", "in": "Builder → coordinator panel → bottom box", "path": ["[data-agents-key]","[data-terminal-toggle]"] }
+      ],
+      "removed": [
+        { "words": "The note box that opened beside a mark on the board", "where": "[data-markup-layer]" }
+      ]
+    },
+    {
+      "merge": 165,
+      "commit": "lane",
+      "at": "2026-11-23T19:41:00-08:00",
+      "added": [
+        { "words": "A Rehash pill in the C-number head: how many questions have waited over a day, and one press queues a job to go over them again", "where": "[data-head-rehash]", "explain": "It asks first: how many old questions, from how many chats, and about how many tokens it would cost. Queue sends it to the coordinator for your next message. Run Update Polio Helper after this lands, or Queue says the Helper doesn't take it yet.", "in": "Builder → coordinator panel → C-number head" }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 166,
+      "commit": "lane",
+      "at": "2026-11-23T20:30:00-08:00",
+      "added": [
+        { "words": "Words, Private, Made and Float are small icons in the C-number head now, beside the chats-at-once slider", "where": "[data-head-icons]", "explain": "Hover one for its name. Words and Private light up while they are on.", "in": "Builder → coordinator panel → C-number head" },
+        { "words": "Pictures lists the open picture rounds at the top: a press opens one to swap its options, Choose or Tweak", "where": "[data-head-open='pictures']", "explain": "This is what the Rounds button did; it now lives in Pictures.", "in": "Builder → coordinator panel → C-number head → Pictures" }
+      ],
+      "removed": [
+        { "words": "The row of buttons under the head (Words, Rounds, Private, Made, Float); the chats move up into its room", "where": "[data-docked-bar]", "near": "[data-manager-head]", "side": "below", "w": 360, "h": 34 },
+        { "words": "The Rounds button", "where": "[data-panel-icon='rounds']" }
+      ]
+    },
+    {
+      "merge": 167,
+      "commit": "lane",
+      "at": "2026-11-24T03:47:10.912Z",
+      "added": [
+        { "words": "The Agents manager runs lighter: the nebula hidden under it rests until it closes, and the sun pictures are kept instead of fetched again", "where": "[data-agents-manager]", "explain": "Nothing looks different: the board's nebula hidden under the manager stops drawing until you close it, and the sun's pictures are not downloaded again and again.", "in": "Builder → Agents → manager", "path": ["[data-agents-button]","[data-agents-manager-open]"] }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 168,
+      "commit": "lane",
+      "at": "2026-11-23T22:30:00-08:00",
+      "added": [
+        { "words": "The coordinator panel's bottom line is the message box: click it and type at once; it grows upward as you write, Ctrl+Enter sends", "where": "[data-terminal-line]", "explain": "One typing place: the line at the foot of the panel. The arrow at its right opens the messages above it; Esc shuts them, your words stay.", "in": "Builder → coordinator panel → bottom line", "path": ["[data-agents-key]"] },
+        { "words": "Every edit waiting is one +N key at the left of that line: point at it to see them stacked, press to keep them open, × drops one", "where": "[data-line-edits]", "explain": "Each row shows the mark's number, kind and note; type a note right there.", "in": "Builder → coordinator panel → bottom line", "path": ["[data-agents-key]"] }
+      ],
+      "removed": [
+        { "words": "The separate pencil chips for each edit on the line", "where": "[data-terminal-row]" },
+        { "words": "The second typing box above the line", "where": "[data-void-type]" }
+      ]
+    },
+    {
+      "merge": 169,
+      "commit": "lane",
       "at": "2026-11-23T19:30:00-08:00",
       "added": [
         { "words": "👉 Hover a line on this card: its part is outlined on screen, the rest dims, and a small tip says what it does", "where": "[data-merge-news-card]", "explain": "Move the pointer over any line here to see where that update sits and what it does for you. Move away and everything goes back.", "in": "this card" },

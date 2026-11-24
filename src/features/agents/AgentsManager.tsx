@@ -36,14 +36,14 @@ import { AppWindow, Archive, ChevronDown, ChevronUp, ChevronsDownUp, ChevronsUpD
 import { cn } from "@/core/lib/cn";
 import { moltenClass, moltenKeyClass, moltenSeed, type MoltenKind } from "@/core/ui/molten";
 import { openMarkup, useMarkup } from "@/features/markup/store";
+import { EditsButton } from "@/features/markup/NotePrompt";
 import { HELPER_ORIGIN } from "./context";
 import { toggleFloat, useFloat } from "./FloatPanel";
 import { ANSWER_URL, ASK_URL, PageFrame } from "./Decisions";
-import { InboxPage, InboxShelf } from "./inbox/InboxShelf";
-import { useInbox } from "./inbox/store";
+import { HeadButtons, RightSpace } from "./inbox/HeadButtons";
 import { LanesBoard } from "./LanesBoard";
 import { paneShown, useRingView } from "./ringView";
-import { RoundGrid, SwapButton, pickPicture } from "./RoundSwap";
+import { RoundGrid, SafePicture, SwapButton, pickPicture } from "./RoundSwap";
 import { Workspace } from "@/features/studio/Workspace";
 import { managerShown, readLanes, setPrivate, useLive, usePrivate } from "./feed";
 import { badgeOf, scrub } from "./privacy";
@@ -685,7 +685,7 @@ function CubePage({ feed, chat, base, away, onBack, onSlide, onCheck, onChoose, 
           </div>
           <div data-manager-round-pictures="" className="flex min-w-0 flex-col gap-1.5">
             {r.options.map((o) => pictureKind(o.picture) === "image"
-              ? <figure key={o.key} className="m-0"><img src={pictureUrl(base, o.picture)} alt={o.label} loading="lazy" draggable={false} style={{ display: "block", width: "100%", aspectRatio: "3 / 2", objectFit: "contain", borderRadius: 4, background: "#000" }} /><figcaption style={{ fontSize: 10.5, color: SOFT }}>{o.key.toUpperCase()} · {o.label}</figcaption></figure>
+              ? <figure key={o.key} className="m-0"><SafePicture src={pictureUrl(base, o.picture)} alt={o.label} style={{ display: "block", width: "100%", aspectRatio: "3 / 2", objectFit: "contain", borderRadius: 4, background: "#000" }} /><figcaption style={{ fontSize: 10.5, color: SOFT }}>{o.key.toUpperCase()} · {o.label}</figcaption></figure>
               : <span key={o.key} className="grid place-items-center rounded" style={{ aspectRatio: "3 / 2", background: "rgba(0,0,0,.5)", fontSize: 11 }}>{o.label}</span>)}
           </div>
         </Block>
@@ -978,6 +978,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   /* 🪐 SKY round 2 (J, 18 Nov, 7:00 pm): every chat always shows; the terminal is one line at the panel's foot that opens
      upward over the chats, its darkness spreading over the green, and shuts the same way (the line again, or Esc). */
   const [termOpen, setTermOpen] = React.useState(false);
+  /* 🪟 BEZEL part 2: a mark's note is typed in this box, so asking for one opens it (the line itself never moves). */
   const [newCoord, setNewCoord] = React.useState(false);
   /* Item 9: the board-place stage grown over nearly the whole nebula. */
   const [stageWide, setStageWide] = React.useState(false);
@@ -998,7 +999,6 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   const lit = useAgents((s) => s.lit);
   const floatOn = useFloat((s) => s.on);
   /* 📨 INBOX: the shelf page open over the chats (Since, Questions, Guides, Pictures), from a press on the shelf only. */
-  const inboxOpen = useInbox((s) => s.open);
   const now = useNow();
   React.useEffect(() => managerShown(), []);
 
@@ -1314,7 +1314,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1">
                     <b data-manager-cnumber="" style={{ fontFamily: HEAD_FONT, fontSize: 31, lineHeight: "30px", fontWeight: 700, color: cc.inner, letterSpacing: ".01em", fontVariantNumeric: "lining-nums" }}>{col.label}</b>
                     {/* 💠 POLISH2 (16:42, mark 3): after it, a folder for each build its chats work on. */}
-                    <BuildIcons areas={areas} />
+                    {/* 🗂️ HEADER (J, 23 Nov): docked, each folder opens on the right, with Questions & guides and Pictures beside them. */}
+                    {isDocked ? <HeadButtons areas={areas} feed={feed} tone={cc.inner} now={now} send={async (b) => { const r = await post(`${HELPER_ORIGIN}/lanes/press`, b, true); return r.ok ? "" : r.says; }} /> : <BuildIcons areas={areas} />}
                     {/* ☀️ SUNMERGE (J, 18 Nov: "a merge button in the builder in the coordinator panel at the top"). */}
                     {/* J, 22 Nov: "if merges arent handled by me remove the merge inbox": no merge pill in his docked panel (the merge state still reaches the row; the whole-screen manager keeps its button). */}
                     {col.coord && !isDocked && col.current ? <MergeButton m={merge} onPress={() => void pressMerge(merge)} /> : null}
@@ -1346,52 +1347,41 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                       {/* 🧹 PANEL3 (J's 23:53 mark 9): the head's ⋯, its note box and Note are gone; folding every chat is
                           one toggle at the foot of the chat list (his line 10). */}
                       <div className="mt-1 flex flex-wrap items-center gap-1" style={{ fontSize: 10.5 }}>
+                        {/* 🗂️ HEADER Part 3 (J's Builder note, 23 Nov, edits 2 to 7): Words, Private, Made, Float and the
+                            chats-at-once slider live in the head, icons only (the name on hover; lit when on). The tab row
+                            they came from and its Rounds button are gone: Pictures opens the rounds now. */}
+                        {isDocked ? (() => {
+                          const lit = (on: boolean): React.CSSProperties => ({ ...iconTab, color: on ? "#04121c" : INK, background: on ? cc.inner : iconTab.background });
+                          return (
+                            <span data-head-icons="" className="flex flex-wrap items-center gap-1">
+                              <button type="button" data-manager-words={words ? "on" : "off"} data-panel-icon="words" aria-pressed={words} style={lit(words)} title={words ? "Words on: every chat's sentences show. Press to hide them." : "Words off: press to show every chat's sentences."} aria-label={words ? "Words on" : "Words off"} onClick={() => setWords((w) => { keep(WORDS_KEY, { on: !w }); return !w; })}><Type style={ICON} /></button>
+                              <button type="button" data-manager-private={priv ? "on" : "off"} data-panel-icon="private" aria-pressed={priv} style={lit(priv)} title={priv ? "Private: press to show names again." : "Private is off: press to hide names, memory and models for a screenshot."} aria-label={priv ? "Private on" : "Private off"} onClick={() => setPrivate(!priv)}><EyeOff style={ICON} /></button>
+                              <button type="button" data-docked-products={col.foot.length} data-panel-icon="made" aria-pressed={products} style={lit(products)} title={`What it made: its finished chats (${col.foot.length})`} aria-label={`What it made, ${col.foot.length}`} onClick={() => setProducts((p) => !p)}><Package style={ICON} /></button>
+                              {/* 🪟 FLOAT (J's mark 4): the same panel, live, floating over the board's nebula; the twin itself has no Float. */}
+                              {twin ? null : <button type="button" data-float-toggle={floatOn ? "on" : "off"} data-panel-icon="float" aria-pressed={floatOn} style={lit(floatOn)} title={floatOn ? "Put the floating panel away" : "Float this panel over the board: a live twin you can move and size, taking no board space"} aria-label="Float" onClick={toggleFloat}><PictureInPicture2 style={ICON} /></button>}
+                              {/* 🎚️ CHATS: the chat limit; it counts this coordinator's working chats. */}
+                              <ChatRoom here={col.panes.filter((x) => x.state === "work").length + (col.coord?.state === "work" ? 1 : 0)} tone={cc.inner} />
+                            </span>
+                          );
+                        })() : null}
                         {/* 💠 POLISH2 (mark 9): the age, small, in the bottom right of the head. */}
                         <AgeMark age={coordAge} style={{ marginLeft: "auto" }} />
                       </div>
                     </>
                   ) : null}
                 </Block>
-                {/* 🪐 SKY (J, 18 Nov, edit 6): the tab bar right under the coordinator's information, above its messages, inside
-                    the panel's own ring so nothing bleeds over its colour. The whole-screen button is gone (edit 3): the
-                    side-panel key in the board's tool row turns the panel to the whole screen and back. */}
-                {isDocked ? (
-                  <nav data-docked-bar="" aria-label="Coordinator tabs" className="flex shrink-0 flex-wrap items-center gap-1 px-2 py-1" style={{ borderBottom: `1px solid ${cc.inner}55`, background: "rgba(0,0,0,.35)" }}>
-                    {/* 🧹 PANEL3 (J's 23:53 mark 6): one icon button each, the name on hover. Merges went (the head's Merge
-                        button does that job), Mark up is a pencil on the terminal line (his line 7), and mark 8 deleted
-                        "Give the site panel back" (the board's side-panel key gives it back). */}
-                    {(() => {
-                      const rounds = slides.filter((x) => x.kind === "round").length;
-                      const lit = (on: boolean): React.CSSProperties => ({ ...iconTab, color: on ? "#04121c" : INK, background: on ? cc.inner : iconTab.background });
-                      return (
-                        <>
-                          <button type="button" data-manager-words={words ? "on" : "off"} data-panel-icon="words" aria-pressed={words} style={lit(words)} title={words ? "Words on: every chat's sentences show. Press to hide them." : "Words off: press to show every chat's sentences."} aria-label={words ? "Words on" : "Words off"} onClick={() => setWords((w) => { keep(WORDS_KEY, { on: !w }); return !w; })}><Type style={ICON} /><span data-panel-icon-word="">Words</span></button>
-                          <button type="button" data-manager-rounds={rounds} data-panel-icon="rounds" style={{ ...iconTab, opacity: firstRound >= 0 ? 1 : 0.5 }} disabled={firstRound < 0} title={`Rounds: every open picture round (${rounds})`} aria-label={`Rounds, ${rounds}`} onClick={() => setSlideAt(firstRound)}><Images style={ICON} />{rounds ? <b style={{ fontSize: 9.5, marginLeft: 2 }}>{rounds}</b> : null}<span data-panel-icon-word="">Rounds</span></button>
-                          <button type="button" data-manager-private={priv ? "on" : "off"} data-panel-icon="private" aria-pressed={priv} style={lit(priv)} title={priv ? "Private: press to show names again." : "Private is off: press to hide names, memory and models for a screenshot."} aria-label={priv ? "Private on" : "Private off"} onClick={() => setPrivate(!priv)}><EyeOff style={ICON} /><span data-panel-icon-word="">Private</span></button>
-                          <button type="button" data-docked-products={col.foot.length} data-panel-icon="made" aria-pressed={products} style={lit(products)} title={`What it made: its finished chats (${col.foot.length})`} aria-label={`What it made, ${col.foot.length}`} onClick={() => setProducts((p) => !p)}><Package style={ICON} /><span data-panel-icon-word="">Made</span></button>
-                          {/* 🪟 FLOAT (J's mark 4): the same panel, live, floating over the board's nebula; the twin itself has no Float. */}
-                          {twin ? null : <button type="button" data-float-toggle={floatOn ? "on" : "off"} data-panel-icon="float" aria-pressed={floatOn} style={lit(floatOn)} title={floatOn ? "Put the floating panel away" : "Float this panel over the board: a live twin you can move and size, taking no board space"} aria-label="Float" onClick={toggleFloat}><PictureInPicture2 style={ICON} /><span data-panel-icon-word="">Float</span></button>}
-                        </>
-                      );
-                    })()}
-                  </nav>
-                ) : null}
-                {/* 🎚️ CHATS: the chat limit, one line in each coordinator's own panel; it counts this coordinator's working chats. */}
-                {isDocked ? <ChatRoom here={col.panes.filter((x) => x.state === "work").length + (col.coord?.state === "work" ? 1 : 0)} tone={cc.inner} /> : null}
-                {/* 📨 INBOX (J, 22 Nov): the shelf, always one press away whatever the chats say. */}
-                {isDocked ? <InboxShelf feed={feed} tone={cc.inner} /> : null}
+                {/* 🗂️ HEADER (J, 23 Nov: "remove these boxes"; Part 3: "delete the pane these buttons all came from"): no shelf
+                    row and no tab row; the head's buttons open what they held on the right. */}
+                {isDocked ? <RightSpace feed={feed} chats={[...(col.coord ? [col.coord] : []), ...col.panes]} base={base} now={now} tone={cc.inner} onAnswered={() => setTimeout(() => void readLanes(), 300)}
+                  rounds={slides.flatMap((s, at) => (s.kind === "round" ? [{ id: s.id, title: s.title, who: s.who, count: s.r.options.length, at }] : []))} onRound={(at) => setSlideAt(at)} /> : null}
                 {/* The body: the chats, or the question that opened over them; docked, the terminal line stands over its foot. */}
                 <div data-docked-stage={isDocked ? (termOpen ? "terminal" : "chats") : undefined} className={isDocked ? "relative flex min-h-0 flex-1 flex-col" : "contents"}>
-                {isDocked && inboxOpen ? (
-                  <div data-panel-slot="inbox" className="flex min-h-0 flex-1 flex-col" style={{ paddingBottom: TERM_LINE_H }}>
-                    <InboxPage feed={feed} base={base} now={now} onAnswered={() => setTimeout(() => void readLanes(), 300)} />
-                  </div>
-                ) : isDocked && products ? (
+                {isDocked && products ? (
                   <div data-panel-slot="products" data-docked-products-page="" className="flex min-h-0 flex-1 flex-col">
                     <ProductsPage coord={col.coord} feed={feed} colour={cc} priv={priv} base={base || undefined} onBack={() => setProducts(false)} style={{ flex: 1, minHeight: 0 }} />
                   </div>
                 ) : null}
-                <div data-manager-column-body="" hidden={isDocked && (products || !!inboxOpen)} aria-hidden={isDocked && termOpen ? true : undefined} className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto" style={{ padding: RING.pad, paddingBottom: isDocked ? TERM_LINE_H + RING.pad : RING.pad }}>
+                <div data-manager-column-body="" hidden={isDocked && products} aria-hidden={isDocked && termOpen ? true : undefined} className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto" style={{ padding: RING.pad, paddingBottom: isDocked ? TERM_LINE_H + RING.pad : RING.pad }}>
                   {q && feed ? (
                     <QuestionPage key={q.id} d={q} at={Math.max(0, qList.indexOf(q))} of={Math.max(1, qList.length)} label={page?.kind === "question" ? page.label : ""} who={chatsAbout(feed, q.about)[0] ? labelOf(chatsAbout(feed, q.about)[0]!) : ""} now={now} width={colW - 2 * (RING.outer + RING.inner + RING.pad)}
                       onBack={() => setOpened(null)} onStep={(by) => { const n = qList[qList.indexOf(q) + by]; if (n && page?.kind === "question") openQuestionHere(n.id, qList, page.label); }}
@@ -1459,24 +1449,26 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                 {isDocked ? <LineCard tone={cc.inner} priv={priv} bottom={TERM_LINE_H + 6} /> : null}
                 {isDocked ? (
                   <div data-panel-slot="void" data-terminal={termOpen ? "open" : "shut"} className="absolute inset-x-0 bottom-0 z-20 flex flex-col overflow-hidden"
-                    style={{ height: termOpen ? "100%" : TERM_LINE_H, transition: "height .6s cubic-bezier(.2,.7,.2,1), background .6s ease", background: termOpen ? "linear-gradient(to bottom, rgba(0,0,0,.94), #000 60px)" : "rgba(0,0,0,.92)", backdropFilter: "blur(2px)", borderTop: `1px solid ${cc.inner}66` }}>
-                    {/* 💠 POLISH2 (16:42, mark 2): a blank line with a blinking cursor, no terminal picture and no word; its
-                        buttons at the right: New coordinator, and open or shut. */}
-                    <div data-terminal-row="" className="flex shrink-0 items-center" style={{ height: TERM_LINE_H }}>
-                      <button type="button" data-terminal-line="" aria-expanded={termOpen} aria-label={termOpen ? "Shut the terminal (Esc)" : "Open the terminal"} onClick={() => setTermOpen((o) => !o)} title={termOpen ? "Shut the terminal (Esc)" : "Open the terminal"}
-                        className="flex min-w-0 flex-1 items-center px-3 text-left" style={{ height: TERM_LINE_H, cursor: termOpen ? "pointer" : "text" }}>
-                        {/* 🧹 PANEL3 (J's 23:53 mark 2, line 3): Mark up's edits queue here as small symbols, where the cursor is:
-                            a pencil for a drawn line or shape, the blue crosshair for a pick. No note box. */}
-                        {termOpen ? null : <span data-terminal-caret="" aria-hidden className="inline-block" style={{ width: 7, height: 15, background: cc.inner }} />}
-                      </button>
-                      <LineQueue tone={cc.inner} priv={priv} />
-                      <span className="flex shrink-0 items-center pr-2" style={{ gap: 2 }}>
-                        {/* J, 22 Nov: no Mark up button in the panel ("having to see the coordinator panel to make a change is a design flaw"): the Builder's top-right pencil is the one. */}
-                        <IconKey data-terminal-new-coord="" aria-expanded={newCoord} label="New coordinator" tint={cc.inner} onClick={() => setNewCoord((o) => !o)}><Plus style={{ width: 14, height: 14 }} /></IconKey>
-                        <IconKey data-terminal-toggle="" label={termOpen ? "Shut the terminal (Esc)" : "Open the terminal"} tint={cc.inner} onClick={() => setTermOpen((o) => !o)}>{termOpen ? <ChevronDown style={{ width: 14, height: 14 }} /> : <ChevronUp style={{ width: 14, height: 14 }} />}</IconKey>
-                      </span>
-                    </div>
-                    {termOpen ? <MessageVoid coord={col.coord ? withWholeLines(col.coord, col.coord.whole ?? null) : null} feed={feed} colour={cc} priv={priv} look={look} question={openQ} name={coordLabel(col)} asked={col.coord ? models[col.coord.id] ?? null : null} onModel={col.coord ? (m, e) => askModel(col.coord!, m, e) : undefined} pictures={boxPictures} onPicture={(id) => { const at = slides.findIndex((sl) => sl.id === id); if (at >= 0) { markSeen(id); setSlideAt(at); } }} style={{ flex: 1, minHeight: 0 }} /> : null}
+                    style={{ height: termOpen ? "100%" : "auto", maxHeight: "100%", background: "#000", borderTop: `1px solid ${cc.outer}`, boxShadow: `0 -1px 0 ${cc.outer}66, 0 -2px 7px ${cc.outer}44` }}>
+                    {/* 🪟 BEZEL (J, 23 Nov): "keep it at the bottom and expand the black of it above and slide the green outline
+                        toward the top … terminal line stays at the bottom always". The slot is pinned to the stage's foot, so
+                        whatever grows (the messages, the edit stack, more lines of words) grows upward, under one thin lit edge.
+                        Part 3 (J's Builder note, 23 Nov: "this textbox im currently texting from should actually be the bottom
+                        terminal line"): the message box is always here and its typing row IS the line: a click types at once,
+                        the chevron opens the messages above it, Esc shuts them. Edits fold into +N at the line's left. */}
+                    <MessageVoid bare open={termOpen} onEscape={() => setTermOpen(false)} lineH={TERM_LINE_H}
+                      lineStart={<EditsButton tone={cc.outer} />}
+                      lineEnd={(
+                        <>
+                          <LineQueue tone={cc.inner} lineTone={cc.outer} priv={priv} edits={false} />
+                          <span className="flex shrink-0 items-center pr-2" style={{ gap: 2, height: TERM_LINE_H }}>
+                            {/* J, 22 Nov: no Mark up button in the panel ("having to see the coordinator panel to make a change is a design flaw"): the Builder's top-right pencil is the one. */}
+                            <IconKey data-terminal-new-coord="" aria-expanded={newCoord} label="New coordinator" tint={cc.outer} onClick={() => setNewCoord((o) => !o)}><Plus style={{ width: 14, height: 14 }} /></IconKey>
+                            <IconKey data-terminal-toggle="" aria-expanded={termOpen} label={termOpen ? "Shut the messages (Esc)" : "Open the messages"} tint={cc.outer} onClick={() => setTermOpen((o) => !o)}>{termOpen ? <ChevronDown style={{ width: 14, height: 14 }} /> : <ChevronUp style={{ width: 14, height: 14 }} />}</IconKey>
+                          </span>
+                        </>
+                      )}
+                      coord={col.coord ? withWholeLines(col.coord, col.coord.whole ?? null) : null} feed={feed} colour={cc} priv={priv} look={look} question={openQ} name={coordLabel(col)} asked={col.coord ? models[col.coord.id] ?? null : null} onModel={col.coord ? (m, e) => askModel(col.coord!, m, e) : undefined} pictures={boxPictures} onPicture={(id) => { const at = slides.findIndex((sl) => sl.id === id); if (at >= 0) { markSeen(id); setSlideAt(at); } }} style={{ flex: termOpen ? 1 : "0 0 auto", minHeight: 0 }} />
                   </div>
                 ) : null}
                 {isDocked && newCoord ? (
