@@ -815,6 +815,39 @@
       "at": "2026-11-24T12:30:00-08:00",
       "added": [
         {
+          "words": "Your own messages in the conversation fold to one line; open, each edit opens on its own, in plain words",
+          "where": "[data-you-fold]",
+          "explain": "No more \"Line across …\" or \"Circle round …\": each edit says what you asked. An edit said twice shows once.",
+          "in": "Agents → coordinator panel",
+          "path": [
+            "[data-terminal-plus]"
+          ]
+        },
+        {
+          "words": "− and + over the conversation size its text; Ctrl and the wheel do too",
+          "where": "[data-void-zoom-keys]",
+          "explain": "The size is kept in this browser, and the chats' own conversations follow it.",
+          "in": "Agents → coordinator panel",
+          "path": [
+            "[data-terminal-plus]"
+          ]
+        },
+        {
+          "words": "Question pictures and rounds sit at the end of the conversation, not in a strip over the line",
+          "where": "[data-void-boxes-end]",
+          "explain": "They move down with the newest message, so you never scroll up for them.",
+          "in": "Agents → coordinator panel",
+          "path": [
+            "[data-terminal-plus]"
+          ]
+        },
+        {
+          "words": "A chat's memory row sits at the end of its own conversation, not in its head",
+          "where": "[data-card-pills]",
+          "explain": "Press a chat's line to see its conversation; the row is the last line of it.",
+          "in": "Agents → coordinator panel"
+        },
+        {
           "words": "One + on the panel's bottom line opens the send screen; a new coordinator is a choice there, typed in the same line",
           "where": "[data-terminal-plus]",
           "explain": "The + and the ^ are one key now. Press it to open the messages and Send; press it again (it turns to ×) to shut them.",
@@ -870,6 +903,7 @@
         }
       ],
       "removed": [
+        {"words": "The Saved on your PC line over the terminal line after every send"},
         {
           "words": "The New coordinator box and its row of model buttons"
         },

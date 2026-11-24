@@ -17,6 +17,7 @@ import { CircleHelp } from "lucide-react";
 import { QG_TABS } from "../inbox/InboxShelf";
 import { closeInbox, pressShelf, useInbox } from "../inbox/store";
 import { openNaming } from "../naming/store";
+import { YouNote, ZOOM_STEP, ZoomKeys, useConvZoom } from "../coordpanel/talk";
 import { EFFORTS, MODELS, SAY_WHEN, modelOf, type Colours } from "../manager";
 import { scrub } from "../privacy";
 import { BLOCKED_WORDS, useConnect } from "./connect";
@@ -161,6 +162,9 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   const [text, setText] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [says, setSays] = React.useState("");
+  /* 🎛️ PANEL2: a "Saved …" or "Answered …" is not a warning: it never stands over the line. */
+  const sayBad = !!says && !/^(Saved|Answered)/.test(says);
+  const [zoom, setZoom] = useConvZoom();
   const who = name || coord?.code || "the coordinator";
   /* 💭 BUBBLE: Mark up's kept edits wait here as chips beside J's words; Send carries both in one press. */
   React.useEffect(() => loadKept(), []);
@@ -372,8 +376,11 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
       style={{ position: "relative", display: "flex", flexDirection: "column", minHeight: 0, overflow: "hidden", background: "#000", color: INK, fontFamily: mono, ...style }}>
       {bare ? null : <Fade look={look} colour={colour} seed={`${coord?.id ?? "void"}:void`} />}
       {/* The words sit in the black: the list starts under the hottest part of the fire, and a line scrolled up melts into it. */}
-      <ol ref={list} data-void-lines={lines.length} onScroll={onScroll}
-        style={bare ? { ...listLook, margin: 0, padding: "10px 14px 12px", maskImage: BARE_MASK, WebkitMaskImage: BARE_MASK, ...(open ? {} : { display: "none" }) } : { position: "relative", zIndex: 1, flex: "1 1 auto", minHeight: 0, margin: `${TOP[look][0]}px 0 0`, maskImage: `linear-gradient(to bottom, transparent 0, #000 ${TOP[look][1]}px, #000 calc(100% - 22px), transparent 100%)`, WebkitMaskImage: `linear-gradient(to bottom, transparent 0, #000 ${TOP[look][1]}px, #000 calc(100% - 22px), transparent 100%)`, listStyle: "none", overflowY: "auto", padding: `${Math.round(TOP[look][1] * 0.6)}px 14px 24px`, display: "flex", flexDirection: "column", gap: 9, fontSize: 12.5, lineHeight: 1.5, scrollbarWidth: "thin", scrollbarColor: `${colour.outer} transparent` }}>
+      {/* 🎛️ PANEL2 (J, 24 Nov: "resize or zoom in and out … the conversation size within the terminal"): − and + over the
+          conversation, or Ctrl and the wheel on it; the size is kept in this browser. */}
+      {open ? <ZoomKeys zoom={zoom} onZoom={setZoom} tone={colour.inner} /> : null}
+      <ol ref={list} data-void-lines={lines.length} data-void-zoom={zoom} onScroll={onScroll} onWheel={(e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); setZoom(zoom + (e.deltaY < 0 ? ZOOM_STEP : -ZOOM_STEP)); } }}
+        style={bare ? { ...listLook, fontSize: Math.round(12.5 * zoom * 10) / 10, margin: 0, padding: "10px 14px 12px", maskImage: BARE_MASK, WebkitMaskImage: BARE_MASK, ...(open ? {} : { display: "none" }) } : { position: "relative", zIndex: 1, flex: "1 1 auto", minHeight: 0, margin: `${TOP[look][0]}px 0 0`, maskImage: `linear-gradient(to bottom, transparent 0, #000 ${TOP[look][1]}px, #000 calc(100% - 22px), transparent 100%)`, WebkitMaskImage: `linear-gradient(to bottom, transparent 0, #000 ${TOP[look][1]}px, #000 calc(100% - 22px), transparent 100%)`, listStyle: "none", overflowY: "auto", padding: `${Math.round(TOP[look][1] * 0.6)}px 14px 24px`, display: "flex", flexDirection: "column", gap: 9, fontSize: 12.5, lineHeight: 1.5, scrollbarWidth: "thin", scrollbarColor: `${colour.outer} transparent` }}>
         {/* The list's first child pushes the lines to the bottom while they are few. */}
         <li aria-hidden style={{ flex: "1 1 auto" }} />
         {!lines.length ? <li data-void-empty="" style={{ color: DIM, textShadow: EDGE }}>{coord ? "Nothing from the coordinator yet. Its messages land here as it writes them." : "No live coordinator."}</li> : null}
@@ -382,9 +389,12 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
             style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", textShadow: EDGE, color: l.who === "you" ? colour.inner : l.who === "log" ? LOG : INK, fontSize: l.who === "log" ? 11.5 : undefined, paddingLeft: l.who === "you" ? 18 : 0, borderLeft: l.who === "you" ? `2px solid ${colour.outer}` : "none", marginLeft: l.who === "you" ? 18 : 0 }}>
             {/* 6:34 pm: the time alone, "06 30", one header at most every 5 minutes. */}
             {heads[i] ? <span data-void-who="" style={{ display: "block", fontSize: 10.5, color: l.who === "you" ? colour.inner : DIM, opacity: 0.85, letterSpacing: ".04em" }}>{heads[i]}</span> : null}
-            <span data-void-text="">{scrub(priv, l.text)}</span>
+            {l.who === "you" ? <YouNote text={scrub(priv, l.text)} tone={colour.inner} /> : <span data-void-text="">{scrub(priv, l.text)}</span>}
           </li>
         ))}
+        {/* 🎛️ PANEL2 (J, 24 Nov: "dont keep these up consuming space at all times … embed them … at the very bottom of the
+            converstaion"): the question pictures and rounds sit after the last message and move down with it. */}
+        {bare && pictures.length ? <li data-void-boxes-end=""><Boxes items={boxItems([], {}, pictures)} colour={colour} failed={!!keptFailed} onRemove={removeKept} onOpenEdit={openMarkup} onOpenPicture={onPicture} wrap /></li> : null}
       </ol>
       {unseen && open ? (
         <button type="button" data-void-unseen={unseen} onClick={toBottom}
@@ -399,7 +409,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         {bare && !open ? null : <ParkTray chatOf={chatOf} busy={busy} onEdit={editParked} onSend={sendParked} />}
         {/* 🪐 SKY (edit 13): three equal big boxes: Mark up's kept edits, then question pictures and rounds. */}
         {/* J, 22 Nov ("trying to type in the prompt box here expands the existing changes instead of clearing the box for me"): his kept edits are chips on the panel's bottom line (coordpanel/LineQueue), so the box he types in opens empty; the boxes here are question pictures and rounds only. */}
-        {bare && !open ? null : <Boxes items={boxItems([], {}, pictures)} colour={colour} failed={!!keptFailed} onRemove={removeKept} onOpenEdit={openMarkup} onOpenPicture={onPicture} />}
+        {bare ? null : <Boxes items={boxItems([], {}, pictures)} colour={colour} failed={!!keptFailed} onRemove={removeKept} onOpenEdit={openMarkup} onOpenPicture={onPicture} />}
         {kept.length && !(bare && !open) ? <span data-void-chips-words="" style={{ fontSize: 10.5, color: keptFailed ? "#ffc9c9" : DIM }}>{keptFailed ? "not sent yet: kept" : `${kept.length === 1 ? "edit goes" : "edits go"} with your words`}</span> : null}
         {/* ✍️ WORDS (J, 18 Nov 2026, 7:47 pm): Mark up's tools moved to the Add bar; this box keeps the note. */}
         {/* 🪟 BEZEL part 2: every mark not yet sent is a line of the prompt here, its note typed in place. */}
@@ -452,9 +462,11 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
               screen"): the head's Questions & guides, one small key here; a press opens the same list on the right. */}
           <QuestionsKey feed={feed} tone={colour.inner} />
         </span>
-        {bare && !open && !says ? null : (
-          <span data-void-says="" role="status" style={{ fontSize: 10.5, color: says && !says.startsWith("Saved") && !says.startsWith("Answered") ? "#ffc9c9" : DIM, paddingRight: bare ? 10 : 0 }}>
-            {says || "Ctrl+Enter sends · Enter: a new line, a new chat · Shift+Enter keeps writing on this one · paste or drop a picture"}
+        {/* 🎛️ PANEL2 (J's e3, "remove warning now"): "Saved on your PC. The coordinator reads it on its next turn…" no
+            longer stands over the line after every send. Only a send that failed says so here; open, the plain hint. */}
+        {bare && !open && !sayBad ? null : (
+          <span data-void-says="" data-void-says-bad={sayBad ? "" : undefined} role="status" style={{ fontSize: 10.5, color: sayBad ? "#ffc9c9" : DIM, paddingRight: bare ? 10 : 0 }}>
+            {(bare ? (sayBad ? says : "") : says) || "Ctrl+Enter sends · Enter: a new line, a new chat · Shift+Enter keeps writing on this one · paste or drop a picture"}
           </span>
         )}
         {bare ? typeRow : null}

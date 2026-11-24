@@ -52,6 +52,7 @@ import { ColourDrop } from "./coordpanel/ColourDrop";
 import { OrbitPress, RingsFilter } from "./coordpanel/HeadRight";
 import { RenameLabel } from "./coordpanel/RenameLabel";
 import { useOrbitState } from "./coordpanel/orbit";
+import { ZOOM_STEP, useConvZoom } from "./coordpanel/talk";
 import { LineCard, LineQueue } from "./coordpanel/LineQueue";
 import { TopEdge, useTopHeight } from "./coordpanel/TopEdge";
 import { ChatRoom } from "./limits/ChatRoom";
@@ -387,6 +388,8 @@ type PaneProps = {
 
 function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pinned, peek, asked, qOpen = null, nudge = 0, width = 300, onFlip, onPoint, onAsk, onCube, onArchive, onModel, onFold, onAnswered, onSay, onSlides, onDelete, onEnd, pcKnown = false, words = true, onPress, barLook = "a", pics = null, onPeek }: PaneProps) {
   const [past, setPast] = React.useState(false);
+  /* 🎛️ PANEL2: the conversation's text size, the same as the coordinator's terminal (Ctrl and the wheel). */
+  const [zoom, setZoom] = useConvZoom();
   const [shares, setShares] = React.useState<CostKind | "all" | null>(null);
   /* 🪪 CARD (J, 24 Nov: "unnecessary bottomless pit of death"): the terminal is a box of its own height that scrolls,
      no longer stretched to the foot of the column (POLISH2 mark 13). */
@@ -437,6 +440,23 @@ function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pi
     setSaid(r || SAY_WHEN);
     if (!r) setText("");
   };
+  /* 🎛️ PANEL2: what the chat uses on the PC, as a row at the end of its conversation. */
+  const pills = (
+    <>
+            {/* 💠 POLISH2 (marks 1, 2, 4, 6, 12): no state dot (the pane's colour says it), no area tag, no turns count. The
+                long bar says what the chat uses on the PC, and the dot inside it whether the chat is using usage now. */}
+            <PcBar chat={chat} cost={cost} heaviest={heaviest} pcKnown={pcKnown} priv={priv} look={barLook} last={cutAt(scrub(priv, chat.history[chat.history.length - 1]?.text || chat.last || ""), 60).words} onOver={(on) => setShares(on ? "all" : null)} />
+            {cost ? cost.kinds.map((k) => {
+              const Icon = KIND_ICON[k.kind];
+              return (
+                <span key={k.kind} data-manager-kind={k.kind} tabIndex={0} aria-label={`${KIND_WORD[k.kind]}${k.count > 1 ? `, ${k.count}` : ""}`} className="inline-flex shrink-0 items-center" style={{ color: KIND_TINT[k.kind], cursor: "help", fontSize: 10 }}
+                  onMouseEnter={() => setShares(k.kind)} onMouseLeave={() => setShares(null)} onFocus={() => setShares(k.kind)} onBlur={() => setShares(null)}>
+                  <Icon style={{ width: 14, height: 14 }} />{k.count > 1 ? <b>{k.count}</b> : null}
+                </span>
+              );
+            }) : null}
+    </>
+  );
   const body = (
     <>
       {/* The head row, as drawn: name, dot, pill, question, cube at the left; the age always at the right of the first line. */}
@@ -457,18 +477,7 @@ function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pi
               );
             })}
           </b>
-          {/* 💠 POLISH2 (marks 1, 2, 4, 6, 12): no state dot (the pane's colour says it), no area tag, no turns count. The
-              long bar says what the chat uses on the PC, and the dot inside it whether the chat is using usage now. */}
-          <PcBar chat={chat} cost={cost} heaviest={heaviest} pcKnown={pcKnown} priv={priv} look={barLook} last={cutAt(scrub(priv, chat.history[chat.history.length - 1]?.text || chat.last || ""), 60).words} onOver={(on) => setShares(on ? "all" : null)} />
-          {cost ? cost.kinds.map((k) => {
-            const Icon = KIND_ICON[k.kind];
-            return (
-              <span key={k.kind} data-manager-kind={k.kind} tabIndex={0} aria-label={`${KIND_WORD[k.kind]}${k.count > 1 ? `, ${k.count}` : ""}`} className="inline-flex shrink-0 items-center" style={{ color: KIND_TINT[k.kind], cursor: "help", fontSize: 10 }}
-                onMouseEnter={() => setShares(k.kind)} onMouseLeave={() => setShares(null)} onFocus={() => setShares(k.kind)} onBlur={() => setShares(null)}>
-                <Icon style={{ width: 14, height: 14 }} />{k.count > 1 ? <b>{k.count}</b> : null}
-              </span>
-            );
-          }) : null}
+          {/* 🎛️ PANEL2 (J, 24 Nov: "dont keep these up consuming space at all times … at the very bottom of the converstaion"): the memory bar and its kinds sit at the foot of this chat's own conversation now (`pills`). */}
           <QuestionsButton count={asks.length} words="" label={labelOf(chat)} onOpen={() => { if (q) onFold?.(); else if (newest) onAsk(newest.id); }} />
           <CubeButton count={cube} label={chat.name} onOpen={onCube} />
         </span>
@@ -537,8 +546,9 @@ function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pi
           </div>
           {/* Mark 27: the chat's previous messages, above its line once J presses the line. */}
           {words && past && earlier.length ? (
-            <ol ref={termRef} data-manager-pane-past={earlier.length} data-card-terminal="" tabIndex={0} aria-label={`${chat.name}: its messages and steps`} className="m-0 flex list-none flex-col gap-0.5 p-0" style={{ fontSize: 11, lineHeight: 1.35, color: SOFT, background: "#000", borderRadius: 4, padding: "4px 7px", fontFamily: mono, textShadow: "none", maxHeight: TERMINAL_H, overflowY: "auto", overscrollBehavior: "contain", flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
+            <ol ref={termRef} data-manager-pane-past={earlier.length} data-card-terminal="" tabIndex={0} aria-label={`${chat.name}: its messages and steps`} className="m-0 flex list-none flex-col gap-0.5 p-0" onWheel={(e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); setZoom(zoom + (e.deltaY < 0 ? ZOOM_STEP : -ZOOM_STEP)); } }} style={{ fontSize: Math.round(11 * zoom * 10) / 10, lineHeight: 1.35, color: SOFT, background: "#000", borderRadius: 4, padding: "4px 7px", fontFamily: mono, textShadow: "none", maxHeight: TERMINAL_H, overflowY: "auto", overscrollBehavior: "contain", flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
               {earlier.map((h, i) => <li key={i} data-card-line={h.kind} style={{ overflowWrap: "anywhere", ...(h.kind === "step" ? { color: DIM } : {}) }}><span style={{ color: DIM }}>{whenOf(new Date(h.at).toISOString())}</span> {scrub(priv, h.text)}</li>)}
+              <li data-card-pills="" className="flex flex-wrap items-center gap-x-1.5 gap-y-1" style={{ marginTop: 3 }}>{pills}</li>
             </ol>
           ) : null}
           {/* Mark 27, then 💠 POLISH2 (16:42, marks 9 and 11): the terminal line, slimmer, one black pill with no box inside
