@@ -887,6 +887,18 @@
         }
       ]
     },
-    {"merge":173,"commit":"lane","at":"2026-11-24T11:30:00-08:00","added":[{"words":"🖐️ Two fingers on a trackpad move the workspace any way, across and down at once, like scrolling a web page","where":"[data-board-tool]","in":"Builder → the board","explain":"A diagonal drag used to move only one way (whichever was bigger). Now it moves both. A mouse wheel still scrolls down as before; a box or list under the pointer that scrolls on its own still scrolls itself."},{"words":"🖐️ Pinch zooms around your fingers, smoothly","where":"[data-board-tool]","in":"Builder → the board","explain":"A trackpad pinch (or Ctrl + wheel) keeps the spot under the pointer where it is while zooming. A mouse notch is the same 8% it was; a pinch zooms by as much as the fingers move. Same zoom limits as before."},{"words":"🖐️ On a touch screen, two fingers slide the workspace and spread or pinch to zoom","where":"[data-board-tool]","in":"Builder → the board","explain":"One finger still picks and drags parts as before. A second finger landing stops what the first started and the two move the view."}],"removed":[{"words":"Zoom that jumped about the corner of the board instead of the pointer"}]}
+    {
+      "merge": 173,
+      "commit": "lane",
+      "at": "2026-11-24T11:30:00-08:00",
+      "added": [
+        { "words": "🖐️ Two fingers on a trackpad move the workspace any way, across and down at once, like scrolling a web page", "where": "[data-board-tool]", "in": "Builder → the board", "explain": "A diagonal drag used to move only one way (whichever was bigger). Now it moves both. A mouse wheel still scrolls down as before; a box or list under the pointer that scrolls on its own still scrolls itself." },
+        { "words": "🖐️ Pinch zooms around your fingers, smoothly", "where": "[data-board-tool]", "in": "Builder → the board", "explain": "A trackpad pinch (or Ctrl + wheel) keeps the spot under the pointer where it is while zooming. A mouse notch is the same 8% it was; a pinch zooms by as much as the fingers move. Same zoom limits as before." },
+        { "words": "🖐️ On a touch screen, two fingers slide the workspace and spread or pinch to zoom", "where": "[data-board-tool]", "in": "Builder → the board", "explain": "One finger still picks and drags parts as before. A second finger landing stops what the first started and the two move the view." }
+      ],
+      "removed": [
+        { "words": "Zoom that jumped about the corner of the board instead of the pointer" }
+      ]
+    }
   ]
 }
