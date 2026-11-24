@@ -4,10 +4,10 @@
  * pleo laptop setup) as well as most recent photos uploaded or received or special types of messages shouldnt be
  * drowned out or atleast easily accessed").
  *
- * The shelf is one row on the coordinator panel, under its tab bar: Since, Questions, Guides, Pictures. Each says
- * how many it holds and its newest one's name and date, and one press opens it over the chats: the newest guide
- * whole, the newest picture, every open question as a card, the Since list. Older ones are one press further.
- * Ordinary chat messages never move it. Nothing opens on its own.
+ * 🗂️ HEADER (J, 23 Nov): the shelf row under the panel's tab bar is gone. Two buttons in the C-number head open these
+ * pages in the space right of the panel (`HeadButtons.tsx`): Questions & guides (tabs Since, Questions, Guides) and
+ * Pictures. The newest guide opens whole, the newest picture big, every open question as a card. Ordinary chat
+ * messages never move them. Nothing opens on its own.
  */
 import * as React from "react";
 import { BookOpen, CircleHelp, History, Images } from "lucide-react";
@@ -15,32 +15,32 @@ import { STATE_COLOUR, isOpen, pictureUrl, type Decision, type LanesFeed } from 
 import { QuestionCard, SinceCard } from "./InboxCard";
 import { useStudio } from "@/features/studio/board/store";
 import { designFromBoard, designWords, keepDesign, loadDesign, useCardDesign } from "./design";
-import { dayOf, groupQuestions, guideBlocks, picturesOf, shelfOf, type Guide, type ShelfKey } from "./inbox";
-import { closeInbox, pressShelf, useInbox } from "./store";
+import { dayOf, groupQuestions, guideBlocks, picturesByChat, picturesOf, shelfOf, type Guide, type ShelfKey } from "./inbox";
+import { pressShelf, useInbox } from "./store";
 
 const INK = "#f6f1ff", SOFT = "#d9d0ee", DIM = "#a9b6c8", BLUE = "#9fe3ff";
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 const ICONS: Record<ShelfKey, typeof History> = { since: History, questions: CircleHelp, guides: BookOpen, pictures: Images };
 const small: React.CSSProperties = { height: 26, padding: "0 10px", borderRadius: 8, fontSize: 11.5, fontWeight: 700, color: INK, background: "rgba(255,255,255,.14)", border: "1px solid rgba(255,255,255,.3)" };
 
-/** The row of four jumps. `tone` is the panel's own colour, for the one that is open. */
-export function InboxShelf({ feed, tone = BLUE }: { feed: LanesFeed | null; tone?: string }) {
+/**
+ * 🗂️ HEADER (J, 23 Nov: "move the question and guides as a single button into the above C25 coordinator with pictures
+ * as well"): the tabs along the top of the Questions & guides view. Since stands first: it is the same inbox, short.
+ */
+export const QG_TABS: ShelfKey[] = ["since", "questions", "guides"];
+export function InboxTabs({ feed, tone = BLUE }: { feed: LanesFeed | null; tone?: string }) {
   const inbox = useInbox((s) => s.inbox);
   const open = useInbox((s) => s.open);
-  const items = React.useMemo(() => shelfOf(feed, inbox), [feed, inbox]);
+  const items = React.useMemo(() => shelfOf(feed, inbox).filter((s) => QG_TABS.includes(s.key)), [feed, inbox]);
   return (
-    <nav data-inbox-shelf="" aria-label="Inbox shelf" className="grid shrink-0 gap-1 px-2 py-1" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(132px, 1fr))", background: "rgba(0,0,0,.28)", fontFamily: mono }}>
+    <nav data-inbox-tabs="" role="tablist" aria-label="Questions and guides" className="flex shrink-0 flex-wrap gap-1" style={{ fontFamily: mono }}>
       {items.map((s) => {
         const Icon = ICONS[s.key], on = open === s.key;
-        const hint = s.newest ? `${s.label}: ${s.count}. Newest: ${s.newest}${s.when ? ` (${s.when})` : ""}` : `${s.label}: none yet`;
         return (
-          <button key={s.key} type="button" data-inbox-jump={s.key} data-inbox-count={s.count} aria-pressed={on} title={hint} aria-label={hint} onClick={() => pressShelf(s.key)}
-            className="flex min-w-0 flex-col items-stretch gap-0.5 rounded-lg text-left" style={{ padding: "5px 8px", color: on ? "#04121c" : INK, background: on ? tone : "rgba(255,255,255,.08)", border: `1px solid ${on ? tone : "rgba(255,255,255,.18)"}` }}>
-            <span className="flex items-center gap-1.5" style={{ fontSize: 12, fontWeight: 700 }}>
-              <Icon style={{ width: 14, height: 14, flex: "none" }} /><span data-inbox-label="" className="min-w-0 flex-1 whitespace-nowrap">{s.label}</span>
-              <b style={{ fontSize: 12, color: on ? "#04121c" : s.count && (s.key === "questions" || s.key === "since") ? STATE_COLOUR[s.key === "questions" ? "need" : "done"] : SOFT }}>{s.count}</b>
-            </span>
-            <span data-inbox-newest="" className="truncate" style={{ fontSize: 10.5, lineHeight: 1.25, color: on ? "#04121c" : DIM }}>{s.newest ? `${s.when ? `${s.when} · ` : ""}${s.newest}` : "none yet"}</span>
+          <button key={s.key} type="button" role="tab" data-inbox-tab={s.key} data-inbox-count={s.count} aria-selected={on} title={s.newest ? `Newest: ${s.newest}` : `${s.label}: none yet`} onClick={() => pressShelf(s.key, false)}
+            className="inline-flex items-center gap-1.5 rounded-lg" style={{ height: 28, padding: "0 10px", fontSize: 12, fontWeight: 700, color: on ? "#04121c" : INK, background: on ? tone : "rgba(255,255,255,.08)", border: `1px solid ${on ? tone : "rgba(255,255,255,.18)"}` }}>
+            <Icon style={{ width: 14, height: 14 }} />{s.label}
+            <b style={{ color: on ? "#04121c" : s.count && (s.key === "questions" || s.key === "since") ? STATE_COLOUR[s.key === "questions" ? "need" : "done"] : SOFT }}>{s.count}</b>
           </button>
         );
       })}
@@ -48,7 +48,7 @@ export function InboxShelf({ feed, tone = BLUE }: { feed: LanesFeed | null; tone
   );
 }
 
-/** The page a jump opens, over the chats. `onAnswered` reads the feed again. */
+/** What the open inbox view holds, in the space right of the panel. `onAnswered` reads the feed again. */
 export function InboxPage({ feed, base, now, onAnswered }: { feed: LanesFeed | null; base: string; now: number; onAnswered: () => void }) {
   const { inbox, open, guide, picture } = useInbox();
   /* What J answered here folds away at once, until the feed says the same. */
@@ -63,10 +63,6 @@ export function InboxPage({ feed, base, now, onAnswered }: { feed: LanesFeed | n
   const title = open === "since" ? "Since your last message" : open === "questions" ? `Questions · ${questions.filter(waits).length} wait on you` : open === "guides" ? `Guides · ${inbox.guides.length}` : `Pictures · ${pics.length}`;
   return (
     <div data-inbox-page={open} aria-label={title} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto" style={{ padding: 8, fontFamily: mono, color: INK }}>
-      <div className="flex shrink-0 items-center gap-2">
-        <button type="button" data-inbox-back="" style={small} onClick={closeInbox}>◂ Back to the chats</button>
-        <b style={{ fontSize: 12 }}>{title}</b>
-      </div>
       {open === "since" ? <SinceCard untold={inbox.since.untold} told={inbox.since.told} /> : null}
       {open === "questions" ? (
         <>
@@ -150,11 +146,19 @@ function Pictures({ pics, base, at }: { pics: ReturnType<typeof picturesOf>; bas
         <a href={src} target="_blank" rel="noopener noreferrer" title="Open at full size"><img data-inbox-picture-img="" src={src} alt={big.name} draggable={false} className="block w-full rounded-lg" style={{ maxHeight: 420, objectFit: "contain", background: "#000" }} /></a>
         <figcaption style={{ fontSize: 11, color: SOFT }}><b style={{ color: "#fff" }}>{big.name}</b> · {big.from}{big.at ? ` · ${dayOf(big.at)}` : ""}</figcaption>
       </figure>
-      <div data-inbox-picture-list={pics.length} className="grid gap-1.5" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(84px, 1fr))" }}>
-        {pics.slice(0, 48).map((p) => (
-          <button key={p.path} type="button" data-inbox-picture={p.path} aria-pressed={p === big} title={`${p.name} · ${p.from}${p.at ? ` · ${dayOf(p.at)}` : ""}`} onClick={() => useInbox.setState({ picture: p.path })} className="overflow-hidden rounded-lg p-0" style={{ border: `2px solid ${p === big ? BLUE : "rgba(255,255,255,.16)"}`, background: "#000" }}>
-            <img src={pictureUrl(base, p.path)} alt={p.name} loading="lazy" draggable={false} style={{ display: "block", width: "100%", aspectRatio: "4 / 3", objectFit: "cover" }} />
-          </button>
+      {/* 🗂️ HEADER (J, 23 Nov: "pictures given from each chat terminal"): under the chat that sent them, newest chat first. */}
+      <div data-inbox-picture-list={pics.length} className="flex flex-col gap-2">
+        {picturesByChat(pics.slice(0, 96)).map((g) => (
+          <section key={g.from} data-inbox-picture-group={g.from} className="flex flex-col gap-1">
+            <h4 className="m-0 font-bold" style={{ fontSize: 11.5, letterSpacing: ".04em", color: BLUE, textTransform: "uppercase" }}>{g.from} · {g.list.length}</h4>
+            <div className="grid gap-1.5" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(96px, 1fr))" }}>
+              {g.list.map((p) => (
+                <button key={p.path} type="button" data-inbox-picture={p.path} aria-pressed={p === big} title={`${p.name} · ${p.from}${p.at ? ` · ${dayOf(p.at)}` : ""}`} onClick={() => useInbox.setState({ picture: p.path })} className="overflow-hidden rounded-lg p-0" style={{ border: `2px solid ${p === big ? BLUE : "rgba(255,255,255,.16)"}`, background: "#000" }}>
+                  <img src={pictureUrl(base, p.path)} alt={p.name} loading="lazy" draggable={false} style={{ display: "block", width: "100%", aspectRatio: "4 / 3", objectFit: "cover" }} />
+                </button>
+              ))}
+            </div>
+          </section>
         ))}
       </div>
     </>
