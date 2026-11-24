@@ -899,6 +899,18 @@
       "removed": [
         { "words": "Zoom that jumped about the corner of the board instead of the pointer" }
       ]
+    },
+    {
+      "merge": 174,
+      "commit": "lane",
+      "at": "2026-11-24T14:30:00-08:00",
+      "added": [
+        { "words": "The coordinator panel wears the same rim as the motion boxes, in its coordinator’s colour, with a soft light going slowly round it", "where": "[data-coord-rim]", "in": "Agents → coordinator panel", "path": ["[data-agents-key]"], "explain": "The thin coloured line is gone: the panel has the boxes’ own moulded rim now. The light takes about forty seconds to go round, and stands still if your PC asks for less motion." },
+        { "words": "A folded chat is one line: its model, context and spend sit beside its name", "where": "[data-manager-head-line=\"one\"]", "in": "Agents → coordinator panel", "path": ["[data-agents-key]"], "explain": "Fold the chats with the arrows under the list (or press a chat’s name line); each folded chat now takes one line instead of two." }
+      ],
+      "removed": [
+        { "words": "The Archive key on each chat: End already sends a chat to the archive", "where": "[data-manager-pane] [data-manager-archive]", "near": "[data-manager-end]", "side": "left", "w": 18, "h": 18 }
+      ]
     }
   ]
 }
