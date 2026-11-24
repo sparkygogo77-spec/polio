@@ -4,6 +4,7 @@ import { Camera, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Ellipsis
 import { HistoryControls } from "../HistoryControls";
 import { CaptureSiteDoor } from "../CaptureSiteDialog";
 import { useInterfaceOpen } from "../interface/onBoard";
+import { FocusCycler } from "../interface/focus/FocusBar";
 import { UpdatesPanel } from "../Updates";
 import { BASE_ZOOM, FRAME_WIDTHS, livePath, useStudio, type Tool } from "../board/store";
 import { useRadialOpen } from "../RadialMenu";
@@ -186,6 +187,8 @@ export function Toolbar({ libraryOpen, onToggleLibrary }: { libraryOpen: boolean
       {/* 🔀 SWITCH: an Interface's screens have no device widths. */}
       {iface ? null : <DeviceSwitch width={frameWidth} />}
       <CompanionToggle />
+      {/* 🪟 BEZEL item 15: Focus's wheel, one title card, here and not over the board. */}
+      <FocusCycler />
 
       {/*
         The search for a tool, in the row of tools.

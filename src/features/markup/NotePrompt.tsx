@@ -12,7 +12,7 @@
  * click on the line itself. `useNoteAsk` carries the ask; the panel opens its box and this puts the caret in the line.
  */
 import * as React from "react";
-import { chipColour, chipKind } from "./Chip";
+import { CHIP } from "./Chip";
 import { markWord, nextOf, rowWords, type Edit } from "./edits";
 import { removeKept, setEdits, useKept } from "./kept";
 import { noteAsked, pointStack, useEditStack, useNoteAsk } from "./store";
@@ -21,8 +21,8 @@ import { pressKeyProps } from "@/features/agents/panel/PanePolish";
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 const DIM = "#9aa6b8";
 
-/** The tag's colour: a move, swap or rename keeps its chip colour; a drawn mark takes the panel's. */
-const tagOf = (e: Edit, tone: string) => (chipKind(e) === "mark" ? tone : chipColour(chipKind(e)));
+/** 🪟 BEZEL item 14 (J, 23 Nov): the number's colour says the kind: blue a move or an edit, red a drawing, green the rest. */
+export const tagOf = (e: Edit) => (e.kind === "move" || e.kind === "swap" || e.kind === "rename" ? CHIP.blue : e.kind === "stroke" ? CHIP.red : CHIP.green);
 
 /**
  * 🪟 BEZEL part 3: the one key at the left of the panel's line for every edit waiting, "+N". Pointed at, the edits
@@ -71,14 +71,15 @@ export function NotePrompt({ tone, stacked = false }: { tone: string; stacked?: 
   return (
     <ol data-note-prompt={edits.length} data-edit-stack={stacked ? "" : undefined} aria-label="Your marks, one line each: type a note on any of them"
       onPointerEnter={stacked ? () => pointStack(true) : undefined} onPointerLeave={stacked ? () => pointStack(false) : undefined}
-      style={{ listStyle: "none", margin: 0, padding: stacked ? "6px 10px 4px 0" : "2px 0", display: "flex", flexDirection: "column", gap: 2, fontFamily: mono, fontSize: 12, lineHeight: 1.35, ...(stacked ? { maxHeight: 220, overflowY: "auto", borderBottom: `1px solid ${tone}33` } : {}) }}>
+      style={{ listStyle: "none", margin: 0, padding: stacked ? "6px 10px 4px 0" : "2px 0", display: "flex", flexDirection: "column", gap: 4, fontFamily: mono, fontSize: 12.5, lineHeight: 1.4, ...(stacked ? { maxHeight: 220, overflowY: "auto", borderBottom: `1px solid ${tone}33` } : {}) }}>
       {edits.map((e, i) => {
-        const n = i + 1, c = tagOf(e, tone), linked = nextOf(e, edits);
+        const n = i + 1, c = tagOf(e), linked = nextOf(e, edits);
         return (
-          <li key={e.id} data-note-line={n} data-note-id={e.id} data-note-next={linked !== undefined ? nOf(linked) : undefined} title={rowWords(e)}
+          <li key={e.id} data-note-line={n} data-note-id={e.id} data-note-next={linked !== undefined ? nOf(linked) : undefined} title={`${markWord(e)}: ${rowWords(e)}`}
             style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
-            <span data-note-tag={n} aria-hidden style={{ flex: "none", minWidth: 18, height: 18, padding: "0 4px", borderRadius: 9, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 10.5, fontWeight: 800, color: "#04121c", background: c, boxShadow: `0 0 6px ${c}66` }}>{n}</span>
-            <span data-note-kind="" style={{ flex: "none", color: DIM }}>({markWord(e)}){linked !== undefined ? <b data-note-link={`${n}→${nOf(linked)}`} style={{ color: c, marginLeft: 4 }}>{n} → {nOf(linked)}</b> : null}:</span>
+            {/* 🪟 BEZEL item 14: the number alone, larger, in its kind's colour on no ground; no "(area)" word (the kind is on hover). */}
+            <span data-note-tag={n} data-note-kind={e.kind} aria-hidden style={{ flex: "none", minWidth: 16, textAlign: "right", fontSize: 15, fontWeight: 900, lineHeight: 1, color: c, background: "transparent" }}>{n}</span>
+            {linked !== undefined ? <b data-note-link={`${n}→${nOf(linked)}`} style={{ flex: "none", color: c, fontSize: 11 }}>→ {nOf(linked)}</b> : null}
             <input data-note-input={n} ref={(el) => { if (el) inputs.current.set(e.id, el); else inputs.current.delete(e.id); }}
               aria-label={`Note on mark ${n}, the ${markWord(e)}`} value={e.note} placeholder={linked === undefined && i === edits.length - 1 ? "what to change here (^ links it to your next mark)" : "what to change here"}
               onChange={(ev) => { const v = ev.target.value; setEdits((all) => all.map((x) => (x.id === e.id ? { ...x, note: v } : x))); }}
@@ -93,8 +94,7 @@ export function NotePrompt({ tone, stacked = false }: { tone: string; stacked?: 
                 else if (to >= edits.length) ev.currentTarget.closest("[data-void-input]")?.querySelector<HTMLTextAreaElement>("[data-void-text-input]")?.focus();
               }}
               onKeyUp={(ev) => ev.stopPropagation()}
-              style={{ flex: "1 1 auto", minWidth: 0, height: 20, padding: "0 4px", border: 0, borderBottom: `1px solid ${c}55`, background: "transparent", color: "#fff", font: `12px ${mono}`, outline: "none" }} />
-            {stacked ? <span data-note-words="" style={{ flex: "0 1 auto", maxWidth: "38%", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: DIM, fontSize: 10.5 }}>{rowWords(e)}</span> : null}
+              style={{ flex: "1 1 auto", minWidth: 0, height: 24, padding: "0 4px", border: 0, borderBottom: `1px solid ${c}55`, background: "transparent", color: "#fff", font: `12px ${mono}`, outline: "none" }} />
             {stacked ? <button type="button" data-note-remove={n} aria-label={`Drop mark ${n}`} title="Drop this edit" onClick={() => removeKept(e.id)} style={{ flex: "none", width: 18, height: 18, borderRadius: 4, color: DIM, fontWeight: 900, lineHeight: "16px" }}>×</button> : null}
           </li>
         );

@@ -185,7 +185,7 @@ takes.push(await pickAndShoot(() => [...document.querySelectorAll("[data-manager
 await page.mouse.move(1200, 700);
 
 /* 🔍 FOCUS: a pick opens on its own now; the copies are compared on the board, where all three stand. */
-await page.locator("[data-focus-board]").click({ timeout: 4000 }).catch(() => {});
+await page.locator("[data-focus-press='board']").click({ timeout: 4000 }).catch(() => {});
 await page.waitForTimeout(1200);
 
 /* 1 and 2 for each. */
