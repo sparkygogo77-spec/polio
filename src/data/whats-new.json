@@ -644,6 +644,19 @@
       "removed": [
         { "words": "The four rows under the chat slider (Since, Questions, Guides, Pictures); the chats move up into that room", "where": "[data-inbox-shelf]", "near": "[data-manager-head]", "side": "below", "w": 360, "h": 150 }
       ]
+    },
+    {
+      "merge": 164,
+      "commit": "lane",
+      "at": "2026-11-23T21:30:00-08:00",
+      "added": [
+        { "words": "Mark up notes are typed in the coordinator's bottom box, one line per mark ('1 (line): …'), so the whole prompt shows as you write it", "where": "[data-note-prompt]", "explain": "Draw a mark and just start typing: the words land on that mark's line in the bottom box. Enter or the arrows move between lines.", "in": "Builder → Mark up → coordinator panel", "path": ["[data-markup-button]"] },
+        { "words": "A ^ (or the words 'next line') in a note links it to the next mark you draw: '1 → 2' in the prompt and a dotted link on the board", "where": "[data-note-link]", "explain": "Handy when two marks belong together: the coordinator is told they go together.", "in": "Builder → Mark up", "path": ["[data-markup-button]"] },
+        { "words": "Iterations beside Send: off, 1, 3 or 5 attempts; on, your message asks the coordinator for that many tries, from close to bold", "where": "[data-void-iter]", "explain": "Press it to step 1 → 3 → 5 → off. It stays on until you turn it off.", "in": "Builder → coordinator panel → bottom box", "path": ["[data-agents-key]", "[data-terminal-toggle]"] }
+      ],
+      "removed": [
+        { "words": "The note box that opened beside a mark on the board", "where": "[data-markup-layer]" }
+      ]
     }
   ]
 }
