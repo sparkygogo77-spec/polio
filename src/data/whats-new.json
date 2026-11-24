@@ -606,6 +606,18 @@
         { "words": "Two chats finishing at once no longer trip over this list: each entry gets the next free number as it lands" }
       ],
       "removed": []
+    },
+    {
+      "merge": 161,
+      "commit": "lane",
+      "at": "2026-11-23T19:00:00-08:00",
+      "added": [
+        { "words": "The Polio Helper now finds the Claude app's own Claude Code where this laptop keeps it (Claude-Data), newest version, and looks again each time it starts, so what you send from the Builder reaches the chats. Run Update Polio Helper once to get it" },
+        { "words": "Update Polio Helper keeps your Pleo folder and Claude Code from last time, and if the last install picked an empty folder it finds the real one in Downloads (the one with your lanes), so sends land where the coordinator reads" }
+      ],
+      "removed": [
+        { "words": "The Helper log's \"Claude Code was not found\" at every start on this laptop" }
+      ]
     }
   ]
 }
