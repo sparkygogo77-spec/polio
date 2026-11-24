@@ -79,6 +79,7 @@ import { midOf,edgePoint,hitNode,hitShape,hitAlong } from "./geometry";
 import { isChain,reasonOn,ShapeView,GROUP_HANDLES,HANDLE_CURSOR } from "./ShapeView";
 import { NodeView } from "./NodeView";
 import { startEdgeScroll } from "./edgeScroll";
+import { Fingers, ownScroller, pinchFactor, wheelPixels, type Pair } from "./twoFinger";
 import { afterWordsDeclined, pressRule } from "./press";
 import { groupDrag, moveDrag, readPress, resizeDrag, SELECTION_FRAME } from "./pressRead";
 import { pulled } from "./stretch";
@@ -550,6 +551,62 @@ export function DesktopCanvas() {
     [pan.x, zoom, above],
   );
 
+  /* ------------------------------------------------ 🖐️ PAN: move the view
+   * One place moves the view for a pinch, ctrl+wheel and two fingers: it
+   * puts the board point `p` back under the screen point (x, y), by panning
+   * across (the pane's own scroll across on an Interface) and scrolling the
+   * pane down. Read fresh each time (the store, the board's box), never from
+   * a render's closure, because many moves land between two renders.
+   */
+  const aboveRef = React.useRef(above);
+  aboveRef.current = above;
+  /** A zoom asked for and not yet drawn: where its anchor must land once it is. */
+  const zoomAt = React.useRef<{ x: number; y: number; p: { x: number; y: number } } | null>(null);
+  const canvasAt = React.useCallback((x: number, y: number) => {
+    const rect = ref.current?.getBoundingClientRect();
+    const st = useStudio.getState();
+    const z = st.zoom * BASE_ZOOM;
+    if (!rect) return { x: 0, y: 0 };
+    return { x: (x - rect.left - st.pan.x) / z, y: (y - rect.top - TOP_GUTTER - aboveRef.current) / z };
+  }, []);
+  const placeAt = React.useCallback((a: { x: number; y: number; p: { x: number; y: number } }) => {
+    const rect = ref.current?.getBoundingClientRect();
+    const pane = ref.current?.closest("[data-studio-pane]");
+    if (!rect) return;
+    const st = useStudio.getState();
+    const z = st.zoom * BASE_ZOOM;
+    const offX = rect.left + st.pan.x + a.p.x * z - a.x;
+    const offY = rect.top + TOP_GUTTER + aboveRef.current + a.p.y * z - a.y;
+    if (offX) {
+      if (interfaceOpen() && pane instanceof HTMLElement) pane.scrollLeft += offX;
+      else st.setPan({ x: st.pan.x - offX, y: st.pan.y });
+    }
+    if (offY && pane instanceof HTMLElement) pane.scrollTop += offY;
+  }, []);
+  /**
+   * Zoom by `factor`, keeping the board point that was under `from` under
+   * `to` (the same point for a wheel; the fingers' old and new midpoint for a
+   * pinch, so a pinch that also slides pans as it zooms). The store keeps its
+   * own limits (`view.ts#setZoom`).
+   */
+  const zoomBy = React.useCallback((factor: number, from: { x: number; y: number }, to: { x: number; y: number }) => {
+    const st = useStudio.getState();
+    /* A zoom still waiting to be drawn keeps its anchor: the box and the height above are the old zoom's until it is. */
+    const p = zoomAt.current?.p ?? canvasAt(from.x, from.y);
+    const was = st.zoom;
+    if (factor !== 1) st.setZoom(was * factor);
+    if (useStudio.getState().zoom !== was || zoomAt.current) zoomAt.current = { x: to.x, y: to.y, p };
+    else placeAt({ x: to.x, y: to.y, p });
+  }, [canvasAt, placeAt]);
+  React.useLayoutEffect(() => {
+    const a = zoomAt.current;
+    zoomAt.current = null;
+    if (a) placeAt(a);
+  }, [zoom, placeAt]);
+  /* Two fingers on a touch screen: a slide pans, a spread or pinch zooms about them. */
+  const fingers = React.useRef(new Fingers());
+  const twoAt = React.useRef<Pair | null>(null);
+
   /* ---------------------------------------------------- fit the frame
    *
    * TWO QUANTITIES, AND THEY ARE NOT THE SAME ONE.
@@ -838,25 +895,31 @@ export function DesktopCanvas() {
           if (STEP_GESTURE === "alt-wheel" ? e.altKey : STEP_GESTURE === "scroll-on-picked" && overArea && !e.altKey) { e.preventDefault(); return; }
         }
       }
+      const pane = el.closest("[data-studio-pane]");
+      const d = wheelPixels(e, pane instanceof HTMLElement ? pane.clientHeight : 800);
       if (e.ctrlKey || e.metaKey) {
+        /* 🖐️ PAN: a pinch (a trackpad sends it as ctrl+wheel) or ctrl+wheel zooms about the pointer, by as much as the fingers moved; a mouse notch is the 8% it was. */
         e.preventDefault();
-        const floor = 0.2;
-        store.setZoom(Math.max(floor, store.zoom * (e.deltaY > 0 ? 0.92 : 1.08)));
+        const at = { x: e.clientX, y: e.clientY };
+        zoomBy(pinchFactor(d.y), at, at);
         return;
       }
-      if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
-        /* 📐 FIT: an Interface's pane scrolls across on its own (Shift turns the wheel sideways in the browser). */
-        if (interfaceOpen()) return;
-        e.preventDefault();
-        store.setPan({ x: store.pan.x - e.deltaX, y: store.pan.y });
-        return;
-      }
-      /* Down the page is the pane's, untouched: no preventDefault, no
-         clamp, no handover. Falling through to the browser is the fix. */
+      /* Straight down (every mouse wheel): the pane's, untouched: no
+         preventDefault, no clamp, no handover. Falling through to the
+         browser is the fix. */
+      if (!d.x) return;
+      /* 📐 FIT: an Interface's pane scrolls across on its own (Shift turns the wheel sideways in the browser). */
+      if (interfaceOpen()) return;
+      /* A text box or list under the pointer that still scrolls that way keeps its wheel. */
+      if (ownScroller(e.target, el, d.x, d.y)) return;
+      /* 🖐️ PAN: across AND down from the one gesture, as a page scrolls; it used to keep only the bigger of the two. */
+      e.preventDefault();
+      store.setPan({ x: store.pan.x - d.x, y: store.pan.y });
+      if (d.y && !e.shiftKey && pane instanceof HTMLElement) pane.scrollTop += d.y;
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, []);
+  }, [zoomBy]);
 
   /* ---------------------------------------------------------------- drop */
   const onDrop = (e: React.DragEvent) => {
@@ -1796,6 +1859,44 @@ export function DesktopCanvas() {
   /* Loops far from the view rest, and start again before they come into it (`restFar.ts`). Watched again when the parts drawn or the motion switch change. */
   /* The parts near the view are drawn first, the rest the frame after (`drawNear.ts`). */
   const rides = React.useMemo(() => new Set(stacks.keys()), [stacks]);
+  /*
+   * 🖐️ PAN: two fingers on a touch screen. Caught on the way down (the
+   * capture phase), before a part or a label can stop the press, and only
+   * for touch: a mouse or a pen leaves at the first line, so one finger, the
+   * mouse and the pen do exactly what they did.
+   */
+  const onFingerDown = (e: React.PointerEvent) => {
+    if (e.pointerType !== "touch") return;
+    fingers.current.set(e.pointerId, e.clientX, e.clientY);
+    if (fingers.current.count < 2) return;
+    /* The second finger: what the first one started stops where it is, and the two move the view from here. */
+    e.stopPropagation();
+    e.preventDefault();
+    if (drag) onPointerUp();
+    try { ref.current?.setPointerCapture(e.pointerId); } catch { /* a finger already gone */ }
+    twoAt.current = fingers.current.pair();
+  };
+  const onFingerMove = (e: React.PointerEvent) => {
+    if (e.pointerType !== "touch" || !fingers.current.has(e.pointerId)) return;
+    fingers.current.set(e.pointerId, e.clientX, e.clientY);
+    const was = twoAt.current;
+    if (!was) return;
+    /* While two are down (or one is left of the two) nothing else reads the fingers. */
+    e.stopPropagation();
+    const now = fingers.current.pair();
+    if (!now) return;
+    twoAt.current = now;
+    /* The point under the fingers stays under them: a slide pans, a spread zooms in, both at once if the hand does both. */
+    zoomBy(was.d > 0 && now.d > 0 ? now.d / was.d : 1, was, now);
+  };
+  const onFingerUp = (e: React.PointerEvent) => {
+    if (e.pointerType !== "touch") return;
+    fingers.current.drop(e.pointerId);
+    if (!twoAt.current) return;
+    e.stopPropagation();
+    /* The finger left behind does nothing until it too is lifted; a fresh second finger starts again. */
+    if (!fingers.current.count) twoAt.current = null;
+  };
   const near = useDrawNear(drawOrder, zoom, rides, page?.id ?? null);
   /* Nothing is settled round a part while a look is being tried on it (tryLook.ts): what is tried is drawn, never written. Nor before every part is drawn. */
   useSettleToWords(nodes, React.useCallback((f) => { if (!useTryLook.getState().trying) useStudio.getState().settleToWords(f); }, []), settleFrame, near.all);
@@ -1860,6 +1961,10 @@ export function DesktopCanvas() {
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
+      onPointerDownCapture={onFingerDown}
+      onPointerMoveCapture={onFingerMove}
+      onPointerUpCapture={onFingerUp}
+      onPointerCancelCapture={onFingerUp}
     >
       {/*
         The ground: the same dark matter every other surface stands on, and
