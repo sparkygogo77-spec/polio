@@ -465,6 +465,18 @@
       "removed": []
     },
     {
+      "merge": 148,
+      "commit": "lane",
+      "at": "2026-11-22T13:50:00-08:00",
+      "added": [
+        { "words": "What it made sorts finished work by kind, each with a drawn icon and a count; press a kind to see only it", "where": "[data-kinds-shelf]" },
+        { "words": "Anything that runs or installs lists every way to do it, each exact line whole", "where": "[data-kind-ways]" },
+        { "words": "The Helper's installer is marked a script, with all four ways to run or install it", "where": "[data-agents-installer-kind]" },
+        { "words": "Download cards show the file's kind", "where": "[data-file-kind]" }
+      ],
+      "removed": []
+    },
+    {
       "merge": 149,
       "commit": "lane",
       "at": "2026-11-22T21:38:42Z",
@@ -481,6 +493,16 @@
       "at": "2026-11-22T14:05:00-08:00",
       "added": [
         { "words": "Install the Helper shows wherever the Builder says the Helper is not connected, not only inside the setup steps", "where": "[data-install-helper]" }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 152,
+      "commit": "lane",
+      "at": "2026-11-22T14:20:00-08:00",
+      "added": [
+        { "words": "The Helper installer works again: it failed with 404 Not Found because it read its script from GitHub, which is private. It reads it from the Builder now, and so do the paste-in line and Update Polio Helper", "where": "[data-agents-installer]" },
+        { "words": "If setup fails it says which address did not answer, and if Git is not signed in to GitHub it says so and what to do", "where": "[data-agents-installer]" }
       ],
       "removed": []
     },
@@ -545,6 +567,20 @@
         { "words": "The Mark up pencil inside the coordinator panel's bottom line" },
         { "words": "The picture cards that lay over the messages, and your changes laid out again when you opened the box to type" },
         { "words": "The Merge pill under the coordinator's name, and the merge button on its rings" }
+      ]
+    },
+    {
+      "merge": 154,
+      "commit": "lane",
+      "at": "2026-11-22T15:10:00-08:00",
+      "added": [
+        { "words": "The Agents panel is mostly the coordinator: the Helper line and the chat limit are one small row each", "where": "[data-agents-slim-row]" },
+        { "words": "The chat limit is a counter and a short slider; hover or press the counter for the words", "where": "[data-chat-room-count]" },
+        { "words": "Fold the orbit away with one press; it stays folded, and starts folded on a short window", "where": "[data-agents-orbit-press]" },
+        { "words": "With the Helper off, the line says once how old the rows are, and the rows are dimmed", "where": "[data-agents-setup]" }
+      ],
+      "removed": [
+        { "words": "The tall Helper box and the tall chat-limit box: Install, Again and Set up are behind one more press", "where": "[data-agents-setup-more-press]" }
       ]
     }
   ]

@@ -1,8 +1,8 @@
 "use client";
 /**
- * 🎚️ CHATS (J, 22 Nov): the chat limit as a slider, worded as room to use; since his second note the same day ("the
- * slider should be in the coordinator panel per instead of wasting space above the rings") ONE LINE INSIDE EACH
- * COORDINATOR'S OWN PANEL, the slider beside the words:
+ * 🎚️ CHATS (J, 22 Nov): the chat limit as a slider, one small row INSIDE EACH COORDINATOR'S OWN PANEL;
+ * 🪶 SLIM (J, later on 22 Nov): a counter ("9 / 12") and a short slider; every line below shows under the counter
+ * on a hover or a press.
  *
  *   [icon] 2 more chats can start · 3 of 5 working  [====o-----] 5
  *
@@ -84,26 +84,37 @@ export function ChatRoom({ here, tone = "#35c8ff" }: { here?: number; tone?: str
 
   const editable = can === "yes";
   const why = can === "no-helper" ? NO_HELPER_WORDS : can === "no-reach" ? CHROME_WORDS : can === "old-helper" ? OLD_HELPER_WORDS : null;
+  /* 🪶 SLIM (J, 22 Nov: "the slider chat should be very small and maybe just a number counter with a small slider"):
+     one row, the counter and a short slider. The words (room left, why it is read-only, the app's 5 at once, the
+     cost) open under the counter on a hover or a press; they stay in the page either way. */
   const mine = working === null ? null : here ?? working;
-  const said = [here !== undefined && working !== null && here !== working ? `${working} chats work in all, ${mine} of them this coordinator's.` : "", "The limit is one number for every coordinator.", slots > APP_RUNS ? APP_WORDS : "", COST_WORDS].filter(Boolean).join(" · ");
+  const [over, setOver] = React.useState(false);
+  const [pinned, setPinned] = React.useState(false);
+  const open = over || pinned;
   return (
-    <section data-chat-room="" data-chat-slots={slots} data-chat-working={working ?? ""} data-chat-here={mine ?? ""} data-chat-room-can={can} aria-label="Chats at once" title={said}
-      className="flex shrink-0 flex-nowrap items-center gap-x-2 px-2 py-1" style={{ fontSize: 10.5, lineHeight: 1.3, borderBottom: `1px solid ${tone}55`, background: "rgba(0,0,0,.35)", color: "#d9f3ff" }} onClick={(e) => e.stopPropagation()}>
-      <Users aria-hidden className="size-3.5 shrink-0" style={{ color: tone }} />
-      <span data-chat-room-words="" className="min-w-0 truncate font-semibold">{roomWords(working, slots)}</span>
-      {why
-        ? <span data-chat-room-why="" className="min-w-0 truncate opacity-90">{why}</span>
-        : <span data-chat-room-working="" className="shrink-0 whitespace-nowrap opacity-80 tabular-nums">{workingWords(mine, slots)}{saving ? " · saving…" : ""}</span>}
-      <label className="ml-auto flex min-w-[72px] flex-1 items-center gap-1.5" style={{ maxWidth: 170 }}>
+    <section data-chat-room="" data-chat-slots={slots} data-chat-working={working ?? ""} data-chat-here={mine ?? ""} data-chat-room-can={can} data-chat-room-open={open ? "1" : "0"} aria-label="Chats at once"
+      onClick={(e) => e.stopPropagation()} onMouseEnter={() => setOver(true)} onMouseLeave={() => setOver(false)}
+      className="relative flex h-6 shrink-0 items-center gap-1.5 text-[11.5px]" style={{ color: "#d9f3ff" }}>
+      <button type="button" data-chat-room-count="" aria-expanded={open} aria-label={`${[workingWords(mine, slots), roomWords(working, slots), why].filter(Boolean).join(". ")}`}
+        onClick={() => setPinned((p) => !p)}
+        className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 font-bold tabular-nums" style={{ background: "rgba(6,20,32,.6)", border: "1px solid rgba(53,200,255,.35)", opacity: editable ? 1 : 0.6 }}>
+        <Users aria-hidden className="size-3 shrink-0" style={{ color: tone }} />
+        {mine === null ? slots : `${Math.min(mine, slots)} / ${slots}`}
+      </button>
+      <label className="flex items-center">
         <span className="sr-only">Chats at once</span>
         <input type="range" data-chat-room-slider="" min={SLOTS_MIN} max={SLOTS_MAX} step={1} value={slots} disabled={!editable}
           aria-valuetext={`${slots} chats at once`}
           onChange={(e) => { const n = clampSlots(Number(e.target.value)); dragging.current = true; setSlots(n); save(n); }}
-          className="h-1.5 min-w-0 flex-1 cursor-pointer disabled:cursor-default disabled:opacity-60" style={{ accentColor: tone }} />
-        <span className="w-4 text-right font-bold tabular-nums">{slots}</span>
+          className="h-1.5 cursor-pointer disabled:cursor-default disabled:opacity-50" style={{ width: 90, accentColor: tone }} />
       </label>
-      {slots > APP_RUNS ? <span data-chat-room-app="" className="sr-only">{APP_WORDS}</span> : null}
-      <span data-chat-room-cost="" className="sr-only">{COST_WORDS}</span>
+      <div data-chat-room-more="" hidden={!open} className="absolute right-0 top-full z-40 w-64 flex-col gap-1 rounded-md px-2.5 py-2 text-[11.5px]" style={{ display: open ? "flex" : "none", background: "rgba(6,16,28,.96)", border: "1px solid rgba(53,200,255,.35)", boxShadow: "0 8px 24px rgba(0,0,0,.5)" }}>
+        <span data-chat-room-words="" className="font-semibold">{roomWords(working, slots)}</span>
+        <span data-chat-room-working="" className="opacity-80 tabular-nums">{workingWords(working, slots)}{saving ? " · saving…" : ""}</span>
+        {why ? <span data-chat-room-why="" className="opacity-90">{why}</span> : null}
+        {slots > APP_RUNS ? <span data-chat-room-app="" className="text-[10.5px] opacity-70">{APP_WORDS}</span> : null}
+        <span data-chat-room-cost="" className="text-[10.5px] opacity-60">{COST_WORDS}</span>
+      </div>
     </section>
   );
 }

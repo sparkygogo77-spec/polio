@@ -19,7 +19,7 @@
  */
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { Bot, Code2, Download, ExternalLink, Lightbulb, Pencil, Play, RefreshCw, Server, ShieldCheck, X } from "lucide-react";
+import { Bot, ChevronDown, Code2, Download, ExternalLink, Lightbulb, Pencil, Play, RefreshCw, Server, ShieldCheck, X } from "lucide-react";
 import { cn } from "@/core/lib/cn";
 import { moltenKeyClass, moltenSeed } from "@/core/ui/molten";
 import { Tooltip } from "@/core/ui/tooltip";
@@ -29,17 +29,18 @@ import { siteSystem } from "@/features/studio/system/api";
 import { FlagCheck } from "@/features/studio/DrawQueue";
 import { SideEdge } from "@/features/studio/page/side";
 import { startAsked } from "@/features/builds/start";
+import { INSTALLER_KIND, KindIcon, Ways, installerWays } from "./kinds";
 import { InstallHelper } from "./connect/InstallHelper";
 import { ACTION_WORDS, DOCK_URL, HELPER_ORIGIN, PART_ACTIONS, START_LINK, checkContext, contextFor, installLine, uninstallLine, type AgentsContext, type PartAction, type PartLike, type SystemLike } from "./context";
 import { closeAction, closeAsk, openDock, pressCoordinator, reachHelper, useAgents } from "./store";
 import { AgentsManager } from "./AgentsManager";
 import { listen } from "./bridge";
 import { dockShown, readHelper, readLanes, startLive, useLive, usePrivate } from "./feed";
-import { HELPER_COLOUR } from "./lanes";
+import { HELPER_COLOUR, isArchived } from "./lanes";
 import { columnsOf, coordLabel, paneCount, type Column } from "./manager";
 import { veilFeed } from "./lanes";
 import { badgeOf } from "./privacy";
-import { askWords, blockedWords, pressAllow, reachCase, useAllow } from "./panel/connect";
+import { OFF_WORDS, askWords, blockedWords, pressAllow, reachCase, rowsFromWords, rowsStale, useAllow } from "./panel/connect";
 import { NOT_PAIRED_WORDS, QuoteButton, QuoteComposer, canSend, hearPairing, needsPair, sendWords, startPairing, stopPairing, useConnect } from "./panel";
 
 export const ACTION_ICONS: Record<PartAction, typeof Bot> = { change: Pencil, features: Lightbulb, security: ShieldCheck, backend: Server, explain: Code2 };
@@ -208,7 +209,12 @@ function useBuiltCommit(): string | null {
   return commit;
 }
 
-/** The helper is not answering: one press starts it; how to set it up folds under. */
+/**
+ * The helper is not answering: ONE row (🪶 SLIM; J, 22 Nov: "the helper box is also too big but its anomalous because
+ * it says not connected but below its looking like it is"). The dot, "Helper off", how old the rows under it are
+ * (said here once; the rows themselves are dimmed, AgentsLeftPanel), and one main button. Everything else (the other
+ * button, Again, the setup steps) sits behind one "more" press, in the page all along.
+ */
 function StartHelper() {
   const helper = useLive((s) => s.helper);
   const checking = useAgents((s) => s.reach === "checking");
@@ -221,46 +227,93 @@ function StartHelper() {
   const ask = why === "ask";
   const { after, name } = useAllow();
   const kept = useLive((s) => (s.lanes.feed ? s.lanes.readAt : 0));
-  const words = blocked ? blockedWords(name) : ask ? askWords(after, name) : "Helper not answering";
+  const stale = rowsStale(kept, now);
+  const words = blocked ? blockedWords(name) : ask ? askWords(after, name) : OFF_WORDS;
+  const [more, setMore] = React.useState(false);
+  /* The one main button fits the case: Chrome's Allow when Chrome has not allowed; Install for a browser that has
+     never heard a Helper (nothing to start yet); Start the helper otherwise. The other one waits under "more". */
+  const allow = ask && after !== "open-in-chrome";
+  const never = !helper.lastHeard;
+  const mainIs: "allow" | "install" | "start" = allow ? "allow" : never && !ask ? "install" : "start";
+  const installInRow = never;
   const start = (main: boolean) => (
-    <a data-agents-start="" href={START_LINK} className={cn("inline-flex h-6 items-center gap-1 rounded-md px-2", main ? "ml-auto font-bold" : "")} style={main ? { background: "#fff", color: "#04121c" } : { border: "1px solid rgba(255,255,255,.3)" }}><Play className="size-3" /> Start the helper</a>
+    <a data-agents-start="" href={START_LINK} className={cn("inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-2", main ? "font-bold" : "")} style={main ? { background: "#fff", color: "#04121c" } : { border: "1px solid rgba(255,255,255,.3)" }}><Play className="size-3" /> Start the helper</a>
   );
   return (
-    <div data-agents-setup="" data-agents-reach={why} className="flex flex-col gap-1.5 px-3 py-2 text-[11.5px]" style={{ borderBottom: `1px solid ${ask ? "rgba(255,201,77,.45)" : "rgba(255,120,120,.35)"}`, background: ask ? "rgba(60,40,6,.6)" : "rgba(60,8,14,.55)", color: ask ? "#ffe9b8" : "#ffd9d9" }}>
-      <span className="flex flex-wrap items-center gap-2">
+    <div data-agents-setup="" data-agents-reach={why} data-agents-setup-more={more ? "1" : "0"} className="flex shrink-0 flex-col px-3 py-1 text-[11.5px]" style={{ borderBottom: `1px solid ${ask ? "rgba(255,201,77,.45)" : "rgba(255,120,120,.35)"}`, background: ask ? "rgba(60,40,6,.6)" : "rgba(60,8,14,.55)", color: ask ? "#ffe9b8" : "#ffd9d9" }}>
+      <span data-agents-setup-row="" className="flex min-h-6 items-center gap-2">
         <span aria-hidden className="inline-block size-2 shrink-0 rounded-full" style={{ background: ask ? HELPER_COLOUR.answering : HELPER_COLOUR.off }} />
-        <span data-agents-blocked={blocked ? "1" : "0"} data-agents-ask-words={ask ? after : undefined} className="font-semibold">{words}</span>
-        {ask ? null : <span data-agents-helper-heard="" className="opacity-80">· {heardWords(helper.lastHeard, now)}</span>}
-        {ask && after !== "open-in-chrome" ? (
-          <button type="button" data-agents-allow="" disabled={after === "asking"} onClick={() => void pressAllow(() => Promise.all([readHelper(), reachHelper(), readLanes()]))} className="ml-auto inline-flex h-6 items-center gap-1 rounded-md px-2 font-bold" style={{ background: "#fff", color: "#04121c" }}><ShieldCheck className="size-3" />{after === "asking" ? "Asking Chrome…" : "Allow"}</button>
-        ) : null}
-        {start(!ask)}
-        {/* 🧰 HELPERKIT: not installed yet? The installer is offered right here, not only inside the steps. */}
-        <InstallHelper where="panel" quiet />
-        <button type="button" data-agents-retry="" disabled={checking} className="inline-flex h-6 items-center gap-1 rounded-md px-1.5" style={{ border: "1px solid rgba(255,255,255,.3)" }} onClick={() => void reachHelper()}><RefreshCw className="size-3" />{checking ? "Looking…" : "Again"}</button>
+        <span className="min-w-0 flex-1">
+          <span data-agents-blocked={blocked ? "1" : "0"} data-agents-ask-words={ask ? after : undefined} className="font-semibold">{words}</span>
+          {/* The age, once: of the rows under this line when this browser kept some, else of the Helper itself. */}
+          {stale ? <span data-agents-kept-as-of="" className="opacity-80"> · {rowsFromWords(heardWords(kept, now).replace("last heard from ", ""))}</span>
+            : ask ? null : <span data-agents-helper-heard="" className="opacity-80"> · {heardWords(helper.lastHeard, now)}</span>}
+        </span>
+        {mainIs === "allow" ? (
+          <button type="button" data-agents-allow="" disabled={after === "asking"} onClick={() => void pressAllow(() => Promise.all([readHelper(), reachHelper(), readLanes()]))} className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-2 font-bold" style={{ background: "#fff", color: "#04121c" }}><ShieldCheck className="size-3" />{after === "asking" ? "Asking Chrome…" : "Allow"}</button>
+        ) : mainIs === "install" ? <InstallHelper where="panel" /> : start(true)}
+        {/* 🧰 HELPERKIT (J, 22 Nov: Install "whenever the helper is not connected"): a browser that never heard a Helper keeps Install in the row beside Chrome's Allow. */}
+        {installInRow && mainIs !== "install" ? <InstallHelper where="panel" quiet /> : null}
+        <button type="button" data-agents-setup-more-press="" aria-expanded={more} aria-label={more ? "Fewer helper options" : "More helper options: install, look again, set up"} title="Install, look again, set up" onClick={() => setMore((m) => !m)}
+          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md" style={{ border: "1px solid rgba(255,255,255,.3)" }}><ChevronDown className={cn("size-3.5 transition-transform", more ? "rotate-180" : "")} /></button>
       </span>
-      {/* REACH D: the list below is the copy this browser kept, not the PC now. */}
-      {kept && now - kept > 30_000 ? <span data-agents-kept-as-of="" className="opacity-90">The chats below are as of {heardWords(kept, now).replace("last heard from ", "")}, not now.</span> : null}
-      <details data-agents-setup-steps="">
-        <summary className="cursor-pointer opacity-80">Set up the helper</summary>
-        <ol className="mt-1 list-decimal space-y-1 pl-5 opacity-90">
-          <li>Install Polio Helper once: download the installer and double-click it. It needs Node 24 or newer and Git on the PC first.
-            {/* 🧰 HELPERKIT: the setup file for the live commit (/api/helper/installer); the zip is for a browser that holds a .cmd back. */}
-            <span className="mt-1 flex flex-wrap items-center gap-2">
-              <a data-agents-installer="" href="/api/helper/installer" download className="inline-flex h-6 items-center gap-1 rounded-md px-2 font-bold" style={{ background: "#fff", color: "#04121c" }}><Download className="size-3" /> Download the installer</a>
-              <a data-agents-installer-zip="" href="/api/helper/installer?as=zip" download className="underline-offset-2 opacity-80 hover:underline">as a zip</a>
-            </span>
-            <span className="mt-1 block opacity-80">Or paste this line into PowerShell. It doesn&apos;t start with Windows.</span>
-            <code data-agents-install-line="" data-pinned={install.pinned ? "1" : "0"} className="mt-1 block select-all break-all rounded bg-black/60 p-1.5 font-mono text-[10px]">{install.line}</code></li>
-          <li>Press Start the helper. The first time, Windows asks to open Polio Helper.</li>
-          <li>When Chrome asks to connect to devices on your local network, press Allow.</li>
-        </ol>
-        <p className="mt-1 opacity-80">To remove it, paste this line:</p>
-        <code data-agents-uninstall-line="" className="mt-1 block select-all break-all rounded bg-black/60 p-1.5 font-mono text-[10px]">{uninstallLine(commit)}</code>
-        <a data-agents-fallback="" href={DOCK_URL} target="_blank" rel="noopener" className="mt-1 inline-flex items-center gap-1 underline-offset-2 hover:underline"><ExternalLink className="size-3" /> The helper&apos;s page in its own tab</a>
-      </details>
+      {/* Behind the one "more" press; kept in the page so a link to a step still finds it. */}
+      <div data-agents-setup-rest="" hidden={!more} className="flex-col gap-1.5 pb-1 pt-1.5" style={{ display: more ? "flex" : "none" }}>
+        <span className="flex flex-wrap items-center gap-2">
+          {mainIs === "start" ? null : start(false)}
+          {/* 🧰 HELPERKIT: the installer, wherever the Builder says the Helper is not connected. */}
+          {installInRow ? null : <InstallHelper where="panel" quiet />}
+          <button type="button" data-agents-retry="" disabled={checking} className="inline-flex h-6 items-center gap-1 rounded-md px-1.5" style={{ border: "1px solid rgba(255,255,255,.3)" }} onClick={() => void reachHelper()}><RefreshCw className="size-3" />{checking ? "Looking…" : "Again"}</button>
+        </span>
+        <details data-agents-setup-steps="">
+          <summary className="cursor-pointer opacity-80">Set up the helper</summary>
+          <ol className="mt-1 list-decimal space-y-1 pl-5 opacity-90">
+            <li>Install Polio Helper once: download the installer and double-click it. It needs Node 24 or newer and Git on the PC first.
+              {/* 🧰 HELPERKIT: the setup file for the live commit (/api/helper/installer); the zip is for a browser that holds a .cmd back. */}
+              <span className="mt-1 flex flex-wrap items-center gap-2">
+                <a data-agents-installer="" href="/api/helper/installer" download className="inline-flex h-6 items-center gap-1 rounded-md px-2 font-bold" style={{ background: "#fff", color: "#04121c" }}><Download className="size-3" /> Download the installer</a>
+                <a data-agents-installer-zip="" href="/api/helper/installer?as=zip" download className="underline-offset-2 opacity-80 hover:underline">as a zip</a>
+              {/* 🏷️ KINDS: the installer is a script; its icon, and every way to run or install it. */}
+              <span data-agents-installer-kind={INSTALLER_KIND} className="inline-flex items-center gap-1 opacity-90"><KindIcon kind={INSTALLER_KIND} size={13} /> Script</span>
+              </span>
+              <Ways ways={installerWays(install.line)} />
+              <span className="mt-1 block opacity-80">Or paste this line into PowerShell. It doesn&apos;t start with Windows.</span>
+              <code data-agents-install-line="" data-pinned={install.pinned ? "1" : "0"} className="mt-1 block select-all break-all rounded bg-black/60 p-1.5 font-mono text-[10px]">{install.line}</code></li>
+            <li>Press Start the helper. The first time, Windows asks to open Polio Helper.</li>
+            <li>When Chrome asks to connect to devices on your local network, press Allow.</li>
+          </ol>
+          <p className="mt-1 opacity-80">To remove it, paste this line:</p>
+          <code data-agents-uninstall-line="" className="mt-1 block select-all break-all rounded bg-black/60 p-1.5 font-mono text-[10px]">{uninstallLine(commit)}</code>
+          <a data-agents-fallback="" href={DOCK_URL} target="_blank" rel="noopener" className="mt-1 inline-flex items-center gap-1 underline-offset-2 hover:underline"><ExternalLink className="size-3" /> The helper&apos;s page in its own tab</a>
+        </details>
+      </div>
     </div>
   );
+}
+
+/* 🪶 SLIM: the orbit (the ring board at the top of the coordinator's column) folds to its name and a count. The
+   choice is kept in this browser; with none kept, it starts folded when the panel is short. The ring itself is the
+   manager's (AgentsManager, [data-manager-orbs]); folded, this panel hides it by a style rule and draws nothing new. */
+export const ORBIT_KEY = "polio.agents.orbit";
+/** Below this much panel height the orbit and the coordinator's card do not both fit whole, so it starts folded. */
+export const ORBIT_FOLD_UNDER = 900;
+const SLIM_CSS = `
+[data-agents-left][data-agents-orbit="shut"] [data-manager-orbs]{display:none}
+[data-agents-left][data-agents-stale="1"] [data-manager-orbs],
+[data-agents-left][data-agents-stale="1"] [data-manager-column-body]{opacity:.45;filter:saturate(.4);transition:opacity .2s,filter .2s}
+`;
+
+function useOrbit(panel: React.RefObject<HTMLElement | null>): [boolean, () => void] {
+  const [open, setOpen] = React.useState(true);
+  React.useEffect(() => {
+    let kept: string | null = null;
+    try { kept = localStorage.getItem(ORBIT_KEY); } catch { /* no choice kept */ }
+    if (kept === "open" || kept === "shut") { setOpen(kept === "open"); return; }
+    const h = panel.current?.clientHeight ?? 0;
+    if (h > 0 && h < ORBIT_FOLD_UNDER) setOpen(false);
+  }, [panel]);
+  const flip = React.useCallback(() => setOpen((o) => { try { localStorage.setItem(ORBIT_KEY, o ? "shut" : "open"); } catch { /* this visit only */ } return !o; }), []);
+  return [open, flip];
 }
 
 /**
@@ -325,9 +378,17 @@ export function AgentsLeftPanel() {
   const cols = useCoordinators();
   const col = cols.find((c) => c.id === left) ?? cols[0] ?? null;
   React.useEffect(() => dockShown(), []);
+  /* 🪶 SLIM: the rows are an old copy while the Helper is off: dimmed, so they do not look live. */
+  const now = useNow(5000);
+  const stale = useLive((s) => s.helper.state === "off" && rowsStale(s.lanes.feed ? s.lanes.readAt : 0, now));
+  const panel = React.useRef<HTMLElement>(null);
+  const [orbit, flipOrbit] = useOrbit(panel);
+  const onRing = useLive((s) => (s.lanes.feed ? s.lanes.feed.coordinators.filter((c) => !c.retired).reduce((n, c) => n + c.chats.filter((x) => !isArchived(x)).length, 0) : 0));
+  const hasFeed = useLive((s) => !!s.lanes.feed);
   return (
-    <aside data-agents-left="" data-coord={col?.id ?? ""} data-colour={col?.colours.outer ?? ""} aria-label={`Agents · ${col ? coordLabel(col) : "coordinator"}`}
+    <aside ref={panel} data-agents-left="" data-agents-orbit={orbit ? "open" : "shut"} data-agents-stale={stale ? "1" : "0"} data-coord={col?.id ?? ""} data-colour={col?.colours.outer ?? ""} aria-label={`Agents · ${col ? coordLabel(col) : "coordinator"}`}
       className="relative flex min-h-0 shrink-0 flex-col" style={{ width, background: "transparent" }}>
+      <style data-agents-slim="">{SLIM_CSS}</style>
       {/* 🪐 SKY (J, 18 Nov, edit 1): no section of its own: the board's nebula (mounted once under this panel and the
           board, StudioPage) shows round the coordinator's ring. */}
       <SideEdge width={width} onWidth={setWidth} min={LEFT_MIN} max={leftMax()} dflt={LEFT_DEFAULT} label="Agents panel width" />
@@ -341,6 +402,16 @@ export function AgentsLeftPanel() {
         </p>
       ) : null}
       <HelperFrame />
+      {/* 🪶 SLIM: one thin row: the orbit's fold. (The chat limit lives in each coordinator's own panel.) */}
+      {hasFeed ? (
+        <div data-agents-slim-row="" className="relative z-20 flex h-7 shrink-0 items-center px-3">
+          <button type="button" data-agents-orbit-press="" aria-expanded={orbit} title={orbit ? "Fold the orbit away" : "Show the orbit"} onClick={() => { play("select"); flipOrbit(); }}
+            className="inline-flex h-6 min-w-0 items-center gap-1 rounded-md px-1 text-[11.5px] font-semibold hover:bg-white/10" style={{ color: "#e6dcff" }}>
+            <ChevronDown className={cn("size-3.5 shrink-0 transition-transform", orbit ? "" : "-rotate-90")} />
+            <span className="truncate">Orbit · <span data-agents-orbit-count={onRing}>{onRing} {onRing === 1 ? "chat" : "chats"}</span></span>
+          </button>
+        </div>
+      ) : null}
       <div className="relative flex min-h-0 flex-1 flex-col">
         {/* One manager at a time: while the whole screen shows, it is the one that draws. */}
         {manager ? null : <AgentsManager docked={col?.id ?? ""} />}
