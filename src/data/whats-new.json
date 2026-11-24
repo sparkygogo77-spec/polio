@@ -610,16 +610,6 @@
     {
       "merge": 161,
       "commit": "lane",
-      "at": "2026-11-23T19:30:00-08:00",
-      "added": [
-        { "words": "👉 Hover a line on this card: its part is outlined on screen, the rest dims, and a small tip says what it does", "where": "[data-merge-news-card]", "explain": "Move the pointer over any line here to see where that update sits and what it does for you. Move away and everything goes back.", "in": "this card" },
-        { "words": "Press a line to go there: a part in a closed panel (Agents, its Orbit, Made) is opened for you, then outlined", "where": "[data-merge-news-card]", "explain": "Pressing a line no longer clears the card; it takes you to that part. Got it, Escape or a press elsewhere on the card clear it as before.", "in": "this card" }
-      ],
-      "removed": []
-    },
-    {
-      "merge": 161,
-      "commit": "lane",
       "at": "2026-11-23T19:00:00-08:00",
       "added": [
         { "words": "The Polio Helper now finds the Claude app's own Claude Code where this laptop keeps it (Claude-Data), newest version, and looks again each time it starts, so what you send from the Builder reaches the chats. Run Update Polio Helper once to get it", "explain": "The Claude app keeps its Claude Code in a folder the Helper never looked in, so nothing you sent from the Builder reached a chat. Run Update Polio Helper once and it finds it.", "in": "Polio Helper (Update Polio Helper)" },
@@ -628,6 +618,16 @@
       "removed": [
         { "words": "The Helper log's \"Claude Code was not found\" at every start on this laptop" }
       ]
+    },
+    {
+      "merge": 162,
+      "commit": "lane",
+      "at": "2026-11-23T19:30:00-08:00",
+      "added": [
+        { "words": "👉 Hover a line on this card: its part is outlined on screen, the rest dims, and a small tip says what it does", "where": "[data-merge-news-card]", "explain": "Move the pointer over any line here to see where that update sits and what it does for you. Move away and everything goes back.", "in": "this card" },
+        { "words": "Press a line to go there: a part in a closed panel (Agents, its Orbit, Made) is opened for you, then outlined", "where": "[data-merge-news-card]", "explain": "Pressing a line no longer clears the card; it takes you to that part. Got it, Escape or a press elsewhere on the card clear it as before.", "in": "this card" }
+      ],
+      "removed": []
     }
   ]
 }
