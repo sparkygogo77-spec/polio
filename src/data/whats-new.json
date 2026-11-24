@@ -713,40 +713,17 @@
       "removed": []
     },
     {
-     "merge": 170,
-     "commit": "lane",
-     "at": "2026-11-23T22:30:00-08:00",
-     "added": [
-      {
-       "words": "🪟 Focus's wheel is one title card in the top bar, after Hide the phone preview, with an arrow each side; the box over the board keeps its other buttons",
-       "where": "[data-focus-cycler]",
-       "explain": "The piece in frame is named once, up in the bar. The arrows turn the wheel; a press on the name goes between Focus and the board, or brings a picked part into Focus.",
-       "in": "Builder → top bar (an Interface build)"
-      },
-      {
-       "words": "🪟 The coordinator panel's edit lines are roomier: a larger coloured number, no (area) word, no quoted words",
-       "where": "[data-agents-left] [data-edit-stack]",
-       "explain": "Red is a drawing, blue a move or an edit, green the rest. Point at the +N key to see them.",
-       "in": "Agents → the coordinator panel's bottom line",
-       "path": [
-        "[data-markup-button]",
-        "[data-line-edits]"
-       ]
-      },
-      {
-       "words": "🪟 The current coordinator is the green seat, not the highest number",
-       "where": "[data-agents-left]",
-       "explain": "A second coordinator started for one job no longer takes over the chats and the terminal.",
-       "in": "Agents"
-      }
-     ],
-     "removed": [
-       {
-       "words": "The floating mark-up note box while a coordinator panel is open (notes go to the panel's line)",
-       "where": "[data-markup-note]",
-       "near": "[data-agents-left]"
-      }
-     ]
+      "merge": 170,
+      "commit": "lane",
+      "at": "2026-11-23T22:30:00-08:00",
+      "added": [
+        { "words": "🪟 Focus's wheel is one title card in the top bar, after Hide the phone preview, with an arrow each side; the box over the board keeps its other buttons", "where": "[data-focus-cycler]", "explain": "The piece in frame is named once, up in the bar. The arrows turn the wheel; a press on the name goes between Focus and the board, or brings a picked part into Focus.", "in": "Builder → top bar (an Interface build)" },
+        { "words": "🪟 The coordinator panel's edit lines are roomier: a larger coloured number, no (area) word, no quoted words", "where": "[data-agents-left] [data-edit-stack]", "explain": "Red is a drawing, blue a move or an edit, green the rest. Point at the +N key to see them.", "in": "Agents → the coordinator panel's bottom line", "path": ["[data-markup-button]","[data-line-edits]"] },
+        { "words": "🪟 The current coordinator is the green seat, not the highest number", "where": "[data-agents-left]", "explain": "A second coordinator started for one job no longer takes over the chats and the terminal.", "in": "Agents" }
+      ],
+      "removed": [
+        { "words": "The floating mark-up note box while a coordinator panel is open (notes go to the panel's line)", "where": "[data-markup-note]", "near": "[data-agents-left]" }
+      ]
     }
   ]
 }
