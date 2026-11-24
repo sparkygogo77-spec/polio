@@ -167,6 +167,9 @@ export function columnsOf(feed: LanesFeed | null, gone: Record<string, boolean> 
     const num = (x: LaneChat) => numberOf(x.realName ?? x.name)!;
     let live = coords.filter((x) => x.state !== "done" && !x.hidden && !isGone(x)).sort((a, b) => num(b) - num(a));
     if (!live.length) live = [[...coords].sort((a, b) => num(b) - num(a))[0]!];
+    /* 🪟 BEZEL item 16 (J, 23 Nov): the current coordinator is the one holding the green seat; the highest number only when no live row says. A second, one-job coordinator (C27) no longer takes every chat and the terminal. */
+    const green = live.find((x) => (x.seat ?? "").toLowerCase() === "green");
+    if (green) live = [green, ...live.filter((x) => x !== green)];
     cols = live.map((x) => blank(x.id, num(x), x.name, x));
     cols[0]!.current = true;
     const runs = (col: Column, by: string) => { const p = plain(by); return !!p && (by === col.id || p === plain(col.label) || p === plain(col.coord?.code ?? "") || p === plain(col.coord?.realName ?? col.name) || p === String(col.n)); };

@@ -8,13 +8,15 @@
  *   1. a picked piece opens in Focus: alone (nothing else drawn), no page frame behind it, zoomed so it fills most of the view;
  *   2. a second pick joins the wheel and slides into frame, alone and zoomed to fit; the wheel's arrow slides the first back;
  *   3. a part moved in Focus is moved on the board; On the board shows both pieces at their document positions, frame back;
- *   4. on the board, a picked part offers Focus and Back to Focus; "On its own" marks a piece as not part of a site.
+ *   4. on the board, a picked part offers Focus and Back to Focus.
+ *   5. 🪟 BEZEL items 12 and 15 (J, 23 Nov): no box floats over the board; the wheel is one title card in the toolbar,
+ *      after "Hide the phone preview", an arrow each side.
  * Real presses only (the crosshair, the bar's buttons, a mouse drag); the document is read with `__studioHistory.doc()`.
  *
  *   npx next dev --webpack -p 3122
  *   node --import file:///C:/Users/Josh/Downloads/Pleo/shared/pw-args.mjs tests/focus.mjs http://localhost:3122 [shots-dir]
  *
- * Covers: src/features/studio/interface/focus/focus.ts, src/features/studio/interface/focus/FocusBar.tsx, src/features/studio/board/DesktopCanvas.tsx
+ * Covers: src/features/studio/interface/focus/focus.ts, src/features/studio/interface/focus/FocusBar.tsx, src/features/studio/board/DesktopCanvas.tsx, src/features/studio/page/toolbar.tsx
  */
 import { mkdirSync } from "node:fs";
 import { chromium } from "playwright-core";
@@ -107,8 +109,8 @@ const seen = () => page.evaluate(() => {
     label: label ? getComputedStyle(label).visibility : "none",
     pane: pane ? { x: pane.x, y: pane.y, w: pane.width, h: pane.height } : null,
     drawn: Object.fromEntries([...document.querySelectorAll("[data-board-zoom] [data-node-id]")].map((e) => [e.getAttribute("data-node-id"), box(e)])),
-    bar: document.querySelector("[data-focus-bar]")?.getAttribute("data-on") ?? null,
-    wheel: document.querySelector("[data-focus-wheel]")?.getAttribute("data-count") ?? null,
+    bar: document.querySelector("[data-focus-cycler]")?.getAttribute("data-on") ?? null,
+    wheel: document.querySelector("[data-focus-turn]") ? document.querySelector("[data-focus-cycler]")?.getAttribute("data-count") ?? null : null,
     name: document.querySelector("[data-focus-name]")?.textContent ?? null,
   };
 });
@@ -153,7 +155,15 @@ check("2: a second piece landed", !!B, B ? `${B.label} ${B.w}×${B.h} at ${B.x},
 if (A && B) {
   const s2 = await alone("2 (second pick)", B, [A]);
   check("2: the wheel is there with both pieces, the new one in frame", s2.wheel === "2" && s2.name === B.label, `wheel ${s2.wheel}, in frame "${s2.name}"`);
-  check("2: the bar offers On the board beside the wheel", (await page.locator("[data-focus-board]").count()) === 1);
+  check("2: the card offers On the board", (await page.locator("[data-focus-press='board']").count()) === 1);
+  const up = await page.evaluate(() => {
+    const c = document.querySelector("[data-focus-cycler]"), hide = document.querySelector("[data-companion-toggle]");
+    const cr = c?.getBoundingClientRect(), hr = hide?.getBoundingClientRect(), pane = document.querySelector("[data-studio-pane]")?.getBoundingClientRect();
+    return { floating: document.querySelectorAll("[data-focus-bar], [data-focus-own], [data-focus-remove], [data-focus-side]").length, after: !!cr && !!hr && cr.left >= hr.right - 1 && Math.abs((cr.top + cr.height / 2) - (hr.top + hr.height / 2)) < 12, abovePane: !!cr && !!pane && cr.bottom <= pane.top + 1, names: document.querySelectorAll("[data-focus-name]").length };
+  });
+  check("5: no box floats over the board (no On its own, no take-off, no side names)", up.floating === 0, JSON.stringify(up));
+  check("5: the card sits after Hide the phone preview, above the board", up.after && up.abovePane, JSON.stringify(up));
+  check("5: only the piece in frame is named", up.names === 1, JSON.stringify(up));
   await shoot("2-focus-second");
   await page.evaluate(() => { window.__slides.length = 0; });
   await page.locator('[data-focus-turn="1"]').click();
@@ -181,7 +191,7 @@ if (A && B) {
   const moved = doc1.nodes.filter((n) => { const was = doc0.nodes.find((o) => o.id === n.id); return was && (was.x !== n.x || was.y !== n.y); });
   check("3: a part dragged in Focus moves in the document", moved.length > 0 && moved.every((m) => pieceOf(doc1, A).has(m.id)), moved.map((m) => `${m.label} to ${m.x},${m.y}`).join("; ") || "nothing moved");
   await page.keyboard.press("Escape");
-  await page.locator("[data-focus-board]").click();
+  await page.locator("[data-focus-press='board']").click();
   await page.waitForTimeout(1200);
   const s4 = await seen(), doc2 = await store();
   const a4 = s4.drawn[A.id], b4 = s4.drawn[B.id];
@@ -196,20 +206,16 @@ if (A && B) {
   await shoot("3-on-the-board");
 
   /* 4. From the board back into Focus; a piece that is not part of a site. */
-  check("4: the board offers Back to Focus", (await page.locator("[data-focus-back]").count()) === 1);
+  check("4: the board's card leads back into Focus (the picked part, or the wheel when nothing is picked)", (await page.locator("[data-focus-press='back'], [data-focus-press='focus']").count()) === 1);
   if (b4) await page.mouse.click(b4.x + Math.min(b4.w / 2, 20), b4.y + Math.min(b4.h / 2, 20));
   await page.waitForTimeout(500);
-  const offers = (await page.locator("[data-focus-alone]").count()) === 1;
+  const offers = (await page.locator("[data-focus-press='focus']").count()) === 1;
   check("4: a picked part offers Focus", offers);
   if (offers) {
-    await page.locator("[data-focus-alone]").click();
+    await page.locator("[data-focus-press='focus']").click();
     await page.waitForTimeout(900);
     const s5 = await alone("4 (Focus from the board)", B, [A]);
-    check("4: Focus on one piece alone has no wheel", s5.wheel === null && s5.name === B.label, `wheel ${s5.wheel}`);
-    await page.locator("[data-focus-own]").click();
-    await page.waitForTimeout(400);
-    const own = (await store()).nodes.find((n) => n.id === B.id)?.hooks?.["data-own-size"];
-    check("4: On its own marks the piece as not part of a site", own === "1" && (await page.locator('[data-focus-own="1"]').count()) === 1, `data-own-size ${own}`);
+    check("4: the picked piece is the one in frame", s5.name === B.label, `"${s5.name}"`);
     await shoot("4-focus-from-board");
   }
 }

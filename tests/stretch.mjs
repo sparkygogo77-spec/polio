@@ -219,7 +219,7 @@ await page.evaluate(() => { window.__cm = Element.prototype.computedStyleMap; de
 const flat = await pick(tallPane);
 await page.evaluate(() => { Element.prototype.computedStyleMap = window.__cm; });
 await page.mouse.move(1200, 700);
-await page.locator("[data-focus-board]").click({ timeout: 4000 }).catch(() => {});
+await page.locator("[data-focus-press='board']").click({ timeout: 4000 }).catch(() => {});
 await page.waitForTimeout(1200);
 const secsOf0 = async (p) => (await nodes()).filter((n) => n.hooks?.["data-in"] === p.hooks["data-pick-key"]);
 

@@ -27,7 +27,8 @@ try {
   await page.locator("[data-note-input='1']").blur();
   await draw(page, [700, 560], [1000, 580]);
   await page.waitForTimeout(300);
-  check("1. the prompt shows 1 → 2", (await page.locator("[data-note-link='1→2']").textContent().catch(() => ""))?.replace(/\s/g, "") === "1→2");
+  /* 🪟 BEZEL item 14: the line's own number stands before it, so the link reads "→ 2". */
+  check("1. the prompt shows 1 → 2", (await page.locator("[data-note-link='1→2']").textContent().catch(() => ""))?.replace(/\s/g, "") === "→2");
   check("2. a dotted link between badges 1 and 2 on the board", await page.evaluate(() => { const l = document.querySelector("[data-markup-link='1→2']"); return !!l && !!l.getAttribute("stroke-dasharray"); }));
   await shoot("link-1");
 

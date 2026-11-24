@@ -71,6 +71,16 @@ const uncovered = (el: Element, at?: Element | null) => {
   const top = document.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2).find((e) => !e.closest("[data-markup-layer]"));
   return !!top && el.contains(top);
 };
+/** The coordinator's message box on screen: its line and keys take presses through the layer (pushed onto `holes`). */
+function typingHoles(holes: Box[]): boolean {
+  for (const form of document.querySelectorAll<HTMLElement>("[data-void-input]")) {
+    const type = form.querySelector("[data-void-text-input]");
+    if (!type || !uncovered(form, type)) continue;
+    for (const q of PRESSED) { const e = form.querySelector(q); const r = e ? rectOf(e) : null; if (r) holes.push(r); }
+    return true;
+  }
+  return false;
+}
 function findHome(): Home | null {
   const dock = [...document.querySelectorAll<HTMLElement>("[data-markup-dock]")].find((d) => uncovered(d));
   if (!dock) return null;
@@ -80,14 +90,7 @@ function findHome(): Home | null {
   const pop = dock.querySelector("[data-markup-list]");
   const popBox = pop && dock.dataset.markupDock === "folded" ? rectOf(pop) : null;
   if (popBox) holes.push(popBox);
-  let typing = false;
-  for (const form of document.querySelectorAll<HTMLElement>("[data-void-input]")) {
-    const type = form.querySelector("[data-void-text-input]");
-    if (!type || !uncovered(form, type)) continue;
-    typing = true;
-    for (const q of PRESSED) { const e = form.querySelector(q); const r = e ? rectOf(e) : null; if (r) holes.push(r); }
-    break;
-  }
+  const typing = typingHoles(holes);
   return { slot: dock, hole, holes, tint: SOFT, folded: dock.dataset.markupDock === "folded", typing };
 }
 /** The tools J used last, newest first, kept in this browser: the folded Add bar shows these. */
@@ -499,7 +502,13 @@ function Layer() {
   /* 🪟 BEZEL part 2 (J, 23 Nov): with the coordinator's box on screen, a note is typed there, not on the board. A key
      typed while marking (not in a field) starts the newest mark's note: the panel opens its box and the key lands in
      that mark's line. */
-  const docked = !!home;
+  /* 🪟 BEZEL item 13 (J, 23 Nov: "disable the floating notes bar whenever the coordinator is on to avoid duplicate
+     textboxes"): a coordinator's message box on screen is where notes go, even when the row floats (the shelf covered or
+     the page zoomed); the floating row then has no note box and no list of its own. */
+  const [coordOn, setCoordOn] = React.useState(false);
+  /* With the row floating, the panel's line still takes presses (J types there): its holes, without a dock. */
+  const [free, setFree] = React.useState<Box[]>([]);
+  const docked = !!home || coordOn;
   React.useEffect(() => {
     if (!docked) return;
     const key = (e: KeyboardEvent) => {
@@ -515,7 +524,12 @@ function Layer() {
     return () => window.removeEventListener("keydown", key, true);
   }, [docked]);
   const zoomed = z.k !== 1;
-  const look = React.useCallback(() => { const next = zoomed ? null : findHome(); setHome((was) => (sameHome(was, next) ? was : next)); }, [zoomed]);
+  const look = React.useCallback(() => {
+    const next = zoomed ? null : findHome(); setHome((was) => (sameHome(was, next) ? was : next));
+    const own: Box[] = []; if (!next && !zoomed) typingHoles(own);
+    setFree((was) => (was.length === own.length && was.every((h, i) => h.x === own[i]!.x && h.y === own[i]!.y && h.w === own[i]!.w && h.h === own[i]!.h) ? was : own));
+    setCoordOn([...document.querySelectorAll("[data-void-input]")].some((f) => { const r = f.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < window.innerHeight; }));
+  }, [zoomed]);
   React.useLayoutEffect(() => {
     look();
     const t = setInterval(look, 150);
@@ -785,7 +799,7 @@ function Layer() {
 
   return (
     <div ref={layer} data-markup-layer="" className="fixed inset-0" data-markup-hole={home ? `${home.hole.x},${home.hole.y},${home.hole.w},${home.hole.h}` : undefined} data-markup-holes={home ? home.holes.length : undefined}
-      style={{ zIndex: 90, cursor: tool === "move" ? "grab" : "crosshair", touchAction: "none", clipPath: home ? `path(evenodd, "M0 0H${view.w}V${view.h}H0Z${home.holes.map((h) => ` M${h.x} ${h.y}h${h.w}v${h.h}h${-h.w}Z`).join("")}")` : undefined }} onKeyDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
+      style={{ zIndex: 90, cursor: tool === "move" ? "grab" : "crosshair", touchAction: "none", clipPath: home || free.length ? `path(evenodd, "M0 0H${view.w}V${view.h}H0Z${(home?.holes ?? free).map((h) => ` M${h.x} ${h.y}h${h.w}v${h.h}h${-h.w}Z`).join("")}")` : undefined }} onKeyDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
       <svg data-markup-ink={strokesNow.length} className="absolute inset-0 h-full w-full" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
         onDoubleClick={(e) => { if (tool === "auto" || tool === "arrow" || tool === "move") openRename(e.clientX, e.clientY); }}
         style={{ background: "rgba(255,255,255,.015)", outline: `3px solid ${home?.tint ?? SOFT}`, outlineOffset: -3 }}>
@@ -871,7 +885,7 @@ function Layer() {
       {/* 🧰 MBAR: the edit list and, under it, the tool row: above the coordinator's message box (floating under the top bar only when that box is not on screen). */}
       {place(<>
         {/* 🧹 PANEL3 (J's 23:53 mark 2): docked, the edits queue as symbols on the panel's terminal line, so the list opens only from ⋯. */}
-        {edits.length && (home ? more : true) ? (
+        {edits.length && (home ? more : !coordOn) ? (
           <div ref={list} data-markup-list={edits.length} className="flex flex-col gap-0.5 overflow-y-auto rounded-lg" style={{ ...(home ? { position: "absolute", right: 0, bottom: "calc(100% + 6px)", width: 460, zIndex: 1 } : {}), maxHeight: 220, maxWidth: "100%", background: "rgba(10,6,18,.94)", border: `1px solid ${LINE}`, padding: "4px 6px", color: "#fff", fontFamily: "ui-monospace, monospace", fontSize: 11.5, scrollbarWidth: "thin" }}>
             {shown.map((e) => {
               const n = shown.indexOf(e) + 1, earlier = shown.slice(0, n - 1);
@@ -917,7 +931,7 @@ function Layer() {
             </>
           ) : null}
           <button type="button" data-markup-undo="" disabled={!edits.length} style={{ ...btn, opacity: edits.length ? 1 : 0.45 }} title="Undo: take the last edit back" aria-label="Undo" onClick={() => { const last = Math.max(...edits.map((e) => e.id)); if (Number.isFinite(last)) remove(last); }}>↶</button>
-          {home ? null : <input data-markup-note="" value={note} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => e.stopPropagation()} placeholder="What is wrong (optional)"
+          {docked ? null : <input data-markup-note="" value={note} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => e.stopPropagation()} placeholder="What is wrong (optional)"
             style={{ width: 200, height: 22, background: "#000", color: "#fff", border: `1px solid ${LINE}`, borderRadius: 6, padding: "0 7px", fontSize: 11 }} />}
           <button type="button" data-markup-send={edits.length} data-markup-again={failed ? "" : undefined} disabled={!edits.length || busy} title={home?.typing ? "Send every edit to the coordinator, with the words in its message box" : "Send every edit to the coordinator"} style={{ ...btn, marginLeft: home ? "auto" : undefined, color: "#04121c", background: edits.length ? "#fff" : "rgba(255,255,255,.4)" }} onClick={() => void send()}>{failed ? "Send again" : "Send"}{edits.length ? ` · ${edits.length}` : ""}</button>
           {home ? <button type="button" data-markup-more="" aria-pressed={more} style={{ ...btn, ...(more ? lit : {}) }} title={more ? "Fewer: only the tools you used last" : "Every tool, and the list of edits"} aria-label="More tools" onClick={() => setMore((m) => !m)}>⋯</button> : null}
