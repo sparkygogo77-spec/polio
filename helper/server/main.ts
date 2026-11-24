@@ -290,7 +290,7 @@ if (import.meta.main) {
   const installed = readInstalled(values.install, repo);
   console.log(`${installed.name} ${installed.version ?? "(not installed by setup)"}, commit ${installed.commit?.slice(0, 7) ?? "unknown"}`);
   // helper.json's path first; if the desktop app moved its copy, look again (find-claude.ts).
-  const found = findClaude({ given: values.claude, home: homedir(), path: process.env.PATH, appData: process.env.APPDATA });
+  const found = findClaude({ given: values.claude, home: homedir(), path: process.env.PATH, appData: process.env.APPDATA, localAppData: process.env.LOCALAPPDATA });
   const claudeFile = found.file ?? values.claude ?? join(homedir(), ".local", "bin", process.platform === "win32" ? "claude.exe" : "claude");
   console.log(found.file ? `Claude Code: ${found.file} (${found.from})` : found.from);
   const command = { file: claudeFile };
