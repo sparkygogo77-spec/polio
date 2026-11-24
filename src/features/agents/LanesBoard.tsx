@@ -1180,7 +1180,7 @@ const OrreryBoard = React.memo(function OrreryBoard({ beside, latest: besideRef 
       if (onlyId && x.id !== onlyId) return;
       /* 💍 RINGS: left alone past Tune's "Quiet after", a ring comes in towards its sun and dims; a colour J turned off dims further. */
       const quiet = ignoredShare(quietHours(x, feed ? questionsOf(feed, x.id) : [], nowMs), look.quiet ?? 6);
-      const o0 = orbitOf(k, chats.length, look.ring), o = { ...o0, r: ignoredRadius(o0.r, quiet, look.ring, ORRERY_SUN_R * 1.8) };
+      const o0 = orbitOf(k, chats.length, look.ring), o = { ...o0, r: ignoredRadius(o0.r, quiet, look.ring, ORRERY_SUN_R * 2.5) };
       const shown = colourOn(x.state, view.colours), fade = shown ? 1 - 0.45 * quiet : 0.16;
       const on = pointer === x.id || pointer?.startsWith(`${x.id}|`) === true;
       const col = STATE_COLOUR[x.state];
