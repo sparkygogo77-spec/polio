@@ -116,7 +116,10 @@ function RehashButton({ feed, now, tone, send }: { feed: LanesFeed | null; now: 
 }
 
 /** The view open in the space right of the panel, or nothing. `chats` are this coordinator's, for its folders. */
-export function RightSpace({ feed, chats, base, now, tone, onAnswered }: { feed: LanesFeed | null; chats: LaneChat[]; base: string; now: number; tone: string; onAnswered: () => void }) {
+/** An open picture round, as the head's Pictures view lists it: `at` is its place among the slides the swap view steps through. */
+export interface RoundLine { id: string; title: string; who: string; count: number; at: number }
+
+export function RightSpace({ feed, chats, base, now, tone, onAnswered, rounds = [], onRound }: { feed: LanesFeed | null; chats: LaneChat[]; base: string; now: number; tone: string; onAnswered: () => void; rounds?: RoundLine[]; onRound?: (at: number) => void }) {
   const { open, folder } = useInbox();
   const shown = !!open || !!folder;
   React.useEffect(() => {
@@ -137,6 +140,20 @@ export function RightSpace({ feed, chats, base, now, tone, onAnswered }: { feed:
             className="inline-flex items-center justify-center rounded-md" style={{ width: 30, height: 28, color: INK, background: "rgba(255,255,255,.12)", border: "1px solid rgba(255,255,255,.3)" }}><X style={{ width: 16, height: 16 }} /></button>
         </header>
         {open && open !== "pictures" ? <div className="shrink-0" style={{ padding: "8px 8px 0" }}><InboxTabs feed={feed} tone={tone} /></div> : null}
+        {/* Part 3 (J: on Rounds, "if this one has anything the other doesn't combine them in the other's place"): the old
+            Rounds button opened a round's swap view (Choose, Tweak); each open round is one line here that does that. */}
+        {open === "pictures" && rounds.length && onRound ? (
+          <section data-pictures-rounds={rounds.length} className="flex shrink-0 flex-col gap-1" style={{ padding: "8px 8px 0" }}>
+            <h4 className="m-0 font-bold" style={{ fontSize: 11.5, letterSpacing: ".04em", color: tone, textTransform: "uppercase" }}>Rounds to choose from · {rounds.length}</h4>
+            {rounds.map((r) => (
+              <button key={r.id} type="button" data-pictures-round={r.id} onClick={() => { closeInbox(); onRound(r.at); }} title="Open it: swap the options, Choose or Tweak"
+                className="flex items-center gap-2 rounded-lg text-left" style={{ padding: "6px 9px", fontSize: 12.5, color: INK, background: "rgba(255,255,255,.07)", border: "1px solid rgba(255,255,255,.18)" }}>
+                <b className="min-w-0 flex-1 truncate" style={{ color: "#fff" }}>{r.title}</b>
+                <span style={{ fontSize: 11, color: DIM }}>{r.who ? `${r.who} · ` : ""}{r.count} pictures ▸</span>
+              </button>
+            ))}
+          </section>
+        ) : null}
         {folder ? <FolderView area={folder} chats={chats} feed={feed} now={now} /> : <InboxPage feed={feed} base={base} now={now} onAnswered={onAnswered} />}
       </section>
     </Stage>
