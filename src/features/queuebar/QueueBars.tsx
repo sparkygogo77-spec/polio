@@ -23,19 +23,21 @@ import { startLive, useLive } from "@/features/agents/feed";
 import { pressCoordinator, useAgents } from "@/features/agents/store";
 import { columnsOf } from "@/features/agents/manager";
 import { ghostKey, lightGhost, loadPending, pressOf, readStatus, showGhosts, usePending } from "@/features/markup/pending";
-import { RAINBOW, STAGES, chatOf, countWords, editsIn, stageOf, waitingOf, type StageChat, type StageGroup } from "./stage";
+import { RAINBOW, STAGES, chatOf, countWords, editsIn, sameBars, stageOf, waitingWords, type StageChat, type StageGroup } from "./stage";
 
 const READ_EVERY = 8_000;
 /** Each bar: small, so several sit beside the key (J: "per task"). */
-const BAR_W = 46, BAR_H = 12;
+/* 🎛️ PANEL2 (J, 24 Nov: "the outline … looks old and grey like a dated windows icon"): thicker and brighter. */
+const BAR_W = 50, BAR_H = 16;
 
-/* J's picture: the whole rainbow runs left to right under white candy stripes, so a full bar shows every colour and a
-   part-full one shows how far along the rainbow it got. Only the white stripes slide. */
-const PERIOD = 8;
-const stripes = `repeating-linear-gradient(-45deg, transparent 0 ${PERIOD / 2}px, #fff ${PERIOD / 2}px ${PERIOD}px), linear-gradient(90deg, ${RAINBOW.map((c, i) => `${c} ${Math.round((i / RAINBOW.length) * 100)}% ${Math.round(((i + 1) / RAINBOW.length) * 100)}%`).join(", ")})`;
-const STRIPES_CSS = `@keyframes qbar-slide { from { background-position: 0 0, 0 0; } to { background-position: ${(PERIOD * Math.SQRT2).toFixed(2)}px 0, 0 0; } }
-[data-qbar-fill][data-moving="1"] { animation: qbar-slide 6s linear infinite; }
-@media (prefers-reduced-motion: reduce) { [data-qbar-fill][data-moving="1"] { animation-duration: 24s; } }`;
+/* 🎛️ PANEL2 (J: no outline, no white gaps, "so the colours touch"): the rainbow runs left to right in diagonal bands
+   that touch, on a dark track, no white candy stripes and no grey ring. A moving bar's bands slide; a still one stands. */
+const PERIOD = 7;
+const BAND = RAINBOW.length * PERIOD;
+const stripes = `repeating-linear-gradient(-45deg, ${RAINBOW.map((c, i) => `${c} ${i * PERIOD}px ${(i + 1) * PERIOD}px`).join(", ")})`;
+const STRIPES_CSS = `@keyframes qbar-slide { from { background-position: 0 0; } to { background-position: ${(BAND * Math.SQRT2).toFixed(2)}px 0; } }
+[data-qbar-fill][data-moving="1"] { animation: qbar-slide 9s linear infinite; }
+@media (prefers-reduced-motion: reduce) { [data-qbar-fill][data-moving="1"] { animation-duration: 36s; } }`;
 
 function useChats(): StageChat[] {
   const feed = useLive((s) => s.lanes.feed);
@@ -61,42 +63,44 @@ export function QueueBars() {
   if (!here) return null;
   const groups = (status?.groups ?? []) as StageGroup[];
   const count = countWords(groups);
-  const waiting = waitingOf(groups);
-  const card = open ? groups.find((g) => g.id === open.id) ?? null : null;
+  /* 🎛️ PANEL2: bars that would say the same are one bar ("×2" on it when it stands for more than one). */
+  const bars = sameBars(groups, chats);
+  const shown = open ? bars.find((b) => b.g.id === open.id) ?? null : null;
+  const card = shown?.g ?? null;
+  const label = status ? waitingWords(count.waiting) : "…";
   return (
-    <span data-qbar="" data-qbar-waiting={count.waiting} data-qbar-all={count.all} className="ml-1 inline-flex shrink-0 items-center gap-1.5">
+    <span data-qbar="" data-qbar-waiting={count.waiting} data-qbar-all={count.all} data-qbar-bars={bars.length} className="ml-1 inline-flex shrink-0 items-center gap-1.5">
       <style>{STRIPES_CSS}</style>
-      <Tooltip content={status ? `${count.waiting} of your ${count.all} changes are still waiting to go live.` : said || "Reading your changes from the Helper…"}>
-        <span data-qbar-count="" className="num flex items-baseline gap-1 text-[12px] font-semibold leading-none tabular-nums text-fg" aria-label={`${count.waiting} of ${count.all} changes waiting`}>
-          <span style={{ color: count.waiting ? "#ffd60a" : "#5dff9a" }}>{status ? count.waiting : "…"}</span>
-          <span className="text-fg-muted">of {status ? count.all : "…"}</span>
+      <Tooltip content={status ? `Your changes on their way to the live site: ${count.waiting} still waiting, out of ${count.all} you sent. A bar fills as a chat takes one, builds it and merges it.` : said || "Reading your changes from the Helper…"}>
+        <span data-qbar-count="" className="flex items-baseline text-[12px] font-semibold leading-none text-fg" aria-label={status ? `${count.waiting} of your ${count.all} changes are still waiting to go live` : "Reading your changes"}>
+          <span style={{ color: count.waiting ? "#ffd60a" : "#5dff9a" }}>{label}</span>
         </span>
       </Tooltip>
-      {waiting.map((g) => {
-        const st = stageOf(g, chatOf(g, chats));
+      {bars.map(({ ids, g, st, titles }) => {
+        const many = ids.length > 1;
         return (
-          <Tooltip key={g.id} content={`${g.title} · ${st.words}`}>
-            <button type="button" data-qbar-bar={g.id} data-stage={st.stage} data-moving={st.moving ? "1" : "0"} aria-label={`${g.chat ? `${g.chat.code}: ` : ""}${g.title}. ${st.words}. Press for its card.`}
+          <Tooltip key={g.id} content={`${many ? `${ids.length} changes: ${titles.join(" · ")}` : g.title} · ${st.words}`}>
+            <button type="button" data-qbar-bar={g.id} data-qbar-same={ids.length} data-stage={st.stage} data-moving={st.moving ? "1" : "0"} aria-label={`${g.chat ? `${g.chat.code}: ` : ""}${many ? `${ids.length} changes` : g.title}. ${st.words}. Press for its card.`}
               aria-expanded={open?.id === g.id}
               onClick={(e) => { play("select"); const r = e.currentTarget.getBoundingClientRect(); setOpen((o) => (o?.id === g.id ? null : { id: g.id, x: r.left, y: r.bottom + 6 })); }}
               className="tactile relative flex shrink-0 items-center gap-1 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-accent">
-              <span aria-hidden className="text-[11px] leading-none" style={{ filter: st.moving ? undefined : "grayscale(0.6)" }}>{g.chat?.emoji || "·"}</span>
-              <span aria-hidden className="relative block overflow-hidden rounded-full" style={{ width: BAR_W, height: BAR_H, background: "#f4f4f6", boxShadow: "inset 0 0 0 1.5px #9a9aa3" }}>
+              <span aria-hidden className="text-[12px] leading-none" style={{ filter: st.moving ? undefined : "grayscale(0.3)" }}>{g.chat?.emoji || "·"}</span>
+              <span aria-hidden data-qbar-track="" className="relative block overflow-hidden rounded-full" style={{ width: BAR_W, height: BAR_H, background: "#15171f", boxShadow: "0 0 0 0.5px #000" }}>
                 <span data-qbar-fill="" data-moving={st.moving ? "1" : "0"} className="absolute inset-y-0 left-0 block"
-                  style={{ width: `${Math.round(st.fill * 100)}%`, backgroundImage: stripes, backgroundSize: `auto, ${BAR_W}px 100%`, filter: st.moving ? undefined : st.held ? "saturate(0.35)" : "saturate(0.55)", borderRight: st.fill < 1 ? "1px solid #9a9aa3" : undefined }} />
-                <span className="absolute inset-0 rounded-full" style={{ boxShadow: "inset 0 0 0 1.5px #9a9aa3" }} />
+                  style={{ width: `${Math.round(st.fill * 100)}%`, backgroundImage: stripes, filter: st.moving ? "saturate(1.25) brightness(1.1)" : st.held ? "saturate(0.6)" : "saturate(0.95)" }} />
+                {many ? <span data-qbar-times="" className="absolute inset-y-0 right-1 flex items-center text-[10px] font-black leading-none" style={{ color: "#fff", textShadow: "0 0 2px #000, 0 0 2px #000" }}>×{ids.length}</span> : null}
               </span>
             </button>
           </Tooltip>
         );
       })}
-      {card && open ? createPortal(<Card g={card} chats={chats} at={open} onClose={() => setOpen(null)} />, document.body) : null}
+      {card && shown && open ? createPortal(<Card g={card} more={shown.titles.slice(1)} chats={chats} at={open} onClose={() => setOpen(null)} />, document.body) : null}
     </span>
   );
 }
 
 /** The card a bar opens: what the change is, how far it got, its edits, and its chat. */
-function Card({ g, chats, at, onClose }: { g: StageGroup; chats: StageChat[]; at: { x: number; y: number }; onClose: () => void }) {
+function Card({ g, more = [], chats, at, onClose }: { g: StageGroup; more?: string[]; chats: StageChat[]; at: { x: number; y: number }; onClose: () => void }) {
   const chat = chatOf(g, chats);
   const st = stageOf(g, chat);
   const ghosts = usePending((s) => s.ghosts);
@@ -129,7 +133,7 @@ function Card({ g, chats, at, onClose }: { g: StageGroup; chats: StageChat[]; at
         <span className="font-semibold">{g.chat ? `${g.chat.emoji ?? ""} ${g.chat.code}` : "No chat yet"} · {STAGES[st.stage]}</span>
         <button type="button" aria-label="Close" onClick={onClose} className="tactile ml-auto rounded p-0.5 text-fg-muted hover:text-fg"><X className="size-3.5" /></button>
       </div>
-      <div className="mb-2 leading-snug">{g.title}</div>
+      <div className="mb-2 leading-snug">{g.title}{more.length ? <span data-qbar-card-more={more.length} className="block text-fg-muted">and {more.length} more at the same place: {more.join(" · ")}</span> : null}</div>
       <div className="flex gap-1">{[1, 2, 3, 4].map((i) => <div key={i} className="h-1.5 flex-1 rounded-sm" style={{ background: i <= st.stage ? RAINBOW[(i * 2 - 1) % RAINBOW.length] : "#2a2f3d" }} />)}</div>
       <div className="mt-0.5 flex justify-between text-[10px] text-fg-muted"><span>took it</span><span>building</span><span>merging</span><span>live</span></div>
       <div className="mt-2 flex justify-between text-fg-muted"><span>Your edits</span><span>{n} in {sends} send{sends === 1 ? "" : "s"}</span></div>

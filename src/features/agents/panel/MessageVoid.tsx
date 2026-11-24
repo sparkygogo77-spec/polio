@@ -12,7 +12,11 @@ import * as React from "react";
 import { moltenClass, moltenKeyClass, moltenSeed } from "@/core/ui/molten";
 import { HELPER_ORIGIN } from "../context";
 import { ANSWER_URL } from "../Decisions";
-import { whenOf, type Decision, type LanesFeed } from "../lanes";
+import { STATE_COLOUR, isOpen, whenOf, type Decision, type LanesFeed } from "../lanes";
+import { CircleHelp } from "lucide-react";
+import { QG_TABS } from "../inbox/InboxShelf";
+import { closeInbox, pressShelf, useInbox } from "../inbox/store";
+import { openNaming } from "../naming/store";
 import { EFFORTS, MODELS, SAY_WHEN, modelOf, type Colours } from "../manager";
 import { scrub } from "../privacy";
 import { BLOCKED_WORDS, useConnect } from "./connect";
@@ -219,18 +223,26 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   };
   /* 🪐 SKY (J, 18 Nov, 6:26 pm): New chat is a checkbox now: the next Send starts a new coordinator with the words as
      its brief (carrying this one's work), then the box unticks itself. */
-  const [toNew, setToNew] = React.useState(false);
+  /* 🎛️ PANEL2 (J, 24 Nov: "a new coordinator textbox is unnecessary when im typing from this one"): no separate New
+     coordinator box and no tick box. "Send to" is one small dropdown (this coordinator, or a new one carrying its work,
+     or a fresh one); a new one's model and effort are ONE dropdown, where the coordinator's own model dropdown stands. */
+  const [toNew, setToNewMode] = React.useState<false | "carry" | "fresh">(false);
+  const setToNew = (on: false) => setToNewMode(on);
+  const [newRuns, setNewRuns] = React.useState(NEW_COORD_RUNS);
   const sendNewCoordinator = async (words: string) => {
-    if (busy || !words) return;
+    if (busy || !words || !toNew) return;
     setBusy(true); setSays("");
-    const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "new-coordinator", target: "new", mode: "carry", text: words, model: "Opus 5.5", effort: "medium" }, true);
+    const [model, effort] = newRuns.split("|");
+    const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "new-coordinator", target: "new", mode: toNew, text: words, model, effort }, true);
     setBusy(false);
-    if (!r.ok) { setSays(`${r.says} The box stays ticked.`); return; }
+    if (!r.ok) { setSays(`${r.says} Your words are kept.`); return; }
     const row: SaidLine = { at: new Date().toISOString(), kind: "new-coordinator", text: words, to: coord?.id ?? "" };
     const next = [...readSaid(), row].slice(-60);
     keepSaid(next); setSaid(next); setText(""); setToNew(false);
     stuck.current = true;
     setSays("Saved: the coordinator starts a new coordinator with it on its next turn.");
+    /* 🏷️ NAMETAG: the new coordinator gets its naming card, as the old New coordinator box gave it. */
+    openNaming({ key: `press:${String(r.at)}`, task: words, coordinator: "a new coordinator seat", options: [], target: { kind: "press", at: String(r.at) }, at: Date.now() });
   };
   /* 🅿️ PARK (J, 20 Nov 2026): the whole draft (words, pictures pasted or dropped here, Mark up's kept edits) can be
      put to the side; the tray above the box keeps them and says when to send them together. */
@@ -409,7 +421,12 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         ) : null}
         {bare && !open ? null : <SizeReadLine text={text} caretLine={caretLine} past={past} />}
         <span data-void-keys="" hidden={bare && !open} style={{ display: bare && !open ? "none" : "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
-          {coord && onModel ? <ModelPick now={modelOf(coord)} asked={asked} onModel={onModel} onSays={setSays} /> : null}
+          {/* 🎛️ PANEL2: one dropdown for the model and effort: the coordinator's own, or the new one's while Send goes to a new coordinator. */}
+          {toNew ? (
+            <select data-void-new-coord-runs="" aria-label="What the new coordinator runs on" title="The new coordinator's model and effort" value={newRuns} onChange={(e) => setNewRuns(e.target.value)} style={PICK_LOOK}>
+              {MODELS.flatMap((m) => EFFORTS.map((ef) => <option key={`${m}|${ef}`} value={`${m}|${ef}`}>{m} · {ef}</option>))}
+            </select>
+          ) : coord && onModel ? <ModelPick now={modelOf(coord)} asked={asked} onModel={onModel} onSays={setSays} /> : null}
           {question ? key("answer", "Answer", true) : null}
           {!question || kept.length ? key("say", toNew && kept.length ? `Send · ${kept.length} to a new coordinator` : toNew && !kept.length ? "Send to a new coordinator" : many ? `Send · ${ventureList.length} new chats` : `${kept.length && keptFailed ? "Send again" : "Send"} to ${coord?.code || "coordinator"}${kept.length ? ` · ${kept.length}` : ""}`, !question) : null}
           <button type="button" data-void-iter={iter} aria-pressed={iter > 0} title={iter ? `${iterLine(iter)}. Press for ${ITERATIONS[(ITERATIONS.indexOf(iter) + 1) % ITERATIONS.length] || "none"}.` : "Iterations: off. Press to ask for 1, 3 or 5 attempts, from close to bold"}
@@ -423,11 +440,17 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
             Park
           </button>
           {key("note", "Note")}
-          <label data-void-new-coord={toNew ? "on" : "off"} title="Tick it and your next Send starts a new coordinator with these words as its brief"
-            style={{ display: "inline-flex", alignItems: "center", gap: 5, height: 26, padding: "0 9px", borderRadius: 7, fontSize: 11, fontWeight: 800, cursor: "pointer", color: toNew ? "#04121c" : INK, background: toNew ? "#ffd166" : "transparent", border: `1px solid ${toNew ? "#ffd166" : "rgba(255,255,255,.22)"}`, boxShadow: toNew ? "0 0 12px #ffd166aa" : "none", textShadow: toNew ? "none" : EDGE }}>
-            <input type="checkbox" data-void-new-coord-box="" checked={toNew} onChange={(e) => setToNew(e.target.checked)} style={{ accentColor: "#04121c", margin: 0 }} />
-            Next send goes to a new coordinator
-          </label>
+          {/* 🎛️ PANEL2: where Send goes, one small dropdown (no tick box, no second text box: these words are the brief). */}
+          <select data-void-new-coord={toNew || "off"} aria-label="Send to" title="Where Send goes: this coordinator, or a new coordinator with these words as its brief" value={toNew || ""}
+            onChange={(e) => setToNewMode(e.target.value === "carry" || e.target.value === "fresh" ? e.target.value : false)}
+            style={{ ...PICK_LOOK, marginRight: 0, color: toNew ? "#04121c" : INK, background: toNew ? "#ffd166" : "#000", border: `1px solid ${toNew ? "#ffd166" : "rgba(255,255,255,.22)"}` }}>
+            <option value="">To {coord?.code || "this coordinator"}</option>
+            <option value="carry">New coordinator · carry its work</option>
+            <option value="fresh">New coordinator · fresh</option>
+          </select>
+          {/* 🎛️ PANEL2 (J's e11: "this menu of questioning management should be … compacted and visible in the send …
+              screen"): the head's Questions & guides, one small key here; a press opens the same list on the right. */}
+          <QuestionsKey feed={feed} tone={colour.inner} />
         </span>
         {bare && !open && !says ? null : (
           <span data-void-says="" role="status" style={{ fontSize: 10.5, color: says && !says.startsWith("Saved") && !says.startsWith("Answered") ? "#ffc9c9" : DIM, paddingRight: bare ? 10 : 0 }}>
@@ -437,6 +460,23 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         {bare ? typeRow : null}
       </form>
     </section>
+  );
+}
+
+/** 🎛️ PANEL2: a new coordinator's model and effort until J picks others (as the old New coordinator box started). */
+export const NEW_COORD_RUNS = "Opus 5.5|medium";
+const PICK_LOOK: React.CSSProperties = { marginRight: "auto", height: 22, maxWidth: 150, padding: "0 4px", borderRadius: 6, fontSize: 10.5, fontWeight: 700, color: INK, background: "#000", border: "1px solid rgba(255,255,255,.22)", fontFamily: mono };
+
+/** 🎛️ PANEL2 (item 9): the questions waiting on J, one small key in the send screen; a press opens Questions & guides on the right. */
+function QuestionsKey({ feed, tone }: { feed: LanesFeed | null; tone: string }) {
+  const open = useInbox((s) => !!s.open && QG_TABS.includes(s.open));
+  const asks = (feed?.questions ?? []).filter(isOpen).length;
+  return (
+    <button type="button" data-void-questions={asks} aria-pressed={open} aria-label={`Questions and guides: ${asks} ${asks === 1 ? "question waits" : "questions wait"} on you`} title="Questions & guides: open them on the right"
+      onClick={() => (open ? closeInbox() : pressShelf("questions"))}
+      style={{ display: "inline-flex", alignItems: "center", gap: 4, height: 22, padding: "0 7px", borderRadius: 6, fontSize: 10.5, fontWeight: 800, color: open ? "#04121c" : INK, background: open ? tone : "transparent", border: `1px solid ${asks ? STATE_COLOUR.need : "rgba(255,255,255,.22)"}`, textShadow: open ? "none" : EDGE }}>
+      <CircleHelp aria-hidden style={{ width: 12, height: 12 }} />{asks}
+    </button>
   );
 }
 
@@ -451,7 +491,7 @@ function ModelPick({ now, asked, onModel, onSays }: { now: { model: string; effo
   return (
     <select data-void-model="" aria-label="The model the coordinator runs on" title="What the coordinator runs on: pick to ask for another" value={value}
       onChange={(e) => { const [m, ef] = e.target.value.split("|"); if (m && ef) void onModel(m, ef).then((r) => onSays(r || `Saved: the coordinator moves to ${m} · ${ef}.`)); }}
-      style={{ marginRight: "auto", height: 22, maxWidth: 150, padding: "0 4px", borderRadius: 6, fontSize: 10.5, fontWeight: 700, color: INK, background: "#000", border: "1px solid rgba(255,255,255,.22)", fontFamily: mono }}>
+      style={PICK_LOOK}>
       {value ? null : <option value="">Model</option>}
       {MODELS.flatMap((m) => EFFORTS.map((ef) => <option key={`${m}|${ef}`} value={`${m}|${ef}`}>{m} · {ef}</option>))}
     </select>

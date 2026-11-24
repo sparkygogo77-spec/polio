@@ -49,13 +49,18 @@ import { managerShown, readLanes, setPrivate, useLive, usePrivate } from "./feed
 import { badgeOf, scrub } from "./privacy";
 import { closeDock, closeManager, useAgents } from "./store";
 import { ColourDrop } from "./coordpanel/ColourDrop";
+import { OrbitPress, RingsFilter } from "./coordpanel/HeadRight";
+import { RenameLabel } from "./coordpanel/RenameLabel";
+import { useOrbitState } from "./coordpanel/orbit";
 import { LineCard, LineQueue } from "./coordpanel/LineQueue";
 import { TopEdge, useTopHeight } from "./coordpanel/TopEdge";
 import { ChatRoom } from "./limits/ChatRoom";
 import { WatchLine } from "./watch/WatchLine";
+import { isStartLine, summaryOf, terminalOf } from "./watch/watch";
 import {
   HELPER_COLOUR, STATE_COLOUR, STATE_WORD, ageOf, carriedWords, chatLink, chatsAbout, helperWords, pictureKind, pictureUrl, productNow, productsBefore, veilFeed, whenOf,
   type ChatState, type Decision, type LaneChat, type LaneCoordinator, type LanesFeed, type MergeLine,
+  isArchived,
 } from "./lanes";
 import {
   EFFORTS, KIND_WORD, MODELS, PANE_BLOCK, RING, asksOf, columnCost, columnWidth, columnsOf, costOf, cpuWords, cubeOf, cutAt, hasPictures, memWords, modelOf, pillShare, shareLines,
@@ -66,12 +71,13 @@ import {
 import { stepsOf } from "./manager";
 import { openNaming } from "./naming/store";
 import { MessageVoid, Parts, ProductsPage, emptyWords, keepUnit, readUnit, stepParts, useConnect, withWholeLines, type ContextUnit, type VoidLook } from "./panel";
-import { readLog } from "./panel/voidFeed";
 import { DownloadCard } from "./panel/DownloadCard";
 import { MERGE_COLOUR, mergeState, useMergePress, wentLive, type MergeState } from "./panel/merge";
 import { AgeMark, BuildIcons, HEAD_FONT, IconKey, PANE_POLISH_CSS, PcBar, longChip, shortChip, PicturePeek, SolidCube, readPcBarLook, usageOf, type PcBarLook, type PeekPictures } from "./panel/PanePolish";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
+/** 🪪 CARD mark 1: the chat's terminal box at most this tall (about ten lines); it scrolls past that. */
+const TERMINAL_H = 160;
 const INK = "#f6f1ff", SOFT = "#d9d0ee", DIM = "#a9b6c8";
 /** 🧹 PANEL3: the size of a tab-row icon. */
 const ICON: React.CSSProperties = { width: 13, height: 13 };
@@ -378,23 +384,15 @@ type PaneProps = {
  * A closed pane is the head row alone. Its ring is its state's colour, its
  * fill its state's design block.
  */
-/**
- * 🧹 PANEL3: a chat's "what it is doing now", the newest of what the Helper already serves for it: the last line of
- * its own `log[]` (one short line per step), its newest timeline step, or its latest line (`last`). Empty when none.
- */
-function nowLine(chat: Pick<LaneChat, "history" | "last" | "whole">): string {
-  const log = readLog(chat.whole?.log);
-  const cands = [log[log.length - 1], chat.history[chat.history.length - 1]].filter((x): x is { at: string; text: string } => !!x && !!x.text.trim());
-  cands.sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0));
-  const t = (cands[0]?.text || chat.last || "").replace(/\s+/g, " ").trim();
-  return t;
-}
 
 function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pinned, peek, asked, qOpen = null, nudge = 0, width = 300, onFlip, onPoint, onAsk, onCube, onArchive, onModel, onFold, onAnswered, onSay, onSlides, onDelete, onEnd, pcKnown = false, words = true, onPress, barLook = "a", pics = null, onPeek }: PaneProps) {
   const [past, setPast] = React.useState(false);
   const [shares, setShares] = React.useState<CostKind | "all" | null>(null);
-  /* 💠 POLISH2 (mark 13): pressed open, the pane's terminal runs down to the foot of the column's bottom chat pane. */
-  const [reach, setReach] = React.useState(0);
+  /* 🪪 CARD (J, 24 Nov: "unnecessary bottomless pit of death"): the terminal is a box of its own height that scrolls,
+     no longer stretched to the foot of the column (POLISH2 mark 13). */
+  const termRef = React.useRef<HTMLOListElement>(null);
+  /* 🪪 CARD mark 2: the name's hover card, small and short, placed under the name. */
+  const [card, setCard] = React.useState<{ x: number; y: number } | null>(null);
   const [more, setMore] = React.useState(false);
   const [text, setText] = React.useState("");
   const [said, setSaid] = React.useState("");
@@ -407,12 +405,7 @@ function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pi
   const age = ageOf(chat.lastSeen || chat.sentAt, now), steps = stepsOf(chat);
   const full = open || shown;
   const flipHere = () => {
-    if (!open) {
-      const el = me.current, panes = el ? [...(el.closest("[data-manager-column-body]")?.querySelectorAll<HTMLElement>("[data-manager-pane]") ?? [])] : [];
-      const bottom = panes[panes.length - 1];
-      setReach(el && bottom && bottom !== el ? Math.max(0, Math.round(bottom.getBoundingClientRect().bottom - el.getBoundingClientRect().top)) : 0);
-      setPast(true);
-    } else setReach(0);
+    if (!open) setPast(true);
     onFlip();
   };
   const peekAt = (on: boolean) => {
@@ -422,14 +415,17 @@ function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pi
     onPeek({ ...pics, right: col.getBoundingClientRect().right, top: el.getBoundingClientRect().top });
   };
   const use = usageOf(chat);
-  const note = scrub(priv, chat.note ?? ""), last = scrub(priv, chat.report || chat.last || "");
+  /* 🪪 CARD mark 9 ("delete the start date line"): a note that only says who started it and when is not shown. */
+  const note = isStartLine(chat.note) ? "" : scrub(priv, chat.note ?? ""), last = scrub(priv, chat.report || chat.last || "");
   /* Mark 20: a pane opens at its full size, its words whole up to a long paragraph. */
   const one = cutAt(note, shown || more ? 4000 : 420), two = cutAt(last && last !== note ? last : "", shown || more ? 4000 : 420);
   const list = newestFirst(asks);
   const newest = list[0];
   const q = qOpen ? list.find((d) => d.id === qOpen) ?? null : null;
-  /* Mark 27: the line shows the chat's previous messages above it once pressed, oldest first. */
-  const earlier = [...(chat.messages ?? []), ...chat.history].map((h) => ({ at: h.at, text: h.text })).sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0)).slice(-6);
+  /* Mark 27, then 🪪 CARD marks 1 and 7: the chat's own terminal once pressed: its messages, timeline and steps
+     ("Edited header.md"), oldest first, in a box that scrolls; it opens at the newest. */
+  const earlier = React.useMemo(() => terminalOf(chat), [chat]);
+  React.useEffect(() => { const el = termRef.current; if (el) el.scrollTop = el.scrollHeight; }, [past, earlier.length]);
   const rounds = cube;
   const needs = [asks.length ? `${asks.length} ${asks.length === 1 ? "question" : "questions"}` : "", rounds ? `${rounds} to look at` : ""].filter(Boolean).join(" · ");
   const link = chatLink(chat.id);
@@ -448,7 +444,8 @@ function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pi
         onMouseEnter={() => peekAt(true)} onMouseLeave={() => peekAt(false)} onFocus={() => peekAt(true)} onBlur={() => peekAt(false)}
         className="flex cursor-pointer items-stretch gap-x-2">
         <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1" style={{ minHeight: 20 }}>
-          <b data-manager-name="" data-manager-product={productNow(chat).code ?? ""} className="min-w-0" style={{ fontSize: 14, color: "#fff", overflowWrap: "anywhere" }}><NameLabel x={productNow(chat, priv)} size={14} href={link} />
+          <b data-manager-name="" data-manager-product={productNow(chat).code ?? ""} className="min-w-0" style={{ fontSize: 14, color: "#fff", overflowWrap: "anywhere" }}
+            onMouseEnter={(e) => { const r = e.currentTarget.getBoundingClientRect(); setCard({ x: r.left, y: r.bottom + 4 }); }} onMouseLeave={() => setCard(null)}><NameLabel x={productNow(chat, priv)} size={14} href={link} />
             {/* 🧾 PRODUCTS (J, 20 Nov): what the chat made before, oldest first, small icons right after its name (on its line); the name on hover. */}
             {productsBefore(chat).map((p, k) => {
               const said = priv ? `${p.emoji} ${p.code.toUpperCase()}`.trim() : [`${p.emoji} ${p.code}`.trim(), p.title].filter(Boolean).join(" · ");
@@ -485,15 +482,18 @@ function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pi
           <AgeMark age={age} />
         </span>
       </div>
-      <WatchLine chat={chat} now={now} priv={priv} first={at === 0 && !peek} />
-      {/* 🧹 PANEL3 (J's 23:53 mark 9: "can i POSSIBLY see the thinking here that are the one lines that change in claude
-          app?"): the chat's newest one-line step, as the Helper serves it, folded or open. */}
-      {(() => {
-        /* The steps and context already show on the pane's own line, so this is the sentence alone; Words off hides it. */
-        const now1 = nowLine(chat);
-        if (!now1 || !words) return null;
-        return <p data-manager-now="line" title={scrub(priv, now1)} className="m-0 truncate" style={{ fontSize: 11, lineHeight: 1.3, color: SOFT, fontStyle: "italic", opacity: 0.92 }}>{scrub(priv, now1)}</p>;
-      })()}
+      {card ? (() => {
+        const sm = summaryOf(chat);
+        return (
+          <div data-card-hover={chat.id} role="tooltip" className="pointer-events-none fixed z-[80]" style={{ left: card.x, top: card.y, maxWidth: 240, background: "rgba(8,10,18,.96)", border: "1px solid rgba(255,255,255,.28)", borderRadius: 6, padding: "4px 8px", fontSize: 11, lineHeight: 1.35, color: INK, textShadow: "none", boxShadow: "0 4px 14px rgba(0,0,0,.6)" }}>
+            {sm.job ? <div data-card-hover-job="" style={{ color: "#fff" }}>{scrub(priv, sm.job)}</div> : null}
+            {sm.stand ? <div data-card-hover-stand="" style={{ color: DIM, fontSize: 10.5 }}>{sm.stand}</div> : null}
+          </div>
+        );
+      })() : null}
+      <WatchLine chat={chat} now={now} priv={priv} open={full} />
+      {/* 🪪 CARD mark 7 ("put messages like this in respective chat terminals"): the newest step line (PANEL3) is no longer
+          on the card; it is in the chat's own terminal below, with the rest of its steps. */}
       {shares === "all" ? <p data-manager-usage-words={use.on ? "on" : "off"} className="m-0" style={{ fontSize: 10.5, lineHeight: 1.35, color: use.on ? "#b9ffe2" : SOFT, background: "rgba(0,0,0,.45)", borderRadius: 6, padding: "3px 8px" }}>{use.words}{cost && upWords(cost.startedAt, now) ? ` · on your PC: ${upWords(cost.startedAt, now)}` : ""}</p> : null}
       {shares && cost ? <Shares cost={cost} show={shares} of="this chat" priv={priv} /> : null}
       {full ? (
@@ -536,9 +536,9 @@ function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pi
               className="shrink-0 rounded font-bold" style={{ height: 18, padding: "0 6px", fontSize: 10.5, color: "#ffd0d0", background: "rgba(0,0,0,.35)", border: "1px solid rgba(255,140,140,.55)" }}>End</button> : null}
           </div>
           {/* Mark 27: the chat's previous messages, above its line once J presses the line. */}
-          {words && past && (earlier.length || (open && reach)) ? (
-            <ol data-manager-pane-past={earlier.length} className="m-0 flex list-none flex-col justify-end gap-0.5 p-0" style={{ fontSize: 11, lineHeight: 1.35, color: SOFT, background: "#000", borderRadius: 4, padding: "4px 7px", fontFamily: mono, textShadow: "none", flex: open && reach ? "1 1 auto" : undefined, minHeight: 0 }} onClick={(e) => e.stopPropagation()}>
-              {earlier.map((h, i) => <li key={i} style={{ overflowWrap: "anywhere" }}><span style={{ color: DIM }}>{whenOf(h.at)}</span> {scrub(priv, h.text)}</li>)}
+          {words && past && earlier.length ? (
+            <ol ref={termRef} data-manager-pane-past={earlier.length} data-card-terminal="" tabIndex={0} aria-label={`${chat.name}: its messages and steps`} className="m-0 flex list-none flex-col gap-0.5 p-0" style={{ fontSize: 11, lineHeight: 1.35, color: SOFT, background: "#000", borderRadius: 4, padding: "4px 7px", fontFamily: mono, textShadow: "none", maxHeight: TERMINAL_H, overflowY: "auto", overscrollBehavior: "contain", flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
+              {earlier.map((h, i) => <li key={i} data-card-line={h.kind} style={{ overflowWrap: "anywhere", ...(h.kind === "step" ? { color: DIM } : {}) }}><span style={{ color: DIM }}>{whenOf(new Date(h.at).toISOString())}</span> {scrub(priv, h.text)}</li>)}
             </ol>
           ) : null}
           {/* Mark 27, then 💠 POLISH2 (16:42, marks 9 and 11): the terminal line, slimmer, one black pill with no box inside
@@ -563,10 +563,10 @@ function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pi
   );
   const frame: React.CSSProperties = {
     boxSizing: "border-box", borderRadius: RING.paneRadius, border: `${RING.pane}px solid ${colour}`, padding: full ? "10px 12px 10px" : "7px 12px",
-    display: "flex", flexDirection: "column", gap: 4, flexShrink: 0, minHeight: open && reach ? reach : undefined,
+    display: "flex", flexDirection: "column", gap: 4, flexShrink: 0,
     boxShadow: shown ? `0 0 0 2px #fff, 0 0 22px ${colour}` : "0 2px 5px rgba(0,0,0,.5)",
   };
-  const tell = { "data-manager-pane": chat.id, "data-manager-reach": open && reach ? reach : undefined, "data-state": chat.state, "data-open": full ? "1" : "0", "data-shown": shown ? "1" : "0", "data-pinned": pinned ? "1" : "0", "data-peek": peek ? "1" : undefined };
+  const tell = { "data-manager-pane": chat.id, "data-state": chat.state, "data-open": full ? "1" : "0", "data-shown": shown ? "1" : "0", "data-pinned": pinned ? "1" : "0", "data-peek": peek ? "1" : undefined };
   const point = { onMouseEnter: () => onPoint(chat.id), onMouseLeave: () => onPoint(null) };
   /* A parked chat is cold: no boil, a grey slab. */
   if (!block) return <div ref={me} {...tell} {...point} style={{ ...frame, color: INK, textShadow: EDGE, background: "linear-gradient(180deg, rgba(96,104,122,.6), rgba(44,48,60,.72))" }}>{body}</div>;
@@ -900,9 +900,11 @@ function NewCoordinator() {
       <span className="flex flex-wrap items-center gap-1">
         {(["fresh", "carry"] as const).map((m) => <button key={m} type="button" data-manager-new-coord-mode={m} aria-pressed={mode === m} style={pick(mode === m)} onClick={() => setMode(m)}>{m === "fresh" ? "Fresh" : "Carry"}</button>)}
         <span style={{ color: DIM }}>·</span>
-        {MODELS.map((m) => <button key={m} type="button" data-manager-new-coord-model={m} aria-pressed={model === m} style={pick(model === m)} onClick={() => setModel(m)}>{m}</button>)}
-        <span style={{ color: DIM }}>·</span>
-        {(["medium", "high"] as const).map((e) => <button key={e} type="button" data-manager-new-coord-effort={e} aria-pressed={effort === e} style={pick(effort === e)} onClick={() => setEffort(e)}>{e}</button>)}
+        {/* 🎛️ PANEL2 (J, 24 Nov: "all the models and efforts not being one dropdown is a waste of space"): one dropdown. */}
+        <select data-manager-new-coord-runs="" aria-label="What the new coordinator runs on" value={`${model}|${effort}`} onChange={(e) => { const [m, ef] = e.target.value.split("|"); if (m && ef) { setModel(m); setEffort(ef); } }}
+          style={{ height: 20, padding: "0 4px", borderRadius: 6, fontSize: 10.5, fontWeight: 700, color: INK, background: "#000", border: "1px solid rgba(255,255,255,.3)", fontFamily: mono }}>
+          {MODELS.flatMap((m) => EFFORTS.map((ef) => <option key={`${m}|${ef}`} value={`${m}|${ef}`}>{m} · {ef}</option>))}
+        </select>
         <button type="button" data-manager-new-coord-start="" className="ml-auto rounded-md font-black" style={{ height: 22, padding: "0 10px", fontSize: 11, color: "#04121c", background: "#fff" }} onClick={() => void start()}>Start a coordinator</button>
       </span>
       {says ? <span data-manager-new-coord-says="" role="status" style={{ color: says.startsWith("Saved") ? DIM : "#ffc9c9" }}>{says}</span> : null}
@@ -969,6 +971,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   const ringView = useRingView();
   /* ↕ The rings at the top of the docked panel take the height J dragged them to. */
   const [topH, setTopH] = useTopHeight(RING_TOP_H);
+  /* 🎛️ PANEL2: the orbit's fold stands in the head now; shut, its drag edge goes too (no empty line across the panel). */
+  const orbitOpen = useOrbitState((s) => s.open);
   const { feed: read, base } = useLive((s) => s.lanes);
   const helper = useLive((s) => s.helper);
   const lanesAsked = useLive((s) => !!s.lanes.asked), lanesReached = useLive((s) => s.lanes.reached);
@@ -979,7 +983,6 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
      upward over the chats, its darkness spreading over the green, and shuts the same way (the line again, or Esc). */
   const [termOpen, setTermOpen] = React.useState(false);
   /* 🪟 BEZEL part 2: a mark's note is typed in this box, so asking for one opens it (the line itself never moves). */
-  const [newCoord, setNewCoord] = React.useState(false);
   /* Item 9: the board-place stage grown over nearly the whole nebula. */
   const [stageWide, setStageWide] = React.useState(false);
   /* Line 10: what each coordinator made, a page of its own in place of the Age foot. */
@@ -1037,6 +1040,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   const markSeen = React.useCallback((id: string) => setSeenIds((x) => { if (x.has(id)) return x; const n = new Set(x); n.add(id); keep(SEEN_KEY, [...n].slice(-400)); return n; }), []);
 
   const feed = React.useMemo(() => withoutDeleted(read ? veilFeed(read, priv, badgeOf) : null, deleted), [read, priv, deleted]);
+  const onRing = feed ? feed.coordinators.filter((c) => !c.retired).reduce((n, c) => n + c.chats.filter((x) => !isArchived(x)).length, 0) : 0;
   React.useEffect(() => {
     if (!read) return;
     const there = new Set([...read.questions.map((d) => d.id), ...(read.rounds ?? []).map((r) => r.id)]);
@@ -1249,7 +1253,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
             <LanesBoard beside={{ feed: beside.feed, colours: beside.colours, names: beside.names, counts: beside.counts, lit: point ?? over ?? pin, onPoint: setPoint, onPress: pressOrb, slots: beside.slots, archived: inNucleus.length, onNucleus: () => setNucleusOpen((o) => !o) }} />
             {nucleusOpen ? <NucleusList chats={inNucleus} now={now} onClose={() => setNucleusOpen(false)} onPutBack={(x) => void archive(x, false)} /> : null}
           </div>
-          <TopEdge height={topH} onHeight={setTopH} dflt={RING_TOP_H} />
+          {orbitOpen ? <TopEdge height={topH} onHeight={setTopH} dflt={RING_TOP_H} /> : null}
           </>
         ) : null
       ) : <header className="relative z-10 flex h-9 shrink-0 items-center gap-3 px-3" style={{ borderBottom: "1px solid rgba(255,255,255,.14)", background: "rgba(6,3,12,.55)" }}>
@@ -1303,7 +1307,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
           return (
             <section key={col.id} data-manager-column={col.id} data-wide={wideCol ? "1" : undefined} data-label={col.label} data-current={col.current ? "1" : "0"} data-outer={cc.outer} data-inner={cc.inner} data-lit={on || over === col.id ? "1" : "0"}
               onMouseEnter={() => setOver(col.id)} onMouseLeave={() => setOver((o) => (o === col.id ? null : o))}
-              className="flex min-h-0 shrink-0 flex-col" style={{ boxSizing: "border-box", width: thisW, minHeight: stacked ? 480 : undefined, border: `${RING.outer}px solid ${cc.outer}`, borderRadius: RING.radius, boxShadow: on || over === col.id ? `0 0 0 1px #fff, 0 0 30px ${cc.glow ?? cc.outer}` : `${cc.edge ? `0 0 0 1px ${cc.edge}, ` : ""}0 0 16px ${cc.glow ?? cc.outer}66`, transition: "box-shadow .15s" }}>
+              className="flex min-h-0 shrink-0 flex-col" style={{ boxSizing: "border-box", width: thisW, minHeight: stacked ? 480 : undefined, border: `${isDocked ? RING.pane : RING.outer}px solid ${cc.outer}`, borderRadius: isDocked ? RING.paneRadius + 2 : RING.radius, boxShadow: isDocked ? `0 0 7px ${cc.glow ?? cc.outer}55` : on || over === col.id ? `0 0 0 1px #fff, 0 0 30px ${cc.glow ?? cc.outer}` : `${cc.edge ? `0 0 0 1px ${cc.edge}, ` : ""}0 0 16px ${cc.glow ?? cc.outer}66`, transition: "box-shadow .15s" }}>
               {/* 💠 POLISH2 (mark 11): one border all round the column, the same beside the head and beside the chats: the second, inner ring is gone. */}
               <div data-manager-ring-inner="" className="flex min-h-0 flex-1 flex-col overflow-hidden" style={{ boxSizing: "border-box", border: 0, borderRadius: RING.innerRadius, background: cc.fill, backdropFilter: "saturate(1.2)" }}>
                 {/* The head band: a design block in the column's colour, divided from the chats by a line in the ring's inner colour. */}
@@ -1312,7 +1316,13 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                   {/* As drawn: the C-number big at the left, the turn number at the right of the first line. */}
                   <div className="flex items-start gap-x-2">
                     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1">
-                    <b data-manager-cnumber="" style={{ fontFamily: HEAD_FONT, fontSize: 31, lineHeight: "30px", fontWeight: 700, color: cc.inner, letterSpacing: ".01em", fontVariantNumeric: "lining-nums" }}>{col.label}</b>
+                    {/* 🎛️ PANEL2 (J's e4): docked, the C-number is a press to rename the coordinator, and its colour button stands right after it. */}
+                    {isDocked && col.coord ? (
+                      <span data-head-label="" className="inline-flex shrink-0 items-center" style={{ gap: 4 }}>
+                        <RenameLabel id={col.coord.id} label={(col.coord as { namedAt?: string }).namedAt && col.coord.code ? col.coord.code : col.label} emoji={col.coord.emoji ?? ""} tone={cc.inner} style={{ fontFamily: HEAD_FONT, fontSize: 31, lineHeight: "30px", fontWeight: 700, color: cc.inner, letterSpacing: ".01em", fontVariantNumeric: "lining-nums" }} />
+                        <ColourDrop cols={cols} col={col} />
+                      </span>
+                    ) : <b data-manager-cnumber="" style={{ fontFamily: HEAD_FONT, fontSize: 31, lineHeight: "30px", fontWeight: 700, color: cc.inner, letterSpacing: ".01em", fontVariantNumeric: "lining-nums" }}>{col.label}</b>}
                     {/* 💠 POLISH2 (16:42, mark 3): after it, a folder for each build its chats work on. */}
                     {/* 🗂️ HEADER (J, 23 Nov): docked, each folder opens on the right, with Questions & guides and Pictures beside them. */}
                     {isDocked ? <HeadButtons areas={areas} feed={feed} tone={cc.inner} now={now} send={async (b) => { const r = await post(`${HELPER_ORIGIN}/lanes/press`, b, true); return r.ok ? "" : r.says; }} /> : <BuildIcons areas={areas} />}
@@ -1331,7 +1341,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     {col.coord ? <CubeButton count={coordCube} label={col.name} onOpen={() => setOpened({ col: col.id, kind: "cube", chat: col.coord!.id })} /> : null}
                     </div>
                     {/* 🎨 The coordinators' colours: one dropdown box, top right of the panel. */}
-                    {isDocked && col.coord ? <ColourDrop cols={cols} col={col} /> : null}
+                    {/* 🎛️ PANEL2 (J's e3, e9): top right, Show chats by colour and the orbit's fold (no row of their own above the panel). */}
+                    {isDocked ? <span data-head-right="" className="inline-flex shrink-0 items-center" style={{ gap: 6, minHeight: 30 }}><RingsFilter /><OrbitPress count={onRing} /></span> : null}
                   </div>
                   {col.coord ? (
                     <>
@@ -1360,12 +1371,17 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                               {/* 🪟 FLOAT (J's mark 4): the same panel, live, floating over the board's nebula; the twin itself has no Float. */}
                               {twin ? null : <button type="button" data-float-toggle={floatOn ? "on" : "off"} data-panel-icon="float" aria-pressed={floatOn} style={lit(floatOn)} title={floatOn ? "Put the floating panel away" : "Float this panel over the board: a live twin you can move and size, taking no board space"} aria-label="Float" onClick={toggleFloat}><PictureInPicture2 style={ICON} /></button>}
                               {/* 🎚️ CHATS: the chat limit; it counts this coordinator's working chats. */}
+                              {/* 🎛️ PANEL2 (J's e7, e8): the age stays on the slider's line: the two are one piece that never wraps apart. */}
+                              <span data-head-room="" className="inline-flex shrink-0 items-center" style={{ gap: 6, whiteSpace: "nowrap" }}>
                               <ChatRoom here={col.panes.filter((x) => x.state === "work").length + (col.coord?.state === "work" ? 1 : 0)} tone={cc.inner} />
+                              {/* 🪪 CARD (J's move, 24 Nov): the age right after "Chats at once". */}
+                              <AgeMark age={coordAge} style={{ alignSelf: "center", lineHeight: "24px" }} />
+                              </span>
                             </span>
                           );
                         })() : null}
-                        {/* 💠 POLISH2 (mark 9): the age, small, in the bottom right of the head. */}
-                        <AgeMark age={coordAge} style={{ marginLeft: "auto" }} />
+                        {/* 💠 POLISH2 (mark 9): the age, small, in the bottom right of the head (docked, it sits after the slider). */}
+                        {isDocked ? null : <AgeMark age={coordAge} style={{ marginLeft: "auto" }} />}
                       </div>
                     </>
                   ) : null}
@@ -1409,7 +1425,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                           open={openNow} shown={point === x.id || pin === x.id} pinned={pin === x.id} asked={models[x.id] ?? null}
                           qOpen={qOpen} nudge={nudges[x.id] ?? 0} width={colW - 2 * (RING.outer + RING.inner + RING.pad) - 46}
                           onFlip={() => flip(x, openNow)} onPoint={setPoint} onAsk={(id) => openQuestionHere(id)} onCube={() => setOpened({ col: col.id, kind: "cube", chat: x.id })} onArchive={() => void archive(x, true)} onModel={(m, e) => askModel(x, m, e)}
-                          onFold={() => { setInPane((m) => ({ ...m, [x.id]: null })); setFocusQ((f) => (f && asks.some((d) => d.id === f) ? null : f)); }} onAnswered={(d) => { markSeen(d.id); setInPane((m) => ({ ...m, [x.id]: undefined as unknown as string })); setTimeout(() => void readLanes(), 300); }} onSay={(w) => sayTo(x, w)} words={words} onPress={(k, t) => pressFor(k, x.id, t)} onDelete={deleteItem} onEnd={() => endChat(x)} pcKnown={!!pc} barLook={barLook} pics={picsOf(x, asks)} onPeek={setPeekPics} onSlides={(id) => { const at = slides.findIndex((sl) => sl.id === id); if (at >= 0) { markSeen(id); setSlideAt(at); } }} />;
+                          onFold={() => { setInPane((m) => ({ ...m, [x.id]: null })); setFocusQ((f) => (f && asks.some((d) => d.id === f) ? null : f)); }} onAnswered={(d) => { markSeen(d.id); setInPane((m) => ({ ...m, [x.id]: undefined as unknown as string })); setTimeout(() => void readLanes(), 300); }} onSay={(w) => sayTo(x, w)} words={words} onPress={(k, t) => pressFor(k, x.id, t)} onDelete={deleteItem} onEnd={() => endChat(x, true)} pcKnown={!!pc} barLook={barLook} pics={picsOf(x, asks)} onPeek={setPeekPics} onSlides={(id) => { const at = slides.findIndex((sl) => sl.id === id); if (at >= 0) { markSeen(id); setSlideAt(at); } }} />;
                       })}
                       {/* Mark 33/34: a gone chat's open questions, carried to this coordinator, each a pane with Continue. */}
                       {col.carried.map(({ d, from }) => (
@@ -1463,19 +1479,15 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                           <LineQueue tone={cc.inner} lineTone={cc.outer} priv={priv} edits={false} />
                           <span className="flex shrink-0 items-center pr-2" style={{ gap: 2, height: TERM_LINE_H }}>
                             {/* J, 22 Nov: no Mark up button in the panel ("having to see the coordinator panel to make a change is a design flaw"): the Builder's top-right pencil is the one. */}
-                            <IconKey data-terminal-new-coord="" aria-expanded={newCoord} label="New coordinator" tint={cc.outer} onClick={() => setNewCoord((o) => !o)}><Plus style={{ width: 14, height: 14 }} /></IconKey>
-                            <IconKey data-terminal-toggle="" aria-expanded={termOpen} label={termOpen ? "Shut the messages (Esc)" : "Open the messages"} tint={cc.outer} onClick={() => setTermOpen((o) => !o)}>{termOpen ? <ChevronDown style={{ width: 14, height: 14 }} /> : <ChevronUp style={{ width: 14, height: 14 }} />}</IconKey>
+                            {/* 🎛️ PANEL2 (J, 24 Nov: "combine the + and ^ button … make it the plus one"): one +. It opens the send screen over the chats (the messages, Send, where Send goes, the model); a new coordinator is one choice there, typed in this same line. Open, it turns to × and shuts it. */}
+                            <IconKey data-terminal-toggle="" data-terminal-plus="" aria-expanded={termOpen} label={termOpen ? "Shut the send screen (Esc)" : "Open the send screen: messages, a new coordinator, the model"} tint={cc.outer} onClick={() => setTermOpen((o) => !o)}><Plus style={{ width: 14, height: 14, transition: "transform .15s", transform: termOpen ? "rotate(45deg)" : undefined }} /></IconKey>
                           </span>
                         </>
                       )}
                       coord={col.coord ? withWholeLines(col.coord, col.coord.whole ?? null) : null} feed={feed} colour={cc} priv={priv} look={look} question={openQ} name={coordLabel(col)} asked={col.coord ? models[col.coord.id] ?? null : null} onModel={col.coord ? (m, e) => askModel(col.coord!, m, e) : undefined} pictures={boxPictures} onPicture={(id) => { const at = slides.findIndex((sl) => sl.id === id); if (at >= 0) { markSeen(id); setSlideAt(at); } }} style={{ flex: termOpen ? 1 : "0 0 auto", minHeight: 0 }} />
                   </div>
                 ) : null}
-                {isDocked && newCoord ? (
-                  <div data-terminal-new-coord-box="" className="absolute z-30" style={{ left: 8, right: 8, bottom: TERM_LINE_H + 6, boxShadow: "0 8px 30px rgba(0,0,0,.7)", borderRadius: 12 }}>
-                    <NewCoordinator />
-                  </div>
-                ) : null}
+                
                 </div>
                 {/* The foot: finished chats by age, newest first; the archived ones, findable, never deleted. */}
                 <Block kind={cc.block} turn={cc.turn} tone={cc.filter} seed={`${col.id}:foot`} at={ci + 1} data-manager-foot={col.id} hidden={isDocked} data-open={foot ? "1" : "0"} className="shrink-0" style={{ borderTop: `${RING.inner}px solid ${cc.inner}`, padding: "10px 13px 10px" }}>

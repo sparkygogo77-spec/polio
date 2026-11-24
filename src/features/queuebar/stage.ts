@@ -62,6 +62,27 @@ export function stageOf(g: StageGroup, chat: StageChat | null): Stage {
   return { stage: 0, fill: 0.08, moving: false, held: false, words: "Sent · no chat on it yet" };
 }
 
+/**
+ * 🎛️ PANEL2 (J, 24 Nov: "i dont know why there are two"): waiting changes whose bars would say the same thing (the same
+ * chat at the same stage and step) are one bar, with how many it stands for. Order kept: a bar stands where its first
+ * change stood.
+ */
+export function sameBars<G extends StageGroup>(groups: readonly G[], chats: readonly StageChat[]): { ids: string[]; g: G; st: Stage; titles: string[] }[] {
+  const out: { ids: string[]; g: G; st: Stage; titles: string[] }[] = [];
+  const at = new Map<string, number>();
+  for (const g of waitingOf(groups)) {
+    const st = stageOf(g, chatOf(g, chats));
+    const key = `${g.chat?.id || g.chat?.code || ""}|${st.words}|${st.moving ? 1 : 0}`;
+    const i = at.get(key);
+    if (i === undefined) { at.set(key, out.length); out.push({ ids: [g.id], g, st, titles: [g.title] }); }
+    else { out[i]!.ids.push(g.id); out[i]!.titles.push(g.title); }
+  }
+  return out;
+}
+
+/** 🎛️ PANEL2: the count in words J can read: "2 changes waiting" (out of every change he sent that was not dropped). */
+export const waitingWords = (waiting: number) => (waiting ? `${waiting} ${waiting === 1 ? "change" : "changes"} waiting` : "all live");
+
 /** How many edits a change carries (a press named with no numbers counts as one). */
 export const editsIn = (g: StageGroup) => (g.edits ?? []).reduce((s, e) => s + Math.max(1, Array.isArray(e.n) ? e.n.length : 1), 0);
 
