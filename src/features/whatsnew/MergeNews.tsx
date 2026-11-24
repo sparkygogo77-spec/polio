@@ -28,7 +28,8 @@ import { createPortal } from "react-dom";
 import { VOID } from "@/core/ui/void";
 import { onScreen } from "./registry";
 import { autoAllowed } from "./store";
-import { ghostBox, lastFew, rangeWords, readSeen, unseen, writeSeen, type MergeEntry, type Removed } from "./merges";
+import { ghostBox, lastFew, rangeWords, readSeen, unseen, writeSeen, type MergeEntry, type Removed, type Show } from "./merges";
+import { drawn, runPath, tipSpot } from "./show";
 
 export const MERGE_NEWS_EVENT = "studio:whats-new";
 const START_MS = 1200;
@@ -40,15 +41,15 @@ let showing = false;
 /** Whether the merge card is up (the older one-tip-at-a-time pointer waits while it is). */
 export function mergeNewsShowing(): boolean { return showing; }
 
-interface Item { key: string; kind: "added" | "removed"; words: string; merge: number; where?: string; removed?: Removed }
+interface Item extends Show { key: string; kind: "added" | "removed"; words: string; merge: number; where?: string; removed?: Removed }
 interface Box { left: number; top: number; width: number; height: number }
 interface Placed { item: Item; box: Box; order: number }
 
 function itemsOf(list: MergeEntry[]): Item[] {
   const out: Item[] = [];
   for (const m of list) {
-    m.added.forEach((a, i) => out.push({ key: `${m.merge}+${i}`, kind: "added", words: a.words, merge: m.merge, where: a.where }));
-    m.removed.forEach((r, i) => out.push({ key: `${m.merge}-${i}`, kind: "removed", words: r.words, merge: m.merge, where: r.where, removed: r }));
+    m.added.forEach((a, i) => out.push({ key: `${m.merge}+${i}`, kind: "added", words: a.words, merge: m.merge, where: a.where, explain: a.explain, path: a.path, in: a.in }));
+    m.removed.forEach((r, i) => out.push({ key: `${m.merge}-${i}`, kind: "removed", words: r.words, merge: m.merge, where: r.where, removed: r, explain: r.explain, path: r.path, in: r.in }));
   }
   return out;
 }
@@ -74,6 +75,26 @@ function boxOf(it: Item): Box | null {
   return inView(b) ? b : null;
 }
 
+/** Where a hovered item is drawn, even scrolled away (`drawn`), with the element to scroll to; null when it is not drawn at all. */
+function spotOf(it: Item): { el: Element; box: Box } | null {
+  const sel = it.kind === "added" ? it.where : it.removed?.near;
+  const el = drawn(sel);
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  const near = { left: r.left, top: r.top, width: r.width, height: r.height };
+  return { el, box: it.kind === "added" ? near : it.removed ? ghostBox(it.removed, near) : near };
+}
+
+/** The one line a hovered item says when its part is not on screen. */
+function whereWords(it: Item, going: boolean): string {
+  if (going) return "Going there…";
+  const place = it.in ? `In ${it.in}` : "Not on this screen";
+  return it.path?.length ? `${place} · press to go there` : place;
+}
+
+const TIP_W = 240;
+const TIP_H = 72;
+
 function prefersReduced(): boolean {
   try { return window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return false; }
 }
@@ -87,6 +108,8 @@ const CSS = `
 @keyframes mn-ghost { 0% { opacity: 0; } 12% { opacity: 0.9; } 55% { opacity: 0.55; } 100% { opacity: 0; } }
 [data-merge-news-glow] { animation: mn-in 260ms ease-out both, mn-pulse 2.4s ease-in-out infinite; }
 [data-merge-news-ghost] { animation: mn-ghost 5s ease-in both; }
+[data-merge-news-item] { cursor: pointer; border-radius: 4px; padding: 1px 4px; margin: 0 -4px; outline: none; }
+[data-merge-news-item]:hover, [data-merge-news-item]:focus-visible, [data-merge-news-item][data-focus="1"] { background: color-mix(in oklch, var(--accent) 18%, transparent); }
 @media (prefers-reduced-motion: reduce) { [data-merge-news-glow], [data-merge-news-ghost] { animation: none; } }
 `;
 
@@ -95,6 +118,10 @@ export function MergeNews() {
   const [placed, setPlaced] = React.useState<Placed[]>([]);
   const [rest, setRest] = React.useState<Item[]>([]);
   const [leaving, setLeaving] = React.useState(false);
+  /* Hover (or keyboard focus) on a card line: its part outlined, the rest dimmed, a small tip beside it. */
+  const [focus, setFocus] = React.useState<string | null>(null);
+  const [going, setGoing] = React.useState<string | null>(null);
+  const [spot, setSpot] = React.useState<{ key: string; box: Box } | null>(null);
   const reduced = React.useMemo(() => (typeof window === "undefined" ? false : prefersReduced()), []);
 
   /* On load: whatever this browser has not seen. A test browser stays clear unless it asks (`polio.whatsnew.auto`). */
@@ -137,11 +164,43 @@ export function MergeNews() {
 
   React.useEffect(() => () => { showing = false; }, []);
 
+  /* The hovered line's part: scrolled into view once, then its box follows the screen. Nothing is pressed here. */
+  React.useEffect(() => {
+    if (!run || !focus) { setSpot(null); return; }
+    const it = itemsOf(run.list).find((x) => x.key === focus);
+    if (!it) { setSpot(null); return; }
+    let scrolled = false;
+    const look = () => {
+      const s = spotOf(it);
+      if (!s) { setSpot(null); return; }
+      if (!scrolled) {
+        scrolled = true;
+        if (!inView(s.box)) { try { s.el.scrollIntoView({ block: "center", inline: "nearest", behavior: reduced ? "auto" : "smooth" }); } catch { /* old browser */ } }
+      }
+      const b = s.box;
+      setSpot((was) => (was && was.key === it.key && JSON.stringify(was.box) === JSON.stringify(b) ? was : { key: it.key, box: b }));
+    };
+    look();
+    const t = window.setInterval(look, 120);
+    window.addEventListener("scroll", look, true);
+    return () => { window.clearInterval(t); window.removeEventListener("scroll", look, true); };
+  }, [run, focus, going, reduced]);
+
+  /* A press on a line: take me there. Runs the line's path (open the panel, the tab...), then the hover outlines it. */
+  const go = React.useCallback(async (it: Item) => {
+    setFocus(it.key);
+    const target = it.kind === "added" ? it.where : it.removed?.near;
+    if (!target || !it.path?.length || going) return;
+    setGoing(it.key);
+    try { await runPath(target, it.path); } finally { setGoing(null); }
+  }, [going]);
+
   const clear = React.useCallback(() => {
     if (!run || leaving) return;
     const top = Math.max(...run.list.map((m) => m.merge));
     writeSeen(top);
     setLeaving(true);
+    setFocus(null);
     window.setTimeout(() => { setRun(null); setLeaving(false); }, reduced ? 0 : FADE_MS);
   }, [run, leaving, reduced]);
 
@@ -155,8 +214,34 @@ export function MergeNews() {
   if (!run || typeof document === "undefined") return null;
   const count = itemsOf(run.list).length;
   const step = reduced ? 0 : Math.min(160, SWEEP_MS / Math.max(1, placed.length));
-  const added = rest.filter((it) => it.kind === "added");
+  /* Every added line is on the card now (the glowing ones too), so each can be hovered to see where it sits. */
+  const all = itemsOf(run.list);
+  const restKeys = new Set(rest.map((it) => it.key));
+  const added = all.filter((it) => it.kind === "added");
   const removed = rest.filter((it) => it.kind === "removed");
+  const focused = focus ? all.find((it) => it.key === focus) ?? null : null;
+  const lineProps = (it: Item) => ({
+    "data-merge-news-item": it.key,
+    "data-kind": it.kind,
+    "data-focus": focus === it.key ? "1" : "0",
+    "data-path": it.path?.length ? "1" : "0",
+    tabIndex: 0,
+    role: "button" as const,
+    "aria-label": `${it.words}. ${it.explain ?? ""} ${it.path?.length ? "Press to go there." : ""}`.trim(),
+    onMouseEnter: () => setFocus(it.key),
+    onMouseLeave: () => setFocus((f) => (f === it.key ? null : f)),
+    onFocus: () => setFocus(it.key),
+    onBlur: () => setFocus((f) => (f === it.key ? null : f)),
+    onClick: (e: React.MouseEvent) => { e.stopPropagation(); void go(it); },
+    onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); void go(it); } },
+  });
+  const whereLine = (it: Item) =>
+    focus === it.key && (!spot || spot.key !== it.key) ? (
+      <span data-merge-news-where={it.key} className="block text-fine" style={{ color: VOID.muted }}>{whereWords(it, going === it.key)}</span>
+    ) : null;
+  const tip = spot && focused && spot.key === focused.key && typeof window !== "undefined"
+    ? tipSpot(spot.box, TIP_W, TIP_H, window.innerWidth, window.innerHeight)
+    : null;
   const lit = placed.filter((p) => p.item.kind === "added").length;
 
   return createPortal(
@@ -166,6 +251,24 @@ export function MergeNews() {
       style={{ opacity: leaving ? 0 : 1, transition: reduced ? undefined : `opacity ${FADE_MS}ms ease-out` }}
     >
       <style>{CSS}</style>
+      {spot && focused ? (
+        <div
+          data-merge-news-spot={spot.key}
+          aria-hidden
+          className="pointer-events-none fixed z-[96] rounded-md"
+          style={{ left: spot.box.left - 4, top: spot.box.top - 4, width: spot.box.width + 8, height: spot.box.height + 8, outline: "3px solid var(--accent)", boxShadow: "0 0 0 9999px rgba(0,0,0,0.55)", transition: reduced ? undefined : "left 120ms, top 120ms, width 120ms, height 120ms" }}
+        />
+      ) : null}
+      {tip && focused ? (
+        <div
+          data-merge-news-tip={focused.key}
+          role="tooltip"
+          className="pointer-events-none fixed z-[98] rounded-md border p-2 text-small"
+          style={{ left: tip.left, top: tip.top, width: TIP_W, background: VOID.face, borderColor: "var(--accent)", color: VOID.text, boxShadow: VOID.drop }}
+        >
+          {focused.explain ?? focused.words}
+        </div>
+      ) : null}
       {placed.map((p) =>
         p.item.kind === "added" ? (
           <div
@@ -210,8 +313,9 @@ export function MergeNews() {
         {added.length ? (
           <ul className="flex flex-col gap-0.5">
             {added.map((it) => (
-              <li key={it.key} data-merge-news-item={it.key} data-kind="added">
+              <li key={it.key} {...lineProps(it)} data-lit={restKeys.has(it.key) ? "0" : "1"}>
                 <span style={{ color: "var(--accent)" }}>+ </span>{it.words}
+                {whereLine(it)}
               </li>
             ))}
           </ul>
@@ -219,14 +323,15 @@ export function MergeNews() {
         {removed.length ? (
           <ul className="flex flex-col gap-0.5">
             {removed.map((it) => (
-              <li key={it.key} data-merge-news-item={it.key} data-kind="removed" style={{ color: VOID.muted }}>
+              <li key={it.key} {...lineProps(it)} style={{ color: VOID.muted }}>
                 − <span className="line-through">{it.words}</span>
+                {whereLine(it)}
               </li>
             ))}
           </ul>
         ) : null}
         <span className="flex items-center gap-2">
-          <span className="flex-1 text-fine" style={{ color: VOID.muted }}>{count} {count === 1 ? "change" : "changes"} · press anywhere here</span>
+          <span className="flex-1 text-fine" style={{ color: VOID.muted }}>{count} {count === 1 ? "change" : "changes"} · hover a line to see it, press it to go there</span>
           <button
             type="button"
             data-merge-news-got=""
