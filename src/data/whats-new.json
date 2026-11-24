@@ -773,7 +773,8 @@
           "in": "Builder → coordinator panel → a chat's card",
           "path": [
             "[data-agents-key]"
-          ]
+          ],
+          "explain": "Press End on a chat's card and it goes to the archive straight away; nothing is erased."
         },
         {
           "words": "The coordinator's age sits right after \"Chats at once\"",
@@ -781,7 +782,8 @@
           "in": "Builder → coordinator panel → C-number head",
           "path": [
             "[data-agents-key]"
-          ]
+          ],
+          "explain": "How long the coordinator has run, now beside the chat slider instead of the far corner."
         }
       ],
       "removed": [
