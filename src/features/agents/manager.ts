@@ -90,7 +90,7 @@ export function hexColours(hex: string): Colours | null {
  * Thicker than the rules' 4 and 2 (J, of the console's two hairlines: "why doesn't it look like my drawing";
  * the brief: "a thick ring"): a band of 7 with a line of 3 inside it, clearly heavier than a pane's 2.
  */
-export const RING = { outer: 7, inner: 3, radius: 14, innerRadius: 7, pad: 6, pane: 2, paneRadius: 8 } as const;
+export const RING = { outer: 7, inner: 3, radius: 14, innerRadius: 7, pad: 6, pane: 2, paneRadius: 8, rim: 9 } as const;
 
 /** The design block a chat's pane wears, by its state: red needs you, blue working, green done; a parked one is cold (no block). */
 export const PANE_BLOCK: Record<ChatState, "ember" | "azure" | "verdant" | null> = { need: "ember", work: "azure", done: "verdant", park: null };
@@ -559,3 +559,15 @@ export const endWords = (x: { name: string; code?: string; emoji?: string; state
   x.state === "work" ? `End ${labelParts(x).emoji ? `${labelParts(x).emoji} ` : ""}${labelParts(x).words}? It is working now.` : "";
 /** Mark 38: the legend under the ring, as the console says it. */
 export const LEGEND: { state: ChatState; words: string }[] = [{ state: "work", words: "working" }, { state: "need", words: "waiting for you" }, { state: "done", words: "done" }];
+
+/**
+ * 💠 RIM: how the docked coordinator panel's rim takes the coordinator's colour. The sprite is the motion boxes'
+ * own (green, blue or red by `block`, see `.coord-rim` in molten.css); a colour no sprite has is the nearest one
+ * with its hue turned (yellow is the red turned 40°), and a grey look keeps its own filter. The light that travels
+ * round it is the coordinator's lighter colour.
+ */
+export function rimLook(c: Colours, width: number = RING.rim): Record<string, string> {
+  const turn = c.turn + (c.block === "lantern" ? 40 : 0);
+  const tint = [turn ? `hue-rotate(${turn}deg)` : "", c.filter ?? ""].join(" ").trim();
+  return { "--coord-rim-w": `${width}px`, "--coord-rim-tint": tint || "none", "--coord-rim-light": c.inner };
+}
