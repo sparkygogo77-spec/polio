@@ -718,7 +718,7 @@
      "at": "2026-11-23T22:30:00-08:00",
      "added": [
       {
-       "words": "🪟 Focus's wheel is one title card in the top bar, after Hide the phone preview, with an arrow each side",
+       "words": "🪟 Focus's wheel is one title card in the top bar, after Hide the phone preview, with an arrow each side; the box over the board keeps its other buttons",
        "where": "[data-focus-cycler]",
        "explain": "The piece in frame is named once, up in the bar. The arrows turn the wheel; a press on the name goes between Focus and the board, or brings a picked part into Focus.",
        "in": "Builder → top bar (an Interface build)"
@@ -741,12 +741,7 @@
       }
      ],
      "removed": [
-      {
-       "words": "The Focus box over the board (count, side names, On its own, Take this piece off the wheel, On the board)",
-       "where": "[data-focus-bar]",
-       "near": "[data-focus-cycler]"
-      },
-      {
+       {
        "words": "The floating mark-up note box while a coordinator panel is open (notes go to the panel's line)",
        "where": "[data-markup-note]",
        "near": "[data-agents-left]"
