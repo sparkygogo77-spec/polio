@@ -1347,40 +1347,33 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                       {/* 🧹 PANEL3 (J's 23:53 mark 9): the head's ⋯, its note box and Note are gone; folding every chat is
                           one toggle at the foot of the chat list (his line 10). */}
                       <div className="mt-1 flex flex-wrap items-center gap-1" style={{ fontSize: 10.5 }}>
+                        {/* 🗂️ HEADER Part 3 (J's Builder note, 23 Nov, edits 2 to 7): Words, Private, Made, Float and the
+                            chats-at-once slider live in the head, icons only (the name on hover; lit when on). The tab row
+                            they came from and its Rounds button are gone: Pictures opens the rounds now. */}
+                        {isDocked ? (() => {
+                          const lit = (on: boolean): React.CSSProperties => ({ ...iconTab, color: on ? "#04121c" : INK, background: on ? cc.inner : iconTab.background });
+                          return (
+                            <span data-head-icons="" className="flex flex-wrap items-center gap-1">
+                              <button type="button" data-manager-words={words ? "on" : "off"} data-panel-icon="words" aria-pressed={words} style={lit(words)} title={words ? "Words on: every chat's sentences show. Press to hide them." : "Words off: press to show every chat's sentences."} aria-label={words ? "Words on" : "Words off"} onClick={() => setWords((w) => { keep(WORDS_KEY, { on: !w }); return !w; })}><Type style={ICON} /></button>
+                              <button type="button" data-manager-private={priv ? "on" : "off"} data-panel-icon="private" aria-pressed={priv} style={lit(priv)} title={priv ? "Private: press to show names again." : "Private is off: press to hide names, memory and models for a screenshot."} aria-label={priv ? "Private on" : "Private off"} onClick={() => setPrivate(!priv)}><EyeOff style={ICON} /></button>
+                              <button type="button" data-docked-products={col.foot.length} data-panel-icon="made" aria-pressed={products} style={lit(products)} title={`What it made: its finished chats (${col.foot.length})`} aria-label={`What it made, ${col.foot.length}`} onClick={() => setProducts((p) => !p)}><Package style={ICON} /></button>
+                              {/* 🪟 FLOAT (J's mark 4): the same panel, live, floating over the board's nebula; the twin itself has no Float. */}
+                              {twin ? null : <button type="button" data-float-toggle={floatOn ? "on" : "off"} data-panel-icon="float" aria-pressed={floatOn} style={lit(floatOn)} title={floatOn ? "Put the floating panel away" : "Float this panel over the board: a live twin you can move and size, taking no board space"} aria-label="Float" onClick={toggleFloat}><PictureInPicture2 style={ICON} /></button>}
+                              {/* 🎚️ CHATS: the chat limit; it counts this coordinator's working chats. */}
+                              <ChatRoom here={col.panes.filter((x) => x.state === "work").length + (col.coord?.state === "work" ? 1 : 0)} tone={cc.inner} />
+                            </span>
+                          );
+                        })() : null}
                         {/* 💠 POLISH2 (mark 9): the age, small, in the bottom right of the head. */}
                         <AgeMark age={coordAge} style={{ marginLeft: "auto" }} />
                       </div>
                     </>
                   ) : null}
                 </Block>
-                {/* 🪐 SKY (J, 18 Nov, edit 6): the tab bar right under the coordinator's information, above its messages, inside
-                    the panel's own ring so nothing bleeds over its colour. The whole-screen button is gone (edit 3): the
-                    side-panel key in the board's tool row turns the panel to the whole screen and back. */}
-                {isDocked ? (
-                  <nav data-docked-bar="" aria-label="Coordinator tabs" className="flex shrink-0 flex-wrap items-center gap-1 px-2 py-1" style={{ borderBottom: `1px solid ${cc.inner}55`, background: "rgba(0,0,0,.35)" }}>
-                    {/* 🧹 PANEL3 (J's 23:53 mark 6): one icon button each, the name on hover. Merges went (the head's Merge
-                        button does that job), Mark up is a pencil on the terminal line (his line 7), and mark 8 deleted
-                        "Give the site panel back" (the board's side-panel key gives it back). */}
-                    {(() => {
-                      const rounds = slides.filter((x) => x.kind === "round").length;
-                      const lit = (on: boolean): React.CSSProperties => ({ ...iconTab, color: on ? "#04121c" : INK, background: on ? cc.inner : iconTab.background });
-                      return (
-                        <>
-                          <button type="button" data-manager-words={words ? "on" : "off"} data-panel-icon="words" aria-pressed={words} style={lit(words)} title={words ? "Words on: every chat's sentences show. Press to hide them." : "Words off: press to show every chat's sentences."} aria-label={words ? "Words on" : "Words off"} onClick={() => setWords((w) => { keep(WORDS_KEY, { on: !w }); return !w; })}><Type style={ICON} /><span data-panel-icon-word="">Words</span></button>
-                          <button type="button" data-manager-rounds={rounds} data-panel-icon="rounds" style={{ ...iconTab, opacity: firstRound >= 0 ? 1 : 0.5 }} disabled={firstRound < 0} title={`Rounds: every open picture round (${rounds})`} aria-label={`Rounds, ${rounds}`} onClick={() => setSlideAt(firstRound)}><Images style={ICON} />{rounds ? <b style={{ fontSize: 9.5, marginLeft: 2 }}>{rounds}</b> : null}<span data-panel-icon-word="">Rounds</span></button>
-                          <button type="button" data-manager-private={priv ? "on" : "off"} data-panel-icon="private" aria-pressed={priv} style={lit(priv)} title={priv ? "Private: press to show names again." : "Private is off: press to hide names, memory and models for a screenshot."} aria-label={priv ? "Private on" : "Private off"} onClick={() => setPrivate(!priv)}><EyeOff style={ICON} /><span data-panel-icon-word="">Private</span></button>
-                          <button type="button" data-docked-products={col.foot.length} data-panel-icon="made" aria-pressed={products} style={lit(products)} title={`What it made: its finished chats (${col.foot.length})`} aria-label={`What it made, ${col.foot.length}`} onClick={() => setProducts((p) => !p)}><Package style={ICON} /><span data-panel-icon-word="">Made</span></button>
-                          {/* 🪟 FLOAT (J's mark 4): the same panel, live, floating over the board's nebula; the twin itself has no Float. */}
-                          {twin ? null : <button type="button" data-float-toggle={floatOn ? "on" : "off"} data-panel-icon="float" aria-pressed={floatOn} style={lit(floatOn)} title={floatOn ? "Put the floating panel away" : "Float this panel over the board: a live twin you can move and size, taking no board space"} aria-label="Float" onClick={toggleFloat}><PictureInPicture2 style={ICON} /><span data-panel-icon-word="">Float</span></button>}
-                        </>
-                      );
-                    })()}
-                  </nav>
-                ) : null}
-                {/* 🎚️ CHATS: the chat limit, one line in each coordinator's own panel; it counts this coordinator's working chats. */}
-                {isDocked ? <ChatRoom here={col.panes.filter((x) => x.state === "work").length + (col.coord?.state === "work" ? 1 : 0)} tone={cc.inner} /> : null}
-                {/* 🗂️ HEADER (J, 23 Nov: "remove these boxes"): the inbox shelf row is gone; the head's buttons open it on the right. */}
-                {isDocked ? <RightSpace feed={feed} chats={[...(col.coord ? [col.coord] : []), ...col.panes]} base={base} now={now} tone={cc.inner} onAnswered={() => setTimeout(() => void readLanes(), 300)} /> : null}
+                {/* 🗂️ HEADER (J, 23 Nov: "remove these boxes"; Part 3: "delete the pane these buttons all came from"): no shelf
+                    row and no tab row; the head's buttons open what they held on the right. */}
+                {isDocked ? <RightSpace feed={feed} chats={[...(col.coord ? [col.coord] : []), ...col.panes]} base={base} now={now} tone={cc.inner} onAnswered={() => setTimeout(() => void readLanes(), 300)}
+                  rounds={slides.flatMap((s, at) => (s.kind === "round" ? [{ id: s.id, title: s.title, who: s.who, count: s.r.options.length, at }] : []))} onRound={(at) => setSlideAt(at)} /> : null}
                 {/* The body: the chats, or the question that opened over them; docked, the terminal line stands over its foot. */}
                 <div data-docked-stage={isDocked ? (termOpen ? "terminal" : "chats") : undefined} className={isDocked ? "relative flex min-h-0 flex-1 flex-col" : "contents"}>
                 {isDocked && products ? (
