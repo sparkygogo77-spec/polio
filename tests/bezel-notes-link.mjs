@@ -39,6 +39,9 @@ try {
   check("3. 'next line' in words links 2 → 3", (await page.locator("[data-note-link='2→3']").count()) === 1);
   check("3. mark 3, with no ^, links nothing", (await page.locator("[data-note-line='3'][data-note-next]").count()) === 0);
 
+  /* Part 3: shut, the panel is its line alone; Send shows with the messages open. */
+  await page.locator("[data-agents-left] [data-terminal-toggle]").click();
+  await page.waitForTimeout(500);
   await page.locator("[data-agents-left] [data-void-send='say']").click();
   await page.waitForTimeout(1500);
   const rows = posts.find((p) => p.kind === "markup")?.edits ?? [];

@@ -111,11 +111,26 @@ export interface MessageVoidProps {
   /** 🪟 BEZEL (J, 23 Nov: "a much much thinner bezel … the black should blend seamlessly"): no fire at all, one black
    *  from the top to the line under it, and the height to the words; the panel draws the thin edge itself. */
   bare?: boolean;
+  /** 🪟 BEZEL part 3, docked (`bare`): whether the messages show above the line; shut, the box is the line alone. */
+  open?: boolean;
+  /** Docked: what sits at the line's left (+N) and right (the panel's own keys), the line's height, and Esc. */
+  lineStart?: React.ReactNode;
+  lineEnd?: React.ReactNode;
+  lineH?: number;
+  onEscape?: () => void;
   className?: string;
   style?: React.CSSProperties;
 }
 
-export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", question = null, name, pictures = [], onPicture, asked = null, onModel, bare = false, className, style }: MessageVoidProps) {
+export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", question = null, name, pictures = [], onPicture, asked = null, onModel, bare = false, open = true, lineStart = null, lineEnd = null, lineH = 32, onEscape, className, style }: MessageVoidProps) {
+  const typing = React.useRef<HTMLTextAreaElement>(null);
+  /* 🪟 BEZEL part 3: docked, the line grows upward with the words (up to about seven lines), and back down. */
+  const growLine = React.useCallback(() => {
+    const el = typing.current;
+    if (!bare || !el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(160, Math.max(lineH - 6, el.scrollHeight))}px`;
+  }, [bare, lineH]);
   const [said, setSaid] = React.useState<SaidLine[]>([]);
   React.useEffect(() => setSaid(readSaid()), []);
   const lines = React.useMemo(() => voidLines(coord, said), [coord, said]);
@@ -306,49 +321,20 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   const listLook: React.CSSProperties = { position: "relative", zIndex: 1, flex: "1 1 auto", minHeight: 0, listStyle: "none", overflowY: "auto", display: "flex", flexDirection: "column", gap: 9, fontSize: 12.5, lineHeight: 1.5, scrollbarWidth: "thin", scrollbarColor: `${colour.outer} transparent` };
   const KIND: Record<string, string> = { say: "", note: "note", "new-chat": "new chat", "new-coordinator": "new coordinator", answer: "answer" };
 
-  return (
-    <section data-message-void={coord?.id ?? ""} data-void-look={look} aria-label={`Messages from ${who}`} className={className}
-      style={{ position: "relative", display: "flex", flexDirection: "column", minHeight: 0, overflow: "hidden", background: "#000", color: INK, fontFamily: mono, ...style }}>
-      {bare ? null : <Fade look={look} colour={colour} seed={`${coord?.id ?? "void"}:void`} />}
-      {/* The words sit in the black: the list starts under the hottest part of the fire, and a line scrolled up melts into it. */}
-      <ol ref={list} data-void-lines={lines.length} onScroll={onScroll}
-        style={bare ? { ...listLook, margin: 0, padding: "10px 14px 12px", maskImage: BARE_MASK, WebkitMaskImage: BARE_MASK } : { position: "relative", zIndex: 1, flex: "1 1 auto", minHeight: 0, margin: `${TOP[look][0]}px 0 0`, maskImage: `linear-gradient(to bottom, transparent 0, #000 ${TOP[look][1]}px, #000 calc(100% - 22px), transparent 100%)`, WebkitMaskImage: `linear-gradient(to bottom, transparent 0, #000 ${TOP[look][1]}px, #000 calc(100% - 22px), transparent 100%)`, listStyle: "none", overflowY: "auto", padding: `${Math.round(TOP[look][1] * 0.6)}px 14px 24px`, display: "flex", flexDirection: "column", gap: 9, fontSize: 12.5, lineHeight: 1.5, scrollbarWidth: "thin", scrollbarColor: `${colour.outer} transparent` }}>
-        {/* The list's first child pushes the lines to the bottom while they are few. */}
-        <li aria-hidden style={{ flex: "1 1 auto" }} />
-        {!lines.length ? <li data-void-empty="" style={{ color: DIM, textShadow: EDGE }}>{coord ? "Nothing from the coordinator yet. Its messages land here as it writes them." : "No live coordinator."}</li> : null}
-        {lines.map((l, i) => (
-          <li key={l.key} data-void-line={l.who} data-void-at={l.at}
-            style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", textShadow: EDGE, color: l.who === "you" ? colour.inner : l.who === "log" ? LOG : INK, fontSize: l.who === "log" ? 11.5 : undefined, paddingLeft: l.who === "you" ? 18 : 0, borderLeft: l.who === "you" ? `2px solid ${colour.outer}` : "none", marginLeft: l.who === "you" ? 18 : 0 }}>
-            {/* 6:34 pm: the time alone, "06 30", one header at most every 5 minutes. */}
-            {heads[i] ? <span data-void-who="" style={{ display: "block", fontSize: 10.5, color: l.who === "you" ? colour.inner : DIM, opacity: 0.85, letterSpacing: ".04em" }}>{heads[i]}</span> : null}
-            <span data-void-text="">{scrub(priv, l.text)}</span>
-          </li>
-        ))}
-      </ol>
-      {unseen ? (
-        <button type="button" data-void-unseen={unseen} onClick={toBottom}
-          style={{ position: "absolute", zIndex: 2, right: 14, bottom: 118, padding: "2px 10px", borderRadius: 999, fontSize: 11, fontWeight: 800, color: "#000", background: colour.inner, boxShadow: `0 0 10px ${colour.outer}` }}>
-          ↓ {unseen} new
-        </button>
-      ) : null}
-      {question ? <p data-void-question={question.id} style={{ position: "relative", zIndex: 1, margin: 0, padding: "4px 14px", fontSize: 11, color: "#ffd0d0" }}>Open question · {question.question}</p> : null}
-      <form data-void-input="" data-void-ventures={ventureList.length} onSubmit={(e) => { e.preventDefault(); void send(question ? "answer" : "say"); }}
-        style={{ position: "relative", zIndex: 1, flex: "0 0 auto", display: "flex", flexDirection: "column", gap: 6, padding: bare ? "4px 10px 6px" : "8px 10px 9px", background: bare ? "#000" : "linear-gradient(to bottom, rgba(0,0,0,0), rgba(0,0,0,.85) 26px)" }}>
-        <ParkTray chatOf={chatOf} busy={busy} onEdit={editParked} onSend={sendParked} />
-        {/* 🪐 SKY (edit 13): three equal big boxes: Mark up's kept edits, then question pictures and rounds. */}
-        {/* J, 22 Nov ("trying to type in the prompt box here expands the existing changes instead of clearing the box for me"): his kept edits are chips on the panel's bottom line (coordpanel/LineQueue), so the box he types in opens empty; the boxes here are question pictures and rounds only. */}
-        <Boxes items={boxItems([], {}, pictures)} colour={colour} failed={!!keptFailed} onRemove={removeKept} onOpenEdit={openMarkup} onOpenPicture={onPicture} />
-        {kept.length ? <span data-void-chips-words="" style={{ fontSize: 10.5, color: keptFailed ? "#ffc9c9" : DIM }}>{keptFailed ? "not sent yet: kept" : `${kept.length === 1 ? "edit goes" : "edits go"} with your words`}</span> : null}
-        {/* ✍️ WORDS (J, 18 Nov 2026, 7:47 pm): Mark up's tools moved to the Add bar; this box keeps the note. */}
-        {/* 🪟 BEZEL part 2: every mark not yet sent is a line of the prompt here, its note typed in place. */}
-        <NotePrompt tone={colour.outer} />
-        <span data-void-type="" style={{ display: "flex", alignItems: "flex-start", gap: 6 }}>
-          <OrbColumn text={text} />
-          <textarea data-void-text-input="" aria-label={question ? `Answer, or say something to ${who}` : `Say something to ${who}`}
+  /* 🪟 BEZEL part 3 (J, 23 Nov: "this textbox im currently texting from should actually be the bottom terminal line"):
+     docked (`bare`), this row IS the panel's bottom line: +N at its left, the typing box, the line's own keys at its
+     right. A click types at once (a real caret), the box grows upward with the words, Esc shuts the panel. */
+  React.useLayoutEffect(() => growLine(), [text, growLine]);
+  const typeRow = (
+        <span data-void-type="" data-terminal-row={bare ? "" : undefined} style={{ display: "flex", alignItems: bare ? "flex-end" : "flex-start", gap: bare ? 4 : 6, ...(bare ? { minHeight: lineH } : {}) }}>
+          {bare ? lineStart : null}
+          {bare ? null : <OrbColumn text={text} />}
+          <textarea ref={typing} data-void-text-input="" data-terminal-line={bare ? "" : undefined} aria-label={question ? `Answer, or say something to ${who}` : `Say something to ${who}`}
             placeholder={question ? "Type an answer, a note, or a new chat's brief" : `Say something to ${coord?.code || "the coordinator"}`}
-            value={text} rows={2} onChange={(e) => { setText(e.target.value); lineOf(e.target); }} onSelect={(e) => lineOf(e.currentTarget)}
+            value={text} rows={bare ? 1 : 2} onChange={(e) => { setText(e.target.value); lineOf(e.target); }} onSelect={(e) => lineOf(e.currentTarget)}
             onKeyDown={(e) => {
               e.stopPropagation();
+              if (e.key === "Escape" && bare && onEscape) { e.preventDefault(); onEscape(); return; }
               if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
               /* 🔆 ORB: Ctrl+Enter sends; Enter starts a new line, a new chat with its own orb; Shift+Enter keeps writing on this one. */
               if (e.ctrlKey || e.metaKey) { e.preventDefault(); void send(question ? "answer" : "say"); return; }
@@ -364,8 +350,50 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
             onPaste={(e) => { const files = [...e.clipboardData.files]; if (files.some((f) => f.type.startsWith("image/"))) { e.preventDefault(); void addPictures(files); } }}
             onDragOver={(e) => { if ([...e.dataTransfer.types].includes("Files")) e.preventDefault(); }}
             onDrop={(e) => { const files = [...e.dataTransfer.files]; if (files.some((f) => f.type.startsWith("image/"))) { e.preventDefault(); e.stopPropagation(); void addPictures(files); } }}
-            style={{ flex: "1 1 auto", minWidth: 0, boxSizing: "border-box", minHeight: 44, maxHeight: 140, resize: "none", padding: "5px 8px", borderRadius: 7, border: `1px solid ${colour.outer}66`, background: "#000", color: "#fff", font: `12.5px ${mono}`, outlineColor: colour.inner, outlineOffset: -1 }} />
+            style={bare ? { flex: "1 1 auto", minWidth: 0, boxSizing: "border-box", height: lineH - 6, minHeight: lineH - 6, maxHeight: 160, margin: "3px 0", resize: "none", padding: "4px 6px", border: 0, borderRadius: 5, background: "#000", color: "#fff", caretColor: colour.outer, font: `12.5px/1.35 ${mono}`, outline: "none", overflowY: "auto" } : { flex: "1 1 auto", minWidth: 0, boxSizing: "border-box", minHeight: 44, maxHeight: 140, resize: "none", padding: "5px 8px", borderRadius: 7, border: `1px solid ${colour.outer}66`, background: "#000", color: "#fff", font: `12.5px ${mono}`, outlineColor: colour.inner, outlineOffset: -1 }} />
+          {bare ? lineEnd : null}
         </span>
+  );
+
+  return (
+    <section data-message-void={coord?.id ?? ""} data-void-look={look} aria-label={`Messages from ${who}`} className={className}
+      style={{ position: "relative", display: "flex", flexDirection: "column", minHeight: 0, overflow: "hidden", background: "#000", color: INK, fontFamily: mono, ...style }}>
+      {bare ? null : <Fade look={look} colour={colour} seed={`${coord?.id ?? "void"}:void`} />}
+      {/* The words sit in the black: the list starts under the hottest part of the fire, and a line scrolled up melts into it. */}
+      <ol ref={list} data-void-lines={lines.length} onScroll={onScroll}
+        style={bare ? { ...listLook, margin: 0, padding: "10px 14px 12px", maskImage: BARE_MASK, WebkitMaskImage: BARE_MASK, ...(open ? {} : { display: "none" }) } : { position: "relative", zIndex: 1, flex: "1 1 auto", minHeight: 0, margin: `${TOP[look][0]}px 0 0`, maskImage: `linear-gradient(to bottom, transparent 0, #000 ${TOP[look][1]}px, #000 calc(100% - 22px), transparent 100%)`, WebkitMaskImage: `linear-gradient(to bottom, transparent 0, #000 ${TOP[look][1]}px, #000 calc(100% - 22px), transparent 100%)`, listStyle: "none", overflowY: "auto", padding: `${Math.round(TOP[look][1] * 0.6)}px 14px 24px`, display: "flex", flexDirection: "column", gap: 9, fontSize: 12.5, lineHeight: 1.5, scrollbarWidth: "thin", scrollbarColor: `${colour.outer} transparent` }}>
+        {/* The list's first child pushes the lines to the bottom while they are few. */}
+        <li aria-hidden style={{ flex: "1 1 auto" }} />
+        {!lines.length ? <li data-void-empty="" style={{ color: DIM, textShadow: EDGE }}>{coord ? "Nothing from the coordinator yet. Its messages land here as it writes them." : "No live coordinator."}</li> : null}
+        {lines.map((l, i) => (
+          <li key={l.key} data-void-line={l.who} data-void-at={l.at}
+            style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", textShadow: EDGE, color: l.who === "you" ? colour.inner : l.who === "log" ? LOG : INK, fontSize: l.who === "log" ? 11.5 : undefined, paddingLeft: l.who === "you" ? 18 : 0, borderLeft: l.who === "you" ? `2px solid ${colour.outer}` : "none", marginLeft: l.who === "you" ? 18 : 0 }}>
+            {/* 6:34 pm: the time alone, "06 30", one header at most every 5 minutes. */}
+            {heads[i] ? <span data-void-who="" style={{ display: "block", fontSize: 10.5, color: l.who === "you" ? colour.inner : DIM, opacity: 0.85, letterSpacing: ".04em" }}>{heads[i]}</span> : null}
+            <span data-void-text="">{scrub(priv, l.text)}</span>
+          </li>
+        ))}
+      </ol>
+      {unseen && open ? (
+        <button type="button" data-void-unseen={unseen} onClick={toBottom}
+          style={{ position: "absolute", zIndex: 2, right: 14, bottom: 118, padding: "2px 10px", borderRadius: 999, fontSize: 11, fontWeight: 800, color: "#000", background: colour.inner, boxShadow: `0 0 10px ${colour.outer}` }}>
+          ↓ {unseen} new
+        </button>
+      ) : null}
+      {question && open ? <p data-void-question={question.id} style={{ position: "relative", zIndex: 1, margin: 0, padding: "4px 14px", fontSize: 11, color: "#ffd0d0" }}>Open question · {question.question}</p> : null}
+      <form data-void-input="" data-void-ventures={ventureList.length} onSubmit={(e) => { e.preventDefault(); void send(question ? "answer" : "say"); }}
+        style={{ position: "relative", zIndex: 1, flex: "0 0 auto", display: "flex", flexDirection: "column", padding: bare ? (open ? "4px 0 0 10px" : "0 0 0 10px") : "8px 10px 9px", gap: bare && !open ? 2 : 6, background: bare ? "#000" : "linear-gradient(to bottom, rgba(0,0,0,0), rgba(0,0,0,.85) 26px)" }}>
+        {/* 🪟 BEZEL part 3: shut, the panel is its line alone (and the edit stack when asked); the rest shows open. */}
+        {bare && !open ? null : <ParkTray chatOf={chatOf} busy={busy} onEdit={editParked} onSend={sendParked} />}
+        {/* 🪐 SKY (edit 13): three equal big boxes: Mark up's kept edits, then question pictures and rounds. */}
+        {/* J, 22 Nov ("trying to type in the prompt box here expands the existing changes instead of clearing the box for me"): his kept edits are chips on the panel's bottom line (coordpanel/LineQueue), so the box he types in opens empty; the boxes here are question pictures and rounds only. */}
+        {bare && !open ? null : <Boxes items={boxItems([], {}, pictures)} colour={colour} failed={!!keptFailed} onRemove={removeKept} onOpenEdit={openMarkup} onOpenPicture={onPicture} />}
+        {kept.length && !(bare && !open) ? <span data-void-chips-words="" style={{ fontSize: 10.5, color: keptFailed ? "#ffc9c9" : DIM }}>{keptFailed ? "not sent yet: kept" : `${kept.length === 1 ? "edit goes" : "edits go"} with your words`}</span> : null}
+        {/* ✍️ WORDS (J, 18 Nov 2026, 7:47 pm): Mark up's tools moved to the Add bar; this box keeps the note. */}
+        {/* 🪟 BEZEL part 2: every mark not yet sent is a line of the prompt here, its note typed in place. */}
+        {/* 🪟 BEZEL part 3: docked, they fold into the line's +N and stack up from the line when it is pointed at or pressed. */}
+        <NotePrompt tone={colour.outer} stacked={bare} />
+        {bare ? null : typeRow}
         {drop.length ? (
           <span data-void-pictures={drop.length} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 5, fontSize: 10.5, color: DIM }}>
             {drop.map((p, i) => (
@@ -379,8 +407,8 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
             {drop.length === 1 ? "picture goes" : "pictures go"} with your words
           </span>
         ) : null}
-        <SizeReadLine text={text} caretLine={caretLine} past={past} />
-        <span data-void-keys="" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
+        {bare && !open ? null : <SizeReadLine text={text} caretLine={caretLine} past={past} />}
+        <span data-void-keys="" hidden={bare && !open} style={{ display: bare && !open ? "none" : "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
           {coord && onModel ? <ModelPick now={modelOf(coord)} asked={asked} onModel={onModel} onSays={setSays} /> : null}
           {question ? key("answer", "Answer", true) : null}
           {!question || kept.length ? key("say", toNew && kept.length ? `Send · ${kept.length} to a new coordinator` : toNew && !kept.length ? "Send to a new coordinator" : many ? `Send · ${ventureList.length} new chats` : `${kept.length && keptFailed ? "Send again" : "Send"} to ${coord?.code || "coordinator"}${kept.length ? ` · ${kept.length}` : ""}`, !question) : null}
@@ -401,9 +429,12 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
             Next send goes to a new coordinator
           </label>
         </span>
-        <span data-void-says="" role="status" style={{ fontSize: 10.5, color: says && !says.startsWith("Saved") && !says.startsWith("Answered") ? "#ffc9c9" : DIM }}>
-          {says || "Ctrl+Enter sends · Enter: a new line, a new chat · Shift+Enter keeps writing on this one · paste or drop a picture"}
-        </span>
+        {bare && !open && !says ? null : (
+          <span data-void-says="" role="status" style={{ fontSize: 10.5, color: says && !says.startsWith("Saved") && !says.startsWith("Answered") ? "#ffc9c9" : DIM, paddingRight: bare ? 10 : 0 }}>
+            {says || "Ctrl+Enter sends · Enter: a new line, a new chat · Shift+Enter keeps writing on this one · paste or drop a picture"}
+          </span>
+        )}
+        {bare ? typeRow : null}
       </form>
     </section>
   );

@@ -14,8 +14,9 @@
 import * as React from "react";
 import { chipColour, chipKind } from "./Chip";
 import { markWord, nextOf, rowWords, type Edit } from "./edits";
-import { setEdits, useKept } from "./kept";
-import { noteAsked, useNoteAsk } from "./store";
+import { removeKept, setEdits, useKept } from "./kept";
+import { noteAsked, pointStack, useEditStack, useNoteAsk } from "./store";
+import { pressKeyProps } from "@/features/agents/panel/PanePolish";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 const DIM = "#9aa6b8";
@@ -23,13 +24,34 @@ const DIM = "#9aa6b8";
 /** The tag's colour: a move, swap or rename keeps its chip colour; a drawn mark takes the panel's. */
 const tagOf = (e: Edit, tone: string) => (chipKind(e) === "mark" ? tone : chipColour(chipKind(e)));
 
-export function NotePrompt({ tone }: { tone: string }) {
+/**
+ * 🪟 BEZEL part 3: the one key at the left of the panel's line for every edit waiting, "+N". Pointed at, the edits
+ * stack up from the line; pressed, they stay until it is pressed again.
+ */
+export function EditsButton({ tone }: { tone: string }) {
+  const n = useKept((s) => s.edits.length);
+  const pinned = useEditStack((s) => s.pinned);
+  const open = useEditStack((s) => s.hover || s.pinned);
+  if (!n) return null;
+  const words = `${n} ${n === 1 ? "edit" : "edits"} waiting: point to see ${n === 1 ? "it" : "them"}, press to keep ${n === 1 ? "it" : "them"} open`;
+  return (
+    <button type="button" data-line-edits={n} data-press-key="" aria-expanded={open} aria-pressed={pinned} title={words} aria-label={words} {...pressKeyProps<HTMLButtonElement>()}
+      onPointerEnter={() => pointStack(true)} onPointerLeave={() => pointStack(false)} onClick={() => useEditStack.setState((s) => ({ pinned: !s.pinned }))}
+      style={{ flex: "none", alignSelf: "flex-end", height: 22, minWidth: 28, margin: "5px 0", padding: "0 6px", borderRadius: 6, fontSize: 11.5, fontWeight: 800, fontFamily: mono, color: open ? "#04121c" : tone, background: open ? tone : `${tone}26`, border: `1px solid ${tone}aa`, boxShadow: `0 1px 0 ${tone}44, inset 0 1px 0 rgba(255,255,255,.14)` }}>
+      +{n}
+    </button>
+  );
+}
+
+export function NotePrompt({ tone, stacked = false }: { tone: string; stacked?: boolean }) {
   const edits = useKept((s) => s.edits);
   const ask = useNoteAsk();
+  const shown = useEditStack((s) => s.hover || s.pinned);
   const inputs = React.useRef(new Map<number, HTMLInputElement>());
   /* An ask for a line: the caret goes to its end, with the key J pressed on the board already in it. */
   React.useEffect(() => {
     if (ask.id === null) return;
+    if (stacked) useEditStack.setState({ pinned: true });
     const id = ask.id, first = ask.first;
     let tries = 0;
     const go = () => {
@@ -42,12 +64,14 @@ export function NotePrompt({ tone }: { tone: string }) {
     };
     let t = window.setTimeout(go, 0);
     return () => window.clearTimeout(t);
-  }, [ask.id, ask.at, ask.first]);
-  if (!edits.length) return null;
+  }, [ask.id, ask.at, ask.first, stacked]);
+  React.useEffect(() => { if (!edits.length) useEditStack.setState({ pinned: false, hover: false }); }, [edits.length]);
+  if (!edits.length || (stacked && !shown)) return null;
   const nOf = (id: number) => edits.findIndex((e) => e.id === id) + 1;
   return (
-    <ol data-note-prompt={edits.length} aria-label="Your marks, one line each: type a note on any of them"
-      style={{ listStyle: "none", margin: 0, padding: "2px 0", display: "flex", flexDirection: "column", gap: 2, fontFamily: mono, fontSize: 12, lineHeight: 1.35 }}>
+    <ol data-note-prompt={edits.length} data-edit-stack={stacked ? "" : undefined} aria-label="Your marks, one line each: type a note on any of them"
+      onPointerEnter={stacked ? () => pointStack(true) : undefined} onPointerLeave={stacked ? () => pointStack(false) : undefined}
+      style={{ listStyle: "none", margin: 0, padding: stacked ? "6px 10px 4px 0" : "2px 0", display: "flex", flexDirection: "column", gap: 2, fontFamily: mono, fontSize: 12, lineHeight: 1.35, ...(stacked ? { maxHeight: 220, overflowY: "auto", borderBottom: `1px solid ${tone}33` } : {}) }}>
       {edits.map((e, i) => {
         const n = i + 1, c = tagOf(e, tone), linked = nextOf(e, edits);
         return (
@@ -70,6 +94,8 @@ export function NotePrompt({ tone }: { tone: string }) {
               }}
               onKeyUp={(ev) => ev.stopPropagation()}
               style={{ flex: "1 1 auto", minWidth: 0, height: 20, padding: "0 4px", border: 0, borderBottom: `1px solid ${c}55`, background: "transparent", color: "#fff", font: `12px ${mono}`, outline: "none" }} />
+            {stacked ? <span data-note-words="" style={{ flex: "0 1 auto", maxWidth: "38%", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: DIM, fontSize: 10.5 }}>{rowWords(e)}</span> : null}
+            {stacked ? <button type="button" data-note-remove={n} aria-label={`Drop mark ${n}`} title="Drop this edit" onClick={() => removeKept(e.id)} style={{ flex: "none", width: 18, height: 18, borderRadius: 4, color: DIM, fontWeight: 900, lineHeight: "16px" }}>×</button> : null}
           </li>
         );
       })}

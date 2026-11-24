@@ -52,3 +52,16 @@ export const iterLine = (n: Iterations) => (n ? `Iterations wanted: ${n} ${n ===
 export const withIterations = (words: string, n: Iterations = useIterations.getState().n) => (n ? `${words ? `${words}
 
 ` : ""}${iterLine(n)}` : words);
+
+/**
+ * 🪟 BEZEL part 3 (J, 23 Nov: "compress all the edit boxes into the singular +x button that on hover or press should
+ * show/access each edit stacked vertically"): the stack of edits over the panel's line. Open while the +N key or the
+ * stack is pointed at (`hover`), or until pressed again (`pinned`).
+ */
+export const useEditStack = create<{ hover: boolean; pinned: boolean }>(() => ({ hover: false, pinned: false }));
+let leaving: ReturnType<typeof setTimeout> | null = null;
+export const pointStack = (on: boolean) => {
+  if (leaving) { clearTimeout(leaving); leaving = null; }
+  if (on) useEditStack.setState({ hover: true });
+  else leaving = setTimeout(() => { leaving = null; useEditStack.setState({ hover: false }); }, 280);
+};
