@@ -679,6 +679,19 @@
         { "words": "The row of buttons under the head (Words, Rounds, Private, Made, Float); the chats move up into its room", "where": "[data-docked-bar]", "near": "[data-manager-head]", "side": "below", "w": 360, "h": 34 },
         { "words": "The Rounds button", "where": "[data-panel-icon='rounds']" }
       ]
+    },
+    {
+      "merge": 167,
+      "commit": "lane",
+      "at": "2026-11-23T22:30:00-08:00",
+      "added": [
+        { "words": "The coordinator panel's bottom line is the message box: click it and type at once; it grows upward as you write, Ctrl+Enter sends", "where": "[data-terminal-line]", "explain": "One typing place: the line at the foot of the panel. The arrow at its right opens the messages above it; Esc shuts them, your words stay.", "in": "Builder → coordinator panel → bottom line", "path": ["[data-agents-key]"] },
+        { "words": "Every edit waiting is one +N key at the left of that line: point at it to see them stacked, press to keep them open, × drops one", "where": "[data-line-edits]", "explain": "Each row shows the mark's number, kind and note; type a note right there.", "in": "Builder → coordinator panel → bottom line", "path": ["[data-agents-key]"] }
+      ],
+      "removed": [
+        { "words": "The separate pencil chips for each edit on the line", "where": "[data-terminal-row]" },
+        { "words": "The second typing box above the line", "where": "[data-void-type]" }
+      ]
     }
   ]
 }
