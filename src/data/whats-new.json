@@ -610,15 +610,6 @@
     {
       "merge": 161,
       "commit": "lane",
-<<<<<<< HEAD
-      "at": "2026-11-23T19:30:00-08:00",
-      "added": [
-        { "words": "Two buttons in the coordinator's C-number head: Questions & guides (with how many questions wait on you) and Pictures (with how many)", "where": "[data-head-open]", "explain": "Each opens in the big space right of the panel. Questions & guides has tabs: Since, Questions, Guides. Pictures are grouped by the chat that sent them.", "path": "Builder · coordinator panel · the C-number head" },
-        { "words": "Every folder in the C-number head opens in the space to the right: the chats working on that build and what they made", "where": "[data-head-folder]", "explain": "One view at a time; × or Escape closes it and the board comes back.", "path": "Builder · coordinator panel · the folders after the C-number" }
-      ],
-      "removed": [
-        { "words": "The four rows under the chat slider (Since, Questions, Guides, Pictures); the chats move up into that room", "where": "[data-inbox-shelf]", "near": "[data-manager-head]", "side": "below", "w": 360, "h": 150 }
-=======
       "at": "2026-11-23T19:00:00-08:00",
       "added": [
         { "words": "The Polio Helper now finds the Claude app's own Claude Code where this laptop keeps it (Claude-Data), newest version, and looks again each time it starts, so what you send from the Builder reaches the chats. Run Update Polio Helper once to get it", "explain": "The Claude app keeps its Claude Code in a folder the Helper never looked in, so nothing you sent from the Builder reached a chat. Run Update Polio Helper once and it finds it.", "in": "Polio Helper (Update Polio Helper)" },
@@ -640,7 +631,18 @@
       "removed": [
         { "words": "The fire bars at the top and bottom of the open message box", "where": "[data-panel-slot='void']", "explain": "Press the chevron on the bottom line: the black grows up above the line while the line itself never moves, with a hairline edge in the panel colour.", "in": "Agents → coordinator panel", "path": ["[data-agents-key]"] },
         { "words": "The line jumping to the top of the panel when the box opens", "where": "[data-terminal-row]" }
->>>>>>> origin/claude/template-ui-website-builder-11bfgl
+      ]
+    },
+    {
+      "merge": 163,
+      "commit": "lane",
+      "at": "2026-11-23T19:30:00-08:00",
+      "added": [
+        { "words": "Two buttons in the coordinator's C-number head: Questions & guides (with how many questions wait on you) and Pictures (with how many)", "where": "[data-head-open]", "explain": "Each opens in the big space right of the panel. Questions & guides has tabs: Since, Questions, Guides. Pictures are grouped by the chat that sent them.", "path": "Builder · coordinator panel · the C-number head" },
+        { "words": "Every folder in the C-number head opens in the space to the right: the chats working on that build and what they made", "where": "[data-head-folder]", "explain": "One view at a time; × or Escape closes it and the board comes back.", "path": "Builder · coordinator panel · the folders after the C-number" }
+      ],
+      "removed": [
+        { "words": "The four rows under the chat slider (Since, Questions, Guides, Pictures); the chats move up into that room", "where": "[data-inbox-shelf]", "near": "[data-manager-head]", "side": "below", "w": 360, "h": 150 }
       ]
     }
   ]
