@@ -1,5 +1,5 @@
 {
-  "about": "What changed in the Builder, one entry per merge, newest last. Each lane adds its own entry in its own branch: merge (the Merges number), commit (short, or \"lane\" until merged), at (ISO time), added and removed (one plain line each). 'where' is a CSS selector of the part on screen (added) or the selector it had (removed); a removed thing may name 'near' (a selector still on screen) and 'side' (right, left, below, above, top) with w and h for the faint outline of where it was. Read by src/features/whatsnew/merges.ts.",
+  "about": "What changed in the Builder, one entry per merge, newest last. Each lane adds its own entry in its own branch: merge (the Merges number), commit (short, or \"lane\" until merged), at (ISO time), added and removed (one plain line each). 'where' is a CSS selector of the part on screen (added) or the selector it had (removed); a removed thing may name 'near' (a selector still on screen) and 'side' (right, left, below, above, top) with w and h for the faint outline of where it was. Each item may also carry 'explain' (one or two plain sentences of what it does for J, shown in a tip beside the outlined part while its card line is hovered), 'path' (selectors pressed in order when its card line is pressed, to bring a part that sits in a closed panel on screen, e.g. [\"[data-agents-key]\", \"[data-docked-products]\"]; only selectors checked on base; nothing is pressed on hover) and 'in' (a few words for where it lives, said on hover when it is not on screen, e.g. \"Agents → Orbit\"). Read by src/features/whatsnew/merges.ts.",
   "merges": [
     {
       "merge": 104,
@@ -469,10 +469,10 @@
       "commit": "lane",
       "at": "2026-11-22T13:50:00-08:00",
       "added": [
-        { "words": "What it made sorts finished work by kind, each with a drawn icon and a count; press a kind to see only it", "where": "[data-kinds-shelf]" },
-        { "words": "Anything that runs or installs lists every way to do it, each exact line whole", "where": "[data-kind-ways]" },
-        { "words": "The Helper's installer is marked a script, with all four ways to run or install it", "where": "[data-agents-installer-kind]" },
-        { "words": "Download cards show the file's kind", "where": "[data-file-kind]" }
+        { "words": "What it made sorts finished work by kind, each with a drawn icon and a count; press a kind to see only it", "where": "[data-kinds-shelf]", "explain": "Everything a chat finished, sorted by kind (script, page, picture...) with a count each. Press a kind to see only that kind.", "path": ["[data-agents-key]","[data-docked-products]"], "in": "Agents (green key, top left) → Made" },
+        { "words": "Anything that runs or installs lists every way to do it, each exact line whole", "where": "[data-kind-ways]", "explain": "For anything that runs or installs, every way to do it is listed, each command whole so you can copy it.", "path": ["[data-agents-key]","[data-docked-products]"], "in": "Agents (green key, top left) → Made" },
+        { "words": "The Helper's installer is marked a script, with all four ways to run or install it", "where": "[data-agents-installer-kind]", "explain": "The Helper's installer says it is a script and lists the four ways to run or install it.", "in": "Agents (green key, top left) → the Helper line's setup steps (with the Helper off)" },
+        { "words": "Download cards show the file's kind", "where": "[data-file-kind]", "explain": "A download card shows what kind of file it is.", "path": ["[data-agents-key]","[data-docked-products]"], "in": "Agents (green key, top left) → Made" }
       ],
       "removed": []
     },
@@ -481,9 +481,9 @@
       "commit": "lane",
       "at": "2026-11-22T21:38:42Z",
       "added": [
-        { "words": "Go: pack this project. One press on the Builds page packs the project into one folder (and a zip) a new chat can start from, with START-HERE on top", "where": "[data-go-pack-button]" },
-        { "words": "It says how many files and how big before it runs, then Packed with Open folder and Download", "where": "[data-go-pack]" },
-        { "words": "The pack unzips anywhere: no folder path or user name of this PC is in it, and one command sets it up", "where": "[data-go-pack]" }
+        { "words": "Go: pack this project. One press on the Builds page packs the project into one folder (and a zip) a new chat can start from, with START-HERE on top", "where": "[data-go-pack-button]", "explain": "One press packs this project into a folder and a zip that a brand-new chat can start from, with START-HERE on top.", "in": "the Builds page (All builds, in the top bar's site switch)" },
+        { "words": "It says how many files and how big before it runs, then Packed with Open folder and Download", "where": "[data-go-pack]", "explain": "Before packing it says how many files and how big; after, Open folder and Download.", "in": "the Builds page (All builds, in the top bar's site switch)" },
+        { "words": "The pack unzips anywhere: no folder path or user name of this PC is in it, and one command sets it up", "where": "[data-go-pack]", "explain": "The pack carries no folder path or user name of this PC, so it unzips anywhere.", "in": "the Builds page (All builds, in the top bar's site switch)" }
       ],
       "removed": []
     },
@@ -492,7 +492,7 @@
       "commit": "lane",
       "at": "2026-11-22T14:05:00-08:00",
       "added": [
-        { "words": "Install the Helper shows wherever the Builder says the Helper is not connected, not only inside the setup steps", "where": "[data-install-helper]" }
+        { "words": "Install the Helper shows wherever the Builder says the Helper is not connected, not only inside the setup steps", "where": "[data-install-helper]", "explain": "When the Builder says the Helper is not connected, an Install the Helper button is right there.", "path": ["[data-agents-key]"], "in": "Agents (green key, top left), when the Helper is off" }
       ],
       "removed": []
     },
@@ -501,8 +501,8 @@
       "commit": "lane",
       "at": "2026-11-22T14:20:00-08:00",
       "added": [
-        { "words": "The Helper installer works again: it failed with 404 Not Found because it read its script from GitHub, which is private. It reads it from the Builder now, and so do the paste-in line and Update Polio Helper", "where": "[data-agents-installer]" },
-        { "words": "If setup fails it says which address did not answer, and if Git is not signed in to GitHub it says so and what to do", "where": "[data-agents-installer]" }
+        { "words": "The Helper installer works again: it failed with 404 Not Found because it read its script from GitHub, which is private. It reads it from the Builder now, and so do the paste-in line and Update Polio Helper", "where": "[data-agents-installer]", "explain": "The Helper installer works again: it now reads its script from the Builder, not from private GitHub.", "in": "Agents (green key, top left) → the Helper line's setup steps (with the Helper off)" },
+        { "words": "If setup fails it says which address did not answer, and if Git is not signed in to GitHub it says so and what to do", "where": "[data-agents-installer]", "explain": "If setup fails it says which address did not answer, and what to do if Git is not signed in.", "in": "Agents (green key, top left) → the Helper line's setup steps (with the Helper off)" }
       ],
       "removed": []
     },
@@ -511,8 +511,8 @@
       "commit": "lane",
       "at": "2026-11-22T15:30:00-08:00",
       "added": [
-        { "words": "🔎 Picking a part with the crosshair only picks it: the press no longer also presses what is under it (Mark up no longer turns on, a chat no longer opens in the desktop app)", "where": "[data-dissect-press]" },
-        { "words": "An Interface card says what it is now and that pressing its picture opens its board", "where": "[data-card-kind-door='interface']" }
+        { "words": "🔎 Picking a part with the crosshair only picks it: the press no longer also presses what is under it (Mark up no longer turns on, a chat no longer opens in the desktop app)", "where": "[data-dissect-press]", "explain": "Picking a part with the crosshair only picks it; it no longer also presses what is underneath." },
+        { "words": "An Interface card says what it is now and that pressing its picture opens its board", "where": "[data-card-kind-door='interface']", "explain": "An Interface card says what it is, and pressing its picture opens its board.", "in": "the Builds page (All builds, in the top bar's site switch)" }
       ],
       "removed": [
         { "words": "The Interface card's line that screens and sections come next (they are here)" }
@@ -523,10 +523,10 @@
       "commit": "lane",
       "at": "2026-11-22T14:00:00-08:00",
       "added": [
-        { "words": "🔎 Before any chats have been read, the chat slider says only its limit: \"up to 5 chats at once\"", "where": "[data-chat-room-words]" },
-        { "words": "Set up the helper says what the installer needs on the PC first: Node 24 or newer, and Git", "where": "[data-agents-setup-steps]" },
-        { "words": "The rings show only the coordinator whose panel is open; \"All 2\" by Tune shows every coordinator's again", "where": "[data-orrery-all]" },
-        { "words": "With Chrome blocking, the slider says so instead of \"Start the Polio Helper\", and the block is named one way", "where": "[data-chat-room-why]" }
+        { "words": "🔎 Before any chats have been read, the chat slider says only its limit: \"up to 5 chats at once\"", "where": "[data-chat-room-words]", "explain": "Before any chats are read, the slider only says its limit.", "in": "Agents (green key, top left) → hover the chat counter" },
+        { "words": "Set up the helper says what the installer needs on the PC first: Node 24 or newer, and Git", "where": "[data-agents-setup-steps]", "explain": "Setup says what the installer needs on the PC first: Node 24 or newer, and Git.", "in": "Agents (green key, top left) → the Helper line's setup steps (with the Helper off)" },
+        { "words": "The rings show only the coordinator whose panel is open; \"All 2\" by Tune shows every coordinator's again", "where": "[data-orrery-all]", "explain": "The rings show only the open coordinator's chats; the All button by Tune shows every coordinator's again.", "path": ["[data-agents-key]","[data-agents-orbit-press]"], "in": "Agents (green key, top left) → Orbit, by Tune (with two or more coordinators)" },
+        { "words": "With Chrome blocking, the slider says so instead of \"Start the Polio Helper\", and the block is named one way", "where": "[data-chat-room-why]", "explain": "When Chrome blocks the Helper, the slider says so instead of asking to start it.", "in": "Agents (green key, top left) → hover the chat counter" }
       ],
       "removed": [
         { "words": "\"0 of 5 working\" on the chat slider when the Builder could not know how many chats work" },
@@ -538,11 +538,11 @@
       "commit": "lane",
       "at": "2026-11-22T14:00:00-08:00",
       "added": [
-        { "words": "👁️ Every chat's row says what kind of agent it is, with its own drawn mark: coordinator, chat, helper or background job; hover or press the word for what it means", "where": "[data-watch-type-word]" },
-        { "words": "The row shows its model and its tokens, each number labelled: \"context now\" and \"spent so far\"", "where": "[data-watch-context]" },
-        { "words": "\"last step 5 s ago\" says how live it is; a working chat silent past two minutes says \"quiet for 3 min\"", "where": "[data-watch-live]" },
-        { "words": "Press the small arrow on the row for its newest steps and what it is on now", "where": "[data-watch-press]" },
-        { "words": "Helpers and background jobs show as small rows under the chat that started them", "where": "[data-watch-under]" }
+        { "words": "👁️ Every chat's row says what kind of agent it is, with its own drawn mark: coordinator, chat, helper or background job; hover or press the word for what it means", "where": "[data-watch-type-word]", "explain": "Each chat's row says what kind of agent it is: coordinator, chat, helper or background job. Hover the word for what it means.", "path": ["[data-agents-key]"], "in": "Agents (green key, top left) → a chat's row" },
+        { "words": "The row shows its model and its tokens, each number labelled: \"context now\" and \"spent so far\"", "where": "[data-watch-context]", "explain": "The row shows the model and two token numbers: context now, and spent so far.", "path": ["[data-agents-key]"], "in": "Agents (green key, top left) → a chat's row" },
+        { "words": "\"last step 5 s ago\" says how live it is; a working chat silent past two minutes says \"quiet for 3 min\"", "where": "[data-watch-live]", "explain": "How long since the chat's last step; a working chat silent for two minutes says it is quiet.", "path": ["[data-agents-key]"], "in": "Agents (green key, top left) → a chat's row" },
+        { "words": "Press the small arrow on the row for its newest steps and what it is on now", "where": "[data-watch-press]", "explain": "The small arrow on a row opens its newest steps and what it is on now.", "path": ["[data-agents-key]"], "in": "Agents (green key, top left) → a chat's row" },
+        { "words": "Helpers and background jobs show as small rows under the chat that started them", "where": "[data-watch-under]", "explain": "Helpers and background jobs sit as small rows under the chat that started them.", "path": ["[data-agents-key]"], "in": "Agents (green key, top left) → under a chat's row" }
       ],
       "removed": []
     },
@@ -551,15 +551,15 @@
       "commit": "lane",
       "at": "2026-11-22T15:00:00-08:00",
       "added": [
-        { "words": "🎚️ The chat-limit slider is one line inside each coordinator's own panel, under its tabs: the room left, that coordinator's working chats, and the slider beside them", "where": "[data-chat-room]" },
-        { "words": "🎨 The coordinators' colours are one dropdown box at the top right of the coordinator panel", "where": "[data-colour-drop]" },
-        { "words": "A colour you pick for a coordinator stays: it no longer snaps back a few seconds later", "where": "[data-manager-head]" },
-        { "words": "↕ Drag the small edge under the rings to size the top of the coordinator panel; it is remembered, and a double-click puts it back", "where": "[data-top-edge]" },
-        { "words": "Your changes wait as small chips at the right of the panel's bottom line: a pencil for something drawn, a crosshair with arrows for a move, a small picture for a part you picked", "where": "[data-line-queue]" },
-        { "words": "Press a chip and that one change opens over the line: its own picture at a size you can read, or a move's details (what, from where, to where)", "where": "[data-line-card]" },
-        { "words": "Pressing into the bottom line to type opens an empty box; your changes stay as chips", "where": "[data-terminal-line]" },
-        { "words": "The five tabs under the coordinator's name say what they are: Words, Rounds, Private, Made, Float; the four shelf buttons show their whole word", "where": "[data-docked-bar]" },
-        { "words": "The Builder's top-right Mark up button is just a pencil", "where": "[data-markup-button]" }
+        { "words": "🎚️ The chat-limit slider is one line inside each coordinator's own panel, under its tabs: the room left, that coordinator's working chats, and the slider beside them", "where": "[data-chat-room]", "explain": "The chat limit is one line inside each coordinator's own panel, under its tabs.", "path": ["[data-agents-key]"], "in": "Agents (green key, top left) → under the coordinator's tabs" },
+        { "words": "🎨 The coordinators' colours are one dropdown box at the top right of the coordinator panel", "where": "[data-colour-drop]", "explain": "Pick a coordinator's colour from one dropdown at the panel's top right.", "path": ["[data-agents-key]"], "in": "Agents (green key, top left) → panel top right" },
+        { "words": "A colour you pick for a coordinator stays: it no longer snaps back a few seconds later", "where": "[data-manager-head]", "explain": "A colour you pick for a coordinator stays put now.", "path": ["[data-agents-key]"], "in": "Agents (green key, top left) → the coordinator's name" },
+        { "words": "↕ Drag the small edge under the rings to size the top of the coordinator panel; it is remembered, and a double-click puts it back", "where": "[data-top-edge]", "explain": "Drag the edge under the rings to make the top of the panel taller or shorter; double-click puts it back.", "path": ["[data-agents-key]"], "in": "Agents (green key, top left) → under the rings" },
+        { "words": "Your changes wait as small chips at the right of the panel's bottom line: a pencil for something drawn, a crosshair with arrows for a move, a small picture for a part you picked", "where": "[data-line-queue]", "explain": "Your drawn and moved changes wait as small chips at the right of the panel's bottom line.", "path": ["[data-agents-key]"], "in": "Agents (green key, top left) → bottom line" },
+        { "words": "Press a chip and that one change opens over the line: its own picture at a size you can read, or a move's details (what, from where, to where)", "where": "[data-line-card]", "explain": "Press a chip to open that one change at a readable size.", "in": "Agents (green key, top left) → bottom line, press a chip" },
+        { "words": "Pressing into the bottom line to type opens an empty box; your changes stay as chips", "where": "[data-terminal-line]", "explain": "Pressing into the bottom line gives an empty box to type in; your changes stay as chips.", "path": ["[data-agents-key]"], "in": "Agents (green key, top left) → bottom line" },
+        { "words": "The five tabs under the coordinator's name say what they are: Words, Rounds, Private, Made, Float; the four shelf buttons show their whole word", "where": "[data-docked-bar]", "explain": "The tabs under the coordinator's name are named: Words, Rounds, Private, Made, Float.", "path": ["[data-agents-key]"], "in": "Agents (green key, top left) → under the coordinator's name" },
+        { "words": "The Builder's top-right Mark up button is just a pencil", "where": "[data-markup-button]", "explain": "The Mark up button at the top right is just a pencil now." }
       ],
       "removed": [
         { "words": "The slider strip above the rings" },
@@ -574,10 +574,10 @@
       "commit": "lane",
       "at": "2026-11-22T15:10:00-08:00",
       "added": [
-        { "words": "The Agents panel is mostly the coordinator: the Helper line and the chat limit are one small row each", "where": "[data-agents-slim-row]" },
-        { "words": "The chat limit is a counter and a short slider; hover or press the counter for the words", "where": "[data-chat-room-count]" },
-        { "words": "Fold the orbit away with one press; it stays folded, and starts folded on a short window", "where": "[data-agents-orbit-press]" },
-        { "words": "With the Helper off, the line says once how old the rows are, and the rows are dimmed", "where": "[data-agents-setup]" }
+        { "words": "The Agents panel is mostly the coordinator: the Helper line and the chat limit are one small row each", "where": "[data-agents-slim-row]", "explain": "The Agents panel is mostly the coordinator now: the Helper and the chat limit are one thin row each.", "path": ["[data-agents-key]"], "in": "Agents (green key, top left)" },
+        { "words": "The chat limit is a counter and a short slider; hover or press the counter for the words", "where": "[data-chat-room-count]", "explain": "The chat limit is a small counter and slider; hover the counter for the words.", "path": ["[data-agents-key]"], "in": "Agents (green key, top left) → under the coordinator's tabs" },
+        { "words": "Fold the orbit away with one press; it stays folded, and starts folded on a short window", "where": "[data-agents-orbit-press]", "explain": "One press folds the Orbit away and it stays folded.", "path": ["[data-agents-key]"], "in": "Agents (green key, top left) → top row" },
+        { "words": "With the Helper off, the line says once how old the rows are, and the rows are dimmed", "where": "[data-agents-setup]", "explain": "With the Helper off, the line says once how old the rows are and the rows dim.", "path": ["[data-agents-key]"], "in": "Agents (green key, top left), when the Helper is off" }
       ],
       "removed": [
         { "words": "The tall Helper box and the tall chat-limit box: Install, Again and Set up are behind one more press", "where": "[data-agents-setup-more-press]" }
@@ -588,10 +588,10 @@
       "commit": "lane",
       "at": "2026-11-23T17:30:00-08:00",
       "added": [
-        { "words": "Press a ring in the Orbit: only that ring shows, and only its chat in the coordinator's panel. Escape, the same ring, the empty board or \"show all\" brings everything back", "where": "[data-orrery]" },
-        { "words": "Three colour keys by the Orbit's fold: blue working, red needs you, green done. A colour off hides those chats and dims their rings", "where": "[data-rings-filter]" },
-        { "words": "A ring's place is the order its chat began (oldest innermost); it was never age. Now a ring left alone for over 6 hours comes in towards its sun and dims, all the way by 12 hours; Tune has the hours (\"Quiet after\")", "where": "[data-lanes-tune-open]" },
-        { "words": "The Orbit rests when no chat is working (it draws nothing), and drifts slowly while the pointer is elsewhere, so it stops using the processor all the time", "where": "[data-orrery]" }
+        { "words": "Press a ring in the Orbit: only that ring shows, and only its chat in the coordinator's panel. Escape, the same ring, the empty board or \"show all\" brings everything back", "where": "[data-orrery]", "explain": "Press a ring in the Orbit to see only that chat; Escape or the same ring brings everything back.", "path": ["[data-agents-key]","[data-agents-orbit-press]"], "in": "Agents (green key, top left) → Orbit" },
+        { "words": "Three colour keys by the Orbit's fold: blue working, red needs you, green done. A colour off hides those chats and dims their rings", "where": "[data-rings-filter]", "explain": "Three colour keys by the Orbit: blue working, red needs you, green done. Turn one off to hide those chats.", "path": ["[data-agents-key]"], "in": "Agents (green key, top left) → top row, by Orbit" },
+        { "words": "A ring's place is the order its chat began (oldest innermost); it was never age. Now a ring left alone for over 6 hours comes in towards its sun and dims, all the way by 12 hours; Tune has the hours (\"Quiet after\")", "where": "[data-lanes-tune-open]", "explain": "Rings left alone for over 6 hours drift in towards their sun and dim. Tune sets when.", "path": ["[data-agents-key]","[data-agents-orbit-press]"], "in": "Agents (green key, top left) → Orbit → Tune" },
+        { "words": "The Orbit rests when no chat is working (it draws nothing), and drifts slowly while the pointer is elsewhere, so it stops using the processor all the time", "where": "[data-orrery]", "explain": "The Orbit draws nothing while no chat works, so it stops using the processor.", "path": ["[data-agents-key]","[data-agents-orbit-press]"], "in": "Agents (green key, top left) → Orbit" }
       ],
       "removed": [
         { "words": "The Orbit redrawing itself on every frame of the screen, whether or not anything moved", "where": "[data-orrery]" }
@@ -602,8 +602,8 @@
       "commit": "lane",
       "at": "2026-11-22T12:00:00-08:00",
       "added": [
-        { "words": "Finished work can merge itself: a chat marks its last commit ready and GitHub checks and merges it, with no second chat woken (it starts once you tick one box on GitHub)" },
-        { "words": "Two chats finishing at once no longer trip over this list: each entry gets the next free number as it lands" }
+        { "words": "Finished work can merge itself: a chat marks its last commit ready and GitHub checks and merges it, with no second chat woken (it starts once you tick one box on GitHub)", "explain": "A chat that finishes marks its work ready and GitHub checks and merges it by itself. Nothing to press in the Builder.", "in": "GitHub (nothing on this screen)" },
+        { "words": "Two chats finishing at once no longer trip over this list: each entry gets the next free number as it lands", "explain": "Two chats finishing at once each get their own merge number here, so this list never trips.", "in": "this list (nothing on this screen)" }
       ],
       "removed": []
     },
@@ -701,6 +701,16 @@
         { "words": "The separate pencil chips for each edit on the line", "where": "[data-terminal-row]" },
         { "words": "The second typing box above the line", "where": "[data-void-type]" }
       ]
+    },
+    {
+      "merge": 169,
+      "commit": "lane",
+      "at": "2026-11-23T19:30:00-08:00",
+      "added": [
+        { "words": "👉 Hover a line on this card: its part is outlined on screen, the rest dims, and a small tip says what it does", "where": "[data-merge-news-card]", "explain": "Move the pointer over any line here to see where that update sits and what it does for you. Move away and everything goes back.", "in": "this card" },
+        { "words": "Press a line to go there: a part in a closed panel (Agents, its Orbit, Made) is opened for you, then outlined", "where": "[data-merge-news-card]", "explain": "Pressing a line no longer clears the card; it takes you to that part. Got it, Escape or a press elsewhere on the card clear it as before.", "in": "this card" }
+      ],
+      "removed": []
     }
   ]
 }

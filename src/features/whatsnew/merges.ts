@@ -12,8 +12,17 @@
  */
 import data from "@/data/whats-new.json";
 
-export interface Added { words: string; where?: string }
-export interface Removed { words: string; where?: string; near?: string; side?: "right" | "left" | "below" | "above" | "top"; w?: number; h?: number }
+/**
+ * Hover and press (J, 23 Nov): `explain` is one or two plain sentences of what
+ * it does for J, shown in a small tip beside the outlined part while its line
+ * is hovered (falls back to `words`). `path` is the selectors to press in
+ * order to bring the part on screen (open the Agents panel, then a tab, ...),
+ * run only when its line is pressed, never on hover. `in` names where it lives
+ * in a few words ("Agents → Orbit"), said on hover when it is not on screen.
+ */
+export interface Show { explain?: string; path?: string[]; in?: string }
+export interface Added extends Show { words: string; where?: string }
+export interface Removed extends Show { words: string; where?: string; near?: string; side?: "right" | "left" | "below" | "above" | "top"; w?: number; h?: number }
 export interface MergeEntry { merge: number; commit: string; at: string; added: Added[]; removed: Removed[] }
 
 export const MERGES: MergeEntry[] = [...(data.merges as MergeEntry[])].sort((a, b) => a.merge - b.merge);
