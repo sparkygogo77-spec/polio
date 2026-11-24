@@ -683,6 +683,15 @@
     {
       "merge": 167,
       "commit": "lane",
+      "at": "2026-11-24T03:47:10.912Z",
+      "added": [
+        { "words": "The Agents manager runs lighter: the nebula hidden under it rests until it closes, and the sun pictures are kept instead of fetched again", "where": "[data-agents-manager]", "explain": "Nothing looks different: the board's nebula hidden under the manager stops drawing until you close it, and the sun's pictures are not downloaded again and again.", "in": "Builder → Agents → manager", "path": ["[data-agents-button]","[data-agents-manager-open]"] }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 168,
+      "commit": "lane",
       "at": "2026-11-23T22:30:00-08:00",
       "added": [
         { "words": "The coordinator panel's bottom line is the message box: click it and type at once; it grows upward as you write, Ctrl+Enter sends", "where": "[data-terminal-line]", "explain": "One typing place: the line at the foot of the panel. The arrow at its right opens the messages above it; Esc shuts them, your words stay.", "in": "Builder → coordinator panel → bottom line", "path": ["[data-agents-key]"] },
