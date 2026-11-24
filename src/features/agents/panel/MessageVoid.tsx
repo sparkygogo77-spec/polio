@@ -22,7 +22,8 @@ import { rowWords } from "@/features/markup/edits";
 import { keepSent } from "@/features/markup/pending";
 import { toPage } from "@/features/markup/register";
 import { clearKept, loadKept, pressOf, refusedRename, removeKept, sentWords, useKept, withoutRenames } from "@/features/markup/kept";
-import { openMarkup, setMarkupWords, useMarkup } from "@/features/markup/store";
+import { ITERATIONS, iterLine, openMarkup, setMarkupWords, useIterations, useMarkup, withIterations } from "@/features/markup/store";
+import { NotePrompt } from "@/features/markup/NotePrompt";
 import { OrbColumn, SizeReadLine } from "./orb/Orb";
 import { sizeRead, ventures } from "./orb/size";
 import { ParkTray } from "../park/ParkTray";
@@ -262,12 +263,15 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     setSays(items.length > 1 ? `Saved: ${items.length} parked prompts went as one message. ${SAY_WHEN}` : SAY_WHEN);
     return true;
   };
+  /* 🪟 BEZEL: the Iterations toggle by Send; on, the words carry one plain line asking for that many attempts. */
+  const iter = useIterations((s) => s.n);
   const send = async (kind: "say" | "note" | "new-chat" | "answer") => {
-    const words = text.trim();
+    const typed = text.trim();
+    const words = withIterations(typed, iter);
     /* 🅿️ PARK: pictures pasted on the box go with the words (and any kept edits) as one message. */
     if (kind === "say" && pictureCount && coord && !busy) {
       if (toNew) { setSays("Pictures pasted here can't start a new coordinator yet: untick the box, or remove them."); return; }
-      if (await sendParked([{ id: "draft", at: "", ...draftOf()! }])) { setText(""); clearKept(); clearPictures(); }
+      if (await sendParked([{ id: "draft", at: "", ...draftOf()!, text: words }])) { setText(""); clearKept(); clearPictures(); }
       return;
     }
     if (kind === "say" && toNew && !kept.length) return sendNewCoordinator(words);
@@ -275,7 +279,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     if (kind === "say" && kept.length && !busy && coord) return sendEdits(words, toNew ? "new-coordinator" : undefined);
     if (kind === "new-chat" && kept.length && !busy && coord) return sendEdits(words, "new-chat");
     if (kind === "say" && many) return sendLines();
-    if (busy || !words || !coord) return;
+    if (busy || !typed || !coord) return;
     if (kind === "answer" && !question) return;
     setBusy(true); setSays("");
     const r = kind === "answer"
@@ -336,6 +340,8 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         <Boxes items={boxItems([], {}, pictures)} colour={colour} failed={!!keptFailed} onRemove={removeKept} onOpenEdit={openMarkup} onOpenPicture={onPicture} />
         {kept.length ? <span data-void-chips-words="" style={{ fontSize: 10.5, color: keptFailed ? "#ffc9c9" : DIM }}>{keptFailed ? "not sent yet: kept" : `${kept.length === 1 ? "edit goes" : "edits go"} with your words`}</span> : null}
         {/* ✍️ WORDS (J, 18 Nov 2026, 7:47 pm): Mark up's tools moved to the Add bar; this box keeps the note. */}
+        {/* 🪟 BEZEL part 2: every mark not yet sent is a line of the prompt here, its note typed in place. */}
+        <NotePrompt tone={colour.outer} />
         <span data-void-type="" style={{ display: "flex", alignItems: "flex-start", gap: 6 }}>
           <OrbColumn text={text} />
           <textarea data-void-text-input="" aria-label={question ? `Answer, or say something to ${who}` : `Say something to ${who}`}
@@ -378,6 +384,11 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
           {coord && onModel ? <ModelPick now={modelOf(coord)} asked={asked} onModel={onModel} onSays={setSays} /> : null}
           {question ? key("answer", "Answer", true) : null}
           {!question || kept.length ? key("say", toNew && kept.length ? `Send · ${kept.length} to a new coordinator` : toNew && !kept.length ? "Send to a new coordinator" : many ? `Send · ${ventureList.length} new chats` : `${kept.length && keptFailed ? "Send again" : "Send"} to ${coord?.code || "coordinator"}${kept.length ? ` · ${kept.length}` : ""}`, !question) : null}
+          <button type="button" data-void-iter={iter} aria-pressed={iter > 0} title={iter ? `${iterLine(iter)}. Press for ${ITERATIONS[(ITERATIONS.indexOf(iter) + 1) % ITERATIONS.length] || "none"}.` : "Iterations: off. Press to ask for 1, 3 or 5 attempts, from close to bold"}
+            onClick={() => useIterations.setState({ n: ITERATIONS[(ITERATIONS.indexOf(iter) + 1) % ITERATIONS.length]! })}
+            style={{ height: 26, padding: "0 9px", borderRadius: 7, fontSize: 11.5, fontWeight: 800, color: iter ? "#04121c" : INK, textShadow: iter ? "none" : EDGE, background: iter ? colour.outer : "transparent", border: `1px solid ${iter ? colour.outer : "rgba(255,255,255,.22)"}` }}>
+            Iterations{iter ? ` · ${iter}` : ""}
+          </button>
           <button type="button" data-void-park="" disabled={busy || !coord || !(text.trim() || kept.length || pictureCount)} onClick={() => parkNow()}
             title="Put this prompt to the side, whole (words, pictures, marks). The tray says when to send several together."
             style={{ height: 26, padding: "0 11px", borderRadius: 7, fontSize: 11.5, fontWeight: 800, color: INK, textShadow: EDGE, background: "transparent", border: "1px solid #9fe3ff", opacity: busy || !coord || !(text.trim() || kept.length || pictureCount) ? 0.45 : 1 }}>

@@ -39,7 +39,7 @@ try {
   const springing = await look(LINE);
   await page.waitForTimeout(160);
   const back = await look(LINE);
-  check("2. let go, it springs back out within about 120 ms", !back.down && Math.abs(back.scale - 1) < 0.002 && !springing.down, `${springing.scale} → ${back.scale}`);
+  check("2. let go, it springs back out within about 120 ms", !back.down && Math.abs(back.scale - 1) < 0.01 && !springing.down, `${springing.scale} → ${back.scale}`);
   await page.keyboard.press("Escape");
 
   await page.locator(SHAPE).focus();

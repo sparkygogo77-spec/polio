@@ -29,3 +29,26 @@ export const toggleMarkup = () => (useMarkup.getState().on ? closeMarkup() : ope
 export const setMarkupWords = (words: string) => { if (useMarkup.getState().words !== words) useMarkup.setState({ words }); };
 /** The tool row's Send went: the message box clears the words it carried. */
 export const markSent = (sent = "") => useMarkup.setState({ sentAt: Date.now(), words: "", sent });
+
+/**
+ * 🪟 BEZEL (J, 23 Nov: "these notes … should all be managed and typed within the console terminal"): a mark's note is
+ * typed in the coordinator's bottom box. `askNote(id)` asks the panel to open its box and the prompt to put the caret
+ * in that mark's line (`first`: a key J already pressed, so it is not lost).
+ */
+export const useNoteAsk = create<{ id: number | null; first: string; at: number }>(() => ({ id: null, first: "", at: 0 }));
+/* Keys typed before the line has the caret add up, so a quick typist loses none. */
+export const askNote = (id: number, first = "") => useNoteAsk.setState((s) => ({ id, first: s.id === id ? s.first + first : first, at: Date.now() }));
+export const noteAsked = () => useNoteAsk.setState({ id: null, first: "" });
+
+/**
+ * 🪟 BEZEL (J, 23 Nov: "make that a button when prompting to confirm i need iteration attempts of various degrees"):
+ * off, 1, 3 or 5 attempts; on, every Send carries one plain line asking for them.
+ */
+export type Iterations = 0 | 1 | 3 | 5;
+export const ITERATIONS: Iterations[] = [0, 1, 3, 5];
+export const useIterations = create<{ n: Iterations }>(() => ({ n: 0 }));
+export const iterLine = (n: Iterations) => (n ? `Iterations wanted: ${n} ${n === 1 ? "attempt" : "attempts"}, from close to bold` : "");
+/** The words with the Iterations line under them (alone when there are no words), or the words as they are. */
+export const withIterations = (words: string, n: Iterations = useIterations.getState().n) => (n ? `${words ? `${words}
+
+` : ""}${iterLine(n)}` : words);

@@ -128,7 +128,7 @@ const listNames = (els: readonly Registered[], max = 3) => {
 const partSay = (p: Part) => `"${nameOf(p)}"${p.place ? ` (${p.place})` : ""}`;
 
 /** The edit's words without its number: what a chat reads first. `nOf` turns an edit id into its number in the list; `inArea` the area a stroke sits in. */
-export function editWords(e: Edit, nOf: (id: number) => number, inArea?: number): string {
+export function editWords(e: Edit, nOf: (id: number) => number, inArea?: number, edits?: readonly Edit[]): string {
   let s: string;
   if (e.kind === "move") s = `Move ${partSay(e.target)} to ${e.landing.words}`;
   else if (e.kind === "swap") s = `Swap ${partSay(e.target)} with ${partSay(e.other)}`;
@@ -143,9 +143,27 @@ export function editWords(e: Edit, nOf: (id: number) => number, inArea?: number)
     s = `${how} ${what}${inArea ? ` in area #${inArea}` : ""}`;
   }
   if (e.note.trim()) s += `: "${e.note.trim()}"`;
+  const linked = edits ? nextOf(e, edits) : undefined;
+  if (linked !== undefined && nOf(linked) > 0) s += ` → goes with #${nOf(linked)}`;
   const after = e.after.map(nOf).filter((n) => n > 0).sort((a, b) => a - b);
   if (after.length) s += ` — after ${after.map((n) => `#${n}`).join(", ")}`;
   return s;
+}
+
+/**
+ * 🪟 BEZEL (J, 23 Nov: "referring to the next line im going to draw is sufficient for now"): a note with `^` or the
+ * words "next line" in it points at the next mark J draws: the first edit made after it (by id, so the order of the
+ * list does not change it). Nothing smarter yet.
+ */
+export const wantsNext = (note: string) => /\^|\bnext (line|mark)\b/i.test(note);
+export function nextOf(e: Pick<Edit, "id" | "note">, edits: readonly Pick<Edit, "id">[]): number | undefined {
+  if (!wantsNext(e.note)) return undefined;
+  const later = edits.filter((x) => x.id > e.id).sort((a, b) => a.id - b.id)[0];
+  return later?.id;
+}
+/** The kind of mark in one word, as the prompt shows it: "1 (circle): …". */
+export function markWord(e: Edit): string {
+  return e.kind === "stroke" ? e.shape : e.kind;
 }
 
 /** A few words for J's list row. */
@@ -182,7 +200,7 @@ export function areaHolding(e: Edit, edits: readonly Edit[]): AreaEdit | undefin
 /** The press's summary: one line per edit, then the order to do them in. */
 export function summaryOf(edits: readonly Edit[]): string {
   const nOf = (id: number) => edits.findIndex((e) => e.id === id) + 1;
-  const lines = edits.map((e, i) => `${i + 1}. ${editWords(e, nOf, (() => { const a = areaHolding(e, edits); return a ? nOf(a.id) : undefined; })())}`);
+  const lines = edits.map((e, i) => `${i + 1}. ${editWords(e, nOf, (() => { const a = areaHolding(e, edits); return a ? nOf(a.id) : undefined; })(), edits)}`);
   const order = doOrder(edits).map((i) => i + 1);
   const listed = order.every((n, i) => n === i + 1);
   lines.push(`Order: ${listed ? "as listed." : `${order.join(" → ")}.`}`);
@@ -203,12 +221,14 @@ export function pressEdits(edits: readonly Edit[], toPageBox: (b: Box) => Box | 
     const box = rbox(boxOfEdit(e));
     const pageBox = toPageBox(box);
     const row: Record<string, unknown> = {
-      n: i + 1, kind: e.kind, words: editWords(e, nOf, area ? nOf(area.id) : undefined),
+      n: i + 1, kind: e.kind, words: editWords(e, nOf, area ? nOf(area.id) : undefined, edits),
       targets: e.kind === "move" || e.kind === "rename" ? [e.target] : e.kind === "swap" ? [e.target, e.other] : e.kind === "stroke" && !e.elements.length ? e.near : e.kind === "stroke" && e.elements.every((x) => x.how === "under") ? [...e.elements, ...e.near] : e.elements,
       box, ...(pageBox ? { pageBox } : {}),
       after: e.after.map(nOf).filter((n) => n > 0).sort((a, b) => a - b),
       ...(e.note.trim() ? { note: e.note.trim() } : {}),
     };
+    const linked = nextOf(e, edits);
+    if (linked !== undefined && nOf(linked) > 0) row.next = nOf(linked);
     if (e.kind === "move") { row.landing = e.landing; row.drop = rbox(e.drop); }
     if (e.kind === "swap") row.drop = rbox(e.drop);
     if (e.kind === "rename") { row.from = e.from; row.to = e.to; }
