@@ -17,6 +17,7 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import type { LaneChat } from "../lanes";
+import { SafePicture } from "../RoundSwap";
 import { areaColour, cpuWords, memWords, pillShare, type OwnerCost } from "../manager";
 
 /** "5 min" → "5m", "5 h" → "5h", "12 s" → "12s", "3 d" → "3d". */
@@ -77,7 +78,36 @@ export const PANE_POLISH_CSS = `@keyframes pane-usage-pulse{0%,100%{transform:sc
 @media (prefers-reduced-motion: reduce){[data-terminal-caret]{animation:none!important}}
 [data-manager-bar]:focus-within{box-shadow:inset 0 0 0 1px rgba(159,227,255,.55)}
 [data-manager-bar] input:focus{outline:none}
-[data-manager-icon-key]:not(:disabled):hover{color:#fff!important;background:rgba(255,255,255,.14)!important}`;
+[data-manager-icon-key]:not(:disabled):hover{filter:brightness(1.25)}
+[data-press-key]{transition:transform .12s cubic-bezier(.3,1.5,.55,1),box-shadow .12s ease,filter .12s ease}
+[data-press-key][data-down]{transform:scale(.94);box-shadow:inset 0 2px 5px rgba(0,0,0,.75),inset 0 0 0 1px rgba(0,0,0,.4)!important;filter:brightness(.88);transition-duration:.04s}
+@media (prefers-reduced-motion: reduce){[data-press-key],[data-press-key][data-down]{transform:none;transition:filter .12s ease}[data-press-key][data-down]{box-shadow:none!important;filter:brightness(1.45)}}`;
+
+/**
+ * 🪟 BEZEL (J, 23 Nov: "a tactile press in and out on let go"): a key sinks while it is held (pointer or Enter/Space)
+ * and springs back out on release. Spread on a button that carries `data-press-key`; the look is in PANE_POLISH_CSS.
+ */
+export function pressKeyProps<T extends HTMLElement>(): Pick<React.HTMLAttributes<T>, "onPointerDown" | "onPointerUp" | "onPointerLeave" | "onPointerCancel" | "onKeyDown" | "onKeyUp" | "onBlur"> {
+  const down = (e: React.SyntheticEvent<T>) => { e.currentTarget.dataset.down = ""; };
+  const up = (e: React.SyntheticEvent<T>) => { delete e.currentTarget.dataset.down; };
+  const key = (e: React.KeyboardEvent<T>) => e.key === "Enter" || e.key === " ";
+  return { onPointerDown: down, onPointerUp: up, onPointerLeave: up, onPointerCancel: up, onBlur: up, onKeyDown: (e) => { if (key(e)) down(e); }, onKeyUp: (e) => { if (key(e)) up(e); } };
+}
+
+/** A colour turned round the colour wheel by `deg` (the shape pencil is the line pencil's sibling, not its twin). */
+export function turnHue(hex: string, deg: number): string {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return hex;
+  const n = parseInt(m[1]!, 16), r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min;
+  const sat = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  let h = d === 0 ? 0 : max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  h = (((h * 60 + deg) % 360) + 360) % 360;
+  const c = (1 - Math.abs(2 * l - 1)) * sat, x = c * (1 - Math.abs(((h / 60) % 2) - 1)), o = l - c / 2;
+  const [a, bb, cc] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+  const to = (v: number) => Math.round((v + o) * 255).toString(16).padStart(2, "0");
+  return `#${to(a)}${to(bb)}${to(cc)}`;
+}
 
 /**
  * The PC-use bar of a chat pane. `cost` null: nothing of the chat runs on the PC (`pcKnown`), or the Helper has not
@@ -172,7 +202,7 @@ export function PicturePeek({ peek }: { peek: PeekPictures | null }) {
       <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${across}, minmax(0, 1fr))` }}>
         {peek.pictures.map((p) => (
           <figure key={p.key} data-manager-peek-picture={p.key} className="m-0 flex flex-col gap-0.5">
-            <img src={p.src} alt={p.label} draggable={false} style={{ display: "block", width: "100%", aspectRatio: "3 / 2", objectFit: "contain", borderRadius: 4, background: "#000" }} />
+            <SafePicture src={p.src} alt={p.label} style={{ display: "block", width: "100%", aspectRatio: "3 / 2", objectFit: "contain", borderRadius: 4, background: "#000" }} />
             <figcaption className="truncate" style={{ fontSize: 10, color: "#d9d0ee" }}>{p.key.toUpperCase()} · {p.label}</figcaption>
           </figure>
         ))}
@@ -245,8 +275,8 @@ export function BuildIcons({ areas }: { areas: { area: string; count: number }[]
 /** Marks 9 and 11: one small picture button on a chat's message line; its hover label says what it does. */
 export function IconKey({ label, on = true, tint = "#9fe3ff", children, ...rest }: { label: string; on?: boolean; tint?: string; children: React.ReactNode } & Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "title" | "aria-label">) {
   return (
-    <button type="button" data-manager-icon-key="" title={label} aria-label={label} {...rest}
-      className="inline-flex shrink-0 items-center justify-center" style={{ width: 20, height: 18, borderRadius: 4, border: 0, background: "transparent", color: on ? tint : "#5b6472", transition: "color .12s, background .12s" }}>
+    <button type="button" data-manager-icon-key="" data-press-key="" title={label} aria-label={label} {...pressKeyProps<HTMLButtonElement>()} {...rest}
+      className="inline-flex shrink-0 items-center justify-center" style={{ width: 22, height: 22, borderRadius: 6, border: `1px solid ${on ? tint : "#5b6472"}88`, background: on ? `${tint}26` : "transparent", color: on ? tint : "#5b6472", boxShadow: on ? `0 1px 0 ${tint}40, inset 0 1px 0 rgba(255,255,255,.12)` : "none" }}>
       {children}
     </button>
   );
