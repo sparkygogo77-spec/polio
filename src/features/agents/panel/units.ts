@@ -26,6 +26,12 @@ export type ContextUnit = "pct" | "tokens";
 export const readUnit = (): ContextUnit => { try { return localStorage.getItem(UNIT_KEY) === "tokens" ? "tokens" : "pct"; } catch { return "pct"; } };
 export const keepUnit = (u: ContextUnit) => { try { localStorage.setItem(UNIT_KEY, u); } catch { /* this visit only */ } };
 
+/** What the steps number counts (the hooks' PostToolUse: one per tool call that went through). */
+export const STEPS_MEANS = "Steps: its tool calls so far (reads, edits, commands). A call that failed is not counted.";
+/** What the budget number is: the kit's, a nudge to hand over, never a stop. */
+export const budgetMeans = (steps: number, budget: number): string =>
+  `Its kit's step budget: a nudge to hand over, not a stop.${steps > budget ? ` ${steps - budget} over.` : ` ${budget - steps} left.`}`;
+
 export interface StepFields { steps?: number; budget?: number; contextPct?: number; contextTokens?: number }
 /**
  * "52/40 steps · 63% context" as parts. `unit` "tokens" shows the context as "131k / 1M" when the row has its tokens;
@@ -36,8 +42,9 @@ export function stepParts(x: StepFields, unit: ContextUnit = "pct", onFlip?: () 
   const steps = typeof x.steps === "number" ? x.steps : null, budget = typeof x.budget === "number" && x.budget > 0 ? x.budget : null;
   const pct = typeof x.contextPct === "number" ? Math.round(x.contextPct) : null;
   if (steps !== null) {
-    out.push({ kind: "value", field: "steps", value: steps, shown: String(steps) });
-    if (budget) out.push({ kind: "words", text: "/" }, { kind: "value", field: "budget", value: budget, shown: String(budget) });
+    /* 🪪 CARD mark 5 ("feels very inaccurate"): each number says what it counts. */
+    out.push({ kind: "value", field: "steps", value: steps, shown: String(steps), title: STEPS_MEANS });
+    if (budget) out.push({ kind: "words", text: "/" }, { kind: "value", field: "budget", value: budget, shown: String(budget), title: budgetMeans(steps, budget) });
     out.push({ kind: "words", text: " steps" });
   }
   if (pct !== null) {
@@ -46,7 +53,7 @@ export function stepParts(x: StepFields, unit: ContextUnit = "pct", onFlip?: () 
     const win = tokens !== null ? windowOf(tokens, x.contextPct!) : null;
     const flip = win ? onFlip : undefined;
     if (unit === "tokens" && tokens !== null && win) out.push({ kind: "value", field: "contextTokens", value: tokens, unit: "tokens", shown: `${tokensWord(tokens)} / ${tokensWord(win)}`, title: "Context used, in tokens of the whole window. Press for percent.", onPress: flip });
-    else out.push({ kind: "value", field: "contextPct", value: pct, unit: "%", shown: `${pct}%`, title: win ? "Context used. Press for tokens." : undefined, onPress: flip });
+    else out.push({ kind: "value", field: "contextPct", value: pct, unit: "%", shown: `${pct}%`, title: win ? `Context: how much of its ${tokensWord(win)} window it holds now, read from its last request (not from its steps). Press for tokens.` : undefined, onPress: flip });
     out.push({ kind: "words", text: " context" });
   }
   return out;
