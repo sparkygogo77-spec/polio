@@ -11,7 +11,8 @@
  */
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { CircleHelp, Images, X } from "lucide-react";
+import { CircleHelp, Images, RotateCcw, X } from "lucide-react";
+import { rehashOf, rehashWords } from "./rehash";
 import { STATE_COLOUR, isOpen, type LaneChat, type LanesFeed } from "../lanes";
 import { areaColour, areaOf } from "../manager";
 import { KindIcon, KIND_WORDS, madeBy } from "../kinds";
@@ -44,7 +45,7 @@ const keyStyle = (on: boolean, tone: string): React.CSSProperties => ({ position
 const Badge = ({ n, colour }: { n: number; colour: string }) => n ? <b data-head-badge={n} style={{ position: "absolute", right: -6, top: -6, minWidth: 15, height: 15, padding: "0 3px", borderRadius: 8, fontSize: 9.5, lineHeight: "15px", textAlign: "center", color: "#fff", background: colour, fontFamily: SANS }}>{n > 99 ? "99+" : n}</b> : null;
 
 /** The head's folders and its two inbox buttons. `chats` are this coordinator's chats; `areas` their builds. */
-export function HeadButtons({ areas, feed, tone }: { areas: { area: string; count: number }[]; feed: LanesFeed | null; tone: string }) {
+export function HeadButtons({ areas, feed, tone, now = Date.now(), send }: { areas: { area: string; count: number }[]; feed: LanesFeed | null; tone: string; now?: number; send?: (body: Record<string, unknown>) => Promise<string> }) {
   const { inbox, open, folder } = useInbox();
   const asks = (feed?.questions ?? []).filter(isOpen).length;
   const pics = React.useMemo(() => picturesOf(feed, inbox).length, [feed, inbox]);
@@ -67,12 +68,58 @@ export function HeadButtons({ areas, feed, tone }: { areas: { area: string; coun
         <Folder area="pictures" tint="#e8e2f5"><Images x={6.5} y={6.2} width={11} height={11} strokeWidth={2.4} /></Folder>
         <Badge n={pics} colour="#5b6472" />
       </button>
+      {send ? <RehashButton feed={feed} now={now} tone={tone} send={send} /> : null}
+    </span>
+  );
+}
+
+/**
+ * Step 5 (J, 23 Nov): a pill, not a folder. Its count is the questions open over a day. A press asks first, with the
+ * estimate; Queue writes one `rehash` press for the coordinator to run on J's next message.
+ */
+function RehashButton({ feed, now, tone, send }: { feed: LanesFeed | null; now: number; tone: string; send: (body: Record<string, unknown>) => Promise<string> }) {
+  const r = React.useMemo(() => rehashOf(feed, now), [feed, now]);
+  const [asking, setAsking] = React.useState(false);
+  const [said, setSaid] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  React.useEffect(() => {
+    if (!asking) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); setAsking(false); } };
+    window.addEventListener("keydown", esc, true);
+    return () => window.removeEventListener("keydown", esc, true);
+  }, [asking]);
+  const queue = async () => {
+    setBusy(true);
+    const says = await send({ kind: "rehash", target: "old-questions", questions: r.questions, chats: r.chats, estTokens: r.estTokens });
+    setBusy(false); setAsking(false);
+    setSaid(says ? `Not queued. ${says}` : "Queued: the coordinator rehashes them on your next message.");
+    setTimeout(() => setSaid(""), 6000);
+  };
+  const pill: React.CSSProperties = { display: "inline-flex", alignItems: "center", gap: 5, height: 22, padding: "0 9px", borderRadius: 999, fontSize: 11, fontWeight: 800, fontFamily: SANS, color: asking ? "#04121c" : INK, background: asking ? tone : "rgba(255,255,255,.1)", border: `1px solid ${asking ? tone : "rgba(255,255,255,.35)"}`, opacity: r.questions ? 1 : 0.55 };
+  return (
+    <span className="relative inline-flex">
+      <button type="button" data-head-rehash={r.questions} aria-expanded={asking} disabled={!r.questions} title={r.questions ? `Rehash: ${r.questions} questions open over a day` : "Rehash: no question has waited over a day"} style={pill} onClick={() => setAsking((a) => !a)}>
+        <RotateCcw style={{ width: 12, height: 12 }} />Rehash<b data-head-rehash-count="" style={{ color: asking ? "#04121c" : r.questions ? STATE_COLOUR.need : SOFT }}>{r.questions}</b>
+      </button>
+      {asking ? (
+        <span data-head-rehash-confirm="" role="alertdialog" aria-label="Queue a rehash" className="absolute z-50 flex flex-col gap-2 rounded-xl" style={{ top: 28, left: 0, width: 250, padding: "9px 11px", background: "rgba(10,6,20,.97)", border: `1px solid ${tone}`, fontSize: 12, lineHeight: 1.4, color: INK, fontFamily: SANS, boxShadow: "0 8px 24px rgba(0,0,0,.5)" }}>
+          <span data-head-rehash-words="">{rehashWords(r)}</span>
+          <span className="flex gap-1.5">
+            <button type="button" data-head-rehash-queue="" disabled={busy} onClick={() => void queue()} className="rounded-md font-black" style={{ height: 24, padding: "0 12px", color: "#04121c", background: "#fff", opacity: busy ? 0.6 : 1 }}>Queue</button>
+            <button type="button" data-head-rehash-cancel="" onClick={() => setAsking(false)} className="rounded-md font-bold" style={{ height: 24, padding: "0 10px", color: INK, background: "rgba(255,255,255,.14)" }}>Cancel</button>
+          </span>
+        </span>
+      ) : null}
+      {said ? <span data-head-rehash-said="" role="status" className="absolute z-50 rounded-lg" style={{ top: 28, left: 0, width: 250, padding: "6px 9px", fontSize: 11.5, background: "rgba(10,6,20,.97)", border: "1px solid rgba(255,255,255,.3)", color: /^Not/.test(said) ? "#ffc9c9" : "#b8f5c8", fontFamily: SANS }}>{said}</span> : null}
     </span>
   );
 }
 
 /** The view open in the space right of the panel, or nothing. `chats` are this coordinator's, for its folders. */
-export function RightSpace({ feed, chats, base, now, tone, onAnswered }: { feed: LanesFeed | null; chats: LaneChat[]; base: string; now: number; tone: string; onAnswered: () => void }) {
+/** An open picture round, as the head's Pictures view lists it: `at` is its place among the slides the swap view steps through. */
+export interface RoundLine { id: string; title: string; who: string; count: number; at: number }
+
+export function RightSpace({ feed, chats, base, now, tone, onAnswered, rounds = [], onRound }: { feed: LanesFeed | null; chats: LaneChat[]; base: string; now: number; tone: string; onAnswered: () => void; rounds?: RoundLine[]; onRound?: (at: number) => void }) {
   const { open, folder } = useInbox();
   const shown = !!open || !!folder;
   React.useEffect(() => {
@@ -93,6 +140,20 @@ export function RightSpace({ feed, chats, base, now, tone, onAnswered }: { feed:
             className="inline-flex items-center justify-center rounded-md" style={{ width: 30, height: 28, color: INK, background: "rgba(255,255,255,.12)", border: "1px solid rgba(255,255,255,.3)" }}><X style={{ width: 16, height: 16 }} /></button>
         </header>
         {open && open !== "pictures" ? <div className="shrink-0" style={{ padding: "8px 8px 0" }}><InboxTabs feed={feed} tone={tone} /></div> : null}
+        {/* Part 3 (J: on Rounds, "if this one has anything the other doesn't combine them in the other's place"): the old
+            Rounds button opened a round's swap view (Choose, Tweak); each open round is one line here that does that. */}
+        {open === "pictures" && rounds.length && onRound ? (
+          <section data-pictures-rounds={rounds.length} className="flex shrink-0 flex-col gap-1" style={{ padding: "8px 8px 0" }}>
+            <h4 className="m-0 font-bold" style={{ fontSize: 11.5, letterSpacing: ".04em", color: tone, textTransform: "uppercase" }}>Rounds to choose from · {rounds.length}</h4>
+            {rounds.map((r) => (
+              <button key={r.id} type="button" data-pictures-round={r.id} onClick={() => { closeInbox(); onRound(r.at); }} title="Open it: swap the options, Choose or Tweak"
+                className="flex items-center gap-2 rounded-lg text-left" style={{ padding: "6px 9px", fontSize: 12.5, color: INK, background: "rgba(255,255,255,.07)", border: "1px solid rgba(255,255,255,.18)" }}>
+                <b className="min-w-0 flex-1 truncate" style={{ color: "#fff" }}>{r.title}</b>
+                <span style={{ fontSize: 11, color: DIM }}>{r.who ? `${r.who} · ` : ""}{r.count} pictures ▸</span>
+              </button>
+            ))}
+          </section>
+        ) : null}
         {folder ? <FolderView area={folder} chats={chats} feed={feed} now={now} /> : <InboxPage feed={feed} base={base} now={now} onAnswered={onAnswered} />}
       </section>
     </Stage>

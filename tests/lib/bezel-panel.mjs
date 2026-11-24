@@ -32,7 +32,8 @@ const KEPT = { edits: [
   { id: 2, kind: "area", note: "", after: [], box: { x: 80, y: 40, w: 90, h: 60 }, elements: [] },
 ], pics: {}, focus: null, zoom: false, failed: "" };
 
-export async function openPanel(base, shots) {
+export async function openPanel(base, shots, { kept = true } = {}) {
+  const posts = [];
   if (shots) mkdirSync(shots, { recursive: true });
   const browser = await chromium.launch({ args: ["--no-sandbox"] });
   const ctx = await browser.newContext({ viewport: { width: 1500, height: 950 }, deviceScaleFactor: 1 });
@@ -44,7 +45,7 @@ export async function openPanel(base, shots) {
     if (method === "OPTIONS") return r.fulfill({ status: 204, headers: { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type" }, body: "" });
     if (u.pathname === "/health") return json({ helper: true, paired: true });
     if (u.pathname === "/lanes/pc") return json({ ok: true, at: Date.now(), memTotal: 0, owners: [] });
-    if (method === "POST") return json({ ok: true, at: new Date().toISOString() });
+    if (method === "POST") { posts.push({ path: u.pathname, ...JSON.parse(r.request().postData() ?? "{}") }); return json({ ok: true, at: new Date().toISOString() }); }
     if (u.pathname === "/lanes") return json({ feed: FEED, beats: [], now: Date.now() });
     if (/\/open\/real\/\w+\.png$/.test(u.pathname)) return r.fulfill({ status: 200, contentType: "image/png", headers: { "access-control-allow-origin": "*" }, body: PNG });
     if (/\.png$/.test(u.pathname)) return r.fulfill({ status: 404, headers: { "access-control-allow-origin": "*" }, body: "not here" });
@@ -56,7 +57,7 @@ export async function openPanel(base, shots) {
   await ctx.route(/\/open\/(void|real)\/[\w-]+\.png(\?.*)?$/, (r) => (/\/open\/real\//.test(r.request().url())
     ? r.fulfill({ status: 200, contentType: "image/png", headers: { "access-control-allow-origin": "*" }, body: PNG })
     : r.fulfill({ status: 404, headers: { "access-control-allow-origin": "*" }, body: "not here" })));
-  await ctx.addInitScript((kept) => { try { localStorage.setItem("polio.helper.seen", "1"); localStorage.setItem("polio.markup.kept.v1", JSON.stringify(kept)); } catch {} }, KEPT);
+  await ctx.addInitScript((kept) => { try { localStorage.setItem("polio.helper.seen", "1"); localStorage.setItem("polio.markup.kept.v1", JSON.stringify(kept)); } catch {} }, kept ? KEPT : { edits: [], pics: {}, focus: null, zoom: false, failed: "" });
   const page = await ctx.newPage();
   page.setDefaultTimeout(30_000);
   const errors = [];
@@ -68,7 +69,7 @@ export async function openPanel(base, shots) {
   await page.waitForTimeout(1200);
   const shoot = async (name) => { if (shots) await page.screenshot({ path: `${shots}/${name}.png` }); };
   const rectOf = (sel) => page.evaluate((s) => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, b: r.bottom, r: r.right }; }, sel);
-  return { browser, page, errors, shoot, rectOf };
+  return { browser, page, errors, shoot, rectOf, posts };
 }
 
 export function checker() {
@@ -76,4 +77,16 @@ export function checker() {
   const check = (name, ok, detail = "") => { results.push(ok === true); console.log(`${ok === true ? "  ok  " : " FAIL "} ${name}${detail ? ` — ${detail}` : ""}`); };
   const done = () => { const bad = results.filter((x) => !x).length; console.log(`\n${results.length - bad}/${results.length} passed`); process.exit(bad ? 1 : 0); };
   return { check, done };
+}
+
+/** Part 2: open Mark up (the panel stays docked at the left). */
+export async function markUp(page) {
+  await page.locator("[data-markup-button]").first().click();
+  await page.locator("[data-markup-layer]").waitFor();
+  await page.waitForTimeout(500);
+}
+/** Part 2: draw a line across the board from `a` to `b` (screen points). */
+export async function draw(page, a, b) {
+  await page.mouse.move(a[0], a[1]); await page.mouse.down();
+  await page.mouse.move(b[0], b[1], { steps: 12 }); await page.waitForTimeout(60); await page.mouse.up(); await page.waitForTimeout(250);
 }

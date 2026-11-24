@@ -29,12 +29,12 @@ import { HELPER_ORIGIN } from "@/features/agents/context";
 import { shootBoard, type Crop } from "@/features/agents/shot";
 import { wordsElement } from "@/features/studio/WordsInPlace";
 import { BoardChip, CHIP, chipColour, chipKind } from "./Chip";
-import { areaHolding, boxOfEdit, doOrder, pressEdits, reorder, rowWords, summaryOf, toggleAfter, without, type AreaEdit, type Edit, type StrokeEdit } from "./edits";
+import { areaHolding, boxOfEdit, doOrder, nextOf, pressEdits, reorder, rowWords, summaryOf, toggleAfter, without, type AreaEdit, type Edit, type StrokeEdit } from "./edits";
 import { keepSent } from "./pending";
 import { clearKept, loadKept, nextIdOf, overlapOf, refusedRename, sentWords, setEdits as keepEdits, setFocus, setPics, setZoom, sigOf, useKept, withoutRenames, type Pic, type Pics } from "./kept";
 import { boardParents, boxOfEl, copyOf, landingAt, landingFrom, partOf, pickAt, scaleOf, type Over } from "./moves";
 import { boardFrame, boxOf, elementMap, isClosed, LAYER, register, subjectOf, toPage, type Box, type Pt, type Registered, type Shape } from "./register";
-import { closeMarkup, markSent, useMarkup } from "./store";
+import { askNote, closeMarkup, markSent, useMarkup, withIterations } from "./store";
 
 type Tool = "auto" | "arrow" | "area" | "move" | "focus" | "rename";
 type Paint = (g: CanvasRenderingContext2D, map: (p: Pt) => Pt, k: number) => void;
@@ -61,7 +61,7 @@ type Home = { slot: HTMLElement; hole: Box; holes: Box[]; tint: string; folded: 
  * coordinator's message box keeps only the note: the layer is cut away over the dock and over the box's typing row
  * and Send row; the lines, chips and status line round them take marks like the rest of the screen.
  */
-const PRESSED = ["[data-void-type]", "[data-void-keys]"];
+const PRESSED = ["[data-void-type]", "[data-void-keys]", "[data-note-prompt]"];
 const rectOf = (e: Element): Box | null => { const r = e.getBoundingClientRect(); return r.width < 1 || r.height < 1 ? null : { x: Math.floor(r.left), y: Math.floor(r.top), w: Math.ceil(r.width), h: Math.ceil(r.height) }; };
 const onScreen = (r: DOMRect) => r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.left < window.innerWidth && r.top < window.innerHeight;
 /** Nothing but the layer over an element at its middle (or at `at`, the typing box, which stays in view). */
@@ -463,6 +463,7 @@ function Layer() {
 
   React.useEffect(() => freeze(), []);
 
+
   /* 💭 BUBBLE: each edit's pictures, made a moment after it settles (and again when it changes), one at a time. */
   const busyDrawing = !!drag || !!drawing;
   React.useEffect(() => {
@@ -495,6 +496,24 @@ function Layer() {
   /* 🧰 MBAR: the row's home, looked for again a few times a second (the panel opens, is sized, or is covered). Zoomed,
      the panel is scaled with the page, so the row floats in the layer instead. */
   const [home, setHome] = React.useState<Home | null>(null);
+  /* 🪟 BEZEL part 2 (J, 23 Nov): with the coordinator's box on screen, a note is typed there, not on the board. A key
+     typed while marking (not in a field) starts the newest mark's note: the panel opens its box and the key lands in
+     that mark's line. */
+  const docked = !!home;
+  React.useEffect(() => {
+    if (!docked) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.key.length !== 1 || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.closest("input, textarea, select, [contenteditable='true']"))) return;
+      const all = useKept.getState().edits;
+      if (!all.length) return;
+      e.preventDefault(); e.stopPropagation();
+      askNote(Math.max(...all.map((x) => x.id)), e.key);
+    };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, [docked]);
   const zoomed = z.k !== 1;
   const look = React.useCallback(() => { const next = zoomed ? null : findHome(); setHome((was) => (sameHome(was, next) ? was : next)); }, [zoomed]);
   React.useLayoutEffect(() => {
@@ -703,7 +722,7 @@ function Layer() {
   };
 
   /* 🧰 MBAR: above the message box, the words typed in the box are the note; floating, the row has its own. */
-  const wordsNow = () => (home?.typing ? useMarkup.getState().words : note).trim();
+  const wordsNow = () => withIterations((home?.typing ? useMarkup.getState().words : note).trim());
   const send = async () => {
     if (!edits.length || busy) return;
     setBusy(true); setSaid("Saving…");
@@ -779,6 +798,12 @@ function Layer() {
         ))}
         {/* Where a moved part came from: a faint outline. */}
         {edits.map((e) => e.kind === "move" || e.kind === "swap" ? <rect key={`f${e.id}`} data-markup-from={nOf(e.id)} x={e.from.x} y={e.from.y} width={e.from.w} height={e.from.h} fill="rgba(58,160,255,.06)" stroke={BLUE} strokeOpacity={0.5} strokeDasharray="5 4" /> : null)}
+        {/* 🪟 BEZEL part 2: a note that points at the next mark: a thin dotted link between the two badges. */}
+        {edits.map((e, i) => {
+          const to = nextOf(e, edits), j = to === undefined ? -1 : edits.findIndex((x) => x.id === to);
+          if (j < 0 || !places[i] || !places[j]) return null;
+          return <line key={`l${e.id}`} data-markup-link={`${i + 1}→${j + 1}`} x1={places[i]!.left + 14} y1={places[i]!.top + 12} x2={places[j]!.left + 14} y2={places[j]!.top + 12} stroke={INK} strokeOpacity={0.8} strokeWidth={1.5} strokeDasharray="2 4" strokeLinecap="round" pointerEvents="none" />;
+        })}
         {live ? <path d={pathOf(live)} fill="none" stroke={INK} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" markerEnd={tool === "arrow" ? "url(#markup-head)" : undefined} /> : null}
       </svg>
       {/* Areas: a box J can slide by its middle and size by its corners, with the ▭ Area tool. */}
@@ -857,14 +882,14 @@ function Layer() {
                   <span data-markup-grip={n} title="Drag to change the order" style={{ cursor: "grab", color: "#a9b6c8", userSelect: "none", padding: "0 2px" }} onPointerDown={(ev) => gripRow(ev, edits.indexOf(e))}>⠿</span>
                   <b style={{ color: chipColour(chipKind(e)), width: 18, textAlign: "right" }}>{n}</b>
                   <span data-markup-row-words="" style={{ flex: "0 1 auto", minWidth: 40, maxWidth: 300, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{rowWords(e)}</span>
-                  {editing === e.id ? (
+                  {editing === e.id && !home ? (
                     <input data-markup-edit-note={n} autoFocus value={e.note} placeholder="A note (Enter)"
                       onChange={(ev) => { const v = ev.target.value; patch(e.id, (x) => ({ ...x, note: v })); }}
                       onKeyDown={(ev) => { ev.stopPropagation(); if (ev.key === "Enter" || ev.key === "Escape") { ev.preventDefault(); setEditing(null); } }}
                       onBlur={() => setEditing(null)}
                       style={{ width: home ? 150 : 200, background: "#000", color: "#fff", border: "1px solid rgba(255,255,255,.35)", borderRadius: 4, padding: "1px 5px", fontSize: 11.5 }} />
                   ) : (
-                    <button type="button" data-markup-row-note={n} style={{ color: e.note ? "#fff" : "#a9b6c8", maxWidth: home ? 130 : 200, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} onClick={() => setEditing(e.id)}>{e.note ? `“${e.note}”` : "+ note"}</button>
+                    <button type="button" data-markup-row-note={n} style={{ color: e.note ? "#fff" : "#a9b6c8", maxWidth: home ? 130 : 200, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} onClick={() => (home ? askNote(e.id) : setEditing(e.id))}>{e.note ? `“${e.note}”` : "+ note"}</button>
                   )}
                   <span className="ml-auto flex items-center gap-1">
                     {chips.map((x) => {

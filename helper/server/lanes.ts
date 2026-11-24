@@ -317,7 +317,7 @@ export function archiveLanes(file: string, body: unknown, now = new Date()): Arc
  * check ticked; and, from the manager's terminal (BAM, J 2026-11-11: "a terminal … is how you chat"), words: said
  * to the coordinator, a note on a question or a chat, or the brief of a new chat.
  */
-export const PRESS_KINDS = ["model", "choose", "check", "say", "note", "new-chat", "delete", "end", "continue", "new-coordinator", "merge", "name", "colour", ...MARKUP_KINDS, MODEL_KIND] as const;
+export const PRESS_KINDS = ["model", "choose", "check", "say", "note", "new-chat", "delete", "end", "continue", "new-coordinator", "merge", "name", "colour", "rehash", ...MARKUP_KINDS, MODEL_KIND] as const;
 /**
  * BAM (J, 2026-11-11: "I should be able to delete questions and end the orbs from the builder"): `delete` a question or
  * a picture round (the coordinator closes it in lanes.json with a backup), `end` a chat (the coordinator stops or
@@ -369,6 +369,14 @@ export function pressLanes(file: string, body: unknown, now = new Date()): Press
   if (kind === "merge") {
     const code = word(b.text, 60);
     if (code) row.text = code;
+  }
+  /* 🗂️ HEADER step 5: the head's Rehash pill queues a job over the questions open longer than a day, with what it counted
+     and its cost estimate, for the coordinator to run on J's next message. */
+  if (kind === "rehash") {
+    const n = (v: unknown, max: number) => (typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= max ? v : null);
+    const questions = n(b.questions, 10_000), chats = n(b.chats, 10_000), estTokens = n(b.estTokens, 1e9);
+    if (questions === null || chats === null || estTokens === null) return { ok: false, status: 400, error: "a rehash press counts its questions, its chats and its estimate in tokens, each a whole number" };
+    row.questions = questions; row.chats = chats; row.estTokens = estTokens;
   }
   if (kind === "new-coordinator") {
     if (!COORD_MODES.includes(b.mode as string)) return { ok: false, status: 400, error: "a new coordinator is fresh or carry" };
