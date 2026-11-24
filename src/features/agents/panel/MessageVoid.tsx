@@ -25,12 +25,10 @@ import { toPage } from "@/features/markup/register";
 import { clearKept, loadKept, pressOf, refusedRename, removeKept, sentWords, useKept, withoutRenames } from "@/features/markup/kept";
 import { openMarkup, setMarkupWords, useMarkup } from "@/features/markup/store";
 import { OrbColumn, SizeReadLine } from "./orb/Orb";
-import { MarkQueue } from "./MarkQueue";
 import { sizeRead, ventures } from "./orb/size";
 import { ParkTray } from "../park/ParkTray";
 import { loadPark, park, picSrc, pressFor, readPicture, unpark, type Parked } from "../park/park";
 import type { Pic } from "@/features/markup/kept";
-import { ClipStrip } from "../clip/ClipStrip";
 import { tickedOf, untickClip, useClip } from "../clip/clip";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
@@ -326,11 +324,10 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
       {question ? <p data-void-question={question.id} style={{ position: "relative", zIndex: 1, margin: 0, padding: "4px 14px", fontSize: 11, color: "#ffd0d0" }}>Open question · {question.question}</p> : null}
       <form data-void-input="" data-void-ventures={ventureList.length} onSubmit={(e) => { e.preventDefault(); void send(question ? "answer" : "say"); }}
         style={{ position: "relative", zIndex: 1, flex: "0 0 auto", display: "flex", flexDirection: "column", gap: 6, padding: "8px 10px 9px", background: "linear-gradient(to bottom, rgba(0,0,0,0), rgba(0,0,0,.85) 26px)" }}>
-        {/* 📎 CLIP: what J picked on the board, laid over the lines above the box; it never pushes the box. */}
-        <ClipStrip colour={colour} style={{ position: "absolute", left: 10, right: 10, bottom: "100%", zIndex: 3 }} />
         <ParkTray chatOf={chatOf} busy={busy} onEdit={editParked} onSend={sendParked} />
         {/* 🪐 SKY (edit 13): three equal big boxes: Mark up's kept edits, then question pictures and rounds. */}
-        <Boxes items={boxItems(kept, keptPics, pictures)} colour={colour} failed={!!keptFailed} onRemove={removeKept} onOpenEdit={openMarkup} onOpenPicture={onPicture} />
+        {/* J, 22 Nov ("trying to type in the prompt box here expands the existing changes instead of clearing the box for me"): his kept edits are chips on the panel's bottom line (coordpanel/LineQueue), so the box he types in opens empty; the boxes here are question pictures and rounds only. */}
+        <Boxes items={boxItems([], {}, pictures)} colour={colour} failed={!!keptFailed} onRemove={removeKept} onOpenEdit={openMarkup} onOpenPicture={onPicture} />
         {kept.length ? <span data-void-chips-words="" style={{ fontSize: 10.5, color: keptFailed ? "#ffc9c9" : DIM }}>{keptFailed ? "not sent yet: kept" : `${kept.length === 1 ? "edit goes" : "edits go"} with your words`}</span> : null}
         {/* ✍️ WORDS (J, 18 Nov 2026, 7:47 pm): Mark up's tools moved to the Add bar; this box keeps the note. */}
         <span data-void-type="" style={{ display: "flex", alignItems: "flex-start", gap: 6 }}>
@@ -388,8 +385,6 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
           </label>
         </span>
         <span data-void-says="" role="status" style={{ fontSize: 10.5, color: says && !says.startsWith("Saved") && !says.startsWith("Answered") ? "#ffc9c9" : DIM }}>
-          {/* 🧹 PANEL3 (J's 23:53 mark 2, line 3): Mark up's waiting edits as small symbols on this line. */}
-          <MarkQueue size={11} />
           {says || "Ctrl+Enter sends · Enter: a new line, a new chat · Shift+Enter keeps writing on this one · paste or drop a picture"}
         </span>
       </form>

@@ -1,0 +1,245 @@
+# A finished branch merges on its own.
+#
+# A lane says "done" with git alone: the last commit it pushes to its
+# `claude/*` branch carries the line `Merge: ready P2` (P1, P2 or P3). This
+# opens the pull request if there is none, merges base into the branch
+# (settling src/data/whats-new.json), has the type check and the production
+# build done, and merges with a plain merge commit when both are green. A P1,
+# or a branch touching helper/, .claude/, .github/, keys, the Account, saving,
+# or the capture or export engine, is opened and labelled `waits-for-J` and is
+# never merged here. Rules and how to turn it off: handovers/MERGE-AUTO.md in
+# J's Pleo folder; the logic and its test: auto-merge.mjs beside this file and
+# tests/auto-merge.mjs.
+#
+# Who builds, and why there are two jobs (the repo is private, so GitHub's
+# machine time is counted, every job rounded up to a whole minute):
+# - `merge-when-ready` (a marked push): gates, brings base in, opens the PR,
+#   pushes the checked commit to `ready/<name>` for Vercel to build, and ENDS.
+#   It never waits for a build: waiting is billed.
+# - `merge-when-built` (Vercel's answer, a `deployment_status` event): reads
+#   the answer and merges. No checkout of the code, no install, no build.
+# - When Vercel does not pick the commit up within a few seconds (vercel.json
+#   does not allow `ready/*`, Vercel refuses the commit, the variable
+#   AUTOMERGE_BUILD is `github`), the first job runs the type check and the
+#   build itself, as it always did.
+#
+# What keeps it safe:
+# - `push` and `deployment_status` only. A fork's pull request starts neither,
+#   and a push or a deployment in a fork runs in the fork, with the fork's
+#   own token. Making a deployment here needs write access to this repository.
+# - Unmarked pushes, and deployment events that are not a finished build
+#   outside Production, skip their job before any machine starts.
+# - `deployment_status` runs the workflow file that is on the default branch,
+#   which is base. Both jobs take the decision from BASE's copy of
+#   auto-merge.mjs and of the gate (checked out to trusted/), never from the
+#   pushed branch's. Until this workflow is on base there is no such copy,
+#   and the job stops having done nothing.
+# - Vercel's answer is not taken from the event: it is read from GitHub's own
+#   record, for the exact commit, and must be written by Vercel's app. And it
+#   merges nothing unless the first job, started by the owner's push, left
+#   its own note on the PR naming that exact commit.
+# - The token is the run's own GITHUB_TOKEN with three write scopes and one
+#   read scope, and the type check and build run without it.
+# - Off switch: repository variable AUTOMERGE = off, or Disable workflow in
+#   the Actions tab.
+name: auto merge
+
+on:
+  push:
+    branches:
+      - "claude/**"
+      - "!claude/template-ui-website-builder-11bfgl"
+  deployment_status:
+
+permissions:
+  contents: write        # push "merge base into the branch" and `ready/*`; merge the PR
+  pull-requests: write   # open, label, comment on and merge the PR
+  actions: write         # ask `deploy check` to run, only when AUTOMERGE_DEPLOY_CHECK is `ask`
+  deployments: read      # read Vercel's answer for the exact commit
+
+jobs:
+  merge-when-ready:
+    if: >-
+      github.event_name == 'push'
+      && github.repository == 'sparkygogo77-spec/polio'
+      && github.event.repository.fork == false
+      && github.event.deleted == false
+      && vars.AUTOMERGE != 'off'
+      && contains(github.event.head_commit.message, 'Merge: ready P')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      BASE: claude/template-ui-website-builder-11bfgl
+    steps:
+      - name: Base's own copy of the rules
+        uses: actions/checkout@v4
+        with:
+          ref: claude/template-ui-website-builder-11bfgl
+          path: trusted
+          persist-credentials: false
+          sparse-checkout: |
+            .github/workflows
+            helper/merge
+
+      - name: Is the auto merge on base yet?
+        id: armed
+        run: |
+          if [ -f trusted/.github/workflows/auto-merge.mjs ] && [ -f trusted/.github/workflows/auto-merge.yml ]; then
+            echo "yes=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Auto merge is not on the base branch yet: nothing done."
+          fi
+
+      - name: The pushed branch
+        if: steps.armed.outputs.yes == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: work
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        if: steps.armed.outputs.yes == 'true'
+        with:
+          node-version: 22
+
+      - name: Gate, bring base in, open the pull request, hand the commit to Vercel
+        id: prepare
+        if: steps.armed.outputs.yes == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          VERCEL_DEPLOY_HOOK: ${{ secrets.VERCEL_DEPLOY_HOOK }}   # optional; see handovers/MERGE-AUTO.md
+          AM_REPO: ${{ github.repository }}
+          AM_FORK: ${{ github.event.repository.fork }}
+          AM_BRANCH: ${{ github.ref_name }}
+          AM_ACTOR: ${{ github.actor }}
+          AM_OWNER: ${{ github.repository_owner }}
+          AM_ALLOWED: ${{ vars.AUTOMERGE_ACTORS }}
+          AM_BUILD: ${{ vars.AUTOMERGE_BUILD }}
+          AM_DEPLOY_CHECK: ${{ vars.AUTOMERGE_DEPLOY_CHECK }}
+        run: |
+          git -C work config user.name "polio auto merge"
+          git -C work config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C work fetch --quiet origin "$BASE"
+          node --experimental-strip-types trusted/.github/workflows/auto-merge.mjs prepare work
+
+      # From here on: only when Vercel did not take the build.
+      - name: Packages downloaded before, if any
+        if: steps.prepare.outputs.build == 'github'
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('work/package-lock.json') }}
+          restore-keys: npm-${{ runner.os }}-
+
+      - name: Install
+        if: steps.prepare.outputs.build == 'github'
+        working-directory: work
+        run: npm ci --prefer-offline --no-audit --no-fund
+
+      - name: Type check, build, merge when green
+        if: steps.prepare.outputs.build == 'github'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          VERCEL_DEPLOY_HOOK: ${{ secrets.VERCEL_DEPLOY_HOOK }}
+          AM_DEPLOY_CHECK: ${{ vars.AUTOMERGE_DEPLOY_CHECK }}
+        run: node --experimental-strip-types trusted/.github/workflows/auto-merge.mjs finish work
+
+  merge-when-built:
+    if: >-
+      github.event_name == 'deployment_status'
+      && github.repository == 'sparkygogo77-spec/polio'
+      && github.event.repository.fork == false
+      && vars.AUTOMERGE != 'off'
+      && contains(fromJSON('["success","failure","error"]'), github.event.deployment_status.state)
+      && !startsWith(github.event.deployment.environment, 'Production')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      BASE: claude/template-ui-website-builder-11bfgl
+    steps:
+      - name: Base's own copy of the rules
+        uses: actions/checkout@v4
+        with:
+          ref: claude/template-ui-website-builder-11bfgl
+          path: trusted
+          persist-credentials: false
+          sparse-checkout: |
+            .github/workflows
+            helper/merge
+
+      - name: Is the auto merge on base yet?
+        id: armed
+        run: |
+          if [ -f trusted/.github/workflows/auto-merge.mjs ] && [ -f trusted/.github/workflows/auto-merge.yml ]; then
+            echo "yes=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Auto merge is not on the base branch yet: nothing done."
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.armed.outputs.yes == 'true'
+        with:
+          node-version: 22
+
+      - name: Read Vercel's answer for this commit; merge when green
+        id: result
+        if: steps.armed.outputs.yes == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          VERCEL_DEPLOY_HOOK: ${{ secrets.VERCEL_DEPLOY_HOOK }}
+          AM_SHA: ${{ github.event.deployment.sha }}
+          AM_DEPLOY_CHECK: ${{ vars.AUTOMERGE_DEPLOY_CHECK }}
+        run: node --experimental-strip-types trusted/.github/workflows/auto-merge.mjs result
+
+      # From here on: only when base moved while Vercel built. The round is
+      # done again from the lane's own marked commit, which the first job
+      # gated (its note on the PR says so; `result` checked that note).
+      - name: The branch again
+        if: steps.result.outputs.again == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.result.outputs.marked }}
+          path: work
+          fetch-depth: 0
+
+      - name: Bring the new base in, hand the new commit to Vercel
+        id: prepare
+        if: steps.result.outputs.again == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          VERCEL_DEPLOY_HOOK: ${{ secrets.VERCEL_DEPLOY_HOOK }}
+          AM_REPO: ${{ github.repository }}
+          AM_FORK: ${{ github.event.repository.fork }}
+          AM_BRANCH: ${{ steps.result.outputs.branch }}
+          AM_ROUND: ${{ steps.result.outputs.round }}
+          AM_ACTOR: ${{ github.repository_owner }}
+          AM_OWNER: ${{ github.repository_owner }}
+          AM_BUILD: ${{ vars.AUTOMERGE_BUILD }}
+          AM_DEPLOY_CHECK: ${{ vars.AUTOMERGE_DEPLOY_CHECK }}
+        run: |
+          git -C work config user.name "polio auto merge"
+          git -C work config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C work fetch --quiet origin "$BASE"
+          node --experimental-strip-types trusted/.github/workflows/auto-merge.mjs prepare work
+
+      - name: Packages downloaded before, if any
+        if: steps.prepare.outputs.build == 'github'
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('work/package-lock.json') }}
+          restore-keys: npm-${{ runner.os }}-
+
+      - name: Install
+        if: steps.prepare.outputs.build == 'github'
+        working-directory: work
+        run: npm ci --prefer-offline --no-audit --no-fund
+
+      - name: Type check, build, merge when green
+        if: steps.prepare.outputs.build == 'github'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          VERCEL_DEPLOY_HOOK: ${{ secrets.VERCEL_DEPLOY_HOOK }}
+          AM_DEPLOY_CHECK: ${{ vars.AUTOMERGE_DEPLOY_CHECK }}
+        run: node --experimental-strip-types trusted/.github/workflows/auto-merge.mjs finish work
