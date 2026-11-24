@@ -36,7 +36,8 @@ import { closeAction, closeAsk, openDock, pressCoordinator, reachHelper, useAgen
 import { AgentsManager } from "./AgentsManager";
 import { listen } from "./bridge";
 import { dockShown, readHelper, readLanes, startLive, useLive, usePrivate } from "./feed";
-import { HELPER_COLOUR, isArchived } from "./lanes";
+import { HELPER_COLOUR, STATE_COLOUR, isArchived } from "./lanes";
+import { RING_COLOURS, RING_COLOUR_WORD, flipColour, useRingView } from "./ringView";
 import { ChatRoom } from "./limits/ChatRoom";
 import { columnsOf, coordLabel, paneCount, type Column } from "./manager";
 import { veilFeed } from "./lanes";
@@ -395,6 +396,7 @@ export function AgentsLeftPanel() {
   const [orbit, flipOrbit] = useOrbit(panel);
   const onRing = useLive((s) => (s.lanes.feed ? s.lanes.feed.coordinators.filter((c) => !c.retired).reduce((n, c) => n + c.chats.filter((x) => !isArchived(x)).length, 0) : 0));
   const hasFeed = useLive((s) => !!s.lanes.feed);
+  const colours = useRingView((s) => s.colours);
   return (
     <aside ref={panel} data-agents-left="" data-agents-orbit={orbit ? "open" : "shut"} data-agents-stale={stale ? "1" : "0"} data-coord={col?.id ?? ""} data-colour={col?.colours.outer ?? ""} aria-label={`Agents · ${col ? coordLabel(col) : "coordinator"}`}
       className="relative flex min-h-0 shrink-0 flex-col" style={{ width, background: "transparent" }}>
@@ -421,6 +423,15 @@ export function AgentsLeftPanel() {
             <span className="truncate">Orbit · <span data-agents-orbit-count={onRing}>{onRing} {onRing === 1 ? "chat" : "chats"}</span></span>
           </button>
         ) : <span />}
+        {/* 💍 RINGS (J, 23 Nov): show this panel's chats by the colour their ring has: blue working, red needs you, green done. Off: no pane, and the ring dims. */}
+        {hasFeed ? (
+          <span data-rings-filter="" role="group" aria-label="Show chats by colour" className="inline-flex shrink-0 items-center gap-1.5">
+            {RING_COLOURS.map((k) => (
+              <button key={k} type="button" data-rings-colour={k} aria-pressed={colours[k]} aria-label={RING_COLOUR_WORD[k]} title={`${RING_COLOUR_WORD[k]}. ${colours[k] ? "Press to hide these chats." : "Hidden: press to show them."}`} onClick={() => { play("select"); flipColour(k); }}
+                className="inline-block size-3.5 rounded-full" style={{ background: colours[k] ? STATE_COLOUR[k] : "transparent", border: `2px solid ${STATE_COLOUR[k]}`, opacity: colours[k] ? 1 : 0.65 }} />
+            ))}
+          </span>
+        ) : null}
         <ChatRoom />
       </div>
       <div className="relative flex min-h-0 flex-1 flex-col">

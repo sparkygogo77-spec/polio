@@ -28,7 +28,8 @@ import { openQuestion, setDockTab, useAgents } from "./store";
 import { Decisions } from "./Decisions";
 import { boardShown, readLanes, useLive, usePrivate } from "./feed";
 import { badgeOf, scrub } from "./privacy";
-import { BOARD_TUNE, type BoardLook } from "./boardTune";
+import { BOARD_TUNE, IDLE_FPS, type BoardLook } from "./boardTune";
+import { clearRing, colourOn, pressRing, useRingView } from "./ringView";
 import { placeLabels, stripUrl, sunFrameAt, SUN_LOOP, type Box, type LabelAsk } from "./orbArt";
 import { createPortal } from "react-dom";
 import { TuneDrawer, setTune, useTune } from "@/core/ui/tune/TuneDrawer";
@@ -38,7 +39,7 @@ import {
   ringLine, ringPoint, ringSegments, ringState, ringTarget, searchArchive, startTilt, stepBody, thinkingShare, tumbleAt, tumbleSpeed, veilFeed, whenOf,
   MAX_PLANETS, orbitOf, planetAngle, productNow, sunsAt, workOf, workingChats, wrapTurn, type WorkPiece,
   type Body, type Decision, type LaneChat, type LaneCoordinator, type LanesFeed, type Rgb, type Seen,
-  onlyCoordinator,
+  onlyCoordinator, boardBusy, ignoredRadius, ignoredShare, quietHours,
 } from "./lanes";
 import { areaColour, hitRadius, keepInside } from "./manager";
 import { InstallHelper } from "./connect/InstallHelper";
@@ -970,7 +971,24 @@ const placePath = (d: string, s: number, dx: number) => d.replace(/(-?\d+(?:\.\d
  * waiting on J pulse. A drag on the empty board turns the whole system on both axes all the way round, no stop, and
  * Tune keeps the turn. A press on a ring or a planet is a press on that chat's orb (its pane).
  */
+/**
+ * 💍 RINGS (J, 23 Nov: "its seems to be using a significant amount of Cpu is that the ring?"): it was. The orrery drew
+ * itself again on every frame of the screen, and again whenever the columns beside it did. Now the columns' redraws
+ * pass it by unless what it shows changed (their newest callbacks ride in `latest`), and its own clock rests
+ * whenever no chat is at work.
+ */
+const sameBeside = (a: { beside: BesideColumns }, b: { beside: BesideColumns }) => {
+  const x = a.beside, y = b.beside;
+  return x.feed === y.feed && x.colours === y.colours && x.names === y.names && x.counts === y.counts && x.lit === y.lit && x.slots === y.slots && x.archived === y.archived
+    && !x.onNucleus === !y.onNucleus && x.merge?.look === y.merge?.look && x.merge?.words === y.merge?.words && x.merge?.title === y.merge?.title;
+};
 function Orrery({ beside }: { beside: BesideColumns }) {
+  const latest = React.useRef(beside);
+  latest.current = beside;
+  return <OrreryBoard beside={beside} latest={latest} />;
+}
+const OrreryBoard = React.memo(function OrreryBoard({ beside, latest: besideRef }: { beside: BesideColumns; latest: React.RefObject<BesideColumns> }) {
+  const view = useRingView();
   const priv = usePrivate((s) => s.on);
   /* 🔎 AGENTCHECK (J, 22 Nov): beside an open coordinator panel only that coordinator's sun and rings are drawn; the
      button by Tune shows every coordinator's again. The whole-screen manager stands every coordinator side by side, so all. */
@@ -997,8 +1015,6 @@ function Orrery({ beside }: { beside: BesideColumns }) {
     return () => { live = false; };
   }, []);
   const [hover, setHoverOnly] = React.useState<string | null>(null);
-  const besideRef = React.useRef(beside);
-  besideRef.current = beside;
   /* What the pointer is on (a chat, or "chat|piece" for a planet) is told to the columns as the chat. */
   const setHover = React.useCallback((v: string | null) => {
     setHoverOnly((h) => { if (v !== h) queueMicrotask(() => besideRef.current.onPoint(v ? v.split("|")[0]! : null)); return v; });
@@ -1017,7 +1033,7 @@ function Orrery({ beside }: { beside: BesideColumns }) {
     return () => ro.disconnect();
   }, []);
   const [, draw] = React.useReducer((n: number) => n + 1, 0);
-  const clock = React.useRef({ t: 0, last: 0, still: false });
+  const clock = React.useRef({ t: 0, last: 0, still: false, busy: true, over: false });
   React.useEffect(() => boardShown(), []);
   React.useEffect(() => {
     const c = clock.current;
@@ -1025,14 +1041,19 @@ function Orrery({ beside }: { beside: BesideColumns }) {
     let raf = 0;
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
-      const dt = c.last ? Math.min(0.1, (now - c.last) / 1000) : 0;
-      c.last = now;
-      if (!c.still) { c.t += dt; draw(); } else if (turn.current) draw();
+      if (c.still) { c.last = now; if (turn.current) draw(); return; }
+      /* 💍 RINGS: at rest (no chat at work) or out of sight, nothing is drawn and the clock stands; a drag draws for itself. */
+      if (!c.busy || document.hidden) { c.last = now; return; }
+      /* The pointer elsewhere: a slow drift, IDLE_FPS frames a second, at the same speed (time is what passed, not a frame). */
+      if (!c.over && !turn.current && now - c.last < 1000 / IDLE_FPS - 2) return;
+      const dt = c.last ? Math.min(0.25, (now - c.last) / 1000) : 0;
+      c.last = now; c.t += dt; draw();
     };
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
   }, []);
-  meter.draws++; meter.moving = !clock.current.still;
+  clock.current.busy = boardBusy(feed?.coordinators ?? []);
+  meter.draws++; meter.moving = !clock.current.still && clock.current.busy;
   camera.pitch = turn.current?.pitch ?? look.tilt; camera.yaw = turn.current?.yaw ?? look.axis;
   const t = clock.current.t * look.orbit;
   const pointer = hover ?? beside.lit;
@@ -1040,9 +1061,30 @@ function Orrery({ beside }: { beside: BesideColumns }) {
   const enter = (id: string) => () => setHover(id);
   /* Reads the pointer from a ref, so a ring's cached elements never hold a stale one. */
   const leave = (id: string) => () => { if (hoverNow.current === id) setHover(null); };
-  const press = (id: string) => beside.onPress(id);
 
   const suns = (feed?.coordinators ?? []).filter((c) => !c.retired);
+  /* 💍 RINGS: the one ring J pressed, while it is still a chat on this board; every other ring and sun is left out. */
+  const onlyId = view.only && suns.some((c) => workingChats(c).some((x) => x.id === view.only)) ? view.only : null;
+  const onlyChat = onlyId ? suns.flatMap((c) => c.chats).find((x) => x.id === onlyId) ?? null : null;
+  const stale = !!view.only && !!feed && !onlyId;
+  React.useEffect(() => { if (stale) clearRing(); }, [stale]);
+  React.useEffect(() => {
+    if (!view.only) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") clearRing(); };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [view.only]);
+  /** A press on a ring: only that ring, its coordinator's panel the one standing, its pane the only one in it; again, all back. */
+  const press = (id: string) => {
+    const owner = (besideRef.current.feed?.coordinators ?? []).find((c) => !c.retired && c.chats.some((x) => x.id === id));
+    if (owner && workingChats(owner).some((x) => x.id === id)) {
+      const was = useRingView.getState().only;
+      pressRing(id);
+      if (was !== id && !useAgents.getState().manager && useAgents.getState().left && useAgents.getState().left !== owner.id) useAgents.setState({ left: owner.id });
+    }
+    besideRef.current.onPress(id);
+  };
+  const nowMs = Date.now();
   const places = sunsAt(suns.length);
   /* The board fits its box (the 420 × 190 strip over the panel): the outermost ring fills the width, or its flat view the height; type stays a set size on screen. */
   const outer = suns.reduce((m, c, si) => Math.max(m, Math.abs(places[si]!.x) + places[si]!.scale * orbitOf(Math.max(0, workingChats(c).length - 1), Math.max(1, workingChats(c).length), look.ring).r), 120);
@@ -1058,6 +1100,7 @@ function Orrery({ beside }: { beside: BesideColumns }) {
   let hovered: { chat: LaneChat; piece?: WorkPiece } | null = null;
 
   suns.forEach((c, si) => {
+    if (onlyId && !c.chats.some((x) => x.id === onlyId)) return;
     const place = places[si]!, s = place.scale;
     const at = (p: Seen): Seen => ({ x: p.x * s + place.x, y: p.y * s, z: p.z * s });
     const seat = beside.colours[c.id]?.[0] ?? "#ffc861";
@@ -1068,13 +1111,13 @@ function Orrery({ beside }: { beside: BesideColumns }) {
     /* ☀️ SUNMERGE: while a merge waits, is sent or has just gone live, a press on the sun is the merge press. */
     const mergeOn = si === 0 && beside.merge && beside.merge.look !== "plain" ? beside.merge : null;
     if (mergeOn) {
-      const go = mergeOn.onPress;
+      const go = () => besideRef.current.merge?.onPress();
       hits.push(<circle key={`merge:${c.id}`} data-lanes-hit="merge" data-orrery-merge-hit={mergeOn.look} cx={fmt(sunAt.x)} cy={fmt(sunAt.y)} r={(ORRERY_SUN_R * 1.3 * s).toFixed(1)} fill="transparent" style={{ cursor: "pointer" }}
         role="button" tabIndex={0} aria-label={`${mergeOn.words}. ${mergeOn.title}`}
         onMouseEnter={enter(c.id)} onMouseLeave={leave(c.id)}
         data-orrery-press="merge" onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } }}><title>{mergeOn.title}</title></circle>);
     } else if (si === 0 && beside.onNucleus) {
-      const open = beside.onNucleus;
+      const open = () => besideRef.current.onNucleus?.();
       hits.push(<circle key={`nucleus:${c.id}`} data-lanes-hit="nucleus" data-lanes-nucleus={beside.archived ?? 0} cx={fmt(sunAt.x)} cy={fmt(sunAt.y)} r={(ORRERY_SUN_R * 1.3 * s).toFixed(1)} fill="transparent" style={{ cursor: "pointer" }}
         role="button" tabIndex={0} aria-label={`${name}: ${beside.archived ?? 0} archived chats behind it. Press to show them.`}
         onMouseEnter={enter(c.id)} onMouseLeave={leave(c.id)}
@@ -1134,24 +1177,28 @@ function Orrery({ beside }: { beside: BesideColumns }) {
     }
 
     chats.forEach((x, k) => {
-      const o = orbitOf(k, chats.length, look.ring);
+      if (onlyId && x.id !== onlyId) return;
+      /* 💍 RINGS: left alone past Tune's "Quiet after", a ring comes in towards its sun and dims; a colour J turned off dims further. */
+      const quiet = ignoredShare(quietHours(x, feed ? questionsOf(feed, x.id) : [], nowMs), look.quiet ?? 6);
+      const o0 = orbitOf(k, chats.length, look.ring), o = { ...o0, r: ignoredRadius(o0.r, quiet, look.ring, ORRERY_SUN_R * 1.8) };
+      const shown = colourOn(x.state, view.colours), fade = shown ? 1 - 0.45 * quiet : 0.16;
       const on = pointer === x.id || pointer?.startsWith(`${x.id}|`) === true;
       const col = STATE_COLOUR[x.state];
       const rgb = STATE_RGB[x.state];
       const all = feed ? workOf(feed, x) : [], pieces = all.slice(0, MAX_PLANETS);
-      scene.push({ key: `ring-meta:${x.id}`, z: -1e6, el: <g key={`ring-meta:${x.id}`} data-orrery-ring={x.id} data-of={c.id} data-state={x.state} data-colour={col} data-planets={pieces.length} data-work={all.length} data-r={o.r.toFixed(1)} /> });
+      scene.push({ key: `ring-meta:${x.id}`, z: -1e6, el: <g key={`ring-meta:${x.id}`} data-orrery-ring={x.id} data-of={c.id} data-state={x.state} data-colour={col} data-planets={pieces.length} data-work={all.length} data-r={o.r.toFixed(1)} data-r0={o0.r.toFixed(1)} data-quiet={quiet.toFixed(2)} data-fade={fade.toFixed(2)} data-shown={shown ? "1" : "0"} /> });
       /* 🔭 RINGS (frame time): a ring only changes when the board turns, the sizes change or the pointer comes to it,
          so its glow and 96 segments are built once for that and reused as the same elements (React skips them). */
-      const ringKey = `${o.r.toFixed(2)}|${o.tilt}|${o.axis}|${s}|${place.x}|${camera.pitch}|${camera.yaw}|${fitU.toFixed(5)}|${on}|${x.state}`;
+      const ringKey = `${o.r.toFixed(2)}|${o.tilt}|${o.axis}|${s}|${place.x}|${camera.pitch}|${camera.yaw}|${fitU.toFixed(5)}|${on}|${x.state}|${fade.toFixed(2)}`;
       let built = ringCache.current.get(x.id);
       if (!built || built.key !== ringKey) {
         built = {
           key: ringKey,
-          glow: <path key={`glow:${x.id}`} d={placePath(ringLine(o.r, o.tilt, o.axis), s, place.x)} fill="none" stroke={col} strokeOpacity={on ? 0.22 : 0.1} strokeWidth={px(on ? 9 : 6)} style={{ pointerEvents: "none" }} />,
+          glow: <path key={`glow:${x.id}`} d={placePath(ringLine(o.r, o.tilt, o.axis), s, place.x)} fill="none" stroke={col} strokeOpacity={(on ? 0.22 : 0.1) * fade} strokeWidth={px(on ? 9 : 6)} style={{ pointerEvents: "none" }} />,
           segs: ringSegments(o.r, o.tilt, o.axis).map((sg, j) => {
             const d = placePath(sg.d, s, place.x);
             return { key: `${x.id}:${j}`, z: sg.z * s, el: (
-              <g key={`${x.id}:${j}`} data-ring-seg={x.id} data-orrery-press={x.id} style={{ cursor: "pointer" }} onMouseEnter={enter(x.id)} onMouseLeave={leave(x.id)}>
+              <g key={`${x.id}:${j}`} data-ring-seg={x.id} data-orrery-press={x.id} opacity={fade < 1 ? fade.toFixed(2) : undefined} style={{ cursor: "pointer" }} onMouseEnter={enter(x.id)} onMouseLeave={leave(x.id)}>
                 <path d={d} fill="none" stroke={shade(rgb, sg.z, o.r)} strokeWidth={px(on ? 2.4 : 1.6)} strokeLinecap="butt" />
                 {/* Hidden, so it is never painted; pointer-events "stroke" still catches the pointer on a hidden path. */}
                 <path d={d} fill="none" stroke="#000" visibility="hidden" strokeWidth={px(8)} style={{ pointerEvents: "stroke" }} />
@@ -1177,7 +1224,7 @@ function Orrery({ beside }: { beside: BesideColumns }) {
         return [{ x: sx, y: sy }, { x: right ? p.x - gap - tb.w : p.x + gap, y: sy }, { x: sx, y: up ? p.y + gap : p.y - gap - tb.h }];
       }) });
       drawLabel.set(x.id, (b) => (
-        <text key={`ring-name:${x.id}`} data-orrery-ring-name={x.id} x={fmt(b.x + px(1))} y={fmt(b.y + LABEL.ring * 0.98)} stroke="#05030a" strokeWidth={px(2.5)} paintOrder="stroke" fill={col} opacity={on ? 1 : 0.85}
+        <text key={`ring-name:${x.id}`} data-orrery-ring-name={x.id} x={fmt(b.x + px(1))} y={fmt(b.y + LABEL.ring * 0.98)} stroke="#05030a" strokeWidth={px(2.5)} paintOrder="stroke" fill={col} opacity={(on ? 1 : 0.85) * Math.max(fade, 0.3)}
           style={{ font: `800 ${fmt(LABEL.ring)}px ${mono}`, cursor: "pointer" }} data-orrery-press={x.id} onMouseEnter={enter(x.id)} onMouseLeave={leave(x.id)}>
           <title>{`${now.emoji ? `${now.emoji} ` : ""}${now.name}${x.note ? `: ${x.note}` : ""}`}</title>{badge}
         </text>
@@ -1196,7 +1243,7 @@ function Orrery({ beside }: { beside: BesideColumns }) {
         hits.push(<circle key={pid} data-lanes-hit={x.id} data-orrery-planet-hit={pc.id} cx={fmt(p.x)} cy={fmt(p.y)} r={Math.max(r + px(2), px(8)).toFixed(1)} fill="transparent" style={{ cursor: "pointer" }}
           data-orrery-press={x.id} onMouseEnter={enter(pid)} onMouseLeave={leave(pid)}><title>{`${x.name}: ${pc.title} (${PIECE_WORD[pc.state]})`}</title></circle>);
         scene.push({ key: pid, z: p.z, el: (
-          <g key={pid} data-orrery-planet={pc.id} data-of={x.id} data-kind={pc.kind} data-state={pc.state} transform={`translate(${fmt(p.x)} ${fmt(p.y)})`} opacity={(0.82 + 0.18 * depth).toFixed(2)} style={{ pointerEvents: "none" }}>
+          <g key={pid} data-orrery-planet={pc.id} data-of={x.id} data-kind={pc.kind} data-state={pc.state} transform={`translate(${fmt(p.x)} ${fmt(p.y)})`} opacity={((0.82 + 0.18 * depth) * fade).toFixed(2)} style={{ pointerEvents: "none" }}>
             {pc.state === "done" ? <circle r={r * 2.4} fill="url(#lanes-halo-done)" opacity={Math.min(1, look.glow)} /> : null}
             {pc.state === "wait" ? <circle data-orrery-pulse="" r={r * (1.6 + 0.9 * pulse)} fill="url(#lanes-halo-need)" opacity={(0.35 + 0.55 * pulse) * Math.min(1, look.glow)} /> : null}
             <circle data-orrery-body="" r={r} fill={PIECE_COLOUR[pc.state]} />
@@ -1239,14 +1286,24 @@ function Orrery({ beside }: { beside: BesideColumns }) {
       try { el.releasePointerCapture(ev.pointerId); } catch { /* already let go */ }
       const tt = turn.current; turn.current = null;
       if (moved && tt) { setTune(BOARD_TUNE, { axis: Math.round(tt.yaw), tilt: Math.round(tt.pitch) }); return; }
-      if (ev.type !== "pointerup" || !on) return;
+      if (ev.type !== "pointerup") return;
+      /* 💍 RINGS: a press on the empty board brings every ring back. */
+      if (!on) { clearRing(); return; }
       if (on === "merge") besideRef.current.merge?.onPress(); else if (on === "nucleus") besideRef.current.onNucleus?.(); else press(on);
     };
     window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up);
   }
   return (
-    <div data-lanes-board="beside" data-orrery="" className="relative flex h-full min-h-0 w-full flex-col select-none" style={{ color: "#fff", userSelect: "none", WebkitUserSelect: "none" }} onDragStart={(e) => e.preventDefault()}>
+    <div data-lanes-board="beside" data-orrery="" data-orrery-idle={clock.current.busy ? "0" : "1"} data-orrery-only={onlyId ?? ""} onPointerEnter={() => { clock.current.over = true; }} onPointerLeave={() => { clock.current.over = false; }} className="relative flex h-full min-h-0 w-full flex-col select-none" style={{ color: "#fff", userSelect: "none", WebkitUserSelect: "none" }} onDragStart={(e) => e.preventDefault()}>
+      {/* At rest nothing is drawn, so a waiting piece's pulse is a two-step blink the browser runs by itself. */}
+      <style>{ORRERY_REST_CSS}</style>
       <div className="absolute right-2 top-2 z-20 flex gap-1.5">
+        {onlyChat ? (
+          <button type="button" data-orrery-only-clear={onlyChat.id} onClick={() => clearRing()} title="Showing one ring and its pane. Press (or Escape, or the empty board) for every ring again."
+            className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold" style={{ color: "#021018", background: "#fff" }}>
+            Only {onlyChat.code || markOf(onlyChat.name)} · show all
+          </button>
+        ) : null}
         {!wholeScreen && liveCoords > 1 ? (
           <button type="button" data-orrery-all={allCoords ? "on" : "off"} aria-pressed={allCoords} onClick={() => setAllCoords((a) => !a)}
             title={allCoords ? "Showing every coordinator's chats. Press for only the coordinator whose panel is open." : `Showing only this coordinator's chats. Press to show all ${liveCoords} coordinators'.`}
@@ -1300,7 +1357,9 @@ function Orrery({ beside }: { beside: BesideColumns }) {
       {tuning ? <BigTune anchor={tuneBtn.current} onClose={closeTune} /> : null}
     </div>
   );
-}
+}, sameBeside);
+const ORRERY_REST_CSS = `@keyframes orrery-rest-pulse{0%{opacity:.4}50%{opacity:.9}}
+@media (prefers-reduced-motion: no-preference){[data-orrery-idle="1"] [data-orrery-pulse]{animation:orrery-rest-pulse 1.6s steps(1,end) infinite}}`;
 
 /**
  * 🔭 RINGS (J, 18 Nov: "the Tune box is also small and hard to read only 2 options at once"): the orrery's Tune opens

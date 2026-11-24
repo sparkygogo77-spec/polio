@@ -42,6 +42,7 @@ import { ANSWER_URL, ASK_URL, PageFrame } from "./Decisions";
 import { InboxPage, InboxShelf } from "./inbox/InboxShelf";
 import { useInbox } from "./inbox/store";
 import { LanesBoard } from "./LanesBoard";
+import { paneShown, useRingView } from "./ringView";
 import { RoundGrid, SwapButton, pickPicture } from "./RoundSwap";
 import { Workspace } from "@/features/studio/Workspace";
 import { managerShown, readLanes, setPrivate, useLive, usePrivate } from "./feed";
@@ -962,6 +963,8 @@ type Opened = { col: string; kind: "question"; id: string; list: string[]; label
  */
 export function AgentsManager({ docked, look = "pour", twin = false }: { docked?: string; look?: VoidLook; twin?: boolean } = {}) {
   const isDocked = docked !== undefined;
+  /* 💍 RINGS: the ring J pressed is the only pane; a colour he turned off has none. */
+  const ringView = useRingView();
   const { feed: read, base } = useLive((s) => s.lanes);
   const helper = useLive((s) => s.helper);
   const lanesAsked = useLive((s) => !!s.lanes.asked), lanesReached = useLive((s) => s.lanes.reached);
@@ -1390,7 +1393,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                       {peek && feed ? <Pane key={`peek:${peek.id}`} peek chat={peek} asks={[]} cube={0} cost={costOf(pc, peek)} heaviest={heaviest} now={now} priv={priv} at={0} open shown pinned={pin === peek.id} asked={models[peek.id] ?? null}
                         onFlip={() => setPin(null)} onPoint={() => {}} onAsk={openQuestionHere} onCube={() => {}} onArchive={() => void archive(peek, true)} onModel={(m, e) => askModel(peek, m, e)} /> : null}
                       {/* 💠 POLISH2 (16:42, marks 5 and 6): no area chips; every chat shows, and the head's folders say the builds. */}
-                      {col.panes.map((x, i) => {
+                      {col.panes.filter((x) => paneShown(x, ringView)).map((x, i) => {
                         /* Mark 20: a pane opens at its full size unless J folded it. */
                         const openNow = flipped[x.id] ?? true;
                         const asks = feed ? asksOf(feed, col, x) : [];
