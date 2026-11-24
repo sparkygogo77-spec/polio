@@ -115,10 +115,12 @@ export function LineCard({ tone, priv = false, bottom }: { tone: string; priv?: 
 }
 
 /** The chips, for the right of the bottom line. */
-export function LineQueue({ tone, priv = false, lineTone = tone, shapeTone = turnHue(lineTone, -100) }: { tone: string; priv?: boolean; lineTone?: string; shapeTone?: string }) {
+export function LineQueue({ tone, priv = false, lineTone = tone, shapeTone = turnHue(lineTone, -100), edits: withEdits = true }: { tone: string; priv?: boolean; lineTone?: string; shapeTone?: string; edits?: boolean }) {
   React.useEffect(() => loadKept(), []);
   React.useEffect(() => watchClip(), []);
-  const { edits, picks, items } = useItems();
+  const { edits, picks, items: every } = useItems();
+  /* 🪟 BEZEL part 3: docked, the edits are the line's one +N key (markup/NotePrompt); only the board picks stay here. */
+  const items = withEdits ? every : every.filter((x) => x.kind === "pick");
   const open = useLine((s) => s.open);
   const all = useLine((s) => s.all);
   const setOpen = (open: string | null) => useLine.setState({ open });

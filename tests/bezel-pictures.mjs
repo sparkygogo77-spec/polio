@@ -38,7 +38,9 @@ const showRound = async (want) => {
   return state();
 };
 try {
-  await page.locator("[data-agents-left] [data-manager-rounds]").click();
+  /* 🗂️ HEADER took the Rounds button away (23 Nov): a round opens from its picture box in the open message box. */
+  await page.locator("[data-agents-left] [data-terminal-toggle]").click();
+  await page.locator("[data-agents-left] [data-void-box-kind='round']").first().click();
   await page.locator("[data-manager-slide]").waitFor();
 
   const real = await showRound(REAL);

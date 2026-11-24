@@ -46,6 +46,9 @@ try {
   check("3. Enter on line 1 goes to line 2", await page.evaluate(() => document.activeElement?.getAttribute("data-note-input") === "2"));
   await shoot("notes-2-two");
 
+  /* Part 3: shut, the panel is its line alone; Send shows with the messages open. */
+  await page.locator("[data-agents-left] [data-terminal-toggle]").click();
+  await page.waitForTimeout(500);
   await page.locator("[data-agents-left] [data-void-send='say']").click();
   await page.waitForTimeout(1500);
   const mark = posts.find((p) => p.kind === "markup");

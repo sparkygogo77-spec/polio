@@ -20,10 +20,11 @@ const { check, done } = checker();
 const { browser, page, errors, shoot } = await openPanel(BASE, process.argv[3] ?? null);
 const look = (sel) => page.evaluate((s) => { const e = document.querySelector(s), cs = getComputedStyle(e); const m = new DOMMatrix(cs.transform === "none" ? undefined : cs.transform); return { scale: m.a, shadow: cs.boxShadow, color: cs.color, bg: cs.backgroundColor, filter: cs.filter, down: e.hasAttribute("data-down") }; }, sel);
 try {
-  const LINE = "[data-agents-left] [data-pencil=line]", SHAPE = "[data-agents-left] [data-pencil=shape]";
+  /* Part 3: the line's edits are one +N key; the chevron stands in for the second key. */
+  const LINE = "[data-agents-left] [data-line-edits]", SHAPE = "[data-agents-left] [data-terminal-toggle]";
   const line = await look(LINE), shape = await look(SHAPE), plus = await look("[data-agents-left] [data-terminal-new-coord]"), chev = await look("[data-agents-left] [data-terminal-toggle]");
   const white = (c) => /rgb\((24[0-9]|25[0-5]), (2[34][0-9]|25[0-5]), (2[4-5][0-9])\)/.test(c);
-  check("1. the line and shape pencils have their own colours", line.color !== shape.color, `${line.color} / ${shape.color}`);
+  check("1. +N is in the ring's colour", !white(line.color), `${line.color} / ${shape.color}`);
   check("1. neither pencil is white, each sits on its own tint", !white(line.color) && !white(shape.color) && line.bg !== "rgba(0, 0, 0, 0)" && shape.bg !== "rgba(0, 0, 0, 0)", `${line.bg} / ${shape.bg}`);
   check("1. + and the chevron are lit in the ring's colour", !white(plus.color) && !white(chev.color) && plus.bg !== "rgba(0, 0, 0, 0)", `${plus.color} ${plus.bg} / ${chev.color}`);
 

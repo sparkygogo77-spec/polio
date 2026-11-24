@@ -3,7 +3,7 @@
  * 🪟 BEZEL: THE COORDINATOR PANEL'S BOTTOM LINE NEVER MOVES; THE BLACK GROWS UP ABOVE IT WITH ONE THIN EDGE
  * (J, 23 Nov 2026; brief Pleo/handovers/open/bezel-brief.md).
  *
- *   1. pressing a pencil on the line leaves the line where it was;
+ *   1. pressing +N on the line (part 3: the edits stack up from the line) leaves the line where it was;
  *   2. opening the terminal leaves the line at the very same bottom, before, during and after the slide, while the
  *      box's top edge moves up (the messages open above the line);
  *   3. the edge is 1 to 2 px, and the open box has no fire in it: one black from its top to the line.
@@ -24,11 +24,13 @@ try {
   check("the line is there, shut", !!before && !!slot0, JSON.stringify(before));
   await shoot("grow-1-shut");
 
-  await page.locator("[data-agents-left] [data-line-chip]").first().click();
-  await page.locator("[data-line-card]").waitFor();
+  await page.locator("[data-agents-left] [data-line-edits]").click();
+  await page.locator("[data-agents-left] [data-edit-stack]").waitFor();
   const afterChip = await rectOf(ROW);
-  check("1. a pencil press leaves the line where it was", Math.abs(afterChip.b - before.b) < 0.6, `${before.b} → ${afterChip.b}`);
-  await page.keyboard.press("Escape");
+  check("1. a +N press leaves the line where it was", Math.abs(afterChip.b - before.b) < 0.6, `${before.b} → ${afterChip.b}`);
+  await page.locator("[data-agents-left] [data-line-edits]").click();
+  await page.mouse.move(700, 300);
+  await page.waitForTimeout(400);
 
   await page.locator("[data-agents-left] [data-terminal-toggle]").click();
   await page.waitForTimeout(120);
@@ -43,7 +45,7 @@ try {
   const look = await page.evaluate((sel) => {
     const s = document.querySelector(sel), cs = getComputedStyle(s), v = s.querySelector("[data-message-void]");
     const list = v.querySelector("[data-void-lines]").getBoundingClientRect(), row = s.querySelector("[data-terminal-row]").getBoundingClientRect();
-    return { edge: parseFloat(cs.borderTopWidth), side: parseFloat(cs.borderLeftWidth), bg: cs.backgroundColor, fire: s.querySelectorAll("[data-void-fade], .molten:not([data-void-send])").length, voidBg: getComputedStyle(v).backgroundColor, aboveRow: v.getBoundingClientRect().bottom <= row.top + 0.6, listTop: list.top - s.getBoundingClientRect().top };
+    return { edge: parseFloat(cs.borderTopWidth), side: parseFloat(cs.borderLeftWidth), bg: cs.backgroundColor, fire: s.querySelectorAll("[data-void-fade], .molten:not([data-void-send])").length, voidBg: getComputedStyle(v).backgroundColor, aboveRow: list.bottom <= row.top + 0.6, listTop: list.top - s.getBoundingClientRect().top };
   }, SLOT);
   check("3. the edge is 1 to 2 px, top only", look.edge >= 1 && look.edge <= 2 && look.side === 0, JSON.stringify(look));
   check("3. one black, no fire in the box", look.bg === "rgb(0, 0, 0)" && look.voidBg === "rgb(0, 0, 0)" && look.fire === 0, JSON.stringify(look));

@@ -35,7 +35,8 @@ import { createPortal } from "react-dom";
 import { AppWindow, Archive, ChevronDown, ChevronUp, ChevronsDownUp, ChevronsUpDown, Circle, CornerDownLeft, Crosshair, EyeOff, Globe, Hexagon, Images, MessageSquarePlus, Package, PanelLeft, Pencil, PictureInPicture2, Plus, Reply, SquareTerminal, StickyNote, Type, Undo2, X } from "lucide-react";
 import { cn } from "@/core/lib/cn";
 import { moltenClass, moltenKeyClass, moltenSeed, type MoltenKind } from "@/core/ui/molten";
-import { openMarkup, useMarkup, useNoteAsk } from "@/features/markup/store";
+import { openMarkup, useMarkup } from "@/features/markup/store";
+import { EditsButton } from "@/features/markup/NotePrompt";
 import { HELPER_ORIGIN } from "./context";
 import { toggleFloat, useFloat } from "./FloatPanel";
 import { ANSWER_URL, ASK_URL, PageFrame } from "./Decisions";
@@ -978,7 +979,6 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
      upward over the chats, its darkness spreading over the green, and shuts the same way (the line again, or Esc). */
   const [termOpen, setTermOpen] = React.useState(false);
   /* 🪟 BEZEL part 2: a mark's note is typed in this box, so asking for one opens it (the line itself never moves). */
-  React.useEffect(() => useNoteAsk.subscribe((n, was) => { if (n.id !== null && n.at !== was.at) setTermOpen(true); }), []);
   const [newCoord, setNewCoord] = React.useState(false);
   /* Item 9: the board-place stage grown over nearly the whole nebula. */
   const [stageWide, setStageWide] = React.useState(false);
@@ -1449,28 +1449,26 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                 {isDocked ? <LineCard tone={cc.inner} priv={priv} bottom={TERM_LINE_H + 6} /> : null}
                 {isDocked ? (
                   <div data-panel-slot="void" data-terminal={termOpen ? "open" : "shut"} className="absolute inset-x-0 bottom-0 z-20 flex flex-col overflow-hidden"
-                    style={{ height: termOpen ? "100%" : TERM_LINE_H + 1, transition: "height .45s cubic-bezier(.2,.7,.2,1)", background: "#000", borderTop: `1px solid ${cc.outer}`, boxShadow: `0 -1px 0 ${cc.outer}66, 0 -2px 7px ${cc.outer}44` }}>
+                    style={{ height: termOpen ? "100%" : "auto", maxHeight: "100%", background: "#000", borderTop: `1px solid ${cc.outer}`, boxShadow: `0 -1px 0 ${cc.outer}66, 0 -2px 7px ${cc.outer}44` }}>
                     {/* 🪟 BEZEL (J, 23 Nov): "keep it at the bottom and expand the black of it above and slide the green outline
-                        toward the top … terminal line stays at the bottom always". The slot is pinned to the stage's foot and
-                        only its height moves, so its one thin lit top edge slides up and down; the messages open above the
-                        line, in the same black, and the line itself never moves. */}
-                    {termOpen ? <MessageVoid bare coord={col.coord ? withWholeLines(col.coord, col.coord.whole ?? null) : null} feed={feed} colour={cc} priv={priv} look={look} question={openQ} name={coordLabel(col)} asked={col.coord ? models[col.coord.id] ?? null : null} onModel={col.coord ? (m, e) => askModel(col.coord!, m, e) : undefined} pictures={boxPictures} onPicture={(id) => { const at = slides.findIndex((sl) => sl.id === id); if (at >= 0) { markSeen(id); setSlideAt(at); } }} style={{ flex: 1, minHeight: 0 }} /> : null}
-                    {/* 💠 POLISH2 (16:42, mark 2): a blank line with a blinking cursor, no terminal picture and no word; its
-                        buttons at the right: New coordinator, and open or shut. */}
-                    <div data-terminal-row="" className="flex shrink-0 items-center" style={{ height: TERM_LINE_H }}>
-                      <button type="button" data-terminal-line="" aria-expanded={termOpen} aria-label={termOpen ? "Shut the terminal (Esc)" : "Open the terminal"} onClick={() => setTermOpen((o) => !o)} title={termOpen ? "Shut the terminal (Esc)" : "Open the terminal"}
-                        className="flex min-w-0 flex-1 items-center px-3 text-left" style={{ height: TERM_LINE_H, cursor: termOpen ? "pointer" : "text" }}>
-                        {/* 🧹 PANEL3 (J's 23:53 mark 2, line 3): Mark up's edits queue here as small symbols, where the cursor is:
-                            a pencil for a drawn line or shape, the blue crosshair for a pick. No note box. */}
-                        {termOpen ? null : <span data-terminal-caret="" aria-hidden className="inline-block" style={{ width: 7, height: 15, background: cc.inner }} />}
-                      </button>
-                      <LineQueue tone={cc.inner} lineTone={cc.outer} priv={priv} />
-                      <span className="flex shrink-0 items-center pr-2" style={{ gap: 2 }}>
-                        {/* J, 22 Nov: no Mark up button in the panel ("having to see the coordinator panel to make a change is a design flaw"): the Builder's top-right pencil is the one. */}
-                        <IconKey data-terminal-new-coord="" aria-expanded={newCoord} label="New coordinator" tint={cc.outer} onClick={() => setNewCoord((o) => !o)}><Plus style={{ width: 14, height: 14 }} /></IconKey>
-                        <IconKey data-terminal-toggle="" label={termOpen ? "Shut the terminal (Esc)" : "Open the terminal"} tint={cc.outer} onClick={() => setTermOpen((o) => !o)}>{termOpen ? <ChevronDown style={{ width: 14, height: 14 }} /> : <ChevronUp style={{ width: 14, height: 14 }} />}</IconKey>
-                      </span>
-                    </div>
+                        toward the top … terminal line stays at the bottom always". The slot is pinned to the stage's foot, so
+                        whatever grows (the messages, the edit stack, more lines of words) grows upward, under one thin lit edge.
+                        Part 3 (J's Builder note, 23 Nov: "this textbox im currently texting from should actually be the bottom
+                        terminal line"): the message box is always here and its typing row IS the line: a click types at once,
+                        the chevron opens the messages above it, Esc shuts them. Edits fold into +N at the line's left. */}
+                    <MessageVoid bare open={termOpen} onEscape={() => setTermOpen(false)} lineH={TERM_LINE_H}
+                      lineStart={<EditsButton tone={cc.outer} />}
+                      lineEnd={(
+                        <>
+                          <LineQueue tone={cc.inner} lineTone={cc.outer} priv={priv} edits={false} />
+                          <span className="flex shrink-0 items-center pr-2" style={{ gap: 2, height: TERM_LINE_H }}>
+                            {/* J, 22 Nov: no Mark up button in the panel ("having to see the coordinator panel to make a change is a design flaw"): the Builder's top-right pencil is the one. */}
+                            <IconKey data-terminal-new-coord="" aria-expanded={newCoord} label="New coordinator" tint={cc.outer} onClick={() => setNewCoord((o) => !o)}><Plus style={{ width: 14, height: 14 }} /></IconKey>
+                            <IconKey data-terminal-toggle="" aria-expanded={termOpen} label={termOpen ? "Shut the messages (Esc)" : "Open the messages"} tint={cc.outer} onClick={() => setTermOpen((o) => !o)}>{termOpen ? <ChevronDown style={{ width: 14, height: 14 }} /> : <ChevronUp style={{ width: 14, height: 14 }} />}</IconKey>
+                          </span>
+                        </>
+                      )}
+                      coord={col.coord ? withWholeLines(col.coord, col.coord.whole ?? null) : null} feed={feed} colour={cc} priv={priv} look={look} question={openQ} name={coordLabel(col)} asked={col.coord ? models[col.coord.id] ?? null : null} onModel={col.coord ? (m, e) => askModel(col.coord!, m, e) : undefined} pictures={boxPictures} onPicture={(id) => { const at = slides.findIndex((sl) => sl.id === id); if (at >= 0) { markSeen(id); setSlideAt(at); } }} style={{ flex: termOpen ? 1 : "0 0 auto", minHeight: 0 }} />
                   </div>
                 ) : null}
                 {isDocked && newCoord ? (
