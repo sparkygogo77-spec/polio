@@ -911,6 +911,16 @@
       "removed": [
         { "words": "The Archive key on each chat: End already sends a chat to the archive", "where": "[data-manager-pane] [data-manager-archive]", "near": "[data-manager-end]", "side": "left", "w": 18, "h": 18 }
       ]
+    },
+    {
+      "merge": 175,
+      "commit": "lane",
+      "at": "2026-11-25T14:30:00-08:00",
+      "added": [
+        { "words": "Running on this PC: every Claude chat program and test server on your PC, with its memory, how long it has sat idle and when it stops", "where": "[data-running-key]", "in": "Agents → coordinator panel", "path": ["[data-agents-key]"], "explain": "The small chip key counts what is running and turns amber when a program sits idle or a test server was left behind. Press it for the list: each chat by its emoji and code word, busy or idle, its memory, and a Stop key that stops that one program now." },
+        { "words": "The Helper keeps the idle-stopper running: a chat program idle 10 minutes stops by itself, even if its Startup entry is gone", "where": "[data-running-key]", "in": "Agents → coordinator panel", "path": ["[data-agents-key]"], "explain": "Only the program stops: the chat stays in the sidebar and starts again when you type in it. Needs the Polio Helper updated on your PC." }
+      ],
+      "removed": []
     }
   ]
 }

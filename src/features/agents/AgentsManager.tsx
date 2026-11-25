@@ -55,6 +55,8 @@ import { useOrbitState } from "./coordpanel/orbit";
 import { LineCard, LineQueue } from "./coordpanel/LineQueue";
 import { TopEdge, useTopHeight } from "./coordpanel/TopEdge";
 import { ChatRoom } from "./limits/ChatRoom";
+import { RunningOnPc } from "./running/RunningOnPc";
+import type { Who } from "./running/running";
 import { WatchLine } from "./watch/WatchLine";
 import { isStartLine, summaryOf, terminalOf } from "./watch/watch";
 import {
@@ -1049,6 +1051,16 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   const slides = React.useMemo(() => slidesOf(feed, cols), [feed, cols]);
   const pc: PcCost | null = cost.pc;
   const everyChat = React.useMemo(() => cols.flatMap((c) => [...(c.coord ? [c.coord] : []), ...c.panes, ...c.foot]), [cols]);
+  /* 🧹 SWEEP: a chat program on the PC, by its chat id: its badge, in its coordinator's colour. */
+  const whoRuns = React.useCallback((id: string | null): Who | null => {
+    if (!id) return null;
+    for (const c of cols) {
+      const x = [...(c.coord ? [c.coord] : []), ...c.panes, ...c.foot, ...c.archived, ...c.retired].find((y) => y.id === id);
+      if (x) return { emoji: x.emoji ?? "", code: x.code ?? (x === c.coord ? c.label : ""), name: x.realName ?? x.name, colour: c.colours.inner };
+      if (c.id === id) return { emoji: "", code: c.label, name: c.name, colour: c.colours.inner };
+    }
+    return null;
+  }, [cols]);
   const heaviest = React.useMemo(() => Math.max(0, ...everyChat.map((x) => costOf(pc, x)?.memBytes ?? 0)), [pc, everyChat]);
   /* Mark 16: what has left the ring for the nucleus; read once a minute is plenty for "a day ago". */
   const minute = Math.floor(now / 60_000);
@@ -1263,6 +1275,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
           <button type="button" data-manager-words={words ? "on" : "off"} aria-pressed={words} style={head} title={words ? "Words on: every chat's sentences show. Press to hide them." : "Words off: press to show every chat's sentences."} onClick={() => setWords((w) => { keep(WORDS_KEY, { on: !w }); return !w; })}>{words ? "Words on" : "Words off"}</button>
           <button type="button" data-manager-rounds={slides.filter((x) => x.kind === "round").length} style={{ ...head, opacity: firstRound >= 0 ? 1 : 0.5 }} disabled={firstRound < 0} title="Every open picture round, across the screen" onClick={() => setSlideAt(firstRound)}>Rounds · {slides.filter((x) => x.kind === "round").length}</button>
           <button type="button" data-manager-merges={feed?.merges?.length ?? 0} aria-expanded={mergesOpen} style={head} onClick={() => setMergesOpen((o) => !o)}>Merges{feed?.merges?.[0] ? ` · ${feed.merges[0].n} ${feed.merges[0].state}` : ""}</button>
+          {/* 🧹 SWEEP: every Claude chat program and test server on this PC; the list opens on a press. */}
+          <RunningOnPc who={whoRuns} priv={priv} look="head" side="right" keyStyle={head} />
           <button type="button" data-manager-markup="" style={head} title="Mark up: draw on the screen to show the coordinator what is wrong; each stroke names what it touches" onClick={openMarkup}>✍️ Mark up</button>
           <button type="button" data-manager-private={priv ? "on" : "off"} aria-pressed={priv} style={head} title={priv ? "Private: names are badges, memory and models are hidden. Press to show them." : "Private is off: press to hide names, memory and models for a screenshot."} onClick={() => setPrivate(!priv)}>{priv ? "🫥 Private" : "Private off"}</button>
           <button type="button" data-manager-to-dock="" style={head} title="Back to the coordinator's panel beside the board" onClick={closeManager}><PanelLeft className="mr-1 inline size-3.5" />Panel</button>
@@ -1365,6 +1379,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                               <button type="button" data-docked-products={col.foot.length} data-panel-icon="made" aria-pressed={products} style={lit(products)} title={`What it made: its finished chats (${col.foot.length})`} aria-label={`What it made, ${col.foot.length}`} onClick={() => setProducts((p) => !p)}><Package style={ICON} /></button>
                               {/* 🪟 FLOAT (J's mark 4): the same panel, live, floating over the board's nebula; the twin itself has no Float. */}
                               {twin ? null : <button type="button" data-float-toggle={floatOn ? "on" : "off"} data-panel-icon="float" aria-pressed={floatOn} style={lit(floatOn)} title={floatOn ? "Put the floating panel away" : "Float this panel over the board: a live twin you can move and size, taking no board space"} aria-label="Float" onClick={toggleFloat}><PictureInPicture2 style={ICON} /></button>}
+                              {/* 🧹 SWEEP: what runs on this PC, as a count; the list opens on a press. */}
+                              <RunningOnPc who={whoRuns} priv={priv} keyStyle={lit(false)} />
                               {/* 🎚️ CHATS: the chat limit; it counts this coordinator's working chats. */}
                               {/* 🎛️ PANEL2 (J's e7, e8): the age stays on the slider's line: the two are one piece that never wraps apart. */}
                               <span data-head-room="" className="inline-flex shrink-0 items-center" style={{ gap: 6, whiteSpace: "nowrap" }}>
