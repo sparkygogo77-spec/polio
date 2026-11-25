@@ -19,7 +19,7 @@ import { nameOf } from "./edits";
 
 export const CHIP = { blue: "#3aa0ff", green: "#3ddc84", red: "#ff4d6d", neutral: "#c9c6d6" } as const;
 export type ChipKind = "move" | "change" | "remove" | "mark";
-export const chipKind = (e: Pick<Edit, "kind">): ChipKind => (e.kind === "move" || e.kind === "swap" ? "move" : e.kind === "rename" ? "change" : "mark");
+export const chipKind = (e: Pick<Edit, "kind">): ChipKind => (e.kind === "move" || e.kind === "swap" ? "move" : e.kind === "rename" || e.kind === "look" || e.kind === "reshape" || e.kind === "edge" ? "change" : e.kind === "remove" ? "remove" : "mark");
 export const chipColour = (k: ChipKind) => (k === "move" ? CHIP.blue : k === "change" ? CHIP.green : k === "remove" ? CHIP.red : CHIP.neutral);
 
 /** The small mark under a chip: ✥ for a move, ⇄ a swap, a pen a change, ✕ a remove, the drawn shape for a mark. */
@@ -29,6 +29,11 @@ export function ChipMark({ edit, size = 10 }: { edit: Edit; size?: number }) {
   if (edit.kind === "move") return <svg data-chip-mark="move" {...p}><path d="M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3" /></svg>;
   if (edit.kind === "swap") return <svg data-chip-mark="swap" {...p}><path d="M3 8h16l-4-4M21 16H5l4 4" /></svg>;
   if (edit.kind === "rename") return <svg data-chip-mark="rename" {...p}><path d="M4 20l4-1 11-11-3-3L5 16z" /></svg>;
+  /* 🖍️ MARKUP4: ⧉ a look copied, ✕ a remove, ▤ a reshape, a magnifier for a line on an edge. */
+  if (edit.kind === "look") return <svg data-chip-mark="look" {...p}><rect x="3" y="3" width="11" height="11" rx="2" /><rect x="10" y="10" width="11" height="11" rx="2" /></svg>;
+  if (edit.kind === "remove") return <svg data-chip-mark="remove" {...p}><path d="M5 5l14 14M19 5L5 19" /></svg>;
+  if (edit.kind === "reshape") return <svg data-chip-mark="reshape" {...p}><path d="M4 5h16M4 12h16M4 19h16" /></svg>;
+  if (edit.kind === "edge") return <svg data-chip-mark="edge" {...p}><circle cx="10" cy="10" r="6" /><path d="M15 15l6 6" /></svg>;
   if (edit.kind === "area") return <svg data-chip-mark="area" {...p} strokeDasharray="3 2.4"><rect x="3" y="5" width="18" height="14" rx="1.5" /></svg>;
   if (edit.shape === "circle") return <svg data-chip-mark="circle" {...p}><ellipse cx="12" cy="12" rx="9" ry="7" /></svg>;
   if (edit.shape === "arrow") return <svg data-chip-mark="arrow" {...p}><path d="M4 20L20 4M11 4h9v9" /></svg>;
@@ -37,7 +42,7 @@ export function ChipMark({ edit, size = 10 }: { edit: Edit; size?: number }) {
 
 /** What a chip names, for its picture's stand-in and its title. */
 export function chipName(e: Edit): string {
-  if (e.kind === "move" || e.kind === "swap" || e.kind === "rename") return nameOf(e.target);
+  if (e.kind !== "stroke" && e.kind !== "area") return nameOf(e.target);
   const els = e.kind === "area" ? e.elements : e.elements.length ? e.elements : e.near;
   return els[0] ? nameOf(els[0]) : e.kind;
 }

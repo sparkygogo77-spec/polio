@@ -56,7 +56,8 @@ export function partsOf(p: Parked): string[] {
   const out = new Set<string>();
   const add = (s: string | undefined) => { const v = (s ?? "").trim().toLowerCase(); if (v) out.add(v); };
   for (const e of p.edits) {
-    if (e.kind === "move" || e.kind === "rename") add(nameOf(e.target));
+    if (e.kind === "move" || e.kind === "rename" || e.kind === "remove" || e.kind === "reshape" || e.kind === "edge") add(nameOf(e.target));
+    else if (e.kind === "look") { add(nameOf(e.target)); add(nameOf(e.source)); }
     else if (e.kind === "swap") { add(nameOf(e.target)); add(nameOf(e.other)); }
     else for (const el of e.elements.slice(0, 4)) add(nameOf(el));
   }

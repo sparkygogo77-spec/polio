@@ -29,14 +29,16 @@ import { HELPER_ORIGIN } from "@/features/agents/context";
 import { shootBoard, type Crop } from "@/features/agents/shot";
 import { wordsElement } from "@/features/studio/WordsInPlace";
 import { BoardChip, CHIP, chipColour, chipKind } from "./Chip";
-import { areaHolding, boxOfEdit, doOrder, nextOf, pressEdits, reorder, rowWords, summaryOf, toggleAfter, without, type AreaEdit, type Edit, type StrokeEdit } from "./edits";
+import { areaHolding, boxOfEdit, doOrder, isPartEdit, lineWords, nextOf, pressEdits, reorder, RESHAPES, reshapeWords, rowWords, summaryOf, toggleAfter, without, type AreaEdit, type Edit, type EdgeAction, type Reshape, type StrokeEdit } from "./edits";
+import { edgeAt, edgeLines, lookOf, type EdgeFind, type Side } from "./looks";
 import { keepSent } from "./pending";
 import { clearKept, loadKept, nextIdOf, overlapOf, refusedRename, sentWords, setEdits as keepEdits, setFocus, setPics, setZoom, sigOf, useKept, withoutRenames, type Pic, type Pics } from "./kept";
 import { boardParents, boxOfEl, copyOf, landingAt, landingFrom, partOf, pickAt, scaleOf, type Over } from "./moves";
-import { boardFrame, boxOf, elementMap, isClosed, LAYER, register, subjectOf, toPage, type Box, type Pt, type Registered, type Shape } from "./register";
+import { boardFrame, boxOf, describe, elementMap, isClosed, LAYER, register, subjectOf, toPage, type Box, type Pt, type Registered, type Shape } from "./register";
+import { nameOf } from "./edits";
 import { askNote, closeMarkup, markSent, useMarkup, withIterations } from "./store";
 
-type Tool = "auto" | "arrow" | "area" | "move" | "focus" | "rename";
+type Tool = "auto" | "arrow" | "area" | "move" | "focus" | "rename" | "edges";
 type Paint = (g: CanvasRenderingContext2D, map: (p: Pt) => Pt, k: number) => void;
 
 /* 🖍️ MARKUP4 Part 0 (J, 24 Nov, markup-ink: "White with a dark edge"): strokes, arrows and numbers are white, each
@@ -103,7 +105,7 @@ function findHome(): Home | null {
 }
 /** The tools J used last, newest first, kept in this browser: the folded Add bar shows these. */
 const RECENT_KEY = "polio.markup.recent.v1";
-const ALL_TOOLS: Tool[] = ["auto", "arrow", "area", "move", "rename", "focus"];
+const ALL_TOOLS: Tool[] = ["auto", "arrow", "area", "move", "edges", "rename", "focus"];
 function readRecent(): Tool[] {
   try { const v = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "null"); if (Array.isArray(v)) { const ok = v.filter((t): t is Tool => ALL_TOOLS.includes(t as Tool)); if (ok.length) return ok.slice(0, 4); } } catch { /* the default */ }
   return ["auto", "area", "move", "arrow"];
@@ -115,13 +117,14 @@ function keepRecent(t: Tool): Tool[] {
 }
 /** 🧹 PANEL3: the bundling tip by Send (one Send is one turn of the coordinator's, so marks sent together are read together). */
 export const BUNDLE_WORDS = "Mark everything first, then send once: one turn reads it all.";
-const TOOL_ICON: Record<Tool, string> = { auto: "✎", arrow: "→", area: "▭", move: "✥", rename: "Aa", focus: "⌖" };
-const TOOL_WORDS: Record<Tool, string> = { auto: "✎ Draw", arrow: "→", area: "▭ Area", move: "✥ Move", rename: "Aa Rename", focus: "⌖ Focus" };
+const TOOL_ICON: Record<Tool, string> = { auto: "✎", arrow: "→", area: "▭", move: "✥", edges: "🔍", rename: "Aa", focus: "⌖" };
+const TOOL_WORDS: Record<Tool, string> = { auto: "✎ Draw", arrow: "→", area: "▭ Area", move: "✥ Move", edges: "🔍 Edges", rename: "Aa Rename", focus: "⌖ Focus" };
 const TOOL_TITLE: Record<Tool, string> = {
   auto: "Draw: a line over things, or a loop round them",
   arrow: "Arrow: draw an arrow, its head names what it points at",
   area: "Area: box a small area; Send's picture is the area only, and it lists only what is inside it",
-  move: "Move and swap: drag any part to where it should go; drop it right on another part to swap them",
+  move: "Move and swap: drag any part to where it should go; drop it right on another part to swap them. Point at a part for Remove and Reshape; switch to Copy look to drag one part's look onto another",
+  edges: "Edges close-up: point near any part's edge for a magnified look and a list of every line on it; click to hold it, then pick a line to remove or soften",
   rename: "Rename: click (or double-click with any tool) on words and type new ones; the page is not changed",
   focus: "Focus: box the part of the screen you are working on; the rest goes dark, and pictures are of the box only",
 };
@@ -256,6 +259,19 @@ function paintEdit(e: Edit, n: number): Paint {
     if (e.kind === "stroke") drawStroke(g, e, map, w);
     else if (e.kind === "area") { rect(g, e.box, map, AMBER, w, [8, 5]); const [x, y] = map([e.box.x, e.box.y]); label(g, `#${n}`, [x + 3, y + 21], AMBER); }
     else if (e.kind === "rename") { rect(g, e.box, map, CHIP.green, w); label(g, `#${n} → ${e.to.slice(0, 40)}`, map([e.box.x, e.box.y]), CHIP.green); }
+    /* 🖍️ MARKUP4: a look as A (dashed) to B (solid) with an arrow; a remove greyed and crossed; a reshape and an edge line boxed. */
+    else if (e.kind === "look") {
+      rect(g, e.from, map, CHIP.green, w, [6, 4]); rect(g, e.box, map, CHIP.green, w);
+      const a = map(centre(e.from)), b = map(centre(e.box));
+      g.save(); g.strokeStyle = CHIP.green; g.lineWidth = w; g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke(); arrowHead(g, [a, b], w * 4); g.restore();
+      label(g, `#${n} look like`, map([e.box.x, e.box.y]), CHIP.green);
+    } else if (e.kind === "remove") {
+      const [x0, y0] = map([e.box.x, e.box.y]), [x1, y1] = map([e.box.x + e.box.w, e.box.y + e.box.h]);
+      g.save(); g.fillStyle = "rgba(60,60,70,.55)"; g.fillRect(x0, y0, x1 - x0, y1 - y0);
+      g.strokeStyle = CHIP.red; g.lineWidth = w; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.moveTo(x1, y0); g.lineTo(x0, y1); g.stroke(); g.restore();
+      rect(g, e.box, map, CHIP.red, w); label(g, `#${n} remove`, [x0, y0], CHIP.red);
+    } else if (e.kind === "reshape") { rect(g, e.box, map, CHIP.green, w, [6, 4]); label(g, `#${n} ${e.shape}`, map([e.box.x, e.box.y]), CHIP.green); }
+    else if (e.kind === "edge") { rect(g, e.box, map, "rgba(255,255,255,.6)", Math.max(1, w / 2), [4, 4]); rect(g, e.line.box, map, AMBER, w); label(g, `#${n} ${e.action} ${e.line.kind}`, map([e.line.box.x, e.line.box.y]), AMBER); }
     else {
       rect(g, e.from, map, e.kind === "swap" ? BLUE : "rgba(255,255,255,.85)", w, [6, 4]);
       rect(g, e.drop, map, BLUE, w);
@@ -347,9 +363,9 @@ async function pictureOf(area: Box, paint: Paint[], named: Registered[], missing
 }
 
 /** What an edit names, for a picture drawn off the board. */
-const namedIn = (e: Edit): Registered[] => e.kind === "move" || e.kind === "rename" ? [e.target] : e.kind === "swap" ? [e.target, e.other] : e.kind === "area" ? e.elements : [...e.elements, ...e.near];
+const namedIn = (e: Edit): Registered[] => e.kind === "look" ? [e.target, e.source] : e.kind === "move" || isPartEdit(e) ? [e.target] : e.kind === "swap" ? [e.target, e.other] : e.kind === "area" ? e.elements : [...e.elements, ...e.near];
 /** The boxes an edit covers on screen. */
-const boxesOf = (e: Edit): Box[] => (e.kind === "move" || e.kind === "swap" ? [e.from, e.drop] : [boxOfEdit(e)]);
+const boxesOf = (e: Edit): Box[] => (e.kind === "move" || e.kind === "swap" ? [e.from, e.drop] : e.kind === "look" ? [e.from, e.box] : e.kind === "edge" ? [e.box, e.line.box] : [boxOfEdit(e)]);
 
 /** 💭 BUBBLE: a small picture of the part an edit is about, for its chip (the board under it; none off the board). */
 async function thumbOf(e: Edit): Promise<string | null> {
@@ -410,6 +426,30 @@ function freeze(): () => void {
   const paused = (document.getAnimations?.() ?? []).filter((a) => a.playState === "running");
   for (const a of paused) { try { a.pause(); } catch { /* gone already */ } }
   return () => { for (const a of paused) { try { a.play(); } catch { /* gone already */ } } };
+}
+
+/**
+ * 🖍️ MARKUP4: 🔍's lens: a copy of the part, four times as big, round the pointer (the board is not touched). `lit`,
+ * a line's box on screen, is lit in the lens as on the page.
+ */
+function Lens({ el, at, lit, size, k = 4, style }: { el: Element; at: Pt; lit: Box | null; size: number; k?: number; style?: React.CSSProperties }) {
+  const host = React.useRef<HTMLDivElement | null>(null);
+  React.useLayoutEffect(() => {
+    if (!host.current) return;
+    const c = copyOf(el);
+    c.style.transformOrigin = "0 0";
+    c.style.transform = `scale(${scaleOf(el)})`;
+    host.current.replaceChildren(c);
+  }, [el]);
+  const r = el.getBoundingClientRect();
+  return (
+    <div data-markup-lens="" className="pointer-events-none absolute overflow-hidden" style={{ width: size, height: size, borderRadius: "50%", background: "#05030a", boxShadow: "0 0 0 2px #fff, 0 0 0 4px rgba(0,0,0,.85)", ...style }}>
+      <div style={{ position: "absolute", left: 0, top: 0, transformOrigin: "0 0", transform: `translate(${size / 2 - (at[0] - r.left) * k}px, ${size / 2 - (at[1] - r.top) * k}px) scale(${k})` }}>
+        <div ref={host} style={{ position: "relative", width: r.width, height: r.height }} />
+        {lit ? <div data-markup-lens-lit="" style={{ position: "absolute", left: lit.x - r.left, top: lit.y - r.top, width: lit.w, height: lit.h, outline: `${2 / k}px solid ${AMBER}`, background: "rgba(255,194,58,.3)" }} /> : null}
+      </div>
+    </div>
+  );
 }
 
 /** 🖍️ MARKUP4 Part 0: one stroke as J sees it: a dark edge under a white line (and its arrow head, both). */
@@ -484,6 +524,16 @@ function Layer() {
   editsRef.current = edits;
   const layer = React.useRef<HTMLDivElement | null>(null);
   const list = React.useRef<HTMLDivElement | null>(null);
+  /* 🖍️ MARKUP4: ✥'s switch (Move, or Copy look); the part under the pointer, with its tag (✕ Remove, Reshape); a look
+     being dragged from part A to part B; and 🔍 Edges' find (held by a click) with the line J points at in its list. */
+  const [moveMode, setMoveMode] = React.useState<"move" | "look">("move");
+  const [hover, setHover] = React.useState<{ el: Element; box: Box; name: string } | null>(null);
+  const [shapes, setShapes] = React.useState(false);
+  const holdTag = React.useRef(false);
+  const [lookDrag, setLookDrag] = React.useState<{ el: Element; at: Pt; grab: Pt; size: { w: number; h: number }; over: Element | null } | null>(null);
+  const [edge, setEdge] = React.useState<(EdgeFind & { at: Pt; pinned: boolean; name: string }) | null>(null);
+  const [litLine, setLitLine] = React.useState<number | null>(null);
+  const looking = React.useRef(0);
 
   React.useEffect(() => freeze(), []);
 
@@ -594,6 +644,10 @@ function Layer() {
       edits: () => edits,
       parents: boardParents,
       press: () => ({ summary: summaryOf(edits), order: doOrder(edits).map((i) => i + 1), edits: pressEdits(edits, (b) => toPage(b)) }),
+      /* 🖍️ MARKUP4 (`tests/markup4.mjs`): what 🔍 Edges finds at a point, the lines on one side of a part, a part's look. */
+      edgesAt: (x: number, y: number) => { const f = edgeAt(x, y, (el) => !!el.closest(LAYER)); return f ? { tag: f.el.tagName.toLowerCase(), side: f.side, box: f.box, lines: f.lines } : null; },
+      edgesOf: (sel: string, side: Side) => { const el = document.querySelector(sel); return el ? edgeLines(el, side) : null; },
+      lookOf: (sel: string) => { const el = document.querySelector(sel); if (!el) return null; const cs = getComputedStyle(el); return lookOf((p) => cs.getPropertyValue(p)); },
     };
     return () => { delete w.__markup; };
   }, [edits]);
@@ -692,6 +746,52 @@ function Layer() {
     add({ kind: "rename", target: partOf(subjectOf(r.el) ?? r.el, "renamed"), from: r.from, to: words, box: r.box });
   };
 
+  /* ---------------------------------------------------------------- 🖍️ MARKUP4: copy a look, remove, reshape, an edge's lines */
+  const noteFor = (id: number) => (docked ? askNote(id) : setEditing(id));
+  const findEdge = (x: number, y: number) => {
+    const f = edgeAt(x, y, (el) => !!el.closest(LAYER));
+    return f ? { ...f, at: [x, y] as Pt, pinned: false, name: nameOf(describe(f.el, "edge-of")) } : null;
+  };
+  /* What is under the pointer, read at most once a frame: the part for its tag (✥), or the nearest edge with lines (🔍). */
+  const pointAt = (x: number, y: number) => {
+    if (looking.current) cancelAnimationFrame(looking.current);
+    looking.current = requestAnimationFrame(() => {
+      looking.current = 0;
+      if (tool === "move" && !drag && !lookDrag && !holdTag.current) {
+        const el = pickAt(x, y);
+        setHover((h) => (h?.el === el ? h : el ? { el, box: boxOfEl(el), name: nameOf(describe(el, "near")) } : null));
+      }
+      if (tool === "edges") setEdge((was) => { if (was?.pinned) return was; const f = findEdge(x, y); if (f && was && f.el === was.el && f.side === was.side) return { ...was, at: f.at }; return f ?? was; });
+    });
+  };
+  React.useEffect(() => { setHover(null); setShapes(false); holdTag.current = false; if (tool !== "edges") setEdge(null); }, [tool, moveMode]);
+  React.useEffect(() => () => cancelAnimationFrame(looking.current), []);
+  const copyLook = (a: Element, b: Element) => {
+    const cs = getComputedStyle(a);
+    add({ kind: "look", target: partOf(b, "restyled"), source: partOf(a, "look-source"), from: boxOfEl(a), box: boxOfEl(b), look: lookOf((p) => cs.getPropertyValue(p)) });
+  };
+  const startLook = (e: React.PointerEvent, el: Element) => {
+    const from = boxOfEl(el);
+    const onto = (x: number, y: number) => { const o = pickAt(x, y); return o && o !== el ? o : null; };
+    let last = { el, at: [e.clientX, e.clientY] as Pt, grab: [e.clientX - from.x, e.clientY - from.y] as Pt, size: { w: from.w, h: from.h }, over: null as Element | null };
+    const start = last.at;
+    setLookDrag(last); setHover(null);
+    const mv = (ev: PointerEvent) => { last = { ...last, at: [ev.clientX, ev.clientY], over: onto(ev.clientX, ev.clientY) }; setLookDrag(last); };
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener("pointermove", mv, true); window.removeEventListener("pointerup", up, true); window.removeEventListener("pointercancel", up, true);
+      setLookDrag(null);
+      if (Math.hypot(ev.clientX - start[0], ev.clientY - start[1]) < 4) return;
+      const over = onto(ev.clientX, ev.clientY);
+      if (!over) { setSaid("No look copied: drop it on the part that should look like it."); return; }
+      copyLook(el, over);
+    };
+    window.addEventListener("pointermove", mv, true); window.addEventListener("pointerup", up, true); window.addEventListener("pointercancel", up, true);
+  };
+  const doneTag = () => { setHover(null); setShapes(false); holdTag.current = false; };
+  const removePart = (el: Element) => { add({ kind: "remove", target: partOf(el, "removed"), box: boxOfEl(el) }); doneTag(); };
+  const reshapePart = (el: Element, shape: Reshape) => { const id = add({ kind: "reshape", target: partOf(el, "reshaped"), box: boxOfEl(el), shape }); doneTag(); if (shape === "note") noteFor(id); };
+  const edgeEdit = (f: EdgeFind, i: number, action: EdgeAction) => { const id = add({ kind: "edge", target: partOf(f.el, "edge-of"), box: f.box, line: f.lines[i]!, action }); if (action === "note") noteFor(id); };
+
   /* ---------------------------------------------------------------- strokes */
   const down = (e: React.PointerEvent) => {
     if (e.button !== 0 || busy) return;
@@ -711,7 +811,13 @@ function Layer() {
     }
     if (tool === "move") {
       const el = pickAt(e.clientX, e.clientY);
-      if (el) startDrag(e, el);
+      if (el) { setHover(null); if (moveMode === "look") startLook(e, el); else startDrag(e, el); }
+      return;
+    }
+    /* 🔍 A click holds what the lens shows (its list can then be pointed at); a click elsewhere looks again there. */
+    if (tool === "edges") {
+      const f = findEdge(e.clientX, e.clientY);
+      setEdge((was) => (was?.pinned ? f : f ? { ...f, pinned: true } : was ? { ...was, pinned: true } : null));
       return;
     }
     if (tool === "area") {
@@ -724,6 +830,7 @@ function Layer() {
     setDrawing([[e.clientX, e.clientY]]);
   };
   const move = (e: React.PointerEvent) => {
+    if (!drawing && (tool === "move" || tool === "edges")) pointAt(e.clientX, e.clientY);
     if (pointer.current !== e.pointerId || !drawing) return;
     const events = (e.nativeEvent as PointerEvent).getCoalescedEvents?.() ?? [];
     const more: Pt[] = (events.length ? events : [e]).map((x) => [x.clientX, x.clientY]);
@@ -903,6 +1010,71 @@ function Layer() {
           )) : null}
         </div>
       ) : null}
+      {/* 🖍️ MARKUP4: a part to remove, greyed and crossed out here only (the board is untouched); a reshape and a copied look, outlined. */}
+      {edits.map((e) => e.kind !== "remove" ? null : (
+        <svg key={`x${e.id}`} data-markup-removed={nOf(e.id)} className="pointer-events-none absolute" style={{ left: e.box.x, top: e.box.y, width: e.box.w, height: e.box.h, background: "rgba(40,40,48,.62)", outline: `2px solid ${CHIP.red}` }} viewBox={`0 0 ${Math.max(1, e.box.w)} ${Math.max(1, e.box.h)}`} preserveAspectRatio="none">
+          <path d={`M0 0L${e.box.w} ${e.box.h}M${e.box.w} 0L0 ${e.box.h}`} stroke={CHIP.red} strokeWidth={2.5} vectorEffect="non-scaling-stroke" />
+        </svg>
+      ))}
+      {edits.map((e) => e.kind !== "look" && e.kind !== "reshape" ? null : (
+        <div key={`o${e.id}`} data-markup-outlined={e.kind} className="pointer-events-none absolute" style={{ left: e.box.x, top: e.box.y, width: e.box.w, height: e.box.h, outline: `2px ${e.kind === "look" ? "solid" : "dashed"} ${CHIP.green}`, background: "rgba(61,220,132,.06)" }} />
+      ))}
+      {/* ✥ pointed at a part: its outline, and its tag with ✕ Remove and Reshape (a short pick plus "+ note"). */}
+      {tool === "move" && hover && !drag && !lookDrag ? (
+        <>
+          <div data-markup-hover="" className="pointer-events-none absolute" style={{ left: hover.box.x, top: hover.box.y, width: hover.box.w, height: hover.box.h, outline: `1.5px dashed ${moveMode === "look" ? CHIP.green : "rgba(255,255,255,.8)"}` }} />
+          {moveMode === "move" ? (
+            <div data-markup-part-tag={hover.name} className="absolute flex items-center" style={{ left: Math.max(4, Math.min(view.w - 250, hover.box.x)), top: Math.max(4, hover.box.y - 26), gap: 3, padding: "2px 4px", borderRadius: 6, background: "rgba(10,6,18,.95)", border: `1px solid ${LINE}`, color: "#f6f1ff", font: "700 10.5px ui-monospace, monospace", cursor: "default", zIndex: 4 }}
+              onPointerEnter={() => { holdTag.current = true; }} onPointerLeave={() => { holdTag.current = false; setShapes(false); }} onPointerDown={(e) => e.stopPropagation()}>
+              <span style={{ maxWidth: 110, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: SOFT }}>{hover.name}</span>
+              <button type="button" data-markup-remove="" title="Remove this part (greyed and crossed out here; the board is not changed)" style={{ ...btn, color: CHIP.red, borderColor: CHIP.red }} onClick={() => removePart(hover.el)}>✕ Remove</button>
+              <span style={{ position: "relative" }}>
+                <button type="button" data-markup-reshape="" aria-expanded={shapes} title="Reshape: list, table, cards, one row, smaller, bigger" style={{ ...btn, ...(shapes ? lit : {}) }} onClick={() => setShapes((s) => !s)}>Reshape ▾</button>
+                {shapes ? (
+                  <span data-markup-shapes="" className="absolute flex flex-col" style={{ left: 0, top: "calc(100% + 3px)", gap: 2, padding: 3, borderRadius: 6, background: "rgba(10,6,18,.97)", border: `1px solid ${LINE}`, minWidth: 96 }}>
+                    {RESHAPES.map((s) => <button key={s} type="button" data-markup-shape-pick={s} style={{ ...btn, textAlign: "left" }} onClick={() => reshapePart(hover.el, s)}>{s === "note" ? "+ note" : reshapeWords(s)}</button>)}
+                  </span>
+                ) : null}
+              </span>
+            </div>
+          ) : null}
+        </>
+      ) : null}
+      {/* ⧉ Copy look: A's see-through copy follows the pointer; the part it would restyle is outlined in green. */}
+      {lookDrag ? (
+        <>
+          {lookDrag.over ? (() => { const b = boxOfEl(lookDrag.over); return <div data-markup-look-onto="" className="pointer-events-none absolute" style={{ left: b.x, top: b.y, width: b.w, height: b.h, outline: `2px solid ${CHIP.green}`, background: "rgba(61,220,132,.08)" }} />; })() : null}
+          <Copy el={lookDrag.el} box={{ x: lookDrag.at[0] - lookDrag.grab[0], y: lookDrag.at[1] - lookDrag.grab[1], ...lookDrag.size }} opacity={0.45} data-markup-look-ghost="" style={{ pointerEvents: "none", outlineColor: CHIP.green }} />
+          <span className="pointer-events-none absolute" style={{ left: lookDrag.at[0] + 14, top: lookDrag.at[1] + 14, fontSize: 12, fontWeight: 700, color: "#04121c", background: lookDrag.over ? CHIP.green : "#aab", borderRadius: 4, padding: "1px 6px", fontFamily: "ui-monospace, monospace", whiteSpace: "nowrap" }}>{lookDrag.over ? `make "${nameOf(describe(lookDrag.over, "near")).slice(0, 30)}" look like this` : "drop on a part"}</span>
+        </>
+      ) : null}
+      {/* 🔍 Edges: the edge lit on the page, the lens beside the pointer, and every line on that edge, named. */}
+      {tool === "edges" && edge ? (() => {
+        const size = 168, gap = 22;
+        const lx = edge.at[0] + gap + size + 8 + 300 < view.w ? edge.at[0] + gap : Math.max(4, edge.at[0] - gap - size - 308);
+        const ly = Math.max(4, Math.min(view.h - size - 80, edge.at[1] - size / 2));
+        const line = litLine !== null ? edge.lines[litLine] : null;
+        return (
+          <>
+            <div data-markup-edge-box={edge.side} className="pointer-events-none absolute" style={{ left: edge.box.x, top: edge.box.y, width: edge.box.w, height: edge.box.h, outline: "1px dashed rgba(255,255,255,.7)" }} />
+            {line ? <div data-markup-edge-lit={line.kind} className="pointer-events-none absolute" style={{ left: line.box.x - 1, top: line.box.y - 1, width: line.box.w + 2, height: line.box.h + 2, outline: `2px solid ${AMBER}`, background: "rgba(255,194,58,.22)" }} /> : null}
+            <Lens el={edge.el} at={edge.at} lit={line?.box ?? null} size={size} style={{ left: lx, top: ly }} />
+            <div data-markup-edges={edge.lines.length} className="absolute flex flex-col" style={{ left: lx + size + 8, top: ly, width: 300, maxHeight: Math.min(320, view.h - ly - 8), overflowY: "auto", gap: 2, padding: "5px 6px", borderRadius: 8, background: "rgba(10,6,18,.96)", border: `1px solid ${LINE}`, color: "#f6f1ff", font: "11px ui-monospace, monospace", cursor: "default", zIndex: 4 }}
+              onPointerDown={(e) => e.stopPropagation()} onPointerLeave={() => setLitLine(null)}>
+              <span data-markup-edges-head="" style={{ color: SOFT, fontSize: 10.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} title={`${edge.name}, ${edge.side} edge`}>
+                <b style={{ color: "#fff" }}>{edge.name.slice(0, 26)}</b> · {edge.side} edge · {edge.pinned ? "held: click elsewhere to look again" : "click to hold"}
+              </span>
+              {edge.lines.map((l, i) => (
+                <span key={i} data-markup-edge-line={l.kind} className="flex items-center" style={{ gap: 3, padding: "1px 2px", borderRadius: 4, background: litLine === i ? "rgba(255,194,58,.16)" : "transparent" }} onPointerEnter={() => setLitLine(i)}>
+                  <button type="button" data-markup-edge-remove={i} title={`Remove it: ${l.css}`} style={{ flex: "1 1 auto", minWidth: 0, textAlign: "left", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "#fff" }} onClick={() => edgeEdit(edge, i, "remove")}>{lineWords(l)}</button>
+                  <button type="button" data-markup-edge-soften={i} title="Soften it" style={btn} onClick={() => edgeEdit(edge, i, "soften")}>Soften</button>
+                  <button type="button" data-markup-edge-note={i} title="A note about it" style={btn} onClick={() => edgeEdit(edge, i, "note")}>+ note</button>
+                </span>
+              ))}
+            </div>
+          </>
+        );
+      })() : null}
       {/* 💭 BUBBLE: each edit is one small chip (28 px): its number in a ring of its colour; hover says what it is. */}
       {edits.map((s, i) => {
         const { left, top } = places[i]!;
@@ -951,7 +1123,12 @@ function Layer() {
         {/* The row: the tools, Send, Snapshot, Done. Above the message box the words typed in the box are its note. */}
         <div data-markup-bar={home ? "dock" : "floating"} data-markup-folded={home?.folded ? "" : undefined} role="toolbar" aria-label="Mark up tools" className="flex items-center rounded-lg" style={{ gap: 2, maxWidth: "100%", color: "#f6f1ff", fontFamily: "ui-monospace, monospace", flexWrap: home?.folded ? "nowrap" : "wrap", ...(home ? {} : { background: "rgba(10,6,18,.94)", border: `1px solid ${LINE}`, padding: "5px 7px" }) }}>
           {/* ✍️ WORDS: in the Add bar, icons only (names on hover); folded, only the tools used last. */}
-          {(home?.folded && !more ? ALL_TOOLS.filter((t) => recent.includes(t) || t === tool) : ALL_TOOLS).map((t) => <React.Fragment key={t}>{toolBtn(t, home ? TOOL_ICON[t] : TOOL_WORDS[t], TOOL_TITLE[t])}</React.Fragment>)}
+          {(home?.folded && !more ? ALL_TOOLS.filter((t) => recent.includes(t) || t === tool) : ALL_TOOLS).map((t) => <React.Fragment key={t}>{toolBtn(t, home ? TOOL_ICON[t] : TOOL_WORDS[t], TOOL_TITLE[t])}{t === "move" && tool === "move" ? (
+            /* 🖍️ MARKUP4: ✥'s switch: Move (as before), or Copy look (press part A, drop it on part B). */
+            <span data-markup-move-switch={moveMode} className="flex" style={{ gap: 1 }}>
+              {(["move", "look"] as const).map((m) => <button key={m} type="button" data-markup-move-mode={m} aria-pressed={moveMode === m} title={m === "move" ? "Move: drag a part to where it should go" : "Copy look: press a part, drop it on another: that one should look like it"} style={{ ...btn, ...(moveMode === m ? lit : {}) }} onClick={() => setMoveMode(m)}>{m === "move" ? (home ? "⇢" : "Move") : (home ? "⧉" : "⧉ Copy look")}</button>)}
+            </span>
+          ) : null}</React.Fragment>)}
           {focus ? (
             <>
               <button type="button" data-markup-zoom="" aria-pressed={zoom} style={{ ...btn, ...(zoom ? lit : {}) }} title="Zoom the focus box to fill the view" onClick={() => setZoom(!zoom)}>Zoom</button>
