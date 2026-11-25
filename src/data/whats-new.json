@@ -911,6 +911,17 @@
       "removed": [
         { "words": "The Archive key on each chat: End already sends a chat to the archive", "where": "[data-manager-pane] [data-manager-archive]", "near": "[data-manager-end]", "side": "left", "w": 18, "h": 18 }
       ]
+    },
+    {
+      "merge": 176,
+      "commit": "lane",
+      "at": "2026-11-24T16:30:00-08:00",
+      "added": [
+        { "words": "Questions can be sorted by chat, type or date, and your last pick is kept", "where": "[data-inbox-sort]", "in": "Agents → Questions & guides", "path": ["[data-agents-key]", "[data-head-open=\"questions\"]", "[data-inbox-tab=\"questions\"]"], "explain": "Chat puts each question under the chat that asked it, Type under what it is about, Date under the day it was asked, newest first. The Builder remembers which one you picked." }
+      ],
+      "removed": [
+        { "words": "A question two chats asked shows once: the copy closed as \"Merged into …\" is hidden, even under Answered" }
+      ]
     }
   ]
 }

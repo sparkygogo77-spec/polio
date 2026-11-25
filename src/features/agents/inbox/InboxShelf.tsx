@@ -15,7 +15,7 @@ import { STATE_COLOUR, isOpen, pictureUrl, type Decision, type LanesFeed } from 
 import { QuestionCard, SinceCard } from "./InboxCard";
 import { useStudio } from "@/features/studio/board/store";
 import { designFromBoard, designWords, keepDesign, loadDesign, useCardDesign } from "./design";
-import { dayOf, groupQuestions, guideBlocks, picturesByChat, picturesOf, shelfOf, type Guide, type ShelfKey } from "./inbox";
+import { QUESTION_SORTS, askerOf, dayOf, guideBlocks, isMerged, isQuestionSort, picturesByChat, picturesOf, shelfOf, sortQuestions, type Guide, type QuestionSort, type ShelfKey } from "./inbox";
 import { pressShelf, useInbox } from "./store";
 
 const INK = "#f6f1ff", SOFT = "#d9d0ee", DIM = "#a9b6c8", BLUE = "#9fe3ff";
@@ -48,16 +48,45 @@ export function InboxTabs({ feed, tone = BLUE }: { feed: LanesFeed | null; tone?
   );
 }
 
+/** 🔀 SORT: J's last pick of how the questions are sorted, kept in this browser. */
+const SORT_KEY = "polio.inbox.sort";
+function useQuestionSort(): [QuestionSort, (s: QuestionSort) => void] {
+  const [by, setBy] = React.useState<QuestionSort>("chat");
+  React.useEffect(() => { try { const v = localStorage.getItem(SORT_KEY); if (isQuestionSort(v)) setBy(v); } catch { /* private window */ } }, []);
+  const pick = (v: QuestionSort) => { setBy(v); try { localStorage.setItem(SORT_KEY, v); } catch { /* private window */ } };
+  return [by, pick];
+}
+
+/** 🔀 SORT (J, 24 Nov: "make sure questions can be sorted by chat or type or date"): three small keys, one press each. */
+function SortKeys({ by, onPick }: { by: QuestionSort; onPick: (s: QuestionSort) => void }) {
+  return (
+    <div data-inbox-sort={by} role="radiogroup" aria-label="Sort the questions by" className="flex items-center gap-1 self-end" style={{ fontSize: 10.5 }}>
+      <span aria-hidden style={{ color: DIM }}>Sort</span>
+      {QUESTION_SORTS.map((o) => {
+        const on = o.key === by;
+        return (
+          <button key={o.key} type="button" role="radio" aria-checked={on} data-inbox-sort-key={o.key} onClick={() => onPick(o.key)}
+            className="rounded-full font-bold" style={{ height: 20, padding: "0 8px", color: on ? "#04121a" : INK, background: on ? BLUE : "rgba(255,255,255,.1)", border: `1px solid ${on ? BLUE : "rgba(255,255,255,.28)"}` }}>
+            {o.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /** What the open inbox view holds, in the space right of the panel. `onAnswered` reads the feed again. */
 export function InboxPage({ feed, base, now, onAnswered }: { feed: LanesFeed | null; base: string; now: number; onAnswered: () => void }) {
   const { inbox, open, guide, picture } = useInbox();
   /* What J answered here folds away at once, until the feed says the same. */
   const [answered, setAnswered] = React.useState<Record<string, string>>({});
   const [showDone, setShowDone] = React.useState(false);
+  const [by, setBy] = useQuestionSort();
   if (!open) return null;
-  const questions = feed?.questions ?? [];
+  /* 🔀 SORT (J, 24 Nov): a question closed as "Merged into …" (two chats asked the same) shows nowhere, not even as answered. */
+  const questions = (feed?.questions ?? []).filter((d) => !isMerged(d));
   const waits = (d: Decision) => isOpen(d) && !answered[d.id];
-  const groups = feed ? groupQuestions(feed, questions.filter(waits)) : [];
+  const groups = feed ? sortQuestions(feed, questions.filter(waits), by) : [];
   const done = questions.filter((d) => !waits(d));
   const pics = open === "pictures" ? picturesOf(feed, inbox) : [];
   const title = open === "since" ? "Since your last message" : open === "questions" ? `Questions · ${questions.filter(waits).length} wait on you` : open === "guides" ? `Guides · ${inbox.guides.length}` : `Pictures · ${pics.length}`;
@@ -69,10 +98,11 @@ export function InboxPage({ feed, base, now, onAnswered }: { feed: LanesFeed | n
           {/* The first part of every message: what landed since the last one, short; the whole list is under Since. */}
           <SinceCard untold={inbox.since.untold} told={[]} folded />
           <DesignLine />
+          {groups.length ? <SortKeys by={by} onPick={setBy} /> : null}
           {groups.map((g) => (
-            <section key={g.key} data-inbox-group={g.key} className="flex flex-col gap-1.5">
+            <section key={g.key} data-inbox-group={g.key} data-inbox-group-who={g.who} className="flex flex-col gap-1.5">
               <h4 className="m-0 font-bold" style={{ fontSize: 11.5, letterSpacing: ".04em", color: BLUE, textTransform: "uppercase" }}>{g.who} · {g.list.length}</h4>
-              {g.list.map((d) => <QuestionCard key={d.id} d={d} who={g.who} colour={g.chat ? STATE_COLOUR[g.chat.state] : STATE_COLOUR.need} now={now} onAnswered={(q, a) => { setAnswered((m) => ({ ...m, [q.id]: a })); onAnswered(); }} />)}
+              {g.list.map((d) => { const asker = feed ? askerOf(feed, d) : null, chat = g.chat ?? asker?.chat ?? null; return <QuestionCard key={d.id} d={d} who={by === "chat" ? g.who : asker?.who ?? g.who} colour={chat ? STATE_COLOUR[chat.state] : STATE_COLOUR.need} now={now} onAnswered={(q, a) => { setAnswered((m) => ({ ...m, [q.id]: a })); onAnswered(); }} />; })}
             </section>
           ))}
           {!groups.length ? <p data-inbox-none="" className="m-0" style={{ fontSize: 12, color: SOFT }}>No question waits on you.</p> : null}
