@@ -911,6 +911,15 @@
       "removed": [
         { "words": "The Archive key on each chat: End already sends a chat to the archive", "where": "[data-manager-pane] [data-manager-archive]", "near": "[data-manager-end]", "side": "left", "w": 18, "h": 18 }
       ]
+    },
+    {
+      "merge": 175,
+      "commit": "lane",
+      "at": "2026-11-24T15:30:00-08:00",
+      "added": [],
+      "removed": [
+        { "words": "The strip under the chat counter (\"N working: drag up for more room\" and \"more chats is faster, not cheaper\"): the counter and its slider stay, and your console slider still sets the number", "where": "[data-chat-room-more]", "near": "[data-chat-room-count]", "side": "below", "w": 256, "h": 90 }
+      ]
     }
   ]
 }
