@@ -39,7 +39,10 @@ import { askNote, closeMarkup, markSent, useMarkup, withIterations } from "./sto
 type Tool = "auto" | "arrow" | "area" | "move" | "focus" | "rename";
 type Paint = (g: CanvasRenderingContext2D, map: (p: Pt) => Pt, k: number) => void;
 
-const INK = "#ff3b6b";
+/* 🖍️ MARKUP4 Part 0 (J, 24 Nov, markup-ink: "White with a dark edge"): strokes, arrows and numbers are white, each
+   drawn over a dark edge so they read on light and dark parts alike. */
+export const INK = "#ffffff";
+export const INK_EDGE = "rgba(4,6,12,.9)";
 const BLUE = "#3aa0ff";
 const AMBER = "#ffc23a";
 const LIVE_BUILDER = "https://polio-two.vercel.app";
@@ -80,6 +83,11 @@ function typingHoles(holes: Box[]): boolean {
     return true;
   }
   return false;
+}
+/** 🖍️ MARKUP4 Part 0: a message box's own Send key on screen (the docked panel's, or the whole-screen manager's). */
+export const BOX_SEND = "[data-void-input] [data-void-send='say'], [data-void-input] [data-manager-term-send='say']";
+function boxSendOnScreen(): Element | null {
+  return [...document.querySelectorAll(BOX_SEND)].find((e) => { const r = e.getBoundingClientRect(); return onScreen(r) && uncovered(e); }) ?? null;
 }
 function findHome(): Home | null {
   const dock = [...document.querySelectorAll<HTMLElement>("[data-markup-dock]")].find((d) => uncovered(d));
@@ -208,12 +216,15 @@ function drawStroke(g: CanvasRenderingContext2D, s: Pick<StrokeEdit, "points" | 
   const pts = s.points.map(map);
   if (pts.length < 2) return;
   g.save();
-  g.strokeStyle = INK; g.lineWidth = width; g.lineCap = "round"; g.lineJoin = "round";
-  g.shadowColor = "rgba(0,0,0,.6)"; g.shadowBlur = 2;
-  g.beginPath(); g.moveTo(...pts[0]!); for (const p of pts.slice(1)) g.lineTo(...p);
-  if (s.shape === "circle") g.closePath();
-  g.stroke();
-  if (s.shape === "arrow") arrowHead(g, pts, width * 4);
+  g.lineCap = "round"; g.lineJoin = "round";
+  /* The dark edge first, a little wider, then the white line over it. */
+  for (const [colour, w] of [[INK_EDGE, width + 3], [INK, width]] as const) {
+    g.strokeStyle = colour; g.lineWidth = w;
+    g.beginPath(); g.moveTo(...pts[0]!); for (const p of pts.slice(1)) g.lineTo(...p);
+    if (s.shape === "circle") g.closePath();
+    g.stroke();
+    if (s.shape === "arrow") arrowHead(g, pts, width * 4);
+  }
   g.restore();
 }
 
@@ -401,6 +412,16 @@ function freeze(): () => void {
   return () => { for (const a of paused) { try { a.play(); } catch { /* gone already */ } } };
 }
 
+/** 🖍️ MARKUP4 Part 0: one stroke as J sees it: a dark edge under a white line (and its arrow head, both). */
+function InkPath({ d, arrow }: { d: string; arrow: boolean }) {
+  return (
+    <>
+      <path data-markup-ink-edge="" d={d} fill="none" stroke={INK_EDGE} strokeWidth={5.5} strokeLinecap="round" strokeLinejoin="round" markerEnd={arrow ? "url(#markup-head-edge)" : undefined} />
+      <path data-markup-ink-line="" d={d} fill="none" stroke={INK} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" markerEnd={arrow ? "url(#markup-head)" : undefined} />
+    </>
+  );
+}
+
 /** A see-through copy of a part, drawn in the layer at a box. */
 function Copy({ el, box, opacity = 0.6, ...rest }: { el: Element; box: Box; opacity?: number } & React.HTMLAttributes<HTMLDivElement>) {
   const host = React.useRef<HTMLDivElement | null>(null);
@@ -509,6 +530,9 @@ function Layer() {
   /* With the row floating, the panel's line still takes presses (J types there): its holes, without a dock. */
   const [free, setFree] = React.useState<Box[]>([]);
   const docked = !!home || coordOn;
+  /* 🖍️ MARKUP4 Part 0 (J, 24 Nov, markup-send: "One Send: the message box"): while a message box's Send is on screen it
+     is the only Send (it carries the marks with the words); the row keeps its own only when no box's Send shows. */
+  const [boxSend, setBoxSend] = React.useState(false);
   React.useEffect(() => {
     if (!docked) return;
     const key = (e: KeyboardEvent) => {
@@ -529,6 +553,7 @@ function Layer() {
     const own: Box[] = []; if (!next && !zoomed) typingHoles(own);
     setFree((was) => (was.length === own.length && was.every((h, i) => h.x === own[i]!.x && h.y === own[i]!.y && h.w === own[i]!.w && h.h === own[i]!.h) ? was : own));
     setCoordOn([...document.querySelectorAll("[data-void-input]")].some((f) => { const r = f.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < window.innerHeight; }));
+    setBoxSend(!!boxSendOnScreen());
   }, [zoomed]);
   React.useLayoutEffect(() => {
     look();
@@ -803,11 +828,14 @@ function Layer() {
       <svg data-markup-ink={strokesNow.length} className="absolute inset-0 h-full w-full" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
         onDoubleClick={(e) => { if (tool === "auto" || tool === "arrow" || tool === "move") openRename(e.clientX, e.clientY); }}
         style={{ background: "rgba(255,255,255,.015)", outline: `3px solid ${home?.tint ?? SOFT}`, outlineOffset: -3 }}>
-        <defs><marker id="markup-head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0L10,5L0,10" fill="none" stroke={INK} strokeWidth="2" /></marker></defs>
+        <defs>
+          <marker id="markup-head" viewBox="-2 -2 14 14" refX="8" refY="5" markerWidth="18" markerHeight="18" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,0L10,5L0,10" fill="none" stroke={INK} strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" /></marker>
+          <marker id="markup-head-edge" viewBox="-2 -2 14 14" refX="8" refY="5" markerWidth="18" markerHeight="18" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,0L10,5L0,10" fill="none" stroke={INK_EDGE} strokeWidth="4.4" strokeLinecap="round" strokeLinejoin="round" /></marker>
+        </defs>
         {edits.map((s) => s.kind !== "stroke" ? null : (
           <g key={s.id} data-markup-stroke={nOf(s.id)} data-markup-shape={s.shape} data-markup-count={s.elements.length}>
             {s.elements.map((e, j) => <rect key={j} x={e.box.x} y={e.box.y} width={e.box.w} height={e.box.h} fill="none" stroke="#7fd3ff" strokeOpacity={0.55} strokeDasharray="4 3" />)}
-            <path d={pathOf(s.points, s.shape === "circle")} fill="none" stroke={INK} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" markerEnd={s.shape === "arrow" ? "url(#markup-head)" : undefined} />
+            <InkPath d={pathOf(s.points, s.shape === "circle")} arrow={s.shape === "arrow"} />
           </g>
         ))}
         {/* Where a moved part came from: a faint outline. */}
@@ -818,7 +846,7 @@ function Layer() {
           if (j < 0 || !places[i] || !places[j]) return null;
           return <line key={`l${e.id}`} data-markup-link={`${i + 1}→${j + 1}`} x1={places[i]!.left + 14} y1={places[i]!.top + 12} x2={places[j]!.left + 14} y2={places[j]!.top + 12} stroke={INK} strokeOpacity={0.8} strokeWidth={1.5} strokeDasharray="2 4" strokeLinecap="round" pointerEvents="none" />;
         })}
-        {live ? <path d={pathOf(live)} fill="none" stroke={INK} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" markerEnd={tool === "arrow" ? "url(#markup-head)" : undefined} /> : null}
+        {live ? <InkPath d={pathOf(live)} arrow={tool === "arrow"} /> : null}
       </svg>
       {/* Areas: a box J can slide by its middle and size by its corners, with the ▭ Area tool. */}
       {edits.map((a) => a.kind !== "area" ? null : (
@@ -933,7 +961,7 @@ function Layer() {
           <button type="button" data-markup-undo="" disabled={!edits.length} style={{ ...btn, opacity: edits.length ? 1 : 0.45 }} title="Undo: take the last edit back" aria-label="Undo" onClick={() => { const last = Math.max(...edits.map((e) => e.id)); if (Number.isFinite(last)) remove(last); }}>↶</button>
           {docked ? null : <input data-markup-note="" value={note} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => e.stopPropagation()} placeholder="What is wrong (optional)"
             style={{ width: 200, height: 22, background: "#000", color: "#fff", border: `1px solid ${LINE}`, borderRadius: 6, padding: "0 7px", fontSize: 11 }} />}
-          <button type="button" data-markup-send={edits.length} data-markup-again={failed ? "" : undefined} disabled={!edits.length || busy} title={home?.typing ? "Send every edit to the coordinator, with the words in its message box" : "Send every edit to the coordinator"} style={{ ...btn, marginLeft: home ? "auto" : undefined, color: "#04121c", background: edits.length ? "#fff" : "rgba(255,255,255,.4)" }} onClick={() => void send()}>{failed ? "Send again" : "Send"}{edits.length ? ` · ${edits.length}` : ""}</button>
+          {boxSend ? null : <button type="button" data-markup-send={edits.length} data-markup-again={failed ? "" : undefined} disabled={!edits.length || busy} title={home?.typing ? "Send every edit to the coordinator, with the words in its message box" : "Send every edit to the coordinator"} style={{ ...btn, marginLeft: home ? "auto" : undefined, color: "#04121c", background: edits.length ? "#fff" : "rgba(255,255,255,.4)" }} onClick={() => void send()}>{failed ? "Send again" : "Send"}{edits.length ? ` · ${edits.length}` : ""}</button>}
           {home ? <button type="button" data-markup-more="" aria-pressed={more} style={{ ...btn, ...(more ? lit : {}) }} title={more ? "Fewer: only the tools you used last" : "Every tool, and the list of edits"} aria-label="More tools" onClick={() => setMore((m) => !m)}>⋯</button> : null}
           {/* 🧹 PANEL3 (J, 19 Nov: bundling): one quiet line by Send. */}
           {edits.length && !said ? <span data-markup-bundle="" title={BUNDLE_WORDS} style={{ fontSize: 10.5, color: SOFT, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0, flex: "0 1 auto", padding: "0 4px" }}>{BUNDLE_WORDS}</span> : null}

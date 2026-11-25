@@ -63,7 +63,7 @@ export function BoardChip({ n, edit, words, open = false, style }: { n: number; 
   return (
     <div data-markup-tag={n} data-markup-kind={edit.kind} data-chip-kind={chipKind(edit)} data-chip-open={open ? "" : undefined} className="absolute" title={words}
       style={{ width: 28, height: 28, pointerEvents: "none", ...style }}>
-      <span data-chip-ring="" style={{ position: "absolute", left: 3, top: 1, width: 22, height: 22, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(10,6,18,.92)", boxShadow: `0 0 0 ${open ? 3 : 2}px ${c}, 0 1px 4px rgba(0,0,0,.6)`, color: "#fff", font: "800 11.5px ui-monospace, monospace" }}>{n}</span>
+      <span data-chip-ring="" style={{ position: "absolute", left: 3, top: 1, width: 22, height: 22, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(10,6,18,.92)", boxShadow: `0 0 0 ${open ? 3 : 2}px ${c}, 0 1px 4px rgba(0,0,0,.6)`, color: "#fff", textShadow: "0 0 2px #000, 0 0 1px #000", font: "800 11.5px ui-monospace, monospace" }}>{n}</span>
       <span style={{ position: "absolute", right: 0, bottom: 0, width: 12, height: 12, borderRadius: 3, background: "rgba(10,6,18,.92)", display: "flex", alignItems: "center", justifyContent: "center" }}><ChipMark edit={edit} size={10} /></span>
       {/* What it is, only while its row is pointed at: the chip stays small until J asks. */}
       <div data-markup-card="" style={{ display: open ? "flex" : "none", position: "absolute", left: 30, top: 0, zIndex: 2, gap: 6, width: 230, fontSize: 11.5, color: "#fff", background: "rgba(10,6,18,.95)", border: `1px solid ${c}`, borderRadius: 7, padding: "3px 7px", fontFamily: "ui-monospace, monospace" }}>
