@@ -23,7 +23,13 @@ export type Part = Registered & { place?: string };
 export type Spot = { relation: "before" | "after"; of: string; ofName: string; edge?: "start" | "end" };
 export type Landing = { relation: Relation; of: string; ofName?: string; words: string; beside?: Spot };
 
-type Base = { id: number; note: string; after: number[] };
+/**
+ * 🖍️ PICKMARK (J, 26 Nov: "the edits moves deletes i make on the interface screen itself should be 1 to 1 and
+ * represented in the terminal like a markup"): an edit made on the board itself (not drawn in Mark up) is a line too.
+ * `said` is its whole words (what changed, and which chat and question it reaches); `board` says it came from the
+ * board ("line": one part's change, `boardOf` its part; "saved": Save changes' one line with the one picture).
+ */
+type Base = { id: number; note: string; after: number[]; said?: string; board?: "line" | "saved"; boardOf?: string };
 export type StrokeEdit = Base & { kind: "stroke"; shape: Shape; points: Pt[]; elements: Registered[]; near: Registered[] };
 export type AreaEdit = Base & { kind: "area"; box: Box; elements: Registered[] };
 export type MoveEdit = Base & { kind: "move"; target: Part; from: Box; drop: Box; landing: Landing };
@@ -165,7 +171,8 @@ const partSay = (p: Part) => `"${nameOf(p)}"${p.place ? ` (${p.place})` : ""}`;
 /** The edit's words without its number: what a chat reads first. `nOf` turns an edit id into its number in the list; `inArea` the area a stroke sits in. */
 export function editWords(e: Edit, nOf: (id: number) => number, inArea?: number, edits?: readonly Edit[]): string {
   let s: string;
-  if (e.kind === "move") s = `Move ${partSay(e.target)} to ${e.landing.words}`;
+  if (e.said) s = e.said;
+  else if (e.kind === "move") s = `Move ${partSay(e.target)} to ${e.landing.words}`;
   else if (e.kind === "swap") s = `Swap ${partSay(e.target)} with ${partSay(e.other)}`;
   else if (e.kind === "rename") s = `${renameWords(e)} in ${partSay(e.target)}`;
   else if (e.kind === "look") s = `Make ${partSay(e.target)} look like ${partSay(e.source)}: ${lookWords(e.look)}`;
@@ -207,6 +214,7 @@ export function markWord(e: Edit): string {
 
 /** A few words for J's list row. */
 export function rowWords(e: Edit): string {
+  if (e.said) return e.said.split(/\n/)[0]!;
   if (e.kind === "move") return `Move "${nameOf(e.target)}" ${e.landing.words}`;
   if (e.kind === "swap") return `Swap "${nameOf(e.target)}" ↔ "${nameOf(e.other)}"`;
   if (e.kind === "area") return `Area: ${listNames(e.elements, 2) || "empty board"}`;

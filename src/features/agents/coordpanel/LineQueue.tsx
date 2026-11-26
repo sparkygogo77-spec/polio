@@ -11,7 +11,9 @@
  *   · past six, a count ("+3") opens the rest;
  *   · a press on a chip opens THAT ONE change in a card over the line: its own picture or crop at a size that can be
  *     read, or for a move its details (what, from where, to where). Never the terminal, never a list to scroll;
- *   · a picked part's card carries its tick (goes with the next message) and "Let it go"; a mark's card "Remove";
+ *   · a picked part's card carries its tick (goes with the next message); a mark's card "Remove";
+ *   · 🖍️ PICKMARK (J, 26 Nov): only the latest click is a pick (a new click takes its place), so there is no
+ *     "Let it go"; a change made on the board itself is a line like a mark, and Save changes folds them into one;
  *   · the chips never sit over the prompt or the messages, and a press into the line to type opens an empty box.
  *
  * It takes the place of the pencils at the left of the line (`MarkQueue`) and of the thumbnails laid over the
@@ -24,7 +26,8 @@ import { pressKeyProps, turnHue } from "../panel/PanePolish";
 import { CHIP } from "@/features/markup/Chip";
 import { rowWords, type Edit } from "@/features/markup/edits";
 import { loadKept, removeKept, shownN, useKept, type Pic } from "@/features/markup/kept";
-import { dropClip, tickClip, titleOf, useClip, watchClip, type ClipPick } from "../clip/clip";
+import { tickClip, titleOf, useClip, watchClip, type ClipPick } from "../clip/clip";
+import { watchBoardEdits } from "@/features/markup/boardEdits";
 import { picSrc } from "../park/park";
 import { scrub } from "../privacy";
 
@@ -32,7 +35,7 @@ export const LINE_SHOWN = 6;
 
 /** Marks in the order made, then the board's picks oldest first (the store keeps the newest first): the newest is last, at the right. */
 export const itemsOf = (edits: readonly Edit[], picks: readonly ClipPick[]): Item[] => [
-  ...edits.map((e, i): Item => ({ key: `e${e.id}`, kind: e.kind === "stroke" || e.kind === "area" ? "pencil" : "move", edit: e, n: shownN(i) })),
+  ...edits.map((e, i): Item => ({ key: `e${e.id}`, kind: e.board ? "move" : e.kind === "stroke" || e.kind === "area" ? "pencil" : "move", edit: e, n: shownN(i) })),
   ...[...picks].reverse().map((p): Item => ({ key: `p${p.id}`, kind: "pick", pick: p })),
 ];
 const INK = "#f6f1ff", DIM = "#9aa6b8", TICK = "#7dffb0";
@@ -60,14 +63,14 @@ function Card({ item, pic, missing, tone, priv, bottom, onClose }: { item: Item;
     window.addEventListener("pointerdown", away); window.addEventListener("keydown", esc);
     return () => { window.removeEventListener("pointerdown", away); window.removeEventListener("keydown", esc); };
   }, [onClose]);
-  const title = item.pick ? titleOf(item.pick) : `${item.n}. ${rowWords(item.edit!)}`;
-  const details = item.edit ? moveDetails(item.edit) : [];
+  const title = item.pick ? titleOf(item.pick) : `${item.n}. ${item.edit!.said ?? rowWords(item.edit!)}`;
+  const details = item.edit && !item.edit.board ? moveDetails(item.edit) : [];
   const btn: React.CSSProperties = { height: 26, padding: "0 10px", borderRadius: 7, fontSize: 11.5, fontWeight: 700, color: INK, background: "rgba(255,255,255,.12)", border: "1px solid rgba(255,255,255,.3)" };
   return (
     <div ref={ref} data-line-card={item.key} data-line-card-kind={item.kind} role="dialog" aria-label={scrub(priv, title)} onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}
       className="absolute z-30 flex flex-col gap-2" style={{ right: 6, bottom, width: "min(340px, calc(100% - 12px))", padding: 9, borderRadius: 10, background: "rgba(8,6,14,.97)", border: `1.5px solid ${tone}`, boxShadow: "0 10px 34px rgba(0,0,0,.75)", fontFamily: mono, color: INK }}>
       <div className="flex items-start gap-2">
-        <b data-line-card-title="" className="min-w-0 flex-1" style={{ fontSize: 12, lineHeight: 1.35, overflowWrap: "anywhere" }}>{scrub(priv, title)}</b>
+        <b data-line-card-title="" className="min-w-0 flex-1" style={{ fontSize: 12, lineHeight: 1.35, overflowWrap: "anywhere", whiteSpace: "pre-wrap", maxHeight: "30vh", overflowY: "auto" }}>{scrub(priv, title)}</b>
         <button type="button" data-line-card-close="" aria-label="Close" onClick={onClose} className="shrink-0 rounded p-0.5" style={{ color: DIM }}><X style={{ width: 14, height: 14 }} /></button>
       </div>
       {pic ? (
@@ -86,7 +89,7 @@ function Card({ item, pic, missing, tone, priv, bottom, onClose }: { item: Item;
             <button type="button" data-clip-tick="" aria-pressed={item.pick.ticked} disabled={!item.pick.pic} onClick={() => tickClip(item.pick!.id)} style={{ ...btn, ...(item.pick.ticked ? { color: "#04121c", background: TICK, borderColor: TICK } : {}), opacity: item.pick.pic ? 1 : 0.5 }}>
               {item.pick.ticked ? "Goes with your next message ✓" : "Add to your next message"}
             </button>
-            <button type="button" data-clip-drop="" onClick={() => { dropClip(item.pick!.id); onClose(); }} style={btn}>Let it go</button>
+            {/* 🖍️ PICKMARK: nothing to let go of one by one; the next click takes this pick's place. Only a ticked one stays, and its tick is its way out. */}
           </>
         ) : (
           <button type="button" data-line-card-remove="" onClick={() => { removeKept(item.edit!.id); onClose(); }} style={btn}>Remove this change</button>
@@ -118,6 +121,8 @@ export function LineCard({ tone, priv = false, bottom }: { tone: string; priv?: 
 export function LineQueue({ tone, priv = false, lineTone = tone, shapeTone = turnHue(lineTone, -100), edits: withEdits = true }: { tone: string; priv?: boolean; lineTone?: string; shapeTone?: string; edits?: boolean }) {
   React.useEffect(() => loadKept(), []);
   React.useEffect(() => watchClip(), []);
+  /* 🖍️ PICKMARK: what J changes on the board itself is a line here too, one per part. */
+  React.useEffect(() => watchBoardEdits(), []);
   const { edits, picks, items: every } = useItems();
   /* 🪟 BEZEL part 3: docked, the edits are the line's one +N key (markup/NotePrompt); only the board picks stay here. */
   const items = withEdits ? every : every.filter((x) => x.kind === "pick");

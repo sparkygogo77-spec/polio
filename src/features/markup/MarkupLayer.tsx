@@ -549,6 +549,8 @@ function Layer() {
       for (const e of edits) {
         if (stop) return;
         if (e.kind === "area" && (e.box.w < 8 || e.box.h < 8)) continue;
+        /* 🖍️ PICKMARK: a board line has no picture of its own, and Save changes' line keeps the one it was given. */
+        if (e.board) continue;
         const sig = `${sigOf(e)}|${edits.indexOf(e)}|${JSON.stringify(focus)}`;
         if (useKept.getState().pics[e.id]?.sig === sig) continue;
         const p = await picsOf(e, edits, focusRef.current);

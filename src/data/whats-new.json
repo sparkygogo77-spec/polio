@@ -1007,6 +1007,19 @@
         { "words": "The Helper keeps the idle-stopper running: a chat program idle 10 minutes stops by itself, even if its Startup entry is gone", "where": "[data-running-key]", "in": "Agents → coordinator panel", "path": ["[data-agents-key]"], "explain": "Only the program stops: the chat stays in the sidebar and starts again when you type in it. Needs the Polio Helper updated on your PC." }
       ],
       "removed": []
+    },
+    {
+      "merge": 184,
+      "commit": "lane",
+      "at": "2026-11-26T15:40:00-08:00",
+      "added": [
+        { "words": "Only your latest click on the board is a pick box; a new click takes its place", "where": "[data-clip-pick]", "in": "the coordinator's line", "explain": "Click a part on the board and its picture shows at the right of the coordinator's line. Click another and it replaces the first, so nothing stacks up. A pick you ticked to go with your next message stays until it is sent." },
+        { "words": "Each change you make to a picked piece on the board is one line: moved, resized, renamed or deleted, with the chat and question it reaches", "where": "[data-line-edits]", "in": "the coordinator's line", "explain": "Bring a question card onto the board with the pick button, then drag, stretch, rename or delete its parts. Each changed part is one line in your waiting edits, in words such as: Moved ASK's \"Question\" 64 px right. Put a part back and its line goes." },
+        { "words": "Save changes in the top bar: the board's changes as one numbered picture, in one line", "where": "[data-save-changes]", "explain": "The button is there only while something on the board is changed. One press takes one picture of the board with every change outlined and numbered (blue: where it was, an arrow, where it is; red and crossed: deleted) and folds the lines into one line that carries it. It goes with your next message like any other mark." }
+      ],
+      "removed": [
+        { "words": "Let it go on a pick's card: the next click takes the pick's place", "where": "[data-clip-drop]", "near": "[data-clip-tick]", "side": "right", "w": 70, "h": 26 }
+      ]
     }
   ]
 }

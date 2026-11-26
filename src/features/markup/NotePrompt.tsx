@@ -80,6 +80,8 @@ export function NotePrompt({ tone, stacked = false }: { tone: string; stacked?: 
             {/* 🪟 BEZEL item 14: the number alone, larger, in its kind's colour on no ground; no "(area)" word (the kind is on hover). */}
             <span data-note-tag={n} data-note-kind={e.kind} aria-hidden style={{ flex: "none", minWidth: 16, textAlign: "right", fontSize: 15, fontWeight: 900, lineHeight: 1, color: c, background: "transparent" }}>{n}</span>
             {linked !== undefined ? <b data-note-link={`${n}→${nOf(linked)}`} style={{ flex: "none", color: c, fontSize: 11 }}>→ {nOf(linked)}</b> : null}
+            {/* 🖍️ PICKMARK: a change made on the board says itself (what changed, which chat and question it reaches); its note stays beside it. */}
+            {e.said ? <span data-note-said={n} title={e.said} style={{ flex: "3 1 0", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "#fff", fontSize: 12 }}>{rowWords(e)}</span> : null}
             <input data-note-input={n} ref={(el) => { if (el) inputs.current.set(e.id, el); else inputs.current.delete(e.id); }}
               aria-label={`Note on mark ${n}, the ${markWord(e)}`} value={e.note} placeholder={linked === undefined && i === edits.length - 1 ? "what to change here (^ links it to your next mark)" : "what to change here"}
               onChange={(ev) => { const v = ev.target.value; setEdits((all) => all.map((x) => (x.id === e.id ? { ...x, note: v } : x))); }}
