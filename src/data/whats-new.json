@@ -996,6 +996,7 @@
         {
           "words": "Every chat card shows one running line of what it is doing",
           "where": "[data-feed-line]",
+          "in": "Agents → chat cards",
           "path": [
             "[data-agents-key]"
           ],
@@ -1004,6 +1005,7 @@
         {
           "words": "A checklist of what every chat card shows",
           "where": "[data-feed-key]",
+          "in": "Agents → coordinator head",
           "path": [
             "[data-agents-key]"
           ],
