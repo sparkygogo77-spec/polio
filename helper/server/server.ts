@@ -30,7 +30,13 @@
  *                                    the PC as sums and kinds, never a
  *                                    pid, a path or a command line (CORS
  *                                    allows exactly this origin, nothing
- *                                    else)
+ *                                    else). 🧹 SWEEP: GET /lanes/chats, each
+ *                                    Claude chat program on this PC (name,
+ *                                    idle minutes, memory, pid; no path or
+ *                                    command), and POST /lanes/chats/stop,
+ *                                    J's Stop on one of those rows: only a
+ *                                    pid on that list that is still a Claude
+ *                                    Code program or a `next` server
  *     http://127.0.0.1:<port>        the dock: the frame this server draws
  *                                    inside the Builder (GET /dock). Pairing,
  *                                    requests, the stream and every control
@@ -81,6 +87,7 @@ import { MARKUP_MAX_BODY } from "./markup.ts";
 import { handlePack } from "../pack/route.ts";
 import { benchRoute } from "./bench.ts";
 import { limitsFileFor, readLimits, setChatSlots } from "./limits.ts";
+import { KEEP_EVERY_MS, WatcherKeeper, chatsNowFileFor, readChatsNow, stopProgram, type Starter, type StopDeps } from "./chatsNow.ts";
 import type { Pairing } from "./pairing.ts";
 import { readWatch, watchDirsFor } from "./watch.ts";
 import { REMOVE_CODE_MS, REMOVE_WORD, RemoveGate, type SelfRemover } from "../remove/self-remove.ts";
@@ -129,6 +136,8 @@ export async function startHelperServer(opts: {
   lanes?: LanesFiles;
   /** The token caps: GET /caps shows them, POST /caps {by: "j", tokensPerDay} changes the daily one. */
   caps?: { get(): CapsView; set(c: { tokensPerDay: number }): void };
+  /** 🧹 SWEEP: `keep` has this Helper look every minute that the idle watch is running (main.ts sets it); the rest are a test's stand-ins. */
+  chats?: { keep?: boolean; start?: Starter; stopper?: StopDeps };
   /** The PC reader behind "Everything Claude is doing" (helper/pc/watch.ts); without it /api/pc/* says so. */
   pc?: PcReader;
   /** Which Helper this is (helper/install/version.ts); GET /health says it, so an old one shows. */
@@ -172,6 +181,12 @@ export async function startHelperServer(opts: {
     req.on("end", () => { try { resolve(parts.length ? JSON.parse(Buffer.concat(parts).toString("utf8")) : {}); } catch { reject(new Error("not JSON")); } });
     req.on("error", reject);
   });
+
+  /* 🧹 SWEEP: the idle watch, started by this Helper whenever its file has gone old (chatsNow.ts). */
+  const keeper = opts.lanes ? new WatcherKeeper(opts.lanes.file, opts.chats?.start) : null;
+  const keeping = keeper && opts.chats?.keep ? setInterval(() => { try { keeper.check(); } catch { /* the next minute looks again */ } }, KEEP_EVERY_MS) : null;
+  keeping?.unref();
+  if (keeping) try { keeper!.check(); } catch { /* as above */ }
 
   const onMessage = (m: Message) => { const line = JSON.stringify(m) + "\n"; for (const s of streams) s.write(line); };
   const unsubscribe = opts.runner.subscribe(onMessage);
@@ -228,6 +243,20 @@ export async function startHelperServer(opts: {
         if (method === "POST") { try { lb = await body(req); } catch (e) { return send(res, 400, { ok: false, error: String((e as Error).message) }, cors); } }
         const r = method === "POST" ? setChatSlots(limitsFileFor(opts.lanes.file), lb) : method === "GET" ? readLimits(limitsFileFor(opts.lanes.file)) : { ok: false as const, status: 405, error: "GET or POST" };
         return send(res, r.ok ? 200 : r.status, r, cors);
+      }
+      /* 🧹 SWEEP: every Claude chat program on this PC (GET), and J's Stop on one row (POST …/stop {pid}). */
+      if (path === "/lanes/chats" || path === "/lanes/chats/stop") {
+        const stop = path.endsWith("/stop");
+        if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": stop ? "POST" : "GET", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); }
+        if (!opts.lanes || !keeper) return send(res, 404, { ok: false, error: "this helper has no Pleo folder" }, cors);
+        if (!stop && method === "GET") return send(res, 200, readChatsNow(chatsNowFileFor(opts.lanes.file), keeper.check()), cors);
+        if (stop && method === "POST") {
+          let sb: unknown;
+          try { sb = await body(req); } catch (e) { return send(res, 400, { ok: false, error: String((e as Error).message) }, cors); }
+          const r = await stopProgram(opts.lanes.file, sb, opts.chats?.stopper);
+          return send(res, r.ok ? 200 : r.status, r, cors);
+        }
+        return send(res, 405, { ok: false, error: stop ? "POST" : "GET" }, cors);
       }
       const WRITES = ["/lanes/answer", "/lanes/ask", "/lanes/archive", "/lanes/press", "/lanes/name"];
       if (WRITES.includes(path) && method === "OPTIONS") {
@@ -424,6 +453,7 @@ export async function startHelperServer(opts: {
   return {
     server, port,
     close: () => new Promise<void>((resolve) => {
+      if (keeping) clearInterval(keeping);
       unsubscribe();
       for (const s of streams) s.end();
       server.close(() => resolve());
