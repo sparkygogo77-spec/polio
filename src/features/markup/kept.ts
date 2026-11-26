@@ -18,7 +18,7 @@ import type { Box } from "./geometry.ts";
 
 export type Pic = { mime: string; data: string };
 /** What an edit's pictures were made from: a new move, a resized area or a re-dragged copy makes them again. */
-export const sigOf = (e: Edit): string => JSON.stringify(e.kind === "stroke" ? [e.kind, e.points.length, e.points[0], e.points[e.points.length - 1]] : e.kind === "area" ? [e.kind, e.box] : e.kind === "rename" ? [e.kind, e.box, e.to] : [e.kind, e.from, e.drop]);
+export const sigOf = (e: Edit): string => JSON.stringify(e.kind === "stroke" ? [e.kind, e.points.length, e.points[0], e.points[e.points.length - 1]] : e.kind === "area" ? [e.kind, e.box] : e.kind === "rename" ? [e.kind, e.box, e.to] : e.kind === "move" || e.kind === "swap" ? [e.kind, e.from, e.drop] : [e.kind, e.box, e.kind === "look" ? e.from : e.kind === "reshape" ? e.shape : e.kind === "edge" ? [e.line.kind, e.line.side, e.action] : 0]);
 /** One edit's pictures: the edit drawn on its part of the screen (for the chat), and a small picture of the part (for its chip). */
 export type Pics = { sig: string; picture: Pic | null; chip: string | null; missing: string[] };
 
@@ -109,7 +109,11 @@ export const sentWords = (edits: readonly Edit[], words: string) => `${words.tri
  * A Helper older than renames refuses a press with one (it takes moves, swaps, strokes and areas): the same press
  * with each rename carried as an area over the part, its words saying the change.
  */
+/* 🖍️ MARKUP4: a Helper older than looks, removes, reshapes and edge lines refuses them the same way: they go as areas
+   over their part too, their words whole ("Make 'B' look like 'A': …", "Remove 'X' (row 2 of 5 in 'Y')"). */
+const NEWER = new Set(["rename", "look", "remove", "reshape", "edge"]);
 export function withoutRenames<T extends { edits: Record<string, unknown>[] }>(press: T): T {
-  return { ...press, edits: press.edits.map((r) => (r.kind === "rename" ? { ...r, kind: "area", targets: r.targets, words: r.words } : r)) };
+  return { ...press, edits: press.edits.map((r) => (NEWER.has(r.kind as string) ? { n: r.n, kind: "area", words: r.words, targets: r.targets, box: r.box, ...(r.pageBox ? { pageBox: r.pageBox } : {}), after: r.after, ...(r.note ? { note: r.note } : {}), ...(r.picture ? { picture: r.picture } : {}) } : r)) };
 }
-export const refusedRename = (error: string) => /is a move, swap, stroke or area/.test(error);
+/** The refusal of an older Helper: "is a move, swap, stroke or area" (before renames) or "…, area, rename or place" (before MARKUP4). */
+export const refusedRename = (error: string) => /is a move, swap, stroke(,| or) area/.test(error) && !/look, remove/.test(error);

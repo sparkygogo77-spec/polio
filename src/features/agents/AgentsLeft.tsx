@@ -33,7 +33,7 @@ import { INSTALLER_KIND, KindIcon, Ways, installerWays } from "./kinds";
 import { InstallHelper } from "./connect/InstallHelper";
 import { ACTION_WORDS, DOCK_URL, HELPER_ORIGIN, PART_ACTIONS, START_LINK, checkContext, contextFor, installLine, uninstallLine, type AgentsContext, type PartAction, type PartLike, type SystemLike } from "./context";
 import { readOrbit, useOrbitState } from "./coordpanel/orbit";
-import { closeAction, closeAsk, openDock, pressCoordinator, reachHelper, useAgents } from "./store";
+import { closeAction, closeAsk, closeDock, openDock, openManager, pressCoordinator, reachHelper, useAgents } from "./store";
 import { AgentsManager } from "./AgentsManager";
 import { listen } from "./bridge";
 import { dockShown, readHelper, readLanes, startLive, useLive, usePrivate } from "./feed";
@@ -57,7 +57,7 @@ export function readContext(action: PartAction | null, partId: string | null): A
 
 /* What was handed to the frame, for the tests and for a look in the console. */
 const sent: AgentsContext[] = [];
-if (typeof window !== "undefined") { const w = window as unknown as { __agents?: Record<string, unknown> }; w.__agents = { ...(w.__agents ?? {}), sent }; }
+if (typeof window !== "undefined") { const w = window as unknown as { __agents?: Record<string, unknown> }; w.__agents = { ...(w.__agents ?? {}), sent, openManager, openDock, closeDock }; } /* 🖍️ MARKUP4: tests/markup4.mjs opens the whole-screen manager (its old key is gone). */
 
 function hand(frame: HTMLIFrameElement | null, ctx: AgentsContext) {
   if (!frame?.contentWindow) return;
