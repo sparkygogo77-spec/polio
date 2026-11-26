@@ -915,6 +915,69 @@
     {
       "merge": 175,
       "commit": "lane",
+      "at": "2026-11-24T18:00:00-08:00",
+      "added": [
+        { "words": "Mark up ink is white with a dark edge", "where": "[data-markup-button]", "explain": "Lines, arrows and numbers you draw in Mark up are white with a thin dark edge, so they read on light and dark parts alike." },
+        { "words": "One Send while marking: the message box's", "where": "[data-void-send='say']", "in": "Agents → coordinator panel", "explain": "With the coordinator's message box on screen, its Send carries your marks and your words together; the tool row has no Send of its own then." },
+        { "words": "Copy look on the move tool: drag one part onto another", "where": "[data-markup-button]", "explain": "In Mark up, pick ✥ then ⧉ Copy look: press a part and drop it on another. The edit says 'Make B look like A' with A's colours, border, corners, shadow, font and spacing." },
+        { "words": "Remove and Reshape on any part", "where": "[data-markup-button]", "explain": "In Mark up with ✥, point at a part: its tag has ✕ Remove (greyed and crossed out, the board untouched) and Reshape (list, table, cards, one row, smaller, bigger, + note)." },
+        { "words": "🔍 Edges: a close-up of every line on a part's edge", "where": "[data-markup-button]", "explain": "In Mark up, pick 🔍 and point near any edge: a lens magnifies it and a list names each line (border, outline, shadow, inner highlight, gradient rim, divider, thin part). Pick one to remove, soften or note." },
+        { "words": "Mark up tools sit above the message box in the whole-screen manager", "where": "[data-manager-terminal]", "in": "Agents → whole screen" }
+      ],
+      "removed": [
+        { "words": "The tool row's own Send while the message box's Send is on screen", "where": "[data-markup-send]", "near": "[data-void-send='say']", "side": "right", "w": 60, "h": 22 }
+      ]
+    },
+    {
+      "merge": 176,
+      "commit": "lane",
+      "at": "2026-11-25T09:00:00-08:00",
+      "added": [],
+      "removed": [
+        { "words": "The floating Queued changes box (\"N changes: … live, … building, … not started\") and the sent edits' ghosts on the board", "where": "[data-queued-changes]", "near": "[data-markup-button]", "side": "below", "w": 230, "h": 40 }
+      ]
+    },
+    {
+      "merge": 177,
+      "commit": "lane",
+      "at": "2026-11-25T21:30:00-08:00",
+      "added": [
+        { "words": "Mark up numbers run on: after edit 12 is sent, the next mark is 13", "where": "[data-markup-button]", "explain": "Your marks keep one running count across Sends, closing Mark up, other pages and a reload, in the list, on the chips and in the words the coordinator reads." }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 178,
+      "commit": "lane",
+      "at": "2026-11-24T15:30:00-08:00",
+      "added": [],
+      "removed": [
+        { "words": "The strip under the chat counter (\"N working: drag up for more room\" and \"more chats is faster, not cheaper\"): the counter and its slider stay, and your console slider still sets the number", "where": "[data-chat-room-more]", "near": "[data-chat-room-count]", "side": "below", "w": 256, "h": 90 }
+      ]
+    },
+    {
+      "merge": 179,
+      "commit": "lane",
+      "at": "2026-11-24T16:30:00-08:00",
+      "added": [
+        { "words": "Questions can be sorted by chat, type or date, and your last pick is kept", "where": "[data-inbox-sort]", "in": "Agents → Questions & guides", "path": ["[data-agents-key]","[data-head-open=\"questions\"]","[data-inbox-tab=\"questions\"]"], "explain": "Chat puts each question under the chat that asked it, Type under what it is about, Date under the day it was asked, newest first. The Builder remembers which one you picked." }
+      ],
+      "removed": [
+        { "words": "A question two chats asked shows once: the copy closed as \"Merged into …\" is hidden, even under Answered" }
+      ]
+    },
+    {
+      "merge": 180,
+      "commit": "lane",
+      "at": "2026-11-25T10:00:00-08:00",
+      "added": [
+        { "words": "A check with a picture shows it in the board space beside the coordinator panel", "where": "[data-manager-check-screen]", "in": "Agents → coordinator panel → To look at", "explain": "Open a chat’s To look at: the first check’s picture fills the space right of the panel. Press another check to see its picture instead." }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 181,
+      "commit": "lane",
       "at": "2026-11-25T14:30:00-08:00",
       "added": [
         { "words": "Running on this PC: every Claude chat program and test server on your PC, with its memory, how long it has sat idle and when it stops", "where": "[data-running-key]", "in": "Agents → coordinator panel", "path": ["[data-agents-key]"], "explain": "The small chip key counts what is running and turns amber when a program sits idle or a test server was left behind. Press it for the list: each chat by its emoji and code word, busy or idle, its memory, and a Stop key that stops that one program now." },

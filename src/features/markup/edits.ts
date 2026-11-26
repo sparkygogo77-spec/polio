@@ -11,6 +11,7 @@
  */
 import type { Box, Pt } from "./geometry";
 import type { Registered, Shape } from "./register";
+import type { EdgeKind, Line, Look, LookKey } from "./looks";
 
 export type Relation = "before" | "after" | "inside";
 /** A part as the press names it: what `register.ts` read, plus where it sat among the parts beside it. */
@@ -29,11 +30,45 @@ export type MoveEdit = Base & { kind: "move"; target: Part; from: Box; drop: Box
 export type SwapEdit = Base & { kind: "swap"; target: Part; other: Part; from: Box; drop: Box };
 /** 💭 BUBBLE: words renamed in place in Mark up (the page itself is unchanged): "Change 'X' to 'Y'". */
 export type RenameEdit = Base & { kind: "rename"; target: Part; from: string; to: string; box: Box };
-export type Edit = StrokeEdit | AreaEdit | MoveEdit | SwapEdit | RenameEdit;
+/**
+ * 🖍️ MARKUP4 (J, 17 Nov: "move a button somewhere better on the page, remove options or reformat the way they look for
+ * the data"): ⧉ Copy look ("Make B look like A", A's look read from the page), ✕ Remove (the part greyed and crossed
+ * out in Mark up only), Reshape (a short pick), and a line on a part's edge (🔍 Edges: remove, soften or a note).
+ */
+export type LookEdit = Base & { kind: "look"; target: Part; source: Part; from: Box; box: Box; look: Look };
+export type RemoveEdit = Base & { kind: "remove"; target: Part; box: Box };
+export const RESHAPES = ["list", "table", "cards", "one row", "smaller", "bigger", "note"] as const;
+export type Reshape = (typeof RESHAPES)[number];
+export type ReshapeEdit = Base & { kind: "reshape"; target: Part; box: Box; shape: Reshape };
+export const EDGE_ACTIONS = ["remove", "soften", "note"] as const;
+export type EdgeAction = (typeof EDGE_ACTIONS)[number];
+export type EdgeEdit = Base & { kind: "edge"; target: Part; box: Box; line: Line; action: EdgeAction };
+export type Edit = StrokeEdit | AreaEdit | MoveEdit | SwapEdit | RenameEdit | LookEdit | RemoveEdit | ReshapeEdit | EdgeEdit;
+/** The kinds that name one part and stand on its box (a rename and MARKUP4's four). */
+export type PartEdit = RenameEdit | LookEdit | RemoveEdit | ReshapeEdit | EdgeEdit;
+export const isPartEdit = (e: Edit): e is PartEdit => e.kind === "rename" || e.kind === "look" || e.kind === "remove" || e.kind === "reshape" || e.kind === "edge";
+
+/* ---------------------------------------------------------------- 🖍️ MARKUP4: the plain words for a look and a line */
+const LOOK_ORDER: LookKey[] = ["colours", "border", "corners", "shadow", "font", "spacing"];
+export const LOOK_WORDS: Record<LookKey, string> = { colours: "colours", border: "border", corners: "corner radius", shadow: "shadow", font: "font", spacing: "spacing" };
+/** The look as one line: "colours #fff on #123; border 1px solid …; …". */
+export const lookWords = (l: Partial<Look>) => LOOK_ORDER.filter((k) => l[k]).map((k) => `${LOOK_WORDS[k]} ${l[k]}`).join("; ");
+/** The words J reads for each kind of line. */
+export const EDGE_WORDS: Record<EdgeKind, string> = {
+  border: "border", outline: "outline", shadow: "shadow", "inner highlight": "inner highlight", "inner shadow": "inner shadow",
+  "gradient rim": "gradient rim", "picture rim": "picture rim", divider: "divider", "thin part": "separate thin part",
+};
+/** The plain line J reads: "inner highlight, top (box-shadow: inset 0 1px 0 …)". */
+export const lineWords = (l: Pick<Line, "kind" | "side" | "layer">) => `${EDGE_WORDS[l.kind]}${l.side === "all" ? ", all round" : `, ${l.side}`}${l.layer === "::before" || l.layer === "::after" ? ` (its ${l.layer} layer)` : l.layer === "overlay" ? " (a layer laid over it)" : ""}`;
 
 const clip = (s: string, n = 60) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 /** A rename in words: what J reads in the list, and what the chat reads first. */
 export const renameWords = (e: Pick<RenameEdit, "from" | "to">) => `Change '${clip(e.from)}' to '${clip(e.to)}'`;
+/** Reshape's pick in words: "as a list", "smaller". */
+export const reshapeWords = (s: Reshape) => (s === "smaller" || s === "bigger" ? s : s === "note" ? "(see the note)" : s === "one row" ? "as one row" : `as ${s === "list" || s === "table" ? "a " : ""}${s}`);
+/** An edge edit's verb: "Remove the inner highlight on …", "Soften the border on …", "Change the shadow on …". */
+export const edgeVerb = (a: EdgeAction) => (a === "remove" ? "Remove" : a === "soften" ? "Soften" : "Change");
+export const edgeSay = (e: Pick<EdgeEdit, "line" | "action">, part: string) => `${edgeVerb(e.action)} the ${EDGE_WORDS[e.line.kind]}${e.line.side === "all" ? "" : ` (${e.line.side} edge)`}${e.line.layer === "::before" || e.line.layer === "::after" ? ` on its ${e.line.layer} layer` : e.line.layer === "overlay" ? " on the layer laid over" : ""} on ${part}`;
 
 /* ---------------------------------------------------------------- where a drop lands */
 
@@ -133,6 +168,10 @@ export function editWords(e: Edit, nOf: (id: number) => number, inArea?: number,
   if (e.kind === "move") s = `Move ${partSay(e.target)} to ${e.landing.words}`;
   else if (e.kind === "swap") s = `Swap ${partSay(e.target)} with ${partSay(e.other)}`;
   else if (e.kind === "rename") s = `${renameWords(e)} in ${partSay(e.target)}`;
+  else if (e.kind === "look") s = `Make ${partSay(e.target)} look like ${partSay(e.source)}: ${lookWords(e.look)}`;
+  else if (e.kind === "remove") s = `Remove ${partSay(e.target)}`;
+  else if (e.kind === "reshape") s = e.shape === "smaller" || e.shape === "bigger" ? `Make ${partSay(e.target)} ${e.shape}` : `Reshape ${partSay(e.target)} ${reshapeWords(e.shape)}`;
+  else if (e.kind === "edge") s = `${edgeSay(e, partSay(e.target))} (${e.line.css})`;
   else if (e.kind === "area") s = `Area over ${listNames(e.elements) || "empty board"} (${Math.round(e.box.w)} × ${Math.round(e.box.h)} on screen)`;
   else {
     /* 🧰 MBAR: a circle with nothing inside it names what it was drawn on ("under"), and what is beside it there. */
@@ -172,6 +211,10 @@ export function rowWords(e: Edit): string {
   if (e.kind === "swap") return `Swap "${nameOf(e.target)}" ↔ "${nameOf(e.other)}"`;
   if (e.kind === "area") return `Area: ${listNames(e.elements, 2) || "empty board"}`;
   if (e.kind === "rename") return renameWords(e);
+  if (e.kind === "look") return `Make "${nameOf(e.target)}" look like "${nameOf(e.source)}"`;
+  if (e.kind === "remove") return `Remove "${nameOf(e.target)}"${e.target.place ? ` (${e.target.place})` : ""}`;
+  if (e.kind === "reshape") return e.shape === "smaller" || e.shape === "bigger" ? `Make "${nameOf(e.target)}" ${e.shape}` : `Reshape "${nameOf(e.target)}" ${reshapeWords(e.shape)}`;
+  if (e.kind === "edge") return edgeSay(e, `"${nameOf(e.target)}"`);
   const how = e.shape === "circle" ? "Circle" : e.shape === "arrow" ? "Arrow" : "Line";
   if (e.shape === "circle" && e.elements.length && e.elements.every((x) => x.how === "under")) return `Circle on ${listNames(e.elements, 1)}${e.near.length ? `, near ${listNames(e.near, 1)}` : ""}`;
   return `${how}: ${listNames(e.elements, 2) || (e.near.length ? `near ${listNames(e.near, 1)}` : "nothing named")}`;
@@ -179,7 +222,7 @@ export function rowWords(e: Edit): string {
 
 /** The box an edit takes on screen. */
 export function boxOfEdit(e: Edit): Box {
-  if (e.kind === "area" || e.kind === "rename") return e.box;
+  if (e.kind === "area" || isPartEdit(e)) return e.box;
   if (e.kind === "move" || e.kind === "swap") return e.from;
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const [x, y] of e.points) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
@@ -197,12 +240,16 @@ export function areaHolding(e: Edit, edits: readonly Edit[]): AreaEdit | undefin
   return edits.filter((a): a is AreaEdit => a.kind === "area" && within(a.box)).sort((a, c) => a.box.w * a.box.h - c.box.w * c.box.h)[0];
 }
 
-/** The press's summary: one line per edit, then the order to do them in. */
-export function summaryOf(edits: readonly Edit[]): string {
-  const nOf = (id: number) => edits.findIndex((e) => e.id === id) + 1;
-  const lines = edits.map((e, i) => `${i + 1}. ${editWords(e, nOf, (() => { const a = areaHolding(e, edits); return a ? nOf(a.id) : undefined; })(), edits)}`);
-  const order = doOrder(edits).map((i) => i + 1);
-  const listed = order.every((n, i) => n === i + 1);
+/**
+ * The press's summary: one line per edit, then the order to do them in. 🖍️ MARKUP4 Part 6 (J, 25 Nov: "just make sure
+ * subsequent lines/changes are numbered consecutively"): `first` is the number the first edit wears (the running
+ * count kept in `kept.ts`), so a mark after edit 12 is 13 in J's list and in the words the chat reads.
+ */
+export function summaryOf(edits: readonly Edit[], first = 1): string {
+  const nOf = (id: number) => { const i = edits.findIndex((e) => e.id === id); return i < 0 ? 0 : i + first; };
+  const lines = edits.map((e, i) => `${i + first}. ${editWords(e, nOf, (() => { const a = areaHolding(e, edits); return a ? nOf(a.id) : undefined; })(), edits)}`);
+  const order = doOrder(edits).map((i) => i + first);
+  const listed = order.every((n, i) => n === i + first);
   lines.push(`Order: ${listed ? "as listed." : `${order.join(" → ")}.`}`);
   return lines.join("\n");
 }
@@ -214,15 +261,17 @@ const rbox = (b: Box): Box => ({ x: r1(b.x), y: r1(b.y), w: r1(b.w), h: r1(b.h) 
  * The edits as the press carries them, pictures left out (the layer adds them). `toPageBox` turns a box on screen
  * into the board page's own units (or nothing, off the board).
  */
-export function pressEdits(edits: readonly Edit[], toPageBox: (b: Box) => Box | undefined = () => undefined) {
+/* `n`, `after`, `in` and `next` stay 1 to the count (the Helper checks them so); `shown` and the words wear J's running numbers. */
+export function pressEdits(edits: readonly Edit[], toPageBox: (b: Box) => Box | undefined = () => undefined, first = 1) {
   const nOf = (id: number) => edits.findIndex((e) => e.id === id) + 1;
+  const shownOf = (id: number) => { const i = edits.findIndex((e) => e.id === id); return i < 0 ? 0 : i + first; };
   return edits.map((e, i) => {
     const area = areaHolding(e, edits);
     const box = rbox(boxOfEdit(e));
     const pageBox = toPageBox(box);
     const row: Record<string, unknown> = {
-      n: i + 1, kind: e.kind, words: editWords(e, nOf, area ? nOf(area.id) : undefined, edits),
-      targets: e.kind === "move" || e.kind === "rename" ? [e.target] : e.kind === "swap" ? [e.target, e.other] : e.kind === "stroke" && !e.elements.length ? e.near : e.kind === "stroke" && e.elements.every((x) => x.how === "under") ? [...e.elements, ...e.near] : e.elements,
+      n: i + 1, ...(first !== 1 ? { shown: i + first } : {}), kind: e.kind, words: editWords(e, shownOf, area ? shownOf(area.id) : undefined, edits),
+      targets: e.kind === "look" ? [e.target, e.source] : e.kind === "move" || isPartEdit(e) ? [e.target] : e.kind === "swap" ? [e.target, e.other] : e.kind === "stroke" && !e.elements.length ? e.near : e.kind === "stroke" && e.elements.every((x) => x.how === "under") ? [...e.elements, ...e.near] : e.elements,
       box, ...(pageBox ? { pageBox } : {}),
       after: e.after.map(nOf).filter((n) => n > 0).sort((a, b) => a - b),
       ...(e.note.trim() ? { note: e.note.trim() } : {}),
@@ -232,6 +281,9 @@ export function pressEdits(edits: readonly Edit[], toPageBox: (b: Box) => Box | 
     if (e.kind === "move") { row.landing = e.landing; row.drop = rbox(e.drop); }
     if (e.kind === "swap") row.drop = rbox(e.drop);
     if (e.kind === "rename") { row.from = e.from; row.to = e.to; }
+    if (e.kind === "look") { row.look = e.look; row.from = rbox(e.from); }
+    if (e.kind === "reshape") row.shape = e.shape;
+    if (e.kind === "edge") { row.line = { kind: e.line.kind, side: e.line.side, css: e.line.css, box: rbox(e.line.box), ...(e.line.layer ? { layer: e.line.layer } : {}) }; row.action = e.action; }
     if (e.kind === "stroke") { row.shape = e.shape; row.points = e.points; if (area) row.in = nOf(area.id); }
     return row;
   });

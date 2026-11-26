@@ -78,7 +78,7 @@ async function partThree(BASE) {
     check("the strip names the setting: Loopback network", strip.includes("Loopback network, Allow"), strip);
     check("the empty chat list names the same setting, not another", list.includes("Loopback network") && !list.includes("Local network access"), list);
     await page.waitForFunction(() => document.querySelector("[data-chat-room]")?.getAttribute("data-chat-room-can") === "no-reach", null, { timeout: 20_000 }).catch(() => {});
-    const why = (await page.locator("[data-chat-room-why]").textContent().catch(() => "")) ?? "";
+    const why = ((await page.locator("[data-chat-room-count]").getAttribute("aria-label")) ?? ""); /* 🧹 ROOM STRIP (J, 24 Nov: "Remove that strip"): the words under the counter are gone; the counter's own label says them. */
     check("the slider says Chrome has to let the Builder reach the PC, not Start the Polio Helper", /Chrome/.test(why) && !/Start the Polio Helper/.test(why), why);
     check("and stays read-only", !(await page.locator("[data-chat-room-slider]").isEnabled()));
   } finally { await browser.close(); }
@@ -157,11 +157,11 @@ async function partTwo(BASE) {
     const room = page.locator("[data-chat-room]");
     await room.waitFor({ timeout: 30_000 });
     await page.waitForFunction(() => document.querySelector("[data-chat-room]")?.getAttribute("data-chat-room-can") === "no-helper", null, { timeout: 30_000 }).catch(() => {});
-    const words = await room.locator("[data-chat-room-words]").textContent();
-    const working = (await room.locator("[data-chat-room-working]").textContent()) ?? "";
+    /* 🧹 ROOM STRIP (J, 24 Nov: "Remove that strip"): the words under the counter are gone; the counter's own label says them. */
+    const said = ((await room.locator("[data-chat-room-count]").getAttribute("aria-label")) ?? ""), words = said.split(". ").find((w) => /chats at once|can start/.test(w)) ?? said, working = said.split(". ").find((w) => /working/.test(w)) ?? "";
     check("the slider says only the limit: \"up to 5 chats at once\"", words === "up to 5 chats at once", words);
     check("and no made-up count of chats working", !/working/.test(working) && !/\d/.test(working), JSON.stringify(working));
-    check("it still says to start the Helper to change it", (await room.locator("[data-chat-room-why]").textContent().catch(() => "")) === "Start the Polio Helper to change this");
+    check("it still says to start the Helper to change it", ((await room.locator("[data-chat-room-count]").getAttribute("aria-label")) ?? "").includes("Start the Polio Helper to change this"));
     await page.locator("[data-agents-setup-steps] summary").click();
     const steps = await page.locator("[data-agents-setup-steps] ol").innerText();
     check("Set up the helper says the installer needs Node 24 or newer", /Node 24 or newer/.test(steps), steps.slice(0, 160));
