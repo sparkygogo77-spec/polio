@@ -978,6 +978,19 @@
     {
       "merge": 181,
       "commit": "lane",
+      "at": "2026-11-25T21:00:00-08:00",
+      "added": [
+        {
+          "words": "Bench: a task manager in the Builder, with a ring of what is slowing it",
+          "where": "[data-bench-button]",
+          "explain": "Press the gauge in the top bar. A ring shows each possible cause (frames, busy script, RAM, CPU, other apps, board size, network) sized by its share, with the biggest lit and one line naming it. Under it, a list of what is using your PC and the Builder, each with its CPU %, RAM and GPU. It only reads, and only while open. The PC numbers need the Polio Helper update."
+        }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 182,
+      "commit": "lane",
       "at": "2026-11-25T14:30:00-08:00",
       "added": [
         { "words": "Running on this PC: every Claude chat program and test server on your PC, with its memory, how long it has sat idle and when it stops", "where": "[data-running-key]", "in": "Agents → coordinator panel", "path": ["[data-agents-key]"], "explain": "The small chip key counts what is running and turns amber when a program sits idle or a test server was left behind. Press it for the list: each chat by its emoji and code word, busy or idle, its memory, and a Stop key that stops that one program now." },

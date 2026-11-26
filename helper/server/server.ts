@@ -85,6 +85,7 @@ import { describeCall, type BridgeLog } from "./bridgeLog.ts";
 import { answerLanes, archiveLanes, askLanes, costFor, downloadFileAt, downloadHeaders, lanesFileAt, lanesFileHeaders, nameLanes, pressLanes, readLanes, readMarks, type LanesFiles } from "./lanes.ts";
 import { MARKUP_MAX_BODY } from "./markup.ts";
 import { handlePack } from "../pack/route.ts";
+import { benchRoute } from "./bench.ts";
 import { limitsFileFor, readLimits, setChatSlots } from "./limits.ts";
 import { KEEP_EVERY_MS, WatcherKeeper, chatsNowFileFor, readChatsNow, stopProgram, type Starter, type StopDeps } from "./chatsNow.ts";
 import type { Pairing } from "./pairing.ts";
@@ -232,6 +233,8 @@ export async function startHelperServer(opts: {
         res.writeHead(204, { ...cors, "access-control-allow-methods": "GET", "access-control-max-age": "600" });
         return res.end();
       }
+      /* 📊 BENCH: what is using the PC, names and sums only, reading only (helper/server/bench.ts). */
+      if (path === "/bench") return void benchRoute(method).then((r) => send(res, r.status, r.body, cors));
       /* 🎚️ CHATS: the chat limit (chatSlots in agents/limits.json), read and set by the Builder's slider. */
       if (path === "/limits") {
         if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); }
