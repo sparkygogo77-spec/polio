@@ -929,7 +929,18 @@
       ]
     },
     {
-      "merge": 177,
+      "merge": 176,
+      "commit": "lane",
+      "at": "2026-11-25T09:00:00-08:00",
+      "added": [],
+      "removed": [
+        { "words": "The floating Queued changes box (\"N changes: … live, … building, … not started\") and the sent edits' ghosts on the board", "where": "[data-queued-changes]", "near": "[data-markup-button]", "side": "below", "w": 230, "h": 40 }
+      ]
+    },
+    {
+      "merge": 178,
+      "commit": "lane",
+      "merge": 178,
       "commit": "lane",
       "at": "2026-11-24T15:30:00-08:00",
       "added": [],
