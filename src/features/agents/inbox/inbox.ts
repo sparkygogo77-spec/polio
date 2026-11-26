@@ -76,6 +76,46 @@ export function groupQuestions(feed: LanesFeed, questions: Decision[] = feed.que
   return [...groups.values()];
 }
 
+/**
+ * 🔀 SORT (J, 24 Nov: "make sure questions can be sorted by chat or type or date"): the questions list in one of three
+ * orders, J's last pick kept. `chat` puts them under the chat that asked (`askedBy`, a chat id or a label; else the chat
+ * the question is about); `type` under what it is about (`about`: "Unused tools", "Mark up colour"); `date` under the
+ * day it was asked, newest day first. Every group lists its newest question first.
+ */
+export type QuestionSort = "chat" | "type" | "date";
+export const QUESTION_SORTS: { key: QuestionSort; label: string }[] = [{ key: "chat", label: "Chat" }, { key: "type", label: "Type" }, { key: "date", label: "Date" }];
+export const isQuestionSort = (v: unknown): v is QuestionSort => v === "chat" || v === "type" || v === "date";
+
+/** A question closed because another chat asked the same one ("Merged into instruct-4"): shown nowhere. */
+export const isMerged = (d: Decision) => /^merged into\b/i.test(d.answer.trim());
+
+const askedAt = (d: Decision) => timeOf(d.asked || d.askedAt);
+
+/** The chat that asked: by its id, else the chat it is about, else the label it was asked under. */
+export function askerOf(feed: LanesFeed, d: Decision): { key: string; who: string; chat: LaneChat | null } {
+  const by = d.askedBy ? feed.coordinators.flatMap((c) => c.chats).find((x) => x.id === d.askedBy) ?? null : null;
+  if (by) return { key: by.id, who: badge(by), chat: by };
+  const about = chatsAbout(feed, d.about)[0] ?? null;
+  if (about) return { key: about.id, who: badge(about), chat: about };
+  if (d.askedBy && !/^local_/.test(d.askedBy)) return { key: `by:${d.askedBy}`, who: d.askedBy, chat: null };
+  return { key: "coordinator", who: "the coordinator", chat: null };
+}
+
+export function sortQuestions(feed: LanesFeed, questions: Decision[], by: QuestionSort): QuestionGroup[] {
+  const groups = new Map<string, QuestionGroup>();
+  const newest = [...questions].sort((a, b) => askedAt(b) - askedAt(a));
+  for (const d of newest) {
+    const asker = askerOf(feed, d);
+    const at = askedAt(d);
+    const key = by === "chat" ? asker.key : by === "type" ? `type:${d.about.trim().toLowerCase() || "other"}` : `day:${at ? new Date(at).toDateString() : "unknown"}`;
+    const who = by === "chat" ? asker.who : by === "type" ? d.about.trim() || "Other" : at ? dayOf(at) : "No date";
+    const g = groups.get(key) ?? { key, who, chat: by === "chat" ? asker.chat : null, list: [] };
+    g.list.push(d);
+    groups.set(key, g);
+  }
+  return [...groups.values()];
+}
+
 /** A short date for the shelf: "22 Nov". */
 export function dayOf(at: number): string {
   return at > 0 ? new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "";

@@ -640,7 +640,7 @@ function QuestionPage({ d, at, of, label, who, now, width, back = "◂ Back to t
 }
 
 /** The cube opened over the column: the things to look at, and the picture rounds (which open as slides). */
-function CubePage({ feed, chat, base, away, onBack, onSlide, onCheck, onChoose, onDelete }: { feed: LanesFeed; chat: LaneChat; base: string; away?: boolean; onBack: () => void; onSlide: (id: string) => void; onCheck: (id: string) => Promise<string>; onChoose: (roundId: string, key: string) => Promise<string>; onDelete: (id: string) => void }) {
+function CubePage({ feed, chat, base, away, picked = null, onPick, onBack, onSlide, onCheck, onChoose, onDelete }: { feed: LanesFeed; chat: LaneChat; base: string; away?: boolean; picked?: string | null; onPick?: (id: string) => void; onBack: () => void; onSlide: (id: string) => void; onCheck: (id: string) => Promise<string>; onChoose: (roundId: string, key: string) => Promise<string>; onDelete: (id: string) => void }) {
   const { checks, rounds } = cubeOf(feed, chat);
   const [said, setSaid] = React.useState<Record<string, string>>({});
   const small: React.CSSProperties = { height: 26, padding: "0 10px", borderRadius: 8, fontSize: 11.5, fontWeight: 700, color: INK, background: "rgba(255,255,255,.14)", border: "1px solid rgba(255,255,255,.3)" };
@@ -648,10 +648,13 @@ function CubePage({ feed, chat, base, away, onBack, onSlide, onCheck, onChoose, 
     <article data-manager-cube-page={chat.id} className="flex flex-col gap-2" style={{ color: INK }}>
       <div className="flex items-center gap-2"><button type="button" data-manager-back="" style={small} onClick={onBack}>◂ Back to the chats</button><span style={{ fontSize: 11.5, color: SOFT }}>To look at · {chat.name}</span></div>
       {checks.map((c, i) => (
-        <Block key={c.id} kind="lantern" seed={c.id} at={i} data-manager-check={c.id} className="flex flex-col gap-1 rounded-lg" style={{ padding: "11px 13px 11px" }}>
+        /* 🖼️ SCREEN (J, 25 Nov): docked, a check with a picture shows it in the board's space; a press on another check picks that one. */
+        <Block key={c.id} kind="lantern" seed={c.id} at={i} data-manager-check={c.id} data-manager-check-picture={c.picture && away ? (picked === c.id ? "shown" : "1") : undefined}
+          onClick={c.picture && away ? () => onPick?.(c.id) : undefined} className={cn("flex flex-col gap-1 rounded-lg", c.picture && away && "cursor-pointer")}
+          style={{ padding: "11px 13px 11px", ...(picked === c.id ? { boxShadow: "0 0 0 2px #fff" } : {}) }}>
           <span style={{ fontSize: 12.5, lineHeight: 1.3 }}>{c.what}</span>
           <button type="button" data-manager-looks-right={c.id} className="self-start rounded-md font-black" style={{ padding: "3px 12px", fontSize: 12, color: "#04121c", background: "#fff", textShadow: "none" }}
-            onClick={() => void onCheck(c.id).then((s) => setSaid((x) => ({ ...x, [c.id]: s || "Saved for the coordinator." })))}>Looks right</button>
+            onClick={(e) => { e.stopPropagation(); void onCheck(c.id).then((s) => setSaid((x) => ({ ...x, [c.id]: s || "Saved for the coordinator." }))); }}>Looks right</button>
           {said[c.id] ? <span role="status" style={{ fontSize: 11, color: SOFT }}>{said[c.id]}</span> : null}
         </Block>
       ))}
@@ -1074,6 +1077,15 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   const slides = React.useMemo(() => slidesOf(feed, cols), [feed, cols]);
   const pc: PcCost | null = cost.pc;
   const everyChat = React.useMemo(() => cols.flatMap((c) => [...(c.coord ? [c.coord] : []), ...c.panes, ...c.foot]), [cols]);
+  /* 🖼️ SCREEN (J, 25 Nov: a check's picture should show in Screens): docked, with a chat's "To look at" open and no round
+     open, the picked check's picture (the first with one, until another is pressed) fills the board's space. */
+  const [checkPick, setCheckPick] = React.useState<string | null>(null);
+  const shownCheck = React.useMemo(() => {
+    if (!isDocked || !feed || opened?.kind !== "cube" || slideAt !== null) return null;
+    const chat = everyChat.find((x) => x.id === opened.chat);
+    const withPicture = chat ? cubeOf(feed, chat).checks.filter((c) => !!c.picture) : [];
+    return withPicture.find((c) => c.id === checkPick) ?? withPicture[0] ?? null;
+  }, [isDocked, feed, opened, slideAt, everyChat, checkPick]);
   const heaviest = React.useMemo(() => Math.max(0, ...everyChat.map((x) => costOf(pc, x)?.memBytes ?? 0)), [pc, everyChat]);
   /* Mark 16: what has left the ring for the nucleus; read once a minute is plenty for "a day ago". */
   const minute = Math.floor(now / 60_000);
@@ -1425,7 +1437,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                   ) : page?.kind === "all" && feed && groups ? (
                     <AllQuestions feed={feed} groups={groups} label={coordLabel(col)} now={now} onBack={() => setOpened(null)} onOpen={(d, list) => openQuestionHere(d.id, list, list === groups.fresh ? "new" : list === groups.older ? "older" : (chatsAbout(feed, d.about)[0]?.code || col.label))} onDelete={deleteItem} />
                   ) : cubeChat && feed ? (
-                    <CubePage feed={feed} chat={cubeChat} base={base} away={isDocked} onBack={() => setOpened(null)} onSlide={(id) => { const at = slides.findIndex((s) => s.id === id); if (at >= 0) { if (isDocked) setOpened(null); setSlideAt(at); } }} onCheck={check}
+                    <CubePage feed={feed} chat={cubeChat} base={base} away={isDocked} picked={shownCheck?.id ?? null} onPick={setCheckPick} onBack={() => setOpened(null)} onSlide={(id) => { const at = slides.findIndex((s) => s.id === id); if (at >= 0) { if (isDocked) setOpened(null); setSlideAt(at); } }} onCheck={check}
                       onChoose={async (rid, key) => { const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "choose", target: rid, option: key }, true); if (r.ok) setTimeout(() => void readLanes(), 300); return r.ok ? "" : r.says; }} onDelete={deleteItem} />
                   ) : (
                     <>
@@ -1575,6 +1587,14 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
           ) : (
             <Slides onDelete={deleteItem} slides={slides} at={Math.min(slideAt, slides.length - 1)} base={base} onStep={(by) => setSlideAt((a) => stepSlide(Math.min(a ?? 0, slides.length - 1), by, slides.length))} onBack={() => setSlideAt(null)} onChoose={choose} />
           )
+        ) : null}
+        {shownCheck ? (
+          <BoardStage wide={false}>
+            <figure data-manager-check-screen={shownCheck.id} className="m-0 flex h-full min-h-0 flex-col gap-2" style={{ padding: 12, color: INK, fontFamily: mono }}>
+              <figcaption style={{ fontSize: 12.5, lineHeight: 1.35 }}><b style={{ color: "#fff" }}>To look at</b> · {shownCheck.what}</figcaption>
+              <SafePicture src={pictureUrl(base, shownCheck.picture!)} alt={shownCheck.what} style={{ display: "block", flex: 1, minHeight: 0, width: "100%", objectFit: "contain", borderRadius: 6, background: "#000" }} />
+            </figure>
+          </BoardStage>
         ) : null}
       </div>
       {mergesOpen && feed ? <MergesList merges={feed.merges ?? []} onClose={() => setMergesOpen(false)} onMerge={(m) => pressFor("merge", String(m.n), m.title)} /> : null}

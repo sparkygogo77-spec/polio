@@ -101,7 +101,7 @@ const measure = (page) => page.evaluate(() => {
     card: box("[data-agents-left] [data-manager-column]"), room: box("[data-chat-room]"), row: box("[data-agents-slim-row]"), slider: box("[data-chat-room-slider]"),
     setup: box("[data-agents-setup]"), setupText: q("[data-agents-setup]")?.innerText ?? "", panelText: panel.innerText,
     orbsShown: shown("[data-manager-orbs]"), count: q("[data-chat-room-count]")?.textContent?.trim() ?? "", orbitWords: q("[data-agents-orbit-press]")?.textContent?.trim() ?? "",
-    wordsShown: shown("[data-chat-room-words]"), startShown: shown("[data-agents-start]"), installShown: shown("[data-install-helper]"), retryShown: shown("[data-agents-retry]"),
+    wordsShown: shown("[data-chat-room-more]"), startShown: shown("[data-agents-start]"), installShown: shown("[data-install-helper]"), retryShown: shown("[data-agents-retry]"),
     dim: body ? Number(getComputedStyle(body).opacity) : null, orbsDim: q("[data-manager-orbs]") ? Number(getComputedStyle(q("[data-manager-orbs]")).opacity) : null,
     offSeen: window.__offSeen ?? 0,
   };
@@ -117,9 +117,10 @@ try {
     check("1 connected: no Helper box at all", !m?.setup);
     check("1 the chat limit is one row under 40 px", !!m?.room && m.room.h < 40 && !!m.row && m.row.h < 40, JSON.stringify({ room: m?.room, row: m?.row }));
     check("1 it is a counter and a short slider: \"3 / 5\", about 90 px", m?.count === "3 / 5" && !!m.slider && m.slider.w <= 100, `${m?.count} · slider ${m?.slider?.w}`);
-    check("1 the words are away until the counter is hovered or pressed", m?.wordsShown === false);
+    /* 🧹 ROOM STRIP (J, 24 Nov: "Remove that strip"): the words under the counter are gone; the counter's own label says them. */
+    check("1 no strip of words under the counter", m?.wordsShown === false);
     await page.locator("[data-chat-room-count]").hover();
-    check("1 a hover on the counter shows them: \"2 more chats can start\" and the cost line", (await page.locator("[data-chat-room-words]").isVisible()) && (await page.locator("[data-chat-room-words]").textContent()) === "2 more chats can start" && (await page.locator("[data-chat-room-cost]").isVisible()));
+    check("1 a hover on the counter opens no strip (J, 24 Nov); its label still says \"2 more chats can start\"", (await page.locator("[data-chat-room-more], [data-chat-room-cost]").count()) === 0 && ((await page.locator("[data-chat-room-count]").getAttribute("aria-label")) ?? "").includes("2 more chats can start"));
     await page.mouse.move(900, 700);
     check("1 at 1167 tall the orbit starts open (room for both)", m?.orbit === "open" && m.orbsShown, `${m?.orbit}, panel ${m?.height} tall`);
     if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-connected-open.png`, clip: { x: 0, y: 0, width: 700, height: 1167 } });
@@ -163,7 +164,7 @@ try {
     check("2 one main button, Start the helper; Install and Again wait behind \"more\"", m?.startShown === true && m.installShown === false && m.retryShown === false);
     check("2 the rows are dimmed", m?.stale === "1" && m.dim !== null && m.dim < 0.7, `opacity ${m?.dim}`);
     check("2 the coordinator's card starts within 150 px of the panel's top", !!m?.card && m.card.top <= 150, `${m?.card?.top} px`);
-    check("2 the chat limit keeps its row, read-only, the reason under the counter", !(await page.locator("[data-chat-room-slider]").isEnabled()) && (await page.locator("[data-chat-room-why]").textContent().catch(() => "")) === "Start the Polio Helper to change this" && !!m?.room && m.room.h < 40);
+    check("2 the chat limit keeps its row, read-only, the reason under the counter", !(await page.locator("[data-chat-room-slider]").isEnabled()) && ((await page.locator("[data-chat-room-count]").getAttribute("aria-label")) ?? "").includes("Start the Polio Helper to change this") && !!m?.room && m.room.h < 40);
     if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-off.png`, clip: { x: 0, y: 0, width: 700, height: 1167 } });
     await page.locator("[data-agents-setup-more-press]").click();
     m = await measure(page);

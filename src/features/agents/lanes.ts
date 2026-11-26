@@ -134,7 +134,7 @@ export interface Decision {
   askedBy: string; carried: string;
 }
 /** One thing to look at that is not a question (`checks[]`), and one picture round (`iterations[]`): what a chat's cube counts. */
-export interface Check { id: string; lane: string; what: string; checked: boolean }
+export interface Check { id: string; lane: string; what: string; checked: boolean; /** 🖼️ SCREEN: its picture, from the Pleo root ("handovers/open/x/a.png"). */ picture?: string }
 /**
  * 🔀 SWAP item 9: the part of an option picture that is the result, as fractions of the picture (old drawing-loop rounds
  * put J's drawing beside the result in every option). Written `"left" | "right" | "top" | "bottom"` (that half) or
@@ -210,7 +210,7 @@ export function readMerges(raw: unknown): MergeLine[] {
 /** The feed's `checks[]` as written; a row without an id or words is left out. */
 export function readChecks(raw: unknown): Check[] {
   if (!Array.isArray(raw)) return [];
-  return (raw as Record<string, unknown>[]).flatMap((c) => (c && typeof c.id === "string" && typeof c.what === "string" ? [{ id: c.id, lane: words(c.lane), what: c.what, checked: c.checked === true }] : []));
+  return (raw as Record<string, unknown>[]).flatMap((c) => (c && typeof c.id === "string" && typeof c.what === "string" ? [{ id: c.id, lane: words(c.lane), what: c.what, checked: c.checked === true, ...(typeof c.picture === "string" && c.picture.trim() ? { picture: c.picture.trim() } : {}) }] : []));
 }
 /** A round's pictures are written from the Pleo root ("handovers/open/x/a.png"); the picture door starts inside handovers/. */
 export const underHandovers = (p: string) => p.replace(/^handovers[/]/, "");

@@ -29,17 +29,21 @@ type State = {
   zoom: boolean;
   /** Why the last send failed, while the edits wait for "Send again". */
   failed: string;
+  /** 🖍️ MARKUP4 Part 6 (J, 25 Nov: "make sure subsequent lines/changes are numbered consecutively"): the number the
+   *  first waiting edit wears. It moves on by as many edits as leave the list (sent or parked), so numbers run on
+   *  across Sends, closing Mark up, other pages and a reload. */
+  first: number;
 };
 
 const KEY = "polio.markup.kept.v1";
-const empty: State = { edits: [], pics: {}, focus: null, zoom: false, failed: "" };
+const empty: State = { edits: [], pics: {}, focus: null, zoom: false, failed: "", first: 1 };
 
 function load(): State {
   try {
     const raw = typeof window === "undefined" ? null : window.localStorage.getItem(KEY);
     if (!raw) return empty;
     const j = JSON.parse(raw) as Partial<State>;
-    return { ...empty, ...j, edits: Array.isArray(j.edits) ? j.edits : [], pics: j.pics && typeof j.pics === "object" ? j.pics : {} };
+    return { ...empty, ...j, first: typeof j.first === "number" && j.first >= 1 ? Math.floor(j.first) : 1, edits: Array.isArray(j.edits) ? j.edits : [], pics: j.pics && typeof j.pics === "object" ? j.pics : {} };
   } catch { return empty; }
 }
 
@@ -57,7 +61,7 @@ export function loadKept() {
 /* Written on every change; a browser too full for the pictures keeps the edits and their chips without them. */
 useKept.subscribe((s) => {
   if (!loaded || typeof window === "undefined") return;
-  const out = { edits: s.edits, pics: s.pics, focus: s.focus, zoom: s.zoom, failed: s.failed };
+  const out = { edits: s.edits, pics: s.pics, focus: s.focus, zoom: s.zoom, failed: s.failed, first: s.first };
   try { window.localStorage.setItem(KEY, JSON.stringify(out)); }
   catch {
     try { window.localStorage.setItem(KEY, JSON.stringify({ ...out, pics: Object.fromEntries(Object.entries(s.pics).map(([k, p]) => [k, { ...p, picture: null, missing: [...p.missing, "this browser was too full to keep the edit's picture"] }])) })); }
@@ -76,7 +80,9 @@ export const setFocus = (focus: Box | null) => useKept.setState({ focus });
 export const setZoom = (zoom: boolean) => useKept.setState({ zoom });
 export const removeKept = (id: number) => setEdits((all) => all.filter((e) => e.id !== id).map((e) => (e.after.includes(id) ? { ...e, after: e.after.filter((a) => a !== id) } : e)));
 /** After a send went through: nothing waits any more. */
-export const clearKept = () => useKept.setState({ edits: [], pics: {}, failed: "" });
+export const clearKept = () => useKept.setState((s) => ({ edits: [], pics: {}, failed: "", first: s.first + s.edits.length }));
+/** An edit's number as J sees it: its place in the waiting list, counted on from the edits that went before. */
+export const shownN = (index: number, first = useKept.getState().first) => first + index;
 export const nextIdOf = (edits: readonly Edit[]) => Math.max(0, ...edits.map((e) => e.id)) + 1;
 
 /** The box two boxes share, or null. */
@@ -90,11 +96,11 @@ export function overlapOf(a: Box, b: Box): Box | null {
  * made when it was drawn. `target` is the coordinator's chat id.
  */
 export function pressOf(edits: readonly Edit[], pics: Record<number, Pics>, words: string, target: string, view?: Record<string, unknown>, ask?: "new-chat" | "new-coordinator") {
-  const rows = pressEdits(edits).map((r, i) => ({ ...r, ...(pics[edits[i]!.id]?.picture ? { picture: pics[edits[i]!.id]!.picture } : {}) }));
+  const rows = pressEdits(edits, undefined, useKept.getState().first).map((r, i) => ({ ...r, ...(pics[edits[i]!.id]?.picture ? { picture: pics[edits[i]!.id]!.picture } : {}) }));
   const missing = new Set<string>();
   for (const e of edits) { const p = pics[e.id]; if (!p) missing.add("an edit's picture was not made before it was sent"); for (const m of p?.missing ?? []) missing.add(m); }
   missing.add("sent from the message box: each edit has its own picture, there is no picture of the whole view");
-  return { kind: "markup", format: 3, target, note: words.trim() || undefined, summary: summaryOf([...edits]), order: doOrder(edits).map((i) => i + 1), edits: rows, picture: null, missing: [...missing], ...(view ? { view } : {}), ...(ask ? { ask } : {}) };
+  return { kind: "markup", format: 3, target, note: words.trim() || undefined, summary: summaryOf([...edits], useKept.getState().first), order: doOrder(edits).map((i) => i + 1), edits: rows, picture: null, missing: [...missing], ...(view ? { view } : {}), ...(ask ? { ask } : {}) };
 }
 
 /**
@@ -102,8 +108,8 @@ export function pressOf(edits: readonly Edit[], pics: Record<number, Pics>, word
  * Agents panel shows J he sent with his edits: his words, then every edit's whole line with its note, then the order.
  * Nothing is cut; it is the same summary the chat reads.
  */
-export const sentWords = (edits: readonly Edit[], words: string) => `${words.trim() ? `${words.trim()}
-` : ""}${summaryOf([...edits])}`;
+export const sentWords = (edits: readonly Edit[], words: string, first = useKept.getState().first) => `${words.trim() ? `${words.trim()}
+` : ""}${summaryOf([...edits], first)}`;
 
 /**
  * A Helper older than renames refuses a press with one (it takes moves, swaps, strokes and areas): the same press
