@@ -58,6 +58,8 @@ import { useOrbitState } from "./coordpanel/orbit";
 import { LineCard, LineQueue } from "./coordpanel/LineQueue";
 import { TopEdge, useTopHeight } from "./coordpanel/TopEdge";
 import { ChatRoom } from "./limits/ChatRoom";
+import { RunningOnPc } from "./running/RunningOnPc";
+import type { Who } from "./running/running";
 import { WatchLine } from "./watch/WatchLine";
 import { isStartLine, summaryOf, terminalOf } from "./watch/watch";
 import {
@@ -75,6 +77,8 @@ import { rimLook, stepsOf } from "./manager";
 import { openNaming } from "./naming/store";
 import { MessageVoid, Parts, ProductsPage, emptyWords, keepUnit, readUnit, stepParts, useConnect, withWholeLines, type ContextUnit, type VoidLook } from "./panel";
 import { DownloadCard } from "./panel/DownloadCard";
+import { FeedExtras, FeedKey, FeedLine, useFeedPicks } from "./panel/FeedLine";
+import { plainWords, runningLine } from "./panel/feedWords";
 import { MERGE_COLOUR, mergeState, useMergePress, wentLive, type MergeState } from "./panel/merge";
 import { AgeMark, BuildIcons, HEAD_FONT, IconKey, PANE_POLISH_CSS, PcBar, longChip, shortChip, PicturePeek, SolidCube, readPcBarLook, usageOf, type PcBarLook, type PeekPictures } from "./panel/PanePolish";
 
@@ -418,10 +422,15 @@ function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pi
     onPeek({ ...pics, right: col.getBoundingClientRect().right, top: el.getBoundingClientRect().top });
   };
   const use = usageOf(chat);
+  /* 📡 FEEDLINE: J's checklist of what every chat card shows. */
+  const feeds = useFeedPicks();
+  const hide = { model: !feeds.model, context: !feeds.context, compacted: !feeds.compacted, spent: !feeds.spent };
   /* 🪪 CARD mark 9 ("delete the start date line"): a note that only says who started it and when is not shown. */
   const note = isStartLine(chat.note) ? "" : scrub(priv, chat.note ?? ""), last = scrub(priv, chat.report || chat.last || "");
   /* Mark 20: a pane opens at its full size, its words whole up to a long paragraph. */
-  const one = cutAt(note, shown || more ? 4000 : 420), two = cutAt(last && last !== note ? last : "", shown || more ? 4000 : 420);
+  /* 📡 FEEDLINE: the running line already ends on the row's last words: they are not said twice. */
+  const onLine = feeds.line && !!last && !last.includes("\n") && runningLine(chat).endsWith(plainWords(last));
+  const one = cutAt(note, shown || more ? 4000 : 420), two = cutAt(last && last !== note && !onLine ? last : "", shown || more ? 4000 : 420);
   const list = newestFirst(asks);
   const newest = list[0];
   const q = qOpen ? list.find((d) => d.id === qOpen) ?? null : null;
@@ -472,15 +481,19 @@ function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pi
               </span>
             );
           }) : null}
-          <QuestionsButton count={asks.length} words="" label={labelOf(chat)} onOpen={() => { if (q) onFold?.(); else if (newest) onAsk(newest.id); }} />
-          <CubeButton count={cube} label={chat.name} onOpen={onCube} />
+          {feeds.questions ? <QuestionsButton count={asks.length} words="" label={labelOf(chat)} onOpen={() => { if (q) onFold?.(); else if (newest) onAsk(newest.id); }} /> : null}
+          {feeds.pictures ? <CubeButton count={cube} label={chat.name} onOpen={onCube} /> : null}
           {/* 💠 RIM (J, 24 Nov: "the two lines combine into one"): folded, the watch line sits on the name's own line. */}
-          {!full ? <WatchLine chat={chat} now={now} priv={priv} inline /> : null}
+          {!full ? <WatchLine chat={chat} now={now} priv={priv} inline hide={hide} /> : null}
         </span>
         <span className="inline-flex shrink-0 items-end gap-1.5" style={{ minHeight: 20 }}>
-          <AgeMark age={age} />
+          {feeds.age ? <AgeMark age={age} /> : null}
         </span>
       </div>
+      {/* 📡 FEEDLINE (J, 26 Nov: "collapsed or not i should always see a line from the terminal describing its work"): one
+          running line, newest words at the right; then any extra feeds J ticked on. */}
+      <FeedLine chat={chat} priv={priv} />
+      <FeedExtras chat={chat} />
       {card ? (() => {
         const sm = summaryOf(chat);
         return (
@@ -490,7 +503,7 @@ function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pi
           </div>
         );
       })() : null}
-      {full ? <WatchLine chat={chat} now={now} priv={priv} open /> : null}
+      {full ? <WatchLine chat={chat} now={now} priv={priv} open hide={hide} /> : null}
       {/* 🪪 CARD mark 7 ("put messages like this in respective chat terminals"): the newest step line (PANEL3) is no longer
           on the card; it is in the chat's own terminal below, with the rest of its steps. */}
       {shares === "all" ? <p data-manager-usage-words={use.on ? "on" : "off"} className="m-0" style={{ fontSize: 10.5, lineHeight: 1.35, color: use.on ? "#b9ffe2" : SOFT, background: "rgba(0,0,0,.45)", borderRadius: 6, padding: "3px 8px" }}>{use.words}{cost && upWords(cost.startedAt, now) ? ` · on your PC: ${upWords(cost.startedAt, now)}` : ""}</p> : null}
@@ -524,8 +537,8 @@ function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pi
           </div>
           {/* The chat's own things in one small row: the model chip, its turns, End. 💠 RIM (J, 24 Nov): no Archive key: End already archives. */}
           <div data-manager-meta="" className="flex flex-wrap items-center gap-x-1.5 gap-y-1" onClick={(e) => e.stopPropagation()}>
-            <ModelChip chat={chat} asked={asked} priv={priv} onAsk={onModel} />
-            {steps ? <StepsRing s={steps} chat={chat} /> : null}
+            {feeds.model ? <ModelChip chat={chat} asked={asked} priv={priv} onAsk={onModel} /> : null}
+            {steps && feeds.steps ? <StepsRing s={steps} chat={chat} /> : null}
             {/* Mark 43: End this chat: its orb leaves the ring at once; the coordinator stops or retires it. */}
             {onEnd ? <button type="button" data-manager-end={chat.id} title="End this chat: it leaves the ring at once (to the archive, not erased); the coordinator stops or retires it" onClick={(e) => { e.stopPropagation(); onEnd(); }}
               className="shrink-0 rounded font-bold" style={{ height: 18, padding: "0 6px", fontSize: 10.5, color: "#ffd0d0", background: "rgba(0,0,0,.35)", border: "1px solid rgba(255,140,140,.55)" }}>End</button> : null}
@@ -1077,6 +1090,16 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   const slides = React.useMemo(() => slidesOf(feed, cols), [feed, cols]);
   const pc: PcCost | null = cost.pc;
   const everyChat = React.useMemo(() => cols.flatMap((c) => [...(c.coord ? [c.coord] : []), ...c.panes, ...c.foot]), [cols]);
+  /* 🧹 SWEEP: a chat program on the PC, by its chat id: its badge, in its coordinator's colour. */
+  const whoRuns = React.useCallback((id: string | null): Who | null => {
+    if (!id) return null;
+    for (const c of cols) {
+      const x = [...(c.coord ? [c.coord] : []), ...c.panes, ...c.foot, ...c.archived, ...c.retired].find((y) => y.id === id);
+      if (x) return { emoji: x.emoji ?? "", code: x.code ?? (x === c.coord ? c.label : ""), name: x.realName ?? x.name, colour: c.colours.inner };
+      if (c.id === id) return { emoji: "", code: c.label, name: c.name, colour: c.colours.inner };
+    }
+    return null;
+  }, [cols]);
   /* 🖼️ SCREEN (J, 25 Nov: a check's picture should show in Screens): docked, with a chat's "To look at" open and no round
      open, the picked check's picture (the first with one, until another is pressed) fills the board's space. */
   const [checkPick, setCheckPick] = React.useState<string | null>(null);
@@ -1300,6 +1323,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
           <button type="button" data-manager-words={words ? "on" : "off"} aria-pressed={words} style={head} title={words ? "Words on: every chat's sentences show. Press to hide them." : "Words off: press to show every chat's sentences."} onClick={() => setWords((w) => { keep(WORDS_KEY, { on: !w }); return !w; })}>{words ? "Words on" : "Words off"}</button>
           <button type="button" data-manager-rounds={slides.filter((x) => x.kind === "round").length} style={{ ...head, opacity: firstRound >= 0 ? 1 : 0.5 }} disabled={firstRound < 0} title="Every open picture round, across the screen" onClick={() => setSlideAt(firstRound)}>Rounds · {slides.filter((x) => x.kind === "round").length}</button>
           <button type="button" data-manager-merges={feed?.merges?.length ?? 0} aria-expanded={mergesOpen} style={head} onClick={() => setMergesOpen((o) => !o)}>Merges{feed?.merges?.[0] ? ` · ${feed.merges[0].n} ${feed.merges[0].state}` : ""}</button>
+          {/* 🧹 SWEEP: every Claude chat program and test server on this PC; the list opens on a press. */}
+          <RunningOnPc who={whoRuns} priv={priv} look="head" side="right" keyStyle={head} />
           <button type="button" data-manager-markup="" style={head} title="Mark up: draw on the screen to show the coordinator what is wrong; each stroke names what it touches" onClick={openMarkup}>✍️ Mark up</button>
           <button type="button" data-manager-private={priv ? "on" : "off"} aria-pressed={priv} style={head} title={priv ? "Private: names are badges, memory and models are hidden. Press to show them." : "Private is off: press to hide names, memory and models for a screenshot."} onClick={() => setPrivate(!priv)}>{priv ? "🫥 Private" : "Private off"}</button>
           <button type="button" data-manager-to-dock="" style={head} title="Back to the coordinator's panel beside the board" onClick={closeManager}><PanelLeft className="mr-1 inline size-3.5" />Panel</button>
@@ -1358,6 +1383,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     {/* 💠 POLISH2 (16:42, mark 3): after it, a folder for each build its chats work on. */}
                     {/* 🗂️ HEADER (J, 23 Nov): docked, each folder opens on the right, with Questions & guides and Pictures beside them. */}
                     {isDocked ? <HeadButtons areas={areas} feed={feed} tone={cc.inner} now={now} send={async (b) => { const r = await post(`${HELPER_ORIGIN}/lanes/press`, b, true); return r.ok ? "" : r.says; }} /> : <BuildIcons areas={areas} />}
+                    {/* 📡 FEEDLINE: the checklist of what every chat card shows; it opens only on a press. */}
+                    <FeedKey tone={cc.inner} />
                     {/* ☀️ SUNMERGE (J, 18 Nov: "a merge button in the builder in the coordinator panel at the top"). */}
                     {/* J, 22 Nov: "if merges arent handled by me remove the merge inbox": no merge pill in his docked panel (the merge state still reaches the row; the whole-screen manager keeps its button). */}
                     {col.coord && !isDocked && col.current ? <MergeButton m={merge} onPress={() => void pressMerge(merge)} /> : null}
@@ -1402,6 +1429,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                               <button type="button" data-docked-products={col.foot.length} data-panel-icon="made" aria-pressed={products} style={lit(products)} title={`What it made: its finished chats (${col.foot.length})`} aria-label={`What it made, ${col.foot.length}`} onClick={() => setProducts((p) => !p)}><Package style={ICON} /></button>
                               {/* 🪟 FLOAT (J's mark 4): the same panel, live, floating over the board's nebula; the twin itself has no Float. */}
                               {twin ? null : <button type="button" data-float-toggle={floatOn ? "on" : "off"} data-panel-icon="float" aria-pressed={floatOn} style={lit(floatOn)} title={floatOn ? "Put the floating panel away" : "Float this panel over the board: a live twin you can move and size, taking no board space"} aria-label="Float" onClick={toggleFloat}><PictureInPicture2 style={ICON} /></button>}
+                              {/* 🧹 SWEEP: what runs on this PC, as a count; the list opens on a press. */}
+                              <RunningOnPc who={whoRuns} priv={priv} keyStyle={lit(false)} />
                               {/* 🎚️ CHATS: the chat limit; it counts this coordinator's working chats. */}
                               {/* 🎛️ PANEL2 (J's e7, e8): the age stays on the slider's line: the two are one piece that never wraps apart. */}
                               <span data-head-room="" className="inline-flex shrink-0 items-center" style={{ gap: 6, whiteSpace: "nowrap" }}>

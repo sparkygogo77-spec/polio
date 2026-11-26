@@ -362,6 +362,7 @@ if (import.meta.main) {
     runner, pairing, tickets, port, installed, siteLog: new BridgeLog(stateDir),
     remove: install ? selfRemover({ root: install.root, program: install.name, script: fileURLToPath(new URL("../install/uninstall.ps1", import.meta.url)) }) : undefined,
     lanes: { file: join(handoversDir, "lanes.json"), beats: join(agentsDir, "lanes") },
+    chats: { keep: true }, // 🧹 SWEEP: this Helper keeps Pleo's idle watch running
     caps: {
       get: () => ({ tokensPerDay: spend.opts.caps?.tokensPerDay ?? null, tokensPerRequest: spend.opts.caps?.tokensPerRequest ?? null, today: spend.today() }),
       set: ({ tokensPerDay }) => {

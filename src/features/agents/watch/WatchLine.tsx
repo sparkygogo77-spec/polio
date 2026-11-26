@@ -71,7 +71,9 @@ function SubJob({ j, now, priv }: { j: JobRow; now: number; priv: boolean }) {
   );
 }
 
-function Row({ chat, now, priv, open: full = false, inline = false }: { chat: LaneChat; now: number; priv: boolean; open?: boolean; inline?: boolean }) {
+/** 📡 FEEDLINE: which of the line's parts J's checklist turned off (all shown when not given). */
+export interface WatchHide { model?: boolean; context?: boolean; compacted?: boolean; spent?: boolean }
+function Row({ chat, now, priv, open: full = false, inline = false, hide = {} }: { chat: LaneChat; now: number; priv: boolean; open?: boolean; inline?: boolean; hide?: WatchHide }) {
   const [open, setOpen] = React.useState(false);
   const mine = useWatch((s) => s.read?.chats[chat.id] ?? null);
   const read = useWatch((s) => s.read);
@@ -79,25 +81,26 @@ function Row({ chat, now, priv, open: full = false, inline = false }: { chat: La
   const type = typeOf(chat);
   const working = chat.state === "work";
   /* The model shows with Private on too, as the row's own model chip does: it names nobody. Step words are scrubbed like every other sentence on the row. */
-  const model = modelWords(chat.model, chat.effort);
+  const model = hide.model ? "" : modelWords(chat.model, chat.effort);
   const log = logOf(chat);
   const newest = log.slice(-LINES).reverse();
   const onNow = working ? [...log].reverse().find((l) => l.kind === "run") ?? log[log.length - 1] ?? null : null;
   const helpers = mine?.helpers ?? [];
   const jobs = jobsOf(read, chat);
-  const spent = mine?.spent ?? null;
-  const squeezed = compactionsOf(chat, spent);
+  const spent = hide.spent ? null : mine?.spent ?? null;
+  const squeezed = hide.compacted ? null : compactionsOf(chat, mine?.spent ?? null);
+  const ctxOn = !hide.context && typeof chat.contextTokens === "number";
   /* One sep between the parts that show, none in front of the first. */
   const parts = [
     model && !full ? <span key="m" data-watch-model="">{model}</span> : null,
-    typeof chat.contextTokens === "number" ? <span key="c" data-watch-context="" title="What it holds in its head at its last step. Not what it has spent.">context now {tokens(chat.contextTokens)}{typeof chat.contextPct === "number" ? ` (${Math.round(chat.contextPct)}%)` : ""}</span> : null,
+    ctxOn ? <span key="c" data-watch-context="" title="What it holds in its head at its last step. Not what it has spent.">context now {tokens(chat.contextTokens ?? 0)}{typeof chat.contextPct === "number" ? ` (${Math.round(chat.contextPct)}%)` : ""}</span> : null,
     squeezed !== null ? <span key="k" data-watch-compactions={squeezed} title="How many times its context was compacted (summed up and started again).">compacted {squeezed}×</span> : null,
     spent ? <span key="s" data-watch-spent="" title={`Every token of every request it has made (${spent.calls} requests), mostly re-reading its own context. It wrote ${tokens(spent.out)} of them.`}>spent so far {tokens(spent.total)}</span> : null,
   ].filter(Boolean) as React.ReactElement[];
   /* 💠 RIM (J, 24 Nov): a folded card is one line, so its watch words sit on the name's line, cut short with an
      ellipsis (the whole line on hover); the newest steps and the helpers under it open with the card. */
   if (inline) {
-    const words = [model, typeof chat.contextTokens === "number" ? `context now ${tokens(chat.contextTokens)}${typeof chat.contextPct === "number" ? ` (${Math.round(chat.contextPct)}%)` : ""}` : "", squeezed !== null ? `compacted ${squeezed}×` : "", spent ? `spent so far ${tokens(spent.total)}` : ""].filter(Boolean).join(" · ");
+    const words = [model, ctxOn ? `context now ${tokens(chat.contextTokens ?? 0)}${typeof chat.contextPct === "number" ? ` (${Math.round(chat.contextPct)}%)` : ""}` : "", squeezed !== null ? `compacted ${squeezed}×` : "", spent ? `spent so far ${tokens(spent.total)}` : ""].filter(Boolean).join(" · ");
     if (!words) return null;
     return (
       <span data-watch={chat.id} data-watch-type={type} data-watch-inline="" title={words} className="min-w-0 flex-1 truncate" style={{ fontSize: 10.5, lineHeight: "16px", color: DIM, flexBasis: 40 }}>{words}</span>
@@ -135,7 +138,7 @@ function Row({ chat, now, priv, open: full = false, inline = false }: { chat: La
 }
 
 /** The chat card's watch line. `open`: the card is open, so its model chip names the model and this line does not. */
-export function WatchLine({ chat, now, priv = false, open = false, inline = false }: { chat: LaneChat; now: number; priv?: boolean; open?: boolean; inline?: boolean }) {
+export function WatchLine({ chat, now, priv = false, open = false, inline = false, hide }: { chat: LaneChat; now: number; priv?: boolean; open?: boolean; inline?: boolean; hide?: WatchHide }) {
   useWatching();
-  return <Row chat={chat} now={now} priv={priv} open={open} inline={inline} />;
+  return <Row chat={chat} now={now} priv={priv} open={open} inline={inline} hide={hide} />;
 }
