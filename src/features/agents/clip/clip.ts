@@ -97,13 +97,17 @@ export function addClips(ids: readonly string[]) {
   if (!fresh.length) return;
   const got = new Set(fresh.map((p) => p.id));
   useClip.setState((s) => {
-    const all = [...[...fresh].reverse(), ...s.picks.filter((p) => !got.has(p.id))];
+    /* 🖍️ PICKMARK (J, 26 Nov: "this little image box should only be for the latest click of mine, so i dont have to
+       let go of all of them"): the newest pick takes the place of the ones before it. Only a pick J ticked to go
+       with his next message stays, as that was his own press. */
+    const latest = fresh[fresh.length - 1]!;
+    const all = [latest, ...fresh.slice(0, -1).filter((p) => p.ticked), ...s.picks.filter((p) => !got.has(p.id) && p.ticked)];
     /* Past what is kept, the oldest unticked picks go. */
     let over = all.length - CLIP.kept;
     for (let i = all.length - 1; i >= 0 && over > 0; i--) if (!all[i]!.ticked && !got.has(all[i]!.id)) { all.splice(i, 1); over--; }
     return { picks: all };
   });
-  for (const p of fresh) chain = chain.then(() => draw(p.id));
+  for (const p of useClip.getState().picks.filter((x) => got.has(x.id))) chain = chain.then(() => draw(p.id));
 }
 
 let watchers = 0;
@@ -115,6 +119,8 @@ export function watchClip(): () => void {
       if (s.selection === old.selection) return;
       const added = s.selection.filter((id) => !old.selection.includes(id));
       if (added.length) addClips(added);
+      /* 🖍️ PICKMARK: a click on one part of several already picked (a card just landed has all its parts picked) is J's latest click too. */
+      else if (s.selection.length === 1 && old.selection.length > 1) addClips(s.selection);
     });
   }
   return () => { if (--watchers === 0) { stop?.(); stop = null; } };

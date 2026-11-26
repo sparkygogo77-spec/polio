@@ -110,7 +110,29 @@ export interface Dissected {
   h: number;
   code: CodeTie;
   /** `n`: which element of the flow copy it is (`data-dissect-n`), so its box can be read off the copy laid out again (📐 STRETCH). */
-  sections: { name: string; box: Box; files: FileRef[]; sure: Sure; n?: string }[];
+  sections: { name: string; box: Box; files: FileRef[]; sure: Sure; n?: string; chat?: string; question?: string }[];
+}
+
+/**
+ * 🖍️ PICKMARK (J, 26 Nov: "I want to know that its going to go to the right place"): a part taken from a question
+ * card (Questions & guides: `agents/inbox/InboxCard.tsx`, and the older `agents/Decisions.tsx`) keeps which chat asked and what the question was, so a change
+ * to it on the board can say where it goes.
+ */
+const cardSaid = new WeakMap<Element, { chat?: string; question?: string }>();
+const short = (v: string | null | undefined, n = 80) => { const t = (v ?? "").replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+export function questionOf(e: Element): { chat?: string; question?: string } {
+  const card = e.closest('[data-inbox-card="question"], [data-decision]');
+  if (!card) return {};
+  let said = cardSaid.get(card);
+  if (!said) {
+    /* The Questions & guides card names who asks in its first line; the older Decisions card says "asked by X". */
+    const by = card.querySelector('[data-inbox-part="from"] b')?.textContent ?? /asked by\s+([^,·(]+)/i.exec(card.querySelector("[data-decision-asked-by]")?.textContent ?? "")?.[1];
+    const chat = short(by, 30) || short(card.getAttribute("data-about"), 30);
+    const question = short(card.querySelector("h3")?.textContent) || short(card.querySelector("[data-decision-head] .truncate")?.textContent);
+    said = { ...(chat ? { chat } : {}), ...(question ? { question } : {}) };
+    cardSaid.set(card, said);
+  }
+  return said;
 }
 
 const MAX_PARTS = 150;
@@ -131,7 +153,7 @@ export function dissect(el: Element, idx: HookIndex, els?: Element[]): Dissected
     const b = box(e);
     if (b.w < 8 || b.h < 8) return;
     const tie = codeOf(e, idx);
-    sections.push({ name: nameOf(e, idx.noise), box: b, files: tie.files, sure: tie.sure, n: String(sections.length) });
+    sections.push({ name: nameOf(e, idx.noise), box: b, files: tie.files, sure: tie.sure, n: String(sections.length), ...questionOf(e) });
     els?.push(e);
   };
   for (const e of el.querySelectorAll("*")) {
@@ -183,7 +205,8 @@ export function pickParts(pick: Dissected, pic: Picture | null, flow: Picture | 
   if (pick.id) shot.hooks["data-pick-id"] = pick.id;
   for (const p of secs) {
     if (!p.hooks?.["data-code"]) p.prompt = "No known code file: nothing on it or around it carries a hook the code index knows.";
-    p.hooks = { ...(p.hooks ?? {}), "data-in": key, "data-was": `${p.x - shot.x},${p.y - shot.y},${p.w},${p.h}`, "data-name": p.label };
+    const sec = p.hooks?.["data-flow-n"] != null ? pick.sections.find((x) => x.n === p.hooks!["data-flow-n"]) : undefined;
+    p.hooks = { ...(p.hooks ?? {}), "data-in": key, "data-was": `${p.x - shot.x},${p.y - shot.y},${p.w},${p.h}`, "data-name": p.label, ...(sec?.chat ? { "data-chat": sec.chat } : {}), ...(sec?.question ? { "data-question": sec.question } : {}) };
   }
   return parts;
 }
