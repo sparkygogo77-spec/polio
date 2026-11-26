@@ -15,6 +15,7 @@
 import * as React from "react";
 import { BoxChip } from "@/features/markup/Chip";
 import { rowWords, type Edit } from "@/features/markup/edits";
+import { shownN } from "@/features/markup/kept";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 export const BOX_COUNT = 3;
@@ -34,7 +35,7 @@ export type BoxItem = { kind: "edit"; edit: Edit; n: number; picture?: string | 
 /** What the three boxes hold, in order: the kept edits first, then the pictures. */
 export function boxItems(edits: Edit[], pics: Record<string, { chip?: string | null } | undefined>, pictures: BoxPicture[]): BoxItem[] {
   return [
-    ...edits.map((edit, i) => ({ kind: "edit" as const, edit, n: i + 1, picture: pics[edit.id]?.chip ?? null })),
+    ...edits.map((edit, i) => ({ kind: "edit" as const, edit, n: shownN(i), picture: pics[edit.id]?.chip ?? null })),
     ...pictures.map((p) => ({ kind: "picture" as const, p })),
   ];
 }

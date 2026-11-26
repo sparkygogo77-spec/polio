@@ -936,6 +936,15 @@
       "removed": [
         { "words": "The floating Queued changes box (\"N changes: … live, … building, … not started\") and the sent edits' ghosts on the board", "where": "[data-queued-changes]", "near": "[data-markup-button]", "side": "below", "w": 230, "h": 40 }
       ]
+    },
+    {
+      "merge": "lane",
+      "commit": "lane",
+      "at": "2026-11-25T21:30:00-08:00",
+      "added": [
+        { "words": "Mark up numbers run on: after edit 12 is sent, the next mark is 13", "where": "[data-markup-button]", "explain": "Your marks keep one running count across Sends, closing Mark up, other pages and a reload, in the list, on the chips and in the words the coordinator reads." }
+      ],
+      "removed": []
     }
   ]
 }

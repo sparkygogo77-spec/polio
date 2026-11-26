@@ -32,7 +32,7 @@ import { BoardChip, CHIP, chipColour, chipKind } from "./Chip";
 import { areaHolding, boxOfEdit, doOrder, isPartEdit, lineWords, nextOf, pressEdits, reorder, RESHAPES, reshapeWords, rowWords, summaryOf, toggleAfter, without, type AreaEdit, type Edit, type EdgeAction, type Reshape, type StrokeEdit } from "./edits";
 import { edgeAt, edgeLines, lookOf, type EdgeFind, type Side } from "./looks";
 import { keepSent } from "./pending";
-import { clearKept, loadKept, nextIdOf, overlapOf, refusedRename, sentWords, setEdits as keepEdits, setFocus, setPics, setZoom, sigOf, useKept, withoutRenames, type Pic, type Pics } from "./kept";
+import { clearKept, shownN, loadKept, nextIdOf, overlapOf, refusedRename, sentWords, setEdits as keepEdits, setFocus, setPics, setZoom, sigOf, useKept, withoutRenames, type Pic, type Pics } from "./kept";
 import { boardParents, boxOfEl, copyOf, landingAt, landingFrom, partOf, pickAt, scaleOf, type Over } from "./moves";
 import { boardFrame, boxOf, describe, elementMap, isClosed, LAYER, register, subjectOf, toPage, type Box, type Pt, type Registered, type Shape } from "./register";
 import { nameOf } from "./edits";
@@ -388,8 +388,8 @@ async function picsOf(e: Edit, edits: readonly Edit[], focus: Box | null): Promi
   const held = e.kind === "area" ? edits.map((s, j) => [s, j] as const).filter(([s]) => s.kind === "stroke" && areaHolding(s, edits)?.id === e.id) : [];
   let box = e.kind === "area" ? e.box : pad(union(boxesOf(e)));
   if (focus) box = overlapOf(box, focus) ?? focus;
-  const n = edits.indexOf(e) + 1;
-  const picture = await pictureOf(box, [paintEdit(e, n), ...held.map(([s, j]) => paintEdit(s, j + 1))], namedIn(e), missing, 520);
+  const n = shownN(edits.indexOf(e));
+  const picture = await pictureOf(box, [paintEdit(e, n), ...held.map(([s, j]) => paintEdit(s, shownN(j)))], namedIn(e), missing, 520);
   return { picture, chip: await thumbOf(e), missing: [...missing] };
 }
 
@@ -500,6 +500,8 @@ function Layer() {
   const focus = useKept((s) => s.focus);
   const zoom = useKept((s) => s.zoom);
   const failed = useKept((s) => s.failed);
+  /* 🖍️ MARKUP4 Part 6: numbers run on from the edits already sent (`kept.ts` first). */
+  const first = useKept((s) => s.first);
   const setEdits = keepEdits;
   const [renaming, setRenaming] = React.useState<{ el: HTMLElement; box: Box; from: string; font: React.CSSProperties } | null>(null);
   const [drawing, setDrawing] = React.useState<Pt[] | null>(null);
@@ -643,7 +645,7 @@ function Layer() {
       strokes: () => edits.filter((e): e is StrokeEdit => e.kind === "stroke").map(({ shape, points, note: n, elements, near }) => ({ shape, points, note: n, elements, near })),
       edits: () => edits,
       parents: boardParents,
-      press: () => ({ summary: summaryOf(edits), order: doOrder(edits).map((i) => i + 1), edits: pressEdits(edits, (b) => toPage(b)) }),
+      press: () => ({ summary: summaryOf(edits, first), order: doOrder(edits).map((i) => i + 1), edits: pressEdits(edits, (b) => toPage(b), first) }),
       /* 🖍️ MARKUP4 (`tests/markup4.mjs`): what 🔍 Edges finds at a point, the lines on one side of a part, a part's look. */
       edgesAt: (x: number, y: number) => { const f = edgeAt(x, y, (el) => !!el.closest(LAYER)); return f ? { tag: f.el.tagName.toLowerCase(), side: f.side, box: f.box, lines: f.lines } : null; },
       edgesOf: (sel: string, side: Side) => { const el = document.querySelector(sel); return el ? edgeLines(el, side) : null; },
@@ -875,28 +877,29 @@ function Layer() {
     const missing = new Set<string>();
     /* A stroke inside an area lists only what is inside the area, and is drawn on the area's picture, not its own. */
     const out = edits.map((e) => { const a = areaHolding(e, edits); return a && e.kind === "stroke" ? { ...e, elements: e.elements.filter((x) => midIn(x.box, a.box)) } : e; });
-    const rows = pressEdits(out, (b) => toPage(b));
+    const rows = pressEdits(out, (b) => toPage(b), first);
     for (const [i, e] of out.entries()) {
       if (e.kind === "stroke" && areaHolding(e, out)) continue;
       const held = e.kind === "area" ? out.map((s, j) => [s, j] as const).filter(([s]) => s.kind === "stroke" && areaHolding(s, out)?.id === e.id) : [];
       let box = e.kind === "area" ? e.box : pad(union(boxesOf(e)));
       /* 💭 BUBBLE: inside Focus, every picture is of the focus box only. */
       if (focusOnScreen) box = overlapOf(box, focusOnScreen) ?? focusOnScreen;
-      rows[i]!.picture = await pictureOf(box, [paintEdit(e, i + 1), ...held.map(([s, j]) => paintEdit(s, j + 1))], namedIn(e), missing, 520);
+      rows[i]!.picture = await pictureOf(box, [paintEdit(e, shownN(i, first)), ...held.map(([s, j]) => paintEdit(s, shownN(j, first)))], namedIn(e), missing, 520);
     }
     const areas = out.filter((e): e is AreaEdit => e.kind === "area");
     const whole = focusOnScreen ?? (areas.length ? union(areas.map((a) => a.box)) : pad(union(out.flatMap(boxesOf))));
     /* With areas, the whole picture is the areas and what is drawn in them: a move has its own picture. */
     const drawn = areas.length ? out.map((e, i) => [e, i] as const).filter(([e]) => e.kind === "area" || (e.kind === "stroke" && areaHolding(e, out))) : out.map((e, i) => [e, i] as const);
-    const all = await pictureOf(whole, drawn.map(([e, i]) => paintEdit(e, i + 1)), drawn.flatMap(([e]) => namedIn(e)), missing, 1100);
-    const r = await postPress({ kind: "markup", format: 3, target: "coordinator", note: wordsNow() || undefined, summary: summaryOf(out), order: doOrder(out).map((i) => i + 1), edits: rows, picture: all, missing: [...missing], view: viewOf() });
+    const all = await pictureOf(whole, drawn.map(([e, i]) => paintEdit(e, shownN(i, first))), drawn.flatMap(([e]) => namedIn(e)), missing, 1100);
+    const r = await postPress({ kind: "markup", format: 3, target: "coordinator", note: wordsNow() || undefined, summary: summaryOf(out, first), order: doOrder(out).map((i) => i + 1), edits: rows, picture: all, missing: [...missing], view: viewOf() });
     setBusy(false);
     /* 💭 BUBBLE: a send that fails keeps every edit (here and in this browser) for Send again. */
     if (r) { setSaid(`${r} Your edits are kept: press Send again when it's ready.`); useKept.setState({ failed: r }); return; }
     setSaid(`Sent ${edits.length} ${edits.length === 1 ? "edit" : "edits"} to the coordinator: it reads them on its next turn.`);
     /* 🌱 GROW: what went stays on the board as ghosts until it is built. */
     keepSent(out, lastAt, (bx) => toPage(bx));
-    clearKept(); setNote(""); markSent(sentWords(out, wordsNow())); parts.current.clear();
+    const said = sentWords(out, wordsNow(), first);
+    clearKept(); setNote(""); markSent(said); parts.current.clear();
   };
 
   const snapshot = async () => {
@@ -906,7 +909,7 @@ function Layer() {
     const view: Box = { x: 0, y: 0, w: window.innerWidth, h: window.innerHeight };
     const f = boardFrame();
     const area = f ? { x: Math.max(0, f.rect.left), y: Math.max(0, f.rect.top), w: Math.min(view.w, f.rect.right) - Math.max(0, f.rect.left), h: Math.min(view.h, f.rect.bottom) - Math.max(0, f.rect.top) } : view;
-    const picture = area.w > 0 && area.h > 0 ? await pictureOf(area, edits.map((e, i) => paintEdit(e, i + 1)), [], missing, 1400) : null;
+    const picture = area.w > 0 && area.h > 0 ? await pictureOf(area, edits.map((e, i) => paintEdit(e, shownN(i, first))), [], missing, 1400) : null;
     const r = await post({ kind: "snapshot", target: "coordinator", note: wordsNow() || undefined, picture, map: elementMap(), missing: [...missing], view: viewOf() });
     setBusy(false);
     setSaid(r || "Snapshot saved: the coordinator can publish it for your comments.");
@@ -921,7 +924,7 @@ function Layer() {
   const toolBtn = (t: Tool, text: string, title: string) => (
     <button type="button" data-markup-tool={t} aria-pressed={tool === t} aria-label={title.split(":")[0]} style={{ ...btn, ...(tool === t ? lit : {}) }} title={title} onClick={() => setTool(t)}>{text}</button>
   );
-  const nOf = (id: number) => edits.findIndex((e) => e.id === id) + 1;
+  const nOf = (id: number) => shownN(edits.findIndex((e) => e.id === id), first);
   /* 🧰 MBAR: the list and the row go into the slot above the message box; with no box on screen they float under the top bar. */
   const place = (ui: React.ReactNode) => home
     ? createPortal(<div data-markup-ui="dock" style={{ position: "relative", display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>{ui}</div>, home.slot)
@@ -951,7 +954,7 @@ function Layer() {
         {edits.map((e, i) => {
           const to = nextOf(e, edits), j = to === undefined ? -1 : edits.findIndex((x) => x.id === to);
           if (j < 0 || !places[i] || !places[j]) return null;
-          return <line key={`l${e.id}`} data-markup-link={`${i + 1}→${j + 1}`} x1={places[i]!.left + 14} y1={places[i]!.top + 12} x2={places[j]!.left + 14} y2={places[j]!.top + 12} stroke={INK} strokeOpacity={0.8} strokeWidth={1.5} strokeDasharray="2 4" strokeLinecap="round" pointerEvents="none" />;
+          return <line key={`l${e.id}`} data-markup-link={`${shownN(i, first)}→${shownN(j, first)}`} x1={places[i]!.left + 14} y1={places[i]!.top + 12} x2={places[j]!.left + 14} y2={places[j]!.top + 12} stroke={INK} strokeOpacity={0.8} strokeWidth={1.5} strokeDasharray="2 4" strokeLinecap="round" pointerEvents="none" />;
         })}
         {live ? <InkPath d={pathOf(live)} arrow={tool === "arrow"} /> : null}
       </svg>
@@ -1079,7 +1082,7 @@ function Layer() {
       {edits.map((s, i) => {
         const { left, top } = places[i]!;
         return (
-          <BoardChip key={s.id} n={i + 1} edit={s} words={s.kind === "stroke" ? strokeWords(s) : rowWords(s)} open={pointed === s.id} style={{ left, top }} />
+          <BoardChip key={s.id} n={shownN(i, first)} edit={s} words={s.kind === "stroke" ? strokeWords(s) : rowWords(s)} open={pointed === s.id} style={{ left, top }} />
         );
       })}
       {/* 🧰 MBAR: the edit list and, under it, the tool row: above the coordinator's message box (floating under the top bar only when that box is not on screen). */}
@@ -1088,7 +1091,7 @@ function Layer() {
         {edits.length && (home ? more : !coordOn) ? (
           <div ref={list} data-markup-list={edits.length} className="flex flex-col gap-0.5 overflow-y-auto rounded-lg" style={{ ...(home ? { position: "absolute", right: 0, bottom: "calc(100% + 6px)", width: 460, zIndex: 1 } : {}), maxHeight: 220, maxWidth: "100%", background: "rgba(10,6,18,.94)", border: `1px solid ${LINE}`, padding: "4px 6px", color: "#fff", fontFamily: "ui-monospace, monospace", fontSize: 11.5, scrollbarWidth: "thin" }}>
             {shown.map((e) => {
-              const n = shown.indexOf(e) + 1, earlier = shown.slice(0, n - 1);
+              const k = shown.indexOf(e), n = shownN(k, first), earlier = shown.slice(0, k);
               const chips = [...earlier.slice(-4), ...earlier.slice(0, -4).filter((x) => e.after.includes(x.id))].sort((a, b) => shown.indexOf(a) - shown.indexOf(b));
               const later = e.after.filter((a) => !earlier.some((x) => x.id === a));
               return (
@@ -1107,7 +1110,7 @@ function Layer() {
                   )}
                   <span className="ml-auto flex items-center gap-1">
                     {chips.map((x) => {
-                      const on = e.after.includes(x.id), m = shown.indexOf(x) + 1;
+                      const on = e.after.includes(x.id), m = shownN(shown.indexOf(x), first);
                       return <button key={x.id} type="button" data-markup-after={`${n}:${m}`} aria-pressed={on} title={on ? `Edit ${n} waits for edit ${m}: click to clear` : `Edit ${n} only makes sense once edit ${m} is done`}
                         style={{ fontSize: 10.5, padding: "0 5px", borderRadius: 9, border: `1px solid ${on ? AMBER : "rgba(255,255,255,.25)"}`, color: on ? "#04121c" : "#a9b6c8", background: on ? AMBER : "transparent" }}
                         onClick={() => setEdits((all) => toggleAfter(all, e.id, x.id))}>after #{m}</button>;

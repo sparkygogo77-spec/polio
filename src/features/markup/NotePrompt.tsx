@@ -14,7 +14,7 @@
 import * as React from "react";
 import { CHIP } from "./Chip";
 import { markWord, nextOf, rowWords, type Edit } from "./edits";
-import { removeKept, setEdits, useKept } from "./kept";
+import { removeKept, setEdits, shownN, useKept } from "./kept";
 import { noteAsked, pointStack, useEditStack, useNoteAsk } from "./store";
 import { pressKeyProps } from "@/features/agents/panel/PanePolish";
 
@@ -67,13 +67,13 @@ export function NotePrompt({ tone, stacked = false }: { tone: string; stacked?: 
   }, [ask.id, ask.at, ask.first, stacked]);
   React.useEffect(() => { if (!edits.length) useEditStack.setState({ pinned: false, hover: false }); }, [edits.length]);
   if (!edits.length || (stacked && !shown)) return null;
-  const nOf = (id: number) => edits.findIndex((e) => e.id === id) + 1;
+  const nOf = (id: number) => shownN(edits.findIndex((e) => e.id === id));
   return (
     <ol data-note-prompt={edits.length} data-edit-stack={stacked ? "" : undefined} aria-label="Your marks, one line each: type a note on any of them"
       onPointerEnter={stacked ? () => pointStack(true) : undefined} onPointerLeave={stacked ? () => pointStack(false) : undefined}
       style={{ listStyle: "none", margin: 0, padding: stacked ? "6px 10px 4px 0" : "2px 0", display: "flex", flexDirection: "column", gap: 4, fontFamily: mono, fontSize: 12.5, lineHeight: 1.4, ...(stacked ? { maxHeight: 220, overflowY: "auto", borderBottom: `1px solid ${tone}33` } : {}) }}>
       {edits.map((e, i) => {
-        const n = i + 1, c = tagOf(e), linked = nextOf(e, edits);
+        const n = shownN(i), c = tagOf(e), linked = nextOf(e, edits);
         return (
           <li key={e.id} data-note-line={n} data-note-id={e.id} data-note-next={linked !== undefined ? nOf(linked) : undefined} title={`${markWord(e)}: ${rowWords(e)}`}
             style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
