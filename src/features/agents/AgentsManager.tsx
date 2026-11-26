@@ -35,8 +35,11 @@ import { createPortal } from "react-dom";
 import { AppWindow, Archive, ChevronDown, ChevronUp, ChevronsDownUp, ChevronsUpDown, Circle, CornerDownLeft, Crosshair, EyeOff, Globe, Hexagon, Images, MessageSquarePlus, Package, PanelLeft, Pencil, PictureInPicture2, Plus, Reply, SquareTerminal, StickyNote, Type, Undo2, X } from "lucide-react";
 import { cn } from "@/core/lib/cn";
 import { moltenClass, moltenKeyClass, moltenSeed, type MoltenKind } from "@/core/ui/molten";
-import { openMarkup, useMarkup } from "@/features/markup/store";
-import { EditsButton } from "@/features/markup/NotePrompt";
+import { openMarkup, useMarkup, withIterations } from "@/features/markup/store";
+import { EditsButton, NotePrompt } from "@/features/markup/NotePrompt";
+import { clearKept, pressOf, refusedRename, sentWords, useKept, withoutRenames } from "@/features/markup/kept";
+import { keepSent } from "@/features/markup/pending";
+import { toPage } from "@/features/markup/register";
 import { HELPER_ORIGIN } from "./context";
 import { toggleFloat, useFloat } from "./FloatPanel";
 import { ANSWER_URL, ASK_URL, PageFrame } from "./Decisions";
@@ -95,9 +98,9 @@ const keep = (key: string, v: unknown) => { try { localStorage.setItem(key, JSON
 
 type Reply = { ok: true; j: Record<string, unknown> } | { ok: false; says: string };
 /** One press to the helper. A refusal says why in plain words; an older helper doesn't know the newer presses. */
-async function post(url: string, body: Record<string, unknown>, newer = false): Promise<Reply> {
+async function post(url: string, body: Record<string, unknown>, newer = false, wait = 4000): Promise<Reply> {
   const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(), 4000);
+  const timer = setTimeout(() => stop.abort(), wait);
   try {
     const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: stop.signal });
     const j = (await r.json().catch(() => null)) as ({ ok?: boolean; error?: string } & Record<string, unknown>) | null;
@@ -796,6 +799,25 @@ function Terminal({ coord, name: named, question, qLabel, priv, now, onAnswered 
   const [says, setSays] = React.useState("");
   const [mine, setMine] = React.useState<Said[]>(() => { const v = kept<Said[]>(SAID_KEY, []); return Array.isArray(v) ? v : []; });
   const list = React.useRef<HTMLOListElement>(null);
+  /* 🖍️ MARKUP4 Part 0 (J, 24 Nov: "One Send: the message box"; "Above the message box"): while J marks up, the tool row
+     sits in a slot right above this box (as in the panel), and this box's Send carries the marks with the words. */
+  const marking = useMarkup((s) => s.on);
+  const marks = useKept((s) => s.edits);
+  const markPics = useKept((s) => s.pics);
+  const sendMarks = async (words: string, ask?: "new-chat") => {
+    if (busy || !coord || !marks.length) return;
+    setBusy(true); setSays("");
+    const press = pressOf(marks, markPics, withIterations(words), coord.id, { w: window.innerWidth, h: window.innerHeight, page: window.location.pathname }, ask);
+    let r = await post(`${HELPER_ORIGIN}/lanes/press`, press, true, 20_000);
+    if (!r.ok && refusedRename(r.says)) r = await post(`${HELPER_ORIGIN}/lanes/press`, withoutRenames(press), true, 20_000);
+    setBusy(false);
+    if (!r.ok) { useKept.setState({ failed: r.says }); setSays(`${r.says} Your words and edits are kept: press Send again.`); return; }
+    const row: Said = { at: new Date().toISOString(), kind: ask ?? "say", text: sentWords(marks, words), to: coord.id };
+    setMine((m) => { const n = [...m, row].slice(-30); keep(SAID_KEY, n); return n; });
+    keepSent(marks, typeof r.j.at === "string" ? r.j.at : undefined, (bx) => toPage(bx));
+    clearKept(); setText("");
+    setSays(SAY_WHEN);
+  };
   const lines = React.useMemo(() => {
     const theirs = (coord?.messages ?? []).map((m) => ({ at: m.at, who: "them" as const, text: m.text, kind: "" }));
     const ours = mine.filter((m) => !coord || m.to === coord.id || m.kind === "answer").map((m) => ({ at: m.at, who: "you" as const, text: m.text, kind: m.kind }));
@@ -804,6 +826,7 @@ function Terminal({ coord, name: named, question, qLabel, priv, now, onAnswered 
   React.useEffect(() => { const el = list.current; if (el) el.scrollTop = el.scrollHeight; }, [lines.length]);
   const send = async (kind: SayKind | "answer") => {
     const words = text.trim();
+    if ((kind === "say" || kind === "new-chat") && marks.length) return sendMarks(words, kind === "new-chat" ? "new-chat" : undefined);
     if (busy || !words || !coord) return;
     if (kind === "answer" && !question) return;
     setBusy(true); setSays("");
@@ -822,7 +845,7 @@ function Terminal({ coord, name: named, question, qLabel, priv, now, onAnswered 
   };
   const KIND_WORDS: Record<string, string> = { say: "", note: "note", "new-chat": "new chat", answer: "answer" };
   const button = (kind: SayKind | "answer", words: string, primary = false) => (
-    <button key={kind} type="button" data-manager-term-send={kind} disabled={busy || !text.trim() || !coord} onClick={() => void send(kind)}
+    <button key={kind} type="button" data-manager-term-send={kind} disabled={busy || !coord || (!text.trim() && !((kind === "say" || kind === "new-chat") && marks.length))} onClick={() => void send(kind)}
       className="shrink-0 rounded-md font-bold" style={{ height: 26, padding: "0 10px", fontSize: 11.5, color: primary ? "#04121c" : INK, background: primary ? "#9fe3ff" : "rgba(255,255,255,.12)", border: "1px solid rgba(255,255,255,.3)", opacity: busy || !text.trim() || !coord ? 0.5 : 1 }}>
       {words}
     </button>
@@ -846,17 +869,19 @@ function Terminal({ coord, name: named, question, qLabel, priv, now, onAnswered 
         ))}
       </ol>
       {question ? <p data-manager-term-question={question.id} className="m-0 shrink-0 px-3 py-1" style={{ fontSize: 11, color: "#ffd0d0", borderTop: "1px solid rgba(255,255,255,.1)" }}>Open: {qLabel} · {question.question}</p> : null}
-      <form className="flex shrink-0 flex-col gap-1.5 px-2 pb-2 pt-1.5" style={{ borderTop: "1px solid rgba(255,255,255,.12)" }} onSubmit={(e) => { e.preventDefault(); void send(question ? "answer" : "say"); }}>
-        <span className="flex items-start gap-1.5">
+      <form data-void-input="" data-manager-term-form="" className="flex shrink-0 flex-col gap-1.5 px-2 pb-2 pt-1.5" style={{ borderTop: "1px solid rgba(255,255,255,.12)" }} onSubmit={(e) => { e.preventDefault(); void send(question ? "answer" : "say"); }}>
+        {marking ? <div data-markup-dock="open" className="shrink-0" style={{ minHeight: 26 }} /> : null}
+        {marking ? <NotePrompt tone="#9fe3ff" /> : null}
+        <span data-void-type="" className="flex items-start gap-1.5">
           <span aria-hidden style={{ color: "#9fe3ff", fontSize: 13, lineHeight: "26px" }}>›</span>
-          <textarea data-manager-term-input="" aria-label={question ? `Answer, or say something to ${name}` : `Say something to ${name}`} placeholder={question ? "Type an answer, a note, or a new chat's brief" : `Say something to ${coord?.code || "the coordinator"}`}
+          <textarea data-manager-term-input="" data-void-text-input="" aria-label={question ? `Answer, or say something to ${name}` : `Say something to ${name}`} placeholder={question ? "Type an answer, a note, or a new chat's brief" : `Say something to ${coord?.code || "the coordinator"}`}
             value={text} rows={2} onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(question ? "answer" : "say"); } }}
             onKeyUp={(e) => e.stopPropagation()}
             className="min-w-0 flex-1 resize-none" style={{ boxSizing: "border-box", minHeight: 44, maxHeight: 140, padding: "5px 8px", borderRadius: 6, border: "1px solid rgba(255,255,255,.22)", background: "#040208", color: "#fff", font: `12.5px ${mono}`, outlineOffset: -1 }} />
         </span>
-        <span className="flex flex-wrap items-center justify-end gap-1.5">
-          {question ? button("answer", "Answer", true) : button("say", `Send to ${coord?.code || "coordinator"}`, true)}
+        <span data-void-keys="" className="flex flex-wrap items-center justify-end gap-1.5">
+          {question ? button("answer", "Answer", true) : button("say", `Send to ${coord?.code || "coordinator"}${marks.length ? ` · ${marks.length}` : ""}`, true)}
           {button("note", "Note")}
           {button("new-chat", "New chat")}
         </span>

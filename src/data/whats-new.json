@@ -915,6 +915,22 @@
     {
       "merge": 175,
       "commit": "lane",
+      "at": "2026-11-24T18:00:00-08:00",
+      "added": [
+        { "words": "Mark up ink is white with a dark edge", "where": "[data-markup-button]", "explain": "Lines, arrows and numbers you draw in Mark up are white with a thin dark edge, so they read on light and dark parts alike." },
+        { "words": "One Send while marking: the message box's", "where": "[data-void-send='say']", "in": "Agents → coordinator panel", "explain": "With the coordinator's message box on screen, its Send carries your marks and your words together; the tool row has no Send of its own then." },
+        { "words": "Copy look on the move tool: drag one part onto another", "where": "[data-markup-button]", "explain": "In Mark up, pick ✥ then ⧉ Copy look: press a part and drop it on another. The edit says 'Make B look like A' with A's colours, border, corners, shadow, font and spacing." },
+        { "words": "Remove and Reshape on any part", "where": "[data-markup-button]", "explain": "In Mark up with ✥, point at a part: its tag has ✕ Remove (greyed and crossed out, the board untouched) and Reshape (list, table, cards, one row, smaller, bigger, + note)." },
+        { "words": "🔍 Edges: a close-up of every line on a part's edge", "where": "[data-markup-button]", "explain": "In Mark up, pick 🔍 and point near any edge: a lens magnifies it and a list names each line (border, outline, shadow, inner highlight, gradient rim, divider, thin part). Pick one to remove, soften or note." },
+        { "words": "Mark up tools sit above the message box in the whole-screen manager", "where": "[data-manager-terminal]", "in": "Agents → whole screen" }
+      ],
+      "removed": [
+        { "words": "The tool row's own Send while the message box's Send is on screen", "where": "[data-markup-send]", "near": "[data-void-send='say']", "side": "right", "w": 60, "h": 22 }
+      ]
+    },
+    {
+      "merge": 177,
+      "commit": "lane",
       "at": "2026-11-24T15:30:00-08:00",
       "added": [],
       "removed": [
