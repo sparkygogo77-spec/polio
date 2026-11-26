@@ -931,6 +931,15 @@
     {
       "merge": 176,
       "commit": "lane",
+      "at": "2026-11-25T09:00:00-08:00",
+      "added": [],
+      "removed": [
+        { "words": "The floating Queued changes box (\"N changes: … live, … building, … not started\") and the sent edits' ghosts on the board", "where": "[data-queued-changes]", "near": "[data-markup-button]", "side": "below", "w": 230, "h": 40 }
+      ]
+    },
+    {
+      "merge": 177,
+      "commit": "lane",
       "at": "2026-11-25T21:00:00-08:00",
       "added": [
         { "words": "Bench: a task manager in the Builder, with a ring of what is slowing it", "where": "[data-bench-button]", "explain": "Press the gauge in the top bar. A ring shows each possible cause (frames, busy script, RAM, CPU, other apps, board size, network) sized by its share, with the biggest lit and one line naming it. Under it, a list of what is using your PC and the Builder, each with its CPU %, RAM and GPU. It only reads, and only while open. The PC numbers need the Polio Helper update." }
