@@ -23,7 +23,7 @@ import { Move, Pencil, X } from "lucide-react";
 import { pressKeyProps, turnHue } from "../panel/PanePolish";
 import { CHIP } from "@/features/markup/Chip";
 import { rowWords, type Edit } from "@/features/markup/edits";
-import { loadKept, removeKept, useKept, type Pic } from "@/features/markup/kept";
+import { loadKept, removeKept, shownN, useKept, type Pic } from "@/features/markup/kept";
 import { dropClip, tickClip, titleOf, useClip, watchClip, type ClipPick } from "../clip/clip";
 import { picSrc } from "../park/park";
 import { scrub } from "../privacy";
@@ -32,7 +32,7 @@ export const LINE_SHOWN = 6;
 
 /** Marks in the order made, then the board's picks oldest first (the store keeps the newest first): the newest is last, at the right. */
 export const itemsOf = (edits: readonly Edit[], picks: readonly ClipPick[]): Item[] => [
-  ...edits.map((e, i): Item => ({ key: `e${e.id}`, kind: e.kind === "stroke" || e.kind === "area" ? "pencil" : "move", edit: e, n: i + 1 })),
+  ...edits.map((e, i): Item => ({ key: `e${e.id}`, kind: e.kind === "stroke" || e.kind === "area" ? "pencil" : "move", edit: e, n: shownN(i) })),
   ...[...picks].reverse().map((p): Item => ({ key: `p${p.id}`, kind: "pick", pick: p })),
 ];
 const INK = "#f6f1ff", DIM = "#9aa6b8", TICK = "#7dffb0";

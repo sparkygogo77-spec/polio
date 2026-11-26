@@ -12,7 +12,7 @@ import * as React from "react";
 import { Move, Pencil } from "lucide-react";
 import { CHIP } from "@/features/markup/Chip";
 import { rowWords, type Edit } from "@/features/markup/edits";
-import { loadKept, useKept } from "@/features/markup/kept";
+import { loadKept, shownN, useKept } from "@/features/markup/kept";
 
 /** A drawn edit (stroke, area) is a pencil; a picked one (move, swap, rename) the blue crosshair. */
 export const markSymbol = (e: Pick<Edit, "kind">): "pencil" | "pick" => (e.kind === "stroke" || e.kind === "area" ? "pencil" : "pick");
@@ -25,7 +25,7 @@ export function MarkQueue({ size = 12 }: { size?: number }) {
     <span data-mark-queue={edits.length} className="inline-flex shrink-0 items-center" style={{ gap: 3, marginRight: 4 }}>
       {edits.map((e, i) => {
         const kind = markSymbol(e);
-        const words = `${i + 1}. ${rowWords(e)}`;
+        const words = `${shownN(i)}. ${rowWords(e)}`;
         return (
           <span key={e.id} data-mark-symbol={kind} title={words} aria-label={words} className="inline-flex items-center" style={{ color: kind === "pick" ? CHIP.blue : "#f6f1ff" }}>
             {kind === "pick" ? <Move style={{ width: size, height: size }} /> : <Pencil style={{ width: size, height: size }} />}

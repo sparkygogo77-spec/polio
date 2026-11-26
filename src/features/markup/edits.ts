@@ -240,12 +240,16 @@ export function areaHolding(e: Edit, edits: readonly Edit[]): AreaEdit | undefin
   return edits.filter((a): a is AreaEdit => a.kind === "area" && within(a.box)).sort((a, c) => a.box.w * a.box.h - c.box.w * c.box.h)[0];
 }
 
-/** The press's summary: one line per edit, then the order to do them in. */
-export function summaryOf(edits: readonly Edit[]): string {
-  const nOf = (id: number) => edits.findIndex((e) => e.id === id) + 1;
-  const lines = edits.map((e, i) => `${i + 1}. ${editWords(e, nOf, (() => { const a = areaHolding(e, edits); return a ? nOf(a.id) : undefined; })(), edits)}`);
-  const order = doOrder(edits).map((i) => i + 1);
-  const listed = order.every((n, i) => n === i + 1);
+/**
+ * The press's summary: one line per edit, then the order to do them in. 🖍️ MARKUP4 Part 6 (J, 25 Nov: "just make sure
+ * subsequent lines/changes are numbered consecutively"): `first` is the number the first edit wears (the running
+ * count kept in `kept.ts`), so a mark after edit 12 is 13 in J's list and in the words the chat reads.
+ */
+export function summaryOf(edits: readonly Edit[], first = 1): string {
+  const nOf = (id: number) => { const i = edits.findIndex((e) => e.id === id); return i < 0 ? 0 : i + first; };
+  const lines = edits.map((e, i) => `${i + first}. ${editWords(e, nOf, (() => { const a = areaHolding(e, edits); return a ? nOf(a.id) : undefined; })(), edits)}`);
+  const order = doOrder(edits).map((i) => i + first);
+  const listed = order.every((n, i) => n === i + first);
   lines.push(`Order: ${listed ? "as listed." : `${order.join(" → ")}.`}`);
   return lines.join("\n");
 }
@@ -257,14 +261,16 @@ const rbox = (b: Box): Box => ({ x: r1(b.x), y: r1(b.y), w: r1(b.w), h: r1(b.h) 
  * The edits as the press carries them, pictures left out (the layer adds them). `toPageBox` turns a box on screen
  * into the board page's own units (or nothing, off the board).
  */
-export function pressEdits(edits: readonly Edit[], toPageBox: (b: Box) => Box | undefined = () => undefined) {
+/* `n`, `after`, `in` and `next` stay 1 to the count (the Helper checks them so); `shown` and the words wear J's running numbers. */
+export function pressEdits(edits: readonly Edit[], toPageBox: (b: Box) => Box | undefined = () => undefined, first = 1) {
   const nOf = (id: number) => edits.findIndex((e) => e.id === id) + 1;
+  const shownOf = (id: number) => { const i = edits.findIndex((e) => e.id === id); return i < 0 ? 0 : i + first; };
   return edits.map((e, i) => {
     const area = areaHolding(e, edits);
     const box = rbox(boxOfEdit(e));
     const pageBox = toPageBox(box);
     const row: Record<string, unknown> = {
-      n: i + 1, kind: e.kind, words: editWords(e, nOf, area ? nOf(area.id) : undefined, edits),
+      n: i + 1, ...(first !== 1 ? { shown: i + first } : {}), kind: e.kind, words: editWords(e, shownOf, area ? shownOf(area.id) : undefined, edits),
       targets: e.kind === "look" ? [e.target, e.source] : e.kind === "move" || isPartEdit(e) ? [e.target] : e.kind === "swap" ? [e.target, e.other] : e.kind === "stroke" && !e.elements.length ? e.near : e.kind === "stroke" && e.elements.every((x) => x.how === "under") ? [...e.elements, ...e.near] : e.elements,
       box, ...(pageBox ? { pageBox } : {}),
       after: e.after.map(nOf).filter((n) => n > 0).sort((a, b) => a - b),
