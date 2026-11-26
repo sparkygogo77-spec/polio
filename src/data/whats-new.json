@@ -965,6 +965,15 @@
       "removed": [
         { "words": "A question two chats asked shows once: the copy closed as \"Merged into …\" is hidden, even under Answered" }
       ]
+    },
+    {
+      "merge": 180,
+      "commit": "lane",
+      "at": "2026-11-25T10:00:00-08:00",
+      "added": [
+        { "words": "A check with a picture shows it in the board space beside the coordinator panel", "where": "[data-manager-check-screen]", "in": "Agents → coordinator panel → To look at", "explain": "Open a chat’s To look at: the first check’s picture fills the space right of the panel. Press another check to see its picture instead." }
+      ],
+      "removed": []
     }
   ]
 }
