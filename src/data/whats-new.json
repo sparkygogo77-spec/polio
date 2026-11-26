@@ -991,6 +991,16 @@
     {
       "merge": 182,
       "commit": "lane",
+      "at": "2026-11-26T15:30:00-08:00",
+      "added": [
+        { "words": "Every chat card shows one running line of what it is doing", "where": "[data-feed-line]", "in": "Agents → chat cards", "path": ["[data-agents-key]"], "explain": "Folded or open, each chat card has one line from its terminal: its newest step at the right end, older steps sliding off the left. It never grows past one line; hover it for the whole line." },
+        { "words": "A checklist of what every chat card shows", "where": "[data-feed-key]", "in": "Agents → coordinator head", "path": ["[data-agents-key]"], "explain": "Press the tick-list key on the coordinator head. Tick or untick each thing a card can show (the running line, context, steps, model, questions, pictures, time, tokens, turns, its coordinator, files, ready to merge). Your pick holds for every card." }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 183,
+      "commit": "lane",
       "at": "2026-11-25T14:30:00-08:00",
       "added": [
         { "words": "Running on this PC: every Claude chat program and test server on your PC, with its memory, how long it has sat idle and when it stops", "where": "[data-running-key]", "in": "Agents → coordinator panel", "path": ["[data-agents-key]"], "explain": "The small chip key counts what is running and turns amber when a program sits idle or a test server was left behind. Press it for the list: each chat by its emoji and code word, busy or idle, its memory, and a Stop key that stops that one program now." },
