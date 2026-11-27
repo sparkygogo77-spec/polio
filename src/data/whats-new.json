@@ -1097,18 +1097,18 @@
       "removed": []
     },
     {
-      "merge": "lane",
+      "merge": 191,
       "commit": "lane",
       "at": "2026-11-27T03:17:08.739Z",
       "added": [
-        { "words": "One info line on every chat card: everything you ticked, always in view", "where": "[data-info-line]", "in": "Agents → chat cards", "path": ["[data-agents-key]"],"explain": "Under each chat's name: its questions and pictures, steps of its budget, turns, tokens spent, times compacted and the time since its last step, each a small icon and a short code. Hover one for what it is. Nothing is behind a hover." },
-        { "words": "Fifteen more things a chat card can show, all off until you tick them", "where": "[data-feed-key]", "in": "Agents → coordinator head", "path": ["[data-agents-key]"],"explain": "Press the tick-list key. New rows: how long it has run, steps left, how long its oldest question has waited, tokens it wrote, requests, helpers, jobs left running, files written, messages, a mark when it goes quiet, its job, what it works on, its kind, its folder, and the PC bar. Your seven stay ticked." },
-        { "words": "The model as a small mark: hover for its effort, press to step the effort up", "where": "[data-model-mark]", "in": "Agents → chat cards, with Model and effort ticked", "path": ["[data-agents-key]"],"explain": "Tick Model and effort and each card shows its model as one small neon mark. Hover it for the model and effort; each press asks for the next effort (low, medium, high, xhigh, max, then low again)." },
+        { "words": "One info line on every chat card: everything you ticked, always in view", "where": "[data-info-line]", "in": "Agents → chat cards", "path": ["[data-agents-key]"], "explain": "Under each chat's name: its questions and pictures, steps of its budget, turns, tokens spent, times compacted and the time since its last step, each a small icon and a short code. Hover one for what it is. Nothing is behind a hover." },
+        { "words": "Fifteen more things a chat card can show, all off until you tick them", "where": "[data-feed-key]", "in": "Agents → coordinator head", "path": ["[data-agents-key]"], "explain": "Press the tick-list key. New rows: how long it has run, steps left, how long its oldest question has waited, tokens it wrote, requests, helpers, jobs left running, files written, messages, a mark when it goes quiet, its job, what it works on, its kind, its folder, and the PC bar. Your seven stay ticked." },
+        { "words": "The model as a small mark: hover for its effort, press to step the effort up", "where": "[data-model-mark]", "in": "Agents → chat cards, with Model and effort ticked", "path": ["[data-agents-key]"], "explain": "Tick Model and effort and each card shows its model as one small neon mark. Hover it for the model and effort; each press asks for the next effort (low, medium, high, xhigh, max, then low again)." },
         { "words": "The long PC bar you picked: memory, the context ring, then the chat's last step", "where": "[data-manager-pcbar-last]", "in": "Agents → chat cards", "path": ["[data-agents-key]"] }
       ],
       "removed": [
         { "words": "Card lines about pushing, merging, tests and handovers (the tracker says real steps, or your question)", "where": "[data-feed-line]", "near": "[data-info-line]", "side": "below" },
-        { "words": "The steps ring and the loose words row at the card's foot (they are on the info line now)", "where": "[data-manager-steps]", "near": "[data-manager-meta]", "side": "right", "w":150,"h":18 }
+        { "words": "The steps ring and the loose words row at the card's foot (they are on the info line now)", "where": "[data-manager-steps]", "near": "[data-manager-meta]", "side": "right", "w": 150, "h": 18 }
       ]
     }
   ]
