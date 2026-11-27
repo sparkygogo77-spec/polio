@@ -77,8 +77,9 @@ import { rimLook, stepsOf } from "./manager";
 import { openNaming } from "./naming/store";
 import { MessageVoid, Parts, ProductsPage, emptyWords, keepUnit, readUnit, stepParts, useConnect, withWholeLines, type ContextUnit, type VoidLook } from "./panel";
 import { DownloadCard } from "./panel/DownloadCard";
-import { FeedExtras, FeedKey, FeedLine, useFeedPicks } from "./panel/FeedLine";
-import { plainWords, runningLine } from "./panel/feedWords";
+import { FeedExtras, FeedKey, FeedLine, useFeedPicks, useFeeds } from "./panel/FeedLine";
+import { calmLine, isHousekeeping, plainWords, runningLine } from "./panel/feedWords";
+import { InfoLine } from "./panel/InfoLine";
 import { MERGE_COLOUR, mergeState, useMergePress, wentLive, type MergeState } from "./panel/merge";
 import { AgeMark, BuildIcons, HEAD_FONT, IconKey, PANE_POLISH_CSS, PcBar, longChip, shortChip, PicturePeek, SolidCube, readPcBarLook, usageOf, type PcBarLook, type PeekPictures } from "./panel/PanePolish";
 
@@ -426,7 +427,10 @@ function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pi
   /* 📡 FEEDLINE: J's checklist of what every chat card shows. */
   const feeds = useFeedPicks();
   /* 📡 FEEDLINE 2 (J, 26 Nov: "The context is redundant info we have it at the bottom"): context is never on the watch line. */
-  const hide = { model: !feeds.model, context: true, compacted: !feeds.compacted, spent: !feeds.spent };
+  /* 📊 INFOLINE (J, 26 Nov: "iterations on what my single info line should look like"): "0" is the card as it was; a
+     to d are the looks in his picture round, each carrying every ticked fact on one line. */
+  const look = useFeeds((s) => s.look), markSet = useFeeds((s) => s.marks);
+  const hide = look === "0" ? { model: !feeds.model, context: true, compacted: !feeds.compacted, spent: !feeds.spent } : { model: true, context: true, compacted: true, spent: true };
   /* 🪪 CARD mark 9 ("delete the start date line"): a note that only says who started it and when is not shown. */
   const note = isStartLine(chat.note) ? "" : scrub(priv, chat.note ?? ""), last = scrub(priv, chat.report || chat.last || "");
   /* Mark 20: a pane opens at its full size, its words whole up to a long paragraph. */
@@ -441,6 +445,21 @@ function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pi
   const earlier = React.useMemo(() => terminalOf(chat), [chat]);
   React.useEffect(() => { const el = termRef.current; if (el) el.scrollTop = el.scrollHeight; }, [past, earlier.length]);
   const rounds = cube;
+  const askedAt = asks.map((d) => d.askedAt).filter(Boolean);
+  /* 📊 INFOLINE (J: "without these lines that always mention merging and all that is the space of it"): the card's
+     words are what J must act on (its newest question, pictures to look at); else its newest real step, never its
+     housekeeping (pushed, waits to merge, tests pass). */
+  /* Open, the card shows its newest question right under the line, so the line does not say it a second time. */
+  const act = newest ? (full ? "" : cutAt(scrub(priv, newest.question), 110).words) : cube ? `${cube} ${cube === 1 ? "picture round" : "picture rounds"} to look at` : "";
+  const calm = look === "0" ? "" : scrub(priv, calmLine(chat));
+  const calmNewest = calm.split(" › ").pop() ?? "";
+  const leadKeys = (
+    <>
+      {feeds.questions ? <QuestionsButton count={asks.length} words="" label={labelOf(chat)} onOpen={() => { if (q) onFold?.(); else if (newest) onAsk(newest.id); }} /> : null}
+      {feeds.pictures ? <CubeButton count={cube} label={chat.name} onOpen={onCube} /> : null}
+    </>
+  );
+  const info = look === "0" ? null : <InfoLine chat={chat} picks={feeds} look={look} set={markSet} now={now} age={age} askedAt={askedAt} lead={leadKeys} />;
   const link = chatLink(chat.id);
   /* The words go to the chat as a press through the Helper, read on its next turn (the same as the coordinator's terminal). */
   const say = async () => {
@@ -472,7 +491,7 @@ function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pi
           </b>
           {/* 💠 POLISH2 (marks 1, 2, 4, 6, 12): no state dot (the pane's colour says it), no area tag, no turns count. The
               long bar says what the chat uses on the PC, and the dot inside it whether the chat is using usage now. */}
-          <PcBar chat={chat} cost={cost} heaviest={heaviest} pcKnown={pcKnown} priv={priv} look={barLook} last={cutAt(scrub(priv, chat.history[chat.history.length - 1]?.text || chat.last || ""), 60).words} onOver={(on) => setShares(on ? "all" : null)} />
+          {feeds.pc ? <PcBar chat={chat} cost={cost} heaviest={heaviest} pcKnown={pcKnown} priv={priv} look={barLook} last={cutAt(scrub(priv, chat.history[chat.history.length - 1]?.text || chat.last || ""), 60).words} onOver={(on) => setShares(on ? "all" : null)} /> : null}
           {cost ? cost.kinds.map((k) => {
             const Icon = KIND_ICON[k.kind];
             return (
@@ -482,13 +501,12 @@ function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pi
               </span>
             );
           }) : null}
-          {feeds.questions ? <QuestionsButton count={asks.length} words="" label={labelOf(chat)} onOpen={() => { if (q) onFold?.(); else if (newest) onAsk(newest.id); }} /> : null}
-          {feeds.pictures ? <CubeButton count={cube} label={chat.name} onOpen={onCube} /> : null}
+          {look === "0" ? leadKeys : look === "d" ? info : null}
           {/* 💠 RIM (J, 24 Nov: "the two lines combine into one"): folded, the watch line sits on the name's own line. */}
-          {!full ? <WatchLine chat={chat} now={now} priv={priv} inline hide={hide} /> : null}
+          {!full && look === "0" ? <WatchLine chat={chat} now={now} priv={priv} inline hide={hide} /> : null}
         </span>
         <span className="inline-flex shrink-0 items-end gap-1.5" style={{ minHeight: 20 }}>
-          {feeds.age ? <AgeMark age={age} /> : null}
+          {feeds.age && look === "0" ? <AgeMark age={age} /> : null}
         </span>
       </div>
       {/* 📡 FEEDLINE (J, 26 Nov: "collapsed or not i should always see a line from the terminal describing its work"): one
@@ -496,8 +514,14 @@ function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pi
       {/* 📡 FEEDLINE 2 (J's moves, CTX marks 1 and 2: "Show its newest steps" and the watch line up about 21 px): open,
           the watch line sits right under the head, above the tracker. */}
       {full ? <WatchLine chat={chat} now={now} priv={priv} open hide={hide} /> : null}
-      <FeedLine chat={chat} priv={priv} age={age} />
-      <FeedExtras chat={chat} />
+      {look === "0" ? <><FeedLine chat={chat} priv={priv} age={age} /><FeedExtras chat={chat} now={now} askedAt={askedAt} /></> : null}
+      {/* a: codes on their own line, the tracker under it without housekeeping. b: gauges; words only when J must act.
+          c: one line in all, the facts at the tracker's right end. d: the facts on the name's line; a tracker only when
+          J must act or the chat is at work. */}
+      {look === "a" ? <>{info}<FeedLine chat={chat} priv={priv} age={age} say={act || calm} act={!!act} /></> : null}
+      {look === "b" ? <>{info}{act ? <FeedLine chat={chat} priv={priv} age={age} say={act} act /> : null}</> : null}
+      {look === "c" ? <FeedLine chat={chat} priv={priv} age={age} say={act || calmNewest} act={!!act} tail={info} /> : null}
+      {look === "d" && (act || (chat.state === "work" && calmNewest)) ? <FeedLine chat={chat} priv={priv} age={age} say={act || calmNewest} act={!!act} /> : null}
       {card ? (() => {
         const sm = summaryOf(chat);
         return (
@@ -527,8 +551,8 @@ function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pi
               {newest.question}
             </button>
           ) : null}
-          {words && one.words ? <p data-manager-line="1" className="m-0" style={{ fontSize: 12, lineHeight: 1.3, color: INK }}>{one.words}{one.more ? <button type="button" data-manager-more="" className="ml-1 font-bold" style={{ color: "#9fe3ff" }} onClick={() => setMore(true)}>▸ more</button> : null}</p> : null}
-          {words && two.words ? <p data-manager-line="2" className="m-0" style={{ fontSize: 11.5, lineHeight: 1.3, color: SOFT }}>{two.words}{two.more ? <button type="button" className="ml-1 font-bold" style={{ color: "#9fe3ff" }} onClick={() => setMore(true)}>▸ more</button> : null}</p> : null}
+          {words && one.words && (look === "0" || !isHousekeeping(one.words)) ? <p data-manager-line="1" className="m-0" style={{ fontSize: 12, lineHeight: 1.3, color: INK }}>{one.words}{one.more ? <button type="button" data-manager-more="" className="ml-1 font-bold" style={{ color: "#9fe3ff" }} onClick={() => setMore(true)}>▸ more</button> : null}</p> : null}
+          {words && two.words && (look === "0" || !isHousekeeping(two.words)) ? <p data-manager-line="2" className="m-0" style={{ fontSize: 11.5, lineHeight: 1.3, color: SOFT }}>{two.words}{two.more ? <button type="button" className="ml-1 font-bold" style={{ color: "#9fe3ff" }} onClick={() => setMore(true)}>▸ more</button> : null}</p> : null}
           {/* 📥 DOWNLOAD: the files this chat finished, one card each; it asks before saving. */}
           {chat.files?.length ? <DownloadCard files={chat.files} from={labelOf(chat)} /> : null}
           <div className="flex flex-wrap items-start gap-x-2 gap-y-1" style={{ display: chat.history.length && more ? undefined : "none" }}>
@@ -542,7 +566,7 @@ function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pi
           {/* The chat's own things in one small row: the model chip, its turns, End. 💠 RIM (J, 24 Nov): no Archive key: End already archives. */}
           <div data-manager-meta="" className="flex flex-wrap items-center gap-x-1.5 gap-y-1" onClick={(e) => e.stopPropagation()}>
             {feeds.model ? <ModelChip chat={chat} asked={asked} priv={priv} onAsk={onModel} /> : null}
-            {steps && feeds.steps ? <StepsRing s={steps} chat={chat} /> : null}
+            {steps && feeds.steps && look === "0" ? <StepsRing s={steps} chat={chat} /> : null}
             {/* Mark 43: End this chat: its orb leaves the ring at once; the coordinator stops or retires it. */}
             {onEnd ? <button type="button" data-manager-end={chat.id} title="End this chat: it leaves the ring at once (to the archive, not erased); the coordinator stops or retires it" onClick={(e) => { e.stopPropagation(); onEnd(); }}
               className="shrink-0 rounded font-bold" style={{ height: 18, padding: "0 6px", fontSize: 10.5, color: "#ffd0d0", background: "rgba(0,0,0,.35)", border: "1px solid rgba(255,140,140,.55)" }}>End</button> : null}

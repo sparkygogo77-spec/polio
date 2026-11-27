@@ -1048,6 +1048,15 @@
       "removed": [
         { "words": "The card that asked 'Add to your next message' for a clicked part", "where": "[data-clip-tick]", "near": "[data-clip-pick]", "side": "above", "w": 300, "h": 90 }
       ]
+    },
+    {
+      "merge": "lane",
+      "commit": "lane",
+      "at": "2026-11-27T01:56:07.776Z",
+      "added": [
+        { "words": "Fifteen more things a chat card can show, all off until you tick them", "where": "[data-feed-key]", "in": "Agents → coordinator head", "path": ["[data-agents-key]"], "explain": "Press the tick-list key. New rows: how long it has run, steps left, how long its oldest question has waited, tokens it wrote, requests, helpers, jobs left running, files written, messages, a mark when it goes quiet, its job, what it works on, its kind, its folder, and the PC bar. Your seven stay ticked." }
+      ],
+      "removed": []
     }
   ]
 }
