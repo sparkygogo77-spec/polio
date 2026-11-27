@@ -37,6 +37,7 @@ import { boardParents, boxOfEl, copyOf, landingAt, landingFrom, partOf, pickAt, 
 import { boardFrame, boxOf, describe, elementMap, isClosed, LAYER, register, subjectOf, toPage, type Box, type Pt, type Registered, type Shape } from "./register";
 import { nameOf } from "./edits";
 import { askNote, closeMarkup, markSent, useMarkup, withIterations } from "./store";
+import { landOnModels } from "@/features/models/float/store";
 
 type Tool = "auto" | "arrow" | "area" | "move" | "focus" | "rename" | "edges";
 type Paint = (g: CanvasRenderingContext2D, map: (p: Pt) => Pt, k: number) => void;
@@ -850,6 +851,8 @@ function Layer() {
     const r = register(pts, shape);
     /* The note no longer opens by itself (J did not like note boxes): "+ note" is a click away. */
     add({ kind: "stroke", shape, points: pts, ...r });
+    /* 🪐 FLOATMODEL: over a floating model, the stroke also lands on its surface as a MARK3D correction that turns with it. */
+    landOnModels(pts, shape === "arrow" ? "arrow" : "draw");
   };
 
   /* ---------------------------------------------------------------- the list: drag a row to change the order */

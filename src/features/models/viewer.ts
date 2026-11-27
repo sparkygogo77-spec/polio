@@ -57,10 +57,17 @@ export class ModelStage {
   turntable = false;
   name = "";
   onChange: () => void = () => {};
+  /**
+   * 🪐 FLOATMODEL: the model alone, nothing round it (J, 26 Nov 2026: "blender models ALONE floating in the builder
+   * not over an imported background or nothing"). No grey ground, no floor grid, a clear canvas: what is not the
+   * model shows the board's nebula through it. Its wheel and its pan are the board's (`float/FloatModels.tsx`).
+   */
+  readonly floating: boolean;
 
-  constructor(host: HTMLElement) {
+  constructor(host: HTMLElement, opts: { floating?: boolean } = {}) {
     this.host = host;
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: false });
+    this.floating = !!opts.floating;
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: this.floating, premultipliedAlpha: true });
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.NeutralToneMapping;
@@ -71,7 +78,8 @@ export class ModelStage {
     host.appendChild(this.renderer.domElement);
 
     /* Blender's viewport: a dark grey ground, studio light from the camera's side, soft fill. */
-    this.scene.background = new THREE.Color(0x303030);
+    if (this.floating) this.renderer.setClearColor(0x000000, 0);
+    else this.scene.background = new THREE.Color(0x303030);
     const pm = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
     this.scene.environmentIntensity = 0.35;
@@ -83,7 +91,7 @@ export class ModelStage {
     this.scene.add(rim);
 
     this.grid = this.makeGrid(1);
-    this.scene.add(this.grid);
+    if (!this.floating) this.scene.add(this.grid);
     this.overlay.name = "__mark3d";
     this.scene.add(this.overlay);
 
@@ -101,6 +109,7 @@ export class ModelStage {
     this.controls.screenSpacePanning = true;
     /* Blender: middle drags orbit, Ctrl/right pans; here left orbits (it is the review site's habit) and right pans. */
     this.controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.PAN };
+    if (this.floating) { this.controls.enableZoom = false; this.controls.enablePan = false; }
     this.controls.addEventListener("change", () => {
       this.dirty = true;
       this.onChange();
@@ -198,7 +207,7 @@ export class ModelStage {
     this.scene.remove(this.grid);
     this.grid = this.makeGrid(Math.max(size.x, size.z, 0.01));
     this.grid.position.y = box.min.y;
-    this.scene.add(this.grid);
+    if (!this.floating) this.scene.add(this.grid);
     this.camera.near = this.radius / 500;
     this.camera.far = this.radius * 500;
     this.camera.updateProjectionMatrix();

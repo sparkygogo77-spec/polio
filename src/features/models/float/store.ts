@@ -1,0 +1,187 @@
+"use client";
+/**
+ * 🪐 FLOATMODEL: Blender models floating alone on the Builder's board (J, 26 Nov 2026: "Lets then work on importing
+ * blender models ALONE floating in the builder not over an imported background or nothing. floating iterations are
+ * displayed in the builder for some models where we will make the markups").
+ *
+ *   · a .glb (or a .gltf with its files) dropped on the board floats on the nebula as itself: a clear canvas, no
+ *     page, no ground, no grid behind it; a drop on the page lands beside the page, never over it;
+ *   · files dropped together are one model's takes (its iterations), laid side by side in a row, numbered;
+ *   · each floats in board units, so it pans and zooms with the board, and is moved by its head, sized by its
+ *     corner, turned by a drag (`FloatModels.tsx`);
+ *   · a stroke drawn with Mark up over one lands on that model's surface as a MARK3D correction (`landOnModels`,
+ *     called by `markup/MarkupLayer.tsx`; the drawing is MARK3D's own, `markup/model/session.ts`).
+ *
+ * Not the board document: a floating model is not part of the site, so it is never published or exported. Where
+ * they stand is kept in this browser (localStorage), the .glb bytes beside it (IndexedDB), so a reload keeps them.
+ * No three.js in this file: the board and Mark up import it, and three.js loads only with a model (`FloatModels`).
+ */
+import { create } from "zustand";
+
+export type FloatModel = {
+  id: string;
+  /** The file's name without its ending, or what a chat called it. */
+  name: string;
+  /** The takes dropped together share a set; `take` is its number in the row (1, 2, 3 …). */
+  set: string;
+  take: number;
+  takes: number;
+  /** Board units, like a part's box, though it is on no page. */
+  x: number; y: number; w: number; h: number;
+  bytes: number;
+};
+
+export type FloatSource = { name: string; url?: string; files?: File[] };
+
+const KEY = "polio.float-models.v1";
+const DB = "polio-float-models";
+const SIDE = 360;
+const GAP = 40;
+const AWAY = 64;
+
+/** What three.js opens each model from: a blob URL in this tab (bytes kept in IndexedDB for .glb). */
+const sources = new Map<string, string | File[]>();
+export const sourceOf = (id: string) => sources.get(id) ?? null;
+
+export const useFloatModels = create<{ models: FloatModel[]; selected: string | null; loaded: boolean }>()(() => ({ models: [], selected: null, loaded: false }));
+
+const save = () => {
+  try { localStorage.setItem(KEY, JSON.stringify(useFloatModels.getState().models)); } catch { /* this visit only */ }
+};
+
+/* ------------------------------------------------------------------ the bytes, kept */
+function db(): Promise<IDBDatabase | null> {
+  if (typeof indexedDB === "undefined") return Promise.resolve(null);
+  return new Promise((ok) => {
+    const req = indexedDB.open(DB, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore("glb");
+    req.onsuccess = () => ok(req.result);
+    req.onerror = () => ok(null);
+  });
+}
+async function keep(id: string, blob: Blob) {
+  const d = await db();
+  if (!d) return;
+  await new Promise<void>((ok) => { const t = d.transaction("glb", "readwrite"); t.objectStore("glb").put(blob, id); t.oncomplete = () => ok(); t.onerror = () => ok(); });
+}
+async function kept(id: string): Promise<Blob | null> {
+  const d = await db();
+  if (!d) return null;
+  return new Promise((ok) => { const r = d.transaction("glb").objectStore("glb").get(id); r.onsuccess = () => ok((r.result as Blob | undefined) ?? null); r.onerror = () => ok(null); });
+}
+async function forget(id: string) {
+  const d = await db();
+  if (!d) return;
+  d.transaction("glb", "readwrite").objectStore("glb").delete(id);
+}
+
+/** Once per tab: the models left floating last time, with their bytes. A model whose bytes are gone is dropped. */
+export async function loadFloating() {
+  if (useFloatModels.getState().loaded) return;
+  useFloatModels.setState({ loaded: true });
+  let was: FloatModel[] = [];
+  try { was = JSON.parse(localStorage.getItem(KEY) ?? "[]") as FloatModel[]; } catch { was = []; }
+  if (!Array.isArray(was) || !was.length) return;
+  const back: FloatModel[] = [];
+  for (const m of was) {
+    if (!m || typeof m.id !== "string" || ![m.x, m.y, m.w, m.h].every(Number.isFinite)) continue;
+    const blob = await kept(m.id);
+    if (!blob) continue;
+    sources.set(m.id, URL.createObjectURL(blob));
+    back.push(m);
+  }
+  useFloatModels.setState((s) => ({ models: [...back, ...s.models.filter((m) => !back.some((b) => b.id === m.id))] }));
+}
+
+/* ------------------------------------------------------------------ where they land */
+type Box = { x: number; y: number; w: number; h: number };
+const meets = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/**
+ * A row of `n` takes centred on the drop. If any of it would stand over the page (`page`, board units), the row
+ * starts just right of the page instead: a floating model is never over the site. It steps right past models
+ * already floating there too.
+ */
+export function rowAt(n: number, at: { x: number; y: number }, page: Box | null, others: readonly Box[] = []): Box[] {
+  const width = n * SIDE + (n - 1) * GAP;
+  let x = Math.round(at.x - width / 2), y = Math.round(at.y - SIDE / 2);
+  const row = () => Array.from({ length: n }, (_, i) => ({ x: x + i * (SIDE + GAP), y, w: SIDE, h: SIDE }));
+  const whole = () => ({ x, y, w: width, h: SIDE });
+  if (page && meets(whole(), page)) { x = page.x + page.w + AWAY; y = Math.max(page.y, y); }
+  for (let i = 0; i < 50 && others.some((o) => meets(whole(), o)); i++) x = Math.max(...others.filter((o) => meets(whole(), o)).map((o) => o.x + o.w)) + GAP;
+  return row();
+}
+
+const newId = () => `fm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+export const isModelFile = (f: { name: string }) => /\.(glb|gltf)$/i.test(f.name);
+
+/** Dropped files as models: each .glb is a take; a .gltf takes the other files (its .bin, its pictures) with it. */
+export function modelsIn(files: readonly File[]): FloatSource[] {
+  const mains = files.filter(isModelFile);
+  const rest = files.filter((f) => !isModelFile(f));
+  return mains.map((f) => ({ name: f.name.replace(/\.(glb|gltf)$/i, ""), files: /\.gltf$/i.test(f.name) ? [f, ...rest] : [f] }));
+}
+
+/**
+ * Float these models on the board as one model's takes, side by side, centred on `at` (board units). `page` is the
+ * page's box, so nothing lands over it. Hands back the new ids.
+ */
+export function addFloating(list: readonly FloatSource[], at: { x: number; y: number }, page: Box | null): string[] {
+  if (!list.length) return [];
+  const st = useFloatModels.getState();
+  const boxes = rowAt(list.length, at, page, st.models);
+  const set = newId();
+  const made: FloatModel[] = list.map((src, i) => {
+    const id = newId() + i;
+    const main = src.files?.find(isModelFile);
+    let bytes = main?.size ?? 0;
+    if (src.files) {
+      if (main && /\.glb$/i.test(main.name)) { sources.set(id, URL.createObjectURL(main)); void keep(id, main); }
+      else sources.set(id, src.files);
+    } else if (src.url) {
+      sources.set(id, src.url);
+      void fetch(src.url).then((r) => r.blob()).then((b) => { bytes = b.size; void keep(id, b); useFloatModels.setState((s) => ({ models: s.models.map((m) => (m.id === id ? { ...m, bytes: b.size } : m)) })); save(); }).catch(() => {});
+    }
+    return { id, name: src.name.slice(0, 60) || "Model", set, take: i + 1, takes: list.length, ...boxes[i]!, bytes };
+  });
+  useFloatModels.setState((s) => ({ models: [...s.models, ...made], selected: made[0]!.id }));
+  save();
+  return made.map((m) => m.id);
+}
+
+export function moveFloating(id: string, box: Partial<Box>) {
+  useFloatModels.setState((s) => ({ models: s.models.map((m) => (m.id === id ? { ...m, ...box } : m)) }));
+}
+export const settleFloating = save;
+
+export function removeFloating(id: string) {
+  const src = sources.get(id);
+  if (typeof src === "string" && src.startsWith("blob:")) URL.revokeObjectURL(src);
+  sources.delete(id);
+  void forget(id);
+  useFloatModels.setState((s) => ({ models: s.models.filter((m) => m.id !== id), selected: s.selected === id ? null : s.selected }));
+  save();
+}
+export const selectFloating = (id: string | null) => useFloatModels.setState({ selected: id });
+
+/* ------------------------------------------------------------------ Mark up's strokes, landed on a model */
+type Sink = { id: string; el: HTMLElement; take: (points: [number, number][], tool: "draw" | "arrow") => boolean };
+const sinks = new Map<string, Sink>();
+export function registerSink(s: Sink) { sinks.set(s.id, s); return () => { if (sinks.get(s.id) === s) sinks.delete(s.id); }; }
+
+/**
+ * A Mark up stroke (client coordinates), handed to the floating model most of it lies over. Its points land on
+ * that model's surface through MARK3D (a correction that turns with the model). Hands back the model's id, or
+ * null when the stroke is over none.
+ */
+export function landOnModels(points: readonly [number, number][], tool: "draw" | "arrow"): string | null {
+  if (points.length < 2 || !sinks.size) return null;
+  let best: Sink | null = null, most = 0;
+  for (const s of sinks.values()) {
+    const r = s.el.getBoundingClientRect();
+    const n = points.filter(([x, y]) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom).length;
+    if (n > most) { most = n; best = s; }
+  }
+  if (!best || most < points.length / 2) return null;
+  return best.take(points.map(([x, y]) => [x, y]), tool) ? best.id : null;
+}

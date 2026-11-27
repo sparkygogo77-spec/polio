@@ -1136,6 +1136,17 @@
       "removed": [
         { "words": "Only one item in frame on that card" }
       ]
+    },
+    {
+      "merge": "lane",
+      "commit": "lane",
+      "at": "2026-11-27T05:30:00Z",
+      "added": [
+        { "words": "Drop a Blender model (.glb or .gltf) on the board and it floats on its own beside the page: nothing behind it; drag turns it, its head moves it, its corner sizes it", "where": "[data-float-model]", "in": "Builder, the board beside the page", "explain": "Drop one or more model files on the board. Each floats on the nebula with no page or background behind it, and pans and zooms with the board. The wheel brings it nearer; Ctrl + wheel zooms the whole board." },
+        { "words": "Model files dropped together are one model's takes, side by side and numbered 1/2, 2/2", "where": "[data-float-take-code]", "in": "Builder, a floating model's head" },
+        { "words": "A Mark up stroke drawn over a floating model lands on its surface and turns with it, as a 3D correction", "where": "[data-float-model]", "in": "Builder, Mark up over a floating model" }
+      ],
+      "removed": []
     }
   ]
 }

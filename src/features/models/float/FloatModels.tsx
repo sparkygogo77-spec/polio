@@ -1,0 +1,206 @@
+"use client";
+/**
+ * 🪐 FLOATMODEL: the floating models, drawn on the board (`store.ts` says what and why).
+ *
+ * Mounted by the board (`DesktopCanvas`) in the layer that carries the pan, beside the zoomed page rather than in
+ * it: a box is its board units times the zoom, so a model pans and zooms with the board like any part, while its
+ * canvas stays real pixels (three.js under CSS zoom reads its own size wrong). Each model is MARK3D's viewer
+ * (`viewer.ts`) with `floating` on: a clear canvas and nothing behind the model. Drag turns it, the wheel brings
+ * it nearer (Ctrl + wheel or a pinch still zooms the board), its head moves it, its corner sizes it.
+ */
+import * as React from "react";
+import { GripHorizontal, X } from "lucide-react";
+import type { ModelStage } from "../viewer";
+import type { Mark3d } from "@/features/markup/model/session";
+import { addFloating, loadFloating, moveFloating, registerSink, removeFloating, selectFloating, settleFloating, sourceOf, useFloatModels, type FloatModel, type FloatSource } from "./store";
+
+type Live = { stage: ModelStage; mark: Mark3d };
+const live = new Map<string, Live>();
+const MIN = 120;
+
+type Box = { x: number; y: number; w: number; h: number };
+
+/** For the checks (tests/float-model.mjs) and for a chat that sends takes: float, read and drive them. */
+function installHook(page: () => Box | null) {
+  (window as unknown as { __floatModels?: unknown }).__floatModels = {
+    add: (list: FloatSource[], at?: { x: number; y: number }) => {
+      const p = page();
+      return addFloating(list, at ?? (p ? { x: p.x + p.w + 300, y: p.y + 260 } : { x: 300, y: 260 }), p);
+    },
+    list: () => useFloatModels.getState().models.map((m) => ({ ...m })),
+    page,
+    ready: (id: string) => !!live.get(id)?.mark.surface?.triangles,
+    corrections: (id: string) => JSON.parse(JSON.stringify(live.get(id)?.mark.corrections ?? [])),
+    overlay: (id: string) => live.get(id)?.stage.overlay.children.length ?? 0,
+    spin: (id: string, deg: number) => live.get(id)?.stage.spin(deg),
+    camera: (id: string) => live.get(id)?.stage.cameraInfo() ?? null,
+    /** The canvas's alpha at a fraction of its box (0 = clear). */
+    alphaAt: (id: string, fx: number, fy: number) => {
+      const c = live.get(id)?.stage.renderer.domElement;
+      if (!c) return null;
+      live.get(id)!.stage.renderer.render(live.get(id)!.stage.scene, live.get(id)!.stage.camera);
+      const o = document.createElement("canvas");
+      o.width = c.width; o.height = c.height;
+      const g = o.getContext("2d")!;
+      g.drawImage(c, 0, 0);
+      return g.getImageData(Math.min(c.width - 1, Math.floor(fx * c.width)), Math.min(c.height - 1, Math.floor(fy * c.height)), 1, 1).data[3];
+    },
+    remove: (id: string) => removeFloating(id),
+  };
+}
+
+function FloatModelView({ m, zoom, selected }: { m: FloatModel; zoom: number; selected: boolean }) {
+  const wrap = React.useRef<HTMLDivElement>(null);
+  const host = React.useRef<HTMLDivElement>(null);
+  const [said, setSaid] = React.useState("");
+  const [hover, setHover] = React.useState(false);
+
+  /* three.js, the viewer and MARK3D's session load with the first floating model only. */
+  React.useEffect(() => {
+    let gone = false;
+    let stage: ModelStage | null = null;
+    let unsink = () => {};
+    void Promise.all([import("../viewer"), import("@/features/markup/model/session")]).then(async ([{ ModelStage }, { Mark3d }]) => {
+      const src = sourceOf(m.id);
+      if (gone || !host.current || !src) { if (!src) setSaid("This model's file is gone: float it again."); return; }
+      stage = new ModelStage(host.current, { floating: true });
+      const mark = new Mark3d(stage);
+      try {
+        await stage.load(src, m.name);
+      } catch (e) {
+        if (!gone) setSaid(`That model could not open: ${(e as Error).message}`);
+        return;
+      }
+      if (gone) return;
+      mark.setModel({ name: m.name, bytes: m.bytes || undefined });
+      stage.onChange = () => mark.look();
+      live.set(m.id, { stage, mark });
+      if (wrap.current) {
+        unsink = registerSink({ id: m.id, el: wrap.current, take: (pts, tool) => {
+          const s = mark.addStroke(pts, tool);
+          if (s) selectFloating(m.id);
+          return !!s;
+        } });
+      }
+      wrap.current?.setAttribute("data-float-ready", "");
+    });
+    return () => {
+      gone = true;
+      unsink();
+      live.delete(m.id);
+      stage?.dispose();
+    };
+    // One viewer per model, for its whole life on the board.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [m.id]);
+
+  /* The wheel brings the model nearer; Ctrl + wheel (a pinch) is left to the board, which zooms everything. */
+  React.useEffect(() => {
+    const el = wrap.current;
+    if (!el) return;
+    const wheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const d = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+      live.get(m.id)?.stage.zoom(d > 0 ? 1.1 : 1 / 1.1);
+    };
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => el.removeEventListener("wheel", wheel);
+  }, [m.id]);
+
+  const drag = React.useRef<{ kind: "move" | "size"; px: number; py: number; from: Box } | null>(null);
+  const start = (kind: "move" | "size") => (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+    selectFloating(m.id);
+    drag.current = { kind, px: e.clientX, py: e.clientY, from: { x: m.x, y: m.y, w: m.w, h: m.h } };
+  };
+  const move = (e: React.PointerEvent) => {
+    const d = drag.current;
+    if (!d) return;
+    const dx = (e.clientX - d.px) / zoom, dy = (e.clientY - d.py) / zoom;
+    moveFloating(m.id, d.kind === "move" ? { x: Math.round(d.from.x + dx), y: Math.round(d.from.y + dy) } : { w: Math.max(MIN, Math.round(d.from.w + dx)), h: Math.max(MIN, Math.round(d.from.h + dy)) });
+  };
+  const end = () => { if (drag.current) { drag.current = null; settleFloating(); } };
+  const shown = hover || selected;
+
+  return (
+    <div
+      ref={wrap}
+      data-float-model={m.id}
+      data-float-take={m.take}
+      data-float-set={m.set}
+      data-own-board="floating-model"
+      role="img"
+      aria-label={`${m.name}, a model floating on the board${m.takes > 1 ? `, take ${m.take} of ${m.takes}` : ""}. Drag to turn it.`}
+      className="pointer-events-auto absolute"
+      style={{ left: m.x * zoom, top: m.y * zoom, width: m.w * zoom, height: m.h * zoom, zIndex: selected ? 31 : 30, outline: shown ? "1px solid rgba(160,140,255,.45)" : "none", borderRadius: 6, touchAction: "none", cursor: "grab" }}
+      /* Its own board: a press here turns the model and never starts a drag on the board under it. */
+      onPointerDown={(e) => { e.stopPropagation(); selectFloating(m.id); }}
+      onPointerUp={(e) => e.stopPropagation()}
+      onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}
+      onDragOver={(e) => e.stopPropagation()}
+      onPointerEnter={() => setHover(true)}
+      onPointerLeave={() => setHover(false)}
+    >
+      <div ref={host} data-float-canvas="" className="h-full w-full" />
+      {said ? <p className="absolute inset-x-2 bottom-2 text-center text-[11px] text-white/70">{said}</p> : null}
+      <div
+        data-float-model-head=""
+        className="absolute left-0 right-0 flex h-5 cursor-grab items-center gap-1 px-1.5 text-[11px] text-white/75 active:cursor-grabbing"
+        style={{ top: -22, opacity: shown ? 1 : 0, transition: "opacity .15s", touchAction: "none" }}
+        title="Drag to move it"
+        onPointerDown={start("move")}
+        onPointerMove={move}
+        onPointerUp={end}
+        onPointerCancel={end}
+      >
+        <GripHorizontal className="size-3.5 opacity-70" />
+        <span className="truncate">{m.name}</span>
+        {m.takes > 1 ? <span data-float-take-code="" className="shrink-0 rounded px-1 text-[10px]" style={{ background: "rgba(160,140,255,.22)" }}>{m.take}/{m.takes}</span> : null}
+        <button type="button" data-float-remove="" aria-label={`Take ${m.name} off the board`} title="Take it off the board" className="ml-auto rounded px-0.5 hover:bg-white/10" onPointerDown={(e) => e.stopPropagation()} onClick={() => removeFloating(m.id)}>
+          <X className="size-3.5" />
+        </button>
+      </div>
+      <div
+        data-float-model-size=""
+        aria-label="Size the model"
+        title="Drag to size it"
+        className="absolute bottom-0 right-0 size-3.5 cursor-nwse-resize"
+        style={{ opacity: shown ? 1 : 0, background: "linear-gradient(135deg, transparent 50%, rgba(200,190,255,.6) 50%)", touchAction: "none" }}
+        onPointerDown={start("size")}
+        onPointerMove={move}
+        onPointerUp={end}
+        onPointerCancel={end}
+      />
+    </div>
+  );
+}
+
+/** Every floating model, at the board's zoom. `page` is the page's box in board units (nothing lands over it). */
+export function FloatModels({ zoom, page }: { zoom: number; page: Box }) {
+  const models = useFloatModels((s) => s.models);
+  const selected = useFloatModels((s) => s.selected);
+  const pageRef = React.useRef(page);
+  pageRef.current = page;
+  React.useEffect(() => {
+    void loadFloating();
+    installHook(() => pageRef.current);
+    return () => { delete (window as unknown as { __floatModels?: unknown }).__floatModels; };
+  }, []);
+  /* A press on the board itself lets go of the picked model. */
+  React.useEffect(() => {
+    const off = (e: PointerEvent) => { if (!(e.target as Element | null)?.closest?.("[data-float-model]")) { if (useFloatModels.getState().selected) selectFloating(null); } };
+    window.addEventListener("pointerdown", off, true);
+    return () => window.removeEventListener("pointerdown", off, true);
+  }, []);
+  if (!models.length) return null;
+  return (
+    <div data-float-models={models.length} className="pointer-events-none absolute left-0 top-0">
+      {models.map((m) => <FloatModelView key={m.id} m={m} zoom={zoom} selected={selected === m.id} />)}
+    </div>
+  );
+}
