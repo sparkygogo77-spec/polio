@@ -1127,14 +1127,14 @@
       ]
     },
     {
-      "merge": "lane",
+      "merge": 193,
       "commit": "lane",
       "at": "2026-11-26T23:30:00-08:00",
       "added": [
-        {"words":"The To look at card is a slideshow: the one you are on whole in the middle, the ones before and after peeking in at the sides; wheel or arrow keys move one step","where":"[data-look-track]","in":"Agents, a chat's cube","explain":"The card shows the round or question you are on in the middle and a sliver of its neighbours at each side. Scroll the wheel on it, press the arrow keys, or press a sliver to move one step. A press on the middle one fills the right side with it."}
+        { "words": "The To look at card is a slideshow: the one you are on whole in the middle, the ones before and after peeking in at the sides; wheel or arrow keys move one step", "where": "[data-look-track]", "in": "Agents, a chat's cube", "explain": "The card shows the round or question you are on in the middle and a sliver of its neighbours at each side. Scroll the wheel on it, press the arrow keys, or press a sliver to move one step. A press on the middle one fills the right side with it." }
       ],
       "removed": [
-        {"words":"Only one item in frame on that card"}
+        { "words": "Only one item in frame on that card" }
       ]
     }
   ]
