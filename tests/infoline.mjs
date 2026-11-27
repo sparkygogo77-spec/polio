@@ -9,7 +9,7 @@
  *   npx next dev --webpack -p 3128
  *   node --import file:///C:/Users/Josh/Downloads/Pleo/shared/pw-args.mjs tests/infoline.mjs http://localhost:3128 [shots-dir] [--real <lanes.json>]
  *
- * With a shots dir it also saves one picture per look (and per model-mark set) at J's window size; `--real` draws
+ * With a shots dir it also saves one picture per look (and per model-mark set), cropped to the coordinator column; `--real` draws
  * the newest coordinator's own chats from that lanes.json instead of the stand-ins.
  *
  * Covers: src/features/agents/panel/InfoLine.tsx, panel/feedWords.ts, panel/FeedLine.tsx, AgentsManager.tsx (the card)
@@ -79,7 +79,17 @@ if (REAL) {
 }
 
 const browser = await chromium.launch({ args: ["--no-sandbox"] });
-const ctx = await browser.newContext({ viewport: { width: 1523, height: 1167 }, deviceScaleFactor: 1 });
+/* The round's pictures (J, 26 Nov: "the specific part thats changed … the whole coordinator pane to show what a whole
+   list of them look like, i dont need to see the site board"): a window tall enough for the whole list, drawn at twice
+   the size so the line reads, and cropped to the coordinator column, the same crop for every option. */
+const ctx = await browser.newContext({ viewport: { width: 1523, height: REAL ? 1900 : 1167 }, deviceScaleFactor: REAL ? 2 : 1 });
+let CLIP = null;
+const shoot = async (name) => {
+  if (!SHOTS) return;
+  if (REAL && !CLIP) CLIP = await page.locator("[data-agents-left] [data-manager-column]").first().evaluate((el) => { const r = el.getBoundingClientRect(); return { x: Math.max(0, Math.floor(r.left) - 4), y: Math.max(0, Math.floor(r.top) - 4), width: Math.ceil(r.width) + 8, height: Math.ceil(Math.min(r.height, innerHeight - r.top)) + 8 }; });
+  await page.screenshot({ path: `${SHOTS}/${name}.png`, ...(CLIP ? { clip: CLIP } : {}) });
+  if (CLIP) console.log(`      ${name}: ${JSON.stringify(CLIP)}`);
+};
 const origin = new URL(BASE).origin;
 await ctx.route(`${HELPER}/**`, (r) => {
   const u = new URL(r.request().url()), method = r.request().method();
@@ -126,7 +136,7 @@ try {
     await page.waitForTimeout(600);
     const shown = { ...Object.fromEntries(await page.locator(`${pane(BENCH.id)} [data-feed-extra]`).evaluateAll((els) => els.map((e) => [e.getAttribute("data-feed-extra"), e.textContent.trim()]))), ...Object.fromEntries(await page.locator(`${pane(ASKS.id)} [data-feed-extra="waited"]`).evaluateAll((els) => els.map((e) => ["waited", e.textContent.trim()]))) };
     for (const k of NEW) check(`1. ticked, "${k}" shows on a card`, typeof shown[k] === "string" && shown[k].length > 0, String(shown[k]));
-    if (SHOTS) await page.screenshot({ path: `${SHOTS}/0-all-new-options-ticked.png` });
+    await shoot("0-all-new-options-ticked");
     await page.evaluate(() => localStorage.removeItem("polio.feeds"));
   }
 
@@ -145,7 +155,7 @@ try {
       check(`3. look ${look}: no card talks about merging or pushing`, !/merge|pushed/i.test(`${b?.text} ${d?.text}`), `${b?.text} | ${d?.text}`.slice(0, 200));
       check(`3. look ${look}: the card that waits on J says its question`, /Where should keep and Combine start/.test(a?.text ?? ""), (a?.text ?? "").slice(0, 160));
     }
-    if (SHOTS) await page.screenshot({ path: `${SHOTS}/line-${look}.png` });
+    await shoot(`line-${look}`);
   }
 
   /* 4: the model, small, in three sets. */
@@ -154,7 +164,7 @@ try {
     const n = await page.locator(`${L}[data-manager-pane] [data-model-mark="${set}"]`).count();
     const w = await page.locator(`${L}[data-manager-pane] [data-model-mark]`).first().evaluate((el) => Math.round(el.getBoundingClientRect().width)).catch(() => 0);
     check(`4. model marks, set ${set}: on every chat card, and small (26 px at most)`, n >= 2 && w > 0 && w <= 26, `${n} marks, ${w} px`);
-    if (SHOTS) await page.screenshot({ path: `${SHOTS}/model-${set}.png` });
+    await shoot(`model-${set}`);
   }
   /* With real rows the stand-in Helper does not serve every file a row names, so page errors are only judged on the stand-ins. */
   if (!REAL) check("no page errors", errors.length === 0, errors.slice(0, 2).join(" | "));
