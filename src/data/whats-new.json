@@ -1257,27 +1257,12 @@
       "commit": "lane",
       "at": "2026-11-27T19:00:00-08:00",
       "added": [
-        {
-          "words": "Lanterns' tiles keep their full size: a square picture, the name under it, then the file line, with a calm cube until the picture comes",
-          "where": "[data-cpanel-files-model]",
-          "in": "Builder → C-Panel → blue folder → Lanterns",
-          "explain": "Before, a tile with no picture shrank to one line and its words sat over the next tile."
-        },
-        {
-          "words": "One tile per model: a .blend and a .glb of the same name are one tile that opens the .glb and saves the .blend",
-          "where": "[data-cpanel-files-blend]",
-          "in": "Builder → C-Panel → blue folder → Lanterns"
-        },
-        {
-          "words": "An older Polio Helper without pictures: one line says Update Polio Helper for pictures",
-          "where": "[data-cpanel-files-nopictures]",
-          "in": "Builder → C-Panel → blue folder → Lanterns"
-        }
+        { "words": "Lanterns' tiles keep their full size: a square picture, the name under it, then the file line, with a calm cube until the picture comes", "where": "[data-cpanel-files-model]", "in": "Builder → C-Panel → blue folder → Lanterns", "explain": "Before, a tile with no picture shrank to one line and its words sat over the next tile." },
+        { "words": "One tile per model: a .blend and a .glb of the same name are one tile that opens the .glb and saves the .blend", "where": "[data-cpanel-files-blend]", "in": "Builder → C-Panel → blue folder → Lanterns" },
+        { "words": "An older Polio Helper without pictures: one line says Update Polio Helper for pictures", "where": "[data-cpanel-files-nopictures]", "in": "Builder → C-Panel → blue folder → Lanterns" }
       ],
       "removed": [
-        {
-          "words": "The second tile for a model kept as both .glb and .blend"
-        }
+        { "words": "The second tile for a model kept as both .glb and .blend" }
       ]
     }
   ]
