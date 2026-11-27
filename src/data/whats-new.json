@@ -1176,15 +1176,10 @@
       "at": "2026-11-27T10:30:00Z",
       "added": [
         { "words": "Every open question and picture round is on a cube: on its own chat while that chat is in the column, else on the green coordinator’s cube in its head row, newest first", "where": "[data-manager-cube]", "in": "Builder, the coordinator column", "explain": "Questions of chats that finished long ago, or of a retired coordinator, are no longer left behind: they sit on the green coordinator’s cube. The cubes add up to the Questions count; things to tick show as a small ✓ beside the number." },
-        { "words": "A card with no chat yet says Not started yet", "where": "[data-manager-pane]", "in": "Builder, the coordinator column" },
-        { "words": "With a chat’s round open, the column’s own message box talks to that chat: its emoji and code in the box, its newest line just above; Enter sends, the coordinator relays it", "where": "[data-void-to]", "in": "Builder, the coordinator column’s message box" },
-        { "words": "A round with more than three options shows three at once, the one you are on in the middle; the wheel, ← → and 1 to 9 step it, and past the last it comes round to the first", "where": "[data-option-ring]", "in": "Builder, an open picture round" },
-        { "words": "A round can show its options as the real Builder part, live, one look each, in place of pictures; a part this Builder does not have shows the pictures as before", "where": "[data-manager-slide-live]", "in": "Builder, an open picture round" },
-        { "words": "An option opened large zooms with the wheel and moves with a drag; a double-click or 0 puts it back to fit", "where": "[data-swap-stage]", "in": "Builder, an open picture round, an option opened large" }
+        { "words": "A card with no chat yet says Not started yet", "where": "[data-manager-pane]", "in": "Builder, the coordinator column" }
       ],
       "removed": [
-        { "words": "Started by coordinator N on a card whose chat has not begun" },
-        { "words": "The chat’s line box under an open round", "where": "[data-slide-chat]" }
+        { "words": "Started by coordinator N on a card whose chat has not begun" }
       ]
     }
   ]
