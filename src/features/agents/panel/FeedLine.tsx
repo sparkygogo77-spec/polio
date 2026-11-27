@@ -52,6 +52,8 @@ const STATE_ICON: Record<string, { Icon: typeof Activity; tint: string; words: s
   need: { Icon: Hand, tint: "#ff8a8a", words: "waits on you" },
   done: { Icon: CircleCheck, tint: "#9fe3ff", words: "finished" },
   park: { Icon: Pause, tint: "#b8c0d0", words: "parked" },
+  /* ⏹️ AUTOEND part 2: marked working, but no tool call in two minutes. */
+  rest: { Icon: Pause, tint: "#ffb547", words: "idle" },
 };
 
 /**

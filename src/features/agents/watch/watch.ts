@@ -165,7 +165,7 @@ export function summaryOf(chat: Pick<LaneChat, "name" | "code" | "emoji" | "titl
   const head = [chat.emoji, chat.code || chat.name].filter((x) => (x ?? "").trim()).join(" ");
   const raw = (chat.title || (isStartLine(chat.note) ? "" : chat.note) || "").replace(/\s+/g, " ").trim();
   const job = raw.length > 90 ? `${raw.slice(0, raw.lastIndexOf(" ", 87) > 50 ? raw.lastIndexOf(" ", 87) : 87)}…` : raw;
-  const state = ({ work: "working", need: "waits on you", done: "finished", park: "parked" } as Record<string, string>)[chat.state] ?? chat.state;
+  const state = ({ work: "working", need: "waits on you", done: "finished", park: "parked", rest: "idle" } as Record<string, string>)[chat.state] ?? chat.state;
   const stand = [state, chat.area, modelWords(chat.model, chat.effort)].filter(Boolean).join(" · ");
   return { head, job, stand };
 }
