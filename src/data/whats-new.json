@@ -1275,6 +1275,18 @@
         { "words": "Send this look: one press sends the view with your pictures on it to the coordinator", "where": "[data-pasteup-send]", "in": "Builder → the small bar beside your pasted pictures", "explain": "It carries the whole picture, each pasted picture on its own with what UI and part it sits over, and your words in the message box. Mark up's 📸 Snapshot now carries them too." }
       ],
       "removed": []
+    },
+    {
+      "merge": 205,
+      "commit": "lane",
+      "at": "2026-11-27T16:30:00-08:00",
+      "added": [
+        { "words": "Running on this PC: each test server sits under the chat that started it, one line per server with its memory added up, and the chat shows its own and its servers' memory together", "where": "[data-running-key]", "in": "Agents → coordinator panel", "path": ["[data-agents-key]"], "explain": "Press the chip key. A server whose chat has gone still shows at the bottom. One Stop on a server stops its starter, the server and its build workers together." },
+        { "words": "Test servers stop on their own: after 5 minutes with no request, and when the chat that started them ends its turn; each says when it will stop", "where": "[data-running-key]", "in": "Agents → coordinator panel", "path": ["[data-agents-key]"], "explain": "A chat can keep one for its next step by saying so on its label. A server you start from your own terminal is left alone." }
+      ],
+      "removed": [
+        { "words": "One line per program for each test server (three or more lines for one server)" }
+      ]
     }
   ]
 }
