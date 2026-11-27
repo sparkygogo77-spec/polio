@@ -82,6 +82,7 @@ import { DownloadCard } from "./panel/DownloadCard";
 import { FeedKey, FeedLine, useFeedPicks, useFeeds } from "./panel/FeedLine";
 import { calmLine, isHousekeeping, plainWords, runningLine } from "./panel/feedWords";
 import { InfoLine } from "./panel/InfoLine";
+import { ChatLine, ChatTextKey, chatTextStyle, keepMine, readMine, useChatTextPrefs } from "./panel/ChatText";
 import { MERGE_COLOUR, mergeState, useMergePress, wentLive, type MergeState } from "./panel/merge";
 import { AgeMark, BuildIcons, HEAD_FONT, IconKey, PANE_POLISH_CSS, PcBar, longChip, shortChip, PicturePeek, SolidCube, readPcBarLook, usageOf, type PcBarLook, type PeekPictures } from "./panel/PanePolish";
 
@@ -430,7 +431,17 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
   /* Mark 27, then 🪪 CARD marks 1 and 7: the chat's own terminal once pressed: its messages, timeline and steps
      ("Edited header.md"), oldest first, in a box that scrolls; it opens at the newest. */
   const earlier = React.useMemo(() => terminalOf(chat), [chat]);
-  React.useEffect(() => { const el = termRef.current; if (el) el.scrollTop = el.scrollHeight; }, [past, earlier.length]);
+  /* 🔤 CHATTEXT (J, 27 Nov, mark 2 by "End this chat"): J's own lines to this chat sit in its terminal too, told apart
+     from the chat's as he chose, at the size and font he set. */
+  const textPrefs = useChatTextPrefs();
+  const [mineAt, setMineAt] = React.useState(0);
+  const mine = React.useMemo(() => (typeof window === "undefined" ? [] : readMine(chat.id)), [chat.id, mineAt]); // eslint-disable-line react-hooks/exhaustive-deps
+  const termLines = React.useMemo(() => [
+    ...earlier.map((h, i) => ({ key: `t${i}`, at: h.at, who: (h.kind === "step" ? "log" : "them") as "log" | "them", text: h.text, kind: h.kind })),
+    ...mine.map((m, i) => ({ key: `y${i}`, at: Date.parse(m.at), who: "you" as const, text: m.text, kind: m.kind === "note" ? "note" : "you" })),
+  ].sort((a, b) => a.at - b.at), [earlier, mine]);
+  const keptMine = (kind: string, words: string) => { keepMine({ at: new Date().toISOString(), kind, text: words, to: chat.id }); setMineAt(Date.now()); };
+  React.useEffect(() => { const el = termRef.current; if (el) el.scrollTop = el.scrollHeight; }, [past, termLines.length]);
   const rounds = cube;
   const askedAt = asks.map((d) => d.askedAt).filter(Boolean);
   /* 📊 INFOLINE (J: "without these lines that always mention merging and all that is the space of it"): the card's
@@ -453,7 +464,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
     if (!words || !onSay) return;
     const r = await onSay(words);
     setSaid(r || SAY_WHEN);
-    if (!r) setText("");
+    if (!r) { setText(""); keptMine("say", words); }
   };
   const body = (
     <>
@@ -547,11 +558,13 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
             {/* Mark 43: End this chat: its orb leaves the ring at once; the coordinator stops or retires it. */}
             {onEnd ? <button type="button" data-manager-end={chat.id} title="End this chat: it leaves the ring at once (to the archive, not erased); the coordinator stops or retires it" onClick={(e) => { e.stopPropagation(); onEnd(); }}
               className="shrink-0 rounded font-bold" style={{ height: 18, padding: "0 6px", fontSize: 10.5, color: "#ffd0d0", background: "rgba(0,0,0,.35)", border: "1px solid rgba(255,140,140,.55)" }}>End</button> : null}
+            {/* 🔤 CHATTEXT: the chat text's size, font and how J's lines are told apart, beside End (one setting for every terminal). */}
+            {words ? <ChatTextKey compact tone={colour} /> : null}
           </div>
           {/* Mark 27: the chat's previous messages, above its line once J presses the line. */}
-          {words && past && earlier.length ? (
-            <ol ref={termRef} data-manager-pane-past={earlier.length} data-card-terminal="" tabIndex={0} aria-label={`${chat.name}: its messages and steps`} className="m-0 flex list-none flex-col gap-0.5 p-0" style={{ fontSize: 11, lineHeight: 1.35, color: SOFT, background: "#000", borderRadius: 4, padding: "4px 7px", fontFamily: mono, textShadow: "none", maxHeight: TERMINAL_H, overflowY: "auto", overscrollBehavior: "contain", flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
-              {earlier.map((h, i) => <li key={i} data-card-line={h.kind} style={{ overflowWrap: "anywhere", ...(h.kind === "step" ? { color: DIM } : {}) }}><span style={{ color: DIM }}>{whenOf(new Date(h.at).toISOString())}</span> {scrub(priv, h.text)}</li>)}
+          {words && past && termLines.length ? (
+            <ol ref={termRef} data-manager-pane-past={termLines.length} data-card-terminal="" tabIndex={0} aria-label={`${chat.name}: its messages and steps`} className="m-0 flex list-none flex-col gap-0.5 p-0" style={{ ...chatTextStyle(textPrefs, 11 / 13), color: SOFT, background: "#000", borderRadius: 4, padding: "4px 7px", textShadow: "none", maxHeight: TERMINAL_H, overflowY: "auto", overscrollBehavior: "contain", flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
+              {termLines.map((h) => <ChatLine key={h.key} who={h.who} prefs={textPrefs} ink={SOFT} log={DIM} text={scrub(priv, h.text)} lead={whenOf(new Date(h.at).toISOString())} dataAttrs={{ "data-card-line": h.kind }} />)}
             </ol>
           ) : null}
           {/* Mark 27, then 💠 POLISH2 (16:42, marks 9 and 11): the terminal line, slimmer, one black pill with no box inside
@@ -562,7 +575,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
               onKeyDown={(e) => e.stopPropagation()} onKeyUp={(e) => e.stopPropagation()}
               className="min-w-0 flex-1" style={{ boxSizing: "border-box", height: 18, padding: "0 6px", border: 0, background: "transparent", color: "#fff", font: `11.5px ${mono}` }} />
             <IconKey data-manager-say-as="note" label="Save as a note" on={!!text.trim() && !!onPress} disabled={!text.trim() || !onPress}
-              onClick={() => void onPress?.("note", text.trim()).then((r) => { setSaid(r || SAY_WHEN); if (!r) setText(""); })}><StickyNote style={{ width: 12, height: 12 }} /></IconKey>
+              onClick={() => { const w = text.trim(); void onPress?.("note", w).then((r) => { setSaid(r || SAY_WHEN); if (!r) { setText(""); keptMine("note", w); } }); }}><StickyNote style={{ width: 12, height: 12 }} /></IconKey>
             <IconKey data-manager-say-as="new-chat" label="Start a new chat with it" on={!!text.trim() && !!onPress} disabled={!text.trim() || !onPress}
               onClick={() => void onPress?.("new-chat", text.trim()).then((r) => { setSaid(r || SAY_WHEN); if (!r) setText(""); })}><MessageSquarePlus style={{ width: 12, height: 12 }} /></IconKey>
             {q ? <IconKey data-manager-say-as="answer" label="Answer the open question with it" on={!!text.trim()} disabled={!text.trim()}

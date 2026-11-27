@@ -34,6 +34,8 @@ import { ParkTray } from "../park/ParkTray";
 import { loadPark, park, picSrc, pressFor, readPicture, unpark, usePark, type Parked } from "../park/park";
 import type { Pic } from "@/features/markup/kept";
 import { clearClip, keepOnlyClip, tickedOf, useClip } from "../clip/clip";
+import { ChatLine, ChatTextKey, chatTextStyle, useChatTextPrefs } from "./ChatText";
+import { asNote } from "./notePress";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 const INK = "#f6f1ff", DIM = "#9aa6b8";
@@ -94,6 +96,7 @@ function Fade({ look, colour, seed }: { look: VoidLook; colour: Colours; seed: s
 /** Per look: how far down the list starts (px) and how tall the band is where a line melts into the fire. */
 /** 🪟 BEZEL: the bare look's lines melt only in a short band at the top, never into a frame. */
 const SOFT_LINE = "#d9d0ee";
+
 const BARE_MASK = "linear-gradient(to bottom, transparent 0, #000 14px, #000 100%)";
 
 const TOP: Record<VoidLook, [number, number]> = { pour: [52, 70], rim: [14, 44], ember: [58, 22] };
@@ -148,6 +151,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   const lines = React.useMemo(() => voidLines(coord, said), [coord, said]);
   const heads = React.useMemo(() => headersOf(lines), [lines]);
   const list = React.useRef<HTMLOListElement>(null);
+  const textPrefs = useChatTextPrefs();
   /* Stuck to the bottom until J scrolls up; back at the bottom, stuck again. */
   const stuck = React.useRef(true);
   const [unseen, setUnseen] = React.useState(0);
@@ -310,19 +314,22 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     unpark([p.id]);
     setSays("Saved: back in the box to change. Park or Send when it is right.");
   };
-  const sendParked = async (items: Parked[]): Promise<boolean> => {
+  const sendParked = async (items: Parked[], note = false): Promise<boolean> => {
     if (busy || !items.length) return false;
     setBusy(true); setSays("");
-    const { press, said: words, edits } = pressFor(items, { w: window.innerWidth, h: window.innerHeight, page: window.location.pathname });
+    const made = pressFor(items, { w: window.innerWidth, h: window.innerHeight, page: window.location.pathname });
+    /* 🔤 CHATTEXT (J, 27 Nov: "I also couldnt add my image to the note"): Note with pictures sends them with the note. */
+    const press = note ? asNote(made.press) : made.press;
+    const { said: words, edits } = made;
     const mark = press.kind === "markup";
     let r = await post(`${HELPER_ORIGIN}/lanes/press`, press, true, mark ? 20_000 : 4000);
     if (!r.ok && mark && refusedRename(r.says)) r = await post(`${HELPER_ORIGIN}/lanes/press`, withoutRenames(press as { edits: Record<string, unknown>[] }), true, 20_000);
     setBusy(false);
     if (!r.ok) { setSays(`${r.says} Nothing is lost: ${items.length === 1 ? "it is" : "they are"} still here.`); return false; }
     if (edits.length) keepSent(edits, r.at, (bx) => toPage(bx));
-    const next = [...readSaid(), { at: new Date().toISOString(), kind: "say", text: words, to: items[0]!.target } as SaidLine].slice(-60);
+    const next = [...readSaid(), { at: new Date().toISOString(), kind: note ? "note" : "say", text: words, to: items[0]!.target } as SaidLine].slice(-60);
     keepSaid(next); setSaid(next); stuck.current = true;
-    setSays(items.length > 1 ? `Saved: ${items.length} parked prompts went as one message. ${SAY_WHEN}` : SAY_WHEN);
+    setSays(note ? `Saved as a note${made.press.kind === "markup" ? " with its pictures" : ""}. ${SAY_WHEN}` : items.length > 1 ? `Saved: ${items.length} parked prompts went as one message. ${SAY_WHEN}` : SAY_WHEN);
     return true;
   };
   /* 🪟 BEZEL: the Iterations toggle by Send; on, the words carry one plain line asking for that many attempts. */
@@ -331,15 +338,15 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     const typed = text.trim();
     const words = withIterations(typed, iter);
     /* 🖍️ PICKMARK 2: the folded lines go first, each with its own pictures, then what is in the box: one message. */
-    if (kind === "say" && foldedLines.length && coord && !busy && !toNew) {
+    if ((kind === "say" || kind === "note") && foldedLines.length && coord && !busy && !toNew) {
       const d = draftOf();
-      if (await sendParked([...foldedLines, ...(d ? [{ id: "draft", at: "", ...d, text: words }] : [])])) { unpark(foldedLines.map((p) => p.id)); setText(""); clearKept(); clearPictures(); }
+      if (await sendParked([...foldedLines, ...(d ? [{ id: "draft", at: "", ...d, text: words }] : [])], kind === "note")) { unpark(foldedLines.map((p) => p.id)); setText(""); clearKept(); clearPictures(); }
       return;
     }
     /* 🅿️ PARK: pictures pasted on the box go with the words (and any kept edits) as one message. */
-    if (kind === "say" && pictureCount && coord && !busy) {
-      if (toNew) { setSays("Pictures pasted here can't start a new coordinator yet: untick the box, or remove them."); return; }
-      if (await sendParked([{ id: "draft", at: "", ...draftOf()!, text: words }])) { setText(""); clearKept(); clearPictures(); }
+    if ((kind === "say" || kind === "note") && pictureCount && coord && !busy) {
+      if (toNew && kind === "say") { setSays("Pictures pasted here can't start a new coordinator yet: untick the box, or remove them."); return; }
+      if (await sendParked([{ id: "draft", at: "", ...draftOf()!, text: words }], kind === "note")) { setText(""); clearKept(); clearPictures(); }
       return;
     }
     if (kind === "say" && toNew && !kept.length) return sendNewCoordinator(words);
@@ -379,7 +386,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   React.useEffect(() => { if (toChat?.focus) typing.current?.focus(); }, [toChat?.focus]);
   const chatLast = toChat ? [...(toChat.chat.messages ?? [])].pop() ?? null : null;
   const key = (kind: "say" | "note" | "new-chat" | "answer", words: string, primary = false) => {
-    const off = busy || !coord || (!text.trim() && !((kind === "say" || kind === "new-chat") && kept.length) && !(kind === "say" && pictureCount));
+    const off = busy || !coord || (!text.trim() && !((kind === "say" || kind === "new-chat") && kept.length) && !((kind === "say" || kind === "note") && pictureCount) && !((kind === "say" || kind === "note") && foldedLines.length));
     return (
       <button key={kind} type="button" data-void-send={kind} disabled={off} onClick={() => void send(kind)}
         className={primary ? moltenKeyClass(colour.block) : undefined}
@@ -388,7 +395,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
       </button>
     );
   };
-  const listLook: React.CSSProperties = { position: "relative", zIndex: 1, flex: "1 1 auto", minHeight: 0, listStyle: "none", overflowY: "auto", display: "flex", flexDirection: "column", gap: 9, fontSize: 12.5, lineHeight: 1.5, scrollbarWidth: "thin", scrollbarColor: `${colour.outer} transparent` };
+  const listLook: React.CSSProperties = { position: "relative", zIndex: 1, flex: "1 1 auto", minHeight: 0, listStyle: "none", overflowY: "auto", display: "flex", flexDirection: "column", gap: 9, ...chatTextStyle(textPrefs), scrollbarWidth: "thin", scrollbarColor: `${colour.outer} transparent` };
   const KIND: Record<string, string> = { say: "", note: "note", "new-chat": "new chat", "new-coordinator": "new coordinator", answer: "answer" };
 
   /* 🪟 BEZEL part 3 (J, 23 Nov: "this textbox im currently texting from should actually be the bottom terminal line"):
@@ -433,17 +440,16 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
       {bare ? null : <Fade look={look} colour={colour} seed={`${coord?.id ?? "void"}:void`} />}
       {/* The words sit in the black: the list starts under the hottest part of the fire, and a line scrolled up melts into it. */}
       <ol ref={list} data-void-lines={lines.length} onScroll={onScroll}
-        style={bare ? { ...listLook, margin: 0, padding: "10px 14px 12px", maskImage: BARE_MASK, WebkitMaskImage: BARE_MASK, ...(open ? {} : { display: "none" }) } : { position: "relative", zIndex: 1, flex: "1 1 auto", minHeight: 0, margin: `${TOP[look][0]}px 0 0`, maskImage: `linear-gradient(to bottom, transparent 0, #000 ${TOP[look][1]}px, #000 calc(100% - 22px), transparent 100%)`, WebkitMaskImage: `linear-gradient(to bottom, transparent 0, #000 ${TOP[look][1]}px, #000 calc(100% - 22px), transparent 100%)`, listStyle: "none", overflowY: "auto", padding: `${Math.round(TOP[look][1] * 0.6)}px 14px 24px`, display: "flex", flexDirection: "column", gap: 9, fontSize: 12.5, lineHeight: 1.5, scrollbarWidth: "thin", scrollbarColor: `${colour.outer} transparent` }}>
+        style={bare ? { ...listLook, margin: 0, padding: "10px 14px 12px", maskImage: BARE_MASK, WebkitMaskImage: BARE_MASK, ...(open ? {} : { display: "none" }) } : { position: "relative", zIndex: 1, flex: "1 1 auto", minHeight: 0, margin: `${TOP[look][0]}px 0 0`, maskImage: `linear-gradient(to bottom, transparent 0, #000 ${TOP[look][1]}px, #000 calc(100% - 22px), transparent 100%)`, WebkitMaskImage: `linear-gradient(to bottom, transparent 0, #000 ${TOP[look][1]}px, #000 calc(100% - 22px), transparent 100%)`, listStyle: "none", overflowY: "auto", padding: `${Math.round(TOP[look][1] * 0.6)}px 14px 24px`, display: "flex", flexDirection: "column", gap: 9, ...chatTextStyle(textPrefs), scrollbarWidth: "thin", scrollbarColor: `${colour.outer} transparent` }}>
         {/* The list's first child pushes the lines to the bottom while they are few. */}
         <li aria-hidden style={{ flex: "1 1 auto" }} />
         {!lines.length ? <li data-void-empty="" style={{ color: DIM, textShadow: EDGE }}>{coord ? "Nothing from the coordinator yet. Its messages land here as it writes them." : "No live coordinator."}</li> : null}
+        {/* 🔤 CHATTEXT: J's size, font and how his lines and the coordinator's are told apart; no line down the side;
+            his lines numbered, each folded to one line until pressed. */}
         {lines.map((l, i) => (
-          <li key={l.key} data-void-line={l.who} data-void-at={l.at}
-            style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", textShadow: EDGE, color: l.who === "you" ? colour.inner : l.who === "log" ? LOG : INK, fontSize: l.who === "log" ? 11.5 : undefined, paddingLeft: l.who === "you" ? 18 : 0, borderLeft: l.who === "you" ? `2px solid ${colour.outer}` : "none", marginLeft: l.who === "you" ? 18 : 0 }}>
-            {/* 6:34 pm: the time alone, "06 30", one header at most every 5 minutes. */}
-            {heads[i] ? <span data-void-who="" style={{ display: "block", fontSize: 10.5, color: l.who === "you" ? colour.inner : DIM, opacity: 0.85, letterSpacing: ".04em" }}>{heads[i]}</span> : null}
-            <span data-void-text="">{scrub(priv, l.text)}</span>
-          </li>
+          <ChatLine key={l.key} who={l.who} prefs={textPrefs} ink={INK} log={LOG} text={scrub(priv, l.text)}
+            dataAttrs={{ "data-void-line": l.who, "data-void-at": l.at }}
+            head={heads[i] ? <span data-void-who="">{heads[i]}</span> : undefined} />
         ))}
       </ol>
       {unseen && open ? (
@@ -508,6 +514,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
             Park
           </button>
           {key("note", "Note")}
+          <ChatTextKey tone={colour.outer} />
           {/* 🎛️ PANEL2: where Send goes, one small dropdown (no tick box, no second text box: these words are the brief). */}
           <select data-void-new-coord={toNew || "off"} aria-label="Send to" title="Where Send goes: this coordinator, or a new coordinator with these words as its brief" value={toNew || ""}
             onChange={(e) => setToNewMode(e.target.value === "carry" || e.target.value === "fresh" ? e.target.value : false)}

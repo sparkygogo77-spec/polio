@@ -1183,7 +1183,21 @@
       ]
     },
     {
-      "merge": 198,
+      "commit": "lane",
+      "at": "2026-11-27T22:12:29Z",
+      "added": [
+        { "words": "A picture pasted or dropped in the box goes with a Note", "where": "[data-void-send=\"note\"]", "in": "Builder, the coordinator box", "explain": "Before, Note sent your words and quietly dropped the picture. Now the picture goes with the note, which says it is a note." },
+        { "words": "Aa: set the chat text size and font yourself, and how your lines and the chat’s are told apart", "where": "[data-chat-text-key]", "in": "Builder, by Note in the coordinator box and by End on each chat", "explain": "A− and A+ for size, four fonts (Mono, Thick, Sans, Serif), and Icons, Colour or Sides to tell yours from the chat’s. One setting for every terminal, kept in this browser." },
+        { "words": "Your lines are numbered and folded to one line each; press a line to open it", "where": "[data-you-lines]", "in": "Builder, the coordinator box and each chat’s terminal" },
+        { "words": "Your lines to a chat show in that chat’s own terminal", "where": "[data-card-terminal]", "in": "Builder, each chat card" }
+      ],
+      "removed": [
+        { "words": "The coloured line down the side of your lines in the coordinator box" }
+      ],
+      "merge": 198
+    },
+    {
+      "merge": 199,
       "commit": "lane",
       "at": "2026-11-27T15:00:00Z",
       "added": [

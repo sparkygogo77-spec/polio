@@ -1,0 +1,90 @@
+/**
+ * 🔤 CHATTEXT (J, 27 Nov 2026, Mark up mark 2 circling "End this chat": "text in the terminal still isnt font sizable
+ * bymself and the font should also be choosable and differentiable between my and the chats text … with maybe even icon
+ * options and removing the green line going down, i should also see my note line numbers in the chat instead of these
+ * folded lines, make each note the one line each that can expand but is naturally folded").
+ *
+ * One setting for every chat terminal (the coordinator's box and each chat pane's): the text size, the font, and how
+ * J's lines are told apart from the chat's. Kept in this browser. The pure helpers here are what the tests read.
+ */
+import { create } from "zustand";
+
+export const CHAT_TEXT_KEY = "polio.chatText.v1";
+
+export const CHAT_FONTS = {
+  mono: { label: "Mono", family: "ui-monospace, 'JetBrains Mono', 'Cascadia Mono', Menlo, Consolas, monospace", weight: 400 },
+  thick: { label: "Thick", family: "'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif", weight: 600 },
+  sans: { label: "Sans", family: "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif", weight: 400 },
+  serif: { label: "Serif", family: "Georgia, 'Times New Roman', serif", weight: 400 },
+} as const;
+export type ChatFont = keyof typeof CHAT_FONTS;
+export const FONT_ORDER = Object.keys(CHAT_FONTS) as ChatFont[];
+
+/**
+ * How J's lines and the chat's are told apart:
+ * - `icons`: a small person icon on his lines, a chat icon on the chat's, and his lines in his own tint.
+ * - `tint`: no icons; his lines in his own warm tint, the chat's in white.
+ * - `sides`: his lines on the right in a soft bubble, the chat's on the left (as a phone's messages).
+ */
+export const TELL_APART = ["icons", "tint", "sides"] as const;
+export type TellApart = (typeof TELL_APART)[number];
+export const TELL_WORDS: Record<TellApart, string> = { icons: "Icons", tint: "Colour", sides: "Sides" };
+
+/** J's own tint: warm gold, far from every coordinator and state colour's blue, green and purple. */
+export const YOU_TINT = "#ffd98a";
+
+export const SIZE_MIN = 10, SIZE_MAX = 20, SIZE_STEP = 1, SIZE_DEFAULT = 13;
+
+export interface ChatTextPrefs { size: number; font: ChatFont; tell: TellApart }
+export const DEFAULT_PREFS: ChatTextPrefs = { size: SIZE_DEFAULT, font: "mono", tell: "icons" };
+
+/** A kept value read back safely: anything odd falls back to the default, a size is held in range. */
+export function cleanPrefs(raw: unknown): ChatTextPrefs {
+  const v = (raw && typeof raw === "object" ? raw : {}) as Partial<Record<keyof ChatTextPrefs, unknown>>;
+  const size = typeof v.size === "number" && Number.isFinite(v.size) ? clampSize(v.size) : SIZE_DEFAULT;
+  const font = typeof v.font === "string" && v.font in CHAT_FONTS ? (v.font as ChatFont) : DEFAULT_PREFS.font;
+  const tell = typeof v.tell === "string" && (TELL_APART as readonly string[]).includes(v.tell) ? (v.tell as TellApart) : DEFAULT_PREFS.tell;
+  return { size, font, tell };
+}
+export const clampSize = (n: number) => Math.min(SIZE_MAX, Math.max(SIZE_MIN, Math.round(n * 2) / 2));
+
+export const useChatText = create<ChatTextPrefs>(() => ({ ...DEFAULT_PREFS }));
+
+let loaded = false;
+/** Read the kept setting once, and follow it when another tab changes it. */
+export function loadChatText() {
+  if (loaded || typeof window === "undefined") return;
+  loaded = true;
+  try { useChatText.setState(cleanPrefs(JSON.parse(window.localStorage.getItem(CHAT_TEXT_KEY) ?? "null"))); } catch { /* the default */ }
+  window.addEventListener("storage", (e) => {
+    if (e.key !== CHAT_TEXT_KEY) return;
+    try { useChatText.setState(cleanPrefs(JSON.parse(e.newValue ?? "null"))); } catch { /* keep */ }
+  });
+}
+export function setChatText(change: Partial<ChatTextPrefs>) {
+  const next = cleanPrefs({ ...useChatText.getState(), ...change });
+  useChatText.setState(next);
+  try { window.localStorage.setItem(CHAT_TEXT_KEY, JSON.stringify(next)); } catch { /* shown, not kept */ }
+}
+
+/**
+ * J's message as numbered lines, each folded to one line until pressed. A message he wrote as numbered lines keeps its
+ * own numbers ("1. …", "2) …"); otherwise every non-empty line is numbered in order. Lines that carry on a numbered
+ * line (indented, or not starting with a number) join the line above.
+ */
+export interface NoteLine { n: number; text: string }
+const NUMBERED = /^\s*(\d{1,3})[.)]\s+(.*)$/;
+export function noteLines(text: string): NoteLine[] {
+  const rows = String(text ?? "").replace(/\r\n?/g, "\n").split("\n");
+  const filled = rows.filter((r) => r.trim());
+  if (!filled.length) return [];
+  const numbered = filled.filter((r) => NUMBERED.test(r)).length >= Math.min(2, filled.length) && NUMBERED.test(filled[0]!);
+  const out: NoteLine[] = [];
+  for (const raw of filled) {
+    const m = numbered ? NUMBERED.exec(raw) : null;
+    if (m) { out.push({ n: Number(m[1]), text: m[2]!.trim() }); continue; }
+    if (numbered && out.length) { out[out.length - 1]!.text += ` ${raw.trim()}`; continue; }
+    out.push({ n: out.length + 1, text: raw.trim() });
+  }
+  return out;
+}
