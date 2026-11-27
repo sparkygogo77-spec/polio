@@ -22,6 +22,8 @@ import { FLOW_ROOT, FLOW_STAGE, flowSvg } from "./snapshot";
 
 export interface FlowBox { x: number; y: number; w: number; h: number }
 
+export interface Dress { dx?: number; dy?: number; gone?: boolean; text?: string; edited?: boolean; css?: Record<string, string> }
+
 export interface Flow {
   /** Whether the part was as tall as its contents when it was opened: then its height follows them. */
   readonly hugs: boolean;
@@ -38,6 +40,17 @@ export interface Flow {
   boxes(): Map<string, FlowBox>;
   /** How tall the contents are at this width. */
   natural(): number;
+  /**
+   * 🖍️ PICKMARK 2 (J, 26 Nov: "im not dragging a bunch of invisible boxes around over a picture"): inner parts
+   * dressed as J left them on the board: moved (`dx`, `dy`, the copy's own px), gone, worded anew, coloured.
+   * `undress()` puts every one back as the code drew it (also in a copy read back from its file).
+   */
+  dress(by: ReadonlyMap<string, Dress>): void;
+  undress(): void;
+  /** The words of inner part `n`, when it is a run of words and nothing else. */
+  words(n: string): string | null;
+  /** For each inner part, the inner parts it stands inside (nearest first). */
+  inside(): Map<string, string[]>;
   /** The copy as it stands, as a picture file. */
   file(w: number, h: number): Blob;
 }
@@ -109,6 +122,58 @@ function build(text: string): Flow | null {
       return out;
     },
     natural: heightOf,
+    words(n) {
+      const el = stage.querySelector(`[data-dissect-n="${n}"]`) as HTMLElement | null;
+      if (!el) return null;
+      const own = el.cloneNode(true) as HTMLElement;
+      own.querySelectorAll("[data-edit-mark]").forEach((m) => m.remove());
+      /* A run of words: no named part inside it, and nothing in it but words and their own small wrappers. */
+      if (own.querySelector("[data-dissect-n], img, svg, input, textarea, button, select")) return null;
+      const t = (own.textContent ?? "").replace(/\s+/g, " ").trim();
+      return t ? t : null;
+    },
+    inside() {
+      const out = new Map<string, string[]>();
+      for (const el of stage.querySelectorAll("[data-dissect-n]")) {
+        const ups: string[] = [];
+        for (let p = el.parentElement?.closest("[data-dissect-n]"); p; p = p.parentElement?.closest("[data-dissect-n]")) ups.push(p.getAttribute("data-dissect-n")!);
+        out.set(el.getAttribute("data-dissect-n")!, ups);
+      }
+      return out;
+    },
+    undress() {
+      stage.querySelectorAll("[data-edit-mark]").forEach((m) => m.remove());
+      for (const el of stage.querySelectorAll<HTMLElement>("[data-dress-text]")) { el.textContent = el.getAttribute("data-dress-text") ?? ""; el.removeAttribute("data-dress-text"); }
+      for (const el of stage.querySelectorAll<HTMLElement>("[data-dress-was]")) { el.style.cssText = el.getAttribute("data-dress-was") ?? ""; el.removeAttribute("data-dress-was"); }
+    },
+    dress(by) {
+      for (const [n, d] of by) {
+        const el = stage.querySelector(`[data-dissect-n="${n}"]`) as HTMLElement | null;
+        if (!el) continue;
+        if (!el.hasAttribute("data-dress-was")) el.setAttribute("data-dress-was", el.style.cssText);
+        if (d.gone) { el.style.setProperty("visibility", "hidden"); continue; }
+        if (d.dx || d.dy) {
+          el.style.setProperty("transform", `translate(${d.dx ?? 0}px, ${d.dy ?? 0}px)`);
+          /* An inline run does not take a transform. */
+          if (getComputedStyle(el).display === "inline") el.style.setProperty("display", "inline-block");
+        }
+        for (const [k, v] of Object.entries(d.css ?? {})) el.style.setProperty(k, v);
+        if (d.text != null) {
+          if (!el.hasAttribute("data-dress-text")) el.setAttribute("data-dress-text", el.textContent ?? "");
+          el.textContent = d.text;
+          if (d.edited) {
+            /* Plainly edited, until it is sent: a dashed line under the words and a pencil beside them. */
+            el.style.setProperty("text-decoration", "underline dashed #ffd24a");
+            el.style.setProperty("text-underline-offset", "3px");
+            const mark = document.createElementNS("http://www.w3.org/1999/xhtml", "span");
+            mark.setAttribute("data-edit-mark", "");
+            mark.setAttribute("style", "display:inline-block;margin-left:6px;padding:0 4px;border-radius:4px;background:#ffd24a;color:#1a1200;font:700 10px/14px ui-monospace,Menlo,Consolas,monospace;vertical-align:middle;text-decoration:none;");
+            mark.textContent = "✎ edited";
+            el.appendChild(mark);
+          }
+        }
+      }
+    },
     file(fw, fh) {
       return flowSvg(new XMLSerializer().serializeToString(stage), Math.max(1, Math.round(fw)), Math.max(1, Math.round(fh)));
     },

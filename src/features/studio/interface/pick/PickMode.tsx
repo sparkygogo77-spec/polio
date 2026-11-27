@@ -21,6 +21,7 @@ import { useBuilds } from "@/features/builds/store";
 import { useStudio } from "@/features/studio/board/store";
 import { FocusBar } from "../focus/FocusBar";
 import { ScreenList } from "./ScreenList";
+import { PartWords } from "./PartWords";
 import { codeOf, landPending, loadHooks, movesText, nameOf, partAt, takePart, type CodeTie } from "./dissect";
 
 export const usePick = create<{ on: boolean; busy: boolean; set: (on: boolean) => void }>()((set) => ({
@@ -217,6 +218,8 @@ export function PickPress() {
       {on ? <PickLayer /> : null}
       <ScreenList />
       <FocusBar />
+      {/* 🖍️ PICKMARK 2: a picked piece's parts are real (moved, deleted, worded, coloured), and a double-click changes a part's words. */}
+      <PartWords />
     </>
   );
 }

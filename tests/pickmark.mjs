@@ -132,10 +132,11 @@ try {
   await page.mouse.click(hit[1].x, hit[1].y);
   await page.waitForTimeout(1500);
   const picks = await page.evaluate(() => [...document.querySelectorAll("[data-clip-pick]")].map((e) => e.getAttribute("data-clip-pick")));
-  check("two clicks leave one pick box, the newest", new Set(picks).size === 1 && picks[0] === hit[1].id, JSON.stringify(picks));
+  check("each click is one pick, ticked into the message, the newest last", picks.length === 2 && picks[1] === hit[1].id, JSON.stringify(picks));
+  /* 🖍️ PICKMARK 2: a pick is ticked by its click, so the click before stays as a kept picture; a press on a chip takes it off, with no card. */
   await page.locator("[data-clip-pick]").first().click();
   await page.waitForTimeout(300);
-  check("the pick's card has no Let it go", (await page.locator("[data-line-card]").count()) === 1 && (await page.locator("[data-clip-drop]").count()) === 0);
+  check("a press on a pick's chip takes it off, with no card and no Let it go", (await page.locator("[data-line-card]").count()) === 0 && (await page.locator("[data-clip-drop]").count()) === 0 && (await page.locator("[data-clip-pick]").count()) === picks.length - 1);
   await shoot("2-one-pick-box");
   await page.keyboard.press("Escape");
 

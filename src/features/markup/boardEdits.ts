@@ -89,11 +89,18 @@ export function boardChanges(nodes: readonly StudioNode[] = useStudio.getState()
     const moved = Math.abs(dx) > 2 || Math.abs(dy) > 2;
     const sized = Math.abs(n.w - w) > 2 || Math.abs(n.h - h) > 2;
     const named = !!n.label && n.label !== s.name;
-    if (!moved && !sized && !named) continue;
+    /* 🖍️ PICKMARK 2: words changed in place (`data-text`), and colours given with the site's own tools (`colour`). */
+    const h2 = n.hooks ?? {};
+    const worded = h2["data-text"] != null && h2["data-text"] !== (h2["data-text-said"] ?? h2["data-text-was"]);
+    const inks = Object.entries((n.colour ?? {}) as Record<string, string>).filter(([, v]) => !!v).map(([k, v]) => `${k} ${v}`).join(", ");
+    const inked = inks !== (h2["data-colour-said"] ?? "");
+    if (!moved && !sized && !named && !worded && !inked) continue;
     const did: string[] = [];
     if (moved) did.push(apart(now, { x: pic.x, y: pic.y, w: pic.w, h: pic.h }) ? `Moved ${who} out of "${pic.label}" (${px(dx, dy)})` : `Moved ${who} ${px(dx, dy)} in "${pic.label}"`);
     if (sized) did.push(`${did.length ? "resized" : `Resized ${who} in "${pic.label}"`} from ${Math.round(w)}×${Math.round(h)} to ${Math.round(n.w)}×${Math.round(n.h)}`);
     if (named) did.push(`${did.length ? "renamed" : `Renamed ${who} in "${pic.label}"`} to "${cut(n.label, 50)}"`);
+    if (worded) did.push(`${did.length ? "words changed" : `Changed the words of ${who} in "${pic.label}"`} from "${cut(h2["data-text-said"] ?? h2["data-text-was"] ?? "", 80)}" to "${cut(h2["data-text"]!, 80)}"`);
+    if (inked) did.push(`${did.length ? "colours" : `Recoloured ${who} in "${pic.label}":`} ${inks || "back to its own colours"}`);
     out.push({ id, kind: moved ? "move" : sized ? "resize" : "rename", said: `${did.join(", ")}${tail}`, was, now, start: s, node: n, pic });
   }
   const order = new Map(all.map((n, i) => [n.id, i]));
@@ -255,7 +262,7 @@ export async function saveBoardChanges(): Promise<number> {
       if (!c.node) { delete starts_[c.id]; continue; }
       const was = [c.node.x - c.pic.x, c.node.y - c.pic.y, c.node.w, c.node.h] as Start["was"];
       starts_[c.id] = { ...c.start, was, name: c.node.label || c.start.name };
-      st.updateNodeQuiet(c.id, { hooks: { ...(c.node.hooks ?? {}), "data-was": was.join(","), "data-name": c.node.label || c.start.name } } as Partial<StudioNode>);
+      st.updateNodeQuiet(c.id, { hooks: { ...(c.node.hooks ?? {}), "data-was": was.join(","), "data-name": c.node.label || c.start.name, ...(c.node.hooks?.["data-text"] != null ? { "data-text-said": c.node.hooks["data-text"] } : {}), "data-colour-said": Object.entries((c.node.colour ?? {}) as Record<string, string>).filter(([, v]) => !!v).map(([k, v]) => `${k} ${v}`).join(", ") } } as Partial<StudioNode>);
     }
     writeStarts();
     useBoardSave.setState({ said: `${changes.length} change${changes.length === 1 ? "" : "s"} saved as one picture in your line.` });

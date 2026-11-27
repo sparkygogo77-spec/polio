@@ -1024,6 +1024,34 @@
     {
       "merge": 185,
       "commit": "lane",
+      "at": "2026-11-26T17:30:00-08:00",
+      "added": [
+        { "words": "Every chat card shows the same parts, with one thick tracker line", "where": "[data-feed-line]", "in": "Agents → chat cards", "path": ["[data-agents-key]"], "explain": "Running or waiting, every card has the same parts. The tracker is one thick line with the chat's state as an icon; it always shows, and when the chat has written nothing yet it says how it stands and when it last moved." },
+        { "words": "A check's picture shows in Screens", "where": "[data-manager-check-picture]", "in": "Agents → cube → Screens", "explain": "Pictures that came up as \"Picture not found\" now open, because the Builder asks for them where the Helper keeps them." }
+      ],
+      "removed": [
+        { "words": "Context on the card's watch line (it is still in the steps row)", "where": "[data-watch-context]", "near": "[data-manager-steps]", "side": "above" },
+        { "words": "The \"needs you · 2 to look at\" line on waiting cards only", "where": "[data-manager-needs]", "near": "[data-feed-line]", "side": "below" }
+      ]
+    },
+    {
+      "merge": 186,
+      "commit": "lane",
+      "at": "2026-11-26T17:15:00-08:00",
+      "added": [
+        { "words": "A picked piece's parts are the real thing: drag one and it really moves in the piece, and stays after a reload", "where": "[data-dissect-press]", "in": "an Interface board", "explain": "Pick a part of the Builder onto a board, then drag any of its parts. The piece is drawn again with that part moved (and what is inside it), not a box sliding over a picture. Delete a part and it leaves the piece. It is saved with the board." },
+        { "words": "Double-click a part's words to change them in place; they show as edited until sent", "where": "[data-part-words]", "in": "an Interface board", "explain": "Double-click a part that is words, type, press Enter. The piece shows your words with a yellow 'edited' mark, and your waiting lines say what the words were and are. Typing the old words again puts it back." },
+        { "words": "A part's own colours (the palette key on a picked part) now colour the real part", "where": "[data-dissect-press]", "in": "an Interface board", "explain": "Give a picked part a background, text or accent colour with the same colour tool you use on a site. The real part in the piece takes it, and your waiting lines say which colours." },
+        { "words": "One press picks: a click on a part puts its picture in your message, with no card; press its chip to take it off", "where": "[data-clip-pick]", "in": "the coordinator's line", "explain": "Every part you click is ticked into your next message at once. The small picture at the right of the coordinator's line is it; press that to take it off." },
+        { "words": "A picture added after typed words folds those words into a line of their own and starts a new line", "where": "[data-park-line]", "in": "the coordinator's message box", "explain": "Type, then click a part: the words you typed fold away above the box with the pictures they had, and the new picture starts the next line. Click two parts before typing and both go on one line. Send takes the folded lines and the box as one message. Open a folded line to change its pictures." }
+      ],
+      "removed": [
+        { "words": "The card that asked 'Add to your next message' for a clicked part", "where": "[data-clip-tick]", "near": "[data-clip-pick]", "side": "above", "w": 300, "h": 90 }
+      ]
+    },
+    {
+      "merge": 187,
+      "commit": "lane",
       "at": "2026-11-26T18:30:00-08:00",
       "added": [
         { "words": "Settings: the side panel is now a page in the coordinator column's frame, with Parts, Look, Motion, Pages, Site and Draw as keys in its head", "where": "[data-settings-page]", "in": "the Builder, left of the board", "explain": "Everything the side panel held is here, in the same six groups. Press a key in the head to change group. It is not a coordinator: no chats and no line to type on. The side-panel key in the top bar (or the letter l) puts it away and brings it back, and its right edge still drags." },

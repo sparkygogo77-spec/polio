@@ -26,7 +26,7 @@ import { pressKeyProps, turnHue } from "../panel/PanePolish";
 import { CHIP } from "@/features/markup/Chip";
 import { rowWords, type Edit } from "@/features/markup/edits";
 import { loadKept, removeKept, shownN, useKept, type Pic } from "@/features/markup/kept";
-import { tickClip, titleOf, useClip, watchClip, type ClipPick } from "../clip/clip";
+import { dropClip, tickClip, titleOf, useClip, watchClip, type ClipPick } from "../clip/clip";
 import { watchBoardEdits } from "@/features/markup/boardEdits";
 import { picSrc } from "../park/park";
 import { scrub } from "../privacy";
@@ -152,7 +152,9 @@ export function LineQueue({ tone, priv = false, lineTone = tone, shapeTone = tur
           const on = open === x.key;
           return (
             <button key={x.key} type="button" data-line-chip={x.key} data-mark-symbol={x.kind === "pick" ? undefined : x.kind === "move" ? "pick" : "pencil"} data-clip-pick={x.pick?.id} data-clip-on={x.pick?.ticked ? "" : undefined}
-              aria-expanded={on} title={words} aria-label={words} onClick={() => setOpen(on ? null : x.key)} data-press-key="" data-pencil={pencilOf(x)} {...pressKeyProps<HTMLButtonElement>()}
+              aria-expanded={x.pick ? undefined : on} aria-pressed={x.pick ? true : undefined} title={x.pick ? `${words}: goes with your next message. Press to take it off.` : words} aria-label={x.pick ? `${words}: goes with your next message. Press to take it off.` : words}
+              /* 🖍️ PICKMARK 2: a pick is in the message from the click that made it; a press here takes it off. No card, no menu. */
+              onClick={() => (x.pick ? dropClip(x.pick.id) : setOpen(on ? null : x.key))} data-press-key="" data-pencil={pencilOf(x)} {...pressKeyProps<HTMLButtonElement>()}
               style={{ ...chip, ...inkOf(x), ...(on ? { borderColor: tone, boxShadow: `0 0 0 1px ${tone}` } : x.pick?.ticked ? { borderColor: TICK, boxShadow: `0 0 6px ${TICK}aa` } : {}) }}>
               {x.kind === "pick" ? (
                 x.pick!.pic
