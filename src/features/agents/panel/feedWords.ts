@@ -10,7 +10,7 @@
  *     watch read). The ones the row does not carry are in `LEFT_OUT`, with why.
  */
 import type { LaneChat } from "../lanes.ts";
-import { terminalOf } from "../watch/watch.ts";
+import { logOf, terminalOf, tokens, QUIET_MS } from "../watch/watch.ts";
 
 /** How many of the newest terminal lines make the line, and how long it may get before the oldest words go. */
 export const LINE_ENTRIES = 6;
@@ -55,7 +55,9 @@ export function runningLine(chat: Pick<LaneChat, "messages" | "history" | "whole
 
 /** A feed J can tick on or off for every chat card. `shown`: on the card today, so on until J says no. */
 export interface Feed { key: FeedKey; words: string; shown: boolean }
-export type FeedKey = "line" | "context" | "steps" | "model" | "questions" | "pictures" | "age" | "spent" | "compacted" | "turns" | "coordinator" | "files" | "made" | "merge" | "state";
+export type FeedKey = "line" | "context" | "steps" | "model" | "questions" | "pictures" | "age" | "spent" | "compacted" | "turns" | "coordinator" | "files" | "made" | "merge" | "state"
+  /* 📊 INFOLINE (J, 26 Nov: "give me even more options its capable of showing"): every other fact the panel reads. */
+  | "pc" | "ran" | "left" | "waited" | "wrote" | "requests" | "helpers" | "jobs" | "edits" | "messages" | "quiet" | "job" | "area" | "kind" | "folder";
 
 /**
  * 📡 FEEDLINE 2 (J, 26 Nov): the running line is always on ("One good line at all times is always a must"), and
@@ -64,24 +66,39 @@ export type FeedKey = "line" | "context" | "steps" | "model" | "questions" | "pi
  */
 export const FEEDS: readonly Feed[] = [
   { key: "steps", words: "Steps taken of its budget", shown: true },
-  { key: "model", words: "Model and effort", shown: true },
+  { key: "model", words: "Model and effort", shown: false },
   { key: "questions", words: "Questions waiting for you", shown: true },
   { key: "pictures", words: "Pictures to look at", shown: true },
   { key: "age", words: "Time since its last step", shown: true },
   { key: "spent", words: "Tokens spent so far", shown: true },
   { key: "compacted", words: "Times its context was compacted", shown: true },
   { key: "state", words: "How it stands (working, waits, done)", shown: false },
-  { key: "turns", words: "Turns taken", shown: false },
+  { key: "turns", words: "Turns taken", shown: true },
   { key: "coordinator", words: "Its coordinator", shown: false },
   { key: "files", words: "Files it finished for you", shown: false },
   { key: "made", words: "Things it made before", shown: false },
   { key: "merge", words: "Ready to merge", shown: false },
+  /* 📊 INFOLINE: the new ones, all off until J ticks them (the PC bar was on the card already, so it stays on). */
+  { key: "pc", words: "What it uses on your PC", shown: true },
+  { key: "ran", words: "How long it has run", shown: false },
+  { key: "left", words: "Steps left in its budget", shown: false },
+  { key: "waited", words: "How long its oldest question has waited", shown: false },
+  { key: "wrote", words: "Tokens it wrote itself", shown: false },
+  { key: "requests", words: "Requests it has made", shown: false },
+  { key: "helpers", words: "Helpers it has running", shown: false },
+  { key: "jobs", words: "Background jobs it left running", shown: false },
+  { key: "edits", words: "Files it wrote or edited", shown: false },
+  { key: "messages", words: "Messages it has sent", shown: false },
+  { key: "quiet", words: "A mark when it goes quiet while working", shown: false },
+  { key: "job", words: "Its job in a few words", shown: false },
+  { key: "area", words: "What it works on (Builder, Console…)", shown: false },
+  { key: "kind", words: "Its kind (chat or coordinator)", shown: false },
+  { key: "folder", words: "Its folder", shown: false },
 ];
 
 /** Feeds the brief named that the Builder cannot read off a chat's row today, so they are not on the list. */
 export const LEFT_OUT: readonly { words: string; why: string }[] = [
-  { words: "Its folder", why: "the row does not carry it and the Helper does not send it" },
-  { words: "Files it changed", why: "only the files it finished for you are on the row, not its edits" },
+  { words: "Files it changed, by name", why: "its log counts each write (ticked as \"Files it wrote or edited\"), but paths are cut from the log on purpose" },
   { words: "Tests passing", why: "no chat writes its test results on its row" },
   { words: "Its branch", why: "the Helper hides branch names on purpose" },
 ];
@@ -97,6 +114,51 @@ export function readPicks(raw: unknown): FeedPicks {
 }
 
 const STATE_WORDS: Record<string, string> = { work: "working", need: "waits on you", done: "finished", park: "parked" };
+
+/** 📊 INFOLINE: what a card knows beyond the chat's row: the clock, its open questions and the Helper's watch read. */
+export interface FeedMore { now?: number; askedAt?: (string | number)[]; spent?: { total: number; out: number; calls: number } | null; helpers?: number; jobs?: number; coordName?: (id: string) => string }
+
+/** "45s", "30m", "3h", "4d": a span of time as short as it reads. */
+export function shortSpan(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  return h < 48 ? `${h}h` : `${Math.floor(h / 24)}d`;
+}
+
+/** The newer facts J can tick on, each as a few plain words (the checklist's 📊 INFOLINE rows). Nothing to say: no row. */
+export function moreOf(chat: Pick<LaneChat, "state" | "begun" | "steps" | "budget" | "lastSeen" | "whole" | "messages" | "title" | "area" | "kind" | "lane">, picks: FeedPicks, more: FeedMore = {}): { key: FeedKey; words: string }[] {
+  const out: { key: FeedKey; words: string }[] = [];
+  const now = more.now ?? Date.now();
+  if (picks.ran && typeof chat.begun === "number" && chat.begun > 0) out.push({ key: "ran", words: `ran ${shortSpan(now - chat.begun)}` });
+  if (picks.left && typeof chat.steps === "number" && typeof chat.budget === "number" && chat.budget > 0) { const n = chat.budget - chat.steps; out.push({ key: "left", words: n >= 0 ? `${n} steps left` : `${-n} steps over` }); }
+  if (picks.waited && more.askedAt?.length) { const at = Math.min(...more.askedAt.map((a) => (typeof a === "number" ? a : Date.parse(a))).filter(Number.isFinite)); if (Number.isFinite(at)) out.push({ key: "waited", words: `asked ${shortSpan(now - at)} ago` }); }
+  if (picks.wrote && more.spent) out.push({ key: "wrote", words: `wrote ${tokens(more.spent.out)}` });
+  if (picks.requests && more.spent) out.push({ key: "requests", words: `${more.spent.calls} requests` });
+  if (picks.helpers && more.helpers) out.push({ key: "helpers", words: `${more.helpers} ${more.helpers === 1 ? "helper" : "helpers"}` });
+  if (picks.jobs && more.jobs) out.push({ key: "jobs", words: `${more.jobs} left running` });
+  if (picks.edits) { const n = new Set(logOf(chat).filter((l) => l.kind === "edit").map((l) => l.text)).size; if (n) out.push({ key: "edits", words: `${n} ${n === 1 ? "file" : "files"} written` }); }
+  if (picks.messages) { const raw = Array.isArray(chat.whole?.messages) ? (chat.whole!.messages as unknown[]).length : chat.messages?.length ?? 0; if (raw) out.push({ key: "messages", words: `${raw} ${raw === 1 ? "message" : "messages"}` }); }
+  if (picks.quiet && chat.state === "work") { const at = Date.parse(chat.lastSeen); if (Number.isFinite(at) && now - at > QUIET_MS) out.push({ key: "quiet", words: `quiet ${shortSpan(now - at)}` }); }
+  if (picks.job && chat.title?.trim()) out.push({ key: "job", words: cut(plainWords(chat.title), 44) });
+  if (picks.area && chat.area?.trim()) out.push({ key: "area", words: chat.area.trim() });
+  if (picks.kind) out.push({ key: "kind", words: chat.kind === "coordinator" ? "coordinator" : "chat" });
+  if (picks.folder && chat.lane?.trim() && chat.kind !== "coordinator") out.push({ key: "folder", words: `work-${chat.lane.trim()}` });
+  return out;
+}
+
+/**
+ * 📊 INFOLINE (J, 26 Nov: "without these lines that always mention merging and all that is the space of it"): words
+ * about the chat's own housekeeping (pushed, waits to merge, tests pass, handover) say nothing J acts on. A step of real work ("Ran the type check") is not housekeeping.
+ */
+export const isHousekeeping = (text: string): boolean => /\b(push(ed)?|merg(e|ed|ing)|pull request|PR body|tests? (pass|passes|green)|handover|whats-new)\b/i.test(text);
+
+/** The running line without the housekeeping steps. Empty when nothing else was written. */
+export function calmLine(chat: Pick<LaneChat, "messages" | "history" | "whole" | "last" | "report">): string {
+  return runningLine(chat).split(LINE_JOIN).filter((p) => p && !isHousekeeping(p)).join(LINE_JOIN);
+}
 
 /** The extra feeds (off the card today) J ticked on, as short words for one small row. */
 export function extrasOf(chat: Pick<LaneChat, "state" | "turns" | "runBy" | "files" | "products" | "toMerge">, picks: FeedPicks, coordName: (id: string) => string = () => ""): { key: FeedKey; words: string }[] {

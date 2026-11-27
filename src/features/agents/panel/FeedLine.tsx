@@ -12,7 +12,10 @@ import { Activity, CircleCheck, Hand, ListChecks, Pause, X } from "lucide-react"
 import { create } from "zustand";
 import type { LaneChat } from "../lanes";
 import { scrub } from "../privacy";
-import { DEFAULT_PICKS, FEEDS, LEFT_OUT, LINE_JOIN, extrasOf, readPicks, runningLine, type FeedKey, type FeedPicks } from "./feedWords";
+import { useWatch } from "../watch/store";
+import { jobsOf } from "../watch/watch";
+import { DEFAULT_PICKS, FEEDS, LEFT_OUT, LINE_JOIN, extrasOf, moreOf, readPicks, runningLine, type FeedKey, type FeedPicks } from "./feedWords";
+import { readMarkSet, type MarkSet } from "./InfoLine";
 
 export const FEEDS_KEY = "polio.feeds";
 export const FEEDS_SEEN_KEY = "polio.feeds.seen";
@@ -25,10 +28,10 @@ const load = (): { picks: FeedPicks; seen: boolean } => {
   try { return { picks: readPicks(JSON.parse(localStorage.getItem(FEEDS_KEY) ?? "null")), seen: localStorage.getItem(FEEDS_SEEN_KEY) === "1" }; } catch { return { picks: { ...DEFAULT_PICKS }, seen: false }; }
 };
 
-interface FeedState { picks: FeedPicks; seen: boolean; loaded: boolean; set: (k: FeedKey, on: boolean) => void; saw: () => void; load: () => void }
+interface FeedState { picks: FeedPicks; seen: boolean; loaded: boolean; /** 📊 INFOLINE: which set of model marks is drawn (J's picture round; "p4" until he picks). */ marks: MarkSet; set: (k: FeedKey, on: boolean) => void; saw: () => void; load: () => void }
 export const useFeeds = create<FeedState>((setState, get) => ({
-  picks: { ...DEFAULT_PICKS }, seen: false, loaded: false,
-  load: () => { if (!get().loaded && typeof window !== "undefined") setState({ ...load(), loaded: true }); },
+  picks: { ...DEFAULT_PICKS }, seen: false, loaded: false, marks: "p4",
+  load: () => { if (!get().loaded && typeof window !== "undefined") setState({ ...load(), marks: readMarkSet(), loaded: true }); },
   set: (k, on) => {
     const picks = { ...get().picks, [k]: on };
     setState({ picks });
@@ -57,39 +60,45 @@ const STATE_ICON: Record<string, { Icon: typeof Activity; tint: string; words: s
  * line, newest words at the right end, older words slipping off the left under a fade (the whole line on hover). A
  * chat that has written nothing yet still gets the line: its state and how long since it last moved.
  */
-export function FeedLine({ chat, priv = false, age = "" }: { chat: LaneChat; priv?: boolean; age?: string }) {
-  const words = React.useMemo(() => runningLine(chat), [chat]);
-  const st = STATE_ICON[chat.state] ?? STATE_ICON.park!;
+export function FeedLine({ chat, priv = false, age = "", say, act = false, tail }: { chat: LaneChat; priv?: boolean; age?: string; /** 📊 INFOLINE: other words than the running line (given, even empty, they replace it). */ say?: string; /** They are something J must act on. */ act?: boolean; /** The info line, at the pill's right end. */ tail?: React.ReactNode }) {
+  const own = React.useMemo(() => runningLine(chat), [chat]);
+  const words = say ?? own;
+  const st = act ? STATE_ICON.need! : STATE_ICON[chat.state] ?? STATE_ICON.park!;
   const said = words ? scrub(priv, words) : "";
   const parts = said ? said.split(LINE_JOIN) : [];
   const idle = [st.words, age ? `last moved ${age}` : ""].filter(Boolean).join(" · ");
   return (
-    <div data-feed-line={chat.id} data-feed-empty={said ? undefined : "1"} title={said || idle} onClick={(e) => e.stopPropagation()}
+    <div data-feed-line={chat.id} data-feed-act={act ? "1" : undefined} data-feed-empty={said ? undefined : "1"} title={said || idle} onClick={(e) => e.stopPropagation()}
       className="flex min-w-0 shrink-0 items-center overflow-hidden whitespace-nowrap"
       style={{ height: TRACK_H, boxSizing: "border-box", gap: 6, padding: "0 9px 0 5px", borderRadius: 999, background: "rgba(4,6,12,.74)", border: "1px solid rgba(255,255,255,.34)", textShadow: "none", font: `700 11px/1 ${SANS}` }}>
       <span data-feed-state={chat.state} role="img" aria-label={st.words} className="inline-flex shrink-0 items-center justify-center rounded-full" style={{ width: 14, height: 14, color: st.tint }}>
         <st.Icon style={{ width: 13, height: 13 }} strokeWidth={2.4} />
       </span>
-      {parts.length ? (
+      {/* 📊 INFOLINE: words J must act on read from their start (a question cut at its end, never at its beginning). */}
+      {act && said ? <span data-feed-line-words="" data-feed-newest="" className="min-w-0 flex-1 truncate" style={{ color: "#ffc9c9" }}>{said}</span> : parts.length ? (
         <span className="flex min-w-0 flex-1 justify-end overflow-hidden" style={{ WebkitMaskImage: "linear-gradient(to right, transparent 0, #000 22px)", maskImage: "linear-gradient(to right, transparent 0, #000 22px)" }}>
           <span data-feed-line-words="" className="shrink-0" style={{ color: DIM }}>
             {parts.map((p, i) => (
               <React.Fragment key={i}>
                 {i ? <span style={{ color: "rgba(169,182,200,.55)" }}>{LINE_JOIN}</span> : null}
-                <span data-feed-newest={i === parts.length - 1 ? "" : undefined} style={i === parts.length - 1 ? { color: INK } : undefined}>{p}</span>
+                <span data-feed-newest={i === parts.length - 1 ? "" : undefined} style={i === parts.length - 1 ? { color: act ? "#ffc9c9" : INK } : undefined}>{p}</span>
               </React.Fragment>
             ))}
           </span>
         </span>
       ) : <span data-feed-idle="" className="min-w-0 flex-1 truncate" style={{ color: DIM }}>{idle}</span>}
+      {tail}
     </div>
   );
 }
 
 /** The feeds J ticked on that the card did not show before, as one small row. */
-export function FeedExtras({ chat, coordName }: { chat: LaneChat; coordName?: (id: string) => string }) {
+export function FeedExtras({ chat, coordName, now, askedAt }: { chat: LaneChat; coordName?: (id: string) => string; now?: number; askedAt?: (string | number)[] }) {
   const picks = useFeedPicks();
-  const list = extrasOf(chat, picks, coordName);
+  const mine = useWatch((s) => s.read?.chats[chat.id] ?? null);
+  const read = useWatch((s) => s.read);
+  /* 📊 INFOLINE: the newer facts J ticked, after the older ones. */
+  const list = [...extrasOf(chat, picks, coordName), ...moreOf(chat, picks, { now, askedAt, spent: mine?.spent ?? null, helpers: (mine?.helpers ?? []).filter((h) => !h.finished).length, jobs: jobsOf(read, chat).length })];
   if (!list.length) return null;
   return (
     <div data-feed-extras={list.length} className="flex flex-wrap items-center gap-x-1.5" style={{ fontSize: 10.5, lineHeight: "15px", color: DIM }}>
@@ -126,7 +135,7 @@ export function FeedKey({ tone = INK }: { tone?: string }) {
       </button>
       {open && at && typeof document !== "undefined" ? createPortal(
         <div data-feed-list="" role="dialog" aria-label="What every chat card shows" onClick={(e) => e.stopPropagation()}
-          className="fixed z-[90] flex flex-col" style={{ left: at.x, top: at.y, width: 268, maxHeight: "min(440px, 70vh)", overflowY: "auto", background: "rgba(8,10,18,.97)", border: "1px solid rgba(255,255,255,.28)", borderRadius: 8, padding: "8px 10px", boxShadow: "0 6px 20px rgba(0,0,0,.6)", color: INK, fontSize: 12 }}>
+          className="fixed z-[90] flex flex-col" style={{ left: at.x, top: at.y, width: 284, maxHeight: "min(560px, 80vh)", overflowY: "auto", background: "rgba(8,10,18,.97)", border: "1px solid rgba(255,255,255,.28)", borderRadius: 8, padding: "8px 10px", boxShadow: "0 6px 20px rgba(0,0,0,.6)", color: INK, fontSize: 12 }}>
           <div className="flex items-center" style={{ marginBottom: 4 }}>
             <b className="flex-1" style={{ fontSize: 12.5 }}>Every chat card shows</b>
             <button type="button" data-feed-close="" aria-label="Close" onClick={() => setOpen(false)} style={{ color: SOFT }}><X style={{ width: 14, height: 14 }} /></button>

@@ -50,9 +50,9 @@ export function usageOf(chat: LaneChat): { on: boolean; words: string } {
 
 export type PcBarLook = "a" | "b" | "c";
 export const PCBAR_KEY = "polio.manager.pcbar";
-/** The look in use: "a" unless this browser was told another (the picture round's three options). */
+/** The look in use: "b", J's pick of the round polish2-pcbar-1 (26 Nov: memory, the context ring, then the chat's last step), unless this browser was told another. */
 export function readPcBarLook(): PcBarLook {
-  try { const v = localStorage.getItem(PCBAR_KEY); return v === "b" || v === "c" ? v : "a"; } catch { return "a"; }
+  try { const v = localStorage.getItem(PCBAR_KEY); return v === "a" || v === "c" ? v : "b"; } catch { return "b"; }
 }
 
 /** RAM over the turn, per chat: what this page has read since it opened (never kept). */
