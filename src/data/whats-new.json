@@ -1069,6 +1069,20 @@
         { "words": "A move's chip is your pick, blue 2: the moved part in a thin blue ring with four small arrowheads round it", "where": "[data-move-chip]", "in": "the coordinator's line, your waiting edits", "path": ["[data-line-edits]"], "explain": "Each waiting move or swap now wears this chip beside its number, so you can tell moves from the rest at a glance. Remove and change chips are as they were until you pick theirs." }
       ],
       "removed": []
+    },
+    {
+      "merge": 189,
+      "commit": "lane",
+      "at": "2026-11-26T18:40:00-08:00",
+      "added": [
+        { "words": "A picture round with several sets (blue, red, green) takes one choice per set and stays open until each has one", "where": "[data-round-set]", "in": "Agents, a picture round", "explain": "Each row is its own choice. Press Choose in a row and only that row is answered; its button turns green and the line above says how many are left. The round closes when every row has one." },
+        { "words": "Above a round's or a picture question's options: the chat it belongs to, as its own pane (icon, code word, colour), holding the question whole", "where": "[data-manager-owner]", "in": "Agents, a picture round", "explain": "The coloured pane over the pictures is the chat that asked: its icon, its code word and its state colour, then the question in full." },
+        { "words": "The chat's icon on every question in All questions and on each round under To look at", "where": "[data-manager-all-owner]", "in": "Agents, All questions" },
+        { "words": "A plain white Open button on each round under To look at", "where": "[data-manager-round-open]", "in": "Agents, a chat's cube", "explain": "Press Open on a round's row to see its pictures in place of the board. The title still opens it too." }
+      ],
+      "removed": [
+        { "words": "One Choose closing every set of a round at once" }
+      ]
     }
   ]
 }

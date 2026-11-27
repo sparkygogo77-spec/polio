@@ -27,7 +27,7 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { HELPER_ORIGIN } from "./context";
 import { ASK_URL } from "./Decisions";
-import { pictureKind, pictureUrl, type Crop } from "./lanes";
+import { isMultiSet, pictureKind, pictureUrl, setOf, type Crop, type RoundSet } from "./lanes";
 import type { Slide } from "./manager";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
@@ -39,10 +39,16 @@ export const STRIP_H = 44;
 const PAGE_ASPECT = 1523 / 1167;
 const WHOLE: Crop = { x: 0, y: 0, w: 1, h: 1 };
 
-type Option = { key: string; label: string; picture: string; crop: Crop; pick: boolean; desc: string };
+/** 🧩 SETPICK: `set` is the option's set in a several-set round ("" otherwise); `chosen`: J chose it for that set. */
+type Option = { key: string; label: string; picture: string; crop: Crop; pick: boolean; desc: string; set: string; chosen: boolean };
+/** The sets of a slide that need a choice each: a several-set round's; none for a question or a plain round. */
+export const setsOf = (s: Slide): RoundSet[] => (s.kind === "round" && isMultiSet(s.r) ? s.r.sets : []);
 export const optionsOf = (s: Slide): Option[] => s.kind === "question"
-  ? s.d.options.map((o) => ({ key: o.key, label: o.label, picture: o.picture ?? "", crop: WHOLE, pick: o.pick, desc: o.desc }))
-  : s.r.options.map((o) => ({ key: o.key, label: o.label, picture: o.picture ?? "", crop: o.crop ?? s.r.crop ?? WHOLE, pick: s.r.pick === o.key, desc: "" }));
+  ? s.d.options.map((o) => ({ key: o.key, label: o.label, picture: o.picture ?? "", crop: WHOLE, pick: o.pick, desc: o.desc, set: "", chosen: false }))
+  : s.r.options.map((o) => {
+    const set = isMultiSet(s.r) ? setOf(s.r, o.key) : undefined;
+    return { key: o.key, label: o.label, picture: o.picture ?? "", crop: o.crop ?? s.r.crop ?? WHOLE, pick: set ? set.pick === o.key : s.r.pick === o.key, desc: "", set: set?.key ?? "", chosen: !!set && set.chosen === o.key };
+  });
 
 /** Item 8: the one picture a round is shown by (the big boxes' thumbnail): Claude's pick, else the first with a picture. */
 export function pickPicture(s: Slide, base: string): string {
@@ -188,9 +194,38 @@ export function RoundGrid({ slide, base, onChoose }: { slide: Slide; base: strin
   const nat = useNatural(urls);
   const first = options.find((o) => pictureKind(o.picture) === "image");
   const aspect = shapeOf(first ? nat[pictureUrl(base, first.picture)] : undefined, first?.crop ?? WHOLE);
-  const UNDER = 58, GAP = 12;
-  const fit = gridFit(options.length, aspect, size.w, size.h, UNDER, GAP);
+  const UNDER = 58, GAP = 12, SET_HEAD = 30;
+  /* 🧩 SETPICK: a several-set round is one row a set, each under its own line (what it asks, and what J chose). */
+  const sets = setsOf(slide);
+  const widest = Math.max(1, ...sets.map((x) => x.options.length));
+  const setFit = (() => {
+    if (!sets.length) return null;
+    const cellW = (size.w - GAP * (widest - 1)) / widest, picH = (size.h - 26 - GAP * sets.length) / sets.length - UNDER - SET_HEAD;
+    /* Never smaller than a picture J can still read; the view scrolls when three rows do not fit. */
+    const pw = Math.floor(Math.max(Math.min(cellW, picH * aspect), Math.min(cellW, 150 * aspect)));
+    return { cols: widest, pw: Math.max(0, pw), ph: Math.max(0, Math.floor(pw / aspect)) };
+  })();
+  const fit = setFit ?? gridFit(options.length, aspect, size.w, size.h, UNDER, GAP);
   const drawing = drawingOf(slide);
+  const cell = (o: Option) => {
+    const i = options.indexOf(o), kind = pictureKind(o.picture), src = kind ? pictureUrl(base, o.picture) : "";
+    return (
+      <div key={o.key} data-manager-slide-option={o.key} className="flex min-w-0 flex-col gap-1">
+        <button type="button" data-round-open={o.key} title="Full screen: swap with ← →" onClick={() => setFull(i)} style={{ padding: 0, border: 0, background: "none", cursor: "zoom-in", display: "block" }}>
+          <Pic src={src} kind={kind} crop={o.crop} w={fit.pw} h={fit.ph} title={`${o.label}, as drawn`} attrs={{ "data-manager-slide-picture": o.key }} style={{ borderRadius: 4, ...(o.chosen ? { boxShadow: "0 0 0 2px #3dffae" } : null) }} />
+        </button>
+        <div className="flex min-w-0 items-center gap-2" style={{ height: UNDER - 8 }}>
+          <span className="min-w-0 flex-1 truncate" title={o.desc || o.label} style={{ fontSize: 13, color: INK, textShadow: "0 1px 3px #000" }}>
+            <b>{o.key.toUpperCase()}</b> {o.label}{o.pick ? <span data-round-pick="" className="ml-1 rounded-full px-1.5 font-bold" style={{ fontSize: 10, color: "#04140b", background: "#3dffae", textShadow: "none" }}>pick</span> : null}
+          </span>
+          <button type="button" data-manager-slide-choose={o.key} data-round-chosen={o.chosen ? "" : undefined} aria-pressed={o.set ? o.chosen : undefined} className="shrink-0 rounded-md font-black"
+            style={{ padding: "4px 14px", fontSize: 13, color: o.chosen ? "#04140b" : "#04121c", background: o.chosen ? "#3dffae" : "#fff", textShadow: "none" }}
+            onClick={() => void onChoose(slide, o.key).then(setSaid)}>{o.chosen ? "✓ Chosen" : "Choose"}</button>
+        </div>
+      </div>
+    );
+  };
+  const done = sets.filter((x) => x.chosen).length;
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       {drawing ? (
@@ -199,33 +234,36 @@ export function RoundGrid({ slide, base, onChoose }: { slide: Slide; base: strin
             style={{ height: 24, padding: "0 10px", borderRadius: 7, fontSize: 11.5, fontWeight: 700, color: INK, background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.26)" }}>{drawingOpen ? "Hide your drawing" : "Your drawing"}</button>
         </div>
       ) : null}
-      <div ref={box} className="relative min-h-0 flex-1">
+      <div ref={box} className="relative min-h-0 flex-1" style={sets.length ? { overflowY: "auto" } : undefined}>
         {drawingOpen && drawing ? (
           <div data-round-drawing-view="" className="absolute inset-0 z-10 grid place-items-center" style={{ background: "rgba(0,0,0,.82)" }} onClick={() => setDrawingOpen(false)}>
             {(() => { const u = pictureUrl(base, drawing.picture), a = shapeOf(nat[u], drawing.crop), w = Math.min(size.w, size.h * a); return <Pic src={u} kind="image" crop={drawing.crop} w={Math.floor(w)} h={Math.floor(w / a)} title="Your drawing" />; })()}
           </div>
         ) : null}
-        <div data-manager-slide-options={fit.cols} className="grid content-center justify-center" style={{ gap: GAP, gridTemplateColumns: `repeat(${fit.cols}, ${fit.pw}px)`, height: "100%" }}>
-          {fit.pw > 0 ? options.map((o, i) => {
-            const kind = pictureKind(o.picture), src = kind ? pictureUrl(base, o.picture) : "";
-            return (
-              <div key={o.key} data-manager-slide-option={o.key} className="flex min-w-0 flex-col gap-1">
-                <button type="button" data-round-open={o.key} title="Full screen: swap with ← →" onClick={() => setFull(i)} style={{ padding: 0, border: 0, background: "none", cursor: "zoom-in", display: "block" }}>
-                  <Pic src={src} kind={kind} crop={o.crop} w={fit.pw} h={fit.ph} title={`${o.label}, as drawn`} attrs={{ "data-manager-slide-picture": o.key }} style={{ borderRadius: 4 }} />
-                </button>
-                <div className="flex min-w-0 items-center gap-2" style={{ height: UNDER - 8 }}>
-                  <span className="min-w-0 flex-1 truncate" title={o.desc || o.label} style={{ fontSize: 13, color: INK, textShadow: "0 1px 3px #000" }}>
-                    <b>{o.key.toUpperCase()}</b> {o.label}{o.pick ? <span data-round-pick="" className="ml-1 rounded-full px-1.5 font-bold" style={{ fontSize: 10, color: "#04140b", background: "#3dffae", textShadow: "none" }}>pick</span> : null}
-                  </span>
-                  <button type="button" data-manager-slide-choose={o.key} className="shrink-0 rounded-md font-black" style={{ padding: "4px 14px", fontSize: 13, color: "#04121c", background: "#fff", textShadow: "none" }}
-                    onClick={() => void onChoose(slide, o.key).then(setSaid)}>Choose</button>
+        {sets.length ? (
+          <div data-round-sets={sets.length} data-round-sets-done={done} className="flex flex-col" style={{ gap: GAP }}>
+            <p data-round-sets-progress="" className="m-0" style={{ fontSize: 12.5, color: SOFT, textShadow: "0 1px 3px #000" }}><b style={{ color: INK }}>{done} of {sets.length} chosen</b> · one choice in each row; this closes when every row has one</p>
+            {fit.pw > 0 ? sets.map((x) => (
+              <section key={x.key} data-round-set={x.key} data-round-set-chosen={x.chosen} className="flex flex-col gap-1.5">
+                <div className="flex items-center gap-2" style={{ height: SET_HEAD - 6, fontSize: 13.5, color: INK, textShadow: "0 1px 3px #000" }}>
+                  <b data-round-set-label="" className="min-w-0 truncate">{x.label}</b>
+                  {x.chosen
+                    ? <span data-round-set-done="" className="shrink-0 rounded-full px-2 font-bold" style={{ fontSize: 11, color: "#04140b", background: "#3dffae", textShadow: "none" }}>✓ {x.options.includes(x.chosen) ? x.chosen.toUpperCase() : "answered"}</span>
+                    : <span className="shrink-0 rounded-full px-2 font-bold" style={{ fontSize: 11, color: "#fff", background: "#ff4d4d", textShadow: "none" }}>choose one</span>}
                 </div>
-              </div>
-            );
-          }) : null}
-        </div>
+                <div data-manager-slide-options={x.options.length} className="grid" style={{ gap: GAP, gridTemplateColumns: `repeat(${x.options.length}, ${fit.pw}px)` }}>
+                  {options.filter((o) => o.set === x.key).map(cell)}
+                </div>
+              </section>
+            )) : null}
+          </div>
+        ) : (
+          <div data-manager-slide-options={fit.cols} className="grid content-center justify-center" style={{ gap: GAP, gridTemplateColumns: `repeat(${fit.cols}, ${fit.pw}px)`, height: "100%" }}>
+            {fit.pw > 0 ? options.map(cell) : null}
+          </div>
+        )}
       </div>
-      {said ? <p data-manager-slide-said="" role="status" className="m-0" style={{ fontSize: 12, color: "#ffc9c9" }}>{said}</p> : null}
+      {said ? <p data-manager-slide-said="" role="status" className="m-0" style={{ fontSize: 12, color: /^(Not|Off)/.test(said) ? "#ffc9c9" : "#b8f5c8" }}>{said}</p> : null}
       {full !== null ? <RoundSwap slide={slide} base={base} start={full} onChoose={onChoose} onClose={() => setFull(null)} /> : null}
     </div>
   );
@@ -338,7 +376,7 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onClose }: { slide
               style={{ ...btn, width: 32, padding: 0, fontWeight: 900, ...(i === shown ? { color: "#04121c", background: "#fff", borderColor: "#fff" } : null) }}>{x.key.toUpperCase()}</button>
           ))}
         </div>
-        <span data-swap-label="" className="min-w-0 truncate" style={{ flex: tweaking ? "0 1 auto" : 1 }}><b>{o?.key.toUpperCase()}</b> {o?.label}{held ? <span style={{ color: SOFT }}> · held</span> : null}</span>
+        <span data-swap-label="" className="min-w-0 truncate" style={{ flex: tweaking ? "0 1 auto" : 1 }}>{o?.set ? <span data-swap-set={o.set} style={{ color: SOFT }}>{setsOf(slide).find((x) => x.key === o.set)?.label} · </span> : null}<b>{o?.key.toUpperCase()}</b> {o?.label}{o?.chosen ? <span data-swap-chosen="" style={{ color: "#3dffae" }}> · ✓ chosen</span> : null}{held ? <span style={{ color: SOFT }}> · held</span> : null}</span>
         {tweaking ? (
           <form className="flex min-w-0 flex-1 gap-1" onSubmit={(e) => { e.preventDefault(); void tweak(); }}>
             <input data-swap-tweak-words="" autoFocus aria-label={`Tweak ${o?.key.toUpperCase()}`} placeholder={`Tweak ${o?.key.toUpperCase()}: what to change…`} value={words} onChange={(e) => setWords(e.target.value)}

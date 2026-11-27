@@ -259,13 +259,14 @@ export function cubeOf(feed: LanesFeed, chat: LaneChat): { checks: Check[]; roun
 export const hasPictures = (d: Decision) => d.options.some((o) => !!o.picture);
 
 /** One slide: a picture question, or a picture round. Stepped up and down, one a slide. */
-export type Slide = { kind: "question"; id: string; title: string; who: string; d: Decision } | { kind: "round"; id: string; title: string; who: string; r: PictureRound };
+/** 🧩 SETPICK: `chat` is the chat the question or round belongs to (its pane's emoji, code word and colour sit above the options). */
+export type Slide = { kind: "question"; id: string; title: string; who: string; chat?: LaneChat; d: Decision } | { kind: "round"; id: string; title: string; who: string; chat?: LaneChat; r: PictureRound };
 export function slidesOf(feed: LanesFeed | null, cols: Column[]): Slide[] {
   if (!feed) return [];
   const out: Slide[] = [];
   const chats = cols.flatMap((c) => [...(c.coord ? [c.coord] : []), ...c.panes, ...c.foot]);
-  for (const c of cols) for (const d of c.questions) if (hasPictures(d)) out.push({ kind: "question", id: d.id, title: d.question, who: chatsAbout(feed, d.about)[0]?.name ?? d.about, d });
-  for (const r of feed.rounds ?? []) if (!r.chosen) out.push({ kind: "round", id: r.id, title: r.title, who: chats.find((x) => isAbout(x, r.lane))?.name ?? r.lane, r });
+  for (const c of cols) for (const d of c.questions) if (hasPictures(d)) { const chat = chatsAbout(feed, d.about)[0]; out.push({ kind: "question", id: d.id, title: d.question, who: chat?.name ?? d.about, ...(chat ? { chat } : {}), d }); }
+  for (const r of feed.rounds ?? []) if (!r.chosen) { const chat = chats.find((x) => isAbout(x, r.lane)); out.push({ kind: "round", id: r.id, title: r.title, who: chat?.name ?? r.lane, ...(chat ? { chat } : {}), r }); }
   /* 🪡 MEND: newest first, the round strip's own order, so Previous / Next in an opened round step the way the strip reads. */
   const timeOf = (x: Slide) => { const t = Date.parse(x.kind === "round" ? x.r.at ?? "" : x.d.asked || x.d.askedAt); return Number.isFinite(t) ? t : 0; };
   return out.map((x, i) => ({ x, i, t: timeOf(x) })).sort((a, b) => b.t - a.t || b.i - a.i).map(({ x }) => x);

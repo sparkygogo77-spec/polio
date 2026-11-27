@@ -63,8 +63,8 @@ import type { Who } from "./running/running";
 import { WatchLine } from "./watch/WatchLine";
 import { isStartLine, summaryOf, terminalOf } from "./watch/watch";
 import {
-  HELPER_COLOUR, STATE_COLOUR, STATE_WORD, ageOf, carriedWords, chatLink, chatsAbout, helperWords, pictureKind, pictureUrl, productNow, productsBefore, veilFeed, whenOf,
-  type ChatState, type Decision, type LaneChat, type LaneCoordinator, type LanesFeed, type MergeLine,
+  HELPER_COLOUR, STATE_COLOUR, STATE_WORD, ageOf, carriedWords, chatLink, chatsAbout, helperWords, isMultiSet, pictureKind, pictureUrl, productNow, productsBefore, setOf, veilFeed, whenOf, withSetPicks,
+  type ChatState, type Decision, type LaneChat, type LaneCoordinator, type LanesFeed, type MergeLine, type PictureRound,
   isArchived,
 } from "./lanes";
 import {
@@ -93,6 +93,8 @@ const EDGE = "0 1px 2px rgba(0,0,0,.95), 0 0 3px rgba(0,0,0,.7)";
 const RED = STATE_COLOUR.need;
 const GONE_KEY = "polio.manager.gone", MODEL_KEY = "polio.manager.models", OPEN_KEY = "polio.manager.open";
 /** BAM: the questions J has opened here (what "new since you last looked" is measured from), and what J typed in the terminal. */
+/** 🧩 SETPICK: the choices J pressed in several-set rounds, a round id to { set: option }, until the feed says the same. */
+const SET_PICKS_KEY = "polio.manager.setPicks";
 const SEEN_KEY = "polio.manager.seen", SAID_KEY = "polio.manager.said", DELETED_KEY = "polio.manager.deleted";
 /** BAM mark 40: Words on or off (the console's switch), and the order J gave the head's blocks (mark 10/41). */
 const WORDS_KEY = "polio.manager.words", BLOCKS_KEY = "polio.manager.headBlocks";
@@ -567,8 +569,27 @@ function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pi
   return <Block boxRef={me} kind={block} seed={chat.id} at={at} {...tell} {...point} style={frame}>{body}</Block>;
 }
 
+/**
+ * 🧩 SETPICK (J, 26 Nov 2026: "a better way of seeing which questions i have open are associated with the ones of a chat
+ * with the icon in the corner maybe or a coordinator pane housing the question above the showcase of options"): whose
+ * question this is, as that chat's own pane: its icon, code word and state colour, then the question whole (`children`).
+ */
+function AskedBy({ chat, who, children }: { chat?: LaneChat; who: string; children: React.ReactNode }) {
+  const kind = chat ? PANE_BLOCK[chat.state] : null;
+  const head = (
+    <div data-manager-owner-head="" className="flex min-w-0 items-center gap-2" style={{ fontSize: 12.5, lineHeight: 1.2 }}>
+      {chat ? <span aria-hidden className="shrink-0 rounded-full" style={{ width: 8, height: 8, background: STATE_COLOUR[chat.state], boxShadow: `0 0 6px ${STATE_COLOUR[chat.state]}` }} /> : null}
+      <b data-manager-owner-name="" className="min-w-0 truncate" style={{ color: "#fff" }}>{chat ? <NameLabel x={chat} size={13} /> : who || "the coordinator"}</b>
+      <span className="shrink-0" style={{ color: SOFT }}>{chat ? `${STATE_WORD[chat.state]} · ` : ""}asks</span>
+    </div>
+  );
+  const pad = { padding: "8px 8px 9px" };
+  if (chat && kind) return <Block kind={kind} seed={`owner:${chat.id}`} data-manager-owner={chat.id} data-manager-owner-state={chat.state} className="flex shrink-0 flex-col gap-1 rounded-lg" style={pad}>{head}{children}</Block>;
+  return <div data-manager-owner={chat?.id ?? ""} data-manager-owner-state={chat?.state ?? ""} className="flex shrink-0 flex-col gap-1 rounded-lg" style={{ ...pad, background: "rgba(0,0,0,.45)", border: "1px solid rgba(255,255,255,.16)", textShadow: EDGE }}>{head}{children}</div>;
+}
+
 /** A question whole, over its coordinator's column (rules §5): everything needed to answer, every Choose showing. */
-function QuestionPage({ d, at, of, label, who, now, width, back = "◂ Back to the chats", onBack, onStep, onAnswered, onSlides, onDelete }: { d: Decision; at: number; of: number; label: string; who: string; now: number; width: number; back?: string; onBack: () => void; onStep: (by: number) => void; onAnswered: (d: Decision) => void; onSlides?: () => void; onDelete?: (id: string) => void }) {
+function QuestionPage({ d, at, of, label, who, chat, now, width, back = "◂ Back to the chats", onBack, onStep, onAnswered, onSlides, onDelete }: { d: Decision; at: number; of: number; label: string; who: string; /** 🧩 SETPICK: shown away from its chat's pane, the question sits in that chat's pane here. */ chat?: LaneChat; now: number; width: number; back?: string; onBack: () => void; onStep: (by: number) => void; onAnswered: (d: Decision) => void; onSlides?: () => void; onDelete?: (id: string) => void }) {
   const [busy, setBusy] = React.useState(false);
   const [said, setSaid] = React.useState("");
   const [text, setText] = React.useState("");
@@ -605,7 +626,9 @@ function QuestionPage({ d, at, of, label, who, now, width, back = "◂ Back to t
           <button type="button" data-manager-next="" disabled={at >= of - 1} style={{ ...small, opacity: at >= of - 1 ? 0.4 : 1 }} onClick={() => onStep(1)}>Next ▶</button>
         </span>
       </div>
-      <h3 data-manager-question-words="" className="m-0 font-bold" style={{ fontSize: 16, lineHeight: 1.25, color: "#fff", textShadow: EDGE }}>{d.question}</h3>
+      {chat
+        ? <AskedBy chat={chat} who={who}><h3 data-manager-question-words="" className="m-0 font-bold" style={{ fontSize: 16, lineHeight: 1.25, color: "#fff", textShadow: EDGE }}>{d.question}</h3></AskedBy>
+        : <h3 data-manager-question-words="" className="m-0 font-bold" style={{ fontSize: 16, lineHeight: 1.25, color: "#fff", textShadow: EDGE }}>{d.question}</h3>}
       <p className="m-0" style={{ fontSize: 11, color: DIM }}>{d.carried || carriedWords(d, who) || `asked by ${who || d.about || "the coordinator"}`}{d.asked ? ` · ${whenOf(d.asked)} (${ageOf(d.asked, now)} ago)` : ""}</p>
       <dl data-manager-question-whole="" className="m-0 grid gap-x-2 gap-y-0.5" style={{ gridTemplateColumns: "3.2em 1fr", fontSize: 12, lineHeight: 1.3, color: SOFT }}>
         {d.what ? <><dt className="font-bold text-white">What</dt><dd className="m-0">{d.what}</dd></> : null}
@@ -645,7 +668,7 @@ function CubePage({ feed, chat, base, away, picked = null, onPick, onBack, onSli
   const small: React.CSSProperties = { height: 26, padding: "0 10px", borderRadius: 8, fontSize: 11.5, fontWeight: 700, color: INK, background: "rgba(255,255,255,.14)", border: "1px solid rgba(255,255,255,.3)" };
   return (
     <article data-manager-cube-page={chat.id} className="flex flex-col gap-2" style={{ color: INK }}>
-      <div className="flex items-center gap-2"><button type="button" data-manager-back="" style={small} onClick={onBack}>◂ Back to the chats</button><span style={{ fontSize: 11.5, color: SOFT }}>To look at · {chat.name}</span></div>
+      <div className="flex items-center gap-2"><button type="button" data-manager-back="" style={small} onClick={onBack}>◂ Back to the chats</button><span data-manager-cube-owner="" style={{ fontSize: 11.5, color: SOFT }}>To look at · <NameLabel x={chat} size={11} /></span></div>
       {checks.map((c, i) => (
         /* 🖼️ SCREEN (J, 25 Nov): docked, a check with a picture shows it in the board's space; a press on another check picks that one. */
         <Block key={c.id} kind="lantern" seed={c.id} at={i} data-manager-check={c.id} data-manager-check-picture={c.picture && away ? (picked === c.id ? "shown" : "1") : undefined}
@@ -661,7 +684,10 @@ function CubePage({ feed, chat, base, away, picked = null, onPick, onBack, onSli
           docked, a round is one line here and opens in place of the board, the same view as everywhere else. */}
       {away ? rounds.map((r) => (
         <div key={r.id} data-manager-round={r.id} data-manager-round-away="" className="flex items-center gap-2 rounded-lg" style={{ padding: "7px 10px", background: "rgba(0,0,0,.35)", border: "1px solid rgba(255,255,255,.16)" }}>
-          <button type="button" data-manager-open-slides={r.id} className="min-w-0 flex-1 truncate text-left font-bold" style={{ fontSize: 12.5, color: "#fff" }} title="Open in place of the board" onClick={() => onSlide(r.id)}>{r.title} · {r.options.length} pictures ▸</button>
+          <Emoji e={labelParts(chat).emoji || (chat.emoji ?? "").trim() || "💬"} size={11} />
+          <button type="button" data-manager-open-slides={r.id} className="min-w-0 flex-1 truncate text-left font-bold" style={{ fontSize: 12.5, color: "#fff" }} title={r.title} onClick={() => onSlide(r.id)}>{r.title} · {r.options.length} pictures{isMultiSet(r) ? ` · ${r.sets.filter((x) => x.chosen).length} of ${r.sets.length} chosen` : ""}</button>
+          {/* 🧩 SETPICK (J, 26 Nov: he could not find how to open the second one): the open press, plain to see. */}
+          <button type="button" data-manager-round-open={r.id} className="shrink-0 rounded-md font-black" style={{ padding: "3px 12px", fontSize: 12, color: "#04121c", background: "#fff", textShadow: "none" }} title="Open in place of the board" onClick={() => onSlide(r.id)}>Open ▸</button>
           <DeleteButton id={r.id} what="picture round" onDelete={onDelete} />
         </div>
       )) : null}
@@ -670,12 +696,18 @@ function CubePage({ feed, chat, base, away, picked = null, onPick, onBack, onSli
         <Block key={r.id} kind="azure" seed={r.id} at={i} data-manager-round={r.id} className="grid gap-3 rounded-lg" style={{ padding: "11px 13px 11px", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)" }}>
           <div data-manager-round-words="" className="flex min-w-0 flex-col gap-1.5">
             <span className="flex items-start gap-2"><span className="min-w-0 flex-1" style={{ fontSize: 13, fontWeight: 700 }}>{r.title}</span><DeleteButton id={r.id} what="picture round" onDelete={onDelete} /></span>
-            {r.options.map((o) => (
-              <span key={o.key} className="flex items-center gap-2" style={{ fontSize: 12 }}>
-                <b>{o.key.toUpperCase()}</b><span className="min-w-0 flex-1">{o.label}{r.pick === o.key ? <span className="ml-1 rounded-full px-1.5 font-bold" style={{ fontSize: 10, color: "#04140b", background: STATE_COLOUR.done, textShadow: "none" }}>pick</span> : null}</span>
-                <button type="button" data-manager-round-choose={o.key} className="shrink-0 rounded-md font-black" style={{ padding: "2px 10px", fontSize: 11.5, color: "#04121c", background: "#fff", textShadow: "none" }}
-                  onClick={() => void onChoose(r.id, o.key).then((x) => setSaid((m) => ({ ...m, [r.id]: x || "Chosen: saved for the coordinator." })))}>Choose</button>
-              </span>
+            {/* 🧩 SETPICK: a several-set round lists each set under its own line; each takes its own choice. */}
+            {r.sets.map((set) => (
+              <React.Fragment key={set.key}>
+                {isMultiSet(r) ? <span data-manager-round-set={set.key} data-manager-round-set-chosen={set.chosen} className="mt-1 flex items-center gap-2" style={{ fontSize: 12, fontWeight: 700, color: "#9fe3ff" }}><span className="min-w-0 flex-1">{set.label}</span><span className="shrink-0" style={{ color: set.chosen ? STATE_COLOUR.done : RED }}>{set.chosen ? `✓ ${set.options.includes(set.chosen) ? set.chosen.toUpperCase() : "answered"}` : "choose one"}</span></span> : null}
+                {r.options.filter((o) => set.options.includes(o.key)).map((o) => { const on = isMultiSet(r) && set.chosen === o.key; return (
+                  <span key={o.key} className="flex items-center gap-2" style={{ fontSize: 12 }}>
+                    <b>{o.key.toUpperCase()}</b><span className="min-w-0 flex-1">{o.label}{(isMultiSet(r) ? set.pick : r.pick) === o.key ? <span className="ml-1 rounded-full px-1.5 font-bold" style={{ fontSize: 10, color: "#04140b", background: STATE_COLOUR.done, textShadow: "none" }}>pick</span> : null}</span>
+                    <button type="button" data-manager-round-choose={o.key} data-round-chosen={on ? "" : undefined} className="shrink-0 rounded-md font-black" style={{ padding: "2px 10px", fontSize: 11.5, color: "#04121c", background: on ? STATE_COLOUR.done : "#fff", textShadow: "none" }}
+                      onClick={() => void onChoose(r.id, o.key).then((x) => setSaid((m) => ({ ...m, [r.id]: x || "Chosen: saved for the coordinator." })))}>{on ? "✓ Chosen" : "Choose"}</button>
+                  </span>
+                ); })}
+              </React.Fragment>
             ))}
             <button type="button" data-manager-open-slides={r.id} className="self-start rounded-md font-bold underline" style={{ fontSize: 11.5, color: "#9fe3ff" }} onClick={() => onSlide(r.id)}>Across the whole screen</button>
             {said[r.id] ? <span role="status" style={{ fontSize: 11, color: SOFT }}>{said[r.id]}</span> : null}
@@ -738,8 +770,11 @@ function Slides({ slides, at, base, onStep, onBack, onChoose, onDelete, back = "
         <button type="button" data-manager-slide-step="up" disabled={at <= 0} style={{ ...small, opacity: at <= 0 ? 0.4 : 1 }} onClick={() => onStep(-1)}>▲ Previous</button>
         <button type="button" data-manager-slide-step="down" disabled={at >= slides.length - 1} style={{ ...small, opacity: at >= slides.length - 1 ? 0.4 : 1 }} onClick={() => onStep(1)}>▼ Next</button>
       </div>
-      <h3 data-manager-slide={s.id} className="m-0 shrink-0 font-bold" style={{ fontSize: 17, lineHeight: 1.3, color: "#fff", overflowWrap: "anywhere" }}>{s.title}</h3>
-      {s.kind === "question" && [s.d.what, s.d.why, s.d.how].some(Boolean) ? <p data-manager-slide-words="" className="m-0 shrink-0" style={{ fontSize: 12.5, lineHeight: 1.35, color: SOFT }}>{[s.d.what, s.d.why, s.d.how].filter(Boolean).join(" · ")}</p> : null}
+      {/* 🧩 SETPICK: whose question it is, as that chat's pane, holding the question whole above its options. */}
+      <AskedBy chat={s.chat} who={s.who}>
+        <h3 data-manager-slide={s.id} className="m-0 shrink-0 font-bold" style={{ fontSize: 17, lineHeight: 1.3, color: "#fff", overflowWrap: "anywhere" }}>{s.title}</h3>
+        {s.kind === "question" && [s.d.what, s.d.why, s.d.how].some(Boolean) ? <p data-manager-slide-words="" className="m-0 shrink-0" style={{ fontSize: 12.5, lineHeight: 1.35, color: SOFT }}>{[s.d.what, s.d.why, s.d.how].filter(Boolean).join(" · ")}</p> : null}
+      </AskedBy>
       {/* 🔀 SWAP item 6: the options as a plain grid on the nebula, as large as fits; a picture opens full screen. */}
       <RoundGrid slide={s} base={base} onChoose={onChoose} />
     </div>
@@ -760,7 +795,7 @@ function AllQuestions({ feed, groups, label, now, onBack, onOpen, onDelete }: { 
         <button type="button" data-manager-all-row={d.id} onClick={() => onOpen(d, list)} className="flex min-w-0 flex-1 flex-col gap-0.5 rounded-lg text-left" style={{ padding: "7px 10px", background: "rgba(0,0,0,.35)", border: "1px solid rgba(255,255,255,.16)", color: INK }}>
           <span className="flex flex-wrap items-baseline gap-x-2" style={{ fontSize: 10.5, color: SOFT }}>
             {isNew ? <b data-manager-new="" style={{ color: "#04140b", background: STATE_COLOUR.done, borderRadius: 999, padding: "0 6px", textShadow: "none" }}>new</b> : null}
-            <span>{x ? labelOf(x) : d.askedBy || "the coordinator"}</span>
+            <span data-manager-all-owner={x?.id ?? ""}>{x ? <NameLabel x={x} size={10} /> : d.askedBy || "the coordinator"}</span>
             {d.asked ? <span>{ageOf(d.asked, now)} ago</span> : null}
             {d.carried ? <span>{d.carried}</span> : null}
           </span>
@@ -1058,7 +1093,12 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   React.useEffect(() => setBarLook(readPcBarLook()), []);
   const markSeen = React.useCallback((id: string) => setSeenIds((x) => { if (x.has(id)) return x; const n = new Set(x); n.add(id); keep(SEEN_KEY, [...n].slice(-400)); return n; }), []);
 
-  const feed = React.useMemo(() => withoutDeleted(read ? veilFeed(read, priv, badgeOf) : null, deleted), [read, priv, deleted]);
+  const [setPicks, setSetPicks] = React.useState<Record<string, Record<string, string>>>(() => kept(SET_PICKS_KEY, {}));
+  const feed = React.useMemo(() => {
+    const f = withoutDeleted(read ? veilFeed(read, priv, badgeOf) : null, deleted);
+    /* 🧩 SETPICK: a several-set round shows each choice J pressed at once, and closes only when every set has one. */
+    return f && f.rounds?.some((r) => setPicks[r.id]) ? { ...f, rounds: f.rounds.map((r) => withSetPicks(r, setPicks[r.id])) } : f;
+  }, [read, priv, deleted, setPicks]);
   const onRing = feed ? feed.coordinators.filter((c) => !c.retired).reduce((n, c) => n + c.chats.filter((x) => !isArchived(x)).length, 0) : 0;
   React.useEffect(() => {
     if (!read) return;
@@ -1210,7 +1250,31 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     setModels((m) => { const n = { ...m, [chat.id]: { model, effort } }; keep(MODEL_KEY, n); return n; });
     return "";
   };
+  /**
+   * 🧩 SETPICK: one choice in a several-set round. It is saved on its own (as the answer to the set's own question, or
+   * a choose press naming the option), and the round stays until every set has one. Returns what to say and how many
+   * sets still wait; null for a plain round, which goes the old way.
+   */
+  const chooseInSet = async (round: PictureRound, key: string): Promise<{ says: string; ok: boolean; left: number } | null> => {
+    if (!isMultiSet(round)) return null;
+    const set = setOf(round, key);
+    if (!set) return { says: "Not saved: that picture is in none of this round's sets.", ok: false, left: round.sets.length };
+    const r = set.question ? await post(ANSWER_URL, { id: set.question, answer: key }) : await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "choose", target: round.id, option: key }, true);
+    if (!r.ok) return { says: r.says, ok: false, left: round.sets.filter((x) => !x.chosen).length };
+    setSetPicks((m) => { const n = { ...m, [round.id]: { ...m[round.id], [set.key]: key } }; keep(SET_PICKS_KEY, n); return n; });
+    setTimeout(() => void readLanes(), 300);
+    const left = round.sets.filter((x) => x.key !== set.key && !x.chosen).length;
+    return { says: left ? `Saved ${key.toUpperCase()} for "${set.label}". ${left} more to choose.` : "", ok: true, left };
+  };
   const choose = async (s: Slide, key: string): Promise<string> => {
+    if (s.kind === "round") {
+      const one = await chooseInSet(s.r, key);
+      if (one) {
+        /* The last set chosen: the round leaves the list, so the same place is the next round (or the columns). */
+        if (one.ok && !one.left && slideAt !== null && slideAt >= slides.length - 1) setSlideAt(null);
+        return one.says;
+      }
+    }
     const r = s.kind === "question" ? await post(ANSWER_URL, { id: s.id, answer: key }) : await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "choose", target: s.id, option: key }, true);
     if (!r.ok) return r.says;
     setTimeout(() => void readLanes(), 300);
@@ -1446,14 +1510,14 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                 ) : null}
                 <div data-manager-column-body="" hidden={isDocked && products} aria-hidden={isDocked && termOpen ? true : undefined} className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto" style={{ padding: RING.pad, paddingBottom: isDocked ? TERM_LINE_H + RING.pad : RING.pad }}>
                   {q && feed ? (
-                    <QuestionPage key={q.id} d={q} at={Math.max(0, qList.indexOf(q))} of={Math.max(1, qList.length)} label={page?.kind === "question" ? page.label : ""} who={chatsAbout(feed, q.about)[0] ? labelOf(chatsAbout(feed, q.about)[0]!) : ""} now={now} width={colW - 2 * (RING.outer + RING.inner + RING.pad)}
+                    <QuestionPage key={q.id} d={q} at={Math.max(0, qList.indexOf(q))} of={Math.max(1, qList.length)} label={page?.kind === "question" ? page.label : ""} who={chatsAbout(feed, q.about)[0] ? labelOf(chatsAbout(feed, q.about)[0]!) : ""} chat={chatsAbout(feed, q.about)[0]} now={now} width={colW - 2 * (RING.outer + RING.inner + RING.pad)}
                       onBack={() => setOpened(null)} onStep={(by) => { const n = qList[qList.indexOf(q) + by]; if (n && page?.kind === "question") openQuestionHere(n.id, qList, page.label); }}
                       onAnswered={() => { setOpened(null); setTimeout(() => void readLanes(), 300); }} onDelete={deleteItem} />
                   ) : page?.kind === "all" && feed && groups ? (
                     <AllQuestions feed={feed} groups={groups} label={coordLabel(col)} now={now} onBack={() => setOpened(null)} onOpen={(d, list) => openQuestionHere(d.id, list, list === groups.fresh ? "new" : list === groups.older ? "older" : (chatsAbout(feed, d.about)[0]?.code || col.label))} onDelete={deleteItem} />
                   ) : cubeChat && feed ? (
                     <CubePage feed={feed} chat={cubeChat} base={base} away={isDocked} picked={shownCheck?.id ?? null} onPick={setCheckPick} onBack={() => setOpened(null)} onSlide={(id) => { const at = slides.findIndex((s) => s.id === id); if (at >= 0) { if (isDocked) setOpened(null); setSlideAt(at); } }} onCheck={check}
-                      onChoose={async (rid, key) => { const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "choose", target: rid, option: key }, true); if (r.ok) setTimeout(() => void readLanes(), 300); return r.ok ? "" : r.says; }} onDelete={deleteItem} />
+                      onChoose={async (rid, key) => { const round = feed.rounds?.find((x) => x.id === rid), one = round ? await chooseInSet(round, key) : null; if (one) return one.says || "All chosen: saved for the coordinator."; const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "choose", target: rid, option: key }, true); if (r.ok) setTimeout(() => void readLanes(), 300); return r.ok ? "" : r.says; }} onDelete={deleteItem} />
                   ) : (
                     <>
                       {peek && feed ? <Pane key={`peek:${peek.id}`} peek chat={peek} asks={[]} cube={0} cost={costOf(pc, peek)} heaviest={heaviest} now={now} priv={priv} at={0} open shown pinned={pin === peek.id} asked={models[peek.id] ?? null}
