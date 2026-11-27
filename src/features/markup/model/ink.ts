@@ -23,12 +23,15 @@ function fatLine(points: THREE.Vector3[], color: string, width: number, behind: 
 }
 
 /** One stroke's objects: `points` already lifted off the surface, in model space. */
-export function inkObject(points: THREE.Vector3[], o: { color: string; arrow: boolean; closed: boolean; head: number }): THREE.Group {
+export function inkObject(points: THREE.Vector3[], o: { color: string; arrow: boolean; closed: boolean; head: number; onTop?: boolean }): THREE.Group {
   const g = new THREE.Group();
   g.name = "__mark3d-stroke";
   const pts = o.closed && points.length > 2 ? [...points, points[0]!] : points.length === 1 ? [points[0]!, points[0]!.clone().addScalar(1e-5)] : points;
   g.add(fatLine(pts, o.color, 1.5, true));
-  g.add(fatLine(pts, o.color, 3.5, false));
+  /* 💡 LIGHTLOOP: an "as drawn" mark lies on a flat pane at the model's depth; drawn over the model, never cut by it, so it reads as drawn. */
+  const front = fatLine(pts, o.color, 3.5, false);
+  if (o.onTop) { (front.material as LineMaterial).depthTest = false; front.renderOrder = 3; }
+  g.add(front);
   if (o.arrow && pts.length > 1) {
     const tip = pts[pts.length - 1]!;
     const from = [...pts].reverse().find((p) => p.distanceTo(tip) > o.head) ?? pts[0]!;

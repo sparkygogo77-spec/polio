@@ -13,6 +13,8 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { gradientSky, SKY, TrueLight } from "./float/light";
+import { chargeOf, ChargePlayer } from "./float/charge";
 
 export type ViewName = "front" | "back" | "right" | "left" | "top" | "bottom";
 export type Look = "material" | "solid";
@@ -63,6 +65,16 @@ export class ModelStage {
    * model shows the board's nebula through it. Its wheel and its pan are the board's (`float/FloatModels.tsx`).
    */
   readonly floating: boolean;
+  /** 💡 LIGHTLOOP: a floating model's light as Blender renders it (Standard, compositor Bloom), `float/light.ts`. */
+  readonly light: TrueLight | null = null;
+  /** The file's own glTF animations, playing on a loop by themselves. */
+  private mixer: THREE.AnimationMixer | null = null;
+  private clips: THREE.AnimationClip[] = [];
+  private lastPlay = 0;
+  /** A baked light timeline in the file (the Dark Lantern's G3 charge), playing on a loop by itself (`float/charge.ts`). */
+  charge: ChargePlayer | null = null;
+  /** The viewer's suns, kept to describe them to Blender (`rig`). */
+  private suns: { light: THREE.DirectionalLight; name: string }[] = [];
 
   constructor(host: HTMLElement, opts: { floating?: boolean } = {}) {
     this.host = host;
@@ -70,7 +82,8 @@ export class ModelStage {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: this.floating, premultipliedAlpha: true });
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    /* Floating: Blender's Standard view transform (no tone curve), as the Lantern renders are made. */
+    this.renderer.toneMapping = this.floating ? THREE.NoToneMapping : THREE.NeutralToneMapping;
     this.renderer.domElement.style.display = "block";
     this.renderer.domElement.style.width = "100%";
     this.renderer.domElement.style.height = "100%";
@@ -80,15 +93,23 @@ export class ModelStage {
     /* Blender's viewport: a dark grey ground, studio light from the camera's side, soft fill. */
     if (this.floating) this.renderer.setClearColor(0x000000, 0);
     else this.scene.background = new THREE.Color(0x303030);
-    const pm = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.35;
-    pm.dispose();
-    /* Kept low: a light grey part (Workbench's 0.8) under more than about 1.2 of light saturates to white. */
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x303030, 0.45));
+    if (this.floating) {
+      /* One sky, light above and dark below, fills the model and shows in its reflections; Blender gets the same as its World. */
+      this.scene.environment = gradientSky(this.renderer);
+      this.scene.environmentIntensity = 1;
+      this.light = new TrueLight(this.renderer);
+    } else {
+      const pm = new THREE.PMREMGenerator(this.renderer);
+      this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+      this.scene.environmentIntensity = 0.35;
+      pm.dispose();
+      /* Kept low: a light grey part (Workbench's 0.8) under more than about 1.2 of light saturates to white. */
+      this.scene.add(new THREE.HemisphereLight(0xffffff, 0x303030, 0.45));
+    }
     const rim = new THREE.DirectionalLight(0xffffff, 0.3);
     rim.position.set(-4, 2, -3);
     this.scene.add(rim);
+    this.suns.push({ light: rim, name: "rim" });
 
     this.grid = this.makeGrid(1);
     if (!this.floating) this.scene.add(this.grid);
@@ -101,6 +122,7 @@ export class ModelStage {
     key.position.set(-1, 1.2, 0.6);
     key.target.position.set(0, 0, -1);
     this.camera.add(key, key.target);
+    this.suns.push({ light: key, name: "key" });
     this.scene.add(this.camera);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
@@ -128,10 +150,16 @@ export class ModelStage {
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
       if (this.turntable) this.spin(this.turntableSpeed * dt);
+      /* What plays keeps the clock's time even when frames come slowly (the 0.1 s cap is for the turntable's steps). */
+      const clock = performance.now();
+      const real = Math.min(1, (clock - (this.lastPlay || clock)) / 1000);
+      this.lastPlay = clock;
+      if (this.mixer) { this.mixer.update(real); this.dirty = true; }
+      if (this.charge) { this.charge.tick(real); this.dirty = true; }
       /* Drawn only when something moved: a pass of two thousand meshes would otherwise hold the page every frame. */
       if (this.controls.update() || this.dirty) {
         this.dirty = false;
-        this.renderer.render(this.scene, this.camera);
+        this.draw();
       }
       this.raf = requestAnimationFrame(tick);
     };
@@ -181,6 +209,7 @@ export class ModelStage {
     try {
       const gltf = await new GLTFLoader(manager).loadAsync(url);
       this.setModel(gltf.scene, name ?? url.split("/").pop() ?? "model");
+      if (this.floating) this.play(gltf);
     } finally {
       for (const u of urls) URL.revokeObjectURL(u);
     }
@@ -216,6 +245,58 @@ export class ModelStage {
     this.setLook(this.look);
     this.reset();
     this.dirty = true;
+  }
+
+  /** Draws one frame: through the true light when floating. */
+  draw() {
+    if (this.light) this.light.render(this.scene, this.camera);
+    else this.renderer.render(this.scene, this.camera);
+  }
+
+  /**
+   * 💡 LIGHTLOOP: what the file carries plays by itself, on a loop, with no button (J has approved none): every glTF
+   * animation (LoopRepeat, so a clip whose last key is its first never jumps), and a baked light timeline when the
+   * file has one (`extras.polioCharge`, the Dark Lantern's G3 charge; `float/charge.ts`).
+   */
+  private play(gltf: { animations: THREE.AnimationClip[]; scene: THREE.Object3D; parser?: { json?: unknown } }) {
+    this.mixer?.stopAllAction();
+    this.mixer = null;
+    this.clips = gltf.animations ?? [];
+    if (this.clips.length) {
+      this.mixer = new THREE.AnimationMixer(gltf.scene);
+      for (const c of this.clips) this.mixer.clipAction(c).setLoop(THREE.LoopRepeat, Infinity).play();
+    }
+    const timeline = chargeOf(gltf.parser?.json);
+    this.charge = timeline ? new ChargePlayer(timeline, gltf.scene) : null;
+    this.dirty = true;
+  }
+
+  /** What is playing, for the checks: the file's clips (name, seconds, where it is) and the charge's place. */
+  playing(): { clips: { name: string; duration: number; time: number }[]; charge: ReturnType<ChargePlayer["state"]> | null } {
+    return {
+      clips: this.clips.map((c) => ({ name: c.name, duration: c.duration, time: this.mixer?.existingAction(c)?.time ?? 0 })),
+      charge: this.charge?.state() ?? null,
+    };
+  }
+
+  /**
+   * The light as Blender should rebuild it (for the comparison render): the sky (World), each sun's direction (in
+   * Blender's axes, the way the light travels) and strength, the view transform and the Bloom.
+   */
+  rig() {
+    this.camera.updateMatrixWorld();
+    const toB = (v: THREE.Vector3) => [v.x, -v.z, v.y].map((x) => Number(x.toFixed(5)));
+    return {
+      view: this.floating ? "Standard" : "Neutral",
+      sky: { top: [...SKY.top], bottom: [...SKY.bottom] },
+      suns: this.suns.map(({ light, name }) => {
+        light.updateMatrixWorld();
+        light.target.updateMatrixWorld();
+        const from = new THREE.Vector3().setFromMatrixPosition(light.matrixWorld), to = new THREE.Vector3().setFromMatrixPosition(light.target.matrixWorld);
+        return { name, strength: light.intensity, color: [light.color.r, light.color.g, light.color.b], travel: toB(to.sub(from).normalize()) };
+      }),
+      bloom: this.light ? { ...this.light.bloom } : null,
+    };
   }
 
   meshes(): THREE.Mesh[] {
@@ -426,7 +507,7 @@ export class ModelStage {
 
   /** The view as a PNG data URL, with an overlay canvas (the markup) drawn over it. */
   snapshot(overlay?: HTMLCanvasElement | null): string {
-    this.renderer.render(this.scene, this.camera);
+    this.draw();
     const src = this.renderer.domElement;
     const out = document.createElement("canvas");
     out.width = src.width;
@@ -440,6 +521,8 @@ export class ModelStage {
   dispose() {
     this.disposed = true;
     cancelAnimationFrame(this.raf);
+    this.mixer?.stopAllAction();
+    this.light?.dispose();
     this.ro.disconnect();
     this.renderer.domElement.removeEventListener("wheel", this.onWheel, { capture: true });
     this.renderer.domElement.removeEventListener("dblclick", this.onDouble);

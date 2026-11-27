@@ -10,8 +10,10 @@
  */
 import * as React from "react";
 import { GripHorizontal, X } from "lucide-react";
+import { AdhereChips } from "@/features/markup/model/AdhereChips";
 import type { ModelStage } from "../viewer";
 import type { Mark3d } from "@/features/markup/model/session";
+import type { Adhere } from "@/features/markup/model/correction";
 import { addFloating, loadFloating, moveFloating, registerSink, removeFloating, selectFloating, settleFloating, sourceOf, useFloatModels, type FloatModel, type FloatSource } from "./store";
 
 type Live = { stage: ModelStage; mark: Mark3d };
@@ -38,7 +40,7 @@ function installHook(page: () => Box | null) {
     alphaAt: (id: string, fx: number, fy: number) => {
       const c = live.get(id)?.stage.renderer.domElement;
       if (!c) return null;
-      live.get(id)!.stage.renderer.render(live.get(id)!.stage.scene, live.get(id)!.stage.camera);
+      live.get(id)!.stage.draw();
       const o = document.createElement("canvas");
       o.width = c.width; o.height = c.height;
       const g = o.getContext("2d")!;
@@ -46,6 +48,21 @@ function installHook(page: () => Box | null) {
       return g.getImageData(Math.min(c.width - 1, Math.floor(fx * c.width)), Math.min(c.height - 1, Math.floor(fy * c.height)), 1, 1).data[3];
     },
     remove: (id: string) => removeFloating(id),
+    /* 💡 LIGHTLOOP: how marks sit, and the checks (tests/light-loop.mjs). */
+    strokes: (id: string) => live.get(id)?.mark.strokeIds() ?? [],
+    setAdhere: (id: string, mode: Adhere) => live.get(id)?.mark.setAdhere(mode),
+    inkCheck: (id: string) => live.get(id)?.mark.inkCheck() ?? null,
+    drawnCheck: (id: string, stroke: number) => live.get(id)?.mark.drawnCheck(stroke) ?? null,
+    paneCheck: (id: string, stroke: number) => live.get(id)?.mark.paneCheck(stroke) ?? null,
+    away: (id: string) => live.get(id)?.mark.awayMarks() ?? [],
+    backTo: (id: string, stroke: number) => live.get(id)?.mark.backTo(stroke),
+    /* The light and what plays: the rig Blender rebuilds, the clips and the charge, a still of one moment. */
+    rig: (id: string) => live.get(id)?.stage.rig() ?? null,
+    playing: (id: string) => live.get(id)?.stage.playing() ?? null,
+    seek: (id: string, seconds: number) => { const st = live.get(id)?.stage; if (st?.charge) { st.charge.seek(seconds); st.dirty = true; } return st?.charge?.state() ?? null; },
+    hold: (id: string, on: boolean) => { const st = live.get(id)?.stage; if (st?.charge) st.charge.held = on; },
+    /** The canvas as it is now (a PNG data URL), drawn fresh. */
+    still: (id: string) => { const st = live.get(id)?.stage; if (!st) return null; st.draw(); return st.renderer.domElement.toDataURL("image/png"); },
   };
 }
 
@@ -54,6 +71,8 @@ function FloatModelView({ m, zoom, selected }: { m: FloatModel; zoom: number; se
   const host = React.useRef<HTMLDivElement>(null);
   const [said, setSaid] = React.useState("");
   const [hover, setHover] = React.useState(false);
+  /* 💡 LIGHTLOOP: the marks' way of sitting, and the way back to the view an "as drawn" mark was drawn from. */
+  const [marks, setMarks] = React.useState<{ count: number; adhere: Adhere; away: ReturnType<Mark3d["awayMarks"]> }>({ count: 0, adhere: "drawn", away: [] });
 
   /* three.js, the viewer and MARK3D's session load with the first floating model only. */
   React.useEffect(() => {
@@ -73,7 +92,16 @@ function FloatModelView({ m, zoom, selected }: { m: FloatModel; zoom: number; se
       }
       if (gone) return;
       mark.setModel({ name: m.name, bytes: m.bytes || undefined });
-      stage.onChange = () => mark.look();
+      let queued = 0;
+      const read = () => {
+        queued = 0;
+        const r = wrap.current?.getBoundingClientRect();
+        const away = mark.awayMarks().map((a) => ({ ...a, x: a.x - (r?.left ?? 0), y: a.y - (r?.top ?? 0) }));
+        setMarks({ count: mark.corrections.length, adhere: mark.adhereOf(), away });
+      };
+      const later = () => { if (!queued) queued = requestAnimationFrame(read); };
+      stage.onChange = () => { mark.look(); later(); };
+      mark.subscribe(later);
       live.set(m.id, { stage, mark });
       if (wrap.current) {
         unsink = registerSink({ id: m.id, el: wrap.current, take: (pts, tool) => {
@@ -147,6 +175,19 @@ function FloatModelView({ m, zoom, selected }: { m: FloatModel; zoom: number; se
       onPointerLeave={() => setHover(false)}
     >
       <div ref={host} data-float-canvas="" className="h-full w-full" />
+      {marks.away.map((a) => (
+        <button
+          key={a.stroke}
+          type="button"
+          data-float-back={a.stroke}
+          aria-label="Back to the view this mark was drawn from"
+          title="Back to the view it was drawn from"
+          className="absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full"
+          style={{ left: a.x, top: a.y, background: a.color, boxShadow: `0 0 0 2px rgba(10,6,20,.7), 0 0 8px ${a.color}` }}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => { e.stopPropagation(); live.get(m.id)?.mark.backTo(a.stroke); }}
+        />
+      ))}
       {said ? <p className="absolute inset-x-2 bottom-2 text-center text-[11px] text-white/70">{said}</p> : null}
       <div
         data-float-model-head=""
@@ -160,6 +201,7 @@ function FloatModelView({ m, zoom, selected }: { m: FloatModel; zoom: number; se
       >
         <GripHorizontal className="size-3.5 opacity-70" />
         <span className="truncate">{m.name}</span>
+        {marks.count ? <AdhereChips value={marks.adhere} set={(v) => live.get(m.id)?.mark.setAdhere(v)} /> : null}
         {m.takes > 1 ? <span data-float-take-code="" className="shrink-0 rounded px-1 text-[10px]" style={{ background: "rgba(160,140,255,.22)" }}>{m.take}/{m.takes}</span> : null}
         <button type="button" data-float-remove="" aria-label={`Take ${m.name} off the board`} title="Take it off the board" className="ml-auto rounded px-0.5 hover:bg-white/10" onPointerDown={(e) => e.stopPropagation()} onClick={() => removeFloating(m.id)}>
           <X className="size-3.5" />

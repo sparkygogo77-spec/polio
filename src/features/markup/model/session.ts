@@ -17,7 +17,7 @@ import { quadBuilt, Surface, type SurfaceHit } from "./surface";
 import { disposeInk, inkObject, setInkOpacity } from "./ink";
 import {
   autoSentence, directionWords, gaps, leadingZones, MAX_FACES, meter, round3, sentence, stopName, stopsOf, whereWords, zoneOf, ZONES,
-  type Amount, type Anchor, type Camera, type Correction, type FaceHit, type Meter, type Shape, type Stop, type Stroke, type Toward, type V3, type Verb,
+  ADHERE, type Adhere, type Amount, type Anchor, type Camera, type Correction, type FaceHit, type Meter, type Shape, type Stop, type Stroke, type Toward, type V3, type Verb,
 } from "./correction";
 
 export const INKS = ["#ff3b6b", "#2fd67f", "#ffd23f", "#4fb6ff", "#ff8a3d", "#c38bff", "#ffffff"];
@@ -28,6 +28,24 @@ const MAX_CORRECTIONS = 30;
 export const toBlender = (v: THREE.Vector3): V3 => [v.x, -v.z, v.y];
 export const fromBlender = (v: V3) => new THREE.Vector3(v[0], v[2], -v[1]);
 const B = new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1);
+
+type Place = { lifted: THREE.Vector3[]; normals: THREE.Vector3[] };
+type Places = { drawn: Place; hug: Place; surface: Place; surfaceMoved: boolean[]; pane: { p: THREE.Vector3; n: THREE.Vector3 }; eye: { pos: THREE.Vector3; target: THREE.Vector3 }; screen: Pt[]; landed: boolean };
+type Landed = { at: Pt; hit: SurfaceHit; edge: boolean; from: number; moved?: boolean };
+
+/** A point's distance (px) from a segment. */
+function segDist(x: number, y: number, a: Pt, b: Pt) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy;
+  const t = L ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / L)) : 0;
+  return Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy);
+}
+
+/** An "as drawn" mark's strength by the angle between the camera now and the one it was drawn from. */
+function drawnFacing(pl: Places, now: THREE.Vector3) {
+  const then = pl.eye.pos.clone().sub(pl.eye.target).normalize();
+  const deg = THREE.MathUtils.radToDeg(Math.acos(THREE.MathUtils.clamp(now.dot(then), -1, 1)));
+  return deg <= 30 ? 1 : Math.max(0.2, 1 - ((deg - 30) / 45) * 0.8);
+}
 
 export type ModelInfo = { name: string; url?: string; hash?: string; bytes?: number };
 export type Arm = { kind: "target" | "colour" | "part"; correction: number } | null;
@@ -46,6 +64,11 @@ export class Mark3d {
   /** The zones this model has surface in (at least 1% of its area), for the meter. */
   zones: string[] = ZONES;
   private ink = new Map<number, THREE.Group>();
+  /** Each stroke's ink points (model space, lifted a hair) and the surface's normal under each, for `inkCheck`. */
+  private inked = new Map<number, Place>();
+  /** 💡 LIGHTLOOP: each line or loop placed all three ways (`placeStroke`), and the way the next one sits. */
+  private places = new Map<number, Places>();
+  adhereNext: Adhere = "drawn";
   private nextId = 1;
   private nextN = 1;
   private version = 0;
@@ -95,6 +118,8 @@ export class Mark3d {
   clear() {
     for (const g of this.ink.values()) { this.stage.overlay.remove(g); disposeInk(g); }
     this.ink.clear();
+    this.inked.clear();
+    this.places.clear();
     this.corrections = [];
     this.current = null;
     this.armed = null;
@@ -105,6 +130,7 @@ export class Mark3d {
 
   /** The camera moved: the angles it counts for are looked at. */
   look() {
+    if (this.fade()) this.changed();
     const c = this.stage.cameraInfo();
     let more = false;
     for (const s of stopsOf(c.azimuth, c.polar)) if (!this.looked.has(s)) { this.looked.add(s); more = true; }
@@ -147,21 +173,146 @@ export class Mark3d {
     return a;
   }
 
-  /** Anchors along a stroke drawn on the screen (client coordinates). */
-  anchorStroke(points: Pt[]): { anchors: Anchor[]; lifted: THREE.Vector3[] } {
+  /**
+   * The hit nearest `from` (which misses) on the way to `to` (which hits): the model's outline between them, found by
+   * halving the gap ten times (a tenth of a pixel on a 100 px gap).
+   */
+  private edgeBetween(from: Pt, to: Pt, toHit: SurfaceHit): { at: Pt; hit: SurfaceHit } {
+    let lo = from, hi = to, best = toHit;
+    for (let k = 0; k < 10; k++) {
+      const mid: Pt = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2];
+      const h = this.hit(mid[0], mid[1]);
+      if (h) { hi = mid; best = h; } else lo = mid;
+    }
+    return { at: hi, hit: best };
+  }
+
+  /**
+   * 💡 LIGHTLOOP: the stroke's points brought onto the model. A point drawn past the outline is brought in to the
+   * nearest point of the outline (toward the stroke's own neighbours on the model, or its middle), so it never stands
+   * out in the air. Where two neighbours lie far apart on the model (round a corner, from the edge to the face), the
+   * screen between them is sampled again, so every stretch of ink runs over the surface. `from` is the drawn sample a
+   * point stands for (-1 for one added between). Null when no point of the stroke is over the model.
+   */
+  private landStroke(samples: Pt[], hits: (SurfaceHit | null)[], closed: boolean): Landed[] | null {
+    if (!hits.some(Boolean)) return null;
+    const n = samples.length;
+    const mid: Pt = [samples.reduce((a, p) => a + p[0], 0) / n, samples.reduce((a, p) => a + p[1], 0) / n];
+    const midHit = this.hit(mid[0], mid[1]);
+    const out: Landed[] = [];
+    for (let i = 0; i < n; i++) {
+      const s = samples[i]!, h = hits[i];
+      if (h) { out.push({ at: s, hit: h, edge: false, from: i }); continue; }
+      /* Toward the stroke's middle when that is on the model: points keep their order along the outline (no back and forth). */
+      const towards: [Pt, SurfaceHit][] = midHit ? [[mid, midHit]] : [];
+      if (!midHit) for (const dir of [-1, 1]) {
+        for (let d = 1; d < n; d++) {
+          let j = i + dir * d;
+          if (closed) j = (j + n) % n; else if (j < 0 || j >= n) break;
+          if (hits[j]) { towards.push([samples[j]!, hits[j]!]); break; }
+        }
+      }
+      let best: { at: Pt; hit: SurfaceHit } | null = null, far = Infinity;
+      for (const [q, qh] of towards) {
+        const e = this.edgeBetween(s, q, qh);
+        const dd = Math.hypot(e.at[0] - s[0], e.at[1] - s[1]);
+        if (dd < far) { far = dd; best = e; }
+      }
+      if (best) out.push({ ...best, edge: true, from: i });
+    }
+    const gap = this.radius * 0.025;
+    const fill = (a: Landed, b: Landed, depth: number): Landed[] => {
+      if (depth > 5 || a.hit.point.distanceTo(b.hit.point) <= gap) return [];
+      if (Math.hypot(a.at[0] - b.at[0], a.at[1] - b.at[1]) < 0.75) return [];
+      const m: Pt = [(a.at[0] + b.at[0]) / 2, (a.at[1] + b.at[1]) / 2];
+      const h = this.hit(m[0], m[1]);
+      const moved = a.edge || b.edge || !!a.moved || !!b.moved;
+      const c: Landed = h ? { at: m, hit: h, edge: false, from: -1, moved } : { ...this.edgeBetween(m, a.at, a.hit), edge: true, from: -1, moved };
+      return [...fill(a, c, depth + 1), c, ...fill(c, b, depth + 1)];
+    };
+    const dense: Landed[] = [];
+    out.forEach((p, i) => {
+      dense.push(p);
+      const next = out[i + 1] ?? (closed && out.length > 2 ? out[0] : undefined);
+      if (next && dense.length < MAX_ANCHORS * 3) dense.push(...fill(p, next, 0));
+    });
+    return dense;
+  }
+
+  /**
+   * 💡 LIGHTLOOP (J, 26 Nov 2026: "making sure they stay as read from the same camera angle i drew it from for most
+   * accurate interpretation"): a line or loop placed all three ways at once, so a press switches between them without
+   * drawing again. Every point of `drawn` and `hug` stays on its own ray from the drawing camera, so from there the
+   * mark is exactly what was drawn; `surface` is on the model throughout. The ink is lifted a hair toward the camera
+   * along its ray (not along the face), so lifting never moves it on the drawn view.
+   */
+  private placeStroke(samples: Pt[], closed: boolean): { places: Places; landed: Landed[] | null } {
+    const st = this.stage, cam = st.camera;
+    cam.updateMatrixWorld();
+    const eye = cam.position.clone(), view = cam.getWorldDirection(new THREE.Vector3()), facing = view.clone().negate();
+    const rays = samples.map(([x, y]) => st.rayAt(x, y));
+    const hits = samples.map(([x, y]) => this.hit(x, y));
+    const depthOf = (p: THREE.Vector3) => p.clone().sub(eye).dot(view);
+    const onRay = (r: THREE.Ray, d: number) => r.origin.clone().addScaledVector(r.direction, d / Math.max(1e-6, r.direction.dot(view)));
+    const lift = this.radius * 0.004;
+    const lifted = (p: THREE.Vector3, r: THREE.Ray) => p.clone().addScaledVector(r.direction, -lift);
+    /* The pane: facing the drawing camera, at the middle depth of what the stroke covers (else the model's middle). */
+    const depths = hits.filter(Boolean).map((h) => depthOf(h!.point)).sort((a, b) => a - b);
+    const paneDepth = depths.length ? depths[depths.length >> 1]! : depthOf(st.controls.target);
+    const drawn: Place = { lifted: rays.map((r) => onRay(r, paneDepth)), normals: rays.map(() => facing.clone()) };
+    const pane = { p: drawn.lifted[0]!.clone(), n: facing.clone() };
+    const landed = this.landStroke(samples, hits, closed);
+    let hug: Place = drawn, surface: Place = drawn;
+    if (landed) {
+      const edgeOf = new Map(landed.filter((l) => l.edge && l.from >= 0).map((l) => [l.from, l] as const));
+      const h2: Place = { lifted: [], normals: [] };
+      /* Beside the outline at the outline's depth, smoothed along each stretch drawn past it (a ribbed side's outline
+         jumps in depth from rib to rib; the mark should not). */
+      const raw = rays.map((_, i) => (edgeOf.get(i) ? depthOf(edgeOf.get(i)!.hit.point) : NaN));
+      const smooth = raw.map((d, i) => {
+        if (Number.isNaN(d)) return d;
+        const win: number[] = [];
+        for (let k = -3; k <= 3; k++) { const j = closed ? (i + k + raw.length) % raw.length : i + k; const v = raw[j]; if (v !== undefined && !Number.isNaN(v)) win.push(v); }
+        return win.sort((a, b) => a - b)[win.length >> 1]!;
+      });
+      rays.forEach((r, i) => {
+        const h = hits[i], e = edgeOf.get(i);
+        if (h) { h2.lifted.push(lifted(h.point, r)); h2.normals.push(h.normal.clone()); }
+        else if (e) { h2.lifted.push(lifted(onRay(r, smooth[i]!), r)); h2.normals.push(e.hit.normal.clone()); }
+      });
+      hug = h2;
+      surface = { lifted: landed.map((l) => lifted(l.hit.point, st.rayAt(l.at[0], l.at[1]))), normals: landed.map((l) => l.hit.normal.clone()) };
+    }
+    const r = st.renderer.domElement.getBoundingClientRect();
+    return {
+      places: { drawn, hug, surface, surfaceMoved: landed ? landed.map((l) => l.edge || !!l.moved) : [], pane, eye: { pos: eye, target: st.controls.target.clone() }, screen: samples.map(([x, y]) => [(x - r.left) / r.width, (y - r.top) / r.height] as Pt), landed: !!landed },
+      landed,
+    };
+  }
+
+  /** Anchors along a stroke drawn on the screen (client coordinates): a line or loop's on the surface (`landStroke`); an arrow's head may stand in the air. */
+  anchorStroke(points: Pt[], shape: Shape = "arrow"): { anchors: Anchor[]; lifted: THREE.Vector3[]; normals: THREE.Vector3[]; places?: Places } {
     let samples = along(points, 5);
     if (samples.length > MAX_ANCHORS) samples = thin(samples, MAX_ANCHORS).map(([x, y]) => [x, y] as Pt);
+    const lift = this.radius * 0.004;
+    if (shape !== "arrow") {
+      const { places, landed } = this.placeStroke(samples, shape === "loop");
+      const anchors: Anchor[] = landed
+        ? landed.map((l) => { const a = this.anchorOf(l.hit); if (l.edge) a.edge = true; return a; })
+        : places.drawn.lifted.map((p) => ({ p: round3(toBlender(p)), n: round3(toBlender(places.pane.n), 3), part: "", tri: -1, zone: "outside the model", on: false }));
+      return { anchors, lifted: places.drawn.lifted, normals: places.drawn.normals, places };
+    }
     const hits = samples.map(([x, y]) => this.hit(x, y));
     const firstHit = hits.find(Boolean);
     const cam = this.stage.camera;
     const view = cam.getWorldDirection(new THREE.Vector3());
-    const lift = this.radius * 0.004;
-    const anchors: Anchor[] = [], lifted: THREE.Vector3[] = [];
+    const anchors: Anchor[] = [], lifted: THREE.Vector3[] = [], normals: THREE.Vector3[] = [];
     samples.forEach(([x, y], i) => {
       const h = hits[i];
       if (h) {
         anchors.push(this.anchorOf(h));
         lifted.push(h.point.clone().addScaledVector(h.normal, lift));
+        normals.push(h.normal.clone());
         return;
       }
       /* Off the model: on the plane through the nearest hit (or the model's middle), facing the camera. */
@@ -173,8 +324,9 @@ export class Mark3d {
       const p = toBlender(at), n = toBlender(view.clone().negate());
       anchors.push({ p: round3(p), n: round3(n, 3), part: near ? partName(near.mesh) : "", tri: -1, zone: "outside the model", on: false });
       lifted.push(at);
+      normals.push(view.clone().negate());
     });
-    return { anchors, lifted };
+    return { anchors, lifted, normals };
   }
 
   /** Every face whose surface shows inside a loop, sampled on a grid of a few hundred rays, most covered first. */
@@ -205,7 +357,7 @@ export class Mark3d {
   addStroke(points: Pt[], tool: "draw" | "arrow"): Stroke | null {
     if (!this.surface || points.length < 2) return null;
     const shape: Shape = tool === "arrow" ? "arrow" : isClosed(points) ? "loop" : "line";
-    const { anchors, lifted } = this.anchorStroke(points);
+    const { anchors, lifted, normals, places } = this.anchorStroke(points, shape);
     const faces = shape === "loop" ? this.facesIn(points) : [];
     const zones = leadingZones(shape === "loop" && faces.length ? faces.flatMap((f) => Array(f.hits).fill(f.zone) as string[]) : anchors.filter((a) => a.on).map((a) => a.zone));
     const parts = leadingZones(shape === "loop" && faces.length ? faces.map((f) => f.part) : anchors.filter((a) => a.on).map((a) => a.part), 4);
@@ -213,13 +365,14 @@ export class Mark3d {
     const screen = thin(points, 160).map(([x, y]) => [Number(((x - el.left) / el.width).toFixed(4)), Number(((y - el.top) / el.height).toFixed(4))] as [number, number]);
     const armed = this.armed?.kind === "target" ? this.corrections.find((c) => c.n === this.armed!.correction) : undefined;
     const stroke: Stroke = { id: this.nextId++, shape, role: armed ? "target" : "mark", screen, anchors, faces, parts, zones, camera: this.camera() };
+    if (places) { stroke.adhere = this.adhereNext; stroke.pane = { p: round3(toBlender(places.pane.p)), n: round3(toBlender(places.pane.n), 3) }; this.places.set(stroke.id, places); }
 
     if (armed) {
       armed.strokes.push(stroke);
       armed.toward = shape === "arrow" ? this.arrowToward(stroke) ?? { kind: "stroke", stroke: stroke.id, where: whereWords(stroke) } : { kind: "stroke", stroke: stroke.id, where: whereWords(stroke) };
       this.armed = null;
       this.current = armed.n;
-      this.draw(stroke, lifted, armed.n);
+      this.place(stroke, armed.n, { lifted, normals });
     } else {
       if (this.corrections.length >= MAX_CORRECTIONS) return null;
       const c: Correction = { n: this.nextN++, strokes: [stroke], words: "" };
@@ -230,7 +383,7 @@ export class Mark3d {
       }
       this.corrections.push(c);
       this.current = c.n;
-      this.draw(stroke, lifted, c.n);
+      this.place(stroke, c.n, { lifted, normals });
     }
     this.changed();
     return stroke;
@@ -254,8 +407,123 @@ export class Mark3d {
     return INKS[(n - 1) % INKS.length]!;
   }
 
-  private draw(s: Stroke, lifted: THREE.Vector3[], n: number) {
-    const g = inkObject(lifted, { color: this.colourOf(n), arrow: s.shape === "arrow", closed: s.shape === "loop", head: this.radius * 0.06 });
+  /** Draws a stroke the way it adheres (its place for that mode, or the arrow's own points). */
+  private place(s: Stroke, n: number, own: Place) {
+    const pl = this.places.get(s.id);
+    const at = pl && s.adhere ? pl[s.adhere] : own;
+    const old = this.ink.get(s.id);
+    if (old) { this.stage.overlay.remove(old); disposeInk(old); }
+    this.draw(s, at.lifted, n, s.adhere === "drawn");
+    this.inked.set(s.id, at);
+    this.fade();
+  }
+
+  /**
+   * How the current correction's lines and loops sit, and every one drawn after (J: "a lot of control as to how they
+   * adhere"). Kept for the next stroke, so a choice holds until changed.
+   */
+  setAdhere(mode: Adhere, n: number | null = this.current) {
+    this.adhereNext = mode;
+    const c = n !== null ? this.get(n) : undefined;
+    if (c) for (const s of c.strokes) if (s.adhere) { s.adhere = mode; this.place(s, c.n, this.inked.get(s.id) ?? { lifted: [], normals: [] }); }
+    this.changed();
+  }
+
+  /** The current correction's way of sitting (its first line or loop's), else the next stroke's. */
+  adhereOf(n: number | null = this.current): Adhere {
+    const c = n !== null ? this.get(n) : undefined;
+    return c?.strokes.find((s) => s.adhere)?.adhere ?? this.adhereNext;
+  }
+
+  /**
+   * An "as drawn" mark turned away from fades (it reads right only from where it was drawn) and offers its way back
+   * (`backTo`): whole up to 30° from its camera, a fifth by 75°.
+   */
+  fade() {
+    const now = this.stage.camera.position.clone().sub(this.stage.controls.target).normalize();
+    let any = false;
+    for (const c of this.corrections) for (const s of c.strokes) {
+      const pl = this.places.get(s.id), g = this.ink.get(s.id);
+      if (!pl || !g) continue;
+      const k = s.adhere === "drawn" ? drawnFacing(pl, now) : 1;
+      const faded = k < 0.99;
+      if (faded !== !!g.userData.faded) any = true;
+      g.userData.faded = faded;
+      setInkOpacity(g, k);
+    }
+    return any;
+  }
+
+  /** The faded "as drawn" marks and where each one's way back sits on the screen (client coordinates). */
+  awayMarks(): { stroke: number; correction: number; x: number; y: number; color: string }[] {
+    const out: { stroke: number; correction: number; x: number; y: number; color: string }[] = [];
+    for (const c of this.corrections) for (const s of c.strokes) {
+      const g = this.ink.get(s.id), pl = this.places.get(s.id);
+      if (!g?.userData.faded || !pl) continue;
+      const mid = pl.drawn.lifted.reduce((a, p) => a.add(p), new THREE.Vector3()).multiplyScalar(1 / Math.max(1, pl.drawn.lifted.length));
+      const sc = this.stage.toScreen(mid);
+      out.push({ stroke: s.id, correction: c.n, x: sc.x, y: sc.y, color: this.colourOf(c.n) });
+    }
+    return out;
+  }
+
+  /** The way back: the camera exactly where a stroke was drawn from. */
+  backTo(stroke: number) {
+    const pl = this.places.get(stroke);
+    if (!pl) return;
+    this.stage.setView(pl.eye.pos, pl.eye.target);
+    this.fade();
+    this.changed();
+  }
+
+  /**
+   * 💡 LIGHTLOOP's check of the drawn view: from the camera a stroke was drawn from, how far (px) each of its points
+   * lands from where it was drawn, for every mode. `surface` points drawn past the outline land on the outline, so
+   * they are counted apart (`moved`). The camera goes back after.
+   */
+  drawnCheck(stroke: number): Record<Adhere, { points: number; worstPx: number; moved: number; movedPx: number }> | null {
+    const pl = this.places.get(stroke), st = this.stage;
+    if (!pl) return null;
+    const keep = { pos: st.camera.position.clone(), target: st.controls.target.clone() };
+    st.setView(pl.eye.pos, pl.eye.target);
+    st.camera.updateMatrixWorld();
+    const r = st.renderer.domElement.getBoundingClientRect();
+    const drawnPx = pl.screen.map(([fx, fy]) => [r.left + fx * r.width, r.top + fy * r.height] as Pt);
+    const anchors = this.corrections.flatMap((c) => c.strokes).find((s) => s.id === stroke)?.anchors ?? [];
+    const toLine = (x: number, y: number) => { let d = Infinity; for (let k = 0; k + 1 < drawnPx.length; k++) d = Math.min(d, segDist(x, y, drawnPx[k]!, drawnPx[k + 1]!)); return drawnPx.length === 1 ? Math.hypot(x - drawnPx[0]![0], y - drawnPx[0]![1]) : d; };
+    const out = {} as Record<Adhere, { points: number; worstPx: number; moved: number; movedPx: number }>;
+    for (const m of ADHERE) {
+      const pts = pl[m].lifted.map((p) => st.toScreen(p));
+      let worst = 0, moved = 0, movedPx = 0;
+      pts.forEach((p, i) => {
+        /* drawn and hug keep one point per drawn sample, in order; surface's are matched to the nearest drawn point. */
+        const d = m === "surface" || pts.length !== drawnPx.length
+          ? toLine(p.x, p.y)
+          : Math.hypot(p.x - drawnPx[i]![0], p.y - drawnPx[i]![1]);
+        if (m === "surface" && (pl.surfaceMoved[i] ?? anchors[i]?.edge)) { moved++; movedPx = Math.max(movedPx, d); } else worst = Math.max(worst, d);
+      });
+      out[m] = { points: pts.length, worstPx: Number(worst.toFixed(3)), moved, movedPx: Number(movedPx.toFixed(2)) };
+    }
+    st.setView(keep.pos, keep.target);
+    this.fade();
+    return out;
+  }
+
+  /** For the check: how far the "as drawn" ink is from its pane (model units; 0 = flat on it). */
+  paneCheck(stroke: number): number | null {
+    const pl = this.places.get(stroke);
+    if (!pl) return null;
+    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(pl.pane.n, pl.pane.p);
+    return Number(Math.max(...pl.drawn.lifted.map((p) => Math.abs(plane.distanceToPoint(p)))).toFixed(6));
+  }
+
+  /** The strokes and their ways of sitting, for the checks. */
+  strokeIds(): { id: number; correction: number; adhere?: Adhere; shape: Shape }[] {
+    return this.corrections.flatMap((c) => c.strokes.map((s) => ({ id: s.id, correction: c.n, adhere: s.adhere, shape: s.shape })));
+  }
+
+  private draw(s: Stroke, lifted: THREE.Vector3[], n: number, onTop = false) {
+    const g = inkObject(lifted, { color: this.colourOf(n), arrow: s.shape === "arrow", closed: s.shape === "loop", head: this.radius * 0.06, onTop });
     g.userData = { stroke: s.id, correction: n };
     this.ink.set(s.id, g);
     this.stage.overlay.add(g);
@@ -273,6 +541,32 @@ export class Mark3d {
     const k = a.count - 1;
     out.push(round3(toBlender(new THREE.Vector3(b.getX(k), b.getY(k), b.getZ(k)))));
     return out;
+  }
+
+  /**
+   * 💡 LIGHTLOOP's check, from the camera as it is now: how far each ink point is from the surface (along its normal,
+   * else the nearest of a few directions), in model units and as a share of the model's size, and how many land on
+   * the screen outside the model's outline (no surface under them within `tolerance` px).
+   */
+  inkCheck(tolerance = 2): { points: number; worst: number; worstShare: number; outside: number; edge: number } {
+    let points = 0, worst = 0, outside = 0, edge = 0;
+    if (!this.surface) return { points, worst, worstShare: 0, outside, edge };
+    const reach = this.radius * 0.05;
+    const ring: [number, number][] = [[0, 0], [tolerance, 0], [-tolerance, 0], [0, tolerance], [0, -tolerance]];
+    for (const c of this.corrections) for (const s of c.strokes) {
+      edge += s.anchors.filter((a) => a.edge).length;
+      const ink = this.inked.get(s.id);
+      if (!ink) continue;
+      ink.lifted.forEach((p, i) => {
+        points++;
+        const d = this.surface!.distance(p, reach);
+        worst = Math.max(worst, d);
+        const sc = this.stage.toScreen(p);
+        if (!ring.some(([dx, dy]) => this.hit(sc.x + dx, sc.y + dy))) outside++;
+      });
+    }
+    const w = Number.isFinite(worst) ? worst : reach;
+    return { points, worst: Number(w.toFixed(5)), worstShare: Number((w / this.radius).toFixed(5)), outside, edge };
   }
 
   /* -------------------------------------------------------------- the strip's chips */
@@ -301,7 +595,7 @@ export class Mark3d {
   remove(n: number) {
     const c = this.get(n);
     if (!c) return;
-    for (const s of c.strokes) { const g = this.ink.get(s.id); if (g) { this.stage.overlay.remove(g); disposeInk(g); this.ink.delete(s.id); } }
+    for (const s of c.strokes) { const g = this.ink.get(s.id); if (g) { this.stage.overlay.remove(g); disposeInk(g); this.ink.delete(s.id); } this.inked.delete(s.id); }
     this.corrections = this.corrections.filter((x) => x !== c);
     if (this.current === n) this.current = this.corrections.at(-1)?.n ?? null;
     if (this.armed?.correction === n) this.armed = null;
@@ -315,6 +609,7 @@ export class Mark3d {
       const s = c.strokes.pop()!;
       const g = this.ink.get(s.id);
       if (g) { this.stage.overlay.remove(g); disposeInk(g); this.ink.delete(s.id); }
+      this.inked.delete(s.id);
       if (c.toward?.kind === "stroke" && c.toward.stroke === s.id) c.toward = undefined;
       if (s.role === "target" && c.toward?.kind === "direction") c.toward = undefined;
       this.changed();
