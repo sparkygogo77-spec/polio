@@ -143,6 +143,30 @@ if (BASE) {
     await page.waitForTimeout(800);
     const says = posts.filter((p) => p.path === "/lanes/press" && p.kind === "say");
     check("F1: Enter sends a say for LINELAB, tagged with its code and the round, for the coordinator to relay", says.length === 1 && says[0].target === LINELAB.id && says[0].text === `LINELAB, about "Line designs" (linelab-new): make 19 thinner`, JSON.stringify(says));
+    /* ---------- F2: at most three options on screen, a ring that wraps ---------- */
+    await page.locator(`${STAGE} [data-manager-slides]`).first().hover({ position: { x: 20, y: 200 } }).catch(() => {});
+    await page.evaluate(() => document.activeElement?.blur?.());
+    const ring = () => page.evaluate((STAGE) => {
+      const r = document.querySelector(`${STAGE} [data-option-ring]`);
+      const W = innerWidth, H = innerHeight;
+      const seen = [...document.querySelectorAll(`${STAGE} [data-manager-slide-option]`)].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.right > 0 && b.left < W && b.bottom > 0 && b.top < H; });
+      return { n: r?.getAttribute("data-option-ring") ?? "", at: r?.getAttribute("data-ring-at") ?? "", seen: seen.map((e) => e.getAttribute("data-manager-slide-option")), mid: r?.querySelector('[data-ring-pos="mid"] [data-manager-slide-option]')?.getAttribute("data-manager-slide-option") ?? "", choose: r ? r.querySelectorAll("[data-manager-slide-choose]").length : 0 };
+    }, STAGE);
+    const r0 = await ring();
+    check("F2: five options show three at once, the first in the middle with the last and the second at its sides", r0.n === "5" && r0.seen.length === 3 && r0.mid === "19" && r0.seen.join() === "9,19,49", JSON.stringify(r0));
+    check("F2: Choose stays under each option shown", r0.choose === 3, String(r0.choose));
+    await page.keyboard.press("ArrowLeft"); await page.waitForTimeout(250);
+    const r1 = await ring();
+    check("F2: ← from the first wraps round to the last", r1.mid === "9" && r1.seen.join() === "8,9,19", JSON.stringify(r1));
+    await page.keyboard.press("ArrowRight"); await page.waitForTimeout(250);
+    await page.keyboard.press("5"); await page.waitForTimeout(250);
+    const r2 = await ring();
+    check("F2: 5 jumps to the fifth", r2.mid === "9" && r2.at === "4", JSON.stringify(r2));
+    await page.locator(`${STAGE} [data-option-ring]`).hover(); await page.mouse.wheel(0, 120); await page.waitForTimeout(300);
+    const r3 = await ring();
+    check("F2: past the last, the wheel comes round to the first", r3.mid === "19" && r3.at === "0" && r3.seen.length === 3, JSON.stringify(r3));
+    await shot("f2-options-ring", STAGE);
+
     await page.locator("[data-manager-slides-back]").first().click().catch(() => {});
     await page.waitForTimeout(500);
     const back = await page.evaluate((BOX) => { const b = document.querySelector(BOX); return { to: b?.getAttribute("data-void-to") ?? "", ph: b?.getAttribute("placeholder") ?? "" }; }, BOX);

@@ -179,6 +179,64 @@ function Pic({ src, kind, crop, w, h, title, attrs, style }: { src: string; kind
 }
 
 /**
+ * 🧩 SETPICK 4 part F2 (J's mark 2, 27 Nov: "I should see only max 3 of these on screen at once with a wrap around cycle
+ * of options"): more than three options sit in a row of three, the one J is on in the middle and one each side; a step
+ * past the last comes round to the first, and back. Which options show, by index, for the one at `at` of `n`.
+ */
+export const RING_MAX = 3;
+export const ringView = (at: number, n: number): number[] => (n <= RING_MAX ? Array.from({ length: n }, (_, i) => i) : [swapStep(at, -1, n), swapStep(at, 0, n), swapStep(at, 1, n)]);
+
+/** One row of options as a wrap-around ring: the wheel over it, ← → and 1 to 9 (while it is the row in use) step it. */
+function OptionRing({ list, cell, gap, active, onActive }: { list: Option[]; cell: (o: Option, side?: () => void) => React.ReactNode; gap: number; active: boolean; onActive: () => void }) {
+  const [at, setAt] = React.useState(0);
+  const n = list.length;
+  const row = React.useRef<HTMLDivElement>(null);
+  const live = React.useRef({ n, active });
+  live.current = { n, active };
+  React.useEffect(() => {
+    const el = row.current;
+    if (!el) return;
+    let last = 0;
+    const wheel = (e: WheelEvent) => {
+      if (live.current.n <= RING_MAX) return;
+      e.preventDefault(); e.stopPropagation();
+      const d = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+      if (Math.abs(d) < 4 || Date.now() - last < 160) return;
+      last = Date.now();
+      setAt((a) => swapStep(a, d > 0 ? 1 : -1, live.current.n));
+    };
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => el.removeEventListener("wheel", wheel);
+  }, []);
+  React.useEffect(() => {
+    if (!active || n <= RING_MAX) return;
+    const key = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+      if (document.querySelector("[data-swap]")) return;
+      if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); e.stopPropagation(); setAt((a) => swapStep(a, e.key === "ArrowRight" ? 1 : -1, n)); }
+      else if (/^[1-9]$/.test(e.key) && Number(e.key) <= n) { e.preventDefault(); e.stopPropagation(); setAt(Number(e.key) - 1); }
+    };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, [active, n]);
+  const shown = ringView(at, n);
+  return (
+    <div ref={row} data-option-ring={n} data-ring-at={n > RING_MAX ? at : undefined} data-ring-active={active ? "1" : "0"} onMouseEnter={onActive} className="relative flex items-start justify-center" style={{ gap }}>
+      {shown.map((i, k) => {
+        const o = list[i]!, mid = n <= RING_MAX || k === 1;
+        return (
+          <div key={`${o.key}:${k}`} data-ring-pos={n <= RING_MAX ? undefined : mid ? "mid" : "side"} style={{ opacity: mid ? 1 : 0.62, transition: "opacity .2s" }}>
+            {cell(o, mid ? undefined : () => setAt(i))}
+          </div>
+        );
+      })}
+      {n > RING_MAX ? <span data-ring-count="" className="pointer-events-none absolute right-0 top-1 rounded-full font-bold" style={{ padding: "1px 8px", fontSize: 11, color: "#04121c", background: "rgba(255,255,255,.88)", textShadow: "none" }}>{at + 1} of {n}</span> : null}
+    </div>
+  );
+}
+
+/**
  * Item 6: the round view's options, a plain grid straight on the nebula, as large as the space allows for their shape.
  * Each cell: the picture, the letter and short label (Claude's pick marked), Choose. Pressing a picture opens it full
  * screen (items 1 to 4).
@@ -197,7 +255,11 @@ export function RoundGrid({ slide, base, onChoose, onAnswer }: { slide: Slide; b
   const UNDER = 58, GAP = 12, SET_HEAD = 30;
   /* 🧩 SETPICK: a several-set round is one row a set, each under its own line (what it asks, and what J chose). */
   const sets = setsOf(slide);
-  const widest = Math.max(1, ...sets.map((x) => x.options.length));
+  const widest = Math.min(RING_MAX, Math.max(1, ...sets.map((x) => x.options.length)));
+  /* 🧩 SETPICK 4 part F2: the row the keys step (the one under the pointer last; the first not yet chosen at the start). */
+  const [rowOn, setRowOn] = React.useState<string>("");
+  React.useEffect(() => { setRowOn(""); }, [slide.id]);
+  const rowKey = rowOn || sets.find((x) => !x.chosen)?.key || sets[0]?.key || "";
   const setFit = (() => {
     if (!sets.length) return null;
     const cellW = (size.w - GAP * (widest - 1)) / widest, picH = (size.h - 26 - GAP * sets.length) / sets.length - UNDER - SET_HEAD;
@@ -205,13 +267,14 @@ export function RoundGrid({ slide, base, onChoose, onAnswer }: { slide: Slide; b
     const pw = Math.floor(Math.max(Math.min(cellW, picH * aspect), Math.min(cellW, 150 * aspect)));
     return { cols: widest, pw: Math.max(0, pw), ph: Math.max(0, Math.floor(pw / aspect)) };
   })();
-  const fit = setFit ?? gridFit(options.length, aspect, size.w, size.h, UNDER, GAP);
+  const ringed = !sets.length && options.length > RING_MAX;
+  const fit = setFit ?? (ringed ? (() => { const pw = Math.floor(Math.max(0, Math.min((size.w - GAP * 2) / 3, (size.h - UNDER - 8) * aspect))); return { cols: 3, pw, ph: Math.floor(pw / aspect) }; })() : gridFit(options.length, aspect, size.w, size.h, UNDER, GAP));
   const drawing = drawingOf(slide);
-  const cell = (o: Option) => {
+  const cell = (o: Option, side?: () => void) => {
     const i = options.indexOf(o), kind = pictureKind(o.picture), src = kind ? pictureUrl(base, o.picture) : "";
     return (
       <div key={o.key} data-manager-slide-option={o.key} className="flex min-w-0 flex-col gap-1">
-        <button type="button" data-round-open={o.key} title="Full screen: swap with ← →" onClick={() => setFull(i)} style={{ padding: 0, border: 0, background: "none", cursor: "zoom-in", display: "block" }}>
+        <button type="button" data-round-open={o.key} title={side ? "Bring this one to the middle" : "Full screen: swap with ← →"} onClick={() => (side ? side() : setFull(i))} style={{ padding: 0, border: 0, background: "none", cursor: side ? "pointer" : "zoom-in", display: "block" }}>
           <Pic src={src} kind={kind} crop={o.crop} w={fit.pw} h={fit.ph} title={`${o.label}, as drawn`} attrs={{ "data-manager-slide-picture": o.key }} style={{ borderRadius: 4, ...(o.chosen ? { boxShadow: "0 0 0 2px #3dffae" } : null) }} />
         </button>
         <div className="flex min-w-0 items-center gap-2" style={{ height: UNDER - 8 }}>
@@ -251,16 +314,22 @@ export function RoundGrid({ slide, base, onChoose, onAnswer }: { slide: Slide; b
                     ? <span data-round-set-done="" className="shrink-0 rounded-full px-2 font-bold" style={{ fontSize: 11, color: "#04140b", background: "#3dffae", textShadow: "none" }}>✓ {x.options.includes(x.chosen) ? x.chosen.toUpperCase() : "answered"}</span>
                     : <span className="shrink-0 rounded-full px-2 font-bold" style={{ fontSize: 11, color: "#fff", background: "#ff4d4d", textShadow: "none" }}>choose one</span>}
                 </div>
-                <div data-manager-slide-options={x.options.length} className="grid" style={{ gap: GAP, gridTemplateColumns: `repeat(${x.options.length}, ${fit.pw}px)` }}>
-                  {options.filter((o) => o.set === x.key).map(cell)}
+                <div data-manager-slide-options={x.options.length}>
+                  <OptionRing key={`${slide.id}:${x.key}`} list={options.filter((o) => o.set === x.key)} cell={cell} gap={GAP} active={rowKey === x.key} onActive={() => setRowOn(x.key)} />
                 </div>
               </section>
             )) : null}
           </div>
         ) : (
-          <div data-manager-slide-options={fit.cols} className="grid content-center justify-center" style={{ gap: GAP, gridTemplateColumns: `repeat(${fit.cols}, ${fit.pw}px)`, height: "100%" }}>
-            {fit.pw > 0 ? options.map(cell) : null}
-          </div>
+          ringed ? (
+            <div data-manager-slide-options={options.length} className="flex h-full flex-col justify-center">
+              {fit.pw > 0 ? <OptionRing key={slide.id} list={options} cell={cell} gap={GAP} active onActive={() => {}} /> : null}
+            </div>
+          ) : (
+            <div data-manager-slide-options={fit.cols} className="grid content-center justify-center" style={{ gap: GAP, gridTemplateColumns: `repeat(${fit.cols}, ${fit.pw}px)`, height: "100%" }}>
+              {fit.pw > 0 ? options.map((o) => cell(o)) : null}
+            </div>
+          )
         )}
       </div>
       {said ? <p data-manager-slide-said="" role="status" className="m-0" style={{ fontSize: 12, color: /^(Not|Off)/.test(said) ? "#ffc9c9" : "#b8f5c8" }}>{said}</p> : null}
