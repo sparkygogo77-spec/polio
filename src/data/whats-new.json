@@ -1297,7 +1297,8 @@
       ],
       "removed": [
         { "words": "The colour menu closing by itself, and a save for every step of a drag" }
-      ]
+      ],
+      "merge": 206
     }
   ]
 }
