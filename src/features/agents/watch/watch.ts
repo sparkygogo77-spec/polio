@@ -95,7 +95,9 @@ export function liveWords(at: number | null, now: number, working: boolean): { w
 export interface Spent { total: number; out: number; calls: number; at: number; compactions?: number }
 export interface HelperRow { id: string; what: string; type: string; model: string; tokens: number; out: number; at: number; finished: boolean }
 export interface JobRow { chat: string | null; lane: string; purpose: string; port: number | null; created: number | null }
-export interface WatchRead { now: number; chats: Record<string, { spent: Spent | null; helpers: HelperRow[] }>; jobs: JobRow[] }
+/** 🔤 CHATTEXT Part 2: the question a chat ended its turn on and its answer buttons, open until a message reaches it. */
+export interface TurnAsk { ask: string; recap: string; options: string[]; at: number }
+export interface WatchRead { now: number; chats: Record<string, { spent: Spent | null; helpers: HelperRow[]; ask?: TurnAsk | null }>; jobs: JobRow[] }
 
 const n0 = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
 const s0 = (v: unknown) => (typeof v === "string" ? v : "");
@@ -105,12 +107,13 @@ export function readWatch(raw: unknown): WatchRead | null {
   const r = raw as { ok?: unknown; now?: unknown; chats?: unknown; jobs?: unknown } | null;
   if (!r || r.ok !== true || !r.chats || typeof r.chats !== "object") return null;
   const chats: WatchRead["chats"] = {};
-  for (const [id, v] of Object.entries(r.chats as Record<string, { spent?: Record<string, unknown> | null; helpers?: unknown }>)) {
+  for (const [id, v] of Object.entries(r.chats as Record<string, { spent?: Record<string, unknown> | null; helpers?: unknown; ask?: Record<string, unknown> | null }>)) {
     if (!v || typeof v !== "object") continue;
     const sp = v.spent;
     chats[id] = {
       spent: sp && typeof sp === "object" ? { total: n0(sp.total), out: n0(sp.out), calls: n0(sp.calls), at: n0(sp.at), ...(typeof sp.compactions === "number" ? { compactions: n0(sp.compactions) } : {}) } : null,
       helpers: Array.isArray(v.helpers) ? (v.helpers as Record<string, unknown>[]).flatMap((h) => (h && typeof h.id === "string" ? [{ id: h.id, what: s0(h.what), type: s0(h.type), model: s0(h.model), tokens: n0(h.tokens), out: n0(h.out), at: n0(h.at), finished: h.finished === true }] : [])) : [],
+      ...(v.ask && typeof v.ask === "object" && typeof v.ask.ask === "string" && v.ask.ask ? { ask: { ask: s0(v.ask.ask), recap: s0(v.ask.recap), options: Array.isArray(v.ask.options) ? (v.ask.options as unknown[]).filter((o): o is string => typeof o === "string" && !!o).slice(0, 4) : [], at: n0(v.ask.at) } } : {}),
     };
   }
   const jobs = Array.isArray(r.jobs) ? (r.jobs as Record<string, unknown>[]).flatMap((j) => (j && typeof j === "object" ? [{ chat: typeof j.chat === "string" ? j.chat : null, lane: s0(j.lane), purpose: s0(j.purpose), port: typeof j.port === "number" ? j.port : null, created: typeof j.created === "number" ? j.created : null }] : [])) : [];
