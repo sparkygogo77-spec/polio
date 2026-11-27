@@ -1223,6 +1223,35 @@
         { "words": "Focus's card in the top bar", "near": "[data-studio-bar]", "side": "below", "w": 148, "h": 21 },
         { "words": "The whole-screen manager page: what opened it opens the C-Panel" }
       ]
+    },
+    {
+      "merge": 201,
+      "commit": "lane",
+      "at": "2026-11-27T17:30:00-08:00",
+      "added": [
+        {
+          "words": "Lanterns is one folder: every Blender model in one scrolling grid, each with its picture and name",
+          "where": "[data-cpanel-files-model]",
+          "in": "Builder → C-Panel → blue folder → Lanterns",
+          "explain": "The Polio Helper finds your LanternLive folder by itself and draws a small picture of each model once, with Blender in the background. The folders inside are headings now, not more folders to open."
+        },
+        {
+          "words": "A press opens a model large; ← →, the arrows or the wheel over its name step to the next model, round and round",
+          "where": "[data-model-cycle]",
+          "in": "Models, opened from Lanterns",
+          "explain": "You stay in the big view and go through the whole Lanterns list without going back to the grid."
+        },
+        {
+          "words": "With an older Polio Helper the panel says to double-click Update Polio Helper",
+          "where": "[data-cpanel-files-nohelper]",
+          "in": "Builder → C-Panel → blue folder"
+        }
+      ],
+      "removed": [
+        {
+          "words": "Lanterns' sub-folders you had to open one by one"
+        }
+      ]
     }
   ]
 }
