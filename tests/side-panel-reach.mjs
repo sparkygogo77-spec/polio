@@ -73,7 +73,8 @@ if (await first.count()) {
   const sections = await side.locator("[data-part-section]").evaluateAll((ss) => ss.map((s) => s.getAttribute("data-part-section")));
   for (const id of ["content", "place", "look", "motion", "more"]) check(`2 a picked part has its ${id} section`, sections.includes(id), sections.join(", "));
   const slab = side.locator('[data-part-section="content"]');
-  check("2 a section's head is a slab with a rounded rim", (await slab.evaluate((s) => parseFloat(getComputedStyle(s).borderTopLeftRadius))) >= 12);
+  /* 🗂️ SIDEPAGE (26 Nov 2026): a section is one of the Settings page's glowing boxes now (the pane's 8px radius), not the old slab. */
+  check("2 a section is a glowing box with a rounded rim", (await slab.evaluate((s) => s.hasAttribute("data-themed-box") && parseFloat(getComputedStyle(s).borderTopLeftRadius) >= 8)) === true);
 } else check("2 a part to pick", false, "no [data-node-id] on the board");
 
 /* 3. The other panels. */
