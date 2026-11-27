@@ -1171,12 +1171,16 @@
       "removed": []
     },
     {
-      "merge": 197, "commit": "lane", "at": "2026-11-27T10:30:00Z",
+      "merge": 197,
+      "commit": "lane",
+      "at": "2026-11-27T10:30:00Z",
       "added": [
         { "words": "Every open question and picture round is on a cube: on its own chat while that chat is in the column, else on the green coordinator’s cube in its head row, newest first", "where": "[data-manager-cube]", "in": "Builder, the coordinator column", "explain": "Questions of chats that finished long ago, or of a retired coordinator, are no longer left behind: they sit on the green coordinator’s cube. The cubes add up to the Questions count; things to tick show as a small ✓ beside the number." },
         { "words": "A card with no chat yet says Not started yet", "where": "[data-manager-pane]", "in": "Builder, the coordinator column" }
       ],
-      "removed": [{ "words": "Started by coordinator N on a card whose chat has not begun" }]
+      "removed": [
+        { "words": "Started by coordinator N on a card whose chat has not begun" }
+      ]
     }
   ]
 }
