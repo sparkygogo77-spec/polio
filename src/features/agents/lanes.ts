@@ -152,7 +152,13 @@ export interface RoundOption { key: string; label: string; picture: string; crop
  */
 export interface RoundSet { key: string; label: string; options: string[]; pick: string; chosen: string; question?: string }
 /** `chosen` is "" until every set has its choice; `sets` always has at least one. */
-export interface PictureRound { id: string; lane: string; title: string; options: RoundOption[]; pick: string; chosen: string; sets: RoundSet[]; crop?: Crop; drawing?: string; /** 🎞️ STRIP: when it was put up, as the feed wrote it (newest first in the strip). */ at?: string }
+/**
+ * 🧩 SETPICK 3 (J, 26 Nov: "I wanted to combine the answer 19 and 49 or choose both as my winners while also prompting a
+ * line specifically for it"): a set's `chosen` may name two or more options ("19, 49"), and the round may carry J's own
+ * line about his choice (`note`). Written back as `chosen: "19, 49"`, `chosen: ["19", "49"]` or `{ set: ["a", "b"] }`,
+ * with `note` on the round (or inside a `chosen` object).
+ */
+export interface PictureRound { id: string; lane: string; title: string; options: RoundOption[]; pick: string; chosen: string; sets: RoundSet[]; note?: string; crop?: Crop; drawing?: string; /** 🎞️ STRIP: when it was put up, as the feed wrote it (newest first in the strip). */ at?: string }
 /** `decisions` is how many questions wait on J; `questions` are those questions, answered ones included. */
 /** BAM mark 40: one line of the merges list (`merges[]` in lanes.json): its number, title and state ("ready", "sent", "live", …). */
 export interface MergeLine { n: number; title: string; state: string; at: string; note: string; lane?: string }
@@ -232,6 +238,11 @@ export function readCrop(v: unknown): Crop | undefined {
   const x = n("x"), y = n("y"), w = n("w"), h = n("h");
   return x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= 1.0001 && y + h <= 1.0001 ? { x, y, w, h } : undefined;
 }
+const KEY_GAPS = /[\s,;+]+/;
+/** The options a set's choice names: one, or several when J chose two winners ("19, 49"). */
+export const chosenKeys = (s: RoundSet): string[] => s.chosen.split(KEY_GAPS).filter((t) => s.options.includes(t));
+/** A plain round's `chosen` as written: words, or several keys as a list. */
+const plainChosen = (c: unknown): string => (typeof c === "string" ? c : Array.isArray(c) ? c.filter((t): t is string => typeof t === "string" && !!t.trim()).join(", ") : c && typeof c === "object" && Array.isArray((c as { keys?: unknown }).keys) ? plainChosen((c as { keys: unknown }).keys) : "");
 /** More than one set: each needs its own choice. */
 export const isMultiSet = (r: PictureRound) => r.sets.length > 1;
 /** The set an option belongs to (the only set, for a plain round). */
@@ -245,9 +256,11 @@ export const setsLeft = (r: PictureRound) => r.sets.filter((s) => !s.chosen).len
  */
 export function withSetPicks(r: PictureRound, mine: Record<string, string> | undefined): PictureRound {
   if (!mine) return r;
-  const sets = r.sets.map((s) => { const k = mine[s.key]; return k && s.options.includes(k) ? { ...s, chosen: k } : s; });
-  return { ...r, sets, chosen: sets.every((s) => s.chosen) ? sets.map((s) => s.chosen).join(", ") : "" };
+  const sets = r.sets.map((s) => { const k = (mine[s.key] ?? "").split(KEY_GAPS).filter((t) => s.options.includes(t)); return k.length ? { ...s, chosen: k.join(", ") } : s; });
+  return { ...r, sets, chosen: sets.every((s) => s.chosen) ? sets.map((s) => s.chosen).join(", ") : "", ...(mine[NOTE_KEY] ? { note: mine[NOTE_KEY] } : {}) };
 }
+/** Where J's own line about a round's choice is kept among his presses for it (no set has this key). */
+export const NOTE_KEY = "#note";
 const setLabel = (key: string) => key.slice(0, 1).toUpperCase() + key.slice(1);
 /** The sets of one round as written (see `RoundSet`), each with Claude's pick and J's choice so far. */
 function readSets(r: Record<string, unknown>, options: RoundOption[], decisions: unknown): RoundSet[] {
@@ -279,7 +292,7 @@ function readSets(r: Record<string, unknown>, options: RoundOption[], decisions:
     }
   }
   const all = options.map((o) => o.key);
-  if (sets.length < 2) return [{ key: "", label: "", options: all, pick: roundPick || marked(all), chosen: words(r.chosen) }];
+  if (sets.length < 2) return [{ key: "", label: "", options: all, pick: roundPick || marked(all), chosen: plainChosen(r.chosen) }];
   const rest = all.filter((k) => !taken.has(k));
   if (rest.length) add("other", "The rest", rest, "", "");
   /* What the coordinator wrote back: `chosen` as `{ set: option }`, or option keys in a line ("blue-1, red-2"). Each
@@ -287,14 +300,18 @@ function readSets(r: Record<string, unknown>, options: RoundOption[], decisions:
   const c = r.chosen;
   if (c && typeof c === "object") {
     for (const [k, v] of Object.entries(c as Record<string, unknown>)) {
-      if (typeof v !== "string" || !v.trim()) continue;
-      const x = sets.find((y) => y.key === k) ?? sets.find((y) => y.options.includes(v));
-      if (x) x.chosen = v.trim();
+      if (k === "note" && !sets.some((y) => y.key === "note")) continue;
+      /* One option, or several (two winners): a list, or keys in a line. */
+      const said = Array.isArray(v) ? plainChosen(v) : typeof v === "string" ? v.trim() : "";
+      if (!said) continue;
+      const tokens = said.split(KEY_GAPS).filter(Boolean);
+      const x = sets.find((y) => y.key === k) ?? sets.find((y) => tokens.some((t) => y.options.includes(t)));
+      if (x) x.chosen = tokens.length && tokens.every((t) => x.options.includes(t)) ? tokens.join(", ") : said;
     }
   } else if (typeof c === "string" && c.trim()) {
-    const named = c.split(/[\s,;]+/).filter((t) => keys.has(t));
+    const named = c.split(KEY_GAPS).filter((t) => keys.has(t));
     if (!named.length) for (const x of sets) x.chosen = x.chosen || c.trim();
-    for (const t of named) { const x = sets.find((y) => y.options.includes(t)); if (x) x.chosen = t; }
+    for (const x of sets) { const mine = named.filter((t) => x.options.includes(t)); if (mine.length) x.chosen = mine.join(", "); }
   }
   return sets;
 }
@@ -313,8 +330,9 @@ export function readRounds(raw: unknown, decisions?: unknown): PictureRound[] {
     const crop = readCrop(r.crop), drawing = underHandovers(words(r.drawing));
     if (!options.length) return [];
     const sets = readSets(r, options, decisions);
-    const chosen = sets.length > 1 ? (sets.every((x) => x.chosen) ? sets.map((x) => x.chosen).join(", ") : "") : words(r.chosen);
-    return options.length ? [{ id: r.id, lane: words(r.lane), title: words(r.title) || r.id, options, pick: words(r.pick) || (marked ? String(marked.key) : ""), chosen, sets, ...(words(r.at) ? { at: words(r.at) } : {}), ...(crop ? { crop } : {}), ...(pictureKind(drawing) === "image" ? { drawing } : {}) }] : [];
+    const chosen = sets.length > 1 ? (sets.every((x) => x.chosen) ? sets.map((x) => x.chosen).join(", ") : "") : plainChosen(r.chosen);
+    const note = words(r.note).trim() || (r.chosen && typeof r.chosen === "object" && !Array.isArray(r.chosen) ? words((r.chosen as { note?: unknown }).note).trim() : "");
+    return options.length ? [{ id: r.id, lane: words(r.lane), title: words(r.title) || r.id, options, pick: words(r.pick) || (marked ? String(marked.key) : ""), chosen, sets, ...(note ? { note } : {}), ...(words(r.at) ? { at: words(r.at) } : {}), ...(crop ? { crop } : {}), ...(pictureKind(drawing) === "image" ? { drawing } : {}) }] : [];
   });
 }
 
