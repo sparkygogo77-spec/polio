@@ -121,9 +121,10 @@ try {
   const openSeen = await rowOpen.first().evaluate((e) => ({ words: e.textContent?.trim() ?? "", bg: getComputedStyle(e).backgroundColor, w: e.getBoundingClientRect().width })).catch(() => null);
   check("C: a round's row on To look at has a plain Open press (white, its own button)", !!openSeen && /open/i.test(openSeen.words) && /255, 255, 255/.test(openSeen.bg) && openSeen.w >= 50, JSON.stringify(openSeen));
   check("C: the row carries the chat's icon", (await page.locator('[data-agents-left] [data-manager-round="chips-1"] [data-manager-emoji]').first().textContent().catch(() => "")) === "💭");
-  if (openSeen) await rowOpen.first().click(); else await page.locator('[data-agents-left] [data-manager-open-slides="chips-1"]').first().click().catch(() => {});
+  /* 🧩 SETPICK 3: the row is now the chat's one card; the pointer on it opens the round as its grid (a press fills the right with one picture). */
+  await page.locator("[data-agents-left] [data-look-stack] [data-look-frame]").hover({ timeout: 8000 }).catch(() => {});
   await page.waitForSelector('[data-board-stage] [data-manager-slide="chips-1"]', { timeout: 10_000 }).catch(() => {});
-  check("C: the press opens that round in place of the board", (await page.locator('[data-board-stage] [data-manager-slide="chips-1"]').count()) === 1);
+  check("C: the pointer on the card opens that round in place of the board", (await page.locator('[data-board-stage] [data-manager-slide="chips-1"]').count()) === 1);
   await page.waitForFunction(() => { const im = [...document.querySelectorAll("[data-manager-slide-picture] img")]; return im.length >= 9 && im.every((i) => i.complete && i.naturalWidth > 0); }, null, { timeout: 10_000 }).catch(() => {});
   await page.waitForTimeout(300);
   await shot("nine-open");

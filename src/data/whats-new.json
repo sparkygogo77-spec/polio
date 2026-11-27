@@ -1095,6 +1095,21 @@
         { "words": "A plain picture round you chose in leaves To look at and Rounds at once, without waiting for the coordinator", "where": "[data-manager-slide-choose]", "in": "Agents, a picture round" }
       ],
       "removed": []
+    },
+    {
+      "merge": "lane",
+      "commit": "lane",
+      "at": "2026-11-26T22:30:00-08:00",
+      "added": [
+        {"words":"Part A: a zoomed picture never reaches the sides and has a slim edge left and right in its chat's colour","where":"[data-swap-stage]","in":"Agents, a picture round, zoomed","explain":"Open one picture big: it now stops short of the left and right sides, with a thin line each side in the colour of the chat that asked."},
+        {"words":"Part A: an answer line above the bottom bar, with the icon of the chat your answer goes to","where":"[data-swap-answer]","in":"Agents, a picture round, zoomed","explain":"The line above the bar starts with the chat's icon and code word. What you have chosen shows there as chips."},
+        {"words":"Part A: ＋ Add puts a picture on the answer line; add two to choose both or combine them, type a line about it, Enter sends","where":"[data-swap-add]","in":"Agents, a picture round, zoomed","explain":"Press ＋ Add on a picture, swap to another and press it again: both sit on the answer line. Type your line beside them and press Enter (or Send). Both picks and your line are saved together. Choose still sends one pick at once, as before."},
+        {"words":"Part B: a chat's To look at is one thumbnail card for all its rounds and questions, with Open, Delete and + line","where":"[data-look-stack]","in":"Agents, a chat's cube","explain":"Put the pointer on the card: it says how many there are and shows the one in frame as its grid on the right. Scroll the wheel on it to slide the next one in. Press it to fill the right side with one picture; press it again for the grid. + line puts your cursor in that chat's line."},
+        {"words":"Part C: under an open round, the chat's own line box with its last messages; Enter sends, the coordinator relays it","where":"[data-slide-chat]","in":"Agents, a picture round","explain":"The bottom third of the round view is the chat's line: its recent messages, then one line to type. Enter sends it for that chat, naming the round; the coordinator passes it on. No other buttons."}
+      ],
+      "removed": [
+        {"words":"The To look at page closing when its round opened, and one row per round there"}
+      ]
     }
   ]
 }

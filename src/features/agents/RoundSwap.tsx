@@ -27,7 +27,7 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { HELPER_ORIGIN } from "./context";
 import { ASK_URL } from "./Decisions";
-import { isMultiSet, pictureKind, pictureUrl, setOf, type Crop, type RoundSet } from "./lanes";
+import { STATE_COLOUR, chosenKeys, isMultiSet, pictureKind, pictureUrl, setOf, type Crop, type RoundSet } from "./lanes";
 import type { Slide } from "./manager";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
@@ -47,7 +47,7 @@ export const optionsOf = (s: Slide): Option[] => s.kind === "question"
   ? s.d.options.map((o) => ({ key: o.key, label: o.label, picture: o.picture ?? "", crop: WHOLE, pick: o.pick, desc: o.desc, set: "", chosen: false }))
   : s.r.options.map((o) => {
     const set = isMultiSet(s.r) ? setOf(s.r, o.key) : undefined;
-    return { key: o.key, label: o.label, picture: o.picture ?? "", crop: o.crop ?? s.r.crop ?? WHOLE, pick: set ? set.pick === o.key : s.r.pick === o.key, desc: "", set: set?.key ?? "", chosen: !!set && set.chosen === o.key };
+    return { key: o.key, label: o.label, picture: o.picture ?? "", crop: o.crop ?? s.r.crop ?? WHOLE, pick: set ? set.pick === o.key : s.r.pick === o.key, desc: "", set: set?.key ?? "", chosen: !!set && chosenKeys(set).includes(o.key) };
   });
 
 /** Item 8: the one picture a round is shown by (the big boxes' thumbnail): Claude's pick, else the first with a picture. */
@@ -183,7 +183,7 @@ function Pic({ src, kind, crop, w, h, title, attrs, style }: { src: string; kind
  * Each cell: the picture, the letter and short label (Claude's pick marked), Choose. Pressing a picture opens it full
  * screen (items 1 to 4).
  */
-export function RoundGrid({ slide, base, onChoose }: { slide: Slide; base: string; onChoose: (s: Slide, key: string) => Promise<string> }) {
+export function RoundGrid({ slide, base, onChoose, onAnswer }: { slide: Slide; base: string; onChoose: (s: Slide, key: string) => Promise<string>; onAnswer?: OnAnswer }) {
   const options = React.useMemo(() => optionsOf(slide), [slide]);
   const [box, size] = useSize<HTMLDivElement>();
   const [said, setSaid] = React.useState("");
@@ -264,13 +264,21 @@ export function RoundGrid({ slide, base, onChoose }: { slide: Slide; base: strin
         )}
       </div>
       {said ? <p data-manager-slide-said="" role="status" className="m-0" style={{ fontSize: 12, color: /^(Not|Off)/.test(said) ? "#ffc9c9" : "#b8f5c8" }}>{said}</p> : null}
-      {full !== null ? <RoundSwap slide={slide} base={base} start={full} onChoose={onChoose} onClose={() => setFull(null)} /> : null}
+      {full !== null ? <RoundSwap slide={slide} base={base} start={full} onChoose={onChoose} onAnswer={onAnswer} onClose={() => setFull(null)} /> : null}
     </div>
   );
 }
 
+/**
+ * 🧩 SETPICK 3: an answer of several picks and a line of J's own for a round: `picks` is a set's key ("" for a plain
+ * round) to the option keys chosen in it. Says what happened ("" when saved and the round is done).
+ */
+export type OnAnswer = (s: Slide, picks: Record<string, string[]>, note: string) => Promise<string>;
+/** The zoomed picture's slim side border, and the answer line's height above the bottom bar. */
+export const SIDE = 10, ANSWER_H = 38;
+
 /** What the round view mounts: a press that opens the full-screen view (and opens it at once when J asked for that). */
-export function SwapButton({ slide, base, onChoose, style }: { slide: Slide; base: string; onChoose: (s: Slide, key: string) => Promise<string>; style?: React.CSSProperties }) {
+export function SwapButton({ slide, base, onChoose, onAnswer, style }: { slide: Slide; base: string; onChoose: (s: Slide, key: string) => Promise<string>; onAnswer?: OnAnswer; style?: React.CSSProperties }) {
   const [open, setOpen] = React.useState(readFirst);
   /* A new round in the view: straight here again if J asked for that, else the view as it was. */
   React.useEffect(() => { setOpen((was) => was || readFirst()); }, [slide.id]);
@@ -278,12 +286,12 @@ export function SwapButton({ slide, base, onChoose, style }: { slide: Slide; bas
   return (
     <>
       <button type="button" data-swap-open={slide.id} title="Full screen: swap the options with ← →, hold Space to flick back" style={style} onClick={() => setOpen(true)}>⛶ Full screen</button>
-      {open ? <RoundSwap key={slide.id} slide={slide} base={base} onChoose={onChoose} onClose={() => setOpen(false)} /> : null}
+      {open ? <RoundSwap key={slide.id} slide={slide} base={base} onChoose={onChoose} onAnswer={onAnswer} onClose={() => setOpen(false)} /> : null}
     </>
   );
 }
 
-export function RoundSwap({ slide, base, start = 0, onChoose, onClose }: { slide: Slide; base: string; start?: number; onChoose: (s: Slide, key: string) => Promise<string>; onClose: () => void }) {
+export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose, inStage = false }: { slide: Slide; base: string; start?: number; onChoose: (s: Slide, key: string) => Promise<string>; onAnswer?: OnAnswer; onClose: () => void; /** 🧩 SETPICK 3: fills the box it is put in (the space right of the panel) instead of the whole screen. */ inStage?: boolean }) {
   const options = React.useMemo(() => optionsOf(slide), [slide]);
   const [at, setAt] = React.useState(() => Math.min(Math.max(0, start), Math.max(0, options.length - 1)));
   /* The option seen before this one (Space flicks to it), and whether Space is held now. */
@@ -337,6 +345,24 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onClose }: { slide
     return () => { window.removeEventListener("keydown", down, true); window.removeEventListener("keyup", up, true); window.removeEventListener("blur", lost); };
   }, []);
 
+  /* 🧩 SETPICK 3: the answer line. `staged`: the pictures J added to his answer and has not sent yet, in the order added. */
+  const [staged, setStaged] = React.useState<string[]>([]);
+  const [line, setLine] = React.useState("");
+  const round = slide.kind === "round" ? slide.r : null;
+  const saved = round ? round.sets.flatMap((x) => chosenKeys(x)) : [];
+  const canAdd = !!round && !!onAnswer && !!o;
+  const add = () => { if (o) { setStaged((k) => (k.includes(o.key) ? k.filter((x) => x !== o.key) : [...k, o.key])); setSaid(""); } };
+  const sendAnswer = async () => {
+    if (busy || !round || !onAnswer || !staged.length) return;
+    const picks: Record<string, string[]> = {};
+    for (const k of staged) { const set = setOf(round, k); if (set) picks[set.key] = [...(picks[set.key] ?? []), k]; }
+    setBusy(true);
+    const r = await onAnswer(slide, picks, line.trim());
+    setBusy(false);
+    if (/^Not/.test(r)) { setSaid(r); return; }
+    setSaid(r || `Sent ${staged.map((k) => k.toUpperCase()).join(" + ")}.`); setStaged([]); setLine("");
+  };
+  const chat = slide.chat, tone = chat ? STATE_COLOUR[chat.state] : "rgba(255,255,255,.4)";
   const choose = async () => {
     if (busy || !o) return;
     setBusy(true);
@@ -357,18 +383,43 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onClose }: { slide
   };
 
   const btn: React.CSSProperties = { height: 28, padding: "0 12px", borderRadius: 7, fontSize: 12, fontWeight: 700, color: INK, background: "rgba(255,255,255,.12)", border: "1px solid rgba(255,255,255,.28)", fontFamily: mono, cursor: "pointer" };
-  return createPortal(
-    <div data-swap={slide.id} data-swap-at={options[at]?.key ?? ""} data-swap-shown={o?.key ?? ""} data-swap-held={held ? "1" : "0"} role="dialog" aria-modal="true" aria-label={`${slide.title}, full screen`}
-      className="fixed inset-0" style={{ zIndex: 2147483646, background: "#000", color: INK, fontFamily: mono }} onWheel={(e) => e.stopPropagation()}>
+  const view = (
+    <div data-swap={slide.id} data-swap-in-stage={inStage ? "1" : undefined} data-swap-at={options[at]?.key ?? ""} data-swap-shown={o?.key ?? ""} data-swap-held={held ? "1" : "0"} role="dialog" aria-modal="true" aria-label={`${slide.title}, full screen`}
+      className={inStage ? "absolute inset-0" : "fixed inset-0"} style={{ zIndex: inStage ? 6 : 2147483646, background: "#000", color: INK, fontFamily: mono, textShadow: "none" }} onWheel={(e) => e.stopPropagation()}>
       {/* Every picture laid out at once, only the one in view shown: the swap is instant and nothing moves. */}
-      <div ref={stage} data-swap-stage="" className="absolute" style={{ left: 0, top: 0, right: 0, bottom: STRIP_H }}>
+      {/* 🧩 SETPICK 3 (J: "zoomed images … should atleast have a slim border on the left and right side"): the picture
+          never reaches the sides, carries a slim edge left and right in its chat's colour, and stops above the answer line. */}
+      <div ref={stage} data-swap-stage="" className="absolute" style={{ left: SIDE, top: 0, right: SIDE, bottom: STRIP_H + ANSWER_H }}>
         {size.w > 0 ? options.map((x, i) => {
           const kind = pictureKind(x.picture), src = kind ? pictureUrl(base, x.picture) : "", on = i === shown;
           const a = shapeOf(nat[src], x.crop), w = Math.floor(Math.min(size.w, size.h * a)), h = Math.floor(w / a);
           return <Pic key={x.key} src={src} kind={kind} crop={x.crop} w={w} h={h} title={`${x.key.toUpperCase()} ${x.label}`} attrs={{ "data-swap-picture": x.key, "data-on": on ? "1" : "0" }}
-            style={{ position: "absolute", left: Math.round((size.w - w) / 2), top: Math.round((size.h - h) / 2), visibility: on ? "visible" : "hidden" }} />;
+            style={{ position: "absolute", left: Math.round((size.w - w) / 2), top: Math.round((size.h - h) / 2), visibility: on ? "visible" : "hidden", boxShadow: `-2px 0 0 ${tone}, 2px 0 0 ${tone}` }} />;
         }) : null}
       </div>
+      {/* 🧩 SETPICK 3 (J: "above the bottom bar I should see my answer chosen be added to a dedicated line that has the
+          icon of the chat its going to"): what is chosen, as chips after the chat's icon, and J's own line about it. */}
+      <form data-swap-answer="" data-swap-answer-to={chat?.id ?? ""} className="absolute flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); void sendAnswer(); }}
+        style={{ left: 0, right: 0, bottom: STRIP_H, height: ANSWER_H, padding: "0 10px", background: "rgba(10,6,18,.96)", borderTop: `1px solid ${tone}`, fontSize: 12.5 }}>
+        <span data-swap-answer-chat="" className="inline-flex shrink-0 items-center gap-1.5 rounded-full" title={chat ? `Your answer goes to ${chat.code || chat.name}` : "Your answer"} style={{ height: 24, padding: "0 9px 0 4px", border: `1px solid ${tone}`, color: "#fff", fontWeight: 800 }}>
+          <span data-swap-answer-icon="" aria-hidden className="inline-flex items-center justify-center" style={{ fontSize: 14, lineHeight: 1, padding: "2px 3px", borderRadius: 6, background: "rgba(255,255,255,.86)" }}>{(chat?.emoji ?? "").trim() || "💬"}</span>
+          {chat?.code || slide.who}
+        </span>
+        {saved.map((k) => <span key={`s:${k}`} data-swap-answer-chip={k} data-saved="1" className="shrink-0 rounded-full font-bold" style={{ padding: "2px 9px", fontSize: 12, color: "#04140b", background: "#3dffae" }}>✓ {k.toUpperCase()}</span>)}
+        {staged.map((k, i) => (
+          <React.Fragment key={`a:${k}`}>
+            {i ? <span aria-hidden style={{ color: SOFT }}>+</span> : null}
+            <button type="button" data-swap-answer-chip={k} data-saved="0" title="Take it off your answer" onClick={() => setStaged((x) => x.filter((y) => y !== k))} className="shrink-0 rounded-full font-bold" style={{ padding: "2px 9px", fontSize: 12, color: "#04121c", background: "#fff", border: 0, cursor: "pointer" }}>{k.toUpperCase()} ✕</button>
+          </React.Fragment>
+        ))}
+        {canAdd ? (
+          <>
+            <input data-swap-answer-line="" aria-label="A line about this choice" placeholder={staged.length ? (staged.length > 1 ? "A line about these two: combine them, or both win…" : "A line about this choice…") : "＋ Add a picture to your answer; add two to combine them or choose both"} value={line} disabled={!staged.length} onChange={(e) => setLine(e.target.value)}
+              style={{ flex: 1, minWidth: 0, height: 26, padding: "0 10px", borderRadius: 7, border: "1px solid rgba(255,255,255,.24)", background: "rgba(0,0,0,.6)", color: "#fff", font: `12px ${mono}` }} />
+            <button type="submit" data-swap-answer-send="" disabled={busy || !staged.length} style={{ ...btn, height: 26, color: "#04121c", background: "#fff", borderColor: "#fff", fontWeight: 900, opacity: busy || !staged.length ? 0.45 : 1 }}>Send{staged.length ? ` ${staged.map((k) => k.toUpperCase()).join(" + ")}` : ""}</button>
+          </>
+        ) : <span className="flex-1" />}
+      </form>
       <div data-swap-strip="" className="absolute flex items-center gap-2" style={{ left: 0, right: 0, bottom: 0, height: STRIP_H, padding: "0 10px", background: "rgba(10,6,18,.96)", borderTop: "1px solid rgba(255,255,255,.14)", fontSize: 12.5 }}>
         <div className="flex gap-1">
           {options.map((x, i) => (
@@ -386,13 +437,14 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onClose }: { slide
         ) : null}
         {said ? <span data-swap-said="" role="status" className="truncate" style={{ maxWidth: 320, color: /^Not/.test(said) ? "#ffc9c9" : "#b8f5c8" }}>{said}</span> : null}
         <button type="button" data-swap-choose={o?.key ?? ""} disabled={busy} onClick={() => void choose()} style={{ ...btn, color: "#04121c", background: "#fff", borderColor: "#fff", fontWeight: 900 }}>Choose {o?.key.toUpperCase()}</button>
+        {canAdd ? <button type="button" data-swap-add={o?.key ?? ""} aria-pressed={!!o && staged.includes(o.key)} disabled={busy} onClick={add} title="Put this picture on your answer line, to choose two or combine them" style={{ ...btn, ...(o && staged.includes(o.key) ? { color: "#04121c", background: "#3dffae", borderColor: "#3dffae" } : null) }}>{o && staged.includes(o.key) ? `✓ ${o.key.toUpperCase()} added` : `＋ Add ${o?.key.toUpperCase()}`}</button> : null}
         <button type="button" data-swap-tweak={o?.key ?? ""} aria-pressed={tweaking} onClick={() => setTweaking((t) => !t)} style={btn}>Tweak</button>
         <label data-swap-first={first ? "on" : "off"} className="flex items-center gap-1" title="Every round you open comes straight to this view" style={{ fontSize: 11, color: SOFT, cursor: "pointer" }}>
           <input type="checkbox" checked={first} onChange={(e) => { setFirst(e.target.checked); keepFirst(e.target.checked); }} /> Open rounds full screen
         </label>
-        <button type="button" data-swap-close="" aria-label="Leave full screen (Esc)" title="Leave (Esc)" onClick={onClose} style={{ ...btn, width: 30, padding: 0 }}>✕</button>
+        <button type="button" data-swap-close="" aria-label={inStage ? "Back to the grid (Esc)" : "Leave full screen (Esc)"} title={inStage ? "Back to the grid (Esc)" : "Leave (Esc)"} onClick={onClose} style={{ ...btn, ...(inStage ? { padding: "0 10px" } : { width: 30, padding: 0 }) }}>{inStage ? "▦ Grid" : "✕"}</button>
       </div>
-    </div>,
-    document.body,
+    </div>
   );
+  return inStage ? view : createPortal(view, document.body);
 }
