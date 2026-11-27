@@ -1183,7 +1183,34 @@
       ]
     },
     {
-      "merge": 198,
+      "commit": "lane",
+      "at": "2026-11-27T22:12:29Z",
+      "added": [
+        { "words": "A picture pasted or dropped in the box goes with a Note", "where": "[data-void-send=\"note\"]", "in": "Builder, the coordinator box", "explain": "Before, Note sent your words and quietly dropped the picture. Now the picture goes with the note, which says it is a note." },
+        { "words": "Aa: set the chat text size and font yourself, and how your lines and the chat’s are told apart", "where": "[data-chat-text-key]", "in": "Builder, by Note in the coordinator box and by End on each chat", "explain": "A− and A+ for size, four fonts (Mono, Thick, Sans, Serif), and Icons, Colour or Sides to tell yours from the chat’s. One setting for every terminal, kept in this browser." },
+        { "words": "Your lines are numbered and folded to one line each; press a line to open it", "where": "[data-you-lines]", "in": "Builder, the coordinator box and each chat’s terminal" },
+        { "words": "Your lines to a chat show in that chat’s own terminal", "where": "[data-card-terminal]", "in": "Builder, each chat card" }
+      ],
+      "removed": [
+        { "words": "The coloured line down the side of your lines in the coordinator box" }
+      ],
+      "merge": 198
+    },
+    {
+      "merge": 199,
+      "commit": "lane",
+      "at": "2026-11-27T15:00:00Z",
+      "added": [
+        { "words": "On an Interface the mouse wheel zooms with no key held, over the screens and over the grey ground beside them; Ctrl+wheel still zooms", "where": "[data-ctx='studio-canvas']", "in": "Builder, an Interface open on the board", "explain": "Turn the wheel anywhere on the board, on a screen or the empty ground, and it zooms about the pointer. Lists and text boxes that scroll keep their own wheel." },
+        { "words": "On an Interface a drag on the ground moves the board any way, up and down as well as across", "where": "[data-ctx='studio-canvas']", "in": "Builder, an Interface open on the board" },
+        { "words": "The Rehash box floats whole above everything, under its pill, never cut by the coordinator panel", "where": "[data-head-rehash]", "in": "Builder, the coordinator column's head" },
+        { "words": "A refused Rehash says in plain words what to do: an older Helper asks you to run Update Polio Helper", "where": "[data-head-rehash]", "in": "Builder, the coordinator column's head" },
+        { "words": "One coordinator is one column: two rows for the same coordinator no longer draw two identical columns", "where": "[data-manager-columns]", "in": "Builder, the coordinator panel" }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 200,
       "commit": "lane",
       "at": "2026-11-27T15:00:00-08:00",
       "added": [
