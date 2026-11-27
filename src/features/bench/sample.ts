@@ -19,7 +19,14 @@ function readPc(j: unknown): PcNow | null {
   const apps = (p.apps as { name?: unknown; count?: unknown; cpu?: unknown; memBytes?: unknown; gpu?: unknown }[])
     .filter((a) => a && typeof a.name === "string" && num(a.memBytes))
     .map((a) => ({ name: String(a.name).slice(0, 60), count: num(a.count) ? a.count : 1, cpu: num(a.cpu) ? a.cpu : null, memBytes: a.memBytes as number, gpu: num(a.gpu) ? a.gpu : null }));
-  return { at: num(p.at) ? p.at : Date.now(), cores: num(p.cores) ? p.cores : 1, cpu: num(p.cpu) ? p.cpu : null, memTotal: p.memTotal, memFree: p.memFree, apps };
+  /* 📊 BENCH2: the chat programs; a Helper from before BENCH2 sends none (null: "needs the Helper update"). */
+  const raw = (j as { chats?: unknown }).chats;
+  const chats = Array.isArray(raw)
+    ? (raw as { chat?: unknown; name?: unknown; count?: unknown; cpu?: unknown; memBytes?: unknown; gpu?: unknown }[])
+      .filter((c) => c && num(c.memBytes))
+      .map((c) => ({ chat: typeof c.chat === "string" && c.chat ? c.chat.slice(0, 80) : null, name: typeof c.name === "string" ? c.name.slice(0, 120) : "", count: num(c.count) ? c.count : 1, cpu: num(c.cpu) ? c.cpu : null, memBytes: c.memBytes as number, gpu: num(c.gpu) ? c.gpu : null }))
+    : null;
+  return { at: num(p.at) ? p.at : Date.now(), cores: num(p.cores) ? p.cores : 1, cpu: num(p.cpu) ? p.cpu : null, memTotal: p.memTotal, memFree: p.memFree, apps, chats };
 }
 
 async function fetchPc(): Promise<{ pc: PcNow | null; state: PcState }> {

@@ -1110,6 +1110,23 @@
         { "words": "Card lines about pushing, merging, tests and handovers (the tracker says real steps, or your question)", "where": "[data-feed-line]", "near": "[data-info-line]", "side": "below" },
         { "words": "The steps ring and the loose words row at the card's foot (they are on the info line now)", "where": "[data-manager-steps]", "near": "[data-manager-meta]", "side": "right", "w": 150, "h": 18 }
       ]
+    },
+    {
+      "merge": 192,
+      "commit": "lane",
+      "at": "2026-11-27T03:33:29.512Z",
+      "added": [
+        {
+          "words": "The Bench has a second ring: your Claude chats, each in its colour and emoji, sized by what it uses; the middle says CPU or RAM, whichever is heavier, with the amount",
+          "where": "[data-bench-chat-ring]",
+          "explain": "Each chat counts everything it runs (shells, test servers, browsers). Claude programs no chat owns are the grey part. Needs the Polio Helper update.",
+          "in": "top bar → Bench",
+          "path": [
+            "[data-bench-button]"
+          ]
+        }
+      ],
+      "removed": []
     }
   ]
 }
