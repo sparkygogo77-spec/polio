@@ -6,7 +6,7 @@
  */
 import * as React from "react";
 import { Bot, User } from "lucide-react";
-import { CHAT_FONTS, FONT_ORDER, SIZE_MAX, SIZE_MIN, SIZE_STEP, TELL_APART, TELL_WORDS, YOU_TINT, loadChatText, noteLines, setChatText, useChatText, type ChatTextPrefs } from "./textPrefs";
+import { CHAT_FONTS, FONT_ORDER, SIZE_MAX, SIZE_MIN, SIZE_STEP, TELL_APART, TELL_WORDS, YOU_TINT, lineColour, loadChatText, noteLines, setChatText, useChatText, type ChatTextPrefs } from "./textPrefs";
 
 const INK = "#f6f1ff", DIM = "#9aa6b8";
 const MENU_W = 214;
@@ -88,8 +88,8 @@ export function NoteLines({ text, tint }: { text: string; tint: string }) {
         return (
           <button key={i} type="button" data-you-line={l.n} data-you-open={whole ? "1" : "0"} title={whole ? "Fold this line" : l.text}
             onClick={(e) => { e.stopPropagation(); setOpen((s) => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n; }); }}
-            style={{ display: "flex", alignItems: "baseline", gap: 6, minWidth: 0, width: "100%", padding: 0, border: 0, background: "transparent", color: "inherit", font: "inherit", textAlign: "left", cursor: "pointer" }}>
-            {many ? <b data-you-n="" style={{ flexShrink: 0, minWidth: "1.4em", textAlign: "right", color: tint, opacity: 0.75 }}>{l.n}</b> : null}
+            data-you-colour={lineColour(i)} style={{ display: "flex", alignItems: "baseline", gap: 6, minWidth: 0, width: "100%", padding: 0, border: 0, background: "transparent", color: lineColour(i), font: "inherit", textAlign: "left", cursor: "pointer" }}>
+            {many ? <b data-you-n="" style={{ flexShrink: 0, minWidth: "1.4em", textAlign: "right", color: lineColour(i), opacity: 0.75 }}>{l.n}</b> : null}
             <span data-you-text="" style={whole ? { minWidth: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" } : { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{l.text}</span>
           </button>
         );

@@ -22,12 +22,17 @@ export const buildWords = (b: Project) => KIND_WORDS[kindOf(b)];
 export const modelUrl = (project: string, path: string) => `${HELPER_ORIGIN}/projects/model?project=${encodeURIComponent(project)}&path=${encodeURIComponent(path)}`;
 /** Back to .blend: the .blend itself, or one Blender makes from a .glb. */
 export const blendUrl = (project: string, path: string) => `${HELPER_ORIGIN}/projects/blend?project=${encodeURIComponent(project)}&path=${encodeURIComponent(path)}`;
+/** A model's picture, made once by the Helper (202 while Blender draws it). */
+export const previewUrl = (project: string, path: string) => `${HELPER_ORIGIN}/projects/preview?project=${encodeURIComponent(project)}&path=${encodeURIComponent(path)}`;
 /** What a model tile carries when it is dragged onto the board (`models/float/FloatModels.tsx` takes it). */
 export const MODEL_DRAG = "application/x-polio-model";
 
 /* ---- the Helper's list, read when the panel opens ---- */
 
-type Read = { list: ModelList | null; state: "idle" | "reading" | "ok" | "off"; at: number };
+/** "old": a Helper answers but is from before the model folders (Part 2: J's answered 403); "off": no Helper. */
+type Read = { list: ModelList | null; state: "idle" | "reading" | "ok" | "off" | "old"; at: number };
+/** Part 3: the Helper answers the folders but not the pictures (an older one): one line says so and tiles stop asking. */
+export const usePreviewsOld = create<{ old: boolean }>()(() => ({ old: false }));
 export const useModelList = create<Read>()(() => ({ list: null, state: "idle", at: 0 }));
 
 export async function readModelList(force = false): Promise<void> {
@@ -36,9 +41,19 @@ export async function readModelList(force = false): Promise<void> {
   useModelList.setState({ state: "reading" });
   try {
     const r = await fetch(`${HELPER_ORIGIN}/projects/models`, { cache: "no-store" });
+    if (r.status === 403 || r.status === 404) {
+      /* The Helper is there (it answered) but does not know the route: an older one. */
+      useModelList.setState({ state: "old", at: Date.now() });
+      return;
+    }
     if (!r.ok) throw new Error(String(r.status));
     useModelList.setState({ list: (await r.json()) as ModelList, state: "ok", at: Date.now() });
-  } catch { useModelList.setState({ state: "off", at: Date.now() }); }
+    usePreviewsOld.setState({ old: false }); /* read again (after an update): the pictures are asked for again */
+  } catch {
+    /* An older Helper refuses the route without the header the page needs, so it reads as a failure: /health says whether one is there. */
+    const there = await fetch(`${HELPER_ORIGIN}/health`, { cache: "no-store" }).then((h) => h.ok, () => false);
+    useModelList.setState({ state: there ? "old" : "off", at: Date.now() });
+  }
 }
 
 export function useModelFolders(on: boolean) {

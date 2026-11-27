@@ -9,7 +9,8 @@
  *   ● 🧹 SWEEP        busy · 339 MB                                   [Stop]
  *   ● 🧭 C4           idle 4 min · 380 MB · stops in 6 min            [Stop]
  *                     still running: bash.exe
- *   ● Test server · port 3131   its chat is gone · on 12 min · …      [Stop]
+ *       test server · port 3114   in use · 3.4 GB · stops in 5 min  [Stop]   (🧹 SWEEP3: under the chat that started it)
+ *   ● Test server · port 3131   its chat is gone · on 12 min · …      [Stop]   (no chat on the list: at the bottom)
  *   An idle program stops after 10 min (60 with something still running under it). …
  *
  *   · the rows come from the Helper (GET /lanes/chats), which reads the file Pleo's idle watch writes every minute
@@ -27,7 +28,8 @@ import { Cpu, X } from "lucide-react";
 import { HELPER_ORIGIN } from "../context";
 import { useLive } from "../feed";
 import {
-  GONE_WORDS, NO_HELPER_WORDS, OLD_HELPER_WORDS, STOPPED_WORDS, TITLE, keyWords, mbWords, nameWords, readRunning, serverName, serverWords, stateWords, stopsWords,
+  GONE_WORDS, NO_HELPER_WORDS, OLD_HELPER_WORDS, STOPPED_WORDS, TITLE, childName, groupRunning, keyWords, mbWords, nameWords, readRunning, serverName, serverWords, stateWords, stopsWords,
+  type RunServer,
   totalWords, underWords, watcherWords, worthALook, type RunningNow, type Who,
 } from "./running";
 
@@ -115,6 +117,7 @@ export function RunningOnPc({ who, priv = false, look = "icon", side = "left", k
   };
 
   const known = can === "yes" && now ? now : null;
+  const grouped = known ? groupRunning(known) : null;
   const look2 = known ? worthALook(known) : false;
   const why = can === "no-helper" ? NO_HELPER_WORDS : can === "old-helper" ? OLD_HELPER_WORDS : null;
   const label = known ? `${TITLE}: ${totalWords(known)}` : `${TITLE}${why ? `: ${why}` : ""}`;
@@ -129,6 +132,26 @@ export function RunningOnPc({ who, priv = false, look = "icon", side = "left", k
         className="shrink-0 rounded-md font-black" style={{ padding: "2px 10px", fontSize: 11, color: ask ? "#04121c" : "#fff", background: ask ? AMBER : "rgba(255,90,90,.28)", border: `1px solid ${ask ? AMBER : "rgba(255,120,120,.6)"}`, opacity: busy === pid ? 0.5 : 1 }}>
         {busy === pid ? "Stopping…" : ask ? "Working: stop?" : "Stop"}
       </button>
+    );
+  };
+
+  /** One test server: under its chat (indented, small name) or, with no chat on the list, at the bottom as before. */
+  const serverRow = (s: RunServer, under: boolean) => {
+    const name = priv ? (under ? "test server" : "Test server") : under ? childName(s) : serverName(s), words = serverWords(s, 10, tick);
+    const Tag = under ? "div" : "li";
+    return (
+      <Tag key={s.pid} data-running-row="server" data-running-pid={s.pid} data-running-orphan={s.orphan ? "1" : "0"} data-running-under-chat={under ? "1" : "0"} data-running-parts={s.parts} className="flex items-start gap-2" style={under ? { paddingLeft: 18 } : undefined}>
+        <span aria-hidden className="mt-1 inline-block size-2 shrink-0 rounded-sm" style={{ background: s.orphan ? AMBER : s.inUse ? "#3dffae" : "rgba(255,255,255,.3)" }} />
+        <span className="flex min-w-0 flex-1 flex-col" style={{ fontSize: under ? 11.5 : 12, lineHeight: 1.35 }}>
+          <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+            <b data-running-name="" style={{ color: under ? SOFT : "#fff", fontWeight: under ? 600 : 700 }}>{name}</b>
+            <span data-running-state="" className="min-w-0" style={{ color: s.orphan || (s.stopsAt !== null && !s.inUse) ? AMBER : SOFT }}>{words}</span>
+            {priv ? null : <span data-running-mem="" className="shrink-0 tabular-nums" style={{ color: SOFT }} title={s.parts > 1 ? `${s.parts} programs together` : undefined}>{mbWords(s.mb)}</span>}
+          </span>
+          {said[s.pid]?.bad ? <span data-running-said={s.pid} role="status" style={{ fontSize: 11, color: "#ffc9c9" }}>{said[s.pid]?.words}</span> : null}
+        </span>
+        {stopKey(s.pid, true, priv ? "this test server" : childName(s))}
+      </Tag>
     );
   };
 
@@ -150,39 +173,29 @@ export function RunningOnPc({ who, priv = false, look = "icon", side = "left", k
           {why ? <p data-running-why="" className="m-0 px-3 py-2" style={{ fontSize: 12, color: SOFT }}>{why}</p> : null}
           {known ? (
             <ul className="m-0 flex list-none flex-col gap-1.5 overflow-y-auto px-3 py-2">
-              {known.chats.map((c) => {
+              {grouped!.chats.map(({ chat: c, servers, mb }) => {
                 const w = who(c.chat), name = nameWords(c, w, priv), stops = stopsWords(c, tick), under = underWords(c.running);
                 return (
-                  <li key={c.pid} data-running-row="chat" data-running-pid={c.pid} data-running-status={c.status} data-running-known={w ? "1" : "0"} className="flex items-start gap-2">
-                    <span aria-hidden data-running-colour={w?.colour ?? ""} className="mt-1 inline-block size-2.5 shrink-0 rounded-full" style={{ background: w?.colour ?? "rgba(255,255,255,.3)" }} />
-                    <span className="flex min-w-0 flex-1 flex-col" style={{ fontSize: 12, lineHeight: 1.35 }}>
-                      <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
-                        <b data-running-name="" className="min-w-0 truncate" style={{ color: w?.colour ?? "#fff", maxWidth: "100%" }} title={priv ? undefined : c.name}>{name}</b>
-                        <span data-running-state="" className="shrink-0 font-bold" style={{ color: STATE_TINT[c.status] ?? SOFT }}>{stateWords(c)}</span>
-                        {priv ? null : <span data-running-mem="" className="shrink-0 tabular-nums" style={{ color: SOFT }}>{mbWords(c.mb)}</span>}
-                        {stops ? <span data-running-stops="" className="shrink-0" style={{ color: AMBER }}>{stops}</span> : null}
+                  <li key={c.pid} data-running-row="chat" data-running-pid={c.pid} data-running-status={c.status} data-running-known={w ? "1" : "0"} data-running-servers={servers.length} className="flex flex-col gap-1">
+                    <span className="flex items-start gap-2">
+                      <span aria-hidden data-running-colour={w?.colour ?? ""} className="mt-1 inline-block size-2.5 shrink-0 rounded-full" style={{ background: w?.colour ?? "rgba(255,255,255,.3)" }} />
+                      <span className="flex min-w-0 flex-1 flex-col" style={{ fontSize: 12, lineHeight: 1.35 }}>
+                        <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+                          <b data-running-name="" className="min-w-0 truncate" style={{ color: w?.colour ?? "#fff", maxWidth: "100%" }} title={priv ? undefined : c.name}>{name}</b>
+                          <span data-running-state="" className="shrink-0 font-bold" style={{ color: STATE_TINT[c.status] ?? SOFT }}>{stateWords(c)}</span>
+                          {priv ? null : <span data-running-mem="" className="shrink-0 tabular-nums" style={{ color: SOFT }} title={servers.length ? `the chat ${mbWords(c.mb)}, its test ${servers.length === 1 ? "server" : "servers"} ${mbWords(mb - c.mb)}` : undefined}>{mbWords(mb)}</span>}
+                          {stops ? <span data-running-stops="" className="shrink-0" style={{ color: AMBER }}>{stops}</span> : null}
+                        </span>
+                        {under ? <span data-running-under="" style={{ fontSize: 11, color: SOFT }}>{under}</span> : null}
+                        {said[c.pid]?.bad ? <span data-running-said={c.pid} role="status" style={{ fontSize: 11, color: "#ffc9c9" }}>{said[c.pid]?.words}</span> : null}
                       </span>
-                      {under ? <span data-running-under="" style={{ fontSize: 11, color: SOFT }}>{under}</span> : null}
-                      {said[c.pid]?.bad ? <span data-running-said={c.pid} role="status" style={{ fontSize: 11, color: "#ffc9c9" }}>{said[c.pid]?.words}</span> : null}
+                      {stopKey(c.pid, c.status === "idle", name)}
                     </span>
-                    {stopKey(c.pid, c.status === "idle", name)}
+                    {servers.map((s) => serverRow(s, true))}
                   </li>
                 );
               })}
-              {known.servers.map((s) => (
-                <li key={s.pid} data-running-row="server" data-running-pid={s.pid} data-running-orphan={s.orphan ? "1" : "0"} className="flex items-start gap-2">
-                  <span aria-hidden className="mt-1 inline-block size-2.5 shrink-0 rounded-sm" style={{ background: s.orphan ? AMBER : "rgba(255,255,255,.3)" }} />
-                  <span className="flex min-w-0 flex-1 flex-col" style={{ fontSize: 12, lineHeight: 1.35 }}>
-                    <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
-                      <b data-running-name="" style={{ color: "#fff" }}>{priv ? "Test server" : serverName(s)}</b>
-                      <span data-running-state="" className="min-w-0" style={{ color: s.orphan ? AMBER : SOFT }}>{serverWords(s)}</span>
-                      {priv ? null : <span data-running-mem="" className="shrink-0 tabular-nums" style={{ color: SOFT }}>{mbWords(s.mb)}</span>}
-                    </span>
-                    {said[s.pid]?.bad ? <span data-running-said={s.pid} role="status" style={{ fontSize: 11, color: "#ffc9c9" }}>{said[s.pid]?.words}</span> : null}
-                  </span>
-                  {stopKey(s.pid, true, priv ? "this test server" : serverName(s))}
-                </li>
-              ))}
+              {grouped!.loose.map((s) => serverRow(s, false))}
               {count === 0 ? <li data-running-none="" style={{ fontSize: 12, color: SOFT }}>{totalWords(known)}</li> : null}
             </ul>
           ) : null}

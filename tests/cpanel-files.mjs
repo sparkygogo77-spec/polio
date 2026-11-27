@@ -5,8 +5,8 @@
  *
  *   1. the C-Panel's head has one blue Files folder; the old folders that listed a build's chats are gone (part 5);
  *   2. it opens in the C-Panel itself, in place of the chats: the board stays in view, nothing opens to its right;
- *   3. folders only at the top, model projects first (Lanterns); a press goes in: its groups, then its models;
- *   4. a press on a .blend floats it beside the page from the Helper's .glb; a drag drops one where it is let go;
+ *   3. folders only at the top, model projects first (Lanterns); a press opens every model, groups as headings;
+ *   4. a tile's float button puts a .blend beside the page from the Helper's .glb; a drag drops one where let go;
  *      each model has a way back to .blend;
  *   5. × brings the chats back;
  *   6. Focus's cycler is in the C-Panel, not the toolbar: in the colour of the piece's project, its middle opens
@@ -43,6 +43,7 @@ const { check, done } = checker();
 /* ---- the stand-in Helper's model folders: Lanterns with a .blend and a .glb (Blender stands in: it copies a real .glb) ---- */
 const home = mkdtempSync(join(tmpdir(), "cpfiles-ui-"));
 const GLB = new URL("../public/models/dark_lantern.glb", import.meta.url);
+const PNG = new URL("./fixtures/decisions/a.png", import.meta.url);
 const root = join(home, "Documents", "LanternLive");
 mkdirSync(join(root, "lanterns"), { recursive: true }); mkdirSync(join(root, "constructs"), { recursive: true });
 writeFileSync(join(root, "lanterns", "fresh_lanterns.blend"), "BLENDER");
@@ -55,7 +56,7 @@ const { Pairing } = await import("../helper/server/pairing.ts");
 const models = await Sv.startHelperServer({
   runner: { subscribe: () => () => {}, snapshot: () => [], submit: async () => ({}), control: async () => ({ ok: true }) }, pairing: new Pairing({ show() {} }), port: 0, builderOrigin: new URL(BASE).origin,
   modelHome: home, blender: "C:/fake/blender.exe", modelCache: join(home, "cache"),
-  blenderRun: async (_exe, args) => { runs.push(args); const expr = args[args.indexOf("--python-expr") + 1]; const out = JSON.parse(/filepath=("[^"]+")/.exec(expr.split("\n").find((l) => /export_scene|save_as_mainfile/.test(l)))[1]); copyFileSync(GLB, out); return { code: 0, err: "" }; },
+  blenderRun: async (_exe, args) => { const expr = args[args.indexOf("--python-expr") + 1]; const out = JSON.parse([...expr.matchAll(/filepath\s*=\s*("[^"]+")/g)].pop()[1]); if (/render\.render/.test(expr)) { copyFileSync(PNG, out); return { code: 0, err: "" }; } runs.push(args); copyFileSync(GLB, out); return { code: 0, err: "" }; },
 });
 const call = (path, origin) => new Promise((resolve, reject) => {
   const req = request({ host: "127.0.0.1", port: models.port, path, headers: origin ? { origin } : {} }, (res) => { const parts = []; res.on("data", (c) => parts.push(c)); res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, buf: Buffer.concat(parts) })); });
@@ -94,20 +95,19 @@ try {
   await page.locator('[data-cpanel-files-folder="models:lanterns"]').click();
   await page.waitForSelector("[data-cpanel-files-group]", { timeout: 5000 }).catch(() => {});
   const groups = await page.evaluate(() => [...document.querySelectorAll("[data-cpanel-files-group]")].map((e) => e.getAttribute("data-cpanel-files-group")));
-  check("…Lanterns holds its groups, newest first", groups.join() === "lanterns,constructs", groups.join());
-  await page.locator('[data-cpanel-files-group="lanterns"]').click();
+  check("…Lanterns opens onto every model, its groups as headings, newest first", groups.join() === "lanterns,constructs", groups.join());
   await page.waitForSelector("[data-cpanel-files-model]", { timeout: 5000 }).catch(() => {});
   const ms = await page.evaluate(() => [...document.querySelectorAll("[data-cpanel-files-model]")].map((e) => `${e.getAttribute("data-cpanel-files-model")}|${e.getAttribute("draggable")}|${e.querySelector("[data-cpanel-files-blend]")?.getAttribute("href")?.includes("/projects/blend?") ? "blend" : "-"}`));
-  check("…and in a group, its models, each draggable with a way back to .blend", ms.length === 2 && ms.every((m) => m.endsWith("|true|blend")), JSON.stringify(ms));
+  check("…every model in one grid, each draggable with a way back to .blend", ms.length === 3 && ms.every((m) => m.endsWith("|true|blend")), JSON.stringify(ms));
   await shot("2-models");
 
   /* 4 */
   await page.waitForFunction(() => !!window.__floatModels, null, { timeout: 15_000 }).catch(() => {});
   const before = await page.evaluate(() => window.__floatModels?.list().length ?? -1);
-  await page.locator('[data-cpanel-files-model="lanterns/fresh_lanterns.blend"]').click();
+  await page.locator('[data-cpanel-files-model="lanterns/fresh_lanterns.blend"] [data-cpanel-files-float]').click();
   await page.waitForFunction((n) => (window.__floatModels?.list().length ?? 0) > n, before, { timeout: 15_000 }).catch(() => {});
   const added = await page.evaluate(() => window.__floatModels.list().slice(-1)[0]);
-  check("4. a press floats the .blend beside the page", !!added && added.name === "fresh_lanterns", JSON.stringify(added));
+  check("4. its float button puts the .blend beside the page", !!added && added.name === "fresh_lanterns", JSON.stringify(added));
   await page.waitForFunction(() => document.querySelectorAll("[data-float-model] canvas").length > 0, null, { timeout: 30_000 }).catch(() => {});
   await page.waitForTimeout(1500);
   check("…from the .glb Blender made in the background", asked.some((a) => a.startsWith("/projects/model?project=lanterns&path=lanterns%2Ffresh_lanterns.blend")) && runs.length === 1 && runs[0][0] === "-b", JSON.stringify({ asked, runs: runs.length }));

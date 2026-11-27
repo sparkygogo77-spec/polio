@@ -46,8 +46,8 @@ const runs = [];
 const fakeRun = async (exe, args) => {
   runs.push(args);
   const expr = args[args.indexOf("--python-expr") + 1];
-  const out = JSON.parse(/filepath=("[^"]+")/g.exec(expr.split("\n").find((l) => /export_scene|save_as_mainfile/.test(l)))[1]);
-  writeFileSync(out, /export_scene/.test(expr) ? "GLB-FROM-BLEND" : "BLEND-FROM-GLB");
+  const out = JSON.parse([...expr.matchAll(/filepath\s*=\s*("[^"]+")/g)].pop()[1]);
+  writeFileSync(out, /render\.render/.test(expr) ? "PNG-PREVIEW" : /export_scene/.test(expr) ? "GLB-FROM-BLEND" : "BLEND-FROM-GLB");
   return { code: 0, err: "" };
 };
 const cache = join(home, "cache");
@@ -94,6 +94,21 @@ try {
   const made = await get("/projects/blend?project=lanterns&path=lanterns/dark_lantern_g3.glb");
   ok(made.status === 200 && (await made.text()) === "BLEND-FROM-GLB" && runs.length === 3, "a .glb is made into a .blend");
   ok(!existsSync(join(root, "lanterns", "dark_lantern.glb")), "nothing written into J's folder");
+
+  console.log("6. a picture of each model (Part 2)");
+  const before = runs.length;
+  const first = await get("/projects/preview?project=lanterns&path=constructs/wall.blend");
+  ok(first.status === 202, "the first ask: Blender is drawing it (202)", String(first.status));
+  await new Promise((r) => setTimeout(r, 100));
+  const pic = await get("/projects/preview?project=lanterns&path=constructs/wall.blend");
+  ok(pic.status === 200 && pic.headers.get("content-type") === "image/png" && (await pic.text()) === "PNG-PREVIEW", "then the picture", String(pic.status));
+  const pr = runs.slice(before);
+  ok(pr.length === 1 && pr[0][0] === "-b" && /BLENDER_WORKBENCH/.test(pr[0][pr[0].indexOf("--python-expr") + 1]) && pr[0].some((a) => a.endsWith("wall.blend")), "drawn once, by Blender in the background, from the .blend itself", String(pr.length));
+  await get("/projects/preview?project=lanterns&path=constructs/wall.blend");
+  ok(runs.length === before + 1, "kept: asked again, nothing redrawn");
+  const glbPic = await get("/projects/preview?project=lanterns&path=lanterns/dark_lantern_g3.glb");
+  ok(glbPic.status === 202 && /import_scene\.gltf/.test(runs.at(-1)?.[runs.at(-1).indexOf("--python-expr") + 1] ?? ""), "a .glb is brought into an empty scene first");
+  ok((await get("/projects/preview?project=lanterns&path=../x.blend")).status === 404, "a picture only of a model in the project");
 } finally { await helper.close(); }
 
 console.log("4. no Blender");
@@ -105,6 +120,21 @@ console.log("4. no Blender");
     const r = await fetch(`http://127.0.0.1:${h.port}/projects/model?project=lanterns&path=root_scene.blend`, { headers: { origin: B } });
     const b = await r.json();
     ok(r.status === 503 && /Blender isn't on this PC/.test(b.error), "a .blend says why in words", b.error);
+  } finally { await h.close(); }
+}
+
+console.log("7. a picture Blender cannot draw says so, once");
+{
+  let tries = 0;
+  const h = await start("C:/fake/blender.exe", async () => { tries++; return { code: 1, err: "Error: cannot read file" }; });
+  try {
+    const u = `http://127.0.0.1:${h.port}/projects/preview?project=lanterns&path=root_scene.blend`;
+    const a = await fetch(u, { headers: { origin: B } });
+    await new Promise((r) => setTimeout(r, 100));
+    const b = await fetch(u, { headers: { origin: B } });
+    const j = await b.json();
+    await fetch(u, { headers: { origin: B } });
+    ok(a.status === 202 && b.status === 404 && /cannot read file/.test(j.error) && tries === 1, "404 in words, never tried again", `${a.status} ${b.status} ${tries} ${j.error}`);
   } finally { await h.close(); }
 }
 
@@ -120,6 +150,8 @@ console.log("5. a real .blend through Blender");
     const out = await P.convert(src, "glb", { blender: exe, dir: join(home, "real-cache") });
     const head = readFileSync(out).subarray(0, 4).toString("latin1");
     ok(head === "glTF", "Blender made a real .glb", `${head} in ${Date.now() - t0} ms`);
+    const png = await P.convert(src, "png", { blender: exe, dir: join(home, "real-cache") });
+    ok(readFileSync(png).subarray(1, 4).toString("latin1") === "PNG", "and a real picture of it");
     console.log(`  (${Math.round((Date.now() - t0) / 100) / 10} s)`);
   }
 }
