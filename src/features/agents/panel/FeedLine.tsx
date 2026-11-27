@@ -8,7 +8,7 @@
  */
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { ListChecks, X } from "lucide-react";
+import { Activity, CircleCheck, Hand, ListChecks, Pause, X } from "lucide-react";
 import { create } from "zustand";
 import type { LaneChat } from "../lanes";
 import { scrub } from "../privacy";
@@ -17,6 +17,9 @@ import { DEFAULT_PICKS, FEEDS, LEFT_OUT, LINE_JOIN, extrasOf, readPicks, running
 export const FEEDS_KEY = "polio.feeds";
 export const FEEDS_SEEN_KEY = "polio.feeds.seen";
 const INK = "#f6f1ff", SOFT = "#d9d0ee", DIM = "#a9b6c8";
+const SANS = "'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif";
+/** The tracker's height: the head's thick bar (18) and a little more, never the thin line. */
+export const TRACK_H = 20;
 
 const load = (): { picks: FeedPicks; seen: boolean } => {
   try { return { picks: readPicks(JSON.parse(localStorage.getItem(FEEDS_KEY) ?? "null")), seen: localStorage.getItem(FEEDS_SEEN_KEY) === "1" }; } catch { return { picks: { ...DEFAULT_PICKS }, seen: false }; }
@@ -41,27 +44,44 @@ export function useFeedPicks(): FeedPicks {
   return picks;
 }
 
+const STATE_ICON: Record<string, { Icon: typeof Activity; tint: string; words: string }> = {
+  work: { Icon: Activity, tint: "#3dffae", words: "working" },
+  need: { Icon: Hand, tint: "#ff8a8a", words: "waits on you" },
+  done: { Icon: CircleCheck, tint: "#9fe3ff", words: "finished" },
+  park: { Icon: Pause, tint: "#b8c0d0", words: "parked" },
+};
+
 /**
- * The running line: one line, newest words at the right end; older words slip off the left under a fade. The whole
- * line on hover. Nothing shows until the chat has written something.
+ * The tracker: one good, thick line on every chat card, folded or open, running or not (📡 FEEDLINE 2, J 26 Nov:
+ * "One good line at all times is always a must"). Left, the chat's state as an icon in its colour; then its running
+ * line, newest words at the right end, older words slipping off the left under a fade (the whole line on hover). A
+ * chat that has written nothing yet still gets the line: its state and how long since it last moved.
  */
-export function FeedLine({ chat, priv = false }: { chat: LaneChat; priv?: boolean }) {
-  const picks = useFeedPicks();
+export function FeedLine({ chat, priv = false, age = "" }: { chat: LaneChat; priv?: boolean; age?: string }) {
   const words = React.useMemo(() => runningLine(chat), [chat]);
-  if (!picks.line || !words) return null;
-  const said = scrub(priv, words);
-  const parts = said.split(LINE_JOIN);
+  const st = STATE_ICON[chat.state] ?? STATE_ICON.park!;
+  const said = words ? scrub(priv, words) : "";
+  const parts = said ? said.split(LINE_JOIN) : [];
+  const idle = [st.words, age ? `last moved ${age}` : ""].filter(Boolean).join(" · ");
   return (
-    <div data-feed-line={chat.id} title={said} className="flex min-w-0 justify-end overflow-hidden whitespace-nowrap"
-      style={{ fontSize: 11, lineHeight: "16px", color: DIM, WebkitMaskImage: "linear-gradient(to right, transparent 0, #000 22px)", maskImage: "linear-gradient(to right, transparent 0, #000 22px)" }}>
-      <span data-feed-line-words="" className="shrink-0">
-        {parts.map((p, i) => (
-          <React.Fragment key={i}>
-            {i ? <span style={{ color: "rgba(169,182,200,.55)" }}>{LINE_JOIN}</span> : null}
-            <span data-feed-newest={i === parts.length - 1 ? "" : undefined} style={i === parts.length - 1 ? { color: INK } : undefined}>{p}</span>
-          </React.Fragment>
-        ))}
+    <div data-feed-line={chat.id} data-feed-empty={said ? undefined : "1"} title={said || idle} onClick={(e) => e.stopPropagation()}
+      className="flex min-w-0 shrink-0 items-center overflow-hidden whitespace-nowrap"
+      style={{ height: TRACK_H, boxSizing: "border-box", gap: 6, padding: "0 9px 0 5px", borderRadius: 999, background: "rgba(4,6,12,.74)", border: "1px solid rgba(255,255,255,.34)", textShadow: "none", font: `700 11px/1 ${SANS}` }}>
+      <span data-feed-state={chat.state} role="img" aria-label={st.words} className="inline-flex shrink-0 items-center justify-center rounded-full" style={{ width: 14, height: 14, color: st.tint }}>
+        <st.Icon style={{ width: 13, height: 13 }} strokeWidth={2.4} />
       </span>
+      {parts.length ? (
+        <span className="flex min-w-0 flex-1 justify-end overflow-hidden" style={{ WebkitMaskImage: "linear-gradient(to right, transparent 0, #000 22px)", maskImage: "linear-gradient(to right, transparent 0, #000 22px)" }}>
+          <span data-feed-line-words="" className="shrink-0" style={{ color: DIM }}>
+            {parts.map((p, i) => (
+              <React.Fragment key={i}>
+                {i ? <span style={{ color: "rgba(169,182,200,.55)" }}>{LINE_JOIN}</span> : null}
+                <span data-feed-newest={i === parts.length - 1 ? "" : undefined} style={i === parts.length - 1 ? { color: INK } : undefined}>{p}</span>
+              </React.Fragment>
+            ))}
+          </span>
+        </span>
+      ) : <span data-feed-idle="" className="min-w-0 flex-1 truncate" style={{ color: DIM }}>{idle}</span>}
     </div>
   );
 }

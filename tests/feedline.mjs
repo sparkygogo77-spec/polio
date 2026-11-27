@@ -31,8 +31,8 @@ check("a new step adds to the end", l2.endsWith("› Ran the type check") && l2.
 const many = { history: [], messages: [], whole: { messages: [], log: Array.from({ length: 40 }, (_, i) => ({ at: ago(60 - i), text: `Step ${i + 1}: ran the long check over every part of the board again`, kind: "run" })) } };
 const l3 = F.runningLine(many);
 check("it stays short: older words drop off the left, the newest stays whole", l3.length <= F.LINE_CHARS + 1 && l3.startsWith("…") && l3.endsWith("Step 40: ran the long check over every part of the board again"), `${l3.length}: ${l3}`);
-check("the checklist lists every feed, one plain line each", F.FEEDS.length >= 12 && F.FEEDS.every((f) => f.words.length < 50 && !/[\\/]/.test(f.words)) && F.FEEDS[0].key === "line");
-check("a saved pick lays over the defaults", F.readPicks({ line: false, bogus: true }).line === false && F.readPicks(null).context === true && !("bogus" in F.readPicks({ bogus: true })));
+check("the checklist lists every feed, one plain line each", F.FEEDS.length >= 12 && F.FEEDS.every((f) => f.words.length < 50 && !/[\\/]/.test(f.words)));
+check("a saved pick lays over the defaults", F.readPicks({ age: false, bogus: true }).age === false && F.readPicks(null).age === true && !("bogus" in F.readPicks({ bogus: true })));
 
 /* ------------------------------------------------------------------ part 2: the Builder */
 const BASE = (process.argv[2] ?? "").replace(/\/$/, "");
@@ -85,7 +85,7 @@ try {
   const openOf = (id) => page.locator(`${pane(id)} [data-manager-pane-head]`).getAttribute("aria-expanded");
   const folded = await openOf(BENCH.id);
   const a = await lineOf(BENCH.id);
-  check(`a ${folded === "true" ? "open" : "folded"} card shows the line, one line high, newest at the right`, !!a && /Read the brief › Edited \S+/.test(a.text) && !/[\/]/.test(a.text) && a.h <= 18 && /^Edited \S+$/.test(a.newest) && a.right >= -1, JSON.stringify(a));
+  check(`a ${folded === "true" ? "open" : "folded"} card shows the line, one line high, newest at the right`, !!a && /Read the brief › Edited \S+/.test(a.text) && !/[\/]/.test(a.text) && a.h <= 22 && /^Edited \S+$/.test(a.newest) && a.right >= -1, JSON.stringify(a));
   const s = await lineOf(SLIM.id);
   check("the line takes the row's last words when nothing newer is in its terminal", !!s && s.newest === "Done: the slim header is in.", JSON.stringify(s));
   check("and the open card does not say them twice", ((await page.locator(pane(SLIM.id)).innerText()).match(/Done: the slim header is in\./g) ?? []).length === 1);
@@ -105,7 +105,7 @@ try {
   await page.waitForFunction((id) => /type check over/.test(document.querySelector(`[data-agents-left] [data-manager-pane="${id}"] [data-feed-newest]`)?.textContent ?? ""), BENCH.id, { timeout: 20_000 }).catch(() => {});
   const c = await lineOf(BENCH.id);
   check("a new step is added at the end of the line", !!c && c.newest.startsWith("Ran the type check") && /Edited \S+ ›/.test(c.text), JSON.stringify(c));
-  check("and it stays one line", !!c && c.h <= 18, JSON.stringify(c));
+  check("and it stays one line", !!c && c.h <= 22, JSON.stringify(c));
   await shoot("3-new-step");
 
   /* the checklist: opens only on a press */
@@ -119,11 +119,12 @@ try {
   await shoot("4-checklist");
 
   /* untick the line: gone from every card; untick context: the context words go */
-  await page.locator('[data-feed-tick="line"]').uncheck();
-  await page.locator('[data-feed-tick="context"]').uncheck();
+  /* FEEDLINE 2: the line is always on and context left the card, so the ticks tried are time and model. */
+  await page.locator('[data-feed-tick="age"]').uncheck();
+  await page.locator('[data-feed-tick="model"]').uncheck();
   await page.waitForTimeout(300);
-  check("unticking the line hides it on every card", (await page.locator(`${L}[data-feed-line]`).count()) === 0);
-  check("unticking context hides it on every card", !/context now/.test(await page.locator(`${L}[data-manager-pane="${BENCH.id}"]`).innerText()) && !/context now/.test(await page.locator(pane(SLIM.id)).innerText()));
+  check("unticking time hides it on every card", (await page.locator(`${pane(BENCH.id)} [data-manager-age]`).count()) === 0 && (await page.locator(`${pane(SLIM.id)} [data-manager-age]`).count()) === 0);
+  check("unticking model hides it on every card", (await page.locator(`${pane(BENCH.id)} [data-manager-chip]`).count()) === 0 && (await page.locator(`${pane(SLIM.id)} [data-manager-chip]`).count()) === 0);
   /* tick an extra on: it shows on every card */
   await page.locator('[data-feed-tick="turns"]').check();
   await page.waitForTimeout(300);
@@ -131,10 +132,10 @@ try {
   await shoot("5-picked");
   /* the pick is kept: after a reload the line is still off */
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("polio.feeds") ?? "{}"));
-  check("the pick is saved", saved.line === false && saved.context === false && saved.turns === true, JSON.stringify(saved));
-  await page.locator('[data-feed-tick="line"]').check();
+  check("the pick is saved", saved.age === false && saved.model === false && saved.turns === true, JSON.stringify(saved));
+  await page.locator('[data-feed-tick="age"]').check();
   await page.waitForTimeout(300);
-  check("ticking the line back shows it again", (await page.locator(`${L}[data-feed-line]`).count()) >= 2);
+  check("ticking time back shows it again", (await page.locator(`${pane(BENCH.id)} [data-manager-age]`).count()) === 1);
   check("the key's dot is gone once opened", (await key.getAttribute("data-feed-seen")) === "1");
   check("no page errors", errors.length === 0, errors.slice(0, 2).join(" | "));
 } finally {
