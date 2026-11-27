@@ -51,3 +51,22 @@ export function ageOf(at: number, now = Date.now()): string {
   const h = Math.round(m / 60);
   return h < 48 ? `${h} h` : `${Math.round(h / 24)} d`;
 }
+
+/**
+ * 📁 CPFILES Part 3 (J's picture, 27 Nov: each model twice, "952_titanic_detail .glb and .blend side by side"): one
+ * tile per model. A .blend and a .glb with the same name in the same folder are one model: it opens from the .glb
+ * (no Blender needed) and saves as the .blend.
+ */
+export interface ModelItem extends ModelFile { blendPath: string; both: boolean }
+export function onePerModel(models: readonly ModelFile[]): ModelItem[] {
+  const by = new Map<string, ModelFile[]>();
+  for (const m of models) {
+    const key = `${m.path.slice(0, m.path.lastIndexOf("/") + 1)}${m.name}`.toLowerCase();
+    (by.get(key) ?? by.set(key, []).get(key)!).push(m);
+  }
+  return [...by.values()].map((same) => {
+    const glb = same.find((m) => m.ext === "glb"), blend = same.find((m) => m.ext === "blend");
+    const open = glb ?? blend ?? same[0]!;
+    return { ...open, at: Math.max(...same.map((m) => m.at)), blendPath: (blend ?? open).path, both: !!glb && !!blend };
+  }).sort((a, b) => b.at - a.at);
+}
