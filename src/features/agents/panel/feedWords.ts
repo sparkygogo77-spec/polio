@@ -113,7 +113,7 @@ export function readPicks(raw: unknown): FeedPicks {
   return out;
 }
 
-const STATE_WORDS: Record<string, string> = { work: "working", need: "waits on you", done: "finished", park: "parked" };
+const STATE_WORDS: Record<string, string> = { work: "working", need: "waits on you", done: "finished", park: "parked", rest: "idle" };
 
 /** 📊 INFOLINE: what a card knows beyond the chat's row: the clock, its open questions and the Helper's watch read. */
 export interface FeedMore { now?: number; askedAt?: (string | number)[]; spent?: { total: number; out: number; calls: number } | null; helpers?: number; jobs?: number; coordName?: (id: string) => string }
