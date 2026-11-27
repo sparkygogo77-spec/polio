@@ -12,7 +12,7 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { CircleHelp, Images, RotateCcw, X } from "lucide-react";
-import { rehashOf, rehashWords } from "./rehash";
+import { plainRefusal, rehashOf, rehashWords } from "./rehash";
 import { STATE_COLOUR, type LaneChat, type LanesFeed } from "../lanes";
 import { areaColour, areaOf } from "../manager";
 import { KindIcon, KIND_WORDS, madeBy } from "../kinds";
@@ -83,6 +83,23 @@ function RehashButton({ feed, now, tone, send }: { feed: LanesFeed | null; now: 
   const [asking, setAsking] = React.useState(false);
   const [said, setSaid] = React.useState("");
   const [busy, setBusy] = React.useState(false);
+  /* 🎯 BOARDIN (J, 27 Nov: "the box is also stuck within the coordinator pane"): the box floats on the page, under the pill, never clipped by the pane. */
+  const pillRef = React.useRef<HTMLButtonElement>(null);
+  const [at, setAt] = React.useState<{ top: number; left: number } | null>(null);
+  const showing = asking || !!said;
+  React.useLayoutEffect(() => {
+    if (!showing) return;
+    const place = () => {
+      const b = pillRef.current?.getBoundingClientRect();
+      if (!b) return;
+      const w = 250, vw = window.innerWidth;
+      setAt({ top: Math.round(b.bottom + 6), left: Math.round(Math.max(8, Math.min(b.left, vw - w - 8))) });
+    };
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => { window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
+  }, [showing]);
   React.useEffect(() => {
     if (!asking) return;
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); setAsking(false); } };
@@ -93,25 +110,25 @@ function RehashButton({ feed, now, tone, send }: { feed: LanesFeed | null; now: 
     setBusy(true);
     const says = await send({ kind: "rehash", target: "old-questions", questions: r.questions, chats: r.chats, estTokens: r.estTokens });
     setBusy(false); setAsking(false);
-    setSaid(says ? `Not queued. ${says}` : "Queued: the coordinator rehashes them on your next message.");
+    setSaid(says ? `Not queued. ${plainRefusal(says)}` : "Queued: the coordinator rehashes them on your next message.");
     setTimeout(() => setSaid(""), 6000);
   };
   const pill: React.CSSProperties = { display: "inline-flex", alignItems: "center", gap: 5, height: 22, padding: "0 9px", borderRadius: 999, fontSize: 11, fontWeight: 800, fontFamily: SANS, color: asking ? "#04121c" : INK, background: asking ? tone : "rgba(255,255,255,.1)", border: `1px solid ${asking ? tone : "rgba(255,255,255,.35)"}`, opacity: r.questions ? 1 : 0.55 };
   return (
     <span className="relative inline-flex">
-      <button type="button" data-head-rehash={r.questions} aria-expanded={asking} disabled={!r.questions} title={r.questions ? `Rehash: ${r.questions} questions open over a day` : "Rehash: no question has waited over a day"} style={pill} onClick={() => setAsking((a) => !a)}>
+      <button ref={pillRef} type="button" data-head-rehash={r.questions} aria-expanded={asking} disabled={!r.questions} title={r.questions ? `Rehash: ${r.questions} questions open over a day` : "Rehash: no question has waited over a day"} style={pill} onClick={() => setAsking((a) => !a)}>
         <RotateCcw style={{ width: 12, height: 12 }} />Rehash<b data-head-rehash-count="" style={{ color: asking ? "#04121c" : r.questions ? STATE_COLOUR.need : SOFT }}>{r.questions}</b>
       </button>
-      {asking ? (
-        <span data-head-rehash-confirm="" role="alertdialog" aria-label="Queue a rehash" className="absolute z-50 flex flex-col gap-2 rounded-xl" style={{ top: 28, left: 0, width: 250, padding: "9px 11px", background: "rgba(10,6,20,.97)", border: `1px solid ${tone}`, fontSize: 12, lineHeight: 1.4, color: INK, fontFamily: SANS, boxShadow: "0 8px 24px rgba(0,0,0,.5)" }}>
+      {asking && at ? createPortal(
+        <span data-head-rehash-confirm="" role="alertdialog" aria-label="Queue a rehash" className="fixed z-[200] flex flex-col gap-2 rounded-xl" style={{ top: at.top, left: at.left, width: 250, padding: "9px 11px", background: "rgba(10,6,20,.97)", border: `1px solid ${tone}`, fontSize: 12, lineHeight: 1.4, color: INK, fontFamily: SANS, boxShadow: "0 8px 24px rgba(0,0,0,.5)" }}>
           <span data-head-rehash-words="">{rehashWords(r)}</span>
           <span className="flex gap-1.5">
             <button type="button" data-head-rehash-queue="" disabled={busy} onClick={() => void queue()} className="rounded-md font-black" style={{ height: 24, padding: "0 12px", color: "#04121c", background: "#fff", opacity: busy ? 0.6 : 1 }}>Queue</button>
             <button type="button" data-head-rehash-cancel="" onClick={() => setAsking(false)} className="rounded-md font-bold" style={{ height: 24, padding: "0 10px", color: INK, background: "rgba(255,255,255,.14)" }}>Cancel</button>
           </span>
-        </span>
+        </span>, document.body,
       ) : null}
-      {said ? <span data-head-rehash-said="" role="status" className="absolute z-50 rounded-lg" style={{ top: 28, left: 0, width: 250, padding: "6px 9px", fontSize: 11.5, background: "rgba(10,6,20,.97)", border: "1px solid rgba(255,255,255,.3)", color: /^Not/.test(said) ? "#ffc9c9" : "#b8f5c8", fontFamily: SANS }}>{said}</span> : null}
+      {said && at ? createPortal(<span data-head-rehash-said="" role="status" className="fixed z-[200] rounded-lg" style={{ top: at.top, left: at.left, width: 250, padding: "6px 9px", fontSize: 11.5, background: "rgba(10,6,20,.97)", border: "1px solid rgba(255,255,255,.3)", color: /^Not/.test(said) ? "#ffc9c9" : "#b8f5c8", fontFamily: SANS }}>{said}</span>, document.body) : null}
     </span>
   );
 }

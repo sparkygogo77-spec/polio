@@ -27,3 +27,15 @@ export function rehashWords(r: Rehash): string {
   const n = (k: number, one: string) => `${k} ${one}${k === 1 ? "" : "s"}`;
   return `${n(r.questions, "old question")} from ${n(r.chats, "chat")}, about ${Math.round(r.estTokens / 1000)}k tokens. Queue it?`;
 }
+
+/**
+ * 🎯 BOARDIN (J, 27 Nov: after Queue the box said "Not queued. Not sent: it is {kind, target}: kind one of model, …").
+ * That is a Helper older than the Rehash press: it lists the presses it knows and `rehash` is not among them. Said in
+ * plain words, with the one thing to do. Anything else the Helper says comes through as it is, without a `{…}`.
+ */
+export function plainRefusal(says: string): string {
+  const known = /kind one of ([a-z\-, ]+)/i.exec(says);
+  if (known && !known[1]!.split(/,\s*/).includes("rehash")) return "Your Polio Helper is older than this button. Run Update Polio Helper, then press Queue again.";
+  if (/\{[^}]*\}/.test(says)) return "The Helper did not understand that press. Run Update Polio Helper, then press Queue again.";
+  return says;
+}

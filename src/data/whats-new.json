@@ -1195,6 +1195,19 @@
         { "words": "The coloured line down the side of your lines in the coordinator box" }
       ],
       "merge": 198
+    },
+    {
+      "merge": 199,
+      "commit": "lane",
+      "at": "2026-11-27T15:00:00Z",
+      "added": [
+        { "words": "On an Interface the mouse wheel zooms with no key held, over the screens and over the grey ground beside them; Ctrl+wheel still zooms", "where": "[data-ctx='studio-canvas']", "in": "Builder, an Interface open on the board", "explain": "Turn the wheel anywhere on the board, on a screen or the empty ground, and it zooms about the pointer. Lists and text boxes that scroll keep their own wheel." },
+        { "words": "On an Interface a drag on the ground moves the board any way, up and down as well as across", "where": "[data-ctx='studio-canvas']", "in": "Builder, an Interface open on the board" },
+        { "words": "The Rehash box floats whole above everything, under its pill, never cut by the coordinator panel", "where": "[data-head-rehash]", "in": "Builder, the coordinator column's head" },
+        { "words": "A refused Rehash says in plain words what to do: an older Helper asks you to run Update Polio Helper", "where": "[data-head-rehash]", "in": "Builder, the coordinator column's head" },
+        { "words": "One coordinator is one column: two rows for the same coordinator no longer draw two identical columns", "where": "[data-manager-columns]", "in": "Builder, the coordinator panel" }
+      ],
+      "removed": []
     }
   ]
 }
