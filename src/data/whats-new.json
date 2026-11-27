@@ -1270,6 +1270,17 @@
       "commit": "lane",
       "at": "2026-11-27T16:30:00-08:00",
       "added": [
+        { "words": "🧩 Paste your snips onto any screen: Ctrl+V drops the picture at the pointer, full size, over whatever is there", "where": "[data-pasteup-layers]", "in": "Builder, anywhere (not while typing)", "explain": "Drag to move, pull a corner to stretch (Shift keeps its shape), ✂ crops, ◐ fades, ▲▼ stack, ✕ deletes. Alt+drop a picture file does the same; they stay with the board after a reload." },
+        { "words": "👁 One switch hides or shows every pasted picture, so you can edit what is under them", "where": "[data-pasteup-toggle]", "in": "Builder → the small bar beside your pasted pictures", "explain": "It also hides the chats' pictures shown over screens. Press again to bring them all back." },
+        { "words": "Send this look: one press sends the view with your pictures on it to the coordinator", "where": "[data-pasteup-send]", "in": "Builder → the small bar beside your pasted pictures", "explain": "It carries the whole picture, each pasted picture on its own with what UI and part it sits over, and your words in the message box. Mark up's 📸 Snapshot now carries them too." }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 205,
+      "commit": "lane",
+      "at": "2026-11-27T16:30:00-08:00",
+      "added": [
         { "words": "Running on this PC: each test server sits under the chat that started it, one line per server with its memory added up, and the chat shows its own and its servers' memory together", "where": "[data-running-key]", "in": "Agents → coordinator panel", "path": ["[data-agents-key]"], "explain": "Press the chip key. A server whose chat has gone still shows at the bottom. One Stop on a server stops its starter, the server and its build workers together." },
         { "words": "Test servers stop on their own: after 5 minutes with no request, and when the chat that started them ends its turn; each says when it will stop", "where": "[data-running-key]", "in": "Agents → coordinator panel", "path": ["[data-agents-key]"], "explain": "A chat can keep one for its next step by saying so on its label. A server you start from your own terminal is left alone." }
       ],

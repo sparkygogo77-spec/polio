@@ -38,6 +38,7 @@ import { boardFrame, boxOf, describe, elementMap, isClosed, LAYER, register, sub
 import { nameOf } from "./edits";
 import { askNote, closeMarkup, markSent, useMarkup, withIterations } from "./store";
 import { landOnModels } from "@/features/models/float/store";
+import { layerPaints, rowsWithPictures, rowWords as pasteRowWords } from "@/features/pasteup/compose";
 
 type Tool = "auto" | "arrow" | "area" | "move" | "focus" | "rename" | "edges";
 type Paint = (g: CanvasRenderingContext2D, map: (p: Pt) => Pt, k: number) => void;
@@ -914,8 +915,12 @@ function Layer() {
     const view: Box = { x: 0, y: 0, w: window.innerWidth, h: window.innerHeight };
     const f = boardFrame();
     const area = f ? { x: Math.max(0, f.rect.left), y: Math.max(0, f.rect.top), w: Math.min(view.w, f.rect.right) - Math.max(0, f.rect.left), h: Math.min(view.h, f.rect.bottom) - Math.max(0, f.rect.top) } : view;
-    const picture = area.w > 0 && area.h > 0 ? await pictureOf(area, edits.map((e, i) => paintEdit(e, shownN(i, first))), [], missing, 1400) : null;
-    const r = await post({ kind: "snapshot", target: "coordinator", note: wordsNow() || undefined, picture, map: elementMap(), missing: [...missing], view: viewOf() });
+    /* 🧩 PASTEUP: the pasted pictures that are shown are drawn on it (under the edits) and listed beside it. */
+    const pasted = await rowsWithPictures();
+    const paints = [...(await layerPaints()), ...edits.map((e, i) => paintEdit(e, shownN(i, first)))];
+    const picture = area.w > 0 && area.h > 0 ? await pictureOf(area, paints, [], missing, 1400) : null;
+    const said = [wordsNow(), pasted.length ? `Pasted pictures on the view:\n${pasteRowWords(pasted)}` : ""].filter(Boolean).join("\n\n");
+    const r = await post({ kind: "snapshot", target: "coordinator", note: said || undefined, picture, ...(pasted.length ? { layers: pasted } : {}), map: elementMap(), missing: [...missing], view: viewOf() });
     setBusy(false);
     setSaid(r || "Snapshot saved: the coordinator can publish it for your comments.");
   };
