@@ -151,9 +151,9 @@ export function moreOf(chat: Pick<LaneChat, "state" | "begun" | "steps" | "budge
 
 /**
  * 📊 INFOLINE (J, 26 Nov: "without these lines that always mention merging and all that is the space of it"): words
- * about the chat's own housekeeping (pushed, waits to merge, tests, handover) say nothing J acts on.
+ * about the chat's own housekeeping (pushed, waits to merge, tests pass, handover) say nothing J acts on. A step of real work ("Ran the type check") is not housekeeping.
  */
-export const isHousekeeping = (text: string): boolean => /\b(push(ed)?|merg(e|ed|ing)|pull request|PR body|type ?check|tests? (pass|passes|green)|handover|whats-new)\b/i.test(text);
+export const isHousekeeping = (text: string): boolean => /\b(push(ed)?|merg(e|ed|ing)|pull request|PR body|tests? (pass|passes|green)|handover|whats-new)\b/i.test(text);
 
 /** The running line without the housekeeping steps. Empty when nothing else was written. */
 export function calmLine(chat: Pick<LaneChat, "messages" | "history" | "whole" | "last" | "report">): string {

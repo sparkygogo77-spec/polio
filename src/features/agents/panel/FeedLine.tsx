@@ -15,7 +15,7 @@ import { scrub } from "../privacy";
 import { useWatch } from "../watch/store";
 import { jobsOf } from "../watch/watch";
 import { DEFAULT_PICKS, FEEDS, LEFT_OUT, LINE_JOIN, extrasOf, moreOf, readPicks, runningLine, type FeedKey, type FeedPicks } from "./feedWords";
-import { readLook, readMarkSet, type InfoLook, type MarkSet } from "./InfoLine";
+import { readMarkSet, type MarkSet } from "./InfoLine";
 
 export const FEEDS_KEY = "polio.feeds";
 export const FEEDS_SEEN_KEY = "polio.feeds.seen";
@@ -28,10 +28,10 @@ const load = (): { picks: FeedPicks; seen: boolean } => {
   try { return { picks: readPicks(JSON.parse(localStorage.getItem(FEEDS_KEY) ?? "null")), seen: localStorage.getItem(FEEDS_SEEN_KEY) === "1" }; } catch { return { picks: { ...DEFAULT_PICKS }, seen: false }; }
 };
 
-interface FeedState { picks: FeedPicks; seen: boolean; loaded: boolean; /** 📊 INFOLINE: the info line's look and the model marks, for J's picture round ("0": the card as it was). */ look: InfoLook; marks: MarkSet; set: (k: FeedKey, on: boolean) => void; saw: () => void; load: () => void }
+interface FeedState { picks: FeedPicks; seen: boolean; loaded: boolean; /** 📊 INFOLINE: which set of model marks is drawn (J's picture round; "p4" until he picks). */ marks: MarkSet; set: (k: FeedKey, on: boolean) => void; saw: () => void; load: () => void }
 export const useFeeds = create<FeedState>((setState, get) => ({
-  picks: { ...DEFAULT_PICKS }, seen: false, loaded: false, look: "0", marks: "a",
-  load: () => { if (!get().loaded && typeof window !== "undefined") setState({ ...load(), look: readLook(), marks: readMarkSet(), loaded: true }); },
+  picks: { ...DEFAULT_PICKS }, seen: false, loaded: false, marks: "p4",
+  load: () => { if (!get().loaded && typeof window !== "undefined") setState({ ...load(), marks: readMarkSet(), loaded: true }); },
   set: (k, on) => {
     const picks = { ...get().picks, [k]: on };
     setState({ picks });

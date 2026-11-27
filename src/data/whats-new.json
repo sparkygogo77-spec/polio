@@ -1099,7 +1099,7 @@
     {
       "merge": "lane",
       "commit": "lane",
-      "at": "2026-11-27T03:03:54.779Z",
+      "at": "2026-11-27T03:17:08.739Z",
       "added": [
         { "words": "One info line on every chat card: everything you ticked, always in view", "where": "[data-info-line]", "in": "Agents → chat cards", "path": ["[data-agents-key]"],"explain": "Under each chat's name: its questions and pictures, steps of its budget, turns, tokens spent, times compacted and the time since its last step, each a small icon and a short code. Hover one for what it is. Nothing is behind a hover." },
         { "words": "Fifteen more things a chat card can show, all off until you tick them", "where": "[data-feed-key]", "in": "Agents → coordinator head", "path": ["[data-agents-key]"],"explain": "Press the tick-list key. New rows: how long it has run, steps left, how long its oldest question has waited, tokens it wrote, requests, helpers, jobs left running, files written, messages, a mark when it goes quiet, its job, what it works on, its kind, its folder, and the PC bar. Your seven stay ticked." },

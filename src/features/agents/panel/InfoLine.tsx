@@ -2,31 +2,28 @@
 /**
  * 📊 INFOLINE (J, 26 Nov: "I want iterations on what my single info line should look like, if i have to hover multiple
  * things … all the information its always there"): ONE line on a chat card that carries everything J ticked in "Every
- * chat card shows", always in view. Four looks for his picture round (nothing is chosen yet; the card keeps its
- * old look until this browser is told one, as the PC bar's round did with `polio.manager.pcbar`):
+ * chat card shows", always in view. J chose look A of the round: a small icon and a short code per fact, on its own
+ * line under the name (the three other looks are gone).
  *
- *   a  codes    a small icon and a short code per fact, on its own line under the name
- *   b  gauges   each fact as a small drawing with its number (ring, pips, bar, notches)
- *   c  in the tracker   the facts sit at the right end of the thick tracker pill; one line in all
- *   d  on the name's line   bare numbers after the name; the card is one line when nothing needs him
- *
- * `ModelMark`: the model as a small mark with the effort beside it (J: "model and effort should be smaller maybe a
- * icon to identify models ill pick later"); three sets for the same round.
+ * `ModelMark`: the model as one small mark (J on the round's "Picture and a letter": "This one looks better, make
+ * colors brighter neon and give me a bunch of iteration attempts at icons, planets could be fine emphasizing shape for
+ * the model by size, fable would be jupiter … effort should show on hover and click cycle to set"). Six sets for his
+ * next round (`polio.modelmark`, p1 to p6; nothing is chosen yet, so "p4", his tweaked pick made neon, stands in). The
+ * effort is on hover; a press asks for the next effort.
  */
 import * as React from "react";
-import { AlarmClock, BookOpen, Briefcase, CircleCheck, Activity, Hand, Pause, Clock, Cog, Coins, Crown, FileDown, FilePen, Flag, Folder, Footprints, GitMerge, Hourglass, LayoutGrid, Leaf, MessageSquare, Minimize2, Moon, Package, PenLine, Repeat, RotateCw, Tag, Users } from "lucide-react";
+import { AlarmClock, BookOpen, Briefcase, CircleCheck, Activity, Hand, Pause, Clock, Cog, Coins, Crown, Feather, FileDown, FilePen, Flag, Folder, Footprints, Gem, GitMerge, Hourglass, LayoutGrid, Leaf, MessageSquare, Minimize2, Moon, Package, PenLine, Repeat, RotateCw, Sparkles, Tag, Users } from "lucide-react";
 import type { LaneChat } from "../lanes";
-import { modelOf } from "../manager";
+import { EFFORTS, modelOf } from "../manager";
 import { useWatch, useWatching } from "../watch/store";
 import { compactionsOf, jobsOf, tokens, type Spent } from "../watch/watch";
-import { moreOf, shortSpan, type FeedKey, type FeedPicks } from "./feedWords";
+import { moreOf, type FeedKey, type FeedPicks } from "./feedWords";
 import { tightAge } from "./PanePolish";
 
-export type InfoLook = "0" | "a" | "b" | "c" | "d";
-export type MarkSet = "a" | "b" | "c";
-export const INFOLINE_KEY = "polio.infoline", MODELMARK_KEY = "polio.modelmark";
-export const readLook = (): InfoLook => { try { const v = localStorage.getItem(INFOLINE_KEY); return v === "a" || v === "b" || v === "c" || v === "d" ? v : "0"; } catch { return "0"; } };
-export const readMarkSet = (): MarkSet => { try { const v = localStorage.getItem(MODELMARK_KEY); return v === "b" || v === "c" ? v : "a"; } catch { return "a"; } };
+export type MarkSet = "p1" | "p2" | "p3" | "p4" | "p5" | "p6";
+export const MARK_SETS: readonly MarkSet[] = ["p1", "p2", "p3", "p4", "p5", "p6"];
+export const MODELMARK_KEY = "polio.modelmark";
+export const readMarkSet = (): MarkSet => { try { const v = localStorage.getItem(MODELMARK_KEY) as MarkSet | null; return v && MARK_SETS.includes(v) ? v : "p4"; } catch { return "p4"; } };
 
 const INK = "#f6f1ff", DIM = "#a9b6c8";
 const SANS = "'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif";
@@ -35,7 +32,7 @@ const TONE = { plain: INK, dim: DIM, warn: "#ffb84d", need: "#ff8a8a", good: "#3
 type Tone = keyof typeof TONE;
 type IconT = typeof Clock;
 
-interface Mark { key: FeedKey; Icon: IconT; short: string; words: string; tone: Tone; share?: number; pips?: [number, number]; notches?: number }
+interface Mark { key: FeedKey; Icon: IconT; short: string; words: string; tone: Tone }
 
 const MORE_ICON: Partial<Record<FeedKey, IconT>> = { ran: Hourglass, left: Footprints, waited: AlarmClock, wrote: PenLine, requests: Repeat, helpers: Users, jobs: Cog, edits: FilePen, messages: MessageSquare, quiet: Moon, job: Briefcase, area: LayoutGrid, kind: Tag, folder: Folder };
 const STATE: Record<string, { Icon: IconT; tone: Tone; words: string }> = { work: { Icon: Activity, tone: "good", words: "working" }, need: { Icon: Hand, tone: "need", words: "waits on you" }, done: { Icon: CircleCheck, tone: "dim", words: "finished" }, park: { Icon: Pause, tone: "dim", words: "parked" } };
@@ -47,12 +44,12 @@ export function marksOf(chat: LaneChat, picks: FeedPicks, x: { now: number; age:
   if (picks.state) { const s = STATE[chat.state] ?? STATE.park!; out.push({ key: "state", Icon: s.Icon, short: s.words, words: `It is ${s.words}`, tone: s.tone }); }
   if (picks.steps && typeof chat.steps === "number") {
     const b = typeof chat.budget === "number" && chat.budget > 0 ? chat.budget : null;
-    out.push({ key: "steps", Icon: Footprints, short: b ? `${chat.steps}/${b}` : String(chat.steps), words: b ? `${chat.steps} steps taken of its ${b}` : `${chat.steps} steps taken`, tone: b && chat.steps > b ? "warn" : "plain", share: b ? Math.min(1, chat.steps / b) : undefined });
+    out.push({ key: "steps", Icon: Footprints, short: b ? `${chat.steps}/${b}` : String(chat.steps), words: b ? `${chat.steps} steps taken of its ${b}` : `${chat.steps} steps taken`, tone: b && chat.steps > b ? "warn" : "plain" });
   }
-  if (picks.turns && typeof chat.turns === "number") out.push({ key: "turns", Icon: RotateCw, short: `${chat.turns}/${TURNS}`, words: `${chat.turns} of ${TURNS} turns taken`, tone: chat.turns >= TURNS ? "warn" : "plain", pips: [chat.turns, TURNS] });
-  if (picks.spent && x.spent) out.push({ key: "spent", Icon: Coins, short: tokens(x.spent.total), words: `${tokens(x.spent.total)} tokens spent so far`, tone: "plain", share: Math.max(0.04, Math.min(1, Math.log10(Math.max(1, x.spent.total) / 1e5) / Math.log10(200))) });
+  if (picks.turns && typeof chat.turns === "number") out.push({ key: "turns", Icon: RotateCw, short: `${chat.turns}/${TURNS}`, words: `${chat.turns} of ${TURNS} turns taken`, tone: chat.turns >= TURNS ? "warn" : "plain" });
+  if (picks.spent && x.spent) out.push({ key: "spent", Icon: Coins, short: tokens(x.spent.total), words: `${tokens(x.spent.total)} tokens spent so far`, tone: "plain" });
   const sq = picks.compacted ? compactionsOf(chat, x.spent) : null;
-  if (sq !== null) out.push({ key: "compacted", Icon: Minimize2, short: `${sq}×`, words: `Its context was compacted ${sq} ${sq === 1 ? "time" : "times"}`, tone: sq > 0 ? "warn" : "dim", notches: sq });
+  if (sq !== null) out.push({ key: "compacted", Icon: Minimize2, short: `${sq}×`, words: `Its context was compacted ${sq} ${sq === 1 ? "time" : "times"}`, tone: sq > 0 ? "warn" : "dim" });
   if (picks.coordinator && chat.runBy) { const n = x.coordName?.(chat.runBy) ?? ""; if (n) out.push({ key: "coordinator", Icon: Flag, short: n, words: `Started by ${n}`, tone: "plain" }); }
   if (picks.files && chat.files?.length) out.push({ key: "files", Icon: FileDown, short: String(chat.files.length), words: `${chat.files.length} finished for you`, tone: "good" });
   if (picks.made && chat.products?.length) out.push({ key: "made", Icon: Package, short: String(chat.products.length), words: `Made ${chat.products.length} before`, tone: "plain" });
@@ -66,75 +63,98 @@ export function marksOf(chat: LaneChat, picks: FeedPicks, x: { now: number; age:
 
 /* ------------------------------------------------------------ the model, small */
 
-const FAMILY: Record<string, { tint: string; letter: string; Icon: IconT }> = {
-  fable: { tint: "#c9a6ff", letter: "F", Icon: BookOpen }, opus: { tint: "#ffd76a", letter: "O", Icon: Crown },
-  sonnet: { tint: "#7fd6ff", letter: "S", Icon: PenLine }, haiku: { tint: "#9df0b0", letter: "H", Icon: Leaf },
+/** Neon, one colour per model family (the colour means the family, nothing else); `size`: bigger model, bigger planet. */
+const FAMILY: Record<string, { tint: string; size: number; a: IconT; b: IconT }> = {
+  fable: { tint: "#ff4dff", size: 17, a: BookOpen, b: Sparkles }, opus: { tint: "#ffd400", size: 14, a: Crown, b: Gem },
+  sonnet: { tint: "#00e5ff", size: 11, a: PenLine, b: Feather }, haiku: { tint: "#39ff14", size: 8, a: Leaf, b: Leaf },
 };
-const LEVEL: Record<string, number> = { low: 1, medium: 2, high: 3, xhigh: 4, max: 5 };
-function Shape({ fam, tint }: { fam: string; tint: string }) {
-  const d = fam === "fable" ? "M6 .6 7.6 4.3 11.5 4.7 8.6 7.3 9.4 11.2 6 9.2 2.6 11.2 3.4 7.3 .5 4.7 4.4 4.3Z" : fam === "opus" ? "M6 .8 11.2 6 6 11.2 .8 6Z" : fam === "sonnet" ? "M6 1.2 11.3 10.6H.7Z" : "";
-  return <svg width={12} height={12} viewBox="0 0 12 12" aria-hidden>{d ? <path d={d} fill={tint} /> : <circle cx={6} cy={6} r={4.6} fill={tint} />}</svg>;
+export const familyOf = (model: string): string => Object.keys(FAMILY).find((f) => model.toLowerCase().includes(f)) ?? "opus";
+
+/** One mark of a set, drawn in the family's neon with a soft glow. */
+function Drawn({ set, fam, uid }: { set: MarkSet; fam: string; uid: string }) {
+  const f = FAMILY[fam]!, t = f.tint, glow: React.CSSProperties = { filter: `drop-shadow(0 0 2.5px ${t})`, overflow: "visible" };
+  const dark = "rgba(4,6,12,.55)";
+  if (set === "p4" || set === "p5") { const Icon = set === "p4" ? f.a : f.b; return <Icon aria-hidden style={{ width: 13, height: 13, color: t, ...glow }} strokeWidth={2.5} />; }
+  if (set === "p1") {
+    /* Real planets, sized by model: Jupiter with its bands and spot, Saturn with its ring, Neptune with a streak, a small moon. */
+    const s = f.size, r = s / 2 - (fam === "opus" ? 2 : 0.6), c = s / 2, clip = `pm-${uid}`;
+    return (
+      <svg width={s} height={s} viewBox={`0 0 ${s} ${s}`} aria-hidden style={glow}>
+        <defs><clipPath id={clip}><circle cx={c} cy={c} r={r} /></clipPath></defs>
+        <circle cx={c} cy={c} r={r} fill={t} />
+        {fam === "fable" ? <g clipPath={`url(#${clip})`}><rect x={0} y={c - 5.2} width={s} height={1.7} fill={dark} /><rect x={0} y={c - 1.6} width={s} height={2.1} fill={dark} /><rect x={0} y={c + 3} width={s} height={1.5} fill={dark} /><ellipse cx={c + 3} cy={c + 1.4} rx={2.2} ry={1.2} fill="#fff" opacity={0.85} /></g> : null}
+        {fam === "opus" ? <ellipse cx={c} cy={c} rx={s / 2 - 0.4} ry={2} fill="none" stroke={t} strokeWidth={1.3} transform={`rotate(-20 ${c} ${c})`} /> : null}
+        {fam === "sonnet" ? <g clipPath={`url(#${clip})`}><rect x={0} y={c - 1.8} width={s} height={1.3} fill={dark} /></g> : null}
+      </svg>
+    );
+  }
+  if (set === "p2") {
+    /* Plain discs: only the size says the model. */
+    const s = f.size;
+    return <svg width={s} height={s} viewBox={`0 0 ${s} ${s}`} aria-hidden style={glow}><circle cx={s / 2} cy={s / 2} r={s / 2 - 0.6} fill={t} /><circle cx={s / 2 - s * 0.16} cy={s / 2 - s * 0.16} r={s * 0.14} fill="#fff" opacity={0.6} /></svg>;
+  }
+  if (set === "p3") {
+    /* A planet and its moons: three for Fable, two, one, none. */
+    const n = fam === "fable" ? 3 : fam === "opus" ? 2 : fam === "sonnet" ? 1 : 0, s = 16, c = 8;
+    return (
+      <svg width={s} height={s} viewBox="0 0 16 16" aria-hidden style={glow}>
+        <circle cx={c} cy={c} r={3.4} fill={t} />
+        {n ? <circle cx={c} cy={c} r={6.6} fill="none" stroke={t} strokeWidth={0.7} opacity={0.6} /> : null}
+        {[[14.6, 8], [4.7, 2.3], [4.7, 13.7]].slice(0, n).map(([x, y], i) => <circle key={i} cx={x} cy={y} r={1.5} fill="#fff" />)}
+      </svg>
+    );
+  }
+  /* p6: moon phases, one size: full for Fable, then gibbous, half, a thin crescent. */
+  const cut = fam === "fable" ? null : fam === "opus" ? 3.4 : fam === "sonnet" ? 0 : -3.2, clip = `pp-${uid}`;
+  return (
+    <svg width={14} height={14} viewBox="0 0 14 14" aria-hidden style={glow}>
+      <defs><clipPath id={clip}><circle cx={7} cy={7} r={6} /></clipPath></defs>
+      <circle cx={7} cy={7} r={6} fill={cut === null ? t : "rgba(255,255,255,.14)"} />
+      {cut !== null ? <g clipPath={`url(#${clip})`}>{cut === 0 ? <rect x={7} y={0} width={7} height={14} fill={t} /> : cut > 0 ? <><rect x={7} y={0} width={7} height={14} fill={t} /><ellipse cx={7} cy={7} rx={cut} ry={6} fill={t} /></> : <><rect x={7} y={0} width={7} height={14} fill={t} /><ellipse cx={7} cy={7} rx={-cut} ry={6} fill="rgb(22,26,36)" /></>}</g> : null}
+    </svg>
+  );
 }
-/** The model as one small mark in its family's colour, the effort beside it. Three sets; the words are on hover. */
-export function ModelMark({ chat, set }: { chat: Pick<LaneChat, "model" | "effort">; set: MarkSet }) {
+
+/**
+ * The model as one small mark in its family's neon. The effort is not drawn: it is on hover, and each press asks for
+ * the next effort (low, medium, high, xhigh, max, then low again) the same way the model chip's Ask does.
+ */
+export function ModelMark({ chat, set, asked = null, onEffort }: { chat: Pick<LaneChat, "id" | "model" | "effort">; set: MarkSet; asked?: { model: string; effort: string } | null; onEffort?: (model: string, effort: string) => void }) {
   const m = modelOf(chat);
   if (!m) return null;
-  const fam = Object.keys(FAMILY).find((f) => m.model.toLowerCase().includes(f)) ?? "opus";
-  const f = FAMILY[fam]!, lv = LEVEL[m.effort.toLowerCase()] ?? 0;
-  const said = [m.model, m.effort].filter(Boolean).join(" · ");
-  const bars = lv ? <svg width={11} height={10} viewBox="0 0 11 10" aria-hidden>{[0, 1, 2, 3, 4].map((i) => <rect key={i} x={i * 2.2} y={8 - i * 1.8} width={1.5} height={2 + i * 1.8} rx={0.5} fill={i < lv ? f.tint : "rgba(255,255,255,.22)"} />)}</svg> : null;
+  const fam = familyOf(m.model);
+  const shown = asked?.effort || m.effort;
+  const at = (EFFORTS as readonly string[]).indexOf(shown.toLowerCase());
+  const next = EFFORTS[(at + 1) % EFFORTS.length]!;
+  const said = `${[m.model, shown].filter(Boolean).join(" · ")}${asked && asked.effort !== m.effort ? " asked" : ""}${onEffort ? ` · press for ${next}` : ""}`;
   return (
-    <span data-info="model" data-model-mark={set} data-model-family={fam} title={said} aria-label={said} className="inline-flex shrink-0 items-center" style={{ gap: 2 }}>
-      {set === "a" ? <><Shape fam={fam} tint={f.tint} />{bars}</> : null}
-      {set === "b" ? (
-        <svg width={15} height={15} viewBox="0 0 15 15" aria-hidden>
-          <circle cx={7.5} cy={7.5} r={6.4} fill="none" stroke="rgba(255,255,255,.2)" strokeWidth={1.6} />
-          {lv ? <circle cx={7.5} cy={7.5} r={6.4} fill="none" stroke={f.tint} strokeWidth={1.6} strokeDasharray={`${(2 * Math.PI * 6.4 * lv / 5).toFixed(2)} 99`} transform="rotate(-90 7.5 7.5)" /> : null}
-          <text x={7.5} y={10.3} textAnchor="middle" fontSize={7.6} fontWeight={900} fontFamily={SANS} fill={f.tint}>{f.letter}</text>
-        </svg>
-      ) : null}
-      {set === "c" ? <><f.Icon style={{ width: 12, height: 12, color: f.tint }} strokeWidth={2.4} />{m.effort ? <sup style={{ font: `800 8px/1 ${SANS}`, color: f.tint, marginLeft: -1 }}>{m.effort === "xhigh" ? "X" : m.effort.slice(0, 1).toUpperCase()}</sup> : null}</> : null}
-    </span>
+    <button type="button" data-info="model" data-model-mark={set} data-model-family={fam} data-model-effort={shown} title={said} aria-label={said} disabled={!onEffort}
+      onClick={(e) => { e.stopPropagation(); onEffort?.(asked?.model || m.model, next); }} className="inline-flex shrink-0 items-center justify-center" style={{ minWidth: 18, height: 18, padding: 0, background: "transparent", border: 0, cursor: onEffort ? "pointer" : "default" }}>
+      <Drawn set={set} fam={fam} uid={chat.id.replace(/[^a-z0-9]/gi, "")} />
+    </button>
   );
 }
 
 /* ------------------------------------------------------------ the line */
 
-function Gauge({ m }: { m: Mark }) {
-  const tint = TONE[m.tone];
-  if (m.pips) return <span aria-hidden className="inline-flex items-center" style={{ gap: 1.5 }}>{Array.from({ length: m.pips[1] }, (_, i) => <span key={i} style={{ width: 4, height: 9, borderRadius: 1.5, background: i < m.pips![0] ? tint : "rgba(255,255,255,.2)" }} />)}{m.pips[0] > m.pips[1] ? <b style={{ fontSize: 9, color: tint }}>+{m.pips[0] - m.pips[1]}</b> : null}</span>;
-  if (m.key === "steps" && m.share !== undefined) { const r = 5, c = 2 * Math.PI * r; return <svg width={14} height={14} viewBox="0 0 14 14" aria-hidden><circle cx={7} cy={7} r={r} fill="none" stroke="rgba(255,255,255,.22)" strokeWidth={2.6} /><circle cx={7} cy={7} r={r} fill="none" stroke={tint} strokeWidth={2.6} strokeDasharray={`${(c * m.share).toFixed(2)} ${c.toFixed(2)}`} transform="rotate(-90 7 7)" /></svg>; }
-  if (m.share !== undefined) return <span aria-hidden style={{ width: 22, height: 6, borderRadius: 3, background: "rgba(255,255,255,.2)", overflow: "hidden", display: "inline-block" }}><span style={{ display: "block", width: `${Math.round(m.share * 100)}%`, height: "100%", background: tint }} /></span>;
-  if (m.notches !== undefined) return <span aria-hidden className="inline-flex items-end" style={{ gap: 1.5, height: 10 }}>{m.notches ? Array.from({ length: Math.min(6, m.notches) }, (_, i) => <span key={i} style={{ width: 2, height: 9, background: tint, borderRadius: 1 }} />) : <span style={{ width: 8, height: 2, background: "rgba(255,255,255,.3)", borderRadius: 1, marginBottom: 4 }} />}</span>;
-  return <m.Icon aria-hidden style={{ width: 11, height: 11, color: tint, opacity: 0.9 }} strokeWidth={2.4} />;
-}
-
-export interface InfoLineProps { chat: LaneChat; picks: FeedPicks; look: Exclude<InfoLook, "0">; set: MarkSet; now: number; age: string; askedAt: (string | number)[]; lead?: React.ReactNode; coordName?: (id: string) => string }
+export interface InfoLineProps { chat: LaneChat; picks: FeedPicks; set: MarkSet; now: number; age: string; askedAt: (string | number)[]; lead?: React.ReactNode; coordName?: (id: string) => string; asked?: { model: string; effort: string } | null; onEffort?: (model: string, effort: string) => void }
 /** The one info line. Each fact names itself on hover (a short summary), but its number is always in view. */
-export function InfoLine({ chat, picks, look, set, now, age, askedAt, lead, coordName }: InfoLineProps) {
+export function InfoLine({ chat, picks, set, now, age, askedAt, lead, coordName, asked, onEffort }: InfoLineProps) {
   useWatching();
   const mine = useWatch((s) => s.read?.chats[chat.id] ?? null);
   const read = useWatch((s) => s.read);
   const marks = marksOf(chat, picks, { now, age, spent: mine?.spent ?? null, helpers: (mine?.helpers ?? []).filter((h) => !h.finished).length, jobs: jobsOf(read, chat).length, askedAt, coordName });
-  const model = picks.model ? <ModelMark chat={chat} set={set} /> : null;
+  const model = picks.model ? <ModelMark chat={chat} set={set} asked={asked} onEffort={onEffort} /> : null;
   if (!marks.length && !model && !lead) return null;
-  const sum = marks.map((m) => m.words).join(" · ");
-  const wrap: React.CSSProperties = { font: `800 10.5px/1 ${SANS}`, fontVariantNumeric: "tabular-nums", textShadow: "none", letterSpacing: ".01em" };
-  const cell = (m: Mark, body: React.ReactNode, gap = 3) => <span key={m.key} data-info={m.key} data-info-tone={m.tone} title={m.words} className="inline-flex shrink-0 items-center" style={{ gap, color: TONE[m.tone], ...(m.key === "age" && look !== "d" ? { marginLeft: "auto" } : {}) }}>{body}</span>;
-  const all = (
-    <>
-      {lead}{model}
-      {marks.map((m) => look === "b" ? cell(m, <><Gauge m={m} />{m.pips || m.notches ? null : <span>{m.short}</span>}</>, 3)
-        : look === "d" || look === "c" ? cell(m, <span>{m.short}</span>)
-        : cell(m, <><m.Icon aria-hidden style={{ width: 11, height: 11, opacity: 0.85 }} strokeWidth={2.4} /><span>{m.short}</span></>, 2))}
-    </>
-  );
-  if (look === "c") return <span data-info-line="c" aria-label={sum} className="inline-flex shrink-0 items-center" style={{ ...wrap, fontSize: 10, gap: 6, paddingLeft: 7, marginLeft: 2, borderLeft: "1px solid rgba(255,255,255,.28)" }}>{all}</span>;
-  if (look === "d") return <span data-info-line="d" aria-label={sum} className="inline-flex min-w-0 flex-1 items-center justify-end overflow-hidden" style={{ ...wrap, gap: 7 }}>{all}</span>;
   return (
-    <div data-info-line={look} aria-label={sum} onClick={(e) => e.stopPropagation()} className="flex min-w-0 shrink-0 items-center overflow-hidden whitespace-nowrap"
-      style={{ ...wrap, height: 20, boxSizing: "border-box", gap: look === "b" ? 9 : 8, padding: "0 2px" }}>{all}</div>
+    <div data-info-line="a" aria-label={marks.map((m) => m.words).join(" · ")} onClick={(e) => e.stopPropagation()} className="flex min-w-0 shrink-0 items-center overflow-hidden whitespace-nowrap"
+      style={{ font: `800 10.5px/1 ${SANS}`, fontVariantNumeric: "tabular-nums", textShadow: "none", letterSpacing: ".01em", height: 20, boxSizing: "border-box", gap: 8, padding: "0 2px" }}>
+      {lead}{model}
+      {marks.map((m) => (
+        <span key={m.key} data-info={m.key} data-info-tone={m.tone} title={m.words} className="inline-flex shrink-0 items-center" style={{ gap: 2, color: TONE[m.tone], ...(m.key === "age" ? { marginLeft: "auto" } : {}) }}>
+          <m.Icon aria-hidden style={{ width: 11, height: 11, opacity: 0.85 }} strokeWidth={2.4} /><span>{m.short}</span>
+        </span>
+      ))}
+    </div>
   );
 }
-
-export { shortSpan };

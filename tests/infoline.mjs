@@ -2,15 +2,17 @@
 /**
  * 📊 INFOLINE (J, 26 Nov 2026; brief Pleo/handovers/open/infoline-brief.md):
  *   1. "Every chat card shows" has the new options, off until ticked, J's seven on; each one ticked shows on a card;
- *   2. the four info-line looks of his picture round (a to d) each carry every ticked fact on ONE line, on every card;
- *   3. in those looks the card's words are what J must act on, never its housekeeping (pushed, waits to merge…);
- *   4. the model as a small mark with its effort, in three sets.
+ *   2. the info line (J's pick A of the round) carries every ticked fact on ONE line, on every card, and the card
+ *      says none of them a second time;
+ *   3. the card's words are what J must act on, never its housekeeping (pushed, waits to merge…);
+ *   4. the model as one small neon mark, six sets for his next round; the effort on hover, a press sets the next.
  *
  *   npx next dev --webpack -p 3128
- *   node --import file:///C:/Users/Josh/Downloads/Pleo/shared/pw-args.mjs tests/infoline.mjs http://localhost:3128 [shots-dir] [--real <lanes.json>]
+ *   node --import file:///C:/Users/Josh/Downloads/Pleo/shared/pw-args.mjs tests/infoline.mjs http://localhost:3128 [shots-dir] [--real <lanes.json> [--coord C29] [--deal]]
  *
- * With a shots dir it also saves one picture per look (and per model-mark set), cropped to the coordinator column; `--real` draws
- * the newest coordinator's own chats from that lanes.json instead of the stand-ins.
+ * With a shots dir it also saves one picture of the line and one per model-mark set, cropped to the coordinator column; `--real` draws
+ * the newest coordinator's own chats from that lanes.json instead of the stand-ins (`--coord`: that coordinator's;
+ * `--deal`: the four model families dealt over the cards, for judging the model marks).
  *
  * Covers: src/features/agents/panel/InfoLine.tsx, panel/feedWords.ts, panel/FeedLine.tsx, AgentsManager.tsx (the card)
  */
@@ -40,7 +42,7 @@ const said = Object.fromEntries(F.moreOf(row, all, { now, askedAt: [ago(12)], sp
 const want = { ran: "ran 2h", left: "42 steps left", waited: "asked 12m ago", wrote: "wrote 120k", requests: "214 requests", helpers: "2 helpers", jobs: "1 left running", edits: "2 files written", messages: "2 messages", quiet: "quiet 9m", job: "The side panel as a page", area: "Builder", kind: "chat", folder: "work-bench" };
 for (const k of NEW) check(`1. "${k}" says "${want[k]}"`, said[k] === want[k], String(said[k]));
 check("1. nothing ticked, nothing said", F.moreOf(row, F.DEFAULT_PICKS, { now }).length === 0);
-check("3. housekeeping words are known", F.isHousekeeping("pushed and waiting to merge; its test passes") && F.isHousekeeping("Write PR body and merge request") && !F.isHousekeeping("Reading the card's head row"));
+check("3. housekeeping words are known", F.isHousekeeping("pushed and waiting to merge; its test passes") && F.isHousekeeping("Write PR body and merge request") && !F.isHousekeeping("Reading the card's head row") && !F.isHousekeeping("Ran the type check"));
 check("3. the calm line drops them and keeps the real steps", F.calmLine({ messages: [], history: [{ at: ago(9), text: "Built the gauges" }, { at: ago(3), text: "Commit and push infoline" }], last: "pushed and waiting to merge" }) === "Built the gauges");
 
 /* ------------------------------------------------------------------ part 2: the Builder */
@@ -64,15 +66,19 @@ let WATCH = { ok: true, now: Date.now(), jobs: [{ chat: BENCH.id, lane: "bench",
   chats: { [BENCH.id]: { spent: { total: 8_300_000, out: 120_000, calls: 214, at: Date.now(), compactions: 0 }, helpers: [{ id: "h1", what: "reads the head row", type: "Explore", model: "claude-haiku-5-5", tokens: 40_000, out: 900, at: Date.now(), finished: false }] }, [ASKS.id]: { spent: { total: 14_100_000, out: 210_000, calls: 388, at: Date.now() }, helpers: [] }, [DONE.id]: { spent: { total: 1_200_000, out: 30_000, calls: 41, at: Date.now(), compactions: 0 }, helpers: [] } } };
 let chats = [BENCH, ASKS, DONE];
 
+const WHO = argv.includes("--coord") ? argv[argv.indexOf("--coord") + 1] : null;
 if (REAL) {
   /* The newest coordinator's own rows, as written; tokens spent are not on a row (the Helper sums them from each chat's
      file), so the pictures carry a stand-in sized from the row's own context and steps. */
   const j = JSON.parse(readFileSync(REAL, "utf8").replace(/^\uFEFF/, ""));
-  const coord = [...(j.coordinators ?? [])].reverse().flatMap((c) => c.chats ?? []).filter((x) => x.kind === "coordinator" && !x.archived && !x.runBy).sort((a, b) => Date.parse(b.lastSeen || 0) - Date.parse(a.lastSeen || 0))[0];
+  const coord = [...(j.coordinators ?? [])].reverse().flatMap((c) => c.chats ?? []).filter((x) => x.kind === "coordinator" && (WHO ? x.code === WHO : !x.archived && !x.runBy)).sort((a, b) => Date.parse(b.lastSeen || 0) - Date.parse(a.lastSeen || 0))[0];
   const mine = (j.coordinators ?? []).flatMap((c) => c.chats ?? []).filter((x) => x.runBy === coord.id && !x.archived && !x.hidden).slice(-6);
   const ask = (j.decisions ?? []).filter((d) => !d.answer).at(-1);
   /* A finished chat is not a card (it sits in the foot), so the finished ones are drawn as they were at work, and one as waiting on J. */
   for (let i = 0; i < mine.length; i++) mine[i] = { ...mine[i], state: i === 1 ? "need" : mine[i].state === "done" ? "work" : mine[i].state };
+  /* The mark sets must be judged on all four families, and these rows run on two: the models are dealt out in turn (said in the round's title). */
+  const DEAL = [["Fable 5.2", "high"], ["Opus 5.5", "medium"], ["Sonnet 5.5", "medium"], ["Haiku 5.5", "low"], ["Fable 5.2", "medium"], ["Opus 5.5", "high"]];
+  if (argv.includes("--deal")) for (let i = 0; i < mine.length; i++) mine[i] = { ...mine[i], model: DEAL[i % DEAL.length][0], effort: DEAL[i % DEAL.length][1] };
   chats = mine;
   FEED = { decisions: ask && mine[1] ? [{ ...ask, about: mine[1].lane, owner: mine[1].id }] : [], merges: [], checks: [], iterations: [], coordinators: [{ id: "c", name: "Coordinator", chats: [coord, ...mine] }] };
   WATCH = { ok: true, now: Date.now(), jobs: [], chats: Object.fromEntries(mine.map((x, i) => [x.id, { spent: { total: Math.round((x.contextTokens ?? 150_000) * (x.steps ?? 40) * 0.45), out: (x.steps ?? 40) * 1400, calls: (x.steps ?? 40) + 12, at: Date.now(), compactions: i === 1 ? 2 : i === 4 ? 1 : 0 }, helpers: [] }])) };
@@ -84,6 +90,7 @@ const browser = await chromium.launch({ args: ["--no-sandbox"] });
    the size so the line reads, and cropped to the coordinator column, the same crop for every option. */
 const ctx = await browser.newContext({ viewport: { width: 1523, height: REAL ? 1900 : 1167 }, deviceScaleFactor: REAL ? 2 : 1 });
 let CLIP = null;
+const POSTS = [];
 const shoot = async (name) => {
   if (!SHOTS) return;
   if (REAL && !CLIP) CLIP = await page.locator("[data-agents-left] [data-manager-column]").first().evaluate((el) => { const r = el.getBoundingClientRect(); return { x: Math.max(0, Math.floor(r.left) - 4), y: Math.max(0, Math.floor(r.top) - 4), width: Math.ceil(r.width) + 8, height: Math.ceil(Math.min(r.height, innerHeight - r.top)) + 8 }; });
@@ -99,7 +106,7 @@ await ctx.route(`${HELPER}/**`, (r) => {
   if (u.pathname === "/health") return json({ helper: true, paired: true });
   if (u.pathname === "/lanes/watch") return json({ ...WATCH, now: Date.now() });
   if (u.pathname === "/lanes/pc") return r.fulfill({ status: 404, headers: cors, body: "no" });
-  if (method === "POST") return json({ ok: true, at: new Date().toISOString() });
+  if (method === "POST") { POSTS.push(r.request().postData() ?? ""); return json({ ok: true, at: new Date().toISOString() }); }
   if (u.pathname === "/lanes") return json({ feed: FEED, beats: [], now: Date.now() });
   return r.fulfill({ status: 200, contentType: "text/html", headers: cors, body: "<!doctype html><body>helper" });
 });
@@ -114,7 +121,7 @@ const L = "[data-agents-left] ";
 const pane = (id) => `${L}[data-manager-pane="${id}"]`;
 const first = chats[0].id;
 const open = async (store = {}) => {
-  await page.evaluate((s) => { for (const k of ["polio.infoline", "polio.modelmark"]) localStorage.removeItem(k); for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v); }, store).catch(() => {});
+  await page.evaluate((s) => { for (const k of ["polio.infoline", "polio.modelmark", "polio.feeds"]) localStorage.removeItem(k); for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v); }, store).catch(() => {});
   await openBoard(page, BASE, "solface");
   await page.evaluate((s) => { for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v); }, store);
   if (Object.keys(store).length) await page.reload();
@@ -125,45 +132,52 @@ const open = async (store = {}) => {
   if (REAL) { const fold = page.locator(`${L}[data-manager-pane-question] button`, { hasText: "Fold" }).first(); if (await fold.count()) { await fold.click(); await page.waitForTimeout(500); } }
 };
 try {
+  /* 1 to 3: the info line (J's pick A) on every card. */
+  await open();
+  const read = () => page.locator(`${L}[data-manager-pane]`).evaluateAll((els) => els.map((el) => { const line = el.querySelector("[data-info-line]"); const r = line?.getBoundingClientRect(); return { id: el.getAttribute("data-manager-pane"), keys: Object.fromEntries([...(line?.querySelectorAll("[data-info]") ?? [])].map((x) => [x.getAttribute("data-info"), x.textContent.trim()])), h: r ? Math.round(r.height) : 0, over: line ? line.scrollWidth - line.clientWidth : 0, old: el.querySelectorAll("[data-manager-steps], [data-watch-inline], [data-feed-extras], [data-manager-age]").length, text: el.innerText.replace(/\s+/g, " ") }; }));
+  const cards = (await read()).filter((g) => chats.some((c) => c.id === g.id));
+  if (REAL) console.log(`      ${cards.length} of ${chats.length} chats are cards (${chats.map((c) => `${c.code}:${c.state}`).join(" ")})`);
+  check("2. every chat card has the info line", cards.length >= 2 && cards.every((g) => g.h > 0), JSON.stringify(cards.map((g) => g.h)));
+  check("2. it is one line (22 px at most)", cards.every((g) => g.h <= 22), JSON.stringify(cards.map((g) => g.h)));
+  check("2. the card no longer says the same facts in a second place (steps ring, watch words, loose row, age mark)", cards.every((g) => g.old === 0), JSON.stringify(cards.map((g) => g.old)));
   if (!REAL) {
-    /* 1: each new option, ticked, shows on a card (the card as it is today). */
-    await open();
+    const bn = cards.find((g) => g.id === BENCH.id), as = cards.find((g) => g.id === ASKS.id);
+    check("2. it carries steps, turns, tokens, compactions and the age at once", JSON.stringify(bn?.keys) === JSON.stringify({ steps: "78/120", turns: "3/5", spent: "8.3M", compacted: "0×", age: "3m" }), JSON.stringify(bn?.keys));
+    check("2. over its budget and at five turns, the codes turn amber", (await page.locator(`${pane(ASKS.id)} [data-info="steps"]`).getAttribute("data-info-tone")) === "warn" && (await page.locator(`${pane(ASKS.id)} [data-info="turns"]`).getAttribute("data-info-tone")) === "warn");
+    check("2. nothing is cut off the line", cards.every((g) => g.over <= 1), JSON.stringify(cards.map((g) => g.over)));
+    check("3. no card talks about merging or pushing", !/merge|pushed/i.test(bn?.text ?? "x merge"), (bn?.text ?? "").slice(0, 200));
+    check("3. the card that waits on J says its question", /Where should keep and Combine start/.test(as?.text ?? ""), (as?.text ?? "").slice(0, 160));
+
+    /* 1: each new option, ticked, shows on the line. */
     await page.locator("[data-feed-key]").first().click();
     const ticks = await page.locator("[data-feed-tick]").evaluateAll((els) => els.map((e) => `${e.getAttribute("data-feed-tick")}:${e.checked ? 1 : 0}`));
     check("1. the checklist lists every option, the new ones unticked", NEW.every((k) => ticks.includes(`${k}:0`)) && SEVEN.every((k) => ticks.includes(`${k}:1`)), ticks.join(" "));
     for (const k of NEW) await page.locator(`[data-feed-tick="${k}"]`).check();
     await page.locator("[data-feed-close]").click();
     await page.waitForTimeout(600);
-    const shown = { ...Object.fromEntries(await page.locator(`${pane(BENCH.id)} [data-feed-extra]`).evaluateAll((els) => els.map((e) => [e.getAttribute("data-feed-extra"), e.textContent.trim()]))), ...Object.fromEntries(await page.locator(`${pane(ASKS.id)} [data-feed-extra="waited"]`).evaluateAll((els) => els.map((e) => ["waited", e.textContent.trim()]))) };
-    for (const k of NEW) check(`1. ticked, "${k}" shows on a card`, typeof shown[k] === "string" && shown[k].length > 0, String(shown[k]));
-    await shoot("0-all-new-options-ticked");
+    const after = await read();
+    const shown = { ...after.find((g) => g.id === BENCH.id)?.keys, waited: after.find((g) => g.id === ASKS.id)?.keys.waited };
+    for (const k of NEW) check(`1. ticked, "${k}" shows on a card's line`, typeof shown[k] === "string" && shown[k].length > 0, String(shown[k]));
     await page.evaluate(() => localStorage.removeItem("polio.feeds"));
   }
+  await shoot("line");
 
-  /* 2 and 3: the four looks. */
-  for (const look of ["a", "b", "c", "d"]) {
-    await open({ "polio.infoline": look });
-    const got = await page.locator(`${L}[data-manager-pane]`).evaluateAll((els, lk) => els.map((el) => { const line = el.querySelector(`[data-info-line="${lk}"]`); const r = line?.getBoundingClientRect(); return { id: el.getAttribute("data-manager-pane"), keys: [...(line?.querySelectorAll("[data-info]") ?? [])].map((x) => x.getAttribute("data-info")), h: r ? Math.round(r.height) : 0, over: line ? line.scrollWidth - line.clientWidth : 0, text: el.innerText.replace(/\s+/g, " ") }; }), look);
-    const cards = got.filter((g) => chats.some((c) => c.id === g.id));
-    if (REAL) console.log(`      look ${look}: ${cards.length} of ${chats.length} chats are cards (${chats.map((c) => `${c.code}:${c.state}`).join(" ")})`);
-    check(`2. look ${look}: every chat card has the info line`, cards.length >= 2 && cards.every((g) => g.h > 0), JSON.stringify(cards.map((g) => g.h)));
-    check(`2. look ${look}: it is one line (22 px at most)`, cards.every((g) => g.h <= 22), JSON.stringify(cards.map((g) => g.h)));
-    if (!REAL) {
-      const b = cards.find((g) => g.id === BENCH.id), a = cards.find((g) => g.id === ASKS.id), d = cards.find((g) => g.id === DONE.id);
-      check(`2. look ${look}: it carries steps, turns, tokens, compactions and the age at once`, ["steps", "turns", "spent", "compacted", "age"].every((k) => b?.keys.includes(k)), b?.keys.join(","));
-      check(`2. look ${look}: nothing is cut off the line`, cards.every((g) => g.over <= 1), JSON.stringify(cards.map((g) => g.over)));
-      check(`3. look ${look}: no card talks about merging or pushing`, !/merge|pushed/i.test(`${b?.text} ${d?.text}`), `${b?.text} | ${d?.text}`.slice(0, 200));
-      check(`3. look ${look}: the card that waits on J says its question`, /Where should keep and Combine start/.test(a?.text ?? ""), (a?.text ?? "").slice(0, 160));
+  /* 4: the model as one small mark, six sets; the effort on hover, a press asks for the next one. */
+  for (const set of ["p1", "p2", "p3", "p4", "p5", "p6"]) {
+    await open({ "polio.modelmark": set, "polio.feeds": JSON.stringify({ model: true }) });
+    const marks = await page.locator(`${L}[data-manager-pane] [data-model-mark="${set}"]`).evaluateAll((els) => els.map((el) => ({ w: Math.round(el.getBoundingClientRect().width), fam: el.getAttribute("data-model-family"), title: el.getAttribute("title"), text: el.textContent.trim() })));
+    check(`4. marks ${set}: on every chat card, small (20 px at most), no effort drawn`, marks.length >= 2 && marks.every((m) => m.w > 0 && m.w <= 20 && m.text === ""), JSON.stringify(marks.map((m) => `${m.fam} ${m.w}`)));
+    if (!REAL && set === "p1") {
+      check("4. the effort is on hover", /Fable 5\.2 · medium/.test(marks.find((m) => m.fam === "fable")?.title ?? ""), marks.map((m) => m.title).join(" | "));
+      const big = await page.locator(`${pane(BENCH.id)} [data-model-mark] svg`).evaluate((el) => el.getBoundingClientRect().width), small = await page.locator(`${pane(ASKS.id)} [data-model-mark] svg`).evaluate((el) => el.getBoundingClientRect().width);
+      check("4. planets: the bigger model is the bigger planet (Fable over Opus)", big > small, `${big} > ${small}`);
+      POSTS.length = 0;
+      await page.locator(`${pane(BENCH.id)} [data-model-mark]`).click();
+      await page.waitForTimeout(700);
+      check("4. a press asks for the next effort (medium to high)", (await page.locator(`${pane(BENCH.id)} [data-model-mark]`).getAttribute("data-model-effort")) === "high" && POSTS.some((b) => /high/.test(b)), POSTS.join(" | ").slice(0, 200));
+      check("4. the press does not fold or open the card", (await page.locator(pane(BENCH.id)).getAttribute("data-open")) === (cards.find((g) => g.id === BENCH.id) ? "1" : "1"));
+      await page.evaluate(() => localStorage.removeItem("polio.manager.models"));
     }
-    await shoot(`line-${look}`);
-  }
-
-  /* 4: the model, small, in three sets. */
-  for (const set of ["a", "b", "c"]) {
-    await open({ "polio.infoline": "a", "polio.modelmark": set, "polio.feeds": JSON.stringify({ model: true }) });
-    const n = await page.locator(`${L}[data-manager-pane] [data-model-mark="${set}"]`).count();
-    const w = await page.locator(`${L}[data-manager-pane] [data-model-mark]`).first().evaluate((el) => Math.round(el.getBoundingClientRect().width)).catch(() => 0);
-    check(`4. model marks, set ${set}: on every chat card, and small (26 px at most)`, n >= 2 && w > 0 && w <= 26, `${n} marks, ${w} px`);
     await shoot(`model-${set}`);
   }
   /* With real rows the stand-in Helper does not serve every file a row names, so page errors are only judged on the stand-ins. */
