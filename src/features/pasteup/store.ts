@@ -1,0 +1,153 @@
+"use client";
+/**
+ * 🧩 PASTEUP (J, 27 Nov 2026: "i will start pasting images to use over the menus to start mix and matching images to
+ * generate how I want my UIS to look"): the pictures J pastes over the Builder, kept per board.
+ *
+ * What a layer is: where it sits on the screen (screen pixels), its own picture's size, an optional crop (fractions of
+ * the picture, as `CropPicker` gives), how see-through it is and its place in the stack. The list is small and lives
+ * in localStorage under the board's name; the pictures themselves are kept whole (never shrunk) in this browser's
+ * IndexedDB, so a big snip never crowds out the board.
+ */
+import { create } from "zustand";
+
+export type Crop = { x: number; y: number; w: number; h: number };
+export interface Layer {
+  id: string;
+  /** Where it sits on the screen, in CSS pixels. */
+  x: number; y: number; w: number; h: number;
+  /** The picture's own size, in its pixels. */
+  nw: number; nh: number;
+  type: string;
+  crop?: Crop;
+  /** 0.1 to 1. */
+  opacity: number;
+  /** Higher sits in front. */
+  z: number;
+}
+
+type State = {
+  board: string;
+  layers: Layer[];
+  /** Object URLs of the kept pictures, by layer id. */
+  urls: Record<string, string>;
+  /** One switch: every pasted layer (and the chats' pictures over screens) shown or hidden. */
+  shown: boolean;
+  selected: string | null;
+};
+
+export const usePasteup = create<State>(() => ({ board: "", layers: [], urls: {}, shown: true, selected: null }));
+
+const DB = "builder.pasteup";
+const SHELF = "pictures";
+const KEY = (board: string) => `builder.pasteup.${board || "board"}`;
+const SHOWN = "builder.pasteup.shown";
+
+function open(): Promise<IDBDatabase> {
+  return new Promise((ok, no) => {
+    const r = indexedDB.open(DB, 1);
+    r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains(SHELF)) r.result.createObjectStore(SHELF); };
+    r.onsuccess = () => ok(r.result);
+    r.onerror = () => no(r.error);
+  });
+}
+async function shelf<T>(mode: IDBTransactionMode, act: (s: IDBObjectStore) => IDBRequest): Promise<T | undefined> {
+  try {
+    const db = await open();
+    return await new Promise<T | undefined>((ok) => {
+      const t = db.transaction(SHELF, mode);
+      const q = act(t.objectStore(SHELF));
+      q.onsuccess = () => ok(q.result as T);
+      q.onerror = () => ok(undefined);
+    }).finally(() => db.close());
+  } catch { return undefined; }
+}
+export const putBlob = (id: string, blob: Blob) => shelf<IDBValidKey>("readwrite", (s) => s.put(blob, id));
+export const getBlob = (id: string) => shelf<Blob>("readonly", (s) => s.get(id));
+const dropBlob = (id: string) => shelf<undefined>("readwrite", (s) => s.delete(id));
+
+function save() {
+  const { board, layers } = usePasteup.getState();
+  try { localStorage.setItem(KEY(board), JSON.stringify(layers)); } catch { /* kept for this visit only */ }
+}
+
+/** The board the layers belong to: its name (the site on the board), so each board keeps its own. */
+export function boardName(): string {
+  return (document.querySelector("[data-site-name]") as HTMLElement | null)?.dataset.siteName ?? "board";
+}
+
+/** Loads the board's layers and their pictures (after a reload, or when the board changes). */
+export async function loadBoard(board = boardName()): Promise<void> {
+  const st = usePasteup.getState();
+  if (st.board === board && st.layers.length) return;
+  for (const u of Object.values(st.urls)) URL.revokeObjectURL(u);
+  let layers: Layer[] = [];
+  try { layers = JSON.parse(localStorage.getItem(KEY(board)) ?? "[]") as Layer[]; } catch { layers = []; }
+  let shown = true;
+  try { shown = localStorage.getItem(SHOWN) !== "0"; } catch { /* default shown */ }
+  usePasteup.setState({ board, layers, urls: {}, shown, selected: null });
+  const urls: Record<string, string> = {};
+  for (const l of layers) { const b = await getBlob(l.id); if (b) urls[l.id] = URL.createObjectURL(b); }
+  if (usePasteup.getState().board === board) usePasteup.setState({ urls });
+}
+
+const sizeOf = (blob: Blob): Promise<{ w: number; h: number; url: string }> => new Promise((ok, no) => {
+  const url = URL.createObjectURL(blob);
+  const img = new Image();
+  img.onload = () => ok({ w: img.naturalWidth, h: img.naturalHeight, url });
+  img.onerror = () => { URL.revokeObjectURL(url); no(new Error("not a picture this browser can read")); };
+  img.src = url;
+});
+
+/** A pasted or dropped picture becomes a layer at the pointer, at its real size (its pixels over the screen's pixel ratio). */
+export async function addPicture(blob: Blob, at: { x: number; y: number }): Promise<Layer> {
+  const { w: nw, h: nh, url } = await sizeOf(blob);
+  const dpr = window.devicePixelRatio || 1;
+  let w = nw / dpr, h = nh / dpr;
+  /* Shown no bigger than the screen; the picture itself is kept whole. */
+  const fit = Math.min(1, (window.innerWidth * 0.95) / w, (window.innerHeight * 0.95) / h);
+  w *= fit; h *= fit;
+  const x = Math.max(0, Math.min(window.innerWidth - w, at.x - w / 2));
+  const y = Math.max(0, Math.min(window.innerHeight - h, at.y - h / 2));
+  const id = `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  await putBlob(id, blob);
+  const st = usePasteup.getState();
+  const z = st.layers.reduce((m, l) => Math.max(m, l.z), 0) + 1;
+  const layer: Layer = { id, x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h), nw, nh, type: blob.type || "image/png", opacity: 1, z };
+  usePasteup.setState({ layers: [...st.layers, layer], urls: { ...st.urls, [id]: url }, selected: id, shown: true });
+  save();
+  return layer;
+}
+
+export function updateLayer(id: string, patch: Partial<Layer>, keep = true) {
+  usePasteup.setState((s) => ({ layers: s.layers.map((l) => (l.id === id ? { ...l, ...patch } : l)) }));
+  if (keep) save();
+}
+export const keepLayers = save;
+
+export function removeLayer(id: string) {
+  const s = usePasteup.getState();
+  const u = s.urls[id];
+  if (u) URL.revokeObjectURL(u);
+  const urls = { ...s.urls }; delete urls[id];
+  usePasteup.setState({ layers: s.layers.filter((l) => l.id !== id), urls, selected: s.selected === id ? null : s.selected });
+  save();
+  void dropBlob(id);
+}
+
+/** Forward (+1) or back (-1) one place in the stack. */
+export function restack(id: string, by: 1 | -1) {
+  const order = [...usePasteup.getState().layers].sort((a, b) => a.z - b.z);
+  const i = order.findIndex((l) => l.id === id), j = i + by;
+  if (i < 0 || j < 0 || j >= order.length) return;
+  [order[i], order[j]] = [order[j]!, order[i]!];
+  const zOf = new Map(order.map((l, k) => [l.id, k + 1] as const));
+  usePasteup.setState((s) => ({ layers: s.layers.map((l) => ({ ...l, z: zOf.get(l.id) ?? l.z })) }));
+  save();
+}
+
+export function setShown(shown: boolean) {
+  usePasteup.setState({ shown, selected: shown ? usePasteup.getState().selected : null });
+  try { localStorage.setItem(SHOWN, shown ? "1" : "0"); } catch { /* this visit only */ }
+}
+export const toggleShown = () => setShown(!usePasteup.getState().shown);
+export const select = (id: string | null) => usePasteup.setState({ selected: id });

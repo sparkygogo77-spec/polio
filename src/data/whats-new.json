@@ -1264,6 +1264,17 @@
       "removed": [
         { "words": "The second tile for a model kept as both .glb and .blend" }
       ]
+    },
+    {
+      "merge": 204,
+      "commit": "lane",
+      "at": "2026-11-27T16:30:00-08:00",
+      "added": [
+        { "words": "🧩 Paste your snips onto any screen: Ctrl+V drops the picture at the pointer, full size, over whatever is there", "where": "[data-pasteup-layers]", "in": "Builder, anywhere (not while typing)", "explain": "Drag to move, pull a corner to stretch (Shift keeps its shape), ✂ crops, ◐ fades, ▲▼ stack, ✕ deletes. Alt+drop a picture file does the same; they stay with the board after a reload." },
+        { "words": "👁 One switch hides or shows every pasted picture, so you can edit what is under them", "where": "[data-pasteup-toggle]", "in": "Builder → the small bar beside your pasted pictures", "explain": "It also hides the chats' pictures shown over screens. Press again to bring them all back." },
+        { "words": "Send this look: one press sends the view with your pictures on it to the coordinator", "where": "[data-pasteup-send]", "in": "Builder → the small bar beside your pasted pictures", "explain": "It carries the whole picture, each pasted picture on its own with what UI and part it sits over, and your words in the message box. Mark up's 📸 Snapshot now carries them too." }
+      ],
+      "removed": []
     }
   ]
 }
