@@ -12,7 +12,7 @@
  * click on the line itself. `useNoteAsk` carries the ask; the panel opens its box and this puts the caret in the line.
  */
 import * as React from "react";
-import { CHIP } from "./Chip";
+import { CHIP, chipKind, MoveChip } from "./Chip";
 import { markWord, nextOf, rowWords, type Edit } from "./edits";
 import { removeKept, setEdits, shownN, useKept } from "./kept";
 import { noteAsked, pointStack, useEditStack, useNoteAsk } from "./store";
@@ -45,6 +45,7 @@ export function EditsButton({ tone }: { tone: string }) {
 
 export function NotePrompt({ tone, stacked = false }: { tone: string; stacked?: boolean }) {
   const edits = useKept((s) => s.edits);
+  const pics = useKept((s) => s.pics);
   const ask = useNoteAsk();
   const shown = useEditStack((s) => s.hover || s.pinned);
   const inputs = React.useRef(new Map<number, HTMLInputElement>());
@@ -79,6 +80,8 @@ export function NotePrompt({ tone, stacked = false }: { tone: string; stacked?: 
             style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
             {/* 🪟 BEZEL item 14: the number alone, larger, in its kind's colour on no ground; no "(area)" word (the kind is on hover). */}
             <span data-note-tag={n} data-note-kind={e.kind} aria-hidden style={{ flex: "none", minWidth: 16, textAlign: "right", fontSize: 15, fontWeight: 900, lineHeight: 1, color: c, background: "transparent" }}>{n}</span>
+            {/* 🖍️ PICKMARK 3 (J's pick "blue 2"): a move wears its chip here, the part in a blue ring with four arrowheads. */}
+            {chipKind(e) === "move" ? <span style={{ flex: "none", display: "inline-flex" }}><MoveChip src={pics[e.id]?.chip ?? null} size={20} /></span> : null}
             {linked !== undefined ? <b data-note-link={`${n}→${nOf(linked)}`} style={{ flex: "none", color: c, fontSize: 11 }}>→ {nOf(linked)}</b> : null}
             {/* 🖍️ PICKMARK: a change made on the board says itself (what changed, which chat and question it reaches); its note stays beside it. */}
             {e.said ? <span data-note-said={n} title={e.said} style={{ flex: "3 1 0", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "#fff", fontSize: 12 }}>{rowWords(e)}</span> : null}
