@@ -167,6 +167,26 @@ if (BASE) {
     check("F2: past the last, the wheel comes round to the first", r3.mid === "19" && r3.at === "0" && r3.seen.length === 3, JSON.stringify(r3));
     await shot("f2-options-ring", STAGE);
 
+    /* ---------- E11: the one in view zooms and moves ---------- */
+    await page.locator(`${STAGE} [data-ring-pos="mid"] [data-round-open]`).click().catch(() => {});
+    await page.waitForSelector("[data-swap-stage]", { timeout: 8000 }).catch(() => {});
+    const SW = "[data-swap-stage]";
+    const zv = () => page.evaluate((SW) => { const s = document.querySelector(SW), p = s?.querySelector("[data-swap-pan]"); return { z: Number(s?.getAttribute("data-swap-zoom") ?? 0), t: p ? getComputedStyle(p).transform : "" }; }, SW);
+    const sb = await page.locator(SW).boundingBox();
+    if (sb) { await page.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2); await page.mouse.wheel(0, -200); await page.waitForTimeout(150); await page.mouse.wheel(0, -200); }
+    await page.waitForTimeout(300);
+    const e1 = await zv();
+    check("E11: the wheel zooms the option in view", e1.z > 1.2, JSON.stringify(e1));
+    if (sb) { await page.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2); await page.mouse.down(); await page.mouse.move(sb.x + sb.width / 2 + 120, sb.y + sb.height / 2 + 40, { steps: 6 }); await page.mouse.up(); }
+    await page.waitForTimeout(300);
+    const e2 = await zv();
+    check("E11: a drag moves it", e2.t !== e1.t && e2.z === e1.z, JSON.stringify([e1.t, e2.t]));
+    await shot("e11-zoomed", "[data-swap]");
+    await page.keyboard.press("0"); await page.waitForTimeout(300);
+    const e3 = await zv();
+    check("E11: 0 puts it back to fit", e3.z === 1, JSON.stringify(e3));
+    await page.keyboard.press("Escape"); await page.waitForTimeout(300);
+
     await page.locator("[data-manager-slides-back]").first().click().catch(() => {});
     await page.waitForTimeout(500);
     const back = await page.evaluate((BOX) => { const b = document.querySelector(BOX); return { to: b?.getAttribute("data-void-to") ?? "", ph: b?.getAttribute("placeholder") ?? "" }; }, BOX);

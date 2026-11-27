@@ -398,6 +398,18 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
   }, [n]);
   const shown = held && prev !== null ? prev : at;
   const o = options[shown];
+  /* 🧩 SETPICK 4 Part E item 11 (J, 26 Nov: "middle one being zoomable and movable"): the one in view zooms with the
+     wheel (toward the pointer) and moves with a drag; a double-click, 0, or the chip puts it back to fit. A new option
+     starts at fit. */
+  const [zv, setView] = React.useState({ z: 1, x: 0, y: 0 });
+  React.useEffect(() => { setView({ z: 1, x: 0, y: 0 }); }, [shown, slide.id]);
+  const drag = React.useRef<{ px: number; py: number; x: number; y: number } | null>(null);
+  const zoomAt = (factor: number, cx: number, cy: number) => setView((v) => {
+    const z = Math.max(1, Math.min(8, v.z * factor));
+    if (z === 1) return { z: 1, x: 0, y: 0 };
+    const k = z / v.z;
+    return { z, x: cx - (cx - v.x) * k, y: cy - (cy - v.y) * k };
+  });
 
   /* Keys are heard first and not passed on: the round view and the Builder underneath have their own use for them. */
   const live = React.useRef({ at, go, onClose, n, tweaking });
@@ -414,6 +426,9 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
       else if (e.key === "ArrowLeft") L.go(swapStep(L.at, -1, L.n));
       else if (/^[1-9]$/.test(e.key) && Number(e.key) <= L.n) L.go(Number(e.key) - 1);
       else if (e.key === " " || e.code === "Space") setHeld(true);
+      else if (e.key === "+" || e.key === "=") setView((v) => ({ ...v, z: Math.min(8, v.z * 1.25) }));
+      else if (e.key === "-") setView((v) => (v.z / 1.25 <= 1 ? { z: 1, x: 0, y: 0 } : { ...v, z: v.z / 1.25 }));
+      else if (e.key === "0") setView({ z: 1, x: 0, y: 0 });
       else if (e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "PageUp" || e.key === "PageDown") { /* swallowed: no stepping rounds behind the view */ }
       else used = false;
       if (used) { e.preventDefault(); e.stopImmediatePropagation(); }
@@ -476,7 +491,13 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
       {/* Every picture laid out at once, only the one in view shown: the swap is instant and nothing moves. */}
       {/* 🧩 SETPICK 3 (J: "zoomed images … should atleast have a slim border on the left and right side"): the picture
           never reaches the sides, carries a slim edge left and right in its chat's colour, and stops above the answer line. */}
-      <div ref={stage} data-swap-stage="" className="absolute" style={{ left: SIDE, top: 0, right: SIDE, bottom: STRIP_H + ANSWER_H }}>
+      <div ref={stage} data-swap-stage="" data-swap-zoom={zv.z.toFixed(2)} className="absolute overflow-hidden" style={{ left: SIDE, top: 0, right: SIDE, bottom: STRIP_H + ANSWER_H, cursor: zv.z > 1 ? (drag.current ? "grabbing" : "grab") : "zoom-in", touchAction: "none" }}
+        onWheel={(e) => { const r = e.currentTarget.getBoundingClientRect(); zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2); }}
+        onDoubleClick={() => setView({ z: 1, x: 0, y: 0 })}
+        onPointerDown={(e) => { if (zv.z <= 1 || e.button !== 0) return; e.currentTarget.setPointerCapture(e.pointerId); drag.current = { px: e.clientX, py: e.clientY, x: zv.x, y: zv.y }; }}
+        onPointerMove={(e) => { const d = drag.current; if (d) setView((v) => ({ ...v, x: d.x + e.clientX - d.px, y: d.y + e.clientY - d.py })); }}
+        onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}>
+        <div data-swap-pan="" className="absolute inset-0" style={{ transform: `translate(${zv.x}px, ${zv.y}px) scale(${zv.z})`, transformOrigin: "50% 50%", transition: drag.current ? "none" : "transform .12s ease-out" }}>
         {size.w > 0 ? options.map((x, i) => {
           const kind = pictureKind(x.picture), src = kind ? pictureUrl(base, x.picture) : "", on = i === shown;
           const a = shapeOf(nat[src], x.crop), w = Math.floor(Math.min(size.w, size.h * a)), h = Math.floor(w / a);
@@ -484,6 +505,9 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
           return <LiveOption key={x.key} part={liveOf(slide)} variant={x.variant} w={w} h={h} attrs={{ "data-swap-live": x.key, "data-on": on ? "1" : "0" }} style={placed}
             fallback={<Pic src={src} kind={kind} crop={x.crop} w={w} h={h} title={`${x.key.toUpperCase()} ${x.label}`} attrs={{ "data-swap-picture": x.key, "data-on": on ? "1" : "0" }} style={placed} />} />;
         }) : null}
+        </div>
+        {zv.z > 1 ? <button type="button" data-swap-zoom-reset="" title="Back to fit (0, or a double-click)" onClick={() => setView({ z: 1, x: 0, y: 0 })} onPointerDown={(e) => e.stopPropagation()}
+          className="absolute right-2 top-2 rounded-full font-bold" style={{ padding: "2px 10px", fontSize: 11.5, color: "#04121c", background: "#fff", border: 0 }}>{Math.round(zv.z * 100)} % · fit</button> : null}
       </div>
       {/* 🧩 SETPICK 3 (J: "above the bottom bar I should see my answer chosen be added to a dedicated line that has the
           icon of the chat its going to"): what is chosen, as chips after the chat's icon, and J's own line about it. */}
