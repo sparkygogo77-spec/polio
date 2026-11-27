@@ -15,9 +15,19 @@ export type V3 = [number, number, number];
 export const VERBS = ["move", "bigger", "smaller", "thicker", "thinner", "remove", "add", "reshape", "recolour", "smoother", "sharper"] as const;
 export type Verb = (typeof VERBS)[number];
 export type Shape = "line" | "loop" | "arrow";
+/**
+ * 💡 LIGHTLOOP (J, 26 Nov 2026: "making sure they stay as read from the same camera angle i drew it from"): how a
+ * mark sits on the model. `drawn`: flat on a pane facing the camera it was drawn from, at the model's depth, so it
+ * reads exactly as drawn from there and turns as a flat card. `hug`: on the surface where it is over the model,
+ * beside the outline at the outline's depth where it was drawn past it (still exact from the drawn view). `surface`:
+ * every point on the surface, points drawn past the outline brought in to it.
+ */
+export type Adhere = "drawn" | "hug" | "surface";
+export const ADHERE: Adhere[] = ["drawn", "hug", "surface"];
 
 /** A point of a stroke on the model: where (p), the face's outward normal (n), the part, the face, the zone. */
-export type Anchor = { p: V3; n: V3; part: string; tri: number; quad?: number; zone: string; on: boolean };
+/** `edge`: 💡 LIGHTLOOP, drawn past the model's outline and brought in to the nearest point of it, so it lies on the surface. */
+export type Anchor = { p: V3; n: V3; part: string; tri: number; quad?: number; zone: string; on: boolean; edge?: true };
 export type FaceHit = { part: string; tri: number; quad?: number; centre: V3; normal: V3; zone: string; hits: number };
 /** The camera a stroke was drawn from, as Blender takes it. */
 export type Camera = {
@@ -28,6 +38,10 @@ export type Camera = {
 };
 export type Stroke = {
   id: number; shape: Shape; role: "mark" | "target";
+  /** How it sits on the model (lines and loops; an arrow is always on the surface). The drawn camera and `screen` are the record; `anchors` are where it meets the surface. */
+  adhere?: Adhere;
+  /** `drawn`: the pane it lies on, a point and its normal (toward the drawing camera), Blender's axes. */
+  pane?: { p: V3; n: V3 };
   /** The stroke on the screen it was drawn on, each point as a fraction of the view (0..1). */
   screen: [number, number][];
   anchors: Anchor[];

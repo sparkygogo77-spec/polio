@@ -167,6 +167,8 @@ export function ModelsPage() {
         meter: () => mk.meter(),
         faceAt: (x: number, y: number) => mk.faceAt(x, y),
         onSurface: (p: [number, number, number], n: [number, number, number]) => mk.onSurface(p, n),
+        /* 💡 LIGHTLOOP: how the current correction's marks sit ("drawn" by default; "surface" is MARK3D's own). */
+        setAdhere: (m: "drawn" | "hug" | "surface", n?: number) => mk.setAdhere(m, n ?? mk.current),
         inkPoints: (id: number) => mk.inkPoints(id),
         overlay: () => st!.overlay.children.length,
         toScreen: (p: [number, number, number]) => st!.toScreen(fromBlender(p)),

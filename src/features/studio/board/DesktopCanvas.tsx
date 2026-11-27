@@ -2021,9 +2021,16 @@ export function DesktopCanvas() {
       */}
       {/* The picked part's toolbar, drawn over the window (a portal), up once a press is let go (`PickBar.tsx`). */}
       <PickBar dragging={!!drag} pane={paneOf} />
+      {/*
+        🪐 FLOATMODEL: Blender models floating alone on the nebula, beside the page and never over it, out of the board
+        doc (`models/float`). 💡 LIGHTLOOP: in a layer of their own, carried by the same pan, stacked over the board's
+        corner windows (the companion preview's "Phone" window is z-20 beside the board, and the pan layer below is its
+        own stacking context, so a model inside it could never rise over that window). Mark up (z 90) stays above.
+      */}
+      <div data-float-layer="" className="pointer-events-none absolute left-0 top-0" style={{ transform: `translate(${pan.x}px, ${TOP_GUTTER + above}px)`, zIndex: 21 }}>
+        <FloatModels zoom={zoom} page={{ x: 0, y: siteTop, w: frameWidth, h: frameH - siteTop }} />
+      </div>
       <div className="absolute left-0 top-0" style={{ transform: `translate(${pan.x}px, ${TOP_GUTTER + above}px)` }}>
-      {/* 🪐 FLOATMODEL: Blender models floating alone on the nebula, beside the page and never over it, out of the board doc (`models/float`). */}
-      <FloatModels zoom={zoom} page={{ x: 0, y: siteTop, w: frameWidth, h: frameH - siteTop }} />
       {/* `--chip-scale`: the 1/zoom a part's hover chips are drawn at (and `--point-z` the zoom a pointed part's glow is sized against, globals.css), set here once so a zoom does not redraw every part to tell it (`NodeView.tsx`). */}
       <div ref={zoomRef} data-board-zoom="" data-board-motion={motion} className="absolute left-0 top-0" style={{ zoom, "--chip-scale": Math.max(1, 1 / zoom), "--point-z": zoom } as React.CSSProperties}>
         {/*

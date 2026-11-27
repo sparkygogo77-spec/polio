@@ -1156,6 +1156,19 @@
         { "words": "A Mark up stroke drawn over a floating model lands on its surface and turns with it, as a 3D correction", "where": "[data-float-model]", "in": "Builder, Mark up over a floating model" }
       ],
       "removed": []
+    },
+    {
+      "merge": 196,
+      "commit": "lane",
+      "at": "2026-11-26T23:30:00-08:00",
+      "added": [
+        { "words": "A mark on a floating model reads as you drew it: from your view it is exactly your stroke, turned away it fades, and its dot brings the view back", "where": "[data-float-model]", "in": "Builder, Mark up over a floating model", "explain": "Each mark keeps the camera it was drawn from. Turn the model and the mark fades to a flat card; press its small dot to see it again from where you drew it." },
+        { "words": "Three ways a mark sits on the model: as drawn, hugging the outline, or on the surface", "where": "[data-adhere]", "in": "Builder, a marked floating model's head", "explain": "The eye keeps the mark as drawn from your view. The magnet keeps it on the model, beside the outline where you drew past it. The box puts every point on the surface." },
+        { "words": "Floating models are lit like their Blender render: Standard colour, the review scene's bloom, and their own animations playing on a loop", "where": "[data-float-model]", "in": "Builder, the board beside the page" },
+        { "words": "The Dark Lantern's G3 charge plays on its own on a loop: dark_lantern_g3.glb", "where": "[data-float-model]", "in": "Builder, drop public/models/dark_lantern_g3.glb" },
+        { "words": "A floating model is never covered by the Phone preview window", "where": "[data-float-layer]", "in": "Builder, the board's corner" }
+      ],
+      "removed": []
     }
   ]
 }
