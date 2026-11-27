@@ -13,11 +13,11 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { CircleHelp, Images, RotateCcw, X } from "lucide-react";
 import { rehashOf, rehashWords } from "./rehash";
-import { STATE_COLOUR, isOpen, type LaneChat, type LanesFeed } from "../lanes";
+import { STATE_COLOUR, type LaneChat, type LanesFeed } from "../lanes";
 import { areaColour, areaOf } from "../manager";
 import { KindIcon, KIND_WORDS, madeBy } from "../kinds";
 import { InboxPage, InboxTabs, QG_TABS } from "./InboxShelf";
-import { badge, picturesOf } from "./inbox";
+import { badge, picturesOf, waitingCount } from "./inbox";
 import { closeInbox, pressFolder, pressShelf, useInbox } from "./store";
 
 const INK = "#f6f1ff", SOFT = "#d9d0ee", DIM = "#a9b6c8";
@@ -47,7 +47,8 @@ const Badge = ({ n, colour }: { n: number; colour: string }) => n ? <b data-head
 /** The head's folders and its two inbox buttons. `chats` are this coordinator's chats; `areas` their builds. */
 export function HeadButtons({ areas, feed, tone, now = Date.now(), send }: { areas: { area: string; count: number }[]; feed: LanesFeed | null; tone: string; now?: number; send?: (body: Record<string, unknown>) => Promise<string> }) {
   const { inbox, open, folder } = useInbox();
-  const asks = (feed?.questions ?? []).filter(isOpen).length;
+  /* 🧩 SETPICK 2: the open picture rounds count with the written questions. */
+  const asks = waitingCount(feed);
   const pics = React.useMemo(() => picturesOf(feed, inbox).length, [feed, inbox]);
   const qgOn = !!open && QG_TABS.includes(open);
   return (
@@ -154,7 +155,7 @@ export function RightSpace({ feed, chats, base, now, tone, onAnswered, rounds = 
             ))}
           </section>
         ) : null}
-        {folder ? <FolderView area={folder} chats={chats} feed={feed} now={now} /> : <InboxPage feed={feed} base={base} now={now} onAnswered={onAnswered} />}
+        {folder ? <FolderView area={folder} chats={chats} feed={feed} now={now} /> : <InboxPage feed={feed} base={base} now={now} onAnswered={onAnswered} onRound={onRound ? (id) => { const r = rounds.find((x) => x.id === id); if (r) { closeInbox(); onRound(r.at); } } : undefined} />}
       </section>
     </Stage>
   );

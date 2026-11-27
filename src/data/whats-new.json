@@ -1083,6 +1083,18 @@
       "removed": [
         { "words": "One Choose closing every set of a round at once" }
       ]
+    },
+    {
+      "merge": 190,
+      "commit": "lane",
+      "at": "2026-11-26T20:30:00-08:00",
+      "added": [
+        { "words": "Open picture rounds now count in Questions & guides and stand in the list as cards, under their chat", "where": "[data-inbox-card='round']", "in": "Agents → Questions & guides → Questions", "path": ["[data-agents-key]","[data-head-open='questions']","[data-inbox-tab='questions']"], "explain": "The Questions number is now the written questions plus every picture round still waiting for your choice. Each round is a card with its chat, its question and a strip of its pictures." },
+        { "words": "Open on a round's card shows it in the round view; choosing there takes it off the list", "where": "[data-inbox-round-open]", "in": "Agents → Questions & guides → Questions", "path": ["[data-agents-key]","[data-head-open='questions']","[data-inbox-tab='questions']"], "explain": "Press Open (or the pictures) to see the round's options big, with its sets if it has any. Once you choose, the card leaves the list and the count drops." },
+        { "words": "Sort by Type puts rounds under 'Picture round'; Chat and Date cover them too", "where": "[data-inbox-sort]", "in": "Agents → Questions & guides → Questions", "path": ["[data-agents-key]","[data-head-open='questions']","[data-inbox-tab='questions']"] },
+        { "words": "A plain picture round you chose in leaves To look at and Rounds at once, without waiting for the coordinator", "where": "[data-manager-slide-choose]", "in": "Agents, a picture round" }
+      ],
+      "removed": []
     }
   ]
 }

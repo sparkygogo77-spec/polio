@@ -239,11 +239,12 @@ export const setOf = (r: PictureRound, key: string): RoundSet | undefined => r.s
 /** How many sets still wait for a choice. */
 export const setsLeft = (r: PictureRound) => r.sets.filter((s) => !s.chosen).length;
 /**
- * A several-set round with choices J has just pressed (`{ setKey: optionKey }`) laid over what the feed says, so a
- * press shows at once and the round is done only when every set has one. A plain round is returned as it is.
+ * A round with choices J has just pressed (`{ setKey: optionKey }`; a plain round's one set has the key "") laid over
+ * what the feed says, so a press shows at once: a several-set round is done only when every set has one, and a plain
+ * round (🧩 SETPICK 2: "choosing there closes it in the list, as a written question's Choose does") at its one press.
  */
 export function withSetPicks(r: PictureRound, mine: Record<string, string> | undefined): PictureRound {
-  if (!mine || !isMultiSet(r)) return r;
+  if (!mine) return r;
   const sets = r.sets.map((s) => { const k = mine[s.key]; return k && s.options.includes(k) ? { ...s, chosen: k } : s; });
   return { ...r, sets, chosen: sets.every((s) => s.chosen) ? sets.map((s) => s.chosen).join(", ") : "" };
 }
