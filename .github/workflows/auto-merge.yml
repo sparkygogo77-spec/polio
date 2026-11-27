@@ -5,7 +5,7 @@
 # opens the pull request if there is none, merges base into the branch
 # (settling src/data/whats-new.json), has the type check and the production
 # build done, and merges with a plain merge commit when both are green. A P1,
-# or a branch touching helper/, .claude/, .github/, keys, the Account, saving,
+# or a branch touching helper/merge/, .claude/, .github/, keys, the Account, saving,
 # or the capture or export engine, is opened and labelled `waits-for-J` and is
 # never merged here. Rules and how to turn it off: handovers/MERGE-AUTO.md in
 # J's Pleo folder; the logic and its test: auto-merge.mjs beside this file and
