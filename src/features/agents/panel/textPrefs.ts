@@ -88,3 +88,16 @@ export function noteLines(text: string): NoteLine[] {
   }
   return out;
 }
+
+/**
+ * 🔤 CHATTEXT Part 2, P2.4 (J, 27 Nov 2026: "change the font color for each line prompt and cycle some good colors"):
+ * the colour of each line J writes, in turn, and kept on its note once sent. Bright and far apart on the black
+ * terminal; gold first (his own tint), none of them a coordinator's green or a state colour's red.
+ */
+export const LINE_COLOURS = ["#ffd98a", "#7fe7ff", "#ff9bd2", "#b8f56b", "#c4a8ff", "#ffb37a"] as const;
+export const lineColour = (i: number) => LINE_COLOURS[((i % LINE_COLOURS.length) + LINE_COLOURS.length) % LINE_COLOURS.length]!;
+/** The box's lines as typed, each with its colour: the k-th line with words gets colour k (blank lines none), as its note will. */
+export function lineColours(text: string): { text: string; colour: string; n: number }[] {
+  let k = 0;
+  return String(text ?? "").split("\n").map((line) => (line.trim() ? { text: line, colour: lineColour(k), n: ++k } : { text: line, colour: "#fff", n: 0 }));
+}

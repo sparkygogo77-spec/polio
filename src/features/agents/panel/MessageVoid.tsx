@@ -36,6 +36,9 @@ import type { Pic } from "@/features/markup/kept";
 import { clearClip, keepOnlyClip, tickedOf, useClip } from "../clip/clip";
 import { ChatLine, ChatTextKey, chatTextStyle, useChatTextPrefs } from "./ChatText";
 import { asNote } from "./notePress";
+import { TurnAsks } from "./TurnAsk";
+import { StripDrop } from "./StripDrop";
+import { lineColours } from "./textPrefs";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 const INK = "#f6f1ff", DIM = "#9aa6b8";
@@ -139,6 +142,7 @@ export interface MessageVoidProps {
 
 export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", question = null, name, pictures = [], onPicture, asked = null, onModel, bare = false, open = true, lineStart = null, lineEnd = null, lineH = 32, onEscape, toChat = null, className, style }: MessageVoidProps) {
   const typing = React.useRef<HTMLTextAreaElement>(null);
+  const tint = React.useRef<HTMLDivElement>(null);
   /* 🪟 BEZEL part 3: docked, the line grows upward with the words (up to about seven lines), and back down. */
   const growLine = React.useCallback(() => {
     const el = typing.current;
@@ -171,6 +175,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   const toBottom = () => { const el = list.current; if (!el) return; stuck.current = true; el.scrollTo({ top: el.scrollHeight, behavior: "smooth" }); setUnseen(0); seenCount.current = lines.length; };
 
   const [text, setText] = React.useState("");
+  const lineColoured = React.useMemo(() => lineColours(text), [text]);
   const [busy, setBusy] = React.useState(false);
   const [says, setSays] = React.useState("");
   const who = name || coord?.code || "the coordinator";
@@ -197,7 +202,9 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   const [caretLine, setCaretLine] = React.useState(0);
   const lineOf = (el: HTMLTextAreaElement) => setCaretLine(el.value.slice(0, el.selectionStart ?? 0).split("\n").length - 1);
   const ventureList = React.useMemo(() => ventures(text), [text]);
-  const many = ventureList.length > 1 && !kept.length && !question && !marking;
+  /* 🔤 CHATTEXT Part 2 (J, 27 Nov: "shift enter a new line … enter should regularly send"): every line is a line of one
+     message (numbered and coloured), so Send no longer turns each line into a new chat (🔆 ORB). */
+  const many = false as boolean;
   const past = React.useMemo(() => said.filter((s) => s.to === coord?.id && s.kind !== "answer").slice(-20).map((s) => sizeRead(s.text).tokens), [said, coord?.id]);
   const sendLines = async () => {
     if (busy || !coord || ventureList.length < 2) return;
@@ -384,6 +391,20 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     setSays(`Sent. The coordinator relays it to ${chatCode}.`);
   };
   React.useEffect(() => { if (toChat?.focus) typing.current?.focus(); }, [toChat?.focus]);
+  /* 🔤 CHATTEXT Part 2, P2.1: whose end-of-turn questions show here (the coordinator first, then the chats it runs); a
+     press sends that answer to that chat as Send does. */
+  const askWho = React.useMemo(() => (coord ? [
+    { id: coord.id, label: [coord.emoji, coord.code || name || coord.name].filter(Boolean).join(" ") },
+    ...(feed?.coordinators.flatMap((c) => c.chats).filter((x) => x.runBy === coord.id && x.id !== coord.id && !x.archived) ?? []).map((x) => ({ id: x.id, label: [x.emoji, x.code || x.name].filter(Boolean).join(" ") })),
+  ] : []), [coord, feed, name]);
+  const answerAsk = async (id: string, words: string): Promise<string | null> => {
+    const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "say", target: id, text: words }, true);
+    if (!r.ok) return r.says;
+    const next = [...readSaid(), { at: new Date().toISOString(), kind: "say", text: words, to: id } as SaidLine].slice(-60);
+    keepSaid(next); setSaid(next); stuck.current = true;
+    setSays(id === coord?.id ? SAY_WHEN : "Sent. The chat reads your answer on its next turn.");
+    return null;
+  };
   const chatLast = toChat ? [...(toChat.chat.messages ?? [])].pop() ?? null : null;
   const key = (kind: "say" | "note" | "new-chat" | "answer", words: string, primary = false) => {
     const off = busy || !coord || (!text.trim() && !((kind === "say" || kind === "new-chat") && kept.length) && !((kind === "say" || kind === "note") && pictureCount) && !((kind === "say" || kind === "note") && foldedLines.length));
@@ -406,6 +427,14 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         <span data-void-type="" data-terminal-row={bare ? "" : undefined} style={{ display: "flex", alignItems: bare ? "flex-end" : "flex-start", gap: bare ? 4 : 6, ...(bare ? { minHeight: lineH } : {}) }}>
           {bare ? lineStart : null}
           {bare ? null : <OrbColumn text={text} />}
+          {/* 🔤 CHATTEXT Part 2, P2.4 (J, 27 Nov: "change the font color for each line prompt and cycle some good colors"):
+              each line in its own colour, the same colour its note keeps once sent; the words show from a coloured copy
+              under the box, whose own letters are see-through (the caret stays). */}
+          <span data-void-type-box="" style={{ position: "relative", flex: "1 1 auto", minWidth: 0, display: "flex", background: "#000", borderRadius: bare ? 5 : 7, ...(bare ? { margin: "3px 0" } : {}) }}>
+          <div ref={tint} aria-hidden data-void-line-colours={lineColoured.length}
+            style={{ position: "absolute", inset: 0, boxSizing: "border-box", padding: bare ? "4px 6px" : "5px 8px", border: bare ? 0 : "1px solid transparent", font: `12.5px/1.35 ${mono}`, whiteSpace: "pre-wrap", overflowWrap: "break-word", overflow: "hidden", pointerEvents: "none", color: "#fff" }}>
+            {lineColoured.map((l, i) => <span key={i} data-void-typed-line={l.n || undefined} style={{ color: l.colour }}>{l.text}{i < lineColoured.length - 1 ? "\n" : ""}</span>)}{"\u200b"}
+          </div>
           <textarea ref={typing} data-void-text-input="" data-terminal-line={bare ? "" : undefined} aria-label={toChat ? `Say something to ${chatCode}` : question ? `Answer, or say something to ${who}` : `Say something to ${who}`} data-void-to={toChat ? toChat.chat.id : undefined}
             placeholder={toChat ? `Say something to ${[toChat.chat.emoji, chatCode].filter(Boolean).join(" ")} about this` : question ? "Type an answer, a note, or a new chat's brief" : `Say something to ${coord?.code || "the coordinator"}`}
             value={text} rows={bare ? 1 : 2} onChange={(e) => { setText(e.target.value); lineOf(e.target); }} onSelect={(e) => lineOf(e.currentTarget)}
@@ -415,21 +444,21 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
               if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
               /* 🧩 SETPICK 4: to the open round's chat, Enter sends (as its line box did); Shift+Enter writes on. */
               if (forChat && !e.shiftKey) { e.preventDefault(); void sendToChat(); return; }
-              /* 🔆 ORB: Ctrl+Enter sends; Enter starts a new line, a new chat with its own orb; Shift+Enter keeps writing on this one. */
-              if (e.ctrlKey || e.metaKey) { e.preventDefault(); void send(question ? "answer" : "say"); return; }
-              if (e.shiftKey) {
-                e.preventDefault();
-                /* Written into the box itself, caret after it, so React's value matches and the caret never jumps. */
-                const el = e.currentTarget;
-                el.setRangeText("\n  ", el.selectionStart ?? el.value.length, el.selectionEnd ?? el.value.length, "end");
-                setText(el.value); lineOf(el);
-              }
+              /* 🔤 CHATTEXT Part 2, P2.3 (J, 27 Nov: "make shift enter a new line … enter should regularly send and ctrl
+                 enter should fold all the lines into notes"): Shift+Enter is a new line (its own colour); Enter sends;
+                 Ctrl+Enter sends every line as a note, numbered and in its colour in the terminal. */
+              if (e.shiftKey && !e.ctrlKey && !e.metaKey) return;
+              e.preventDefault();
+              if (e.ctrlKey || e.metaKey) { void send("note"); return; }
+              void send(question ? "answer" : "say");
             }}
             onKeyUp={(e) => e.stopPropagation()}
             onPaste={(e) => { const files = [...e.clipboardData.files]; if (files.some((f) => f.type.startsWith("image/"))) { e.preventDefault(); void addPictures(files); } }}
             onDragOver={(e) => { if ([...e.dataTransfer.types].includes("Files")) e.preventDefault(); }}
             onDrop={(e) => { const files = [...e.dataTransfer.files]; if (files.some((f) => f.type.startsWith("image/"))) { e.preventDefault(); e.stopPropagation(); void addPictures(files); } }}
-            style={bare ? { flex: "1 1 auto", minWidth: 0, boxSizing: "border-box", height: lineH - 6, minHeight: lineH - 6, maxHeight: 160, margin: "3px 0", resize: "none", padding: "4px 6px", border: 0, borderRadius: 5, background: "#000", color: "#fff", caretColor: colour.outer, font: `12.5px/1.35 ${mono}`, outline: "none", overflowY: "auto" } : { flex: "1 1 auto", minWidth: 0, boxSizing: "border-box", minHeight: 44, maxHeight: 140, resize: "none", padding: "5px 8px", borderRadius: 7, border: `1px solid ${colour.outer}66`, background: "#000", color: "#fff", font: `12.5px ${mono}`, outlineColor: colour.inner, outlineOffset: -1 }} />
+            onScroll={(e) => { if (tint.current) tint.current.scrollTop = e.currentTarget.scrollTop; }}
+            style={bare ? { position: "relative", width: "100%", boxSizing: "border-box", height: lineH - 6, minHeight: lineH - 6, maxHeight: 160, resize: "none", padding: "4px 6px", border: 0, borderRadius: 5, background: "transparent", color: "transparent", scrollbarWidth: "none", caretColor: colour.outer, font: `12.5px/1.35 ${mono}`, outline: "none", overflowY: "auto" } : { position: "relative", width: "100%", boxSizing: "border-box", minHeight: 44, maxHeight: 140, resize: "none", padding: "5px 8px", borderRadius: 7, border: `1px solid ${colour.outer}66`, background: "transparent", color: "transparent", caretColor: colour.outer, scrollbarWidth: "none", font: `12.5px/1.35 ${mono}`, outlineColor: colour.inner, outlineOffset: -1 }} />
+          </span>
           {bare ? lineEnd : null}
         </span>
   );
@@ -452,6 +481,10 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
             head={heads[i] ? <span data-void-who="">{heads[i]}</span> : undefined} />
         ))}
       </ol>
+      {/* 🔤 CHATTEXT Part 2, P2.2 (J, 27 Nov: "remove the queue line of images/questions to the very top of the black
+          terminal box … a collapsible dropdown from the top that floats over the terminal instead of shoving space for
+          it"): a slim tab at the top; open, the strip floats over the messages and takes no room from them. */}
+      {bare && !open ? null : <StripDrop count={pictures.length} tone={colour.outer}>{<Boxes items={boxItems([], {}, pictures)} colour={colour} failed={!!keptFailed} onRemove={removeKept} onOpenEdit={openMarkup} onOpenPicture={onPicture} />}</StripDrop>}
       {unseen && open ? (
         <button type="button" data-void-unseen={unseen} onClick={toBottom}
           style={{ position: "absolute", zIndex: 2, right: 14, bottom: 118, padding: "2px 10px", borderRadius: 999, fontSize: 11, fontWeight: 800, color: "#000", background: colour.inner, boxShadow: `0 0 10px ${colour.outer}` }}>
@@ -465,7 +498,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         {bare && !open ? null : <ParkTray chatOf={chatOf} busy={busy} onEdit={editParked} onSend={sendParked} />}
         {/* 🪐 SKY (edit 13): three equal big boxes: Mark up's kept edits, then question pictures and rounds. */}
         {/* J, 22 Nov ("trying to type in the prompt box here expands the existing changes instead of clearing the box for me"): his kept edits are chips on the panel's bottom line (coordpanel/LineQueue), so the box he types in opens empty; the boxes here are question pictures and rounds only. */}
-        {bare && !open ? null : <Boxes items={boxItems([], {}, pictures)} colour={colour} failed={!!keptFailed} onRemove={removeKept} onOpenEdit={openMarkup} onOpenPicture={onPicture} />}
+        {/* 🔤 CHATTEXT Part 2, P2.2: the strip of pictures and rounds is a dropdown at the top of the black box now (StripDrop). */}
         {kept.length && !(bare && !open) ? <span data-void-chips-words="" style={{ fontSize: 10.5, color: keptFailed ? "#ffc9c9" : DIM }}>{keptFailed ? "not sent yet: kept" : `${kept.length === 1 ? "edit goes" : "edits go"} with your words`}</span> : null}
         {/* ✍️ WORDS (J, 18 Nov 2026, 7:47 pm): Mark up's tools moved to the Add bar; this box keeps the note. */}
         {/* 🪟 BEZEL part 2: every mark not yet sent is a line of the prompt here, its note typed in place. */}
@@ -478,6 +511,8 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
             <span data-void-chat-last="" style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{chatLast ? scrub(priv, chatLast.text) : "no messages yet"}</span>
           </span>
         ) : null}
+        {/* 🔤 CHATTEXT Part 2, P2.1: the question the coordinator (or one of its chats) ended its turn on, every answer a button. */}
+        {coord && !(bare && !open) ? <TurnAsks who={askWho} tone={colour.outer} onAnswer={answerAsk} /> : null}
         <NotePrompt tone={colour.outer} stacked={bare} />
         {bare ? null : typeRow}
         {drop.length ? (
@@ -529,7 +564,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         </span>
         {bare && !open && !says ? null : (
           <span data-void-says="" role="status" style={{ fontSize: 10.5, color: says && !says.startsWith("Saved") && !says.startsWith("Answered") ? "#ffc9c9" : DIM, paddingRight: bare ? 10 : 0 }}>
-            {says || (forChat ? `Enter sends to ${chatCode}; the coordinator relays it · Shift+Enter writes on` : "Ctrl+Enter sends · Enter: a new line, a new chat · Shift+Enter keeps writing on this one · paste or drop a picture")}
+            {says || (forChat ? `Enter sends to ${chatCode}; the coordinator relays it · Shift+Enter writes on` : "Enter sends · Shift+Enter: a new line · Ctrl+Enter sends the lines as notes · paste or drop a picture")}
           </span>
         )}
         {bare ? typeRow : null}

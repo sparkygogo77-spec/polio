@@ -19,6 +19,7 @@
  * corrections with their cameras and pictures for the Blender chat. Pick part
  * names a mesh; "Copy for the modeller" copies the words and downloads the view.
  */
+import { CycleBar } from "./CycleBar";
 import * as React from "react";
 import { Box, Copy, Crosshair, Hand, Home, MoveUpRight, PenLine, RotateCw, Trash2, Undo2, Upload } from "lucide-react";
 import { Button } from "@/core/ui/button";
@@ -104,9 +105,12 @@ export function ModelsPage() {
   const noSnap = React.useCallback(() => null, []);
   React.useSyncExternalStore(session?.subscribe ?? noSub, session?.getSnapshot ?? noSnap, session?.getSnapshot ?? noSnap);
 
+  /* 📁 CPFILES Part 2.3: the address of the model in view, so the C-Panel folder's list can step on from it. */
+  const [openUrl, setOpenUrl] = React.useState<string | null>(null);
   const open = React.useCallback(async (src: string | File[], name?: string) => {
     const st = stageRef.current;
     if (!st) return;
+    setOpenUrl(typeof src === "string" ? src : null);
     setStatus(`Opening ${name ?? "the model"}…`);
     try {
       const got = await st.load(src, name);
@@ -408,6 +412,7 @@ export function ModelsPage() {
           data-model-stage=""
         >
           <div ref={hostRef} className="absolute inset-0" />
+        <CycleBar url={openUrl} onOpen={(i) => void open(i.url, i.name)} />
           <canvas
             ref={inkRef}
             className="absolute inset-0 h-full w-full"

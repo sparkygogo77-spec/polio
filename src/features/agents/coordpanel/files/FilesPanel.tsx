@@ -5,17 +5,18 @@
  *
  *   top          every project as a folder in its own colour: model projects first (Lanterns), then his Builder
  *                projects, then the builds in none, by kind
- *   a model one  its groups (the folders its models sit in), newest first
- *   a group      its models: drag one onto the board, or press it to float it beside the page; ⤢ opens it full
- *                screen in Models; ⤓ gives it back as a .blend (a .blend as it is, a .glb made into one by Blender)
+ *   a model one  every model in one scrolling grid, its groups as headings (Part 2), each with its picture (made
+ *                once by the Helper) and name: a press opens it large in Models, stepping on through this list; a drag
+ *                puts it on the board; ⧉ floats it beside the page; ⤓ gives it back as a .blend
  *   a Builder    its builds; a press opens that build
  *
  * The grid is laid out for now as two columns; J draws the grid he wants next (brief, part 3).
  */
 import * as React from "react";
-import { ArrowLeft, Box, Download, FolderOpen, Maximize2, RefreshCw, X } from "lucide-react";
+import { ArrowLeft, Box, Download, FolderOpen, PictureInPicture2, RefreshCw, X } from "lucide-react";
+import { setCycle, type CycleItem } from "@/features/models/CycleBar";
 import { useBuilds, type Project } from "@/features/builds/store";
-import { ageOf, blendUrl, buildWords, modelUrl, MODEL_DRAG, projectFolders, readModelList, useModelFolders, type Folder, type ModelFile } from "./data";
+import { ageOf, blendUrl, buildWords, modelUrl, MODEL_DRAG, previewUrl, projectFolders, readModelList, useModelFolders, type Folder, type ModelFile } from "./data";
 import { closeFiles, goInto, goTop, goUp, useFiles } from "./store";
 
 const INK = "#f6f1ff", SOFT = "#d9d0ee", DIM = "#a9b6c8";
@@ -59,7 +60,11 @@ export function FilesPanel({ tone }: { tone: string }) {
   React.useEffect(() => { if (!said) return; const t = setTimeout(() => setSaid(""), 4000); return () => clearTimeout(t); }, [said]);
 
   const project = at[0] ? folders.find((f) => f.id === at[0]) ?? null : null;
-  const group = project?.kind === "models" && at[1] ? project.groups.find((g) => g.name === at[1]) ?? null : null;
+  /* Part 2.1 (J: "make it one folder"): a model project opens straight onto every model, its groups as headings. */
+  const group = null as { name: string } | null;
+  const all = React.useMemo(() => (project?.kind === "models" ? project.groups.flatMap((g) => g.models) : []), [project]);
+  const pid = project?.kind === "models" ? project.id.replace(/^models:/, "") : "";
+  const cycle = React.useMemo(() => all.map((m) => ({ name: m.name, url: modelUrl(pid, m.path) })), [all, pid]);
   /* A folder that went away (a build moved, a model folder emptied): back to where it was. */
   React.useEffect(() => { if (at[0] && !project && state !== "reading") goTop(); }, [at, project, state]);
 
@@ -79,19 +84,17 @@ export function FilesPanel({ tone }: { tone: string }) {
         {!project ? (
           <>
             {folders.map((f) => <FolderTile key={f.id} f={f} />)}
-            {state === "off" ? <p data-cpanel-files-nohelper="" className="m-0" style={{ gridColumn: "1 / -1", fontSize: 11.5, color: SOFT }}>Your model folders (Lanterns) show when the Polio Helper is running and up to date.</p> : null}
+            {state === "off" ? <p data-cpanel-files-nohelper="off" className="m-0" style={{ gridColumn: "1 / -1", fontSize: 11.5, color: SOFT }}>Lanterns shows when the Polio Helper is running: double-click <b style={{ color: "#fff" }}>Polio Helper</b> on your desktop.</p> : null}
+            {state === "old" ? <p data-cpanel-files-nohelper="old" className="m-0" style={{ gridColumn: "1 / -1", fontSize: 11.5, color: SOFT }}>Your Polio Helper is older than this: double-click <b style={{ color: "#fff" }}>Update Polio Helper</b> on your desktop, then press ↻ above.</p> : null}
             {state === "reading" && !list ? <p className="m-0" style={{ gridColumn: "1 / -1", fontSize: 11.5, color: DIM }}>Reading your model folders…</p> : null}
           </>
-        ) : project.kind === "models" && !group ? (
+        ) : project.kind === "models" ? (
           project.groups.map((g) => (
-            <button key={g.name} type="button" data-cpanel-files-group={g.name} style={tile(project.colour)} onClick={() => goInto(g.name)} title={`${g.name}: ${g.models.length} models`}>
-              <FolderGlyph tint={project.colour} size={40} />
-              <span style={nameStyle}>{g.name}</span>
-              <span style={small}>{g.models.length} · {ageOf(g.models[0]?.at ?? 0)}</span>
-            </button>
+            <React.Fragment key={g.name}>
+              <h4 data-cpanel-files-group={g.name} className="m-0" style={{ gridColumn: "1 / -1", marginTop: 4, fontSize: 10.5, letterSpacing: ".06em", textTransform: "uppercase", color: project.colour }}>{g.name} · {g.models.length}</h4>
+              {g.models.map((m) => <ModelTile key={m.path} m={m} project={pid} tint={project.colour} cycle={cycle} onSaid={setSaid} />)}
+            </React.Fragment>
           ))
-        ) : project.kind === "models" && group ? (
-          group.models.map((m) => <ModelTile key={m.path} m={m} project={project.id.replace(/^models:/, "")} tint={project.colour} onSaid={setSaid} />)
         ) : project.kind === "builds" ? (
           project.builds.length ? project.builds.map((b) => <BuildTile key={b.id} b={b} tint={project.colour} />) : <p className="m-0" style={{ gridColumn: "1 / -1", fontSize: 12, color: DIM }}>Nothing in this project yet.</p>
         ) : null}
@@ -110,24 +113,62 @@ function FolderTile({ f }: { f: Folder }) {
   );
 }
 
-function ModelTile({ m, project, tint, onSaid }: { m: ModelFile; project: string; tint: string; onSaid: (s: string) => void }) {
+/**
+ * Part 2.2: the model's picture, made once by the Helper. Asked only once the tile is in view; while Blender draws
+ * it (202) it asks again every few seconds; with none, the cube stands in.
+ */
+function usePreview(url: string) {
+  const box = React.useRef<HTMLDivElement>(null);
+  const [src, setSrc] = React.useState<string | null>(null);
+  const [seen, setSeen] = React.useState(false);
+  React.useEffect(() => {
+    const el = box.current;
+    if (!el || seen) return;
+    const io = new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) { setSeen(true); io.disconnect(); } }, { rootMargin: "200px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [seen]);
+  React.useEffect(() => {
+    if (!seen) return;
+    let gone = false, t = 0, made: string | null = null;
+    const ask = async () => {
+      try {
+        const r = await fetch(url, { cache: "no-store" });
+        if (gone) return;
+        if (r.status === 202) { t = window.setTimeout(ask, 3000); return; }
+        if (!r.ok) return;
+        made = URL.createObjectURL(await r.blob());
+        if (!gone) setSrc(made);
+      } catch { /* the cube stays */ }
+    };
+    void ask();
+    return () => { gone = true; window.clearTimeout(t); if (made) URL.revokeObjectURL(made); };
+  }, [seen, url]);
+  return { box, src };
+}
+
+function ModelTile({ m, project, tint, cycle, onSaid }: { m: ModelFile; project: string; tint: string; cycle: CycleItem[]; onSaid: (s: string) => void }) {
   const url = modelUrl(project, m.path);
+  const { box, src } = usePreview(previewUrl(project, m.path));
+  /* Part 2.3: a press opens it large in Models, with this folder's list to step through. */
+  const openLarge = () => { setCycle(cycle); window.location.assign(`/models?model=${encodeURIComponent(url)}&name=${encodeURIComponent(m.name)}`); };
   return (
-    <div role="button" tabIndex={0} draggable data-cpanel-files-model={m.path} data-ext={m.ext} style={tile(tint)} title={`${m.name}.${m.ext}: press to float it beside the page, or drag it onto the board`}
+    <div ref={box} role="button" tabIndex={0} draggable data-cpanel-files-model={m.path} data-ext={m.ext} data-preview={src ? "1" : "0"} style={{ ...tile(tint), minHeight: 0, padding: 6, justifyContent: "flex-start" }} title={`${m.name}.${m.ext}: press to open it large; drag it onto the board`}
       onDragStart={(e) => { e.dataTransfer.setData(MODEL_DRAG, JSON.stringify({ name: m.name, url })); e.dataTransfer.setData("text/plain", m.name); e.dataTransfer.effectAllowed = "copy"; }}
-      onClick={() => { if (openModel(m, url) === "board") onSaid(m.ext === "blend" ? `${m.name}: opening it from Blender, it lands beside the page` : `${m.name} is beside the page`); }}
-      onKeyDown={(e) => { if (e.key === "Enter") openModel(m, url); }}>
-      <Box style={{ width: 30, height: 30, color: tint }} />
-      <span style={nameStyle}>{m.name}</span>
+      onClick={openLarge}
+      onKeyDown={(e) => { if (e.key === "Enter") openLarge(); }}>
+      <span className="flex w-full items-center justify-center overflow-hidden" style={{ aspectRatio: "1 / 1", borderRadius: 7, background: "radial-gradient(circle at 50% 45%, rgba(255,255,255,.08), rgba(0,0,0,.25))" }}>
+        {src ? <img data-cpanel-files-preview="" src={src} alt="" draggable={false} style={{ width: "100%", height: "100%", objectFit: "contain" }} /> : <Box style={{ width: 30, height: 30, color: tint, opacity: 0.7 }} />}
+      </span>
+      <span style={{ ...nameStyle, fontSize: 12 }}>{m.name}</span>
       <span style={small}><b style={{ color: m.ext === "blend" ? "#ff9238" : "#3fb6ff" }}>.{m.ext}</b> · {ageOf(m.at)}</span>
-      <span className="absolute flex gap-1" style={{ top: 4, right: 4 }}>
-        <a data-cpanel-files-full="" href={`/models?model=${encodeURIComponent(url)}&name=${encodeURIComponent(m.name)}`} aria-label="Open full screen" title="Open full screen in Models" style={iconBtn} onClick={(e) => e.stopPropagation()}><Maximize2 style={{ width: 12, height: 12 }} /></a>
+      <span className="absolute flex gap-1" style={{ top: 8, right: 8 }}>
+        <button type="button" data-cpanel-files-float="" aria-label="Float it beside the page" title="Float it beside the page on the board" style={iconBtn} onClick={(e) => { e.stopPropagation(); if (openModel(m, url) === "board") onSaid(`${m.name} is beside the page`); }}><PictureInPicture2 style={{ width: 12, height: 12 }} /></button>
         <a data-cpanel-files-blend="" href={blendUrl(project, m.path)} download={`${m.name}.blend`} aria-label="Save as .blend" title="Save as .blend" style={iconBtn} onClick={(e) => e.stopPropagation()}><Download style={{ width: 12, height: 12 }} /></a>
       </span>
     </div>
   );
 }
-
 function BuildTile({ b, tint }: { b: Project; tint: string }) {
   const active = useBuilds((s) => s.activeId === b.id);
   return (
