@@ -177,7 +177,8 @@ export function ModelsPage() {
       };
       setReady(true);
       const asked = new URLSearchParams(window.location.search).get("model");
-      const first = asked && /^(\/[^/]|https?:\/\/)/.test(asked) ? { url: asked, label: decodeURIComponent(asked.split("/").pop() || "model") } : { url: SAMPLES[0].url, label: `${SAMPLES[0].label} (sample)` };
+      const named = new URLSearchParams(window.location.search).get("name");
+      const first = asked && /^(\/[^/]|https?:\/\/)/.test(asked) ? { url: asked, label: named || decodeURIComponent(asked.split("/").pop() || "model") } : { url: SAMPLES[0].url, label: `${SAMPLES[0].label} (sample)` };
       void open(first.url, first.label);
     });
     return () => {

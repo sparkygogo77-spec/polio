@@ -1,0 +1,141 @@
+"use client";
+/**
+ * 📁 CPFILES: THE C-PANEL'S FILES (J, 27 Nov 2026, Builder note 21:29). The blue folder in the C-Panel's head opens
+ * this in the panel itself, never over the board: folders only, two to a row going down the pane, until J opens one.
+ *
+ *   top          every project as a folder in its own colour: model projects first (Lanterns), then his Builder
+ *                projects, then the builds in none, by kind
+ *   a model one  its groups (the folders its models sit in), newest first
+ *   a group      its models: drag one onto the board, or press it to float it beside the page; ⤢ opens it full
+ *                screen in Models; ⤓ gives it back as a .blend (a .blend as it is, a .glb made into one by Blender)
+ *   a Builder    its builds; a press opens that build
+ *
+ * The grid is laid out for now as two columns; J draws the grid he wants next (brief, part 3).
+ */
+import * as React from "react";
+import { ArrowLeft, Box, Download, FolderOpen, Maximize2, RefreshCw, X } from "lucide-react";
+import { useBuilds, type Project } from "@/features/builds/store";
+import { ageOf, blendUrl, buildWords, modelUrl, MODEL_DRAG, projectFolders, readModelList, useModelFolders, type Folder, type ModelFile } from "./data";
+import { closeFiles, goInto, goTop, goUp, useFiles } from "./store";
+
+const INK = "#f6f1ff", SOFT = "#d9d0ee", DIM = "#a9b6c8";
+const SANS = "Inter, system-ui, sans-serif";
+
+function FolderGlyph({ tint, size = 46 }: { tint: string; size?: number }) {
+  return (
+    <svg width={size} height={size * 0.82} viewBox="0 0 24 20" aria-hidden>
+      <path d="M2 4.2C2 3 3 2 4.2 2h4.3c.7 0 1.3.3 1.7.9l.9 1.3h8.7C21 4.2 22 5.2 22 6.4v9.4c0 1.2-1 2.2-2.2 2.2H4.2C3 18 2 17 2 15.8z" fill={tint} stroke="rgba(0,0,0,.55)" strokeWidth=".8" />
+      <path d="M2 7h20" stroke="rgba(255,255,255,.55)" strokeWidth=".8" />
+    </svg>
+  );
+}
+
+const tile = (tint: string): React.CSSProperties => ({
+  position: "relative", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4, minHeight: 104, padding: "10px 8px 8px",
+  borderRadius: 10, border: `1px solid ${tint}66`, background: "rgba(8,6,18,.55)", boxShadow: `0 0 10px ${tint}22`, color: INK, fontFamily: SANS, cursor: "pointer", textAlign: "center",
+});
+const nameStyle: React.CSSProperties = { fontSize: 12.5, fontWeight: 800, color: "#fff", lineHeight: 1.2, overflowWrap: "anywhere", maxWidth: "100%" };
+const small: React.CSSProperties = { fontSize: 10.5, color: DIM };
+const iconBtn: React.CSSProperties = { display: "inline-flex", alignItems: "center", justifyContent: "center", width: 24, height: 22, borderRadius: 6, color: INK, background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.25)" };
+
+type FloatHook = { add: (list: { name: string; url: string }[], at?: { x: number; y: number }) => string[] };
+const floats = () => (window as unknown as { __floatModels?: FloatHook }).__floatModels ?? null;
+
+/** Press on a model: beside the page on the board, or (no board here) full screen in Models. */
+function openModel(m: ModelFile, url: string) {
+  const f = floats();
+  if (f) { f.add([{ name: m.name, url }]); return "board"; }
+  window.location.assign(`/models?model=${encodeURIComponent(url)}&name=${encodeURIComponent(m.name)}`);
+  return "page";
+}
+
+export function FilesPanel({ tone }: { tone: string }) {
+  const at = useFiles((s) => s.at);
+  const builds = useBuilds((s) => s.projects);
+  const groups = useBuilds((s) => s.groups);
+  const { list, state } = useModelFolders(true);
+  const folders = React.useMemo(() => projectFolders(builds, groups, list), [builds, groups, list]);
+  const [said, setSaid] = React.useState("");
+  React.useEffect(() => { if (!said) return; const t = setTimeout(() => setSaid(""), 4000); return () => clearTimeout(t); }, [said]);
+
+  const project = at[0] ? folders.find((f) => f.id === at[0]) ?? null : null;
+  const group = project?.kind === "models" && at[1] ? project.groups.find((g) => g.name === at[1]) ?? null : null;
+  /* A folder that went away (a build moved, a model folder emptied): back to where it was. */
+  React.useEffect(() => { if (at[0] && !project && state !== "reading") goTop(); }, [at, project, state]);
+
+  const title = group ? group.name : project ? project.name : "Projects";
+  const crumbs = [project?.name, group?.name].filter(Boolean) as string[];
+
+  return (
+    <div data-cpanel-files={at.join("/") || "top"} className="flex min-h-0 flex-1 flex-col" style={{ fontFamily: SANS, color: INK }}>
+      <header className="flex shrink-0 items-center gap-2" style={{ padding: "8px 10px", borderBottom: `1px solid ${tone}44` }}>
+        {at.length ? <button type="button" data-cpanel-files-up="" aria-label="Back" title="Back one folder" style={iconBtn} onClick={() => goUp()}><ArrowLeft style={{ width: 14, height: 14 }} /></button> : <FolderOpen style={{ width: 16, height: 16, color: tone }} />}
+        <b data-cpanel-files-title="" className="min-w-0 flex-1 truncate" style={{ fontSize: 14, color: project?.colour ?? "#fff" }} title={crumbs.join(" › ") || "Projects"}>{title}</b>
+        {project?.kind === "models" || !at.length ? <button type="button" data-cpanel-files-refresh="" aria-label="Read the folders again" title="Read the folders again" style={iconBtn} onClick={() => void readModelList(true)}><RefreshCw style={{ width: 13, height: 13 }} /></button> : null}
+        <button type="button" data-cpanel-files-close="" aria-label="Close files" title="Close: the chats come back" style={iconBtn} onClick={closeFiles}><X style={{ width: 14, height: 14 }} /></button>
+      </header>
+      {said ? <p data-cpanel-files-said="" role="status" className="m-0 shrink-0" style={{ padding: "5px 10px", fontSize: 11.5, color: "#b8f5c8" }}>{said}</p> : null}
+      <div data-cpanel-files-grid="" className="min-h-0 flex-1 overflow-y-auto" style={{ padding: 10, display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8, alignContent: "start" }}>
+        {!project ? (
+          <>
+            {folders.map((f) => <FolderTile key={f.id} f={f} />)}
+            {state === "off" ? <p data-cpanel-files-nohelper="" className="m-0" style={{ gridColumn: "1 / -1", fontSize: 11.5, color: SOFT }}>Your model folders (Lanterns) show when the Polio Helper is running and up to date.</p> : null}
+            {state === "reading" && !list ? <p className="m-0" style={{ gridColumn: "1 / -1", fontSize: 11.5, color: DIM }}>Reading your model folders…</p> : null}
+          </>
+        ) : project.kind === "models" && !group ? (
+          project.groups.map((g) => (
+            <button key={g.name} type="button" data-cpanel-files-group={g.name} style={tile(project.colour)} onClick={() => goInto(g.name)} title={`${g.name}: ${g.models.length} models`}>
+              <FolderGlyph tint={project.colour} size={40} />
+              <span style={nameStyle}>{g.name}</span>
+              <span style={small}>{g.models.length} · {ageOf(g.models[0]?.at ?? 0)}</span>
+            </button>
+          ))
+        ) : project.kind === "models" && group ? (
+          group.models.map((m) => <ModelTile key={m.path} m={m} project={project.id.replace(/^models:/, "")} tint={project.colour} onSaid={setSaid} />)
+        ) : project.kind === "builds" ? (
+          project.builds.length ? project.builds.map((b) => <BuildTile key={b.id} b={b} tint={project.colour} />) : <p className="m-0" style={{ gridColumn: "1 / -1", fontSize: 12, color: DIM }}>Nothing in this project yet.</p>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function FolderTile({ f }: { f: Folder }) {
+  return (
+    <button type="button" data-cpanel-files-folder={f.id} data-kind={f.kind} style={tile(f.colour)} onClick={() => goInto(f.id)} title={`${f.name}: ${f.count} ${f.kind === "models" ? "models" : f.count === 1 ? "build" : "builds"}`}>
+      <FolderGlyph tint={f.colour} />
+      <span style={nameStyle}>{f.name}</span>
+      <span style={small}>{f.count} {f.kind === "models" ? "models" : f.count === 1 ? "build" : "builds"}</span>
+    </button>
+  );
+}
+
+function ModelTile({ m, project, tint, onSaid }: { m: ModelFile; project: string; tint: string; onSaid: (s: string) => void }) {
+  const url = modelUrl(project, m.path);
+  return (
+    <div role="button" tabIndex={0} draggable data-cpanel-files-model={m.path} data-ext={m.ext} style={tile(tint)} title={`${m.name}.${m.ext}: press to float it beside the page, or drag it onto the board`}
+      onDragStart={(e) => { e.dataTransfer.setData(MODEL_DRAG, JSON.stringify({ name: m.name, url })); e.dataTransfer.setData("text/plain", m.name); e.dataTransfer.effectAllowed = "copy"; }}
+      onClick={() => { if (openModel(m, url) === "board") onSaid(m.ext === "blend" ? `${m.name}: opening it from Blender, it lands beside the page` : `${m.name} is beside the page`); }}
+      onKeyDown={(e) => { if (e.key === "Enter") openModel(m, url); }}>
+      <Box style={{ width: 30, height: 30, color: tint }} />
+      <span style={nameStyle}>{m.name}</span>
+      <span style={small}><b style={{ color: m.ext === "blend" ? "#ff9238" : "#3fb6ff" }}>.{m.ext}</b> · {ageOf(m.at)}</span>
+      <span className="absolute flex gap-1" style={{ top: 4, right: 4 }}>
+        <a data-cpanel-files-full="" href={`/models?model=${encodeURIComponent(url)}&name=${encodeURIComponent(m.name)}`} aria-label="Open full screen" title="Open full screen in Models" style={iconBtn} onClick={(e) => e.stopPropagation()}><Maximize2 style={{ width: 12, height: 12 }} /></a>
+        <a data-cpanel-files-blend="" href={blendUrl(project, m.path)} download={`${m.name}.blend`} aria-label="Save as .blend" title="Save as .blend" style={iconBtn} onClick={(e) => e.stopPropagation()}><Download style={{ width: 12, height: 12 }} /></a>
+      </span>
+    </div>
+  );
+}
+
+function BuildTile({ b, tint }: { b: Project; tint: string }) {
+  const active = useBuilds((s) => s.activeId === b.id);
+  return (
+    <button type="button" data-cpanel-files-build={b.id} aria-current={active || undefined} style={{ ...tile(tint), outline: active ? `2px solid ${tint}` : undefined }} title={`${b.name}: press to open it`}
+      onClick={() => { void useBuilds.getState().open(b.id); if (!/^\/(builder|interface)/.test(window.location.pathname)) window.location.assign("/builder"); }}>
+      <FolderGlyph tint={tint} size={34} />
+      <span style={nameStyle}>{b.name}</span>
+      <span style={small}>{buildWords(b)} · {ageOf(b.updatedAt)}</span>
+    </button>
+  );
+}

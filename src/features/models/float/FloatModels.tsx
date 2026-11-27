@@ -19,6 +19,8 @@ import { addFloating, loadFloating, moveFloating, registerSink, removeFloating, 
 type Live = { stage: ModelStage; mark: Mark3d };
 const live = new Map<string, Live>();
 const MIN = 120;
+/** What a model tile in the C-Panel's files carries (`agents/coordpanel/files/data.ts`, MODEL_DRAG). */
+const MODEL_DRAG = "application/x-polio-model";
 
 type Box = { x: number; y: number; w: number; h: number };
 
@@ -239,10 +241,35 @@ export function FloatModels({ zoom, page }: { zoom: number; page: Box }) {
     window.addEventListener("pointerdown", off, true);
     return () => window.removeEventListener("pointerdown", off, true);
   }, []);
-  if (!models.length) return null;
+  /* 📁 CPFILES: a model dragged from the C-Panel's files lands where it is let go (a .blend comes as the .glb the Helper makes). */
+  const anchor = React.useRef<HTMLDivElement>(null);
+  const zoomRef = React.useRef(zoom);
+  zoomRef.current = zoom;
+  React.useEffect(() => {
+    const ours = (e: DragEvent) => !!e.dataTransfer?.types.includes(MODEL_DRAG) && !!(e.target as Element | null)?.closest?.("[data-studio-scroll]");
+    const over = (e: DragEvent) => { if (ours(e)) { e.preventDefault(); e.stopPropagation(); e.dataTransfer!.dropEffect = "copy"; } };
+    const drop = (e: DragEvent) => {
+      if (!ours(e)) return;
+      e.preventDefault(); e.stopPropagation();
+      let m: { name?: unknown; url?: unknown } = {};
+      try { m = JSON.parse(e.dataTransfer!.getData(MODEL_DRAG)) as typeof m; } catch { return; }
+      const o = anchor.current?.getBoundingClientRect();
+      if (typeof m.url !== "string" || typeof m.name !== "string" || !o) return;
+      const z = zoomRef.current || 1;
+      addFloating([{ name: m.name, url: m.url }], { x: (e.clientX - o.left) / z, y: (e.clientY - o.top) / z }, pageRef.current);
+    };
+    window.addEventListener("dragover", over, true);
+    window.addEventListener("drop", drop, true);
+    return () => { window.removeEventListener("dragover", over, true); window.removeEventListener("drop", drop, true); };
+  }, []);
   return (
-    <div data-float-models={models.length} className="pointer-events-none absolute left-0 top-0">
-      {models.map((m) => <FloatModelView key={m.id} m={m} zoom={zoom} selected={selected === m.id} />)}
-    </div>
+    <>
+      <div ref={anchor} data-float-anchor="" aria-hidden className="pointer-events-none absolute left-0 top-0" style={{ width: 0, height: 0 }} />
+      {models.length ? (
+        <div data-float-models={models.length} className="pointer-events-none absolute left-0 top-0">
+          {models.map((m) => <FloatModelView key={m.id} m={m} zoom={zoom} selected={selected === m.id} />)}
+        </div>
+      ) : null}
+    </>
   );
 }

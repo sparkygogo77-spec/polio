@@ -57,6 +57,9 @@ import { RenameLabel } from "./coordpanel/RenameLabel";
 import { useOrbitState } from "./coordpanel/orbit";
 import { LineCard, LineQueue } from "./coordpanel/LineQueue";
 import { TopEdge, useTopHeight } from "./coordpanel/TopEdge";
+import { FilesPanel } from "./coordpanel/files/FilesPanel";
+import { useFiles } from "./coordpanel/files/store";
+import { PanelCycler } from "./coordpanel/cycler/Cycler";
 import { ChatRoom } from "./limits/ChatRoom";
 import { RunningOnPc } from "./running/RunningOnPc";
 import type { Who } from "./running/running";
@@ -1180,6 +1183,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   const [stageWide, setStageWide] = React.useState(false);
   /* Line 10: what each coordinator made, a page of its own in place of the Age foot. */
   const [products, setProducts] = React.useState(false);
+  const filesOpen = useFiles((s) => s.open);
   /* 🧰 MBAR: Mark up's tool row lives above the message box, so a panel Mark up opened itself shows Messages (not kept:
      J's view comes back on the next visit). ✍️ WORDS (J, 18 Nov 2026: "the terminal which changes up while in markup mode
      which is an issue"): a panel J had open already stays as it is, so whatever state it is in can be marked; with no
@@ -1684,6 +1688,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                         {/* 💠 POLISH2 (mark 9): the age, small, in the bottom right of the head (docked, it sits after the slider). */}
                         {isDocked ? null : <AgeMark age={coordAge} style={{ marginLeft: "auto" }} />}
                       </div>
+                      {/* 🎯 CPFILES part 4 (J's mark 1): Focus's cycler, here in the C-Panel, in the colour of the piece's project. */}
+                      {isDocked && !twin ? <PanelCycler /> : null}
                     </>
                   ) : null}
                 </Block>
@@ -1693,12 +1699,18 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                   rounds={slides.flatMap((s, at) => (s.kind === "round" ? [{ id: s.id, title: s.title, who: s.who, count: s.r.options.length, at }] : []))} onRound={(at) => setSlideAt(at)} /> : null}
                 {/* The body: the chats, or the question that opened over them; docked, the terminal line stands over its foot. */}
                 <div data-docked-stage={isDocked ? (termOpen ? "terminal" : "chats") : undefined} className={isDocked ? "relative flex min-h-0 flex-1 flex-col" : "contents"}>
+                {/* 📁 CPFILES: the head's blue folder opens J's projects and models here, in place of the chats. */}
+                {isDocked && filesOpen && !products ? (
+                  <div data-panel-slot="files" className="flex min-h-0 flex-1 flex-col" style={{ paddingBottom: TERM_LINE_H }}>
+                    <FilesPanel tone={cc.inner} />
+                  </div>
+                ) : null}
                 {isDocked && products ? (
                   <div data-panel-slot="products" data-docked-products-page="" className="flex min-h-0 flex-1 flex-col">
                     <ProductsPage coord={col.coord} feed={feed} colour={cc} priv={priv} base={base || undefined} onBack={() => setProducts(false)} style={{ flex: 1, minHeight: 0 }} />
                   </div>
                 ) : null}
-                <div data-manager-column-body="" hidden={isDocked && products} aria-hidden={isDocked && termOpen ? true : undefined} className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto" style={{ padding: RING.pad, paddingBottom: isDocked ? TERM_LINE_H + RING.pad : RING.pad }}>
+                <div data-manager-column-body="" hidden={isDocked && (products || filesOpen)} aria-hidden={isDocked && termOpen ? true : undefined} className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto" style={{ padding: RING.pad, paddingBottom: isDocked ? TERM_LINE_H + RING.pad : RING.pad }}>
                   {q && feed ? (
                     <QuestionPage key={q.id} d={q} at={Math.max(0, qList.indexOf(q))} of={Math.max(1, qList.length)} label={page?.kind === "question" ? page.label : ""} who={chatsAbout(feed, q.about)[0] ? labelOf(chatsAbout(feed, q.about)[0]!) : ""} chat={chatsAbout(feed, q.about)[0]} now={now} width={colW - 2 * (RING.outer + RING.inner + RING.pad)}
                       onBack={() => setOpened(null)} onStep={(by) => { const n = qList[qList.indexOf(q) + by]; if (n && page?.kind === "question") openQuestionHere(n.id, qList, page.label); }}

@@ -1195,6 +1195,34 @@
         { "words": "The coloured line down the side of your lines in the coordinator box" }
       ],
       "merge": 198
+    },
+    {
+      "merge": 199,
+      "commit": "lane",
+      "at": "2026-11-27T15:00:00Z",
+      "added": [
+        { "words": "On an Interface the mouse wheel zooms with no key held, over the screens and over the grey ground beside them; Ctrl+wheel still zooms", "where": "[data-ctx='studio-canvas']", "in": "Builder, an Interface open on the board", "explain": "Turn the wheel anywhere on the board, on a screen or the empty ground, and it zooms about the pointer. Lists and text boxes that scroll keep their own wheel." },
+        { "words": "On an Interface a drag on the ground moves the board any way, up and down as well as across", "where": "[data-ctx='studio-canvas']", "in": "Builder, an Interface open on the board" },
+        { "words": "The Rehash box floats whole above everything, under its pill, never cut by the coordinator panel", "where": "[data-head-rehash]", "in": "Builder, the coordinator column's head" },
+        { "words": "A refused Rehash says in plain words what to do: an older Helper asks you to run Update Polio Helper", "where": "[data-head-rehash]", "in": "Builder, the coordinator column's head" },
+        { "words": "One coordinator is one column: two rows for the same coordinator no longer draw two identical columns", "where": "[data-manager-columns]", "in": "Builder, the coordinator panel" }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 200,
+      "commit": "lane",
+      "at": "2026-11-27T15:00:00-08:00",
+      "added": [
+        { "words": "📁 One blue folder in the C-Panel's head opens your projects in the panel: folders only, Lanterns first, two to a row", "where": "[data-head-files]", "in": "Builder → C-Panel head", "explain": "Lanterns holds your Blender models grouped by the folder they sit in; your Builder projects and builds follow. The board stays in view beside it." },
+        { "words": "A Lanterns model drags onto the board, or floats beside the page with one press; a .blend opens through Blender in the background", "where": "[data-cpanel-files-model]", "in": "Builder → C-Panel → Files → Lanterns", "explain": "The Polio Helper turns a .blend into what the Builder shows, quietly, and keeps it. The arrow at the corner saves it back as a .blend; the other opens it full screen." },
+        { "words": "Focus's cycler is in the C-Panel, in the colour of its project: the middle lists every piece you have open, by project, newest first, and × closes one", "where": "[data-cpanel-cycler]", "in": "Builder → C-Panel head, with an Interface open" }
+      ],
+      "removed": [
+        { "words": "The folders that listed a build's chats on the right (Builder folder, Blender folder)", "near": "[data-head-files]", "side": "right", "w": 1069, "h": 907 },
+        { "words": "Focus's card in the top bar", "near": "[data-studio-bar]", "side": "below", "w": 148, "h": 21 },
+        { "words": "The whole-screen manager page: what opened it opens the C-Panel" }
+      ]
     }
   ]
 }

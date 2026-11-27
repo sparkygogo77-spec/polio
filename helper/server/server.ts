@@ -75,7 +75,7 @@
  *   goes down the dock's stream as a `{kind: "site-log", entry}` line.
  */
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from "node:http";
-import { createReadStream, existsSync, readFileSync } from "node:fs";
+import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -92,6 +92,7 @@ import type { Pairing } from "./pairing.ts";
 import { readWatch, watchDirsFor } from "./watch.ts";
 import { REMOVE_CODE_MS, REMOVE_WORD, RemoveGate, type SelfRemover } from "../remove/self-remove.ts";
 import type { SiteTickets } from "./tickets.ts";
+import { convert, findBlender, listProjects, modelAt, modelFoldersFile, readModelProjects } from "./projects.ts";
 
 /** What the server needs behind it: the runner alone, or the coordinator's queue in front of it. */
 export type RunnerLike = {
@@ -144,6 +145,8 @@ export async function startHelperServer(opts: {
   installed?: { version: string | null; commit: string | null };
   /** This install taking itself off the PC; without it (a helper run from a work folder) /remove says so. */
   remove?: SelfRemover;
+  /** 📁 CPFILES: a test's stand-ins: the home Lanterns is looked for under, Blender (null = none), the cache, the run. */
+  modelHome?: string; blender?: string | null; modelCache?: string; blenderRun?: Parameters<typeof convert>[2]["run"];
 }): Promise<HelperServer> {
   const removeGate = new RemoveGate();
   let removing = false;
@@ -288,6 +291,29 @@ export async function startHelperServer(opts: {
         if (!opts.pc) return send(res, 404, { ok: false, error: "this helper doesn't read the PC" }, cors);
         try { return send(res, 200, { ok: true, ...costFor(await opts.pc.read()) }, cors); }
         catch (e) { return send(res, 500, { ok: false, error: String((e as Error).message) }, cors); }
+      }
+      /* 📁 CPFILES: J's model folders (Lanterns), read-only, and a .blend opened through Blender in the background (projects.ts). */
+      if (path === "/projects/models" || path === "/projects/model" || path === "/projects/blend") {
+        if (method !== "GET") return send(res, 405, { ok: false, error: "GET" }, cors);
+        const list = readModelProjects(opts.lanes ? modelFoldersFile(opts.lanes.file) : null, opts.modelHome);
+        const blender = opts.blender === undefined ? findBlender() : opts.blender;
+        if (path === "/projects/models") return send(res, 200, listProjects(list, blender), cors);
+        const q = new URL(req.url ?? "/", `http://127.0.0.1:${port}`).searchParams;
+        const at = modelAt(list, q.get("project"), q.get("path"));
+        if (!at) return send(res, 404, { ok: false, error: "no such model in that project" }, cors);
+        const to = path === "/projects/model" ? "glb" : "blend";
+        let file = at.file;
+        if (at.ext !== to) {
+          try { file = await convert(at.file, to, { blender, dir: opts.modelCache, run: opts.blenderRun }); }
+          catch (e) { return send(res, 503, { ok: false, error: String((e as Error).message) }, cors); }
+        }
+        const name = (q.get("path") ?? "model").split("/").pop()!.replace(/\.(blend|glb)$/i, "").replace(/[^\w .-]/g, "_");
+        res.writeHead(200, {
+          ...cors, "cache-control": "no-store", "x-content-type-options": "nosniff", "content-length": String(statSync(file).size),
+          "content-type": to === "glb" ? "model/gltf-binary" : "application/x-blender",
+          ...(to === "blend" ? { "content-disposition": `attachment; filename="${name}.blend"` } : {}),
+        });
+        return void createReadStream(file).on("error", () => res.destroy()).pipe(res);
       }
       return refuse(res, 403, "the Builder page can't drive the helper: the dock does");
     }

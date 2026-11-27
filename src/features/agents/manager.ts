@@ -171,6 +171,8 @@ export function columnsOf(feed: LanesFeed | null, gone: Record<string, boolean> 
     /* 🪟 BEZEL item 16 (J, 23 Nov): the current coordinator is the one holding the green seat; the highest number only when no live row says. A second, one-job coordinator (C27) no longer takes every chat and the terminal. */
     const green = live.find((x) => (x.seat ?? "").toLowerCase() === "green");
     if (green) live = [green, ...live.filter((x) => x !== green)];
+    /* 🎯 BOARDIN (J, 27 Nov, by picture: two identical C32 columns side by side): one coordinator is one column. Two live rows with the same number (an old row and the seat's) make one column: the seated row, else the one heard from last. */
+    live = live.filter((x, i) => !live.some((y, j) => j !== i && num(y) === num(x) && (y === green || (x !== green && (seen(y) > seen(x) || (seen(y) === seen(x) && j < i))))));
     cols = live.map((x) => blank(x.id, num(x), x.name, x));
     cols[0]!.current = true;
     const runs = (col: Column, by: string) => { const p = plain(by); return !!p && (by === col.id || p === plain(col.label) || p === plain(col.coord?.code ?? "") || p === plain(col.coord?.realName ?? col.name) || p === String(col.n)); };

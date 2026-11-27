@@ -343,7 +343,9 @@ export function pressLanes(file: string, body: unknown, now = new Date()): Press
   const b = (body ?? {}) as Record<string, unknown>;
   const word = (v: unknown, max = 120) => (typeof v === "string" && v.trim() && v.length <= max && !/[\r\n\0]/.test(v) ? v.trim() : null);
   const kind = PRESS_KINDS.find((k) => k === b.kind), target = word(b.target);
-  if (!kind || !target) return { ok: false, status: 400, error: `it is {kind, target}: kind one of ${PRESS_KINDS.join(", ")}` };
+  /* 🎯 BOARDIN (J, 27 Nov): plain words, not `{kind, target}`; the list stays at the end so the Builder can tell an older Helper. */
+  if (!kind) return { ok: false, status: 400, error: `this Helper does not know the press "${typeof b.kind === "string" ? b.kind.slice(0, 40) : ""}" (it knows kind one of ${PRESS_KINDS.join(", ")})` };
+  if (!target) return { ok: false, status: 400, error: "the press does not say what it is for" };
   const row: Record<string, unknown> = { at: now.toISOString(), kind, target, from: "builder" };
   if (kind === "model") {
     if (!PRESS_MODELS.includes(b.model as string) || !PRESS_EFFORTS.includes(b.effort as string)) return { ok: false, status: 400, error: "a model press names one of the four models and an effort" };
