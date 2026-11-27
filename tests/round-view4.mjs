@@ -125,6 +125,29 @@ if (BASE) {
     await page.locator(`${L} [data-manager-back]`).first().click().catch(() => {});
     await page.waitForTimeout(300);
 
+    /* ---------- F1: the chat's line goes in the column's own box ---------- */
+    const STAGE = "[data-board-stage]";
+    const BOX = `${L} [data-void-text-input]`;
+    await page.locator(`${L} [data-manager-pane]`).filter({ hasText: "LINELAB" }).locator("[data-manager-cube]").first().evaluate((e) => e.click()).catch(() => {});
+    await page.waitForSelector(`${L} [data-look-stack]`, { timeout: 8000 }).catch(() => {});
+    await page.locator(`${L} [data-look-frame]`).hover().catch(() => {});
+    await page.waitForSelector(`${STAGE} [data-manager-slide="linelab-new"]`, { timeout: 8000 }).catch(() => {});
+    await page.waitForTimeout(500);
+    const f1 = await page.evaluate(({ STAGE, BOX }) => { const b = document.querySelector(BOX); return { slide: !!document.querySelector(`${STAGE} [data-manager-slide]`), lineBox: document.querySelectorAll("[data-slide-chat]").length, to: b?.getAttribute("data-void-to") ?? "", ph: b?.getAttribute("placeholder") ?? "", chat: document.querySelector("[data-void-chat]")?.textContent ?? "" }; }, { STAGE, BOX });
+    check("F1: with LINELAB's round open there is no line box under it", f1.slide && f1.lineBox === 0, JSON.stringify(f1));
+    check("F1: the column's own box talks to LINELAB (its emoji and code in the box, its newest line above)", f1.to === LINELAB.id && /📐 LINELAB/.test(f1.ph) && /Fifty line designs/.test(f1.chat), JSON.stringify(f1));
+    await shot("f1-column-box", L);
+    await page.locator(BOX).click();
+    await page.keyboard.type("make 19 thinner");
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(800);
+    const says = posts.filter((p) => p.path === "/lanes/press" && p.kind === "say");
+    check("F1: Enter sends a say for LINELAB, tagged with its code and the round, for the coordinator to relay", says.length === 1 && says[0].target === LINELAB.id && says[0].text === `LINELAB, about "Line designs" (linelab-new): make 19 thinner`, JSON.stringify(says));
+    await page.locator("[data-manager-slides-back]").first().click().catch(() => {});
+    await page.waitForTimeout(500);
+    const back = await page.evaluate((BOX) => { const b = document.querySelector(BOX); return { to: b?.getAttribute("data-void-to") ?? "", ph: b?.getAttribute("placeholder") ?? "" }; }, BOX);
+    check("F1: with nothing open the box is the coordinator's again", back.to === "" && /C32/.test(back.ph), JSON.stringify(back));
+
     if (globalThis.__rv4More) await globalThis.__rv4More();
     const real = errors.filter((e) => !/load-manifest|loadManifest/.test(e));
     check("no page errors", real.length === 0, real.slice(0, 2).join(" | "));

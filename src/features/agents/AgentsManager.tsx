@@ -769,50 +769,9 @@ function LookStack({ chat, items, shown, filled, onShow, onFill, onQuestion, onL
   );
 }
 
-/**
- * 🧩 SETPICK 3, part C (J, 26 Nov: "the terminal for the chat should also be automatically opened here but only using up
- * like 30% from the bottom 35 40 maybe, no additional prompt buttons this should be straight to the chat though, which
- * ofcourse should be for the coordinator to relay"): under an open round or question, the chat's own line box: its
- * last messages, then one line to type. Enter sends; the send names the chat and what is open, and the coordinator
- * relays it.
- */
-function SlideChat({ chat, about, focus, onSay }: { chat: LaneChat; about: Slide; focus: number; onSay: (chat: LaneChat, words: string) => Promise<string> }) {
-  const [text, setText] = React.useState("");
-  const [mine, setMine] = React.useState<{ at: string; text: string }[]>([]);
-  const [said, setSaid] = React.useState("");
-  const [busy, setBusy] = React.useState(false);
-  const input = React.useRef<HTMLInputElement>(null);
-  const list = React.useRef<HTMLDivElement>(null);
-  React.useEffect(() => { if (focus) input.current?.focus(); }, [focus]);
-  React.useEffect(() => { setMine([]); setSaid(""); }, [chat.id]);
-  const lines = chat.messages ?? [];
-  React.useEffect(() => { const el = list.current; if (el) el.scrollTop = el.scrollHeight; }, [lines.length, mine.length]);
-  const tone = STATE_COLOUR[chat.state], code = chat.code || chat.name;
-  const send = async () => {
-    const words = text.trim();
-    if (!words || busy) return;
-    setBusy(true);
-    const r = await onSay(chat, `${code}, about "${about.title}" (${about.id}): ${words}`);
-    setBusy(false);
-    if (r) { setSaid(r); return; }
-    setMine((m) => [...m, { at: new Date().toISOString(), text: words }]); setText(""); setSaid(`Sent. The coordinator relays it to ${code}.`);
-  };
-  return (
-    <section data-slide-chat={chat.id} aria-label={`${code}'s line`} className="flex min-h-0 flex-col gap-1.5 rounded-lg" style={{ flex: "0 0 32%", padding: "8px 10px", background: "rgba(6,3,12,.86)", border: `1px solid ${tone}`, textShadow: "none" }}>
-      <div ref={list} data-slide-chat-lines={lines.length} className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto" style={{ fontSize: 12.5, lineHeight: 1.4, color: SOFT }}>
-        {lines.map((l, k) => <p key={`m:${k}`} data-slide-chat-line="chat" className="m-0" style={{ overflowWrap: "anywhere" }}><span style={{ color: DIM }}>{whenOf(l.at)} · </span>{l.text}</p>)}
-        {mine.map((l, k) => <p key={`y:${k}`} data-slide-chat-line="you" className="m-0" style={{ color: "#fff", overflowWrap: "anywhere" }}><span style={{ color: "#9fe3ff" }}>you · </span>{l.text}</p>)}
-        {!lines.length && !mine.length ? <p className="m-0" style={{ color: DIM }}>No messages from {code} yet.</p> : null}
-      </div>
-      {said ? <p data-slide-chat-said="" role="status" className="m-0" style={{ fontSize: 11.5, color: /^Not/.test(said) ? "#ffc9c9" : "#b8f5c8" }}>{said}</p> : null}
-      <form data-slide-chat-bar="" className="flex shrink-0 items-center gap-2" style={{ height: 30, background: "#000", borderRadius: 10, padding: "0 10px 0 5px", border: "1px solid rgba(255,255,255,.2)" }} onSubmit={(e) => { e.preventDefault(); void send(); }}>
-        <Emoji e={labelParts(chat).emoji || (chat.emoji ?? "").trim() || "💬"} size={12} />
-        <input ref={input} data-slide-chat-say="" aria-label={`Say something to ${code}`} placeholder={`Say something to ${code}`} value={text} disabled={busy} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.stopPropagation()}
-          style={{ flex: 1, minWidth: 0, height: 26, border: 0, outline: "none", background: "transparent", color: "#fff", font: `13px ${mono}` }} />
-      </form>
-    </section>
-  );
-}
+/* 🧩 SETPICK 4 part F1 (J's mark 1, 27 Nov: "the terminal should be inside this coordinator box not under the question,
+   wasting space"): the chat's line box that SETPICK 3 put under an open round is gone; the column's own message box
+   addresses that chat while its round is open (`toChat` on MessageVoid). */
 
 /** The cube opened over the column: the things to look at, and the picture rounds (which open as slides). */
 function CubePage({ feed, chat, asks: waiting, onAsk, base, away, picked = null, onPick, onBack, onSlide, onCheck, onChoose, onDelete, slides = [], stack }: { /** 🧩 SETPICK 3: the open slides (for each one's thumbnail), and what the one card's presses do. */ slides?: Slide[]; /** 🧩 SETPICK 4 part G: what this cube holds, newest first (`cubesOf`), and how a question of it opens. */ asks: Ask[]; onAsk?: (id: string) => void; stack?: { shown: string | null; filled: boolean; onShow: (id: string) => void; onFill: (id: string, on: boolean) => void; onQuestion: (id: string) => void; onLine: (id: string) => void }; feed: LanesFeed; chat: LaneChat; base: string; away?: boolean; picked?: string | null; onPick?: (id: string) => void; onBack: () => void; onSlide: (id: string) => void; onCheck: (id: string) => Promise<string>; onChoose: (roundId: string, key: string) => Promise<string>; onDelete: (id: string) => void }) {
@@ -892,7 +851,7 @@ function CubePage({ feed, chat, asks: waiting, onAsk, base, away, picked = null,
  * and down: the buttons, the arrow keys, and the wheel once the slide itself
  * has no further to scroll. Each option as large as fits, its Choose showing.
  */
-function Slides({ slides, at, base, onStep, onBack, onChoose, onAnswer, onDelete, back = "◂ Back to the columns", expand, fill = false, onFill, lineFocus = 0, onSay }: { /** 🧩 SETPICK 3: `fill`: one option fills this space instead of the grid; `onSay`: the chat's line box under it. */ fill?: boolean; onFill?: (on: boolean) => void; lineFocus?: number; onSay?: (chat: LaneChat, words: string) => Promise<string>; slides: Slide[]; at: number; base: string; onStep: (by: number) => void; onBack: () => void; onChoose: (s: Slide, key: string) => Promise<string>; onAnswer?: OnAnswer; onDelete: (id: string) => void; back?: string; expand?: { on: boolean; toggle: () => void } }) {
+function Slides({ slides, at, base, onStep, onBack, onChoose, onAnswer, onDelete, back = "◂ Back to the columns", expand, fill = false, onFill }: { /** 🧩 SETPICK 3: `fill`: one option fills this space instead of the grid. */ fill?: boolean; onFill?: (on: boolean) => void; slides: Slide[]; at: number; base: string; onStep: (by: number) => void; onBack: () => void; onChoose: (s: Slide, key: string) => Promise<string>; onAnswer?: OnAnswer; onDelete: (id: string) => void; back?: string; expand?: { on: boolean; toggle: () => void } }) {
   const [box] = useWidth<HTMLDivElement>();
   const s = slides[at];
   React.useEffect(() => {
@@ -944,7 +903,6 @@ function Slides({ slides, at, base, onStep, onBack, onChoose, onAnswer, onDelete
       {/* 🧩 SETPICK 3, part B: a press on the left thumbnail fills this space with the one item; again, the grid. */}
       {fill && onFill ? <RoundSwap key={s.id} inStage slide={s} base={base} onChoose={onChoose} onAnswer={onAnswer} onClose={() => onFill(false)} /> : null}
       </div>
-      {s.chat && onSay ? <SlideChat chat={s.chat} about={s} focus={lineFocus} onSay={onSay} /> : null}
     </div>
   );
 }
@@ -1473,6 +1431,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   React.useEffect(() => { if (slideAt === null) setFill(false); }, [slideAt]);
   /* The one card's presses: the "To look at" page stays where it is, the item opens on the right. */
   const showSlide = (id: string) => { const at = slides.findIndex((x) => x.id === id); if (at >= 0) setSlideAt(at); return at >= 0; };
+  /* 🧩 SETPICK 4 part F1: the round or picture question open in the board's place; its chat is who the column's box talks to. */
+  const openSlide = isDocked && slideAt !== null ? slides[Math.min(slideAt, slides.length - 1)] ?? null : null;
   const stack = {
     shown: slideAt !== null ? slides[Math.min(slideAt, slides.length - 1)]?.id ?? null : null, filled: fill,
     onShow: (id: string) => { if (showSlide(id)) setFill(false); },
@@ -1812,6 +1772,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                           </span>
                         </>
                       )}
+                      toChat={col.current && openSlide?.chat ? { chat: openSlide.chat, about: { id: openSlide.id, title: openSlide.title }, focus: lineFocus } : null}
                       coord={col.coord ? withWholeLines(col.coord, col.coord.whole ?? null) : null} feed={feed} colour={cc} priv={priv} look={look} question={openQ} name={coordLabel(col)} asked={col.coord ? models[col.coord.id] ?? null : null} onModel={col.coord ? (m, e) => askModel(col.coord!, m, e) : undefined} pictures={boxPictures} onPicture={(id) => { const at = slides.findIndex((sl) => sl.id === id); if (at >= 0) { markSeen(id); setSlideAt(at); } }} style={{ flex: termOpen ? 1 : "0 0 auto", minHeight: 0 }} />
                   </div>
                 ) : null}
@@ -1878,10 +1839,10 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
           isDocked ? (
             <BoardStage wide={stageWide}>
               <Slides onDelete={deleteItem} slides={slides} at={Math.min(slideAt, slides.length - 1)} base={base} back="◂ Back to the board" expand={{ on: stageWide, toggle: () => setStageWide((w) => !w) }}
-                onStep={(by) => setSlideAt((a) => stepSlide(Math.min(a ?? 0, slides.length - 1), by, slides.length))} onBack={() => { setSlideAt(null); setStageWide(false); }} onChoose={choose} onAnswer={answerRound} fill={fill} onFill={setFill} lineFocus={lineFocus} onSay={sayTo} />
+                onStep={(by) => setSlideAt((a) => stepSlide(Math.min(a ?? 0, slides.length - 1), by, slides.length))} onBack={() => { setSlideAt(null); setStageWide(false); }} onChoose={choose} onAnswer={answerRound} fill={fill} onFill={setFill} />
             </BoardStage>
           ) : (
-            <Slides onDelete={deleteItem} slides={slides} at={Math.min(slideAt, slides.length - 1)} base={base} onStep={(by) => setSlideAt((a) => stepSlide(Math.min(a ?? 0, slides.length - 1), by, slides.length))} onBack={() => setSlideAt(null)} onChoose={choose} onAnswer={answerRound} fill={fill} onFill={setFill} lineFocus={lineFocus} onSay={sayTo} />
+            <Slides onDelete={deleteItem} slides={slides} at={Math.min(slideAt, slides.length - 1)} base={base} onStep={(by) => setSlideAt((a) => stepSlide(Math.min(a ?? 0, slides.length - 1), by, slides.length))} onBack={() => setSlideAt(null)} onChoose={choose} onAnswer={answerRound} fill={fill} onFill={setFill} />
           )
         ) : null}
         {shownCheck ? (
