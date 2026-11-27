@@ -93,6 +93,7 @@ function Fade({ look, colour, seed }: { look: VoidLook; colour: Colours; seed: s
 
 /** Per look: how far down the list starts (px) and how tall the band is where a line melts into the fire. */
 /** 🪟 BEZEL: the bare look's lines melt only in a short band at the top, never into a frame. */
+const SOFT_LINE = "#d9d0ee";
 const BARE_MASK = "linear-gradient(to bottom, transparent 0, #000 14px, #000 100%)";
 
 const TOP: Record<VoidLook, [number, number]> = { pour: [52, 70], rim: [14, 44], ember: [58, 22] };
@@ -122,11 +123,18 @@ export interface MessageVoidProps {
   lineEnd?: React.ReactNode;
   lineH?: number;
   onEscape?: () => void;
+  /**
+   * 🧩 SETPICK 4 part F1 (J's mark 1, 27 Nov: "the terminal should be inside this coordinator box not under the
+   * question"): while a chat's round or picture question is open, this box talks to that chat: its emoji and code in
+   * the box, a send tagged with its code and what is open (the coordinator relays it), and its newest line above the
+   * box. `focus` changes when J pressed "+ line" for it. Null: the coordinator's box, as before.
+   */
+  toChat?: { chat: { id: string; name: string; code?: string; emoji?: string; messages?: { at: string; text: string }[] }; about: { id: string; title: string }; focus?: number } | null;
   className?: string;
   style?: React.CSSProperties;
 }
 
-export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", question = null, name, pictures = [], onPicture, asked = null, onModel, bare = false, open = true, lineStart = null, lineEnd = null, lineH = 32, onEscape, className, style }: MessageVoidProps) {
+export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", question = null, name, pictures = [], onPicture, asked = null, onModel, bare = false, open = true, lineStart = null, lineEnd = null, lineH = 32, onEscape, toChat = null, className, style }: MessageVoidProps) {
   const typing = React.useRef<HTMLTextAreaElement>(null);
   /* 🪟 BEZEL part 3: docked, the line grows upward with the words (up to about seven lines), and back down. */
   const growLine = React.useCallback(() => {
@@ -353,6 +361,23 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     stuck.current = true;
     setSays(kind === "answer" ? "Answered. The coordinator reads it on its next turn." : SAY_WHEN);
   };
+  /* 🧩 SETPICK 4 part F1: a line for the open round's chat, tagged as SETPICK 3's line box tagged it; kept edits,
+     pictures and a new coordinator still go the box's own way. */
+  const chatCode = toChat ? toChat.chat.code || toChat.chat.name : "";
+  const forChat = !!toChat && !kept.length && !pictureCount && !toNew && !foldedLines.length;
+  const sendToChat = async () => {
+    const words = text.trim();
+    if (!toChat || !words || busy) return;
+    setBusy(true); setSays("");
+    const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "say", target: toChat.chat.id, text: `${chatCode}, about "${toChat.about.title}" (${toChat.about.id}): ${words}` }, true);
+    setBusy(false);
+    if (!r.ok) { setSays(r.says); return; }
+    const next = [...readSaid(), { at: new Date().toISOString(), kind: "say", text: words, to: toChat.chat.id } as SaidLine].slice(-60);
+    keepSaid(next); setSaid(next); setText("");
+    setSays(`Sent. The coordinator relays it to ${chatCode}.`);
+  };
+  React.useEffect(() => { if (toChat?.focus) typing.current?.focus(); }, [toChat?.focus]);
+  const chatLast = toChat ? [...(toChat.chat.messages ?? [])].pop() ?? null : null;
   const key = (kind: "say" | "note" | "new-chat" | "answer", words: string, primary = false) => {
     const off = busy || !coord || (!text.trim() && !((kind === "say" || kind === "new-chat") && kept.length) && !(kind === "say" && pictureCount));
     return (
@@ -374,13 +399,15 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         <span data-void-type="" data-terminal-row={bare ? "" : undefined} style={{ display: "flex", alignItems: bare ? "flex-end" : "flex-start", gap: bare ? 4 : 6, ...(bare ? { minHeight: lineH } : {}) }}>
           {bare ? lineStart : null}
           {bare ? null : <OrbColumn text={text} />}
-          <textarea ref={typing} data-void-text-input="" data-terminal-line={bare ? "" : undefined} aria-label={question ? `Answer, or say something to ${who}` : `Say something to ${who}`}
-            placeholder={question ? "Type an answer, a note, or a new chat's brief" : `Say something to ${coord?.code || "the coordinator"}`}
+          <textarea ref={typing} data-void-text-input="" data-terminal-line={bare ? "" : undefined} aria-label={toChat ? `Say something to ${chatCode}` : question ? `Answer, or say something to ${who}` : `Say something to ${who}`} data-void-to={toChat ? toChat.chat.id : undefined}
+            placeholder={toChat ? `Say something to ${[toChat.chat.emoji, chatCode].filter(Boolean).join(" ")} about this` : question ? "Type an answer, a note, or a new chat's brief" : `Say something to ${coord?.code || "the coordinator"}`}
             value={text} rows={bare ? 1 : 2} onChange={(e) => { setText(e.target.value); lineOf(e.target); }} onSelect={(e) => lineOf(e.currentTarget)}
             onKeyDown={(e) => {
               e.stopPropagation();
               if (e.key === "Escape" && bare && onEscape) { e.preventDefault(); onEscape(); return; }
               if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+              /* 🧩 SETPICK 4: to the open round's chat, Enter sends (as its line box did); Shift+Enter writes on. */
+              if (forChat && !e.shiftKey) { e.preventDefault(); void sendToChat(); return; }
               /* 🔆 ORB: Ctrl+Enter sends; Enter starts a new line, a new chat with its own orb; Shift+Enter keeps writing on this one. */
               if (e.ctrlKey || e.metaKey) { e.preventDefault(); void send(question ? "answer" : "say"); return; }
               if (e.shiftKey) {
@@ -437,6 +464,14 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         {/* ✍️ WORDS (J, 18 Nov 2026, 7:47 pm): Mark up's tools moved to the Add bar; this box keeps the note. */}
         {/* 🪟 BEZEL part 2: every mark not yet sent is a line of the prompt here, its note typed in place. */}
         {/* 🪟 BEZEL part 3: docked, they fold into the line's +N and stack up from the line when it is pointed at or pressed. */}
+        {/* 🧩 SETPICK 4 part F1: who this box talks to now, and that chat's newest line (whole on hover), above the box. */}
+        {toChat ? (
+          <span data-void-chat={toChat.chat.id} title={chatLast ? chatLast.text : `No messages from ${chatCode} yet.`}
+            style={{ display: "flex", alignItems: "baseline", gap: 6, minWidth: 0, paddingRight: 10, fontSize: 11.5, color: SOFT_LINE, textShadow: EDGE }}>
+            <b style={{ flexShrink: 0, color: "#fff" }}>{[toChat.chat.emoji, chatCode].filter(Boolean).join(" ")}</b>
+            <span data-void-chat-last="" style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{chatLast ? scrub(priv, chatLast.text) : "no messages yet"}</span>
+          </span>
+        ) : null}
         <NotePrompt tone={colour.outer} stacked={bare} />
         {bare ? null : typeRow}
         {drop.length ? (
@@ -487,7 +522,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         </span>
         {bare && !open && !says ? null : (
           <span data-void-says="" role="status" style={{ fontSize: 10.5, color: says && !says.startsWith("Saved") && !says.startsWith("Answered") ? "#ffc9c9" : DIM, paddingRight: bare ? 10 : 0 }}>
-            {says || "Ctrl+Enter sends · Enter: a new line, a new chat · Shift+Enter keeps writing on this one · paste or drop a picture"}
+            {says || (forChat ? `Enter sends to ${chatCode}; the coordinator relays it · Shift+Enter writes on` : "Ctrl+Enter sends · Enter: a new line, a new chat · Shift+Enter keeps writing on this one · paste or drop a picture")}
           </span>
         )}
         {bare ? typeRow : null}

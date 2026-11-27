@@ -125,6 +125,74 @@ if (BASE) {
     await page.locator(`${L} [data-manager-back]`).first().click().catch(() => {});
     await page.waitForTimeout(300);
 
+    /* ---------- F1: the chat's line goes in the column's own box ---------- */
+    const STAGE = "[data-board-stage]";
+    const BOX = `${L} [data-void-text-input]`;
+    await page.locator(`${L} [data-manager-pane]`).filter({ hasText: "LINELAB" }).locator("[data-manager-cube]").first().evaluate((e) => e.click()).catch(() => {});
+    await page.waitForSelector(`${L} [data-look-stack]`, { timeout: 8000 }).catch(() => {});
+    await page.locator(`${L} [data-look-frame]`).hover().catch(() => {});
+    await page.waitForSelector(`${STAGE} [data-manager-slide="linelab-new"]`, { timeout: 8000 }).catch(() => {});
+    await page.waitForTimeout(500);
+    const f1 = await page.evaluate(({ STAGE, BOX }) => { const b = document.querySelector(BOX); return { slide: !!document.querySelector(`${STAGE} [data-manager-slide]`), lineBox: document.querySelectorAll("[data-slide-chat]").length, to: b?.getAttribute("data-void-to") ?? "", ph: b?.getAttribute("placeholder") ?? "", chat: document.querySelector("[data-void-chat]")?.textContent ?? "" }; }, { STAGE, BOX });
+    check("F1: with LINELAB's round open there is no line box under it", f1.slide && f1.lineBox === 0, JSON.stringify(f1));
+    check("F1: the column's own box talks to LINELAB (its emoji and code in the box, its newest line above)", f1.to === LINELAB.id && /📐 LINELAB/.test(f1.ph) && /Fifty line designs/.test(f1.chat), JSON.stringify(f1));
+    await shot("f1-column-box", L);
+    await page.locator(BOX).click();
+    await page.keyboard.type("make 19 thinner");
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(800);
+    const says = posts.filter((p) => p.path === "/lanes/press" && p.kind === "say");
+    check("F1: Enter sends a say for LINELAB, tagged with its code and the round, for the coordinator to relay", says.length === 1 && says[0].target === LINELAB.id && says[0].text === `LINELAB, about "Line designs" (linelab-new): make 19 thinner`, JSON.stringify(says));
+    /* ---------- F2: at most three options on screen, a ring that wraps ---------- */
+    await page.locator(`${STAGE} [data-manager-slides]`).first().hover({ position: { x: 20, y: 200 } }).catch(() => {});
+    await page.evaluate(() => document.activeElement?.blur?.());
+    const ring = () => page.evaluate((STAGE) => {
+      const r = document.querySelector(`${STAGE} [data-option-ring]`);
+      const W = innerWidth, H = innerHeight;
+      const seen = [...document.querySelectorAll(`${STAGE} [data-manager-slide-option]`)].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.right > 0 && b.left < W && b.bottom > 0 && b.top < H; });
+      return { n: r?.getAttribute("data-option-ring") ?? "", at: r?.getAttribute("data-ring-at") ?? "", seen: seen.map((e) => e.getAttribute("data-manager-slide-option")), mid: r?.querySelector('[data-ring-pos="mid"] [data-manager-slide-option]')?.getAttribute("data-manager-slide-option") ?? "", choose: r ? r.querySelectorAll("[data-manager-slide-choose]").length : 0 };
+    }, STAGE);
+    const r0 = await ring();
+    check("F2: five options show three at once, the first in the middle with the last and the second at its sides", r0.n === "5" && r0.seen.length === 3 && r0.mid === "19" && r0.seen.join() === "9,19,49", JSON.stringify(r0));
+    check("F2: Choose stays under each option shown", r0.choose === 3, String(r0.choose));
+    await page.keyboard.press("ArrowLeft"); await page.waitForTimeout(250);
+    const r1 = await ring();
+    check("F2: ← from the first wraps round to the last", r1.mid === "9" && r1.seen.join() === "8,9,19", JSON.stringify(r1));
+    await page.keyboard.press("ArrowRight"); await page.waitForTimeout(250);
+    await page.keyboard.press("5"); await page.waitForTimeout(250);
+    const r2 = await ring();
+    check("F2: 5 jumps to the fifth", r2.mid === "9" && r2.at === "4", JSON.stringify(r2));
+    await page.locator(`${STAGE} [data-option-ring]`).hover(); await page.mouse.wheel(0, 120); await page.waitForTimeout(300);
+    const r3 = await ring();
+    check("F2: past the last, the wheel comes round to the first", r3.mid === "19" && r3.at === "0" && r3.seen.length === 3, JSON.stringify(r3));
+    await shot("f2-options-ring", STAGE);
+
+    await page.locator("[data-manager-slides-back]").first().click().catch(() => {});
+    await page.waitForTimeout(500);
+    const back = await page.evaluate((BOX) => { const b = document.querySelector(BOX); return { to: b?.getAttribute("data-void-to") ?? "", ph: b?.getAttribute("placeholder") ?? "" }; }, BOX);
+    check("F1: with nothing open the box is the coordinator's again", back.to === "" && /C32/.test(back.ph), JSON.stringify(back));
+
+    /* ---------- D8: live Builder copies, the picture as the fallback ---------- */
+    FEED.iterations.push(
+      { id: "live-try", lane: "linelab", title: "Live cards", at: ago(0.5), live: { part: "sample" }, options: [{ key: "a", label: "Green", variant: "green", picture: "pics/design-a.svg" }, { key: "b", label: "Round", variant: "round" }, { key: "c", label: "Picture only", picture: "pics/design-c.svg" }] },
+      { id: "live-absent", lane: "linelab", title: "Not in this Builder", at: ago(1), live: { part: "absent-part" }, options: ["a", "b"].map((k) => ({ key: k, label: k, variant: k, picture: `pics/colour-${k}.svg` })) },
+    );
+    await page.waitForFunction(() => [...document.querySelectorAll("[data-agents-left] [data-manager-pane]")].some((p) => /LINELAB/.test(p.textContent ?? "") && p.querySelector('[data-manager-cube="5"]')), null, { timeout: 15_000 }).catch(() => {});
+    await page.locator(`${L} [data-manager-pane]`).filter({ hasText: "LINELAB" }).locator("[data-manager-cube]").first().evaluate((e) => e.click()).catch(() => {});
+    await page.waitForSelector(`${L} [data-look-stack]`, { timeout: 8000 }).catch(() => {});
+    await page.locator(`${L} [data-look-frame]`).hover().catch(() => {});
+    await page.waitForSelector(`${STAGE} [data-manager-slide="live-try"]`, { timeout: 8000 }).catch(() => {});
+    await page.waitForTimeout(500);
+    const d8 = await page.evaluate((STAGE) => ({ live: [...document.querySelectorAll(`${STAGE} [data-manager-slide-live]`)].map((e) => [e.getAttribute("data-manager-slide-live"), e.querySelector("[data-live-sample]")?.getAttribute("data-live-sample") ?? ""]), pics: [...document.querySelectorAll(`${STAGE} [data-manager-slide-picture]`)].map((e) => e.getAttribute("data-manager-slide-picture")), choose: document.querySelectorAll(`${STAGE} [data-manager-slide-choose]`).length }), STAGE);
+    check("D8: a live round draws its registered part in each option's variant", JSON.stringify(d8.live) === JSON.stringify([["a", "green"], ["b", "round"]]), JSON.stringify(d8));
+    check("D8: an option with no variant shows its picture, and Choose is under all three", d8.pics.join() === "c" && d8.choose === 3, JSON.stringify(d8));
+    await shot("d8-live-round", STAGE);
+    await page.keyboard.press("ArrowDown"); await page.waitForTimeout(600);
+    const d8b = await page.evaluate((STAGE) => ({ slide: document.querySelector(`${STAGE} [data-manager-slide]`)?.getAttribute("data-manager-slide"), live: document.querySelectorAll(`${STAGE} [data-manager-slide-live]`).length, pics: document.querySelectorAll(`${STAGE} [data-manager-slide-picture]`).length }), STAGE);
+    check("D8: a round naming a part this Builder does not have shows its pictures", d8b.slide === "live-absent" && d8b.live === 0 && d8b.pics === 2, JSON.stringify(d8b));
+    await page.locator("[data-manager-slides-back]").first().click().catch(() => {});
+    await page.waitForTimeout(400);
+
     if (globalThis.__rv4More) await globalThis.__rv4More();
     const real = errors.filter((e) => !/load-manifest|loadManifest/.test(e));
     check("no page errors", real.length === 0, real.slice(0, 2).join(" | "));

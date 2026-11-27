@@ -144,7 +144,8 @@ export interface Check { id: string; lane: string; what: string; checked: boolea
  * `{x, y, w, h}`, on the round or on one option.
  */
 export interface Crop { x: number; y: number; w: number; h: number }
-export interface RoundOption { key: string; label: string; picture: string; crop?: Crop }
+/** 🧩 SETPICK 4 item 8: `variant` names the option's look of the round's live part (`live`); the picture is its fallback. */
+export interface RoundOption { key: string; label: string; picture: string; crop?: Crop; variant?: string }
 /** `drawing`: J's drawing, shown once behind "Your drawing" (else the other half of a half `crop`). */
 /**
  * 🧩 SETPICK (J, 26 Nov 2026: "i answered one and it answered all three instead of letting me choose one by one"): a round
@@ -161,7 +162,7 @@ export interface RoundSet { key: string; label: string; options: string[]; pick:
  * line about his choice (`note`). Written back as `chosen: "19, 49"`, `chosen: ["19", "49"]` or `{ set: ["a", "b"] }`,
  * with `note` on the round (or inside a `chosen` object).
  */
-export interface PictureRound { id: string; lane: string; title: string; options: RoundOption[]; pick: string; chosen: string; sets: RoundSet[]; note?: string; crop?: Crop; drawing?: string; /** 🎞️ STRIP: when it was put up, as the feed wrote it (newest first in the strip). */ at?: string }
+export interface PictureRound { id: string; lane: string; title: string; options: RoundOption[]; pick: string; chosen: string; sets: RoundSet[]; note?: string; crop?: Crop; drawing?: string; /** 🧩 SETPICK 4 item 8: the Builder part its options are live copies of (`registerLivePart`). */ live?: { part: string }; /** 🎞️ STRIP: when it was put up, as the feed wrote it (newest first in the strip). */ at?: string }
 /** `decisions` is how many questions wait on J; `questions` are those questions, answered ones included. */
 /** BAM mark 40: one line of the merges list (`merges[]` in lanes.json): its number, title and state ("ready", "sent", "live", …). */
 export interface MergeLine { n: number; title: string; state: string; at: string; note: string; lane?: string }
@@ -330,10 +331,12 @@ export function readRounds(raw: unknown, decisions?: unknown): PictureRound[] {
   if (!Array.isArray(raw)) return [];
   return (raw as Record<string, unknown>[]).flatMap((r) => {
     if (!r || typeof r.id !== "string" || !Array.isArray(r.options)) return [];
+    const livePart = r.live && typeof r.live === "object" ? words((r.live as { part?: unknown }).part).trim() : "";
     const options = (r.options as Record<string, unknown>[]).flatMap((o) => {
       const picture = underHandovers(words(o?.picture));
-      const crop = readCrop(o?.crop);
-      return o && typeof o.key === "string" && pictureKind(picture) ? [{ key: o.key, label: words(o.label) || o.key, picture, ...(crop ? { crop } : {}) }] : [];
+      const crop = readCrop(o?.crop), variant = livePart ? words(o?.variant).trim() : "";
+      /* 🧩 SETPICK 4 item 8: in a live round an option with a variant counts even before its picture is made. */
+      return o && typeof o.key === "string" && (pictureKind(picture) || variant) ? [{ key: o.key, label: words(o.label) || o.key, picture, ...(crop ? { crop } : {}), ...(variant ? { variant } : {}) }] : [];
     });
     /* The pick is the round's `pick`, or (lane rules, 18 Nov) the option marked `pick: true`. */
     const marked = (r.options as Record<string, unknown>[]).find((o) => o && o.pick === true && typeof o.key === "string");
@@ -342,7 +345,7 @@ export function readRounds(raw: unknown, decisions?: unknown): PictureRound[] {
     const sets = readSets(r, options, decisions);
     const chosen = sets.length > 1 ? (sets.every((x) => x.chosen) ? sets.map((x) => x.chosen).join(", ") : "") : plainChosen(r.chosen);
     const note = words(r.note).trim() || (r.chosen && typeof r.chosen === "object" && !Array.isArray(r.chosen) ? words((r.chosen as { note?: unknown }).note).trim() : "");
-    return options.length ? [{ id: r.id, lane: words(r.lane), title: words(r.title) || r.id, options, pick: words(r.pick) || (marked ? String(marked.key) : ""), chosen, sets, ...(note ? { note } : {}), ...(words(r.at) ? { at: words(r.at) } : {}), ...(crop ? { crop } : {}), ...(pictureKind(drawing) === "image" ? { drawing } : {}) }] : [];
+    return options.length ? [{ id: r.id, lane: words(r.lane), title: words(r.title) || r.id, options, pick: words(r.pick) || (marked ? String(marked.key) : ""), chosen, sets, ...(note ? { note } : {}), ...(words(r.at) ? { at: words(r.at) } : {}), ...(crop ? { crop } : {}), ...(pictureKind(drawing) === "image" ? { drawing } : {}), ...(livePart ? { live: { part: livePart } } : {}) }] : [];
   });
 }
 

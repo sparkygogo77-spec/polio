@@ -157,21 +157,17 @@ try {
   /* ---------- C: the chat's line box ---------- */
   await page.waitForSelector(`${STAGE} [data-manager-slide="linelab-designs"]`, { timeout: 8000 }).catch(() => {});
   await page.waitForTimeout(300);
-  const box = await rect(`${STAGE} [data-manager-slides]`), chat = await rect(`${STAGE} [data-slide-chat]`);
-  const chatSeen = await page.evaluate((s) => { const e = document.querySelector(`${s} [data-slide-chat]`); return e ? { id: e.getAttribute("data-slide-chat"), lines: [...e.querySelectorAll('[data-slide-chat-line="chat"]')].map((p) => p.textContent ?? ""), buttons: e.querySelectorAll("button").length, placeholder: e.querySelector("[data-slide-chat-say]")?.getAttribute("placeholder") ?? "", emoji: e.querySelector("[data-manager-emoji]")?.textContent ?? "" } : null; }, STAGE);
-  const share = box && chat ? chat.h / box.h : 0;
-  check("C: with a round open, the chat's line box is there on its own, in the bottom 30 to 40 % of that space", !!box && !!chat && share >= 0.28 && share <= 0.42 && Math.abs(chat.b - box.b) <= 16, `share ${share.toFixed(3)} ${JSON.stringify(chat)}`);
-  check("C: it is LINELAB's (its icon), with its recent messages above the line", !!chatSeen && chatSeen.id === LINELAB.id && chatSeen.emoji === "📐" && chatSeen.lines.length === 2 && /Waiting for your winners/.test(chatSeen.lines[1]) && /LINELAB/.test(chatSeen.placeholder), JSON.stringify(chatSeen));
-  check("C: no prompt buttons: one line to type", !!chatSeen && chatSeen.buttons === 0, String(chatSeen?.buttons));
+  /* 🧩 SETPICK 4 part F1 (J's mark 1, 27 Nov): the line box under the round is gone; the column's own box talks to the chat. */
+  const BOX = "[data-agents-left] [data-void-text-input]";
+  check("C (now F1): with a round open, no line box under it; the column's box is LINELAB's", (await page.locator(`${STAGE} [data-slide-chat]`).count()) === 0 && (await page.locator(BOX).getAttribute("data-void-to").catch(() => "")) === LINELAB.id);
   await page.locator(`${stackSel} [data-look-line]`).click({ timeout: 5000 }).catch(() => {});
   await page.waitForTimeout(300);
-  check("B: + line puts the cursor in that chat's line", await page.evaluate(() => !!document.activeElement?.matches?.("[data-slide-chat-say]")));
+  check("B: + line puts the cursor in the column's box, talking to that chat", await page.evaluate(() => !!document.activeElement?.matches?.("[data-void-text-input][data-void-to]")));
   await page.keyboard.type("make 19 a little thicker");
   await page.keyboard.press("Enter");
   await page.waitForTimeout(700);
   const says = posts.filter((p) => p.path === "/lanes/press" && p.kind === "say");
   check("C: Enter sends a say for that chat, naming LINELAB and the round, for the coordinator to relay", says.length === 1 && says[0].target === LINELAB.id && /LINELAB/.test(says[0].text) && /linelab-designs/.test(says[0].text) && /make 19 a little thicker$/.test(says[0].text), JSON.stringify(says));
-  check("C: the line shows above the box as yours, and it says the coordinator relays it", (await page.locator(`${STAGE} [data-slide-chat-line="you"]`).count()) === 1 && /relays/.test((await page.locator(`${STAGE} [data-slide-chat-said]`).textContent().catch(() => "")) ?? ""));
   await shot("c-round-with-line-box", STAGE);
 
   /* ---------- B: a press fills the right; again, the grid ---------- */
