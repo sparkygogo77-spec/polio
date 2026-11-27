@@ -34,7 +34,7 @@ import { veilFeed } from "@/features/agents/lanes";
 import { columnsOf } from "@/features/agents/manager";
 import { badgeOf } from "@/features/agents/privacy";
 import { BLOCKED_WORDS, hearPairing, useConnect } from "@/features/agents/panel/connect";
-import { openManager, pressCoordinator } from "@/features/agents/store";
+import { openDock, pressCoordinator } from "@/features/agents/store";
 import { dockRows, pairedHere, type DockRow } from "./rows";
 
 /** The dock's width: the Agents side panel's narrowest (LEFT_MIN in AgentsLeft.tsx), so the cards keep their room. */
@@ -73,7 +73,7 @@ export function BuildsDock() {
 
   const go = (r: DockRow) => {
     if (r.kind === "active") pressCoordinator(r.id);
-    else openManager();
+    else openDock(); /* 📁 CPFILES part 5: the C-Panel, not the whole-screen manager J marked for deletion */
     router.push("/builder");
   };
 
