@@ -133,6 +133,8 @@ export interface Decision {
   what: string; how: string; context: string; asked: string;
   /** Piece O: the retired lane that first asked it, and when it was carried to `about`, the live lane that owns it now. */
   askedBy: string; carried: string;
+  /** 🧩 SETPICK 4 part G: the chat that owns it (its id), the lane it names, and whether it was closed without an answer (`closed`, `closedAt`, `answeredAt`). */
+  owner?: string; lane?: string; closed?: boolean;
 }
 /** One thing to look at that is not a question (`checks[]`), and one picture round (`iterations[]`): what a chat's cube counts. */
 export interface Check { id: string; lane: string; what: string; checked: boolean; /** 🖼️ SCREEN: its picture. Written from the Pleo root ("handovers/open/x/a.png"); read as the picture door sees it, inside handovers/ ("open/x/a.png"): 📡 FEEDLINE 2, "Picture not found". */ picture?: string }
@@ -193,6 +195,9 @@ export const rowId = (x: Record<string, unknown>): string => {
   return key ? `lane:${key}` : "";
 };
 
+/** 🧩 SETPICK 4 part G4: what a row with no chat yet (`pending:…`) says in place of "Started by coordinator N". */
+export const NOT_STARTED = "Not started yet";
+const START_LINE = /^\s*started\b[^.]*\bby\b[^.]*\.?\s*$/i;
 /** The feed as the coordinator wrote it, or null when it isn't one. A chat it can't read is left out, never guessed at. */
 export function readFeed(raw: unknown): LanesFeed | null {
   const r = raw as { coordinators?: unknown; decisions?: unknown } | null;
@@ -206,8 +211,11 @@ export function readFeed(raw: unknown): LanesFeed | null {
       const read = x ? stateOf(x.state) : null, toMerge = read === "merge", id = x ? rowId(x) : "";
       if (!x || !id || !read) continue;
       const history = readHistory(x.history), sentAt = typeof x.sentAt === "number" ? x.sentAt : null;
-      chats.push({ id, name: words(x.name) || id, lane: words(x.lane), state: toMerge ? "done" : read, ...(toMerge ? { toMerge } : {}), sentAt, lastSeen: words(x.lastSeen), history, messages: readHistory(x.messages).slice(-5), begun: begunOf(history, sentAt, words(x.lastSeen)), helper: x.helper === true, code: words(x.code), emoji: words(x.emoji), note: words(x.note), last: words(x.last),
-        kind: words(x.kind), runBy: words(x.runBy), ...(typeof x.turns === "number" ? { turns: x.turns } : {}), model: words(x.model), effort: words(x.effort), area: words(x.area), ...(words(x.colour) ? { colour: words(x.colour) } : {}), ...(words(x.seat) ? { seat: words(x.seat) } : {}), ...numbers(x), ...(Array.isArray(x.messages) || Array.isArray(x.log) ? { whole: { messages: x.messages, log: x.log } } : {}), hidden: x.hidden === true, archived: x.archived === true, report: words(x.report), ...(words(x.title) ? { title: words(x.title) } : {}), ...(readFiles(x.files).length ? { files: readFiles(x.files) } : {}), ...(readProducts(x.products).length ? { products: readProducts(x.products) } : {}), ...(x.naming && typeof x.naming === "object" ? { naming: x.naming } : {}) });
+      /* 🧩 SETPICK 4 part G4 (J, 27 Nov: "what is the grey panel for"): a row with no chat yet says so, not who started it. */
+      const notYet = id.startsWith("pending:") && read !== "done" && read !== "merge";
+      const startWords = (v: unknown) => { const t = words(v); return notYet && (!t.trim() || START_LINE.test(t)) ? NOT_STARTED : t; };
+      chats.push({ id, name: words(x.name) || id, lane: words(x.lane), state: toMerge ? "done" : read, ...(toMerge ? { toMerge } : {}), sentAt, lastSeen: words(x.lastSeen), history, messages: readHistory(x.messages).slice(-5), begun: begunOf(history, sentAt, words(x.lastSeen)), helper: x.helper === true, code: words(x.code), emoji: words(x.emoji), note: startWords(x.note), last: startWords(x.last),
+        kind: words(x.kind), runBy: words(x.runBy), ...(typeof x.turns === "number" ? { turns: x.turns } : {}), model: words(x.model), effort: words(x.effort), area: words(x.area), ...(words(x.colour) ? { colour: words(x.colour) } : {}), ...(words(x.seat) ? { seat: words(x.seat) } : {}), ...numbers(x), ...(Array.isArray(x.messages) || Array.isArray(x.log) ? { whole: { messages: x.messages, log: x.log } } : {}), hidden: x.hidden === true, archived: x.archived === true, report: startWords(x.report), ...(words(x.title) ? { title: words(x.title) } : {}), ...(readFiles(x.files).length ? { files: readFiles(x.files) } : {}), ...(readProducts(x.products).length ? { products: readProducts(x.products) } : {}), ...(x.naming && typeof x.naming === "object" ? { naming: x.naming } : {}) });
     }
     coordinators.push({ id: c.id, name: words(c.name) || c.id, chats, retired: c.retired === true || (chats.length > 0 && chats.every((x) => x.state === "done")), note: words(c.note) });
   }
@@ -349,12 +357,14 @@ export function readDecisions(raw: unknown): Decision[] {
       if (!o || typeof o.key !== "string" || !o.key) continue;
       options.push({ key: o.key, label: words(o.label) || o.key, desc: words(o.desc), picture: pictureKind(words(o.picture)) ? words(o.picture) : "", pick: o.pick === true });
     }
-    out.push({ id: d.id, order: typeof d.order === "number" ? d.order : 1e9, about: words(d.about), question: d.question, why: words(d.why), options, answer: words(d.answer), answeredAt: words(d.answeredAt), area: pictureKind(words(d.area)) ? words(d.area) : "", ask: words(d.ask), askedAt: words(d.askedAt), what: words(d.what), how: words(d.how), context: words(d.context), asked: words(d.asked) || words(d.askedAt), askedBy: words(d.askedBy), carried: words(d.carried) });
+    out.push({ id: d.id, order: typeof d.order === "number" ? d.order : 1e9, about: words(d.about), question: d.question, why: words(d.why), options, answer: words(d.answer), answeredAt: words(d.answeredAt), area: pictureKind(words(d.area)) ? words(d.area) : "", ask: words(d.ask), askedAt: words(d.askedAt), what: words(d.what), how: words(d.how), context: words(d.context), asked: words(d.asked) || words(d.askedAt), askedBy: words(d.askedBy), carried: words(d.carried),
+      ...(words(d.owner) ? { owner: words(d.owner) } : {}), ...(words(d.lane) ? { lane: words(d.lane) } : {}), ...(d.closed === true || !!words(d.closedAt).trim() || !!words(d.answeredAt).trim() ? { closed: true } : {}) });
   }
   return out.map((d, i) => ({ d, i })).sort((a, b) => a.d.order - b.d.order || a.i - b.i).map((x) => x.d);
 }
 
-export const isOpen = (d: Decision) => !d.answer.trim();
+/** Open: no answer, and not closed (🧩 SETPICK 4 part G: `closed`, `closedAt` or `answeredAt` close it too). */
+export const isOpen = (d: Decision) => !d.answer.trim() && !d.closed;
 
 /** When a chat began: its earliest timeline step, else its first send, else when it was last heard from; 0 when nothing says. */
 export function begunOf(history: HistoryStep[], sentAt: number | null, lastSeen: string): number {

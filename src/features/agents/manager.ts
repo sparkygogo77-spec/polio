@@ -9,6 +9,7 @@
  * tests/agents-manager.mjs imports it straight.
  */
 import { byLatest, chatsAbout, isOpen, type ChatState, type Check, type Decision, type LaneChat, type LaneCoordinator, type LanesFeed, type PictureRound } from "./lanes.ts";
+import { askTime, waitingOf, type Ask } from "./inbox/inbox.ts";
 export type { Check, PictureRound, RoundOption } from "./lanes.ts";
 
 /* ------------------------------------------------------------ colour (rules §2) */
@@ -251,6 +252,32 @@ export function cubeOf(feed: LanesFeed, chat: LaneChat): { checks: Check[]; roun
   const checks = (feed.checks ?? []).filter((c) => !c.checked && isAbout(chat, c.lane));
   const rounds = (feed.rounds ?? []).filter((r) => !r.chosen && isAbout(chat, r.lane));
   return { checks, rounds, count: checks.length + rounds.length };
+}
+
+/**
+ * 🧩 SETPICK 4 part G (J, 27 Nov: "the cubes should represent any question a chat has sorted by most recent first …
+ * none left behind and forgotten"): every open question and open round on exactly one cube, by chat id. It sits on its
+ * own chat when that chat (by `owner`, `lane`, `about`, `askedBy`; a round by its `lane`) is a coordinator or a card in
+ * a column; otherwise on the current (green) coordinator's own cube. Each list is newest first. The sum of every list
+ * is `waitingCount`, the Questions page's number.
+ */
+export function cubesOf(feed: LanesFeed | null, cols: Column[]): Map<string, Ask[]> {
+  const out = new Map<string, Ask[]>();
+  if (!feed) return out;
+  const cur = currentOf(cols);
+  const home = cur ? cur.coord?.id ?? cur.id : "";
+  const shown = cols.flatMap((c) => [...(c.coord ? [c.coord] : []), ...c.panes]);
+  const find = (keys: (string | undefined)[]) => {
+    for (const k of keys) { if (!k?.trim()) continue; const x = shown.find((y) => y.id === k) ?? shown.find((y) => isAbout(y, k)); if (x) return x; }
+    return null;
+  };
+  const list = waitingOf(feed).map((a, i) => ({ a, i, t: askTime(a) })).sort((p, q) => q.t - p.t || p.i - q.i);
+  for (const { a } of list) {
+    const id = find(a.kind === "round" ? [a.r.lane] : [a.d.owner, a.d.lane, a.d.about, a.d.askedBy])?.id ?? home;
+    if (!id) continue;
+    (out.get(id) ?? out.set(id, []).get(id)!).push(a);
+  }
+  return out;
 }
 
 /* ------------------------------------------------------------ slides (rules §5) */

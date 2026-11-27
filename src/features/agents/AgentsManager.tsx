@@ -73,7 +73,8 @@ import {
   SAY_WHEN, LEGEND, areasIn, coordLabel, currentOf, endWords, labelOf, labelParts, layoutOf, newestFirst, nucleusChats, paneCount, questionGroups, ringSlots, withoutDeleted,
   type Column, type CostKind, type OwnerCost, type PcCost, type QuestionGroups, type SayKind, type Slide,
 } from "./manager";
-import { rimLook, stepsOf } from "./manager";
+import { cubesOf, rimLook, stepsOf } from "./manager";
+import type { Ask } from "./inbox/inbox";
 import { ThemedBlock } from "./panel/Themed";
 import { openNaming } from "./naming/store";
 import { MessageVoid, Parts, ProductsPage, emptyWords, keepUnit, readUnit, stepParts, useConnect, withWholeLines, type ContextUnit, type VoidLook } from "./panel";
@@ -317,12 +318,14 @@ function NameLabel({ x, size, href }: { x: LaneChat; size: number; href?: string
  * red, green and light blue faces, standing on the pane itself (no yellow chip behind it), a little shorter than the
  * old 20 px button.
  */
-function CubeButton({ count, label, onOpen }: { count: number; label: string; onOpen: () => void }) {
-  if (!count) return null;
+function CubeButton({ count, checks = 0, label, onOpen }: { count: number; checks?: number; label: string; onOpen: () => void }) {
+  if (!count && !checks) return null;
+  /* 🧩 SETPICK 4 part G3: the number is the questions and rounds only, so the cubes add up to the Questions count; things to tick show as ✓. */
+  const words = `${count} ${count === 1 ? "question or round" : "questions and rounds"}${checks ? `, ${checks} to tick` : ""} for ${label}`;
   return (
-    <button type="button" data-manager-cube={count} title={`${count} to look at for ${label}`} aria-label={`${count} to look at for ${label}`} onClick={(e) => { e.stopPropagation(); onOpen(); }}
+    <button type="button" data-manager-cube={count} data-manager-cube-checks={checks || undefined} title={words} aria-label={words} onClick={(e) => { e.stopPropagation(); onOpen(); }}
       className="inline-flex shrink-0 items-center gap-1 font-black" style={{ height: 18, padding: 0, border: 0, background: "transparent", color: "#fff", fontSize: 11.5, textShadow: EDGE }}>
-      <SolidCube size={18} />{count}
+      <SolidCube size={18} />{count || null}{checks ? <span style={{ color: STATE_COLOUR.done, fontSize: 10.5 }}>✓{checks}</span> : null}
     </button>
   );
 }
@@ -359,7 +362,7 @@ function ModelChip({ chat, asked, priv, onAsk }: { chat: LaneChat; asked: { mode
 }
 
 type PaneProps = {
-  chat: LaneChat; asks: Decision[]; cube: number; cost: OwnerCost | null; heaviest: number; now: number; priv: boolean; at: number;
+  chat: LaneChat; asks: Decision[]; cube: number; /** 🧩 SETPICK 4: its checks not yet ticked (shown as ✓ on the cube, not in its number). */ checks?: number; cost: OwnerCost | null; heaviest: number; now: number; priv: boolean; at: number;
   open: boolean; shown: boolean; pinned: boolean; peek?: boolean; asked: { model: string; effort: string } | null;
   /** Mark 27: the question opened in place on this pane (its id), or null when J folded it; `nudge` changes when it was asked for from elsewhere. */
   qOpen?: string | null; nudge?: number; width?: number;
@@ -377,7 +380,7 @@ type PaneProps = {
  * fill its state's design block.
  */
 
-function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pinned, peek, asked, qOpen = null, nudge = 0, width = 300, onFlip, onPoint, onAsk, onCube, onModel, onFold, onAnswered, onSay, onSlides, onDelete, onEnd, pcKnown = false, words = true, onPress, barLook = "a", pics = null, onPeek }: PaneProps) {
+function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, open, shown, pinned, peek, asked, qOpen = null, nudge = 0, width = 300, onFlip, onPoint, onAsk, onCube, onModel, onFold, onAnswered, onSay, onSlides, onDelete, onEnd, pcKnown = false, words = true, onPress, barLook = "a", pics = null, onPeek }: PaneProps) {
   const [past, setPast] = React.useState(false);
   const [shares, setShares] = React.useState<CostKind | "all" | null>(null);
   /* 🪪 CARD (J, 24 Nov: "unnecessary bottomless pit of death"): the terminal is a box of its own height that scrolls,
@@ -439,7 +442,7 @@ function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pi
   const leadKeys = (
     <>
       {feeds.questions ? <QuestionsButton count={asks.length} words="" label={labelOf(chat)} onOpen={() => { if (q) onFold?.(); else if (newest) onAsk(newest.id); }} /> : null}
-      {feeds.pictures ? <CubeButton count={cube} label={chat.name} onOpen={onCube} /> : null}
+      {feeds.pictures ? <CubeButton count={cube} checks={checks} label={chat.name} onOpen={onCube} /> : null}
     </>
   );
   const info = <InfoLine chat={chat} picks={feeds} set={markSet} now={now} age={age} askedAt={askedAt} lead={leadKeys} asked={asked} onEffort={(m, e) => void onModel(m, e)} />;
@@ -812,20 +815,20 @@ function SlideChat({ chat, about, focus, onSay }: { chat: LaneChat; about: Slide
 }
 
 /** The cube opened over the column: the things to look at, and the picture rounds (which open as slides). */
-function CubePage({ feed, chat, base, away, picked = null, onPick, onBack, onSlide, onCheck, onChoose, onDelete, slides = [], stack }: { /** 🧩 SETPICK 3: the open slides (for each one's thumbnail), and what the one card's presses do. */ slides?: Slide[]; stack?: { shown: string | null; filled: boolean; onShow: (id: string) => void; onFill: (id: string, on: boolean) => void; onQuestion: (id: string) => void; onLine: (id: string) => void }; feed: LanesFeed; chat: LaneChat; base: string; away?: boolean; picked?: string | null; onPick?: (id: string) => void; onBack: () => void; onSlide: (id: string) => void; onCheck: (id: string) => Promise<string>; onChoose: (roundId: string, key: string) => Promise<string>; onDelete: (id: string) => void }) {
-  const { checks, rounds } = cubeOf(feed, chat);
+function CubePage({ feed, chat, asks: waiting, onAsk, base, away, picked = null, onPick, onBack, onSlide, onCheck, onChoose, onDelete, slides = [], stack }: { /** 🧩 SETPICK 3: the open slides (for each one's thumbnail), and what the one card's presses do. */ slides?: Slide[]; /** 🧩 SETPICK 4 part G: what this cube holds, newest first (`cubesOf`), and how a question of it opens. */ asks: Ask[]; onAsk?: (id: string) => void; stack?: { shown: string | null; filled: boolean; onShow: (id: string) => void; onFill: (id: string, on: boolean) => void; onQuestion: (id: string) => void; onLine: (id: string) => void }; feed: LanesFeed; chat: LaneChat; base: string; away?: boolean; picked?: string | null; onPick?: (id: string) => void; onBack: () => void; onSlide: (id: string) => void; onCheck: (id: string) => Promise<string>; onChoose: (roundId: string, key: string) => Promise<string>; onDelete: (id: string) => void }) {
+  const { checks } = cubeOf(feed, chat);
+  const rounds = React.useMemo(() => waiting.flatMap((a) => (a.kind === "round" ? [a.r] : [])), [waiting]);
   const [said, setSaid] = React.useState<Record<string, string>>({});
-  /* 🧩 SETPICK 3: the chat's open rounds, then its open questions (not the ones that are a round's own sets), newest first. */
+  /* 🧩 SETPICK 4 part G2 (J, 27 Nov: "sorted by most recent first"): every open question and round on this cube in one
+     list, newest first (the order `cubesOf` gives), questions of finished chats included. */
   const items = React.useMemo<LookItem[]>(() => {
     const byId = new Map(slides.map((x) => [x.id, x] as const));
-    const inRounds = new Set(rounds.flatMap((r) => r.sets.flatMap((x) => (x.question ? [x.question] : []))));
-    const asks = feed.questions.filter((d) => !d.answer.trim() && !inRounds.has(d.id) && chatsAbout(feed, d.about).some((x) => x.id === chat.id));
-    const when = (t: string | undefined) => { const v = t ? Date.parse(t) : NaN; return Number.isFinite(v) ? v : 0; };
-    return [
-      ...[...rounds].sort((a, b) => when(b.at) - when(a.at)).map((r): LookItem => { const sl = byId.get(r.id); return { id: r.id, kind: "round", title: r.title, src: sl ? pickPicture(sl, base) : "", pictures: r.options.length, slide: !!sl }; }),
-      ...[...asks].sort((a, b) => when(b.asked || b.askedAt) - when(a.asked || a.askedAt)).map((d): LookItem => { const sl = byId.get(d.id); return { id: d.id, kind: "question", title: d.question, src: sl ? pickPicture(sl, base) : "", pictures: sl ? d.options.filter((o) => !!o.picture).length : 0, slide: !!sl }; }),
-    ];
-  }, [slides, rounds, feed, chat.id, base]);
+    return waiting.map((a): LookItem => {
+      const sl = byId.get(a.id);
+      return a.kind === "round" ? { id: a.id, kind: "round", title: a.r.title, src: sl ? pickPicture(sl, base) : "", pictures: a.r.options.length, slide: !!sl }
+        : { id: a.id, kind: "question", title: a.d.question, src: sl ? pickPicture(sl, base) : "", pictures: sl ? a.d.options.filter((o) => !!o.picture).length : 0, slide: !!sl };
+    });
+  }, [slides, waiting, base]);
   const small: React.CSSProperties = { height: 26, padding: "0 10px", borderRadius: 8, fontSize: 11.5, fontWeight: 700, color: INK, background: "rgba(255,255,255,.14)", border: "1px solid rgba(255,255,255,.3)" };
   return (
     <article data-manager-cube-page={chat.id} className="flex flex-col gap-2" style={{ color: INK }}>
@@ -844,6 +847,13 @@ function CubePage({ feed, chat, base, away, picked = null, onPick, onBack, onSli
       {/* 🔀 SWAP (J, 7:55 pm: "they should match the one open … the images also shouldnt stay within the coordinator panel"):
           docked, a round is one line here and opens in place of the board, the same view as everywhere else. */}
       {away && stack && items.length ? <LookStack chat={chat} items={items} shown={stack.shown} filled={stack.filled} onShow={stack.onShow} onFill={stack.onFill} onQuestion={stack.onQuestion} onLine={stack.onLine} onDelete={onDelete} /> : null}
+      {/* 🧩 SETPICK 4 part G: undocked, the cube's written questions too, newest first, each opening as its question. */}
+      {away ? null : waiting.flatMap((a, i) => (a.kind === "question" ? [(
+        <Block key={a.id} kind="lantern" seed={a.id} at={i} data-manager-cube-question={a.id} className="flex items-center gap-2 rounded-lg" style={{ padding: "9px 12px" }}>
+          <span className="min-w-0 flex-1" style={{ fontSize: 12.5, lineHeight: 1.3 }}>{a.d.question}</span>
+          {onAsk ? <button type="button" data-manager-cube-question-open={a.id} className="shrink-0 rounded-md font-black" style={{ padding: "3px 12px", fontSize: 12, color: "#04121c", background: "#fff", textShadow: "none" }} onClick={() => onAsk(a.id)}>Open ▸</button> : null}
+        </Block>
+      )] : []))}
       {/* Mark 45: a pressed cube is one wide column: each round's words and choices on the left, its pictures on the right half. */}
       {away ? null : rounds.map((r, i) => (
         <Block key={r.id} kind="azure" seed={r.id} at={i} data-manager-round={r.id} className="grid gap-3 rounded-lg" style={{ padding: "11px 13px 11px", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)" }}>
@@ -872,7 +882,7 @@ function CubePage({ feed, chat, base, away, picked = null, onPick, onBack, onSli
           </div>
         </Block>
       ))}
-      {!checks.length && !(away && stack ? items.length : rounds.length) ? <p className="m-0" style={{ fontSize: 12, color: SOFT }}>Nothing left to look at here.</p> : null}
+      {!checks.length && !(away && stack ? items.length : waiting.length) ? <p className="m-0" style={{ fontSize: 12, color: SOFT }}>Nothing left to look at here.</p> : null}
     </article>
   );
 }
@@ -1277,6 +1287,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     setModels((m) => { const n = Object.fromEntries(Object.entries(m).filter(([id, a]) => { const x = all.get(id), is = x ? modelOf(x) : null; return x && !(is && is.model === a.model && is.effort === a.effort); })); if (Object.keys(n).length === Object.keys(m).length) return m; keep(MODEL_KEY, n); return n; });
   }, [read]);
   const cols = React.useMemo(() => columnsOf(feed, gone), [feed, gone]);
+  /* 🧩 SETPICK 4 part G: every open question and round on one cube, newest first; none left behind. */
+  const cubes = React.useMemo(() => cubesOf(feed, cols), [feed, cols]);
   const slides = React.useMemo(() => slidesOf(feed, cols), [feed, cols]);
   const pc: PcCost | null = cost.pc;
   const everyChat = React.useMemo(() => cols.flatMap((c) => [...(c.coord ? [c.coord] : []), ...c.panes, ...c.foot]), [cols]);
@@ -1596,7 +1608,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
           const page = opened && opened.col === col.id ? opened : null;
           const q = page?.kind === "question" ? col.questions.find((d) => d.id === page.id) ?? null : null;
           const cubeChat = page?.kind === "cube" ? everyChat.find((x) => x.id === page.chat) ?? null : null;
-          const coordCube = col.coord && feed ? cubeOf(feed, col.coord).count : 0;
+          const coordCube = col.coord ? cubes.get(col.coord.id)?.length ?? 0 : 0, coordChecks = col.coord && feed ? cubeOf(feed, col.coord).checks.length : 0;
           /* 💠 POLISH2 (mark 8): the head says the name once: "C15" is not followed by "🧭 C15". */
           const headName = col.coord?.code ? col.coord.code : col.name;
           const nameTwice = headName.trim().toLowerCase() === col.label.trim().toLowerCase();
@@ -1652,7 +1664,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     {sum ? <HeadCost cost={sum} heaviest={Math.max(heaviest, sum.memBytes)} now={now} priv={priv} /> : null}
                     {/* 💠 POLISH2 (marks 7, 10, 15): no question button and no turns count on the head; the chats' own question buttons stay. */}
                     <span data-manager-count={feed ? paneCount(feed, col) : 0} hidden />
-                    {col.coord ? <CubeButton count={coordCube} label={col.name} onOpen={() => setOpened({ col: col.id, kind: "cube", chat: col.coord!.id })} /> : null}
+                    {col.coord ? <CubeButton count={coordCube} checks={coordChecks} label={col.name} onOpen={() => setOpened({ col: col.id, kind: "cube", chat: col.coord!.id })} /> : null}
                     </div>
                     {/* 🎨 The coordinators' colours: one dropdown box, top right of the panel. */}
                     {/* 🎛️ PANEL2 (J's e3, e9): top right, Show chats by colour and the orbit's fold (no row of their own above the panel). */}
@@ -1721,7 +1733,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                   ) : page?.kind === "all" && feed && groups ? (
                     <AllQuestions feed={feed} groups={groups} label={coordLabel(col)} now={now} onBack={() => setOpened(null)} onOpen={(d, list) => openQuestionHere(d.id, list, list === groups.fresh ? "new" : list === groups.older ? "older" : (chatsAbout(feed, d.about)[0]?.code || col.label))} onDelete={deleteItem} />
                   ) : cubeChat && feed ? (
-                    <CubePage feed={feed} chat={cubeChat} base={base} away={isDocked} slides={slides} stack={isDocked ? stack : undefined} picked={shownCheck?.id ?? null} onPick={setCheckPick} onBack={() => setOpened(null)} onSlide={(id) => { const at = slides.findIndex((s) => s.id === id); if (at >= 0) { if (isDocked) setOpened(null); setSlideAt(at); } }} onCheck={check}
+                    <CubePage feed={feed} chat={cubeChat} asks={cubes.get(cubeChat.id) ?? []} onAsk={(id) => openQuestionHere(id)} base={base} away={isDocked} slides={slides} stack={isDocked ? stack : undefined} picked={shownCheck?.id ?? null} onPick={setCheckPick} onBack={() => setOpened(null)} onSlide={(id) => { const at = slides.findIndex((s) => s.id === id); if (at >= 0) { if (isDocked) setOpened(null); setSlideAt(at); } }} onCheck={check}
                       onChoose={async (rid, key) => { const round = feed.rounds?.find((x) => x.id === rid), one = round ? await chooseInSet(round, key) : null; if (one) return one.says || "All chosen: saved for the coordinator."; const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "choose", target: rid, option: key }, true); if (r.ok) notePlainPick(rid, key); if (r.ok) setTimeout(() => void readLanes(), 300); return r.ok ? "" : r.says; }} onDelete={deleteItem} />
                   ) : (
                     <>
@@ -1737,7 +1749,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                         /* 🔀 SWAP (J, 7:55 pm): docked, a picture question never opens on the pane; pressed, it opens in place of the board. */
                         const inPlace = isDocked ? asks.filter((d) => !slides.some((sl) => sl.id === d.id)) : asks;
                         const qOpen = was === null ? null : was && inPlace.some((d) => d.id === was) ? was : newestFirst(inPlace)[0]?.id ?? null;
-                        return <Pane key={x.id} chat={x} asks={asks} cube={feed ? cubeOf(feed, x).count : 0} cost={costOf(pc, x)} heaviest={heaviest} now={now} priv={priv} at={i}
+                        return <Pane key={x.id} chat={x} asks={asks} cube={cubes.get(x.id)?.length ?? 0} checks={feed ? cubeOf(feed, x).checks.length : 0} cost={costOf(pc, x)} heaviest={heaviest} now={now} priv={priv} at={i}
                           open={openNow} shown={point === x.id || pin === x.id} pinned={pin === x.id} asked={models[x.id] ?? null}
                           qOpen={qOpen} nudge={nudges[x.id] ?? 0} width={colW - 2 * (RING.outer + RING.inner + RING.pad) - 46}
                           onFlip={() => flip(x, openNow)} onPoint={setPoint} onAsk={(id) => openQuestionHere(id)} onCube={() => setOpened({ col: col.id, kind: "cube", chat: x.id })} onModel={(m, e) => askModel(x, m, e)}
