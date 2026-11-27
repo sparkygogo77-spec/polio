@@ -6,7 +6,11 @@
  */
 
 export type RunChat = { pid: number; chat: string | null; name: string; status: string; idleMin: number; mb: number; running: string[]; stopsAt: number | null };
-export type RunServer = { pid: number; port: number | null; ageMin: number; orphan: boolean; mb: number };
+/**
+ * 🧹 SWEEP3 (J, 27 Nov: "Yes, group them"): one test server is one row: its starter, the server and its build workers,
+ * `mb` all of them. `owner` = the chat program's pid when the watch knows whose it is; `stopsAt` = when the watch stops it.
+ */
+export type RunServer = { pid: number; port: number | null; ageMin: number; orphan: boolean; mb: number; parts: number; owner: number | null; session: string | null; inUse: boolean; unusedMin: number; keep: boolean; stopsAt: number | null };
 export type Watcher = "on" | "started" | "off";
 export type RunningNow = { now: number; stale: boolean; watcher: Watcher; idleLimitMin: number; idleWithWorkLimitMin: number; chats: RunChat[]; servers: RunServer[] };
 
@@ -38,7 +42,12 @@ export function readRunning(raw: unknown): RunningNow | null {
   for (const x of r.servers as Record<string, unknown>[]) {
     const p = pid(x?.pid);
     if (p === null) continue;
-    servers.push({ pid: p, port: pid(x.port), ageMin: Math.floor(num(x.ageMin)), orphan: x.orphan === true, mb: num(x.mb) });
+    const stops = Date.parse(text(x.stopsAt));
+    servers.push({
+      pid: p, port: pid(x.port), ageMin: Math.floor(num(x.ageMin)), orphan: x.orphan === true, mb: num(x.mb), parts: Math.max(1, Math.floor(num(x.parts))),
+      owner: pid(x.owner), session: text(x.session) || null, inUse: x.inUse === true, unusedMin: Math.floor(num(x.unusedMin)), keep: x.keep === true,
+      stopsAt: Number.isFinite(stops) ? stops : null,
+    });
   }
   const w = text(r.watcher);
   return { now: num(r.now) || Date.now(), stale: r.stale === true, watcher: w === "on" || w === "started" ? w : "off", idleLimitMin: num(r.idleLimitMin) || 10, idleWithWorkLimitMin: num(r.idleWithWorkLimitMin) || 60, chats, servers };
@@ -84,11 +93,39 @@ export function underWords(running: string[]): string {
 export function serverName(s: Pick<RunServer, "port">): string {
   return s.port ? `Test server · port ${s.port}` : "Test server";
 }
-/** "on 12 min", or for one whose chat has gone "left behind 12 min ago: stops within a minute" (the watch stops those at 10). */
-export function serverWords(s: Pick<RunServer, "ageMin" | "orphan">, limitMin = 10): string {
-  if (!s.orphan) return `on ${span(s.ageMin)}`;
+/** Under its chat: "test server · port 3114". */
+export function childName(s: Pick<RunServer, "port">): string {
+  return s.port ? `test server · port ${s.port}` : "test server";
+}
+/** "stops in 3 min", "stops within a minute", or nothing when the watch will not stop it (J's own). */
+export function serverStops(s: Pick<RunServer, "stopsAt">, now: number): string {
+  if (s.stopsAt === null) return "";
+  const min = Math.ceil((s.stopsAt - now) / 60_000);
+  return min <= 0 ? "stops within a minute" : `stops in ${span(min)}`;
+}
+/**
+ * "in use", "not used for 2 min", and for one whose chat has gone "its chat is gone · on 12 min". With `now`, the
+ * watch's stop is added: "not used for 2 min · stops in 3 min". An old watch (no stopsAt) keeps the old words.
+ */
+export function serverWords(s: Pick<RunServer, "ageMin" | "orphan"> & Partial<Pick<RunServer, "inUse" | "unusedMin" | "stopsAt">>, limitMin = 10, now?: number): string {
+  const use = s.inUse ? "in use" : s.unusedMin ? `not used for ${span(s.unusedMin)}` : `on ${span(s.ageMin)}`;
+  const first = s.orphan ? `its chat is gone · on ${span(s.ageMin)}` : use;
+  if (now !== undefined && s.stopsAt !== undefined) { const st = serverStops({ stopsAt: s.stopsAt ?? null }, now); return st ? `${first} · ${st}` : first; }
+  if (!s.orphan) return first;
   const left = limitMin - s.ageMin;
-  return `its chat is gone · on ${span(s.ageMin)} · ${left > 0 ? `stops in ${span(left)}` : "stops within a minute"}`;
+  return `${first} · ${left > 0 ? `stops in ${span(left)}` : "stops within a minute"}`;
+}
+
+/** A chat program with its own test servers under it, and the memory of all of them. */
+export type ChatGroup = { chat: RunChat; servers: RunServer[]; mb: number };
+/** The list's rows: each chat with its servers (P2.1), then servers no chat on the list owns (P2.3, at the bottom). */
+export function groupRunning(r: Pick<RunningNow, "chats" | "servers">): { chats: ChatGroup[]; loose: RunServer[] } {
+  const chats = r.chats.map((chat) => {
+    const servers = r.servers.filter((s) => s.owner === chat.pid);
+    return { chat, servers, mb: chat.mb + servers.reduce((a, s) => a + s.mb, 0) };
+  });
+  const owned = new Set(chats.flatMap((g) => g.servers.map((s) => s.pid)));
+  return { chats, loose: r.servers.filter((s) => !owned.has(s.pid)) };
 }
 /** The foot's one line: what stops idle programs, and whether it is running. */
 export function watcherWords(r: Pick<RunningNow, "watcher" | "idleLimitMin" | "idleWithWorkLimitMin">): string {
