@@ -1193,7 +1193,8 @@
       ],
       "removed": [
         { "words": "The coloured line down the side of your lines in the coordinator box" }
-      ]
+      ],
+      "merge": 198
     }
   ]
 }
