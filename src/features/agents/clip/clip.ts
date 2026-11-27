@@ -53,6 +53,8 @@ const patch = (id: string, with_: Partial<ClipPick>) => useClip.setState((s) => 
 export const tickClip = (id: string) => useClip.setState((s) => ({ picks: s.picks.map((p) => (p.id === id && p.pic ? { ...p, ticked: !p.ticked } : p)) }));
 export const dropClip = (id: string) => useClip.setState((s) => ({ picks: s.picks.filter((p) => p.id !== id) }));
 export const clearClip = () => useClip.setState({ picks: [] });
+/** Every pick but `id` let go (the others went into a prompt line that was folded). */
+export const keepOnlyClip = (ids: readonly string[]) => useClip.setState((s) => ({ picks: s.picks.filter((p) => ids.includes(p.id)) }));
 /** After a send or a park: the ticked pictures went with it. */
 export const untickClip = () => useClip.setState((s) => (s.picks.some((p) => p.ticked) ? { picks: s.picks.map((p) => (p.ticked ? { ...p, ticked: false } : p)) } : s));
 /** The ticked picks as attachments, in the strip's order. */
@@ -82,7 +84,11 @@ async function draw(id: string) {
 }
 
 /** The parts just picked, newest first in the strip, each drawn in turn. */
+/* 🖍️ PICKMARK 2 (J, 26 Nov: "it should be checked for it on one press, no menu"): a pick is ticked into the next
+   message as it is made; a press on its chip takes it off again. So the ticked picks are the pictures J chose to keep. */
 export function addClips(ids: readonly string[]) {
+  /* A whole piece landing on the board picks all its parts at once: that is not a click of J's. */
+  if (ids.length > 4) return;
   const st = useStudio.getState();
   const fresh: ClipPick[] = [];
   for (const id of ids) {
@@ -92,7 +98,7 @@ export function addClips(ids: readonly string[]) {
     const r = el.getBoundingClientRect();
     const box = toPage({ x: r.left, y: r.top, w: r.width, h: r.height }) ?? { w: r.width, h: r.height };
     const was = useClip.getState().picks.find((p) => p.id === id);
-    fresh.push({ id, name: n ? partName(n, st.nodes) : "Drawing", w: Math.round(n?.w ?? box.w), h: Math.round(n?.h ?? box.h), pic: was?.pic ?? null, state: "drawing", ticked: was?.ticked ?? false, missing: [] });
+    fresh.push({ id, name: n ? partName(n, st.nodes) : "Drawing", w: Math.round(n?.w ?? box.w), h: Math.round(n?.h ?? box.h), pic: was?.pic ?? null, state: "drawing", ticked: true, missing: [] });
   }
   if (!fresh.length) return;
   const got = new Set(fresh.map((p) => p.id));
