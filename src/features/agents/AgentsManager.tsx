@@ -683,18 +683,31 @@ interface LookItem { id: string; kind: "round" | "question"; title: string; src:
  * (only one in frame at a time), hovering it should open the grid like on the right unless i hover another, clicking it
  * uses that entire space on the right instead of the grid and you can go back to grid by clicking on the left side
  * preview thumbnail open /delete thing which should also have the +line"): a chat's open rounds and questions as ONE
- * card. One is in frame; the wheel slides the next in from the side, one a step. The pointer over it shows how many
- * there are and opens the one in frame as its grid on the right; a press fills the right with it; a press again goes
- * back to the grid. Under the picture: Open, Delete and + line.
+ * card. The pointer over it shows how many there are and opens the one in the middle as its grid on the right; a press
+ * fills the right with it; a press again goes back to the grid. Under the picture: Open, Delete and + line.
+ *
+ * Part D, item 10 (J, about 7:25 pm, newer: "that slideshow scrollfrom the side and you can only see 1 in the middle ur
+ * on and the 2 on the sides a little out at once"): a slideshow. The one J is on sits in the middle, whole; the one
+ * before and the one after peek in a little at each side. The wheel or the arrow keys move one step; a press on a
+ * peeking one steps to it.
  */
+/** The slideshow's measures, as shares of the frame: the middle one's width, and the gap between two. The rest is the peek. */
+const LOOK_MID = 0.8, LOOK_GAP = 0.03;
 function LookStack({ chat, items, shown, filled, onShow, onFill, onQuestion, onLine, onDelete }: { chat: LaneChat; items: LookItem[]; shown: string | null; filled: boolean; onShow: (id: string) => void; onFill: (id: string, on: boolean) => void; onQuestion: (id: string) => void; onLine: (id: string) => void; onDelete: (id: string) => void }) {
   const [at, setAt] = React.useState(0);
-  const [from, setFrom] = React.useState<"right" | "left">("right");
   const [over, setOver] = React.useState(false);
   const frame = React.useRef<HTMLDivElement>(null);
   const n = items.length, i = Math.min(at, n - 1), it = items[i];
-  const live = React.useRef({ i, n, over, items, onShow });
-  live.current = { i, n, over, items, onShow };
+  /* One step along: the next one comes to the middle, and (the pointer on the card) its grid opens on the right. */
+  const step = (by: number) => {
+    const to = Math.max(0, Math.min(n - 1, i + by));
+    if (to === i) return;
+    setAt(to);
+    const next = items[to];
+    if (over && next?.slide) onShow(next.id);
+  };
+  const live = React.useRef({ i, n, step });
+  live.current = { i, n, step };
   React.useEffect(() => {
     const el = frame.current;
     if (!el) return;
@@ -706,11 +719,7 @@ function LookStack({ chat, items, shown, filled, onShow, onFill, onQuestion, onL
       e.preventDefault(); e.stopPropagation();
       if (Math.abs(e.deltaY) < 4 || Date.now() - last < 160) return;
       last = Date.now();
-      const to = Math.max(0, Math.min(L.n - 1, L.i + (e.deltaY > 0 ? 1 : -1)));
-      if (to === L.i) return;
-      setFrom(e.deltaY > 0 ? "right" : "left"); setAt(to);
-      const next = L.items[to];
-      if (L.over && next?.slide) L.onShow(next.id);
+      L.step(e.deltaY > 0 ? 1 : -1);
     };
     el.addEventListener("wheel", wheel, { passive: false });
     return () => el.removeEventListener("wheel", wheel);
@@ -724,13 +733,24 @@ function LookStack({ chat, items, shown, filled, onShow, onFill, onQuestion, onL
     <div data-look-stack={n} data-look-at={i} data-look-item={it.id} data-look-filled={isFilled ? "1" : "0"} data-manager-round={it.kind === "round" ? it.id : undefined} data-manager-round-away="" className="flex flex-col gap-1.5 rounded-lg"
       style={{ padding: 8, background: "rgba(0,0,0,.35)", border: `1px solid ${shown === it.id ? STATE_COLOUR[chat.state] : "rgba(255,255,255,.16)"}` }}
       onMouseEnter={() => { setOver(true); if (it.slide) onShow(it.id); }} onMouseLeave={() => setOver(false)}>
-      <style>{"@keyframes look-in-right{from{transform:translateX(100%)}to{transform:none}}@keyframes look-in-left{from{transform:translateX(-100%)}to{transform:none}}"}</style>
-      <div ref={frame} data-look-frame="" className="relative overflow-hidden rounded-md" style={{ aspectRatio: "16 / 10", background: "#000" }}>
-        <button key={it.id} type="button" data-look-thumb={it.id} data-look-from={from} aria-label={isFilled ? `Back to the grid: ${it.title}` : `Open: ${it.title}`} title={it.slide ? (isFilled ? "Back to the grid" : "Fill the right side with this one") : "Open this question"} onClick={press}
-          className="absolute inset-0 block p-0" style={{ border: 0, background: "none", cursor: "pointer", animation: `look-in-${from} .18s ease-out` }}>
-          {it.src ? <SafePicture src={it.src} alt={it.title} style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }} />
-            : <span className="grid h-full place-items-center px-3 text-center" style={{ fontSize: 12.5, lineHeight: 1.3, color: INK }}>{it.title}</span>}
-        </button>
+      <div ref={frame} data-look-frame="" tabIndex={0} role="group" aria-roledescription="slideshow" aria-label={`${n} to look at; ${i + 1} is in the middle. Arrow keys or the wheel move one step.`}
+        onKeyDown={(e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); e.stopPropagation(); step(e.key === "ArrowRight" ? 1 : -1); } }}
+        className="relative overflow-hidden rounded-md" style={{ aspectRatio: "16 / 9", background: "rgba(0,0,0,.5)", outline: "none" }}>
+        {/* Every one in a row; the row slides so the one J is on is in the middle, its neighbours a little in at each side. */}
+        <div data-look-track="" className="absolute inset-y-0 left-0 flex w-full" style={{ gap: `${LOOK_GAP * 100}%`, transform: `translateX(${((1 - LOOK_MID) / 2 - i * (LOOK_MID + LOOK_GAP)) * 100}%)`, transition: "transform .22s ease-out" }}>
+          {items.map((x, k) => {
+            const pos = k === i ? "mid" : Math.abs(k - i) === 1 ? "side" : "off";
+            return (
+              <button key={x.id} type="button" data-look-thumb={x.id} data-look-pos={pos} tabIndex={pos === "mid" ? 0 : -1} aria-hidden={pos === "off" ? true : undefined}
+                aria-label={pos === "mid" ? (isFilled ? `Back to the grid: ${x.title}` : `Open: ${x.title}`) : `Go to: ${x.title}`} title={pos === "mid" ? (x.slide ? (isFilled ? "Back to the grid" : "Fill the right side with this one") : "Open this question") : x.title}
+                onClick={() => (k === i ? press() : step(k - i))}
+                className="block h-full shrink-0 overflow-hidden rounded-md p-0" style={{ flex: `0 0 ${LOOK_MID * 100}%`, border: 0, background: "#000", cursor: "pointer", opacity: pos === "mid" ? 1 : 0.5, transition: "opacity .22s" }}>
+                {x.src ? <SafePicture src={x.src} alt={x.title} style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }} />
+                  : <span className="grid h-full place-items-center px-3 text-center" style={{ fontSize: 12, lineHeight: 1.3, color: INK }}>{x.title}</span>}
+              </button>
+            );
+          })}
+        </div>
         <span className="pointer-events-none absolute left-1.5 top-1.5"><Emoji e={labelParts(chat).emoji || (chat.emoji ?? "").trim() || "💬"} size={12} /></span>
         {/* How many there are, while the pointer is on it. */}
         {over ? <span data-look-count="" className="pointer-events-none absolute right-1.5 top-1.5 rounded-full font-bold" style={{ padding: "1px 8px", fontSize: 11.5, color: "#04121c", background: "#fff", textShadow: "none" }}>{i + 1} of {n}{n > 1 ? " · scroll" : ""}</span> : null}
