@@ -1,11 +1,8 @@
 "use client";
 import * as React from "react";
-import { ToggleGroup } from "radix-ui";
 import { Blocks, Clapperboard, Image as ImageIcon, Layers, Palette as PaletteIcon, Sparkles } from "lucide-react";
 import { cn } from "@/core/lib/cn";
 import { Button } from "@/core/ui/button";
-import { play } from "@/core/audio/engine";
-import { useInterfaceOpen } from "../interface/onBoard";
 
 /** The side tabs that belong to a site: an Interface build has no Look, Motion, Pages or Site (J, 18 and 19 Nov 2026: "the interface only"). */
 export const SITE_ONLY_TABS: readonly string[] = ["look", "motion", "pages", "format", "system"];
@@ -67,60 +64,8 @@ export const SITE_TABS = [
 /** The tab a panel id lights: System lights Site. */
 export const tabOf = (panel: string) => SIDE_TABS.find((t) => t.value === panel || ("also" in t && (t.also as readonly string[]).includes(panel)))?.value ?? panel;
 
-/*
- * THE STRIP IS THE WHEEL'S PIECES (design C, picked 2026-11-08).
- *
- * Six rounded pieces in the wheel's own neon blue, three to a row, inside a
- * void ring with a lit rim; the one you are on is the second level's green.
- * Every piece says its word and wears its icon at every width, so there is
- * nothing to learn. Still a radio group (one tab on at a time), so a test
- * or a screen reader finds a tab by its name.
- */
-export function SideTabs({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  const lit = tabOf(value);
-  const iface = useInterfaceOpen();
-  return (
-    <ToggleGroup.Root
-      type="single"
-      value={lit}
-      onValueChange={(v) => { if (!v) return; play("select"); onChange(v); }}
-      aria-label="Side panel"
-      data-side-tabs=""
-      className="grid grid-cols-3 gap-1 rounded-[18px] border border-border-strong bg-elevated p-1 shadow-[inset_0_1px_0_oklch(0.5_0.08_var(--void-h)/0.45),0_2px_8px_oklch(0_0_0/0.4)]"
-    >
-      {SIDE_TABS.filter((t) => !iface || !SITE_ONLY_TABS.includes(t.value)).map((t) => (
-        <ToggleGroup.Item
-          key={t.value}
-          value={t.value}
-          title={t.label}
-          aria-label={t.label}
-          data-side-tab={t.value}
-          className={cn(
-            "tactile flex h-8 min-w-0 items-center justify-center gap-1.5 rounded-xl px-1 text-small font-semibold",
-            "bg-[oklch(0.74_0.17_205)] text-[oklch(0.17_0.05_205)] shadow-[inset_0_1px_0_oklch(1_0_0/0.35)] hover:bg-[oklch(0.8_0.17_205)]",
-            "data-[state=on]:bg-[oklch(0.76_0.18_148)] data-[state=on]:text-[oklch(0.17_0.05_148)] data-[state=on]:shadow-[inset_0_1px_0_oklch(1_0_0/0.4),0_0_12px_oklch(0.76_0.18_148/0.55)]",
-            "[&_svg]:size-3.5 [&_svg]:shrink-0",
-          )}
-        >
-          {t.icon}
-          <span data-tab-word="" className="truncate whitespace-nowrap">{t.label}</span>
-        </ToggleGroup.Item>
-      ))}
-    </ToggleGroup.Root>
-  );
-}
-
-/*
- * One side, two shapes.
- *
- * Wide, the panel is the column it always was. Below 768 px it is a sheet
- * over the foot of the board, because a phone has no room for a column
- * and used to get nothing at all: no Element, no Look, no Pages. Same
- * element, same tabs, same hooks; only where it stands changes.
- */
-/* The panel is the void too (docs/DESIGN.md "The chrome is the void too"): a dark purple-blue ground with the lit line on its edge, never a half-clear grey. */
-export const SHEET = "relative flex flex-col border-border-strong bg-[linear-gradient(180deg,oklch(0.15_0.045_var(--void-h)),oklch(0.12_0.035_var(--void-h)))] fixed inset-x-0 bottom-0 z-40 max-h-[62dvh] border-t shadow-pop md:relative md:inset-auto md:z-auto md:max-h-none md:w-[300px] md:shrink-0 md:border-t-0 md:border-r md:shadow-none";
-
+/* 🗂️ SIDEPAGE (J, 26 Nov 2026): the strip of six blue pieces and the panel's own void column went with the old design;
+   the groups are keys in the Settings page's head now (`settingspage/SettingsPage.tsx`). */
 /*
  * THE PANEL'S WIDTH IS THE PERSON'S.
  *

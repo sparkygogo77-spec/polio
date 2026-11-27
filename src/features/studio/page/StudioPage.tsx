@@ -62,7 +62,8 @@ import { giveWork, putSiteVersion } from "../ShelfCards";
 import { BAND_H, SHELF_OPEN_H, SHELF_STRIP_H, WORK_H, useNarrow, useViewportDevice } from "./sizes";
 import { WRITE_HOOKS, testHooksOpen } from "../testHooks";
 import { Toolbar } from "./toolbar";
-import { SHEET, SITE_ONLY_TABS, SideTabs, useSideWidth, SideEdge, SheetHandle } from "./side";
+import { SITE_ONLY_TABS, useSideWidth } from "./side";
+import { SettingsPage } from "../settingspage/SettingsPage";
 import { AgentsLeftPanel } from "@/features/agents/AgentsLeft";
 import { MergeNews } from "@/features/whatsnew/MergeNews";
 import { useAgents } from "@/features/agents/store";
@@ -102,6 +103,8 @@ export function StudioPage() {
   const book = mode === "book";
   /* LEFTDOCK (J, 2026-11-15): a coordinator's panel takes the site panel's place; the board refits to the right of it. */
   const agentsLeft = useAgents((s) => s.open);
+  /* 🗂️ SIDEPAGE: the Settings page stands on the board's nebula too, so the one ground spans it and the board (as for a coordinator). */
+  const oneGround = agentsLeft || (libraryOpen && !narrow && (design || book));
   /* 📐 FIT (J, 18 Nov): an Interface's Screens board runs to the foot and scrolls across (`board/boardFit.ts`). */
   const fitSideways = useInterfaceOpen() && design;
   // The two nebula tiles every construct reads, painted once for the page.
@@ -373,7 +376,7 @@ export function StudioPage() {
         {/* 🪐 SKY (J, 18 Nov, edit 1): with a coordinator's panel open, the one ground spans the panel and the board, so
             the coordinator stands on the same nebula as the board instead of a section of its own. First child, so
             the panel and the board (both positioned, later) paint over it. */}
-        {agentsLeft ? <Workspace /> : null}
+        {oneGround ? <Workspace /> : null}
         {/* Colour and texture on the left; the parts library lives under the
             board now, so the board keeps the width. */}
         {/*
@@ -394,39 +397,22 @@ export function StudioPage() {
           the card you clicked instead of the board's tabs.
         */}
         {agentsLeft ? <AgentsLeftPanel /> : null}
+        {/* 🗂️ SIDEPAGE (J, 26 Nov 2026): the side panel's design went; the Settings page stands in its place, in the
+            coordinator column's frame and glowing boxes, and holds everything the panel held (`settingspage/SettingsPage.tsx`). */}
         {book && libraryOpen && !agentsLeft ? (
-          <aside data-side-panel="" data-side-panel-timeline="" data-side-sheet={narrow ? "" : undefined} className={SHEET} style={sideStyle}>
-            <SheetHandle narrow={narrow} onClose={() => setLibraryOpen(false)} />
-            {narrow ? null : <SideEdge width={sideWidth} onWidth={setSideWidth} />}
-            <div className="flex h-8 shrink-0 items-center gap-1.5 border-b border-border px-2 text-small uppercase tracking-[0.14em] text-fg-muted">
-              This card
-            </div>
-            <div className="no-bars min-h-0 flex-1 overflow-y-auto">
-              <TimelinePanel />
-            </div>
-          </aside>
+          <SettingsPage card narrow={narrow} width={sideWidth} onWidth={setSideWidth} onClose={() => setLibraryOpen(false)} tab={sideTab} onTab={setLeftPanel}>
+            <TimelinePanel />
+          </SettingsPage>
         ) : null}
         {!book && libraryOpen && !agentsLeft ? (
-          <aside data-side-panel={design ? "" : undefined} hidden={!design} data-side-sheet={narrow ? "" : undefined} className={SHEET} style={sideStyle}>
-            <SheetHandle narrow={narrow} onClose={() => setLibraryOpen(false)} />
-            {narrow ? null : <SideEdge width={sideWidth} onWidth={setSideWidth} />}
-            <div className="shrink-0 px-2 pb-1 pt-2">
-              {/* Six pieces in the wheel's blue, the one you are on green, every one saying its word (page/side.tsx). */}
-              <SideTabs value={sideTab} onChange={setLeftPanel} />
-              {/* The panel used to carry its own hide button here, beside the
-                  bar's. Two controls for one panel, and only one of them
-                  could bring it back — so the one that could only hide it is
-                  gone and the bar's toggle is the whole story. */}
-            </div>
-            <div className="no-bars min-h-0 flex-1 overflow-y-auto">
-              {sideTab === "inspector" ? <Inspector />
-                : sideTab === "format" || sideTab === "system" ? <SitePanel tab={sideTab} onTab={setLeftPanel} />
-                : sideTab === "pages" ? <PagesPanel />
-                : sideTab === "motion" ? <MotionPanel />
-                : sideTab === "pictures" ? <PicturesPanel />
-                : <LookPanel />}
-            </div>
-          </aside>
+          <SettingsPage hidden={!design} narrow={narrow} width={sideWidth} onWidth={setSideWidth} onClose={() => setLibraryOpen(false)} tab={sideTab} onTab={setLeftPanel}>
+            {sideTab === "inspector" ? <Inspector />
+              : sideTab === "format" || sideTab === "system" ? <SitePanel tab={sideTab} onTab={setLeftPanel} />
+              : sideTab === "pages" ? <PagesPanel />
+              : sideTab === "motion" ? <MotionPanel />
+              : sideTab === "pictures" ? <PicturesPanel />
+              : <LookPanel />}
+          </SettingsPage>
         ) : null}
 
         {/*
@@ -490,7 +476,7 @@ export function StudioPage() {
               (J, 18 Nov 2026): NewSiteOffer keeps only the idea dialog. */}
           <NewSiteOffer />
           <ImportStrip />
-          {agentsLeft ? null : <Workspace />}
+          {oneGround ? null : <Workspace />}
           {/* The little live window floats over the column, not inside the
               scroll: a companion that slid away as the page went by would be
               a poor companion. `offsetParent` is this element. */}

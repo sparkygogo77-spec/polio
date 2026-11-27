@@ -1048,6 +1048,18 @@
       "removed": [
         { "words": "The card that asked 'Add to your next message' for a clicked part", "where": "[data-clip-tick]", "near": "[data-clip-pick]", "side": "above", "w": 300, "h": 90 }
       ]
+    },
+    {
+      "merge": 187,
+      "commit": "lane",
+      "at": "2026-11-26T18:30:00-08:00",
+      "added": [
+        { "words": "Settings: the side panel is now a page in the coordinator column's frame, with Parts, Look, Motion, Pages, Site and Draw as keys in its head", "where": "[data-settings-page]", "in": "the Builder, left of the board", "explain": "Everything the side panel held is here, in the same six groups. Press a key in the head to change group. It is not a coordinator: no chats and no line to type on. The side-panel key in the top bar (or the letter l) puts it away and brings it back, and its right edge still drags." },
+        { "words": "Every group of settings is a glowing box", "where": "[data-settings-body] [data-themed-box]", "in": "Settings", "explain": "Pick a part and its sections (Content, Position and size, Look, Motion, Hover, More) are boxes in the page's colour; an open box glows, and one press on its head folds it. Colours, Moving parts, the site card, Whole-site features and the Draw form are boxes too." }
+      ],
+      "removed": [
+        { "words": "The old side panel: the strip of six blue pieces and its own dark column", "where": "[data-settings-keys]", "near": "[data-settings-keys]", "side": "bottom", "w": 240, "h": 40 }
+      ]
     }
   ]
 }
