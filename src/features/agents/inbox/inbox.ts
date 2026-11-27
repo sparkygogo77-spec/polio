@@ -8,7 +8,7 @@
  * pictures) made sense of, and what the shelf and the cards show from it and from the feed. No React and no
  * imports but the feed's own types, so tests/inbox.mjs imports it straight.
  */
-import { chatsAbout, isOpen, pictureKind, underHandovers, type Decision, type LaneChat, type LanesFeed } from "../lanes";
+import { chatsAbout, isOpen, pictureKind, underHandovers, type Decision, type LaneChat, type LanesFeed, type PictureRound } from "../lanes.ts";
 
 export interface SinceLine { text: string }
 export interface Guide { title: string; date: string; file: string; what: string; todo: string; body: string }
@@ -116,6 +116,45 @@ export function sortQuestions(feed: LanesFeed, questions: Decision[], by: Questi
   return [...groups.values()];
 }
 
+/*
+ * 🧩 SETPICK 2 (J, 26 Nov 2026: "are the questions in infoline not in the 14 questions and guides?"; asked "Count picture
+ * rounds in Questions & guides too?", he pressed Yes, add them): an open picture round waits on J as a written question
+ * does, so it counts with them and stands in the same list, under its chat, as a card of its own.
+ */
+/** The picture rounds that still wait on J: no choice yet, not closed. */
+export const openRounds = (feed: LanesFeed | null): PictureRound[] => (feed?.rounds ?? []).filter((r) => !r.chosen);
+/** How many things wait on J: the open written questions and the open picture rounds. */
+export const waitingCount = (feed: LanesFeed | null): number => (feed?.questions ?? []).filter((d) => isOpen(d) && !isMerged(d)).length + openRounds(feed).length;
+const flat = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+/** The chat a round belongs to: its `lane` as a chat's lane, name, id or code word. */
+export function roundChat(feed: LanesFeed, r: PictureRound): LaneChat | null {
+  const a = flat(r.lane);
+  return chatsAbout(feed, r.lane)[0] ?? (a ? feed.coordinators.flatMap((c) => c.chats).find((x) => flat(x.code ?? "") === a) ?? null : null);
+}
+/** One thing waiting on J in the Questions list: a written question, or a picture round. */
+export type Ask = { kind: "question"; id: string; d: Decision } | { kind: "round"; id: string; r: PictureRound };
+export interface AskGroup { key: string; who: string; chat: LaneChat | null; list: Ask[] }
+export const ROUND_TYPE = "Picture round";
+/** `sortQuestions` over questions and rounds together: Chat (the round's own chat), Type ("Picture round"), Date (when it was put up). */
+export function sortAsks(feed: LanesFeed, questions: Decision[], rounds: PictureRound[], by: QuestionSort): AskGroup[] {
+  const all = [
+    ...questions.map((d) => ({ ask: { kind: "question", id: d.id, d } as Ask, at: askedAt(d) })),
+    ...rounds.map((r) => ({ ask: { kind: "round", id: r.id, r } as Ask, at: timeOf(r.at) })),
+  ].map((x, i) => ({ ...x, i })).sort((a, b) => b.at - a.at || a.i - b.i);
+  const groups = new Map<string, AskGroup>();
+  for (const { ask, at } of all) {
+    const chat = ask.kind === "round" ? roundChat(feed, ask.r) : null;
+    const asker = ask.kind === "question" ? askerOf(feed, ask.d) : chat ? { key: chat.id, who: badge(chat), chat } : { key: `by:${ask.r.lane || "round"}`, who: ask.r.lane || "a round", chat: null };
+    const about = ask.kind === "question" ? ask.d.about.trim() : ROUND_TYPE;
+    const key = by === "chat" ? asker.key : by === "type" ? `type:${about.toLowerCase() || "other"}` : `day:${at ? new Date(at).toDateString() : "unknown"}`;
+    const who = by === "chat" ? asker.who : by === "type" ? about || "Other" : at ? dayOf(at) : "No date";
+    const g = groups.get(key) ?? { key, who, chat: by === "chat" ? asker.chat : null, list: [] };
+    g.list.push(ask);
+    groups.set(key, g);
+  }
+  return [...groups.values()];
+}
+
 /** A short date for the shelf: "22 Nov". */
 export function dayOf(at: number): string {
   return at > 0 ? new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "";
@@ -127,12 +166,15 @@ export interface ShelfItem { key: ShelfKey; label: string; count: number; newest
 export function shelfOf(feed: LanesFeed | null, inbox: Inbox): ShelfItem[] {
   const open = (feed?.questions ?? []).filter(isOpen);
   const newestQ = [...open].sort((a, b) => timeOf(b.asked) - timeOf(a.asked))[0];
+  /* 🧩 SETPICK 2: the open picture rounds count with the questions; the newest of either names the tab. */
+  const rounds = openRounds(feed), newestR = [...rounds].sort((a, b) => timeOf(b.at) - timeOf(a.at))[0];
+  const roundNewer = !!newestR && (!newestQ || timeOf(newestR.at) > timeOf(newestQ.asked));
   const pics = picturesOf(feed, inbox);
   const g = inbox.guides[0];
   const firstSince = sinceParts(inbox.since.untold[0]?.text ?? inbox.since.told[0]?.text ?? "");
   return [
     { key: "since", label: "Since", count: inbox.since.untold.length, newest: clip(firstSince.words), when: firstSince.when.replace(/ \(.*$/, "") },
-    { key: "questions", label: "Questions", count: open.length, newest: clip(newestQ?.question ?? ""), when: newestQ ? dayOf(timeOf(newestQ.asked)) : "" },
+    { key: "questions", label: "Questions", count: waitingCount(feed), newest: clip(roundNewer ? newestR!.title : newestQ?.question ?? ""), when: roundNewer ? dayOf(timeOf(newestR!.at)) : newestQ ? dayOf(timeOf(newestQ.asked)) : "" },
     { key: "guides", label: "Guides", count: inbox.guides.length, newest: g?.title ?? "", when: (g?.date ?? "").replace(/ \d{4}$/, "") },
     { key: "pictures", label: "Pictures", count: pics.length, newest: pics[0]?.name ?? "", when: pics[0] ? dayOf(pics[0].at) : "" },
   ].map((s) => ({ ...s, key: s.key as ShelfKey }));

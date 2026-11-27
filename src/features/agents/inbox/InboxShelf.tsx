@@ -12,10 +12,10 @@
 import * as React from "react";
 import { BookOpen, CircleHelp, History, Images } from "lucide-react";
 import { STATE_COLOUR, isOpen, pictureUrl, type Decision, type LanesFeed } from "../lanes";
-import { QuestionCard, SinceCard } from "./InboxCard";
+import { QuestionCard, RoundCard, SinceCard } from "./InboxCard";
 import { useStudio } from "@/features/studio/board/store";
 import { designFromBoard, designWords, keepDesign, loadDesign, useCardDesign } from "./design";
-import { QUESTION_SORTS, askerOf, dayOf, guideBlocks, isMerged, isQuestionSort, picturesByChat, picturesOf, shelfOf, sortQuestions, type Guide, type QuestionSort, type ShelfKey } from "./inbox";
+import { QUESTION_SORTS, askerOf, dayOf, guideBlocks, isMerged, isQuestionSort, openRounds, picturesByChat, picturesOf, roundChat, shelfOf, sortAsks, type Guide, type QuestionSort, type ShelfKey } from "./inbox";
 import { pressShelf, useInbox } from "./store";
 
 const INK = "#f6f1ff", SOFT = "#d9d0ee", DIM = "#a9b6c8", BLUE = "#9fe3ff";
@@ -76,7 +76,7 @@ function SortKeys({ by, onPick }: { by: QuestionSort; onPick: (s: QuestionSort) 
 }
 
 /** What the open inbox view holds, in the space right of the panel. `onAnswered` reads the feed again. */
-export function InboxPage({ feed, base, now, onAnswered }: { feed: LanesFeed | null; base: string; now: number; onAnswered: () => void }) {
+export function InboxPage({ feed, base, now, onAnswered, onRound }: { feed: LanesFeed | null; base: string; now: number; onAnswered: () => void; /** 🧩 SETPICK 2: open a picture round (by its id) in the round view. */ onRound?: (id: string) => void }) {
   const { inbox, open, guide, picture } = useInbox();
   /* What J answered here folds away at once, until the feed says the same. */
   const [answered, setAnswered] = React.useState<Record<string, string>>({});
@@ -86,10 +86,13 @@ export function InboxPage({ feed, base, now, onAnswered }: { feed: LanesFeed | n
   /* 🔀 SORT (J, 24 Nov): a question closed as "Merged into …" (two chats asked the same) shows nowhere, not even as answered. */
   const questions = (feed?.questions ?? []).filter((d) => !isMerged(d));
   const waits = (d: Decision) => isOpen(d) && !answered[d.id];
-  const groups = feed ? sortQuestions(feed, questions.filter(waits), by) : [];
+  /* 🧩 SETPICK 2: the open picture rounds stand in the same list and count with the questions. */
+  const rounds = openRounds(feed);
+  const waiting = questions.filter(waits).length + rounds.length;
+  const groups = feed ? sortAsks(feed, questions.filter(waits), rounds, by) : [];
   const done = questions.filter((d) => !waits(d));
   const pics = open === "pictures" ? picturesOf(feed, inbox) : [];
-  const title = open === "since" ? "Since your last message" : open === "questions" ? `Questions · ${questions.filter(waits).length} wait on you` : open === "guides" ? `Guides · ${inbox.guides.length}` : `Pictures · ${pics.length}`;
+  const title = open === "since" ? "Since your last message" : open === "questions" ? `Questions · ${waiting} wait on you` : open === "guides" ? `Guides · ${inbox.guides.length}` : `Pictures · ${pics.length}`;
   return (
     <div data-inbox-page={open} aria-label={title} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto" style={{ padding: 8, fontFamily: mono, color: INK }}>
       {open === "since" ? <SinceCard untold={inbox.since.untold} told={inbox.since.told} /> : null}
@@ -102,7 +105,14 @@ export function InboxPage({ feed, base, now, onAnswered }: { feed: LanesFeed | n
           {groups.map((g) => (
             <section key={g.key} data-inbox-group={g.key} data-inbox-group-who={g.who} className="flex flex-col gap-1.5">
               <h4 className="m-0 font-bold" style={{ fontSize: 11.5, letterSpacing: ".04em", color: BLUE, textTransform: "uppercase" }}>{g.who} · {g.list.length}</h4>
-              {g.list.map((d) => { const asker = feed ? askerOf(feed, d) : null, chat = g.chat ?? asker?.chat ?? null; return <QuestionCard key={d.id} d={d} who={by === "chat" ? g.who : asker?.who ?? g.who} colour={chat ? STATE_COLOUR[chat.state] : STATE_COLOUR.need} now={now} onAnswered={(q, a) => { setAnswered((m) => ({ ...m, [q.id]: a })); onAnswered(); }} />; })}
+              {g.list.map((x) => {
+                if (x.kind === "round") {
+                  const chat = g.chat ?? (feed ? roundChat(feed, x.r) : null);
+                  return <RoundCard key={`round:${x.id}`} r={x.r} who={chat ? `${chat.emoji ? `${chat.emoji} ` : ""}${chat.code || chat.name}` : x.r.lane} colour={chat ? STATE_COLOUR[chat.state] : STATE_COLOUR.need} base={base} now={now} onOpen={() => onRound?.(x.id)} />;
+                }
+                const d = x.d, asker = feed ? askerOf(feed, d) : null, chat = g.chat ?? asker?.chat ?? null;
+                return <QuestionCard key={d.id} d={d} who={by === "chat" ? g.who : asker?.who ?? g.who} colour={chat ? STATE_COLOUR[chat.state] : STATE_COLOUR.need} now={now} onAnswered={(q, a) => { setAnswered((m) => ({ ...m, [q.id]: a })); onAnswered(); }} />;
+              })}
             </section>
           ))}
           {!groups.length ? <p data-inbox-none="" className="m-0" style={{ fontSize: 12, color: SOFT }}>No question waits on you.</p> : null}

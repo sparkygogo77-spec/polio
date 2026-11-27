@@ -1104,6 +1104,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     if (!read) return;
     const there = new Set([...read.questions.map((d) => d.id), ...(read.rounds ?? []).map((r) => r.id)]);
     setDeleted((m) => { const n = Object.fromEntries(Object.entries(m).filter(([id]) => there.has(id))); if (Object.keys(n).length === Object.keys(m).length) return m; keep(DELETED_KEY, n); return n; });
+    /* 🧩 SETPICK 2: a choice J pressed is kept only while its round is still in the feed. */
+    setSetPicks((m) => { const n = Object.fromEntries(Object.entries(m).filter(([id]) => there.has(id))); if (Object.keys(n).length === Object.keys(m).length) return m; keep(SET_PICKS_KEY, n); return n; });
   }, [read]);
   /* What this browser archived or put back holds until the feed says the same. */
   React.useEffect(() => {
@@ -1266,6 +1268,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     const left = round.sets.filter((x) => x.key !== set.key && !x.chosen).length;
     return { says: left ? `Saved ${key.toUpperCase()} for "${set.label}". ${left} more to choose.` : "", ok: true, left };
   };
+  const notePlainPick = (id: string, key: string) => setSetPicks((m) => { const n = { ...m, [id]: { "": key } }; keep(SET_PICKS_KEY, n); return n; });
   const choose = async (s: Slide, key: string): Promise<string> => {
     if (s.kind === "round") {
       const one = await chooseInSet(s.r, key);
@@ -1277,9 +1280,11 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     }
     const r = s.kind === "question" ? await post(ANSWER_URL, { id: s.id, answer: key }) : await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "choose", target: s.id, option: key }, true);
     if (!r.ok) return r.says;
+    /* 🧩 SETPICK 2: a plain round J chose leaves every list at once (as an answered question does), until the feed says the same. */
+    if (s.kind === "round") notePlainPick(s.id, key);
     setTimeout(() => void readLanes(), 300);
-    /* The next round, or the columns after the last one. */
-    if (slideAt !== null && slideAt < slides.length - 1) setSlideAt(slideAt + (s.kind === "round" ? 1 : 0)); else setSlideAt(null);
+    /* The next one, or the columns after the last: a chosen round has left the list, so the same place is the next. */
+    if (slideAt !== null && slideAt < slides.length - 1) setSlideAt(slideAt); else setSlideAt(null);
     return "";
   };
   const check = async (id: string): Promise<string> => { const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "check", target: id }, true); return r.ok ? "" : r.says; };
@@ -1517,7 +1522,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     <AllQuestions feed={feed} groups={groups} label={coordLabel(col)} now={now} onBack={() => setOpened(null)} onOpen={(d, list) => openQuestionHere(d.id, list, list === groups.fresh ? "new" : list === groups.older ? "older" : (chatsAbout(feed, d.about)[0]?.code || col.label))} onDelete={deleteItem} />
                   ) : cubeChat && feed ? (
                     <CubePage feed={feed} chat={cubeChat} base={base} away={isDocked} picked={shownCheck?.id ?? null} onPick={setCheckPick} onBack={() => setOpened(null)} onSlide={(id) => { const at = slides.findIndex((s) => s.id === id); if (at >= 0) { if (isDocked) setOpened(null); setSlideAt(at); } }} onCheck={check}
-                      onChoose={async (rid, key) => { const round = feed.rounds?.find((x) => x.id === rid), one = round ? await chooseInSet(round, key) : null; if (one) return one.says || "All chosen: saved for the coordinator."; const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "choose", target: rid, option: key }, true); if (r.ok) setTimeout(() => void readLanes(), 300); return r.ok ? "" : r.says; }} onDelete={deleteItem} />
+                      onChoose={async (rid, key) => { const round = feed.rounds?.find((x) => x.id === rid), one = round ? await chooseInSet(round, key) : null; if (one) return one.says || "All chosen: saved for the coordinator."; const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "choose", target: rid, option: key }, true); if (r.ok) notePlainPick(rid, key); if (r.ok) setTimeout(() => void readLanes(), 300); return r.ok ? "" : r.says; }} onDelete={deleteItem} />
                   ) : (
                     <>
                       {peek && feed ? <Pane key={`peek:${peek.id}`} peek chat={peek} asks={[]} cube={0} cost={costOf(pc, peek)} heaviest={heaviest} now={now} priv={priv} at={0} open shown pinned={pin === peek.id} asked={models[peek.id] ?? null}
