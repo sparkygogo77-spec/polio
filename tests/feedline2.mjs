@@ -86,11 +86,12 @@ try {
   /* 2 */
   const txt = await page.locator(`${L}[data-manager-pane]`).allInnerTexts();
   check("2. no \"context now\" on any card", !txt.some((t) => /context now/.test(t)), txt.map((t) => t.slice(0, 60)).join(" | "));
-  check("2. the steps row at the foot still has the context", (await page.locator(`${pane(BENCH.id)} [data-manager-steps]`).getAttribute("data-manager-context")) === "20");
+  /* 📊 INFOLINE: the steps are on the info line; the context is in the PC bar's ring (J's pick B of polish2-pcbar-1), so the foot has no steps ring. */
+  check("2. the steps are on the info line, not in a ring at the foot", (await page.locator(`${pane(BENCH.id)} [data-manager-steps]`).count()) === 0 && (await page.locator(`${pane(BENCH.id)} [data-info="steps"]`).innerText()).trim() === "78/120");
   /* 3 */
   const tb = await box(`${pane(BENCH.id)} [data-feed-line]`), tp = await box(`${pane(POLISH2.id)} [data-feed-line]`);
   check("3. the tracker is one thick line (18 to 22 px) on the working card", !!tb && tb.height >= 18 && tb.height <= 22, JSON.stringify(tb));
-  check("3. and on the card that has written nothing, with its state in words", !!tp && tp.height >= 18 && tp.height <= 22 && /waits on you/.test(await page.locator(`${pane(POLISH2.id)} [data-feed-line]`).innerText()), JSON.stringify(tp));
+  check("3. and on the card that has written nothing, with what it waits on in words (📊 INFOLINE: \"1 to look at\")", !!tp && tp.height >= 18 && tp.height <= 22 && /waits on you|to look at/.test(await page.locator(`${pane(POLISH2.id)} [data-feed-line]`).innerText()), JSON.stringify(tp));
   /* 5 */
   const w = await box(`${pane(BENCH.id)} [data-watch]`), wb = await box(`${pane(BENCH.id)} [data-watch-press]`);
   check("5. open, the watch line and its steps key sit above the tracker (J's moves)", !!w && !!tb && !!wb && w.y + w.height <= tb.y + 1 && wb.y < tb.y, JSON.stringify({ w, wb, tb }));

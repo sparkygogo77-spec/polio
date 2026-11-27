@@ -123,19 +123,19 @@ try {
   await page.locator('[data-feed-tick="age"]').uncheck();
   await page.locator('[data-feed-tick="model"]').uncheck();
   await page.waitForTimeout(300);
-  check("unticking time hides it on every card", (await page.locator(`${pane(BENCH.id)} [data-manager-age]`).count()) === 0 && (await page.locator(`${pane(SLIM.id)} [data-manager-age]`).count()) === 0);
+  check("unticking time hides it on every card", (await page.locator(`${pane(BENCH.id)} [data-info="age"]`).count()) === 0 && (await page.locator(`${pane(SLIM.id)} [data-info="age"]`).count()) === 0);
   check("unticking model hides it on every card", (await page.locator(`${pane(BENCH.id)} [data-manager-chip]`).count()) === 0 && (await page.locator(`${pane(SLIM.id)} [data-manager-chip]`).count()) === 0);
   /* tick an extra on: it shows on every card */
   await page.locator('[data-feed-tick="turns"]').check();
   await page.waitForTimeout(300);
-  check("ticking turns on shows it on every card", (await page.locator(`${pane(BENCH.id)} [data-feed-extra="turns"]`).innerText()).trim() === "3 turns" && (await page.locator(`${pane(SLIM.id)} [data-feed-extra="turns"]`).innerText()).trim() === "1 turn");
+  check("ticking turns on shows it on every card (on the info line since 📊 INFOLINE)", (await page.locator(`${pane(BENCH.id)} [data-info="turns"]`).innerText()).trim() === "3/5" && (await page.locator(`${pane(SLIM.id)} [data-info="turns"]`).innerText()).trim() === "1/5");
   await shoot("5-picked");
   /* the pick is kept: after a reload the line is still off */
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("polio.feeds") ?? "{}"));
   check("the pick is saved", saved.age === false && saved.model === false && saved.turns === true, JSON.stringify(saved));
   await page.locator('[data-feed-tick="age"]').check();
   await page.waitForTimeout(300);
-  check("ticking time back shows it again", (await page.locator(`${pane(BENCH.id)} [data-manager-age]`).count()) === 1);
+  check("ticking time back shows it again", (await page.locator(`${pane(BENCH.id)} [data-info="age"]`).count()) === 1);
   check("the key's dot is gone once opened", (await key.getAttribute("data-feed-seen")) === "1");
   check("no page errors", errors.length === 0, errors.slice(0, 2).join(" | "));
 } finally {
