@@ -1287,6 +1287,18 @@
       "removed": [
         { "words": "One line per program for each test server (three or more lines for one server)" }
       ]
+    },
+    {
+      "commit": "lane",
+      "at": "2026-11-27T23:50:58Z",
+      "added": [
+        { "words": "Dragging through Any colour is smooth: the coordinator’s colour follows your drag, and one save goes when you let go", "where": "[data-swatch-any]", "in": "Builder, the coordinator panel’s colour box", "explain": "Before, every step of the drag played a sound and sent a save, and the saves played back slowly after you let go. Now only the last colour is sent." },
+        { "words": "An older Polio Helper says so plainly: double-click Update Polio Helper", "where": "[data-qbar-colour-said]", "in": "Builder, the coordinator panel’s colour box" }
+      ],
+      "removed": [
+        { "words": "The colour menu closing by itself, and a save for every step of a drag" }
+      ],
+      "merge": 206
     }
   ]
 }
