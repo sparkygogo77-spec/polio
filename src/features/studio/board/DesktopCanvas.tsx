@@ -28,6 +28,8 @@ import { SpaceForming,SpaceInk,SpaceMarks,SpaceRefused,SpaceSide } from "../Spac
 import { BringHost } from "../bring-in/ui";
 import { LearnBadge } from "../LearnPanel";
 import { FloatPanel } from "@/features/agents/FloatPanel";
+import { FloatModels } from "@/features/models/float/FloatModels";
+import { addFloating, modelsIn } from "@/features/models/float/store";
 import { partLearned } from "../learn";
 import { useDecideAll } from "../states/ui";
 import { useImportPreview } from "../ImportFlow";
@@ -947,6 +949,14 @@ export function DesktopCanvas() {
      * Nothing is placed until all of it is here, and what cannot be is said.
      */
     const featureDrag = e.dataTransfer.getData("application/x-studio-feature");
+    /* 🪐 FLOATMODEL: a .glb or .gltf floats on its own beside the page; several dropped together are takes, side by side (`models/float/store.ts`). */
+    const models = featureDrag ? [] : modelsIn(Array.from(e.dataTransfer.files ?? []));
+    if (models.length) {
+      addFloating(models, toCanvas(e.clientX, e.clientY), { x: 0, y: siteTop, w: frameWidth, h: frameH - siteTop });
+      play("confirm");
+      haptic();
+      return;
+    }
     const got = featureDrag ? null : readDrop(e.dataTransfer);
     if (got && hasPicture(got)) {
       const p0 = toCanvas(e.clientX, e.clientY);
@@ -2012,6 +2022,8 @@ export function DesktopCanvas() {
       {/* The picked part's toolbar, drawn over the window (a portal), up once a press is let go (`PickBar.tsx`). */}
       <PickBar dragging={!!drag} pane={paneOf} />
       <div className="absolute left-0 top-0" style={{ transform: `translate(${pan.x}px, ${TOP_GUTTER + above}px)` }}>
+      {/* 🪐 FLOATMODEL: Blender models floating alone on the nebula, beside the page and never over it, out of the board doc (`models/float`). */}
+      <FloatModels zoom={zoom} page={{ x: 0, y: siteTop, w: frameWidth, h: frameH - siteTop }} />
       {/* `--chip-scale`: the 1/zoom a part's hover chips are drawn at (and `--point-z` the zoom a pointed part's glow is sized against, globals.css), set here once so a zoom does not redraw every part to tell it (`NodeView.tsx`). */}
       <div ref={zoomRef} data-board-zoom="" data-board-motion={motion} className="absolute left-0 top-0" style={{ zoom, "--chip-scale": Math.max(1, 1 / zoom), "--point-z": zoom } as React.CSSProperties}>
         {/*
