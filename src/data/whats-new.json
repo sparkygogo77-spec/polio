@@ -1236,7 +1236,8 @@
       "removed": [
         { "words": "The strip of pictures and rounds above the box you type in" },
         { "words": "Enter starting a new chat for each line" }
-      ]
+      ],
+      "merge": 201
     }
   ]
 }
