@@ -74,6 +74,7 @@ import {
   type Column, type CostKind, type OwnerCost, type PcCost, type QuestionGroups, type SayKind, type Slide,
 } from "./manager";
 import { rimLook, stepsOf } from "./manager";
+import { ThemedBlock } from "./panel/Themed";
 import { openNaming } from "./naming/store";
 import { MessageVoid, Parts, ProductsPage, emptyWords, keepUnit, readUnit, stepParts, useConnect, withWholeLines, type ContextUnit, type VoidLook } from "./panel";
 import { DownloadCard } from "./panel/DownloadCard";
@@ -158,27 +159,8 @@ function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number, 
   return [ref, w, h];
 }
 
-/**
- * One of J's design blocks: the Finish timeline's molten construct, at the
- * temperature asked for. A colour no temperature has is the nearest one with
- * its hue turned, on the face only (the words above it keep their own colour).
- */
-function Block({ kind, turn = 0, tone, seed, at, boxRef, className, style, children, ...rest }: { kind: MoltenKind; turn?: number; tone?: string; seed: string; at?: number; boxRef?: React.Ref<HTMLDivElement> } & React.HTMLAttributes<HTMLDivElement>) {
-  if (!turn && !tone) {
-    return (
-      <div {...rest} ref={boxRef} data-manager-block={kind} className={cn(moltenClass(kind), className)} style={{ ...(moltenSeed(seed, at) as React.CSSProperties), color: INK, textShadow: EDGE, ...style }}>
-        <span data-molten="" />
-        {children}
-      </div>
-    );
-  }
-  return (
-    <div {...rest} ref={boxRef} data-manager-block={kind} data-turn={turn} data-tone={tone} className={cn("relative isolate overflow-hidden", className)} style={{ color: INK, textShadow: EDGE, ...style }}>
-      <div aria-hidden className={moltenClass(kind)} style={{ ...(moltenSeed(seed, at) as React.CSSProperties), position: "absolute", inset: 0, borderRadius: "inherit", filter: [turn ? `hue-rotate(${turn}deg)` : "", tone ?? ""].join(" ").trim() || undefined }}><span data-molten="" /></div>
-      <div className="relative" style={{ zIndex: 2 }}>{children}</div>
-    </div>
-  );
-}
+/** One of J's design blocks, shared with pages that are not a coordinator's (`panel/Themed.tsx`). */
+const Block = ThemedBlock;
 
 const KIND_ICON: Record<CostKind, typeof Circle> = { shell: SquareTerminal, host: AppWindow, node: Hexagon, browser: Globe, other: Circle };
 const KIND_TINT: Record<CostKind, string> = { shell: "#6fb6ff", host: "#e8e2f6", node: "#6ee58a", browser: "#ffc94d", other: "#b9b3c9" };
