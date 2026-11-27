@@ -31,6 +31,8 @@ export const MODEL_DRAG = "application/x-polio-model";
 
 /** "old": a Helper answers but is from before the model folders (Part 2: J's answered 403); "off": no Helper. */
 type Read = { list: ModelList | null; state: "idle" | "reading" | "ok" | "off" | "old"; at: number };
+/** Part 3: the Helper answers the folders but not the pictures (an older one): one line says so and tiles stop asking. */
+export const usePreviewsOld = create<{ old: boolean }>()(() => ({ old: false }));
 export const useModelList = create<Read>()(() => ({ list: null, state: "idle", at: 0 }));
 
 export async function readModelList(force = false): Promise<void> {
@@ -46,6 +48,7 @@ export async function readModelList(force = false): Promise<void> {
     }
     if (!r.ok) throw new Error(String(r.status));
     useModelList.setState({ list: (await r.json()) as ModelList, state: "ok", at: Date.now() });
+    usePreviewsOld.setState({ old: false }); /* read again (after an update): the pictures are asked for again */
   } catch {
     /* An older Helper refuses the route without the header the page needs, so it reads as a failure: /health says whether one is there. */
     const there = await fetch(`${HELPER_ORIGIN}/health`, { cache: "no-store" }).then((h) => h.ok, () => false);
