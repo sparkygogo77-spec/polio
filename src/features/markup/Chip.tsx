@@ -123,3 +123,25 @@ export function BoxChip({ n, edit, picture, words, onRemove, onOpen }: { n: numb
     </span>
   );
 }
+
+/**
+ * 🖍️ PICKMARK 3 (J, 26 Nov, his pick "blue 2" in the round bubble-chips-1: "arrows round the ring"): a move's chip is
+ * the moved part's own small picture in a thin blue ring, with four small blue arrowheads at the ring's sides. With
+ * no picture of the part yet (a change made on the board), the ring is dark inside.
+ */
+export function MoveChip({ src, size = 22 }: { src: string | null; size?: number }) {
+  const id = React.useId();
+  return (
+    <svg data-move-chip="" data-move-icon="" data-move-chip-picture={src ? "1" : "0"} viewBox="0 0 22 22" width={size} height={size} aria-hidden style={{ display: "block", overflow: "visible" }}>
+      <defs><clipPath id={id}><circle cx="11" cy="11" r="5.6" /></clipPath></defs>
+      <circle cx="11" cy="11" r="6.4" fill="#05070c" stroke={CHIP.blue} strokeWidth="1.5" data-move-chip-ring="" />
+      {src ? <image href={src} x="5.4" y="5.4" width="11.2" height="11.2" preserveAspectRatio="xMidYMid slice" clipPath={`url(#${id})`} /> : null}
+      <g fill={CHIP.blue} data-move-chip-arrows="4">
+        <path d="M11 0.4 L13.6 3.4 H8.4 Z" />
+        <path d="M21.6 11 L18.6 13.6 V8.4 Z" />
+        <path d="M11 21.6 L8.4 18.6 H13.6 Z" />
+        <path d="M0.4 11 L3.4 8.4 V13.6 Z" />
+      </g>
+    </svg>
+  );
+}

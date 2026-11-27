@@ -1048,6 +1048,23 @@
       "removed": [
         { "words": "The card that asked 'Add to your next message' for a clicked part", "where": "[data-clip-tick]", "near": "[data-clip-pick]", "side": "above", "w": 300, "h": 90 }
       ]
+    },
+    {
+      "merge": 187,
+      "commit": "lane",
+      "at": "2026-11-26T18:00:00-08:00",
+      "added": [
+        {
+          "words": "A move's chip is your pick, blue 2: the moved part in a thin blue ring with four small arrowheads round it",
+          "where": "[data-move-chip]",
+          "in": "the coordinator's line, your waiting edits",
+          "path": [
+            "[data-line-edits]"
+          ],
+          "explain": "Each waiting move or swap now wears this chip beside its number, so you can tell moves from the rest at a glance. Remove and change chips are as they were until you pick theirs."
+        }
+      ],
+      "removed": []
     }
   ]
 }
