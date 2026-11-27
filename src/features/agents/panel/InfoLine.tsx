@@ -35,7 +35,7 @@ type IconT = typeof Clock;
 interface Mark { key: FeedKey; Icon: IconT; short: string; words: string; tone: Tone }
 
 const MORE_ICON: Partial<Record<FeedKey, IconT>> = { ran: Hourglass, left: Footprints, waited: AlarmClock, wrote: PenLine, requests: Repeat, helpers: Users, jobs: Cog, edits: FilePen, messages: MessageSquare, quiet: Moon, job: Briefcase, area: LayoutGrid, kind: Tag, folder: Folder };
-const STATE: Record<string, { Icon: IconT; tone: Tone; words: string }> = { work: { Icon: Activity, tone: "good", words: "working" }, need: { Icon: Hand, tone: "need", words: "waits on you" }, done: { Icon: CircleCheck, tone: "dim", words: "finished" }, park: { Icon: Pause, tone: "dim", words: "parked" } };
+const STATE: Record<string, { Icon: IconT; tone: Tone; words: string }> = { work: { Icon: Activity, tone: "good", words: "working" }, need: { Icon: Hand, tone: "need", words: "waits on you" }, done: { Icon: CircleCheck, tone: "dim", words: "finished" }, park: { Icon: Pause, tone: "dim", words: "parked" }, rest: { Icon: Pause, tone: "dim", words: "idle" } };
 const TURNS = 5;
 
 /** Every ticked fact this card can say now, in one fixed order (so the same fact sits in the same place on every card). */

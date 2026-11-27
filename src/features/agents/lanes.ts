@@ -12,7 +12,8 @@
  */
 import { kindFields, readWays, type Way } from "./kinds/kinds.ts";
 
-export type ChatState = "need" | "work" | "done" | "park";
+/** ⏹️ AUTOEND part 2: `rest` is a local chat the feed calls working that has not beaten in `BEAT_MS` (unfinished, idle now). */
+export type ChatState = "need" | "work" | "done" | "park" | "rest";
 
 export interface LaneChat {
   id: string;
@@ -165,8 +166,9 @@ export interface MergeLine { n: number; title: string; state: string; at: string
 export interface LanesFeed { coordinators: LaneCoordinator[]; decisions: number; questions: Decision[]; checks?: Check[]; rounds?: PictureRound[]; merges?: MergeLine[] }
 export interface LaneBeat { session: string; name: string; at: number }
 
-export const STATE_COLOUR: Record<ChatState, string> = { need: "#ff4d4d", work: "#35c8ff", done: "#3dffae", park: "#6f7f99" };
-export const STATE_WORD: Record<ChatState, string> = { need: "needs you", work: "working", done: "done", park: "parked" };
+/** Amber for resting (J, 26 Nov: "blue only while theyre working"): warm, bright on the purple nebula, not red, green, blue or grey. */
+export const STATE_COLOUR: Record<ChatState, string> = { need: "#ff4d4d", work: "#35c8ff", done: "#3dffae", park: "#6f7f99", rest: "#ffb547" };
+export const STATE_WORD: Record<ChatState, string> = { need: "needs you", work: "working", done: "done", park: "parked", rest: "idle" };
 /** A chat is working while it has called a tool this recently. */
 export const BEAT_MS = 2 * 60_000;
 export const POLL_MS = 5000;
@@ -433,21 +435,31 @@ const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
  * A chat that called a tool in the last two minutes is working, whatever the
  * feed last said, except one that needs J: it still does, and red is the
  * colour that must not hide. A beat knows its chat by the session or the lane
- * (the name, for a chat the feed gives no lane); a chat with no beat keeps the feed's word (a cloud chat never has one).
+ * (the name, for a chat the feed gives no lane).
+ *
+ * ⏹️ AUTOEND part 2 (J, 26 Nov: "Lets make sure chats are loyal to the being blue only while theyre working"): blue
+ * is only ever a beat. A chat that can beat (`canBeat`) and that the feed calls working, or whose questions are all
+ * answered, rests without a fresh one: idle, unfinished, or waiting on its merge. A chat that cannot beat (a cloud
+ * chat, a coordinator) keeps the feed's word. With no beats read at all (`undefined`) nothing changes.
  */
-export function withBeats(feed: LanesFeed, beats: LaneBeat[], now: number): LanesFeed {
+export function withBeats(feed: LanesFeed, beats: LaneBeat[] | undefined, now: number): LanesFeed {
+  if (!beats) return feed;
   const fresh = beats.filter((b) => now - b.at < BEAT_MS);
-  if (!fresh.length) return feed;
   const sessions = new Set(fresh.map((b) => b.session));
   const names = new Set(fresh.map((b) => plain(b.name)).filter(Boolean));
-  return {
-    ...feed,
-    coordinators: feed.coordinators.map((c) => ({
-      ...c,
-      chats: c.chats.map((x) => (x.state !== "need" && (sessions.has(x.id) || names.has(plain(x.lane || x.name))) ? { ...x, state: "work" as const } : x)),
-    })),
+  const beating = (x: LaneChat) => sessions.has(x.id) || names.has(plain(x.lane || x.name));
+  const drawn = (x: LaneChat): LaneChat => {
+    if (x.state === "need") return x;
+    if (beating(x)) return x.state === "work" ? x : { ...x, state: "work" };
+    return x.state === "work" && canBeat(x) ? { ...x, state: "rest" } : x;
   };
+  return { ...feed, coordinators: feed.coordinators.map((c) => ({ ...c, chats: c.chats.map(drawn) })) };
 }
+/**
+ * Whose tools beat: a lane chat on this PC (a desktop session, `local_…`, or one being started, `pending:…`). Cloud
+ * chats never beat. A coordinator does, but its beat is named after its session, not its row, so it is left out.
+ */
+export const canBeat = (x: Pick<LaneChat, "id" | "kind">) => x.kind === "lane" && /^(local_|pending:)/.test(x.id);
 
 /**
  * A ring's colour: red if even one of its chats waits on J, green only when
@@ -457,7 +469,8 @@ export function withBeats(feed: LanesFeed, beats: LaneBeat[], now: number): Lane
 export function ringState(c: LaneCoordinator): ChatState {
   if (c.chats.some((x) => x.state === "need")) return "need";
   if (c.chats.length && c.chats.every((x) => x.state === "done")) return "done";
-  return c.chats.some((x) => x.state === "work") ? "work" : "park";
+  if (c.chats.some((x) => x.state === "work")) return "work";
+  return c.chats.some((x) => x.state === "rest") ? "rest" : "park";
 }
 /**
  * 🔎 AGENTCHECK (J, 22 Nov, by picture: "i should only see associated coordinator orbs when im on the specfic
@@ -487,9 +500,9 @@ export const markOf = (name: string) => {
 /* ------------------------------------------------------------ colour */
 
 export type Rgb = [number, number, number];
-export const STATE_RGB: Record<ChatState, Rgb> = { need: [255, 77, 77], work: [53, 200, 255], done: [61, 255, 174], park: [111, 127, 153] };
+export const STATE_RGB: Record<ChatState, Rgb> = { need: [255, 77, 77], work: [53, 200, 255], done: [61, 255, 174], park: [111, 127, 153], rest: [255, 181, 71] };
 /** What a ring breathes towards: a lighter shade of its own colour. */
-const BREATH_RGB: Record<ChatState, Rgb> = { need: [255, 140, 120], work: [150, 220, 255], done: [180, 255, 220], park: [150, 220, 255] };
+const BREATH_RGB: Record<ChatState, Rgb> = { need: [255, 140, 120], work: [150, 220, 255], done: [180, 255, 220], park: [150, 220, 255], rest: [255, 214, 150] };
 export const mixRgb = (a: Rgb, b: Rgb, u: number): Rgb => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u];
 export const rgbText = (c: Rgb) => `rgb(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])})`;
 /** Colours drift and never snap: 4% of the way every 25 ms, as the prototype's frames did, whatever the frame rate. */
@@ -656,7 +669,7 @@ export function archiveSlot(k: number, n: number, r = 118): Seen {
 /* ------------------------------------------------------------ order on a ring (piece D) */
 
 export type BoardOrder = "state" | "age" | "coordinator";
-const STATE_RANK: Record<ChatState, number> = { need: 0, work: 1, park: 2, done: 3 };
+const STATE_RANK: Record<ChatState, number> = { need: 0, work: 1, rest: 2, park: 3, done: 4 };
 /** The chats waiting at a ring's front, left to right: by state (red first), by age (oldest heard from first) or as the coordinator listed them. */
 export function orderChats(chats: LaneChat[], order: BoardOrder): LaneChat[] {
   const at = chats.map((x, i) => ({ x, i }));
@@ -802,7 +815,7 @@ export function leftovers(feed: LanesFeed | null): Set<string> {
 /**
  * Piece Q (J, 2026-11-10: "I answered the Blender question … the orb stayed red"): a chat is red because a
  * question waits on J. Once every question about it is answered it no longer waits on J, whatever the feed's
- * `state` still says until the coordinator's next turn: it is drawn working. A chat marked "need" with no question
+ * `state` still says until the coordinator's next turn: it is drawn working (blue only while it beats, `withBeats`; else it rests). A chat marked "need" with no question
  * about it at all keeps its red (the coordinator has another reason). The count already follows the answers.
  */
 export function settleAnswered(feed: LanesFeed): LanesFeed {

@@ -93,7 +93,7 @@ export function hexColours(hex: string): Colours | null {
 export const RING = { outer: 7, inner: 3, radius: 14, innerRadius: 7, pad: 6, pane: 2, paneRadius: 8, rim: 9 } as const;
 
 /** The design block a chat's pane wears, by its state: red needs you, blue working, green done; a parked one is cold (no block). */
-export const PANE_BLOCK: Record<ChatState, "ember" | "azure" | "verdant" | null> = { need: "ember", work: "azure", done: "verdant", park: null };
+export const PANE_BLOCK: Record<ChatState, "ember" | "azure" | "verdant" | null> = { need: "ember", work: "azure", done: "verdant", park: null, rest: null };
 
 /* ------------------------------------------------------------ the columns (rules §1, §3, §4, §6) */
 
@@ -133,7 +133,7 @@ export function numberOf(name: string): number | null {
 /** A coordinator's own chat: the feed says so (`kind`), or says nothing and its name does; always with a number. */
 export const isCoordinatorChat = (x: LaneChat) => (x.kind === "coordinator" || (!x.kind && /coordinator/i.test(x.realName ?? x.name))) && /coordinator/i.test(x.realName ?? x.name) && numberOf(x.realName ?? x.name) !== null;
 
-const STATE_RANK: Record<ChatState, number> = { need: 0, work: 1, done: 2, park: 3 };
+const STATE_RANK: Record<ChatState, number> = { need: 0, work: 1, rest: 2, done: 3, park: 4 };
 
 /**
  * The columns, the current coordinator first. Where the feed carries the
