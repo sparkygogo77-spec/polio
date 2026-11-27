@@ -444,6 +444,11 @@ export function DesktopCanvas() {
   const focusTop = focus && roomDown ? focusTopAt(focus.box, roomDown, zoom) : null;
   const above = focus && focusTop !== null ? Math.round(focusTop - focus.box.y * zoom) - TOP_GUTTER : Math.round(Math.max(frameTopReach({ shapes, spaces }), -siteTop) * zoom);
   const boardH = focus && roomDown ? roomDown : Math.round(pageH * zoom) + TOP_GUTTER + above;
+  /* 🎯 BOARDIN (J, 27 Nov: "the board is also limited to only being dragged side to side while it shouldnt be limited"): an Interface's board stands in a pane as tall as itself, so there was no scroll for the down half of a drag to go to. It moves down and up by the pan, as it already moved across; a site keeps the pane's own scroll. Focus places the piece itself. */
+  const lifts = iface && !focus;
+  const lift = lifts ? Math.round(pan.y) : 0;
+  const liftRef = React.useRef({ on: lifts, by: lift });
+  liftRef.current = { on: lifts, by: lift };
 
   /*
    * Growing the surface upward must not move what you are looking at.
@@ -548,9 +553,9 @@ export function DesktopCanvas() {
       if (!rect) return { x: 0, y: 0 };
       /* `rect` is the board's own box in the window, so the pane's scroll is
          already in it: there is nothing to add for how far down we are. */
-      return { x: (clientX - rect.left - pan.x) / zoom, y: (clientY - rect.top - TOP_GUTTER - above) / zoom };
+      return { x: (clientX - rect.left - pan.x) / zoom, y: (clientY - rect.top - TOP_GUTTER - above - lift) / zoom };
     },
-    [pan.x, zoom, above],
+    [pan.x, zoom, above, lift],
   );
 
   /* ------------------------------------------------ 🖐️ PAN: move the view
@@ -569,7 +574,7 @@ export function DesktopCanvas() {
     const st = useStudio.getState();
     const z = st.zoom * BASE_ZOOM;
     if (!rect) return { x: 0, y: 0 };
-    return { x: (x - rect.left - st.pan.x) / z, y: (y - rect.top - TOP_GUTTER - aboveRef.current) / z };
+    return { x: (x - rect.left - st.pan.x) / z, y: (y - rect.top - TOP_GUTTER - aboveRef.current - liftRef.current.by) / z };
   }, []);
   const placeAt = React.useCallback((a: { x: number; y: number; p: { x: number; y: number } }) => {
     const rect = ref.current?.getBoundingClientRect();
@@ -578,12 +583,14 @@ export function DesktopCanvas() {
     const st = useStudio.getState();
     const z = st.zoom * BASE_ZOOM;
     const offX = rect.left + st.pan.x + a.p.x * z - a.x;
-    const offY = rect.top + TOP_GUTTER + aboveRef.current + a.p.y * z - a.y;
+    const offY = rect.top + TOP_GUTTER + aboveRef.current + liftRef.current.by + a.p.y * z - a.y;
     if (offX) {
       if (interfaceOpen() && pane instanceof HTMLElement) pane.scrollLeft += offX;
       else st.setPan({ x: st.pan.x - offX, y: st.pan.y });
     }
-    if (offY && pane instanceof HTMLElement) pane.scrollTop += offY;
+    /* 🎯 BOARDIN: an Interface's board moves down by its pan (the pane has no scroll down there). */
+    if (offY && liftRef.current.on) { const y = useStudio.getState().pan.y - offY; liftRef.current = { on: true, by: Math.round(y) }; st.setPan({ x: useStudio.getState().pan.x, y }); }
+    else if (offY && pane instanceof HTMLElement) pane.scrollTop += offY;
   }, []);
   /**
    * Zoom by `factor`, keeping the board point that was under `from` under
@@ -899,7 +906,9 @@ export function DesktopCanvas() {
       }
       const pane = el.closest("[data-studio-pane]");
       const d = wheelPixels(e, pane instanceof HTMLElement ? pane.clientHeight : 800);
-      if (e.ctrlKey || e.metaKey) {
+      /* 🎯 BOARDIN (J, 27 Nov: "while working on a interface the scroll wheel shouldnt need ctrl pressed to do its work and i should be able to scroll from off the actual board"): on an Interface the plain wheel zooms as Ctrl+wheel does, anywhere over the board's ground. Shift keeps it sideways; a list or text box under the pointer that still scrolls keeps its wheel. */
+      const ifaceZoom = !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && interfaceOpen() && Math.abs(d.y) >= Math.abs(d.x) && !!d.y && !ownScroller(e.target, el, 0, d.y);
+      if (e.ctrlKey || e.metaKey || ifaceZoom) {
         /* 🖐️ PAN: a pinch (a trackpad sends it as ctrl+wheel) or ctrl+wheel zooms about the pointer, by as much as the fingers moved; a mouse notch is the 8% it was. */
         e.preventDefault();
         const at = { x: e.clientX, y: e.clientY };
@@ -1383,6 +1392,8 @@ export function DesktopCanvas() {
        * is where that scroller was when the hand went down, so a drag that
        * turns round returns to where it started rather than drifting.
        */
+      /* 🎯 BOARDIN: an Interface's board moves down and up with the hand too (by its pan, `lift`); a site's down is the pane's scroll. */
+      if (lifts) { store.setPan({ x: (drag.startPan?.x ?? 0) + (e.clientX - drag.startX), y: (drag.startPan?.y ?? 0) + (e.clientY - drag.startY) }); return; }
       store.setPan({ x: (drag.startPan?.x ?? 0) + (e.clientX - drag.startX), y: 0 });
       const pane = paneOf();
       if (pane) pane.scrollTop = (drag.startTop ?? 0) - (e.clientY - drag.startY);
@@ -2027,10 +2038,10 @@ export function DesktopCanvas() {
         corner windows (the companion preview's "Phone" window is z-20 beside the board, and the pan layer below is its
         own stacking context, so a model inside it could never rise over that window). Mark up (z 90) stays above.
       */}
-      <div data-float-layer="" className="pointer-events-none absolute left-0 top-0" style={{ transform: `translate(${pan.x}px, ${TOP_GUTTER + above}px)`, zIndex: 21 }}>
+      <div data-float-layer="" className="pointer-events-none absolute left-0 top-0" style={{ transform: `translate(${pan.x}px, ${TOP_GUTTER + above + lift}px)`, zIndex: 21 }}>
         <FloatModels zoom={zoom} page={{ x: 0, y: siteTop, w: frameWidth, h: frameH - siteTop }} />
       </div>
-      <div className="absolute left-0 top-0" style={{ transform: `translate(${pan.x}px, ${TOP_GUTTER + above}px)` }}>
+      <div className="absolute left-0 top-0" style={{ transform: `translate(${pan.x}px, ${TOP_GUTTER + above + lift}px)` }}>
       {/* `--chip-scale`: the 1/zoom a part's hover chips are drawn at (and `--point-z` the zoom a pointed part's glow is sized against, globals.css), set here once so a zoom does not redraw every part to tell it (`NodeView.tsx`). */}
       <div ref={zoomRef} data-board-zoom="" data-board-motion={motion} className="absolute left-0 top-0" style={{ zoom, "--chip-scale": Math.max(1, 1 / zoom), "--point-z": zoom } as React.CSSProperties}>
         {/*
