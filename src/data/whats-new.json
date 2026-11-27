@@ -1020,6 +1020,53 @@
       "removed": [
         { "words": "Let it go on a pick's card: the next click takes the pick's place", "where": "[data-clip-drop]", "near": "[data-clip-tick]", "side": "right", "w": 70, "h": 26 }
       ]
+    },
+    {
+      "merge": 185,
+      "commit": "lane",
+      "at": "2026-11-26T17:15:00-08:00",
+      "added": [
+        {
+          "words": "A picked piece's parts are the real thing: drag one and it really moves in the piece, and stays after a reload",
+          "where": "[data-dissect-press]",
+          "in": "an Interface board",
+          "explain": "Pick a part of the Builder onto a board, then drag any of its parts. The piece is drawn again with that part moved (and what is inside it), not a box sliding over a picture. Delete a part and it leaves the piece. It is saved with the board."
+        },
+        {
+          "words": "Double-click a part's words to change them in place; they show as edited until sent",
+          "where": "[data-part-words]",
+          "in": "an Interface board",
+          "explain": "Double-click a part that is words, type, press Enter. The piece shows your words with a yellow 'edited' mark, and your waiting lines say what the words were and are. Typing the old words again puts it back."
+        },
+        {
+          "words": "A part's own colours (the palette key on a picked part) now colour the real part",
+          "where": "[data-dissect-press]",
+          "in": "an Interface board",
+          "explain": "Give a picked part a background, text or accent colour with the same colour tool you use on a site. The real part in the piece takes it, and your waiting lines say which colours."
+        },
+        {
+          "words": "One press picks: a click on a part puts its picture in your message, with no card; press its chip to take it off",
+          "where": "[data-clip-pick]",
+          "in": "the coordinator's line",
+          "explain": "Every part you click is ticked into your next message at once. The small picture at the right of the coordinator's line is it; press that to take it off."
+        },
+        {
+          "words": "A picture added after typed words folds those words into a line of their own and starts a new line",
+          "where": "[data-park-line]",
+          "in": "the coordinator's message box",
+          "explain": "Type, then click a part: the words you typed fold away above the box with the pictures they had, and the new picture starts the next line. Click two parts before typing and both go on one line. Send takes the folded lines and the box as one message. Open a folded line to change its pictures."
+        }
+      ],
+      "removed": [
+        {
+          "words": "The card that asked 'Add to your next message' for a clicked part",
+          "where": "[data-clip-tick]",
+          "near": "[data-clip-pick]",
+          "side": "above",
+          "w": 300,
+          "h": 90
+        }
+      ]
     }
   ]
 }

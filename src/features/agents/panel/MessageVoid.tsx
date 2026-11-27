@@ -31,9 +31,9 @@ import { NotePrompt } from "@/features/markup/NotePrompt";
 import { OrbColumn, SizeReadLine } from "./orb/Orb";
 import { sizeRead, ventures } from "./orb/size";
 import { ParkTray } from "../park/ParkTray";
-import { loadPark, park, picSrc, pressFor, readPicture, unpark, type Parked } from "../park/park";
+import { loadPark, park, picSrc, pressFor, readPicture, unpark, usePark, type Parked } from "../park/park";
 import type { Pic } from "@/features/markup/kept";
-import { tickedOf, untickClip, useClip } from "../clip/clip";
+import { clearClip, keepOnlyClip, tickedOf, useClip } from "../clip/clip";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 const INK = "#f6f1ff", DIM = "#9aa6b8";
@@ -251,14 +251,41 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   const addPictures = async (files: Iterable<File>) => {
     const got: Pic[] = [];
     for (const f of files) if (f.type.startsWith("image/")) { const p = await readPicture(f); if (p) got.push(p); }
-    if (got.length) setDrop((d) => [...d, ...got]);
+    if (got.length) { foldLine(tickedOf(useClip.getState().picks), []); setDrop((d) => [...d, ...got]); }
     return got.length;
   };
   /* 📎 CLIP: the picks J ticked in the strip above the box ride with the message as pasted pictures do. */
   const clipPicks = useClip((s) => s.picks);
   const clipped = React.useMemo(() => tickedOf(clipPicks), [clipPicks]);
   const pictureCount = drop.length + clipped.length;
-  const clearPictures = () => { setDrop([]); untickClip(); };
+  /* 🖍️ PICKMARK 2: a pick is in the message from its click, so once sent or parked it has gone with it. */
+  const clearPictures = () => { setDrop([]); clearClip(); };
+  /**
+   * 🖍️ PICKMARK 2 (J, 26 Nov: "for every image i add to the prompts it should create a new line and send the previous
+   * typed one as another folded line … I should be able to add two images to one line though"): a picture added
+   * while words are typed folds those words, with the pictures they already had, into a line of their own (a parked
+   * prompt marked `line`, shown folded above the box; its key opens it again to change which pictures it has). The
+   * new picture starts the next line. With nothing typed yet the picture joins the line being made, so one line
+   * can hold two. Send takes the folded lines and the box as one message, in order.
+   */
+  const textRef = React.useRef(text); textRef.current = text;
+  const dropRef = React.useRef(drop); dropRef.current = drop;
+  const foldLine = (had: Pic[], keepIds: readonly string[]): boolean => {
+    const words = textRef.current.trim();
+    if (!coord || !words) return false;
+    if (!park({ text: words, target: coord.id, targetName: name || coord.code || coord.name || "", edits: [], pics: {}, pictures: [...dropRef.current, ...had], line: true })) return false;
+    setText(""); setDrop([]); keepOnlyClip(keepIds);
+    setSays("Saved: that line is folded above with its pictures. This picture starts the next line.");
+    return true;
+  };
+  const pickIds = React.useRef<string[]>([]);
+  React.useEffect(() => {
+    const ids = clipPicks.filter((p) => p.ticked).map((p) => p.id);
+    const fresh = ids.filter((id) => !pickIds.current.includes(id));
+    if (fresh.length && textRef.current.trim()) foldLine(tickedOf(clipPicks.filter((p) => !fresh.includes(p.id))), fresh);
+    pickIds.current = ids;
+  }, [clipPicks]); // eslint-disable-line react-hooks/exhaustive-deps
+  const foldedLines = usePark((s) => s.items).filter((p) => p.line && p.target === coord?.id);
   const chatOf = React.useCallback((id: string) => (coord && id === coord.id ? coord : feed?.coordinators.flatMap((c) => c.chats).find((x) => x.id === id) ?? null), [coord, feed]);
   const draftOf = (): Omit<Parked, "id" | "at"> | null => (coord && (text.trim() || kept.length || pictureCount) ? { text: text.trim(), target: coord.id, targetName: name || coord.code || coord.name || "", edits: kept, pics: keptPics, pictures: [...drop, ...clipped] } : null);
   const parkNow = (): boolean => {
@@ -295,6 +322,12 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   const send = async (kind: "say" | "note" | "new-chat" | "answer") => {
     const typed = text.trim();
     const words = withIterations(typed, iter);
+    /* 🖍️ PICKMARK 2: the folded lines go first, each with its own pictures, then what is in the box: one message. */
+    if (kind === "say" && foldedLines.length && coord && !busy && !toNew) {
+      const d = draftOf();
+      if (await sendParked([...foldedLines, ...(d ? [{ id: "draft", at: "", ...d, text: words }] : [])])) { unpark(foldedLines.map((p) => p.id)); setText(""); clearKept(); clearPictures(); }
+      return;
+    }
     /* 🅿️ PARK: pictures pasted on the box go with the words (and any kept edits) as one message. */
     if (kind === "say" && pictureCount && coord && !busy) {
       if (toNew) { setSays("Pictures pasted here can't start a new coordinator yet: untick the box, or remove them."); return; }
