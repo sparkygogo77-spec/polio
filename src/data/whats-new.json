@@ -1223,6 +1223,20 @@
         { "words": "Focus's card in the top bar", "near": "[data-studio-bar]", "side": "below", "w": 148, "h": 21 },
         { "words": "The whole-screen manager page: what opened it opens the C-Panel" }
       ]
+    },
+    {
+      "commit": "lane",
+      "at": "2026-11-27T23:22:23Z",
+      "added": [
+        { "words": "A chat’s end-of-turn question shows in the coordinator terminal, every answer a button", "where": "[data-turn-ask]", "in": "Builder, the coordinator box", "explain": "When the coordinator or one of its chats ends its turn asking you something, the question and its answers show above the box you type in. A press sends that answer to that chat; or type your own." },
+        { "words": "Enter sends · Shift+Enter: a new line · Ctrl+Enter sends the lines as notes", "where": "[data-void-says]", "in": "Builder, the coordinator box" },
+        { "words": "Each line you type has its own colour, and keeps it once sent", "where": "[data-void-type-box]", "in": "Builder, the coordinator box" },
+        { "words": "Pictures and rounds: a tab at the top of the black box that drops open over the messages", "where": "[data-strip-toggle]", "in": "Builder, the coordinator box", "explain": "Shut, it takes no room; open, the strip floats over the top of the messages. It stays as you left it." }
+      ],
+      "removed": [
+        { "words": "The strip of pictures and rounds above the box you type in" },
+        { "words": "Enter starting a new chat for each line" }
+      ]
     }
   ]
 }
