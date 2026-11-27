@@ -1024,6 +1024,19 @@
     {
       "merge": 185,
       "commit": "lane",
+      "at": "2026-11-26T17:30:00-08:00",
+      "added": [
+        { "words": "Every chat card shows the same parts, with one thick tracker line", "where": "[data-feed-line]", "in": "Agents → chat cards", "path": ["[data-agents-key]"], "explain": "Running or waiting, every card has the same parts. The tracker is one thick line with the chat's state as an icon; it always shows, and when the chat has written nothing yet it says how it stands and when it last moved." },
+        { "words": "A check's picture shows in Screens", "where": "[data-manager-check-picture]", "in": "Agents → cube → Screens", "explain": "Pictures that came up as \"Picture not found\" now open, because the Builder asks for them where the Helper keeps them." }
+      ],
+      "removed": [
+        { "words": "Context on the card's watch line (it is still in the steps row)", "where": "[data-watch-context]", "near": "[data-manager-steps]", "side": "above" },
+        { "words": "The \"needs you · 2 to look at\" line on waiting cards only", "where": "[data-manager-needs]", "near": "[data-feed-line]", "side": "below" }
+      ]
+    },
+    {
+      "merge": 186,
+      "commit": "lane",
       "at": "2026-11-26T17:15:00-08:00",
       "added": [
         { "words": "A picked piece's parts are the real thing: drag one and it really moves in the piece, and stays after a reload", "where": "[data-dissect-press]", "in": "an Interface board", "explain": "Pick a part of the Builder onto a board, then drag any of its parts. The piece is drawn again with that part moved (and what is inside it), not a box sliding over a picture. Delete a part and it leaves the piece. It is saved with the board." },

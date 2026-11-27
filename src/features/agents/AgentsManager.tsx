@@ -410,11 +410,12 @@ function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pi
   const block = PANE_BLOCK[chat.state];
   const colour = STATE_COLOUR[chat.state];
   const age = ageOf(chat.lastSeen || chat.sentAt, now), steps = stepsOf(chat);
-  const full = open || shown;
-  const flipHere = () => {
-    if (!open) setPast(true);
-    onFlip();
-  };
+  /* 📡 FEEDLINE 2 (J, 26 Nov, AGENTS mark 1: "clicking on the box it becomes way too large for nothing in it"): the
+     pointer over a card, or a press on it, no longer swells it with its whole words and timeline; "▸ more" does. */
+  const full = open || pinned;
+  /* 📡 FEEDLINE 2 (J, 26 Nov, AGENTS mark 1: "clicking on the box it becomes way too large for nothing in it"): a press
+     on the head only folds or opens the card; the terminal box opens from the terminal line alone. */
+  const flipHere = () => onFlip();
   const peekAt = (on: boolean) => {
     if (!onPeek) return;
     const el = me.current, col = el?.closest("[data-manager-column]");
@@ -424,13 +425,14 @@ function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pi
   const use = usageOf(chat);
   /* 📡 FEEDLINE: J's checklist of what every chat card shows. */
   const feeds = useFeedPicks();
-  const hide = { model: !feeds.model, context: !feeds.context, compacted: !feeds.compacted, spent: !feeds.spent };
+  /* 📡 FEEDLINE 2 (J, 26 Nov: "The context is redundant info we have it at the bottom"): context is never on the watch line. */
+  const hide = { model: !feeds.model, context: true, compacted: !feeds.compacted, spent: !feeds.spent };
   /* 🪪 CARD mark 9 ("delete the start date line"): a note that only says who started it and when is not shown. */
   const note = isStartLine(chat.note) ? "" : scrub(priv, chat.note ?? ""), last = scrub(priv, chat.report || chat.last || "");
   /* Mark 20: a pane opens at its full size, its words whole up to a long paragraph. */
   /* 📡 FEEDLINE: the running line already ends on the row's last words: they are not said twice. */
-  const onLine = feeds.line && !!last && !last.includes("\n") && runningLine(chat).endsWith(plainWords(last));
-  const one = cutAt(note, shown || more ? 4000 : 420), two = cutAt(last && last !== note && !onLine ? last : "", shown || more ? 4000 : 420);
+  const onLine = !!last && !last.includes("\n") && runningLine(chat).endsWith(plainWords(last));
+  const one = cutAt(note, more ? 4000 : 420), two = cutAt(last && last !== note && !onLine ? last : "", more ? 4000 : 420);
   const list = newestFirst(asks);
   const newest = list[0];
   const q = qOpen ? list.find((d) => d.id === qOpen) ?? null : null;
@@ -439,7 +441,6 @@ function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pi
   const earlier = React.useMemo(() => terminalOf(chat), [chat]);
   React.useEffect(() => { const el = termRef.current; if (el) el.scrollTop = el.scrollHeight; }, [past, earlier.length]);
   const rounds = cube;
-  const needs = [asks.length ? `${asks.length} ${asks.length === 1 ? "question" : "questions"}` : "", rounds ? `${rounds} to look at` : ""].filter(Boolean).join(" · ");
   const link = chatLink(chat.id);
   /* The words go to the chat as a press through the Helper, read on its next turn (the same as the coordinator's terminal). */
   const say = async () => {
@@ -492,25 +493,28 @@ function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pi
       </div>
       {/* 📡 FEEDLINE (J, 26 Nov: "collapsed or not i should always see a line from the terminal describing its work"): one
           running line, newest words at the right; then any extra feeds J ticked on. */}
-      <FeedLine chat={chat} priv={priv} />
+      {/* 📡 FEEDLINE 2 (J's moves, CTX marks 1 and 2: "Show its newest steps" and the watch line up about 21 px): open,
+          the watch line sits right under the head, above the tracker. */}
+      {full ? <WatchLine chat={chat} now={now} priv={priv} open hide={hide} /> : null}
+      <FeedLine chat={chat} priv={priv} age={age} />
       <FeedExtras chat={chat} />
       {card ? (() => {
         const sm = summaryOf(chat);
         return (
-          <div data-card-hover={chat.id} role="tooltip" className="pointer-events-none fixed z-[80]" style={{ left: card.x, top: card.y, maxWidth: 240, background: "rgba(8,10,18,.96)", border: "1px solid rgba(255,255,255,.28)", borderRadius: 6, padding: "4px 8px", fontSize: 11, lineHeight: 1.35, color: INK, textShadow: "none", boxShadow: "0 4px 14px rgba(0,0,0,.6)" }}>
+          <div data-card-hover={chat.id} role="tooltip" className="pointer-events-none fixed z-[80]" style={{ position: "fixed", left: card.x, top: card.y, maxWidth: 240, background: "rgba(8,10,18,.96)", border: "1px solid rgba(255,255,255,.28)", borderRadius: 6, padding: "4px 8px", fontSize: 11, lineHeight: 1.35, color: INK, textShadow: "none", boxShadow: "0 4px 14px rgba(0,0,0,.6)" }}>
             {sm.job ? <div data-card-hover-job="" style={{ color: "#fff" }}>{scrub(priv, sm.job)}</div> : null}
             {sm.stand ? <div data-card-hover-stand="" style={{ color: DIM, fontSize: 10.5 }}>{sm.stand}</div> : null}
           </div>
         );
       })() : null}
-      {full ? <WatchLine chat={chat} now={now} priv={priv} open hide={hide} /> : null}
       {/* 🪪 CARD mark 7 ("put messages like this in respective chat terminals"): the newest step line (PANEL3) is no longer
           on the card; it is in the chat's own terminal below, with the rest of its steps. */}
       {shares === "all" ? <p data-manager-usage-words={use.on ? "on" : "off"} className="m-0" style={{ fontSize: 10.5, lineHeight: 1.35, color: use.on ? "#b9ffe2" : SOFT, background: "rgba(0,0,0,.45)", borderRadius: 6, padding: "3px 8px" }}>{use.words}{cost && upWords(cost.startedAt, now) ? ` · on your PC: ${upWords(cost.startedAt, now)}` : ""}</p> : null}
       {shares && cost ? <Shares cost={cost} show={shares} of="this chat" priv={priv} /> : null}
       {full ? (
         <>
-          {needs ? <p data-manager-needs="" className="m-0 font-bold" style={{ fontSize: 11.5, color: "#ffd0d0" }}>{STATE_WORD[chat.state]} · {needs}</p> : null}
+          {/* 📡 FEEDLINE 2 (J, 26 Nov: "they should all display the same things"): no "needs you · 2 to look at" line on
+              some cards only; the tracker's state icon, the head's question and cube counts say it on every card. */}
           {/* Mark 27: the open question first, opened in place: the pane stretches down in its column. */}
           {q ? (
             <div data-manager-pane-question={q.id} data-in-place="1" onClick={(e) => e.stopPropagation()} style={{ background: "rgba(0,0,0,.34)", borderRadius: 8, padding: "8px 9px", borderLeft: `3px solid ${RED}` }}>
@@ -527,8 +531,8 @@ function Pane({ chat, asks, cube, cost, heaviest, now, priv, at, open, shown, pi
           {words && two.words ? <p data-manager-line="2" className="m-0" style={{ fontSize: 11.5, lineHeight: 1.3, color: SOFT }}>{two.words}{two.more ? <button type="button" className="ml-1 font-bold" style={{ color: "#9fe3ff" }} onClick={() => setMore(true)}>▸ more</button> : null}</p> : null}
           {/* 📥 DOWNLOAD: the files this chat finished, one card each; it asks before saving. */}
           {chat.files?.length ? <DownloadCard files={chat.files} from={labelOf(chat)} /> : null}
-          <div className="flex flex-wrap items-start gap-x-2 gap-y-1" style={{ display: chat.history.length && (shown || more) ? undefined : "none" }}>
-            {chat.history.length && (shown || more) ? (
+          <div className="flex flex-wrap items-start gap-x-2 gap-y-1" style={{ display: chat.history.length && more ? undefined : "none" }}>
+            {chat.history.length && more ? (
               <details data-manager-history="" style={{ fontSize: 11, color: SOFT }} onClick={(e) => e.stopPropagation()}>
                 <summary className="cursor-pointer" style={{ color: "#9fe3ff" }}>Timeline · {chat.history.length}</summary>
                 <ol className="m-0 mt-1 flex list-none flex-col gap-0.5 p-0">{[...chat.history].reverse().slice(0, 12).map((h, i) => <li key={i}><span style={{ color: DIM }}>{whenOf(h.at)}</span> {scrub(priv, h.text)}</li>)}</ol>

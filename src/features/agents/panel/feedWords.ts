@@ -57,9 +57,12 @@ export function runningLine(chat: Pick<LaneChat, "messages" | "history" | "whole
 export interface Feed { key: FeedKey; words: string; shown: boolean }
 export type FeedKey = "line" | "context" | "steps" | "model" | "questions" | "pictures" | "age" | "spent" | "compacted" | "turns" | "coordinator" | "files" | "made" | "merge" | "state";
 
+/**
+ * 📡 FEEDLINE 2 (J, 26 Nov): the running line is always on ("One good line at all times is always a must"), and
+ * context left the card ("The context is redundant info we have it at the bottom": the steps row still shows it), so
+ * neither is on the list any more. Their keys stay so an old saved pick still reads.
+ */
 export const FEEDS: readonly Feed[] = [
-  { key: "line", words: "What it is doing now, from its terminal", shown: true },
-  { key: "context", words: "Context it holds now", shown: true },
   { key: "steps", words: "Steps taken of its budget", shown: true },
   { key: "model", words: "Model and effort", shown: true },
   { key: "questions", words: "Questions waiting for you", shown: true },
@@ -84,7 +87,7 @@ export const LEFT_OUT: readonly { words: string; why: string }[] = [
 ];
 
 export type FeedPicks = Record<FeedKey, boolean>;
-export const DEFAULT_PICKS: FeedPicks = Object.fromEntries(FEEDS.map((f) => [f.key, f.shown])) as FeedPicks;
+export const DEFAULT_PICKS: FeedPicks = { line: true, context: false, ...Object.fromEntries(FEEDS.map((f) => [f.key, f.shown])) } as FeedPicks;
 
 /** A saved pick laid over the defaults: unknown keys go, missing keys take their default. */
 export function readPicks(raw: unknown): FeedPicks {
