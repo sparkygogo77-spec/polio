@@ -16,7 +16,8 @@
  */
 import * as React from "react";
 import { ANSWER_URL, ASK_URL } from "../Decisions";
-import { STATE_COLOUR, ageOf, carriedWords, whenOf, type Decision } from "../lanes";
+import { STATE_COLOUR, ageOf, carriedWords, isMultiSet, pictureKind, pictureUrl, whenOf, type Decision, type PictureRound } from "../lanes";
+import { SafePicture } from "../RoundSwap";
 import { partsOf, useCardDesign, type CardPart } from "./design";
 import { sinceParts, type SinceLine } from "./inbox";
 
@@ -89,6 +90,32 @@ export function SinceCard({ untold, told, folded = false }: { untold: SinceLine[
         </div>
       ) : null}
     </section>
+  );
+}
+
+/**
+ * 🧩 SETPICK 2 (J, 26 Nov: picture rounds in Questions & guides): one open picture round as a card of the same make:
+ * the chat it belongs to in its colour, the round's question, a small strip of its option pictures, and Open, which
+ * shows it in the round view (its sets and all). Choosing there takes it off this list.
+ */
+export function RoundCard({ r, who, colour, base, now, onOpen }: { r: PictureRound; who: string; colour: string; base: string; now: number; onOpen: () => void }) {
+  const pics = r.options.filter((o) => pictureKind(o.picture) === "image");
+  const done = r.sets.filter((x) => x.chosen).length;
+  return (
+    <article data-inbox-card="round" data-inbox-round={r.id} aria-label={`Picture round: ${r.title}`} style={{ ...card, borderColor: colour }}>
+      <header data-inbox-part="from" data-label="Who asks" className="flex flex-wrap items-baseline gap-x-2" style={{ fontSize: 11 }}>
+        <b data-inbox-round-who="" style={{ color: colour }}>{who || r.lane || "a chat"}</b>
+        <span style={{ color: DIM }}>asks · picture round · {r.options.length} pictures{r.at ? ` · ${whenOf(r.at)} (${ageOf(r.at, now)} ago)` : ""}</span>
+      </header>
+      <h3 data-inbox-part="question" data-label="Question" className="m-0 font-bold" style={{ fontSize: 15, lineHeight: 1.25, color: "#fff", overflowWrap: "anywhere" }}>{r.title}</h3>
+      {isMultiSet(r) ? <p data-inbox-round-sets="" className="m-0" style={{ fontSize: 11.5, color: SOFT }}><b style={{ color: "#fff" }}>{done} of {r.sets.length} chosen</b> · one choice in each set</p> : null}
+      {pics.length ? (
+        <button type="button" data-inbox-round-strip={pics.length} aria-label={`Open the round: ${r.title}`} title="Open the round" onClick={onOpen} className="flex gap-1 overflow-x-auto p-0 text-left" style={{ background: "none", border: 0, scrollbarWidth: "none", cursor: "pointer" }}>
+          {pics.map((o) => <SafePicture key={o.key} src={pictureUrl(base, o.picture)} alt={o.label} style={{ display: "block", flex: "0 0 auto", width: 96, height: 64, objectFit: "cover", borderRadius: 6, background: "#000", border: `1px solid ${r.pick === o.key ? STATE_COLOUR.done : "rgba(255,255,255,.2)"}` }} />)}
+        </button>
+      ) : null}
+      <button type="button" data-inbox-round-open={r.id} onClick={onOpen} className="self-start rounded-md font-black" style={{ padding: "4px 12px", fontSize: 12, color: "#04121c", background: "#fff" }}>Open ▸</button>
+    </article>
   );
 }
 

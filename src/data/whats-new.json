@@ -1050,13 +1050,66 @@
       ]
     },
     {
-      "merge": "lane",
+      "merge": 187,
       "commit": "lane",
-      "at": "2026-11-27T01:56:07.776Z",
+      "at": "2026-11-26T18:30:00-08:00",
       "added": [
-        { "words": "Fifteen more things a chat card can show, all off until you tick them", "where": "[data-feed-key]", "in": "Agents → coordinator head", "path": ["[data-agents-key]"], "explain": "Press the tick-list key. New rows: how long it has run, steps left, how long its oldest question has waited, tokens it wrote, requests, helpers, jobs left running, files written, messages, a mark when it goes quiet, its job, what it works on, its kind, its folder, and the PC bar. Your seven stay ticked." }
+        { "words": "Settings: the side panel is now a page in the coordinator column's frame, with Parts, Look, Motion, Pages, Site and Draw as keys in its head", "where": "[data-settings-page]", "in": "the Builder, left of the board", "explain": "Everything the side panel held is here, in the same six groups. Press a key in the head to change group. It is not a coordinator: no chats and no line to type on. The side-panel key in the top bar (or the letter l) puts it away and brings it back, and its right edge still drags." },
+        { "words": "Every group of settings is a glowing box", "where": "[data-settings-body] [data-themed-box]", "in": "Settings", "explain": "Pick a part and its sections (Content, Position and size, Look, Motion, Hover, More) are boxes in the page's colour; an open box glows, and one press on its head folds it. Colours, Moving parts, the site card, Whole-site features and the Draw form are boxes too." }
+      ],
+      "removed": [
+        { "words": "The old side panel: the strip of six blue pieces and its own dark column", "where": "[data-settings-keys]", "near": "[data-settings-keys]", "side": "bottom", "w": 240, "h": 40 }
+      ]
+    },
+    {
+      "merge": 188,
+      "commit": "lane",
+      "at": "2026-11-26T18:00:00-08:00",
+      "added": [
+        { "words": "A move's chip is your pick, blue 2: the moved part in a thin blue ring with four small arrowheads round it", "where": "[data-move-chip]", "in": "the coordinator's line, your waiting edits", "path": ["[data-line-edits]"], "explain": "Each waiting move or swap now wears this chip beside its number, so you can tell moves from the rest at a glance. Remove and change chips are as they were until you pick theirs." }
       ],
       "removed": []
+    },
+    {
+      "merge": 189,
+      "commit": "lane",
+      "at": "2026-11-26T18:40:00-08:00",
+      "added": [
+        { "words": "A picture round with several sets (blue, red, green) takes one choice per set and stays open until each has one", "where": "[data-round-set]", "in": "Agents, a picture round", "explain": "Each row is its own choice. Press Choose in a row and only that row is answered; its button turns green and the line above says how many are left. The round closes when every row has one." },
+        { "words": "Above a round's or a picture question's options: the chat it belongs to, as its own pane (icon, code word, colour), holding the question whole", "where": "[data-manager-owner]", "in": "Agents, a picture round", "explain": "The coloured pane over the pictures is the chat that asked: its icon, its code word and its state colour, then the question in full." },
+        { "words": "The chat's icon on every question in All questions and on each round under To look at", "where": "[data-manager-all-owner]", "in": "Agents, All questions" },
+        { "words": "A plain white Open button on each round under To look at", "where": "[data-manager-round-open]", "in": "Agents, a chat's cube", "explain": "Press Open on a round's row to see its pictures in place of the board. The title still opens it too." }
+      ],
+      "removed": [
+        { "words": "One Choose closing every set of a round at once" }
+      ]
+    },
+    {
+      "merge": 190,
+      "commit": "lane",
+      "at": "2026-11-26T20:30:00-08:00",
+      "added": [
+        { "words": "Open picture rounds now count in Questions & guides and stand in the list as cards, under their chat", "where": "[data-inbox-card='round']", "in": "Agents → Questions & guides → Questions", "path": ["[data-agents-key]","[data-head-open='questions']","[data-inbox-tab='questions']"], "explain": "The Questions number is now the written questions plus every picture round still waiting for your choice. Each round is a card with its chat, its question and a strip of its pictures." },
+        { "words": "Open on a round's card shows it in the round view; choosing there takes it off the list", "where": "[data-inbox-round-open]", "in": "Agents → Questions & guides → Questions", "path": ["[data-agents-key]","[data-head-open='questions']","[data-inbox-tab='questions']"], "explain": "Press Open (or the pictures) to see the round's options big, with its sets if it has any. Once you choose, the card leaves the list and the count drops." },
+        { "words": "Sort by Type puts rounds under 'Picture round'; Chat and Date cover them too", "where": "[data-inbox-sort]", "in": "Agents → Questions & guides → Questions", "path": ["[data-agents-key]","[data-head-open='questions']","[data-inbox-tab='questions']"] },
+        { "words": "A plain picture round you chose in leaves To look at and Rounds at once, without waiting for the coordinator", "where": "[data-manager-slide-choose]", "in": "Agents, a picture round" }
+      ],
+      "removed": []
+    },
+    {
+      "merge": "lane",
+      "commit": "lane",
+      "at": "2026-11-27T03:03:54.779Z",
+      "added": [
+        { "words": "One info line on every chat card: everything you ticked, always in view", "where": "[data-info-line]", "in": "Agents → chat cards", "path": ["[data-agents-key]"],"explain": "Under each chat's name: its questions and pictures, steps of its budget, turns, tokens spent, times compacted and the time since its last step, each a small icon and a short code. Hover one for what it is. Nothing is behind a hover." },
+        { "words": "Fifteen more things a chat card can show, all off until you tick them", "where": "[data-feed-key]", "in": "Agents → coordinator head", "path": ["[data-agents-key]"],"explain": "Press the tick-list key. New rows: how long it has run, steps left, how long its oldest question has waited, tokens it wrote, requests, helpers, jobs left running, files written, messages, a mark when it goes quiet, its job, what it works on, its kind, its folder, and the PC bar. Your seven stay ticked." },
+        { "words": "The model as a small mark: hover for its effort, press to step the effort up", "where": "[data-model-mark]", "in": "Agents → chat cards, with Model and effort ticked", "path": ["[data-agents-key]"],"explain": "Tick Model and effort and each card shows its model as one small neon mark. Hover it for the model and effort; each press asks for the next effort (low, medium, high, xhigh, max, then low again)." },
+        { "words": "The long PC bar you picked: memory, the context ring, then the chat's last step", "where": "[data-manager-pcbar-last]", "in": "Agents → chat cards", "path": ["[data-agents-key]"] }
+      ],
+      "removed": [
+        { "words": "Card lines about pushing, merging, tests and handovers (the tracker says real steps, or your question)", "where": "[data-feed-line]", "near": "[data-info-line]", "side": "below" },
+        { "words": "The steps ring and the loose words row at the card's foot (they are on the info line now)", "where": "[data-manager-steps]", "near": "[data-manager-meta]", "side": "right", "w":150,"h":18 }
+      ]
     }
   ]
 }

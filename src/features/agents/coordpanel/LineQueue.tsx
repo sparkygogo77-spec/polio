@@ -23,7 +23,7 @@ import * as React from "react";
 import { create } from "zustand";
 import { Move, Pencil, X } from "lucide-react";
 import { pressKeyProps, turnHue } from "../panel/PanePolish";
-import { CHIP } from "@/features/markup/Chip";
+import { CHIP, chipKind, MoveChip } from "@/features/markup/Chip";
 import { rowWords, type Edit } from "@/features/markup/edits";
 import { loadKept, removeKept, shownN, useKept, type Pic } from "@/features/markup/kept";
 import { dropClip, tickClip, titleOf, useClip, watchClip, type ClipPick } from "../clip/clip";
@@ -123,7 +123,7 @@ export function LineQueue({ tone, priv = false, lineTone = tone, shapeTone = tur
   React.useEffect(() => watchClip(), []);
   /* 🖍️ PICKMARK: what J changes on the board itself is a line here too, one per part. */
   React.useEffect(() => watchBoardEdits(), []);
-  const { edits, picks, items: every } = useItems();
+  const { edits, pics, picks, items: every } = useItems();
   /* 🪟 BEZEL part 3: docked, the edits are the line's one +N key (markup/NotePrompt); only the board picks stay here. */
   const items = withEdits ? every : every.filter((x) => x.kind === "pick");
   const open = useLine((s) => s.open);
@@ -137,9 +137,12 @@ export function LineQueue({ tone, priv = false, lineTone = tone, shapeTone = tur
   const ticked = picks.filter((p) => p.ticked).length;
   /* 🪟 BEZEL (J, 23 Nov: "make the pencil buttons colored properly"): the drawn-line pencil in the ring's own colour,
      the shape pencil in its sibling (the hue turned), each filled, edged and lit in it; a move keeps its blue. */
+  const isMove = (x: Item) => !!x.edit && chipKind(x.edit) === "move";
   const pencilOf = (x: Item) => (x.kind !== "pencil" ? undefined : x.edit?.kind === "area" ? "shape" : "line");
   const inkOf = (x: Item): React.CSSProperties => {
     const ink = x.kind === "move" ? CHIP.blue : x.kind === "pick" ? INK : pencilOf(x) === "shape" ? shapeTone : lineTone;
+    /* 🖍️ PICKMARK 3: a move's chip is its ring and arrows alone, on no square. */
+    if (isMove(x)) return { color: ink, background: "transparent", border: 0, borderRadius: "50%", overflow: "visible" };
     return x.kind === "pick" ? {} : { color: ink, background: `${ink}2e`, borderColor: `${ink}aa`, boxShadow: `0 1px 0 ${ink}44, inset 0 1px 0 rgba(255,255,255,.14)` };
   };
   const chip: React.CSSProperties = { display: "inline-flex", alignItems: "center", justifyContent: "center", width: 22, height: 22, borderRadius: 6, padding: 0, overflow: "hidden", background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.3)", color: INK };
@@ -155,13 +158,13 @@ export function LineQueue({ tone, priv = false, lineTone = tone, shapeTone = tur
               aria-expanded={x.pick ? undefined : on} aria-pressed={x.pick ? true : undefined} title={x.pick ? `${words}: goes with your next message. Press to take it off.` : words} aria-label={x.pick ? `${words}: goes with your next message. Press to take it off.` : words}
               /* 🖍️ PICKMARK 2: a pick is in the message from the click that made it; a press here takes it off. No card, no menu. */
               onClick={() => (x.pick ? dropClip(x.pick.id) : setOpen(on ? null : x.key))} data-press-key="" data-pencil={pencilOf(x)} {...pressKeyProps<HTMLButtonElement>()}
-              style={{ ...chip, ...inkOf(x), ...(on ? { borderColor: tone, boxShadow: `0 0 0 1px ${tone}` } : x.pick?.ticked ? { borderColor: TICK, boxShadow: `0 0 6px ${TICK}aa` } : {}) }}>
+              style={{ ...chip, ...inkOf(x), ...(on && isMove(x) ? { boxShadow: `0 0 0 1px ${tone}` } : on ? { borderColor: tone, boxShadow: `0 0 0 1px ${tone}` } : x.pick?.ticked ? { borderColor: TICK, boxShadow: `0 0 6px ${TICK}aa` } : {}) }}>
               {x.kind === "pick" ? (
                 x.pick!.pic
                   /* eslint-disable-next-line @next/next/no-img-element */
                   ? <img src={picSrc(x.pick!.pic)} alt="" draggable={false} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                   : <span aria-hidden style={{ fontSize: 9, color: DIM }}>…</span>
-              ) : x.kind === "move" ? <Move data-move-icon="" style={{ width: 13, height: 13 }} /> : <Pencil style={{ width: 12, height: 12 }} />}
+              ) : isMove(x) ? <MoveChip src={pics[x.edit!.id]?.chip ?? null} /> : x.kind === "move" ? <Move data-move-icon="" style={{ width: 13, height: 13 }} /> : <Pencil style={{ width: 12, height: 12 }} />}
             </button>
           );
         })}
