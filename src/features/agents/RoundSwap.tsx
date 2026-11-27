@@ -29,6 +29,7 @@ import { HELPER_ORIGIN } from "./context";
 import { ASK_URL } from "./Decisions";
 import { STATE_COLOUR, chosenKeys, isMultiSet, pictureKind, pictureUrl, setOf, type Crop, type RoundSet } from "./lanes";
 import type { Slide } from "./manager";
+import { LiveBoundary, livePart } from "./live";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 const INK = "#f6f1ff", SOFT = "#d9d0ee";
@@ -40,14 +41,14 @@ const PAGE_ASPECT = 1523 / 1167;
 const WHOLE: Crop = { x: 0, y: 0, w: 1, h: 1 };
 
 /** 🧩 SETPICK: `set` is the option's set in a several-set round ("" otherwise); `chosen`: J chose it for that set. */
-type Option = { key: string; label: string; picture: string; crop: Crop; pick: boolean; desc: string; set: string; chosen: boolean };
+type Option = { key: string; label: string; picture: string; crop: Crop; pick: boolean; desc: string; set: string; chosen: boolean; /** 🧩 SETPICK 4 item 8: its look of the round's live part. */ variant?: string };
 /** The sets of a slide that need a choice each: a several-set round's; none for a question or a plain round. */
 export const setsOf = (s: Slide): RoundSet[] => (s.kind === "round" && isMultiSet(s.r) ? s.r.sets : []);
 export const optionsOf = (s: Slide): Option[] => s.kind === "question"
   ? s.d.options.map((o) => ({ key: o.key, label: o.label, picture: o.picture ?? "", crop: WHOLE, pick: o.pick, desc: o.desc, set: "", chosen: false }))
   : s.r.options.map((o) => {
     const set = isMultiSet(s.r) ? setOf(s.r, o.key) : undefined;
-    return { key: o.key, label: o.label, picture: o.picture ?? "", crop: o.crop ?? s.r.crop ?? WHOLE, pick: set ? set.pick === o.key : s.r.pick === o.key, desc: "", set: set?.key ?? "", chosen: !!set && chosenKeys(set).includes(o.key) };
+    return { key: o.key, label: o.label, picture: o.picture ?? "", crop: o.crop ?? s.r.crop ?? WHOLE, pick: set ? set.pick === o.key : s.r.pick === o.key, desc: "", set: set?.key ?? "", chosen: !!set && chosenKeys(set).includes(o.key), ...(o.variant ? { variant: o.variant } : {}) };
   });
 
 /** Item 8: the one picture a round is shown by (the big boxes' thumbnail): Claude's pick, else the first with a picture. */
@@ -179,6 +180,22 @@ function Pic({ src, kind, crop, w, h, title, attrs, style }: { src: string; kind
 }
 
 /**
+ * 🧩 SETPICK 4 Part D item 8 (J, 26 Nov: live Builder copies instead of pictures): an option of a live round, drawn as
+ * the real Builder part in its variant, in the same w×h box a picture would take; the picture (`fallback`) when this
+ * Builder has no such part registered, the option names no variant, or the part throws.
+ */
+export function LiveOption({ part, variant, w, h, attrs, style, fallback }: { part?: string; variant?: string; w: number; h: number; attrs?: Record<string, string>; style?: React.CSSProperties; fallback: React.ReactNode }) {
+  const Part = variant ? livePart(part) : null;
+  if (!Part) return <>{fallback}</>;
+  return (
+    <div {...attrs} data-live-option={variant} data-live-part={part} style={{ position: "relative", width: w, height: h, overflow: "hidden", ...style }}>
+      <LiveBoundary fallback={fallback}><Part variant={variant!} width={w} height={h} /></LiveBoundary>
+    </div>
+  );
+}
+const liveOf = (s: Slide) => (s.kind === "round" ? s.r.live?.part : undefined);
+
+/**
  * 🧩 SETPICK 4 part F2 (J's mark 2, 27 Nov: "I should see only max 3 of these on screen at once with a wrap around cycle
  * of options"): more than three options sit in a row of three, the one J is on in the middle and one each side; a step
  * past the last comes round to the first, and back. Which options show, by index, for the one at `at` of `n`.
@@ -275,7 +292,8 @@ export function RoundGrid({ slide, base, onChoose, onAnswer }: { slide: Slide; b
     return (
       <div key={o.key} data-manager-slide-option={o.key} className="flex min-w-0 flex-col gap-1">
         <button type="button" data-round-open={o.key} title={side ? "Bring this one to the middle" : "Full screen: swap with ← →"} onClick={() => (side ? side() : setFull(i))} style={{ padding: 0, border: 0, background: "none", cursor: side ? "pointer" : "zoom-in", display: "block" }}>
-          <Pic src={src} kind={kind} crop={o.crop} w={fit.pw} h={fit.ph} title={`${o.label}, as drawn`} attrs={{ "data-manager-slide-picture": o.key }} style={{ borderRadius: 4, ...(o.chosen ? { boxShadow: "0 0 0 2px #3dffae" } : null) }} />
+          <LiveOption part={liveOf(slide)} variant={o.variant} w={fit.pw} h={fit.ph} attrs={{ "data-manager-slide-live": o.key }} style={{ borderRadius: 4, ...(o.chosen ? { boxShadow: "0 0 0 2px #3dffae" } : null) }}
+            fallback={<Pic src={src} kind={kind} crop={o.crop} w={fit.pw} h={fit.ph} title={`${o.label}, as drawn`} attrs={{ "data-manager-slide-picture": o.key }} style={{ borderRadius: 4, ...(o.chosen ? { boxShadow: "0 0 0 2px #3dffae" } : null) }} />} />
         </button>
         <div className="flex min-w-0 items-center gap-2" style={{ height: UNDER - 8 }}>
           <span className="min-w-0 flex-1 truncate" title={o.desc || o.label} style={{ fontSize: 13, color: INK, textShadow: "0 1px 3px #000" }}>
@@ -462,8 +480,9 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
         {size.w > 0 ? options.map((x, i) => {
           const kind = pictureKind(x.picture), src = kind ? pictureUrl(base, x.picture) : "", on = i === shown;
           const a = shapeOf(nat[src], x.crop), w = Math.floor(Math.min(size.w, size.h * a)), h = Math.floor(w / a);
-          return <Pic key={x.key} src={src} kind={kind} crop={x.crop} w={w} h={h} title={`${x.key.toUpperCase()} ${x.label}`} attrs={{ "data-swap-picture": x.key, "data-on": on ? "1" : "0" }}
-            style={{ position: "absolute", left: Math.round((size.w - w) / 2), top: Math.round((size.h - h) / 2), visibility: on ? "visible" : "hidden", boxShadow: `-2px 0 0 ${tone}, 2px 0 0 ${tone}` }} />;
+          const placed: React.CSSProperties = { position: "absolute", left: Math.round((size.w - w) / 2), top: Math.round((size.h - h) / 2), visibility: on ? "visible" : "hidden", boxShadow: `-2px 0 0 ${tone}, 2px 0 0 ${tone}` };
+          return <LiveOption key={x.key} part={liveOf(slide)} variant={x.variant} w={w} h={h} attrs={{ "data-swap-live": x.key, "data-on": on ? "1" : "0" }} style={placed}
+            fallback={<Pic src={src} kind={kind} crop={x.crop} w={w} h={h} title={`${x.key.toUpperCase()} ${x.label}`} attrs={{ "data-swap-picture": x.key, "data-on": on ? "1" : "0" }} style={placed} />} />;
         }) : null}
       </div>
       {/* 🧩 SETPICK 3 (J: "above the bottom bar I should see my answer chosen be added to a dedicated line that has the
