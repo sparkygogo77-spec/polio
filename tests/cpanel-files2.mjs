@@ -75,7 +75,7 @@ try {
   check("1. after the update, ONE Lanterns folder, first", top[0] === "models:lanterns" && top.filter((x) => x.startsWith("models:")).length === 1, top.join());
   await page.locator('[data-cpanel-files-folder="models:lanterns"]').click();
   await page.waitForSelector("[data-cpanel-files-model]", { timeout: 10_000 }).catch(() => {});
-  const g = await page.evaluate(() => ({ heads: [...document.querySelectorAll("[data-cpanel-files-group]")].map((h) => `${h.tagName}:${h.getAttribute("data-cpanel-files-group")}`), folders: document.querySelectorAll("[data-cpanel-files-folder]").length, models: [...document.querySelectorAll("[data-cpanel-files-model]")].map((m) => m.getAttribute("data-cpanel-files-model")), scroll: getComputedStyle(document.querySelector("[data-cpanel-files-grid]")).overflowY }));
+  const g = await page.evaluate(() => ({ heads: [...document.querySelectorAll("[data-cpanel-files-group]")].map((h) => `${h.tagName}:${h.getAttribute("data-cpanel-files-group")}`), folders: document.querySelectorAll("[data-cpanel-files-folder]").length, models: [...document.querySelectorAll("[data-cpanel-files-model]")].map((m) => m.getAttribute("data-cpanel-files-model")), scroll: getComputedStyle(document.querySelector("[data-cpanel-files-scroll]")).overflowY }));
   check("…opened: every model in one scrolling grid, groups as headings, no folders to open", g.models.length === 3 && g.folders === 0 && g.heads.join() === "H4:lanterns,H4:constructs" && g.scroll === "auto", JSON.stringify(g));
 
   /* 2 */
