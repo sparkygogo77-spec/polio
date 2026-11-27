@@ -1225,32 +1225,31 @@
       ]
     },
     {
-      "merge": 201,
+      "commit": "lane",
+      "at": "2026-11-27T23:22:23Z",
+      "added": [
+        { "words": "A chat’s end-of-turn question shows in the coordinator terminal, every answer a button", "where": "[data-turn-ask]", "in": "Builder, the coordinator box", "explain": "When the coordinator or one of its chats ends its turn asking you something, the question and its answers show above the box you type in. A press sends that answer to that chat; or type your own." },
+        { "words": "Enter sends · Shift+Enter: a new line · Ctrl+Enter sends the lines as notes", "where": "[data-void-says]", "in": "Builder, the coordinator box" },
+        { "words": "Each line you type has its own colour, and keeps it once sent", "where": "[data-void-type-box]", "in": "Builder, the coordinator box" },
+        { "words": "Pictures and rounds: a tab at the top of the black box that drops open over the messages", "where": "[data-strip-toggle]", "in": "Builder, the coordinator box", "explain": "Shut, it takes no room; open, the strip floats over the top of the messages. It stays as you left it." }
+      ],
+      "removed": [
+        { "words": "The strip of pictures and rounds above the box you type in" },
+        { "words": "Enter starting a new chat for each line" }
+      ],
+      "merge": 201
+    },
+    {
+      "merge": 202,
       "commit": "lane",
       "at": "2026-11-27T17:30:00-08:00",
       "added": [
-        {
-          "words": "Lanterns is one folder: every Blender model in one scrolling grid, each with its picture and name",
-          "where": "[data-cpanel-files-model]",
-          "in": "Builder → C-Panel → blue folder → Lanterns",
-          "explain": "The Polio Helper finds your LanternLive folder by itself and draws a small picture of each model once, with Blender in the background. The folders inside are headings now, not more folders to open."
-        },
-        {
-          "words": "A press opens a model large; ← →, the arrows or the wheel over its name step to the next model, round and round",
-          "where": "[data-model-cycle]",
-          "in": "Models, opened from Lanterns",
-          "explain": "You stay in the big view and go through the whole Lanterns list without going back to the grid."
-        },
-        {
-          "words": "With an older Polio Helper the panel says to double-click Update Polio Helper",
-          "where": "[data-cpanel-files-nohelper]",
-          "in": "Builder → C-Panel → blue folder"
-        }
+        { "words": "Lanterns is one folder: every Blender model in one scrolling grid, each with its picture and name", "where": "[data-cpanel-files-model]", "in": "Builder → C-Panel → blue folder → Lanterns", "explain": "The Polio Helper finds your LanternLive folder by itself and draws a small picture of each model once, with Blender in the background. The folders inside are headings now, not more folders to open." },
+        { "words": "A press opens a model large; ← →, the arrows or the wheel over its name step to the next model, round and round", "where": "[data-model-cycle]", "in": "Models, opened from Lanterns", "explain": "You stay in the big view and go through the whole Lanterns list without going back to the grid." },
+        { "words": "With an older Polio Helper the panel says to double-click Update Polio Helper", "where": "[data-cpanel-files-nohelper]", "in": "Builder → C-Panel → blue folder" }
       ],
       "removed": [
-        {
-          "words": "Lanterns' sub-folders you had to open one by one"
-        }
+        { "words": "Lanterns' sub-folders you had to open one by one" }
       ]
     }
   ]
