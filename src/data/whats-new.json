@@ -1394,7 +1394,8 @@
       "added": [
         { "words": "Settings key at the left of the coordinator's bottom line, where +N is", "where": "[data-settings-line-key]", "in": "Builder, the coordinator panel" },
         { "words": "The coordinator's head shows the same name as its C badge", "where": "[data-manager-cnumber]", "in": "Builder, the coordinator panel" },
-        { "words": "Context graph: one line per chat in its own colour, with an emoji key", "where": "[data-console-context-key]", "in": "Builder, the control console" }
+        { "words": "Context graph: one line per chat in its own colour, with an emoji key", "where": "[data-console-context-key]", "in": "Builder, the control console" },
+        { "words": "One Draw: the console's Draw is Mark up's pen, and strokes show on top of everything", "where": "[data-console-tool='draw']", "in": "Builder, the control console" }
       ],
       "removed": [
         { "words": "Pressing a part no longer opens Settings" },
