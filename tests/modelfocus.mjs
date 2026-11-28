@@ -119,7 +119,8 @@ try {
     const el = document.querySelector(`[data-model-focus-stage] [data-float-model="${id}"]`);
     const pane = document.querySelector("[data-studio-scroll]").getBoundingClientRect();
     if (!el) return null;
-    const r = el.getBoundingClientRect();
+    /* Part 2: the model stands in a column (its name and × on a strip over it); the column fills the stage. */
+    const r = (el.closest("[data-split-col]") ?? el).getBoundingClientRect();
     return { r: { x: r.x, y: r.y, w: r.width, h: r.height }, pane: { x: pane.x, y: pane.y, w: pane.width, h: pane.height }, head: !!el.querySelector("[data-float-model-head], [data-float-model-size]"),
       others: [...document.querySelectorAll("[data-float-model]")].filter((e) => e !== el && e.checkVisibility({ visibilityProperty: true })).length, board: getComputedStyle(document.querySelector("[data-studio-scroll]")).visibility, hint: el.querySelector("[data-float-pan-hint]")?.textContent ?? "" };
   }, ids[0]);

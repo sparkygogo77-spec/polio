@@ -1365,6 +1365,16 @@
         { "words": "The tool picker and the Draw a space button from the top bar (they are in the console now)", "near": "[data-studio-bar]", "side": "below" }
       ],
       "merge": 211
+    },
+    {
+      "commit": "lane",
+      "at": "2026-11-28T02:10:00Z",
+      "added": [
+        { "words": "Open interfaces and models side by side: ⫴ on any row of the Focus dropdown", "where": "[data-cpanel-cycler-name]", "in": "Builder, the C-Panel, the coloured Focus bar", "explain": "Each one opens in its own column over the board, above the console. Drag the bar between two columns to size them; each column has its own ×." },
+        { "words": "Each column has its name and its own ×; the last × puts the board back", "where": "[data-split-col]", "in": "Builder, the board, with columns open" }
+      ],
+      "removed": [],
+      "merge": 212
     }
   ]
 }
