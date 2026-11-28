@@ -3,29 +3,67 @@
  * 🏮 MODELBOARD (J, 28 Nov 2026: "I should be able to press play to play the animation sequences and pause and have
  * that option"): Play / Pause and a scrubber for a model whose file moves (its glTF clips, or the lantern's charge).
  * It loops by itself; Pause holds the frame it is on; dragging the scrubber moves it by hand, playing or paused.
- * Frames are counted at Blender's 24 a second. Shown only for a model that has something to play.
+ * Shown only for a model that has something to play.
+ *
+ * 🎞 VIEWER (J, 28 Nov 2026: "space should pause in the model animation viewing page, and could you just tell me what
+ * the current fps recorded here is"): Space plays and pauses (not while typing in a box), and the bar shows the frame
+ * rate the take was recorded at, read from its keys (`ModelStage.fps`); frames are counted at that rate.
  */
 import * as React from "react";
 import { Pause, Play } from "lucide-react";
 import type { ModelStage } from "./viewer";
 
-const FPS = 24;
-type Line = { time: number; duration: number; paused: boolean };
+type Line = { time: number; duration: number; paused: boolean; fps: number };
+
+/** True when Space belongs to what has the keys: a box being typed in, a list, a slider. */
+export function spaceTaken(t: EventTarget | null): boolean {
+  const el = t as HTMLElement | null;
+  if (!el || !el.tagName) return false;
+  if (el.isContentEditable || el.tagName === "TEXTAREA" || el.tagName === "SELECT") return true;
+  return el.tagName === "INPUT" && !["range", "checkbox", "radio", "button"].includes((el as HTMLInputElement).type);
+}
 
 export function PlayBar({ stage, className, style, slim, onEvent }: { stage: () => ModelStage | null; className?: string; style?: React.CSSProperties; slim?: boolean; onEvent?: (kind: "play" | "pause" | "seek", frame: number) => void }) {
   const [line, setLine] = React.useState<Line | null>(null);
   React.useEffect(() => {
     let raf = 0, last = "";
     const read = () => {
-      const t = stage()?.timeline() ?? null;
-      const key = t ? `${Math.floor(t.time * FPS)}|${t.duration}|${t.paused}` : "";
-      if (key !== last) { last = key; setLine(t); }
+      const st = stage();
+      const t = st?.timeline() ?? null;
+      const fps = st?.fps() ?? 24;
+      const key = t ? `${Math.floor(t.time * fps)}|${t.duration}|${t.paused}|${fps}` : "";
+      if (key !== last) { last = key; setLine(t ? { ...t, fps } : null); }
       raf = requestAnimationFrame(read);
     };
     raf = requestAnimationFrame(read);
     return () => cancelAnimationFrame(raf);
   }, [stage]);
+  const has = !!line;
+  const evRef = React.useRef(onEvent);
+  evRef.current = onEvent;
+  /* Space plays and pauses this bar's model; held off while a box has the keys. */
+  React.useEffect(() => {
+    if (!has) return;
+    const down = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || e.ctrlKey || e.metaKey || e.altKey || spaceTaken(e.target)) return;
+      e.preventDefault();
+      if (e.repeat) return;
+      const st = stage();
+      if (!st || !st.timeline()) return;
+      st.paused = !st.paused;
+      st.dirty = true;
+      const t = st.timeline();
+      const fps = st.fps() ?? 24;
+      evRef.current?.(st.paused ? "pause" : "play", t ? Math.floor(t.time * fps) + 1 : 1);
+    };
+    /* A focused button would press itself on Space's release as well: held back. */
+    const up = (e: KeyboardEvent) => { if (e.code === "Space" && !spaceTaken(e.target) && (e.target as HTMLElement | null)?.tagName === "BUTTON") e.preventDefault(); };
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); };
+  }, [has, stage]);
   if (!line) return null;
+  const FPS = line.fps;
   const frames = Math.max(1, Math.round(line.duration * FPS));
   const frame = Math.min(frames, Math.floor(line.time * FPS) + 1);
   const toggle = () => { const st = stage(); if (st) { st.paused = !st.paused; st.dirty = true; onEvent?.(st.paused ? "pause" : "play", frame); } };
@@ -39,7 +77,7 @@ export function PlayBar({ stage, className, style, slim, onEvent }: { stage: () 
     <div data-model-play={line.paused ? "paused" : "playing"} data-frame={frame} data-frames={frames} role="group" aria-label="Play the animation"
       className={className} onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}
       data-slim={slim ? "" : undefined} style={box}>
-      <button type="button" data-model-play-toggle="" aria-label={line.paused ? "Play" : "Pause"} title={line.paused ? "Play (it loops)" : "Pause on this frame"}
+      <button type="button" data-model-play-toggle="" aria-label={line.paused ? "Play" : "Pause"} title={line.paused ? "Play (it loops) · Space" : "Pause on this frame · Space"}
         className="tactile inline-flex shrink-0 items-center justify-center hover:brightness-110"
         style={{ ...key, background: "#ff9238", color: "#1a0d02", border: 0 }} onClick={toggle}>
         {line.paused ? <Play style={{ width: ic, height: ic, marginLeft: 1 }} fill="currentColor" /> : <Pause style={{ width: ic, height: ic }} fill="currentColor" />}
@@ -47,6 +85,7 @@ export function PlayBar({ stage, className, style, slim, onEvent }: { stage: () 
       <input type="range" data-model-play-scrub="" aria-label="Frame" min={1} max={frames} step={1} value={frame}
         style={{ flex: 1, minWidth: slim ? 80 : 120, height: slim ? 14 : undefined, accentColor: "#ff9238" }}
         onChange={(e) => seekTo(Number(e.target.value))} />
+      <span data-model-play-fps={FPS} title={`Recorded at ${FPS} frames a second (read from the take's keys)`} style={{ fontSize: 10, color: "#a99fc4", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{FPS} fps</span>
       <span data-model-play-frame="" style={{ fontSize: 11.5, color: "#d9d0ee", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{frame} / {frames}</span>
     </div>
   );

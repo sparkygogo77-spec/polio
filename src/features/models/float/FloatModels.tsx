@@ -14,6 +14,7 @@ import { Camera, ChevronLeft, ChevronRight, Circle, GripHorizontal, PenLine, Squ
 import { closeMarkup, openMarkup } from "@/features/markup/store";
 import { noteCamera, notePlay, noteStill, noteStroke, startRecording, stopRecording, useRecording } from "./record";
 import { PlayBar } from "../PlayBar";
+import { ViewBar } from "../ViewBar";
 import { readCycle, stepFrom } from "../CycleBar";
 import { Mark3dPanel } from "@/features/markup/model/Mark3dPanel";
 import { AdhereChips } from "@/features/markup/model/AdhereChips";
@@ -21,6 +22,7 @@ import type { ModelStage } from "../viewer";
 import type { Mark3d } from "@/features/markup/model/session";
 import type { Adhere } from "@/features/markup/model/correction";
 import { SplitStage } from "../split/SplitStage";
+import { linkStep, useCompare } from "../split/compare";
 import { addFloating, besideFloating, focusFloating, loadFloating, moveFloating, registerSink, removeFloating, selectFloating, setStageBg, settleFloating, keepView, readView, keepMarks, readMarks, takePendingView, useLostView, STAGE_BGS, bgFill, sourceOf, stepModel, useFloatModels, viewModel, type FloatModel, type FloatSource, type StageBg } from "./store";
 
 type Live = { stage: ModelStage; mark: Mark3d };
@@ -180,7 +182,7 @@ function FloatModelView({ m, zoom, selected, focused }: { m: FloatModel; zoom: n
       if (back?.markup) { setPanel(true); openMarkup(); }
       if (back) {
         if (back.cam) stage.setViewAt(back.cam.p, back.cam.t);
-        if (typeof back.frame === "number") stage.seek((back.frame - 1) / 24);
+        if (typeof back.frame === "number") stage.seek((back.frame - 1) / (stage.fps() ?? 24));
         if (back.paused) stage.paused = true;
       }
       if (wrap.current) {
@@ -353,8 +355,8 @@ function FloatModelView({ m, zoom, selected, focused }: { m: FloatModel; zoom: n
       ) : null}
       {focused ? (
         /* 🏮 MODELBOARD 2 (J: "put the mark up buttons, 236 model cycler in the bottom in a slim format with the play button being much smaller"): one slim bar. */
-        <div data-model-board-foot="" data-model-bar="" data-markup-pass="" className="absolute bottom-2 flex items-center gap-2 rounded-lg px-2"
-          style={{ left: 12, right: panel ? 324 : 12, marginInline: "auto", maxWidth: 760, height: 34, background: "rgba(10,6,20,.84)", border: "1px solid rgba(255,255,255,.18)", zIndex: 4, fontFamily: "Inter, system-ui, sans-serif" }}
+        <div data-model-board-foot="" data-model-bar="" data-markup-pass="" className="absolute bottom-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg px-2 py-[5px]"
+          style={{ left: 12, right: panel ? 324 : 12, marginInline: "auto", maxWidth: 900, minHeight: 34, background: "rgba(10,6,20,.84)", border: "1px solid rgba(255,255,255,.18)", zIndex: 4, fontFamily: "Inter, system-ui, sans-serif" }}
           onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
           {session ? (
             <button type="button" data-model-board-markup-open="" aria-pressed={panel} aria-label="Mark up for the modeller" title="Mark up: draw on the model, then send it to the coordinator"
@@ -379,7 +381,8 @@ function FloatModelView({ m, zoom, selected, focused }: { m: FloatModel; zoom: n
               <button type="button" data-model-cycle-step="1" aria-label="The next model (→)" title="The next model (→)" className="tactile inline-flex size-6 shrink-0 items-center justify-center rounded text-white hover:bg-white/10" onClick={() => step(1)}><ChevronRight className="size-4" /></button>
             </div>
           ) : null}
-          <PlayBar stage={getStage} slim style={{ flex: 1, minWidth: 120 }} onEvent={(k, f) => notePlay(m.id, k, f)} />
+          <ViewBar stage={getStage} model={m.url ?? m.name} />
+          <PlayBar stage={getStage} slim style={{ flex: 1, minWidth: 230 }} onEvent={(k, f) => notePlay(m.id, k, f)} />
         </div>
       ) : null}
       {focused && session && panel ? (
@@ -533,6 +536,22 @@ export function FloatModels({ zoom, page }: { zoom: number; page: Box }) {
     window.addEventListener("drop", drop, true);
     return () => { window.removeEventListener("dragover", over, true); window.removeEventListener("drop", drop, true); };
   }, []);
+  /* 🎞 VIEWER part 5: two or more takes side by side play in step, their cameras linked ("In step" on a column's head). */
+  const linked = useCompare((s) => s.linked);
+  const modelCols = columns.flatMap((c) => (c.kind === "model" ? [c.id] : [])).join("|");
+  React.useEffect(() => {
+    const ids = modelCols ? modelCols.split("|") : [];
+    if (!linked || ids.length < 2) return;
+    const memo = new WeakMap();
+    let raf = 0;
+    const step = () => {
+      const stages = ids.map((id) => live.get(id)?.stage).filter((x): x is ModelStage => !!x);
+      linkStep(stages, memo);
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [linked, modelCols]);
   const lost = useLostView((s) => s.name);
   React.useEffect(() => { if (!lost) return; const t = setTimeout(() => useLostView.setState({ name: null }), 8000); return () => clearTimeout(t); }, [lost]);
   return (

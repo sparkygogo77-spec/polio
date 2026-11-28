@@ -21,6 +21,7 @@
  */
 import { CycleBar } from "./CycleBar";
 import { PlayBar } from "./PlayBar";
+import { ViewBar } from "./ViewBar";
 import * as React from "react";
 import { Box, Copy, Crosshair, Hand, Home, MoveUpRight, PenLine, RotateCw, Trash2, Undo2, Upload, X } from "lucide-react";
 import { Button } from "@/core/ui/button";
@@ -165,6 +166,9 @@ export function ModelsPage() {
         model: () => ({ name: st!.name, meshes: st!.meshes().length, parts: st!.parts(), groups: st!.groups() }),
         turntable: () => st!.turntable,
         open: (url: string, name?: string) => open(url, name),
+        /* 🎞 VIEWER (tests/viewer.mjs): where the camera is, the game camera it rides, the take's clock. */
+        pose: () => ({ p: st!.camera.position.toArray(), t: st!.controls.target.toArray(), fov: st!.camera.fov, follow: st!.follow }),
+        timeline: () => st!.timeline(),
       };
       /* For the checks (tests/mark3d.mjs): the mark-up, and points of the model on the screen. */
       (window as unknown as { __mark3d?: unknown }).__mark3d = {
@@ -419,6 +423,7 @@ export function ModelsPage() {
         >
           <div ref={hostRef} className="absolute inset-0" />
           <CycleBar url={openUrl} onOpen={(i) => void open(i.url, i.name)} />
+          {ready ? <ViewBar stage={playStage} model={openUrl ?? model?.name ?? "model"} style={{ position: "absolute", left: "50%", transform: "translateX(-50%)", bottom: 116, zIndex: 20, pointerEvents: "auto", padding: "3px 4px", borderRadius: 7, background: "rgba(10,6,20,.82)", border: "1px solid rgba(255,255,255,.22)" }} /> : null}
           {ready ? <PlayBar stage={playStage} className="pointer-events-auto absolute left-1/2 z-20 -translate-x-1/2" style={{ bottom: 76, width: "min(520px, 70%)" }} /> : null}
           <canvas
             ref={inkRef}
