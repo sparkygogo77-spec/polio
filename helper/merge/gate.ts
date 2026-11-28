@@ -1,5 +1,11 @@
 /**
- * Which merges wait for J (J's Q3, 2026-10-25):
+ * 🚦 GATE (J, 28 Nov 2026, his pick "Nothing waits"; before it: "dont think it works, new method to merge? make it happen"):
+ * nothing his own agents make waits for his press any more. Every ready branch merges after the type check and the
+ * production build: a P1, a new Builder control, keys, the Account, saving, capture, export, helper/ and .claude/ alike.
+ * The one check kept: a branch his own agents didn't make (the repo is public) still waits, and none of its code runs.
+ * ASK_FIRST stays as the list of words the dock can say about a merge, but nothing holds a merge on it.
+ *
+ * Before (J's Q3, 2026-10-25):
  *
  * - P2 and P3 merge on their own once CI is green and there are no conflicts.
  * - These wait for J's Approve:
@@ -38,14 +44,8 @@ export const ASK_FIRST: { test: RegExp; why: string }[] = [
   { test: /^\.claude\//i, why: "changes the helper's Claude settings" },
 ];
 
-/** Null when the merge may go on its own; otherwise the reason it waits for J. */
+/** Null when the merge may go on its own; otherwise the reason it waits for J. 🚦 GATE: only a stranger's branch waits. */
 export function waitsForJ(x: GateInput): string | null {
   if (x.ours !== true) return "your agents didn't make this branch";
-  if (x.p === 1) return "a P1 merge";
-  if (x.onlyYou) return "it adds a Builder control";
-  for (const f of x.files) {
-    const hit = ASK_FIRST.find((a) => a.test.test(f));
-    if (hit) return `${hit.why} (${f})`;
-  }
   return null;
 }

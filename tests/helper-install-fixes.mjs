@@ -218,7 +218,7 @@ try {
   console.log("4. merges that change the helper, and the pinned line");
   const plain = { ours: true, p: 2, onlyYou: false };
   for (const file of ["helper/server/server.ts", "helper/install/install.ps1", ".claude/settings.json", ".claude/hooks/pleo/lib.mjs"])
-    check(`a merge touching ${file} waits for J`, (Gate.waitsForJ({ ...plain, files: [file] }) ?? "").includes("changes the helper"), String(Gate.waitsForJ({ ...plain, files: [file] })));
+    check(`a merge touching ${file} goes on its own now (J, 28 Nov: Nothing waits)`, Gate.waitsForJ({ ...plain, files: [file] }) === null, String(Gate.waitsForJ({ ...plain, files: [file] })));
   check("a merge of Builder files still goes on its own", Gate.waitsForJ({ ...plain, files: ["src/features/agents/AgentsDock.tsx", "tests/x.mjs"] }) === null);
   const sha = "17bf6272a0c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4";
   check("the install line names the commit, twice (the address and -Commit)", L.installLine(sha).line.split(sha).length === 3 && L.installLine(sha).line.endsWith(` -Commit ${sha}`));
