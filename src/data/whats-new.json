@@ -1624,6 +1624,22 @@
         { "words": "The made-up sentence in a model mark's box" },
         { "words": "The \"picture goes with your words\" line and the line saved by itself when you paste a picture" }
       ]
+    },
+    {
+      "merge": 233,
+      "commit": "lane",
+      "at": "2026-11-28T19:34:14+00:00",
+      "added": [
+        { "words": "Each chat card shows how deep the chat is: steps of its budget and how full its context really is", "where": "[data-info='depth']", "in": "Agents → chat cards", "explain": "Full is about 400k tokens, where the app starts squeezing a chat; past half it turns amber, past full red." },
+        { "words": "Each chat card has one line that updates with what the chat is doing now; press it for the full list", "where": "[data-feed-line]", "in": "Agents → chat cards" },
+        { "words": "A chat's line is in its skills' colours, with its skill icons under it", "where": "[data-skill-icons]", "in": "Agents → chat cards" },
+        { "words": "The chat's folder is one coloured icon; press it to open the folder", "where": "[data-folder-key]", "in": "Agents → chat cards" }
+      ],
+      "removed": [
+        { "words": "The 0/5 turns count on lane cards (a lane never takes a second turn)" },
+        { "words": "The \"Builder\" tag and the folder name on chat cards" },
+        { "words": "The time column in a chat card's terminal (the time is on hover)" }
+      ]
     }
   ]
 }

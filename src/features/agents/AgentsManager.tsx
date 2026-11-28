@@ -42,6 +42,8 @@ import { EditsButton, NotePrompt } from "@/features/markup/NotePrompt";
 import { GraphsKey } from "./graphs/GraphsPage";
 import { SettingsHeadKey, useSettingsDoor, useSettingsInBody } from "@/features/console/settingsKey";
 import { DriveKeys, DriveWatch } from "./drive/Drive";
+import { inkOf, skillsOf } from "./panel/skills";
+import { SkillIcons } from "./panel/StatusBits";
 import { clearKept, pressOf, refusedRename, sentWords, useKept, withoutRenames } from "@/features/markup/kept";
 import { keepSent } from "@/features/markup/pending";
 import { toPage } from "@/features/markup/register";
@@ -519,7 +521,9 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
       {full ? <WatchLine chat={chat} now={now} priv={priv} open hide={hide} /> : null}
       {/* 📊 INFOLINE: the info line (J's pick A), then the tracker: what J must act on, else the chat's real steps. */}
       {info}
-      <FeedLine chat={chat} priv={priv} age={age} say={act || calm} act={!!act} />
+      {/* 📊 STATUSLINE parts 2 and 3: one updating line in the chat's skill colours; a press drops its full list down; its skills ^ under it. */}
+      <FeedLine chat={chat} priv={priv} age={age} say={act || calm} act={!!act} open={past} onOpen={words ? () => setPast((p) => !p) : undefined} />
+      <SkillIcons skills={skillsOf(chat)} />
       {card ? (() => {
         const sm = summaryOf(chat);
         return (
@@ -573,7 +577,9 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
           {/* Mark 27: the chat's previous messages, above its line once J presses the line. */}
           {words && past && termLines.length ? (
             <ol ref={termRef} data-manager-pane-past={termLines.length} data-card-terminal="" tabIndex={0} aria-label={`${chat.name}: its messages and steps`} className="m-0 flex list-none flex-col gap-0.5 p-0" style={{ ...chatTextStyle(textPrefs, 11 / 13), color: SOFT, background: "#000", borderRadius: 4, padding: "4px 7px", textShadow: "none", maxHeight: TERMINAL_H, overflowY: "auto", overscrollBehavior: "contain", flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
-              {termLines.map((h) => <ChatLine key={h.key} who={h.who} prefs={textPrefs} ink={SOFT} log={DIM} text={scrub(priv, h.text)} lead={whenOf(new Date(h.at).toISOString())} dataAttrs={{ "data-card-line": h.kind }} />)}
+              {/* 📊 STATUSLINE part 3 (J: "the bot timer response is pushing the prompt to the right"): no time column; the
+                  time is on hover, the chat's own words in its skill colour. */}
+              {termLines.map((h) => <ChatLine key={h.key} who={h.who} prefs={textPrefs} ink={inkOf(skillsOf(chat))?.a ?? SOFT} log={inkOf(skillsOf(chat))?.b ? `${inkOf(skillsOf(chat))!.b}bb` : DIM} text={scrub(priv, h.text)} dataAttrs={{ "data-card-line": h.kind, title: whenOf(new Date(h.at).toISOString()) }} />)}
             </ol>
           ) : null}
           {/* 🛞 DRIVE (J, 28 Nov: "SHOW ME what theyre doing"): open, its work in your Builder as numbered lines, lit as each runs. */}

@@ -16,6 +16,7 @@ import { useWatch } from "../watch/store";
 import { jobsOf } from "../watch/watch";
 import { DEFAULT_PICKS, FEEDS, LEFT_OUT, LINE_JOIN, extrasOf, moreOf, readPicks, runningLine, type FeedKey, type FeedPicks } from "./feedWords";
 import { readMarkSet, type MarkSet } from "./InfoLine";
+import { inkOf, inkStyle, skillsOf } from "./skills";
 
 export const FEEDS_KEY = "polio.feeds";
 export const FEEDS_SEEN_KEY = "polio.feeds.seen";
@@ -62,34 +63,34 @@ const STATE_ICON: Record<string, { Icon: typeof Activity; tint: string; words: s
  * line, newest words at the right end, older words slipping off the left under a fade (the whole line on hover). A
  * chat that has written nothing yet still gets the line: its state and how long since it last moved.
  */
-export function FeedLine({ chat, priv = false, age = "", say, act = false, tail }: { chat: LaneChat; priv?: boolean; age?: string; /** 📊 INFOLINE: other words than the running line (given, even empty, they replace it). */ say?: string; /** They are something J must act on. */ act?: boolean; /** The info line, at the pill's right end. */ tail?: React.ReactNode }) {
+export function FeedLine({ chat, priv = false, age = "", say, act = false, tail, open, onOpen }: { chat: LaneChat; priv?: boolean; age?: string; /** 📊 INFOLINE: other words than the running line (given, even empty, they replace it). */ say?: string; /** They are something J must act on. */ act?: boolean; /** The info line, at the pill's right end. */ tail?: React.ReactNode; /** 📊 STATUSLINE part 2: the full list is dropped down under it; a press flips it. */ open?: boolean; onOpen?: () => void }) {
   const own = React.useMemo(() => runningLine(chat), [chat]);
   const words = say ?? own;
   const st = act ? STATE_ICON.need! : STATE_ICON[chat.state] ?? STATE_ICON.park!;
   const said = words ? scrub(priv, words) : "";
   const parts = said ? said.split(LINE_JOIN) : [];
   const idle = [st.words, age ? `last moved ${age}` : ""].filter(Boolean).join(" · ");
+  /* 📊 STATUSLINE part 2 (J, 28 Nov: "make it one updating line based on what its doign now and if i click on it THEN
+     make it drop down how it currently is"): only what it is doing now, replaced in place (a soft fade as it changes);
+     a press drops the full list down under it. Part 3: the words in the chat's skill colours. */
+  const now = parts[parts.length - 1] ?? "";
+  const ink = inkStyle(inkOf(skillsOf(chat)));
   return (
-    <div data-feed-line={chat.id} data-feed-act={act ? "1" : undefined} data-feed-empty={said ? undefined : "1"} title={said || idle} onClick={(e) => e.stopPropagation()}
+    <div data-feed-line={chat.id} data-feed-act={act ? "1" : undefined} data-feed-empty={said ? undefined : "1"} data-feed-open={onOpen ? (open ? "1" : "0") : undefined} title={said || idle}
+      role={onOpen ? "button" : undefined} tabIndex={onOpen ? 0 : undefined} aria-expanded={onOpen ? !!open : undefined}
+      onClick={(e) => { e.stopPropagation(); onOpen?.(); }} onKeyDown={(e) => { if (onOpen && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); e.stopPropagation(); onOpen(); } }}
       className="flex min-w-0 shrink-0 items-center overflow-hidden whitespace-nowrap"
       style={{ height: TRACK_H, boxSizing: "border-box", gap: 6, padding: "0 9px 0 5px", borderRadius: 999, background: "rgba(4,6,12,.74)", border: "1px solid rgba(255,255,255,.34)", textShadow: "none", font: `700 11px/1 ${SANS}` }}>
       <span data-feed-state={chat.state} role="img" aria-label={st.words} className="inline-flex shrink-0 items-center justify-center rounded-full" style={{ width: 14, height: 14, color: st.tint }}>
         <st.Icon style={{ width: 13, height: 13 }} strokeWidth={2.4} />
       </span>
       {/* 📊 INFOLINE: words J must act on read from their start (a question cut at its end, never at its beginning). */}
-      {act && said ? <span data-feed-line-words="" data-feed-newest="" className="min-w-0 flex-1 truncate" style={{ color: "#ffc9c9" }}>{said}</span> : parts.length ? (
-        <span className="flex min-w-0 flex-1 justify-end overflow-hidden" style={{ WebkitMaskImage: "linear-gradient(to right, transparent 0, #000 22px)", maskImage: "linear-gradient(to right, transparent 0, #000 22px)" }}>
-          <span data-feed-line-words="" className="shrink-0" style={{ color: DIM }}>
-            {parts.map((p, i) => (
-              <React.Fragment key={i}>
-                {i ? <span style={{ color: "rgba(169,182,200,.55)" }}>{LINE_JOIN}</span> : null}
-                <span data-feed-newest={i === parts.length - 1 ? "" : undefined} style={i === parts.length - 1 ? { color: act ? "#ffc9c9" : INK } : undefined}>{p}</span>
-              </React.Fragment>
-            ))}
-          </span>
-        </span>
+      {act && said ? <span data-feed-line-words="" data-feed-newest="" className="min-w-0 flex-1 truncate" style={{ color: "#ffc9c9" }}>{said}</span> : now ? (
+        <span key={now} data-feed-line-words="" data-feed-newest="" data-feed-count={parts.length} className="min-w-0 flex-1 truncate" style={{ color: INK, ...ink, animation: "polio-feed-in .35s ease-out" }}>{now}</span>
       ) : <span data-feed-idle="" className="min-w-0 flex-1 truncate" style={{ color: DIM }}>{idle}</span>}
       {tail}
+      {onOpen ? <span aria-hidden data-feed-caret="" style={{ color: DIM, fontSize: 9, flexShrink: 0, transform: open ? "rotate(180deg)" : undefined, transition: "transform .15s" }}>▾</span> : null}
+      <style>{"@keyframes polio-feed-in{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}"}</style>
     </div>
   );
 }
