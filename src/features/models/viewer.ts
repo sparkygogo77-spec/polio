@@ -425,16 +425,17 @@ export class ModelStage {
     const root = this.root;
     if (!root) return null;
     root.updateMatrixWorld(true);
-    let head: THREE.Object3D | null = null;
-    root.traverse((o) => { if (!head && /head/i.test(o.name) && !/headset|header|headlight/i.test(o.name)) head = o; });
+    const head = this.headNode();
     const q = new THREE.Quaternion();
     const eye = new THREE.Vector3();
     let from: THREE.Object3D = root;
     if (head) {
       from = head;
       (head as THREE.Object3D).getWorldPosition(eye);
-      /* A Minecraft head turns on the neck: the eyes are about 0.12 above that point. */
-      eye.y += 0.12;
+      /* A Minecraft head turns on the neck: the eyes are about a quarter of the head up (0.12 of its 0.5), at any scale. */
+      const hb = new THREE.Box3().setFromObject(head);
+      if (!hb.isEmpty() && hb.max.y > eye.y) { const c = hb.getCenter(new THREE.Vector3()); eye.set(c.x, hb.min.y + 0.24 * (hb.max.y - hb.min.y), c.z); }
+      else eye.y += 0.12;
     } else {
       /* No head: the body's box, feet at its bottom, eyes 1.62 up (or near its top when it is smaller than a player). */
       let body: THREE.Object3D = root;
@@ -454,10 +455,48 @@ export class ModelStage {
     return { eye, forward: forward.normalize() };
   }
 
+  /**
+   * 🐢 STUTTER (J, 28 Nov 2026: "1st person is broken": the view was the inside of his own head): in first person the eye
+   * sits inside the head, as in the game, so the player's head (and whatever else the eye is inside of, a hat, hair, a
+   * helmet) is not drawn, the game's way. Put back on any other camera. Small parts only: a sky or a room round the eye stays.
+   */
+  private hidden: THREE.Object3D[] = [];
+  private hideOwnHead(on: boolean) {
+    for (const o of this.hidden) o.visible = true;
+    this.hidden = [];
+    const root = this.root;
+    if (!on || !root) return;
+    const eye = this.camera.position;
+    const head = this.headNode();
+    const hide = new Set<THREE.Object3D>();
+    head?.traverse((o) => { if ((o as THREE.Mesh).isMesh) hide.add(o); });
+    const box = new THREE.Box3(), size = new THREE.Vector3();
+    const pad = Math.max(0.05, this.camera.near * 2);
+    root.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || !m.visible || hide.has(m)) return;
+      box.setFromObject(m);
+      if (box.isEmpty() || box.getSize(size).length() > EYE * 2) return;
+      if (box.expandByScalar(pad).containsPoint(eye)) hide.add(m);
+    });
+    for (const o of hide) if (o.visible) { o.visible = false; this.hidden.push(o); }
+  }
+  /** The node the game cameras take as the head: the first named head. */
+  private headNode(): THREE.Object3D | null {
+    let head: THREE.Object3D | null = null;
+    this.root?.traverse((o) => { if (!head && /head/i.test(o.name) && !/headset|header|headlight/i.test(o.name)) head = o; });
+    return head;
+  }
+
   /** Puts the camera where the game camera is this frame. */
   private ride() {
+    this.hideOwnHead(false);
     const code = this.follow;
     if (!code) return;
+    this.rideNow(code);
+    if (code === "1P") this.hideOwnHead(true);
+  }
+  private rideNow(code: FollowCode) {
     const own = this.fileCams.get(code);
     if (own) {
       own.updateMatrixWorld(true);
@@ -490,6 +529,7 @@ export class ModelStage {
 
   /** The free orbit again, with the viewer's own 40° lens. */
   private leaveFollow() {
+    this.hideOwnHead(false);
     if (!this.follow && this.camera.fov === 40) return;
     this.follow = null;
     this.controls.enabled = true;

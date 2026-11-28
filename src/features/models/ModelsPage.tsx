@@ -170,6 +170,9 @@ export function ModelsPage() {
         pose: () => ({ p: st!.camera.position.toArray(), t: st!.controls.target.toArray(), fov: st!.camera.fov, follow: st!.follow }),
         timeline: () => st!.timeline(),
         takeTime: () => st!.takeTime(),
+        /* 🐢 STUTTER (tests/stutter-firstperson.mjs): ride a game camera, and the canvas as drawn now. */
+        follow: (c: "1P" | "3P-BACK" | "3P-FRONT" | null) => st!.setFollow(c),
+        still: () => { st!.draw(); return st!.renderer.domElement.toDataURL("image/png"); },
       };
       /* For the checks (tests/mark3d.mjs): the mark-up, and points of the model on the screen. */
       (window as unknown as { __mark3d?: unknown }).__mark3d = {
