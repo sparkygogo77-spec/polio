@@ -1,0 +1,108 @@
+"use client";
+/**
+ * 🎞 VIEWER parts 3 and 4 (J, 28 Nov 2026: "more buttons in the bottom row such as first person view, third person back
+ * camera angles that follow of course … another button that instantly screenshots my camera angle of the model as a
+ * reference … 1st and 3rd person front please always an option").
+ *
+ * In the bottom row: Free (the orbit), 1st, 3rd back, 3rd front. Each game camera follows the body as it moves; the
+ * file's own camera of that name is used when it has one (a small dot on the key), else it is made from the body (eyes
+ * 1.62 blocks up, 4 blocks out). Then the camera key: one press keeps a still of this view with its camera; the
+ * number opens the stills, and a press on one goes back to that view (and its frame).
+ */
+import * as React from "react";
+import { Camera, Download, Orbit, X } from "lucide-react";
+import { FOLLOWS, type FollowCode, type ModelStage } from "./viewer";
+import { addRef, removeRef, smallJpeg, useRefs, type ModelRef } from "./refs";
+
+const ON = "rgba(63,182,255,.38)";
+const key: React.CSSProperties = { height: 22, padding: "0 6px", borderRadius: 5, fontSize: 11, fontWeight: 600, color: "#fff", border: "1px solid rgba(255,255,255,.2)", whiteSpace: "nowrap" };
+
+/** Takes a still of the stage as it is now, with its camera and frame, into the model's references. */
+export async function takeRef(st: ModelStage, model: string): Promise<ModelRef> {
+  const t = st.timeline();
+  const fps = st.fps() ?? 24;
+  const p = st.camera.position, a = st.controls.target;
+  const r3 = (v: number) => Math.round(v * 1000) / 1000;
+  return addRef(model, {
+    frame: t ? Math.floor(t.time * fps) + 1 : null,
+    cam: { p: [r3(p.x), r3(p.y), r3(p.z)], t: [r3(a.x), r3(a.y), r3(a.z)], fov: st.camera.fov, follow: st.follow },
+    picture: await smallJpeg(st.snapshot()),
+  });
+}
+
+/** Back to a still's view: its game camera, or its place and aim; its frame, held. */
+export function goToRef(st: ModelStage, r: ModelRef) {
+  const fps = st.fps() ?? 24;
+  if (r.frame) { st.seek((r.frame - 1) / fps); st.paused = true; }
+  if (r.cam.follow) st.setFollow(r.cam.follow);
+  else st.setViewAt(r.cam.p, r.cam.t);
+  st.dirty = true;
+}
+
+export function ViewBar({ stage, model, style }: { stage: () => ModelStage | null; model: string; style?: React.CSSProperties }) {
+  const [follow, setFollowState] = React.useState<FollowCode | null>(null);
+  const [own, setOwn] = React.useState<FollowCode[]>([]);
+  const [open, setOpen] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
+  const refs = useRefs((s) => s.all[model]?.refs) ?? [];
+  /* The stage can leave a game camera by itself (a numpad view, Reset): the keys read it. */
+  React.useEffect(() => {
+    let raf = 0, last = "";
+    const read = () => {
+      const st = stage();
+      const k = `${st?.follow ?? ""}|${st?.ownCameras().join(",") ?? ""}`;
+      if (k !== last) { last = k; setFollowState(st?.follow ?? null); setOwn(st?.ownCameras() ?? []); }
+      raf = requestAnimationFrame(read);
+    };
+    raf = requestAnimationFrame(read);
+    return () => cancelAnimationFrame(raf);
+  }, [stage]);
+  const pickFollow = (c: FollowCode | null) => { stage()?.setFollow(c); setFollowState(c); };
+  const shoot = async () => {
+    const st = stage();
+    if (!st || busy) return;
+    setBusy(true);
+    try { await takeRef(st, model); } finally { setBusy(false); }
+  };
+  return (
+    <div data-model-viewbar="" role="group" aria-label="Cameras and stills" className="relative flex shrink-0 items-center gap-1" style={{ fontFamily: "Inter, system-ui, sans-serif", ...style }}
+      onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
+      <button type="button" data-model-follow="free" aria-pressed={!follow} title="Free: drag to orbit round the model" className="tactile inline-flex items-center gap-1"
+        style={{ ...key, background: !follow ? ON : "rgba(255,255,255,.08)" }} onClick={() => pickFollow(null)}><Orbit style={{ width: 12, height: 12 }} />Free</button>
+      {FOLLOWS.map((f) => (
+        <button key={f.code} type="button" data-model-follow={f.code} data-own={own.includes(f.code) ? "" : undefined} aria-pressed={follow === f.code}
+          title={`${f.title}${own.includes(f.code) ? " (the file's own camera)" : ""}`} className="tactile relative inline-flex items-center"
+          style={{ ...key, background: follow === f.code ? ON : "rgba(255,255,255,.08)" }} onClick={() => pickFollow(f.code)}>
+          {f.label}
+          {own.includes(f.code) ? <span aria-hidden style={{ position: "absolute", top: 2, right: 2, width: 4, height: 4, borderRadius: 4, background: "#ff9238" }} /> : null}
+        </button>
+      ))}
+      <button type="button" data-model-still="" aria-label="Keep a still of this view" title="Keep a still of this view, with its camera, as a reference" disabled={busy}
+        className="tactile inline-flex items-center gap-1" style={{ ...key, background: "rgba(255,146,56,.25)", border: "1px solid rgba(255,146,56,.6)" }} onClick={() => void shoot()}>
+        <Camera style={{ width: 12, height: 12 }} />
+      </button>
+      {refs.length ? (
+        <button type="button" data-model-stills={refs.length} aria-expanded={open} title="Your stills of this model: press one to go back to its view" className="tactile inline-flex items-center"
+          style={{ ...key, background: open ? ON : "rgba(255,255,255,.08)" }} onClick={() => setOpen((o) => !o)}>{refs.length}</button>
+      ) : null}
+      {open && refs.length ? (
+        <div data-model-stills-list="" className="absolute flex gap-1.5 overflow-x-auto rounded-md p-1.5" style={{ bottom: 30, left: 0, maxWidth: "min(560px, 80vw)", background: "rgba(10,6,20,.94)", border: "1px solid rgba(255,255,255,.2)", zIndex: 5 }}>
+          {[...refs].reverse().map((r) => (
+            <div key={r.id} className="relative shrink-0">
+              <button type="button" data-model-still-go={r.id} title={`Back to this view${r.cam.follow ? ` (${r.cam.follow})` : ""}${r.frame ? `, frame ${r.frame}` : ""}`} className="block overflow-hidden rounded"
+                style={{ width: 96, height: 60, border: "1px solid rgba(255,255,255,.25)", padding: 0, background: "#16121f" }}
+                onClick={() => { const st = stage(); if (st) goToRef(st, r); setOpen(false); }}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={r.picture} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+              </button>
+              <span className="absolute flex gap-0.5" style={{ top: 2, right: 2 }}>
+                <a href={r.picture} download={`${model.replace(/[^\w.-]+/g, "_")}-still-${r.frame ?? 0}.jpg`} aria-label="Save this still" title="Save this still" className="rounded bg-black/60 p-0.5 text-white"><Download style={{ width: 10, height: 10 }} /></a>
+                <button type="button" data-model-still-drop={r.id} aria-label="Drop this still" title="Drop this still" className="rounded bg-black/60 p-0.5 text-white" onClick={() => removeRef(model, r.id)}><X style={{ width: 10, height: 10 }} /></button>
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}

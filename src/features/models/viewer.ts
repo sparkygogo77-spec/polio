@@ -19,6 +19,38 @@ import { chargeOf, ChargePlayer } from "./float/charge";
 export type ViewName = "front" | "back" | "right" | "left" | "top" | "bottom";
 export type Look = "material" | "solid";
 export type CameraInfo = { azimuth: number; polar: number; distance: number; target: [number, number, number]; fov: number };
+/**
+ * 🎞 VIEWER (J, 28 Nov 2026: "first person view, third person back camera angles that follow of course … 1st and 3rd
+ * person front please always an option"): the three game cameras, named by 🎥 ANGLES' codes.
+ */
+export type FollowCode = "1P" | "3P-BACK" | "3P-FRONT";
+export const FOLLOWS: { code: FollowCode; label: string; title: string }[] = [
+  { code: "1P", label: "1st", title: "First person: from his eyes, following the body" },
+  { code: "3P-BACK", label: "3rd back", title: "Third person back (F5): 4 blocks behind, following the body" },
+  { code: "3P-FRONT", label: "3rd front", title: "Third person front (F5 twice): 4 blocks in front, facing him" },
+];
+/** Player eyes above the feet, and the game's third-person distance, in blocks (one model unit is one block). */
+export const EYE = 1.62;
+export const THIRD = 4;
+/** Which of the file's own cameras is which code: its name, by 🎥 ANGLES' codes or plain words. */
+export function followOfName(name: string): FollowCode | null {
+  const n = name.toLowerCase().replace(/[\s_.-]+/g, "");
+  if (/(3pback|thirdpersonback|tpback|f5back|back3p)/.test(n)) return "3P-BACK";
+  if (/(3pfront|thirdpersonfront|tpfront|f5front|front3p)/.test(n)) return "3P-FRONT";
+  if (/^(cam(era)?)?(1p|firstperson|fp|pov|eyes?)(cam(era)?)?\d*$/.test(n)) return "1P";
+  return null;
+}
+/**
+ * The frame rate a take was recorded at, from its keys: one over the shortest step between two keys of any track
+ * (Blender bakes a key per frame; a sparse take's keys still sit on whole frames). Null with no keys.
+ */
+export function fpsOfTimes(tracks: ArrayLike<number>[]): number | null {
+  let step = Infinity;
+  for (const t of tracks) for (let i = 1; i < t.length; i++) { const d = t[i]! - t[i - 1]!; if (d > 1e-4 && d < step) step = d; }
+  if (!Number.isFinite(step)) return null;
+  const f = Math.round(1 / step);
+  return f >= 1 && f <= 240 ? f : null;
+}
 
 /** The angle the review site opened takes at ("35deg 75deg auto"). */
 const HOME = { azimuth: 35, polar: 75 };
@@ -76,6 +108,10 @@ export class ModelStage {
    * still on its frame while true; `seek` moves it by hand. Plays on a loop by itself until J pauses it.
    */
   paused = false;
+  /** 🎞 VIEWER: the game camera riding with the body, or null for the free orbit. */
+  follow: FollowCode | null = null;
+  /** The file's own cameras, by code (glTF cameras named 1P / 3P-BACK / 3P-FRONT). */
+  private fileCams = new Map<FollowCode, THREE.Camera>();
   /** 🏮 MODELBOARD: a faint floor grid under a floating model (the background J picks; `float/store.ts` `bg`). */
   private floorOn = false;
   /** A baked light timeline in the file (the Dark Lantern's G3 charge), playing on a loop by itself (`float/charge.ts`). */
@@ -168,6 +204,7 @@ export class ModelStage {
       this.lastPlay = clock;
       if (this.mixer && !this.paused) { this.mixer.update(real); this.dirty = true; }
       if (this.charge && !this.paused) { this.charge.tick(real); this.dirty = true; }
+      if (this.follow) this.ride();
       /* Drawn only when something moved: a pass of two thousand meshes would otherwise hold the page every frame. */
       if (this.controls.update() || this.dirty) {
         this.dirty = false;
@@ -224,6 +261,9 @@ export class ModelStage {
       this.setModel(gltf.scene, name ?? url.split("/").pop() ?? "model");
       /* 🏮 MODELBOARD: the Models page plays the file's animation too (it has Play / Pause now). */
       this.play(gltf);
+      this.fileCams.clear();
+      for (const c of gltf.cameras ?? []) { const code = followOfName(c.name) ?? followOfName(c.parent?.name ?? ""); if (code && !this.fileCams.has(code)) this.fileCams.set(code, c); }
+      if (this.follow) this.setFollow(this.follow);
     } finally {
       for (const u of urls) URL.revokeObjectURL(u);
     }
@@ -291,6 +331,102 @@ export class ModelStage {
     if (longest && longest.duration > 0) return { time: this.mixer?.existingAction(longest)?.time ?? 0, duration: longest.duration, paused: this.paused };
     if (this.charge) return { time: (this.charge.state() as unknown as { time: number }).time, duration: this.charge.duration, paused: this.paused };
     return null;
+  }
+
+  /** 🎞 VIEWER: the frame rate the take was recorded at (its keys), 24 for a baked light timeline, null for a still. */
+  fps(): number | null {
+    const tracks = this.clips.flatMap((c) => c.tracks.map((t) => t.times));
+    return fpsOfTimes(tracks) ?? (this.clips.length || this.charge ? 24 : null);
+  }
+
+  /** 🎞 VIEWER: which game cameras the file has of its own (the rest are made from the body). */
+  ownCameras(): FollowCode[] { return [...this.fileCams.keys()]; }
+
+  /** 🎞 VIEWER: ride a game camera with the body (null: back to the free orbit). */
+  setFollow(code: FollowCode | null) {
+    if (!code) { this.leaveFollow(); this.dirty = true; this.onChange(); return; }
+    this.follow = code;
+    this.turntable = false;
+    this.controls.enabled = false;
+    this.ride();
+  }
+
+  /** The body the game cameras follow: its head (a bone or part named head), else the biggest skinned part, else the model. */
+  private body(): { eye: THREE.Vector3; forward: THREE.Vector3 } | null {
+    const root = this.root;
+    if (!root) return null;
+    root.updateMatrixWorld(true);
+    let head: THREE.Object3D | null = null;
+    root.traverse((o) => { if (!head && /head/i.test(o.name) && !/headset|header|headlight/i.test(o.name)) head = o; });
+    const q = new THREE.Quaternion();
+    const eye = new THREE.Vector3();
+    let from: THREE.Object3D = root;
+    if (head) {
+      from = head;
+      (head as THREE.Object3D).getWorldPosition(eye);
+      /* A Minecraft head turns on the neck: the eyes are about 0.12 above that point. */
+      eye.y += 0.12;
+    } else {
+      /* No head: the body's box, feet at its bottom, eyes 1.62 up (or near its top when it is smaller than a player). */
+      let body: THREE.Object3D = root;
+      let most = -1;
+      root.traverse((o) => { const m = o as THREE.SkinnedMesh; if (m.isSkinnedMesh) { const n = m.geometry.attributes.position?.count ?? 0; if (n > most) { most = n; body = m; } } });
+      const box = new THREE.Box3().setFromObject(body);
+      if (box.isEmpty()) return null;
+      box.getCenter(eye);
+      const h = box.max.y - box.min.y;
+      eye.y = box.min.y + (h >= EYE ? EYE : h * 0.9);
+      from = body;
+    }
+    from.getWorldQuaternion(q);
+    /* Blender's front is -Y, the exporter's +Z: a rig faces +Z here. */
+    const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
+    if (forward.lengthSq() < 1e-6) forward.set(0, 0, 1);
+    return { eye, forward: forward.normalize() };
+  }
+
+  /** Puts the camera where the game camera is this frame. */
+  private ride() {
+    const code = this.follow;
+    if (!code) return;
+    const own = this.fileCams.get(code);
+    if (own) {
+      own.updateMatrixWorld(true);
+      own.getWorldPosition(this.camera.position);
+      own.getWorldQuaternion(this.camera.quaternion);
+      const pc = own as THREE.PerspectiveCamera;
+      if (pc.isPerspectiveCamera && Math.abs(pc.fov - this.camera.fov) > 0.01) { this.camera.fov = pc.fov; this.camera.near = 0.05; this.camera.updateProjectionMatrix(); }
+      this.controls.target.copy(new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion).add(this.camera.position));
+    } else {
+      const b = this.body();
+      if (!b) return;
+      /* The game's 70° view, with a near plane small enough for the hand in first person. */
+      if (Math.abs(this.camera.fov - 70) > 0.01) { this.camera.fov = 70; this.camera.near = 0.05; this.camera.updateProjectionMatrix(); }
+      const level = new THREE.Vector3(b.forward.x, 0, b.forward.z);
+      if (level.lengthSq() < 1e-6) level.set(0, 0, 1);
+      level.normalize();
+      if (code === "1P") {
+        this.camera.position.copy(b.eye);
+        this.controls.target.copy(b.eye).add(b.forward);
+      } else {
+        const side = code === "3P-BACK" ? -1 : 1;
+        this.camera.position.copy(b.eye).addScaledVector(level, side * THIRD);
+        this.controls.target.copy(b.eye);
+      }
+      this.camera.lookAt(this.controls.target);
+    }
+    this.dirty = true;
+    this.onChange();
+  }
+
+  /** The free orbit again, with the viewer's own 40° lens. */
+  private leaveFollow() {
+    if (!this.follow && this.camera.fov === 40) return;
+    this.follow = null;
+    this.controls.enabled = true;
+    this.camera.fov = 40;
+    this.camera.near = this.radius / 500;
+    this.camera.updateProjectionMatrix();
   }
 
   /** 🏮 MODELBOARD: puts every clip (and the charge) at one time, playing or paused. */
@@ -436,6 +572,7 @@ export class ModelStage {
   /** Reset view: the whole model, from the review site's angle. Home in Blender. */
   reset() {
     this.turntable = false;
+    this.leaveFollow();
     this.frameAll(true);
   }
 
@@ -448,6 +585,7 @@ export class ModelStage {
 
   /** Blender's numpad views: 1 front, 3 right, 7 top; with Ctrl the opposite side. */
   view(name: ViewName) {
+    this.leaveFollow();
     const d = DIRS[name];
     const dist = this.camera.position.distanceTo(this.controls.target) || this.fitDistance(this.radius);
     const pos = this.controls.target.clone().addScaledVector(d.clone().normalize(), dist);
@@ -518,6 +656,7 @@ export class ModelStage {
 
   setView(position: THREE.Vector3, target: THREE.Vector3) {
     this.turntable = false;
+    this.leaveFollow();
     this.controls.target.copy(target);
     this.camera.position.copy(position);
     this.camera.lookAt(target);
