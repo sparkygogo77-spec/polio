@@ -1467,6 +1467,28 @@
       "merge": 219
     },
     {
+      "commit": "lane",
+      "at": "2026-11-28T02:45:34Z",
+      "added": [
+        { "words": "A part of a picked interface carries its own picture: drag it and the picture goes with it, leaving the panel behind it", "where": "[data-dissect-press]", "in": "Builder, an Interface board", "explain": "Pick a piece of the Builder onto an Interface board, then drag any part of it: its picture moves too, even past the piece's edge, and the spot it left shows the panel behind it." }
+      ],
+      "removed": [
+        { "words": "Empty boxes moving over a still picture of the piece" }
+      ],
+      "merge": 220
+    },
+    {
+      "merge": 221,
+      "commit": "lane",
+      "at": "2026-11-28T05:30:00Z",
+      "added": [
+        { "words": "Chats can work inside your open Builder: move, stretch, restyle, retext and add parts, each call one Undo step", "where": "[data-drive-cursor]", "in": "Builder, the board", "explain": "A chat acts only on the board you gave it (your Mark up press, or the item in its brief) through the Polio Helper, in about a tenth of a second. Its cursor leaves its own pane in the C-Panel, tied to it by a line in its colour, does the work on the part, and goes back. Ctrl+Z takes a chat's whole call back. It needs the updated Polio Helper." },
+        { "words": "Open a chat's pane to watch it work: its actions stream in as numbered terminal lines, each lit while it runs", "where": "[data-drive-watch]", "in": "C-Panel, a chat's pane", "explain": "While its pane is open, the chat's work plays out one action at a time under its cursor, so you can watch it build. Press its cursor to open its pane." },
+        { "words": "Stop key in the C-Panel head halts every chat working in your Builder at once", "where": "[data-drive-stop]", "in": "C-Panel head", "explain": "Pressed, no chat can act in your Builder until you press it again. The chat cursors switch beside it hides the cursors." }
+      ],
+      "removed": []
+    },
+    {
       "merge": "lane",
       "commit": "lane",
       "at": "2026-11-28T04:30:00Z",

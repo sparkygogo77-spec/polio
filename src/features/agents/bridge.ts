@@ -353,7 +353,8 @@ const refused: { id: string; says: string }[] = [];
  * (`oneStepSince`) makes the request a single Ctrl+Z. The Duplicate for a
  * big change is made before anything moves, so it is the before.
  */
-export async function apply(r: Extract<SiteRequest, { op: "apply" }>): Promise<SiteReply> {
+/* 🛞 DRIVE: `quiet` leaves the timeline alone, for a watched call that lands its steps one at a time and names itself once. */
+export async function apply(r: Extract<SiteRequest, { op: "apply" }>, opts: { quiet?: boolean } = {}): Promise<SiteReply> {
   const reply = (body: { ok: true; result: unknown } | { ok: false; says: string }): SiteReply => ({ source: "polio-builder", kind: "site", v: 1, id: r.id, ...body });
   const why = checkApply(r, boardNow());
   if (why.length) { refused.push({ id: r.id, says: why.join("; ") }); return reply({ ok: false, says: why.join("; ") }); }
@@ -429,13 +430,13 @@ export async function apply(r: Extract<SiteRequest, { op: "apply" }>): Promise<S
   if (added.length || grouped.length) { const alive = new Set(useStudio.getState().nodes.map((n) => n.id)); useStudio.setState({ selection: pickedBefore.filter((id) => alive.has(id)) }); }
   /* Named on the timeline, as an update: "Agent: calmer hero". Threads are not in the document, so this is no undo step of its own. */
   const name = `Agent: ${r.name.trim()}`;
-  useStudio.getState().landThread({ mode: "agent", ask: name, answer: `${touched} part${touched === 1 ? "" : "s"} changed in one step`, changes: did, state: "done" });
+  if (!opts.quiet) useStudio.getState().landThread({ mode: "agent", ask: name, answer: `${touched} part${touched === 1 ? "" : "s"} changed in one step`, changes: did, state: "done" });
   const entry: Applied = { id: r.id, name, touched, duplicate, compare, at: Date.now() };
   applied.push(entry);
   return reply({ ok: true, result: { name, touched, steps: did, undo: "one step", duplicate, compare, version: boardVersion(), ...(added.length ? { added } : {}), ...(grouped.length ? { grouped } : {}) } });
 }
 
-async function answer(r: SiteRequest): Promise<SiteReply> {
+export async function answer(r: SiteRequest): Promise<SiteReply> {
   const base = { source: "polio-builder" as const, kind: "site" as const, v: 1 as const, id: r.id };
   const site = useBuilds.getState().activeId;
   if (r.op !== "apply" && r.site !== undefined && r.site !== site) return { ...base, ok: false, says: `the request is for site ${JSON.stringify(r.site)}, but the open site is ${JSON.stringify(site)}` };

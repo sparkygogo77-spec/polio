@@ -28,6 +28,7 @@ const ImportStrip = siteOnly(AnyImportStrip);
 import { placeBring, takeKeptBring } from "../bringRepo";
 import { Workspace } from "../Workspace";
 import { LiveWork } from "@/features/agents/livework/LiveWork";
+import { Drive } from "@/features/agents/drive/Drive";
 import { useBuilds } from "@/features/builds/store";
 import { ImportFlow } from "../ImportFlow";
 import { PreviewWindow } from "../Preview";
@@ -397,6 +398,8 @@ export function StudioPage() {
         {oneGround ? <Workspace /> : null}
         {/* 👾 LIVEWORK (J, 28 Nov): each working chat as its own cursor over the workspace, its change rendering in. */}
         <LiveWork />
+        {/* 🛞 DRIVE (J, 28 Nov): a chat's cursor while it acts in this Builder, and the channel it acts through. */}
+        <Drive />
         {/* Colour and texture on the left; the parts library lives under the
             board now, so the board keeps the width. */}
         {/*
