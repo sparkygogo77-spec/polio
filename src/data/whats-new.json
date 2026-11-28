@@ -1555,12 +1555,14 @@
         { "words": "Pick what stands behind a model: nebula, black, grey, midnight, dusk or light, top right; it is remembered", "where": "[data-model-bg-picker]", "in": "A model open in the workspace" },
         { "words": "One slim bar under the model: Mark up, Record, the folder's models and a small Play with its scrubber", "where": "[data-model-bar]", "in": "A model open in the workspace", "explain": "Everything for the model in one thin line; the help shows when you point at the model." },
         { "words": "Record: your turns, their speed, your strokes and stills become one line in your terminal, with a cube", "where": "[data-model-record]", "in": "A model open in the workspace", "explain": "Press Rec, turn the model and draw; the camera key keeps a view. Stop puts a short JSON and the stills in your terminal, ready to send." },
-        { "words": "Lanterns sorts by size, length and complexity, and filters by kind of action", "where": "[data-cpanel-files-sort]", "in": "C-Panel → Files → Lanterns" }
+        { "words": "Lanterns sorts by size, length and complexity, and filters by kind of action", "where": "[data-cpanel-files-sort]", "in": "C-Panel → Files → Lanterns" },
+        { "words": "A reload keeps the model you were viewing: the same file, frame, camera, pause and background", "where": "[data-model-focus-stage]", "in": "A model open in the workspace", "explain": "Refresh and you are back where you were. If its file is gone, one line says so." }
       ],
       "removed": [
         { "words": "The grid lines under a model (the faint red and green axes stay)" },
         { "words": "The round play button and the stacked bars under a model" },
-        { "words": "The 'Drag turns' help line under a model" }
+        { "words": "The 'Drag turns' help line under a model" },
+        { "words": "A reload putting you back on the board, out of the model you were viewing" }
       ]
     }
   ]
