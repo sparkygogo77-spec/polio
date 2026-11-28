@@ -1312,6 +1312,18 @@
         { "words": "The recap cut to one line on a question" }
       ],
       "merge": 207
+    },
+    {
+      "commit": "lane",
+      "at": "2026-11-28T01:30:00Z",
+      "added": [
+        { "words": "A control console along the bottom of the workspace, in copper: drag its top edge to resize, fold it with its arrow", "where": "[data-control-console]", "in": "Builder, along the bottom", "explain": "Every mark and move tool now sits here in one row. On a board a move is a real move; on the live site it becomes a note of what moved where." },
+        { "words": "One row of tools: Move, Connect, Draw a space, Draw, Box, Words (Aa), Erase, with the tool's own settings beside them", "where": "[data-console-group]", "in": "Builder, the control console" },
+        { "words": "Graphs above the console: chats' context over time, the last merges, and checks waiting for you", "where": "[data-console-outputs]", "in": "Builder, just above the control console" }
+      ],
+      "removed": [
+        { "words": "The tool picker and the Draw a space button from the top bar (they are in the console now)", "near": "[data-studio-bar]", "side": "below" }
+      ]
     }
   ]
 }

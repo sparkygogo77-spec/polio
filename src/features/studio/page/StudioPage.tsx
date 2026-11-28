@@ -68,6 +68,7 @@ import { AgentsLeftPanel } from "@/features/agents/AgentsLeft";
 import { MergeNews } from "@/features/whatsnew/MergeNews";
 import { useAgents } from "@/features/agents/store";
 import { PlaceOrbs } from "@/features/placeorbs/PlaceOrbs";
+import { ControlConsole } from "@/features/console/ControlConsole";
 
 export function StudioPage() {
   useStudioHydration();
@@ -626,6 +627,8 @@ export function StudioPage() {
           {design ? <PartFocus /> : null}
           {fitSideways ? <SideScrollBar /> : null}
           {agentsLeft ? null : shelfBand}
+          {/* 🕹 CONSOLE (J, 27 Nov 2026): the control console along the bottom of the workspace, right of the C-Panel. */}
+          {book ? null : <ControlConsole />}
         </div>
 
       </div>
