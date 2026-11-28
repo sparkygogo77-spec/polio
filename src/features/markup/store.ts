@@ -9,6 +9,7 @@
  */
 import { create } from "zustand";
 import { closeDock, useAgents } from "@/features/agents/store";
+import { freeze, unfreeze } from "./freeze";
 
 /** `sent`: ✍️ WORDS: what the tool row's last Send carried, whole (J's words and every edit's line and note), so the
  *  Agents panel shows J what went, as he reads his chats there (J, 18 Nov 2026). */
@@ -18,12 +19,15 @@ export const useMarkup = create<{ on: boolean; openedDock: boolean; words: strin
    already open, it sits above that panel's message box as before. `openedDock` stays false (kept for closeMarkup). */
 export const openMarkup = () => {
   if (useMarkup.getState().on) return;
+  /* 🧊 FREEZE: before the layer is drawn, so a hover popup under the pointer has not left yet. */
+  freeze();
   useMarkup.setState({ on: true, openedDock: false });
 };
 export const closeMarkup = () => {
   const a = useAgents.getState();
   if (useMarkup.getState().openedDock && a.open && !a.manager && !a.action) closeDock();
   useMarkup.setState({ on: false, openedDock: false });
+  unfreeze();
 };
 export const toggleMarkup = () => (useMarkup.getState().on ? closeMarkup() : openMarkup());
 /** The words in the coordinator's message box, as J types them: the note a Send from the tool row carries. */
