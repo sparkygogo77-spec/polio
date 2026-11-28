@@ -1580,6 +1580,16 @@
         { "words": "Your phone: Turn on, then open the address on your phone and type the 6-digit code; your phone sees and picks rounds from anywhere through Tailscale", "where": "[data-phone-link]", "in": "/phone → Your phone", "explain": "Only your own Tailscale devices can reach it. It stays off until you press Turn on; Turn off closes it and forgets the phone." }
       ],
       "removed": []
+    },
+    {
+      "merge": 230,
+      "commit": "lane",
+      "at": "2026-11-28T10:00:00Z",
+      "added": [
+        { "words": "A mark on a model keeps extra views: turn the model, press + beside the red dot, and the mark keeps that angle and a picture of it too", "where": "[data-float-addview]", "in": "a model in view → Mark up → a mark seen from another angle", "explain": "Each view you add gets its own small ring next to the red dot; press it to go back there. A Send carries every view, so the chat reads the line from two angles." },
+        { "words": "A reload keeps your place: the board's zoom and scroll, an open Mark up on a model, and its unsent marks", "where": "[data-frame]", "explain": "Before, a reload fitted the board afresh, closed Mark up and lost the marks on a model." }
+      ],
+      "removed": []
     }
   ]
 }

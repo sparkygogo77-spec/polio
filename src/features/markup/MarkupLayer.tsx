@@ -824,6 +824,9 @@ function Layer() {
     /* The Terminal line opens and shuts the terminal while marking; Mark up stays on and the pen keeps drawing. */
     const line = tool !== "move" ? underAt(e.clientX, e.clientY)?.closest<HTMLElement>(TERMINAL_LINE) : null;
     if (line) { line.click(); return; }
+    /* 🎯 MARKVIEW: a model mark's red way back, its added views' dots and Add view are pressed while marking too. */
+    const dot = tool !== "move" ? underAt(e.clientX, e.clientY)?.closest<HTMLElement>("[data-float-back], [data-float-view], [data-float-addview]") : null;
+    if (dot) { dot.click(); return; }
     setEditing(null);
     if (tool === "rename") { openRename(e.clientX, e.clientY); return; }
     if (tool === "focus") {

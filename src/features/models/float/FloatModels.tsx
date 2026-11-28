@@ -21,7 +21,7 @@ import type { ModelStage } from "../viewer";
 import type { Mark3d } from "@/features/markup/model/session";
 import type { Adhere } from "@/features/markup/model/correction";
 import { SplitStage } from "../split/SplitStage";
-import { addFloating, besideFloating, focusFloating, loadFloating, moveFloating, registerSink, removeFloating, selectFloating, setStageBg, settleFloating, keepView, readView, takePendingView, useLostView, STAGE_BGS, bgFill, sourceOf, stepModel, useFloatModels, viewModel, type FloatModel, type FloatSource, type StageBg } from "./store";
+import { addFloating, besideFloating, focusFloating, loadFloating, moveFloating, registerSink, removeFloating, selectFloating, setStageBg, settleFloating, keepView, readView, keepMarks, readMarks, takePendingView, useLostView, STAGE_BGS, bgFill, sourceOf, stepModel, useFloatModels, viewModel, type FloatModel, type FloatSource, type StageBg } from "./store";
 
 type Live = { stage: ModelStage; mark: Mark3d };
 const live = new Map<string, Live>();
@@ -85,6 +85,10 @@ function installHook(page: () => Box | null) {
     paneCheck: (id: string, stroke: number) => live.get(id)?.mark.paneCheck(stroke) ?? null,
     away: (id: string) => live.get(id)?.mark.awayMarks() ?? [],
     backTo: (id: string, stroke: number) => live.get(id)?.mark.backTo(stroke),
+    /* 🎯 MARKVIEW: a mark's added views, and the record a Send carries (tests/markview.mjs). */
+    addView: (id: string, stroke: number) => live.get(id)?.mark.addView(stroke) ?? 0,
+    goView: (id: string, stroke: number, at: number) => live.get(id)?.mark.goView(stroke, at),
+    payload: async (id: string) => { const mk = live.get(id)?.mark; if (!mk) return null; const p = await mk.payload(""); return JSON.parse(JSON.stringify(p)); },
     /* The light and what plays: the rig Blender rebuilds, the clips and the charge, a still of one moment. */
     rig: (id: string) => live.get(id)?.stage.rig() ?? null,
     playing: (id: string) => live.get(id)?.stage.playing() ?? null,
@@ -102,6 +106,8 @@ function FloatModelView({ m, zoom, selected, focused }: { m: FloatModel; zoom: n
   const [hover, setHover] = React.useState(false);
   /* 🏮 MODELBOARD: the mark-up's panel (Send to the coordinator) beside the model in view, closed by × or Escape. */
   const [panel, setPanel] = React.useState(false);
+  const panelOpen = React.useRef(false);
+  panelOpen.current = panel;
   const [note, setNote] = React.useState("");
   const [session, setSession] = React.useState<Mark3d | null>(null);
   const bg = useFloatModels((s) => s.bg);
@@ -121,7 +127,7 @@ function FloatModelView({ m, zoom, selected, focused }: { m: FloatModel; zoom: n
       if (!st || readView()?.id !== m.id) return;
       const tl = st.timeline();
       const p = st.camera.position, t = st.controls.target;
-      keepView({ id: m.id, name: m.name, ...(tl ? { frame: Math.floor(tl.time * 24) + 1, paused: tl.paused } : {}), cam: { p: [p.x, p.y, p.z], t: [t.x, t.y, t.z] } });
+      keepView({ id: m.id, name: m.name, ...(tl ? { frame: Math.floor(tl.time * 24) + 1, paused: tl.paused } : {}), cam: { p: [p.x, p.y, p.z], t: [t.x, t.y, t.z] }, ...(panelOpen.current ? { markup: true } : {}) });
     };
     const iv = window.setInterval(save, 500);
     window.addEventListener("pagehide", save);
@@ -164,6 +170,14 @@ function FloatModelView({ m, zoom, selected, focused }: { m: FloatModel; zoom: n
       setSession(mark);
       /* Part 7: a reload brings back the frame, the play state and the camera it was left on. */
       const back = takePendingView(m.id);
+      /* 🎯 MARKVIEW part 3: the unsent marks (and the views added to them) laid again, then kept as they change. */
+      try { mark.restore(readMarks(m.id)); } catch { /* a kept mark-up that no longer lays is left out */ }
+      let saving = 0;
+      mark.subscribe(() => {
+        if (saving) return;
+        saving = window.setTimeout(() => { saving = 0; keepMarks(m.id, mark.corrections.length ? mark.saved() : null); }, 300);
+      });
+      if (back?.markup) { setPanel(true); openMarkup(); }
       if (back) {
         if (back.cam) stage.setViewAt(back.cam.p, back.cam.t);
         if (typeof back.frame === "number") stage.seek((back.frame - 1) / 24);
@@ -281,17 +295,44 @@ function FloatModelView({ m, zoom, selected, focused }: { m: FloatModel; zoom: n
     >
       <div ref={host} data-float-canvas="" className="h-full w-full" />
       {marks.away.map((a) => (
-        <button
-          key={a.stroke}
-          type="button"
-          data-float-back={a.stroke}
-          aria-label="Back to the view this mark was drawn from"
-          title="Back to the view it was drawn from"
-          className="absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full"
-          style={{ left: a.x, top: a.y, background: a.color, boxShadow: `0 0 0 2px rgba(10,6,20,.7), 0 0 8px ${a.color}` }}
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => { e.stopPropagation(); live.get(m.id)?.mark.backTo(a.stroke); }}
-        />
+        <React.Fragment key={a.stroke}>
+          <button
+            type="button"
+            data-float-back={a.stroke}
+            aria-label="Back to the view this mark was drawn from"
+            title="Back to the view it was drawn from"
+            className="absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full"
+            style={{ left: a.x, top: a.y, background: a.color, boxShadow: `0 0 0 2px rgba(10,6,20,.7), 0 0 8px ${a.color}` }}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => { e.stopPropagation(); live.get(m.id)?.mark.backTo(a.stroke); }}
+          />
+          {/* 🎯 MARKVIEW: each view J added to this mark (press = go there), then the key that adds the view he is on. */}
+          {Array.from({ length: a.views }, (_, i) => (
+            <button
+              key={i}
+              type="button"
+              data-float-view={`${a.stroke}:${i}`}
+              aria-label={`Go to view ${i + 2} of this mark`}
+              title={`View ${i + 2}: go there`}
+              className="absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full"
+              style={{ left: a.x + 14 * (i + 1), top: a.y, background: "transparent", border: `2px solid ${a.color}`, boxShadow: "0 0 0 1px rgba(10,6,20,.7)" }}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => { e.stopPropagation(); live.get(m.id)?.mark.goView(a.stroke, i); }}
+            />
+          ))}
+          {a.views < 6 ? (
+            <button
+              type="button"
+              data-float-addview={a.stroke}
+              aria-label="Add this view to the mark"
+              title="Add this view: the mark keeps the angle you see it from now"
+              className="tactile absolute flex size-3.5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full text-[10px] font-bold leading-none"
+              style={{ left: a.x + 14 * (a.views + 1), top: a.y, background: "rgba(10,6,20,.8)", color: a.color, border: `1px solid ${a.color}` }}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => { e.stopPropagation(); live.get(m.id)?.mark.addView(a.stroke); }}
+            >+</button>
+          ) : null}
+        </React.Fragment>
       ))}
       {said ? <p className="absolute inset-x-2 bottom-2 text-center text-[11px] text-white/70">{said}</p> : null}
       {focused && marks.count ? (
