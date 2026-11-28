@@ -126,7 +126,8 @@ function EmojiPicker({ current, onPick, onClose }: { current: NameOption; onPick
 }
 
 export function NamingCard({ ask, now }: { ask: NamingAsk; now: number }) {
-  const [opened] = React.useState(() => Date.now());
+  /* 🧱 LAYERS: `now` is the layer's clock, which stands still while the card is covered or a round is full screen. */
+  const [opened] = React.useState(() => now);
   const [touched, setTouched] = React.useState<number | null>(null);
   const [options, setOptions] = React.useState<NameOption[]>(() => (ask.options.length ? ask.options : localRoll("start", ask.task, [], ask.at)));
   const [selected, setSelected] = React.useState(0);
@@ -163,7 +164,7 @@ export function NamingCard({ ask, now }: { ask: NamingAsk; now: number }) {
   }, [ask]);
   React.useEffect(() => { if (left === 0 && touched === null) void use(nameToUse(options, selected, fourth), "time"); }, [left, touched, options, selected, fourth, use]);
 
-  const touch = () => { if (touched === null) setTouched(Date.now()); };
+  const touch = () => { if (touched === null) setTouched(now); };
   const run = async (mode: NameMode, i: number | null) => {
     const from = (i === null ? options[selected] : options[i]) ?? null;
     setBusy(mode); setRetry(null); setSays("");

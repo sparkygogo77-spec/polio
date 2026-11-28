@@ -29,7 +29,8 @@ export const agents = defineFeature({
     /* LEFTDOCK (J, 2026-11-15): no Agents button and no question ball in the top bar; the green key on the board's tool
        row is the Agents button (`AgentsLeft.tsx#AgentsKey`). This draws nothing: the whole-screen manager and the chooser. */
     { id: "agents.host", order: 98.7, component: AgentsHost, routes: onSiteRoutes },
-    /* 🏷️ NAMETAG (J, 17 Nov 2026): the naming card every new chat opens with, at the bottom right; draws nothing until one is open. */
+    /* 🏷️ NAMETAG (J, 17 Nov 2026): the naming card every new chat opens with; draws nothing until one is open.
+       🧱 LAYERS: mounted here for its routes only; it draws into the bottom-right stack at the page root (`core/layers.ts`). */
     { id: "agents.naming", order: 98.8, component: NamingLayer, routes: onSiteRoutes },
   ],
   contextMenus: [

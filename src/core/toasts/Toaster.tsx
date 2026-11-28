@@ -1,5 +1,7 @@
 "use client";
 import * as React from "react";
+import { createPortal } from "react-dom";
+import { CORNER_MAX, LAYERS, cornerRoom, setCornerSlot, useCorner, type CornerRoom } from "@/core/layers";
 import { AlertTriangle, Bell, CheckCircle2, ChevronDown, ChevronUp, X, XCircle } from "lucide-react";
 import { useToasts } from "./store";
 import { useSettingValue } from "@/core/settings/useSetting";
@@ -111,39 +113,65 @@ export function Toaster() {
           : position === "bottom-center"
             ? "bottom-2 left-1/2 -translate-x-1/2 items-center"
             : "bottom-2 right-3 items-end";
+  const corner = !position || position === "bottom-right";
   const bottom = position?.startsWith("bottom");
   /*
-   * CLEAR OF WHAT IS ALREADY IN THE CORNER. The Builder keeps its phone
-   * preview in the bottom-right corner, and a toast there sat over the
-   * preview's own Expand button: a press meant for one hit the other's
-   * Dismiss. When a corner window is there, the toasts stand above it.
+   * 🧱 LAYERS: ONE STACK IN THE CORNER. Toasts and the naming cards used to
+   * keep two piles in the same bottom-right corner and lie over each other's
+   * buttons, and both lay over an open round's Choose / Tweak / Grid row.
+   * Now the corner is one stack, drawn at the page root on its own rung
+   * (`core/layers.ts`): naming cards on top (they wait for you), toasts under
+   * them, newest highest, at most three rows and the rest folded into
+   * "N more". The whole stack stands above any button in its column (the
+   * round's foot row, the phone preview, the prompt box).
    */
-  const lift = useCornerLift(bottom && position !== "bottom-left" && position !== "bottom-center" && toasts.length > 0);
-  return (
-    <div data-toaster="" className={cn("pointer-events-none fixed z-[65] flex flex-col gap-2", pos, bottom ? "flex-col-reverse" : "")} style={lift ? { bottom: lift } : undefined}>
-      {toasts.map((t) => (
-        <Toast key={t.id} t={t} />
-      ))}
-    </div>
+  const cards = useCorner((s) => s.cards);
+  const [all, setAll] = React.useState(false);
+  const room = Math.max(0, CORNER_MAX - Math.min(cards, 2));
+  const shown = corner && !all && toasts.length > room ? toasts.slice(toasts.length - room) : toasts;
+  const folded = toasts.length - shown.length;
+  React.useEffect(() => { if (!folded) setAll(false); }, [folded]);
+  const stack = React.useRef<HTMLDivElement | null>(null);
+  const { lift, ceil } = useRoom(stack);
+  const [mounted, setMounted] = React.useState(false);
+  React.useEffect(() => setMounted(true), []);
+  if (!mounted) return null;
+  const list = shown.map((t) => <Toast key={t.id} t={t} />);
+  return createPortal(
+    <>
+      {!corner ? (
+        <div data-toaster="" className={cn("pointer-events-none fixed flex flex-col gap-2", pos, bottom ? "flex-col-reverse" : "")} style={{ zIndex: LAYERS.notices }}>{list}</div>
+      ) : null}
+      <div ref={stack} data-notice-stack="" data-toaster={corner ? "" : undefined} data-notice-lift={lift} data-notice-ceil={ceil}
+        className="pointer-events-none fixed right-3 flex flex-col-reverse items-end gap-2"
+        style={{ zIndex: LAYERS.notices, bottom: lift, maxHeight: `calc(100dvh - ${lift + ceil}px)`, overflowY: "auto" }}>
+        {corner ? list : null}
+        {corner && folded ? (
+          <button type="button" data-notice-more={folded} onClick={() => setAll(true)} title="Show every message"
+            className="pointer-events-auto rounded-md border border-border glass px-2 py-0.5 text-small text-fg-muted shadow-pop hover:text-fg">
+            {folded} more
+          </button>
+        ) : null}
+        <div ref={setCornerSlot} data-notice-slot="" className="flex flex-col items-end gap-2 empty:hidden" />
+      </div>
+    </>,
+    document.body,
   );
 }
 
-/** How far above the bottom edge the toasts stand to clear a corner window (`[data-preview-window]`), or null. */
-function useCornerLift(on: boolean): number | null {
-  const [lift, setLift] = React.useState<number | null>(null);
+/** Where the corner stack may stand (`cornerRoom`), read again as things move. */
+function useRoom(stack: React.RefObject<HTMLDivElement | null>): CornerRoom {
+  const [room, setRoom] = React.useState<CornerRoom>({ lift: 8, ceil: 56 });
   React.useEffect(() => {
-    if (!on) { setLift(null); return; }
     const read = () => {
-      const w = document.querySelector("[data-preview-window]") as HTMLElement | null;
-      const r = w?.getBoundingClientRect();
-      /* Only a window that reaches the right-hand third of the screen is in the toasts' way. */
-      const next = r && r.width > 0 && r.right > window.innerWidth * 0.66 && r.bottom > window.innerHeight - 200 ? Math.round(window.innerHeight - r.top + 8) : null;
-      setLift((was) => (was === next ? was : next));
+      const r = stack.current?.getBoundingClientRect();
+      const next = cornerRoom(r?.width || undefined, r?.height ?? 0);
+      setRoom((was) => (was.lift === next.lift && was.ceil === next.ceil ? was : next));
     };
     read();
     const id = window.setInterval(read, 400);
     window.addEventListener("resize", read);
     return () => { window.clearInterval(id); window.removeEventListener("resize", read); };
-  }, [on]);
-  return lift;
+  }, [stack]);
+  return room;
 }
