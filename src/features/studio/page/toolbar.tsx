@@ -28,7 +28,9 @@ export function Toolbar({ libraryOpen, onToggleLibrary }: { libraryOpen: boolean
   const iface = useInterfaceOpen();
   const agentsOpen = useAgents((s) => s.open);
   const agentsWhole = useAgents((s) => s.manager);
-  const sideOn = agentsOpen ? !agentsWhole : libraryOpen;
+  /* 🕹 CONSOLE Part 2: on a wide window the side panel lives in the C-Panel, so the key is lit only while the C-Panel is. */
+  const wideSettings = !useMedia("(max-width: 767px)");
+  const sideOn = agentsOpen ? !agentsWhole : wideSettings ? false : libraryOpen;
   // The More key exists only while the bar is folding controls away: on a
   // wide bar it is not drawn at all, because a hidden control is a control.
   const folding = useMedia(FOLDING);
