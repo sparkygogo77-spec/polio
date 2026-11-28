@@ -13,7 +13,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { gradientSky, SKY, TrueLight } from "./float/light";
+import { gradientSky, REVIEW_BLOOM, SKY, TrueLight } from "./float/light";
 import { chargeOf, ChargePlayer } from "./float/charge";
 
 export type ViewName = "front" | "back" | "right" | "left" | "top" | "bottom";
@@ -69,6 +69,59 @@ const DIRS: Record<ViewName, THREE.Vector3> = {
 const SOLID = new THREE.MeshStandardMaterial({ color: 0xcccccc, roughness: 0.85, metalness: 0 });
 const round = (n: number, d = 1) => Math.round(n * 10 ** d) / 10 ** d;
 
+/**
+ * 🐢 STUTTER (J, 28 Nov 2026: "check the builder for stutters … if i go model to model"): what a stage needs from the GPU
+ * (the WebGL renderer and its context, the sky the model is lit by, a floating model's glow passes, and the shaders all of
+ * them compiled) cost most of a second to make again on every step to the next model. A stage that closes hands them to
+ * the next one instead: one spare kit of each kind is kept, and any more let go of the GPU at once.
+ */
+type Kit = { renderer: THREE.WebGLRenderer; env: THREE.Texture; light: TrueLight | null; floating: boolean };
+const spare: Kit[] = [];
+function makeKit(floating: boolean): Kit {
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: floating, premultipliedAlpha: true });
+  if (floating) return { renderer, env: gradientSky(renderer), light: new TrueLight(renderer), floating };
+  const pm = new THREE.PMREMGenerator(renderer);
+  const env = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+  pm.dispose();
+  return { renderer, env, light: null, floating };
+}
+function takeKit(floating: boolean): Kit {
+  const at = spare.findIndex((k) => k.floating === floating);
+  if (at < 0) return makeKit(floating);
+  const kit = spare.splice(at, 1)[0]!;
+  if (kit.light) Object.assign(kit.light.bloom, REVIEW_BLOOM);
+  return kit;
+}
+function giveKit(kit: Kit) {
+  const r = kit.renderer;
+  r.setRenderTarget(null);
+  r.setAnimationLoop(null);
+  r.renderLists.dispose();
+  r.clear();
+  r.domElement.remove();
+  if (!r.getContext().isContextLost() && !spare.some((k) => k.floating === kit.floating)) { spare.push(kit); return; }
+  kit.light?.dispose();
+  kit.env.dispose();
+  r.dispose();
+  r.forceContextLoss();
+}
+/** Everything a scene holds on the GPU (geometries, materials and their pictures), let go of. */
+function freeScene(obj: THREE.Object3D, keep?: THREE.Texture) {
+  const mats = new Set<THREE.Material>();
+  obj.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (m.geometry) m.geometry.dispose();
+    const mat = m.material;
+    if (mat) for (const x of Array.isArray(mat) ? mat : [mat]) mats.add(x);
+    (o as THREE.SkinnedMesh).skeleton?.dispose();
+  });
+  for (const mat of mats) {
+    if (mat === SOLID) continue;
+    for (const v of Object.values(mat)) if (v instanceof THREE.Texture && v !== keep) v.dispose();
+    mat.dispose();
+  }
+}
+
 export class ModelStage {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
@@ -103,6 +156,8 @@ export class ModelStage {
   readonly floating: boolean;
   /** 💡 LIGHTLOOP: a floating model's light as Blender renders it (Standard, compositor Bloom), `float/light.ts`. */
   readonly light: TrueLight | null = null;
+  /** 🐢 STUTTER: the GPU half, borrowed and handed on (`takeKit`). */
+  private kit: Kit;
   /** The file's own glTF animations, playing on a loop by themselves. */
   private mixer: THREE.AnimationMixer | null = null;
   private clips: THREE.AnimationClip[] = [];
@@ -126,7 +181,8 @@ export class ModelStage {
   constructor(host: HTMLElement, opts: { floating?: boolean } = {}) {
     this.host = host;
     this.floating = !!opts.floating;
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: this.floating, premultipliedAlpha: true });
+    this.kit = takeKit(this.floating);
+    this.renderer = this.kit.renderer;
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     /* Floating: Blender's Standard view transform (no tone curve), as the Lantern renders are made. */
@@ -142,14 +198,12 @@ export class ModelStage {
     else this.scene.background = new THREE.Color(0x303030);
     if (this.floating) {
       /* One sky, light above and dark below, fills the model and shows in its reflections; Blender gets the same as its World. */
-      this.scene.environment = gradientSky(this.renderer);
+      this.scene.environment = this.kit.env;
       this.scene.environmentIntensity = 1;
-      this.light = new TrueLight(this.renderer);
+      this.light = this.kit.light;
     } else {
-      const pm = new THREE.PMREMGenerator(this.renderer);
-      this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+      this.scene.environment = this.kit.env;
       this.scene.environmentIntensity = 0.35;
-      pm.dispose();
       /* Kept low: a light grey part (Workbench's 0.8) under more than about 1.2 of light saturates to white. */
       this.scene.add(new THREE.HemisphereLight(0xffffff, 0x303030, 0.45));
     }
@@ -277,10 +331,8 @@ export class ModelStage {
   private setModel(obj: THREE.Object3D, name: string) {
     if (this.root) {
       this.scene.remove(this.root);
-      this.root.traverse((o) => {
-        const m = o as THREE.Mesh;
-        if (m.isMesh) m.geometry.dispose();
-      });
+      this.restoreLooks();
+      freeScene(this.root);
     }
     this.clearMark();
     this.originals.clear();
@@ -769,14 +821,23 @@ export class ModelStage {
     this.disposed = true;
     cancelAnimationFrame(this.raf);
     this.mixer?.stopAllAction();
-    this.light?.dispose();
+    if (this.root) this.mixer?.uncacheRoot(this.root);
     this.ro.disconnect();
     this.renderer.domElement.removeEventListener("wheel", this.onWheel, { capture: true });
     this.renderer.domElement.removeEventListener("dblclick", this.onDouble);
     this.renderer.domElement.removeEventListener("pointerup", this.onUp);
     this.controls.dispose();
-    this.renderer.dispose();
-    this.renderer.domElement.remove();
+    this.restoreLooks();
+    freeScene(this.scene, this.kit.env);
+    this.scene.environment = null;
+    this.scene.clear();
+    giveKit(this.kit);
+  }
+
+  /** The materials a look swapped out, back on their meshes, so they are freed with the model. */
+  private restoreLooks() {
+    for (const [m, mat] of this.originals) m.material = mat;
+    this.originals.clear();
   }
 }
 

@@ -1608,6 +1608,15 @@
     {
       "merge": 232,
       "commit": "lane",
+      "at": "2026-11-28T20:00:00-08:00",
+      "added": [
+        { "words": "Stepping from model to model no longer freezes: the next one opens on the GPU setup the last one left, and each model frees its memory when it goes", "where": "[data-model-focus-stage]", "in": "a model in view, the arrows", "explain": "Each step used to build a new 3D canvas and its lighting again, about a second of a still page. Your open Blender folders play no part: the Builder only reads the exported .glb files through the Helper." }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 233,
+      "commit": "lane",
       "at": "2026-11-28T20:00:00Z",
       "added": [
         { "words": "You can type in a model mark's box again: spaces and Delete work, and it holds only your words", "where": "[data-mark3d-box]", "in": "a model in view → Mark up", "explain": "The made-up sentence (\"Change the … what should change?\") is gone from the box. The part names and the angle still go with the send, as data." },
@@ -1626,7 +1635,7 @@
       ]
     },
     {
-      "merge": 233,
+      "merge": 234,
       "commit": "lane",
       "at": "2026-11-28T19:34:14+00:00",
       "added": [
