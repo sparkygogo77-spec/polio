@@ -1365,6 +1365,17 @@
         { "words": "The tool picker and the Draw a space button from the top bar (they are in the console now)", "near": "[data-studio-bar]", "side": "below" }
       ],
       "merge": 211
+    },
+    {
+      "commit": "lane",
+      "at": "2026-11-28T02:30:00Z",
+      "added": [
+        { "words": "New console: an empty box you drag tools, settings and graphs into, then place along the bottom, on the board, or leave floating", "where": "[data-console-new]", "in": "Builder, the control console", "explain": "Press New console, drag any key or graph from the console into the box, then use its keys to place it. Placed along the bottom, it becomes your console." },
+        { "words": "The side panel lives in the C-Panel now: Settings under the coordinator, every group in it, resized by its top edge and folded by its arrow", "where": "[data-cpanel-settings]", "in": "Builder, the C-Panel" }
+      ],
+      "removed": [
+        { "words": "The side panel column beside the board (the board centres in its room)", "near": "[data-studio-scroll]", "side": "left" }
+      ]
     }
   ]
 }
