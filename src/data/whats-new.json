@@ -1562,6 +1562,15 @@
         { "words": "The round play button and the stacked bars under a model" },
         { "words": "The 'Drag turns' help line under a model" }
       ]
+    },
+    {
+      "merge": 228,
+      "commit": "lane",
+      "at": "2026-11-28T07:30:00Z",
+      "added": [
+        { "words": "A phone page at /phone: pictures waiting on you (swipe, press for full screen, Pick under each), checks, chats and your newest models", "where": "[data-phone]", "in": "/phone (on this PC for now; how your phone reaches it is your pick)", "explain": "A pick there is saved exactly like a pick in the Builder, so the coordinator reads it on your next message." }
+      ],
+      "removed": []
     }
   ]
 }
