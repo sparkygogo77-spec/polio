@@ -856,7 +856,8 @@ function CubePage({ feed, chat, asks: waiting, onAsk, base, away, picked = null,
           </div>
           <div data-manager-round-pictures="" className="flex min-w-0 flex-col gap-1.5">
             {r.options.map((o) => pictureKind(o.picture) === "image"
-              ? <figure key={o.key} className="m-0"><SafePicture src={pictureUrl(base, o.picture)} alt={o.label} style={{ display: "block", width: "100%", aspectRatio: "3 / 2", objectFit: "contain", borderRadius: 4, background: "#000" }} /><figcaption style={{ fontSize: 10.5, color: SOFT }}>{o.key.toUpperCase()} · {o.label}</figcaption></figure>
+              /* 🎨 ICONS (J, 28 Nov 01:38): a press on a picture opens its round on the board, where it zooms, not in a void. */
+              ? <figure key={o.key} className="m-0"><button type="button" data-manager-round-picture={o.key} title="Open on the board: zoom with the wheel" onClick={() => onSlide(r.id)} style={{ display: "block", width: "100%", padding: 0, border: 0, background: "none", cursor: "zoom-in" }}><SafePicture src={pictureUrl(base, o.picture)} alt={o.label} style={{ display: "block", width: "100%", aspectRatio: "3 / 2", objectFit: "contain", borderRadius: 4 }} /></button><figcaption style={{ fontSize: 10.5, color: SOFT }}>{o.key.toUpperCase()} · {o.label}</figcaption></figure>
               : <span key={o.key} className="grid place-items-center rounded" style={{ aspectRatio: "3 / 2", background: "rgba(0,0,0,.5)", fontSize: 11 }}>{o.label}</span>)}
           </div>
         </Block>

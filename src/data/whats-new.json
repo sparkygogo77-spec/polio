@@ -1441,6 +1441,19 @@
     },
     {
       "commit": "lane",
+      "at": "2026-11-28T03:10:00Z",
+      "added": [
+        { "words": "Files, Questions and Pictures are coloured icons now, their count beside them; Files tilts open on hover", "where": "[data-head-files]", "in": "Builder, the C-Panel head", "explain": "No folders behind them now: each is its own colour, blue Files, amber Questions, pink Pictures. Hover Files and it opens a little." },
+        { "words": "A round's picture opens alone on the board, where the wheel zooms it and a drag moves it", "where": "[data-swap-in-stage]", "in": "Builder, a picture round", "explain": "Press any picture in a round: it fills the board on its own, the wheel zooms it and a drag moves it. Escape brings the grid back." }
+      ],
+      "removed": [
+        { "words": "The folders behind Files, Questions and Pictures", "near": "[data-head-buttons]", "side": "left" },
+        { "words": "The black full-screen view a round's picture opened in", "near": "[data-studio-scroll]", "side": "above" }
+      ],
+      "merge": 218
+    },
+    {
+      "commit": "lane",
       "at": "2026-11-28T03:30:00Z",
       "added": [
         { "words": "Side by side opens clean: a section's outline and name show only under the pointer or once pressed", "where": "[data-split-col]", "in": "Builder, the board, with columns open", "explain": "Nothing is picked when interfaces open side by side. Press a section to pick it; Escape or a press on nothing lets go." },
@@ -1450,7 +1463,8 @@
       "removed": [
         { "words": "Every section outlined and named at once in a side-by-side interface" },
         { "words": "The limit of four side by side" }
-      ]
+      ],
+      "merge": 219
     }
   ]
 }
