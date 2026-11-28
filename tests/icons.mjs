@@ -72,6 +72,14 @@ if (stageBox) {
 }
 const z = await page.locator("[data-swap-stage]").getAttribute("data-swap-zoom").catch(() => null);
 check("5. the wheel zooms it there", Number(z) > 1, z ?? "no stage");
+/* J, 01:47: "switching options shouldnt zoom me out too"; 01:45: no black bars. */
+await page.keyboard.press("ArrowRight");
+await page.waitForTimeout(300);
+const z2 = await page.locator("[data-swap-stage]").getAttribute("data-swap-zoom").catch(() => null);
+const shownKey = await page.locator("[data-swap]").getAttribute("data-swap-shown").catch(() => null);
+check("6. switching to the next option keeps the zoom", shownKey === "b" && z2 === z, `${shownKey} ${z} → ${z2}`);
+const bars = await page.locator('[data-swap-picture][data-on="1"]').evaluate((e) => ({ shadow: getComputedStyle(e).boxShadow, bg: getComputedStyle(e).backgroundColor })).catch(() => null);
+check("…and the picture has no coloured bars or black behind it", !!bars && !/rgb\((53, 200, 255|255, 77, 77|61, 255, 174)/.test(bars.shadow) && (bars.bg === "rgba(0, 0, 0, 0)" || bars.bg === "transparent"), JSON.stringify(bars));
 await page.keyboard.press("Escape");
 check("…and Escape puts the grid back", (await page.locator("[data-swap]").count()) === 0 && (await page.locator("[data-round-open]").first().isVisible()));
 

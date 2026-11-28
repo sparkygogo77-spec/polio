@@ -404,7 +404,9 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
      wheel (toward the pointer) and moves with a drag; a double-click, 0, or the chip puts it back to fit. A new option
      starts at fit. */
   const [zv, setView] = React.useState({ z: 1, x: 0, y: 0 });
-  React.useEffect(() => { setView({ z: 1, x: 0, y: 0 }); }, [shown, slide.id]);
+  /* 🎨 ICONS (J, 28 Nov 01:47: "switching options shouldnt zoom me out too"): a swap keeps the zoom and place; only a
+     new round starts at fit. */
+  React.useEffect(() => { setView({ z: 1, x: 0, y: 0 }); }, [slide.id]);
   const drag = React.useRef<{ px: number; py: number; x: number; y: number } | null>(null);
   const zoomAt = (factor: number, cx: number, cy: number) => setView((v) => {
     const z = Math.max(1, Math.min(8, v.z * factor));
@@ -505,7 +507,9 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
         {size.w > 0 ? options.map((x, i) => {
           const kind = pictureKind(x.picture), src = kind ? pictureUrl(base, x.picture) : "", on = i === shown;
           const a = shapeOf(nat[src], x.crop), w = Math.floor(Math.min(size.w, size.h * a)), h = Math.floor(w / a);
-          const placed: React.CSSProperties = { position: "absolute", left: Math.round((size.w - w) / 2), top: Math.round((size.h - h) / 2), visibility: on ? "visible" : "hidden", boxShadow: `-2px 0 0 ${tone}, 2px 0 0 ${tone}` };
+          /* 🎨 ICONS (J, 28 Nov 01:45: "the black bars are problematic put the image in the workspace"): on the board the
+             picture sits on the workspace like any part, no bars or black behind it; full screen keeps its slim edges. */
+          const placed: React.CSSProperties = { position: "absolute", left: Math.round((size.w - w) / 2), top: Math.round((size.h - h) / 2), visibility: on ? "visible" : "hidden", ...(inStage ? { background: "transparent", boxShadow: "0 8px 30px rgba(0,0,0,.45)" } : { boxShadow: `-2px 0 0 ${tone}, 2px 0 0 ${tone}` }) };
           return <LiveOption key={x.key} part={liveOf(slide)} variant={x.variant} w={w} h={h} attrs={{ "data-swap-live": x.key, "data-on": on ? "1" : "0" }} style={placed}
             fallback={<Pic src={src} kind={kind} crop={x.crop} w={w} h={h} title={`${x.key.toUpperCase()} ${x.label}`} attrs={{ "data-swap-picture": x.key, "data-on": on ? "1" : "0" }} style={placed} />} />;
         }) : null}
