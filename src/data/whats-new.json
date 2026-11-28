@@ -1571,6 +1571,15 @@
         { "words": "A phone page at /phone: pictures waiting on you (swipe, press for full screen, Pick under each), checks, chats and your newest models", "where": "[data-phone]", "in": "/phone (on this PC for now; how your phone reaches it is your pick)", "explain": "A pick there is saved exactly like a pick in the Builder, so the coordinator reads it on your next message." }
       ],
       "removed": []
+    },
+    {
+      "merge": 229,
+      "commit": "lane",
+      "at": "2026-11-28T09:00:00Z",
+      "added": [
+        { "words": "Your phone: Turn on, then open the address on your phone and type the 6-digit code; your phone sees and picks rounds from anywhere through Tailscale", "where": "[data-phone-link]", "in": "/phone → Your phone", "explain": "Only your own Tailscale devices can reach it. It stays off until you press Turn on; Turn off closes it and forgets the phone." }
+      ],
+      "removed": []
     }
   ]
 }
