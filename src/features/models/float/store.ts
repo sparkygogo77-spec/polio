@@ -29,9 +29,23 @@ export type FloatModel = {
   /** Board units, like a part's box, though it is on no page. */
   x: number; y: number; w: number; h: number;
   bytes: number;
+  /** 🏮 MODELBOARD: where it came from, so the C-Panel lists it under its project as a Blender file and steps on. */
+  url?: string;
+  project?: ModelProjectTag;
+  ext?: "blend" | "glb";
 };
 
-export type FloatSource = { name: string; url?: string; files?: File[] };
+/** 🏮 MODELBOARD: the project a model belongs to (Lanterns …) with its colour, as the C-Panel's files name it. */
+export type ModelProjectTag = { id: string; name: string; colour: string };
+export type FloatSource = { name: string; url?: string; files?: File[]; project?: ModelProjectTag; ext?: "blend" | "glb" };
+
+/**
+ * 🏮 MODELBOARD background round (J, 28 Nov 2026: "either we make the nebula black or this grid or we keep it while
+ * viewing the model over the space with or without a grid"): what stands behind a model in view. The nebula with a
+ * faint floor grid is the pick; the other two stay for the round's pictures (`__floatModels.bg`).
+ */
+export type StageBg = "nebula" | "nebula-grid" | "black-grid";
+export const STAGE_BG: StageBg = "nebula-grid";
 
 const KEY = "polio.float-models.v1";
 const DB = "polio-float-models";
@@ -49,7 +63,7 @@ export const sourceOf = (id: string) => sources.get(id) ?? null;
  * columns' shares of the width (they add to 1). `focused` is the first model among them, or null.
  */
 export type Column = { kind: "model"; id: string } | { kind: "piece"; build: string; piece: string; name: string };
-export const useFloatModels = create<{ models: FloatModel[]; selected: string | null; loaded: boolean; focused: string | null; columns: Column[]; sizes: number[] }>()(() => ({ models: [], selected: null, loaded: false, focused: null, columns: [], sizes: [] }));
+export const useFloatModels = create<{ models: FloatModel[]; selected: string | null; loaded: boolean; focused: string | null; columns: Column[]; sizes: number[]; bg: StageBg }>()(() => ({ models: [], selected: null, loaded: false, focused: null, columns: [], sizes: [], bg: STAGE_BG }));
 
 const save = () => {
   try { localStorage.setItem(KEY, JSON.stringify(useFloatModels.getState().models)); } catch { /* this visit only */ }
@@ -148,7 +162,7 @@ export function addFloating(list: readonly FloatSource[], at: { x: number; y: nu
       sources.set(id, src.url);
       void fetch(src.url).then((r) => r.blob()).then((b) => { bytes = b.size; void keep(id, b); useFloatModels.setState((s) => ({ models: s.models.map((m) => (m.id === id ? { ...m, bytes: b.size } : m)) })); save(); }).catch(() => {});
     }
-    return { id, name: src.name.slice(0, 60) || "Model", set, take: i + 1, takes: list.length, ...boxes[i]!, bytes };
+    return { id, name: src.name.slice(0, 60) || "Model", set, take: i + 1, takes: list.length, ...boxes[i]!, bytes, ...(src.url ? { url: src.url } : {}), ...(src.project ? { project: src.project } : {}), ...(src.ext ? { ext: src.ext } : {}) };
   });
   useFloatModels.setState((s) => ({ models: [...s.models, ...made], selected: made[0]!.id }));
   save();
@@ -181,6 +195,39 @@ export const focusFloating = (id: string | null) => {
   setColumns(id && useFloatModels.getState().models.some((m) => m.id === id) ? [{ kind: "model", id }] : []);
   if (id) selectFloating(id);
 };
+
+/**
+ * 🏮 MODELBOARD (J: "it needs to be integrated into the workspace"): a model pressed in the C-Panel's files opens here,
+ * alone in view over the nebula beside the C-Panel (no separate page). One already floating from the same file is
+ * reused. Hands back its id.
+ */
+export function viewModel(src: FloatSource, page: Box | null, at?: { x: number; y: number }): string | null {
+  const had = src.url ? useFloatModels.getState().models.find((m) => m.url === src.url) : undefined;
+  const id = had?.id ?? addFloating([src], at ?? (page ? { x: page.x + page.w + 300, y: page.y + 260 } : { x: 300, y: 260 }), page)[0] ?? null;
+  if (id) focusFloating(id);
+  return id;
+}
+
+/**
+ * 🏮 MODELBOARD: the model in view steps to `next` (the folder's next model, CPFILES' arrows): it opens in the same
+ * column, and the one it steps from leaves the board (it was only being looked through).
+ */
+export function stepModel(from: string, next: FloatSource, page: Box | null): string | null {
+  const st = useFloatModels.getState();
+  const old = st.models.find((m) => m.id === from);
+  const at = st.columns.findIndex((c) => c.kind === "model" && c.id === from);
+  const had = next.url ? st.models.find((m) => m.url === next.url) : undefined;
+  const id = had?.id ?? addFloating([next], old ? { x: old.x + old.w / 2, y: old.y + old.h / 2 } : { x: 300, y: 260 }, page)[0] ?? null;
+  if (!id) return null;
+  const cols = useFloatModels.getState().columns;
+  if (at >= 0) setColumns(cols.map((c, i): Column => (i === at ? { kind: "model", id } : c)).filter((c, i, all) => all.findIndex((x) => sameColumn(x, c)) === i), useFloatModels.getState().sizes);
+  else focusFloating(id);
+  if (old && old.id !== id) removeFloating(old.id);
+  selectFloating(id);
+  return id;
+}
+
+export const setStageBg = (bg: StageBg) => useFloatModels.setState({ bg });
 
 /** At most this many columns side by side (J, 28 Nov 2026: "2 shouldnt be the limit"). */
 export const MAX_COLUMNS = 8;

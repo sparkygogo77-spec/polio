@@ -16,10 +16,13 @@ import * as React from "react";
 import { ArrowLeft, Box, Download, FolderOpen, PictureInPicture2, RefreshCw, X } from "lucide-react";
 import { setCycle, type CycleItem } from "@/features/models/CycleBar";
 import { useBuilds, type Project } from "@/features/builds/store";
-import { ageOf, blendUrl, buildWords, modelUrl, MODEL_DRAG, onePerModel, previewUrl, projectFolders, usePreviewsOld, type ModelItem, readModelList, useModelFolders, type Folder, type ModelFile } from "./data";
+import { ageOf, blendUrl, buildWords, modelUrl, MODEL_DRAG, previewUrl, shelvesOf, type TypeFilter, projectFolders, usePreviewsOld, type ModelItem, readModelList, useModelFolders, type Folder, type ModelFile } from "./data";
 import { closeFiles, goInto, goTop, goUp, useFiles } from "./store";
+import { useFloatModels } from "@/features/models/float/store";
 
 const INK = "#f6f1ff", SOFT = "#d9d0ee", DIM = "#a9b6c8";
+/** A Blender file's colour (Blender's own orange), the same in the tiles, the cycler and the play bar. */
+const BLEND = "#ff9238";
 const SANS = "Inter, system-ui, sans-serif";
 
 function FolderGlyph({ tint, size = 46 }: { tint: string; size?: number }) {
@@ -39,13 +42,14 @@ const nameStyle: React.CSSProperties = { fontSize: 12.5, fontWeight: 800, color:
 const small: React.CSSProperties = { fontSize: 10.5, color: DIM };
 const iconBtn: React.CSSProperties = { display: "inline-flex", alignItems: "center", justifyContent: "center", width: 24, height: 22, borderRadius: 6, color: INK, background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.25)" };
 
-type FloatHook = { add: (list: { name: string; url: string }[], at?: { x: number; y: number }) => string[] };
+type Tag = { project?: { id: string; name: string; colour: string }; ext?: "blend" | "glb" };
+type FloatHook = { add: (list: ({ name: string; url: string } & Tag)[], at?: { x: number; y: number }) => string[]; view?: (src: { name: string; url: string } & Tag) => string | null };
 const floats = () => (window as unknown as { __floatModels?: FloatHook }).__floatModels ?? null;
 
 /** Press on a model: beside the page on the board, or (no board here) full screen in Models. */
-function openModel(m: ModelFile, url: string) {
+function openModel(m: ModelFile, url: string, tag: Tag = {}) {
   const f = floats();
-  if (f) { f.add([{ name: m.name, url }]); return "board"; }
+  if (f) { f.add([{ name: m.name, url, ...tag }]); return "board"; }
   window.location.assign(`/models?model=${encodeURIComponent(url)}&name=${encodeURIComponent(m.name)}`);
   return "page";
 }
@@ -63,13 +67,27 @@ export function FilesPanel({ tone }: { tone: string }) {
   /* Part 2.1 (J: "make it one folder"): a model project opens straight onto every model, its groups as headings. */
   const group = null as { name: string } | null;
   /* Part 3: one tile per model, the same list the big view steps through. */
-  const shown = React.useMemo(() => (project?.kind === "models" ? project.groups.map((g) => ({ name: g.name, models: onePerModel(g.models) })) : []), [project]);
-  const all = React.useMemo(() => shown.flatMap((g) => g.models), [shown]);
+  /* 🏮 MODELBOARD part 5: animations, then models, each area's series together; the file type a filter (`shelvesOf`). */
+  const [type, setType] = React.useState<TypeFilter>("all");
+  const shelves = React.useMemo(() => (project?.kind === "models" ? shelvesOf(project.groups, type) : []), [project, type]);
+  const all = React.useMemo(() => shelves.flatMap((g) => g.series.flatMap((x) => x.models)), [shelves]);
   const noPictures = usePreviewsOld((s) => s.old);
   const pid = project?.kind === "models" ? project.id.replace(/^models:/, "") : "";
   const cycle = React.useMemo(() => all.map((m) => ({ name: m.name, url: modelUrl(pid, m.path) })), [all, pid]);
   /* A folder that went away (a build moved, a model folder emptied): back to where it was. */
   React.useEffect(() => { if (at[0] && !project && state !== "reading") goTop(); }, [at, project, state]);
+
+  /* 🏮 MODELBOARD part 6 (J: "i also cant close this menu"): Escape closes Files too, after anything open over it. */
+  React.useEffect(() => {
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (document.querySelector("[data-markup-layer], [data-cpanel-cycler-list], [data-model-focus-stage]")) return;
+      if ((e.target as Element | null)?.closest?.("input, textarea, [contenteditable=true]")) return;
+      closeFiles();
+    };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, []);
 
   const title = group ? group.name : project ? project.name : "Projects";
   const crumbs = [project?.name, group?.name].filter(Boolean) as string[];
@@ -95,12 +113,28 @@ export function FilesPanel({ tone }: { tone: string }) {
             {state === "reading" && !list ? <p className="m-0" style={{ gridColumn: "1 / -1", fontSize: 11.5, color: DIM }}>Reading your model folders…</p> : null}
           </>
         ) : project.kind === "models" ? (
-          shown.map((g) => (
-            <React.Fragment key={g.name}>
-              <h4 data-cpanel-files-group={g.name} className="m-0" style={{ gridColumn: "1 / -1", marginTop: 4, fontSize: 10.5, letterSpacing: ".06em", textTransform: "uppercase", color: project.colour }}>{g.name} · {g.models.length}</h4>
-              {g.models.map((m) => <ModelTile key={m.path} m={m} project={pid} tint={project.colour} cycle={cycle} onSaid={setSaid} />)}
-            </React.Fragment>
-          ))
+          <>
+            <div data-cpanel-files-types="" role="group" aria-label="File type" className="flex items-center" style={{ gridColumn: "1 / -1", gap: 4 }}>
+              {(["all", "blend", "glb"] as const).map((t) => (
+                <button key={t} type="button" data-cpanel-files-type={t} aria-pressed={type === t} onClick={() => setType(t)}
+                  style={{ padding: "2px 9px", borderRadius: 999, fontSize: 11, fontWeight: 800, border: `1px solid ${t === "blend" ? BLEND : t === "glb" ? "#3fb6ff" : "rgba(255,255,255,.3)"}`, background: type === t ? (t === "blend" ? BLEND : t === "glb" ? "#3fb6ff" : "rgba(255,255,255,.85)") : "transparent", color: type === t ? "#0b0614" : INK }}>
+                  {t === "all" ? "All" : `.${t}`}
+                </button>
+              ))}
+            </div>
+            {shelves.map((g, i) => (
+              <React.Fragment key={g.area}>
+                {g.kind !== shelves[i - 1]?.kind ? <h3 data-cpanel-files-kind={g.kind} className="m-0" style={{ gridColumn: "1 / -1", marginTop: i ? 10 : 2, fontSize: 13, fontWeight: 800, color: "#fff" }}>{g.kind}</h3> : null}
+                <h4 data-cpanel-files-group={g.area} className="m-0" style={{ gridColumn: "1 / -1", marginTop: 4, fontSize: 10.5, letterSpacing: ".06em", textTransform: "uppercase", color: project.colour }}>{g.area} · {g.count}</h4>
+                {g.series.map((x) => (
+                  <React.Fragment key={x.name || "-"}>
+                    {x.name && g.series.length > 1 ? <h5 data-cpanel-files-series={x.name} className="m-0" style={{ gridColumn: "1 / -1", fontSize: 10.5, color: SOFT }}>{x.name.replace(/_/g, " ")} · {x.models.length}</h5> : null}
+                    {x.models.map((m) => <ModelTile key={m.path} m={m} project={pid} projectName={project.name} tint={project.colour} cycle={cycle} onSaid={setSaid} />)}
+                  </React.Fragment>
+                ))}
+              </React.Fragment>
+            ))}
+          </>
         ) : project.kind === "builds" ? (
           project.builds.length ? project.builds.map((b) => <BuildTile key={b.id} b={b} tint={project.colour} />) : <p className="m-0" style={{ gridColumn: "1 / -1", fontSize: 12, color: DIM }}>Nothing in this project yet.</p>
         ) : null}
@@ -159,13 +193,24 @@ function usePreview(url: string) {
   return { box, src };
 }
 
-function ModelTile({ m, project, tint, cycle, onSaid }: { m: ModelItem; project: string; tint: string; cycle: CycleItem[]; onSaid: (s: string) => void }) {
+function ModelTile({ m, project, projectName, tint, cycle, onSaid }: { m: ModelItem; project: string; projectName: string; tint: string; cycle: CycleItem[]; onSaid: (s: string) => void }) {
   const url = modelUrl(project, m.path);
   const { box, src } = usePreview(previewUrl(project, m.path));
-  /* Part 2.3: a press opens it large in Models, with this folder's list to step through. */
-  const openLarge = () => { setCycle(cycle); window.location.assign(`/models?model=${encodeURIComponent(url)}&name=${encodeURIComponent(m.name)}`); };
+  const tag: Tag = { project: { id: `models:${project}`, name: projectName, colour: tint }, ext: m.both || m.ext === "blend" ? "blend" : "glb" };
+  /*
+   * Part 2.3: a press opens it large, with this folder's list to step through. 🏮 MODELBOARD (J, 28 Nov 2026: "i need
+   * it in the workspace beside the coordinator now"): with a board here it opens in the workspace, alone over the
+   * nebula beside the C-Panel; only with no board does it go to the Models page.
+   */
+  const viewing = useFloatModels((s) => s.models.some((x) => x.url === url && x.id === s.focused));
+  const openLarge = () => {
+    setCycle(cycle);
+    const f = floats();
+    if (f?.view) { f.view({ name: m.name, url, ...tag }); return; }
+    window.location.assign(`/models?model=${encodeURIComponent(url)}&name=${encodeURIComponent(m.name)}`);
+  };
   return (
-    <div ref={box} role="button" tabIndex={0} draggable data-cpanel-files-model={m.path} data-ext={m.ext} data-preview={src ? "1" : "0"} style={{ ...tile(tint), minHeight: 0, padding: 6, justifyContent: "flex-start", gap: 3 }} title={`${m.name}.${m.ext}: press to open it large; drag it onto the board`}
+    <div ref={box} role="button" tabIndex={0} draggable data-cpanel-files-model={m.path} data-ext={m.ext} data-preview={src ? "1" : "0"} data-viewing={viewing ? "" : undefined} aria-current={viewing || undefined} style={{ ...tile(tint), minHeight: 0, padding: 6, justifyContent: "flex-start", gap: 3, outline: viewing ? `2px solid ${BLEND}` : undefined }} title={`${m.name}.${m.ext}: press to open it in the workspace; drag it onto the board`}
       onDragStart={(e) => { e.dataTransfer.setData(MODEL_DRAG, JSON.stringify({ name: m.name, url })); e.dataTransfer.setData("text/plain", m.name); e.dataTransfer.effectAllowed = "copy"; }}
       onClick={openLarge}
       onKeyDown={(e) => { if (e.key === "Enter") openLarge(); }}>
@@ -176,7 +221,7 @@ function ModelTile({ m, project, tint, cycle, onSaid }: { m: ModelItem; project:
       <span style={{ ...nameStyle, fontSize: 12 }}>{m.name}</span>
       <span style={small}>{m.both ? <><b style={{ color: "#3fb6ff" }}>.glb</b> + <b style={{ color: "#ff9238" }}>.blend</b></> : <b style={{ color: m.ext === "blend" ? "#ff9238" : "#3fb6ff" }}>.{m.ext}</b>} · {ageOf(m.at)}</span>
       <span className="absolute flex gap-1" style={{ top: 8, right: 8 }}>
-        <button type="button" data-cpanel-files-float="" aria-label="Float it beside the page" title="Float it beside the page on the board" style={iconBtn} onClick={(e) => { e.stopPropagation(); if (openModel(m, url) === "board") onSaid(`${m.name} is beside the page`); }}><PictureInPicture2 style={{ width: 12, height: 12 }} /></button>
+        <button type="button" data-cpanel-files-float="" aria-label="Float it beside the page" title="Float it beside the page on the board" style={iconBtn} onClick={(e) => { e.stopPropagation(); if (openModel(m, url, tag) === "board") onSaid(`${m.name} is beside the page`); }}><PictureInPicture2 style={{ width: 12, height: 12 }} /></button>
         <a data-cpanel-files-blend="" href={blendUrl(project, m.blendPath)} download={`${m.name}.blend`} aria-label="Save as .blend" title="Save as .blend" style={iconBtn} onClick={(e) => e.stopPropagation()}><Download style={{ width: 12, height: 12 }} /></a>
       </span>
     </div>

@@ -70,3 +70,44 @@ export function onePerModel(models: readonly ModelFile[]): ModelItem[] {
     return { ...open, at: Math.max(...same.map((m) => m.at)), blendPath: (blend ?? open).path, both: !!glb && !!blend };
   }).sort((a, b) => b.at - a.at);
 }
+
+/**
+ * 🏮 MODELBOARD part 5 (J, 28 Nov 2026: "we also need better sorting of the animations and file types in lanterns like
+ * they were at one point"). Restored from the way LanternLive was sorted (its `sort_lantern_live.py`, 14 Oct: the
+ * area folders lanterns, movement, combat, constructs, red, suit) and CPFILES' first build (groups opened one by one):
+ *
+ *   · Animations first (the moves: movement, combat), then Models (lanterns, constructs, red, suit, …), then the rest;
+ *   · inside an area, a series folder (movement/super_jump) keeps its takes together, newest series first;
+ *   · the file type is a filter (all, .blend, .glb), not mixed into the order.
+ */
+export const ANIMATION_AREAS = ["movement", "combat"];
+export const MODEL_AREAS = ["lanterns", "lanterns_drill", "constructs", "red", "suit", "trials"];
+export type Shelf = { kind: "Animations" | "Models" | "Other"; area: string; series: { name: string; models: ModelItem[] }[]; count: number };
+export type TypeFilter = "all" | "blend" | "glb";
+
+export function shelvesOf(groups: readonly ModelGroup[], filter: TypeFilter = "all"): Shelf[] {
+  const kindOfArea = (a: string): Shelf["kind"] => (ANIMATION_AREAS.includes(a.toLowerCase()) ? "Animations" : MODEL_AREAS.includes(a.toLowerCase()) ? "Models" : "Other");
+  const rank = (a: string) => {
+    const k = a.toLowerCase();
+    const i = [...ANIMATION_AREAS, ...MODEL_AREAS].indexOf(k);
+    return i >= 0 ? i : 100;
+  };
+  const keep = (m: ModelItem) => filter === "all" || (filter === "blend" ? m.ext === "blend" || m.both : m.ext === "glb");
+  const out: Shelf[] = [];
+  for (const g of groups) {
+    const items = onePerModel(g.models).filter(keep);
+    if (!items.length) continue;
+    const by = new Map<string, ModelItem[]>();
+    for (const m of items) {
+      const parts = m.path.split("/");
+      const series = parts.length >= 3 ? parts[1]! : "";
+      (by.get(series) ?? by.set(series, []).get(series)!).push(m);
+    }
+    const series = [...by.entries()]
+      .map(([name, models]) => ({ name, models: models.sort((a, b) => b.at - a.at) }))
+      .sort((a, b) => (a.name === "" ? 1 : b.name === "" ? -1 : (b.models[0]?.at ?? 0) - (a.models[0]?.at ?? 0)));
+    out.push({ kind: kindOfArea(g.name), area: g.name, series, count: items.length });
+  }
+  const order = { Animations: 0, Models: 1, Other: 2 } as const;
+  return out.sort((a, b) => order[a.kind] - order[b.kind] || rank(a.area) - rank(b.area) || (b.series[0]?.models[0]?.at ?? 0) - (a.series[0]?.models[0]?.at ?? 0));
+}

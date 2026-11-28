@@ -1499,6 +1499,22 @@
         { "words": "Naming cards hidden behind the open round, and messages lying over them" }
       ],
       "merge": 222
+    },
+    {
+      "merge": 223,
+      "commit": "lane",
+      "at": "2026-11-28T04:30:00Z",
+      "added": [
+        { "words": "A model pressed in Files opens in the workspace beside the C-Panel, whole and one size, over the nebula with a faint grid", "where": "[data-model-focus-stage]", "in": "C-Panel → Files → Lanterns → press a model", "explain": "No separate page: the model stands in the open space next to the coordinator. The arrows under it step through the folder; Escape puts the board back." },
+        { "words": "Play and Pause for a model that moves, with a scrubber that holds its frame", "where": "[data-model-play]", "in": "A model open in the workspace, or the Models page", "explain": "It loops on its own; Pause holds the frame; drag the bar to go to any frame." },
+        { "words": "The model in view sits in the C-Panel's list under its project, in Blender orange when it is a .blend", "where": "[data-cpanel-cycler]", "in": "C-Panel head, the coloured card" },
+        { "words": "Lanterns sorted again: Animations first, then Models, each series together, with .blend / .glb chips", "where": "[data-cpanel-files-types]", "in": "C-Panel → Files → Lanterns" },
+        { "words": "Mark up for the modeller beside the model in view, closed with × or Escape (the Models page's panel closes too)", "where": "[data-model-board-markup-open]", "in": "A model open in the workspace" }
+      ],
+      "removed": [
+        { "words": "The separate Models page a press in Files used to open" },
+        { "words": "Super jump and other passes shown as specks on their big ground plane" }
+      ]
     }
   ]
 }

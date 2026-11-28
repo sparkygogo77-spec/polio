@@ -10,13 +10,16 @@
  */
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { GripHorizontal, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, GripHorizontal, PenLine, X } from "lucide-react";
+import { PlayBar } from "../PlayBar";
+import { readCycle, stepFrom } from "../CycleBar";
+import { Mark3dPanel } from "@/features/markup/model/Mark3dPanel";
 import { AdhereChips } from "@/features/markup/model/AdhereChips";
 import type { ModelStage } from "../viewer";
 import type { Mark3d } from "@/features/markup/model/session";
 import type { Adhere } from "@/features/markup/model/correction";
 import { SplitStage } from "../split/SplitStage";
-import { addFloating, besideFloating, focusFloating, loadFloating, moveFloating, registerSink, removeFloating, selectFloating, settleFloating, sourceOf, useFloatModels, type FloatModel, type FloatSource } from "./store";
+import { addFloating, besideFloating, focusFloating, loadFloating, moveFloating, registerSink, removeFloating, selectFloating, setStageBg, settleFloating, sourceOf, stepModel, useFloatModels, viewModel, type FloatModel, type FloatSource, type StageBg } from "./store";
 
 type Live = { stage: ModelStage; mark: Mark3d };
 const live = new Map<string, Live>();
@@ -25,6 +28,8 @@ const MIN = 120;
 const MODEL_DRAG = "application/x-polio-model";
 
 type Box = { x: number; y: number; w: number; h: number };
+/** The page's box now (board units), for a model opened or stepped to from the C-Panel. */
+let pageNow: () => Box | null = () => null;
 
 /** For the checks (tests/float-model.mjs) and for a chat that sends takes: float, read and drive them. */
 function installHook(page: () => Box | null) {
@@ -52,6 +57,16 @@ function installHook(page: () => Box | null) {
       return g.getImageData(Math.min(c.width - 1, Math.floor(fx * c.width)), Math.min(c.height - 1, Math.floor(fy * c.height)), 1, 1).data[3];
     },
     remove: (id: string) => removeFloating(id),
+    /* 🏮 MODELBOARD: open one in view (the C-Panel's press), step on, play / pause, the background round. */
+    view: (src: FloatSource) => viewModel(src, page()),
+    step: (id: string, by: number) => {
+      const m = useFloatModels.getState().models.find((x) => x.id === id);
+      const next = m?.url ? stepFrom(readCycle(), m.url, by) : null;
+      return next ? stepModel(id, { ...next, project: m!.project, ext: m!.ext }, page()) : null;
+    },
+    timeline: (id: string) => live.get(id)?.stage.timeline() ?? null,
+    pause: (id: string, on: boolean) => { const st = live.get(id)?.stage; if (st) { st.paused = on; st.dirty = true; } },
+    bg: (b?: StageBg) => { if (b) setStageBg(b); return useFloatModels.getState().bg; },
     /* 🔭 MODELFOCUS: one model alone and fixed over the board, and the frame moved (tests/modelfocus.mjs). */
     focus: (id: string | null) => focusFloating(id),
     focused: () => useFloatModels.getState().focused,
@@ -82,6 +97,12 @@ function FloatModelView({ m, zoom, selected, focused }: { m: FloatModel; zoom: n
   const host = React.useRef<HTMLDivElement>(null);
   const [said, setSaid] = React.useState("");
   const [hover, setHover] = React.useState(false);
+  /* 🏮 MODELBOARD: the mark-up's panel (Send to the coordinator) beside the model in view, closed by × or Escape. */
+  const [panel, setPanel] = React.useState(false);
+  const [note, setNote] = React.useState("");
+  const [session, setSession] = React.useState<Mark3d | null>(null);
+  const bg = useFloatModels((s) => s.bg);
+  const getStage = React.useCallback(() => live.get(m.id)?.stage ?? null, [m.id]);
   /* 💡 LIGHTLOOP: the marks' way of sitting, and the way back to the view an "as drawn" mark was drawn from. */
   const [marks, setMarks] = React.useState<{ count: number; adhere: Adhere; away: ReturnType<Mark3d["awayMarks"]> }>({ count: 0, adhere: "drawn", away: [] });
 
@@ -114,6 +135,7 @@ function FloatModelView({ m, zoom, selected, focused }: { m: FloatModel; zoom: n
       stage.onChange = () => { mark.look(); later(); };
       mark.subscribe(later);
       live.set(m.id, { stage, mark });
+      setSession(mark);
       if (wrap.current) {
         unsink = registerSink({ id: m.id, el: wrap.current, take: (pts, tool) => {
           const s = mark.addStroke(pts, tool);
@@ -149,6 +171,36 @@ function FloatModelView({ m, zoom, selected, focused }: { m: FloatModel; zoom: n
     return () => el.removeEventListener("wheel", wheel);
   }, [m.id, focused]);
 
+  /* In view, the background J picked: a faint floor grid (black behind it for "black-grid"); on the board, alone. */
+  React.useEffect(() => { live.get(m.id)?.stage.setFloor(focused && bg !== "nebula"); }, [m.id, focused, bg, session]);
+  React.useEffect(() => { if (!focused) setPanel(false); }, [focused]);
+  React.useEffect(() => {
+    if (!panel) return;
+    /* Caught first, so Escape shuts the panel before it puts the board back. */
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape" && !(e.target as Element | null)?.closest?.("input, textarea")) { e.preventDefault(); e.stopImmediatePropagation(); setPanel(false); } };
+    window.addEventListener("keydown", esc, true);
+    return () => window.removeEventListener("keydown", esc, true);
+  }, [panel]);
+  /* The folder's list this model came from (CPFILES' arrows), to step through in place. */
+  const cycle = React.useMemo(() => (focused && m.url ? readCycle() : []), [focused, m.url]);
+  const at = m.url ? cycle.findIndex((x) => x.url === m.url) : -1;
+  const step = React.useCallback((by: number) => {
+    const next = m.url ? stepFrom(readCycle(), m.url, by) : null;
+    if (next) stepModel(m.id, { ...next, project: m.project, ext: m.ext }, pageNow());
+  }, [m.id, m.url, m.project, m.ext]);
+  React.useEffect(() => {
+    if (!focused || at < 0 || cycle.length < 2) return;
+    const key = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "TEXTAREA" || t.tagName === "INPUT" || t.isContentEditable)) return;
+      if ((e.key !== "ArrowLeft" && e.key !== "ArrowRight") || e.altKey) return;
+      e.preventDefault();
+      step(e.key === "ArrowRight" ? 1 : -1);
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [focused, at, cycle.length, step]);
+
   const drag = React.useRef<{ kind: "move" | "size"; px: number; py: number; from: Box } | null>(null);
   const start = (kind: "move" | "size") => (e: React.PointerEvent) => {
     if (e.button !== 0) return;
@@ -168,7 +220,7 @@ function FloatModelView({ m, zoom, selected, focused }: { m: FloatModel; zoom: n
   const shown = (hover || selected) && !focused;
   /* Focused, it fills the stage and stays put: no head to move it, no corner to size it. */
   const box: React.CSSProperties = focused
-    ? { left: 0, top: 0, width: "100%", height: "100%", zIndex: 1, cursor: "grab" }
+    ? { left: 0, top: 0, width: "100%", height: "100%", zIndex: 1, cursor: "grab", background: bg === "black-grid" ? "#000" : undefined }
     : { left: m.x * zoom, top: m.y * zoom, width: m.w * zoom, height: m.h * zoom, zIndex: selected ? 31 : 30, outline: shown ? "1px solid rgba(160,140,255,.45)" : "none", borderRadius: 6, cursor: "grab" };
 
   return (
@@ -210,6 +262,42 @@ function FloatModelView({ m, zoom, selected, focused }: { m: FloatModel; zoom: n
         <div data-float-focus-head="" className="absolute right-2 top-1" onPointerDown={(e) => e.stopPropagation()}>
           <AdhereChips value={marks.adhere} set={(v) => live.get(m.id)?.mark.setAdhere(v)} />
         </div>
+      ) : null}
+      {focused ? (
+        <div data-model-board-foot="" className="absolute bottom-3 flex flex-col items-center gap-2" style={{ left: "50%", transform: "translateX(-50%)", width: "min(520px, 80%)" }} onPointerDown={(e) => e.stopPropagation()}>
+          <PlayBar stage={getStage} style={{ width: "100%" }} />
+          {at >= 0 && cycle.length > 1 ? (
+            <div data-model-cycle={at} data-count={cycle.length} role="group" aria-label="Step through the folder's models" className="flex items-center gap-2 rounded-full px-2 py-1.5"
+              style={{ background: "rgba(10,6,20,.82)", border: "1px solid rgba(255,255,255,.22)", boxShadow: "0 0 14px rgba(63,182,255,.25)" }}>
+              <button type="button" data-model-cycle-step="-1" aria-label="The model before (←)" title="The model before (←)" className="tactile inline-flex size-8 items-center justify-center rounded-full text-white" style={{ background: "rgba(63,182,255,.35)" }} onClick={() => step(-1)}><ChevronLeft className="size-4" /></button>
+              <span className="flex min-w-[160px] max-w-[40vw] flex-col items-center px-1 text-center">
+                <b data-model-cycle-name="" className="max-w-full truncate text-[13px] font-extrabold text-white">{cycle[at]!.name}</b>
+                <span className="text-[11px] text-[#a9b6c8]">{at + 1} of {cycle.length}</span>
+              </span>
+              <button type="button" data-model-cycle-step="1" aria-label="The next model (→)" title="The next model (→)" className="tactile inline-flex size-8 items-center justify-center rounded-full text-white" style={{ background: "rgba(63,182,255,.35)" }} onClick={() => step(1)}><ChevronRight className="size-4" /></button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      {focused && session ? (
+        panel ? (
+          <aside data-model-board-markup="" aria-label="Mark up for the modeller" className="absolute bottom-2 right-2 top-2 flex w-[300px] flex-col gap-2 overflow-y-auto rounded-lg p-3"
+            style={{ background: "rgba(10,6,20,.9)", border: "1px solid rgba(255,255,255,.18)", color: "#f6f1ff", cursor: "default", zIndex: 3 }}
+            onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
+            <header className="flex items-center gap-2">
+              <b className="flex-1 text-[13px]">Mark up for the modeller</b>
+              <button type="button" data-model-board-markup-close="" aria-label="Close the mark-up panel" title="Close (Esc)" className="rounded p-0.5 hover:bg-white/10" onClick={() => setPanel(false)}><X className="size-3.5" /></button>
+            </header>
+            <p className="m-0 text-[11.5px] text-white/60">Draw with Mark up: the strokes land on the model. Then send them.</p>
+            <Mark3dPanel session={session} note={note} onSent={() => setNote("")} />
+            <textarea className="min-h-14 rounded-md border border-white/20 bg-transparent p-2 text-[12.5px]" placeholder="Anything else for the modeller (optional)" aria-label="Note for the modeller" value={note} onChange={(e) => setNote(e.target.value)} />
+          </aside>
+        ) : (
+          <button type="button" data-model-board-markup-open="" aria-label="Mark up for the modeller" title="Mark up for the modeller: send your marks to the coordinator"
+            className="tactile absolute right-2 inline-flex items-center gap-1 rounded-md px-2 py-1 text-[12px] font-semibold"
+            style={{ background: "rgba(10,6,20,.82)", border: "1px solid rgba(255,255,255,.25)", color: "#fff", top: marks.count ? 34 : 8 }}
+            onPointerDown={(e) => e.stopPropagation()} onClick={() => setPanel(true)}><PenLine className="size-3.5" />Mark up</button>
+        )
       ) : null}
       {focused ? (
         <p data-float-pan-hint="" className="pointer-events-none absolute bottom-2 left-2 m-0 rounded px-1.5 py-0.5 text-[10.5px] text-white/60" style={{ background: "rgba(8,6,18,.45)" }}>
@@ -324,6 +412,7 @@ export function FloatModels({ zoom, page }: { zoom: number; page: Box }) {
   React.useEffect(() => {
     void loadFloating();
     installHook(() => pageRef.current);
+    pageNow = () => pageRef.current;
     return () => { delete (window as unknown as { __floatModels?: unknown }).__floatModels; };
   }, []);
   /* A press on the board itself lets go of the picked model. */
