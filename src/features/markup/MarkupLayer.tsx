@@ -37,6 +37,7 @@ import { boardParents, boxOfEl, copyOf, landingAt, landingFrom, partOf, pickAt, 
 import { boardFrame, boxOf, describe, elementMap, isClosed, LAYER, register, subjectOf, toPage, type Box, type Pt, type Registered, type Shape } from "./register";
 import { nameOf } from "./edits";
 import { askNote, closeMarkup, markSent, useMarkup, withIterations } from "./store";
+import { holdOutside, unfreeze } from "./freeze";
 import { landOnModels } from "@/features/models/float/store";
 import { layerPaints, rowsWithPictures, rowWords as pasteRowWords } from "@/features/pasteup/compose";
 
@@ -480,6 +481,9 @@ export function MarkupLayer() {
   const on = useMarkup((s) => s.on);
   const [here, setHere] = React.useState(false);
   React.useEffect(() => { loadKept(); setHere(true); }, []);
+  /* 🧊 FREEZE: however Mark up ends, the page moves again. */
+  React.useEffect(() => { if (!on) unfreeze(); }, [on]);
+  React.useEffect(() => () => unfreeze(), []);
   if (!here || !on) return null;
   return createPortal(<Layer />, document.body);
 }
@@ -944,7 +948,9 @@ function Layer() {
 
   return (
     <div ref={layer} data-markup-layer="" className="fixed inset-0" data-markup-hole={home ? `${home.hole.x},${home.hole.y},${home.hole.w},${home.hole.h}` : undefined} data-markup-holes={home ? home.holes.length : undefined}
-      style={{ zIndex: 90, cursor: tool === "move" ? "grab" : "crosshair", touchAction: "none", clipPath: home || free.length ? `path(evenodd, "M0 0H${view.w}V${view.h}H0Z${(home?.holes ?? free).map((h) => ` M${h.x} ${h.y}h${h.w}v${h.h}h${-h.w}Z`).join("")}")` : undefined }} onKeyDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
+      style={{ zIndex: 90, cursor: tool === "move" ? "grab" : "crosshair", touchAction: "none", clipPath: home || free.length ? `path(evenodd, "M0 0H${view.w}V${view.h}H0Z${(home?.holes ?? free).map((h) => ` M${h.x} ${h.y}h${h.w}v${h.h}h${-h.w}Z`).join("")}")` : undefined }} onKeyDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}
+      /* 🧊 FREEZE: a hover popup under the layer does not hear Mark up's presses as presses outside it. */
+      onPointerDown={holdOutside} onMouseDown={holdOutside} onFocus={holdOutside}>
       <svg data-markup-ink={strokesNow.length} className="absolute inset-0 h-full w-full" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
         onDoubleClick={(e) => { if (tool === "auto" || tool === "arrow" || tool === "move") openRename(e.clientX, e.clientY); }}
         style={{ background: "rgba(255,255,255,.015)", outline: `3px solid ${home?.tint ?? SOFT}`, outlineOffset: -3 }}>
