@@ -31,6 +31,7 @@
  * The rules, with sizes: Pleo/handovers/open/columns-rules.md.
  */
 import { useLiveTalk } from "./livework/talk";
+import { LiveSwitch } from "./livework/LiveSwitch";
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { AppWindow, Archive, ChevronDown, ChevronUp, ChevronsDownUp, ChevronsUpDown, Circle, CornerDownLeft, Crosshair, EyeOff, Globe, Hexagon, Images, MessageSquarePlus, Package, PanelLeft, Pencil, PictureInPicture2, Plus, Reply, SquareTerminal, StickyNote, Type, Undo2, X } from "lucide-react";
@@ -855,7 +856,8 @@ function CubePage({ feed, chat, asks: waiting, onAsk, base, away, picked = null,
           </div>
           <div data-manager-round-pictures="" className="flex min-w-0 flex-col gap-1.5">
             {r.options.map((o) => pictureKind(o.picture) === "image"
-              ? <figure key={o.key} className="m-0"><SafePicture src={pictureUrl(base, o.picture)} alt={o.label} style={{ display: "block", width: "100%", aspectRatio: "3 / 2", objectFit: "contain", borderRadius: 4, background: "#000" }} /><figcaption style={{ fontSize: 10.5, color: SOFT }}>{o.key.toUpperCase()} · {o.label}</figcaption></figure>
+              /* 🎨 ICONS (J, 28 Nov 01:38): a press on a picture opens its round on the board, where it zooms, not in a void. */
+              ? <figure key={o.key} className="m-0"><button type="button" data-manager-round-picture={o.key} title="Open on the board: zoom with the wheel" onClick={() => onSlide(r.id)} style={{ display: "block", width: "100%", padding: 0, border: 0, background: "none", cursor: "zoom-in" }}><SafePicture src={pictureUrl(base, o.picture)} alt={o.label} style={{ display: "block", width: "100%", aspectRatio: "3 / 2", objectFit: "contain", borderRadius: 4 }} /></button><figcaption style={{ fontSize: 10.5, color: SOFT }}>{o.key.toUpperCase()} · {o.label}</figcaption></figure>
               : <span key={o.key} className="grid place-items-center rounded" style={{ aspectRatio: "3 / 2", background: "rgba(0,0,0,.5)", fontSize: 11 }}>{o.label}</span>)}
           </div>
         </Block>
@@ -1697,6 +1699,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                               </span>
                               {/* 🕹 CONSOLE3 Part 5 (J, 28 Nov: "put it at the top near the chat slider"): Settings, beside the slider. */}
                               <SettingsHeadKey style={lit(settingsHere)} />
+                              {/* 👾 LIVEWORK 2 (J, 28 Nov: "i need to be able to turn them off though"): the chat cursors, on or off. */}
+                              <LiveSwitch style={lit} />
                             </span>
                           );
                         })() : null}

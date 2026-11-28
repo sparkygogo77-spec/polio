@@ -74,7 +74,7 @@
  *   Every call is logged, accepted or refused (bridgeLog.ts); a refusal also
  *   goes down the dock's stream as a `{kind: "site-log", entry}` line.
  */
-import { liveFileFor, readLive } from "./livework.ts";
+import { liveFileFor, pressesFileFor, readLive } from "./livework.ts";
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from "node:http";
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -289,7 +289,7 @@ export async function startHelperServer(opts: {
       /* 👁️ WATCH: tokens spent, helpers and background jobs, as sums, times and short words (watch.ts). */
       if (path === "/lanes/watch" && method === "GET") return opts.lanes ? send(res, 200, readWatch(watchDirsFor(opts.lanes.file)), cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
       /* 👾 LIVEWORK: what each chat is changing now, for the Builder's live cursors (livework.ts). */
-      if (path === "/lanes/live" && method === "GET") return opts.lanes ? send(res, 200, readLive(liveFileFor(opts.lanes.file)), cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
+      if (path === "/lanes/live" && method === "GET") return opts.lanes ? send(res, 200, readLive(liveFileFor(opts.lanes.file), Date.now(), pressesFileFor(opts.lanes.file)), cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
       if (path === "/lanes/pc" && method === "GET") {
         if (!opts.pc) return send(res, 404, { ok: false, error: "this helper doesn't read the PC" }, cors);
         try { return send(res, 200, { ok: true, ...costFor(await opts.pc.read()) }, cors); }
