@@ -8,7 +8,9 @@
  * (CONSOLE3, kept out of a folder) and two working. The chats counter has a red mark; hovering it shows a card with
  * 🕹 CONSOLE3, "kept out of a folder" and the fix; CONSOLE3's own card has the same mark and the others none. Clearing
  * the row's stuck takes the mark away on the next read.
- * Red on base: no mark, no card.
+ * Then (J, 28 Nov: "if 5 is the limit make it so no need to be able to drag past"): the slider's top is 5, pushing it
+ * right from 5 stays at 5, and a limits.json saying 9 shows 5.
+ * Red on base: no mark, no card; the slider goes to 12 and shows 9.
  *
  *   node tests/stuck-mark.mjs                                   # part 1 only
  *   node --import file:///C:/Users/Josh/Downloads/Pleo/shared/pw-args.mjs tests/stuck-mark.mjs http://localhost:3128
@@ -54,7 +56,7 @@ async function partTwo(BASE) {
   const origin = new URL(BASE).origin;
   const dir = mkdtempSync(join(tmpdir(), "pleo-stuck-"));
   mkdirSync(join(dir, "handovers"), { recursive: true }); mkdirSync(join(dir, "agents"), { recursive: true });
-  writeFileSync(join(dir, "agents", "limits.json"), JSON.stringify({ heavySlots: 1, testLevel: "ball", chatSlots: 5 }));
+  writeFileSync(join(dir, "agents", "limits.json"), JSON.stringify({ heavySlots: 1, testLevel: "ball", chatSlots: 9 }));
   const lanesFile = join(dir, "handovers", "lanes.json");
   writeFileSync(lanesFile, JSON.stringify(lanesWith(STUCK), null, 1));
   const Sv = await import("../helper/server/server.ts");
@@ -106,6 +108,15 @@ async function partTwo(BASE) {
     writeFileSync(lanesFile, JSON.stringify(lanesWith(null), null, 1));
     await page.waitForFunction(() => !document.querySelector("[data-chat-room] [data-stuck-mark]"), null, { timeout: 45_000 }).catch(() => {});
     check("clearing the row's stuck takes the mark away", (await room.locator("[data-stuck-mark]").count()) === 0);
+    /* The cap: the file says 9 (written before), the panel shows 5 and the slider cannot go past it. */
+    const slider = room.locator("[data-chat-room-slider]");
+    await page.waitForFunction(() => document.querySelector('[data-agents-docked] [data-manager-column="local_c35"] [data-chat-room]')?.getAttribute("data-chat-room-can") === "yes", null, { timeout: 20_000 }).catch(() => {});
+    check("the slider's top is 5", (await slider.getAttribute("max")) === "5");
+    check("a limits.json saying 9 shows 5", (await room.getAttribute("data-chat-slots")) === "5", await room.getAttribute("data-chat-slots"));
+    await slider.focus();
+    for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowRight");
+    await page.waitForTimeout(800);
+    check("pushing it right from 5 stays at 5", (await room.getAttribute("data-chat-slots")) === "5" && ((await room.locator("[data-chat-room-count]").textContent()) ?? "").trim().endsWith("/ 5"), ((await room.locator("[data-chat-room-count]").textContent()) ?? "").trim());
     check("no page errors", errors.length === 0, errors.slice(0, 2).join(" | "));
   } finally {
     await browser.close();

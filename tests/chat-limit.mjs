@@ -55,28 +55,34 @@ async function partOne() {
   const R = await import("../src/features/agents/limits/room.ts");
   check("3 of 5 working: \"2 more chats can start\"", R.roomWords(3, 5) === "2 more chats can start", R.roomWords(3, 5));
   check("4 of 5: one more chat (no plural)", R.roomWords(4, 5) === "1 more chat can start", R.roomWords(4, 5));
-  check("at the limit: room to use, not a scold", R.roomWords(5, 5) === "all 5 working: drag up for more room", R.roomWords(5, 5));
+  check("at a limit under 5: room to use, not a scold", R.roomWords(4, 4) === "all 4 working: drag up for more room", R.roomWords(4, 4));
+  /* 🚨 STUCK (J, 28 Nov: "if 5 is the limit make it so no need to be able to drag past"): at 5 there is no "drag up". */
+  check("at 5, the most the app runs: no \"drag up\"", R.roomWords(5, 5) === "all 5 working, the most the app runs at once", R.roomWords(5, 5));
+  check("the slider stops at 5", R.SLOTS_MAX === 5 && R.clampSlots(9) === 5);
   check("the small line: \"3 of 5 working\"", R.workingWords(3, 5) === "3 of 5 working");
 
   const { dir, lanesFile, limitsFile } = makePleo();
   const helper = await startHelper(lanesFile);
   try {
     const g = await call(helper.port, "GET", "/limits", B);
-    check("GET /limits says 5, 1 to 12, for the Builder", g.status === 200 && g.body?.chatSlots === 5 && g.body?.min === 1 && g.body?.max === 12 && g.headers["access-control-allow-origin"] === B, JSON.stringify(g.body));
+    check("GET /limits says 5, 1 to 5, for the Builder", g.status === 200 && g.body?.chatSlots === 5 && g.body?.min === 1 && g.body?.max === 5 && g.headers["access-control-allow-origin"] === B, JSON.stringify(g.body));
     const o = await call(helper.port, "OPTIONS", "/limits", B);
     check("the Builder may POST it (preflight)", o.status === 204 && /POST/.test(o.headers["access-control-allow-methods"] ?? ""), `${o.status}`);
-    const p = await call(helper.port, "POST", "/limits", B, { chatSlots: 8 });
+    const p = await call(helper.port, "POST", "/limits", B, { chatSlots: 3 });
     const f = JSON.parse(readFileSync(limitsFile, "utf8"));
-    check("POST 8: answered 8", p.status === 200 && p.body?.chatSlots === 8, JSON.stringify(p.body));
-    check("the file holds chatSlots 8", f.chatSlots === 8);
+    check("POST 3: answered 3", p.status === 200 && p.body?.chatSlots === 3, JSON.stringify(p.body));
+    check("the file holds chatSlots 3", f.chatSlots === 3);
     check("every other key is kept", f.heavySlots === 1 && f.testLevel === "ball", JSON.stringify(f));
     check("by says the slider, updated is a date", f.by === "J, Builder slider" && /^\d{4}-\d{2}-\d{2}$/.test(f.updated), `${f.by} ${f.updated}`);
-    for (const bad of [0, 13, 2.5, "6", null]) {
+    for (const bad of [0, 6, 13, 2.5, "4", null]) {
       const r = await call(helper.port, "POST", "/limits", B, { chatSlots: bad });
-      check(`refused: chatSlots ${JSON.stringify(bad)}`, r.status === 400 && JSON.parse(readFileSync(limitsFile, "utf8")).chatSlots === 8, `${r.status}`);
+      check(`refused: chatSlots ${JSON.stringify(bad)}`, r.status === 400 && JSON.parse(readFileSync(limitsFile, "utf8")).chatSlots === 3, `${r.status}`);
     }
     const evil = await call(helper.port, "POST", "/limits", "https://evil.example", { chatSlots: 2 });
-    check("refused: another site's page", evil.status === 403 && JSON.parse(readFileSync(limitsFile, "utf8")).chatSlots === 8, `${evil.status}`);
+    check("refused: another site's page", evil.status === 403 && JSON.parse(readFileSync(limitsFile, "utf8")).chatSlots === 3, `${evil.status}`);
+    writeFileSync(limitsFile, JSON.stringify({ ...KEYS, chatSlots: 9 }));
+    const nine = await call(helper.port, "GET", "/limits", B);
+    check("a file saying 9 (written before the cap) reads as 5", nine.body?.chatSlots === 5, JSON.stringify(nine.body));
   } finally { await helper.close(); rmSync(dir, { recursive: true, force: true }); }
 }
 
@@ -113,8 +119,8 @@ async function partTwo(BASE) {
     page.setDefaultTimeout(60_000);
     await openBoard(page, BASE, "solface");
     await page.locator("[data-agents-key]").waitFor({ timeout: 30_000 });
-    await page.locator("[data-agents-key]").click();
-    const room = page.locator("[data-chat-room]");
+    if (!(await page.locator("[data-agents-docked]").count())) await page.locator("[data-agents-key]").click();
+    const room = page.locator("[data-chat-room]").first();
     await room.waitFor({ timeout: 30_000 });
     await page.waitForFunction(() => document.querySelector("[data-chat-room]")?.getAttribute("data-chat-room-can") === "yes" && document.querySelector("[data-chat-room]")?.getAttribute("data-chat-working") === "3", null, { timeout: 30_000 }).catch(() => {});
     /* 🧹 ROOM STRIP (J, 24 Nov: "Remove that strip"): the words under the counter are gone; the counter's own label says them. */
@@ -126,23 +132,27 @@ async function partTwo(BASE) {
     check("no line about the app's 5 at 5", (await room.locator("[data-chat-room-app]").count()) === 0);
     check("no cost line and no strip under the counter (J, 24 Nov)", (await room.locator("[data-chat-room-cost], [data-chat-room-more]").count()) === 0);
 
-    /* Drag to 8: the keyboard walks the range the way a hand does, one step at a time. */
+    /* 🚨 STUCK (J, 28 Nov): the slider stops at 5; pushing right does nothing. Then drag to 4. */
     await room.locator("[data-chat-room-slider]").focus();
+    check("the slider's top is 5", (await room.locator("[data-chat-room-slider]").getAttribute("max")) === "5");
     for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowRight");
-    await page.waitForFunction(() => document.querySelector("[data-chat-room]")?.getAttribute("data-chat-slots") === "8", null, { timeout: 10_000 }).catch(() => {});
+    await page.waitForTimeout(800);
+    check("pushing past 5 stays at 5", (await room.getAttribute("data-chat-slots")) === "5" && JSON.parse(readFileSync(limitsFile, "utf8")).chatSlots === 5);
+    await page.keyboard.press("ArrowLeft");
+    await page.waitForFunction(() => document.querySelector("[data-chat-room]")?.getAttribute("data-chat-slots") === "4", null, { timeout: 10_000 }).catch(() => {});
     let f = null;
-    for (let i = 0; i < 20 && f?.chatSlots !== 8; i++) { await page.waitForTimeout(250); f = JSON.parse(readFileSync(limitsFile, "utf8")); }
-    check("dragging to 8 saves: the file holds chatSlots 8", f?.chatSlots === 8, JSON.stringify(f));
+    for (let i = 0; i < 20 && f?.chatSlots !== 4; i++) { await page.waitForTimeout(250); f = JSON.parse(readFileSync(limitsFile, "utf8")); }
+    check("dragging to 4 saves: the file holds chatSlots 4", f?.chatSlots === 4, JSON.stringify(f));
     check("with the other keys kept", f?.heavySlots === 1 && f?.testLevel === "ball" && f?.by === "J, Builder slider");
-    check("the words follow: \"5 more chats can start\"", ((await room.locator("[data-chat-room-count]").getAttribute("aria-label")) ?? "").includes("5 more chats can start"));
-    check("above 5, still no strip under the counter (J, 24 Nov)", (await room.locator("[data-chat-room-app], [data-chat-room-more]").count()) === 0);
+    check("the words follow: \"1 more chat can start\"", ((await room.locator("[data-chat-room-count]").getAttribute("aria-label")) ?? "").includes("1 more chat can start"));
+    check("still no strip under the counter (J, 24 Nov)", (await room.locator("[data-chat-room-app], [data-chat-room-more]").count()) === 0);
 
     /* No Helper: read-only, with its line. */
     await helper.close(); helper = null;
     await page.waitForFunction(() => document.querySelector("[data-chat-room]")?.getAttribute("data-chat-room-can") === "no-helper", null, { timeout: 20_000 }).catch(() => {});
     check("with no Helper the slider is read-only", !(await room.locator("[data-chat-room-slider]").isEnabled()));
     check("with the line \"Start the Polio Helper to change this\"", ((await room.locator("[data-chat-room-count]").getAttribute("aria-label")) ?? "").includes("Start the Polio Helper to change this"));
-    check("it still shows the number it knew", (await room.getAttribute("data-chat-slots")) === "8");
+    check("it still shows the number it knew", (await room.getAttribute("data-chat-slots")) === "4");
     check("no page errors", errors.length === 0, errors.slice(0, 2).join(" | "));
   } finally {
     await browser.close();

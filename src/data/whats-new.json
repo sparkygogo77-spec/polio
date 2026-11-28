@@ -1393,9 +1393,12 @@
       "at": "2026-11-28T02:15:28Z",
       "added": [
         { "words": "A red mark by your chats counter when something stops a chat; hover it to see which chat, what stopped it and the fix", "where": "[data-chat-room] [data-stuck-mark]", "in": "Builder, the C-Panel head", "explain": "When a rule or the app refuses a chat, a red mark with the count sits after \"n / 5\". Hovering it shows each stuck chat, what stopped it in plain words, and how to get it going again." },
-        { "words": "The stuck chat's own card has the same red mark", "where": "[data-manager-pane] [data-stuck-mark]", "in": "Builder, the C-Panel" }
+        { "words": "The stuck chat's own card has the same red mark", "where": "[data-manager-pane] [data-stuck-mark]", "in": "Builder, the C-Panel" },
+        { "words": "The chats slider stops at 5, the most chats the app runs at once", "where": "[data-chat-room-slider]", "in": "Builder, the C-Panel head", "explain": "The slider can't be dragged past 5 any more; a higher number saved before shows as 5." }
       ],
-      "removed": []
+      "removed": [
+        { "words": "Chat limits above 5 on the slider (6 to 12)", "near": "[data-chat-room-slider]", "side": "right", "w": 60, "h": 20 }
+      ]
     }
   ]
 }

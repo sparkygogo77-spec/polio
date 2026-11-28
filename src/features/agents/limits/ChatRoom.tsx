@@ -36,7 +36,7 @@ const READ_EVERY_MS = 30_000;
 
 type Can = "checking" | "yes" | "no-helper" | "no-reach" | "old-helper";
 
-const kept = () => { try { const n = Number(localStorage.getItem(KEEP_KEY)); return Number.isInteger(n) && n >= SLOTS_MIN ? n : null; } catch { return null; } };
+const kept = () => { try { const n = Number(localStorage.getItem(KEEP_KEY)); return Number.isInteger(n) && n >= SLOTS_MIN ? clampSlots(n) : null; } catch { return null; } };
 const keep = (n: number) => { try { localStorage.setItem(KEEP_KEY, String(n)); } catch { /* private window */ } };
 
 async function call(init?: RequestInit): Promise<{ status: number; chatSlots: number | null } | null> {
@@ -127,7 +127,7 @@ export function ChatRoom({ here, tone = "#35c8ff", stuck = [], priv = false }: {
     /* The Helper answers /health but not /limits: an older Helper refuses the path with no CORS, so the read fails. */
     if (!r || r.chatSlots === null) { setCan("old-helper"); return; }
     setCan("yes");
-    if (!dragging.current) { setSlots(r.chatSlots); keep(r.chatSlots); }
+    if (!dragging.current) { setSlots(clampSlots(r.chatSlots)); keep(clampSlots(r.chatSlots)); }
   }, [helper, reach]);
 
   React.useEffect(() => {

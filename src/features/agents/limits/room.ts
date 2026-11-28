@@ -5,14 +5,16 @@
  * The limit is `chatSlots` in Pleo's `agents/limits.json`; the Helper reads and writes it (helper/server/limits.ts,
  * GET and POST /limits). The words are room to use, never a warning: "3 more chats can start", "2 of 5 working",
  * and at the limit "all 5 working: drag up for more room".
+ * 🚨 STUCK (J, 28 Nov: "if 5 is the limit make it so no need to be able to drag past"): the slider stops at 5, the most
+ * chats the app runs at once; at 5 with all working it says so, with no "drag up".
  */
 import type { LanesFeed } from "../lanes";
 
 export const SLOTS_MIN = 1;
-export const SLOTS_MAX = 12;
-export const SLOTS_DEFAULT = 5;
 /** The desktop app itself runs this many chats at once and queues the rest as cards J presses. */
 export const APP_RUNS = 5;
+export const SLOTS_MAX = APP_RUNS;
+export const SLOTS_DEFAULT = 5;
 
 export const NO_HELPER_WORDS = "Start the Polio Helper to change this";
 /** Chrome is what stands between the Builder and the PC (blocked, or not yet allowed): the Helper may well be running. */
@@ -35,7 +37,7 @@ export function workingNow(feed: LanesFeed | null): number | null {
 export function roomWords(working: number | null, slots: number): string {
   if (working === null) return `up to ${slots} chat${slots === 1 ? "" : "s"} at once`;
   const left = slots - working;
-  if (left <= 0) return `all ${slots} working: drag up for more room`;
+  if (left <= 0) return slots >= SLOTS_MAX ? `all ${slots} working, the most the app runs at once` : `all ${slots} working: drag up for more room`;
   return `${left} more chat${left === 1 ? "" : "s"} can start`;
 }
 
