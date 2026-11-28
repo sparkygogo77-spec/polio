@@ -36,7 +36,7 @@ function http(port, method, path, { origin, key, body } = {}) {
   });
 }
 const drive = (port, dir, ...args) => new Promise((done) => {
-  execFile(process.execPath, [DRIVE, "--port", String(port), "--key", join(dir, "agents", "drive.key"), "--grants", join(dir, "handovers", "drive-grants.json"), ...args], { windowsHide: true, timeout: 30_000 }, (err, stdout) => {
+  execFile(process.execPath, [DRIVE, "--port", String(port), "--key", join(dir, "agents", "running", "drive.key"), "--grants", join(dir, "handovers", "drive-grants.json"), ...args], { windowsHide: true, timeout: 30_000 }, (err, stdout) => {
     let j = null; try { j = JSON.parse(stdout); } catch {} done({ code: err ? err.code ?? 1 : 0, body: j });
   });
 });
@@ -45,7 +45,7 @@ async function helperIn(dir, builderOrigin, hubOpts = {}) {
   const Sv = await import("../helper/server/server.ts");
   const Pa = await import("../helper/server/pairing.ts");
   const D = await import("../helper/server/drive.ts");
-  for (const d of [["handovers"], ["agents"]]) mkdirSync(join(dir, ...d), { recursive: true });
+  for (const d of [["handovers"], ["agents", "running"]]) mkdirSync(join(dir, ...d), { recursive: true });
   const lanesFile = join(dir, "handovers", "lanes.json");
   writeFileSync(lanesFile, JSON.stringify({ updated: new Date().toISOString(), coordinators: [{ id: "c35", name: "Coordinator 35", chats: [{ code: "TESTER", emoji: "🧪" }] }] }));
   let code = "";
@@ -53,7 +53,7 @@ async function helperIn(dir, builderOrigin, hubOpts = {}) {
   pairing.start(); pairing.finish(code);
   const hub = new D.DriveHub(hubOpts);
   const h = await Sv.startHelperServer({ runner: { control: async () => ({ ok: false }), subscribe: () => () => {}, snapshot: () => [], submit: () => ({}) }, pairing, port: 0, builderOrigin, lanes: { file: lanesFile, beats: join(dir, "beats") }, drive: hub });
-  return { h, hub, port: h.port, key: readFileSync(join(dir, "agents", "drive.key"), "utf8").trim(), pairing };
+  return { h, hub, port: h.port, key: readFileSync(join(dir, "agents", "running", "drive.key"), "utf8").trim(), pairing };
 }
 
 async function partOne() {
@@ -82,7 +82,7 @@ async function partOne() {
   const dir = mkdtempSync(join(tmpdir(), "pleo-drive-"));
   const { h, hub, port, key, pairing } = await helperIn(dir, B, { waitMs: 3000, nextWaitMs: 1500 });
   try {
-    check("the Helper writes the drive key into Pleo/agents", key.length >= 32);
+    check("the Helper writes the drive key into Pleo/agents/running (machine-only)", key.length >= 32);
     check("no key: refused", (await http(port, "POST", "/drive", { body: { chat: "TESTER", actions: [{ do: "read" }] } })).status === 401);
     check("a page can't send drive calls (Origin set)", (await http(port, "POST", "/drive", { origin: "https://evil.example", key, body: { chat: "TESTER", actions: [{ do: "read" }] } })).status === 403);
     check("…not even the Builder's own page", (await http(port, "POST", "/drive", { origin: B, key, body: { chat: "TESTER", actions: [{ do: "read" }] } })).status === 405);

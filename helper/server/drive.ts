@@ -7,7 +7,7 @@
  * bridge's `answer`), so a batch that changes the board is one step on J's Undo list.
  *
  *   POST /drive          from a chat: no Origin (a browser always sends one on a POST, so no page gets here) and the
- *                        drive key in `x-polio-drive`, the key this Helper writes to `<Pleo>/agents/drive.key` (only
+ *                        drive key in `x-polio-drive`, the key this Helper writes to `<Pleo>/agents/running/drive.key` (machine-only, never synced; only
  *                        what runs on this PC as J can read it). Body `{chat, name?, actions}`. The chat's grant (the
  *                        board and parts J gave it) is read here from `<Pleo>/handovers/drive-grants.json`, never
  *                        taken from the chat. Waits for the Builder's reply (DRIVE_WAIT_MS), then answers with it.
@@ -42,7 +42,7 @@ export type Grant = { site: string; parts?: string[]; page?: string; given?: str
 export type DriveCommand = { id: string; chat: string; emoji: string; name: string; grant: Grant | null; actions: unknown[]; at: number };
 type Waiting = { cmd: DriveCommand; answer: (r: unknown) => void; timer: ReturnType<typeof setTimeout> };
 
-export const driveKeyFileFor = (lanesFile: string) => join(dirname(dirname(lanesFile)), "agents", "drive.key");
+export const driveKeyFileFor = (lanesFile: string) => join(dirname(dirname(lanesFile)), "agents", "running", "drive.key");
 export const driveGrantsFileFor = (lanesFile: string) => join(dirname(lanesFile), "drive-grants.json");
 
 /** The key chats on this PC send: made once, kept in the Pleo folder. */
@@ -222,7 +222,7 @@ export async function handleDrive(req: IncomingMessage, res: ServerResponse, c: 
 
   if (c.who !== "none") return send(403, { ok: false, error: "drive calls come from a chat on this PC or from the Builder" });
   const key = req.headers["x-polio-drive"];
-  if (!c.key || typeof key !== "string" || !safeEq(key, c.key)) return send(401, { ok: false, says: "no drive key, or not this Helper's (it is in Pleo/agents/drive.key)" });
+  if (!c.key || typeof key !== "string" || !safeEq(key, c.key)) return send(401, { ok: false, says: "no drive key, or not this Helper's (it is in Pleo/agents/running/drive.key)" });
   if (path === "/drive/state" && method === "GET") return send(200, hub.state());
   if (path !== "/drive" || method !== "POST") return send(405, { ok: false, error: "POST /drive" });
   let b: unknown;
