@@ -25,6 +25,7 @@ export async function takeRef(st: ModelStage, model: string): Promise<ModelRef> 
   const r3 = (v: number) => Math.round(v * 1000) / 1000;
   return addRef(model, {
     frame: t ? Math.floor(t.time * fps) + 1 : null,
+    time: t ? t.time : null,
     cam: { p: [r3(p.x), r3(p.y), r3(p.z)], t: [r3(a.x), r3(a.y), r3(a.z)], fov: st.camera.fov, follow: st.follow },
     picture: await smallJpeg(st.snapshot()),
   });
@@ -33,7 +34,9 @@ export async function takeRef(st: ModelStage, model: string): Promise<ModelRef> 
 /** Back to a still's view: its game camera, or its place and aim; its frame, held. */
 export function goToRef(st: ModelStage, r: ModelRef) {
   const fps = st.fps() ?? 24;
-  if (r.frame) { st.seek((r.frame - 1) / fps); st.paused = true; }
+  /* The exact moment it was taken; an older still has only its frame: the middle of that frame. */
+  if (typeof r.time === "number") { st.seek(r.time); st.paused = true; }
+  else if (r.frame) { st.seek((r.frame - 0.5) / fps); st.paused = true; }
   if (r.cam.follow) st.setFollow(r.cam.follow);
   else st.setViewAt(r.cam.p, r.cam.t);
   st.dirty = true;
