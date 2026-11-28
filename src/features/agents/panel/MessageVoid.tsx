@@ -31,9 +31,8 @@ import { NotePrompt } from "@/features/markup/NotePrompt";
 import { OrbColumn, SizeReadLine } from "./orb/Orb";
 import { sizeRead, ventures } from "./orb/size";
 import { ParkTray } from "../park/ParkTray";
-import { loadPark, park, picSrc, pressFor, readPicture, unpark, usePark, type Parked } from "../park/park";
-import type { Pic } from "@/features/markup/kept";
-import { clearClip, keepOnlyClip, tickedOf, useClip } from "../clip/clip";
+import { lineAfter, loadPark, park, picSrc, pressFor, readPicture, saidPicsOf, thumbOf, unpark, usePark, type LinePic, type Parked } from "../park/park";
+import { clearClip, tickClip, titleOf, useClip } from "../clip/clip";
 import { ChatLine, ChatTextKey, chatTextStyle, useChatTextPrefs } from "./ChatText";
 import { asNote } from "./notePress";
 import { AskCard, AskDone, AskJump, askingChats, useTurnAsks, type AskItem, type DoneItem } from "./TurnAsk";
@@ -66,7 +65,16 @@ export async function post(url: string, body: Record<string, unknown>, newer = f
 }
 
 const readSaid = (): SaidLine[] => { try { const v = JSON.parse(localStorage.getItem(SAID_KEY) ?? "[]"); return Array.isArray(v) ? (v as SaidLine[]) : []; } catch { return []; } };
-const keepSaid = (v: SaidLine[]) => { try { localStorage.setItem(SAID_KEY, JSON.stringify(v)); } catch { /* not kept, still shown */ } };
+const keepSaid = (v: SaidLine[]) => {
+  try { localStorage.setItem(SAID_KEY, JSON.stringify(v)); return; } catch { /* too full: try with only the newest line's pictures */ }
+  try { localStorage.setItem(SAID_KEY, JSON.stringify(v.map((r, i) => (i === v.length - 1 ? r : { ...r, pics: undefined })))); } catch { /* not kept, still shown */ }
+};
+/** ✉ MSGBOX: the pictures of a sent prompt as small copies on the lines they were added on, for the terminal. */
+async function saidPics(items: readonly Parked[]): Promise<SaidLine["pics"]> {
+  const out: NonNullable<SaidLine["pics"]> = [];
+  for (const x of saidPicsOf(items)) { const src = await thumbOf(x.pic); if (src) out.push({ line: x.line, src, ...(x.pic.name ? { name: x.pic.name } : {}) }); }
+  return out.length ? out : undefined;
+}
 
 /** How the molten face fades into the black, per look. Every one ends in transparent, over the void's #000. */
 function Fade({ look, colour, seed }: { look: VoidLook; colour: Colours; seed: string }) {
@@ -266,60 +274,76 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   /* 🅿️ PARK (J, 20 Nov 2026): the whole draft (words, pictures pasted or dropped here, Mark up's kept edits) can be
      put to the side; the tray above the box keeps them and says when to send them together. */
   React.useEffect(() => loadPark(), []);
-  const [drop, setDrop] = React.useState<Pic[]>([]);
+  /* ✉ MSGBOX (J, 27 Nov: "i wanted to add a 2nd image from another interface in the same prompt"): a picture pasted,
+     dropped or picked joins the prompt being written, on the line being typed (the caret's line). Nothing folds or
+     parks on its own; only Park parks. Each picture keeps its line as lines are added or taken out above it. */
+  const [drop, setDrop] = React.useState<LinePic[]>([]);
+  const caretRef = React.useRef(0); caretRef.current = caretLine;
   const addPictures = async (files: Iterable<File>) => {
-    const got: Pic[] = [];
-    for (const f of files) if (f.type.startsWith("image/")) { const p = await readPicture(f); if (p) got.push(p); }
-    if (got.length) { foldLine(tickedOf(useClip.getState().picks), []); setDrop((d) => [...d, ...got]); }
+    const got: LinePic[] = [];
+    const line = caretRef.current;
+    for (const f of files) if (f.type.startsWith("image/")) { const p = await readPicture(f); if (p) got.push({ ...p, line }); }
+    if (got.length) setDrop((d) => [...d, ...got]);
     return got.length;
   };
-  /* 📎 CLIP: the picks J ticked in the strip above the box ride with the message as pasted pictures do. */
+  /* 📎 CLIP: the picks J ticked in the strip above the box ride with the message as pasted pictures do, each on the
+     line that was being typed when it was picked. */
   const clipPicks = useClip((s) => s.picks);
-  const clipped = React.useMemo(() => tickedOf(clipPicks), [clipPicks]);
+  const [pickLine, setPickLine] = React.useState<Record<string, number>>({});
+  React.useEffect(() => {
+    const fresh = clipPicks.filter((p) => p.ticked && !(p.id in pickLine));
+    if (fresh.length) setPickLine((m) => ({ ...m, ...Object.fromEntries(fresh.map((p) => [p.id, caretRef.current])) }));
+  }, [clipPicks]); // eslint-disable-line react-hooks/exhaustive-deps
+  const clipped = React.useMemo<(LinePic & { id: string })[]>(() => clipPicks.filter((p) => p.ticked && p.pic).map((p) => ({ ...p.pic!, name: titleOf(p), line: pickLine[p.id] ?? caretRef.current, id: p.id })), [clipPicks, pickLine]);
   const pictureCount = drop.length + clipped.length;
   /* 🖍️ PICKMARK 2: a pick is in the message from its click, so once sent or parked it has gone with it. */
-  const clearPictures = () => { setDrop([]); clearClip(); };
-  /**
-   * 🖍️ PICKMARK 2 (J, 26 Nov: "for every image i add to the prompts it should create a new line and send the previous
-   * typed one as another folded line … I should be able to add two images to one line though"): a picture added
-   * while words are typed folds those words, with the pictures they already had, into a line of their own (a parked
-   * prompt marked `line`, shown folded above the box; its key opens it again to change which pictures it has). The
-   * new picture starts the next line. With nothing typed yet the picture joins the line being made, so one line
-   * can hold two. Send takes the folded lines and the box as one message, in order.
-   */
+  const clearPictures = () => { setDrop([]); clearClip(); setPickLine({}); };
   const textRef = React.useRef(text); textRef.current = text;
-  const dropRef = React.useRef(drop); dropRef.current = drop;
-  const foldLine = (had: Pic[], keepIds: readonly string[]): boolean => {
-    const words = textRef.current.trim();
-    if (!coord || !words) return false;
-    if (!park({ text: words, target: coord.id, targetName: name || coord.code || coord.name || "", edits: [], pics: {}, pictures: [...dropRef.current, ...had], line: true })) return false;
-    setText(""); setDrop([]); keepOnlyClip(keepIds);
-    setSays("Saved: that line is folded above with its pictures. This picture starts the next line.");
-    return true;
+  /** Every change of the words: the pictures move with their lines. */
+  const changeText = (next: string) => {
+    const before = textRef.current;
+    if (before !== next) {
+      setDrop((d) => d.map((p) => ({ ...p, line: lineAfter(p.line ?? 0, before, next) })));
+      setPickLine((m) => Object.fromEntries(Object.entries(m).map(([id, l]) => [id, lineAfter(l, before, next)])));
+    }
+    textRef.current = next;
+    setText(next);
   };
-  const pickIds = React.useRef<string[]>([]);
-  React.useEffect(() => {
-    const ids = clipPicks.filter((p) => p.ticked).map((p) => p.id);
-    const fresh = ids.filter((id) => !pickIds.current.includes(id));
-    if (fresh.length && textRef.current.trim()) foldLine(tickedOf(clipPicks.filter((p) => !fresh.includes(p.id))), fresh);
-    pickIds.current = ids;
-  }, [clipPicks]); // eslint-disable-line react-hooks/exhaustive-deps
+  const boxRows = React.useMemo(() => text.split("\n"), [text]);
+  /** The box's pictures by line (a line past the last one shows on the last). */
+  const boxPics = React.useMemo(() => {
+    const last = Math.max(0, boxRows.length - 1);
+    return [
+      ...drop.map((p, i) => ({ p: p as LinePic, line: Math.min(last, p.line ?? 0), key: `d${i}`, remove: () => setDrop((d) => d.filter((_, j) => j !== i)) })),
+      ...clipped.map((p) => ({ p: p as LinePic, line: Math.min(last, p.line ?? 0), key: `c${p.id}`, remove: () => tickClip(p.id) })),
+    ];
+  }, [drop, clipped, boxRows.length]);
+  const gutter = React.useMemo(() => { const n = new Map<number, number>(); for (const x of boxPics) n.set(x.line, (n.get(x.line) ?? 0) + 1); const most = Math.max(0, ...n.values()); return most ? most * 25 + 4 : 0; }, [boxPics]);
+  const picLayer = React.useRef<HTMLDivElement>(null);
   const foldedLines = usePark((s) => s.items).filter((p) => p.line && p.target === coord?.id);
   const chatOf = React.useCallback((id: string) => (coord && id === coord.id ? coord : feed?.coordinators.flatMap((c) => c.chats).find((x) => x.id === id) ?? null), [coord, feed]);
-  const draftOf = (): Omit<Parked, "id" | "at"> | null => (coord && (text.trim() || kept.length || pictureCount) ? { text: text.trim(), target: coord.id, targetName: name || coord.code || coord.name || "", edits: kept, pics: keptPics, pictures: [...drop, ...clipped] } : null);
+  const draftOf = (): Omit<Parked, "id" | "at"> | null => (coord && (text.trim() || kept.length || pictureCount) ? { text: text.trim(), target: coord.id, targetName: name || coord.code || coord.name || "", edits: kept, pics: keptPics, pictures: [...drop, ...clipped.map(({ id: _id, ...p }) => p)] } : null);
   const parkNow = (): boolean => {
     const d = draftOf();
     if (!d || busy) return false;
-    if (!park(d)) { setSays("Not parked: this browser is too full to keep it. Send or delete a parked prompt with pictures, then press Park again."); return false; }
-    setText(""); clearKept(); clearPictures();
+    park(d);
+    changeText(""); clearKept(); clearPictures();
     setSays("Saved: parked above the box, kept in this browser.");
     return true;
   };
+  /* ✉ MSGBOX (J, 27 Nov: "this parked prompt that i cant edit and have to send"): Edit puts its words and pictures
+     back in the box as they were, each picture on its line, under what is being written now (nothing else parks). */
   const editParked = (p: Parked) => {
-    if (draftOf() && !parkNow()) return;
-    setText(p.text); useKept.setState({ edits: p.edits, pics: p.pics, failed: "" }); setDrop(p.pictures);
+    if (kept.length && p.edits.length) { if (!parkNow()) return; }
+    const now = textRef.current.trimEnd();
+    const shift = now ? now.split("\n").length : 0;
+    const next = now ? `${now}\n${p.text}` : p.text;
+    textRef.current = next; setText(next);
+    if (p.edits.length) useKept.setState({ edits: p.edits, pics: p.pics, failed: "" });
+    setDrop((d) => [...d, ...p.pictures.map((x) => ({ ...x, line: (x.line ?? 0) + shift }))]);
     unpark([p.id]);
     setSays("Saved: back in the box to change. Park or Send when it is right.");
+    typing.current?.focus();
   };
   const sendParked = async (items: Parked[], note = false): Promise<boolean> => {
     if (busy || !items.length) return false;
@@ -334,7 +358,10 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     setBusy(false);
     if (!r.ok) { setSays(`${r.says} Nothing is lost: ${items.length === 1 ? "it is" : "they are"} still here.`); return false; }
     if (edits.length) keepSent(edits, r.at, (bx) => toPage(bx));
-    const next = [...readSaid(), { at: new Date().toISOString(), kind: note ? "note" : "say", text: words, to: items[0]!.target } as SaidLine].slice(-60);
+    const pics = await saidPics(items);
+    /* ✉ MSGBOX: with the pictures drawn on their lines, the rows that only name them are left out of what J sees. */
+    const shown = pics ? words.split("\n").filter((r) => !/^\(pictures? [\d, ]+ below\)$/.test(r.trim()) && !/^\d+\. Picture J added\b/.test(r.trim())).join("\n") : words;
+    const next = [...readSaid(), { at: new Date().toISOString(), kind: note ? "note" : "say", text: shown, to: items[0]!.target, ...(pics ? { pics } : {}) } as SaidLine].slice(-60);
     keepSaid(next); setSaid(next); stuck.current = true;
     setSays(note ? `Saved as a note${made.press.kind === "markup" ? " with its pictures" : ""}. ${SAY_WHEN}` : items.length > 1 ? `Saved: ${items.length} parked prompts went as one message. ${SAY_WHEN}` : SAY_WHEN);
     return true;
@@ -450,12 +477,12 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
               under the box, whose own letters are see-through (the caret stays). */}
           <span data-void-type-box="" style={{ position: "relative", flex: "1 1 auto", minWidth: 0, display: "flex", background: "#000", borderRadius: bare ? 5 : 7, ...(bare ? { margin: "3px 0" } : {}) }}>
           <div ref={tint} aria-hidden data-void-line-colours={lineColoured.length}
-            style={{ position: "absolute", inset: 0, boxSizing: "border-box", padding: bare ? "4px 6px" : "5px 8px", border: bare ? 0 : "1px solid transparent", font: `12.5px/1.35 ${mono}`, whiteSpace: "pre-wrap", overflowWrap: "break-word", overflow: "hidden", pointerEvents: "none", color: "#fff" }}>
+            style={{ position: "absolute", inset: 0, boxSizing: "border-box", padding: bare ? "4px 6px" : "5px 8px", paddingRight: (bare ? 6 : 8) + gutter, border: bare ? 0 : "1px solid transparent", font: `12.5px/1.35 ${mono}`, whiteSpace: "pre-wrap", overflowWrap: "break-word", overflow: "hidden", pointerEvents: "none", color: "#fff" }}>
             {lineColoured.map((l, i) => <span key={i} data-void-typed-line={l.n || undefined} style={{ color: l.colour }}>{l.text}{i < lineColoured.length - 1 ? "\n" : ""}</span>)}{"\u200b"}
           </div>
           <textarea ref={typing} data-void-text-input="" data-terminal-line={bare ? "" : undefined} aria-label={toChat ? `Say something to ${chatCode}` : question ? `Answer, or say something to ${who}` : `Say something to ${who}`} data-void-to={toChat ? toChat.chat.id : undefined}
             placeholder={toChat ? `Say something to ${[toChat.chat.emoji, chatCode].filter(Boolean).join(" ")} about this` : question ? "Type an answer, a note, or a new chat's brief" : `Say something to ${coord?.code || "the coordinator"}`}
-            value={text} rows={bare ? 1 : 2} onChange={(e) => { setText(e.target.value); lineOf(e.target); }} onSelect={(e) => lineOf(e.currentTarget)}
+            value={text} rows={bare ? 1 : 2} onChange={(e) => { changeText(e.target.value); lineOf(e.target); }} onSelect={(e) => lineOf(e.currentTarget)}
             onKeyDown={(e) => {
               e.stopPropagation();
               if (e.key === "Escape" && bare && onEscape) { e.preventDefault(); onEscape(); return; }
@@ -474,8 +501,36 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
             onPaste={(e) => { const files = [...e.clipboardData.files]; if (files.some((f) => f.type.startsWith("image/"))) { e.preventDefault(); void addPictures(files); } }}
             onDragOver={(e) => { if ([...e.dataTransfer.types].includes("Files")) e.preventDefault(); }}
             onDrop={(e) => { const files = [...e.dataTransfer.files]; if (files.some((f) => f.type.startsWith("image/"))) { e.preventDefault(); e.stopPropagation(); void addPictures(files); } }}
-            onScroll={(e) => { if (tint.current) tint.current.scrollTop = e.currentTarget.scrollTop; }}
-            style={bare ? { position: "relative", width: "100%", boxSizing: "border-box", height: lineH - 6, minHeight: lineH - 6, maxHeight: 160, resize: "none", padding: "4px 6px", border: 0, borderRadius: 5, background: "transparent", color: "transparent", scrollbarWidth: "none", caretColor: colour.outer, font: `12.5px/1.35 ${mono}`, outline: "none", overflowY: "auto" } : { position: "relative", width: "100%", boxSizing: "border-box", minHeight: 44, maxHeight: 140, resize: "none", padding: "5px 8px", borderRadius: 7, border: `1px solid ${colour.outer}66`, background: "transparent", color: "transparent", caretColor: colour.outer, scrollbarWidth: "none", font: `12.5px/1.35 ${mono}`, outlineColor: colour.inner, outlineOffset: -1 }} />
+            onScroll={(e) => { if (tint.current) tint.current.scrollTop = e.currentTarget.scrollTop; if (picLayer.current) picLayer.current.scrollTop = e.currentTarget.scrollTop; }}
+            style={bare ? { position: "relative", width: "100%", boxSizing: "border-box", height: lineH - 6, minHeight: lineH - 6, maxHeight: 160, resize: "none", padding: "4px 6px", paddingRight: 6 + gutter, border: 0, borderRadius: 5, background: "transparent", color: "transparent", scrollbarWidth: "none", caretColor: colour.outer, font: `12.5px/1.35 ${mono}`, outline: "none", overflowY: "auto" } : { position: "relative", width: "100%", boxSizing: "border-box", minHeight: 44, maxHeight: 140, resize: "none", padding: "5px 8px", paddingRight: 8 + gutter, borderRadius: 7, border: `1px solid ${colour.outer}66`, background: "transparent", color: "transparent", caretColor: colour.outer, scrollbarWidth: "none", font: `12.5px/1.35 ${mono}`, outlineColor: colour.inner, outlineOffset: -1 }} />
+          {/* ✉ MSGBOX (J, 27 Nov: "each line should clearly have its pictures on the same line just aligned right"):
+              a copy of the lines laid out as the box lays them out, with each line's pictures at its right end. */}
+          {boxPics.length ? (
+            <div ref={picLayer} data-void-line-pictures={boxPics.length}
+              style={{ position: "absolute", inset: 0, zIndex: 1, boxSizing: "border-box", padding: bare ? "4px 6px" : "5px 8px", paddingRight: (bare ? 6 : 8) + gutter, border: bare ? 0 : "1px solid transparent", font: `12.5px/1.35 ${mono}`, whiteSpace: "pre-wrap", overflowWrap: "break-word", overflow: "hidden", pointerEvents: "none", color: "transparent" }}>
+              {boxRows.map((row, i) => {
+                const on = boxPics.filter((x) => x.line === i);
+                return (
+                  <div key={i} data-void-box-line={i} style={{ position: "relative" }}>
+                    {row || "\u200b"}
+                    {on.length ? (
+                      <span data-void-line-pics={i} style={{ position: "absolute", top: 0, right: -gutter, width: gutter, display: "flex", justifyContent: "flex-end", gap: 3, paddingRight: 3, boxSizing: "border-box" }}>
+                        {on.map((x, k) => (
+                          <span key={x.key} data-void-picture="" data-void-picture-line={i} title={x.p.name ? `Picture on line ${i + 1}: ${x.p.name}` : `Picture on line ${i + 1}`}
+                            style={{ position: "relative", display: "inline-flex", pointerEvents: "auto" }}>
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img src={picSrc(x.p)} alt={`Picture ${k + 1} on line ${i + 1}`} draggable={false} style={{ width: 22, height: 16, objectFit: "cover", borderRadius: 3, border: `1px solid ${colour.inner}` }} />
+                            <button type="button" data-void-picture-remove="" aria-label={`Remove picture ${k + 1} on line ${i + 1}`} onClick={x.remove}
+                              style={{ position: "absolute", right: -4, top: -4, width: 11, height: 11, borderRadius: 6, fontSize: 9, lineHeight: "10px", color: "#000", background: "#fff", border: "none", padding: 0, cursor: "pointer" }}>×</button>
+                          </span>
+                        ))}
+                      </span>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
           </span>
           {bare ? lineEnd : null}
         </span>
@@ -495,7 +550,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
             his lines numbered, each folded to one line until pressed. */}
         {(askAfter.get(-1) ?? []).map(askRow)}
         {lines.map((l, i) => (<React.Fragment key={l.key}>
-          <ChatLine key={l.key} who={l.who} prefs={textPrefs} ink={INK} log={LOG} text={scrub(priv, l.text)}
+          <ChatLine key={l.key} who={l.who} prefs={textPrefs} ink={INK} log={LOG} text={scrub(priv, l.text)} pics={l.pics}
             dataAttrs={{ "data-void-line": l.who, "data-void-at": l.at }}
             head={heads[i] ? <span data-void-who="">{heads[i]}</span> : undefined} />
           {(askAfter.get(i) ?? []).map(askRow)}
@@ -536,19 +591,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         {/* 🔤 CHATTEXT Part 5: the questions are in the messages above now (where each was asked), not over the box. */}
         <NotePrompt tone={colour.outer} stacked={bare} />
         {bare ? null : typeRow}
-        {drop.length ? (
-          <span data-void-pictures={drop.length} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 5, fontSize: 10.5, color: DIM }}>
-            {drop.map((p, i) => (
-              <span key={i} data-void-picture="" style={{ position: "relative", display: "inline-flex" }}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={picSrc(p)} alt={`Picture ${i + 1} of your message`} draggable={false} style={{ width: 44, height: 32, objectFit: "cover", borderRadius: 4, border: `1px solid ${colour.inner}` }} />
-                <button type="button" data-void-picture-remove="" aria-label={`Remove picture ${i + 1}`} onClick={() => setDrop((d) => d.filter((_, j) => j !== i))}
-                  style={{ position: "absolute", right: -5, top: -5, width: 14, height: 14, borderRadius: 7, fontSize: 10, lineHeight: "12px", color: "#000", background: "#fff", border: "none", padding: 0 }}>×</button>
-              </span>
-            ))}
-            {drop.length === 1 ? "picture goes" : "pictures go"} with your words
-          </span>
-        ) : null}
+        {pictureCount && !(bare && !open) ? <span data-void-pictures={pictureCount} style={{ fontSize: 10.5, color: DIM }}>{pictureCount === 1 ? "1 picture goes" : `${pictureCount} pictures go`} with your words, each on the line it was added on</span> : null}
         {bare && !open ? null : <SizeReadLine text={text} caretLine={caretLine} past={past} />}
         <span data-void-keys="" hidden={bare && !open} style={{ display: bare && !open ? "none" : "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
           {/* 🎛️ PANEL2: one dropdown for the model and effort: the coordinator's own, or the new one's while Send goes to a new coordinator. */}

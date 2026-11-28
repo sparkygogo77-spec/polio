@@ -72,7 +72,8 @@ export function setChatText(change: Partial<ChatTextPrefs>) {
  * own numbers ("1. …", "2) …"); otherwise every non-empty line is numbered in order. Lines that carry on a numbered
  * line (indented, or not starting with a number) join the line above.
  */
-export interface NoteLine { n: number; text: string }
+/** `row`: the row of the text the line starts on (✉ MSGBOX: a picture kept for a row shows on its line). */
+export interface NoteLine { n: number; text: string; row: number }
 const NUMBERED = /^\s*(\d{1,3})[.)]\s+(.*)$/;
 export function noteLines(text: string): NoteLine[] {
   const rows = String(text ?? "").replace(/\r\n?/g, "\n").split("\n");
@@ -80,12 +81,13 @@ export function noteLines(text: string): NoteLine[] {
   if (!filled.length) return [];
   const numbered = filled.filter((r) => NUMBERED.test(r)).length >= Math.min(2, filled.length) && NUMBERED.test(filled[0]!);
   const out: NoteLine[] = [];
-  for (const raw of filled) {
+  rows.forEach((raw, row) => {
+    if (!raw.trim()) return;
     const m = numbered ? NUMBERED.exec(raw) : null;
-    if (m) { out.push({ n: Number(m[1]), text: m[2]!.trim() }); continue; }
-    if (numbered && out.length) { out[out.length - 1]!.text += ` ${raw.trim()}`; continue; }
-    out.push({ n: out.length + 1, text: raw.trim() });
-  }
+    if (m) { out.push({ n: Number(m[1]), text: m[2]!.trim(), row }); return; }
+    if (numbered && out.length) { out[out.length - 1]!.text += ` ${raw.trim()}`; return; }
+    out.push({ n: out.length + 1, text: raw.trim(), row });
+  });
   return out;
 }
 
