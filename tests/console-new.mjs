@@ -33,10 +33,10 @@ if (await has()) {
   const body = box.locator("[data-console-box-body]");
   await page.locator("[data-control-console] [data-console-tool='draw']").dragTo(body);
   await page.locator("[data-control-console] [data-console-tool='move']").dragTo(body);
-  await page.locator("[data-console-outputs] [data-console-output='merges']").dragTo(body);
+  await page.locator("[data-console-outputs] [data-console-output='context']").dragTo(body);
   await page.waitForTimeout(300);
   const pieces = await box.locator("[data-console-box-piece]").evaluateAll((els) => els.map((e) => e.getAttribute("data-console-box-piece")));
-  check("tools and a graph dragged in land in it straight away", JSON.stringify(pieces) === JSON.stringify(["tool:draw", "tool:move", "out:merges"]), JSON.stringify(pieces));
+  check("tools and a graph dragged in land in it straight away", JSON.stringify(pieces) === JSON.stringify(["tool:draw", "tool:move", "out:context"]), JSON.stringify(pieces));
   await box.locator("[data-console-tool='draw']").click(); await page.waitForTimeout(200);
   check("a key in the new box works like the console's", /Draw/.test((await page.locator("[data-tool-picker]").getAttribute("aria-label")) ?? ""), await page.locator("[data-tool-picker]").getAttribute("aria-label"));
   await page.keyboard.press("v");
@@ -56,7 +56,7 @@ if (await has()) {
   await page.locator("[data-console-box-bottom]").click(); await page.waitForTimeout(300);
   const con = page.locator("[data-control-console]");
   check("placed along the bottom, it becomes the console", (await page.locator("[data-console-box]").count()) === 0 && !!(await con.getAttribute("data-console-from")) && (await con.locator("[data-console-group='mine'] [data-console-tool]").count()) === 2);
-  check("…its graph stands above the console", (await page.locator("[data-console-outputs] [data-console-output]").evaluateAll((e) => e.map((x) => x.getAttribute("data-console-output")))).join() === "merges");
+  check("…its graph stands above the console", (await page.locator("[data-console-outputs] [data-console-output]").evaluateAll((e) => e.map((x) => x.getAttribute("data-console-output")))).join() === "context");
   await page.locator("[data-console-float]").click(); await page.waitForTimeout(300);
   check("lifting it off brings the usual tools back", (await con.locator("[data-console-tool]").count()) === 7 && (await page.locator("[data-console-box]").count()) === 1);
   await page.locator("[data-console-box-close]").click(); await page.waitForTimeout(200);

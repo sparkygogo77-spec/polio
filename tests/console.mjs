@@ -74,7 +74,7 @@ const now = await con.boundingBox();
 const band = await page.locator("[data-studio-scroll] > [data-studio-band]").boundingBox().catch(() => null);
 const floor = band && now && Math.abs(band.y + band.height - now.y) <= 1 ? band.y : now?.y ?? 0;
 check("graphs stand just above the console (and above the Add bar when it is there)", !!out && out.y + out.height <= floor && floor - (out.y + out.height) <= 16, out ? `gap ${Math.round(floor - out.y - out.height)}` : "none");
-check("…context, merges and checks", (await page.locator("[data-console-output]").count()) === 3);
+check("…the context graph alone (CONSOLE3: no Merges, no Checks)", (await page.locator("[data-console-output]").count()) === 1);
 
 await page.screenshot({ path: process.env.SHOT ?? "console.png" });
 check("no page error", errors.length === 0, errors.join(" / "));
