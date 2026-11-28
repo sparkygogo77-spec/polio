@@ -113,6 +113,7 @@ try {
   const heads = await page.locator("[data-head-skilltree]").count();
   check("1. one Kits entry in the C-Panel's head", heads >= 1, String(heads));
   await page.locator("[data-head-skilltree]").first().click();
+  await page.evaluate(() => window.__skillTree.look("tree")); /* 🧰 KITSPAGE: the Kits button opens the page look first */
   await page.waitForSelector("[data-skilltree-node]", { timeout: 10_000 }).catch(() => {});
   await page.waitForTimeout(400);
   const board = await boxOf(page, "[data-studio-scroll]"), stage = await boxOf(page, "[data-skilltree-stage]"), panel = await boxOf(page, "[data-agents-left]");

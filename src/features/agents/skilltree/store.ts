@@ -6,15 +6,21 @@
  */
 import { create } from "zustand";
 
-export type TreeLook = "tree" | "grid" | "orbit";
-export const LOOKS: TreeLook[] = ["tree", "grid", "orbit"];
+/** 🧰 KITSPAGE: "page" is the plain page of every kit (what it does, what it may change, its chats, when it changed). */
+export type TreeLook = "page" | "tree" | "grid" | "orbit";
+export const LOOKS: TreeLook[] = ["page", "tree", "grid", "orbit"];
 
 type Tree = { owner: string | null; look: TreeLook; openKit: string | null };
-export const useSkillTree = create<Tree>()(() => ({ owner: null, look: "tree", openKit: null }));
+export const useSkillTree = create<Tree>()(() => ({ owner: null, look: "page", openKit: null }));
 
 export const toggleSkillTree = (owner: string) => useSkillTree.setState((s) => ({ owner: s.owner ? null : owner, openKit: null }));
 export const closeSkillTree = () => useSkillTree.setState({ owner: null, openKit: null });
 export const setLook = (look: TreeLook) => useSkillTree.setState({ look });
+/** 🧰 KITSPAGE: open the Kits page at one kit (from a "Started with kit X" line): the first Kits button opens it. */
+export function openKitPage(id: string) {
+  if (!useSkillTree.getState().owner) document.querySelector<HTMLButtonElement>("[data-head-skilltree]")?.click();
+  useSkillTree.setState({ look: "page", openKit: id });
+}
 export const openKitNode = (id: string | null) => useSkillTree.setState((s) => ({ openKit: s.openKit === id ? null : id }));
 
 if (typeof window !== "undefined") {
@@ -24,5 +30,6 @@ if (typeof window !== "undefined") {
     close: closeSkillTree,
     look: (l?: TreeLook) => { if (l && LOOKS.includes(l)) setLook(l); return useSkillTree.getState().look; },
     kit: (id: string | null) => useSkillTree.setState({ openKit: id }),
+    openAt: openKitPage,
   };
 }

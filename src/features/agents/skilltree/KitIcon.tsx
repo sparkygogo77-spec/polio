@@ -4,26 +4,26 @@
  * resemble the type of skil the agent is given"). One colour each, on the black, never grey.
  */
 import * as React from "react";
-import { Box, Crown, GitMerge, Hammer, Monitor, PenTool, Sprout, Telescope, Wrench, type LucideIcon } from "lucide-react";
-import { kitById, kitsOf, type KitId } from "./kits";
+import { BookOpen, Box, Brush, Bug, Camera, Compass, Crown, FlaskConical, GitMerge, Globe, Hammer, Map as MapIcon, Monitor, Palette, PenTool, Puzzle, Rocket, Search, Shield, Sprout, Telescope, Wrench, type LucideIcon } from "lucide-react";
+import { kitById, kitsOf, useKits, type KitId } from "./kits";
 
-export const KIT_ICON: Record<KitId, LucideIcon> = {
-  core: Sprout,
-  coordinator: Crown,
-  "builder-lane": Hammer,
-  "console-lane": Monitor,
-  "harness-lane": Wrench,
-  "modelling-lane": Box,
-  "research-lane": Telescope,
-  "drawing-loop": PenTool,
-  "merge-request": GitMerge,
+/**
+ * 🧰 KITSPAGE: the icons a kit may name in its kit.json (`"icon": "hammer"`). A kit naming none, or one not here,
+ * wears the puzzle piece, so a new kit shows with no code change.
+ */
+export const ICONS: Record<string, LucideIcon> = {
+  sprout: Sprout, crown: Crown, hammer: Hammer, monitor: Monitor, wrench: Wrench, box: Box, telescope: Telescope,
+  "pen-tool": PenTool, "git-merge": GitMerge, puzzle: Puzzle, book: BookOpen, brush: Brush, bug: Bug, camera: Camera,
+  compass: Compass, flask: FlaskConical, globe: Globe, map: MapIcon, palette: Palette, rocket: Rocket, search: Search, shield: Shield,
 };
+export const iconOf = (id: KitId): LucideIcon => ICONS[kitById(id)?.icon ?? ""] ?? Puzzle;
 
 /** One kit's icon in its colour; `ring` draws it in a dark disc with a thin edge in its colour. */
 export function KitIcon({ id, size = 16, ring = false }: { id: KitId; size?: number; ring?: boolean }) {
+  useKits((st) => st.kits);
   const k = kitById(id);
-  const Icon = KIT_ICON[id];
-  if (!k || !Icon) return null;
+  if (!k) return null;
+  const Icon = iconOf(id);
   const glyph = <Icon aria-hidden style={{ width: size, height: size, color: k.colour, strokeWidth: 2.4, filter: ring ? `drop-shadow(0 0 3px ${k.colour}66)` : "drop-shadow(0 0 1px #000) drop-shadow(0 0 2px #000)" }} />;
   if (!ring) return glyph;
   return (
@@ -38,6 +38,7 @@ export function KitIcon({ id, size = 16, ring = false }: { id: KitId; size?: num
  * smaller. The kit's name on hover. Nothing when the row names no kit.
  */
 export function KitBadge({ kit, size = 13 }: { kit?: string; size?: number }) {
+  useKits((st) => st.kits);
   const ids = kitsOf(kit);
   if (!ids.length) return null;
   const said = ids.map((i) => kitById(i)?.name ?? i).join(" + ");
