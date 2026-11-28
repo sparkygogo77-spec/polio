@@ -75,6 +75,7 @@
  *   goes down the dock's stream as a `{kind: "site-log", entry}` line.
  */
 import { liveFileFor, pressesFileFor, readLive } from "./livework.ts";
+import { readUsage } from "./usage.ts";
 import { DriveHub, driveGrantsFileFor, driveKey, driveKeyFileFor, handleDrive } from "./drive.ts";
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from "node:http";
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
@@ -95,6 +96,7 @@ import { readWatch, watchDirsFor } from "./watch.ts";
 import { REMOVE_CODE_MS, REMOVE_WORD, RemoveGate, type SelfRemover } from "../remove/self-remove.ts";
 import type { SiteTickets } from "./tickets.ts";
 import { convert, findBlender, listProjects, modelAt, modelFoldersFile, previewOf, readModelProjects } from "./projects.ts";
+import { connectRepo, downloadOf, forgetRepo, listLinks, pullRepo, reposFileFor } from "./repos.ts";
 
 /** What the server needs behind it: the runner alone, or the coordinator's queue in front of it. */
 export type RunnerLike = {
@@ -238,7 +240,7 @@ export async function startHelperServer(opts: {
     // The Builder page may only ask whether a helper is here, read the lanes, and answer a question or ask for new options on it.
     if (who === "builder") {
       const cors = { "access-control-allow-origin": builder, vary: "Origin" };
-      if ((path === "/health" || path === "/lanes" || path === "/lanes/pc" || path === "/lanes/marks" || path === "/lanes/watch" || path === "/lanes/live") && method === "OPTIONS") {
+      if ((path === "/health" || path === "/lanes" || path === "/lanes/pc" || path === "/lanes/marks" || path === "/lanes/watch" || path === "/lanes/live" || path === "/lanes/usage") && method === "OPTIONS") {
         res.writeHead(204, { ...cors, "access-control-allow-methods": "GET", "access-control-max-age": "600" });
         return res.end();
       }
@@ -293,12 +295,33 @@ export async function startHelperServer(opts: {
       }
       /* 👁️ WATCH: tokens spent, helpers and background jobs, as sums, times and short words (watch.ts). */
       if (path === "/lanes/watch" && method === "GET") return opts.lanes ? send(res, 200, readWatch(watchDirsFor(opts.lanes.file)), cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
+      /* 📈 GRAPHS: each chat's context and tokens from handovers/usage.json, names and sums only (usage.ts). */
+      if (path === "/lanes/usage" && method === "GET") { if (!opts.lanes) return send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors); const u = readUsage(dirname(opts.lanes.file)); return send(res, u.ok ? 200 : 404, u, cors); }
       /* 👾 LIVEWORK: what each chat is changing now, for the Builder's live cursors (livework.ts). */
       if (path === "/lanes/live" && method === "GET") return opts.lanes ? send(res, 200, readLive(liveFileFor(opts.lanes.file), Date.now(), pressesFileFor(opts.lanes.file)), cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
       if (path === "/lanes/pc" && method === "GET") {
         if (!opts.pc) return send(res, 404, { ok: false, error: "this helper doesn't read the PC" }, cors);
         try { return send(res, 200, { ok: true, ...costFor(await opts.pc.read()) }, cors); }
         catch (e) { return send(res, 500, { ok: false, error: String((e as Error).message) }, cors); }
+      }
+      /* 🗂 MODLIB: a project tied to its repo or folder, through Git on this PC with J's own sign-in (repos.ts). */
+      if (path === "/repos" || path === "/repos/connect" || path === "/repos/pull" || path === "/repos/forget" || path === "/repos/download") {
+        const post = path !== "/repos" && path !== "/repos/download";
+        if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": post ? "POST" : "GET", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); }
+        if (!opts.lanes) return send(res, 404, { ok: false, error: "this helper has no Pleo folder" }, cors);
+        const rf = reposFileFor(opts.lanes.file);
+        if (method !== (post ? "POST" : "GET")) return send(res, 405, { ok: false, error: post ? "POST" : "GET" }, cors);
+        if (path === "/repos") return send(res, 200, await listLinks(rf), cors);
+        if (path === "/repos/download") {
+          const d = downloadOf(rf, new URL(req.url ?? "/", `http://127.0.0.1:${port}`).searchParams.get("project"));
+          if (!d.ok) return send(res, d.status, d, cors);
+          res.writeHead(200, { ...cors, "cache-control": "no-store", "x-content-type-options": "nosniff", "content-type": "application/octet-stream", "content-length": String(d.size), "content-disposition": `attachment; filename="${d.name.replace(/[^\w .-]/g, "_")}"` });
+          return void createReadStream(d.file).on("error", () => res.destroy()).pipe(res);
+        }
+        let rb: unknown;
+        try { rb = await body(req); } catch (e) { return send(res, 400, { ok: false, error: String((e as Error).message) }, cors); }
+        const r = path === "/repos/connect" ? await connectRepo(rf, rb) : path === "/repos/pull" ? await pullRepo(rf, rb) : forgetRepo(rf, rb);
+        return send(res, r.ok ? 200 : r.status, r, cors);
       }
       /* 📁 CPFILES: J's model folders (Lanterns), read-only, and a .blend opened through Blender in the background (projects.ts). */
       if (path === "/projects/models" || path === "/projects/model" || path === "/projects/blend" || path === "/projects/preview") {
