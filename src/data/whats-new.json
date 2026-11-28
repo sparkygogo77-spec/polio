@@ -1387,6 +1387,16 @@
         { "words": "The side panel column beside the board (the board centres in its room)", "near": "[data-studio-scroll]", "side": "left" }
       ],
       "merge": 213
+    },
+    {
+      "merge": "lane",
+      "commit": "lane",
+      "at": "2026-11-28T03:00:00Z",
+      "added": [
+        { "words": "Each working chat shows over your workspace as its own cursor, its change typing in where it lands", "where": "[data-livework-cursor]", "in": "Builder, the workspace" },
+        { "words": "Press a chat's cursor to talk to it in the C-Panel's line", "where": "[data-livework-cursor] button", "in": "Builder, the workspace" }
+      ],
+      "removed": []
     }
   ]
 }
