@@ -1310,7 +1310,8 @@
       ],
       "removed": [
         { "words": "The recap cut to one line on a question" }
-      ]
+      ],
+      "merge": 207
     }
   ]
 }
