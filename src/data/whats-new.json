@@ -1489,7 +1489,19 @@
       "removed": []
     },
     {
-      "merge": 222,
+      "commit": "lane",
+      "at": "2026-11-28T03:30:00Z",
+      "added": [
+        { "words": "Naming cards and messages share one pile at the bottom right, on top of the round, never over its Choose / Tweak / Grid row", "where": "[data-notice-stack]", "explain": "New chats' naming cards sit at the top of the pile and messages under them, at most three at once; the rest fold into \"N more\". The pile stands above any buttons in that corner.", "in": "Builder, bottom right" },
+        { "words": "A naming card's count stops while a full-screen round covers it", "where": "[data-naming-layer]", "in": "Builder, bottom right" }
+      ],
+      "removed": [
+        { "words": "Naming cards hidden behind the open round, and messages lying over them" }
+      ],
+      "merge": 222
+    },
+    {
+      "merge": 223,
       "commit": "lane",
       "at": "2026-11-28T04:30:00Z",
       "added": [

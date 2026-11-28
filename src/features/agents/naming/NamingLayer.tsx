@@ -7,6 +7,8 @@
  * Helper, the feed is read every 5 s, so that card shows within seconds of the chat starting.
  */
 import * as React from "react";
+import { createPortal } from "react-dom";
+import { isCovered, roundOpen, setCornerCards, useCorner } from "@/core/layers";
 import { boardShown, startLive, useLive } from "../feed";
 import { NAMING_FRESH_MS, readNaming } from "./names";
 import { NamingCard } from "./NamingCard";
@@ -17,7 +19,14 @@ const HELPER_SEEN = "polio.helper.seen";
 export function NamingLayer() {
   const cards = useNaming((s) => s.cards);
   const feed = useLive((s) => s.lanes.feed);
+  const slot = useCorner((s) => s.slot);
+  /* 🧱 LAYERS: the cards' clock. It stands still while the cards are covered (a full-screen round, a dialog over
+     them), so no name is picked behind J's back; it runs on from where it stopped once they show again. */
   const [now, setNow] = React.useState(() => Date.now());
+  const clock = React.useRef({ real: Date.now(), shown: Date.now() });
+  const [paused, setPaused] = React.useState(false);
+  /* While a round is open in the board's place, one card at a time: two would cover the round's pictures. */
+  const [round, setRound] = React.useState(false);
 
   React.useEffect(() => {
     startLive();
@@ -38,15 +47,30 @@ export function NamingLayer() {
 
   React.useEffect(() => {
     if (!cards.length) return;
-    const t = setInterval(() => setNow(Date.now()), 250);
+    clock.current.real = Date.now();
+    const t = setInterval(() => {
+      const real = Date.now(), c = clock.current;
+      const card = document.querySelector("[data-naming-card]");
+      const hid = isCovered(card);
+      if (!hid) c.shown += real - c.real;
+      c.real = real;
+      setPaused(hid);
+      setRound(roundOpen());
+      setNow(c.shown);
+    }, 250);
     return () => clearInterval(t);
   }, [cards.length]);
 
-  if (!cards.length) return null;
-  return (
-    <div data-naming-layer={cards.length} className="pointer-events-none fixed bottom-4 right-4 z-[2147483000] flex flex-col items-end gap-2">
-      {cards.slice(0, 2).map((a) => <NamingCard key={a.key} ask={a} now={now} />)}
-      {cards.length > 2 ? <span className="pointer-events-auto rounded-md px-2 py-0.5" style={{ background: "rgba(18,16,24,.95)", color: "#d9d0ee", fontSize: 11.5 }}>{cards.length - 2} more to name after these</span> : null}
-    </div>
+  const shown = Math.min(cards.length, round ? 1 : 2);
+  React.useEffect(() => { setCornerCards(shown); return () => setCornerCards(0); }, [shown]);
+
+  if (!cards.length || !slot) return null;
+  /* Drawn into the bottom-right stack the toasts live in (`core/toasts/Toaster.tsx`), at the page root. */
+  return createPortal(
+    <div data-naming-layer={cards.length} data-naming-paused={paused ? "1" : "0"} className="pointer-events-none flex flex-col items-end gap-2">
+      {cards.length > shown ? <span className="pointer-events-auto rounded-md px-2 py-0.5" style={{ background: "rgba(18,16,24,.95)", color: "#d9d0ee", fontSize: 11.5 }}>{cards.length - shown} more to name after {shown > 1 ? "these" : "this"}</span> : null}
+      {cards.slice(0, shown).map((a) => <NamingCard key={a.key} ask={a} now={now} />)}
+    </div>,
+    slot,
   );
 }
