@@ -1,18 +1,56 @@
 "use client";
 /**
- * 🎮 PLAYTEST part 2 and 3: the Play window. The web swing in 1st person, played with the mouse and keys, in one of
- * four small scenes, with the live numbers in a corner. Opened by Play in a model's bottom row (beside 1st / 3rd).
- * Esc gives the mouse back; Esc again (or ✕) closes.
+ * 🎮 PLAYTEST round 2: the sandbox editor (J, 28 Nov 2026: "I dont want it taking up the whole screen I want it to fit
+ * in the model workspace when i start it and stay there under the same console … no need to show me the controls on the
+ * bottom there make it a in game settings menu … make each new addition another slim line above the console with
+ * sliders for each aspect of the new mod addition, with an icon for each addition").
+ *
+ * It fills the model workspace (the board's pane above the console) over the Builder's own background. Esc gives the
+ * mouse back and shows the settings menu (controls, crouch rules, scenes, close). At the bottom, just above the
+ * console, one slim line per move: its icon (press to fold the line), its name, a slider for each value; the values
+ * are live and kept between visits.
  */
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { RotateCcw, X } from "lucide-react";
-import { SCENES, type SceneName } from "./physics";
+import { ChevronsUp, Footprints, Moon, Plane, RotateCcw, RotateCw, Spline, X, Zap } from "lucide-react";
+import { DEFAULTS, MOVES, SCENES, TUNE, type MoveId, type SceneName, type TuneKey } from "./physics";
 import type { PlayStage } from "./PlayStage";
 
-type Numbers = { speed: number; height: number; line: number | null; swingDeg: number | null; note: string; held: string | null };
+type Numbers = ReturnType<PlayStage["readout"]>;
 const chip: React.CSSProperties = { height: 22, padding: "0 7px", borderRadius: 5, fontSize: 11, fontWeight: 600, color: "#fff", border: "1px solid rgba(255,255,255,.2)", whiteSpace: "nowrap" };
 const ON = "rgba(63,182,255,.38)";
+const PANEL = "rgba(10,6,20,.82)";
+const EDGE = "1px solid rgba(255,255,255,.22)";
+const ICON: Record<MoveId, { icon: typeof Zap; tint: string }> = {
+  move: { icon: Footprints, tint: "#9db4ff" }, swing: { icon: Spline, tint: "#5dffa8" }, zip: { icon: Zap, tint: "#ffe45d" }, flip: { icon: RotateCw, tint: "#ff9bd2" },
+  superjump: { icon: ChevronsUp, tint: "#7dffd9" }, flight: { icon: Plane, tint: "#6fd0ff" }, moon: { icon: Moon, tint: "#d9dcf0" },
+};
+const KEEP = "polio.playtest.v2";
+
+/** The kept slider values and folded lines. */
+function kept(): { tune?: Partial<Record<TuneKey, number>>; folded?: MoveId[] } {
+  try { return JSON.parse(localStorage.getItem(KEEP) ?? "{}") ?? {}; } catch { return {}; }
+}
+function keep(folded: MoveId[]) {
+  const tune: Partial<Record<TuneKey, number>> = {};
+  for (const k of Object.keys(DEFAULTS) as TuneKey[]) if (TUNE[k] !== DEFAULTS[k]) tune[k] = TUNE[k];
+  try { localStorage.setItem(KEEP, JSON.stringify({ tune, folded })); } catch { /* private window */ }
+}
+
+/** The model workspace's box: the focused model's stage, else the board's pane above the console, else the Models page's stage. */
+function workspace(): { left: number; top: number; width: number; height: number } {
+  const focus = document.querySelector<HTMLElement>("[data-model-focus-stage]");
+  if (focus) return focus.getBoundingClientRect();
+  const pane = document.querySelector<HTMLElement>("[data-studio-scroll]");
+  if (pane) {
+    const r = pane.getBoundingClientRect();
+    const below = parseFloat(getComputedStyle(pane).getPropertyValue("--console-h")) || 0;
+    return { left: r.left, top: r.top, width: r.width, height: Math.max(80, r.height - below) };
+  }
+  const stage = document.querySelector<HTMLElement>("[data-model-stage]");
+  if (stage) return stage.getBoundingClientRect();
+  return { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+}
 
 export function Playtest({ onClose, first = "tower" }: { onClose: () => void; first?: SceneName }) {
   const host = React.useRef<HTMLDivElement>(null);
@@ -20,9 +58,21 @@ export function Playtest({ onClose, first = "tower" }: { onClose: () => void; fi
   const [name, setName] = React.useState<SceneName>(first);
   const [n, setN] = React.useState<Numbers | null>(null);
   const [locked, setLocked] = React.useState(false);
+  const [box, setBox] = React.useState(() => workspace());
+  const [folded, setFolded] = React.useState<MoveId[]>(() => kept().folded ?? []);
+  const [, redraw] = React.useReducer((x: number) => x + 1, 0);
+
+  /* The kept values, once. */
+  React.useState(() => { const t = kept().tune ?? {}; for (const k of Object.keys(t) as TuneKey[]) if (k in DEFAULTS && typeof t[k] === "number") TUNE[k] = t[k]!; return 0; });
 
   React.useEffect(() => {
     let st: PlayStage | null = null, gone = false;
+    /* The model steps out of sight while you play (its box stays, so the sandbox keeps its place); the Builder's
+       background shows through the clear canvas. */
+    const veil = document.createElement("style");
+    veil.setAttribute("data-playtest-veil", "");
+    veil.textContent = "[data-model-focus-stage],[data-model-stage]{visibility:hidden!important}";
+    document.head.append(veil);
     void import("./PlayStage").then(({ PlayStage }) => {
       if (gone || !host.current) return;
       st = new PlayStage(host.current, first);
@@ -31,54 +81,82 @@ export function Playtest({ onClose, first = "tower" }: { onClose: () => void; fi
     });
     const t = window.setInterval(() => {
       const s = stage.current;
-      if (!s) return;
-      setN(s.readout());
-      setLocked(s.locked());
+      if (s) { setN(s.readout()); setLocked(s.locked()); }
+      const w = workspace();
+      setBox((b) => (Math.abs(b.left - w.left) + Math.abs(b.top - w.top) + Math.abs(b.width - w.width) + Math.abs(b.height - w.height) < 1 ? b : w));
     }, 100);
-    return () => { gone = true; window.clearInterval(t); st?.dispose(); stage.current = null; delete (window as unknown as { __playtest?: PlayStage }).__playtest; };
+    return () => { gone = true; veil.remove(); window.clearInterval(t); st?.dispose(); stage.current = null; delete (window as unknown as { __playtest?: PlayStage }).__playtest; };
   }, [first]);
 
-  /* Esc with the mouse free closes the window (with the mouse held, the browser's Esc lets it go first). */
-  React.useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.key === "Escape" && !stage.current?.locked()) onClose(); };
-    window.addEventListener("keydown", k);
-    return () => window.removeEventListener("keydown", k);
-  }, [onClose]);
-
   const pick = (s: SceneName) => { setName(s); stage.current?.load(s); };
+  const set = (k: TuneKey, v: number) => { TUNE[k] = v; keep(folded); redraw(); };
+  const fold = (id: MoveId) => setFolded((f) => { const next = f.includes(id) ? f.filter((x) => x !== id) : [...f, id]; keep(next); return next; });
   const f1 = (v: number | null | undefined, u = "") => (v === null || v === undefined ? "–" : `${v.toFixed(1)}${u}`);
+  const state = n ? [n.flying && "flying", n.sprinting && "sprinting", n.crouching && (n.charge >= TUNE.superArmed ? "charged" : "crouching"), n.zip && "zip", n.flip !== null && "flip", n.onMoon && "moon's pull"].filter(Boolean).join(" · ") : "";
 
   return createPortal(
-    <div data-playtest="" role="dialog" aria-label="Play the web swing" className="fixed inset-0" style={{ zIndex: 2147483000, background: "#000", fontFamily: "Inter, system-ui, sans-serif" }}
-      onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+    <div data-playtest="" role="dialog" aria-label="Sandbox: play the moves" style={{ position: "fixed", left: box.left, top: box.top, width: box.width, height: box.height, zIndex: 47, overflow: "hidden", fontFamily: "Inter, system-ui, sans-serif" }}
+      onPointerDown={(e) => e.stopPropagation()}>
       <div ref={host} className="absolute inset-0" />
-      {/* The game's crosshair, dead centre. */}
       <div data-playtest-crosshair="" className="pointer-events-none absolute left-1/2 top-1/2" style={{ width: 16, height: 16, transform: "translate(-50%,-50%)" }}>
         <div style={{ position: "absolute", left: 0, top: 7, width: 16, height: 2, background: "#fff", boxShadow: "0 0 0 1px rgba(0,0,0,.55)" }} />
         <div style={{ position: "absolute", left: 7, top: 0, width: 2, height: 16, background: "#fff", boxShadow: "0 0 0 1px rgba(0,0,0,.55)" }} />
       </div>
-      {/* Scenes, start again, close. */}
-      <div className="absolute left-3 top-3 flex items-center gap-1" style={{ padding: "3px 4px", borderRadius: 7, background: "rgba(10,6,20,.82)", border: "1px solid rgba(255,255,255,.22)" }}>
-        {SCENES.map((s) => (
-          <button key={s.name} type="button" data-playtest-scene={s.name} aria-pressed={name === s.name} className="tactile" style={{ ...chip, background: name === s.name ? ON : "rgba(255,255,255,.08)" }} onClick={() => pick(s.name)}>{s.label}</button>
-        ))}
-        <button type="button" data-playtest-reset="" title="Start again (R)" className="tactile inline-flex items-center" style={{ ...chip, background: "rgba(255,255,255,.08)" }} onClick={() => stage.current?.reset()}><RotateCcw style={{ width: 12, height: 12 }} /></button>
-        <button type="button" data-playtest-close="" title="Close (Esc)" className="tactile inline-flex items-center" style={{ ...chip, background: "rgba(255,255,255,.08)" }} onClick={onClose}><X style={{ width: 12, height: 12 }} /></button>
-      </div>
       {/* The live numbers, small, top right. */}
-      <div data-playtest-numbers="" className="pointer-events-none absolute right-3 top-3" style={{ padding: "5px 8px", borderRadius: 7, background: "rgba(10,6,20,.78)", border: "1px solid rgba(255,255,255,.22)", color: "#fff", fontSize: 11, lineHeight: "16px", fontVariantNumeric: "tabular-nums", minWidth: 150 }}>
-        <div>speed <b data-n="speed">{f1(n?.speed)}</b> blocks/s</div>
-        <div>height <b data-n="height">{f1(n?.height)}</b> blocks</div>
-        <div>line <b data-n="line">{f1(n?.line)}</b>{n?.line != null ? " blocks" : ""}</div>
-        <div>swing <b data-n="swing">{f1(n?.swingDeg, "°")}</b></div>
+      <div data-playtest-numbers="" data-state={state} className="pointer-events-none absolute right-2 top-2" style={{ padding: "4px 8px", borderRadius: 7, background: PANEL, border: EDGE, color: "#fff", fontSize: 11, lineHeight: "15px", fontVariantNumeric: "tabular-nums", minWidth: 132 }}>
+        <div>speed <b data-n="speed">{f1(n?.speed)}</b> · height <b data-n="height">{f1(n?.height)}</b></div>
+        <div>line <b data-n="line">{f1(n?.line)}</b> · swing <b data-n="swing">{f1(n?.swingDeg, "°")}</b></div>
+        {state ? <div style={{ color: "#5dffa8" }}>{state}</div> : null}
         {n?.note ? <div style={{ color: "#ffcf5d" }}>{n.note}</div> : null}
       </div>
-      {/* How to play, until the mouse is taken. */}
+      {/* The in-game settings menu: shown whenever the game does not hold the mouse (Esc). */}
       {!locked ? (
-        <div data-playtest-help="" className="pointer-events-none absolute left-1/2 -translate-x-1/2" style={{ bottom: 24, padding: "6px 10px", borderRadius: 7, background: "rgba(10,6,20,.82)", border: "1px solid rgba(255,255,255,.22)", color: "#fff", fontSize: 12, whiteSpace: "nowrap" }}>
-          Click to play · WASD walk · Ctrl sprint · Space jump · hold left click: web · Shift: reel in · R: again · Esc: mouse back
+        <div data-playtest-menu="" className="absolute left-1/2 top-1/2" style={{ transform: "translate(-50%,-50%)", width: "min(430px, 92%)", maxHeight: "70%", overflowY: "auto", padding: 10, borderRadius: 9, background: "rgba(10,6,20,.9)", border: EDGE, color: "#fff", fontSize: 11.5, lineHeight: "17px" }}>
+          <div className="flex items-center gap-1">
+            <button type="button" data-playtest-resume="" className="tactile" style={{ ...chip, background: "rgba(93,255,168,.25)", border: "1px solid rgba(93,255,168,.6)" }} onClick={() => stage.current?.lock()}>Play</button>
+            {SCENES.map((s) => (
+              <button key={s.name} type="button" data-playtest-scene={s.name} aria-pressed={name === s.name} className="tactile" style={{ ...chip, background: name === s.name ? ON : "rgba(255,255,255,.08)" }} onClick={() => pick(s.name)}>{s.label}</button>
+            ))}
+            <span className="flex-1" />
+            <button type="button" data-playtest-reset="" title="Start the scene again (R)" className="tactile inline-flex items-center" style={{ ...chip, background: "rgba(255,255,255,.08)" }} onClick={() => stage.current?.reset()}><RotateCcw style={{ width: 12, height: 12 }} /></button>
+            <button type="button" data-playtest-close="" title="Leave the sandbox" className="tactile inline-flex items-center" style={{ ...chip, background: "rgba(255,255,255,.08)" }} onClick={onClose}><X style={{ width: 12, height: 12 }} /></button>
+          </div>
+          <div data-playtest-controls="" style={{ marginTop: 8, display: "grid", gridTemplateColumns: "auto 1fr", columnGap: 10 }}>
+            {MOVES.map((m) => { const I = ICON[m.id]; return (
+              <React.Fragment key={m.id}>
+                <span className="inline-flex items-center gap-1" style={{ fontWeight: 600 }}><I.icon style={{ width: 12, height: 12, color: I.tint }} />{m.name}</span>
+                <span style={{ opacity: 0.85 }}>{m.how}</span>
+              </React.Fragment>
+            ); })}
+            <span style={{ fontWeight: 600 }}>Other</span><span style={{ opacity: 0.85 }}>R starts again · Esc opens this menu</span>
+          </div>
+          <div data-playtest-rules="" style={{ marginTop: 8, opacity: 0.85 }}>
+            <b>Sprint:</b> double-tap W (or Ctrl); it ends when you let W go or hit a wall; the view widens. <b>Crouch:</b> slower (0.3 of the walk), eyes 0.35 lower, the box 1.5 tall, you cannot walk off a block edge, and you stand up only with room overhead. Held on the ground it charges the super jump (armed after {TUNE.superArmed} s, full after {TUNE.superFull} s). When flying, Shift goes down.
+          </div>
         </div>
       ) : null}
+      {/* One slim line per move, just above the console. */}
+      <div data-playtest-moves="" className="absolute bottom-0 left-0 right-0" style={{ background: PANEL, borderTop: EDGE }} onMouseDown={(e) => e.stopPropagation()}>
+        {MOVES.filter((m) => !folded.includes(m.id)).map((m) => { const I = ICON[m.id]; return (
+          <div key={m.id} data-playtest-move={m.id} className="flex items-center gap-2 overflow-x-auto" style={{ height: 22, padding: "0 6px", borderBottom: "1px solid rgba(255,255,255,.08)", color: "#fff", fontSize: 10.5, whiteSpace: "nowrap" }}>
+            <button type="button" title={`${m.name}: ${m.how}. Press to fold this line`} className="tactile inline-flex shrink-0 items-center gap-1" style={{ fontWeight: 700, color: I.tint, width: 108 }} onClick={() => fold(m.id)}><I.icon style={{ width: 12, height: 12 }} />{m.name}</button>
+            {m.sliders.map((s) => (
+              <label key={s.key} className="inline-flex shrink-0 items-center gap-1" title={`${s.label}: ${TUNE[s.key]}${s.unit ?? ""} (first ${DEFAULTS[s.key]}; double-click to put it back)`} onDoubleClick={() => set(s.key, DEFAULTS[s.key])}>
+                <span style={{ opacity: 0.75 }}>{s.label}</span>
+                <input type="range" data-playtest-slider={s.key} min={s.min} max={s.max} step={s.step} value={TUNE[s.key]} style={{ width: 64, height: 12, accentColor: I.tint }} onChange={(e) => set(s.key, Number(e.target.value))} />
+                <b data-playtest-value={s.key} style={{ minWidth: 30, fontVariantNumeric: "tabular-nums", color: TUNE[s.key] === DEFAULTS[s.key] ? "#fff" : "#ffcf5d" }}>{TUNE[s.key]}{s.unit ?? ""}</b>
+              </label>
+            ))}
+          </div>
+        ); })}
+        {folded.length ? (
+          <div data-playtest-folded="" className="flex items-center gap-1" style={{ height: 22, padding: "0 6px" }}>
+            {MOVES.filter((m) => folded.includes(m.id)).map((m) => { const I = ICON[m.id]; return (
+              <button key={m.id} type="button" data-playtest-unfold={m.id} title={`${m.name}: show its sliders`} className="tactile inline-flex items-center" style={{ ...chip, height: 18, padding: "0 5px", color: I.tint, background: "rgba(255,255,255,.06)" }} onClick={() => fold(m.id)}><I.icon style={{ width: 12, height: 12 }} /></button>
+            ); })}
+          </div>
+        ) : null}
+      </div>
     </div>,
     document.body,
   );

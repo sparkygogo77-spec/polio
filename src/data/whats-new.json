@@ -1669,6 +1669,21 @@
         { "words": "Four small scenes to test one thing at a time; R starts again; live speed, height, line and swing angle in a corner", "where": "[data-model-game]", "in": "Play, the row at the top left", "explain": "Flat ground, the tower and beam from your F3 shot, a row of pillars, and the grid and mountain from round 5." }
       ],
       "removed": []
+    },
+    {
+      "merge": 237,
+      "commit": "lane",
+      "at": "2026-11-29T03:00:00-08:00",
+      "added": [
+        { "words": "Play now sits inside the model workspace, above the console, over the Builder's own background", "where": "[data-model-game]", "in": "a model in view, Play in the bottom row", "explain": "No longer the whole screen. The sky is your Builder background (the nebula or the one you chose); it only goes black with stars on the way to the moon." },
+        { "words": "The controls moved into an in-game settings menu (Esc), with the sprint and crouch rules", "where": "[data-model-game]", "in": "Play, then Esc", "explain": "The strip along the bottom is gone. The menu has Play, the scenes, start again, and how each move is done." },
+        { "words": "Sprint with a double-tap of W; crouch with Shift (slower, lower eyes, cannot walk off an edge)", "where": "[data-model-game]", "in": "Play", "explain": "Minecraft's rules: sprint ends when you let W go or hit a wall, and the view widens. Crouched you stop at a block edge." },
+        { "words": "Every move has a slim line of sliders above the console: moving, web swing, web zip, flips, super jump, flight, fly to the moon", "where": "[data-model-game]", "in": "Play, the lines at the bottom", "explain": "Each line has its icon and a slider per value, live while you play and kept between visits. Press the icon to fold a line; double-click a slider to put it back." },
+        { "words": "New moves to play: web zip (right click), flips (Q), super jump (hold Shift, then Space), flight (double-tap Space) and a Moon scene to fly up to and land on", "where": "[data-model-game]", "in": "Play, Esc, Moon", "explain": "Flight speeds up above 600 blocks; near the moon down flips towards it and its gravity is 0.16 of ours." }
+      ],
+      "removed": [
+        { "words": "The controls strip along the bottom of Play (now in the Esc menu)" }
+      ]
     }
   ]
 }
