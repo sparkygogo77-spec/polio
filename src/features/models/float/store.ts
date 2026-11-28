@@ -182,10 +182,11 @@ export const focusFloating = (id: string | null) => {
   if (id) selectFloating(id);
 };
 
-/** At most this many columns side by side. */
-export const MAX_COLUMNS = 4;
-/** The narrowest a column may be dragged, as a share of the width. */
+/** At most this many columns side by side (J, 28 Nov 2026: "2 shouldnt be the limit"). */
+export const MAX_COLUMNS = 8;
+/** The narrowest a column may be dragged, as a share of the width: less as more stand side by side. */
 export const MIN_SHARE = 0.12;
+export const minShare = (n: number) => Math.min(MIN_SHARE, 0.5 / Math.max(1, n));
 export const sameColumn = (a: Column, b: Column) => (a.kind === "model" ? b.kind === "model" && a.id === b.id : b.kind === "piece" && a.build === b.build && a.piece === b.piece);
 
 export function setColumns(columns: Column[], sizes?: number[]) {
@@ -218,7 +219,8 @@ export function closeColumn(at: number) {
 export function moveDivider(at: number, share: number, from: number[] = useFloatModels.getState().sizes) {
   if (at < 0 || at >= from.length - 1) return;
   const pair = from[at]! + from[at + 1]!;
-  const a = Math.min(pair - MIN_SHARE, Math.max(MIN_SHARE, from[at]! + share));
+  const least = minShare(from.length);
+  const a = Math.min(pair - least, Math.max(least, from[at]! + share));
   const next = [...from];
   next[at] = a; next[at + 1] = pair - a;
   useFloatModels.setState({ sizes: next });

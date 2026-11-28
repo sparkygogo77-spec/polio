@@ -1438,6 +1438,19 @@
       "removed": [
         { "words": "Cursors and file cards for work that isn't on your screen (the stack at the right: notes, PR bodies, scripts)" }
       ]
+    },
+    {
+      "commit": "lane",
+      "at": "2026-11-28T03:30:00Z",
+      "added": [
+        { "words": "Side by side opens clean: a section's outline and name show only under the pointer or once pressed", "where": "[data-split-col]", "in": "Builder, the board, with columns open", "explain": "Nothing is picked when interfaces open side by side. Press a section to pick it; Escape or a press on nothing lets go." },
+        { "words": "Escape backs out: it lets go of what you pressed, and a second Escape puts the board back", "where": "[data-split-col]", "in": "Builder, the board, with columns open" },
+        { "words": "Up to eight side by side, each zooms with the wheel and pans with a drag (double-click fits it again)", "where": "[data-piece-still]", "in": "Builder, the board, with columns open" }
+      ],
+      "removed": [
+        { "words": "Every section outlined and named at once in a side-by-side interface" },
+        { "words": "The limit of four side by side" }
+      ]
     }
   ]
 }
