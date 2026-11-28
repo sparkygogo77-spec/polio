@@ -30,6 +30,7 @@
  * the presses themselves, which go to the helper (tests/agents-manager.mjs).
  * The rules, with sizes: Pleo/handovers/open/columns-rules.md.
  */
+import { useLiveTalk } from "./livework/talk";
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { AppWindow, Archive, ChevronDown, ChevronUp, ChevronsDownUp, ChevronsUpDown, Circle, CornerDownLeft, Crosshair, EyeOff, Globe, Hexagon, Images, MessageSquarePlus, Package, PanelLeft, Pencil, PictureInPicture2, Plus, Reply, SquareTerminal, StickyNote, Type, Undo2, X } from "lucide-react";
@@ -1211,6 +1212,9 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   /* 🧩 SETPICK 3: one item filling the right side (instead of its grid), and a press on "+ line" (focuses the chat's line box). */
   const [fill, setFill] = React.useState(false);
   const [lineFocus, setLineFocus] = React.useState(0);
+  /* 👾 LIVEWORK: a press on a chat's cursor in the workspace puts that chat in this line (livework/talk.ts). */
+  const liveTalk = useLiveTalk();
+  const liveChat = React.useMemo(() => { if (!liveTalk.chat || !read) return null; for (const k of read.coordinators) for (const x of k.chats) if (x.id === liveTalk.chat) return x; return null; }, [liveTalk.chat, read]);
   const [slideAt, setSlideAt] = React.useState<number | null>(null);
   /* 🔀 SWAP (J, 7:55 pm): docked, a round shows in one place only: opening one on the board shuts the panel's "To look at" page. */
   /* 🧩 SETPICK 3 (J, 26 Nov, newer: "you can go back to grid by clicking on the left side preview thumbnail"): the "To look at" page now stays
@@ -1803,7 +1807,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                           </span>
                         </>
                       )}
-                      toChat={col.current && openSlide?.chat ? { chat: openSlide.chat, about: { id: openSlide.id, title: openSlide.title }, focus: lineFocus } : null}
+                      toChat={col.current && openSlide?.chat ? { chat: openSlide.chat, about: { id: openSlide.id, title: openSlide.title }, focus: lineFocus } : col.current && liveChat ? { chat: liveChat, about: { id: "livework", title: liveTalk.file || "what it is doing now" }, focus: liveTalk.focus } : null}
                       coord={col.coord ? withWholeLines(col.coord, col.coord.whole ?? null) : null} feed={feed} colour={cc} priv={priv} look={look} question={openQ} name={coordLabel(col)} asked={col.coord ? models[col.coord.id] ?? null : null} onModel={col.coord ? (m, e) => askModel(col.coord!, m, e) : undefined} pictures={boxPictures} onPicture={(id) => { const at = slides.findIndex((sl) => sl.id === id); if (at >= 0) { markSeen(id); setSlideAt(at); } }} style={{ flex: termOpen ? 1 : "0 0 auto", minHeight: 0 }} />
                   </div>
                 ) : null}

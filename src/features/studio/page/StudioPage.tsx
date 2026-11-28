@@ -27,6 +27,7 @@ const NewSiteOffer = siteOnly(AnyNewSiteOffer);
 const ImportStrip = siteOnly(AnyImportStrip);
 import { placeBring, takeKeptBring } from "../bringRepo";
 import { Workspace } from "../Workspace";
+import { LiveWork } from "@/features/agents/livework/LiveWork";
 import { useBuilds } from "@/features/builds/store";
 import { ImportFlow } from "../ImportFlow";
 import { PreviewWindow } from "../Preview";
@@ -392,6 +393,8 @@ export function StudioPage() {
             the coordinator stands on the same nebula as the board instead of a section of its own. First child, so
             the panel and the board (both positioned, later) paint over it. */}
         {oneGround ? <Workspace /> : null}
+        {/* 👾 LIVEWORK (J, 28 Nov): each working chat as its own cursor over the workspace, its change rendering in. */}
+        <LiveWork />
         {/* Colour and texture on the left; the parts library lives under the
             board now, so the board keeps the width. */}
         {/*
