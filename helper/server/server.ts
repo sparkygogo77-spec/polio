@@ -74,7 +74,8 @@
  *   Every call is logged, accepted or refused (bridgeLog.ts); a refusal also
  *   goes down the dock's stream as a `{kind: "site-log", entry}` line.
  */
-import { liveFileFor, readLive } from "./livework.ts";
+import { liveFileFor, pressesFileFor, readLive } from "./livework.ts";
+import { DriveHub, driveGrantsFileFor, driveKey, driveKeyFileFor, handleDrive } from "./drive.ts";
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from "node:http";
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -132,6 +133,8 @@ export async function startHelperServer(opts: {
   runner: RunnerLike; pairing: Pairing; port?: number; builderOrigin?: string;
   /** Lane tickets for POST /site; without them the relay refuses every call. */
   tickets?: SiteTickets; siteWaitMs?: number;
+  /** 🛞 DRIVE: chats acting in the open Builder (drive.ts); made here when not given. */
+  drive?: DriveHub;
   /** Where every site call is kept; without one, refusals still reach an open dock. */
   siteLog?: BridgeLog;
   /** The lanes board's files; without them GET /lanes answers with no feed. */
@@ -157,6 +160,7 @@ export async function startHelperServer(opts: {
   /** Site calls waiting for the Builder, by the id the helper gave them. */
   const pending = new Map<string, { lane: string; answer: (reply: unknown) => void }>();
   let siteSeq = 0;
+  const drive = opts.drive ?? new DriveHub(), driveKeyNow = opts.lanes ? driveKey(driveKeyFileFor(opts.lanes.file)) : null;
 
   const send = (res: ServerResponse, status: number, body: unknown, extra: Record<string, string> = {}) => {
     res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff", ...extra });
@@ -208,6 +212,7 @@ export async function startHelperServer(opts: {
     const path = new URL(req.url ?? "/", `http://127.0.0.1:${port}`).pathname;
     const method = req.method ?? "GET";
 
+    if (path === "/drive" || path.startsWith("/drive/")) return handleDrive(req, res, { who, builder, method, path, hub: drive, key: driveKeyNow, paired: opts.pairing.paired, lanesFile: opts.lanes?.file ?? null, grantsFile: opts.lanes ? driveGrantsFileFor(opts.lanes.file) : null }); // 🛞 DRIVE: all of it in drive.ts
     if (path === "/pack" || path.startsWith("/pack/")) return handlePack(req, res, { who, builder, method, path, lanesFile: opts.lanes?.file }); // 📦 GO: all of it in helper/pack/
 
     // A decision's picture: read-only, for whoever may load it (an <img> or a frame sends no Origin).
@@ -289,7 +294,7 @@ export async function startHelperServer(opts: {
       /* 👁️ WATCH: tokens spent, helpers and background jobs, as sums, times and short words (watch.ts). */
       if (path === "/lanes/watch" && method === "GET") return opts.lanes ? send(res, 200, readWatch(watchDirsFor(opts.lanes.file)), cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
       /* 👾 LIVEWORK: what each chat is changing now, for the Builder's live cursors (livework.ts). */
-      if (path === "/lanes/live" && method === "GET") return opts.lanes ? send(res, 200, readLive(liveFileFor(opts.lanes.file)), cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
+      if (path === "/lanes/live" && method === "GET") return opts.lanes ? send(res, 200, readLive(liveFileFor(opts.lanes.file), Date.now(), pressesFileFor(opts.lanes.file)), cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
       if (path === "/lanes/pc" && method === "GET") {
         if (!opts.pc) return send(res, 404, { ok: false, error: "this helper doesn't read the PC" }, cors);
         try { return send(res, 200, { ok: true, ...costFor(await opts.pc.read()) }, cors); }

@@ -1428,26 +1428,77 @@
       "merge": 216
     },
     {
+      "merge": 217,
       "commit": "lane",
       "at": "2026-11-28T03:30:00Z",
       "added": [
-        {
-          "words": "Naming cards and messages share one pile at the bottom right, on top of the round, never over its Choose / Tweak / Grid row",
-          "where": "[data-notice-stack]",
-          "explain": "New chats' naming cards sit at the top of the pile and messages under them, at most three at once; the rest fold into \"N more\". The pile stands above any buttons in that corner.",
-          "in": "Builder, bottom right"
-        },
-        {
-          "words": "A naming card's count stops while a full-screen round covers it",
-          "where": "[data-naming-layer]",
-          "in": "Builder, bottom right"
-        }
+        { "words": "A chat shows on a part you marked only while it is changing that part, with the change typing in beside it", "where": "[data-livework-part]", "in": "Builder, the workspace", "explain": "Mark up a part and send it; when the chat working on it changes that part's code, its outline and cursor sit on the part and the new lines type in. Press the cursor to talk to it." },
+        { "words": "A key in the coordinator panel's head turns the chat cursors off and on, remembered after a reload", "where": "[data-livework-switch]", "in": "Builder, the C-Panel head", "explain": "The pointer key beside Settings. Off, no chat cursor or card shows anywhere until you press it again." }
       ],
       "removed": [
-        {
-          "words": "Naming cards hidden behind the open round, and messages lying over them"
-        }
+        { "words": "Cursors and file cards for work that isn't on your screen (the stack at the right: notes, PR bodies, scripts)" }
       ]
+    },
+    {
+      "commit": "lane",
+      "at": "2026-11-28T03:10:00Z",
+      "added": [
+        { "words": "Files, Questions and Pictures are coloured icons now, their count beside them; Files tilts open on hover", "where": "[data-head-files]", "in": "Builder, the C-Panel head", "explain": "No folders behind them now: each is its own colour, blue Files, amber Questions, pink Pictures. Hover Files and it opens a little." },
+        { "words": "A round's picture opens alone on the board, where the wheel zooms it and a drag moves it", "where": "[data-swap-in-stage]", "in": "Builder, a picture round", "explain": "Press any picture in a round: it fills the board on its own, the wheel zooms it and a drag moves it. Escape brings the grid back." }
+      ],
+      "removed": [
+        { "words": "The folders behind Files, Questions and Pictures", "near": "[data-head-buttons]", "side": "left" },
+        { "words": "The black full-screen view a round's picture opened in", "near": "[data-studio-scroll]", "side": "above" }
+      ],
+      "merge": 218
+    },
+    {
+      "commit": "lane",
+      "at": "2026-11-28T03:30:00Z",
+      "added": [
+        { "words": "Side by side opens clean: a section's outline and name show only under the pointer or once pressed", "where": "[data-split-col]", "in": "Builder, the board, with columns open", "explain": "Nothing is picked when interfaces open side by side. Press a section to pick it; Escape or a press on nothing lets go." },
+        { "words": "Escape backs out: it lets go of what you pressed, and a second Escape puts the board back", "where": "[data-split-col]", "in": "Builder, the board, with columns open" },
+        { "words": "Up to eight side by side, each zooms with the wheel and pans with a drag (double-click fits it again)", "where": "[data-piece-still]", "in": "Builder, the board, with columns open" }
+      ],
+      "removed": [
+        { "words": "Every section outlined and named at once in a side-by-side interface" },
+        { "words": "The limit of four side by side" }
+      ],
+      "merge": 219
+    },
+    {
+      "commit": "lane",
+      "at": "2026-11-28T02:45:34Z",
+      "added": [
+        { "words": "A part of a picked interface carries its own picture: drag it and the picture goes with it, leaving the panel behind it", "where": "[data-dissect-press]", "in": "Builder, an Interface board", "explain": "Pick a piece of the Builder onto an Interface board, then drag any part of it: its picture moves too, even past the piece's edge, and the spot it left shows the panel behind it." }
+      ],
+      "removed": [
+        { "words": "Empty boxes moving over a still picture of the piece" }
+      ],
+      "merge": 220
+    },
+    {
+      "merge": 221,
+      "commit": "lane",
+      "at": "2026-11-28T05:30:00Z",
+      "added": [
+        { "words": "Chats can work inside your open Builder: move, stretch, restyle, retext and add parts, each call one Undo step", "where": "[data-drive-cursor]", "in": "Builder, the board", "explain": "A chat acts only on the board you gave it (your Mark up press, or the item in its brief) through the Polio Helper, in about a tenth of a second. Its cursor leaves its own pane in the C-Panel, tied to it by a line in its colour, does the work on the part, and goes back. Ctrl+Z takes a chat's whole call back. It needs the updated Polio Helper." },
+        { "words": "Open a chat's pane to watch it work: its actions stream in as numbered terminal lines, each lit while it runs", "where": "[data-drive-watch]", "in": "C-Panel, a chat's pane", "explain": "While its pane is open, the chat's work plays out one action at a time under its cursor, so you can watch it build. Press its cursor to open its pane." },
+        { "words": "Stop key in the C-Panel head halts every chat working in your Builder at once", "where": "[data-drive-stop]", "in": "C-Panel head", "explain": "Pressed, no chat can act in your Builder until you press it again. The chat cursors switch beside it hides the cursors." }
+      ],
+      "removed": []
+    },
+    {
+      "commit": "lane",
+      "at": "2026-11-28T03:30:00Z",
+      "added": [
+        { "words": "Naming cards and messages share one pile at the bottom right, on top of the round, never over its Choose / Tweak / Grid row", "where": "[data-notice-stack]", "explain": "New chats' naming cards sit at the top of the pile and messages under them, at most three at once; the rest fold into \"N more\". The pile stands above any buttons in that corner.", "in": "Builder, bottom right" },
+        { "words": "A naming card's count stops while a full-screen round covers it", "where": "[data-naming-layer]", "in": "Builder, bottom right" }
+      ],
+      "removed": [
+        { "words": "Naming cards hidden behind the open round, and messages lying over them" }
+      ],
+      "merge": 222
     }
   ]
 }

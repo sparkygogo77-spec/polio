@@ -121,11 +121,11 @@ try {
     if (!el) return null;
     /* Part 2: the model stands in a column (its name and × on a strip over it); the column fills the stage. */
     const r = (el.closest("[data-split-col]") ?? el).getBoundingClientRect();
-    return { r: { x: r.x, y: r.y, w: r.width, h: r.height }, pane: { x: pane.x, y: pane.y, w: pane.width, h: pane.height }, head: !!el.querySelector("[data-float-model-head], [data-float-model-size]"),
+    return { r: { x: r.x, y: r.y, w: r.width, h: r.height }, pane: { x: pane.x, y: pane.y, w: pane.width, h: pane.height }, below: parseFloat(getComputedStyle(document.querySelector("[data-studio-scroll]")).getPropertyValue("--console-h")) || 0, head: !!el.querySelector("[data-float-model-head], [data-float-model-size]"),
       others: [...document.querySelectorAll("[data-float-model]")].filter((e) => e !== el && e.checkVisibility({ visibilityProperty: true })).length, board: getComputedStyle(document.querySelector("[data-studio-scroll]")).visibility, hint: el.querySelector("[data-float-pan-hint]")?.textContent ?? "" };
   }, ids[0]);
   check("3. the picked model stands alone over the board", !!fx && fx.others === 0 && fx.board === "hidden", JSON.stringify(fx && { others: fx.others, board: fx.board }));
-  check("…filling the board's pane above the console", !!fx && Math.abs(fx.r.x - fx.pane.x) <= 1 && Math.abs(fx.r.y - fx.pane.y) <= 1 && Math.abs(fx.r.w - fx.pane.w) <= 1 && Math.abs(fx.r.h - (fx.pane.h - 120)) <= 1, JSON.stringify(fx && { r: fx.r, pane: fx.pane }));
+  check("…filling the board's pane above the console", !!fx && Math.abs(fx.r.x - fx.pane.x) <= 1 && Math.abs(fx.r.y - fx.pane.y) <= 1 && Math.abs(fx.r.w - fx.pane.w) <= 1 && fx.below > 0 && Math.abs(fx.r.h - (fx.pane.h - fx.below)) <= 1, JSON.stringify(fx && { r: fx.r, pane: fx.pane, below: fx.below }));
   check("…with nothing to move or size it", !!fx && !fx.head);
   const canvasStill = await page.evaluate((id) => window.__floatModels.ready(id), ids[0]);
   check("…the same viewer carried over (nothing reloaded)", canvasStill === true);
