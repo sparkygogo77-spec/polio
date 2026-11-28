@@ -21,7 +21,7 @@ import type { ModelStage } from "../viewer";
 import type { Mark3d } from "@/features/markup/model/session";
 import type { Adhere } from "@/features/markup/model/correction";
 import { SplitStage } from "../split/SplitStage";
-import { addFloating, besideFloating, focusFloating, loadFloating, moveFloating, registerSink, removeFloating, selectFloating, setStageBg, settleFloating, STAGE_BGS, bgFill, sourceOf, stepModel, useFloatModels, viewModel, type FloatModel, type FloatSource, type StageBg } from "./store";
+import { addFloating, besideFloating, focusFloating, loadFloating, moveFloating, registerSink, removeFloating, selectFloating, setStageBg, settleFloating, keepView, readView, takePendingView, useLostView, STAGE_BGS, bgFill, sourceOf, stepModel, useFloatModels, viewModel, type FloatModel, type FloatSource, type StageBg } from "./store";
 
 type Live = { stage: ModelStage; mark: Mark3d };
 const live = new Map<string, Live>();
@@ -113,6 +113,20 @@ function FloatModelView({ m, zoom, selected, focused }: { m: FloatModel; zoom: n
     const r = wrap.current?.getBoundingClientRect();
     await stopRecording(r ? { x: r.left, y: r.top, w: r.width, h: r.height } : { x: 0, y: 0, w: 1, h: 1 });
   }, []);
+  /* Part 7: while in view, its frame, play state and camera are kept (every half second, and as the page goes). */
+  React.useEffect(() => {
+    if (!focused) return;
+    const save = () => {
+      const st = live.get(m.id)?.stage;
+      if (!st || readView()?.id !== m.id) return;
+      const tl = st.timeline();
+      const p = st.camera.position, t = st.controls.target;
+      keepView({ id: m.id, name: m.name, ...(tl ? { frame: Math.floor(tl.time * 24) + 1, paused: tl.paused } : {}), cam: { p: [p.x, p.y, p.z], t: [t.x, t.y, t.z] } });
+    };
+    const iv = window.setInterval(save, 500);
+    window.addEventListener("pagehide", save);
+    return () => { save(); window.clearInterval(iv); window.removeEventListener("pagehide", save); };
+  }, [focused, m.id, m.name]);
   /* Leaving the view stops a recording, so nothing records unseen. */
   React.useEffect(() => { if (!focused && useRecording.getState().id === m.id) void stopRec(); }, [focused, m.id, stopRec]);
   /* 💡 LIGHTLOOP: the marks' way of sitting, and the way back to the view an "as drawn" mark was drawn from. */
@@ -148,6 +162,13 @@ function FloatModelView({ m, zoom, selected, focused }: { m: FloatModel; zoom: n
       mark.subscribe(later);
       live.set(m.id, { stage, mark });
       setSession(mark);
+      /* Part 7: a reload brings back the frame, the play state and the camera it was left on. */
+      const back = takePendingView(m.id);
+      if (back) {
+        if (back.cam) stage.setViewAt(back.cam.p, back.cam.t);
+        if (typeof back.frame === "number") stage.seek((back.frame - 1) / 24);
+        if (back.paused) stage.paused = true;
+      }
       if (wrap.current) {
         unsink = registerSink({ id: m.id, el: wrap.current, take: (pts, tool) => {
           const s = mark.addStroke(pts, tool);
@@ -471,8 +492,11 @@ export function FloatModels({ zoom, page }: { zoom: number; page: Box }) {
     window.addEventListener("drop", drop, true);
     return () => { window.removeEventListener("dragover", over, true); window.removeEventListener("drop", drop, true); };
   }, []);
+  const lost = useLostView((s) => s.name);
+  React.useEffect(() => { if (!lost) return; const t = setTimeout(() => useLostView.setState({ name: null }), 8000); return () => clearTimeout(t); }, [lost]);
   return (
     <>
+      {lost ? createPortal(<p data-model-view-lost="" role="status" className="fixed left-1/2 top-16 m-0 -translate-x-1/2 rounded-md px-3 py-1.5 text-[12.5px] text-white" style={{ zIndex: 60, background: "rgba(10,6,20,.92)", border: "1px solid rgba(255,146,56,.6)" }}>{lost} could not come back: its file is gone. Open it again from Files.</p>, document.body) : null}
       {stage ? createPortal(<SplitStage onHost={onHost} />, stage) : null}
       <div ref={anchor} data-float-anchor="" aria-hidden className="pointer-events-none absolute left-0 top-0" style={{ width: 0, height: 0 }} />
       {models.length ? (

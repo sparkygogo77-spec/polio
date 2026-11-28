@@ -510,6 +510,12 @@ export class ModelStage {
   }
 
   /** Puts the camera exactly here, looking there (a stroke's own view, for its picture). */
+  /** 🏮 MODELBOARD part 7: a kept camera (position and look-at, as numbers) put back after a reload. */
+  setViewAt(p: readonly number[], t: readonly number[]) {
+    if (p.length !== 3 || t.length !== 3 || ![...p, ...t].every(Number.isFinite)) return;
+    this.setView(new THREE.Vector3(p[0], p[1], p[2]), new THREE.Vector3(t[0], t[1], t[2]));
+  }
+
   setView(position: THREE.Vector3, target: THREE.Vector3) {
     this.turntable = false;
     this.controls.target.copy(target);

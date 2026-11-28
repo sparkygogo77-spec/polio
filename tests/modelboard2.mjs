@@ -141,12 +141,22 @@ try {
   check("…and it is a line in the coordinator's terminal with a Blender cube", line.cube >= 1, JSON.stringify(line));
   await shot("2-recorded");
 
-  /* 3 (remembered) */
+  /* 3 (remembered) + 7: a reload brings back the model in view, its frame, pause and camera */
   await page.locator('[data-model-bg="grey"]').click();
+  if ((await page.locator('[data-model-play="playing"]').count())) await page.locator("[data-model-play-toggle]").click();
+  await page.locator("[data-model-play-scrub]").fill("100");
+  await page.evaluate((i) => window.__floatModels.spin(i, 40), id);
+  await page.waitForTimeout(900);
+  const camBefore = await page.evaluate((i) => window.__floatModels.camera(i), id);
   await page.reload();
   await ready();
-  await openModel();
+  await page.waitForSelector("[data-model-focus-stage] [data-float-model][data-float-ready]", { timeout: 30_000 }).catch(() => {});
+  await page.waitForTimeout(1200);
+  const back = await page.evaluate(() => { const f = window.__floatModels.focused(); return { name: window.__floatModels.list().find((m) => m.id === f)?.name ?? null, frame: Number(document.querySelector("[data-model-play]")?.getAttribute("data-frame") ?? -1), state: document.querySelector("[data-model-play]")?.getAttribute("data-model-play"), cam: f ? window.__floatModels.camera(f) : null }; });
+  check("7. a reload brings back the model in view, on its frame, paused", back.name === "super_jump_r2" && back.frame === 100 && back.state === "paused", JSON.stringify({ name: back.name, frame: back.frame, state: back.state }));
+  check("…with the camera where it was", !!back.cam && !!camBefore && Math.abs(back.cam.azimuth - camBefore.azimuth) < 1.5 && Math.abs(back.cam.distance - camBefore.distance) < 0.05, JSON.stringify({ before: camBefore?.azimuth, after: back.cam?.azimuth }));
   check("3. the background is remembered after a reload", (await page.evaluate(() => window.__floatModels.bg())) === "grey");
+  await openModel();
 
   /* 6 */
   await page.locator('[data-cpanel-files-sort="length"]').click();
@@ -156,6 +166,12 @@ try {
   const jumps = await page.evaluate(() => [...document.querySelectorAll("[data-cpanel-files-model]")].map((t) => t.getAttribute("data-cpanel-files-model")));
   check("…and filters by action (Jumps: the two super jumps)", jumps.length === 2 && jumps.every((p) => p.includes("super_jump")), JSON.stringify(jumps));
   await shot("3-sorted");
+
+  await page.waitForLoadState("networkidle").catch(() => {});
+  await page.evaluate(() => localStorage.setItem("polio.model-view.v1", JSON.stringify({ id: "fm-gone", name: "old_model" })));
+  await page.reload();
+  const lost = await page.waitForSelector("[data-model-view-lost]", { timeout: 30_000, state: "attached" }).then((e) => e.textContent(), () => null);
+  check("7. a model whose file is gone says so in one line", /^old_model could not come back/.test(lost ?? ""), String(lost));
 
   check("6. no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 } finally {

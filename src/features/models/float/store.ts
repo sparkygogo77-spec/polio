@@ -114,7 +114,7 @@ export async function loadFloating() {
   useFloatModels.setState({ loaded: true, bg: keptBg() });
   let was: FloatModel[] = [];
   try { was = JSON.parse(localStorage.getItem(KEY) ?? "[]") as FloatModel[]; } catch { was = []; }
-  if (!Array.isArray(was) || !was.length) return;
+  if (!Array.isArray(was) || !was.length) { restoreView(); return; }
   const back: FloatModel[] = [];
   for (const m of was) {
     if (!m || typeof m.id !== "string" || ![m.x, m.y, m.w, m.h].every(Number.isFinite)) continue;
@@ -124,6 +124,21 @@ export async function loadFloating() {
     back.push(m);
   }
   useFloatModels.setState((s) => ({ models: [...back, ...s.models.filter((m) => !back.some((b) => b.id === m.id))] }));
+  restoreView();
+}
+
+/** Part 7: the model that was in view comes back into view, or one line says its file is gone. */
+function restoreView() {
+  const v = readView();
+  if (!v) return;
+  if (!useFloatModels.getState().models.some((m) => m.id === v.id)) {
+    keepView(null);
+    useLostView.setState({ name: v.name });
+    return;
+  }
+  pendingView = v;
+  restoring = true;
+  try { focusFloating(v.id); } finally { restoring = false; }
 }
 
 /* ------------------------------------------------------------------ where they land */
@@ -252,8 +267,39 @@ export const sameColumn = (a: Column, b: Column) => (a.kind === "model" ? b.kind
 export function setColumns(columns: Column[], sizes?: number[]) {
   const c = columns.slice(0, MAX_COLUMNS);
   const first = c.find((x): x is Extract<Column, { kind: "model" }> => x.kind === "model");
+  const was = useFloatModels.getState().focused;
   useFloatModels.setState({ columns: c, sizes: sizes && sizes.length === c.length ? sizes : c.map(() => 1 / (c.length || 1)), focused: first?.id ?? null });
+  /* 🏮 MODELBOARD part 7: what is in view is kept, so a reload brings it back. */
+  if (!restoring) {
+    /* Only a model really put away forgets it: a quiet "nothing in view" at start-up keeps it for the reload. */
+    if (!first) { if (was) keepView(null); }
+    else if (readView()?.id !== first.id) keepView({ id: first.id, name: useFloatModels.getState().models.find((m) => m.id === first.id)?.name ?? "the model" });
+  }
 }
+
+/**
+ * 🏮 MODELBOARD part 7 (J, 28 Nov 2026: "refresh kicked me out of the model i was viewing"): the model in view, its
+ * frame, play state and camera are kept in this browser as they change, and a reload brings them back (the bytes are
+ * already kept, `loadFloating`). If its file is gone, one line says so (`lost`).
+ */
+export type KeptView = { id: string; name: string; frame?: number; paused?: boolean; cam?: { p: [number, number, number]; t: [number, number, number] } };
+const VIEW_KEY = "polio.model-view.v1";
+let restoring = false;
+export function readView(): KeptView | null {
+  try { const v = JSON.parse(localStorage.getItem(VIEW_KEY) ?? "null") as KeptView | null; return v && typeof v.id === "string" ? v : null; } catch { return null; }
+}
+export function keepView(v: KeptView | null) {
+  try { if (v) localStorage.setItem(VIEW_KEY, JSON.stringify(v)); else localStorage.removeItem(VIEW_KEY); } catch { /* this visit only */ }
+}
+/** The view kept for `id` when the page opened, handed once to its viewer (frame, play state, camera). */
+let pendingView: KeptView | null = null;
+export function takePendingView(id: string): KeptView | null {
+  if (pendingView?.id !== id) return null;
+  const v = pendingView;
+  pendingView = null;
+  return v;
+}
+export const useLostView = create<{ name: string | null }>()(() => ({ name: null }));
 
 /**
  * One more column beside what stands (J: "put interfaces side by side"). With nothing standing, `seed` (what is in
