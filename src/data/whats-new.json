@@ -1467,7 +1467,18 @@
       "merge": 219
     },
     {
-      "merge": "lane",
+      "commit": "lane",
+      "at": "2026-11-28T02:45:34Z",
+      "added": [
+        { "words": "A part of a picked interface carries its own picture: drag it and the picture goes with it, leaving the panel behind it", "where": "[data-dissect-press]", "in": "Builder, an Interface board", "explain": "Pick a piece of the Builder onto an Interface board, then drag any part of it: its picture moves too, even past the piece's edge, and the spot it left shows the panel behind it." }
+      ],
+      "removed": [
+        { "words": "Empty boxes moving over a still picture of the piece" }
+      ],
+      "merge": 220
+    },
+    {
+      "merge": 221,
       "commit": "lane",
       "at": "2026-11-28T05:30:00Z",
       "added": [
