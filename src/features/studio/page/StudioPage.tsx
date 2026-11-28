@@ -109,6 +109,8 @@ export function StudioPage() {
      is gone, so the board centres in the room it left. The timeline's card and the phone sheet are unchanged. */
   const settingsInPanel = !narrow && !book;
   /* A press that asked for the side panel opens the C-Panel at that group (the C-Panel is where the panel lives now). */
+  /* 🕹 CONSOLE3 Part 5: in the C-Panel, Settings opens in place of the chats, so it starts shut there (its head key opens it). */
+  React.useEffect(() => { if (settingsInPanel) setLibraryOpen(false); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const askSettings = React.useCallback(() => { setLibraryOpen(true); if (settingsInPanel && !useAgents.getState().open) openDock(); }, [settingsInPanel]);
   /* 🗂️ SIDEPAGE: the Settings page stands on the board's nebula too, so the one ground spans it and the board (as for a coordinator). */
   const oneGround = agentsLeft || (libraryOpen && !narrow && book);

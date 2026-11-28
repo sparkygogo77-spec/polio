@@ -389,9 +389,9 @@ export function AgentsLeftPanel({ settings, settingsOpen = false, onSettings }: 
   const panel = React.useRef<HTMLElement>(null);
   const orbit = useOrbitState((s) => s.open);
   React.useEffect(() => { readOrbit(panel.current?.clientHeight ?? 0); }, []);
-  /* 🕹 CONSOLE3: the Settings key lives at the left of the terminal line (`console/settingsKey.tsx`); this panel keeps
-     its own Settings row only while no line draws the key. */
-  useOfferSettings(!!settings, settingsOpen, onSettings);
+  /* 🕹 CONSOLE3 Part 5: the Settings key is in the coordinator's head and Settings opens in its body
+     (`console/settingsKey.tsx`); this panel keeps its own Settings section and row only while no head draws the key. */
+  useOfferSettings(!!settings, settingsOpen, onSettings, settings);
   const lineKey = useSettingsDoor((s) => s.keys > 0);
   return (
     <aside ref={panel} data-agents-left="" data-agents-orbit={orbit ? "open" : "shut"} data-agents-stale={stale ? "1" : "0"} data-coord={col?.id ?? ""} data-colour={col?.colours.outer ?? ""} aria-label={`Agents · ${col ? coordLabel(col) : "coordinator"}`}
@@ -414,7 +414,7 @@ export function AgentsLeftPanel({ settings, settingsOpen = false, onSettings }: 
         {/* One manager at a time: while the whole screen shows, it is the one that draws. */}
         {manager ? null : <AgentsManager docked={col?.id ?? ""} />}
       </div>
-      {settings && settingsOpen ? (
+      {settings && settingsOpen && !lineKey ? (
         <div data-cpanel-settings="" className="relative flex min-h-0 shrink-0 flex-col" style={{ height: `${Math.round(share * 100)}%` }}>
           <div data-cpanel-settings-grip="" title="Drag to share the panel between the coordinator and the settings" className="absolute inset-x-0 -top-1 z-10 h-2 cursor-ns-resize"
             onPointerDown={(e) => {

@@ -1416,6 +1416,19 @@
     },
     {
       "commit": "lane",
+      "at": "2026-11-28T02:40:00Z",
+      "added": [
+        { "words": "Settings key in the coordinator panel's head, beside the chats slider", "where": "[data-settings-head-key]", "in": "Builder, the coordinator panel" },
+        { "words": "Settings opens inside the coordinator panel, in place of the chats; the key brings them back", "where": "[data-panel-slot='settings']", "in": "Builder, the coordinator panel" }
+      ],
+      "removed": [
+        { "words": "The Settings key on the coordinator's bottom line" },
+        { "words": "The second Settings panel below the coordinator panel" }
+      ],
+      "merge": 216
+    },
+    {
+      "commit": "lane",
       "at": "2026-11-28T03:10:00Z",
       "added": [
         { "words": "Files, Questions and Pictures are coloured icons now, their count beside them; Files tilts open on hover", "where": "[data-head-files]", "in": "Builder, the C-Panel head", "explain": "No folders behind them now: each is its own colour, blue Files, amber Questions, pink Pictures. Hover Files and it opens a little." },
@@ -1424,7 +1437,8 @@
       "removed": [
         { "words": "The folders behind Files, Questions and Pictures", "near": "[data-head-buttons]", "side": "left" },
         { "words": "The black full-screen view a round's picture opened in", "near": "[data-studio-scroll]", "side": "above" }
-      ]
+      ],
+      "merge": 217
     }
   ]
 }
