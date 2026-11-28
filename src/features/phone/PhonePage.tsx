@@ -1,0 +1,205 @@
+"use client";
+/**
+ * 📱 PHONE: one page sized for J's phone (`/phone`), showing only what waits on him: open picture rounds (pictures big,
+ * swipe between them, press one for full screen), checks to look at, the live chats' lines, and his newest models,
+ * which play in the same viewer the workspace uses (slim). Every part folds; one press per action.
+ *
+ * A pick goes through the same Helper door as a Builder pick (`phone.ts` `voteOf`), so the coordinator reads it on J's
+ * next message. Reads and presses go to this PC's Helper only (127.0.0.1); how the phone reaches it is J's choice
+ * (the `phone-link` question), nothing here opens a port.
+ */
+import * as React from "react";
+import { HELPER_ORIGIN } from "../agents/context";
+import { readLanes, useLive } from "../agents/feed";
+import { pictureKind, pictureUrl, type Check, type PictureRound } from "../agents/lanes";
+import { readModelList, modelUrl, useModelList } from "../agents/coordpanel/files/data";
+import type { ModelStage } from "../models/viewer";
+import { PlayBar } from "../models/PlayBar";
+import { DROP_ALL, voteOf, waitingOf, type ChatLine } from "./phone";
+
+const INK = "#eef1ff", SOFT = "rgba(220,226,255,0.62)", EDGE = "rgba(150,170,255,0.22)";
+const STATE_COLOUR: Record<ChatLine["state"], string> = { need: "#ff5a6e", work: "#3fb6ff", rest: "#ffcf3a", park: "#b483ff", done: "#4ff08f" };
+const READ_MS = 5000;
+
+type Said = { ok: boolean; words: string };
+async function send(path: string, body: Record<string, unknown>): Promise<Said> {
+  const stop = new AbortController(), t = setTimeout(() => stop.abort(), 5000);
+  try {
+    const r = await fetch(`${HELPER_ORIGIN}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: stop.signal });
+    const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+    return r.ok && j?.ok ? { ok: true, words: "Sent: the coordinator reads it on your next message." } : { ok: false, words: `Not sent: ${j?.error ?? `the Helper answered ${r.status}`}.` };
+  } catch { return { ok: false, words: "Not sent: this PC's Helper did not answer." }; } finally { clearTimeout(t); }
+}
+
+/** One fold: a head line with its count; open shows the inside. */
+function Fold({ id, title, count, open, onToggle, children }: { id: string; title: string; count?: number; open: boolean; onToggle: () => void; children: React.ReactNode }) {
+  return (
+    <section data-phone-fold={id} data-open={open ? "1" : "0"} style={{ borderTop: `1px solid ${EDGE}` }}>
+      <button type="button" onClick={onToggle} aria-expanded={open}
+        style={{ display: "flex", width: "100%", alignItems: "center", gap: 8, padding: "14px 4px", background: "none", border: 0, color: INK, font: "700 16px/1.2 inherit", textAlign: "left" }}>
+        <span style={{ flex: 1 }}>{title}</span>
+        {count !== undefined ? <span data-phone-count={id} style={{ minWidth: 26, padding: "2px 8px", borderRadius: 999, background: count ? "#3f6bff" : "rgba(255,255,255,0.08)", textAlign: "center", fontSize: 13 }}>{count}</span> : null}
+        <span aria-hidden style={{ color: SOFT, transform: open ? "rotate(90deg)" : "none", transition: "transform .15s" }}>›</span>
+      </button>
+      {open ? <div style={{ paddingBottom: 14 }}>{children}</div> : null}
+    </section>
+  );
+}
+
+const pressStyle = (lit = true): React.CSSProperties => ({ padding: "12px 16px", minHeight: 44, borderRadius: 12, border: `1px solid ${EDGE}`, background: lit ? "linear-gradient(180deg,#4d7bff,#2f55e6)" : "rgba(255,255,255,0.06)", color: "#fff", font: "700 15px/1 inherit", boxShadow: lit ? "0 0 14px rgba(70,110,255,0.35)" : "none" });
+
+/** A round: its pictures side by side, swiped; a press opens one full screen; Pick under each, Drop all at the foot. */
+function Round({ r, base, onFull }: { r: PictureRound; base: string; onFull: (r: PictureRound, at: number) => void }) {
+  const [said, setSaid] = React.useState<Said | null>(null);
+  const [busy, setBusy] = React.useState(false);
+  const vote = async (option: string) => {
+    setBusy(true);
+    const v = voteOf(r, option);
+    const s = await send(v.path, v.body);
+    setSaid(s.ok ? { ok: true, words: option === DROP_ALL ? "Sent: drop all." : `Sent: ${option.toUpperCase()}. The coordinator reads it on your next message.` } : s);
+    setBusy(false);
+    if (s.ok) setTimeout(() => void readLanes(), 400);
+  };
+  return (
+    <article data-phone-round={r.id} style={{ margin: "0 0 18px" }}>
+      <div style={{ color: INK, fontWeight: 700, fontSize: 14.5, lineHeight: 1.35, marginBottom: 8 }}>{r.title}</div>
+      <div data-phone-strip style={{ display: "flex", gap: 10, overflowX: "auto", scrollSnapType: "x mandatory", WebkitOverflowScrolling: "touch", paddingBottom: 4 }}>
+        {r.options.map((o, i) => (
+          <figure key={o.key} data-phone-option={o.key} style={{ flex: "0 0 86%", scrollSnapAlign: "center", margin: 0 }}>
+            <button type="button" onClick={() => onFull(r, i)} aria-label={`Full screen ${o.key}`} style={{ display: "block", width: "100%", padding: 0, border: `1px solid ${EDGE}`, borderRadius: 12, background: "#000", overflow: "hidden" }}>
+              {pictureKind(o.picture) === "image"
+                ? <img src={pictureUrl(base, o.picture)} alt={o.label} style={{ display: "block", width: "100%", aspectRatio: "4 / 3", objectFit: "contain" }} />
+                : <div style={{ aspectRatio: "4 / 3", display: "grid", placeItems: "center", color: SOFT, fontSize: 13 }}>Opens on the PC</div>}
+            </button>
+            <figcaption style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 8 }}>
+              <span style={{ flex: 1, color: SOFT, fontSize: 13, lineHeight: 1.3 }}>{o.label}</span>
+              <button type="button" data-phone-pick={o.key} disabled={busy || !!said?.ok} onClick={() => void vote(o.key)} style={pressStyle(!said?.ok)}>Pick {o.key.toUpperCase()}</button>
+            </figcaption>
+          </figure>
+        ))}
+      </div>
+      {said ? <div data-phone-said={said.ok ? "ok" : "no"} style={{ marginTop: 8, fontSize: 13, color: said.ok ? "#7dffb0" : "#ff8a96" }}>{said.words}</div>
+        : <button type="button" data-phone-drop={r.id} disabled={busy} onClick={() => void vote(DROP_ALL)} style={{ ...pressStyle(false), marginTop: 8, padding: "8px 12px", minHeight: 36, fontSize: 13 }}>None of these</button>}
+    </article>
+  );
+}
+
+/** Full screen: the round's pictures one at a time, swiped (or the arrows); a press on the dark closes it. */
+function Full({ r, at, base, onClose }: { r: PictureRound; at: number; base: string; onClose: () => void }) {
+  const strip = React.useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => { const s = strip.current; if (s) s.scrollLeft = at * s.clientWidth; }, [at]);
+  React.useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; addEventListener("keydown", k); return () => removeEventListener("keydown", k); }, [onClose]);
+  return (
+    <div data-phone-full={r.id} role="dialog" style={{ position: "fixed", inset: 0, zIndex: 50, background: "rgba(0,0,0,0.94)", display: "flex", flexDirection: "column" }}>
+      <button type="button" onClick={onClose} aria-label="Close" style={{ alignSelf: "flex-end", margin: 10, width: 44, height: 44, borderRadius: 999, border: `1px solid ${EDGE}`, background: "rgba(255,255,255,0.08)", color: "#fff", fontSize: 20 }}>×</button>
+      <div ref={strip} style={{ flex: 1, display: "flex", overflowX: "auto", scrollSnapType: "x mandatory" }}>
+        {r.options.map((o) => (
+          <div key={o.key} style={{ flex: "0 0 100%", scrollSnapAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 8 }}>
+            {pictureKind(o.picture) === "image" ? <img src={pictureUrl(base, o.picture)} alt={o.label} style={{ maxWidth: "100%", maxHeight: "80vh", objectFit: "contain" }} /> : null}
+            <div style={{ color: INK, fontWeight: 700, fontSize: 14 }}>{o.key.toUpperCase()} · {o.label}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function CheckRow({ c, base }: { c: Check; base: string }) {
+  const [said, setSaid] = React.useState<Said | null>(null);
+  return (
+    <div data-phone-check={c.id} style={{ marginBottom: 14 }}>
+      {c.picture && pictureKind(c.picture) === "image" ? <img src={pictureUrl(base, c.picture)} alt="" style={{ display: "block", width: "100%", borderRadius: 12, border: `1px solid ${EDGE}`, background: "#000", marginBottom: 8 }} /> : null}
+      <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+        <span style={{ flex: 1, color: INK, fontSize: 13.5, lineHeight: 1.35 }}>{c.what}</span>
+        <button type="button" data-phone-tick={c.id} disabled={!!said?.ok} onClick={async () => setSaid(await send("/lanes/press", { kind: "check", target: c.id }))} style={pressStyle(!said?.ok)}>{said?.ok ? "Ticked" : "Looks right"}</button>
+      </div>
+      {said && !said.ok ? <div style={{ marginTop: 6, fontSize: 13, color: "#ff8a96" }}>{said.words}</div> : null}
+    </div>
+  );
+}
+
+/** A model in the workspace's viewer, slim: the stage and its play bar, nothing else. */
+function ModelView({ url, name }: { url: string; name: string }) {
+  const host = React.useRef<HTMLDivElement>(null);
+  const stage = React.useRef<ModelStage | null>(null);
+  const [words, setWords] = React.useState("Loading…");
+  React.useEffect(() => {
+    let gone = false;
+    void import("../models/viewer").then(async ({ ModelStage }) => {
+      if (gone || !host.current) return;
+      const s = new ModelStage(host.current, {});
+      stage.current = s;
+      try { await s.load(url, name); if (!gone) setWords(""); } catch { if (!gone) setWords("Could not open it: is the Helper on?"); }
+    });
+    return () => { gone = true; stage.current?.dispose(); stage.current = null; };
+  }, [url, name]);
+  return (
+    <div data-phone-model-view style={{ marginTop: 8 }}>
+      <div ref={host} style={{ position: "relative", width: "100%", aspectRatio: "1 / 1", borderRadius: 12, overflow: "hidden", border: `1px solid ${EDGE}`, touchAction: "none" }} />
+      {words ? <div style={{ fontSize: 13, color: SOFT, marginTop: 6 }}>{words}</div> : <PlayBar stage={() => stage.current} slim />}
+    </div>
+  );
+}
+
+function Models({ on }: { on: boolean }) {
+  const m = useModelList();
+  const [open, setOpen] = React.useState<string | null>(null);
+  React.useEffect(() => { if (on) void readModelList(); }, [on]);
+  const newest = (m.list?.projects ?? []).flatMap((p) => p.groups.flatMap((g) => g.models.filter((x) => x.ext === "glb").map((x) => ({ ...x, project: p.id }))))
+    .sort((a, b) => b.at - a.at).slice(0, 8);
+  if (m.state === "off") return <div style={{ color: SOFT, fontSize: 13 }}>This PC&apos;s Helper is off.</div>;
+  if (!newest.length) return <div style={{ color: SOFT, fontSize: 13 }}>{m.state === "reading" || m.state === "idle" ? "Reading…" : "No models yet."}</div>;
+  return (
+    <div>
+      {newest.map((x) => {
+        const id = `${x.project}:${x.path}`;
+        return (
+          <div key={id} data-phone-model={x.name} style={{ marginBottom: 10 }}>
+            <button type="button" onClick={() => setOpen(open === id ? null : id)} style={{ ...pressStyle(open === id), width: "100%", textAlign: "left" }}>{x.name.replace(/\.glb$/i, "")}</button>
+            {open === id ? <ModelView url={modelUrl(x.project, x.path)} name={x.name} /> : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function PhonePage() {
+  const lanes = useLive((s) => s.lanes);
+  const [open, setOpen] = React.useState<string>("rounds");
+  const [full, setFull] = React.useState<{ r: PictureRound; at: number } | null>(null);
+  React.useEffect(() => { void readLanes(); const t = setInterval(() => { if (document.visibilityState !== "hidden") void readLanes(); }, READ_MS); return () => clearInterval(t); }, []);
+  const w = waitingOf(lanes.feed);
+  const toggle = (id: string) => setOpen((o) => (o === id ? "" : id));
+  return (
+    <main data-phone style={{ minHeight: "100dvh", color: INK, background: "radial-gradient(120% 70% at 70% 0%, #2a1650 0%, #120a2a 45%, #05040d 100%)", fontFamily: "inherit" }}>
+      <div style={{ maxWidth: 520, margin: "0 auto", padding: "16px 16px 40px" }}>
+        <header style={{ display: "flex", alignItems: "baseline", gap: 8, marginBottom: 8 }}>
+          <h1 style={{ margin: 0, fontSize: 20, fontWeight: 800 }}>Waiting on you</h1>
+          <span data-phone-reach={lanes.feed ? "ok" : "off"} style={{ marginLeft: "auto", fontSize: 12, color: lanes.feed ? "#7dffb0" : "#ff8a96" }}>{lanes.feed ? "PC on" : lanes.asked ? "PC not reached" : "Reaching the PC…"}</span>
+        </header>
+        <Fold id="rounds" title="Pictures to pick" count={w.rounds.length} open={open === "rounds"} onToggle={() => toggle("rounds")}>
+          {w.rounds.length ? w.rounds.map((r) => <Round key={r.id} r={r} base={lanes.base} onFull={(r, at) => setFull({ r, at })} />) : <div style={{ color: SOFT, fontSize: 13 }}>Nothing to pick.</div>}
+        </Fold>
+        <Fold id="checks" title="To look at" count={w.checks.length} open={open === "checks"} onToggle={() => toggle("checks")}>
+          {w.checks.length ? w.checks.map((c) => <CheckRow key={c.id} c={c} base={lanes.base} />) : <div style={{ color: SOFT, fontSize: 13 }}>Nothing to look at.</div>}
+        </Fold>
+        <Fold id="chats" title="Chats" count={w.chats.length} open={open === "chats"} onToggle={() => toggle("chats")}>
+          {w.chats.map((c) => (
+            <div key={c.id} data-phone-chat={c.id} style={{ display: "flex", gap: 10, padding: "8px 0" }}>
+              <span aria-hidden style={{ width: 10, height: 10, marginTop: 5, borderRadius: 999, flex: "0 0 auto", background: STATE_COLOUR[c.state], boxShadow: `0 0 8px ${STATE_COLOUR[c.state]}` }} />
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontWeight: 700, fontSize: 14 }}>{c.badge}</div>
+                {c.lines.map((l, i) => <div key={i} style={{ color: SOFT, fontSize: 13, lineHeight: 1.35, overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>{l}</div>)}
+              </div>
+            </div>
+          ))}
+        </Fold>
+        <Fold id="models" title="Models" open={open === "models"} onToggle={() => toggle("models")}>
+          <Models on={open === "models"} />
+        </Fold>
+      </div>
+      {full ? <Full r={full.r} at={full.at} base={lanes.base} onClose={() => setFull(null)} /> : null}
+    </main>
+  );
+}
