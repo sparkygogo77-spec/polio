@@ -1,6 +1,11 @@
 "use client";
 /**
- * 🕹 CONSOLE3 (J, 28 Nov 2026, his mark on the C-Panel: "SETTINGS SHOULD BE WHERE LINE 11 IS!!!"): the Settings key
+ * 🕹 CONSOLE3 Part 5 (J, 28 Nov 2026: "it should not be its own coordinator panel and the settings button should not be
+ * in the coordinator panels terminal line, put it at the top near the chat slider and have the settings open in the body
+ * of the coordinator panel"): the key stands in the C-Panel's head beside the chats slider (`SettingsHeadKey`), and
+ * Settings opens in the C-Panel's own body in place of the chat cards (AgentsManager reads `body`); no second panel.
+ *
+ * Before (CONSOLE3, his mark "SETTINGS SHOULD BE WHERE LINE 11 IS!!!"): the Settings key
  * stands at the left of the coordinator's bottom terminal line, where the "+N" edits count sits, instead of a row of
  * its own under the panel. It is the one door to the Settings section: pressed, the section opens under the
  * coordinator (pressed again, it folds). A press on a part on the board no longer opens it (StudioPage `wanted`).
@@ -12,17 +17,20 @@ import * as React from "react";
 import { create } from "zustand";
 import { SlidersHorizontal } from "lucide-react";
 
-type SettingsDoor = { has: boolean; open: boolean; set: ((open: boolean) => void) | null; keys: number };
-export const useSettingsDoor = create<SettingsDoor>(() => ({ has: false, open: false, set: null, keys: 0 }));
+type SettingsDoor = { has: boolean; open: boolean; set: ((open: boolean) => void) | null; keys: number; body: React.ReactNode };
+export const useSettingsDoor = create<SettingsDoor>(() => ({ has: false, open: false, set: null, keys: 0, body: null }));
 
 /** The C-Panel says what it holds. */
-export function useOfferSettings(has: boolean, open: boolean, set: ((open: boolean) => void) | undefined) {
-  React.useEffect(() => { useSettingsDoor.setState({ has, open, set: set ?? null }); }, [has, open, set]);
-  React.useEffect(() => () => useSettingsDoor.setState({ has: false, set: null }), []);
+export function useOfferSettings(has: boolean, open: boolean, set: ((open: boolean) => void) | undefined, body: React.ReactNode = null) {
+  React.useEffect(() => { useSettingsDoor.setState({ has, open, set: set ?? null, body }); }, [has, open, set, body]);
+  React.useEffect(() => () => useSettingsDoor.setState({ has: false, set: null, body: null }), []);
 }
 
-/** The key, at the left of the terminal line. */
-export function SettingsLineKey({ tone }: { tone: string }) {
+/** Settings is shown in the C-Panel's body (a head key is there to bring the chats back). */
+export const useSettingsInBody = () => useSettingsDoor((s) => s.open && s.has && s.keys > 0 && !!s.body);
+
+/** The key, in the C-Panel's head beside the chats slider. */
+export function SettingsHeadKey({ style }: { style: React.CSSProperties }) {
   const has = useSettingsDoor((s) => s.has);
   const open = useSettingsDoor((s) => s.open);
   React.useEffect(() => {
@@ -30,12 +38,11 @@ export function SettingsLineKey({ tone }: { tone: string }) {
     return () => useSettingsDoor.setState((s) => ({ keys: Math.max(0, s.keys - 1) }));
   }, []);
   if (!has) return null;
-  const words = open ? "Fold the settings" : "Open the settings: parts, look, motion, pages, site, draw";
+  const words = open ? "Settings open: press to show the chats again" : "Settings: parts, look, motion, pages, site, draw (opens here, in place of the chats)";
   return (
-    <button type="button" data-cpanel-settings-open="" data-settings-line-key="" aria-pressed={open} title={words} aria-label={words}
-      onClick={() => useSettingsDoor.getState().set?.(!open)}
-      style={{ flex: "none", alignSelf: "flex-end", display: "inline-flex", alignItems: "center", gap: 4, height: 22, margin: "5px 0 5px 4px", padding: "0 6px", borderRadius: 6, fontSize: 11.5, fontWeight: 800, color: open ? "#04121c" : tone, background: open ? tone : `${tone}26`, border: `1px solid ${tone}aa`, boxShadow: `0 1px 0 ${tone}44, inset 0 1px 0 rgba(255,255,255,.14)`, cursor: "pointer" }}>
-      <SlidersHorizontal aria-hidden style={{ width: 13, height: 13 }} />Settings
+    <button type="button" data-cpanel-settings-open="" data-settings-head-key="" data-panel-icon="settings" aria-pressed={open} title={words} aria-label={open ? "Settings open" : "Settings"}
+      onClick={() => useSettingsDoor.getState().set?.(!open)} style={style}>
+      <SlidersHorizontal aria-hidden style={{ width: 14, height: 14 }} />
     </button>
   );
 }
