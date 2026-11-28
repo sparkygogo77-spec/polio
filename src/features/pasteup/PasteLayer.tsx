@@ -12,6 +12,8 @@
  *      and what it sits over, and the words in the message box if any.
  *   5. The layers are kept with the board (`store.ts`) and come back after a reload.
  */
+import { createPortal } from "react-dom";
+import { LAYERS } from "@/core/layers";
 import * as React from "react";
 import { CropPicker } from "@/features/studio/CropPicker";
 import { elementMap } from "@/features/markup/register";
@@ -156,10 +158,11 @@ export function PasteLayer() {
   const barAt = { left: Math.max(8, Math.min(window.innerWidth - 330, right - 320)), top: Math.max(56, Math.min(window.innerHeight - 40, bottom + 6)) };
   const btn: React.CSSProperties = { height: 24, minWidth: 24, padding: "0 6px", borderRadius: 6, fontSize: 11, fontWeight: 800, color: "#f6f1ff", background: "transparent", border: `1px solid ${EDGE}`, cursor: "pointer", whiteSpace: "nowrap" };
 
-  return (
+  /* 🧱 LAYERS: drawn at the page root, so its rung is real (inside the top bar it ranked under the round). */
+  return createPortal(
     <>
       {!shown ? <style data-pasteup-hidden="">{`${OVER_SCREENS} { visibility: hidden !important; }`}</style> : null}
-      <div data-pasteup-layers={layers.length} data-pasteup-shown={shown ? "1" : "0"} className="pointer-events-none fixed inset-0" style={{ zIndex: 86, display: shown ? undefined : "none" }}>
+      <div data-pasteup-layers={layers.length} data-pasteup-shown={shown ? "1" : "0"} className="pointer-events-none fixed inset-0" style={{ zIndex: LAYERS.pasteup, display: shown ? undefined : "none" }}>
         {order.map((l) => {
           const c = l.crop ?? { x: 0, y: 0, w: 1, h: 1 };
           const on = l.id === selected;
@@ -197,13 +200,14 @@ export function PasteLayer() {
         ) : null}
       </div>
       {/* 3 and 4: the switch and the press, beside the layers. */}
-      <div data-pasteup-bar="" className="fixed flex items-center gap-1" style={{ zIndex: 87, ...barAt, padding: 3, borderRadius: 8, background: "rgba(8,6,14,.92)", border: `1px solid ${EDGE}`, boxShadow: `0 0 8px ${LIT}33`, maxWidth: 420 }}>
+      <div data-pasteup-bar="" className="fixed flex items-center gap-1" style={{ zIndex: LAYERS.pasteupBar, ...barAt, padding: 3, borderRadius: 8, background: "rgba(8,6,14,.92)", border: `1px solid ${EDGE}`, boxShadow: `0 0 8px ${LIT}33`, maxWidth: 420 }}>
         <span title="Pasted pictures on this board" style={{ fontSize: 11, fontWeight: 800, color: LIT, padding: "0 4px" }}>🧩 {layers.length}</span>
         <button type="button" data-pasteup-toggle="" aria-pressed={shown} title={shown ? "Hide every pasted picture (and the chats' pictures over screens), to edit what is under them" : "Show the pasted pictures again"} style={{ ...btn, ...(shown ? {} : { opacity: 0.6 }) }} onClick={() => toggleShown()}>{shown ? "👁" : "🙈"}</button>
         <button type="button" data-pasteup-send="" disabled={busy} title="Send this look to the coordinator: the view with your pictures on it, each picture and what it sits over, and the words in your message box" style={{ ...btn, background: GO, borderColor: GO, color: "#04121c" }} onClick={() => void send()}>Send this look</button>
         {said ? <span data-pasteup-said="" role="status" style={{ fontSize: 10.5, color: "#f6f1ff", maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={said}>{said}</span> : null}
       </div>
-    </>
+    </>,
+    document.body,
   );
 }
 
