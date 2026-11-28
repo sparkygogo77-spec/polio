@@ -5,7 +5,7 @@
  *   2. the info line (J's pick A of the round) carries every ticked fact on ONE line, on every card, and the card
  *      says none of them a second time;
  *   3. the card's words are what J must act on, never its housekeeping (pushed, waits to merge…);
- *   4. the model as one small neon mark, six sets for his next round; the effort on hover, a press sets the next.
+ *   4. the model as one small neon mark, twelve sets over his two rounds (p1 to p6, q1 to q6); the effort on hover, a press sets the next.
  *
  *   npx next dev --webpack -p 3128
  *   node --import file:///C:/Users/Josh/Downloads/Pleo/shared/pw-args.mjs tests/infoline.mjs http://localhost:3128 [shots-dir] [--real <lanes.json> [--coord C29] [--deal]]
@@ -65,7 +65,11 @@ let FEED = { decisions: [{ id: "q1", order: 1, about: "asks", owner: ASKS.id, as
 let WATCH = { ok: true, now: Date.now(), jobs: [{ chat: BENCH.id, lane: "bench", purpose: "Builder copy, port 3999", port: 3999, created: Date.now() - 600_000 }],
   chats: { [BENCH.id]: { spent: { total: 8_300_000, out: 120_000, calls: 214, at: Date.now(), compactions: 0 }, helpers: [{ id: "h1", what: "reads the head row", type: "Explore", model: "claude-haiku-5-5", tokens: 40_000, out: 900, at: Date.now(), finished: false }] }, [ASKS.id]: { spent: { total: 14_100_000, out: 210_000, calls: 388, at: Date.now() }, helpers: [] }, [DONE.id]: { spent: { total: 1_200_000, out: 30_000, calls: 41, at: Date.now(), compactions: 0 }, helpers: [] } } };
 let chats = [BENCH, ASKS, DONE];
+/* ⏹️ AUTOEND part 2 draws a working chat with no fresh beat as idle, so the stand-in BENCH beats; the real rows are left as the feed has them. */
+const BEATS = () => (REAL ? [] : [{ session: BENCH.id, name: "bench", at: Date.now() }]);
 
+/* --sets q1,q2: only these model-mark sets (a picture run for one round). */
+const ONLY = argv.includes("--sets") ? argv[argv.indexOf("--sets") + 1] : null;
 const WHO = argv.includes("--coord") ? argv[argv.indexOf("--coord") + 1] : null;
 if (REAL) {
   /* The newest coordinator's own rows, as written; tokens spent are not on a row (the Helper sums them from each chat's
@@ -107,10 +111,10 @@ await ctx.route(`${HELPER}/**`, (r) => {
   if (u.pathname === "/lanes/watch") return json({ ...WATCH, now: Date.now() });
   if (u.pathname === "/lanes/pc") return r.fulfill({ status: 404, headers: cors, body: "no" });
   if (method === "POST") { POSTS.push(r.request().postData() ?? ""); return json({ ok: true, at: new Date().toISOString() }); }
-  if (u.pathname === "/lanes") return json({ feed: FEED, beats: [], now: Date.now() });
+  if (u.pathname === "/lanes") return json({ feed: FEED, beats: BEATS(), now: Date.now() });
   return r.fulfill({ status: 200, contentType: "text/html", headers: cors, body: "<!doctype html><body>helper" });
 });
-await ctx.route("**/api/lanes", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ feed: FEED, beats: [], now: Date.now() }) }));
+await ctx.route("**/api/lanes", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ feed: FEED, beats: BEATS(), now: Date.now() }) }));
 await ctx.route(/https:\/\/api\.(github|vercel)\.com\/.*/, (r) => r.fulfill({ status: 404, contentType: "application/json", body: "{}" }));
 await ctx.addInitScript(() => { try { localStorage.setItem("polio.helper.seen", "1"); } catch {} });
 const page = await ctx.newPage();
@@ -163,10 +167,10 @@ try {
   await shoot("line");
 
   /* 4: the model as one small mark, six sets; the effort on hover, a press asks for the next one. */
-  for (const set of ["p1", "p2", "p3", "p4", "p5", "p6"]) {
+  for (const set of (ONLY ? ONLY.split(",") : ["p1", "p2", "p3", "p4", "p5", "p6", "q1", "q2", "q3", "q4", "q5", "q6"])) {
     await open({ "polio.modelmark": set, "polio.feeds": JSON.stringify({ model: true }) });
     const marks = await page.locator(`${L}[data-manager-pane] [data-model-mark="${set}"]`).evaluateAll((els) => els.map((el) => ({ w: Math.round(el.getBoundingClientRect().width), fam: el.getAttribute("data-model-family"), title: el.getAttribute("title"), text: el.textContent.trim() })));
-    check(`4. marks ${set}: on every chat card, small (20 px at most), no effort drawn`, marks.length >= 2 && marks.every((m) => m.w > 0 && m.w <= 20 && m.text === ""), JSON.stringify(marks.map((m) => `${m.fam} ${m.w}`)));
+    check(`4. marks ${set}: on every chat card, small (20 px at most), no effort drawn`, marks.length >= 2 && marks.every((m) => m.w > 0 && m.w <= 20 && (set === "q3" ? /^[FOSH]$/.test(m.text) : m.text === "")), JSON.stringify(marks.map((m) => `${m.fam} ${m.w}`)));
     if (!REAL && set === "p1") {
       check("4. the effort is on hover", /Fable 5\.2 · medium/.test(marks.find((m) => m.fam === "fable")?.title ?? ""), marks.map((m) => m.title).join(" | "));
       const big = await page.locator(`${pane(BENCH.id)} [data-model-mark] svg`).evaluate((el) => el.getBoundingClientRect().width), small = await page.locator(`${pane(ASKS.id)} [data-model-mark] svg`).evaluate((el) => el.getBoundingClientRect().width);
