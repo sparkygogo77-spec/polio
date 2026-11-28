@@ -7,7 +7,7 @@
  * half hour, each field as plain words or a number: the chat's id, what kind of change, the file from its checkout's
  * root, the checkout's name, the first lines of new text, lines in and out. Never a drive path, a command or a key.
  */
-import { closeSync, openSync, readSync, statSync } from "node:fs";
+import { closeSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 /** Changes older than this are not live any more. */
@@ -19,7 +19,7 @@ const TAIL_BYTES = 128 * 1024;
 
 export type LiveKind = "edit" | "write" | "run";
 export type LiveEvent = { at: string; chat: string; kind: LiveKind; file: string; folder: string; add: string; lines: number; gone: number };
-export type LiveRead = { ok: true; now: number; events: LiveEvent[] };
+export type LiveRead = { ok: true; now: number; events: LiveEvent[]; asks?: AskPart[] };
 
 export const liveFileFor = (lanesFile: string) => join(dirname(dirname(lanesFile)), "agents", "running", "livework.jsonl");
 
@@ -58,7 +58,7 @@ function tail(file: string): string {
 }
 
 /** The last changes of the last half hour, oldest first. A missing file is an empty list. */
-export function readLive(file: string, now = Date.now()): LiveRead {
+export function readLive(file: string, now = Date.now(), presses?: string): LiveRead {
   const events: LiveEvent[] = [];
   for (const line of tail(file).split("\n")) {
     if (!line.trim()) continue;
@@ -66,5 +66,50 @@ export function readLive(file: string, now = Date.now()): LiveRead {
     const e = eventOf(j);
     if (e && now - Date.parse(e.at) <= LIVE_MS) events.push(e);
   }
-  return { ok: true, now, events: events.slice(-LIVE_MAX) };
+  return { ok: true, now, events: events.slice(-LIVE_MAX), ...(presses ? { asks: readAsks(presses, now) } : {}) };
+}
+
+/* ------------------------------------------------------------ 👾 LIVEWORK 2: what J submitted */
+
+/**
+ * J, 28 Nov: "I dont want to see them unless im watching them working on what i submitted to them live". So with the
+ * changes go the parts J marked with Mark up in the last three days (`handovers/console-presses.json`, kind "markup"):
+ * for each part only what finds it on his screen (its board node id, its data attribute, its owner pane, its name)
+ * and the source file the mark names (`[src/…/X.tsx:285]`). No words, pictures or boxes.
+ */
+export const ASK_MS = 3 * 24 * 60 * 60_000;
+export const ASK_MAX = 60;
+export type AskPart = { at: string; n: number; nodeId: string; attr: string; owner: string; name: string; file: string };
+export const pressesFileFor = (lanesFile: string) => join(dirname(lanesFile), "console-presses.json");
+
+const SOURCE_IN_WORDS = /\[((?:src|helper|mods|tests)\/[A-Za-z0-9_./-]+\.[a-z]{2,4})(?::\d+)?\]/;
+/** A data attribute as `data-x` or `data-x=value`, nothing else. */
+const attrOf = (v: unknown) => { const a = words(v, 160); return /^data-[a-z0-9-]{1,60}(=[A-Za-z0-9_. -]{0,100})?$/i.test(a) ? a : ""; };
+const plain = (v: unknown, n: number) => words(v, n).replace(/\n/g, " ");
+
+export function readAsks(file: string, now = Date.now()): AskPart[] {
+  let raw: unknown;
+  try { raw = JSON.parse(readFileSync(file, "utf8").replace(/^﻿/, "")); } catch { return []; }
+  const list = Array.isArray(raw) ? raw : [];
+  const out: AskPart[] = [];
+  for (const p of list) {
+    if (!p || typeof p !== "object" || (p as { kind?: unknown }).kind !== "markup") continue;
+    const at = (p as { at?: unknown }).at;
+    if (typeof at !== "string" || !Number.isFinite(Date.parse(at)) || now - Date.parse(at) > ASK_MS) continue;
+    const edits = (p as { edits?: unknown }).edits;
+    for (const e of Array.isArray(edits) ? edits : []) {
+      if (!e || typeof e !== "object") continue;
+      const ed = e as { n?: unknown; words?: unknown; targets?: unknown };
+      const file = (typeof ed.words === "string" ? SOURCE_IN_WORDS.exec(ed.words)?.[1] : "") ?? "";
+      for (const t of Array.isArray(ed.targets) ? ed.targets : []) {
+        if (!t || typeof t !== "object") continue;
+        const x = t as { nodeId?: unknown; attr?: unknown; owner?: unknown; name?: unknown };
+        const o = x.owner && typeof x.owner === "object" ? (x.owner as { attr?: unknown; id?: unknown }) : null;
+        const owner = o ? attrOf(`${words(o.attr, 60)}=${words(o.id, 100)}`) : "";
+        const part: AskPart = { at, n: typeof ed.n === "number" ? ed.n : 0, nodeId: /^[A-Za-z0-9_-]{1,64}$/.test(words(x.nodeId, 64)) ? words(x.nodeId, 64) : "", attr: attrOf(x.attr), owner, name: plain(x.name, 120), file: fileOf(file) };
+        if (part.nodeId || part.attr || part.name) out.push(part);
+      }
+    }
+  }
+  return out.slice(-ASK_MAX);
 }

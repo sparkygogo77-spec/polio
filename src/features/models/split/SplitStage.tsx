@@ -8,7 +8,8 @@
  */
 import * as React from "react";
 import { Box, X } from "lucide-react";
-import { closeColumn, moveDivider, useFloatModels, type Column } from "../float/store";
+import { closeColumn, moveDivider, setColumns, useFloatModels, type Column } from "../float/store";
+import { pick, usePicked } from "./picked";
 import { PieceStill } from "./PieceStill";
 
 const INK = "#f6f1ff";
@@ -42,6 +43,23 @@ export function SplitStage({ onHost }: { onHost: (id: string, el: HTMLDivElement
   };
   const up = () => { drag.current = null; };
 
+  /*
+   * 🔭 SIDEBYSIDE (J, 28 Nov 2026: "i cant back out of it"): Escape lets go of a pressed section; with nothing pressed
+   * it puts the board back. Left alone while Mark up is open (Escape is Mark up's own there) or a list is open.
+   */
+  React.useEffect(() => {
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (document.querySelector("[data-markup-layer], [data-cpanel-cycler-list]")) return;
+      const t = e.target as Element | null;
+      if (t?.closest?.("input, textarea, [contenteditable=true]")) return;
+      if (usePicked.getState().part) pick(null, null);
+      else setColumns([]);
+    };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, []);
+
   const many = columns.length > 1;
   return (
     <div ref={row} data-split-row={columns.length} className="flex h-full w-full" style={{ fontFamily: "Inter, system-ui, sans-serif" }}
@@ -72,7 +90,7 @@ export function SplitStage({ onHost }: { onHost: (id: string, el: HTMLDivElement
               <div className="relative min-h-0 flex-1">
                 {c.kind === "model"
                   ? <div ref={hostRef(c.id)} data-split-host={c.id} className="absolute inset-0" />
-                  : <PieceStill col={c as Extract<Column, { kind: "piece" }>} />}
+                  : <PieceStill col={c as Extract<Column, { kind: "piece" }>} colKey={key} />}
               </div>
             </section>
           </React.Fragment>

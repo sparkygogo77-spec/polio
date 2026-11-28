@@ -47,7 +47,7 @@ async function helperIn(dir, builderOrigin, hubOpts = {}) {
   const D = await import("../helper/server/drive.ts");
   for (const d of [["handovers"], ["agents", "running"]]) mkdirSync(join(dir, ...d), { recursive: true });
   const lanesFile = join(dir, "handovers", "lanes.json");
-  writeFileSync(lanesFile, JSON.stringify({ updated: new Date().toISOString(), coordinators: [{ id: "c35", name: "Coordinator 35", chats: [{ code: "TESTER", emoji: "🧪" }] }] }));
+  writeFileSync(lanesFile, JSON.stringify({ updated: new Date().toISOString(), coordinators: [{ id: "c35", name: "Coordinator 35", chats: [{ code: "TESTER", emoji: "🧪", id: "local_tester-pane" }] }] }));
   let code = "";
   const pairing = new Pa.Pairing({ show: (c) => { code = c; } });
   pairing.start(); pairing.finish(code);
@@ -105,7 +105,7 @@ async function partOne() {
     const moved = await drive(port, dir, "--as", "TESTER", "move", "a", "40", "50");
     const ms = Date.now() - t0;
     check("a chat's call reaches the Builder and its reply comes back", moved.code === 0 && moved.body?.ok === true && moved.body.result?.moved === "a", JSON.stringify(moved.body));
-    check("…with the grant from Pleo's file (not from the chat) and the chat's emoji", seen[0]?.grant?.site === "s1" && seen[0]?.grant?.parts?.[0] === "a" && seen[0]?.emoji === "🧪" && seen[0]?.chat === "TESTER");
+    check("…with the grant from Pleo's file (not from the chat), the chat's emoji and its pane", seen[0]?.grant?.site === "s1" && seen[0]?.grant?.parts?.[0] === "a" && seen[0]?.emoji === "🧪" && seen[0]?.chat === "TESTER" && seen[0]?.pane === "local_tester-pane");
     check("…in about a second (the node start included)", ms < 2500, `${ms} ms`);
     const g = await drive(port, dir, "grant", "OTHER", "--site", "s9", "--parts", "x,y");
     check("the coordinator's grant lands in the grants file", g.code === 0 && JSON.parse(readFileSync(join(dir, "handovers", "drive-grants.json"), "utf8")).grants.OTHER.parts.length === 2);
@@ -166,13 +166,25 @@ async function partTwo(url) {
     await page.waitForTimeout(300);
     const back = await page.evaluate((id) => window.__studioHistory.doc().nodes.find((n) => n.id === id), st.a.id);
     check("one Ctrl+Z puts it back", back?.x === st.a.x && back?.y === st.a.y, `${back?.x},${back?.y}`);
-    /* J's switch: off is remembered across reloads, and no chat cursor of any kind draws (LIVEWORK's demo included). */
-    await page.evaluate(() => localStorage.setItem("polio.drive.cursors", "off"));
+    /* Watch mode: with its pane open, a call plays one action at a time, each a numbered line, and is still one undo step. */
+    const pastW = await page.evaluate(() => window.__agents?.board?.().past ?? 0);
+    await page.evaluate(() => { window.__stopWatch = window.__drive.watch("local_tester-pane"); });
+    const t0 = Date.now();
+    const w = await drive(port, dir, "--as", "TESTER", "--name", "watched", "batch", JSON.stringify([{ do: "move", id: st.a.id, dx: 10, dy: 0 }, { do: "stretch", id: st.a.id, w: st.a.w + 20 }]));
+    const took = Date.now() - t0;
+    const wl = await page.evaluate(() => window.__drive.lines().TESTER ?? []);
+    const pastW2 = await page.evaluate(() => window.__agents?.board?.().past ?? 0);
+    check("watched: the call plays as a show and says so", w.code === 0 && w.body?.result?.watched === true && took > 600, `${took} ms ${JSON.stringify(w.body).slice(0, 120)}`);
+    check("…each action a numbered terminal line, done", wl.length >= 2 && wl.at(-1).state === "done" && /stretch/.test(wl.at(-1).text) && wl.at(-1).n === wl.at(-2).n + 1, JSON.stringify(wl.slice(-2)));
+    check("…and still one undo step", pastW2 === pastW + 1, `${pastW} → ${pastW2}`);
+    await page.evaluate(() => window.__stopWatch());
+    /* J's switch (LIVEWORK's chat-cursors key): off is remembered across reloads, and no chat cursor of any kind draws. */
+    await page.evaluate(() => localStorage.setItem("polio.livework.on", "0"));
     await page.goto(`${url}/builder?drivehelper=${port}&livework=demo-render`, { waitUntil: "domcontentloaded", timeout: 120_000 });
-    await page.waitForSelector("[data-drive-cursors-off]", { state: "attached", timeout: 60_000 }).catch(() => null);
+    await page.waitForFunction(() => !!window.__studioHistory, null, { timeout: 60_000 }).catch(() => null);
     await page.waitForTimeout(1500);
-    const off = await page.evaluate(() => ({ style: !!document.querySelector("[data-drive-cursors-off]"), shown: [...document.querySelectorAll("[data-livework], [data-drive]")].filter((e) => getComputedStyle(e).display !== "none").length }));
-    check("cursors off, after a reload: no cursor layer shows", off.style && off.shown === 0, JSON.stringify(off));
+    const off = await page.evaluate(() => [...document.querySelectorAll("[data-livework-cursor], [data-drive-cursor], [data-drive]")].length);
+    check("cursors off, after a reload: no chat cursor shows", off === 0, String(off));
   } finally { await browser.close(); await h.close(); rmSync(dir, { recursive: true, force: true }); }
 }
 

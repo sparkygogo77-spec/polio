@@ -128,4 +128,3 @@ export function colourOf(chat: string): string {
 
 /** How long a cursor stays after a chat's last action. */
 export const CURSOR_MS = 4_000;
-export const CURSORS_KEY = "polio.drive.cursors";

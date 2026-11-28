@@ -39,7 +39,7 @@ const MAX_ACTIONS = 40;
 const MAX_BODY = 256 * 1024;
 
 export type Grant = { site: string; parts?: string[]; page?: string; given?: string };
-export type DriveCommand = { id: string; chat: string; emoji: string; name: string; grant: Grant | null; actions: unknown[]; at: number };
+export type DriveCommand = { id: string; chat: string; emoji: string; pane: string; name: string; grant: Grant | null; actions: unknown[]; at: number };
 type Waiting = { cmd: DriveCommand; answer: (r: unknown) => void; timer: ReturnType<typeof setTimeout> };
 
 export const driveKeyFileFor = (lanesFile: string) => join(dirname(dirname(lanesFile)), "agents", "running", "drive.key");
@@ -69,14 +69,14 @@ export function grantOf(file: string | null, chat: string): Grant | null {
   } catch { return null; }
 }
 
-/** A chat's emoji from lanes.json, for its cursor. */
-function emojiOf(lanesFile: string | null, chat: string): string {
-  if (!lanesFile) return "";
+/** A chat's emoji and its pane (its session id) from lanes.json: its cursor starts from that pane in the C-Panel. */
+function rowOf(lanesFile: string | null, chat: string): { emoji: string; pane: string } {
+  if (!lanesFile) return { emoji: "", pane: "" };
   try {
-    const l = JSON.parse(readFileSync(lanesFile, "utf8")) as { coordinators?: { chats?: { code?: string; emoji?: string }[] }[] };
-    for (const c of l.coordinators ?? []) for (const r of c.chats ?? []) if (r.code === chat && typeof r.emoji === "string") return r.emoji.slice(0, 8);
-  } catch { /* no emoji */ }
-  return "";
+    const l = JSON.parse(readFileSync(lanesFile, "utf8")) as { coordinators?: { chats?: { code?: string; emoji?: string; id?: string }[] }[] };
+    for (const c of l.coordinators ?? []) for (const r of c.chats ?? []) if (r.code === chat) return { emoji: typeof r.emoji === "string" ? r.emoji.slice(0, 8) : "", pane: typeof r.id === "string" && /^local_[\w-]{4,80}$/.test(r.id) ? r.id : "" };
+  } catch { /* no row */ }
+  return { emoji: "", pane: "" };
 }
 
 /** The problems with a chat's call, before it goes to the Builder (the Builder checks again, against the board). */
@@ -231,6 +231,6 @@ export async function handleDrive(req: IncomingMessage, res: ServerResponse, c: 
   if (p.length) return send(400, { ok: false, says: p.join("; ") });
   const q = b as { chat: string; name?: unknown; actions: unknown[] };
   const grant = grantOf(c.grantsFile, q.chat);
-  const r = await hub.call({ chat: q.chat, emoji: emojiOf(c.lanesFile, q.chat), name: str(q.name, 80) || "drive", grant, actions: q.actions });
+  const r = await hub.call({ chat: q.chat, ...rowOf(c.lanesFile, q.chat), name: str(q.name, 80) || "drive", grant, actions: q.actions });
   return send(r.status, r.body);
 }
