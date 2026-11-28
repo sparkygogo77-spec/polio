@@ -1344,12 +1344,12 @@
       "commit": "lane",
       "at": "2026-11-28T00:59:28Z",
       "added": [
-        { "words": "Questions sit in the conversation where they were asked, and scroll with it", "where": "[data-turn-ask]", "in": "Builder, the coordinator box", "explain": "Each chat’s question card is part of the messages now, after the line written just before it was asked, instead of a block over the bottom of the terminal.", "open": ["terminal"], "demo": "questions" },
-        { "words": "↑ count ↓ at the terminal’s edge: jump up through the open questions, newest first, and back down", "where": "[data-ask-jump]", "in": "Builder, the coordinator box", "open": ["terminal"], "demo": "questions" },
-        { "words": "An answered question folds to one line in its place: Answered: …", "where": "[data-turn-ask-done]", "in": "Builder, the coordinator box", "open": ["terminal"], "demo": "questions" }
+        { "words": "Questions sit in the conversation where they were asked, and scroll with it", "where": "[data-turn-ask]", "in": "Builder, the coordinator box", "explain": "Each chat’s question card is part of the messages now, after the line written just before it was asked, instead of a block over the bottom of the terminal." },
+        { "words": "↑ count ↓ at the terminal’s edge: jump up through the open questions, newest first, and back down", "where": "[data-ask-jump]", "in": "Builder, the coordinator box" },
+        { "words": "An answered question folds to one line in its place: Answered: …", "where": "[data-turn-ask-done]", "in": "Builder, the coordinator box" }
       ],
       "removed": [
-        { "words": "Question cards stacked over the bottom of the terminal", "gone": true }
+        { "words": "Question cards stacked over the bottom of the terminal" }
       ],
       "merge": 210
     },
@@ -1357,12 +1357,12 @@
       "commit": "lane",
       "at": "2026-11-28T01:30:00Z",
       "added": [
-        { "words": "A control console along the bottom of the workspace, in copper: drag its top edge to resize, fold it with its arrow", "where": "[data-control-console]", "in": "Builder, along the bottom", "explain": "Every mark and move tool now sits here in one row. On a board a move is a real move; on the live site it becomes a note of what moved where.", "open": [] },
-        { "words": "One row of tools: Move, Connect, Draw a space, Draw, Box, Words (Aa), Erase, with the tool's own settings beside them", "where": "[data-console-group]", "in": "Builder, the control console", "open": [] },
-        { "words": "Graphs above the console: chats' context over time, the last merges, and checks waiting for you", "where": "[data-console-outputs]", "in": "Builder, just above the control console", "open": [] }
+        { "words": "A control console along the bottom of the workspace, in copper: drag its top edge to resize, fold it with its arrow", "where": "[data-control-console]", "in": "Builder, along the bottom", "explain": "Every mark and move tool now sits here in one row. On a board a move is a real move; on the live site it becomes a note of what moved where." },
+        { "words": "One row of tools: Move, Connect, Draw a space, Draw, Box, Words (Aa), Erase, with the tool's own settings beside them", "where": "[data-console-group]", "in": "Builder, the control console" },
+        { "words": "Graphs above the console: chats' context over time, the last merges, and checks waiting for you", "where": "[data-console-outputs]", "in": "Builder, just above the control console" }
       ],
       "removed": [
-        { "words": "The tool picker and the Draw a space button from the top bar (they are in the console now)", "near": "[data-studio-bar]", "side": "below", "open": [] }
+        { "words": "The tool picker and the Draw a space button from the top bar (they are in the console now)", "near": "[data-studio-bar]", "side": "below" }
       ],
       "merge": 211
     },
@@ -1370,8 +1370,8 @@
       "commit": "lane",
       "at": "2026-11-28T02:10:00Z",
       "added": [
-        { "words": "Open interfaces and models side by side: ⫴ on any row of the Focus dropdown", "where": "[data-cpanel-cycler-name], [data-split-col]", "in": "Builder, the C-Panel, the coloured Focus bar", "explain": "Each one opens in its own column over the board, above the console. Drag the bar between two columns to size them; each column has its own ×.", "open": ["columns"], "demo": "columns" },
-        { "words": "Each column has its name and its own ×; the last × puts the board back", "where": "[data-split-col]", "in": "Builder, the board, with columns open", "open": ["columns"], "demo": "columns" }
+        { "words": "Open interfaces and models side by side: ⫴ on any row of the Focus dropdown", "where": "[data-cpanel-cycler-name]", "in": "Builder, the C-Panel, the coloured Focus bar", "explain": "Each one opens in its own column over the board, above the console. Drag the bar between two columns to size them; each column has its own ×." },
+        { "words": "Each column has its name and its own ×; the last × puts the board back", "where": "[data-split-col]", "in": "Builder, the board, with columns open" }
       ],
       "removed": [],
       "merge": 212
@@ -1380,11 +1380,11 @@
       "commit": "lane",
       "at": "2026-11-28T02:30:00Z",
       "added": [
-        { "words": "New console: an empty box you drag tools, settings and graphs into, then place along the bottom, on the board, or leave floating", "where": "[data-console-new]", "in": "Builder, the control console", "explain": "Press New console, drag any key or graph from the console into the box, then use its keys to place it. Placed along the bottom, it becomes your console.", "open": [] },
-        { "words": "The side panel lives in the C-Panel now: Settings under the coordinator, every group in it, resized by its top edge and folded by its arrow", "where": "[data-cpanel-settings]", "in": "Builder, the C-Panel", "open": ["settings"] }
+        { "words": "New console: an empty box you drag tools, settings and graphs into, then place along the bottom, on the board, or leave floating", "where": "[data-console-new]", "in": "Builder, the control console", "explain": "Press New console, drag any key or graph from the console into the box, then use its keys to place it. Placed along the bottom, it becomes your console." },
+        { "words": "The side panel lives in the C-Panel now: Settings under the coordinator, every group in it, resized by its top edge and folded by its arrow", "where": "[data-cpanel-settings]", "in": "Builder, the C-Panel" }
       ],
       "removed": [
-        { "words": "The side panel column beside the board (the board centres in its room)", "near": "[data-studio-scroll]", "side": "left", "gone": true }
+        { "words": "The side panel column beside the board (the board centres in its room)", "near": "[data-studio-scroll]", "side": "left" }
       ],
       "merge": 213
     },
@@ -1392,15 +1392,15 @@
       "commit": "lane",
       "at": "2026-11-28T02:50:00Z",
       "added": [
-        { "words": "Settings key at the left of the coordinator's bottom line, where +N is", "where": "[data-settings-head-key]", "in": "Builder, the coordinator panel (the key moved to its head in merge 216)", "open": ["agents"] },
-        { "words": "The coordinator's head shows the same name as its C badge", "where": "[data-manager-cnumber]", "in": "Builder, the coordinator panel", "open": ["agents"] },
-        { "words": "Context graph: one line per chat in its own colour, with an emoji key", "where": "[data-console-context-key]", "in": "Builder, the control console", "open": [] },
-        { "words": "One Draw: the console's Draw is Mark up's pen, and strokes show on top of everything", "where": "[data-console-tool='draw']", "in": "Builder, the control console", "open": [] }
+        { "words": "Settings key at the left of the coordinator's bottom line, where +N is", "where": "[data-settings-line-key]", "in": "Builder, the coordinator panel" },
+        { "words": "The coordinator's head shows the same name as its C badge", "where": "[data-manager-cnumber]", "in": "Builder, the coordinator panel" },
+        { "words": "Context graph: one line per chat in its own colour, with an emoji key", "where": "[data-console-context-key]", "in": "Builder, the control console" },
+        { "words": "One Draw: the console's Draw is Mark up's pen, and strokes show on top of everything", "where": "[data-console-tool='draw']", "in": "Builder, the control console" }
       ],
       "removed": [
-        { "words": "Pressing a part no longer opens Settings", "gone": true },
-        { "words": "The Merges and Checks for you graphs above the console", "gone": true },
-        { "words": "The Settings row under the coordinator panel", "gone": true }
+        { "words": "Pressing a part no longer opens Settings" },
+        { "words": "The Merges and Checks for you graphs above the console" },
+        { "words": "The Settings row under the coordinator panel" }
       ],
       "merge": 214
     },
@@ -1409,8 +1409,8 @@
       "commit": "lane",
       "at": "2026-11-28T03:00:00Z",
       "added": [
-        { "words": "Each working chat shows over your workspace as its own cursor, its change typing in where it lands", "where": "[data-livework-cursor]", "in": "Builder, the workspace", "explain": "While a chat edits a file, its cursor sits on the part it is changing (the C-Panel, the board, or a card on the right) and the new lines type in beside it. It needs the updated Polio Helper.", "open": [], "demo": "livework" },
-        { "words": "Press a chat's cursor to talk to it in the C-Panel's line", "where": "[data-livework-cursor] button", "in": "Builder, the workspace", "explain": "Pressing a cursor puts that chat in the C-Panel's typing line, so what you type next goes to it.", "open": [], "demo": "livework" }
+        { "words": "Each working chat shows over your workspace as its own cursor, its change typing in where it lands", "where": "[data-livework-cursor]", "in": "Builder, the workspace", "explain": "While a chat edits a file, its cursor sits on the part it is changing (the C-Panel, the board, or a card on the right) and the new lines type in beside it. It needs the updated Polio Helper." },
+        { "words": "Press a chat's cursor to talk to it in the C-Panel's line", "where": "[data-livework-cursor] button", "in": "Builder, the workspace", "explain": "Pressing a cursor puts that chat in the C-Panel's typing line, so what you type next goes to it." }
       ],
       "removed": []
     },
@@ -1418,12 +1418,12 @@
       "commit": "lane",
       "at": "2026-11-28T02:40:00Z",
       "added": [
-        { "words": "Settings key in the coordinator panel's head, beside the chats slider", "where": "[data-settings-head-key]", "in": "Builder, the coordinator panel", "open": ["agents"] },
-        { "words": "Settings opens inside the coordinator panel, in place of the chats; the key brings them back", "where": "[data-panel-slot='settings']", "in": "Builder, the coordinator panel", "open": ["settings"] }
+        { "words": "Settings key in the coordinator panel's head, beside the chats slider", "where": "[data-settings-head-key]", "in": "Builder, the coordinator panel" },
+        { "words": "Settings opens inside the coordinator panel, in place of the chats; the key brings them back", "where": "[data-panel-slot='settings']", "in": "Builder, the coordinator panel" }
       ],
       "removed": [
-        { "words": "The Settings key on the coordinator's bottom line", "gone": true },
-        { "words": "The second Settings panel below the coordinator panel", "gone": true }
+        { "words": "The Settings key on the coordinator's bottom line" },
+        { "words": "The second Settings panel below the coordinator panel" }
       ],
       "merge": 216
     },
@@ -1432,23 +1432,23 @@
       "commit": "lane",
       "at": "2026-11-28T03:30:00Z",
       "added": [
-        { "words": "A chat shows on a part you marked only while it is changing that part, with the change typing in beside it", "where": "[data-livework-part]", "in": "Builder, the workspace", "explain": "Mark up a part and send it; when the chat working on it changes that part's code, its outline and cursor sit on the part and the new lines type in. Press the cursor to talk to it.", "open": [], "demo": "livework" },
-        { "words": "A key in the coordinator panel's head turns the chat cursors off and on, remembered after a reload", "where": "[data-livework-switch]", "in": "Builder, the C-Panel head", "explain": "The pointer key beside Settings. Off, no chat cursor or card shows anywhere until you press it again.", "open": ["agents"] }
+        { "words": "A chat shows on a part you marked only while it is changing that part, with the change typing in beside it", "where": "[data-livework-part]", "in": "Builder, the workspace", "explain": "Mark up a part and send it; when the chat working on it changes that part's code, its outline and cursor sit on the part and the new lines type in. Press the cursor to talk to it." },
+        { "words": "A key in the coordinator panel's head turns the chat cursors off and on, remembered after a reload", "where": "[data-livework-switch]", "in": "Builder, the C-Panel head", "explain": "The pointer key beside Settings. Off, no chat cursor or card shows anywhere until you press it again." }
       ],
       "removed": [
-        { "words": "Cursors and file cards for work that isn't on your screen (the stack at the right: notes, PR bodies, scripts)", "gone": true }
+        { "words": "Cursors and file cards for work that isn't on your screen (the stack at the right: notes, PR bodies, scripts)" }
       ]
     },
     {
       "commit": "lane",
       "at": "2026-11-28T03:10:00Z",
       "added": [
-        { "words": "Files, Questions and Pictures are coloured icons now, their count beside them; Files tilts open on hover", "where": "[data-head-files]", "in": "Builder, the C-Panel head", "explain": "No folders behind them now: each is its own colour, blue Files, amber Questions, pink Pictures. Hover Files and it opens a little.", "open": ["agents"] },
-        { "words": "A round's picture opens alone on the board, where the wheel zooms it and a drag moves it", "where": "[data-swap-in-stage]", "in": "Builder, a picture round", "explain": "Press any picture in a round: it fills the board on its own, the wheel zooms it and a drag moves it. Escape brings the grid back.", "open": ["round"] }
+        { "words": "Files, Questions and Pictures are coloured icons now, their count beside them; Files tilts open on hover", "where": "[data-head-files]", "in": "Builder, the C-Panel head", "explain": "No folders behind them now: each is its own colour, blue Files, amber Questions, pink Pictures. Hover Files and it opens a little." },
+        { "words": "A round's picture opens alone on the board, where the wheel zooms it and a drag moves it", "where": "[data-swap-in-stage]", "in": "Builder, a picture round", "explain": "Press any picture in a round: it fills the board on its own, the wheel zooms it and a drag moves it. Escape brings the grid back." }
       ],
       "removed": [
-        { "words": "The folders behind Files, Questions and Pictures", "near": "[data-head-buttons]", "side": "left", "open": ["agents"] },
-        { "words": "The black full-screen view a round's picture opened in", "near": "[data-studio-scroll]", "side": "above", "open": [] }
+        { "words": "The folders behind Files, Questions and Pictures", "near": "[data-head-buttons]", "side": "left" },
+        { "words": "The black full-screen view a round's picture opened in", "near": "[data-studio-scroll]", "side": "above" }
       ],
       "merge": 218
     },
@@ -1456,15 +1456,65 @@
       "commit": "lane",
       "at": "2026-11-28T03:30:00Z",
       "added": [
-        { "words": "Side by side opens clean: a section's outline and name show only under the pointer or once pressed", "where": "[data-split-col]", "in": "Builder, the board, with columns open", "explain": "Nothing is picked when interfaces open side by side. Press a section to pick it; Escape or a press on nothing lets go.", "open": ["columns"], "demo": "columns" },
-        { "words": "Escape backs out: it lets go of what you pressed, and a second Escape puts the board back", "where": "[data-split-col]", "in": "Builder, the board, with columns open", "open": ["columns"], "demo": "columns" },
-        { "words": "Up to eight side by side, each zooms with the wheel and pans with a drag (double-click fits it again)", "where": "[data-piece-still]", "in": "Builder, the board, with columns open", "open": ["columns"], "demo": "columns" }
+        { "words": "Side by side opens clean: a section's outline and name show only under the pointer or once pressed", "where": "[data-split-col]", "in": "Builder, the board, with columns open", "explain": "Nothing is picked when interfaces open side by side. Press a section to pick it; Escape or a press on nothing lets go." },
+        { "words": "Escape backs out: it lets go of what you pressed, and a second Escape puts the board back", "where": "[data-split-col]", "in": "Builder, the board, with columns open" },
+        { "words": "Up to eight side by side, each zooms with the wheel and pans with a drag (double-click fits it again)", "where": "[data-piece-still]", "in": "Builder, the board, with columns open" }
       ],
       "removed": [
-        { "words": "Every section outlined and named at once in a side-by-side interface", "gone": true },
-        { "words": "The limit of four side by side", "gone": true }
+        { "words": "Every section outlined and named at once in a side-by-side interface" },
+        { "words": "The limit of four side by side" }
       ],
       "merge": 219
+    },
+    {
+      "commit": "lane",
+      "at": "2026-11-28T02:45:34Z",
+      "added": [
+        { "words": "A part of a picked interface carries its own picture: drag it and the picture goes with it, leaving the panel behind it", "where": "[data-dissect-press]", "in": "Builder, an Interface board", "explain": "Pick a piece of the Builder onto an Interface board, then drag any part of it: its picture moves too, even past the piece's edge, and the spot it left shows the panel behind it." }
+      ],
+      "removed": [
+        { "words": "Empty boxes moving over a still picture of the piece" }
+      ],
+      "merge": 220
+    },
+    {
+      "merge": 221,
+      "commit": "lane",
+      "at": "2026-11-28T05:30:00Z",
+      "added": [
+        { "words": "Chats can work inside your open Builder: move, stretch, restyle, retext and add parts, each call one Undo step", "where": "[data-drive-cursor]", "in": "Builder, the board", "explain": "A chat acts only on the board you gave it (your Mark up press, or the item in its brief) through the Polio Helper, in about a tenth of a second. Its cursor leaves its own pane in the C-Panel, tied to it by a line in its colour, does the work on the part, and goes back. Ctrl+Z takes a chat's whole call back. It needs the updated Polio Helper." },
+        { "words": "Open a chat's pane to watch it work: its actions stream in as numbered terminal lines, each lit while it runs", "where": "[data-drive-watch]", "in": "C-Panel, a chat's pane", "explain": "While its pane is open, the chat's work plays out one action at a time under its cursor, so you can watch it build. Press its cursor to open its pane." },
+        { "words": "Stop key in the C-Panel head halts every chat working in your Builder at once", "where": "[data-drive-stop]", "in": "C-Panel head", "explain": "Pressed, no chat can act in your Builder until you press it again. The chat cursors switch beside it hides the cursors." }
+      ],
+      "removed": []
+    },
+    {
+      "commit": "lane",
+      "at": "2026-11-28T03:30:00Z",
+      "added": [
+        { "words": "Naming cards and messages share one pile at the bottom right, on top of the round, never over its Choose / Tweak / Grid row", "where": "[data-notice-stack]", "explain": "New chats' naming cards sit at the top of the pile and messages under them, at most three at once; the rest fold into \"N more\". The pile stands above any buttons in that corner.", "in": "Builder, bottom right" },
+        { "words": "A naming card's count stops while a full-screen round covers it", "where": "[data-naming-layer]", "in": "Builder, bottom right" }
+      ],
+      "removed": [
+        { "words": "Naming cards hidden behind the open round, and messages lying over them" }
+      ],
+      "merge": 222
+    },
+    {
+      "merge": 223,
+      "commit": "lane",
+      "at": "2026-11-28T04:30:00Z",
+      "added": [
+        { "words": "A model pressed in Files opens in the workspace beside the C-Panel, whole and one size, over the nebula with a faint grid", "where": "[data-model-focus-stage]", "in": "C-Panel → Files → Lanterns → press a model", "explain": "No separate page: the model stands in the open space next to the coordinator. The arrows under it step through the folder; Escape puts the board back." },
+        { "words": "Play and Pause for a model that moves, with a scrubber that holds its frame", "where": "[data-model-play]", "in": "A model open in the workspace, or the Models page", "explain": "It loops on its own; Pause holds the frame; drag the bar to go to any frame." },
+        { "words": "The model in view sits in the C-Panel's list under its project, in Blender orange when it is a .blend", "where": "[data-cpanel-cycler]", "in": "C-Panel head, the coloured card" },
+        { "words": "Lanterns sorted again: Animations first, then Models, each series together, with .blend / .glb chips", "where": "[data-cpanel-files-types]", "in": "C-Panel → Files → Lanterns" },
+        { "words": "Mark up for the modeller beside the model in view, closed with × or Escape (the Models page's panel closes too)", "where": "[data-model-board-markup-open]", "in": "A model open in the workspace" }
+      ],
+      "removed": [
+        { "words": "The separate Models page a press in Files used to open" },
+        { "words": "Super jump and other passes shown as specks on their big ground plane" }
+      ]
     },
     {
       "commit": "lane",
@@ -1475,7 +1525,7 @@
       "removed": [
         { "words": "Lines that did nothing when pressed, or only said “Not on this screen”", "gone": true }
       ],
-      "merge": 220
+      "merge": 224
     }
   ]
 }

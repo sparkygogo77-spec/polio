@@ -40,6 +40,7 @@ import { moltenClass, moltenKeyClass, moltenSeed, type MoltenKind } from "@/core
 import { openMarkup, useMarkup, withIterations } from "@/features/markup/store";
 import { EditsButton, NotePrompt } from "@/features/markup/NotePrompt";
 import { SettingsHeadKey, useSettingsDoor, useSettingsInBody } from "@/features/console/settingsKey";
+import { DriveKeys, DriveWatch } from "./drive/Drive";
 import { clearKept, pressOf, refusedRename, sentWords, useKept, withoutRenames } from "@/features/markup/kept";
 import { keepSent } from "@/features/markup/pending";
 import { toPage } from "@/features/markup/register";
@@ -574,6 +575,8 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
               {termLines.map((h) => <ChatLine key={h.key} who={h.who} prefs={textPrefs} ink={SOFT} log={DIM} text={scrub(priv, h.text)} lead={whenOf(new Date(h.at).toISOString())} dataAttrs={{ "data-card-line": h.kind }} />)}
             </ol>
           ) : null}
+          {/* 🛞 DRIVE (J, 28 Nov: "SHOW ME what theyre doing"): open, its work in your Builder as numbered lines, lit as each runs. */}
+          <DriveWatch pane={chat.id} />
           {/* Mark 27, then 💠 POLISH2 (16:42, marks 9 and 11): the terminal line, slimmer, one black pill with no box inside
               a box; Note, New chat and Answer are one picture button each, named on hover, beside the send mark. */}
           <form data-manager-bar="" className="flex items-center" style={{ height: 20, background: "#000", borderRadius: 10, padding: "0 3px 0 9px", gap: 1, textShadow: "none" }} onClick={(e) => { e.stopPropagation(); setPast(true); }} onSubmit={(e) => { e.preventDefault(); void say(); }}>
@@ -1701,6 +1704,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                               <SettingsHeadKey style={lit(settingsHere)} />
                               {/* 👾 LIVEWORK 2 (J, 28 Nov: "i need to be able to turn them off though"): the chat cursors, on or off. */}
                               <LiveSwitch style={lit} />
+                              {/* 🛞 DRIVE: Stop halts every chat acting in this Builder at once (the cursors obey LIVEWORK's switch beside it). */}
+                              <DriveKeys lit={lit} />
                             </span>
                           );
                         })() : null}

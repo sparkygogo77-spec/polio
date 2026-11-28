@@ -71,6 +71,13 @@ export class ModelStage {
   private mixer: THREE.AnimationMixer | null = null;
   private clips: THREE.AnimationClip[] = [];
   private lastPlay = 0;
+  /**
+   * 🏮 MODELBOARD (J, 28 Nov 2026: "I should be able to press play to play the animation sequences and pause"): held
+   * still on its frame while true; `seek` moves it by hand. Plays on a loop by itself until J pauses it.
+   */
+  paused = false;
+  /** 🏮 MODELBOARD: a faint floor grid under a floating model (the background J picks; `float/store.ts` `bg`). */
+  private floorOn = false;
   /** A baked light timeline in the file (the Dark Lantern's G3 charge), playing on a loop by itself (`float/charge.ts`). */
   charge: ChargePlayer | null = null;
   /** The viewer's suns, kept to describe them to Blender (`rig`). */
@@ -159,8 +166,8 @@ export class ModelStage {
       const clock = performance.now();
       const real = Math.min(1, (clock - (this.lastPlay || clock)) / 1000);
       this.lastPlay = clock;
-      if (this.mixer) { this.mixer.update(real); this.dirty = true; }
-      if (this.charge) { this.charge.tick(real); this.dirty = true; }
+      if (this.mixer && !this.paused) { this.mixer.update(real); this.dirty = true; }
+      if (this.charge && !this.paused) { this.charge.tick(real); this.dirty = true; }
       /* Drawn only when something moved: a pass of two thousand meshes would otherwise hold the page every frame. */
       if (this.controls.update() || this.dirty) {
         this.dirty = false;
@@ -179,6 +186,7 @@ export class ModelStage {
     const divisions = Math.round((half * 2) / step);
     const lines = new THREE.GridHelper(half * 2, divisions, 0x5a5a5a, 0x444444);
     g.add(lines);
+    if (this.floorOn) for (const m of [lines.material].flat()) { m.transparent = true; m.opacity = 0.35; m.depthWrite = false; }
     const axis = (color: number, a: THREE.Vector3, b: THREE.Vector3) => {
       const geo = new THREE.BufferGeometry().setFromPoints([a, b]);
       g.add(new THREE.Line(geo, new THREE.LineBasicMaterial({ color })));
@@ -214,7 +222,8 @@ export class ModelStage {
     try {
       const gltf = await new GLTFLoader(manager).loadAsync(url);
       this.setModel(gltf.scene, name ?? url.split("/").pop() ?? "model");
-      if (this.floating) this.play(gltf);
+      /* 🏮 MODELBOARD: the Models page plays the file's animation too (it has Play / Pause now). */
+      this.play(gltf);
     } finally {
       for (const u of urls) URL.revokeObjectURL(u);
     }
@@ -234,14 +243,14 @@ export class ModelStage {
     this.root = obj;
     this.name = name;
     this.scene.add(obj);
-    const box = new THREE.Box3().setFromObject(obj);
+    const box = fitBox(obj);
     const size = box.getSize(new THREE.Vector3());
     this.radius = Math.max(size.length() / 2, 0.001);
     box.getCenter(this.center);
     this.scene.remove(this.grid);
     this.grid = this.makeGrid(Math.max(size.x, size.z, 0.01));
     this.grid.position.y = box.min.y;
-    if (!this.floating) this.scene.add(this.grid);
+    if (!this.floating || this.floorOn) this.scene.add(this.grid);
     this.camera.near = this.radius / 500;
     this.camera.far = this.radius * 500;
     this.camera.updateProjectionMatrix();
@@ -273,6 +282,41 @@ export class ModelStage {
     }
     const timeline = chargeOf(gltf.parser?.json);
     this.charge = timeline ? new ChargePlayer(timeline, gltf.scene) : null;
+    this.dirty = true;
+  }
+
+  /** 🏮 MODELBOARD: the loop's length and where it is (seconds): the longest clip, else the charge. Null when nothing moves. */
+  timeline(): { time: number; duration: number; paused: boolean } | null {
+    const longest = this.clips.reduce<THREE.AnimationClip | null>((a, c) => (!a || c.duration > a.duration ? c : a), null);
+    if (longest && longest.duration > 0) return { time: this.mixer?.existingAction(longest)?.time ?? 0, duration: longest.duration, paused: this.paused };
+    if (this.charge) return { time: (this.charge.state() as unknown as { time: number }).time, duration: this.charge.duration, paused: this.paused };
+    return null;
+  }
+
+  /** 🏮 MODELBOARD: puts every clip (and the charge) at one time, playing or paused. */
+  seek(seconds: number) {
+    if (this.mixer) {
+      for (const c of this.clips) {
+        const a = this.mixer.existingAction(c);
+        if (a) a.time = c.duration > 0 ? ((seconds % c.duration) + c.duration) % c.duration : 0;
+      }
+      this.mixer.update(0);
+    }
+    this.charge?.seek(seconds);
+    this.dirty = true;
+  }
+
+  /** 🏮 MODELBOARD: a faint floor grid under a floating model, or none. */
+  setFloor(on: boolean) {
+    if (!this.floating || this.floorOn === on) return;
+    this.floorOn = on;
+    if (on) {
+      this.grid.traverse((o) => {
+        const mat = (o as THREE.Line).material as THREE.Material | undefined;
+        if (mat) { mat.transparent = true; mat.opacity = 0.35; mat.depthWrite = false; }
+      });
+      this.scene.add(this.grid);
+    } else this.scene.remove(this.grid);
     this.dirty = true;
   }
 
@@ -568,4 +612,26 @@ export function partName(m: THREE.Object3D): string {
   let o: THREE.Object3D | null = m;
   while (o && (!o.name || /^(Mesh|Object|node)?_?\d*$/.test(o.name))) o = o.parent;
   return o?.name || "unnamed part";
+}
+
+/**
+ * 🏮 MODELBOARD (J's super_jump_r2, 28 Nov 2026: the takes stood as specks on a 669-wide ground): the box the view is
+ * fitted to leaves out flat ground and floor planes (a mesh far thinner than it is wide), so the takes on them fill the
+ * view. A model made only of flat parts keeps its whole box.
+ */
+export function fitBox(obj: THREE.Object3D): THREE.Box3 {
+  obj.updateMatrixWorld(true);
+  const all = new THREE.Box3().setFromObject(obj);
+  const kept = new THREE.Box3();
+  const b = new THREE.Box3(), s = new THREE.Vector3();
+  obj.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || !m.geometry) return;
+    if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+    b.copy(m.geometry.boundingBox!).applyMatrix4(m.matrixWorld);
+    b.getSize(s);
+    const flat = s.y <= 0.02 * Math.max(s.x, s.z) && Math.max(s.x, s.z) > 0;
+    if (!flat) kept.union(b);
+  });
+  return kept.isEmpty() ? all : kept;
 }

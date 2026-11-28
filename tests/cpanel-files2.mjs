@@ -87,11 +87,16 @@ try {
 
   /* 3 */
   await page.locator('[data-cpanel-files-model="lanterns/dark_lantern.glb"]').click();
+  /* 🏮 MODELBOARD (J, 28 Nov): with a board, a press opens it in the workspace; the Models page keeps its own stepping. */
+  await page.waitForSelector("[data-model-focus-stage] [data-float-model]", { timeout: 30_000 }).catch(() => {});
+  const inView = await page.evaluate(() => window.__floatModels?.list().find((m) => m.id === window.__floatModels.focused()) ?? null);
+  check("3. a press opens it in the workspace beside the C-Panel", !!inView?.url && inView.name === "dark_lantern", JSON.stringify(inView));
+  await page.goto(`${BASE}/models?model=${encodeURIComponent(inView?.url ?? "")}&name=dark_lantern`);
   await page.waitForURL(/\/models\?/, { timeout: 30_000 }).catch(() => {});
   await page.waitForSelector("[data-model-cycle]", { timeout: 30_000 }).catch(() => {});
   const name = () => page.evaluate(() => ({ name: document.querySelector("[data-model-cycle-name]")?.textContent ?? null, at: document.querySelector("[data-model-cycle]")?.getAttribute("data-model-cycle"), url: new URL(location.href).searchParams.get("name") }));
   let n = await name();
-  check("3. a press opens it large in Models, 2 of 3 in the folder's list", n.name === "dark_lantern" && n.at === "1" && n.url === "dark_lantern", JSON.stringify(n));
+  check("…on the Models page it is 2 of 3 in the folder's list", n.name === "dark_lantern" && n.at === "1" && n.url === "dark_lantern", JSON.stringify(n));
   await shot("2-model-large");
   await page.keyboard.press("ArrowRight");
   await page.waitForTimeout(300);
