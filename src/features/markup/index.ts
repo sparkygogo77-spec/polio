@@ -3,6 +3,8 @@ import { defineFeature } from "@/core/types";
 import { MarkupButton } from "./MarkupButton";
 import { MarkupLayer } from "./MarkupLayer";
 import { openMarkup } from "./store";
+import { FREEZE_SETTING } from "./freeze";
+import { MARKUP_KEY, PICK_KEY } from "./startKeys";
 
 const onSiteRoutes = ["/builder", "/builder/*", "/studio", "/studio/*"];
 
@@ -13,6 +15,13 @@ export const markup = defineFeature({
   description: "Draw on the Builder to show the coordinator what is wrong; each stroke names the elements it touches.",
   icon: PenLine,
   hidden: true,
+  /* ⌨️ START KEYS and 🧊 FREEZE (J, 27 Nov 2026): reach a popup that only shows on hover, and keep it while drawing on it. */
+  settingGroups: [{ id: "markup", label: "Mark up", icon: PenLine, order: 240, description: "Start Mark up without moving the pointer, and keep what is under it." }],
+  settings: [
+    { id: FREEZE_SETTING, group: "markup", label: "Freeze the page when Mark up starts", description: "Popups, tooltips and menus under the pointer stay while you draw on them, until Mark up closes.", type: "toggle", default: true, order: 1, tags: ["hover", "popup", "tooltip", "freeze"] },
+    { id: MARKUP_KEY, group: "markup", label: "Key that starts Mark up", description: "Press it with the pointer still on a popup. Never fires while typing in a box. Empty turns it off.", type: "text", default: "alt+m", order: 2, tags: ["shortcut", "key", "hover"] },
+    { id: PICK_KEY, group: "markup", label: "Key that starts the crosshair", description: "Picks the part under the pointer onto a board. Empty turns it off.", type: "text", default: "alt+x", order: 3, tags: ["shortcut", "key", "crosshair", "pick"] },
+  ],
   topBarItems: [
     /* Beside Agents (21.5): it is a message to the agents, drawn. */
     { id: "markup.button", order: 21.6, component: MarkupButton, routes: onSiteRoutes },

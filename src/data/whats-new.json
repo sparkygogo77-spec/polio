@@ -1314,6 +1314,19 @@
       "merge": 207
     },
     {
+      "merge": 208,
+      "commit": "lane",
+      "at": "2026-11-27T18:00:00-08:00",
+      "added": [
+        { "words": "⌨️ Alt+M starts Mark up and Alt+X the crosshair, with the pointer still on a popup", "where": "[data-markup-button]", "in": "Settings → Mark up", "explain": "Change either key in Settings → Mark up, or empty it to turn it off. They never fire while you type in a box." },
+        { "words": "🧊 The page freezes while Mark up is on: hover popups, tooltips and menus stay so you can draw on them", "where": "[data-markup-button]", "in": "Settings → Mark up → Freeze the page when Mark up starts", "explain": "Everything moves again when Mark up closes. The switch is on by default." },
+        { "words": "The 'older build, Reload' bar floats over the top with a ×, so your view never shifts or refits", "where": "[data-app-topbar]", "in": "Builder, under the top bar when a newer build is out" }
+      ],
+      "removed": [
+        { "words": "The reload bar's own row that pushed the whole Builder down", "near": "[data-app-topbar]", "side": "top", "w": 1500, "h": 39 }
+      ]
+    },
+    {
       "commit": "lane",
       "at": "2026-11-28T00:59:28Z",
       "added": [
@@ -1323,7 +1336,8 @@
       ],
       "removed": [
         { "words": "Question cards stacked over the bottom of the terminal" }
-      ]
+      ],
+      "merge": 209
     }
   ]
 }
