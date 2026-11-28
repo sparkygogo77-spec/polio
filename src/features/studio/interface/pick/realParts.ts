@@ -21,7 +21,7 @@ import type { Picture } from "@/features/studio/pictures/pictures";
 import { useKept } from "@/features/markup/kept";
 import { flowNow, keepFlow, openFlow, type Dress } from "./reflow";
 
-type Part = StudioNode & { hooks?: Record<string, string> | null; flow?: Picture; picture?: Picture };
+type Part = StudioNode & { hooks?: Record<string, string> | null; flow?: Picture; picture?: Picture; own?: Picture };
 
 /** How far a part may stand from its element before it is taken as moved (the pick's own check allows 2.5). */
 const SLACK = 3;
@@ -61,15 +61,27 @@ async function dressPick(shot: Part, secs: Part[]): Promise<void> {
     if (Math.abs(dx) > SLACK || Math.abs(dy) > SLACK) moved.set(n, { dx, dy });
   }
   const by = new Map<string, Dress>();
+  /*
+   * 🧲 DRAGIMG (J, 28 Nov: "it gives me a new box and everything doesnt move its a still picture"): a part that left
+   * its place and has its own pixels (`ownPictures.ts`) draws them itself, wherever it went (past the piece's edge
+   * too, where the piece's picture cannot reach); the piece leaves its element out and shows its own ground there.
+   * One worded anew or coloured stays drawn by the piece, which shows those.
+   */
+  const carried = new Set<string>();
+  for (const n of moved.keys()) {
+    const s = byN.get(n);
+    if (s?.own && s.hooks?.["data-text"] == null && !Object.keys(colourCss(s.colour as Record<string, string> | null)).length) carried.add(n);
+  }
   const inside = flow.inside();
   for (const n of at.keys()) {
     const s = byN.get(n);
     if (!s) { if (known?.includes(n)) by.set(n, { gone: true }); continue; }
+    if (carried.has(n)) { by.set(n, { gone: true }); continue; }
     const d: Dress = {};
     /* What holds it moved it already: only the rest is its own. */
     const own = moved.get(n);
     let px = 0, py = 0;
-    for (const up of inside.get(n) ?? []) { const m = moved.get(up); if (m) { px += m.dx; py += m.dy; } }
+    for (const up of inside.get(n) ?? []) { const m = moved.get(up); if (m && !carried.has(up)) { px += m.dx; py += m.dy; } }
     const dx = (own?.dx ?? 0) - px, dy = (own?.dy ?? 0) - py;
     if (own || px || py) { if (dx || dy) { d.dx = dx; d.dy = dy; } }
     const text = s.hooks?.["data-text"];
@@ -78,21 +90,34 @@ async function dressPick(shot: Part, secs: Part[]): Promise<void> {
     if (Object.keys(css).length) d.css = css;
     if (Object.keys(d).length) by.set(n, d);
   }
+  /* Which parts draw their own picture now, and which go back to the piece drawing them. */
+  const wear = new Map<string, Picture | undefined>();
+  for (const [n, s] of byN) {
+    if (!s.own) continue;
+    const want = carried.has(n) ? s.own : undefined;
+    if ((s.picture?.id ?? null) !== (want?.id ?? null)) wear.set(s.id, want);
+  }
+  /* A part draws a picture as a picture part; back in its place it is the piece's named box again. */
+  const worn2 = (m: StudioNode): StudioNode => (wear.has(m.id) ? ({ ...m, picture: wear.get(m.id), featureId: wear.get(m.id) ? "picture" : "box" } as StudioNode) : m);
   const sig = JSON.stringify([...by].sort(([a], [b]) => (a < b ? -1 : 1)));
   const worn = shot.hooks?.["data-dress"] ?? "[]";
-  if (sig === worn && known) { flow.dress(by); return; }
+  if (sig === worn && known) {
+    flow.dress(by);
+    if (wear.size) useStudio.setState({ nodes: useStudio.getState().nodes.map(worn2) });
+    return;
+  }
   busy.add(shot.id);
   try {
     flow.dress(by);
     const hooks = { ...(shot.hooks ?? {}), "data-dress": sig, ...(known ? {} : { "data-real": [...byN.keys()].join(" ") }) };
     if (sig === worn) {
-      useStudio.setState({ nodes: useStudio.getState().nodes.map((m) => (m.id === shot.id ? ({ ...m, hooks } as StudioNode) : m)) });
+      useStudio.setState({ nodes: useStudio.getState().nodes.map((m) => (m.id === shot.id ? ({ ...m, hooks } as StudioNode) : worn2(m))) });
       return;
     }
     const kept = await keepFlow(pic, flow, shot.w, shot.h, shot.label);
     const next = { ...kept, seeThrough: true } as Picture;
     /* Part of the change J made: no step of its own in the history. */
-    useStudio.setState({ nodes: useStudio.getState().nodes.map((m) => (m.id === shot.id ? ({ ...m, picture: next, flow: next, hooks } as StudioNode) : m)) });
+    useStudio.setState({ nodes: useStudio.getState().nodes.map((m) => (m.id === shot.id ? ({ ...m, picture: next, flow: next, hooks } as StudioNode) : worn2(m))) });
   } catch { /* storage refused: the board keeps the picture it had */ }
   finally { busy.delete(shot.id); }
 }
