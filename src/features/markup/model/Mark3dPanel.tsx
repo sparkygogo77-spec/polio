@@ -45,6 +45,8 @@ export function Mark3dPanel({ session, note, onSent }: { session: Mark3d; note: 
       (window as unknown as { __mark3dLastPress?: unknown }).__mark3dLastPress = body;
       const r = await post(body);
       if (r) { setSaid(r); return; }
+      /* 🗂 QCARDS: the small Mark up number on this model's answer in the Lanterns boxes. */
+      window.dispatchEvent(new CustomEvent("polio:markup-model", { detail: { name: (body as { model?: { name?: string } }).model?.name ?? "" } }));
       setSaid(`Sent ${cs.length} ${cs.length === 1 ? "correction" : "corrections"}: the coordinator passes them to the Blender chat.`);
       session.clear();
       onSent();
