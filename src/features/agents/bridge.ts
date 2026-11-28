@@ -435,7 +435,7 @@ export async function apply(r: Extract<SiteRequest, { op: "apply" }>): Promise<S
   return reply({ ok: true, result: { name, touched, steps: did, undo: "one step", duplicate, compare, version: boardVersion(), ...(added.length ? { added } : {}), ...(grouped.length ? { grouped } : {}) } });
 }
 
-async function answer(r: SiteRequest): Promise<SiteReply> {
+export async function answer(r: SiteRequest): Promise<SiteReply> {
   const base = { source: "polio-builder" as const, kind: "site" as const, v: 1 as const, id: r.id };
   const site = useBuilds.getState().activeId;
   if (r.op !== "apply" && r.site !== undefined && r.site !== site) return { ...base, ok: false, says: `the request is for site ${JSON.stringify(r.site)}, but the open site is ${JSON.stringify(site)}` };

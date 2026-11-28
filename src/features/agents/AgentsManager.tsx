@@ -39,6 +39,7 @@ import { moltenClass, moltenKeyClass, moltenSeed, type MoltenKind } from "@/core
 import { openMarkup, useMarkup, withIterations } from "@/features/markup/store";
 import { EditsButton, NotePrompt } from "@/features/markup/NotePrompt";
 import { SettingsHeadKey, useSettingsDoor, useSettingsInBody } from "@/features/console/settingsKey";
+import { DriveKeys } from "./drive/Drive";
 import { clearKept, pressOf, refusedRename, sentWords, useKept, withoutRenames } from "@/features/markup/kept";
 import { keepSent } from "@/features/markup/pending";
 import { toPage } from "@/features/markup/register";
@@ -1697,6 +1698,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                               </span>
                               {/* 🕹 CONSOLE3 Part 5 (J, 28 Nov: "put it at the top near the chat slider"): Settings, beside the slider. */}
                               <SettingsHeadKey style={lit(settingsHere)} />
+                              {/* 🛞 DRIVE (J, 28 Nov: "i need to be able to turn them off though"): Stop and the cursors switch. */}
+                              <DriveKeys lit={lit} />
                             </span>
                           );
                         })() : null}

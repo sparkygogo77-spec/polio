@@ -1426,6 +1426,17 @@
         { "words": "The second Settings panel below the coordinator panel" }
       ],
       "merge": 216
+    },
+    {
+      "merge": "lane",
+      "commit": "lane",
+      "at": "2026-11-28T04:30:00Z",
+      "added": [
+        { "words": "Chats can work inside your open Builder: move, stretch, restyle, retext and add parts, each call one Undo step", "where": "[data-drive-cursor]", "in": "Builder, the board", "explain": "A chat acts only on the board you gave it (your Mark up press, or the item in its brief) through the Polio Helper, in about a tenth of a second, and its cursor shows on the part while it works. Ctrl+Z takes a chat's whole call back. It needs the updated Polio Helper." },
+        { "words": "Stop key in the C-Panel head halts every chat working in your Builder at once", "where": "[data-drive-stop]", "in": "C-Panel head", "explain": "Pressed, no chat can act in your Builder until you press it again." },
+        { "words": "Cursors switch in the C-Panel head turns every chat cursor off, and it stays off after a reload", "where": "[data-drive-cursors]", "in": "C-Panel head", "explain": "Off means no chat cursor or card at all (the live-work cursors too); chats may still work." }
+      ],
+      "removed": []
     }
   ]
 }
