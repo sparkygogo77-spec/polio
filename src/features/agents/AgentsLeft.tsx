@@ -17,6 +17,7 @@
  * own page (the site bridge, `bridge.ts`, and Ask agents' Plan it / Start) still loads while the panel shows: out
  * of sight, and shown at the top of the panel only while a part's Ask agents is open.
  */
+import { useOfferSettings, useSettingsDoor } from "@/features/console/settingsKey";
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { Bot, ChevronDown, Code2, Download, ExternalLink, Lightbulb, Pencil, Play, RefreshCw, Server, ShieldCheck, SlidersHorizontal, X } from "lucide-react";
@@ -388,6 +389,10 @@ export function AgentsLeftPanel({ settings, settingsOpen = false, onSettings }: 
   const panel = React.useRef<HTMLElement>(null);
   const orbit = useOrbitState((s) => s.open);
   React.useEffect(() => { readOrbit(panel.current?.clientHeight ?? 0); }, []);
+  /* 🕹 CONSOLE3: the Settings key lives at the left of the terminal line (`console/settingsKey.tsx`); this panel keeps
+     its own Settings row only while no line draws the key. */
+  useOfferSettings(!!settings, settingsOpen, onSettings);
+  const lineKey = useSettingsDoor((s) => s.keys > 0);
   return (
     <aside ref={panel} data-agents-left="" data-agents-orbit={orbit ? "open" : "shut"} data-agents-stale={stale ? "1" : "0"} data-coord={col?.id ?? ""} data-colour={col?.colours.outer ?? ""} aria-label={`Agents · ${col ? coordLabel(col) : "coordinator"}`}
       className="relative flex min-h-0 shrink-0 flex-col" style={{ width, background: "transparent" }}>
@@ -421,7 +426,7 @@ export function AgentsLeftPanel({ settings, settingsOpen = false, onSettings }: 
             }} />
           {settings}
         </div>
-      ) : settings ? (
+      ) : settings && !lineKey ? (
         <button type="button" data-cpanel-settings-open="" onClick={() => onSettings?.(true)} title="Open the settings: parts, look, motion, pages, site, draw"
           className="tactile mx-1 mb-1 flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-white/15 bg-black/45 px-2 text-[12px] font-semibold text-[#e9e2ff] hover:border-white/40">
           <SlidersHorizontal aria-hidden style={{ width: 14, height: 14 }} /> Settings

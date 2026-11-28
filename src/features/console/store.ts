@@ -23,7 +23,9 @@ const read = (): Kept => {
   if (typeof window === "undefined") return base;
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? "null") as Partial<Kept> | null;
-    return v ? { ...base, ...v, boxes: Array.isArray(v.boxes) ? v.boxes : [], look: LOOKS.includes(v.look as ConsoleLook) ? (v.look as ConsoleLook) : "copper" } : base;
+    /* 🕹 CONSOLE3 P3.1: the Merges and Checks graphs are gone; a box saved with them keeps its other pieces. */
+    const boxes = Array.isArray(v?.boxes) ? v.boxes.map((b) => ({ ...b, pieces: (b.pieces ?? []).filter((p) => p !== "out:merges" && p !== "out:checks") })) : [];
+    return v ? { ...base, ...v, boxes, look: LOOKS.includes(v.look as ConsoleLook) ? (v.look as ConsoleLook) : "copper" } : base;
   } catch { return base; }
 };
 
