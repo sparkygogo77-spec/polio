@@ -1,15 +1,24 @@
 "use client";
 /**
  * 🎯 MARK3D: the side of the Models view. The meter (which angles were looked at and marked from, how deep the
- * mark-up is, and at most three nudges), every correction as its one sentence J can rewrite, and Send: one press
+ * mark-up is, and at most three nudges), every correction as its line J types in, and Send: one press
  * `markup-model` through the Helper, like Mark up's. Nothing blocks a send; the nudges only ask.
+ *
+ * ✏️ MARKBOX (J, 28 Nov 2026: "I also need this markup box im using to be formatted in the box along the bottom try to
+ * remain as slim as possible, put the console on the area under the model box"): on a model in view on the board the
+ * panel is one slim bar along the bottom of the model box, just over its play bar: undo, the mark's own words, stretch
+ * along x / y / z, a colour, Send. The marks' lines sit in the coordinator's terminal, or under the model box when no
+ * coordinator box is on screen; never over the model.
  */
 import * as React from "react";
-import { Send, X } from "lucide-react";
+import { createPortal } from "react-dom";
+import { Send, Undo2, X } from "lucide-react";
 import { Button } from "@/core/ui/button";
 import { HELPER_ORIGIN } from "@/features/agents/context";
-import { autoSentence, sentence, STOPS } from "./correction";
+import { ownWords, STOPS } from "./correction";
 import { INKS, type Mark3d } from "./session";
+import { keepKeys, ModelLines } from "./ModelLines";
+import { ModelCube } from "./ModelCube";
 
 const LIVE_BUILDER = "https://polio-two.vercel.app";
 
@@ -29,12 +38,134 @@ async function post(body: unknown): Promise<string> {
 
 const ANGLE_WORD: Record<(typeof STOPS)[number], string> = { front: "Front", back: "Back", left: "Left", right: "Right", top: "Top", "three-quarter": "¾" };
 
+/**
+ * The model board's own panel (`[data-model-board-markup]`, FloatModels) laid as one slim bar along the bottom of the
+ * model box, over its play bar (same width), its title and help line folded away, the play bar no longer cut short.
+ */
+const SLIM_CSS = `
+[data-model-board-markup]{top:auto!important;bottom:46px!important;left:12px!important;right:12px!important;width:auto!important;max-width:900px;margin-inline:auto;flex-direction:row!important;align-items:center!important;gap:6px!important;padding:3px 6px!important;overflow:visible!important;height:auto!important;max-height:40px}
+[data-model-board-markup]>header,[data-model-board-markup]>p{display:none!important}
+[data-model-board-markup]>textarea{min-height:0!important;height:26px!important;flex:0 1 140px;min-width:70px;resize:none;padding:4px 6px!important;font-size:11.5px!important;line-height:16px;overflow:hidden;white-space:nowrap}
+[data-model-board-foot]{right:12px!important}
+`;
+
+const fix = (n: number) => Number(n.toFixed(2));
+
+/** One axis's stretch: drag sideways (or ← →), double-click puts it back to ×1. */
+function StretchHandle({ axis, value, set }: { axis: "x" | "y" | "z"; value: number; set: (v: number | undefined) => void }) {
+  const drag = React.useRef<{ x: number; v: number } | null>(null);
+  const word = { x: "left–right", y: "front–back", z: "up–down" }[axis];
+  const on = value !== 1;
+  return (
+    <button type="button" data-mark3d-stretch={axis} data-value={value} aria-label={`Stretch ${word}: ×${value}. Drag sideways; double-click resets`} title={`Stretch ${word} (Blender ${axis.toUpperCase()}): drag sideways, double-click for ×1`}
+      onPointerDown={(e) => { e.stopPropagation(); e.currentTarget.setPointerCapture(e.pointerId); drag.current = { x: e.clientX, v: value }; }}
+      onPointerMove={(e) => { const d = drag.current; if (d) set(fix(d.v * Math.exp((e.clientX - d.x) / 150))); }}
+      onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}
+      onDoubleClick={() => set(undefined)}
+      onKeyDown={(e) => { e.stopPropagation(); if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return; e.preventDefault(); set(fix(value * Math.exp(e.key === "ArrowRight" ? 0.05 : -0.05))); }}
+      className="tactile inline-flex shrink-0 items-center gap-0.5 rounded-md px-1 tabular-nums"
+      style={{ height: 24, cursor: "ew-resize", touchAction: "none", fontSize: 11, fontWeight: 700, color: on ? "#120814" : "#f4eef8", background: on ? "#ffd23f" : "rgba(255,255,255,.08)", border: `1px solid ${on ? "#ffd23f" : "rgba(255,255,255,.2)"}` }}>
+      <span style={{ color: on ? "#120814" : axis === "x" ? "#ff6b6b" : axis === "y" ? "#7dff9a" : "#7fb6ff" }}>{axis.toUpperCase()}</span>
+      {on ? `×${value}` : "⟷"}
+    </button>
+  );
+}
+
+/** Undo, the mark's words, stretch, colour: the slim bar's tools for the mark that is on. */
+function Tools({ session }: { session: Mark3d }) {
+  const n = session.current;
+  const c = n !== null ? session.get(n) : undefined;
+  const ink = c ? INKS[(c.n - 1) % INKS.length]! : "#9aa6b8";
+  const s = c?.stretch ?? { x: 1, y: 1, z: 1 };
+  return (
+    <>
+      <button type="button" data-mark3d-undo="" aria-label="Undo the last stroke (a joined line comes apart first)" title="Undo the last stroke: a joined line comes apart first"
+        disabled={!session.corrections.length} onClick={() => session.undo()}
+        className="tactile inline-flex size-6 shrink-0 items-center justify-center rounded-md text-white disabled:opacity-40" style={{ background: "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.2)" }}><Undo2 className="size-3.5" /></button>
+      <span className="inline-flex shrink-0" title={c ? `Mark ${c.n}` : "No mark yet"} style={{ borderRadius: 4, boxShadow: c ? `0 0 0 1.5px ${ink}` : undefined, padding: 1 }}><ModelCube size={16} /></span>
+      <input data-mark3d-box={c?.n ?? ""} disabled={!c} value={c ? ownWords(c) : ""} maxLength={500}
+        placeholder={c ? "what to change here" : "draw on the model first"} aria-label={c ? `What to change at mark ${c.n}` : "Draw on the model first"}
+        onChange={(e) => c && session.setWords(c.n, e.target.value)} {...keepKeys}
+        className="min-w-0 flex-1 rounded-md bg-transparent px-1.5 text-[12px] outline-none disabled:opacity-60"
+        style={{ height: 26, color: c ? ink : "#fff", caretColor: ink, border: `1px solid ${c ? `${ink}88` : "rgba(255,255,255,.2)"}` }} />
+      {c ? (
+        <span role="group" aria-label="Stretch the marked part" className="inline-flex shrink-0 items-center gap-0.5" data-mark3d-stretches="">
+          {(["x", "y", "z"] as const).map((a) => <StretchHandle key={a} axis={a} value={s[a]} set={(v) => session.setStretch(c.n, a, v)} />)}
+        </span>
+      ) : null}
+      {c ? (
+        <label data-mark3d-colour={c.colour ?? ""} title={c.colour ? `Colour ${c.colour} (double-click to clear)` : "Pick a colour for the marked part"} onDoubleClick={() => session.setColour(c.n, undefined)}
+          className="tactile relative inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md"
+          style={{ background: c.colour ?? "conic-gradient(#ff4d4d, #ffd23f, #3ddc6a, #3fb6ff, #c38bff, #ff4d4d)", border: "1px solid rgba(255,255,255,.35)" }}>
+          <input type="color" data-mark3d-colour-input="" aria-label="Colour for the marked part" value={c.colour ?? "#ff3b3b"} onChange={(e) => session.setColour(c.n, e.target.value)} {...keepKeys}
+            className="absolute inset-0 size-full cursor-pointer opacity-0" />
+        </label>
+      ) : null}
+    </>
+  );
+}
+
+/** Whether a coordinator's message box is on screen (then the marks' lines are in its terminal). */
+function useCoordOnScreen(): boolean {
+  const [on, setOn] = React.useState(false);
+  React.useEffect(() => {
+    const look = () => setOn([...document.querySelectorAll("[data-void-input]")].some((f) => { const r = f.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < window.innerHeight; }));
+    look();
+    const t = setInterval(look, 500);
+    return () => clearInterval(t);
+  }, []);
+  return on;
+}
+
+/** The marks' lines under the model box (no coordinator box on screen): below it if there is room, else on its floor beside nothing it covers. */
+function UnderBox({ session, from }: { session: Mark3d; from: HTMLElement | null }) {
+  const [at, setAt] = React.useState<{ left: number; top: number; width: number; under: boolean } | null>(null);
+  React.useEffect(() => {
+    if (!from) return;
+    const look = () => {
+      const box = from.closest("[data-float-model]")?.getBoundingClientRect();
+      const bar = from.getBoundingClientRect();
+      if (!box) return;
+      const room = window.innerHeight - box.bottom;
+      const next = room >= 60 ? { left: box.left, top: box.bottom + 4, width: box.width, under: true } : { left: bar.left, top: bar.top, width: bar.width, under: false };
+      setAt((was) => (was && was.left === next.left && was.top === next.top && was.width === next.width && was.under === next.under ? was : next));
+    };
+    look();
+    const t = setInterval(look, 300);
+    return () => clearInterval(t);
+  }, [from]);
+  if (!at || !session.corrections.length) return null;
+  return createPortal(
+    <div data-mark3d-under={at.under ? "below" : "floor"} onPointerDown={(e) => e.stopPropagation()} data-markup-pass=""
+      style={{ position: "fixed", left: at.left, width: at.width, ...(at.under ? { top: at.top } : { top: at.top - 6, transform: "translateY(-100%)" }), maxHeight: at.under ? Math.max(60, window.innerHeight - at.top - 8) : 120, overflowY: "auto", zIndex: 95, padding: "4px 8px", borderRadius: 8, background: "rgba(8,6,14,.92)", border: "1px solid rgba(255,255,255,.16)" }}>
+      <ModelLines sessions={[session]} />
+    </div>,
+    document.body,
+  );
+}
+
 export function Mark3dPanel({ session, note, onSent }: { session: Mark3d; note: string; onSent: () => void }) {
   React.useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
   const [said, setSaid] = React.useState("");
   const [busy, setBusy] = React.useState(false);
+  const [host, setHost] = React.useState<HTMLDivElement | null>(null);
+  const slim = !!host?.closest("[data-model-board-markup]");
+  const coordOn = useCoordOnScreen();
   const m = session.meter();
   const cs = session.corrections;
+
+  React.useEffect(() => { if (said && cs.length) setSaid(""); }, [cs.length]);
+  /* The play bar may wrap to two rows: the bar sits just over it, whatever its height. */
+  React.useEffect(() => {
+    const aside = slim ? host?.closest<HTMLElement>("[data-model-board-markup]") : null;
+    const foot = aside?.parentElement?.querySelector<HTMLElement>("[data-model-board-foot]");
+    if (!aside || !foot) return;
+    const fit = () => aside.style.setProperty("bottom", `${8 + foot.offsetHeight + 4}px`, "important");
+    fit();
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fit);
+    ro?.observe(foot);
+    return () => ro?.disconnect();
+  }, [slim, host]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const send = async () => {
     if (!cs.length || busy) return;
@@ -45,14 +176,31 @@ export function Mark3dPanel({ session, note, onSent }: { session: Mark3d; note: 
       (window as unknown as { __mark3dLastPress?: unknown }).__mark3dLastPress = body;
       const r = await post(body);
       if (r) { setSaid(r); return; }
-      setSaid(`Sent ${cs.length} ${cs.length === 1 ? "correction" : "corrections"}: the coordinator passes them to the Blender chat.`);
+      setSaid(`Sent ${cs.length}: the coordinator passes ${cs.length === 1 ? "it" : "them"} to the Blender chat.`);
       session.clear();
       onSent();
     } finally { setBusy(false); }
   };
 
+  if (slim || !host) {
+    return (
+      <div ref={setHost} data-mark3d-panel="" data-mark3d-slim="" data-mark3d-list={cs.length} className="flex min-w-0 flex-1 items-center gap-1" style={{ height: 30 }}>
+        <style>{SLIM_CSS}</style>
+        <Tools session={session} />
+        <button type="button" data-mark3d-send={cs.length} disabled={!cs.length || busy} onClick={() => void send()} title={said || "Send the marks, their pictures and cameras to the coordinator"}
+          className="tactile inline-flex shrink-0 items-center gap-1 rounded-md px-2 text-[11.5px] font-bold disabled:opacity-50" style={{ height: 26, color: "#120814", background: "#ffd23f" }}>
+          <Send className="size-3.5" />{cs.length ? `Send ${cs.length}` : "Send"}
+        </button>
+        <button type="button" data-mark3d-close="" aria-label="Close Mark up (Esc)" title="Close (Esc)" className="inline-flex size-5 shrink-0 items-center justify-center rounded text-white/70 hover:bg-white/10"
+          onClick={() => host?.closest("[data-model-board-markup]")?.querySelector<HTMLButtonElement>("[data-model-board-markup-close]")?.click()}><X className="size-3.5" /></button>
+        {said ? <span data-mark3d-said="" role="status" className="absolute left-2 text-[11px] text-white/80" style={{ bottom: "calc(100% + 4px)" }}>{said}</span> : null}
+        {coordOn ? null : <UnderBox session={session} from={host} />}
+      </div>
+    );
+  }
+
   return (
-    <div className="flex flex-col gap-2" data-mark3d-panel="">
+    <div ref={setHost} className="flex flex-col gap-2" data-mark3d-panel="">
       {/* The meter: angles, depth, nudges. */}
       <div className="flex flex-col gap-1 rounded-md border border-border p-2" data-mark3d-meter={m.score}>
         <div className="flex items-center gap-2">
@@ -76,36 +224,9 @@ export function Mark3dPanel({ session, note, onSent }: { session: Mark3d; note: 
             {m.nudges.map((t) => <li key={t} className="text-[11.5px] text-[#d9a400] dark:text-[#ffd23f]">{t}</li>)}
           </ul>
         )}
-        {cs.length > 0 && m.zones.unmarked.length > 0 && (
-          <span className="text-[11px] text-fg-muted" data-mark3d-unmarked="">Not marked yet: {m.zones.unmarked.length} of {m.zones.marked.length + m.zones.unmarked.length} areas{m.parts.unmarked.length ? `, ${m.parts.unmarked.length} named parts` : ""}</span>
-        )}
       </div>
-
-      {/* Every correction as its sentence: click to fill its chips, rewrite to fix it. */}
-      <ol className="flex flex-col gap-1.5" data-mark3d-list={cs.length}>
-        {cs.map((c) => {
-          const gaps = m.corrections.find((x) => x.n === c.n)?.gaps ?? [];
-          const ink = INKS[(c.n - 1) % INKS.length];
-          return (
-            <li key={c.n} data-mark3d-correction={c.n} className="flex items-start gap-1.5 rounded-md p-1" style={{ outline: session.current === c.n ? `1px solid ${ink}` : undefined }}>
-              <button type="button" className="mt-1 size-4 shrink-0 rounded-full text-[10px] font-bold text-black" style={{ background: ink }} aria-label={`Open correction ${c.n}'s chips`} onClick={() => session.select(c.n)}>{c.n}</button>
-              <textarea
-                data-mark3d-sentence={c.n}
-                className="min-h-10 flex-1 resize-y rounded border border-transparent bg-transparent p-0.5 text-xs leading-snug text-fg hover:border-border focus:border-border"
-                value={sentence(c)}
-                title={c.sentence ? `Your wording. Made from the chips: ${autoSentence(c)}` : "Rewrite it if it is not what you mean"}
-                onFocus={() => session.current !== c.n && session.select(c.n)}
-                onChange={(e) => session.setSentence(c.n, e.target.value)}
-                onKeyDown={(e) => e.stopPropagation()}
-              />
-              <span className="flex flex-col items-center gap-1">
-                <button type="button" aria-label={`Remove correction ${c.n}`} data-mark3d-remove={c.n} className="text-fg-muted hover:text-fg" onClick={() => session.remove(c.n)}><X className="size-3.5" /></button>
-                {gaps.length > 0 && <span className="size-2 rounded-full bg-[#ffb000]" title={`Lacks: ${gaps.join(", ")}`} data-mark3d-gap={gaps.join(",")} />}
-              </span>
-            </li>
-          );
-        })}
-      </ol>
+      <div className="flex items-center gap-1 rounded-md p-1" style={{ background: "rgba(10,6,20,.85)" }}><Tools session={session} /></div>
+      <div data-mark3d-list={cs.length}><ModelLines sessions={[session]} /></div>
       <Button size="sm" variant="primary" disabled={!cs.length || busy} onClick={() => void send()} data-mark3d-send={cs.length} title="Save the corrections, their pictures and cameras for the coordinator">
         <Send />
         {cs.length ? `Send ${cs.length} to the coordinator` : "Send to the coordinator"}

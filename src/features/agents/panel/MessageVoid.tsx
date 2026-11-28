@@ -28,12 +28,13 @@ import { toPage } from "@/features/markup/register";
 import { clearKept, loadKept, pressOf, refusedRename, removeKept, sentWords, useKept, withoutRenames } from "@/features/markup/kept";
 import { ITERATIONS, iterLine, openMarkup, setMarkupWords, useIterations, useMarkup, withIterations } from "@/features/markup/store";
 import { NotePrompt } from "@/features/markup/NotePrompt";
+import { ModelLines } from "@/features/markup/model/ModelLines";
 import { OrbColumn, SizeReadLine } from "./orb/Orb";
 import { sizeRead, ventures } from "./orb/size";
 import { ParkTray } from "../park/ParkTray";
 import { loadPark, park, picSrc, pressFor, readPicture, unpark, usePark, type Parked } from "../park/park";
 import type { Pic } from "@/features/markup/kept";
-import { clearClip, keepOnlyClip, tickedOf, useClip } from "../clip/clip";
+import { clearClip, tickedOf, useClip } from "../clip/clip";
 import { ChatLine, ChatTextKey, chatTextStyle, useChatTextPrefs } from "./ChatText";
 import { asNote } from "./notePress";
 import { AskCard, AskDone, AskJump, askingChats, useTurnAsks, type AskItem, type DoneItem } from "./TurnAsk";
@@ -270,7 +271,8 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   const addPictures = async (files: Iterable<File>) => {
     const got: Pic[] = [];
     for (const f of files) if (f.type.startsWith("image/")) { const p = await readPicture(f); if (p) got.push(p); }
-    if (got.length) { foldLine(tickedOf(useClip.getState().picks), []); setDrop((d) => [...d, ...got]); }
+    /* ✏️ MARKBOX Part 2 B (J, 28 Nov: "I should be able to stack imported ctrl v photos into one prompt without it autosaving for me"): pictures stack in the one prompt; nothing folds or saves until he sends. */
+    if (got.length) setDrop((d) => [...d, ...got]);
     return got.length;
   };
   /* 📎 CLIP: the picks J ticked in the strip above the box ride with the message as pasted pictures do. */
@@ -279,31 +281,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   const pictureCount = drop.length + clipped.length;
   /* 🖍️ PICKMARK 2: a pick is in the message from its click, so once sent or parked it has gone with it. */
   const clearPictures = () => { setDrop([]); clearClip(); };
-  /**
-   * 🖍️ PICKMARK 2 (J, 26 Nov: "for every image i add to the prompts it should create a new line and send the previous
-   * typed one as another folded line … I should be able to add two images to one line though"): a picture added
-   * while words are typed folds those words, with the pictures they already had, into a line of their own (a parked
-   * prompt marked `line`, shown folded above the box; its key opens it again to change which pictures it has). The
-   * new picture starts the next line. With nothing typed yet the picture joins the line being made, so one line
-   * can hold two. Send takes the folded lines and the box as one message, in order.
-   */
-  const textRef = React.useRef(text); textRef.current = text;
-  const dropRef = React.useRef(drop); dropRef.current = drop;
-  const foldLine = (had: Pic[], keepIds: readonly string[]): boolean => {
-    const words = textRef.current.trim();
-    if (!coord || !words) return false;
-    if (!park({ text: words, target: coord.id, targetName: name || coord.code || coord.name || "", edits: [], pics: {}, pictures: [...dropRef.current, ...had], line: true })) return false;
-    setText(""); setDrop([]); keepOnlyClip(keepIds);
-    setSays("Saved: that line is folded above with its pictures. This picture starts the next line.");
-    return true;
-  };
-  const pickIds = React.useRef<string[]>([]);
-  React.useEffect(() => {
-    const ids = clipPicks.filter((p) => p.ticked).map((p) => p.id);
-    const fresh = ids.filter((id) => !pickIds.current.includes(id));
-    if (fresh.length && textRef.current.trim()) foldLine(tickedOf(clipPicks.filter((p) => !fresh.includes(p.id))), fresh);
-    pickIds.current = ids;
-  }, [clipPicks]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* 🖍️ PICKMARK 2 folded the typed words into a line of their own whenever a picture came in; ✏️ MARKBOX Part 2 B (J, 28 Nov) took that out: pictures stack in the one prompt until Send. Lines folded before still show and send. */
   const foldedLines = usePark((s) => s.items).filter((p) => p.line && p.target === coord?.id);
   const chatOf = React.useCallback((id: string) => (coord && id === coord.id ? coord : feed?.coordinators.flatMap((c) => c.chats).find((x) => x.id === id) ?? null), [coord, feed]);
   const draftOf = (): Omit<Parked, "id" | "at"> | null => (coord && (text.trim() || kept.length || pictureCount) ? { text: text.trim(), target: coord.id, targetName: name || coord.code || coord.name || "", edits: kept, pics: keptPics, pictures: [...drop, ...clipped] } : null);
@@ -448,6 +426,19 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
           {/* 🔤 CHATTEXT Part 2, P2.4 (J, 27 Nov: "change the font color for each line prompt and cycle some good colors"):
               each line in its own colour, the same colour its note keeps once sent; the words show from a coloured copy
               under the box, whose own letters are see-through (the caret stays). */}
+          {/* ✏️ MARKBOX Part 2 B: pasted pictures sit in the prompt's own row, small, like picked items, each with its ×. */}
+          {drop.length ? (
+            <span data-void-pictures={drop.length} style={{ flex: "none", display: "flex", alignItems: "center", gap: 4, alignSelf: "center", maxWidth: "45%", overflowX: "auto" }}>
+              {drop.map((p, i) => (
+                <span key={i} data-void-picture="" style={{ position: "relative", display: "inline-flex", flex: "none" }}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={picSrc(p)} alt={`Picture ${i + 1} of your message`} title={`Picture ${i + 1}: goes when you send`} draggable={false} style={{ width: 30, height: 22, objectFit: "cover", borderRadius: 4, border: `1px solid ${colour.inner}` }} />
+                  <button type="button" data-void-picture-remove="" aria-label={`Remove picture ${i + 1}`} onClick={() => setDrop((d) => d.filter((_, j) => j !== i))}
+                    style={{ position: "absolute", right: -4, top: -4, width: 12, height: 12, borderRadius: 6, fontSize: 9, lineHeight: "10px", color: "#000", background: "#fff", border: "none", padding: 0 }}>×</button>
+                </span>
+              ))}
+            </span>
+          ) : null}
           <span data-void-type-box="" style={{ position: "relative", flex: "1 1 auto", minWidth: 0, display: "flex", background: "#000", borderRadius: bare ? 5 : 7, ...(bare ? { margin: "3px 0" } : {}) }}>
           <div ref={tint} aria-hidden data-void-line-colours={lineColoured.length}
             style={{ position: "absolute", inset: 0, boxSizing: "border-box", padding: bare ? "4px 6px" : "5px 8px", border: bare ? 0 : "1px solid transparent", font: `12.5px/1.35 ${mono}`, whiteSpace: "pre-wrap", overflowWrap: "break-word", overflow: "hidden", pointerEvents: "none", color: "#fff" }}>
@@ -535,20 +526,9 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         ) : null}
         {/* 🔤 CHATTEXT Part 5: the questions are in the messages above now (where each was asked), not over the box. */}
         <NotePrompt tone={colour.outer} stacked={bare} />
+        {/* ✏️ MARKBOX (J, 28 Nov: "put these prompt lines as colored matched IN the coordinator terminal"): each mark on a model, the red cube where the number is. */}
+        <ModelLines />
         {bare ? null : typeRow}
-        {drop.length ? (
-          <span data-void-pictures={drop.length} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 5, fontSize: 10.5, color: DIM }}>
-            {drop.map((p, i) => (
-              <span key={i} data-void-picture="" style={{ position: "relative", display: "inline-flex" }}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={picSrc(p)} alt={`Picture ${i + 1} of your message`} draggable={false} style={{ width: 44, height: 32, objectFit: "cover", borderRadius: 4, border: `1px solid ${colour.inner}` }} />
-                <button type="button" data-void-picture-remove="" aria-label={`Remove picture ${i + 1}`} onClick={() => setDrop((d) => d.filter((_, j) => j !== i))}
-                  style={{ position: "absolute", right: -5, top: -5, width: 14, height: 14, borderRadius: 7, fontSize: 10, lineHeight: "12px", color: "#000", background: "#fff", border: "none", padding: 0 }}>×</button>
-              </span>
-            ))}
-            {drop.length === 1 ? "picture goes" : "pictures go"} with your words
-          </span>
-        ) : null}
         {bare && !open ? null : <SizeReadLine text={text} caretLine={caretLine} past={past} />}
         <span data-void-keys="" hidden={bare && !open} style={{ display: bare && !open ? "none" : "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
           {/* 🎛️ PANEL2: one dropdown for the model and effort: the coordinator's own, or the new one's while Send goes to a new coordinator. */}
