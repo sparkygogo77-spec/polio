@@ -1312,6 +1312,18 @@
         { "words": "The recap cut to one line on a question" }
       ],
       "merge": 207
+    },
+    {
+      "commit": "lane",
+      "at": "2026-11-28T00:59:28Z",
+      "added": [
+        { "words": "Questions sit in the conversation where they were asked, and scroll with it", "where": "[data-turn-ask]", "in": "Builder, the coordinator box", "explain": "Each chat’s question card is part of the messages now, after the line written just before it was asked, instead of a block over the bottom of the terminal." },
+        { "words": "↑ count ↓ at the terminal’s edge: jump up through the open questions, newest first, and back down", "where": "[data-ask-jump]", "in": "Builder, the coordinator box" },
+        { "words": "An answered question folds to one line in its place: Answered: …", "where": "[data-turn-ask-done]", "in": "Builder, the coordinator box" }
+      ],
+      "removed": [
+        { "words": "Question cards stacked over the bottom of the terminal" }
+      ]
     }
   ]
 }
