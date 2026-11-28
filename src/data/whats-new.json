@@ -1658,6 +1658,17 @@
         { "words": "1st person shows what the player's eyes see: his own head is no longer drawn round the camera", "where": "[data-model-focus-stage]", "in": "a model in view, 1st in the bottom row", "explain": "As in the game, the head is hidden only in 1st; 3rd back, 3rd front and Free show it. Works with a take's own 1P camera too." }
       ],
       "removed": []
+    },
+    {
+      "merge": 236,
+      "commit": "lane",
+      "at": "2026-11-29T01:30:00-08:00",
+      "added": [
+        { "words": "1st person shows the game's crosshair, and after each web shot how far the anchor was from it and how fast the view turned", "where": "[data-model-crosshair]", "in": "a web take in view, 1st in the bottom row", "explain": "A green ring where the web stuck, a white cross where the crosshair pointed, and one line: degrees off and degrees a second. Tells you if a take's shot is one a player could really aim." },
+        { "words": "Play: swing yourself in 1st person with the mouse and keys, the takes' physics in blocks", "where": "[data-model-game]", "in": "a model in view, Play in the bottom row", "explain": "Click to take the mouse, WASD, Space jump, hold left click to shoot a web at the crosshair and swing, let go to fly on. Every number is in one file the mod can copy." },
+        { "words": "Four small scenes to test one thing at a time; R starts again; live speed, height, line and swing angle in a corner", "where": "[data-model-game]", "in": "Play, the row at the top left", "explain": "Flat ground, the tower and beam from your F3 shot, a row of pillars, and the grid and mountain from round 5." }
+      ],
+      "removed": []
     }
   ]
 }
