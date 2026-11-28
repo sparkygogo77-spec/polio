@@ -1537,6 +1537,15 @@
         { "words": "Each project ties to its repo or folder: Pull latest and download the built mod", "where": "[data-lib-repo]", "explain": "Connect takes a GitHub address or a folder on your PC; the Helper uses Git with your own sign-in, no keys in the Builder.", "in": "Library, top line" }
       ],
       "removed": []
+    },
+    {
+      "merge": 226,
+      "commit": "lane",
+      "at": "2026-11-28T06:00:00Z",
+      "added": [
+        { "words": "Chat lengths: each coordinator’s peak context over time in 3D, with a line saying whether it falls, and what each of its chats spent as bars", "where": "[data-graphs-key]", "in": "C-Panel head, the chart key", "explain": "Press the chart key beside Settings: the workspace shows every coordinator’s peak as a coloured sphere with the trendline, and under it one row per coordinator of its chats’ bars with emoji, name and tokens. Drag the graph to turn it; Esc closes it." }
+      ],
+      "removed": []
     }
   ]
 }
