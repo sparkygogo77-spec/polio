@@ -1604,6 +1604,15 @@
         { "words": "+ New model in Lanterns: start from you standing, add what stands with you (a second player, a mob, a mountain, a dragon), where it is and which way it faces, and your prompt", "where": "[data-cpanel-files-new-model]", "in": "C-Panel → Files → Lanterns", "explain": "Shows not ready yet until the standing base file is in LanternLive. Send goes to the builder through the Helper once the Helper takes new-model requests; until then it is kept." }
       ],
       "removed": []
+    },
+    {
+      "merge": 232,
+      "commit": "lane",
+      "at": "2026-11-28T20:00:00-08:00",
+      "added": [
+        { "words": "Stepping from model to model no longer freezes: the next one opens on the GPU setup the last one left, and each model frees its memory when it goes", "where": "[data-model-focus-stage]", "in": "a model in view, the arrows", "explain": "Each step used to build a new 3D canvas and its lighting again, about a second of a still page. Your open Blender folders play no part: the Builder only reads the exported .glb files through the Helper." }
+      ],
+      "removed": []
     }
   ]
 }
