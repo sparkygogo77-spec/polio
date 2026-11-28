@@ -15,7 +15,7 @@
 import * as React from "react";
 import { Download, FolderGit2, GitPullRequestArrow, Link2, Search, Unlink, X } from "lucide-react";
 import { HELPER_ORIGIN } from "@/features/agents/context";
-import { blendUrl, modelUrl, previewUrl, useModelFolders, ageOf } from "@/features/agents/coordpanel/files/data";
+import { blendUrl, modelUrl, previewUrl, useModelFolders, usePreview, ageOf } from "@/features/agents/coordpanel/files/data";
 import { libraryOf, pick, treeOf, type Branch, type LibModel, type Show, type SortBy } from "./sort";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8";
@@ -82,7 +82,7 @@ function RepoStrip({ project, name }: { project: string; name: string }) {
           {link.git ? <span style={{ color: DIM }} data-lib-repo-where="">{link.branch} · {link.last ? `${ageOf(link.last.at)} · ${link.last.words}` : "no commits"}{link.behind ? ` · ${link.behind} behind` : ""}{link.changed ? ` · ${link.changed} changed here` : ""}</span> : <span style={{ color: DIM }}>a folder (not git)</span>}
           {link.git ? <button type="button" data-lib-pull="" disabled={!!busy} style={pill(LIB_COLOUR)} onClick={() => void act("pull", "/repos/pull", { project })}><GitPullRequestArrow size={13} />{busy === "pull" ? "Pulling…" : "Pull latest"}</button> : null}
           {link.built
-            ? <a data-lib-mod="" href={`${HELPER_ORIGIN}/repos/download?project=${encodeURIComponent(project)}`} download style={{ ...pill(BLEND), textDecoration: "none" }} title={`${link.built.file.split(/[\\/]/).pop()} · built ${ageOf(link.built.at)}`}><Download size={13} />Mod · {kb(link.built.size)}</a>
+            ? <button type="button" data-lib-mod="" disabled={!!busy} onClick={async () => { setBusy("mod"); setSaid((await saveFrom(`${HELPER_ORIGIN}/repos/download?project=${encodeURIComponent(project)}`, "mod.jar")) || "Saved to your Downloads"); setBusy(""); }} style={pill(BLEND)} title={`${link.built.file.split(/[\\/]/).pop()} · built ${ageOf(link.built.at)}`}><Download size={13} />{busy === "mod" ? "Saving…" : `Mod · ${kb(link.built.size)}`}</button>
             : <span data-lib-mod="none" style={{ color: DIM }}>no built mod yet</span>}
           <button type="button" data-lib-forget="" title="Let this repo go (the folder stays)" aria-label="Let this repo go" disabled={!!busy} style={{ ...pill(OLD), padding: "0 7px" }} onClick={() => void act("forget", "/repos/forget", { project })}><Unlink size={13} /></button>
         </>
@@ -124,14 +124,31 @@ function Tree({ list, at, setAt, depth = 0 }: { list: Branch[]; at: string; setA
 
 /* ---- a tile ---- */
 
+/**
+ * 🗂 MODLIB 2 (J, 28 Nov: "they dont load"): the picture comes through `usePreview`, a fetch that carries the page's
+ * Origin. A plain <img src> to the Helper carries none, and the Helper refuses any request without one.
+ */
 function Picture({ m }: { m: LibModel }) {
-  const [tries, setTries] = React.useState(0);
-  const [none, setNone] = React.useState(false);
-  if (none) return <div style={{ fontSize: 30, opacity: .35 }} aria-hidden>▣</div>;
+  const { box, src } = usePreview(previewUrl(m.project, m.path));
   return (
-    <img alt="" loading="lazy" src={`${previewUrl(m.project, m.blendPath)}${tries ? `&t=${tries}` : ""}`} style={{ width: "100%", height: "100%", objectFit: "cover" }}
-      onError={() => { if (tries < 30) setTimeout(() => setTries((t) => t + 1), 4000); else setNone(true); }} />
+    <div ref={box} data-lib-picture={src ? "1" : "0"} style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center" }}>
+      {src ? <img alt="" src={src} style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <div style={{ fontSize: 30, opacity: .35 }} aria-hidden>▣</div>}
+    </div>
   );
+}
+
+/** A file from the Helper saved to the PC: fetched (so it carries the Origin), then handed over as a download. */
+export async function saveFrom(url: string, name: string): Promise<string> {
+  try {
+    const r = await fetch(url, { cache: "no-store" });
+    if (!r.ok) { const j = await r.json().catch(() => null) as { error?: string } | null; return j?.error ?? `the Helper said ${r.status}`; }
+    const file = /filename="([^"]+)"/.exec(r.headers.get("content-disposition") ?? "")?.[1] ?? name;
+    const href = URL.createObjectURL(await r.blob());
+    const a = document.createElement("a");
+    a.href = href; a.download = file; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(href), 60_000);
+    return "";
+  } catch { return "The Polio Helper didn't answer"; }
 }
 
 type Tag = { project?: { id: string; name: string; colour: string }; ext?: "blend" | "glb" };
@@ -150,8 +167,8 @@ function Tile({ m }: { m: LibModel }) {
       onClick={() => openModel(m)} onKeyDown={(e) => { if (e.key === "Enter") openModel(m); }}
       style={{ position: "relative", display: "flex", flexDirection: "column", borderRadius: 10, border: `1px solid ${m.old ? `${OLD}66` : `${LIB_COLOUR}55`}`, background: "rgba(8,6,18,.6)", cursor: "pointer", overflow: "hidden", opacity: m.old ? .55 : 1 }}>
       <div style={{ aspectRatio: "1 / 1", display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,.35)" }}><Picture m={m} /></div>
-      <a href={blendUrl(m.project, m.blendPath)} download onClick={(e) => e.stopPropagation()} aria-label={`${m.name}: save as .blend`} title="Save as .blend"
-        style={{ position: "absolute", top: 6, right: 6, display: "inline-flex", width: 24, height: 22, alignItems: "center", justifyContent: "center", borderRadius: 6, background: "rgba(0,0,0,.6)", border: "1px solid rgba(255,255,255,.25)", color: INK }}><Download size={13} /></a>
+      <button type="button" data-lib-blend="" onClick={(e) => { e.stopPropagation(); void saveFrom(blendUrl(m.project, m.blendPath), `${m.name}.blend`); }} aria-label={`${m.name}: save as .blend`} title="Save as .blend"
+        style={{ position: "absolute", top: 6, right: 6, display: "inline-flex", width: 24, height: 22, alignItems: "center", justifyContent: "center", borderRadius: 6, background: "rgba(0,0,0,.6)", border: "1px solid rgba(255,255,255,.25)", color: INK, cursor: "pointer" }}><Download size={13} /></button>
       {m.old ? <span data-lib-old="" style={{ position: "absolute", top: 6, left: 6, padding: "1px 6px", borderRadius: 999, background: "rgba(0,0,0,.7)", color: "#d8cfe8", fontSize: 10.5, fontWeight: 800 }}>old</span> : null}
       <div style={{ padding: "6px 8px 7px", fontFamily: SANS }}>
         <div style={{ fontSize: 12.5, fontWeight: 800, color: "#fff", overflowWrap: "anywhere", lineHeight: 1.2 }}>{m.name}</div>
