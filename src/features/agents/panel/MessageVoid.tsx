@@ -36,7 +36,7 @@ import type { Pic } from "@/features/markup/kept";
 import { clearClip, keepOnlyClip, tickedOf, useClip } from "../clip/clip";
 import { ChatLine, ChatTextKey, chatTextStyle, useChatTextPrefs } from "./ChatText";
 import { asNote } from "./notePress";
-import { TurnAsks, askingChats } from "./TurnAsk";
+import { AskCard, AskDone, AskJump, askingChats, useTurnAsks, type AskItem, type DoneItem } from "./TurnAsk";
 import { StripDrop } from "./StripDrop";
 import { lineColours } from "./textPrefs";
 
@@ -405,6 +405,24 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     setSays(id === coord?.id ? SAY_WHEN : "Sent. The chat reads your answer on its next turn.");
     return null;
   };
+  /* 🔤 CHATTEXT Part 5, P5.1: each question card is an item of the list, after the last line written before it was asked. */
+  const asks = useTurnAsks(coord ? askWho : [], answerAsk);
+  const askAfter = React.useMemo(() => {
+    const at = lines.map((l) => Date.parse(l.at));
+    const out = new Map<number, (AskItem | DoneItem)[]>();
+    for (const it of [...asks.folded, ...asks.open].sort((x, y) => x.at - y.at)) {
+      let i = -1;
+      for (let k = 0; k < at.length; k++) if ((at[k] ?? 0) <= it.at) i = k;
+      out.set(i, [...(out.get(i) ?? []), it]);
+    }
+    return out;
+  }, [lines, asks.open, asks.folded]);
+  const askRow = (it: AskItem | DoneItem) => it.kind === "ask"
+    ? <AskCard key={it.key} item={it} tone={colour.outer} busy={asks.busy} says={asks.says[it.key]} onPress={(item, words) => void asks.press(item, words)} />
+    : <AskDone key={it.key} item={it} tone={colour.outer} />;
+  /* A new open question keeps the list at the bottom only while it was there already (as a new line does). */
+  const openCount = asks.open.length;
+  React.useLayoutEffect(() => { const el = list.current; if (el && stuck.current) el.scrollTop = el.scrollHeight; }, [openCount, asks.folded.length]);
   const chatLast = toChat ? [...(toChat.chat.messages ?? [])].pop() ?? null : null;
   const key = (kind: "say" | "note" | "new-chat" | "answer", words: string, primary = false) => {
     const off = busy || !coord || (!text.trim() && !((kind === "say" || kind === "new-chat") && kept.length) && !((kind === "say" || kind === "note") && pictureCount) && !((kind === "say" || kind === "note") && foldedLines.length));
@@ -475,16 +493,20 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         {!lines.length ? <li data-void-empty="" style={{ color: DIM, textShadow: EDGE }}>{coord ? "Nothing from the coordinator yet. Its messages land here as it writes them." : "No live coordinator."}</li> : null}
         {/* 🔤 CHATTEXT: J's size, font and how his lines and the coordinator's are told apart; no line down the side;
             his lines numbered, each folded to one line until pressed. */}
-        {lines.map((l, i) => (
+        {(askAfter.get(-1) ?? []).map(askRow)}
+        {lines.map((l, i) => (<React.Fragment key={l.key}>
           <ChatLine key={l.key} who={l.who} prefs={textPrefs} ink={INK} log={LOG} text={scrub(priv, l.text)}
             dataAttrs={{ "data-void-line": l.who, "data-void-at": l.at }}
             head={heads[i] ? <span data-void-who="">{heads[i]}</span> : undefined} />
-        ))}
+          {(askAfter.get(i) ?? []).map(askRow)}
+        </React.Fragment>))}
       </ol>
       {/* 🔤 CHATTEXT Part 2, P2.2 (J, 27 Nov: "remove the queue line of images/questions to the very top of the black
           terminal box … a collapsible dropdown from the top that floats over the terminal instead of shoving space for
           it"): a slim tab at the top; open, the strip floats over the messages and takes no room from them. */}
       {bare && !open ? null : <StripDrop count={pictures.length} tone={colour.outer}>{<Boxes items={boxItems([], {}, pictures)} colour={colour} failed={!!keptFailed} onRemove={removeKept} onOpenEdit={openMarkup} onOpenPicture={onPicture} />}</StripDrop>}
+      {/* 🔤 CHATTEXT Part 5, P5.2: up and down through the open questions, with their count. */}
+      {open ? <AskJump list={list} count={openCount} tone={colour.outer} onBottom={toBottom} /> : null}
       {unseen && open ? (
         <button type="button" data-void-unseen={unseen} onClick={toBottom}
           style={{ position: "absolute", zIndex: 2, right: 14, bottom: 118, padding: "2px 10px", borderRadius: 999, fontSize: 11, fontWeight: 800, color: "#000", background: colour.inner, boxShadow: `0 0 10px ${colour.outer}` }}>
@@ -511,8 +533,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
             <span data-void-chat-last="" style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{chatLast ? scrub(priv, chatLast.text) : "no messages yet"}</span>
           </span>
         ) : null}
-        {/* 🔤 CHATTEXT Part 2, P2.1: the question the coordinator (or one of its chats) ended its turn on, every answer a button. */}
-        {coord && !(bare && !open) ? <TurnAsks who={askWho} tone={colour.outer} onAnswer={answerAsk} /> : null}
+        {/* 🔤 CHATTEXT Part 5: the questions are in the messages above now (where each was asked), not over the box. */}
         <NotePrompt tone={colour.outer} stacked={bare} />
         {bare ? null : typeRow}
         {drop.length ? (
