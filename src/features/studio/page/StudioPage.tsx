@@ -171,14 +171,15 @@ export function StudioPage() {
      panel (Canvas.tsx), two for its words, Add page for the page's name,
      a picture just laid for the Look panel. The tabs were icons nobody had
      found; the thing just done is what you want to see. */
+  /* 🕹 CONSOLE3 (J, 28 Nov 2026: "clicking on something needs to stop opening the settings tab"): what the board asks
+     for turns the panel to that tab, but only the Settings key opens the panel; shut, the ask is let go. */
   const wanted = useStudio((s) => s.wanted);
   React.useEffect(() => {
     if (!wanted) return;
     setLeftPanel(wanted.panel);
-    askSettings();
-    /* Answered, when nothing in the panel is waiting to take the caret. */
-    if (!wanted.focus) useStudio.getState().want(null);
-  }, [wanted, askSettings]);
+    /* Answered, when nothing in the open panel is waiting to take the caret. */
+    if (!wanted.focus || !libraryOpen) useStudio.getState().want(null);
+  }, [wanted, libraryOpen]);
 
   /* A site made with New site opens on a sample page in a theme of its own, once, after its board has loaded (`newSite.ts`). */
   const starterFor = useBuilds((s) => s.projects.find((p) => p.id === s.activeId && p.starter) ?? null);

@@ -8,7 +8,7 @@
  * - on a board (an Interface, or a site's design board) a move is a real move, so Move, Draw, Connect, Erase and
  *   Space are the board's own tools;
  * - on a live site (Preview) a move is a NOTE of what moved where, so Move, Draw and Connect go to Mark up.
- * - Box and Aa only ever mark: they are Mark up's on every surface.
+ * - Draw, Box and Aa only ever mark: they are Mark up's on every surface (CONSOLE3: one Draw).
  *
  * Pure (no React, no imports), so `tests/console-tools.mjs` imports it straight.
  */
@@ -21,7 +21,7 @@ export const CONSOLE_TOOLS: { id: ConsoleTool; label: string; key: string; group
   { id: "move", label: "Select & move", key: "v", group: "move" },
   { id: "connect", label: "Connect two parts", key: "a", group: "move" },
   { id: "space", label: "Draw a space", key: "s", group: "move" },
-  { id: "draw", label: "Draw", key: "d", group: "mark" },
+  { id: "draw", label: "Draw", key: "", group: "mark" },
   { id: "box", label: "Box round it", key: "", group: "mark" },
   { id: "words", label: "Words (Aa)", key: "", group: "mark" },
   { id: "erase", label: "Erase", key: "e", group: "mark" },
@@ -30,8 +30,10 @@ export const CONSOLE_TOOLS: { id: ConsoleTool; label: string; key: string; group
 const BOARD: Partial<Record<ConsoleTool, string>> = { move: "select", draw: "pen", connect: "arrow", erase: "erase", space: "space" };
 /** Mark up's own tool ids (`markup/MarkupLayer.tsx#Tool`). */
 const MARKUP: Partial<Record<ConsoleTool, string>> = { move: "move", draw: "auto", connect: "arrow", box: "area", words: "rename" };
-/** Tools that only ever mark, never edit. */
-const MARK_ONLY: ConsoleTool[] = ["box", "words"];
+/** Tools that only ever mark, never edit. 🕹 CONSOLE3 (J, 28 Nov 2026: "mark and markup are for some reason two
+ * different things, draw i mean"): Draw is one tool, Mark up's pen, everywhere: one set of strokes, sent with Mark up's
+ * Send, drawn above everything; the board's own freehand pen (its "Make real" strokes) is no longer the console's Draw. */
+const MARK_ONLY: ConsoleTool[] = ["draw", "box", "words"];
 
 export function routeTool(t: ConsoleTool, where: Where): Route {
   if (MARK_ONLY.includes(t)) return { system: "markup", tool: MARKUP[t]! };
