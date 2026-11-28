@@ -1649,6 +1649,15 @@
         { "words": "The \"Builder\" tag and the folder name on chat cards" },
         { "words": "The time column in a chat card's terminal (the time is on hover)" }
       ]
+    },
+    {
+      "merge": 235,
+      "commit": "lane",
+      "at": "2026-11-28T23:30:00-08:00",
+      "added": [
+        { "words": "1st person shows what the player's eyes see: his own head is no longer drawn round the camera", "where": "[data-model-focus-stage]", "in": "a model in view, 1st in the bottom row", "explain": "As in the game, the head is hidden only in 1st; 3rd back, 3rd front and Free show it. Works with a take's own 1P camera too." }
+      ],
+      "removed": []
     }
   ]
 }
