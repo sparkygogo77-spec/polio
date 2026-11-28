@@ -1528,7 +1528,18 @@
       "merge": 224
     },
     {
-      "merge": "lane",
+      "merge": 225,
+      "commit": "lane",
+      "at": "2026-11-28T03:40:00Z",
+      "added": [
+        { "words": "Library: your model folders as a tree with pictures, split into Animations and Models, then area and action", "where": "[data-head-open=\"library\"]", "explain": "Press the teal tree in the C-Panel head. Pick a folder on the left (movement, super jump) and its models show as pictures; a press opens one large.", "in": "C-Panel head" },
+        { "words": "Name search, Newest / Name / Oldest, and Current / All / Old (older takes like _r1 when _r2 is there)", "where": "[data-lib-search]", "in": "Library" },
+        { "words": "Each project ties to its repo or folder: Pull latest and download the built mod", "where": "[data-lib-repo]", "explain": "Connect takes a GitHub address or a folder on your PC; the Helper uses Git with your own sign-in, no keys in the Builder.", "in": "Library, top line" }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 226,
       "commit": "lane",
       "at": "2026-11-28T06:00:00Z",
       "added": [
