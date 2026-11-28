@@ -1375,7 +1375,8 @@
       ],
       "removed": [
         { "words": "The side panel column beside the board (the board centres in its room)", "near": "[data-studio-scroll]", "side": "left" }
-      ]
+      ],
+      "merge": 212
     }
   ]
 }
