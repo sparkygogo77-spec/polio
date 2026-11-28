@@ -1515,6 +1515,17 @@
         { "words": "The separate Models page a press in Files used to open" },
         { "words": "Super jump and other passes shown as specks on their big ground plane" }
       ]
+    },
+    {
+      "commit": "lane",
+      "at": "2026-11-28T05:00:00Z",
+      "added": [
+        { "words": "Pressing a What’s new line always takes you to an example: it opens the panel, round or columns that show it, or a labelled Demo when there is none", "where": "[data-merge-news-card]", "in": "Builder, this card", "explain": "Press any line here: what shows it opens first, then the part is outlined. With no real one on this PC, a made-up one shows, marked Demo, and goes when you press Got it.", "open": [] }
+      ],
+      "removed": [
+        { "words": "Lines that did nothing when pressed, or only said “Not on this screen”", "gone": true }
+      ],
+      "merge": 224
     }
   ]
 }
