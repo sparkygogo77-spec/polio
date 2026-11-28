@@ -20,8 +20,9 @@
  * names a mesh; "Copy for the modeller" copies the words and downloads the view.
  */
 import { CycleBar } from "./CycleBar";
+import { PlayBar } from "./PlayBar";
 import * as React from "react";
-import { Box, Copy, Crosshair, Hand, Home, MoveUpRight, PenLine, RotateCw, Trash2, Undo2, Upload } from "lucide-react";
+import { Box, Copy, Crosshair, Hand, Home, MoveUpRight, PenLine, RotateCw, Trash2, Undo2, Upload, X } from "lucide-react";
 import { Button } from "@/core/ui/button";
 import { cn } from "@/core/lib/cn";
 import type { CameraInfo, Look, ModelStage, ViewName } from "./viewer";
@@ -99,6 +100,8 @@ export function ModelsPage() {
   const [note, setNote] = React.useState("");
   const [said, setSaid] = React.useState("");
   const [dragOver, setDragOver] = React.useState(false);
+  /* 🏮 MODELBOARD part 6 (J: "i also cant close this menu"): the mark-up panel closes with × or Escape; Mark up opens it again. */
+  const [aside, setAside] = React.useState(true);
   const drawing = React.useRef<Pt[] | null>(null);
   /* The mark-up's own changes (a stroke, a chip) redraw this page too: the tool's hint, the copy text. */
   const noSub = React.useCallback(() => () => {}, []);
@@ -230,6 +233,8 @@ export function ModelsPage() {
         if (m) st.frame(m);
       } else if (k === "Escape" && sessionRef.current?.armed) {
         sessionRef.current.arm(null);
+      } else if (k === "Escape") {
+        setAside(false);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -342,6 +347,7 @@ export function ModelsPage() {
   };
 
   const st = stageRef.current;
+  const playStage = React.useCallback(() => stageRef.current, []);
   const toolKey = (id: Tool, label: string, Icon: typeof Hand, title: string) => (
     <Button key={id} size="sm" variant={tool === id ? "subtle" : "ghost"} aria-pressed={tool === id} data-model-tool={id} title={title} onClick={() => { setTool(id); if (session?.armed?.kind !== "target") session?.arm(null); }}>
       <Icon />
@@ -412,7 +418,8 @@ export function ModelsPage() {
           data-model-stage=""
         >
           <div ref={hostRef} className="absolute inset-0" />
-        <CycleBar url={openUrl} onOpen={(i) => void open(i.url, i.name)} />
+          <CycleBar url={openUrl} onOpen={(i) => void open(i.url, i.name)} />
+          {ready ? <PlayBar stage={playStage} className="pointer-events-auto absolute left-1/2 z-20 -translate-x-1/2" style={{ bottom: 76, width: "min(520px, 70%)" }} /> : null}
           <canvas
             ref={inkRef}
             className="absolute inset-0 h-full w-full"
@@ -466,8 +473,13 @@ export function ModelsPage() {
           {dragOver && <div className="pointer-events-none absolute inset-0 grid place-items-center bg-black/40 text-sm text-white">Drop to open: it stays in this browser</div>}
         </div>
 
-        <aside className="flex w-80 shrink-0 flex-col gap-2 overflow-y-auto rounded-lg border border-border p-3" aria-label="Mark up for the modeller" data-model-markup="">
-          <h2 className="text-sm font-semibold text-fg">Mark up for the modeller</h2>
+        {aside ? <aside className="flex w-80 shrink-0 flex-col gap-2 overflow-y-auto rounded-lg border border-border p-3" aria-label="Mark up for the modeller" data-model-markup="">
+          <div className="flex items-center">
+            <h2 className="flex-1 text-sm font-semibold text-fg">Mark up for the modeller</h2>
+            <Button size="iconXs" variant="ghost" aria-label="Close the mark-up panel" title="Close (Esc)" data-model-markup-close="" onClick={() => setAside(false)}>
+              <X />
+            </Button>
+          </div>
           <div className="flex flex-wrap gap-1">
             {toolKey("orbit", "Move model", Hand, "Drag to turn the model")}
             {toolKey("pen", "Draw", PenLine, "Draw on the model: a line along something, or a loop round it")}
@@ -509,7 +521,12 @@ export function ModelsPage() {
               </pre>
             </details>
           )}
-        </aside>
+        </aside> : (
+          <Button size="sm" variant="outline" className="shrink-0 self-start" data-model-markup-open="" onClick={() => setAside(true)}>
+            <PenLine />
+            Mark up
+          </Button>
+        )}
       </div>
     </div>
   );
