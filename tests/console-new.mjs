@@ -37,8 +37,9 @@ if (await has()) {
   await page.waitForTimeout(300);
   const pieces = await box.locator("[data-console-box-piece]").evaluateAll((els) => els.map((e) => e.getAttribute("data-console-box-piece")));
   check("tools and a graph dragged in land in it straight away", JSON.stringify(pieces) === JSON.stringify(["tool:draw", "tool:move", "out:context"]), JSON.stringify(pieces));
-  await box.locator("[data-console-tool='draw']").click(); await page.waitForTimeout(200);
-  check("a key in the new box works like the console's", /Draw/.test((await page.locator("[data-tool-picker]").getAttribute("aria-label")) ?? ""), await page.locator("[data-tool-picker]").getAttribute("aria-label"));
+  await page.keyboard.press("e"); await page.waitForTimeout(100);
+  await box.locator("[data-console-tool='move']").click(); await page.waitForTimeout(200);
+  check("a key in the new box works like the console's", /Select/.test((await page.locator("[data-tool-picker]").getAttribute("aria-label")) ?? ""), await page.locator("[data-tool-picker]").getAttribute("aria-label"));
   await page.keyboard.press("v");
   /* Move it by its head. */
   const b0 = await box.boundingBox();

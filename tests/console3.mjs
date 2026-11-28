@@ -124,6 +124,28 @@ try {
   await page.locator("[data-agents-left] [data-settings-line-key]").click(); await page.waitForTimeout(600);
   await page.locator("[data-node-id]").nth(3).click({ force: true }); await page.waitForTimeout(1200);
   check("B: with the C-Panel open and Settings folded, a part's press leaves it folded", (await page.locator("[data-cpanel-settings] [data-settings-page]").count()) === 0);
+
+  /* One Draw (green coordinator 34's add, J: "mark and markup are for some reason two different things"; "the strokes
+     are there just invisible"): the console's Draw is Mark up's pen, and a stroke shows over whatever it crosses. */
+  await page.keyboard.press("Escape").catch(() => {});
+  await page.locator("[data-control-console] [data-console-tool='draw']").first().click(); await page.waitForTimeout(800);
+  const pen = await page.evaluate(() => ({ marking: document.querySelector("[data-console-markup]")?.getAttribute("aria-pressed"), pen: !!document.querySelector("[data-markup-tool='auto'][aria-pressed='true']"), route: document.querySelector("[data-control-console] [data-console-tool='draw']")?.getAttribute("data-console-route") ?? "" }));
+  check("One Draw: the console's Draw opens Mark up with its pen, not the board's freehand pen", pen.marking === "true" && pen.pen && pen.route === "markup:auto", JSON.stringify(pen));
+  const hole = await page.evaluate(() => { const h = document.querySelector("[data-markup-layer]")?.getAttribute("data-markup-hole"); return h ? h.split(",").map(Number) : null; });
+  if (hole) {
+    const [hx, hy, hw, hh] = hole;
+    const y = hy + hh / 2, x0 = Math.max(10, hx - 90), x1 = hx + hw / 2;
+    await page.mouse.move(x0, y - 40); await page.mouse.down();
+    for (let i = 1; i <= 12; i++) await page.mouse.move(x0 + (x1 - x0) * i / 12, y - 40 + 40 * i / 12);
+    await page.mouse.up(); await page.waitForTimeout(600);
+  }
+  const over = await page.evaluate((h) => {
+    const svg = document.querySelector("[data-markup-ink-over]"), layer = document.querySelector("[data-markup-layer]");
+    const line = svg?.querySelector("[data-markup-ink-line]"), r = line?.getBoundingClientRect();
+    const z = (e) => Number(getComputedStyle(e).zIndex) || 0;
+    return { over: !!svg, strokes: Number(svg?.getAttribute("data-markup-ink-over") ?? 0), above: !!svg && !!layer && z(svg) > z(layer), uncut: !!svg && getComputedStyle(svg).clipPath === "none", crosses: !!r && !!h && r.left < h[0] && r.right > h[0] + 10 };
+  }, hole);
+  check("One Draw: a stroke across the coordinator panel's line shows on top of it (drawn above the cut layer)", !!hole && over.over && over.strokes >= 1 && over.above && over.uncut && over.crosses, JSON.stringify({ hole, ...over }));
 } catch (e) {
   check("ran to the end", false, String(e?.message ?? e).split("\n")[0]);
 }
