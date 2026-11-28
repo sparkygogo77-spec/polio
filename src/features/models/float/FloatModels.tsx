@@ -10,12 +10,13 @@
  */
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { GripHorizontal, Minimize2, X } from "lucide-react";
+import { GripHorizontal, X } from "lucide-react";
 import { AdhereChips } from "@/features/markup/model/AdhereChips";
 import type { ModelStage } from "../viewer";
 import type { Mark3d } from "@/features/markup/model/session";
 import type { Adhere } from "@/features/markup/model/correction";
-import { addFloating, focusFloating, loadFloating, moveFloating, registerSink, removeFloating, selectFloating, settleFloating, sourceOf, useFloatModels, type FloatModel, type FloatSource } from "./store";
+import { SplitStage } from "../split/SplitStage";
+import { addFloating, besideFloating, focusFloating, loadFloating, moveFloating, registerSink, removeFloating, selectFloating, settleFloating, sourceOf, useFloatModels, type FloatModel, type FloatSource } from "./store";
 
 type Live = { stage: ModelStage; mark: Mark3d };
 const live = new Map<string, Live>();
@@ -54,6 +55,9 @@ function installHook(page: () => Box | null) {
     /* 🔭 MODELFOCUS: one model alone and fixed over the board, and the frame moved (tests/modelfocus.mjs). */
     focus: (id: string | null) => focusFloating(id),
     focused: () => useFloatModels.getState().focused,
+    /* Part 2: side by side. */
+    beside: (col: Parameters<typeof besideFloating>[0]) => besideFloating(col),
+    columns: () => JSON.parse(JSON.stringify({ columns: useFloatModels.getState().columns, sizes: useFloatModels.getState().sizes })),
     pan: (id: string, dx: number, dy: number) => live.get(id)?.stage.pan(dx, dy),
     /* 💡 LIGHTLOOP: how marks sit, and the checks (tests/light-loop.mjs). */
     strokes: (id: string) => live.get(id)?.mark.strokeIds() ?? [],
@@ -202,13 +206,9 @@ function FloatModelView({ m, zoom, selected, focused }: { m: FloatModel; zoom: n
         />
       ))}
       {said ? <p className="absolute inset-x-2 bottom-2 text-center text-[11px] text-white/70">{said}</p> : null}
-      {focused ? (
-        <div data-float-focus-head="" className="absolute left-2 right-2 top-2 flex items-center gap-2 text-[12px] text-white/85" onPointerDown={(e) => e.stopPropagation()}>
-          <span className="truncate font-semibold">{m.name}</span>
-          {marks.count ? <AdhereChips value={marks.adhere} set={(v) => live.get(m.id)?.mark.setAdhere(v)} /> : null}
-          <button type="button" data-float-unfocus="" aria-label="Back to the board" title="Back to the board" className="ml-auto rounded p-1 hover:bg-white/10" onClick={() => focusFloating(null)}>
-            <Minimize2 className="size-3.5" />
-          </button>
+      {focused && marks.count ? (
+        <div data-float-focus-head="" className="absolute right-2 top-1" onPointerDown={(e) => e.stopPropagation()}>
+          <AdhereChips value={marks.adhere} set={(v) => live.get(m.id)?.mark.setAdhere(v)} />
         </div>
       ) : null}
       {focused ? (
@@ -252,7 +252,7 @@ function FloatModelView({ m, zoom, selected, focused }: { m: FloatModel; zoom: n
 }
 
 /**
- * 🔭 MODELFOCUS: where the focused model stands. The board's pane, above the console (`--console-h`, set by the
+ * 🔭 MODELFOCUS: where the focused models and pieces stand, side by side (`split/SplitStage.tsx`). The board's pane, above the console (`--console-h`, set by the
  * console), fixed: the board steps out of sight so the model sits alone on the nebula.
  */
 function useFocusStage(on: boolean): HTMLDivElement | null {
@@ -311,8 +311,14 @@ function Slot({ m, zoom, selected, focused, stage }: { m: FloatModel; zoom: numb
 export function FloatModels({ zoom, page }: { zoom: number; page: Box }) {
   const models = useFloatModels((s) => s.models);
   const selected = useFloatModels((s) => s.selected);
-  const focused = useFloatModels((s) => s.focused);
-  const stage = useFocusStage(!!focused && models.some((m) => m.id === focused));
+  const columns = useFloatModels((s) => s.columns);
+  const stage = useFocusStage(columns.length > 0);
+  /* Each model column's box, where its viewer is moved in. */
+  const [hosts, setHosts] = React.useState<Record<string, HTMLDivElement>>({});
+  const onHost = React.useCallback((id: string, el: HTMLDivElement | null) => {
+    setHosts((h) => (el ? (h[id] === el ? h : { ...h, [id]: el }) : h[id] ? (({ [id]: _gone, ...rest }) => rest)(h) : h));
+  }, []);
+  const standing = new Set(columns.flatMap((c) => (c.kind === "model" ? [c.id] : [])));
   const pageRef = React.useRef(page);
   pageRef.current = page;
   React.useEffect(() => {
@@ -349,10 +355,11 @@ export function FloatModels({ zoom, page }: { zoom: number; page: Box }) {
   }, []);
   return (
     <>
+      {stage ? createPortal(<SplitStage onHost={onHost} />, stage) : null}
       <div ref={anchor} data-float-anchor="" aria-hidden className="pointer-events-none absolute left-0 top-0" style={{ width: 0, height: 0 }} />
       {models.length ? (
         <div data-float-models={models.length} className="pointer-events-none absolute left-0 top-0">
-          {models.map((m) => <Slot key={m.id} m={m} zoom={zoom} selected={selected === m.id} focused={focused === m.id} stage={stage} />)}
+          {models.map((m) => <Slot key={m.id} m={m} zoom={zoom} selected={selected === m.id} focused={standing.has(m.id)} stage={stage ? hosts[m.id] ?? null : null} />)}
         </div>
       ) : null}
     </>

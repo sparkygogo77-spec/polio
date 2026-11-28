@@ -19,7 +19,7 @@
  */
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { Bot, ChevronDown, Code2, Download, ExternalLink, Lightbulb, Pencil, Play, RefreshCw, Server, ShieldCheck, X } from "lucide-react";
+import { Bot, ChevronDown, Code2, Download, ExternalLink, Lightbulb, Pencil, Play, RefreshCw, Server, ShieldCheck, SlidersHorizontal, X } from "lucide-react";
 import { cn } from "@/core/lib/cn";
 import { moltenKeyClass, moltenSeed } from "@/core/ui/molten";
 import { Tooltip } from "@/core/ui/tooltip";
@@ -357,8 +357,24 @@ function PairStrip() {
  * The panel, standing where the site panel stands (StudioPage mounts it in that place): the coordinator's column,
  * its edge to drag, and the board refitting to the right of it.
  */
-export function AgentsLeftPanel() {
+/** 🕹 CONSOLE Part 2: the share of the C-Panel's height the Settings section takes, dragged by its top edge. */
+const SETTINGS_SHARE_KEY = "polio:cpanel-settings-share";
+function useSettingsShare(): [number, (v: number) => void] {
+  const [share, setShare] = React.useState(0.5);
+  React.useEffect(() => { try { const v = Number(localStorage.getItem(SETTINGS_SHARE_KEY)); if (v > 0.1 && v < 0.95) setShare(v); } catch { /* private window */ } }, []);
+  return [share, (v) => { const c = Math.min(0.9, Math.max(0.15, v)); setShare(c); try { localStorage.setItem(SETTINGS_SHARE_KEY, String(c)); } catch { /* private window */ } }];
+}
+
+/**
+ * 🕹 CONSOLE Part 2 (J, 28 Nov 2026: "I wanted the entirety of the non coordinator side panel to actually always live
+ * in the coordinator as its probably gonna always be there, the panel should be the side panel thats sent away now and
+ * allows the focus board side to center out"): the Builder's side panel (the Settings page, every group and section)
+ * is a section of the C-Panel, under the coordinator, resized by its top edge and folded by its own key. Folded, one
+ * Settings key brings it back.
+ */
+export function AgentsLeftPanel({ settings, settingsOpen = false, onSettings }: { settings?: React.ReactNode; settingsOpen?: boolean; onSettings?: (open: boolean) => void } = {}) {
   const [width, setWidth] = useLeftWidth();
+  const [share, setShare] = useSettingsShare();
   const left = useAgents((s) => s.left);
   const helper = useLive((s) => s.helper.state);
   const manager = useAgents((s) => s.manager);
@@ -393,6 +409,24 @@ export function AgentsLeftPanel() {
         {/* One manager at a time: while the whole screen shows, it is the one that draws. */}
         {manager ? null : <AgentsManager docked={col?.id ?? ""} />}
       </div>
+      {settings && settingsOpen ? (
+        <div data-cpanel-settings="" className="relative flex min-h-0 shrink-0 flex-col" style={{ height: `${Math.round(share * 100)}%` }}>
+          <div data-cpanel-settings-grip="" title="Drag to share the panel between the coordinator and the settings" className="absolute inset-x-0 -top-1 z-10 h-2 cursor-ns-resize"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              const box = panel.current?.getBoundingClientRect(); if (!box) return;
+              const move = (ev: PointerEvent) => setShare((box.bottom - ev.clientY) / box.height);
+              const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); };
+              window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+            }} />
+          {settings}
+        </div>
+      ) : settings ? (
+        <button type="button" data-cpanel-settings-open="" onClick={() => onSettings?.(true)} title="Open the settings: parts, look, motion, pages, site, draw"
+          className="tactile mx-1 mb-1 flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-white/15 bg-black/45 px-2 text-[12px] font-semibold text-[#e9e2ff] hover:border-white/40">
+          <SlidersHorizontal aria-hidden style={{ width: 14, height: 14 }} /> Settings
+        </button>
+      ) : null}
       {/* QUOTE B: select words in a chat's messages, Comment, type under the quote, Send. */}
       <QuoteComposer />
       <QuoteButton />
