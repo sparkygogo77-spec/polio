@@ -1,22 +1,26 @@
 /**
- * 🎮 PLAYTEST part 2: the playable web swing, drawn. All the physics is in `physics.ts`; this file only draws blocks,
- * the line and the anchor, and turns the mouse and keys into an Input.
+ * 🎮 PLAYTEST: the sandbox, drawn. All the physics is in `physics.ts`; this file draws blocks, the lines, the moon,
+ * and turns the mouse and keys into an Input.
  *
- * Click to take the mouse (pointer lock), WASD walk, Ctrl sprint, Space jump, hold left click to shoot a web at the
- * crosshair and keep the line, let go to drop it, Shift or the right button reels in, R starts the scene again,
- * Esc gives the mouse back.
+ * Round 2 (J, 28 Nov 2026): it sits in the model workspace over the Builder's own background (the canvas is clear:
+ * the nebula, or the background J chose, shows through; the sky only goes black with stars on the way to the moon).
+ * Keys: click takes the mouse · WASD · double-tap W sprint (Ctrl too) · Shift crouch (hold to charge a super jump) ·
+ * Space jump · double-tap Space flight · left hold web swing · right hold web zip · E reel · Q flip · R again.
  */
 import * as THREE from "three";
 import {
   type Input, type Player, type Scene, type SceneName, type Vec3,
-  STEPS_PER_SECOND, eyeOf, lookDir, readout, scene, startPlayer, step,
+  MOON, STEPS_PER_SECOND, TUNE, eyeOf, lookOf, readout, scene, startPlayer, step, upOf,
 } from "./physics";
 
-/** Mouse turn, radians per pixel (about Minecraft's default sensitivity). */
+/** Mouse turn, radians per pixel. */
 const TURN = 0.0024;
+/** Two taps this close together are a double-tap, seconds (Minecraft: 7 ticks). */
+const DOUBLE_TAP = 0.3;
 const LINE_GREEN = 0x5dffa8;
+/** The sky is clear (the Builder shows) up to here, then fades to black with stars by the second height (moon.md). */
+const SKY_FADE = [320, 600] as const;
 
-/** A canvas texture of one block with its edge lines: the grid J asked for on every face. */
 function blockTexture(fill: string, line: string) {
   const c = document.createElement("canvas");
   c.width = c.height = 64;
@@ -34,16 +38,24 @@ function blockTexture(fill: string, line: string) {
 export class PlayStage {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene3 = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(70, 1, 0.05, 600);
+  readonly camera = new THREE.PerspectiveCamera(70, 1, 0.05, 6000);
   scene: Scene;
   player: Player;
-  /** What is held now. Tests may set `script` to drive it instead of the mouse and keys. */
+  /** Where the mouse looks. */
   input: Input;
+  /** Tests may set this to drive the player instead of the mouse and keys. */
   script: Input | null = null;
+  /** Latched by double-taps. */
+  sprintOn = false;
+  flyOn = false;
   private keys = new Set<string>();
   private buttons = 0;
+  private lastTap: Record<string, number> = {};
   private world = new THREE.Group();
+  private far = new THREE.Group();
+  private stars: THREE.Points;
   private line: THREE.Mesh;
+  private zipLine: THREE.Mesh;
   private pad: THREE.Mesh;
   private raf = 0;
   private ro: ResizeObserver;
@@ -53,26 +65,32 @@ export class PlayStage {
   private textures: THREE.Texture[] = [];
 
   constructor(private host: HTMLElement, name: SceneName) {
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    /* A clear canvas: the Builder's background is the sky. */
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.setClearColor(0x000000, 0);
     const el = this.renderer.domElement;
     el.style.cssText = "display:block;width:100%;height:100%;cursor:crosshair";
     el.setAttribute("data-playtest-canvas", "");
     host.appendChild(el);
-    this.scene3.background = new THREE.Color(0x8fb8e8);
-    this.scene3.fog = new THREE.Fog(0x8fb8e8, 60, 220);
-    this.scene3.add(new THREE.HemisphereLight(0xffffff, 0x556070, 1.6));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+    this.scene3.add(new THREE.HemisphereLight(0xcfd8ff, 0x3a2f55, 1.7));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.5);
     sun.position.set(30, 60, 20);
-    this.scene3.add(sun);
-    this.scene3.add(this.world);
-    this.scene3.add(this.camera);
-    this.line = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.012, 1), new THREE.MeshBasicMaterial({ color: LINE_GREEN }));
-    this.line.visible = false;
+    this.scene3.add(sun, this.world, this.far, this.camera);
+    const thin = () => new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.012, 1), new THREE.MeshBasicMaterial({ color: LINE_GREEN }));
+    this.line = thin(); this.zipLine = thin();
     this.pad = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.4), new THREE.MeshBasicMaterial({ color: LINE_GREEN }));
-    this.pad.visible = false;
-    this.scene3.add(this.line, this.pad);
+    /* Stars at infinity: they ride with the eyes (MOON round 2) and show as the sky goes black. */
+    const sp = new Float32Array(2200 * 3);
+    for (let i = 0; i < 2200; i++) {
+      const u = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, r = Math.sqrt(1 - u * u);
+      sp.set([r * Math.cos(a) * 4000, u * 4000, r * Math.sin(a) * 4000], i * 3);
+    }
+    const sg = new THREE.BufferGeometry();
+    sg.setAttribute("position", new THREE.BufferAttribute(sp, 3));
+    this.stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffffff, size: 2, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false }));
+    this.scene3.add(this.line, this.zipLine, this.pad, this.stars);
     this.scene = scene(name);
     this.player = startPlayer(this.scene);
     this.input = { yaw: this.player.yaw, pitch: this.player.pitch };
@@ -82,8 +100,8 @@ export class PlayStage {
     el.addEventListener("contextmenu", this.onMenu);
     window.addEventListener("mouseup", this.onUp);
     window.addEventListener("mousemove", this.onMove);
-    window.addEventListener("keydown", this.onKey);
-    window.addEventListener("keyup", this.onKeyUp);
+    window.addEventListener("keydown", this.onKey, true);
+    window.addEventListener("keyup", this.onKeyUp, true);
     window.addEventListener("blur", this.onBlur);
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(host);
@@ -95,47 +113,51 @@ export class PlayStage {
       this.last = now;
       const dt = 1 / STEPS_PER_SECOND;
       while (this.acc >= dt) { step(this.scene.world, this.player, this.script ?? this.heldInput(), dt); this.acc -= dt; }
+      /* Minecraft's sprint ends when W is let go or a wall is hit. */
+      if (this.sprintOn && !this.script && (!this.keys.has("KeyW") || /wall/.test(this.player.note))) this.sprintOn = false;
       this.draw();
       this.raf = requestAnimationFrame(tick);
     };
     this.raf = requestAnimationFrame(tick);
   }
 
-  /** Another scene (or the same one again: R). */
-  load(name: SceneName) {
-    this.scene = scene(name);
-    this.reset();
-    this.build();
-  }
+  load(name: SceneName) { this.scene = scene(name); this.reset(); this.build(); }
   reset() {
     this.player = startPlayer(this.scene);
     this.input = { yaw: this.player.yaw, pitch: this.player.pitch };
+    this.sprintOn = this.flyOn = false;
   }
-  readout() { return { ...readout(this.player), note: this.player.note, held: this.player.line?.kind ?? null }; }
+  readout() {
+    const p = this.player;
+    return { ...readout(p), note: p.note, held: p.line?.kind ?? null, sprinting: p.sprinting, crouching: p.crouching, flying: p.flying, onMoon: p.onMoon, charge: p.charge, flip: p.flip?.turned ?? null, zip: !!p.zip };
+  }
   locked() { return document.pointerLockElement === this.renderer.domElement; }
+  /** Takes the mouse (from the settings menu's Resume). */
+  lock() { this.renderer.domElement.requestPointerLock?.(); }
 
   private heldInput(): Input {
-    const k = this.keys;
+    const k = this.keys, on = this.locked();
     return {
       yaw: this.input.yaw, pitch: this.input.pitch,
       forward: k.has("KeyW"), back: k.has("KeyS"), left: k.has("KeyA"), right: k.has("KeyD"),
-      jump: k.has("Space"), sprint: k.has("ControlLeft") || k.has("ControlRight"),
-      fire: this.locked() && (this.buttons & 1) === 1,
-      reel: k.has("ShiftLeft") || k.has("ShiftRight") || (this.buttons & 2) === 2,
+      jump: k.has("Space"), sprint: this.sprintOn || k.has("ControlLeft") || k.has("ControlRight"),
+      crouch: k.has("ShiftLeft") || k.has("ShiftRight"),
+      fire: on && (this.buttons & 1) === 1, zip: on && (this.buttons & 2) === 2,
+      reel: k.has("KeyE"), flip: k.has("KeyQ"), fly: this.flyOn,
     };
   }
 
   private build() {
-    for (const c of [...this.world.children]) { this.world.remove(c); (c as THREE.Mesh).geometry?.dispose(); }
+    for (const g of [this.world, this.far]) for (const c of [...g.children]) { g.remove(c); (c as THREE.Mesh).geometry?.dispose(); ((c as THREE.Mesh).material as THREE.Material | undefined)?.dispose?.(); }
     for (const t of this.textures) t.dispose();
-    const ground = blockTexture("#6f9e58", "#577f44");
+    /* The Builder's own colours: a deep violet floor with thin lit lines, pale stone. */
+    const ground = blockTexture("#2a2147", "#6b5bd6");
     ground.repeat.set(240, 240);
-    const stoneA = blockTexture("#8a8d92", "#55585d"), stoneB = blockTexture("#a3a6ab", "#6a6d72");
+    const stoneA = blockTexture("#8a8d98", "#4c4f5c"), stoneB = blockTexture("#a9acb8", "#676a78");
     this.textures = [ground, stoneA, stoneB];
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), new THREE.MeshLambertMaterial({ map: ground }));
     floor.rotation.x = -Math.PI / 2;
     this.world.add(floor);
-    /* One cube per block, so every face shows the 1-block lines. */
     const cells: { p: Vec3; tone: number }[] = [];
     const seen = new Set<string>();
     for (const b of this.scene.boxes)
@@ -145,38 +167,58 @@ export class PlayStage {
         seen.add(key);
         cells.push({ p: [x, y, z], tone: b.tone ?? 0 });
       }
-    const cube = new THREE.BoxGeometry(1, 1, 1);
     for (const tone of [0, 1]) {
       const mine = cells.filter((c) => c.tone === tone);
       if (!mine.length) continue;
-      const mesh = new THREE.InstancedMesh(cube, new THREE.MeshLambertMaterial({ map: tone ? stoneB : stoneA }), mine.length);
+      const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ map: tone ? stoneB : stoneA }), mine.length);
       const m = new THREE.Matrix4();
       mine.forEach((c, i) => mesh.setMatrixAt(i, m.makeTranslation(c.p[0] + 0.5, c.p[1] + 0.5, c.p[2] + 0.5)));
       this.world.add(mesh);
+    }
+    if (this.scene.world.moon) {
+      /* MOON round 2: the moon overhead (300 across the half) and the planet under you once you are high. */
+      const moon = new THREE.Mesh(new THREE.IcosahedronGeometry(MOON.radius, 5), new THREE.MeshLambertMaterial({ color: 0xc9cbd6, flatShading: true }));
+      moon.position.set(...MOON.centre);
+      const land = new THREE.Mesh(new THREE.CircleGeometry(2400, 64), new THREE.MeshBasicMaterial({ color: 0x2f6b4f }));
+      land.rotation.x = -Math.PI / 2; land.position.y = -0.5;
+      const sea = new THREE.Mesh(new THREE.RingGeometry(900, 2400, 64), new THREE.MeshBasicMaterial({ color: 0x1f4f8a }));
+      sea.rotation.x = -Math.PI / 2; sea.position.y = -0.4;
+      this.far.add(moon, land, sea);
     }
   }
 
   private draw() {
     const p = this.player;
-    const eye = eyeOf(p);
+    const eye = eyeOf(p), f = lookOf(p), up = upOf(p);
     this.camera.position.set(eye[0], eye[1], eye[2]);
-    const f = lookDir(p.yaw, p.pitch);
+    this.camera.up.set(up[0], up[1], up[2]);
     this.camera.lookAt(eye[0] + f[0], eye[1] + f[1], eye[2] + f[2]);
+    /* A flip tips the view forward (or back) by a part of the turn (flipView); 0 keeps the eyes level. */
+    if (p.flip) this.camera.rotateX((-p.flip.dir * p.flip.turned * TUNE.flipView * Math.PI) / 180);
+    /* Sprint widens the view, as in the game (70° to 80°); flight a little more. */
+    const fov = p.flying ? 84 : p.sprinting ? 80 : 70;
+    if (Math.abs(this.camera.fov - fov) > 0.05) { this.camera.fov += (fov - this.camera.fov) * 0.2; this.camera.updateProjectionMatrix(); }
     this.camera.updateMatrixWorld();
-    /* The line from the right hand, low in the view (as the takes draw it), to the anchor (or as far as it has flown). */
+    const hand = new THREE.Vector3(0.32, -0.28, -0.5).applyMatrix4(this.camera.matrixWorld);
+    const lay = (mesh: THREE.Mesh, to: THREE.Vector3 | null) => {
+      mesh.visible = !!to && hand.distanceTo(to) > 0.01;
+      if (!to) return;
+      mesh.position.copy(hand).lerp(to, 0.5);
+      mesh.scale.set(1, 1, hand.distanceTo(to));
+      mesh.lookAt(to);
+    };
     const ln = p.line;
-    if (ln) {
-      const hand = new THREE.Vector3(0.32, -0.28, -0.5).applyMatrix4(this.camera.matrixWorld);
-      const anchor = new THREE.Vector3(...ln.anchor);
-      const end = ln.kind === "flying" ? hand.clone().lerp(anchor, Math.min(1, ln.flown / ln.distance)) : anchor;
-      const len = hand.distanceTo(end);
-      this.line.visible = len > 0.01;
-      this.line.position.copy(hand).lerp(end, 0.5);
-      this.line.scale.set(1, 1, len);
-      this.line.lookAt(end);
-      this.pad.visible = ln.kind === "held";
-      this.pad.position.copy(anchor);
-    } else { this.line.visible = false; this.pad.visible = false; }
+    const anchor = ln ? new THREE.Vector3(...ln.anchor) : null;
+    lay(this.line, ln && anchor ? (ln.kind === "flying" ? hand.clone().lerp(anchor, Math.min(1, ln.flown / ln.distance)) : anchor) : null);
+    lay(this.zipLine, p.zip ? new THREE.Vector3(...p.zip) : null);
+    const stuck = ln?.kind === "held" ? anchor : p.zip ? new THREE.Vector3(...p.zip) : null;
+    this.pad.visible = !!stuck;
+    if (stuck) this.pad.position.copy(stuck);
+    /* The sky: the Builder's background until 320 up, black with stars by 600 (only where there is a moon to fly to). */
+    const dark = this.scene.world.moon ? Math.max(0, Math.min(1, (p.pos[1] - SKY_FADE[0]) / (SKY_FADE[1] - SKY_FADE[0]))) : 0;
+    this.renderer.setClearColor(0x000000, dark);
+    (this.stars.material as THREE.PointsMaterial).opacity = dark;
+    this.stars.position.copy(this.camera.position);
     this.renderer.render(this.scene3, this.camera);
   }
 
@@ -189,7 +231,7 @@ export class PlayStage {
   }
 
   private onDown = (e: MouseEvent) => {
-    if (!this.locked()) { this.renderer.domElement.requestPointerLock?.(); return; }
+    if (!this.locked()) { this.lock(); return; }
     this.buttons = e.buttons;
   };
   private onUp = (e: MouseEvent) => { this.buttons = e.buttons; };
@@ -199,15 +241,27 @@ export class PlayStage {
     this.input.yaw -= e.movementX * TURN;
     this.input.pitch = Math.max(-1.55, Math.min(1.55, this.input.pitch - e.movementY * TURN));
   };
+  /** The keys are the game's only while it has the mouse (or over the box for tests): typing elsewhere is left alone. */
+  private mine(e: KeyboardEvent) {
+    if ((e.target as HTMLElement)?.closest?.("input,textarea,select,[contenteditable]")) return false;
+    return this.locked() || !!(e.target as HTMLElement)?.closest?.("[data-playtest]") || document.activeElement === document.body;
+  }
   private onKey = (e: KeyboardEvent) => {
-    if ((e.target as HTMLElement)?.closest?.("input,textarea,[contenteditable]")) return;
+    if (!this.mine(e)) return;
     if (e.code === "KeyR") { this.reset(); return; }
-    if (["KeyW", "KeyA", "KeyS", "KeyD", "Space", "ShiftLeft", "ShiftRight", "ControlLeft", "ControlRight"].includes(e.code)) {
-      this.keys.add(e.code);
-      if (this.locked() || e.code === "Space") e.preventDefault();
+    if (!["KeyW", "KeyA", "KeyS", "KeyD", "KeyE", "KeyQ", "Space", "ShiftLeft", "ShiftRight", "ControlLeft", "ControlRight"].includes(e.code)) return;
+    if (!e.repeat && !this.keys.has(e.code)) {
+      const now = performance.now() / 1000, twice = now - (this.lastTap[e.code] ?? -9) < DOUBLE_TAP;
+      this.lastTap[e.code] = twice ? -9 : now;
+      if (twice && e.code === "KeyW") this.sprintOn = true;
+      if (twice && e.code === "Space") this.flyOn = !this.flyOn;
     }
+    this.keys.add(e.code);
+    e.preventDefault();
+    e.stopPropagation();
   };
-  private onKeyUp = (e: KeyboardEvent) => { this.keys.delete(e.code); };
+  /* A tap counts from its press or its release, whichever is later (a slow first press still double-taps). */
+  private onKeyUp = (e: KeyboardEvent) => { if (this.keys.delete(e.code) && (this.lastTap[e.code] ?? -9) > 0) this.lastTap[e.code] = performance.now() / 1000; };
   private onBlur = () => { this.keys.clear(); this.buttons = 0; };
 
   dispose() {
@@ -219,14 +273,13 @@ export class PlayStage {
     el.removeEventListener("contextmenu", this.onMenu);
     window.removeEventListener("mouseup", this.onUp);
     window.removeEventListener("mousemove", this.onMove);
-    window.removeEventListener("keydown", this.onKey);
-    window.removeEventListener("keyup", this.onKeyUp);
+    window.removeEventListener("keydown", this.onKey, true);
+    window.removeEventListener("keyup", this.onKeyUp, true);
     window.removeEventListener("blur", this.onBlur);
     this.ro.disconnect();
-    this.scene3.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); const mat = m.material as THREE.Material | undefined; mat?.dispose?.(); });
+    this.scene3.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose?.(); });
     for (const t of this.textures) t.dispose();
     this.renderer.dispose();
     el.remove();
   }
 }
-
