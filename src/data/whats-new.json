@@ -1426,6 +1426,18 @@
         { "words": "The second Settings panel below the coordinator panel" }
       ],
       "merge": 216
+    },
+    {
+      "merge": "lane",
+      "commit": "lane",
+      "at": "2026-11-28T03:30:00Z",
+      "added": [
+        { "words": "A chat shows on a part you marked only while it is changing that part, with the change typing in beside it", "where": "[data-livework-part]", "in": "Builder, the workspace", "explain": "Mark up a part and send it; when the chat working on it changes that part's code, its outline and cursor sit on the part and the new lines type in. Press the cursor to talk to it." },
+        { "words": "A key in the coordinator panel's head turns the chat cursors off and on, remembered after a reload", "where": "[data-livework-switch]", "in": "Builder, the C-Panel head", "explain": "The pointer key beside Settings. Off, no chat cursor or card shows anywhere until you press it again." }
+      ],
+      "removed": [
+        { "words": "Cursors and file cards for work that isn't on your screen (the stack at the right: notes, PR bodies, scripts)" }
+      ]
     }
   ]
 }
