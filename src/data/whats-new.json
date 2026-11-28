@@ -1387,6 +1387,15 @@
         { "words": "The side panel column beside the board (the board centres in its room)", "near": "[data-studio-scroll]", "side": "left" }
       ],
       "merge": 213
+    },
+    {
+      "commit": "lane",
+      "at": "2026-11-28T02:15:28Z",
+      "added": [
+        { "words": "A red mark by your chats counter when something stops a chat; hover it to see which chat, what stopped it and the fix", "where": "[data-chat-room] [data-stuck-mark]", "in": "Builder, the C-Panel head", "explain": "When a rule or the app refuses a chat, a red mark with the count sits after \"n / 5\". Hovering it shows each stuck chat, what stopped it in plain words, and how to get it going again." },
+        { "words": "The stuck chat's own card has the same red mark", "where": "[data-manager-pane] [data-stuck-mark]", "in": "Builder, the C-Panel" }
+      ],
+      "removed": []
     }
   ]
 }

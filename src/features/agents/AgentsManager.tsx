@@ -60,7 +60,7 @@ import { TopEdge, useTopHeight } from "./coordpanel/TopEdge";
 import { FilesPanel } from "./coordpanel/files/FilesPanel";
 import { useFiles } from "./coordpanel/files/store";
 import { PanelCycler } from "./coordpanel/cycler/Cycler";
-import { ChatRoom } from "./limits/ChatRoom";
+import { ChatRoom, StuckMark } from "./limits/ChatRoom";
 import { RunningOnPc } from "./running/RunningOnPc";
 import type { Who } from "./running/running";
 import { WatchLine } from "./watch/WatchLine";
@@ -489,6 +489,8 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
               );
             })}
           </b>
+          {/* 🚨 STUCK: the same red mark as by the chats counter, on the stuck chat's own card. */}
+          {chat.stuck ? <StuckMark chats={[chat]} size={11} priv={priv} /> : null}
           {/* 💠 POLISH2 (marks 1, 2, 4, 6, 12): no state dot (the pane's colour says it), no area tag, no turns count. The
               long bar says what the chat uses on the PC, and the dot inside it whether the chat is using usage now. */}
           {feeds.pc ? <PcBar chat={chat} cost={cost} heaviest={heaviest} pcKnown={pcKnown} priv={priv} look={barLook} last={cutAt(scrub(priv, chat.history[chat.history.length - 1]?.text || chat.last || ""), 60).words} onOver={(on) => setShares(on ? "all" : null)} /> : null}
@@ -1678,7 +1680,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                               {/* 🎚️ CHATS: the chat limit; it counts this coordinator's working chats. */}
                               {/* 🎛️ PANEL2 (J's e7, e8): the age stays on the slider's line: the two are one piece that never wraps apart. */}
                               <span data-head-room="" className="inline-flex shrink-0 items-center" style={{ gap: 6, whiteSpace: "nowrap" }}>
-                              <ChatRoom here={col.panes.filter((x) => x.state === "work").length + (col.coord?.state === "work" ? 1 : 0)} tone={cc.inner} />
+                              <ChatRoom here={col.panes.filter((x) => x.state === "work").length + (col.coord?.state === "work" ? 1 : 0)} tone={cc.inner} priv={priv}
+                                stuck={[...(col.coord ? [col.coord] : []), ...col.panes].filter((x) => x.stuck)} />
                               {/* 🪪 CARD (J's move, 24 Nov): the age right after "Chats at once". */}
                               <AgeMark age={coordAge} style={{ alignSelf: "center", lineHeight: "24px" }} />
                               </span>
