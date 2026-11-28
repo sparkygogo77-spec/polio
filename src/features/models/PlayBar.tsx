@@ -12,7 +12,7 @@ import type { ModelStage } from "./viewer";
 const FPS = 24;
 type Line = { time: number; duration: number; paused: boolean };
 
-export function PlayBar({ stage, className, style }: { stage: () => ModelStage | null; className?: string; style?: React.CSSProperties }) {
+export function PlayBar({ stage, className, style, slim, onEvent }: { stage: () => ModelStage | null; className?: string; style?: React.CSSProperties; slim?: boolean; onEvent?: (kind: "play" | "pause" | "seek", frame: number) => void }) {
   const [line, setLine] = React.useState<Line | null>(null);
   React.useEffect(() => {
     let raf = 0, last = "";
@@ -28,19 +28,24 @@ export function PlayBar({ stage, className, style }: { stage: () => ModelStage |
   if (!line) return null;
   const frames = Math.max(1, Math.round(line.duration * FPS));
   const frame = Math.min(frames, Math.floor(line.time * FPS) + 1);
-  const toggle = () => { const st = stage(); if (st) { st.paused = !st.paused; st.dirty = true; } };
-  const seekTo = (f: number) => stage()?.seek((f - 1) / FPS);
+  const toggle = () => { const st = stage(); if (st) { st.paused = !st.paused; st.dirty = true; onEvent?.(st.paused ? "pause" : "play", frame); } };
+  const seekTo = (f: number) => { stage()?.seek((f - 1) / FPS); onEvent?.("seek", f); };
+  /* 🏮 MODELBOARD 2 (J: "the play button being much smaller as well instead of this circular format"): inside the slim bar, no pill of its own. */
+  const box: React.CSSProperties = slim ? { display: "flex", alignItems: "center", gap: 6, color: "#fff", fontFamily: "Inter, system-ui, sans-serif", ...style }
+    : { display: "flex", alignItems: "center", gap: 8, padding: "4px 10px 4px 4px", borderRadius: 999, background: "rgba(10,6,20,.82)", border: "1px solid rgba(255,255,255,.22)", boxShadow: "0 0 14px rgba(255,146,56,.22)", color: "#fff", fontFamily: "Inter, system-ui, sans-serif", ...style };
+  const key = slim ? { width: 22, height: 22, borderRadius: 5 } : { width: 32, height: 32, borderRadius: 999 };
+  const ic = slim ? 12 : 16;
   return (
     <div data-model-play={line.paused ? "paused" : "playing"} data-frame={frame} data-frames={frames} role="group" aria-label="Play the animation"
       className={className} onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}
-      style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 10px 4px 4px", borderRadius: 999, background: "rgba(10,6,20,.82)", border: "1px solid rgba(255,255,255,.22)", boxShadow: "0 0 14px rgba(255,146,56,.22)", color: "#fff", fontFamily: "Inter, system-ui, sans-serif", ...style }}>
+      data-slim={slim ? "" : undefined} style={box}>
       <button type="button" data-model-play-toggle="" aria-label={line.paused ? "Play" : "Pause"} title={line.paused ? "Play (it loops)" : "Pause on this frame"}
-        className="tactile inline-flex shrink-0 items-center justify-center rounded-full hover:brightness-110"
-        style={{ width: 32, height: 32, background: "#ff9238", color: "#1a0d02", border: 0 }} onClick={toggle}>
-        {line.paused ? <Play style={{ width: 16, height: 16, marginLeft: 2 }} fill="currentColor" /> : <Pause style={{ width: 16, height: 16 }} fill="currentColor" />}
+        className="tactile inline-flex shrink-0 items-center justify-center hover:brightness-110"
+        style={{ ...key, background: "#ff9238", color: "#1a0d02", border: 0 }} onClick={toggle}>
+        {line.paused ? <Play style={{ width: ic, height: ic, marginLeft: 1 }} fill="currentColor" /> : <Pause style={{ width: ic, height: ic }} fill="currentColor" />}
       </button>
       <input type="range" data-model-play-scrub="" aria-label="Frame" min={1} max={frames} step={1} value={frame}
-        style={{ flex: 1, minWidth: 120, accentColor: "#ff9238" }}
+        style={{ flex: 1, minWidth: slim ? 80 : 120, height: slim ? 14 : undefined, accentColor: "#ff9238" }}
         onChange={(e) => seekTo(Number(e.target.value))} />
       <span data-model-play-frame="" style={{ fontSize: 11.5, color: "#d9d0ee", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{frame} / {frames}</span>
     </div>

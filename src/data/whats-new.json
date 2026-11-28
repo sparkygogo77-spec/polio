@@ -1546,6 +1546,22 @@
         { "words": "Chat lengths: each coordinator’s peak context over time in 3D, with a line saying whether it falls, and what each of its chats spent as bars", "where": "[data-graphs-key]", "in": "C-Panel head, the chart key", "explain": "Press the chart key beside Settings: the workspace shows every coordinator’s peak as a coloured sphere with the trendline, and under it one row per coordinator of its chats’ bars with emoji, name and tokens. Drag the graph to turn it; Esc closes it." }
       ],
       "removed": []
+    },
+    {
+      "merge": 227,
+      "commit": "lane",
+      "at": "2026-11-28T06:30:00Z",
+      "added": [
+        { "words": "Pick what stands behind a model: nebula, black, grey, midnight, dusk or light, top right; it is remembered", "where": "[data-model-bg-picker]", "in": "A model open in the workspace" },
+        { "words": "One slim bar under the model: Mark up, Record, the folder's models and a small Play with its scrubber", "where": "[data-model-bar]", "in": "A model open in the workspace", "explain": "Everything for the model in one thin line; the help shows when you point at the model." },
+        { "words": "Record: your turns, their speed, your strokes and stills become one line in your terminal, with a cube", "where": "[data-model-record]", "in": "A model open in the workspace", "explain": "Press Rec, turn the model and draw; the camera key keeps a view. Stop puts a short JSON and the stills in your terminal, ready to send." },
+        { "words": "Lanterns sorts by size, length and complexity, and filters by kind of action", "where": "[data-cpanel-files-sort]", "in": "C-Panel → Files → Lanterns" }
+      ],
+      "removed": [
+        { "words": "The grid lines under a model (the faint red and green axes stay)" },
+        { "words": "The round play button and the stacked bars under a model" },
+        { "words": "The 'Drag turns' help line under a model" }
+      ]
     }
   ]
 }

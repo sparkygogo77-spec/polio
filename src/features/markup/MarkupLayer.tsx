@@ -95,6 +95,9 @@ export const BOX_SEND = "[data-void-input] [data-void-send='say'], [data-void-in
 function boxSendOnScreen(): Element | null {
   return [...document.querySelectorAll(BOX_SEND)].find((e) => { const r = e.getBoundingClientRect(); return onScreen(r) && uncovered(e); }) ?? null;
 }
+function passHoles(holes: Box[]) {
+  for (const el of document.querySelectorAll<HTMLElement>("[data-markup-pass]")) { const r = rectOf(el); if (r && uncovered(el)) holes.push(r); }
+}
 function findHome(): Home | null {
   const dock = [...document.querySelectorAll<HTMLElement>("[data-markup-dock]")].find((d) => uncovered(d));
   if (!dock) return null;
@@ -104,6 +107,8 @@ function findHome(): Home | null {
   const pop = dock.querySelector("[data-markup-list]");
   const popBox = pop && dock.dataset.markupDock === "folded" ? rectOf(pop) : null;
   if (popBox) holes.push(popBox);
+  /* 🏮 MODELBOARD 2: a model's slim bar and its Mark up panel take presses through the layer (Send, ×, Rec, Play). */
+  passHoles(holes);
   const typing = typingHoles(holes);
   return { slot: dock, hole, holes, tint: SOFT, folded: dock.dataset.markupDock === "folded", typing };
 }
@@ -617,7 +622,7 @@ function Layer() {
   const zoomed = z.k !== 1;
   const look = React.useCallback(() => {
     const next = zoomed ? null : findHome(); setHome((was) => (sameHome(was, next) ? was : next));
-    const own: Box[] = []; if (!next && !zoomed) typingHoles(own);
+    const own: Box[] = []; if (!next && !zoomed) { typingHoles(own); passHoles(own); }
     setFree((was) => (was.length === own.length && was.every((h, i) => h.x === own[i]!.x && h.y === own[i]!.y && h.w === own[i]!.w && h.h === own[i]!.h) ? was : own));
     setCoordOn([...document.querySelectorAll("[data-void-input]")].some((f) => { const r = f.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < window.innerHeight; }));
     setBoxSend(!!boxSendOnScreen());

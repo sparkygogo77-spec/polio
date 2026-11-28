@@ -40,12 +40,25 @@ export type ModelProjectTag = { id: string; name: string; colour: string };
 export type FloatSource = { name: string; url?: string; files?: File[]; project?: ModelProjectTag; ext?: "blend" | "glb" };
 
 /**
- * 🏮 MODELBOARD background round (J, 28 Nov 2026: "either we make the nebula black or this grid or we keep it while
- * viewing the model over the space with or without a grid"): what stands behind a model in view. The nebula with a
- * faint floor grid is the pick; the other two stay for the round's pictures (`__floatModels.bg`).
+ * 🏮 MODELBOARD 2 (J, 28 Nov 2026: "give me the option in the top right of the workspace to change the nebula
+ * background to some other options black grey etc."): what stands behind a model in view, picked at the top right
+ * and remembered in this browser. Every one has the faint red and green axes under the model, no grid lines.
  */
-export type StageBg = "nebula" | "nebula-grid" | "black-grid";
-export const STAGE_BG: StageBg = "nebula-grid";
+export const STAGE_BGS = [
+  { id: "nebula", label: "Nebula", fill: null },
+  { id: "black", label: "Black", fill: "#000000" },
+  { id: "grey", label: "Grey", fill: "#3a3a3d" },
+  { id: "midnight", label: "Midnight", fill: "#0b1533" },
+  { id: "dusk", label: "Dusk", fill: "#2a1238" },
+  { id: "light", label: "Light", fill: "#d9d9de" },
+] as const;
+export type StageBg = (typeof STAGE_BGS)[number]["id"];
+export const STAGE_BG: StageBg = "nebula";
+const BG_KEY = "polio.model-bg.v1";
+const keptBg = (): StageBg => {
+  try { const v = localStorage.getItem(BG_KEY); return STAGE_BGS.some((b) => b.id === v) ? (v as StageBg) : STAGE_BG; } catch { return STAGE_BG; }
+};
+export const bgFill = (b: StageBg) => STAGE_BGS.find((x) => x.id === b)?.fill ?? null;
 
 const KEY = "polio.float-models.v1";
 const DB = "polio-float-models";
@@ -98,7 +111,7 @@ async function forget(id: string) {
 /** Once per tab: the models left floating last time, with their bytes. A model whose bytes are gone is dropped. */
 export async function loadFloating() {
   if (useFloatModels.getState().loaded) return;
-  useFloatModels.setState({ loaded: true });
+  useFloatModels.setState({ loaded: true, bg: keptBg() });
   let was: FloatModel[] = [];
   try { was = JSON.parse(localStorage.getItem(KEY) ?? "[]") as FloatModel[]; } catch { was = []; }
   if (!Array.isArray(was) || !was.length) return;
@@ -227,7 +240,7 @@ export function stepModel(from: string, next: FloatSource, page: Box | null): st
   return id;
 }
 
-export const setStageBg = (bg: StageBg) => useFloatModels.setState({ bg });
+export const setStageBg = (bg: StageBg) => { useFloatModels.setState({ bg }); try { localStorage.setItem(BG_KEY, bg); } catch { /* this visit only */ } };
 
 /** At most this many columns side by side (J, 28 Nov 2026: "2 shouldnt be the limit"). */
 export const MAX_COLUMNS = 8;

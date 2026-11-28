@@ -186,7 +186,7 @@ export class ModelStage {
     const divisions = Math.round((half * 2) / step);
     const lines = new THREE.GridHelper(half * 2, divisions, 0x5a5a5a, 0x444444);
     g.add(lines);
-    if (this.floorOn) for (const m of [lines.material].flat()) { m.transparent = true; m.opacity = 0.35; m.depthWrite = false; }
+    if (this.floorOn) this.faint(g, lines);
     const axis = (color: number, a: THREE.Vector3, b: THREE.Vector3) => {
       const geo = new THREE.BufferGeometry().setFromPoints([a, b]);
       g.add(new THREE.Line(geo, new THREE.LineBasicMaterial({ color })));
@@ -311,13 +311,24 @@ export class ModelStage {
     if (!this.floating || this.floorOn === on) return;
     this.floorOn = on;
     if (on) {
-      this.grid.traverse((o) => {
-        const mat = (o as THREE.Line).material as THREE.Material | undefined;
-        if (mat) { mat.transparent = true; mat.opacity = 0.35; mat.depthWrite = false; }
-      });
+      this.faint(this.grid, this.grid.children[0]);
       this.scene.add(this.grid);
     } else this.scene.remove(this.grid);
     this.dirty = true;
+  }
+
+  /** 🏮 MODELBOARD 2 (J: "remove the grid lines and keep only the red and green axis lines faintly"): no grid, faint axes. */
+  private faint(g: THREE.Object3D, lines: THREE.Object3D | undefined) {
+    if (lines) lines.visible = false;
+    g.traverse((o) => {
+      const mat = (o as THREE.Line).material as THREE.Material | undefined;
+      if (mat && o !== lines) { mat.transparent = true; mat.opacity = 0.45; mat.depthWrite = false; }
+    });
+  }
+
+  /** 🏮 MODELBOARD 2: is the floor's grid drawn (the checks): false with only the axes. */
+  floorState(): { on: boolean; gridLines: boolean; axes: number } {
+    return { on: this.floorOn && this.scene.children.includes(this.grid), gridLines: !!this.grid.children[0]?.visible, axes: this.grid.children.length - 1 };
   }
 
   /** What is playing, for the checks: the file's clips (name, seconds, where it is) and the charge's place. */

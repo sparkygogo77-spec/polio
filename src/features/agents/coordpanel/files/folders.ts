@@ -6,7 +6,9 @@ import type { BuildKind, Project, ProjectGroup } from "@/features/builds/store";
 
 const kindOf = (p: Pick<Project, "kind">): BuildKind => p.kind ?? "site";
 
-export interface ModelFile { name: string; path: string; ext: "blend" | "glb"; size: number; at: number }
+/** 🏮 MODELBOARD 2: frames, vertices, faces and clips, read by the Helper off the model's .glb (none for an unopened .blend). */
+export interface ModelStats { frames: number; verts: number; faces: number; clips: number }
+export interface ModelFile { name: string; path: string; ext: "blend" | "glb"; size: number; at: number; stats?: ModelStats }
 export interface ModelGroup { name: string; models: ModelFile[] }
 export interface ModelProject { id: string; name: string; groups: ModelGroup[]; count: number }
 export interface ModelList { ok: true; projects: ModelProject[]; blender: boolean }
@@ -67,7 +69,8 @@ export function onePerModel(models: readonly ModelFile[]): ModelItem[] {
   return [...by.values()].map((same) => {
     const glb = same.find((m) => m.ext === "glb"), blend = same.find((m) => m.ext === "blend");
     const open = glb ?? blend ?? same[0]!;
-    return { ...open, at: Math.max(...same.map((m) => m.at)), blendPath: (blend ?? open).path, both: !!glb && !!blend };
+    const stats = glb?.stats ?? blend?.stats ?? open.stats;
+    return { ...open, at: Math.max(...same.map((m) => m.at)), blendPath: (blend ?? open).path, both: !!glb && !!blend, size: Math.max(...same.map((m) => m.size)), ...(stats ? { stats } : {}) };
   }).sort((a, b) => b.at - a.at);
 }
 
@@ -111,3 +114,41 @@ export function shelvesOf(groups: readonly ModelGroup[], filter: TypeFilter = "a
   const order = { Animations: 0, Models: 1, Other: 2 } as const;
   return out.sort((a, b) => order[a.kind] - order[b.kind] || rank(a.area) - rank(b.area) || (b.series[0]?.models[0]?.at ?? 0) - (a.series[0]?.models[0]?.at ?? 0));
 }
+
+/**
+ * 🏮 MODELBOARD 2 (J, 28 Nov 2026: "sort by type of action animation, file size, length, or complexity that can be
+ * easily calculated"): what kind of move a model is, from the words in its name and folder (J's own naming: super_jump,
+ * flight_slam, eye_beam …), and the orders he can pick. A model with no number for an order goes last.
+ */
+export const ACTIONS: { id: string; label: string; words: RegExp }[] = [
+  { id: "jump", label: "Jumps", words: /jump|leap|land|rise|takeoff|take_off/ },
+  { id: "beam", label: "Beams", words: /beam|laser|blast|bolt|lightning|ray/ },
+  { id: "flight", label: "Flight", words: /flight|fly|flying|air|hover|glide/ },
+  { id: "run", label: "Runs", words: /run|sprint|dash|slide|walk|runner/ },
+  { id: "strike", label: "Strikes", words: /strike|slam|flurry|punch|kick|grab|throw|combat|impact|barrage|smash/ },
+  { id: "pose", label: "Poses", words: /pose|kneel|lean|stand|idle/ },
+  { id: "charge", label: "Charges", words: /charge|glow|flare|swirl|light/ },
+];
+export function actionOf(m: Pick<ModelFile, "name" | "path">): string {
+  /* The file's own name first, then its folders: eye_beam_chain in combat is a beam. */
+  const w = `${m.name}`.toLowerCase().replace(/[^a-z]+/g, "_");
+  const f = m.path.toLowerCase().replace(/[^a-z]+/g, "_");
+  return ACTIONS.find((a) => a.words.test(w))?.id ?? ACTIONS.find((a) => a.words.test(f))?.id ?? "other";
+}
+export type SortBy = "newest" | "size" | "length" | "complexity";
+export const SORTS: { id: SortBy; label: string }[] = [
+  { id: "newest", label: "Newest" }, { id: "size", label: "Size" }, { id: "length", label: "Length" }, { id: "complexity", label: "Complexity" },
+];
+export function sortValue(m: ModelItem, by: SortBy): number | null {
+  if (by === "newest") return m.at;
+  if (by === "size") return m.size;
+  if (by === "length") return m.stats ? m.stats.frames : null;
+  return m.stats ? m.stats.faces || m.stats.verts : null;
+}
+/** One flat list in that order, biggest first; the ones with no number keep their place after the rest. */
+export function sortModels(list: readonly ModelItem[], by: SortBy): ModelItem[] {
+  const known = list.filter((m) => sortValue(m, by) != null).sort((a, b) => sortValue(b, by)! - sortValue(a, by)!);
+  return [...known, ...list.filter((m) => sortValue(m, by) == null)];
+}
+export const sizeWords = (b: number) => (b >= 1e6 ? `${(b / 1e6).toFixed(b >= 1e7 ? 0 : 1)} MB` : `${Math.max(1, Math.round(b / 1e3))} kB`);
+export const countWords = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n));

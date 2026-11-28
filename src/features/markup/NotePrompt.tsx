@@ -12,7 +12,7 @@
  * click on the line itself. `useNoteAsk` carries the ask; the panel opens its box and this puts the caret in the line.
  */
 import * as React from "react";
-import { CHIP, chipKind, MoveChip } from "./Chip";
+import { CHIP, chipKind, MoveChip, ChipMark } from "./Chip";
 import { markWord, nextOf, rowWords, type Edit } from "./edits";
 import { removeKept, setEdits, shownN, useKept } from "./kept";
 import { noteAsked, pointStack, useEditStack, useNoteAsk } from "./store";
@@ -30,6 +30,8 @@ export const tagOf = (e: Edit) => (e.kind === "move" || e.kind === "swap" || e.k
  */
 export function EditsButton({ tone }: { tone: string }) {
   const n = useKept((s) => s.edits.length);
+  /* 🏮 MODELBOARD 2 (J: "I want the file to popup with a little design icon"): the newest line from a model shows its cube on the key. */
+  const model = useKept((s) => [...s.edits].reverse().find((e) => e.model) ?? null);
   const pinned = useEditStack((s) => s.pinned);
   const open = useEditStack((s) => s.hover || s.pinned);
   if (!n) return null;
@@ -38,7 +40,7 @@ export function EditsButton({ tone }: { tone: string }) {
     <button type="button" data-line-edits={n} data-press-key="" aria-expanded={open} aria-pressed={pinned} title={words} aria-label={words} {...pressKeyProps<HTMLButtonElement>()}
       onPointerEnter={() => pointStack(true)} onPointerLeave={() => pointStack(false)} onClick={() => useEditStack.setState((s) => ({ pinned: !s.pinned }))}
       style={{ flex: "none", alignSelf: "flex-end", height: 22, minWidth: 28, margin: "5px 0", padding: "0 6px", borderRadius: 6, fontSize: 11.5, fontWeight: 800, fontFamily: mono, color: open ? "#04121c" : tone, background: open ? tone : `${tone}26`, border: `1px solid ${tone}aa`, boxShadow: `0 1px 0 ${tone}44, inset 0 1px 0 rgba(255,255,255,.14)` }}>
-      +{n}
+      {model ? <span data-line-edits-cube={model.model} style={{ display: "inline-flex", verticalAlign: "-2px", marginRight: 3 }}><ChipMark edit={model} size={13} /></span> : null}+{n}
     </button>
   );
 }
@@ -82,6 +84,8 @@ export function NotePrompt({ tone, stacked = false }: { tone: string; stacked?: 
             <span data-note-tag={n} data-note-kind={e.kind} aria-hidden style={{ flex: "none", minWidth: 16, textAlign: "right", fontSize: 15, fontWeight: 900, lineHeight: 1, color: c, background: "transparent" }}>{n}</span>
             {/* 🖍️ PICKMARK 3 (J's pick "blue 2"): a move wears its chip here, the part in a blue ring with four arrowheads. */}
             {chipKind(e) === "move" ? <span style={{ flex: "none", display: "inline-flex" }}><MoveChip src={pics[e.id]?.chip ?? null} size={20} /></span> : null}
+            {/* 🏮 MODELBOARD 2 (J: "give it the cube"): a line from a model wears the cube, Blender orange for a .blend. */}
+            {e.model ? <span data-note-cube={e.model} style={{ flex: "none", display: "inline-flex" }}><ChipMark edit={e} size={16} /></span> : null}
             {linked !== undefined ? <b data-note-link={`${n}→${nOf(linked)}`} style={{ flex: "none", color: c, fontSize: 11 }}>→ {nOf(linked)}</b> : null}
             {/* 🖍️ PICKMARK: a change made on the board says itself (what changed, which chat and question it reaches); its note stays beside it. */}
             {e.said ? <span data-note-said={n} title={e.said} style={{ flex: "3 1 0", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "#fff", fontSize: 12 }}>{rowWords(e)}</span> : null}
