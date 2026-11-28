@@ -1684,6 +1684,7 @@
       "removed": [
         { "words": "The controls strip along the bottom of Play (now in the Esc menu)" }
       ]
-    }
+    },
+    {"merge": 239, "commit": "lane", "at": "2026-11-28T20:00:00Z", "added": [{"words": "A Kits page: every kit with its own icon, what it does in plain words, what it may change, the chats on it now and when its file last changed", "where": "[data-head-skilltree]", "in": "C-Panel head, the gold network icon", "explain": "Press it: each kit is a card on the workspace. A new kit on your PC shows up by itself; the icon at the top right switches to the skill tree."}, {"words": "A chat line that names its kit (“Started with kit builder-lane”) shows that kit's icon; press it to open the Kits page at that kit", "where": "[data-kit-link]", "in": "C-Panel, a chat pane"}, {"words": "Each chat pane shows its kit icon after its name (hammer Builder, crown Coordinator, telescope Research…)", "where": "[data-kit-badge]", "in": "C-Panel, each chat pane"}], "removed": []}
   ]
 }

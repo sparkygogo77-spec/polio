@@ -7,13 +7,13 @@
  */
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { X } from "lucide-react";
+import { LayoutList, Network, X } from "lucide-react";
 import { HELPER_ORIGIN } from "../context";
 import type { LaneChat, LanesFeed } from "../lanes";
 import { STATE_COLOUR } from "../lanes";
-import { CORE, KITS, usesOf, wordsLabel, type Kit, type KitId } from "./kits";
+import { CORE, changedLabel, mayWords, setLiveKits, useKits, usesOf, wordsLabel, type Kit, type KitId, type KitRead } from "./kits";
 import { KitIcon } from "./KitIcon";
-import { closeSkillTree, openKitNode, useSkillTree, type TreeLook } from "./store";
+import { closeSkillTree, openKitNode, setLook, useSkillTree, type TreeLook } from "./store";
 
 const INK = "#f6f1ff", SOFT = "#d9d0ee";
 const SANS = "Inter, system-ui, sans-serif";
@@ -21,12 +21,23 @@ const SANS = "Inter, system-ui, sans-serif";
 type P = { x: number; y: number };
 type Layout = { at: Record<KitId, P>; edges: [KitId, KitId][]; elbow: boolean };
 
-const BASE: KitId[] = ["coordinator", "builder-lane", "console-lane", "harness-lane", "modelling-lane", "research-lane"];
-const ADDS = KITS.filter((k) => k.extends);
-const parentEdges = (): [KitId, KitId][] => ADDS.flatMap((a) => a.extends!.map((p) => [p, a.id] as [KitId, KitId]));
+const KNOWN_BASE: KitId[] = ["coordinator", "builder-lane", "console-lane", "harness-lane", "modelling-lane", "research-lane"];
+
+/** 🧰 KITSPAGE: kits the layouts below do not know (a new kit folder) stand in a row along the foot. */
+function withNew(at: Record<KitId, P>, kits: Kit[]): Record<KitId, P> {
+  const fresh = kits.filter((k) => !at[k.id]);
+  fresh.forEach((k, i) => { at[k.id] = { x: (i + 1) / (fresh.length + 1), y: 0.94 }; });
+  return at;
+}
 
 /** Where each node stands, as fractions of the workspace, per look. */
-export function layoutOf(look: TreeLook): Layout {
+export function layoutOf(look: TreeLook, kits: Kit[] = useKits.getState().kits): Layout {
+  const BASE = KNOWN_BASE.filter((id) => kits.some((k) => k.id === id));
+  const ADDS = kits.filter((k) => k.extends);
+  const edges = (): [KitId, KitId][] => [
+    ...kits.filter((k) => !k.extends).map((k) => ["core", k.id] as [KitId, KitId]),
+    ...ADDS.flatMap((a) => a.extends!.filter((p) => kits.some((k) => k.id === p)).map((p) => [p, a.id] as [KitId, KitId])),
+  ];
   if (look === "grid") {
     const at = {
       core: { x: 0.1, y: 0.5 },
@@ -34,7 +45,7 @@ export function layoutOf(look: TreeLook): Layout {
       "builder-lane": { x: 0.6, y: 0.2 }, "console-lane": { x: 0.6, y: 0.5 }, "harness-lane": { x: 0.6, y: 0.8 },
       "drawing-loop": { x: 0.86, y: 0.32 }, "merge-request": { x: 0.86, y: 0.68 },
     } as Record<KitId, P>;
-    return { at, edges: [...BASE.map((b) => ["core", b] as [KitId, KitId]), ...parentEdges()], elbow: true };
+    return { at: withNew(at, kits), edges: edges(), elbow: true };
   }
   if (look === "orbit") {
     const at = { core: { x: 0.5, y: 0.5 } } as Record<KitId, P>;
@@ -45,33 +56,30 @@ export function layoutOf(look: TreeLook): Layout {
       at[id] = { x: 0.5 + 0.25 * Math.cos(a), y: 0.5 + 0.3 * Math.sin(a) };
     });
     ADDS.forEach((k, i) => {
-      const ps = k.extends!.map((p) => angle[p] ?? 0);
+      const ps = k.extends!.length ? k.extends!.map((p) => angle[p] ?? 0) : [Math.PI / 2];
       const a = ps.reduce((t, v) => t + v, 0) / ps.length + (i ? 0.25 : -0.25);
       at[k.id] = { x: 0.5 + 0.42 * Math.cos(a), y: 0.5 + 0.44 * Math.sin(a) };
     });
-    return { at, edges: [...BASE.map((b) => ["core", b] as [KitId, KitId]), ...parentEdges()], elbow: false };
+    return { at: withNew(at, kits), edges: edges(), elbow: false };
   }
   const at = { core: { x: 0.5, y: 0.12 } } as Record<KitId, P>;
   BASE.forEach((id, i) => { at[id] = { x: 0.09 + i * 0.164, y: 0.45 }; });
   at["drawing-loop"] = { x: 0.3, y: 0.8 };
   at["merge-request"] = { x: 0.5, y: 0.8 };
-  return { at, edges: [...BASE.map((b) => ["core", b] as [KitId, KitId]), ...parentEdges()], elbow: true };
+  return { at: withNew(at, kits), edges: edges(), elbow: true };
 }
 
-/** The live kits from the Helper (words counted now, add-ons each brief names), when it has the route. */
-type Live = { kits: { id: string; words: number; carries?: string; budget?: number | null }[]; addOns: Record<string, string[]> };
-function useLiveKits(on: boolean): Live | null {
-  const [live, setLive] = React.useState<Live | null>(null);
+/** The live kits from the Helper (words counted now, dates, add-ons each brief names), when it has the route; into `useKits`. */
+function useLiveKits(on: boolean) {
   React.useEffect(() => {
     if (!on) return;
     const stop = new AbortController();
     fetch(`${HELPER_ORIGIN}/lanes/kits`, { cache: "no-store", signal: stop.signal })
       .then((r) => (r.ok ? r.json() : null))
-      .then((j: Live | null) => { if (j && Array.isArray(j.kits)) setLive({ kits: j.kits, addOns: j.addOns && typeof j.addOns === "object" ? j.addOns : {} }); })
+      .then((j: { kits?: KitRead[]; addOns?: Record<string, string[]> } | null) => { if (j && Array.isArray(j.kits)) setLiveKits(j.kits, j.addOns && typeof j.addOns === "object" ? j.addOns : {}); })
       .catch(() => { /* no Helper, or an older one: the kits as written in kits.ts */ });
     return () => stop.abort();
   }, [on]);
-  return live;
 }
 
 /** The workspace's box: the board's pane above the console, fixed, the board out of sight while the tree is up. */
@@ -112,24 +120,26 @@ export function SkillTreePage({ feed }: { feed: LanesFeed | null }) {
   const stage = useStage(true);
   const look = useSkillTree((s) => s.look);
   const openKit = useSkillTree((s) => s.openKit);
-  const live = useLiveKits(true);
-  const kits = React.useMemo(() => {
-    const byId = new Map((live?.kits ?? []).map((k) => [k.id.replace(/^kit-/, ""), k]));
-    return [CORE, ...KITS].map((k) => {
-      const l = byId.get(k.id);
-      return l ? { ...k, words: typeof l.words === "number" && l.words > 0 ? l.words : k.words, budget: l.budget === undefined ? k.budget : l.budget } : k;
-    });
-  }, [live]);
-  const uses = React.useMemo(() => usesOf(feed, live?.addOns), [feed, live]);
-  const lay = layoutOf(look);
+  useLiveKits(true);
+  const known = useKits((st) => st.kits);
+  const addOns = useKits((st) => st.addOns);
+  const kits = React.useMemo(() => [CORE, ...known], [known]);
+  const uses = React.useMemo(() => usesOf(feed, addOns), [feed, addOns, known]); // eslint-disable-line react-hooks/exhaustive-deps
+  const lay = layoutOf(look === "page" ? "tree" : look, known);
   React.useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") (useSkillTree.getState().openKit ? openKitNode(null) : closeSkillTree()); };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, []);
   if (!stage) return null;
-  const pos = (id: KitId) => lay.at[id];
+  const pos = (id: KitId): P => lay.at[id] ?? { x: 0.5, y: 0.94 };
   return createPortal(
+    look === "page" ? (
+      <div data-skilltree="" data-skilltree-look="page" className="absolute inset-0" style={{ fontFamily: SANS, color: INK }}>
+        <KitsPage kits={kits} uses={uses} openKit={openKit} />
+        <Corner look={look} />
+      </div>
+    ) : (
     <div data-skilltree="" data-skilltree-look={look} className="absolute inset-0" style={{ fontFamily: SANS, color: INK }} onPointerDown={(e) => { if (e.target === e.currentTarget) openKitNode(null); }}>
       {look === "grid" ? <div aria-hidden className="pointer-events-none absolute inset-0" style={{ backgroundImage: "linear-gradient(rgba(160,140,255,.10) 1px, transparent 1px), linear-gradient(90deg, rgba(160,140,255,.10) 1px, transparent 1px)", backgroundSize: "48px 48px" }} /> : null}
       {look === "orbit" ? (
@@ -150,14 +160,78 @@ export function SkillTreePage({ feed }: { feed: LanesFeed | null }) {
         })}
       </svg>
       {kits.map((k) => <Node key={k.id} k={k} at={pos(k.id)} use={uses[k.id] ?? { now: [], before: [] }} open={openKit === k.id} />)}
-      <button type="button" data-skilltree-close="" aria-label="Close the skill tree" title="Close (Esc)" onClick={closeSkillTree}
-        className="absolute grid place-items-center" style={{ right: 10, top: 8, width: 28, height: 28, borderRadius: 8, border: 0, background: "transparent", color: INK, cursor: "pointer" }}>
-        <X style={{ width: 18, height: 18 }} />
-      </button>
-    </div>,
+      <Corner look={look} />
+    </div>
+    ),
     stage,
   );
 }
+
+/** Top right: the page or the tree, and close. */
+function Corner({ look }: { look: TreeLook }) {
+  const key = (on: boolean): React.CSSProperties => ({ width: 28, height: 28, borderRadius: 8, border: 0, background: on ? "rgba(255,211,77,.18)" : "transparent", color: on ? "#ffd34d" : INK, cursor: "pointer" });
+  return (
+    <div className="absolute flex items-center" style={{ right: 10, top: 8, gap: 2, zIndex: 9 }}>
+      <button type="button" data-skilltree-look-key="page" aria-pressed={look === "page"} title="Kits as a page: what each does" onClick={() => setLook("page")} className="grid place-items-center" style={key(look === "page")}><LayoutList style={{ width: 17, height: 17 }} /></button>
+      <button type="button" data-skilltree-look-key="tree" aria-pressed={look !== "page"} title="Kits as a skill tree" onClick={() => setLook("tree")} className="grid place-items-center" style={key(look !== "page")}><Network style={{ width: 17, height: 17 }} /></button>
+      <button type="button" data-skilltree-close="" aria-label="Close the kits" title="Close (Esc)" onClick={closeSkillTree} className="grid place-items-center" style={key(false)}><X style={{ width: 18, height: 18 }} /></button>
+    </div>
+  );
+}
+
+type Use = { now: LaneChat[]; before: LaneChat[] };
+
+/**
+ * 🧰 KITSPAGE: every kit on one page, in plain words: what it does, what it may change, the chats on it now, and when
+ * its file last changed. A "Started with kit X" line opens the page at X (lit and scrolled to).
+ */
+function KitsPage({ kits, uses, openKit }: { kits: Kit[]; uses: Record<string, Use>; openKit: string | null }) {
+  const box = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    if (!openKit) return;
+    box.current?.querySelector(`[data-kitspage-kit="${CSS.escape(openKit)}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [openKit]);
+  const order = [...kits.filter((k) => k.id !== "core" && !k.extends), ...kits.filter((k) => k.extends), ...kits.filter((k) => k.id === "core")];
+  return (
+    <div ref={box} data-kitspage="" className="absolute inset-0 overflow-y-auto" style={{ padding: "44px 20px 28px" }}>
+      <div className="mx-auto grid" style={{ maxWidth: 1080, gap: 10, gridTemplateColumns: "repeat(auto-fill, minmax(330px, 1fr))" }}>
+        {order.map((k) => <KitCard key={k.id} k={k} kits={kits} use={uses[k.id] ?? { now: [], before: [] }} lit={openKit === k.id} />)}
+      </div>
+    </div>
+  );
+}
+
+function KitCard({ k, kits, use, lit }: { k: Kit; kits: Kit[]; use: Use; lit: boolean }) {
+  const may = mayWords(k.may);
+  const parents = (k.extends ?? []).map((p) => kits.find((x) => x.id === p)?.name ?? p);
+  const kind = k.id === "core" ? "Under every kit" : k.extends ? `Add-on${parents.length ? ` to ${parents.join(", ")}` : ""}` : "Kit";
+  const label: React.CSSProperties = { fontSize: 10.5, fontWeight: 800, letterSpacing: ".05em", color: SOFT };
+  return (
+    <section data-kitspage-kit={k.id} data-kitspage-lit={lit ? "" : undefined} data-kitspage-now={use.now.length}
+      style={{ padding: "11px 13px 12px", borderRadius: 10, background: "rgba(4,2,10,.84)", border: `1px solid ${lit ? k.colour : "rgba(246,241,255,.16)"}`, boxShadow: lit ? `0 0 22px ${k.colour}` : "none", transition: "box-shadow .2s, border-color .2s" }}>
+      <header className="flex items-center" style={{ gap: 10 }}>
+        <KitIcon id={k.id} size={20} ring />
+        <div className="min-w-0 flex-1">
+          <b style={{ fontSize: 15.5, fontWeight: 850 }}>{k.name}</b>
+          <div style={{ fontSize: 11.5, color: k.colour, fontWeight: 700 }}>{kind} · {wordsLabel(k.words)}{k.budget ? ` · ${k.budget} steps` : ""}</div>
+        </div>
+        <span data-kitspage-changed={k.changed ?? ""} title="When this kit's file last changed" style={{ fontSize: 11, color: SOFT, textAlign: "right", whiteSpace: "nowrap" }}>Changed<br /><b style={{ color: INK }}>{changedLabel(k.changed)}</b></span>
+      </header>
+      <p data-kitspage-does="" style={{ margin: "8px 0 0", fontSize: 13, lineHeight: 1.42, color: INK }}>{k.does ?? k.carries}</p>
+      <div style={{ ...label, marginTop: 9 }}>MAY CHANGE</div>
+      <div data-kitspage-may="" className="flex flex-wrap" style={{ gap: 4, marginTop: 3 }}>
+        {may.length ? may.map((m) => <span key={m} style={{ padding: "1px 7px", borderRadius: 6, fontSize: 11.5, fontWeight: 650, color: INK, border: `1px solid ${k.colour}88` }}>{m}</span>) : <span style={{ fontSize: 11.5, color: SOFT }}>{k.id === "core" ? "nothing on its own" : "only what its brief names"}</span>}
+      </div>
+      <div style={{ ...label, marginTop: 9 }}>CHATS ON IT NOW · {use.now.length}{use.before.length ? <span style={{ fontWeight: 600 }}> ({use.before.length} before)</span> : null}</div>
+      <div data-kitspage-chats="" className="flex flex-wrap" style={{ gap: 3, marginTop: 3, maxHeight: 76, overflowY: "auto" }}>
+        {use.now.length ? use.now.map((c) => (
+          <span key={c.id} data-skilltree-chat={c.id} title={c.title || c.name} className="inline-flex items-center" style={{ gap: 3, padding: "1px 6px", borderRadius: 6, fontSize: 11.5, fontWeight: 700, background: `${STATE_COLOUR[c.state]}22`, border: `1px solid ${STATE_COLOUR[c.state]}` }}>{chip(c) || "💬"}</span>
+        )) : <span style={{ fontSize: 11.5, color: SOFT }}>none now</span>}
+      </div>
+    </section>
+  );
+}
+
 
 const chip = (c: LaneChat) => `${(c.emoji ?? "").trim()} ${(c.code ?? c.name ?? "").toUpperCase()}`.trim();
 
@@ -213,7 +287,7 @@ function Detail({ k, use, below }: { k: Kit; use: { now: LaneChat[]; before: Lan
       <div className="flex flex-wrap" style={{ gap: "2px 12px", marginTop: 6, color: SOFT, fontSize: 12 }}>
         <span>Cost <b style={{ color: k.colour }}>{wordsLabel(k.words)}</b></span>
         {k.budget ? <span>Budget <b style={{ color: INK }}>{k.budget} steps</b></span> : null}
-        {k.extends ? <span>Adds to <b style={{ color: INK }}>{k.extends.map((p) => KITS.find((x) => x.id === p)?.name).join(", ")}</b></span> : null}
+        {k.extends ? <span>Adds to <b style={{ color: INK }}>{k.extends.map((p) => useKits.getState().kits.find((x) => x.id === p)?.name).join(", ")}</b></span> : null}
       </div>
       <div style={{ marginTop: 8, fontSize: 11, fontWeight: 800, color: STATE_COLOUR.work, letterSpacing: ".04em" }}>NOW · {use.now.length}</div>
       <div className="flex flex-wrap" style={{ gap: 3, marginTop: 3 }}>{use.now.length ? use.now.map((c) => row(c, true)) : <span style={{ color: SOFT }}>none</span>}</div>

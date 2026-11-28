@@ -11,7 +11,11 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 
-export type KitRead = { id: string; words: number; carries: string; budget: number | null; addOn: boolean };
+export type KitRead = {
+  id: string; words: number; carries: string; budget: number | null; addOn: boolean;
+  /** 🧰 KITSPAGE: what the kit lets a chat change (kit.json `write`), when its files last changed, and its own look. */
+  may: string[]; changed: string | null; name?: string; icon?: string; colour?: string; does?: string; extends?: string[];
+};
 export type KitsRead = { kits: KitRead[]; addOns: Record<string, string[]> };
 
 const words = (t: string) => (t.match(/\S+/g) ?? []).length;
@@ -35,9 +39,19 @@ export function readKits(pleo: string): KitRead[] {
       if (!statSync(dir).isDirectory()) continue;
       const md = join(dir, "SKILL.md");
       const s = existsSync(md) ? readSkill(readFileSync(md, "utf8")) : { body: "", description: "" };
-      let meta: { budget?: unknown; addOn?: unknown } = {};
+      let meta: { budget?: unknown; addOn?: unknown; write?: unknown; name?: unknown; icon?: unknown; colour?: unknown; does?: unknown; extends?: unknown } = {};
       try { meta = JSON.parse(readFileSync(join(dir, "kit.json"), "utf8")) as typeof meta; } catch { /* no kit.json: a skill alone */ }
-      out.push({ id: d.slice(4), words: words(s.body), carries: s.description.slice(0, 240), budget: typeof meta.budget === "number" ? meta.budget : null, addOn: meta.addOn === true });
+      const str = (v: unknown, n: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, n) : undefined);
+      const strs = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, 20).map((x) => x.slice(0, 120)) : []);
+      let newest = 0;
+      for (const f of ["SKILL.md", "kit.json"]) { try { newest = Math.max(newest, statSync(join(dir, f)).mtimeMs); } catch { /* missing */ } }
+      const colour = str(meta.colour, 9);
+      out.push({
+        id: d.slice(4), words: words(s.body), carries: s.description.slice(0, 240), budget: typeof meta.budget === "number" ? meta.budget : null, addOn: meta.addOn === true,
+        may: strs(meta.write), changed: newest ? new Date(newest).toISOString() : null,
+        name: str(meta.name, 40), icon: str(meta.icon, 40), colour: colour && /^#[0-9a-f]{3,8}$/i.test(colour) ? colour : undefined, does: str(meta.does, 400),
+        extends: strs(meta.extends).length ? strs(meta.extends) : undefined,
+      });
     } catch { /* unreadable: left out */ }
   }
   return out.sort((a, b) => a.id.localeCompare(b.id));
