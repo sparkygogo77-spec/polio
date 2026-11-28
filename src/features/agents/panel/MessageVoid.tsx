@@ -28,6 +28,7 @@ import { toPage } from "@/features/markup/register";
 import { clearKept, loadKept, pressOf, refusedRename, removeKept, sentWords, useKept, withoutRenames } from "@/features/markup/kept";
 import { ITERATIONS, iterLine, openMarkup, setMarkupWords, useIterations, useMarkup, withIterations } from "@/features/markup/store";
 import { NotePrompt } from "@/features/markup/NotePrompt";
+import { ModelLines } from "@/features/markup/model/ModelLines";
 import { OrbColumn, SizeReadLine } from "./orb/Orb";
 import { sizeRead, ventures } from "./orb/size";
 import { ParkTray } from "../park/ParkTray";
@@ -535,6 +536,8 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         ) : null}
         {/* 🔤 CHATTEXT Part 5: the questions are in the messages above now (where each was asked), not over the box. */}
         <NotePrompt tone={colour.outer} stacked={bare} />
+        {/* ✏️ MARKBOX (J, 28 Nov: "put these prompt lines as colored matched IN the coordinator terminal"): each mark on a model, the red cube where the number is. */}
+        <ModelLines />
         {bare ? null : typeRow}
         {drop.length ? (
           <span data-void-pictures={drop.length} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 5, fontSize: 10.5, color: DIM }}>

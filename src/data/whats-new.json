@@ -1590,6 +1590,22 @@
         { "words": "A reload keeps your place: the board's zoom and scroll, an open Mark up on a model, and its unsent marks", "where": "[data-frame]", "explain": "Before, a reload fitted the board afresh, closed Mark up and lost the marks on a model." }
       ],
       "removed": []
+    },
+    {
+      "merge": 231,
+      "commit": "lane",
+      "at": "2026-11-28T20:00:00Z",
+      "added": [
+        { "words": "You can type in a model mark's box again: spaces and Delete work, and it holds only your words", "where": "[data-mark3d-box]", "in": "a model in view → Mark up", "explain": "The made-up sentence (\"Change the … what should change?\") is gone from the box. The part names and the angle still go with the send, as data." },
+        { "words": "Mark up on a model is one slim bar along the bottom of the model box", "where": "[data-mark3d-slim]", "in": "a model in view → Mark up", "explain": "Undo, your words, stretch, colour and Send in one row over the play bar. The side panel over the model is gone; the marks list sits under the model box." },
+        { "words": "Lines you draw on from where the last ended join into one mark; closed up, they are one shape", "where": "[data-mark3d-undo]", "in": "a model in view → Mark up", "explain": "Start a line near where the last one ended and it carries on that mark. Bring it back to the start and it becomes a shape with the faces inside it. Undo splits the last line off again." },
+        { "words": "Stretch a marked part along X, Y or Z, and pick a colour for it", "where": "[data-mark3d-stretches]", "in": "a model in view → Mark up → a mark", "explain": "Drag X, Y or Z sideways to stretch (double-click puts it back); the swatch picks a colour. Both go to the chat as asks; the model itself is not changed until a chat does it." },
+        { "words": "Each mark on a model is a line in the coordinator's terminal, in its own colour, with a red cube where the number is", "where": "[data-model-line]", "in": "the coordinator's box", "explain": "Type there or in the bar: it is the same mark. A stroke on a model is no longer kept a second time as a numbered board mark." }
+      ],
+      "removed": [
+        { "words": "The \"Mark up for the modeller\" side panel over the model" },
+        { "words": "The made-up sentence in a model mark's box" }
+      ]
     }
   ]
 }

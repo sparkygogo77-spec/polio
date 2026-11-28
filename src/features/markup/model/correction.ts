@@ -55,6 +55,8 @@ export type Stroke = {
    * ink as it lay on the screen from there (fractions of the view), so a chat reads the line from two angles.
    */
   views?: AddedView[];
+  /** ✏️ MARKBOX: drawn on from where the mark's line ended (the strokes of one mark joined into one line or shape). */
+  joined?: true;
 };
 export type AddedView = { camera: Camera; screen: [number, number][] };
 export type Amount =
@@ -66,7 +68,15 @@ export type Toward =
   | { kind: "stroke"; stroke: number; where: string }
   | { kind: "colour"; hex: string; from: string }
   | { kind: "part"; part: string; zone: string; tri: number; p: V3 };
-export type Correction = { n: number; strokes: Stroke[]; verb?: Verb; amount?: Amount; toward?: Toward; words: string; sentence?: string };
+export type Correction = {
+  n: number; strokes: Stroke[]; verb?: Verb; amount?: Amount; toward?: Toward; words: string; sentence?: string;
+  /** ✏️ MARKBOX: lines joined end to end; `closed` when they meet round into a shape, with the faces inside it. */
+  joined?: { closed: boolean; faces?: FaceHit[] };
+  /** ✏️ MARKBOX: a proposed stretch of the marked part along Blender's x, y, z (1 = as it is). */
+  stretch?: { x: number; y: number; z: number };
+  /** ✏️ MARKBOX: a proposed colour for the marked part, sRGB hex. */
+  colour?: string;
+};
 
 const SAY: Record<Verb, [string, string]> = {
   move: ["Move", ""],
@@ -172,16 +182,31 @@ export function autoSentence(c: Correction): string {
   const where = mark ? whereWords(mark) : "the model";
   const seen = mark ? ` (drawn from the ${mark.camera.stop})` : "";
   const words = c.words.trim() ? `: ${c.words.trim()}` : "";
-  if (!c.verb) return `Change ${where}${words || ": what should change?"}${seen}.`;
+  const shape = c.joined ? (c.joined.closed ? ` (${c.strokes.length} lines closed into one shape)` : ` (${c.strokes.length} lines joined)`) : "";
+  const extra = [stretchWords(c.stretch), c.colour ? `colour it ${c.colour}` : ""].filter(Boolean).join(", ");
+  const tailBits = `${extra ? `; ${extra}` : ""}${words}${seen}`;
+  /* ✏️ MARKBOX: no "what should change?" filler; a mark with nothing chosen says where it is. */
+  if (!c.verb) return `${extra || words ? "Change" : "Marked"} ${where}${shape}${tailBits}.`;
   const [head, tail] = SAY[c.verb];
-  const bits = [head, where, tail, amountWords(c.amount), towardWords(c.toward)].filter(Boolean);
-  return `${bits.join(" ")}${words}${seen}.`;
+  const bits = [head, `${where}${shape}`, tail, amountWords(c.amount), towardWords(c.toward)].filter(Boolean);
+  return `${bits.join(" ")}${tailBits}.`;
 }
+
+/** ✏️ MARKBOX: a stretch in words, Blender's axes: "stretch ×1.4 left–right, ×0.8 up–down". */
+export function stretchWords(s?: { x: number; y: number; z: number }): string {
+  if (!s) return "";
+  const name = { x: "left–right", y: "front–back", z: "up–down" } as const;
+  const bits = (["x", "y", "z"] as const).filter((k) => s[k] !== 1).map((k) => `×${fix(s[k])} ${name[k]}`);
+  return bits.length ? `stretch ${bits.join(", ")}` : "";
+}
+
+/** ✏️ MARKBOX: J's own words for a mark, exactly as typed (spaces kept); the box holds only these. */
+export const ownWords = (c: Pick<Correction, "words" | "sentence">) => (c.words || "");
 
 /** What a correction still lacks: a verb, an amount, something to go toward. */
 export function gaps(c: Correction): ("what" | "how much" | "toward what")[] {
   const out: ("what" | "how much" | "toward what")[] = [];
-  if (!c.verb && !c.words.trim()) out.push("what");
+  if (!c.verb && !c.words.trim() && !c.stretch && !c.colour) out.push("what");
   if (c.verb && amountKind(c.verb) && !c.amount) out.push("how much");
   if (c.verb && wantsToward(c.verb) && !c.toward && !c.words.trim()) out.push("toward what");
   return out;

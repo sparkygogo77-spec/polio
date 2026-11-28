@@ -868,11 +868,13 @@ function Layer() {
     setDrawing(null);
     if (!pts || pts.length < 2 || Math.hypot(boxOf(pts).w, boxOf(pts).h) < 4) return;
     const shape: Shape = tool === "arrow" ? "arrow" : isClosed(pts) ? "circle" : "line";
+    /* 🪐 FLOATMODEL: over a floating model, the stroke lands on its surface as a MARK3D correction that turns with it.
+       ✏️ MARKBOX (J, 28 Nov: "it should be here in the terminal but it needs the icon where the number is"): that mark is
+       its own line in the terminal (red cube, its colour), so it is no longer kept a second time as a numbered board mark. */
+    if (landOnModels(pts, shape === "arrow" ? "arrow" : "draw")) return;
     const r = register(pts, shape);
     /* The note no longer opens by itself (J did not like note boxes): "+ note" is a click away. */
     add({ kind: "stroke", shape, points: pts, ...r });
-    /* 🪐 FLOATMODEL: over a floating model, the stroke also lands on its surface as a MARK3D correction that turns with it. */
-    landOnModels(pts, shape === "arrow" ? "arrow" : "draw");
   };
 
   /* ---------------------------------------------------------------- the list: drag a row to change the order */
