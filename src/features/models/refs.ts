@@ -15,6 +15,8 @@ export interface ModelRef {
   at: number;
   /** The frame of the take it was taken on (1-based), and whether the take was paused. */
   frame: number | null;
+  /** The take's time in seconds when it was taken (the exact moment; `frame` is what the bar showed). */
+  time?: number | null;
   /** The camera: place and aim (three.js, Y up), lens, and the game camera it rode with, if any. */
   cam: { p: [number, number, number]; t: [number, number, number]; fov: number; follow: FollowCode | null };
   /** A small JPEG data URL of the view. */

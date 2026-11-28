@@ -29,6 +29,10 @@ export const FOLLOWS: { code: FollowCode; label: string; title: string }[] = [
   { code: "3P-BACK", label: "3rd back", title: "Third person back (F5): 4 blocks behind, following the body" },
   { code: "3P-FRONT", label: "3rd front", title: "Third person front (F5 twice): 4 blocks in front, facing him" },
 ];
+/** Where a take is: seconds, its 1-based frame at its own rate, how many frames, the rate, and whether it is paused. */
+export type TakeTime = { time: number; frame: number; frames: number; fps: number; duration: number; paused: boolean };
+/** 🎞 VIEWER: the take's time and frame on a stage (null for a still model), for Mark up to save on each mark. */
+export const takeTimeOf = (stage: { takeTime(): TakeTime | null } | null | undefined): TakeTime | null => stage?.takeTime() ?? null;
 /** Player eyes above the feet, and the game's third-person distance, in blocks (one model unit is one block). */
 export const EYE = 1.62;
 export const THIRD = 4;
@@ -337,6 +341,19 @@ export class ModelStage {
   fps(): number | null {
     const tracks = this.clips.flatMap((c) => c.tracks.map((t) => t.times));
     return fpsOfTimes(tracks) ?? (this.clips.length || this.charge ? 24 : null);
+  }
+
+  /**
+   * 🎞 VIEWER (coordinator 37 for ✏️ MARKBOX: "J pauses a take with space, then draws marks, and wants the chats to know
+   * the frame he paused on"): where the take is now. `frame` is 1-based at the take's own rate (as the play bar shows
+   * it); null for a model that does not move. Mark up saves this on each mark.
+   */
+  takeTime(): TakeTime | null {
+    const t = this.timeline();
+    if (!t) return null;
+    const fps = this.fps() ?? 24;
+    const frames = Math.max(1, Math.round(t.duration * fps));
+    return { time: Math.round(t.time * 1000) / 1000, frame: Math.min(frames, Math.floor(t.time * fps) + 1), frames, fps, duration: Math.round(t.duration * 1000) / 1000, paused: t.paused };
   }
 
   /** 🎞 VIEWER: which game cameras the file has of its own (the rest are made from the body). */

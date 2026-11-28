@@ -169,6 +169,7 @@ export function ModelsPage() {
         /* 🎞 VIEWER (tests/viewer.mjs): where the camera is, the game camera it rides, the take's clock. */
         pose: () => ({ p: st!.camera.position.toArray(), t: st!.controls.target.toArray(), fov: st!.camera.fov, follow: st!.follow }),
         timeline: () => st!.timeline(),
+        takeTime: () => st!.takeTime(),
       };
       /* For the checks (tests/mark3d.mjs): the mark-up, and points of the model on the screen. */
       (window as unknown as { __mark3d?: unknown }).__mark3d = {

@@ -86,6 +86,15 @@ try {
   check("…but not while typing in a box (the space goes in the box)", (await play()) === "playing" && typed === " ", `${await play()} "${typed}"`);
   await page.locator("[data-model-note]").fill("");
 
+  /* 1b: the paused frame, for Mark up to save on each mark (takeTime). */
+  await page.evaluate(() => document.activeElement?.blur?.());
+  await page.keyboard.press("Space");
+  await page.waitForTimeout(150);
+  const tt = await page.evaluate(() => window.__polioModels.takeTime());
+  const shown = await frame();
+  check("1. …the viewer gives the paused take's time and frame (takeTime), the same frame the bar shows", !!tt && tt.paused && tt.frame === shown && tt.fps === 24 && tt.frames === 48 && Math.abs(tt.time - (tt.frame - 1) / 24) < 1 / 24, JSON.stringify({ tt, shown }));
+  await page.keyboard.press("Space");
+
   /* 2 */
   const fps24 = await page.evaluate(() => document.querySelector("[data-model-play-fps]")?.getAttribute("data-model-play-fps"));
   check("2. the play bar shows the take's frame rate from the file: 24 fps", fps24 === "24" && (await page.locator("[data-model-play-fps]").innerText()).includes("24 fps"), String(fps24));
