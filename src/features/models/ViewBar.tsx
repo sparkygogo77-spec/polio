@@ -10,11 +10,13 @@
  * number opens the stills, and a press on one goes back to that view (and its frame).
  */
 import * as React from "react";
-import { Camera, Download, Orbit, X } from "lucide-react";
+import { Camera, Download, Gamepad2, Orbit, X } from "lucide-react";
 import { FOLLOWS, type FollowCode, type ModelStage } from "./viewer";
 import { addRef, removeRef, smallJpeg, useRefs, type ModelRef } from "./refs";
 
 const ON = "rgba(63,182,255,.38)";
+/** 🎮 PLAYTEST: the playable web swing, loaded only when Play is pressed. */
+const Playtest = React.lazy(() => import("@/features/playtest/Playtest").then((m) => ({ default: m.Playtest })));
 const key: React.CSSProperties = { height: 22, padding: "0 6px", borderRadius: 5, fontSize: 11, fontWeight: 600, color: "#fff", border: "1px solid rgba(255,255,255,.2)", whiteSpace: "nowrap" };
 
 /** Takes a still of the stage as it is now, with its camera and frame, into the model's references. */
@@ -47,6 +49,7 @@ export function ViewBar({ stage, model, style }: { stage: () => ModelStage | nul
   const [own, setOwn] = React.useState<FollowCode[]>([]);
   const [open, setOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
+  const [playing, setPlaying] = React.useState(false);
   const refs = useRefs((s) => s.all[model]?.refs) ?? [];
   /* The stage can leave a game camera by itself (a numpad view, Reset): the keys read it. */
   React.useEffect(() => {
@@ -80,6 +83,11 @@ export function ViewBar({ stage, model, style }: { stage: () => ModelStage | nul
           {own.includes(f.code) ? <span aria-hidden style={{ position: "absolute", top: 2, right: 2, width: 4, height: 4, borderRadius: 4, background: "#ff9238" }} /> : null}
         </button>
       ))}
+      <button type="button" data-model-game="" aria-pressed={playing} title="Play: the web swing yourself, 1st person, mouse and keys (the takes' physics)" className="tactile inline-flex items-center gap-1"
+        style={{ ...key, background: "rgba(93,255,168,.22)", border: "1px solid rgba(93,255,168,.6)" }} onClick={() => setPlaying(true)}>
+        <Gamepad2 style={{ width: 12, height: 12 }} />Play
+      </button>
+      {playing ? <React.Suspense fallback={null}><Playtest onClose={() => setPlaying(false)} /></React.Suspense> : null}
       <button type="button" data-model-still="" aria-label="Keep a still of this view" title="Keep a still of this view, with its camera, as a reference" disabled={busy}
         className="tactile inline-flex items-center gap-1" style={{ ...key, background: "rgba(255,146,56,.25)", border: "1px solid rgba(255,146,56,.6)" }} onClick={() => void shoot()}>
         <Camera style={{ width: 12, height: 12 }} />

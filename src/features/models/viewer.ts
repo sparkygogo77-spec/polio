@@ -15,6 +15,8 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { gradientSky, REVIEW_BLOOM, SKY, TrueLight } from "./float/light";
 import { chargeOf, ChargePlayer } from "./float/charge";
+import { AimOverlay } from "./aimOverlay";
+import { findShots, type AimSample, type AimShot } from "@/features/playtest/aim";
 
 export type ViewName = "front" | "back" | "right" | "left" | "top" | "bottom";
 export type Look = "material" | "solid";
@@ -128,6 +130,9 @@ export class ModelStage {
   readonly camera: THREE.PerspectiveCamera;
   readonly controls: OrbitControls;
   private host: HTMLElement;
+  /** 🎮 PLAYTEST: the crosshair over 1st, and each web shot of this take measured against it (null: not measured yet). */
+  private aimOverlay: AimOverlay | null = null;
+  private aimShotsCache: AimShot[] | null = null;
   private root: THREE.Object3D | null = null;
   private grid: THREE.Group;
   private marker: THREE.BoxHelper | null = null;
@@ -336,6 +341,7 @@ export class ModelStage {
     }
     this.clearMark();
     this.originals.clear();
+    this.aimShotsCache = null;
     this.root = obj;
     this.name = name;
     this.scene.add(obj);
@@ -495,6 +501,51 @@ export class ModelStage {
     if (!code) return;
     this.rideNow(code);
     if (code === "1P") this.hideOwnHead(true);
+    if (code === "1P") {
+      this.aimOverlay ??= new AimOverlay(this.host);
+      const r = this.renderer.domElement.getBoundingClientRect();
+      this.aimOverlay.update(this.camera, this.aimShots(), this.timeline()?.time ?? null, r.width, r.height);
+    } else this.aimOverlay?.hide();
+  }
+
+  /**
+   * 🎮 PLAYTEST: each web of this take measured against the 1st person crosshair (see playtest/aim.ts). Plays the take
+   * through once out of sight (48 looks a second) the first time it is asked, then puts it back where it was.
+   * A take with no web line (a node named …strand or …line) and anchor pad (…anchor…) has none.
+   */
+  aimShots(): AimShot[] {
+    if (this.aimShotsCache) return this.aimShotsCache;
+    this.aimShotsCache = [];
+    const root = this.root, t0 = this.timeline();
+    if (!root || !t0 || !this.mixer) return this.aimShotsCache;
+    let line: THREE.Object3D | null = null, pad: THREE.Object3D | null = null;
+    root.traverse((o) => {
+      if (!line && /(strand|web_?line)$/i.test(o.name)) line = o;
+      if (!pad && /anchor/i.test(o.name)) pad = o;
+    });
+    if (!line || !pad) return this.aimShotsCache;
+    const L = line as THREE.Object3D, P = pad as THREE.Object3D;
+    /* Shown: visible and not scaled to nothing (the takes hide the line and pad with scale 0; a zero matrix cannot be
+       read back for its scale, so the scales are multiplied up the parents). */
+    const shown = (o: THREE.Object3D) => {
+      let k = 1;
+      for (let n: THREE.Object3D | null = o; n; n = n.parent) {
+        if (!n.visible) return false;
+        k *= Math.min(Math.abs(n.scale.x), Math.abs(n.scale.y), Math.abs(n.scale.z));
+      }
+      return k > 0.05;
+    };
+    const samples: AimSample[] = [];
+    for (let t = 0; t <= t0.duration + 1e-6; t += 1 / 48) {
+      this.seek(t);
+      const b = this.body();
+      if (!b) break;
+      const p = P.getWorldPosition(new THREE.Vector3());
+      samples.push({ t, eye: b.eye.toArray() as [number, number, number], forward: b.forward.toArray() as [number, number, number], line: shown(L), pad: p.toArray() as [number, number, number], padOn: shown(P) });
+    }
+    this.seek(t0.time);
+    this.aimShotsCache = findShots(samples);
+    return this.aimShotsCache;
   }
   private rideNow(code: FollowCode) {
     const own = this.fileCams.get(code);
@@ -530,6 +581,7 @@ export class ModelStage {
   /** The free orbit again, with the viewer's own 40° lens. */
   private leaveFollow() {
     this.hideOwnHead(false);
+    this.aimOverlay?.hide();
     if (!this.follow && this.camera.fov === 40) return;
     this.follow = null;
     this.controls.enabled = true;
@@ -860,6 +912,7 @@ export class ModelStage {
   dispose() {
     this.disposed = true;
     cancelAnimationFrame(this.raf);
+    this.aimOverlay?.dispose();
     this.mixer?.stopAllAction();
     if (this.root) this.mixer?.uncacheRoot(this.root);
     this.ro.disconnect();

@@ -173,6 +173,8 @@ export function ModelsPage() {
         /* 🐢 STUTTER (tests/stutter-firstperson.mjs): ride a game camera, and the canvas as drawn now. */
         follow: (c: "1P" | "3P-BACK" | "3P-FRONT" | null) => st!.setFollow(c),
         still: () => { st!.draw(); return st!.renderer.domElement.toDataURL("image/png"); },
+        /* 🎮 PLAYTEST (tests/playtest-aim.mjs): hold the take at a time, to see the aim marker after a shot. */
+        hold: (seconds: number) => { st!.seek(seconds); st!.paused = true; st!.dirty = true; },
       };
       /* For the checks (tests/mark3d.mjs): the mark-up, and points of the model on the screen. */
       (window as unknown as { __mark3d?: unknown }).__mark3d = {
