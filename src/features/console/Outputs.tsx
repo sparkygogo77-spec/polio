@@ -4,15 +4,15 @@
  * box i drew"): a row of small graphs standing on the console's top edge, over the board.
  *
  * Starts with what the Builder already reads (the lanes feed):
- * - Context: each working chat's context use over time, sampled each time the feed is read (kept for this tab);
- * - Merges: the last merges, one tick each, coloured by state (merged, waiting, failed);
- * - Checks: the checks the chats left for J, done against waiting.
+ * - Context: each working chat's context use over time, sampled each time the feed is read (kept for this tab).
+ * (🕹 CONSOLE3 P3.1, J 28 Nov 2026: the Merges and "Checks for you" graphs are gone.)
  * Each graph is also a piece J can drag into a New console (`OutputCard`).
  */
 import * as React from "react";
 import { readLanes, startLive, useLive } from "@/features/agents/feed";
-import { STATE_COLOUR, type LaneChat, type LanesFeed } from "@/features/agents/lanes";
+import { type LaneChat, type LanesFeed } from "@/features/agents/lanes";
 import { dragPiece } from "./drag";
+import { chatColours } from "./chatColour";
 
 type Sample = { t: number; pct: number };
 const SAMPLE_KEY = "polio:console:context";
@@ -43,15 +43,15 @@ function useContextSamples(feed: LanesFeed | null, readAt: number) {
 }
 
 const W = 196, H = 46;
-function Line({ points, colour }: { points: Sample[]; colour: string }) {
+function Line({ points, colour, id }: { points: Sample[]; colour: string; id: string }) {
   if (points.length < 1) return null;
   const t0 = points[0]!.t, t1 = Math.max(t0 + 1, points[points.length - 1]!.t);
   const xy = points.map((p) => `${(((p.t - t0) / (t1 - t0)) * W).toFixed(1)},${(H - (Math.min(100, p.pct) / 100) * H).toFixed(1)}`);
   if (xy.length === 1) xy.unshift(`0,${xy[0]!.split(",")[1]}`);
-  return <polyline points={xy.join(" ")} fill="none" stroke={colour} strokeWidth={1.6} strokeLinejoin="round" />;
+  return <polyline data-console-context-line={id} points={xy.join(" ")} fill="none" stroke={colour} strokeWidth={1.6} strokeLinejoin="round" />;
 }
 
-function Card({ name, value, children, id }: { name: string; value: string; children: React.ReactNode; id: OutputId }) {
+function Card({ name, value, children, id, keyRow }: { name: string; value: string; children: React.ReactNode; id: OutputId; keyRow?: React.ReactNode }) {
   return (
     <div data-console-output={id} draggable onDragStart={(e) => dragPiece(e, `out:${id}`)} title="Drag into a New console to keep this graph there"
       className="pointer-events-auto flex w-[220px] cursor-grab flex-col gap-1 rounded-md border border-white/15 bg-black/75 px-2.5 py-1.5 shadow-[0_0_12px_rgba(0,0,0,0.5)]">
@@ -62,14 +62,18 @@ function Card({ name, value, children, id }: { name: string; value: string; chil
         <line x1={0} x2={W} y1={H} y2={H} stroke="rgba(255,255,255,0.18)" />
         {children}
       </svg>
+      {keyRow}
     </div>
   );
 }
 
-const MERGE_COLOUR = (state: string) => (/merged|done|live/i.test(state) ? "#3dffae" : /fail|red|conflict/i.test(state) ? "#ff4d4d" : "#ffb547");
-
-export type OutputId = "context" | "merges" | "checks";
-export const OUTPUTS: OutputId[] = ["context", "merges", "checks"];
+/**
+ * 🕹 CONSOLE3 P3.2 (J, 28 Nov 2026): one line per chat, each in that chat's own colour, never its state's, and a key
+ * of the chats' emoji under the lines, each in its line's colour. The colour comes from the chat's code word (or its
+ * id), so a chat keeps it from one read to the next; two chats on the graph never share one.
+ */
+export type OutputId = "context";
+export const OUTPUTS: OutputId[] = ["context"];
 
 function useFeed() {
   const lanes = useLive((s) => s.lanes);
@@ -80,42 +84,28 @@ function useFeed() {
 function ContextCard() {
   const lanes = useFeed();
   const samples = useContextSamples(lanes.feed, lanes.readAt);
-  const chats = chatsOf(lanes.feed).filter((c) => c.state === "work" || c.state === "need").slice(0, 4);
+  const chats = chatsOf(lanes.feed).filter((c) => (c.state === "work" || c.state === "need") && typeof c.contextPct === "number").slice(0, 4);
+  const colour = chatColours(chats);
   const top = chats.reduce((m, c) => Math.max(m, c.contextPct ?? 0), 0);
   return (
-    <Card id="context" name="Chats' context" value={chats.length ? `${chats.length} working · top ${Math.round(top)}%` : "no chats read"}>
-      {chats.map((c) => <Line key={c.id} points={samples[c.id] ?? []} colour={STATE_COLOUR[c.state]} />)}
-    </Card>
-  );
-}
-function MergesCard() {
-  const merges = (useFeed().feed?.merges ?? []).slice(-14);
-  return (
-    <Card id="merges" name="Merges" value={merges.length ? `last ${merges.length}` : "none read"}>
-      {merges.map((m, i) => {
-        const w = W / Math.max(merges.length, 1);
-        return <rect key={`${m.n}-${i}`} x={i * w + 1} y={8} width={Math.max(2, w - 3)} height={H - 8} rx={2} fill={MERGE_COLOUR(m.state)} opacity={0.85}><title>{`#${m.n} ${m.title} (${m.state})`}</title></rect>;
-      })}
-    </Card>
-  );
-}
-function ChecksCard() {
-  const checks = useFeed().feed?.checks ?? [];
-  const done = checks.filter((c) => c.checked).length;
-  return (
-    <Card id="checks" name="Checks for you" value={checks.length ? `${done} of ${checks.length} looked at` : "none"}>
-      {checks.length ? (
-        <>
-          <rect x={0} y={H / 2 - 7} width={W} height={14} rx={7} fill="rgba(255,255,255,0.12)" />
-          <rect x={0} y={H / 2 - 7} width={(done / checks.length) * W} height={14} rx={7} fill="#3dffae" />
-        </>
-      ) : null}
+    <Card id="context" name="Chats' context" value={chats.length ? `${chats.length} working · top ${Math.round(top)}%` : "no chats read"}
+      keyRow={chats.length ? (
+        <div data-console-context-key="" className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] leading-4">
+          {chats.map((c) => (
+            <span key={c.id} data-console-context-chat={c.code || c.id} data-colour={colour[c.id]} title={`${c.emoji ?? ""} ${c.code || c.name}: ${Math.round(c.contextPct ?? 0)}% context`.trim()}
+              className="inline-flex items-center gap-1 rounded px-1" style={{ color: colour[c.id], boxShadow: `inset 0 -2px 0 ${colour[c.id]}` }}>
+              <span aria-hidden>{c.emoji || "•"}</span><span className="num">{Math.round(c.contextPct ?? 0)}%</span>
+            </span>
+          ))}
+        </div>
+      ) : null}>
+      {chats.map((c) => <Line key={c.id} id={c.id} points={samples[c.id] ?? []} colour={colour[c.id]!} />)}
     </Card>
   );
 }
 
 export function OutputCard({ id }: { id: OutputId }) {
-  return id === "context" ? <ContextCard /> : id === "merges" ? <MergesCard /> : <ChecksCard />;
+  return id === "context" ? <ContextCard /> : null;
 }
 
 export function ConsoleOutputs({ lift = 0, only }: { lift?: number; only?: OutputId[] }) {

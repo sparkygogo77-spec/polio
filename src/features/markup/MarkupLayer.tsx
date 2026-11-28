@@ -42,6 +42,7 @@ import { landOnModels } from "@/features/models/float/store";
 import { layerPaints, rowsWithPictures, rowWords as pasteRowWords } from "@/features/pasteup/compose";
 
 type Tool = "auto" | "arrow" | "area" | "move" | "focus" | "rename" | "edges";
+const TOOLS_BY_ID: Tool[] = ["auto", "arrow", "area", "move", "focus", "rename", "edges"];
 type Paint = (g: CanvasRenderingContext2D, map: (p: Pt) => Pt, k: number) => void;
 
 /* 🖍️ MARKUP4 Part 0 (J, 24 Nov, markup-ink: "White with a dark edge"): strokes, arrows and numbers are white, each
@@ -516,6 +517,12 @@ function Layer() {
   const [tool, setToolNow] = React.useState<Tool>("auto");
   const [recent, setRecent] = React.useState<Tool[]>(() => readRecent());
   const setTool = (t: Tool) => { setToolNow(t); setRecent(keepRecent(t)); };
+  /* 🕹 CONSOLE3 (One Draw): a console key that marks names Mark up's tool (`console:mark-tool`); Mark up takes it up. */
+  React.useEffect(() => {
+    const take = (e: Event) => { const t = (e as CustomEvent<string>).detail; if (TOOLS_BY_ID.includes(t as Tool)) setTool(t as Tool); };
+    window.addEventListener("console:mark-tool", take);
+    return () => window.removeEventListener("console:mark-tool", take);
+  });
   /* Folded Add bar: "⋯" shows every tool and the edit list without opening the shelf (the board keeps its size). */
   const [more, setMore] = React.useState(false);
   const [note, setNote] = React.useState("");
@@ -946,7 +953,12 @@ function Layer() {
   const strokesNow = edits.filter((e): e is StrokeEdit => e.kind === "stroke");
   const shown = rowDrag ? reorder(edits, rowDrag.from, rowDrag.to) : edits;
 
+  /* 🕹 CONSOLE3 (J, 28 Nov 2026: "it doesnt go over whatever im drawing on apparently the strokes are there just
+     invisible"): the layer cuts holes for the panel's line and keys, and the cut hid any stroke drawn across them. The
+     ink is drawn once more above the layer, uncut and taking no presses, so a stroke always shows on top. */
+  const cut = !!home || free.length > 0;
   return (
+    <>
     <div ref={layer} data-markup-layer="" className="fixed inset-0" data-markup-hole={home ? `${home.hole.x},${home.hole.y},${home.hole.w},${home.hole.h}` : undefined} data-markup-holes={home ? home.holes.length : undefined}
       style={{ zIndex: 90, cursor: tool === "move" ? "grab" : "crosshair", touchAction: "none", clipPath: home || free.length ? `path(evenodd, "M0 0H${view.w}V${view.h}H0Z${(home?.holes ?? free).map((h) => ` M${h.x} ${h.y}h${h.w}v${h.h}h${-h.w}Z`).join("")}")` : undefined }} onKeyDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}
       /* 🧊 FREEZE: a hover popup under the layer does not hear Mark up's presses as presses outside it. */
@@ -1167,6 +1179,13 @@ function Layer() {
         </div>
       </>)}
     </div>
+    {cut ? (
+      <svg data-markup-ink-over={strokesNow.length + (live ? 1 : 0)} aria-hidden className="pointer-events-none fixed inset-0 h-full w-full" style={{ zIndex: 91 }}>
+        {strokesNow.map((s) => <InkPath key={s.id} d={pathOf(s.points, s.shape === "circle")} arrow={s.shape === "arrow"} />)}
+        {live ? <InkPath d={pathOf(live)} arrow={tool === "arrow"} /> : null}
+      </svg>
+    ) : null}
+    </>
   );
 }
 

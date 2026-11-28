@@ -1390,7 +1390,33 @@
     },
     {
       "commit": "lane",
-      "at": "2026-11-28T02:40:00Z",
+      "at": "2026-11-28T02:50:00Z",
+      "added": [
+        { "words": "Settings key at the left of the coordinator's bottom line, where +N is", "where": "[data-settings-line-key]", "in": "Builder, the coordinator panel" },
+        { "words": "The coordinator's head shows the same name as its C badge", "where": "[data-manager-cnumber]", "in": "Builder, the coordinator panel" },
+        { "words": "Context graph: one line per chat in its own colour, with an emoji key", "where": "[data-console-context-key]", "in": "Builder, the control console" },
+        { "words": "One Draw: the console's Draw is Mark up's pen, and strokes show on top of everything", "where": "[data-console-tool='draw']", "in": "Builder, the control console" }
+      ],
+      "removed": [
+        { "words": "Pressing a part no longer opens Settings" },
+        { "words": "The Merges and Checks for you graphs above the console" },
+        { "words": "The Settings row under the coordinator panel" }
+      ],
+      "merge": 214
+    },
+    {
+      "merge": 215,
+      "commit": "lane",
+      "at": "2026-11-28T03:00:00Z",
+      "added": [
+        { "words": "Each working chat shows over your workspace as its own cursor, its change typing in where it lands", "where": "[data-livework-cursor]", "in": "Builder, the workspace", "explain": "While a chat edits a file, its cursor sits on the part it is changing (the C-Panel, the board, or a card on the right) and the new lines type in beside it. It needs the updated Polio Helper." },
+        { "words": "Press a chat's cursor to talk to it in the C-Panel's line", "where": "[data-livework-cursor] button", "in": "Builder, the workspace", "explain": "Pressing a cursor puts that chat in the C-Panel's typing line, so what you type next goes to it." }
+      ],
+      "removed": []
+    },
+    {
+      "commit": "lane",
+      "at": "2026-11-28T03:10:00Z",
       "added": [
         { "words": "Files, Questions and Pictures are coloured icons now, their count beside them; Files tilts open on hover", "where": "[data-head-files]", "in": "Builder, the C-Panel head" },
         { "words": "A round's picture opens alone on the board, where the wheel zooms it and a drag moves it", "where": "[data-swap-in-stage]", "in": "Builder, a picture round" }

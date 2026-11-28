@@ -57,9 +57,13 @@ await page.locator("[data-console-fold]").click(); await page.waitForTimeout(200
 const barHas = await page.evaluate(() => !!document.querySelector("[data-studio-bar] [data-tool-picker], [data-studio-bar] [data-draw-space-button]"));
 check("the tool picker and Draw a space left the top bar", !barHas);
 for (const t of ["move", "connect", "space", "draw", "box", "words", "erase"]) check(`the console has ${t}`, (await page.locator(`[data-control-console] [data-console-tool='${t}']`).count()) === 1);
-await page.locator("[data-console-tool='draw']").click(); await page.waitForTimeout(200);
-check("pressing Draw takes up the board's pen", /Draw/.test((await page.locator("[data-tool-picker]").getAttribute("aria-label")) ?? ""), await page.locator("[data-tool-picker]").getAttribute("aria-label"));
-check("…and the pen's own settings show in the console", (await page.locator("[data-console-settings] [data-tool-options]").count()) === 1);
+await page.locator("[data-console-tool='draw']").click(); await page.waitForTimeout(400);
+check("CONSOLE3 One Draw: pressing Draw opens Mark up with its pen", (await page.locator("[data-console-markup]").getAttribute("aria-pressed")) === "true" && (await page.locator("[data-markup-tool='auto'][aria-pressed='true']").count()) >= 1);
+await page.keyboard.press("Escape"); await page.waitForTimeout(300);
+if ((await page.locator("[data-console-markup]").getAttribute("aria-pressed")) === "true") await page.evaluate(() => document.querySelector("[data-markup-close]")?.click());
+await page.waitForTimeout(200);
+await page.locator("[data-console-tool='move']").click(); await page.waitForTimeout(200);
+check("pressing Select & move takes it up, with its own settings in the console", /Select/.test((await page.locator("[data-tool-picker]").getAttribute("aria-label")) ?? "") && (await page.locator("[data-console-settings] [data-tool-options]").count()) === 1, await page.locator("[data-tool-picker]").getAttribute("aria-label"));
 await page.locator("[data-console-tool='box']").click(); await page.waitForTimeout(300);
 check("pressing Box opens Mark up (a mark, not an edit)", (await page.locator("[data-console-markup]").getAttribute("aria-pressed")) === "true");
 /* Mark up covers the screen (its own Done or Escape leaves it); the console becomes a hole in it after 🧩 COLLAGE. */
@@ -74,7 +78,7 @@ const now = await con.boundingBox();
 const band = await page.locator("[data-studio-scroll] > [data-studio-band]").boundingBox().catch(() => null);
 const floor = band && now && Math.abs(band.y + band.height - now.y) <= 1 ? band.y : now?.y ?? 0;
 check("graphs stand just above the console (and above the Add bar when it is there)", !!out && out.y + out.height <= floor && floor - (out.y + out.height) <= 16, out ? `gap ${Math.round(floor - out.y - out.height)}` : "none");
-check("…context, merges and checks", (await page.locator("[data-console-output]").count()) === 3);
+check("…the context graph alone (CONSOLE3: no Merges, no Checks)", (await page.locator("[data-console-output]").count()) === 1);
 
 await page.screenshot({ path: process.env.SHOT ?? "console.png" });
 check("no page error", errors.length === 0, errors.join(" / "));

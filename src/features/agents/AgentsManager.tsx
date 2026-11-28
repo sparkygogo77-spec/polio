@@ -30,6 +30,7 @@
  * the presses themselves, which go to the helper (tests/agents-manager.mjs).
  * The rules, with sizes: Pleo/handovers/open/columns-rules.md.
  */
+import { useLiveTalk } from "./livework/talk";
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { AppWindow, Archive, ChevronDown, ChevronUp, ChevronsDownUp, ChevronsUpDown, Circle, CornerDownLeft, Crosshair, EyeOff, Globe, Hexagon, Images, MessageSquarePlus, Package, PanelLeft, Pencil, PictureInPicture2, Plus, Reply, SquareTerminal, StickyNote, Type, Undo2, X } from "lucide-react";
@@ -37,6 +38,7 @@ import { cn } from "@/core/lib/cn";
 import { moltenClass, moltenKeyClass, moltenSeed, type MoltenKind } from "@/core/ui/molten";
 import { openMarkup, useMarkup, withIterations } from "@/features/markup/store";
 import { EditsButton, NotePrompt } from "@/features/markup/NotePrompt";
+import { SettingsLineKey } from "@/features/console/settingsKey";
 import { clearKept, pressOf, refusedRename, sentWords, useKept, withoutRenames } from "@/features/markup/kept";
 import { keepSent } from "@/features/markup/pending";
 import { toPage } from "@/features/markup/register";
@@ -75,6 +77,7 @@ import {
   slidesOf, stepSlide, unowned, upWords,
   SAY_WHEN, LEGEND, areasIn, coordLabel, currentOf, endWords, labelOf, labelParts, layoutOf, newestFirst, nucleusChats, paneCount, questionGroups, ringSlots, withoutDeleted,
   type Column, type CostKind, type OwnerCost, type PcCost, type QuestionGroups, type SayKind, type Slide,
+  coordName,
 } from "./manager";
 import { cubesOf, rimLook, stepsOf } from "./manager";
 import type { Ask } from "./inbox/inbox";
@@ -1210,6 +1213,9 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   /* 🧩 SETPICK 3: one item filling the right side (instead of its grid), and a press on "+ line" (focuses the chat's line box). */
   const [fill, setFill] = React.useState(false);
   const [lineFocus, setLineFocus] = React.useState(0);
+  /* 👾 LIVEWORK: a press on a chat's cursor in the workspace puts that chat in this line (livework/talk.ts). */
+  const liveTalk = useLiveTalk();
+  const liveChat = React.useMemo(() => { if (!liveTalk.chat || !read) return null; for (const k of read.coordinators) for (const x of k.chats) if (x.id === liveTalk.chat) return x; return null; }, [liveTalk.chat, read]);
   const [slideAt, setSlideAt] = React.useState<number | null>(null);
   /* 🔀 SWAP (J, 7:55 pm): docked, a round shows in one place only: opening one on the board shuts the panel's "To look at" page. */
   /* 🧩 SETPICK 3 (J, 26 Nov, newer: "you can go back to grid by clicking on the left side preview thumbnail"): the "To look at" page now stays
@@ -1588,8 +1594,9 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
           const cubeChat = page?.kind === "cube" ? everyChat.find((x) => x.id === page.chat) ?? null : null;
           const coordCube = col.coord ? cubes.get(col.coord.id)?.length ?? 0 : 0, coordChecks = col.coord && feed ? cubeOf(feed, col.coord).checks.length : 0;
           /* 💠 POLISH2 (mark 8): the head says the name once: "C15" is not followed by "🧭 C15". */
-          const headName = col.coord?.code ? col.coord.code : col.name;
-          const nameTwice = headName.trim().toLowerCase() === col.label.trim().toLowerCase();
+          /* 🕹 CONSOLE3: a coordinator's head shows its one name (`coordName`), the same as its C badge, so it is said once. */
+          const headName = col.coord ? coordName(col) : col.name;
+          const nameTwice = headName.trim().toLowerCase() === coordName(col).trim().toLowerCase();
           const coordAge = col.coord ? ageOf(col.coord.lastSeen || col.coord.sentAt, now) : "";
           const peek = [pin, point].map((id) => (id ? col.foot.find((x) => x.id === id) : undefined)).find(Boolean);
           /* Docked, the foot is one press to the page of what this coordinator made (line 10), not the list. */
@@ -1621,10 +1628,10 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     {/* 🎛️ PANEL2 (J's e4): docked, the C-number is a press to rename the coordinator, and its colour button stands right after it. */}
                     {isDocked && col.coord ? (
                       <span data-head-label="" className="inline-flex shrink-0 items-center" style={{ gap: 4 }}>
-                        <RenameLabel id={col.coord.id} label={(col.coord as { namedAt?: string }).namedAt && col.coord.code ? col.coord.code : col.label} emoji={col.coord.emoji ?? ""} tone={cc.inner} style={{ fontFamily: HEAD_FONT, fontSize: 31, lineHeight: "30px", fontWeight: 700, color: cc.inner, letterSpacing: ".01em", fontVariantNumeric: "lining-nums" }} />
+                        <RenameLabel id={col.coord.id} label={coordName(col)} emoji={col.coord.emoji ?? ""} tone={cc.inner} style={{ fontFamily: HEAD_FONT, fontSize: 31, lineHeight: "30px", fontWeight: 700, color: cc.inner, letterSpacing: ".01em", fontVariantNumeric: "lining-nums" }} />
                         <ColourDrop cols={cols} col={col} />
                       </span>
-                    ) : <b data-manager-cnumber="" style={{ fontFamily: HEAD_FONT, fontSize: 31, lineHeight: "30px", fontWeight: 700, color: cc.inner, letterSpacing: ".01em", fontVariantNumeric: "lining-nums" }}>{col.label}</b>}
+                    ) : <b data-manager-cnumber="" style={{ fontFamily: HEAD_FONT, fontSize: 31, lineHeight: "30px", fontWeight: 700, color: cc.inner, letterSpacing: ".01em", fontVariantNumeric: "lining-nums" }}>{coordName(col)}</b>}
                     {/* 💠 POLISH2 (16:42, mark 3): after it, a folder for each build its chats work on. */}
                     {/* 🗂️ HEADER (J, 23 Nov): docked, each folder opens on the right, with Questions & guides and Pictures beside them. */}
                     {isDocked ? <HeadButtons areas={areas} feed={feed} tone={cc.inner} now={now} send={async (b) => { const r = await post(`${HELPER_ORIGIN}/lanes/press`, b, true); return r.ok ? "" : r.says; }} /> : <BuildIcons areas={areas} />}
@@ -1633,10 +1640,13 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     {/* ☀️ SUNMERGE (J, 18 Nov: "a merge button in the builder in the coordinator panel at the top"). */}
                     {/* J, 22 Nov: "if merges arent handled by me remove the merge inbox": no merge pill in his docked panel (the merge state still reaches the row; the whole-screen manager keeps its button). */}
                     {col.coord && !isDocked && col.current ? <MergeButton m={merge} onPress={() => void pressMerge(merge)} /> : null}
-                    {/* Mark 24: as in the console, "C8 · 🧽 PIONEER". */}
-                    {nameTwice ? null : (
+                    {/* 🕹 CONSOLE3 (J, 28 Nov: "The coordinator name here should be the same one as the C"): the name is the C
+                        badge's alone (`coordName`); the head keeps the coordinator's emoji after it, not a second name. */}
+                    {col.coord ? (col.coord.emoji ? (
+                      <b data-manager-head-name="" data-manager-coord-label={coordLabel(col)} className="min-w-0" style={{ fontSize: 15, color: "#fff" }}><Emoji e={col.coord.emoji} size={15} /></b>
+                    ) : null) : nameTwice ? null : (
                       <b data-manager-head-name="" data-manager-coord-label={coordLabel(col)} className="min-w-0" style={{ fontSize: 15, color: "#fff", overflowWrap: "anywhere" }}>
-                        {col.coord?.code ? <>{col.coord.emoji ? <><Emoji e={col.coord.emoji} size={15} />{" "}</> : null}{col.coord.code}</> : col.name}
+                        {col.name}
                       </b>
                     )}
                     {sum ? <HeadCost cost={sum} heaviest={Math.max(heaviest, sum.memBytes)} now={now} priv={priv} /> : null}
@@ -1787,7 +1797,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                         terminal line"): the message box is always here and its typing row IS the line: a click types at once,
                         the chevron opens the messages above it, Esc shuts them. Edits fold into +N at the line's left. */}
                     <MessageVoid bare open={termOpen} onEscape={() => setTermOpen(false)} lineH={TERM_LINE_H}
-                      lineStart={<EditsButton tone={cc.outer} />}
+                      lineStart={<><SettingsLineKey tone={cc.outer} /><EditsButton tone={cc.outer} /></>}
                       lineEnd={(
                         <>
                           <LineQueue tone={cc.inner} lineTone={cc.outer} priv={priv} edits={false} />
@@ -1798,7 +1808,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                           </span>
                         </>
                       )}
-                      toChat={col.current && openSlide?.chat ? { chat: openSlide.chat, about: { id: openSlide.id, title: openSlide.title }, focus: lineFocus } : null}
+                      toChat={col.current && openSlide?.chat ? { chat: openSlide.chat, about: { id: openSlide.id, title: openSlide.title }, focus: lineFocus } : col.current && liveChat ? { chat: liveChat, about: { id: "livework", title: liveTalk.file || "what it is doing now" }, focus: liveTalk.focus } : null}
                       coord={col.coord ? withWholeLines(col.coord, col.coord.whole ?? null) : null} feed={feed} colour={cc} priv={priv} look={look} question={openQ} name={coordLabel(col)} asked={col.coord ? models[col.coord.id] ?? null : null} onModel={col.coord ? (m, e) => askModel(col.coord!, m, e) : undefined} pictures={boxPictures} onPicture={(id) => { const at = slides.findIndex((sl) => sl.id === id); if (at >= 0) { markSeen(id); setSlideAt(at); } }} style={{ flex: termOpen ? 1 : "0 0 auto", minHeight: 0 }} />
                   </div>
                 ) : null}

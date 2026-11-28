@@ -27,6 +27,7 @@ const NewSiteOffer = siteOnly(AnyNewSiteOffer);
 const ImportStrip = siteOnly(AnyImportStrip);
 import { placeBring, takeKeptBring } from "../bringRepo";
 import { Workspace } from "../Workspace";
+import { LiveWork } from "@/features/agents/livework/LiveWork";
 import { useBuilds } from "@/features/builds/store";
 import { ImportFlow } from "../ImportFlow";
 import { PreviewWindow } from "../Preview";
@@ -170,14 +171,15 @@ export function StudioPage() {
      panel (Canvas.tsx), two for its words, Add page for the page's name,
      a picture just laid for the Look panel. The tabs were icons nobody had
      found; the thing just done is what you want to see. */
+  /* 🕹 CONSOLE3 (J, 28 Nov 2026: "clicking on something needs to stop opening the settings tab"): what the board asks
+     for turns the panel to that tab, but only the Settings key opens the panel; shut, the ask is let go. */
   const wanted = useStudio((s) => s.wanted);
   React.useEffect(() => {
     if (!wanted) return;
     setLeftPanel(wanted.panel);
-    askSettings();
-    /* Answered, when nothing in the panel is waiting to take the caret. */
-    if (!wanted.focus) useStudio.getState().want(null);
-  }, [wanted, askSettings]);
+    /* Answered, when nothing in the open panel is waiting to take the caret. */
+    if (!wanted.focus || !libraryOpen) useStudio.getState().want(null);
+  }, [wanted, libraryOpen]);
 
   /* A site made with New site opens on a sample page in a theme of its own, once, after its board has loaded (`newSite.ts`). */
   const starterFor = useBuilds((s) => s.projects.find((p) => p.id === s.activeId && p.starter) ?? null);
@@ -391,6 +393,8 @@ export function StudioPage() {
             the coordinator stands on the same nebula as the board instead of a section of its own. First child, so
             the panel and the board (both positioned, later) paint over it. */}
         {oneGround ? <Workspace /> : null}
+        {/* 👾 LIVEWORK (J, 28 Nov): each working chat as its own cursor over the workspace, its change rendering in. */}
+        <LiveWork />
         {/* Colour and texture on the left; the parts library lives under the
             board now, so the board keeps the width. */}
         {/*
