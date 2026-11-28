@@ -175,7 +175,8 @@ export function dayOf(at: number): string {
   return at > 0 ? new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "";
 }
 
-export type ShelfKey = "since" | "questions" | "guides" | "pictures";
+/** 🗂 MODLIB: "library" is the model folders laid out (`src/features/modlib`), not an inbox list. */
+export type ShelfKey = "since" | "questions" | "guides" | "pictures" | "library";
 export interface ShelfItem { key: ShelfKey; label: string; count: number; newest: string; when: string }
 /** The shelf's four jumps: how many each holds, and its newest one's name and date. */
 export function shelfOf(feed: LanesFeed | null, inbox: Inbox): ShelfItem[] {
