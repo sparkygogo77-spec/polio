@@ -57,6 +57,12 @@ export type Stroke = {
   views?: AddedView[];
   /** ✏️ MARKBOX: drawn on from where the mark's line ended (the strokes of one mark joined into one line or shape). */
   joined?: true;
+  /**
+   * ✏️ MARKBOX (J via coordinator 37, 28 Nov: pause, draw line 1, play on, pause, draw line 2: "line 2 is when the
+   * animation should finish"): where the take was when this stroke was drawn (🎞 VIEWER's `takeTime()`; frame 1-based at
+   * the take's own rate). None for a model that does not move.
+   */
+  take?: { time: number; frame: number; frames: number; fps: number; paused: boolean };
 };
 export type AddedView = { camera: Camera; screen: [number, number][] };
 export type Amount =
@@ -180,7 +186,8 @@ export function sentence(c: Correction): string {
 export function autoSentence(c: Correction): string {
   const mark = c.strokes.find((s) => s.role === "mark") ?? c.strokes[0];
   const where = mark ? whereWords(mark) : "the model";
-  const seen = mark ? ` (drawn from the ${mark.camera.stop})` : "";
+  const at = takeWords(c.strokes);
+  const seen = mark ? ` (drawn from the ${mark.camera.stop}${at ? `, ${at}` : ""})` : "";
   const words = c.words.trim() ? `: ${c.words.trim()}` : "";
   const shape = c.joined ? (c.joined.closed ? ` (${c.strokes.length} lines closed into one shape)` : ` (${c.strokes.length} lines joined)`) : "";
   const extra = [stretchWords(c.stretch), c.colour ? `colour it ${c.colour}` : ""].filter(Boolean).join(", ");
@@ -190,6 +197,15 @@ export function autoSentence(c: Correction): string {
   const [head, tail] = SAY[c.verb];
   const bits = [head, `${where}${shape}`, tail, amountWords(c.amount), towardWords(c.toward)].filter(Boolean);
   return `${bits.join(" ")}${tailBits}.`;
+}
+
+/** ✏️ MARKBOX: when in the take the strokes were drawn: "at 1.42 s, frame 34", or each line's when they differ. */
+export function takeWords(strokes: Pick<Stroke, "take">[]): string {
+  const ts = strokes.map((s) => s.take).filter((t): t is NonNullable<Stroke["take"]> => !!t);
+  if (!ts.length) return "";
+  const one = (t: NonNullable<Stroke["take"]>) => `${fix(t.time)} s, frame ${t.frame}`;
+  const all = [...new Set(ts.map(one))];
+  return all.length === 1 ? `at ${all[0]}` : `lines at ${all.map((w, i) => `${i + 1}: ${w}`).join("; ")}`;
 }
 
 /** ✏️ MARKBOX: a stretch in words, Blender's axes: "stretch ×1.4 left–right, ×0.8 up–down". */

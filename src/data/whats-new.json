@@ -1614,11 +1614,15 @@
         { "words": "Mark up on a model is one slim bar along the bottom of the model box", "where": "[data-mark3d-slim]", "in": "a model in view → Mark up", "explain": "Undo, your words, stretch, colour and Send in one row over the play bar. The side panel over the model is gone; the marks list sits under the model box." },
         { "words": "Lines you draw on from where the last ended join into one mark; closed up, they are one shape", "where": "[data-mark3d-undo]", "in": "a model in view → Mark up", "explain": "Start a line near where the last one ended and it carries on that mark. Bring it back to the start and it becomes a shape with the faces inside it. Undo splits the last line off again." },
         { "words": "Stretch a marked part along X, Y or Z, and pick a colour for it", "where": "[data-mark3d-stretches]", "in": "a model in view → Mark up → a mark", "explain": "Drag X, Y or Z sideways to stretch (double-click puts it back); the swatch picks a colour. Both go to the chat as asks; the model itself is not changed until a chat does it." },
-        { "words": "Each mark on a model is a line in the coordinator's terminal, in its own colour, with a red cube where the number is", "where": "[data-model-line]", "in": "the coordinator's box", "explain": "Type there or in the bar: it is the same mark. A stroke on a model is no longer kept a second time as a numbered board mark." }
+        { "words": "Each mark on a model is a line in the coordinator's terminal, in its own colour, with a red cube where the number is", "where": "[data-model-line]", "in": "the coordinator's box", "explain": "Type there or in the bar: it is the same mark. A stroke on a model is no longer kept a second time as a numbered board mark." },
+        { "words": "A Mark up line drawn over a 3D model now reaches the chat with the model under it, and every send has one picture of the whole view", "where": "[data-markup-button]", "in": "Mark up over a model or any 3D view", "explain": "Before, the 3D view read back blank, so a chat saw your line on an empty background." },
+        { "words": "Paste several pictures into one prompt: they sit as small pictures in the prompt's row, each with its ×, until you send", "where": "[data-void-type]", "in": "the coordinator's box", "explain": "Pasting no longer folds your typed words into a saved line or starts a new one." },
+        { "words": "A mark on a moving model keeps the moment of the take it was drawn at: \"at 1.42 s, frame 34\"", "where": "[data-model-line]", "in": "a moving model in view → Mark up", "explain": "Pause, draw, play on, pause, draw again: each line says its own frame, so a chat knows where a move should start and finish." }
       ],
       "removed": [
         { "words": "The \"Mark up for the modeller\" side panel over the model" },
-        { "words": "The made-up sentence in a model mark's box" }
+        { "words": "The made-up sentence in a model mark's box" },
+        { "words": "The \"picture goes with your words\" line and the line saved by itself when you paste a picture" }
       ]
     }
   ]

@@ -43,7 +43,7 @@ const ANGLE_WORD: Record<(typeof STOPS)[number], string> = { front: "Front", bac
  * model box, over its play bar (same width), its title and help line folded away, the play bar no longer cut short.
  */
 const SLIM_CSS = `
-[data-model-board-markup]{top:auto!important;bottom:46px!important;left:12px!important;right:12px!important;width:auto!important;max-width:760px;margin-inline:auto;flex-direction:row!important;align-items:center!important;gap:6px!important;padding:3px 6px!important;overflow:visible!important;height:auto!important;max-height:40px}
+[data-model-board-markup]{top:auto!important;bottom:46px!important;left:12px!important;right:12px!important;width:auto!important;max-width:900px;margin-inline:auto;flex-direction:row!important;align-items:center!important;gap:6px!important;padding:3px 6px!important;overflow:visible!important;height:auto!important;max-height:40px}
 [data-model-board-markup]>header,[data-model-board-markup]>p{display:none!important}
 [data-model-board-markup]>textarea{min-height:0!important;height:26px!important;flex:0 1 140px;min-width:70px;resize:none;padding:4px 6px!important;font-size:11.5px!important;line-height:16px;overflow:hidden;white-space:nowrap}
 [data-model-board-foot]{right:12px!important}
@@ -154,7 +154,18 @@ export function Mark3dPanel({ session, note, onSent }: { session: Mark3d; note: 
   const m = session.meter();
   const cs = session.corrections;
 
-  React.useEffect(() => { if (said && cs.length) setSaid(""); }, [cs.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  React.useEffect(() => { if (said && cs.length) setSaid(""); }, [cs.length]);
+  /* The play bar may wrap to two rows: the bar sits just over it, whatever its height. */
+  React.useEffect(() => {
+    const aside = slim ? host?.closest<HTMLElement>("[data-model-board-markup]") : null;
+    const foot = aside?.parentElement?.querySelector<HTMLElement>("[data-model-board-foot]");
+    if (!aside || !foot) return;
+    const fit = () => aside.style.setProperty("bottom", `${8 + foot.offsetHeight + 4}px`, "important");
+    fit();
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fit);
+    ro?.observe(foot);
+    return () => ro?.disconnect();
+  }, [slim, host]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const send = async () => {
     if (!cs.length || busy) return;

@@ -16,6 +16,7 @@ import { partName } from "@/features/models/viewer";
 import { quadBuilt, Surface, type SurfaceHit } from "./surface";
 import { disposeInk, inkObject, setInkOpacity } from "./ink";
 import { joinLines } from "./lines";
+import { registerCanvasReader } from "../canvasShots";
 import {
   autoSentence, directionWords, gaps, leadingZones, MAX_FACES, meter, round3, sentence, stopName, stopsOf, whereWords, zoneOf, ZONES,
   ADHERE, type Adhere, type Amount, type Anchor, type Camera, type Correction, type FaceHit, type Meter, type Shape, type Stop, type Stroke, type Toward, type V3, type Verb,
@@ -113,6 +114,8 @@ export class Mark3d {
     this.surface.forEachTriangle((c, n, a) => { const z = zoneOf(toBlender(c), toBlender(n), this.boxB); area.set(z, (area.get(z) ?? 0) + a); total += a; });
     this.zones = ZONES.filter((z) => (area.get(z) ?? 0) >= total * 0.01);
     joinLines(this);
+    /* ✏️ MARKBOX Part 2 A: Mark up's pictures read this model by rendering it, not off a canvas that reads back blank. */
+    registerCanvasReader(this.stage.renderer.domElement, () => this.stage.snapshot());
     this.look();
     this.changed();
   }
@@ -373,6 +376,9 @@ export class Mark3d {
     const screen = thin(points, 160).map(([x, y]) => [Number(((x - el.left) / el.width).toFixed(4)), Number(((y - el.top) / el.height).toFixed(4))] as [number, number]);
     const armed = this.armed?.kind === "target" ? this.corrections.find((c) => c.n === this.armed!.correction) : undefined;
     const stroke: Stroke = { id: this.nextId++, shape, role: armed ? "target" : "mark", screen, anchors, faces, parts, zones, camera: this.camera() };
+    /* ✏️ MARKBOX: where the take was when it was drawn (the restore keeps the one it was drawn at). */
+    const tt = this.stage.takeTime?.();
+    if (tt) stroke.take = { time: Number(tt.time.toFixed(3)), frame: tt.frame, frames: tt.frames, fps: tt.fps, paused: tt.paused };
     if (places) { stroke.adhere = this.adhereNext; stroke.pane = { p: round3(toBlender(places.pane.p)), n: round3(toBlender(places.pane.n), 3) }; this.places.set(stroke.id, places); }
 
     if (armed) {
@@ -588,6 +594,7 @@ export class Mark3d {
           const made = this.addStroke(s.screen.map(([fx, fy]) => [r.left + fx * r.width, r.top + fy * r.height] as Pt), s.shape === "arrow" ? "arrow" : "draw");
           if (!made) continue;
           if (s.views?.length) made.views = s.views;
+          if (s.take) made.take = s.take; else delete made.take;
           if (n === null) n = this.current;
         }
         const c = n !== null ? this.get(n) : undefined;

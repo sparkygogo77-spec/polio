@@ -32,13 +32,14 @@ import { BoardChip, CHIP, chipColour, chipKind } from "./Chip";
 import { areaHolding, boxOfEdit, doOrder, isPartEdit, lineWords, nextOf, pressEdits, reorder, RESHAPES, reshapeWords, rowWords, summaryOf, toggleAfter, without, type AreaEdit, type Edit, type EdgeAction, type Reshape, type StrokeEdit } from "./edits";
 import { edgeAt, edgeLines, lookOf, type EdgeFind, type Side } from "./looks";
 import { keepSent } from "./pending";
-import { clearKept, shownN, loadKept, nextIdOf, overlapOf, refusedRename, sentWords, setEdits as keepEdits, setFocus, setPics, setZoom, sigOf, useKept, withoutRenames, type Pic, type Pics } from "./kept";
+import { clearKept, shownN, loadKept, nextIdOf, overlapOf, refusedRename, sentWords, setEdits as keepEdits, setFocus, setPics, setViewPic, setZoom, sigOf, useKept, withoutRenames, type Pic, type Pics } from "./kept";
 import { boardParents, boxOfEl, copyOf, landingAt, landingFrom, partOf, pickAt, scaleOf, type Over } from "./moves";
 import { boardFrame, boxOf, describe, elementMap, isClosed, LAYER, register, subjectOf, toPage, type Box, type Pt, type Registered, type Shape } from "./register";
 import { nameOf } from "./edits";
 import { askNote, closeMarkup, markSent, useMarkup, withIterations } from "./store";
 import { holdOutside, unfreeze } from "./freeze";
 import { landOnModels } from "@/features/models/float/store";
+import { canvasesIn } from "./canvasShots";
 import { layerPaints, rowsWithPictures, rowWords as pasteRowWords } from "@/features/pasteup/compose";
 
 type Tool = "auto" | "arrow" | "area" | "move" | "focus" | "rename" | "edges";
@@ -367,6 +368,14 @@ async function pictureOf(area: Box, paint: Paint[], named: Registered[], missing
     }
   }
   if (base) g.drawImage(base, 0, 0);
+  /* ✏️ MARKBOX Part 2 A: the 3D views under the edit (a model, a WebGL canvas on the page), drawn where they are on screen. */
+  try {
+    for (const v of await canvasesIn(area)) {
+      const img = new Image(); img.src = v.url; await img.decode();
+      const [x, y] = map([v.rect.left, v.rect.top]);
+      g.drawImage(img, x, y, v.rect.width * sx, v.rect.height * sx);
+    }
+  } catch { missing.add("a 3D view under the edit could not be drawn"); }
   for (const p of paint) p(g, map, sx);
   return toPic(c);
 }
@@ -574,6 +583,14 @@ function Layer() {
         const p = await picsOf(e, edits, focusRef.current);
         if (!stop) setPics(e.id, { ...p, sig });
       }
+      /* ✏️ MARKBOX Part 2 A: one picture of the whole view with every edit on it, sent once with them. */
+      const shown = edits.filter((e) => !e.board);
+      if (stop || !shown.length) return;
+      const viewSig = shown.map((e) => `${sigOf(e)}|${edits.indexOf(e)}`).join(";");
+      if (useKept.getState().view?.sig === viewSig) return;
+      const missing = new Set<string>();
+      const whole = await pictureOf({ x: 0, y: 0, w: window.innerWidth, h: window.innerHeight }, shown.map((e) => paintEdit(e, shownN(edits.indexOf(e)))), [], missing, 1200);
+      if (!stop) setViewPic({ sig: viewSig, picture: whole, missing: [...missing] });
     }, 250);
     return () => { stop = true; clearTimeout(t); };
   }, [edits, focus, busyDrawing]);
