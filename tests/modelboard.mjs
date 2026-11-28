@@ -107,7 +107,7 @@ try {
     return { st: st && { l: st.left, w: st.width, h: st.height }, cp: cp && { r: cp.right }, focused: window.__floatModels.focused(), bg: window.__floatModels.bg() };
   });
   check("2. a press opens the model in the workspace, beside the C-Panel, on the same page", page.url() === before && !!view.focused && !!view.st && view.st.w > 300 && view.cp && view.st.l >= view.cp.r - 2, JSON.stringify(view));
-  check("…over the nebula with a faint grid (the pick)", view.bg === "nebula-grid", view.bg);
+  check("…over the nebula (the pick)", view.bg === "nebula", view.bg);
   await shot("2-in-workspace");
 
   /* 3 */

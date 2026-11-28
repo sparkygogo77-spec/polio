@@ -23,7 +23,7 @@ import * as React from "react";
 import { create } from "zustand";
 import { Move, Pencil, X } from "lucide-react";
 import { pressKeyProps, turnHue } from "../panel/PanePolish";
-import { CHIP, chipKind, MoveChip } from "@/features/markup/Chip";
+import { CHIP, ChipMark, chipKind, MoveChip } from "@/features/markup/Chip";
 import { rowWords, type Edit } from "@/features/markup/edits";
 import { loadKept, removeKept, shownN, useKept, type Pic } from "@/features/markup/kept";
 import { dropClip, tickClip, titleOf, useClip, watchClip, type ClipPick } from "../clip/clip";
@@ -164,7 +164,7 @@ export function LineQueue({ tone, priv = false, lineTone = tone, shapeTone = tur
                   /* eslint-disable-next-line @next/next/no-img-element */
                   ? <img src={picSrc(x.pick!.pic)} alt="" draggable={false} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                   : <span aria-hidden style={{ fontSize: 9, color: DIM }}>…</span>
-              ) : isMove(x) ? <MoveChip src={pics[x.edit!.id]?.chip ?? null} /> : x.kind === "move" ? <Move data-move-icon="" style={{ width: 13, height: 13 }} /> : <Pencil style={{ width: 12, height: 12 }} />}
+              ) : x.edit?.model ? <ChipMark edit={x.edit} size={13} /> : isMove(x) ? <MoveChip src={pics[x.edit!.id]?.chip ?? null} /> : x.kind === "move" ? <Move data-move-icon="" style={{ width: 13, height: 13 }} /> : <Pencil style={{ width: 12, height: 12 }} />}
             </button>
           );
         })}

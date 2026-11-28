@@ -16,13 +16,14 @@ import * as React from "react";
 import { ArrowLeft, Box, Download, FolderOpen, PictureInPicture2, RefreshCw, X } from "lucide-react";
 import { setCycle, type CycleItem } from "@/features/models/CycleBar";
 import { useBuilds, type Project } from "@/features/builds/store";
-import { ageOf, blendUrl, buildWords, modelUrl, MODEL_DRAG, previewUrl, shelvesOf, type TypeFilter, projectFolders, usePreviewsOld, type ModelItem, readModelList, useModelFolders, type Folder, type ModelFile } from "./data";
+import { ACTIONS, actionOf, ageOf, blendUrl, buildWords, countWords, modelUrl, MODEL_DRAG, previewUrl, shelvesOf, sizeWords, sortModels, SORTS, type SortBy, type TypeFilter, projectFolders, usePreviewsOld, type ModelItem, readModelList, useModelFolders, type Folder, type ModelFile } from "./data";
 import { closeFiles, goInto, goTop, goUp, useFiles } from "./store";
 import { useFloatModels } from "@/features/models/float/store";
 
 const INK = "#f6f1ff", SOFT = "#d9d0ee", DIM = "#a9b6c8";
 /** A Blender file's colour (Blender's own orange), the same in the tiles, the cycler and the play bar. */
 const BLEND = "#ff9238";
+const chipStyle = (on: boolean, c: string): React.CSSProperties => ({ padding: "2px 9px", borderRadius: 999, fontSize: 11, fontWeight: 800, border: `1px solid ${c}`, background: on ? c : "transparent", color: on ? "#0b0614" : INK });
 const SANS = "Inter, system-ui, sans-serif";
 
 function FolderGlyph({ tint, size = 46 }: { tint: string; size?: number }) {
@@ -69,8 +70,14 @@ export function FilesPanel({ tone }: { tone: string }) {
   /* Part 3: one tile per model, the same list the big view steps through. */
   /* 🏮 MODELBOARD part 5: animations, then models, each area's series together; the file type a filter (`shelvesOf`). */
   const [type, setType] = React.useState<TypeFilter>("all");
-  const shelves = React.useMemo(() => (project?.kind === "models" ? shelvesOf(project.groups, type) : []), [project, type]);
-  const all = React.useMemo(() => shelves.flatMap((g) => g.series.flatMap((x) => x.models)), [shelves]);
+  /* 🏮 MODELBOARD 2 (J: "sort by type of action animation, file size, length, or complexity"): an action filter and an order. */
+  const [action, setAction] = React.useState("all");
+  const [sortBy, setSortBy] = React.useState<SortBy>("newest");
+  const groupsShown = React.useMemo(() => (project?.kind === "models" ? project.groups.map((g) => ({ ...g, models: action === "all" ? g.models : g.models.filter((m) => actionOf(m) === action) })) : []), [project, action]);
+  const actionsHere = React.useMemo(() => (project?.kind === "models" ? ACTIONS.filter((a) => project.groups.some((g) => g.models.some((m) => actionOf(m) === a.id))) : []), [project]);
+  const shelves = React.useMemo(() => (project?.kind === "models" ? shelvesOf(groupsShown, type) : []), [project, groupsShown, type]);
+  const sorted = React.useMemo(() => (sortBy === "newest" ? [] : sortModels(shelves.flatMap((g) => g.series.flatMap((x) => x.models)), sortBy)), [shelves, sortBy]);
+  const all = React.useMemo(() => (sortBy === "newest" ? shelves.flatMap((g) => g.series.flatMap((x) => x.models)) : sorted), [shelves, sorted, sortBy]);
   const noPictures = usePreviewsOld((s) => s.old);
   const pid = project?.kind === "models" ? project.id.replace(/^models:/, "") : "";
   const cycle = React.useMemo(() => all.map((m) => ({ name: m.name, url: modelUrl(pid, m.path) })), [all, pid]);
@@ -114,15 +121,30 @@ export function FilesPanel({ tone }: { tone: string }) {
           </>
         ) : project.kind === "models" ? (
           <>
-            <div data-cpanel-files-types="" role="group" aria-label="File type" className="flex items-center" style={{ gridColumn: "1 / -1", gap: 4 }}>
+            <div data-cpanel-files-types="" role="group" aria-label="File type" className="flex flex-wrap items-center" style={{ gridColumn: "1 / -1", gap: 4 }}>
               {(["all", "blend", "glb"] as const).map((t) => (
-                <button key={t} type="button" data-cpanel-files-type={t} aria-pressed={type === t} onClick={() => setType(t)}
-                  style={{ padding: "2px 9px", borderRadius: 999, fontSize: 11, fontWeight: 800, border: `1px solid ${t === "blend" ? BLEND : t === "glb" ? "#3fb6ff" : "rgba(255,255,255,.3)"}`, background: type === t ? (t === "blend" ? BLEND : t === "glb" ? "#3fb6ff" : "rgba(255,255,255,.85)") : "transparent", color: type === t ? "#0b0614" : INK }}>
+                <button key={t} type="button" data-cpanel-files-type={t} aria-pressed={type === t} onClick={() => setType(t)} style={chipStyle(type === t, t === "blend" ? BLEND : t === "glb" ? "#3fb6ff" : "rgba(255,255,255,.85)")}>
                   {t === "all" ? "All" : `.${t}`}
                 </button>
               ))}
+              <span style={{ width: 6 }} />
+              {SORTS.map((o) => (
+                <button key={o.id} type="button" data-cpanel-files-sort={o.id} aria-pressed={sortBy === o.id} onClick={() => setSortBy(o.id)} style={chipStyle(sortBy === o.id, "#b483ff")}>{o.label}</button>
+              ))}
             </div>
-            {shelves.map((g, i) => (
+            {actionsHere.length ? (
+              <div data-cpanel-files-actions="" role="group" aria-label="Kind of action" className="flex flex-wrap items-center" style={{ gridColumn: "1 / -1", gap: 4 }}>
+                {[{ id: "all", label: "Every action" }, ...actionsHere, { id: "other", label: "Other" }].map((a) => (
+                  <button key={a.id} type="button" data-cpanel-files-action={a.id} aria-pressed={action === a.id} onClick={() => setAction(a.id)} style={chipStyle(action === a.id, project.colour)}>{a.label}</button>
+                ))}
+              </div>
+            ) : null}
+            {sortBy !== "newest" ? (
+              <>
+                <h4 data-cpanel-files-sorted={sortBy} className="m-0" style={{ gridColumn: "1 / -1", marginTop: 4, fontSize: 10.5, letterSpacing: ".06em", textTransform: "uppercase", color: project.colour }}>By {SORTS.find((o) => o.id === sortBy)!.label.toLowerCase()}, biggest first · {sorted.length}</h4>
+                {sorted.map((m) => <ModelTile key={m.path} m={m} project={pid} projectName={project.name} tint={project.colour} cycle={cycle} onSaid={setSaid} />)}
+              </>
+            ) : shelves.map((g, i) => (
               <React.Fragment key={g.area}>
                 {g.kind !== shelves[i - 1]?.kind ? <h3 data-cpanel-files-kind={g.kind} className="m-0" style={{ gridColumn: "1 / -1", marginTop: i ? 10 : 2, fontSize: 13, fontWeight: 800, color: "#fff" }}>{g.kind}</h3> : null}
                 <h4 data-cpanel-files-group={g.area} className="m-0" style={{ gridColumn: "1 / -1", marginTop: 4, fontSize: 10.5, letterSpacing: ".06em", textTransform: "uppercase", color: project.colour }}>{g.area} · {g.count}</h4>
@@ -220,6 +242,7 @@ function ModelTile({ m, project, projectName, tint, cycle, onSaid }: { m: ModelI
       </span>
       <span style={{ ...nameStyle, fontSize: 12 }}>{m.name}</span>
       <span style={small}>{m.both ? <><b style={{ color: "#3fb6ff" }}>.glb</b> + <b style={{ color: "#ff9238" }}>.blend</b></> : <b style={{ color: m.ext === "blend" ? "#ff9238" : "#3fb6ff" }}>.{m.ext}</b>} · {ageOf(m.at)}</span>
+      <span data-cpanel-files-stats="" style={small}>{sizeWords(m.size)}{m.stats?.frames ? ` · ${m.stats.frames} f` : ""}{m.stats ? ` · ${countWords(m.stats.faces || m.stats.verts)} faces` : ""}</span>
       <span className="absolute flex gap-1" style={{ top: 8, right: 8 }}>
         <button type="button" data-cpanel-files-float="" aria-label="Float it beside the page" title="Float it beside the page on the board" style={iconBtn} onClick={(e) => { e.stopPropagation(); if (openModel(m, url, tag) === "board") onSaid(`${m.name} is beside the page`); }}><PictureInPicture2 style={{ width: 12, height: 12 }} /></button>
         <a data-cpanel-files-blend="" href={blendUrl(project, m.blendPath)} download={`${m.name}.blend`} aria-label="Save as .blend" title="Save as .blend" style={iconBtn} onClick={(e) => e.stopPropagation()}><Download style={{ width: 12, height: 12 }} /></a>
