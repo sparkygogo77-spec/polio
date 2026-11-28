@@ -56,12 +56,17 @@ const L = "[data-agents-left] ";
 const ago = (m) => new Date(Date.now() - m * 60_000).toISOString();
 const C25 = { id: "local_00000025-0000-4000-8000-000000000000", name: "Coordinator 25", lane: "coordinator-25", state: "work", kind: "coordinator", code: "C25", emoji: "🧭", lastSeen: ago(2), turns: 1, messages: [{ at: ago(3), text: "Tell me done once you've switched it." }] };
 const CHAT = { id: "local_00000030-0000-4000-8000-000000000000", name: "DOWNLOAD", code: "DOWNLOAD", emoji: "📥", lane: "download", state: "work", kind: "lane", runBy: C25.id, area: "Builder", note: "Working on download.", lastSeen: ago(3), turns: 1 };
-const FEED = { decisions: [], merges: [], checks: [], iterations: [], coordinators: [{ id: "c", name: "Coordinator", chats: [C25, CHAT] }] };
+/* 🔤 Part 4: a chat whose own coordinator has finished (as INFOLINE under C29 on 27 Nov): its question shows here too. */
+const C29 = { id: "local_00000029-0000-4000-8000-000000000000", name: "Coordinator 29", code: "C29", lane: "coordinator-29", state: "done", kind: "coordinator", lastSeen: ago(300), turns: 1 };
+const ORPHAN = { id: "local_00000041-0000-4000-8000-000000000000", name: "INFOLINE", code: "INFOLINE", emoji: "📊", lane: "infoline", state: "work", kind: "lane", runBy: C29.id, lastSeen: ago(20), turns: 1,
+  messages: [{ at: ago(21), text: "Six model marks are ready to look at. A is real planets by size; B to F are the other attempts, each a little bolder than the one before." }] };
+const FEED = { decisions: [], merges: [], checks: [], iterations: [], coordinators: [{ id: "c", name: "Coordinator", chats: [C25, CHAT, C29, ORPHAN] }] };
 const feedBody = JSON.stringify({ feed: FEED, beats: [], now: Date.now() });
 const cors = { "access-control-allow-origin": new URL(BASE).origin, vary: "Origin" };
 const WATCH = { ok: true, now: Date.now(), jobs: [], chats: {
   [C25.id]: { spent: null, helpers: [], ask: { ask: ASK.ask, recap: ASK.recap, options: ["Done", "Keep it on Opus"], at: Date.now() - 60_000 } },
   [CHAT.id]: { spent: null, helpers: [], ask: { ask: "Ship the download card now?", recap: "", options: ["Yes, ship it"], at: Date.now() - 600_000 } },
+  [ORPHAN.id]: { spent: null, helpers: [], ask: { ask: "Which of the six model marks do you pick?", recap: "Six attempts at the model mark, from close to bold, are in the round.", options: ["A, real planets", "More attempts"], at: Date.now() - 900_000 } },
 } };
 await page.route("http://127.0.0.1:47821/lanes", (r) => r.fulfill({ status: 200, contentType: "application/json", headers: cors, body: feedBody }));
 await page.route("http://127.0.0.1:47821/lanes/watch", (r) => r.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify(WATCH) }));
@@ -79,6 +84,21 @@ try {
   check("B. the coordinator's question shows in its terminal", seen[0]?.id === C25.id && seen[0].q === ASK.ask, JSON.stringify(seen));
   check("B. with every answer as a button", JSON.stringify(seen[0]?.options) === JSON.stringify(["Done", "Keep it on Opus"]), JSON.stringify(seen[0]?.options));
   check("B. a chat it runs shows its own question too (older, under it)", seen[1]?.id === CHAT.id && seen[1].options[0] === "Yes, ship it", JSON.stringify(seen[1] ?? null));
+  /* 🔤 Part 4 */
+  const orphan = page.locator(`${L}[data-turn-ask="${ORPHAN.id}"]`);
+  check("P4.1 a chat whose coordinator finished shows its question here too", (await orphan.count()) === 1 && JSON.stringify(await orphan.locator("[data-turn-ask-option]").allInnerTexts()) === JSON.stringify(["A, real planets", "More attempts"]));
+  const recap = await orphan.locator("[data-turn-ask-recap]").evaluate((el) => ({ text: el.textContent, ws: getComputedStyle(el).whiteSpace }));
+  check("P4.3 its end-of-turn recap shows whole", recap.text.startsWith("Six attempts") && recap.ws === "pre-wrap", JSON.stringify(recap));
+  const reply = orphan.locator("[data-turn-ask-reply]");
+  const r0 = await reply.evaluate((el) => ({ h: el.getBoundingClientRect().height, state: el.getAttribute("data-turn-ask-reply") }));
+  await reply.click();
+  const r1 = await reply.evaluate((el) => ({ h: el.getBoundingClientRect().height, state: el.getAttribute("data-turn-ask-reply"), text: el.textContent }));
+  check("P4.3 the chat's reply sits under its question, folded, whole when pressed", r0.state === "folded" && r1.state === "open" && r1.h > r0.h && /a little bolder/.test(r1.text), JSON.stringify({ r0, r1: { h: r1.h, state: r1.state } }));
+  const link = await card.locator("[data-turn-ask-open]").getAttribute("href");
+  check("P4.2 'Answer now in Claude' opens that very chat in the app", link === `claude://code/continue?session=${C25.id}`, link);
+  const after = await card.locator("[data-turn-ask-after]").innerText();
+  check("P4.2 the card says plainly what a press does", /saves your answer/.test(after) && /when you next message it/.test(after) && /open the chat/.test(after), after);
+  await shoot("answers-p4");
   const inBox = await card.evaluate((el) => !!el.closest("[data-void-input]"));
   check("B. it sits in the terminal, above the box he types in", inBox);
   await card.locator("[data-turn-ask-option='Keep it on Opus']").click();

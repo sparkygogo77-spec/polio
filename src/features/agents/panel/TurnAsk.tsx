@@ -9,7 +9,7 @@
  * leaves the read when the chat gets the answer.
  */
 import * as React from "react";
-import { MessageCircleQuestion } from "lucide-react";
+import { ExternalLink, MessageCircleQuestion } from "lucide-react";
 import { useWatch, useWatching } from "../watch/store";
 import type { TurnAsk } from "../watch/watch";
 
@@ -18,7 +18,26 @@ export const ANSWERED_KEY = "polio.turnAsk.answered.v1";
 const readAnswered = (): string[] => { try { const v = JSON.parse(localStorage.getItem(ANSWERED_KEY) ?? "[]") as unknown; return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []; } catch { return []; } };
 const keyOf = (id: string, a: TurnAsk) => `${id}@${a.at}:${a.ask.slice(0, 40)}`;
 
-export interface AskWho { id: string; label: string }
+export interface AskWho { id: string; label: string; /** The chat's newest message (P4.3), shown under its question; left out for the coordinator, whose messages are the terminal. */ reply?: string }
+/**
+ * 🔤 CHATTEXT Part 4, P4.2: the desktop app's own link to one chat (`claude://code/continue?session=local_…`, read from
+ * the app's link handler): it opens that chat, where its question and buttons wait, so J answers it at once with no
+ * other chat woken. The app takes no words in this link, so the answer itself is pressed there.
+ */
+export const openChatLink = (id: string) => (/^local_[A-Za-z0-9-]{1,64}$/.test(id) ? `claude://code/continue?session=${encodeURIComponent(id)}` : "");
+/** What a press does, in plain words (P4.2: "say plainly in the card what happens after a press"). */
+export const AFTER_PRESS = "A button saves your answer; the coordinator passes it on when you next message it. To answer at once, open the chat.";
+
+/**
+ * 🔤 CHATTEXT Part 4, P4.1 (J, 27 Nov: "i need these buttons youre asking in the terminal"): the chats whose questions
+ * show in this coordinator's box: the ones it runs, and those whose own coordinator has finished or gone (so a question
+ * from a retired coordinator's chat is never left with nowhere to show).
+ */
+export function askingChats(feed: { coordinators: { chats: { id: string; kind?: string; state?: string; archived?: boolean; runBy?: string; code?: string; name: string; emoji?: string; messages?: { text: string }[] }[] }[] } | null | undefined, coordId: string) {
+  const all = feed?.coordinators.flatMap((c) => c.chats) ?? [];
+  const live = new Set(all.filter((x) => x.kind === "coordinator" && !x.archived && x.state !== "done").map((x) => x.id));
+  return all.filter((x) => x.id !== coordId && !x.archived && (x.runBy === coordId || (!live.has(x.id) && (!x.runBy || !live.has(x.runBy)))));
+}
 /** The open questions of these chats (the coordinator first), newest first, those not yet answered here. */
 export function openAsks(chats: Record<string, { ask?: TurnAsk | null }> | undefined, who: readonly AskWho[], answered: readonly string[]): { who: AskWho; ask: TurnAsk; key: string }[] {
   if (!chats) return [];
@@ -59,7 +78,9 @@ export function TurnAsks({ who, tone, onAnswer, max = 3 }: { who: readonly AskWh
             <span style={{ minWidth: 0 }}>
               <b data-turn-ask-who="" style={{ color: tone, marginRight: 6 }}>{w.label}</b>
               <span data-turn-ask-question="" style={{ fontWeight: 700 }}>{ask.ask}</span>
-              {ask.recap ? <span data-turn-ask-recap="" title={ask.recap} style={{ display: "block", marginTop: 2, fontSize: 11, color: DIM, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{ask.recap}</span> : null}
+              {/* P4.3: the end-of-turn recap whole, then (for a chat) its newest message, folded to two lines until pressed. */}
+              {ask.recap ? <span data-turn-ask-recap="" style={{ display: "block", marginTop: 2, fontSize: 11, color: DIM, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{ask.recap}</span> : null}
+              {w.reply ? <Reply text={w.reply} /> : null}
             </span>
           </span>
           <span style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 5 }}>
@@ -69,10 +90,28 @@ export function TurnAsks({ who, tone, onAnswer, max = 3 }: { who: readonly AskWh
                 {o}
               </button>
             ))}
-            <span style={{ fontSize: 10.5, color: DIM }}>{says[key] || (ask.options.length ? "or type your own answer below" : "type your answer below")}</span>
+            {openChatLink(w.id) ? (
+              <a data-turn-ask-open={w.id} href={openChatLink(w.id)} title="Opens this chat in the Claude app, where its buttons are: your answer reaches it at once"
+                style={{ display: "inline-flex", alignItems: "center", gap: 4, height: 24, padding: "0 9px", borderRadius: 7, fontSize: 11.5, fontWeight: 800, color: INK, border: `1px dashed ${tone}`, textDecoration: "none" }}>
+                <ExternalLink aria-hidden style={{ width: 12, height: 12 }} />Answer now in Claude
+              </a>
+            ) : null}
+          </span>
+          <span data-turn-ask-after="" style={{ fontSize: 10.5, color: says[key] ? "#ffc9c9" : DIM }}>{says[key] || `${AFTER_PRESS}${ask.options.length ? " Or type your own answer below." : ""}`}
           </span>
         </div>
       ))}
     </div>
+  );
+}
+
+function Reply({ text }: { text: string }) {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <button type="button" data-turn-ask-reply={open ? "open" : "folded"} onClick={() => setOpen((v) => !v)} title={open ? "Fold its reply" : "Show its whole reply"}
+      style={{ display: "block", width: "100%", marginTop: 4, padding: "4px 7px", borderRadius: 6, border: 0, background: "rgba(0,0,0,.35)", color: INK, font: "inherit", fontSize: 11.5, fontWeight: 400, textAlign: "left", cursor: "pointer", whiteSpace: "pre-wrap", overflowWrap: "anywhere",
+        ...(open ? {} : { display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" as const, overflow: "hidden" }) }}>
+      {text}
+    </button>
   );
 }
