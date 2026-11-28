@@ -12,11 +12,19 @@
  *   ⌖        between Focus and the board, or a picked part into Focus (the old card's press)
  *   ×        the one close: the piece leaves the wheel and the list
  *
+ * 🔭 MODELFOCUS (J, 27 Nov 2026: "blender models should be apart of the same dropdown as the interfaces, ofcourse only
+ * the ones ive opened and i have to close them individually"; "the dropdown for interfaces is stuck in the page it
+ * doesnt pull over"): the list floats over everything (a portal under the button, kept on screen), and every model
+ * he has opened is in it, marked as a model, each with its own ×. A press singles the model out: alone, fixed, over
+ * the board (`models/float`, focusFloating); ⌖ puts it back.
+ *
  * It replaces the toolbar's card (`studio/interface/focus/FocusBar.tsx`, FocusCycler) and stays quiet when nothing has
  * been brought in.
  */
 import * as React from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, Focus as FocusIcon, X } from "lucide-react";
+import { createPortal } from "react-dom";
+import { Box, ChevronDown, ChevronLeft, ChevronRight, Focus as FocusIcon, X } from "lucide-react";
+import { focusFloating, removeFloating, useFloatModels } from "@/features/models/float/store";
 import { useBuilds } from "@/features/builds/store";
 import { useStudio } from "@/features/studio/board/store";
 import { useInterfaceOpen } from "@/features/studio/interface/onBoard";
@@ -26,6 +34,8 @@ import { forget, grouped, syncBuild, useOpened, type Opened } from "./opened";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8";
 const SANS = "Inter, system-ui, sans-serif";
+/** A model's colour in the list and on the card: lantern amber, so a model never reads as an Interface piece. */
+const MODEL = "#ffb454";
 
 const keptRing = (build: string): { ring: string[]; at: number; on: boolean } => {
   try {
@@ -60,6 +70,7 @@ function useSync() {
 
 /** Bring a piece into frame, opening its build first when it is another. */
 function goTo(o: Opened) {
+  focusFloating(null);
   const f = useFocus.getState();
   if (useBuilds.getState().activeId === o.build) {
     const i = f.ring.indexOf(o.piece);
@@ -88,11 +99,33 @@ export function PanelCycler() {
   const selection = useStudio((s) => s.selection);
   const design = useStudio((s) => s.mode === "design");
   const ring = useFocus((s) => s.ring), at = useFocus((s) => s.at), on = useFocus((s) => s.on);
+  const models = useFloatModels((s) => s.models);
+  const focusedModel = useFloatModels((s) => s.focused);
   const [open, setOpen] = React.useState(false);
   const box = React.useRef<HTMLDivElement>(null);
+  const listBox = React.useRef<HTMLDivElement>(null);
+  /* Where the list floats: under the cycler, as wide as it (at least 240), kept inside the window. */
+  const [spot, setSpot] = React.useState<{ left: number; top: number; width: number; maxHeight: number } | null>(null);
+  React.useLayoutEffect(() => {
+    if (!open) { setSpot(null); return; }
+    const fit = () => {
+      const r = box.current?.getBoundingClientRect();
+      if (!r) return;
+      const width = Math.min(Math.max(240, r.width), window.innerWidth - 16);
+      const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8));
+      const below = window.innerHeight - r.bottom - 12;
+      const down = below >= 160;
+      const maxHeight = Math.max(120, Math.min(320, down ? below : r.top - 12));
+      setSpot({ left, top: down ? r.bottom + 4 : Math.max(8, r.top - 4 - maxHeight), width, maxHeight });
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    window.addEventListener("scroll", fit, true);
+    return () => { window.removeEventListener("resize", fit); window.removeEventListener("scroll", fit, true); };
+  }, [open]);
   React.useEffect(() => {
     if (!open) return;
-    const away = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const away = (e: PointerEvent) => { const t = e.target as Node; if (!box.current?.contains(t) && !listBox.current?.contains(t)) setOpen(false); };
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopImmediatePropagation(); setOpen(false); } };
     window.addEventListener("pointerdown", away, true); window.addEventListener("keydown", esc, true);
     return () => { window.removeEventListener("pointerdown", away, true); window.removeEventListener("keydown", esc, true); };
@@ -111,53 +144,90 @@ export function PanelCycler() {
   const current: Opened | null = focused && ring[at] ? (live.find((o) => o.build === here && o.piece === ring[at]) ?? { build: here!, piece: ring[at]!, name: nodes.find((n) => n.id === ring[at])?.label || "Piece", at: Date.now() })
     : fresh ? { build: here!, piece: fresh, name: nodes.find((n) => n.id === fresh)?.label || "Piece", at: Date.now() }
     : [...live].sort((a, b) => b.at - a.at)[0] ?? null;
-  if (!current) return null;
-  const tint = colourOf(projectOf(current.build));
-  const sides = focused && ring.length > 1;
+  /* The card is a model when one is singled out, or when models are all he has open. */
+  const model = models.find((m) => m.id === focusedModel) ?? (!current ? models[models.length - 1] ?? null : null);
+  if (!current && !model) return null;
+  const modelFocused = !!model && model.id === focusedModel;
+  const tint = model ? MODEL : colourOf(projectOf(current!.build));
+  const sides = !model && focused && ring.length > 1;
   const f = useFocus.getState();
-  const press = () => { if (fresh) f.add(fresh); else if (focused) f.toBoard(); else if (current.build === here) f.back(); else goTo(current); };
-  const close = () => { forget(current.build, current.piece); if (current.build === here) f.remove(current.piece); setOpen(false); };
+  const press = () => {
+    if (model) { focusFloating(modelFocused ? null : model.id); return; }
+    if (fresh) f.add(fresh); else if (focused) f.toBoard(); else if (current!.build === here) f.back(); else goTo(current!);
+  };
+  const close = () => {
+    if (model) { removeFloating(model.id); setOpen(false); return; }
+    forget(current!.build, current!.piece); if (current!.build === here) f.remove(current!.piece); setOpen(false);
+  };
   const side: React.CSSProperties = { display: "inline-flex", alignItems: "center", justifyContent: "center", width: 24, height: 26, borderRadius: 6, color: INK, background: "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.2)" };
+  const name = model ? model.name : current!.name;
+  const sub = model ? "Model" : projectName(projectOf(current!.build));
+  const pressOn = model ? modelFocused : focused;
+  const pressWords = model ? (modelFocused ? "Back to the board" : `${model.name} alone, fixed in view`) : fresh ? "Bring it into Focus" : focused ? "Every piece at its place on the board" : "Back to Focus";
+
+  /* The list floats over everything (J: "stuck in the page it doesnt pull over"): a portal, fixed under the cycler. */
+  const drop = open && spot ? createPortal(
+    <div ref={listBox} data-cpanel-cycler-list="" role="listbox" aria-label="Open pieces and models, by project" className="fixed flex flex-col overflow-y-auto"
+      style={{ ...spot, zIndex: 2147483000, padding: 6, gap: 6, borderRadius: 10, background: "rgba(10,6,20,.97)", border: `1px solid ${tint}`, boxShadow: "0 8px 24px rgba(0,0,0,.5)", fontFamily: SANS }}>
+      {models.length ? (
+        <section data-cpanel-cycler-group="models" className="flex flex-col" style={{ gap: 2 }}>
+          <h4 className="m-0" style={{ fontSize: 10.5, letterSpacing: ".05em", textTransform: "uppercase", color: MODEL }}>Models</h4>
+          {[...models].reverse().map((m) => {
+            const now = m.id === focusedModel;
+            return (
+              <div key={m.id} data-cpanel-cycler-model-row={m.id} className="flex items-center" style={{ gap: 4, borderRadius: 6, background: now ? `${MODEL}33` : "transparent", borderLeft: `3px solid ${MODEL}` }}>
+                <button type="button" role="option" aria-selected={now} data-cpanel-cycler-model={m.id} title={`${m.name} alone, fixed in view`}
+                  className="flex min-w-0 flex-1 items-center text-left" style={{ gap: 7, padding: "4px 7px", fontSize: 12, color: INK, background: "transparent", border: 0 }}
+                  onClick={() => { setOpen(false); if (focused) f.toBoard(); focusFloating(m.id); }}>
+                  <Box style={{ width: 13, height: 13, color: MODEL, flexShrink: 0 }} aria-label="Model" />
+                  <span className="min-w-0 flex-1 truncate">{m.name}</span>
+                  {m.takes > 1 ? <span style={{ fontSize: 10.5, color: DIM }}>{m.take}/{m.takes}</span> : null}
+                </button>
+                <button type="button" data-cpanel-cycler-model-close={m.id} aria-label={`Close ${m.name}`} title={`Close ${m.name}`} style={{ ...side, width: 22, height: 22, background: "transparent", border: 0 }}
+                  onClick={() => removeFloating(m.id)}><X style={{ width: 12, height: 12 }} /></button>
+              </div>
+            );
+          })}
+        </section>
+      ) : null}
+      {live.length ? grouped(live, projectOf).map((g) => {
+        const c = colourOf(g.project);
+        return (
+          <section key={g.project} data-cpanel-cycler-group={g.project} className="flex flex-col" style={{ gap: 2 }}>
+            <h4 className="m-0" style={{ fontSize: 10.5, letterSpacing: ".05em", textTransform: "uppercase", color: c }}>{projectName(g.project)}</h4>
+            {g.items.map((o) => {
+              const now = !model && !!current && o.build === current.build && o.piece === current.piece;
+              return (
+                <button key={`${o.build}:${o.piece}`} type="button" role="option" aria-selected={now} data-cpanel-cycler-item={o.piece} data-build={o.build}
+                  className="flex items-center text-left" style={{ gap: 7, padding: "4px 7px", borderRadius: 6, fontSize: 12, color: INK, background: now ? `${c}33` : "transparent", borderLeft: `3px solid ${c}` }}
+                  onClick={() => { setOpen(false); goTo(o); }}>
+                  <span className="min-w-0 flex-1 truncate">{o.name}</span>
+                  {o.build !== here ? <span style={{ fontSize: 10.5, color: DIM }}>{buildOf(o.build)?.name}</span> : null}
+                </button>
+              );
+            })}
+          </section>
+        );
+      }) : models.length ? null : <p className="m-0" style={{ fontSize: 11.5, color: DIM }}>Nothing brought in yet: pick a part and press ⌖.</p>}
+    </div>, document.body) : null;
 
   return (
-    <div ref={box} data-focus-cycler="" data-cpanel-cycler={current.build} data-on={focused ? "1" : "0"} data-count={ring.length} data-project={projectOf(current.build)} data-tint={tint} role="group" aria-label="Focus"
+    <div ref={box} data-focus-cycler="" data-cpanel-cycler={model ? `model:${model.id}` : current!.build} data-on={pressOn ? "1" : "0"} data-count={ring.length} data-project={model ? "models" : projectOf(current!.build)} data-tint={tint} role="group" aria-label="Focus"
       className="relative flex items-center" style={{ gap: 4, marginTop: 6, fontFamily: SANS }}>
       {sides ? <button type="button" data-focus-turn="-1" aria-label="The piece before (Alt + ←)" style={side} onClick={() => f.turn(-1)}><ChevronLeft style={{ width: 14, height: 14 }} /></button> : null}
-      <button type="button" data-cpanel-cycler-name="" aria-expanded={open} aria-haspopup="listbox" title={`${projectName(projectOf(current.build))}: every piece you have open, by project`}
+      <button type="button" data-cpanel-cycler-name="" aria-expanded={open} aria-haspopup="listbox" title={`${sub}: every piece and model you have open`}
         className="flex min-w-0 flex-1 items-center" style={{ gap: 6, height: 26, padding: "0 8px", borderRadius: 7, fontSize: 12, fontWeight: 800, color: "#06101a", background: tint, boxShadow: `0 0 10px ${tint}66`, border: 0 }}
         onClick={() => setOpen((o) => !o)}>
-        <span data-focus-name="" className="min-w-0 flex-1 truncate text-left">{current.name}</span>
-        <span className="shrink-0 truncate" style={{ maxWidth: 110, fontSize: 10.5, fontWeight: 700, opacity: 0.75 }}>{projectName(projectOf(current.build))}</span>
+        {model ? <Box style={{ width: 13, height: 13, flexShrink: 0 }} aria-hidden /> : null}
+        <span data-focus-name="" className="min-w-0 flex-1 truncate text-left">{name}</span>
+        <span className="shrink-0 truncate" style={{ maxWidth: 110, fontSize: 10.5, fontWeight: 700, opacity: 0.75 }}>{sub}</span>
         <ChevronDown style={{ width: 13, height: 13, flexShrink: 0 }} />
       </button>
       {sides ? <button type="button" data-focus-turn="1" aria-label="The next piece (Alt + →)" style={side} onClick={() => f.turn(1)}><ChevronRight style={{ width: 14, height: 14 }} /></button> : null}
-      <button type="button" data-focus-press={fresh ? "focus" : focused ? "board" : "back"} aria-pressed={focused} aria-label={fresh ? "Bring it into Focus" : focused ? "Every piece at its place on the board" : "Back to Focus"} title={fresh ? `${current.name} alone, zoomed to fit` : focused ? "Every piece at its place on the board" : "Back to Focus, one piece at a time"}
-        style={{ ...side, color: focused ? "#06101a" : INK, background: focused ? tint : side.background }} onClick={press}><FocusIcon style={{ width: 13, height: 13 }} /></button>
-      {fresh ? null : <button type="button" data-cpanel-cycler-close="" aria-label={`Close ${current.name}`} title={`Close ${current.name}: off the wheel and out of this list`} style={side} onClick={close}><X style={{ width: 13, height: 13 }} /></button>}
-      {open ? (
-        <div data-cpanel-cycler-list="" role="listbox" aria-label="Open pieces, by project" className="absolute z-50 flex flex-col overflow-y-auto"
-          style={{ top: 30, left: 0, right: 0, maxHeight: 320, padding: 6, gap: 6, borderRadius: 10, background: "rgba(10,6,20,.97)", border: `1px solid ${tint}`, boxShadow: "0 8px 24px rgba(0,0,0,.5)" }}>
-          {live.length ? grouped(live, projectOf).map((g) => {
-            const c = colourOf(g.project);
-            return (
-              <section key={g.project} data-cpanel-cycler-group={g.project} className="flex flex-col" style={{ gap: 2 }}>
-                <h4 className="m-0" style={{ fontSize: 10.5, letterSpacing: ".05em", textTransform: "uppercase", color: c }}>{projectName(g.project)}</h4>
-                {g.items.map((o) => {
-                  const now = o.build === current.build && o.piece === current.piece;
-                  return (
-                    <button key={`${o.build}:${o.piece}`} type="button" role="option" aria-selected={now} data-cpanel-cycler-item={o.piece} data-build={o.build}
-                      className="flex items-center text-left" style={{ gap: 7, padding: "4px 7px", borderRadius: 6, fontSize: 12, color: INK, background: now ? `${c}33` : "transparent", borderLeft: `3px solid ${c}` }}
-                      onClick={() => { setOpen(false); goTo(o); }}>
-                      <span className="min-w-0 flex-1 truncate">{o.name}</span>
-                      {o.build !== here ? <span style={{ fontSize: 10.5, color: DIM }}>{buildOf(o.build)?.name}</span> : null}
-                    </button>
-                  );
-                })}
-              </section>
-            );
-          }) : <p className="m-0" style={{ fontSize: 11.5, color: DIM }}>Nothing brought in yet: pick a part and press ⌖.</p>}
-        </div>
-      ) : null}
+      <button type="button" data-focus-press={model ? (modelFocused ? "board" : "focus") : fresh ? "focus" : focused ? "board" : "back"} aria-pressed={pressOn} aria-label={pressWords} title={pressWords}
+        style={{ ...side, color: pressOn ? "#06101a" : INK, background: pressOn ? tint : side.background }} onClick={press}><FocusIcon style={{ width: 13, height: 13 }} /></button>
+      {fresh && !model ? null : <button type="button" data-cpanel-cycler-close="" aria-label={`Close ${name}`} title={`Close ${name}: off the wheel and out of this list`} style={side} onClick={close}><X style={{ width: 13, height: 13 }} /></button>}
+      {drop}
     </div>
   );
 }

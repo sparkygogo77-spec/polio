@@ -9,12 +9,13 @@
  * it nearer (Ctrl + wheel or a pinch still zooms the board), its head moves it, its corner sizes it.
  */
 import * as React from "react";
-import { GripHorizontal, X } from "lucide-react";
+import { createPortal } from "react-dom";
+import { GripHorizontal, Minimize2, X } from "lucide-react";
 import { AdhereChips } from "@/features/markup/model/AdhereChips";
 import type { ModelStage } from "../viewer";
 import type { Mark3d } from "@/features/markup/model/session";
 import type { Adhere } from "@/features/markup/model/correction";
-import { addFloating, loadFloating, moveFloating, registerSink, removeFloating, selectFloating, settleFloating, sourceOf, useFloatModels, type FloatModel, type FloatSource } from "./store";
+import { addFloating, focusFloating, loadFloating, moveFloating, registerSink, removeFloating, selectFloating, settleFloating, sourceOf, useFloatModels, type FloatModel, type FloatSource } from "./store";
 
 type Live = { stage: ModelStage; mark: Mark3d };
 const live = new Map<string, Live>();
@@ -50,6 +51,10 @@ function installHook(page: () => Box | null) {
       return g.getImageData(Math.min(c.width - 1, Math.floor(fx * c.width)), Math.min(c.height - 1, Math.floor(fy * c.height)), 1, 1).data[3];
     },
     remove: (id: string) => removeFloating(id),
+    /* 🔭 MODELFOCUS: one model alone and fixed over the board, and the frame moved (tests/modelfocus.mjs). */
+    focus: (id: string | null) => focusFloating(id),
+    focused: () => useFloatModels.getState().focused,
+    pan: (id: string, dx: number, dy: number) => live.get(id)?.stage.pan(dx, dy),
     /* 💡 LIGHTLOOP: how marks sit, and the checks (tests/light-loop.mjs). */
     strokes: (id: string) => live.get(id)?.mark.strokeIds() ?? [],
     setAdhere: (id: string, mode: Adhere) => live.get(id)?.mark.setAdhere(mode),
@@ -68,7 +73,7 @@ function installHook(page: () => Box | null) {
   };
 }
 
-function FloatModelView({ m, zoom, selected }: { m: FloatModel; zoom: number; selected: boolean }) {
+function FloatModelView({ m, zoom, selected, focused }: { m: FloatModel; zoom: number; selected: boolean; focused: boolean }) {
   const wrap = React.useRef<HTMLDivElement>(null);
   const host = React.useRef<HTMLDivElement>(null);
   const [said, setSaid] = React.useState("");
@@ -124,12 +129,13 @@ function FloatModelView({ m, zoom, selected }: { m: FloatModel; zoom: number; se
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [m.id]);
 
-  /* The wheel brings the model nearer; Ctrl + wheel (a pinch) is left to the board, which zooms everything. */
+  /* The wheel brings the model nearer; Ctrl + wheel (a pinch) is left to the board, which zooms everything (focused,
+     there is no board under it: a pinch zooms the model too). */
   React.useEffect(() => {
     const el = wrap.current;
     if (!el) return;
     const wheel = (e: WheelEvent) => {
-      if (e.ctrlKey || e.metaKey) return;
+      if ((e.ctrlKey || e.metaKey) && !focused) return;
       e.preventDefault();
       e.stopPropagation();
       const d = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
@@ -137,7 +143,7 @@ function FloatModelView({ m, zoom, selected }: { m: FloatModel; zoom: number; se
     };
     el.addEventListener("wheel", wheel, { passive: false });
     return () => el.removeEventListener("wheel", wheel);
-  }, [m.id]);
+  }, [m.id, focused]);
 
   const drag = React.useRef<{ kind: "move" | "size"; px: number; py: number; from: Box } | null>(null);
   const start = (kind: "move" | "size") => (e: React.PointerEvent) => {
@@ -155,7 +161,11 @@ function FloatModelView({ m, zoom, selected }: { m: FloatModel; zoom: number; se
     moveFloating(m.id, d.kind === "move" ? { x: Math.round(d.from.x + dx), y: Math.round(d.from.y + dy) } : { w: Math.max(MIN, Math.round(d.from.w + dx)), h: Math.max(MIN, Math.round(d.from.h + dy)) });
   };
   const end = () => { if (drag.current) { drag.current = null; settleFloating(); } };
-  const shown = hover || selected;
+  const shown = (hover || selected) && !focused;
+  /* Focused, it fills the stage and stays put: no head to move it, no corner to size it. */
+  const box: React.CSSProperties = focused
+    ? { left: 0, top: 0, width: "100%", height: "100%", zIndex: 1, cursor: "grab" }
+    : { left: m.x * zoom, top: m.y * zoom, width: m.w * zoom, height: m.h * zoom, zIndex: selected ? 31 : 30, outline: shown ? "1px solid rgba(160,140,255,.45)" : "none", borderRadius: 6, cursor: "grab" };
 
   return (
     <div
@@ -163,11 +173,12 @@ function FloatModelView({ m, zoom, selected }: { m: FloatModel; zoom: number; se
       data-float-model={m.id}
       data-float-take={m.take}
       data-float-set={m.set}
+      data-float-focused={focused ? "" : undefined}
       data-own-board="floating-model"
       role="img"
       aria-label={`${m.name}, a model floating on the board${m.takes > 1 ? `, take ${m.take} of ${m.takes}` : ""}. Drag to turn it.`}
       className="pointer-events-auto absolute"
-      style={{ left: m.x * zoom, top: m.y * zoom, width: m.w * zoom, height: m.h * zoom, zIndex: selected ? 31 : 30, outline: shown ? "1px solid rgba(160,140,255,.45)" : "none", borderRadius: 6, touchAction: "none", cursor: "grab" }}
+      style={{ ...box, touchAction: "none" }}
       /* Its own board: a press here turns the model and never starts a drag on the board under it. */
       onPointerDown={(e) => { e.stopPropagation(); selectFloating(m.id); }}
       onPointerUp={(e) => e.stopPropagation()}
@@ -191,6 +202,21 @@ function FloatModelView({ m, zoom, selected }: { m: FloatModel; zoom: number; se
         />
       ))}
       {said ? <p className="absolute inset-x-2 bottom-2 text-center text-[11px] text-white/70">{said}</p> : null}
+      {focused ? (
+        <div data-float-focus-head="" className="absolute left-2 right-2 top-2 flex items-center gap-2 text-[12px] text-white/85" onPointerDown={(e) => e.stopPropagation()}>
+          <span className="truncate font-semibold">{m.name}</span>
+          {marks.count ? <AdhereChips value={marks.adhere} set={(v) => live.get(m.id)?.mark.setAdhere(v)} /> : null}
+          <button type="button" data-float-unfocus="" aria-label="Back to the board" title="Back to the board" className="ml-auto rounded p-1 hover:bg-white/10" onClick={() => focusFloating(null)}>
+            <Minimize2 className="size-3.5" />
+          </button>
+        </div>
+      ) : null}
+      {focused ? (
+        <p data-float-pan-hint="" className="pointer-events-none absolute bottom-2 left-2 m-0 rounded px-1.5 py-0.5 text-[10.5px] text-white/60" style={{ background: "rgba(8,6,18,.45)" }}>
+          Drag turns · Shift-drag, right or middle drag moves · wheel zooms
+        </p>
+      ) : null}
+      {focused ? null : <>
       <div
         data-float-model-head=""
         className="absolute left-0 right-0 flex h-5 cursor-grab items-center gap-1 px-1.5 text-[11px] text-white/75 active:cursor-grabbing"
@@ -220,7 +246,64 @@ function FloatModelView({ m, zoom, selected }: { m: FloatModel; zoom: number; se
         onPointerUp={end}
         onPointerCancel={end}
       />
+      </>}
     </div>
+  );
+}
+
+/**
+ * 🔭 MODELFOCUS: where the focused model stands. The board's pane, above the console (`--console-h`, set by the
+ * console), fixed: the board steps out of sight so the model sits alone on the nebula.
+ */
+function useFocusStage(on: boolean): HTMLDivElement | null {
+  const [stage, setStage] = React.useState<HTMLDivElement | null>(null);
+  React.useEffect(() => {
+    if (!on) return;
+    const el = document.createElement("div");
+    el.setAttribute("data-model-focus-stage", "");
+    Object.assign(el.style, { position: "fixed", zIndex: "46", overflow: "hidden" });
+    document.body.append(el);
+    const veil = document.createElement("style");
+    veil.setAttribute("data-model-focus-veil", "");
+    veil.textContent = "[data-studio-scroll]{visibility:hidden!important}";
+    document.head.append(veil);
+    let raf = 0, was = "";
+    const fit = () => {
+      const pane = document.querySelector<HTMLElement>("[data-studio-scroll]");
+      const r = pane?.getBoundingClientRect() ?? { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+      const below = parseFloat(getComputedStyle(pane ?? document.documentElement).getPropertyValue("--console-h")) || 0;
+      const now = `${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)},${Math.max(80, Math.round(r.height - below))}`;
+      if (now !== was) {
+        was = now;
+        const [l, t, w, h] = now.split(",");
+        Object.assign(el.style, { left: `${l}px`, top: `${t}px`, width: `${w}px`, height: `${h}px` });
+      }
+      raf = requestAnimationFrame(fit);
+    };
+    fit();
+    setStage(el);
+    return () => { cancelAnimationFrame(raf); veil.remove(); el.remove(); setStage(null); };
+  }, [on]);
+  return stage;
+}
+
+/**
+ * One model's place. Its viewer is drawn into a box of its own that moves, whole, between the board and the focus
+ * stage, so the canvas (and its marks) live on: nothing reloads when J singles a model out or puts it back.
+ */
+function Slot({ m, zoom, selected, focused, stage }: { m: FloatModel; zoom: number; selected: boolean; focused: boolean; stage: HTMLDivElement | null }) {
+  const place = React.useRef<HTMLDivElement>(null);
+  const [holder] = React.useState(() => (typeof document === "undefined" ? null : Object.assign(document.createElement("div"), { style: "display:contents" })));
+  React.useLayoutEffect(() => {
+    const to = focused && stage ? stage : place.current;
+    if (holder && to && holder.parentElement !== to) to.append(holder);
+  }, [focused, stage, holder]);
+  React.useEffect(() => () => holder?.remove(), [holder]);
+  return (
+    <>
+      <div ref={place} data-float-slot={m.id} style={{ display: "contents" }} />
+      {holder ? createPortal(<FloatModelView m={m} zoom={zoom} selected={selected} focused={focused && !!stage} />, holder) : null}
+    </>
   );
 }
 
@@ -228,6 +311,8 @@ function FloatModelView({ m, zoom, selected }: { m: FloatModel; zoom: number; se
 export function FloatModels({ zoom, page }: { zoom: number; page: Box }) {
   const models = useFloatModels((s) => s.models);
   const selected = useFloatModels((s) => s.selected);
+  const focused = useFloatModels((s) => s.focused);
+  const stage = useFocusStage(!!focused && models.some((m) => m.id === focused));
   const pageRef = React.useRef(page);
   pageRef.current = page;
   React.useEffect(() => {
@@ -267,7 +352,7 @@ export function FloatModels({ zoom, page }: { zoom: number; page: Box }) {
       <div ref={anchor} data-float-anchor="" aria-hidden className="pointer-events-none absolute left-0 top-0" style={{ width: 0, height: 0 }} />
       {models.length ? (
         <div data-float-models={models.length} className="pointer-events-none absolute left-0 top-0">
-          {models.map((m) => <FloatModelView key={m.id} m={m} zoom={zoom} selected={selected === m.id} />)}
+          {models.map((m) => <Slot key={m.id} m={m} zoom={zoom} selected={selected === m.id} focused={focused === m.id} stage={stage} />)}
         </div>
       ) : null}
     </>

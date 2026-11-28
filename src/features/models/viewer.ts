@@ -129,9 +129,13 @@ export class ModelStage {
     this.controls.dampingFactor = 0.12;
     this.controls.zoomToCursor = true;
     this.controls.screenSpacePanning = true;
-    /* Blender: middle drags orbit, Ctrl/right pans; here left orbits (it is the review site's habit) and right pans. */
-    this.controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.PAN };
-    if (this.floating) { this.controls.enableZoom = false; this.controls.enablePan = false; }
+    /*
+     * Left orbits (the review site's habit); the frame moves (pan) with a middle drag, a right drag or Shift + left
+     * drag (OrbitControls pans a left drag held with Shift, Ctrl or ⌘). 🔭 MODELFOCUS (J, 27 Nov 2026: "i can currently
+     * zoomin in out and rotate … but i still cant move the frame"): a floating model pans too; its zoom stays the wheel's.
+     */
+    this.controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.PAN };
+    if (this.floating) this.controls.enableZoom = false;
     this.controls.addEventListener("change", () => {
       this.dirty = true;
       this.onChange();
@@ -140,6 +144,7 @@ export class ModelStage {
     /* Shift + wheel turns the model like a turntable instead of zooming: caught before OrbitControls sees it. */
     this.renderer.domElement.addEventListener("wheel", this.onWheel, { capture: true, passive: false });
     this.renderer.domElement.addEventListener("dblclick", this.onDouble);
+    this.renderer.domElement.addEventListener("pointerup", this.onUp);
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(host);
     this.resize();
@@ -404,6 +409,21 @@ export class ModelStage {
     this.place(info.azimuth - degrees, info.polar, info.distance, t);
   }
 
+  /** Moves the frame by a drag of (dx, dy) screen pixels, as a middle drag would: the model slides with the pointer. */
+  pan(dx: number, dy: number) {
+    const h = this.renderer.domElement.clientHeight || 1;
+    const dist = this.camera.position.distanceTo(this.controls.target);
+    const per = (2 * dist * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / h;
+    const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrix, 0).multiplyScalar(-dx * per);
+    const up = new THREE.Vector3().setFromMatrixColumn(this.camera.matrix, 1).multiplyScalar(dy * per);
+    const move = right.add(up);
+    this.camera.position.add(move);
+    this.controls.target.add(move);
+    this.camera.lookAt(this.controls.target);
+    this.dirty = true;
+    this.onChange();
+  }
+
   zoom(factor: number) {
     const info = this.cameraInfo();
     const d = THREE.MathUtils.clamp(info.distance * factor, this.controls.minDistance, this.controls.maxDistance);
@@ -491,6 +511,16 @@ export class ModelStage {
     this.spin(Math.sign(d) * Math.min(30, Math.abs(d) / 4 + 2));
   };
 
+  /**
+   * 🔭 MODELFOCUS: OrbitControls hears a drag end on the document, but a floating model stops its pointerup there (so
+   * the board under it never sees the press). It kept the first pointer for ever and ignored every later drag: one
+   * turn, then stuck. The end is handed to it here, on the canvas, before anything can stop it.
+   */
+  private onUp = (e: PointerEvent) => {
+    const c = this.controls as unknown as { _pointers?: number[]; _onPointerUp?: (e: PointerEvent) => void };
+    if (c._pointers?.includes(e.pointerId)) c._onPointerUp?.(e);
+  };
+
   private onDouble = (e: MouseEvent) => {
     const hit = this.pick(e.clientX, e.clientY);
     if (hit) this.frame(hit.mesh);
@@ -526,6 +556,7 @@ export class ModelStage {
     this.ro.disconnect();
     this.renderer.domElement.removeEventListener("wheel", this.onWheel, { capture: true });
     this.renderer.domElement.removeEventListener("dblclick", this.onDouble);
+    this.renderer.domElement.removeEventListener("pointerup", this.onUp);
     this.controls.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();

@@ -1325,6 +1325,20 @@
       "removed": [
         { "words": "The reload bar's own row that pushed the whole Builder down", "near": "[data-app-topbar]", "side": "top", "w": 1500, "h": 39 }
       ]
+    },
+    {
+      "commit": "lane",
+      "at": "2026-11-28T01:30:00Z",
+      "added": [
+        { "words": "Your opened Blender models are in the Focus dropdown, each with its own ×", "where": "[data-cpanel-cycler-name]", "in": "Builder, the C-Panel, the coloured Focus bar", "explain": "Press the bar: the list now floats over everything. Models sit at the top in amber; a press shows one alone, × closes it." },
+        { "words": "A model picked there stands alone and fixed over the board, above the console", "where": "[data-model-focus-stage]", "in": "Builder, the board, after picking a model", "explain": "Nothing to drag or size; the board steps out of sight. The ⌖ next to the bar, or the corner button, puts it back." },
+        { "words": "Move the camera's frame: middle drag, right drag or Shift + drag (left drag still turns)", "where": "[data-float-pan-hint]", "in": "Builder, on any floating model" },
+        { "words": "Turning a floating model works every time, not only on the first drag", "where": "[data-float-model]", "in": "Builder, on any floating model" }
+      ],
+      "removed": [
+        { "words": "The Focus dropdown cut off inside the C-Panel" }
+      ],
+      "merge": 209
     }
   ]
 }
