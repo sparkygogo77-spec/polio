@@ -36,7 +36,7 @@ import type { Pic } from "@/features/markup/kept";
 import { clearClip, keepOnlyClip, tickedOf, useClip } from "../clip/clip";
 import { ChatLine, ChatTextKey, chatTextStyle, useChatTextPrefs } from "./ChatText";
 import { asNote } from "./notePress";
-import { TurnAsks } from "./TurnAsk";
+import { TurnAsks, askingChats } from "./TurnAsk";
 import { StripDrop } from "./StripDrop";
 import { lineColours } from "./textPrefs";
 
@@ -395,8 +395,8 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
      press sends that answer to that chat as Send does. */
   const askWho = React.useMemo(() => (coord ? [
     { id: coord.id, label: [coord.emoji, coord.code || name || coord.name].filter(Boolean).join(" ") },
-    ...(feed?.coordinators.flatMap((c) => c.chats).filter((x) => x.runBy === coord.id && x.id !== coord.id && !x.archived) ?? []).map((x) => ({ id: x.id, label: [x.emoji, x.code || x.name].filter(Boolean).join(" ") })),
-  ] : []), [coord, feed, name]);
+    ...askingChats(feed, coord.id).map((x) => ({ id: x.id, label: [x.emoji, x.code || x.name].filter(Boolean).join(" "), reply: scrub(priv, x.messages?.[x.messages.length - 1]?.text ?? "") })),
+  ] : []), [coord, feed, name, priv]);
   const answerAsk = async (id: string, words: string): Promise<string | null> => {
     const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "say", target: id, text: words }, true);
     if (!r.ok) return r.says;

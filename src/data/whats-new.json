@@ -1299,6 +1299,19 @@
         { "words": "The colour menu closing by itself, and a save for every step of a drag" }
       ],
       "merge": 206
+    },
+    {
+      "commit": "lane",
+      "at": "2026-11-28T00:00:26Z",
+      "added": [
+        { "words": "Answer now in Claude: opens that chat in the Claude app, where its buttons are, so your answer reaches it at once", "where": "[data-turn-ask-open]", "in": "Builder, the coordinator box, on each question", "explain": "The buttons in the terminal save your answer for the coordinator to pass on when you next message it. This link opens the chat itself instead; nothing else is woken." },
+        { "words": "Questions from chats whose coordinator has finished show in the live coordinator’s box", "where": "[data-turn-ask]", "in": "Builder, the coordinator box" },
+        { "words": "Each question shows its whole recap and the chat’s newest reply (press it to read it all)", "where": "[data-turn-ask-reply]", "in": "Builder, the coordinator box" }
+      ],
+      "removed": [
+        { "words": "The recap cut to one line on a question" }
+      ],
+      "merge": 207
     }
   ]
 }
