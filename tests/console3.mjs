@@ -106,22 +106,28 @@ try {
   });
   check("C: the head shows the C badge's name and not COORDINATOR", /^C\d+$/.test(head.badge) && !/COORDINATOR/.test(head.head) && head.label === `🧭 ${head.badge}`, JSON.stringify(head));
 
-  /* B: Settings sits at the left of the bottom terminal line, where +N is; it is the only Settings key. */
+  /* Part 5 (J, 28 Nov: "put it at the top near the chat slider and have the settings open in the body of the
+     coordinator panel … not a whole another panel below it"): the key in the head beside the slider; Settings in the
+     C-Panel's body in place of the chats; no second panel below. */
   const where = await page.evaluate(() => {
-    const k = document.querySelector("[data-agents-left] [data-settings-line-key]"), row = k?.closest("[data-terminal-row]"), box = row?.querySelector("[data-void-type-box]");
-    const all = document.querySelectorAll("[data-agents-left] [data-cpanel-settings-open]").length;
-    const kr = k?.getBoundingClientRect(), br = box?.getBoundingClientRect();
-    return { key: !!k, inLine: !!row, leftOfTyping: !!kr && !!br && kr.right <= br.left + 1, all };
+    const k = document.querySelector("[data-agents-left] [data-settings-head-key]"), room = document.querySelector("[data-agents-left] [data-head-room]");
+    const kr = k?.getBoundingClientRect(), rr = room?.getBoundingClientRect();
+    return { key: !!k, inHead: !!k?.closest("[data-manager-head]"), besideSlider: !!kr && !!rr && Math.abs(kr.top + kr.height / 2 - (rr.top + rr.height / 2)) < 20 && kr.left >= rr.right - 2 && kr.left - rr.right < 40,
+      notInLine: !document.querySelector("[data-agents-left] [data-terminal-row] [data-cpanel-settings-open]"), all: document.querySelectorAll("[data-agents-left] [data-cpanel-settings-open]").length };
   });
-  check("B: the Settings key is in the terminal line, left of the typing box, and the only one", where.key && where.inLine && where.leftOfTyping && where.all === 1, JSON.stringify(where));
-  const lineKey = page.locator("[data-agents-left] [data-settings-line-key]");
-  const wasOpen = (await page.locator("[data-cpanel-settings] [data-settings-page]").count()) > 0;
-  await lineKey.click(); await page.waitForTimeout(800);
-  const nowOpen = (await page.locator("[data-cpanel-settings] [data-settings-page]").count()) > 0;
-  check("B: the key opens and folds the Settings section", wasOpen !== nowOpen, `${wasOpen} → ${nowOpen}`);
-  if (!nowOpen) { await lineKey.click(); await page.waitForTimeout(800); }
-  check("…open, Settings stands under the coordinator", (await page.locator("[data-agents-left] [data-cpanel-settings] [data-settings-page]").count()) === 1);
-  await page.locator("[data-agents-left] [data-settings-line-key]").click(); await page.waitForTimeout(600);
+  check("Part 5: the Settings key is in the C-Panel's head beside the chats slider, not on the terminal line, and the only one", where.key && where.inHead && where.besideSlider && where.notInLine && where.all === 1, JSON.stringify(where));
+  const headKey = page.locator("[data-agents-left] [data-settings-head-key]");
+  check("Part 5: the C-Panel opens on its chats, Settings shut", (await page.locator("[data-agents-left] [data-settings-page]").count()) === 0);
+  await headKey.click(); await page.waitForTimeout(800);
+  const body = await page.evaluate(() => {
+    const pg = document.querySelector("[data-agents-left] [data-settings-page]"), chats = document.querySelector("[data-agents-left] [data-manager-column-body]");
+    const left = document.querySelector("[data-agents-left]"), lr = left?.getBoundingClientRect(), col = document.querySelector("[data-agents-left] [data-manager-column]")?.getBoundingClientRect();
+    return { open: !!pg, inBody: !!pg?.closest("[data-manager-column] [data-panel-slot='settings']"), chatsHidden: !!chats?.hidden, outside: document.querySelectorAll("[data-agents-left] > [data-cpanel-settings]").length,
+      fullHeight: !!lr && !!col && col.bottom >= lr.bottom - 12 };
+  });
+  check("Part 5: pressed, Settings opens in the C-Panel's body in place of the chats (no panel below, no split)", body.open && body.inBody && body.chatsHidden && body.outside === 0 && body.fullHeight, JSON.stringify(body));
+  await headKey.click(); await page.waitForTimeout(600);
+  check("Part 5: pressed again, the chats come back", (await page.locator("[data-agents-left] [data-settings-page]").count()) === 0 && !(await page.locator("[data-agents-left] [data-manager-column-body]").evaluate((e) => e.hidden)));
   await page.locator("[data-node-id]").nth(3).click({ force: true }); await page.waitForTimeout(1200);
   check("B: with the C-Panel open and Settings folded, a part's press leaves it folded", (await page.locator("[data-cpanel-settings] [data-settings-page]").count()) === 0);
 

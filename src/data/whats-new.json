@@ -1413,6 +1413,19 @@
         { "words": "Press a chat's cursor to talk to it in the C-Panel's line", "where": "[data-livework-cursor] button", "in": "Builder, the workspace", "explain": "Pressing a cursor puts that chat in the C-Panel's typing line, so what you type next goes to it." }
       ],
       "removed": []
+    },
+    {
+      "commit": "lane",
+      "at": "2026-11-28T02:40:00Z",
+      "added": [
+        { "words": "Settings key in the coordinator panel's head, beside the chats slider", "where": "[data-settings-head-key]", "in": "Builder, the coordinator panel" },
+        { "words": "Settings opens inside the coordinator panel, in place of the chats; the key brings them back", "where": "[data-panel-slot='settings']", "in": "Builder, the coordinator panel" }
+      ],
+      "removed": [
+        { "words": "The Settings key on the coordinator's bottom line" },
+        { "words": "The second Settings panel below the coordinator panel" }
+      ],
+      "merge": 216
     }
   ]
 }

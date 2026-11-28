@@ -38,7 +38,7 @@ import { cn } from "@/core/lib/cn";
 import { moltenClass, moltenKeyClass, moltenSeed, type MoltenKind } from "@/core/ui/molten";
 import { openMarkup, useMarkup, withIterations } from "@/features/markup/store";
 import { EditsButton, NotePrompt } from "@/features/markup/NotePrompt";
-import { SettingsLineKey } from "@/features/console/settingsKey";
+import { SettingsHeadKey, useSettingsDoor, useSettingsInBody } from "@/features/console/settingsKey";
 import { clearKept, pressOf, refusedRename, sentWords, useKept, withoutRenames } from "@/features/markup/kept";
 import { keepSent } from "@/features/markup/pending";
 import { toPage } from "@/features/markup/register";
@@ -1187,6 +1187,9 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   /* Line 10: what each coordinator made, a page of its own in place of the Age foot. */
   const [products, setProducts] = React.useState(false);
   const filesOpen = useFiles((s) => s.open);
+  /* 🕹 CONSOLE3 Part 5: the Settings section, open in the docked panel's body. */
+  const settingsHere = useSettingsInBody();
+  const settingsBody = useSettingsDoor((s) => s.body);
   /* 🧰 MBAR: Mark up's tool row lives above the message box, so a panel Mark up opened itself shows Messages (not kept:
      J's view comes back on the next visit). ✍️ WORDS (J, 18 Nov 2026: "the terminal which changes up while in markup mode
      which is an issue"): a panel J had open already stays as it is, so whatever state it is in can be marked; with no
@@ -1692,6 +1695,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                               {/* 🪪 CARD (J's move, 24 Nov): the age right after "Chats at once". */}
                               <AgeMark age={coordAge} style={{ alignSelf: "center", lineHeight: "24px" }} />
                               </span>
+                              {/* 🕹 CONSOLE3 Part 5 (J, 28 Nov: "put it at the top near the chat slider"): Settings, beside the slider. */}
+                              <SettingsHeadKey style={lit(settingsHere)} />
                             </span>
                           );
                         })() : null}
@@ -1715,12 +1720,19 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     <FilesPanel tone={cc.inner} />
                   </div>
                 ) : null}
+                {/* 🕹 CONSOLE3 Part 5 (J, 28 Nov: "have the settings open in the body of the coordinator panel … not a whole
+                    another panel below it"): Settings stands here, in place of the chats; its head key brings them back. */}
+                {isDocked && settingsHere && !products && !filesOpen ? (
+                  <div data-panel-slot="settings" data-cpanel-settings="" className="flex min-h-0 flex-1 flex-col" style={{ paddingBottom: TERM_LINE_H }}>
+                    {settingsBody}
+                  </div>
+                ) : null}
                 {isDocked && products ? (
                   <div data-panel-slot="products" data-docked-products-page="" className="flex min-h-0 flex-1 flex-col">
                     <ProductsPage coord={col.coord} feed={feed} colour={cc} priv={priv} base={base || undefined} onBack={() => setProducts(false)} style={{ flex: 1, minHeight: 0 }} />
                   </div>
                 ) : null}
-                <div data-manager-column-body="" hidden={isDocked && (products || filesOpen)} aria-hidden={isDocked && termOpen ? true : undefined} className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto" style={{ padding: RING.pad, paddingBottom: isDocked ? TERM_LINE_H + RING.pad : RING.pad }}>
+                <div data-manager-column-body="" hidden={isDocked && (products || filesOpen || settingsHere)} aria-hidden={isDocked && termOpen ? true : undefined} className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto" style={{ padding: RING.pad, paddingBottom: isDocked ? TERM_LINE_H + RING.pad : RING.pad }}>
                   {q && feed ? (
                     <QuestionPage key={q.id} d={q} at={Math.max(0, qList.indexOf(q))} of={Math.max(1, qList.length)} label={page?.kind === "question" ? page.label : ""} who={chatsAbout(feed, q.about)[0] ? labelOf(chatsAbout(feed, q.about)[0]!) : ""} chat={chatsAbout(feed, q.about)[0]} now={now} width={colW - 2 * (RING.outer + RING.inner + RING.pad)}
                       onBack={() => setOpened(null)} onStep={(by) => { const n = qList[qList.indexOf(q) + by]; if (n && page?.kind === "question") openQuestionHere(n.id, qList, page.label); }}
@@ -1796,7 +1808,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                         terminal line"): the message box is always here and its typing row IS the line: a click types at once,
                         the chevron opens the messages above it, Esc shuts them. Edits fold into +N at the line's left. */}
                     <MessageVoid bare open={termOpen} onEscape={() => setTermOpen(false)} lineH={TERM_LINE_H}
-                      lineStart={<><SettingsLineKey tone={cc.outer} /><EditsButton tone={cc.outer} /></>}
+                      lineStart={<EditsButton tone={cc.outer} />}
                       lineEnd={(
                         <>
                           <LineQueue tone={cc.inner} lineTone={cc.outer} priv={priv} edits={false} />
