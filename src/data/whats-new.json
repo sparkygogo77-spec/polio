@@ -1387,6 +1387,18 @@
         { "words": "The side panel column beside the board (the board centres in its room)", "near": "[data-studio-scroll]", "side": "left" }
       ],
       "merge": 213
+    },
+    {
+      "commit": "lane",
+      "at": "2026-11-28T02:40:00Z",
+      "added": [
+        { "words": "Files, Questions and Pictures are coloured icons now, their count beside them; Files tilts open on hover", "where": "[data-head-files]", "in": "Builder, the C-Panel head" },
+        { "words": "A round's picture opens alone on the board, where the wheel zooms it and a drag moves it", "where": "[data-swap-in-stage]", "in": "Builder, a picture round" }
+      ],
+      "removed": [
+        { "words": "The folders behind Files, Questions and Pictures", "near": "[data-head-buttons]", "side": "left" },
+        { "words": "The black full-screen view a round's picture opened in", "near": "[data-studio-scroll]", "side": "above" }
+      ]
     }
   ]
 }

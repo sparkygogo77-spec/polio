@@ -11,7 +11,8 @@
  */
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { CircleHelp, FolderOpen, Images, RotateCcw, X } from "lucide-react";
+import { RotateCcw, X } from "lucide-react";
+import { FilesIcon, ICON_COLOUR, PicturesIcon, QuestionsIcon } from "../icons";
 import { toggleFiles, useFiles } from "../coordpanel/files/store";
 import { plainRefusal, rehashOf, rehashWords } from "./rehash";
 import { STATE_COLOUR, type LaneChat, type LanesFeed } from "../lanes";
@@ -23,25 +24,9 @@ const INK = "#f6f1ff", SOFT = "#d9d0ee", DIM = "#a9b6c8";
 const SANS = "Inter, system-ui, sans-serif";
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 
-const GLYPH: Record<string, React.ReactNode> = {
-  builder: <><rect x="7" y="8.5" width="10" height="7" rx="1" fill="none" stroke="currentColor" strokeWidth="1.4" /><path d="M7 11h10" stroke="currentColor" strokeWidth="1.4" /></>,
-  blender: <path d="M12 7.6l4.4 2.3v4.4L12 16.6l-4.4-2.3V9.9zM7.6 9.9L12 12.2l4.4-2.3M12 12.2v4.4" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />,
-  console: <path d="M7.5 9.5l3 2.5-3 2.5M12.5 15h4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />,
-  tests: <path d="M7.8 12.2l2.8 2.8 5.6-5.8" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />,
-};
-
-function Folder({ area, tint, children }: { area: string; tint: string; children?: React.ReactNode }) {
-  return (
-    <svg width="26" height="22" viewBox="0 0 24 20" aria-hidden>
-      <path d="M2 4.2C2 3 3 2 4.2 2h4.3c.7 0 1.3.3 1.7.9l.9 1.3h8.7C21 4.2 22 5.2 22 6.4v9.4c0 1.2-1 2.2-2.2 2.2H4.2C3 18 2 17 2 15.8z" fill={tint} stroke="rgba(0,0,0,.55)" strokeWidth="1" />
-      <path d="M2 7h20" stroke="rgba(255,255,255,.55)" strokeWidth="1" />
-      {children ?? GLYPH[area.trim().toLowerCase()] ?? <text x="12" y="15.6" textAnchor="middle" fontSize="8.5" fontWeight="900" fill="currentColor" fontFamily={SANS}>{(area.trim()[0] ?? "?").toUpperCase()}</text>}
-    </svg>
-  );
-}
-
-const keyStyle = (on: boolean, tone: string): React.CSSProperties => ({ position: "relative", display: "inline-flex", padding: 0, border: 0, borderRadius: 5, background: "transparent", color: "#06101a", cursor: "pointer", outline: on ? `2px solid ${tone}` : undefined, outlineOffset: 1 });
-const Badge = ({ n, colour }: { n: number; colour: string }) => n ? <b data-head-badge={n} style={{ position: "absolute", right: -6, top: -6, minWidth: 15, height: 15, padding: "0 3px", borderRadius: 8, fontSize: 9.5, lineHeight: "15px", textAlign: "center", color: "#fff", background: colour, fontFamily: SANS }}>{n > 99 ? "99+" : n}</b> : null;
+/* 🎨 ICONS (J, 28 Nov 01:23 and 01:33): no folder behind them; each button is its coloured icon, its count beside it. */
+const keyStyle = (on: boolean, tone: string): React.CSSProperties => ({ position: "relative", display: "inline-flex", alignItems: "center", gap: 3, height: 24, padding: "0 2px", border: 0, borderRadius: 6, background: "transparent", color: INK, cursor: "pointer", outline: on ? `2px solid ${tone}` : undefined, outlineOffset: 1 });
+const Count = ({ n, colour, kind }: { n: number; colour: string; kind: string }) => <b data-head-count={kind} style={{ fontSize: 11.5, fontWeight: 900, lineHeight: 1, color: colour, fontFamily: SANS, textShadow: "0 1px 2px #000" }}>{n > 99 ? "99+" : n}</b>;
 
 /** The head's folders and its two inbox buttons. `chats` are this coordinator's chats; `areas` their builds. */
 export function HeadButtons({ areas, feed, tone, now = Date.now(), send }: { areas: { area: string; count: number }[]; feed: LanesFeed | null; tone: string; now?: number; send?: (body: Record<string, unknown>) => Promise<string> }) {
@@ -55,16 +40,16 @@ export function HeadButtons({ areas, feed, tone, now = Date.now(), send }: { are
     <span data-manager-builds={areas.length} data-head-buttons="" className="inline-flex shrink-0 flex-wrap items-center" style={{ gap: 5 }}>
       {/* 📁 CPFILES (J's note, 27 Nov 21:29): one blue folder, the C-Panel's files (every project, folders only until one
           opens), shown in the panel itself; the old folders that listed a build's chats are gone. */}
-      <button type="button" data-head-files="" data-manager-builds={areas.length} aria-pressed={files} aria-label="Files: your projects and models, in this panel" title="Files: your projects and models (Lanterns first)" style={keyStyle(files, tone)} onClick={toggleFiles}>
-        <Folder area="files" tint="#3fb6ff"><FolderOpen x={6.5} y={6.6} width={11} height={11} strokeWidth={2.4} /></Folder>
+      <button type="button" data-icon-host="" data-head-files="" data-manager-builds={areas.length} aria-pressed={files} aria-label="Files: your projects and models, in this panel" title="Files: your projects and models (Lanterns first)" style={keyStyle(files, tone)} onClick={toggleFiles}>
+        <FilesIcon size={22} />
       </button>
-      <button type="button" data-head-open="questions" data-count={asks} aria-pressed={qgOn} aria-label={`Questions and guides: ${asks} questions wait on you, ${inbox.guides.length} guides`} title={`Questions & guides: ${asks} wait on you · ${inbox.guides.length} guides`} style={keyStyle(qgOn, tone)} onClick={() => (qgOn ? closeInbox() : pressShelf("questions"))}>
-        <Folder area="questions" tint="#e8e2f5"><CircleHelp x={6.5} y={6.2} width={11} height={11} strokeWidth={2.4} /></Folder>
-        <Badge n={asks} colour={STATE_COLOUR.need} />
+      <button type="button" data-icon-host="" data-head-open="questions" data-count={asks} aria-pressed={qgOn} aria-label={`Questions and guides: ${asks} questions wait on you, ${inbox.guides.length} guides`} title={`Questions & guides: ${asks} wait on you · ${inbox.guides.length} guides`} style={keyStyle(qgOn, tone)} onClick={() => (qgOn ? closeInbox() : pressShelf("questions"))}>
+        <QuestionsIcon size={22} />
+        {asks ? <Count n={asks} colour={ICON_COLOUR.questions} kind="questions" /> : null}
       </button>
-      <button type="button" data-head-open="pictures" data-count={pics} aria-pressed={open === "pictures"} aria-label={`Pictures: ${pics}`} title={`Pictures each chat sent: ${pics}`} style={keyStyle(open === "pictures", tone)} onClick={() => pressShelf("pictures")}>
-        <Folder area="pictures" tint="#e8e2f5"><Images x={6.5} y={6.2} width={11} height={11} strokeWidth={2.4} /></Folder>
-        <Badge n={pics} colour="#5b6472" />
+      <button type="button" data-icon-host="" data-head-open="pictures" data-count={pics} aria-pressed={open === "pictures"} aria-label={`Pictures: ${pics}`} title={`Pictures each chat sent: ${pics}`} style={keyStyle(open === "pictures", tone)} onClick={() => pressShelf("pictures")}>
+        <PicturesIcon size={22} />
+        {pics ? <Count n={pics} colour={ICON_COLOUR.pictures} kind="pictures" /> : null}
       </button>
       {send ? <RehashButton feed={feed} now={now} tone={tone} send={send} /> : null}
     </span>
