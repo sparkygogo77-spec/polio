@@ -455,14 +455,14 @@ export class Mark3d {
   }
 
   /** The faded "as drawn" marks and where each one's way back sits on the screen (client coordinates). */
-  awayMarks(): { stroke: number; correction: number; x: number; y: number; color: string }[] {
-    const out: { stroke: number; correction: number; x: number; y: number; color: string }[] = [];
+  awayMarks(): { stroke: number; correction: number; x: number; y: number; color: string; views: number }[] {
+    const out: { stroke: number; correction: number; x: number; y: number; color: string; views: number }[] = [];
     for (const c of this.corrections) for (const s of c.strokes) {
       const g = this.ink.get(s.id), pl = this.places.get(s.id);
       if (!g?.userData.faded || !pl) continue;
       const mid = pl.drawn.lifted.reduce((a, p) => a.add(p), new THREE.Vector3()).multiplyScalar(1 / Math.max(1, pl.drawn.lifted.length));
       const sc = this.stage.toScreen(mid);
-      out.push({ stroke: s.id, correction: c.n, x: sc.x, y: sc.y, color: this.colourOf(c.n) });
+      out.push({ stroke: s.id, correction: c.n, x: sc.x, y: sc.y, color: this.colourOf(c.n), views: s.views?.length ?? 0 });
     }
     return out;
   }
@@ -474,6 +474,88 @@ export class Mark3d {
     this.stage.setView(pl.eye.pos, pl.eye.target);
     this.fade();
     this.changed();
+  }
+
+  private strokeOf(id: number): Stroke | undefined {
+    for (const c of this.corrections) for (const s of c.strokes) if (s.id === id) return s;
+    return undefined;
+  }
+
+  /**
+   * 🎯 MARKVIEW: the camera as it is now, and the mark's ink as it lies on the screen from here, added to the mark as
+   * one more view (J: "ADDS the angle … to give a 2nd layer of depth"). The drawn view stays first; at most six more.
+   */
+  addView(stroke: number): number {
+    const s = this.strokeOf(stroke);
+    if (!s) return 0;
+    const views = (s.views ??= []);
+    if (views.length >= 6) return views.length;
+    this.stage.camera.updateMatrixWorld();
+    const r = this.stage.renderer.domElement.getBoundingClientRect();
+    const ink = this.inked.get(stroke)?.lifted ?? [];
+    const screen = ink.map((p) => { const sc = this.stage.toScreen(p); return [Number(((sc.x - r.left) / r.width).toFixed(4)), Number(((sc.y - r.top) / r.height).toFixed(4))] as [number, number]; });
+    views.push({ camera: this.camera(), screen });
+    this.changed();
+    return views.length;
+  }
+
+  /** 🎯 MARKVIEW: the camera to one of the views J added to a mark (0 = the first added). */
+  goView(stroke: number, at: number) {
+    const v = this.strokeOf(stroke)?.views?.[at];
+    if (!v) return;
+    this.stage.setView(fromBlender(v.camera.location), fromBlender(v.camera.target));
+    this.fade();
+    this.changed();
+  }
+
+  /** 🎯 MARKVIEW: the added views of a stroke, for the dots beside its way back. */
+  viewsOf(stroke: number): number {
+    return this.strokeOf(stroke)?.views?.length ?? 0;
+  }
+
+  /**
+   * 🎯 MARKVIEW part 3: the unsent mark-up as plain data, to keep across a reload (`restore` puts it back). Each
+   * stroke keeps its screen points and drawing camera, so it is laid again exactly as it was drawn.
+   */
+  saved(): { corrections: Correction[]; adhere: Adhere } {
+    return { corrections: JSON.parse(JSON.stringify(this.corrections)) as Correction[], adhere: this.adhereNext };
+  }
+
+  /** Lays a kept mark-up again: each stroke redrawn from its own camera, its added views, chips and words put back. */
+  restore(kept: { corrections: Correction[]; adhere?: Adhere } | null) {
+    if (!kept?.corrections?.length || !this.surface) return;
+    const st = this.stage;
+    const keep = { pos: st.camera.position.clone(), target: st.controls.target.clone() };
+    const r = st.renderer.domElement.getBoundingClientRect();
+    try {
+      for (const was of kept.corrections) {
+        let n: number | null = null;
+        for (const s of was.strokes) {
+          if (!s.camera || !s.screen?.length) continue;
+          st.setView(fromBlender(s.camera.location), fromBlender(s.camera.target));
+          st.camera.updateMatrixWorld();
+          if (s.adhere) this.adhereNext = s.adhere;
+          if (n !== null) this.armed = { kind: "target", correction: n };
+          const made = this.addStroke(s.screen.map(([fx, fy]) => [r.left + fx * r.width, r.top + fy * r.height] as Pt), s.shape === "arrow" ? "arrow" : "draw");
+          if (!made) continue;
+          if (s.views?.length) made.views = s.views;
+          if (n === null) n = this.current;
+        }
+        const c = n !== null ? this.get(n) : undefined;
+        if (!c) continue;
+        if (was.verb) c.verb = was.verb;
+        if (was.amount) c.amount = was.amount;
+        if (was.toward && was.toward.kind !== "stroke") c.toward = was.toward;
+        c.words = was.words ?? "";
+        if (was.sentence) c.sentence = was.sentence;
+      }
+    } finally {
+      this.armed = null;
+      this.adhereNext = kept.adhere ?? this.adhereNext;
+      st.setView(keep.pos, keep.target);
+      this.fade();
+      this.changed();
+    }
   }
 
   /**
@@ -653,9 +735,9 @@ export class Mark3d {
   /* -------------------------------------------------------------- the press */
 
   /** A correction's picture: the view from its first stroke's camera, its own strokes bright, the others faint. */
-  async picture(c: Correction, maxW = 720): Promise<{ mime: string; data: string } | null> {
+  async picture(c: Correction, maxW = 720, from?: Camera): Promise<{ mime: string; data: string } | null> {
     const st = this.stage;
-    const cam = c.strokes[0]?.camera;
+    const cam = from ?? c.strokes[0]?.camera;
     if (!cam) return null;
     const keep = { pos: st.camera.position.clone(), target: st.controls.target.clone() };
     const mine = new Set(c.strokes.map((s) => s.id));
@@ -674,10 +756,16 @@ export class Mark3d {
     const out = [];
     for (const c of this.corrections) {
       const picture = await this.picture(c);
+      /* 🎯 MARKVIEW: every view of the mark, the drawn one first, each with its camera and its own picture. */
+      const views: { stroke: number; drawn: boolean; camera: Camera; screen: [number, number][]; picture: { mime: string; data: string } | null }[] = [];
+      for (const s of c.strokes) {
+        if (s === c.strokes[0]) views.push({ stroke: s.id, drawn: true, camera: s.camera, screen: s.screen, picture });
+        for (const v of s.views ?? []) views.push({ stroke: s.id, drawn: false, camera: v.camera, screen: v.screen, picture: await this.picture(c, 720, v.camera) });
+      }
       out.push({
         n: c.n, verb: c.verb ?? null, amount: c.amount ?? null, toward: c.toward ?? null, words: c.words.trim() || undefined,
         sentence: sentence(c), made: autoSentence(c), edited: !!c.sentence, gaps: gaps(c),
-        camera: c.strokes[0]!.camera, strokes: c.strokes, picture,
+        camera: c.strokes[0]!.camera, strokes: c.strokes, picture, views,
       });
     }
     const m = this.meter();

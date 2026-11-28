@@ -49,7 +49,14 @@ export type Stroke = {
   faces: FaceHit[];
   parts: string[]; zones: string[];
   camera: Camera;
+  /**
+   * 🎯 MARKVIEW (J, 28 Nov 2026: "ADDS the angle of the line and image that i am currently looking at it from to give a
+   * 2nd layer of depth"): more views J added to this mark from turned cameras, in the order added. `screen`: the mark's
+   * ink as it lay on the screen from there (fractions of the view), so a chat reads the line from two angles.
+   */
+  views?: AddedView[];
 };
+export type AddedView = { camera: Camera; screen: [number, number][] };
 export type Amount =
   | { kind: "distance"; value: number; unit: "units" }
   | { kind: "scale"; value: number }

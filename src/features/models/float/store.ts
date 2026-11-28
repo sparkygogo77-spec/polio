@@ -282,7 +282,31 @@ export function setColumns(columns: Column[], sizes?: number[]) {
  * frame, play state and camera are kept in this browser as they change, and a reload brings them back (the bytes are
  * already kept, `loadFloating`). If its file is gone, one line says so (`lost`).
  */
-export type KeptView = { id: string; name: string; frame?: number; paused?: boolean; cam?: { p: [number, number, number]; t: [number, number, number] } };
+/** `markup`: 🎯 MARKVIEW, its Mark up panel was open (a reload opens it again). */
+export type KeptView = { id: string; name: string; frame?: number; paused?: boolean; cam?: { p: [number, number, number]; t: [number, number, number] }; markup?: boolean };
+
+/**
+ * 🎯 MARKVIEW part 3 (J, 28 Nov 2026: "refresh removed me, problematic"): each model's unsent mark-up (its marks, their
+ * added views, chips and words) is kept in this browser as it changes, so a reload lays it again. Sending or clearing
+ * it empties the entry. Kept per model id, the newest few only.
+ */
+const MARKS_KEY = "polio.model-marks.v1";
+const MARKS_MAX = 8;
+type KeptMarks = { at: number; data: unknown };
+function readAllMarks(): Record<string, KeptMarks> {
+  try { const v = JSON.parse(localStorage.getItem(MARKS_KEY) ?? "{}") as Record<string, KeptMarks>; return v && typeof v === "object" ? v : {}; } catch { return {}; }
+}
+export function readMarks<T>(id: string): T | null {
+  return (readAllMarks()[id]?.data as T | undefined) ?? null;
+}
+export function keepMarks(id: string, data: unknown | null) {
+  const all = readAllMarks();
+  if (data) all[id] = { at: Date.now(), data };
+  else if (all[id]) delete all[id];
+  else return;
+  const keep = Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, MARKS_MAX);
+  try { localStorage.setItem(MARKS_KEY, JSON.stringify(Object.fromEntries(keep))); } catch { /* this visit only */ }
+}
 const VIEW_KEY = "polio.model-view.v1";
 let restoring = false;
 export function readView(): KeptView | null {
