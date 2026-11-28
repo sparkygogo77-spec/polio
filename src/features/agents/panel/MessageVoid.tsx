@@ -26,7 +26,7 @@ import { rowWords } from "@/features/markup/edits";
 import { keepSent } from "@/features/markup/pending";
 import { toPage } from "@/features/markup/register";
 import { clearKept, loadKept, pressOf, refusedRename, removeKept, sentWords, useKept, withoutRenames } from "@/features/markup/kept";
-import { ITERATIONS, iterLine, openMarkup, setMarkupWords, useIterations, useMarkup, withIterations } from "@/features/markup/store";
+import { ITERATIONS, iterLine, openMarkup, setMarkupWords, useIterations, useMarkup, withIterations, type Iterations } from "@/features/markup/store";
 import { NotePrompt } from "@/features/markup/NotePrompt";
 import { OrbColumn, SizeReadLine } from "./orb/Orb";
 import { sizeRead, ventures } from "./orb/size";
@@ -532,6 +532,10 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
             </div>
           ) : null}
           </span>
+          {/* ✉ MSGBOX Part 3, P3.2 (J, 28 Nov: "the iterations button which Id prefer stayed to the right of the prompt
+              since its unnecessarily on top of it … a button that has a sphere cone and cube icon the three in one"): at
+              the line's right; the glyph is a placeholder until 🔵 ICONS draws the real one. */}
+          <IterKey iter={iter} tone={colour.outer} />
           {bare ? lineEnd : null}
         </span>
   );
@@ -602,11 +606,6 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
           ) : coord && onModel ? <ModelPick now={modelOf(coord)} asked={asked} onModel={onModel} onSays={setSays} /> : null}
           {question ? key("answer", "Answer", true) : null}
           {!question || kept.length ? key("say", toNew && kept.length ? `Send · ${kept.length} to a new coordinator` : toNew && !kept.length ? "Send to a new coordinator" : many ? `Send · ${ventureList.length} new chats` : `${kept.length && keptFailed ? "Send again" : "Send"} to ${coord?.code || "coordinator"}${kept.length ? ` · ${kept.length}` : ""}`, !question) : null}
-          <button type="button" data-void-iter={iter} aria-pressed={iter > 0} title={iter ? `${iterLine(iter)}. Press for ${ITERATIONS[(ITERATIONS.indexOf(iter) + 1) % ITERATIONS.length] || "none"}.` : "Iterations: off. Press to ask for 1, 3 or 5 attempts, from close to bold"}
-            onClick={() => useIterations.setState({ n: ITERATIONS[(ITERATIONS.indexOf(iter) + 1) % ITERATIONS.length]! })}
-            style={{ height: 26, padding: "0 9px", borderRadius: 7, fontSize: 11.5, fontWeight: 800, color: iter ? "#04121c" : INK, textShadow: iter ? "none" : EDGE, background: iter ? colour.outer : "transparent", border: `1px solid ${iter ? colour.outer : "rgba(255,255,255,.22)"}` }}>
-            Iterations{iter ? ` · ${iter}` : ""}
-          </button>
           <button type="button" data-void-park="" disabled={busy || !coord || !(text.trim() || kept.length || pictureCount)} onClick={() => parkNow()}
             title="Put this prompt to the side, whole (words, pictures, marks). The tray says when to send several together."
             style={{ height: 26, padding: "0 11px", borderRadius: 7, fontSize: 11.5, fontWeight: 800, color: INK, textShadow: EDGE, background: "transparent", border: "1px solid #9fe3ff", opacity: busy || !coord || !(text.trim() || kept.length || pictureCount) ? 0.45 : 1 }}>
@@ -634,6 +633,25 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         {bare ? typeRow : null}
       </form>
     </section>
+  );
+}
+
+/** ✉ MSGBOX P3.2: Iterations as one small key at the right of the line: a sphere, a cone and a cube in one; the count beside it when on. */
+function IterKey({ iter, tone }: { iter: Iterations; tone: string }) {
+  const next = ITERATIONS[(ITERATIONS.indexOf(iter) + 1) % ITERATIONS.length]!;
+  const ink = iter ? "#04121c" : INK;
+  return (
+    <button type="button" data-void-iter={iter} aria-pressed={iter > 0} aria-label={iter ? `${iterLine(iter)}. Press for ${next || "none"}.` : "Iterations: off. Press to ask for 1, 3 or 5 attempts, from close to bold"}
+      title={iter ? `${iterLine(iter)}. Press for ${next || "none"}.` : "Iterations: off. Press to ask for 1, 3 or 5 attempts, from close to bold"}
+      onClick={() => useIterations.setState({ n: next })}
+      style={{ flex: "none", alignSelf: "flex-end", display: "inline-flex", alignItems: "center", gap: 3, height: 24, margin: "4px 2px", padding: "0 5px", borderRadius: 6, fontSize: 11, fontWeight: 800, fontFamily: mono, color: ink, background: iter ? tone : "transparent", border: `1px solid ${iter ? tone : "rgba(255,255,255,.22)"}`, cursor: "pointer" }}>
+      <svg aria-hidden data-iter-glyph="" width="20" height="14" viewBox="0 0 20 14" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round">
+        <circle cx="4.5" cy="9" r="3.6" />
+        <path d="M10 1.6 L13.6 12.4 L6.4 12.4 Z" />
+        <path d="M13.2 5.6 h4.6 v6.8 h-4.6 z M13.2 5.6 l1.4 -1.4 h4.6 l-1.4 1.4 M19.2 4.2 v6.8 l-1.4 1.4" />
+      </svg>
+      {iter ? <span data-iter-n="">{iter}</span> : null}
+    </button>
   );
 }
 

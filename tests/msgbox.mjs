@@ -141,6 +141,12 @@ try {
   await page.locator(`${L}[data-void-line-pics='1'] [data-void-picture]:nth-child(2)`).waitFor({ timeout: 15000 }).catch(() => {});
   check("P2.1 a part picked on the board joins the line being typed", !!part && JSON.stringify(await linePics()) === "[[0,1],[1,2]]", JSON.stringify({ part, pics: await linePics() }));
   check("P2.1 and nothing parked", (await page.locator(`${L}[data-park-card]`).count()) === cardsBefore && (await box.inputValue()) === "the settings body\nthis is where it should live");
+  check("P3.1 the click on the board left his box open, the line as it was", await page.locator(`${L}[data-void-lines]`).isVisible() && (await box.inputValue()) === "the settings body\nthis is where it should live");
+  const iterAt = await page.evaluate(() => {
+    const k = document.querySelector("[data-agents-left] [data-void-iter]")?.getBoundingClientRect(), b = document.querySelector("[data-agents-left] [data-void-type-box]")?.getBoundingClientRect();
+    return k && b ? { gap: Math.round(k.left - b.right), overlap: Math.min(k.bottom, b.bottom) - Math.max(k.top, b.top), glyph: !!document.querySelector("[data-agents-left] [data-void-iter] [data-iter-glyph]") } : null;
+  });
+  check("P3.2 Iterations is a glyph key at the right of the line, not above it", !!iterAt && iterAt.glyph && iterAt.gap >= 0 && iterAt.gap < 40 && iterAt.overlap > 10, JSON.stringify(iterAt));
   await shoot("1b-board-pick-on-line-2");
 
   /* Parts 4 and 5 in the terminal: send it, the lines are open, each with its picture at its right. */

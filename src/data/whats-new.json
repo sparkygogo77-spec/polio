@@ -1360,7 +1360,9 @@
         { "words": "Park always keeps a prompt, pictures and all: no more “too full”", "where": "[data-park-tray]", "in": "Builder, the coordinator box", "explain": "Parked prompts are kept in a bigger store in this browser now, so parking a prompt with pictures always works; what was parked before is moved over and kept." },
         { "words": "A second picture joins the prompt you are writing, on the line you are typing", "where": "[data-void-line-pictures]", "in": "Builder, the coordinator box", "explain": "Paste, drop or pick another picture and it sits at the right end of the line you are on; nothing folds or parks unless you press Park." },
         { "words": "Edit on a parked prompt puts its words and pictures back in the box", "where": "[data-park-edit]", "in": "Builder, the coordinator box" },
-        { "words": "Your sent lines stay open, each with its pictures at its right end; press a line to fold it", "where": "[data-you-lines]", "in": "Builder, the coordinator box" }
+        { "words": "Your sent lines stay open, each with its pictures at its right end; press a line to fold it", "where": "[data-you-lines]", "in": "Builder, the coordinator box" },
+        { "words": "Iterations is a small sphere-cone-cube key at the right of the line you type", "where": "[data-void-iter]", "in": "Builder, the coordinator box", "explain": "Press it for 1, 3 or 5 attempts; the count shows beside it while it is on." },
+        { "words": "A click elsewhere never closes your box while you have words written", "where": "[data-void-text-input]", "in": "Builder, the coordinator box" }
       ],
       "removed": [
         { "words": "A picture added while typing no longer folds the line into a parked prompt" },
