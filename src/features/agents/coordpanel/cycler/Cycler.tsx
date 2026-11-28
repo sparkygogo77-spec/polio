@@ -16,15 +16,16 @@
  * the ones ive opened and i have to close them individually"; "the dropdown for interfaces is stuck in the page it
  * doesnt pull over"): the list floats over everything (a portal under the button, kept on screen), and every model
  * he has opened is in it, marked as a model, each with its own ×. A press singles the model out: alone, fixed, over
- * the board (`models/float`, focusFloating); ⌖ puts it back.
+ * the board (`models/float`, focusFloating); ⌖ puts it back. Part 2 ("i want to be able to put interfaces side by
+ * side"): ⫴ on a row opens it beside what stands, a column each (`models/split`).
  *
  * It replaces the toolbar's card (`studio/interface/focus/FocusBar.tsx`, FocusCycler) and stays quiet when nothing has
  * been brought in.
  */
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { Box, ChevronDown, ChevronLeft, ChevronRight, Focus as FocusIcon, X } from "lucide-react";
-import { focusFloating, removeFloating, useFloatModels } from "@/features/models/float/store";
+import { Box, ChevronDown, Columns2, ChevronLeft, ChevronRight, Focus as FocusIcon, X } from "lucide-react";
+import { besideFloating, focusFloating, removeFloating, useFloatModels, type Column } from "@/features/models/float/store";
 import { useBuilds } from "@/features/builds/store";
 import { useStudio } from "@/features/studio/board/store";
 import { useInterfaceOpen } from "@/features/studio/interface/onBoard";
@@ -163,6 +164,14 @@ export function PanelCycler() {
   const name = model ? model.name : current!.name;
   const sub = model ? "Model" : projectName(projectOf(current!.build));
   const pressOn = model ? modelFocused : focused;
+  const standing = useFloatModels.getState().columns;
+  /* What is in view on the board now: it goes first when J opens something beside it. */
+  const seed: Column | null = focused && current && !model ? { kind: "piece", build: current.build, piece: current.piece, name: current.name } : null;
+  const beside = (col: Column) => { setOpen(false); besideFloating(col, seed); };
+  const besideBtn = (col: Column, label: string, testId: Record<string, string>) => (
+    <button type="button" {...testId} aria-label={`Open ${label} beside`} title={standing.length || seed ? `Open ${label} beside what is open` : `Open ${label} in a column`}
+      style={{ ...side, width: 22, height: 22, background: "transparent", border: 0 }} onClick={(e) => { e.stopPropagation(); beside(col); }}><Columns2 style={{ width: 12, height: 12 }} /></button>
+  );
   const pressWords = model ? (modelFocused ? "Back to the board" : `${model.name} alone, fixed in view`) : fresh ? "Bring it into Focus" : focused ? "Every piece at its place on the board" : "Back to Focus";
 
   /* The list floats over everything (J: "stuck in the page it doesnt pull over"): a portal, fixed under the cycler. */
@@ -183,6 +192,7 @@ export function PanelCycler() {
                   <span className="min-w-0 flex-1 truncate">{m.name}</span>
                   {m.takes > 1 ? <span style={{ fontSize: 10.5, color: DIM }}>{m.take}/{m.takes}</span> : null}
                 </button>
+                {besideBtn({ kind: "model", id: m.id }, m.name, { "data-cpanel-cycler-beside": `model:${m.id}` })}
                 <button type="button" data-cpanel-cycler-model-close={m.id} aria-label={`Close ${m.name}`} title={`Close ${m.name}`} style={{ ...side, width: 22, height: 22, background: "transparent", border: 0 }}
                   onClick={() => removeFloating(m.id)}><X style={{ width: 12, height: 12 }} /></button>
               </div>
@@ -198,12 +208,15 @@ export function PanelCycler() {
             {g.items.map((o) => {
               const now = !model && !!current && o.build === current.build && o.piece === current.piece;
               return (
-                <button key={`${o.build}:${o.piece}`} type="button" role="option" aria-selected={now} data-cpanel-cycler-item={o.piece} data-build={o.build}
-                  className="flex items-center text-left" style={{ gap: 7, padding: "4px 7px", borderRadius: 6, fontSize: 12, color: INK, background: now ? `${c}33` : "transparent", borderLeft: `3px solid ${c}` }}
-                  onClick={() => { setOpen(false); goTo(o); }}>
-                  <span className="min-w-0 flex-1 truncate">{o.name}</span>
-                  {o.build !== here ? <span style={{ fontSize: 10.5, color: DIM }}>{buildOf(o.build)?.name}</span> : null}
-                </button>
+                <div key={`${o.build}:${o.piece}`} className="flex items-center" style={{ gap: 4, borderRadius: 6, background: now ? `${c}33` : "transparent", borderLeft: `3px solid ${c}` }}>
+                  <button type="button" role="option" aria-selected={now} data-cpanel-cycler-item={o.piece} data-build={o.build}
+                    className="flex min-w-0 flex-1 items-center text-left" style={{ gap: 7, padding: "4px 7px", fontSize: 12, color: INK, background: "transparent", border: 0 }}
+                    onClick={() => { setOpen(false); goTo(o); }}>
+                    <span className="min-w-0 flex-1 truncate">{o.name}</span>
+                    {o.build !== here ? <span style={{ fontSize: 10.5, color: DIM }}>{buildOf(o.build)?.name}</span> : null}
+                  </button>
+                  {besideBtn({ kind: "piece", build: o.build, piece: o.piece, name: o.name }, o.name, { "data-cpanel-cycler-beside": `piece:${o.build}:${o.piece}` })}
+                </div>
               );
             })}
           </section>

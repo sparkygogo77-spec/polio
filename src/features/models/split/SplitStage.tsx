@@ -1,0 +1,83 @@
+"use client";
+/**
+ * 🔭 MODELFOCUS part 2: SIDE BY SIDE (J, 27 Nov 2026: "i want to be able to put interfaces side by side").
+ *
+ * What J picked from the C-Panel's Focus dropdown stands over the board in columns, above the console: a model as its
+ * own live viewer (moved in whole, `FloatModels.tsx` Slot), an Interface's piece as a still of it (`PieceStill`).
+ * Each column has its name and its own ×; the bar between two columns drags to size them.
+ */
+import * as React from "react";
+import { Box, X } from "lucide-react";
+import { closeColumn, moveDivider, useFloatModels, type Column } from "../float/store";
+import { PieceStill } from "./PieceStill";
+
+const INK = "#f6f1ff";
+const MODEL = "#ffb454";
+const PIECE = "#a98bff";
+
+export function SplitStage({ onHost }: { onHost: (id: string, el: HTMLDivElement | null) => void }) {
+  const columns = useFloatModels((s) => s.columns);
+  const sizes = useFloatModels((s) => s.sizes);
+  const models = useFloatModels((s) => s.models);
+  const row = React.useRef<HTMLDivElement>(null);
+  const drag = React.useRef<{ at: number; x: number; from: number[] } | null>(null);
+  /* One ref callback per model column, kept, so React does not drop and re-give the host on every render. */
+  const refs = React.useRef(new Map<string, (el: HTMLDivElement | null) => void>());
+  const hostRef = (id: string) => {
+    let f = refs.current.get(id);
+    if (!f) { f = (el) => onHost(id, el); refs.current.set(id, f); }
+    return f;
+  };
+
+  const down = (at: number) => (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+    drag.current = { at, x: e.clientX, from: useFloatModels.getState().sizes };
+  };
+  const move = (e: React.PointerEvent) => {
+    const d = drag.current, w = row.current?.clientWidth;
+    if (!d || !w) return;
+    moveDivider(d.at, (e.clientX - d.x) / w, d.from);
+  };
+  const up = () => { drag.current = null; };
+
+  const many = columns.length > 1;
+  return (
+    <div ref={row} data-split-row={columns.length} className="flex h-full w-full" style={{ fontFamily: "Inter, system-ui, sans-serif" }}
+      /* Its own space: a press here never reaches the board's listeners under it (which would take the pointer). */
+      onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
+      {columns.map((c, i) => {
+        const name = c.kind === "model" ? models.find((m) => m.id === c.id)?.name ?? "Model" : c.name;
+        const tint = c.kind === "model" ? MODEL : PIECE;
+        const key = c.kind === "model" ? `m:${c.id}` : `p:${c.build}:${c.piece}`;
+        return (
+          <React.Fragment key={key}>
+            {i > 0 ? (
+              <div data-split-divider={i - 1} role="separator" aria-orientation="vertical" aria-label="Drag to size the columns" title="Drag to size the columns"
+                className="relative shrink-0" style={{ width: 8, cursor: "col-resize", touchAction: "none" }}
+                onPointerDown={down(i - 1)} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+                <div className="absolute inset-y-2" style={{ left: 3, width: 2, borderRadius: 2, background: "rgba(200,190,255,.35)" }} />
+              </div>
+            ) : null}
+            <section data-split-col={key} data-split-kind={c.kind} className="relative flex min-w-0 flex-col" style={{ flex: `${sizes[i] ?? 1} 1 0`, borderRadius: many ? 8 : 0, boxShadow: many ? `inset 0 0 0 1px ${tint}44` : undefined }}>
+              <header className="relative z-[2] flex shrink-0 items-center gap-1.5 px-2" style={{ height: 26, color: INK, fontSize: 12 }}>
+                {c.kind === "model" ? <Box style={{ width: 12, height: 12, color: tint, flexShrink: 0 }} aria-label="Model" /> : <span aria-hidden style={{ width: 8, height: 8, borderRadius: 2, background: tint, flexShrink: 0 }} />}
+                <span className="min-w-0 truncate font-semibold">{name}</span>
+                <button type="button" data-split-close={i} {...(c.kind === "model" ? { "data-float-unfocus": "" } : {})} aria-label={`Close ${name} here`} title={many ? `Close ${name} here` : "Back to the board"}
+                  className="ml-auto rounded p-0.5 hover:bg-white/10" style={{ color: INK }} onClick={() => closeColumn(i)}>
+                  <X style={{ width: 13, height: 13 }} />
+                </button>
+              </header>
+              <div className="relative min-h-0 flex-1">
+                {c.kind === "model"
+                  ? <div ref={hostRef(c.id)} data-split-host={c.id} className="absolute inset-0" />
+                  : <PieceStill col={c as Extract<Column, { kind: "piece" }>} />}
+              </div>
+            </section>
+          </React.Fragment>
+        );
+      })}
+    </div>
+  );
+}

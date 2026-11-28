@@ -43,8 +43,13 @@ const AWAY = 64;
 const sources = new Map<string, string | File[]>();
 export const sourceOf = (id: string) => sources.get(id) ?? null;
 
-/** `focused`: 🔭 MODELFOCUS, the one model shown alone over the board, fixed (picked from the C-Panel's dropdown). */
-export const useFloatModels = create<{ models: FloatModel[]; selected: string | null; loaded: boolean; focused: string | null }>()(() => ({ models: [], selected: null, loaded: false, focused: null }));
+/**
+ * 🔭 MODELFOCUS: what stands over the board, fixed, in columns side by side (J, 27 Nov 2026: "i want to be able to put
+ * interfaces side by side"): a model (its live viewer) or an Interface's piece (a still of it). `sizes` are the
+ * columns' shares of the width (they add to 1). `focused` is the first model among them, or null.
+ */
+export type Column = { kind: "model"; id: string } | { kind: "piece"; build: string; piece: string; name: string };
+export const useFloatModels = create<{ models: FloatModel[]; selected: string | null; loaded: boolean; focused: string | null; columns: Column[]; sizes: number[] }>()(() => ({ models: [], selected: null, loaded: false, focused: null, columns: [], sizes: [] }));
 
 const save = () => {
   try { localStorage.setItem(KEY, JSON.stringify(useFloatModels.getState().models)); } catch { /* this visit only */ }
@@ -160,7 +165,9 @@ export function removeFloating(id: string) {
   if (typeof src === "string" && src.startsWith("blob:")) URL.revokeObjectURL(src);
   sources.delete(id);
   void forget(id);
-  useFloatModels.setState((s) => ({ models: s.models.filter((m) => m.id !== id), selected: s.selected === id ? null : s.selected, focused: s.focused === id ? null : s.focused }));
+  useFloatModels.setState((s) => ({ models: s.models.filter((m) => m.id !== id), selected: s.selected === id ? null : s.selected }));
+  const at = useFloatModels.getState().columns.findIndex((c) => c.kind === "model" && c.id === id);
+  if (at >= 0) closeColumn(at);
   save();
 }
 export const selectFloating = (id: string | null) => useFloatModels.setState({ selected: id });
@@ -170,7 +177,52 @@ export const selectFloating = (id: string | null) => useFloatModels.setState({ s
  * my screen above the control panel"): one model alone, filling the board's pane above the console, no head to drag
  * and no corner to size. Its box on the board is kept as it was; null goes back to the board.
  */
-export const focusFloating = (id: string | null) => useFloatModels.setState((s) => ({ focused: id && s.models.some((m) => m.id === id) ? id : null, selected: id ?? s.selected }));
+export const focusFloating = (id: string | null) => {
+  setColumns(id && useFloatModels.getState().models.some((m) => m.id === id) ? [{ kind: "model", id }] : []);
+  if (id) selectFloating(id);
+};
+
+/** At most this many columns side by side. */
+export const MAX_COLUMNS = 4;
+/** The narrowest a column may be dragged, as a share of the width. */
+export const MIN_SHARE = 0.12;
+export const sameColumn = (a: Column, b: Column) => (a.kind === "model" ? b.kind === "model" && a.id === b.id : b.kind === "piece" && a.build === b.build && a.piece === b.piece);
+
+export function setColumns(columns: Column[], sizes?: number[]) {
+  const c = columns.slice(0, MAX_COLUMNS);
+  const first = c.find((x): x is Extract<Column, { kind: "model" }> => x.kind === "model");
+  useFloatModels.setState({ columns: c, sizes: sizes && sizes.length === c.length ? sizes : c.map(() => 1 / (c.length || 1)), focused: first?.id ?? null });
+}
+
+/**
+ * One more column beside what stands (J: "put interfaces side by side"). With nothing standing, `seed` (what is in
+ * view on the board) goes first, so the new one is beside it. Already there: nothing changes.
+ */
+export function besideFloating(col: Column, seed?: Column | null) {
+  const now = useFloatModels.getState().columns;
+  const base = now.length ? now : seed && !sameColumn(seed, col) ? [seed] : [];
+  if (base.some((c) => sameColumn(c, col)) || base.length >= MAX_COLUMNS) return;
+  setColumns([...base, col]);
+}
+
+/** One column's ×: it leaves the row, the rest share its width; the last one puts the board back. */
+export function closeColumn(at: number) {
+  const { columns, sizes } = useFloatModels.getState();
+  if (at < 0 || at >= columns.length) return;
+  const left = sizes.filter((_, i) => i !== at);
+  const sum = left.reduce((a, b) => a + b, 0) || 1;
+  setColumns(columns.filter((_, i) => i !== at), left.map((x) => x / sum));
+}
+
+/** The divider between column `at` and the next, moved by `share` of the width (each kept at MIN_SHARE or more). */
+export function moveDivider(at: number, share: number, from: number[] = useFloatModels.getState().sizes) {
+  if (at < 0 || at >= from.length - 1) return;
+  const pair = from[at]! + from[at + 1]!;
+  const a = Math.min(pair - MIN_SHARE, Math.max(MIN_SHARE, from[at]! + share));
+  const next = [...from];
+  next[at] = a; next[at + 1] = pair - a;
+  useFloatModels.setState({ sizes: next });
+}
 
 /* ------------------------------------------------------------------ Mark up's strokes, landed on a model */
 type Sink = { id: string; el: HTMLElement; take: (points: [number, number][], tool: "draw" | "arrow") => boolean };

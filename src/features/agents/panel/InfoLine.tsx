@@ -8,7 +8,7 @@
  * `ModelMark`: the model as one small mark (J on the round's "Picture and a letter": "This one looks better, make
  * colors brighter neon and give me a bunch of iteration attempts at icons, planets could be fine emphasizing shape for
  * the model by size, fable would be jupiter … effort should show on hover and click cycle to set"). Six sets for his
- * next round (`polio.modelmark`, p1 to p6; nothing is chosen yet, so "p4", his tweaked pick made neon, stands in). The
+ * rounds (`polio.modelmark`, p1 to p6, then q1 to q6 after "More attempts"; nothing is chosen yet, so "p4", his tweaked pick made neon, stands in). The
  * effort is on hover; a press asks for the next effort.
  */
 import * as React from "react";
@@ -20,8 +20,8 @@ import { compactionsOf, jobsOf, tokens, type Spent } from "../watch/watch";
 import { moreOf, type FeedKey, type FeedPicks } from "./feedWords";
 import { tightAge } from "./PanePolish";
 
-export type MarkSet = "p1" | "p2" | "p3" | "p4" | "p5" | "p6";
-export const MARK_SETS: readonly MarkSet[] = ["p1", "p2", "p3", "p4", "p5", "p6"];
+export type MarkSet = "p1" | "p2" | "p3" | "p4" | "p5" | "p6" | "q1" | "q2" | "q3" | "q4" | "q5" | "q6";
+export const MARK_SETS: readonly MarkSet[] = ["p1", "p2", "p3", "p4", "p5", "p6", "q1", "q2", "q3", "q4", "q5", "q6"];
 export const MODELMARK_KEY = "polio.modelmark";
 export const readMarkSet = (): MarkSet => { try { const v = localStorage.getItem(MODELMARK_KEY) as MarkSet | null; return v && MARK_SETS.includes(v) ? v : "p4"; } catch { return "p4"; } };
 
@@ -70,10 +70,80 @@ const FAMILY: Record<string, { tint: string; size: number; a: IconT; b: IconT }>
 };
 export const familyOf = (model: string): string => Object.keys(FAMILY).find((f) => model.toLowerCase().includes(f)) ?? "opus";
 
+/**
+ * 📊 INFOLINE 2 (J pressed "More attempts" on the round of six, 27 Nov): six more sets, q1 to q6. Same neon per family
+ * and the same rule (the bigger the model, the bigger or fuller its mark); what changes is how the planet is drawn.
+ */
+function Drawn2({ set, fam, uid }: { set: MarkSet; fam: string; uid: string }) {
+  const f = FAMILY[fam]!, t = f.tint, glow: React.CSSProperties = { filter: `drop-shadow(0 0 2.5px ${t})`, overflow: "visible" };
+  const dark = "rgba(4,6,12,.6)", rank = fam === "fable" ? 3 : fam === "opus" ? 2 : fam === "sonnet" ? 1 : 0;
+  const s = f.size, c = s / 2, clip = `q-${set}-${uid}`;
+  if (set === "q1" || set === "q6") {
+    /* q1: four different worlds: Jupiter (bands, spot), Saturn (ring), Earth (land), a cratered moon. q6: the same, lit
+       from the upper left with a shaded night side, so each reads as a ball. */
+    const r = c - (fam === "opus" ? 2.2 : 0.6), lit = set === "q6";
+    return (
+      <svg width={s} height={s} viewBox={`0 0 ${s} ${s}`} aria-hidden style={glow}>
+        <defs>
+          <clipPath id={clip}><circle cx={c} cy={c} r={r} /></clipPath>
+          {lit ? <radialGradient id={`${clip}-g`} cx="32%" cy="28%" r="80%"><stop offset="0" stopColor="#fff" stopOpacity={0.85} /><stop offset="0.35" stopColor="#fff" stopOpacity={0} /><stop offset="1" stopColor="#000" stopOpacity={0.7} /></radialGradient> : null}
+        </defs>
+        <circle cx={c} cy={c} r={r} fill={t} />
+        <g clipPath={`url(#${clip})`}>
+          {fam === "fable" ? <><rect x={0} y={c - 5.2} width={s} height={1.7} fill={dark} /><rect x={0} y={c - 1.6} width={s} height={2.1} fill={dark} /><rect x={0} y={c + 3} width={s} height={1.5} fill={dark} /><ellipse cx={c + 3} cy={c + 1.4} rx={2.2} ry={1.2} fill="#fff" opacity={0.85} /></> : null}
+          {fam === "opus" ? <rect x={0} y={c - 0.6} width={s} height={1.2} fill={dark} opacity={0.6} /> : null}
+          {fam === "sonnet" ? <><path d={`M${c - 4} ${c - 3} q2 -2 4 0 q1 2 -1 3 q-3 1 -3 -3Z`} fill={dark} /><path d={`M${c + 1} ${c + 1} q3 -1 3 2 q-2 2 -3 -2Z`} fill={dark} /></> : null}
+          {fam === "haiku" ? <><circle cx={c - 1.2} cy={c - 1} r={1} fill={dark} /><circle cx={c + 1.4} cy={c + 1.3} r={0.7} fill={dark} /></> : null}
+          {lit ? <circle cx={c} cy={c} r={r} fill={`url(#${clip}-g)`} /> : null}
+        </g>
+        {fam === "opus" ? <ellipse cx={c} cy={c} rx={c - 0.4} ry={2} fill="none" stroke={t} strokeWidth={1.3} transform={`rotate(-20 ${c} ${c})`} /> : null}
+      </svg>
+    );
+  }
+  if (set === "q2") {
+    /* Line art: the planet as a thin neon outline, nothing filled. */
+    const r = c - (fam === "opus" ? 2.2 : 1);
+    return (
+      <svg width={s} height={s} viewBox={`0 0 ${s} ${s}`} aria-hidden style={glow} fill="none" stroke={t} strokeWidth={1.4} strokeLinecap="round">
+        <circle cx={c} cy={c} r={r} />
+        {fam === "fable" ? <><path d={`M${c - r + 1.6} ${c - 2.6}H${c + r - 1.6}`} /><path d={`M${c - r + 0.6} ${c + 0.6}H${c + r - 0.6}`} /><path d={`M${c - r + 2.2} ${c + 3.6}H${c + r - 2.2}`} /></> : null}
+        {fam === "opus" ? <ellipse cx={c} cy={c} rx={c - 0.6} ry={1.9} transform={`rotate(-20 ${c} ${c})`} /> : null}
+        {fam === "sonnet" ? <path d={`M${c - r + 1} ${c}H${c + r - 1}`} /> : null}
+      </svg>
+    );
+  }
+  if (set === "q3") {
+    /* A planet with the model's letter on it: size and letter both say it. */
+    const z = [11, 13, 15, 17][rank]!;
+    return (
+      <svg width={z} height={z} viewBox={`0 0 ${z} ${z}`} aria-hidden style={glow}>
+        <circle cx={z / 2} cy={z / 2} r={z / 2 - 0.5} fill={t} />
+        <text x={z / 2} y={z / 2 + z * 0.24} textAnchor="middle" fontSize={z * 0.66} fontWeight={900} fontFamily={SANS} fill="#06080f">{fam.slice(0, 1).toUpperCase()}</text>
+      </svg>
+    );
+  }
+  if (set === "q4") {
+    /* Stars, not planets: a sun with rays for Fable, then a six-point star, a four-point sparkle, a point of light. */
+    const n = [0, 4, 6, 12][rank]!, z = [7, 12, 14, 17][rank]!, m = z / 2;
+    if (!n) return <svg width={z} height={z} viewBox={`0 0 ${z} ${z}`} aria-hidden style={glow}><circle cx={m} cy={m} r={2.6} fill={t} /></svg>;
+    const pts = Array.from({ length: n * 2 }, (_, i) => { const a = (Math.PI * i) / n - Math.PI / 2, rr = i % 2 ? m * (rank === 3 ? 0.62 : 0.36) : m - 0.4; return `${(m + Math.cos(a) * rr).toFixed(2)},${(m + Math.sin(a) * rr).toFixed(2)}`; }).join(" ");
+    return <svg width={z} height={z} viewBox={`0 0 ${z} ${z}`} aria-hidden style={glow}><polygon points={pts} fill={t} />{rank === 3 ? <circle cx={m} cy={m} r={m * 0.34} fill="#fff" opacity={0.9} /> : null}</svg>;
+  }
+  /* q5: one small world and its rings: three rings for Fable, two, one, none. The more rings, the wider the mark. */
+  const z = 8 + rank * 3.2, m = z / 2;
+  return (
+    <svg width={z} height={z} viewBox={`0 0 ${z} ${z}`} aria-hidden style={glow}>
+      {Array.from({ length: rank }, (_, i) => <circle key={i} cx={m} cy={m} r={4.3 + i * 1.6} fill="none" stroke={t} strokeWidth={0.8} opacity={0.9 - i * 0.2} />)}
+      <circle cx={m} cy={m} r={2.7} fill={t} />
+    </svg>
+  );
+}
+
 /** One mark of a set, drawn in the family's neon with a soft glow. */
 function Drawn({ set, fam, uid }: { set: MarkSet; fam: string; uid: string }) {
   const f = FAMILY[fam]!, t = f.tint, glow: React.CSSProperties = { filter: `drop-shadow(0 0 2.5px ${t})`, overflow: "visible" };
   const dark = "rgba(4,6,12,.55)";
+  if (set.startsWith("q")) return <Drawn2 set={set} fam={fam} uid={uid} />;
   if (set === "p4" || set === "p5") { const Icon = set === "p4" ? f.a : f.b; return <Icon aria-hidden style={{ width: 13, height: 13, color: t, ...glow }} strokeWidth={2.5} />; }
   if (set === "p1") {
     /* Real planets, sized by model: Jupiter with its bands and spot, Saturn with its ring, Neptune with a streak, a small moon. */

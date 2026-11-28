@@ -22,12 +22,15 @@ import { SiteHead, PageChips } from "./head";
 import { ShowSwitch } from "../states/ui";
 import { pressSidePanel, useAgents } from "@/features/agents/store";
 import { setBoardMotion, useBoardMotion } from "../board/themeDraw";
+import { useConsoleOn } from "@/features/console/ControlConsole";
 
 export function Toolbar({ libraryOpen, onToggleLibrary }: { libraryOpen: boolean; onToggleLibrary: () => void }) {
   const iface = useInterfaceOpen();
   const agentsOpen = useAgents((s) => s.open);
   const agentsWhole = useAgents((s) => s.manager);
-  const sideOn = agentsOpen ? !agentsWhole : libraryOpen;
+  /* 🕹 CONSOLE Part 2: on a wide window the side panel lives in the C-Panel, so the key is lit only while the C-Panel is. */
+  const wideSettings = !useMedia("(max-width: 767px)");
+  const sideOn = agentsOpen ? !agentsWhole : wideSettings ? false : libraryOpen;
   // The More key exists only while the bar is folding controls away: on a
   // wide bar it is not drawn at all, because a hidden control is a control.
   const folding = useMedia(FOLDING);
@@ -43,6 +46,8 @@ export function Toolbar({ libraryOpen, onToggleLibrary }: { libraryOpen: boolean
   const shape = useStudio((s) => s.menuShape);
   const menuOpen = useRadialOpen();
   const mode = useStudio((s) => s.mode);
+  /* 🕹 CONSOLE (J, 27 Nov 2026): on a wide window the tools live in the control console at the bottom. */
+  const inConsole = useConsoleOn();
 
   // In Preview the board is the site, so the drawing tools have nothing to act on.
   if (mode === "preview") {
@@ -158,6 +163,7 @@ export function Toolbar({ libraryOpen, onToggleLibrary }: { libraryOpen: boolean
         </Button>
       </Tooltip>
       <span className="mx-1 hidden h-4 w-px bg-border md:block" />
+      {inConsole ? null : (<>
       <ToolPicker tool={tool} setTool={setTool} />
       {/* Draw a space, with its name on it: the one tool the owner could not find again once an import stopped opening it (`tests/space-command.mjs`). */}
       <button
@@ -181,6 +187,7 @@ export function Toolbar({ libraryOpen, onToggleLibrary }: { libraryOpen: boolean
 
       {/* The tool in hand, and its own settings: the pen's colour, the select tool's checkbox. See `toolOptions.tsx`. */}
       <ToolOptions tool={tool} />
+      </>)}
 
       <span className="mx-1 hidden h-4 w-px bg-border md:block" />
       {/* 🔀 SWITCH: an Interface's screens have no device widths. */}
