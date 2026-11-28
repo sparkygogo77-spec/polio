@@ -35,6 +35,8 @@ export interface LaneChat {
   /** Its badge (lane-rules, J 2026-11-10): one code word and an emoji; what a private screen shows in place of its name. */
   code?: string;
   emoji?: string;
+  /** 🌳 SKILLTREE: the kit it was started with ("builder-lane", or "builder-lane + drawing-loop"). */
+  kit?: string;
   /** ☀️ SUNMERGE: its branch is finished and waits to merge (the feed's state `merge`); drawn as done. */
   toMerge?: boolean;
   /** Piece Q: every question about it is answered, so it no longer waits on J (drawn working until the coordinator says otherwise). */
