@@ -149,7 +149,7 @@ try {
   check("…it is in the C-Panel, on the newest piece, in its project's colour", !!cy && cy.name.startsWith("Charge ring") && hex(cy.bg) === cy.tint && cy.tint === D.colourOf(cy.project), JSON.stringify(cy));
   await page.locator("[data-cpanel-cycler-name]").click();
   await page.waitForSelector("[data-cpanel-cycler-list]", { timeout: 3000 }).catch(() => {});
-  const items = await page.evaluate(() => [...document.querySelectorAll("[data-cpanel-cycler-group]")].map((g) => [...g.querySelectorAll("[data-cpanel-cycler-item]")].map((i) => i.textContent).join("+")));
+  const items = await page.evaluate(() => [...document.querySelectorAll("[data-cpanel-cycler-group]:not([data-cpanel-cycler-group=models])")].map((g) => [...g.querySelectorAll("[data-cpanel-cycler-item]")].map((i) => i.textContent).join("+")));
   check("…its middle opens the pieces by project, newest first", items.length === 1 && /^Charge ring.*\+Old dial/.test(items[0]), JSON.stringify(items));
   await shot("4-cycler");
   await page.keyboard.press("Escape");

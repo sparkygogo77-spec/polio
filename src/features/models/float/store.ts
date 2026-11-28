@@ -43,7 +43,8 @@ const AWAY = 64;
 const sources = new Map<string, string | File[]>();
 export const sourceOf = (id: string) => sources.get(id) ?? null;
 
-export const useFloatModels = create<{ models: FloatModel[]; selected: string | null; loaded: boolean }>()(() => ({ models: [], selected: null, loaded: false }));
+/** `focused`: 🔭 MODELFOCUS, the one model shown alone over the board, fixed (picked from the C-Panel's dropdown). */
+export const useFloatModels = create<{ models: FloatModel[]; selected: string | null; loaded: boolean; focused: string | null }>()(() => ({ models: [], selected: null, loaded: false, focused: null }));
 
 const save = () => {
   try { localStorage.setItem(KEY, JSON.stringify(useFloatModels.getState().models)); } catch { /* this visit only */ }
@@ -159,10 +160,17 @@ export function removeFloating(id: string) {
   if (typeof src === "string" && src.startsWith("blob:")) URL.revokeObjectURL(src);
   sources.delete(id);
   void forget(id);
-  useFloatModels.setState((s) => ({ models: s.models.filter((m) => m.id !== id), selected: s.selected === id ? null : s.selected }));
+  useFloatModels.setState((s) => ({ models: s.models.filter((m) => m.id !== id), selected: s.selected === id ? null : s.selected, focused: s.focused === id ? null : s.focused }));
   save();
 }
 export const selectFloating = (id: string | null) => useFloatModels.setState({ selected: id });
+
+/**
+ * 🔭 MODELFOCUS (J, 27 Nov 2026: "i want to be able to single it out but where its unmovable and singularly focused on
+ * my screen above the control panel"): one model alone, filling the board's pane above the console, no head to drag
+ * and no corner to size. Its box on the board is kept as it was; null goes back to the board.
+ */
+export const focusFloating = (id: string | null) => useFloatModels.setState((s) => ({ focused: id && s.models.some((m) => m.id === id) ? id : null, selected: id ?? s.selected }));
 
 /* ------------------------------------------------------------------ Mark up's strokes, landed on a model */
 type Sink = { id: string; el: HTMLElement; take: (points: [number, number][], tool: "draw" | "arrow") => boolean };
