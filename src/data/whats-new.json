@@ -1368,6 +1368,16 @@
     },
     {
       "commit": "lane",
+      "at": "2026-11-28T02:10:00Z",
+      "added": [
+        { "words": "Open interfaces and models side by side: ⫴ on any row of the Focus dropdown", "where": "[data-cpanel-cycler-name]", "in": "Builder, the C-Panel, the coloured Focus bar", "explain": "Each one opens in its own column over the board, above the console. Drag the bar between two columns to size them; each column has its own ×." },
+        { "words": "Each column has its name and its own ×; the last × puts the board back", "where": "[data-split-col]", "in": "Builder, the board, with columns open" }
+      ],
+      "removed": [],
+      "merge": 212
+    },
+    {
+      "commit": "lane",
       "at": "2026-11-28T02:30:00Z",
       "added": [
         { "words": "New console: an empty box you drag tools, settings and graphs into, then place along the bottom, on the board, or leave floating", "where": "[data-console-new]", "in": "Builder, the control console", "explain": "Press New console, drag any key or graph from the console into the box, then use its keys to place it. Placed along the bottom, it becomes your console." },
@@ -1376,7 +1386,7 @@
       "removed": [
         { "words": "The side panel column beside the board (the board centres in its room)", "near": "[data-studio-scroll]", "side": "left" }
       ],
-      "merge": 212
+      "merge": 213
     }
   ]
 }
