@@ -19,6 +19,7 @@ import { STATE_COLOUR, type LaneChat, type LanesFeed } from "../lanes";
 import { InboxPage, InboxTabs, QG_TABS } from "./InboxShelf";
 import { picturesOf, waitingCount } from "./inbox";
 import { closeInbox, pressShelf, useInbox } from "./store";
+import { SkillTreeButton } from "../skilltree/SkillTreeButton";
 
 const INK = "#f6f1ff", SOFT = "#d9d0ee", DIM = "#a9b6c8";
 const SANS = "Inter, system-ui, sans-serif";
@@ -51,6 +52,8 @@ export function HeadButtons({ areas, feed, tone, now = Date.now(), send }: { are
         <PicturesIcon size={22} />
         {pics ? <Count n={pics} colour={ICON_COLOUR.pictures} kind="pictures" /> : null}
       </button>
+      {/* 🌳 SKILLTREE: the kits as a skill tree, on the right workspace. */}
+      <SkillTreeButton feed={feed} tone={tone} />
       {send ? <RehashButton feed={feed} now={now} tone={tone} send={send} /> : null}
     </span>
   );
