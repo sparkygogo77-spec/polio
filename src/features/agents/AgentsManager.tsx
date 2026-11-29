@@ -73,7 +73,7 @@ import { KitText } from "./skilltree/KitText";
 import { useFiles } from "./coordpanel/files/store";
 import { useWorkspaceSlot } from "./workspace";
 import { PanelCycler } from "./coordpanel/cycler/Cycler";
-import { ChatRoom } from "./limits/ChatRoom";
+import { ChatRoom, StuckMark } from "./limits/ChatRoom";
 import { RunningOnPc } from "./running/RunningOnPc";
 import type { Who } from "./running/running";
 import { WatchLine } from "./watch/WatchLine";
@@ -551,6 +551,8 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
               );
             })}
           </b>
+          {/* 🚨 STUCK: the same red mark as by the chats counter, on the stuck chat's own card. */}
+          {chat.stuck ? <StuckMark chats={[chat]} size={11} priv={priv} /> : null}
           {/* 🎛️ PANEL2 (J, 24 Nov: "dont keep these up consuming space at all times … at the very bottom of the converstaion"): the memory bar and its kinds sit at the foot of this chat's own conversation now (`pills`). */}
           <QuestionsButton count={asks.length} words="" label={labelOf(chat)} onOpen={() => { if (q) onFold?.(); else if (newest) onAsk(newest.id); }} />
           <CubeButton count={cube} checks={checks} label={chat.name} onOpen={onCube} />
@@ -1912,7 +1914,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                               {/* 🎚️ CHATS: the chat limit; it counts this coordinator's working chats. */}
                               {/* 🎛️ PANEL2 (J's e7, e8): the age stays on the slider's line: the two are one piece that never wraps apart. */}
                               <span data-head-room="" className="inline-flex shrink-0 items-center" style={{ gap: 6, whiteSpace: "nowrap" }}>
-                              <ChatRoom here={col.panes.filter((x) => x.state === "work").length + (col.coord?.state === "work" ? 1 : 0)} tone={cc.inner} />
+                              <ChatRoom here={col.panes.filter((x) => x.state === "work").length + (col.coord?.state === "work" ? 1 : 0)} tone={cc.inner} priv={priv}
+                                stuck={[...(col.coord ? [col.coord] : []), ...col.panes].filter((x) => x.stuck)} />
                               {/* 🪪 CARD (J's move, 24 Nov): the age right after "Chats at once". */}
                               <AgeMark age={coordAge} style={{ alignSelf: "center", lineHeight: "24px" }} />
                               </span>
