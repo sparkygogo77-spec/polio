@@ -3822,9 +3822,10 @@
       "at": "2026-11-29T02:39:41.997Z",
       "added": [
         {
-          "text": "Usage: one key opens every chat now as bars on one graph (running programs and kit icons on them), Running on this PC, kits, and chat lengths over time",
           "where": "[data-graphs-key]",
-          "explain": "Hover a kit under the graph to light the chats that use it."
+          "explain": "Hover a kit under the graph to light the chats that use it.",
+          "words": "📈 Usage: one key opens every chat now as bars on one graph (running programs and kit icons on them), Running on this PC, kits, and chat lengths over time",
+          "in": "Builder → C-Panel head → Usage (the chart key)"
         }
       ],
       "removed": []
