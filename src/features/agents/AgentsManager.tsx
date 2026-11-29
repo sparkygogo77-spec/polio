@@ -54,7 +54,7 @@ import { HeadButtons, RightSpace } from "./inbox/HeadButtons";
 import { LanesBoard } from "./LanesBoard";
 import { paneShown, useRingView } from "./ringView";
 import { RoundGrid, RoundSwap, SafePicture, SwapButton, optionsOf, pickPicture, type OnAnswer } from "./RoundSwap";
-import { bigOnOpen, useShownOption, useWantOption, wantOption } from "./shownOption";
+import { bigOnOpen, picksAnswer, togglePick, useShownOption, useWantOption, wantOption } from "./shownOption";
 import { QuestionInChat } from "./coordpanel/QuestionInChat";
 import { Workspace } from "@/features/studio/Workspace";
 import { managerShown, readLanes, setPrivate, useLive, usePrivate } from "./feed";
@@ -656,6 +656,9 @@ function QuestionPage({ d, at, of, label, who, chat, now, width, back = "◂ Bac
   const [text, setText] = React.useState("");
   const [ask, setAsk] = React.useState("");
   const [askedFor, setAskedFor] = React.useState(d.ask);
+  /* 💬 QHUB4 Part 2 (J, 29 Nov: "make it multi selectable"): Choose adds to the picks; one Send answers with all of them. */
+  const multi = d.multi !== false;
+  const [picks, setPicks] = React.useState<string[]>([]);
   const press = async (answer: string) => {
     if (busy || !answer.trim()) return;
     setBusy(true); setSaid("");
@@ -712,10 +715,16 @@ function QuestionPage({ d, at, of, label, who, chat, now, width, back = "◂ Bac
             ) : null}
             <span style={{ fontSize: 12.5, lineHeight: 1.25 }}><b>{o.key.toUpperCase()}</b> {o.label}{o.pick ? <span data-manager-pick="" className="ml-1 rounded-full px-1.5 font-bold" style={{ fontSize: 10, color: "#04140b", background: STATE_COLOUR.done, textShadow: "none" }}>pick</span> : null}</span>
             {o.desc ? <span style={{ fontSize: 11, lineHeight: 1.3, color: SOFT }}>{o.desc}</span> : null}
-            <button type="button" data-manager-choose={o.key} disabled={busy} onClick={() => void press(o.key)} className="mt-auto self-start rounded-md font-black" style={{ padding: "3px 12px", fontSize: 12, color: "#04121c", background: "#fff", textShadow: "none" }}>Choose</button>
+            <button type="button" data-manager-choose={o.key} aria-pressed={multi ? picks.includes(o.key) : undefined} disabled={busy} onClick={() => (multi ? setPicks((p) => togglePick(p, o.key)) : void press(o.key))} className="mt-auto self-start rounded-md font-black" style={{ padding: "3px 12px", fontSize: 12, color: "#04121c", background: multi && picks.includes(o.key) ? STATE_COLOUR.done : "#fff", textShadow: "none" }}>{multi ? (picks.includes(o.key) ? "✓ Picked" : "Pick") : "Choose"}</button>
           </Block>
         ))}
       </div>
+      {multi ? (
+        <button type="button" data-manager-send-picks={picksAnswer(picks, d.options.map((o) => o.key))} disabled={busy || !picks.length} onClick={() => void press(picksAnswer(picks, d.options.map((o) => o.key)))} className="self-start rounded-md font-black"
+          style={{ padding: "4px 14px", fontSize: 12.5, color: "#04121c", background: picks.length ? STATE_COLOUR.done : "rgba(255,255,255,.4)", textShadow: "none" }}>
+          {picks.length ? `Choose ${picksAnswer(picks, d.options.map((o) => o.key)).toUpperCase()}` : "Pick one or more, then choose"}
+        </button>
+      ) : null}
       <form className="flex gap-1.5" onSubmit={(e) => { e.preventDefault(); void press(text); }}>
         <input data-manager-type="" aria-label={`Or type an answer to: ${d.question}`} placeholder="Or type an answer" value={text} onChange={(e) => setText(e.target.value)} style={field} />
         <button type="submit" disabled={busy || !text.trim()} style={{ ...small, opacity: busy || !text.trim() ? 0.5 : 1 }}>Send</button>

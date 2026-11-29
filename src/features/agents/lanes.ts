@@ -140,6 +140,8 @@ export interface Decision {
   askedBy: string; carried: string;
   /** 🧩 SETPICK 4 part G: the chat that owns it (its id), the lane it names, and whether it was closed without an answer (`closed`, `closedAt`, `answeredAt`). */
   owner?: string; lane?: string; closed?: boolean;
+  /** 💬 QHUB4 Part 2 (J, 29 Nov): J may pick more than one option; on unless the row says `multi: false`. */
+  multi?: boolean;
 }
 /** One thing to look at that is not a question (`checks[]`), and one picture round (`iterations[]`): what a chat's cube counts. */
 export interface Check { id: string; lane: string; what: string; checked: boolean; /** 🖼️ SCREEN: its picture. Written from the Pleo root ("handovers/open/x/a.png"); read as the picture door sees it, inside handovers/ ("open/x/a.png"): 📡 FEEDLINE 2, "Picture not found". */ picture?: string }
@@ -384,7 +386,7 @@ export function readDecisions(raw: unknown): Decision[] {
       options.push({ key: o.key, label: words(o.label) || o.key, desc: words(o.desc), picture: pictureKind(words(o.picture)) ? words(o.picture) : "", pick: o.pick === true });
     }
     out.push({ id: d.id, order: typeof d.order === "number" ? d.order : 1e9, about: words(d.about), question: d.question, why: words(d.why), options, answer: words(d.answer), answeredAt: words(d.answeredAt), area: pictureKind(words(d.area)) ? words(d.area) : "", ask: words(d.ask), askedAt: words(d.askedAt), what: words(d.what), how: words(d.how), context: words(d.context), asked: words(d.asked) || words(d.askedAt), askedBy: words(d.askedBy), carried: words(d.carried),
-      ...(words(d.owner) ? { owner: words(d.owner) } : {}), ...(words(d.lane) ? { lane: words(d.lane) } : {}), ...(d.closed === true || !!words(d.closedAt).trim() || !!words(d.answeredAt).trim() ? { closed: true } : {}) });
+      ...(words(d.owner) ? { owner: words(d.owner) } : {}), ...(words(d.lane) ? { lane: words(d.lane) } : {}), ...(d.closed === true || !!words(d.closedAt).trim() || !!words(d.answeredAt).trim() ? { closed: true } : {}), multi: d.multi !== false });
   }
   return out.map((d, i) => ({ d, i })).sort((a, b) => a.d.order - b.d.order || a.i - b.i).map((x) => x.d);
 }

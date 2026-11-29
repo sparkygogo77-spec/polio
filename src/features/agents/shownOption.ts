@@ -31,3 +31,12 @@ export function bigOnOpen(kind: string, options: { key: string; picture?: string
   if (kind !== "question" || !options.some((o) => !!o.picture)) return null;
   return (options.find((o) => o.pick) ?? options[0])?.key ?? null;
 }
+
+/** 💬 QHUB4 Part 2 (J, 29 Nov: "make it multi selectable"): a press adds an option to J's picks, or takes it off again. */
+export const togglePick = (picks: string[], key: string): string[] => (picks.includes(key) ? picks.filter((k) => k !== key) : [...picks, key]);
+/** The answer every pick makes, in the options' order ("a, c"); one pick is a plain answer ("b"). */
+export const picksAnswer = (picks: string[], keys: string[]): string => keys.filter((k) => picks.includes(k)).join(", ");
+/** J's picks on the question open now, shared by the board's big view and the chat card (one question at a time). */
+export const usePicks = create<{ id: string; keys: string[] }>(() => ({ id: "", keys: [] }));
+export const flipPick = (id: string, key: string) => usePicks.setState((s) => ({ id, keys: togglePick(s.id === id ? s.keys : [], key) }));
+export const clearPicks = () => usePicks.setState({ id: "", keys: [] });
