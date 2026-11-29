@@ -26,6 +26,7 @@ import { rowWords } from "@/features/markup/edits";
 import { keepSent } from "@/features/markup/pending";
 import { toPage } from "@/features/markup/register";
 import { clearKept, loadKept, pressOf, refusedRename, removeKept, sentWords, useKept, withoutRenames } from "@/features/markup/kept";
+import { IterPick } from "./IterPick";
 import { ITERATIONS, iterLine, openMarkup, setMarkupWords, useIterations, useMarkup, withIterations, type Iterations } from "@/features/markup/store";
 import { NotePrompt } from "@/features/markup/NotePrompt";
 import { ModelLines } from "@/features/markup/model/ModelLines";
@@ -614,38 +615,37 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         {bare ? null : typeRow}
         {bare && !open ? null : <SizeReadLine text={text} caretLine={caretLine} past={past} />}
         <span data-void-keys="" hidden={bare && !open} style={{ display: bare && !open ? "none" : "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
-          {/* 🎛️ PANEL2: one dropdown for the model and effort: the coordinator's own, or the new one's while Send goes to a new coordinator. */}
+          {/* 🎨 CHATLOOK (J, 29 Nov, his marks and his words: "delete except the ones i dragged down to near the terminal
+              button, font size and the note button. the note button shouldnt be a button" … "keep iterations buttons too"):
+              gone: the model, Park, Note, the questions key and the help line. Kept: Aa and Iterations; and, at the right
+              end, just over the terminal button, where Send goes and Send. A note is still Ctrl+Enter. */}
+          <ChatTextKey tone={colour.outer} />
+          <IterPick tone={colour.outer} ink={INK} edge={EDGE} />
+          <span style={{ flex: "1 1 auto" }} />
+          <span data-void-near-line="" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
           {toNew ? (
             <select data-void-new-coord-runs="" aria-label="What the new coordinator runs on" title="The new coordinator's model and effort" value={newRuns} onChange={(e) => setNewRuns(e.target.value)} style={PICK_LOOK}>
               {MODELS.flatMap((m) => EFFORTS.map((ef) => <option key={`${m}|${ef}`} value={`${m}|${ef}`}>{m} · {ef}</option>))}
             </select>
-          ) : coord && onModel ? <ModelPick now={modelOf(coord)} asked={asked} onModel={onModel} onSays={setSays} /> : null}
-          {question ? key("answer", "Answer", true) : null}
-          {!question || kept.length ? key("say", toNew && kept.length ? `Send · ${kept.length} to a new coordinator` : toNew && !kept.length ? "Send to a new coordinator" : many ? `Send · ${ventureList.length} new chats` : `${kept.length && keptFailed ? "Send again" : "Send"} to ${coord?.code || "coordinator"}${kept.length ? ` · ${kept.length}` : ""}`, !question) : null}
-          <button type="button" data-void-park="" disabled={busy || !coord || !(text.trim() || kept.length || pictureCount)} onClick={() => parkNow()}
-            title="Put this prompt to the side, whole (words, pictures, marks). The tray says when to send several together."
-            style={{ height: 26, padding: "0 11px", borderRadius: 7, fontSize: 11.5, fontWeight: 800, color: INK, textShadow: EDGE, background: "transparent", border: "1px solid #9fe3ff", opacity: busy || !coord || !(text.trim() || kept.length || pictureCount) ? 0.45 : 1 }}>
-            Park
-          </button>
-          {key("note", "Note")}
-          <ChatTextKey tone={colour.outer} />
+          ) : null}
           {/* 🎛️ PANEL2: where Send goes, one small dropdown (no tick box, no second text box: these words are the brief). */}
           <select data-void-new-coord={toNew || "off"} aria-label="Send to" title="Where Send goes: this coordinator, or a new coordinator with these words as its brief" value={toNew || ""}
             onChange={(e) => setToNewMode(e.target.value === "carry" || e.target.value === "fresh" ? e.target.value : false)}
-            style={{ ...PICK_LOOK, marginRight: 0, color: toNew ? "#04121c" : INK, background: toNew ? "#ffd166" : "#000", border: `1px solid ${toNew ? "#ffd166" : "rgba(255,255,255,.22)"}` }}>
+            style={{ ...PICK_LOOK, marginRight: 0, maxWidth: 96, color: toNew ? "#04121c" : INK, background: toNew ? "#ffd166" : "#000", border: `1px solid ${toNew ? "#ffd166" : "rgba(255,255,255,.22)"}` }}>
             <option value="">To {coord?.code || "this coordinator"}</option>
             <option value="carry">New coordinator · carry its work</option>
             <option value="fresh">New coordinator · fresh</option>
           </select>
-          {/* 🎛️ PANEL2 (J's e11: "this menu of questioning management should be … compacted and visible in the send …
-              screen"): the head's Questions & guides, one small key here; a press opens the same list on the right. */}
-          <QuestionsKey feed={feed} tone={colour.inner} />
+          {question ? key("answer", "Answer", true) : null}
+          {!question || kept.length ? key("say", toNew && kept.length ? `Send · ${kept.length} to a new coordinator` : toNew && !kept.length ? "Send to a new coordinator" : many ? `Send · ${ventureList.length} new chats` : `${kept.length && keptFailed ? "Send again" : "Send"} to ${coord?.code || "coordinator"}${kept.length ? ` · ${kept.length}` : ""}`, !question) : null}
+          </span>
         </span>
         {/* 🎛️ PANEL2 (J's e3, "remove warning now"): "Saved on your PC. The coordinator reads it on its next turn…" no
             longer stands over the line after every send. Only a send that failed says so here; open, the plain hint. */}
-        {bare && !open && !sayBad ? null : (
+        {/* 🎨 CHATLOOK: the standing help line is struck too; what was said after a send still shows. */}
+        {(bare && !open && !sayBad) || !says ? null : (
           <span data-void-says="" data-void-says-bad={sayBad ? "" : undefined} role="status" style={{ fontSize: 10.5, color: sayBad ? "#ffc9c9" : DIM, paddingRight: bare ? 10 : 0 }}>
-            {(bare ? (sayBad ? says : "") : says) || (forChat ? `Enter sends to ${chatCode}; the coordinator relays it · Shift+Enter writes on` : "Enter sends · Shift+Enter: a new line · Ctrl+Enter sends the lines as notes · paste or drop a picture")}
+            {bare ? (sayBad ? says : "") : says}
           </span>
         )}
         {/* 💬 QHUB4 (J, 29 Nov 05:42: "inside the coordinator's terminal text box"): the question card sits in the box, just over the line. */}
@@ -663,20 +663,17 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
 
 /** ✉ MSGBOX P3.2: Iterations as one small key at the right of the line: a sphere, a cone and a cube in one; the count beside it when on. */
 function IterKey({ iter, tone }: { iter: Iterations; tone: string }) {
-  const next = ITERATIONS[(ITERATIONS.indexOf(iter) + 1) % ITERATIONS.length]!;
-  const ink = iter ? "#04121c" : INK;
+  /* 💬 QHUB6: a press opens 3, 6 or 9 with their cost, as the Iterations key in the row below does. */
   return (
-    <button type="button" data-void-iter={iter} aria-pressed={iter > 0} aria-label={iter ? `${iterLine(iter)}. Press for ${next || "none"}.` : "Iterations: off. Press to ask for 1, 3 or 5 attempts, from close to bold"}
-      title={iter ? `${iterLine(iter)}. Press for ${next || "none"}.` : "Iterations: off. Press to ask for 1, 3 or 5 attempts, from close to bold"}
-      onClick={() => useIterations.setState({ n: next })}
-      style={{ flex: "none", alignSelf: "flex-end", display: "inline-flex", alignItems: "center", gap: 3, height: 24, margin: "4px 2px", padding: "0 5px", borderRadius: 6, fontSize: 11, fontWeight: 800, fontFamily: mono, color: ink, background: iter ? tone : "transparent", border: `1px solid ${iter ? tone : "rgba(255,255,255,.22)"}`, cursor: "pointer" }}>
+    <IterPick tone={tone} ink={INK} edge={EDGE} glyph
+      buttonStyle={{ flex: "none", alignSelf: "flex-end", display: "inline-flex", alignItems: "center", gap: 3, height: 24, margin: "4px 2px", padding: "0 5px", borderRadius: 6, fontSize: 11, fontWeight: 800, fontFamily: mono, color: iter ? "#04121c" : INK, background: iter ? tone : "transparent", border: `1px solid ${iter ? tone : "rgba(255,255,255,.22)"}`, cursor: "pointer" }}>
       <svg aria-hidden data-iter-glyph="" width="20" height="14" viewBox="0 0 20 14" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round">
         <circle cx="4.5" cy="9" r="3.6" />
         <path d="M10 1.6 L13.6 12.4 L6.4 12.4 Z" />
         <path d="M13.2 5.6 h4.6 v6.8 h-4.6 z M13.2 5.6 l1.4 -1.4 h4.6 l-1.4 1.4 M19.2 4.2 v6.8 l-1.4 1.4" />
       </svg>
       {iter ? <span data-iter-n="">{iter}</span> : null}
-    </button>
+    </IterPick>
   );
 }
 
