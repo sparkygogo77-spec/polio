@@ -122,6 +122,7 @@ export class PlayStage {
       const dt = 1 / STEPS_PER_SECOND;
       while (this.acc >= dt) { step(this.scene.world, this.player, this.script ?? this.heldInput(), dt); this.acc -= dt; }
       /* Minecraft's sprint ends when W is let go or a wall is hit. */
+      if (this.player.flightEnded && this.flyOn) this.flyOn = false;
       if (this.sprintOn && !this.script && (!this.keys.has("KeyW") || /wall/.test(this.player.note))) this.sprintOn = false;
       this.draw();
       this.raf = requestAnimationFrame(tick);
@@ -137,7 +138,7 @@ export class PlayStage {
   }
   readout() {
     const p = this.player;
-    return { ...readout(p), note: p.note, held: p.line?.kind ?? null, sprinting: p.sprinting, crouching: p.crouching, flying: p.flying, onMoon: p.onMoon, charge: p.charge, flip: p.flip?.turned ?? null, zip: !!p.zip };
+    return { ...readout(p), note: p.note, held: p.line?.kind ?? null, sprinting: p.sprinting, crouching: p.crouching, flying: p.flying, onMoon: p.onMoon, charge: p.charge, flip: p.flip?.turned ?? null, zip: !!p.zip, superSpeed: p.sprinting && p.sprintTime >= TUNE.superSprintBuild, landing: p.landing?.kind ?? null };
   }
   locked() { return document.pointerLockElement === this.renderer.domElement; }
   /** Takes the mouse (from the settings menu's Resume). */
