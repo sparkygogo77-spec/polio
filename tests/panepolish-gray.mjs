@@ -45,9 +45,11 @@ if (BASE) {
   const uid = (k) => `local_${String(k).padStart(8, "0")}-0000-4000-8000-000000000000`;
   const row = (k, name, state, extra = {}) => ({ id: uid(k), name, lane: name.toLowerCase(), state, kind: "lane", lastSeen: ago(1), sentAt: ago(60 - k), turns: 1, ...extra });
   const C = row(50, "Coordinator 50", "work", { kind: "coordinator", lane: "coordinator-50", code: "C50", emoji: "🧭" });
-  const chats = [["HOMEPAGE", "🏠", "work"], ["WORKSPACE3", "🧭", "park"], ["SPIDER", "🕷", "need"], ["MENDMERGE5", "🧯", "rest"], ["TICKER", "📰", "done"]]
+  const chats = [["HOMEPAGE", "🏠", "work"], ["WORKSPACE3", "🧭", "park"], ["SPIDER", "🕷", "need"], ["MENDMERGE5", "🧯", "work"], ["TICKER", "📰", "done"]]
     .map(([c, e, st], i) => row(51 + i, c, st, { code: c, emoji: e, runBy: C.id, area: "Builder", note: `Working on ${c.toLowerCase()}.` }));
   const FEED = { decisions: [], merges: [], checks: [], iterations: [], coordinators: [{ id: "c", name: "Coordinator", chats: [C, ...chats] }] };
+  /* Blue is only ever a beat: a working chat called a tool just now; one the feed calls working with no beat is idle. */
+  const BEATS = () => [chats[0]].map((x) => ({ session: x.id, name: x.lane, at: Date.now() - 5_000 }));
   const browser = await chromium.launch({ args: ["--no-sandbox"] });
   const ctx = await browser.newContext({ viewport: { width: 1500, height: 950 }, deviceScaleFactor: 1 });
   const origin = new URL(BASE).origin;
@@ -59,10 +61,10 @@ if (BASE) {
     if (u.pathname === "/health") return json({ helper: true, paired: true });
     if (u.pathname === "/lanes/pc") return json({ ok: true, at: Date.now(), memTotal: 0, owners: [] });
     if (method === "POST") return json({ ok: true });
-    if (u.pathname === "/lanes") return json({ feed: FEED, beats: [], now: Date.now() });
+    if (u.pathname === "/lanes") return json({ feed: FEED, beats: BEATS(), now: Date.now() });
     return r.fulfill({ status: 200, contentType: "text/html", headers: { "access-control-allow-origin": "*" }, body: "<!doctype html><body>helper" });
   });
-  await ctx.route("**/api/lanes", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ feed: FEED, beats: [], now: Date.now() }) }));
+  await ctx.route("**/api/lanes", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ feed: FEED, beats: BEATS(), now: Date.now() }) }));
   await ctx.route(/https:\/\/api\.(github|vercel)\.com\/.*/, (r) => r.fulfill({ status: 404, contentType: "application/json", body: "{}" }));
   await ctx.addInitScript(() => { try { localStorage.setItem("polio.helper.seen", "1"); } catch {} });
   const page = await ctx.newPage();
