@@ -1465,6 +1465,380 @@
         { "words": "The limit of four side by side" }
       ],
       "merge": 219
+    },
+    {
+      "commit": "lane",
+      "at": "2026-11-28T02:45:34Z",
+      "added": [
+        { "words": "A part of a picked interface carries its own picture: drag it and the picture goes with it, leaving the panel behind it", "where": "[data-dissect-press]", "in": "Builder, an Interface board", "explain": "Pick a piece of the Builder onto an Interface board, then drag any part of it: its picture moves too, even past the piece's edge, and the spot it left shows the panel behind it." }
+      ],
+      "removed": [
+        { "words": "Empty boxes moving over a still picture of the piece" }
+      ],
+      "merge": 220
+    },
+    {
+      "merge": 221,
+      "commit": "lane",
+      "at": "2026-11-28T05:30:00Z",
+      "added": [
+        { "words": "Chats can work inside your open Builder: move, stretch, restyle, retext and add parts, each call one Undo step", "where": "[data-drive-cursor]", "in": "Builder, the board", "explain": "A chat acts only on the board you gave it (your Mark up press, or the item in its brief) through the Polio Helper, in about a tenth of a second. Its cursor leaves its own pane in the C-Panel, tied to it by a line in its colour, does the work on the part, and goes back. Ctrl+Z takes a chat's whole call back. It needs the updated Polio Helper." },
+        { "words": "Open a chat's pane to watch it work: its actions stream in as numbered terminal lines, each lit while it runs", "where": "[data-drive-watch]", "in": "C-Panel, a chat's pane", "explain": "While its pane is open, the chat's work plays out one action at a time under its cursor, so you can watch it build. Press its cursor to open its pane." },
+        { "words": "Stop key in the C-Panel head halts every chat working in your Builder at once", "where": "[data-drive-stop]", "in": "C-Panel head", "explain": "Pressed, no chat can act in your Builder until you press it again. The chat cursors switch beside it hides the cursors." }
+      ],
+      "removed": []
+    },
+    {
+      "commit": "lane",
+      "at": "2026-11-28T03:30:00Z",
+      "added": [
+        { "words": "Naming cards and messages share one pile at the bottom right, on top of the round, never over its Choose / Tweak / Grid row", "where": "[data-notice-stack]", "explain": "New chats' naming cards sit at the top of the pile and messages under them, at most three at once; the rest fold into \"N more\". The pile stands above any buttons in that corner.", "in": "Builder, bottom right" },
+        { "words": "A naming card's count stops while a full-screen round covers it", "where": "[data-naming-layer]", "in": "Builder, bottom right" }
+      ],
+      "removed": [
+        { "words": "Naming cards hidden behind the open round, and messages lying over them" }
+      ],
+      "merge": 222
+    },
+    {
+      "merge": 223,
+      "commit": "lane",
+      "at": "2026-11-28T04:30:00Z",
+      "added": [
+        { "words": "A model pressed in Files opens in the workspace beside the C-Panel, whole and one size, over the nebula with a faint grid", "where": "[data-model-focus-stage]", "in": "C-Panel → Files → Lanterns → press a model", "explain": "No separate page: the model stands in the open space next to the coordinator. The arrows under it step through the folder; Escape puts the board back." },
+        { "words": "Play and Pause for a model that moves, with a scrubber that holds its frame", "where": "[data-model-play]", "in": "A model open in the workspace, or the Models page", "explain": "It loops on its own; Pause holds the frame; drag the bar to go to any frame." },
+        { "words": "The model in view sits in the C-Panel's list under its project, in Blender orange when it is a .blend", "where": "[data-cpanel-cycler]", "in": "C-Panel head, the coloured card" },
+        { "words": "Lanterns sorted again: Animations first, then Models, each series together, with .blend / .glb chips", "where": "[data-cpanel-files-types]", "in": "C-Panel → Files → Lanterns" },
+        { "words": "Mark up for the modeller beside the model in view, closed with × or Escape (the Models page's panel closes too)", "where": "[data-model-board-markup-open]", "in": "A model open in the workspace" }
+      ],
+      "removed": [
+        { "words": "The separate Models page a press in Files used to open" },
+        { "words": "Super jump and other passes shown as specks on their big ground plane" }
+      ]
+    },
+    {
+      "commit": "lane",
+      "at": "2026-11-28T05:00:00Z",
+      "added": [
+        { "words": "Pressing a What’s new line always takes you to an example: it opens the panel, round or columns that show it, or a labelled Demo when there is none", "where": "[data-merge-news-card]", "in": "Builder, this card", "explain": "Press any line here: what shows it opens first, then the part is outlined. With no real one on this PC, a made-up one shows, marked Demo, and goes when you press Got it.", "open": [] }
+      ],
+      "removed": [
+        { "words": "Lines that did nothing when pressed, or only said “Not on this screen”", "gone": true }
+      ],
+      "merge": 224
+    },
+    {
+      "merge": 225,
+      "commit": "lane",
+      "at": "2026-11-28T03:40:00Z",
+      "added": [
+        { "words": "Library: your model folders as a tree with pictures, split into Animations and Models, then area and action", "where": "[data-head-open=\"library\"]", "explain": "Press the teal tree in the C-Panel head. Pick a folder on the left (movement, super jump) and its models show as pictures; a press opens one large.", "in": "C-Panel head" },
+        { "words": "Name search, Newest / Name / Oldest, and Current / All / Old (older takes like _r1 when _r2 is there)", "where": "[data-lib-search]", "in": "Library" },
+        { "words": "Each project ties to its repo or folder: Pull latest and download the built mod", "where": "[data-lib-repo]", "explain": "Connect takes a GitHub address or a folder on your PC; the Helper uses Git with your own sign-in, no keys in the Builder.", "in": "Library, top line" }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 226,
+      "commit": "lane",
+      "at": "2026-11-28T06:00:00Z",
+      "added": [
+        { "words": "Chat lengths: each coordinator’s peak context over time in 3D, with a line saying whether it falls, and what each of its chats spent as bars", "where": "[data-graphs-key]", "in": "C-Panel head, the chart key", "explain": "Press the chart key beside Settings: the workspace shows every coordinator’s peak as a coloured sphere with the trendline, and under it one row per coordinator of its chats’ bars with emoji, name and tokens. Drag the graph to turn it; Esc closes it." }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 227,
+      "commit": "lane",
+      "at": "2026-11-28T06:30:00Z",
+      "added": [
+        { "words": "Pick what stands behind a model: nebula, black, grey, midnight, dusk or light, top right; it is remembered", "where": "[data-model-bg-picker]", "in": "A model open in the workspace" },
+        { "words": "One slim bar under the model: Mark up, Record, the folder's models and a small Play with its scrubber", "where": "[data-model-bar]", "in": "A model open in the workspace", "explain": "Everything for the model in one thin line; the help shows when you point at the model." },
+        { "words": "Record: your turns, their speed, your strokes and stills become one line in your terminal, with a cube", "where": "[data-model-record]", "in": "A model open in the workspace", "explain": "Press Rec, turn the model and draw; the camera key keeps a view. Stop puts a short JSON and the stills in your terminal, ready to send." },
+        { "words": "Lanterns sorts by size, length and complexity, and filters by kind of action", "where": "[data-cpanel-files-sort]", "in": "C-Panel → Files → Lanterns" }
+      ],
+      "removed": [
+        { "words": "The grid lines under a model (the faint red and green axes stay)" },
+        { "words": "The round play button and the stacked bars under a model" },
+        { "words": "The 'Drag turns' help line under a model" }
+      ]
+    },
+    {
+      "merge": 228,
+      "commit": "lane",
+      "at": "2026-11-28T07:30:00Z",
+      "added": [
+        { "words": "A phone page at /phone: pictures waiting on you (swipe, press for full screen, Pick under each), checks, chats and your newest models", "where": "[data-phone]", "in": "/phone (on this PC for now; how your phone reaches it is your pick)", "explain": "A pick there is saved exactly like a pick in the Builder, so the coordinator reads it on your next message." }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 229,
+      "commit": "lane",
+      "at": "2026-11-28T09:00:00Z",
+      "added": [
+        { "words": "Your phone: Turn on, then open the address on your phone and type the 6-digit code; your phone sees and picks rounds from anywhere through Tailscale", "where": "[data-phone-link]", "in": "/phone → Your phone", "explain": "Only your own Tailscale devices can reach it. It stays off until you press Turn on; Turn off closes it and forgets the phone." }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 230,
+      "commit": "lane",
+      "at": "2026-11-28T10:00:00Z",
+      "added": [
+        { "words": "A mark on a model keeps extra views: turn the model, press + beside the red dot, and the mark keeps that angle and a picture of it too", "where": "[data-float-addview]", "in": "a model in view → Mark up → a mark seen from another angle", "explain": "Each view you add gets its own small ring next to the red dot; press it to go back there. A Send carries every view, so the chat reads the line from two angles." },
+        { "words": "A reload keeps your place: the board's zoom and scroll, an open Mark up on a model, and its unsent marks", "where": "[data-frame]", "explain": "Before, a reload fitted the board afresh, closed Mark up and lost the marks on a model." }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 231,
+      "commit": "lane",
+      "at": "2026-11-28T18:30:00Z",
+      "added": [
+        { "words": "Space plays and pauses a model's animation (not while you type in a box)", "where": "[data-model-play-toggle]", "in": "a model in view, bottom row", "explain": "Works in the workspace view and on the Models page." },
+        { "words": "The play bar shows the frame rate the take was recorded at, read from the file: the web takes say 24 fps", "where": "[data-model-play-fps]", "in": "a model in view, bottom row" },
+        { "words": "Camera keys in the bottom row: Free, 1st person, 3rd person back and 3rd person front, each following the body as it moves", "where": "[data-model-viewbar]", "in": "a model in view, bottom row", "explain": "The file's own camera is used when it has one named 1P, 3P-BACK or 3P-FRONT (a small orange dot on the key); otherwise it is made from the body: eyes 1.62 blocks up, 4 blocks behind or in front." },
+        { "words": "A camera key keeps a still of your view with its camera; the number beside it opens your stills, and a press on one goes back to that view and frame", "where": "[data-model-still]", "in": "a model in view, bottom row", "explain": "Kept in this browser for now (12 a model); each can be saved as a picture. They go to the Helper once it takes them." },
+        { "words": "Right-click a take in Lanterns, Compare with…, then press a second take: they stand side by side, playing in step with linked cameras", "where": "[data-split-link]", "in": "C-Panel → Files → Lanterns → right-click a take", "explain": "Turn or pause one and the other does the same. In step on the first column's head lets them go apart." },
+        { "words": "+ New model in Lanterns: start from you standing, add what stands with you (a second player, a mob, a mountain, a dragon), where it is and which way it faces, and your prompt", "where": "[data-cpanel-files-new-model]", "in": "C-Panel → Files → Lanterns", "explain": "Shows not ready yet until the standing base file is in LanternLive. Send goes to the builder through the Helper once the Helper takes new-model requests; until then it is kept." }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 232,
+      "commit": "lane",
+      "at": "2026-11-28T20:00:00-08:00",
+      "added": [
+        { "words": "Stepping from model to model no longer freezes: the next one opens on the GPU setup the last one left, and each model frees its memory when it goes", "where": "[data-model-focus-stage]", "in": "a model in view, the arrows", "explain": "Each step used to build a new 3D canvas and its lighting again, about a second of a still page. Your open Blender folders play no part: the Builder only reads the exported .glb files through the Helper." }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 233,
+      "commit": "lane",
+      "at": "2026-11-28T20:00:00Z",
+      "added": [
+        { "words": "You can type in a model mark's box again: spaces and Delete work, and it holds only your words", "where": "[data-mark3d-box]", "in": "a model in view → Mark up", "explain": "The made-up sentence (\"Change the … what should change?\") is gone from the box. The part names and the angle still go with the send, as data." },
+        { "words": "Mark up on a model is one slim bar along the bottom of the model box", "where": "[data-mark3d-slim]", "in": "a model in view → Mark up", "explain": "Undo, your words, stretch, colour and Send in one row over the play bar. The side panel over the model is gone; the marks list sits under the model box." },
+        { "words": "Lines you draw on from where the last ended join into one mark; closed up, they are one shape", "where": "[data-mark3d-undo]", "in": "a model in view → Mark up", "explain": "Start a line near where the last one ended and it carries on that mark. Bring it back to the start and it becomes a shape with the faces inside it. Undo splits the last line off again." },
+        { "words": "Stretch a marked part along X, Y or Z, and pick a colour for it", "where": "[data-mark3d-stretches]", "in": "a model in view → Mark up → a mark", "explain": "Drag X, Y or Z sideways to stretch (double-click puts it back); the swatch picks a colour. Both go to the chat as asks; the model itself is not changed until a chat does it." },
+        { "words": "Each mark on a model is a line in the coordinator's terminal, in its own colour, with a red cube where the number is", "where": "[data-model-line]", "in": "the coordinator's box", "explain": "Type there or in the bar: it is the same mark. A stroke on a model is no longer kept a second time as a numbered board mark." },
+        { "words": "A Mark up line drawn over a 3D model now reaches the chat with the model under it, and every send has one picture of the whole view", "where": "[data-markup-button]", "in": "Mark up over a model or any 3D view", "explain": "Before, the 3D view read back blank, so a chat saw your line on an empty background." },
+        { "words": "Paste several pictures into one prompt: they sit as small pictures in the prompt's row, each with its ×, until you send", "where": "[data-void-type]", "in": "the coordinator's box", "explain": "Pasting no longer folds your typed words into a saved line or starts a new one." },
+        { "words": "A mark on a moving model keeps the moment of the take it was drawn at: \"at 1.42 s, frame 34\"", "where": "[data-model-line]", "in": "a moving model in view → Mark up", "explain": "Pause, draw, play on, pause, draw again: each line says its own frame, so a chat knows where a move should start and finish." }
+      ],
+      "removed": [
+        { "words": "The \"Mark up for the modeller\" side panel over the model" },
+        { "words": "The made-up sentence in a model mark's box" },
+        { "words": "The \"picture goes with your words\" line and the line saved by itself when you paste a picture" }
+      ]
+    },
+    {
+      "merge": 234,
+      "commit": "lane",
+      "at": "2026-11-28T19:34:14+00:00",
+      "added": [
+        { "words": "Each chat card shows how deep the chat is: steps of its budget and how full its context really is", "where": "[data-info='depth']", "in": "Agents → chat cards", "explain": "Full is about 400k tokens, where the app starts squeezing a chat; past half it turns amber, past full red." },
+        { "words": "Each chat card has one line that updates with what the chat is doing now; press it for the full list", "where": "[data-feed-line]", "in": "Agents → chat cards" },
+        { "words": "A chat's line is in its skills' colours, with its skill icons under it", "where": "[data-skill-icons]", "in": "Agents → chat cards" },
+        { "words": "The chat's folder is one coloured icon; press it to open the folder", "where": "[data-folder-key]", "in": "Agents → chat cards" }
+      ],
+      "removed": [
+        { "words": "The 0/5 turns count on lane cards (a lane never takes a second turn)" },
+        { "words": "The \"Builder\" tag and the folder name on chat cards" },
+        { "words": "The time column in a chat card's terminal (the time is on hover)" }
+      ]
+    },
+    {
+      "merge": 235,
+      "commit": "lane",
+      "at": "2026-11-28T23:30:00-08:00",
+      "added": [
+        { "words": "1st person shows what the player's eyes see: his own head is no longer drawn round the camera", "where": "[data-model-focus-stage]", "in": "a model in view, 1st in the bottom row", "explain": "As in the game, the head is hidden only in 1st; 3rd back, 3rd front and Free show it. Works with a take's own 1P camera too." }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 236,
+      "commit": "lane",
+      "at": "2026-11-29T01:30:00-08:00",
+      "added": [
+        { "words": "1st person shows the game's crosshair, and after each web shot how far the anchor was from it and how fast the view turned", "where": "[data-model-crosshair]", "in": "a web take in view, 1st in the bottom row", "explain": "A green ring where the web stuck, a white cross where the crosshair pointed, and one line: degrees off and degrees a second. Tells you if a take's shot is one a player could really aim." },
+        { "words": "Play: swing yourself in 1st person with the mouse and keys, the takes' physics in blocks", "where": "[data-model-game]", "in": "a model in view, Play in the bottom row", "explain": "Click to take the mouse, WASD, Space jump, hold left click to shoot a web at the crosshair and swing, let go to fly on. Every number is in one file the mod can copy." },
+        { "words": "Four small scenes to test one thing at a time; R starts again; live speed, height, line and swing angle in a corner", "where": "[data-model-game]", "in": "Play, the row at the top left", "explain": "Flat ground, the tower and beam from your F3 shot, a row of pillars, and the grid and mountain from round 5." }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 237,
+      "commit": "lane",
+      "at": "2026-11-29T03:00:00-08:00",
+      "added": [
+        { "words": "Play now sits inside the model workspace, above the console, over the Builder's own background", "where": "[data-model-game]", "in": "a model in view, Play in the bottom row", "explain": "No longer the whole screen. The sky is your Builder background (the nebula or the one you chose); it only goes black with stars on the way to the moon." },
+        { "words": "The controls moved into an in-game settings menu (Esc), with the sprint and crouch rules", "where": "[data-model-game]", "in": "Play, then Esc", "explain": "The strip along the bottom is gone. The menu has Play, the scenes, start again, and how each move is done." },
+        { "words": "Sprint with a double-tap of W; crouch with Shift (slower, lower eyes, cannot walk off an edge)", "where": "[data-model-game]", "in": "Play", "explain": "Minecraft's rules: sprint ends when you let W go or hit a wall, and the view widens. Crouched you stop at a block edge." },
+        { "words": "Every move has a slim line of sliders above the console: moving, web swing, web zip, flips, super jump, flight, fly to the moon", "where": "[data-model-game]", "in": "Play, the lines at the bottom", "explain": "Each line has its icon and a slider per value, live while you play and kept between visits. Press the icon to fold a line; double-click a slider to put it back." },
+        { "words": "New moves to play: web zip (right click), flips (Q), super jump (hold Shift, then Space), flight (double-tap Space) and a Moon scene to fly up to and land on", "where": "[data-model-game]", "in": "Play, Esc, Moon", "explain": "Flight speeds up above 600 blocks; near the moon down flips towards it and its gravity is 0.16 of ours." }
+      ],
+      "removed": [
+        { "words": "The controls strip along the bottom of Play (now in the Esc menu)" }
+      ]
+    },
+    {
+      "merge": 238,
+      "commit": "lane",
+      "at": "2026-11-28T18:04:37.358Z",
+      "added": [
+        { "words": "Each question in your Lanterns list is its own box: the question in big words on top, its model files inside as the answers", "where": "[data-qcards-box]", "in": "C-Panel → blue Files folder → Lanterns", "explain": "A press on an answer checks it and opens it; a second press on a checked one makes it your pick and sends it to the coordinator. The small number on each answer is how many Mark up sends that model has had. Three layouts and a size slider sit above the boxes." },
+        { "words": "Five new looks for the queue bars beside the coordinator button: rings, word chips, four steps, a light beam, orbs", "where": "[data-qbar]", "explain": "Rings show first. Press the \"changes waiting\" words to turn to the next look; the old candy bar is still one of them." }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 239,
+      "commit": "lane",
+      "at": "2026-11-28T20:00:00Z",
+      "added": [
+        { "words": "A Kits page: every kit with its own icon, what it does in plain words, what it may change, the chats on it now and when its file last changed", "where": "[data-head-skilltree]", "in": "C-Panel head, the gold network icon", "explain": "Press it: each kit is a card on the workspace. A new kit on your PC shows up by itself; the icon at the top right switches to the skill tree." },
+        { "words": "A chat line that names its kit (“Started with kit builder-lane”) shows that kit's icon; press it to open the Kits page at that kit", "where": "[data-kit-link]", "in": "C-Panel, a chat pane" },
+        { "words": "Each chat pane shows its kit icon after its name (hammer Builder, crown Coordinator, telescope Research…)", "where": "[data-kit-badge]", "in": "C-Panel, each chat pane" }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 240,
+      "commit": "lane",
+      "at": "2026-11-29T01:00:00Z",
+      "added": [
+        { "words": "Play has your Lantern moves at your game settings: super speed builds to FAST, the E1 super landing with its crater, the DISSOLVE slide, the L4 soft landing, the S2A take-off and the H6 flight slam", "where": "[data-playtest-moves]", "in": "Builder, a model, Play: the slim lines at the bottom", "explain": "Each move starts at the numbers from your Minecraft config (lanternring-tuning.json and your Ring Lab picks)." },
+        { "words": "Every move line has a Reset to my game button that puts its sliders back to your in-game numbers", "where": "[data-playtest-mygame]", "in": "Play, the end of each slim line" }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 241,
+      "commit": "lane",
+      "at": "2026-11-29T16:30:00-08:00",
+      "added": [
+        { "words": "Play has a Shaders page: your Lantern Ring pack’s effects, a switch and sliders each", "where": "[data-model-game]", "in": "Play, then Esc, then Shaders", "explain": "Bloom, tonemap, light colours by time of day, fog, soft shadows, ambient occlusion, vignette, depth of field, aberration, sharpening, selection outline and FXAA, named and set as in your pack; changes are live and kept." },
+        { "words": "Your pack’s profiles (Potato to Ultra, Off, and yours) as chips, and a frame-time line", "where": "[data-model-game]", "in": "Play, then Esc, then Shaders", "explain": "A profile sets the switches as the pack does; the line shows the milliseconds each frame takes, so you see what a switch costs." }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 242,
+      "commit": "lane",
+      "at": "2026-11-29T17:30:00-08:00",
+      "added": [
+        { "words": "Pictures in a chat’s prompt line show big over the workspace when you hover them; a press deletes one", "where": "[data-void-picture]", "in": "The chat’s terminal line, after you paste or drop a picture", "explain": "Hover to see the whole picture before you send; press it to take it out." },
+        { "words": "The folder on a chat card opens that chat’s project in the panel", "where": "[data-folder-key]", "in": "A chat card’s status line", "explain": "It opens Files at the project the chat makes things for (for example the Lantern models); with no clear project it shows every project." }
+      ],
+      "removed": [
+        { "words": "The small × on each picture in the prompt line", "where": "[data-void-picture-remove]", "near": "[data-void-type]", "side": "left", "w": 12, "h": 12 },
+        { "words": "“Looks right” confirmation checks on a chat’s cube", "where": "[data-manager-looks-right]" }
+      ]
+    },
+    {
+      "merge": 243,
+      "commit": "lane",
+      "at": "2026-11-28T05:00:00Z",
+      "added": [
+        { "words": "Library pictures load, and its .blend and Mod downloads save", "where": "[data-lib-picture]", "explain": "The pictures were broken images: they now come through the Helper the same way the C-Panel Files pictures do.", "in": "C-Panel head → Library" }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 244,
+      "commit": "lane",
+      "at": "2026-11-29T18:00:00Z",
+      "added": [
+        { "words": "One thing in the workspace at a time: opening the Library, Graphs, the Kits page, a model, a question or a picture round shuts whichever was there", "where": "[data-lib]", "in": "C-Panel head", "explain": "Nothing opens on top of something else any more; a round also opens its chat page in the C-Panel." },
+        { "words": "Library tiles bigger, closer together", "where": "[data-lib-grid]", "in": "C-Panel head → Library", "explain": "Fewer, larger pictures per row with thinner gaps." }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 245,
+      "commit": "lane",
+      "at": "2026-11-29T19:00:00Z",
+      "added": [
+        { "words": "Your picks are on: your lines on the right in a gold bubble, the ruby console, neon line planets, the queue rings, question tabs", "where": "[data-void-text-input]", "in": "C-Panel terminal · console · chat cards · queue bars · Lanterns", "explain": "Each look you chose is now the default; the old switches still swap them." },
+        { "words": "Chats working show as a ghost outline that fills as they change the part", "where": "[data-livework-look]", "in": "C-Panel head → ghost key", "explain": "The ghost key beside the cursor key swaps back to the typing card." },
+        { "words": "What you type to a chat, and Tweak, carry the open question and the option on screen", "where": "[data-void-attached]", "in": "C-Panel terminal", "explain": "A gold 📎 question chip in the prompt line shows it is attached." },
+        { "words": "The A to F letters in the picture view swap again", "where": "[data-swap-letter]", "in": "Picture rounds → full view", "explain": "A Space pressed before could leave the old picture stuck on." }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 246,
+      "commit": "lane",
+      "at": "2026-11-29T18:00:00-08:00",
+      "added": [
+        { "words": "Play lists every take in your Lanterns library, each with a Tested tick", "where": "[data-model-game]", "in": "Play, then Esc, then Takes", "explain": "Variants like webswing Z1, Z2 and Z3 sit side by side as cases to try; Load puts one in the sandbox (still parts as blocks, its move as a ghost); Next untested steps on." },
+        { "words": "Import any .glb model, move or map into Play", "where": "[data-model-game]", "in": "Play, then Esc, then Takes", "explain": "It loads into the sandbox the same way as a take." },
+        { "words": "Grass ground, F to freeze time, B to break the block you look at", "where": "[data-model-game]", "in": "Play", "explain": "The ground is grass blocks as in your game; broken blocks throw bits and are gone until you change scene." }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 247,
+      "commit": "lane",
+      "at": "2026-11-29T20:00:00-08:00",
+      "added": [
+        { "words": "A workshop bench in Play: walk up and press V, and the view locks onto a turntable with one of your takes on it", "where": "[data-bench-open]", "in": "Play: the bench a few blocks from the start, or Esc then Bench", "explain": "◀ ▶ (or Q / E) go through your takes; A / D, the turn buttons or a drag turn it; V, Esc or Leave give you the walk back." },
+        { "words": "Mark on the bench: drag on the model to draw; the marks stay on the model as it turns, and Send gives them to the coordinator naming the file", "where": "[data-bench-mark]", "in": "Play, at the bench", "explain": "Sent like a model Mark up, with a picture of the bench; Z takes the last mark back." }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 248,
+      "commit": "lane",
+      "at": "2026-11-29T03:00:00Z",
+      "added": [
+        { "words": "🪟 The Focus box over the board is back: the count, On its own, Take this piece off the wheel, On the board", "where": "[data-focus-bar]", "open": [], "in": "Builder → Focus (an Interface build)", "explain": "It went by mistake: the box you asked to delete was the chat's dark terminal box. The wheel and the piece's name stay up in the top bar." }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 249,
+      "commit": "lane",
+      "at": "2026-11-29T05:00:00Z",
+      "added": [
+        { "words": "🎛️ A chat's memory row sits at the end of its own conversation, not in its head", "where": "[data-card-pills]", "explain": "Press a chat's line to see its conversation; the row is the last line of it.", "in": "Agents → coordinator panel" }
+      ],
+      "removed": [
+        { "words": "The \"Saved on your PC\" line over the terminal line after every send (a failed send still says so)" }
+      ]
+    },
+    {
+      "merge": 250,
+      "commit": "lane",
+      "at": "2026-11-27T03:33:29.512Z",
+      "added": [
+        { "words": "The Bench has a second ring: your Claude chats, each in its colour and emoji, sized by what it uses; the middle says CPU or RAM, whichever is heavier, with the amount", "where": "[data-bench-chat-ring]", "explain": "Each chat counts everything it runs (shells, test servers, browsers). Claude programs no chat owns are the grey part. Needs the Polio Helper update.", "in": "top bar → Bench", "path": ["[data-bench-button]"] }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 251,
+      "commit": "lane",
+      "at": "2026-11-29T02:39:41.997Z",
+      "added": [
+        { "where": "[data-graphs-key]", "explain": "Hover a kit under the graph to light the chats that use it.", "words": "📈 Usage: one key opens every chat now as bars on one graph (running programs and kit icons on them), Running on this PC, kits, and chat lengths over time", "in": "Builder → C-Panel head → Usage (the chart key)" }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 252,
+      "commit": "lane",
+      "at": "2026-11-29T04:30:00Z",
+      "added": [
+        { "words": "🔧 A hard landing in Play leaves a crater: a bowl dug out of the grass (or the blocks you land on), dirt flying", "where": "[data-playtest-canvas]", "open": [], "in": "Play: land hard from high up", "explain": "Its size is the Landings line's crater slider times how far you fell." },
+        { "words": "🔧 The bench is now a view you look into: your take floats over a workbench, its move plays (Space pauses), X see-through, T tries it full size in the play area, V backs out", "where": "[data-bench-hud]", "open": [], "in": "Play → walk to the lit table → V (or Esc → Bench)", "explain": "Mark on holds the move still, so a mark sits on the pose you drew it on." },
+        { "words": "🔧 The sliders under Play sit in even columns that wrap: no line runs off the side", "where": "[data-playtest-moves]", "open": [], "in": "Play, the strip at the foot" }
+      ],
+      "removed": []
     }
   ]
 }

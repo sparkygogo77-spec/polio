@@ -39,7 +39,11 @@ import { cn } from "@/core/lib/cn";
 import { moltenClass, moltenKeyClass, moltenSeed, type MoltenKind } from "@/core/ui/molten";
 import { openMarkup, useMarkup, withIterations } from "@/features/markup/store";
 import { EditsButton, NotePrompt } from "@/features/markup/NotePrompt";
+import { GraphsKey } from "./graphs/GraphsPage";
 import { SettingsHeadKey, useSettingsDoor, useSettingsInBody } from "@/features/console/settingsKey";
+import { DriveKeys, DriveWatch } from "./drive/Drive";
+import { inkOf, skillsOf } from "./panel/skills";
+import { SkillIcons } from "./panel/StatusBits";
 import { clearKept, pressOf, refusedRename, sentWords, useKept, withoutRenames } from "@/features/markup/kept";
 import { keepSent } from "@/features/markup/pending";
 import { toPage } from "@/features/markup/register";
@@ -50,6 +54,7 @@ import { HeadButtons, RightSpace } from "./inbox/HeadButtons";
 import { LanesBoard } from "./LanesBoard";
 import { paneShown, useRingView } from "./ringView";
 import { RoundGrid, RoundSwap, SafePicture, SwapButton, pickPicture, type OnAnswer } from "./RoundSwap";
+import { useShownOption } from "./shownOption";
 import { Workspace } from "@/features/studio/Workspace";
 import { managerShown, readLanes, setPrivate, useLive, usePrivate } from "./feed";
 import { badgeOf, scrub } from "./privacy";
@@ -61,7 +66,10 @@ import { useOrbitState } from "./coordpanel/orbit";
 import { LineCard, LineQueue } from "./coordpanel/LineQueue";
 import { TopEdge, useTopHeight } from "./coordpanel/TopEdge";
 import { FilesPanel } from "./coordpanel/files/FilesPanel";
+import { KitBadge } from "./skilltree/KitIcon";
+import { KitText } from "./skilltree/KitText";
 import { useFiles } from "./coordpanel/files/store";
+import { useWorkspaceSlot } from "./workspace";
 import { PanelCycler } from "./coordpanel/cycler/Cycler";
 import { ChatRoom } from "./limits/ChatRoom";
 import { RunningOnPc } from "./running/RunningOnPc";
@@ -473,6 +481,23 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
     setSaid(r || SAY_WHEN);
     if (!r) { setText(""); keptMine("say", words); }
   };
+  /* 🎛️ PANEL2: what the chat uses on the PC, as a row at the end of its conversation. */
+  const pills = (
+    <>
+            {/* 💠 POLISH2 (marks 1, 2, 4, 6, 12): no state dot (the pane's colour says it), no area tag, no turns count. The
+                long bar says what the chat uses on the PC, and the dot inside it whether the chat is using usage now. */}
+            {feeds.pc ? <PcBar chat={chat} cost={cost} heaviest={heaviest} pcKnown={pcKnown} priv={priv} look={barLook} last={cutAt(scrub(priv, chat.history[chat.history.length - 1]?.text || chat.last || ""), 60).words} onOver={(on) => setShares(on ? "all" : null)} /> : null}
+            {cost ? cost.kinds.map((k) => {
+              const Icon = KIND_ICON[k.kind];
+              return (
+                <span key={k.kind} data-manager-kind={k.kind} tabIndex={0} aria-label={`${KIND_WORD[k.kind]}${k.count > 1 ? `, ${k.count}` : ""}`} className="inline-flex shrink-0 items-center" style={{ color: KIND_TINT[k.kind], cursor: "help", fontSize: 10 }}
+                  onMouseEnter={() => setShares(k.kind)} onMouseLeave={() => setShares(null)} onFocus={() => setShares(k.kind)} onBlur={() => setShares(null)}>
+                  <Icon style={{ width: 14, height: 14 }} />{k.count > 1 ? <b>{k.count}</b> : null}
+                </span>
+              );
+            }) : null}
+    </>
+  );
   const body = (
     <>
       {/* The head row, as drawn: name, dot, pill, question, cube at the left; the age always at the right of the first line. */}
@@ -481,7 +506,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
         className="flex cursor-pointer items-stretch gap-x-2">
         <span data-manager-head-line={full ? "open" : "one"} className={cn("flex min-w-0 flex-1 items-center gap-x-1.5 gap-y-1", full ? "flex-wrap" : "flex-nowrap overflow-hidden")} style={{ minHeight: 20 }}>
           <b data-manager-name="" data-manager-product={productNow(chat).code ?? ""} className={cn("min-w-0", !full && "shrink-0 whitespace-nowrap")} style={{ fontSize: 14, color: "#fff", overflowWrap: full ? "anywhere" : undefined }}
-            onMouseEnter={(e) => { const r = e.currentTarget.getBoundingClientRect(); setCard({ x: r.left, y: r.bottom + 4 }); }} onMouseLeave={() => setCard(null)}><NameLabel x={productNow(chat, priv)} size={14} href={link} />
+            onMouseEnter={(e) => { const r = e.currentTarget.getBoundingClientRect(); setCard({ x: r.left, y: r.bottom + 4 }); }} onMouseLeave={() => setCard(null)}><NameLabel x={productNow(chat, priv)} size={14} href={link} /><KitBadge kit={chat.kit} />
             {/* 🧾 PRODUCTS (J, 20 Nov): what the chat made before, oldest first, small icons right after its name (on its line); the name on hover. */}
             {productsBefore(chat).map((p, k) => {
               const said = priv ? `${p.emoji} ${p.code.toUpperCase()}`.trim() : [`${p.emoji} ${p.code}`.trim(), p.title].filter(Boolean).join(" · ");
@@ -493,19 +518,9 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
               );
             })}
           </b>
-          {/* 💠 POLISH2 (marks 1, 2, 4, 6, 12): no state dot (the pane's colour says it), no area tag, no turns count. The
-              long bar says what the chat uses on the PC, and the dot inside it whether the chat is using usage now. */}
-          {feeds.pc ? <PcBar chat={chat} cost={cost} heaviest={heaviest} pcKnown={pcKnown} priv={priv} look={barLook} last={cutAt(scrub(priv, chat.history[chat.history.length - 1]?.text || chat.last || ""), 60).words} onOver={(on) => setShares(on ? "all" : null)} /> : null}
-          {cost ? cost.kinds.map((k) => {
-            const Icon = KIND_ICON[k.kind];
-            return (
-              <span key={k.kind} data-manager-kind={k.kind} tabIndex={0} aria-label={`${KIND_WORD[k.kind]}${k.count > 1 ? `, ${k.count}` : ""}`} className="inline-flex shrink-0 items-center" style={{ color: KIND_TINT[k.kind], cursor: "help", fontSize: 10 }}
-                onMouseEnter={() => setShares(k.kind)} onMouseLeave={() => setShares(null)} onFocus={() => setShares(k.kind)} onBlur={() => setShares(null)}>
-                <Icon style={{ width: 14, height: 14 }} />{k.count > 1 ? <b>{k.count}</b> : null}
-              </span>
-            );
-          }) : null}
-          {/* 💠 RIM (J, 24 Nov: "the two lines combine into one"): folded, the watch line sits on the name's own line. */}
+          {/* 🎛️ PANEL2 (J, 24 Nov: "dont keep these up consuming space at all times … at the very bottom of the converstaion"): the memory bar and its kinds sit at the foot of this chat's own conversation now (`pills`). */}
+          <QuestionsButton count={asks.length} words="" label={labelOf(chat)} onOpen={() => { if (q) onFold?.(); else if (newest) onAsk(newest.id); }} />
+          <CubeButton count={cube} label={chat.name} onOpen={onCube} />
         </span>
         <span className="inline-flex shrink-0 items-end gap-1.5" style={{ minHeight: 20 }}>
         </span>
@@ -517,7 +532,9 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
       {full ? <WatchLine chat={chat} now={now} priv={priv} open hide={hide} /> : null}
       {/* 📊 INFOLINE: the info line (J's pick A), then the tracker: what J must act on, else the chat's real steps. */}
       {info}
-      <FeedLine chat={chat} priv={priv} age={age} say={act || calm} act={!!act} />
+      {/* 📊 STATUSLINE parts 2 and 3: one updating line in the chat's skill colours; a press drops its full list down; its skills ^ under it. */}
+      <FeedLine chat={chat} priv={priv} age={age} say={act || calm} act={!!act} open={past} onOpen={words ? () => setPast((p) => !p) : undefined} />
+      <SkillIcons skills={skillsOf(chat)} />
       {card ? (() => {
         const sm = summaryOf(chat);
         return (
@@ -547,15 +564,15 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
               {newest.question}
             </button>
           ) : null}
-          {words && one.words && !isHousekeeping(one.words) ? <p data-manager-line="1" className="m-0" style={{ fontSize: 12, lineHeight: 1.3, color: INK }}>{one.words}{one.more ? <button type="button" data-manager-more="" className="ml-1 font-bold" style={{ color: "#9fe3ff" }} onClick={() => setMore(true)}>▸ more</button> : null}</p> : null}
-          {words && two.words && !isHousekeeping(two.words) ? <p data-manager-line="2" className="m-0" style={{ fontSize: 11.5, lineHeight: 1.3, color: SOFT }}>{two.words}{two.more ? <button type="button" className="ml-1 font-bold" style={{ color: "#9fe3ff" }} onClick={() => setMore(true)}>▸ more</button> : null}</p> : null}
+          {words && one.words && !isHousekeeping(one.words) ? <p data-manager-line="1" className="m-0" style={{ fontSize: 12, lineHeight: 1.3, color: INK }}><KitText text={one.words} />{one.more ? <button type="button" data-manager-more="" className="ml-1 font-bold" style={{ color: "#9fe3ff" }} onClick={() => setMore(true)}>▸ more</button> : null}</p> : null}
+          {words && two.words && !isHousekeeping(two.words) ? <p data-manager-line="2" className="m-0" style={{ fontSize: 11.5, lineHeight: 1.3, color: SOFT }}><KitText text={two.words} />{two.more ? <button type="button" className="ml-1 font-bold" style={{ color: "#9fe3ff" }} onClick={() => setMore(true)}>▸ more</button> : null}</p> : null}
           {/* 📥 DOWNLOAD: the files this chat finished, one card each; it asks before saving. */}
           {chat.files?.length ? <DownloadCard files={chat.files} from={labelOf(chat)} /> : null}
           <div className="flex flex-wrap items-start gap-x-2 gap-y-1" style={{ display: chat.history.length && more ? undefined : "none" }}>
             {chat.history.length && more ? (
               <details data-manager-history="" style={{ fontSize: 11, color: SOFT }} onClick={(e) => e.stopPropagation()}>
                 <summary className="cursor-pointer" style={{ color: "#9fe3ff" }}>Timeline · {chat.history.length}</summary>
-                <ol className="m-0 mt-1 flex list-none flex-col gap-0.5 p-0">{[...chat.history].reverse().slice(0, 12).map((h, i) => <li key={i}><span style={{ color: DIM }}>{whenOf(h.at)}</span> {scrub(priv, h.text)}</li>)}</ol>
+                <ol className="m-0 mt-1 flex list-none flex-col gap-0.5 p-0">{[...chat.history].reverse().slice(0, 12).map((h, i) => <li key={i}><span style={{ color: DIM }}>{whenOf(h.at)}</span> <KitText text={scrub(priv, h.text)} /></li>)}</ol>
               </details>
             ) : null}
           </div>
@@ -571,9 +588,14 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
           {/* Mark 27: the chat's previous messages, above its line once J presses the line. */}
           {words && past && termLines.length ? (
             <ol ref={termRef} data-manager-pane-past={termLines.length} data-card-terminal="" tabIndex={0} aria-label={`${chat.name}: its messages and steps`} className="m-0 flex list-none flex-col gap-0.5 p-0" style={{ ...chatTextStyle(textPrefs, 11 / 13), color: SOFT, background: "#000", borderRadius: 4, padding: "4px 7px", textShadow: "none", maxHeight: TERMINAL_H, overflowY: "auto", overscrollBehavior: "contain", flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
-              {termLines.map((h) => <ChatLine key={h.key} who={h.who} prefs={textPrefs} ink={SOFT} log={DIM} text={scrub(priv, h.text)} lead={whenOf(new Date(h.at).toISOString())} dataAttrs={{ "data-card-line": h.kind }} />)}
+              {/* 📊 STATUSLINE part 3 (J: "the bot timer response is pushing the prompt to the right"): no time column; the
+                  time is on hover, the chat's own words in its skill colour. */}
+              {termLines.map((h) => <ChatLine key={h.key} who={h.who} prefs={textPrefs} ink={inkOf(skillsOf(chat))?.a ?? SOFT} log={inkOf(skillsOf(chat))?.b ? `${inkOf(skillsOf(chat))!.b}bb` : DIM} text={scrub(priv, h.text)} dataAttrs={{ "data-card-line": h.kind, title: whenOf(new Date(h.at).toISOString()) }} />)}
+              <li data-card-pills="" className="flex flex-wrap items-center gap-x-1.5 gap-y-1" style={{ marginTop: 3 }}>{pills}</li>
             </ol>
           ) : null}
+          {/* 🛞 DRIVE (J, 28 Nov: "SHOW ME what theyre doing"): open, its work in your Builder as numbered lines, lit as each runs. */}
+          <DriveWatch pane={chat.id} />
           {/* Mark 27, then 💠 POLISH2 (16:42, marks 9 and 11): the terminal line, slimmer, one black pill with no box inside
               a box; Note, New chat and Answer are one picture button each, named on hover, beside the send mark. */}
           <form data-manager-bar="" className="flex items-center" style={{ height: 20, background: "#000", borderRadius: 10, padding: "0 3px 0 9px", gap: 1, textShadow: "none" }} onClick={(e) => { e.stopPropagation(); setPast(true); }} onSubmit={(e) => { e.preventDefault(); void say(); }}>
@@ -644,7 +666,9 @@ function QuestionPage({ d, at, of, label, who, chat, now, width, back = "◂ Bac
     const w = ask.trim();
     if (busy || !w) return;
     setBusy(true); setSaid("");
-    const r = await post(ASK_URL, { id: d.id, ask: w });
+    /* 🎯 PANELPICKS: the option on screen goes with the Tweak, as the swap view's own Tweak does. */
+    const sh = useShownOption.getState().shown;
+    const r = await post(ASK_URL, { id: d.id, ask: sh && sh.id === d.id ? `${sh.key.toUpperCase()} (${sh.label}): ${w}` : w });
     setBusy(false);
     if (!r.ok) { setSaid(r.says); return; }
     setAskedFor(w); setAsk("");
@@ -812,17 +836,7 @@ function CubePage({ feed, chat, asks: waiting, onAsk, base, away, picked = null,
   return (
     <article data-manager-cube-page={chat.id} className="flex flex-col gap-2" style={{ color: INK }}>
       <div className="flex items-center gap-2"><button type="button" data-manager-back="" style={small} onClick={onBack}>◂ Back to the chats</button><span data-manager-cube-owner="" style={{ fontSize: 11.5, color: SOFT }}>To look at · <NameLabel x={chat} size={11} /></span></div>
-      {checks.map((c, i) => (
-        /* 🖼️ SCREEN (J, 25 Nov): docked, a check with a picture shows it in the board's space; a press on another check picks that one. */
-        <Block key={c.id} kind="lantern" seed={c.id} at={i} data-manager-check={c.id} data-manager-check-picture={c.picture && away ? (picked === c.id ? "shown" : "1") : undefined}
-          onClick={c.picture && away ? () => onPick?.(c.id) : undefined} className={cn("flex flex-col gap-1 rounded-lg", c.picture && away && "cursor-pointer")}
-          style={{ padding: "11px 13px 11px", ...(picked === c.id ? { boxShadow: "0 0 0 2px #fff" } : {}) }}>
-          <span style={{ fontSize: 12.5, lineHeight: 1.3 }}>{c.what}</span>
-          <button type="button" data-manager-looks-right={c.id} className="self-start rounded-md font-black" style={{ padding: "3px 12px", fontSize: 12, color: "#04121c", background: "#fff", textShadow: "none" }}
-            onClick={(e) => { e.stopPropagation(); void onCheck(c.id).then((s) => setSaid((x) => ({ ...x, [c.id]: s || "Saved for the coordinator." }))); }}>Looks right</button>
-          {said[c.id] ? <span role="status" style={{ fontSize: 11, color: SOFT }}>{said[c.id]}</span> : null}
-        </Block>
-      ))}
+      {/* 💬 CARDLINE item 3: the "Looks right" confirmation checks are gone (cubeOf no longer gathers them). */}
       {/* 🔀 SWAP (J, 7:55 pm: "they should match the one open … the images also shouldnt stay within the coordinator panel"):
           docked, a round is one line here and opens in place of the board, the same view as everywhere else. */}
       {away && stack && items.length ? <LookStack chat={chat} items={items} shown={stack.shown} filled={stack.filled} onShow={stack.onShow} onFill={stack.onFill} onQuestion={stack.onQuestion} onLine={stack.onLine} onDelete={onDelete} /> : null}
@@ -1461,6 +1475,24 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   const showSlide = (id: string) => { const at = slides.findIndex((x) => x.id === id); if (at >= 0) setSlideAt(at); return at >= 0; };
   /* 🧩 SETPICK 4 part F1: the round or picture question open in the board's place; its chat is who the column's box talks to. */
   const openSlide = isDocked && slideAt !== null ? slides[Math.min(slideAt, slides.length - 1)] ?? null : null;
+  /* 🧭 WORKSPACE2: a round or question, or a check's picture, is the one thing in the workspace: opening the Library,
+     Graphs, the skill tree or a model shuts it, and opening it shuts them. */
+  useWorkspaceSlot("round", slideAt !== null && slides.length > 0, () => { setSlideAt(null); setStageWide(false); });
+  useWorkspaceSlot("check", !!shownCheck, () => { if (shownCheck) setOpened(null); });
+  /* …and the C-Panel shows what belongs to it: the asking chat's page, unless J already has a page open there. */
+  /* (coordinator 40, J 29 Nov: a question in the workspace shows that question's info in the C-Panel): a question opens
+     its own page there, a round its chat's page. */
+  const slideChat = openSlide?.chat ?? null;
+  const slideKey = openSlide ? `${openSlide.kind}:${openSlide.id}` : null;
+  React.useEffect(() => {
+    if (!openSlide || !slideChat) return;
+    const id = slideChat.id;
+    const col = cols.find((c) => c.coord?.id === id || c.panes.some((p) => p.id === id) || c.foot.some((p) => p.id === id));
+    if (!col) return;
+    if (openSlide.kind === "question") { const q = openSlide.id; setOpened((o) => (o === null || o.kind === "cube" ? { col: col.id, kind: "question", id: q, list: [q], label: slideChat.code || slideChat.name } : o)); }
+    else setOpened((o) => o ?? { col: col.id, kind: "cube", chat: id });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slideKey]);
   const stack = {
     shown: slideAt !== null ? slides[Math.min(slideAt, slides.length - 1)]?.id ?? null : null, filled: fill,
     onShow: (id: string) => { if (showSlide(id)) setFill(false); },
@@ -1699,8 +1731,12 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                               </span>
                               {/* 🕹 CONSOLE3 Part 5 (J, 28 Nov: "put it at the top near the chat slider"): Settings, beside the slider. */}
                               <SettingsHeadKey style={lit(settingsHere)} />
+                              {/* 📈 GRAPHS (J, 28 Nov): chat lengths over time and what each chat spent, in the workspace beside the panel. */}
+                              <GraphsKey lit={lit} feed={feed} />
                               {/* 👾 LIVEWORK 2 (J, 28 Nov: "i need to be able to turn them off though"): the chat cursors, on or off. */}
                               <LiveSwitch style={lit} />
+                              {/* 🛞 DRIVE: Stop halts every chat acting in this Builder at once (the cursors obey LIVEWORK's switch beside it). */}
+                              <DriveKeys lit={lit} />
                             </span>
                           );
                         })() : null}

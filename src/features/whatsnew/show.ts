@@ -13,13 +13,17 @@ export interface Box { left: number; top: number; width: number; height: number 
 /** The element, if it is drawn anywhere (scrolled away counts; hidden, folded or zero-sized does not). Never throws. */
 export function drawn(sel: string | undefined, root: Pick<Document, "querySelector"> = document): Element | null {
   if (!sel) return null;
-  let el: Element | null = null;
-  try { el = root.querySelector(sel); } catch { return null; }
-  if (!el || typeof el.getBoundingClientRect !== "function") return null;
-  const r = el.getBoundingClientRect();
-  if (r.width < 1 || r.height < 1) return null;
-  const seen = (el as Element & { checkVisibility?: (o: object) => boolean }).checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true });
-  return seen === false ? null : el;
+  /* The first match that is drawn: a hidden copy earlier in the page (a folded panel, a closed menu) is passed over. */
+  let all: Element[] = [];
+  try { all = "querySelectorAll" in root ? [...(root as Document).querySelectorAll(sel)] : [root.querySelector(sel)].filter((e): e is Element => !!e); } catch { return null; }
+  for (const el of all) {
+    if (typeof el.getBoundingClientRect !== "function") continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) continue;
+    const seen = (el as Element & { checkVisibility?: (o: object) => boolean }).checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true });
+    if (seen !== false) return el;
+  }
+  return null;
 }
 
 const wait = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));

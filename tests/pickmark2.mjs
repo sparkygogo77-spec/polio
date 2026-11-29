@@ -175,13 +175,15 @@ try {
   await page.mouse.move(q.x - q.w / 2 + 60, q.y + 10, { steps: 5 });
   await page.mouse.move(q.x - q.w / 2 + 100, q.y + 40, { steps: 8 });
   await page.mouse.up();
-  await page.waitForFunction((id) => { const n = (window.__studioHistory?.doc?.()?.nodes ?? []).find((x) => x.hooks?.["data-pick-key"]); return /"dx":/.test(n?.hooks?.["data-dress"] ?? "") && n?.picture?.id !== id; }, before.picture?.id, { timeout: 15_000 }).catch(() => {});
+  await page.waitForFunction((id) => { const n = (window.__studioHistory?.doc?.()?.nodes ?? []).find((x) => x.hooks?.["data-pick-key"]); return /"dx":|"gone":true/.test(n?.hooks?.["data-dress"] ?? "") && n?.picture?.id !== id; }, before.picture?.id, { timeout: 15_000 }).catch(() => {});
   await page.waitForTimeout(800);
   const after = await shotNode();
   const moved = ((await doc())?.nodes ?? []).find((n) => n.id === q.id);
-  check("the dragged part moved the real thing: the piece is made again with it moved", /"dx":/.test(after?.hooks?.["data-dress"] ?? "") && after?.picture?.id !== before.picture?.id, `${(after?.hooks?.["data-dress"] ?? "").slice(0, 160)}`);
+  /* 🧲 DRAGIMG: a part with its own pixels draws them where it went, and the piece is made again without it ("gone"); one without them is moved inside the piece ("dx"). */
+  const carries = !!moved?.own && moved?.picture?.id === moved?.own?.id;
+  check("the dragged part moved the real thing: the piece is made again with it moved", (carries ? /"gone":true/ : /"dx":/).test(after?.hooks?.["data-dress"] ?? "") && after?.picture?.id !== before.picture?.id, `${(after?.hooks?.["data-dress"] ?? "").slice(0, 160)}`);
   const afterFile = await flowText(after.id);
-  check("the piece's own picture has the part's element moved", /translate\(/.test(afterFile) && afterFile !== beforeFile, `${afterFile.length} chars`);
+  check("the piece's own picture has the part's element moved", (carries ? /visibility:\s*hidden/ : /translate\(/).test(afterFile) && afterFile !== beforeFile, `${afterFile.length} chars`);
   await shoot("3-real-part-moved");
   await page.waitForTimeout(1500);
   await page.reload();
@@ -191,7 +193,7 @@ try {
   const again = await shotNode();
   const movedAgain = ((await doc())?.nodes ?? []).find((n) => n.id === q.id);
   check("after a reload the part is where he left it", !!movedAgain && movedAgain.x === moved.x && movedAgain.y === moved.y, `${movedAgain?.x},${movedAgain?.y} vs ${moved?.x},${moved?.y}`);
-  check("…and the piece's picture is still the one with it moved", again?.picture?.id === after.picture?.id && /translate\(/.test(await flowText(again.id)), `${again?.picture?.id} vs ${after.picture?.id}`);
+  check("…and the piece's picture is still the one with it moved", again?.picture?.id === after.picture?.id && (carries ? movedAgain?.picture?.id === moved?.own?.id : /translate\(/.test(await flowText(again.id))), `${again?.picture?.id} vs ${after.picture?.id}`);
   await shoot("3b-after-reload");
 
   /* 4. Words edited in place. */

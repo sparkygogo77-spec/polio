@@ -19,6 +19,8 @@ import { STATE_COLOUR, type LaneChat, type LanesFeed } from "../lanes";
 import { InboxPage, InboxTabs, QG_TABS } from "./InboxShelf";
 import { picturesOf, waitingCount } from "./inbox";
 import { closeInbox, pressShelf, useInbox } from "./store";
+import { LibraryIcon, LibraryView } from "@/features/modlib/LibraryView";
+import { SkillTreeButton } from "../skilltree/SkillTreeButton";
 
 const INK = "#f6f1ff", SOFT = "#d9d0ee", DIM = "#a9b6c8";
 const SANS = "Inter, system-ui, sans-serif";
@@ -51,6 +53,12 @@ export function HeadButtons({ areas, feed, tone, now = Date.now(), send }: { are
         <PicturesIcon size={22} />
         {pics ? <Count n={pics} colour={ICON_COLOUR.pictures} kind="pictures" /> : null}
       </button>
+      {/* 🗂 MODLIB (J, 28 Nov): the model folders laid out, searchable and sorted, with the project's repo, in the space right of the panel. */}
+      <button type="button" data-icon-host="" data-head-open="library" aria-pressed={open === "library"} aria-label="Library: your model folders, searchable, with each project's repo" title="Library: model folders, search, old takes, the mod's repo" style={keyStyle(open === "library", tone)} onClick={() => pressShelf("library")}>
+        <LibraryIcon size={22} />
+      </button>
+      {/* 🌳 SKILLTREE: the kits as a skill tree, on the right workspace. */}
+      <SkillTreeButton feed={feed} tone={tone} />
       {send ? <RehashButton feed={feed} now={now} tone={tone} send={send} /> : null}
     </span>
   );
@@ -130,7 +138,7 @@ export function RightSpace({ feed, chats, base, now, tone, onAnswered, rounds = 
     return () => window.removeEventListener("keydown", esc, true);
   }, [shown]);
   if (!shown) return null;
-  const title = open === "pictures" ? "Pictures" : "Questions & guides";
+  const title = open === "pictures" ? "Pictures" : open === "library" ? "Library" : "Questions & guides";
   return (
     <Stage>
       <section data-right-space={open ?? ""} aria-label={title} className="flex h-full flex-col" style={{ background: "rgba(10,6,20,.94)", color: INK, fontFamily: mono, borderLeft: `2px solid ${tone}` }}>
@@ -139,7 +147,7 @@ export function RightSpace({ feed, chats, base, now, tone, onAnswered, rounds = 
           <button type="button" data-right-space-close="" aria-label="Close (Esc)" title="Close (Esc): the board comes back" onClick={closeInbox}
             className="inline-flex items-center justify-center rounded-md" style={{ width: 30, height: 28, color: INK, background: "rgba(255,255,255,.12)", border: "1px solid rgba(255,255,255,.3)" }}><X style={{ width: 16, height: 16 }} /></button>
         </header>
-        {open && open !== "pictures" ? <div className="shrink-0" style={{ padding: "8px 8px 0" }}><InboxTabs feed={feed} tone={tone} /></div> : null}
+        {open && open !== "pictures" && open !== "library" ? <div className="shrink-0" style={{ padding: "8px 8px 0" }}><InboxTabs feed={feed} tone={tone} /></div> : null}
         {/* Part 3 (J: on Rounds, "if this one has anything the other doesn't combine them in the other's place"): the old
             Rounds button opened a round's swap view (Choose, Tweak); each open round is one line here that does that. */}
         {open === "pictures" && rounds.length && onRound ? (
@@ -154,6 +162,7 @@ export function RightSpace({ feed, chats, base, now, tone, onAnswered, rounds = 
             ))}
           </section>
         ) : null}
+        {open === "library" ? <LibraryView /> : null}
         <InboxPage feed={feed} base={base} now={now} onAnswered={onAnswered} onRound={onRound ? (id) => { const r = rounds.find((x) => x.id === id); if (r) { closeInbox(); onRound(r.at); } } : undefined} />
       </section>
     </Stage>

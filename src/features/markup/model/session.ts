@@ -15,6 +15,8 @@ import type { ModelStage } from "@/features/models/viewer";
 import { partName } from "@/features/models/viewer";
 import { quadBuilt, Surface, type SurfaceHit } from "./surface";
 import { disposeInk, inkObject, setInkOpacity } from "./ink";
+import { joinLines } from "./lines";
+import { registerCanvasReader } from "../canvasShots";
 import {
   autoSentence, directionWords, gaps, leadingZones, MAX_FACES, meter, round3, sentence, stopName, stopsOf, whereWords, zoneOf, ZONES,
   ADHERE, type Adhere, type Amount, type Anchor, type Camera, type Correction, type FaceHit, type Meter, type Shape, type Stop, type Stroke, type Toward, type V3, type Verb,
@@ -78,9 +80,15 @@ export class Mark3d {
   /** Half the model's diagonal, in model units: the drag handle's scale. */
   radius = 1;
 
+  /** ✏️ MARKBOX: how the next stroke may join the last mark (`auto`: if it starts or ends where that one's line ends). */
+  private joinMode: "auto" | "force" | "never" = "auto";
+
   constructor(stage: ModelStage) {
     this.stage = stage;
   }
+
+  /** ✏️ MARKBOX: still on the page (its canvas is). */
+  alive() { return this.stage.renderer.domElement.isConnected; }
 
   /* -------------------------------------------------------------- the store, for React */
   subscribe = (f: () => void) => { this.listeners.add(f); return () => this.listeners.delete(f); };
@@ -105,6 +113,9 @@ export class Mark3d {
     let total = 0;
     this.surface.forEachTriangle((c, n, a) => { const z = zoneOf(toBlender(c), toBlender(n), this.boxB); area.set(z, (area.get(z) ?? 0) + a); total += a; });
     this.zones = ZONES.filter((z) => (area.get(z) ?? 0) >= total * 0.01);
+    joinLines(this);
+    /* ✏️ MARKBOX Part 2 A: Mark up's pictures read this model by rendering it, not off a canvas that reads back blank. */
+    registerCanvasReader(this.stage.renderer.domElement, () => this.stage.snapshot());
     this.look();
     this.changed();
   }
@@ -365,6 +376,9 @@ export class Mark3d {
     const screen = thin(points, 160).map(([x, y]) => [Number(((x - el.left) / el.width).toFixed(4)), Number(((y - el.top) / el.height).toFixed(4))] as [number, number]);
     const armed = this.armed?.kind === "target" ? this.corrections.find((c) => c.n === this.armed!.correction) : undefined;
     const stroke: Stroke = { id: this.nextId++, shape, role: armed ? "target" : "mark", screen, anchors, faces, parts, zones, camera: this.camera() };
+    /* ✏️ MARKBOX: where the take was when it was drawn (the restore keeps the one it was drawn at). */
+    const tt = this.stage.takeTime?.();
+    if (tt) stroke.take = { time: Number(tt.time.toFixed(3)), frame: tt.frame, frames: tt.frames, fps: tt.fps, paused: tt.paused };
     if (places) { stroke.adhere = this.adhereNext; stroke.pane = { p: round3(toBlender(places.pane.p)), n: round3(toBlender(places.pane.n), 3) }; this.places.set(stroke.id, places); }
 
     if (armed) {
@@ -373,6 +387,11 @@ export class Mark3d {
       this.armed = null;
       this.current = armed.n;
       this.place(stroke, armed.n, { lifted, normals });
+    } else if (this.joinOnto(stroke, el)) {
+      /* ✏️ MARKBOX: it carries on the last mark's line (or closes it into a shape): one mark, drawn in its colour. */
+      const c = this.corrections.at(-1)!;
+      this.current = c.n;
+      this.place(stroke, c.n, { lifted, normals });
     } else {
       if (this.corrections.length >= MAX_CORRECTIONS) return null;
       const c: Correction = { n: this.nextN++, strokes: [stroke], words: "" };
@@ -387,6 +406,41 @@ export class Mark3d {
     }
     this.changed();
     return stroke;
+  }
+
+  /**
+   * ✏️ MARKBOX (J, 28 Nov 2026: "these three drawings are all supposed to be combined I want that to be an automated
+   * assumption if it forms a shape or i can continue from a line where i left off"): a line drawn from the same view
+   * that starts or ends where the last mark's line ends joins that mark; when its other end meets the line's other end
+   * the mark is a closed shape, and the faces inside it are gathered as a loop's are. An undo splits it off again.
+   */
+  private joinOnto(stroke: Stroke, el: DOMRect): boolean {
+    const mode = this.joinMode;
+    if (mode === "never" || stroke.shape === "arrow") return false;
+    const c = this.corrections.at(-1);
+    if (!c || c.joined?.closed || c.strokes.some((s) => s.shape !== "line" || s.role !== "mark")) return false;
+    if (stroke.shape !== "line" && mode !== "force") return false;
+    const first = c.strokes[0]!;
+    const same = Math.hypot(...first.camera.location.map((v, i) => v - stroke.camera.location[i]!)) <= this.radius * 0.002
+      && Math.hypot(...first.camera.target.map((v, i) => v - stroke.camera.target[i]!)) <= this.radius * 0.002;
+    if (!same && mode !== "force") return false;
+    const px = (a: [number, number], b: [number, number]) => Math.hypot((a[0] - b[0]) * el.width, (a[1] - b[1]) * el.height);
+    const near = Math.max(18, Math.min(el.width, el.height) * 0.04);
+    const poly = joinedPoly(c.strokes);
+    const ends = [poly[0]!, poly[poly.length - 1]!];
+    const mine = [stroke.screen[0]!, stroke.screen[stroke.screen.length - 1]!];
+    const touch = mine.map((m) => Math.min(px(m, ends[0]!), px(m, ends[1]!)));
+    if (mode !== "force" && Math.min(...touch) > near) return false;
+    stroke.joined = true;
+    c.strokes.push(stroke);
+    const all = joinedPoly(c.strokes);
+    const closed = px(all[0]!, all[all.length - 1]!) <= near;
+    c.joined = { closed };
+    if (closed) {
+      const faces = this.facesIn(all.map(([fx, fy]) => [el.left + fx * el.width, el.top + fy * el.height] as Pt));
+      if (faces.length) c.joined.faces = faces;
+    }
+    return true;
   }
 
   private arrowLength(s: Stroke): number {
@@ -455,14 +509,14 @@ export class Mark3d {
   }
 
   /** The faded "as drawn" marks and where each one's way back sits on the screen (client coordinates). */
-  awayMarks(): { stroke: number; correction: number; x: number; y: number; color: string }[] {
-    const out: { stroke: number; correction: number; x: number; y: number; color: string }[] = [];
+  awayMarks(): { stroke: number; correction: number; x: number; y: number; color: string; views: number }[] {
+    const out: { stroke: number; correction: number; x: number; y: number; color: string; views: number }[] = [];
     for (const c of this.corrections) for (const s of c.strokes) {
       const g = this.ink.get(s.id), pl = this.places.get(s.id);
       if (!g?.userData.faded || !pl) continue;
       const mid = pl.drawn.lifted.reduce((a, p) => a.add(p), new THREE.Vector3()).multiplyScalar(1 / Math.max(1, pl.drawn.lifted.length));
       const sc = this.stage.toScreen(mid);
-      out.push({ stroke: s.id, correction: c.n, x: sc.x, y: sc.y, color: this.colourOf(c.n) });
+      out.push({ stroke: s.id, correction: c.n, x: sc.x, y: sc.y, color: this.colourOf(c.n), views: s.views?.length ?? 0 });
     }
     return out;
   }
@@ -474,6 +528,93 @@ export class Mark3d {
     this.stage.setView(pl.eye.pos, pl.eye.target);
     this.fade();
     this.changed();
+  }
+
+  private strokeOf(id: number): Stroke | undefined {
+    for (const c of this.corrections) for (const s of c.strokes) if (s.id === id) return s;
+    return undefined;
+  }
+
+  /**
+   * 🎯 MARKVIEW: the camera as it is now, and the mark's ink as it lies on the screen from here, added to the mark as
+   * one more view (J: "ADDS the angle … to give a 2nd layer of depth"). The drawn view stays first; at most six more.
+   */
+  addView(stroke: number): number {
+    const s = this.strokeOf(stroke);
+    if (!s) return 0;
+    const views = (s.views ??= []);
+    if (views.length >= 6) return views.length;
+    this.stage.camera.updateMatrixWorld();
+    const r = this.stage.renderer.domElement.getBoundingClientRect();
+    const ink = this.inked.get(stroke)?.lifted ?? [];
+    const screen = ink.map((p) => { const sc = this.stage.toScreen(p); return [Number(((sc.x - r.left) / r.width).toFixed(4)), Number(((sc.y - r.top) / r.height).toFixed(4))] as [number, number]; });
+    views.push({ camera: this.camera(), screen });
+    this.changed();
+    return views.length;
+  }
+
+  /** 🎯 MARKVIEW: the camera to one of the views J added to a mark (0 = the first added). */
+  goView(stroke: number, at: number) {
+    const v = this.strokeOf(stroke)?.views?.[at];
+    if (!v) return;
+    this.stage.setView(fromBlender(v.camera.location), fromBlender(v.camera.target));
+    this.fade();
+    this.changed();
+  }
+
+  /** 🎯 MARKVIEW: the added views of a stroke, for the dots beside its way back. */
+  viewsOf(stroke: number): number {
+    return this.strokeOf(stroke)?.views?.length ?? 0;
+  }
+
+  /**
+   * 🎯 MARKVIEW part 3: the unsent mark-up as plain data, to keep across a reload (`restore` puts it back). Each
+   * stroke keeps its screen points and drawing camera, so it is laid again exactly as it was drawn.
+   */
+  saved(): { corrections: Correction[]; adhere: Adhere } {
+    return { corrections: JSON.parse(JSON.stringify(this.corrections)) as Correction[], adhere: this.adhereNext };
+  }
+
+  /** Lays a kept mark-up again: each stroke redrawn from its own camera, its added views, chips and words put back. */
+  restore(kept: { corrections: Correction[]; adhere?: Adhere } | null) {
+    if (!kept?.corrections?.length || !this.surface) return;
+    const st = this.stage;
+    const keep = { pos: st.camera.position.clone(), target: st.controls.target.clone() };
+    const r = st.renderer.domElement.getBoundingClientRect();
+    try {
+      for (const was of kept.corrections) {
+        let n: number | null = null;
+        for (const s of was.strokes) {
+          if (!s.camera || !s.screen?.length) continue;
+          st.setView(fromBlender(s.camera.location), fromBlender(s.camera.target));
+          st.camera.updateMatrixWorld();
+          if (s.adhere) this.adhereNext = s.adhere;
+          this.joinMode = n === null ? "never" : s.joined ? "force" : "auto";
+          if (n !== null && !s.joined) this.armed = { kind: "target", correction: n };
+          const made = this.addStroke(s.screen.map(([fx, fy]) => [r.left + fx * r.width, r.top + fy * r.height] as Pt), s.shape === "arrow" ? "arrow" : "draw");
+          if (!made) continue;
+          if (s.views?.length) made.views = s.views;
+          if (s.take) made.take = s.take; else delete made.take;
+          if (n === null) n = this.current;
+        }
+        const c = n !== null ? this.get(n) : undefined;
+        if (!c) continue;
+        if (was.verb) c.verb = was.verb;
+        if (was.amount) c.amount = was.amount;
+        if (was.toward && was.toward.kind !== "stroke") c.toward = was.toward;
+        c.words = was.words ?? "";
+        if (was.sentence) c.sentence = was.sentence;
+        if (was.stretch) c.stretch = was.stretch;
+        if (was.colour) c.colour = was.colour;
+      }
+    } finally {
+      this.joinMode = "auto";
+      this.armed = null;
+      this.adhereNext = kept.adhere ?? this.adhereNext;
+      st.setView(keep.pos, keep.target);
+      this.fade();
+      this.changed();
+    }
   }
 
   /**
@@ -605,6 +746,19 @@ export class Mark3d {
   undo() {
     const c = this.corrections.at(-1);
     if (!c) return;
+    const last = c.strokes.at(-1);
+    if (c.strokes.length > 1 && last?.joined) {
+      /* ✏️ MARKBOX: a joined line comes apart again as a mark of its own (the next undo takes it away). */
+      c.strokes.pop();
+      delete last.joined;
+      if (c.strokes.length > 1) c.joined = { closed: false }; else delete c.joined;
+      const own: Correction = { n: this.nextN++, strokes: [last], words: "" };
+      this.corrections.push(own);
+      this.current = own.n;
+      this.place(last, own.n, this.inked.get(last.id) ?? { lifted: [], normals: [] });
+      this.changed();
+      return;
+    }
     if (c.strokes.length > 1) {
       const s = c.strokes.pop()!;
       const g = this.ink.get(s.id);
@@ -615,6 +769,17 @@ export class Mark3d {
       this.changed();
     } else this.remove(c.n);
   }
+
+  /** ✏️ MARKBOX: a stretch along one axis (Blender's x, y, z), proposed with the mark; 1 or nothing takes it off. */
+  setStretch(n: number, axis: "x" | "y" | "z", v: number | undefined) {
+    this.edit(n, (c) => {
+      const s = { x: 1, y: 1, z: 1, ...c.stretch };
+      s[axis] = v === undefined ? 1 : Number(Math.min(10, Math.max(0.1, v)).toFixed(2));
+      c.stretch = s.x === 1 && s.y === 1 && s.z === 1 ? undefined : s;
+    });
+  }
+  /** ✏️ MARKBOX: a colour proposed for the marked part (the model is not changed until a chat does it). */
+  setColour(n: number, hex: string | undefined) { this.edit(n, (c) => { c.colour = hex && /^#[0-9a-f]{6}$/i.test(hex) ? hex.toLowerCase() : undefined; }); }
 
   /** A click on the model while the strip waits for a colour or a part. */
   pickAt(x: number, y: number): boolean {
@@ -653,9 +818,9 @@ export class Mark3d {
   /* -------------------------------------------------------------- the press */
 
   /** A correction's picture: the view from its first stroke's camera, its own strokes bright, the others faint. */
-  async picture(c: Correction, maxW = 720): Promise<{ mime: string; data: string } | null> {
+  async picture(c: Correction, maxW = 720, from?: Camera): Promise<{ mime: string; data: string } | null> {
     const st = this.stage;
-    const cam = c.strokes[0]?.camera;
+    const cam = from ?? c.strokes[0]?.camera;
     if (!cam) return null;
     const keep = { pos: st.camera.position.clone(), target: st.controls.target.clone() };
     const mine = new Set(c.strokes.map((s) => s.id));
@@ -674,10 +839,19 @@ export class Mark3d {
     const out = [];
     for (const c of this.corrections) {
       const picture = await this.picture(c);
+      /* 🎯 MARKVIEW: every view of the mark, the drawn one first, each with its camera and its own picture. */
+      const views: { stroke: number; drawn: boolean; camera: Camera; screen: [number, number][]; picture: { mime: string; data: string } | null }[] = [];
+      for (const s of c.strokes) {
+        if (s === c.strokes[0]) views.push({ stroke: s.id, drawn: true, camera: s.camera, screen: s.screen, picture });
+        for (const v of s.views ?? []) views.push({ stroke: s.id, drawn: false, camera: v.camera, screen: v.screen, picture: await this.picture(c, 720, v.camera) });
+      }
       out.push({
         n: c.n, verb: c.verb ?? null, amount: c.amount ?? null, toward: c.toward ?? null, words: c.words.trim() || undefined,
         sentence: sentence(c), made: autoSentence(c), edited: !!c.sentence, gaps: gaps(c),
-        camera: c.strokes[0]!.camera, strokes: c.strokes, picture,
+        /* ✏️ MARKBOX: where and from which angle as data (J's box holds only his words); joined lines, stretch and colour as proposals. */
+        where: c.strokes[0] ? whereWords(c.strokes[0]) : null, parts: [...new Set(c.strokes.flatMap((s) => s.parts))], angle: c.strokes[0]?.camera.stop ?? null,
+        joined: c.joined ?? null, stretch: c.stretch ?? null, colour: c.colour ?? null, ink: INKS[(c.n - 1) % INKS.length],
+        camera: c.strokes[0]!.camera, strokes: c.strokes, picture, views,
       });
     }
     const m = this.meter();
@@ -728,4 +902,21 @@ async function shrink(url: string, maxW: number): Promise<{ mime: string; data: 
   } catch {
     return null;
   }
+}
+
+/** ✏️ MARKBOX: joined lines as one path on the screen, each laid on at whichever end of the path it touches. */
+export function joinedPoly(strokes: Pick<Stroke, "screen">[]): [number, number][] {
+  let out: [number, number][] = [...(strokes[0]?.screen ?? [])];
+  const d = (a: [number, number], b: [number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  for (const s of strokes.slice(1)) {
+    if (!s.screen.length || !out.length) continue;
+    const a = s.screen[0]!, b = s.screen[s.screen.length - 1]!, head = out[0]!, tail = out[out.length - 1]!;
+    const gaps = [d(a, tail), d(b, tail), d(b, head), d(a, head)];
+    const best = gaps.indexOf(Math.min(...gaps));
+    if (best === 0) out = [...out, ...s.screen];
+    else if (best === 1) out = [...out, ...[...s.screen].reverse()];
+    else if (best === 2) out = [...s.screen, ...out];
+    else out = [...[...s.screen].reverse(), ...out];
+  }
+  return out;
 }

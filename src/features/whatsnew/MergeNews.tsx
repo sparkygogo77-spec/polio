@@ -30,6 +30,8 @@ import { onScreen } from "./registry";
 import { autoAllowed } from "./store";
 import { ghostBox, lastFew, rangeWords, readSeen, unseen, writeSeen, type MergeEntry, type Removed, type Show } from "./merges";
 import { drawn, runPath, tipSpot } from "./show";
+import { runSteps, undoSteps, until } from "./open";
+import { DEMOS } from "./demos";
 
 export const MERGE_NEWS_EVENT = "studio:whats-new";
 const START_MS = 1200;
@@ -48,8 +50,8 @@ interface Placed { item: Item; box: Box; order: number }
 function itemsOf(list: MergeEntry[]): Item[] {
   const out: Item[] = [];
   for (const m of list) {
-    m.added.forEach((a, i) => out.push({ key: `${m.merge}+${i}`, kind: "added", words: a.words, merge: m.merge, where: a.where, explain: a.explain, path: a.path, in: a.in }));
-    m.removed.forEach((r, i) => out.push({ key: `${m.merge}-${i}`, kind: "removed", words: r.words, merge: m.merge, where: r.where, removed: r, explain: r.explain, path: r.path, in: r.in }));
+    m.added.forEach((a, i) => out.push({ key: `${m.merge}+${i}`, kind: "added", words: a.words, merge: m.merge, where: a.where, explain: a.explain, path: a.path, in: a.in, open: a.open, demo: a.demo }));
+    m.removed.forEach((r, i) => out.push({ key: `${m.merge}-${i}`, kind: "removed", words: r.words, merge: m.merge, where: r.where, removed: r, explain: r.explain, path: r.path, in: r.in, open: r.open, demo: r.demo }));
   }
   return out;
 }
@@ -68,7 +70,7 @@ function boxOf(it: Item): Box | null {
     return { left: r.left, top: r.top, width: r.width, height: r.height };
   }
   const r = it.removed;
-  if (!r?.near) return null;
+  if (!r?.near || r.gone) return null;
   const el = onScreen({ find: r.near });
   if (!el) return null;
   const b = ghostBox(r, el.getBoundingClientRect());
@@ -77,7 +79,7 @@ function boxOf(it: Item): Box | null {
 
 /** Where a hovered item is drawn, even scrolled away (`drawn`), with the element to scroll to; null when it is not drawn at all. */
 function spotOf(it: Item): { el: Element; box: Box } | null {
-  const sel = it.kind === "added" ? it.where : it.removed?.near;
+  const sel = it.kind === "added" ? it.where : it.removed?.gone ? undefined : it.removed?.near;
   const el = drawn(sel);
   if (!el) return null;
   const r = el.getBoundingClientRect();
@@ -85,11 +87,17 @@ function spotOf(it: Item): { el: Element; box: Box } | null {
   return { el, box: it.kind === "added" ? near : it.removed ? ghostBox(it.removed, near) : near };
 }
 
-/** The one line a hovered item says when its part is not on screen. */
-function whereWords(it: Item, going: boolean): string {
+/** Whether pressing the line has somewhere to take you. */
+const canGo = (it: Item) => !!(it.open?.length || it.path?.length || it.demo);
+
+/** The one line a hovered item says when its part is not on screen. `missed`: a press found nothing to show. */
+function whereWords(it: Item, going: boolean, missed: boolean): string {
   if (going) return "Going there…";
+  /* A removed thing with nothing left beside it: say so plainly (J: "says plainly that it is gone"). */
+  if (it.kind === "removed" && (it.removed?.gone || !it.removed?.near)) return `Gone now: taken out in merge ${it.merge}, nothing of it is left to show`;
+  if (missed) return it.in ? `None on this PC right now: it shows in ${it.in}` : "None on this PC right now";
   const place = it.in ? `In ${it.in}` : "Not on this screen";
-  return it.path?.length ? `${place} · press to go there` : place;
+  return canGo(it) ? `${place} · press to go there` : place;
 }
 
 const TIP_W = 240;
@@ -122,6 +130,14 @@ export function MergeNews() {
   const [focus, setFocus] = React.useState<string | null>(null);
   const [going, setGoing] = React.useState<string | null>(null);
   const [spot, setSpot] = React.useState<{ key: string; box: Box } | null>(null);
+  /* ✨ NEWSGO: the made-up example showing (its name in `DEMOS`), and lines whose press found nothing at all. */
+  const [demo, setDemo] = React.useState<string | null>(null);
+  const [missed, setMissed] = React.useState<string[]>([]);
+  /* After a press the card's lines shift under a still pointer; the pressed line keeps the focus until the pointer really moves. */
+  const stick = React.useRef(false);
+  const demoOff = React.useCallback(() => {
+    setDemo((d) => { if (d) { try { DEMOS[d]?.off?.(); } catch { /* already gone */ } } return null; });
+  }, []);
   const reduced = React.useMemo(() => (typeof window === "undefined" ? false : prefersReduced()), []);
 
   /* On load: whatever this browser has not seen. A test browser stays clear unless it asks (`polio.whatsnew.auto`). */
@@ -187,18 +203,37 @@ export function MergeNews() {
   }, [run, focus, going, reduced]);
 
   /* A press on a line: take me there. Runs the line's path (open the panel, the tab...), then the hover outlines it. */
+  /* ✨ NEWSGO: open what shows it (`open`), else the old `path`, else a labelled demo; a line that finds nothing says so. */
   const go = React.useCallback(async (it: Item) => {
     setFocus(it.key);
+    stick.current = true;
     const target = it.kind === "added" ? it.where : it.removed?.near;
-    if (!target || !it.path?.length || going) return;
+    if (!target || !canGo(it) || going) return;
     setGoing(it.key);
-    try { await runPath(target, it.path); } finally { setGoing(null); }
-  }, [going]);
+    setMissed((m) => m.filter((k) => k !== it.key));
+    try {
+      if (demo && demo !== it.demo) demoOff();
+      let ok = !!drawn(target);
+      if (!ok && it.open?.length) ok = (await runSteps(it.open)) && !!(await until(target, 2500));
+      if (!ok && it.path?.length) ok = !!(await runPath(target, it.path));
+      const d = it.demo ? DEMOS[it.demo] : undefined;
+      if (!ok && d) {
+        setDemo(it.demo!);
+        await d.on?.();
+        if (it.open?.length) await runSteps(it.open, { demo: true });
+        ok = !!(await until(target, 3000));
+      }
+      if (!ok) setMissed((m) => [...m, it.key]);
+    } finally { setGoing(null); }
+  }, [going, demo, demoOff]);
 
   const clear = React.useCallback(() => {
     if (!run || leaving) return;
     const top = Math.max(...run.list.map((m) => m.merge));
     writeSeen(top);
+    demoOff();
+    undoSteps();
+    setMissed([]);
     setLeaving(true);
     setFocus(null);
     window.setTimeout(() => { setRun(null); setLeaving(false); }, reduced ? 0 : FADE_MS);
@@ -228,8 +263,9 @@ export function MergeNews() {
     tabIndex: 0,
     role: "button" as const,
     "aria-label": `${it.words}. ${it.explain ?? ""} ${it.path?.length ? "Press to go there." : ""}`.trim(),
-    onMouseEnter: () => setFocus(it.key),
-    onMouseLeave: () => setFocus((f) => (f === it.key ? null : f)),
+    onMouseEnter: () => { if (!stick.current) setFocus(it.key); },
+    onMouseLeave: () => { if (!stick.current) setFocus((f) => (f === it.key ? null : f)); },
+    onPointerMove: (e: React.PointerEvent) => { if (stick.current && (e.movementX || e.movementY)) { stick.current = false; setFocus(it.key); } },
     onFocus: () => setFocus(it.key),
     onBlur: () => setFocus((f) => (f === it.key ? null : f)),
     onClick: (e: React.MouseEvent) => { e.stopPropagation(); void go(it); },
@@ -237,12 +273,14 @@ export function MergeNews() {
   });
   const whereLine = (it: Item) =>
     focus === it.key && (!spot || spot.key !== it.key) ? (
-      <span data-merge-news-where={it.key} className="block text-fine" style={{ color: VOID.muted }}>{whereWords(it, going === it.key)}</span>
+      <span data-merge-news-where={it.key} className="block text-fine" style={{ color: VOID.muted }}>{whereWords(it, going === it.key, missed.includes(it.key))}</span>
     ) : null;
   const tip = spot && focused && spot.key === focused.key && typeof window !== "undefined"
     ? tipSpot(spot.box, TIP_W, TIP_H, window.innerWidth, window.innerHeight)
     : null;
   const lit = placed.filter((p) => p.item.kind === "added").length;
+  const shown = demo ? DEMOS[demo] : undefined;
+  const room = shown?.View && typeof document !== "undefined" ? document.querySelector("[data-studio-scroll]")?.getBoundingClientRect() : null;
 
   return createPortal(
     <div
@@ -267,6 +305,26 @@ export function MergeNews() {
           style={{ left: tip.left, top: tip.top, width: TIP_W, background: VOID.face, borderColor: "var(--accent)", color: VOID.text, boxShadow: VOID.drop }}
         >
           {focused.explain ?? focused.words}
+        </div>
+      ) : null}
+      {shown?.View ? (
+        /* The made-up example, framed on the board (under the dimming, so only the outlined part stays bright). */
+        <div
+          data-merge-news-demo-frame={demo ?? ""}
+          className="pointer-events-none fixed z-[95] rounded-lg border border-dashed p-3"
+          style={{ left: room ? room.left + room.width / 2 : window.innerWidth / 2, top: room ? room.top + Math.min(140, room.height / 4) : 140, transform: "translateX(-50%)", background: VOID.face, borderColor: "var(--accent)", color: VOID.text, boxShadow: VOID.drop }}
+        >
+          <shown.View />
+        </div>
+      ) : null}
+      {shown ? (
+        /* Its label, always above the dimming: nobody mistakes a demo for something real. */
+        <div
+          data-merge-news-demo={demo ?? ""}
+          className="pointer-events-none fixed z-[98] rounded-full border border-dashed px-3 py-1 text-small"
+          style={{ left: "50%", top: 64, transform: "translateX(-50%)", background: VOID.face, borderColor: "var(--accent)", color: VOID.text, boxShadow: VOID.drop }}
+        >
+          <b style={{ color: "var(--accent)" }}>Demo</b> · {shown.label}
         </div>
       ) : null}
       {placed.map((p) =>

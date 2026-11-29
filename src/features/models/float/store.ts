@@ -29,9 +29,36 @@ export type FloatModel = {
   /** Board units, like a part's box, though it is on no page. */
   x: number; y: number; w: number; h: number;
   bytes: number;
+  /** 🏮 MODELBOARD: where it came from, so the C-Panel lists it under its project as a Blender file and steps on. */
+  url?: string;
+  project?: ModelProjectTag;
+  ext?: "blend" | "glb";
 };
 
-export type FloatSource = { name: string; url?: string; files?: File[] };
+/** 🏮 MODELBOARD: the project a model belongs to (Lanterns …) with its colour, as the C-Panel's files name it. */
+export type ModelProjectTag = { id: string; name: string; colour: string };
+export type FloatSource = { name: string; url?: string; files?: File[]; project?: ModelProjectTag; ext?: "blend" | "glb" };
+
+/**
+ * 🏮 MODELBOARD 2 (J, 28 Nov 2026: "give me the option in the top right of the workspace to change the nebula
+ * background to some other options black grey etc."): what stands behind a model in view, picked at the top right
+ * and remembered in this browser. Every one has the faint red and green axes under the model, no grid lines.
+ */
+export const STAGE_BGS = [
+  { id: "nebula", label: "Nebula", fill: null },
+  { id: "black", label: "Black", fill: "#000000" },
+  { id: "grey", label: "Grey", fill: "#3a3a3d" },
+  { id: "midnight", label: "Midnight", fill: "#0b1533" },
+  { id: "dusk", label: "Dusk", fill: "#2a1238" },
+  { id: "light", label: "Light", fill: "#d9d9de" },
+] as const;
+export type StageBg = (typeof STAGE_BGS)[number]["id"];
+export const STAGE_BG: StageBg = "nebula";
+const BG_KEY = "polio.model-bg.v1";
+const keptBg = (): StageBg => {
+  try { const v = localStorage.getItem(BG_KEY); return STAGE_BGS.some((b) => b.id === v) ? (v as StageBg) : STAGE_BG; } catch { return STAGE_BG; }
+};
+export const bgFill = (b: StageBg) => STAGE_BGS.find((x) => x.id === b)?.fill ?? null;
 
 const KEY = "polio.float-models.v1";
 const DB = "polio-float-models";
@@ -49,7 +76,7 @@ export const sourceOf = (id: string) => sources.get(id) ?? null;
  * columns' shares of the width (they add to 1). `focused` is the first model among them, or null.
  */
 export type Column = { kind: "model"; id: string } | { kind: "piece"; build: string; piece: string; name: string };
-export const useFloatModels = create<{ models: FloatModel[]; selected: string | null; loaded: boolean; focused: string | null; columns: Column[]; sizes: number[] }>()(() => ({ models: [], selected: null, loaded: false, focused: null, columns: [], sizes: [] }));
+export const useFloatModels = create<{ models: FloatModel[]; selected: string | null; loaded: boolean; focused: string | null; columns: Column[]; sizes: number[]; bg: StageBg }>()(() => ({ models: [], selected: null, loaded: false, focused: null, columns: [], sizes: [], bg: STAGE_BG }));
 
 const save = () => {
   try { localStorage.setItem(KEY, JSON.stringify(useFloatModels.getState().models)); } catch { /* this visit only */ }
@@ -84,10 +111,10 @@ async function forget(id: string) {
 /** Once per tab: the models left floating last time, with their bytes. A model whose bytes are gone is dropped. */
 export async function loadFloating() {
   if (useFloatModels.getState().loaded) return;
-  useFloatModels.setState({ loaded: true });
+  useFloatModels.setState({ loaded: true, bg: keptBg() });
   let was: FloatModel[] = [];
   try { was = JSON.parse(localStorage.getItem(KEY) ?? "[]") as FloatModel[]; } catch { was = []; }
-  if (!Array.isArray(was) || !was.length) return;
+  if (!Array.isArray(was) || !was.length) { restoreView(); return; }
   const back: FloatModel[] = [];
   for (const m of was) {
     if (!m || typeof m.id !== "string" || ![m.x, m.y, m.w, m.h].every(Number.isFinite)) continue;
@@ -97,6 +124,21 @@ export async function loadFloating() {
     back.push(m);
   }
   useFloatModels.setState((s) => ({ models: [...back, ...s.models.filter((m) => !back.some((b) => b.id === m.id))] }));
+  restoreView();
+}
+
+/** Part 7: the model that was in view comes back into view, or one line says its file is gone. */
+function restoreView() {
+  const v = readView();
+  if (!v) return;
+  if (!useFloatModels.getState().models.some((m) => m.id === v.id)) {
+    keepView(null);
+    useLostView.setState({ name: v.name });
+    return;
+  }
+  pendingView = v;
+  restoring = true;
+  try { focusFloating(v.id); } finally { restoring = false; }
 }
 
 /* ------------------------------------------------------------------ where they land */
@@ -148,7 +190,7 @@ export function addFloating(list: readonly FloatSource[], at: { x: number; y: nu
       sources.set(id, src.url);
       void fetch(src.url).then((r) => r.blob()).then((b) => { bytes = b.size; void keep(id, b); useFloatModels.setState((s) => ({ models: s.models.map((m) => (m.id === id ? { ...m, bytes: b.size } : m)) })); save(); }).catch(() => {});
     }
-    return { id, name: src.name.slice(0, 60) || "Model", set, take: i + 1, takes: list.length, ...boxes[i]!, bytes };
+    return { id, name: src.name.slice(0, 60) || "Model", set, take: i + 1, takes: list.length, ...boxes[i]!, bytes, ...(src.url ? { url: src.url } : {}), ...(src.project ? { project: src.project } : {}), ...(src.ext ? { ext: src.ext } : {}) };
   });
   useFloatModels.setState((s) => ({ models: [...s.models, ...made], selected: made[0]!.id }));
   save();
@@ -182,6 +224,39 @@ export const focusFloating = (id: string | null) => {
   if (id) selectFloating(id);
 };
 
+/**
+ * 🏮 MODELBOARD (J: "it needs to be integrated into the workspace"): a model pressed in the C-Panel's files opens here,
+ * alone in view over the nebula beside the C-Panel (no separate page). One already floating from the same file is
+ * reused. Hands back its id.
+ */
+export function viewModel(src: FloatSource, page: Box | null, at?: { x: number; y: number }): string | null {
+  const had = src.url ? useFloatModels.getState().models.find((m) => m.url === src.url) : undefined;
+  const id = had?.id ?? addFloating([src], at ?? (page ? { x: page.x + page.w + 300, y: page.y + 260 } : { x: 300, y: 260 }), page)[0] ?? null;
+  if (id) focusFloating(id);
+  return id;
+}
+
+/**
+ * 🏮 MODELBOARD: the model in view steps to `next` (the folder's next model, CPFILES' arrows): it opens in the same
+ * column, and the one it steps from leaves the board (it was only being looked through).
+ */
+export function stepModel(from: string, next: FloatSource, page: Box | null): string | null {
+  const st = useFloatModels.getState();
+  const old = st.models.find((m) => m.id === from);
+  const at = st.columns.findIndex((c) => c.kind === "model" && c.id === from);
+  const had = next.url ? st.models.find((m) => m.url === next.url) : undefined;
+  const id = had?.id ?? addFloating([next], old ? { x: old.x + old.w / 2, y: old.y + old.h / 2 } : { x: 300, y: 260 }, page)[0] ?? null;
+  if (!id) return null;
+  const cols = useFloatModels.getState().columns;
+  if (at >= 0) setColumns(cols.map((c, i): Column => (i === at ? { kind: "model", id } : c)).filter((c, i, all) => all.findIndex((x) => sameColumn(x, c)) === i), useFloatModels.getState().sizes);
+  else focusFloating(id);
+  if (old && old.id !== id) removeFloating(old.id);
+  selectFloating(id);
+  return id;
+}
+
+export const setStageBg = (bg: StageBg) => { useFloatModels.setState({ bg }); try { localStorage.setItem(BG_KEY, bg); } catch { /* this visit only */ } };
+
 /** At most this many columns side by side (J, 28 Nov 2026: "2 shouldnt be the limit"). */
 export const MAX_COLUMNS = 8;
 /** The narrowest a column may be dragged, as a share of the width: less as more stand side by side. */
@@ -192,8 +267,63 @@ export const sameColumn = (a: Column, b: Column) => (a.kind === "model" ? b.kind
 export function setColumns(columns: Column[], sizes?: number[]) {
   const c = columns.slice(0, MAX_COLUMNS);
   const first = c.find((x): x is Extract<Column, { kind: "model" }> => x.kind === "model");
+  const was = useFloatModels.getState().focused;
   useFloatModels.setState({ columns: c, sizes: sizes && sizes.length === c.length ? sizes : c.map(() => 1 / (c.length || 1)), focused: first?.id ?? null });
+  /* 🏮 MODELBOARD part 7: what is in view is kept, so a reload brings it back. */
+  if (!restoring) {
+    /* Only a model really put away forgets it: a quiet "nothing in view" at start-up keeps it for the reload. */
+    if (!first) { if (was) keepView(null); }
+    else if (readView()?.id !== first.id) keepView({ id: first.id, name: useFloatModels.getState().models.find((m) => m.id === first.id)?.name ?? "the model" });
+  }
 }
+
+/**
+ * 🏮 MODELBOARD part 7 (J, 28 Nov 2026: "refresh kicked me out of the model i was viewing"): the model in view, its
+ * frame, play state and camera are kept in this browser as they change, and a reload brings them back (the bytes are
+ * already kept, `loadFloating`). If its file is gone, one line says so (`lost`).
+ */
+/** `markup`: 🎯 MARKVIEW, its Mark up panel was open (a reload opens it again). */
+export type KeptView = { id: string; name: string; frame?: number; paused?: boolean; cam?: { p: [number, number, number]; t: [number, number, number] }; markup?: boolean };
+
+/**
+ * 🎯 MARKVIEW part 3 (J, 28 Nov 2026: "refresh removed me, problematic"): each model's unsent mark-up (its marks, their
+ * added views, chips and words) is kept in this browser as it changes, so a reload lays it again. Sending or clearing
+ * it empties the entry. Kept per model id, the newest few only.
+ */
+const MARKS_KEY = "polio.model-marks.v1";
+const MARKS_MAX = 8;
+type KeptMarks = { at: number; data: unknown };
+function readAllMarks(): Record<string, KeptMarks> {
+  try { const v = JSON.parse(localStorage.getItem(MARKS_KEY) ?? "{}") as Record<string, KeptMarks>; return v && typeof v === "object" ? v : {}; } catch { return {}; }
+}
+export function readMarks<T>(id: string): T | null {
+  return (readAllMarks()[id]?.data as T | undefined) ?? null;
+}
+export function keepMarks(id: string, data: unknown | null) {
+  const all = readAllMarks();
+  if (data) all[id] = { at: Date.now(), data };
+  else if (all[id]) delete all[id];
+  else return;
+  const keep = Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, MARKS_MAX);
+  try { localStorage.setItem(MARKS_KEY, JSON.stringify(Object.fromEntries(keep))); } catch { /* this visit only */ }
+}
+const VIEW_KEY = "polio.model-view.v1";
+let restoring = false;
+export function readView(): KeptView | null {
+  try { const v = JSON.parse(localStorage.getItem(VIEW_KEY) ?? "null") as KeptView | null; return v && typeof v.id === "string" ? v : null; } catch { return null; }
+}
+export function keepView(v: KeptView | null) {
+  try { if (v) localStorage.setItem(VIEW_KEY, JSON.stringify(v)); else localStorage.removeItem(VIEW_KEY); } catch { /* this visit only */ }
+}
+/** The view kept for `id` when the page opened, handed once to its viewer (frame, play state, camera). */
+let pendingView: KeptView | null = null;
+export function takePendingView(id: string): KeptView | null {
+  if (pendingView?.id !== id) return null;
+  const v = pendingView;
+  pendingView = null;
+  return v;
+}
+export const useLostView = create<{ name: string | null }>()(() => ({ name: null }));
 
 /**
  * One more column beside what stands (J: "put interfaces side by side"). With nothing standing, `seed` (what is in

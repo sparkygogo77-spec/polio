@@ -33,6 +33,8 @@ type State = {
    *  first waiting edit wears. It moves on by as many edits as leave the list (sent or parked), so numbers run on
    *  across Sends, closing Mark up, other pages and a reload. */
   first: number;
+  /** ✏️ MARKBOX Part 2 A: the whole view with every waiting edit on it (in this tab only, not kept in the browser). */
+  view?: { sig: string; picture: Pic | null; missing: string[] } | null;
 };
 
 const KEY = "polio.markup.kept.v1";
@@ -80,7 +82,8 @@ export const setFocus = (focus: Box | null) => useKept.setState({ focus });
 export const setZoom = (zoom: boolean) => useKept.setState({ zoom });
 export const removeKept = (id: number) => setEdits((all) => all.filter((e) => e.id !== id).map((e) => (e.after.includes(id) ? { ...e, after: e.after.filter((a) => a !== id) } : e)));
 /** After a send went through: nothing waits any more. */
-export const clearKept = () => useKept.setState((s) => ({ edits: [], pics: {}, failed: "", first: s.first + s.edits.length }));
+export const clearKept = () => useKept.setState((s) => ({ edits: [], pics: {}, failed: "", first: s.first + s.edits.length, view: null }));
+export const setViewPic = (v: NonNullable<State["view"]>) => useKept.setState({ view: v });
 /** An edit's number as J sees it: its place in the waiting list, counted on from the edits that went before. */
 export const shownN = (index: number, first = useKept.getState().first) => first + index;
 export const nextIdOf = (edits: readonly Edit[]) => Math.max(0, ...edits.map((e) => e.id)) + 1;
@@ -99,8 +102,12 @@ export function pressOf(edits: readonly Edit[], pics: Record<number, Pics>, word
   const rows = pressEdits(edits, undefined, useKept.getState().first).map((r, i) => ({ ...r, ...(pics[edits[i]!.id]?.picture ? { picture: pics[edits[i]!.id]!.picture } : {}) }));
   const missing = new Set<string>();
   for (const e of edits) { const p = pics[e.id]; if (!p) missing.add("an edit's picture was not made before it was sent"); for (const m of p?.missing ?? []) missing.add(m); }
-  missing.add("sent from the message box: each edit has its own picture, there is no picture of the whole view");
-  return { kind: "markup", format: 3, target, note: words.trim() || undefined, summary: summaryOf([...edits], useKept.getState().first), order: doOrder(edits).map((i) => i + 1), edits: rows, picture: null, missing: [...missing], ...(view ? { view } : {}), ...(ask ? { ask } : {}) };
+  /* ✏️ MARKBOX Part 2 A: the whole view with every edit on it, made as they were drawn. */
+  const view0 = useKept.getState().view;
+  const whole = view0?.picture && edits.filter((e) => !e.board).length ? view0.picture : null;
+  if (whole) for (const m of view0!.missing) missing.add(m);
+  else missing.add("sent from the message box: each edit has its own picture, there is no picture of the whole view");
+  return { kind: "markup", format: 3, target, note: words.trim() || undefined, summary: summaryOf([...edits], useKept.getState().first), order: doOrder(edits).map((i) => i + 1), edits: rows, picture: whole, missing: [...missing], ...(view ? { view } : {}), ...(ask ? { ask } : {}) };
 }
 
 /**
