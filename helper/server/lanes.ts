@@ -79,7 +79,7 @@ export function publicHistory(raw: unknown): { at: unknown; text: unknown }[] {
 export const STEP_KEYS = ["steps", "budget", "contextTokens", "contextPct"] as const;
 const plainNumber = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
 /** What a chat shows the Builder. Since piece G its note and latest line too; since VOID (15 Nov) its log, each line as its time, words and kind only; anything else on it (a pid) stays here. */
-const CHAT_KEYS = ["id", "name", "lane", "code", "emoji", "state", "sentAt", "lastSeen", "helper", "note", "last", "kind", "runBy", "turns", "model", "effort", "hidden", "archived", "archivedAt", "report", "messages", "area", "log", "naming", "badge", "namedAt", "colour", "seat", "products", ...STEP_KEYS]; // 🪑 SEAT (28 Nov): the green seat makes a coordinator current in the Builder (manager.ts columnsOf)
+const CHAT_KEYS = ["id", "name", "lane", "code", "emoji", "state", "sentAt", "lastSeen", "helper", "note", "last", "kind", "runBy", "turns", "model", "effort", "hidden", "archived", "archivedAt", "report", "messages", "area", "log", "naming", "badge", "namedAt", "colour", "seat", "products", "kit", ...STEP_KEYS]; // 🌳 SKILLTREE: kit. 🪑 SEAT (28 Nov): the green seat makes a coordinator current in the Builder (manager.ts columnsOf)
 /** A chat's log (ECHO writes one short line per step): each line as its time, words and kind, nothing else. */
 export function logLines(raw: unknown): { at: unknown; text: unknown; kind: unknown }[] {
   if (!Array.isArray(raw)) return [];

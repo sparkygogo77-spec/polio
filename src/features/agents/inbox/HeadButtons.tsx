@@ -20,6 +20,7 @@ import { InboxPage, InboxTabs, QG_TABS } from "./InboxShelf";
 import { picturesOf, waitingCount } from "./inbox";
 import { closeInbox, pressShelf, useInbox } from "./store";
 import { LibraryIcon, LibraryView } from "@/features/modlib/LibraryView";
+import { SkillTreeButton } from "../skilltree/SkillTreeButton";
 
 const INK = "#f6f1ff", SOFT = "#d9d0ee", DIM = "#a9b6c8";
 const SANS = "Inter, system-ui, sans-serif";
@@ -56,6 +57,8 @@ export function HeadButtons({ areas, feed, tone, now = Date.now(), send }: { are
       <button type="button" data-icon-host="" data-head-open="library" aria-pressed={open === "library"} aria-label="Library: your model folders, searchable, with each project's repo" title="Library: model folders, search, old takes, the mod's repo" style={keyStyle(open === "library", tone)} onClick={() => pressShelf("library")}>
         <LibraryIcon size={22} />
       </button>
+      {/* 🌳 SKILLTREE: the kits as a skill tree, on the right workspace. */}
+      <SkillTreeButton feed={feed} tone={tone} />
       {send ? <RehashButton feed={feed} now={now} tone={tone} send={send} /> : null}
     </span>
   );
