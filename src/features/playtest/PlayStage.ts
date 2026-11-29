@@ -16,6 +16,7 @@ import { blocksOf, type SetBox } from "./takes";
 import { ShaderChain, loadShade } from "./shaders";
 import { Bench } from "./bench";
 import { craterCells, craterWalls } from "./crater";
+import { Pace } from "@/features/models/engine/sun";
 
 /** Mouse turn, radians per pixel. */
 const TURN = 0.0024;
@@ -24,6 +25,8 @@ const DOUBLE_TAP = 0.3;
 const LINE_GREEN = 0x5dffa8;
 /** The sky is clear (the Builder shows) up to here, then fades to black with stars by the second height (moon.md). */
 const SKY_FADE = [320, 600] as const;
+/** ⚙ ENGINE: how far under the grass a crater's top dirt blocks stop, in blocks (so the two never share a plane). */
+export const CRATER_DIP = 0.004;
 
 /** 🧪 SANDBOX: grass block tops on the ground, as in the game (J: "grass blocks on the ground instead of this grid"). */
 function grassTexture() {
@@ -57,7 +60,7 @@ function blockTexture(fill: string, line: string) {
 export class PlayStage {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene3 = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(70, 1, 0.05, 6000);
+  readonly camera = new THREE.PerspectiveCamera(120, 1, 0.05, 6000);
   scene: Scene;
   player: Player;
   /** Where the mouse looks. */
@@ -92,6 +95,13 @@ export class PlayStage {
   private base: Scene | null = null;
   /** The take loaded in (its still parts are blocks in `scene.boxes`; its moving parts play as a ghost). */
   take: { name: string; group: THREE.Object3D; mixer: THREE.AnimationMixer | null } | null = null;
+  /**
+   * 🎮 INSTAPLAY (J, 29 Nov 2026: "IM TRYING TO PLAY TEST THE NEW SWINGS AND ITS TAKING ME BACK TO THIS MENU I DONT WANT
+   * THIS MENU TO NAVIGATE JUST LET ME INSTA PLAY EACH FILE"): the take keys while playing, handled by the page (it holds
+   * the list): N the next untested take, ] the next, [ the one before, R this take from its start.
+   */
+  onTakeKey: ((k: "untested" | "next" | "prev") => void) | null = null;
+  private takeClips: THREE.AnimationClip[] = [];
   private bits: { mesh: THREE.Mesh; vel: THREE.Vector3; life: number }[] = [];
   /** 🔧 WORKBENCH: the landing a crater was last dug for (one crater per landing), and how many were dug. */
   private dugFor: Player["landing"] = null;
@@ -106,6 +116,12 @@ export class PlayStage {
   private tmpA = new THREE.Vector3();
   private tmpB = new THREE.Vector3();
   private ground = new THREE.Vector3();
+  /**
+   * ⚙ ENGINE: the block pictures, their materials and the one cube shape are made once and used again by every
+   * rebuild (a crater or a broken block made them all anew, and the GPU took them all again: a dropped frame).
+   */
+  private looks: { ground: THREE.Texture; stoneA: THREE.MeshLambertMaterial; stoneB: THREE.MeshLambertMaterial; dirt: THREE.MeshLambertMaterial; cube: THREE.BoxGeometry; plane: THREE.PlaneGeometry; bit: THREE.BoxGeometry; dirtBit: THREE.MeshLambertMaterial; stoneBit: THREE.MeshLambertMaterial } | null = null;
+  private pace = new Pace(Math.min(2, typeof window === "undefined" ? 1 : window.devicePixelRatio || 1));
 
   constructor(private host: HTMLElement, name: SceneName) {
     /* A clear canvas: the Builder's background is the sky. */
@@ -161,6 +177,9 @@ export class PlayStage {
       const frame = now - this.last;
       if (this.lastFrame && frame > 50) { this.hitches.push(Math.round(now)); if (this.hitches.length > 40) this.hitches.shift(); }
       this.take?.mixer?.update(this.frozen ? 0 : Math.min(0.1, frame / 1000));
+      /* A take that moves casts moving shadows; with none (or frozen) the shadow map stands until you walk on. */
+      if (this.take?.mixer && !this.frozen) this.shaders.stale = true;
+      if (!this.bench.on && this.pace.tick(this.lastFrame ? frame : 0)) { this.renderer.setPixelRatio(this.pace.ratio); this.resize(); }
       this.flyBits(Math.min(0.1, frame / 1000));
       while (this.acc >= dt) { step(this.scene.world, this.player, this.script ?? this.heldInput(), dt); this.acc -= dt; this.craterCheck(); }
       /* Minecraft's sprint ends when W is let go or a wall is hit. */
@@ -179,8 +198,15 @@ export class PlayStage {
     const boxes = this.scene.boxes, broken = this.broken, inner = worldOf(boxes, this.scene.world.moon);
     this.scene = { ...this.scene, world: { moon: inner.moon, solid: (x, y, z) => !broken.has(`${x},${y},${z}`) && inner.solid(x, y, z) } };
   }
-  /** 🧪 SANDBOX: a take (a .glb) put into the sandbox: still parts as blocks, moving parts as a ghost playing its move. */
-  async loadTake(url: string, name: string) {
+  /**
+   * 🧪 SANDBOX: a take (a .glb) put into the sandbox: still parts as blocks, moving parts as a ghost playing its move.
+   * 🎥 TAKEVIEW part 2 (J, 29 Nov 2026: webswing_r7_l3 loaded, "nothing plays"): a round's takes stand 90 blocks apart in
+   * Blender (L1 at x 0, L2 at 90, L3 at 180, L4 at 270), so the ghost played far off while J stood at the tower. Loaded,
+   * J now stands where the take starts, beside its ghost. With `takeOver` (Play pressed on a take in the model view: "pressing
+   * play should put me in the scenario of the video loop taken over by me and i can control it") he takes the body's place
+   * at that moment instead: its place, speed, facing and web; the ghost's body goes.
+   */
+  async loadTake(url: string, name: string, takeOver?: number) {
     const { GLTFLoader } = await import("three/examples/jsm/loaders/GLTFLoader.js");
     const gltf = await new GLTFLoader().loadAsync(url);
     if (this.disposed) return;
@@ -203,15 +229,101 @@ export class PlayStage {
     for (const clip of gltf.animations) mixer!.clipAction(clip).play();
     group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = m.receiveShadow = true; } });
     this.scene3.add(group);
+    this.shaders.stale = true;
     this.take = { name, group, mixer };
+    this.takeClips = gltf.animations;
     this.build();
+    this.enterTake(gltf.animations, takeOver);
   }
+
+  /** 🎮 INSTAPLAY: this take from its start, J beside its ghost again. */
+  restartTake() {
+    if (!this.take) return;
+    this.take.group.traverse((o) => { if (!o.visible && o.userData.takeHidden) o.visible = true; });
+    this.take.mixer?.stopAllAction();
+    for (const c of this.takeClips) this.take.mixer?.clipAction(c).reset().play();
+    this.takenOver = null;
+    this.enterTake(this.takeClips);
+  }
+
+  /** 🎥 TAKEVIEW part 2: the take's body (the animated node holding the most parts: `…_player`), or null. */
+  private takeBody(clips: THREE.AnimationClip[]): THREE.Object3D | null {
+    const group = this.take?.group;
+    if (!group) return null;
+    const moved = new Set(clips.flatMap((c) => c.tracks.map((t) => t.name.slice(0, t.name.lastIndexOf(".")))));
+    let best: THREE.Object3D | null = null, most = 0;
+    group.traverse((o) => {
+      if (!moved.has(o.name)) return;
+      let n = 0;
+      o.traverse((c) => { if ((c as THREE.Mesh).isMesh) n++; });
+      if (n > most || (n === most && /player|body|rig/i.test(o.name))) { most = n; best = o; }
+    });
+    return most >= 3 ? best : null;
+  }
+
+  /** Where the body is at `t`: its feet (the bottom middle of its box) and the way its front faces. */
+  private bodyAt(body: THREE.Object3D, t: number): { feet: Vec3; forward: THREE.Vector3 } {
+    this.take!.mixer!.setTime(t);
+    this.take!.group.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(body);
+    const c = box.getCenter(new THREE.Vector3());
+    /* Blender's front is -Y, the exporter's +Z: a rig faces +Z. */
+    const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(body.getWorldQuaternion(new THREE.Quaternion()));
+    return { feet: [c.x, box.min.y, c.z], forward };
+  }
+
+  /** Stands J where the take starts (beside its ghost), or in the body's place at `takeOver` seconds. */
+  private enterTake(clips: THREE.AnimationClip[], takeOver?: number) {
+    const take = this.take, body = take?.mixer ? this.takeBody(clips) : null;
+    if (!take || !body) return;
+    const duration = Math.max(0, ...clips.map((c) => c.duration));
+    const t = takeOver === undefined ? 0 : Math.min(Math.max(0, takeOver), duration);
+    const dt = 1 / 24;
+    const here = this.bodyAt(body, t);
+    const next = this.bodyAt(body, Math.min(duration, t + dt));
+    const before = t + dt > duration ? this.bodyAt(body, Math.max(0, t - dt)) : here;
+    const span = t + dt > duration ? dt : Math.min(duration, t + dt) - t || dt;
+    const from = t + dt > duration ? before.feet : here.feet, to = t + dt > duration ? here.feet : next.feet;
+    const p = this.player;
+    p.pos = [...here.feet] as Vec3;
+    p.vel = takeOver === undefined ? [0, 0, 0] : [(to[0] - from[0]) / span, (to[1] - from[1]) / span, (to[2] - from[2]) / span];
+    const f = here.forward;
+    p.yaw = Math.atan2(-f.x, -f.z);
+    p.pitch = 0;
+    p.onGround = false;
+    p.line = null;
+    p.zip = null;
+    p.flip = null;
+    this.input = { yaw: p.yaw, pitch: p.pitch };
+    if (takeOver === undefined) { take.mixer!.setTime(0); return; }
+    /* The web, if the take holds one at that moment: the strand shown and its pad stuck. */
+    let strand: THREE.Object3D | null = null, pad: THREE.Object3D | null = null;
+    take.group.traverse((o) => { if (!strand && /strand|web_?line/i.test(o.name)) strand = o; if (!pad && /anchor/i.test(o.name)) pad = o; });
+    this.bodyAt(body, t);
+    const shown = (o: THREE.Object3D | null) => !!o && o.visible && o.getWorldScale(new THREE.Vector3()).length() > 0.01;
+    if (shown(strand) && shown(pad)) {
+      const a = (pad as unknown as THREE.Object3D).getWorldPosition(new THREE.Vector3());
+      const anchor: Vec3 = [a.x, a.y, a.z];
+      const hand: Vec3 = [p.pos[0], p.pos[1] + 1.9, p.pos[2]];
+      p.line = { kind: "held", anchor, length: Math.hypot(anchor[0] - hand[0], anchor[1] - hand[1], anchor[2] - hand[2]) };
+    }
+    /* J is the body now: the ghost's moving parts stop where they are and its body goes. */
+    take.mixer!.stopAllAction();
+    body.visible = false;
+    body.userData.takeHidden = true;
+    if (strand) { (strand as THREE.Object3D).visible = false; (strand as THREE.Object3D).userData.takeHidden = true; }
+    this.takenOver = { at: t, vel: [...p.vel] as Vec3, line: !!p.line };
+  }
+  /** 🎥 TAKEVIEW part 2 (tests/takeview-play.mjs): the moment J took the take over, its speed and whether it held a web. */
+  takenOver: { at: number; vel: Vec3; line: boolean } | null = null;
   dropTake() {
     if (!this.take) return;
     this.scene3.remove(this.take.group);
+    this.shaders.stale = true;
     this.take.mixer?.stopAllAction();
     this.take.group.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose?.(); });
     this.take = null;
+    this.takenOver = null;
     if (this.base) { this.scene = this.base; this.base = null; this.rewire(); this.build(); }
   }
   /** 🔧 WORKBENCH: a hard landing (E1, or the H6 slam) digs its crater out of the ground or the blocks under it. */
@@ -229,9 +341,9 @@ export class PlayStage {
     this.rewire();
     this.build();
     this.craters++;
-    const mat = new THREE.MeshLambertMaterial({ color: 0x6b4a2e });
+    const L = this.looksOf();
     for (let i = 0; i < Math.min(40, cells.length * 2); i++) {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), mat);
+      const mesh = new THREE.Mesh(L.bit, L.dirtBit);
       const a = Math.random() * Math.PI * 2, r = Math.random() * radius;
       mesh.position.set(at[0] + Math.cos(a) * r, at[1] + 0.2, at[2] + Math.sin(a) * r);
       this.scene3.add(mesh);
@@ -247,9 +359,10 @@ export class PlayStage {
     this.broken.add(hit.block.join(","));
     this.rewire();
     this.build();
-    const mat = new THREE.MeshLambertMaterial({ color: 0x8a8d98 });
+    const L = this.looksOf();
     for (let i = 0; i < 10; i++) {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.15, 0.15), mat);
+      const mesh = new THREE.Mesh(L.bit, L.stoneBit);
+      mesh.scale.setScalar(0.75);
       mesh.position.set(hit.block[0] + 0.5, hit.block[1] + 0.5, hit.block[2] + 0.5);
       this.scene3.add(mesh);
       this.bits.push({ mesh, vel: new THREE.Vector3(Math.random() - 0.5, Math.random() + 0.5, Math.random() - 0.5).multiplyScalar(4), life: 0.8 });
@@ -258,7 +371,7 @@ export class PlayStage {
   }
   private flyBits(dt: number) {
     if (this.frozen) return;
-    for (const b of this.bits) { b.life -= dt; b.vel.y -= 20 * dt; b.mesh.position.addScaledVector(b.vel, dt); if (b.life <= 0) { this.scene3.remove(b.mesh); b.mesh.geometry.dispose(); } }
+    for (const b of this.bits) { b.life -= dt; b.vel.y -= 20 * dt; b.mesh.position.addScaledVector(b.vel, dt); if (b.life <= 0) this.scene3.remove(b.mesh); }
     this.bits = this.bits.filter((b) => b.life > 0);
   }
   reset() {
@@ -272,6 +385,8 @@ export class PlayStage {
     return { ...readout(p), bench: { on: b.on, near: b.near(p.pos), model: b.current()?.name ?? null, index: b.index, count: b.models.length, marks: b.marks.length, marking: b.marking, playing: b.clips.length ? !b.paused : null, seeThrough: b.seeThrough, turned: Math.round((b.angle * 180) / Math.PI), status: b.status }, frozen: this.frozen, craters: this.craters, take: this.take?.name ?? null, hitches: this.hitches.length, note: p.note, held: p.line?.kind ?? null, sprinting: p.sprinting, crouching: p.crouching, flying: p.flying, onMoon: p.onMoon, charge: p.charge, flip: p.flip?.turned ?? null, zip: !!p.zip, superSpeed: p.sprinting && p.sprintTime >= TUNE.superSprintBuild, landing: p.landing?.kind ?? null };
   }
   locked() { return document.pointerLockElement === this.renderer.domElement; }
+  /** ⚙ ENGINE (tests/engine.mjs): how the stage is working. */
+  engineStats() { return { ...this.shaders.stats(), ratio: this.pace.ratio, textures: this.renderer.info.memory.textures, geometries: this.renderer.info.memory.geometries, calls: this.renderer.info.render.calls }; }
   /** Takes the mouse (from the settings menu's Resume). */
   lock() { this.renderer.domElement.requestPointerLock?.(); }
 
@@ -287,14 +402,32 @@ export class PlayStage {
     };
   }
 
-  private build() {
-    for (const g of [this.world, this.far]) for (const c of [...g.children]) { g.remove(c); (c as THREE.Mesh).geometry?.dispose(); ((c as THREE.Mesh).material as THREE.Material | undefined)?.dispose?.(); }
-    for (const t of this.textures) t.dispose();
-    /* The Builder's own colours: a deep violet floor with thin lit lines, pale stone. */
+  private looksOf() {
+    if (this.looks) return this.looks;
     const ground = grassTexture();
     ground.repeat.set(240, 240);
-    const stoneA = blockTexture("#8a8d98", "#4c4f5c"), stoneB = blockTexture("#a9acb8", "#676a78");
-    this.textures = [ground, stoneA, stoneB];
+    /* The Builder's own colours: pale stone with thin lines, dirt for a crater's bowl. */
+    const sA = blockTexture("#8a8d98", "#4c4f5c"), sB = blockTexture("#a9acb8", "#676a78"), d = blockTexture("#6b4a2e", "#4a3220");
+    this.textures = [ground, sA, sB, d];
+    this.looks = {
+      ground, stoneA: new THREE.MeshLambertMaterial({ map: sA }), stoneB: new THREE.MeshLambertMaterial({ map: sB }), dirt: new THREE.MeshLambertMaterial({ map: d }),
+      cube: new THREE.BoxGeometry(1, 1, 1), plane: new THREE.PlaneGeometry(240, 240), bit: new THREE.BoxGeometry(0.2, 0.2, 0.2),
+      dirtBit: new THREE.MeshLambertMaterial({ color: 0x6b4a2e }), stoneBit: new THREE.MeshLambertMaterial({ color: 0x8a8d98 }),
+    };
+    return this.looks;
+  }
+
+  private build() {
+    const L = this.looksOf();
+    const shared = new Set<unknown>([L.cube, L.plane, L.bit, L.stoneA, L.stoneB, L.dirt, L.dirtBit, L.stoneBit]);
+    for (const g of [this.world, this.far]) for (const c of [...g.children]) {
+      g.remove(c);
+      const m = c as THREE.Mesh, mat = m.material as THREE.MeshLambertMaterial | undefined;
+      if (m.geometry && !shared.has(m.geometry)) m.geometry.dispose();
+      if (mat && !shared.has(mat)) { mat.alphaMap?.dispose(); mat.dispose(); }
+      if ((c as THREE.InstancedMesh).isInstancedMesh) (c as THREE.InstancedMesh).dispose();
+    }
+    this.shaders.stale = true;
     /* 🔧 WORKBENCH: the ground has holes where a crater dug its top layer (one pixel a block, cut by alphaTest). */
     const holes = [...this.broken].filter((k) => k.split(",")[1] === "-1");
     let alphaMap: THREE.CanvasTexture | null = null;
@@ -307,9 +440,8 @@ export class PlayStage {
       alphaMap = new THREE.CanvasTexture(c);
       alphaMap.magFilter = alphaMap.minFilter = THREE.NearestFilter;
       alphaMap.generateMipmaps = false;
-      this.textures.push(alphaMap);
     }
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), new THREE.MeshLambertMaterial({ map: ground, alphaMap, alphaTest: alphaMap ? 0.5 : 0 }));
+    const floor = new THREE.Mesh(L.plane, new THREE.MeshLambertMaterial({ map: L.ground, alphaMap, alphaTest: alphaMap ? 0.5 : 0 }));
     floor.rotation.x = -Math.PI / 2;
     this.world.add(floor);
     this.solid = [floor];
@@ -325,7 +457,7 @@ export class PlayStage {
     for (const tone of [0, 1]) {
       const mine = cells.filter((c) => c.tone === tone);
       if (!mine.length) continue;
-      const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ map: tone ? stoneB : stoneA }), mine.length);
+      const mesh = new THREE.InstancedMesh(L.cube, tone ? L.stoneB : L.stoneA, mine.length);
       const m = new THREE.Matrix4();
       mine.forEach((c, i) => mesh.setMatrixAt(i, m.makeTranslation(c.p[0] + 0.5, c.p[1] + 0.5, c.p[2] + 0.5)));
       this.world.add(mesh);
@@ -335,11 +467,17 @@ export class PlayStage {
     const dug = new Set([...this.broken].filter((k) => Number(k.split(",")[1]) < 0));
     if (dug.size) {
       const walls = craterWalls(dug, this.scene.world.solid);
-      const dirt = blockTexture("#6b4a2e", "#4a3220");
-      this.textures.push(dirt);
-      const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ map: dirt }), Math.max(1, walls.length));
-      const m = new THREE.Matrix4();
-      walls.forEach((c, i) => mesh.setMatrixAt(i, m.makeTranslation(c[0] + 0.5, c[1] + 0.5, c[2] + 0.5)));
+      const mesh = new THREE.InstancedMesh(L.cube, L.dirt, Math.max(1, walls.length));
+      const m = new THREE.Matrix4(), one = new THREE.Vector3(1, 1, 1), q = new THREE.Quaternion(), at = new THREE.Vector3();
+      /*
+       * ⚙ ENGINE (J, 29 Nov 2026: "the dirt blocks still have some green image glitching"): a rim block's top lay in
+       * the very plane of the grass, so the two fought for each pixel and the dirt flickered green. The top layer's
+       * dirt now stops a hair under the grass: the grass is the top of those blocks, the dirt their sides.
+       */
+      walls.forEach((c, i) => {
+        const top = c[1] === -1;
+        mesh.setMatrixAt(i, m.compose(at.set(c[0] + 0.5, c[1] + 0.5 - (top ? CRATER_DIP / 2 : 0), c[2] + 0.5), q, one.set(1, top ? 1 - CRATER_DIP : 1, 1)));
+      });
       mesh.count = walls.length;
       mesh.name = "crater";
       this.world.add(mesh);
@@ -396,8 +534,9 @@ export class PlayStage {
     this.camera.lookAt(eye[0] + f[0], eye[1] + f[1], eye[2] + f[2]);
     /* A flip tips the view forward (or back) by a part of the turn (flipView); 0 keeps the eyes level. */
     if (p.flip) this.camera.rotateX((-p.flip.dir * p.flip.turned * TUNE.flipView * Math.PI) / 180);
-    /* Sprint widens the view, as in the game (70° to 80°); flight a little more. */
-    const fov = p.flying ? 84 : p.sprinting ? 80 : 70;
+    /* 🎥 TAKEVIEW part 2 (J, 29 Nov 2026: "MAKE THE IN PERSON GAME POV 120 quake pro FOV default"): 120°; sprint widens
+       it by 10 as in the game, flight by 14. */
+    const fov = p.flying ? 134 : p.sprinting ? 130 : 120;
     if (Math.abs(this.camera.fov - fov) > 0.05) { this.camera.fov += (fov - this.camera.fov) * 0.2; this.camera.updateProjectionMatrix(); }
     this.camera.updateMatrixWorld();
     const hand = this.hand.set(0.32, -0.28, -0.5).applyMatrix4(this.camera.matrixWorld);
@@ -415,7 +554,9 @@ export class PlayStage {
     (this.stars.material as THREE.PointsMaterial).opacity = dark;
     this.stars.position.copy(this.camera.position);
     const now = performance.now();
-    this.shaders.apply(this.solid, this.ground.set(eye[0], 0, eye[2]));
+    /* The block under the crosshair, by the physics' own walk through the blocks (not a ray through every mesh). */
+    const hit = raycast(this.scene.world, eye, f, 60);
+    this.shaders.apply(this.solid, this.ground.set(eye[0], Math.max(0, eye[1] - 40), eye[2]), hit && Number.isFinite(hit.block[0]) ? hit : null);
     this.shaders.draw(now, this.lastFrame ? now - this.lastFrame : 0);
     this.lastFrame = now;
   }
@@ -460,7 +601,13 @@ export class PlayStage {
     if (!this.mine(e)) return;
     if (this.bench.on) { this.benchKey(e); return; }
     if (e.code === "KeyV" && !e.repeat && this.bench.near(this.player.pos)) { e.preventDefault(); void this.enterBench(); return; }
-    if (e.code === "KeyR") { this.reset(); return; }
+    /* 🎮 INSTAPLAY: with a take in, R starts it again (not the tower); N, ] and [ go to another take, still playing. */
+    if (e.code === "KeyR") { if (this.take) { if (!e.repeat) this.restartTake(); } else this.reset(); return; }
+    if (this.take && this.onTakeKey && !e.repeat && (e.code === "KeyN" || e.code === "BracketRight" || e.code === "BracketLeft")) {
+      e.preventDefault();
+      this.onTakeKey(e.code === "KeyN" ? "untested" : e.code === "BracketRight" ? "next" : "prev");
+      return;
+    }
     if (e.code === "KeyF" && !e.repeat) { this.frozen = !this.frozen; e.preventDefault(); return; }
     if (e.code === "KeyB" && !e.repeat) { this.breakBlock(); e.preventDefault(); return; }
     if (!["KeyW", "KeyA", "KeyS", "KeyD", "KeyE", "KeyQ", "Space", "ShiftLeft", "ShiftRight", "ControlLeft", "ControlRight"].includes(e.code)) return;
@@ -505,8 +652,9 @@ export class PlayStage {
     window.removeEventListener("blur", this.onBlur);
     this.ro.disconnect();
     this.shaders.dispose();
-    this.scene3.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose?.(); });
+    this.scene3.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.MeshLambertMaterial | undefined)?.alphaMap?.dispose(); (m.material as THREE.Material | undefined)?.dispose?.(); });
     for (const t of this.textures) t.dispose();
+    if (this.looks) for (const x of [this.looks.cube, this.looks.plane, this.looks.bit, this.looks.stoneA, this.looks.stoneB, this.looks.dirt, this.looks.dirtBit, this.looks.stoneBit]) x.dispose();
     this.dropTake();
     this.bench.dispose();
     this.renderer.dispose();
