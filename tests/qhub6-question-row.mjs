@@ -65,5 +65,17 @@ check("the panel publishes the chips and answers a press", /setAskChips\(askChip
 check("one cube per pane: none in the info line", !/feeds\.pictures \? <CubeButton/.test(am) && /<CubeButton count=\{cube\} checks=\{checks\}/.test(am));
 check("the files open on the takes by round", /<RoundFiles /.test(fp));
 
+// 6. Part 2 (J, 19:18/19:19): options' words from gives; a round's model takes reach its question; a press on a question
+// with takes opens them in the model view; a question with no slide opens its page; every card has its own-words line.
+const L = await import(pathToFileURL(path.join(root, 'src/features/agents/lanes.ts')).href);
+const ds = L.readDecisions([{ id: 'pop', question: 'How quick?', options: [{ key: 'A', label: 'Slow', gives: 'a gentle turn' }, { key: 'B', label: 'Fast', why: 'snappy' }] }, { id: 'flips', question: 'Which flip?', options: [{ key: 'F1', label: 'One' }] }]);
+check('an option says what it gives (gives or why)', ds[0].options[0].desc === 'a gentle turn' && ds[0].options[1].desc === 'snappy', JSON.stringify(ds[0].options));
+const wr = L.withRoundPictures(ds, [{ id: 'flips', lane: 'w', title: 'R6', options: [{ key: 'F1', label: 'One', picture: 'a.png', glb: 'C:/Users/Josh/Documents/LanternLive/m/f1.glb', model: 'f1' }], pick: '', chosen: '', sets: [] }]);
+check("a question takes its round's model take", wr[1].options[0].glb?.endsWith('f1.glb') && wr[1].options[0].model === 'f1', JSON.stringify(wr[1].options));
+const qc = src('src/features/agents/coordpanel/QuestionInChat.tsx');
+check('every card has Or type your answer (a round too)', qc.includes('data-chat-question-own={s.kind}') && qc.includes('answerOwn') && !qc.includes('{s.kind === "question" ? (\n          <form data-chat-question-own'));
+const am2 = src('src/features/agents/AgentsManager.tsx');
+check('a question with takes opens in the model view; hover swaps to one', am2.includes('const said = o ? openTake(o) : openAllTakes(opts);') && am2.includes('showWordQuestion(list[at], key)'));
+
 console.log(fails ? `${fails} failed` : "all passed");
 process.exit(fails ? 1 : 0);
