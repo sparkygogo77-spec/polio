@@ -71,11 +71,11 @@ try {
     text: document.querySelector("[data-void-text-input]")?.value,
     said: /picture goes|pictures go|folded above with its pictures/.test(document.body.innerText),
   }));
-  const remove = page.locator("[data-void-type] [data-void-picture-remove]").first();
+  const remove = page.locator("[data-void-type] [data-void-picture]").first(); /* 💬 CARDLINE: a press on the picture deletes it */
   if (await remove.count()) await remove.click();
   await page.waitForTimeout(200);
   const left = await page.locator("[data-void-type] [data-void-picture]").count();
-  check("B. two pasted pictures stack in the prompt's row, the words stay, nothing folds, no 'goes with your words' line; × removes one", stack.inRow === 2 && stack.text === "look at these" && !stack.said && left === 1, `${stack.inRow} in the row, text "${stack.text}", words line ${stack.said}, after × ${left}`);
+  check("B. two pasted pictures stack in the prompt's row, the words stay, nothing folds, no 'goes with your words' line; a press on one deletes it", stack.inRow === 2 && stack.text === "look at these" && !stack.said && left === 1, `${stack.inRow} in the row, text "${stack.text}", words line ${stack.said}, after a press ${left}`);
   await shoot("part2-paste");
 
   /* ------------------------------------------------------------------ D. the take's time, per stroke */
