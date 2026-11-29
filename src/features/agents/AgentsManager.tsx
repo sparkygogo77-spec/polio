@@ -103,6 +103,8 @@ import { onRing as ridesRing } from "./ringtidy";
 import type { Ask } from "./inbox/inbox";
 import { ThemedBlock } from "./panel/Themed";
 import { paneFace } from "./panel/paneFace";
+import { LOOKS_CSS } from "./panel/paneLook";
+import { PaneNews, usePaneLooks } from "./panel/PaneNews";
 import { openNaming } from "./naming/store";
 import { MessageVoid, Parts, ProductsPage, emptyWords, keepUnit, readUnit, stepParts, useConnect, withWholeLines, type ContextUnit, type VoidLook } from "./panel";
 import { DownloadCard } from "./panel/DownloadCard";
@@ -439,6 +441,8 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
   /* Asked for from the head's list or an orb: the pane comes into view with its question open. */
   React.useEffect(() => { if (nudge) me.current?.scrollIntoView({ block: "start" }); }, [nudge]);
   const face = paneFace(chat.state);
+  /* 🪟 PANEPOLISH: the take this pane wears ("now" = as it is today). */
+  const looks = usePaneLooks();
   /* 🎨 CHATLOOK (J, 29 Nov: "each chat has a unique color and icon"): the frame is the chat's own colour; its state
      stays in the pane's ground (`PANE_BLOCK`) and its words. */
   const colour = useChatColour(chat) ?? STATE_COLOUR[chat.state];
@@ -569,7 +573,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
       {/* 📊 INFOLINE: the info line (J's pick A), then the tracker: what J must act on, else the chat's real steps. */}
       {info}
       {/* 📊 STATUSLINE parts 2 and 3: one updating line in the chat's skill colours; a press drops its full list down; its skills ^ under it. */}
-      <FeedLine chat={chat} priv={priv} age={age} say={act || calm} act={!!act} news={news} open={past} onOpen={words ? () => setPast((p) => !p) : undefined} />
+      <PaneNews look={looks.pane} news={news} steps={earlier} onOpen={words ? () => setPast((p) => !p) : undefined} feed={<FeedLine chat={chat} priv={priv} age={age} say={act || calm} act={!!act} news={news} open={past} onOpen={words ? () => setPast((p) => !p) : undefined} />} />
       <SkillIcons skills={skillsOf(chat)} />
       {card ? (() => {
         const sm = summaryOf(chat);
@@ -657,10 +661,10 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
   );
   const frame: React.CSSProperties = {
     boxSizing: "border-box", borderRadius: RING.paneRadius, border: `${RING.pane}px solid ${colour}`, padding: full ? "10px 12px 10px" : "7px 12px",
-    display: "flex", flexDirection: "column", gap: 4, flexShrink: 0,
+    display: "flex", flexDirection: "column", gap: 4, flexShrink: 0, ["--pane-tone" as string]: colour,
     boxShadow: shown ? `0 0 0 2px #fff, 0 0 22px ${colour}` : "0 2px 5px rgba(0,0,0,.5)",
   };
-  const tell = { "data-manager-pane": chat.id, "data-chat-tone": colour, "data-state": chat.state, "data-open": full ? "1" : "0", "data-shown": shown ? "1" : "0", "data-pinned": pinned ? "1" : "0", "data-peek": peek ? "1" : undefined };
+  const tell = { "data-pane-look": looks.pane, "data-manager-pane": chat.id, "data-chat-tone": colour, "data-state": chat.state, "data-open": full ? "1" : "0", "data-shown": shown ? "1" : "0", "data-pinned": pinned ? "1" : "0", "data-peek": peek ? "1" : undefined };
   const point = { onMouseEnter: () => onPoint(chat.id), onMouseLeave: () => onPoint(null) };
   /* 🪟 PANEPOLISH (J, 29 Nov: "these gray panels need to go"): every state has a glowing face; a parked or idle chat is no grey slab. */
   return <Block boxRef={me} kind={face.kind} turn={face.turn} tone={face.tone} seed={chat.id} at={at} {...tell} {...point} style={frame}>{body}{QUESTIONS_IN_PANES && full && questionCard ? questionCard : null}</Block>;
@@ -1255,6 +1259,8 @@ type Opened = { col: string; kind: "question"; id: string; list: string[]; label
  */
 export function AgentsManager({ docked, look = "pour", twin = false }: { docked?: string; look?: VoidLook; twin?: boolean } = {}) {
   const isDocked = docked !== undefined;
+  /* 🪟 PANEPOLISH: the take the docked head wears ("now" = as it is today). */
+  const headLook = usePaneLooks().head;
   /* 💍 RINGS: the ring J pressed is the only pane; a colour he turned off has none. */
   const ringView = useRingView();
   /* ↕ The rings at the top of the docked panel take the height J dragged them to. */
@@ -1771,7 +1777,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     <section data-agents-manager={isDocked ? undefined : ""} data-agents-docked={isDocked ? dockedId : undefined} data-agents-twin={twin ? dockedId : undefined} data-manager-columns={cols.length} aria-label={isDocked ? "Coordinator panel" : "Agents manager"} className={isDocked ? "relative flex min-h-0 flex-1 flex-col" : "fixed inset-x-0 bottom-0 top-(--topbar-h) z-[65] flex flex-col"} style={{ fontFamily: mono, color: INK, background: isDocked ? "transparent" : "#06030c" }}>
       {/* Mark 32: the same nebula the boards stand on (the workspace's own ground), not a background of its own. Docked, the board's own ground is beside it. */}
       {isDocked ? null : <div aria-hidden data-manager-nebula="workspace" className="pointer-events-none absolute inset-0"><Workspace /></div>}
-      <style data-pane-polish="">{PANE_POLISH_CSS}</style>
+      <style data-pane-polish="">{PANE_POLISH_CSS}{LOOKS_CSS}</style>
       <PicturePeek peek={peekPics} />
       {isDocked ? (
         /* 🪐 SKY (J, 18 Nov, edit 4): the whole ring board at the top left, above the coordinator, on the nebula. */
@@ -1845,7 +1851,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
               {/* 💠 POLISH2 (mark 11): one border all round the column, the same beside the head and beside the chats: the second, inner ring is gone. */}
               <div data-manager-ring-inner="" className="flex min-h-0 flex-1 flex-col overflow-hidden" style={{ boxSizing: "border-box", border: 0, borderRadius: RING.innerRadius, background: cc.fill, backdropFilter: "saturate(1.2)" }}>
                 {/* The head band: a design block in the column's colour, divided from the chats by a line in the ring's inner colour. */}
-                <Block kind={cc.block} turn={cc.turn} tone={cc.filter} seed={col.id} at={ci} data-manager-head={col.id} className="shrink-0" style={{ borderBottom: `${RING.inner}px solid ${cc.inner}`, padding: "11px 13px 10px" }}
+                <Block kind={cc.block} turn={cc.turn} tone={cc.filter} seed={col.id} at={ci} data-manager-head={col.id} data-head-look={isDocked ? headLook : undefined} className="shrink-0" style={{ ["--head-tone" as string]: cc.inner, borderBottom: `${RING.inner}px solid ${cc.inner}`, padding: "11px 13px 10px" }}
                   onMouseEnter={() => setPoint(col.coord?.id ?? col.id)} onMouseLeave={() => setPoint(null)}>
                   {/* As drawn: the C-number big at the left, the turn number at the right of the first line. */}
                   <div className="flex items-start gap-x-2">

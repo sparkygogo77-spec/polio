@@ -74,6 +74,8 @@ function useTrail(id: string, mem: number | null): number[] {
 export const PANE_POLISH_CSS = `@keyframes pane-usage-pulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(.72);opacity:.55}}
 @media (prefers-reduced-motion: reduce){[data-manager-usage]{animation:none!important}}
 [data-manager-column-body]{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.28) transparent}
+[data-agents-left] *{scrollbar-width:none!important}
+[data-agents-left] *::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}
 @keyframes pane-caret{0%,49%{opacity:1}50%,100%{opacity:0}}
 [data-terminal-caret]{animation:pane-caret 1.06s steps(1) infinite}
 @media (prefers-reduced-motion: reduce){[data-terminal-caret]{animation:none!important}}
