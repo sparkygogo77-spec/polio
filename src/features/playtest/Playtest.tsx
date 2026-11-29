@@ -12,7 +12,7 @@
  */
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { ArrowDownToLine, ChevronsUp, Footprints, Gauge, Moon, Plane, PlaneTakeoff, RotateCcw, RotateCw, Spline, X, Zap } from "lucide-react";
+import { Hammer, ArrowDownToLine, ChevronsUp, Footprints, Gauge, Moon, Plane, PlaneTakeoff, RotateCcw, RotateCw, Spline, X, Zap } from "lucide-react";
 import { DEFAULTS, FROM_GAME, MOVES, SCENES, TUNE, type MoveId, type SceneName, type TuneKey } from "./physics";
 import type { PlayStage } from "./PlayStage";
 import { modelUrl, useModelFolders } from "@/features/agents/coordpanel/files/data";
@@ -63,7 +63,16 @@ export function Playtest({ onClose, first = "tower" }: { onClose: () => void; fi
   const [locked, setLocked] = React.useState(false);
   const [box, setBox] = React.useState(() => workspace());
   const [folded, setFolded] = React.useState<MoveId[]>(() => kept().folded ?? []);
-  const [, redraw] = React.useReducer((x: number) => x + 1, 0);
+  const [ver, redraw] = React.useReducer((x: number) => x + 1, 0);
+  /* 🛠 ARMORY: the bench's models are the Takes list (every take with a .glb). */
+  const lib = useModelFolders(true);
+  const benchModels = React.useMemo(() => {
+    const project = lib.list?.projects?.find((p) => p.id === "lanterns") ?? lib.list?.projects?.[0];
+    if (!project) return [];
+    return takesOf(project.groups.flatMap((g) => g.models)).flatMap((x) => x.takes).filter((t) => t.glb).map((t) => ({ name: t.name, url: modelUrl(project.id, t.glb!), file: t.glb! }));
+  }, [lib.list]);
+  const benchRef = React.useRef(benchModels);
+  benchRef.current = benchModels;
   const [page, setPage] = React.useState<"takes" | "controls" | "shaders">("takes");
   React.useState(() => { loadShade(); return 0; });
 
@@ -86,7 +95,13 @@ export function Playtest({ onClose, first = "tower" }: { onClose: () => void; fi
     });
     const t = window.setInterval(() => {
       const s = stage.current;
-      if (s) { setN(s.readout()); setLocked(s.locked()); }
+      /* Only when something changed: drawing the whole menu again ten times a second was the garbage behind the drop every ~10 s. */
+      if (s) {
+        if (benchRef.current.length && s.bench.models !== benchRef.current && !s.bench.on) s.bench.models = benchRef.current;
+        const r = s.readout();
+        setN((old) => (old && JSON.stringify(old) === JSON.stringify(r) ? old : r));
+        setLocked(s.locked());
+      }
       const w = workspace();
       setBox((b) => (Math.abs(b.left - w.left) + Math.abs(b.top - w.top) + Math.abs(b.width - w.width) + Math.abs(b.height - w.height) < 1 ? b : w));
     }, 100);
@@ -94,8 +109,10 @@ export function Playtest({ onClose, first = "tower" }: { onClose: () => void; fi
   }, [first]);
 
   const pick = (s: SceneName) => { setName(s); stage.current?.load(s); };
-  const set = (k: TuneKey, v: number) => { TUNE[k] = v; keep(folded); redraw(); };
-  const fold = (id: MoveId) => setFolded((f) => { const next = f.includes(id) ? f.filter((x) => x !== id) : [...f, id]; keep(next); return next; });
+  const foldedRef = React.useRef(folded);
+  foldedRef.current = folded;
+  const set = React.useCallback((k: TuneKey, v: number) => { TUNE[k] = v; keep(foldedRef.current); redraw(); }, []);
+  const fold = React.useCallback((id: MoveId) => setFolded((f) => { const next = f.includes(id) ? f.filter((x) => x !== id) : [...f, id]; keep(next); return next; }), []);
   const f1 = (v: number | null | undefined, u = "") => (v === null || v === undefined ? "–" : `${v.toFixed(1)}${u}`);
   const state = n ? [n.flying && "flying", n.sprinting && "sprinting", n.crouching && (n.charge >= TUNE.superArmed ? "charged" : "crouching"), n.zip && "zip", n.flip !== null && "flip", n.onMoon && "moon's pull", n.superSpeed && "super speed", n.landing].filter(Boolean).join(" · ") : "";
 
@@ -117,13 +134,17 @@ export function Playtest({ onClose, first = "tower" }: { onClose: () => void; fi
         {n?.note ? <div style={{ color: "#ffcf5d" }}>{n.note}</div> : null}
       </div>
       {/* The in-game settings menu: shown whenever the game does not hold the mouse (Esc). */}
-      {!locked ? (
+      {n?.bench.on ? <BenchHud stage={stage.current} b={n.bench} /> : n?.bench.near && locked ? (
+        <div data-bench-hint="" className="pointer-events-none absolute left-1/2" style={{ top: "58%", transform: "translateX(-50%)", padding: "3px 9px", borderRadius: 7, background: PANEL, border: EDGE, color: "#fff", fontSize: 12 }}><b style={{ color: "#5de4ff" }}>V</b> use the bench</div>
+      ) : null}
+      {!locked && !n?.bench.on ? (
         <div data-playtest-menu="" className="absolute left-1/2 top-1/2" style={{ transform: "translate(-50%,-50%)", width: "min(430px, 92%)", maxHeight: "70%", overflowY: "auto", padding: 10, borderRadius: 9, background: "rgba(10,6,20,.9)", border: EDGE, color: "#fff", fontSize: 11.5, lineHeight: "17px" }}>
           <div className="flex items-center gap-1">
             <button type="button" data-playtest-resume="" className="tactile" style={{ ...chip, background: "rgba(93,255,168,.25)", border: "1px solid rgba(93,255,168,.6)" }} onClick={() => stage.current?.lock()}>Play</button>
             {SCENES.map((s) => (
               <button key={s.name} type="button" data-playtest-scene={s.name} aria-pressed={name === s.name} className="tactile" style={{ ...chip, background: name === s.name ? ON : "rgba(255,255,255,.08)" }} onClick={() => pick(s.name)}>{s.label}</button>
             ))}
+            <button type="button" data-bench-open="" title="The workshop bench: view, turn and mark your models (or walk up to it and press V)" className="tactile inline-flex items-center gap-1" style={{ ...chip, background: "rgba(93,228,255,.18)", border: "1px solid rgba(93,228,255,.5)" }} onClick={() => void stage.current?.enterBench()}><Hammer style={{ width: 12, height: 12 }} />Bench</button>
             <span className="flex-1" />
             <button type="button" data-playtest-reset="" title="Start the scene again (R)" className="tactile inline-flex items-center" style={{ ...chip, background: "rgba(255,255,255,.08)" }} onClick={() => stage.current?.reset()}><RotateCcw style={{ width: 12, height: 12 }} /></button>
             <button type="button" data-playtest-close="" title="Leave the sandbox" className="tactile inline-flex items-center" style={{ ...chip, background: "rgba(255,255,255,.08)" }} onClick={onClose}><X style={{ width: 12, height: 12 }} /></button>
@@ -150,32 +171,80 @@ export function Playtest({ onClose, first = "tower" }: { onClose: () => void; fi
         </div>
       ) : null}
       {/* One slim line per move, just above the console. */}
-      <div data-playtest-moves="" className="absolute bottom-0 left-0 right-0" style={{ background: PANEL, borderTop: EDGE }} onMouseDown={(e) => e.stopPropagation()}>
-        {MOVES.filter((m) => !folded.includes(m.id)).map((m) => { const I = ICON[m.id]; return (
-          <div key={m.id} data-playtest-move={m.id} className="flex items-center gap-2 overflow-x-auto" style={{ height: 22, padding: "0 6px", borderBottom: "1px solid rgba(255,255,255,.08)", color: "#fff", fontSize: 10.5, whiteSpace: "nowrap" }}>
-            <button type="button" title={`${m.name}: ${m.how}. Press to fold this line`} className="tactile inline-flex shrink-0 items-center gap-1" style={{ fontWeight: 700, color: I.tint, width: 108 }} onClick={() => fold(m.id)}><I.icon style={{ width: 12, height: 12 }} />{m.name}</button>
-            {m.sliders.map((s) => (
-              <label key={s.key} className="inline-flex shrink-0 items-center gap-1" title={`${s.label}: ${TUNE[s.key]}${s.unit ?? ""} (first ${DEFAULTS[s.key]}; double-click to put it back)`} onDoubleClick={() => set(s.key, DEFAULTS[s.key])}>
-                <span style={{ opacity: 0.75 }}>{s.label}</span>
-                <input type="range" data-playtest-slider={s.key} min={s.min} max={s.max} step={s.step} value={TUNE[s.key]} style={{ width: 64, height: 12, accentColor: I.tint }} onChange={(e) => set(s.key, Number(e.target.value))} />
-                <b data-playtest-value={s.key} style={{ minWidth: 30, fontVariantNumeric: "tabular-nums", color: TUNE[s.key] === DEFAULTS[s.key] ? "#fff" : "#ffcf5d" }}>{TUNE[s.key]}{s.unit ?? ""}</b>
-              </label>
-            ))}
-            {m.sliders.some((s) => FROM_GAME.includes(s.key) || TUNE[s.key] !== DEFAULTS[s.key]) ? (
-              <button type="button" data-playtest-mygame={m.id} title={`Put ${m.name} back to your game (lanternring-tuning.json and Ring Lab picks)`} className="tactile inline-flex shrink-0 items-center" style={{ ...chip, height: 17, padding: "0 5px", fontSize: 10, background: "rgba(255,255,255,.08)" }} onClick={() => { for (const s of m.sliders) TUNE[s.key] = DEFAULTS[s.key]; keep(folded); redraw(); }}>Reset to my game</button>
-            ) : null}
-          </div>
-        ); })}
-        {folded.length ? (
-          <div data-playtest-folded="" className="flex items-center gap-1" style={{ height: 22, padding: "0 6px" }}>
-            {MOVES.filter((m) => folded.includes(m.id)).map((m) => { const I = ICON[m.id]; return (
-              <button key={m.id} type="button" data-playtest-unfold={m.id} title={`${m.name}: show its sliders`} className="tactile inline-flex items-center" style={{ ...chip, height: 18, padding: "0 5px", color: I.tint, background: "rgba(255,255,255,.06)" }} onClick={() => fold(m.id)}><I.icon style={{ width: 12, height: 12 }} /></button>
-            ); })}
-          </div>
-        ) : null}
-      </div>
+      {n?.bench.on ? null : <MoveLines folded={folded} fold={fold} set={set} ver={ver} />}
     </div>,
     document.body,
+  );
+}
+
+/** The slim lines, drawn again only when a value or a fold changes (not with every readout). */
+const MoveLines = React.memo(function MoveLines({ folded, fold, set }: { folded: MoveId[]; fold: (id: MoveId) => void; set: (k: TuneKey, v: number) => void; ver: number }) {
+  return (
+    <div data-playtest-moves="" className="absolute bottom-0 left-0 right-0" style={{ background: PANEL, borderTop: EDGE }} onMouseDown={(e) => e.stopPropagation()}>
+      {MOVES.filter((m) => !folded.includes(m.id)).map((m) => { const I = ICON[m.id]; return (
+        <div key={m.id} data-playtest-move={m.id} className="flex items-center gap-2 overflow-x-auto" style={{ height: 22, padding: "0 6px", borderBottom: "1px solid rgba(255,255,255,.08)", color: "#fff", fontSize: 10.5, whiteSpace: "nowrap" }}>
+          <button type="button" title={`${m.name}: ${m.how}. Press to fold this line`} className="tactile inline-flex shrink-0 items-center gap-1" style={{ fontWeight: 700, color: I.tint, width: 108 }} onClick={() => fold(m.id)}><I.icon style={{ width: 12, height: 12 }} />{m.name}</button>
+          {m.sliders.map((s) => (
+            <label key={s.key} className="inline-flex shrink-0 items-center gap-1" title={`${s.label}: ${TUNE[s.key]}${s.unit ?? ""} (first ${DEFAULTS[s.key]}; double-click to put it back)`} onDoubleClick={() => set(s.key, DEFAULTS[s.key])}>
+              <span style={{ opacity: 0.75 }}>{s.label}</span>
+              <input type="range" data-playtest-slider={s.key} min={s.min} max={s.max} step={s.step} value={TUNE[s.key]} style={{ width: 64, height: 12, accentColor: I.tint }} onChange={(e) => set(s.key, Number(e.target.value))} />
+              <b data-playtest-value={s.key} style={{ minWidth: 30, fontVariantNumeric: "tabular-nums", color: TUNE[s.key] === DEFAULTS[s.key] ? "#fff" : "#ffcf5d" }}>{TUNE[s.key]}{s.unit ?? ""}</b>
+            </label>
+          ))}
+          {m.sliders.some((s) => FROM_GAME.includes(s.key) || TUNE[s.key] !== DEFAULTS[s.key]) ? (
+            <button type="button" data-playtest-mygame={m.id} title={`Put ${m.name} back to your game (lanternring-tuning.json and Ring Lab picks)`} className="tactile inline-flex shrink-0 items-center" style={{ ...chip, height: 17, padding: "0 5px", fontSize: 10, background: "rgba(255,255,255,.08)" }} onClick={() => { for (const s of m.sliders) set(s.key, DEFAULTS[s.key]); }}>Reset to my game</button>
+          ) : null}
+        </div>
+      ); })}
+      {folded.length ? (
+        <div data-playtest-folded="" className="flex items-center gap-1" style={{ height: 22, padding: "0 6px" }}>
+          {MOVES.filter((m) => folded.includes(m.id)).map((m) => { const I = ICON[m.id]; return (
+            <button key={m.id} type="button" data-playtest-unfold={m.id} title={`${m.name}: show its sliders`} className="tactile inline-flex items-center" style={{ ...chip, height: 18, padding: "0 5px", color: I.tint, background: "rgba(255,255,255,.06)" }} onClick={() => fold(m.id)}><I.icon style={{ width: 12, height: 12 }} /></button>
+          ); })}
+        </div>
+      ) : null}
+    </div>
+  );
+});
+
+/** 🛠 ARMORY: the bench's controls, at the foot of the view while you stand at it. */
+function BenchHud({ stage, b }: { stage: PlayStage | null; b: Numbers["bench"] }) {
+  const [note, setNote] = React.useState("");
+  const [said, setSaid] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  if (!stage) return null;
+  const bench = stage.bench;
+  const btn: React.CSSProperties = { ...chip, height: 24, background: "rgba(255,255,255,.08)", display: "inline-flex", alignItems: "center", gap: 4 };
+  const send = async () => {
+    setBusy(true);
+    try {
+      const url = stage.renderer.domElement.toDataURL("image/jpeg", 0.8);
+      setSaid(await bench.send(note, { mime: "image/jpeg", data: url.slice(url.indexOf(",") + 1) }));
+      setNote("");
+    } finally { setBusy(false); }
+  };
+  return (
+    <div data-bench-hud="" className="absolute left-1/2" style={{ bottom: 12, transform: "translateX(-50%)", width: "min(560px, 94%)", padding: 8, borderRadius: 9, background: "rgba(10,6,20,.88)", border: EDGE, color: "#fff", fontSize: 11.5 }} onMouseDown={(e) => e.stopPropagation()}>
+      <div className="flex items-center gap-1">
+        <button type="button" data-bench-prev="" title="The model before (Q or ↑)" className="tactile" style={btn} onClick={() => void bench.cycle(-1)}>◀</button>
+        <b data-bench-model={b.model ?? ""} className="flex-1 truncate" style={{ textAlign: "center" }}>{b.model ?? "no models"} <span style={{ opacity: 0.55, fontWeight: 400 }}>{b.count ? `${b.index + 1} of ${b.count}` : ""}</span></b>
+        <button type="button" data-bench-next="" title="The next model (E or ↓)" className="tactile" style={btn} onClick={() => void bench.cycle(1)}>▶</button>
+      </div>
+      <div className="flex flex-wrap items-center gap-1" style={{ marginTop: 6 }}>
+        <button type="button" data-bench-turn="-1" title="Turn left (A or ←, or drag the view)" className="tactile" style={btn} onClick={() => bench.turn(-Math.PI / 8)}><RotateCcw style={{ width: 12, height: 12 }} /></button>
+        <button type="button" data-bench-turn="1" title="Turn right (D or →, or drag the view)" className="tactile" style={btn} onClick={() => bench.turn(Math.PI / 8)}><RotateCw style={{ width: 12, height: 12 }} /></button>
+        <button type="button" data-bench-mark="" aria-pressed={b.marking} title="Mark up (M): drag on the model to draw; the marks turn with it" className="tactile" style={{ ...btn, background: b.marking ? "rgba(255,59,107,.35)" : btn.background }} onClick={() => { bench.marking = !bench.marking; }}>{b.marking ? "Marking" : "Mark"}</button>
+        <button type="button" data-bench-undo="" disabled={!b.marks} title="Take the last mark back (Z)" className="tactile" style={btn} onClick={() => bench.undo()}>Undo</button>
+        <span data-bench-marks={b.marks} style={{ opacity: 0.7 }}>{b.marks} mark{b.marks === 1 ? "" : "s"} · turned {((b.turned % 360) + 360) % 360}°</span>
+        <span className="flex-1" />
+        <button type="button" data-bench-leave="" title="Back to the walk (V or Esc)" className="tactile" style={btn} onClick={() => stage.leaveBench()}><X style={{ width: 12, height: 12 }} />Leave</button>
+      </div>
+      <div className="flex items-center gap-1" style={{ marginTop: 6 }}>
+        <input data-bench-note="" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Anything else for the modeller (optional)" style={{ flex: 1, height: 24, padding: "0 6px", borderRadius: 5, background: "rgba(255,255,255,.06)", border: EDGE, color: "#fff", fontSize: 11 }} />
+        <button type="button" data-bench-send="" disabled={!b.marks || busy} title="Send the marks to the coordinator, naming the file (like a model Mark up)" className="tactile" style={{ ...btn, background: b.marks ? "rgba(63,182,255,.45)" : btn.background }} onClick={() => void send()}>Send</button>
+      </div>
+      {said || b.status ? <div data-bench-said="" style={{ marginTop: 4, color: "#ffcf5d" }}>{said || b.status}</div> : null}
+    </div>
   );
 }
 

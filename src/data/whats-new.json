@@ -1780,6 +1780,16 @@
         { "words": "Grass ground, F to freeze time, B to break the block you look at", "where": "[data-model-game]", "in": "Play", "explain": "The ground is grass blocks as in your game; broken blocks throw bits and are gone until you change scene." }
       ],
       "removed": []
+    },
+    {
+      "merge": 247,
+      "commit": "lane",
+      "at": "2026-11-29T20:00:00-08:00",
+      "added": [
+        { "words": "A workshop bench in Play: walk up and press V, and the view locks onto a turntable with one of your takes on it", "where": "[data-bench-open]", "in": "Play: the bench a few blocks from the start, or Esc then Bench", "explain": "◀ ▶ (or Q / E) go through your takes; A / D, the turn buttons or a drag turn it; V, Esc or Leave give you the walk back." },
+        { "words": "Mark on the bench: drag on the model to draw; the marks stay on the model as it turns, and Send gives them to the coordinator naming the file", "where": "[data-bench-mark]", "in": "Play, at the bench", "explain": "Sent like a model Mark up, with a picture of the bench; Z takes the last mark back." }
+      ],
+      "removed": []
     }
   ]
 }

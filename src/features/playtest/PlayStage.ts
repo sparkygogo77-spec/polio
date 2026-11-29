@@ -14,6 +14,7 @@ import {
 } from "./physics";
 import { blocksOf, type SetBox } from "./takes";
 import { ShaderChain, loadShade } from "./shaders";
+import { Bench } from "./bench";
 
 /** Mouse turn, radians per pixel. */
 const TURN = 0.0024;
@@ -93,6 +94,14 @@ export class PlayStage {
   private bits: { mesh: THREE.Mesh; vel: THREE.Vector3; life: number }[] = [];
   /** Frames slower than 50 ms, with when they came (finding the drop J sees about every 10 s). */
   readonly hitches: number[] = [];
+  /** 🛠 ARMORY: the workshop bench (bench.ts). */
+  readonly bench = new Bench();
+  private ndc = new THREE.Vector2();
+  /* Kept between frames: a new vector every frame is garbage the browser stops to sweep (the drop every ~10 s). */
+  private hand = new THREE.Vector3();
+  private tmpA = new THREE.Vector3();
+  private tmpB = new THREE.Vector3();
+  private ground = new THREE.Vector3();
 
   constructor(private host: HTMLElement, name: SceneName) {
     /* A clear canvas: the Builder's background is the sky. */
@@ -123,7 +132,7 @@ export class PlayStage {
     const sg = new THREE.BufferGeometry();
     sg.setAttribute("position", new THREE.BufferAttribute(sp, 3));
     this.stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffffff, size: 2, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, fog: false }));
-    this.scene3.add(this.line, this.zipLine, this.pad, this.stars);
+    this.scene3.add(this.line, this.zipLine, this.pad, this.stars, this.bench.group);
     this.scene = scene(name);
     this.player = startPlayer(this.scene);
     this.input = { yaw: this.player.yaw, pitch: this.player.pitch };
@@ -144,7 +153,7 @@ export class PlayStage {
       if (this.disposed) return;
       this.acc += Math.min(0.1, (now - this.last) / 1000);
       const dt = 1 / STEPS_PER_SECOND;
-      if (this.frozen) this.acc = 0;
+      if (this.frozen || this.bench.on) this.acc = 0;
       const frame = now - this.last;
       if (this.lastFrame && frame > 50) { this.hitches.push(Math.round(now)); if (this.hitches.length > 40) this.hitches.shift(); }
       this.take?.mixer?.update(this.frozen ? 0 : Math.min(0.1, frame / 1000));
@@ -230,7 +239,8 @@ export class PlayStage {
   }
   readout() {
     const p = this.player;
-    return { ...readout(p), frozen: this.frozen, take: this.take?.name ?? null, hitches: this.hitches.length, note: p.note, held: p.line?.kind ?? null, sprinting: p.sprinting, crouching: p.crouching, flying: p.flying, onMoon: p.onMoon, charge: p.charge, flip: p.flip?.turned ?? null, zip: !!p.zip, superSpeed: p.sprinting && p.sprintTime >= TUNE.superSprintBuild, landing: p.landing?.kind ?? null };
+    const b = this.bench;
+    return { ...readout(p), bench: { on: b.on, near: b.near(p.pos), model: b.current()?.name ?? null, index: b.index, count: b.models.length, marks: b.marks.length, marking: b.marking, turned: Math.round((b.angle * 180) / Math.PI), status: b.status }, frozen: this.frozen, take: this.take?.name ?? null, hitches: this.hitches.length, note: p.note, held: p.line?.kind ?? null, sprinting: p.sprinting, crouching: p.crouching, flying: p.flying, onMoon: p.onMoon, charge: p.charge, flip: p.flip?.turned ?? null, zip: !!p.zip, superSpeed: p.sprinting && p.sprintTime >= TUNE.superSprintBuild, landing: p.landing?.kind ?? null };
   }
   locked() { return document.pointerLockElement === this.renderer.domElement; }
   /** Takes the mouse (from the settings menu's Resume). */
@@ -291,8 +301,30 @@ export class PlayStage {
     }
   }
 
+  /** 🛠 ARMORY: at the bench the mouse is free (no lock) and the walk waits. */
+  async enterBench() {
+    if (this.locked()) document.exitPointerLock();
+    this.keys.clear(); this.buttons = 0; this.sprintOn = false;
+    await this.bench.enter();
+  }
+  leaveBench() { this.bench.leave(); this.lock(); }
+  private ndcOf(e: MouseEvent) {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    return this.ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  }
+
   private draw() {
     const p = this.player;
+    if (this.bench.on) {
+      this.bench.eye(this.camera);
+      this.line.visible = this.zipLine.visible = this.pad.visible = false;
+      this.renderer.setClearColor(0x000000, 0);
+      const now = performance.now();
+      this.shaders.apply(this.solid, this.ground.set(this.camera.position.x, 0, this.camera.position.z));
+      this.shaders.draw(now, this.lastFrame ? now - this.lastFrame : 0);
+      this.lastFrame = now;
+      return;
+    }
     const eye = eyeOf(p), f = lookOf(p), up = upOf(p);
     this.camera.position.set(eye[0], eye[1], eye[2]);
     this.camera.up.set(up[0], up[1], up[2]);
@@ -303,7 +335,7 @@ export class PlayStage {
     const fov = p.flying ? 84 : p.sprinting ? 80 : 70;
     if (Math.abs(this.camera.fov - fov) > 0.05) { this.camera.fov += (fov - this.camera.fov) * 0.2; this.camera.updateProjectionMatrix(); }
     this.camera.updateMatrixWorld();
-    const hand = new THREE.Vector3(0.32, -0.28, -0.5).applyMatrix4(this.camera.matrixWorld);
+    const hand = this.hand.set(0.32, -0.28, -0.5).applyMatrix4(this.camera.matrixWorld);
     const lay = (mesh: THREE.Mesh, to: THREE.Vector3 | null) => {
       mesh.visible = !!to && hand.distanceTo(to) > 0.01;
       if (!to) return;
@@ -312,10 +344,11 @@ export class PlayStage {
       mesh.lookAt(to);
     };
     const ln = p.line;
-    const anchor = ln ? new THREE.Vector3(...ln.anchor) : null;
-    lay(this.line, ln && anchor ? (ln.kind === "flying" ? hand.clone().lerp(anchor, Math.min(1, ln.flown / ln.distance)) : anchor) : null);
-    lay(this.zipLine, p.zip ? new THREE.Vector3(...p.zip) : null);
-    const stuck = ln?.kind === "held" ? anchor : p.zip ? new THREE.Vector3(...p.zip) : null;
+    const anchor = ln ? this.tmpA.set(...ln.anchor) : null;
+    const zip = p.zip ? this.tmpB.set(...p.zip) : null;
+    lay(this.line, ln && anchor ? (ln.kind === "flying" ? this.ground.copy(hand).lerp(anchor, Math.min(1, ln.flown / ln.distance)) : anchor) : null);
+    lay(this.zipLine, zip);
+    const stuck = ln?.kind === "held" ? anchor : zip;
     this.pad.visible = !!stuck;
     if (stuck) this.pad.position.copy(stuck);
     /* The sky: the Builder's background until 320 up, black with stars by 600 (only where there is a moon to fly to). */
@@ -324,7 +357,7 @@ export class PlayStage {
     (this.stars.material as THREE.PointsMaterial).opacity = dark;
     this.stars.position.copy(this.camera.position);
     const now = performance.now();
-    this.shaders.apply(this.solid, new THREE.Vector3(eye[0], 0, eye[2]));
+    this.shaders.apply(this.solid, this.ground.set(eye[0], 0, eye[2]));
     this.shaders.draw(now, this.lastFrame ? now - this.lastFrame : 0);
     this.lastFrame = now;
   }
@@ -339,12 +372,14 @@ export class PlayStage {
   }
 
   private onDown = (e: MouseEvent) => {
+    if (this.bench.on) { if (e.button === 0) this.bench.down(this.ndcOf(e), this.camera, e.clientX); return; }
     if (!this.locked()) { this.lock(); return; }
     this.buttons = e.buttons;
   };
-  private onUp = (e: MouseEvent) => { this.buttons = e.buttons; };
+  private onUp = (e: MouseEvent) => { this.buttons = e.buttons; if (this.bench.on) this.bench.up(); };
   private onMenu = (e: Event) => e.preventDefault();
   private onMove = (e: MouseEvent) => {
+    if (this.bench.on) { if (e.buttons & 1) this.bench.move(this.ndcOf(e), this.camera, e.clientX); return; }
     if (!this.locked()) return;
     this.input.yaw -= e.movementX * TURN;
     this.input.pitch = Math.max(-1.55, Math.min(1.55, this.input.pitch - e.movementY * TURN));
@@ -356,6 +391,8 @@ export class PlayStage {
   }
   private onKey = (e: KeyboardEvent) => {
     if (!this.mine(e)) return;
+    if (this.bench.on) { this.benchKey(e); return; }
+    if (e.code === "KeyV" && !e.repeat && this.bench.near(this.player.pos)) { e.preventDefault(); void this.enterBench(); return; }
     if (e.code === "KeyR") { this.reset(); return; }
     if (e.code === "KeyF" && !e.repeat) { this.frozen = !this.frozen; e.preventDefault(); return; }
     if (e.code === "KeyB" && !e.repeat) { this.breakBlock(); e.preventDefault(); return; }
@@ -370,6 +407,17 @@ export class PlayStage {
     e.preventDefault();
     e.stopPropagation();
   };
+  /** At the bench: Q / E or ↑ ↓ cycle the models, A / D or ← → turn, M marks, Z takes the last mark back, V or Esc leaves. */
+  private benchKey(e: KeyboardEvent) {
+    const b = this.bench, c = e.code;
+    const act = c === "KeyV" || c === "Escape" ? () => this.leaveBench()
+      : c === "KeyQ" || c === "ArrowUp" ? () => void b.cycle(-1) : c === "KeyE" || c === "ArrowDown" ? () => void b.cycle(1)
+      : c === "KeyA" || c === "ArrowLeft" ? () => b.turn(-0.2) : c === "KeyD" || c === "ArrowRight" ? () => b.turn(0.2)
+      : c === "KeyM" && !e.repeat ? () => { b.marking = !b.marking; } : c === "KeyZ" ? () => b.undo() : null;
+    if (!act) return;
+    if ((c === "KeyV" || c === "KeyM") && e.repeat) return;
+    act(); e.preventDefault(); e.stopPropagation();
+  }
   /* A tap counts from its press or its release, whichever is later (a slow first press still double-taps). */
   private onKeyUp = (e: KeyboardEvent) => { if (this.keys.delete(e.code) && (this.lastTap[e.code] ?? -9) > 0) this.lastTap[e.code] = e.timeStamp / 1000; };
   private onBlur = () => { this.keys.clear(); this.buttons = 0; };
@@ -391,6 +439,7 @@ export class PlayStage {
     this.scene3.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose?.(); });
     for (const t of this.textures) t.dispose();
     this.dropTake();
+    this.bench.dispose();
     this.renderer.dispose();
     el.remove();
   }
