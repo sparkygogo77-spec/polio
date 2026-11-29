@@ -93,7 +93,7 @@ export function pressAnswer(checked: readonly string[], picked: string, path: st
 
 export const LAYOUTS = ["fit", "rows", "tabs"] as const;
 export type Layout = (typeof LAYOUTS)[number];
-export const LAYOUT_PICK: Layout = "fit";
+export const LAYOUT_PICK: Layout = "tabs"; // J picked C, question tabs, 29 Nov
 export const LAYOUT_NAMES: Record<Layout, string> = { fit: "Boxes sized by answers", rows: "One row per question", tabs: "Question tabs" };
 export const SIZE_MIN = 70, SIZE_MAX = 220, SIZE_START = 95;
 

@@ -1757,6 +1757,18 @@
         { "words": "Library tiles bigger, closer together", "where": "[data-lib-grid]", "in": "C-Panel head → Library", "explain": "Fewer, larger pictures per row with thinner gaps." }
       ],
       "removed": []
+    },
+    {
+      "merge": 245,
+      "commit": "lane",
+      "at": "2026-11-29T19:00:00Z",
+      "added": [
+        { "words": "Your picks are on: your lines on the right in a gold bubble, the ruby console, neon line planets, the queue rings, question tabs", "where": "[data-void-text-input]", "in": "C-Panel terminal · console · chat cards · queue bars · Lanterns", "explain": "Each look you chose is now the default; the old switches still swap them." },
+        { "words": "Chats working show as a ghost outline that fills as they change the part", "where": "[data-livework-look]", "in": "C-Panel head → ghost key", "explain": "The ghost key beside the cursor key swaps back to the typing card." },
+        { "words": "What you type to a chat, and Tweak, carry the open question and the option on screen", "where": "[data-void-attached]", "in": "C-Panel terminal", "explain": "A gold 📎 question chip in the prompt line shows it is attached." },
+        { "words": "The A to F letters in the picture view swap again", "where": "[data-swap-letter]", "in": "Picture rounds → full view", "explain": "A Space pressed before could leave the old picture stuck on." }
+      ],
+      "removed": []
     }
   ]
 }
