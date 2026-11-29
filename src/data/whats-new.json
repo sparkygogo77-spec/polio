@@ -1684,6 +1684,16 @@
       "removed": [
         { "words": "The controls strip along the bottom of Play (now in the Esc menu)" }
       ]
+    },
+    {
+      "merge": 238,
+      "commit": "lane",
+      "at": "2026-11-28T18:04:37.358Z",
+      "added": [
+        { "words": "Each question in your Lanterns list is its own box: the question in big words on top, its model files inside as the answers", "where": "[data-qcards-box]", "in": "C-Panel → blue Files folder → Lanterns", "explain": "A press on an answer checks it and opens it; a second press on a checked one makes it your pick and sends it to the coordinator. The small number on each answer is how many Mark up sends that model has had. Three layouts and a size slider sit above the boxes." },
+        { "words": "Five new looks for the queue bars beside the coordinator button: rings, word chips, four steps, a light beam, orbs", "where": "[data-qbar]", "explain": "Rings show first. Press the \"changes waiting\" words to turn to the next look; the old candy bar is still one of them." }
+      ],
+      "removed": []
     }
   ]
 }

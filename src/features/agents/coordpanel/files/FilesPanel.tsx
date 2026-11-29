@@ -21,6 +21,7 @@ import { closeFiles, goInto, goTop, goUp, useFiles } from "./store";
 import { useFloatModels } from "@/features/models/float/store";
 import { cancelCompare, compareWith, startCompare, useCompare } from "@/features/models/split/compare";
 import { BASE_PATH, NewModel } from "@/features/models/NewModel";
+import { QuestionCards } from "../cycler/QuestionCards";
 
 const INK = "#f6f1ff", SOFT = "#d9d0ee", DIM = "#a9b6c8";
 /** A Blender file's colour (Blender's own orange), the same in the tiles, the cycler and the play bar. */
@@ -159,18 +160,10 @@ export function FilesPanel({ tone }: { tone: string }) {
                 <h4 data-cpanel-files-sorted={sortBy} className="m-0" style={{ gridColumn: "1 / -1", marginTop: 4, fontSize: 10.5, letterSpacing: ".06em", textTransform: "uppercase", color: project.colour }}>By {SORTS.find((o) => o.id === sortBy)!.label.toLowerCase()}, biggest first · {sorted.length}</h4>
                 {sorted.map((m) => <ModelTile key={m.path} m={m} project={pid} projectName={project.name} tint={project.colour} cycle={cycle} onSaid={setSaid} />)}
               </>
-            ) : shelves.map((g, i) => (
-              <React.Fragment key={g.area}>
-                {g.kind !== shelves[i - 1]?.kind ? <h3 data-cpanel-files-kind={g.kind} className="m-0" style={{ gridColumn: "1 / -1", marginTop: i ? 10 : 2, fontSize: 13, fontWeight: 800, color: "#fff" }}>{g.kind}</h3> : null}
-                <h4 data-cpanel-files-group={g.area} className="m-0" style={{ gridColumn: "1 / -1", marginTop: 4, fontSize: 10.5, letterSpacing: ".06em", textTransform: "uppercase", color: project.colour }}>{g.area} · {g.count}</h4>
-                {g.series.map((x) => (
-                  <React.Fragment key={x.name || "-"}>
-                    {x.name && g.series.length > 1 ? <h5 data-cpanel-files-series={x.name} className="m-0" style={{ gridColumn: "1 / -1", fontSize: 10.5, color: SOFT }}>{x.name.replace(/_/g, " ")} · {x.models.length}</h5> : null}
-                    {x.models.map((m) => <ModelTile key={m.path} m={m} project={pid} projectName={project.name} tint={project.colour} cycle={cycle} onSaid={setSaid} />)}
-                  </React.Fragment>
-                ))}
-              </React.Fragment>
-            ))}
+            ) : (
+              /* 🗂 QCARDS (J, 28 Nov): each question its own box, its model files the answers, never mixed. */
+              <QuestionCards files={all} tint={project.colour} renderTile={(m) => <ModelTile m={m} project={pid} projectName={project.name} tint={project.colour} cycle={cycle} onSaid={setSaid} />} />
+            )}
           </>
         ) : project.kind === "builds" ? (
           project.builds.length ? project.builds.map((b) => <BuildTile key={b.id} b={b} tint={project.colour} />) : <p className="m-0" style={{ gridColumn: "1 / -1", fontSize: 12, color: DIM }}>Nothing in this project yet.</p>
