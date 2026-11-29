@@ -3,7 +3,8 @@
  * 🎨 CHATLOOK item 3 (J, 29 Nov 2026, his marks on the coordinator's message view,
  * Pleo/handovers/open/markup/2026-11-29/c47chat-3-message-markup.png): the sections of a report (You get, Look at,
  * Not done, then any other head) show as coloured blocks (green, yellow, blue, purple); the controls he struck under
- * the message box (the model, Iterations, Park, Note, Aa, To C47, the help line) fold under one ⋯; Send stays.
+ * the message box go (the model, Park, Note, the questions key, the help line); Aa and Iterations stay, and To C47 and
+ * Send stand at the right, just over the terminal button (J's later words; a note is still Ctrl+Enter).
  *
  *   npx next dev --webpack -p 3275
  *   node --import file:///C:/Users/Josh/Downloads/Pleo/shared/pw-args.mjs tests/chatlook-message.mjs http://localhost:3275 [shots-dir]
@@ -88,15 +89,21 @@ if (BASE) {
   check("B. You get green, Look at yellow, Not done blue, the rest purple", /^rgba\(61, 255, 174/.test(tint("get")) && /^rgba\(255, 209, 102/.test(tint("look")) && /^rgba\(77, 171, 247/.test(tint("notdone")) && /^rgba\(177, 151, 252/.test(tint("more")), blocks.map((b) => `${b.kind}=${b.bg}`).join(" "));
   check("B. no raw ** in the message", !(await page.locator("[data-agents-left] [data-message-void] [data-void-lines]").first().innerText()).includes("**"));
   const shown = (sel) => page.evaluate((s) => { const e = document.querySelector(`[data-agents-left] ${s}`); return !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden"; }, sel);
-  const struck = ["[data-void-model]", "[data-void-iter]", "[data-void-park]", '[data-void-send="note"]', "[data-void-new-coord]", "[data-void-says]"];
-  const before = await Promise.all(struck.map(shown));
-  check("B. the struck controls are not under the box", before.every((x) => !x), struck.filter((_, i) => before[i]).join(" "));
-  check("B. Send stays", await shown('[data-void-send="say"]'));
-  await page.locator("[data-agents-left] [data-void-more]").first().click();
-  await page.waitForTimeout(300);
-  const after = await Promise.all(struck.slice(0, 5).map(shown));
-  check("B. ⋯ opens them, every one", after.every(Boolean), struck.filter((_, i) => i < 5 && !after[i]).join(" "));
-  if (SHOTS) await page.locator("[data-agents-left]").first().screenshot({ path: `${SHOTS}/message-more.png` });
+  /* J (29 Nov): "delete except the ones i dragged down to near the terminal button, font size and the note button. the
+     note button shouldnt be a button" … "keep iterations buttons too". */
+  const gone = ["[data-void-model]", "[data-void-park]", '[data-void-send="note"]', "[data-void-questions]", "[data-void-says]", "[data-void-more]"];
+  const g = await Promise.all(gone.map(shown));
+  check("B. the model, Park, Note, the questions key and the help line are gone", g.every((x) => !x), gone.filter((_, k) => g[k]).join(" "));
+  const kept = ["[data-void-keys] [data-chat-text]", "[data-void-iter]", '[data-void-near-line] [data-void-send="say"]', "[data-void-near-line] [data-void-new-coord]"];
+  const k = await Promise.all(kept.map(shown));
+  check("B. Aa, Iterations, To C47 and Send stay", k.every(Boolean), kept.filter((_, n) => !k[n]).join(" "));
+  const near = await page.evaluate(() => {
+    const send = document.querySelector('[data-agents-left] [data-void-send="say"]')?.getBoundingClientRect();
+    const plus = document.querySelector("[data-agents-left] [data-terminal-toggle]")?.getBoundingClientRect();
+    return send && plus ? { dx: Math.round(plus.right - send.right), dy: Math.round(plus.top - send.bottom) } : null;
+  });
+  check("B. Send sits just over the terminal button, at the right", !!near && Math.abs(near.dx) < 30 && near.dy >= -2 && near.dy < 40, JSON.stringify(near));
+  if (SHOTS) await page.locator("[data-agents-left]").first().screenshot({ path: `${SHOTS}/message-keys.png` });
   check("B. no page errors", errors.length === 0, errors.slice(0, 2).join(" | "));
   await browser.close();
 }

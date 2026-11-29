@@ -7,6 +7,6 @@
     { "words": "The crosshair pick takes what you see: picked from the coordinator's messages, the board copy is the messages alone, not the chat panes hidden under them laid over the words", "where": "[data-dissect-press]", "open": [], "in": "Builder → the crosshair in the top bar, then the coordinator panel", "explain": "Anything hidden behind something solid is left out of the pick and its parts. Mark up's loop follows the same rule." }
   ],
   "removed": [
-    { "words": "Under the coordinator's message box, the model, Iterations, Park, Note, Aa, To C47 and the help line fold under one ⋯; Send stays", "in": "Builder → Agents → the coordinator's messages" }
+    { "words": "Under the coordinator's message box, the model, Park, the Note button, the questions key and the help line are gone; Aa and Iterations stay, and To C47 and Send sit at the right just over the terminal button. A note is still Ctrl+Enter", "in": "Builder → Agents → the coordinator's messages" }
   ]
 }
