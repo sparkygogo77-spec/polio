@@ -11,6 +11,11 @@
  *   4. "Send this look" sends one press to the coordinator: the view with the layers on it, each layer's own picture
  *      and what it sits over, and the words in the message box if any.
  *   5. The layers are kept with the board (`store.ts`) and come back after a reload.
+ *   6. ✏ MARKPROMPT (J, 29 Nov 2026: "I should be able to markup and place an image on the screen or most places
+ *      really ( not model views or questions or other pages ofc"): with Mark up open, a picture pasted or dropped is
+ *      placed at the pointer over any part of the Builder (a chat pane, a panel, the board), even while a mark's words
+ *      box has the caret. The picture stays under the ink; its grip, corners and tools sit over Mark up, so it moves,
+ *      stretches, crops and deletes while marking. Over a model view or a question it is left to them.
  */
 import { createPortal } from "react-dom";
 import { LAYERS } from "@/core/layers";
@@ -28,6 +33,10 @@ const GO = "#3ddc84";
 /** What the 👁 switch hides along with the pasted layers: the chats' pictures shown over screens. */
 const OVER_SCREENS = "[data-look-frame], [data-over-screen]";
 
+/** ✏ MARKPROMPT: where a picture is not placed (model views and questions take their own). */
+export const NOT_HERE = "[data-float-model], [data-models-page], [data-model-stage], [data-chat-question], [data-question-row], [data-question-chip]";
+/* By box, not by what the pointer reaches: Mark up's layer lies over them all. */
+const notHere = (x: number, y: number) => [...document.querySelectorAll<HTMLElement>(NOT_HERE)].some((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; });
 const typing = (t: EventTarget | null) => { const el = t as HTMLElement | null; return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)); };
 const imagesIn = (list: FileList | DataTransferItemList | null | undefined): File[] => {
   if (!list) return [];
@@ -46,6 +55,7 @@ export function PasteLayer() {
   const urls = usePasteup((s) => s.urls);
   const shown = usePasteup((s) => s.shown);
   const selected = usePasteup((s) => s.selected);
+  const marking = useMarkup((s) => s.on);
   const [cropping, setCropping] = React.useState<string | null>(null);
   const [said, setSaid] = React.useState("");
   const [busy, setBusy] = React.useState(false);
@@ -67,10 +77,13 @@ export function PasteLayer() {
       for (const [i, f] of files.entries()) void addPicture(f, { x: at.x + i * 24, y: at.y + i * 24 }).catch((e: unknown) => setSaid(`Not pasted: ${(e as Error).message}.`));
     };
     const paste = (e: ClipboardEvent) => {
-      if (typing(e.target) || typing(document.activeElement)) return;
+      /* ✏ MARKPROMPT: in Mark up a picture is placed even from a mark's words box (a box cannot hold a picture; one that can takes it first). */
+      const marking = useMarkup.getState().on;
+      if (!marking && (typing(e.target) || typing(document.activeElement))) return;
       const files = imagesIn(e.clipboardData?.files);
       if (!files.length) return;
       const at = { ...pointer.current };
+      if (notHere(at.x, at.y)) return;
       window.setTimeout(() => { if (!e.defaultPrevented) take(files, at); }, 0);
     };
     const over = (e: DragEvent) => { if (!e.defaultPrevented && e.dataTransfer?.types.includes("Files")) e.preventDefault(); };
@@ -80,6 +93,7 @@ export function PasteLayer() {
       if (e.defaultPrevented) return;
       const files = imagesIn(e.dataTransfer?.files);
       if (!files.length) return;
+      if (notHere(e.clientX, e.clientY)) return;
       e.preventDefault();
       take(files, { x: e.clientX, y: e.clientY });
     };
@@ -158,23 +172,8 @@ export function PasteLayer() {
   const barAt = { left: Math.max(8, Math.min(window.innerWidth - 330, right - 320)), top: Math.max(56, Math.min(window.innerHeight - 40, bottom + 6)) };
   const btn: React.CSSProperties = { height: 24, minWidth: 24, padding: "0 6px", borderRadius: 6, fontSize: 11, fontWeight: 800, color: "#f6f1ff", background: "transparent", border: `1px solid ${EDGE}`, cursor: "pointer", whiteSpace: "nowrap" };
 
-  /* 🧱 LAYERS: drawn at the page root, so its rung is real (inside the top bar it ranked under the round). */
-  return createPortal(
+  const controls = (
     <>
-      {!shown ? <style data-pasteup-hidden="">{`${OVER_SCREENS} { visibility: hidden !important; }`}</style> : null}
-      <div data-pasteup-layers={layers.length} data-pasteup-shown={shown ? "1" : "0"} className="pointer-events-none fixed inset-0" style={{ zIndex: LAYERS.pasteup, display: shown ? undefined : "none" }}>
-        {order.map((l) => {
-          const c = l.crop ?? { x: 0, y: 0, w: 1, h: 1 };
-          const on = l.id === selected;
-          return (
-            <div key={l.id} data-pasteup-layer={l.id} className="pointer-events-auto absolute" onPointerDown={(e) => down(e, l, "move")} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
-              style={{ left: l.x, top: l.y, width: l.w, height: l.h, opacity: l.opacity, overflow: "hidden", cursor: "move", touchAction: "none", outline: on ? `1px solid ${LIT}` : undefined, boxShadow: on ? `0 0 10px ${LIT}66` : undefined }}>
-              {urls[l.id]
-                ? <img src={urls[l.id]} alt="" draggable={false} style={{ position: "absolute", left: (-c.x * l.w) / c.w, top: (-c.y * l.h) / c.h, width: l.w / c.w, height: l.h / c.h, maxWidth: "none", userSelect: "none", pointerEvents: "none" }} />
-                : <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", fontSize: 11, color: "#f6f1ff", background: "rgba(8,6,14,.8)", border: `1px dashed ${EDGE}` }}>This picture isn't in this browser</div>}
-            </div>
-          );
-        })}
         {sel ? <Handles l={sel} down={down} move={move} up={up} /> : null}
         {sel ? (
           <div data-pasteup-tools={sel.id} className="pointer-events-auto absolute flex items-center gap-1" style={{ left: Math.max(4, Math.min(window.innerWidth - 300, sel.x)), top: sel.y > 40 ? sel.y - 32 : sel.y + sel.h + 6, padding: 3, borderRadius: 8, background: "rgba(8,6,14,.92)", border: `1px solid ${EDGE}` }} onPointerDown={(e) => e.stopPropagation()}>
@@ -198,7 +197,38 @@ export function PasteLayer() {
             }} />
           </div>
         ) : null}
+    </>
+  );
+  /* 🧱 LAYERS: drawn at the page root, so its rung is real (inside the top bar it ranked under the round). */
+  return createPortal(
+    <>
+      {!shown ? <style data-pasteup-hidden="">{`${OVER_SCREENS} { visibility: hidden !important; }`}</style> : null}
+      <div data-pasteup-layers={layers.length} data-pasteup-shown={shown ? "1" : "0"} className="pointer-events-none fixed inset-0" style={{ zIndex: LAYERS.pasteup, display: shown ? undefined : "none" }}>
+        {order.map((l) => {
+          const c = l.crop ?? { x: 0, y: 0, w: 1, h: 1 };
+          const on = l.id === selected;
+          return (
+            <div key={l.id} data-pasteup-layer={l.id} className="pointer-events-auto absolute" onPointerDown={(e) => down(e, l, "move")} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
+              style={{ left: l.x, top: l.y, width: l.w, height: l.h, opacity: l.opacity, overflow: "hidden", cursor: "move", touchAction: "none", outline: on ? `1px solid ${LIT}` : undefined, boxShadow: on ? `0 0 10px ${LIT}66` : undefined }}>
+              {urls[l.id]
+                ? <img src={urls[l.id]} alt="" draggable={false} style={{ position: "absolute", left: (-c.x * l.w) / c.w, top: (-c.y * l.h) / c.h, width: l.w / c.w, height: l.h / c.h, maxWidth: "none", userSelect: "none", pointerEvents: "none" }} />
+                : <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", fontSize: 11, color: "#f6f1ff", background: "rgba(8,6,14,.8)", border: `1px dashed ${EDGE}` }}>This picture isn't in this browser</div>}
+            </div>
+          );
+        })}
+        {marking ? null : controls}
       </div>
+      {/* 6: in Mark up, each picture's grip (and the picked one's corners and tools) over Mark up's layer. */}
+      {marking && shown && layers.length ? (
+        <div data-pasteup-grips={layers.length} className="pointer-events-none fixed inset-0" style={{ zIndex: LAYERS.markup + 1 }}>
+          {order.map((l) => (
+            <button key={l.id} type="button" data-pasteup-grip={l.id} aria-label="Move this picture (press to pick it)" title="Drag to move this picture; press to pick it (corners stretch it, ✕ deletes it)"
+              className="pointer-events-auto absolute" onPointerDown={(e) => down(e, l, "move")} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
+              style={{ left: l.x + 3, top: l.y + 3, width: 18, height: 18, padding: 0, borderRadius: 5, fontSize: 11, lineHeight: "16px", color: "#04121c", background: LIT, border: "1px solid #04121c", cursor: "move", touchAction: "none", opacity: l.id === selected ? 1 : 0.85 }}>✥</button>
+          ))}
+          {controls}
+        </div>
+      ) : null}
       {/* 3 and 4: the switch and the press, beside the layers. */}
       <div data-pasteup-bar="" className="fixed flex items-center gap-1" style={{ zIndex: LAYERS.pasteupBar, ...barAt, padding: 3, borderRadius: 8, background: "rgba(8,6,14,.92)", border: `1px solid ${EDGE}`, boxShadow: `0 0 8px ${LIT}33`, maxWidth: 420 }}>
         <span title="Pasted pictures on this board" style={{ fontSize: 11, fontWeight: 800, color: LIT, padding: "0 4px" }}>🧩 {layers.length}</span>

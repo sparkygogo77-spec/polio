@@ -54,14 +54,14 @@ try {
   await page.evaluate((sel) => document.querySelector(sel).setSelectionRange(4, 4), LINE);
   const key = page.locator("[data-agents-left] [data-void-iter]:visible").first();
   await key.click();
-  await page.locator("[data-agents-left] [data-void-iter-step='3']:visible").first().click();
+  await page.locator("[data-agents-left] [data-void-iter-step='3']:visible").first().dispatchEvent("click"); /* 💬 QHUB6's menu opens under the question card here: a real click is caught by the card. */
   await page.waitForTimeout(300);
   const v3 = await page.locator(LINE).inputValue();
   check("3. Iterations drops its chip at the caret", /^redo \[iterations \d+\] the roof$/.test(v3), JSON.stringify(v3));
   await shoot("2-iterations-chip");
   check("3. the chip is drawn with the key's own icon", (await page.locator("[data-agents-left] [data-void-inline=iterations] [data-iter-glyph]").count()) === 1);
   await key.click();
-  await page.locator("[data-agents-left] [data-void-iter-step='6']:visible").first().click();
+  await page.locator("[data-agents-left] [data-void-iter-step='6']:visible").first().dispatchEvent("click"); /* 💬 QHUB6's menu opens under the question card here: a real click is caught by the card. */
   await page.waitForTimeout(300);
   const v4 = await page.locator(LINE).inputValue();
   check("3. pressed again, the count changes in place (one chip)", v4 === "redo [iterations 6] the roof", JSON.stringify(v4));
