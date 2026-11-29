@@ -1,0 +1,8 @@
+{
+  "commit": "lane",
+  "at": "2026-11-29T10:00:00Z",
+  "added": [
+    { "words": "You can pick more than one option of a question: Pick adds an option (on the board, in the chat's card, or on the question page), Pick again takes it off, and one Choose sends every pick as the answer", "where": "[data-manager-send-picks]", "open": [], "in": "Builder → a coordinator's question (the Questions button, the chat's question card, or the big picture on the board)", "explain": "Before, Choose answered with one option at once. A question can still ask for one only (multi: false)." }
+  ],
+  "removed": []
+}

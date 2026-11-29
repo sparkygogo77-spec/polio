@@ -22,3 +22,21 @@ export function questionContext(about: { id: string; title: string }, shown: Sho
 export type Want = { id: string; key: string; n: number } | null;
 export const useWantOption = create<{ want: Want }>(() => ({ want: null }));
 export const wantOption = (id: string, key: string) => useWantOption.setState((s) => ({ want: { id, key, n: (s.want?.n ?? 0) + 1 } }));
+
+/**
+ * 💬 QHUB4 (J, 29 Nov ~06:15: "questions still small?"): the option a question opens big on, filling the board with no
+ * press first: the chat's pick, else the first. Null when it opens as it always did (a round's grid, or no pictures).
+ */
+export function bigOnOpen(kind: string, options: { key: string; picture?: string; pick?: boolean }[]): string | null {
+  if (kind !== "question" || !options.some((o) => !!o.picture)) return null;
+  return (options.find((o) => o.pick) ?? options[0])?.key ?? null;
+}
+
+/** 💬 QHUB4 Part 2 (J, 29 Nov: "make it multi selectable"): a press adds an option to J's picks, or takes it off again. */
+export const togglePick = (picks: string[], key: string): string[] => (picks.includes(key) ? picks.filter((k) => k !== key) : [...picks, key]);
+/** The answer every pick makes, in the options' order ("a, c"); one pick is a plain answer ("b"). */
+export const picksAnswer = (picks: string[], keys: string[]): string => keys.filter((k) => picks.includes(k)).join(", ");
+/** J's picks on the question open now, shared by the board's big view and the chat card (one question at a time). */
+export const usePicks = create<{ id: string; keys: string[] }>(() => ({ id: "", keys: [] }));
+export const flipPick = (id: string, key: string) => usePicks.setState((s) => ({ id, keys: togglePick(s.id === id ? s.keys : [], key) }));
+export const clearPicks = () => usePicks.setState({ id: "", keys: [] });

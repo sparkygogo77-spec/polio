@@ -141,11 +141,13 @@ export interface MessageVoidProps {
   toChat?: { chat: { id: string; name: string; code?: string; emoji?: string; messages?: { at: string; text: string }[] }; about: { id: string; title: string }; focus?: number } | null;
   /** 📋 QHUB2: the open question's card (coordpanel/QuestionInChat), just over the line, shown open or shut. */
   card?: React.ReactNode;
+  /** 💬 QHUB4 (J, 29 Nov 05:43): the question on screen; an Answer key over the + sends the typed words as its answer. */
+  answerTo?: { id: string } | null;
   className?: string;
   style?: React.CSSProperties;
 }
 
-export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", question = null, name, pictures = [], onPicture, asked = null, onModel, bare = false, open = true, lineStart = null, lineEnd = null, lineH = 32, onEscape, toChat = null, card = null, className, style }: MessageVoidProps) {
+export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", question = null, name, pictures = [], onPicture, asked = null, onModel, bare = false, open = true, lineStart = null, lineEnd = null, lineH = 32, onEscape, toChat = null, card = null, answerTo = null, className, style }: MessageVoidProps) {
   const typing = React.useRef<HTMLTextAreaElement>(null);
   const tint = React.useRef<HTMLDivElement>(null);
   /* 🪟 BEZEL part 3: docked, the line grows upward with the words (up to about seven lines), and back down. */
@@ -325,7 +327,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   };
   /* 🪟 BEZEL: the Iterations toggle by Send; on, the words carry one plain line asking for that many attempts. */
   const iter = useIterations((s) => s.n);
-  const send = async (kind: "say" | "note" | "new-chat" | "answer") => {
+  const send = async (kind: "say" | "note" | "new-chat" | "answer", answerId: string | null = null) => {
     const typed = text.trim();
     const words = withIterations(typed, iter);
     /* 🖍️ PICKMARK 2: the folded lines go first, each with its own pictures, then what is in the box: one message. */
@@ -346,10 +348,11 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     if (kind === "new-chat" && kept.length && !busy && coord) return sendEdits(words, "new-chat");
     if (kind === "say" && many) return sendLines();
     if (busy || !typed || !coord) return;
-    if (kind === "answer" && !question) return;
+    const aid = answerId ?? question?.id ?? null;
+    if (kind === "answer" && !aid) return;
     setBusy(true); setSays("");
     const r = kind === "answer"
-      ? await post(ANSWER_URL, { id: question!.id, answer: words })
+      ? await post(ANSWER_URL, { id: aid!, answer: words })
       : await post(`${HELPER_ORIGIN}/lanes/press`, { kind, target: kind === "note" && question ? question.id : coord.id, text: words }, true);
     setBusy(false);
     if (!r.ok) { setSays(r.says); return; }
@@ -505,7 +508,6 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         </button>
       ) : null}
       {question && open ? <p data-void-question={question.id} style={{ position: "relative", zIndex: 1, margin: 0, padding: "4px 14px", fontSize: 11, color: "#ffd0d0" }}>Open question · {question.question}</p> : null}
-      {card}
       <form data-void-input="" data-void-ventures={ventureList.length} onSubmit={(e) => { e.preventDefault(); void send(question ? "answer" : "say"); }}
         style={{ position: "relative", zIndex: 1, flex: "0 0 auto", display: "flex", flexDirection: "column", padding: bare ? (open ? "4px 0 0 10px" : "0 0 0 10px") : "8px 10px 9px", gap: bare && !open ? 2 : 6, background: bare ? "#000" : "linear-gradient(to bottom, rgba(0,0,0,0), rgba(0,0,0,.85) 26px)" }}>
         {/* 🪟 BEZEL part 3: shut, the panel is its line alone (and the edit stack when asked); the rest shows open. */}
@@ -530,6 +532,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         <NotePrompt tone={colour.outer} stacked={bare} />
         {/* ✏️ MARKBOX (J, 28 Nov: "put these prompt lines as colored matched IN the coordinator terminal"): each mark on a model, the red cube where the number is. */}
         <ModelLines />
+        {bare ? null : card}
         {bare ? null : typeRow}
         {bare && !open ? null : <SizeReadLine text={text} caretLine={caretLine} past={past} />}
         <span data-void-keys="" hidden={bare && !open} style={{ display: bare && !open ? "none" : "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
@@ -572,6 +575,14 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
             {(bare ? (sayBad ? says : "") : says) || (forChat ? `Enter sends to ${chatCode}; the coordinator relays it · Shift+Enter writes on` : "Enter sends · Shift+Enter: a new line · Ctrl+Enter sends the lines as notes · paste or drop a picture")}
           </span>
         )}
+        {/* 💬 QHUB4 (J, 29 Nov 05:42: "inside the coordinator's terminal text box"): the question card sits in the box, just over the line. */}
+        {bare ? card : null}
+        {/* …and (05:43) a key on top of the + sends what is typed as THE answer to the question on screen. */}
+        {answerTo ? (
+          <button type="button" data-void-answer={answerTo.id} disabled={busy || !text.trim()} title={text.trim() ? "Send what you typed as the answer to this question" : "Type the answer in the line first"}
+            onClick={() => void send("answer", answerTo.id)}
+            style={{ alignSelf: "flex-end", marginRight: 8, height: 22, padding: "0 10px", borderRadius: 6, fontSize: 11, fontWeight: 800, cursor: text.trim() ? "pointer" : "default", color: "#06130a", background: colour.outer, border: 0, opacity: text.trim() ? 1 : 0.55 }}>Answer</button>
+        ) : null}
         {bare ? typeRow : null}
       </form>
     </section>
