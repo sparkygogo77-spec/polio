@@ -1402,7 +1402,10 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     const x = x0;
     setFocusQ(id);
     /* A question opens on its chat's pane: an open terminal shuts to show it. */
-    if (isDocked) { setTermOpen(false); setProducts(false); }
+    /* ✉ MSGBOX P3.1 (J, 28 Nov: "clicking things is still seeming to save the previous line i had open … manual thing
+       from now on"): while he has a line written, a click elsewhere leaves his open box as it is. */
+    const writing = !!document.querySelector<HTMLTextAreaElement>("[data-agents-left] [data-void-text-input]")?.value.trim();
+    if (isDocked) { if (!writing) setTermOpen(false); setProducts(false); }
     /* Mark 27: a chat's question opens in place on its pane, which stretches down; never over the column. */
     if (x && col.panes.some((y) => y.id === x.id)) {
       setOpened(null);
