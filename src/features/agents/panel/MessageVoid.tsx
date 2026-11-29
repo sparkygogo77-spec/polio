@@ -181,6 +181,8 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   const lineColoured = React.useMemo(() => lineColours(text), [text]);
   const [busy, setBusy] = React.useState(false);
   const [says, setSays] = React.useState("");
+  /* 🎛️ PANEL2: a "Saved …" or "Answered …" is not a warning: it never stands over the line. */
+  const sayBad = !!says && !/^(Saved|Answered)/.test(says);
   const who = name || coord?.code || "the coordinator";
   /* 💭 BUBBLE: Mark up's kept edits wait here as chips beside J's words; Send carries both in one press. */
   React.useEffect(() => loadKept(), []);
@@ -560,9 +562,11 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
               screen"): the head's Questions & guides, one small key here; a press opens the same list on the right. */}
           <QuestionsKey feed={feed} tone={colour.inner} />
         </span>
-        {bare && !open && !says ? null : (
-          <span data-void-says="" role="status" style={{ fontSize: 10.5, color: says && !says.startsWith("Saved") && !says.startsWith("Answered") ? "#ffc9c9" : DIM, paddingRight: bare ? 10 : 0 }}>
-            {says || (forChat ? `Enter sends to ${chatCode}; the coordinator relays it · Shift+Enter writes on` : "Enter sends · Shift+Enter: a new line · Ctrl+Enter sends the lines as notes · paste or drop a picture")}
+        {/* 🎛️ PANEL2 (J's e3, "remove warning now"): "Saved on your PC. The coordinator reads it on its next turn…" no
+            longer stands over the line after every send. Only a send that failed says so here; open, the plain hint. */}
+        {bare && !open && !sayBad ? null : (
+          <span data-void-says="" data-void-says-bad={sayBad ? "" : undefined} role="status" style={{ fontSize: 10.5, color: sayBad ? "#ffc9c9" : DIM, paddingRight: bare ? 10 : 0 }}>
+            {(bare ? (sayBad ? says : "") : says) || (forChat ? `Enter sends to ${chatCode}; the coordinator relays it · Shift+Enter writes on` : "Enter sends · Shift+Enter: a new line · Ctrl+Enter sends the lines as notes · paste or drop a picture")}
           </span>
         )}
         {bare ? typeRow : null}

@@ -1799,6 +1799,17 @@
         { "words": "🪟 The Focus box over the board is back: the count, On its own, Take this piece off the wheel, On the board", "where": "[data-focus-bar]", "open": [], "in": "Builder → Focus (an Interface build)", "explain": "It went by mistake: the box you asked to delete was the chat's dark terminal box. The wheel and the piece's name stay up in the top bar." }
       ],
       "removed": []
+    },
+    {
+      "merge": 249,
+      "commit": "lane",
+      "at": "2026-11-29T05:00:00Z",
+      "added": [
+        { "words": "🎛️ A chat's memory row sits at the end of its own conversation, not in its head", "where": "[data-card-pills]", "explain": "Press a chat's line to see its conversation; the row is the last line of it.", "in": "Agents → coordinator panel" }
+      ],
+      "removed": [
+        { "words": "The \"Saved on your PC\" line over the terminal line after every send (a failed send still says so)" }
+      ]
     }
   ]
 }
