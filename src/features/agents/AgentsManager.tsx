@@ -650,7 +650,7 @@ function AskedBy({ chat, who, children }: { chat?: LaneChat; who: string; childr
 }
 
 /** A question whole, over its coordinator's column (rules §5): everything needed to answer, every Choose showing. */
-function QuestionPage({ d, at, of, label, who, chat, now, width, back = "◂ Back to the chats", onBack, onStep, onAnswered, onSlides, onDelete }: { d: Decision; at: number; of: number; label: string; who: string; /** 🧩 SETPICK: shown away from its chat's pane, the question sits in that chat's pane here. */ chat?: LaneChat; now: number; width: number; back?: string; onBack: () => void; onStep: (by: number) => void; onAnswered: (d: Decision) => void; onSlides?: () => void; onDelete?: (id: string) => void }) {
+function QuestionPage({ d, at, of, label, who, chat, now, width, back = "◂ Back to the chats", base = "", onBack, onStep, onAnswered, onSlides, onDelete }: { d: Decision; at: number; of: number; label: string; who: string; /** 🧩 SETPICK: shown away from its chat's pane, the question sits in that chat's pane here. */ chat?: LaneChat; now: number; width: number; back?: string; /** 💬 QHUB3: where pictures are read; with it each option shows its picture. */ base?: string; onBack: () => void; onStep: (by: number) => void; onAnswered: (d: Decision) => void; /** Open the pictures full screen on the board, on option `key` when given. */ onSlides?: (key?: string) => void; onDelete?: (id: string) => void }) {
   const [busy, setBusy] = React.useState(false);
   const [said, setSaid] = React.useState("");
   const [text, setText] = React.useState("");
@@ -699,11 +699,17 @@ function QuestionPage({ d, at, of, label, who, chat, now, width, back = "◂ Bac
         {d.how ? <><dt className="font-bold text-white">How</dt><dd className="m-0">{d.how}</dd></> : null}
       </dl>
       {/* A question with pictures: they need the whole view, one press away. */}
-      {onSlides && hasPictures(d) ? <button type="button" data-manager-open-slides={d.id} className="self-start rounded-md font-black" style={{ padding: "3px 12px", fontSize: 12, color: "#04121c", background: "#fff", textShadow: "none" }} onClick={onSlides}>Compare the pictures across the screen</button> : null}
+      {onSlides && hasPictures(d) ? <button type="button" data-manager-open-slides={d.id} className="self-start rounded-md font-black" style={{ padding: "3px 12px", fontSize: 12, color: "#04121c", background: "#fff", textShadow: "none" }} onClick={() => onSlides()}>Compare the pictures across the screen</button> : null}
       {d.context ? <details data-manager-question-background="" style={{ fontSize: 12, color: SOFT }}><summary className="cursor-pointer" style={{ color: "#9fe3ff" }}>Background</summary><p className="m-0 mt-1 whitespace-pre-wrap">{d.context}</p></details> : null}
       <div data-manager-options={across} className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${across}, minmax(0, 1fr))` }}>
         {d.options.map((o, i) => (
           <Block key={o.key} kind={o.pick ? "verdant" : "azure"} seed={`${d.id}:${o.key}`} at={i} data-manager-option={o.key} className="flex flex-col gap-1 rounded-lg" style={{ padding: "11px 13px 11px" }}>
+            {/* 💬 QHUB3 (J, 29 Nov): the option's picture; a press opens it full screen on the board, where ‹ › swap the others. */}
+            {base && o.picture && pictureKind(o.picture) === "image" ? (
+              <button type="button" data-manager-option-picture={o.key} title={onSlides ? "Full screen on the board: ‹ › swap the others" : o.label} disabled={!onSlides} onClick={() => onSlides?.(o.key)} style={{ display: "block", width: "100%", padding: 0, border: 0, background: "none", cursor: onSlides ? "zoom-in" : "default" }}>
+                <SafePicture src={pictureUrl(base, o.picture)} alt={o.label} style={{ display: "block", width: "100%", aspectRatio: "3 / 2", objectFit: "contain", borderRadius: 4, background: "rgba(0,0,0,.4)" }} />
+              </button>
+            ) : null}
             <span style={{ fontSize: 12.5, lineHeight: 1.25 }}><b>{o.key.toUpperCase()}</b> {o.label}{o.pick ? <span data-manager-pick="" className="ml-1 rounded-full px-1.5 font-bold" style={{ fontSize: 10, color: "#04140b", background: STATE_COLOUR.done, textShadow: "none" }}>pick</span> : null}</span>
             {o.desc ? <span style={{ fontSize: 11, lineHeight: 1.3, color: SOFT }}>{o.desc}</span> : null}
             <button type="button" data-manager-choose={o.key} disabled={busy} onClick={() => void press(o.key)} className="mt-auto self-start rounded-md font-black" style={{ padding: "3px 12px", fontSize: 12, color: "#04121c", background: "#fff", textShadow: "none" }}>Choose</button>
@@ -1788,7 +1794,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                   {q && feed ? (
                     <QuestionPage key={q.id} d={q} at={Math.max(0, qList.indexOf(q))} of={Math.max(1, qList.length)} label={page?.kind === "question" ? page.label : ""} who={chatsAbout(feed, q.about)[0] ? labelOf(chatsAbout(feed, q.about)[0]!) : ""} chat={chatsAbout(feed, q.about)[0]} now={now} width={colW - 2 * (RING.outer + RING.inner + RING.pad)}
                       onBack={() => setOpened(null)} onStep={(by) => { const n = qList[qList.indexOf(q) + by]; if (n && page?.kind === "question") openQuestionHere(n.id, qList, page.label); }}
-                      onAnswered={() => { setOpened(null); setTimeout(() => void readLanes(), 300); }} onDelete={deleteItem} />
+                      onAnswered={() => { setOpened(null); setTimeout(() => void readLanes(), 300); }} onDelete={deleteItem}
+                      base={base} onSlides={slides.some((x) => x.id === q.id) ? (key) => showInChat(slides.findIndex((x) => x.id === q.id), key ?? null) : undefined} />
                   ) : page?.kind === "all" && feed && groups ? (
                     <AllQuestions feed={feed} groups={groups} label={coordLabel(col)} now={now} onBack={() => setOpened(null)} onOpen={(d, list) => openQuestionHere(d.id, list, list === groups.fresh ? "new" : list === groups.older ? "older" : (chatsAbout(feed, d.about)[0]?.code || col.label))} onDelete={deleteItem} />
                   ) : cubeChat && feed ? (
