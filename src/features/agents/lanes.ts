@@ -405,14 +405,16 @@ export function readDecisions(raw: unknown): Decision[] {
   for (const d of raw as Record<string, unknown>[]) {
     if (!d || typeof d.id !== "string" || !d.id || typeof d.question !== "string") continue;
     const options: DecisionOption[] = [];
+    /* Question pictures go where round pictures go (C51, 29 Nov: "Picture not found" on every option): a path written from
+       the Pleo root ("handovers/open/...") is read from under handovers/, as rounds and checks already are. */
     for (const o of Array.isArray(d.options) ? (d.options as Record<string, unknown>[]) : []) {
       if (!o || typeof o.key !== "string" || !o.key) continue;
       const diff = readDiff(o.diff);
       /* 💬 QHUB6 Part 2 (J, 19:18: the flip-speed question showed none of its A-D): its words may be `gives` or `why`, not only `desc`. */
       const glb = /\.(glb|gltf)$/i.test(words(o.glb).trim()) ? words(o.glb).trim() : "";
-      options.push({ key: o.key, label: words(o.label) || o.key, desc: words(o.desc) || words(o.gives) || words(o.why), picture: pictureKind(words(o.picture)) ? words(o.picture) : "", pick: o.pick === true, ...(diff.length ? { diff } : {}), ...(glb ? { glb, ...(words(o.model).trim() ? { model: words(o.model).trim() } : {}) } : {}) });
+      options.push({ key: o.key, label: words(o.label) || o.key, desc: words(o.desc) || words(o.gives) || words(o.why), picture: pictureKind(underHandovers(words(o.picture))) ? underHandovers(words(o.picture)) : "", pick: o.pick === true, ...(diff.length ? { diff } : {}), ...(glb ? { glb, ...(words(o.model).trim() ? { model: words(o.model).trim() } : {}) } : {}) });
     }
-    out.push({ id: d.id, order: typeof d.order === "number" ? d.order : 1e9, about: words(d.about), question: d.question, why: words(d.why), options, answer: words(d.answer), answeredAt: words(d.answeredAt), area: pictureKind(words(d.area)) ? words(d.area) : "", ask: words(d.ask), askedAt: words(d.askedAt), what: words(d.what), how: words(d.how), context: words(d.context), asked: words(d.asked) || words(d.askedAt), askedBy: words(d.askedBy), carried: words(d.carried),
+    out.push({ id: d.id, order: typeof d.order === "number" ? d.order : 1e9, about: words(d.about), question: d.question, why: words(d.why), options, answer: words(d.answer), answeredAt: words(d.answeredAt), area: pictureKind(underHandovers(words(d.area))) ? underHandovers(words(d.area)) : "", ask: words(d.ask), askedAt: words(d.askedAt), what: words(d.what), how: words(d.how), context: words(d.context), asked: words(d.asked) || words(d.askedAt), askedBy: words(d.askedBy), carried: words(d.carried),
       ...(words(d.owner) ? { owner: words(d.owner) } : {}), ...(words(d.lane) ? { lane: words(d.lane) } : {}), ...(d.closed === true || !!words(d.closedAt).trim() || !!words(d.answeredAt).trim() ? { closed: true } : {}), multi: d.multi !== false });
   }
   return out.map((d, i) => ({ d, i })).sort((a, b) => a.d.order - b.d.order || a.i - b.i).map((x) => x.d);
