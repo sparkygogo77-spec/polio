@@ -85,3 +85,22 @@ export function askLines(a: AskWords, o: AskOption, multi: boolean | null): stri
   if (multi !== null) out.push(multi ? "Pick as many as you like; Choose sends them all." : "Choose sends the one in view.");
   return out;
 }
+
+/**
+ * 💬 QHUB5 Part 2 (J, 29 Nov: "i just want them in one place at the bottom of the most recent message of the coordinator
+ * right below its text"): every open question for that one card: the picture ones as they are (slides), then each
+ * word-only question once, as a question slide of its own (it opens no big view; the card answers it).
+ */
+type Asked = { id: string; question: string; about: string };
+type Chatty = { name: string };
+export function withWordQuestions<S extends { id: string }, D extends Asked, C extends Chatty>(slides: S[], questions: D[], chatOf: (d: D) => C | undefined): (S | { kind: "question"; id: string; title: string; who: string; chat?: C; d: D })[] {
+  const seen = new Set(slides.map((s) => s.id));
+  const out: (S | { kind: "question"; id: string; title: string; who: string; chat?: C; d: D })[] = [...slides];
+  for (const d of questions) {
+    if (seen.has(d.id)) continue;
+    seen.add(d.id);
+    const chat = chatOf(d);
+    out.push({ kind: "question", id: d.id, title: d.question, who: chat?.name ?? d.about, ...(chat ? { chat } : {}), d });
+  }
+  return out;
+}

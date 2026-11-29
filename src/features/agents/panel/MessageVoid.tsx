@@ -147,6 +147,9 @@ export interface MessageVoidProps {
   style?: React.CSSProperties;
 }
 
+/** 💬 QHUB5 Part 2: the index of the newest line by `who`, or -1. */
+export const lastFrom = (lines: { who: string }[], who: string): number => { for (let i = lines.length - 1; i >= 0; i--) if (lines[i]!.who === who) return i; return -1; };
+
 export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", question = null, name, pictures = [], onPicture, asked = null, onModel, bare = false, open = true, lineStart = null, lineEnd = null, lineH = 32, onEscape, toChat = null, card = null, answerTo = null, className, style }: MessageVoidProps) {
   const typing = React.useRef<HTMLTextAreaElement>(null);
   const tint = React.useRef<HTMLDivElement>(null);
@@ -392,6 +395,8 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     setSays(id === coord?.id ? SAY_WHEN : "Sent. The chat reads your answer on its next turn.");
     return null;
   };
+  /* 💬 QHUB5 Part 2: the question card's place: right under the coordinator's newest message (its last "them" line). */
+  const cardAfter = React.useMemo(() => lastFrom(lines, "them"), [lines]);
   /* 🔤 CHATTEXT Part 5, P5.1: each question card is an item of the list, after the last line written before it was asked. */
   const asks = useTurnAsks(coord ? askWho : [], answerAsk);
   const askAfter = React.useMemo(() => {
@@ -492,8 +497,10 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
           <ChatLine key={l.key} who={l.who} prefs={textPrefs} ink={INK} log={LOG} text={scrub(priv, l.text)}
             dataAttrs={{ "data-void-line": l.who, "data-void-at": l.at }}
             head={heads[i] ? <span data-void-who="">{heads[i]}</span> : undefined} />
+          {i === cardAfter && card ? <li data-void-card-under={l.key} style={{ listStyle: "none" }}>{card}</li> : null}
           {(askAfter.get(i) ?? []).map(askRow)}
         </React.Fragment>))}
+        {cardAfter < 0 && card ? <li data-void-card-under="" style={{ listStyle: "none" }}>{card}</li> : null}
       </ol>
       {/* 🔤 CHATTEXT Part 2, P2.2 (J, 27 Nov: "remove the queue line of images/questions to the very top of the black
           terminal box … a collapsible dropdown from the top that floats over the terminal instead of shoving space for
@@ -532,7 +539,6 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         <NotePrompt tone={colour.outer} stacked={bare} />
         {/* ✏️ MARKBOX (J, 28 Nov: "put these prompt lines as colored matched IN the coordinator terminal"): each mark on a model, the red cube where the number is. */}
         <ModelLines />
-        {bare ? null : card}
         {bare ? null : typeRow}
         {bare && !open ? null : <SizeReadLine text={text} caretLine={caretLine} past={past} />}
         <span data-void-keys="" hidden={bare && !open} style={{ display: bare && !open ? "none" : "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
@@ -576,7 +582,6 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
           </span>
         )}
         {/* 💬 QHUB4 (J, 29 Nov 05:42: "inside the coordinator's terminal text box"): the question card sits in the box, just over the line. */}
-        {bare ? card : null}
         {/* …and (05:43) a key on top of the + sends what is typed as THE answer to the question on screen. */}
         {answerTo ? (
           <button type="button" data-void-answer={answerTo.id} disabled={busy || !text.trim()} title={text.trim() ? "Send what you typed as the answer to this question" : "Type the answer in the line first"}

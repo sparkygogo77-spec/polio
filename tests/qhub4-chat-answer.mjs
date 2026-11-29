@@ -20,7 +20,8 @@ assert.equal(q.answer, undefined, "a skip is not an answer");
 const mv = readFileSync(new URL("../src/features/agents/panel/MessageVoid.tsx", import.meta.url), "utf8");
 assert.ok(!/\{card\}\r?\n\s*<form data-void-input=/.test(mv), "the card is no longer its own box over the line");
 const form = mv.slice(mv.indexOf("<form data-void-input="), mv.indexOf("</form>"));
-assert.match(form, /bare \? card : null/, "the card is inside the typing box (docked)");
+/* 💬 QHUB5 Part 2 (J, 29 Nov): the card left the box for the coordinator's newest message (tests/qhub5-one-place.mjs). */
+assert.doesNotMatch(form, /\{card\}|bare \? card/, "the card is not in the typing box any more");
 assert.match(mv, /data-void-answer=/, "an Answer key over the +");
 assert.match(mv, /answerTo/, "it answers the question on screen");
 const card = readFileSync(new URL("../src/features/agents/coordpanel/QuestionInChat.tsx", import.meta.url), "utf8");

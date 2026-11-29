@@ -26,7 +26,8 @@ for (const k of ["data-chat-question-from", "openChatLink(chat.id)", "data-chat-
 // 3. It sits in the current coordinator's chat, over its line, and drives the board.
 const mv = src("src/features/agents/panel/MessageVoid.tsx");
 /* 💬 QHUB4 moved the card inside the typing box (J, 29 Nov 05:42); fixed to base, see tests/qhub4-chat-answer.mjs. */
-assert.ok(/bare \? card : null/.test(mv), "the chat draws the card just over its line, inside the box");
+/* 💬 QHUB5 Part 2 (J, 29 Nov) moved it again: under the coordinator's newest message (tests/qhub5-one-place.mjs). */
+assert.ok(/i === cardAfter && card/.test(mv), "the chat draws the card under the coordinator's newest message");
 const am = src("src/features/agents/AgentsManager.tsx");
 /* 💬 QHUB4 Part 3: the box keeps the coordinator's own questions; a lane's sits in its pane (tests/qhub4-where.mjs). */
 assert.ok(am.includes("card={col.current ? cardFor("), "only the current coordinator's chat holds it");
