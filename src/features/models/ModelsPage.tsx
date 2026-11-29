@@ -172,6 +172,7 @@ export function ModelsPage() {
         takeTime: () => st!.takeTime(),
         /* 🐢 STUTTER (tests/stutter-firstperson.mjs): ride a game camera, and the canvas as drawn now. */
         follow: (c: "1P" | "3P-BACK" | "3P-FRONT" | null) => st!.setFollow(c),
+        hidden: () => st!.hiddenInFirst(),
         still: () => { st!.draw(); return st!.renderer.domElement.toDataURL("image/png"); },
         /* 🎮 PLAYTEST (tests/playtest-aim.mjs): hold the take at a time, to see the aim marker after a shot. */
         hold: (seconds: number) => { st!.seek(seconds); st!.paused = true; st!.dirty = true; },
