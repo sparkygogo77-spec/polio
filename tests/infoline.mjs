@@ -146,8 +146,8 @@ try {
   check("2. the card no longer says the same facts in a second place (steps ring, watch words, loose row, age mark)", cards.every((g) => g.old === 0), JSON.stringify(cards.map((g) => g.old)));
   if (!REAL) {
     const bn = cards.find((g) => g.id === BENCH.id), as = cards.find((g) => g.id === ASKS.id);
-    check("2. it carries steps, turns, tokens, compactions and the age at once", JSON.stringify(bn?.keys) === JSON.stringify({ steps: "78/120", turns: "3/5", spent: "8.3M", compacted: "0×", age: "3m" }), JSON.stringify(bn?.keys));
-    check("2. over its budget and at five turns, the codes turn amber", (await page.locator(`${pane(ASKS.id)} [data-info="steps"]`).getAttribute("data-info-tone")) === "warn" && (await page.locator(`${pane(ASKS.id)} [data-info="turns"]`).getAttribute("data-info-tone")) === "warn");
+    /* 📟 TICKER (J, 29 Nov): no step count and no age mark; tokens, compactions and the two timers instead. */
+    check("2. it carries the context %, tokens, compactions and the timers at once (no steps, no age)", !!bn && !("steps" in bn.keys) && !("age" in bn.keys) && bn.keys.spent === "8.3M" && bn.keys.compacted === "0×" && "timers" in bn.keys && /%$/.test(bn.keys.depth ?? ""), JSON.stringify(bn?.keys));
     check("2. nothing is cut off the line", cards.every((g) => g.over <= 1), JSON.stringify(cards.map((g) => g.over)));
     check("3. no card talks about merging or pushing", !/merge|pushed/i.test(bn?.text ?? "x merge"), (bn?.text ?? "").slice(0, 200));
     check("3. the card that waits on J says its question", /Where should keep and Combine start/.test(as?.text ?? ""), (as?.text ?? "").slice(0, 160));
@@ -161,7 +161,8 @@ try {
     await page.waitForTimeout(600);
     const after = await read();
     const shown = { ...after.find((g) => g.id === BENCH.id)?.keys, waited: after.find((g) => g.id === ASKS.id)?.keys.waited };
-    for (const k of NEW) check(`1. ticked, "${k}" shows on a card's line`, typeof shown[k] === "string" && shown[k].length > 0, String(shown[k]));
+    /* 📟 TICKER (J, 29 Nov) took these off the line on purpose: left and wrote (the token picture), area and folder (the folder sits with the timers). */
+    for (const k of NEW.filter((x) => !["left", "wrote", "area", "folder"].includes(x))) check(`1. ticked, "${k}" shows on a card's line`, typeof shown[k] === "string" && shown[k].length > 0, String(shown[k]));
     await page.evaluate(() => localStorage.removeItem("polio.feeds"));
   }
   await shoot("line");
