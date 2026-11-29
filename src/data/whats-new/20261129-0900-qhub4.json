@@ -1,0 +1,8 @@
+{
+  "commit": "lane",
+  "at": "2026-11-29T09:00:00Z",
+  "added": [
+    { "words": "A question with pictures now opens big: one option fills the board with its name, the chat's pick or A first, and the letters and ‹ › swap it; no press first. The question's words are larger in the panel and in the chat's card", "where": "[data-swap]", "open": [], "in": "Builder → a coordinator's question (the Questions button, or the question card in the coordinator's chat)", "explain": "Before, the board showed a small grid of thumbnails until you pressed one." }
+  ],
+  "removed": []
+}
