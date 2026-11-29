@@ -61,6 +61,12 @@ export function openTake(o: Option): string {
   f.view({ ...t, ext: "glb" });
   return "";
 }
+/** 💬 QHUB6: the question's model takes and what each does differently, for the model view's bar. */
+export function publishTakes(options: Option[]) {
+  setAskTakes(options.flatMap((x) => { const t = modelTake(x, HELPER_ORIGIN); return t ? [{ model: t.name, key: x.key, label: x.label, says: diffOf(options, x.key).map((d) => d.says) }] : []; }));
+}
+/** 💬 QHUB6 Part 2: whether a slide's options are model takes (it then opens in the model view, not as pictures). */
+export const hasTakes = (options: Option[]) => options.some((o) => !!modelTake(o, HELPER_ORIGIN));
 export function openAllTakes(options: Option[]): string {
   const takes = options.map((o) => modelTake(o, HELPER_ORIGIN)).filter((t): t is { name: string; url: string } => !!t);
   const f = floatHook();
@@ -74,7 +80,7 @@ const modelKey: React.CSSProperties = { height: 24, padding: "0 10px", borderRad
 /** The sets of a slide that need a choice each: a several-set round's; none for a question or a plain round. */
 export const setsOf = (s: Slide): RoundSet[] => (s.kind === "round" && isMultiSet(s.r) ? s.r.sets : []);
 export const optionsOf = (s: Slide): Option[] => s.kind === "question"
-  ? s.d.options.map((o) => ({ key: o.key, label: o.label, picture: o.picture ?? "", crop: WHOLE, pick: o.pick, desc: o.desc, set: "", chosen: false, ...(o.diff ? { diff: o.diff } : {}) }))
+  ? s.d.options.map((o) => ({ key: o.key, label: o.label, picture: o.picture ?? "", crop: WHOLE, pick: o.pick, desc: o.desc, set: "", chosen: false, ...(o.diff ? { diff: o.diff } : {}), ...(o.glb ? { glb: o.glb, ...(o.model ? { model: o.model } : {}) } : {}) }))
   : s.r.options.map((o) => {
     const set = isMultiSet(s.r) ? setOf(s.r, o.key) : undefined;
     return { key: o.key, label: o.label, picture: o.picture ?? "", crop: o.crop ?? s.r.crop ?? WHOLE, pick: set ? set.pick === o.key : s.r.pick === o.key, desc: o.desc ?? "", ...(o.diff ? { diff: o.diff } : {}), set: set?.key ?? "", chosen: !!set && chosenKeys(set).includes(o.key), ...(o.variant ? { variant: o.variant } : {}), ...(o.glb ? { glb: o.glb, ...(o.model ? { model: o.model } : {}) } : {}) };
@@ -564,9 +570,7 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
   /* 💬 QHUB6 (J, 29 Nov 19:02: "the differences … exemplified better while im going through a view … the outline new
      updates glow and thers a small explanation"): what the option in view does that the others don't, glowing. */
   const dif = React.useMemo(() => (o ? diffOf(options, o.key) : []), [options, o]);
-  React.useEffect(() => {
-    setAskTakes(options.flatMap((x) => (x.model ? [{ model: x.model, key: x.key, label: x.label, says: diffOf(options, x.key).map((d) => d.says) }] : [])));
-  }, [options]);
+  React.useEffect(() => { publishTakes(options); }, [options]);
   /* 💬 QHUB5 (J, 29 Nov: "a console above or below explaining the exactly what the coordinator wants to know from me"). */
   const asks = askLines(slide.kind === "question"
     ? { who: chat?.code || chat?.name || slide.who, question: slide.d.question, what: slide.d.what, why: slide.d.why, how: slide.d.how }
