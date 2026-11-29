@@ -1819,6 +1819,15 @@
         { "words": "The Bench has a second ring: your Claude chats, each in its colour and emoji, sized by what it uses; the middle says CPU or RAM, whichever is heavier, with the amount", "where": "[data-bench-chat-ring]", "explain": "Each chat counts everything it runs (shells, test servers, browsers). Claude programs no chat owns are the grey part. Needs the Polio Helper update.", "in": "top bar → Bench", "path": ["[data-bench-button]"] }
       ],
       "removed": []
+    },
+    {
+      "merge": 251,
+      "commit": "lane",
+      "at": "2026-11-29T02:39:41.997Z",
+      "added": [
+        { "where": "[data-graphs-key]", "explain": "Hover a kit under the graph to light the chats that use it.", "words": "📈 Usage: one key opens every chat now as bars on one graph (running programs and kit icons on them), Running on this PC, kits, and chat lengths over time", "in": "Builder → C-Panel head → Usage (the chart key)" }
+      ],
+      "removed": []
     }
   ]
 }
