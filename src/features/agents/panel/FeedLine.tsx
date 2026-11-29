@@ -17,6 +17,7 @@ import { jobsOf } from "../watch/watch";
 import { DEFAULT_PICKS, FEEDS, LEFT_OUT, LINE_JOIN, extrasOf, moreOf, readPicks, runningLine, type FeedKey, type FeedPicks } from "./feedWords";
 import { readMarkSet, type MarkSet } from "./InfoLine";
 import { inkOf, inkStyle, skillsOf } from "./skills";
+import { KitText } from "../skilltree/KitText";
 import { NEWS_INK, NEWS_WORDS, newsSeconds, type NewsItem } from "./ticker";
 
 export const FEEDS_KEY = "polio.feeds";
@@ -87,7 +88,7 @@ export function FeedLine({ chat, priv = false, age = "", say, act = false, tail,
       </span>
       {/* 📊 INFOLINE: words J must act on read from their start (a question cut at its end, never at its beginning). */}
       {news && news.length ? <NewsTicker items={news} /> : act && said ? <span data-feed-line-words="" data-feed-newest="" className="min-w-0 flex-1 truncate" style={{ color: "#ffc9c9" }}>{said}</span> : now ? (
-        <span key={now} data-feed-line-words="" data-feed-newest="" data-feed-count={parts.length} className="min-w-0 flex-1 truncate" style={{ color: INK, ...ink, animation: "polio-feed-in .35s ease-out" }}>{now}</span>
+        <span key={now} data-feed-line-words="" data-feed-newest="" data-feed-count={parts.length} className="min-w-0 flex-1 truncate" style={{ color: INK, ...ink, animation: "polio-feed-in .35s ease-out" }}><KitText text={now} /></span>
       ) : <span data-feed-idle="" className="min-w-0 flex-1 truncate" style={{ color: DIM }}>{idle}</span>}
       {tail}
       {onOpen ? <span aria-hidden data-feed-caret="" style={{ color: DIM, fontSize: 9, flexShrink: 0, transform: open ? "rotate(180deg)" : undefined, transition: "transform .15s" }}>▾</span> : null}

@@ -4,6 +4,8 @@
  * each kit is a colour pair; a chat's line text runs from its first skill's pair into the next one's, so two chats
  * with the same skills read alike and a different mix reads different. The colour means the skill, nothing else.
  */
+import { kitById } from "../skilltree/kits";
+import { iconOf } from "../skilltree/KitIcon";
 import { Box, Cable, Compass, FlaskConical, GitPullRequest, Hammer, Palette, PenTool, Search, SquareTerminal, type LucideIcon } from "lucide-react";
 
 export interface SkillLook { key: string; words: string; a: string; b: string; Icon: LucideIcon }
@@ -27,7 +29,10 @@ export const skillKey = (s: string): string => s.trim().toLowerCase().replace(/^
 
 export function lookOf(s: string): SkillLook {
   const k = skillKey(s);
-  return SKILLS[k] ?? { key: k, words: k.replace(/-/g, " "), ...OTHER };
+  /* 🧰 KITSPAGE: one icon set: a kit the Kits page knows takes its icon and colour from there (kitById / iconOf). */
+  const own = SKILLS[k], kit = kitById(k);
+  if (kit) return { key: k, words: own?.words ?? kit.name, a: kit.colour, b: own?.b ?? kit.colour, Icon: iconOf(k) };
+  return own ?? { key: k, words: k.replace(/-/g, " "), ...OTHER };
 }
 
 /** A chat's skills, its kit first; a coordinator with none is a coordinator. Repeats said once. */
