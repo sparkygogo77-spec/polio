@@ -14,6 +14,8 @@ import { openChatLink } from "../panel/TurnAsk";
 import { post } from "../panel/MessageVoid";
 import { ANSWER_URL } from "../Decisions";
 import { HELPER_ORIGIN } from "../context";
+import { iconOf } from "../chatLook";
+import { useChatColour } from "../chatTone";
 
 export interface QuestionInChatProps {
   slides: Slide[];
@@ -61,10 +63,13 @@ function OneQuestion({ s, at, onBoard, tone, onShow, onChoose, onTweak, onDone, 
   const held = usePicks();
   const picks = s && held.id === s.id ? held.keys : [];
   React.useEffect(() => { setSays(""); }, [s?.id]);
+  const tones = useChatColour(s.chat ?? null);
   const options = optionsOf(s);
   const active = onBoard && shown && shown.id === s.id ? shown.key : sel;
   const chat = s.chat;
-  const from = chat ? [chat.emoji, chat.code || chat.name].filter(Boolean).join(" ") : s.who;
+  /* 🎨 CHATLOOK: who asks, by its own icon (a colour emoji) and in its own colour. */
+  const from = chat ? [chat.emoji ? iconOf(chat.emoji) : "", chat.code || chat.name].filter(Boolean).join(" ") : s.who;
+  const fromTone = tones ?? "#ffd479";
   const link = chat ? openChatLink(chat.id) : "";
   const letter = (k: number) => { const o = options[k]; if (o) onShow(at, o.key); };
   const multi = s.kind === "question" && s.d.multi !== false;
@@ -104,8 +109,8 @@ function OneQuestion({ s, at, onBoard, tone, onShow, onChoose, onTweak, onDone, 
       <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
         <span style={{ color: tone, fontWeight: 700 }}>Question</span>
         {link
-          ? <a data-chat-question-from={chat!.id} href={link} title={`Open ${from}'s chat`} style={{ color: "#ffd479", fontWeight: 700, textDecoration: "underline", textUnderlineOffset: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{from}</a>
-          : <span data-chat-question-from="" style={{ color: "#ffd479", fontWeight: 700 }}>{from}</span>}
+          ? <a data-chat-question-from={chat!.id} href={link} title={`Open ${from}'s chat`} data-chat-tone={fromTone} style={{ color: fromTone, fontWeight: 700, textDecoration: "underline", textUnderlineOffset: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{from}</a>
+          : <span data-chat-question-from="" data-chat-tone={fromTone} style={{ color: fromTone, fontWeight: 700 }}>{from}</span>}
       </div>
       <button type="button" data-chat-question-title="" title="Open it big in the workspace" onClick={() => onShow(at, null)}
         style={{ all: "unset", cursor: "pointer", fontWeight: 700, fontSize: 16, lineHeight: 1.3, overflowWrap: "anywhere" }}>{s.title}</button>

@@ -90,6 +90,10 @@ import {
   coordName,
 } from "./manager";
 import { cubesOf, rimLook, stepsOf } from "./manager";
+import { chatColours, iconOf, tint } from "./chatLook";
+import { askChips, roundsByChat } from "./askRow";
+import { setAskChips, setAskOn, setRoundFiles, useAsks } from "./askStore";
+import { ChatColours, useChatColour } from "./chatTone";
 import { onRing as ridesRing } from "./ringtidy";
 import type { Ask } from "./inbox/inbox";
 import { ThemedBlock } from "./panel/Themed";
@@ -320,17 +324,22 @@ function DeleteButton({ id, what, onDelete }: { id: string; what: string; onDele
   );
 }
 
-/** Mark 26: an emoji never disappears into its pane: a light chip behind it, one step larger than the words. */
-function Emoji({ e, size }: { e: string; size: number }) {
+/** 🎨 CHATLOOK: every chat's own colour, by id (`chatLook.ts#chatColours`), for its pane, its icon and its question. */
+/**
+ * Mark 26: an emoji never disappears into its pane: a chip behind it, one step larger than the words. 🎨 CHATLOOK (J,
+ * 29 Nov: blank white squares on SPIDER and WEBSWING8): always a colour emoji (`iconOf`), on the chat's own colour.
+ */
+function Emoji({ e, size, tone }: { e: string; size: number; tone?: string | null }) {
   if (!e) return null;
-  return <span data-manager-emoji="" aria-hidden className="inline-flex shrink-0 items-center justify-center" style={{ fontSize: size + 2, lineHeight: 1, padding: "2px 3px", borderRadius: 6, background: "rgba(255,255,255,.86)", boxShadow: "0 0 0 1px rgba(0,0,0,.3)", textShadow: "none", verticalAlign: "middle" }}>{e}</span>;
+  return <span data-manager-emoji="" data-chat-tone={tone ?? ""} aria-hidden className="inline-flex shrink-0 items-center justify-center" style={{ fontSize: size + 2, lineHeight: 1, padding: "2px 3px", borderRadius: 6, background: tone ? tint(tone, 0.3) : "rgba(255,255,255,.86)", boxShadow: tone ? `0 0 0 1px ${tone}` : "0 0 0 1px rgba(0,0,0,.3)", textShadow: "none", verticalAlign: "middle" }}>{iconOf(e)}</span>;
 }
 /** "🎛️ STAGE · Console stage", the emoji on its chip. */
 function NameLabel({ x, size, href }: { x: LaneChat; size: number; href?: string | null }) {
   const p = labelParts(x);
+  const tone = useChatColour(x);
   /* 💠 POLISH2 (16:42, mark 8): the chat's own icon opens it in the desktop app; there is no separate "Open" link. */
-  if (href) return <><a data-manager-open-chat="" href={href} title="Open this chat in the desktop app" aria-label={`Open ${x.name} in the desktop app`} onClick={(e) => e.stopPropagation()} style={{ textDecoration: "none", cursor: "pointer" }}><Emoji e={p.emoji || (x.emoji ?? "").trim() || "💬"} size={size} /></a>{" "}{p.words}</>;
-  return <>{p.emoji ? <><Emoji e={p.emoji} size={size} />{" "}</> : null}{p.words}</>;
+  if (href) return <><a data-manager-open-chat="" href={href} title="Open this chat in the desktop app" aria-label={`Open ${x.name} in the desktop app`} onClick={(e) => e.stopPropagation()} style={{ textDecoration: "none", cursor: "pointer" }}><Emoji e={p.emoji || (x.emoji ?? "").trim() || "💬"} size={size} tone={tone} /></a>{" "}{p.words}</>;
+  return <>{p.emoji ? <><Emoji e={p.emoji} size={size} tone={tone} />{" "}</> : null}{p.words}</>;
 }
 /**
  * The cube: everything to look at that is not a question, with a count. 💠 POLISH2 (J's mark 5): a solid cube with
@@ -420,7 +429,9 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
   /* Asked for from the head's list or an orb: the pane comes into view with its question open. */
   React.useEffect(() => { if (nudge) me.current?.scrollIntoView({ block: "start" }); }, [nudge]);
   const block = PANE_BLOCK[chat.state];
-  const colour = STATE_COLOUR[chat.state];
+  /* 🎨 CHATLOOK (J, 29 Nov: "each chat has a unique color and icon"): the frame is the chat's own colour; its state
+     stays in the pane's ground (`PANE_BLOCK`) and its words. */
+  const colour = useChatColour(chat) ?? STATE_COLOUR[chat.state];
   const age = ageOf(chat.lastSeen || chat.sentAt, now), steps = stepsOf(chat);
   /* 📡 FEEDLINE 2 (J, 26 Nov, AGENTS mark 1: "clicking on the box it becomes way too large for nothing in it"): the
      pointer over a card, or a press on it, no longer swells it with its whole words and timeline; "▸ more" does. */
@@ -480,7 +491,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
   const leadKeys = (
     <>
       {feeds.questions ? <QuestionsButton count={asks.length} words="" label={labelOf(chat)} onOpen={() => { if (q) onFold?.(); else if (newest) onAsk(newest.id); }} /> : null}
-      {feeds.pictures ? <CubeButton count={cube} checks={checks} label={chat.name} onOpen={onCube} /> : null}
+      {/* 💬 QHUB6 (J, 29 Nov 18:52: "duplicate cube buttons on each panel, keep the one in the top"): the cube is the head's only, next to the name. */}
     </>
   );
   const info = <InfoLine chat={chat} picks={feeds} set={markSet} now={now} age={age} askedAt={askedAt} lead={leadKeys} asked={asked} onEffort={(m, e) => void onModel(m, e)} />;
@@ -532,7 +543,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
           </b>
           {/* 🎛️ PANEL2 (J, 24 Nov: "dont keep these up consuming space at all times … at the very bottom of the converstaion"): the memory bar and its kinds sit at the foot of this chat's own conversation now (`pills`). */}
           <QuestionsButton count={asks.length} words="" label={labelOf(chat)} onOpen={() => { if (q) onFold?.(); else if (newest) onAsk(newest.id); }} />
-          <CubeButton count={cube} label={chat.name} onOpen={onCube} />
+          <CubeButton count={cube} checks={checks} label={chat.name} onOpen={onCube} />
         </span>
         <span className="inline-flex shrink-0 items-end gap-1.5" style={{ minHeight: 20 }}>
         </span>
@@ -569,7 +580,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
               in the pane; every one sits under the coordinator's newest message. (Mark 27's in-place question was here.) */}
           {QUESTIONS_IN_PANES && q ? (
             <div data-manager-pane-question={q.id} data-in-place="1" onClick={(e) => e.stopPropagation()} style={{ background: "rgba(0,0,0,.34)", borderRadius: 8, padding: "8px 9px", borderLeft: `3px solid ${RED}` }}>
-              <QuestionPage key={q.id} d={q} at={list.indexOf(q)} of={list.length} label={chat.code || chat.name} who={labelOf(chat)} now={now} width={width} back="▴ Fold"
+              <QuestionPage key={q.id} d={q} at={list.indexOf(q)} of={list.length} label={chat.code || chat.name} who={labelOf(chat)} by={chat} now={now} width={width} back="▴ Fold"
                 onBack={() => onFold?.()} onStep={(by) => { const n = list[list.indexOf(q) + by]; if (n) onAsk(n.id); }} onAnswered={(d) => onAnswered?.(d)} onSlides={onSlides ? () => onSlides(q.id) : undefined} onDelete={onDelete} />
             </div>
           ) : newest ? (
@@ -635,7 +646,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
     display: "flex", flexDirection: "column", gap: 4, flexShrink: 0,
     boxShadow: shown ? `0 0 0 2px #fff, 0 0 22px ${colour}` : "0 2px 5px rgba(0,0,0,.5)",
   };
-  const tell = { "data-manager-pane": chat.id, "data-state": chat.state, "data-open": full ? "1" : "0", "data-shown": shown ? "1" : "0", "data-pinned": pinned ? "1" : "0", "data-peek": peek ? "1" : undefined };
+  const tell = { "data-manager-pane": chat.id, "data-chat-tone": colour, "data-state": chat.state, "data-open": full ? "1" : "0", "data-shown": shown ? "1" : "0", "data-pinned": pinned ? "1" : "0", "data-peek": peek ? "1" : undefined };
   const point = { onMouseEnter: () => onPoint(chat.id), onMouseLeave: () => onPoint(null) };
   /* A parked chat is cold: no boil, a grey slab. */
   if (!block) return <div ref={me} {...tell} {...point} style={{ ...frame, color: INK, textShadow: EDGE, background: "linear-gradient(180deg, rgba(96,104,122,.6), rgba(44,48,60,.72))" }}>{body}{full && questionCard ? questionCard : null}</div>;
@@ -649,6 +660,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
  */
 function AskedBy({ chat, who, children }: { chat?: LaneChat; who: string; children: React.ReactNode }) {
   const kind = chat ? PANE_BLOCK[chat.state] : null;
+  const tone = useChatColour(chat);
   const head = (
     <div data-manager-owner-head="" className="flex min-w-0 items-center gap-2" style={{ fontSize: 12.5, lineHeight: 1.2 }}>
       {chat ? <span aria-hidden className="shrink-0 rounded-full" style={{ width: 8, height: 8, background: STATE_COLOUR[chat.state], boxShadow: `0 0 6px ${STATE_COLOUR[chat.state]}` }} /> : null}
@@ -657,12 +669,12 @@ function AskedBy({ chat, who, children }: { chat?: LaneChat; who: string; childr
     </div>
   );
   const pad = { padding: "8px 8px 9px" };
-  if (chat && kind) return <Block kind={kind} seed={`owner:${chat.id}`} data-manager-owner={chat.id} data-manager-owner-state={chat.state} className="flex shrink-0 flex-col gap-1 rounded-lg" style={pad}>{head}{children}</Block>;
+  if (chat && kind) return <Block kind={kind} seed={`owner:${chat.id}`} data-manager-owner={chat.id} data-manager-owner-state={chat.state} data-chat-tone={tone ?? ""} className="flex shrink-0 flex-col gap-1 rounded-lg" style={{ ...pad, boxShadow: tone ? `inset 0 0 0 2px ${tone}` : undefined }}>{head}{children}</Block>;
   return <div data-manager-owner={chat?.id ?? ""} data-manager-owner-state={chat?.state ?? ""} className="flex shrink-0 flex-col gap-1 rounded-lg" style={{ ...pad, background: "rgba(0,0,0,.45)", border: "1px solid rgba(255,255,255,.16)", textShadow: EDGE }}>{head}{children}</div>;
 }
 
 /** A question whole, over its coordinator's column (rules §5): everything needed to answer, every Choose showing. */
-function QuestionPage({ d, at, of, label, who, chat, now, width, back = "◂ Back to the chats", base = "", onBack, onStep, onAnswered, onSlides, onDelete }: { d: Decision; at: number; of: number; label: string; who: string; /** 🧩 SETPICK: shown away from its chat's pane, the question sits in that chat's pane here. */ chat?: LaneChat; now: number; width: number; back?: string; /** 💬 QHUB3: where pictures are read; with it each option shows its picture. */ base?: string; onBack: () => void; onStep: (by: number) => void; onAnswered: (d: Decision) => void; /** Open the pictures full screen on the board, on option `key` when given. */ onSlides?: (key?: string) => void; onDelete?: (id: string) => void }) {
+function QuestionPage({ d, at, of, label, who, chat, by, now, width, back = "◂ Back to the chats", base = "", onBack, onStep, onAnswered, onSlides, onDelete }: { d: Decision; at: number; of: number; label: string; who: string; /** 🎨 CHATLOOK: the chat that asks, for the "asked by" line only (in its own pane). */ by?: LaneChat; /** 🧩 SETPICK: shown away from its chat's pane, the question sits in that chat's pane here. */ chat?: LaneChat; now: number; width: number; back?: string; /** 💬 QHUB3: where pictures are read; with it each option shows its picture. */ base?: string; onBack: () => void; onStep: (by: number) => void; onAnswered: (d: Decision) => void; /** Open the pictures full screen on the board, on option `key` when given. */ onSlides?: (key?: string) => void; onDelete?: (id: string) => void }) {
   const [busy, setBusy] = React.useState(false);
   const [said, setSaid] = React.useState("");
   const [text, setText] = React.useState("");
@@ -707,7 +719,7 @@ function QuestionPage({ d, at, of, label, who, chat, now, width, back = "◂ Bac
       {chat
         ? <AskedBy chat={chat} who={who}><h3 data-manager-question-words="" className="m-0 font-bold" style={{ fontSize: 21, lineHeight: 1.25, color: "#fff", textShadow: EDGE }}>{d.question}</h3></AskedBy>
         : <h3 data-manager-question-words="" className="m-0 font-bold" style={{ fontSize: 21, lineHeight: 1.25, color: "#fff", textShadow: EDGE }}>{d.question}</h3>}
-      <p className="m-0" style={{ fontSize: 11, color: DIM }}>{d.carried || carriedWords(d, who) || `asked by ${who || d.about || "the coordinator"}`}{d.asked ? ` · ${whenOf(d.asked)} (${ageOf(d.asked, now)} ago)` : ""}</p>
+      <p className="m-0" style={{ fontSize: 11, color: DIM }}>{d.carried || carriedWords(d, who) || ((chat ?? by) ? <>asked by <span data-manager-asked-by={(chat ?? by)!.id}><NameLabel x={(chat ?? by)!} size={10} /></span></> : `asked by ${who || d.about || "the coordinator"}`)}{d.asked ? ` · ${whenOf(d.asked)} (${ageOf(d.asked, now)} ago)` : ""}</p>
       <dl data-manager-question-whole="" className="m-0 grid gap-x-2 gap-y-0.5" style={{ gridTemplateColumns: "3.2em 1fr", fontSize: 12, lineHeight: 1.3, color: SOFT }}>
         {d.what ? <><dt className="font-bold text-white">What</dt><dd className="m-0">{d.what}</dd></> : null}
         {d.why ? <><dt className="font-bold text-white">Why</dt><dd className="m-0">{d.why}</dd></> : null}
@@ -1316,6 +1328,9 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     setModels((m) => { const n = Object.fromEntries(Object.entries(m).filter(([id, a]) => { const x = all.get(id), is = x ? modelOf(x) : null; return x && !(is && is.model === a.model && is.effort === a.effort); })); if (Object.keys(n).length === Object.keys(m).length) return m; keep(MODEL_KEY, n); return n; });
   }, [read]);
   const cols = React.useMemo(() => columnsOf(feed, gone), [feed, gone]);
+  /* 🎨 CHATLOOK: one colour per chat across every column (`chatLook.ts`), handed to every pane, icon and question. */
+  const tones = React.useMemo(() => chatColours(cols.flatMap((c) => [...c.panes, ...c.foot])), [cols]);
+  const toneOf = (x?: { id: string } | null) => (x ? tones.get(x.id) ?? null : null);
   /* 🧩 SETPICK 4 part G: every open question and round on one cube, newest first; none left behind. */
   const cubes = React.useMemo(() => cubesOf(feed, cols), [feed, cols]);
   const slides = React.useMemo(() => slidesOf(feed, cols), [feed, cols]);
@@ -1539,6 +1554,25 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     if (useWantOption.getState().want?.id !== bigSlide.id) wantOption(bigSlide.id, key);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bigSlide?.id]);
+  /* 💬 QHUB6 (J, 29 Nov 18:58): the question row in the model view's bar and the big view's strip: one chip per asking
+     chat in its colour; the question shown last stays "on" (its model take in the model view keeps the colour). */
+  React.useEffect(() => { setAskChips(askChips(askedAll, (id) => tones.get(id) ?? "#ffd479", (e) => iconOf(e))); }, [askedAll, tones]);
+  React.useEffect(() => { if (bigSlide) setAskOn(bigSlide.id); }, [bigSlide?.id]);
+  /* 💬 QHUB6 item 5: the files' takes by chat and round. */
+  React.useEffect(() => {
+    setRoundFiles(roundsByChat(feed?.rounds ?? [], (lane) => {
+      const c = feed ? chatsAbout(feed, lane)[0] : undefined;
+      return c ? { code: c.code || c.name, icon: c.emoji ? iconOf(c.emoji) : "💬", tone: tones.get(c.id) ?? "#9fe3ff" } : null;
+    }));
+  }, [feed, tones]);
+  const askWant = useAsks((x) => x.want);
+  React.useEffect(() => {
+    if (!askWant) return;
+    const at = slides.findIndex((x) => x.id === askWant.id);
+    setAskOn(askWant.id);
+    if (at >= 0) showInChat(at, null); else openQuestionHere(askWant.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askWant?.n]);
   const stack = {
     shown: slideAt !== null ? slides[Math.min(slideAt, slides.length - 1)]?.id ?? null : null, filled: fill,
     onShow: (id: string) => { if (showSlide(id)) setFill(false); },
@@ -1642,7 +1676,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   const iconTab: React.CSSProperties = { ...tab, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 4, minWidth: 30, height: 26, padding: "0 8px", fontSize: 11.5, fontWeight: 700 };
   const head: React.CSSProperties = { height: 24, padding: "0 9px", borderRadius: 7, fontSize: 11.5, fontWeight: 700, color: INK, background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.26)" };
 
-  return (
+  return (<ChatColours.Provider value={tones}>
     <section data-agents-manager={isDocked ? undefined : ""} data-agents-docked={isDocked ? dockedId : undefined} data-agents-twin={twin ? dockedId : undefined} data-manager-columns={cols.length} aria-label={isDocked ? "Coordinator panel" : "Agents manager"} className={isDocked ? "relative flex min-h-0 flex-1 flex-col" : "fixed inset-x-0 bottom-0 top-(--topbar-h) z-[65] flex flex-col"} style={{ fontFamily: mono, color: INK, background: isDocked ? "transparent" : "#06030c" }}>
       {/* Mark 32: the same nebula the boards stand on (the workspace's own ground), not a background of its own. Docked, the board's own ground is beside it. */}
       {isDocked ? null : <div aria-hidden data-manager-nebula="workspace" className="pointer-events-none absolute inset-0"><Workspace /></div>}
@@ -1865,7 +1899,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                           open={openNow} shown={point === x.id || pin === x.id} pinned={pin === x.id} asked={models[x.id] ?? null}
                           qOpen={qOpen} nudge={nudges[x.id] ?? 0} width={colW - 2 * (RING.outer + RING.inner + RING.pad) - 46}
                           onFlip={() => flip(x, openNow)} onPoint={setPoint} onAsk={(id) => openQuestionHere(id)} onCube={() => setOpened({ col: col.id, kind: "cube", chat: x.id })} onModel={(m, e) => askModel(x, m, e)}
-                          onFold={() => { setInPane((m) => ({ ...m, [x.id]: null })); setFocusQ((f) => (f && asks.some((d) => d.id === f) ? null : f)); }} onAnswered={(d) => { markSeen(d.id); setInPane((m) => ({ ...m, [x.id]: undefined as unknown as string })); setTimeout(() => void readLanes(), 300); }} onSay={(w) => sayTo(x, w)} words={words} onPress={(k, t) => pressFor(k, x.id, t)} onDelete={deleteItem} onEnd={() => endChat(x, true)} pcKnown={!!pc} barLook={barLook} pics={picsOf(x, asks)} onPeek={setPeekPics} questionCard={x.id !== col.coord?.id ? cardFor(slides.filter((sl) => sl.chat?.id === x.id), STATE_COLOUR[x.state]) : null} onSlides={(id) => { const at = slides.findIndex((sl) => sl.id === id); if (at >= 0) { markSeen(id); setSlideAt(at); } }} />;
+                          onFold={() => { setInPane((m) => ({ ...m, [x.id]: null })); setFocusQ((f) => (f && asks.some((d) => d.id === f) ? null : f)); }} onAnswered={(d) => { markSeen(d.id); setInPane((m) => ({ ...m, [x.id]: undefined as unknown as string })); setTimeout(() => void readLanes(), 300); }} onSay={(w) => sayTo(x, w)} words={words} onPress={(k, t) => pressFor(k, x.id, t)} onDelete={deleteItem} onEnd={() => endChat(x, true)} pcKnown={!!pc} barLook={barLook} pics={picsOf(x, asks)} onPeek={setPeekPics} questionCard={x.id !== col.coord?.id ? cardFor(slides.filter((sl) => sl.chat?.id === x.id), toneOf(x) ?? STATE_COLOUR[x.state]) : null} onSlides={(id) => { const at = slides.findIndex((sl) => sl.id === id); if (at >= 0) { markSeen(id); setSlideAt(at); } }} />;
                       })}
                       {/* Mark 33/34: a gone chat's open questions, carried to this coordinator, each a pane with Continue. */}
                       {col.carried.map(({ d, from }) => (
@@ -2023,7 +2057,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
         </div>
       ) : null}
       {said ? <div data-manager-said="" role="status" className="absolute bottom-4 right-4 z-40 rounded-xl px-4 py-2" style={{ background: "rgba(10,6,20,.94)", border: "1px solid rgba(255,140,140,.5)", fontSize: 12.5, maxWidth: "50%" }}>{said}</div> : null}
-    </section>
+    </section></ChatColours.Provider>
   );
 }
 

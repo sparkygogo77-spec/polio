@@ -22,6 +22,7 @@ import { useFloatModels } from "@/features/models/float/store";
 import { cancelCompare, compareWith, startCompare, useCompare } from "@/features/models/split/compare";
 import { BASE_PATH, NewModel } from "@/features/models/NewModel";
 import { QuestionCards } from "../cycler/QuestionCards";
+import { RoundFiles } from "./RoundFiles";
 
 const INK = "#f6f1ff", SOFT = "#d9d0ee", DIM = "#a9b6c8";
 /** A Blender file's colour (Blender's own orange), the same in the tiles, the cycler and the play bar. */
@@ -117,6 +118,8 @@ export function FilesPanel({ tone }: { tone: string }) {
       {said ? <p data-cpanel-files-said="" role="status" className="m-0 shrink-0" style={{ padding: "5px 10px", fontSize: 11.5, color: "#b8f5c8" }}>{said}</p> : null}
       {/* Part 3: the scroll is its own box and the grid inside it grows with its tiles, so a tile never shrinks to fit. */}
       <div data-cpanel-files-scroll="" className="min-h-0 flex-1 overflow-y-auto">
+      {/* 💬 QHUB6 item 5: the takes by chat and round first, the round J is in marked. */}
+      {!project ? <RoundFiles onSaid={setSaid} /> : null}
       {project?.kind === "models" && noPictures ? <p data-cpanel-files-nopictures="" className="m-0" style={{ padding: "8px 10px 0", fontSize: 11.5, color: SOFT }}>Update Polio Helper for pictures: double-click <b style={{ color: "#fff" }}>Update Polio Helper</b> on your desktop.</p> : null}
       <div data-cpanel-files-grid="" style={{ padding: 10, display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gridAutoRows: "max-content", gap: 8, alignContent: "start" }}>
         {!project ? (
