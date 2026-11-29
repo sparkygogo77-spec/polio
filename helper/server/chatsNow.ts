@@ -32,7 +32,11 @@ export const watcherScriptFor = (lanesFile: string) => join(pleoOf(lanesFile), "
 export const watcherLogFor = (lanesFile: string) => join(pleoOf(lanesFile), "agents", "running", "idle-watch.log");
 
 export type ChatProgram = { pid: number; chat: string | null; name: string; status: string; idleMin: number; mb: number; running: string[]; startedAt: string | null; stopsAt: string | null };
-export type TestServer = { pid: number; port: number | null; ageMin: number; orphan: boolean; mb: number };
+/**
+ * 🧹 SWEEP3: one test server = one tree (its starter, the server and its build workers), `pid` its top, `mb` all of it.
+ * `owner` is the chat program's pid when the watch knows whose it is; `stopsAt` when the watch will stop it.
+ */
+export type TestServer = { pid: number; port: number | null; ageMin: number; orphan: boolean; mb: number; parts: number; owner: number | null; session: string | null; inUse: boolean; unusedMin: number; keep: boolean; stopsAt: string | null };
 export type WatcherState = "on" | "started" | "off";
 export type ChatsNow = {
   ok: true; now: number;
@@ -70,7 +74,12 @@ function readRaw(file: string): Raw | null {
   for (const x of rows(r.servers)) {
     const pid = pidOf(x.pid), port = Number(x.port);
     if (pid === null) continue;
-    servers.push({ pid, port: Number.isInteger(port) && port > 0 && port < 65536 ? port : null, ageMin: num(x.ageMin), orphan: x.orphan === true, mb: num(x.mb) });
+    const session = words(x.session, 21);
+    servers.push({
+      pid, port: Number.isInteger(port) && port > 0 && port < 65536 ? port : null, ageMin: num(x.ageMin), orphan: x.orphan === true, mb: num(x.mb),
+      parts: Math.max(1, num(x.parts)), owner: pidOf(x.owner), session: /^[A-Za-z0-9-]{1,20}$/.test(session) ? session : null,
+      inUse: x.inUse === true, unusedMin: num(x.unusedMin), keep: x.keep === true, stopsAt: when(x.stopsAt),
+    });
   }
   return { updated: when(r.updated), idleLimitMin: num(r.idleLimitMin) || 10, idleWithWorkLimitMin: num(r.idleWithWorkLimitMin) || 60, chats, servers };
 }
@@ -140,8 +149,10 @@ export type StopResult =
 /** The same two tests the idle watch uses. */
 export const isChatProgram = (p: NonNullable<Looked>) => /claude-code/i.test(p.path ?? "");
 export const isNextServer = (p: NonNullable<Looked>) => /^node(\.exe)?$/i.test(p.name) && /\bnext\b.*\b(dev|start)\b|next[\\/]dist[\\/]server[\\/]lib[\\/]start-server/i.test(p.cmd ?? "");
+/** 🧹 SWEEP3: the top of a server tree may be what started it: a shell or npm whose command names next or npm. */
+export const isServerStarter = (p: NonNullable<Looked>) => /^(cmd|powershell|pwsh|bash|sh|node)(\.exe)?$/i.test(p.name) && /\bnext\b|\bnpm\b|\bnpx\b|start-server/i.test(p.cmd ?? "");
 
-const lookNow = (pid: number) => new Promise<Looked>((done) => {
+const lookNow =(pid: number) => new Promise<Looked>((done) => {
   if (process.platform !== "win32") return done(null);
   const ps = `Get-CimInstance Win32_Process -Filter "ProcessId=${pid}" | Select-Object Name,ExecutablePath,CommandLine | ConvertTo-Json -Compress`;
   execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps], { windowsHide: true, maxBuffer: 4 << 20 }, (err, out) => {
@@ -169,9 +180,9 @@ export async function stopProgram(lanesFile: string, body: unknown, deps: StopDe
   const kind = chat ? "chat" as const : "server" as const;
   const p = await deps.look(pid);
   if (!p) return { ok: true, pid, kind, stopped: false, gone: true };
-  if (!(kind === "chat" ? isChatProgram(p) : isNextServer(p))) return { ok: false, status: 409, error: "that number now belongs to another program: not stopped" };
+  if (!(kind === "chat" ? isChatProgram(p) : isNextServer(p) || isServerStarter(p))) return { ok: false, status: 409, error: "that number now belongs to another program: not stopped" };
   const stopped = await deps.stop(pid);
-  const what = chat ? `chat "${chat.name}" (${chat.chat ?? "no id"}), ${chat.status}, ${chat.mb} MB` : `test server${server!.port ? ` on port ${server!.port}` : ""}, ${server!.mb} MB`;
+  const what = chat ? `chat "${chat.name}" (${chat.chat ?? "no id"}), ${chat.status}, ${chat.mb} MB` : `test server${server!.port ? ` on port ${server!.port}` : ""}${server!.session ? ` (${server!.session})` : ""}, ${server!.parts} programs, ${server!.mb} MB`;
   try { appendFileSync(watcherLogFor(lanesFile), `${new Date().toISOString()} ${stopped ? "STOPPED" : "FAILED"} ${pid} ${what}: J pressed Stop in the Builder\n`); } catch { /* no log folder: the stop still stands */ }
   if (!stopped) return { ok: false, status: 500, error: "Windows would not stop it" };
   return { ok: true, pid, kind, stopped: true, gone: false };

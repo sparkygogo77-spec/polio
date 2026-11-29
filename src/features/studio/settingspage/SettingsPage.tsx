@@ -15,7 +15,7 @@
  */
 import * as React from "react";
 import { ToggleGroup } from "radix-ui";
-import { SlidersHorizontal } from "lucide-react";
+import { ChevronDown, SlidersHorizontal } from "lucide-react";
 import { cn } from "@/core/lib/cn";
 import { play } from "@/core/audio/engine";
 import { HEAD_FONT } from "@/features/agents/panel/PanePolish";
@@ -67,26 +67,35 @@ function GroupKeys({ value, onChange }: { value: string; onChange: (v: string) =
   );
 }
 
-export function SettingsPage({ narrow, width, onWidth, onClose, tab, onTab, card, hidden, children }: {
+export function SettingsPage({ narrow, width, onWidth, onClose, tab, onTab, card, hidden, inPanel, children }: {
   narrow: boolean; width: number; onWidth: (w: number) => void; onClose: () => void;
   /** The group in hand, and how a key changes it. */
   tab: string; onTab: (v: string) => void;
   /** Timeline mode: the page carries the card that was pressed instead of the board's groups. */
-  card?: boolean; hidden?: boolean; children: React.ReactNode;
+  card?: boolean; hidden?: boolean;
+  /** 🕹 CONSOLE Part 2 (J, 28 Nov 2026: "the entirety of the non coordinator side panel to actually always live in the
+   *  coordinator"): drawn as a section inside the C-Panel instead of a column beside the board; its fold key is onClose. */
+  inPanel?: boolean;
+  children: React.ReactNode;
 }) {
   return (
     <aside data-settings-page="" data-side-panel={hidden ? undefined : ""} data-side-panel-timeline={card ? "" : undefined} data-side-sheet={narrow ? "" : undefined}
-      hidden={hidden} aria-label="Settings" className={cn(narrow ? SHEET_NARROW : COLUMN)}
-      style={narrow ? { background: "oklch(0.12 0.035 var(--void-h))" } : { width, background: "transparent", padding: "4px 2px 4px 4px" }}>
+      data-settings-in-panel={inPanel ? "" : undefined}
+      hidden={hidden} aria-label="Settings" className={cn(inPanel ? "relative flex min-h-0 flex-1 flex-col" : narrow ? SHEET_NARROW : COLUMN)}
+      style={inPanel ? { background: "transparent", padding: "2px 4px 4px" } : narrow ? { background: "oklch(0.12 0.035 var(--void-h))" } : { width, background: "transparent", padding: "4px 2px 4px 4px" }}>
       <style data-settings-css="">{SETTINGS_CSS}</style>
-      <SheetHandle narrow={narrow} onClose={onClose} />
-      {narrow ? null : <SideEdge width={width} onWidth={onWidth} />}
+      {inPanel ? null : <SheetHandle narrow={narrow} onClose={onClose} />}
+      {narrow || inPanel ? null : <SideEdge width={width} onWidth={onWidth} />}
       <ThemedColumn seed="settings" look={PAGE_LOOK} head={(
         <>
           <div className="flex items-center gap-1.5">
             <SlidersHorizontal aria-hidden style={{ width: 15, height: 15 }} />
             <b data-settings-name="" style={{ fontFamily: HEAD_FONT, fontSize: 17, letterSpacing: ".02em", color: "#fff" }}>Settings</b>
             {card ? <span className="ml-auto text-[10.5px] uppercase tracking-[0.14em]" style={{ color: "#d9d0ee" }}>This card</span> : null}
+            {inPanel ? (
+              <button type="button" data-settings-fold="" title="Fold the settings (the coordinator gets the room)" aria-label="Fold the settings" onClick={() => { play("tap"); onClose(); }}
+                className="tactile ml-auto inline-flex size-6 items-center justify-center rounded-md border border-white/15 bg-black/35 text-[#d9d0ee] hover:text-white [&_svg]:size-3.5"><ChevronDown /></button>
+            ) : null}
           </div>
           {card ? null : <GroupKeys value={tab} onChange={onTab} />}
         </>

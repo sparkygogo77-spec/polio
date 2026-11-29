@@ -20,9 +20,19 @@ import data from "@/data/whats-new.json";
  * run only when its line is pressed, never on hover. `in` names where it lives
  * in a few words ("Agents → Orbit"), said on hover when it is not on screen.
  */
-export interface Show { explain?: string; path?: string[]; in?: string }
+export interface Show {
+  explain?: string; path?: string[]; in?: string;
+  /**
+   * ✨ NEWSGO (J, 28 Nov): what to open before the part is outlined, in order: names from `open.ts` STEPS ("agents",
+   * "terminal", "settings", "round", "columns") or selectors to press. `[]` says it is on the Builder as it opens.
+   * Every line from merge 210 on carries it (or `demo`, or for a removed thing `near` or `gone`): `tests/merge-news.mjs`.
+   */
+  open?: string[];
+  /** A made-up example (`demos.tsx`) shown, labelled "Demo", when the steps find no real one on this PC. */
+  demo?: string;
+}
 export interface Added extends Show { words: string; where?: string }
-export interface Removed extends Show { words: string; where?: string; near?: string; side?: "right" | "left" | "below" | "above" | "top"; w?: number; h?: number }
+export interface Removed extends Show { words: string; where?: string; near?: string; /** Nothing is left where it was: its line says so plainly. */ gone?: boolean; side?: "right" | "left" | "below" | "above" | "top"; w?: number; h?: number }
 export interface MergeEntry { merge: number; commit: string; at: string; added: Added[]; removed: Removed[] }
 
 export const MERGES: MergeEntry[] = [...(data.merges as MergeEntry[])].sort((a, b) => a.merge - b.merge);

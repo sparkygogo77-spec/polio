@@ -14,8 +14,10 @@
  *   A. the zoomed picture has a slim border left and right; above the bottom bar an answer line with the chat's icon;
  *      two pictures added to it and a typed line are saved together; one Choose still sends one pick.
  *   B. a chat's "To look at" is ONE thumbnail card (Open, Delete, + line): hover shows how many and opens the one in
- *      frame as its grid on the right; the wheel slides the next in, one a step; a press fills the right with it; a
- *      press again goes back to the grid.
+ *      the middle as its grid on the right; a press fills the right with it; a press again goes back to the grid.
+ *   D10 (J, about 7:25 pm: "that slideshow scrollfrom the side and you can only see 1 in the middle ur on and the 2 on
+ *      the sides a little out at once"): the card is a slideshow: the one J is on whole in the middle, its neighbours
+ *      peeking in at each side; the wheel or the arrow keys move one step.
  *   C. under the open round, the chat's line box in the bottom 30 to 40 %, its last messages above; Enter sends a say
  *      for that chat, naming it and the round; no buttons.
  *
@@ -104,7 +106,8 @@ try {
   await page.waitForSelector("[data-agents-left] [data-manager-cube-page]", { timeout: 8000 }).catch(() => {});
   await page.waitForTimeout(300);
   const stackSel = "[data-agents-left] [data-look-stack]";
-  const card = () => page.evaluate((s) => { const all = document.querySelectorAll(s), e = all[0]; return e ? { cards: all.length, n: e.getAttribute("data-look-stack"), at: e.getAttribute("data-look-at"), item: e.getAttribute("data-look-item"), filled: e.getAttribute("data-look-filled"), thumbs: e.querySelectorAll("[data-look-thumb]").length, count: e.querySelector("[data-look-count]")?.textContent ?? "", from: e.querySelector("[data-look-thumb]")?.getAttribute("data-look-from") ?? "", anim: (() => { const t = e.querySelector("[data-look-thumb]"); return t ? getComputedStyle(t).animationName : ""; })(), open: !!e.querySelector("[data-look-open]"), del: !!e.querySelector("[data-manager-delete], button[aria-label*='elete'], button[title*='elete']"), line: e.querySelector("[data-look-line]")?.textContent?.trim() ?? "" } : null; }, stackSel);
+  const MID = `${stackSel} [data-look-thumb][data-look-pos="mid"]`;
+  const card = () => page.evaluate((s) => { const all = document.querySelectorAll(s), e = all[0]; return e ? { cards: all.length, n: e.getAttribute("data-look-stack"), at: e.getAttribute("data-look-at"), item: e.getAttribute("data-look-item"), filled: e.getAttribute("data-look-filled"), thumbs: e.querySelectorAll('[data-look-thumb][data-look-pos="mid"]').length, peek: (() => { const fr = e.querySelector("[data-look-frame]").getBoundingClientRect(); return [...e.querySelectorAll("[data-look-thumb]")].map((b) => { const r = b.getBoundingClientRect(), seen = Math.max(0, Math.min(r.right, fr.right) - Math.max(r.left, fr.left)); return [b.getAttribute("data-look-pos"), Math.round((seen / fr.width) * 100), Math.round((r.width / fr.width) * 100)]; }); })(), count: e.querySelector("[data-look-count]")?.textContent ?? "", slides: (() => { const t = e.querySelector("[data-look-track]"); return t ? getComputedStyle(t).transitionProperty : ""; })(), open: !!e.querySelector("[data-look-open]"), del: !!e.querySelector("[data-manager-delete], button[aria-label*='elete'], button[title*='elete']"), line: e.querySelector("[data-look-line]")?.textContent?.trim() ?? "" } : null; }, stackSel);
   const b0 = await card();
   check("B: the chat's two rounds and its question are ONE card, the newest round in frame", !!b0 && b0.cards === 1 && b0.n === "3" && b0.item === "linelab-designs" && b0.thumbs === 1, JSON.stringify(b0));
   check("B: the card has Open, Delete and + line", !!b0 && b0.open && b0.del && b0.line === "+ line", JSON.stringify(b0 && { open: b0.open, del: b0.del, line: b0.line }));
@@ -120,7 +123,11 @@ try {
   await page.mouse.wheel(0, 120);
   await page.waitForTimeout(500);
   const b2 = await card();
-  check("B: one wheel step slides the next one in from the side: one in frame, the second of three", !!b2 && b2.at === "1" && b2.item === "linelab-colours" && b2.thumbs === 1 && b2.from === "right" && /look-in-right/.test(b2.anim) && /^2 of 3/.test(b2.count), JSON.stringify(b2));
+  check("D10: one wheel step slides the next one to the middle (the row slides, one step): the second of three", !!b2 && b2.at === "1" && b2.item === "linelab-colours" && b2.thumbs === 1 && /transform/.test(b2.slides) && /^2 of 3/.test(b2.count), JSON.stringify(b2));
+  /* the one J is on whole in the middle; the one before and the one after a little in at each side */
+  const peekOk = (p) => Array.isArray(p) && p.length === 3 && p[1][0] === "mid" && p[1][1] >= 70 && p[1][1] === p[1][2] && [p[0], p[2]].every((q) => q[0] === "side" && q[1] >= 3 && q[1] <= 15);
+  check("D10: the middle one shows whole; the one before and the one after peek in a little at each side", !!b2 && peekOk(b2.peek), JSON.stringify(b2?.peek));
+  await shot("d-slideshow-middle", "[data-agents-left] [data-look-stack]");
   check("B: the grid on the right follows to that one", (await page.locator(`${STAGE} [data-manager-slide="linelab-colours"]`).count()) === 1);
   await page.mouse.wheel(0, 120);
   await page.waitForTimeout(500);
@@ -128,30 +135,43 @@ try {
   check("B: the next step brings the question (no pictures: its words in the frame)", !!b3 && b3.at === "2" && b3.item === "q-ruler", JSON.stringify(b3 && { at: b3.at, item: b3.item }));
   await page.mouse.wheel(0, -120); await page.waitForTimeout(400); await page.mouse.wheel(0, -120); await page.waitForTimeout(500);
   const b4 = await card();
-  check("B: two steps back are the first again, slid in from the left", !!b4 && b4.at === "0" && b4.from === "left", JSON.stringify(b4 && { at: b4.at, from: b4.from }));
+  check("D10: two steps back are the first again; at the end only the next one peeks", !!b4 && b4.at === "0" && b4.peek[0][0] === "mid" && b4.peek[1][0] === "side" && b4.peek[1][1] >= 3 && b4.peek[2][1] === 0, JSON.stringify(b4 && { at: b4.at, peek: b4.peek }));
+  /* the arrow keys move one step too, and a press on a peeking one steps to it */
+  await page.locator(`${stackSel} [data-look-frame]`).focus();
+  await page.keyboard.press("ArrowRight");
+  await page.waitForTimeout(450);
+  const k1 = await card();
+  await page.keyboard.press("ArrowLeft");
+  await page.waitForTimeout(450);
+  const k2 = await card();
+  check("D10: the arrow keys move one step each way", k1?.at === "1" && k2?.at === "0", `${k1?.at} ${k2?.at}`);
+  await page.locator(`${stackSel} [data-look-thumb][data-look-pos="side"]`).first().click({ position: { x: 4, y: 20 }, timeout: 5000 }).catch(() => {});
+  await page.waitForTimeout(450);
+  const k3 = await card();
+  check("D10: a press on a peeking one brings it to the middle (it does not open it)", k3?.at === "1" && k3?.filled === "0" && (await page.locator(`${STAGE} [data-swap-in-stage]`).count()) === 0, JSON.stringify(k3 && { at: k3.at, filled: k3.filled }));
+  await page.keyboard.press("ArrowLeft");
+  await page.waitForTimeout(450);
+  await page.locator(`${stackSel} [data-look-frame]`).hover();
+  await page.waitForTimeout(300);
 
   /* ---------- C: the chat's line box ---------- */
   await page.waitForSelector(`${STAGE} [data-manager-slide="linelab-designs"]`, { timeout: 8000 }).catch(() => {});
   await page.waitForTimeout(300);
-  const box = await rect(`${STAGE} [data-manager-slides]`), chat = await rect(`${STAGE} [data-slide-chat]`);
-  const chatSeen = await page.evaluate((s) => { const e = document.querySelector(`${s} [data-slide-chat]`); return e ? { id: e.getAttribute("data-slide-chat"), lines: [...e.querySelectorAll('[data-slide-chat-line="chat"]')].map((p) => p.textContent ?? ""), buttons: e.querySelectorAll("button").length, placeholder: e.querySelector("[data-slide-chat-say]")?.getAttribute("placeholder") ?? "", emoji: e.querySelector("[data-manager-emoji]")?.textContent ?? "" } : null; }, STAGE);
-  const share = box && chat ? chat.h / box.h : 0;
-  check("C: with a round open, the chat's line box is there on its own, in the bottom 30 to 40 % of that space", !!box && !!chat && share >= 0.28 && share <= 0.42 && Math.abs(chat.b - box.b) <= 16, `share ${share.toFixed(3)} ${JSON.stringify(chat)}`);
-  check("C: it is LINELAB's (its icon), with its recent messages above the line", !!chatSeen && chatSeen.id === LINELAB.id && chatSeen.emoji === "📐" && chatSeen.lines.length === 2 && /Waiting for your winners/.test(chatSeen.lines[1]) && /LINELAB/.test(chatSeen.placeholder), JSON.stringify(chatSeen));
-  check("C: no prompt buttons: one line to type", !!chatSeen && chatSeen.buttons === 0, String(chatSeen?.buttons));
+  /* 🧩 SETPICK 4 part F1 (J's mark 1, 27 Nov): the line box under the round is gone; the column's own box talks to the chat. */
+  const BOX = "[data-agents-left] [data-void-text-input]";
+  check("C (now F1): with a round open, no line box under it; the column's box is LINELAB's", (await page.locator(`${STAGE} [data-slide-chat]`).count()) === 0 && (await page.locator(BOX).getAttribute("data-void-to").catch(() => "")) === LINELAB.id);
   await page.locator(`${stackSel} [data-look-line]`).click({ timeout: 5000 }).catch(() => {});
   await page.waitForTimeout(300);
-  check("B: + line puts the cursor in that chat's line", await page.evaluate(() => !!document.activeElement?.matches?.("[data-slide-chat-say]")));
+  check("B: + line puts the cursor in the column's box, talking to that chat", await page.evaluate(() => !!document.activeElement?.matches?.("[data-void-text-input][data-void-to]")));
   await page.keyboard.type("make 19 a little thicker");
   await page.keyboard.press("Enter");
   await page.waitForTimeout(700);
   const says = posts.filter((p) => p.path === "/lanes/press" && p.kind === "say");
   check("C: Enter sends a say for that chat, naming LINELAB and the round, for the coordinator to relay", says.length === 1 && says[0].target === LINELAB.id && /LINELAB/.test(says[0].text) && /linelab-designs/.test(says[0].text) && /make 19 a little thicker$/.test(says[0].text), JSON.stringify(says));
-  check("C: the line shows above the box as yours, and it says the coordinator relays it", (await page.locator(`${STAGE} [data-slide-chat-line="you"]`).count()) === 1 && /relays/.test((await page.locator(`${STAGE} [data-slide-chat-said]`).textContent().catch(() => "")) ?? ""));
   await shot("c-round-with-line-box", STAGE);
 
   /* ---------- B: a press fills the right; again, the grid ---------- */
-  await page.locator(`${stackSel} [data-look-thumb]`).click({ timeout: 5000 }).catch(() => {});
+  await page.locator(MID).click({ timeout: 5000 }).catch(() => {});
   await page.waitForSelector(`${STAGE} [data-swap-in-stage]`, { timeout: 8000 }).catch(() => {});
   await page.waitForTimeout(500);
   const main = await rect(`${STAGE} [data-slide-main]`), sw = await rect(`${STAGE} [data-swap-in-stage]`);
@@ -186,13 +206,13 @@ try {
   check("A: answered, that round leaves the card: two left, the next in frame", !!b5 && b5.n === "2" && b5.item === "linelab-colours", JSON.stringify(b5 && { n: b5.n, item: b5.item }));
 
   /* one pick as today: Choose in the zoomed view sends one key at once */
-  if (!(await page.locator(`${STAGE} [data-swap-in-stage]`).count())) { await page.locator(`${stackSel} [data-look-thumb]`).click({ timeout: 5000 }).catch(() => {}); await page.waitForSelector(`${STAGE} [data-swap-in-stage]`, { timeout: 8000 }).catch(() => {}); }
+  if (!(await page.locator(`${STAGE} [data-swap-in-stage]`).count())) { await page.locator(MID).click({ timeout: 5000 }).catch(() => {}); await page.waitForSelector(`${STAGE} [data-swap-in-stage]`, { timeout: 8000 }).catch(() => {}); }
   await page.waitForTimeout(300);
   check("B: the card's Open reads Grid while one item fills the right", /Grid/.test((await page.locator(`${stackSel} [data-look-open]`).textContent().catch(() => "")) ?? ""));
-  await page.locator(`${stackSel} [data-look-thumb]`).click({ timeout: 5000 }).catch(() => {});
+  await page.locator(MID).click({ timeout: 5000 }).catch(() => {});
   await page.waitForTimeout(400);
   check("B: a press on the left thumbnail again goes back to the grid", (await page.locator(`${STAGE} [data-swap-in-stage]`).count()) === 0 && (await page.locator(`${STAGE} [data-manager-slide="linelab-colours"]`).count()) === 1 && (await page.locator(`${STAGE} [data-manager-slide-option]`).count()) === 2);
-  await page.locator(`${stackSel} [data-look-thumb]`).click({ timeout: 5000 }).catch(() => {});
+  await page.locator(MID).click({ timeout: 5000 }).catch(() => {});
   await page.waitForSelector(`${STAGE} [data-swap-in-stage]`, { timeout: 8000 }).catch(() => {});
   await page.locator(`${SW} [data-swap-choose="a"]`).click({ timeout: 5000 }).catch(() => {});
   await page.waitForTimeout(800);

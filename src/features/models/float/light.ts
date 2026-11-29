@@ -1,0 +1,197 @@
+/**
+ * 💡 LIGHTLOOP: a floating model lit the way its Blender render is (J, 26 Nov 2026: "Now make lighting animations
+ * and loops true accurate"; Lantern Ring rule: "a compositor Bloom fed from a Render Layers node, with Standard view
+ * transform for saturated greens. AgX washes bright green to white").
+ *
+ * - **Standard.** No tone curve: linear light, clipped at 1, written as sRGB, which is Blender's "Standard" view
+ *   transform. The scene is drawn into a half-float target, so emission above 1 (KHR_materials_emissive_strength,
+ *   which three's glTF loader honours) survives to the bloom instead of being clipped first.
+ * - **Bloom like Blender's compositor Glare, Bloom type.** The highlights over a threshold (with a soft knee,
+ *   Blender's Smoothness) are halved down a chain of smaller and smaller copies and added back up with a tent
+ *   filter, the chain's length set by Size (a share of the picture's size, as Blender 5 takes it); Strength scales
+ *   what is added. The defaults are the Lantern review scene's own node (`charge_g3b.blend`: threshold 1.2,
+ *   smoothness 0.1, strength 0.35, size 0.6).
+ * - **A clear canvas.** The model sits on the board's nebula, so the glow round it is written as light over
+ *   whatever is behind: its alpha is its brightness, its colour premultiplied, never a dark box.
+ * - **One sky for both.** `gradientSky` is the light that fills a floating model, and `rig` describes it (with the
+ *   viewer's two sun lights) so a headless Blender can light the same file the same way for the comparison
+ *   (`handovers/open/lightloop/bake/blender_view.py`).
+ */
+import * as THREE from "three";
+import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
+
+export type Bloom = { threshold: number; smoothness: number; strength: number; size: number };
+/** The Lantern review scene's Glare node (Bloom, `charge_g3b.blend`, read 26 Nov 2026). */
+export const REVIEW_BLOOM: Bloom = { threshold: 1.2, smoothness: 0.1, strength: 0.35, size: 0.6 };
+/** The sky that fills a floating model, linear: straight up and straight down, blended by height. */
+export const SKY = { top: [0.6, 0.6, 0.6] as const, bottom: [0.06, 0.06, 0.06] as const };
+
+const VERT = /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+
+/** The highlights over the threshold, with Blender's soft knee. */
+const EXTRACT = /* glsl */ `
+uniform sampler2D src; uniform float threshold; uniform float knee; varying vec2 vUv;
+void main() {
+  vec4 c = texture2D(src, vUv);
+  float b = max(c.r, max(c.g, c.b));
+  float soft = clamp(b - threshold + knee, 0.0, 2.0 * knee);
+  soft = soft * soft / (4.0 * knee + 1e-5);
+  float k = max(soft, b - threshold) / max(b, 1e-5);
+  gl_FragColor = vec4(c.rgb * max(k, 0.0), 1.0);
+}`;
+
+/** Halving: the thirteen-tap filter Blender's Bloom (after Jimenez, 2014) uses. */
+const DOWN = /* glsl */ `
+uniform sampler2D src; uniform vec2 texel; varying vec2 vUv;
+vec3 s(vec2 o) { return texture2D(src, vUv + o * texel).rgb; }
+void main() {
+  vec3 a = s(vec2(-2.0, 2.0)), b = s(vec2(0.0, 2.0)), c = s(vec2(2.0, 2.0));
+  vec3 d = s(vec2(-2.0, 0.0)), e = s(vec2(0.0, 0.0)), f = s(vec2(2.0, 0.0));
+  vec3 g = s(vec2(-2.0, -2.0)), h = s(vec2(0.0, -2.0)), i = s(vec2(2.0, -2.0));
+  vec3 j = s(vec2(-1.0, 1.0)), k = s(vec2(1.0, 1.0)), l = s(vec2(-1.0, -1.0)), m = s(vec2(1.0, -1.0));
+  vec3 o = e * 0.125 + (a + c + g + i) * 0.03125 + (b + d + f + h) * 0.0625 + (j + k + l + m) * 0.125;
+  gl_FragColor = vec4(o, 1.0);
+}`;
+
+/** Doubling back up: a 3×3 tent over the smaller copy, added to this size's own. */
+const UP = /* glsl */ `
+uniform sampler2D small; uniform sampler2D here; uniform vec2 texel; varying vec2 vUv;
+vec3 s(vec2 o) { return texture2D(small, vUv + o * texel).rgb; }
+void main() {
+  vec3 t = (s(vec2(-1.0, 1.0)) + s(vec2(1.0, 1.0)) + s(vec2(-1.0, -1.0)) + s(vec2(1.0, -1.0))) * 0.0625
+         + (s(vec2(0.0, 1.0)) + s(vec2(-1.0, 0.0)) + s(vec2(1.0, 0.0)) + s(vec2(0.0, -1.0))) * 0.125
+         + s(vec2(0.0)) * 0.25;
+  gl_FragColor = vec4(t + texture2D(here, vUv).rgb, 1.0);
+}`;
+
+/** The picture: scene plus bloom, Standard (clip, sRGB), premultiplied over a clear canvas. */
+const COMPOSE = /* glsl */ `
+uniform sampler2D scene; uniform sampler2D bloom; uniform float strength; uniform float on; varying vec2 vUv;
+vec3 srgb(vec3 c) { c = clamp(c, 0.0, 1.0); return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
+void main() {
+  vec4 base = texture2D(scene, vUv);
+  vec3 add = on > 0.5 ? texture2D(bloom, vUv).rgb * strength : vec3(0.0);
+  vec3 rgb = base.rgb + add;
+  float a = clamp(base.a + max(add.r, max(add.g, add.b)), 0.0, 1.0);
+  vec3 straight = a > 1e-4 ? rgb / a : vec3(0.0);
+  gl_FragColor = vec4(srgb(straight) * a, a);
+}`;
+
+const mat = (fragmentShader: string, uniforms: Record<string, THREE.IUniform>) =>
+  new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader, uniforms, depthTest: false, depthWrite: false, blending: THREE.NoBlending });
+
+export class TrueLight {
+  readonly bloom: Bloom;
+  private renderer: THREE.WebGLRenderer;
+  private scene: THREE.WebGLRenderTarget;
+  private down: THREE.WebGLRenderTarget[] = [];
+  private up: THREE.WebGLRenderTarget[] = [];
+  private quad = new FullScreenQuad();
+  private extract = mat(EXTRACT, { src: { value: null }, threshold: { value: 1 }, knee: { value: 0.1 } });
+  private halve = mat(DOWN, { src: { value: null }, texel: { value: new THREE.Vector2() } });
+  private double = mat(UP, { small: { value: null }, here: { value: null }, texel: { value: new THREE.Vector2() } });
+  private compose = mat(COMPOSE, { scene: { value: null }, bloom: { value: null }, strength: { value: 0.35 }, on: { value: 1 } });
+  private w = 1;
+  private h = 1;
+  /** How many halvings the last frame used (for the checks). */
+  levels = 0;
+
+  constructor(renderer: THREE.WebGLRenderer, bloom: Bloom = REVIEW_BLOOM) {
+    this.renderer = renderer;
+    this.bloom = { ...bloom };
+    this.scene = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, depthBuffer: true });
+  }
+
+  private target() {
+    return new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+  }
+
+  setSize(w: number, h: number) {
+    this.w = Math.max(1, Math.round(w));
+    this.h = Math.max(1, Math.round(h));
+    this.scene.setSize(this.w, this.h);
+    /* Blender 5's Size is a share of the picture: 1 spreads the glow over the whole of it, 0.5 over about half. */
+    const n = Math.max(1, Math.min(9, Math.round(this.bloom.size * Math.log2(Math.max(2, Math.min(this.w, this.h))))));
+    while (this.down.length < n) { this.down.push(this.target()); this.up.push(this.target()); }
+    while (this.down.length > n) { this.down.pop()!.dispose(); this.up.pop()!.dispose(); }
+    let cw = this.w, ch = this.h;
+    for (let i = 0; i < n; i++) {
+      cw = Math.max(1, cw >> 1); ch = Math.max(1, ch >> 1);
+      this.down[i]!.setSize(cw, ch);
+      this.up[i]!.setSize(cw, ch);
+    }
+    this.levels = n;
+  }
+
+  private pass(m: THREE.ShaderMaterial, to: THREE.WebGLRenderTarget | null) {
+    this.quad.material = m;
+    this.renderer.setRenderTarget(to);
+    this.quad.render(this.renderer);
+  }
+
+  render(scene: THREE.Scene, camera: THREE.Camera) {
+    const r = this.renderer;
+    const size = r.getDrawingBufferSize(new THREE.Vector2());
+    if (size.x !== this.w || size.y !== this.h || !this.levels) this.setSize(size.x, size.y);
+    const clear = r.getClearAlpha(), col = r.getClearColor(new THREE.Color());
+    r.setClearColor(0x000000, 0);
+    r.setRenderTarget(this.scene);
+    r.clear();
+    r.render(scene, camera);
+    const b = this.bloom, n = this.down.length;
+    this.compose.uniforms.on!.value = b.strength > 0 ? 1 : 0;
+    if (b.strength > 0) {
+      /* Highlights at full size into the first halving's input: extract straight into level 0's "up" as scratch. */
+      this.extract.uniforms.src!.value = this.scene.texture;
+      this.extract.uniforms.threshold!.value = b.threshold;
+      this.extract.uniforms.knee!.value = Math.max(1e-4, b.threshold * b.smoothness);
+      this.pass(this.extract, this.up[0]!);
+      let src = this.up[0]!.texture, sw = this.up[0]!.width, sh = this.up[0]!.height;
+      for (let i = 0; i < n; i++) {
+        this.halve.uniforms.src!.value = src;
+        (this.halve.uniforms.texel!.value as THREE.Vector2).set(1 / sw, 1 / sh);
+        this.pass(this.halve, this.down[i]!);
+        src = this.down[i]!.texture; sw = this.down[i]!.width; sh = this.down[i]!.height;
+      }
+      /* Back up: the smallest is its own sum; each larger adds the tent of the one below. */
+      let small = this.down[n - 1]!;
+      for (let i = n - 2; i >= 0; i--) {
+        this.double.uniforms.small!.value = small.texture;
+        this.double.uniforms.here!.value = this.down[i]!.texture;
+        (this.double.uniforms.texel!.value as THREE.Vector2).set(1 / small.width, 1 / small.height);
+        this.pass(this.double, this.up[i]!);
+        small = this.up[i]!;
+      }
+      this.compose.uniforms.bloom!.value = small.texture;
+      /* The chain sums every level: shared out so Strength means what it does in Blender. */
+      this.compose.uniforms.strength!.value = b.strength / Math.max(1, n);
+    }
+    this.compose.uniforms.scene!.value = this.scene.texture;
+    this.pass(this.compose, null);
+    r.setClearColor(col, clear);
+  }
+
+  dispose() {
+    this.scene.dispose();
+    for (const t of [...this.down, ...this.up]) t.dispose();
+    for (const m of [this.extract, this.halve, this.double, this.compose]) m.dispose();
+    this.quad.dispose();
+  }
+}
+
+/** The floating model's sky as an environment (diffuse and reflections): straight up `SKY.top`, straight down `SKY.bottom`. */
+export function gradientSky(renderer: THREE.WebGLRenderer): THREE.Texture {
+  const s = new THREE.Scene();
+  const m = new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false,
+    uniforms: { top: { value: new THREE.Vector3(...SKY.top) }, bottom: { value: new THREE.Vector3(...SKY.bottom) } },
+    vertexShader: `varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `uniform vec3 top; uniform vec3 bottom; varying vec3 vDir; void main() { gl_FragColor = vec4(mix(bottom, top, 0.5 + 0.5 * normalize(vDir).y), 1.0); }`,
+  });
+  s.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), m));
+  const pm = new THREE.PMREMGenerator(renderer);
+  const tex = pm.fromScene(s, 0).texture;
+  pm.dispose();
+  m.dispose();
+  return tex;
+}

@@ -111,6 +111,28 @@ export class Surface {
     return [c(x, this.box.min.x, this.cell.x, this.res[0]), c(y, this.box.min.y, this.cell.y, this.res[1]), c(z, this.box.min.z, this.cell.z, this.res[2])];
   }
 
+  /**
+   * 💡 LIGHTLOOP: how far a point is from the surface (the nearest point of any triangle within `within`), or
+   * Infinity. Walks only the grid cells round the point.
+   */
+  distance(p: THREE.Vector3, within: number): number {
+    const [a0, b0, c0] = this.cellOf(p.x - within, p.y - within, p.z - within), [a1, b1, c1] = this.cellOf(p.x + within, p.y + within, p.z + within);
+    const tri = new THREE.Triangle(), q = new THREE.Vector3(), seen = new Set<number>();
+    let best = Infinity;
+    for (let c = c0; c <= c1; c++) for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) {
+      const i = a + this.res[0] * (b + this.res[1] * c);
+      for (let k = this.start[i]!; k < this.start[i + 1]!; k++) {
+        const t = this.items[k]!;
+        if (seen.has(t)) continue;
+        seen.add(t);
+        const o = t * 9, P = this.pos;
+        tri.a.set(P[o]!, P[o + 1]!, P[o + 2]!); tri.b.set(P[o + 3]!, P[o + 4]!, P[o + 5]!); tri.c.set(P[o + 6]!, P[o + 7]!, P[o + 8]!);
+        best = Math.min(best, tri.closestPointToPoint(p, q).distanceTo(p));
+      }
+    }
+    return best;
+  }
+
   /** The nearest triangle the ray meets, or null. */
   raycast(ray: THREE.Ray, far = Infinity): SurfaceHit | null {
     const o = ray.origin, d = ray.direction;

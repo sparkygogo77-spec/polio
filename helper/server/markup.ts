@@ -17,6 +17,8 @@ export const MAX_STROKES = 40;
 export const MAX_POINTS = 240;
 export const MAX_ELEMENTS = 60;
 export const MAX_MAP = 1500;
+/** 🧩 PASTEUP: pasted pictures one look or snapshot carries. */
+export const MAX_LAYERS = 12;
 /** 🧲 SHIFT: a mark-up of numbered edits (moves, swaps, strokes, areas; handovers/open/markup3-format.md). */
 export const MAX_EDITS = 40;
 /** 💭 BUBBLE: and a rename ("Change 'X' to 'Y'", the page unchanged). */
@@ -225,6 +227,29 @@ export function markupRow(handovers: string, kind: (typeof MARKUP_KINDS)[number]
     const map = Array.isArray(b.map) ? (b.map as unknown[]).slice(0, MAX_MAP).map(element).filter(Boolean) : [];
     if (!pic && !map.length) return { ok: false, status: 400, error: "a snapshot has a picture or an element map" };
     if (map.length) { const name = `${stamp}-snapshot-map.json`; files.push({ name, data: `${JSON.stringify(map, null, 1)}\n` }); extra.map = `${rel}/${name}`; extra.elements = map.length; }
+    /* 🧩 PASTEUP: the pictures J pasted over the view, each with its own picture and what it sits over. */
+    if (Array.isArray(b.layers) && b.layers.length) {
+      const layers: Record<string, unknown>[] = [];
+      for (const [i, raw] of (b.layers as unknown[]).slice(0, MAX_LAYERS).entries()) {
+        const l = (raw ?? {}) as Record<string, unknown>;
+        const row: Record<string, unknown> = { n: i + 1 };
+        const lb = box(l.box), cr = box(l.crop), own = (l.own ?? {}) as Record<string, unknown>;
+        if (lb) row.box = lb;
+        if (cr) row.crop = cr;
+        if (num(own.w) !== null && num(own.h) !== null) row.own = { w: num(own.w), h: num(own.h) };
+        const op = num(l.opacity);
+        if (op !== null) row.opacity = op;
+        const ui = Array.isArray(l.ui) ? l.ui.map((u) => str(u, 200)).filter(Boolean).slice(0, 6) : [];
+        if (ui.length) row.ui = ui;
+        row.over = Array.isArray(l.over) ? (l.over as unknown[]).slice(0, 8).map(element).filter(Boolean) : [];
+        const lp = picture(l.picture);
+        if (lp === "bad") return { ok: false, status: 400, error: `pasted picture ${i + 1} is not one the helper takes` };
+        if (lp) { const name = `${stamp}-layer${i + 1}.${lp.ext}`; files.push({ name, data: lp.data }); row.picture = `${rel}/${name}`; }
+        layers.push(row);
+      }
+      extra.layers = layers;
+      if (b.look === true) extra.look = true;
+    }
   }
 
   try {

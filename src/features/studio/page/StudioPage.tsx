@@ -27,6 +27,8 @@ const NewSiteOffer = siteOnly(AnyNewSiteOffer);
 const ImportStrip = siteOnly(AnyImportStrip);
 import { placeBring, takeKeptBring } from "../bringRepo";
 import { Workspace } from "../Workspace";
+import { LiveWork } from "@/features/agents/livework/LiveWork";
+import { Drive } from "@/features/agents/drive/Drive";
 import { useBuilds } from "@/features/builds/store";
 import { ImportFlow } from "../ImportFlow";
 import { PreviewWindow } from "../Preview";
@@ -66,8 +68,9 @@ import { SITE_ONLY_TABS, useSideWidth } from "./side";
 import { SettingsPage } from "../settingspage/SettingsPage";
 import { AgentsLeftPanel } from "@/features/agents/AgentsLeft";
 import { MergeNews } from "@/features/whatsnew/MergeNews";
-import { useAgents } from "@/features/agents/store";
+import { openDock, useAgents } from "@/features/agents/store";
 import { PlaceOrbs } from "@/features/placeorbs/PlaceOrbs";
+import { ControlConsole } from "@/features/console/ControlConsole";
 
 export function StudioPage() {
   useStudioHydration();
@@ -103,8 +106,15 @@ export function StudioPage() {
   const book = mode === "book";
   /* LEFTDOCK (J, 2026-11-15): a coordinator's panel takes the site panel's place; the board refits to the right of it. */
   const agentsLeft = useAgents((s) => s.open);
+  /* 🕹 CONSOLE Part 2 (J, 28 Nov 2026): on a wide window the side panel lives in the C-Panel; the column beside the board
+     is gone, so the board centres in the room it left. The timeline's card and the phone sheet are unchanged. */
+  const settingsInPanel = !narrow && !book;
+  /* A press that asked for the side panel opens the C-Panel at that group (the C-Panel is where the panel lives now). */
+  /* 🕹 CONSOLE3 Part 5: in the C-Panel, Settings opens in place of the chats, so it starts shut there (its head key opens it). */
+  React.useEffect(() => { if (settingsInPanel) setLibraryOpen(false); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const askSettings = React.useCallback(() => { setLibraryOpen(true); if (settingsInPanel && !useAgents.getState().open) openDock(); }, [settingsInPanel]);
   /* 🗂️ SIDEPAGE: the Settings page stands on the board's nebula too, so the one ground spans it and the board (as for a coordinator). */
-  const oneGround = agentsLeft || (libraryOpen && !narrow && (design || book));
+  const oneGround = agentsLeft || (libraryOpen && !narrow && book);
   /* 📐 FIT (J, 18 Nov): an Interface's Screens board runs to the foot and scrolls across (`board/boardFit.ts`). */
   const fitSideways = useInterfaceOpen() && design;
   // The two nebula tiles every construct reads, painted once for the page.
@@ -164,14 +174,15 @@ export function StudioPage() {
      panel (Canvas.tsx), two for its words, Add page for the page's name,
      a picture just laid for the Look panel. The tabs were icons nobody had
      found; the thing just done is what you want to see. */
+  /* 🕹 CONSOLE3 (J, 28 Nov 2026: "clicking on something needs to stop opening the settings tab"): what the board asks
+     for turns the panel to that tab, but only the Settings key opens the panel; shut, the ask is let go. */
   const wanted = useStudio((s) => s.wanted);
   React.useEffect(() => {
     if (!wanted) return;
     setLeftPanel(wanted.panel);
-    setLibraryOpen(true);
-    /* Answered, when nothing in the panel is waiting to take the caret. */
-    if (!wanted.focus) useStudio.getState().want(null);
-  }, [wanted]);
+    /* Answered, when nothing in the open panel is waiting to take the caret. */
+    if (!wanted.focus || !libraryOpen) useStudio.getState().want(null);
+  }, [wanted, libraryOpen]);
 
   /* A site made with New site opens on a sample page in a theme of its own, once, after its board has loaded (`newSite.ts`). */
   const starterFor = useBuilds((s) => s.projects.find((p) => p.id === s.activeId && p.starter) ?? null);
@@ -193,11 +204,11 @@ export function StudioPage() {
   React.useEffect(() => {
     const go = (e: Event) => {
       const which = (e as CustomEvent<string>).detail;
-      if (typeof which === "string") { setLeftPanel(which); setLibraryOpen(true); }
+      if (typeof which === "string") { setLeftPanel(which); askSettings(); }
     };
     window.addEventListener("studio:panel", go);
     return () => window.removeEventListener("studio:panel", go);
-  }, []);
+  }, [askSettings]);
 
   React.useEffect(() => {
     // The setters beside the togglers are for anything that has to put the
@@ -338,6 +349,14 @@ export function StudioPage() {
     };
   }, []);
 
+  /* Whatever group is in hand: drawn in the C-Panel's Settings section (wide) or the phone sheet (narrow). */
+  const sideBody = sideTab === "inspector" ? <Inspector />
+    : sideTab === "format" || sideTab === "system" ? <SitePanel tab={sideTab} onTab={setLeftPanel} />
+    : sideTab === "pages" ? <PagesPanel />
+    : sideTab === "motion" ? <MotionPanel />
+    : sideTab === "pictures" ? <PicturesPanel />
+    : <LookPanel />;
+
   /* The shelf band (the Add bar): under the board, or the whole width under the coordinator's panel and the board (🪐 SKY round 2). */
   const shelfBand = design ? (
                 <div
@@ -370,13 +389,17 @@ export function StudioPage() {
       {/* ✨ NEWS (J, 18 Nov): what changed since the last look, glowing and fading on the Builder; one press clears it. */}
       <MergeNews />
 
-      <Toolbar libraryOpen={libraryOpen} onToggleLibrary={() => setLibraryOpen((v) => !v)} />
+      <Toolbar libraryOpen={libraryOpen} onToggleLibrary={() => (settingsInPanel ? askSettings() : setLibraryOpen((v) => !v))} />
 
       <div className="relative flex min-h-0 flex-1">
         {/* 🪐 SKY (J, 18 Nov, edit 1): with a coordinator's panel open, the one ground spans the panel and the board, so
             the coordinator stands on the same nebula as the board instead of a section of its own. First child, so
             the panel and the board (both positioned, later) paint over it. */}
         {oneGround ? <Workspace /> : null}
+        {/* 👾 LIVEWORK (J, 28 Nov): each working chat as its own cursor over the workspace, its change rendering in. */}
+        <LiveWork />
+        {/* 🛞 DRIVE (J, 28 Nov): a chat's cursor while it acts in this Builder, and the channel it acts through. */}
+        <Drive />
         {/* Colour and texture on the left; the parts library lives under the
             board now, so the board keeps the width. */}
         {/*
@@ -396,7 +419,13 @@ export function StudioPage() {
           person reads what went into a thing. In the timeline it carries
           the card you clicked instead of the board's tabs.
         */}
-        {agentsLeft ? <AgentsLeftPanel /> : null}
+        {agentsLeft ? (
+          <AgentsLeftPanel settingsOpen={libraryOpen} onSettings={setLibraryOpen} settings={settingsInPanel ? (
+            <SettingsPage inPanel hidden={!design} narrow={false} width={sideWidth} onWidth={setSideWidth} onClose={() => setLibraryOpen(false)} tab={sideTab} onTab={setLeftPanel}>
+              {sideBody}
+            </SettingsPage>
+          ) : undefined} />
+        ) : null}
         {/* 🗂️ SIDEPAGE (J, 26 Nov 2026): the side panel's design went; the Settings page stands in its place, in the
             coordinator column's frame and glowing boxes, and holds everything the panel held (`settingspage/SettingsPage.tsx`). */}
         {book && libraryOpen && !agentsLeft ? (
@@ -404,14 +433,9 @@ export function StudioPage() {
             <TimelinePanel />
           </SettingsPage>
         ) : null}
-        {!book && libraryOpen && !agentsLeft ? (
+        {!book && libraryOpen && !agentsLeft && !settingsInPanel ? (
           <SettingsPage hidden={!design} narrow={narrow} width={sideWidth} onWidth={setSideWidth} onClose={() => setLibraryOpen(false)} tab={sideTab} onTab={setLeftPanel}>
-            {sideTab === "inspector" ? <Inspector />
-              : sideTab === "format" || sideTab === "system" ? <SitePanel tab={sideTab} onTab={setLeftPanel} />
-              : sideTab === "pages" ? <PagesPanel />
-              : sideTab === "motion" ? <MotionPanel />
-              : sideTab === "pictures" ? <PicturesPanel />
-              : <LookPanel />}
+            {sideBody}
           </SettingsPage>
         ) : null}
 
@@ -626,6 +650,8 @@ export function StudioPage() {
           {design ? <PartFocus /> : null}
           {fitSideways ? <SideScrollBar /> : null}
           {agentsLeft ? null : shelfBand}
+          {/* 🕹 CONSOLE (J, 27 Nov 2026): the control console along the bottom of the workspace, right of the C-Panel. */}
+          {book ? null : <ControlConsole />}
         </div>
 
       </div>

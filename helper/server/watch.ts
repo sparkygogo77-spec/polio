@@ -9,6 +9,8 @@
  *   · helpers: the subagents the chat started (`<transcript>/subagents/agent-*.jsonl`, written line by line while a
  *     helper runs, with a `.meta.json` beside it): what it is for (the few words the chat gave it), its kind and
  *     model, its tokens so far, when it last wrote, and whether it has finished.
+ *   · ask (🔤 CHATTEXT Part 2): the question the chat ended its last turn on, with its answer buttons, while no
+ *     message has reached it since (turnAsk.ts); null when there is none.
  * And once: jobs, the labels in `agents/running/` (a server or script a chat left running): whose it is, its
  * purpose in the chat's own words, its port and when it started.
  *
@@ -18,11 +20,12 @@
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { turnAskOf, type TurnAsk } from "./turnAsk.ts";
 
 export interface Spent { total: number; out: number; calls: number; at: number }
 export interface HelperRow { id: string; what: string; type: string; model: string; tokens: number; out: number; at: number; finished: boolean }
 export interface JobRow { chat: string | null; lane: string; purpose: string; port: number | null; created: number | null }
-export interface WatchRead { ok: true; now: number; chats: Record<string, { spent: Spent | null; helpers: HelperRow[] }>; jobs: JobRow[] }
+export interface WatchRead { ok: true; now: number; chats: Record<string, { spent: Spent | null; helpers: HelperRow[]; ask?: TurnAsk | null }>; jobs: JobRow[] }
 export type WatchDirs = { pleo: string; projects: string };
 
 /** A chat is read while its hooks wrote this recently; an older one keeps what the Builder last knew. */
@@ -117,7 +120,7 @@ export function readWatch(dirs: WatchDirs, now = Date.now()): WatchRead {
     if (!Number.isFinite(seen) || now - seen > WATCH_KEEP_MS) continue;
     const file = transcriptOf(dirs.projects, session);
     const got = file ? tallyOf(file) : null;
-    chats[row] = { spent: got ? { total: got.tally.total, out: got.tally.out, calls: got.tally.calls, at: got.at } : null, helpers: file ? helpersOf(file, now) : [] };
+    chats[row] = { spent: got ? { total: got.tally.total, out: got.tally.out, calls: got.tally.calls, at: got.at } : null, helpers: file ? helpersOf(file, now) : [], ask: file ? turnAskOf(file) : null };
   }
   const jobs: JobRow[] = [];
   const running = join(dirs.pleo, "agents", "running");

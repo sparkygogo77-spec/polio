@@ -124,7 +124,22 @@ export function sortQuestions(feed: LanesFeed, questions: Decision[], by: Questi
 /** The picture rounds that still wait on J: no choice yet, not closed. */
 export const openRounds = (feed: LanesFeed | null): PictureRound[] => (feed?.rounds ?? []).filter((r) => !r.chosen);
 /** How many things wait on J: the open written questions and the open picture rounds. */
-export const waitingCount = (feed: LanesFeed | null): number => (feed?.questions ?? []).filter((d) => isOpen(d) && !isMerged(d)).length + openRounds(feed).length;
+export const waitingCount = (feed: LanesFeed | null): number => waitingOf(feed).length;
+/**
+ * 🧩 SETPICK 4 part G (J, 27 Nov: "I want every one from every coordinator routed here and none left behind"): every
+ * thing that waits on J, once: the open written questions (not merged, not a set inside an open round, which waits as
+ * that round) and the open picture rounds. The Questions count and the cubes both read this one list.
+ */
+export function waitingOf(feed: LanesFeed | null): Ask[] {
+  const rounds = openRounds(feed);
+  const inRounds = new Set(rounds.flatMap((r) => r.sets.flatMap((s) => (s.question ? [s.question] : []))));
+  return [
+    ...(feed?.questions ?? []).filter((d) => isOpen(d) && !isMerged(d) && !inRounds.has(d.id)).map((d): Ask => ({ kind: "question", id: d.id, d })),
+    ...rounds.map((r): Ask => ({ kind: "round", id: r.id, r })),
+  ];
+}
+/** When a waiting thing was put up (ms; 0 when nothing says). */
+export const askTime = (a: Ask): number => (a.kind === "round" ? timeOf(a.r.at ?? "") : askedAt(a.d));
 const flat = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 /** The chat a round belongs to: its `lane` as a chat's lane, name, id or code word. */
 export function roundChat(feed: LanesFeed, r: PictureRound): LaneChat | null {
@@ -160,7 +175,8 @@ export function dayOf(at: number): string {
   return at > 0 ? new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "";
 }
 
-export type ShelfKey = "since" | "questions" | "guides" | "pictures";
+/** 🗂 MODLIB: "library" is the model folders laid out (`src/features/modlib`), not an inbox list. */
+export type ShelfKey = "since" | "questions" | "guides" | "pictures" | "library";
 export interface ShelfItem { key: ShelfKey; label: string; count: number; newest: string; when: string }
 /** The shelf's four jumps: how many each holds, and its newest one's name and date. */
 export function shelfOf(feed: LanesFeed | null, inbox: Inbox): ShelfItem[] {

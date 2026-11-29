@@ -8,7 +8,7 @@
  * `ModelMark`: the model as one small mark (J on the round's "Picture and a letter": "This one looks better, make
  * colors brighter neon and give me a bunch of iteration attempts at icons, planets could be fine emphasizing shape for
  * the model by size, fable would be jupiter … effort should show on hover and click cycle to set"). Six sets for his
- * next round (`polio.modelmark`, p1 to p6; nothing is chosen yet, so "p4", his tweaked pick made neon, stands in). The
+ * rounds (`polio.modelmark`, p1 to p6, then q1 to q6 after "More attempts"; nothing is chosen yet, so "p4", his tweaked pick made neon, stands in). The
  * effort is on hover; a press asks for the next effort.
  */
 import * as React from "react";
@@ -19,11 +19,15 @@ import { useWatch, useWatching } from "../watch/store";
 import { compactionsOf, jobsOf, tokens, type Spent } from "../watch/watch";
 import { moreOf, type FeedKey, type FeedPicks } from "./feedWords";
 import { tightAge } from "./PanePolish";
+import { depthOf, readDepthLook, type DepthLook } from "./depth";
+import { inkOf, skillsOf } from "./skills";
+import { DepthMark, FolderKey } from "./StatusBits";
+import { PICKED, pickedOnce } from "@/features/agents/picks";
 
-export type MarkSet = "p1" | "p2" | "p3" | "p4" | "p5" | "p6";
-export const MARK_SETS: readonly MarkSet[] = ["p1", "p2", "p3", "p4", "p5", "p6"];
+export type MarkSet = "p1" | "p2" | "p3" | "p4" | "p5" | "p6" | "q1" | "q2" | "q3" | "q4" | "q5" | "q6";
+export const MARK_SETS: readonly MarkSet[] = ["p1", "p2", "p3", "p4", "p5", "p6", "q1", "q2", "q3", "q4", "q5", "q6"];
 export const MODELMARK_KEY = "polio.modelmark";
-export const readMarkSet = (): MarkSet => { try { const v = localStorage.getItem(MODELMARK_KEY) as MarkSet | null; return v && MARK_SETS.includes(v) ? v : "p4"; } catch { return "p4"; } };
+export const readMarkSet = (): MarkSet => { try { if (pickedOnce("infoline-model-3")) { localStorage.setItem(MODELMARK_KEY, PICKED["infoline-model-3"]); return PICKED["infoline-model-3"]; } const v = localStorage.getItem(MODELMARK_KEY) as MarkSet | null; return v && MARK_SETS.includes(v) ? v : "q2"; } catch { return "q2"; } }; // J picked B, neon line planets (q2), 29 Nov
 
 const INK = "#f6f1ff", DIM = "#a9b6c8";
 const SANS = "'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif";
@@ -35,7 +39,7 @@ type IconT = typeof Clock;
 interface Mark { key: FeedKey; Icon: IconT; short: string; words: string; tone: Tone }
 
 const MORE_ICON: Partial<Record<FeedKey, IconT>> = { ran: Hourglass, left: Footprints, waited: AlarmClock, wrote: PenLine, requests: Repeat, helpers: Users, jobs: Cog, edits: FilePen, messages: MessageSquare, quiet: Moon, job: Briefcase, area: LayoutGrid, kind: Tag, folder: Folder };
-const STATE: Record<string, { Icon: IconT; tone: Tone; words: string }> = { work: { Icon: Activity, tone: "good", words: "working" }, need: { Icon: Hand, tone: "need", words: "waits on you" }, done: { Icon: CircleCheck, tone: "dim", words: "finished" }, park: { Icon: Pause, tone: "dim", words: "parked" } };
+const STATE: Record<string, { Icon: IconT; tone: Tone; words: string }> = { work: { Icon: Activity, tone: "good", words: "working" }, need: { Icon: Hand, tone: "need", words: "waits on you" }, done: { Icon: CircleCheck, tone: "dim", words: "finished" }, park: { Icon: Pause, tone: "dim", words: "parked" }, rest: { Icon: Pause, tone: "dim", words: "idle" } };
 const TURNS = 5;
 
 /** Every ticked fact this card can say now, in one fixed order (so the same fact sits in the same place on every card). */
@@ -46,7 +50,7 @@ export function marksOf(chat: LaneChat, picks: FeedPicks, x: { now: number; age:
     const b = typeof chat.budget === "number" && chat.budget > 0 ? chat.budget : null;
     out.push({ key: "steps", Icon: Footprints, short: b ? `${chat.steps}/${b}` : String(chat.steps), words: b ? `${chat.steps} steps taken of its ${b}` : `${chat.steps} steps taken`, tone: b && chat.steps > b ? "warn" : "plain" });
   }
-  if (picks.turns && typeof chat.turns === "number") out.push({ key: "turns", Icon: RotateCw, short: `${chat.turns}/${TURNS}`, words: `${chat.turns} of ${TURNS} turns taken`, tone: chat.turns >= TURNS ? "warn" : "plain" });
+  if (picks.turns && typeof chat.turns === "number" && chat.kind === "coordinator") out.push({ key: "turns", Icon: RotateCw, short: `${chat.turns}/${TURNS}`, words: `${chat.turns} of ${TURNS} turns taken`, tone: chat.turns >= TURNS ? "warn" : "plain" });
   if (picks.spent && x.spent) out.push({ key: "spent", Icon: Coins, short: tokens(x.spent.total), words: `${tokens(x.spent.total)} tokens spent so far`, tone: "plain" });
   const sq = picks.compacted ? compactionsOf(chat, x.spent) : null;
   if (sq !== null) out.push({ key: "compacted", Icon: Minimize2, short: `${sq}×`, words: `Its context was compacted ${sq} ${sq === 1 ? "time" : "times"}`, tone: sq > 0 ? "warn" : "dim" });
@@ -70,10 +74,80 @@ const FAMILY: Record<string, { tint: string; size: number; a: IconT; b: IconT }>
 };
 export const familyOf = (model: string): string => Object.keys(FAMILY).find((f) => model.toLowerCase().includes(f)) ?? "opus";
 
+/**
+ * 📊 INFOLINE 2 (J pressed "More attempts" on the round of six, 27 Nov): six more sets, q1 to q6. Same neon per family
+ * and the same rule (the bigger the model, the bigger or fuller its mark); what changes is how the planet is drawn.
+ */
+function Drawn2({ set, fam, uid }: { set: MarkSet; fam: string; uid: string }) {
+  const f = FAMILY[fam]!, t = f.tint, glow: React.CSSProperties = { filter: `drop-shadow(0 0 2.5px ${t})`, overflow: "visible" };
+  const dark = "rgba(4,6,12,.6)", rank = fam === "fable" ? 3 : fam === "opus" ? 2 : fam === "sonnet" ? 1 : 0;
+  const s = f.size, c = s / 2, clip = `q-${set}-${uid}`;
+  if (set === "q1" || set === "q6") {
+    /* q1: four different worlds: Jupiter (bands, spot), Saturn (ring), Earth (land), a cratered moon. q6: the same, lit
+       from the upper left with a shaded night side, so each reads as a ball. */
+    const r = c - (fam === "opus" ? 2.2 : 0.6), lit = set === "q6";
+    return (
+      <svg width={s} height={s} viewBox={`0 0 ${s} ${s}`} aria-hidden style={glow}>
+        <defs>
+          <clipPath id={clip}><circle cx={c} cy={c} r={r} /></clipPath>
+          {lit ? <radialGradient id={`${clip}-g`} cx="32%" cy="28%" r="80%"><stop offset="0" stopColor="#fff" stopOpacity={0.85} /><stop offset="0.35" stopColor="#fff" stopOpacity={0} /><stop offset="1" stopColor="#000" stopOpacity={0.7} /></radialGradient> : null}
+        </defs>
+        <circle cx={c} cy={c} r={r} fill={t} />
+        <g clipPath={`url(#${clip})`}>
+          {fam === "fable" ? <><rect x={0} y={c - 5.2} width={s} height={1.7} fill={dark} /><rect x={0} y={c - 1.6} width={s} height={2.1} fill={dark} /><rect x={0} y={c + 3} width={s} height={1.5} fill={dark} /><ellipse cx={c + 3} cy={c + 1.4} rx={2.2} ry={1.2} fill="#fff" opacity={0.85} /></> : null}
+          {fam === "opus" ? <rect x={0} y={c - 0.6} width={s} height={1.2} fill={dark} opacity={0.6} /> : null}
+          {fam === "sonnet" ? <><path d={`M${c - 4} ${c - 3} q2 -2 4 0 q1 2 -1 3 q-3 1 -3 -3Z`} fill={dark} /><path d={`M${c + 1} ${c + 1} q3 -1 3 2 q-2 2 -3 -2Z`} fill={dark} /></> : null}
+          {fam === "haiku" ? <><circle cx={c - 1.2} cy={c - 1} r={1} fill={dark} /><circle cx={c + 1.4} cy={c + 1.3} r={0.7} fill={dark} /></> : null}
+          {lit ? <circle cx={c} cy={c} r={r} fill={`url(#${clip}-g)`} /> : null}
+        </g>
+        {fam === "opus" ? <ellipse cx={c} cy={c} rx={c - 0.4} ry={2} fill="none" stroke={t} strokeWidth={1.3} transform={`rotate(-20 ${c} ${c})`} /> : null}
+      </svg>
+    );
+  }
+  if (set === "q2") {
+    /* Line art: the planet as a thin neon outline, nothing filled. */
+    const r = c - (fam === "opus" ? 2.2 : 1);
+    return (
+      <svg width={s} height={s} viewBox={`0 0 ${s} ${s}`} aria-hidden style={glow} fill="none" stroke={t} strokeWidth={1.4} strokeLinecap="round">
+        <circle cx={c} cy={c} r={r} />
+        {fam === "fable" ? <><path d={`M${c - r + 1.6} ${c - 2.6}H${c + r - 1.6}`} /><path d={`M${c - r + 0.6} ${c + 0.6}H${c + r - 0.6}`} /><path d={`M${c - r + 2.2} ${c + 3.6}H${c + r - 2.2}`} /></> : null}
+        {fam === "opus" ? <ellipse cx={c} cy={c} rx={c - 0.6} ry={1.9} transform={`rotate(-20 ${c} ${c})`} /> : null}
+        {fam === "sonnet" ? <path d={`M${c - r + 1} ${c}H${c + r - 1}`} /> : null}
+      </svg>
+    );
+  }
+  if (set === "q3") {
+    /* A planet with the model's letter on it: size and letter both say it. */
+    const z = [11, 13, 15, 17][rank]!;
+    return (
+      <svg width={z} height={z} viewBox={`0 0 ${z} ${z}`} aria-hidden style={glow}>
+        <circle cx={z / 2} cy={z / 2} r={z / 2 - 0.5} fill={t} />
+        <text x={z / 2} y={z / 2 + z * 0.24} textAnchor="middle" fontSize={z * 0.66} fontWeight={900} fontFamily={SANS} fill="#06080f">{fam.slice(0, 1).toUpperCase()}</text>
+      </svg>
+    );
+  }
+  if (set === "q4") {
+    /* Stars, not planets: a sun with rays for Fable, then a six-point star, a four-point sparkle, a point of light. */
+    const n = [0, 4, 6, 12][rank]!, z = [7, 12, 14, 17][rank]!, m = z / 2;
+    if (!n) return <svg width={z} height={z} viewBox={`0 0 ${z} ${z}`} aria-hidden style={glow}><circle cx={m} cy={m} r={2.6} fill={t} /></svg>;
+    const pts = Array.from({ length: n * 2 }, (_, i) => { const a = (Math.PI * i) / n - Math.PI / 2, rr = i % 2 ? m * (rank === 3 ? 0.62 : 0.36) : m - 0.4; return `${(m + Math.cos(a) * rr).toFixed(2)},${(m + Math.sin(a) * rr).toFixed(2)}`; }).join(" ");
+    return <svg width={z} height={z} viewBox={`0 0 ${z} ${z}`} aria-hidden style={glow}><polygon points={pts} fill={t} />{rank === 3 ? <circle cx={m} cy={m} r={m * 0.34} fill="#fff" opacity={0.9} /> : null}</svg>;
+  }
+  /* q5: one small world and its rings: three rings for Fable, two, one, none. The more rings, the wider the mark. */
+  const z = 8 + rank * 3.2, m = z / 2;
+  return (
+    <svg width={z} height={z} viewBox={`0 0 ${z} ${z}`} aria-hidden style={glow}>
+      {Array.from({ length: rank }, (_, i) => <circle key={i} cx={m} cy={m} r={4.3 + i * 1.6} fill="none" stroke={t} strokeWidth={0.8} opacity={0.9 - i * 0.2} />)}
+      <circle cx={m} cy={m} r={2.7} fill={t} />
+    </svg>
+  );
+}
+
 /** One mark of a set, drawn in the family's neon with a soft glow. */
 function Drawn({ set, fam, uid }: { set: MarkSet; fam: string; uid: string }) {
   const f = FAMILY[fam]!, t = f.tint, glow: React.CSSProperties = { filter: `drop-shadow(0 0 2.5px ${t})`, overflow: "visible" };
   const dark = "rgba(4,6,12,.55)";
+  if (set.startsWith("q")) return <Drawn2 set={set} fam={fam} uid={uid} />;
   if (set === "p4" || set === "p5") { const Icon = set === "p4" ? f.a : f.b; return <Icon aria-hidden style={{ width: 13, height: 13, color: t, ...glow }} strokeWidth={2.5} />; }
   if (set === "p1") {
     /* Real planets, sized by model: Jupiter with its bands and spot, Saturn with its ring, Neptune with a streak, a small moon. */
@@ -145,16 +219,27 @@ export function InfoLine({ chat, picks, set, now, age, askedAt, lead, coordName,
   const read = useWatch((s) => s.read);
   const marks = marksOf(chat, picks, { now, age, spent: mine?.spent ?? null, helpers: (mine?.helpers ?? []).filter((h) => !h.finished).length, jobs: jobsOf(read, chat).length, askedAt, coordName });
   const model = picks.model ? <ModelMark chat={chat} set={set} asked={asked} onEffort={onEffort} /> : null;
-  if (!marks.length && !model && !lead) return null;
+  /* 📊 STATUSLINE part 1: steps become the chat's depth (steps of its budget, tokens re-read, context full), in the
+     look of J's round; the looks that carry the tokens re-read take the place of the spent count. */
+  const [look, setLook] = React.useState<DepthLook>("a");
+  React.useEffect(() => { setLook(readDepthLook()); const on = () => setLook(readDepthLook()); window.addEventListener("polio-depthlook", on); return () => window.removeEventListener("polio-depthlook", on); }, []);
+  const depth = picks.steps && typeof chat.steps === "number" ? depthOf(chat, mine?.spent?.total ?? null) : null;
+  /* 📊 STATUSLINE part 4: "Builder" and the folder's name are one folder icon in the chat's colour; a press opens it. */
+  const lane = chat.kind !== "coordinator" ? chat.lane?.trim() ?? "" : "";
+  const folder = (picks.area || picks.folder) && lane ? <FolderKey key="folder-key" lane={lane} tint={inkOf(skillsOf(chat))?.a ?? "#7fd6ff"} chat={{ kit: chat.kit, area: chat.area, title: chat.title }} /> : null;
+  const shown = marks.filter((m) => m.key !== "area" && m.key !== "folder" && !(depth && (m.key === "steps" || (m.key === "spent" && (look === "b" || look === "e")))));
+  if (!shown.length && !model && !lead && !depth && !folder) return null;
   return (
-    <div data-info-line="a" aria-label={marks.map((m) => m.words).join(" · ")} onClick={(e) => e.stopPropagation()} className="flex min-w-0 shrink-0 items-center overflow-hidden whitespace-nowrap"
+    <div data-info-line="a" aria-label={shown.map((m) => m.words).join(" · ")} onClick={(e) => e.stopPropagation()} className="flex min-w-0 shrink-0 items-center overflow-hidden whitespace-nowrap"
       style={{ font: `800 10.5px/1 ${SANS}`, fontVariantNumeric: "tabular-nums", textShadow: "none", letterSpacing: ".01em", height: 20, boxSizing: "border-box", gap: 8, padding: "0 2px" }}>
       {lead}{model}
-      {marks.map((m) => (
-        <span key={m.key} data-info={m.key} data-info-tone={m.tone} title={m.words} className="inline-flex shrink-0 items-center" style={{ gap: 2, color: TONE[m.tone], ...(m.key === "age" ? { marginLeft: "auto" } : {}) }}>
+      {depth ? <DepthMark d={depth} look={look} /> : null}
+      {shown.map((m) => (
+        <React.Fragment key={m.key}>{m.key === "age" ? folder : null}<span data-info={m.key} data-info-tone={m.tone} title={m.words} className="inline-flex shrink-0 items-center" style={{ gap: 2, color: TONE[m.tone], ...(m.key === "age" ? { marginLeft: "auto" } : {}) }}>
           <m.Icon aria-hidden style={{ width: 11, height: 11, opacity: 0.85 }} strokeWidth={2.4} /><span>{m.short}</span>
-        </span>
+        </span></React.Fragment>
       ))}
+      {shown.some((m) => m.key === "age") ? null : folder}
     </div>
   );
 }

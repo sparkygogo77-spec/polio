@@ -21,6 +21,7 @@ import type { Box, FileRef, Sure } from "../board";
 import { nextTop, screenParts, SCREEN_W } from "../toBoard";
 import { useFocus } from "../focus/focus";
 import { flowSnapshot, snapshot } from "./snapshot";
+import { ownPictures } from "./ownPictures";
 import { openFlow } from "./reflow";
 
 /* ---- the code index ---- */
@@ -110,7 +111,7 @@ export interface Dissected {
   h: number;
   code: CodeTie;
   /** `n`: which element of the flow copy it is (`data-dissect-n`), so its box can be read off the copy laid out again (📐 STRETCH). */
-  sections: { name: string; box: Box; files: FileRef[]; sure: Sure; n?: string; chat?: string; question?: string }[];
+  sections: { name: string; box: Box; files: FileRef[]; sure: Sure; n?: string; chat?: string; question?: string; pic?: Picture }[];
 }
 
 /**
@@ -180,7 +181,7 @@ export const PENDING_KEY = "builder.dissect.pending";
 export const BUILD_KEY = "builder.dissect.build";
 type Pending = { build: string; at: number; pick: Dissected; pic: Picture | null; flow?: Picture | null };
 
-type Part = StudioNode & { hooks?: Record<string, string> | null; source?: unknown };
+type Part = StudioNode & { hooks?: Record<string, string> | null; source?: unknown; picture?: Picture; own?: Picture };
 
 const where = (f: FileRef | undefined) => (f ? `${f.file}${f.line ? `:${f.line}` : ""}` : "");
 
@@ -206,6 +207,9 @@ export function pickParts(pick: Dissected, pic: Picture | null, flow: Picture | 
   for (const p of secs) {
     if (!p.hooks?.["data-code"]) p.prompt = "No known code file: nothing on it or around it carries a hook the code index knows.";
     const sec = p.hooks?.["data-flow-n"] != null ? pick.sections.find((x) => x.n === p.hooks!["data-flow-n"]) : undefined;
+    /* 🧲 DRAGIMG: the part's own pixels (`ownPictures.ts`). A piece with no flow copy is drawn by its parts; one with a
+       flow copy draws them itself until a part leaves its place (`realParts.ts`). */
+    if (sec?.pic) { p.own = sec.pic; if (!flow) { p.picture = sec.pic; p.featureId = "picture"; } }
     p.hooks = { ...(p.hooks ?? {}), "data-in": key, "data-was": `${p.x - shot.x},${p.y - shot.y},${p.w},${p.h}`, "data-name": p.label, ...(sec?.chat ? { "data-chat": sec.chat } : {}), ...(sec?.question ? { "data-question": sec.question } : {}) };
   }
   return parts;
@@ -332,6 +336,14 @@ async function takeOnce(el: Element): Promise<{ ids: string[]; name: string; bui
        cleared picture is drawn), so the copy looks as the part does, not as a framed photo of it (🪞 TWIN). */
     pic = { ...(await put(shot.blob, { alt: pick.name, name: pick.name })), seeThrough: true };
   } catch { /* the parts still come, over an empty frame */ }
+  /* 🧲 DRAGIMG: each part's own pixels, and the piece without them (its own ground), so a part dragged takes its picture. */
+  try {
+    const own = await ownPictures(el, els, pick.name);
+    if (own) {
+      for (const sec of pick.sections) { const p = sec.n != null ? own.own.get(sec.n) : undefined; if (p) sec.pic = p; }
+      if (!flow) pic = own.back;
+    }
+  } catch { /* the piece stays one picture, as before */ }
   els.forEach((e) => e.removeAttribute("data-dissect-n"));
   const build = targetBuild();
   try { localStorage.setItem(BUILD_KEY, build); } catch { /* fine */ }
