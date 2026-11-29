@@ -92,7 +92,7 @@ export function liveWords(at: number | null, now: number, working: boolean): { w
 
 /* ------------------------------------------------------------ what the Helper adds (GET /lanes/watch) */
 
-export interface Spent { total: number; out: number; calls: number; at: number; compactions?: number }
+export interface Spent { total: number; out: number; calls: number; at: number; compactions?: number; /** 📟 TICKER: the parts, when the Helper is new enough to say them. */ in?: number; cacheRead?: number; cacheMade?: number }
 export interface HelperRow { id: string; what: string; type: string; model: string; tokens: number; out: number; at: number; finished: boolean }
 export interface JobRow { chat: string | null; lane: string; purpose: string; port: number | null; created: number | null }
 /** 🔤 CHATTEXT Part 2: the question a chat ended its turn on and its answer buttons, open until a message reaches it. */
@@ -111,7 +111,7 @@ export function readWatch(raw: unknown): WatchRead | null {
     if (!v || typeof v !== "object") continue;
     const sp = v.spent;
     chats[id] = {
-      spent: sp && typeof sp === "object" ? { total: n0(sp.total), out: n0(sp.out), calls: n0(sp.calls), at: n0(sp.at), ...(typeof sp.compactions === "number" ? { compactions: n0(sp.compactions) } : {}) } : null,
+      spent: sp && typeof sp === "object" ? { total: n0(sp.total), out: n0(sp.out), calls: n0(sp.calls), at: n0(sp.at), ...(typeof sp.compactions === "number" ? { compactions: n0(sp.compactions) } : {}), ...(typeof sp.in === "number" ? { in: n0(sp.in), cacheRead: n0(sp.cacheRead), cacheMade: n0(sp.cacheMade) } : {}) } : null,
       helpers: Array.isArray(v.helpers) ? (v.helpers as Record<string, unknown>[]).flatMap((h) => (h && typeof h.id === "string" ? [{ id: h.id, what: s0(h.what), type: s0(h.type), model: s0(h.model), tokens: n0(h.tokens), out: n0(h.out), at: n0(h.at), finished: h.finished === true }] : [])) : [],
       ...(v.ask && typeof v.ask === "object" && typeof v.ask.ask === "string" && v.ask.ask ? { ask: { ask: s0(v.ask.ask), recap: s0(v.ask.recap), options: Array.isArray(v.ask.options) ? (v.ask.options as unknown[]).filter((o): o is string => typeof o === "string" && !!o).slice(0, 4) : [], at: n0(v.ask.at) } } : {}),
     };

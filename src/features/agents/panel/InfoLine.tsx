@@ -23,6 +23,7 @@ import { depthOf, readDepthLook, type DepthLook } from "./depth";
 import { inkOf, skillsOf } from "./skills";
 import { DepthMark, FolderKey } from "./StatusBits";
 import { PICKED, pickedOnce } from "@/features/agents/picks";
+import { Timers, TokensKey } from "./TickerBits";
 
 export type MarkSet = "p1" | "p2" | "p3" | "p4" | "p5" | "p6" | "q1" | "q2" | "q3" | "q4" | "q5" | "q6";
 export const MARK_SETS: readonly MarkSet[] = ["p1", "p2", "p3", "p4", "p5", "p6", "q1", "q2", "q3", "q4", "q5", "q6"];
@@ -223,11 +224,16 @@ export function InfoLine({ chat, picks, set, now, age, askedAt, lead, coordName,
      look of J's round; the looks that carry the tokens re-read take the place of the spent count. */
   const [look, setLook] = React.useState<DepthLook>("a");
   React.useEffect(() => { setLook(readDepthLook()); const on = () => setLook(readDepthLook()); window.addEventListener("polio-depthlook", on); return () => window.removeEventListener("polio-depthlook", on); }, []);
-  const depth = picks.steps && typeof chat.steps === "number" ? depthOf(chat, mine?.spent?.total ?? null) : null;
+  /* 📟 TICKER item 1 (J: "remove step count x/120, 31% context is fine"): the depth keeps its context only. */
+  const deep = picks.steps && typeof chat.steps === "number" ? depthOf(chat, mine?.spent?.total ?? null) : null;
+  const depth = deep && deep.ctxFill !== null ? { ...deep, steps: null, budget: null } : null;
   /* 📊 STATUSLINE part 4: "Builder" and the folder's name are one folder icon in the chat's colour; a press opens it. */
   const lane = chat.kind !== "coordinator" ? chat.lane?.trim() ?? "" : "";
   const folder = (picks.area || picks.folder) && lane ? <FolderKey key="folder-key" lane={lane} tint={inkOf(skillsOf(chat))?.a ?? "#7fd6ff"} chat={{ kit: chat.kit, area: chat.area, title: chat.title }} /> : null;
-  const shown = marks.filter((m) => m.key !== "area" && m.key !== "folder" && !(depth && (m.key === "steps" || (m.key === "spent" && (look === "b" || look === "e")))));
+  /* 📟 TICKER items 1 to 3: no step counts, "wrote" is the token picture's, and the timers sit at the far right. */
+  const shown = marks.filter((m) => m.key !== "area" && m.key !== "folder" && m.key !== "steps" && m.key !== "left" && m.key !== "wrote" && m.key !== "ran" && m.key !== "age" && !(depth && m.key === "spent" && (look === "b" || look === "e")));
+  const toks = <TokensKey spent={mine?.spent ?? null} ctx={chat} label={chat.name} />;
+  const timers = <Timers row={chat} now={now} />;
   if (!shown.length && !model && !lead && !depth && !folder) return null;
   return (
     <div data-info-line="a" aria-label={shown.map((m) => m.words).join(" · ")} onClick={(e) => e.stopPropagation()} className="flex min-w-0 shrink-0 items-center overflow-hidden whitespace-nowrap"
@@ -235,11 +241,11 @@ export function InfoLine({ chat, picks, set, now, age, askedAt, lead, coordName,
       {lead}{model}
       {depth ? <DepthMark d={depth} look={look} /> : null}
       {shown.map((m) => (
-        <React.Fragment key={m.key}>{m.key === "age" ? folder : null}<span data-info={m.key} data-info-tone={m.tone} title={m.words} className="inline-flex shrink-0 items-center" style={{ gap: 2, color: TONE[m.tone], ...(m.key === "age" ? { marginLeft: "auto" } : {}) }}>
+        <React.Fragment key={m.key}><span data-info={m.key} data-info-tone={m.tone} title={m.words} className="inline-flex shrink-0 items-center" style={{ gap: 2, color: TONE[m.tone] }}>
           <m.Icon aria-hidden style={{ width: 11, height: 11, opacity: 0.85 }} strokeWidth={2.4} /><span>{m.short}</span>
         </span></React.Fragment>
       ))}
-      {shown.some((m) => m.key === "age") ? null : folder}
+      {toks}{folder}{timers}
     </div>
   );
 }
