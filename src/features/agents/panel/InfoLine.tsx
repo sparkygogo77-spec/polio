@@ -19,11 +19,15 @@ import { useWatch, useWatching } from "../watch/store";
 import { compactionsOf, jobsOf, tokens, type Spent } from "../watch/watch";
 import { moreOf, type FeedKey, type FeedPicks } from "./feedWords";
 import { tightAge } from "./PanePolish";
+import { depthOf, readDepthLook, type DepthLook } from "./depth";
+import { inkOf, skillsOf } from "./skills";
+import { DepthMark, FolderKey } from "./StatusBits";
+import { PICKED, pickedOnce } from "@/features/agents/picks";
 
 export type MarkSet = "p1" | "p2" | "p3" | "p4" | "p5" | "p6" | "q1" | "q2" | "q3" | "q4" | "q5" | "q6";
 export const MARK_SETS: readonly MarkSet[] = ["p1", "p2", "p3", "p4", "p5", "p6", "q1", "q2", "q3", "q4", "q5", "q6"];
 export const MODELMARK_KEY = "polio.modelmark";
-export const readMarkSet = (): MarkSet => { try { const v = localStorage.getItem(MODELMARK_KEY) as MarkSet | null; return v && MARK_SETS.includes(v) ? v : "p4"; } catch { return "p4"; } };
+export const readMarkSet = (): MarkSet => { try { if (pickedOnce("infoline-model-3")) { localStorage.setItem(MODELMARK_KEY, PICKED["infoline-model-3"]); return PICKED["infoline-model-3"]; } const v = localStorage.getItem(MODELMARK_KEY) as MarkSet | null; return v && MARK_SETS.includes(v) ? v : "q2"; } catch { return "q2"; } }; // J picked B, neon line planets (q2), 29 Nov
 
 const INK = "#f6f1ff", DIM = "#a9b6c8";
 const SANS = "'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif";
@@ -46,7 +50,7 @@ export function marksOf(chat: LaneChat, picks: FeedPicks, x: { now: number; age:
     const b = typeof chat.budget === "number" && chat.budget > 0 ? chat.budget : null;
     out.push({ key: "steps", Icon: Footprints, short: b ? `${chat.steps}/${b}` : String(chat.steps), words: b ? `${chat.steps} steps taken of its ${b}` : `${chat.steps} steps taken`, tone: b && chat.steps > b ? "warn" : "plain" });
   }
-  if (picks.turns && typeof chat.turns === "number") out.push({ key: "turns", Icon: RotateCw, short: `${chat.turns}/${TURNS}`, words: `${chat.turns} of ${TURNS} turns taken`, tone: chat.turns >= TURNS ? "warn" : "plain" });
+  if (picks.turns && typeof chat.turns === "number" && chat.kind === "coordinator") out.push({ key: "turns", Icon: RotateCw, short: `${chat.turns}/${TURNS}`, words: `${chat.turns} of ${TURNS} turns taken`, tone: chat.turns >= TURNS ? "warn" : "plain" });
   if (picks.spent && x.spent) out.push({ key: "spent", Icon: Coins, short: tokens(x.spent.total), words: `${tokens(x.spent.total)} tokens spent so far`, tone: "plain" });
   const sq = picks.compacted ? compactionsOf(chat, x.spent) : null;
   if (sq !== null) out.push({ key: "compacted", Icon: Minimize2, short: `${sq}×`, words: `Its context was compacted ${sq} ${sq === 1 ? "time" : "times"}`, tone: sq > 0 ? "warn" : "dim" });
@@ -215,16 +219,27 @@ export function InfoLine({ chat, picks, set, now, age, askedAt, lead, coordName,
   const read = useWatch((s) => s.read);
   const marks = marksOf(chat, picks, { now, age, spent: mine?.spent ?? null, helpers: (mine?.helpers ?? []).filter((h) => !h.finished).length, jobs: jobsOf(read, chat).length, askedAt, coordName });
   const model = picks.model ? <ModelMark chat={chat} set={set} asked={asked} onEffort={onEffort} /> : null;
-  if (!marks.length && !model && !lead) return null;
+  /* 📊 STATUSLINE part 1: steps become the chat's depth (steps of its budget, tokens re-read, context full), in the
+     look of J's round; the looks that carry the tokens re-read take the place of the spent count. */
+  const [look, setLook] = React.useState<DepthLook>("a");
+  React.useEffect(() => { setLook(readDepthLook()); const on = () => setLook(readDepthLook()); window.addEventListener("polio-depthlook", on); return () => window.removeEventListener("polio-depthlook", on); }, []);
+  const depth = picks.steps && typeof chat.steps === "number" ? depthOf(chat, mine?.spent?.total ?? null) : null;
+  /* 📊 STATUSLINE part 4: "Builder" and the folder's name are one folder icon in the chat's colour; a press opens it. */
+  const lane = chat.kind !== "coordinator" ? chat.lane?.trim() ?? "" : "";
+  const folder = (picks.area || picks.folder) && lane ? <FolderKey key="folder-key" lane={lane} tint={inkOf(skillsOf(chat))?.a ?? "#7fd6ff"} chat={{ kit: chat.kit, area: chat.area, title: chat.title }} /> : null;
+  const shown = marks.filter((m) => m.key !== "area" && m.key !== "folder" && !(depth && (m.key === "steps" || (m.key === "spent" && (look === "b" || look === "e")))));
+  if (!shown.length && !model && !lead && !depth && !folder) return null;
   return (
-    <div data-info-line="a" aria-label={marks.map((m) => m.words).join(" · ")} onClick={(e) => e.stopPropagation()} className="flex min-w-0 shrink-0 items-center overflow-hidden whitespace-nowrap"
+    <div data-info-line="a" aria-label={shown.map((m) => m.words).join(" · ")} onClick={(e) => e.stopPropagation()} className="flex min-w-0 shrink-0 items-center overflow-hidden whitespace-nowrap"
       style={{ font: `800 10.5px/1 ${SANS}`, fontVariantNumeric: "tabular-nums", textShadow: "none", letterSpacing: ".01em", height: 20, boxSizing: "border-box", gap: 8, padding: "0 2px" }}>
       {lead}{model}
-      {marks.map((m) => (
-        <span key={m.key} data-info={m.key} data-info-tone={m.tone} title={m.words} className="inline-flex shrink-0 items-center" style={{ gap: 2, color: TONE[m.tone], ...(m.key === "age" ? { marginLeft: "auto" } : {}) }}>
+      {depth ? <DepthMark d={depth} look={look} /> : null}
+      {shown.map((m) => (
+        <React.Fragment key={m.key}>{m.key === "age" ? folder : null}<span data-info={m.key} data-info-tone={m.tone} title={m.words} className="inline-flex shrink-0 items-center" style={{ gap: 2, color: TONE[m.tone], ...(m.key === "age" ? { marginLeft: "auto" } : {}) }}>
           <m.Icon aria-hidden style={{ width: 11, height: 11, opacity: 0.85 }} strokeWidth={2.4} /><span>{m.short}</span>
-        </span>
+        </span></React.Fragment>
       ))}
+      {shown.some((m) => m.key === "age") ? null : folder}
     </div>
   );
 }

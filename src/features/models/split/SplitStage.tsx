@@ -7,8 +7,10 @@
  * Each column has its name and its own ×; the bar between two columns drags to size them.
  */
 import * as React from "react";
-import { Box, X } from "lucide-react";
-import { closeColumn, moveDivider, useFloatModels, type Column } from "../float/store";
+import { Box, Link2, Unlink2, X } from "lucide-react";
+import { setLinked, useCompare } from "./compare";
+import { closeColumn, moveDivider, setColumns, useFloatModels, type Column } from "../float/store";
+import { pick, usePicked } from "./picked";
 import { PieceStill } from "./PieceStill";
 
 const INK = "#f6f1ff";
@@ -42,7 +44,28 @@ export function SplitStage({ onHost }: { onHost: (id: string, el: HTMLDivElement
   };
   const up = () => { drag.current = null; };
 
+  /*
+   * 🔭 SIDEBYSIDE (J, 28 Nov 2026: "i cant back out of it"): Escape lets go of a pressed section; with nothing pressed
+   * it puts the board back. Left alone while Mark up is open (Escape is Mark up's own there) or a list is open.
+   */
+  React.useEffect(() => {
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (document.querySelector("[data-markup-layer], [data-cpanel-cycler-list]")) return;
+      const t = e.target as Element | null;
+      if (t?.closest?.("input, textarea, [contenteditable=true]")) return;
+      if (usePicked.getState().part) pick(null, null);
+      else setColumns([]);
+    };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, []);
+
   const many = columns.length > 1;
+  /* 🎞 VIEWER part 5: two takes or more play in step with linked cameras; one key on the first model's head lets them apart. */
+  const linked = useCompare((s) => s.linked);
+  const modelCount = columns.filter((c) => c.kind === "model").length;
+  const firstModel = columns.findIndex((c) => c.kind === "model");
   return (
     <div ref={row} data-split-row={columns.length} className="flex h-full w-full" style={{ fontFamily: "Inter, system-ui, sans-serif" }}
       /* Its own space: a press here never reaches the board's listeners under it (which would take the pointer). */
@@ -64,6 +87,13 @@ export function SplitStage({ onHost }: { onHost: (id: string, el: HTMLDivElement
               <header className="relative z-[2] flex shrink-0 items-center gap-1.5 px-2" style={{ height: 26, color: INK, fontSize: 12 }}>
                 {c.kind === "model" ? <Box style={{ width: 12, height: 12, color: tint, flexShrink: 0 }} aria-label="Model" /> : <span aria-hidden style={{ width: 8, height: 8, borderRadius: 2, background: tint, flexShrink: 0 }} />}
                 <span className="min-w-0 truncate font-semibold">{name}</span>
+                {modelCount > 1 && i === firstModel ? (
+                  <button type="button" data-split-link={linked ? "on" : "off"} aria-pressed={linked} title={linked ? "In step: both play together and turn together. Press to let them go apart." : "Apart: each plays and turns on its own. Press to put them in step."}
+                    className="tactile inline-flex shrink-0 items-center gap-1 rounded px-1.5" style={{ height: 20, fontSize: 11, color: INK, background: linked ? "rgba(63,182,255,.35)" : "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.2)" }}
+                    onClick={() => setLinked(!linked)}>
+                    {linked ? <Link2 style={{ width: 12, height: 12 }} /> : <Unlink2 style={{ width: 12, height: 12 }} />}{linked ? "In step" : "Apart"}
+                  </button>
+                ) : null}
                 <button type="button" data-split-close={i} {...(c.kind === "model" ? { "data-float-unfocus": "" } : {})} aria-label={`Close ${name} here`} title={many ? `Close ${name} here` : "Back to the board"}
                   className="ml-auto rounded p-0.5 hover:bg-white/10" style={{ color: INK }} onClick={() => closeColumn(i)}>
                   <X style={{ width: 13, height: 13 }} />
@@ -72,7 +102,7 @@ export function SplitStage({ onHost }: { onHost: (id: string, el: HTMLDivElement
               <div className="relative min-h-0 flex-1">
                 {c.kind === "model"
                   ? <div ref={hostRef(c.id)} data-split-host={c.id} className="absolute inset-0" />
-                  : <PieceStill col={c as Extract<Column, { kind: "piece" }>} />}
+                  : <PieceStill col={c as Extract<Column, { kind: "piece" }>} colKey={key} />}
               </div>
             </section>
           </React.Fragment>

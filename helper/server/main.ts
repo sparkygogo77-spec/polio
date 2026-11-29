@@ -61,6 +61,7 @@ import { readGithubToken } from "../merge/token.ts";
 import { findInstall, selfRemover } from "../remove/self-remove.ts";
 import { Pairing } from "./pairing.ts";
 import { readInstalled } from "../install/version.ts";
+import { PhoneLink } from "./phone.ts";
 import { startHelperServer, HELPER_PORT, type RunnerLike } from "./server.ts";
 import { BridgeLog } from "./bridgeLog.ts";
 import { SiteTickets, siteMcpConfig, withSiteTickets } from "./tickets.ts";
@@ -358,8 +359,11 @@ if (import.meta.main) {
   const pcWatchNow = async () => (watch ??= (await import("../pc/watch.ts")).pcWatch({ labelsDir: join(agentsDir, "running") }));
   // Only a helper that setup installed can remove itself: the folder's own installed.json has to name it.
   const install = findInstall([values.install, dirname(repo)]);
+  // 📱 PHONE 2: off until J switches it on in the Builder; then only on this PC's Tailscale address (phone.ts).
+  const phone = new PhoneLink({ stateDir, lanesFile: join(handoversDir, "lanes.json") });
+  void phone.resume();
   const helper = await startHelperServer({
-    runner, pairing, tickets, port, installed, siteLog: new BridgeLog(stateDir),
+    runner, pairing, tickets, port, installed, siteLog: new BridgeLog(stateDir), phone,
     remove: install ? selfRemover({ root: install.root, program: install.name, script: fileURLToPath(new URL("../install/uninstall.ps1", import.meta.url)) }) : undefined,
     lanes: { file: join(handoversDir, "lanes.json"), beats: join(agentsDir, "lanes") },
     chats: { keep: true }, // 🧹 SWEEP: this Helper keeps Pleo's idle watch running

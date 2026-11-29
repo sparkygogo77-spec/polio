@@ -26,6 +26,8 @@ export const chipColour = (k: ChipKind) => (k === "move" ? CHIP.blue : k === "ch
 export function ChipMark({ edit, size = 10 }: { edit: Edit; size?: number }) {
   const c = chipColour(chipKind(edit));
   const p = { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: c, strokeWidth: 2.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true };
+  /* 🏮 MODELBOARD 2 (J: "give it the cube which is what well use to refer and source to files in the builder"): a line from a model is a cube, Blender orange for a .blend. */
+  if (edit.model) return <svg data-chip-mark="model" data-ext={edit.model} {...p} stroke={edit.model === "blend" ? "#ff9238" : "#3fb6ff"}><path d="M12 2l9 5v10l-9 5-9-5V7z" /><path d="M3 7l9 5 9-5M12 12v10" /></svg>;
   if (edit.kind === "move") return <svg data-chip-mark="move" {...p}><path d="M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3" /></svg>;
   if (edit.kind === "swap") return <svg data-chip-mark="swap" {...p}><path d="M3 8h16l-4-4M21 16H5l4 4" /></svg>;
   if (edit.kind === "rename") return <svg data-chip-mark="rename" {...p}><path d="M4 20l4-1 11-11-3-3L5 16z" /></svg>;

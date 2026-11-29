@@ -30,6 +30,7 @@ import { ASK_URL } from "./Decisions";
 import { STATE_COLOUR, chosenKeys, isMultiSet, pictureKind, pictureUrl, setOf, type Crop, type RoundSet } from "./lanes";
 import type { Slide } from "./manager";
 import { LiveBoundary, livePart } from "./live";
+import { setShownOption } from "./shownOption";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 const INK = "#f6f1ff", SOFT = "#d9d0ee";
@@ -351,7 +352,9 @@ export function RoundGrid({ slide, base, onChoose, onAnswer }: { slide: Slide; b
         )}
       </div>
       {said ? <p data-manager-slide-said="" role="status" className="m-0" style={{ fontSize: 12, color: /^(Not|Off)/.test(said) ? "#ffc9c9" : "#b8f5c8" }}>{said}</p> : null}
-      {full !== null ? <RoundSwap slide={slide} base={base} start={full} onChoose={onChoose} onAnswer={onAnswer} onClose={() => setFull(null)} /> : null}
+      {/* 🎨 ICONS (J, 28 Nov 01:38: "they should be singled out in the workspace so they can be zoomed in … puts me in a
+          void i dont like to be in"): a pressed picture opens alone on the board it was pressed on, zoomable, not on black. */}
+      {full !== null ? <RoundSwap slide={slide} base={base} start={full} onChoose={onChoose} onAnswer={onAnswer} onClose={() => setFull(null)} inStage /> : null}
     </div>
   );
 }
@@ -372,8 +375,8 @@ export function SwapButton({ slide, base, onChoose, onAnswer, style }: { slide: 
   if (!optionsOf(slide).some((o) => pictureKind(o.picture))) return null;
   return (
     <>
-      <button type="button" data-swap-open={slide.id} title="Full screen: swap the options with ← →, hold Space to flick back" style={style} onClick={() => setOpen(true)}>⛶ Full screen</button>
-      {open ? <RoundSwap key={slide.id} slide={slide} base={base} onChoose={onChoose} onAnswer={onAnswer} onClose={() => setOpen(false)} /> : null}
+      <button type="button" data-swap-open={slide.id} title="One at a time on the board: swap with ← →, zoom with the wheel, hold Space to flick back" style={style} onClick={() => setOpen(true)}>⛶ One at a time</button>
+      {open ? <RoundSwap key={slide.id} slide={slide} base={base} onChoose={onChoose} onAnswer={onAnswer} onClose={() => setOpen(false)} inStage /> : null}
     </>
   );
 }
@@ -398,11 +401,16 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
   }, [n]);
   const shown = held && prev !== null ? prev : at;
   const o = options[shown];
+  /* 🎯 PANELPICKS: the option on screen, for Tweak and the chat line (cleared when the swap view closes). */
+  React.useEffect(() => { setShownOption(o ? { id: slide.id, key: o.key, label: o.label } : null); }, [slide.id, o?.key, o?.label]);
+  React.useEffect(() => () => setShownOption(null), []);
   /* 🧩 SETPICK 4 Part E item 11 (J, 26 Nov: "middle one being zoomable and movable"): the one in view zooms with the
      wheel (toward the pointer) and moves with a drag; a double-click, 0, or the chip puts it back to fit. A new option
      starts at fit. */
   const [zv, setView] = React.useState({ z: 1, x: 0, y: 0 });
-  React.useEffect(() => { setView({ z: 1, x: 0, y: 0 }); }, [shown, slide.id]);
+  /* 🎨 ICONS (J, 28 Nov 01:47: "switching options shouldnt zoom me out too"): a swap keeps the zoom and place; only a
+     new round starts at fit. */
+  React.useEffect(() => { setView({ z: 1, x: 0, y: 0 }); }, [slide.id]);
   const drag = React.useRef<{ px: number; py: number; x: number; y: number } | null>(null);
   const zoomAt = (factor: number, cx: number, cy: number) => setView((v) => {
     const z = Math.max(1, Math.min(8, v.z * factor));
@@ -435,9 +443,12 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
     };
     const up = (e: KeyboardEvent) => {
       if (e.key === " " || e.code === "Space") {
+        /* 🎯 PANELPICKS (J, 29 Nov: "buttons dont work"): letting go of Space always ends the flick, even in a field,
+           or a Space pressed before the focus moved left "held" on and every letter showed the old option. */
+        setHeld(false);
         const t = e.target as HTMLElement | null;
         if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
-        e.preventDefault(); e.stopImmediatePropagation(); setHeld(false);
+        e.preventDefault(); e.stopImmediatePropagation();
       }
     };
     const lost = () => setHeld(false);
@@ -487,7 +498,9 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
   const btn: React.CSSProperties = { height: 28, padding: "0 12px", borderRadius: 7, fontSize: 12, fontWeight: 700, color: INK, background: "rgba(255,255,255,.12)", border: "1px solid rgba(255,255,255,.28)", fontFamily: mono, cursor: "pointer" };
   const view = (
     <div data-swap={slide.id} data-swap-in-stage={inStage ? "1" : undefined} data-swap-at={options[at]?.key ?? ""} data-swap-shown={o?.key ?? ""} data-swap-held={held ? "1" : "0"} role="dialog" aria-modal="true" aria-label={`${slide.title}, full screen`}
-      className={inStage ? "absolute inset-0" : "fixed inset-0"} style={{ zIndex: inStage ? 6 : 2147483646, background: "#000", color: INK, fontFamily: mono, textShadow: "none" }} onWheel={(e) => e.stopPropagation()}>
+      className={inStage ? "absolute inset-0" : "fixed inset-0"} style={{ zIndex: inStage ? 6 : 2147483646, background: inStage ? "transparent" : "#000", color: INK, fontFamily: mono, textShadow: "none" }} onWheel={(e) => e.stopPropagation()}>
+      {/* 🎨 ICONS: on the board, the round's grid, bar and words step out of sight while one picture is singled out. */}
+      {inStage ? <style data-swap-veil="">{"[data-slide-main] *{visibility:hidden}[data-swap-in-stage],[data-swap-in-stage] *{visibility:visible}"}</style> : null}
       {/* Every picture laid out at once, only the one in view shown: the swap is instant and nothing moves. */}
       {/* 🧩 SETPICK 3 (J: "zoomed images … should atleast have a slim border on the left and right side"): the picture
           never reaches the sides, carries a slim edge left and right in its chat's colour, and stops above the answer line. */}
@@ -501,7 +514,9 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
         {size.w > 0 ? options.map((x, i) => {
           const kind = pictureKind(x.picture), src = kind ? pictureUrl(base, x.picture) : "", on = i === shown;
           const a = shapeOf(nat[src], x.crop), w = Math.floor(Math.min(size.w, size.h * a)), h = Math.floor(w / a);
-          const placed: React.CSSProperties = { position: "absolute", left: Math.round((size.w - w) / 2), top: Math.round((size.h - h) / 2), visibility: on ? "visible" : "hidden", boxShadow: `-2px 0 0 ${tone}, 2px 0 0 ${tone}` };
+          /* 🎨 ICONS (J, 28 Nov 01:45: "the black bars are problematic put the image in the workspace"): on the board the
+             picture sits on the workspace like any part, no bars or black behind it; full screen keeps its slim edges. */
+          const placed: React.CSSProperties = { position: "absolute", left: Math.round((size.w - w) / 2), top: Math.round((size.h - h) / 2), visibility: on ? "visible" : "hidden", ...(inStage ? { background: "transparent", boxShadow: "0 8px 30px rgba(0,0,0,.45)" } : { boxShadow: `-2px 0 0 ${tone}, 2px 0 0 ${tone}` }) };
           return <LiveOption key={x.key} part={liveOf(slide)} variant={x.variant} w={w} h={h} attrs={{ "data-swap-live": x.key, "data-on": on ? "1" : "0" }} style={placed}
             fallback={<Pic src={src} kind={kind} crop={x.crop} w={w} h={h} title={`${x.key.toUpperCase()} ${x.label}`} attrs={{ "data-swap-picture": x.key, "data-on": on ? "1" : "0" }} style={placed} />} />;
         }) : null}
@@ -535,7 +550,7 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
       <div data-swap-strip="" className="absolute flex items-center gap-2" style={{ left: 0, right: 0, bottom: 0, height: STRIP_H, padding: "0 10px", background: "rgba(10,6,18,.96)", borderTop: "1px solid rgba(255,255,255,.14)", fontSize: 12.5 }}>
         <div className="flex gap-1">
           {options.map((x, i) => (
-            <button key={x.key} type="button" data-swap-letter={x.key} aria-pressed={i === shown} title={x.label} onClick={() => go(i)}
+            <button key={x.key} type="button" data-swap-letter={x.key} aria-pressed={i === shown} title={x.label} onClick={() => { setHeld(false); go(i); }}
               style={{ ...btn, width: 32, padding: 0, fontWeight: 900, ...(i === shown ? { color: "#04121c", background: "#fff", borderColor: "#fff" } : null) }}>{x.key.toUpperCase()}</button>
           ))}
         </div>
@@ -552,7 +567,7 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
         {canAdd ? <button type="button" data-swap-add={o?.key ?? ""} aria-pressed={!!o && staged.includes(o.key)} disabled={busy} onClick={add} title="Put this picture on your answer line, to choose two or combine them" style={{ ...btn, ...(o && staged.includes(o.key) ? { color: "#04121c", background: "#3dffae", borderColor: "#3dffae" } : null) }}>{o && staged.includes(o.key) ? `✓ ${o.key.toUpperCase()} added` : `＋ Add ${o?.key.toUpperCase()}`}</button> : null}
         <button type="button" data-swap-tweak={o?.key ?? ""} aria-pressed={tweaking} onClick={() => setTweaking((t) => !t)} style={btn}>Tweak</button>
         <label data-swap-first={first ? "on" : "off"} className="flex items-center gap-1" title="Every round you open comes straight to this view" style={{ fontSize: 11, color: SOFT, cursor: "pointer" }}>
-          <input type="checkbox" checked={first} onChange={(e) => { setFirst(e.target.checked); keepFirst(e.target.checked); }} /> Open rounds full screen
+          <input type="checkbox" checked={first} onChange={(e) => { setFirst(e.target.checked); keepFirst(e.target.checked); }} /> Open rounds one at a time
         </label>
         <button type="button" data-swap-close="" aria-label={inStage ? "Back to the grid (Esc)" : "Leave full screen (Esc)"} title={inStage ? "Back to the grid (Esc)" : "Leave (Esc)"} onClick={onClose} style={{ ...btn, ...(inStage ? { padding: "0 10px" } : { width: 30, padding: 0 }) }}>{inStage ? "▦ Grid" : "✕"}</button>
       </div>

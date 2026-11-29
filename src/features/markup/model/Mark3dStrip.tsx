@@ -6,7 +6,7 @@
  */
 import * as React from "react";
 import { X } from "lucide-react";
-import { amountKind, nudgeFor, sentence, towardWords, VERBS, type Amount } from "./correction";
+import { amountKind, nudgeFor, ownWords, towardWords, VERBS, type Amount } from "./correction";
 import { INKS, type Mark3d } from "./session";
 import { AdhereChips } from "./AdhereChips";
 
@@ -42,7 +42,7 @@ export function Mark3dStrip({ session }: { session: Mark3d }) {
       onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
       <div className="flex items-start gap-1.5">
         <b style={{ color: ink, fontSize: 12 }}>{c.n}</b>
-        <span data-mark3d-strip-sentence="" style={{ fontSize: 12.5, lineHeight: 1.3, overflowWrap: "anywhere" }}>{sentence(c)}</span>
+        <span data-mark3d-strip-sentence="" style={{ fontSize: 12.5, lineHeight: 1.3, overflowWrap: "anywhere" }}>{ownWords(c) || `Mark ${c.n}`}</span>
         {c.strokes.some((s) => s.adhere) ? <AdhereChips value={session.adhereOf(c.n)} set={(v) => session.setAdhere(v, c.n)} /> : null}
         <button type="button" aria-label="Close the strip" data-mark3d-strip-close="" className="ml-auto shrink-0 opacity-70 hover:opacity-100" onClick={() => session.select(null)}><X className="size-3.5" /></button>
       </div>

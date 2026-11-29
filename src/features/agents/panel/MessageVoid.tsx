@@ -28,6 +28,7 @@ import { toPage } from "@/features/markup/register";
 import { clearKept, loadKept, pressOf, refusedRename, removeKept, sentWords, useKept, withoutRenames } from "@/features/markup/kept";
 import { ITERATIONS, iterLine, openMarkup, setMarkupWords, useIterations, useMarkup, withIterations, type Iterations } from "@/features/markup/store";
 import { NotePrompt } from "@/features/markup/NotePrompt";
+import { ModelLines } from "@/features/markup/model/ModelLines";
 import { OrbColumn, SizeReadLine } from "./orb/Orb";
 import { sizeRead, ventures } from "./orb/size";
 import { ParkTray } from "../park/ParkTray";
@@ -37,7 +38,9 @@ import { ChatLine, ChatTextKey, chatTextStyle, useChatTextPrefs } from "./ChatTe
 import { asNote } from "./notePress";
 import { AskCard, AskDone, AskJump, askingChats, useTurnAsks, type AskItem, type DoneItem } from "./TurnAsk";
 import { StripDrop } from "./StripDrop";
-import { lineColours } from "./textPrefs";
+import { LinePicture } from "./LinePicture";
+import { lineColours } from "./textPrefs";import { questionContext, useShownOption } from "../shownOption";
+
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 const INK = "#f6f1ff", DIM = "#9aa6b8";
@@ -186,6 +189,8 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   const lineColoured = React.useMemo(() => lineColours(text), [text]);
   const [busy, setBusy] = React.useState(false);
   const [says, setSays] = React.useState("");
+  /* 🎛️ PANEL2: a "Saved …" or "Answered …" is not a warning: it never stands over the line. */
+  const sayBad = !!says && !/^(Saved|Answered)/.test(says);
   const who = name || coord?.code || "the coordinator";
   /* 💭 BUBBLE: Mark up's kept edits wait here as chips beside J's words; Send carries both in one press. */
   React.useEffect(() => loadKept(), []);
@@ -410,7 +415,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     const words = text.trim();
     if (!toChat || !words || busy) return;
     setBusy(true); setSays("");
-    const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "say", target: toChat.chat.id, text: `${chatCode}, about "${toChat.about.title}" (${toChat.about.id}): ${words}` }, true);
+    const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "say", target: toChat.chat.id, text: `${chatCode}, ${questionContext(toChat.about, useShownOption.getState().shown)}: ${words}` }, true);
     setBusy(false);
     if (!r.ok) { setSays(r.says); return; }
     const next = [...readSaid(), { at: new Date().toISOString(), kind: "say", text: words, to: toChat.chat.id } as SaidLine].slice(-60);
@@ -475,6 +480,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
           {/* 🔤 CHATTEXT Part 2, P2.4 (J, 27 Nov: "change the font color for each line prompt and cycle some good colors"):
               each line in its own colour, the same colour its note keeps once sent; the words show from a coloured copy
               under the box, whose own letters are see-through (the caret stays). */}
+          {/* ✏️ MARKBOX Part 2 B's row of pasted pictures is folded into ✉ MSGBOX: each picture sits at the end of its own line in the box (below), drawn the 💬 CARDLINE way (hover big, press deletes). */}
           <span data-void-type-box="" style={{ position: "relative", flex: "1 1 auto", minWidth: 0, display: "flex", background: "#000", borderRadius: bare ? 5 : 7, ...(bare ? { margin: "3px 0" } : {}) }}>
           <div ref={tint} aria-hidden data-void-line-colours={lineColoured.length}
             style={{ position: "absolute", inset: 0, boxSizing: "border-box", padding: bare ? "4px 6px" : "5px 8px", paddingRight: (bare ? 6 : 8) + gutter, border: bare ? 0 : "1px solid transparent", font: `12.5px/1.35 ${mono}`, whiteSpace: "pre-wrap", overflowWrap: "break-word", overflow: "hidden", pointerEvents: "none", color: "#fff" }}>
@@ -516,12 +522,8 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
                     {on.length ? (
                       <span data-void-line-pics={i} style={{ position: "absolute", top: 0, right: -gutter, width: gutter, display: "flex", justifyContent: "flex-end", gap: 3, paddingRight: 3, boxSizing: "border-box" }}>
                         {on.map((x, k) => (
-                          <span key={x.key} data-void-picture="" data-void-picture-line={i} title={x.p.name ? `Picture on line ${i + 1}: ${x.p.name}` : `Picture on line ${i + 1}`}
-                            style={{ position: "relative", display: "inline-flex", pointerEvents: "auto" }}>
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img src={picSrc(x.p)} alt={`Picture ${k + 1} on line ${i + 1}`} draggable={false} style={{ width: 22, height: 16, objectFit: "cover", borderRadius: 3, border: `1px solid ${colour.inner}` }} />
-                            <button type="button" data-void-picture-remove="" aria-label={`Remove picture ${k + 1} on line ${i + 1}`} onClick={x.remove}
-                              style={{ position: "absolute", right: -4, top: -4, width: 11, height: 11, borderRadius: 6, fontSize: 9, lineHeight: "10px", color: "#000", background: "#fff", border: "none", padding: 0, cursor: "pointer" }}>×</button>
+                          <span key={x.key} data-void-picture-line={i} title={x.p.name ? `Picture on line ${i + 1}: ${x.p.name}` : `Picture on line ${i + 1}`} style={{ display: "inline-flex", pointerEvents: "auto" }}>
+                            <LinePicture src={picSrc(x.p)} n={k + 1} edge={colour.inner} onDelete={x.remove} w={22} h={16} />
                           </span>
                         ))}
                       </span>
@@ -592,10 +594,12 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
             <span data-void-chat-last="" style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{chatLast ? scrub(priv, chatLast.text) : "no messages yet"}</span>
           </span>
         ) : null}
+        {toChat ? <QuestionAttached about={toChat.about} /> : null}
         {/* 🔤 CHATTEXT Part 5: the questions are in the messages above now (where each was asked), not over the box. */}
         <NotePrompt tone={colour.outer} stacked={bare} />
+        {/* ✏️ MARKBOX (J, 28 Nov: "put these prompt lines as colored matched IN the coordinator terminal"): each mark on a model, the red cube where the number is. */}
+        <ModelLines />
         {bare ? null : typeRow}
-        {pictureCount && !(bare && !open) ? <span data-void-pictures={pictureCount} style={{ fontSize: 10.5, color: DIM }}>{pictureCount === 1 ? "1 picture goes" : `${pictureCount} pictures go`} with your words, each on the line it was added on</span> : null}
         {bare && !open ? null : <SizeReadLine text={text} caretLine={caretLine} past={past} />}
         <span data-void-keys="" hidden={bare && !open} style={{ display: bare && !open ? "none" : "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
           {/* 🎛️ PANEL2: one dropdown for the model and effort: the coordinator's own, or the new one's while Send goes to a new coordinator. */}
@@ -625,9 +629,11 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
               screen"): the head's Questions & guides, one small key here; a press opens the same list on the right. */}
           <QuestionsKey feed={feed} tone={colour.inner} />
         </span>
-        {bare && !open && !says ? null : (
-          <span data-void-says="" role="status" style={{ fontSize: 10.5, color: says && !says.startsWith("Saved") && !says.startsWith("Answered") ? "#ffc9c9" : DIM, paddingRight: bare ? 10 : 0 }}>
-            {says || (forChat ? `Enter sends to ${chatCode}; the coordinator relays it · Shift+Enter writes on` : "Enter sends · Shift+Enter: a new line · Ctrl+Enter sends the lines as notes · paste or drop a picture")}
+        {/* 🎛️ PANEL2 (J's e3, "remove warning now"): "Saved on your PC. The coordinator reads it on its next turn…" no
+            longer stands over the line after every send. Only a send that failed says so here; open, the plain hint. */}
+        {bare && !open && !sayBad ? null : (
+          <span data-void-says="" data-void-says-bad={sayBad ? "" : undefined} role="status" style={{ fontSize: 10.5, color: sayBad ? "#ffc9c9" : DIM, paddingRight: bare ? 10 : 0 }}>
+            {(bare ? (sayBad ? says : "") : says) || (forChat ? `Enter sends to ${chatCode}; the coordinator relays it · Shift+Enter writes on` : "Enter sends · Shift+Enter: a new line · Ctrl+Enter sends the lines as notes · paste or drop a picture")}
           </span>
         )}
         {bare ? typeRow : null}
@@ -687,5 +693,17 @@ function ModelPick({ now, asked, onModel, onSays }: { now: { model: string; effo
       {value ? null : <option value="">Model</option>}
       {MODELS.flatMap((m) => EFFORTS.map((ef) => <option key={`${m}|${ef}`} value={`${m}|${ef}`}>{m} · {ef}</option>))}
     </select>
+  );
+}
+
+/** 🎯 PANELPICKS (CARDLINE part 5): a small chip in the prompt line saying the open question (and the option on screen) goes with what J types. */
+function QuestionAttached({ about }: { about: { id: string; title: string } }) {
+  const shown = useShownOption((s) => s.shown);
+  const opt = shown && shown.id === about.id ? shown : null;
+  return (
+    <span data-void-attached={about.id} data-void-attached-option={opt?.key ?? ""} title={`What you type goes with this: ${about.title}${opt ? `, looking at ${opt.key.toUpperCase()} (${opt.label})` : ""}`}
+      style={{ flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 4, maxWidth: 220, padding: "1px 8px", borderRadius: 999, fontSize: 11, fontWeight: 700, color: "#04121c", background: "#ffd98a", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+      📎 question{opt ? ` · ${opt.key.toUpperCase()}` : ""}
+    </span>
   );
 }

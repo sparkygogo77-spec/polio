@@ -115,7 +115,7 @@ if (L?.readFeed && M?.coordLabel) {
   const C10 = row(10, "Coordinator 10", "work", { kind: "coordinator", lane: "coordinator-10", code: "TEN", emoji: "🧭" });
   const three = L.readFeed({ ...FEED, coordinators: [{ id: "c", name: "C", chats: [C10, C8, C9, STAGE, OSC, TRYIT] }] });
   const cols = M.columnsOf(three);
-  check("24: a coordinator reads as in the console: number, emoji, code word", M.coordLabel(cols[0]) === "C8 · 🧽 PIONEER", M.coordLabel(cols[0]));
+  check("24: a coordinator reads by its one name (CONSOLE3: the C badge's), with its emoji", M.coordLabel(cols[0]) === "🧽 PIONEER" && M.coordName(cols[0]) === "PIONEER", M.coordLabel(cols[0]));
   check("29/31: three live coordinators are three columns, oldest first; the newest is still the current one", cols.map((c) => c.label).join() === "C8,C9,C10" && M.currentOf(cols)?.label === "C10" && cols[2].current, cols.map((c) => c.label).join());
   /* LEFTDOCK (J, 2026-11-15, newer than mark 30): green, blue, yellow, red by place. */
   check("30: their colours by place: green, blue, yellow", cols.map((c) => c.colours.outer).join() === "#2fd27a,#2f7bff,#f2c230", cols.map((c) => c.colours.outer).join());
@@ -295,7 +295,7 @@ try {
       const bg = e ? getComputedStyle(e).backgroundColor : "", m = bg.match(/rgba?\(([\d.]+), ([\d.]+), ([\d.]+)(?:, ([\d.]+))?\)/);
       return { head: h?.getAttribute("data-manager-coord-label"), headText: h?.textContent, light: !!m && (+m[1] + +m[2] + +m[3]) / 3 > 200 && (m[4] === undefined || +m[4] > 0.6), bigger: !!e && parseFloat(getComputedStyle(e).fontSize) > parseFloat(getComputedStyle(n).fontSize), area: p.querySelector("[data-manager-area]")?.textContent };
     }, [C8.id, STAGE.id]);
-    check("24: the head reads as in the console: C8 · 🧽 PIONEER, not Coordinator 8", named.head === "C8 · 🧽 PIONEER" && named.headText === "🧽 PIONEER", JSON.stringify(named));
+    check("24: the head says the name once (CONSOLE3): the badge's name, then only the emoji", named.head === "🧽 PIONEER" && named.headText === "🧽", JSON.stringify(named));
     check("26: the emoji sits on a light chip, one step larger than its words", named.light && named.bigger, JSON.stringify(named));
     /* 🪡 MEND: POLISH2 (marks 1, 2, 4, 6, 12) took the area tag and the column's area picks off; the area is still read (above). */
     check("25: no area tag on a pane and no area picks on the column", named.area === undefined && (await page.locator(`${col(C8.id)} [data-manager-area-pick]`).count()) === 0, String(named.area));

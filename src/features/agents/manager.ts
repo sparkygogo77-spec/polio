@@ -211,9 +211,18 @@ export function columnsOf(feed: LanesFeed | null, gone: Record<string, boolean> 
 /** The current coordinator's column: the newest live one, where chats with no `runBy` stand and the terminal talks to. */
 export const currentOf = (cols: Column[]): Column | null => cols.find((c) => c.current) ?? cols[cols.length - 1] ?? null;
 /** Mark 24: a coordinator reads as in the console, "C8 · 🧽 PIONEER" (number, emoji, code word); its name when it has no code. */
-export function coordLabel(col: { label: string; name: string; coord: { code?: string; emoji?: string } | null }): string {
-  const code = (col.coord?.code ?? "").trim(), emoji = (col.coord?.emoji ?? "").trim();
-  return code ? `${col.label} · ${[emoji, code].filter(Boolean).join(" ")}` : `${col.label} · ${col.name}`;
+/**
+ * 🕹 CONSOLE3 (J, 28 Nov 2026: "The coordinator name here should be the same one as the C"): a coordinator's one name,
+ * the same on its C badge, its head and its label. It is the name J gave it with the badge's rename (its code word,
+ * or any code word its row carries); while the code word is the generic "COORDINATOR" (or none), its C-number ("C34").
+ */
+export function coordName(col: { label: string; coord: { code?: string; namedAt?: string } | null }): string {
+  const code = (col.coord?.code ?? "").trim();
+  return code && (col.coord?.namedAt || !/^coordinator$/i.test(code)) ? code : col.label;
+}
+export function coordLabel(col: { label: string; name: string; coord: { code?: string; emoji?: string; namedAt?: string } | null }): string {
+  const name = coordName(col), emoji = (col.coord?.emoji ?? "").trim();
+  return col.coord ? [emoji, name].filter(Boolean).join(" ") : `${col.label} · ${col.name}`;
 }
 
 /** Mark 25: what a chat works on, from its row's `area`, with a colour for its tag and its faint band on the ring. */
@@ -251,7 +260,9 @@ export function isAbout(chat: LaneChat, lane: string): boolean {
  * (rules §4): its checks not yet ticked and its picture rounds not yet chosen.
  */
 export function cubeOf(feed: LanesFeed, chat: LaneChat): { checks: Check[]; rounds: PictureRound[]; count: number } {
-  const checks = (feed.checks ?? []).filter((c) => !c.checked && isAbout(chat, c.lane));
+  /* 💬 CARDLINE item 3 (J, 29 Nov 2026, via WORKSPACE's plan): no "does it look right" confirmation checks; a chat that
+     wants J's eyes asks a question or posts a round. Checks in lanes.json stay on file but no longer reach a cube. */
+  const checks: Check[] = [];
   const rounds = (feed.rounds ?? []).filter((r) => !r.chosen && isAbout(chat, r.lane));
   return { checks, rounds, count: checks.length + rounds.length };
 }
