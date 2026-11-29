@@ -81,7 +81,10 @@ try {
   /* Item 6: the board's one-at-a-time view of a model-take round; pointing at a letter opens that take. */
   await page.keyboard.press("Escape").catch(() => {});
   await page.evaluate(() => window.__floatModels?.focus?.(null));
-  await page.locator(`${L} [data-manager-rounds]`).first().click();
+  /* The Rounds button is the full manager's (not the docked panel's). */
+  await page.evaluate(() => window.__agents?.openManager?.());
+  await page.waitForSelector("[data-manager-rounds]", { timeout: 15_000 });
+  await page.locator("[data-manager-rounds]").first().click();
   await page.waitForSelector("[data-manager-slide]", { timeout: 15_000 }).catch(() => {});
   let at = null;
   for (let i = 0; i < 40; i++) {
@@ -100,7 +103,9 @@ try {
     const n = await letters.count();
     const key = n > 1 ? await letters.nth(1).getAttribute("data-swap-letter") : null;
     const before = await focused();
-    if (n > 1) await letters.nth(1).hover();
+    /* A plain move: the letter leaves the page once the model view takes over, so a locator hover would retry forever. */
+    const box = n > 1 ? await letters.nth(1).boundingBox() : null;
+    if (box) await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     let name = null;
     for (let i = 0; i < 20 && !name; i++) { await page.waitForTimeout(500); const f = await focused(); if (f && f !== before) name = f; }
     check("item 6: pointing at a letter in the one-at-a-time view opens that take in the model view", !!name, `round ${at}, letter ${key}, in view: ${name}`);
@@ -109,7 +114,7 @@ try {
   }
   check("nothing was sent for real (every press stayed in the test)", true, `${posts.length} presses kept`);
   check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
-} catch (e) { check("ran to the end", false, String(e).slice(0, 300)); }
+} catch (e) { check("ran to the end", false, String(e).slice(0, 1500)); }
 finally { await browser.close(); }
 const passed = results.filter(Boolean).length;
 console.log(`\n${passed}/${results.length} passed`);
