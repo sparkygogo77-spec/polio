@@ -15,6 +15,8 @@ import { createPortal } from "react-dom";
 import { ArrowDownToLine, ChevronsUp, Footprints, Gauge, Moon, Plane, PlaneTakeoff, RotateCcw, RotateCw, Spline, X, Zap } from "lucide-react";
 import { DEFAULTS, FROM_GAME, MOVES, SCENES, TUNE, type MoveId, type SceneName, type TuneKey } from "./physics";
 import type { PlayStage } from "./PlayStage";
+import { modelUrl, useModelFolders } from "@/features/agents/coordpanel/files/data";
+import { nextUntested, takesOf, testedTakes, tickTake, type Take } from "./takes";
 import { EFFECTS, MY_GAME, PROFILES, SHADE, SHADE_DEFAULTS, applyProfile, keepShade, loadShade, type EffectId, type ShadeKey } from "./shaders";
 
 type Numbers = ReturnType<PlayStage["readout"]>;
@@ -62,7 +64,7 @@ export function Playtest({ onClose, first = "tower" }: { onClose: () => void; fi
   const [box, setBox] = React.useState(() => workspace());
   const [folded, setFolded] = React.useState<MoveId[]>(() => kept().folded ?? []);
   const [, redraw] = React.useReducer((x: number) => x + 1, 0);
-  const [page, setPage] = React.useState<"controls" | "shaders">("controls");
+  const [page, setPage] = React.useState<"takes" | "controls" | "shaders">("takes");
   React.useState(() => { loadShade(); return 0; });
 
   /* The kept values, once. */
@@ -110,6 +112,8 @@ export function Playtest({ onClose, first = "tower" }: { onClose: () => void; fi
         <div>speed <b data-n="speed">{f1(n?.speed)}</b> · height <b data-n="height">{f1(n?.height)}</b></div>
         <div>line <b data-n="line">{f1(n?.line)}</b> · swing <b data-n="swing">{f1(n?.swingDeg, "°")}</b></div>
         {state ? <div style={{ color: "#5dffa8" }}>{state}</div> : null}
+        {n?.frozen ? <div data-playtest-frozen="" style={{ color: "#6fd0ff" }}>frozen (F)</div> : null}
+        {n?.take ? <div style={{ color: "#d9dcf0" }}>take: {n.take}</div> : null}
         {n?.note ? <div style={{ color: "#ffcf5d" }}>{n.note}</div> : null}
       </div>
       {/* The in-game settings menu: shown whenever the game does not hold the mouse (Esc). */}
@@ -125,11 +129,11 @@ export function Playtest({ onClose, first = "tower" }: { onClose: () => void; fi
             <button type="button" data-playtest-close="" title="Leave the sandbox" className="tactile inline-flex items-center" style={{ ...chip, background: "rgba(255,255,255,.08)" }} onClick={onClose}><X style={{ width: 12, height: 12 }} /></button>
           </div>
           <div className="flex items-center gap-1" style={{ marginTop: 8 }}>
-            {(["controls", "shaders"] as const).map((p) => (
-              <button key={p} type="button" data-playtest-page={p} aria-pressed={page === p} className="tactile" style={{ ...chip, background: page === p ? ON : "rgba(255,255,255,.08)" }} onClick={() => setPage(p)}>{p === "controls" ? "Controls" : "Shaders"}</button>
+            {(["takes", "controls", "shaders"] as const).map((p) => (
+              <button key={p} type="button" data-playtest-page={p} aria-pressed={page === p} className="tactile" style={{ ...chip, background: page === p ? ON : "rgba(255,255,255,.08)" }} onClick={() => setPage(p)}>{p === "takes" ? "Takes" : p === "controls" ? "Controls" : "Shaders"}</button>
             ))}
           </div>
-          {page === "shaders" ? <ShaderPage stage={stage.current} redraw={redraw} /> : <>
+          {page === "takes" ? <TakesPage stage={stage.current} /> : page === "shaders" ? <ShaderPage stage={stage.current} redraw={redraw} /> : <>
           <div data-playtest-controls="" style={{ marginTop: 8, display: "grid", gridTemplateColumns: "auto 1fr", columnGap: 10 }}>
             {MOVES.map((m) => { const I = ICON[m.id]; return (
               <React.Fragment key={m.id}>
@@ -137,7 +141,7 @@ export function Playtest({ onClose, first = "tower" }: { onClose: () => void; fi
                 <span style={{ opacity: 0.85 }}>{m.how}</span>
               </React.Fragment>
             ); })}
-            <span style={{ fontWeight: 600 }}>Other</span><span style={{ opacity: 0.85 }}>R starts again · Esc opens this menu</span>
+            <span style={{ fontWeight: 600 }}>Other</span><span style={{ opacity: 0.85 }}>R starts again · F freezes time · B breaks the block you look at · Esc opens this menu</span>
           </div>
           <div data-playtest-rules="" style={{ marginTop: 8, opacity: 0.85 }}>
             <b>Sprint:</b> double-tap W (or Ctrl); it ends when you let W go or hit a wall; the view widens. <b>Crouch:</b> slower (0.3 of the walk), eyes 0.35 lower, the box 1.5 tall, you cannot walk off a block edge, and you stand up only with room overhead. Held on the ground it charges the super jump (armed after {TUNE.superArmed} s, full after {TUNE.superFull} s). When flying, Shift goes down.
@@ -219,6 +223,54 @@ function ShaderPage({ stage, redraw }: { stage: PlayStage | null; redraw: () => 
           ) : null}
         </div>
       ))}
+    </div>
+  );
+}
+
+/** 🧪 SANDBOX: every take in the Lanterns library, in series (variants side by side), a tick for tested, Load, Import. */
+function TakesPage({ stage }: { stage: PlayStage | null }) {
+  const read = useModelFolders(true);
+  const [tested, setTested] = React.useState(() => testedTakes());
+  const [busy, setBusy] = React.useState<string | null>(null);
+  const [loaded, setLoaded] = React.useState<string | null>(stage?.take?.name ?? null);
+  const project = read.list?.projects.find((p) => p.id === "lanterns") ?? read.list?.projects[0];
+  const series = React.useMemo(() => takesOf(project?.groups.flatMap((g) => g.models) ?? []), [project]);
+  const left = series.reduce((n, s) => n + s.takes.filter((t) => !tested.has(t.id)).length, 0);
+  const open = async (url: string, name: string, id: string) => {
+    if (!stage) return;
+    setBusy(id);
+    try { await stage.loadTake(url, name); setLoaded(name); } catch { setLoaded(`${name} did not open`); } finally { setBusy(null); }
+  };
+  const load = (t: Take) => { if (project && t.glb) void open(modelUrl(project.id, t.glb), t.name, t.id); };
+  const next = nextUntested(series, tested, series.flatMap((s) => s.takes).find((t) => t.name === loaded)?.id ?? null);
+  return (
+    <div data-playtest-takes="" style={{ marginTop: 8 }}>
+      <div className="flex flex-wrap items-center gap-1">
+        <b data-takes-left={left}>{left} to test</b>
+        {next ? <button type="button" data-takes-next="" className="tactile" style={{ ...chip, height: 20, background: "rgba(93,255,168,.2)", border: "1px solid rgba(93,255,168,.5)" }} onClick={() => load(next)}>Next untested: {next.name}</button> : null}
+        <label className="tactile" style={{ ...chip, height: 20, display: "inline-flex", alignItems: "center", background: "rgba(255,255,255,.08)", cursor: "pointer" }}>
+          Import a model, move or map
+          <input type="file" data-takes-import="" accept=".glb,.gltf" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void open(URL.createObjectURL(f), f.name.replace(/.(glb|gltf)$/i, ""), f.name); }} />
+        </label>
+        {stage?.take ? <button type="button" className="tactile" style={{ ...chip, height: 20, background: "rgba(255,255,255,.08)" }} onClick={() => { stage.dropTake(); setLoaded(null); }}>Clear the take</button> : null}
+      </div>
+      {loaded ? <div data-takes-loaded="" style={{ marginTop: 4, opacity: 0.8 }}>In the sandbox: {loaded}{busy ? " (opening…)" : ""}. Its still parts are blocks; its moves play as a ghost.</div> : null}
+      {read.state === "off" || read.state === "old" ? <div style={{ marginTop: 4, color: "#ffcf5d" }}>The Helper is not answering, so your takes cannot be listed; Import still works.</div> : null}
+      <div style={{ marginTop: 6, maxHeight: 260, overflowY: "auto" }}>
+        {series.map((s) => (
+          <div key={s.name} data-takes-series={s.name} style={{ paddingTop: 3, borderTop: "1px solid rgba(255,255,255,.08)" }}>
+            <div style={{ opacity: 0.6, fontSize: 10.5 }}>{s.name}{s.takes.length > 1 ? ` · ${s.takes.length} cases, all to try` : ""}</div>
+            <div className="flex flex-wrap gap-x-3">
+              {s.takes.map((t) => (
+                <span key={t.id} className="inline-flex items-center gap-1" data-take={t.id}>
+                  <input type="checkbox" data-take-tick={t.id} title="Tested" checked={tested.has(t.id)} onChange={(e) => setTested(new Set(tickTake(t.id, e.target.checked)))} style={{ accentColor: "#5dffa8" }} />
+                  <button type="button" disabled={!t.glb || busy === t.id} title={t.glb ? "Load into the sandbox" : "Only a .blend: save it as .glb in the Library to play it"} className="tactile" style={{ color: t.glb ? "#fff" : "rgba(255,255,255,.4)", fontWeight: loaded === t.name ? 700 : 400 }} onClick={() => load(t)}>{t.name}</button>
+                </span>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

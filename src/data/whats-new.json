@@ -1725,6 +1725,17 @@
         { "words": "Your pack’s profiles (Potato to Ultra, Off, and yours) as chips, and a frame-time line", "where": "[data-model-game]", "in": "Play, then Esc, then Shaders", "explain": "A profile sets the switches as the pack does; the line shows the milliseconds each frame takes, so you see what a switch costs." }
       ],
       "removed": []
+    },
+    {
+      "merge": 242,
+      "commit": "lane",
+      "at": "2026-11-29T18:00:00-08:00",
+      "added": [
+        { "words": "Play lists every take in your Lanterns library, each with a Tested tick", "where": "[data-model-game]", "in": "Play, then Esc, then Takes", "explain": "Variants like webswing Z1, Z2 and Z3 sit side by side as cases to try; Load puts one in the sandbox (still parts as blocks, its move as a ghost); Next untested steps on." },
+        { "words": "Import any .glb model, move or map into Play", "where": "[data-model-game]", "in": "Play, then Esc, then Takes", "explain": "It loads into the sandbox the same way as a take." },
+        { "words": "Grass ground, F to freeze time, B to break the block you look at", "where": "[data-model-game]", "in": "Play", "explain": "The ground is grass blocks as in your game; broken blocks throw bits and are gone until you change scene." }
+      ],
+      "removed": []
     }
   ]
 }
