@@ -101,10 +101,9 @@ try {
   check("2. a press drops the full list down", (await page.locator(`${pane(V)} [data-manager-pane-past]`).count()) === 1);
 
   /* 3. skill colours */
-  const ink = await page.locator(`${pane(V)} [data-feed-newest]`).first().evaluate((el) => getComputedStyle(el).backgroundImage);
-  check("3. the line's words are in the Builder kit's colours", /63, 182, 255/.test(ink), ink);
-  const ink2 = await page.locator(`${pane(chats[2].id)} [data-feed-newest]`).first().evaluate((el) => getComputedStyle(el).backgroundImage).catch(() => "");
-  check("3. a chat with other skills has another pair", /180, 131, 255/.test(ink2) && /255, 95, 162/.test(ink2), ink2);
+  /* 📟 TICKER2 (J, 29 Nov): the line's words are coloured by what the chat is telling J (red, white, blue, green), no longer by its skills; the skill icons stay under it. */
+  const ink = await page.locator(`${pane(V)} [data-feed-newest]`).first().evaluate((el) => ({ kind: el.getAttribute("data-news-item"), color: getComputedStyle(el).color }));
+  check("3. the line's newest words take their news colour", !!ink.kind && /^rgb/.test(ink.color), JSON.stringify(ink));
   check("3. the skill icons sit ^ under the line", (await page.locator(`${pane(V)} [data-skill-icons] [data-skill="builder-lane"]`).count()) === 1);
   check("3. no time column in the dropped-down list", (await page.locator(`${pane(V)} [data-manager-pane-past] [data-chat-line-lead]`).count()) === 0);
   if (SHOTS) {
