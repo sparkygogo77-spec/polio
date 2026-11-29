@@ -17,6 +17,7 @@ import { gradientSky, REVIEW_BLOOM, SKY, TrueLight } from "./float/light";
 import { chargeOf, ChargePlayer } from "./float/charge";
 import { AimOverlay } from "./aimOverlay";
 import { findShots, type AimSample, type AimShot } from "@/features/playtest/aim";
+import { Pace, Sun, SUN_DIR, watchInFrame } from "./engine/sun";
 
 export type ViewName = "front" | "back" | "right" | "left" | "top" | "bottom";
 export type Look = "material" | "solid";
@@ -90,15 +91,19 @@ const round = (n: number, d = 1) => Math.round(n * 10 ** d) / 10 ** d;
  * them compiled) cost most of a second to make again on every step to the next model. A stage that closes hands them to
  * the next one instead: one spare kit of each kind is kept, and any more let go of the GPU at once.
  */
-type Kit = { renderer: THREE.WebGLRenderer; env: THREE.Texture; light: TrueLight | null; floating: boolean };
+type Kit = { renderer: THREE.WebGLRenderer; env: THREE.Texture; light: TrueLight | null; floating: boolean; sun: Sun };
 const spare: Kit[] = [];
 function makeKit(floating: boolean): Kit {
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: floating, premultipliedAlpha: true });
-  if (floating) return { renderer, env: gradientSky(renderer), light: new TrueLight(renderer), floating };
+  /* ⚙ ENGINE: the sun's shadows, drawn again only when something that casts moved (engine/sun.ts). */
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  if (floating) return { renderer, env: gradientSky(renderer), light: new TrueLight(renderer), floating, sun: new Sun() };
   const pm = new THREE.PMREMGenerator(renderer);
   const env = pm.fromScene(new RoomEnvironment(), 0.04).texture;
   pm.dispose();
-  return { renderer, env, light: null, floating };
+  return { renderer, env, light: null, floating, sun: new Sun() };
 }
 function takeKit(floating: boolean): Kit {
   const at = spare.findIndex((k) => k.floating === floating);
@@ -116,6 +121,7 @@ function giveKit(kit: Kit) {
   r.domElement.remove();
   if (!r.getContext().isContextLost() && !spare.some((k) => k.floating === kit.floating)) { spare.push(kit); return; }
   kit.light?.dispose();
+  kit.sun.dispose();
   kit.env.dispose();
   r.dispose();
   r.forceContextLoss();
@@ -158,8 +164,23 @@ export class ModelStage {
   private disposed = false;
   /** What is drawn on the model (🎯 MARK3D): kept across a model change; the mark-up clears it. */
   readonly overlay = new THREE.Group();
-  /** Something changed that the camera does not know about (a look, a mark, a size): draw the next frame. */
-  dirty = true;
+  /**
+   * Something changed that the camera does not know about (a look, a mark, a size): draw the next frame.
+   * ⚙ ENGINE: it may have moved a part, so the sun's shadows are drawn again too (a camera turn alone never does).
+   */
+  private isDirty = true;
+  get dirty() { return this.isDirty; }
+  set dirty(v: boolean) { this.isDirty = v; if (v && this.sun) this.sun.stale = true; }
+  /** ⚙ ENGINE: the one sun (engine/sun.ts), its light and shadows. */
+  readonly sun: Sun;
+  /** ⚙ ENGINE: on the screen? Out of frame (scrolled away, behind Play, another tab) nothing is drawn and nothing ticks. */
+  inFrame = true;
+  private unwatch: () => void = () => {};
+  private pace: Pace;
+  private lastDrawn = 0;
+  private counts = { ticks: 0, drawn: 0, woke: 0 };
+  /** Everything in the model (flat ground too): how far the sun's shadows and the far plane must reach. */
+  private whole = { center: new THREE.Vector3(), radius: 1 };
   look: Look = "material";
   /** Degrees a second the turntable turns at. */
   turntableSpeed = 30;
@@ -201,7 +222,9 @@ export class ModelStage {
     this.floating = !!opts.floating;
     this.kit = takeKit(this.floating);
     this.renderer = this.kit.renderer;
-    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    this.sun = this.kit.sun;
+    this.pace = new Pace(Math.min(2, window.devicePixelRatio || 1));
+    this.renderer.setPixelRatio(this.pace.ratio);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     /* Floating: Blender's Standard view transform (no tone curve), as the Lantern renders are made. */
     this.renderer.toneMapping = this.floating ? THREE.NoToneMapping : THREE.NeutralToneMapping;
@@ -217,18 +240,25 @@ export class ModelStage {
     if (this.floating) {
       /* One sky, light above and dark below, fills the model and shows in its reflections; Blender gets the same as its World. */
       this.scene.environment = this.kit.env;
-      this.scene.environmentIntensity = 1;
+      this.scene.environmentIntensity = 0.45;
       this.light = this.kit.light;
     } else {
       this.scene.environment = this.kit.env;
       this.scene.environmentIntensity = 0.35;
       /* Kept low: a light grey part (Workbench's 0.8) under more than about 1.2 of light saturates to white. */
-      this.scene.add(new THREE.HemisphereLight(0xffffff, 0x303030, 0.45));
+      this.scene.add(new THREE.HemisphereLight(0xffffff, 0x303030, 0.4));
     }
-    const rim = new THREE.DirectionalLight(0xffffff, 0.3);
+    const rim = new THREE.DirectionalLight(0xffffff, 0.15);
     rim.position.set(-4, 2, -3);
     this.scene.add(rim);
     this.suns.push({ light: rim, name: "rim" });
+    /* ⚙ ENGINE (J: "give me a sun too like the game out far that lights up every workspace"): the one sun, in the same
+       place in every view, with shadows. It is the main light now; the light that rode with the camera is a faint fill. */
+    this.sun.light.intensity = this.floating ? 1.5 : 1.1;
+    /* The game never leaves a face black: the under side of a block is half as bright as its top. A flat floor of light does that. */
+    if (this.floating) this.scene.add(new THREE.AmbientLight(0xdfe6ff, 0.3));
+    this.sun.addTo(this.scene);
+    this.suns.push({ light: this.sun.light, name: "sun" });
 
     this.grid = this.makeGrid(1);
     if (!this.floating) this.scene.add(this.grid);
@@ -237,7 +267,7 @@ export class ModelStage {
 
     this.camera = new THREE.PerspectiveCamera(40, 1, 0.01, 1000);
     /* Workbench's studio light rides with the view: from above and to the left of the camera, whichever side is shown. */
-    const key = new THREE.DirectionalLight(0xffffff, 0.9);
+    const key = new THREE.DirectionalLight(0xffffff, 0.2);
     key.position.set(-1, 1.2, 0.6);
     key.target.position.set(0, 0, -1);
     this.camera.add(key, key.target);
@@ -256,7 +286,8 @@ export class ModelStage {
     this.controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.PAN };
     if (this.floating) this.controls.enableZoom = false;
     this.controls.addEventListener("change", () => {
-      this.dirty = true;
+      /* The camera only: a frame, but not the shadows again. */
+      this.isDirty = true;
       this.onChange();
     });
 
@@ -271,6 +302,9 @@ export class ModelStage {
     let last = performance.now();
     const tick = (now: number) => {
       if (this.disposed) return;
+      /* ⚙ ENGINE (J: "only render them when in frame when i need them"): out of frame the loop stops; `wake` starts it. */
+      if (!this.inFrame) { this.raf = 0; return; }
+      this.counts.ticks++;
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
       if (this.turntable) this.spin(this.turntableSpeed * dt);
@@ -284,13 +318,55 @@ export class ModelStage {
       if (this.show) { const tl = this.timeline(); if (tl && (tl.time > this.show.to || tl.time < this.show.from - 0.05)) this.seek(this.show.from); this.trackShow(); }
       if (this.follow) this.ride();
       /* Drawn only when something moved: a pass of two thousand meshes would otherwise hold the page every frame. */
-      if (this.controls.update() || this.dirty) {
-        this.dirty = false;
+      if (this.controls.update() || this.isDirty) {
+        this.isDirty = false;
+        /* Keeps the frame rate: a view that runs slow for a while is drawn a step less sharp, and sharp again when it can. */
+        if (this.pace.tick(this.lastDrawn ? now - this.lastDrawn : 0)) { this.renderer.setPixelRatio(this.pace.ratio); this.resize(); this.isDirty = false; }
+        this.lastDrawn = now;
         this.draw();
-      }
+      } else this.lastDrawn = 0;
       this.raf = requestAnimationFrame(tick);
     };
     this.raf = requestAnimationFrame(tick);
+    this.unwatch = watchInFrame(host, (on) => {
+      this.inFrame = on;
+      if (!on || this.disposed) return;
+      /* Back in frame: at once, from where the clock is (nothing to load, nothing to compile). */
+      this.counts.woke++;
+      this.lastPlay = 0; this.lastDrawn = 0;
+      last = performance.now();
+      this.isDirty = true;
+      if (!this.raf) this.raf = requestAnimationFrame(tick);
+    });
+  }
+
+  /** ⚙ ENGINE (tests/engine.mjs): what the view did: loop turns, frames drawn, shadow maps drawn, how sharp, in frame. */
+  engineStats() {
+    return { ...this.counts, inFrame: this.inFrame, ratio: this.pace.ratio, sun: this.sun.stats(), sunDir: SUN_DIR.toArray(), near: this.camera.near, far: this.camera.far, calls: this.renderer.info.render.calls };
+  }
+  /** ⚙ ENGINE (tests): the picture's colour where a point of the model is drawn (null when it is off the picture). */
+  pixelAt(p: readonly number[]): [number, number, number, number] | null {
+    this.draw();
+    const c = this.renderer.domElement, v = new THREE.Vector3(p[0], p[1], p[2]).project(this.camera);
+    if (Math.abs(v.x) > 1 || Math.abs(v.y) > 1 || v.z > 1) return null;
+    const o = document.createElement("canvas");
+    o.width = c.width; o.height = c.height;
+    const g = o.getContext("2d")!;
+    g.drawImage(c, 0, 0);
+    const d = g.getImageData(Math.min(c.width - 1, Math.floor(((v.x + 1) / 2) * c.width)), Math.min(c.height - 1, Math.floor(((1 - v.y) / 2) * c.height)), 1, 1).data;
+    return [d[0]!, d[1]!, d[2]!, d[3]!];
+  }
+  /**
+   * ⚙ ENGINE: turns the free camera to where the sun shows (J: "at one point i can look at"): back a little, the model
+   * in the lower part of the view and the sun over it, 15° above the middle.
+   */
+  static readonly SUN_ABOVE = 15;
+  lookAtSun() {
+    const t = (this.follow ? this.center : this.controls.target).clone();
+    const d = this.fitDistance(this.radius) * 1.5;
+    const side = new THREE.Vector3().crossVectors(SUN_DIR, new THREE.Vector3(0, 1, 0)).normalize();
+    const axis = SUN_DIR.clone().applyAxisAngle(side, -THREE.MathUtils.degToRad(ModelStage.SUN_ABOVE));
+    this.setView(t.clone().addScaledVector(axis, -d), t);
   }
 
   private makeGrid(size: number) {
@@ -378,12 +454,35 @@ export class ModelStage {
     this.controls.minDistance = this.radius / 50;
     this.controls.maxDistance = this.radius * 50;
     this.setLook(this.look);
+    const all = new THREE.Box3().setFromObject(obj);
+    all.getCenter(this.whole.center);
+    this.whole.radius = Math.max(all.getSize(new THREE.Vector3()).length() / 2, this.radius);
+    this.sun.dress(obj);
     this.reset();
     this.dirty = true;
   }
 
+  /**
+   * ⚙ ENGINE: before a frame. The far plane sits just behind the model (it was 500 radii out, so first person, with
+   * its near plane at the hand, had too little depth left to tell two close faces apart: they flickered), and the
+   * sun's shadow box goes round what is looked at.
+   */
+  private prepare() {
+    const cam = this.camera, w = this.whole;
+    const far = Math.max((cam.position.distanceTo(w.center) + w.radius) * 1.15, cam.near * 100);
+    if (Math.abs(far - cam.far) > cam.far * 0.02) { cam.far = far; cam.updateProjectionMatrix(); }
+    /* Free camera: as much as the view shows round its middle. A game camera: the game's shadow distance (112 across). */
+    const looked = this.follow || this.show ? 56 : cam.position.distanceTo(this.controls.target) * 1.3;
+    const half = Math.min(w.radius, Math.max(looked, w.radius / 64));
+    const at = half >= w.radius ? w.center : this.follow ? cam.position : this.controls.target;
+    this.sun.fit(at, half, w.radius + at.distanceTo(w.center));
+    this.sun.frame(this.renderer, cam);
+  }
+
   /** Draws one frame: through the true light when floating. */
   draw() {
+    this.prepare();
+    this.counts.drawn++;
     if (this.light) this.light.render(this.scene, this.camera);
     else this.renderer.render(this.scene, this.camera);
   }
@@ -649,7 +748,7 @@ export class ModelStage {
     this.controls.target.copy(at);
     this.camera.position.copy(at).addScaledVector(s.across, s.distance).add(new THREE.Vector3(0, s.distance * 0.18, 0));
     this.camera.lookAt(at);
-    this.dirty = true;
+    this.isDirty = true;
   }
   /** 🎥 TAKEVIEW: the distance that fits a player and the room for a flip (about 2.4 blocks round) in this column. */
   climaxDistance(): number | null {
@@ -748,7 +847,7 @@ export class ModelStage {
       }
       this.camera.lookAt(this.controls.target);
     }
-    this.dirty = true;
+    this.isDirty = true;
     this.onChange();
   }
 
@@ -1093,6 +1192,9 @@ export class ModelStage {
   dispose() {
     this.disposed = true;
     cancelAnimationFrame(this.raf);
+    this.unwatch();
+    /* The sun goes on with the renderer to the next view: out of this scene before the scene is freed. */
+    this.sun.light.removeFromParent(); this.sun.light.target.removeFromParent(); this.sun.disc.removeFromParent();
     this.aimOverlay?.dispose();
     this.mixer?.stopAllAction();
     if (this.root) this.mixer?.uncacheRoot(this.root);

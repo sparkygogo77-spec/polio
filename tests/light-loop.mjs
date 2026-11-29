@@ -221,11 +221,14 @@ try {
   })();
   const url = `data:model/gltf+json;base64,${Buffer.from(gltf).toString("base64")}`;
   const SP = await drop(url, "spinner.gltf", Math.min(1440, fr2.x + fr2.width + 520), 260);
-  await page.waitForTimeout(300);
+  /* ⚙ ENGINE: a model out of frame no longer plays (it landed past the window's right edge): brought into view for this check. */
+  await page.evaluate((id) => window.__floatModels.focus?.(id), SP);
+  await page.waitForTimeout(900);
   const p1 = (await has("playing")) ? await page.evaluate((id) => window.__floatModels.playing(id), SP) : null;
   await page.waitForTimeout(2600);
   const p2 = p1 ? await page.evaluate((id) => window.__floatModels.playing(id), SP) : null;
   const clip = p2?.clips?.[0];
+  await page.evaluate(() => window.__floatModels.focus?.(null));
   ok("3. the file's own animation plays by itself and loops (past its end, back inside it)", !!clip && clip.duration === 2 && clip.time >= 0 && clip.time < 2 && p1.clips[0].time !== clip.time, clip ? `${clip.name} ${clip.time.toFixed(2)} of ${clip.duration} s` : "nothing plays");
 
   /* ------------------------------------------------------------------ 4. the charge */
