@@ -1,0 +1,8 @@
+{
+  "commit": "lane",
+  "at": "2026-11-29T13:00:00Z",
+  "added": [
+    { "words": "Questions in Questions & guides now have Delete: the card goes at once with Undo for a few seconds, then the coordinator closes the question (with a backup)", "where": "[data-inbox-delete]", "open": [], "in": "Builder → Questions & guides (the head's question button)", "explain": "Before, a question there could only be answered or sent back for new options." }
+  ],
+  "removed": []
+}
