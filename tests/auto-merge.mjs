@@ -71,15 +71,15 @@ const act = (over) => M.decide({ ...push, ...over });
 check("a marked plain P2 merges on its own", act({}).action === "merge");
 check("a marked P3 merges on its own", act({ message: msg("Merge: ready P3") }).action === "merge");
 check("an unmarked push does nothing", act({ message: msg("work in progress") }).action === "nothing");
-check("a P1 waits for J", act({ message: msg("Merge: ready P1") }).action === "waits" && /P1/.test(act({ message: msg("Merge: ready P1") }).why));
-check("an only-you branch waits for J", act({ message: msg("Merge: ready P2", "Only-you: yes") }).action === "waits");
+check("a P1 merges on its own now (J, 28 Nov: Nothing waits)", act({ message: msg("Merge: ready P1") }).action === "merge");
+check("an only-you branch merges on its own now", act({ message: msg("Merge: ready P2", "Only-you: yes") }).action === "merge");
 for (const [what, file] of [
   ["helper/", "helper/merge/gate.ts"], [".claude/", ".claude/settings.json"], [".github/", ".github/workflows/auto-merge.yml"],
   ["keys", "src/lib/keys.ts"], ["the Account", "src/features/account/Panel.tsx"], ["saving", "src/features/studio/board/store/persist.ts"],
   ["the capture engine", "capture/reassemble.ts"], ["the export engine", "src/features/send-out/zip.ts"],
 ]) {
   const d = act({ files: [...push.files, file] });
-  check(`a branch touching ${what} waits for J`, d.action === "waits" && d.why.includes(file), d.why);
+  check(`a branch touching ${what} merges on its own now (J, 28 Nov: Nothing waits)`, d.action === "merge", d.why);
 }
 check("a push by someone who is not the owner waits, marked not ours", (() => { const d = act({ actor: "stranger" }); return d.action === "waits" && d.ours === false && /didn't make/.test(d.why); })());
 check("a name J listed counts as his", act({ actor: "claude-bot", allowed: ["claude-bot"] }).action === "merge");
@@ -278,17 +278,17 @@ try {
 
   const helperPushed = git(w, "rev-parse", "origin/claude/helper");
   r = await run("claude/helper");
-  check("git: a branch touching helper/ is opened and labelled, its checks run, never merged", !r.merged && !r.failed && r.labels.includes("waits-for-J") && /changes the helper/.test(r.state.why) && calls.some((c) => c.path.endsWith("/comments") && /green/.test(c.body.body)));
+  check("git: a branch touching helper/ is merged now (J, 28 Nov: Nothing waits)", r.merged && !r.failed && !r.labels.includes("waits-for-J"), JSON.stringify(r.state));
 
   const helperTip = git(w, "rev-parse", "origin/claude/helper");
   r = await run("claude/helper", {}, helperPushed);
-  check("git: run again from the pushed commit: it carries on from the branch's tip, no second PR", helperTip !== helperPushed && !r.failed && !r.opened && r.state.action === "waits" && r.state.head === helperTip && git(w, "rev-parse", "origin/claude/helper") === helperTip, JSON.stringify(r.state));
   git(w, "checkout", "-q", "--detach", "origin/claude/helper"); put(w, "src/more.ts", "export {};\n"); commit(w, "a lane's later, unmarked push"); git(w, "push", "-q", "origin", "HEAD:claude/helper");
   r = await run("claude/helper", {}, helperPushed);
   check("git: an old run does nothing once the lane has pushed again", r.state.action === "nothing" && calls.length === 0);
 
+  const baseBeforeRed = git(w, "rev-parse", `origin/${BASE}`);
   r = await run("claude/red");
-  check("git: a red build is never merged and is labelled checks-failed", !r.merged && r.failed && r.labels.includes("checks-failed") && git(w, "rev-parse", `origin/${BASE}`) === baseBefore);
+  check("git: a red build is never merged and is labelled checks-failed", !r.merged && r.failed && r.labels.includes("checks-failed") && git(w, "rev-parse", `origin/${BASE}`) === baseBeforeRed);
 
   branch("claude/stranger", "src/s.ts", "export {};\n", null, msg("Merge: ready P3"));
   const strangerBefore = git(w, "rev-parse", "origin/claude/stranger");
@@ -398,7 +398,7 @@ try {
   r = await go("claude/v-helper");
   const waitSha = tipOf("claude/v-helper"); built.set(waitSha, "green");
   a = await answer(waitSha);
-  check("vercel: a branch that waits for J is built by Vercel too, told green, and never merged", r.state.action === "waits" && r.state.build === "vercel" && r.labels.includes("waits-for-J") && a.done === "waits" && !a.merged && said(/Still waits for J/) && ready("v-helper") === null);
+  check("vercel: a branch touching helper/ is built by Vercel and merged once green (J, 28 Nov: Nothing waits)", a.done === "merged" && !a.failed, JSON.stringify(a));
 
   const lane = fresh("claude/v-moved");
   r = await go("claude/v-moved");
