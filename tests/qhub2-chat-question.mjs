@@ -24,7 +24,8 @@ for (const k of ["data-chat-question-from", "openChatLink(chat.id)", "data-chat-
 
 // 3. It sits in the current coordinator's chat, over its line, and drives the board.
 const mv = src("src/features/agents/panel/MessageVoid.tsx");
-assert.ok(/\{card\}\r?\n\s*<form data-void-input=/.test(mv), "the chat draws the card just over its line");
+/* 💬 QHUB4 moved the card inside the typing box (J, 29 Nov 05:42); fixed to base, see tests/qhub4-chat-answer.mjs. */
+assert.ok(/bare \? card : null/.test(mv), "the chat draws the card just over its line, inside the box");
 const am = src("src/features/agents/AgentsManager.tsx");
 assert.ok(am.includes("card={col.current && slides.length ? <QuestionInChat"), "only the current coordinator's chat holds it");
 assert.ok(/const showInChat[\s\S]{0,300}setSlideAt\(at\);[\s\S]{0,80}setFill\(true\); wantOption\(sl\.id, key\)/.test(am), "a letter opens the question on the board with that option big");

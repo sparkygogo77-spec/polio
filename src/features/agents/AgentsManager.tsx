@@ -1889,8 +1889,9 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                           </span>
                         </>
                       )}
-                      card={col.current && slides.length ? <QuestionInChat slides={slides} openAt={openSlide ? Math.min(slideAt ?? 0, slides.length - 1) : null} tone={cc.outer}
+                      card={col.current && slides.length ? <QuestionInChat inLine slides={slides} openAt={openSlide ? Math.min(slideAt ?? 0, slides.length - 1) : null} tone={cc.outer}
                         onShow={showInChat} onChoose={choose} onTweak={(at) => { showInChat(at, null); setLineFocus((k) => k + 1); }} onDone={() => setSlideAt(null)} /> : null}
+                      answerTo={col.current && openSlide?.kind === "question" ? { id: openSlide.id } : null}
                       toChat={col.current && openSlide?.chat ? { chat: openSlide.chat, about: { id: openSlide.id, title: openSlide.title }, focus: lineFocus } : col.current && liveChat ? { chat: liveChat, about: { id: "livework", title: liveTalk.file || "what it is doing now" }, focus: liveTalk.focus } : null}
                       coord={col.coord ? withWholeLines(col.coord, col.coord.whole ?? null) : null} feed={feed} colour={cc} priv={priv} look={look} question={openQ} name={coordLabel(col)} asked={col.coord ? models[col.coord.id] ?? null : null} onModel={col.coord ? (m, e) => askModel(col.coord!, m, e) : undefined} pictures={boxPictures} onPicture={(id) => { const at = slides.findIndex((sl) => sl.id === id); if (at >= 0) { markSeen(id); setSlideAt(at); } }} style={{ flex: termOpen ? 1 : "0 0 auto", minHeight: 0 }} />
                   </div>
