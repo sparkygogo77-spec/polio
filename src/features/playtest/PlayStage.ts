@@ -57,7 +57,7 @@ function blockTexture(fill: string, line: string) {
 export class PlayStage {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene3 = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(70, 1, 0.05, 6000);
+  readonly camera = new THREE.PerspectiveCamera(120, 1, 0.05, 6000);
   scene: Scene;
   player: Player;
   /** Where the mouse looks. */
@@ -179,8 +179,15 @@ export class PlayStage {
     const boxes = this.scene.boxes, broken = this.broken, inner = worldOf(boxes, this.scene.world.moon);
     this.scene = { ...this.scene, world: { moon: inner.moon, solid: (x, y, z) => !broken.has(`${x},${y},${z}`) && inner.solid(x, y, z) } };
   }
-  /** 🧪 SANDBOX: a take (a .glb) put into the sandbox: still parts as blocks, moving parts as a ghost playing its move. */
-  async loadTake(url: string, name: string) {
+  /**
+   * 🧪 SANDBOX: a take (a .glb) put into the sandbox: still parts as blocks, moving parts as a ghost playing its move.
+   * 🎥 TAKEVIEW part 2 (J, 29 Nov 2026: webswing_r7_l3 loaded, "nothing plays"): a round's takes stand 90 blocks apart in
+   * Blender (L1 at x 0, L2 at 90, L3 at 180, L4 at 270), so the ghost played far off while J stood at the tower. Loaded,
+   * J now stands where the take starts, beside its ghost. With `takeOver` (Play pressed on a take in the model view: "pressing
+   * play should put me in the scenario of the video loop taken over by me and i can control it") he takes the body's place
+   * at that moment instead: its place, speed, facing and web; the ghost's body goes.
+   */
+  async loadTake(url: string, name: string, takeOver?: number) {
     const { GLTFLoader } = await import("three/examples/jsm/loaders/GLTFLoader.js");
     const gltf = await new GLTFLoader().loadAsync(url);
     if (this.disposed) return;
@@ -205,13 +212,85 @@ export class PlayStage {
     this.scene3.add(group);
     this.take = { name, group, mixer };
     this.build();
+    this.enterTake(gltf.animations, takeOver);
   }
+
+  /** 🎥 TAKEVIEW part 2: the take's body (the animated node holding the most parts: `…_player`), or null. */
+  private takeBody(clips: THREE.AnimationClip[]): THREE.Object3D | null {
+    const group = this.take?.group;
+    if (!group) return null;
+    const moved = new Set(clips.flatMap((c) => c.tracks.map((t) => t.name.slice(0, t.name.lastIndexOf(".")))));
+    let best: THREE.Object3D | null = null, most = 0;
+    group.traverse((o) => {
+      if (!moved.has(o.name)) return;
+      let n = 0;
+      o.traverse((c) => { if ((c as THREE.Mesh).isMesh) n++; });
+      if (n > most || (n === most && /player|body|rig/i.test(o.name))) { most = n; best = o; }
+    });
+    return most >= 3 ? best : null;
+  }
+
+  /** Where the body is at `t`: its feet (the bottom middle of its box) and the way its front faces. */
+  private bodyAt(body: THREE.Object3D, t: number): { feet: Vec3; forward: THREE.Vector3 } {
+    this.take!.mixer!.setTime(t);
+    this.take!.group.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(body);
+    const c = box.getCenter(new THREE.Vector3());
+    /* Blender's front is -Y, the exporter's +Z: a rig faces +Z. */
+    const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(body.getWorldQuaternion(new THREE.Quaternion()));
+    return { feet: [c.x, box.min.y, c.z], forward };
+  }
+
+  /** Stands J where the take starts (beside its ghost), or in the body's place at `takeOver` seconds. */
+  private enterTake(clips: THREE.AnimationClip[], takeOver?: number) {
+    const take = this.take, body = take?.mixer ? this.takeBody(clips) : null;
+    if (!take || !body) return;
+    const duration = Math.max(0, ...clips.map((c) => c.duration));
+    const t = takeOver === undefined ? 0 : Math.min(Math.max(0, takeOver), duration);
+    const dt = 1 / 24;
+    const here = this.bodyAt(body, t);
+    const next = this.bodyAt(body, Math.min(duration, t + dt));
+    const before = t + dt > duration ? this.bodyAt(body, Math.max(0, t - dt)) : here;
+    const span = t + dt > duration ? dt : Math.min(duration, t + dt) - t || dt;
+    const from = t + dt > duration ? before.feet : here.feet, to = t + dt > duration ? here.feet : next.feet;
+    const p = this.player;
+    p.pos = [...here.feet] as Vec3;
+    p.vel = takeOver === undefined ? [0, 0, 0] : [(to[0] - from[0]) / span, (to[1] - from[1]) / span, (to[2] - from[2]) / span];
+    const f = here.forward;
+    p.yaw = Math.atan2(-f.x, -f.z);
+    p.pitch = 0;
+    p.onGround = false;
+    p.line = null;
+    p.zip = null;
+    p.flip = null;
+    this.input = { yaw: p.yaw, pitch: p.pitch };
+    if (takeOver === undefined) { take.mixer!.setTime(0); return; }
+    /* The web, if the take holds one at that moment: the strand shown and its pad stuck. */
+    let strand: THREE.Object3D | null = null, pad: THREE.Object3D | null = null;
+    take.group.traverse((o) => { if (!strand && /strand|web_?line/i.test(o.name)) strand = o; if (!pad && /anchor/i.test(o.name)) pad = o; });
+    this.bodyAt(body, t);
+    const shown = (o: THREE.Object3D | null) => !!o && o.visible && o.getWorldScale(new THREE.Vector3()).length() > 0.01;
+    if (shown(strand) && shown(pad)) {
+      const a = (pad as unknown as THREE.Object3D).getWorldPosition(new THREE.Vector3());
+      const anchor: Vec3 = [a.x, a.y, a.z];
+      const hand: Vec3 = [p.pos[0], p.pos[1] + 1.9, p.pos[2]];
+      p.line = { kind: "held", anchor, length: Math.hypot(anchor[0] - hand[0], anchor[1] - hand[1], anchor[2] - hand[2]) };
+    }
+    /* J is the body now: the ghost's moving parts stop where they are and its body goes. */
+    take.mixer!.stopAllAction();
+    body.visible = false;
+    if (strand) (strand as THREE.Object3D).visible = false;
+    this.takenOver = { at: t, vel: [...p.vel] as Vec3, line: !!p.line };
+  }
+  /** 🎥 TAKEVIEW part 2 (tests/takeview-play.mjs): the moment J took the take over, its speed and whether it held a web. */
+  takenOver: { at: number; vel: Vec3; line: boolean } | null = null;
   dropTake() {
     if (!this.take) return;
     this.scene3.remove(this.take.group);
     this.take.mixer?.stopAllAction();
     this.take.group.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose?.(); });
     this.take = null;
+    this.takenOver = null;
     if (this.base) { this.scene = this.base; this.base = null; this.rewire(); this.build(); }
   }
   /** 🔧 WORKBENCH: a hard landing (E1, or the H6 slam) digs its crater out of the ground or the blocks under it. */
@@ -396,8 +475,9 @@ export class PlayStage {
     this.camera.lookAt(eye[0] + f[0], eye[1] + f[1], eye[2] + f[2]);
     /* A flip tips the view forward (or back) by a part of the turn (flipView); 0 keeps the eyes level. */
     if (p.flip) this.camera.rotateX((-p.flip.dir * p.flip.turned * TUNE.flipView * Math.PI) / 180);
-    /* Sprint widens the view, as in the game (70° to 80°); flight a little more. */
-    const fov = p.flying ? 84 : p.sprinting ? 80 : 70;
+    /* 🎥 TAKEVIEW part 2 (J, 29 Nov 2026: "MAKE THE IN PERSON GAME POV 120 quake pro FOV default"): 120°; sprint widens
+       it by 10 as in the game, flight by 14. */
+    const fov = p.flying ? 134 : p.sprinting ? 130 : 120;
     if (Math.abs(this.camera.fov - fov) > 0.05) { this.camera.fov += (fov - this.camera.fov) * 0.2; this.camera.updateProjectionMatrix(); }
     this.camera.updateMatrixWorld();
     const hand = this.hand.set(0.32, -0.28, -0.5).applyMatrix4(this.camera.matrixWorld);
