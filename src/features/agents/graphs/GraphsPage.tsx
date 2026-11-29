@@ -22,6 +22,8 @@ import { groupRunning, mbWords, stateWords, type RunningNow } from "../running/r
 import { CORE, chatKits, useKits, usesOf, wordsLabel } from "../skilltree/kits";
 import { KitIcon } from "../skilltree/KitIcon";
 import { NowGraph } from "./NowGraph";
+import { CostGraph } from "./CostGraph";
+import { uptimeMs } from "./cost";
 import { nowStacks, type RunInfo } from "./now";
 import { chatLabel, colourOfChat, coordLabel, type UsageChat, missing, peaks, rows, says, short, trend, type Point, type Row, type Trend, type UsageRead } from "./model";
 
@@ -109,13 +111,14 @@ export function GraphsPage({ feed = null }: { feed?: LanesFeed | null }) {
   const t = React.useMemo(() => trend(pts), [pts]);
   const rs = React.useMemo(() => rows(chats), [chats]);
   const gaps = React.useMemo(() => missing(chats), [chats]);
-  const stacks = React.useMemo(() => {
+  const [stacks, allStacks] = React.useMemo(() => {
     const byId = new Map((feed?.coordinators ?? []).flatMap((c) => c.chats).map((c) => [c.id, c]));
     const coordIds = new Set((feed?.coordinators ?? []).map((c) => c.id));
     const kits = (id: string, coord: boolean) => { const c = byId.get(id); return c ? chatKits(c, coordIds, addOns) : coord ? ["coordinator"] : []; };
     const run = new Map<string, RunInfo>((running?.chats ?? []).flatMap((c): [string, RunInfo][] => (c.chat ? [[c.chat, { status: c.status, idleMin: c.idleMin, mb: c.mb, stopsAt: c.stopsAt, running: c.running }]] : [])));
-    return nowStacks(chats, { kits, run });
+    return [nowStacks(chats, { kits, run }), nowStacks(chats, { kits, run, max: Infinity })] as const;
   }, [chats, feed, addOns, known, running]); // eslint-disable-line react-hooks/exhaustive-deps
+  const uptime = React.useMemo(() => { const by = new Map(chats.map((c) => [c.id, c])); return (id: string) => { const c = by.get(id); return c ? uptimeMs(c.from, c.to, c.live) : null; }; }, [chats]);
   return (
     <div data-graphs-page="" data-trend={t?.verdict ?? "none"} style={{ color: INK, padding: "18px 22px 28px", maxWidth: 1200, margin: "0 auto", fontFamily: "inherit" }}>
       <div className="flex items-center" style={{ gap: 10 }}>
@@ -129,6 +132,10 @@ export function GraphsPage({ feed = null }: { feed?: LanesFeed | null }) {
           <section data-usage-section="now">
             <h3 className="m-0" style={{ marginTop: 10, fontSize: 14, fontWeight: 800 }}>Now: every chat under each coordinator</h3>
             <NowGraph stacks={stacks} />
+          </section>
+          <section data-usage-section="cost" style={{ marginTop: 18 }}>
+            <h3 className="m-0" style={{ fontSize: 14, fontWeight: 800 }}>Is each coordinator getting cheaper?</h3>
+            <CostGraph stacks={allStacks} uptime={uptime} />
           </section>
           <RunningSection running={running} chats={chats} />
           <KitsSection feed={feed} addOns={addOns} />
