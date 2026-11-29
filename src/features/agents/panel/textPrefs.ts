@@ -8,7 +8,7 @@
  * J's lines are told apart from the chat's. Kept in this browser. The pure helpers here are what the tests read.
  */
 import { create } from "zustand";
-import { PICKED, pickedOnce } from "@/features/agents/picks";
+import { PICKED, pickedOnce } from "../picks.ts";
 
 export const CHAT_TEXT_KEY = "polio.chatText.v1";
 
