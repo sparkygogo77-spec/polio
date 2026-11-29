@@ -251,7 +251,7 @@ export async function startHelperServer(opts: {
       /* 📱 PHONE 2: the phone link's state, J's switch and a new pairing code (phone.ts), the Builder only. */
       if (opts.phone && path.startsWith("/phone/")) { if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); } const r = await opts.phone.builderRoute(path, method, () => body(req)); if (r) return send(res, r.status, r.body, cors); }
       /* 📊 BENCH: what is using the PC, names and sums only, reading only (helper/server/bench.ts). */
-      if (path === "/bench") return void benchRoute(method).then((r) => send(res, r.status, r.body, cors));
+      if (path === "/bench") return void benchRoute(method, opts.lanes ? chatsNowFileFor(opts.lanes.file) : null).then((r) => send(res, r.status, r.body, cors));
       /* 🎚️ CHATS: the chat limit (chatSlots in agents/limits.json), read and set by the Builder's slider. */
       if (path === "/limits") {
         if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); }
