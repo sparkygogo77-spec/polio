@@ -2,11 +2,12 @@
  * 🎚️ CHATS (J, 22 Nov): the chat limit as a slider in the Builder, worded as room to use.
  *
  * Part 1, no browser: a Helper over a Pleo folder in temp (limits.json with chatSlots 5 and other keys; lanes.json
- * with three working chats). GET /limits says 5; POST /limits {chatSlots: 8} writes 8 and keeps every other key,
+ * (💬 QHUB4, 29 Nov: the top is 5 now, so the change it saves is 4 and 6 is refused.)
+ * with three working chats). GET /limits says 5; POST /limits {chatSlots: 4} writes 4 and keeps every other key,
  * with `by` the slider; out of range or not whole is refused and the file is unchanged; another site is refused.
  * The words: 3 of 5 working is "2 more chats can start"; at the limit, "all 5 working: drag up for more room".
  * Part 2, the Builder (skipped without a URL): the panel's slider shows "2 more chats can start" and "3 of 5
- * working"; dragging to 8 saves through the Helper and the file holds 8 with the other keys kept; with no Helper the
+ * working"; dragging to 4 saves through the Helper and the file holds 4 with the other keys kept; with no Helper the
  * slider is read-only with "Start the Polio Helper to change this".
  *
  *   node tests/chat-limit.mjs                                   # part 1 only
@@ -62,21 +63,21 @@ async function partOne() {
   const helper = await startHelper(lanesFile);
   try {
     const g = await call(helper.port, "GET", "/limits", B);
-    check("GET /limits says 5, 1 to 12, for the Builder", g.status === 200 && g.body?.chatSlots === 5 && g.body?.min === 1 && g.body?.max === 12 && g.headers["access-control-allow-origin"] === B, JSON.stringify(g.body));
+    check("GET /limits says 5, 1 to 5, for the Builder", g.status === 200 && g.body?.chatSlots === 5 && g.body?.min === 1 && g.body?.max === 5 && g.headers["access-control-allow-origin"] === B, JSON.stringify(g.body));
     const o = await call(helper.port, "OPTIONS", "/limits", B);
     check("the Builder may POST it (preflight)", o.status === 204 && /POST/.test(o.headers["access-control-allow-methods"] ?? ""), `${o.status}`);
-    const p = await call(helper.port, "POST", "/limits", B, { chatSlots: 8 });
+    const p = await call(helper.port, "POST", "/limits", B, { chatSlots: 4 });
     const f = JSON.parse(readFileSync(limitsFile, "utf8"));
-    check("POST 8: answered 8", p.status === 200 && p.body?.chatSlots === 8, JSON.stringify(p.body));
-    check("the file holds chatSlots 8", f.chatSlots === 8);
+    check("POST 4: answered 4", p.status === 200 && p.body?.chatSlots === 4, JSON.stringify(p.body));
+    check("the file holds chatSlots 4", f.chatSlots === 4);
     check("every other key is kept", f.heavySlots === 1 && f.testLevel === "ball", JSON.stringify(f));
     check("by says the slider, updated is a date", f.by === "J, Builder slider" && /^\d{4}-\d{2}-\d{2}$/.test(f.updated), `${f.by} ${f.updated}`);
-    for (const bad of [0, 13, 2.5, "6", null]) {
+    for (const bad of [0, 6, 2.5, "6", null]) {
       const r = await call(helper.port, "POST", "/limits", B, { chatSlots: bad });
-      check(`refused: chatSlots ${JSON.stringify(bad)}`, r.status === 400 && JSON.parse(readFileSync(limitsFile, "utf8")).chatSlots === 8, `${r.status}`);
+      check(`refused: chatSlots ${JSON.stringify(bad)}`, r.status === 400 && JSON.parse(readFileSync(limitsFile, "utf8")).chatSlots === 4, `${r.status}`);
     }
     const evil = await call(helper.port, "POST", "/limits", "https://evil.example", { chatSlots: 2 });
-    check("refused: another site's page", evil.status === 403 && JSON.parse(readFileSync(limitsFile, "utf8")).chatSlots === 8, `${evil.status}`);
+    check("refused: another site's page", evil.status === 403 && JSON.parse(readFileSync(limitsFile, "utf8")).chatSlots === 4, `${evil.status}`);
   } finally { await helper.close(); rmSync(dir, { recursive: true, force: true }); }
 }
 
@@ -126,13 +127,13 @@ async function partTwo(BASE) {
     check("no line about the app's 5 at 5", (await room.locator("[data-chat-room-app]").count()) === 0);
     check("no cost line and no strip under the counter (J, 24 Nov)", (await room.locator("[data-chat-room-cost], [data-chat-room-more]").count()) === 0);
 
-    /* Drag to 8: the keyboard walks the range the way a hand does, one step at a time. */
+    /* Drag to 4: the keyboard walks the range the way a hand does, one step at a time. */
     await room.locator("[data-chat-room-slider]").focus();
-    for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowRight");
-    await page.waitForFunction(() => document.querySelector("[data-chat-room]")?.getAttribute("data-chat-slots") === "8", null, { timeout: 10_000 }).catch(() => {});
+    for (let i = 0; i < 1; i++) await page.keyboard.press("ArrowLeft");
+    await page.waitForFunction(() => document.querySelector("[data-chat-room]")?.getAttribute("data-chat-slots") === "4", null, { timeout: 10_000 }).catch(() => {});
     let f = null;
-    for (let i = 0; i < 20 && f?.chatSlots !== 8; i++) { await page.waitForTimeout(250); f = JSON.parse(readFileSync(limitsFile, "utf8")); }
-    check("dragging to 8 saves: the file holds chatSlots 8", f?.chatSlots === 8, JSON.stringify(f));
+    for (let i = 0; i < 20 && f?.chatSlots !== 4; i++) { await page.waitForTimeout(250); f = JSON.parse(readFileSync(limitsFile, "utf8")); }
+    check("dragging to 4 saves: the file holds chatSlots 4", f?.chatSlots === 4, JSON.stringify(f));
     check("with the other keys kept", f?.heavySlots === 1 && f?.testLevel === "ball" && f?.by === "J, Builder slider");
     check("the words follow: \"5 more chats can start\"", ((await room.locator("[data-chat-room-count]").getAttribute("aria-label")) ?? "").includes("5 more chats can start"));
     check("above 5, still no strip under the counter (J, 24 Nov)", (await room.locator("[data-chat-room-app], [data-chat-room-more]").count()) === 0);
@@ -142,7 +143,7 @@ async function partTwo(BASE) {
     await page.waitForFunction(() => document.querySelector("[data-chat-room]")?.getAttribute("data-chat-room-can") === "no-helper", null, { timeout: 20_000 }).catch(() => {});
     check("with no Helper the slider is read-only", !(await room.locator("[data-chat-room-slider]").isEnabled()));
     check("with the line \"Start the Polio Helper to change this\"", ((await room.locator("[data-chat-room-count]").getAttribute("aria-label")) ?? "").includes("Start the Polio Helper to change this"));
-    check("it still shows the number it knew", (await room.getAttribute("data-chat-slots")) === "8");
+    check("it still shows the number it knew", (await room.getAttribute("data-chat-slots")) === "4");
     check("no page errors", errors.length === 0, errors.slice(0, 2).join(" | "));
   } finally {
     await browser.close();

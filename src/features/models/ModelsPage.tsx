@@ -30,6 +30,7 @@ import type { CameraInfo, Look, ModelStage, ViewName } from "./viewer";
 import type { Mark3d } from "@/features/markup/model/session";
 import { Mark3dStrip } from "@/features/markup/model/Mark3dStrip";
 import { Mark3dPanel } from "@/features/markup/model/Mark3dPanel";
+import { MarkWords3d, type WordSpot } from "@/features/markup/model/MarkWords3d";
 import { sentence } from "@/features/markup/model/correction";
 
 type Tool = "orbit" | "pick" | "pen" | "arrow";
@@ -94,6 +95,8 @@ export function ModelsPage() {
   const [model, setModel] = React.useState<{ name: string; meshes: number; parts: string[]; groups: { name: string; meshes: number }[] } | null>(null);
   const [framed, setFramed] = React.useState("");
   const [cam, setCam] = React.useState<CameraInfo | null>(null);
+  /* ✏ MARKPROMPT: the marks' words boxes, where each one's ink is on the screen now. */
+  const [words, setWords] = React.useState<{ spots: WordSpot[]; width: number }>({ spots: [], width: 0 });
   const [turntable, setTurntable] = React.useState(false);
   const [look, setLookState] = React.useState<Look>("material");
   const [tool, setTool] = React.useState<Tool>("orbit");
@@ -158,8 +161,14 @@ export function ModelsPage() {
           pending = 0;
           if (stageRef.current) setCam(stageRef.current.cameraInfo());
           mk.look();
+          spotWords();
         });
       };
+      const spotWords = () => {
+        const r = hostRef.current?.getBoundingClientRect();
+        setWords({ spots: mk.wordSpots().map((a) => ({ ...a, x: a.x - (r?.left ?? 0), y: a.y - (r?.top ?? 0) })), width: r?.width ?? 0 });
+      };
+      mk.subscribe(() => requestAnimationFrame(spotWords));
       /* For the checks (tests/models-view.mjs): read and drive the stage. */
       (window as unknown as { __polioModels?: unknown }).__polioModels = {
         camera: () => st!.cameraInfo(),
@@ -170,6 +179,12 @@ export function ModelsPage() {
         pose: () => ({ p: st!.camera.position.toArray(), t: st!.controls.target.toArray(), fov: st!.camera.fov, follow: st!.follow }),
         timeline: () => st!.timeline(),
         takeTime: () => st!.takeTime(),
+        /* 🐢 STUTTER (tests/stutter-firstperson.mjs): ride a game camera, and the canvas as drawn now. */
+        follow: (c: "1P" | "3P-BACK" | "3P-FRONT" | null) => st!.setFollow(c),
+        hidden: () => st!.hiddenInFirst(),
+        still: () => { st!.draw(); return st!.renderer.domElement.toDataURL("image/png"); },
+        /* 🎮 PLAYTEST (tests/playtest-aim.mjs): hold the take at a time, to see the aim marker after a shot. */
+        hold: (seconds: number) => { st!.seek(seconds); st!.paused = true; st!.dirty = true; },
       };
       /* For the checks (tests/mark3d.mjs): the mark-up, and points of the model on the screen. */
       (window as unknown as { __mark3d?: unknown }).__mark3d = {
@@ -437,6 +452,7 @@ export function ModelsPage() {
             onWheel={onInkWheel}
             data-model-ink=""
           />
+          {session ? <MarkWords3d session={session} spots={words.spots} width={words.width} /> : null}
           {stripTop && <div className="pointer-events-none absolute left-2 top-2 flex flex-col" style={{ right: 340 }}>{strip}</div>}
           {/* Blender's view buttons, top right, and the angle readout bottom left. */}
           <div className="absolute right-2 top-2 flex flex-col items-end gap-1">

@@ -1,0 +1,9 @@
+{
+  "commit": "lane",
+  "at": "2026-11-29T20:00:00Z",
+  "added": [
+    { "words": "Press a take in Play's Takes list (or Next untested) and you are playing it at once: no Play press, no menu", "where": "[data-playtest-takes]", "open": [], "in": "Play → Takes → press a take", "explain": "Before, you went back to the menu to pick and start every take." },
+    { "words": "While playing a take: N goes to the next untested take (and ticks the one you played), ] and [ go to the next and the one before, R plays this take again from its start", "where": "[data-playtest-take-strip]", "open": [], "in": "Play → a take, playing", "explain": "Moving between takes no longer goes through the menu." }
+  ],
+  "removed": []
+}

@@ -1,0 +1,8 @@
+{
+  "commit": "lane",
+  "at": "2026-11-29T08:00:00Z",
+  "added": [
+    { "words": "A question that has a picture round now shows its pictures on each option; press one and it fills the board, where ‹ › swap to the others before you choose", "where": "[data-manager-option-picture]", "open": [], "in": "Builder → a coordinator's question page (the Questions button)", "explain": "The round and its question are now one thing: it shows once on the board, as the question, so Choose answers it." }
+  ],
+  "removed": []
+}

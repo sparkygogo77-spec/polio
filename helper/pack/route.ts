@@ -4,6 +4,7 @@
  *   GET  /pack                 what a press would pack and how big (reads, writes nothing)
  *   POST /pack                 the press: makes the folder and its zip under handovers/open/packs/
  *   POST /pack/open            shows that folder in the file manager ({ name })
+ *   POST /pack/lane            📊 STATUSLINE: shows a chat's own folder, `work-<name>` beside handovers/ ({ name })
  *   GET  /pack/download/<zip>  the zip, as an attachment (a link's download carries no Origin)
  *
  * Who may: the Builder page (CORS for exactly that origin) and the dock. The three JSON routes refuse a request
@@ -11,9 +12,9 @@
  * `handovers/` this Helper was started with, and a name must be a pack that is already there.
  */
 import { spawn } from "node:child_process";
-import { createReadStream, statSync } from "node:fs";
+import { createReadStream, existsSync, statSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { basename, dirname } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { packFolderAt, packZipAt, planPack, readList, runPack, type Places } from "./pack.ts";
 
 export type PackCall = {
@@ -29,6 +30,13 @@ function show(folder: string) {
   if (process.env.POLIO_PACK_NO_OPEN) return;
   const [cmd, args] = process.platform === "win32" ? ["explorer.exe", [folder]] : process.platform === "darwin" ? ["open", [folder]] : ["xdg-open", [folder]];
   spawn(cmd, args, { detached: true, stdio: "ignore" }).on("error", () => {}).unref();
+}
+
+/** 📊 STATUSLINE: a chat's folder, `work-<lane>` in the project folder; a name is a plain code word, never a path. */
+export function laneFolderAt(root: string, name: string): string | null {
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) return null;
+  const at = join(root, `work-${name}`);
+  try { return existsSync(at) && statSync(at).isDirectory() ? at : null; } catch { return null; }
 }
 
 async function nameIn(req: IncomingMessage): Promise<string> {
@@ -56,7 +64,7 @@ export async function handlePack(req: IncomingMessage, res: ServerResponse, call
     return void createReadStream(at).on("error", () => res.destroy()).pipe(res);
   }
   if (who === "none") return send(403, { ok: false, error: "a request with no Origin can't use the helper" });
-  if (method === "OPTIONS" && who === "builder" && (path === "/pack" || path === "/pack/open")) {
+  if (method === "OPTIONS" && who === "builder" && (path === "/pack" || path === "/pack/open" || path === "/pack/lane")) {
     res.writeHead(204, { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" });
     return void res.end();
   }
@@ -67,6 +75,12 @@ export async function handlePack(req: IncomingMessage, res: ServerResponse, call
     if (path === "/pack/open" && method === "POST") {
       const at = packFolderAt(root, await nameIn(req));
       if (!at) return send(404, { ok: false, error: "no such pack" });
+      show(at);
+      return send(200, { ok: true });
+    }
+    if (path === "/pack/lane" && method === "POST") {
+      const at = laneFolderAt(root, await nameIn(req));
+      if (!at) return send(404, { ok: false, error: "no such folder" });
       show(at);
       return send(200, { ok: true });
     }

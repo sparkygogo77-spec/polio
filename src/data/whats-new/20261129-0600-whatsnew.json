@@ -1,0 +1,8 @@
+{
+  "commit": "lane",
+  "at": "2026-11-29T06:00:00Z",
+  "added": [
+    { "words": "What's new now keeps each merge's news in its own file, so two merges never jam on the same number again", "where": "[data-toolbar-more]", "open": [], "in": "⋯ More tools → What's new", "explain": "Nothing changes in the card itself: it gathers every merge's news as before, and still shows each one once." }
+  ],
+  "removed": []
+}

@@ -13,8 +13,11 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { gradientSky, SKY, TrueLight } from "./float/light";
+import { gradientSky, REVIEW_BLOOM, SKY, TrueLight } from "./float/light";
 import { chargeOf, ChargePlayer } from "./float/charge";
+import { AimOverlay } from "./aimOverlay";
+import { findShots, type AimSample, type AimShot } from "@/features/playtest/aim";
+import { Pace, Sun, SUN_DIR, watchInFrame } from "./engine/sun";
 
 export type ViewName = "front" | "back" | "right" | "left" | "top" | "bottom";
 export type Look = "material" | "solid";
@@ -35,6 +38,19 @@ export type TakeTime = { time: number; frame: number; frames: number; fps: numbe
 export const takeTimeOf = (stage: { takeTime(): TakeTime | null } | null | undefined): TakeTime | null => stage?.takeTime() ?? null;
 /** Player eyes above the feet, and the game's third-person distance, in blocks (one model unit is one block). */
 export const EYE = 1.62;
+/** 🎥 TAKEVIEW part 2 (J, 29 Nov 2026: "MAKE THE IN PERSON GAME POV 120 quake pro FOV default"): 1st person's lens. */
+export const FIRST_FOV = 120;
+/** 🎥 TAKEVIEW part 2: a part that is the head itself, under a head group that holds more. */
+const HEAD_PART = /head(?!\s*group)|skull|hair|hat|helmet|eye|face|brow|mouth|nose|ear\b/i;
+/** 🎥 TAKEVIEW: the biggest part first person may hide when the take has no head (a helmet's box corner to corner). */
+const HEAD_SIZE = 0.9;
+/** 🎥 TAKEVIEW: a glow, flash, strand, boost or particle: see-through, added light, points or sprites. Never hidden in 1st. */
+function isEffect(m: THREE.Object3D): boolean {
+  const o = m as THREE.Mesh;
+  if ((o as unknown as THREE.Points).isPoints || (o as unknown as THREE.Sprite).isSprite) return true;
+  const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+  return mats.some((x) => x.transparent || x.blending === THREE.AdditiveBlending || ((x as THREE.MeshStandardMaterial).emissiveIntensity ?? 0) > 1);
+}
 export const THIRD = 4;
 /** Which of the file's own cameras is which code: its name, by 🎥 ANGLES' codes or plain words. */
 export function followOfName(name: string): FollowCode | null {
@@ -69,12 +85,73 @@ const DIRS: Record<ViewName, THREE.Vector3> = {
 const SOLID = new THREE.MeshStandardMaterial({ color: 0xcccccc, roughness: 0.85, metalness: 0 });
 const round = (n: number, d = 1) => Math.round(n * 10 ** d) / 10 ** d;
 
+/**
+ * 🐢 STUTTER (J, 28 Nov 2026: "check the builder for stutters … if i go model to model"): what a stage needs from the GPU
+ * (the WebGL renderer and its context, the sky the model is lit by, a floating model's glow passes, and the shaders all of
+ * them compiled) cost most of a second to make again on every step to the next model. A stage that closes hands them to
+ * the next one instead: one spare kit of each kind is kept, and any more let go of the GPU at once.
+ */
+type Kit = { renderer: THREE.WebGLRenderer; env: THREE.Texture; light: TrueLight | null; floating: boolean; sun: Sun };
+const spare: Kit[] = [];
+function makeKit(floating: boolean): Kit {
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: floating, premultipliedAlpha: true });
+  /* ⚙ ENGINE: the sun's shadows, drawn again only when something that casts moved (engine/sun.ts). */
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  if (floating) return { renderer, env: gradientSky(renderer), light: new TrueLight(renderer), floating, sun: new Sun() };
+  const pm = new THREE.PMREMGenerator(renderer);
+  const env = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+  pm.dispose();
+  return { renderer, env, light: null, floating, sun: new Sun() };
+}
+function takeKit(floating: boolean): Kit {
+  const at = spare.findIndex((k) => k.floating === floating);
+  if (at < 0) return makeKit(floating);
+  const kit = spare.splice(at, 1)[0]!;
+  if (kit.light) Object.assign(kit.light.bloom, REVIEW_BLOOM);
+  return kit;
+}
+function giveKit(kit: Kit) {
+  const r = kit.renderer;
+  r.setRenderTarget(null);
+  r.setAnimationLoop(null);
+  r.renderLists.dispose();
+  r.clear();
+  r.domElement.remove();
+  if (!r.getContext().isContextLost() && !spare.some((k) => k.floating === kit.floating)) { spare.push(kit); return; }
+  kit.light?.dispose();
+  kit.sun.dispose();
+  kit.env.dispose();
+  r.dispose();
+  r.forceContextLoss();
+}
+/** Everything a scene holds on the GPU (geometries, materials and their pictures), let go of. */
+function freeScene(obj: THREE.Object3D, keep?: THREE.Texture) {
+  const mats = new Set<THREE.Material>();
+  obj.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (m.geometry) m.geometry.dispose();
+    const mat = m.material;
+    if (mat) for (const x of Array.isArray(mat) ? mat : [mat]) mats.add(x);
+    (o as THREE.SkinnedMesh).skeleton?.dispose();
+  });
+  for (const mat of mats) {
+    if (mat === SOLID) continue;
+    for (const v of Object.values(mat)) if (v instanceof THREE.Texture && v !== keep) v.dispose();
+    mat.dispose();
+  }
+}
+
 export class ModelStage {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly camera: THREE.PerspectiveCamera;
   readonly controls: OrbitControls;
   private host: HTMLElement;
+  /** 🎮 PLAYTEST: the crosshair over 1st, and each web shot of this take measured against it (null: not measured yet). */
+  private aimOverlay: AimOverlay | null = null;
+  private aimShotsCache: AimShot[] | null = null;
   private root: THREE.Object3D | null = null;
   private grid: THREE.Group;
   private marker: THREE.BoxHelper | null = null;
@@ -87,8 +164,23 @@ export class ModelStage {
   private disposed = false;
   /** What is drawn on the model (🎯 MARK3D): kept across a model change; the mark-up clears it. */
   readonly overlay = new THREE.Group();
-  /** Something changed that the camera does not know about (a look, a mark, a size): draw the next frame. */
-  dirty = true;
+  /**
+   * Something changed that the camera does not know about (a look, a mark, a size): draw the next frame.
+   * ⚙ ENGINE: it may have moved a part, so the sun's shadows are drawn again too (a camera turn alone never does).
+   */
+  private isDirty = true;
+  get dirty() { return this.isDirty; }
+  set dirty(v: boolean) { this.isDirty = v; if (v && this.sun) this.sun.stale = true; }
+  /** ⚙ ENGINE: the one sun (engine/sun.ts), its light and shadows. */
+  readonly sun: Sun;
+  /** ⚙ ENGINE: on the screen? Out of frame (scrolled away, behind Play, another tab) nothing is drawn and nothing ticks. */
+  inFrame = true;
+  private unwatch: () => void = () => {};
+  private pace: Pace;
+  private lastDrawn = 0;
+  private counts = { ticks: 0, drawn: 0, woke: 0 };
+  /** Everything in the model (flat ground too): how far the sun's shadows and the far plane must reach. */
+  private whole = { center: new THREE.Vector3(), radius: 1 };
   look: Look = "material";
   /** Degrees a second the turntable turns at. */
   turntableSpeed = 30;
@@ -103,6 +195,8 @@ export class ModelStage {
   readonly floating: boolean;
   /** 💡 LIGHTLOOP: a floating model's light as Blender renders it (Standard, compositor Bloom), `float/light.ts`. */
   readonly light: TrueLight | null = null;
+  /** 🐢 STUTTER: the GPU half, borrowed and handed on (`takeKit`). */
+  private kit: Kit;
   /** The file's own glTF animations, playing on a loop by themselves. */
   private mixer: THREE.AnimationMixer | null = null;
   private clips: THREE.AnimationClip[] = [];
@@ -126,8 +220,11 @@ export class ModelStage {
   constructor(host: HTMLElement, opts: { floating?: boolean } = {}) {
     this.host = host;
     this.floating = !!opts.floating;
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: this.floating, premultipliedAlpha: true });
-    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    this.kit = takeKit(this.floating);
+    this.renderer = this.kit.renderer;
+    this.sun = this.kit.sun;
+    this.pace = new Pace(Math.min(2, window.devicePixelRatio || 1));
+    this.renderer.setPixelRatio(this.pace.ratio);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     /* Floating: Blender's Standard view transform (no tone curve), as the Lantern renders are made. */
     this.renderer.toneMapping = this.floating ? THREE.NoToneMapping : THREE.NeutralToneMapping;
@@ -142,21 +239,26 @@ export class ModelStage {
     else this.scene.background = new THREE.Color(0x303030);
     if (this.floating) {
       /* One sky, light above and dark below, fills the model and shows in its reflections; Blender gets the same as its World. */
-      this.scene.environment = gradientSky(this.renderer);
-      this.scene.environmentIntensity = 1;
-      this.light = new TrueLight(this.renderer);
+      this.scene.environment = this.kit.env;
+      this.scene.environmentIntensity = 0.45;
+      this.light = this.kit.light;
     } else {
-      const pm = new THREE.PMREMGenerator(this.renderer);
-      this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+      this.scene.environment = this.kit.env;
       this.scene.environmentIntensity = 0.35;
-      pm.dispose();
       /* Kept low: a light grey part (Workbench's 0.8) under more than about 1.2 of light saturates to white. */
-      this.scene.add(new THREE.HemisphereLight(0xffffff, 0x303030, 0.45));
+      this.scene.add(new THREE.HemisphereLight(0xffffff, 0x303030, 0.4));
     }
-    const rim = new THREE.DirectionalLight(0xffffff, 0.3);
+    const rim = new THREE.DirectionalLight(0xffffff, 0.15);
     rim.position.set(-4, 2, -3);
     this.scene.add(rim);
     this.suns.push({ light: rim, name: "rim" });
+    /* ⚙ ENGINE (J: "give me a sun too like the game out far that lights up every workspace"): the one sun, in the same
+       place in every view, with shadows. It is the main light now; the light that rode with the camera is a faint fill. */
+    this.sun.light.intensity = this.floating ? 1.5 : 1.1;
+    /* The game never leaves a face black: the under side of a block is half as bright as its top. A flat floor of light does that. */
+    if (this.floating) this.scene.add(new THREE.AmbientLight(0xdfe6ff, 0.3));
+    this.sun.addTo(this.scene);
+    this.suns.push({ light: this.sun.light, name: "sun" });
 
     this.grid = this.makeGrid(1);
     if (!this.floating) this.scene.add(this.grid);
@@ -165,7 +267,7 @@ export class ModelStage {
 
     this.camera = new THREE.PerspectiveCamera(40, 1, 0.01, 1000);
     /* Workbench's studio light rides with the view: from above and to the left of the camera, whichever side is shown. */
-    const key = new THREE.DirectionalLight(0xffffff, 0.9);
+    const key = new THREE.DirectionalLight(0xffffff, 0.2);
     key.position.set(-1, 1.2, 0.6);
     key.target.position.set(0, 0, -1);
     this.camera.add(key, key.target);
@@ -184,7 +286,8 @@ export class ModelStage {
     this.controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.PAN };
     if (this.floating) this.controls.enableZoom = false;
     this.controls.addEventListener("change", () => {
-      this.dirty = true;
+      /* The camera only: a frame, but not the shadows again. */
+      this.isDirty = true;
       this.onChange();
     });
 
@@ -199,6 +302,9 @@ export class ModelStage {
     let last = performance.now();
     const tick = (now: number) => {
       if (this.disposed) return;
+      /* ⚙ ENGINE (J: "only render them when in frame when i need them"): out of frame the loop stops; `wake` starts it. */
+      if (!this.inFrame) { this.raf = 0; return; }
+      this.counts.ticks++;
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
       if (this.turntable) this.spin(this.turntableSpeed * dt);
@@ -208,15 +314,59 @@ export class ModelStage {
       this.lastPlay = clock;
       if (this.mixer && !this.paused) { this.mixer.update(real); this.dirty = true; }
       if (this.charge && !this.paused) { this.charge.tick(real); this.dirty = true; }
+      /* 🎥 TAKEVIEW: a side take plays its climax round and round. */
+      if (this.show) { const tl = this.timeline(); if (tl && (tl.time > this.show.to || tl.time < this.show.from - 0.05)) this.seek(this.show.from); this.trackShow(); }
       if (this.follow) this.ride();
       /* Drawn only when something moved: a pass of two thousand meshes would otherwise hold the page every frame. */
-      if (this.controls.update() || this.dirty) {
-        this.dirty = false;
+      if (this.controls.update() || this.isDirty) {
+        this.isDirty = false;
+        /* Keeps the frame rate: a view that runs slow for a while is drawn a step less sharp, and sharp again when it can. */
+        if (this.pace.tick(this.lastDrawn ? now - this.lastDrawn : 0)) { this.renderer.setPixelRatio(this.pace.ratio); this.resize(); this.isDirty = false; }
+        this.lastDrawn = now;
         this.draw();
-      }
+      } else this.lastDrawn = 0;
       this.raf = requestAnimationFrame(tick);
     };
     this.raf = requestAnimationFrame(tick);
+    this.unwatch = watchInFrame(host, (on) => {
+      this.inFrame = on;
+      if (!on || this.disposed) return;
+      /* Back in frame: at once, from where the clock is (nothing to load, nothing to compile). */
+      this.counts.woke++;
+      this.lastPlay = 0; this.lastDrawn = 0;
+      last = performance.now();
+      this.isDirty = true;
+      if (!this.raf) this.raf = requestAnimationFrame(tick);
+    });
+  }
+
+  /** ⚙ ENGINE (tests/engine.mjs): what the view did: loop turns, frames drawn, shadow maps drawn, how sharp, in frame. */
+  engineStats() {
+    return { ...this.counts, inFrame: this.inFrame, ratio: this.pace.ratio, sun: this.sun.stats(), sunDir: SUN_DIR.toArray(), near: this.camera.near, far: this.camera.far, calls: this.renderer.info.render.calls };
+  }
+  /** ⚙ ENGINE (tests): the picture's colour where a point of the model is drawn (null when it is off the picture). */
+  pixelAt(p: readonly number[]): [number, number, number, number] | null {
+    this.draw();
+    const c = this.renderer.domElement, v = new THREE.Vector3(p[0], p[1], p[2]).project(this.camera);
+    if (Math.abs(v.x) > 1 || Math.abs(v.y) > 1 || v.z > 1) return null;
+    const o = document.createElement("canvas");
+    o.width = c.width; o.height = c.height;
+    const g = o.getContext("2d")!;
+    g.drawImage(c, 0, 0);
+    const d = g.getImageData(Math.min(c.width - 1, Math.floor(((v.x + 1) / 2) * c.width)), Math.min(c.height - 1, Math.floor(((1 - v.y) / 2) * c.height)), 1, 1).data;
+    return [d[0]!, d[1]!, d[2]!, d[3]!];
+  }
+  /**
+   * ⚙ ENGINE: turns the free camera to where the sun shows (J: "at one point i can look at"): back a little, the model
+   * in the lower part of the view and the sun over it, 15° above the middle.
+   */
+  static readonly SUN_ABOVE = 15;
+  lookAtSun() {
+    const t = (this.follow ? this.center : this.controls.target).clone();
+    const d = this.fitDistance(this.radius) * 1.5;
+    const side = new THREE.Vector3().crossVectors(SUN_DIR, new THREE.Vector3(0, 1, 0)).normalize();
+    const axis = SUN_DIR.clone().applyAxisAngle(side, -THREE.MathUtils.degToRad(ModelStage.SUN_ABOVE));
+    this.setView(t.clone().addScaledVector(axis, -d), t);
   }
 
   private makeGrid(size: number) {
@@ -245,6 +395,7 @@ export class ModelStage {
     let url: string;
     if (typeof src === "string") {
       url = src;
+      this.src = src;
     } else {
       const byName = new Map(src.map((f) => [f.name, f]));
       const main = src.find((f) => /\.(glb|gltf)$/i.test(f.name));
@@ -277,13 +428,14 @@ export class ModelStage {
   private setModel(obj: THREE.Object3D, name: string) {
     if (this.root) {
       this.scene.remove(this.root);
-      this.root.traverse((o) => {
-        const m = o as THREE.Mesh;
-        if (m.isMesh) m.geometry.dispose();
-      });
+      this.restoreLooks();
+      freeScene(this.root);
     }
     this.clearMark();
     this.originals.clear();
+    this.aimShotsCache = null;
+    this.climaxCache = undefined;
+    this.show = null;
     this.root = obj;
     this.name = name;
     this.scene.add(obj);
@@ -291,6 +443,7 @@ export class ModelStage {
     const size = box.getSize(new THREE.Vector3());
     this.radius = Math.max(size.length() / 2, 0.001);
     box.getCenter(this.center);
+    this.ownFrame = { center: this.center.toArray() as [number, number, number], radius: this.radius };
     this.scene.remove(this.grid);
     this.grid = this.makeGrid(Math.max(size.x, size.z, 0.01));
     this.grid.position.y = box.min.y;
@@ -301,12 +454,35 @@ export class ModelStage {
     this.controls.minDistance = this.radius / 50;
     this.controls.maxDistance = this.radius * 50;
     this.setLook(this.look);
+    const all = new THREE.Box3().setFromObject(obj);
+    all.getCenter(this.whole.center);
+    this.whole.radius = Math.max(all.getSize(new THREE.Vector3()).length() / 2, this.radius);
+    this.sun.dress(obj);
     this.reset();
     this.dirty = true;
   }
 
+  /**
+   * ⚙ ENGINE: before a frame. The far plane sits just behind the model (it was 500 radii out, so first person, with
+   * its near plane at the hand, had too little depth left to tell two close faces apart: they flickered), and the
+   * sun's shadow box goes round what is looked at.
+   */
+  private prepare() {
+    const cam = this.camera, w = this.whole;
+    const far = Math.max((cam.position.distanceTo(w.center) + w.radius) * 1.15, cam.near * 100);
+    if (Math.abs(far - cam.far) > cam.far * 0.02) { cam.far = far; cam.updateProjectionMatrix(); }
+    /* Free camera: as much as the view shows round its middle. A game camera: the game's shadow distance (112 across). */
+    const looked = this.follow || this.show ? 56 : cam.position.distanceTo(this.controls.target) * 1.3;
+    const half = Math.min(w.radius, Math.max(looked, w.radius / 64));
+    const at = half >= w.radius ? w.center : this.follow ? cam.position : this.controls.target;
+    this.sun.fit(at, half, w.radius + at.distanceTo(w.center));
+    this.sun.frame(this.renderer, cam);
+  }
+
   /** Draws one frame: through the true light when floating. */
   draw() {
+    this.prepare();
+    this.counts.drawn++;
     if (this.light) this.light.render(this.scene, this.camera);
     else this.renderer.render(this.scene, this.camera);
   }
@@ -373,16 +549,17 @@ export class ModelStage {
     const root = this.root;
     if (!root) return null;
     root.updateMatrixWorld(true);
-    let head: THREE.Object3D | null = null;
-    root.traverse((o) => { if (!head && /head/i.test(o.name) && !/headset|header|headlight/i.test(o.name)) head = o; });
+    const head = this.headNode();
     const q = new THREE.Quaternion();
     const eye = new THREE.Vector3();
     let from: THREE.Object3D = root;
     if (head) {
       from = head;
       (head as THREE.Object3D).getWorldPosition(eye);
-      /* A Minecraft head turns on the neck: the eyes are about 0.12 above that point. */
-      eye.y += 0.12;
+      /* A Minecraft head turns on the neck: the eyes are about a quarter of the head up (0.12 of its 0.5), at any scale. */
+      const hb = new THREE.Box3().setFromObject(head);
+      if (!hb.isEmpty() && hb.max.y > eye.y) { const c = hb.getCenter(new THREE.Vector3()); eye.set(c.x, hb.min.y + 0.24 * (hb.max.y - hb.min.y), c.z); }
+      else eye.y += 0.12;
     } else {
       /* No head: the body's box, feet at its bottom, eyes 1.62 up (or near its top when it is smaller than a player). */
       let body: THREE.Object3D = root;
@@ -402,23 +579,261 @@ export class ModelStage {
     return { eye, forward: forward.normalize() };
   }
 
+  /**
+   * 🐢 STUTTER (J, 28 Nov 2026: "1st person is broken": the view was the inside of his own head): in first person the eye
+   * sits inside the head, as in the game, so the player's head (and whatever else the eye is inside of, a hat, hair, a
+   * helmet) is not drawn, the game's way. Put back on any other camera. Small parts only: a sky or a room round the eye stays.
+   */
+  private hidden: THREE.Object3D[] = [];
+  private shrunk: { bone: THREE.Object3D; scale: THREE.Vector3 } | null = null;
+  private hideOwnHead(on: boolean) {
+    for (const o of this.hidden) o.visible = true;
+    this.hidden = [];
+    /* Put the head bone back, unless the take's own clip has set its scale since (then the clip's value stands). */
+    if (this.shrunk) { if (this.shrunk.bone.scale.x < 1e-3) this.shrunk.bone.scale.copy(this.shrunk.scale); this.shrunk = null; }
+    const root = this.root;
+    if (!on || !root) return;
+    const eye = this.camera.position;
+    const head = this.headNode();
+    const hide = new Set<THREE.Object3D>();
+    /*
+     * 🎥 TAKEVIEW (J, 29 Nov 2026: "I should be able to see the hand in the 1st person views", "the flying boost and
+     * EVERYTING"): with a head, only the head (and what hangs on it: hair, a hat) goes. The old "anything the eye is
+     * near" rule also took the torso and the swinging arm (its padded box reached the eye) and the moon's sky layers.
+     * A skinned body is one mesh: it is never hidden whole, its head bone is shrunk to nothing instead (the game's way).
+     */
+    if (head) {
+      /* 🎥 TAKEVIEW part 2 (J: "i cant see my body in this question of the moon"): the moon takes' head node is a group
+         that holds the whole body ("head group (hidden in 1st person)": legs, torso, skull); below a group only the
+         parts that are the head (skull, hair, a hat, the eyes) go. A head mesh goes whole, with what hangs on it. */
+      const headMesh: boolean = !!(head as THREE.Mesh).isMesh;
+      head.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh || (m as THREE.SkinnedMesh).isSkinnedMesh) return;
+        let headish: boolean = headMesh;
+        for (let n: THREE.Object3D | null = m; n && n !== head && !headish; n = n.parent) headish = HEAD_PART.test(n.name);
+        if (headish) hide.add(m);
+      });
+      if ((head as THREE.Bone).isBone) { this.shrunk = { bone: head, scale: head.scale.clone() }; head.scale.setScalar(1e-4); head.updateMatrixWorld(true); }
+    } else {
+      /* No head anywhere: only a head-sized solid part the eye is inside (a helmet); never a body, an arm or an effect. */
+      const box = new THREE.Box3(), size = new THREE.Vector3();
+      root.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh || !m.visible || (m as THREE.SkinnedMesh).isSkinnedMesh || isEffect(m)) return;
+        box.setFromObject(m);
+        if (box.isEmpty() || box.getSize(size).length() > HEAD_SIZE) return;
+        if (box.containsPoint(eye)) hide.add(m);
+      });
+    }
+    for (const o of hide) if (o.visible) { o.visible = false; this.hidden.push(o); }
+  }
+  /**
+   * 🎥 TAKEVIEW (J, 29 Nov 2026: "their all at different zoom and doing one thing to one does it on a different scale to
+   * the other two"): each take framed only itself. Takes side by side share one frame (the box round all of them), so
+   * the same camera numbers show the same zoom in every column.
+   */
+  /** 🎥 TAKEVIEW part 2: the address the model came from (Play opens the same take in the sandbox), null for dropped files. */
+  src: string | null = null;
+  /** 🎥 TAKEVIEW: a model is in (its frame is known). */
+  ready(): boolean { return !!this.root; }
+  /** The take's own frame (before any sharing). */
+  private ownFrame: { center: [number, number, number]; radius: number } = { center: [0, 0, 0], radius: 1 };
+  frameBox(): { center: [number, number, number]; radius: number } { return this.ownFrame; }
+  /** The frame it stands in now (its own, or the one shared with the takes beside it). */
+  sharedFrame(): { center: [number, number, number]; radius: number } { return { center: this.center.toArray() as [number, number, number], radius: this.radius }; }
+  shareFrame(center: readonly number[], radius: number) {
+    if (center.length !== 3 || !(radius > 0)) return;
+    if (this.center.distanceTo(new THREE.Vector3(center[0], center[1], center[2])) < 1e-4 && Math.abs(this.radius - radius) < 1e-4) return;
+    this.center.set(center[0]!, center[1]!, center[2]!);
+    this.radius = radius;
+    this.camera.near = Math.min(0.05, radius / 500);
+    this.camera.far = radius * 500;
+    this.camera.updateProjectionMatrix();
+    this.controls.minDistance = radius / 50;
+    this.controls.maxDistance = radius * 50;
+    if (!this.follow && !this.show) this.frameAll(false);
+    this.dirty = true;
+  }
+
+  /**
+   * 🎥 TAKEVIEW (J: "the other two just play a really good camera angle capturing the climax … the flip portion of the
+   * swing"): the take's climax, the stretch where the body turns fastest (a flip, a spin), found by playing the take
+   * through out of sight once. Null for a take that does not move or has no body.
+   */
+  private climaxCache: { from: number; to: number; at: [number, number, number]; across: [number, number, number]; size: number } | null | undefined;
+  climax() {
+    if (this.climaxCache !== undefined) return this.climaxCache;
+    this.climaxCache = null;
+    const t0 = this.timeline();
+    if (!this.root || !t0 || !this.mixer || !(t0.duration > 0)) return null;
+    const fps = Math.max(12, Math.min(60, this.fps() ?? 24));
+    const n = Math.max(2, Math.round(t0.duration * fps));
+    const head = this.headNode();
+    const node = head ?? this.root;
+    const q = new THREE.Quaternion(), prev = new THREE.Quaternion();
+    const turn: number[] = [], where: THREE.Vector3[] = [];
+    for (let i = 0; i <= n; i++) {
+      this.seek((i / n) * t0.duration);
+      this.root.updateMatrixWorld(true);
+      node.getWorldQuaternion(q);
+      const b = this.body();
+      where.push(b ? b.eye.clone() : node.getWorldPosition(new THREE.Vector3()));
+      turn.push(i ? prev.angleTo(q) : 0);
+      prev.copy(q);
+    }
+    this.seek(t0.time);
+    /* The fastest-turning half second (smoothed), held a little before and after. */
+    const win = Math.max(1, Math.round(fps * 0.5));
+    let best = 0, bestAt = 0;
+    for (let i = 0; i + win <= turn.length; i++) {
+      let s = 0;
+      for (let k = i; k < i + win; k++) s += turn[k]!;
+      if (s > best) { best = s; bestAt = i; }
+    }
+    /* No turn to speak of: the stretch where it moves fastest instead. */
+    if (best < 0.35) {
+      best = 0;
+      for (let i = 0; i + win < where.length; i++) { const s = where[i]!.distanceTo(where[i + win]!); if (s > best) { best = s; bestAt = i; } }
+      if (best < 1e-3) return null;
+    }
+    const pad = Math.round(fps * 0.4);
+    const a = Math.max(0, bestAt - pad), z = Math.min(n, bestAt + win + pad);
+    const box = new THREE.Box3();
+    for (let i = a; i <= z; i++) box.expandByPoint(where[i]!);
+    const at = box.getCenter(new THREE.Vector3());
+    /* Seen from the side of the way it travels, so a flip reads as a flip. */
+    const go = where[z]!.clone().sub(where[a]!);
+    go.y = 0;
+    if (go.lengthSq() < 1e-6) go.set(0, 0, 1);
+    const across = new THREE.Vector3(-go.z, 0, go.x).normalize();
+    this.climaxCache = { from: (a / n) * t0.duration, to: (z / n) * t0.duration, at: at.toArray() as [number, number, number], across: across.toArray() as [number, number, number], size: box.getSize(new THREE.Vector3()).length() };
+    return this.climaxCache;
+  }
+
+  /**
+   * 🎥 TAKEVIEW: a side take shows its climax on a loop, from a fixed camera J does not drive: `size` is the camera's
+   * distance shared by the side takes (the same zoom on both). Null gives the take back.
+   */
+  show: { from: number; to: number; across: THREE.Vector3; distance: number } | null = null;
+  setShowcase(on: { distance: number } | null) {
+    if (!on) {
+      if (!this.show) return;
+      this.show = null;
+      this.controls.enabled = true;
+      this.dirty = true;
+      this.onChange();
+      return;
+    }
+    const c = this.climax();
+    this.leaveFollow();
+    this.turntable = false;
+    this.controls.enabled = false;
+    if (!c) { this.show = null; this.frameAll(true); return; }
+    this.show = { from: c.from, to: c.to, across: new THREE.Vector3(...c.across), distance: on.distance };
+    this.paused = false;
+    this.seek(c.from);
+    this.trackShow();
+    this.dirty = true;
+    this.onChange();
+  }
+  /** 🎥 TAKEVIEW: the side camera rides along with the body, level with it, from the side of the way it goes. */
+  private trackShow() {
+    const s = this.show;
+    if (!s) return;
+    const b = this.body();
+    if (!b) return;
+    /* The middle of the body, not the eyes: about 0.7 below them. */
+    const at = b.eye.clone().add(new THREE.Vector3(0, -0.7, 0));
+    this.controls.target.copy(at);
+    this.camera.position.copy(at).addScaledVector(s.across, s.distance).add(new THREE.Vector3(0, s.distance * 0.18, 0));
+    this.camera.lookAt(at);
+    this.isDirty = true;
+  }
+  /** 🎥 TAKEVIEW: the distance that fits a player and the room for a flip (about 2.4 blocks round) in this column. */
+  climaxDistance(): number | null {
+    return this.climax() ? this.fitDistance(2.4) : null;
+  }
+
+  /** 🎥 TAKEVIEW (tests/takeview-firstperson.mjs): the parts hidden for first person now. */
+  hiddenInFirst(): string[] { return this.hidden.map((o) => o.name); }
+  /** The node the game cameras take as the head: the first named head. */
+  private headNode(): THREE.Object3D | null {
+    let head: THREE.Object3D | null = null;
+    this.root?.traverse((o) => { if (!head && /head/i.test(o.name) && !/headset|header|headlight/i.test(o.name)) head = o; });
+    return head;
+  }
+
   /** Puts the camera where the game camera is this frame. */
   private ride() {
+    this.hideOwnHead(false);
     const code = this.follow;
     if (!code) return;
+    this.rideNow(code);
+    if (code === "1P") this.hideOwnHead(true);
+    if (code === "1P") {
+      this.aimOverlay ??= new AimOverlay(this.host);
+      const r = this.renderer.domElement.getBoundingClientRect();
+      this.aimOverlay.update(this.camera, this.aimShots(), this.timeline()?.time ?? null, r.width, r.height);
+    } else this.aimOverlay?.hide();
+  }
+
+  /**
+   * 🎮 PLAYTEST: each web of this take measured against the 1st person crosshair (see playtest/aim.ts). Plays the take
+   * through once out of sight (48 looks a second) the first time it is asked, then puts it back where it was.
+   * A take with no web line (a node named …strand or …line) and anchor pad (…anchor…) has none.
+   */
+  aimShots(): AimShot[] {
+    if (this.aimShotsCache) return this.aimShotsCache;
+    this.aimShotsCache = [];
+    const root = this.root, t0 = this.timeline();
+    if (!root || !t0 || !this.mixer) return this.aimShotsCache;
+    let line: THREE.Object3D | null = null, pad: THREE.Object3D | null = null;
+    root.traverse((o) => {
+      if (!line && /(strand|web_?line)$/i.test(o.name)) line = o;
+      if (!pad && /anchor/i.test(o.name)) pad = o;
+    });
+    if (!line || !pad) return this.aimShotsCache;
+    const L = line as THREE.Object3D, P = pad as THREE.Object3D;
+    /* Shown: visible and not scaled to nothing (the takes hide the line and pad with scale 0; a zero matrix cannot be
+       read back for its scale, so the scales are multiplied up the parents). */
+    const shown = (o: THREE.Object3D) => {
+      let k = 1;
+      for (let n: THREE.Object3D | null = o; n; n = n.parent) {
+        if (!n.visible) return false;
+        k *= Math.min(Math.abs(n.scale.x), Math.abs(n.scale.y), Math.abs(n.scale.z));
+      }
+      return k > 0.05;
+    };
+    const samples: AimSample[] = [];
+    for (let t = 0; t <= t0.duration + 1e-6; t += 1 / 48) {
+      this.seek(t);
+      const b = this.body();
+      if (!b) break;
+      const p = P.getWorldPosition(new THREE.Vector3());
+      samples.push({ t, eye: b.eye.toArray() as [number, number, number], forward: b.forward.toArray() as [number, number, number], line: shown(L), pad: p.toArray() as [number, number, number], padOn: shown(P) });
+    }
+    this.seek(t0.time);
+    this.aimShotsCache = findShots(samples);
+    return this.aimShotsCache;
+  }
+  private rideNow(code: FollowCode) {
     const own = this.fileCams.get(code);
     if (own) {
       own.updateMatrixWorld(true);
       own.getWorldPosition(this.camera.position);
       own.getWorldQuaternion(this.camera.quaternion);
       const pc = own as THREE.PerspectiveCamera;
-      if (pc.isPerspectiveCamera && Math.abs(pc.fov - this.camera.fov) > 0.01) { this.camera.fov = pc.fov; this.camera.near = 0.05; this.camera.updateProjectionMatrix(); }
+      /* 🎥 TAKEVIEW: 1st person is the game's view at J's 120° (his "quake pro" FOV); the other cameras keep the file's lens. */
+      const lens = code === "1P" ? FIRST_FOV : pc.isPerspectiveCamera ? pc.fov : this.camera.fov;
+      if (Math.abs(lens - this.camera.fov) > 0.01) { this.camera.fov = lens; this.camera.near = 0.05; this.camera.updateProjectionMatrix(); }
       this.controls.target.copy(new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion).add(this.camera.position));
     } else {
       const b = this.body();
       if (!b) return;
-      /* The game's 70° view, with a near plane small enough for the hand in first person. */
-      if (Math.abs(this.camera.fov - 70) > 0.01) { this.camera.fov = 70; this.camera.near = 0.05; this.camera.updateProjectionMatrix(); }
+      /* The game's view (J's 120° in first person, 70° behind and in front), with a near plane small enough for the hand. */
+      const lens = code === "1P" ? FIRST_FOV : 70;
+      if (Math.abs(this.camera.fov - lens) > 0.01) { this.camera.fov = lens; this.camera.near = 0.05; this.camera.updateProjectionMatrix(); }
       const level = new THREE.Vector3(b.forward.x, 0, b.forward.z);
       if (level.lengthSq() < 1e-6) level.set(0, 0, 1);
       level.normalize();
@@ -432,12 +847,14 @@ export class ModelStage {
       }
       this.camera.lookAt(this.controls.target);
     }
-    this.dirty = true;
+    this.isDirty = true;
     this.onChange();
   }
 
   /** The free orbit again, with the viewer's own 40° lens. */
   private leaveFollow() {
+    this.hideOwnHead(false);
+    this.aimOverlay?.hide();
     if (!this.follow && this.camera.fov === 40) return;
     this.follow = null;
     this.controls.enabled = true;
@@ -600,6 +1017,13 @@ export class ModelStage {
     this.place(az, po, this.fitDistance(this.radius), this.center);
   }
 
+  /** 🎬 CLIPS: the whole model from `azimuth`° round and `polar`° down from straight above (a round's camera angle). */
+  aim(azimuth: number, polar: number) {
+    this.turntable = false;
+    this.leaveFollow();
+    this.place(azimuth, Math.min(179, Math.max(1, polar)), this.fitDistance(this.radius), this.center);
+    this.dirty = true;
+  }
   /** Blender's numpad views: 1 front, 3 right, 7 top; with Ctrl the opposite side. */
   view(name: ViewName) {
     this.leaveFollow();
@@ -768,15 +1192,28 @@ export class ModelStage {
   dispose() {
     this.disposed = true;
     cancelAnimationFrame(this.raf);
+    this.unwatch();
+    /* The sun goes on with the renderer to the next view: out of this scene before the scene is freed. */
+    this.sun.light.removeFromParent(); this.sun.light.target.removeFromParent(); this.sun.disc.removeFromParent();
+    this.aimOverlay?.dispose();
     this.mixer?.stopAllAction();
-    this.light?.dispose();
+    if (this.root) this.mixer?.uncacheRoot(this.root);
     this.ro.disconnect();
     this.renderer.domElement.removeEventListener("wheel", this.onWheel, { capture: true });
     this.renderer.domElement.removeEventListener("dblclick", this.onDouble);
     this.renderer.domElement.removeEventListener("pointerup", this.onUp);
     this.controls.dispose();
-    this.renderer.dispose();
-    this.renderer.domElement.remove();
+    this.restoreLooks();
+    freeScene(this.scene, this.kit.env);
+    this.scene.environment = null;
+    this.scene.clear();
+    giveKit(this.kit);
+  }
+
+  /** The materials a look swapped out, back on their meshes, so they are freed with the model. */
+  private restoreLooks() {
+    for (const [m, mat] of this.originals) m.material = mat;
+    this.originals.clear();
   }
 }
 

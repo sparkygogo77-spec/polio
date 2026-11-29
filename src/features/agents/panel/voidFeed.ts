@@ -11,7 +11,9 @@ import { columnsOf, isAbout, type Colours } from "../manager.ts";
 /** One line of a coordinator's own log (`log[]` on its lanes.json row): what it is doing, as it does it. */
 export interface LogLine { at: string; text: string; kind: string }
 /** What J typed to a coordinator from the Builder (the Manager's terminal keeps the same list, so both show it). */
-export interface SaidLine { at: string; kind: string; text: string; to: string }
+/** ✉ MSGBOX: `pics`, small copies of the pictures that went with it, each on the row of `text` it belongs to. */
+export interface SaidPic { line: number; src: string; name?: string }
+export interface SaidLine { at: string; kind: string; text: string; to: string; pics?: SaidPic[] }
 /** A coordinator row as the panel takes it: a lanes.json chat, with its log when the feed carries one. */
 export type VoidCoord = LaneChat & { log?: unknown };
 
@@ -20,7 +22,7 @@ export const SAID_KEY = "polio.manager.said";
 
 /** Who a line in the void is from: the coordinator's message, a line of its log, or J. */
 export type VoidWho = "them" | "log" | "you";
-export interface VoidLine { at: string; who: VoidWho; text: string; kind: string; key: string }
+export interface VoidLine { at: string; who: VoidWho; text: string; kind: string; key: string; pics?: SaidPic[] }
 
 /** A `log[]` as written; a line without words is left out. */
 export function readLog(raw: unknown): LogLine[] {
@@ -43,7 +45,7 @@ export function voidLines(coord: VoidCoord | null, said: SaidLine[] = []): VoidL
   const rows: (VoidLine & { n: number })[] = [
     ...msgs.map((m, i) => ({ at: m.at, who: "them" as const, text: m.text, kind: "", key: `m${i}:${m.at}`, n: i })),
     ...readLog(coord.log).map((l, i) => ({ at: l.at, who: "log" as const, text: l.text, kind: l.kind, key: `l${i}:${l.at}`, n: 10_000 + i })),
-    ...said.filter((s) => s && s.to === coord.id && typeof s.text === "string").map((s, i) => ({ at: s.at, who: "you" as const, text: s.text, kind: s.kind, key: `y${i}:${s.at}`, n: 20_000 + i })),
+    ...said.filter((s) => s && s.to === coord.id && typeof s.text === "string").map((s, i) => ({ at: s.at, who: "you" as const, text: s.text, kind: s.kind, key: `y${i}:${s.at}`, n: 20_000 + i, ...(Array.isArray(s.pics) && s.pics.length ? { pics: s.pics } : {}) })),
   ];
   return rows.sort((a, b) => time(a.at) - time(b.at) || a.n - b.n).map(({ n: _n, ...l }) => l);
 }

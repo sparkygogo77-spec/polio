@@ -7,6 +7,7 @@
 import * as React from "react";
 import { Bot, User } from "lucide-react";
 import { CHAT_FONTS, FONT_ORDER, SIZE_MAX, SIZE_MIN, SIZE_STEP, TELL_APART, TELL_WORDS, YOU_TINT, lineColour, loadChatText, noteLines, setChatText, useChatText, type ChatTextPrefs } from "./textPrefs";
+import { SECTION_INK, boldRuns, sectionsOf } from "./sections";
 
 const INK = "#f6f1ff", DIM = "#9aa6b8";
 const MENU_W = 214;
@@ -75,22 +76,46 @@ export function ChatTextKey({ tone = "#9fe3ff", compact = false }: { tone?: stri
   );
 }
 
-/** J's message, one numbered line each, folded to one line; a press opens that line whole (and folds it again). */
-export function NoteLines({ text, tint }: { text: string; tint: string }) {
+/**
+ * J's message, one numbered line each. ✉ MSGBOX (J, 27 Nov: "the prompts shouldnt fold without me and each line
+ * should clearly have its pictures on the same line just aligned right"): every line is whole until he presses it to
+ * fold it (and again to open it); the pictures that went with a line sit at that line's right end.
+ */
+export function NoteLines({ text, tint: _tint, pics = [] }: { text: string; tint: string; pics?: readonly { line: number; src: string; name?: string }[] }) {
   const lines = React.useMemo(() => noteLines(text), [text]);
-  const [open, setOpen] = React.useState<Set<number>>(() => new Set());
+  const [folded, setFolded] = React.useState<Set<number>>(() => new Set());
+  /* Which line each picture sits on: the line that holds its row (a row folded into the line before goes with it). */
+  const picsOf = React.useMemo(() => {
+    const by = new Map<number, { src: string; name?: string }[]>();
+    for (const p of pics) {
+      let at = 0;
+      lines.forEach((l, i) => { if (l.row <= p.line) at = i; });
+      by.set(at, [...(by.get(at) ?? []), p]);
+    }
+    return by;
+  }, [lines, pics]);
   if (!lines.length) return null;
   const many = lines.length > 1;
   return (
-    <span data-you-lines={lines.length} style={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 0 }}>
+    <span data-you-lines={lines.length} style={{ flex: "1 1 auto", display: "flex", flexDirection: "column", gap: 1, minWidth: 0 }}>
       {lines.map((l, i) => {
-        const whole = open.has(i);
+        const whole = !folded.has(i);
+        const own = picsOf.get(i) ?? [];
         return (
-          <button key={i} type="button" data-you-line={l.n} data-you-open={whole ? "1" : "0"} title={whole ? "Fold this line" : l.text}
-            onClick={(e) => { e.stopPropagation(); setOpen((s) => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n; }); }}
+          <button key={i} type="button" data-you-line={l.n} data-you-open={whole ? "1" : "0"} data-you-pics={own.length || undefined} title={whole ? "Fold this line" : l.text}
+            onClick={(e) => { e.stopPropagation(); setFolded((s) => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n; }); }}
             data-you-colour={lineColour(i)} style={{ display: "flex", alignItems: "baseline", gap: 6, minWidth: 0, width: "100%", padding: 0, border: 0, background: "transparent", color: lineColour(i), font: "inherit", textAlign: "left", cursor: "pointer" }}>
             {many ? <b data-you-n="" style={{ flexShrink: 0, minWidth: "1.4em", textAlign: "right", color: lineColour(i), opacity: 0.75 }}>{l.n}</b> : null}
-            <span data-you-text="" style={whole ? { minWidth: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" } : { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{l.text}</span>
+            <span data-you-text="" style={whole ? { flex: "1 1 auto", minWidth: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" } : { flex: "1 1 auto", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{l.text}</span>
+            {own.length ? (
+              <span data-you-line-pics={own.length} style={{ flexShrink: 0, alignSelf: "flex-start", display: "inline-flex", gap: 3, marginLeft: "auto", paddingLeft: 6 }}>
+                {own.map((p, k) => (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img key={k} data-you-pic="" src={p.src} alt={p.name ? `Picture: ${p.name}` : "Picture"} title={p.name ?? "Picture"} draggable={false}
+                    style={{ width: 30, height: 22, objectFit: "cover", borderRadius: 3, border: "1px solid rgba(255,255,255,.35)" }} />
+                ))}
+              </span>
+            ) : null}
           </button>
         );
       })}
@@ -102,7 +127,33 @@ export function NoteLines({ text, tint }: { text: string; tint: string }) {
  * One terminal line by whose it is. `who`: "you" (J), "them" (the chat or coordinator), "log" (a step, dimmer).
  * `head` is an optional small line above it (the time). J's lines are always numbered and folded (NoteLines).
  */
-export function ChatLine({ who, text, head, lead, prefs, ink = INK, log = "#8f899e", dataAttrs }: { who: "you" | "them" | "log"; text: string; head?: React.ReactNode; lead?: React.ReactNode; prefs: ChatTextPrefs; ink?: string; log?: string; dataAttrs?: Record<string, string | undefined> }) {
+/** Words with their `**bold**` runs drawn bold (the asterisks are not shown). */
+function Bolded({ text }: { text: string }) {
+  return <>{boldRuns(text).map((r, i) => (r.bold ? <b key={i}>{r.text}</b> : <React.Fragment key={i}>{r.text}</React.Fragment>))}</>;
+}
+
+/**
+ * 🎨 CHATLOOK item 3 (J, 29 Nov: his marks painting a report's parts green, yellow, blue and purple): a chat's report
+ * as its sections, each one coloured block under its own head (`sections.ts`). Any other message reads as before.
+ */
+function Sectioned({ text }: { text: string }) {
+  const parts = sectionsOf(text);
+  if (parts.length === 1 && parts[0]!.kind === "lead") return <span data-chat-text-body="" style={{ minWidth: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{text}</span>;
+  return (
+    <span data-chat-text-body="" data-chat-sections={parts.length} style={{ minWidth: 0, flex: "1 1 auto", display: "flex", flexDirection: "column", gap: 6 }}>
+      {parts.map((p, i) => p.kind === "lead"
+        ? <span key={i} data-chat-section="lead" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><Bolded text={p.body} /></span>
+        : (
+          <span key={i} data-chat-section={p.kind} style={{ display: "block", padding: "6px 9px 7px", borderRadius: 8, background: `${SECTION_INK[p.kind]}1f`, boxShadow: `inset 0 0 0 1px ${SECTION_INK[p.kind]}55` }}>
+            <b data-chat-section-head="" style={{ display: "block", color: SECTION_INK[p.kind], fontSize: "0.86em", letterSpacing: ".04em", textTransform: "uppercase", marginBottom: p.body ? 3 : 0 }}>{p.label}</b>
+            {p.body ? <span style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><Bolded text={p.body} /></span> : null}
+          </span>
+        ))}
+    </span>
+  );
+}
+
+export function ChatLine({ who, text, head, lead, prefs, ink = INK, log = "#8f899e", dataAttrs, pics }: { who: "you" | "them" | "log"; text: string; head?: React.ReactNode; lead?: React.ReactNode; prefs: ChatTextPrefs; ink?: string; log?: string; dataAttrs?: Record<string, string | undefined>; pics?: readonly { line: number; src: string; name?: string }[] }) {
   const you = who === "you";
   const icons = prefs.tell === "icons", sides = prefs.tell === "sides";
   const colour = you ? YOU_TINT : who === "log" ? log : ink;
@@ -118,7 +169,7 @@ export function ChatLine({ who, text, head, lead, prefs, ink = INK, log = "#8f89
       <span style={{ display: "flex", alignItems: "flex-start", gap: 6, minWidth: 0, maxWidth: sides ? "88%" : "100%", ...(sides && you ? { padding: "3px 9px", borderRadius: 9, background: "rgba(255,217,138,.12)" } : {}) }}>
         {icon}
         {lead ? <span data-chat-line-lead="" style={{ flexShrink: 0, color: DIM, fontSize: "0.9em" }}>{lead}</span> : null}
-        {you ? <NoteLines text={text} tint={YOU_TINT} /> : <span data-chat-text-body="" style={{ minWidth: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{text}</span>}
+        {you ? <NoteLines text={text} tint={YOU_TINT} pics={pics} /> : who === "them" ? <Sectioned text={text} /> : <span data-chat-text-body="" style={{ minWidth: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{text}</span>}
       </span>
     </li>
   );

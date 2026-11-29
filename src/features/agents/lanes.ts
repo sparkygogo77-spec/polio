@@ -10,6 +10,7 @@
  * above. It is cut into short pieces that are depth-sorted with the orbs, so
  * rings pass in front of and behind each other.
  */
+import { readDiff, type DiffPart } from "./askRow.ts";
 import { kindFields, readWays, type Way } from "./kinds/kinds.ts";
 
 /** ⏹️ AUTOEND part 2: `rest` is a local chat the feed calls working that has not beaten in `BEAT_MS` (unfinished, idle now). */
@@ -35,8 +36,6 @@ export interface LaneChat {
   /** Its badge (lane-rules, J 2026-11-10): one code word and an emoji; what a private screen shows in place of its name. */
   code?: string;
   emoji?: string;
-  /** 🌳 SKILLTREE: the kit it was started with ("builder-lane", or "builder-lane + drawing-loop"). */
-  kit?: string;
   /** ☀️ SUNMERGE: its branch is finished and waits to merge (the feed's state `merge`); drawn as done. */
   toMerge?: boolean;
   /** Piece Q: every question about it is answered, so it no longer waits on J (drawn working until the coordinator says otherwise). */
@@ -70,6 +69,9 @@ export interface LaneChat {
   budget?: number;
   contextTokens?: number;
   contextPct?: number;
+  /** 📊 STATUSLINE: the kit it was started with ("builder-lane") and any other skills its row names: its line's colours. */
+  kit?: string;
+  skills?: string[];
   /** 🪪 CARD (J, 24 Nov: "maybe we need a counter for that"): how many times the chat's context was compacted, when its row carries it (nothing writes it yet). */
   compactions?: number;
   /** 🪪 CARD: the row's one-line job (`title`), the hover summary's words. */
@@ -129,7 +131,7 @@ export interface HistoryStep { at: string; text: string }
 /** `retired`: the coordinator handed over (the feed says so, or every chat of it is done); it joins the archive nucleus (piece M). */
 export interface LaneCoordinator { id: string; name: string; chats: LaneChat[]; retired: boolean; note?: string }
 /** One of the coordinator's questions for J, with its options (decisions panel, 2026-11-03). */
-export interface DecisionOption { key: string; label: string; desc: string; picture: string; pick: boolean }
+export interface DecisionOption { key: string; label: string; desc: string; picture: string; pick: boolean; /** 💬 QHUB6: what makes it different (`askRow.ts#readDiff`). */ diff?: DiffPart[]; /** 💬 QHUB6 Part 2: its model take, its own or its round's. */ glb?: string; model?: string }
 /** `area` is a picture of the part being worked on; `ask` is J asking for new options, until the coordinator reposts the question (round 2). */
 export interface Decision {
   id: string; order: number; about: string; question: string; why: string; options: DecisionOption[]; answer: string; answeredAt: string; area: string; ask: string; askedAt: string;
@@ -139,6 +141,8 @@ export interface Decision {
   askedBy: string; carried: string;
   /** 🧩 SETPICK 4 part G: the chat that owns it (its id), the lane it names, and whether it was closed without an answer (`closed`, `closedAt`, `answeredAt`). */
   owner?: string; lane?: string; closed?: boolean;
+  /** 💬 QHUB4 Part 2 (J, 29 Nov): J may pick more than one option; on unless the row says `multi: false`. */
+  multi?: boolean;
 }
 /** One thing to look at that is not a question (`checks[]`), and one picture round (`iterations[]`): what a chat's cube counts. */
 export interface Check { id: string; lane: string; what: string; checked: boolean; /** 🖼️ SCREEN: its picture. Written from the Pleo root ("handovers/open/x/a.png"); read as the picture door sees it, inside handovers/ ("open/x/a.png"): 📡 FEEDLINE 2, "Picture not found". */ picture?: string }
@@ -149,7 +153,7 @@ export interface Check { id: string; lane: string; what: string; checked: boolea
  */
 export interface Crop { x: number; y: number; w: number; h: number }
 /** 🧩 SETPICK 4 item 8: `variant` names the option's look of the round's live part (`live`); the picture is its fallback. */
-export interface RoundOption { key: string; label: string; picture: string; crop?: Crop; variant?: string }
+export interface RoundOption { key: string; label: string; picture: string; crop?: Crop; variant?: string; /** 💬 QHUB4: its model take (a .glb) and the take's name. */ glb?: string; model?: string; /** 💬 QHUB6: what it gives (`gives`, `why` or `desc`) and what makes it different (`diff`). */ desc?: string; diff?: DiffPart[] }
 /** `drawing`: J's drawing, shown once behind "Your drawing" (else the other half of a half `crop`). */
 /**
  * 🧩 SETPICK (J, 26 Nov 2026: "i answered one and it answered all three instead of letting me choose one by one"): a round
@@ -219,8 +223,8 @@ export function readFeed(raw: unknown): LanesFeed | null {
       /* 🧩 SETPICK 4 part G4 (J, 27 Nov: "what is the grey panel for"): a row with no chat yet says so, not who started it. */
       const notYet = id.startsWith("pending:") && read !== "done" && read !== "merge";
       const startWords = (v: unknown) => { const t = words(v); return notYet && (!t.trim() || START_LINE.test(t)) ? NOT_STARTED : t; };
-      chats.push({ id, name: words(x.name) || id, lane: words(x.lane), state: toMerge ? "done" : read, ...(toMerge ? { toMerge } : {}), sentAt, lastSeen: words(x.lastSeen), history, messages: readHistory(x.messages).slice(-5), begun: begunOf(history, sentAt, words(x.lastSeen)), helper: x.helper === true, code: words(x.code), emoji: words(x.emoji), ...(typeof x.kit === "string" && x.kit.trim() ? { kit: x.kit.trim().slice(0, 80) } : {}), note: startWords(x.note), last: startWords(x.last),
-        kind: words(x.kind), runBy: words(x.runBy), ...(typeof x.turns === "number" ? { turns: x.turns } : {}), model: words(x.model), effort: words(x.effort), area: words(x.area), ...(words(x.colour) ? { colour: words(x.colour) } : {}), ...(words(x.seat) ? { seat: words(x.seat) } : {}), ...(words(x.namedAt) ? { namedAt: words(x.namedAt) } : {}), ...numbers(x), ...(Array.isArray(x.messages) || Array.isArray(x.log) ? { whole: { messages: x.messages, log: x.log } } : {}), hidden: x.hidden === true, archived: x.archived === true, report: startWords(x.report), ...(words(x.title) ? { title: words(x.title) } : {}), ...(readFiles(x.files).length ? { files: readFiles(x.files) } : {}), ...(readProducts(x.products).length ? { products: readProducts(x.products) } : {}), ...(x.naming && typeof x.naming === "object" ? { naming: x.naming } : {}) });
+      chats.push({ id, name: words(x.name) || id, lane: words(x.lane), state: toMerge ? "done" : read, ...(toMerge ? { toMerge } : {}), sentAt, lastSeen: words(x.lastSeen), history, messages: readHistory(x.messages).slice(-5), begun: begunOf(history, sentAt, words(x.lastSeen)), helper: x.helper === true, code: words(x.code), emoji: words(x.emoji), note: startWords(x.note), last: startWords(x.last),
+        kind: words(x.kind), runBy: words(x.runBy), ...(typeof x.turns === "number" ? { turns: x.turns } : {}), model: words(x.model), effort: words(x.effort), area: words(x.area), ...(words(x.kit) ? { kit: words(x.kit) } : {}), ...(Array.isArray(x.skills) ? { skills: (x.skills as unknown[]).filter((k): k is string => typeof k === "string").slice(0, 6) } : {}), ...(words(x.colour) ? { colour: words(x.colour) } : {}), ...(words(x.seat) ? { seat: words(x.seat) } : {}), ...(words(x.namedAt) ? { namedAt: words(x.namedAt) } : {}), ...numbers(x), ...(Array.isArray(x.messages) || Array.isArray(x.log) ? { whole: { messages: x.messages, log: x.log } } : {}), hidden: x.hidden === true, archived: x.archived === true, report: startWords(x.report), ...(words(x.title) ? { title: words(x.title) } : {}), ...(readFiles(x.files).length ? { files: readFiles(x.files) } : {}), ...(readProducts(x.products).length ? { products: readProducts(x.products) } : {}), ...(x.naming && typeof x.naming === "object" ? { naming: x.naming } : {}) });
     }
     coordinators.push({ id: c.id, name: words(c.name) || c.id, chats, retired: c.retired === true || (chats.length > 0 && chats.every((x) => x.state === "done")), note: words(c.note) });
   }
@@ -229,7 +233,8 @@ export function readFeed(raw: unknown): LanesFeed | null {
   const questions = readDecisions(r.decisions);
   const decisions = Array.isArray(r.decisions) ? questions.filter(isOpen).length : typeof r.decisions === "number" ? r.decisions : need;
   const r2 = raw as { checks?: unknown; iterations?: unknown; merges?: unknown };
-  return settleAnswered({ coordinators, decisions, questions, checks: readChecks(r2.checks), rounds: readRounds(r2.iterations, r.decisions), merges: readMerges(r2.merges) });
+  const rounds = readRounds(r2.iterations, r.decisions);
+  return settleAnswered({ coordinators, decisions, questions: withRoundPictures(questions, rounds), checks: readChecks(r2.checks), rounds, merges: readMerges(r2.merges) });
 }
 
 /** The feed's `merges[]`, newest first; a line without a number is left out. */
@@ -278,6 +283,13 @@ export function withSetPicks(r: PictureRound, mine: Record<string, string> | und
 export const NOTE_KEY = "#note";
 const setLabel = (key: string) => key.slice(0, 1).toUpperCase() + key.slice(1);
 /** The sets of one round as written (see `RoundSet`), each with Claude's pick and J's choice so far. */
+/** 💬 QHUB6: a round option's words (what it gives) and its differences, when the chat wrote them. */
+function roundWords(o: Record<string, unknown> | undefined): { desc?: string; diff?: DiffPart[] } {
+  const w = (x: unknown) => (typeof x === "string" ? x.trim() : "");
+  const desc = w(o?.gives) || w(o?.why) || w(o?.desc);
+  const diff = readDiff(o?.diff);
+  return { ...(desc ? { desc } : {}), ...(diff.length ? { diff } : {}) };
+}
 function readSets(r: Record<string, unknown>, options: RoundOption[], decisions: unknown): RoundSet[] {
   const keys = new Set(options.map((o) => o.key));
   const rawOptions = (r.options as Record<string, unknown>[]).filter((o) => o && typeof o.key === "string" && keys.has(o.key as string));
@@ -340,7 +352,8 @@ export function readRounds(raw: unknown, decisions?: unknown): PictureRound[] {
       const picture = underHandovers(words(o?.picture));
       const crop = readCrop(o?.crop), variant = livePart ? words(o?.variant).trim() : "";
       /* 🧩 SETPICK 4 item 8: in a live round an option with a variant counts even before its picture is made. */
-      return o && typeof o.key === "string" && (pictureKind(picture) || variant) ? [{ key: o.key, label: words(o.label) || o.key, picture, ...(crop ? { crop } : {}), ...(variant ? { variant } : {}) }] : [];
+      const glb = /\.(glb|gltf)$/i.test(words(o?.glb).trim()) ? words(o?.glb).trim() : "";
+      return o && typeof o.key === "string" && (pictureKind(picture) || variant || glb) ? [{ key: o.key, label: words(o.label) || o.key, picture, ...(crop ? { crop } : {}), ...(variant ? { variant } : {}), ...(glb ? { glb, ...(words(o?.model).trim() ? { model: words(o?.model).trim() } : {}) } : {}), ...roundWords(o) }] : [];
     });
     /* The pick is the round's `pick`, or (lane rules, 18 Nov) the option marked `pick: true`. */
     const marked = (r.options as Record<string, unknown>[]).find((o) => o && o.pick === true && typeof o.key === "string");
@@ -353,6 +366,25 @@ export function readRounds(raw: unknown, decisions?: unknown): PictureRound[] {
   });
 }
 
+/**
+ * 💬 QHUB3 (J, 29 Nov: a question with a picture round must show its pictures): a question whose id a picture round
+ * shares (`iterations[]`, e.g. `qhub-look-1` with a.png/b.png/c.png) and that has no pictures of its own takes the
+ * round's, option by option (same key). It then opens on the board and swaps full screen like any picture question.
+ */
+export function withRoundPictures(questions: Decision[], rounds: PictureRound[]): Decision[] {
+  if (!rounds.length) return questions;
+  const byId = new Map(rounds.map((r) => [r.id, r]));
+  return questions.map((d) => {
+    const r = byId.get(d.id);
+    if (!r) return d;
+    const at = (k: string) => r.options.find((o) => o.key.toLowerCase() === k.toLowerCase());
+    /* 💬 QHUB6 Part 2: and the round's model takes, so the question opens in the model view. */
+    const take = (o: DecisionOption): DecisionOption => { const x = at(o.key); return !o.glb && x?.glb ? { ...o, glb: x.glb, ...(x.model ? { model: x.model } : {}) } : o; };
+    if (d.options.some((o) => !!o.picture) || !d.options.some((o) => at(o.key)?.picture)) return { ...d, options: d.options.map(take) };
+    return { ...d, options: d.options.map((o) => { const p = at(o.key)?.picture; return take(p && pictureKind(p) === "image" ? { ...o, picture: p } : o); }) };
+  });
+}
+
 /** The questions as the coordinator wrote them, by `order`. One without an id, a question or options to press is left out. */
 export function readDecisions(raw: unknown): Decision[] {
   if (!Array.isArray(raw)) return [];
@@ -362,10 +394,13 @@ export function readDecisions(raw: unknown): Decision[] {
     const options: DecisionOption[] = [];
     for (const o of Array.isArray(d.options) ? (d.options as Record<string, unknown>[]) : []) {
       if (!o || typeof o.key !== "string" || !o.key) continue;
-      options.push({ key: o.key, label: words(o.label) || o.key, desc: words(o.desc), picture: pictureKind(words(o.picture)) ? words(o.picture) : "", pick: o.pick === true });
+      const diff = readDiff(o.diff);
+      /* 💬 QHUB6 Part 2 (J, 19:18: the flip-speed question showed none of its A-D): its words may be `gives` or `why`, not only `desc`. */
+      const glb = /\.(glb|gltf)$/i.test(words(o.glb).trim()) ? words(o.glb).trim() : "";
+      options.push({ key: o.key, label: words(o.label) || o.key, desc: words(o.desc) || words(o.gives) || words(o.why), picture: pictureKind(words(o.picture)) ? words(o.picture) : "", pick: o.pick === true, ...(diff.length ? { diff } : {}), ...(glb ? { glb, ...(words(o.model).trim() ? { model: words(o.model).trim() } : {}) } : {}) });
     }
     out.push({ id: d.id, order: typeof d.order === "number" ? d.order : 1e9, about: words(d.about), question: d.question, why: words(d.why), options, answer: words(d.answer), answeredAt: words(d.answeredAt), area: pictureKind(words(d.area)) ? words(d.area) : "", ask: words(d.ask), askedAt: words(d.askedAt), what: words(d.what), how: words(d.how), context: words(d.context), asked: words(d.asked) || words(d.askedAt), askedBy: words(d.askedBy), carried: words(d.carried),
-      ...(words(d.owner) ? { owner: words(d.owner) } : {}), ...(words(d.lane) ? { lane: words(d.lane) } : {}), ...(d.closed === true || !!words(d.closedAt).trim() || !!words(d.answeredAt).trim() ? { closed: true } : {}) });
+      ...(words(d.owner) ? { owner: words(d.owner) } : {}), ...(words(d.lane) ? { lane: words(d.lane) } : {}), ...(d.closed === true || !!words(d.closedAt).trim() || !!words(d.answeredAt).trim() ? { closed: true } : {}), multi: d.multi !== false });
   }
   return out.map((d, i) => ({ d, i })).sort((a, b) => a.d.order - b.d.order || a.i - b.i).map((x) => x.d);
 }

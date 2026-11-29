@@ -1,0 +1,8 @@
+{
+  "commit": "lane",
+  "at": "2026-11-29T09:30:00Z",
+  "added": [
+    { "words": "The question now sits inside the coordinator's typing box, just over the line; while one is on the board an Answer key over the + sends what you typed as its answer, and Skip tells the coordinator you chose not to answer it", "where": "[data-void-answer]", "open": [], "in": "Builder → the coordinator's chat line, with a question open on the board", "explain": "Before, the card floated as its own box over the line, typed words went to the asking chat only, and Skip just stepped on. Skip needs the Helper reinstalled." }
+  ],
+  "removed": []
+}

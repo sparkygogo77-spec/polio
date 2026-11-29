@@ -16,11 +16,13 @@ import * as React from "react";
 import { ArrowLeft, Box, Download, FolderOpen, PictureInPicture2, RefreshCw, X } from "lucide-react";
 import { setCycle, type CycleItem } from "@/features/models/CycleBar";
 import { useBuilds, type Project } from "@/features/builds/store";
-import { ACTIONS, actionOf, ageOf, blendUrl, buildWords, countWords, modelUrl, MODEL_DRAG, previewUrl, shelvesOf, sizeWords, sortModels, SORTS, type SortBy, type TypeFilter, projectFolders, usePreviewsOld, type ModelItem, readModelList, useModelFolders, type Folder, type ModelFile } from "./data";
+import { ACTIONS, actionOf, ageOf, blendUrl, buildWords, countWords, modelUrl, MODEL_DRAG, previewUrl, shelvesOf, sizeWords, sortModels, SORTS, type SortBy, type TypeFilter, projectFolders, usePreview, usePreviewsOld, type ModelItem, readModelList, useModelFolders, type Folder, type ModelFile } from "./data";
 import { closeFiles, goInto, goTop, goUp, useFiles } from "./store";
 import { useFloatModels } from "@/features/models/float/store";
 import { cancelCompare, compareWith, startCompare, useCompare } from "@/features/models/split/compare";
 import { BASE_PATH, NewModel } from "@/features/models/NewModel";
+import { QuestionCards } from "../cycler/QuestionCards";
+import { RoundFiles } from "./RoundFiles";
 
 const INK = "#f6f1ff", SOFT = "#d9d0ee", DIM = "#a9b6c8";
 /** A Blender file's colour (Blender's own orange), the same in the tiles, the cycler and the play bar. */
@@ -116,6 +118,8 @@ export function FilesPanel({ tone }: { tone: string }) {
       {said ? <p data-cpanel-files-said="" role="status" className="m-0 shrink-0" style={{ padding: "5px 10px", fontSize: 11.5, color: "#b8f5c8" }}>{said}</p> : null}
       {/* Part 3: the scroll is its own box and the grid inside it grows with its tiles, so a tile never shrinks to fit. */}
       <div data-cpanel-files-scroll="" className="min-h-0 flex-1 overflow-y-auto">
+      {/* 💬 QHUB6 item 5: the takes by chat and round first, the round J is in marked. */}
+      {!project ? <RoundFiles onSaid={setSaid} /> : null}
       {project?.kind === "models" && noPictures ? <p data-cpanel-files-nopictures="" className="m-0" style={{ padding: "8px 10px 0", fontSize: 11.5, color: SOFT }}>Update Polio Helper for pictures: double-click <b style={{ color: "#fff" }}>Update Polio Helper</b> on your desktop.</p> : null}
       <div data-cpanel-files-grid="" style={{ padding: 10, display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gridAutoRows: "max-content", gap: 8, alignContent: "start" }}>
         {!project ? (
@@ -159,18 +163,10 @@ export function FilesPanel({ tone }: { tone: string }) {
                 <h4 data-cpanel-files-sorted={sortBy} className="m-0" style={{ gridColumn: "1 / -1", marginTop: 4, fontSize: 10.5, letterSpacing: ".06em", textTransform: "uppercase", color: project.colour }}>By {SORTS.find((o) => o.id === sortBy)!.label.toLowerCase()}, biggest first · {sorted.length}</h4>
                 {sorted.map((m) => <ModelTile key={m.path} m={m} project={pid} projectName={project.name} tint={project.colour} cycle={cycle} onSaid={setSaid} />)}
               </>
-            ) : shelves.map((g, i) => (
-              <React.Fragment key={g.area}>
-                {g.kind !== shelves[i - 1]?.kind ? <h3 data-cpanel-files-kind={g.kind} className="m-0" style={{ gridColumn: "1 / -1", marginTop: i ? 10 : 2, fontSize: 13, fontWeight: 800, color: "#fff" }}>{g.kind}</h3> : null}
-                <h4 data-cpanel-files-group={g.area} className="m-0" style={{ gridColumn: "1 / -1", marginTop: 4, fontSize: 10.5, letterSpacing: ".06em", textTransform: "uppercase", color: project.colour }}>{g.area} · {g.count}</h4>
-                {g.series.map((x) => (
-                  <React.Fragment key={x.name || "-"}>
-                    {x.name && g.series.length > 1 ? <h5 data-cpanel-files-series={x.name} className="m-0" style={{ gridColumn: "1 / -1", fontSize: 10.5, color: SOFT }}>{x.name.replace(/_/g, " ")} · {x.models.length}</h5> : null}
-                    {x.models.map((m) => <ModelTile key={m.path} m={m} project={pid} projectName={project.name} tint={project.colour} cycle={cycle} onSaid={setSaid} />)}
-                  </React.Fragment>
-                ))}
-              </React.Fragment>
-            ))}
+            ) : (
+              /* 🗂 QCARDS (J, 28 Nov): each question its own box, its model files the answers, never mixed. */
+              <QuestionCards files={all} tint={project.colour} renderTile={(m) => <ModelTile m={m} project={pid} projectName={project.name} tint={project.colour} cycle={cycle} onSaid={setSaid} />} />
+            )}
           </>
         ) : project.kind === "builds" ? (
           project.builds.length ? project.builds.map((b) => <BuildTile key={b.id} b={b} tint={project.colour} />) : <p className="m-0" style={{ gridColumn: "1 / -1", fontSize: 12, color: DIM }}>Nothing in this project yet.</p>
@@ -189,45 +185,6 @@ function FolderTile({ f }: { f: Folder }) {
       <span style={small}>{f.count} {f.kind === "models" ? "models" : f.count === 1 ? "build" : "builds"}</span>
     </button>
   );
-}
-
-/**
- * Part 2.2: the model's picture, made once by the Helper. Asked only once the tile is in view; while Blender draws
- * it (202) it asks again every few seconds; with none, the cube stands in.
- */
-function usePreview(url: string) {
-  const box = React.useRef<HTMLDivElement>(null);
-  const [src, setSrc] = React.useState<string | null>(null);
-  const [seen, setSeen] = React.useState(false);
-  React.useEffect(() => {
-    const el = box.current;
-    if (!el || seen) return;
-    const io = new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) { setSeen(true); io.disconnect(); } }, { rootMargin: "200px" });
-    io.observe(el);
-    return () => io.disconnect();
-  }, [seen]);
-  React.useEffect(() => {
-    if (!seen || usePreviewsOld.getState().old) return;
-    let gone = false, t = 0, made: string | null = null;
-    const ask = async () => {
-      try {
-        const r = await fetch(url, { cache: "no-store" });
-        if (gone) return;
-        if (r.status === 202) { t = window.setTimeout(ask, 3000); return; }
-        /* An older Helper: a 403 that reaches the page, or (below) one that does not. */
-        if (r.status === 403) { usePreviewsOld.setState({ old: true }); return; }
-        if (!r.ok) return;
-        made = URL.createObjectURL(await r.blob());
-        if (!gone) setSrc(made);
-      } catch {
-        /* A Helper from before pictures refuses the route without the header the page needs: say it once, ask no more. */
-        usePreviewsOld.setState({ old: true });
-      }
-    };
-    void ask();
-    return () => { gone = true; window.clearTimeout(t); if (made) URL.revokeObjectURL(made); };
-  }, [seen, url]);
-  return { box, src };
 }
 
 function ModelTile({ m, project, projectName, tint, cycle, onSaid }: { m: ModelItem; project: string; projectName: string; tint: string; cycle: CycleItem[]; onSaid: (s: string) => void }) {

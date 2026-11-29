@@ -1,0 +1,10 @@
+{
+  "commit": "lane",
+  "at": "2026-11-29T14:00:00Z",
+  "added": [
+    { "words": "A question opens big in the workspace with a console over it saying in plain words what the chat wants to know (the question, what, why, how) and what the option you point at gives; pointing at a letter shows that option", "where": "[data-swap-console]", "open": [], "in": "Builder → a chat's pane with a question: press the card, or point at its letters", "explain": "Before, the big view showed only the picture and its name; you had to press each letter." }
+  ],
+  "removed": [
+    { "words": "The ‹ 1 of 1 › and ‹ › around the letters on a chat's question card: each chat shows its own questions, one under the other", "in": "Builder → a chat's pane" }
+  ]
+}

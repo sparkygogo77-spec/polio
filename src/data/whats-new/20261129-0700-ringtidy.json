@@ -1,0 +1,8 @@
+{
+  "commit": "lane",
+  "at": "2026-11-29T07:00:00Z",
+  "added": [
+    { "words": "The coordinator's ring shows only the chats that are working or waiting on you; finished and old chats leave it", "where": "[data-manager-orbs]", "open": [], "in": "Builder, the ring above the C-Panel", "explain": "Finished chats are still in the column, the nucleus and What it made; they just no longer crowd the ring." }
+  ],
+  "removed": []
+}

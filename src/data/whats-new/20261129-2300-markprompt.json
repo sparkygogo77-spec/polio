@@ -1,0 +1,8 @@
+{
+  "commit": "lane",
+  "at": "2026-11-29T23:00:00Z",
+  "added": [
+    { "words": "In Mark up you can paste or drop a picture and place it anywhere on the Builder screen: on a chat pane, a panel or the board, at the pointer", "where": "[data-pasteup-grip]", "open": [], "in": "Builder → Mark up, then Ctrl+V (or drop a picture) over any part of the screen", "explain": "The picture stays under your ink. Its small ✥ grip drags it; press the grip to pick it, then its corners stretch it and ✕ deletes it. It works even while a mark's words box has the caret. Model views and questions keep their own: a picture is not placed on them." }
+  ],
+  "removed": []
+}

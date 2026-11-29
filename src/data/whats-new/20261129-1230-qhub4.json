@@ -1,0 +1,8 @@
+{
+  "commit": "lane",
+  "at": "2026-11-29T12:30:00Z",
+  "added": [
+    { "words": "The chats slider now goes 1 to 5, the most the app runs at once; a number saved above 5 shows as 5", "where": "[data-chat-room-slider]", "open": [], "in": "Builder → the coordinator panel's chats slider", "explain": "It went to 12 before. The Helper takes the new top once you run Update Polio Helper." }
+  ],
+  "removed": []
+}

@@ -7,7 +7,7 @@
  *
  *   nothing  the push is not marked, or is not a `claude/*` branch of this repo
  *   waits    the PR is opened and labelled `waits-for-J`, never merged
- *            (same rules as helper/merge/gate.ts, plus `.github/`)
+ *            (helper/merge/gate.ts: since J's "Nothing waits", 28 Nov, only a branch his own agents didn't make, or one that conflicts with base)
  *   merge    base is merged into the branch (the whats-new entry renumbered),
  *            the type check and the production build run, and the PR is merged
  *            with a plain merge commit: never a squash, never by force
@@ -77,10 +77,8 @@ export function readMarker(message) {
 
 // ---- the gate ---------------------------------------------------------------
 
-/** Paths that wait for J on top of helper/merge/gate.ts's own list. */
-export const ALSO_ASK_FIRST = [
-  { test: /^\.github\//i, why: "changes what GitHub runs on its own" },
-];
+/** Paths that wait for J on top of helper/merge/gate.ts's own list. 🚦 GATE (J, 28 Nov: "Nothing waits"): none. */
+export const ALSO_ASK_FIRST = [];
 
 /**
  * What to do with a push.
