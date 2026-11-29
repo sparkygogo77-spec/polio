@@ -1768,6 +1768,7 @@
         { "words": "The A to F letters in the picture view swap again", "where": "[data-swap-letter]", "in": "Picture rounds → full view", "explain": "A Space pressed before could leave the old picture stuck on." }
       ],
       "removed": []
-    }
+    },
+    {"merge":246,"commit":"lane","at":"2026-11-29T03:00:00Z","added":[{"words":"🪟 The Focus box over the board is back: the count, On its own, Take this piece off the wheel, On the board","where":"[data-focus-bar]","open":[],"in":"Builder → Focus (an Interface build)","explain":"It went by mistake: the box you asked to delete was the chat's dark terminal box. The wheel and the piece's name stay up in the top bar."}],"removed":[]}
   ]
 }

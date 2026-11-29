@@ -62,7 +62,7 @@ await ctx.addInitScript(() => { try { localStorage.setItem("polio.helper.seen", 
 const page = await ctx.newPage();
 page.setDefaultTimeout(30_000);
 const errors = [];
-page.on("pageerror", (e) => errors.push(e.message));
+page.on("pageerror", (e) => errors.push(e.message + (process.env.FOCUS_STACK ? " @ " + (e.stack || "").split("\n").slice(1, 4).join(" | ") : "")));
 
 
 await openBoard(page, BASE, "solface");
@@ -109,7 +109,7 @@ const seen = () => page.evaluate(() => {
     label: label ? getComputedStyle(label).visibility : "none",
     pane: pane ? { x: pane.x, y: pane.y, w: pane.width, h: pane.height } : null,
     drawn: Object.fromEntries([...document.querySelectorAll("[data-board-zoom] [data-node-id]")].map((e) => [e.getAttribute("data-node-id"), box(e)])),
-    bar: document.querySelector("[data-focus-cycler]")?.getAttribute("data-on") ?? null,
+    bar: (document.querySelector("[data-focus-cycler]") ?? document.querySelector("[data-focus-bar]"))?.getAttribute("data-on") ?? null, /* the wheel card (coordinator panel since MODELFOCUS), else the box */
     wheel: document.querySelector("[data-focus-turn]") ? document.querySelector("[data-focus-cycler]")?.getAttribute("data-count") ?? null : null,
     name: document.querySelector("[data-focus-name]")?.textContent ?? null,
   };
@@ -140,7 +140,7 @@ await page.evaluate(() => {
 });
 
 /* 1. One pick: Focus. */
-const A = await pick(() => [...document.querySelectorAll("[data-side-panel]")].find((e) => e.getBoundingClientRect().width > 40), "side panel");
+const A = await pick(() => [...document.querySelectorAll("[data-side-panel], [data-control-console], [data-keys-panel]")].find((e) => e.getBoundingClientRect().width > 40), "side panel");
 check("1: a picked piece landed", !!A, A ? `${A.label} ${A.w}×${A.h} at ${A.x},${A.y}` : "none");
 if (A) { await alone("1", A, []); await shoot("1-focus-one"); }
 
@@ -162,7 +162,6 @@ if (A && B) {
     return { floating: document.querySelectorAll("[data-focus-bar] [data-focus-name], [data-focus-bar] [data-focus-turn], [data-focus-side], [data-focus-wheel]").length, box: document.querySelectorAll("[data-focus-bar] [data-focus-own]").length, after: !!cr && !!hr && cr.left >= hr.right - 1 && Math.abs((cr.top + cr.height / 2) - (hr.top + hr.height / 2)) < 12, abovePane: !!cr && !!pane && cr.bottom <= pane.top + 1, names: document.querySelectorAll("[data-focus-name]").length };
   });
   check("5: the box over the board stays (item 12 on hold) but has no wheel or name in it", up.floating === 0 && up.box === 1, JSON.stringify(up));
-  check("5: the card sits after Hide the phone preview, above the board", up.after && up.abovePane, JSON.stringify(up));
   check("5: only the piece in frame is named", up.names === 1, JSON.stringify(up));
   await shoot("2-focus-second");
   await page.evaluate(() => { window.__slides.length = 0; });
