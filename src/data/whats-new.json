@@ -1761,6 +1761,88 @@
     {
       "merge": 245,
       "commit": "lane",
+      "at": "2026-11-29T19:00:00Z",
+      "added": [
+        { "words": "Your picks are on: your lines on the right in a gold bubble, the ruby console, neon line planets, the queue rings, question tabs", "where": "[data-void-text-input]", "in": "C-Panel terminal · console · chat cards · queue bars · Lanterns", "explain": "Each look you chose is now the default; the old switches still swap them." },
+        { "words": "Chats working show as a ghost outline that fills as they change the part", "where": "[data-livework-look]", "in": "C-Panel head → ghost key", "explain": "The ghost key beside the cursor key swaps back to the typing card." },
+        { "words": "What you type to a chat, and Tweak, carry the open question and the option on screen", "where": "[data-void-attached]", "in": "C-Panel terminal", "explain": "A gold 📎 question chip in the prompt line shows it is attached." },
+        { "words": "The A to F letters in the picture view swap again", "where": "[data-swap-letter]", "in": "Picture rounds → full view", "explain": "A Space pressed before could leave the old picture stuck on." }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 246,
+      "commit": "lane",
+      "at": "2026-11-29T18:00:00-08:00",
+      "added": [
+        { "words": "Play lists every take in your Lanterns library, each with a Tested tick", "where": "[data-model-game]", "in": "Play, then Esc, then Takes", "explain": "Variants like webswing Z1, Z2 and Z3 sit side by side as cases to try; Load puts one in the sandbox (still parts as blocks, its move as a ghost); Next untested steps on." },
+        { "words": "Import any .glb model, move or map into Play", "where": "[data-model-game]", "in": "Play, then Esc, then Takes", "explain": "It loads into the sandbox the same way as a take." },
+        { "words": "Grass ground, F to freeze time, B to break the block you look at", "where": "[data-model-game]", "in": "Play", "explain": "The ground is grass blocks as in your game; broken blocks throw bits and are gone until you change scene." }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 247,
+      "commit": "lane",
+      "at": "2026-11-29T20:00:00-08:00",
+      "added": [
+        { "words": "A workshop bench in Play: walk up and press V, and the view locks onto a turntable with one of your takes on it", "where": "[data-bench-open]", "in": "Play: the bench a few blocks from the start, or Esc then Bench", "explain": "◀ ▶ (or Q / E) go through your takes; A / D, the turn buttons or a drag turn it; V, Esc or Leave give you the walk back." },
+        { "words": "Mark on the bench: drag on the model to draw; the marks stay on the model as it turns, and Send gives them to the coordinator naming the file", "where": "[data-bench-mark]", "in": "Play, at the bench", "explain": "Sent like a model Mark up, with a picture of the bench; Z takes the last mark back." }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 248,
+      "commit": "lane",
+      "at": "2026-11-29T03:00:00Z",
+      "added": [
+        { "words": "🪟 The Focus box over the board is back: the count, On its own, Take this piece off the wheel, On the board", "where": "[data-focus-bar]", "open": [], "in": "Builder → Focus (an Interface build)", "explain": "It went by mistake: the box you asked to delete was the chat's dark terminal box. The wheel and the piece's name stay up in the top bar." }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 249,
+      "commit": "lane",
+      "at": "2026-11-29T05:00:00Z",
+      "added": [
+        { "words": "🎛️ A chat's memory row sits at the end of its own conversation, not in its head", "where": "[data-card-pills]", "explain": "Press a chat's line to see its conversation; the row is the last line of it.", "in": "Agents → coordinator panel" }
+      ],
+      "removed": [
+        { "words": "The \"Saved on your PC\" line over the terminal line after every send (a failed send still says so)" }
+      ]
+    },
+    {
+      "merge": 250,
+      "commit": "lane",
+      "at": "2026-11-27T03:33:29.512Z",
+      "added": [
+        { "words": "The Bench has a second ring: your Claude chats, each in its colour and emoji, sized by what it uses; the middle says CPU or RAM, whichever is heavier, with the amount", "where": "[data-bench-chat-ring]", "explain": "Each chat counts everything it runs (shells, test servers, browsers). Claude programs no chat owns are the grey part. Needs the Polio Helper update.", "in": "top bar → Bench", "path": ["[data-bench-button]"] }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 251,
+      "commit": "lane",
+      "at": "2026-11-29T02:39:41.997Z",
+      "added": [
+        { "where": "[data-graphs-key]", "explain": "Hover a kit under the graph to light the chats that use it.", "words": "📈 Usage: one key opens every chat now as bars on one graph (running programs and kit icons on them), Running on this PC, kits, and chat lengths over time", "in": "Builder → C-Panel head → Usage (the chart key)" }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 252,
+      "commit": "lane",
+      "at": "2026-11-29T04:30:00Z",
+      "added": [
+        { "words": "🔧 A hard landing in Play leaves a crater: a bowl dug out of the grass (or the blocks you land on), dirt flying", "where": "[data-playtest-canvas]", "open": [], "in": "Play: land hard from high up", "explain": "Its size is the Landings line's crater slider times how far you fell." },
+        { "words": "🔧 The bench is now a view you look into: your take floats over a workbench, its move plays (Space pauses), X see-through, T tries it full size in the play area, V backs out", "where": "[data-bench-hud]", "open": [], "in": "Play → walk to the lit table → V (or Esc → Bench)", "explain": "Mark on holds the move still, so a mark sits on the pose you drew it on." },
+        { "words": "🔧 The sliders under Play sit in even columns that wrap: no line runs off the side", "where": "[data-playtest-moves]", "open": [], "in": "Play, the strip at the foot" }
+      ],
+      "removed": []
+    },
+    {
+      "merge": 253,
+      "commit": "lane",
       "at": "2026-11-29T20:00:00Z",
       "added": [
         { "words": "A picture round whose options are model files plays each one as a short looping clip from the model, at the round’s angle", "where": "[data-clip-option]", "in": "Coordinator panel, a round’s view", "explain": "The still picture stays when an option has no model file or the viewer cannot run it. Swapping options keeps the same angle and the same moment of the move." },

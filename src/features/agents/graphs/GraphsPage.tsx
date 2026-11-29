@@ -16,7 +16,14 @@ import { createPortal } from "react-dom";
 import { create } from "zustand";
 import { ChartLine, X } from "lucide-react";
 import { HELPER_ORIGIN } from "../context";
-import { missing, peaks, rows, says, short, trend, type Point, type Row, type Trend, type UsageRead } from "./model";
+import type { LanesFeed } from "../lanes";
+import { readRunningNow } from "../running/RunningOnPc";
+import { groupRunning, mbWords, stateWords, type RunningNow } from "../running/running";
+import { CORE, chatKits, useKits, usesOf, wordsLabel } from "../skilltree/kits";
+import { KitIcon } from "../skilltree/KitIcon";
+import { NowGraph } from "./NowGraph";
+import { nowStacks, type RunInfo } from "./now";
+import { chatLabel, colourOfChat, coordLabel, type UsageChat, missing, peaks, rows, says, short, trend, type Point, type Row, type Trend, type UsageRead } from "./model";
 
 export const useGraphs = create<{ open: boolean }>(() => ({ open: false }));
 export const openGraphs = (open: boolean) => useGraphs.setState({ open });
@@ -36,20 +43,20 @@ async function readUsage(): Promise<UsageRead> {
 }
 
 /** The key in the C-Panel's head: lit while the page is open. */
-export function GraphsKey({ lit }: { lit: (on: boolean) => React.CSSProperties }) {
+export function GraphsKey({ lit, feed = null }: { lit: (on: boolean) => React.CSSProperties; feed?: LanesFeed | null }) {
   const open = useGraphs((s) => s.open);
   return (
     <>
-      <button type="button" data-panel-icon="graphs" data-graphs-key={open ? "on" : "off"} aria-pressed={open} style={lit(open)} title="Chat lengths: each coordinator's peak over time, and what its chats spent" aria-label="Chat lengths" onClick={() => openGraphs(!open)}>
+      <button type="button" data-panel-icon="graphs" data-graphs-key={open ? "on" : "off"} aria-pressed={open} style={lit(open)} title="Usage: every chat now as bars, what runs on this PC, kits, and chat lengths over time" aria-label="Usage" onClick={() => openGraphs(!open)}>
         <ChartLine style={{ width: 14, height: 14 }} />
       </button>
-      {open ? <GraphsStage /> : null}
+      {open ? <GraphsStage feed={feed} /> : null}
     </>
   );
 }
 
 /** The workspace beside the panel (the board's pane, above the console), with the board out of sight. */
-function GraphsStage() {
+function GraphsStage({ feed }: { feed: LanesFeed | null }) {
   const [el, setEl] = React.useState<HTMLDivElement | null>(null);
   React.useEffect(() => {
     const box = document.createElement("div");
@@ -75,11 +82,21 @@ function GraphsStage() {
     window.addEventListener("keydown", esc);
     return () => { cancelAnimationFrame(raf); window.removeEventListener("keydown", esc); veil.remove(); box.remove(); };
   }, []);
-  return el ? createPortal(<GraphsPage />, el) : null;
+  return el ? createPortal(<GraphsPage feed={feed} />, el) : null;
 }
 
-export function GraphsPage() {
+export function GraphsPage({ feed = null }: { feed?: LanesFeed | null }) {
   const [got, setGot] = React.useState<UsageRead | null>(null);
+  const [running, setRunning] = React.useState<RunningNow | null>(null);
+  React.useEffect(() => {
+    let live = true;
+    const read = () => void readRunningNow().then((r) => { if (live && r) setRunning(r); });
+    read();
+    const t = window.setInterval(read, 15_000);
+    return () => { live = false; window.clearInterval(t); };
+  }, []);
+  const addOns = useKits((st) => st.addOns);
+  const known = useKits((st) => st.kits);
   React.useEffect(() => {
     let live = true;
     const read = () => void readUsage().then((u) => { if (live) setGot((was) => (u.ok || !was?.ok ? u : was)); });
@@ -92,25 +109,82 @@ export function GraphsPage() {
   const t = React.useMemo(() => trend(pts), [pts]);
   const rs = React.useMemo(() => rows(chats), [chats]);
   const gaps = React.useMemo(() => missing(chats), [chats]);
+  const stacks = React.useMemo(() => {
+    const byId = new Map((feed?.coordinators ?? []).flatMap((c) => c.chats).map((c) => [c.id, c]));
+    const coordIds = new Set((feed?.coordinators ?? []).map((c) => c.id));
+    const kits = (id: string, coord: boolean) => { const c = byId.get(id); return c ? chatKits(c, coordIds, addOns) : coord ? ["coordinator"] : []; };
+    const run = new Map<string, RunInfo>((running?.chats ?? []).flatMap((c): [string, RunInfo][] => (c.chat ? [[c.chat, { status: c.status, idleMin: c.idleMin, mb: c.mb, stopsAt: c.stopsAt, running: c.running }]] : [])));
+    return nowStacks(chats, { kits, run });
+  }, [chats, feed, addOns, known, running]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div data-graphs-page="" data-trend={t?.verdict ?? "none"} style={{ color: INK, padding: "18px 22px 28px", maxWidth: 1200, margin: "0 auto", fontFamily: "inherit" }}>
       <div className="flex items-center" style={{ gap: 10 }}>
         <ChartLine style={{ width: 18, height: 18, color: TREND }} />
-        <h2 className="m-0" style={{ fontSize: 17, fontWeight: 800, letterSpacing: 0.2 }}>Chat lengths</h2>
+        <h2 className="m-0" style={{ fontSize: 17, fontWeight: 800, letterSpacing: 0.2 }}>Usage</h2>
         {got?.ok && got.updated ? <span style={{ fontSize: 11, color: MUTED }}>read {new Date(got.updated).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span> : null}
         <button type="button" data-graphs-close="" aria-label="Close" title="Close (Esc)" onClick={() => openGraphs(false)} style={{ marginLeft: "auto", width: 28, height: 28, borderRadius: 8, border: `1px solid ${LINE}`, background: "rgba(10,4,24,0.6)", color: INK, display: "grid", placeItems: "center", cursor: "pointer" }}><X style={{ width: 14, height: 14 }} /></button>
       </div>
       {!got ? <p style={{ color: MUTED, fontSize: 13 }}>Reading…</p> : !got.ok ? <p data-graphs-error="" style={{ color: MUTED, fontSize: 13 }}>{got.error}</p> : (
         <>
+          <section data-usage-section="now">
+            <h3 className="m-0" style={{ marginTop: 10, fontSize: 14, fontWeight: 800 }}>Now: every chat under each coordinator</h3>
+            <NowGraph stacks={stacks} />
+          </section>
+          <RunningSection running={running} chats={chats} />
+          <KitsSection feed={feed} addOns={addOns} />
+          <section data-usage-section="lengths">
+          <h3 className="m-0" style={{ marginTop: 22, fontSize: 14, fontWeight: 800 }}>Chat lengths over time</h3>
           <p data-graphs-says="" className="m-0" style={{ marginTop: 8, fontSize: 15, fontWeight: 700 }}>{says(t)}</p>
           <Peaks3D pts={pts} t={t} />
           {gaps.length ? <ul data-graphs-missing="" className="m-0" style={{ padding: "0 0 0 16px", fontSize: 11.5, color: MUTED, lineHeight: 1.5 }}>{gaps.map((g) => <li key={g}>{g}</li>)}</ul> : null}
           <h3 className="m-0" style={{ marginTop: 22, fontSize: 14, fontWeight: 800 }}>What each coordinator's chats spent</h3>
           <p className="m-0" style={{ fontSize: 11.5, color: MUTED }}>Tokens each chat spent in all; the tallest bar in a row is that row's biggest chat, and the numbers compare across rows. Newest coordinator on top.</p>
           <Bars rs={rs} />
+          </section>
         </>
       )}
     </div>
+  );
+}
+
+/* ── 📈 USAGEVIEW: Running on this PC, read only (Stop stays on its key in the head), each program under its chat's badge. ── */
+function RunningSection({ running, chats }: { running: RunningNow | null; chats: UsageChat[] }) {
+  const byId = new Map(chats.map((c) => [c.id, c]));
+  const g = running ? groupRunning(running) : null;
+  return (
+    <section data-usage-section="running" style={{ marginTop: 18 }}>
+      <h3 className="m-0" style={{ fontSize: 14, fontWeight: 800 }}>Running on this PC</h3>
+      {!g ? <p style={{ color: MUTED, fontSize: 12 }}>Start the Polio Helper to see what runs on this PC.</p> : !g.chats.length ? <p style={{ color: MUTED, fontSize: 12 }}>No Claude chat program is running.</p> : (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
+          {g.chats.map(({ chat: c, servers, mb }) => { const u = c.chat ? byId.get(c.chat) : undefined; const colour = u ? colourOfChat(u) : MUTED; return (
+            <div key={c.pid} data-usage-run={c.pid} style={{ padding: "5px 9px", borderRadius: 8, border: `1px solid ${colour}88`, background: "rgba(14,8,30,.6)", fontSize: 11.5 }}>
+              <span style={{ display: "inline-block", width: 8, height: 8, borderRadius: 8, background: colour, marginRight: 5 }} />
+              <b>{u ? `${u.emoji} ${u.kind === "coordinator" ? coordLabel(u) : chatLabel(u)}` : c.name}</b> <span style={{ color: MUTED }}>{stateWords(c)} · {mbWords(mb)}{servers.length ? ` · ${servers.length} server${servers.length === 1 ? "" : "s"}` : ""}</span>
+            </div>
+          ); })}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/* ── 📈 USAGEVIEW: the kits (the skill tree's cards, small): what each is, and the chats on it now. ── */
+function KitsSection({ feed, addOns }: { feed: LanesFeed | null; addOns: Record<string, string[]> }) {
+  const known = useKits((st) => st.kits);
+  const kits = [CORE, ...known];
+  const uses = usesOf(feed, addOns);
+  return (
+    <section data-usage-section="kits" style={{ marginTop: 18 }}>
+      <h3 className="m-0" style={{ fontSize: 14, fontWeight: 800 }}>Kits</h3>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))", gap: 6, marginTop: 6 }}>
+        {kits.map((k) => { const on = uses[k.id]?.now ?? []; return (
+          <div key={k.id} data-usage-kit={k.id} title={k.does} style={{ padding: "6px 9px", borderRadius: 8, border: `1px solid ${k.colour}55`, background: "rgba(14,8,30,.6)", fontSize: 11.5 }}>
+            <div className="flex items-center" style={{ gap: 6 }}><KitIcon id={k.id} size={14} /><b>{k.name}</b><span style={{ color: MUTED }}>{wordsLabel(k.words)}</span></div>
+            <div style={{ color: MUTED, marginTop: 2 }}>{on.length ? `On it now: ${on.map((c) => `${c.emoji ?? ""} ${c.code ?? c.name}`).join(", ")}` : "No chat on it now"}</div>
+          </div>
+        ); })}
+      </div>
+    </section>
   );
 }
 

@@ -16,6 +16,7 @@ import { HELPER_ORIGIN } from "../../context";
 import { useLive } from "../../feed";
 import { LAYOUTS, LAYOUT_NAMES, LAYOUT_PICK, SIZE_MAX, SIZE_MIN, SIZE_START, fitSpans, pressAnswer, questionBoxes, type Layout, type QBox, type QFile } from "./qcards";
 import { useModelMarks } from "./marks";
+import { pickedOnce } from "@/features/agents/picks";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", PICK = "#4ff08f", CHECK = "#3fb6ff";
 const SANS = "Inter, system-ui, sans-serif";
@@ -25,6 +26,7 @@ function readJson<T>(key: string, fallback: T): T { try { const v = JSON.parse(l
 function keepJson(key: string, v: unknown) { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* this page only */ } }
 function readLayout(): Layout {
   try { const q = new URLSearchParams(window.location.search).get("qcards"); if ((LAYOUTS as readonly string[]).includes(q ?? "")) return q as Layout; } catch { /* no address */ }
+  if (pickedOnce("qcards-1")) { keepJson(LAYOUT_KEY, LAYOUT_PICK); return LAYOUT_PICK; }
   const v = readJson<string>(LAYOUT_KEY, LAYOUT_PICK);
   return (LAYOUTS as readonly string[]).includes(v) ? (v as Layout) : LAYOUT_PICK;
 }

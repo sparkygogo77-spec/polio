@@ -40,7 +40,8 @@ import { asNote } from "./notePress";
 import { AskCard, AskDone, AskJump, askingChats, useTurnAsks, type AskItem, type DoneItem } from "./TurnAsk";
 import { StripDrop } from "./StripDrop";
 import { LinePicture } from "./LinePicture";
-import { lineColours } from "./textPrefs";
+import { lineColours } from "./textPrefs";import { questionContext, useShownOption } from "../shownOption";
+
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 const INK = "#f6f1ff", DIM = "#9aa6b8";
@@ -180,6 +181,8 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   const lineColoured = React.useMemo(() => lineColours(text), [text]);
   const [busy, setBusy] = React.useState(false);
   const [says, setSays] = React.useState("");
+  /* 🎛️ PANEL2: a "Saved …" or "Answered …" is not a warning: it never stands over the line. */
+  const sayBad = !!says && !/^(Saved|Answered)/.test(says);
   const who = name || coord?.code || "the coordinator";
   /* 💭 BUBBLE: Mark up's kept edits wait here as chips beside J's words; Send carries both in one press. */
   React.useEffect(() => loadKept(), []);
@@ -362,7 +365,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     const words = text.trim();
     if (!toChat || !words || busy) return;
     setBusy(true); setSays("");
-    const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "say", target: toChat.chat.id, text: `${chatCode}, about "${toChat.about.title}" (${toChat.about.id}): ${words}` }, true);
+    const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "say", target: toChat.chat.id, text: `${chatCode}, ${questionContext(toChat.about, useShownOption.getState().shown)}: ${words}` }, true);
     setBusy(false);
     if (!r.ok) { setSays(r.says); return; }
     const next = [...readSaid(), { at: new Date().toISOString(), kind: "say", text: words, to: toChat.chat.id } as SaidLine].slice(-60);
@@ -519,6 +522,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
             <span data-void-chat-last="" style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{chatLast ? scrub(priv, chatLast.text) : "no messages yet"}</span>
           </span>
         ) : null}
+        {toChat ? <QuestionAttached about={toChat.about} /> : null}
         {/* 🔤 CHATTEXT Part 5: the questions are in the messages above now (where each was asked), not over the box. */}
         <NotePrompt tone={colour.outer} stacked={bare} />
         {/* ✏️ MARKBOX (J, 28 Nov: "put these prompt lines as colored matched IN the coordinator terminal"): each mark on a model, the red cube where the number is. */}
@@ -558,9 +562,11 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
               screen"): the head's Questions & guides, one small key here; a press opens the same list on the right. */}
           <QuestionsKey feed={feed} tone={colour.inner} />
         </span>
-        {bare && !open && !says ? null : (
-          <span data-void-says="" role="status" style={{ fontSize: 10.5, color: says && !says.startsWith("Saved") && !says.startsWith("Answered") ? "#ffc9c9" : DIM, paddingRight: bare ? 10 : 0 }}>
-            {says || (forChat ? `Enter sends to ${chatCode}; the coordinator relays it · Shift+Enter writes on` : "Enter sends · Shift+Enter: a new line · Ctrl+Enter sends the lines as notes · paste or drop a picture")}
+        {/* 🎛️ PANEL2 (J's e3, "remove warning now"): "Saved on your PC. The coordinator reads it on its next turn…" no
+            longer stands over the line after every send. Only a send that failed says so here; open, the plain hint. */}
+        {bare && !open && !sayBad ? null : (
+          <span data-void-says="" data-void-says-bad={sayBad ? "" : undefined} role="status" style={{ fontSize: 10.5, color: sayBad ? "#ffc9c9" : DIM, paddingRight: bare ? 10 : 0 }}>
+            {(bare ? (sayBad ? says : "") : says) || (forChat ? `Enter sends to ${chatCode}; the coordinator relays it · Shift+Enter writes on` : "Enter sends · Shift+Enter: a new line · Ctrl+Enter sends the lines as notes · paste or drop a picture")}
           </span>
         )}
         {bare ? typeRow : null}
@@ -601,5 +607,17 @@ function ModelPick({ now, asked, onModel, onSays }: { now: { model: string; effo
       {value ? null : <option value="">Model</option>}
       {MODELS.flatMap((m) => EFFORTS.map((ef) => <option key={`${m}|${ef}`} value={`${m}|${ef}`}>{m} · {ef}</option>))}
     </select>
+  );
+}
+
+/** 🎯 PANELPICKS (CARDLINE part 5): a small chip in the prompt line saying the open question (and the option on screen) goes with what J types. */
+function QuestionAttached({ about }: { about: { id: string; title: string } }) {
+  const shown = useShownOption((s) => s.shown);
+  const opt = shown && shown.id === about.id ? shown : null;
+  return (
+    <span data-void-attached={about.id} data-void-attached-option={opt?.key ?? ""} title={`What you type goes with this: ${about.title}${opt ? `, looking at ${opt.key.toUpperCase()} (${opt.label})` : ""}`}
+      style={{ flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 4, maxWidth: 220, padding: "1px 8px", borderRadius: 999, fontSize: 11, fontWeight: 700, color: "#04121c", background: "#ffd98a", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+      📎 question{opt ? ` · ${opt.key.toUpperCase()}` : ""}
+    </span>
   );
 }

@@ -3,6 +3,7 @@
  * drawing is looks.tsx).
  */
 import type { Stage } from "./stage";
+import { pickedOnce } from "@/features/agents/picks";
 
 export const LOOKS = ["ring", "chip", "steps", "beam", "orbs", "candy"] as const;
 export type Look = (typeof LOOKS)[number];
@@ -17,6 +18,7 @@ export function readLook(): Look {
   try {
     const q = new URLSearchParams(window.location.search).get("qbar");
     if (isLook(q)) return q;
+    if (pickedOnce("queuebars-1")) { keepLook(LOOK_PICK); return LOOK_PICK; }
     const v = localStorage.getItem(LOOK_KEY);
     return isLook(v) ? v : LOOK_PICK;
   } catch { return LOOK_PICK; }

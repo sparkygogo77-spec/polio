@@ -8,6 +8,7 @@
  * J's lines are told apart from the chat's. Kept in this browser. The pure helpers here are what the tests read.
  */
 import { create } from "zustand";
+import { PICKED, pickedOnce } from "@/features/agents/picks";
 
 export const CHAT_TEXT_KEY = "polio.chatText.v1";
 
@@ -36,7 +37,7 @@ export const YOU_TINT = "#ffd98a";
 export const SIZE_MIN = 10, SIZE_MAX = 20, SIZE_STEP = 1, SIZE_DEFAULT = 13;
 
 export interface ChatTextPrefs { size: number; font: ChatFont; tell: TellApart }
-export const DEFAULT_PREFS: ChatTextPrefs = { size: SIZE_DEFAULT, font: "mono", tell: "icons" };
+export const DEFAULT_PREFS: ChatTextPrefs = { size: SIZE_DEFAULT, font: "mono", tell: "sides" }; // J picked Sides, 29 Nov
 
 /** A kept value read back safely: anything odd falls back to the default, a size is held in range. */
 export function cleanPrefs(raw: unknown): ChatTextPrefs {
@@ -55,7 +56,12 @@ let loaded = false;
 export function loadChatText() {
   if (loaded || typeof window === "undefined") return;
   loaded = true;
-  try { useChatText.setState(cleanPrefs(JSON.parse(window.localStorage.getItem(CHAT_TEXT_KEY) ?? "null"))); } catch { /* the default */ }
+  try {
+    const kept = cleanPrefs(JSON.parse(window.localStorage.getItem(CHAT_TEXT_KEY) ?? "null"));
+    const now = pickedOnce("chattext-tell") ? { ...kept, tell: PICKED["chattext-tell"] } : kept;
+    if (now !== kept) window.localStorage.setItem(CHAT_TEXT_KEY, JSON.stringify(now));
+    useChatText.setState(now);
+  } catch { /* the default */ }
   window.addEventListener("storage", (e) => {
     if (e.key !== CHAT_TEXT_KEY) return;
     try { useChatText.setState(cleanPrefs(JSON.parse(e.newValue ?? "null"))); } catch { /* keep */ }
