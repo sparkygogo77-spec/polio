@@ -230,7 +230,8 @@ export function readFeed(raw: unknown): LanesFeed | null {
   const questions = readDecisions(r.decisions);
   const decisions = Array.isArray(r.decisions) ? questions.filter(isOpen).length : typeof r.decisions === "number" ? r.decisions : need;
   const r2 = raw as { checks?: unknown; iterations?: unknown; merges?: unknown };
-  return settleAnswered({ coordinators, decisions, questions, checks: readChecks(r2.checks), rounds: readRounds(r2.iterations, r.decisions), merges: readMerges(r2.merges) });
+  const rounds = readRounds(r2.iterations, r.decisions);
+  return settleAnswered({ coordinators, decisions, questions: withRoundPictures(questions, rounds), checks: readChecks(r2.checks), rounds, merges: readMerges(r2.merges) });
 }
 
 /** The feed's `merges[]`, newest first; a line without a number is left out. */
@@ -351,6 +352,23 @@ export function readRounds(raw: unknown, decisions?: unknown): PictureRound[] {
     const chosen = sets.length > 1 ? (sets.every((x) => x.chosen) ? sets.map((x) => x.chosen).join(", ") : "") : plainChosen(r.chosen);
     const note = words(r.note).trim() || (r.chosen && typeof r.chosen === "object" && !Array.isArray(r.chosen) ? words((r.chosen as { note?: unknown }).note).trim() : "");
     return options.length ? [{ id: r.id, lane: words(r.lane), title: words(r.title) || r.id, options, pick: words(r.pick) || (marked ? String(marked.key) : ""), chosen, sets, ...(note ? { note } : {}), ...(words(r.at) ? { at: words(r.at) } : {}), ...(crop ? { crop } : {}), ...(pictureKind(drawing) === "image" ? { drawing } : {}), ...(livePart ? { live: { part: livePart } } : {}) }] : [];
+  });
+}
+
+/**
+ * 💬 QHUB3 (J, 29 Nov: a question with a picture round must show its pictures): a question whose id a picture round
+ * shares (`iterations[]`, e.g. `qhub-look-1` with a.png/b.png/c.png) and that has no pictures of its own takes the
+ * round's, option by option (same key). It then opens on the board and swaps full screen like any picture question.
+ */
+export function withRoundPictures(questions: Decision[], rounds: PictureRound[]): Decision[] {
+  if (!rounds.length) return questions;
+  const byId = new Map(rounds.map((r) => [r.id, r]));
+  return questions.map((d) => {
+    const r = byId.get(d.id);
+    if (!r || d.options.some((o) => !!o.picture)) return d;
+    const at = (k: string) => r.options.find((o) => o.key.toLowerCase() === k.toLowerCase());
+    if (!d.options.some((o) => at(o.key)?.picture)) return d;
+    return { ...d, options: d.options.map((o) => { const p = at(o.key)?.picture; return p && pictureKind(p) === "image" ? { ...o, picture: p } : o; }) };
   });
 }
 
