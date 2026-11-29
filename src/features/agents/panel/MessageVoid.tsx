@@ -26,6 +26,7 @@ import { rowWords } from "@/features/markup/edits";
 import { keepSent } from "@/features/markup/pending";
 import { toPage } from "@/features/markup/register";
 import { clearKept, loadKept, pressOf, refusedRename, removeKept, sentWords, useKept, withoutRenames } from "@/features/markup/kept";
+import { IterPick } from "./IterPick";
 import { ITERATIONS, iterLine, openMarkup, setMarkupWords, useIterations, useMarkup, withIterations, type Iterations } from "@/features/markup/store";
 import { NotePrompt } from "@/features/markup/NotePrompt";
 import { ModelLines } from "@/features/markup/model/ModelLines";
@@ -616,9 +617,10 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         <span data-void-keys="" hidden={bare && !open} style={{ display: bare && !open ? "none" : "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
           {/* 🎨 CHATLOOK (J, 29 Nov, his marks and his words: "delete except the ones i dragged down to near the terminal
               button, font size and the note button. the note button shouldnt be a button" … "keep iterations buttons too"):
-              gone: the model, Park, Note, the questions key and the help line. Kept: Aa here; Iterations as its key on the line
-              (MSGBOX's IterKey); and, at the right end, just over the terminal button, where Send goes and Send. A note is still Ctrl+Enter. */}
+              gone: the model, Park, Note, the questions key and the help line. Kept: Aa and Iterations (IterPick)
+              here; and, at the right end, just over the terminal button, where Send goes and Send. A note is still Ctrl+Enter. */}
           <ChatTextKey tone={colour.outer} />
+          <IterPick tone={colour.outer} ink={INK} edge={EDGE} />
           <span style={{ flex: "1 1 auto" }} />
           <span data-void-near-line="" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
           {toNew ? (
@@ -661,20 +663,17 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
 
 /** ✉ MSGBOX P3.2: Iterations as one small key at the right of the line: a sphere, a cone and a cube in one; the count beside it when on. */
 function IterKey({ iter, tone }: { iter: Iterations; tone: string }) {
-  const next = ITERATIONS[(ITERATIONS.indexOf(iter) + 1) % ITERATIONS.length]!;
-  const ink = iter ? "#04121c" : INK;
+  /* 💬 QHUB6: a press opens 3, 6 or 9 with their cost, as the Iterations key in the row below does. */
   return (
-    <button type="button" data-void-iter={iter} aria-pressed={iter > 0} aria-label={iter ? `${iterLine(iter)}. Press for ${next || "none"}.` : "Iterations: off. Press to ask for 1, 3 or 5 attempts, from close to bold"}
-      title={iter ? `${iterLine(iter)}. Press for ${next || "none"}.` : "Iterations: off. Press to ask for 1, 3 or 5 attempts, from close to bold"}
-      onClick={() => useIterations.setState({ n: next })}
-      style={{ flex: "none", alignSelf: "flex-end", display: "inline-flex", alignItems: "center", gap: 3, height: 24, margin: "4px 2px", padding: "0 5px", borderRadius: 6, fontSize: 11, fontWeight: 800, fontFamily: mono, color: ink, background: iter ? tone : "transparent", border: `1px solid ${iter ? tone : "rgba(255,255,255,.22)"}`, cursor: "pointer" }}>
+    <IterPick tone={tone} ink={INK} edge={EDGE} glyph
+      buttonStyle={{ flex: "none", alignSelf: "flex-end", display: "inline-flex", alignItems: "center", gap: 3, height: 24, margin: "4px 2px", padding: "0 5px", borderRadius: 6, fontSize: 11, fontWeight: 800, fontFamily: mono, color: iter ? "#04121c" : INK, background: iter ? tone : "transparent", border: `1px solid ${iter ? tone : "rgba(255,255,255,.22)"}`, cursor: "pointer" }}>
       <svg aria-hidden data-iter-glyph="" width="20" height="14" viewBox="0 0 20 14" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round">
         <circle cx="4.5" cy="9" r="3.6" />
         <path d="M10 1.6 L13.6 12.4 L6.4 12.4 Z" />
         <path d="M13.2 5.6 h4.6 v6.8 h-4.6 z M13.2 5.6 l1.4 -1.4 h4.6 l-1.4 1.4 M19.2 4.2 v6.8 l-1.4 1.4" />
       </svg>
       {iter ? <span data-iter-n="">{iter}</span> : null}
-    </button>
+    </IterPick>
   );
 }
 

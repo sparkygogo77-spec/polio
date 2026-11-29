@@ -1,0 +1,68 @@
+{
+  "commit": "lane",
+  "at": "2026-11-29T22:00:00Z",
+  "added": [
+    {
+      "words": "A slim Questions row in the model view's bar and over a question shown big: one button per chat with an open question, its own icon in its own colour; a press shows that chat's question, pressed again its next one",
+      "where": "[data-question-row]",
+      "open": [],
+      "in": "Builder → a model take in view, or a question opened big",
+      "explain": "Switching between chats' questions meant going back to each chat's pane."
+    },
+    {
+      "words": "The bar takes the colour of the chat whose question you are on",
+      "where": "[data-model-bar]",
+      "open": [],
+      "in": "Builder → a question's model take in view",
+      "explain": "You can tell at a glance whose question the take belongs to."
+    },
+    {
+      "words": "What the option in view does differently glows under the question, and on the picture where the chat marked it; a model take says it in the bar too",
+      "where": "[data-diff-note]",
+      "open": [],
+      "in": "Builder → a question or round opened big → point at its letters",
+      "explain": "Takes like the moon landings looked alike; now the difference is spelled out as you go through them."
+    },
+    {
+      "words": "Iterations opens 3, 6 or 9 takes, each with its estimated cost",
+      "where": "[data-void-iter]",
+      "open": [],
+      "in": "Builder → the coordinator's typing box → Iterations",
+      "explain": "It used to step through 1, 3 and 5 with no idea of the cost."
+    },
+    {
+      "words": "The coordinator panel's files start with every chat's takes by round, newest round first, the round you are in marked; one press opens a take",
+      "where": "[data-cpanel-rounds]",
+      "open": [],
+      "in": "Builder → coordinator panel → the folder button",
+      "explain": "Takes were one long list of folder paths with no round shown."
+    },
+    {
+      "words": "Pressing a question whose options are model takes opens them all side by side in the model view, not pictures; pointing at a letter brings that take up at once",
+      "where": "[data-chat-question]",
+      "open": [],
+      "in": "Builder → the coordinator chat → a question card (e.g. a flips round)",
+      "explain": "It opened pictures first, and the takes were a press further away."
+    },
+    {
+      "words": "A question with no pictures opens its page with every option and what it gives when you press it",
+      "where": "[data-chat-question]",
+      "open": [],
+      "in": "Builder → the coordinator chat → a words-only question",
+      "explain": "The flip-speed question showed none of its A to D and pressing it did nothing."
+    },
+    {
+      "words": "Every question card has Or type your answer, picture rounds too",
+      "where": "[data-chat-question-own]",
+      "open": [],
+      "in": "Builder → the coordinator chat → any question card",
+      "explain": "Rounds had no line to answer in your own words."
+    }
+  ],
+  "removed": [
+    {
+      "words": "The second cube button on each chat pane (the one in the head next to the name stays)",
+      "in": "Builder → a chat pane"
+    }
+  ]
+}

@@ -31,6 +31,10 @@ import { STATE_COLOUR, chosenKeys, isMultiSet, pictureKind, pictureUrl, setOf, t
 import type { Slide } from "./manager";
 import { LiveBoundary, livePart } from "./live";
 import { ClipOption, useClipFiles } from "./rounds/ClipOption";
+import { diffOf, type DiffPart } from "./askRow";
+import { setAskTakes } from "./askStore";
+import { DiffNote, DIFF_GLOW_CSS } from "./DiffNote";
+import { QuestionRow } from "./QuestionRow";
 import { askLines, clearPicks, flipPick, modelTake, picksAnswer, setShownOption, usePicks, useWantOption } from "./shownOption";
 import { setColumns } from "@/features/models/float/store";
 
@@ -44,7 +48,7 @@ const PAGE_ASPECT = 1523 / 1167;
 const WHOLE: Crop = { x: 0, y: 0, w: 1, h: 1 };
 
 /** 🧩 SETPICK: `set` is the option's set in a several-set round ("" otherwise); `chosen`: J chose it for that set. */
-type Option = { key: string; label: string; picture: string; crop: Crop; pick: boolean; desc: string; set: string; chosen: boolean; /** 🧩 SETPICK 4 item 8: its look of the round's live part. */ variant?: string; /** 💬 QHUB4: its model take. */ glb?: string; model?: string };
+type Option = { key: string; label: string; picture: string; crop: Crop; pick: boolean; desc: string; set: string; chosen: boolean; /** 🧩 SETPICK 4 item 8: its look of the round's live part. */ variant?: string; /** 💬 QHUB4: its model take. */ glb?: string; model?: string; /** 💬 QHUB6: what makes it different. */ diff?: DiffPart[] };
 
 /* 💬 QHUB4 (J, 29 Nov 06:54: "i would prefer to see the three in model view options instead of the video loops"): an
    option's model take opens in the board's model view (pause and slider); all of them open side by side. */
@@ -57,6 +61,12 @@ export function openTake(o: Option): string {
   f.view({ ...t, ext: "glb" });
   return "";
 }
+/** 💬 QHUB6: the question's model takes and what each does differently, for the model view's bar. */
+export function publishTakes(options: Option[]) {
+  setAskTakes(options.flatMap((x) => { const t = modelTake(x, HELPER_ORIGIN); return t ? [{ model: t.name, key: x.key, label: x.label, says: diffOf(options, x.key).map((d) => d.says) }] : []; }));
+}
+/** 💬 QHUB6 Part 2: whether a slide's options are model takes (it then opens in the model view, not as pictures). */
+export const hasTakes = (options: Option[]) => options.some((o) => !!modelTake(o, HELPER_ORIGIN));
 export function openAllTakes(options: Option[]): string {
   const takes = options.map((o) => modelTake(o, HELPER_ORIGIN)).filter((t): t is { name: string; url: string } => !!t);
   const f = floatHook();
@@ -70,10 +80,10 @@ const modelKey: React.CSSProperties = { height: 24, padding: "0 10px", borderRad
 /** The sets of a slide that need a choice each: a several-set round's; none for a question or a plain round. */
 export const setsOf = (s: Slide): RoundSet[] => (s.kind === "round" && isMultiSet(s.r) ? s.r.sets : []);
 export const optionsOf = (s: Slide): Option[] => s.kind === "question"
-  ? s.d.options.map((o) => ({ key: o.key, label: o.label, picture: o.picture ?? "", crop: WHOLE, pick: o.pick, desc: o.desc, set: "", chosen: false }))
+  ? s.d.options.map((o) => ({ key: o.key, label: o.label, picture: o.picture ?? "", crop: WHOLE, pick: o.pick, desc: o.desc, set: "", chosen: false, ...(o.diff ? { diff: o.diff } : {}), ...(o.glb ? { glb: o.glb, ...(o.model ? { model: o.model } : {}) } : {}) }))
   : s.r.options.map((o) => {
     const set = isMultiSet(s.r) ? setOf(s.r, o.key) : undefined;
-    return { key: o.key, label: o.label, picture: o.picture ?? "", crop: o.crop ?? s.r.crop ?? WHOLE, pick: set ? set.pick === o.key : s.r.pick === o.key, desc: "", set: set?.key ?? "", chosen: !!set && chosenKeys(set).includes(o.key), ...(o.variant ? { variant: o.variant } : {}), ...(o.glb ? { glb: o.glb, ...(o.model ? { model: o.model } : {}) } : {}) };
+    return { key: o.key, label: o.label, picture: o.picture ?? "", crop: o.crop ?? s.r.crop ?? WHOLE, pick: set ? set.pick === o.key : s.r.pick === o.key, desc: o.desc ?? "", ...(o.diff ? { diff: o.diff } : {}), set: set?.key ?? "", chosen: !!set && chosenKeys(set).includes(o.key), ...(o.variant ? { variant: o.variant } : {}), ...(o.glb ? { glb: o.glb, ...(o.model ? { model: o.model } : {}) } : {}) };
   });
 
 /** Item 8: the one picture a round is shown by (the big boxes' thumbnail): Claude's pick, else the first with a picture. */
@@ -557,6 +567,10 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
     setWords(""); setTweaking(false); setSaid(`Tweak for ${o.key.toUpperCase()} sent.`);
   };
 
+  /* 💬 QHUB6 (J, 29 Nov 19:02: "the differences … exemplified better while im going through a view … the outline new
+     updates glow and thers a small explanation"): what the option in view does that the others don't, glowing. */
+  const dif = React.useMemo(() => (o ? diffOf(options, o.key) : []), [options, o]);
+  React.useEffect(() => { publishTakes(options); }, [options]);
   /* 💬 QHUB5 (J, 29 Nov: "a console above or below explaining the exactly what the coordinator wants to know from me"). */
   const asks = askLines(slide.kind === "question"
     ? { who: chat?.code || chat?.name || slide.who, question: slide.d.question, what: slide.d.what, why: slide.d.why, how: slide.d.how }
@@ -576,6 +590,8 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
         style={{ left: SIDE, right: SIDE, top: inStage ? 4 : 8, zIndex: 2, gap: 2, padding: "7px 12px", borderRadius: 9, background: "rgba(10,6,18,.94)", border: `1px solid ${tone}`, fontSize: 13, lineHeight: 1.35, color: SOFT, visibility: "visible" }}>
         {asks.map((l, i) => <div key={i} data-swap-console-line={i === 0 ? "ask" : /^(What|Why|How):/.test(l) ? l.slice(0, l.indexOf(":")).toLowerCase() : o && i === asks.length - (slide.kind === "question" ? 2 : 1) ? "option" : "note"}
           style={i === 0 ? { color: INK, fontWeight: 800, fontSize: 14.5 } : undefined}>{l}</div>)}
+        {o && dif.length ? <DiffNote key={o.key} what={o.key.toUpperCase()} says={dif.map((d) => d.says)} attrs={{ "data-swap-diff": o.key }} /> : null}
+        <QuestionRow style={{ marginTop: 4 }} />
       </div>
       <div ref={stage} data-swap-stage="" data-swap-zoom={zv.z.toFixed(2)} className="absolute overflow-hidden" style={{ left: SIDE, top: consoleSize.h ? consoleSize.h + (inStage ? 10 : 16) : 0, right: SIDE, bottom: STRIP_H + ANSWER_H, cursor: zv.z > 1 ? (drag.current ? "grabbing" : "grab") : "zoom-in", touchAction: "none" }}
         onWheel={(e) => { const r = e.currentTarget.getBoundingClientRect(); zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2); }}
@@ -584,6 +600,12 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
         onPointerMove={(e) => { const d = drag.current; if (d) setView((v) => ({ ...v, x: d.x + e.clientX - d.px, y: d.y + e.clientY - d.py })); }}
         onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}>
         <div data-swap-pan="" className="absolute inset-0" style={{ transform: `translate(${zv.x}px, ${zv.y}px) scale(${zv.z})`, transformOrigin: "50% 50%", transition: drag.current ? "none" : "transform .12s ease-out" }}>
+        <style>{DIFF_GLOW_CSS}</style>
+        {size.w > 0 && o ? (() => {
+          const x = o, kind = pictureKind(x.picture), src = kind ? pictureUrl(base, x.picture) : "";
+          const a = shapeOf(nat[src], x.crop), w = Math.floor(Math.min(size.w, size.h * a)), h = Math.floor(w / a);
+          return <DiffBoxes key={`b:${x.key}`} parts={dif} left={Math.round((size.w - w) / 2)} top={Math.round((size.h - h) / 2)} w={w} h={h} />;
+        })() : null}
         {size.w > 0 ? options.map((x, i) => {
           const kind = pictureKind(x.picture), src = kind ? pictureUrl(base, x.picture) : "", on = i === shown;
           const a = shapeOf(nat[src], x.crop), w = Math.floor(Math.min(size.w, size.h * a)), h = Math.floor(w / a);
@@ -651,4 +673,15 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
     </div>
   );
   return inStage ? view : createPortal(view, document.body);
+}
+
+/** 💬 QHUB6: the parts of the option in view that differ, outlined and glowing on its picture (from `diff[].box`). */
+function DiffBoxes({ parts, left, top, w, h }: { parts: DiffPart[]; left: number; top: number; w: number; h: number }) {
+  const boxed = parts.filter((p) => p.box);
+  if (!boxed.length) return null;
+  return <>{boxed.map((p, i) => { const [bx, by, bw, bh] = p.box!; return (
+    <div key={i} data-swap-diff-box={i} title={p.says} className="qhub6-diff-glow" style={{ position: "absolute", zIndex: 3, pointerEvents: "none", left: left + bx * w, top: top + by * h, width: bw * w, height: bh * h, borderRadius: 6, border: "2px solid #ffd479" }}>
+      <span style={{ position: "absolute", left: 0, top: "100%", marginTop: 3, maxWidth: 260, padding: "2px 7px", borderRadius: 6, fontSize: 11.5, fontWeight: 700, color: "#1c1404", background: "#ffd479", whiteSpace: "normal" }}>{p.says}</span>
+    </div>
+  ); })}</>;
 }

@@ -53,7 +53,7 @@ import { ANSWER_URL, ASK_URL, PageFrame } from "./Decisions";
 import { HeadButtons, RightSpace } from "./inbox/HeadButtons";
 import { LanesBoard } from "./LanesBoard";
 import { paneShown, useRingView } from "./ringView";
-import { RoundGrid, RoundSwap, SafePicture, SwapButton, optionsOf, pickPicture, type OnAnswer } from "./RoundSwap";
+import { RoundGrid, RoundSwap, SafePicture, SwapButton, hasTakes, openAllTakes, openTake, optionsOf, pickPicture, publishTakes, type OnAnswer } from "./RoundSwap";
 import { bigOnOpen, picksAnswer, togglePick, withWordQuestions, useShownOption, useWantOption, wantOption } from "./shownOption";
 import { QuestionInChat } from "./coordpanel/QuestionInChat";
 import { Workspace } from "@/features/studio/Workspace";
@@ -91,6 +91,12 @@ import {
 } from "./manager";
 import { cubesOf, rimLook, stepsOf } from "./manager";
 import { chatColours, iconOf, tint } from "./chatLook";
+import { askChips, roundsByChat } from "./askRow";
+import { QuestionStack, type QBox } from "./panel/QuestionStack";
+import { askTime } from "./inbox/inbox.ts";
+import { modelTake as takeOf } from "./shownOption";
+import { chatColour as ownColour } from "./chatLook";
+import { setAskChips, setAskOn, setRoundFiles, useAsks } from "./askStore";
 import { ChatColours, useChatColour } from "./chatTone";
 import { onRing as ridesRing } from "./ringtidy";
 import type { Ask } from "./inbox/inbox";
@@ -489,7 +495,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
   const leadKeys = (
     <>
       {feeds.questions ? <QuestionsButton count={asks.length} words="" label={labelOf(chat)} onOpen={() => { if (q) onFold?.(); else if (newest) onAsk(newest.id); }} /> : null}
-      {feeds.pictures ? <CubeButton count={cube} checks={checks} label={chat.name} onOpen={onCube} /> : null}
+      {/* 💬 QHUB6 (J, 29 Nov 18:52: "duplicate cube buttons on each panel, keep the one in the top"): the cube is the head's only, next to the name. */}
     </>
   );
   const info = <InfoLine chat={chat} picks={feeds} set={markSet} now={now} age={age} askedAt={askedAt} lead={leadKeys} asked={asked} onEffort={(m, e) => void onModel(m, e)} />;
@@ -541,7 +547,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
           </b>
           {/* 🎛️ PANEL2 (J, 24 Nov: "dont keep these up consuming space at all times … at the very bottom of the converstaion"): the memory bar and its kinds sit at the foot of this chat's own conversation now (`pills`). */}
           <QuestionsButton count={asks.length} words="" label={labelOf(chat)} onOpen={() => { if (q) onFold?.(); else if (newest) onAsk(newest.id); }} />
-          <CubeButton count={cube} label={chat.name} onOpen={onCube} />
+          <CubeButton count={cube} checks={checks} label={chat.name} onOpen={onCube} />
         </span>
         <span className="inline-flex shrink-0 items-end gap-1.5" style={{ minHeight: 20 }}>
         </span>
@@ -857,7 +863,7 @@ function LookStack({ chat, items, shown, filled, onShow, onFill, onQuestion, onL
    addresses that chat while its round is open (`toChat` on MessageVoid). */
 
 /** The cube opened over the column: the things to look at, and the picture rounds (which open as slides). */
-function CubePage({ feed, chat, asks: waiting, onAsk, base, away, picked = null, onPick, onBack, onSlide, onCheck, onChoose, onDelete, slides = [], stack }: { /** 🧩 SETPICK 3: the open slides (for each one's thumbnail), and what the one card's presses do. */ slides?: Slide[]; /** 🧩 SETPICK 4 part G: what this cube holds, newest first (`cubesOf`), and how a question of it opens. */ asks: Ask[]; onAsk?: (id: string) => void; stack?: { shown: string | null; filled: boolean; onShow: (id: string) => void; onFill: (id: string, on: boolean) => void; onQuestion: (id: string) => void; onLine: (id: string) => void }; feed: LanesFeed; chat: LaneChat; base: string; away?: boolean; picked?: string | null; onPick?: (id: string) => void; onBack: () => void; onSlide: (id: string) => void; onCheck: (id: string) => Promise<string>; onChoose: (roundId: string, key: string) => Promise<string>; onDelete: (id: string) => void }) {
+function CubePage({ feed, chat, asks: waiting, onAsk, base, away, picked = null, onPick, onBack, onSlide, onCheck, onChoose, onDelete, slides = [], stack }: { /** 🧩 SETPICK 3: the open slides (for each one's thumbnail), and what the one card's presses do. */ slides?: Slide[]; /** 🧩 SETPICK 4 part G: what this cube holds, newest first (`cubesOf`), and how a question of it opens. */ asks: Ask[]; onAsk?: (id: string) => void; stack?: { shown: string | null; filled: boolean; onShow: (id: string) => void; onFill: (id: string, on: boolean) => void; onQuestion: (id: string) => void; onLine: (id: string) => void; /** 💬 QHUB6 Part 3. */ pinned: string | null; onPreview: (id: string | null) => void; onOpen: (sl: Slide) => void; onAnswer: (sl: Slide, answer: string) => Promise<string> }; feed: LanesFeed; chat: LaneChat; base: string; away?: boolean; picked?: string | null; onPick?: (id: string) => void; onBack: () => void; onSlide: (id: string) => void; onCheck: (id: string) => Promise<string>; onChoose: (roundId: string, key: string) => Promise<string>; onDelete: (id: string) => void }) {
   const { checks } = cubeOf(feed, chat);
   const rounds = React.useMemo(() => waiting.flatMap((a) => (a.kind === "round" ? [a.r] : [])), [waiting]);
   const [said, setSaid] = React.useState<Record<string, string>>({});
@@ -871,6 +877,24 @@ function CubePage({ feed, chat, asks: waiting, onAsk, base, away, picked = null,
         : { id: a.id, kind: "question", title: a.d.question, src: sl ? pickPicture(sl, base) : "", pictures: sl ? a.d.options.filter((o) => !!o.picture).length : 0, slide: !!sl };
     });
   }, [slides, waiting, base]);
+  /* 💬 QHUB6 Part 3 (J, 29 Nov ~19:50): one box per question, stacked, its options the slideshow (`QuestionStack`). */
+  const tones = React.useContext(ChatColours);
+  const boxSlides = React.useMemo(() => {
+    const byId = new Map(slides.map((x) => [x.id, x] as const));
+    return new Map(waiting.map((a): [string, Slide] => {
+      const sl = byId.get(a.id);
+      if (sl) return [a.id, sl];
+      const who = (feed ? chatsAbout(feed, a.kind === "round" ? a.r.lane : (a.d.askedBy || a.d.about))[0] : undefined) ?? chat;
+      return [a.id, a.kind === "question" ? { kind: "question", id: a.id, title: a.d.question, who: who.name, chat: who, d: a.d } : { kind: "round", id: a.id, title: a.r.title, who: who.name, chat: who, r: a.r }];
+    }));
+  }, [slides, waiting, feed, chat]);
+  const boxes = React.useMemo<QBox[]>(() => waiting.flatMap((a): QBox[] => {
+    const sl = boxSlides.get(a.id);
+    if (!sl) return [];
+    const who = sl.chat ?? chat;
+    return [{ id: a.id, kind: a.kind, title: sl.title, chat: who.id, code: who.code || who.name, icon: iconOf(who.emoji || "💬"), tone: tones.get(who.id) ?? ownColour(who), at: askTime(a), multi: a.kind === "question" && a.d.multi !== false,
+      options: optionsOf(sl).map((o) => ({ key: o.key, label: o.label, desc: o.desc, still: o.picture && pictureKind(o.picture) === "image" && base ? pictureUrl(base, o.picture) : "", take: takeOf(o, HELPER_ORIGIN) })) }];
+  }), [waiting, boxSlides, chat, tones, base]);
   const small: React.CSSProperties = { height: 26, padding: "0 10px", borderRadius: 8, fontSize: 11.5, fontWeight: 700, color: INK, background: "rgba(255,255,255,.14)", border: "1px solid rgba(255,255,255,.3)" };
   return (
     <article data-manager-cube-page={chat.id} className="flex flex-col gap-2" style={{ color: INK }}>
@@ -878,7 +902,8 @@ function CubePage({ feed, chat, asks: waiting, onAsk, base, away, picked = null,
       {/* 💬 CARDLINE item 3: the "Looks right" confirmation checks are gone (cubeOf no longer gathers them). */}
       {/* 🔀 SWAP (J, 7:55 pm: "they should match the one open … the images also shouldnt stay within the coordinator panel"):
           docked, a round is one line here and opens in place of the board, the same view as everywhere else. */}
-      {away && stack && items.length ? <LookStack chat={chat} items={items} shown={stack.shown} filled={stack.filled} onShow={stack.onShow} onFill={stack.onFill} onQuestion={stack.onQuestion} onLine={stack.onLine} onDelete={onDelete} /> : null}
+      {away && stack && boxes.length ? <QuestionStack boxes={boxes} open={stack.pinned} onPreview={stack.onPreview} onOpen={(id) => { const sl = boxSlides.get(id); if (sl) stack.onOpen(sl); }}
+        onChoose={(id, answer) => { const sl = boxSlides.get(id); return sl ? stack.onAnswer(sl, answer) : Promise.resolve("Not sent: that question is gone."); }} onLine={stack.onLine} /> : null}
       {/* 🧩 SETPICK 4 part G: undocked, the cube's written questions too, newest first, each opening as its question. */}
       {away ? null : waiting.flatMap((a, i) => (a.kind === "question" ? [(
         <Block key={a.id} kind="lantern" seed={a.id} at={i} data-manager-cube-question={a.id} className="flex items-center gap-2 rounded-lg" style={{ padding: "9px 12px" }}>
@@ -1552,12 +1577,63 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     if (useWantOption.getState().want?.id !== bigSlide.id) wantOption(bigSlide.id, key);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bigSlide?.id]);
+  /* 💬 QHUB6 (J, 29 Nov 18:58): the question row in the model view's bar and the big view's strip: one chip per asking
+     chat in its colour; the question shown last stays "on" (its model take in the model view keeps the colour). */
+  React.useEffect(() => { setAskChips(askChips(askedAll, (id) => tones.get(id) ?? "#ffd479", (e) => iconOf(e))); }, [askedAll, tones]);
+  React.useEffect(() => { if (bigSlide) setAskOn(bigSlide.id); }, [bigSlide?.id]);
+  /* 💬 QHUB6 item 5: the files' takes by chat and round. */
+  React.useEffect(() => {
+    setRoundFiles(roundsByChat(feed?.rounds ?? [], (lane) => {
+      const c = feed ? chatsAbout(feed, lane)[0] : undefined;
+      return c ? { code: c.code || c.name, icon: c.emoji ? iconOf(c.emoji) : "💬", tone: tones.get(c.id) ?? "#9fe3ff" } : null;
+    }));
+  }, [feed, tones]);
+  const askWant = useAsks((x) => x.want);
+  React.useEffect(() => {
+    if (!askWant) return;
+    const at = slides.findIndex((x) => x.id === askWant.id);
+    setAskOn(askWant.id);
+    if (at >= 0) showInChat(at, null); else openQuestionHere(askWant.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askWant?.n]);
+  const [pinnedAsk, setPinnedAsk] = React.useState<string | null>(null);
+  const previewed = React.useRef<string | null>(null);
   const stack = {
     shown: slideAt !== null ? slides[Math.min(slideAt, slides.length - 1)]?.id ?? null : null, filled: fill,
     onShow: (id: string) => { if (showSlide(id)) setFill(false); },
     onFill: (id: string, on: boolean) => { if (showSlide(id)) setFill(on); },
     onQuestion: (id: string) => openQuestionHere(id),
     onLine: (id: string) => { if (showSlide(id)) { setFill(false); setLineFocus((k) => k + 1); } else openQuestionHere(id); },
+    /* 💬 QHUB6 Part 3 (J: "it should ONLY open on hover unless clicked not open permanently"): pointing previews a
+       picture question on the board and leaving takes it away again; a press opens it for good (model takes in the model
+       view), a press again closes it. Model-take questions preview inside their own box only (a live model there). */
+    pinned: pinnedAsk,
+    onPreview: (id: string | null) => {
+      if (pinnedAsk) return;
+      if (id === null) { if (previewed.current) { previewed.current = null; setSlideAt(null); } return; }
+      const sl = slides.find((x) => x.id === id);
+      if (!sl || hasTakes(optionsOf(sl))) return;
+      if (showSlide(id)) { setFill(false); previewed.current = id; }
+    },
+    onOpen: (sl: Slide) => {
+      previewed.current = null;
+      if (pinnedAsk === sl.id) { setPinnedAsk(null); setSlideAt(null); return; }
+      setPinnedAsk(sl.id);
+      const at = slides.findIndex((x) => x.id === sl.id);
+      if (at < 0) { showWordQuestion(sl, null); return; }
+      showInChat(at, null);
+      if (!hasTakes(optionsOf(sl))) setFill(true);
+    },
+    onAnswer: async (sl: Slide, answer: string) => {
+      /* A round takes one of its letters; J's own words on a round go to its chat as a note (a round has no free answer). */
+      if (sl.kind === "round" && !optionsOf(sl).some((o) => o.key === answer)) {
+        const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "note", target: sl.id, text: `J's answer to "${sl.title}": ${answer}` }, true);
+        return r.ok ? "" : r.says;
+      }
+      const r = await choose(sl, answer);
+      if (pinnedAsk === sl.id) setPinnedAsk(null);
+      return r;
+    },
   };
   const notePlainPick = (id: string, key: string) => setSetPicks((m) => { const n = { ...m, [id]: { "": key } }; keep(SET_PICKS_KEY, n); return n; });
   /* 📋 QHUB2: the coordinator chat's question card opens a question on the board, one at a time, and a letter there shows that option big. */
@@ -1565,9 +1641,36 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     const sl = slides[at];
     if (!sl) return;
     markSeen(sl.id);
+    /* 💬 QHUB6 Part 2 (J, 29 Nov 19:18: "I would prefer the model view was the default view instead of these images when
+       clicking on a question … I want model view to instantly swap between each on hover of options and all 4 show when
+       i click on a question"): a question whose options are model takes opens them all side by side in the model view;
+       pointing at a letter brings that take up alone at once (it is already loaded). */
+    const opts = optionsOf(sl);
+    if (hasTakes(opts)) {
+      setAskOn(sl.id);
+      publishTakes(opts);
+      const o = key ? opts.find((x) => x.key === key) : null;
+      const said = o ? openTake(o) : openAllTakes(opts);
+      if (!said) { setSlideAt(null); return; }
+    }
     if (isDocked) setOpened(null);
     setSlideAt(at);
     if (key) { setFill(true); wantOption(sl.id, key); }
+  };
+  /* 💬 QHUB6 Part 2 (J, 19:18: "the how quick may a flip turn speed up … one has 4 abcd options but i cant see any when i
+     click on it"): a question with no pictures has no board slide; its model takes open in the model view, else a press
+     opens its page (every option with its words) in the C-Panel. Pointing at its letters opens nothing then. */
+  const showWordQuestion = (sl: Slide | undefined, key: string | null) => {
+    if (!sl) return;
+    const opts = optionsOf(sl);
+    if (hasTakes(opts)) {
+      setAskOn(sl.id);
+      publishTakes(opts);
+      const o = key ? opts.find((x) => x.key === key) : null;
+      if (o) openTake(o); else openAllTakes(opts);
+      return;
+    }
+    if (!key) { setAskOn(sl.id); openQuestionHere(sl.id); }
   };
   /* 💬 QHUB4 Part 3: one question card for `list` (indexes into it), opening its slide on the board. */
   const cardFor = (list: Slide[], tone: string, inLine = false) => {
@@ -1576,7 +1679,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     const g = (at: number) => slides.findIndex((x) => x.id === list[at]?.id);
     /* A press on the card is the card's, not the pane's (no fold, no flip). */
     return <div data-pane-question="" onClick={(e) => e.stopPropagation()}><QuestionInChat inLine={inLine} slides={list} openAt={on >= 0 ? on : null} tone={tone}
-      onShow={(at, key) => showInChat(g(at), key)} onChoose={choose} onTweak={(at) => { showInChat(g(at), null); setLineFocus((k) => k + 1); }} onDone={() => setSlideAt(null)} /></div>;
+      onShow={(at, key) => { const i = g(at); if (i >= 0) showInChat(i, key); else showWordQuestion(list[at], key); }} onChoose={choose} onTweak={(at) => { showInChat(g(at), null); setLineFocus((k) => k + 1); }} onDone={() => setSlideAt(null)} /></div>;
   };
   const choose = async (s: Slide, key: string): Promise<string> => {
     if (s.kind === "round") {
