@@ -1842,6 +1842,15 @@
     },
     {
       "commit": "lane",
+      "at": "2026-11-29T03:10:00Z",
+      "added": [
+        { "words": "📋 On an open question or round on the board, A, B and C swap again: only the option you picked shows", "where": "[data-swap-letter]", "open": [], "in": "Builder → a question or round → One at a time", "explain": "Live and clip options were all showing on top of each other, so the letters seemed to do nothing." }
+      ],
+      "removed": [],
+      "merge": 253
+    },
+    {
+      "commit": "lane",
       "at": "2026-11-28T01:30:38Z",
       "added": [
         { "words": "Park always keeps a prompt, pictures and all: no more “too full”", "where": "[data-park-tray]", "in": "Builder, the coordinator box", "explain": "Parked prompts are kept in a bigger store in this browser now, so parking a prompt with pictures always works; what was parked before is moved over and kept." },
@@ -1856,7 +1865,7 @@
         { "words": "“Not parked: this browser is too full to keep it”" },
         { "words": "The row of pasted pictures beside the box: each picture sits on its own line instead" }
       ],
-      "merge": 253
+      "merge": 254
     }
   ]
 }
