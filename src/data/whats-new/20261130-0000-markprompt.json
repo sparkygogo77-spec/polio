@@ -1,0 +1,8 @@
+{
+  "commit": "lane",
+  "at": "2026-11-30T00:00:00Z",
+  "added": [
+    { "words": "A picture you paste or drop in a chat pane's line now goes to that chat with your words, set where your cursor was", "where": "[data-manager-say-pics]", "open": [], "in": "Builder → Agents → any chat pane, its › line (\"Say something to …\")", "explain": "The picture shows as a small numbered copy beside the line, and the line says [pic 1] where it sits. Press the copy to take it out. Send and Note both carry it; the chat reads it where your words say [picture 1]." }
+  ],
+  "removed": []
+}
