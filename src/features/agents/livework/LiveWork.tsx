@@ -19,7 +19,7 @@ import { useLive } from "../feed";
 import { pressCoordinator, useAgents } from "../store";
 import { chatsById, fileName, sampleAsks, sampleChats, sampleEvents, selectorsFor, useLiveWork, watchLive, workingOf, type AskPart, type Working } from "./live";
 import { talkTo, useLiveTalk } from "./talk";
-import { useLiveOn } from "./LiveSwitch";
+import { useLiveLook, useLiveOn } from "./LiveSwitch";
 
 const INK = "#f6f1ff", DIM = "#a9b3c7";
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
@@ -72,6 +72,8 @@ function find(p: AskPart, layer: DOMRect): Box | null {
   return null;
 }
 
+const GHOST_FULL = 80;
+
 function OnPart({ w, box, frame, talking }: { w: Working; box: Box; frame: { w: number; h: number }; talking: boolean }) {
   const [hover, setHover] = React.useState(false);
   const badge = [w.emoji, w.code].filter(Boolean).join(" ");
@@ -86,11 +88,19 @@ function OnPart({ w, box, frame, talking }: { w: Working; box: Box; frame: { w: 
   const below = box.y + box.h + 150 < frame.h;
   const cardX = Math.max(6, Math.min(box.x, frame.w - CARD_W - 6));
   const cardY = below ? box.y + box.h + 8 : Math.max(6, box.y - 8);
+  const ghost = useLiveLook((s) => s.look) === "ghost";
+  /* Ghost: how full the outline is, by the lines changed so far (a sliver at once, full at GHOST_FULL lines). */
+  const fill = Math.max(0.08, Math.min(1, (w.lines + (w.gone ?? 0)) / GHOST_FULL));
+  const cx = ghost ? box.x + 6 : box.x + box.w - 6, cy = ghost ? box.y + Math.max(4, box.h - 34) : box.y + box.h - 8;
   return (
     <>
-      <div data-livework-part={w.chat} aria-hidden style={{ position: "absolute", left: box.x - 3, top: box.y - 3, width: box.w + 6, height: box.h + 6, border: `1.5px solid ${w.colour}`, borderRadius: 8, boxShadow: `0 0 14px ${w.colour}66, 0 0 14px ${w.colour}22 inset`, transition: "all .6s cubic-bezier(.2,.8,.2,1)", pointerEvents: "none", animation: reduced() ? undefined : "livework-breathe 1.8s ease-in-out infinite" }} />
+      {ghost ? (
+        <div data-livework-part={w.chat} data-livework-ghost={Math.round(fill * 100)} aria-hidden style={{ position: "absolute", left: box.x - 3, top: box.y - 3, width: box.w + 6, height: box.h + 6, border: `1.5px dashed ${w.colour}`, borderRadius: 8, overflow: "hidden", transition: "all .6s cubic-bezier(.2,.8,.2,1)", pointerEvents: "none", animation: reduced() ? undefined : "livework-breathe 1.8s ease-in-out infinite" }}>
+          <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: `${fill * 100}%`, background: `linear-gradient(to top, ${w.colour}38, ${w.colour}14)`, borderTop: `1px dashed ${w.colour}aa`, transition: "height .8s cubic-bezier(.2,.8,.2,1)" }} />
+        </div>
+      ) : <div data-livework-part={w.chat} aria-hidden style={{ position: "absolute", left: box.x - 3, top: box.y - 3, width: box.w + 6, height: box.h + 6, border: `1.5px solid ${w.colour}`, borderRadius: 8, boxShadow: `0 0 14px ${w.colour}66, 0 0 14px ${w.colour}22 inset`, transition: "all .6s cubic-bezier(.2,.8,.2,1)", pointerEvents: "none", animation: reduced() ? undefined : "livework-breathe 1.8s ease-in-out infinite" }} />}
       <div data-livework-cursor={w.chat} data-livework-file={w.file} data-talking={talking ? "1" : undefined}
-        style={{ position: "absolute", left: 0, top: 0, transform: `translate(${Math.round(box.x + box.w - 6)}px, ${Math.round(box.y + box.h - 8)}px)`, transition: "transform .9s cubic-bezier(.2,.8,.2,1)", zIndex: hover ? 3 : 2, pointerEvents: "none" }}>
+        style={{ position: "absolute", left: 0, top: 0, transform: `translate(${Math.round(cx)}px, ${Math.round(cy)}px)`, transition: "transform .9s cubic-bezier(.2,.8,.2,1)", zIndex: hover ? 3 : 2, pointerEvents: "none" }}>
         <button type="button" aria-label={`${badge} is changing this: ${fileName(w.file)}. Press to talk to it`} onClick={press} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
           style={{ pointerEvents: "auto", display: "flex", alignItems: "flex-start", gap: 2, padding: 0, background: "none", border: 0, cursor: "pointer", animation: reduced() ? undefined : "livework-bob 2.4s ease-in-out infinite" }}>
           <Arrow colour={w.colour} />
@@ -102,14 +112,14 @@ function OnPart({ w, box, frame, talking }: { w: Working; box: Box; frame: { w: 
           </div>
         ) : null}
       </div>
-      <div data-livework-card={w.chat} style={{ position: "absolute", left: cardX, top: cardY, transform: below ? undefined : "translateY(-100%)", width: CARD_W, padding: "6px 10px 7px", borderRadius: 10, background: "rgba(8,5,18,.88)", border: `1px solid ${w.colour}66`, boxShadow: `0 0 16px ${w.colour}33`, pointerEvents: "none", zIndex: 1 }}>
+      {ghost ? null : <div data-livework-card={w.chat} style={{ position: "absolute", left: cardX, top: cardY, transform: below ? undefined : "translateY(-100%)", width: CARD_W, padding: "6px 10px 7px", borderRadius: 10, background: "rgba(8,5,18,.88)", border: `1px solid ${w.colour}66`, boxShadow: `0 0 16px ${w.colour}33`, pointerEvents: "none", zIndex: 1 }}>
         <div style={{ display: "flex", gap: 6, alignItems: "baseline", font: `600 11px/16px ${mono}`, color: w.colour, marginBottom: 3 }}>
           <span style={{ minWidth: 0, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{fileName(w.file)}</span>
           <span style={{ color: DIM, fontWeight: 500 }}>{counts}</span>
         </div>
         {w.add ? <TypeIn text={w.add} colour={w.colour} /> : <div style={{ font: `11.5px/1.45 ${mono}`, color: DIM }}>changing it…</div>}
         {w.doing ? <div style={{ marginTop: 4, font: `11px/15px ${mono}`, color: DIM }}>▸ {w.doing}</div> : null}
-      </div>
+      </div>}
     </>
   );
 }

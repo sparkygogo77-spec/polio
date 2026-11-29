@@ -30,6 +30,7 @@ import { ASK_URL } from "./Decisions";
 import { STATE_COLOUR, chosenKeys, isMultiSet, pictureKind, pictureUrl, setOf, type Crop, type RoundSet } from "./lanes";
 import type { Slide } from "./manager";
 import { LiveBoundary, livePart } from "./live";
+import { setShownOption } from "./shownOption";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 const INK = "#f6f1ff", SOFT = "#d9d0ee";
@@ -400,6 +401,9 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
   }, [n]);
   const shown = held && prev !== null ? prev : at;
   const o = options[shown];
+  /* 🎯 PANELPICKS: the option on screen, for Tweak and the chat line (cleared when the swap view closes). */
+  React.useEffect(() => { setShownOption(o ? { id: slide.id, key: o.key, label: o.label } : null); }, [slide.id, o?.key, o?.label]);
+  React.useEffect(() => () => setShownOption(null), []);
   /* 🧩 SETPICK 4 Part E item 11 (J, 26 Nov: "middle one being zoomable and movable"): the one in view zooms with the
      wheel (toward the pointer) and moves with a drag; a double-click, 0, or the chip puts it back to fit. A new option
      starts at fit. */
@@ -439,9 +443,12 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
     };
     const up = (e: KeyboardEvent) => {
       if (e.key === " " || e.code === "Space") {
+        /* 🎯 PANELPICKS (J, 29 Nov: "buttons dont work"): letting go of Space always ends the flick, even in a field,
+           or a Space pressed before the focus moved left "held" on and every letter showed the old option. */
+        setHeld(false);
         const t = e.target as HTMLElement | null;
         if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
-        e.preventDefault(); e.stopImmediatePropagation(); setHeld(false);
+        e.preventDefault(); e.stopImmediatePropagation();
       }
     };
     const lost = () => setHeld(false);
@@ -543,7 +550,7 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
       <div data-swap-strip="" className="absolute flex items-center gap-2" style={{ left: 0, right: 0, bottom: 0, height: STRIP_H, padding: "0 10px", background: "rgba(10,6,18,.96)", borderTop: "1px solid rgba(255,255,255,.14)", fontSize: 12.5 }}>
         <div className="flex gap-1">
           {options.map((x, i) => (
-            <button key={x.key} type="button" data-swap-letter={x.key} aria-pressed={i === shown} title={x.label} onClick={() => go(i)}
+            <button key={x.key} type="button" data-swap-letter={x.key} aria-pressed={i === shown} title={x.label} onClick={() => { setHeld(false); go(i); }}
               style={{ ...btn, width: 32, padding: 0, fontWeight: 900, ...(i === shown ? { color: "#04121c", background: "#fff", borderColor: "#fff" } : null) }}>{x.key.toUpperCase()}</button>
           ))}
         </div>
