@@ -92,6 +92,10 @@ import {
 import { cubesOf, rimLook, stepsOf } from "./manager";
 import { chatColours, iconOf, tint } from "./chatLook";
 import { askChips, roundsByChat } from "./askRow";
+import { QuestionStack, type QBox } from "./panel/QuestionStack";
+import { askTime } from "./inbox/inbox.ts";
+import { modelTake as takeOf } from "./shownOption";
+import { chatColour as ownColour } from "./chatLook";
 import { setAskChips, setAskOn, setRoundFiles, useAsks } from "./askStore";
 import { ChatColours, useChatColour } from "./chatTone";
 import { onRing as ridesRing } from "./ringtidy";
@@ -859,7 +863,7 @@ function LookStack({ chat, items, shown, filled, onShow, onFill, onQuestion, onL
    addresses that chat while its round is open (`toChat` on MessageVoid). */
 
 /** The cube opened over the column: the things to look at, and the picture rounds (which open as slides). */
-function CubePage({ feed, chat, asks: waiting, onAsk, base, away, picked = null, onPick, onBack, onSlide, onCheck, onChoose, onDelete, slides = [], stack }: { /** 🧩 SETPICK 3: the open slides (for each one's thumbnail), and what the one card's presses do. */ slides?: Slide[]; /** 🧩 SETPICK 4 part G: what this cube holds, newest first (`cubesOf`), and how a question of it opens. */ asks: Ask[]; onAsk?: (id: string) => void; stack?: { shown: string | null; filled: boolean; onShow: (id: string) => void; onFill: (id: string, on: boolean) => void; onQuestion: (id: string) => void; onLine: (id: string) => void }; feed: LanesFeed; chat: LaneChat; base: string; away?: boolean; picked?: string | null; onPick?: (id: string) => void; onBack: () => void; onSlide: (id: string) => void; onCheck: (id: string) => Promise<string>; onChoose: (roundId: string, key: string) => Promise<string>; onDelete: (id: string) => void }) {
+function CubePage({ feed, chat, asks: waiting, onAsk, base, away, picked = null, onPick, onBack, onSlide, onCheck, onChoose, onDelete, slides = [], stack }: { /** 🧩 SETPICK 3: the open slides (for each one's thumbnail), and what the one card's presses do. */ slides?: Slide[]; /** 🧩 SETPICK 4 part G: what this cube holds, newest first (`cubesOf`), and how a question of it opens. */ asks: Ask[]; onAsk?: (id: string) => void; stack?: { shown: string | null; filled: boolean; onShow: (id: string) => void; onFill: (id: string, on: boolean) => void; onQuestion: (id: string) => void; onLine: (id: string) => void; /** 💬 QHUB6 Part 3. */ pinned: string | null; onPreview: (id: string | null) => void; onOpen: (sl: Slide) => void; onAnswer: (sl: Slide, answer: string) => Promise<string> }; feed: LanesFeed; chat: LaneChat; base: string; away?: boolean; picked?: string | null; onPick?: (id: string) => void; onBack: () => void; onSlide: (id: string) => void; onCheck: (id: string) => Promise<string>; onChoose: (roundId: string, key: string) => Promise<string>; onDelete: (id: string) => void }) {
   const { checks } = cubeOf(feed, chat);
   const rounds = React.useMemo(() => waiting.flatMap((a) => (a.kind === "round" ? [a.r] : [])), [waiting]);
   const [said, setSaid] = React.useState<Record<string, string>>({});
@@ -873,6 +877,24 @@ function CubePage({ feed, chat, asks: waiting, onAsk, base, away, picked = null,
         : { id: a.id, kind: "question", title: a.d.question, src: sl ? pickPicture(sl, base) : "", pictures: sl ? a.d.options.filter((o) => !!o.picture).length : 0, slide: !!sl };
     });
   }, [slides, waiting, base]);
+  /* 💬 QHUB6 Part 3 (J, 29 Nov ~19:50): one box per question, stacked, its options the slideshow (`QuestionStack`). */
+  const tones = React.useContext(ChatColours);
+  const boxSlides = React.useMemo(() => {
+    const byId = new Map(slides.map((x) => [x.id, x] as const));
+    return new Map(waiting.map((a): [string, Slide] => {
+      const sl = byId.get(a.id);
+      if (sl) return [a.id, sl];
+      const who = (feed ? chatsAbout(feed, a.kind === "round" ? a.r.lane : (a.d.askedBy || a.d.about))[0] : undefined) ?? chat;
+      return [a.id, a.kind === "question" ? { kind: "question", id: a.id, title: a.d.question, who: who.name, chat: who, d: a.d } : { kind: "round", id: a.id, title: a.r.title, who: who.name, chat: who, r: a.r }];
+    }));
+  }, [slides, waiting, feed, chat]);
+  const boxes = React.useMemo<QBox[]>(() => waiting.flatMap((a): QBox[] => {
+    const sl = boxSlides.get(a.id);
+    if (!sl) return [];
+    const who = sl.chat ?? chat;
+    return [{ id: a.id, kind: a.kind, title: sl.title, chat: who.id, code: who.code || who.name, icon: iconOf(who.emoji || "💬"), tone: tones.get(who.id) ?? ownColour(who), at: askTime(a), multi: a.kind === "question" && a.d.multi !== false,
+      options: optionsOf(sl).map((o) => ({ key: o.key, label: o.label, desc: o.desc, still: o.picture && pictureKind(o.picture) === "image" && base ? pictureUrl(base, o.picture) : "", take: takeOf(o, HELPER_ORIGIN) })) }];
+  }), [waiting, boxSlides, chat, tones, base]);
   const small: React.CSSProperties = { height: 26, padding: "0 10px", borderRadius: 8, fontSize: 11.5, fontWeight: 700, color: INK, background: "rgba(255,255,255,.14)", border: "1px solid rgba(255,255,255,.3)" };
   return (
     <article data-manager-cube-page={chat.id} className="flex flex-col gap-2" style={{ color: INK }}>
@@ -880,7 +902,8 @@ function CubePage({ feed, chat, asks: waiting, onAsk, base, away, picked = null,
       {/* 💬 CARDLINE item 3: the "Looks right" confirmation checks are gone (cubeOf no longer gathers them). */}
       {/* 🔀 SWAP (J, 7:55 pm: "they should match the one open … the images also shouldnt stay within the coordinator panel"):
           docked, a round is one line here and opens in place of the board, the same view as everywhere else. */}
-      {away && stack && items.length ? <LookStack chat={chat} items={items} shown={stack.shown} filled={stack.filled} onShow={stack.onShow} onFill={stack.onFill} onQuestion={stack.onQuestion} onLine={stack.onLine} onDelete={onDelete} /> : null}
+      {away && stack && boxes.length ? <QuestionStack boxes={boxes} open={stack.pinned} onPreview={stack.onPreview} onOpen={(id) => { const sl = boxSlides.get(id); if (sl) stack.onOpen(sl); }}
+        onChoose={(id, answer) => { const sl = boxSlides.get(id); return sl ? stack.onAnswer(sl, answer) : Promise.resolve("Not sent: that question is gone."); }} onLine={stack.onLine} /> : null}
       {/* 🧩 SETPICK 4 part G: undocked, the cube's written questions too, newest first, each opening as its question. */}
       {away ? null : waiting.flatMap((a, i) => (a.kind === "question" ? [(
         <Block key={a.id} kind="lantern" seed={a.id} at={i} data-manager-cube-question={a.id} className="flex items-center gap-2 rounded-lg" style={{ padding: "9px 12px" }}>
@@ -1573,12 +1596,44 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     if (at >= 0) showInChat(at, null); else openQuestionHere(askWant.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [askWant?.n]);
+  const [pinnedAsk, setPinnedAsk] = React.useState<string | null>(null);
+  const previewed = React.useRef<string | null>(null);
   const stack = {
     shown: slideAt !== null ? slides[Math.min(slideAt, slides.length - 1)]?.id ?? null : null, filled: fill,
     onShow: (id: string) => { if (showSlide(id)) setFill(false); },
     onFill: (id: string, on: boolean) => { if (showSlide(id)) setFill(on); },
     onQuestion: (id: string) => openQuestionHere(id),
     onLine: (id: string) => { if (showSlide(id)) { setFill(false); setLineFocus((k) => k + 1); } else openQuestionHere(id); },
+    /* 💬 QHUB6 Part 3 (J: "it should ONLY open on hover unless clicked not open permanently"): pointing previews a
+       picture question on the board and leaving takes it away again; a press opens it for good (model takes in the model
+       view), a press again closes it. Model-take questions preview inside their own box only (a live model there). */
+    pinned: pinnedAsk,
+    onPreview: (id: string | null) => {
+      if (pinnedAsk) return;
+      if (id === null) { if (previewed.current) { previewed.current = null; setSlideAt(null); } return; }
+      const sl = slides.find((x) => x.id === id);
+      if (!sl || hasTakes(optionsOf(sl))) return;
+      if (showSlide(id)) { setFill(false); previewed.current = id; }
+    },
+    onOpen: (sl: Slide) => {
+      previewed.current = null;
+      if (pinnedAsk === sl.id) { setPinnedAsk(null); setSlideAt(null); return; }
+      setPinnedAsk(sl.id);
+      const at = slides.findIndex((x) => x.id === sl.id);
+      if (at < 0) { showWordQuestion(sl, null); return; }
+      showInChat(at, null);
+      if (!hasTakes(optionsOf(sl))) setFill(true);
+    },
+    onAnswer: async (sl: Slide, answer: string) => {
+      /* A round takes one of its letters; J's own words on a round go to its chat as a note (a round has no free answer). */
+      if (sl.kind === "round" && !optionsOf(sl).some((o) => o.key === answer)) {
+        const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "note", target: sl.id, text: `J's answer to "${sl.title}": ${answer}` }, true);
+        return r.ok ? "" : r.says;
+      }
+      const r = await choose(sl, answer);
+      if (pinnedAsk === sl.id) setPinnedAsk(null);
+      return r;
+    },
   };
   const notePlainPick = (id: string, key: string) => setSetPicks((m) => { const n = { ...m, [id]: { "": key } }; keep(SET_PICKS_KEY, n); return n; });
   /* 📋 QHUB2: the coordinator chat's question card opens a question on the board, one at a time, and a letter there shows that option big. */
