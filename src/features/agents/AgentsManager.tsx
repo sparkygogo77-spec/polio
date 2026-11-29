@@ -481,6 +481,23 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
     setSaid(r || SAY_WHEN);
     if (!r) { setText(""); keptMine("say", words); }
   };
+  /* 🎛️ PANEL2: what the chat uses on the PC, as a row at the end of its conversation. */
+  const pills = (
+    <>
+            {/* 💠 POLISH2 (marks 1, 2, 4, 6, 12): no state dot (the pane's colour says it), no area tag, no turns count. The
+                long bar says what the chat uses on the PC, and the dot inside it whether the chat is using usage now. */}
+            {feeds.pc ? <PcBar chat={chat} cost={cost} heaviest={heaviest} pcKnown={pcKnown} priv={priv} look={barLook} last={cutAt(scrub(priv, chat.history[chat.history.length - 1]?.text || chat.last || ""), 60).words} onOver={(on) => setShares(on ? "all" : null)} /> : null}
+            {cost ? cost.kinds.map((k) => {
+              const Icon = KIND_ICON[k.kind];
+              return (
+                <span key={k.kind} data-manager-kind={k.kind} tabIndex={0} aria-label={`${KIND_WORD[k.kind]}${k.count > 1 ? `, ${k.count}` : ""}`} className="inline-flex shrink-0 items-center" style={{ color: KIND_TINT[k.kind], cursor: "help", fontSize: 10 }}
+                  onMouseEnter={() => setShares(k.kind)} onMouseLeave={() => setShares(null)} onFocus={() => setShares(k.kind)} onBlur={() => setShares(null)}>
+                  <Icon style={{ width: 14, height: 14 }} />{k.count > 1 ? <b>{k.count}</b> : null}
+                </span>
+              );
+            }) : null}
+    </>
+  );
   const body = (
     <>
       {/* The head row, as drawn: name, dot, pill, question, cube at the left; the age always at the right of the first line. */}
@@ -501,19 +518,9 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
               );
             })}
           </b>
-          {/* 💠 POLISH2 (marks 1, 2, 4, 6, 12): no state dot (the pane's colour says it), no area tag, no turns count. The
-              long bar says what the chat uses on the PC, and the dot inside it whether the chat is using usage now. */}
-          {feeds.pc ? <PcBar chat={chat} cost={cost} heaviest={heaviest} pcKnown={pcKnown} priv={priv} look={barLook} last={cutAt(scrub(priv, chat.history[chat.history.length - 1]?.text || chat.last || ""), 60).words} onOver={(on) => setShares(on ? "all" : null)} /> : null}
-          {cost ? cost.kinds.map((k) => {
-            const Icon = KIND_ICON[k.kind];
-            return (
-              <span key={k.kind} data-manager-kind={k.kind} tabIndex={0} aria-label={`${KIND_WORD[k.kind]}${k.count > 1 ? `, ${k.count}` : ""}`} className="inline-flex shrink-0 items-center" style={{ color: KIND_TINT[k.kind], cursor: "help", fontSize: 10 }}
-                onMouseEnter={() => setShares(k.kind)} onMouseLeave={() => setShares(null)} onFocus={() => setShares(k.kind)} onBlur={() => setShares(null)}>
-                <Icon style={{ width: 14, height: 14 }} />{k.count > 1 ? <b>{k.count}</b> : null}
-              </span>
-            );
-          }) : null}
-          {/* 💠 RIM (J, 24 Nov: "the two lines combine into one"): folded, the watch line sits on the name's own line. */}
+          {/* 🎛️ PANEL2 (J, 24 Nov: "dont keep these up consuming space at all times … at the very bottom of the converstaion"): the memory bar and its kinds sit at the foot of this chat's own conversation now (`pills`). */}
+          <QuestionsButton count={asks.length} words="" label={labelOf(chat)} onOpen={() => { if (q) onFold?.(); else if (newest) onAsk(newest.id); }} />
+          <CubeButton count={cube} label={chat.name} onOpen={onCube} />
         </span>
         <span className="inline-flex shrink-0 items-end gap-1.5" style={{ minHeight: 20 }}>
         </span>
@@ -584,6 +591,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
               {/* 📊 STATUSLINE part 3 (J: "the bot timer response is pushing the prompt to the right"): no time column; the
                   time is on hover, the chat's own words in its skill colour. */}
               {termLines.map((h) => <ChatLine key={h.key} who={h.who} prefs={textPrefs} ink={inkOf(skillsOf(chat))?.a ?? SOFT} log={inkOf(skillsOf(chat))?.b ? `${inkOf(skillsOf(chat))!.b}bb` : DIM} text={scrub(priv, h.text)} dataAttrs={{ "data-card-line": h.kind, title: whenOf(new Date(h.at).toISOString()) }} />)}
+              <li data-card-pills="" className="flex flex-wrap items-center gap-x-1.5 gap-y-1" style={{ marginTop: 3 }}>{pills}</li>
             </ol>
           ) : null}
           {/* 🛞 DRIVE (J, 28 Nov: "SHOW ME what theyre doing"): open, its work in your Builder as numbered lines, lit as each runs. */}
@@ -1724,7 +1732,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                               {/* 🕹 CONSOLE3 Part 5 (J, 28 Nov: "put it at the top near the chat slider"): Settings, beside the slider. */}
                               <SettingsHeadKey style={lit(settingsHere)} />
                               {/* 📈 GRAPHS (J, 28 Nov): chat lengths over time and what each chat spent, in the workspace beside the panel. */}
-                              <GraphsKey lit={lit} />
+                              <GraphsKey lit={lit} feed={feed} />
                               {/* 👾 LIVEWORK 2 (J, 28 Nov: "i need to be able to turn them off though"): the chat cursors, on or off. */}
                               <LiveSwitch style={lit} />
                               {/* 🛞 DRIVE: Stop halts every chat acting in this Builder at once (the cursors obey LIVEWORK's switch beside it). */}
