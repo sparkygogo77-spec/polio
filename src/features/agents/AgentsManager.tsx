@@ -53,7 +53,7 @@ import { ANSWER_URL, ASK_URL, PageFrame } from "./Decisions";
 import { HeadButtons, RightSpace } from "./inbox/HeadButtons";
 import { LanesBoard } from "./LanesBoard";
 import { paneShown, useRingView } from "./ringView";
-import { RoundGrid, RoundSwap, SafePicture, SwapButton, optionsOf, pickPicture, type OnAnswer } from "./RoundSwap";
+import { RoundGrid, RoundSwap, SafePicture, SwapButton, hasTakes, openAllTakes, openTake, optionsOf, pickPicture, publishTakes, type OnAnswer } from "./RoundSwap";
 import { bigOnOpen, picksAnswer, togglePick, withWordQuestions, useShownOption, useWantOption, wantOption } from "./shownOption";
 import { QuestionInChat } from "./coordpanel/QuestionInChat";
 import { Workspace } from "@/features/studio/Workspace";
@@ -1586,9 +1586,36 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     const sl = slides[at];
     if (!sl) return;
     markSeen(sl.id);
+    /* 💬 QHUB6 Part 2 (J, 29 Nov 19:18: "I would prefer the model view was the default view instead of these images when
+       clicking on a question … I want model view to instantly swap between each on hover of options and all 4 show when
+       i click on a question"): a question whose options are model takes opens them all side by side in the model view;
+       pointing at a letter brings that take up alone at once (it is already loaded). */
+    const opts = optionsOf(sl);
+    if (hasTakes(opts)) {
+      setAskOn(sl.id);
+      publishTakes(opts);
+      const o = key ? opts.find((x) => x.key === key) : null;
+      const said = o ? openTake(o) : openAllTakes(opts);
+      if (!said) { setSlideAt(null); return; }
+    }
     if (isDocked) setOpened(null);
     setSlideAt(at);
     if (key) { setFill(true); wantOption(sl.id, key); }
+  };
+  /* 💬 QHUB6 Part 2 (J, 19:18: "the how quick may a flip turn speed up … one has 4 abcd options but i cant see any when i
+     click on it"): a question with no pictures has no board slide; its model takes open in the model view, else a press
+     opens its page (every option with its words) in the C-Panel. Pointing at its letters opens nothing then. */
+  const showWordQuestion = (sl: Slide | undefined, key: string | null) => {
+    if (!sl) return;
+    const opts = optionsOf(sl);
+    if (hasTakes(opts)) {
+      setAskOn(sl.id);
+      publishTakes(opts);
+      const o = key ? opts.find((x) => x.key === key) : null;
+      if (o) openTake(o); else openAllTakes(opts);
+      return;
+    }
+    if (!key) { setAskOn(sl.id); openQuestionHere(sl.id); }
   };
   /* 💬 QHUB4 Part 3: one question card for `list` (indexes into it), opening its slide on the board. */
   const cardFor = (list: Slide[], tone: string, inLine = false) => {
@@ -1597,7 +1624,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     const g = (at: number) => slides.findIndex((x) => x.id === list[at]?.id);
     /* A press on the card is the card's, not the pane's (no fold, no flip). */
     return <div data-pane-question="" onClick={(e) => e.stopPropagation()}><QuestionInChat inLine={inLine} slides={list} openAt={on >= 0 ? on : null} tone={tone}
-      onShow={(at, key) => showInChat(g(at), key)} onChoose={choose} onTweak={(at) => { showInChat(g(at), null); setLineFocus((k) => k + 1); }} onDone={() => setSlideAt(null)} /></div>;
+      onShow={(at, key) => { const i = g(at); if (i >= 0) showInChat(i, key); else showWordQuestion(list[at], key); }} onChoose={choose} onTweak={(at) => { showInChat(g(at), null); setLineFocus((k) => k + 1); }} onDone={() => setSlideAt(null)} /></div>;
   };
   const choose = async (s: Slide, key: string): Promise<string> => {
     if (s.kind === "round") {
