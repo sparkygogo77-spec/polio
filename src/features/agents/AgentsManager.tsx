@@ -98,6 +98,7 @@ import { MessageVoid, Parts, ProductsPage, emptyWords, keepUnit, readUnit, stepP
 import { DownloadCard } from "./panel/DownloadCard";
 import { FeedKey, FeedLine, useFeedPicks, useFeeds } from "./panel/FeedLine";
 import { calmLine, isHousekeeping, plainWords, runningLine } from "./panel/feedWords";
+import { newsOf } from "./panel/ticker";
 import { InfoLine } from "./panel/InfoLine";
 import { ChatLine, ChatTextKey, chatTextStyle, keepMine, readMine, useChatTextPrefs } from "./panel/ChatText";
 import { MERGE_COLOUR, mergeState, useMergePress, wentLive, type MergeState } from "./panel/merge";
@@ -469,6 +470,10 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
   /* Open, the card shows its newest question right under the line, so the line does not say it a second time. */
   const act = newest ? (full ? "" : cutAt(scrub(priv, newest.question), 110).words) : cube ? `${cube} to look at` : "";
   const calm = scrub(priv, calmLine(chat));
+  /* 📟 TICKER2 items 4-5: the news line: what the chat needs J to do first (its question while folded, pictures, a
+     reply, its report when done), then its newest real steps, each coloured by kind. */
+  const news = React.useMemo(() => newsOf(chat, { question: newest && !full ? newest.question : undefined, pictures: cube }, earlier, { quiet: isHousekeeping, plain: plainWords })
+    .map((n) => ({ ...n, words: scrub(priv, n.words) })), [chat, newest, full, cube, earlier, priv]);
   const leadKeys = (
     <>
       {feeds.questions ? <QuestionsButton count={asks.length} words="" label={labelOf(chat)} onOpen={() => { if (q) onFold?.(); else if (newest) onAsk(newest.id); }} /> : null}
@@ -537,7 +542,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
       {/* 📊 INFOLINE: the info line (J's pick A), then the tracker: what J must act on, else the chat's real steps. */}
       {info}
       {/* 📊 STATUSLINE parts 2 and 3: one updating line in the chat's skill colours; a press drops its full list down; its skills ^ under it. */}
-      <FeedLine chat={chat} priv={priv} age={age} say={act || calm} act={!!act} open={past} onOpen={words ? () => setPast((p) => !p) : undefined} />
+      <FeedLine chat={chat} priv={priv} age={age} say={act || calm} act={!!act} news={news} open={past} onOpen={words ? () => setPast((p) => !p) : undefined} />
       <SkillIcons skills={skillsOf(chat)} />
       {card ? (() => {
         const sm = summaryOf(chat);

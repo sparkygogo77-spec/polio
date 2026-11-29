@@ -57,3 +57,72 @@ export function tokenParts(spent: SpentParts | null, ctx: { contextTokens?: numb
   const pct = typeof ctx.contextPct === "number" ? Math.round(ctx.contextPct) : null;
   return { total, parts, context: { n: typeof ctx.contextTokens === "number" ? ctx.contextTokens : null, pct }, known };
 }
+
+/*
+ * 📟 TICKER2 items 4 and 5 (J, 29 Nov 2026, the same Builder send): "I need the chat terminal line to expand a little
+ * more on what it needs me to do in its responses per chat and that should be one of the lines that is displayed and i
+ * need a rotating news line in this activity line every chat automatically has open, make the color distinct so i know
+ * what type of code the chat is trying to tell me".
+ *  - `needLine`: what the chat needs J to do, in words (its open question, pictures to look at, a reply, or its report
+ *    when it is done), or null when it needs nothing.
+ *  - `newsOf`: the rotating news line: the need line first, then its newest real steps, each with a kind and a colour:
+ *    red = a question for J, white = ordinary edits or thinking, blue = working on what J queued, green = done.
+ */
+
+export type NewsKind = "ask" | "edit" | "queued" | "done";
+export const NEWS_INK: Record<NewsKind, string> = { ask: "#ff6b6b", edit: "#f6f1ff", queued: "#6fb8ff", done: "#4ee08a" };
+export const NEWS_WORDS: Record<NewsKind, string> = { ask: "a question for you", edit: "edits or thinking", queued: "working on what you sent", done: "done, wants to tell you" };
+export interface NewsItem { kind: NewsKind; words: string }
+export interface NewsRow { state: string; toMerge?: boolean; sentAt?: number | null; report?: string; last?: string }
+export interface NeedIn { question?: string; pictures?: number }
+export interface NewsStep { at: number | string; text: string }
+
+const NEWS_CHARS = 140;
+const firstLine = (s: string | undefined) => (s ?? "").split("\n").map((l) => l.trim()).find(Boolean) ?? "";
+const clip = (s: string, n = NEWS_CHARS) => {
+  const w = s.replace(/\s+/g, " ").trim();
+  if (w.length <= n) return w;
+  const sp = w.lastIndexOf(" ", n - 1);
+  return `${w.slice(0, sp > n * 0.6 ? sp : n - 1)}…`;
+};
+
+/** What the chat needs J to do now, or null. Its words say the step first ("Answer:", "Look at", "Reply:", "Done:"). */
+export function needLine(row: NewsRow, need: NeedIn = {}): NewsItem | null {
+  const q = firstLine(need.question);
+  if (q) return { kind: "ask", words: clip(`Answer its question: ${q}`) };
+  const n = need.pictures ?? 0;
+  if (n > 0) return { kind: "ask", words: `Look at ${n} ${n === 1 ? "picture" : "pictures"} it made and pick` };
+  const said = firstLine(row.report) || firstLine(row.last);
+  if (row.state === "need") return { kind: "ask", words: clip(said ? `Reply to it: ${said}` : "It waits for your reply") };
+  if (row.state === "done" || row.toMerge) return { kind: "done", words: clip(said ? `Done: ${said}` : "Done: read its report") };
+  /* A chat that stopped (its turn over, "rest") with a report has finished and wants to tell J; finished chats leave
+     the column, so this is where the green shows most. */
+  const rep = firstLine(row.report);
+  if (row.state === "rest" && rep) return { kind: "done", words: clip(`Done: ${rep}`) };
+  return null;
+}
+
+/**
+ * The news line, newest first: the need line, then up to `max` steps (housekeeping left out by `quiet`). A step after
+ * J's newest send, while the chat works, is blue (working on what he queued); any other step is white.
+ */
+export function newsOf(row: NewsRow, need: NeedIn, steps: NewsStep[], opts: { max?: number; quiet?: (text: string) => boolean; plain?: (text: string) => string } = {}): NewsItem[] {
+  const { max = 4, quiet = () => false, plain = (t: string) => t } = opts;
+  const out: NewsItem[] = [];
+  const head = needLine(row, need);
+  if (head) out.push(head);
+  const sent = typeof row.sentAt === "number" && row.sentAt > 0 ? row.sentAt : null;
+  const seen = new Set(out.map((o) => o.words));
+  const list = [...steps].map((s) => ({ at: typeof s.at === "number" ? s.at : Date.parse(s.at), text: clip(plain(firstLine(s.text))) }))
+    .filter((s) => s.text && !quiet(s.text)).sort((a, b) => b.at - a.at);
+  for (const s of list) {
+    if (out.length >= max + (head ? 1 : 0)) break;
+    if (seen.has(s.text) || (head && head.words.includes(s.text))) continue;
+    seen.add(s.text);
+    out.push({ kind: row.state === "work" && sent !== null && s.at >= sent ? "queued" : "edit", words: s.text });
+  }
+  return out;
+}
+
+/** How long one pass of the news takes: about 7 characters a second, never under 8 s. */
+export const newsSeconds = (items: NewsItem[]): number => Math.max(8, Math.round(items.reduce((a, i) => a + i.words.length + 4, 0) / 7));
