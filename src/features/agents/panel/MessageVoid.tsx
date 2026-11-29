@@ -617,8 +617,8 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         <span data-void-keys="" hidden={bare && !open} style={{ display: bare && !open ? "none" : "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
           {/* 🎨 CHATLOOK (J, 29 Nov, his marks and his words: "delete except the ones i dragged down to near the terminal
               button, font size and the note button. the note button shouldnt be a button" … "keep iterations buttons too"):
-              gone: the model, Park, Note, the questions key and the help line. Kept: Aa and Iterations; and, at the right
-              end, just over the terminal button, where Send goes and Send. A note is still Ctrl+Enter. */}
+              gone: the model, Park, Note, the questions key and the help line. Kept: Aa and Iterations (IterPick)
+              here; and, at the right end, just over the terminal button, where Send goes and Send. A note is still Ctrl+Enter. */}
           <ChatTextKey tone={colour.outer} />
           <IterPick tone={colour.outer} ink={INK} edge={EDGE} />
           <span style={{ flex: "1 1 auto" }} />
