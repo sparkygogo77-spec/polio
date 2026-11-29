@@ -125,7 +125,12 @@ try {
   await page.evaluate(() => window.__floatModels.takes([]));
   await page.waitForTimeout(500);
 
-  /* 5. a question with pictures, from its chat's cube */
+  /* 5. a question with pictures, from its chat's cube (a fresh page: the round left its chat's cube page open) */
+  await page.reload({ waitUntil: "load" });
+  await page.locator("[data-agents-key]").waitFor({ timeout: 90_000 });
+  if (!(await page.locator("[data-agents-docked]").count())) await page.locator("[data-agents-key]").click();
+  await page.waitForSelector(`${L} [data-manager-column-body]`, { timeout: 30_000 });
+  await page.waitForTimeout(1000);
   await page.locator(`${L} [data-manager-pane]`).filter({ hasText: "LINELAB" }).locator("[data-manager-cube]").first().evaluate((e) => e.click());
   await page.waitForSelector(`${L} [data-qbox="q-pics"]`, { timeout: 10_000 });
   await page.locator(`${L} [data-qbox="q-pics"] [data-qbox-option][data-qbox-pos="mid"]`).click();
