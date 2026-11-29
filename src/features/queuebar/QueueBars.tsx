@@ -23,6 +23,7 @@ import { startLive, useLive } from "@/features/agents/feed";
 import { pressCoordinator, useAgents } from "@/features/agents/store";
 import { columnsOf } from "@/features/agents/manager";
 import { ghostKey, lightGhost, loadPending, pressOf, readStatus, showGhosts, usePending } from "@/features/markup/pending";
+import { LOOKS_CSS, LOOK_NAMES, LookMark, keepLook, nextLook, readLook, type Look } from "./looks";
 import { RAINBOW, STAGES, chatOf, countWords, editsIn, sameBars, stageOf, waitingWords, type StageChat, type StageGroup } from "./stage";
 
 const READ_EVERY = 8_000;
@@ -58,6 +59,9 @@ export function QueueBars() {
   const said = usePending((s) => s.said);
   const chats = useChats();
   const [open, setOpen] = React.useState<{ id: string; x: number; y: number } | null>(null);
+  /* 🗂 QCARDS round queuebars-1: which of the looks draws the bars (a press on the count turns to the next). */
+  const [look, setLook] = React.useState<Look>("ring");
+  React.useEffect(() => setLook(readLook()), []);
   /* For the check and a look in the console: what the bars were drawn from. */
   if (typeof window !== "undefined") (window as unknown as { __qbar?: unknown }).__qbar = { chats, groups: status?.groups ?? [] };
   if (!here) return null;
@@ -69,10 +73,10 @@ export function QueueBars() {
   const card = shown?.g ?? null;
   const label = status ? waitingWords(count.waiting) : "…";
   return (
-    <span data-qbar="" data-qbar-waiting={count.waiting} data-qbar-all={count.all} data-qbar-bars={bars.length} className="ml-1 inline-flex shrink-0 items-center gap-1.5">
-      <style>{STRIPES_CSS}</style>
-      <Tooltip content={status ? `Your changes on their way to the live site: ${count.waiting} still waiting, out of ${count.all} you sent. A bar fills as a chat takes one, builds it and merges it.` : said || "Reading your changes from the Helper…"}>
-        <span data-qbar-count="" className="flex items-baseline text-[12px] font-semibold leading-none text-fg" aria-label={status ? `${count.waiting} of your ${count.all} changes are still waiting to go live` : "Reading your changes"}>
+    <span data-qbar="" data-qbar-look-now={look} data-qbar-waiting={count.waiting} data-qbar-all={count.all} data-qbar-bars={bars.length} className="ml-1 inline-flex shrink-0 items-center gap-1.5">
+      <style>{STRIPES_CSS}{LOOKS_CSS}</style>
+      <Tooltip content={status ? `Your changes on their way to the live site: ${count.waiting} still waiting, out of ${count.all} you sent. A bar fills as a chat takes one, builds it and merges it. Look: ${LOOK_NAMES[look]} (press for the next look).` : said || "Reading your changes from the Helper…"}>
+        <span data-qbar-count="" role="button" tabIndex={0} onClick={() => { const n = nextLook(look); keepLook(n); setLook(n); play("select"); }} className="flex items-baseline text-[12px] font-semibold leading-none text-fg" aria-label={status ? `${count.waiting} of your ${count.all} changes are still waiting to go live` : "Reading your changes"}>
           <span style={{ color: count.waiting ? "#ffd60a" : "#5dff9a" }}>{label}</span>
         </span>
       </Tooltip>
@@ -84,12 +88,14 @@ export function QueueBars() {
               aria-expanded={open?.id === g.id}
               onClick={(e) => { play("select"); const r = e.currentTarget.getBoundingClientRect(); setOpen((o) => (o?.id === g.id ? null : { id: g.id, x: r.left, y: r.bottom + 6 })); }}
               className="tactile relative flex shrink-0 items-center gap-1 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-accent">
+              {look !== "candy" ? <LookMark look={look} st={st} emoji={g.chat?.emoji || "·"} many={ids.length} /> : <>
               <span aria-hidden className="text-[12px] leading-none" style={{ filter: st.moving ? undefined : "grayscale(0.3)" }}>{g.chat?.emoji || "·"}</span>
               <span aria-hidden data-qbar-track="" className="relative block overflow-hidden rounded-full" style={{ width: BAR_W, height: BAR_H, background: "#15171f", boxShadow: "0 0 0 0.5px #000" }}>
                 <span data-qbar-fill="" data-moving={st.moving ? "1" : "0"} className="absolute inset-y-0 left-0 block"
                   style={{ width: `${Math.round(st.fill * 100)}%`, backgroundImage: stripes, filter: st.moving ? "saturate(1.25) brightness(1.1)" : st.held ? "saturate(0.6)" : "saturate(0.95)" }} />
                 {many ? <span data-qbar-times="" className="absolute inset-y-0 right-1 flex items-center text-[10px] font-black leading-none" style={{ color: "#fff", textShadow: "0 0 2px #000, 0 0 2px #000" }}>×{ids.length}</span> : null}
               </span>
+              </>}
             </button>
           </Tooltip>
         );
