@@ -90,6 +90,7 @@ import {
   coordName,
 } from "./manager";
 import { cubesOf, rimLook, stepsOf } from "./manager";
+import { onRing as ridesRing } from "./ringtidy";
 import type { Ask } from "./inbox/inbox";
 import { ThemedBlock } from "./panel/Themed";
 import { openNaming } from "./naming/store";
@@ -1345,7 +1346,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     /* Mark 16: the chats in the nucleus are off the rings; mark 18: the rest each have their own place by when they began. */
     const away = new Set(inNucleus.map((x) => x.id));
     /* Mark 36: the ring IS the coordinator: its own orb is not on it. */
-    const rings: LaneCoordinator[] = cols.map((c) => ({ id: c.id, name: c.name, retired: false, chats: [...c.panes, ...c.foot].filter((x) => !away.has(x.id)) }));
+    /* 🧹 RINGTIDY (J, 29 Nov 05:25: "all of my old chats are remaining on the ring making it unnecessarily crowded"): only working and waiting chats ride the ring; finished, resting and archived ones leave it. */
+    const rings: LaneCoordinator[] = cols.map((c) => ({ id: c.id, name: c.name, retired: false, chats: [...c.panes, ...c.foot].filter((x) => !away.has(x.id) && ridesRing(x)) }));
     const slots = new Map<string, number>();
     for (const r of rings) for (const [id, f] of ringSlots(r.chats.filter((x) => x.state !== "done"))) slots.set(id, f);
     const now0 = currentOf(cols);
