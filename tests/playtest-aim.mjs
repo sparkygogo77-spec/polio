@@ -28,6 +28,9 @@ const { page, errors, close } = await open(BASE);
 await page.route("**/playtest-test/*.glb", (route) => route.fulfill({ status: 200, contentType: "model/gltf-binary", body: webTakeGlb() }));
 const shot = async (n) => { if (SHOTS) await page.screenshot({ path: join(SHOTS, `${n}.png`) }).catch(() => {}); };
 
+/* 🌈 SHADERS: the moves are checked with the shaders off. The headless browser draws without a GPU (about 200 ms a
+   frame with every effect on), which makes the timed key checks miss; the looks have tests/playtest-shaders.mjs. */
+await page.addInitScript(() => localStorage.setItem("polio.playtest.shaders.v1", JSON.stringify({ profile: "OFF", on: { bloom: false, tonemap: false, light: false, fog: false, shadows: false, ao: false, vignette: false, dof: false, chroma: false, sharpen: false, outline: false, fxaa: false } })));
 try {
   await page.goto(`${BASE}/models?model=${encodeURIComponent("/playtest-test/web.glb")}&name=web`);
   await page.waitForFunction(() => window.__polioModels?.model().meshes > 0, null, { timeout: 90_000 }).catch(() => {});

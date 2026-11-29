@@ -15,6 +15,7 @@ import { createPortal } from "react-dom";
 import { ChevronsUp, Footprints, Moon, Plane, RotateCcw, RotateCw, Spline, X, Zap } from "lucide-react";
 import { DEFAULTS, MOVES, SCENES, TUNE, type MoveId, type SceneName, type TuneKey } from "./physics";
 import type { PlayStage } from "./PlayStage";
+import { EFFECTS, PROFILES, SHADE, SHADE_DEFAULTS, applyProfile, keepShade, loadShade, type EffectId, type ShadeKey } from "./shaders";
 
 type Numbers = ReturnType<PlayStage["readout"]>;
 const chip: React.CSSProperties = { height: 22, padding: "0 7px", borderRadius: 5, fontSize: 11, fontWeight: 600, color: "#fff", border: "1px solid rgba(255,255,255,.2)", whiteSpace: "nowrap" };
@@ -61,6 +62,8 @@ export function Playtest({ onClose, first = "tower" }: { onClose: () => void; fi
   const [box, setBox] = React.useState(() => workspace());
   const [folded, setFolded] = React.useState<MoveId[]>(() => kept().folded ?? []);
   const [, redraw] = React.useReducer((x: number) => x + 1, 0);
+  const [page, setPage] = React.useState<"controls" | "shaders">("controls");
+  React.useState(() => { loadShade(); return 0; });
 
   /* The kept values, once. */
   React.useState(() => { const t = kept().tune ?? {}; for (const k of Object.keys(t) as TuneKey[]) if (k in DEFAULTS && typeof t[k] === "number") TUNE[k] = t[k]!; return 0; });
@@ -121,6 +124,12 @@ export function Playtest({ onClose, first = "tower" }: { onClose: () => void; fi
             <button type="button" data-playtest-reset="" title="Start the scene again (R)" className="tactile inline-flex items-center" style={{ ...chip, background: "rgba(255,255,255,.08)" }} onClick={() => stage.current?.reset()}><RotateCcw style={{ width: 12, height: 12 }} /></button>
             <button type="button" data-playtest-close="" title="Leave the sandbox" className="tactile inline-flex items-center" style={{ ...chip, background: "rgba(255,255,255,.08)" }} onClick={onClose}><X style={{ width: 12, height: 12 }} /></button>
           </div>
+          <div className="flex items-center gap-1" style={{ marginTop: 8 }}>
+            {(["controls", "shaders"] as const).map((p) => (
+              <button key={p} type="button" data-playtest-page={p} aria-pressed={page === p} className="tactile" style={{ ...chip, background: page === p ? ON : "rgba(255,255,255,.08)" }} onClick={() => setPage(p)}>{p === "controls" ? "Controls" : "Shaders"}</button>
+            ))}
+          </div>
+          {page === "shaders" ? <ShaderPage stage={stage.current} redraw={redraw} /> : <>
           <div data-playtest-controls="" style={{ marginTop: 8, display: "grid", gridTemplateColumns: "auto 1fr", columnGap: 10 }}>
             {MOVES.map((m) => { const I = ICON[m.id]; return (
               <React.Fragment key={m.id}>
@@ -133,6 +142,7 @@ export function Playtest({ onClose, first = "tower" }: { onClose: () => void; fi
           <div data-playtest-rules="" style={{ marginTop: 8, opacity: 0.85 }}>
             <b>Sprint:</b> double-tap W (or Ctrl); it ends when you let W go or hit a wall; the view widens. <b>Crouch:</b> slower (0.3 of the walk), eyes 0.35 lower, the box 1.5 tall, you cannot walk off a block edge, and you stand up only with room overhead. Held on the ground it charges the super jump (armed after {TUNE.superArmed} s, full after {TUNE.superFull} s). When flying, Shift goes down.
           </div>
+          </>}
         </div>
       ) : null}
       {/* One slim line per move, just above the console. */}
@@ -159,5 +169,47 @@ export function Playtest({ onClose, first = "tower" }: { onClose: () => void; fi
       </div>
     </div>,
     document.body,
+  );
+}
+
+/** 🌈 SHADERS: J's pack's profiles as chips, the frame time, then one row per effect: a switch and its sliders. */
+function ShaderPage({ stage, redraw }: { stage: PlayStage | null; redraw: () => void }) {
+  const [ms, setMs] = React.useState<{ frame: number; draw: number }>({ frame: 0, draw: 0 });
+  React.useEffect(() => {
+    const t = window.setInterval(() => { const c = stage?.shaders; if (c) setMs({ frame: c.frameMs, draw: c.drawMs }); }, 250);
+    return () => window.clearInterval(t);
+  }, [stage]);
+  const toggle = (id: EffectId) => { SHADE.on[id] = !SHADE.on[id]; SHADE.profile = "custom"; keepShade(); redraw(); };
+  const set = (k: ShadeKey, v: number) => { SHADE.val[k] = v; SHADE.profile = "custom"; keepShade(); redraw(); };
+  return (
+    <div data-playtest-shaders="" style={{ marginTop: 8 }}>
+      <div className="flex flex-wrap items-center gap-1">
+        {PROFILES.map((p) => (
+          <button key={p.id} type="button" data-shader-profile={p.id} aria-pressed={SHADE.profile === p.id} className="tactile" style={{ ...chip, height: 20, background: SHADE.profile === p.id ? ON : "rgba(255,255,255,.08)" }} onClick={() => { applyProfile(p.id); redraw(); }}>{p.label}</button>
+        ))}
+      </div>
+      <div data-shader-ms="" style={{ marginTop: 6, fontVariantNumeric: "tabular-nums", color: ms.frame > 20 ? "#ffcf5d" : "#5dffa8" }}>
+        frame <b data-shader-frame="">{ms.frame.toFixed(1)}</b> ms ({ms.frame > 0 ? Math.round(1000 / ms.frame) : "–"} fps) · drawing <b data-shader-draw="">{ms.draw.toFixed(1)}</b> ms
+      </div>
+      {EFFECTS.map((e) => (
+        <div key={e.id} data-shader-effect={e.id} style={{ marginTop: 5, paddingTop: 4, borderTop: "1px solid rgba(255,255,255,.08)" }}>
+          <label className="flex items-center gap-2" title={`${e.pack}: ${e.note}`}>
+            <input type="checkbox" data-shader-switch={e.id} checked={SHADE.on[e.id]} onChange={() => toggle(e.id)} style={{ accentColor: "#5dffa8" }} />
+            <b>{e.name}</b><span style={{ opacity: 0.6, fontSize: 10.5 }}>{e.note}</span>
+          </label>
+          {e.sliders.length && SHADE.on[e.id] ? (
+            <div className="flex flex-wrap items-center gap-x-3" style={{ paddingLeft: 20, fontSize: 10.5 }}>
+              {e.sliders.map((s) => (
+                <label key={s.key} className="inline-flex items-center gap-1" title={`${s.key} (pack: ${SHADE_DEFAULTS[s.key]}; double-click to put it back)`} onDoubleClick={() => set(s.key, SHADE_DEFAULTS[s.key])}>
+                  <span style={{ opacity: 0.75 }}>{s.label}</span>
+                  <input type="range" data-shader-slider={s.key} min={s.min} max={s.max} step={s.step} value={SHADE.val[s.key]} style={{ width: 70, height: 12, accentColor: "#5dffa8" }} onChange={(ev) => set(s.key, Number(ev.target.value))} />
+                  <b data-shader-value={s.key} style={{ minWidth: 28, fontVariantNumeric: "tabular-nums", color: SHADE.val[s.key] === SHADE_DEFAULTS[s.key] ? "#fff" : "#ffcf5d" }}>{+SHADE.val[s.key].toFixed(3)}{s.unit ?? ""}</b>
+                </label>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ))}
+    </div>
   );
 }

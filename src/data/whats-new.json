@@ -1684,6 +1684,16 @@
       "removed": [
         { "words": "The controls strip along the bottom of Play (now in the Esc menu)" }
       ]
+    },
+    {
+      "merge": 238,
+      "commit": "lane",
+      "at": "2026-11-29T16:30:00-08:00",
+      "added": [
+        { "words": "Play has a Shaders page: your Lantern Ring pack’s effects, a switch and sliders each", "where": "[data-model-game]", "in": "Play, then Esc, then Shaders", "explain": "Bloom, tonemap, light colours by time of day, fog, soft shadows, ambient occlusion, vignette, depth of field, aberration, sharpening, selection outline and FXAA, named and set as in your pack; changes are live and kept." },
+        { "words": "Your pack’s profiles (Potato to Ultra, Off, and yours) as chips, and a frame-time line", "where": "[data-model-game]", "in": "Play, then Esc, then Shaders", "explain": "A profile sets the switches as the pack does; the line shows the milliseconds each frame takes, so you see what a switch costs." }
+      ],
+      "removed": []
     }
   ]
 }
