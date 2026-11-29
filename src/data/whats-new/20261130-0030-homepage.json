@@ -1,0 +1,10 @@
+{
+  "commit": "lane",
+  "at": "2026-11-30T00:30:00Z",
+  "added": [
+    { "words": "Home: start Graphics, Sites, Models, Animations or Anything from scratch, each with its first steps one press away", "where": "[data-home-key]", "open": [], "in": "Builder → the house key at the left of the bar (or the address /home)", "explain": "Before, the Screens board was the only start, and only for sites." },
+    { "words": "Everything you have open is listed on Home; a press (or keys 1-9) shows it at once, already drawn", "where": "[data-home-key]", "open": [], "in": "Builder → the house key → Open now", "explain": "What is open stays loaded and hidden under Home, so nothing is built again: about 20 ms to a model, 80 ms to the board, where the Builds page took seconds." },
+    { "words": "Four Home layouts to try: the letters A B C D at the top right of Home", "where": "[data-home-key]", "open": [], "in": "Builder → the house key → A B C D", "explain": "Pick the one you want kept." }
+  ],
+  "removed": []
+}

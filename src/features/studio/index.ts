@@ -192,6 +192,8 @@ export const studio = defineFeature({
     // Old addresses keep working.
     { path: "/studio", component: StudioPage, title: "Builder", fullBleed: true },
     { path: "/studio/design", component: StudioPage, title: "Builder", fullBleed: true },
+    /* 🏠 HOMEPAGE: the Builder with Home up (`features/home`); the same page, so a swap never builds the board again. */
+    { path: "/home", component: StudioPage, title: "Home", fullBleed: true },
   ],
   /*
    * No nav tab.

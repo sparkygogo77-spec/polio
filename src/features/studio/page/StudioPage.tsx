@@ -71,6 +71,7 @@ import { MergeNews } from "@/features/whatsnew/MergeNews";
 import { openDock, useAgents } from "@/features/agents/store";
 import { PlaceOrbs } from "@/features/placeorbs/PlaceOrbs";
 import { ControlConsole } from "@/features/console/ControlConsole";
+import { HomeLayer } from "@/features/home/HomeLayer";
 
 export function StudioPage() {
   useStudioHydration();
@@ -474,6 +475,8 @@ export function StudioPage() {
            */
           className="no-bars relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
         >
+          {/* 🏠 HOMEPAGE: Home stands over the board column; what is open stays mounted under it, veiled. */}
+          <HomeLayer />
           {/*
             One ground, for the whole app, and it holds still.
 
