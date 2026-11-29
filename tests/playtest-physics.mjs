@@ -50,7 +50,7 @@ if (P) {
   const flat = P.scene("flat"), at = (x) => { const a = P.startPlayer(flat); P.run(flat.world, a, { yaw: 0, pitch: 0 }, 0.1); return a; };
   const w = at(), sp = at(), cr = at();
   P.run(flat.world, w, { yaw: 0, pitch: 0, forward: true }, 1); P.run(flat.world, sp, { yaw: 0, pitch: 0, forward: true, sprint: true }, 1); P.run(flat.world, cr, { yaw: 0, pitch: 0, forward: true, crouch: true }, 1);
-  check("7. sprint is faster than the walk, crouch slower, eyes lower", Math.abs(P.length(w.vel) - P.TUNE.walk) < 0.05 && Math.abs(P.length(sp.vel) - P.TUNE.sprint) < 0.05 && sp.sprinting && Math.abs(P.length(cr.vel) - P.TUNE.crouch) < 0.05 && P.eyeHeightOf(cr) === P.CROUCH_EYE, `${P.length(w.vel).toFixed(2)} ${P.length(sp.vel).toFixed(2)} ${P.length(cr.vel).toFixed(2)}`);
+  check("7. sprint is faster than the walk, crouch slower, eyes lower", Math.abs(P.length(w.vel) - P.TUNE.walk) < 0.05 && Math.abs(P.length(sp.vel) - P.superSpeedOf(sp)) < 0.6 && P.length(sp.vel) > P.TUNE.sprint && sp.sprinting && Math.abs(P.length(cr.vel) - P.TUNE.crouch) < 0.05 && P.eyeHeightOf(cr) === P.CROUCH_EYE, `${P.length(w.vel).toFixed(2)} ${P.length(sp.vel).toFixed(2)} ${P.length(cr.vel).toFixed(2)}`);
   /* The mountain scene's launch: stand on the moon scene's 1-block pad (3 blocks to its edge) and walk off crouched. */
   const pad = P.scene("moon"), e1 = P.startPlayer(pad), e2 = P.startPlayer(pad);
   P.TUNE.moonPull = 0;
@@ -64,7 +64,7 @@ if (P) {
   for (let i = 0; i < 480 * 3; i++) { P.step(flat.world, sj, { yaw: 0, pitch: 0 }, 1 / 480); sjTop = Math.max(sjTop, sj.pos[1]); }
   check("9. super jump: a full crouch charge then Space goes about 28 blocks up (a little under, for the drag)", sjTop > 22 && sjTop < 28.5, `top ${sjTop.toFixed(1)}`);
   P.TUNE.superHeight = 50; const sj2 = at(); let top2 = 0;
-  P.run(flat.world, sj2, { yaw: 0, pitch: 0, crouch: true }, 1.4); P.run(flat.world, sj2, { yaw: 0, pitch: 0, crouch: true, jump: true }, 0.01);
+  P.run(flat.world, sj2, { yaw: 0, pitch: 0, crouch: true }, P.TUNE.superFull + 0.1); P.run(flat.world, sj2, { yaw: 0, pitch: 0, crouch: true, jump: true }, 0.01);
   for (let i = 0; i < 480 * 4; i++) { P.step(flat.world, sj2, { yaw: 0, pitch: 0 }, 1 / 480); top2 = Math.max(top2, sj2.pos[1]); }
   P.TUNE.superHeight = P.DEFAULTS.superHeight;
   check("…and its slider value is live: full height 50 jumps higher", top2 > sjTop + 10, `top ${top2.toFixed(1)}`);
