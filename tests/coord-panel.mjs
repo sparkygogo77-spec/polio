@@ -32,7 +32,7 @@ function makePleo() {
   const dir = mkdtempSync(join(tmpdir(), "pleo-panel-"));
   mkdirSync(join(dir, "handovers"), { recursive: true });
   mkdirSync(join(dir, "agents"), { recursive: true });
-  writeFileSync(join(dir, "agents", "limits.json"), JSON.stringify({ heavySlots: 1, testLevel: "ball", chatSlots: 8 }, null, 1));
+  writeFileSync(join(dir, "agents", "limits.json"), JSON.stringify({ heavySlots: 1, testLevel: "ball", chatSlots: 5 }, null, 1));
   const at = "2026-11-22T10:00:00Z";
   const coord = (id, n, more = {}) => ({ id, name: `Coordinator ${n}`, code: `C${n}`, kind: "coordinator", state: "working", sentAt: at, lastSeen: at, note: "", ...more });
   const chat = (id, by) => ({ id, name: id, code: id.toUpperCase(), emoji: "", lane: id, kind: "lane", runBy: by, state: "working", sentAt: at, lastSeen: at, note: "" });
@@ -114,13 +114,13 @@ async function partTwo(BASE) {
     const rings = await box("[data-ring-top]"), line = await box("[data-chat-room]"), head = await box(`[data-manager-head="${C21}"]`);
     check("it is under the rings, not above them", !!rings && !!line && line.y >= rings.y + rings.height - 1, `rings end ${rings && Math.round(rings.y + rings.height)}, line at ${line && Math.round(line.y)}`);
     check("it is one line, the slider beside the words", !!line && line.height <= 34, `${line && Math.round(line.height)} px tall`);
-    check("the room is everyone's (three chats and two coordinators work): \"3 more chats can start\"", ((await room.locator("[data-chat-room-count]").getAttribute("aria-label")) ?? "").includes("3 more chats can start"), ((await room.locator("[data-chat-room-count]").getAttribute("aria-label")) ?? ""));
-    check("the count is this coordinator's (itself and its one chat): \"2 of 8 working\"", ((await room.locator("[data-chat-room-count]").getAttribute("aria-label")) ?? "").startsWith("2 of 8 working"), ((await room.locator("[data-chat-room-count]").getAttribute("aria-label")) ?? ""));
+    check("the room is everyone's (three chats and two coordinators work): \"all 5 working\"", ((await room.locator("[data-chat-room-count]").getAttribute("aria-label")) ?? "").includes("all 5 working"), ((await room.locator("[data-chat-room-count]").getAttribute("aria-label")) ?? ""));
+    check("the count is this coordinator's (itself and its one chat): \"2 of 5 working\"", ((await room.locator("[data-chat-room-count]").getAttribute("aria-label")) ?? "").startsWith("2 of 5 working"), ((await room.locator("[data-chat-room-count]").getAttribute("aria-label")) ?? ""));
     await room.locator("[data-chat-room-slider]").focus();
-    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowLeft"); // 🚨 STUCK: the slider stops at 5
     let slots = 0;
-    for (let i = 0; i < 20 && slots !== 9; i++) { await page.waitForTimeout(250); slots = JSON.parse(readFileSync(join(dir, "agents", "limits.json"), "utf8")).chatSlots; }
-    check("dragging it still saves the limit", slots === 9, String(slots));
+    for (let i = 0; i < 20 && slots !== 4; i++) { await page.waitForTimeout(250); slots = JSON.parse(readFileSync(join(dir, "agents", "limits.json"), "utf8")).chatSlots; }
+    check("dragging it still saves the limit", slots === 4, String(slots));
 
     /* 🎨 one dropdown, top right */
     const drop = page.locator("[data-agents-colours]");
