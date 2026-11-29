@@ -1,0 +1,12 @@
+{
+  "commit": "lane",
+  "at": "2026-11-29T11:30:00Z",
+  "added": [
+    { "words": "Every chat has its own colour and its own icon: its pane's frame, its icon chip and the name on its question all wear it, and icons like the spider and the web show in colour instead of a blank white square", "where": "[data-manager-pane]", "open": [], "in": "Builder → Agents → any chat pane, and its question", "explain": "A chat keeps its colour from one look to the next; two chats on the panel never share one. Its state still shows in the pane's ground and words." },
+    { "words": "A coordinator's report reads in coloured blocks: You get green, Look at yellow, Not done blue, anything after in purple, with the stars of bold words gone", "where": "[data-chat-section]", "open": [], "in": "Builder → Agents → the coordinator's messages (the + at the foot)", "explain": "Any message without those heads reads as before." },
+    { "words": "The crosshair pick takes what you see: picked from the coordinator's messages, the board copy is the messages alone, not the chat panes hidden under them laid over the words", "where": "[data-dissect-press]", "open": [], "in": "Builder → the crosshair in the top bar, then the coordinator panel", "explain": "Anything hidden behind something solid is left out of the pick and its parts. Mark up's loop follows the same rule." }
+  ],
+  "removed": [
+    { "words": "Under the coordinator's message box, the model, Park, the Note button, the questions key and the help line are gone; Aa and Iterations stay, and To C47 and Send sit at the right just over the terminal button. A note is still Ctrl+Enter", "in": "Builder → Agents → the coordinator's messages" }
+  ]
+}

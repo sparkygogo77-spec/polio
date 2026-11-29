@@ -614,38 +614,41 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         {bare ? null : typeRow}
         {bare && !open ? null : <SizeReadLine text={text} caretLine={caretLine} past={past} />}
         <span data-void-keys="" hidden={bare && !open} style={{ display: bare && !open ? "none" : "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
-          {/* 🎛️ PANEL2: one dropdown for the model and effort: the coordinator's own, or the new one's while Send goes to a new coordinator. */}
+          {/* 🎨 CHATLOOK (J, 29 Nov, his marks and his words: "delete except the ones i dragged down to near the terminal
+              button, font size and the note button. the note button shouldnt be a button" … "keep iterations buttons too"):
+              gone: the model, Park, Note, the questions key and the help line. Kept: Aa and Iterations; and, at the right
+              end, just over the terminal button, where Send goes and Send. A note is still Ctrl+Enter. */}
+          <ChatTextKey tone={colour.outer} />
+          <button type="button" data-void-iter={iter} aria-pressed={iter > 0} title={iter ? `${iterLine(iter)}. Press for ${ITERATIONS[(ITERATIONS.indexOf(iter) + 1) % ITERATIONS.length] || "none"}.` : "Iterations: off. Press to ask for 1, 3 or 5 attempts, from close to bold"}
+            onClick={() => useIterations.setState({ n: ITERATIONS[(ITERATIONS.indexOf(iter) + 1) % ITERATIONS.length]! })}
+            style={{ height: 26, padding: "0 9px", borderRadius: 7, fontSize: 11.5, fontWeight: 800, color: iter ? "#04121c" : INK, textShadow: iter ? "none" : EDGE, background: iter ? colour.outer : "transparent", border: `1px solid ${iter ? colour.outer : "rgba(255,255,255,.22)"}` }}>
+            Iterations{iter ? ` · ${iter}` : ""}
+          </button>
+          <span style={{ flex: "1 1 auto" }} />
+          <span data-void-near-line="" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
           {toNew ? (
             <select data-void-new-coord-runs="" aria-label="What the new coordinator runs on" title="The new coordinator's model and effort" value={newRuns} onChange={(e) => setNewRuns(e.target.value)} style={PICK_LOOK}>
               {MODELS.flatMap((m) => EFFORTS.map((ef) => <option key={`${m}|${ef}`} value={`${m}|${ef}`}>{m} · {ef}</option>))}
             </select>
-          ) : coord && onModel ? <ModelPick now={modelOf(coord)} asked={asked} onModel={onModel} onSays={setSays} /> : null}
-          {question ? key("answer", "Answer", true) : null}
-          {!question || kept.length ? key("say", toNew && kept.length ? `Send · ${kept.length} to a new coordinator` : toNew && !kept.length ? "Send to a new coordinator" : many ? `Send · ${ventureList.length} new chats` : `${kept.length && keptFailed ? "Send again" : "Send"} to ${coord?.code || "coordinator"}${kept.length ? ` · ${kept.length}` : ""}`, !question) : null}
-          <button type="button" data-void-park="" disabled={busy || !coord || !(text.trim() || kept.length || pictureCount)} onClick={() => parkNow()}
-            title="Put this prompt to the side, whole (words, pictures, marks). The tray says when to send several together."
-            style={{ height: 26, padding: "0 11px", borderRadius: 7, fontSize: 11.5, fontWeight: 800, color: INK, textShadow: EDGE, background: "transparent", border: "1px solid #9fe3ff", opacity: busy || !coord || !(text.trim() || kept.length || pictureCount) ? 0.45 : 1 }}>
-            Park
-          </button>
-          {key("note", "Note")}
-          <ChatTextKey tone={colour.outer} />
+          ) : null}
           {/* 🎛️ PANEL2: where Send goes, one small dropdown (no tick box, no second text box: these words are the brief). */}
           <select data-void-new-coord={toNew || "off"} aria-label="Send to" title="Where Send goes: this coordinator, or a new coordinator with these words as its brief" value={toNew || ""}
             onChange={(e) => setToNewMode(e.target.value === "carry" || e.target.value === "fresh" ? e.target.value : false)}
-            style={{ ...PICK_LOOK, marginRight: 0, color: toNew ? "#04121c" : INK, background: toNew ? "#ffd166" : "#000", border: `1px solid ${toNew ? "#ffd166" : "rgba(255,255,255,.22)"}` }}>
+            style={{ ...PICK_LOOK, marginRight: 0, maxWidth: 96, color: toNew ? "#04121c" : INK, background: toNew ? "#ffd166" : "#000", border: `1px solid ${toNew ? "#ffd166" : "rgba(255,255,255,.22)"}` }}>
             <option value="">To {coord?.code || "this coordinator"}</option>
             <option value="carry">New coordinator · carry its work</option>
             <option value="fresh">New coordinator · fresh</option>
           </select>
-          {/* 🎛️ PANEL2 (J's e11: "this menu of questioning management should be … compacted and visible in the send …
-              screen"): the head's Questions & guides, one small key here; a press opens the same list on the right. */}
-          <QuestionsKey feed={feed} tone={colour.inner} />
+          {question ? key("answer", "Answer", true) : null}
+          {!question || kept.length ? key("say", toNew && kept.length ? `Send · ${kept.length} to a new coordinator` : toNew && !kept.length ? "Send to a new coordinator" : many ? `Send · ${ventureList.length} new chats` : `${kept.length && keptFailed ? "Send again" : "Send"} to ${coord?.code || "coordinator"}${kept.length ? ` · ${kept.length}` : ""}`, !question) : null}
+          </span>
         </span>
         {/* 🎛️ PANEL2 (J's e3, "remove warning now"): "Saved on your PC. The coordinator reads it on its next turn…" no
             longer stands over the line after every send. Only a send that failed says so here; open, the plain hint. */}
-        {bare && !open && !sayBad ? null : (
+        {/* 🎨 CHATLOOK: the standing help line is struck too; what was said after a send still shows. */}
+        {(bare && !open && !sayBad) || !says ? null : (
           <span data-void-says="" data-void-says-bad={sayBad ? "" : undefined} role="status" style={{ fontSize: 10.5, color: sayBad ? "#ffc9c9" : DIM, paddingRight: bare ? 10 : 0 }}>
-            {(bare ? (sayBad ? says : "") : says) || (forChat ? `Enter sends to ${chatCode}; the coordinator relays it · Shift+Enter writes on` : "Enter sends · Shift+Enter: a new line · Ctrl+Enter sends the lines as notes · paste or drop a picture")}
+            {bare ? (sayBad ? says : "") : says}
           </span>
         )}
         {/* 💬 QHUB4 (J, 29 Nov 05:42: "inside the coordinator's terminal text box"): the question card sits in the box, just over the line. */}
