@@ -1,0 +1,8 @@
+{
+  "commit": "lane",
+  "at": "2026-11-30T01:00:00Z",
+  "added": [
+    { "words": "A Choices lab: nine working ways to see options and pick from them (side by side, a hand of cards, big focus, swipe, two at a time, blend two, a sorting board, a shelf, in the chat), each tried on six example fruits", "where": "[data-fp-lab]", "open": [], "in": "Open /choices-lab (or Ctrl+K → Choices lab)", "explain": "Try each tab, then say which ones to build into your real questions and rounds." }
+  ],
+  "removed": []
+}

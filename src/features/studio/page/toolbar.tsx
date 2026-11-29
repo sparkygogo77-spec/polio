@@ -10,6 +10,7 @@ import { useRadialOpen } from "../RadialMenu";
 import { ProcessCounter } from "../DrawQueue";
 import { cn } from "@/core/lib/cn";
 import { play } from "@/core/audio/engine";
+import { HomeKey } from "@/features/home/HomeLayer";
 import { Button } from "@/core/ui/button";
 import { Tooltip } from "@/core/ui/tooltip";
 import { Popover } from "@/core/ui/popover";
@@ -152,6 +153,7 @@ export function Toolbar({ libraryOpen, onToggleLibrary }: { libraryOpen: boolean
         "[&_button]:min-h-9 [&_button]:min-w-9 md:[&_button]:min-h-0 md:[&_button]:min-w-0",
       )}
     >
+      <HomeKey />
       <SiteHead />
       <span className="mx-1 hidden h-4 w-px bg-border md:block" />
       <PageChips />
