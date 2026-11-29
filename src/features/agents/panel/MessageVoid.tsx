@@ -26,6 +26,7 @@ import { rowWords } from "@/features/markup/edits";
 import { keepSent } from "@/features/markup/pending";
 import { toPage } from "@/features/markup/register";
 import { clearKept, loadKept, pressOf, refusedRename, removeKept, sentWords, useKept, withoutRenames } from "@/features/markup/kept";
+import { IterPick } from "./IterPick";
 import { ITERATIONS, iterLine, openMarkup, setMarkupWords, useIterations, useMarkup, withIterations, type Iterations } from "@/features/markup/store";
 import { NotePrompt } from "@/features/markup/NotePrompt";
 import { ModelLines } from "@/features/markup/model/ModelLines";
@@ -619,11 +620,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
               gone: the model, Park, Note, the questions key and the help line. Kept: Aa and Iterations; and, at the right
               end, just over the terminal button, where Send goes and Send. A note is still Ctrl+Enter. */}
           <ChatTextKey tone={colour.outer} />
-          <button type="button" data-void-iter={iter} aria-pressed={iter > 0} title={iter ? `${iterLine(iter)}. Press for ${ITERATIONS[(ITERATIONS.indexOf(iter) + 1) % ITERATIONS.length] || "none"}.` : "Iterations: off. Press to ask for 1, 3 or 5 attempts, from close to bold"}
-            onClick={() => useIterations.setState({ n: ITERATIONS[(ITERATIONS.indexOf(iter) + 1) % ITERATIONS.length]! })}
-            style={{ height: 26, padding: "0 9px", borderRadius: 7, fontSize: 11.5, fontWeight: 800, color: iter ? "#04121c" : INK, textShadow: iter ? "none" : EDGE, background: iter ? colour.outer : "transparent", border: `1px solid ${iter ? colour.outer : "rgba(255,255,255,.22)"}` }}>
-            Iterations{iter ? ` · ${iter}` : ""}
-          </button>
+          <IterPick tone={colour.outer} ink={INK} edge={EDGE} />
           <span style={{ flex: "1 1 auto" }} />
           <span data-void-near-line="" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
           {toNew ? (
@@ -669,8 +666,8 @@ function IterKey({ iter, tone }: { iter: Iterations; tone: string }) {
   const next = ITERATIONS[(ITERATIONS.indexOf(iter) + 1) % ITERATIONS.length]!;
   const ink = iter ? "#04121c" : INK;
   return (
-    <button type="button" data-void-iter={iter} aria-pressed={iter > 0} aria-label={iter ? `${iterLine(iter)}. Press for ${next || "none"}.` : "Iterations: off. Press to ask for 1, 3 or 5 attempts, from close to bold"}
-      title={iter ? `${iterLine(iter)}. Press for ${next || "none"}.` : "Iterations: off. Press to ask for 1, 3 or 5 attempts, from close to bold"}
+    <button type="button" data-void-iter={iter} aria-pressed={iter > 0} aria-label={iter ? `${iterLine(iter)}. Press for ${next || "none"}.` : "Iterations: off. Press for 3, 6 or 9 attempts, from close to bold"}
+      title={iter ? `${iterLine(iter)}. Press for ${next || "none"}.` : "Iterations: off. Press for 3, 6 or 9 attempts, from close to bold"}
       onClick={() => useIterations.setState({ n: next })}
       style={{ flex: "none", alignSelf: "flex-end", display: "inline-flex", alignItems: "center", gap: 3, height: 24, margin: "4px 2px", padding: "0 5px", borderRadius: 6, fontSize: 11, fontWeight: 800, fontFamily: mono, color: ink, background: iter ? tone : "transparent", border: `1px solid ${iter ? tone : "rgba(255,255,255,.22)"}`, cursor: "pointer" }}>
       <svg aria-hidden data-iter-glyph="" width="20" height="14" viewBox="0 0 20 14" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round">

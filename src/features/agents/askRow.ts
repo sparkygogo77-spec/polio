@@ -1,0 +1,85 @@
+/**
+ * 💬 QHUB6 (J, 29 Nov 18:58: "give it another layer of slim buttons including a question cycler that switches between
+ * chats questions indicated by the coolor of the console bar … with the button being the icon of the chat and color pane
+ * matched as well"; 19:02: "the differences between these moon landings exemplified better … the outline new updates
+ * glow and thers a small explanation"; 19:11: "when i click iterations the options should be 3 6 or 9").
+ * Import-free, so node tests read it directly.
+ */
+
+/** One chat with open questions: a button in the question row, in that chat's own icon and colour. */
+export type AskChip = { chat: string; code: string; icon: string; tone: string; ids: string[] };
+type Asking = { id: string; who: string; chat?: { id: string; code?: string; name: string; emoji?: string } | null };
+
+/** The question row's buttons: one per asking chat, in the order their first question comes; its questions in order. */
+export function askChips(list: readonly Asking[], toneOf: (chatId: string) => string, iconOf: (emoji: string) => string = (e) => e): AskChip[] {
+  const out: AskChip[] = [];
+  const at = new Map<string, AskChip>();
+  for (const q of list) {
+    const key = q.chat?.id || `who:${q.who}`;
+    let c = at.get(key);
+    if (!c) {
+      c = { chat: key, code: q.chat?.code || q.chat?.name || q.who || "A chat", icon: q.chat?.emoji ? iconOf(q.chat.emoji) : "💬", tone: toneOf(key), ids: [] };
+      at.set(key, c);
+      out.push(c);
+    }
+    if (!c.ids.includes(q.id)) c.ids.push(q.id);
+  }
+  return out;
+}
+
+/** What a press on a chip opens: its first question, or (pressed again while one of its own is shown) the next of its own. */
+export function nextAskId(chip: AskChip, on: string | null): string {
+  const i = on ? chip.ids.indexOf(on) : -1;
+  return chip.ids[i < 0 ? 0 : (i + 1) % chip.ids.length] ?? "";
+}
+
+/** The chip whose question is shown, or null. */
+export const chipOf = (chips: readonly AskChip[], on: string | null): AskChip | null => (on ? chips.find((c) => c.ids.includes(on)) ?? null : null);
+
+/**
+ * What makes one option different, for the glow: `says` the small explanation, `box` (optional) where on the option's
+ * picture it is, as fractions of the picture [x, y, w, h]. The round and question format's new `diff` field takes a
+ * string, a list of strings, or a list of { says, box }.
+ */
+export type DiffPart = { says: string; box?: [number, number, number, number] };
+export function readDiff(raw: unknown): DiffPart[] {
+  const one = (x: unknown): DiffPart | null => {
+    if (typeof x === "string") return x.trim() ? { says: x.trim() } : null;
+    if (!x || typeof x !== "object") return null;
+    const o = x as { says?: unknown; text?: unknown; box?: unknown };
+    const says = typeof o.says === "string" ? o.says.trim() : typeof o.text === "string" ? o.text.trim() : "";
+    if (!says) return null;
+    const b = Array.isArray(o.box) && o.box.length === 4 && o.box.every((n) => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 1) ? (o.box as [number, number, number, number]) : null;
+    return b && b[2] > 0 && b[3] > 0 ? { says, box: b } : { says };
+  };
+  if (Array.isArray(raw)) return raw.map(one).filter((x): x is DiffPart => !!x).slice(0, 6);
+  const x = one(raw);
+  return x ? [x] : [];
+}
+
+const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+/** Short phrases of an option's words: split at sentence ends, commas, semicolons, colons and dashes. */
+const phrases = (s: string) => s.split(/(?<=[.!?])\s+|[,;:]\s+|\s+[–—-]\s+/).map((x) => x.trim().replace(/[.!?]+$/, "")).filter((x) => norm(x).length > 2);
+
+/**
+ * The differences of option `key` from the others: its own `diff` when the chat wrote one, else the phrases of its words
+ * (`gives`, `why` or `desc`) that no other option has, at most three. Empty when nothing stands out.
+ */
+export function diffOf(options: readonly { key: string; desc?: string; diff?: readonly DiffPart[] }[], key: string): DiffPart[] {
+  const o = options.find((x) => x.key === key);
+  if (!o) return [];
+  if (o.diff && o.diff.length) return [...o.diff];
+  const others = options.filter((x) => x.key !== key).map((x) => norm(x.desc ?? ""));
+  if (!others.length) return [];
+  return phrases(o.desc ?? "").filter((p) => !others.some((w) => w.includes(norm(p)))).slice(0, 3).map((says) => ({ says }));
+}
+
+/**
+ * Iterations (J, 19:11): off, 3, 6 or 9 takes. The cost is an estimate per take from a fixed table: making one picture
+ * take and looking at it once is about 40k tokens (lanes measured a picture Read at ~30k, plus the making), so 3 ≈ 120k.
+ */
+export const ITER_STEPS = [0, 3, 6, 9] as const;
+export type IterStep = (typeof ITER_STEPS)[number];
+export const TOKENS_PER_TAKE = 40_000;
+export const nextIter = (n: number): IterStep => ITER_STEPS[(ITER_STEPS.indexOf(n as IterStep) + 1) % ITER_STEPS.length]!;
+export const iterCost = (n: number): string => (n > 0 ? `≈${Math.round((n * TOKENS_PER_TAKE) / 1000)}k tokens` : "");

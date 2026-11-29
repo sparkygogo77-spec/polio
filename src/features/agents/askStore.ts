@@ -1,0 +1,18 @@
+/**
+ * 💬 QHUB6: the open questions as the question row shows them (one chip per asking chat), the question shown last (the
+ * row and the bar take its chat's colour, and it stays while that question's model take is in the model view), and a
+ * press asking the panel to show another chat's question. The panel (AgentsManager) writes `chips` and `on` and
+ * answers `want`; the row sits in the model view's bar and the big question view's strip.
+ */
+import { create } from "zustand";
+import type { AskChip } from "./askRow";
+
+/** The shown question's model takes and what each does differently, so the model view says it while J goes through them. */
+export type AskTake = { model: string; key: string; label: string; says: string[] };
+type Asks = { chips: AskChip[]; on: string | null; want: { id: string; n: number } | null; takes: AskTake[] };
+export const useAsks = create<Asks>(() => ({ chips: [], on: null, want: null, takes: [] }));
+const same = (a: AskChip[], b: AskChip[]) => a.length === b.length && a.every((x, i) => x.chat === b[i]!.chat && x.tone === b[i]!.tone && x.icon === b[i]!.icon && x.ids.join() === b[i]!.ids.join());
+export const setAskChips = (chips: AskChip[]) => { if (!same(useAsks.getState().chips, chips)) useAsks.setState({ chips }); };
+export const setAskOn = (on: string | null) => { if (useAsks.getState().on !== on) useAsks.setState({ on }); };
+export const wantAsk = (id: string) => useAsks.setState((s) => ({ want: { id, n: (s.want?.n ?? 0) + 1 } }));
+export const setAskTakes = (takes: AskTake[]) => { if (JSON.stringify(useAsks.getState().takes) !== JSON.stringify(takes)) useAsks.setState({ takes }); };
