@@ -13,7 +13,9 @@
  *      order is the one the presses asked for;
  *   5. a blend of two says how much of each, and the ends are the plain fruit;
  *   6. the board's columns go round, and its answer names Keep and Maybe;
- *   7. the lab is a route of its own module, and every way has a view.
+ *   7. the lab is a route of its own module, and every way has a view;
+ *   8. three looks for the whole questions list, on three example questions
+ *      whose options are fruits; the reply names each pick by its key.
  *
  *   node tests/fruitpick.mjs
  *
@@ -87,6 +89,19 @@ ok("the lab is a route, and every way has a view", () => {
   assert.match(idx, /dynamic<RouteProps>/, "the page loads with its route");
   const lab = read("src/features/choices/ChoicesLab.tsx");
   for (const w of L.WAYS) assert.match(lab, new RegExp(`\\b${w.id}: [A-Z]\\w+`), `view for ${w.id}`);
+});
+
+ok("three question looks, and the reply names picks by key", () => {
+  assert.equal(L.LOOKS.length, 3);
+  assert.deepEqual(L.LOOKS.map((w) => w.n), [10, 11, 12]);
+  assert.deepEqual(L.QUESTIONS.map((q) => q.opts.map((o) => o.key).join(" ")), ["A B C D", "G1 G2 G3 G4 G5 G6", "L1 L2"]);
+  const [home, picnic] = L.QUESTIONS;
+  assert.equal(L.replyText(home, ["mango", "apple"]), "A Apple and D Mango", "in the question's order, not the order pressed");
+  assert.equal(L.replyText(picnic, ["mango"]), "G5 Mango");
+  assert.equal(L.replyText(home, []), "");
+  assert.equal(picnic.opts.find((o) => o.id === picnic.mine)?.key, "G5", "the chat's own pick is one of the options");
+  const lab = read("src/features/choices/ChoicesLab.tsx");
+  for (const w of L.LOOKS) assert.match(lab, new RegExp(`"${w.id}": Q\\w+`), `view for ${w.id}`);
 });
 
 console.log(`\n${n} passed`);

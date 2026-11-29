@@ -109,3 +109,25 @@ export const WAYS: Way[] = [
   { id: "shelf", n: 8, name: "Shelf", idea: "The options stand on a shelf in space; take what you want into the basket.", how: ["Six on two shelves", "Hover: the fruit comes forward, its plate opens", "Press: it drops into the basket", "Press it in the basket: back on the shelf"] },
   { id: "chat", n: 9, name: "In the chat", idea: "No panel at all: the options sit in the question's own line, the answer on your typing line.", how: ["A strip inside the message", "Hover a chip: its card", "Press chips, or keys 1 to 6", "Press again; Enter sends"] },
 ];
+
+/* ── Question looks: the whole questions list, not one picker ──────────── */
+export interface Question { id: string; chat: string; hue: number; text: string; opts: { key: string; id: string }[]; mine?: string }
+const opts = (prefix: string, ids: string[]) => ids.map((id, i) => ({ key: prefix ? `${prefix}${i + 1}` : "ABCD"[i] ?? `${i + 1}`, id }));
+export const QUESTIONS: Question[] = [
+  { id: "home", chat: "FRUITBOWL", hue: 150, text: "Which fruit goes on the home page?", opts: opts("", ["apple", "banana", "cherry", "mango"]) },
+  { id: "picnic", chat: "PICNIC", hue: 60, text: "Round 2: which fruits go in the picnic basket? Six real choices; G5 is mine.", opts: opts("G", ["apple", "banana", "cherry", "grape", "mango", "pear"]), mine: "mango" },
+  { id: "cut", chat: "FRUITBOWL", hue: 150, text: "Soft or bold for the pudding?", opts: opts("L", ["pear", "mango"]) },
+];
+
+/** What the chat is told: "A Apple and D Mango". */
+export function replyText(q: Question, picks: string[]): string {
+  const parts = q.opts.filter((o) => picks.includes(o.id)).map((o) => `${o.key} ${fruit(o.id).name}`);
+  if (parts.length < 2) return parts[0] ?? "";
+  return `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+}
+
+export const LOOKS: Way[] = [
+  { id: "q-cards", n: 10, name: "Question cards", idea: "Each question is a folded card: open one and its options are pictures you press; one Choose, on the card.", how: ["Every question is one folded line", "Open a card: options as picture tiles, hover for the facts", "Press tiles, then Choose", "An answered card keeps an Undo"] },
+  { id: "q-one", n: 11, name: "One question at a time", idea: "The panel holds one question, big; the others wait as numbered steps along the top.", how: ["Steps along the top, coloured by state", "Each option is a full row: picture, gives, costs", "Tick rows, then the one big button", "Press a step to go back and change it"] },
+  { id: "q-lines", n: 12, name: "Questions as chat lines", idea: "Questions read like messages with the options inside them; your one typing line answers whichever is lit.", how: ["All questions as short messages", "Hover a chip for its card", "Keys 1 to 6 or press chips; Enter sends", "↑ ↓ moves between questions; Undo on a sent one"] },
+];
