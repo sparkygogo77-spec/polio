@@ -37,6 +37,10 @@ export type TakeTime = { time: number; frame: number; frames: number; fps: numbe
 export const takeTimeOf = (stage: { takeTime(): TakeTime | null } | null | undefined): TakeTime | null => stage?.takeTime() ?? null;
 /** Player eyes above the feet, and the game's third-person distance, in blocks (one model unit is one block). */
 export const EYE = 1.62;
+/** 🎥 TAKEVIEW part 2 (J, 29 Nov 2026: "MAKE THE IN PERSON GAME POV 120 quake pro FOV default"): 1st person's lens. */
+export const FIRST_FOV = 120;
+/** 🎥 TAKEVIEW part 2: a part that is the head itself, under a head group that holds more. */
+const HEAD_PART = /head(?!\s*group)|skull|hair|hat|helmet|eye|face|brow|mouth|nose|ear\b/i;
 /** 🎥 TAKEVIEW: the biggest part first person may hide when the take has no head (a helmet's box corner to corner). */
 const HEAD_SIZE = 0.9;
 /** 🎥 TAKEVIEW: a glow, flash, strand, boost or particle: see-through, added light, points or sprites. Never hidden in 1st. */
@@ -315,6 +319,7 @@ export class ModelStage {
     let url: string;
     if (typeof src === "string") {
       url = src;
+      this.src = src;
     } else {
       const byName = new Map(src.map((f) => [f.name, f]));
       const main = src.find((f) => /\.(glb|gltf)$/i.test(f.name));
@@ -499,7 +504,17 @@ export class ModelStage {
      * A skinned body is one mesh: it is never hidden whole, its head bone is shrunk to nothing instead (the game's way).
      */
     if (head) {
-      head.traverse((o) => { if ((o as THREE.Mesh).isMesh && !(o as THREE.SkinnedMesh).isSkinnedMesh) hide.add(o); });
+      /* 🎥 TAKEVIEW part 2 (J: "i cant see my body in this question of the moon"): the moon takes' head node is a group
+         that holds the whole body ("head group (hidden in 1st person)": legs, torso, skull); below a group only the
+         parts that are the head (skull, hair, a hat, the eyes) go. A head mesh goes whole, with what hangs on it. */
+      const headMesh: boolean = !!(head as THREE.Mesh).isMesh;
+      head.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh || (m as THREE.SkinnedMesh).isSkinnedMesh) return;
+        let headish: boolean = headMesh;
+        for (let n: THREE.Object3D | null = m; n && n !== head && !headish; n = n.parent) headish = HEAD_PART.test(n.name);
+        if (headish) hide.add(m);
+      });
       if ((head as THREE.Bone).isBone) { this.shrunk = { bone: head, scale: head.scale.clone() }; head.scale.setScalar(1e-4); head.updateMatrixWorld(true); }
     } else {
       /* No head anywhere: only a head-sized solid part the eye is inside (a helmet); never a body, an arm or an effect. */
@@ -519,6 +534,8 @@ export class ModelStage {
    * the other two"): each take framed only itself. Takes side by side share one frame (the box round all of them), so
    * the same camera numbers show the same zoom in every column.
    */
+  /** 🎥 TAKEVIEW part 2: the address the model came from (Play opens the same take in the sandbox), null for dropped files. */
+  src: string | null = null;
   /** 🎥 TAKEVIEW: a model is in (its frame is known). */
   ready(): boolean { return !!this.root; }
   /** The take's own frame (before any sharing). */
@@ -708,13 +725,16 @@ export class ModelStage {
       own.getWorldPosition(this.camera.position);
       own.getWorldQuaternion(this.camera.quaternion);
       const pc = own as THREE.PerspectiveCamera;
-      if (pc.isPerspectiveCamera && Math.abs(pc.fov - this.camera.fov) > 0.01) { this.camera.fov = pc.fov; this.camera.near = 0.05; this.camera.updateProjectionMatrix(); }
+      /* 🎥 TAKEVIEW: 1st person is the game's view at J's 120° (his "quake pro" FOV); the other cameras keep the file's lens. */
+      const lens = code === "1P" ? FIRST_FOV : pc.isPerspectiveCamera ? pc.fov : this.camera.fov;
+      if (Math.abs(lens - this.camera.fov) > 0.01) { this.camera.fov = lens; this.camera.near = 0.05; this.camera.updateProjectionMatrix(); }
       this.controls.target.copy(new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion).add(this.camera.position));
     } else {
       const b = this.body();
       if (!b) return;
-      /* The game's 70° view, with a near plane small enough for the hand in first person. */
-      if (Math.abs(this.camera.fov - 70) > 0.01) { this.camera.fov = 70; this.camera.near = 0.05; this.camera.updateProjectionMatrix(); }
+      /* The game's view (J's 120° in first person, 70° behind and in front), with a near plane small enough for the hand. */
+      const lens = code === "1P" ? FIRST_FOV : 70;
+      if (Math.abs(this.camera.fov - lens) > 0.01) { this.camera.fov = lens; this.camera.near = 0.05; this.camera.updateProjectionMatrix(); }
       const level = new THREE.Vector3(b.forward.x, 0, b.forward.z);
       if (level.lengthSq() < 1e-6) level.set(0, 0, 1);
       level.normalize();
