@@ -18,6 +18,7 @@ import { QuestionRow, TakeDiff, useAskTone } from "@/features/agents/QuestionRow
 import { ViewBar } from "../ViewBar";
 import { readCycle, stepFrom } from "../CycleBar";
 import { Mark3dPanel } from "@/features/markup/model/Mark3dPanel";
+import { MarkWords3d, type WordSpot } from "@/features/markup/model/MarkWords3d";
 import { AdhereChips } from "@/features/markup/model/AdhereChips";
 import type { ModelStage } from "../viewer";
 import type { Mark3d } from "@/features/markup/model/session";
@@ -105,6 +106,10 @@ function installHook(page: () => Box | null) {
     paneCheck: (id: string, stroke: number) => live.get(id)?.mark.paneCheck(stroke) ?? null,
     away: (id: string) => live.get(id)?.mark.awayMarks() ?? [],
     backTo: (id: string, stroke: number) => live.get(id)?.mark.backTo(stroke),
+    /* ✏ MARKPROMPT (tests/markprompt.mjs): the take's clock, and the marks' words boxes in the scene. */
+    takeTime: (id: string) => live.get(id)?.stage.takeTime() ?? null,
+    takeTo: (id: string, seconds: number) => { const st = live.get(id)?.stage; if (st) { st.seek(seconds); st.paused = true; st.dirty = true; } },
+    wordSpots: (id: string) => live.get(id)?.mark.wordSpots() ?? [],
     /* 🎯 MARKVIEW: a mark's added views, and the record a Send carries (tests/markview.mjs). */
     addView: (id: string, stroke: number) => live.get(id)?.mark.addView(stroke) ?? 0,
     goView: (id: string, stroke: number, at: number) => live.get(id)?.mark.goView(stroke, at),
@@ -159,7 +164,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
   /* Leaving the view stops a recording, so nothing records unseen. */
   React.useEffect(() => { if (!ctrl && useRecording.getState().id === m.id) void stopRec(); }, [ctrl, m.id, stopRec]);
   /* 💡 LIGHTLOOP: the marks' way of sitting, and the way back to the view an "as drawn" mark was drawn from. */
-  const [marks, setMarks] = React.useState<{ count: number; adhere: Adhere; away: ReturnType<Mark3d["awayMarks"]> }>({ count: 0, adhere: "drawn", away: [] });
+  const [marks, setMarks] = React.useState<{ count: number; adhere: Adhere; away: ReturnType<Mark3d["awayMarks"]>; words: WordSpot[]; width: number }>({ count: 0, adhere: "drawn", away: [], words: [], width: 0 });
 
   /* three.js, the viewer and MARK3D's session load with the first floating model only. */
   React.useEffect(() => {
@@ -184,7 +189,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
         queued = 0;
         const r = wrap.current?.getBoundingClientRect();
         const away = mark.awayMarks().map((a) => ({ ...a, x: a.x - (r?.left ?? 0), y: a.y - (r?.top ?? 0) }));
-        setMarks({ count: mark.corrections.length, adhere: mark.adhereOf(), away });
+        const words = mark.wordSpots().map((a) => ({ ...a, x: a.x - (r?.left ?? 0), y: a.y - (r?.top ?? 0) }));
+        setMarks({ count: mark.corrections.length, adhere: mark.adhereOf(), away, words, width: r?.width ?? 0 });
       };
       const later = () => { if (!queued) queued = requestAnimationFrame(read); };
       stage.onChange = () => { mark.look(); later(); noteCamera(m.id); };
@@ -327,6 +333,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
           <span className="rounded-md px-2 py-1 text-[11.5px] font-semibold text-white" style={{ background: "rgba(10,6,20,.78)", border: "1px solid rgba(255,255,255,.2)" }}>Climax · press to bring to the centre</span>
         </button>
       ) : null}
+      {/* ✏ MARKPROMPT: each mark's words in the scene beside its ink; its key is the view (and frame) it was drawn at. */}
+      {session && !side ? <MarkWords3d session={session} spots={marks.words} width={marks.width} /> : null}
       {side ? <SidePause id={m.id} /> : null}
       {marks.away.map((a) => (
         <React.Fragment key={a.stroke}>

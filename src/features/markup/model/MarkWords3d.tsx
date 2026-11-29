@@ -1,0 +1,54 @@
+"use client";
+/**
+ * ✏ MARKPROMPT (J, 29 Nov 2026: "on markups prompt boxes should open in 3d space like how the lines do with the
+ * buttons for camera angles it should be apart of hte same button that makes me view it as i drew it so the prompt
+ * matches"): each mark's words box sits in the scene beside its ink, and turns with the model like the ink does.
+ * Its first key is the way back: the camera it was drawn from and the take on the frame it was drawn at, so the
+ * words and the view match. Turned away from, the box dims (the words read right from where it was drawn).
+ *
+ * `spots` are the session's `wordSpots()` made relative to the box the canvas sits in.
+ */
+import * as React from "react";
+import { ownWords } from "./correction";
+import type { Mark3d } from "./session";
+import { keepKeys } from "./ModelLines";
+
+export type WordSpot = ReturnType<Mark3d["wordSpots"]>[number];
+
+const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
+
+/** The way back's words: "as drawn", plus the frame when the take was moving. */
+export const backWords = (s: Pick<WordSpot, "take">) => (s.take ? `View it as you drew it: this angle, frame ${s.take.frame} (${s.take.time.toFixed(2)} s)` : "View it as you drew it: this angle");
+
+export function MarkWords3d({ session, spots, width }: { session: Mark3d; spots: readonly WordSpot[]; width?: number }) {
+  React.useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
+  if (!spots.length) return null;
+  return (
+    <>
+      {spots.map((s) => {
+        const c = session.get(s.correction);
+        if (!c) return null;
+        const w = 180;
+        /* Opens to the right of the ink; flips left near the right edge so it stays on the canvas. */
+        const left = width && s.x + 14 + w > width ? Math.max(0, s.x - 14 - w) : s.x + 14;
+        return (
+          <div key={s.correction} data-mark-words-3d={s.correction} data-mark-words-away={s.away ? "1" : "0"} data-markup-pass=""
+            className="pointer-events-auto absolute flex items-center gap-1"
+            style={{ left, top: s.y, transform: "translateY(-50%)", width: w, padding: "2px 4px", borderRadius: 7, background: "rgba(10,6,20,.82)", border: `1px solid ${s.color}`, boxShadow: `0 0 8px ${s.color}55`, opacity: s.away ? 0.6 : 1, zIndex: 2 }}
+            onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
+            <button type="button" data-mark-words-back={s.stroke} aria-label={backWords(s)} title={backWords(s)}
+              onClick={(e) => { e.stopPropagation(); session.backTo(s.stroke); session.select(s.correction); }}
+              style={{ flex: "none", display: "inline-flex", alignItems: "center", gap: 3, height: 18, padding: "0 4px", borderRadius: 5, fontSize: 10, fontWeight: 800, color: "#0a0614", background: s.color, border: 0, cursor: "pointer" }}>
+              {c.n}{s.take ? <span data-mark-words-frame={s.take.frame} style={{ fontWeight: 600 }}>·f{s.take.frame}</span> : null}
+            </button>
+            <input data-mark-words-input={s.correction} aria-label={`What to change at mark ${c.n}`} value={ownWords(c)} placeholder="what to change here" maxLength={500}
+              onFocus={() => session.current !== c.n && session.select(c.n)}
+              onChange={(e) => session.setWords(c.n, e.target.value)}
+              {...keepKeys}
+              style={{ flex: "1 1 auto", minWidth: 0, height: 20, padding: "0 3px", border: 0, borderBottom: `1px solid ${s.color}88`, background: "transparent", color: s.color, caretColor: s.color, font: `11.5px ${mono}`, outline: "none" }} />
+          </div>
+        );
+      })}
+    </>
+  );
+}

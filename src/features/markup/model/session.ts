@@ -521,11 +521,41 @@ export class Mark3d {
     return out;
   }
 
-  /** The way back: the camera exactly where a stroke was drawn from. */
+  /**
+   * ✏ MARKPROMPT (J, 29 Nov 2026: "prompt boxes should open in 3d space like how the lines do"): where each mark's
+   * words box sits, client coordinates: beside its first stroke's ink, in the scene, so it turns with the model.
+   * `away` while that stroke reads wrong from here (its way back is the box's own button). Off screen: left out.
+   */
+  wordSpots(): { correction: number; stroke: number; x: number; y: number; color: string; away: boolean; take?: { time: number; frame: number } }[] {
+    const out: { correction: number; stroke: number; x: number; y: number; color: string; away: boolean; take?: { time: number; frame: number } }[] = [];
+    for (const c of this.corrections) {
+      const s = c.strokes[0];
+      if (!s) continue;
+      const pts = this.inked.get(s.id)?.lifted.length ? this.inked.get(s.id)!.lifted : this.places.get(s.id)?.drawn.lifted ?? [];
+      if (!pts.length) continue;
+      /* The rightmost point on screen: the box opens to its right, clear of the ink. */
+      let best: { x: number; y: number } | null = null;
+      for (const p of pts) { const sc = this.stage.toScreen(p); if (sc.front && (!best || sc.x > best.x)) best = sc; }
+      if (!best) continue;
+      out.push({ correction: c.n, stroke: s.id, x: best.x, y: best.y, color: this.colourOf(c.n), away: !!this.ink.get(s.id)?.userData.faded, ...(s.take ? { take: { time: s.take.time, frame: s.take.frame } } : {}) });
+    }
+    return out;
+  }
+
+  /**
+   * The way back: the camera exactly where a stroke was drawn from, and (✏ MARKPROMPT, J: "view it as i drew it so
+   * the prompt matches") the take held on the frame it was drawn at.
+   */
   backTo(stroke: number) {
     const pl = this.places.get(stroke);
     if (!pl) return;
     this.stage.setView(pl.eye.pos, pl.eye.target);
+    const take = this.strokeOf(stroke)?.take;
+    if (take && typeof this.stage.seek === "function") {
+      this.stage.seek(take.time);
+      this.stage.paused = true;
+      this.stage.dirty = true;
+    }
     this.fade();
     this.changed();
   }

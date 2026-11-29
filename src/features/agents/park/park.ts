@@ -19,12 +19,13 @@
 import { create } from "zustand";
 import { nameOf, summaryOf, type Edit } from "@/features/markup/edits";
 import { pressOf, type Pic, type Pics } from "@/features/markup/kept";
+import { numberPics, picTags } from "../panel/inlineTokens";
 
 /**
  * ✉ MSGBOX (J, 27 Nov: "each line should clearly have its pictures on the same line just aligned right"): a picture
  * of the prompt, with the line of the box it was added on (0 = the first line). `name`: a part picked on the board.
  */
-export type LinePic = Pic & { name?: string; line?: number };
+export type LinePic = Pic & { name?: string; line?: number; tag?: number };
 
 export interface Parked {
   id: string;
@@ -164,19 +165,32 @@ export function messageOf(items: readonly Parked[]): { note: string; edits: Edit
     }
     refs.push({ marks, pictures: [] });
   }
-  items.forEach((p, i) => p.pictures.forEach((pic) => { const n = edits.length + pictures.length + 1; pictures.push({ pic, item: i + 1, n }); refs[i]!.pictures.push(n); }));
+  /* ✏ MARKPROMPT: a picture set in the words (`[pic tag]`) is named there by its number, so the words around it stay its context. */
+  const texts = items.map((p) => p.text);
+  items.forEach((p, i) => {
+    const number = new Map<number, number>();
+    const inText = picTags(p.text);
+    p.pictures.forEach((pic) => {
+      const n = edits.length + pictures.length + 1;
+      pictures.push({ pic, item: i + 1, n });
+      if (typeof pic.tag === "number" && inText.has(pic.tag)) number.set(pic.tag, n); else refs[i]!.pictures.push(n);
+    });
+    texts[i] = numberPics(p.text, number);
+  });
   const tail = (r: { marks: number[]; pictures: number[] }) => {
     const bits = [r.marks.length ? `${r.marks.length === 1 ? "mark" : "marks"} ${r.marks.join(", ")}` : "", r.pictures.length ? `${r.pictures.length === 1 ? "picture" : "pictures"} ${r.pictures.join(", ")}` : ""].filter(Boolean);
     return bits.length ? ` (${bits.join("; ")} below)` : "";
   };
   const note = items.length === 1
-    ? `${items[0]!.text.trim()}${refs[0]!.pictures.length ? `${items[0]!.text.trim() ? "\n" : ""}${tail(refs[0]!).trim()}` : ""}`
-    : [`${items.length} parked prompts in one message. Each is its own small change, independent of the others; do every one.`, ...items.map((p, i) => `${i + 1}. ${p.text.trim() || "(no words: see its marks)"}${tail(refs[i]!)}`)].join("\n");
+    ? `${texts[0]!.trim()}${refs[0]!.pictures.length ? `${texts[0]!.trim() ? "\n" : ""}${tail(refs[0]!).trim()}` : ""}`
+    : [`${items.length} parked prompts in one message. Each is its own small change, independent of the others; do every one.`, ...items.map((_p, i) => `${i + 1}. ${texts[i]!.trim() || "(no words: see its marks)"}${tail(refs[i]!)}`)].join("\n");
   return { note, edits, pics, pictures };
 }
 
 /** 📎 CLIP: a picture that is a part J picked on the board says which part (`clip/clip.ts` names it). */
 const picked = (p: LinePic) => (p.name ? `: the part he picked on the board, ${p.name}` : "");
+/** ✏ MARKPROMPT: a picture set in his words is read where its token stands. */
+const inWords = (p: LinePic, n: number, text: string) => (typeof p.tag === "number" && picTags(text).has(p.tag) ? `, set in his words where they say [picture ${n}]` : "");
 /** ✉ MSGBOX: which line of his words a picture belongs to, said when his words have more than one line. */
 const onLine = (p: LinePic, text: string) => {
   const rows = text.trim().split("\n").length;
@@ -221,8 +235,8 @@ export function pressFor(items: readonly Parked[], view?: Record<string, unknown
   const m = messageOf(items);
   if (!m.edits.length && !m.pictures.length) return { press: { kind: "say", target, text: m.note }, said: m.note, edits: [] };
   const base = pressOf(m.edits, m.pics, m.note, target, view);
-  const rows = [...base.edits, ...m.pictures.map((x) => ({ n: x.n, kind: "area", words: `Picture J added to ${items.length > 1 ? `item ${x.item}` : "his words"}${onLine(x.pic, items[x.item - 1]!.text)}${picked(x.pic)}`, targets: [], after: [], picture: { mime: x.pic.mime, data: x.pic.data } }))];
-  const lines = [...(m.edits.length ? [summaryOf(m.edits)] : []), ...m.pictures.map((x) => `${x.n}. Picture J added${items.length > 1 ? ` to item ${x.item}` : ""}${onLine(x.pic, items[x.item - 1]!.text)}${picked(x.pic)}.`)];
+  const rows = [...base.edits, ...m.pictures.map((x) => ({ n: x.n, kind: "area", words: `Picture J added to ${items.length > 1 ? `item ${x.item}` : "his words"}${inWords(x.pic, x.n, items[x.item - 1]!.text) || onLine(x.pic, items[x.item - 1]!.text)}${picked(x.pic)}`, targets: [], after: [], picture: { mime: x.pic.mime, data: x.pic.data } }))];
+  const lines = [...(m.edits.length ? [summaryOf(m.edits)] : []), ...m.pictures.map((x) => `${x.n}. Picture J added${items.length > 1 ? ` to item ${x.item}` : ""}${inWords(x.pic, x.n, items[x.item - 1]!.text) || onLine(x.pic, items[x.item - 1]!.text)}${picked(x.pic)}.`)];
   const summary = lines.join("\n");
   return { press: { ...base, edits: rows, summary, order: [...base.order, ...m.pictures.map((x) => x.n)] }, said: `${m.note}${summary ? `\n${summary}` : ""}`, edits: m.edits };
 }
