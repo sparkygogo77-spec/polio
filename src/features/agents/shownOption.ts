@@ -62,3 +62,45 @@ export function modelTake(o: { glb?: string; model?: string }, origin: string): 
   const name = o.model || path.split("/").pop()!.replace(/\.(glb|gltf)$/i, "");
   return { name, url: `${origin}/projects/model?project=lanterns&path=${encodeURIComponent(path)}` };
 }
+
+/**
+ * 💬 QHUB5 (J, 29 Nov: "on hover displays the options in the workspace with a console above or below explaining the
+ * exactly what the coordinator wants to know from me"): the console strip's lines, in plain words: who asks and what,
+ * the question's What / Why / How, and the option under the pointer with what it gives.
+ */
+export type AskWords = { who: string; question: string; what?: string; why?: string; how?: string };
+export type AskOption = { key: string; label: string; desc?: string; model?: boolean } | null;
+export function askLines(a: AskWords, o: AskOption, multi: boolean | null): string[] {
+  const q = a.question.trim();
+  const out = [`${a.who.trim() || "A chat"} wants to know: ${q}`];
+  for (const [k, v] of [["What", a.what], ["Why", a.why], ["How", a.how]] as const) {
+    const w = (v ?? "").trim();
+    if (w && w !== q) out.push(`${k}: ${w}`);
+  }
+  if (o) {
+    const name = o.label && o.label !== o.key ? ` · ${o.label}` : "";
+    const gives = (o.desc ?? "").trim();
+    out.push(`${o.key.toUpperCase()}${name}${gives ? ` gives: ${gives}` : ""}${o.model ? " (a model take: ▶ Model view opens it)" : ""}`);
+  } else out.push("Point at an option to see it here.");
+  if (multi !== null) out.push(multi ? "Pick as many as you like; Choose sends them all." : "Choose sends the one in view.");
+  return out;
+}
+
+/**
+ * 💬 QHUB5 Part 2 (J, 29 Nov: "i just want them in one place at the bottom of the most recent message of the coordinator
+ * right below its text"): every open question for that one card: the picture ones as they are (slides), then each
+ * word-only question once, as a question slide of its own (it opens no big view; the card answers it).
+ */
+type Asked = { id: string; question: string; about: string };
+type Chatty = { name: string };
+export function withWordQuestions<S extends { id: string }, D extends Asked, C extends Chatty>(slides: S[], questions: D[], chatOf: (d: D) => C | undefined): (S | { kind: "question"; id: string; title: string; who: string; chat?: C; d: D })[] {
+  const seen = new Set(slides.map((s) => s.id));
+  const out: (S | { kind: "question"; id: string; title: string; who: string; chat?: C; d: D })[] = [...slides];
+  for (const d of questions) {
+    if (seen.has(d.id)) continue;
+    seen.add(d.id);
+    const chat = chatOf(d);
+    out.push({ kind: "question", id: d.id, title: d.question, who: chat?.name ?? d.about, ...(chat ? { chat } : {}), d });
+  }
+  return out;
+}

@@ -9,7 +9,7 @@
 import * as React from "react";
 import { Box, Link2, Unlink2, X } from "lucide-react";
 import { setLinked, useCompare } from "./compare";
-import { closeColumn, moveDivider, setColumns, useFloatModels, type Column } from "../float/store";
+import { centreOf, closeColumn, moveDivider, setColumns, useFloatModels, type Column } from "../float/store";
 import { pick, usePicked } from "./picked";
 import { PieceStill } from "./PieceStill";
 
@@ -87,7 +87,7 @@ export function SplitStage({ onHost }: { onHost: (id: string, el: HTMLDivElement
               <header className="relative z-[2] flex shrink-0 items-center gap-1.5 px-2" style={{ height: 26, color: INK, fontSize: 12 }}>
                 {c.kind === "model" ? <Box style={{ width: 12, height: 12, color: tint, flexShrink: 0 }} aria-label="Model" /> : <span aria-hidden style={{ width: 8, height: 8, borderRadius: 2, background: tint, flexShrink: 0 }} />}
                 <span className="min-w-0 truncate font-semibold">{name}</span>
-                {modelCount > 1 && i === firstModel ? (
+                {modelCount > 1 && i === firstModel && centreOf(columns) < 0 ? (
                   <button type="button" data-split-link={linked ? "on" : "off"} aria-pressed={linked} title={linked ? "In step: both play together and turn together. Press to let them go apart." : "Apart: each plays and turns on its own. Press to put them in step."}
                     className="tactile inline-flex shrink-0 items-center gap-1 rounded px-1.5" style={{ height: 20, fontSize: 11, color: INK, background: linked ? "rgba(63,182,255,.35)" : "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.2)" }}
                     onClick={() => setLinked(!linked)}>

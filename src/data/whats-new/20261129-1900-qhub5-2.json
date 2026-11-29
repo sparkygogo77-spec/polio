@@ -1,0 +1,10 @@
+{
+  "commit": "lane",
+  "at": "2026-11-29T19:00:00Z",
+  "added": [
+    { "words": "Every open question sits in one place: right under the coordinator's newest message, with its letters, Choose, Tweak, Skip and a line to type your own answer (questions with no pictures too)", "where": "[data-void-card-under]", "open": [], "in": "Builder → the coordinator's chat (the green column's terminal)", "explain": "Before, questions showed in each chat's pane, as option cards over it, and again in a box over the typing line." }
+  ],
+  "removed": [
+    { "words": "The question cards and option lists inside each chat's pane, and the question box over the coordinator's typing line", "in": "Builder → the chat panes and the coordinator's typing line" }
+  ]
+}

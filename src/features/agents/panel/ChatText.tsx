@@ -76,22 +76,46 @@ export function ChatTextKey({ tone = "#9fe3ff", compact = false }: { tone?: stri
   );
 }
 
-/** J's message, one numbered line each, folded to one line; a press opens that line whole (and folds it again). */
-export function NoteLines({ text, tint }: { text: string; tint: string }) {
+/**
+ * J's message, one numbered line each. ✉ MSGBOX (J, 27 Nov: "the prompts shouldnt fold without me and each line
+ * should clearly have its pictures on the same line just aligned right"): every line is whole until he presses it to
+ * fold it (and again to open it); the pictures that went with a line sit at that line's right end.
+ */
+export function NoteLines({ text, tint: _tint, pics = [] }: { text: string; tint: string; pics?: readonly { line: number; src: string; name?: string }[] }) {
   const lines = React.useMemo(() => noteLines(text), [text]);
-  const [open, setOpen] = React.useState<Set<number>>(() => new Set());
+  const [folded, setFolded] = React.useState<Set<number>>(() => new Set());
+  /* Which line each picture sits on: the line that holds its row (a row folded into the line before goes with it). */
+  const picsOf = React.useMemo(() => {
+    const by = new Map<number, { src: string; name?: string }[]>();
+    for (const p of pics) {
+      let at = 0;
+      lines.forEach((l, i) => { if (l.row <= p.line) at = i; });
+      by.set(at, [...(by.get(at) ?? []), p]);
+    }
+    return by;
+  }, [lines, pics]);
   if (!lines.length) return null;
   const many = lines.length > 1;
   return (
-    <span data-you-lines={lines.length} style={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 0 }}>
+    <span data-you-lines={lines.length} style={{ flex: "1 1 auto", display: "flex", flexDirection: "column", gap: 1, minWidth: 0 }}>
       {lines.map((l, i) => {
-        const whole = open.has(i);
+        const whole = !folded.has(i);
+        const own = picsOf.get(i) ?? [];
         return (
-          <button key={i} type="button" data-you-line={l.n} data-you-open={whole ? "1" : "0"} title={whole ? "Fold this line" : l.text}
-            onClick={(e) => { e.stopPropagation(); setOpen((s) => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n; }); }}
+          <button key={i} type="button" data-you-line={l.n} data-you-open={whole ? "1" : "0"} data-you-pics={own.length || undefined} title={whole ? "Fold this line" : l.text}
+            onClick={(e) => { e.stopPropagation(); setFolded((s) => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n; }); }}
             data-you-colour={lineColour(i)} style={{ display: "flex", alignItems: "baseline", gap: 6, minWidth: 0, width: "100%", padding: 0, border: 0, background: "transparent", color: lineColour(i), font: "inherit", textAlign: "left", cursor: "pointer" }}>
             {many ? <b data-you-n="" style={{ flexShrink: 0, minWidth: "1.4em", textAlign: "right", color: lineColour(i), opacity: 0.75 }}>{l.n}</b> : null}
-            <span data-you-text="" style={whole ? { minWidth: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" } : { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{l.text}</span>
+            <span data-you-text="" style={whole ? { flex: "1 1 auto", minWidth: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" } : { flex: "1 1 auto", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{l.text}</span>
+            {own.length ? (
+              <span data-you-line-pics={own.length} style={{ flexShrink: 0, alignSelf: "flex-start", display: "inline-flex", gap: 3, marginLeft: "auto", paddingLeft: 6 }}>
+                {own.map((p, k) => (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img key={k} data-you-pic="" src={p.src} alt={p.name ? `Picture: ${p.name}` : "Picture"} title={p.name ?? "Picture"} draggable={false}
+                    style={{ width: 30, height: 22, objectFit: "cover", borderRadius: 3, border: "1px solid rgba(255,255,255,.35)" }} />
+                ))}
+              </span>
+            ) : null}
           </button>
         );
       })}
@@ -129,7 +153,7 @@ function Sectioned({ text }: { text: string }) {
   );
 }
 
-export function ChatLine({ who, text, head, lead, prefs, ink = INK, log = "#8f899e", dataAttrs }: { who: "you" | "them" | "log"; text: string; head?: React.ReactNode; lead?: React.ReactNode; prefs: ChatTextPrefs; ink?: string; log?: string; dataAttrs?: Record<string, string | undefined> }) {
+export function ChatLine({ who, text, head, lead, prefs, ink = INK, log = "#8f899e", dataAttrs, pics }: { who: "you" | "them" | "log"; text: string; head?: React.ReactNode; lead?: React.ReactNode; prefs: ChatTextPrefs; ink?: string; log?: string; dataAttrs?: Record<string, string | undefined>; pics?: readonly { line: number; src: string; name?: string }[] }) {
   const you = who === "you";
   const icons = prefs.tell === "icons", sides = prefs.tell === "sides";
   const colour = you ? YOU_TINT : who === "log" ? log : ink;
@@ -145,7 +169,7 @@ export function ChatLine({ who, text, head, lead, prefs, ink = INK, log = "#8f89
       <span style={{ display: "flex", alignItems: "flex-start", gap: 6, minWidth: 0, maxWidth: sides ? "88%" : "100%", ...(sides && you ? { padding: "3px 9px", borderRadius: 9, background: "rgba(255,217,138,.12)" } : {}) }}>
         {icon}
         {lead ? <span data-chat-line-lead="" style={{ flexShrink: 0, color: DIM, fontSize: "0.9em" }}>{lead}</span> : null}
-        {you ? <NoteLines text={text} tint={YOU_TINT} /> : who === "them" ? <Sectioned text={text} /> : <span data-chat-text-body="" style={{ minWidth: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{text}</span>}
+        {you ? <NoteLines text={text} tint={YOU_TINT} pics={pics} /> : who === "them" ? <Sectioned text={text} /> : <span data-chat-text-body="" style={{ minWidth: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{text}</span>}
       </span>
     </li>
   );

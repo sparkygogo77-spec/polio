@@ -37,6 +37,15 @@ export type TakeTime = { time: number; frame: number; frames: number; fps: numbe
 export const takeTimeOf = (stage: { takeTime(): TakeTime | null } | null | undefined): TakeTime | null => stage?.takeTime() ?? null;
 /** Player eyes above the feet, and the game's third-person distance, in blocks (one model unit is one block). */
 export const EYE = 1.62;
+/** 🎥 TAKEVIEW: the biggest part first person may hide when the take has no head (a helmet's box corner to corner). */
+const HEAD_SIZE = 0.9;
+/** 🎥 TAKEVIEW: a glow, flash, strand, boost or particle: see-through, added light, points or sprites. Never hidden in 1st. */
+function isEffect(m: THREE.Object3D): boolean {
+  const o = m as THREE.Mesh;
+  if ((o as unknown as THREE.Points).isPoints || (o as unknown as THREE.Sprite).isSprite) return true;
+  const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+  return mats.some((x) => x.transparent || x.blending === THREE.AdditiveBlending || ((x as THREE.MeshStandardMaterial).emissiveIntensity ?? 0) > 1);
+}
 export const THIRD = 4;
 /** Which of the file's own cameras is which code: its name, by 🎥 ANGLES' codes or plain words. */
 export function followOfName(name: string): FollowCode | null {
@@ -267,6 +276,8 @@ export class ModelStage {
       this.lastPlay = clock;
       if (this.mixer && !this.paused) { this.mixer.update(real); this.dirty = true; }
       if (this.charge && !this.paused) { this.charge.tick(real); this.dirty = true; }
+      /* 🎥 TAKEVIEW: a side take plays its climax round and round. */
+      if (this.show) { const tl = this.timeline(); if (tl && (tl.time > this.show.to || tl.time < this.show.from - 0.05)) this.seek(this.show.from); this.trackShow(); }
       if (this.follow) this.ride();
       /* Drawn only when something moved: a pass of two thousand meshes would otherwise hold the page every frame. */
       if (this.controls.update() || this.dirty) {
@@ -342,6 +353,8 @@ export class ModelStage {
     this.clearMark();
     this.originals.clear();
     this.aimShotsCache = null;
+    this.climaxCache = undefined;
+    this.show = null;
     this.root = obj;
     this.name = name;
     this.scene.add(obj);
@@ -349,6 +362,7 @@ export class ModelStage {
     const size = box.getSize(new THREE.Vector3());
     this.radius = Math.max(size.length() / 2, 0.001);
     box.getCenter(this.center);
+    this.ownFrame = { center: this.center.toArray() as [number, number, number], radius: this.radius };
     this.scene.remove(this.grid);
     this.grid = this.makeGrid(Math.max(size.x, size.z, 0.01));
     this.grid.position.y = box.min.y;
@@ -467,26 +481,166 @@ export class ModelStage {
    * helmet) is not drawn, the game's way. Put back on any other camera. Small parts only: a sky or a room round the eye stays.
    */
   private hidden: THREE.Object3D[] = [];
+  private shrunk: { bone: THREE.Object3D; scale: THREE.Vector3 } | null = null;
   private hideOwnHead(on: boolean) {
     for (const o of this.hidden) o.visible = true;
     this.hidden = [];
+    /* Put the head bone back, unless the take's own clip has set its scale since (then the clip's value stands). */
+    if (this.shrunk) { if (this.shrunk.bone.scale.x < 1e-3) this.shrunk.bone.scale.copy(this.shrunk.scale); this.shrunk = null; }
     const root = this.root;
     if (!on || !root) return;
     const eye = this.camera.position;
     const head = this.headNode();
     const hide = new Set<THREE.Object3D>();
-    head?.traverse((o) => { if ((o as THREE.Mesh).isMesh) hide.add(o); });
-    const box = new THREE.Box3(), size = new THREE.Vector3();
-    const pad = Math.max(0.05, this.camera.near * 2);
-    root.traverse((o) => {
-      const m = o as THREE.Mesh;
-      if (!m.isMesh || !m.visible || hide.has(m)) return;
-      box.setFromObject(m);
-      if (box.isEmpty() || box.getSize(size).length() > EYE * 2) return;
-      if (box.expandByScalar(pad).containsPoint(eye)) hide.add(m);
-    });
+    /*
+     * 🎥 TAKEVIEW (J, 29 Nov 2026: "I should be able to see the hand in the 1st person views", "the flying boost and
+     * EVERYTING"): with a head, only the head (and what hangs on it: hair, a hat) goes. The old "anything the eye is
+     * near" rule also took the torso and the swinging arm (its padded box reached the eye) and the moon's sky layers.
+     * A skinned body is one mesh: it is never hidden whole, its head bone is shrunk to nothing instead (the game's way).
+     */
+    if (head) {
+      head.traverse((o) => { if ((o as THREE.Mesh).isMesh && !(o as THREE.SkinnedMesh).isSkinnedMesh) hide.add(o); });
+      if ((head as THREE.Bone).isBone) { this.shrunk = { bone: head, scale: head.scale.clone() }; head.scale.setScalar(1e-4); head.updateMatrixWorld(true); }
+    } else {
+      /* No head anywhere: only a head-sized solid part the eye is inside (a helmet); never a body, an arm or an effect. */
+      const box = new THREE.Box3(), size = new THREE.Vector3();
+      root.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh || !m.visible || (m as THREE.SkinnedMesh).isSkinnedMesh || isEffect(m)) return;
+        box.setFromObject(m);
+        if (box.isEmpty() || box.getSize(size).length() > HEAD_SIZE) return;
+        if (box.containsPoint(eye)) hide.add(m);
+      });
+    }
     for (const o of hide) if (o.visible) { o.visible = false; this.hidden.push(o); }
   }
+  /**
+   * 🎥 TAKEVIEW (J, 29 Nov 2026: "their all at different zoom and doing one thing to one does it on a different scale to
+   * the other two"): each take framed only itself. Takes side by side share one frame (the box round all of them), so
+   * the same camera numbers show the same zoom in every column.
+   */
+  /** 🎥 TAKEVIEW: a model is in (its frame is known). */
+  ready(): boolean { return !!this.root; }
+  /** The take's own frame (before any sharing). */
+  private ownFrame: { center: [number, number, number]; radius: number } = { center: [0, 0, 0], radius: 1 };
+  frameBox(): { center: [number, number, number]; radius: number } { return this.ownFrame; }
+  /** The frame it stands in now (its own, or the one shared with the takes beside it). */
+  sharedFrame(): { center: [number, number, number]; radius: number } { return { center: this.center.toArray() as [number, number, number], radius: this.radius }; }
+  shareFrame(center: readonly number[], radius: number) {
+    if (center.length !== 3 || !(radius > 0)) return;
+    if (this.center.distanceTo(new THREE.Vector3(center[0], center[1], center[2])) < 1e-4 && Math.abs(this.radius - radius) < 1e-4) return;
+    this.center.set(center[0]!, center[1]!, center[2]!);
+    this.radius = radius;
+    this.camera.near = Math.min(0.05, radius / 500);
+    this.camera.far = radius * 500;
+    this.camera.updateProjectionMatrix();
+    this.controls.minDistance = radius / 50;
+    this.controls.maxDistance = radius * 50;
+    if (!this.follow && !this.show) this.frameAll(false);
+    this.dirty = true;
+  }
+
+  /**
+   * 🎥 TAKEVIEW (J: "the other two just play a really good camera angle capturing the climax … the flip portion of the
+   * swing"): the take's climax, the stretch where the body turns fastest (a flip, a spin), found by playing the take
+   * through out of sight once. Null for a take that does not move or has no body.
+   */
+  private climaxCache: { from: number; to: number; at: [number, number, number]; across: [number, number, number]; size: number } | null | undefined;
+  climax() {
+    if (this.climaxCache !== undefined) return this.climaxCache;
+    this.climaxCache = null;
+    const t0 = this.timeline();
+    if (!this.root || !t0 || !this.mixer || !(t0.duration > 0)) return null;
+    const fps = Math.max(12, Math.min(60, this.fps() ?? 24));
+    const n = Math.max(2, Math.round(t0.duration * fps));
+    const head = this.headNode();
+    const node = head ?? this.root;
+    const q = new THREE.Quaternion(), prev = new THREE.Quaternion();
+    const turn: number[] = [], where: THREE.Vector3[] = [];
+    for (let i = 0; i <= n; i++) {
+      this.seek((i / n) * t0.duration);
+      this.root.updateMatrixWorld(true);
+      node.getWorldQuaternion(q);
+      const b = this.body();
+      where.push(b ? b.eye.clone() : node.getWorldPosition(new THREE.Vector3()));
+      turn.push(i ? prev.angleTo(q) : 0);
+      prev.copy(q);
+    }
+    this.seek(t0.time);
+    /* The fastest-turning half second (smoothed), held a little before and after. */
+    const win = Math.max(1, Math.round(fps * 0.5));
+    let best = 0, bestAt = 0;
+    for (let i = 0; i + win <= turn.length; i++) {
+      let s = 0;
+      for (let k = i; k < i + win; k++) s += turn[k]!;
+      if (s > best) { best = s; bestAt = i; }
+    }
+    /* No turn to speak of: the stretch where it moves fastest instead. */
+    if (best < 0.35) {
+      best = 0;
+      for (let i = 0; i + win < where.length; i++) { const s = where[i]!.distanceTo(where[i + win]!); if (s > best) { best = s; bestAt = i; } }
+      if (best < 1e-3) return null;
+    }
+    const pad = Math.round(fps * 0.4);
+    const a = Math.max(0, bestAt - pad), z = Math.min(n, bestAt + win + pad);
+    const box = new THREE.Box3();
+    for (let i = a; i <= z; i++) box.expandByPoint(where[i]!);
+    const at = box.getCenter(new THREE.Vector3());
+    /* Seen from the side of the way it travels, so a flip reads as a flip. */
+    const go = where[z]!.clone().sub(where[a]!);
+    go.y = 0;
+    if (go.lengthSq() < 1e-6) go.set(0, 0, 1);
+    const across = new THREE.Vector3(-go.z, 0, go.x).normalize();
+    this.climaxCache = { from: (a / n) * t0.duration, to: (z / n) * t0.duration, at: at.toArray() as [number, number, number], across: across.toArray() as [number, number, number], size: box.getSize(new THREE.Vector3()).length() };
+    return this.climaxCache;
+  }
+
+  /**
+   * 🎥 TAKEVIEW: a side take shows its climax on a loop, from a fixed camera J does not drive: `size` is the camera's
+   * distance shared by the side takes (the same zoom on both). Null gives the take back.
+   */
+  show: { from: number; to: number; across: THREE.Vector3; distance: number } | null = null;
+  setShowcase(on: { distance: number } | null) {
+    if (!on) {
+      if (!this.show) return;
+      this.show = null;
+      this.controls.enabled = true;
+      this.dirty = true;
+      this.onChange();
+      return;
+    }
+    const c = this.climax();
+    this.leaveFollow();
+    this.turntable = false;
+    this.controls.enabled = false;
+    if (!c) { this.show = null; this.frameAll(true); return; }
+    this.show = { from: c.from, to: c.to, across: new THREE.Vector3(...c.across), distance: on.distance };
+    this.paused = false;
+    this.seek(c.from);
+    this.trackShow();
+    this.dirty = true;
+    this.onChange();
+  }
+  /** 🎥 TAKEVIEW: the side camera rides along with the body, level with it, from the side of the way it goes. */
+  private trackShow() {
+    const s = this.show;
+    if (!s) return;
+    const b = this.body();
+    if (!b) return;
+    /* The middle of the body, not the eyes: about 0.7 below them. */
+    const at = b.eye.clone().add(new THREE.Vector3(0, -0.7, 0));
+    this.controls.target.copy(at);
+    this.camera.position.copy(at).addScaledVector(s.across, s.distance).add(new THREE.Vector3(0, s.distance * 0.18, 0));
+    this.camera.lookAt(at);
+    this.dirty = true;
+  }
+  /** 🎥 TAKEVIEW: the distance that fits a player and the room for a flip (about 2.4 blocks round) in this column. */
+  climaxDistance(): number | null {
+    return this.climax() ? this.fitDistance(2.4) : null;
+  }
+
+  /** 🎥 TAKEVIEW (tests/takeview-firstperson.mjs): the parts hidden for first person now. */
+  hiddenInFirst(): string[] { return this.hidden.map((o) => o.name); }
   /** The node the game cameras take as the head: the first named head. */
   private headNode(): THREE.Object3D | null {
     let head: THREE.Object3D | null = null;

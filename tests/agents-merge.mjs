@@ -42,16 +42,18 @@ check("a plain P2 goes on its own", G.waitsForJ(plain) === null);
 check("a branch your agents didn't make waits for you", /didn't make/.test(G.waitsForJ({ ...plain, ours: false }) ?? ""));
 check("ours must be said, not assumed", /didn't make/.test(G.waitsForJ({ p: 2, onlyYou: false, files: [] }) ?? ""));
 check("a P3 goes on its own", G.waitsForJ({ ...plain, p: 3 }) === null);
-check("a P1 waits for J", /P1/.test(G.waitsForJ({ ...plain, p: 1 }) ?? ""));
-check("an only-you lane waits for J", /control/.test(G.waitsForJ({ ...plain, onlyYou: true }) ?? ""));
+/* 🚦 GATE (J, 28 Nov, his pick "Nothing waits"): only a branch his agents didn't make waits. */
+check("a P1 goes on its own now", G.waitsForJ({ ...plain, p: 1 }) === null);
+check("an only-you lane goes on its own now", G.waitsForJ({ ...plain, onlyYou: true }) === null);
 for (const [f, word] of [
   ["src/features/studio/KeysPanel/keys.ts", "keys"],
   ["src/features/account/sync.ts", "Account"],
   ["src/features/studio/board/store/persist.ts", "saving"],
   ["capture/site/capture/capture-site.mjs", "capture"],
   ["src/features/studio/send-out/pagesOut.ts", "export"],
-]) check(`touching ${f} waits for J`, (G.waitsForJ({ ...plain, files: [f] }) ?? "").includes(word), G.waitsForJ({ ...plain, files: [f] }) ?? "null");
-check("a helper/ file waits for J (helper-install-fixes: an agent's merge can't change the helper unseen)", (G.waitsForJ({ ...plain, files: ["helper/merge/gate.ts"] }) ?? "").includes("changes the helper"));
+]) check(`touching ${f} (${word}) goes on its own now`, G.waitsForJ({ ...plain, files: [f] }) === null, G.waitsForJ({ ...plain, files: [f] }) ?? "null");
+check("the merge rules themselves (helper/merge/) go on their own now", G.waitsForJ({ ...plain, files: ["helper/merge/gate.ts"] }) === null);
+check("a stranger's branch touching anything still waits", /didn't make/.test(G.waitsForJ({ ...plain, ours: false, files: ["helper/merge/gate.ts"] }) ?? ""));
 check("any other helper/ file goes on its own (J, 27 Nov: Helper changes merge too)", G.waitsForJ({ ...plain, files: ["helper/server/lanes.ts"] }) === null);
 check("a Builder file alone goes on its own", G.waitsForJ({ ...plain, files: ["src/features/agents/AgentsDock.tsx"] }) === null);
 
@@ -71,8 +73,8 @@ check("the chat line is a valid contract message", problems(chat.line).length ==
 const stackedChat = C.chatLines({ ...job, after_branch: "claude/agents-dock" });
 check("a stacked branch says what to merge after", /Order: merge after claude\/agents-dock/.test(stackedChat));
 
-const p1 = await R.mergeStep({ ...job, p: 1 }, { token: "t", approved: false, github: { fetch: async () => { throw new Error("must not call GitHub"); } } });
-check("a P1 waits for Approve and calls nothing", p1.waitsFor === "a P1 merge" && p1.line.status === "stacked" && p1.line.pr === null);
+const p1 = await R.mergeStep({ ...job, p: 1, ours: false }, { token: "t", approved: false, github: { fetch: async () => { throw new Error("must not call GitHub"); } } });
+check("a stranger's P1 waits for Approve and calls nothing", /didn't make/.test(p1.waitsFor ?? "") && p1.line.status === "stacked" && p1.line.pr === null);
 check("its line says it waits for Approve", /Waits for your Approve/.test(p1.line.line));
 
 // ---- GitHub, stood in ------------------------------------------------------

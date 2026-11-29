@@ -31,7 +31,7 @@ import { STATE_COLOUR, chosenKeys, isMultiSet, pictureKind, pictureUrl, setOf, t
 import type { Slide } from "./manager";
 import { LiveBoundary, livePart } from "./live";
 import { ClipOption, useClipFiles } from "./rounds/ClipOption";
-import { clearPicks, flipPick, modelTake, picksAnswer, setShownOption, usePicks, useWantOption } from "./shownOption";
+import { askLines, clearPicks, flipPick, modelTake, picksAnswer, setShownOption, usePicks, useWantOption } from "./shownOption";
 import { setColumns } from "@/features/models/float/store";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
@@ -434,7 +434,8 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
   const [said, setSaid] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [stage, size] = useSize<HTMLDivElement>();
-  const nat = useNatural(options.map((o) => (pictureKind(o.picture) === "image" ? pictureUrl(base, o.picture) : "")).filter(Boolean));
+  /* 💬 QHUB5: the console strip over the picture; the picture starts under it. */
+  const [consoleRef, consoleSize] = useSize<HTMLDivElement>();  const nat = useNatural(options.map((o) => (pictureKind(o.picture) === "image" ? pictureUrl(base, o.picture) : "")).filter(Boolean));
   const n = options.length;
   const go = React.useCallback((to: number) => {
     setAt((a) => { if (to === a || to < 0 || to >= n) return a; setPrev(a); return to; });
@@ -556,6 +557,11 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
     setWords(""); setTweaking(false); setSaid(`Tweak for ${o.key.toUpperCase()} sent.`);
   };
 
+  /* 💬 QHUB5 (J, 29 Nov: "a console above or below explaining the exactly what the coordinator wants to know from me"). */
+  const asks = askLines(slide.kind === "question"
+    ? { who: chat?.code || chat?.name || slide.who, question: slide.d.question, what: slide.d.what, why: slide.d.why, how: slide.d.how }
+    : { who: chat?.code || chat?.name || slide.who, question: slide.title },
+    o ? { key: o.key, label: o.label, desc: o.desc, model: !!modelTake(o, HELPER_ORIGIN) } : null, slide.kind === "question" ? multi : null);
   const btn: React.CSSProperties = { height: 28, padding: "0 12px", borderRadius: 7, fontSize: 12, fontWeight: 700, color: INK, background: "rgba(255,255,255,.12)", border: "1px solid rgba(255,255,255,.28)", fontFamily: mono, cursor: "pointer" };
   const view = (
     <div data-swap={slide.id} data-swap-in-stage={inStage ? "1" : undefined} data-swap-at={options[at]?.key ?? ""} data-swap-shown={o?.key ?? ""} data-swap-held={held ? "1" : "0"} role="dialog" aria-modal="true" aria-label={`${slide.title}, full screen`}
@@ -566,7 +572,12 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
       {/* Every picture laid out at once, only the one in view shown: the swap is instant and nothing moves. */}
       {/* 🧩 SETPICK 3 (J: "zoomed images … should atleast have a slim border on the left and right side"): the picture
           never reaches the sides, carries a slim edge left and right in its chat's colour, and stops above the answer line. */}
-      <div ref={stage} data-swap-stage="" data-swap-zoom={zv.z.toFixed(2)} className="absolute overflow-hidden" style={{ left: SIDE, top: 0, right: SIDE, bottom: STRIP_H + ANSWER_H, cursor: zv.z > 1 ? (drag.current ? "grabbing" : "grab") : "zoom-in", touchAction: "none" }}
+      <div ref={consoleRef} data-swap-console="" role="status" aria-label="What the chat wants to know" className="absolute flex flex-col"
+        style={{ left: SIDE, right: SIDE, top: inStage ? 4 : 8, zIndex: 2, gap: 2, padding: "7px 12px", borderRadius: 9, background: "rgba(10,6,18,.94)", border: `1px solid ${tone}`, fontSize: 13, lineHeight: 1.35, color: SOFT, visibility: "visible" }}>
+        {asks.map((l, i) => <div key={i} data-swap-console-line={i === 0 ? "ask" : /^(What|Why|How):/.test(l) ? l.slice(0, l.indexOf(":")).toLowerCase() : o && i === asks.length - (slide.kind === "question" ? 2 : 1) ? "option" : "note"}
+          style={i === 0 ? { color: INK, fontWeight: 800, fontSize: 14.5 } : undefined}>{l}</div>)}
+      </div>
+      <div ref={stage} data-swap-stage="" data-swap-zoom={zv.z.toFixed(2)} className="absolute overflow-hidden" style={{ left: SIDE, top: consoleSize.h ? consoleSize.h + (inStage ? 10 : 16) : 0, right: SIDE, bottom: STRIP_H + ANSWER_H, cursor: zv.z > 1 ? (drag.current ? "grabbing" : "grab") : "zoom-in", touchAction: "none" }}
         onWheel={(e) => { const r = e.currentTarget.getBoundingClientRect(); zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2); }}
         onDoubleClick={() => setView({ z: 1, x: 0, y: 0 })}
         onPointerDown={(e) => { if (zv.z <= 1 || e.button !== 0) return; e.currentTarget.setPointerCapture(e.pointerId); drag.current = { px: e.clientX, py: e.clientY, x: zv.x, y: zv.y }; }}
@@ -614,7 +625,7 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
       <div data-swap-strip="" className="absolute flex items-center gap-2" style={{ left: 0, right: 0, bottom: 0, height: STRIP_H, padding: "0 10px", background: "rgba(10,6,18,.96)", borderTop: "1px solid rgba(255,255,255,.14)", fontSize: 12.5 }}>
         <div className="flex gap-1">
           {options.map((x, i) => (
-            <button key={x.key} type="button" data-swap-letter={x.key} aria-pressed={i === shown} title={x.label} onClick={() => { setHeld(false); go(i); }}
+            <button key={x.key} type="button" data-swap-letter={x.key} aria-pressed={i === shown} title={x.label} onClick={() => { setHeld(false); go(i); }} onMouseEnter={() => { setHeld(false); go(i); }}
               style={{ ...btn, width: 32, padding: 0, fontWeight: 900, ...(i === shown ? { color: "#04121c", background: "#fff", borderColor: "#fff" } : null) }}>{x.key.toUpperCase()}</button>
           ))}
         </div>
