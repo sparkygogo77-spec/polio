@@ -95,6 +95,13 @@ export class PlayStage {
   private base: Scene | null = null;
   /** The take loaded in (its still parts are blocks in `scene.boxes`; its moving parts play as a ghost). */
   take: { name: string; group: THREE.Object3D; mixer: THREE.AnimationMixer | null } | null = null;
+  /**
+   * 🎮 INSTAPLAY (J, 29 Nov 2026: "IM TRYING TO PLAY TEST THE NEW SWINGS AND ITS TAKING ME BACK TO THIS MENU I DONT WANT
+   * THIS MENU TO NAVIGATE JUST LET ME INSTA PLAY EACH FILE"): the take keys while playing, handled by the page (it holds
+   * the list): N the next untested take, ] the next, [ the one before, R this take from its start.
+   */
+  onTakeKey: ((k: "untested" | "next" | "prev") => void) | null = null;
+  private takeClips: THREE.AnimationClip[] = [];
   private bits: { mesh: THREE.Mesh; vel: THREE.Vector3; life: number }[] = [];
   /** 🔧 WORKBENCH: the landing a crater was last dug for (one crater per landing), and how many were dug. */
   private dugFor: Player["landing"] = null;
@@ -224,8 +231,19 @@ export class PlayStage {
     this.scene3.add(group);
     this.shaders.stale = true;
     this.take = { name, group, mixer };
+    this.takeClips = gltf.animations;
     this.build();
     this.enterTake(gltf.animations, takeOver);
+  }
+
+  /** 🎮 INSTAPLAY: this take from its start, J beside its ghost again. */
+  restartTake() {
+    if (!this.take) return;
+    this.take.group.traverse((o) => { if (!o.visible && o.userData.takeHidden) o.visible = true; });
+    this.take.mixer?.stopAllAction();
+    for (const c of this.takeClips) this.take.mixer?.clipAction(c).reset().play();
+    this.takenOver = null;
+    this.enterTake(this.takeClips);
   }
 
   /** 🎥 TAKEVIEW part 2: the take's body (the animated node holding the most parts: `…_player`), or null. */
@@ -292,7 +310,8 @@ export class PlayStage {
     /* J is the body now: the ghost's moving parts stop where they are and its body goes. */
     take.mixer!.stopAllAction();
     body.visible = false;
-    if (strand) (strand as THREE.Object3D).visible = false;
+    body.userData.takeHidden = true;
+    if (strand) { (strand as THREE.Object3D).visible = false; (strand as THREE.Object3D).userData.takeHidden = true; }
     this.takenOver = { at: t, vel: [...p.vel] as Vec3, line: !!p.line };
   }
   /** 🎥 TAKEVIEW part 2 (tests/takeview-play.mjs): the moment J took the take over, its speed and whether it held a web. */
@@ -582,7 +601,13 @@ export class PlayStage {
     if (!this.mine(e)) return;
     if (this.bench.on) { this.benchKey(e); return; }
     if (e.code === "KeyV" && !e.repeat && this.bench.near(this.player.pos)) { e.preventDefault(); void this.enterBench(); return; }
-    if (e.code === "KeyR") { this.reset(); return; }
+    /* 🎮 INSTAPLAY: with a take in, R starts it again (not the tower); N, ] and [ go to another take, still playing. */
+    if (e.code === "KeyR") { if (this.take) { if (!e.repeat) this.restartTake(); } else this.reset(); return; }
+    if (this.take && this.onTakeKey && !e.repeat && (e.code === "KeyN" || e.code === "BracketRight" || e.code === "BracketLeft")) {
+      e.preventDefault();
+      this.onTakeKey(e.code === "KeyN" ? "untested" : e.code === "BracketRight" ? "next" : "prev");
+      return;
+    }
     if (e.code === "KeyF" && !e.repeat) { this.frozen = !this.frozen; e.preventDefault(); return; }
     if (e.code === "KeyB" && !e.repeat) { this.breakBlock(); e.preventDefault(); return; }
     if (!["KeyW", "KeyA", "KeyS", "KeyD", "KeyE", "KeyQ", "Space", "ShiftLeft", "ShiftRight", "ControlLeft", "ControlRight"].includes(e.code)) return;
