@@ -77,5 +77,13 @@ check('every card has Or type your answer (a round too)', qc.includes('data-chat
 const am2 = src('src/features/agents/AgentsManager.tsx');
 check('a question with takes opens in the model view; hover swaps to one', am2.includes('const said = o ? openTake(o) : openAllTakes(opts);') && am2.includes('showWordQuestion(list[at], key)'));
 
+// 7. Part 3 (J, 19:50): sort by recency or by chat; the stack has no Open or Delete; a live model only in the box in use.
+const ss = [{ id: 'x', at: 5, code: 'WEB' }, { id: 'y', at: 9, code: 'MOON' }, { id: 'z', at: 1, code: 'MOON' }];
+check('sort newest first', R.sortAsks(ss, 'recent').map((x) => x.id).join() === 'y,x,z');
+check('sort by chat, each chat newest first', R.sortAsks(ss, 'chat').map((x) => x.id).join() === 'y,z,x');
+const qs = src('src/features/agents/panel/QuestionStack.tsx');
+check('one live model at a time: only the middle option of the box pointed at or opened', qs.includes('pos === "mid" && live && x.take ? <LiveTake'));
+check('no Open or Delete button in the stack', !/DeleteButton|Open ▸/.test(qs));
+
 console.log(fails ? `${fails} failed` : "all passed");
 process.exit(fails ? 1 : 0);
