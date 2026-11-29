@@ -19,6 +19,8 @@ import { ANSWER_URL, ASK_URL } from "../Decisions";
 import { STATE_COLOUR, ageOf, carriedWords, isMultiSet, pictureKind, pictureUrl, whenOf, type Decision, type PictureRound } from "../lanes";
 import { SafePicture } from "../RoundSwap";
 import { partsOf, useCardDesign, type CardPart } from "./design";
+import { HELPER_ORIGIN } from "../context";
+import { dismissQuestion, undoDismiss, useDismissed } from "./dismiss";
 import { sinceParts, type SinceLine } from "./inbox";
 
 const INK = "#f6f1ff", SOFT = "#d9d0ee", DIM = "#a9b6c8", BLUE = "#9fe3ff";
@@ -148,6 +150,16 @@ export function QuestionCard({ d, who, colour, now, onAnswered }: { d: Decision;
   const design = useCardDesign((s) => s.design);
   const shown = partsOf(design);
   const at = (p: CardPart): React.CSSProperties => (shown.includes(p) ? { order: shown.indexOf(p) } : { display: "none" });
+  /* 💬 QHUB4 Part 4 (J, 29 Nov 06:56: "should be able to delete questions here"): Delete hides it at once, Undo for a
+     few seconds, then a delete press asks the coordinator to close it (with a backup). */
+  const gone = useDismissed((x) => !!x.hidden[d.id]), waiting = useDismissed((x) => !!x.waiting[d.id]);
+  if (gone && !waiting) return null;
+  if (gone) return (
+    <p data-inbox-deleted={d.id} className="m-0 flex items-center gap-2" style={{ fontSize: 12, color: SOFT }}>
+      Deleted “{d.question.slice(0, 60)}”
+      <button type="button" data-inbox-undo={d.id} onClick={() => undoDismiss(d.id)} style={{ ...small, flex: "none" }}>Undo</button>
+    </p>
+  );
   return (
     <article
       data-inbox-card="question"
@@ -230,6 +242,8 @@ export function QuestionCard({ d, who, colour, now, onAnswered }: { d: Decision;
         <input data-inbox-type={d.id} aria-label={tweak ? "New options, because" : `Or type an answer to: ${d.question}`} placeholder={tweak ? "New options, because…" : "Or type an answer"} value={text} onChange={(e) => setText(e.target.value)} style={field} />
         <button type="submit" data-inbox-send={d.id} data-label="Send" disabled={busy || !text.trim()} style={{ ...small, flex: "none", opacity: busy || !text.trim() ? 0.5 : 1 }}>{tweak ? "Ask" : "Send"}</button>
         <button type="button" data-inbox-tweak={tweak ? "on" : "off"} aria-pressed={tweak} title="Ask the coordinator for new options instead of answering" style={{ ...small, flex: "none", whiteSpace: "nowrap", background: tweak ? BLUE : small.background, color: tweak ? "#04121c" : INK }} onClick={() => setTweak((t) => !t)}>New options</button>
+        <button type="button" data-inbox-delete={d.id} title="Delete this question: Undo for a few seconds, then the coordinator closes it" style={{ ...small, flex: "none", color: "#ffc9c9" }}
+          onClick={() => dismissQuestion(d.id, () => { void fetch(`${HELPER_ORIGIN}/lanes/press`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: "delete", target: d.id }) }).catch(() => undefined); })}>Delete</button>
       </form>
       {askedFor ? <p data-inbox-asked-for="" data-label="Asked for new options" className="m-0" style={{ fontSize: 11.5, color: BLUE, order: 98 }}>Asked for new options: <span style={{ color: SOFT }}>{askedFor}</span></p> : null}
       {said ? <p data-inbox-said={d.id} role="status" className="m-0" style={{ fontSize: 12, color: "#ffc9c9", order: 99 }}>{said}</p> : null}
