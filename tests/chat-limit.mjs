@@ -56,7 +56,10 @@ async function partOne() {
   const R = await import("../src/features/agents/limits/room.ts");
   check("3 of 5 working: \"2 more chats can start\"", R.roomWords(3, 5) === "2 more chats can start", R.roomWords(3, 5));
   check("4 of 5: one more chat (no plural)", R.roomWords(4, 5) === "1 more chat can start", R.roomWords(4, 5));
-  check("at the limit: room to use, not a scold", R.roomWords(5, 5) === "all 5 working: drag up for more room", R.roomWords(5, 5));
+  check("at a limit under 5: room to use, not a scold", R.roomWords(4, 4) === "all 4 working: drag up for more room", R.roomWords(4, 4));
+  /* 🚨 STUCK (J, 28 Nov: "if 5 is the limit make it so no need to be able to drag past"): at 5 there is no "drag up". */
+  check("at 5, the most the app runs: no \"drag up\"", R.roomWords(5, 5) === "all 5 working, the most the app runs at once", R.roomWords(5, 5));
+  check("the slider stops at 5", R.SLOTS_MAX === 5 && R.clampSlots(9) === 5);
   check("the small line: \"3 of 5 working\"", R.workingWords(3, 5) === "3 of 5 working");
 
   const { dir, lanesFile, limitsFile } = makePleo();
@@ -114,8 +117,8 @@ async function partTwo(BASE) {
     page.setDefaultTimeout(60_000);
     await openBoard(page, BASE, "solface");
     await page.locator("[data-agents-key]").waitFor({ timeout: 30_000 });
-    await page.locator("[data-agents-key]").click();
-    const room = page.locator("[data-chat-room]");
+    if (!(await page.locator("[data-agents-docked]").count())) await page.locator("[data-agents-key]").click();
+    const room = page.locator("[data-chat-room]").first();
     await room.waitFor({ timeout: 30_000 });
     await page.waitForFunction(() => document.querySelector("[data-chat-room]")?.getAttribute("data-chat-room-can") === "yes" && document.querySelector("[data-chat-room]")?.getAttribute("data-chat-working") === "3", null, { timeout: 30_000 }).catch(() => {});
     /* 🧹 ROOM STRIP (J, 24 Nov: "Remove that strip"): the words under the counter are gone; the counter's own label says them. */
@@ -135,8 +138,8 @@ async function partTwo(BASE) {
     for (let i = 0; i < 20 && f?.chatSlots !== 4; i++) { await page.waitForTimeout(250); f = JSON.parse(readFileSync(limitsFile, "utf8")); }
     check("dragging to 4 saves: the file holds chatSlots 4", f?.chatSlots === 4, JSON.stringify(f));
     check("with the other keys kept", f?.heavySlots === 1 && f?.testLevel === "ball" && f?.by === "J, Builder slider");
-    check("the words follow: \"5 more chats can start\"", ((await room.locator("[data-chat-room-count]").getAttribute("aria-label")) ?? "").includes("5 more chats can start"));
-    check("above 5, still no strip under the counter (J, 24 Nov)", (await room.locator("[data-chat-room-app], [data-chat-room-more]").count()) === 0);
+    check("the words follow: \"1 more chat can start\"", ((await room.locator("[data-chat-room-count]").getAttribute("aria-label")) ?? "").includes("1 more chat can start"));
+    check("still no strip under the counter (J, 24 Nov)", (await room.locator("[data-chat-room-app], [data-chat-room-more]").count()) === 0);
 
     /* No Helper: read-only, with its line. */
     await helper.close(); helper = null;
