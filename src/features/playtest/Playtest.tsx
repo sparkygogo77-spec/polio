@@ -17,6 +17,8 @@ import { DEFAULTS, FROM_GAME, MOVES, SCENES, TUNE, type MoveId, type SceneName, 
 import type { PlayStage } from "./PlayStage";
 import { modelUrl, useModelFolders } from "@/features/agents/coordpanel/files/data";
 import { nextUntested, takesOf, testedTakes, tickTake, type Take } from "./takes";
+/* 🕷 SPIDERBOX: the creature sandbox opens from the menu, in the same box. */
+const CreatureBox = React.lazy(() => import("@/features/creatures/CreatureBox").then((m) => ({ default: m.CreatureBox })));
 import { EFFECTS, MY_GAME, PROFILES, SHADE, SHADE_DEFAULTS, applyProfile, keepShade, loadShade, type EffectId, type ShadeKey } from "./shaders";
 
 type Numbers = ReturnType<PlayStage["readout"]>;
@@ -74,6 +76,8 @@ export function Playtest({ onClose, first = "tower", take }: { onClose: () => vo
   const benchRef = React.useRef(benchModels);
   benchRef.current = benchModels;
   const [page, setPage] = React.useState<"takes" | "controls" | "shaders">("takes");
+  const [creatures, setCreatures] = React.useState(false);
+  React.useEffect(() => { const s = stage.current; if (!s) return; if (creatures) { s.frozen = true; if (s.locked()) document.exitPointerLock(); } else s.frozen = false; }, [creatures]);
   /* 🎮 INSTAPLAY: the takes in the Takes list's order, for N / ] / [ while playing (the menu never comes back between takes). */
   const playList = React.useMemo(() => {
     const project = lib.list?.projects?.find((p) => p.id === "lanterns") ?? lib.list?.projects?.[0];
@@ -147,7 +151,8 @@ export function Playtest({ onClose, first = "tower", take }: { onClose: () => vo
   return createPortal(
     <div data-playtest="" role="dialog" aria-label="Sandbox: play the moves" style={{ position: "fixed", left: box.left, top: box.top, width: box.width, height: box.height, zIndex: 47, overflow: "hidden", fontFamily: "Inter, system-ui, sans-serif" }}
       onPointerDown={(e) => e.stopPropagation()}>
-      <div ref={host} className="absolute inset-0" />
+      <div ref={host} className="absolute inset-0" style={{ visibility: creatures ? "hidden" : undefined }} />
+      {creatures ? <React.Suspense fallback={null}><CreatureBox onClose={() => setCreatures(false)} /></React.Suspense> : null}
       <div data-playtest-crosshair="" className="pointer-events-none absolute left-1/2 top-1/2" style={{ width: 16, height: 16, transform: "translate(-50%,-50%)" }}>
         <div style={{ position: "absolute", left: 0, top: 7, width: 16, height: 2, background: "#fff", boxShadow: "0 0 0 1px rgba(0,0,0,.55)" }} />
         <div style={{ position: "absolute", left: 7, top: 0, width: 2, height: 16, background: "#fff", boxShadow: "0 0 0 1px rgba(0,0,0,.55)" }} />
@@ -165,7 +170,7 @@ export function Playtest({ onClose, first = "tower", take }: { onClose: () => vo
       {n?.bench.on ? <BenchHud stage={stage.current} b={n.bench} /> : n?.bench.near && locked ? (
         <div data-bench-hint="" className="pointer-events-none absolute left-1/2" style={{ top: "58%", transform: "translateX(-50%)", padding: "3px 9px", borderRadius: 7, background: PANEL, border: EDGE, color: "#fff", fontSize: 12 }}><b style={{ color: "#5de4ff" }}>V</b> use the bench</div>
       ) : null}
-      {!locked && !n?.bench.on ? (
+      {!locked && !n?.bench.on && !creatures ? (
         <div data-playtest-menu="" className="absolute left-1/2 top-1/2" style={{ transform: "translate(-50%,-50%)", width: "min(430px, 92%)", maxHeight: "70%", overflowY: "auto", padding: 10, borderRadius: 9, background: "rgba(10,6,20,.9)", border: EDGE, color: "#fff", fontSize: 11.5, lineHeight: "17px" }}>
           <div className="flex items-center gap-1">
             <button type="button" data-playtest-resume="" className="tactile" style={{ ...chip, background: "rgba(93,255,168,.25)", border: "1px solid rgba(93,255,168,.6)" }} onClick={() => stage.current?.lock()}>Play</button>
@@ -173,6 +178,7 @@ export function Playtest({ onClose, first = "tower", take }: { onClose: () => vo
               <button key={s.name} type="button" data-playtest-scene={s.name} aria-pressed={name === s.name} className="tactile" style={{ ...chip, background: name === s.name ? ON : "rgba(255,255,255,.08)" }} onClick={() => pick(s.name)}>{s.label}</button>
             ))}
             <button type="button" data-bench-open="" title="The workshop bench: view, turn and mark your models (or walk up to it and press V)" className="tactile inline-flex items-center gap-1" style={{ ...chip, background: "rgba(93,228,255,.18)", border: "1px solid rgba(93,228,255,.5)" }} onClick={() => void stage.current?.enterBench()}><Hammer style={{ width: 12, height: 12 }} />Bench</button>
+            <button type="button" data-creatures-open="" title="The creature sandbox: your spider live in a box, every move, mood and status; two creatures; put yourself in" className="tactile inline-flex items-center gap-1" style={{ ...chip, background: "rgba(255,77,77,.2)", border: "1px solid rgba(255,120,90,.6)" }} onClick={() => setCreatures(true)}>🕷 Creatures</button>
             <span className="flex-1" />
             <button type="button" data-playtest-reset="" title="Start the scene again (R)" className="tactile inline-flex items-center" style={{ ...chip, background: "rgba(255,255,255,.08)" }} onClick={() => stage.current?.reset()}><RotateCcw style={{ width: 12, height: 12 }} /></button>
             <button type="button" data-playtest-close="" title="Leave the sandbox" className="tactile inline-flex items-center" style={{ ...chip, background: "rgba(255,255,255,.08)" }} onClick={onClose}><X style={{ width: 12, height: 12 }} /></button>
@@ -199,7 +205,7 @@ export function Playtest({ onClose, first = "tower", take }: { onClose: () => vo
         </div>
       ) : null}
       {/* One slim line per move, just above the console. */}
-      {n?.bench.on ? null : <MoveLines folded={folded} fold={fold} set={set} ver={ver} />}
+      {n?.bench.on || creatures ? null : <MoveLines folded={folded} fold={fold} set={set} ver={ver} />}
     </div>,
     document.body,
   );
