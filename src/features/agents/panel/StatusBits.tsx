@@ -3,13 +3,17 @@
  * 📊 STATUSLINE: the small pieces of a chat card's status line.
  *  - `DepthMark` (part 1): how deep the chat is, in the look J picks in round `statusline-1` (a to e).
  *  - `FolderKey` (part 4, J: "replace … "builder" instead just put the file icon and its color and have it take you to
- *    the folder on click immediately"): the chat's folder as one icon in its skill colour; a press opens the folder on
- *    the PC through the Helper.
+ *    the folder on click immediately"): the chat's folder as one icon in its skill colour. 💬 CARDLINE: a press opens,
+ *    in the panel, the project the chat makes things for.
  *  - `SkillIcons` (part 3): the chat's skills as icons, marked ^ under its line.
  */
 import * as React from "react";
 import { Folder, Layers } from "lucide-react";
 import { HELPER_ORIGIN } from "../context";
+import { useBuilds } from "@/features/builds/store";
+import { projectFolders, readModelList, useModelList } from "../coordpanel/files/data";
+import { useFiles } from "../coordpanel/files/store";
+import { projectFor, type ChatHints } from "./projectFor";
 import { PER_STEP, big, depthTone, depthWords, pct, type Depth, type DepthLook } from "./depth";
 import type { SkillLook } from "./skills";
 
@@ -52,13 +56,23 @@ export async function openLaneFolder(lane: string): Promise<string> {
   } catch { return "The Helper is not running, so the folder cannot be opened from here."; }
 }
 
-export function FolderKey({ lane, tint, priv = false }: { lane: string; tint: string; priv?: boolean }) {
+/** 💬 CARDLINE item 2: open the C-Panel's Files at the project this chat makes things for (`projectFor`); every project when none. */
+export async function openChatProject(chat: ChatHints): Promise<string> {
+  await readModelList().catch(() => undefined);
+  const { projects: builds, groups } = useBuilds.getState();
+  const folders = projectFolders(builds, groups, useModelList.getState().list);
+  const id = projectFor(chat, folders);
+  useFiles.setState({ open: true, at: id ? [id] : [] });
+  return id ? folders.find((f) => f.id === id)?.name ?? "" : "";
+}
+
+export function FolderKey({ lane, tint, chat = {}, priv = false }: { lane: string; tint: string; chat?: ChatHints; priv?: boolean }) {
   const [said, setSaid] = React.useState("");
-  const name = priv ? "its folder" : `work-${lane}`;
+  const label = said ? `Opened ${priv ? "its project" : said} in the panel` : "Open the project this chat makes things for, in the panel";
   return (
-    <button type="button" data-info="folder-key" data-folder-key={lane} title={said || `Open ${name}`} aria-label={`Open ${name}`}
-      onClick={(e) => { e.stopPropagation(); void openLaneFolder(lane).then(setSaid); }}
-      className="inline-flex shrink-0 items-center justify-center" style={{ width: 16, height: 16, padding: 0, border: 0, background: "transparent", cursor: "pointer", color: said ? "#ff8a8a" : tint }}>
+    <button type="button" data-info="folder-key" data-folder-key={lane} title={label} aria-label={label}
+      onClick={(e) => { e.stopPropagation(); void openChatProject({ ...chat, lane }).then(setSaid); }}
+      className="inline-flex shrink-0 items-center justify-center" style={{ width: 16, height: 16, padding: 0, border: 0, background: "transparent", cursor: "pointer", color: tint }}>
       <Folder aria-hidden style={{ width: 13, height: 13, filter: `drop-shadow(0 0 2px ${tint})` }} strokeWidth={2.4} fill={`${tint}55`} />
     </button>
   );
