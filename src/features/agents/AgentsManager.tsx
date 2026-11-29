@@ -825,17 +825,7 @@ function CubePage({ feed, chat, asks: waiting, onAsk, base, away, picked = null,
   return (
     <article data-manager-cube-page={chat.id} className="flex flex-col gap-2" style={{ color: INK }}>
       <div className="flex items-center gap-2"><button type="button" data-manager-back="" style={small} onClick={onBack}>◂ Back to the chats</button><span data-manager-cube-owner="" style={{ fontSize: 11.5, color: SOFT }}>To look at · <NameLabel x={chat} size={11} /></span></div>
-      {checks.map((c, i) => (
-        /* 🖼️ SCREEN (J, 25 Nov): docked, a check with a picture shows it in the board's space; a press on another check picks that one. */
-        <Block key={c.id} kind="lantern" seed={c.id} at={i} data-manager-check={c.id} data-manager-check-picture={c.picture && away ? (picked === c.id ? "shown" : "1") : undefined}
-          onClick={c.picture && away ? () => onPick?.(c.id) : undefined} className={cn("flex flex-col gap-1 rounded-lg", c.picture && away && "cursor-pointer")}
-          style={{ padding: "11px 13px 11px", ...(picked === c.id ? { boxShadow: "0 0 0 2px #fff" } : {}) }}>
-          <span style={{ fontSize: 12.5, lineHeight: 1.3 }}>{c.what}</span>
-          <button type="button" data-manager-looks-right={c.id} className="self-start rounded-md font-black" style={{ padding: "3px 12px", fontSize: 12, color: "#04121c", background: "#fff", textShadow: "none" }}
-            onClick={(e) => { e.stopPropagation(); void onCheck(c.id).then((s) => setSaid((x) => ({ ...x, [c.id]: s || "Saved for the coordinator." }))); }}>Looks right</button>
-          {said[c.id] ? <span role="status" style={{ fontSize: 11, color: SOFT }}>{said[c.id]}</span> : null}
-        </Block>
-      ))}
+      {/* 💬 CARDLINE item 3: the "Looks right" confirmation checks are gone (cubeOf no longer gathers them). */}
       {/* 🔀 SWAP (J, 7:55 pm: "they should match the one open … the images also shouldnt stay within the coordinator panel"):
           docked, a round is one line here and opens in place of the board, the same view as everywhere else. */}
       {away && stack && items.length ? <LookStack chat={chat} items={items} shown={stack.shown} filled={stack.filled} onShow={stack.onShow} onFill={stack.onFill} onQuestion={stack.onQuestion} onLine={stack.onLine} onDelete={onDelete} /> : null}

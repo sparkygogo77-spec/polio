@@ -39,6 +39,7 @@ import { ChatLine, ChatTextKey, chatTextStyle, useChatTextPrefs } from "./ChatTe
 import { asNote } from "./notePress";
 import { AskCard, AskDone, AskJump, askingChats, useTurnAsks, type AskItem, type DoneItem } from "./TurnAsk";
 import { StripDrop } from "./StripDrop";
+import { LinePicture } from "./LinePicture";
 import { lineColours } from "./textPrefs";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
@@ -429,14 +430,8 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
           {/* ✏️ MARKBOX Part 2 B: pasted pictures sit in the prompt's own row, small, like picked items, each with its ×. */}
           {drop.length ? (
             <span data-void-pictures={drop.length} style={{ flex: "none", display: "flex", alignItems: "center", gap: 4, alignSelf: "center", maxWidth: "45%", overflowX: "auto" }}>
-              {drop.map((p, i) => (
-                <span key={i} data-void-picture="" style={{ position: "relative", display: "inline-flex", flex: "none" }}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={picSrc(p)} alt={`Picture ${i + 1} of your message`} title={`Picture ${i + 1}: goes when you send`} draggable={false} style={{ width: 30, height: 22, objectFit: "cover", borderRadius: 4, border: `1px solid ${colour.inner}` }} />
-                  <button type="button" data-void-picture-remove="" aria-label={`Remove picture ${i + 1}`} onClick={() => setDrop((d) => d.filter((_, j) => j !== i))}
-                    style={{ position: "absolute", right: -4, top: -4, width: 12, height: 12, borderRadius: 6, fontSize: 9, lineHeight: "10px", color: "#000", background: "#fff", border: "none", padding: 0 }}>×</button>
-                </span>
-              ))}
+              {/* 💬 CARDLINE item 1: hover shows it big over the workspace, a press deletes it; the corner × is gone. */}
+              {drop.map((p, i) => <LinePicture key={i} src={picSrc(p)} n={i + 1} edge={colour.inner} onDelete={() => setDrop((d) => d.filter((_, j) => j !== i))} />)}
             </span>
           ) : null}
           <span data-void-type-box="" style={{ position: "relative", flex: "1 1 auto", minWidth: 0, display: "flex", background: "#000", borderRadius: bare ? 5 : 7, ...(bare ? { margin: "3px 0" } : {}) }}>

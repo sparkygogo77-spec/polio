@@ -225,7 +225,7 @@ export function InfoLine({ chat, picks, set, now, age, askedAt, lead, coordName,
   const depth = picks.steps && typeof chat.steps === "number" ? depthOf(chat, mine?.spent?.total ?? null) : null;
   /* 📊 STATUSLINE part 4: "Builder" and the folder's name are one folder icon in the chat's colour; a press opens it. */
   const lane = chat.kind !== "coordinator" ? chat.lane?.trim() ?? "" : "";
-  const folder = (picks.area || picks.folder) && lane ? <FolderKey key="folder-key" lane={lane} tint={inkOf(skillsOf(chat))?.a ?? "#7fd6ff"} /> : null;
+  const folder = (picks.area || picks.folder) && lane ? <FolderKey key="folder-key" lane={lane} tint={inkOf(skillsOf(chat))?.a ?? "#7fd6ff"} chat={{ kit: chat.kit, area: chat.area, title: chat.title }} /> : null;
   const shown = marks.filter((m) => m.key !== "area" && m.key !== "folder" && !(depth && (m.key === "steps" || (m.key === "spent" && (look === "b" || look === "e")))));
   if (!shown.length && !model && !lead && !depth && !folder) return null;
   return (

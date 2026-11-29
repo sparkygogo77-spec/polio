@@ -1727,7 +1727,20 @@
       "removed": []
     },
     {
-      "merge": "lane",
+      "merge": 242,
+      "commit": "lane",
+      "at": "2026-11-29T17:30:00-08:00",
+      "added": [
+        { "words": "Pictures in a chat’s prompt line show big over the workspace when you hover them; a press deletes one", "where": "[data-void-picture]", "in": "The chat’s terminal line, after you paste or drop a picture", "explain": "Hover to see the whole picture before you send; press it to take it out." },
+        { "words": "The folder on a chat card opens that chat’s project in the panel", "where": "[data-folder-key]", "in": "A chat card’s status line", "explain": "It opens Files at the project the chat makes things for (for example the Lantern models); with no clear project it shows every project." }
+      ],
+      "removed": [
+        { "words": "The small × on each picture in the prompt line", "where": "[data-void-picture-remove]", "near": "[data-void-type]", "side": "left", "w": 12, "h": 12 },
+        { "words": "“Looks right” confirmation checks on a chat’s cube", "where": "[data-manager-looks-right]" }
+      ]
+    },
+    {
+      "merge": 243,
       "commit": "lane",
       "at": "2026-11-28T05:00:00Z",
       "added": [
@@ -1736,7 +1749,7 @@
       "removed": []
     },
     {
-      "merge": "lane",
+      "merge": 244,
       "commit": "lane",
       "at": "2026-11-29T18:00:00Z",
       "added": [
