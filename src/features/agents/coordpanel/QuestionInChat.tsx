@@ -8,7 +8,7 @@
  */
 import React from "react";
 import type { Slide } from "../manager";
-import { optionsOf, swapStep } from "../RoundSwap";
+import { optionsOf } from "../RoundSwap";
 import { clearPicks, flipPick, oldHelperSkip, picksAnswer, usePicks, useShownOption } from "../shownOption";
 import { openChatLink } from "../panel/TurnAsk";
 import { post } from "../panel/MessageVoid";
@@ -36,26 +36,33 @@ const btn = (tone: string, on = false): React.CSSProperties => ({
   color: on ? "#06130a" : "#f3eefc", background: on ? tone : "rgba(255,255,255,.08)", border: `1px solid ${on ? tone : "rgba(255,255,255,.22)"}`,
 });
 
-export function QuestionInChat({ slides, openAt, tone, onShow, onChoose, onTweak, onDone, inLine = false }: QuestionInChatProps) {
-  const shown = useShownOption((s) => s.shown);
+/**
+ * 💬 QHUB5 (J, 29 Nov: "The cycling is useless since every question is from the individual chat"): no ‹ 1 of 1 › and
+ * no ‹ › around the letters; every question of the chat shows, one under the other. Pointing at a letter shows that
+ * option big in the workspace, with the console over it saying what the chat wants to know; a press on the card opens it.
+ */
+export function QuestionInChat({ slides, openAt, ...rest }: QuestionInChatProps) {
+  if (!slides.length) return null;
+  return (
+    <div data-chat-questions={slides.length} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+      {slides.map((s, i) => <OneQuestion key={s.id} s={s} at={i} onBoard={openAt === i} {...rest} />)}
+    </div>
+  );
+}
+
+function OneQuestion({ s, at, onBoard, tone, onShow, onChoose, onTweak, onDone, inLine = false }: Omit<QuestionInChatProps, "slides" | "openAt"> & { s: Slide; at: number; onBoard: boolean }) {
+  const shown = useShownOption((x) => x.shown);
   const [says, setSays] = React.useState("");
   const [busy, setBusy] = React.useState(false);
-  const n = slides.length;
-  const at = openAt !== null ? Math.min(openAt, n - 1) : 0;
-  const s = slides[at];
   /* 💬 QHUB4 Part 2 (J, 29 Nov: "make it multi selectable"): a question takes more than one pick; Send answers with all. */
   const held = usePicks();
   const picks = s && held.id === s.id ? held.keys : [];
   React.useEffect(() => { setSays(""); }, [s?.id]);
-  if (!s) return null;
   const options = optionsOf(s);
-  const onBoard = openAt !== null;
   const active = onBoard && shown && shown.id === s.id ? shown.key : null;
-  const activeAt = active ? options.findIndex((o) => o.key === active) : -1;
   const chat = s.chat;
   const from = chat ? [chat.emoji, chat.code || chat.name].filter(Boolean).join(" ") : s.who;
   const link = chat ? openChatLink(chat.id) : "";
-  const step = (by: number) => { const to = at + by; if (to >= 0 && to < n) onShow(to, null); };
   const letter = (k: number) => { const o = options[k]; if (o) onShow(at, o.key); };
   const multi = s.kind === "question" && s.d.multi !== false;
   const keys = options.map((o) => o.key);
@@ -85,31 +92,26 @@ export function QuestionInChat({ slides, openAt, tone, onShow, onChoose, onTweak
     const r = await post(ANSWER_URL, { id: s.id, skip: true });
     setBusy(false);
     if (!r.ok && !(told.ok && oldHelperSkip(r.says))) { setSays(r.says); return; }
-    if (at < n - 1) onShow(at + 1, null); else onDone();
+    if (onBoard) onDone();
   };
   return (
-    <div data-chat-question={s.id} data-chat-question-in-line={inLine ? "1" : "0"} data-chat-question-at={at} data-chat-question-count={n} data-chat-question-on-board={onBoard ? "1" : "0"}
-      style={{ position: "relative", zIndex: 1, ...(inLine ? { margin: "2px 10px 2px 0", padding: "6px 0 4px", borderTop: `1px solid ${tone}88` } : { margin: "6px 10px 4px", padding: "8px 10px", borderRadius: 9, border: `1px solid ${tone}`, background: "rgba(20,14,4,.92)", boxShadow: `0 0 8px ${tone}44` }), display: "flex", flexDirection: "column", gap: 6, fontSize: 11.5, color: "#f3eefc" }}>
+    <div data-chat-question={s.id} data-chat-question-in-line={inLine ? "1" : "0"} data-chat-question-on-board={onBoard ? "1" : "0"} title="Open it big in the workspace"
+      onClick={(e) => { if (!(e.target as HTMLElement).closest("button, a, input")) onShow(at, null); }}
+      style={{ cursor: "pointer", position: "relative", zIndex: 1, ...(inLine ? { margin: "2px 10px 2px 0", padding: "6px 0 4px", borderTop: `1px solid ${tone}88` } : { margin: "6px 10px 4px", padding: "8px 10px", borderRadius: 9, border: `1px solid ${tone}`, background: "rgba(20,14,4,.92)", boxShadow: `0 0 8px ${tone}44` }), display: "flex", flexDirection: "column", gap: 6, fontSize: 11.5, color: "#f3eefc" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
         <span style={{ color: tone, fontWeight: 700 }}>Question</span>
         {link
           ? <a data-chat-question-from={chat!.id} href={link} title={`Open ${from}'s chat`} style={{ color: "#ffd479", fontWeight: 700, textDecoration: "underline", textUnderlineOffset: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{from}</a>
           : <span data-chat-question-from="" style={{ color: "#ffd479", fontWeight: 700 }}>{from}</span>}
-        <span style={{ flex: 1 }} />
-        <button type="button" data-chat-question-step="prev" aria-label="Previous question" disabled={at <= 0} onClick={() => step(-1)} style={{ ...btn(tone), opacity: at <= 0 ? 0.4 : 1 }}>‹</button>
-        <span data-chat-question-of="" style={{ whiteSpace: "nowrap", color: "#cfc6e6" }}>{at + 1} of {n}</span>
-        <button type="button" data-chat-question-step="next" aria-label="Next question" disabled={at >= n - 1} onClick={() => step(1)} style={{ ...btn(tone), opacity: at >= n - 1 ? 0.4 : 1 }}>›</button>
       </div>
-      <button type="button" data-chat-question-title="" title="Show it on the board" onClick={() => onShow(at, null)}
+      <button type="button" data-chat-question-title="" title="Open it big in the workspace" onClick={() => onShow(at, null)}
         style={{ all: "unset", cursor: "pointer", fontWeight: 700, fontSize: 16, lineHeight: 1.3, overflowWrap: "anywhere" }}>{s.title}</button>
       {options.length ? (
         <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
-          <button type="button" data-chat-question-swap="prev" aria-label="Previous option" onClick={() => letter(activeAt < 0 ? options.length - 1 : swapStep(activeAt, -1, options.length))} style={btn(tone)}>‹</button>
           {options.map((o, k) => (
-            <button key={o.key} type="button" data-chat-question-letter={o.key} aria-pressed={active === o.key} title={o.label} onClick={() => letter(k)}
+            <button key={o.key} type="button" data-chat-question-letter={o.key} aria-pressed={active === o.key} title={o.desc ? `${o.label}: ${o.desc}` : o.label} onClick={() => letter(k)} onMouseEnter={() => letter(k)}
               style={{ ...btn("#fff", active === o.key), minWidth: 28 }}>{multi && picks.includes(o.key) ? "✓" : ""}{o.key.toUpperCase()}{active === o.key && o.label && o.label !== o.key ? ` · ${o.label.slice(0, 18)}` : ""}</button>
           ))}
-          <button type="button" data-chat-question-swap="next" aria-label="Next option" onClick={() => letter(activeAt < 0 ? 0 : swapStep(activeAt, 1, options.length))} style={btn(tone)}>›</button>
         </div>
       ) : null}
       <div style={{ display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
