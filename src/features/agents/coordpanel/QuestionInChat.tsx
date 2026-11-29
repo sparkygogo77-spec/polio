@@ -63,11 +63,7 @@ function OneQuestion({ s, at, onBoard, tone, onShow, onChoose, onTweak, onDone, 
   const held = usePicks();
   const picks = s && held.id === s.id ? held.keys : [];
   React.useEffect(() => { setSays(""); }, [s?.id]);
-<<<<<<< HEAD
-=======
-  const tones = useChatColour(s?.chat ?? null);
-  if (!s) return null;
->>>>>>> origin/claude/chatlook
+  const tones = useChatColour(s.chat ?? null);
   const options = optionsOf(s);
   const active = onBoard && shown && shown.id === s.id ? shown.key : sel;
   const chat = s.chat;
@@ -113,17 +109,8 @@ function OneQuestion({ s, at, onBoard, tone, onShow, onChoose, onTweak, onDone, 
       <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
         <span style={{ color: tone, fontWeight: 700 }}>Question</span>
         {link
-<<<<<<< HEAD
-          ? <a data-chat-question-from={chat!.id} href={link} title={`Open ${from}'s chat`} style={{ color: "#ffd479", fontWeight: 700, textDecoration: "underline", textUnderlineOffset: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{from}</a>
-          : <span data-chat-question-from="" style={{ color: "#ffd479", fontWeight: 700 }}>{from}</span>}
-=======
           ? <a data-chat-question-from={chat!.id} href={link} title={`Open ${from}'s chat`} data-chat-tone={fromTone} style={{ color: fromTone, fontWeight: 700, textDecoration: "underline", textUnderlineOffset: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{from}</a>
           : <span data-chat-question-from="" data-chat-tone={fromTone} style={{ color: fromTone, fontWeight: 700 }}>{from}</span>}
-        <span style={{ flex: 1 }} />
-        <button type="button" data-chat-question-step="prev" aria-label="Previous question" disabled={at <= 0} onClick={() => step(-1)} style={{ ...btn(tone), opacity: at <= 0 ? 0.4 : 1 }}>‹</button>
-        <span data-chat-question-of="" style={{ whiteSpace: "nowrap", color: "#cfc6e6" }}>{at + 1} of {n}</span>
-        <button type="button" data-chat-question-step="next" aria-label="Next question" disabled={at >= n - 1} onClick={() => step(1)} style={{ ...btn(tone), opacity: at >= n - 1 ? 0.4 : 1 }}>›</button>
->>>>>>> origin/claude/chatlook
       </div>
       <button type="button" data-chat-question-title="" title="Open it big in the workspace" onClick={() => onShow(at, null)}
         style={{ all: "unset", cursor: "pointer", fontWeight: 700, fontSize: 16, lineHeight: 1.3, overflowWrap: "anywhere" }}>{s.title}</button>

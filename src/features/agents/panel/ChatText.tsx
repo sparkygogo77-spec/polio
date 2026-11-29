@@ -127,9 +127,6 @@ export function NoteLines({ text, tint: _tint, pics = [] }: { text: string; tint
  * One terminal line by whose it is. `who`: "you" (J), "them" (the chat or coordinator), "log" (a step, dimmer).
  * `head` is an optional small line above it (the time). J's lines are always numbered and folded (NoteLines).
  */
-<<<<<<< HEAD
-export function ChatLine({ who, text, head, lead, prefs, ink = INK, log = "#8f899e", dataAttrs, pics }: { who: "you" | "them" | "log"; text: string; head?: React.ReactNode; lead?: React.ReactNode; prefs: ChatTextPrefs; ink?: string; log?: string; dataAttrs?: Record<string, string | undefined>; pics?: readonly { line: number; src: string; name?: string }[] }) {
-=======
 /** Words with their `**bold**` runs drawn bold (the asterisks are not shown). */
 function Bolded({ text }: { text: string }) {
   return <>{boldRuns(text).map((r, i) => (r.bold ? <b key={i}>{r.text}</b> : <React.Fragment key={i}>{r.text}</React.Fragment>))}</>;
@@ -156,8 +153,7 @@ function Sectioned({ text }: { text: string }) {
   );
 }
 
-export function ChatLine({ who, text, head, lead, prefs, ink = INK, log = "#8f899e", dataAttrs }: { who: "you" | "them" | "log"; text: string; head?: React.ReactNode; lead?: React.ReactNode; prefs: ChatTextPrefs; ink?: string; log?: string; dataAttrs?: Record<string, string | undefined> }) {
->>>>>>> origin/claude/chatlook
+export function ChatLine({ who, text, head, lead, prefs, ink = INK, log = "#8f899e", dataAttrs, pics }: { who: "you" | "them" | "log"; text: string; head?: React.ReactNode; lead?: React.ReactNode; prefs: ChatTextPrefs; ink?: string; log?: string; dataAttrs?: Record<string, string | undefined>; pics?: readonly { line: number; src: string; name?: string }[] }) {
   const you = who === "you";
   const icons = prefs.tell === "icons", sides = prefs.tell === "sides";
   const colour = you ? YOU_TINT : who === "log" ? log : ink;
@@ -173,11 +169,7 @@ export function ChatLine({ who, text, head, lead, prefs, ink = INK, log = "#8f89
       <span style={{ display: "flex", alignItems: "flex-start", gap: 6, minWidth: 0, maxWidth: sides ? "88%" : "100%", ...(sides && you ? { padding: "3px 9px", borderRadius: 9, background: "rgba(255,217,138,.12)" } : {}) }}>
         {icon}
         {lead ? <span data-chat-line-lead="" style={{ flexShrink: 0, color: DIM, fontSize: "0.9em" }}>{lead}</span> : null}
-<<<<<<< HEAD
-        {you ? <NoteLines text={text} tint={YOU_TINT} pics={pics} /> : <span data-chat-text-body="" style={{ minWidth: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{text}</span>}
-=======
-        {you ? <NoteLines text={text} tint={YOU_TINT} /> : who === "them" ? <Sectioned text={text} /> : <span data-chat-text-body="" style={{ minWidth: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{text}</span>}
->>>>>>> origin/claude/chatlook
+        {you ? <NoteLines text={text} tint={YOU_TINT} pics={pics} /> : who === "them" ? <Sectioned text={text} /> : <span data-chat-text-body="" style={{ minWidth: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{text}</span>}
       </span>
     </li>
   );
