@@ -46,7 +46,7 @@ try {
   check("3. Enemies puts a rival in and they hunt each other", two.length === 2 && two[0] === "b" && two[1] === "a", JSON.stringify(two));
   /* 4: the four layouts. */
   const seen = [];
-  for (const l of ["rail", "hotbar", "tabs", "cards"]) {
+  for (const l of ["rail", "icons", "tabs", "cards"]) {
     await page.locator(`[data-creatures-layout="${l}"]`).click();
     await page.waitForTimeout(1200);
     const ok = await page.evaluate((l) => document.querySelector("[data-creatures]")?.getAttribute("data-layout") === l && document.querySelectorAll("[data-creatures-btn]").length >= 5, l);

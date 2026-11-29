@@ -12,14 +12,14 @@
 import * as React from "react";
 import {
   ArrowDownToLine, ArrowUpFromLine, Brain, Crosshair, EyeOff, Eye, Flame, Footprints, Gauge, Heart, HeartCrack, MoveUp, Pause, Play,
-  Rabbit, Skull, Snail, Spline, Swords, Target, User, UserMinus, Users, Wind, X, Zap, type LucideIcon,
+  Rabbit, Skull, Snail, Sun, Bird, Hand, Trash2, Bug, Spline, Swords, Target, User, UserMinus, Users, Wind, X, Zap, type LucideIcon,
 } from "lucide-react";
-import { act, addSecond, setEnemies, situation, world, enter, SITUATIONS, type Creature, type Gait, type Mood, type World } from "./brain";
+import { act, addSecond, setEnemies, situation, world, enter, BLOCKS, SITUATIONS, SLOTS, type Creature, type Gait, type Mood, type World } from "./brain";
 import type { CreatureStage } from "./CreatureStage";
 
-export type Layout = "rail" | "hotbar" | "tabs" | "cards";
+export type Layout = "rail" | "icons" | "tabs" | "cards";
 export const LAYOUTS: { id: Layout; label: string }[] = [
-  { id: "rail", label: "Side rail" }, { id: "hotbar", label: "Hotbar" }, { id: "tabs", label: "Tabs" }, { id: "cards", label: "Creature cards" },
+  { id: "rail", label: "Side rail" }, { id: "icons", label: "Icon column" }, { id: "tabs", label: "Tabs" }, { id: "cards", label: "Creature cards" },
 ];
 const KEEP = "polio.creatures.layout.v1";
 const PANEL = "rgba(10,6,20,.84)";
@@ -52,7 +52,7 @@ export function CreatureBox({ onClose, layout: forced }: { onClose: () => void; 
     return () => { gone = true; window.clearInterval(t); st?.dispose(); stage.current = null; delete (window as unknown as { __creatures?: unknown }).__creatures; };
   }, [w]);
 
-  const c: Creature = w.creatures[Math.min(sel, w.creatures.length - 1)]!;
+  const c: Creature | null = w.creatures[Math.min(sel, w.creatures.length - 1)] ?? null;
   const groups = groupsFor(w, c, stage, () => tick(), setSel);
   const fp = !!stage.current?.firstPerson;
   const speed = (
@@ -84,20 +84,24 @@ export function CreatureBox({ onClose, layout: forced }: { onClose: () => void; 
       {fp && w.player ? <YouBar w={w} locked={!!stage.current?.locked()} /> : null}
       <div className="pointer-events-none absolute inset-x-2 top-2">{top}</div>
       {layout === "rail" ? <Rail groups={groups} c={c} w={w} sel={sel} setSel={setSel} /> : null}
-      {layout === "hotbar" ? <Hotbar groups={groups} c={c} w={w} sel={sel} setSel={setSel} /> : null}
+      {layout === "icons" ? <Icons groups={groups} c={c} w={w} sel={sel} setSel={setSel} /> : null}
       {layout === "tabs" ? <Tabs groups={groups} c={c} w={w} sel={sel} setSel={setSel} tab={tab} setTab={setTab} /> : null}
       {layout === "cards" ? <Cards w={w} stage={stage} redraw={() => tick()} /> : null}
-      <Log w={w} side={layout === "rail" ? "right" : "left"} low={layout === "hotbar"} />
+      <Log w={w} side={layout === "rail" ? "right" : "left"} low={layout === "cards"} />
+      <Creative w={w} stage={stage} redraw={() => tick()} />
     </div>
   );
 }
 
 /** Every control, for creature `c` (the "per" groups act on the chosen creature). */
-function groupsFor(w: World, c: Creature, stage: React.RefObject<CreatureStage | null>, redraw: () => void, setSel: (n: number) => void): Group[] {
-  const gait = (g: Gait | null, label: string, icon: LucideIcon, hint: string): Item => ({ id: `gait-${g ?? "brain"}`, label, icon, tint: "#5de4ff", on: c.force === g, hint, press: () => { c.force = g; redraw(); } });
-  const mood = (m: Mood, icon: LucideIcon, hint: string): Item => ({ id: `mood-${m}`, label: m[0]!.toUpperCase() + m.slice(1), icon, tint: MOOD[m], on: c.mood === m, hint, press: () => { c.mood = m; redraw(); } });
-  const now = (a: Parameters<typeof act>[2], label: string, icon: LucideIcon, hint: string, tint = "#ffcf5d"): Item => ({ id: `act-${a}`, label, icon, tint, hint, press: () => { act(w, c, a); redraw(); } });
+function groupsFor(w: World, c: Creature | null, stage: React.RefObject<CreatureStage | null>, redraw: () => void, setSel: (n: number) => void): Group[] {
+  const cc = c as Creature; /* the per-creature items below are only made when there is one */
+  const gait = (g: Gait | null, label: string, icon: LucideIcon, hint: string): Item => ({ id: `gait-${g ?? "brain"}`, label, icon, tint: "#5de4ff", on: cc.force === g, hint, press: () => { cc.force = g; redraw(); } });
+  const mood = (m: Mood, icon: LucideIcon, hint: string): Item => ({ id: `mood-${m}`, label: m[0]!.toUpperCase() + m.slice(1), icon, tint: MOOD[m], on: cc.mood === m, hint, press: () => { cc.mood = m; redraw(); } });
+  const now = (a: Parameters<typeof act>[2], label: string, icon: LucideIcon, hint: string, tint = "#ffcf5d"): Item => ({ id: `act-${a}`, label, icon, tint, hint, press: () => { act(w, cc, a); redraw(); } });
   const fp = !!stage.current?.firstPerson;
+  const world = worldGroups(w, stage, redraw, setSel, fp, c);
+  if (!c) return world;
   return [
     { id: "moves", title: "Move with", icon: Footprints, per: true, items: [
       gait(null, "Brain", Brain, "Its own choice of move, by mood and distance"),
@@ -118,7 +122,12 @@ function groupsFor(w: World, c: Creature, stage: React.RefObject<CreatureStage |
       { id: "blind", label: c.blind ? "Blind" : "Sees", icon: c.blind ? EyeOff : Eye, tint: "#c99bff", on: c.blind, hint: "Blind: it sees nothing (it goes for the marker only)", press: () => { c.blind = !c.blind; redraw(); } },
       now("die", "Kill", Skull, "Legs lose pressure, it flips, the brood bursts out", "#ff4d4d"), now("revive", "Revive", Heart, "Back to full health and all legs", "#5dffa8"),
     ] },
-    { id: "where", title: "Situation", icon: Target, items: SITUATIONS.map((s) => ({ id: `sit-${s.id}`, label: s.label, icon: Target, tint: "#5dffa8", hint: s.what, press: () => { situation(w, s.id, c); redraw(); } })) },
+    ...world,
+  ];
+}
+function worldGroups(w: World, stage: React.RefObject<CreatureStage | null>, redraw: () => void, setSel: (n: number) => void, fp: boolean, c: Creature | null): Group[] {
+  return [
+    { id: "where", title: "Situation", icon: Target, items: SITUATIONS.map((s) => ({ id: `sit-${s.id}`, label: s.label, icon: Target, tint: "#5dffa8", hint: s.what, press: () => { if (!w.creatures.length) addSecond(w, false); situation(w, s.id, c ?? w.creatures[0]!); redraw(); } })) },
     { id: "two", title: "Two creatures", icon: Users, items: [
       { id: "rival", label: w.creatures.length > 1 ? "Remove rival" : "Add rival", icon: Users, tint: "#ff9a4d", on: w.creatures.length > 1, hint: "A second spider in the box", press: () => { if (w.creatures.length > 1) { w.creatures.length = 1; w.creatures[0]!.enemy = null; setSel(0); } else addSecond(w, false); redraw(); } },
       { id: "enemies", label: "Enemies", icon: Swords, tint: "#ff4d4d", on: !!w.creatures[0]?.enemy, hint: "They hunt each other", press: () => { if (w.creatures.length < 2) addSecond(w, true); else setEnemies(w, !w.creatures[0]!.enemy); redraw(); } },
@@ -153,7 +162,8 @@ function Who({ w, sel, setSel }: { w: World; sel: number; setSel: (n: number) =>
   );
 }
 /** One creature's live line: what it is doing, mood, health, legs. */
-function Live({ c, compact }: { c: Creature; compact?: boolean }) {
+function Live({ c, compact }: { c: Creature | null; compact?: boolean }) {
+  if (!c) return <div style={{ color: "#fff", fontSize: 11, opacity: 0.8 }}>No creatures: drop one in from the bar (Spider, 8) or press a situation.</div>;
   const frac = c.hp / c.maxHp;
   return (
     <div data-creatures-live={c.id} data-doing={c.doing} data-mood={c.mood} style={{ color: "#fff", fontSize: 11, lineHeight: "15px" }}>
@@ -171,7 +181,7 @@ function Live({ c, compact }: { c: Creature; compact?: boolean }) {
     </div>
   );
 }
-type P = { groups: Group[]; c: Creature; w: World; sel: number; setSel: (n: number) => void };
+type P = { groups: Group[]; c: Creature | null; w: World; sel: number; setSel: (n: number) => void };
 
 /** Option 1: one rail down the left, a section per kind. */
 function Rail({ groups, c, w, sel, setSel }: P) {
@@ -188,22 +198,32 @@ function Rail({ groups, c, w, sel, setSel }: P) {
     </div>
   );
 }
-/** Option 2: a game hotbar along the bottom, big icon tiles, a live card per creature at the top left. */
-function Hotbar({ groups, c, w, sel, setSel }: P) {
+/** Option 2: a slim icon column down the right (names on hover), a live card per creature at the top left. */
+function Icons({ groups, c, w, sel, setSel }: P) {
   return (
     <>
       <div className="absolute left-2 flex gap-2" style={{ top: 34 }}>
-        {w.creatures.map((x, i) => <div key={x.id} onClick={() => setSel(i)} style={{ pointerEvents: "auto", cursor: "pointer", width: 190, padding: "6px 8px", borderRadius: 9, background: PANEL, border: i === sel ? "1px solid #3fb6ff" : EDGE }}><Live c={x} /></div>)}
+        {w.creatures.slice(0, 4).map((x, i) => <div key={x.id} onClick={() => setSel(i)} style={{ pointerEvents: "auto", cursor: "pointer", width: 180, padding: "5px 8px", borderRadius: 9, background: PANEL, border: i === sel ? "1px solid #3fb6ff" : EDGE }}><Live c={x} compact /></div>)}
+        {c ? null : <div style={{ padding: "5px 8px", borderRadius: 9, background: PANEL, border: EDGE }}><Live c={null} /></div>}
       </div>
-      <div data-creatures-hotbar="" className="absolute inset-x-2 bottom-2 flex flex-wrap items-end justify-center gap-2">
-        {groups.map((g) => (
-          <div key={g.id} style={{ padding: "4px 6px 6px", borderRadius: 10, background: PANEL, border: EDGE }}>
-            <div style={{ color: "rgba(255,255,255,.65)", fontSize: 9.5, fontWeight: 700, textAlign: "center", marginBottom: 3 }}>{g.title}{g.per && w.creatures.length > 1 ? ` · ${c.name}` : ""}</div>
-            <div className="flex gap-1">{g.items.map((it) => <Btn key={it.id} it={it} big />)}</div>
-          </div>
+      <div data-creatures-icons="" className="absolute right-2 flex flex-col gap-1" style={{ top: 34, maxHeight: "calc(100% - 110px)", overflowY: "auto", scrollbarWidth: "none", padding: 4, borderRadius: 10, background: PANEL, border: EDGE }}>
+        {groups.map((g, gi) => (
+          <React.Fragment key={g.id}>
+            {gi ? <span style={{ height: 1, background: "rgba(255,255,255,.18)", margin: "2px 3px" }} /> : null}
+            <div className="flex flex-wrap gap-1" style={{ width: 56 }} title={g.title}>{g.items.map((it) => <IconBtn key={it.id} it={it} />)}</div>
+          </React.Fragment>
         ))}
       </div>
     </>
+  );
+}
+function IconBtn({ it }: { it: Item }) {
+  const I = it.icon;
+  return (
+    <button type="button" data-creatures-btn={it.id} aria-pressed={!!it.on} aria-label={it.label} title={`${it.label}: ${it.hint}`} className="tactile inline-flex items-center justify-center" onClick={it.press}
+      style={{ width: 26, height: 26, borderRadius: 6, border: it.on ? `1px solid ${it.tint}` : "1px solid transparent", background: it.on ? `${it.tint}40` : "rgba(255,255,255,.06)", boxShadow: it.on ? `0 0 8px ${it.tint}55` : "none" }}>
+      <I style={{ width: 14, height: 14, color: it.tint }} />
+    </button>
   );
 }
 /** Option 3: one slim line of tabs at the top; only the open tab's buttons show. */
@@ -229,7 +249,7 @@ function Tabs({ groups, c, w, sel, setSel, tab, setTab }: P & { tab: string; set
 /** Option 4: a card per creature, each with its own moves, mood and status; the world's controls on one strip below. */
 function Cards({ w, stage, redraw }: { w: World; stage: React.RefObject<CreatureStage | null>; redraw: () => void }) {
   const [open, setOpen] = React.useState<Record<string, string>>({});
-  const world = groupsFor(w, w.creatures[0]!, stage, redraw, () => {}).filter((g) => !g.per);
+  const world = worldGroups(w, stage, redraw, () => {}, !!stage.current?.firstPerson, w.creatures[0] ?? null);
   return (
     <>
       <div data-creatures-cards="" className="absolute left-2 flex flex-col gap-2" style={{ top: 34, maxHeight: "calc(100% - 90px)", overflowY: "auto", scrollbarWidth: "none" }}>
@@ -275,9 +295,46 @@ function Crosshairs({ hurt }: { hurt: boolean }) {
 function YouBar({ w, locked }: { w: World; locked: boolean }) {
   const p = w.player!;
   return (
-    <div data-creatures-you="" className="pointer-events-none absolute left-1/2" style={{ bottom: 70, transform: "translateX(-50%)", textAlign: "center", color: "#fff", fontSize: 11 }}>
+    <div data-creatures-you="" className="pointer-events-none absolute left-1/2" style={{ bottom: 48, transform: "translateX(-50%)", textAlign: "center", color: "#fff", fontSize: 11 }}>
       <div className="flex gap-0.5" style={{ justifyContent: "center" }}>{Array.from({ length: p.maxHp / 2 }, (_, i) => <Heart key={i} style={{ width: 12, height: 12, color: "#ff4d4d", fill: p.hp >= (i + 1) * 2 ? "#ff4d4d" : p.hp > i * 2 ? "rgba(255,77,77,.45)" : "transparent" }} />)}</div>
-      {locked ? null : <div style={{ marginTop: 3, padding: "2px 8px", borderRadius: 6, background: PANEL, border: EDGE }}>click the box to play · WASD, Space, Shift · click hits · Esc frees the mouse</div>}
+      {locked ? null : <div style={{ marginTop: 3, padding: "2px 8px", borderRadius: 6, background: PANEL, border: EDGE }}>click to play · WASD · Space jumps (twice: fly) · left click hits or breaks · right click places · 1-9 · G grab · X delete · T hour · Esc</div>}
+    </div>
+  );
+}
+
+/** Creative (J, 29 Nov: "should be able to do everything like its creative"): a light bar of every block and creature,
+ *  the hour, fly and your damage; every one also on a key. No big menu. */
+function Creative({ w, stage, redraw }: { w: World; stage: React.RefObject<CreatureStage | null>; redraw: () => void }) {
+  const st = stage.current;
+  const p = w.player;
+  const chip = (id: string, on: boolean, title: string, body: React.ReactNode, press: () => void, tint = "#5de4ff") => (
+    <button type="button" data-creative={id} aria-pressed={on} title={title} className="tactile inline-flex items-center gap-1" onClick={press}
+      style={{ height: 30, padding: "0 7px", borderRadius: 7, fontSize: 10.5, fontWeight: 700, color: "#fff", border: on ? `1px solid ${tint}` : "1px solid transparent", background: on ? `${tint}33` : "transparent" }}>{body}</button>
+  );
+  return (
+    <div data-creative-bar="" className="absolute left-1/2 flex items-center gap-1" style={{ bottom: 8, transform: "translateX(-50%)", padding: 3, borderRadius: 10, background: PANEL, border: EDGE }}>
+      {SLOTS.map((s, i) => {
+        const def = BLOCKS.find((b) => b.id === s.id), on = (st?.slot ?? 0) === i;
+        return (
+          <button key={s.id} type="button" data-creative-slot={s.id} aria-pressed={on} title={`${i + 1} · ${s.label}${s.kind === "creature" ? ": right click (or Q) drops one in where you point; Shift-click in the room view" : ": right click (or Q) places, left click breaks; Shift-click in the room view"}`}
+            className="tactile relative inline-flex items-center justify-center" onClick={() => { if (st) st.slot = i; redraw(); }}
+            style={{ width: 30, height: 30, borderRadius: 7, border: on ? "1px solid #fff" : "1px solid rgba(255,255,255,.14)", background: on ? "rgba(255,255,255,.16)" : "rgba(255,255,255,.04)", boxShadow: on ? "0 0 10px rgba(255,255,255,.35)" : "none" }}>
+            {def ? <span style={{ width: 16, height: 16, borderRadius: 3, background: `#${def.color.toString(16).padStart(6, "0")}`, opacity: def.see ? 0.6 : 1, boxShadow: def.glow ? "0 0 8px #ffd36b" : "inset 0 -3px 0 rgba(0,0,0,.25)" }} />
+              : <Bug style={{ width: 16, height: 16, color: s.id === "rival" ? "#ff9a4d" : "#e8e0d0" }} />}
+            <span style={{ position: "absolute", left: 2, top: 0, fontSize: 8.5, fontWeight: 800, color: "rgba(255,255,255,.7)" }}>{i + 1}</span>
+          </button>
+        );
+      })}
+      <span style={{ width: 1, height: 22, background: "rgba(255,255,255,.2)", margin: "0 3px" }} />
+      {chip("fly", !!p?.flying, "Fly (F, or Space twice); Space up, Shift down", <><Bird style={{ width: 13, height: 13 }} />F</>, () => { if (p) { p.flying = !p.flying; p.vel = [0, 0, 0]; } redraw(); })}
+      {chip("hurtme", w.hurtMe, "Damage to you (H): off is creative, on and their bites count", <><Heart style={{ width: 13, height: 13, color: w.hurtMe ? "#ff4d4d" : "#fff" }} />H</>, () => { w.hurtMe = !w.hurtMe; redraw(); }, "#ff4d4d")}
+      {chip("grab", !!st?.carried, "Pick up / put down what you look at (G)", <><Hand style={{ width: 13, height: 13 }} />G</>, () => { st?.grab(); redraw(); }, "#ffcf5d")}
+      {chip("delete", false, "Delete what you look at (X)", <><Trash2 style={{ width: 13, height: 13 }} />X</>, () => { st?.del(); redraw(); }, "#ff4d4d")}
+      <label data-creative-hour="" title="Time of day (T later, Shift+T earlier)" className="inline-flex items-center gap-1" style={{ fontSize: 10.5, fontWeight: 700, color: "#fff", padding: "0 4px" }}>
+        <Sun style={{ width: 13, height: 13, color: w.hour > 6 && w.hour < 19 ? "#ffd36b" : "#8fa8ff" }} />
+        <input type="range" min={0} max={23.75} step={0.25} value={w.hour} onChange={(e) => { w.hour = Number(e.target.value); redraw(); }} style={{ width: 64 }} />
+        <span style={{ fontVariantNumeric: "tabular-nums", width: 30 }}>{String(Math.floor(w.hour)).padStart(2, "0")} {String(Math.round((w.hour % 1) * 60)).padStart(2, "0")}</span>
+      </label>
     </div>
   );
 }

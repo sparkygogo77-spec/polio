@@ -14,7 +14,7 @@
  */
 
 export type Vec = [number, number, number];
-export type Box = { min: Vec; max: Vec; kind: "rock" | "ledge" | "pillar" };
+export type Box = { min: Vec; max: Vec; kind: "rock" | "ledge" | "pillar" | "block"; mat?: string };
 export type Gait = "walk" | "run" | "dash" | "bound" | "creep";
 export type Mood = "calm" | "hunting" | "enraged";
 export type Doing = "pause" | "look" | "walk" | "run" | "dash" | "bound" | "creep" | "climb" | "ceiling" | "leap" | "pounce" | "drop" | "silk" | "climb line" | "strike" | "hurt" | "backing off" | "threat" | "dying" | "dead";
@@ -33,10 +33,12 @@ export type Creature = {
   silk: { anchor: Vec; len: number; brake: number; spin: number } | null;
   goal: Vec | null; seen: string | null; legs: Leg[];
 };
-export type Player = { pos: Vec; yaw: number; pitch: number; vel: Vec; hp: number; maxHp: number; hurt: number; onGround: boolean };
+export type Player = { pos: Vec; yaw: number; pitch: number; vel: Vec; hp: number; maxHp: number; hurt: number; onGround: boolean; flying: boolean };
 export type World = {
   boxes: Box[]; creatures: Creature[]; player: Player | null; marker: Vec | null;
   seeEachOther: boolean; seePlayer: boolean; timeScale: number; t: number; seed: number;
+  /** Creative (J, 29 Nov: "should be able to do everything like its creative"): you take no damage unless this is on. */
+  hurtMe: boolean; hour: number; blocks: number;
   brood: { pos: Vec; vel: Vec; life: number; face: number }[]; log: string[];
 };
 
@@ -124,7 +126,7 @@ export function spider(id: string, name: string, at: Vec, tint = 0x0e0b0a): Crea
   return c;
 }
 export function world(seed = 7): World {
-  const w: World = { boxes: room(), creatures: [], player: null, marker: null, seeEachOther: true, seePlayer: true, timeScale: 1, t: 0, seed, brood: [], log: [] };
+  const w: World = { boxes: room(), creatures: [], player: null, marker: null, seeEachOther: true, seePlayer: true, timeScale: 1, t: 0, seed, brood: [], log: [], hurtMe: false, hour: 13, blocks: 0 };
   w.creatures.push(spider("a", "Spider", [-6, 0, 2]));
   return w;
 }
@@ -485,7 +487,10 @@ function silking(w: World, c: Creature, dt: number) {
 function bite(w: World, c: Creature) {
   const head = local(c, 0, 0.2, 2.4);
   if (c.seen === "you" && w.player) {
-    if (len(sub(add(w.player.pos, [0, 0.9, 0]), head)) < REACH + 0.8) { w.player.hp = Math.max(0, w.player.hp - (c.mood === "enraged" ? 5 : 3)); w.player.hurt = 0.35; say(w, `${c.name} bites you`); }
+    if (len(sub(add(w.player.pos, [0, 0.9, 0]), head)) < REACH + 0.8) {
+      if (w.hurtMe) { w.player.hp = Math.max(0, w.player.hp - (c.mood === "enraged" ? 5 : 3)); w.player.hurt = 0.35; say(w, `${c.name} bites you`); }
+      else say(w, `${c.name} bites you (no damage: creative)`);
+    }
     return;
   }
   const foe = find(w, c.enemy);
@@ -566,17 +571,18 @@ function legsAir(c: Creature, dt: number) {
 
 /* ---------- the player, a box of 0.6 × 1.8 ---------- */
 export function enter(w: World): Player {
-  w.player = { pos: [-20, 0, 12], yaw: -Math.PI * 0.75, pitch: -0.1, vel: [0, 0, 0], hp: 20, maxHp: 20, hurt: 0, onGround: true };
+  w.player = { pos: [-20, 0, 12], yaw: -Math.PI * 0.75, pitch: -0.1, vel: [0, 0, 0], hp: 20, maxHp: 20, hurt: 0, onGround: true, flying: false };
   return w.player;
 }
-export function walkPlayer(w: World, keys: { f: number; r: number; jump: boolean; sprint: boolean }, dt: number) {
+export function walkPlayer(w: World, keys: { f: number; r: number; jump: boolean; sprint: boolean; down?: boolean }, dt: number) {
   const p = w.player; if (!p) return;
   if (p.hurt > 0) p.hurt -= dt;
   if (p.hp <= 0) { p.hp = p.maxHp; p.pos = [-20, 0, 12]; say(w, "you were killed; back at the start"); }
   const sp = keys.sprint ? 8 : 4.5, fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
   const vx = (fx * keys.f + Math.cos(p.yaw) * keys.r) * sp, vz = (fz * keys.f - Math.sin(p.yaw) * keys.r) * sp;
-  p.vel = [vx, p.vel[1] - 30 * dt, vz];
-  if (keys.jump && p.onGround) { p.vel[1] = 9; p.onGround = false; }
+  if (p.flying) p.vel = [vx * 2, ((keys.jump ? 1 : 0) - (keys.down ? 1 : 0)) * 9, vz * 2];
+  else p.vel = [vx, p.vel[1] - 30 * dt, vz];
+  if (keys.jump && p.onGround && !p.flying) { p.vel[1] = 9; p.onGround = false; }
   p.onGround = false;
   for (let i = 0; i < 3; i++) {
     const q = [...p.pos] as Vec; q[i] = q[i]! + p.vel[i]! * dt;
@@ -629,4 +635,63 @@ export function setEnemies(w: World, on: boolean) {
   if (!a || !b) return;
   a.enemy = on ? b.id : null; b.enemy = on ? a.id : null;
   if (on) { a.mood = a.mood === "calm" ? "hunting" : a.mood; b.mood = b.mood === "calm" ? "hunting" : b.mood; }
+}
+
+/* ---------- creative (J, 29 Nov: "should be able to do everything like its creative") ---------- */
+export const BLOCKS: { id: string; label: string; color: number; glow?: boolean; see?: boolean }[] = [
+  { id: "stone", label: "Stone", color: 0x8a8580 }, { id: "dirt", label: "Dirt", color: 0x6b4a2f }, { id: "grass", label: "Grass", color: 0x4f8a35 },
+  { id: "wood", label: "Wood", color: 0x9b7444 }, { id: "glass", label: "Glass", color: 0xbfe6ff, see: true }, { id: "lamp", label: "Lamp", color: 0xffd36b, glow: true },
+  { id: "web", label: "Web", color: 0xe8e6dc, see: true },
+];
+/** The hotbar: blocks, then the creatures you can drop in. */
+export const SLOTS: { id: string; label: string; kind: "block" | "creature" }[] = [
+  ...BLOCKS.map((b) => ({ id: b.id, label: b.label, kind: "block" as const })),
+  { id: "spider", label: "Spider", kind: "creature" }, { id: "rival", label: "Rival spider", kind: "creature" },
+];
+const cellOf = (p: Vec): Vec => [Math.floor(p[0]), Math.floor(p[1]), Math.floor(p[2])];
+/** What you look at within reach: a creature (nearest along the look), or a surface. */
+export function aim(w: World, eye: Vec, look: Vec, reach = 8): { creature: Creature | null; point: Vec | null; n: Vec | null; box: Box | null } {
+  const hit = cast(w.boxes, eye, look, reach, 0.04);
+  let creature: Creature | null = null, bd = hit ? hit.dist : reach;
+  for (const c of w.creatures) {
+    const to = sub(bodyPos(c), eye), along = dot(to, look);
+    if (along < 0 || along > bd) continue;
+    if (len(sub(to, mul(look, along))) < 1.6 * c.size) { creature = c; bd = along; }
+  }
+  const box = hit ? solidAt(w.boxes, sub(hit.point, mul(hit.n, -0.02))) : null;
+  return { creature, point: hit ? hit.point : null, n: hit ? hit.n : null, box };
+}
+/** Places a block in the cell in front of the face you look at (not inside you or a creature). */
+export function place(w: World, point: Vec, n: Vec, mat: string): Box | null {
+  const c = cellOf(add(point, mul(n, 0.5)));
+  const b: Box = { min: c, max: [c[0] + 1, c[1] + 1, c[2] + 1], kind: "block", mat };
+  const inside = (q: Vec) => q[0] > b.min[0] - 0.3 && q[0] < b.max[0] + 0.3 && q[2] > b.min[2] - 0.3 && q[2] < b.max[2] + 0.3 && q[1] + 1.8 > b.min[1] && q[1] < b.max[1];
+  if (w.player && inside(w.player.pos)) return null;
+  if (solidAt(w.boxes, [c[0] + 0.5, c[1] + 0.5, c[2] + 0.5])) return null;
+  w.boxes.push(b); w.blocks++;
+  return b;
+}
+/** Breaks a placed block at once (the room's own rock stays: it is the box). */
+export function breakBox(w: World, b: Box | null) {
+  if (!b || b.kind !== "block") return false;
+  w.boxes = w.boxes.filter((x) => x !== b); w.blocks++;
+  /* A creature standing on it loses its footing. */
+  for (const c of w.creatures) if (c.state === "ground" && !solidAt(w.boxes, sub(c.pos, mul(c.n ?? [0, 1, 0], 0.15)))) fall(c, [0, 0, 0]);
+  return true;
+}
+/** Drops a creature in where you point. */
+export function spawn(w: World, at: Vec, n: Vec, kind: "spider" | "rival"): Creature {
+  const id = `c${w.creatures.length}-${Math.floor(w.t * 1000)}`;
+  const rival = kind === "rival";
+  const c = spider(id, rival ? `Rival ${w.creatures.length}` : w.creatures.length ? `Spider ${w.creatures.length + 1}` : "Spider", add(at, mul(n, 0.001)), rival ? 0x3a1608 : 0x0e0b0a);
+  c.n = n; c.up = n; c.face = norm(flat([1, 0, 0.2], n)); c.mood = "hunting";
+  plantAll(c, w);
+  w.creatures.push(c);
+  say(w, `${c.name} dropped in`);
+  return c;
+}
+export function remove(w: World, c: Creature) {
+  w.creatures = w.creatures.filter((x) => x !== c);
+  for (const o of w.creatures) if (o.enemy === c.id) o.enemy = null;
+  say(w, `${c.name} removed`);
 }

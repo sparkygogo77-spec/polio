@@ -71,5 +71,24 @@ if (B) {
     const slow = go(0.5), fast = go(2);
     check("9. the speed slider; the dash is the fastest move", fast > slow * 2 && B.SPEED.dash > B.SPEED.bound && B.SPEED.dash >= 20, `2 s at ×0.5 ${slow.toFixed(1)} · at ×2 ${fast.toFixed(1)} · dash ${B.SPEED.dash} blocks/s`);
   }
+  /* 10: creative. */
+  {
+    const w = B.world(6); B.enter(w);
+    const b = B.place(w, [0, 0, 0], [0, 1, 0], "stone");
+    const solid = !!B.solidAt(w.boxes, [0.5, 0.5, 0.5]);
+    const broke = B.breakBox(w, b) && !B.solidAt(w.boxes, [0.5, 0.5, 0.5]);
+    const rockStays = !B.breakBox(w, w.boxes[0]);
+    const n0 = w.creatures.length, s = B.spawn(w, [10, 0, 10], [0, 1, 0], "rival");
+    const spawned = w.creatures.length === n0 + 1 && s.name.startsWith("Rival");
+    B.remove(w, s);
+    /* Damage to you is off by default: a bite does nothing until it is switched on. */
+    const c = w.creatures[0]; w.player.pos = [c.pos[0] + 3.5, 0, c.pos[2]]; c.mood = "hunting"; c.face = [1, 0, 0];
+    run(w, 6); const safe = w.player.hp === w.player.maxHp && w.log.some((l) => /no damage/.test(l));
+    w.hurtMe = true; run(w, 6); const hurts = w.player.hp < w.player.maxHp;
+    w.player.flying = true; const y0 = w.player.pos[1]; for (let i = 0; i < 60; i++) B.walkPlayer(w, { f: 0, r: 0, jump: true, sprint: false }, 1 / 60);
+    const flies = w.player.pos[1] > y0 + 5;
+    check("10. creative: place and break blocks, the room stays, drop in and remove a creature, no damage unless on, fly", solid && broke && rockStays && spawned && w.creatures.length === n0 && safe && hurts && flies,
+      JSON.stringify({ solid, broke, rockStays, spawned, safe, hurts, flies, hp: w.player.hp }));
+  }
 }
 process.exit(done());

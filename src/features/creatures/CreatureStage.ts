@@ -6,7 +6,7 @@
  */
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { bodyPos, frame, hipOf, step, swing, walkPlayer, ROOM, type Creature, type Vec, type World } from "./brain";
+import { aim, bodyPos, breakBox, frame, hipOf, place, remove, spawn, step, swing, walkPlayer, BLOCKS, ROOM, SLOTS, type Creature, type Vec, type World } from "./brain";
 
 const V = (v: Vec) => new THREE.Vector3(v[0], v[1], v[2]);
 const ROCK: Record<string, number> = { rock: 0x54514c, ledge: 0x615c54, pillar: 0x47443f };
@@ -40,6 +40,16 @@ export class CreatureStage {
   private mats: Record<string, THREE.Material> = {};
   private ray = new THREE.Raycaster();
   onPick: ((at: Vec) => void) | null = null;
+  /* Creative: the hotbar slot, what you carry, the placed blocks' meshes, the lights the hour moves. */
+  slot = 0;
+  carried: Creature | null = null;
+  private blockGroup = new THREE.Group();
+  private blocksSeen = -1;
+  private hemi: THREE.HemisphereLight;
+  private sun: THREE.DirectionalLight;
+  private lastSpace = 0;
+  private outline: THREE.LineSegments;
+  private cube = new THREE.BoxGeometry(1, 1, 1);
 
   constructor(private host: HTMLElement, public w: World) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
@@ -50,8 +60,10 @@ export class CreatureStage {
     el.style.cssText = "display:block;width:100%;height:100%";
     el.setAttribute("data-creatures-canvas", "");
     host.appendChild(el);
-    this.scene.add(new THREE.HemisphereLight(0xd8deff, 0x3a2f45, 1.6));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(20, 40, 25); this.scene.add(sun);
+    this.hemi = new THREE.HemisphereLight(0xd8deff, 0x3a2f45, 1.6); this.scene.add(this.hemi);
+    this.sun = new THREE.DirectionalLight(0xffffff, 1.6); this.sun.position.set(20, 40, 25); this.scene.add(this.sun, this.sun.target, this.blockGroup);
+    this.outline = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.01, 1.01, 1.01)), new THREE.LineBasicMaterial({ color: 0xffffff }));
+    this.outline.visible = false; this.scene.add(this.outline);
     this.camera.position.set(4, 17, 30);
     this.orbit = new OrbitControls(this.camera, el);
     this.orbit.target.set(0, 4, 0);
@@ -70,6 +82,8 @@ export class CreatureStage {
     this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(host); this.resize();
     el.addEventListener("pointerdown", this.onDown);
     el.addEventListener("mousedown", this.onMouse);
+    el.addEventListener("contextmenu", this.onMenu);
+    el.addEventListener("wheel", this.onWheel, { passive: false });
     window.addEventListener("mousemove", this.onMove);
     window.addEventListener("keydown", this.onKey, true);
     window.addEventListener("keyup", this.onKeyUp, true);
@@ -198,11 +212,23 @@ export class CreatureStage {
     const w = this.w;
     if (this.firstPerson && w.player) {
       const k = this.keys, p = w.player;
-      walkPlayer(w, { f: (k.has("KeyW") ? 1 : 0) - (k.has("KeyS") ? 1 : 0), r: (k.has("KeyD") ? 1 : 0) - (k.has("KeyA") ? 1 : 0), jump: k.has("Space"), sprint: k.has("ShiftLeft") || k.has("ControlLeft") }, this.paused ? 0 : dt);
+      walkPlayer(w, { f: (k.has("KeyW") ? 1 : 0) - (k.has("KeyS") ? 1 : 0), r: (k.has("KeyD") ? 1 : 0) - (k.has("KeyA") ? 1 : 0), jump: k.has("Space"), down: p.flying && k.has("ShiftLeft"), sprint: k.has("ControlLeft") || (!p.flying && k.has("ShiftLeft")) }, dt);
       this.camera.position.set(p.pos[0], p.pos[1] + 1.62, p.pos[2]);
       this.camera.rotation.set(p.pitch, p.yaw, 0, "YXZ");
     }
     if (!this.paused) step(w, dt);
+    if (this.carried) {
+      /* Carried: it hangs in front of you, legs spread, until G puts it down. */
+      if (!w.creatures.includes(this.carried) || !this.firstPerson) this.carried = null;
+      else {
+        const d = new THREE.Vector3(); this.camera.getWorldDirection(d);
+        const at = this.camera.position.clone().addScaledVector(d, 6);
+        Object.assign(this.carried, { state: "air", n: null, vel: [0, 0, 0], pos: [at.x, at.y - 1, at.z] });
+      }
+    }
+    if (this.blocksSeen !== w.blocks) this.drawBlocks();
+    this.light();
+    this.aimOutline();
     /* Creatures that left the world lose their rig. */
     this.rigs = this.rigs.filter((r) => { const on = w.creatures.includes(r.c); if (!on) this.scene.remove(r.group); return on; });
     for (const c of w.creatures) this.drawCreature(this.rigOf(c), dt * (this.paused ? 0 : 1));
@@ -224,12 +250,72 @@ export class CreatureStage {
     this.flash = Math.max(0, this.flash - dt);
     this.renderer.render(this.scene, this.camera);
   };
-  /** Your swing (left click in 1st person). */
+  private drawBlocks() {
+    this.blocksSeen = this.w.blocks;
+    for (const o of [...this.blockGroup.children]) this.blockGroup.remove(o);
+    let lamps = 0;
+    for (const b of this.w.boxes) {
+      if (b.kind !== "block") continue;
+      const def = BLOCKS.find((x) => x.id === b.mat) ?? BLOCKS[0]!;
+      const m = (this.mats[`block-${def.id}`] ??= new THREE.MeshLambertMaterial({ color: def.color, emissive: def.glow ? 0x8a6a1a : 0, transparent: !!def.see, opacity: def.id === "glass" ? 0.35 : def.id === "web" ? 0.55 : 1 }));
+      const mesh = new THREE.Mesh(this.cube, m); mesh.position.set(b.min[0] + 0.5, b.min[1] + 0.5, b.min[2] + 0.5);
+      this.blockGroup.add(mesh);
+      if (def.glow && lamps++ < 6) { const l = new THREE.PointLight(0xffd36b, 18, 14); l.position.copy(mesh.position); this.blockGroup.add(l); }
+    }
+  }
+  /** The hour: the sun goes round, dusk is orange, night is a dark blue with a little moonlight. */
+  private light() {
+    const h = this.w.hour, a = ((h - 6) / 12) * Math.PI, up = Math.sin(a);
+    const day = Math.max(0, Math.min(1, up * 2 + 0.3)), dusk = h > 4 && h < 20 ? Math.max(0, 1 - Math.abs(up) * 3) : 0;
+    this.sun.position.set(Math.cos(a) * 50, Math.max(5, up * 60), 20);
+    this.sun.intensity = 0.15 + day * 1.5;
+    this.sun.color.setRGB(1, 1 - dusk * 0.35, 1 - dusk * 0.6);
+    this.hemi.intensity = 0.35 + day * 1.25;
+    this.hemi.color.setRGB(0.55 + day * 0.3, 0.6 + day * 0.27, 0.85 + day * 0.15);
+    this.renderer.setClearColor(new THREE.Color().setRGB(0.02 + dusk * 0.25, 0.03 + dusk * 0.08, 0.08), 1 - day * 0.85);
+  }
+  private aimed() {
+    const d = new THREE.Vector3(); this.camera.getWorldDirection(d);
+    return aim(this.w, this.camera.position.toArray() as Vec, d.toArray() as Vec, 8);
+  }
+  private aimOutline() {
+    this.outline.visible = false;
+    if (!this.firstPerson || !this.w.player) return;
+    const a = this.aimed();
+    if (!a.point || !a.n || a.creature) return;
+    const c = a.box?.kind === "block" ? a.box.min : null, n = a.n, pt = a.point;
+    if (c) this.outline.position.set(c[0] + 0.5, c[1] + 0.5, c[2] + 0.5);
+    else if (SLOTS[this.slot]!.kind === "block") this.outline.position.set(Math.floor(pt[0] + n[0] * 0.5) + 0.5, Math.floor(pt[1] + n[1] * 0.5) + 0.5, Math.floor(pt[2] + n[2] * 0.5) + 0.5);
+    else return;
+    this.outline.visible = true;
+  }
+  /** Right click (or Q): the slot's block, or the slot's creature dropped where you point. */
+  use() {
+    const a = this.aimed();
+    if (!a.point || !a.n) return;
+    const s = SLOTS[this.slot]!;
+    if (s.kind === "block") place(this.w, a.point, a.n, s.id);
+    else spawn(this.w, a.point, a.n, s.id === "rival" ? "rival" : "spider");
+  }
+  /** G: pick up what you look at, or put down what you carry. */
+  grab() {
+    if (this.carried) { const c = this.carried; this.carried = null; c.vel = [0, -1, 0]; return; }
+    const a = this.aimed(); if (a.creature) this.carried = a.creature;
+  }
+  /** X / Delete: the creature or placed block you look at goes. */
+  del() {
+    const a = this.aimed();
+    if (a.creature) { if (this.carried === a.creature) this.carried = null; remove(this.w, a.creature); }
+    else breakBox(this.w, a.box);
+  }
+  /** Your swing (left click in 1st person): the creature you look at, else the placed block, broken at once. */
   hit() {
     if (!this.w.player || this.swingT > 0.1) return null;
     this.swingT = 0.3;
     const d = new THREE.Vector3(); this.camera.getWorldDirection(d);
-    return swing(this.w, this.camera.position.toArray() as Vec, d.toArray() as Vec, 5);
+    const got = swing(this.w, this.camera.position.toArray() as Vec, d.toArray() as Vec, 5);
+    if (!got) { const a = this.aimed(); if (!a.creature) breakBox(this.w, a.box); }
+    return got;
   }
   setFirstPerson(on: boolean) {
     this.firstPerson = on;
@@ -248,19 +334,50 @@ export class CreatureStage {
       if (Math.hypot(u.clientX - sx, u.clientY - sy) > 4) return;
       const r = this.renderer.domElement.getBoundingClientRect();
       this.ray.setFromCamera(new THREE.Vector2(((u.clientX - r.left) / r.width) * 2 - 1, -((u.clientY - r.top) / r.height) * 2 + 1), this.camera);
-      const hit = this.ray.intersectObjects(this.roomMeshes.filter((m) => m.visible), false)[0];
+      const hit = this.ray.intersectObjects([...this.roomMeshes.filter((m) => m.visible), ...this.blockGroup.children.filter((m) => (m as THREE.Mesh).isMesh)], false)[0];
+      /* Shift-click: the bar's block or creature goes there (creative from the room view too). */
+      if (hit && u.shiftKey && hit.face) {
+        const n = hit.face.normal.toArray().map((x) => Math.round(x)) as Vec, at = hit.point.toArray() as Vec, s = SLOTS[this.slot]!;
+        if (s.kind === "block") place(this.w, at, n, s.id); else spawn(this.w, at, n, s.id === "rival" ? "rival" : "spider");
+        return;
+      }
       if (hit) { const at = hit.point.toArray() as Vec; this.w.marker = at; this.onPick?.(at); }
     };
     window.addEventListener("pointerup", up);
   };
-  private onMouse = (e: MouseEvent) => { if (this.firstPerson && this.locked() && e.button === 0) this.hit(); };
+  private onMouse = (e: MouseEvent) => {
+    if (!this.firstPerson || !this.locked()) return;
+    if (e.button === 0) this.hit();
+    else if (e.button === 2) this.use();
+    else if (e.button === 1) { e.preventDefault(); const a = this.aimed(), i = SLOTS.findIndex((x) => x.id === a.box?.mat); if (i >= 0) this.slot = i; }
+  };
+  private onMenu = (e: Event) => e.preventDefault();
+  private onWheel = (e: WheelEvent) => { if (!this.firstPerson || !this.locked()) return; e.preventDefault(); this.slot = (this.slot + (e.deltaY > 0 ? 1 : SLOTS.length - 1)) % SLOTS.length; };
+  /** Creative keys: 1-9 slot, F or Space twice flies, G picks up / puts down, X deletes, Q places, T the hour, H your damage. */
+  key(code: string, shift = false, at = performance.now()) {
+    const p = this.w.player;
+    const n = /^Digit([1-9])$/.exec(code);
+    if (n && Number(n[1]) <= SLOTS.length) this.slot = Number(n[1]) - 1;
+    if (p && (code === "KeyF" || (code === "Space" && at - this.lastSpace < 300))) { p.flying = !p.flying; p.vel = [0, 0, 0]; }
+    if (code === "Space") this.lastSpace = at;
+    if (code === "KeyG") this.grab();
+    if (code === "KeyX" || code === "Delete") this.del();
+    if (code === "KeyT") this.w.hour = (this.w.hour + (shift ? 23 : 1)) % 24;
+    if (code === "KeyH") this.w.hurtMe = !this.w.hurtMe;
+    if (code === "KeyQ") this.use();
+  }
   private onMove = (e: MouseEvent) => {
     if (!this.firstPerson || !this.locked() || !this.w.player) return;
     this.w.player.yaw -= e.movementX * 0.0025;
     this.w.player.pitch = Math.max(-1.5, Math.min(1.5, this.w.player.pitch - e.movementY * 0.0025));
   };
   private mine(e: KeyboardEvent) { return this.firstPerson && !(e.target as HTMLElement)?.closest?.("input,textarea,select,[contenteditable]"); }
-  private onKey = (e: KeyboardEvent) => { if (!this.mine(e)) return; this.keys.add(e.code); if (["Space", "KeyW", "KeyA", "KeyS", "KeyD"].includes(e.code)) { e.preventDefault(); e.stopPropagation(); } };
+  private onKey = (e: KeyboardEvent) => {
+    if (!this.mine(e)) return;
+    this.keys.add(e.code);
+    if (!e.repeat) this.key(e.code, e.shiftKey, e.timeStamp);
+    if (/^(Space|Key[WASDFGXTHQ]|Digit\d|Delete)$/.test(e.code)) { e.preventDefault(); e.stopPropagation(); }
+  };
   private onKeyUp = (e: KeyboardEvent) => { this.keys.delete(e.code); };
   private onLockChange = () => { if (!this.locked()) this.keys.clear(); };
   private resize() {
@@ -270,7 +387,7 @@ export class CreatureStage {
   dispose() {
     cancelAnimationFrame(this.raf); this.ro.disconnect(); this.orbit.dispose();
     const el = this.renderer.domElement;
-    el.removeEventListener("pointerdown", this.onDown); el.removeEventListener("mousedown", this.onMouse);
+    el.removeEventListener("pointerdown", this.onDown); el.removeEventListener("mousedown", this.onMouse); el.removeEventListener("contextmenu", this.onMenu); el.removeEventListener("wheel", this.onWheel);
     window.removeEventListener("mousemove", this.onMove); window.removeEventListener("keydown", this.onKey, true); window.removeEventListener("keyup", this.onKeyUp, true);
     document.removeEventListener("pointerlockchange", this.onLockChange);
     if (document.pointerLockElement === el) document.exitPointerLock();
