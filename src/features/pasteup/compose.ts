@@ -14,7 +14,7 @@ type Pic = { mime: string; data: string };
 export type Paint = (g: CanvasRenderingContext2D, map: (p: [number, number]) => [number, number], k: number) => void;
 
 /** Pasteup's own parts: never named as what a layer sits over. */
-export const OWN = "[data-pasteup-layers], [data-pasteup-bar]";
+export const OWN = "[data-pasteup-layers], [data-pasteup-bar], [data-pasteup-grips]";
 
 const toPic = (c: HTMLCanvasElement, q = 0.85): Pic => { const url = c.toDataURL("image/webp", q); return { mime: url.slice(5, url.indexOf(";")), data: url.slice(url.indexOf(",") + 1) }; };
 
