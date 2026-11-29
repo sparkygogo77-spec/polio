@@ -1706,6 +1706,15 @@
       ],
       "removed": []
     },
-    {"merge":240,"commit":"lane","at":"2026-11-29T01:00:00Z","added":[{"words":"Play has your Lantern moves at your game settings: super speed builds to FAST, the E1 super landing with its crater, the DISSOLVE slide, the L4 soft landing, the S2A take-off and the H6 flight slam","where":"[data-playtest-moves]","in":"Builder, a model, Play: the slim lines at the bottom","explain":"Each move starts at the numbers from your Minecraft config (lanternring-tuning.json and your Ring Lab picks)."},{"words":"Every move line has a Reset to my game button that puts its sliders back to your in-game numbers","where":"[data-playtest-mygame]","in":"Play, the end of each slim line"}],"removed":[]}
+    {
+      "merge": 240,
+      "commit": "lane",
+      "at": "2026-11-29T01:00:00Z",
+      "added": [
+        { "words": "Play has your Lantern moves at your game settings: super speed builds to FAST, the E1 super landing with its crater, the DISSOLVE slide, the L4 soft landing, the S2A take-off and the H6 flight slam", "where": "[data-playtest-moves]", "in": "Builder, a model, Play: the slim lines at the bottom", "explain": "Each move starts at the numbers from your Minecraft config (lanternring-tuning.json and your Ring Lab picks)." },
+        { "words": "Every move line has a Reset to my game button that puts its sliders back to your in-game numbers", "where": "[data-playtest-mygame]", "in": "Play, the end of each slim line" }
+      ],
+      "removed": []
+    }
   ]
 }
