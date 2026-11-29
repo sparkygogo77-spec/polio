@@ -40,21 +40,23 @@ export function boxItems(edits: Edit[], pics: Record<string, { chip?: string | n
   ];
 }
 
-export function Boxes({ items, colour, failed, onRemove, onOpenEdit, onOpenPicture }: {
+export function Boxes({ items, colour, failed, onRemove, onOpenEdit, onOpenPicture, wrap = false }: {
   items: BoxItem[];
   colour: { inner: string; outer: string };
   failed?: boolean;
   onRemove: (id: Edit["id"]) => void;
   onOpenEdit: () => void;
   onOpenPicture?: (id: string) => void;
+  /** 🎛️ PANEL2: at the foot of the conversation: rows of three, no sideways scroll, no empty boxes. */
+  wrap?: boolean;
 }) {
   const edits = items.filter((x) => x.kind === "edit").length;
   /* 🎞️ STRIP: every item gets a box, three across in view; past three the strip scrolls sideways. */
-  const slots = Math.max(BOX_COUNT, items.length);
+  const slots = wrap ? items.length : Math.max(BOX_COUNT, items.length);
   return (
     <div data-void-boxes={items.length} data-void-chips={edits || undefined} data-void-chips-failed={failed && edits ? "" : undefined}
       onWheel={(e) => { const el = e.currentTarget; if (el.scrollWidth > el.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) el.scrollLeft += e.deltaY; }}
-      style={{ display: "grid", gridAutoFlow: "column", gridAutoColumns: `calc((100% - ${(BOX_COUNT - 1) * 6}px) / ${BOX_COUNT})`, gap: 6, overflowX: "auto", overflowY: "hidden", padding: "2px 0 4px", scrollbarWidth: "thin", scrollbarColor: `${colour.outer} transparent` }}>
+      style={wrap ? { display: "grid", gridTemplateColumns: `repeat(${BOX_COUNT}, minmax(0, 1fr))`, gap: 6, padding: "2px 0 4px" } : { display: "grid", gridAutoFlow: "column", gridAutoColumns: `calc((100% - ${(BOX_COUNT - 1) * 6}px) / ${BOX_COUNT})`, gap: 6, overflowX: "auto", overflowY: "hidden", padding: "2px 0 4px", scrollbarWidth: "thin", scrollbarColor: `${colour.outer} transparent` }}>
       {Array.from({ length: slots }, (_, i) => {
         const it = items[i];
         const frame: React.CSSProperties = { position: "relative", boxSizing: "border-box", height: BOX_H, minWidth: 0, borderRadius: 9, overflow: "hidden", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 3, padding: 5, fontFamily: mono };

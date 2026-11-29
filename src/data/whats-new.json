@@ -1803,6 +1803,17 @@
     {
       "merge": 249,
       "commit": "lane",
+      "at": "2026-11-29T05:00:00Z",
+      "added": [
+        { "words": "🎛️ A chat's memory row sits at the end of its own conversation, not in its head", "where": "[data-card-pills]", "explain": "Press a chat's line to see its conversation; the row is the last line of it.", "in": "Agents → coordinator panel" }
+      ],
+      "removed": [
+        { "words": "The \"Saved on your PC\" line over the terminal line after every send (a failed send still says so)" }
+      ]
+    },
+    {
+      "merge": 250,
+      "commit": "lane",
       "at": "2026-11-27T03:33:29.512Z",
       "added": [
         { "words": "The Bench has a second ring: your Claude chats, each in its colour and emoji, sized by what it uses; the middle says CPU or RAM, whichever is heavier, with the amount", "where": "[data-bench-chat-ring]", "explain": "Each chat counts everything it runs (shells, test servers, browsers). Claude programs no chat owns are the grey part. Needs the Polio Helper update.", "in": "top bar → Bench", "path": ["[data-bench-button]"] }
