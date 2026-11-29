@@ -85,26 +85,28 @@ export function BuildGuard() {
       window.removeEventListener("unhandledrejection", onReject);
     };
   }, []);
-  if (!s) return null;
+  const [shut, setShut] = React.useState<string | null>(null);
+  if (!s || shut === s.why) return null;
   return (
     <div
       data-stale-build={s.why}
       role="alert"
-      /* A row of its own above the bar, never over it: a banner that hid
-         the GitHub button would have hidden the one control it is about. */
-      className="flex shrink-0 items-center justify-center gap-3 px-4 py-2 text-large"
-      style={{ background: "oklch(0.72 0.17 18)", color: "oklch(0.98 0.01 18)" }}
+      /* 🧊 FLOAT (J, 27 Nov 2026: "the reload bar messed up my view by causing the refit"): it floats over the top,
+         below the bar's own buttons, and never takes a row: nothing under it moves and the board is not refitted. */
+      className="fixed left-1/2 flex max-w-[calc(100vw-24px)] -translate-x-1/2 items-center gap-2 rounded-md px-3 py-1 text-small shadow-lg"
+      style={{ top: "calc(var(--topbar-h, 48px) + 4px)", zIndex: 99, background: "oklch(0.72 0.17 18)", color: "oklch(0.98 0.01 18)", border: "1px solid oklch(0.98 0.01 18 / 0.5)" }}
     >
-      <span>{staleSays(s)}</span>
+      <span className="min-w-0">{staleSays(s)}</span>
       <button
         type="button"
         data-stale-reload=""
         onClick={() => window.location.reload()}
-        className="tactile rounded-md border px-2 py-0.5 font-medium"
+        className="tactile shrink-0 rounded-md border px-2 py-0.5 font-medium"
         style={{ borderColor: "oklch(0.98 0.01 18 / 0.7)", background: "oklch(0.98 0.01 18 / 0.12)" }}
       >
         Reload
       </button>
+      <button type="button" data-stale-close="" aria-label="Hide this until the next reload" title="Hide this until the next reload" onClick={() => setShut(s.why)} className="tactile shrink-0 rounded px-1 font-bold">×</button>
     </div>
   );
 }

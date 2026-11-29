@@ -1131,3 +1131,64 @@
     opacity: 0.5;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   💠 RIM (J, 24 Nov: "i want the true rim that has been covering or
+   surrounding all of these motion boxes"): the coordinator panel wears the
+   motion boxes' own rim, the same nine-cut sprite (`rim-*.png`), in the
+   coordinator's colour, and one soft light travels slowly round it ("doesn't
+   need to be fast at all").
+
+   The panel sets `data-kind` (which sprite) and three variables:
+     --coord-rim-w      how thick the rim draws (the boxes' own 9 px);
+     --coord-rim-tint   a filter that turns the sprite to the coordinator's hue;
+     --coord-rim-light  the travelling light's colour.
+   A later crosshair pick of thickness or layers only has to change these.
+--------------------------------------------------------------------------- */
+@property --coord-rim-a {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+.coord-rim {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+  border-radius: inherit;
+  box-sizing: border-box;
+  border: var(--coord-rim-w, 9px) solid transparent;
+  border-image: var(--coord-rim-sprite) 20 / var(--coord-rim-w, 9px) stretch;
+  filter: var(--coord-rim-tint, none);
+}
+.coord-rim[data-kind="verdant"] { --coord-rim-sprite: url("/construct/rim-green.png"); }
+.coord-rim[data-kind="azure"] { --coord-rim-sprite: url("/construct/rim-blue.png"); }
+.coord-rim[data-kind="ember"],
+.coord-rim[data-kind="lantern"] { --coord-rim-sprite: url("/construct/rim-red.png"); }
+/* The light: a short bright arc of a conic sweep, cut to the rim's band alone
+   (the middle is masked out), turning once every forty seconds. */
+.coord-rim::after {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--coord-rim-w, 9px));
+  padding: var(--coord-rim-w, 9px);
+  border-radius: inherit;
+  background: conic-gradient(from var(--coord-rim-a),
+    transparent 0deg, transparent 300deg,
+    color-mix(in oklab, var(--coord-rim-light, #fff) 55%, transparent) 335deg,
+    var(--coord-rim-light, #fff) 352deg,
+    transparent 360deg);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  mix-blend-mode: screen;
+  opacity: 0.85;
+  animation: coord-rim-travel 40s linear infinite;
+}
+@keyframes coord-rim-travel {
+  to { --coord-rim-a: 360deg; }
+}
+/* Reduced motion: the rim stays, the light stops where it is. */
+@media (prefers-reduced-motion: reduce) {
+  .coord-rim::after { animation: none; }
+}

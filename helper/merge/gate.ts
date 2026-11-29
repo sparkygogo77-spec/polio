@@ -9,9 +9,11 @@
  *   - a lane marked only-you (it adds a Builder control);
  *   - a lane touching keys, accounts or saving;
  *   - a lane touching the capture or export engine;
- *   - a lane changing the helper itself (helper/) or Claude Code's settings
- *     and hooks (.claude/): otherwise an agent's merge could change the
- *     program that runs the agents, unseen (audit helper-install.md, risk 4).
+ *   - a lane changing these merge rules (helper/merge/) or Claude Code's
+ *     settings and hooks (.claude/): otherwise an agent's merge could loosen
+ *     the gate or change the hooks that watch the agents, unseen.
+ *   The rest of helper/ merges on its own (J, 27 Nov 2026: "Yes, merge them
+ *   too"): it reaches J's PC only when he double-clicks Update Polio Helper.
  *
  * Pure, no imports beyond the contract's types: the tests import it straight.
  */
@@ -32,7 +34,8 @@ export const ASK_FIRST: { test: RegExp; why: string }[] = [
   { test: /(^|\/)board\/store\/(persist|history)\.ts$|(^|\/)account\/sync\.ts$|(^|\/)saves?\//i, why: "touches saving" },
   { test: /^capture\/|(^|\/)capture\/|(^|\/)reassemble\.ts$/i, why: "changes the capture engine" },
   { test: /(^|\/)send-out\/|(^|\/)scaffolding\//i, why: "changes the export engine" },
-  { test: /^(helper|\.claude)\//i, why: "changes the helper" },
+  { test: /^helper\/merge\//i, why: "changes the helper's merge rules" },
+  { test: /^\.claude\//i, why: "changes the helper's Claude settings" },
 ];
 
 /** Null when the merge may go on its own; otherwise the reason it waits for J. */

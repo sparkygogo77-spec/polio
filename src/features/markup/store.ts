@@ -8,21 +8,26 @@
  * the words typed in the message box are the mark-up's note (`words`), and a Send from the row clears them (`sentAt`).
  */
 import { create } from "zustand";
-import { closeDock, openDock, useAgents } from "@/features/agents/store";
+import { closeDock, useAgents } from "@/features/agents/store";
+import { freeze, unfreeze } from "./freeze";
 
 /** `sent`: ✍️ WORDS: what the tool row's last Send carried, whole (J's words and every edit's line and note), so the
  *  Agents panel shows J what went, as he reads his chats there (J, 18 Nov 2026). */
 export const useMarkup = create<{ on: boolean; openedDock: boolean; words: string; sentAt: number; sent: string }>(() => ({ on: false, openedDock: false, words: "", sentAt: 0, sent: "" }));
+/* 🖍️ MARKUP4 Part 1 (J, 24 Nov 2026: "markup also shouldnt force the coordinator page open i cant mark the side
+   panel"): Mark up opens over the screen as it is. The tool row lives in the Add bar; with the coordinator panel
+   already open, it sits above that panel's message box as before. `openedDock` stays false (kept for closeMarkup). */
 export const openMarkup = () => {
   if (useMarkup.getState().on) return;
-  const opened = !useAgents.getState().open;
-  if (opened) openDock();
-  useMarkup.setState({ on: true, openedDock: opened });
+  /* 🧊 FREEZE: before the layer is drawn, so a hover popup under the pointer has not left yet. */
+  freeze();
+  useMarkup.setState({ on: true, openedDock: false });
 };
 export const closeMarkup = () => {
   const a = useAgents.getState();
   if (useMarkup.getState().openedDock && a.open && !a.manager && !a.action) closeDock();
   useMarkup.setState({ on: false, openedDock: false });
+  unfreeze();
 };
 export const toggleMarkup = () => (useMarkup.getState().on ? closeMarkup() : openMarkup());
 /** The words in the coordinator's message box, as J types them: the note a Send from the tool row carries. */

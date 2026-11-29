@@ -14,6 +14,7 @@ import { ExportDialog, openExportDialog } from "./ExportDialog";
 import { LaunchKitKey } from "./LaunchKit";
 import { interfaceAddEntries, interfaceOpen, siteOnly } from "./interface/onBoard";
 import { copyMoves, PickPress, togglePick } from "./interface/pick/PickMode";
+import { SaveChangesKey } from "@/features/markup/SaveChanges";
 import { isLinkable } from "./shelf/ui";
 import { CATEGORIES, categoryOf, featuresByCategory, getFeature, type FeatureDef } from "./shelf";
 import { FORMAT_FIELDS } from "./format";
@@ -218,6 +219,8 @@ export const studio = defineFeature({
     { id: "studio.queue", order: 10, slot: "status", component: QueueStrip },
     /* Pick any part of the Builder onto an Interface board, dissected (🧬 DISSECT). */
     { id: "studio.pick", order: 19, component: PickPress },
+    /* 🖍️ PICKMARK: the board's changes as one picture in the coordinator's line; only there while something is changed. */
+    { id: "studio.saveChanges", order: 19.5, component: SaveChangesKey, routes: ["/builder", "/studio"] },
     { id: "studio.github", order: 20, component: siteOnly(GithubButton), routes: onSiteRoutes },
     /* The site's website, from its repository on GitHub, in a new tab (`LiveSiteLink.tsx`). */
     { id: "studio.liveSite", order: 20.5, component: siteOnly(LiveSiteLink), routes: onSiteRoutes },

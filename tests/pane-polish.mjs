@@ -168,10 +168,11 @@ try {
     if (!col || !inner || !head || !body) return null;
     const side = (e) => { const cs = getComputedStyle(e); return ["Top", "Right", "Bottom", "Left"].map((s) => `${cs[`border${s}Width`]} ${cs[`border${s}Style`]} ${cs[`border${s}Color`]}`); };
     const c = col.getBoundingClientRect(), h = head.getBoundingClientRect(), b = body.getBoundingClientRect();
-    return { col: side(col), inner: side(inner).map((s) => s.split(" ")[0]), headGap: [Math.round(h.left - c.left), Math.round(c.right - h.right)], bodyGap: [Math.round(b.left - c.left), Math.round(c.right - b.right)] };
+    /* 💠 RIM: docked, the edge is the motion boxes' rim sprite over the column, the same on every side */
+    return { rim: !!col.querySelector(":scope > [data-coord-rim]"), col: side(col), inner: side(inner).map((s) => s.split(" ")[0]), headGap: [Math.round(h.left - c.left), Math.round(c.right - h.right)], bodyGap: [Math.round(b.left - c.left), Math.round(c.right - b.right)] };
   });
   check("9: one border round the column: the same on all four sides, no second ring inside it, the head and the chats meeting it alike",
-    !!edge && new Set(edge.col).size === 1 && parseFloat(edge.col[0]) > 0 && edge.inner.every((w) => w === "0px") && edge.headGap.join() === edge.bodyGap.join() && edge.headGap[0] === edge.headGap[1], JSON.stringify(edge));
+    !!edge && new Set(edge.col).size === 1 && (parseFloat(edge.col[0]) > 0 || edge.rim) && edge.inner.every((w) => w === "0px") && edge.headGap.join() === edge.bodyGap.join() && edge.headGap[0] === edge.headGap[1], JSON.stringify(edge));
 
   /* 10: the first open question's pictures on hover; the pane's reach on expand */
   await page.locator(`${pane(K3D)} [data-manager-name]`).hover();

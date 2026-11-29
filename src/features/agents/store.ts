@@ -76,7 +76,11 @@ export function closeDock() {
   useAgents.setState({ open: false, action: null, partId: null, manager: false });
 }
 
-/** The manager takes the whole screen; the left panel stays loaded under it (the site bridge lives in its frame). */
+/**
+ * The manager takes the whole screen; the left panel stays loaded under it (the site bridge lives in its frame).
+ * 📁 CPFILES part 5 (J's markup, 27 Nov 21:47, picture 3 "Manager body": "this page can be deleted"): no press of
+ * J's opens it any more (the side-panel key and the Builds dock open the C-Panel); only the checks still call this.
+ */
 export function openManager() {
   if (!useAgents.getState().open) openDock();
   useAgents.setState({ manager: true, tab: "chats" });
@@ -93,7 +97,8 @@ export function closeManager() {
 export function pressSidePanel(): boolean {
   const s = useAgents.getState();
   if (!s.open) return false;
-  if (s.manager) closeManager(); else openManager();
+  /* 📁 CPFILES part 5: the whole screen is gone, so the key puts the C-Panel away (the Agents button brings it back). */
+  if (s.manager) closeManager(); else closeDock();
   return true;
 }
 

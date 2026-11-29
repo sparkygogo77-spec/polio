@@ -1,0 +1,250 @@
+/**
+ * 📱 PHONE 2 (J, 28 Nov 2026, picked "A" on `phone-link`: a private tunnel only his own devices reach): the Helper also
+ * answers J's phone on this PC's Tailscale address, read and vote only.
+ *
+ * Rules, each enforced here:
+ * - OFF until J presses it on in the Builder (`<state>/phone-link.json`; no file = off). It stays off when Tailscale
+ *   is not on this PC. Off closes the listener and forgets the phone's key.
+ * - It binds to the Tailscale address only (100.64.0.0/10, read from `tailscale ip -4`), never 0.0.0.0, `::` or the
+ *   home Wi-Fi address: `bindAllowed` refuses anything else before `listen` is called. A test may pass 127.0.0.1.
+ * - Host must be that address and port (no DNS rebinding).
+ * - Pairing: the phone opens `http://<100.x>:47822/phone`, J types the 6-digit code the Builder shows on the PC, and
+ *   the phone gets a long random key as an HttpOnly, SameSite=Strict cookie (`pairing.ts`: a code lasts 5 minutes and
+ *   is good once, five wrong codes lock for 10 minutes, one key at a time, constant-time compare, only its SHA-256 kept).
+ *   Without the key every route is refused except the empty page shell and the code entry itself.
+ * - What the phone may do: read the rounds, checks and chats (`phoneFeed`), read a round's or check's own picture, and
+ *   vote (a `choose` press on an open round's own option, or a `check` press on an open check), the same rows a
+ *   Builder press writes. Writes also need Origin = this address. No prompts, no other file writes.
+ */
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { spawnSync } from "node:child_process";
+import { createReadStream, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { Pairing } from "./pairing.ts";
+import { lanesFileAt, lanesFileHeaders, pressLanes } from "./lanes.ts";
+import { PHONE_PAGE } from "./phonePage.ts";
+
+export const PHONE_PORT = 47822;
+export const COOKIE = "polio_phone";
+export const DROP_ALL = "none: drop all, try again";
+const MAX_BODY = 4096;
+
+/** Tailscale's addresses: 100.64.0.0/10 (100.64.0.0 to 100.127.255.255). */
+export function isTailscale(addr: string): boolean {
+  const m = /^100\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(addr);
+  if (!m) return false;
+  const [b, c, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  return b >= 64 && b <= 127 && c <= 255 && d <= 255;
+}
+/** The only addresses the phone door may bind to: Tailscale's, or exactly 127.0.0.1 when a test says so. */
+export const bindAllowed = (addr: string, testLoopback = false) => isTailscale(addr) || (testLoopback && addr === "127.0.0.1");
+
+/** This PC's Tailscale IPv4, or null (not installed, signed out, or stopped). */
+export function tailscaleIp(run: (cmd: string, args: string[]) => string | null = defaultRun): string | null {
+  const tries = ["tailscale", ...(process.platform === "win32" ? ["C:\\Program Files\\Tailscale\\tailscale.exe"] : [])];
+  for (const cmd of tries) {
+    const out = run(cmd, ["ip", "-4"]);
+    const ip = out?.split(/\s+/).map((s) => s.trim()).find(isTailscale);
+    if (ip) return ip;
+  }
+  return null;
+}
+function defaultRun(cmd: string, args: string[]): string | null {
+  try { const r = spawnSync(cmd, args, { encoding: "utf8", windowsHide: true, timeout: 4000 }); return r.status === 0 ? r.stdout : null; } catch { return null; }
+}
+
+/* ---------------------------------------------------------------- what the phone reads */
+
+type Raw = Record<string, unknown>;
+const words = (v: unknown) => (typeof v === "string" ? v : "");
+const underHandovers = (p: string) => p.replace(/^handovers[/]/, "");
+const isImage = (p: string) => /\.(png|jpe?g|gif|webp)$/i.test(p) && !p.startsWith("/") && !p.includes("..") && !p.includes(":") && !p.includes("\\");
+
+export interface PhoneRound { id: string; title: string; options: { key: string; label: string; picture: string }[] }
+export interface PhoneFeed { rounds: PhoneRound[]; checks: { id: string; what: string; picture?: string }[]; chats: { badge: string; state: string; lines: string[] }[] }
+
+/** The rounds whose `chosen` is empty and that no choose press answered since, their image options; open checks; live chats. */
+export function phoneFeed(lanesFile: string): PhoneFeed | null {
+  let feed: Raw;
+  try { feed = JSON.parse(readFileSync(lanesFile, "utf8")) as Raw; } catch { return null; }
+  const presses = readPresses(pressesFileFor(lanesFile));
+  const voted = new Set(presses.filter((p) => p.kind === "choose").map((p) => words(p.target)));
+  const ticked = new Set(presses.filter((p) => p.kind === "check").map((p) => words(p.target)));
+  const rounds = (Array.isArray(feed.iterations) ? (feed.iterations as Raw[]) : []).flatMap((r): PhoneRound[] => {
+    if (!r || typeof r.id !== "string" || voted.has(r.id) || r.closed === true || (r.chosen !== undefined && r.chosen !== "" && r.chosen !== null)) return [];
+    const options = (Array.isArray(r.options) ? (r.options as Raw[]) : []).flatMap((o) => {
+      const picture = underHandovers(words(o?.picture));
+      return o && typeof o.key === "string" && isImage(picture) ? [{ key: o.key, label: words(o.label) || o.key, picture }] : [];
+    });
+    return options.length ? [{ id: r.id, title: words(r.title) || r.id, options }] : [];
+  }).reverse();
+  const checks = (Array.isArray(feed.checks) ? (feed.checks as Raw[]) : []).flatMap((c) => {
+    if (!c || typeof c.id !== "string" || c.checked === true || ticked.has(c.id)) return [];
+    const picture = underHandovers(words(c.picture));
+    return [{ id: c.id, what: words(c.what), ...(isImage(picture) ? { picture } : {}) }];
+  });
+  const ORDER: Record<string, number> = { need: 0, work: 1, rest: 2, park: 3 };
+  const chats = (Array.isArray(feed.coordinators) ? (feed.coordinators as Raw[]) : []).flatMap((k) => (Array.isArray(k?.chats) ? (k.chats as Raw[]) : []))
+    .filter((x) => x && !x.hidden && !x.archived && words(x.state) in ORDER)
+    .sort((a, b) => (ORDER[words(a.state)] ?? 9) - (ORDER[words(b.state)] ?? 9))
+    .map((x) => ({ badge: [words(x.emoji), words(x.code) || words(x.name)].filter(Boolean).join(" "), state: words(x.state), lines: [words(x.note), words(x.last)].map((s) => s.trim()).filter(Boolean).slice(0, 2).map((s) => s.slice(0, 300)) }));
+  return { rounds, checks, chats };
+}
+const pressesFileFor = (lanesFile: string) => join(dirname(lanesFile), "console-presses.json");
+function readPresses(file: string): Raw[] {
+  try { const a = JSON.parse(readFileSync(file, "utf8")); return Array.isArray(a) ? (a as Raw[]) : []; } catch { return []; }
+}
+
+/* ---------------------------------------------------------------- the switch and the listener */
+
+export interface PhoneState { on: boolean; tailscale: string | null; url: string | null; code: string | null; paired: boolean; error?: string }
+
+export interface PhoneLinkOpts {
+  stateDir: string; lanesFile: string; port?: number;
+  /** Where this PC's Tailscale address comes from (a test: a fixed one). */
+  findIp?: () => string | null;
+  /** A test binds 127.0.0.1 standing in for the Tailscale address. */
+  testLoopback?: boolean;
+}
+
+export class PhoneLink {
+  private server: Server | null = null;
+  private addr: string | null = null;
+  private code: { value: string; until: number } | null = null;
+  readonly pairing: Pairing;
+  private readonly opts: PhoneLinkOpts;
+  constructor(opts: PhoneLinkOpts) {
+    this.opts = opts;
+    this.pairing = new Pairing({ file: join(opts.stateDir, "phone-pairing.json"), show: (value) => { this.code = { value, until: Date.now() + 5 * 60_000 }; } });
+  }
+  private get settingsFile() { return join(this.opts.stateDir, "phone-link.json"); }
+  private wanted(): boolean { try { return JSON.parse(readFileSync(this.settingsFile, "utf8")).on === true; } catch { return false; } }
+  get port() { return this.opts.port ?? PHONE_PORT; }
+  get address() { return this.addr; }
+
+  state(): PhoneState {
+    const ip = this.addr ?? (this.opts.findIp ?? tailscaleIp)();
+    const code = this.code && Date.now() < this.code.until ? this.code.value : null;
+    return { on: !!this.server, tailscale: ip, url: this.server && this.addr ? `http://${this.addr}:${this.port}/phone` : null, code, paired: this.pairing.paired };
+  }
+
+  /** At the Helper's start: on again only if J left it on and Tailscale is here. */
+  async resume(): Promise<void> { if (this.wanted()) await this.start().catch(() => {}); }
+
+  /** J's press in the Builder. On: find the address, bind there only, make a code. Off: close and forget the key. */
+  async setOn(on: boolean): Promise<PhoneState> {
+    mkdirSync(this.opts.stateDir, { recursive: true });
+    if (!on) {
+      writeFileSync(this.settingsFile, JSON.stringify({ on: false }));
+      await this.stop();
+      this.pairing.unpair();
+      this.code = null;
+      return this.state();
+    }
+    try { await this.start(); } catch (e) { return { ...this.state(), error: (e as Error).message }; }
+    writeFileSync(this.settingsFile, JSON.stringify({ on: true }));
+    if (!this.pairing.paired) this.pairing.start();
+    return this.state();
+  }
+  /** A new code for another pairing (the old key keeps working until the new code is typed). */
+  newCode(): PhoneState { if (this.server) this.pairing.start(); return this.state(); }
+
+  async start(): Promise<void> {
+    if (this.server) return;
+    const ip = (this.opts.findIp ?? tailscaleIp)();
+    if (!ip) throw new Error("Tailscale isn't on this PC (or isn't signed in): install it and sign in, then press again");
+    if (!bindAllowed(ip, this.opts.testLoopback)) throw new Error(`refused to listen on ${ip}: only a Tailscale address`);
+    const server = createServer((req, res) => { void this.handle(req, res).catch(() => { if (!res.headersSent) { res.writeHead(500); res.end(); } }); });
+    await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(this.port, ip, () => resolve()); });
+    this.server = server; this.addr = ip;
+  }
+  async stop(): Promise<void> {
+    const s = this.server;
+    this.server = null; this.addr = null;
+    if (s) await new Promise<void>((r) => { s.closeAllConnections?.(); s.close(() => r()); });
+  }
+
+  /* ---- the phone's requests */
+  private async handle(req: IncomingMessage, res: ServerResponse) {
+    const self = `${this.addr}:${this.port}`, origin = `http://${self}`;
+    const send = (status: number, body: unknown, extra: Record<string, string> = {}) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff", ...extra }); res.end(JSON.stringify(body)); };
+    if (req.headers.host !== self) return send(421, { ok: false, error: "wrong Host" });
+    const url = new URL(req.url ?? "/", origin), path = url.pathname, method = req.method ?? "GET";
+    /* A write must come from this page itself. */
+    if (method !== "GET" && req.headers.origin !== origin) return send(403, { ok: false, error: "not from the phone page" });
+    if (method === "GET" && (path === "/" || path === "/phone")) {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-frame-options": "DENY", "content-security-policy": "default-src 'self'; img-src 'self' blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'" });
+      return res.end(PHONE_PAGE);
+    }
+    if (method === "POST" && path === "/phone/pair") {
+      const b = await readBody(req).catch(() => null);
+      const r = this.pairing.finish(b && typeof b === "object" ? (b as Raw).code : null);
+      if (!r.ok) return send(403, { ok: false, error: r.error });
+      this.code = null;
+      return send(200, { ok: true }, { "set-cookie": `${COOKIE}=${r.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000` });
+    }
+    /* Everything else needs the key. */
+    if (!this.pairing.check(cookieOf(req))) return send(401, { ok: false, error: "not paired: type the code the Builder shows on your PC" });
+    if (method === "GET" && path === "/phone/feed") { const f = phoneFeed(this.opts.lanesFile); return f ? send(200, { ok: true, ...f }) : send(404, { ok: false, error: "no lanes.json on this PC" }); }
+    if (method === "GET" && path.startsWith("/phone/file/")) {
+      let rel = "";
+      try { rel = path.slice("/phone/file/".length).split("/").map(decodeURIComponent).join("/"); } catch { /* no such file */ }
+      /* Only a picture an open round or check names: nothing else under handovers/ reaches the phone. */
+      const f = phoneFeed(this.opts.lanesFile);
+      const named = !!f && (f.rounds.some((r) => r.options.some((o) => o.picture === rel)) || f.checks.some((c) => c.picture === rel));
+      const at = named ? lanesFileAt(dirname(this.opts.lanesFile), rel) : null;
+      if (!at || !at.type.startsWith("image/")) return send(404, { ok: false, error: "no such picture" });
+      res.writeHead(200, lanesFileHeaders(at.type, "'none'"));
+      return void createReadStream(at.path).pipe(res);
+    }
+    if (method === "POST" && (path === "/phone/vote" || path === "/phone/check")) {
+      const b = (await readBody(req).catch(() => null)) as Raw | null;
+      const f = phoneFeed(this.opts.lanesFile);
+      if (!b || !f) return send(400, { ok: false, error: "nothing to vote on" });
+      const presses = pressesFileFor(this.opts.lanesFile);
+      if (path === "/phone/vote") {
+        const round = f.rounds.find((r) => r.id === b.round);
+        const option = words(b.option);
+        if (!round) return send(404, { ok: false, error: "that round is not open any more" });
+        if (option !== DROP_ALL && !round.options.some((o) => o.key === option)) return send(400, { ok: false, error: "that is not one of its pictures" });
+        const r = pressLanes(presses, { kind: "choose", target: round.id, option });
+        return send(r.ok ? 200 : r.status, r);
+      }
+      const check = f.checks.find((c) => c.id === b.id);
+      if (!check) return send(404, { ok: false, error: "that check is not open any more" });
+      const r = pressLanes(presses, { kind: "check", target: check.id });
+      return send(r.ok ? 200 : r.status, r);
+    }
+    return send(404, { ok: false, error: "the phone may read and vote, nothing else" });
+  }
+
+  /* ---- the Builder's side, on the 127.0.0.1 Helper (its origin only): see the state, switch, a new code */
+  async builderRoute(path: string, method: string, body: () => Promise<unknown>): Promise<{ status: number; body: unknown } | null> {
+    if (path === "/phone/link" && method === "GET") return { status: 200, body: { ok: true, ...this.state() } };
+    if (path === "/phone/switch" && method === "POST") {
+      const b = (await body().catch(() => null)) as Raw | null;
+      if (!b || typeof b.on !== "boolean") return { status: 400, body: { ok: false, error: "it is {on: true or false}" } };
+      const s = await this.setOn(b.on);
+      return { status: s.error ? 409 : 200, body: { ok: !s.error, ...s } };
+    }
+    if (path === "/phone/code" && method === "POST") return { status: 200, body: { ok: true, ...this.newCode() } };
+    return null;
+  }
+}
+
+function cookieOf(req: IncomingMessage): string | null {
+  for (const part of (req.headers.cookie ?? "").split(";")) {
+    const [k, ...v] = part.trim().split("=");
+    if (k === COOKIE) return v.join("=") || null;
+  }
+  return null;
+}
+function readBody(req: IncomingMessage): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    let size = 0; const parts: Buffer[] = [];
+    req.on("data", (c: Buffer) => { size += c.length; if (size > MAX_BODY) { reject(new Error("too big")); req.destroy(); } else parts.push(c); });
+    req.on("end", () => { try { resolve(parts.length ? JSON.parse(Buffer.concat(parts).toString("utf8")) : {}); } catch { reject(new Error("not JSON")); } });
+    req.on("error", reject);
+  });
+}
+export const phoneSettingsExists = (stateDir: string) => existsSync(join(stateDir, "phone-link.json"));

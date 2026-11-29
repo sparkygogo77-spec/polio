@@ -114,8 +114,8 @@ async function partTwo(BASE) {
     const rings = await box("[data-ring-top]"), line = await box("[data-chat-room]"), head = await box(`[data-manager-head="${C21}"]`);
     check("it is under the rings, not above them", !!rings && !!line && line.y >= rings.y + rings.height - 1, `rings end ${rings && Math.round(rings.y + rings.height)}, line at ${line && Math.round(line.y)}`);
     check("it is one line, the slider beside the words", !!line && line.height <= 34, `${line && Math.round(line.height)} px tall`);
-    check("the room is everyone's (three chats and two coordinators work): \"3 more chats can start\"", (await room.locator("[data-chat-room-words]").textContent()) === "3 more chats can start", (await room.locator("[data-chat-room-words]").textContent()) ?? "");
-    check("the count is this coordinator's (itself and its one chat): \"2 of 8 working\"", ((await room.locator("[data-chat-room-working]").textContent()) ?? "").startsWith("2 of 8 working"), (await room.locator("[data-chat-room-working]").textContent()) ?? "");
+    check("the room is everyone's (three chats and two coordinators work): \"3 more chats can start\"", ((await room.locator("[data-chat-room-count]").getAttribute("aria-label")) ?? "").includes("3 more chats can start"), ((await room.locator("[data-chat-room-count]").getAttribute("aria-label")) ?? ""));
+    check("the count is this coordinator's (itself and its one chat): \"2 of 8 working\"", ((await room.locator("[data-chat-room-count]").getAttribute("aria-label")) ?? "").startsWith("2 of 8 working"), ((await room.locator("[data-chat-room-count]").getAttribute("aria-label")) ?? ""));
     await room.locator("[data-chat-room-slider]").focus();
     await page.keyboard.press("ArrowRight");
     let slots = 0;

@@ -32,6 +32,36 @@ const top = merges.at(-1);
 const results = [];
 const check = (name, ok, detail = "") => { results.push(ok === true); console.log(`${ok === true ? "  ok  " : " FAIL "} ${name}${detail ? ` — ${detail}` : ""}`); };
 const J = (x) => JSON.stringify(x);
+
+/*
+ * 0. ✨ NEWSGO (J, 28 Nov: "clicking on this also never always takes me to an example"): from merge 210 on, every line
+ *    says what pressing it opens. An added line has `where` and `open` (a list, [] when it is on the Builder as it
+ *    opens) or a `demo`; a removed line has `near` (where it was) or `gone: true`. Step and demo names must be real
+ *    ones (`src/features/whatsnew/open.ts` STEPS, `demos.tsx` DEMOS); any other step is a selector. Whether each jump
+ *    really lands is `tests/newsgo.mjs`.
+ */
+{
+  const src = (f) => readFileSync(join(here, "..", "src", "features", "whatsnew", f), "utf8");
+  const block = (text, name) => text.slice(text.indexOf(name), text.indexOf("\n};", text.indexOf(name)));
+  const names = (text) => [...text.matchAll(/^ {2}([a-z]+): /gm)].map((m) => m[1]);
+  const steps = names(block(src("open.ts"), "export const STEPS"));
+  const demos = names(block(src("demos.tsx"), "export const DEMOS"));
+  const FROM = 210;
+  const bad = [];
+  for (const m of JSON.parse(readFileSync(join(here, "..", "src", "data", "whats-new.json"), "utf8")).merges.filter((x) => x.merge >= FROM)) {
+    const lines = [...m.added.map((a, i) => ["+", i, a]), ...m.removed.map((r, i) => ["-", i, r])];
+    for (const [k, i, l] of lines) {
+      const id = `${m.merge}${k}${i}`;
+      if (l.open && !Array.isArray(l.open)) bad.push(`${id}: open is not a list`);
+      for (const st of l.open ?? []) if (!steps.includes(st) && !st.startsWith("[")) bad.push(`${id}: no step "${st}"`);
+      if (l.demo && !demos.includes(l.demo)) bad.push(`${id}: no demo "${l.demo}"`);
+      if (k === "+" && (!l.where || !(Array.isArray(l.open) || l.demo))) bad.push(`${id}: says nothing to open`);
+      if (k === "-" && !l.near && !l.gone) bad.push(`${id}: neither where it was (near) nor gone`);
+    }
+  }
+  check("0. every line from merge 210 on says what pressing it opens", steps.length >= 4 && demos.length >= 2 && bad.length === 0, bad.length ? bad.slice(0, 6).join("; ") : `${steps.length} steps, ${demos.length} demos`);
+  if (process.argv.includes("--static")) { console.log(results.every(Boolean) ? "static check passed" : "static check failed"); process.exit(results.every(Boolean) ? 0 : 1); }
+}
 const AT = process.env.PLAYWRIGHT_CHROMIUM ?? "/opt/pw-browsers/chromium";
 const browser = await chromium.launch({ args: ["--no-sandbox"], ...(existsSync(AT) ? { executablePath: AT } : {}) });
 const errors = [];

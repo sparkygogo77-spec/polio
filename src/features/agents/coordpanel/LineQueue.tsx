@@ -11,7 +11,9 @@
  *   · past six, a count ("+3") opens the rest;
  *   · a press on a chip opens THAT ONE change in a card over the line: its own picture or crop at a size that can be
  *     read, or for a move its details (what, from where, to where). Never the terminal, never a list to scroll;
- *   · a picked part's card carries its tick (goes with the next message) and "Let it go"; a mark's card "Remove";
+ *   · a picked part's card carries its tick (goes with the next message); a mark's card "Remove";
+ *   · 🖍️ PICKMARK (J, 26 Nov): only the latest click is a pick (a new click takes its place), so there is no
+ *     "Let it go"; a change made on the board itself is a line like a mark, and Save changes folds them into one;
  *   · the chips never sit over the prompt or the messages, and a press into the line to type opens an empty box.
  *
  * It takes the place of the pencils at the left of the line (`MarkQueue`) and of the thumbnails laid over the
@@ -21,10 +23,11 @@ import * as React from "react";
 import { create } from "zustand";
 import { Move, Pencil, X } from "lucide-react";
 import { pressKeyProps, turnHue } from "../panel/PanePolish";
-import { CHIP } from "@/features/markup/Chip";
+import { CHIP, ChipMark, chipKind, MoveChip } from "@/features/markup/Chip";
 import { rowWords, type Edit } from "@/features/markup/edits";
-import { loadKept, removeKept, useKept, type Pic } from "@/features/markup/kept";
+import { loadKept, removeKept, shownN, useKept, type Pic } from "@/features/markup/kept";
 import { dropClip, tickClip, titleOf, useClip, watchClip, type ClipPick } from "../clip/clip";
+import { watchBoardEdits } from "@/features/markup/boardEdits";
 import { picSrc } from "../park/park";
 import { scrub } from "../privacy";
 
@@ -32,7 +35,7 @@ export const LINE_SHOWN = 6;
 
 /** Marks in the order made, then the board's picks oldest first (the store keeps the newest first): the newest is last, at the right. */
 export const itemsOf = (edits: readonly Edit[], picks: readonly ClipPick[]): Item[] => [
-  ...edits.map((e, i): Item => ({ key: `e${e.id}`, kind: e.kind === "stroke" || e.kind === "area" ? "pencil" : "move", edit: e, n: i + 1 })),
+  ...edits.map((e, i): Item => ({ key: `e${e.id}`, kind: e.board ? "move" : e.kind === "stroke" || e.kind === "area" ? "pencil" : "move", edit: e, n: shownN(i) })),
   ...[...picks].reverse().map((p): Item => ({ key: `p${p.id}`, kind: "pick", pick: p })),
 ];
 const INK = "#f6f1ff", DIM = "#9aa6b8", TICK = "#7dffb0";
@@ -60,14 +63,14 @@ function Card({ item, pic, missing, tone, priv, bottom, onClose }: { item: Item;
     window.addEventListener("pointerdown", away); window.addEventListener("keydown", esc);
     return () => { window.removeEventListener("pointerdown", away); window.removeEventListener("keydown", esc); };
   }, [onClose]);
-  const title = item.pick ? titleOf(item.pick) : `${item.n}. ${rowWords(item.edit!)}`;
-  const details = item.edit ? moveDetails(item.edit) : [];
+  const title = item.pick ? titleOf(item.pick) : `${item.n}. ${item.edit!.said ?? rowWords(item.edit!)}`;
+  const details = item.edit && !item.edit.board ? moveDetails(item.edit) : [];
   const btn: React.CSSProperties = { height: 26, padding: "0 10px", borderRadius: 7, fontSize: 11.5, fontWeight: 700, color: INK, background: "rgba(255,255,255,.12)", border: "1px solid rgba(255,255,255,.3)" };
   return (
     <div ref={ref} data-line-card={item.key} data-line-card-kind={item.kind} role="dialog" aria-label={scrub(priv, title)} onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}
       className="absolute z-30 flex flex-col gap-2" style={{ right: 6, bottom, width: "min(340px, calc(100% - 12px))", padding: 9, borderRadius: 10, background: "rgba(8,6,14,.97)", border: `1.5px solid ${tone}`, boxShadow: "0 10px 34px rgba(0,0,0,.75)", fontFamily: mono, color: INK }}>
       <div className="flex items-start gap-2">
-        <b data-line-card-title="" className="min-w-0 flex-1" style={{ fontSize: 12, lineHeight: 1.35, overflowWrap: "anywhere" }}>{scrub(priv, title)}</b>
+        <b data-line-card-title="" className="min-w-0 flex-1" style={{ fontSize: 12, lineHeight: 1.35, overflowWrap: "anywhere", whiteSpace: "pre-wrap", maxHeight: "30vh", overflowY: "auto" }}>{scrub(priv, title)}</b>
         <button type="button" data-line-card-close="" aria-label="Close" onClick={onClose} className="shrink-0 rounded p-0.5" style={{ color: DIM }}><X style={{ width: 14, height: 14 }} /></button>
       </div>
       {pic ? (
@@ -86,7 +89,7 @@ function Card({ item, pic, missing, tone, priv, bottom, onClose }: { item: Item;
             <button type="button" data-clip-tick="" aria-pressed={item.pick.ticked} disabled={!item.pick.pic} onClick={() => tickClip(item.pick!.id)} style={{ ...btn, ...(item.pick.ticked ? { color: "#04121c", background: TICK, borderColor: TICK } : {}), opacity: item.pick.pic ? 1 : 0.5 }}>
               {item.pick.ticked ? "Goes with your next message ✓" : "Add to your next message"}
             </button>
-            <button type="button" data-clip-drop="" onClick={() => { dropClip(item.pick!.id); onClose(); }} style={btn}>Let it go</button>
+            {/* 🖍️ PICKMARK: nothing to let go of one by one; the next click takes this pick's place. Only a ticked one stays, and its tick is its way out. */}
           </>
         ) : (
           <button type="button" data-line-card-remove="" onClick={() => { removeKept(item.edit!.id); onClose(); }} style={btn}>Remove this change</button>
@@ -118,7 +121,9 @@ export function LineCard({ tone, priv = false, bottom }: { tone: string; priv?: 
 export function LineQueue({ tone, priv = false, lineTone = tone, shapeTone = turnHue(lineTone, -100), edits: withEdits = true }: { tone: string; priv?: boolean; lineTone?: string; shapeTone?: string; edits?: boolean }) {
   React.useEffect(() => loadKept(), []);
   React.useEffect(() => watchClip(), []);
-  const { edits, picks, items: every } = useItems();
+  /* 🖍️ PICKMARK: what J changes on the board itself is a line here too, one per part. */
+  React.useEffect(() => watchBoardEdits(), []);
+  const { edits, pics, picks, items: every } = useItems();
   /* 🪟 BEZEL part 3: docked, the edits are the line's one +N key (markup/NotePrompt); only the board picks stay here. */
   const items = withEdits ? every : every.filter((x) => x.kind === "pick");
   const open = useLine((s) => s.open);
@@ -132,9 +137,12 @@ export function LineQueue({ tone, priv = false, lineTone = tone, shapeTone = tur
   const ticked = picks.filter((p) => p.ticked).length;
   /* 🪟 BEZEL (J, 23 Nov: "make the pencil buttons colored properly"): the drawn-line pencil in the ring's own colour,
      the shape pencil in its sibling (the hue turned), each filled, edged and lit in it; a move keeps its blue. */
+  const isMove = (x: Item) => !!x.edit && chipKind(x.edit) === "move";
   const pencilOf = (x: Item) => (x.kind !== "pencil" ? undefined : x.edit?.kind === "area" ? "shape" : "line");
   const inkOf = (x: Item): React.CSSProperties => {
     const ink = x.kind === "move" ? CHIP.blue : x.kind === "pick" ? INK : pencilOf(x) === "shape" ? shapeTone : lineTone;
+    /* 🖍️ PICKMARK 3: a move's chip is its ring and arrows alone, on no square. */
+    if (isMove(x)) return { color: ink, background: "transparent", border: 0, borderRadius: "50%", overflow: "visible" };
     return x.kind === "pick" ? {} : { color: ink, background: `${ink}2e`, borderColor: `${ink}aa`, boxShadow: `0 1px 0 ${ink}44, inset 0 1px 0 rgba(255,255,255,.14)` };
   };
   const chip: React.CSSProperties = { display: "inline-flex", alignItems: "center", justifyContent: "center", width: 22, height: 22, borderRadius: 6, padding: 0, overflow: "hidden", background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.3)", color: INK };
@@ -147,14 +155,16 @@ export function LineQueue({ tone, priv = false, lineTone = tone, shapeTone = tur
           const on = open === x.key;
           return (
             <button key={x.key} type="button" data-line-chip={x.key} data-mark-symbol={x.kind === "pick" ? undefined : x.kind === "move" ? "pick" : "pencil"} data-clip-pick={x.pick?.id} data-clip-on={x.pick?.ticked ? "" : undefined}
-              aria-expanded={on} title={words} aria-label={words} onClick={() => setOpen(on ? null : x.key)} data-press-key="" data-pencil={pencilOf(x)} {...pressKeyProps<HTMLButtonElement>()}
-              style={{ ...chip, ...inkOf(x), ...(on ? { borderColor: tone, boxShadow: `0 0 0 1px ${tone}` } : x.pick?.ticked ? { borderColor: TICK, boxShadow: `0 0 6px ${TICK}aa` } : {}) }}>
+              aria-expanded={x.pick ? undefined : on} aria-pressed={x.pick ? true : undefined} title={x.pick ? `${words}: goes with your next message. Press to take it off.` : words} aria-label={x.pick ? `${words}: goes with your next message. Press to take it off.` : words}
+              /* 🖍️ PICKMARK 2: a pick is in the message from the click that made it; a press here takes it off. No card, no menu. */
+              onClick={() => (x.pick ? dropClip(x.pick.id) : setOpen(on ? null : x.key))} data-press-key="" data-pencil={pencilOf(x)} {...pressKeyProps<HTMLButtonElement>()}
+              style={{ ...chip, ...inkOf(x), ...(on && isMove(x) ? { boxShadow: `0 0 0 1px ${tone}` } : on ? { borderColor: tone, boxShadow: `0 0 0 1px ${tone}` } : x.pick?.ticked ? { borderColor: TICK, boxShadow: `0 0 6px ${TICK}aa` } : {}) }}>
               {x.kind === "pick" ? (
                 x.pick!.pic
                   /* eslint-disable-next-line @next/next/no-img-element */
                   ? <img src={picSrc(x.pick!.pic)} alt="" draggable={false} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                   : <span aria-hidden style={{ fontSize: 9, color: DIM }}>…</span>
-              ) : x.kind === "move" ? <Move data-move-icon="" style={{ width: 13, height: 13 }} /> : <Pencil style={{ width: 12, height: 12 }} />}
+              ) : x.edit?.model ? <ChipMark edit={x.edit} size={13} /> : isMove(x) ? <MoveChip src={pics[x.edit!.id]?.chip ?? null} /> : x.kind === "move" ? <Move data-move-icon="" style={{ width: 13, height: 13 }} /> : <Pencil style={{ width: 12, height: 12 }} />}
             </button>
           );
         })}

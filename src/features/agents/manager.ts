@@ -9,6 +9,7 @@
  * tests/agents-manager.mjs imports it straight.
  */
 import { byLatest, chatsAbout, isOpen, type ChatState, type Check, type Decision, type LaneChat, type LaneCoordinator, type LanesFeed, type PictureRound } from "./lanes.ts";
+import { askTime, waitingOf, type Ask } from "./inbox/inbox.ts";
 export type { Check, PictureRound, RoundOption } from "./lanes.ts";
 
 /* ------------------------------------------------------------ colour (rules §2) */
@@ -90,10 +91,10 @@ export function hexColours(hex: string): Colours | null {
  * Thicker than the rules' 4 and 2 (J, of the console's two hairlines: "why doesn't it look like my drawing";
  * the brief: "a thick ring"): a band of 7 with a line of 3 inside it, clearly heavier than a pane's 2.
  */
-export const RING = { outer: 7, inner: 3, radius: 14, innerRadius: 7, pad: 6, pane: 2, paneRadius: 8 } as const;
+export const RING = { outer: 7, inner: 3, radius: 14, innerRadius: 7, pad: 6, pane: 2, paneRadius: 8, rim: 9 } as const;
 
 /** The design block a chat's pane wears, by its state: red needs you, blue working, green done; a parked one is cold (no block). */
-export const PANE_BLOCK: Record<ChatState, "ember" | "azure" | "verdant" | null> = { need: "ember", work: "azure", done: "verdant", park: null };
+export const PANE_BLOCK: Record<ChatState, "ember" | "azure" | "verdant" | null> = { need: "ember", work: "azure", done: "verdant", park: null, rest: null };
 
 /* ------------------------------------------------------------ the columns (rules §1, §3, §4, §6) */
 
@@ -133,7 +134,7 @@ export function numberOf(name: string): number | null {
 /** A coordinator's own chat: the feed says so (`kind`), or says nothing and its name does; always with a number. */
 export const isCoordinatorChat = (x: LaneChat) => (x.kind === "coordinator" || (!x.kind && /coordinator/i.test(x.realName ?? x.name))) && /coordinator/i.test(x.realName ?? x.name) && numberOf(x.realName ?? x.name) !== null;
 
-const STATE_RANK: Record<ChatState, number> = { need: 0, work: 1, done: 2, park: 3 };
+const STATE_RANK: Record<ChatState, number> = { need: 0, work: 1, rest: 2, done: 3, park: 4 };
 
 /**
  * The columns, the current coordinator first. Where the feed carries the
@@ -170,6 +171,8 @@ export function columnsOf(feed: LanesFeed | null, gone: Record<string, boolean> 
     /* 🪟 BEZEL item 16 (J, 23 Nov): the current coordinator is the one holding the green seat; the highest number only when no live row says. A second, one-job coordinator (C27) no longer takes every chat and the terminal. */
     const green = live.find((x) => (x.seat ?? "").toLowerCase() === "green");
     if (green) live = [green, ...live.filter((x) => x !== green)];
+    /* 🎯 BOARDIN (J, 27 Nov, by picture: two identical C32 columns side by side): one coordinator is one column. Two live rows with the same number (an old row and the seat's) make one column: the seated row, else the one heard from last. */
+    live = live.filter((x, i) => !live.some((y, j) => j !== i && num(y) === num(x) && (y === green || (x !== green && (seen(y) > seen(x) || (seen(y) === seen(x) && j < i))))));
     cols = live.map((x) => blank(x.id, num(x), x.name, x));
     cols[0]!.current = true;
     const runs = (col: Column, by: string) => { const p = plain(by); return !!p && (by === col.id || p === plain(col.label) || p === plain(col.coord?.code ?? "") || p === plain(col.coord?.realName ?? col.name) || p === String(col.n)); };
@@ -208,9 +211,18 @@ export function columnsOf(feed: LanesFeed | null, gone: Record<string, boolean> 
 /** The current coordinator's column: the newest live one, where chats with no `runBy` stand and the terminal talks to. */
 export const currentOf = (cols: Column[]): Column | null => cols.find((c) => c.current) ?? cols[cols.length - 1] ?? null;
 /** Mark 24: a coordinator reads as in the console, "C8 · 🧽 PIONEER" (number, emoji, code word); its name when it has no code. */
-export function coordLabel(col: { label: string; name: string; coord: { code?: string; emoji?: string } | null }): string {
-  const code = (col.coord?.code ?? "").trim(), emoji = (col.coord?.emoji ?? "").trim();
-  return code ? `${col.label} · ${[emoji, code].filter(Boolean).join(" ")}` : `${col.label} · ${col.name}`;
+/**
+ * 🕹 CONSOLE3 (J, 28 Nov 2026: "The coordinator name here should be the same one as the C"): a coordinator's one name,
+ * the same on its C badge, its head and its label. It is the name J gave it with the badge's rename (its code word,
+ * or any code word its row carries); while the code word is the generic "COORDINATOR" (or none), its C-number ("C34").
+ */
+export function coordName(col: { label: string; coord: { code?: string; namedAt?: string } | null }): string {
+  const code = (col.coord?.code ?? "").trim();
+  return code && (col.coord?.namedAt || !/^coordinator$/i.test(code)) ? code : col.label;
+}
+export function coordLabel(col: { label: string; name: string; coord: { code?: string; emoji?: string; namedAt?: string } | null }): string {
+  const name = coordName(col), emoji = (col.coord?.emoji ?? "").trim();
+  return col.coord ? [emoji, name].filter(Boolean).join(" ") : `${col.label} · ${col.name}`;
 }
 
 /** Mark 25: what a chat works on, from its row's `area`, with a colour for its tag and its faint band on the ring. */
@@ -248,9 +260,37 @@ export function isAbout(chat: LaneChat, lane: string): boolean {
  * (rules §4): its checks not yet ticked and its picture rounds not yet chosen.
  */
 export function cubeOf(feed: LanesFeed, chat: LaneChat): { checks: Check[]; rounds: PictureRound[]; count: number } {
-  const checks = (feed.checks ?? []).filter((c) => !c.checked && isAbout(chat, c.lane));
+  /* 💬 CARDLINE item 3 (J, 29 Nov 2026, via WORKSPACE's plan): no "does it look right" confirmation checks; a chat that
+     wants J's eyes asks a question or posts a round. Checks in lanes.json stay on file but no longer reach a cube. */
+  const checks: Check[] = [];
   const rounds = (feed.rounds ?? []).filter((r) => !r.chosen && isAbout(chat, r.lane));
   return { checks, rounds, count: checks.length + rounds.length };
+}
+
+/**
+ * 🧩 SETPICK 4 part G (J, 27 Nov: "the cubes should represent any question a chat has sorted by most recent first …
+ * none left behind and forgotten"): every open question and open round on exactly one cube, by chat id. It sits on its
+ * own chat when that chat (by `owner`, `lane`, `about`, `askedBy`; a round by its `lane`) is a coordinator or a card in
+ * a column; otherwise on the current (green) coordinator's own cube. Each list is newest first. The sum of every list
+ * is `waitingCount`, the Questions page's number.
+ */
+export function cubesOf(feed: LanesFeed | null, cols: Column[]): Map<string, Ask[]> {
+  const out = new Map<string, Ask[]>();
+  if (!feed) return out;
+  const cur = currentOf(cols);
+  const home = cur ? cur.coord?.id ?? cur.id : "";
+  const shown = cols.flatMap((c) => [...(c.coord ? [c.coord] : []), ...c.panes]);
+  const find = (keys: (string | undefined)[]) => {
+    for (const k of keys) { if (!k?.trim()) continue; const x = shown.find((y) => y.id === k) ?? shown.find((y) => isAbout(y, k)); if (x) return x; }
+    return null;
+  };
+  const list = waitingOf(feed).map((a, i) => ({ a, i, t: askTime(a) })).sort((p, q) => q.t - p.t || p.i - q.i);
+  for (const { a } of list) {
+    const id = find(a.kind === "round" ? [a.r.lane] : [a.d.owner, a.d.lane, a.d.about, a.d.askedBy])?.id ?? home;
+    if (!id) continue;
+    (out.get(id) ?? out.set(id, []).get(id)!).push(a);
+  }
+  return out;
 }
 
 /* ------------------------------------------------------------ slides (rules §5) */
@@ -259,13 +299,14 @@ export function cubeOf(feed: LanesFeed, chat: LaneChat): { checks: Check[]; roun
 export const hasPictures = (d: Decision) => d.options.some((o) => !!o.picture);
 
 /** One slide: a picture question, or a picture round. Stepped up and down, one a slide. */
-export type Slide = { kind: "question"; id: string; title: string; who: string; d: Decision } | { kind: "round"; id: string; title: string; who: string; r: PictureRound };
+/** 🧩 SETPICK: `chat` is the chat the question or round belongs to (its pane's emoji, code word and colour sit above the options). */
+export type Slide = { kind: "question"; id: string; title: string; who: string; chat?: LaneChat; d: Decision } | { kind: "round"; id: string; title: string; who: string; chat?: LaneChat; r: PictureRound };
 export function slidesOf(feed: LanesFeed | null, cols: Column[]): Slide[] {
   if (!feed) return [];
   const out: Slide[] = [];
   const chats = cols.flatMap((c) => [...(c.coord ? [c.coord] : []), ...c.panes, ...c.foot]);
-  for (const c of cols) for (const d of c.questions) if (hasPictures(d)) out.push({ kind: "question", id: d.id, title: d.question, who: chatsAbout(feed, d.about)[0]?.name ?? d.about, d });
-  for (const r of feed.rounds ?? []) if (!r.chosen) out.push({ kind: "round", id: r.id, title: r.title, who: chats.find((x) => isAbout(x, r.lane))?.name ?? r.lane, r });
+  for (const c of cols) for (const d of c.questions) if (hasPictures(d)) { const chat = chatsAbout(feed, d.about)[0]; out.push({ kind: "question", id: d.id, title: d.question, who: chat?.name ?? d.about, ...(chat ? { chat } : {}), d }); }
+  for (const r of feed.rounds ?? []) if (!r.chosen) { const chat = chats.find((x) => isAbout(x, r.lane)); out.push({ kind: "round", id: r.id, title: r.title, who: chat?.name ?? r.lane, ...(chat ? { chat } : {}), r }); }
   /* 🪡 MEND: newest first, the round strip's own order, so Previous / Next in an opened round step the way the strip reads. */
   const timeOf = (x: Slide) => { const t = Date.parse(x.kind === "round" ? x.r.at ?? "" : x.d.asked || x.d.askedAt); return Number.isFinite(t) ? t : 0; };
   return out.map((x, i) => ({ x, i, t: timeOf(x) })).sort((a, b) => b.t - a.t || b.i - a.i).map(({ x }) => x);
@@ -559,3 +600,15 @@ export const endWords = (x: { name: string; code?: string; emoji?: string; state
   x.state === "work" ? `End ${labelParts(x).emoji ? `${labelParts(x).emoji} ` : ""}${labelParts(x).words}? It is working now.` : "";
 /** Mark 38: the legend under the ring, as the console says it. */
 export const LEGEND: { state: ChatState; words: string }[] = [{ state: "work", words: "working" }, { state: "need", words: "waiting for you" }, { state: "done", words: "done" }];
+
+/**
+ * 💠 RIM: how the docked coordinator panel's rim takes the coordinator's colour. The sprite is the motion boxes'
+ * own (green, blue or red by `block`, see `.coord-rim` in molten.css); a colour no sprite has is the nearest one
+ * with its hue turned (yellow is the red turned 40°), and a grey look keeps its own filter. The light that travels
+ * round it is the coordinator's lighter colour.
+ */
+export function rimLook(c: Colours, width: number = RING.rim): Record<string, string> {
+  const turn = c.turn + (c.block === "lantern" ? 40 : 0);
+  const tint = [turn ? `hue-rotate(${turn}deg)` : "", c.filter ?? ""].join(" ").trim();
+  return { "--coord-rim-w": `${width}px`, "--coord-rim-tint": tint || "none", "--coord-rim-light": c.inner };
+}

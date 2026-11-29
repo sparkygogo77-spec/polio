@@ -30,7 +30,13 @@
  *                                    the PC as sums and kinds, never a
  *                                    pid, a path or a command line (CORS
  *                                    allows exactly this origin, nothing
- *                                    else)
+ *                                    else). 🧹 SWEEP: GET /lanes/chats, each
+ *                                    Claude chat program on this PC (name,
+ *                                    idle minutes, memory, pid; no path or
+ *                                    command), and POST /lanes/chats/stop,
+ *                                    J's Stop on one of those rows: only a
+ *                                    pid on that list that is still a Claude
+ *                                    Code program or a `next` server
  *     http://127.0.0.1:<port>        the dock: the frame this server draws
  *                                    inside the Builder (GET /dock). Pairing,
  *                                    requests, the stream and every control
@@ -68,22 +74,31 @@
  *   Every call is logged, accepted or refused (bridgeLog.ts); a refusal also
  *   goes down the dock's stream as a `{kind: "site-log", entry}` line.
  */
+import { liveFileFor, pressesFileFor, readLive } from "./livework.ts";
+import { readUsage } from "./usage.ts";
+import { DriveHub, driveGrantsFileFor, driveKey, driveKeyFileFor, handleDrive } from "./drive.ts";
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from "node:http";
-import { createReadStream, existsSync, readFileSync } from "node:fs";
+import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { problems, type Message, type Plan } from "../contract.ts";
 import type { ControlResult } from "../agents/runner.ts";
 import { describeCall, type BridgeLog } from "./bridgeLog.ts";
+import type { PhoneLink } from "./phone.ts";
 import { answerLanes, archiveLanes, askLanes, costFor, downloadFileAt, downloadHeaders, lanesFileAt, lanesFileHeaders, nameLanes, pressLanes, readLanes, readMarks, type LanesFiles } from "./lanes.ts";
 import { MARKUP_MAX_BODY } from "./markup.ts";
 import { handlePack } from "../pack/route.ts";
+import { benchRoute } from "./bench.ts";
 import { limitsFileFor, readLimits, setChatSlots } from "./limits.ts";
+import { KEEP_EVERY_MS, WatcherKeeper, chatsNowFileFor, readChatsNow, stopProgram, type Starter, type StopDeps } from "./chatsNow.ts";
 import type { Pairing } from "./pairing.ts";
 import { readWatch, watchDirsFor } from "./watch.ts";
+import { readKitsFor } from "./kits.ts";
 import { REMOVE_CODE_MS, REMOVE_WORD, RemoveGate, type SelfRemover } from "../remove/self-remove.ts";
 import type { SiteTickets } from "./tickets.ts";
+import { convert, findBlender, listProjects, modelAt, modelFoldersFile, previewOf, readModelProjects } from "./projects.ts";
+import { connectRepo, downloadOf, forgetRepo, listLinks, pullRepo, reposFileFor } from "./repos.ts";
 
 /** What the server needs behind it: the runner alone, or the coordinator's queue in front of it. */
 export type RunnerLike = {
@@ -122,18 +137,26 @@ export async function startHelperServer(opts: {
   runner: RunnerLike; pairing: Pairing; port?: number; builderOrigin?: string;
   /** Lane tickets for POST /site; without them the relay refuses every call. */
   tickets?: SiteTickets; siteWaitMs?: number;
+  /** 🛞 DRIVE: chats acting in the open Builder (drive.ts); made here when not given. */
+  drive?: DriveHub;
   /** Where every site call is kept; without one, refusals still reach an open dock. */
   siteLog?: BridgeLog;
   /** The lanes board's files; without them GET /lanes answers with no feed. */
   lanes?: LanesFiles;
   /** The token caps: GET /caps shows them, POST /caps {by: "j", tokensPerDay} changes the daily one. */
   caps?: { get(): CapsView; set(c: { tokensPerDay: number }): void };
+  /** 🧹 SWEEP: `keep` has this Helper look every minute that the idle watch is running (main.ts sets it); the rest are a test's stand-ins. */
+  chats?: { keep?: boolean; start?: Starter; stopper?: StopDeps };
   /** The PC reader behind "Everything Claude is doing" (helper/pc/watch.ts); without it /api/pc/* says so. */
   pc?: PcReader;
   /** Which Helper this is (helper/install/version.ts); GET /health says it, so an old one shows. */
   installed?: { version: string | null; commit: string | null };
   /** This install taking itself off the PC; without it (a helper run from a work folder) /remove says so. */
   remove?: SelfRemover;
+  /** 📁 CPFILES: a test's stand-ins: the home Lanterns is looked for under, Blender (null = none), the cache, the run. */
+  modelHome?: string; blender?: string | null; modelCache?: string; blenderRun?: Parameters<typeof convert>[2]["run"];
+  /** 📱 PHONE 2: J's phone on this PC's Tailscale address (phone.ts); the Builder sees and switches it here. */
+  phone?: PhoneLink;
 }): Promise<HelperServer> {
   const removeGate = new RemoveGate();
   let removing = false;
@@ -143,6 +166,7 @@ export async function startHelperServer(opts: {
   /** Site calls waiting for the Builder, by the id the helper gave them. */
   const pending = new Map<string, { lane: string; answer: (reply: unknown) => void }>();
   let siteSeq = 0;
+  const drive = opts.drive ?? new DriveHub(), driveKeyNow = opts.lanes ? driveKey(driveKeyFileFor(opts.lanes.file)) : null;
 
   const send = (res: ServerResponse, status: number, body: unknown, extra: Record<string, string> = {}) => {
     res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff", ...extra });
@@ -172,6 +196,12 @@ export async function startHelperServer(opts: {
     req.on("error", reject);
   });
 
+  /* 🧹 SWEEP: the idle watch, started by this Helper whenever its file has gone old (chatsNow.ts). */
+  const keeper = opts.lanes ? new WatcherKeeper(opts.lanes.file, opts.chats?.start) : null;
+  const keeping = keeper && opts.chats?.keep ? setInterval(() => { try { keeper.check(); } catch { /* the next minute looks again */ } }, KEEP_EVERY_MS) : null;
+  keeping?.unref();
+  if (keeping) try { keeper!.check(); } catch { /* as above */ }
+
   const onMessage = (m: Message) => { const line = JSON.stringify(m) + "\n"; for (const s of streams) s.write(line); };
   const unsubscribe = opts.runner.subscribe(onMessage);
   /** One site call, as it ended. */
@@ -188,6 +218,7 @@ export async function startHelperServer(opts: {
     const path = new URL(req.url ?? "/", `http://127.0.0.1:${port}`).pathname;
     const method = req.method ?? "GET";
 
+    if (path === "/drive" || path.startsWith("/drive/")) return handleDrive(req, res, { who, builder, method, path, hub: drive, key: driveKeyNow, paired: opts.pairing.paired, lanesFile: opts.lanes?.file ?? null, grantsFile: opts.lanes ? driveGrantsFileFor(opts.lanes.file) : null }); // 🛞 DRIVE: all of it in drive.ts
     if (path === "/pack" || path.startsWith("/pack/")) return handlePack(req, res, { who, builder, method, path, lanesFile: opts.lanes?.file }); // 📦 GO: all of it in helper/pack/
 
     // A decision's picture: read-only, for whoever may load it (an <img> or a frame sends no Origin).
@@ -213,10 +244,14 @@ export async function startHelperServer(opts: {
     // The Builder page may only ask whether a helper is here, read the lanes, and answer a question or ask for new options on it.
     if (who === "builder") {
       const cors = { "access-control-allow-origin": builder, vary: "Origin" };
-      if ((path === "/health" || path === "/lanes" || path === "/lanes/pc" || path === "/lanes/marks" || path === "/lanes/watch") && method === "OPTIONS") {
+      if ((path === "/health" || path === "/lanes" || path === "/lanes/pc" || path === "/lanes/marks" || path === "/lanes/watch" || path === "/lanes/live" || path === "/lanes/usage" || path === "/lanes/kits") && method === "OPTIONS") {
         res.writeHead(204, { ...cors, "access-control-allow-methods": "GET", "access-control-max-age": "600" });
         return res.end();
       }
+      /* 📱 PHONE 2: the phone link's state, J's switch and a new pairing code (phone.ts), the Builder only. */
+      if (opts.phone && path.startsWith("/phone/")) { if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); } const r = await opts.phone.builderRoute(path, method, () => body(req)); if (r) return send(res, r.status, r.body, cors); }
+      /* 📊 BENCH: what is using the PC, names and sums only, reading only (helper/server/bench.ts). */
+      if (path === "/bench") return void benchRoute(method).then((r) => send(res, r.status, r.body, cors));
       /* 🎚️ CHATS: the chat limit (chatSlots in agents/limits.json), read and set by the Builder's slider. */
       if (path === "/limits") {
         if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); }
@@ -225,6 +260,20 @@ export async function startHelperServer(opts: {
         if (method === "POST") { try { lb = await body(req); } catch (e) { return send(res, 400, { ok: false, error: String((e as Error).message) }, cors); } }
         const r = method === "POST" ? setChatSlots(limitsFileFor(opts.lanes.file), lb) : method === "GET" ? readLimits(limitsFileFor(opts.lanes.file)) : { ok: false as const, status: 405, error: "GET or POST" };
         return send(res, r.ok ? 200 : r.status, r, cors);
+      }
+      /* 🧹 SWEEP: every Claude chat program on this PC (GET), and J's Stop on one row (POST …/stop {pid}). */
+      if (path === "/lanes/chats" || path === "/lanes/chats/stop") {
+        const stop = path.endsWith("/stop");
+        if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": stop ? "POST" : "GET", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); }
+        if (!opts.lanes || !keeper) return send(res, 404, { ok: false, error: "this helper has no Pleo folder" }, cors);
+        if (!stop && method === "GET") return send(res, 200, readChatsNow(chatsNowFileFor(opts.lanes.file), keeper.check()), cors);
+        if (stop && method === "POST") {
+          let sb: unknown;
+          try { sb = await body(req); } catch (e) { return send(res, 400, { ok: false, error: String((e as Error).message) }, cors); }
+          const r = await stopProgram(opts.lanes.file, sb, opts.chats?.stopper);
+          return send(res, r.ok ? 200 : r.status, r, cors);
+        }
+        return send(res, 405, { ok: false, error: stop ? "POST" : "GET" }, cors);
       }
       const WRITES = ["/lanes/answer", "/lanes/ask", "/lanes/archive", "/lanes/press", "/lanes/name"];
       if (WRITES.includes(path) && method === "OPTIONS") {
@@ -250,12 +299,67 @@ export async function startHelperServer(opts: {
         const m = readMarks(dirname(opts.lanes.file));
         return send(res, m.status, m.body, cors);
       }
+      /* 🌳 SKILLTREE: the kits and the add-ons each brief names, read only (kits.ts). */
+      if (path === "/lanes/kits" && method === "GET") return opts.lanes ? send(res, 200, readKitsFor(opts.lanes.file), cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
       /* 👁️ WATCH: tokens spent, helpers and background jobs, as sums, times and short words (watch.ts). */
       if (path === "/lanes/watch" && method === "GET") return opts.lanes ? send(res, 200, readWatch(watchDirsFor(opts.lanes.file)), cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
+      /* 📈 GRAPHS: each chat's context and tokens from handovers/usage.json, names and sums only (usage.ts). */
+      if (path === "/lanes/usage" && method === "GET") { if (!opts.lanes) return send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors); const u = readUsage(dirname(opts.lanes.file)); return send(res, u.ok ? 200 : 404, u, cors); }
+      /* 👾 LIVEWORK: what each chat is changing now, for the Builder's live cursors (livework.ts). */
+      if (path === "/lanes/live" && method === "GET") return opts.lanes ? send(res, 200, readLive(liveFileFor(opts.lanes.file), Date.now(), pressesFileFor(opts.lanes.file)), cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
       if (path === "/lanes/pc" && method === "GET") {
         if (!opts.pc) return send(res, 404, { ok: false, error: "this helper doesn't read the PC" }, cors);
         try { return send(res, 200, { ok: true, ...costFor(await opts.pc.read()) }, cors); }
         catch (e) { return send(res, 500, { ok: false, error: String((e as Error).message) }, cors); }
+      }
+      /* 🗂 MODLIB: a project tied to its repo or folder, through Git on this PC with J's own sign-in (repos.ts). */
+      if (path === "/repos" || path === "/repos/connect" || path === "/repos/pull" || path === "/repos/forget" || path === "/repos/download") {
+        const post = path !== "/repos" && path !== "/repos/download";
+        if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": post ? "POST" : "GET", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); }
+        if (!opts.lanes) return send(res, 404, { ok: false, error: "this helper has no Pleo folder" }, cors);
+        const rf = reposFileFor(opts.lanes.file);
+        if (method !== (post ? "POST" : "GET")) return send(res, 405, { ok: false, error: post ? "POST" : "GET" }, cors);
+        if (path === "/repos") return send(res, 200, await listLinks(rf), cors);
+        if (path === "/repos/download") {
+          const d = downloadOf(rf, new URL(req.url ?? "/", `http://127.0.0.1:${port}`).searchParams.get("project"));
+          if (!d.ok) return send(res, d.status, d, cors);
+          res.writeHead(200, { ...cors, "cache-control": "no-store", "x-content-type-options": "nosniff", "content-type": "application/octet-stream", "content-length": String(d.size), "content-disposition": `attachment; filename="${d.name.replace(/[^\w .-]/g, "_")}"` });
+          return void createReadStream(d.file).on("error", () => res.destroy()).pipe(res);
+        }
+        let rb: unknown;
+        try { rb = await body(req); } catch (e) { return send(res, 400, { ok: false, error: String((e as Error).message) }, cors); }
+        const r = path === "/repos/connect" ? await connectRepo(rf, rb) : path === "/repos/pull" ? await pullRepo(rf, rb) : forgetRepo(rf, rb);
+        return send(res, r.ok ? 200 : r.status, r, cors);
+      }
+      /* 📁 CPFILES: J's model folders (Lanterns), read-only, and a .blend opened through Blender in the background (projects.ts). */
+      if (path === "/projects/models" || path === "/projects/model" || path === "/projects/blend" || path === "/projects/preview") {
+        if (method !== "GET") return send(res, 405, { ok: false, error: "GET" }, cors);
+        const list = readModelProjects(opts.lanes ? modelFoldersFile(opts.lanes.file) : null, opts.modelHome);
+        const blender = opts.blender === undefined ? findBlender() : opts.blender;
+        if (path === "/projects/models") return send(res, 200, listProjects(list, blender), cors);
+        const q = new URL(req.url ?? "/", `http://127.0.0.1:${port}`).searchParams;
+        const at = modelAt(list, q.get("project"), q.get("path"));
+        if (!at) return send(res, 404, { ok: false, error: "no such model in that project" }, cors);
+        if (path === "/projects/preview") {
+          const p = previewOf(at.file, { blender, dir: opts.modelCache, run: opts.blenderRun });
+          if (p.state === "making") return send(res, 202, { ok: true, making: true }, cors);
+          if (p.state === "none") return send(res, 404, { ok: false, error: p.why }, cors);
+          res.writeHead(200, { ...cors, "content-type": "image/png", "cache-control": "private, max-age=86400", "x-content-type-options": "nosniff", "content-length": String(statSync(p.file).size) });
+          return void createReadStream(p.file).on("error", () => res.destroy()).pipe(res);
+        }
+        const to = path === "/projects/model" ? "glb" : "blend";
+        let file = at.file;
+        if (at.ext !== to) {
+          try { file = await convert(at.file, to, { blender, dir: opts.modelCache, run: opts.blenderRun }); }
+          catch (e) { return send(res, 503, { ok: false, error: String((e as Error).message) }, cors); }
+        }
+        const name = (q.get("path") ?? "model").split("/").pop()!.replace(/\.(blend|glb)$/i, "").replace(/[^\w .-]/g, "_");
+        res.writeHead(200, {
+          ...cors, "cache-control": "no-store", "x-content-type-options": "nosniff", "content-length": String(statSync(file).size),
+          "content-type": to === "glb" ? "model/gltf-binary" : "application/x-blender",
+          ...(to === "blend" ? { "content-disposition": `attachment; filename="${name}.blend"` } : {}),
+        });
+        return void createReadStream(file).on("error", () => res.destroy()).pipe(res);
       }
       return refuse(res, 403, "the Builder page can't drive the helper: the dock does");
     }
@@ -421,6 +525,7 @@ export async function startHelperServer(opts: {
   return {
     server, port,
     close: () => new Promise<void>((resolve) => {
+      if (keeping) clearInterval(keeping);
       unsubscribe();
       for (const s of streams) s.end();
       server.close(() => resolve());

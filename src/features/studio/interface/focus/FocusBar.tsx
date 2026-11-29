@@ -1,17 +1,28 @@
 "use client";
 /**
- * FOCUS'S WHEEL (🔍 FOCUS, J 20 Nov 2026). `FocusBar` keeps the wheel's
- * state per build, drops pieces gone from the board and turns it on
- * Alt + ← / →; the slide into frame is its CSS. Since 🪟 BEZEL (23 Nov) no
- * bar floats over the board: `FocusCycler` is one title card in the toolbar.
+ * FOCUS'S BAR AND ITS WHEEL (🔍 FOCUS, J 20 Nov 2026). One small bar over the
+ * top of the board on an Interface build:
+ *
+ *   - on the board, with a part picked: Focus (that piece alone), and Add to
+ *     the wheel when another piece is already there; Back to Focus when the
+ *     wheel has pieces;
+ *   - in Focus: the piece's name, On the board (all pieces at their
+ *     positions), and with two or more pieces the wheel: the one before, the
+ *     one in frame, the one after; an arrow, a press on a name, the mouse
+ *     wheel over it or Alt + ← / → turns it, and the next piece slides into
+ *     frame, zoomed to fit.
+ * Since 🪟 BEZEL item 15 (23 Nov) the name and the wheel are one title card in
+ * the toolbar (`FocusCycler`); this bar keeps the rest.
  */
 import * as React from "react";
-import { ChevronLeft, ChevronRight, Focus as FocusIcon } from "lucide-react";
+import { createPortal } from "react-dom";
+import { ChevronLeft, ChevronRight, Focus as FocusIcon, LayoutGrid, Plus, X } from "lucide-react";
+import { Button } from "@/core/ui/button";
 import { Tooltip } from "@/core/ui/tooltip";
 import { useBuilds } from "@/features/builds/store";
 import { useStudio, type StudioNode } from "@/features/studio/board/store";
 import { useInterfaceOpen } from "../onBoard";
-import { focusOwnSized, outerOf, useFocus } from "./focus";
+import { OWN_SIZE, focusOwnSized, outerOf, standsAlone, useFocus } from "./focus";
 
 const CSS = `
 [data-board-focus] [data-frame], [data-board-focus] [data-page-label] { visibility: hidden; }
@@ -27,11 +38,36 @@ const CSS = `
 
 const nameOf = (nodes: readonly StudioNode[], id: string | undefined) => (id ? nodes.find((n) => n.id === id)?.label ?? "" : "");
 
+/** Where the board's pane is on screen, so the bar sits over its top middle. */
+function usePaneBox(on: boolean): { left: number; top: number; width: number } | null {
+  const [box, setBox] = React.useState<{ left: number; top: number; width: number } | null>(null);
+  React.useEffect(() => {
+    if (!on) { setBox(null); return; }
+    let ro: ResizeObserver | null = null;
+    let seen: Element | null = null;
+    const read = () => {
+      const pane = document.querySelector("[data-studio-pane]");
+      if (pane !== seen) { ro?.disconnect(); seen = pane; if (pane) { ro = new ResizeObserver(read); ro.observe(pane); } }
+      if (!pane) { setBox(null); return; }
+      const r = pane.getBoundingClientRect();
+      setBox((b) => (b && b.left === r.left && b.top === r.top && b.width === r.width ? b : { left: r.left, top: r.top, width: r.width }));
+    };
+    read();
+    const t = window.setInterval(read, 600);
+    window.addEventListener("resize", read);
+    return () => { ro?.disconnect(); window.clearInterval(t); window.removeEventListener("resize", read); };
+  }, [on]);
+  return box;
+}
+
 export function FocusBar() {
   const iface = useInterfaceOpen();
   const activeId = useBuilds((s) => s.activeId);
   const nodes = useStudio((s) => s.nodes);
-  const ring = useFocus((s) => s.ring), on = useFocus((s) => s.on);
+  const selection = useStudio((s) => s.selection);
+  const design = useStudio((s) => s.mode === "design");
+  const ring = useFocus((s) => s.ring), at = useFocus((s) => s.at), on = useFocus((s) => s.on);
+  const f = useFocus.getState();
 
   /* Each build's wheel is its own, kept as it was left; one whose pieces are not part of a site opens in Focus the first time. */
   React.useEffect(() => {
@@ -67,9 +103,69 @@ export function FocusBar() {
     return () => window.removeEventListener("keydown", key, true);
   }, [focused, live.length]);
 
-  /* 🪟 BEZEL item 12 (J, 23 Nov: "delete this box entirely"): no bar floats over the board any more; the wheel is one title card in the toolbar (`FocusCycler`, item 15). */
+  const picked = selection.length ? outerOf(nodes, selection[0]!) : null;
+  const show = iface && design && (focused || !!picked || live.length > 0);
+  const box = usePaneBox(show);
   if (!iface) return null;
-  return <style data-focus-css="">{CSS}</style>;
+  const current = ring[at];
+  const currentNode = nodes.find((n) => n.id === current);
+  const own = currentNode ? standsAlone(currentNode) : false;
+  const setOwn = () => {
+    if (!currentNode) return;
+    const hooks = { ...((currentNode as StudioNode & { hooks?: Record<string, string> | null }).hooks ?? {}) };
+    if (own) delete hooks[OWN_SIZE]; else hooks[OWN_SIZE] = "1";
+    useStudio.getState().updateNode(currentNode.id, { hooks } as Partial<StudioNode>);
+  };
+  const names = ring.map((r) => nameOf(nodes, r) || "Piece");
+  const pickedName = nameOf(nodes, picked ?? undefined) || "this part";
+
+  return (
+    <>
+      <style data-focus-css="">{CSS}</style>
+      {show && box ? createPortal(
+        <div data-focus-bar="" data-on={focused ? "1" : "0"} role="toolbar" aria-label="Focus"
+          className="fixed z-[60] flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-white/10 bg-[#120d1f]/95 px-1.5 py-1 text-[12px] text-white shadow-2xl backdrop-blur"
+          style={{ left: box.left + box.width / 2, top: box.top + 12 }}>
+          {focused ? (
+            <>
+              <span className="flex items-center gap-1 pl-1.5 text-[10px] font-semibold uppercase tracking-wide text-white/55"><FocusIcon className="size-3" />Focus</span>
+              {/* 🪟 BEZEL item 15: the piece's name and the wheel's arrows are up in the top bar (`FocusCycler`); item 12 (delete this box) is on hold. */}
+              <Tooltip content={own ? "It opens on its own, at its own size. Press to make it a piece of a site again" : "Not a piece of a site: open it on its own from now on"}>
+                <Button variant={own ? "default" : "ghost"} size="xs" data-focus-own={own ? "1" : "0"} aria-pressed={own} className="rounded-full" onClick={setOwn}>On its own</Button>
+              </Tooltip>
+              {ring.length > 1 ? (
+                <Tooltip content="Take this piece off the wheel (it stays on the board)">
+                  <Button variant="ghost" size="iconXs" data-focus-remove="" aria-label="Take this piece off the wheel" className="rounded-full" onClick={() => current && f.remove(current)}><X /></Button>
+                </Tooltip>
+              ) : null}
+              <Tooltip content="Every piece at its position, for placing">
+                <Button variant="outline" size="xs" data-focus-board="" className="rounded-full" onClick={f.toBoard}><LayoutGrid />On the board</Button>
+              </Tooltip>
+            </>
+          ) : (
+            <>
+              {picked ? (
+                <Tooltip content={`${pickedName} alone, zoomed to fit, no board behind it`}>
+                  <Button variant="default" size="xs" data-focus-alone="" className="rounded-full" onClick={() => f.alone(picked)}><FocusIcon />Focus</Button>
+                </Tooltip>
+              ) : null}
+              {picked && live.length > 0 && !ring.includes(picked) ? (
+                <Tooltip content={`Swap between ${pickedName} and ${live.length === 1 ? names[0] : `the ${live.length} on the wheel`}`}>
+                  <Button variant="ghost" size="xs" data-focus-add="" className="rounded-full" onClick={() => f.add(picked)}><Plus />Swap with {live.length === 1 ? names[0] : `${live.length} pieces`}</Button>
+                </Tooltip>
+              ) : null}
+              {live.length > 0 ? (
+                <Tooltip content={live.length > 1 ? `Back to the wheel: ${live.length} pieces, one at a time` : `Back to ${names[at] ?? "the piece"} alone`}>
+                  <Button variant="ghost" size="xs" data-focus-back="" className="rounded-full" onClick={f.back}>Back to Focus{live.length > 1 ? ` (${live.length})` : ""}</Button>
+                </Tooltip>
+              ) : null}
+            </>
+          )}
+        </div>,
+        document.body,
+      ) : null}
+    </>
+  );
 }
 
 /**

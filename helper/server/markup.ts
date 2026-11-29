@@ -17,11 +17,17 @@ export const MAX_STROKES = 40;
 export const MAX_POINTS = 240;
 export const MAX_ELEMENTS = 60;
 export const MAX_MAP = 1500;
+/** 🧩 PASTEUP: pasted pictures one look or snapshot carries. */
+export const MAX_LAYERS = 12;
 /** 🧲 SHIFT: a mark-up of numbered edits (moves, swaps, strokes, areas; handovers/open/markup3-format.md). */
 export const MAX_EDITS = 40;
 /** 💭 BUBBLE: and a rename ("Change 'X' to 'Y'", the page unchanged). */
 /** 🔮 PLACE: and a place ("Put <feature> here, w×h": an unplaced feature's orb dropped and stretched; `group` is its id). */
-export const EDIT_KINDS = ["move", "swap", "stroke", "area", "rename", "place"] as const;
+/** 🖍️ MARKUP4: and a look copied, a part removed, a part reshaped, a line on a part's edge. */
+export const EDIT_KINDS = ["move", "swap", "stroke", "area", "rename", "place", "look", "remove", "reshape", "edge"] as const;
+export const LOOK_KEYS = ["colours", "border", "corners", "shadow", "font", "spacing"] as const;
+export const RESHAPES = ["list", "table", "cards", "one row", "smaller", "bigger", "note"] as const;
+export const EDGE_ACTIONS = ["remove", "soften", "note"] as const;
 export const RELATIONS = ["before", "after", "inside"] as const;
 /** A picture as base64, at most this long (about 1.5 MB of picture). */
 export const MAX_PICTURE = 2_000_000;
@@ -93,7 +99,7 @@ function editsRow(b: Record<string, unknown>, stamp: string, rel: string, files:
     const e = (r ?? {}) as Record<string, unknown>;
     const n = i + 1;
     const kind = (EDIT_KINDS as readonly string[]).includes(e.kind as string) ? (e.kind as string) : null;
-    if (!kind) return `edit ${n} is a move, swap, stroke, area, rename or place`;
+    if (!kind) return `edit ${n} is a move, swap, stroke, area, rename, place, look, remove, reshape or edge`;
     const row: Record<string, unknown> = { n, kind };
     const words = str(e.words, MAX_WORDS);
     if (words) row.words = words;
@@ -115,6 +121,30 @@ function editsRow(b: Record<string, unknown>, stamp: string, rel: string, files:
       const from = str(e.from, 2000), to = str(e.to, 2000);
       if (!from || !to) return `edit ${n} is a rename from some words to others`;
       row.from = from; row.to = to;
+    }
+    /* 🖍️ MARKUP4: a look copied from part A (its colours, border, corners, shadow, font, spacing) to part B; a part to
+       remove; a reshape (one of RESHAPES); a line on a part's edge, to remove, soften or note. */
+    if (kind === "look") {
+      const l = (e.look ?? {}) as Record<string, unknown>;
+      const look: Record<string, string> = {};
+      for (const k of LOOK_KEYS) { const v = str(l[k], 400); if (v) look[k] = v; }
+      if ((row.targets as unknown[]).length < 2 || !Object.keys(look).length) return `edit ${n} is a look: the part to restyle, the part to copy, and the look`;
+      row.look = look;
+      const f = box(e.from); if (f) row.from = f;
+    }
+    if (kind === "remove" || kind === "reshape" || kind === "edge") { if (!(row.targets as unknown[]).length) return `edit ${n} is a ${kind} of a part`; }
+    if (kind === "reshape") {
+      if (!(RESHAPES as readonly string[]).includes(e.shape as string)) return `edit ${n} is a reshape: ${RESHAPES.join(", ")}`;
+      row.shape = e.shape;
+    }
+    if (kind === "edge") {
+      const l = (e.line ?? {}) as Record<string, unknown>;
+      const lk = str(l.kind, 30), side = ["top", "right", "bottom", "left", "all"].includes(l.side as string) ? (l.side as string) : null;
+      const action = (EDGE_ACTIONS as readonly string[]).includes(e.action as string) ? (e.action as string) : null;
+      if (!lk || !side || !action) return `edit ${n} is an edge line (its kind and side) to remove, soften or note`;
+      const lb = box(l.box), css = str(l.css, 600), layer = str(l.layer, 12);
+      row.line = { kind: lk, side, ...(css ? { css } : {}), ...(lb ? { box: lb } : {}), ...(layer ? { layer } : {}) };
+      row.action = action;
     }
     if (kind === "stroke") {
       const shape = ["line", "circle", "arrow"].includes(e.shape as string) ? (e.shape as string) : null;
@@ -197,6 +227,29 @@ export function markupRow(handovers: string, kind: (typeof MARKUP_KINDS)[number]
     const map = Array.isArray(b.map) ? (b.map as unknown[]).slice(0, MAX_MAP).map(element).filter(Boolean) : [];
     if (!pic && !map.length) return { ok: false, status: 400, error: "a snapshot has a picture or an element map" };
     if (map.length) { const name = `${stamp}-snapshot-map.json`; files.push({ name, data: `${JSON.stringify(map, null, 1)}\n` }); extra.map = `${rel}/${name}`; extra.elements = map.length; }
+    /* 🧩 PASTEUP: the pictures J pasted over the view, each with its own picture and what it sits over. */
+    if (Array.isArray(b.layers) && b.layers.length) {
+      const layers: Record<string, unknown>[] = [];
+      for (const [i, raw] of (b.layers as unknown[]).slice(0, MAX_LAYERS).entries()) {
+        const l = (raw ?? {}) as Record<string, unknown>;
+        const row: Record<string, unknown> = { n: i + 1 };
+        const lb = box(l.box), cr = box(l.crop), own = (l.own ?? {}) as Record<string, unknown>;
+        if (lb) row.box = lb;
+        if (cr) row.crop = cr;
+        if (num(own.w) !== null && num(own.h) !== null) row.own = { w: num(own.w), h: num(own.h) };
+        const op = num(l.opacity);
+        if (op !== null) row.opacity = op;
+        const ui = Array.isArray(l.ui) ? l.ui.map((u) => str(u, 200)).filter(Boolean).slice(0, 6) : [];
+        if (ui.length) row.ui = ui;
+        row.over = Array.isArray(l.over) ? (l.over as unknown[]).slice(0, 8).map(element).filter(Boolean) : [];
+        const lp = picture(l.picture);
+        if (lp === "bad") return { ok: false, status: 400, error: `pasted picture ${i + 1} is not one the helper takes` };
+        if (lp) { const name = `${stamp}-layer${i + 1}.${lp.ext}`; files.push({ name, data: lp.data }); row.picture = `${rel}/${name}`; }
+        layers.push(row);
+      }
+      extra.layers = layers;
+      if (b.look === true) extra.look = true;
+    }
   }
 
   try {

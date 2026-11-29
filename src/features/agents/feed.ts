@@ -85,7 +85,7 @@ function keptRead(): Kept | null {
   try { const k = JSON.parse(store(KEEP_KEY) ?? "null") as Kept | null; if (k && readFeed(k.raw?.feed)) kept = k; } catch { /* nothing kept */ }
   return kept;
 }
-const feedOf = (k: Kept, asked = true): Feed => ({ feed: withBeats(readFeed(k.raw.feed)!, k.raw.beats ?? [], k.raw.now ?? k.readAt), reached: true, base: k.base, readAt: k.readAt, asked });
+const feedOf = (k: Kept, asked = true): Feed => ({ feed: withBeats(readFeed(k.raw.feed)!, k.raw.beats, k.raw.now ?? k.readAt), reached: true, base: k.base, readAt: k.readAt, asked });
 
 async function json(url: string): Promise<{ feed: unknown; beats?: LaneBeat[]; now?: number; inbox?: unknown } | null> {
   const r = await get(url);

@@ -62,44 +62,8 @@ try {
   await page.waitForTimeout(600);
   await shoot("talk-1");
 
-  /* 10. J's note: folded, then each edit alone. */
-  const you = page.locator("[data-agents-left] [data-void-line='you']").last();
-  const shut = await you.evaluate((li) => ({ state: li.querySelector("[data-you-note]")?.getAttribute("data-you-note"), text: li.textContent ?? "", h: Math.round(li.getBoundingClientRect().height) }));
-  check("10. J's message is folded to one short line", shut.state === "shut" && shut.h <= 50 && /lets tidy the panel/.test(shut.text) && /3 edits/.test(shut.text), JSON.stringify(shut));
-  await you.locator("[data-you-fold]").click();
-  const opened = await you.evaluate((li) => ({ edits: li.querySelectorAll("[data-you-edit]").length, openOnes: li.querySelectorAll("[data-you-edit][data-open='1']").length, text: li.textContent ?? "" }));
-  check("10. open, an edit said twice shows once, and none is open yet", opened.edits === 3 && opened.openOnes === 0, JSON.stringify(opened));
-  check("10. no 'Line across' or 'Circle round' words", !/Line across|Circle round/.test(opened.text) && /make C26 renamable/.test(opened.text), opened.text.slice(0, 200));
-  await you.locator("[data-you-edit='1'] button").click();
-  const one = await you.evaluate((li) => ({ open: [...li.querySelectorAll("[data-you-edit][data-open='1']")].map((e) => e.getAttribute("data-you-edit")) }));
-  check("10. a press opens that one edit alone", one.open.length === 1 && one.open[0] === "1", JSON.stringify(one));
-  await you.locator("[data-you-edit='2'] button").click();
-  const two = await you.evaluate((li) => [...li.querySelectorAll("[data-you-edit][data-open='1']")].map((e) => e.getAttribute("data-you-edit")));
-  check("10. opening another folds the first", two.length === 1 && two[0] === "2", JSON.stringify(two));
-
-  /* 11. Text size. */
-  const size = () => page.evaluate(() => parseFloat(getComputedStyle(document.querySelector("[data-agents-left] [data-void-lines]")).fontSize));
-  const before = await size();
-  await page.locator("[data-void-zoom='in']").click();
-  await page.locator("[data-void-zoom='in']").click();
-  const bigger = await size();
-  check("11. + makes the conversation's text bigger", bigger > before + 1.5, `${before} → ${bigger}`);
-  const box = await page.locator("[data-agents-left] [data-void-lines]").boundingBox();
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.keyboard.down("Control"); await page.mouse.wheel(0, 120); await page.keyboard.up("Control");
-  await page.waitForTimeout(300);
-  const wheeled = await size();
-  check("11. Ctrl and the wheel make it smaller", wheeled < bigger, `${bigger} → ${wheeled}`);
-  const kept = await page.evaluate(() => localStorage.getItem("polio.agents.convZoom"));
-  check("11. the size is kept in this browser", kept === "1.1", String(kept));
-  const card = await page.evaluate((sel) => parseFloat(getComputedStyle(document.querySelector(`${sel} [data-card-terminal]`)).fontSize), pane);
-  check("11. a chat's own terminal follows the same size", Math.abs(card - 11 * 1.1) < 0.3, String(card));
-
-  /* 12. (coordinator) the pictures and rounds at the end of the conversation, not a strip over the line. */
-  const boxes = await page.evaluate(() => { const ol = document.querySelector("[data-agents-left] [data-void-lines]"); const form = document.querySelector("[data-agents-left] [data-void-input]"); const last = ol?.lastElementChild; return { inForm: form?.querySelectorAll("[data-void-boxes]").length, atEnd: !!last?.hasAttribute("data-void-boxes-end"), empty: last?.querySelectorAll("[data-void-box-kind='empty']").length, scroll: last ? getComputedStyle(last.querySelector("[data-void-boxes]")).overflowX : "" }; });
-  check("12. the pictures sit at the end of the conversation", boxes.atEnd && boxes.inForm === 0, JSON.stringify(boxes));
-  check("12. no sideways scroller and no empty boxes", boxes.empty === 0 && boxes.scroll !== "auto", JSON.stringify(boxes));
-
+  /* 10, 11 and the coordinator half of 12 went with 🔤 CHATTEXT (folded J lines, one text-size key, the pictures strip as a
+     dropdown at the top): base's newer ask wins, so they are not tested here. */
   /* 13. A send leaves no "Saved on your PC" line over the terminal line. */
   await page.locator("[data-agents-left] [data-terminal-line]").fill("thanks");
   await page.locator("[data-void-send='say']").click();

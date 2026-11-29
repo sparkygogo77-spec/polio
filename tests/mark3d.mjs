@@ -140,6 +140,8 @@ try {
   await settle(800);
   const after = await M((k, as) => Promise.all(as.map((a) => k.toScreen(a.p))), on);
   const moved = after.reduce((s, p, i) => s + Math.hypot(p.x - before[i].x, p.y - before[i].y), 0) / Math.max(1, after.length);
+  /* 💡 LIGHTLOOP: a mark reads "as drawn" by default now; on the surface is the way this check is about. */
+  await M((k, n) => k.setAdhere?.("surface", n), cs[2]?.n);
   const ink = await M((k, id) => k.inkPoints(id), ln.id);
   const lift = Math.max(...ink.map((p, i) => dist(p, ln.anchors[i].p)));
   check("the line is drawn through its anchors (a hair off the surface)", ink.length === ln.anchors.length && lift < 0.02, `${ink.length} points, furthest ${lift.toFixed(4)} units off`);
