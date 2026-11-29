@@ -19,6 +19,7 @@ import { createPortal } from "react-dom";
 import type { LaneChat } from "../lanes";
 import { SafePicture } from "../RoundSwap";
 import { areaColour, cpuWords, memWords, pillShare, type OwnerCost } from "../manager";
+import { KitText } from "../skilltree/KitText";
 
 /** "5 min" → "5m", "5 h" → "5h", "12 s" → "12s", "3 d" → "3d". */
 export function tightAge(age: string): string {
@@ -141,7 +142,7 @@ export function PcBar({ chat, cost, heaviest, pcKnown, priv, look, last, onOver 
             {ctx}%
           </span>
         ) : null}
-        <span data-manager-pcbar-last="" className="min-w-0 flex-1 truncate" style={{ color: dim, fontWeight: 600 }}>{last}</span>
+        <span data-manager-pcbar-last="" className="min-w-0 flex-1 truncate" style={{ color: dim, fontWeight: 600 }}><KitText text={last} /></span>
       </>
     );
   } else if (look === "c") {
