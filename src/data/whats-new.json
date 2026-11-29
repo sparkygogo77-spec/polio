@@ -1799,6 +1799,14 @@
         { "words": "🪟 The Focus box over the board is back: the count, On its own, Take this piece off the wheel, On the board", "where": "[data-focus-bar]", "open": [], "in": "Builder → Focus (an Interface build)", "explain": "It went by mistake: the box you asked to delete was the chat's dark terminal box. The wheel and the piece's name stay up in the top bar." }
       ],
       "removed": []
+    },
+    {
+      "commit": "lane",
+      "at": "2026-11-29T03:10:00Z",
+      "added": [
+        { "words": "📋 On an open question or round on the board, A, B and C swap again: only the option you picked shows", "where": "[data-swap-letter]", "open": [], "in": "Builder → a question or round → One at a time", "explain": "Live and clip options were all showing on top of each other, so the letters seemed to do nothing." }
+      ],
+      "removed": []
     }
   ]
 }
