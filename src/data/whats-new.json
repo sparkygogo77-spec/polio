@@ -1828,6 +1828,17 @@
         { "where": "[data-graphs-key]", "explain": "Hover a kit under the graph to light the chats that use it.", "words": "📈 Usage: one key opens every chat now as bars on one graph (running programs and kit icons on them), Running on this PC, kits, and chat lengths over time", "in": "Builder → C-Panel head → Usage (the chart key)" }
       ],
       "removed": []
+    },
+    {
+      "merge": 252,
+      "commit": "lane",
+      "at": "2026-11-29T04:30:00Z",
+      "added": [
+        { "words": "🔧 A hard landing in Play leaves a crater: a bowl dug out of the grass (or the blocks you land on), dirt flying", "where": "[data-playtest-canvas]", "open": [], "in": "Play: land hard from high up", "explain": "Its size is the Landings line's crater slider times how far you fell." },
+        { "words": "🔧 The bench is now a view you look into: your take floats over a workbench, its move plays (Space pauses), X see-through, T tries it full size in the play area, V backs out", "where": "[data-bench-hud]", "open": [], "in": "Play → walk to the lit table → V (or Esc → Bench)", "explain": "Mark on holds the move still, so a mark sits on the pose you drew it on." },
+        { "words": "🔧 The sliders under Play sit in even columns that wrap: no line runs off the side", "where": "[data-playtest-moves]", "open": [], "in": "Play, the strip at the foot" }
+      ],
+      "removed": []
     }
   ]
 }

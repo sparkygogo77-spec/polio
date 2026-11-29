@@ -180,17 +180,20 @@ export function Playtest({ onClose, first = "tower" }: { onClose: () => void; fi
 /** The slim lines, drawn again only when a value or a fold changes (not with every readout). */
 const MoveLines = React.memo(function MoveLines({ folded, fold, set }: { folded: MoveId[]; fold: (id: MoveId) => void; set: (k: TuneKey, v: number) => void; ver: number }) {
   return (
-    <div data-playtest-moves="" className="absolute bottom-0 left-0 right-0" style={{ background: PANEL, borderTop: EDGE }} onMouseDown={(e) => e.stopPropagation()}>
+    <div data-playtest-moves="" className="absolute bottom-0 left-0 right-0" style={{ background: PANEL, borderTop: EDGE, maxHeight: "42%", overflowY: "auto" }} onMouseDown={(e) => e.stopPropagation()}>
       {MOVES.filter((m) => !folded.includes(m.id)).map((m) => { const I = ICON[m.id]; return (
-        <div key={m.id} data-playtest-move={m.id} className="flex items-center gap-2 overflow-x-auto" style={{ height: 22, padding: "0 6px", borderBottom: "1px solid rgba(255,255,255,.08)", color: "#fff", fontSize: 10.5, whiteSpace: "nowrap" }}>
-          <button type="button" title={`${m.name}: ${m.how}. Press to fold this line`} className="tactile inline-flex shrink-0 items-center gap-1" style={{ fontWeight: 700, color: I.tint, width: 108 }} onClick={() => fold(m.id)}><I.icon style={{ width: 12, height: 12 }} />{m.name}</button>
+        <div key={m.id} data-playtest-move={m.id} className="flex items-start gap-2" style={{ padding: "2px 6px", borderBottom: "1px solid rgba(255,255,255,.08)", color: "#fff", fontSize: 10.5, whiteSpace: "nowrap" }}>
+          <button type="button" title={`${m.name}: ${m.how}. Press to fold this line`} className="tactile inline-flex shrink-0 items-center gap-1" style={{ fontWeight: 700, color: I.tint, width: 108, height: 18 }} onClick={() => fold(m.id)}><I.icon style={{ width: 12, height: 12 }} />{m.name}</button>
+          {/* WORKBENCH (J's picture: the Landings line ran off the edge): even columns that wrap, no sideways scroll. */}
+          <div data-playtest-sliders="" className="grid flex-1 items-center" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(176px, 1fr))", columnGap: 10 }}>
           {m.sliders.map((s) => (
-            <label key={s.key} className="inline-flex shrink-0 items-center gap-1" title={`${s.label}: ${TUNE[s.key]}${s.unit ?? ""} (first ${DEFAULTS[s.key]}; double-click to put it back)`} onDoubleClick={() => set(s.key, DEFAULTS[s.key])}>
-              <span style={{ opacity: 0.75 }}>{s.label}</span>
-              <input type="range" data-playtest-slider={s.key} min={s.min} max={s.max} step={s.step} value={TUNE[s.key]} style={{ width: 64, height: 12, accentColor: I.tint }} onChange={(e) => set(s.key, Number(e.target.value))} />
-              <b data-playtest-value={s.key} style={{ minWidth: 30, fontVariantNumeric: "tabular-nums", color: TUNE[s.key] === DEFAULTS[s.key] ? "#fff" : "#ffcf5d" }}>{TUNE[s.key]}{s.unit ?? ""}</b>
+            <label key={s.key} className="inline-flex min-w-0 items-center gap-1" style={{ height: 18 }} title={`${s.label}: ${TUNE[s.key]}${s.unit ?? ""} (first ${DEFAULTS[s.key]}; double-click to put it back)`} onDoubleClick={() => set(s.key, DEFAULTS[s.key])}>
+              <span className="truncate" style={{ opacity: 0.75, width: 66, flexShrink: 0 }}>{s.label}</span>
+              <input type="range" data-playtest-slider={s.key} min={s.min} max={s.max} step={s.step} value={TUNE[s.key]} style={{ width: 64, minWidth: 0, flex: 1, height: 12, accentColor: I.tint }} onChange={(e) => set(s.key, Number(e.target.value))} />
+              <b data-playtest-value={s.key} style={{ width: 38, flexShrink: 0, textAlign: "right", fontVariantNumeric: "tabular-nums", color: TUNE[s.key] === DEFAULTS[s.key] ? "#fff" : "#ffcf5d" }}>{TUNE[s.key]}{s.unit ?? ""}</b>
             </label>
           ))}
+          </div>
           {m.sliders.some((s) => FROM_GAME.includes(s.key) || TUNE[s.key] !== DEFAULTS[s.key]) ? (
             <button type="button" data-playtest-mygame={m.id} title={`Put ${m.name} back to your game (lanternring-tuning.json and Ring Lab picks)`} className="tactile inline-flex shrink-0 items-center" style={{ ...chip, height: 17, padding: "0 5px", fontSize: 10, background: "rgba(255,255,255,.08)" }} onClick={() => { for (const s of m.sliders) set(s.key, DEFAULTS[s.key]); }}>Reset to my game</button>
           ) : null}
@@ -233,11 +236,14 @@ function BenchHud({ stage, b }: { stage: PlayStage | null; b: Numbers["bench"] }
       <div className="flex flex-wrap items-center gap-1" style={{ marginTop: 6 }}>
         <button type="button" data-bench-turn="-1" title="Turn left (A or ←, or drag the view)" className="tactile" style={btn} onClick={() => bench.turn(-Math.PI / 8)}><RotateCcw style={{ width: 12, height: 12 }} /></button>
         <button type="button" data-bench-turn="1" title="Turn right (D or →, or drag the view)" className="tactile" style={btn} onClick={() => bench.turn(Math.PI / 8)}><RotateCw style={{ width: 12, height: 12 }} /></button>
-        <button type="button" data-bench-mark="" aria-pressed={b.marking} title="Mark up (M): drag on the model to draw; the marks turn with it" className="tactile" style={{ ...btn, background: b.marking ? "rgba(255,59,107,.35)" : btn.background }} onClick={() => { bench.marking = !bench.marking; }}>{b.marking ? "Marking" : "Mark"}</button>
+        <button type="button" data-bench-mark="" aria-pressed={b.marking} title="Mark up (M): drag on the model to draw; the marks turn with it" className="tactile" style={{ ...btn, background: b.marking ? "rgba(255,59,107,.35)" : btn.background }} onClick={() => bench.toggleMark()}>{b.marking ? "Marking" : "Mark"}</button>
         <button type="button" data-bench-undo="" disabled={!b.marks} title="Take the last mark back (Z)" className="tactile" style={btn} onClick={() => bench.undo()}>Undo</button>
         <span data-bench-marks={b.marks} style={{ opacity: 0.7 }}>{b.marks} mark{b.marks === 1 ? "" : "s"} · turned {((b.turned % 360) + 360) % 360}°</span>
+        {b.playing !== null ? <button type="button" data-bench-play={b.playing ? "on" : "off"} title="Play or pause the take's moves (Space or P)" className="tactile" style={btn} onClick={() => bench.togglePlay()}>{b.playing ? "Pause" : "Play"}</button> : null}
+        <button type="button" data-bench-see="" aria-pressed={b.seeThrough} title="See-through (X): its insides and far side show" className="tactile" style={{ ...btn, background: b.seeThrough ? "rgba(93,228,255,.3)" : btn.background }} onClick={() => bench.setSeeThrough(!bench.seeThrough)}>See-through</button>
         <span className="flex-1" />
-        <button type="button" data-bench-leave="" title="Back to the walk (V or Esc)" className="tactile" style={btn} onClick={() => stage.leaveBench()}><X style={{ width: 12, height: 12 }} />Leave</button>
+        <button type="button" data-bench-full="" disabled={!b.model} title="Try it full size in the play area (T)" className="tactile" style={btn} onClick={() => void stage.tryFullSize()}>Full size</button>
+        <button type="button" data-bench-leave="" title="Back out to the test mode (V or Esc)" className="tactile" style={btn} onClick={() => stage.leaveBench()}><X style={{ width: 12, height: 12 }} />Leave</button>
       </div>
       <div className="flex items-center gap-1" style={{ marginTop: 6 }}>
         <input data-bench-note="" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Anything else for the modeller (optional)" style={{ flex: 1, height: 24, padding: "0 6px", borderRadius: 5, background: "rgba(255,255,255,.06)", border: EDGE, color: "#fff", fontSize: 11 }} />

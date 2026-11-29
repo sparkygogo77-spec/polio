@@ -15,6 +15,7 @@ import {
 import { blocksOf, type SetBox } from "./takes";
 import { ShaderChain, loadShade } from "./shaders";
 import { Bench } from "./bench";
+import { craterCells, craterWalls } from "./crater";
 
 /** Mouse turn, radians per pixel. */
 const TURN = 0.0024;
@@ -92,6 +93,9 @@ export class PlayStage {
   /** The take loaded in (its still parts are blocks in `scene.boxes`; its moving parts play as a ghost). */
   take: { name: string; group: THREE.Object3D; mixer: THREE.AnimationMixer | null } | null = null;
   private bits: { mesh: THREE.Mesh; vel: THREE.Vector3; life: number }[] = [];
+  /** 🔧 WORKBENCH: the landing a crater was last dug for (one crater per landing), and how many were dug. */
+  private dugFor: Player["landing"] = null;
+  craters = 0;
   /** Frames slower than 50 ms, with when they came (finding the drop J sees about every 10 s). */
   readonly hitches: number[] = [];
   /** 🛠 ARMORY: the workshop bench (bench.ts). */
@@ -158,7 +162,7 @@ export class PlayStage {
       if (this.lastFrame && frame > 50) { this.hitches.push(Math.round(now)); if (this.hitches.length > 40) this.hitches.shift(); }
       this.take?.mixer?.update(this.frozen ? 0 : Math.min(0.1, frame / 1000));
       this.flyBits(Math.min(0.1, frame / 1000));
-      while (this.acc >= dt) { step(this.scene.world, this.player, this.script ?? this.heldInput(), dt); this.acc -= dt; }
+      while (this.acc >= dt) { step(this.scene.world, this.player, this.script ?? this.heldInput(), dt); this.acc -= dt; this.craterCheck(); }
       /* Minecraft's sprint ends when W is let go or a wall is hit. */
       if (this.player.flightEnded && this.flyOn) this.flyOn = false;
       if (this.sprintOn && !this.script && (!this.keys.has("KeyW") || /wall/.test(this.player.note))) this.sprintOn = false;
@@ -210,6 +214,31 @@ export class PlayStage {
     this.take = null;
     if (this.base) { this.scene = this.base; this.base = null; this.rewire(); this.build(); }
   }
+  /** 🔧 WORKBENCH: a hard landing (E1, or the H6 slam) digs its crater out of the ground or the blocks under it. */
+  private craterCheck() {
+    const l = this.player.landing;
+    if (!l || l === this.dugFor) return;
+    this.dugFor = l;
+    if ((l.kind === "crater" || l.kind === "slam") && l.crater > 0) this.dig(l.at, l.crater);
+  }
+  /** Digs a bowl of `radius` at `at`: the blocks go, dirt bits fly. Returns how many blocks it took. */
+  dig(at: readonly [number, number, number], radius: number) {
+    const cells = craterCells(this.scene.world, at, radius);
+    if (!cells.length) return 0;
+    for (const c of cells) this.broken.add(c);
+    this.rewire();
+    this.build();
+    this.craters++;
+    const mat = new THREE.MeshLambertMaterial({ color: 0x6b4a2e });
+    for (let i = 0; i < Math.min(40, cells.length * 2); i++) {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), mat);
+      const a = Math.random() * Math.PI * 2, r = Math.random() * radius;
+      mesh.position.set(at[0] + Math.cos(a) * r, at[1] + 0.2, at[2] + Math.sin(a) * r);
+      this.scene3.add(mesh);
+      this.bits.push({ mesh, vel: new THREE.Vector3(Math.cos(a) * 3, 5 + Math.random() * 4, Math.sin(a) * 3), life: 1.1 });
+    }
+    return cells.length;
+  }
   /** Breaks the block under the crosshair (5 blocks reach) and throws its bits. */
   breakBlock() {
     const p = this.player, eye = eyeOf(p);
@@ -240,7 +269,7 @@ export class PlayStage {
   readout() {
     const p = this.player;
     const b = this.bench;
-    return { ...readout(p), bench: { on: b.on, near: b.near(p.pos), model: b.current()?.name ?? null, index: b.index, count: b.models.length, marks: b.marks.length, marking: b.marking, turned: Math.round((b.angle * 180) / Math.PI), status: b.status }, frozen: this.frozen, take: this.take?.name ?? null, hitches: this.hitches.length, note: p.note, held: p.line?.kind ?? null, sprinting: p.sprinting, crouching: p.crouching, flying: p.flying, onMoon: p.onMoon, charge: p.charge, flip: p.flip?.turned ?? null, zip: !!p.zip, superSpeed: p.sprinting && p.sprintTime >= TUNE.superSprintBuild, landing: p.landing?.kind ?? null };
+    return { ...readout(p), bench: { on: b.on, near: b.near(p.pos), model: b.current()?.name ?? null, index: b.index, count: b.models.length, marks: b.marks.length, marking: b.marking, playing: b.clips.length ? !b.paused : null, seeThrough: b.seeThrough, turned: Math.round((b.angle * 180) / Math.PI), status: b.status }, frozen: this.frozen, craters: this.craters, take: this.take?.name ?? null, hitches: this.hitches.length, note: p.note, held: p.line?.kind ?? null, sprinting: p.sprinting, crouching: p.crouching, flying: p.flying, onMoon: p.onMoon, charge: p.charge, flip: p.flip?.turned ?? null, zip: !!p.zip, superSpeed: p.sprinting && p.sprintTime >= TUNE.superSprintBuild, landing: p.landing?.kind ?? null };
   }
   locked() { return document.pointerLockElement === this.renderer.domElement; }
   /** Takes the mouse (from the settings menu's Resume). */
@@ -266,7 +295,21 @@ export class PlayStage {
     ground.repeat.set(240, 240);
     const stoneA = blockTexture("#8a8d98", "#4c4f5c"), stoneB = blockTexture("#a9acb8", "#676a78");
     this.textures = [ground, stoneA, stoneB];
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), new THREE.MeshLambertMaterial({ map: ground }));
+    /* 🔧 WORKBENCH: the ground has holes where a crater dug its top layer (one pixel a block, cut by alphaTest). */
+    const holes = [...this.broken].filter((k) => k.split(",")[1] === "-1");
+    let alphaMap: THREE.CanvasTexture | null = null;
+    if (holes.length) {
+      const c = document.createElement("canvas");
+      c.width = c.height = 240;
+      const g = c.getContext("2d")!;
+      g.fillStyle = "#fff"; g.fillRect(0, 0, 240, 240); g.fillStyle = "#000";
+      for (const k of holes) { const [x = 0, , z = 0] = k.split(",").map(Number); g.fillRect(x + 120, z + 120, 1, 1); }
+      alphaMap = new THREE.CanvasTexture(c);
+      alphaMap.magFilter = alphaMap.minFilter = THREE.NearestFilter;
+      alphaMap.generateMipmaps = false;
+      this.textures.push(alphaMap);
+    }
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), new THREE.MeshLambertMaterial({ map: ground, alphaMap, alphaTest: alphaMap ? 0.5 : 0 }));
     floor.rotation.x = -Math.PI / 2;
     this.world.add(floor);
     this.solid = [floor];
@@ -285,6 +328,20 @@ export class PlayStage {
       const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ map: tone ? stoneB : stoneA }), mine.length);
       const m = new THREE.Matrix4();
       mine.forEach((c, i) => mesh.setMatrixAt(i, m.makeTranslation(c.p[0] + 0.5, c.p[1] + 0.5, c.p[2] + 0.5)));
+      this.world.add(mesh);
+      this.solid.push(mesh);
+    }
+    /* The crater's bowl: dirt where the dug holes meet the ground still there. */
+    const dug = new Set([...this.broken].filter((k) => Number(k.split(",")[1]) < 0));
+    if (dug.size) {
+      const walls = craterWalls(dug, this.scene.world.solid);
+      const dirt = blockTexture("#6b4a2e", "#4a3220");
+      this.textures.push(dirt);
+      const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ map: dirt }), Math.max(1, walls.length));
+      const m = new THREE.Matrix4();
+      walls.forEach((c, i) => mesh.setMatrixAt(i, m.makeTranslation(c[0] + 0.5, c[1] + 0.5, c[2] + 0.5)));
+      mesh.count = walls.length;
+      mesh.name = "crater";
       this.world.add(mesh);
       this.solid.push(mesh);
     }
@@ -308,6 +365,15 @@ export class PlayStage {
     await this.bench.enter();
   }
   leaveBench() { this.bench.leave(); this.lock(); }
+  /** WORKBENCH: T at the bench: the take full size in the play area (its still parts as blocks), and back to the walk. */
+  async tryFullSize() {
+    const m = this.bench.current();
+    if (!m) return false;
+    this.bench.leave();
+    await this.loadTake(m.url, m.name);
+    this.lock();
+    return true;
+  }
   private ndcOf(e: MouseEvent) {
     const r = this.renderer.domElement.getBoundingClientRect();
     return this.ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
@@ -316,12 +382,11 @@ export class PlayStage {
   private draw() {
     const p = this.player;
     if (this.bench.on) {
-      this.bench.eye(this.camera);
-      this.line.visible = this.zipLine.visible = this.pad.visible = false;
-      this.renderer.setClearColor(0x000000, 0);
+      /* WORKBENCH: the bench view is its own scene and camera; the play area waits behind it. */
       const now = performance.now();
-      this.shaders.apply(this.solid, this.ground.set(this.camera.position.x, 0, this.camera.position.z));
-      this.shaders.draw(now, this.lastFrame ? now - this.lastFrame : 0);
+      this.bench.tick(this.lastFrame ? Math.min(0.1, (now - this.lastFrame) / 1000) : 0, this.camera.aspect);
+      this.renderer.setClearColor(0x000000, 1);
+      this.renderer.render(this.bench.view, this.bench.camera);
       this.lastFrame = now;
       return;
     }
@@ -336,18 +401,11 @@ export class PlayStage {
     if (Math.abs(this.camera.fov - fov) > 0.05) { this.camera.fov += (fov - this.camera.fov) * 0.2; this.camera.updateProjectionMatrix(); }
     this.camera.updateMatrixWorld();
     const hand = this.hand.set(0.32, -0.28, -0.5).applyMatrix4(this.camera.matrixWorld);
-    const lay = (mesh: THREE.Mesh, to: THREE.Vector3 | null) => {
-      mesh.visible = !!to && hand.distanceTo(to) > 0.01;
-      if (!to) return;
-      mesh.position.copy(hand).lerp(to, 0.5);
-      mesh.scale.set(1, 1, hand.distanceTo(to));
-      mesh.lookAt(to);
-    };
     const ln = p.line;
     const anchor = ln ? this.tmpA.set(...ln.anchor) : null;
     const zip = p.zip ? this.tmpB.set(...p.zip) : null;
-    lay(this.line, ln && anchor ? (ln.kind === "flying" ? this.ground.copy(hand).lerp(anchor, Math.min(1, ln.flown / ln.distance)) : anchor) : null);
-    lay(this.zipLine, zip);
+    this.lay(hand, this.line, ln && anchor ? (ln.kind === "flying" ? this.ground.copy(hand).lerp(anchor, Math.min(1, ln.flown / ln.distance)) : anchor) : null);
+    this.lay(hand, this.zipLine, zip);
     const stuck = ln?.kind === "held" ? anchor : zip;
     this.pad.visible = !!stuck;
     if (stuck) this.pad.position.copy(stuck);
@@ -362,6 +420,15 @@ export class PlayStage {
     this.lastFrame = now;
   }
 
+  /** A line from the hand to `to` (a method, not a closure made every frame: less for the browser to sweep). */
+  private lay(hand: THREE.Vector3, mesh: THREE.Mesh, to: THREE.Vector3 | null) {
+    mesh.visible = !!to && hand.distanceTo(to) > 0.01;
+    if (!to) return;
+    mesh.position.copy(hand).lerp(to, 0.5);
+    mesh.scale.set(1, 1, hand.distanceTo(to));
+    mesh.lookAt(to);
+  }
+
   private resize() {
     const r = this.host.getBoundingClientRect();
     const w = Math.max(1, r.width), h = Math.max(1, r.height);
@@ -372,14 +439,14 @@ export class PlayStage {
   }
 
   private onDown = (e: MouseEvent) => {
-    if (this.bench.on) { if (e.button === 0) this.bench.down(this.ndcOf(e), this.camera, e.clientX); return; }
+    if (this.bench.on) { if (e.button === 0) this.bench.down(this.ndcOf(e), this.bench.camera, e.clientX); return; }
     if (!this.locked()) { this.lock(); return; }
     this.buttons = e.buttons;
   };
   private onUp = (e: MouseEvent) => { this.buttons = e.buttons; if (this.bench.on) this.bench.up(); };
   private onMenu = (e: Event) => e.preventDefault();
   private onMove = (e: MouseEvent) => {
-    if (this.bench.on) { if (e.buttons & 1) this.bench.move(this.ndcOf(e), this.camera, e.clientX); return; }
+    if (this.bench.on) { if (e.buttons & 1) this.bench.move(this.ndcOf(e), this.bench.camera, e.clientX); return; }
     if (!this.locked()) return;
     this.input.yaw -= e.movementX * TURN;
     this.input.pitch = Math.max(-1.55, Math.min(1.55, this.input.pitch - e.movementY * TURN));
@@ -413,9 +480,11 @@ export class PlayStage {
     const act = c === "KeyV" || c === "Escape" ? () => this.leaveBench()
       : c === "KeyQ" || c === "ArrowUp" ? () => void b.cycle(-1) : c === "KeyE" || c === "ArrowDown" ? () => void b.cycle(1)
       : c === "KeyA" || c === "ArrowLeft" ? () => b.turn(-0.2) : c === "KeyD" || c === "ArrowRight" ? () => b.turn(0.2)
-      : c === "KeyM" && !e.repeat ? () => { b.marking = !b.marking; } : c === "KeyZ" ? () => b.undo() : null;
+      : c === "KeyM" && !e.repeat ? () => b.toggleMark() : c === "KeyZ" ? () => b.undo()
+      : c === "Space" || c === "KeyP" ? () => b.togglePlay() : c === "KeyX" ? () => b.setSeeThrough(!b.seeThrough)
+      : c === "KeyT" ? () => void this.tryFullSize() : null;
     if (!act) return;
-    if ((c === "KeyV" || c === "KeyM") && e.repeat) return;
+    if (["KeyV", "KeyM", "Space", "KeyP", "KeyX", "KeyT"].includes(c) && e.repeat) return;
     act(); e.preventDefault(); e.stopPropagation();
   }
   /* A tap counts from its press or its release, whichever is later (a slow first press still double-taps). */

@@ -7,25 +7,45 @@
  * With Mark on, a drag draws on the model: every point is a ray onto its surface, kept in the model's own space, so
  * the line turns with it. Send goes to the coordinator as a model Mark up (`markup-model`) naming the file.
  * V or Esc gives the walk back.
+ *
+ * WORKBENCH (J, 29 Nov 2026: "instead of an actual physicalinsertion and minitaurized into the play area I want to be
+ * lockedinto a view where im kind of viewing those same transparent glb files and marking up"): the table in the world
+ * is only where you walk up. V locks you into the bench VIEW, a scene of its own: a workbench seen from the stool and
+ * the take floating over it alone, as models float in the Builder workspace (no turntable, no miniature). Its moves
+ * play (Space or P pauses), X makes it see-through, T tries it full size in the play area, V or Esc backs out.
  */
 import * as THREE from "three";
 import { HELPER_ORIGIN } from "@/features/agents/context";
+import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 
 export type BenchModel = { name: string; url: string; file?: string };
 /** Where the bench stands (on the ground, a few blocks off every scene's start). */
 export const BENCH_AT = new THREE.Vector3(-4.5, 0, -4.5);
 /** How near (blocks) you must stand to use it. */
 export const BENCH_REACH = 3;
+/** In the bench view: the bench top's height, and how high the take floats over it. */
 const TOP = 1.0;
+const FLOAT = 0.35;
 const SIZE = 1.3;
 const INKS = ["#ff3b6b", "#2fd67f", "#ffd23f", "#4fb6ff", "#ff8a3d", "#c38bff"];
 
 type Mark = { points: THREE.Vector3[]; normals: THREE.Vector3[]; parts: string[]; line: THREE.Line };
 
 export class Bench {
+  /** The table in the play area: where you walk up (the take is not put on it). */
   readonly group = new THREE.Group();
-  /** Turns on the turntable; the model and its marks are inside it. */
+  /** WORKBENCH: the bench view, a scene of its own with its own camera (drawn instead of the play area while on). */
+  readonly view = new THREE.Scene();
+  readonly camera = new THREE.PerspectiveCamera(40, 1, 0.05, 60);
+  /** Turns over the bench; the model and its marks are inside it. */
   readonly spin = new THREE.Group();
+  /** The take's moves (Space or P plays / pauses). */
+  private mixer: THREE.AnimationMixer | null = null;
+  clips: { name: string; duration: number }[] = [];
+  paused = false;
+  /** X: the take see-through. */
+  seeThrough = false;
+  private bob = 0;
   models: BenchModel[] = [];
   index = 0;
   angle = 0;
@@ -34,7 +54,7 @@ export class Bench {
   marks: Mark[] = [];
   /** The model on the turntable, normalised (scale and offset kept so marks go back to model units). */
   private shown: { url: string; obj: THREE.Object3D; scale: number; offset: THREE.Vector3 } | null = null;
-  private cache = new Map<string, Promise<THREE.Object3D>>();
+  private cache = new Map<string, Promise<{ scene: THREE.Object3D; animations: THREE.AnimationClip[] }>>();
   private ray = new THREE.Raycaster();
   private drawing: Mark | null = null;
   private dragFrom: number | null = null;
@@ -58,21 +78,72 @@ export class Bench {
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.66, 0.015, 6, 48), new THREE.MeshBasicMaterial({ color: 0x5de4ff }));
     ring.rotation.x = Math.PI / 2; ring.position.y = 1.0;
     this.group.add(ring);
-    this.spin.position.y = TOP;
-    this.group.add(this.spin);
     this.group.position.copy(BENCH_AT);
     this.group.name = "armory-bench";
+    this.buildView(wood, metal);
+  }
+
+  /** The bench view: a long workbench under a warm lamp, a pegboard behind, the take floating over the middle. */
+  private buildView(wood: THREE.Material, metal: THREE.Material) {
+    const v = this.view;
+    v.background = new THREE.Color(0x14101f);
+    v.fog = new THREE.Fog(0x14101f, 6, 14);
+    v.add(new THREE.HemisphereLight(0xdfe6ff, 0x2a2238, 1.6));
+    const lamp = new THREE.DirectionalLight(0xffe2b8, 1.6);
+    lamp.position.set(1.5, 4, 2.5);
+    const rim = new THREE.DirectionalLight(0x5de4ff, 0.8);
+    rim.position.set(-2, 2, -2);
+    const top = new THREE.Mesh(new THREE.BoxGeometry(5, 0.1, 2), wood);
+    top.position.y = TOP - 0.05;
+    const front = new THREE.Mesh(new THREE.BoxGeometry(5, 0.3, 0.06), metal);
+    front.position.set(0, TOP - 0.2, 1);
+    const board = new THREE.Mesh(new THREE.PlaneGeometry(6, 3), new THREE.MeshLambertMaterial({ color: 0x2b2440 }));
+    board.position.set(0, TOP + 1.4, -1.1);
+    v.add(lamp, rim, top, front, board);
+    /* Pegboard holes and a few tools: it reads as a workshop at a glance. */
+    const peg = new THREE.InstancedMesh(new THREE.CircleGeometry(0.018, 8), new THREE.MeshBasicMaterial({ color: 0x15111f }), 260);
+    const m = new THREE.Matrix4();
+    let i = 0;
+    for (let x = 0; x < 26; x++) for (let y = 0; y < 10; y++) peg.setMatrixAt(i++, m.makeTranslation(-2.5 + x * 0.2, TOP + 0.4 + y * 0.2, -1.09));
+    v.add(peg);
+    for (const [x, y, w, h] of [[-1.9, 1.3, 0.08, 0.6], [-1.6, 1.2, 0.5, 0.06], [1.7, 1.4, 0.06, 0.7], [2.0, 1.1, 0.3, 0.3]] as const) {
+      const tool = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.04), metal);
+      tool.position.set(x, TOP + y, -1.05);
+      v.add(tool);
+    }
+    /* A faint lit ring on the bench under the take, where it floats from. */
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.66, 64), new THREE.MeshBasicMaterial({ color: 0x5de4ff, transparent: true, opacity: 0.5 }));
+    ring.rotation.x = -Math.PI / 2; ring.position.y = TOP + 0.002;
+    v.add(ring);
+    this.spin.position.y = TOP + FLOAT;
+    v.add(this.spin);
+    this.camera.position.set(0, TOP + 1.2, 3.6);
+    this.camera.lookAt(0, TOP + FLOAT + SIZE * 0.45, 0);
   }
 
   near(pos: readonly [number, number, number]) { return Math.hypot(pos[0] - BENCH_AT.x, pos[2] - BENCH_AT.z) <= BENCH_REACH && pos[1] < 3; }
   current() { return this.models[this.index] ?? null; }
 
-  /** The eyes at the bench: a little above and in front, looking at the turntable. */
-  eye(cam: THREE.PerspectiveCamera) {
-    cam.up.set(0, 1, 0);
-    cam.position.set(BENCH_AT.x, BENCH_AT.y + 1.75, BENCH_AT.z + 2.1);
-    cam.lookAt(BENCH_AT.x, BENCH_AT.y + TOP + 0.5, BENCH_AT.z);
-    cam.updateMatrixWorld();
+  /** A frame of the bench view: the take's moves and a slow float (still while Mark is on, so a mark lands where you put it). */
+  tick(dt: number, aspect: number) {
+    if (Math.abs(this.camera.aspect - aspect) > 1e-3) { this.camera.aspect = aspect; this.camera.updateProjectionMatrix(); }
+    if (!this.paused) this.mixer?.update(dt);
+    if (!this.marking) { this.bob += dt; this.spin.position.y = TOP + FLOAT + Math.sin(this.bob * 1.3) * 0.03; }
+  }
+  togglePlay() { this.paused = !this.paused; }
+  /** M: Mark on holds the move still (a mark sits on the pose you drew it on). */
+  toggleMark() { this.marking = !this.marking; if (this.marking) this.paused = true; }
+  setSeeThrough(on: boolean) {
+    this.seeThrough = on;
+    this.shown?.obj.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      for (const mat of ([] as THREE.Material[]).concat(mesh.material)) {
+        const keep = (mat.userData.bench ??= { transparent: mat.transparent, opacity: mat.opacity, depthWrite: mat.depthWrite });
+        mat.transparent = on || keep.transparent; mat.opacity = on ? Math.min(keep.opacity, 0.45) : keep.opacity; mat.depthWrite = on ? false : keep.depthWrite;
+        mat.needsUpdate = true;
+      }
+    });
   }
 
   async enter() { this.on = true; await this.show(this.index); }
@@ -88,7 +159,7 @@ export class Bench {
   private load(url: string) {
     let p = this.cache.get(url);
     if (!p) {
-      p = import("three/examples/jsm/loaders/GLTFLoader.js").then(({ GLTFLoader }) => new GLTFLoader().loadAsync(url)).then((g) => g.scene);
+      p = import("three/examples/jsm/loaders/GLTFLoader.js").then(({ GLTFLoader }) => new GLTFLoader().loadAsync(url)).then((g) => ({ scene: g.scene, animations: g.animations }));
       this.cache.set(url, p);
       p.catch(() => this.cache.delete(url));
     }
@@ -101,11 +172,21 @@ export class Bench {
     if (!m) { this.status = "No models: open Takes (the Helper lists your library) or Import one"; return; }
     if (this.shown?.url === m.url) return;
     this.status = `opening ${m.name}…`;
-    let obj: THREE.Object3D;
-    try { obj = (await this.load(m.url)).clone(true); } catch { this.status = `${m.name} did not open`; return; }
+    let obj: THREE.Object3D, animations: THREE.AnimationClip[];
+    try {
+      const g = await this.load(m.url);
+      /* SkeletonUtils' clone keeps a rig's bones tied to its skin; materials copied so see-through stays per take. */
+      obj = cloneSkinned(g.scene);
+      obj.traverse((o) => { const mesh = o as THREE.Mesh; if (mesh.isMesh) mesh.material = Array.isArray(mesh.material) ? mesh.material.map((x) => x.clone()) : mesh.material.clone(); });
+      animations = g.animations;
+    } catch { this.status = `${m.name} did not open`; return; }
     if (this.models[this.index]?.url !== m.url) return;
     this.clearMarks();
-    if (this.shown) this.spin.remove(this.shown.obj);
+    if (this.shown) { this.spin.remove(this.shown.obj); this.mixer?.stopAllAction(); }
+    this.mixer = animations.length ? new THREE.AnimationMixer(obj) : null;
+    for (const c of animations) this.mixer!.clipAction(c).setLoop(THREE.LoopRepeat, Infinity).play();
+    this.clips = animations.map((c) => ({ name: c.name, duration: c.duration }));
+    this.paused = false;
     obj.updateMatrixWorld(true);
     /* Sized by the parts you can see: takes hide parts with scale 0, and those may sit far off (a web's pad). */
     const box = new THREE.Box3();
@@ -121,6 +202,7 @@ export class Bench {
     holder.add(obj);
     this.spin.add(holder);
     this.shown = { url: m.url, obj: holder, scale, offset };
+    if (this.seeThrough) this.setSeeThrough(true);
     this.status = "";
   }
 
@@ -210,6 +292,8 @@ export class Bench {
 
   dispose() {
     this.clearMarks();
+    this.mixer?.stopAllAction();
+    this.view.traverse((o) => { const mesh = o as THREE.Mesh; mesh.geometry?.dispose(); (mesh.material as THREE.Material | undefined)?.dispose?.(); });
     this.group.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose?.(); });
   }
 }
