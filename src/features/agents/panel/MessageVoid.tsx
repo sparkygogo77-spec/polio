@@ -139,11 +139,13 @@ export interface MessageVoidProps {
    * box. `focus` changes when J pressed "+ line" for it. Null: the coordinator's box, as before.
    */
   toChat?: { chat: { id: string; name: string; code?: string; emoji?: string; messages?: { at: string; text: string }[] }; about: { id: string; title: string }; focus?: number } | null;
+  /** 📋 QHUB2: the open question's card (coordpanel/QuestionInChat), just over the line, shown open or shut. */
+  card?: React.ReactNode;
   className?: string;
   style?: React.CSSProperties;
 }
 
-export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", question = null, name, pictures = [], onPicture, asked = null, onModel, bare = false, open = true, lineStart = null, lineEnd = null, lineH = 32, onEscape, toChat = null, className, style }: MessageVoidProps) {
+export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", question = null, name, pictures = [], onPicture, asked = null, onModel, bare = false, open = true, lineStart = null, lineEnd = null, lineH = 32, onEscape, toChat = null, card = null, className, style }: MessageVoidProps) {
   const typing = React.useRef<HTMLTextAreaElement>(null);
   const tint = React.useRef<HTMLDivElement>(null);
   /* 🪟 BEZEL part 3: docked, the line grows upward with the words (up to about seven lines), and back down. */
@@ -503,6 +505,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         </button>
       ) : null}
       {question && open ? <p data-void-question={question.id} style={{ position: "relative", zIndex: 1, margin: 0, padding: "4px 14px", fontSize: 11, color: "#ffd0d0" }}>Open question · {question.question}</p> : null}
+      {card}
       <form data-void-input="" data-void-ventures={ventureList.length} onSubmit={(e) => { e.preventDefault(); void send(question ? "answer" : "say"); }}
         style={{ position: "relative", zIndex: 1, flex: "0 0 auto", display: "flex", flexDirection: "column", padding: bare ? (open ? "4px 0 0 10px" : "0 0 0 10px") : "8px 10px 9px", gap: bare && !open ? 2 : 6, background: bare ? "#000" : "linear-gradient(to bottom, rgba(0,0,0,0), rgba(0,0,0,.85) 26px)" }}>
         {/* 🪟 BEZEL part 3: shut, the panel is its line alone (and the edit stack when asked); the rest shows open. */}

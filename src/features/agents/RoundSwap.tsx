@@ -31,7 +31,7 @@ import { STATE_COLOUR, chosenKeys, isMultiSet, pictureKind, pictureUrl, setOf, t
 import type { Slide } from "./manager";
 import { LiveBoundary, livePart } from "./live";
 import { ClipOption, useClipFiles } from "./rounds/ClipOption";
-import { setShownOption } from "./shownOption";
+import { setShownOption, useWantOption } from "./shownOption";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 const INK = "#f6f1ff", SOFT = "#d9d0ee";
@@ -390,7 +390,12 @@ export function SwapButton({ slide, base, onChoose, onAnswer, style }: { slide: 
 export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose, inStage = false }: { slide: Slide; base: string; start?: number; onChoose: (s: Slide, key: string) => Promise<string>; onAnswer?: OnAnswer; onClose: () => void; /** 🧩 SETPICK 3: fills the box it is put in (the space right of the panel) instead of the whole screen. */ inStage?: boolean }) {
   const options = React.useMemo(() => optionsOf(slide), [slide]);
   const clips = useClipFiles(roundOfSlide(slide));
-  const [at, setAt] = React.useState(() => Math.min(Math.max(0, start), Math.max(0, options.length - 1)));
+  const [at, setAt] = React.useState(() => {
+    /* 📋 QHUB2: a letter pressed in the coordinator chat's question card opens this view on that option. */
+    const w = useWantOption.getState().want;
+    const asked = w && w.id === slide.id ? options.findIndex((o) => o.key === w.key) : -1;
+    return asked >= 0 ? asked : Math.min(Math.max(0, start), Math.max(0, options.length - 1));
+  });
   /* The option seen before this one (Space flicks to it), and whether Space is held now. */
   const [prev, setPrev] = React.useState<number | null>(null);
   const [held, setHeld] = React.useState(false);
@@ -406,6 +411,13 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
     setAt((a) => { if (to === a || to < 0 || to >= n) return a; setPrev(a); return to; });
     setSaid("");
   }, [n]);
+  /* 📋 QHUB2: and follows the card's letters while it is open. */
+  const want = useWantOption((x) => x.want);
+  React.useEffect(() => {
+    if (!want || want.id !== slide.id) return;
+    const to = options.findIndex((o) => o.key === want.key);
+    if (to >= 0) go(to);
+  }, [want, slide.id, options, go]);
   const shown = held && prev !== null ? prev : at;
   const o = options[shown];
   /* 🎯 PANELPICKS: the option on screen, for Tweak and the chat line (cleared when the swap view closes). */

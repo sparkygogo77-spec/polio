@@ -54,7 +54,8 @@ import { HeadButtons, RightSpace } from "./inbox/HeadButtons";
 import { LanesBoard } from "./LanesBoard";
 import { paneShown, useRingView } from "./ringView";
 import { RoundGrid, RoundSwap, SafePicture, SwapButton, pickPicture, type OnAnswer } from "./RoundSwap";
-import { useShownOption } from "./shownOption";
+import { useShownOption, wantOption } from "./shownOption";
+import { QuestionInChat } from "./coordpanel/QuestionInChat";
 import { Workspace } from "@/features/studio/Workspace";
 import { managerShown, readLanes, setPrivate, useLive, usePrivate } from "./feed";
 import { badgeOf, scrub } from "./privacy";
@@ -89,6 +90,7 @@ import {
   coordName,
 } from "./manager";
 import { cubesOf, rimLook, stepsOf } from "./manager";
+import { onRing as ridesRing } from "./ringtidy";
 import type { Ask } from "./inbox/inbox";
 import { ThemedBlock } from "./panel/Themed";
 import { openNaming } from "./naming/store";
@@ -1344,7 +1346,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     /* Mark 16: the chats in the nucleus are off the rings; mark 18: the rest each have their own place by when they began. */
     const away = new Set(inNucleus.map((x) => x.id));
     /* Mark 36: the ring IS the coordinator: its own orb is not on it. */
-    const rings: LaneCoordinator[] = cols.map((c) => ({ id: c.id, name: c.name, retired: false, chats: [...c.panes, ...c.foot].filter((x) => !away.has(x.id)) }));
+    /* 🧹 RINGTIDY (J, 29 Nov 05:25: "all of my old chats are remaining on the ring making it unnecessarily crowded"): only working and waiting chats ride the ring; finished, resting and archived ones leave it. */
+    const rings: LaneCoordinator[] = cols.map((c) => ({ id: c.id, name: c.name, retired: false, chats: [...c.panes, ...c.foot].filter((x) => !away.has(x.id) && ridesRing(x)) }));
     const slots = new Map<string, number>();
     for (const r of rings) for (const [id, f] of ringSlots(r.chats.filter((x) => x.state !== "done"))) slots.set(id, f);
     const now0 = currentOf(cols);
@@ -1501,6 +1504,15 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     onLine: (id: string) => { if (showSlide(id)) { setFill(false); setLineFocus((k) => k + 1); } else openQuestionHere(id); },
   };
   const notePlainPick = (id: string, key: string) => setSetPicks((m) => { const n = { ...m, [id]: { "": key } }; keep(SET_PICKS_KEY, n); return n; });
+  /* 📋 QHUB2: the coordinator chat's question card opens a question on the board, one at a time, and a letter there shows that option big. */
+  const showInChat = (at: number, key: string | null) => {
+    const sl = slides[at];
+    if (!sl) return;
+    markSeen(sl.id);
+    if (isDocked) setOpened(null);
+    setSlideAt(at);
+    if (key) { setFill(true); wantOption(sl.id, key); }
+  };
   const choose = async (s: Slide, key: string): Promise<string> => {
     if (s.kind === "round") {
       const one = await chooseInSet(s.r, key);
@@ -1859,6 +1871,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                           </span>
                         </>
                       )}
+                      card={col.current && slides.length ? <QuestionInChat slides={slides} openAt={openSlide ? Math.min(slideAt ?? 0, slides.length - 1) : null} tone={cc.outer}
+                        onShow={showInChat} onChoose={choose} onTweak={(at) => { showInChat(at, null); setLineFocus((k) => k + 1); }} onDone={() => setSlideAt(null)} /> : null}
                       toChat={col.current && openSlide?.chat ? { chat: openSlide.chat, about: { id: openSlide.id, title: openSlide.title }, focus: lineFocus } : col.current && liveChat ? { chat: liveChat, about: { id: "livework", title: liveTalk.file || "what it is doing now" }, focus: liveTalk.focus } : null}
                       coord={col.coord ? withWholeLines(col.coord, col.coord.whole ?? null) : null} feed={feed} colour={cc} priv={priv} look={look} question={openQ} name={coordLabel(col)} asked={col.coord ? models[col.coord.id] ?? null : null} onModel={col.coord ? (m, e) => askModel(col.coord!, m, e) : undefined} pictures={boxPictures} onPicture={(id) => { const at = slides.findIndex((sl) => sl.id === id); if (at >= 0) { markSeen(id); setSlideAt(at); } }} style={{ flex: termOpen ? 1 : "0 0 auto", minHeight: 0 }} />
                   </div>
