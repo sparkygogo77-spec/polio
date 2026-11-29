@@ -65,6 +65,12 @@ export function Playtest({ onClose, first = "tower", take }: { onClose: () => vo
   const [menuOn, setMenuOn] = React.useState(!take);
   const wasLocked = React.useRef(false);
   React.useEffect(() => { if (wasLocked.current && !locked) setMenuOn(true); wasLocked.current = locked; }, [locked]);
+  /* The mouse taken or let go is seen at once (not only on the tenth-of-a-second read), so Esc brings the menu straight away. */
+  React.useEffect(() => {
+    const seen = () => { const s = stage.current; if (s) setLocked(s.locked()); };
+    document.addEventListener("pointerlockchange", seen);
+    return () => document.removeEventListener("pointerlockchange", seen);
+  }, []);
   const [box, setBox] = React.useState(() => workspace());
   const [folded, setFolded] = React.useState<MoveId[]>(() => kept().folded ?? []);
   const [ver, redraw] = React.useReducer((x: number) => x + 1, 0);

@@ -272,7 +272,8 @@ export class PlayStage {
   /**
    * 🎮 PLAYTAKE (J, 29 Nov 2026: spider_grid_g1 "i started this model stuck in the wall"): J stands where he can watch a
    * take with no player in it: on a free spot (two blocks of air over something to stand on) 3 to 9 blocks from the
-   * creature, as near its height as can be, facing it; the take plays on from `at`.
+   * creature (or below it, on the floor under a spider high on a wall), as near its height as can be with nothing in
+   * the way, facing it; the take plays on from `at`.
    */
   private watchTake(subject: THREE.Object3D, at: number) {
     const take = this.take!;
@@ -285,16 +286,17 @@ export class PlayStage {
     const free = (x: number, y: number, z: number) => !solid(x, y, z) && !solid(x, y + 1, z) && solid(x, y - 1, z);
     let best: { x: number; y: number; z: number; score: number } | null = null;
     const cx = Math.floor(c.x), cy = Math.floor(box.min.y), cz = Math.floor(c.z);
+    /* Up to 48 blocks below it (a spider high on a cave wall: J stands on the cave floor and looks up). */
     for (let dx = -9; dx <= 9; dx++) for (let dz = -9; dz <= 9; dz++) {
       const r = Math.hypot(dx, dz);
       if (r < 3 || r > 9) continue;
-      for (let dy = -6; dy <= 6; dy++) {
+      for (let dy = -48; dy <= 6; dy++) {
         const x = cx + dx, y = Math.max(0, cy + dy), z = cz + dz;
         if (!free(x, y, z)) continue;
         /* Near the creature's height, about 5 blocks off, and with nothing solid on the line to it. */
         let blocked = 0;
         for (let k = 1; k < 12; k++) { const f = k / 12; if (solid(Math.floor(x + 0.5 + (c.x - x - 0.5) * f), Math.floor(y + 1.6 + (c.y - y - 1.6) * f), Math.floor(z + 0.5 + (c.z - z - 0.5) * f))) blocked++; }
-        const score = Math.abs(dy) * 2 + Math.abs(r - 5) + blocked * 6;
+        const score = Math.abs(dy) * 0.5 + Math.abs(r - 5) + blocked * 6;
         if (!best || score < best.score) best = { x, y, z, score };
       }
     }
