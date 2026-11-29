@@ -9,7 +9,7 @@
  * than three: the third says how many more wait. An empty box says what lands in it.
  *
  * 🎞️ STRIP (J, 18 Nov 2026): the strip is the one place rounds show (no picture per chat). Newest first, left to
- * right; more than fit scroll sideways (no "+n"). Each picture wears its chat's pane border (state colour, pane frame)
+ * right; more than fit page three at a time (no "+n", no scroll bar: 🪟 PANEPOLISH). Each picture wears its chat's pane border (state colour, pane frame)
  * and nothing else, with the chat's icon in its top-left corner; under it the round's title, cut short, whole on hover.
  */
 import * as React from "react";
@@ -53,10 +53,27 @@ export function Boxes({ items, colour, failed, onRemove, onOpenEdit, onOpenPictu
   const edits = items.filter((x) => x.kind === "edit").length;
   /* 🎞️ STRIP: every item gets a box, three across in view; past three the strip scrolls sideways. */
   const slots = wrap ? items.length : Math.max(BOX_COUNT, items.length);
+  /* 🪟 PANEPOLISH (J, 29 Nov: "i dont like the scroll bars in the c panel especially that horizontal one"): the strip
+     pages three at a time (‹ ›, the wheel, or a swipe); no scroll bar under it. Every box stays in the strip. */
+  const strip = React.useRef<HTMLDivElement>(null);
+  const pages = wrap ? 1 : Math.ceil(slots / BOX_COUNT);
+  const [page, setPage] = React.useState(0);
+  const at = Math.min(page, pages - 1);
+  const go = React.useCallback((to: number) => {
+    const el = strip.current, n = Math.max(0, Math.min(pages - 1, to));
+    setPage(n);
+    if (el) el.scrollTo({ left: n * (el.clientWidth + 6), behavior: "smooth" });
+  }, [pages]);
+  const wheelAt = React.useRef(0);
+  const pageKey = (side: "left" | "right"): React.CSSProperties => ({ position: "absolute", [side]: -2, top: 2, height: BOX_H, width: 16, zIndex: 3, display: "flex", alignItems: "center", justifyContent: "center", border: 0, padding: 0, borderRadius: 6, cursor: "pointer", color: "#fff", fontSize: 15, fontWeight: 900, lineHeight: 1, background: `linear-gradient(${side === "left" ? 90 : 270}deg, rgba(0,0,0,.82), rgba(0,0,0,0))`, textShadow: `0 0 6px ${colour.inner}` });
   return (
-    <div data-void-boxes={items.length} data-void-chips={edits || undefined} data-void-chips-failed={failed && edits ? "" : undefined}
-      onWheel={(e) => { const el = e.currentTarget; if (el.scrollWidth > el.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) el.scrollLeft += e.deltaY; }}
-      style={wrap ? { display: "grid", gridTemplateColumns: `repeat(${BOX_COUNT}, minmax(0, 1fr))`, gap: 6, padding: "2px 0 4px" } : { display: "grid", gridAutoFlow: "column", gridAutoColumns: `calc((100% - ${(BOX_COUNT - 1) * 6}px) / ${BOX_COUNT})`, gap: 6, overflowX: "auto", overflowY: "hidden", padding: "2px 0 4px", scrollbarWidth: "thin", scrollbarColor: `${colour.outer} transparent` }}>
+    <div data-void-strip="" data-void-pages={pages} data-void-page={at + 1} style={{ position: "relative" }}>
+    {pages > 1 && at > 0 ? <button type="button" data-void-page-key="back" aria-label="The three before" title="The three before" onClick={(e) => { e.stopPropagation(); go(at - 1); }} style={pageKey("left")}>‹</button> : null}
+    {pages > 1 && at < pages - 1 ? <button type="button" data-void-page-key="on" aria-label={`The next three (${at + 1} of ${pages})`} title={`The next three (${at + 1} of ${pages})`} onClick={(e) => { e.stopPropagation(); go(at + 1); }} style={pageKey("right")}>›</button> : null}
+    {pages > 1 ? <span data-void-page-dots="" aria-hidden style={{ position: "absolute", left: 0, right: 0, bottom: -3, zIndex: 3, display: "flex", justifyContent: "center", gap: 4, pointerEvents: "none" }}>{Array.from({ length: pages }, (_, i) => <i key={i} style={{ width: i === at ? 10 : 4, height: 3, borderRadius: 2, background: i === at ? colour.inner : "rgba(255,255,255,.4)", transition: "width .15s" }} />)}</span> : null}
+    <div ref={strip} data-void-boxes={items.length} data-void-chips={edits || undefined} data-void-chips-failed={failed && edits ? "" : undefined}
+      onWheel={(e) => { const d = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX; if (pages > 1 && Math.abs(d) > 4 && e.timeStamp - wheelAt.current > 260) { wheelAt.current = e.timeStamp; go(at + (d > 0 ? 1 : -1)); } }}
+      style={wrap ? { display: "grid", gridTemplateColumns: `repeat(${BOX_COUNT}, minmax(0, 1fr))`, gap: 6, padding: "2px 0 4px" } : { display: "grid", gridAutoFlow: "column", gridAutoColumns: `calc((100% - ${(BOX_COUNT - 1) * 6}px) / ${BOX_COUNT})`, gap: 6, overflowX: "hidden", overflowY: "hidden", padding: "2px 0 4px", scrollbarWidth: "none" }}>
       {Array.from({ length: slots }, (_, i) => {
         const it = items[i];
         const frame: React.CSSProperties = { position: "relative", boxSizing: "border-box", height: BOX_H, minWidth: 0, borderRadius: 9, overflow: "hidden", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 3, padding: 5, fontFamily: mono };
@@ -91,6 +108,7 @@ export function Boxes({ items, colour, failed, onRemove, onOpenEdit, onOpenPictu
           </button>
         );
       })}
+    </div>
     </div>
   );
 }

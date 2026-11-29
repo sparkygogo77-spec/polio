@@ -1,0 +1,42 @@
+{
+  "commit": "lane",
+  "at": "2026-11-30T00:30:00Z",
+  "added": [
+    {
+      "words": "No chat pane is a flat grey slab any more: a parked chat glows violet and an idle one amber, in the same style as the red, blue and green ones",
+      "where": "[data-manager-pane][data-state=\"park\"]",
+      "open": [],
+      "in": "Builder → Agents → any parked or idle chat's pane",
+      "explain": "Red still means it needs you, blue working, green done. Violet is parked, amber is idle and waiting for its next turn."
+    },
+    {
+      "words": "The strip of picture rounds above your message box pages three at a time, with no scroll bar under it",
+      "where": "[data-void-strip]",
+      "open": [],
+      "in": "Builder → Agents → your coordinator's messages → the strip of rounds",
+      "explain": "Press › at its right edge (or turn the mouse wheel over it) for the next three, ‹ to go back. The small marks under it show which page you are on."
+    },
+    {
+      "words": "Nothing in your C-Panel draws a scroll bar; lists still scroll with the wheel or a drag",
+      "where": "[data-agents-left]",
+      "open": [],
+      "in": "Builder → Agents (the docked C-Panel)",
+      "explain": ""
+    }
+  ],
+  "removed": [
+    {
+      "words": "The grey look of parked and idle chat panes (you asked for the grey panels to go)",
+      "gone": true,
+      "in": "Builder → Agents → a parked or idle chat's pane",
+      "explain": ""
+    },
+    {
+      "words": "The sideways scroll bar under the strip of rounds",
+      "near": "[data-void-strip]",
+      "side": "below",
+      "in": "Builder → Agents → the strip of rounds",
+      "explain": ""
+    }
+  ]
+}
