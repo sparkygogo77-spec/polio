@@ -68,6 +68,7 @@ import { FilesPanel } from "./coordpanel/files/FilesPanel";
 import { KitBadge } from "./skilltree/KitIcon";
 import { KitText } from "./skilltree/KitText";
 import { useFiles } from "./coordpanel/files/store";
+import { useWorkspaceSlot } from "./workspace";
 import { PanelCycler } from "./coordpanel/cycler/Cycler";
 import { ChatRoom } from "./limits/ChatRoom";
 import { RunningOnPc } from "./running/RunningOnPc";
@@ -824,17 +825,7 @@ function CubePage({ feed, chat, asks: waiting, onAsk, base, away, picked = null,
   return (
     <article data-manager-cube-page={chat.id} className="flex flex-col gap-2" style={{ color: INK }}>
       <div className="flex items-center gap-2"><button type="button" data-manager-back="" style={small} onClick={onBack}>◂ Back to the chats</button><span data-manager-cube-owner="" style={{ fontSize: 11.5, color: SOFT }}>To look at · <NameLabel x={chat} size={11} /></span></div>
-      {checks.map((c, i) => (
-        /* 🖼️ SCREEN (J, 25 Nov): docked, a check with a picture shows it in the board's space; a press on another check picks that one. */
-        <Block key={c.id} kind="lantern" seed={c.id} at={i} data-manager-check={c.id} data-manager-check-picture={c.picture && away ? (picked === c.id ? "shown" : "1") : undefined}
-          onClick={c.picture && away ? () => onPick?.(c.id) : undefined} className={cn("flex flex-col gap-1 rounded-lg", c.picture && away && "cursor-pointer")}
-          style={{ padding: "11px 13px 11px", ...(picked === c.id ? { boxShadow: "0 0 0 2px #fff" } : {}) }}>
-          <span style={{ fontSize: 12.5, lineHeight: 1.3 }}>{c.what}</span>
-          <button type="button" data-manager-looks-right={c.id} className="self-start rounded-md font-black" style={{ padding: "3px 12px", fontSize: 12, color: "#04121c", background: "#fff", textShadow: "none" }}
-            onClick={(e) => { e.stopPropagation(); void onCheck(c.id).then((s) => setSaid((x) => ({ ...x, [c.id]: s || "Saved for the coordinator." }))); }}>Looks right</button>
-          {said[c.id] ? <span role="status" style={{ fontSize: 11, color: SOFT }}>{said[c.id]}</span> : null}
-        </Block>
-      ))}
+      {/* 💬 CARDLINE item 3: the "Looks right" confirmation checks are gone (cubeOf no longer gathers them). */}
       {/* 🔀 SWAP (J, 7:55 pm: "they should match the one open … the images also shouldnt stay within the coordinator panel"):
           docked, a round is one line here and opens in place of the board, the same view as everywhere else. */}
       {away && stack && items.length ? <LookStack chat={chat} items={items} shown={stack.shown} filled={stack.filled} onShow={stack.onShow} onFill={stack.onFill} onQuestion={stack.onQuestion} onLine={stack.onLine} onDelete={onDelete} /> : null}
@@ -1473,6 +1464,24 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   const showSlide = (id: string) => { const at = slides.findIndex((x) => x.id === id); if (at >= 0) setSlideAt(at); return at >= 0; };
   /* 🧩 SETPICK 4 part F1: the round or picture question open in the board's place; its chat is who the column's box talks to. */
   const openSlide = isDocked && slideAt !== null ? slides[Math.min(slideAt, slides.length - 1)] ?? null : null;
+  /* 🧭 WORKSPACE2: a round or question, or a check's picture, is the one thing in the workspace: opening the Library,
+     Graphs, the skill tree or a model shuts it, and opening it shuts them. */
+  useWorkspaceSlot("round", slideAt !== null && slides.length > 0, () => { setSlideAt(null); setStageWide(false); });
+  useWorkspaceSlot("check", !!shownCheck, () => { if (shownCheck) setOpened(null); });
+  /* …and the C-Panel shows what belongs to it: the asking chat's page, unless J already has a page open there. */
+  /* (coordinator 40, J 29 Nov: a question in the workspace shows that question's info in the C-Panel): a question opens
+     its own page there, a round its chat's page. */
+  const slideChat = openSlide?.chat ?? null;
+  const slideKey = openSlide ? `${openSlide.kind}:${openSlide.id}` : null;
+  React.useEffect(() => {
+    if (!openSlide || !slideChat) return;
+    const id = slideChat.id;
+    const col = cols.find((c) => c.coord?.id === id || c.panes.some((p) => p.id === id) || c.foot.some((p) => p.id === id));
+    if (!col) return;
+    if (openSlide.kind === "question") { const q = openSlide.id; setOpened((o) => (o === null || o.kind === "cube" ? { col: col.id, kind: "question", id: q, list: [q], label: slideChat.code || slideChat.name } : o)); }
+    else setOpened((o) => o ?? { col: col.id, kind: "cube", chat: id });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slideKey]);
   const stack = {
     shown: slideAt !== null ? slides[Math.min(slideAt, slides.length - 1)]?.id ?? null : null, filled: fill,
     onShow: (id: string) => { if (showSlide(id)) setFill(false); },
