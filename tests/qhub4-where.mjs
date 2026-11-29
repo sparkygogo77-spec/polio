@@ -13,9 +13,9 @@ assert.equal(oldHelperSkip("Not sent: it is {id, answer}, both words."), true, "
 assert.equal(oldHelperSkip("Not sent: the helper isn't running."), false, "other refusals still show");
 
 const am = readFileSync(new URL("../src/features/agents/AgentsManager.tsx", import.meta.url), "utf8");
-assert.match(am, /questionCard=\{/, "a pane is given its chat's question card");
-assert.match(am, /full && questionCard/, "drawn at the pane's bottom while it is open");
-assert.match(am, /questionHome\(/, "the box keeps only the coordinator's own questions");
+/* 💬 QHUB5 Part 2 (J, 29 Nov: "i just want them in one place"): panes no longer draw a question; every one is in the
+   coordinator's chat, under its newest message (tests/qhub5-one-place.mjs). questionHome stays for other callers. */
+assert.match(am, /const QUESTIONS_IN_PANES = false/, "no question card in a pane");
 const card = readFileSync(new URL("../src/features/agents/coordpanel/QuestionInChat.tsx", import.meta.url), "utf8");
 assert.match(card, /oldHelperSkip\(/, "Skip still tells the coordinator on an old Helper");
 console.log("qhub4-where: all checks passed");
