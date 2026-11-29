@@ -2,7 +2,7 @@
 /**
  * ✨ NEWSGO (J, 28 Nov 2026: "clicking on this also never always takes me to an example").
  *
- * For every line of the last 10 merges in `src/data/whats-new.json`, in a fresh Builder (real presses on the card):
+ * For every line of the last 10 merges (`tests/lib/whats-new.mjs`: the numbered file and the one-file entries), in a fresh Builder (real presses on the card):
  *   1. an added line, pressed, ends with its part outlined on screen: the line opens what shows it first (the
  *      coordinator panel, its terminal, Settings, a picture round, two columns), else a made-up example labelled
  *      "Demo";
@@ -18,12 +18,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { loadMerges } from "./lib/whats-new.mjs";
 const { chromium } = createRequire(import.meta.url)("playwright-core");
 const BASE = (process.argv[2] ?? "http://localhost:3134").replace(/\/$/, "");
 const N = Number(process.argv[3] ?? 10);
 const here = dirname(fileURLToPath(import.meta.url));
-const data = JSON.parse(readFileSync(join(here, "..", "src", "data", "whats-new.json"), "utf8"));
-const merges = [...data.merges].sort((a, b) => a.merge - b.merge).slice(-N);
+const merges = [...loadMerges()].sort((a, b) => a.merge - b.merge).slice(-N);
 const from = merges[0].merge - 1;
 const ONLY = process.env.ONLY ? new RegExp(process.env.ONLY) : null;
 const lines0 = merges.flatMap((m) => [

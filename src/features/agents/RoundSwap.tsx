@@ -30,6 +30,7 @@ import { ASK_URL } from "./Decisions";
 import { STATE_COLOUR, chosenKeys, isMultiSet, pictureKind, pictureUrl, setOf, type Crop, type RoundSet } from "./lanes";
 import type { Slide } from "./manager";
 import { LiveBoundary, livePart } from "./live";
+import { ClipOption, useClipFiles } from "./rounds/ClipOption";
 import { setShownOption } from "./shownOption";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
@@ -195,6 +196,8 @@ export function LiveOption({ part, variant, w, h, attrs, style, fallback }: { pa
   );
 }
 const liveOf = (s: Slide) => (s.kind === "round" ? s.r.live?.part : undefined);
+/** 🎬 CLIPS: the round an option belongs to (a question has no model files). */
+const roundOfSlide = (s: Slide) => (s.kind === "round" ? s.r : null);
 
 /**
  * 🧩 SETPICK 4 part F2 (J's mark 2, 27 Nov: "I should see only max 3 of these on screen at once with a wrap around cycle
@@ -260,6 +263,7 @@ function OptionRing({ list, cell, gap, active, onActive }: { list: Option[]; cel
  * screen (items 1 to 4).
  */
 export function RoundGrid({ slide, base, onChoose, onAnswer }: { slide: Slide; base: string; onChoose: (s: Slide, key: string) => Promise<string>; onAnswer?: OnAnswer }) {
+  const clips = useClipFiles(roundOfSlide(slide));
   const options = React.useMemo(() => optionsOf(slide), [slide]);
   const [box, size] = useSize<HTMLDivElement>();
   const [said, setSaid] = React.useState("");
@@ -294,7 +298,9 @@ export function RoundGrid({ slide, base, onChoose, onAnswer }: { slide: Slide; b
       <div key={o.key} data-manager-slide-option={o.key} className="flex min-w-0 flex-col gap-1">
         <button type="button" data-round-open={o.key} title={side ? "Bring this one to the middle" : "Full screen: swap with ← →"} onClick={() => (side ? side() : setFull(i))} style={{ padding: 0, border: 0, background: "none", cursor: side ? "pointer" : "zoom-in", display: "block" }}>
           <LiveOption part={liveOf(slide)} variant={o.variant} w={fit.pw} h={fit.ph} attrs={{ "data-manager-slide-live": o.key }} style={{ borderRadius: 4, ...(o.chosen ? { boxShadow: "0 0 0 2px #3dffae" } : null) }}
-            fallback={<Pic src={src} kind={kind} crop={o.crop} w={fit.pw} h={fit.ph} title={`${o.label}, as drawn`} attrs={{ "data-manager-slide-picture": o.key }} style={{ borderRadius: 4, ...(o.chosen ? { boxShadow: "0 0 0 2px #3dffae" } : null) }} />} />
+            fallback={(() => { const pic = <Pic src={src} kind={kind} crop={o.crop} w={fit.pw} h={fit.ph} title={`${o.label}, as drawn`} attrs={{ "data-manager-slide-picture": o.key }} style={{ borderRadius: 4, ...(o.chosen ? { boxShadow: "0 0 0 2px #3dffae" } : null) }} />;
+              const r = roundOfSlide(slide);
+              return r ? <ClipOption round={r} optionKey={o.key} picture={o.picture} file={clips[o.key]} w={fit.pw} h={fit.ph} style={{ borderRadius: 4, ...(o.chosen ? { boxShadow: "0 0 0 2px #3dffae" } : null) }} fallback={pic} /> : pic; })()} />
         </button>
         <div className="flex min-w-0 items-center gap-2" style={{ height: UNDER - 8 }}>
           <span className="min-w-0 flex-1 truncate" title={o.desc || o.label} style={{ fontSize: 13, color: INK, textShadow: "0 1px 3px #000" }}>
@@ -383,6 +389,7 @@ export function SwapButton({ slide, base, onChoose, onAnswer, style }: { slide: 
 
 export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose, inStage = false }: { slide: Slide; base: string; start?: number; onChoose: (s: Slide, key: string) => Promise<string>; onAnswer?: OnAnswer; onClose: () => void; /** 🧩 SETPICK 3: fills the box it is put in (the space right of the panel) instead of the whole screen. */ inStage?: boolean }) {
   const options = React.useMemo(() => optionsOf(slide), [slide]);
+  const clips = useClipFiles(roundOfSlide(slide));
   const [at, setAt] = React.useState(() => Math.min(Math.max(0, start), Math.max(0, options.length - 1)));
   /* The option seen before this one (Space flicks to it), and whether Space is held now. */
   const [prev, setPrev] = React.useState<number | null>(null);
@@ -519,7 +526,9 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
              picture sits on the workspace like any part, no bars or black behind it; full screen keeps its slim edges. */
           const placed: React.CSSProperties = { position: "absolute", left: Math.round((size.w - w) / 2), top: Math.round((size.h - h) / 2), visibility: on ? "visible" : "hidden", ...(inStage ? { background: "transparent", boxShadow: "0 8px 30px rgba(0,0,0,.45)" } : { boxShadow: `-2px 0 0 ${tone}, 2px 0 0 ${tone}` }) };
           return <LiveOption key={x.key} part={liveOf(slide)} variant={x.variant} w={w} h={h} attrs={{ "data-swap-live": x.key, "data-on": on ? "1" : "0" }} style={placed}
-            fallback={<Pic src={src} kind={kind} crop={x.crop} w={w} h={h} title={`${x.key.toUpperCase()} ${x.label}`} attrs={{ "data-swap-picture": x.key, "data-on": on ? "1" : "0" }} style={placed} />} />;
+            fallback={(() => { const pic = <Pic src={src} kind={kind} crop={x.crop} w={w} h={h} title={`${x.key.toUpperCase()} ${x.label}`} attrs={{ "data-swap-picture": x.key, "data-on": on ? "1" : "0" }} style={placed} />;
+              const r = roundOfSlide(slide);
+              return r ? <ClipOption round={r} optionKey={x.key} picture={x.picture} file={clips[x.key]} w={w} h={h} attrs={{ "data-swap-clip": x.key, "data-on": on ? "1" : "0" }} style={placed} fallback={pic} /> : pic; })()} />;
         }) : null}
         </div>
         {zv.z > 1 ? <button type="button" data-swap-zoom-reset="" title="Back to fit (0, or a double-click)" onClick={() => setView({ z: 1, x: 0, y: 0 })} onPointerDown={(e) => e.stopPropagation()}

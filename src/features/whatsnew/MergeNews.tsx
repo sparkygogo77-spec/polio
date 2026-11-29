@@ -28,7 +28,7 @@ import { createPortal } from "react-dom";
 import { VOID } from "@/core/ui/void";
 import { onScreen } from "./registry";
 import { autoAllowed } from "./store";
-import { ghostBox, lastFew, rangeWords, readSeen, unseen, writeSeen, type MergeEntry, type Removed, type Show } from "./merges";
+import { MERGES, ghostBox, lastFew, rangeWords, readSeen, unseen, writeSeen, type MergeEntry, type Removed, type Show } from "./merges";
 import { drawn, runPath, tipSpot } from "./show";
 import { runSteps, undoSteps, until } from "./open";
 import { DEMOS } from "./demos";
@@ -152,7 +152,13 @@ export function MergeNews() {
 
   /* The ⋯ "What's new" press: the last few again. */
   React.useEffect(() => {
-    const go = () => { setLeaving(false); setRun({ list: lastFew(3), replay: true }); };
+    /* 📰 WHATSNEW: `detail.merge` (a test, or a link) asks for that one merge instead of the last few. */
+    const go = (e: Event) => {
+      const want = (e as CustomEvent<{ merge?: number } | null>).detail?.merge;
+      const one = want == null ? [] : MERGES.filter((m) => m.merge === want);
+      setLeaving(false);
+      setRun({ list: one.length ? one : lastFew(3), replay: true });
+    };
     window.addEventListener(MERGE_NEWS_EVENT, go);
     return () => window.removeEventListener(MERGE_NEWS_EVENT, go);
   }, []);
@@ -229,8 +235,7 @@ export function MergeNews() {
 
   const clear = React.useCallback(() => {
     if (!run || leaving) return;
-    const top = Math.max(...run.list.map((m) => m.merge));
-    writeSeen(top);
+    writeSeen(run.list);
     demoOff();
     undoSteps();
     setMissed([]);
