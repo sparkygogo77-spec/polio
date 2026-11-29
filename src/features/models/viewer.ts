@@ -744,6 +744,13 @@ export class ModelStage {
     this.place(az, po, this.fitDistance(this.radius), this.center);
   }
 
+  /** 🎬 CLIPS: the whole model from `azimuth`° round and `polar`° down from straight above (a round's camera angle). */
+  aim(azimuth: number, polar: number) {
+    this.turntable = false;
+    this.leaveFollow();
+    this.place(azimuth, Math.min(179, Math.max(1, polar)), this.fitDistance(this.radius), this.center);
+    this.dirty = true;
+  }
   /** Blender's numpad views: 1 front, 3 right, 7 top; with Ctrl the opposite side. */
   view(name: ViewName) {
     this.leaveFollow();
