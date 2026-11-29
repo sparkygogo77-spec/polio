@@ -1734,6 +1734,16 @@
         { "words": "Library pictures load, and its .blend and Mod downloads save", "where": "[data-lib-picture]", "explain": "The pictures were broken images: they now come through the Helper the same way the C-Panel Files pictures do.", "in": "C-Panel head → Library" }
       ],
       "removed": []
+    },
+    {
+      "merge": "lane",
+      "commit": "lane",
+      "at": "2026-11-29T18:00:00Z",
+      "added": [
+        { "words": "One thing in the workspace at a time: opening the Library, Graphs, the Kits page, a model, a question or a picture round shuts whichever was there", "where": "[data-lib]", "in": "C-Panel head", "explain": "Nothing opens on top of something else any more; a round also opens its chat page in the C-Panel." },
+        { "words": "Library tiles bigger, closer together", "where": "[data-lib-grid]", "in": "C-Panel head → Library", "explain": "Fewer, larger pictures per row with thinner gaps." }
+      ],
+      "removed": []
     }
   ]
 }

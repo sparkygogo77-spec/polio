@@ -211,11 +211,11 @@ export function LibraryView() {
         <span role="group" aria-label="Sort" style={{ display: "inline-flex", gap: 4 }}>{BY.map((b) => <button key={b.k} type="button" data-lib-sort={b.k} aria-pressed={by === b.k} style={pill(LIB_COLOUR, by === b.k)} onClick={() => setBy(b.k)}>{b.w}</button>)}</span>
         <span role="group" aria-label="Show" style={{ display: "inline-flex", gap: 4 }}>{SHOW.map((s) => <button key={s.k} type="button" data-lib-show={s.k} aria-pressed={show === s.k} style={pill(s.k === "old" ? OLD : LIB_COLOUR, show === s.k)} onClick={() => setShow(s.k)}>{s.w}</button>)}</span>
       </div>
-      <div className="flex min-h-0 flex-1" style={{ gap: 10 }}>
+      <div className="flex min-h-0 flex-1" style={{ gap: 8 }}>
         <nav data-lib-tree="" aria-label="Folders" style={{ width: 210, flexShrink: 0, overflowY: "auto", paddingRight: 4, borderRight: "1px solid rgba(255,255,255,.12)" }}>
           <Tree list={tree} at={atKey} setAt={setAt} />
         </nav>
-        <div data-lib-grid="" style={{ flex: 1, minWidth: 0, overflowY: "auto", display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gridAutoRows: "max-content", gap: 10, alignContent: "start" }}>
+        <div data-lib-grid="" style={{ flex: 1, minWidth: 0, overflowY: "auto", display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gridAutoRows: "max-content", gap: 6, alignContent: "start" }}>
           {models.length ? models.map((m) => <Tile key={`${m.project}/${m.path}`} m={m} />) : <div data-lib-empty="" style={{ color: DIM, fontSize: 12.5 }}>{q ? `No model here has "${q}" in its name.` : show === "old" ? "Nothing old here." : "Nothing here."}</div>}
         </div>
       </div>

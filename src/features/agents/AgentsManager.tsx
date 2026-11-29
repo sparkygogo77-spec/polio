@@ -68,6 +68,7 @@ import { FilesPanel } from "./coordpanel/files/FilesPanel";
 import { KitBadge } from "./skilltree/KitIcon";
 import { KitText } from "./skilltree/KitText";
 import { useFiles } from "./coordpanel/files/store";
+import { useWorkspaceSlot } from "./workspace";
 import { PanelCycler } from "./coordpanel/cycler/Cycler";
 import { ChatRoom } from "./limits/ChatRoom";
 import { RunningOnPc } from "./running/RunningOnPc";
@@ -1473,6 +1474,18 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   const showSlide = (id: string) => { const at = slides.findIndex((x) => x.id === id); if (at >= 0) setSlideAt(at); return at >= 0; };
   /* 🧩 SETPICK 4 part F1: the round or picture question open in the board's place; its chat is who the column's box talks to. */
   const openSlide = isDocked && slideAt !== null ? slides[Math.min(slideAt, slides.length - 1)] ?? null : null;
+  /* 🧭 WORKSPACE2: a round or question, or a check's picture, is the one thing in the workspace: opening the Library,
+     Graphs, the skill tree or a model shuts it, and opening it shuts them. */
+  useWorkspaceSlot("round", slideAt !== null && slides.length > 0, () => { setSlideAt(null); setStageWide(false); });
+  useWorkspaceSlot("check", !!shownCheck, () => { if (shownCheck) setOpened(null); });
+  /* …and the C-Panel shows what belongs to it: the asking chat's page, unless J already has a page open there. */
+  const slideChat = openSlide?.chat?.id ?? null;
+  React.useEffect(() => {
+    if (!slideChat) return;
+    const col = cols.find((c) => c.coord?.id === slideChat || c.panes.some((p) => p.id === slideChat) || c.foot.some((p) => p.id === slideChat));
+    if (col) setOpened((o) => o ?? { col: col.id, kind: "cube", chat: slideChat });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slideChat]);
   const stack = {
     shown: slideAt !== null ? slides[Math.min(slideAt, slides.length - 1)]?.id ?? null : null, filled: fill,
     onShow: (id: string) => { if (showSlide(id)) setFill(false); },
