@@ -499,8 +499,9 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
   const view = (
     <div data-swap={slide.id} data-swap-in-stage={inStage ? "1" : undefined} data-swap-at={options[at]?.key ?? ""} data-swap-shown={o?.key ?? ""} data-swap-held={held ? "1" : "0"} role="dialog" aria-modal="true" aria-label={`${slide.title}, full screen`}
       className={inStage ? "absolute inset-0" : "fixed inset-0"} style={{ zIndex: inStage ? 6 : 2147483646, background: inStage ? "transparent" : "#000", color: INK, fontFamily: mono, textShadow: "none" }} onWheel={(e) => e.stopPropagation()}>
+      {/* 📋 QHUB (J, 29 Nov: "i cannot switch options"): the options not in view stay hidden inside too, or live and clip options all showed at once. */}
       {/* 🎨 ICONS: on the board, the round's grid, bar and words step out of sight while one picture is singled out. */}
-      {inStage ? <style data-swap-veil="">{"[data-slide-main] *{visibility:hidden}[data-swap-in-stage],[data-swap-in-stage] *{visibility:visible}"}</style> : null}
+      {inStage ? <style data-swap-veil="">{"[data-slide-main] *{visibility:hidden}[data-swap-in-stage],[data-swap-in-stage] *{visibility:visible}[data-swap-in-stage] [data-on='0'],[data-swap-in-stage] [data-on='0'] *{visibility:hidden}"}</style> : null}
       {/* Every picture laid out at once, only the one in view shown: the swap is instant and nothing moves. */}
       {/* 🧩 SETPICK 3 (J: "zoomed images … should atleast have a slim border on the left and right side"): the picture
           never reaches the sides, carries a slim edge left and right in its chat's colour, and stops above the answer line. */}
