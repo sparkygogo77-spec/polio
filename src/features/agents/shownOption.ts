@@ -13,3 +13,12 @@ export function questionContext(about: { id: string; title: string }, shown: Sho
   const opt = shown && shown.id === about.id ? `, looking at ${shown.key.toUpperCase()} (${shown.label})` : "";
   return `about "${about.title}" (${about.id})${opt}`;
 }
+
+/**
+ * 📋 QHUB2 (J, 29 Nov: "when questions come up i want them routed here into the chat with my main coordinator"): the
+ * option the coordinator chat's question card asked the board to show. The swap view follows it (and starts on it);
+ * `n` changes on every press, so pressing the same letter again still lands.
+ */
+export type Want = { id: string; key: string; n: number } | null;
+export const useWantOption = create<{ want: Want }>(() => ({ want: null }));
+export const wantOption = (id: string, key: string) => useWantOption.setState((s) => ({ want: { id, key, n: (s.want?.n ?? 0) + 1 } }));

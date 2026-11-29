@@ -1,0 +1,31 @@
+// 📋 QHUB2 (J, 29 Nov 05:27): an open question shows in the green coordinator's chat, naming and linking the chat
+// that asked it, with A/B/C swap, Choose, Tweak, Skip and Previous / Next; a letter there swaps the board's option.
+// Red on base (no card, no want store), green on the branch. Run: node tests/qhub2-chat-question.mjs (no server).
+import assert from "node:assert/strict";
+import { readFileSync, existsSync } from "node:fs";
+const src = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
+
+// 1. The board's option follows a letter pressed in the chat (the store, and the swap view listening to it).
+const { useWantOption, wantOption } = await import("../src/features/agents/shownOption.ts");
+assert.equal(typeof wantOption, "function", "the chat card can ask the board for an option");
+wantOption("r1", "b"); const a = useWantOption.getState().want;
+wantOption("r1", "b"); const b = useWantOption.getState().want;
+assert.deepEqual([a.id, a.key], ["r1", "b"]);
+assert.ok(b.n > a.n, "pressing the same letter again still lands");
+const swap = src("src/features/agents/RoundSwap.tsx");
+assert.ok(swap.includes("useWantOption((x) => x.want)") && swap.includes("useWantOption.getState().want"), "swap view starts on and follows the asked option");
+
+// 2. The card: asking chat linked, letters, Choose, Tweak, Skip, Previous / Next, count.
+const p = "src/features/agents/coordpanel/QuestionInChat.tsx";
+assert.ok(existsSync(new URL(`../${p}`, import.meta.url)), "the card exists");
+const card = src(p);
+for (const k of ["data-chat-question-from", "openChatLink(chat.id)", "data-chat-question-letter", "data-chat-question-swap", "data-chat-question-choose", "data-chat-question-tweak", "data-chat-question-skip", 'data-chat-question-step="prev"', 'data-chat-question-step="next"', "{at + 1} of {n}"])
+  assert.ok(card.includes(k), `card has ${k}`);
+
+// 3. It sits in the current coordinator's chat, over its line, and drives the board.
+const mv = src("src/features/agents/panel/MessageVoid.tsx");
+assert.ok(/\{card\}\r?\n\s*<form data-void-input=/.test(mv), "the chat draws the card just over its line");
+const am = src("src/features/agents/AgentsManager.tsx");
+assert.ok(am.includes("card={col.current && slides.length ? <QuestionInChat"), "only the current coordinator's chat holds it");
+assert.ok(/const showInChat[\s\S]{0,300}setSlideAt\(at\);[\s\S]{0,80}setFill\(true\); wantOption\(sl\.id, key\)/.test(am), "a letter opens the question on the board with that option big");
+console.log("qhub2-chat-question: ok");
