@@ -121,7 +121,7 @@ try {
   check("4. one folder icon in the chat's colour", (await key.count()) === 1 && /63, 182, 255/.test(await key.evaluate((el) => getComputedStyle(el).color)));
   await key.click();
   await page.waitForTimeout(500);
-  check("4. a press asks the Helper to open work-viewer", POSTS.some((p) => p.startsWith("/pack/lane") && p.includes('"viewer"')), POSTS.join(" | "));
+  check("4. a press opens the projects in the panel (💬 CARDLINE)", await page.evaluate(() => window.__cpanelFiles?.state().open === true));
   check("no page errors", errors.length === 0, errors.join(" | ").slice(0, 200));
 } catch (e) { check("ran to the end", false, String(e.message).slice(0, 200)); }
 await browser.close();
