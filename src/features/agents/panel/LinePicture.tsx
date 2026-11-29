@@ -16,7 +16,7 @@ export function workspaceBox(): Box {
   return { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
 }
 
-export function LinePicture({ src, n, edge, onDelete }: { src: string; n: number; edge: string; onDelete: () => void }) {
+export function LinePicture({ src, n, edge, onDelete, w = 30, h = 22 }: { src: string; n: number; edge: string; onDelete: () => void; w?: number; h?: number }) {
   const [big, setBig] = React.useState<Box | null>(null);
   return (
     <>
@@ -25,7 +25,7 @@ export function LinePicture({ src, n, edge, onDelete }: { src: string; n: number
         onClick={() => { setBig(null); onDelete(); }}
         style={{ display: "inline-flex", flex: "none", padding: 0, border: "none", background: "transparent", cursor: "pointer" }}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={src} alt={`Picture ${n} of your message`} draggable={false} style={{ width: 30, height: 22, objectFit: "cover", borderRadius: 4, border: `1px solid ${edge}` }} />
+        <img src={src} alt={`Picture ${n} of your message`} draggable={false} style={{ width: w, height: h, objectFit: "cover", borderRadius: 4, border: `1px solid ${edge}` }} />
       </button>
       {big ? createPortal(
         <div data-void-picture-big={n} aria-hidden style={{ position: "fixed", ...big, zIndex: 90, pointerEvents: "none", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, boxSizing: "border-box", background: "rgba(0,0,0,.55)" }}>
