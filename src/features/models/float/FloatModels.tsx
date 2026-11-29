@@ -10,7 +10,7 @@
  */
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { Camera, ChevronLeft, ChevronRight, Circle, GripHorizontal, PenLine, Square, X } from "lucide-react";
+import { Camera, ChevronLeft, ChevronRight, Circle, GripHorizontal, Pause, PenLine, Play, Square, X } from "lucide-react";
 import { closeMarkup, openMarkup } from "@/features/markup/store";
 import { noteCamera, notePlay, noteStill, noteStroke, startRecording, stopRecording, useRecording } from "./record";
 import { PlayBar } from "../PlayBar";
@@ -60,6 +60,7 @@ function installHook(page: () => Box | null) {
       return { show: st.show, climax: st.climax(), frame: st.frameBox(), shared: st.sharedFrame(), pos: [p.x, p.y, p.z], target: [t.x, t.y, t.z], dist: p.distanceTo(t), driven: st.controls.enabled, time: tl?.time ?? null, follow: st.follow, hidden: st.hiddenInFirst() };
     },
     toCentre: (i: number) => bringToCentre(i),
+    holdAt: (id: string, seconds: number) => { const st = live.get(id)?.stage; if (st) { st.seek(seconds); st.paused = true; st.dirty = true; } },
     follow: (id: string, code: "1P" | "3P-BACK" | "3P-FRONT" | null) => live.get(id)?.stage.setFollow(code),
     /** The canvas's alpha at a fraction of its box (0 = clear). */
     alphaAt: (id: string, fx: number, fy: number) => {
@@ -73,6 +74,10 @@ function installHook(page: () => Box | null) {
       return g.getImageData(Math.min(c.width - 1, Math.floor(fx * c.width)), Math.min(c.height - 1, Math.floor(fy * c.height)), 1, 1).data[3];
     },
     remove: (id: string) => removeFloating(id),
+    /* ⚙ ENGINE (tests/engine.mjs): what a view did (frames, shadow maps, in frame), the sun, and a pixel of the model. */
+    engine: (id: string) => live.get(id)?.stage.engineStats() ?? null,
+    lookAtSun: (id: string) => live.get(id)?.stage.lookAtSun(),
+    pixelAt: (id: string, p: [number, number, number]) => live.get(id)?.stage.pixelAt(p) ?? null,
     /** 🐢 STUTTER: what the model's renderer holds on the GPU now (tests/stutter.mjs). */
     memory: (id: string) => { const r = live.get(id)?.stage.renderer; return r ? { geometries: r.info.memory.geometries, textures: r.info.memory.textures, programs: r.info.programs?.length ?? 0 } : null; },
     /* 🏮 MODELBOARD: open one in view (the C-Panel's press), step on, play / pause, the background round. */
@@ -330,6 +335,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       ) : null}
       {/* ✏ MARKPROMPT: each mark's words in the scene beside its ink; its key is the view (and frame) it was drawn at. */}
       {session && !side ? <MarkWords3d session={session} spots={marks.words} width={marks.width} /> : null}
+      {side ? <SidePause id={m.id} /> : null}
       {marks.away.map((a) => (
         <React.Fragment key={a.stroke}>
           <button
@@ -471,6 +477,26 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
 }
 
 /**
+ * 🎥 TAKEVIEW part 2 (J, 29 Nov 2026: "while 4 are running simultaneously i cant space pause or even click the button to
+ * pause a single one"): each side take has its own pause key; it holds only that take.
+ */
+function SidePause({ id }: { id: string }) {
+  const [paused, setPaused] = React.useState(() => !!live.get(id)?.stage.paused);
+  React.useEffect(() => {
+    const iv = window.setInterval(() => setPaused(!!live.get(id)?.stage.paused), 250);
+    return () => window.clearInterval(iv);
+  }, [id]);
+  return (
+    <button type="button" data-take-pause={id} aria-pressed={paused} aria-label={paused ? "Play this take" : "Pause this take"} title={paused ? "Play this take" : "Pause this take on this frame"}
+      className="tactile absolute inline-flex items-center justify-center rounded-md" style={{ left: 8, bottom: 10, width: 28, height: 26, zIndex: 4, color: "#04121c", background: "#ff9238", border: 0 }}
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => { e.stopPropagation(); const st = live.get(id)?.stage; if (st) { st.paused = !st.paused; st.dirty = true; setPaused(st.paused); } }}>
+      {paused ? <Play className="size-3.5" fill="currentColor" /> : <Pause className="size-3.5" fill="currentColor" />}
+    </button>
+  );
+}
+
+/**
  * 🔭 MODELFOCUS: where the focused models and pieces stand, side by side (`split/SplitStage.tsx`). The board's pane, above the console (`--console-h`, set by the
  * console), fixed: the board steps out of sight so the model sits alone on the nebula.
  */
@@ -601,6 +627,23 @@ export function FloatModels({ zoom, page }: { zoom: number; page: Box }) {
       for (const id of ids) { const st = live.get(id)?.stage; if (st?.show) { st.setShowcase(null); st.reset(); } }
     };
   }, [linked, modelCols]);
+  /* 🎥 TAKEVIEW part 2: Space with no take in view (the bar's own Space then has nothing): every take on the board together. */
+  const inView = columns.some((c) => c.kind === "model");
+  React.useEffect(() => {
+    if (inView) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      const t = e.target as HTMLElement | null;
+      if (t?.closest?.("input, textarea, select, [contenteditable=true], [role=slider]")) return;
+      const stages = useFloatModels.getState().models.map((m) => live.get(m.id)?.stage).filter((x): x is ModelStage => !!x && !!x.timeline());
+      if (!stages.length) return;
+      e.preventDefault();
+      const pause = stages.some((st) => !st.paused);
+      for (const st of stages) { st.paused = pause; st.dirty = true; }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [inView]);
   const lost = useLostView((s) => s.name);
   React.useEffect(() => { if (!lost) return; const t = setTimeout(() => useLostView.setState({ name: null }), 8000); return () => clearTimeout(t); }, [lost]);
   return (

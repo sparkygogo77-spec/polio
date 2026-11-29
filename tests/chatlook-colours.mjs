@@ -98,10 +98,15 @@ if (BASE) {
     await page.waitForTimeout(800);
   }
   if (SHOTS) await page.locator("[data-agents-left]").first().screenshot({ path: `${SHOTS}/panes-open.png` });
-  /* The question shows either as the chat's card (QuestionInChat: "Question 🕷 SPIDER") or whole in the pane ("asked by 🕷 SPIDER"). */
+  /* The question shows either whole in the pane ("asked by 🕷 SPIDER") or, since 💬 QHUB5, as the one card under the
+     coordinator's newest message ("Question 🕷 SPIDER"): open the coordinator's messages when the pane has none. */
+  if (!(await page.locator(`[data-manager-pane="${spider?.id}"] [data-manager-asked-by]`).count())) {
+    const plus = page.locator('[data-agents-left] [data-terminal-toggle][aria-expanded="false"]').first();
+    if (await plus.count()) { await plus.click(); await page.waitForTimeout(1000); }
+  }
   const q = await page.evaluate((id) => {
     const pane = document.querySelector(`[data-manager-pane="${id}"]`);
-    const f = pane?.querySelector("[data-chat-question-from]");
+    const f = pane?.querySelector("[data-chat-question-from]") ?? document.querySelector("[data-agents-left] [data-chat-question-from]");
     if (f) return { kind: "card", text: f.textContent, tone: f.getAttribute("data-chat-tone"), colour: getComputedStyle(f).color };
     const by = pane?.querySelector("[data-manager-asked-by] [data-manager-emoji]");
     return by ? { kind: "asked-by", text: by.textContent, tone: by.getAttribute("data-chat-tone"), colour: getComputedStyle(by).boxShadow.match(/rgb\([^)]*\)/)?.[0] ?? "" } : null;
