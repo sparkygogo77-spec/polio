@@ -12,8 +12,8 @@
  */
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { ChevronsUp, Footprints, Moon, Plane, RotateCcw, RotateCw, Spline, X, Zap } from "lucide-react";
-import { DEFAULTS, MOVES, SCENES, TUNE, type MoveId, type SceneName, type TuneKey } from "./physics";
+import { ArrowDownToLine, ChevronsUp, Footprints, Gauge, Moon, Plane, PlaneTakeoff, RotateCcw, RotateCw, Spline, X, Zap } from "lucide-react";
+import { DEFAULTS, FROM_GAME, MOVES, SCENES, TUNE, type MoveId, type SceneName, type TuneKey } from "./physics";
 import type { PlayStage } from "./PlayStage";
 
 type Numbers = ReturnType<PlayStage["readout"]>;
@@ -23,7 +23,7 @@ const PANEL = "rgba(10,6,20,.82)";
 const EDGE = "1px solid rgba(255,255,255,.22)";
 const ICON: Record<MoveId, { icon: typeof Zap; tint: string }> = {
   move: { icon: Footprints, tint: "#9db4ff" }, swing: { icon: Spline, tint: "#5dffa8" }, zip: { icon: Zap, tint: "#ffe45d" }, flip: { icon: RotateCw, tint: "#ff9bd2" },
-  superjump: { icon: ChevronsUp, tint: "#7dffd9" }, flight: { icon: Plane, tint: "#6fd0ff" }, moon: { icon: Moon, tint: "#d9dcf0" },
+  superjump: { icon: ChevronsUp, tint: "#7dffd9" }, superspeed: { icon: Gauge, tint: "#ff8a5d" }, landing: { icon: ArrowDownToLine, tint: "#b6ff5d" }, takeoff: { icon: PlaneTakeoff, tint: "#5de4ff" }, flight: { icon: Plane, tint: "#6fd0ff" }, moon: { icon: Moon, tint: "#d9dcf0" },
 };
 const KEEP = "polio.playtest.v2";
 
@@ -92,7 +92,7 @@ export function Playtest({ onClose, first = "tower" }: { onClose: () => void; fi
   const set = (k: TuneKey, v: number) => { TUNE[k] = v; keep(folded); redraw(); };
   const fold = (id: MoveId) => setFolded((f) => { const next = f.includes(id) ? f.filter((x) => x !== id) : [...f, id]; keep(next); return next; });
   const f1 = (v: number | null | undefined, u = "") => (v === null || v === undefined ? "–" : `${v.toFixed(1)}${u}`);
-  const state = n ? [n.flying && "flying", n.sprinting && "sprinting", n.crouching && (n.charge >= TUNE.superArmed ? "charged" : "crouching"), n.zip && "zip", n.flip !== null && "flip", n.onMoon && "moon's pull"].filter(Boolean).join(" · ") : "";
+  const state = n ? [n.flying && "flying", n.sprinting && "sprinting", n.crouching && (n.charge >= TUNE.superArmed ? "charged" : "crouching"), n.zip && "zip", n.flip !== null && "flip", n.onMoon && "moon's pull", n.superSpeed && "super speed", n.landing].filter(Boolean).join(" · ") : "";
 
   return createPortal(
     <div data-playtest="" role="dialog" aria-label="Sandbox: play the moves" style={{ position: "fixed", left: box.left, top: box.top, width: box.width, height: box.height, zIndex: 47, overflow: "hidden", fontFamily: "Inter, system-ui, sans-serif" }}
@@ -147,6 +147,9 @@ export function Playtest({ onClose, first = "tower" }: { onClose: () => void; fi
                 <b data-playtest-value={s.key} style={{ minWidth: 30, fontVariantNumeric: "tabular-nums", color: TUNE[s.key] === DEFAULTS[s.key] ? "#fff" : "#ffcf5d" }}>{TUNE[s.key]}{s.unit ?? ""}</b>
               </label>
             ))}
+            {m.sliders.some((s) => FROM_GAME.includes(s.key) || TUNE[s.key] !== DEFAULTS[s.key]) ? (
+              <button type="button" data-playtest-mygame={m.id} title={`Put ${m.name} back to your game (lanternring-tuning.json and Ring Lab picks)`} className="tactile inline-flex shrink-0 items-center" style={{ ...chip, height: 17, padding: "0 5px", fontSize: 10, background: "rgba(255,255,255,.08)" }} onClick={() => { for (const s of m.sliders) TUNE[s.key] = DEFAULTS[s.key]; keep(folded); redraw(); }}>Reset to my game</button>
+            ) : null}
           </div>
         ); })}
         {folded.length ? (

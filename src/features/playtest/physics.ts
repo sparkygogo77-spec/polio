@@ -61,10 +61,48 @@ export const DEFAULTS = {
   superHeight: 28,
   /** Height the moment it is armed, blocks. */
   superMin: 6,
-  /** Seconds of crouch until it is armed. */
-  superArmed: 0.35,
-  /** Seconds of crouch until full. */
-  superFull: 1.25,
+  /** Seconds of crouch until it is armed (his game: super_jump_arm 0.45). */
+  superArmed: 0.45,
+  /** Seconds of crouch until full (his game: super_jump_charge 1.75). */
+  superFull: 1.75,
+
+  /* 🎮 PLAYTEST3: J's own game, read from .minecraft/config/lanternring-tuning.json and lanternring-lab.json (29 Nov). */
+  /** Super speed (superSprint FAST): seconds of sprint before it reaches full (super_sprint_build 1.5). */
+  superSprintBuild: 1.5,
+  /** FAST: the super speed, blocks/s (BELIEVED: the code's number is not written down; 5x the sprint). */
+  superSprint: 28,
+  /** Sprint carry S5B: how high the lantern is carried, degrees (pass 227 "S5b higher 57°"; looks only). */
+  sprintCarry: 57,
+  /** Super landing E1: seconds you are held in the landing (super_landing 1.15). */
+  landHold: 1.15,
+  /** Crater SURFACE (every landing): top radius on grass, blocks, scaled by clamp(drop / 28, 0.7, 1.5). */
+  craterRadius: 3,
+  /** A fall faster than this, blocks/s, lands as a super landing (a full jump lands near 40). */
+  landHard: 18,
+  /** Landing slide DISSOLVE: slides once faster than this along the ground, blocks/s (pass 400 A1: 8). */
+  slideFrom: 8,
+  /** The longest slide, blocks (pass 400: min(5, 5 × speed / 28)). */
+  slideMost: 5,
+  /** Soft landing L4: double-tap Space within this height of the ground drops you in, blocks (pass 405: about 5). */
+  softFrom: 5,
+  /** L4: forward carry from the tap to touchdown, blocks (J: "0.3 carry blocks"). */
+  softCarry: 0.3,
+  /** L4: seconds from the tap to touchdown (0.30 s). */
+  softTime: 0.3,
+  /** Take-off F2 / standing S2A: double-tap Space on the ground springs you up this high, blocks (pass 407: 2.2). */
+  takeoffHeight: 2.2,
+  /** S2A: seconds to 90% of the climb (2 ticks). */
+  takeoffTime: 0.1,
+  /** Flight slam H6: a dive in flight this near the ground slams down, blocks (H6 = 6). */
+  slamHeight: 6,
+  /** The slam's dive: at least this steep, degrees (pass 510: 40). */
+  slamPitch: 40,
+  /** And at least this fast, blocks/s (pass 510: 20). */
+  slamSpeed: 20,
+  /** Flight slam lock: seconds held on touchdown (flight_slam_lock 0.9). */
+  slamLock: 0.9,
+  /** Screen shake SUBTLE: the most the view shakes, degrees (BELIEVED). */
+  shake: 0.5,
 
   /* Flight (compile.md: "allow me to fly once im flying"; moon.md: the ring holds a speed) */
   /** Flight speed, blocks/s (moon.md "super-speed"). */
@@ -91,7 +129,9 @@ export type TuneKey = keyof Tune;
 /** The live numbers. */
 export const TUNE: Tune = { ...DEFAULTS };
 
-export type MoveId = "move" | "swing" | "zip" | "flip" | "superjump" | "flight" | "moon";
+export type MoveId = "move" | "superspeed" | "swing" | "zip" | "flip" | "superjump" | "landing" | "takeoff" | "flight" | "moon";
+/** The keys whose first value is J's own game (the "my game" button puts these back). */
+export const FROM_GAME: TuneKey[] = ["superArmed", "superFull", "superSprintBuild", "superSprint", "sprintCarry", "landHold", "craterRadius", "slideFrom", "slideMost", "softFrom", "softCarry", "softTime", "takeoffHeight", "takeoffTime", "slamHeight", "slamPitch", "slamSpeed", "slamLock", "shake"];
 export type Slider = { key: TuneKey; label: string; min: number; max: number; step: number; unit?: string };
 /** Each move (an "addition"): its line of sliders, and how to do it. */
 export const MOVES: { id: MoveId; name: string; how: string; sliders: Slider[] }[] = [
@@ -99,6 +139,10 @@ export const MOVES: { id: MoveId; name: string; how: string; sliders: Slider[] }
     { key: "walk", label: "walk", min: 1, max: 12, step: 0.1 }, { key: "sprint", label: "sprint", min: 1, max: 20, step: 0.1 },
     { key: "crouch", label: "crouch", min: 0.3, max: 5, step: 0.05 }, { key: "jump", label: "jump", min: 2, max: 20, step: 0.1 },
     { key: "gravity", label: "gravity", min: 2, max: 64, step: 1 }, { key: "airSteer", label: "air steer", min: 0, max: 40, step: 1 },
+  ] },
+  { id: "superspeed", name: "Super speed", how: "sprint (double-tap W) and keep going: it builds to FAST", sliders: [
+    { key: "superSprintBuild", label: "builds over", min: 0, max: 5, step: 0.05, unit: "s" }, { key: "superSprint", label: "FAST", min: 6, max: 80, step: 1 },
+    { key: "sprintCarry", label: "carry S5B", min: 0, max: 90, step: 1, unit: "°" },
   ] },
   { id: "swing", name: "Web swing", how: "hold left click · E reels in", sliders: [
     { key: "lineSpeed", label: "line speed", min: 20, max: 320, step: 5 }, { key: "lineRange", label: "range", min: 10, max: 120, step: 1 },
@@ -115,6 +159,18 @@ export const MOVES: { id: MoveId; name: string; how: string; sliders: Slider[] }
   { id: "superjump", name: "Super jump", how: "hold Shift to charge, then Space", sliders: [
     { key: "superHeight", label: "full height", min: 4, max: 80, step: 1 }, { key: "superMin", label: "armed height", min: 1, max: 30, step: 1 },
     { key: "superArmed", label: "armed after", min: 0, max: 2, step: 0.05, unit: "s" }, { key: "superFull", label: "full after", min: 0.2, max: 4, step: 0.05, unit: "s" },
+  ] },
+  { id: "landing", name: "Landings", how: "land hard: E1 crater (SURFACE); fast: DISSOLVE slide; in flight low: double-tap Space for the L4 soft landing", sliders: [
+    { key: "landHold", label: "E1 hold", min: 0, max: 3, step: 0.05, unit: "s" }, { key: "craterRadius", label: "crater", min: 0.5, max: 8, step: 0.1 },
+    { key: "landHard", label: "hard from", min: 4, max: 60, step: 1 }, { key: "slideFrom", label: "slide from", min: 2, max: 40, step: 1 },
+    { key: "slideMost", label: "slide most", min: 0, max: 15, step: 0.5 }, { key: "softFrom", label: "soft within", min: 1, max: 20, step: 0.5 },
+    { key: "softCarry", label: "soft carry", min: 0, max: 3, step: 0.05 }, { key: "softTime", label: "soft time", min: 0.1, max: 1.5, step: 0.05, unit: "s" },
+    { key: "shake", label: "shake", min: 0, max: 5, step: 0.1, unit: "°" },
+  ] },
+  { id: "takeoff", name: "Take-off, slam", how: "double-tap Space on the ground (F2 / S2A) · dive at the ground in flight (H6 slam)", sliders: [
+    { key: "takeoffHeight", label: "S2A height", min: 0, max: 8, step: 0.1 }, { key: "takeoffTime", label: "S2A time", min: 0.05, max: 1, step: 0.05, unit: "s" },
+    { key: "slamHeight", label: "H6 height", min: 1, max: 20, step: 0.5 }, { key: "slamPitch", label: "dive", min: 10, max: 89, step: 1, unit: "°" },
+    { key: "slamSpeed", label: "dive speed", min: 2, max: 80, step: 1 }, { key: "slamLock", label: "lock", min: 0, max: 3, step: 0.05, unit: "s" },
   ] },
   { id: "flight", name: "Flight", how: "double-tap Space · W where you look · Space up · Shift down", sliders: [
     { key: "flySpeed", label: "speed", min: 5, max: 150, step: 1 }, { key: "flyPush", label: "push", min: 10, max: 400, step: 5 },
@@ -194,6 +250,21 @@ export type Player = {
   was: { fire: boolean; zip: boolean; flip: boolean; jump: boolean };
   note: string;
   time: number;
+  /** PLAYTEST3: seconds sprinted without a stop (super speed builds on it). */
+  sprintTime: number;
+  /** Highest point since leaving the ground (the drop sizes the crater). */
+  peak: number;
+  /** A landing under way (E1 crater, DISSOLVE slide, D0 stop, L4 soft, H6 slam): seconds still held, crater radius. */
+  landing: { kind: "crater" | "slide" | "stop" | "soft" | "slam"; left: number; crater: number; at: Vec3 } | null;
+  /** The L4 soft landing's drop while it runs. */
+  soft: { left: number; down: number; carry: Vec3 } | null;
+  /** The S2A take-off's spring while it runs: the height it settles at. */
+  takeoff: { left: number; to: number } | null;
+  /** A slam or soft landing ended the flight: the page lets its latch go. */
+  flightEnded: boolean;
+  /** How hard the view shakes now, degrees. */
+  shakeNow: number;
+  wasFly: boolean;
 };
 
 /** A moon over the scene: where its middle is and how big. */
@@ -312,6 +383,7 @@ export function newPlayer(pos: Vec3, yaw = 0, pitch = 0): Player {
     crouching: false, sprinting: false, flying: false, charge: 0, flip: null,
     frame: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], onMoon: false,
     was: { fire: false, zip: false, flip: false, jump: false }, note: "", time: 0,
+    sprintTime: 0, peak: pos[1], landing: null, soft: null, takeoff: null, flightEnded: false, shakeNow: 0, wasFly: false,
   };
 }
 
@@ -341,8 +413,21 @@ export function step(world: World, p: Player, input: Input, dt: number) {
   }
   const look = lookOf(p);
 
-  /* Flight on or off (the page toggles input.fly); landing does not end it, as in the mod ("fly once im flying"). */
-  p.flying = !!input.fly;
+  /* Flight on or off (the page toggles input.fly); landing does not end it, as in the mod ("fly once im flying").
+     PLAYTEST3: turning it on from the ground is the S2A take-off; turning it off low is the L4 soft landing. */
+  const flyNow = !!input.fly, wasGround = p.onGround;
+  if (flyNow && !p.wasFly) { p.flightEnded = false; if (p.onGround) p.takeoff = { left: 3 * T.takeoffTime, to: p.pos[1] + T.takeoffHeight }; }
+  if (!flyNow && p.wasFly && !p.onGround && !p.onMoon) {
+    const below = raycast(world, p.pos, [0, -1, 0], T.softFrom);
+    if (below) {
+      const h: Vec3 = [p.vel[0], 0, p.vel[2]], hl = length(h);
+      p.soft = { left: T.softTime, down: below.distance, carry: hl > 0 ? scale(h, T.softCarry / hl) : [0, 0, 0] };
+    }
+  }
+  p.wasFly = flyNow;
+  p.flying = flyNow && !p.flightEnded;
+  if (p.landing) { p.landing.left -= dt; if (p.landing.left <= 0) p.landing = null; }
+  p.shakeNow = p.landing ? T.shake * Math.max(0, p.landing.left / Math.max(0.05, T.landHold)) : 0;
 
   /* Crouch: Shift on the ground or in the air (not while flying, where Shift is down). Standing up needs headroom. */
   const wantCrouch = !!input.crouch && !p.flying;
@@ -410,11 +495,34 @@ export function step(world: World, p: Player, input: Input, dt: number) {
     if (input.crouch) want = sub(want, upNow);
     const speed = flySpeedAt(p.pos[1]);
     p.vel = towards(p.vel, length(want) > 0 ? scale(unit(want), speed) : [0, 0, 0], T.flyPush * dt);
-    p.sprinting = false;
+    /* S2A take-off: a fast critically damped spring to takeoffHeight, never over it; any steering ends it. */
+    if (p.takeoff) {
+      p.takeoff.left -= dt;
+      if (p.takeoff.left <= 0 || length(want) > 0) p.takeoff = null;
+      else { const w = 2.3 / Math.max(0.02, T.takeoffTime); p.vel[1] = Math.max(0, (p.takeoff.to - p.pos[1]) * w); }
+    }
+    /* H6 flight slam: a steep, fast dive this near the ground ends the flight in a slam. */
+    const sp = length(p.vel);
+    if (!p.onMoon && sp >= T.slamSpeed && p.vel[1] < 0 && -p.vel[1] / sp >= Math.sin((T.slamPitch * Math.PI) / 180) && raycast(world, p.pos, [0, -1, 0], T.slamHeight)) {
+      p.flightEnded = true; p.flying = false; p.peak = Math.max(p.peak, p.pos[1] + 28); p.note = "flight slam (H6)";
+    }
+    p.sprinting = false; p.sprintTime = 0;
   } else {
-    p.sprinting = !!input.sprint && !!input.forward && !p.crouching;
-    if (p.onGround) {
-      const speed = p.crouching ? T.crouch : p.sprinting ? T.sprint : T.walk;
+    /* L4 soft landing: brake, carry softCarry forward and drop the measured height in softTime. */
+    if (p.soft) {
+      p.soft.left -= dt;
+      p.vel = [p.soft.carry[0] / T.softTime, -p.soft.down / T.softTime, p.soft.carry[2] / T.softTime];
+      if (p.soft.left <= 0) p.soft = null;
+    }
+    p.sprinting = !!input.sprint && !!input.forward && !p.crouching && !p.landing;
+    p.sprintTime = p.sprinting ? p.sprintTime + dt : 0;
+    if (p.landing) wish = [0, 0, 0];
+    if (p.onGround && p.landing?.kind === "slide") {
+      /* DISSOLVE: the slide runs out over its length; you halt on the block at its end. */
+      const h: Vec3 = [p.vel[0], 0, p.vel[2]];
+      p.vel = towards(h, [0, 0, 0], (p.landing.crater || 1) * dt);
+    } else if (p.onGround) {
+      const speed = p.crouching ? T.crouch : p.sprinting ? superSpeedOf(p) : T.walk;
       /* Only the speed along the ground is steered; the speed up and down is left alone. */
       const vUp = dot(p.vel, upNow), along = sub(p.vel, scale(upNow, vUp));
       p.vel = add(towards(along, scale(wish, speed), GROUND_ACCEL * dt), scale(upNow, vUp));
@@ -440,6 +548,7 @@ export function step(world: World, p: Player, input: Input, dt: number) {
     if (!p.onGround) p.vel = scale(p.vel, Math.exp(Math.log(T.dragPerTick) * 20 * dt));
   }
 
+  const vBefore: Vec3 = [...p.vel];
   let hitY = 0;
   if (p.onMoon && moon) {
     /* On and near the moon there are no blocks: only the ball. Touching it stops the speed into it. */
@@ -471,6 +580,42 @@ export function step(world: World, p: Player, input: Input, dt: number) {
   }
   p.onGround = hitY < 0 || (!p.onMoon && p.vel[1] <= 0 && boxHits(world, [p.pos[0], p.pos[1] - 0.001, p.pos[2]], 0.5));
   p.was = { fire, zip, flip: !!input.flip, jump: !!input.jump };
+  if (!p.onGround) p.peak = Math.max(p.peak, p.pos[1]);
+  else if (!wasGround) land(p, vBefore);
+  if (p.onGround && !p.landing) p.peak = p.pos[1];
+}
+
+/** Super speed (FAST): the sprint builds from its own speed to superSprint over superSprintBuild seconds. */
+export function superSpeedOf(p: Player): number {
+  const T = TUNE, k = T.superSprintBuild <= 0 ? 1 : Math.min(1, p.sprintTime / T.superSprintBuild);
+  return T.sprint + (T.superSprint - T.sprint) * k * k * (3 - 2 * k);
+}
+
+/** Touchdown: J's landings. A hard fall is E1 with a SURFACE crater; fast along the ground it is the DISSOLVE slide;
+ *  the L4 soft landing and the H6 slam keep their own kinds. */
+function land(p: Player, v: Vec3) {
+  const T = TUNE, fall = -v[1], along = Math.hypot(v[0], v[2]);
+  const drop = p.peak - p.pos[1];
+  const crater = T.craterRadius * Math.max(0.7, Math.min(1.5, drop / 28));
+  if (p.soft || p.note === "flight slam (H6)" && p.flightEnded) {
+    const slam = !p.soft;
+    p.soft = null;
+    p.landing = { kind: slam ? "slam" : "soft", left: slam ? T.slamLock : 0.35, crater: slam ? 3.5 : 0, at: [...p.pos] as Vec3 };
+    if (slam) p.vel = [0, 0, 0];
+    p.note = slam ? "flight slam: 7×7 crater" : "soft landing (L4)";
+    return;
+  }
+  if (fall < T.landHard) return;
+  if (along >= T.slideFrom) {
+    const len = Math.min(T.slideMost, (T.slideMost * along) / 28);
+    /* The slowing that stops `along` in `len` blocks: v² / 2len. */
+    p.landing = { kind: "slide", left: T.landHold, crater: (along * along) / (2 * Math.max(0.1, len)), at: [...p.pos] as Vec3 };
+    p.note = `landing slide ${len.toFixed(1)} blocks (DISSOLVE)`;
+  } else {
+    p.landing = { kind: "crater", left: T.landHold, crater, at: [...p.pos] as Vec3 };
+    p.vel = [0, 0, 0];
+    p.note = `super landing E1 · crater ${crater.toFixed(1)}`;
+  }
 }
 
 /** Runs `seconds` of play at STEPS_PER_SECOND with one input held. */
