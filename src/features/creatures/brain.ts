@@ -113,6 +113,9 @@ export function sight(boxes: Box[], a: Vec, b: Vec) {
 const HIP_Z = [1.0, 0.45, -0.15, -0.7], REST_Z = [3.3, 1.5, -0.7, -2.7], REST_X = [2.9, 3.6, 3.6, 3.0];
 export const HIP = 1.15;
 export const REACH = 3.2;
+/** How far it notices you or a rival (blocks), and the reach it strikes from: both drawn as rings round it. */
+export const SENSE = 30;
+export const STRIKE = REACH + 1.4;
 export const SPEED: Record<Gait, number> = { creep: 1.6, walk: 5, run: 11, bound: 15, dash: 22 };
 
 export function spider(id: string, name: string, at: Vec, tint = 0x0e0b0a): Creature {
@@ -222,6 +225,8 @@ function canSee(w: World, c: Creature, at: Vec, isCreature: boolean, isPlayer: b
   if (c.blind) return false;
   if (isCreature && !w.seeEachOther) return false;
   if (isPlayer && !w.seePlayer) return false;
+  /* It notices things within its sense radius only (J, 29 Nov: "I would want to see range radius"). */
+  if (len(sub(at, bodyPos(c))) > SENSE * c.size) return false;
   return sight(w.boxes, bodyPos(c), at);
 }
 /** The goal: its enemy, you, or the marker. */
@@ -328,7 +333,7 @@ export function think(w: World, c: Creature, dt: number) {
   if (c.hurt > 0) { c.speed *= Math.exp(-dt * 6); c.doing = "hurt"; moveOn(w, c, dt); return legs(w, c, dt); }
 
   const facing = g ? dot(norm(flat(g, n)), frame(c).f) : 0;
-  if (goal && (c.seen || goal === w.marker) && c.mood !== "calm" && dist < REACH + 1.4 && c.cool <= 0 && facing > 0.96) { c.strikeT = 0.7; return legs(w, c, dt); }
+  if (goal && (c.seen || goal === w.marker) && c.mood !== "calm" && dist < STRIKE && c.cool <= 0 && facing > 0.96) { c.strikeT = 0.7; return legs(w, c, dt); }
 
   /* Two creatures that see each other but are not enemies: they size each other up and keep apart. */
   const other = w.creatures.find((o) => o !== c && o.state !== "dead");
@@ -499,8 +504,9 @@ function bite(w: World, c: Creature) {
 
 function dying(w: World, c: Creature, dt: number) {
   c.deadT += dt;
-  /* Pressure lost: the legs curl, it flips onto its back, twitches; then the brood bursts out. */
-  if (c.deadT > 0.5) c.up = norm(lerpV(c.up, [0, -1, 0.05], Math.min(1, dt * 3)));
+  /* Pressure lost: the legs curl under it, it twitches, it sinks; then the abdomen rips open and the brood pours out. */
+  /* J (29 Nov, mark on grid tile 9): "the flip when it dies look unnatural, keep it right up instead": it stays on its feet. */
+  c.up = norm(lerpV(c.up, [0, 1, 0], Math.min(1, dt * 3)));
   c.n = [0, 1, 0];
   const floor = cast(w.boxes, add(c.pos, [0, 0.5, 0]), [0, -1, 0], 60, 0.1);
   if (floor) c.pos = floor.point;

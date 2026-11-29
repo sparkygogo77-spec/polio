@@ -6,7 +6,8 @@
  */
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { aim, bodyPos, breakBox, frame, hipOf, place, remove, spawn, step, swing, walkPlayer, BLOCKS, ROOM, SLOTS, type Creature, type Vec, type World } from "./brain";
+import { ClipBody, loadLibrary, type Library } from "./clips";
+import { aim, bodyPos, breakBox, SENSE, STRIKE, frame, hipOf, place, remove, spawn, step, swing, walkPlayer, BLOCKS, ROOM, SLOTS, type Creature, type Vec, type World } from "./brain";
 
 const V = (v: Vec) => new THREE.Vector3(v[0], v[1], v[2]);
 const ROCK: Record<string, number> = { rock: 0x54514c, ledge: 0x615c54, pillar: 0x47443f };
@@ -15,6 +16,8 @@ const MOOD_EYE: Record<string, number> = { calm: 0xffc71a, hunting: 0xffa21a, en
 type Rig = {
   c: Creature; group: THREE.Group; body: THREE.Mesh; abdomen: THREE.Mesh; head: THREE.Group; eyes: THREE.Mesh[];
   legs: { femur: THREE.Mesh; tibia: THREE.Mesh; stump: THREE.Mesh }[]; silk: THREE.Mesh; abdLag: THREE.Vector3; hp: THREE.Mesh;
+  clip?: ClipBody;
+  sense: THREE.Mesh; reach: THREE.Mesh; zone: THREE.Mesh; sign: THREE.Mesh; wound: THREE.Mesh;
 };
 
 export class CreatureStage {
@@ -42,6 +45,20 @@ export class CreatureStage {
   onPick: ((at: Vec) => void) | null = null;
   /* Creative: the hotbar slot, what you carry, the placed blocks' meshes, the lights the hour moves. */
   slot = 0;
+  /** The range rings and the attack / threat sign (R). */
+  rings = true;
+  /** How the spider looks: live legs (feet planted on any surface) or 🕷 SPIDER's clips on the same brain. */
+  look: "live" | "clips" = "live";
+  lookNote = "";
+  private lib: Library | null = null;
+  async setLook(l: "live" | "clips") {
+    if (l === "clips" && !this.lib) {
+      this.lookNote = "loading SPIDER's clips…";
+      try { this.lib = await loadLibrary(); this.lookNote = ""; }
+      catch { this.lookNote = "SPIDER's clips need the Polio Helper on this PC"; this.look = "live"; return; }
+    }
+    this.look = l;
+  }
   carried: Creature | null = null;
   private blockGroup = new THREE.Group();
   private blocksSeen = -1;
@@ -141,9 +158,18 @@ export class CreatureStage {
     const silk = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1, 4), this.mat("silk", 0xdbd9cc, 0x444444));
     const hp = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.18), new THREE.MeshBasicMaterial({ color: 0x5dffa8, depthTest: false, transparent: true }));
     hp.renderOrder = 5;
-    g.add(body, abdomen, head, silk, hp);
+    /* J (29 Nov, mark on grid tile 7): "range radius and indicators that the model is in attack or threat mode". */
+    const flat = (geo: THREE.BufferGeometry, color: number, opacity: number) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide })); m.renderOrder = 4; return m; };
+    const sense = flat(new THREE.RingGeometry(SENSE - 0.12, SENSE, 96), 0xffb24d, 0.35);
+    const reach = flat(new THREE.RingGeometry(STRIKE - 0.18, STRIKE, 48), 0xff4d4d, 0.8);
+    const zone = flat(new THREE.CircleGeometry(STRIKE, 48), 0xff2a1a, 0.18);
+    const sign = new THREE.Mesh(new THREE.ConeGeometry(0.45, 0.9, 4), new THREE.MeshBasicMaterial({ color: 0xff4d4d }));
+    sign.rotation.x = Math.PI;
+    const wound = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), this.mat("wound-open", 0x5a0d0d, 0x2a0505));
+    wound.visible = false;
+    g.add(body, abdomen, head, silk, hp, sense, reach, zone, sign, wound);
     this.scene.add(g);
-    const r: Rig = { c, group: g, body, abdomen, head, eyes, legs, silk, abdLag: new THREE.Vector3(), hp };
+    const r: Rig = { c, group: g, body, abdomen, head, eyes, legs, silk, abdLag: new THREE.Vector3(), hp, sense, reach, zone, sign, wound };
     this.rigs.push(r);
     return r;
   }
@@ -160,6 +186,13 @@ export class CreatureStage {
     const R = V(right), U = V(u), F = V(f), B = V(bodyPos(c));
     const m = new THREE.Matrix4().makeBasis(R, U, F);
     const q = new THREE.Quaternion().setFromRotationMatrix(m);
+    /* SPIDER's clips: the clip body stands on the contact point, turned by the same frame; the box parts step aside. */
+    const clips = this.look === "clips" && !!this.lib;
+    if (clips && !r.clip) { r.clip = new ClipBody(this.lib!); this.scene.add(r.clip.holder); }
+    if (!clips && r.clip) { r.clip.dispose(); r.clip = undefined; }
+    if (r.clip) { r.clip.holder.position.copy(V(c.pos)); r.clip.holder.quaternion.copy(q); r.clip.update(c, dt); }
+    for (const o of [r.body, r.abdomen, r.head]) o.visible = !clips;
+    for (const L of r.legs) { L.femur.visible = !clips; L.tibia.visible = !clips; }
     r.body.position.copy(B); r.body.quaternion.copy(q);
     /* The abdomen on its own spring: it lags turns and swings on stops and landings; it breathes. */
     const want = B.clone().addScaledVector(F, -2.4).addScaledVector(U, 0.45);
@@ -167,16 +200,24 @@ export class CreatureStage {
     r.abdLag.lerp(want, Math.min(1, dt * 9));
     r.abdomen.position.copy(r.abdLag);
     r.abdomen.quaternion.copy(q);
-    const breathe = 1 + Math.sin(performance.now() / 1000 * Math.PI * 2 * 0.35) * 0.03 + (c.state === "dead" && !c.burst ? Math.min(0.5, c.deadT * 0.3) : 0);
+    /* J (mark on grid tile 9): no instant deflation; the middle rips open and it only slowly shrinks as the brood leaves. */
+    const after = c.burst ? Math.max(0, c.deadT - 1.6) : 0;
+    const breathe = 1 + (c.state === "dead" ? 0 : Math.sin(performance.now() / 1000 * Math.PI * 2 * 0.35) * 0.03) + (c.state === "dead" && !c.burst ? Math.min(0.15, c.deadT * 0.1) : 0) - Math.min(0.15, after * 0.04);
     r.abdomen.scale.set(1.45 * breathe, 1.2 * breathe, 1.85 * breathe);
-    r.abdomen.visible = !(c.state === "dead" && c.burst);
+    r.wound.visible = c.burst && !clips;
+    if (c.burst) {
+      const open = Math.min(1, after / 0.5);
+      r.wound.position.copy(r.abdLag).addScaledVector(U, 1.05 * breathe);
+      r.wound.quaternion.copy(q);
+      r.wound.scale.set(0.35 + open * 0.55, 0.2 + open * 0.15, 0.6 + open * 0.9);
+    }
     const rear = c.doing === "strike" ? Math.sin(Math.min(1, (0.7 - c.strikeT) / 0.4) * Math.PI) * 0.5 : 0;
     r.head.position.copy(B).addScaledVector(F, 1.55).addScaledVector(U, 0.15 + rear * 0.8);
     r.head.quaternion.copy(q);
     const eye = c.state === "dead" ? 0x2a2a2a : c.hurt > 0 ? 0xffffff : MOOD_EYE[c.mood] ?? 0xffc71a;
     for (const e of r.eyes) (e.material as THREE.MeshBasicMaterial).color.setHex(eye);
     (r.body.material as THREE.MeshLambertMaterial).emissive.setHex(c.hurt > 0 ? 0x661010 : 0x000000);
-    c.legs.forEach((l, i) => {
+    if (!clips) c.legs.forEach((l, i) => {
       const L = r.legs[i]!, hip = V(hipOf(c, l));
       L.stump.visible = l.gone; L.stump.position.copy(hip);
       if (l.gone) { L.femur.visible = false; L.tibia.visible = false; return; }
@@ -185,7 +226,7 @@ export class CreatureStage {
         /* Pressure gone: the legs curl in over the body. */
         const curl = Math.min(1, c.deadT / 0.9);
         const tw = c.deadT < 3 ? Math.sin(c.deadT * 23 + i) * 0.15 * (1 - c.deadT / 3) : 0;
-        foot = hip.clone().addScaledVector(R, l.side * (2.6 - curl * 1.6)).addScaledVector(U, curl * 1.8 + tw).addScaledVector(F, (l.k - 1.5) * -0.6);
+        foot = hip.clone().addScaledVector(R, l.side * (2.7 - curl * 1.5)).addScaledVector(U, -0.5 + curl * 0.35 + tw).addScaledVector(F, (1.5 - l.k) * (1.2 - curl * 0.6));
       }
       /* Two-bone reach: the knee bends up and out. */
       const a = 2.45, b = 2.9, d = foot.clone().sub(hip), dl = Math.min(a + b - 0.01, Math.max(0.3, d.length()));
@@ -200,6 +241,27 @@ export class CreatureStage {
     if (c.silk) this.bone(r.silk, V(c.silk.anchor), B.clone().addScaledVector(F, -2.8));
     /* Health over its back (only once hurt). */
     const frac = c.hp / c.maxHp;
+    /* The rings lie on the surface it is on; the sign floats over its head. */
+    const alive = c.state !== "dead", show = this.rings && alive;
+    const ground = V(c.pos).addScaledVector(U, 0.06);
+    const ringQ = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), U);
+    const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 90);
+    const attack = c.doing === "strike" || c.doing === "pounce", threat = c.doing === "threat" || c.doing === "backing off" || (c.mood !== "calm" && !!c.seen);
+    const tone = attack ? 0xff2a1a : c.mood === "enraged" ? 0xff4d4d : threat ? 0xffb24d : c.mood === "hunting" ? 0xffb24d : 0x5dffa8;
+    for (const m of [r.sense, r.reach, r.zone]) { m.position.copy(ground); m.quaternion.copy(ringQ); }
+    r.sense.visible = show && c.mood !== "calm";
+    (r.sense.material as THREE.MeshBasicMaterial).color.setHex(c.mood === "enraged" ? 0xff4d4d : 0xffb24d);
+    (r.sense.material as THREE.MeshBasicMaterial).opacity = c.seen ? 0.5 : 0.22;
+    r.reach.visible = show;
+    (r.reach.material as THREE.MeshBasicMaterial).color.setHex(tone);
+    (r.reach.material as THREE.MeshBasicMaterial).opacity = attack ? 0.6 + pulse * 0.4 : threat ? 0.75 : 0.45;
+    r.zone.visible = show && (attack || threat);
+    (r.zone.material as THREE.MeshBasicMaterial).color.setHex(attack ? 0xff2a1a : 0xffb24d);
+    (r.zone.material as THREE.MeshBasicMaterial).opacity = attack ? 0.18 + pulse * 0.22 : 0.12;
+    r.sign.visible = this.rings && alive && (attack || threat || c.mood === "enraged");
+    r.sign.position.copy(B).addScaledVector(U, 3.9 + (attack ? pulse * 0.3 : 0));
+    (r.sign.material as THREE.MeshBasicMaterial).color.setHex(attack ? (pulse > 0.5 ? 0xffffff : 0xff2a1a) : tone);
+    r.sign.scale.setScalar(attack ? 1.35 : 1);
     r.hp.visible = frac < 1 && c.state !== "dead";
     r.hp.position.copy(B).add(new THREE.Vector3(0, 3.2, 0));
     r.hp.scale.set(Math.max(0.02, frac), 1, 1);
@@ -230,7 +292,7 @@ export class CreatureStage {
     this.light();
     this.aimOutline();
     /* Creatures that left the world lose their rig. */
-    this.rigs = this.rigs.filter((r) => { const on = w.creatures.includes(r.c); if (!on) this.scene.remove(r.group); return on; });
+    this.rigs = this.rigs.filter((r) => { const on = w.creatures.includes(r.c); if (!on) { this.scene.remove(r.group); r.clip?.dispose(); } return on; });
     for (const c of w.creatures) this.drawCreature(this.rigOf(c), dt * (this.paused ? 0 : 1));
     this.marker.visible = !!w.marker;
     if (w.marker) { this.marker.position.set(w.marker[0], w.marker[1] + 0.08, w.marker[2]); this.marker.rotation.x = Math.PI / 2; }
@@ -365,6 +427,7 @@ export class CreatureStage {
     if (code === "KeyT") this.w.hour = (this.w.hour + (shift ? 23 : 1)) % 24;
     if (code === "KeyH") this.w.hurtMe = !this.w.hurtMe;
     if (code === "KeyQ") this.use();
+    if (code === "KeyR") this.rings = !this.rings;
   }
   private onMove = (e: MouseEvent) => {
     if (!this.firstPerson || !this.locked() || !this.w.player) return;
@@ -376,7 +439,7 @@ export class CreatureStage {
     if (!this.mine(e)) return;
     this.keys.add(e.code);
     if (!e.repeat) this.key(e.code, e.shiftKey, e.timeStamp);
-    if (/^(Space|Key[WASDFGXTHQ]|Digit\d|Delete)$/.test(e.code)) { e.preventDefault(); e.stopPropagation(); }
+    if (/^(Space|Key[WASDFGXTHQR]|Digit\d|Delete)$/.test(e.code)) { e.preventDefault(); e.stopPropagation(); }
   };
   private onKeyUp = (e: KeyboardEvent) => { this.keys.delete(e.code); };
   private onLockChange = () => { if (!this.locked()) this.keys.clear(); };

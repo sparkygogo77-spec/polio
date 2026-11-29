@@ -71,6 +71,14 @@ export function CreatureBox({ onClose, layout: forced }: { onClose: () => void; 
           style={{ height: 20, minWidth: 20, borderRadius: 5, fontSize: 10.5, fontWeight: 700, color: "#fff", border: EDGE, background: layout === l.id ? "rgba(63,182,255,.4)" : "rgba(255,255,255,.07)" }}
           onClick={() => setLayout(l.id)}>{i + 1}</button>
       ))}
+      <span style={{ width: 8 }} />
+      {(["live", "clips"] as const).map((l) => (
+        <button key={l} type="button" data-creatures-look={l} aria-pressed={(stage.current?.look ?? "live") === l} className="tactile"
+          title={l === "live" ? "Live legs: every foot planted on the surface it walks on" : "🕷 SPIDER's own animation clips on the same brain (from your Lanterns library)"}
+          style={{ height: 20, padding: "0 7px", borderRadius: 5, fontSize: 10.5, fontWeight: 700, color: "#fff", border: EDGE, background: (stage.current?.look ?? "live") === l ? "rgba(255,120,90,.35)" : "rgba(255,255,255,.07)" }}
+          onClick={() => { void stage.current?.setLook(l).then(() => tick()); tick(); }}>{l === "live" ? "Live legs" : "SPIDER's clips"}</button>
+      ))}
+      {stage.current?.lookNote ? <span style={{ fontSize: 10.5, color: "#ffcf5d" }}>{stage.current.lookNote}</span> : null}
       <span className="flex-1" />
       {speed}
       <button type="button" data-creatures-close="" title="Back to Play" className="tactile inline-flex items-center justify-center" style={{ height: 22, width: 22, borderRadius: 5, color: "#fff", border: EDGE, background: "rgba(255,255,255,.08)" }} onClick={onClose}><X style={{ width: 12, height: 12 }} /></button>
@@ -297,7 +305,7 @@ function YouBar({ w, locked }: { w: World; locked: boolean }) {
   return (
     <div data-creatures-you="" className="pointer-events-none absolute left-1/2" style={{ bottom: 48, transform: "translateX(-50%)", textAlign: "center", color: "#fff", fontSize: 11 }}>
       <div className="flex gap-0.5" style={{ justifyContent: "center" }}>{Array.from({ length: p.maxHp / 2 }, (_, i) => <Heart key={i} style={{ width: 12, height: 12, color: "#ff4d4d", fill: p.hp >= (i + 1) * 2 ? "#ff4d4d" : p.hp > i * 2 ? "rgba(255,77,77,.45)" : "transparent" }} />)}</div>
-      {locked ? null : <div style={{ marginTop: 3, padding: "2px 8px", borderRadius: 6, background: PANEL, border: EDGE }}>click to play · WASD · Space jumps (twice: fly) · left click hits or breaks · right click places · 1-9 · G grab · X delete · T hour · Esc</div>}
+      {locked ? null : <div style={{ marginTop: 3, padding: "2px 8px", borderRadius: 6, background: PANEL, border: EDGE }}>click to play · WASD · Space jumps (twice: fly) · left click hits or breaks · right click places · 1-9 · G grab · X delete · T hour · R rings · Esc</div>}
     </div>
   );
 }
@@ -328,6 +336,7 @@ function Creative({ w, stage, redraw }: { w: World; stage: React.RefObject<Creat
       <span style={{ width: 1, height: 22, background: "rgba(255,255,255,.2)", margin: "0 3px" }} />
       {chip("fly", !!p?.flying, "Fly (F, or Space twice); Space up, Shift down", <><Bird style={{ width: 13, height: 13 }} />F</>, () => { if (p) { p.flying = !p.flying; p.vel = [0, 0, 0]; } redraw(); })}
       {chip("hurtme", w.hurtMe, "Damage to you (H): off is creative, on and their bites count", <><Heart style={{ width: 13, height: 13, color: w.hurtMe ? "#ff4d4d" : "#fff" }} />H</>, () => { w.hurtMe = !w.hurtMe; redraw(); }, "#ff4d4d")}
+      {chip("rings", st?.rings ?? true, "Range rings and the attack / threat sign (R): the outer ring is how far it notices you, the inner one its strike reach", <><Target style={{ width: 13, height: 13 }} />R</>, () => { if (st) st.rings = !st.rings; redraw(); }, "#ffb24d")}
       {chip("grab", !!st?.carried, "Pick up / put down what you look at (G)", <><Hand style={{ width: 13, height: 13 }} />G</>, () => { st?.grab(); redraw(); }, "#ffcf5d")}
       {chip("delete", false, "Delete what you look at (X)", <><Trash2 style={{ width: 13, height: 13 }} />X</>, () => { st?.del(); redraw(); }, "#ff4d4d")}
       <label data-creative-hour="" title="Time of day (T later, Shift+T earlier)" className="inline-flex items-center gap-1" style={{ fontSize: 10.5, fontWeight: 700, color: "#fff", padding: "0 4px" }}>

@@ -62,7 +62,7 @@ if (B) {
     const angry = c.mood === "enraged" && c.hp === 25;
     for (let i = 0; i < 8 && c.state !== "dead"; i++) B.swing(w, [B.bodyPos(c)[0] - 3, B.bodyPos(c)[1], B.bodyPos(c)[2]], [1, 0, 0], 5);
     run(w, 4);
-    check("8. hits hurt and enrage it; death flips it and bursts the brood", !!first && angry && c.state === "dead" && c.up[1] < -0.5 && w.brood.length >= 30 || (c.state === "dead" && c.burst && c.up[1] < -0.5 && angry),
+    check("8. hits hurt and enrage it; it dies upright and the brood bursts out", !!first && angry && c.state === "dead" && c.up[1] > 0.9 && c.burst && w.brood.length >= 30,
       `first hit ${!!first} · enraged at 25 ${angry} · legs lost ${c.legsLost} · ${c.state} · up ${c.up.map((x) => x.toFixed(2)).join(",")} · brood ${w.brood.length}`);
   }
   /* 9 */
