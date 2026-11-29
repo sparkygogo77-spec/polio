@@ -14,6 +14,8 @@ import { openChatLink } from "../panel/TurnAsk";
 import { post } from "../panel/MessageVoid";
 import { ANSWER_URL } from "../Decisions";
 import { HELPER_ORIGIN } from "../context";
+import { iconOf } from "../chatLook";
+import { useChatColour } from "../chatTone";
 
 export interface QuestionInChatProps {
   slides: Slide[];
@@ -47,13 +49,16 @@ export function QuestionInChat({ slides, openAt, tone, onShow, onChoose, onTweak
   const held = usePicks();
   const picks = s && held.id === s.id ? held.keys : [];
   React.useEffect(() => { setSays(""); }, [s?.id]);
+  const tones = useChatColour(s?.chat ?? null);
   if (!s) return null;
   const options = optionsOf(s);
   const onBoard = openAt !== null;
   const active = onBoard && shown && shown.id === s.id ? shown.key : null;
   const activeAt = active ? options.findIndex((o) => o.key === active) : -1;
   const chat = s.chat;
-  const from = chat ? [chat.emoji, chat.code || chat.name].filter(Boolean).join(" ") : s.who;
+  /* 🎨 CHATLOOK: who asks, by its own icon (a colour emoji) and in its own colour. */
+  const from = chat ? [chat.emoji ? iconOf(chat.emoji) : "", chat.code || chat.name].filter(Boolean).join(" ") : s.who;
+  const fromTone = tones ?? "#ffd479";
   const link = chat ? openChatLink(chat.id) : "";
   const step = (by: number) => { const to = at + by; if (to >= 0 && to < n) onShow(to, null); };
   const letter = (k: number) => { const o = options[k]; if (o) onShow(at, o.key); };
@@ -93,8 +98,8 @@ export function QuestionInChat({ slides, openAt, tone, onShow, onChoose, onTweak
       <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
         <span style={{ color: tone, fontWeight: 700 }}>Question</span>
         {link
-          ? <a data-chat-question-from={chat!.id} href={link} title={`Open ${from}'s chat`} style={{ color: "#ffd479", fontWeight: 700, textDecoration: "underline", textUnderlineOffset: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{from}</a>
-          : <span data-chat-question-from="" style={{ color: "#ffd479", fontWeight: 700 }}>{from}</span>}
+          ? <a data-chat-question-from={chat!.id} href={link} title={`Open ${from}'s chat`} data-chat-tone={fromTone} style={{ color: fromTone, fontWeight: 700, textDecoration: "underline", textUnderlineOffset: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{from}</a>
+          : <span data-chat-question-from="" data-chat-tone={fromTone} style={{ color: fromTone, fontWeight: 700 }}>{from}</span>}
         <span style={{ flex: 1 }} />
         <button type="button" data-chat-question-step="prev" aria-label="Previous question" disabled={at <= 0} onClick={() => step(-1)} style={{ ...btn(tone), opacity: at <= 0 ? 0.4 : 1 }}>‹</button>
         <span data-chat-question-of="" style={{ whiteSpace: "nowrap", color: "#cfc6e6" }}>{at + 1} of {n}</span>

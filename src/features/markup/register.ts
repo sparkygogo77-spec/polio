@@ -11,6 +11,7 @@
  * The layer J draws on is left out of every look-up; nothing on the page is changed.
  */
 import { useStudio } from "@/features/studio/board/store";
+import { coveredAt } from "@/features/studio/interface/pick/covered";
 import { along, areaOf, boxOf, inside, type Box, type Pt } from "./geometry";
 
 export { along, areaOf, boxOf, inside, isClosed, lengthOf, thin } from "./geometry";
@@ -158,8 +159,9 @@ export function circled(points: readonly Pt[]): Element[] {
     /* Mostly inside the loop's box, too: a page-wide holder whose middle happens to fall in the loop is not what was circled. */
     const ow = Math.min(r.right, b.x + b.w) - Math.max(r.left, b.x), oh = Math.min(r.bottom, b.y + b.h) - Math.max(r.top, b.y);
     if (ow <= 0 || oh <= 0 || (ow * oh) / (r.width * r.height) < 0.6 || r.width * r.height > area) continue;
-    /* Hidden things J could not see (a part's name chip until hovered, say) are not what J circled. */
-    if (!seen(el)) continue;
+    /* Hidden things J could not see (a part's name chip until hovered, say) are not what J circled. 🎨 CHATLOOK: nor what
+       lies under something solid (the chat panes under the coordinator's messages), the pick's own rule (`covered.ts`). */
+    if (!seen(el) || coveredAt(el, { skip: inLayer })) continue;
     out.push(el);
   }
   /* A part counts as one thing: what is inside it goes with it. Parts first. */
