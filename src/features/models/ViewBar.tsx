@@ -10,7 +10,7 @@
  * number opens the stills, and a press on one goes back to that view (and its frame).
  */
 import * as React from "react";
-import { Camera, Download, Gamepad2, Orbit, X } from "lucide-react";
+import { Camera, Download, Gamepad2, Orbit, X, Sun } from "lucide-react";
 import { FOLLOWS, type FollowCode, type ModelStage } from "./viewer";
 import { addRef, removeRef, smallJpeg, useRefs, type ModelRef } from "./refs";
 
@@ -83,6 +83,11 @@ export function ViewBar({ stage, model, style }: { stage: () => ModelStage | nul
           {own.includes(f.code) ? <span aria-hidden style={{ position: "absolute", top: 2, right: 2, width: 4, height: 4, borderRadius: 4, background: "#ff9238" }} /> : null}
         </button>
       ))}
+      {/* ⚙ ENGINE (J, 29 Nov 2026: "a sun … far off in space at one point i can look at"): turns the free camera to the sun. */}
+      <button type="button" data-model-sun="" aria-label="Look at the sun" title="Look at the sun: the one light of every view, out far, in the same place in the sky" className="tactile inline-flex items-center"
+        style={{ ...key, background: "rgba(255,214,120,.2)", border: "1px solid rgba(255,214,120,.55)" }} onClick={() => { stage()?.lookAtSun(); setFollowState(null); }}>
+        <Sun style={{ width: 12, height: 12 }} />
+      </button>
       <button type="button" data-model-game="" aria-pressed={playing} title="Play: the web swing yourself, 1st person, mouse and keys (the takes' physics)" className="tactile inline-flex items-center gap-1"
         style={{ ...key, background: "rgba(93,255,168,.22)", border: "1px solid rgba(93,255,168,.6)" }} onClick={() => setPlaying(true)}>
         <Gamepad2 style={{ width: 12, height: 12 }} />Play
