@@ -22,3 +22,12 @@ export function questionContext(about: { id: string; title: string }, shown: Sho
 export type Want = { id: string; key: string; n: number } | null;
 export const useWantOption = create<{ want: Want }>(() => ({ want: null }));
 export const wantOption = (id: string, key: string) => useWantOption.setState((s) => ({ want: { id, key, n: (s.want?.n ?? 0) + 1 } }));
+
+/**
+ * 💬 QHUB4 (J, 29 Nov ~06:15: "questions still small?"): the option a question opens big on, filling the board with no
+ * press first: the chat's pick, else the first. Null when it opens as it always did (a round's grid, or no pictures).
+ */
+export function bigOnOpen(kind: string, options: { key: string; picture?: string; pick?: boolean }[]): string | null {
+  if (kind !== "question" || !options.some((o) => !!o.picture)) return null;
+  return (options.find((o) => o.pick) ?? options[0])?.key ?? null;
+}

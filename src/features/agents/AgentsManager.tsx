@@ -53,8 +53,8 @@ import { ANSWER_URL, ASK_URL, PageFrame } from "./Decisions";
 import { HeadButtons, RightSpace } from "./inbox/HeadButtons";
 import { LanesBoard } from "./LanesBoard";
 import { paneShown, useRingView } from "./ringView";
-import { RoundGrid, RoundSwap, SafePicture, SwapButton, pickPicture, type OnAnswer } from "./RoundSwap";
-import { useShownOption, wantOption } from "./shownOption";
+import { RoundGrid, RoundSwap, SafePicture, SwapButton, optionsOf, pickPicture, type OnAnswer } from "./RoundSwap";
+import { bigOnOpen, useShownOption, useWantOption, wantOption } from "./shownOption";
 import { QuestionInChat } from "./coordpanel/QuestionInChat";
 import { Workspace } from "@/features/studio/Workspace";
 import { managerShown, readLanes, setPrivate, useLive, usePrivate } from "./feed";
@@ -690,8 +690,8 @@ function QuestionPage({ d, at, of, label, who, chat, now, width, back = "◂ Bac
         </span>
       </div>
       {chat
-        ? <AskedBy chat={chat} who={who}><h3 data-manager-question-words="" className="m-0 font-bold" style={{ fontSize: 16, lineHeight: 1.25, color: "#fff", textShadow: EDGE }}>{d.question}</h3></AskedBy>
-        : <h3 data-manager-question-words="" className="m-0 font-bold" style={{ fontSize: 16, lineHeight: 1.25, color: "#fff", textShadow: EDGE }}>{d.question}</h3>}
+        ? <AskedBy chat={chat} who={who}><h3 data-manager-question-words="" className="m-0 font-bold" style={{ fontSize: 21, lineHeight: 1.25, color: "#fff", textShadow: EDGE }}>{d.question}</h3></AskedBy>
+        : <h3 data-manager-question-words="" className="m-0 font-bold" style={{ fontSize: 21, lineHeight: 1.25, color: "#fff", textShadow: EDGE }}>{d.question}</h3>}
       <p className="m-0" style={{ fontSize: 11, color: DIM }}>{d.carried || carriedWords(d, who) || `asked by ${who || d.about || "the coordinator"}`}{d.asked ? ` · ${whenOf(d.asked)} (${ageOf(d.asked, now)} ago)` : ""}</p>
       <dl data-manager-question-whole="" className="m-0 grid gap-x-2 gap-y-0.5" style={{ gridTemplateColumns: "3.2em 1fr", fontSize: 12, lineHeight: 1.3, color: SOFT }}>
         {d.what ? <><dt className="font-bold text-white">What</dt><dd className="m-0">{d.what}</dd></> : null}
@@ -1502,6 +1502,17 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     else setOpened((o) => o ?? { col: col.id, kind: "cube", chat: id });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slideKey]);
+  /* 💬 QHUB4 (J, 29 Nov ~06:15: "questions still small?"): a question with pictures opens with one option filling the
+     board, its pick or A, no press first; the card's and the page's letters and ‹ › swap it from there. */
+  const bigSlide = slideAt !== null ? slides[Math.min(slideAt, slides.length - 1)] ?? null : null;
+  React.useEffect(() => {
+    if (!bigSlide) return;
+    const key = bigOnOpen(bigSlide.kind, optionsOf(bigSlide));
+    if (!key) return;
+    setFill(true);
+    if (useWantOption.getState().want?.id !== bigSlide.id) wantOption(bigSlide.id, key);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bigSlide?.id]);
   const stack = {
     shown: slideAt !== null ? slides[Math.min(slideAt, slides.length - 1)]?.id ?? null : null, filled: fill,
     onShow: (id: string) => { if (showSlide(id)) setFill(false); },

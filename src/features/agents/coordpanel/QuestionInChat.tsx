@@ -70,7 +70,7 @@ export function QuestionInChat({ slides, openAt, tone, onShow, onChoose, onTweak
         <button type="button" data-chat-question-step="next" aria-label="Next question" disabled={at >= n - 1} onClick={() => step(1)} style={{ ...btn(tone), opacity: at >= n - 1 ? 0.4 : 1 }}>›</button>
       </div>
       <button type="button" data-chat-question-title="" title="Show it on the board" onClick={() => onShow(at, null)}
-        style={{ all: "unset", cursor: "pointer", fontWeight: 700, fontSize: 12.5, lineHeight: 1.3, overflowWrap: "anywhere" }}>{s.title}</button>
+        style={{ all: "unset", cursor: "pointer", fontWeight: 700, fontSize: 16, lineHeight: 1.3, overflowWrap: "anywhere" }}>{s.title}</button>
       {options.length ? (
         <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
           <button type="button" data-chat-question-swap="prev" aria-label="Previous option" onClick={() => letter(activeAt < 0 ? options.length - 1 : swapStep(activeAt, -1, options.length))} style={btn(tone)}>‹</button>
