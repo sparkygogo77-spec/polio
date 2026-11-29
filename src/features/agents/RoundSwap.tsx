@@ -647,7 +647,7 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
       <div data-swap-strip="" className="absolute flex items-center gap-2" style={{ left: 0, right: 0, bottom: 0, height: STRIP_H, padding: "0 10px", background: "rgba(10,6,18,.96)", borderTop: "1px solid rgba(255,255,255,.14)", fontSize: 12.5 }}>
         <div className="flex gap-1">
           {options.map((x, i) => (
-            <button key={x.key} type="button" data-swap-letter={x.key} aria-pressed={i === shown} title={x.label} onClick={() => { setHeld(false); go(i); }} onMouseEnter={() => { setHeld(false); go(i); }}
+            <button key={x.key} type="button" data-swap-letter={x.key} aria-pressed={i === shown} title={x.label} onClick={() => { setHeld(false); go(i); }} onMouseEnter={() => { setHeld(false); go(i); /* 💬 QHUB6 item 6 (QHUB5's Not done): pointing at a model-take option opens it in the model view. */ if (modelTake(x, HELPER_ORIGIN)) setSaid(openTake(x)); }}
               style={{ ...btn, width: 32, padding: 0, fontWeight: 900, ...(i === shown ? { color: "#04121c", background: "#fff", borderColor: "#fff" } : null) }}>{x.key.toUpperCase()}</button>
           ))}
         </div>
