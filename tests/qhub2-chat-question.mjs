@@ -19,7 +19,8 @@ assert.ok(swap.includes("useWantOption((x) => x.want)") && swap.includes("useWan
 const p = "src/features/agents/coordpanel/QuestionInChat.tsx";
 assert.ok(existsSync(new URL(`../${p}`, import.meta.url)), "the card exists");
 const card = src(p);
-for (const k of ["data-chat-question-from", "openChatLink(chat.id)", "data-chat-question-letter", "data-chat-question-swap", "data-chat-question-choose", "data-chat-question-tweak", "data-chat-question-skip", 'data-chat-question-step="prev"', 'data-chat-question-step="next"', "{at + 1} of {n}"])
+/* 💬 QHUB5 (J, 29 Nov: "The cycling is useless") took out the ‹ › and "1 of n": see tests/qhub5-question-panel.mjs. */
+for (const k of ["data-chat-question-from", "openChatLink(chat.id)", "data-chat-question-letter", "data-chat-question-choose", "data-chat-question-tweak", "data-chat-question-skip"])
   assert.ok(card.includes(k), `card has ${k}`);
 
 // 3. It sits in the current coordinator's chat, over its line, and drives the board.
