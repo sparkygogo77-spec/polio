@@ -1,5 +1,5 @@
 {
-  "about": "OLD NUMBERED ENTRIES ONLY: since 📰 WHATSNEW (29 Nov 2026) a new entry is its own file, src/data/whats-new/<yyyymmdd-hhmm>-<code>.json, same fields without merge (src/features/whatsnew/gather.ts numbers it). What changed in the Builder, one entry per merge, newest last. Each lane adds its own entry in its own branch: merge (the Merges number), commit (short, or \"lane\" until merged), at (ISO time), added and removed (one plain line each). 'where' is a CSS selector of the part on screen (added) or the selector it had (removed); a removed thing may name 'near' (a selector still on screen) and 'side' (right, left, below, above, top) with w and h for the faint outline of where it was. Each item may also carry 'explain' (one or two plain sentences of what it does for J, shown in a tip beside the outlined part while its card line is hovered), 'path' (selectors pressed in order when its card line is pressed, to bring a part that sits in a closed panel on screen, e.g. [\"[data-agents-key]\", \"[data-docked-products]\"]; only selectors checked on base; nothing is pressed on hover) and 'in' (a few words for where it lives, said on hover when it is not on screen, e.g. \"Agents → Orbit\"). Read by src/features/whatsnew/merges.ts.",
+  "about": "What changed in the Builder, one entry per merge, newest last. Each lane adds its own entry in its own branch: merge (the Merges number), commit (short, or \"lane\" until merged), at (ISO time), added and removed (one plain line each). 'where' is a CSS selector of the part on screen (added) or the selector it had (removed); a removed thing may name 'near' (a selector still on screen) and 'side' (right, left, below, above, top) with w and h for the faint outline of where it was. Each item may also carry 'explain' (one or two plain sentences of what it does for J, shown in a tip beside the outlined part while its card line is hovered), 'path' (selectors pressed in order when its card line is pressed, to bring a part that sits in a closed panel on screen, e.g. [\"[data-agents-key]\", \"[data-docked-products]\"]; only selectors checked on base; nothing is pressed on hover) and 'in' (a few words for where it lives, said on hover when it is not on screen, e.g. \"Agents → Orbit\"). Read by src/features/whatsnew/merges.ts.",
   "merges": [
     {
       "merge": 104,
@@ -1837,6 +1837,25 @@
         { "words": "🔧 A hard landing in Play leaves a crater: a bowl dug out of the grass (or the blocks you land on), dirt flying", "where": "[data-playtest-canvas]", "open": [], "in": "Play: land hard from high up", "explain": "Its size is the Landings line's crater slider times how far you fell." },
         { "words": "🔧 The bench is now a view you look into: your take floats over a workbench, its move plays (Space pauses), X see-through, T tries it full size in the play area, V backs out", "where": "[data-bench-hud]", "open": [], "in": "Play → walk to the lit table → V (or Esc → Bench)", "explain": "Mark on holds the move still, so a mark sits on the pose you drew it on." },
         { "words": "🔧 The sliders under Play sit in even columns that wrap: no line runs off the side", "where": "[data-playtest-moves]", "open": [], "in": "Play, the strip at the foot" }
+      ],
+      "removed": []
+    },
+    {
+      "commit": "lane",
+      "at": "2026-11-29T03:10:00Z",
+      "added": [
+        { "words": "📋 On an open question or round on the board, A, B and C swap again: only the option you picked shows", "where": "[data-swap-letter]", "open": [], "in": "Builder → a question or round → One at a time", "explain": "Live and clip options were all showing on top of each other, so the letters seemed to do nothing." }
+      ],
+      "removed": [],
+      "merge": 253
+    },
+    {
+      "merge": 254,
+      "commit": "lane",
+      "at": "2026-11-29T20:00:00Z",
+      "added": [
+        { "words": "A picture round whose options are model files plays each one as a short looping clip from the model, at the round’s angle", "where": "[data-clip-option]", "in": "Coordinator panel, a round’s view", "explain": "The still picture stays when an option has no model file or the viewer cannot run it. Swapping options keeps the same angle and the same moment of the move." },
+        { "words": "A round can loop just one stretch of each take: MOON’s round 2 plays again as clips, the whole gravity flip from your own eyes, round and round", "where": "[data-clip-loop]", "in": "Coordinator panel, MOON’s cube", "explain": "The frames to loop ride in the option’s picture name (n1_flip_1P_286-406), so the clip skips the long climb and shows the flip, touch-down and the planet overhead." }
       ],
       "removed": []
     }
