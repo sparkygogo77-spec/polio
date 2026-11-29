@@ -22,7 +22,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { turnAskOf, type TurnAsk } from "./turnAsk.ts";
 
-export interface Spent { total: number; out: number; calls: number; at: number }
+export interface Spent { total: number; out: number; calls: number; at: number; in: number; cacheRead: number; cacheMade: number }
 export interface HelperRow { id: string; what: string; type: string; model: string; tokens: number; out: number; at: number; finished: boolean }
 export interface JobRow { chat: string | null; lane: string; purpose: string; port: number | null; created: number | null }
 export interface WatchRead { ok: true; now: number; chats: Record<string, { spent: Spent | null; helpers: HelperRow[]; ask?: TurnAsk | null }>; jobs: JobRow[] }
@@ -48,7 +48,7 @@ const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >=
 const plainWords = (s: string) => s.replace(/[A-Za-z]:\\[^\s"']+|(?:\/[\w.-]+){2,}/g, "…");
 
 /** One transcript's running sums: only the bytes after `offset` are read next time. */
-interface Tally { offset: number; total: number; out: number; calls: number; seen: Set<string>; rest: string; model: string }
+interface Tally { offset: number; total: number; out: number; calls: number; in: number; cacheRead: number; cacheMade: number; seen: Set<string>; rest: string; model: string }
 const tallies = new Map<string, Tally>();
 
 /** Sum a transcript's usage, each API request (message id) once, reading only what was appended since the last call. */
@@ -56,7 +56,7 @@ export function tallyOf(file: string): { tally: Tally; at: number } | null {
   let st;
   try { st = statSync(file); } catch { return null; }
   let t = tallies.get(file);
-  if (!t || st.size < t.offset) { t = { offset: 0, total: 0, out: 0, calls: 0, seen: new Set(), rest: "", model: "" }; tallies.set(file, t); }
+  if (!t || st.size < t.offset) { t = { offset: 0, total: 0, out: 0, calls: 0, in: 0, cacheRead: 0, cacheMade: 0, seen: new Set(), rest: "", model: "" }; tallies.set(file, t); }
   if (st.size > t.offset) {
     const want = Math.min(st.size - t.offset, READ_MAX);
     const buf = Buffer.alloc(want);
@@ -76,6 +76,8 @@ export function tallyOf(file: string): { tally: Tally; at: number } | null {
       const out = num(u.output_tokens);
       t.total += num(u.input_tokens) + num(u.cache_creation_input_tokens) + num(u.cache_read_input_tokens) + out;
       t.out += out;
+      /* 📟 TICKER: the parts, for the one token picture on hover. */
+      t.in += num(u.input_tokens); t.cacheRead += num(u.cache_read_input_tokens); t.cacheMade += num(u.cache_creation_input_tokens);
       t.calls += 1;
       if (typeof row.message?.model === "string" && !row.message.model.startsWith("<")) t.model = row.message.model;
     }
@@ -120,7 +122,7 @@ export function readWatch(dirs: WatchDirs, now = Date.now()): WatchRead {
     if (!Number.isFinite(seen) || now - seen > WATCH_KEEP_MS) continue;
     const file = transcriptOf(dirs.projects, session);
     const got = file ? tallyOf(file) : null;
-    chats[row] = { spent: got ? { total: got.tally.total, out: got.tally.out, calls: got.tally.calls, at: got.at } : null, helpers: file ? helpersOf(file, now) : [], ask: file ? turnAskOf(file) : null };
+    chats[row] = { spent: got ? { total: got.tally.total, out: got.tally.out, calls: got.tally.calls, at: got.at, in: got.tally.in, cacheRead: got.tally.cacheRead, cacheMade: got.tally.cacheMade } : null, helpers: file ? helpersOf(file, now) : [], ask: file ? turnAskOf(file) : null };
   }
   const jobs: JobRow[] = [];
   const running = join(dirs.pleo, "agents", "running");
