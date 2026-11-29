@@ -49,10 +49,11 @@ export const noteAsked = () => useNoteAsk.setState({ id: null, first: "" });
  * 🪟 BEZEL (J, 23 Nov: "make that a button when prompting to confirm i need iteration attempts of various degrees"):
  * off, 1, 3 or 5 attempts; on, every Send carries one plain line asking for them.
  */
-export type Iterations = 0 | 1 | 3 | 5;
-export const ITERATIONS: Iterations[] = [0, 1, 3, 5];
+/* 💬 QHUB6 (J, 29 Nov 19:11: "when i click iterations the options should be 3 6 or 9"): off, 3, 6 or 9. */
+export type Iterations = 0 | 3 | 6 | 9;
+export const ITERATIONS: Iterations[] = [0, 3, 6, 9];
 export const useIterations = create<{ n: Iterations }>(() => ({ n: 0 }));
-export const iterLine = (n: Iterations) => (n ? `Iterations wanted: ${n} ${n === 1 ? "attempt" : "attempts"}, from close to bold` : "");
+export const iterLine = (n: Iterations) => (n ? `Iterations wanted: ${n} attempts, from close to bold` : "");
 /** The words with the Iterations line under them (alone when there are no words), or the words as they are. */
 export const withIterations = (words: string, n: Iterations = useIterations.getState().n) => (n ? `${words ? `${words}
 

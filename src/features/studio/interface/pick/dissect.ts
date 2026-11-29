@@ -20,7 +20,9 @@ import { put, type Picture } from "@/features/studio/pictures/pictures";
 import type { Box, FileRef, Sure } from "../board";
 import { nextTop, screenParts, SCREEN_W } from "../toBoard";
 import { useFocus } from "../focus/focus";
-import { flowSnapshot, snapshot } from "./snapshot";
+import { COVERED, flowSnapshot, snapshot } from "./snapshot";
+import { coveredUnder } from "./covered";
+import { ownPictures } from "./ownPictures";
 import { openFlow } from "./reflow";
 
 /* ---- the code index ---- */
@@ -110,7 +112,7 @@ export interface Dissected {
   h: number;
   code: CodeTie;
   /** `n`: which element of the flow copy it is (`data-dissect-n`), so its box can be read off the copy laid out again (📐 STRETCH). */
-  sections: { name: string; box: Box; files: FileRef[]; sure: Sure; n?: string; chat?: string; question?: string }[];
+  sections: { name: string; box: Box; files: FileRef[]; sure: Sure; n?: string; chat?: string; question?: string; pic?: Picture }[];
 }
 
 /**
@@ -158,7 +160,7 @@ export function dissect(el: Element, idx: HookIndex, els?: Element[]): Dissected
   };
   for (const e of el.querySelectorAll("*")) {
     if (sections.length >= MAX_PARTS) break;
-    if (e.closest("[data-dissect-ui]")) continue;
+    if (e.closest(`[data-dissect-ui], [${COVERED}]`)) continue;
     const hooks = namingAttrs(e, idx.noise);
     if (!hooks.length || !visible(e)) continue;
     /* a list of forty rows: the first few place it */
@@ -170,7 +172,7 @@ export function dissect(el: Element, idx: HookIndex, els?: Element[]): Dissected
     take(e);
   }
   /* A part with no named parts inside still comes apart: its visible children, each tied to the code around them. */
-  if (!sections.length) for (const c of el.children) if (visible(c) && sections.length < MAX_PARTS) take(c);
+  if (!sections.length) for (const c of el.children) if (visible(c) && !c.hasAttribute(COVERED) && sections.length < MAX_PARTS) take(c);
   return { id: `pick${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, name: nameOf(el, idx.noise), w, h, code: codeOf(el, idx), sections };
 }
 
@@ -180,7 +182,7 @@ export const PENDING_KEY = "builder.dissect.pending";
 export const BUILD_KEY = "builder.dissect.build";
 type Pending = { build: string; at: number; pick: Dissected; pic: Picture | null; flow?: Picture | null };
 
-type Part = StudioNode & { hooks?: Record<string, string> | null; source?: unknown };
+type Part = StudioNode & { hooks?: Record<string, string> | null; source?: unknown; picture?: Picture; own?: Picture };
 
 const where = (f: FileRef | undefined) => (f ? `${f.file}${f.line ? `:${f.line}` : ""}` : "");
 
@@ -206,6 +208,9 @@ export function pickParts(pick: Dissected, pic: Picture | null, flow: Picture | 
   for (const p of secs) {
     if (!p.hooks?.["data-code"]) p.prompt = "No known code file: nothing on it or around it carries a hook the code index knows.";
     const sec = p.hooks?.["data-flow-n"] != null ? pick.sections.find((x) => x.n === p.hooks!["data-flow-n"]) : undefined;
+    /* 🧲 DRAGIMG: the part's own pixels (`ownPictures.ts`). A piece with no flow copy is drawn by its parts; one with a
+       flow copy draws them itself until a part leaves its place (`realParts.ts`). */
+    if (sec?.pic) { p.own = sec.pic; if (!flow) { p.picture = sec.pic; p.featureId = "picture"; } }
     p.hooks = { ...(p.hooks ?? {}), "data-in": key, "data-was": `${p.x - shot.x},${p.y - shot.y},${p.w},${p.h}`, "data-name": p.label, ...(sec?.chat ? { "data-chat": sec.chat } : {}), ...(sec?.question ? { "data-question": sec.question } : {}) };
   }
   return parts;
@@ -317,6 +322,15 @@ async function flowCopy(el: Element, pick: Dissected): Promise<Picture | null> {
 
 async function takeOnce(el: Element): Promise<{ ids: string[]; name: string; build: string; sections: number }> {
   const idx = await loadHooks();
+  /* 🎨 CHATLOOK (J, 29 Nov): what J cannot see in the piece (the chat panes under the coordinator's messages) is left
+     out of every step below: the named parts, the picture, each part's own picture and the flow copy. Marked once,
+     before any step hides parts of its own (`ownPictures` hides the parts to draw the piece's ground). */
+  const covered = coveredUnder(el);
+  covered.forEach((e) => e.setAttribute(COVERED, ""));
+  try { return await takeMarked(el, idx); } finally { covered.forEach((e) => e.removeAttribute(COVERED)); }
+}
+
+async function takeMarked(el: Element, idx: HookIndex): Promise<{ ids: string[]; name: string; build: string; sections: number }> {
   const els: Element[] = [];
   const pick = dissect(el, idx, els);
   /* Each inner part numbered on the live page while the copies are made, so the copies carry the numbers. */
@@ -332,6 +346,14 @@ async function takeOnce(el: Element): Promise<{ ids: string[]; name: string; bui
        cleared picture is drawn), so the copy looks as the part does, not as a framed photo of it (🪞 TWIN). */
     pic = { ...(await put(shot.blob, { alt: pick.name, name: pick.name })), seeThrough: true };
   } catch { /* the parts still come, over an empty frame */ }
+  /* 🧲 DRAGIMG: each part's own pixels, and the piece without them (its own ground), so a part dragged takes its picture. */
+  try {
+    const own = await ownPictures(el, els, pick.name);
+    if (own) {
+      for (const sec of pick.sections) { const p = sec.n != null ? own.own.get(sec.n) : undefined; if (p) sec.pic = p; }
+      if (!flow) pic = own.back;
+    }
+  } catch { /* the piece stays one picture, as before */ }
   els.forEach((e) => e.removeAttribute("data-dissect-n"));
   const build = targetBuild();
   try { localStorage.setItem(BUILD_KEY, build); } catch { /* fine */ }

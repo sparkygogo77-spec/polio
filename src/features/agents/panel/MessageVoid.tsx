@@ -26,19 +26,24 @@ import { rowWords } from "@/features/markup/edits";
 import { keepSent } from "@/features/markup/pending";
 import { toPage } from "@/features/markup/register";
 import { clearKept, loadKept, pressOf, refusedRename, removeKept, sentWords, useKept, withoutRenames } from "@/features/markup/kept";
-import { ITERATIONS, iterLine, openMarkup, setMarkupWords, useIterations, useMarkup, withIterations } from "@/features/markup/store";
+import { IterPick } from "./IterPick";
+import { ITERATIONS, iterLine, openMarkup, setMarkupWords, useIterations, useMarkup, withIterations, type Iterations } from "@/features/markup/store";
 import { NotePrompt } from "@/features/markup/NotePrompt";
+import { ModelLines } from "@/features/markup/model/ModelLines";
 import { OrbColumn, SizeReadLine } from "./orb/Orb";
 import { sizeRead, ventures } from "./orb/size";
 import { ParkTray } from "../park/ParkTray";
-import { loadPark, park, picSrc, pressFor, readPicture, unpark, usePark, type Parked } from "../park/park";
-import type { Pic } from "@/features/markup/kept";
-import { clearClip, keepOnlyClip, tickedOf, useClip } from "../clip/clip";
+import { lineAfter, loadPark, park, picSrc, pressFor, readPicture, saidPicsOf, thumbOf, unpark, usePark, type LinePic, type Parked } from "../park/park";
+import { clearClip, tickClip, titleOf, useClip } from "../clip/clip";
 import { ChatLine, ChatTextKey, chatTextStyle, useChatTextPrefs } from "./ChatText";
 import { asNote } from "./notePress";
 import { AskCard, AskDone, AskJump, askingChats, useTurnAsks, type AskItem, type DoneItem } from "./TurnAsk";
 import { StripDrop } from "./StripDrop";
+import { LinePicture } from "./LinePicture";
 import { lineColours } from "./textPrefs";
+import { healTokens, insertAt, lineOfTag, partsOf, picTags, picToken, retag, setIterations, tokensIn } from "./inlineTokens";
+import { questionContext, useShownOption } from "../shownOption";
+
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 const INK = "#f6f1ff", DIM = "#9aa6b8";
@@ -66,7 +71,16 @@ export async function post(url: string, body: Record<string, unknown>, newer = f
 }
 
 const readSaid = (): SaidLine[] => { try { const v = JSON.parse(localStorage.getItem(SAID_KEY) ?? "[]"); return Array.isArray(v) ? (v as SaidLine[]) : []; } catch { return []; } };
-const keepSaid = (v: SaidLine[]) => { try { localStorage.setItem(SAID_KEY, JSON.stringify(v)); } catch { /* not kept, still shown */ } };
+const keepSaid = (v: SaidLine[]) => {
+  try { localStorage.setItem(SAID_KEY, JSON.stringify(v)); return; } catch { /* too full: try with only the newest line's pictures */ }
+  try { localStorage.setItem(SAID_KEY, JSON.stringify(v.map((r, i) => (i === v.length - 1 ? r : { ...r, pics: undefined })))); } catch { /* not kept, still shown */ }
+};
+/** ✉ MSGBOX: the pictures of a sent prompt as small copies on the lines they were added on, for the terminal. */
+async function saidPics(items: readonly Parked[]): Promise<SaidLine["pics"]> {
+  const out: NonNullable<SaidLine["pics"]> = [];
+  for (const x of saidPicsOf(items)) { const src = await thumbOf(x.pic); if (src) out.push({ line: x.line, src, ...(x.pic.name ? { name: x.pic.name } : {}) }); }
+  return out.length ? out : undefined;
+}
 
 /** How the molten face fades into the black, per look. Every one ends in transparent, over the void's #000. */
 function Fade({ look, colour, seed }: { look: VoidLook; colour: Colours; seed: string }) {
@@ -136,11 +150,18 @@ export interface MessageVoidProps {
    * box. `focus` changes when J pressed "+ line" for it. Null: the coordinator's box, as before.
    */
   toChat?: { chat: { id: string; name: string; code?: string; emoji?: string; messages?: { at: string; text: string }[] }; about: { id: string; title: string }; focus?: number } | null;
+  /** 📋 QHUB2: the open question's card (coordpanel/QuestionInChat), just over the line, shown open or shut. */
+  card?: React.ReactNode;
+  /** 💬 QHUB4 (J, 29 Nov 05:43): the question on screen; an Answer key over the + sends the typed words as its answer. */
+  answerTo?: { id: string } | null;
   className?: string;
   style?: React.CSSProperties;
 }
 
-export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", question = null, name, pictures = [], onPicture, asked = null, onModel, bare = false, open = true, lineStart = null, lineEnd = null, lineH = 32, onEscape, toChat = null, className, style }: MessageVoidProps) {
+/** 💬 QHUB5 Part 2: the index of the newest line by `who`, or -1. */
+export const lastFrom = (lines: { who: string }[], who: string): number => { for (let i = lines.length - 1; i >= 0; i--) if (lines[i]!.who === who) return i; return -1; };
+
+export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", question = null, name, pictures = [], onPicture, asked = null, onModel, bare = false, open = true, lineStart = null, lineEnd = null, lineH = 32, onEscape, toChat = null, card = null, answerTo = null, className, style }: MessageVoidProps) {
   const typing = React.useRef<HTMLTextAreaElement>(null);
   const tint = React.useRef<HTMLDivElement>(null);
   /* 🪟 BEZEL part 3: docked, the line grows upward with the words (up to about seven lines), and back down. */
@@ -178,6 +199,8 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   const lineColoured = React.useMemo(() => lineColours(text), [text]);
   const [busy, setBusy] = React.useState(false);
   const [says, setSays] = React.useState("");
+  /* 🎛️ PANEL2: a "Saved …" or "Answered …" is not a warning: it never stands over the line. */
+  const sayBad = !!says && !/^(Saved|Answered)/.test(says);
   const who = name || coord?.code || "the coordinator";
   /* 💭 BUBBLE: Mark up's kept edits wait here as chips beside J's words; Send carries both in one press. */
   React.useEffect(() => loadKept(), []);
@@ -266,60 +289,110 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   /* 🅿️ PARK (J, 20 Nov 2026): the whole draft (words, pictures pasted or dropped here, Mark up's kept edits) can be
      put to the side; the tray above the box keeps them and says when to send them together. */
   React.useEffect(() => loadPark(), []);
-  const [drop, setDrop] = React.useState<Pic[]>([]);
-  const addPictures = async (files: Iterable<File>) => {
-    const got: Pic[] = [];
-    for (const f of files) if (f.type.startsWith("image/")) { const p = await readPicture(f); if (p) got.push(p); }
-    if (got.length) { foldLine(tickedOf(useClip.getState().picks), []); setDrop((d) => [...d, ...got]); }
+  /* ✉ MSGBOX (J, 27 Nov: "i wanted to add a 2nd image from another interface in the same prompt"): a picture pasted,
+     dropped or picked joins the prompt being written, on the line being typed (the caret's line). Nothing folds or
+     parks on its own; only Park parks. Each picture keeps its line as lines are added or taken out above it. */
+  const [drop, setDrop] = React.useState<LinePic[]>([]);
+  const caretRef = React.useRef(0); caretRef.current = caretLine;
+  /* ✏ MARKPROMPT (J, 29 Nov: "insert it relevantly directly in between the text like I would want it here"): a picture
+     pasted or dropped on the words goes in at the caret as `[pic N]`, drawn as the picture; the words stay around it. */
+  const tagNext = React.useRef(0);
+  const addPictures = async (files: Iterable<File>, inWords = false) => {
+    const got: LinePic[] = [];
+    const line = caretRef.current;
+    for (const f of files) if (f.type.startsWith("image/")) { const p = await readPicture(f); if (p) got.push({ ...p, line, ...(inWords ? { tag: ++tagNext.current } : {}) }); }
+    if (!got.length) return 0;
+    if (inWords) {
+      const el = typing.current;
+      let at = { text: textRef.current, caret: el?.selectionStart ?? textRef.current.length };
+      for (const p of got) at = insertAt(at.text, at.caret, picToken(p.tag!));
+      for (const p of got) p.line = lineOfTag(at.text, p.tag!) ?? line;
+      setDrop((d) => [...d, ...got]);
+      changeText(at.text, got);
+      putCaret(at.caret);
+    } else setDrop((d) => [...d, ...got]);
     return got.length;
   };
-  /* 📎 CLIP: the picks J ticked in the strip above the box ride with the message as pasted pictures do. */
+  /* 📎 CLIP: the picks J ticked in the strip above the box ride with the message as pasted pictures do, each on the
+     line that was being typed when it was picked. */
   const clipPicks = useClip((s) => s.picks);
-  const clipped = React.useMemo(() => tickedOf(clipPicks), [clipPicks]);
+  const [pickLine, setPickLine] = React.useState<Record<string, number>>({});
+  React.useEffect(() => {
+    const fresh = clipPicks.filter((p) => p.ticked && !(p.id in pickLine));
+    if (fresh.length) setPickLine((m) => ({ ...m, ...Object.fromEntries(fresh.map((p) => [p.id, caretRef.current])) }));
+  }, [clipPicks]); // eslint-disable-line react-hooks/exhaustive-deps
+  const clipped = React.useMemo<(LinePic & { id: string })[]>(() => clipPicks.filter((p) => p.ticked && p.pic).map((p) => ({ ...p.pic!, name: titleOf(p), line: pickLine[p.id] ?? caretRef.current, id: p.id })), [clipPicks, pickLine]);
   const pictureCount = drop.length + clipped.length;
   /* 🖍️ PICKMARK 2: a pick is in the message from its click, so once sent or parked it has gone with it. */
-  const clearPictures = () => { setDrop([]); clearClip(); };
-  /**
-   * 🖍️ PICKMARK 2 (J, 26 Nov: "for every image i add to the prompts it should create a new line and send the previous
-   * typed one as another folded line … I should be able to add two images to one line though"): a picture added
-   * while words are typed folds those words, with the pictures they already had, into a line of their own (a parked
-   * prompt marked `line`, shown folded above the box; its key opens it again to change which pictures it has). The
-   * new picture starts the next line. With nothing typed yet the picture joins the line being made, so one line
-   * can hold two. Send takes the folded lines and the box as one message, in order.
-   */
+  const clearPictures = () => { setDrop([]); clearClip(); setPickLine({}); };
   const textRef = React.useRef(text); textRef.current = text;
-  const dropRef = React.useRef(drop); dropRef.current = drop;
-  const foldLine = (had: Pic[], keepIds: readonly string[]): boolean => {
-    const words = textRef.current.trim();
-    if (!coord || !words) return false;
-    if (!park({ text: words, target: coord.id, targetName: name || coord.code || coord.name || "", edits: [], pics: {}, pictures: [...dropRef.current, ...had], line: true })) return false;
-    setText(""); setDrop([]); keepOnlyClip(keepIds);
-    setSays("Saved: that line is folded above with its pictures. This picture starts the next line.");
-    return true;
+  /** Every change of the words: the pictures move with their lines. */
+  const changeText = (raw: string, added: readonly LinePic[] = []) => {
+    const before = textRef.current;
+    /* ✏ MARKPROMPT: a key that cuts into a `[pic N]` or `[iterations N]` takes it whole; a picture whose token is gone goes too. */
+    const next = added.length ? raw : healTokens(before, raw);
+    if (before !== next) {
+      const tags = picTags(next);
+      const isNew = new Set(added.map((p) => p.tag));
+      const goneIter = tokensIn(before).some((t) => t.kind === "iterations") && !tokensIn(next).some((t) => t.kind === "iterations");
+      if (goneIter && useIterations.getState().n) useIterations.setState({ n: 0 as Iterations });
+      setDrop((d) => d.filter((p) => typeof p.tag !== "number" || tags.has(p.tag) || isNew.has(p.tag)).map((p) => ({ ...p, line: typeof p.tag === "number" ? lineOfTag(next, p.tag) ?? p.line : lineAfter(p.line ?? 0, before, next) })));
+      setPickLine((m) => Object.fromEntries(Object.entries(m).map(([id, l]) => [id, lineAfter(l, before, next)])));
+    }
+    textRef.current = next;
+    setText(next);
+    if (next !== raw) { let p = 0; while (p < next.length && next[p] === raw[p]) p++; putCaret(p); }
   };
-  const pickIds = React.useRef<string[]>([]);
-  React.useEffect(() => {
-    const ids = clipPicks.filter((p) => p.ticked).map((p) => p.id);
-    const fresh = ids.filter((id) => !pickIds.current.includes(id));
-    if (fresh.length && textRef.current.trim()) foldLine(tickedOf(clipPicks.filter((p) => !fresh.includes(p.id))), fresh);
-    pickIds.current = ids;
-  }, [clipPicks]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** The caret to here once React has put the words in. */
+  const putCaret = (at: number) => requestAnimationFrame(() => { const el = typing.current; if (el) { el.setSelectionRange(at, at); setCaretLine(el.value.slice(0, at).split("\n").length - 1); } });
+  /* ✏ MARKPROMPT (J: "the same thing for some buttons i press like the iterations button I want a matching icon"): a press of Iterations sets its chip in the words at the caret (one chip; off takes it out). */
+  /* Any Iterations key (💬 QHUB6's 3/6/9 pick) sets the count; the chip follows each change of it, never the count already on at load. */
+  React.useEffect(() => useIterations.subscribe((s, was) => {
+    if (s.n === was.n) return;
+    const at = setIterations(textRef.current, typing.current?.selectionStart ?? textRef.current.length, s.n);
+    if (at.text === textRef.current) return;
+    textRef.current = at.text;
+    setText(at.text);
+    putCaret(at.caret);
+  }), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const boxRows = React.useMemo(() => text.split("\n"), [text]);
+  /** The box's pictures by line (a line past the last one shows on the last). */
+  const boxPics = React.useMemo(() => {
+    const last = Math.max(0, boxRows.length - 1);
+    return [
+      ...drop.map((p, i) => ({ p: p as LinePic, line: Math.min(last, p.line ?? 0), key: `d${i}`, remove: () => setDrop((d) => d.filter((_, j) => j !== i)) })).filter((x) => typeof x.p.tag !== "number"),
+      ...clipped.map((p) => ({ p: p as LinePic, line: Math.min(last, p.line ?? 0), key: `c${p.id}`, remove: () => tickClip(p.id) })),
+    ];
+  }, [drop, clipped, boxRows.length]);
+  const gutter = React.useMemo(() => { const n = new Map<number, number>(); for (const x of boxPics) n.set(x.line, (n.get(x.line) ?? 0) + 1); const most = Math.max(0, ...n.values()); return most ? most * 25 + 4 : 0; }, [boxPics]);
+  const picLayer = React.useRef<HTMLDivElement>(null);
   const foldedLines = usePark((s) => s.items).filter((p) => p.line && p.target === coord?.id);
   const chatOf = React.useCallback((id: string) => (coord && id === coord.id ? coord : feed?.coordinators.flatMap((c) => c.chats).find((x) => x.id === id) ?? null), [coord, feed]);
-  const draftOf = (): Omit<Parked, "id" | "at"> | null => (coord && (text.trim() || kept.length || pictureCount) ? { text: text.trim(), target: coord.id, targetName: name || coord.code || coord.name || "", edits: kept, pics: keptPics, pictures: [...drop, ...clipped] } : null);
+  const draftOf = (): Omit<Parked, "id" | "at"> | null => (coord && (text.trim() || kept.length || pictureCount) ? { text: text.trim(), target: coord.id, targetName: name || coord.code || coord.name || "", edits: kept, pics: keptPics, pictures: [...drop, ...clipped.map(({ id: _id, ...p }) => p)] } : null);
   const parkNow = (): boolean => {
     const d = draftOf();
     if (!d || busy) return false;
-    if (!park(d)) { setSays("Not parked: this browser is too full to keep it. Send or delete a parked prompt with pictures, then press Park again."); return false; }
-    setText(""); clearKept(); clearPictures();
+    park(d);
+    changeText(""); clearKept(); clearPictures();
     setSays("Saved: parked above the box, kept in this browser.");
     return true;
   };
+  /* ✉ MSGBOX (J, 27 Nov: "this parked prompt that i cant edit and have to send"): Edit puts its words and pictures
+     back in the box as they were, each picture on its line, under what is being written now (nothing else parks). */
   const editParked = (p: Parked) => {
-    if (draftOf() && !parkNow()) return;
-    setText(p.text); useKept.setState({ edits: p.edits, pics: p.pics, failed: "" }); setDrop(p.pictures);
+    if (kept.length && p.edits.length) { if (!parkNow()) return; }
+    const now = textRef.current.trimEnd();
+    const shift = now ? now.split("\n").length : 0;
+    /* ✏ MARKPROMPT: its pictures set in the words come back in place, under fresh numbers that never clash with the box's. */
+    const re = retag(p.text, p.pictures.flatMap((x) => (typeof x.tag === "number" ? [x.tag] : [])), tagNext.current + 1);
+    tagNext.current += re.map.size;
+    const next = now ? `${now}\n${re.text}` : re.text;
+    textRef.current = next; setText(next);
+    if (p.edits.length) useKept.setState({ edits: p.edits, pics: p.pics, failed: "" });
+    setDrop((d) => [...d, ...p.pictures.map((x) => ({ ...x, line: (x.line ?? 0) + shift, ...(typeof x.tag === "number" && re.map.has(x.tag) ? { tag: re.map.get(x.tag)! } : {}) }))]);
     unpark([p.id]);
     setSays("Saved: back in the box to change. Park or Send when it is right.");
+    typing.current?.focus();
   };
   const sendParked = async (items: Parked[], note = false): Promise<boolean> => {
     if (busy || !items.length) return false;
@@ -334,14 +407,17 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     setBusy(false);
     if (!r.ok) { setSays(`${r.says} Nothing is lost: ${items.length === 1 ? "it is" : "they are"} still here.`); return false; }
     if (edits.length) keepSent(edits, r.at, (bx) => toPage(bx));
-    const next = [...readSaid(), { at: new Date().toISOString(), kind: note ? "note" : "say", text: words, to: items[0]!.target } as SaidLine].slice(-60);
+    const pics = await saidPics(items);
+    /* ✉ MSGBOX: with the pictures drawn on their lines, the rows that only name them are left out of what J sees. */
+    const shown = pics ? words.split("\n").filter((r) => !/^\(pictures? [\d, ]+ below\)$/.test(r.trim()) && !/^\d+\. Picture J added\b/.test(r.trim())).join("\n") : words;
+    const next = [...readSaid(), { at: new Date().toISOString(), kind: note ? "note" : "say", text: shown, to: items[0]!.target, ...(pics ? { pics } : {}) } as SaidLine].slice(-60);
     keepSaid(next); setSaid(next); stuck.current = true;
     setSays(note ? `Saved as a note${made.press.kind === "markup" ? " with its pictures" : ""}. ${SAY_WHEN}` : items.length > 1 ? `Saved: ${items.length} parked prompts went as one message. ${SAY_WHEN}` : SAY_WHEN);
     return true;
   };
   /* 🪟 BEZEL: the Iterations toggle by Send; on, the words carry one plain line asking for that many attempts. */
   const iter = useIterations((s) => s.n);
-  const send = async (kind: "say" | "note" | "new-chat" | "answer") => {
+  const send = async (kind: "say" | "note" | "new-chat" | "answer", answerId: string | null = null) => {
     const typed = text.trim();
     const words = withIterations(typed, iter);
     /* 🖍️ PICKMARK 2: the folded lines go first, each with its own pictures, then what is in the box: one message. */
@@ -362,10 +438,11 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     if (kind === "new-chat" && kept.length && !busy && coord) return sendEdits(words, "new-chat");
     if (kind === "say" && many) return sendLines();
     if (busy || !typed || !coord) return;
-    if (kind === "answer" && !question) return;
+    const aid = answerId ?? question?.id ?? null;
+    if (kind === "answer" && !aid) return;
     setBusy(true); setSays("");
     const r = kind === "answer"
-      ? await post(ANSWER_URL, { id: question!.id, answer: words })
+      ? await post(ANSWER_URL, { id: aid!, answer: words })
       : await post(`${HELPER_ORIGIN}/lanes/press`, { kind, target: kind === "note" && question ? question.id : coord.id, text: words }, true);
     setBusy(false);
     if (!r.ok) { setSays(r.says); return; }
@@ -383,7 +460,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     const words = text.trim();
     if (!toChat || !words || busy) return;
     setBusy(true); setSays("");
-    const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "say", target: toChat.chat.id, text: `${chatCode}, about "${toChat.about.title}" (${toChat.about.id}): ${words}` }, true);
+    const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "say", target: toChat.chat.id, text: `${chatCode}, ${questionContext(toChat.about, useShownOption.getState().shown)}: ${words}` }, true);
     setBusy(false);
     if (!r.ok) { setSays(r.says); return; }
     const next = [...readSaid(), { at: new Date().toISOString(), kind: "say", text: words, to: toChat.chat.id } as SaidLine].slice(-60);
@@ -405,6 +482,8 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     setSays(id === coord?.id ? SAY_WHEN : "Sent. The chat reads your answer on its next turn.");
     return null;
   };
+  /* 💬 QHUB5 Part 2: the question card's place: right under the coordinator's newest message (its last "them" line). */
+  const cardAfter = React.useMemo(() => lastFrom(lines, "them"), [lines]);
   /* 🔤 CHATTEXT Part 5, P5.1: each question card is an item of the list, after the last line written before it was asked. */
   const asks = useTurnAsks(coord ? askWho : [], answerAsk);
   const askAfter = React.useMemo(() => {
@@ -448,14 +527,15 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
           {/* 🔤 CHATTEXT Part 2, P2.4 (J, 27 Nov: "change the font color for each line prompt and cycle some good colors"):
               each line in its own colour, the same colour its note keeps once sent; the words show from a coloured copy
               under the box, whose own letters are see-through (the caret stays). */}
+          {/* ✏️ MARKBOX Part 2 B's row of pasted pictures is folded into ✉ MSGBOX: each picture sits at the end of its own line in the box (below), drawn the 💬 CARDLINE way (hover big, press deletes). */}
           <span data-void-type-box="" style={{ position: "relative", flex: "1 1 auto", minWidth: 0, display: "flex", background: "#000", borderRadius: bare ? 5 : 7, ...(bare ? { margin: "3px 0" } : {}) }}>
           <div ref={tint} aria-hidden data-void-line-colours={lineColoured.length}
-            style={{ position: "absolute", inset: 0, boxSizing: "border-box", padding: bare ? "4px 6px" : "5px 8px", border: bare ? 0 : "1px solid transparent", font: `12.5px/1.35 ${mono}`, whiteSpace: "pre-wrap", overflowWrap: "break-word", overflow: "hidden", pointerEvents: "none", color: "#fff" }}>
-            {lineColoured.map((l, i) => <span key={i} data-void-typed-line={l.n || undefined} style={{ color: l.colour }}>{l.text}{i < lineColoured.length - 1 ? "\n" : ""}</span>)}{"\u200b"}
+            style={{ position: "absolute", inset: 0, boxSizing: "border-box", padding: bare ? "4px 6px" : "5px 8px", paddingRight: (bare ? 6 : 8) + gutter, border: bare ? 0 : "1px solid transparent", font: `12.5px/1.35 ${mono}`, whiteSpace: "pre-wrap", overflowWrap: "break-word", overflow: "hidden", pointerEvents: "none", color: "#fff" }}>
+            {lineColoured.map((l, i) => <span key={i} data-void-typed-line={l.n || undefined} style={{ color: l.colour }}><InlineParts line={l.text} pics={drop} tone={colour.outer} />{i < lineColoured.length - 1 ? "\n" : ""}</span>)}{"\u200b"}
           </div>
           <textarea ref={typing} data-void-text-input="" data-terminal-line={bare ? "" : undefined} aria-label={toChat ? `Say something to ${chatCode}` : question ? `Answer, or say something to ${who}` : `Say something to ${who}`} data-void-to={toChat ? toChat.chat.id : undefined}
             placeholder={toChat ? `Say something to ${[toChat.chat.emoji, chatCode].filter(Boolean).join(" ")} about this` : question ? "Type an answer, a note, or a new chat's brief" : `Say something to ${coord?.code || "the coordinator"}`}
-            value={text} rows={bare ? 1 : 2} onChange={(e) => { setText(e.target.value); lineOf(e.target); }} onSelect={(e) => lineOf(e.currentTarget)}
+            value={text} rows={bare ? 1 : 2} onChange={(e) => { changeText(e.target.value); lineOf(e.target); }} onSelect={(e) => lineOf(e.currentTarget)}
             onKeyDown={(e) => {
               e.stopPropagation();
               if (e.key === "Escape" && bare && onEscape) { e.preventDefault(); onEscape(); return; }
@@ -471,12 +551,40 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
               void send(question ? "answer" : "say");
             }}
             onKeyUp={(e) => e.stopPropagation()}
-            onPaste={(e) => { const files = [...e.clipboardData.files]; if (files.some((f) => f.type.startsWith("image/"))) { e.preventDefault(); void addPictures(files); } }}
+            onPaste={(e) => { const files = [...e.clipboardData.files]; if (files.some((f) => f.type.startsWith("image/"))) { e.preventDefault(); void addPictures(files, true); } }}
             onDragOver={(e) => { if ([...e.dataTransfer.types].includes("Files")) e.preventDefault(); }}
-            onDrop={(e) => { const files = [...e.dataTransfer.files]; if (files.some((f) => f.type.startsWith("image/"))) { e.preventDefault(); e.stopPropagation(); void addPictures(files); } }}
-            onScroll={(e) => { if (tint.current) tint.current.scrollTop = e.currentTarget.scrollTop; }}
-            style={bare ? { position: "relative", width: "100%", boxSizing: "border-box", height: lineH - 6, minHeight: lineH - 6, maxHeight: 160, resize: "none", padding: "4px 6px", border: 0, borderRadius: 5, background: "transparent", color: "transparent", scrollbarWidth: "none", caretColor: colour.outer, font: `12.5px/1.35 ${mono}`, outline: "none", overflowY: "auto" } : { position: "relative", width: "100%", boxSizing: "border-box", minHeight: 44, maxHeight: 140, resize: "none", padding: "5px 8px", borderRadius: 7, border: `1px solid ${colour.outer}66`, background: "transparent", color: "transparent", caretColor: colour.outer, scrollbarWidth: "none", font: `12.5px/1.35 ${mono}`, outlineColor: colour.inner, outlineOffset: -1 }} />
+            onDrop={(e) => { const files = [...e.dataTransfer.files]; if (files.some((f) => f.type.startsWith("image/"))) { e.preventDefault(); e.stopPropagation(); void addPictures(files, true); } }}
+            onScroll={(e) => { if (tint.current) tint.current.scrollTop = e.currentTarget.scrollTop; if (picLayer.current) picLayer.current.scrollTop = e.currentTarget.scrollTop; }}
+            style={bare ? { position: "relative", width: "100%", boxSizing: "border-box", height: lineH - 6, minHeight: lineH - 6, maxHeight: 160, resize: "none", padding: "4px 6px", paddingRight: 6 + gutter, border: 0, borderRadius: 5, background: "transparent", color: "transparent", scrollbarWidth: "none", caretColor: colour.outer, font: `12.5px/1.35 ${mono}`, outline: "none", overflowY: "auto" } : { position: "relative", width: "100%", boxSizing: "border-box", minHeight: 44, maxHeight: 140, resize: "none", padding: "5px 8px", paddingRight: 8 + gutter, borderRadius: 7, border: `1px solid ${colour.outer}66`, background: "transparent", color: "transparent", caretColor: colour.outer, scrollbarWidth: "none", font: `12.5px/1.35 ${mono}`, outlineColor: colour.inner, outlineOffset: -1 }} />
+          {/* ✉ MSGBOX (J, 27 Nov: "each line should clearly have its pictures on the same line just aligned right"):
+              a copy of the lines laid out as the box lays them out, with each line's pictures at its right end. */}
+          {boxPics.length ? (
+            <div ref={picLayer} data-void-line-pictures={boxPics.length}
+              style={{ position: "absolute", inset: 0, zIndex: 1, boxSizing: "border-box", padding: bare ? "4px 6px" : "5px 8px", paddingRight: (bare ? 6 : 8) + gutter, border: bare ? 0 : "1px solid transparent", font: `12.5px/1.35 ${mono}`, whiteSpace: "pre-wrap", overflowWrap: "break-word", overflow: "hidden", pointerEvents: "none", color: "transparent" }}>
+              {boxRows.map((row, i) => {
+                const on = boxPics.filter((x) => x.line === i);
+                return (
+                  <div key={i} data-void-box-line={i} style={{ position: "relative" }}>
+                    {row || "\u200b"}
+                    {on.length ? (
+                      <span data-void-line-pics={i} style={{ position: "absolute", top: 0, right: -gutter, width: gutter, display: "flex", justifyContent: "flex-end", gap: 3, paddingRight: 3, boxSizing: "border-box" }}>
+                        {on.map((x, k) => (
+                          <span key={x.key} data-void-picture-line={i} title={x.p.name ? `Picture on line ${i + 1}: ${x.p.name}` : `Picture on line ${i + 1}`} style={{ display: "inline-flex", pointerEvents: "auto" }}>
+                            <LinePicture src={picSrc(x.p)} n={k + 1} edge={colour.inner} onDelete={x.remove} w={22} h={16} />
+                          </span>
+                        ))}
+                      </span>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
           </span>
+          {/* ✉ MSGBOX Part 3, P3.2 (J, 28 Nov: "the iterations button which Id prefer stayed to the right of the prompt
+              since its unnecessarily on top of it … a button that has a sphere cone and cube icon the three in one"): at
+              the line's right; the glyph is a placeholder until 🔵 ICONS draws the real one. */}
+          <IterKey iter={iter} tone={colour.outer} />
           {bare ? lineEnd : null}
         </span>
   );
@@ -495,11 +603,13 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
             his lines numbered, each folded to one line until pressed. */}
         {(askAfter.get(-1) ?? []).map(askRow)}
         {lines.map((l, i) => (<React.Fragment key={l.key}>
-          <ChatLine key={l.key} who={l.who} prefs={textPrefs} ink={INK} log={LOG} text={scrub(priv, l.text)}
+          <ChatLine key={l.key} who={l.who} prefs={textPrefs} ink={INK} log={LOG} text={scrub(priv, l.text)} pics={l.pics}
             dataAttrs={{ "data-void-line": l.who, "data-void-at": l.at }}
             head={heads[i] ? <span data-void-who="">{heads[i]}</span> : undefined} />
+          {i === cardAfter && card ? <li data-void-card-under={l.key} style={{ listStyle: "none" }}>{card}</li> : null}
           {(askAfter.get(i) ?? []).map(askRow)}
         </React.Fragment>))}
+        {cardAfter < 0 && card ? <li data-void-card-under="" style={{ listStyle: "none" }}>{card}</li> : null}
       </ol>
       {/* 🔤 CHATTEXT Part 2, P2.2 (J, 27 Nov: "remove the queue line of images/questions to the very top of the black
           terminal box … a collapsible dropdown from the top that floats over the terminal instead of shoving space for
@@ -533,64 +643,110 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
             <span data-void-chat-last="" style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{chatLast ? scrub(priv, chatLast.text) : "no messages yet"}</span>
           </span>
         ) : null}
+        {toChat ? <QuestionAttached about={toChat.about} /> : null}
         {/* 🔤 CHATTEXT Part 5: the questions are in the messages above now (where each was asked), not over the box. */}
         <NotePrompt tone={colour.outer} stacked={bare} />
+        {/* ✏️ MARKBOX (J, 28 Nov: "put these prompt lines as colored matched IN the coordinator terminal"): each mark on a model, the red cube where the number is. */}
+        <ModelLines />
         {bare ? null : typeRow}
-        {drop.length ? (
-          <span data-void-pictures={drop.length} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 5, fontSize: 10.5, color: DIM }}>
-            {drop.map((p, i) => (
-              <span key={i} data-void-picture="" style={{ position: "relative", display: "inline-flex" }}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={picSrc(p)} alt={`Picture ${i + 1} of your message`} draggable={false} style={{ width: 44, height: 32, objectFit: "cover", borderRadius: 4, border: `1px solid ${colour.inner}` }} />
-                <button type="button" data-void-picture-remove="" aria-label={`Remove picture ${i + 1}`} onClick={() => setDrop((d) => d.filter((_, j) => j !== i))}
-                  style={{ position: "absolute", right: -5, top: -5, width: 14, height: 14, borderRadius: 7, fontSize: 10, lineHeight: "12px", color: "#000", background: "#fff", border: "none", padding: 0 }}>×</button>
-              </span>
-            ))}
-            {drop.length === 1 ? "picture goes" : "pictures go"} with your words
-          </span>
-        ) : null}
         {bare && !open ? null : <SizeReadLine text={text} caretLine={caretLine} past={past} />}
         <span data-void-keys="" hidden={bare && !open} style={{ display: bare && !open ? "none" : "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
-          {/* 🎛️ PANEL2: one dropdown for the model and effort: the coordinator's own, or the new one's while Send goes to a new coordinator. */}
+          {/* 🎨 CHATLOOK (J, 29 Nov, his marks and his words: "delete except the ones i dragged down to near the terminal
+              button, font size and the note button. the note button shouldnt be a button" … "keep iterations buttons too"):
+              gone: the model, Park, Note, the questions key and the help line. Kept: Aa and Iterations (IterPick)
+              here; and, at the right end, just over the terminal button, where Send goes and Send. A note is still Ctrl+Enter. */}
+          <ChatTextKey tone={colour.outer} />
+          <IterPick tone={colour.outer} ink={INK} edge={EDGE} />
+          <span style={{ flex: "1 1 auto" }} />
+          <span data-void-near-line="" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
           {toNew ? (
             <select data-void-new-coord-runs="" aria-label="What the new coordinator runs on" title="The new coordinator's model and effort" value={newRuns} onChange={(e) => setNewRuns(e.target.value)} style={PICK_LOOK}>
               {MODELS.flatMap((m) => EFFORTS.map((ef) => <option key={`${m}|${ef}`} value={`${m}|${ef}`}>{m} · {ef}</option>))}
             </select>
-          ) : coord && onModel ? <ModelPick now={modelOf(coord)} asked={asked} onModel={onModel} onSays={setSays} /> : null}
-          {question ? key("answer", "Answer", true) : null}
-          {!question || kept.length ? key("say", toNew && kept.length ? `Send · ${kept.length} to a new coordinator` : toNew && !kept.length ? "Send to a new coordinator" : many ? `Send · ${ventureList.length} new chats` : `${kept.length && keptFailed ? "Send again" : "Send"} to ${coord?.code || "coordinator"}${kept.length ? ` · ${kept.length}` : ""}`, !question) : null}
-          <button type="button" data-void-iter={iter} aria-pressed={iter > 0} title={iter ? `${iterLine(iter)}. Press for ${ITERATIONS[(ITERATIONS.indexOf(iter) + 1) % ITERATIONS.length] || "none"}.` : "Iterations: off. Press to ask for 1, 3 or 5 attempts, from close to bold"}
-            onClick={() => useIterations.setState({ n: ITERATIONS[(ITERATIONS.indexOf(iter) + 1) % ITERATIONS.length]! })}
-            style={{ height: 26, padding: "0 9px", borderRadius: 7, fontSize: 11.5, fontWeight: 800, color: iter ? "#04121c" : INK, textShadow: iter ? "none" : EDGE, background: iter ? colour.outer : "transparent", border: `1px solid ${iter ? colour.outer : "rgba(255,255,255,.22)"}` }}>
-            Iterations{iter ? ` · ${iter}` : ""}
-          </button>
-          <button type="button" data-void-park="" disabled={busy || !coord || !(text.trim() || kept.length || pictureCount)} onClick={() => parkNow()}
-            title="Put this prompt to the side, whole (words, pictures, marks). The tray says when to send several together."
-            style={{ height: 26, padding: "0 11px", borderRadius: 7, fontSize: 11.5, fontWeight: 800, color: INK, textShadow: EDGE, background: "transparent", border: "1px solid #9fe3ff", opacity: busy || !coord || !(text.trim() || kept.length || pictureCount) ? 0.45 : 1 }}>
-            Park
-          </button>
-          {key("note", "Note")}
-          <ChatTextKey tone={colour.outer} />
+          ) : null}
           {/* 🎛️ PANEL2: where Send goes, one small dropdown (no tick box, no second text box: these words are the brief). */}
           <select data-void-new-coord={toNew || "off"} aria-label="Send to" title="Where Send goes: this coordinator, or a new coordinator with these words as its brief" value={toNew || ""}
             onChange={(e) => setToNewMode(e.target.value === "carry" || e.target.value === "fresh" ? e.target.value : false)}
-            style={{ ...PICK_LOOK, marginRight: 0, color: toNew ? "#04121c" : INK, background: toNew ? "#ffd166" : "#000", border: `1px solid ${toNew ? "#ffd166" : "rgba(255,255,255,.22)"}` }}>
+            style={{ ...PICK_LOOK, marginRight: 0, maxWidth: 96, color: toNew ? "#04121c" : INK, background: toNew ? "#ffd166" : "#000", border: `1px solid ${toNew ? "#ffd166" : "rgba(255,255,255,.22)"}` }}>
             <option value="">To {coord?.code || "this coordinator"}</option>
             <option value="carry">New coordinator · carry its work</option>
             <option value="fresh">New coordinator · fresh</option>
           </select>
-          {/* 🎛️ PANEL2 (J's e11: "this menu of questioning management should be … compacted and visible in the send …
-              screen"): the head's Questions & guides, one small key here; a press opens the same list on the right. */}
-          <QuestionsKey feed={feed} tone={colour.inner} />
+          {question ? key("answer", "Answer", true) : null}
+          {!question || kept.length ? key("say", toNew && kept.length ? `Send · ${kept.length} to a new coordinator` : toNew && !kept.length ? "Send to a new coordinator" : many ? `Send · ${ventureList.length} new chats` : `${kept.length && keptFailed ? "Send again" : "Send"} to ${coord?.code || "coordinator"}${kept.length ? ` · ${kept.length}` : ""}`, !question) : null}
+          </span>
         </span>
-        {bare && !open && !says ? null : (
-          <span data-void-says="" role="status" style={{ fontSize: 10.5, color: says && !says.startsWith("Saved") && !says.startsWith("Answered") ? "#ffc9c9" : DIM, paddingRight: bare ? 10 : 0 }}>
-            {says || (forChat ? `Enter sends to ${chatCode}; the coordinator relays it · Shift+Enter writes on` : "Enter sends · Shift+Enter: a new line · Ctrl+Enter sends the lines as notes · paste or drop a picture")}
+        {/* 🎛️ PANEL2 (J's e3, "remove warning now"): "Saved on your PC. The coordinator reads it on its next turn…" no
+            longer stands over the line after every send. Only a send that failed says so here; open, the plain hint. */}
+        {/* 🎨 CHATLOOK: the standing help line is struck too; what was said after a send still shows. */}
+        {(bare && !open && !sayBad) || !says ? null : (
+          <span data-void-says="" data-void-says-bad={sayBad ? "" : undefined} role="status" style={{ fontSize: 10.5, color: sayBad ? "#ffc9c9" : DIM, paddingRight: bare ? 10 : 0 }}>
+            {bare ? (sayBad ? says : "") : says}
           </span>
         )}
+        {/* 💬 QHUB4 (J, 29 Nov 05:42: "inside the coordinator's terminal text box"): the question card sits in the box, just over the line. */}
+        {/* …and (05:43) a key on top of the + sends what is typed as THE answer to the question on screen. */}
+        {answerTo ? (
+          <button type="button" data-void-answer={answerTo.id} disabled={busy || !text.trim()} title={text.trim() ? "Send what you typed as the answer to this question" : "Type the answer in the line first"}
+            onClick={() => void send("answer", answerTo.id)}
+            style={{ alignSelf: "flex-end", marginRight: 8, height: 22, padding: "0 10px", borderRadius: 6, fontSize: 11, fontWeight: 800, cursor: text.trim() ? "pointer" : "default", color: "#06130a", background: colour.outer, border: 0, opacity: text.trim() ? 1 : 0.55 }}>Answer</button>
+        ) : null}
         {bare ? typeRow : null}
       </form>
     </section>
+  );
+}
+
+/** ✏ MARKPROMPT: the Iterations key's own glyph, for the key and for its chip in the words. */
+function IterGlyph({ w = 20, h = 14 }: { w?: number; h?: number }) {
+  return (
+    <svg aria-hidden data-iter-glyph="" width={w} height={h} viewBox="0 0 20 14" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round">
+      <circle cx="4.5" cy="9" r="3.6" />
+      <path d="M10 1.6 L13.6 12.4 L6.4 12.4 Z" />
+      <path d="M13.2 5.6 h4.6 v6.8 h-4.6 z M13.2 5.6 l1.4 -1.4 h4.6 l-1.4 1.4 M19.2 4.2 v6.8 l-1.4 1.4" />
+    </svg>
+  );
+}
+
+/**
+ * ✏ MARKPROMPT: one typed line as the box draws it under the see-through words. A `[pic N]` keeps its letters (so the
+ * caret lines up) but they are hidden under the picture; an `[iterations N]` is the Iterations key's glyph and count.
+ */
+function InlineParts({ line, pics, tone }: { line: string; pics: readonly LinePic[]; tone: string }) {
+  return (
+    <>
+      {partsOf(line).map((p, k) => {
+        if (p.kind === "text") return <React.Fragment key={k}>{p.text}</React.Fragment>;
+        const pic = p.kind === "pic" ? pics.find((x) => x.tag === p.tag) : undefined;
+        return (
+          <span key={k} data-void-inline={p.kind} data-void-inline-tag={p.kind === "pic" ? p.tag : p.n} style={{ position: "relative", color: "transparent" }}>
+            {p.raw}
+            <span style={{ position: "absolute", inset: "0 1px", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 3, borderRadius: 4, overflow: "hidden", fontSize: 10.5, fontWeight: 800, color: "#04121c",
+              ...(p.kind === "pic"
+                ? { background: pic ? `#111 url("${picSrc(pic)}") center / cover no-repeat` : "#333", boxShadow: `0 0 0 1px ${tone}` }
+                : { background: tone }) }}>
+              {p.kind === "iterations" ? <><IterGlyph w={16} h={11} />{p.n}</> : null}
+            </span>
+          </span>
+        );
+      })}
+    </>
+  );
+}
+
+/** ✉ MSGBOX P3.2: Iterations as one small key at the right of the line: a sphere, a cone and a cube in one; the count beside it when on. */
+function IterKey({ iter, tone }: { iter: Iterations; tone: string }) {
+  /* 💬 QHUB6: a press opens 3, 6 or 9 with their cost, as the Iterations key in the row below does. */
+  return (
+    <IterPick tone={tone} ink={INK} edge={EDGE} glyph
+      buttonStyle={{ flex: "none", alignSelf: "flex-end", display: "inline-flex", alignItems: "center", gap: 3, height: 24, margin: "4px 2px", padding: "0 5px", borderRadius: 6, fontSize: 11, fontWeight: 800, fontFamily: mono, color: iter ? "#04121c" : INK, background: iter ? tone : "transparent", border: `1px solid ${iter ? tone : "rgba(255,255,255,.22)"}`, cursor: "pointer" }}>
+      <svg aria-hidden data-iter-glyph="" width="20" height="14" viewBox="0 0 20 14" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round">
+        <circle cx="4.5" cy="9" r="3.6" />
+        <path d="M10 1.6 L13.6 12.4 L6.4 12.4 Z" />
+        <path d="M13.2 5.6 h4.6 v6.8 h-4.6 z M13.2 5.6 l1.4 -1.4 h4.6 l-1.4 1.4 M19.2 4.2 v6.8 l-1.4 1.4" />
+      </svg>
+      {iter ? <span data-iter-n="">{iter}</span> : null}
+    </IterPick>
   );
 }
 
@@ -626,5 +782,17 @@ function ModelPick({ now, asked, onModel, onSays }: { now: { model: string; effo
       {value ? null : <option value="">Model</option>}
       {MODELS.flatMap((m) => EFFORTS.map((ef) => <option key={`${m}|${ef}`} value={`${m}|${ef}`}>{m} · {ef}</option>))}
     </select>
+  );
+}
+
+/** 🎯 PANELPICKS (CARDLINE part 5): a small chip in the prompt line saying the open question (and the option on screen) goes with what J types. */
+function QuestionAttached({ about }: { about: { id: string; title: string } }) {
+  const shown = useShownOption((s) => s.shown);
+  const opt = shown && shown.id === about.id ? shown : null;
+  return (
+    <span data-void-attached={about.id} data-void-attached-option={opt?.key ?? ""} title={`What you type goes with this: ${about.title}${opt ? `, looking at ${opt.key.toUpperCase()} (${opt.label})` : ""}`}
+      style={{ flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 4, maxWidth: 220, padding: "1px 8px", borderRadius: 999, fontSize: 11, fontWeight: 700, color: "#04121c", background: "#ffd98a", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+      📎 question{opt ? ` · ${opt.key.toUpperCase()}` : ""}
+    </span>
   );
 }

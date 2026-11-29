@@ -10,15 +10,17 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checker, feedOf, openOrbit, row } from "./rings-lib.mjs";
+import { loadMerges } from "./lib/whats-new.mjs";
 
 const BASE = (process.argv[2] ?? "http://localhost:3161").replace(/\/$/, "");
 const here = dirname(fileURLToPath(import.meta.url));
-const merges = JSON.parse(readFileSync(join(here, "..", "src", "data", "whats-new.json"), "utf8")).merges;
+const merges = loadMerges();
 const { check, done } = checker();
 const J = (x) => JSON.stringify(x);
 
 /* A line among the last three whose part lives in the Agents panel and that has a path: RINGS' colour keys. */
-const last = [...merges].sort((a, b) => a.merge - b.merge).slice(-3);
+/* 📰 WHATSNEW (29 Nov): base moved on, so RINGS' line is no longer among the last three; search them all, newest first. */
+const last = [...merges].sort((a, b) => b.merge - a.merge);
 let key = null, item = null;
 for (const m of last) m.added.forEach((a, i) => { if (!key && a.where === "[data-rings-filter]" && a.path?.length) { key = `${m.merge}+${i}`; item = a; } });
 check("0. that line has a path and says where it lives", !!key && !!item?.in, J(item));
@@ -31,7 +33,8 @@ await page.locator("[data-agents-key]").click();
 await page.waitForSelector("[data-agents-left]", { state: "detached", timeout: 10000 }).catch(() => null);
 check("1. the Agents panel is shut", (await page.locator("[data-agents-left]").count()) === 0 && (await page.locator("[data-rings-filter]").count()) === 0);
 
-await page.evaluate(() => window.dispatchEvent(new Event("studio:whats-new")));
+/* 📰 WHATSNEW: ask for RINGS' merge itself; the plain press shows only the last three. */
+await page.evaluate((merge) => window.dispatchEvent(new CustomEvent("studio:whats-new", { detail: { merge } })), Number(key.split(/[+-]/)[0]));
 await page.waitForSelector("[data-merge-news-card]", { timeout: 15000 });
 const line = page.locator(`[data-merge-news-item="${key}"]`);
 await line.hover();

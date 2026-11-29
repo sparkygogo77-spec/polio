@@ -51,7 +51,7 @@ export const useMaterial = () => MATERIAL[useConsole((s) => s.look)];
 export const ALL_PIECES: string[] = [...CONSOLE_TOOLS.map((t) => `tool:${t.id}`), "settings", "markup", ...OUTPUTS.map((o) => `out:${o}`)];
 export const pieceName = (p: string) =>
   p.startsWith("tool:") ? CONSOLE_TOOLS.find((t) => `tool:${t.id}` === p)?.label ?? p
-    : p === "settings" ? "Tool settings" : p === "markup" ? "Mark up" : p === "out:context" ? "Chats' context" : p === "out:merges" ? "Merges" : p === "out:checks" ? "Checks for you" : p;
+    : p === "settings" ? "Tool settings" : p === "markup" ? "Mark up" : p === "out:context" ? "Chats' context" : p;
 
 const keyStyle = (m: (typeof MATERIAL)[ConsoleLook], lit: boolean): React.CSSProperties => ({
   borderColor: lit ? m.lit : "rgba(255,255,255,0.14)", color: lit ? "#fff" : m.ink,

@@ -13,18 +13,20 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { C25, checker, feedOf, openOrbit, row } from "./rings-lib.mjs";
+import { loadMerges } from "./lib/whats-new.mjs";
 
 const BASE = (process.argv[2] ?? "http://localhost:3161").replace(/\/$/, "");
 const here = dirname(fileURLToPath(import.meta.url));
-const merges = JSON.parse(readFileSync(join(here, "..", "src", "data", "whats-new.json"), "utf8")).merges;
+const merges = loadMerges();
 const { check, done } = checker();
 const J = (x) => JSON.stringify(x);
 
 /* A line among the last three merges whose part is on screen with the panel open: RINGS' colour keys. */
-const last = [...merges].sort((a, b) => a.merge - b.merge).slice(-3);
+/* 📰 WHATSNEW (29 Nov): base moved on, so RINGS' line is no longer among the last three; search them all, newest first. */
+const last = [...merges].sort((a, b) => b.merge - a.merge);
 let key = null, item = null;
 for (const m of last) m.added.forEach((a, i) => { if (!key && a.where === "[data-rings-filter]") { key = `${m.merge}+${i}`; item = a; } });
-check("0. the last few merges have a line for a part on screen (RINGS' colour keys)", !!key, J(last.map((m) => m.merge)));
+check("0. a merge has a line for a part on screen (RINGS' colour keys)", !!key, J(key));
 
 const feed = feedOf([row(1, "Kinds", "work", { code: "KINDS", colour: "blue" }), row(2, "Slim", "done", { code: "SLIM", colour: "green" })]);
 void C25;
@@ -36,7 +38,8 @@ await page.evaluate(() => {
   window.__presses = 0;
   document.addEventListener("click", (e) => { if (!(e.target instanceof Element && e.target.closest("[data-merge-news]"))) window.__presses++; }, true);
 });
-await page.evaluate(() => window.dispatchEvent(new Event("studio:whats-new")));
+/* 📰 WHATSNEW: ask for RINGS' merge itself; the plain press shows only the last three. */
+await page.evaluate((merge) => window.dispatchEvent(new CustomEvent("studio:whats-new", { detail: { merge } })), Number(key.split(/[+-]/)[0]));
 const card = await page.waitForSelector("[data-merge-news-card]", { timeout: 15000 }).catch(() => null);
 check("1. ⋯ What's new shows the card", !!card);
 

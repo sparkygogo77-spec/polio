@@ -11,6 +11,9 @@
  * turn the drawing into a PNG, the SVG itself is the picture.
  */
 
+/** The mark a pick puts, while it is taken, on what it found hidden behind something solid (`covered.ts`). */
+export const COVERED = "data-dissect-covered";
+
 const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "LINK", "META", "NOSCRIPT", "TEMPLATE"]);
 /* Properties that only matter to the live page, never to a still picture. */
 const SKIP_PROPS = /^(transition|animation|will-change|cursor|pointer-events|user-select|-webkit-user-select|caret-color|scroll-|overscroll|touch-action|content-visibility|contain)/;
@@ -119,21 +122,24 @@ function copyOf(src: Element, families: Set<string>, flow = false, parent: CSSSt
     for (const a of [...out.attributes]) if (/^on/i.test(a.name) || a.name === "href") out.removeAttribute(a.name);
     if (src instanceof HTMLInputElement || src instanceof HTMLTextAreaElement) out.setAttribute("value", src.value);
     if (src instanceof HTMLTextAreaElement) out.textContent = src.value;
-    const before = src instanceof SVGElement ? null : pseudoCopy(src, "::before", flow);
+    /* 🎨 CHATLOOK: a part the pick found hidden behind something solid (`covered.ts`) keeps its place in the copy and
+       draws nothing: no panes under the coordinator's messages. */
+    const hidden = src.hasAttribute(COVERED);
+    const before = src instanceof SVGElement || hidden ? null : pseudoCopy(src, "::before", flow);
     if (before) out.appendChild(before);
-    for (const child of src.childNodes) {
+    if (!hidden) for (const child of src.childNodes) {
       if (child.nodeType === Node.TEXT_NODE) out.appendChild(child.cloneNode(false));
       else if (child.nodeType === Node.ELEMENT_NODE) {
         const c = copyOf(child as Element, families, flow, cs);
         if (c) out.appendChild(c);
       }
     }
-    const after = src instanceof SVGElement ? null : pseudoCopy(src, "::after", flow);
+    const after = src instanceof SVGElement || hidden ? null : pseudoCopy(src, "::after", flow);
     if (after) out.appendChild(after);
   }
   /* A canvas, a video or a frame is carried as a picture, whose own size is not theirs: its measured size stays. */
   const sized = src instanceof HTMLCanvasElement || src instanceof HTMLVideoElement || src instanceof HTMLIFrameElement;
-  out.setAttribute("style", styleText(cs, defaultsFor(src.tagName.toLowerCase()), parent) + (flow && !sized ? flowText(src) : ""));
+  out.setAttribute("style", styleText(cs, defaultsFor(src.tagName.toLowerCase()), parent) + (flow && !sized ? flowText(src) : "") + (src.hasAttribute(COVERED) ? "visibility:hidden;" : ""));
   return out;
 }
 
@@ -194,7 +200,18 @@ const fetchSoon = (u: string) => fetch(u, { signal: AbortSignal.timeout(4000) })
 const blobData = (b: Blob) => new Promise<string>((done, no) => { const r = new FileReader(); r.onload = () => done(String(r.result)); r.onerror = () => no(r.error); r.readAsDataURL(b); });
 
 /** The @font-face rules for the families the part uses, their files carried as data. */
-async function fontCss(families: Set<string>): Promise<string> {
+/* One pick draws each of its parts on its own too (🧲 DRAGIMG): the same fonts are read once, not once a part. */
+const fontsRead = new Map<string, { at: number; css: Promise<string> }>();
+function fontCss(families: Set<string>): Promise<string> {
+  const key = [...families].sort().join("|");
+  const had = fontsRead.get(key);
+  if (had && Date.now() - had.at < 60_000) return had.css;
+  const css = readFontCss(families);
+  fontsRead.set(key, { at: Date.now(), css });
+  return css;
+}
+
+async function readFontCss(families: Set<string>): Promise<string> {
   const rules: string[] = [];
   for (const sheet of [...document.styleSheets]) {
     let list: CSSRuleList;
@@ -259,7 +276,11 @@ function behind(el: Element): string {
 }
 
 /** A picture of `el` as it stands now, at its own size. */
-export async function snapshot(el: Element): Promise<Snapshot> {
+/**
+ * `ground: false`: nothing painted behind the part (a part laid over its piece on the board, 🧲 DRAGIMG), where a
+ * whole pick is drawn on the page's own colour.
+ */
+export async function snapshot(el: Element, { ground = true }: { ground?: boolean } = {}): Promise<Snapshot> {
   const r = el.getBoundingClientRect();
   const w = Math.max(1, Math.round(r.width));
   const h = Math.max(1, Math.round(r.height));
@@ -274,8 +295,9 @@ export async function snapshot(el: Element): Promise<Snapshot> {
   copy.style.width = `${w}px`;
   copy.style.height = `${h}px`;
   copy.style.boxSizing = "border-box";
+  /* Read before the first wait: a caller that hides parts for this picture puts them back as soon as it returns. */
+  const page = ground ? behind(el) : "transparent";
   const fonts = await fontCss(families);
-  const page = behind(el);
   const xhtml = await inlineUrls(new XMLSerializer().serializeToString(copy));
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><foreignObject x="0" y="0" width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml" style="width:${w}px;height:${h}px;overflow:hidden;background:${page}">${fonts ? `<style>${fonts}</style>` : ""}${xhtml}</div></foreignObject></svg>`;
   const svgBlob = new Blob([svg], { type: "image/svg+xml" });

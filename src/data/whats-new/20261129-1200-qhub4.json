@@ -1,0 +1,8 @@
+{
+  "commit": "lane",
+  "at": "2026-11-29T12:00:00Z",
+  "added": [
+    { "words": "A picture round whose options are model takes now has ▶ Model on each option and ▶ All in model view: the take opens in the board's model view with pause and slider, all of them side by side if you like", "where": "[data-round-models]", "open": [], "in": "Builder → a model round on the board (e.g. WEBSWING's flips)", "explain": "Before, a model round showed only its pictures and video loops." }
+  ],
+  "removed": []
+}

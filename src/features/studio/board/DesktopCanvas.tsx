@@ -37,6 +37,7 @@ import { hasPicture,pictureFrom,readDrop } from "../pictureDrop";
 import { put as putPicture } from "../pictures";
 import { isBoundary,spaceAtLine } from "../space";
 import { BASE_ZOOM,BACKGROUND_ID,FIT_MIN,holdSaves,useSteady } from "./store";
+import { boardViewWaiting, doneWithBoardView, takeBoardView, watchBoardView } from "./store/keptBoardView";
 import { interfaceOpen, useInterfaceOpen } from "../interface/onBoard";
 import { aimFocus, focusTopAt, useFocus, useFocusView, viewOf } from "../interface/focus/focus";
 import { rightMost, useRoomDown } from "./boardFit";
@@ -736,10 +737,24 @@ export function DesktopCanvas() {
      */
     const pane = el.closest("[data-studio-pane]") ?? el.parentElement ?? el;
     const apply = () => {
+      /* 🎯 MARKVIEW part 3: a reload at the same width, on the same page, goes back to where J was. */
+      const kept = pane instanceof HTMLElement ? takeBoardView(pane.clientWidth) : null;
+      if (kept && pane instanceof HTMLElement) {
+        const store = useStudio.getState();
+        store.setFitZoom(fitZoom(pane.clientWidth));
+        store.setZoom(kept.zoom);
+        store.setPan(kept.pan);
+        fittedFor.current = fitKey(pane);
+        doneWithBoardView();
+        /* The board's height follows the zoom, so the scroll waits for it to be drawn. */
+        requestAnimationFrame(() => requestAnimationFrame(() => { pane.scrollTop = kept.top; pane.scrollLeft = kept.left; }));
+        return;
+      }
       fitTo(pane);
       if (pane instanceof HTMLElement) pane.scrollTop = 0;
     };
     apply();
+    const unwatch = pane instanceof HTMLElement ? watchBoardView(pane) : () => {};
     /*
      * The frame's width is the pane's width less a gutter, so a pane that
      * changes width is a frame that changes width. Its *height* changing is
@@ -769,7 +784,11 @@ export function DesktopCanvas() {
      */
     /* Under Preview the board is kept, hidden (`StudioPage`), and the pane is wider without the side panel: no fit for a width it is not shown at, so coming back needs none either. */
     /* The width is read first, whatever the view, so the render-time check below has it on coming back to design. */
-    const again = () => { const key = fitKey(pane); if (useStudio.getState().mode === "design" && key !== fittedFor.current) apply(); };
+    const again = () => {
+      const key = fitKey(pane);
+      if (useStudio.getState().mode !== "design") return;
+      if (key !== fittedFor.current || (boardViewWaiting() && pane instanceof HTMLElement && takeBoardView(pane.clientWidth))) apply();
+    };
     const ro = new ResizeObserver(again);
     ro.observe(pane);
     window.addEventListener("resize", again);
@@ -795,6 +814,7 @@ export function DesktopCanvas() {
     const tick = window.setInterval(again, 400);
     return () => {
       ro.disconnect();
+      unwatch();
       window.removeEventListener("resize", again);
       window.clearInterval(tick);
     };

@@ -11,7 +11,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 export const CHAT_SLOTS_MIN = 1;
-/** 🚨 STUCK (J, 28 Nov: "if 5 is the limit make it so no need to be able to drag past"): the app runs 5 chats at once. */
+/** 💬 QHUB4 (J, 29 Nov: "since 5 is the max make that the max allowed on the slide bar"): a saved value above it reads as it. */
 export const CHAT_SLOTS_MAX = 5;
 /** What `chatSlots` is while the file has none. */
 export const CHAT_SLOTS_DEFAULT = 5;
@@ -32,7 +32,7 @@ function readRaw(file: string): Record<string, unknown> | null {
 
 const slotsOf = (raw: Record<string, unknown>) => {
   const n = raw.chatSlots;
-  return typeof n === "number" && Number.isInteger(n) && n >= CHAT_SLOTS_MIN ? Math.min(n, CHAT_SLOTS_MAX) : CHAT_SLOTS_DEFAULT; // a file saying more reads as 5
+  return typeof n === "number" && Number.isInteger(n) && n >= CHAT_SLOTS_MIN ? Math.min(n, CHAT_SLOTS_MAX) : CHAT_SLOTS_DEFAULT;
 };
 const ok = (chatSlots: number): LimitsResult => ({ ok: true, chatSlots, min: CHAT_SLOTS_MIN, max: CHAT_SLOTS_MAX });
 

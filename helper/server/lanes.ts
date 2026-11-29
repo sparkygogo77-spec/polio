@@ -79,7 +79,7 @@ export function publicHistory(raw: unknown): { at: unknown; text: unknown }[] {
 export const STEP_KEYS = ["steps", "budget", "contextTokens", "contextPct"] as const;
 const plainNumber = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
 /** What a chat shows the Builder. Since piece G its note and latest line too; since VOID (15 Nov) its log, each line as its time, words and kind only; anything else on it (a pid) stays here. */
-const CHAT_KEYS = ["id", "name", "lane", "code", "emoji", "state", "sentAt", "lastSeen", "helper", "note", "last", "kind", "runBy", "turns", "model", "effort", "hidden", "archived", "archivedAt", "report", "messages", "area", "log", "naming", "badge", "namedAt", "colour", "products", "stuck", ...STEP_KEYS]; // 🚨 STUCK: what stops the chat (Pleo hooks, lib.markStuck)
+const CHAT_KEYS = ["id", "name", "lane", "code", "emoji", "state", "sentAt", "lastSeen", "helper", "note", "last", "kind", "runBy", "turns", "model", "effort", "hidden", "archived", "archivedAt", "report", "messages", "area", "log", "naming", "badge", "namedAt", "colour", "seat", "products", "kit", "stuck", ...STEP_KEYS]; // 🚨 STUCK: what stops the chat (Pleo hooks, lib.markStuck). 🌳 SKILLTREE: kit. 🪑 SEAT (28 Nov): the green seat makes a coordinator current in the Builder (manager.ts columnsOf)
 /** A chat's log (ECHO writes one short line per step): each line as its time, words and kind, nothing else. */
 export function logLines(raw: unknown): { at: unknown; text: unknown; kind: unknown }[] {
   if (!Array.isArray(raw)) return [];
@@ -226,7 +226,7 @@ export function lanesFileHeaders(type: string, ancestors: string): Record<string
 }
 
 export const MAX_ANSWER = 2000;
-export type AnswerResult = { ok: true; id: string; answer: string; answeredAt: string } | { ok: false; status: number; error: string };
+export type AnswerResult = { ok: true; id: string; answer: string; answeredAt: string } | { ok: true; id: string; skipped: true; skippedAt: string } | { ok: false; status: number; error: string };
 export type AskResult = { ok: true; id: string; ask: string; askedAt: string } | { ok: false; status: number; error: string };
 type Wrote = { ok: true; id: string; words: string; at: string } | { ok: false; status: number; error: string };
 
@@ -235,7 +235,15 @@ type Wrote = { ok: true; id: string; words: string; at: string } | { ok: false; 
  * and `answeredAt` and nothing else.
  */
 export function answerLanes(file: string, body: unknown, now = new Date()): AnswerResult {
-  const b = (body ?? {}) as { id?: unknown; answer?: unknown };
+  const b = (body ?? {}) as { id?: unknown; answer?: unknown; skip?: unknown };
+  /* 💬 QHUB4 (J, 29 Nov 05:44: Skip must tell the coordinator): `{id, skip: true}` sets `skipped` and `skippedAt`
+     instead, so the coordinator sees J chose not to answer it; the answer stays as it was. */
+  if (b.skip === true) {
+    const r = writeQuestion(file, b.id, "skipped", "skipped", "skippedAt", now);
+    if (!r.ok) return r;
+    const back = (() => { try { const f = JSON.parse(readFileSync(file, "utf8")); const q = (f.decisions ?? []).find((d: { id?: unknown }) => d?.id === r.id); if (q) { q.skipped = true; return swapIn(file, readFileSync(file, "utf8"), f); } } catch { /* read back below */ } return null; })();
+    return back ?? { ok: true, id: r.id, skipped: true, skippedAt: r.at };
+  }
   const r = writeQuestion(file, b.id, b.answer, "answer", "answeredAt", now);
   return r.ok ? { ok: true, id: r.id, answer: r.words, answeredAt: r.at } : r;
 }

@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-11-29T22:00:00Z",
+  "added": [
+    { "words": "A sun in every model view and in Play: one light, in the same place in the sky everywhere, and what stands in it casts a shadow. The sun key turns your view to it", "where": "[data-model-sun]", "open": [], "in": "Builder → a model in view → the sun key in the bottom row", "explain": "Before, a light rode with your camera, so nothing cast a shadow and the light moved as you turned." },
+    { "words": "Play keeps its frame rate: no more dropped frames every second or two while you run and jump, with every shader on", "where": "[data-model-game]", "open": [], "in": "Builder → a model → Play", "explain": "The shadows were drawn again on every frame, a warning was written on every frame, and each crater made every block picture anew." },
+    { "words": "A crater's rim keeps its grass and its bowl is dirt: the dirt no longer flickers green", "where": "[data-model-game]", "open": [], "in": "Builder → a model → Play → land hard", "explain": "The dirt blocks' tops lay in the same plane as the grass, so the two fought for each pixel." },
+    { "words": "A model view that is not on screen stops drawing and comes back at once when you swap to it", "where": "[data-float-model]", "open": [], "in": "Builder → two or more models open → swap between them", "explain": "Before, every open model kept drawing behind the one you were looking at." },
+    { "words": "Shaders are on in Play from the start; if you had them all off they come back on once, and after that the switch is yours", "where": "[data-playtest-page=\"shaders\"]", "open": [], "in": "Builder → a model → Play → Esc → Shaders", "explain": "They are fast enough to stay on now." }
+  ],
+  "removed": [
+    { "words": "The light that followed your camera in model views (the sun lights them now; a faint fill is left)", "in": "Builder → a model in view" }
+  ]
+}

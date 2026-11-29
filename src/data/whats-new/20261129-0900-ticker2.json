@@ -1,0 +1,10 @@
+{
+  "commit": "lane",
+  "at": "2026-11-29T09:00:00Z",
+  "added": [
+    { "words": "Every chat's activity line now runs news to the left, coloured by what it is telling you: red a question for you, white edits or thinking, blue working on what you sent, green done", "where": "[data-news-line]", "open": [], "in": "Builder → Agents → any chat pane, the line under its name", "explain": "The first item says what the chat needs you to do: answer its question, look at its pictures, reply to it, or read its report. Hover the line to hold it still." }
+  ],
+  "removed": [
+    { "words": "The activity line no longer shows only the newest step in the chat's skill colours", "in": "Builder → Agents → any chat pane" }
+  ]
+}

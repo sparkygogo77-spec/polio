@@ -37,6 +37,23 @@ const INK = "#f6f1ff", DIM = "#a9b6c8";
 const SANS = "Inter, system-ui, sans-serif";
 /** A model's colour in the list and on the card: lantern amber, so a model never reads as an Interface piece. */
 const MODEL = "#ffb454";
+/**
+ * 🏮 MODELBOARD (J, 28 Nov 2026: "the selected file being visible in the coordinator like the interfaces but color coded
+ * as a blender file that belongs to a project"): a Blender file wears Blender's orange; the models sit under their
+ * project (Lanterns …) in its colour, like the pieces under theirs.
+ */
+const BLEND = "#ff9238";
+type FM = ReturnType<typeof useFloatModels.getState>["models"][number];
+const modelTint = (m: FM) => (m.ext === "blend" ? BLEND : MODEL);
+function byProject(models: readonly FM[]): { id: string; name: string; colour: string; items: FM[] }[] {
+  const out: { id: string; name: string; colour: string; items: FM[] }[] = [];
+  for (const m of [...models].reverse()) {
+    const id = m.project?.id ?? "models";
+    const g = out.find((x) => x.id === id) ?? (out.push({ id, name: m.project?.name ?? "Models", colour: m.project?.colour ?? MODEL, items: [] }), out[out.length - 1]!);
+    g.items.push(m);
+  }
+  return out;
+}
 
 const keptRing = (build: string): { ring: string[]; at: number; on: boolean } => {
   try {
@@ -149,7 +166,7 @@ export function PanelCycler() {
   const model = models.find((m) => m.id === focusedModel) ?? (!current ? models[models.length - 1] ?? null : null);
   if (!current && !model) return null;
   const modelFocused = !!model && model.id === focusedModel;
-  const tint = model ? MODEL : colourOf(projectOf(current!.build));
+  const tint = model ? modelTint(model) : colourOf(projectOf(current!.build));
   const sides = !model && focused && ring.length > 1;
   const f = useFocus.getState();
   const press = () => {
@@ -162,7 +179,7 @@ export function PanelCycler() {
   };
   const side: React.CSSProperties = { display: "inline-flex", alignItems: "center", justifyContent: "center", width: 24, height: 26, borderRadius: 6, color: INK, background: "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.2)" };
   const name = model ? model.name : current!.name;
-  const sub = model ? "Model" : projectName(projectOf(current!.build));
+  const sub = model ? `${model.project?.name ?? "Model"}${model.ext === "blend" ? " · .blend" : ""}` : projectName(projectOf(current!.build));
   const pressOn = model ? modelFocused : focused;
   const standing = useFloatModels.getState().columns;
   /* What is in view on the board now: it goes first when J opens something beside it. */
@@ -178,18 +195,20 @@ export function PanelCycler() {
   const drop = open && spot ? createPortal(
     <div ref={listBox} data-cpanel-cycler-list="" role="listbox" aria-label="Open pieces and models, by project" className="fixed flex flex-col overflow-y-auto"
       style={{ ...spot, zIndex: 2147483000, padding: 6, gap: 6, borderRadius: 10, background: "rgba(10,6,20,.97)", border: `1px solid ${tint}`, boxShadow: "0 8px 24px rgba(0,0,0,.5)", fontFamily: SANS }}>
-      {models.length ? (
-        <section data-cpanel-cycler-group="models" className="flex flex-col" style={{ gap: 2 }}>
-          <h4 className="m-0" style={{ fontSize: 10.5, letterSpacing: ".05em", textTransform: "uppercase", color: MODEL }}>Models</h4>
-          {[...models].reverse().map((m) => {
+      {byProject(models).map((g) => (
+        <section key={g.id} data-cpanel-cycler-group={g.id === "models" ? "models" : `models:${g.id}`} data-cpanel-cycler-models="" className="flex flex-col" style={{ gap: 2 }}>
+          <h4 className="m-0" style={{ fontSize: 10.5, letterSpacing: ".05em", textTransform: "uppercase", color: g.colour }}>{g.name}</h4>
+          {g.items.map((m) => {
             const now = m.id === focusedModel;
+            const mt = modelTint(m);
             return (
-              <div key={m.id} data-cpanel-cycler-model-row={m.id} className="flex items-center" style={{ gap: 4, borderRadius: 6, background: now ? `${MODEL}33` : "transparent", borderLeft: `3px solid ${MODEL}` }}>
+              <div key={m.id} data-cpanel-cycler-model-row={m.id} data-ext={m.ext ?? "glb"} data-project={m.project?.id ?? ""} className="flex items-center" style={{ gap: 4, borderRadius: 6, background: now ? `${mt}33` : "transparent", borderLeft: `3px solid ${g.colour}` }}>
                 <button type="button" role="option" aria-selected={now} data-cpanel-cycler-model={m.id} title={`${m.name} alone, fixed in view`}
                   className="flex min-w-0 flex-1 items-center text-left" style={{ gap: 7, padding: "4px 7px", fontSize: 12, color: INK, background: "transparent", border: 0 }}
                   onClick={() => { setOpen(false); if (focused) f.toBoard(); focusFloating(m.id); }}>
-                  <Box style={{ width: 13, height: 13, color: MODEL, flexShrink: 0 }} aria-label="Model" />
+                  <Box style={{ width: 13, height: 13, color: mt, flexShrink: 0 }} aria-label={m.ext === "blend" ? "Blender file" : "Model"} />
                   <span className="min-w-0 flex-1 truncate">{m.name}</span>
+                  {m.ext === "blend" ? <span data-cpanel-cycler-blend="" style={{ fontSize: 10, fontWeight: 800, color: BLEND }}>.blend</span> : null}
                   {m.takes > 1 ? <span style={{ fontSize: 10.5, color: DIM }}>{m.take}/{m.takes}</span> : null}
                 </button>
                 {besideBtn({ kind: "model", id: m.id }, m.name, { "data-cpanel-cycler-beside": `model:${m.id}` })}
@@ -199,7 +218,7 @@ export function PanelCycler() {
             );
           })}
         </section>
-      ) : null}
+      ))}
       {live.length ? grouped(live, projectOf).map((g) => {
         const c = colourOf(g.project);
         return (

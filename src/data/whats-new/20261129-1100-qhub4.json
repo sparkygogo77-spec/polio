@@ -1,0 +1,8 @@
+{
+  "commit": "lane",
+  "at": "2026-11-29T11:00:00Z",
+  "added": [
+    { "words": "A lane's question now sits at the bottom of that chat's pane when you open it; only the coordinator's own questions stay in its typing box. Skip works again on the Helper you have now", "where": "[data-pane-question]", "open": [], "in": "Builder → a coordinator's column: open the chat that asked", "explain": "Before, every chat's question showed in the coordinator's box, and Skip said \"Not sent: it is {id, answer}, both words.\" on a Helper older than Skip." }
+  ],
+  "removed": []
+}

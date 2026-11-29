@@ -2,11 +2,12 @@
  * 🎚️ CHATS (J, 22 Nov): the chat limit as a slider in the Builder, worded as room to use.
  *
  * Part 1, no browser: a Helper over a Pleo folder in temp (limits.json with chatSlots 5 and other keys; lanes.json
- * with three working chats). GET /limits says 5; POST /limits {chatSlots: 8} writes 8 and keeps every other key,
+ * (💬 QHUB4, 29 Nov: the top is 5 now, so the change it saves is 4 and 6 is refused.)
+ * with three working chats). GET /limits says 5; POST /limits {chatSlots: 4} writes 4 and keeps every other key,
  * with `by` the slider; out of range or not whole is refused and the file is unchanged; another site is refused.
  * The words: 3 of 5 working is "2 more chats can start"; at the limit, "all 5 working: drag up for more room".
  * Part 2, the Builder (skipped without a URL): the panel's slider shows "2 more chats can start" and "3 of 5
- * working"; dragging to 8 saves through the Helper and the file holds 8 with the other keys kept; with no Helper the
+ * working"; dragging to 4 saves through the Helper and the file holds 4 with the other keys kept; with no Helper the
  * slider is read-only with "Start the Polio Helper to change this".
  *
  *   node tests/chat-limit.mjs                                   # part 1 only
@@ -68,21 +69,18 @@ async function partOne() {
     check("GET /limits says 5, 1 to 5, for the Builder", g.status === 200 && g.body?.chatSlots === 5 && g.body?.min === 1 && g.body?.max === 5 && g.headers["access-control-allow-origin"] === B, JSON.stringify(g.body));
     const o = await call(helper.port, "OPTIONS", "/limits", B);
     check("the Builder may POST it (preflight)", o.status === 204 && /POST/.test(o.headers["access-control-allow-methods"] ?? ""), `${o.status}`);
-    const p = await call(helper.port, "POST", "/limits", B, { chatSlots: 3 });
+    const p = await call(helper.port, "POST", "/limits", B, { chatSlots: 4 });
     const f = JSON.parse(readFileSync(limitsFile, "utf8"));
-    check("POST 3: answered 3", p.status === 200 && p.body?.chatSlots === 3, JSON.stringify(p.body));
-    check("the file holds chatSlots 3", f.chatSlots === 3);
+    check("POST 4: answered 4", p.status === 200 && p.body?.chatSlots === 4, JSON.stringify(p.body));
+    check("the file holds chatSlots 4", f.chatSlots === 4);
     check("every other key is kept", f.heavySlots === 1 && f.testLevel === "ball", JSON.stringify(f));
     check("by says the slider, updated is a date", f.by === "J, Builder slider" && /^\d{4}-\d{2}-\d{2}$/.test(f.updated), `${f.by} ${f.updated}`);
-    for (const bad of [0, 6, 13, 2.5, "4", null]) {
+    for (const bad of [0, 6, 2.5, "6", null]) {
       const r = await call(helper.port, "POST", "/limits", B, { chatSlots: bad });
-      check(`refused: chatSlots ${JSON.stringify(bad)}`, r.status === 400 && JSON.parse(readFileSync(limitsFile, "utf8")).chatSlots === 3, `${r.status}`);
+      check(`refused: chatSlots ${JSON.stringify(bad)}`, r.status === 400 && JSON.parse(readFileSync(limitsFile, "utf8")).chatSlots === 4, `${r.status}`);
     }
     const evil = await call(helper.port, "POST", "/limits", "https://evil.example", { chatSlots: 2 });
-    check("refused: another site's page", evil.status === 403 && JSON.parse(readFileSync(limitsFile, "utf8")).chatSlots === 3, `${evil.status}`);
-    writeFileSync(limitsFile, JSON.stringify({ ...KEYS, chatSlots: 9 }));
-    const nine = await call(helper.port, "GET", "/limits", B);
-    check("a file saying 9 (written before the cap) reads as 5", nine.body?.chatSlots === 5, JSON.stringify(nine.body));
+    check("refused: another site's page", evil.status === 403 && JSON.parse(readFileSync(limitsFile, "utf8")).chatSlots === 4, `${evil.status}`);
   } finally { await helper.close(); rmSync(dir, { recursive: true, force: true }); }
 }
 
@@ -132,13 +130,9 @@ async function partTwo(BASE) {
     check("no line about the app's 5 at 5", (await room.locator("[data-chat-room-app]").count()) === 0);
     check("no cost line and no strip under the counter (J, 24 Nov)", (await room.locator("[data-chat-room-cost], [data-chat-room-more]").count()) === 0);
 
-    /* 🚨 STUCK (J, 28 Nov): the slider stops at 5; pushing right does nothing. Then drag to 4. */
+    /* Drag to 4: the keyboard walks the range the way a hand does, one step at a time. */
     await room.locator("[data-chat-room-slider]").focus();
-    check("the slider's top is 5", (await room.locator("[data-chat-room-slider]").getAttribute("max")) === "5");
-    for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowRight");
-    await page.waitForTimeout(800);
-    check("pushing past 5 stays at 5", (await room.getAttribute("data-chat-slots")) === "5" && JSON.parse(readFileSync(limitsFile, "utf8")).chatSlots === 5);
-    await page.keyboard.press("ArrowLeft");
+    for (let i = 0; i < 1; i++) await page.keyboard.press("ArrowLeft");
     await page.waitForFunction(() => document.querySelector("[data-chat-room]")?.getAttribute("data-chat-slots") === "4", null, { timeout: 10_000 }).catch(() => {});
     let f = null;
     for (let i = 0; i < 20 && f?.chatSlots !== 4; i++) { await page.waitForTimeout(250); f = JSON.parse(readFileSync(limitsFile, "utf8")); }

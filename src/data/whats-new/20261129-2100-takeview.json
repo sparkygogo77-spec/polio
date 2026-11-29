@@ -1,0 +1,13 @@
+{
+  "commit": "lane",
+  "at": "2026-11-29T21:00:00Z",
+  "added": [
+    { "words": "Three takes side by side: the middle one is yours (Mark up, Rec, the camera keys, the slider and the console work on it); the two beside it play their climax (for a web swing, the flip) from the side, close up, round and round", "where": "[data-take-side]", "open": [], "in": "Builder → a question whose options are model takes → open all three; or any three takes side by side", "explain": "Before, all three had their own controls and opened at different zooms." },
+    { "words": "Press a take at the side to bring it to the middle and use its controls", "where": "[data-take-to-centre]", "open": [], "in": "Builder → three takes side by side → press a side one", "explain": "One live take at a time, so nothing you do lands on the wrong one." },
+    { "words": "Takes side by side keep one zoom: turning or zooming one does the same to the other at the same scale", "where": "[data-split-link]", "open": [], "in": "Builder → two takes side by side, In step", "explain": "A round's takes stand apart in Blender, so the link used to show the other one from much further off." },
+    { "words": "1st person shows your arms and hand, the web, its flash and every effect; only your own head is hidden", "where": "[data-model-follow]", "open": [], "in": "Builder → a take in view → 1st", "explain": "Before, anything near the eye went too: the body, the swinging arm, the moon's sky layers." }
+  ],
+  "removed": [
+    { "words": "The bottom row and the In step key on the two side takes of three (the middle one has them)", "in": "Builder → three takes side by side" }
+  ]
+}

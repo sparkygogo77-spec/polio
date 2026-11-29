@@ -24,14 +24,55 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { loadMerges } from "./lib/whats-new.mjs";
 const { chromium } = createRequire(import.meta.url)("playwright-core");
 const BASE = (process.argv[2] ?? "http://localhost:3181").replace(/\/$/, "");
 const here = dirname(fileURLToPath(import.meta.url));
-const merges = JSON.parse(readFileSync(join(here, "..", "src", "data", "whats-new.json"), "utf8")).merges.map((m) => m.merge).sort((a, b) => a - b);
+const all = loadMerges();
+const merges = all.map((m) => m.merge).sort((a, b) => a - b);
 const top = merges.at(-1);
+/* 📰 WHATSNEW: "seen" keeps the top numbered (legacy) merge, plus the one-file entries' ids. */
+const legacyTop = Math.max(...all.filter((m) => !m.id).map((m) => m.merge));
+const fileIds = all.filter((m) => m.id).map((m) => m.id);
 const results = [];
 const check = (name, ok, detail = "") => { results.push(ok === true); console.log(`${ok === true ? "  ok  " : " FAIL "} ${name}${detail ? ` — ${detail}` : ""}`); };
 const J = (x) => JSON.stringify(x);
+
+/*
+ * 0. ✨ NEWSGO (J, 28 Nov: "clicking on this also never always takes me to an example"): from merge 210 on, every line
+ *    says what pressing it opens. An added line has `where` and `open` (a list, [] when it is on the Builder as it
+ *    opens) or a `demo`; a removed line has `near` (where it was) or `gone: true`. Step and demo names must be real
+ *    ones (`src/features/whatsnew/open.ts` STEPS, `demos.tsx` DEMOS); any other step is a selector. Whether each jump
+ *    really lands is `tests/newsgo.mjs`.
+ */
+{
+  const src = (f) => readFileSync(join(here, "..", "src", "features", "whatsnew", f), "utf8");
+  const block = (text, name) => text.slice(text.indexOf(name), text.indexOf("\n};", text.indexOf(name)));
+  const names = (text) => [...text.matchAll(/^ {2}([a-z]+): /gm)].map((m) => m[1]);
+  const steps = names(block(src("open.ts"), "export const STEPS"));
+  const demos = names(block(src("demos.tsx"), "export const DEMOS"));
+  const FROM = 210;
+  const bad = [];
+  /* 📰 WHATSNEW (29 Nov): base's numbered entries from 210 on skipped this ~100 times (renumbering moved 210 too), so the
+   * check is strict for the one-file entries (src/data/whats-new/) and only counts the numbered ones' gaps. */
+  const old = [];
+  for (const m of loadMerges().filter((x) => x.merge >= FROM)) {
+    const bad0 = bad.length;
+    const lines = [...m.added.map((a, i) => ["+", i, a]), ...m.removed.map((r, i) => ["-", i, r])];
+    for (const [k, i, l] of lines) {
+      const id = `${m.merge}${k}${i}`;
+      if (l.open && !Array.isArray(l.open)) bad.push(`${id}: open is not a list`);
+      for (const st of l.open ?? []) if (!steps.includes(st) && !st.startsWith("[")) bad.push(`${id}: no step "${st}"`);
+      if (l.demo && !demos.includes(l.demo)) bad.push(`${id}: no demo "${l.demo}"`);
+      if (k === "+" && (!l.where || !(Array.isArray(l.open) || l.demo))) bad.push(`${id}: says nothing to open`);
+      if (k === "-" && !l.near && !l.gone) bad.push(`${id}: neither where it was (near) nor gone`);
+    }
+    if (!m.id) old.push(...bad.splice(bad0));
+  }
+  if (old.length) console.log(`  note  ${old.length} older numbered lines say nothing to open (not counted)`);
+  check("0. every one-file entry's line says what pressing it opens", steps.length >= 4 && demos.length >= 2 && bad.length === 0, bad.length ? bad.slice(0, 6).join("; ") : `${steps.length} steps, ${demos.length} demos`);
+  if (process.argv.includes("--static")) { console.log(results.every(Boolean) ? "static check passed" : "static check failed"); process.exit(results.every(Boolean) ? 0 : 1); }
+}
 const AT = process.env.PLAYWRIGHT_CHROMIUM ?? "/opt/pw-browsers/chromium";
 const browser = await chromium.launch({ args: ["--no-sandbox"], ...(existsSync(AT) ? { executablePath: AT } : {}) });
 const errors = [];
@@ -77,9 +118,10 @@ const reload = async (page) => {
   /* 2. one press on the card */
   await page.locator("[data-merge-news-card] > span").first().click();
   await page.waitForSelector("[data-merge-news]", { state: "detached", timeout: 3000 }).catch(() => null);
-  const gone = await page.evaluate(() => ({ card: !!document.querySelector("[data-merge-news]"), seen: localStorage.getItem("polio.whatsnew.merge") }));
+  const gone = await page.evaluate(() => ({ card: !!document.querySelector("[data-merge-news]"), seen: localStorage.getItem("polio.whatsnew.merge"), ids: JSON.parse(localStorage.getItem("polio.whatsnew.seenIds") ?? "[]") }));
   check("2. one press clears everything", !gone.card);
-  check("2. and marks the newest merge seen", gone.seen === String(top), J(gone.seen));
+  check("2. and marks the newest numbered merge seen", gone.seen === String(legacyTop), J(gone.seen));
+  check("2. and every one-file entry seen by its id", fileIds.every((id) => gone.ids.includes(id)), J(gone.ids));
 
   /* 3. reload: nothing */
   await reload(page);

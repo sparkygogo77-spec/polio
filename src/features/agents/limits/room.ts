@@ -11,10 +11,11 @@
 import type { LanesFeed } from "../lanes";
 
 export const SLOTS_MIN = 1;
+/** 💬 QHUB4 (J, 29 Nov: "since 5 is the max make that the max allowed on the slide bar"). */
+export const SLOTS_MAX = 5;
+export const SLOTS_DEFAULT = 5;
 /** The desktop app itself runs this many chats at once and queues the rest as cards J presses. */
 export const APP_RUNS = 5;
-export const SLOTS_MAX = APP_RUNS;
-export const SLOTS_DEFAULT = 5;
 
 export const NO_HELPER_WORDS = "Start the Polio Helper to change this";
 /** Chrome is what stands between the Builder and the PC (blocked, or not yet allowed): the Helper may well be running. */

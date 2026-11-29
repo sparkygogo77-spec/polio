@@ -10,7 +10,7 @@
  * messages never move them. Nothing opens on its own.
  */
 import * as React from "react";
-import { BookOpen, CircleHelp, History, Images } from "lucide-react";
+import { BookOpen, CircleHelp, History, Images, FolderTree } from "lucide-react";
 import { STATE_COLOUR, isOpen, pictureUrl, type Decision, type LanesFeed } from "../lanes";
 import { QuestionCard, RoundCard, SinceCard } from "./InboxCard";
 import { useStudio } from "@/features/studio/board/store";
@@ -20,7 +20,7 @@ import { pressShelf, useInbox } from "./store";
 
 const INK = "#f6f1ff", SOFT = "#d9d0ee", DIM = "#a9b6c8", BLUE = "#9fe3ff";
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
-const ICONS: Record<ShelfKey, typeof History> = { since: History, questions: CircleHelp, guides: BookOpen, pictures: Images };
+const ICONS: Record<ShelfKey, typeof History> = { since: History, questions: CircleHelp, guides: BookOpen, pictures: Images, library: FolderTree };
 const small: React.CSSProperties = { height: 26, padding: "0 10px", borderRadius: 8, fontSize: 11.5, fontWeight: 700, color: INK, background: "rgba(255,255,255,.14)", border: "1px solid rgba(255,255,255,.3)" };
 
 /**
@@ -82,7 +82,7 @@ export function InboxPage({ feed, base, now, onAnswered, onRound }: { feed: Lane
   const [answered, setAnswered] = React.useState<Record<string, string>>({});
   const [showDone, setShowDone] = React.useState(false);
   const [by, setBy] = useQuestionSort();
-  if (!open) return null;
+  if (!open || open === "library") return null;
   /* 🔀 SORT (J, 24 Nov): a question closed as "Merged into …" (two chats asked the same) shows nowhere, not even as answered. */
   const questions = (feed?.questions ?? []).filter((d) => !isMerged(d));
   const waits = (d: Decision) => isOpen(d) && !answered[d.id];

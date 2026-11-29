@@ -17,12 +17,14 @@
  */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 
 export interface ModelProject { id: string; name: string; root: string; skip?: string[] }
-export interface ModelFile { name: string; path: string; ext: "blend" | "glb"; size: number; at: number }
+/** 🏮 MODELBOARD 2: what a model holds, read off its .glb (a .blend: the .glb Blender made of it, once there is one). */
+export interface ModelStats { frames: number; verts: number; faces: number; clips: number }
+export interface ModelFile { name: string; path: string; ext: "blend" | "glb"; size: number; at: number; stats?: ModelStats }
 export interface ModelGroup { name: string; models: ModelFile[] }
 export interface ProjectList { ok: true; projects: { id: string; name: string; groups: ModelGroup[]; count: number }[]; blender: boolean }
 
@@ -66,9 +68,61 @@ function walk(dir: string, rootRel: string, depth: number, skip: Set<string>, ou
       walk(full, rootRel, depth - 1, skip, out);
     } else if (MODEL.test(n) && !COPY.test(n)) {
       const ext = n.toLowerCase().endsWith(".glb") ? "glb" : "blend";
-      out.push({ name: n.replace(MODEL, ""), path: relative(rootRel, full).split(sep).join("/"), ext, size: st.size, at: Math.round(st.mtimeMs) });
+      const stats = statsOf(full, ext);
+      out.push({ name: n.replace(MODEL, ""), path: relative(rootRel, full).split(sep).join("/"), ext, size: st.size, at: Math.round(st.mtimeMs), ...(stats ? { stats } : {}) });
     }
   }
+}
+
+/**
+ * 🏮 MODELBOARD 2 (J, 28 Nov 2026: "i should be able to sort by type of action animation, file size, length, or
+ * complexity that can be easily calculated"): a .glb's frames (its longest clip at Blender's 24 a second, or its baked
+ * charge), vertices and faces, read from its JSON chunk only (the first few kilobytes, never the geometry), and kept
+ * per file, size and time. A .blend has them once Blender has made its .glb (opened or pictured once).
+ */
+const statsMemo = new Map<string, ModelStats | null>();
+export function glbStats(file: string): ModelStats | null {
+  let fd = -1;
+  try {
+    fd = openSync(file, "r");
+    const head = Buffer.alloc(20);
+    if (readSync(fd, head, 0, 20, 0) < 20 || head.readUInt32LE(0) !== 0x46546c67 || head.readUInt32LE(16) !== 0x4e4f534a) return null;
+    const n = head.readUInt32LE(12);
+    if (n <= 0 || n > 64 * 1024 * 1024) return null;
+    const buf = Buffer.alloc(n);
+    readSync(fd, buf, 0, n, 20);
+    const j = JSON.parse(buf.toString("utf8")) as {
+      accessors?: { count?: number; max?: number[] }[];
+      meshes?: { primitives?: { attributes?: { POSITION?: number }; indices?: number }[] }[];
+      animations?: { samplers?: { input?: number }[] }[];
+      asset?: { extras?: { polioCharge?: { frames?: number } } };
+      scenes?: { extras?: { polioCharge?: { frames?: number } } }[];
+    };
+    const acc = j.accessors ?? [];
+    let verts = 0, faces = 0, seconds = 0;
+    for (const m of j.meshes ?? []) for (const pr of m.primitives ?? []) {
+      const v = acc[pr.attributes?.POSITION ?? -1]?.count ?? 0;
+      verts += v;
+      faces += Math.round((pr.indices != null ? acc[pr.indices]?.count ?? v : v) / 3);
+    }
+    for (const a of j.animations ?? []) for (const sm of a.samplers ?? []) seconds = Math.max(seconds, acc[sm.input ?? -1]?.max?.[0] ?? 0);
+    const charge = j.asset?.extras?.polioCharge?.frames ?? j.scenes?.[0]?.extras?.polioCharge?.frames ?? 0;
+    return { frames: Math.max(seconds > 0 ? Math.round(seconds * 24) + 1 : 0, charge), verts, faces, clips: (j.animations ?? []).length };
+  } catch {
+    return null;
+  } finally {
+    if (fd >= 0) try { closeSync(fd); } catch { /* closed */ }
+  }
+}
+function statsOf(file: string, ext: "blend" | "glb"): ModelStats | null {
+  let glb = file;
+  try {
+    if (ext === "blend") { glb = cachePath(file, "glb"); if (!existsSync(glb)) return null; }
+    const st = statSync(glb);
+    const key = `${glb}|${st.size}|${st.mtimeMs}`;
+    if (!statsMemo.has(key)) statsMemo.set(key, glbStats(glb));
+    return statsMemo.get(key) ?? null;
+  } catch { return null; }
 }
 
 /** A project's models, grouped by the first folder under its root ("Loose" for the root's own files), newest first. */

@@ -127,7 +127,7 @@ export function ChatRoom({ here, tone = "#35c8ff", stuck = [], priv = false }: {
     /* The Helper answers /health but not /limits: an older Helper refuses the path with no CORS, so the read fails. */
     if (!r || r.chatSlots === null) { setCan("old-helper"); return; }
     setCan("yes");
-    if (!dragging.current) { setSlots(clampSlots(r.chatSlots)); keep(clampSlots(r.chatSlots)); }
+    if (!dragging.current) { const n = clampSlots(r.chatSlots); setSlots(n); keep(n); }
   }, [helper, reach]);
 
   React.useEffect(() => {

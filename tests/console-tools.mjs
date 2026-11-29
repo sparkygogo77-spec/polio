@@ -15,7 +15,7 @@ if (existsSync(at)) {
   const r = (t, w) => { const x = routeTool(t, w); return `${x.system}:${x.tool}`; };
   check("Move on a board is the board's Select & move", r("move", "board") === "board:select", r("move", "board"));
   check("Move on a live site is a Mark up move (a note)", r("move", "live") === "markup:move", r("move", "live"));
-  check("Draw on a board is the board's pen", r("draw", "board") === "board:pen");
+  check("CONSOLE3 One Draw: Draw on a board is Mark up's pen too (one tool, one set of strokes)", r("draw", "board") === "markup:auto");
   check("Draw on a live site is Mark up's pen", r("draw", "live") === "markup:auto");
   check("Box only ever marks", r("box", "board") === "markup:area" && r("box", "live") === "markup:area");
   check("Aa only ever marks", r("words", "board") === "markup:rename" && r("words", "live") === "markup:rename");
