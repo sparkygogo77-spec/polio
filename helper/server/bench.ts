@@ -14,12 +14,17 @@
  * twenty seconds after the last read, so a shut Bench costs nothing. Elsewhere /proc is read.
  */
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { cpus, freemem, totalmem } from "node:os";
 import { procReader } from "../pc/read.ts";
 
 export type BenchApp = { name: string; count: number; cpu: number | null; memBytes: number; gpu: number | null };
-export type BenchNow = { ok: true; at: number; cores: number; cpu: number | null; memTotal: number; memFree: number; apps: BenchApp[] };
-export type BenchProc = { pid: number; name: string; cmd?: string | null; memBytes: number; cpuMs: number };
+/** 📊 BENCH2: one Claude chat program and everything under it (its shells, Node, servers, browsers); chat null is "other Claude". */
+export type BenchChat = { chat: string | null; name: string; count: number; cpu: number | null; memBytes: number; gpu: number | null };
+export type BenchNow = { ok: true; at: number; cores: number; cpu: number | null; memTotal: number; memFree: number; apps: BenchApp[]; chats: BenchChat[] };
+export type BenchProc = { pid: number; ppid?: number; name: string; cmd?: string | null; memBytes: number; cpuMs: number };
+/** Which chat each Claude chat program is: its program's number → the chat's id and title (from chats-now.json; the number stays here). */
+export type ChatPids = Map<number, { chat: string | null; name: string }>;
 /** One raw look: every process, the clock, and the GPU % by pid when it was asked for. */
 export type BenchRaw = { at: number; procs: BenchProc[]; gpu?: Record<number, number> | null };
 
@@ -39,12 +44,13 @@ export function appOf(p: BenchProc): string {
 }
 
 /** Two looks into the list: CPU % is what each app's processes used between them, over every core. */
-export function benchFrom(prev: BenchRaw | null, now: BenchRaw, cores: number, memTotal: number, memFree: number): BenchNow {
+export function benchFrom(prev: BenchRaw | null, now: BenchRaw, cores: number, memTotal: number, memFree: number, chatPids: ChatPids = new Map()): BenchNow {
   const span = prev ? now.at - prev.at : 0;
   const before = new Map<number, number>();
   for (const p of prev?.procs ?? []) before.set(p.pid, p.cpuMs);
   const apps = new Map<string, BenchApp>();
   let all: number | null = span > 0 ? 0 : null;
+  const cpuOf = new Map<number, number>();
   for (const p of now.procs) {
     if (p.pid === 0 || IDLE.test(p.name)) continue;
     const name = appOf(p);
@@ -56,6 +62,7 @@ export function benchFrom(prev: BenchRaw | null, now: BenchRaw, cores: number, m
     if (span > 0 && was !== undefined && p.cpuMs >= was) {
       const c = ((p.cpuMs - was) / span / Math.max(1, cores)) * 100;
       a.cpu = (a.cpu ?? 0) + c; all = (all ?? 0) + c;
+      cpuOf.set(p.pid, c);
     }
     if (now.gpu && a.gpu !== null) a.gpu += now.gpu[p.pid] ?? 0;
   }
@@ -68,7 +75,65 @@ export function benchFrom(prev: BenchRaw | null, now: BenchRaw, cores: number, m
       cpu: span > 0 ? rest.reduce((n, a) => n + (a.cpu ?? 0), 0) : null, gpu: now.gpu ? rest.reduce((n, a) => n + (a.gpu ?? 0), 0) : null,
     });
   }
-  return { ok: true, at: now.at, cores, cpu: round(all), memTotal, memFree, apps: top.map((a) => ({ ...a, cpu: round(a.cpu), gpu: round(a.gpu) })) };
+  const chats = chatsFrom(now, cpuOf, span > 0, chatPids).map((c) => ({ ...c, cpu: round(c.cpu), gpu: round(c.gpu) }));
+  return { ok: true, at: now.at, cores, cpu: round(all), memTotal, memFree, apps: top.map((a) => ({ ...a, cpu: round(a.cpu), gpu: round(a.gpu) })), chats };
+}
+
+const CLAUDE = /^claude(\.exe)?$/i;
+/**
+ * 📊 BENCH2: each process goes to the nearest chat program above it (or itself); a process under a Claude program
+ * that is no chat's (the desktop app itself, a chat the watch has not seen yet) goes to "other Claude"; the rest of the PC is not counted.
+ */
+export function chatsFrom(now: BenchRaw, cpuOf: Map<number, number>, haveCpu: boolean, chatPids: ChatPids): BenchChat[] {
+  const byPid = new Map(now.procs.map((p) => [p.pid, p]));
+  const owner = new Map<number, number | "other" | null>();
+  const ownerOf = (pid: number): number | "other" | null => {
+    const path: number[] = [];
+    let at: number | undefined = pid, found: number | "other" | null = null, claude = false;
+    for (let hop = 0; at !== undefined && at > 0 && hop < 64; hop++) {
+      if (owner.has(at)) { const o = owner.get(at)!; found = o ?? (claude ? "other" : null); break; }
+      path.push(at);
+      const p = byPid.get(at);
+      if (!p) break;
+      if (chatPids.has(at)) { found = at; break; }
+      if (CLAUDE.test(p.name)) claude = true;
+      const up = p.ppid;
+      if (up === undefined || up === at || path.includes(up)) break;
+      at = up;
+    }
+    if (found === null && claude) found = "other";
+    for (const x of path) owner.set(x, found);
+    return found;
+  };
+  const out = new Map<string, BenchChat>();
+  for (const p of now.procs) {
+    if (p.pid === 0 || IDLE.test(p.name)) continue;
+    const o = ownerOf(p.pid);
+    if (o === null) continue;
+    const who = o === "other" ? null : chatPids.get(o)!;
+    const key = who ? `chat:${o}` : "other";
+    let c = out.get(key);
+    if (!c) { c = { chat: who?.chat ?? null, name: who?.name ?? "other Claude", count: 0, cpu: haveCpu ? 0 : null, memBytes: 0, gpu: now.gpu ? 0 : null }; out.set(key, c); }
+    c.count++;
+    c.memBytes += Math.max(0, p.memBytes || 0);
+    if (haveCpu) c.cpu = (c.cpu ?? 0) + (cpuOf.get(p.pid) ?? 0);
+    if (now.gpu && c.gpu !== null) c.gpu += now.gpu[p.pid] ?? 0;
+  }
+  return [...out.values()].sort((a, b) => (a.chat === null ? 1 : b.chat === null ? -1 : b.memBytes - a.memBytes));
+}
+
+/** chats-now.json (agents/idle-watch.mjs, every minute) as chat-program number → chat; a missing or broken file is no chats. */
+export function chatPidsFrom(file: string | null): ChatPids {
+  const m: ChatPids = new Map();
+  if (!file) return m;
+  try {
+    const j = JSON.parse(readFileSync(file, "utf8")) as { chats?: { pid?: unknown; chat?: unknown; name?: unknown; status?: unknown }[] };
+    for (const c of Array.isArray(j.chats) ? j.chats : []) {
+      if (!c || typeof c.pid !== "number" || !Number.isInteger(c.pid) || c.pid <= 0 || c.status === "stopped") continue;
+      m.set(c.pid, { chat: typeof c.chat === "string" && c.chat ? c.chat : null, name: typeof c.name === "string" ? c.name.slice(0, 120) : "a chat" });
+    }
+  } catch { /* no watch yet: every Claude program is "other Claude" */ }
+  return m;
 }
 
 // ---- the reader -------------------------------------------------------------
@@ -77,7 +142,7 @@ const PS_LOOP = `
 $ErrorActionPreference = 'SilentlyContinue'
 while ($null -ne ($line = [Console]::In.ReadLine())) {
   $p = @(Get-CimInstance Win32_Process | ForEach-Object {
-    @{ pid = [int]$_.ProcessId; name = $_.Name; cmd = $(if ($_.Name -eq 'node.exe') { $_.CommandLine } else { $null });
+    @{ pid = [int]$_.ProcessId; ppid = [int]$_.ParentProcessId; name = $_.Name; cmd = $(if ($_.Name -eq 'node.exe') { $_.CommandLine } else { $null });
        memBytes = [int64]$_.WorkingSetSize; cpuMs = [int64](($_.KernelModeTime + $_.UserModeTime) / 10000) }
   })
   $g = $null
@@ -91,7 +156,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
   [Console]::Out.Flush()
 }`;
 
-export type BenchSource = { read(): Promise<BenchNow>; close(): void };
+export type BenchSource = { read(chats?: ChatPids): Promise<BenchNow>; close(): void };
 const IDLE_CLOSE_MS = 20_000, GPU_EVERY = 5, READ_WAIT_MS = 15_000;
 
 /** The real reader. One read at a time: a second caller gets the first one's answer. */
@@ -128,11 +193,11 @@ export function benchReader(): BenchSource {
     return { at: Date.now(), procs: w.procs == null ? [] : Array.isArray(w.procs) ? w.procs : [w.procs], gpu: gpuKept };
   };
   return {
-    read() {
+    read(chats) {
       if (idle) clearTimeout(idle);
       idle = setTimeout(close, IDLE_CLOSE_MS);
       idle.unref?.();
-      busy ??= raw().then((now) => { const out = benchFrom(prev, now, cpus().length, totalmem(), freemem()); prev = now; return out; }).finally(() => { busy = null; });
+      busy ??= raw().then((now) => { const out = benchFrom(prev, now, cpus().length, totalmem(), freemem(), chats); prev = now; return out; }).finally(() => { busy = null; });
       return busy;
     },
     close,
@@ -144,8 +209,8 @@ let source: BenchSource | null = null;
 export function setBenchSource(s: BenchSource | null): void { source?.close(); source = s; }
 
 /** `GET /bench`, for the Builder only: the answer and its status. */
-export async function benchRoute(method: string | undefined): Promise<{ status: number; body: BenchNow | { ok: false; error: string } }> {
+export async function benchRoute(method: string | undefined, chatsFile: string | null = null): Promise<{ status: number; body: BenchNow | { ok: false; error: string } }> {
   if (method !== "GET") return { status: 405, body: { ok: false, error: "GET only: the Bench reads, it never changes a process" } };
-  try { return { status: 200, body: await (source ??= benchReader()).read() }; }
+  try { return { status: 200, body: await (source ??= benchReader()).read(chatPidsFrom(chatsFile)) }; }
   catch (e) { return { status: 500, body: { ok: false, error: String((e as Error).message) } }; }
 }

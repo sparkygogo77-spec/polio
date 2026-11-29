@@ -13,7 +13,9 @@
 /** One app on the PC as the Helper's `GET /bench` names it: sums only, never a pid, a path or a command line. */
 export type PcApp = { name: string; count: number; cpu: number | null; memBytes: number; gpu: number | null };
 /** The PC half, from the Polio Helper. */
-export type PcNow = { at: number; cores: number; cpu: number | null; memTotal: number; memFree: number; apps: PcApp[] };
+export type PcNow = { at: number; cores: number; cpu: number | null; memTotal: number; memFree: number; apps: PcApp[];
+  /** 📊 BENCH2: each Claude chat program with everything under it (chats.ts); null from a Helper older than BENCH2. */
+  chats?: { chat: string | null; name: string; count: number; cpu: number | null; memBytes: number; gpu: number | null }[] | null };
 
 /** What one look at the Builder and the PC found. A number the browser or the Helper can't give is null. */
 export type Snapshot = {
