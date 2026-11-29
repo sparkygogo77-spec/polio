@@ -7,7 +7,7 @@
  *   1. Play's menu has a Shaders page with the pack's profiles and one switch per effect;
  *   2. each switch turns its pass (or scene effect) on and off;
  *   3. a slider's value is kept across a reload;
- *   4. profiles set the switches (Off = all off, Ultra = shadows quality 3 at 256);
+ *   4. profiles set the switches (Off = all off, Ultra = shadows quality 3 at 256); Reset to my game = his in-game settings;
  *   5. the frame-time line shows a number;
  *   6. no page errors.
  *
@@ -47,10 +47,10 @@ try {
     profiles: [...document.querySelectorAll("[data-shader-profile]")].map((e) => e.getAttribute("data-shader-profile")),
     effects: [...document.querySelectorAll("[data-shader-switch]")].map((e) => e.getAttribute("data-shader-switch")),
   }));
-  check("1. the Shaders page has the pack's profiles and a switch per effect", ["POTATO", "LOW", "MEDIUM", "HIGH", "ULTRA", "LR", "OFF"].every((p) => ui.profiles.includes(p)) && ["bloom", "tonemap", "fog", "shadows", "ao", "vignette", "dof", "fxaa", "outline"].every((e) => ui.effects.includes(e)), JSON.stringify(ui));
+  check("1. the Shaders page has the pack's profiles and a switch per effect", ["POTATO", "LOW", "MEDIUM", "HIGH", "ULTRA", "GAME", "OFF"].every((p) => ui.profiles.includes(p)) && ["bloom", "tonemap", "fog", "shadows", "ao", "vignette", "dof", "fxaa", "outline"].every((e) => ui.effects.includes(e)), JSON.stringify(ui));
   await page.locator('[data-shader-profile="OFF"]').click(); await page.waitForTimeout(250);
   await shot("shaders-off");
-  await page.locator('[data-shader-profile="LR"]').click(); await page.waitForTimeout(400);
+  await page.locator('[data-shader-profile="GAME"]').click(); await page.waitForTimeout(400);
   await shot("shaders-lr");
   /* 2: each switch flips its pass. */
   const flips = {};
@@ -81,6 +81,10 @@ try {
   const uv = await page.evaluate(() => ({ q: document.querySelector('[data-shader-value="SHADOW_QUALITY"]')?.textContent, d: document.querySelector('[data-shader-value="shadowDistance"]')?.textContent }));
   await shot("shaders-ultra");
   check("4. Off turns every effect off; Ultra turns them back on with shadows quality 3 at 256", !off.composer && !off.bloom && !off.shadows && ultra.composer && ultra.shadows && ultra.ao && uv.q === "3" && uv.d === "256", JSON.stringify({ off, ultra, uv }));
+  /* 4b: Reset to my game. */
+  await page.evaluate(() => document.querySelector("[data-shader-reset]").click()); await page.waitForTimeout(300);
+  const game = await page.evaluate(() => ({ d: document.querySelector('[data-shader-value="shadowDistance"]')?.textContent, x: document.querySelector('[data-shader-value="TM_EXPOSURE"]')?.textContent, pressed: document.querySelector('[data-shader-profile="GAME"]')?.getAttribute("aria-pressed"), dof: window.__playtest.shaders.state().dof }));
+  check("4. Reset to my game puts back your in-game settings (shadow distance 112, exposure 1, depth of field off) and marks My game", game.d === "112" && game.x === "1" && game.pressed === "true" && game.dof === false, JSON.stringify(game));
   /* 5 */
   await page.waitForTimeout(800);
   const ms = await page.evaluate(() => Number(document.querySelector("[data-shader-frame]")?.textContent));

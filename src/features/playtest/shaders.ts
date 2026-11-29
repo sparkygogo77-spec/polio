@@ -63,6 +63,19 @@ export const ON_DEFAULTS: Record<EffectId, boolean> = {
   bloom: true, tonemap: true, light: true, fog: true, shadows: true, ao: true, vignette: true, dof: false, chroma: false, sharpen: true, outline: true, fxaa: true,
 };
 
+/**
+ * J's in-game settings (coordinator 39, 29 Nov: "how can you get my settings that i use in game to match the
+ * interfeace"). Active pack (config/iris.properties): ComplementaryUnbound_r5.8.1 + Lantern Ring.zip, whose
+ * common.glsl, shaders.properties, composite5, final, light colours and fog files are byte-identical to the shared copy.
+ * His changed values, COPIED from that pack's .zip.txt on 28 Nov 2026 (the Helper has no route to read it live):
+ * everything else is the pack default. Only shadowDistance and LIGHT_COLOR_MULTS have a place in the sandbox.
+ */
+export const MY_GAME = {
+  read: "2026-11-28 16:02",
+  values: { COLORED_LIGHTING: "128", LIGHT_COLOR_MULTS: "true", RAIN_PUDDLES: "1", REFLECTION_RES: "1.0", WATER_STYLE_DEFINE: "3", WORLD_SPACE_REFLECTIONS: "1", shadowDistance: "112.0" },
+  used: ["shadowDistance", "LIGHT_COLOR_MULTS"],
+};
+
 /** The pack's profiles (shaders.properties lines 2-8), as far as the sandbox has the switch, plus Off and J's. */
 type Profile = { id: string; label: string; on?: Partial<Record<EffectId, boolean>>; val?: Partial<Record<ShadeKey, number>> };
 export const PROFILES: Profile[] = [
@@ -74,11 +87,11 @@ export const PROFILES: Profile[] = [
   { id: "HIGH", label: "High", on: { shadows: true, fxaa: true, ao: true }, val: { SHADOW_QUALITY: 2, shadowDistance: 192 } },
   { id: "VERYHIGH", label: "Very High", on: { shadows: true, fxaa: true, ao: true }, val: { SHADOW_QUALITY: 2, shadowDistance: 224 } },
   { id: "ULTRA", label: "Ultra", on: { shadows: true, fxaa: true, ao: true }, val: { SHADOW_QUALITY: 3, shadowDistance: 256 } },
-  { id: "LR", label: "J's (LR)", on: { ...ON_DEFAULTS }, val: { ...SHADE_DEFAULTS } },
+  { id: "GAME", label: "My game", on: { ...ON_DEFAULTS }, val: { ...SHADE_DEFAULTS } },
 ];
 
 /** Live settings: the stage reads these every frame. */
-export const SHADE = { on: { ...ON_DEFAULTS } as Record<EffectId, boolean>, val: { ...SHADE_DEFAULTS } as Record<ShadeKey, number>, profile: "LR" };
+export const SHADE = { on: { ...ON_DEFAULTS } as Record<EffectId, boolean>, val: { ...SHADE_DEFAULTS } as Record<ShadeKey, number>, profile: "GAME" };
 const KEEP = "polio.playtest.shaders.v1";
 
 export function loadShade() {
@@ -86,7 +99,7 @@ export function loadShade() {
     const k = JSON.parse(localStorage.getItem(KEEP) ?? "{}") ?? {};
     for (const e of EFFECTS) if (typeof k.on?.[e.id] === "boolean") SHADE.on[e.id] = k.on[e.id];
     for (const key of Object.keys(SHADE_DEFAULTS) as ShadeKey[]) if (typeof k.val?.[key] === "number") SHADE.val[key] = k.val[key];
-    if (typeof k.profile === "string") SHADE.profile = k.profile;
+    if (typeof k.profile === "string") SHADE.profile = k.profile === "LR" ? "GAME" : k.profile;
   } catch { /* private window */ }
 }
 export function keepShade() {
@@ -96,7 +109,7 @@ export function keepShade() {
 export function applyProfile(id: string) {
   const p = PROFILES.find((x) => x.id === id);
   if (!p) return;
-  if (id === "LR") { SHADE.on = { ...ON_DEFAULTS }; SHADE.val = { ...SHADE_DEFAULTS }; }
+  if (id === "GAME") { SHADE.on = { ...ON_DEFAULTS }; SHADE.val = { ...SHADE_DEFAULTS }; }
   else if (id !== "OFF") for (const e of EFFECTS) if (!(e.id in (p.on ?? {})) && !SHADE.on[e.id] && ON_DEFAULTS[e.id]) SHADE.on[e.id] = true;
   Object.assign(SHADE.on, p.on ?? {});
   Object.assign(SHADE.val, p.val ?? {});

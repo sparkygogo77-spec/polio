@@ -15,7 +15,7 @@ import { createPortal } from "react-dom";
 import { ChevronsUp, Footprints, Moon, Plane, RotateCcw, RotateCw, Spline, X, Zap } from "lucide-react";
 import { DEFAULTS, MOVES, SCENES, TUNE, type MoveId, type SceneName, type TuneKey } from "./physics";
 import type { PlayStage } from "./PlayStage";
-import { EFFECTS, PROFILES, SHADE, SHADE_DEFAULTS, applyProfile, keepShade, loadShade, type EffectId, type ShadeKey } from "./shaders";
+import { EFFECTS, MY_GAME, PROFILES, SHADE, SHADE_DEFAULTS, applyProfile, keepShade, loadShade, type EffectId, type ShadeKey } from "./shaders";
 
 type Numbers = ReturnType<PlayStage["readout"]>;
 const chip: React.CSSProperties = { height: 22, padding: "0 7px", borderRadius: 5, fontSize: 11, fontWeight: 600, color: "#fff", border: "1px solid rgba(255,255,255,.2)", whiteSpace: "nowrap" };
@@ -187,6 +187,12 @@ function ShaderPage({ stage, redraw }: { stage: PlayStage | null; redraw: () => 
         {PROFILES.map((p) => (
           <button key={p.id} type="button" data-shader-profile={p.id} aria-pressed={SHADE.profile === p.id} className="tactile" style={{ ...chip, height: 20, background: SHADE.profile === p.id ? ON : "rgba(255,255,255,.08)" }} onClick={() => { applyProfile(p.id); redraw(); }}>{p.label}</button>
         ))}
+      </div>
+      <div className="flex items-center gap-2" style={{ marginTop: 6 }}>
+        <button type="button" data-shader-reset="" className="tactile" style={{ ...chip, height: 20, background: "rgba(93,255,168,.2)", border: "1px solid rgba(93,255,168,.5)" }} onClick={() => { applyProfile("GAME"); redraw(); }}>Reset to my game</button>
+        <span data-shader-game="" style={{ opacity: 0.65, fontSize: 10.5 }} title={Object.entries(MY_GAME.values).map(([k, v]) => `${k}=${v}${MY_GAME.used.includes(k) ? "" : " (nothing here to act on)"}`).join(" · ")}>
+          My game = your pack (Unbound + Lantern Ring) as you set it in Minecraft, copied {MY_GAME.read}; shadow distance {MY_GAME.values.shadowDistance.replace(".0", "")}
+        </span>
       </div>
       <div data-shader-ms="" style={{ marginTop: 6, fontVariantNumeric: "tabular-nums", color: ms.frame > 20 ? "#ffcf5d" : "#5dffa8" }}>
         frame <b data-shader-frame="">{ms.frame.toFixed(1)}</b> ms ({ms.frame > 0 ? Math.round(1000 / ms.frame) : "–"} fps) · drawing <b data-shader-draw="">{ms.draw.toFixed(1)}</b> ms
