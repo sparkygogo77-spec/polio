@@ -104,7 +104,7 @@ try {
   await page.locator('[data-model-follow="1P"]').click();
   await page.waitForTimeout(150);
   const a = await pose(); await page.waitForTimeout(350); const b = await pose();
-  check("3. 1st person: at the eyes (1.62 up), looking forward, following the walk", a.follow === "1P" && near(a.p[1], 1.62) && near(a.p[0], 0) && near(a.p[2], 2 * a.time, 0.15) && a.t[2] > a.p[2] && near(b.p[2], 2 * b.time, 0.15) && Math.abs(b.p[2] - a.p[2]) > 0.2 && near(a.fov, 70, 0.5),
+  check("3. 1st person: at the eyes (1.62 up), looking forward, following the walk", a.follow === "1P" && near(a.p[1], 1.62) && near(a.p[0], 0) && near(a.p[2], 2 * a.time, 0.15) && a.t[2] > a.p[2] && near(b.p[2], 2 * b.time, 0.15) && Math.abs(b.p[2] - a.p[2]) > 0.2 && near(a.fov, 120, 0.5),
     JSON.stringify({ a, b }));
   await page.locator('[data-model-follow="3P-BACK"]').click();
   await page.waitForTimeout(150);

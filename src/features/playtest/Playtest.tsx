@@ -55,7 +55,7 @@ function workspace(): { left: number; top: number; width: number; height: number
   return { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
 }
 
-export function Playtest({ onClose, first = "tower" }: { onClose: () => void; first?: SceneName }) {
+export function Playtest({ onClose, first = "tower", take }: { onClose: () => void; first?: SceneName; /** 🎥 TAKEVIEW part 2: a take to take over at `at` seconds. */ take?: { url: string; name: string; at: number } | null }) {
   const host = React.useRef<HTMLDivElement>(null);
   const stage = React.useRef<PlayStage | null>(null);
   const [name, setName] = React.useState<SceneName>(first);
@@ -91,6 +91,8 @@ export function Playtest({ onClose, first = "tower" }: { onClose: () => void; fi
       if (gone || !host.current) return;
       st = new PlayStage(host.current, first);
       stage.current = st;
+      /* 🎥 TAKEVIEW part 2: Play pressed on a take: J takes its body over at the moment it was on. */
+      if (take) void st.loadTake(take.url, take.name, take.at).catch(() => {});
       (window as unknown as { __playtest?: PlayStage }).__playtest = st;
     });
     const t = window.setInterval(() => {
@@ -106,6 +108,8 @@ export function Playtest({ onClose, first = "tower" }: { onClose: () => void; fi
       setBox((b) => (Math.abs(b.left - w.left) + Math.abs(b.top - w.top) + Math.abs(b.width - w.width) + Math.abs(b.height - w.height) < 1 ? b : w));
     }, 100);
     return () => { gone = true; veil.remove(); window.clearInterval(t); st?.dispose(); stage.current = null; delete (window as unknown as { __playtest?: PlayStage }).__playtest; };
+    // The take is read once, as Play opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [first]);
 
   const pick = (s: SceneName) => { setName(s); stage.current?.load(s); };

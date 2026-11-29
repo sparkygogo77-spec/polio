@@ -20,7 +20,8 @@ import { put, type Picture } from "@/features/studio/pictures/pictures";
 import type { Box, FileRef, Sure } from "../board";
 import { nextTop, screenParts, SCREEN_W } from "../toBoard";
 import { useFocus } from "../focus/focus";
-import { flowSnapshot, snapshot } from "./snapshot";
+import { COVERED, flowSnapshot, snapshot } from "./snapshot";
+import { coveredUnder } from "./covered";
 import { ownPictures } from "./ownPictures";
 import { openFlow } from "./reflow";
 
@@ -159,7 +160,7 @@ export function dissect(el: Element, idx: HookIndex, els?: Element[]): Dissected
   };
   for (const e of el.querySelectorAll("*")) {
     if (sections.length >= MAX_PARTS) break;
-    if (e.closest("[data-dissect-ui]")) continue;
+    if (e.closest(`[data-dissect-ui], [${COVERED}]`)) continue;
     const hooks = namingAttrs(e, idx.noise);
     if (!hooks.length || !visible(e)) continue;
     /* a list of forty rows: the first few place it */
@@ -171,7 +172,7 @@ export function dissect(el: Element, idx: HookIndex, els?: Element[]): Dissected
     take(e);
   }
   /* A part with no named parts inside still comes apart: its visible children, each tied to the code around them. */
-  if (!sections.length) for (const c of el.children) if (visible(c) && sections.length < MAX_PARTS) take(c);
+  if (!sections.length) for (const c of el.children) if (visible(c) && !c.hasAttribute(COVERED) && sections.length < MAX_PARTS) take(c);
   return { id: `pick${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, name: nameOf(el, idx.noise), w, h, code: codeOf(el, idx), sections };
 }
 
@@ -321,6 +322,15 @@ async function flowCopy(el: Element, pick: Dissected): Promise<Picture | null> {
 
 async function takeOnce(el: Element): Promise<{ ids: string[]; name: string; build: string; sections: number }> {
   const idx = await loadHooks();
+  /* 🎨 CHATLOOK (J, 29 Nov): what J cannot see in the piece (the chat panes under the coordinator's messages) is left
+     out of every step below: the named parts, the picture, each part's own picture and the flow copy. Marked once,
+     before any step hides parts of its own (`ownPictures` hides the parts to draw the piece's ground). */
+  const covered = coveredUnder(el);
+  covered.forEach((e) => e.setAttribute(COVERED, ""));
+  try { return await takeMarked(el, idx); } finally { covered.forEach((e) => e.removeAttribute(COVERED)); }
+}
+
+async function takeMarked(el: Element, idx: HookIndex): Promise<{ ids: string[]; name: string; build: string; sections: number }> {
   const els: Element[] = [];
   const pick = dissect(el, idx, els);
   /* Each inner part numbered on the live page while the copies are made, so the copies carry the numbers. */

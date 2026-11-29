@@ -10,6 +10,7 @@
  * above. It is cut into short pieces that are depth-sorted with the orbs, so
  * rings pass in front of and behind each other.
  */
+import { readDiff, type DiffPart } from "./askRow.ts";
 import { kindFields, readWays, type Way } from "./kinds/kinds.ts";
 
 /** ⏹️ AUTOEND part 2: `rest` is a local chat the feed calls working that has not beaten in `BEAT_MS` (unfinished, idle now). */
@@ -130,7 +131,7 @@ export interface HistoryStep { at: string; text: string }
 /** `retired`: the coordinator handed over (the feed says so, or every chat of it is done); it joins the archive nucleus (piece M). */
 export interface LaneCoordinator { id: string; name: string; chats: LaneChat[]; retired: boolean; note?: string }
 /** One of the coordinator's questions for J, with its options (decisions panel, 2026-11-03). */
-export interface DecisionOption { key: string; label: string; desc: string; picture: string; pick: boolean }
+export interface DecisionOption { key: string; label: string; desc: string; picture: string; pick: boolean; /** 💬 QHUB6: what makes it different (`askRow.ts#readDiff`). */ diff?: DiffPart[]; /** 💬 QHUB6 Part 2: its model take, its own or its round's. */ glb?: string; model?: string }
 /** `area` is a picture of the part being worked on; `ask` is J asking for new options, until the coordinator reposts the question (round 2). */
 export interface Decision {
   id: string; order: number; about: string; question: string; why: string; options: DecisionOption[]; answer: string; answeredAt: string; area: string; ask: string; askedAt: string;
@@ -152,7 +153,7 @@ export interface Check { id: string; lane: string; what: string; checked: boolea
  */
 export interface Crop { x: number; y: number; w: number; h: number }
 /** 🧩 SETPICK 4 item 8: `variant` names the option's look of the round's live part (`live`); the picture is its fallback. */
-export interface RoundOption { key: string; label: string; picture: string; crop?: Crop; variant?: string; /** 💬 QHUB4: its model take (a .glb) and the take's name. */ glb?: string; model?: string }
+export interface RoundOption { key: string; label: string; picture: string; crop?: Crop; variant?: string; /** 💬 QHUB4: its model take (a .glb) and the take's name. */ glb?: string; model?: string; /** 💬 QHUB6: what it gives (`gives`, `why` or `desc`) and what makes it different (`diff`). */ desc?: string; diff?: DiffPart[] }
 /** `drawing`: J's drawing, shown once behind "Your drawing" (else the other half of a half `crop`). */
 /**
  * 🧩 SETPICK (J, 26 Nov 2026: "i answered one and it answered all three instead of letting me choose one by one"): a round
@@ -282,6 +283,13 @@ export function withSetPicks(r: PictureRound, mine: Record<string, string> | und
 export const NOTE_KEY = "#note";
 const setLabel = (key: string) => key.slice(0, 1).toUpperCase() + key.slice(1);
 /** The sets of one round as written (see `RoundSet`), each with Claude's pick and J's choice so far. */
+/** 💬 QHUB6: a round option's words (what it gives) and its differences, when the chat wrote them. */
+function roundWords(o: Record<string, unknown> | undefined): { desc?: string; diff?: DiffPart[] } {
+  const w = (x: unknown) => (typeof x === "string" ? x.trim() : "");
+  const desc = w(o?.gives) || w(o?.why) || w(o?.desc);
+  const diff = readDiff(o?.diff);
+  return { ...(desc ? { desc } : {}), ...(diff.length ? { diff } : {}) };
+}
 function readSets(r: Record<string, unknown>, options: RoundOption[], decisions: unknown): RoundSet[] {
   const keys = new Set(options.map((o) => o.key));
   const rawOptions = (r.options as Record<string, unknown>[]).filter((o) => o && typeof o.key === "string" && keys.has(o.key as string));
@@ -345,7 +353,7 @@ export function readRounds(raw: unknown, decisions?: unknown): PictureRound[] {
       const crop = readCrop(o?.crop), variant = livePart ? words(o?.variant).trim() : "";
       /* 🧩 SETPICK 4 item 8: in a live round an option with a variant counts even before its picture is made. */
       const glb = /\.(glb|gltf)$/i.test(words(o?.glb).trim()) ? words(o?.glb).trim() : "";
-      return o && typeof o.key === "string" && (pictureKind(picture) || variant || glb) ? [{ key: o.key, label: words(o.label) || o.key, picture, ...(crop ? { crop } : {}), ...(variant ? { variant } : {}), ...(glb ? { glb, ...(words(o?.model).trim() ? { model: words(o?.model).trim() } : {}) } : {}) }] : [];
+      return o && typeof o.key === "string" && (pictureKind(picture) || variant || glb) ? [{ key: o.key, label: words(o.label) || o.key, picture, ...(crop ? { crop } : {}), ...(variant ? { variant } : {}), ...(glb ? { glb, ...(words(o?.model).trim() ? { model: words(o?.model).trim() } : {}) } : {}), ...roundWords(o) }] : [];
     });
     /* The pick is the round's `pick`, or (lane rules, 18 Nov) the option marked `pick: true`. */
     const marked = (r.options as Record<string, unknown>[]).find((o) => o && o.pick === true && typeof o.key === "string");
@@ -368,10 +376,12 @@ export function withRoundPictures(questions: Decision[], rounds: PictureRound[])
   const byId = new Map(rounds.map((r) => [r.id, r]));
   return questions.map((d) => {
     const r = byId.get(d.id);
-    if (!r || d.options.some((o) => !!o.picture)) return d;
+    if (!r) return d;
     const at = (k: string) => r.options.find((o) => o.key.toLowerCase() === k.toLowerCase());
-    if (!d.options.some((o) => at(o.key)?.picture)) return d;
-    return { ...d, options: d.options.map((o) => { const p = at(o.key)?.picture; return p && pictureKind(p) === "image" ? { ...o, picture: p } : o; }) };
+    /* 💬 QHUB6 Part 2: and the round's model takes, so the question opens in the model view. */
+    const take = (o: DecisionOption): DecisionOption => { const x = at(o.key); return !o.glb && x?.glb ? { ...o, glb: x.glb, ...(x.model ? { model: x.model } : {}) } : o; };
+    if (d.options.some((o) => !!o.picture) || !d.options.some((o) => at(o.key)?.picture)) return { ...d, options: d.options.map(take) };
+    return { ...d, options: d.options.map((o) => { const p = at(o.key)?.picture; return take(p && pictureKind(p) === "image" ? { ...o, picture: p } : o); }) };
   });
 }
 
@@ -384,7 +394,10 @@ export function readDecisions(raw: unknown): Decision[] {
     const options: DecisionOption[] = [];
     for (const o of Array.isArray(d.options) ? (d.options as Record<string, unknown>[]) : []) {
       if (!o || typeof o.key !== "string" || !o.key) continue;
-      options.push({ key: o.key, label: words(o.label) || o.key, desc: words(o.desc), picture: pictureKind(words(o.picture)) ? words(o.picture) : "", pick: o.pick === true });
+      const diff = readDiff(o.diff);
+      /* 💬 QHUB6 Part 2 (J, 19:18: the flip-speed question showed none of its A-D): its words may be `gives` or `why`, not only `desc`. */
+      const glb = /\.(glb|gltf)$/i.test(words(o.glb).trim()) ? words(o.glb).trim() : "";
+      options.push({ key: o.key, label: words(o.label) || o.key, desc: words(o.desc) || words(o.gives) || words(o.why), picture: pictureKind(words(o.picture)) ? words(o.picture) : "", pick: o.pick === true, ...(diff.length ? { diff } : {}), ...(glb ? { glb, ...(words(o.model).trim() ? { model: words(o.model).trim() } : {}) } : {}) });
     }
     out.push({ id: d.id, order: typeof d.order === "number" ? d.order : 1e9, about: words(d.about), question: d.question, why: words(d.why), options, answer: words(d.answer), answeredAt: words(d.answeredAt), area: pictureKind(words(d.area)) ? words(d.area) : "", ask: words(d.ask), askedAt: words(d.askedAt), what: words(d.what), how: words(d.how), context: words(d.context), asked: words(d.asked) || words(d.askedAt), askedBy: words(d.askedBy), carried: words(d.carried),
       ...(words(d.owner) ? { owner: words(d.owner) } : {}), ...(words(d.lane) ? { lane: words(d.lane) } : {}), ...(d.closed === true || !!words(d.closedAt).trim() || !!words(d.answeredAt).trim() ? { closed: true } : {}), multi: d.multi !== false });

@@ -14,6 +14,8 @@ import { openChatLink } from "../panel/TurnAsk";
 import { post } from "../panel/MessageVoid";
 import { ANSWER_URL } from "../Decisions";
 import { HELPER_ORIGIN } from "../context";
+import { iconOf } from "../chatLook";
+import { useChatColour } from "../chatTone";
 
 export interface QuestionInChatProps {
   slides: Slide[];
@@ -61,10 +63,13 @@ function OneQuestion({ s, at, onBoard, tone, onShow, onChoose, onTweak, onDone, 
   const held = usePicks();
   const picks = s && held.id === s.id ? held.keys : [];
   React.useEffect(() => { setSays(""); }, [s?.id]);
+  const tones = useChatColour(s.chat ?? null);
   const options = optionsOf(s);
   const active = onBoard && shown && shown.id === s.id ? shown.key : sel;
   const chat = s.chat;
-  const from = chat ? [chat.emoji, chat.code || chat.name].filter(Boolean).join(" ") : s.who;
+  /* 🎨 CHATLOOK: who asks, by its own icon (a colour emoji) and in its own colour. */
+  const from = chat ? [chat.emoji ? iconOf(chat.emoji) : "", chat.code || chat.name].filter(Boolean).join(" ") : s.who;
+  const fromTone = tones ?? "#ffd479";
   const link = chat ? openChatLink(chat.id) : "";
   const letter = (k: number) => { const o = options[k]; if (o) onShow(at, o.key); };
   const multi = s.kind === "question" && s.d.multi !== false;
@@ -85,6 +90,12 @@ function OneQuestion({ s, at, onBoard, tone, onShow, onChoose, onTweak, onDone, 
     setBusy(false);
     setSays(r || `Chose ${active.toUpperCase()}. ${chat?.code || "The chat"} hears it next.`);
   };
+  /* 💬 QHUB6 Part 2: J's own words as the answer: a question takes them as its answer, a round as a note to its chat. */
+  const answerOwn = async (w: string): Promise<string> => {
+    if (s.kind === "question") return onChoose(s, w);
+    const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "note", target: s.id, text: `J's answer to "${s.title}": ${w}` }, true);
+    return r.ok ? "" : r.says;
+  };
   /* 💬 QHUB4 (J, 29 Nov 05:44): Skip tells the coordinator J chose not to answer: `skipped` on the question, and a press it reads at turn start. */
   const skip = async () => {
     if (busy) return;
@@ -104,8 +115,8 @@ function OneQuestion({ s, at, onBoard, tone, onShow, onChoose, onTweak, onDone, 
       <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
         <span style={{ color: tone, fontWeight: 700 }}>Question</span>
         {link
-          ? <a data-chat-question-from={chat!.id} href={link} title={`Open ${from}'s chat`} style={{ color: "#ffd479", fontWeight: 700, textDecoration: "underline", textUnderlineOffset: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{from}</a>
-          : <span data-chat-question-from="" style={{ color: "#ffd479", fontWeight: 700 }}>{from}</span>}
+          ? <a data-chat-question-from={chat!.id} href={link} title={`Open ${from}'s chat`} data-chat-tone={fromTone} style={{ color: fromTone, fontWeight: 700, textDecoration: "underline", textUnderlineOffset: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{from}</a>
+          : <span data-chat-question-from="" data-chat-tone={fromTone} style={{ color: fromTone, fontWeight: 700 }}>{from}</span>}
       </div>
       <button type="button" data-chat-question-title="" title="Open it big in the workspace" onClick={() => onShow(at, null)}
         style={{ all: "unset", cursor: "pointer", fontWeight: 700, fontSize: 16, lineHeight: 1.3, overflowWrap: "anywhere" }}>{s.title}</button>
@@ -123,8 +134,10 @@ function OneQuestion({ s, at, onBoard, tone, onShow, onChoose, onTweak, onDone, 
         {multi && picks.length ? <button type="button" data-chat-question-picks={picksAnswer(picks, keys)} disabled={busy} title="Send every pick as the answer" onClick={() => void sendPicks()} style={btn("#46e08a", true)}>Choose {picksAnswer(picks, keys).toUpperCase()}</button> : null}
         <button type="button" data-chat-question-tweak="" title={`Type in the line: it goes to ${from} with this question${active ? ` and ${active.toUpperCase()}` : ""}`} onClick={() => onTweak(at)} style={btn(tone)}>Tweak</button>
         <button type="button" data-chat-question-skip="" disabled={busy} title={`Don't answer it: ${chat?.code || "the coordinator"} is told you skipped it`} onClick={() => void skip()} style={btn(tone)}>Skip</button>
-        {s.kind === "question" ? (
-          <form data-chat-question-own="" style={{ display: "flex", gap: 4, flex: "1 1 160px", minWidth: 0 }} onSubmit={(e) => { e.preventDefault(); const w = own.trim(); if (!w || busy) return; setBusy(true); void onChoose(s, w).then((r) => { setBusy(false); setOwn(""); setSays(r || `Answered in your words. ${chat?.code || "The chat"} hears it next.`); }); }}>
+        {/* 💬 QHUB6 Part 2 (J, 29 Nov 19:19: "i dont have the type answer option for the other question? I should always"):
+            every card has it, a picture round's too; a round's words go to its chat as a note (a round has no free answer field). */}
+        {s ? (
+          <form data-chat-question-own={s.kind} style={{ display: "flex", gap: 4, flex: "1 1 160px", minWidth: 0 }} onSubmit={(e) => { e.preventDefault(); const w = own.trim(); if (!w || busy) return; setBusy(true); void answerOwn(w).then((r) => { setBusy(false); if (!r) setOwn(""); setSays(r || `Answered in your words. ${chat?.code || "The chat"} hears it next.`); }); }}>
             <input data-chat-question-own-words="" aria-label="Your answer in your own words" placeholder="Or type your answer…" value={own} onChange={(e) => setOwn(e.target.value)} onKeyDown={(e) => e.stopPropagation()}
               style={{ flex: 1, minWidth: 0, height: 24, padding: "0 8px", borderRadius: 6, border: "1px solid rgba(255,255,255,.22)", background: "rgba(0,0,0,.55)", color: "#fff", fontSize: 11 }} />
             <button type="submit" data-chat-question-own-send="" disabled={!own.trim() || busy} style={{ ...btn("#46e08a", !!own.trim()), opacity: own.trim() ? 1 : 0.5 }}>Answer</button>
