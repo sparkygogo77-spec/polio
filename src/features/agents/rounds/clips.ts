@@ -11,6 +11,8 @@
  *  - The angle: the option's picture says it in its name, as 🎥 ANGLES writes it: `z1_1P_14.png` is the 1st-person
  *    camera at frame 14, `b2_SIDE-R_130.png` the right side at frame 130, `b1_HIGH_43.png` from above, and a
  *    `_strobe.png` the whole move from the side. A picture that names none is seen from the side, as the strobes are.
+ *  - A stretch: `n1_flip_1P_286-406.png` plays only frames 286 to 406 round and round (🎬 CLIPS2: the moon's whole
+ *    gravity flip from your own eyes, not the 12 s climb before it). The stretch's first frame is where it starts.
  *  - The timing: every clip of a round runs on one clock from when the round was first shown, so a swap shows the
  *    other option at the same moment of the move (J swaps to see the difference).
  */
@@ -20,7 +22,9 @@ import { roundOf } from "../coordpanel/cycler/qcards.ts";
 
 export type FollowCode = "1P" | "3P-BACK" | "3P-FRONT";
 /** `follow`: ride one of the game cameras; `aim`: stand round the model at `azimuth`° round and `polar`° down from straight above. */
-export type ClipAngle = { kind: "follow"; code: FollowCode; label: string; frame: number | null } | { kind: "aim"; azimuth: number; polar: number; label: string; frame: number | null };
+/** `loop`: a stretch of the take, by frame (first and last, both counted), played round and round instead of the whole take. */
+export type ClipLoop = { from: number; to: number } | null;
+export type ClipAngle = ({ kind: "follow"; code: FollowCode; label: string; frame: number | null } | { kind: "aim"; azimuth: number; polar: number; label: string; frame: number | null }) & { loop?: ClipLoop };
 export interface ClipFile { project: string; path: string; name: string; ext: "glb" | "blend" }
 
 /** The side the strobes are drawn from (Blender's right view: numpad 3). */
@@ -42,15 +46,17 @@ const FOLLOW_LABEL: Record<FollowCode, string> = { "1P": "1st person", "3P-BACK"
 export function angleOf(picture: string): ClipAngle {
   const stem = (picture.split(/[\\/]/).pop() ?? "").replace(/\.[a-z0-9]+$/i, "");
   const up = stem.toUpperCase();
+  const span = /_(\d+)-(\d+)$/.exec(stem);
+  const loop: ClipLoop = span && Number(span[2]) > Number(span[1]) ? { from: Number(span[1]), to: Number(span[2]) } : null;
   const frameHit = /_(\d+)$/.exec(stem);
-  const frame = frameHit ? Number(frameHit[1]) : null;
+  const frame = loop ? loop.from : frameHit ? Number(frameHit[1]) : null;
   for (const code of ["3P-BACK", "3P-FRONT", "1P"] as const) {
-    if (new RegExp(`(^|_)${code}(_|$)`).test(up)) return { kind: "follow", code, label: FOLLOW_LABEL[code], frame };
+    if (new RegExp(`(^|_)${code}(_|$)`).test(up)) return { kind: "follow", code, label: FOLLOW_LABEL[code], frame, loop };
   }
   for (const [word, a] of Object.entries(AIMS)) {
-    if (new RegExp(`(^|_)${word}(_|$)`).test(up)) return { kind: "aim", azimuth: a.azimuth, polar: a.polar, label: a.label, frame };
+    if (new RegExp(`(^|_)${word}(_|$)`).test(up)) return { kind: "aim", azimuth: a.azimuth, polar: a.polar, label: a.label, frame, loop };
   }
-  return { kind: "aim", ...SIDE, label: "side", frame };
+  return { kind: "aim", ...SIDE, label: "side", frame, loop };
 }
 
 /** Each option key's model file in the Helper's list (empty when the round names none it has). */
@@ -74,6 +80,12 @@ export function clipFiles(round: PictureRound, list: ModelList | null | undefine
 
 /** Where a clip starts on the round's clock: the picture's frame, so the first thing seen is the picture J knows. */
 export const startSeconds = (angle: ClipAngle, fps = 24) => (angle.frame && angle.frame > 1 ? (angle.frame - 1) / fps : 0);
+
+/** Where a stretch is at on the round's clock (seconds into the take): every option is the same time into its own stretch. */
+export function loopSeconds(loop: { from: number; to: number }, clock: number, fps = 24): number {
+  const a = (loop.from - 1) / fps, len = Math.max(1 / fps, (loop.to - loop.from + 1) / fps);
+  return a + (((clock % len) + len) % len);
+}
 
 /** One clock per round: seconds since the round's clips were first asked for (`now` in ms, for tests). */
 const clocks = new Map<string, number>();

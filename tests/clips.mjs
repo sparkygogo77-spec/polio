@@ -7,6 +7,9 @@
  *      the picture's name (1P, 3P-BACK, SIDE-R, HIGH, strobe = side) with its frame; one clock per round;
  *   1. the Builder: WEBSWING round 3 opened from the rounds, Z1 and Z2 play their model (a canvas, at the side), Z3
  *      with no model file keeps its picture; the full-screen swap plays clips too, and a swap keeps the clock.
+ *   2. 🎬 CLIPS2, MOON round 2 as clips (J, 29 Nov: "this is the tyype of question id have to experienceas a video
+ *      instead of these images"): the `moon-2c` row in lanes.json plays N1/N2/N3 from moon_r2_n1/2/3.glb in 1st
+ *      person, each looping only its flip (the frames in its picture's name), not the 12 s climb before it.
  *
  *   POLIO_TURBO_ROOT=<Pleo> npx next dev --turbopack -p 3263
  *   node tests/clips.mjs http://localhost:3263
@@ -20,6 +23,7 @@ import { openBoard } from "./lib/board.mjs";
 const BASE = (process.argv[2] ?? "http://localhost:3263").replace(/\/$/, "");
 const HELPER = "http://127.0.0.1:47821";
 const GLB = "../handovers/open/webswing/backup-r2-z-b/webswing_z_z1.glb";
+const MOON_DIR = "C:/Users/Josh/Documents/LanternLive/movement/moon";
 const results = [];
 const check = (name, ok, detail = "") => { results.push(ok === true); console.log(`${ok === true ? "  ok  " : " FAIL "} ${name}${detail ? ` — ${detail}` : ""}`); };
 
@@ -44,6 +48,25 @@ if (C) {
   check("0: one clock per round", C.roundClock("r", 1000) === 0 && C.roundClock("r", 3500) === 2.5 && C.roundClock("s", 3500) === 0);
 }
 
+/* ------------------------------------------------------------ 2. pure: the moon round */
+const MOON = JSON.parse(readFileSync("../handovers/lanes.json", "utf8")).iterations.find((r) => r.id === "moon-2c");
+const mm = (name, ext = "glb") => ({ name, path: `movement/moon/${name}.${ext}`, ext, size: 18838760, at: Date.now() });
+const MOON_LIST = { ok: true, blender: true, projects: [{ id: "lanterns", name: "Lanterns", count: 4, groups: [{ name: "moon", models: [mm("moon_r2", "blend"), mm("moon_r2_n1"), mm("moon_r2_n2"), mm("moon_r2_n3"), mm("moon_r1_m1")] }] }] };
+check("2: lanes.json has the moon-2c round, lane moon, N1/N2/N3", MOON?.lane === "moon" && MOON.options.map((o) => o.key).join() === "N1,N2,N3", MOON?.id);
+if (C && MOON) {
+  const L = await import("../src/features/agents/lanes.ts");
+  const [r] = L.readRounds([MOON]);
+  const files = C.clipFiles(r, MOON_LIST);
+  check("2: N1, N2, N3 play moon_r2_n1, _n2, _n3 (not the whole .blend)", files.N1?.name === "moon_r2_n1" && files.N2?.name === "moon_r2_n2" && files.N3?.name === "moon_r2_n3", JSON.stringify(Object.values(files).map((f) => f.name)));
+  const angles = MOON.options.map((o) => C.angleOf(o.picture));
+  check("2: every option rides the 1st person camera, with a stretch to loop", angles.every((a) => a.kind === "follow" && a.code === "1P" && a.loop && a.loop.to > a.loop.from), JSON.stringify(angles));
+  const n1 = angles[0].loop;
+  check("2: the stretch is N1's flip (from before the pull at 12.9 s to the end, 16.9 s)", n1.from <= 12.912 * 24 && n1.to >= 14.652 * 24 && n1.to <= 406, JSON.stringify(n1));
+  const xs = [0, 1, 3.3, 5, 9.99, 40].map((t) => C.loopSeconds(n1, t));
+  check("2: on the round's clock the stretch goes round and round inside its frames", xs.every((x) => x >= (n1.from - 1) / 24 - 1e-9 && x <= n1.to / 24 + 1e-9) && xs[0] === (n1.from - 1) / 24, xs.map((x) => x.toFixed(2)).join(" "));
+  check("2: a picture with one frame still has no stretch", !C.angleOf("z3_1P_14.png").loop);
+}
+
 /* ------------------------------------------------------------ 1. the Builder */
 const exe = [process.env.PW_CHROMIUM, "C:/Program Files/Google/Chrome/Application/chrome.exe", "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"].find((p) => p && existsSync(p));
 const live = await fetch(BASE, { method: "HEAD" }).then(() => true, () => false);
@@ -58,7 +81,9 @@ else {
     const row = (k, name, extra = {}) => ({ id: uid(k), name, lane: name.toLowerCase(), state: "work", kind: "lane", lastSeen: ago(k), turns: 1, ...extra });
     const C15 = row(15, "Coordinator 15", { kind: "coordinator", lane: "coordinator-15", code: "C15", messages: [{ at: ago(3), text: "A round is up." }] });
     const WEB = row(31, "Webswing", { code: "WEBSWING", runBy: C15.id, area: "Builder" });
-    const FEED = { decisions: [], iterations: [ROUND], merges: [], checks: [], coordinators: [{ id: "c", name: "Coordinator", chats: [C15, WEB] }] };
+    const MOONC = row(32, "Moon", { code: "MOON", runBy: C15.id, area: "Lanterns" });
+    const FEED = { decisions: [], iterations: [ROUND, ...(MOON ? [MOON] : [])], merges: [], checks: [], coordinators: [{ id: "c", name: "Coordinator", chats: [C15, WEB, MOONC] }] };
+    let moonMode = false;
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800"><rect width="1200" height="800" fill="#335"/></svg>`;
     const origin = new URL(BASE).origin;
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
@@ -69,8 +94,12 @@ else {
       const json = (body) => r.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify(body) });
       if (method === "OPTIONS") return r.fulfill({ status: 204, headers: { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type" }, body: "" });
       if (u.pathname.startsWith("/lanes/file/")) return pic(r);
-      if (u.pathname === "/projects/models") return json(LIST);
-      if (u.pathname === "/projects/model") return r.fulfill({ status: 200, contentType: "model/gltf-binary", headers: cors, body: glb });
+      if (u.pathname === "/projects/models") return json(moonMode ? MOON_LIST : LIST);
+      if (u.pathname === "/projects/model") {
+        const moon = /moon_r2_n\d/.exec(u.searchParams.get("path") ?? "");
+        const body = moon && existsSync(`${MOON_DIR}/${moon[0]}.glb`) ? readFileSync(`${MOON_DIR}/${moon[0]}.glb`) : glb;
+        return r.fulfill({ status: 200, contentType: "model/gltf-binary", headers: cors, body });
+      }
       if (u.pathname === "/health") return json({ helper: true, paired: true });
       if (u.pathname === "/lanes/pc") return json({ ok: true, at: Date.now(), memTotal: 0, owners: [] });
       if (u.pathname === "/lanes") return json({ feed: FEED, beats: [], now: Date.now() });
@@ -84,10 +113,19 @@ else {
     page.on("pageerror", (e) => errors.push(e.message));
     page.setDefaultTimeout(60_000);
     await openBoard(page, BASE, "solface");
+    /* How a round opens today (29 Nov): the chat's card in the panel's column → its cube → the look stack → the
+       round shows on the board stage (round-view4.mjs F1 does the same). */
+    await page.locator("[data-agents-key]").waitFor({ timeout: 30_000 });
     await page.locator("[data-agents-key]").click();
-    await page.waitForSelector("[data-manager-rounds]", { timeout: 30_000 });
-    await page.locator("[data-manager-rounds]").first().click();
-    await page.waitForSelector('[data-manager-slide="webswing-3"]', { timeout: 15_000 }).catch(() => {});
+    const L = "[data-agents-left]";
+    await page.waitForSelector(`${L} [data-manager-column-body]`, { timeout: 30_000 });
+    await page.waitForTimeout(800);
+    await page.locator(`${L} [data-manager-pane]`).filter({ hasText: "WEBSWING" }).locator("[data-manager-cube]").first().evaluate((e) => e.click()).catch(() => {});
+    await page.waitForSelector(`${L} [data-look-stack]`, { timeout: 10_000 }).catch(() => {});
+    await page.locator(`${L} [data-look-frame]`).first().hover().catch(() => {});
+    const opened = await page.waitForSelector('[data-manager-slide="webswing-3"]', { timeout: 15_000 }).then(() => true, () => false);
+    check("1: the round opens from WEBSWING's cube", opened, await page.evaluate(() => [...document.querySelectorAll("[data-manager-slide],[data-look-stack],[data-manager-cube]")].map((e) => e.getAttribute("data-manager-slide") ?? e.getAttribute("data-manager-cube") ?? "look").join(",")));
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/1-round-open.png` }).catch(() => {});
     await page.waitForFunction(() => document.querySelectorAll('[data-clip-option][data-clip-state="playing"]').length >= 2, null, { timeout: 30_000 }).catch(() => {});
     const grid = await page.evaluate(() => ({
       clips: [...document.querySelectorAll("[data-clip-option]")].map((e) => ({ k: e.getAttribute("data-clip-option"), s: e.getAttribute("data-clip-state"), a: e.getAttribute("data-clip-angle"), canvas: !!e.querySelector("canvas[data-model-canvas]") })),
@@ -110,6 +148,30 @@ else {
     await page.waitForTimeout(200);
     const on = await page.evaluate(() => document.querySelector('[data-swap-clip][data-on="1"]')?.getAttribute("data-swap-clip"));
     check("1: → swaps to Z2's clip at once", on === "Z2", String(on));
+
+    /* ---------- 2. the moon round, in the Builder ---------- */
+    await page.keyboard.press("Escape").catch(() => {});
+    if (!MOON || !existsSync(`${MOON_DIR}/moon_r2_n1.glb`)) check("2: the moon files to play", false, MOON_DIR);
+    else {
+      moonMode = true;
+      await page.reload();
+      await page.locator("[data-agents-key]").waitFor({ timeout: 30_000 });
+      if (!(await page.locator(`${L} [data-manager-column-body]`).count())) await page.locator("[data-agents-key]").click();
+      await page.waitForSelector(`${L} [data-manager-column-body]`, { timeout: 30_000 });
+      await page.waitForTimeout(800);
+      await page.locator(`${L} [data-manager-pane]`).filter({ hasText: "MOON" }).locator("[data-manager-cube]").first().evaluate((e) => e.click()).catch(() => {});
+      await page.waitForSelector(`${L} [data-look-stack]`, { timeout: 10_000 }).catch(() => {});
+      await page.locator(`${L} [data-look-frame]`).first().hover().catch(() => {});
+      const mOpen = await page.waitForSelector('[data-manager-slide="moon-2c"]', { timeout: 15_000 }).then(() => true, () => false);
+      check("2: the moon round opens from MOON's cube", mOpen);
+      await page.waitForFunction(() => document.querySelectorAll('[data-clip-option][data-clip-state="playing"]').length >= 3, null, { timeout: 120_000 }).catch(() => {});
+      const m = await page.evaluate(() => [...document.querySelectorAll("[data-clip-option]")].map((e) => `${e.getAttribute("data-clip-option")}:${e.getAttribute("data-clip-state")}:${e.getAttribute("data-clip-angle")}:${e.getAttribute("data-clip-loop")}:${e.getAttribute("data-clip-file")}`));
+      check("2: N1, N2, N3 each play their take in 1st person, looping their flip", ["N1", "N2", "N3"].every((k) => m.some((x) => { const [key, st, ang, loop, file] = x.split(":"); return key === k && st === "playing" && ang === "1P" && /^[0-9]+-[0-9]+$/.test(loop) && file === `moon_r2_${k.toLowerCase()}`; })), m.join(" "));
+      const mshot = () => page.locator('[data-clip-option="N1"]').screenshot().catch(() => null);
+      const a1 = await mshot(); await page.waitForTimeout(700); const a2 = await mshot();
+      check("2: the moon clip is moving", !!a1 && !!a2 && !a1.equals(a2));
+      if (process.env.SHOT) { await page.screenshot({ path: `${process.env.SHOT}/2-moon-round.png` }).catch(() => {}); await page.waitForTimeout(1500); await page.screenshot({ path: `${process.env.SHOT}/2-moon-round-later.png` }).catch(() => {}); }
+    }
     check("1: no page errors", errors.length === 0, errors.slice(0, 2).join(" | "));
   } finally { await browser.close(); }
 }

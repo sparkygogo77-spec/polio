@@ -1763,7 +1763,8 @@
       "commit": "lane",
       "at": "2026-11-29T20:00:00Z",
       "added": [
-        { "words": "A picture round whose options are model files plays each one as a short looping clip from the model, at the round’s angle", "where": "[data-clip-option]", "in": "Coordinator panel, a round’s view", "explain": "The still picture stays when an option has no model file or the viewer cannot run it. Swapping options keeps the same angle and the same moment of the move." }
+        { "words": "A picture round whose options are model files plays each one as a short looping clip from the model, at the round’s angle", "where": "[data-clip-option]", "in": "Coordinator panel, a round’s view", "explain": "The still picture stays when an option has no model file or the viewer cannot run it. Swapping options keeps the same angle and the same moment of the move." },
+        { "words": "A round can loop just one stretch of each take: MOON’s round 2 plays again as clips, the whole gravity flip from your own eyes, round and round", "where": "[data-clip-loop]", "in": "Coordinator panel, MOON’s cube", "explain": "The frames to loop ride in the option’s picture name (n1_flip_1P_286-406), so the clip skips the long climb and shows the flip, touch-down and the planet overhead." }
       ],
       "removed": []
     }

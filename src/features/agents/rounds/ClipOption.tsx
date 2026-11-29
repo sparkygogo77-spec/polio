@@ -8,7 +8,7 @@ import * as React from "react";
 import { ModelStage } from "@/features/models/viewer";
 import { modelUrl, readModelList, useModelList } from "../coordpanel/files/data";
 import type { PictureRound } from "../lanes";
-import { angleOf, clipFiles, roundClock, startSeconds, type ClipFile } from "./clips";
+import { angleOf, clipFiles, loopSeconds, roundClock, startSeconds, type ClipFile } from "./clips";
 
 /** The round's option files, once the Helper's model list is read (asked for once when a clip round shows). */
 export function useClipFiles(round: PictureRound | null): Record<string, ClipFile> {
@@ -26,7 +26,7 @@ export function ClipOption({ round, optionKey, picture, file, w, h, on = true, a
   const url = file ? modelUrl(file.project, file.path) : "";
   React.useEffect(() => {
     if (!url || !host.current) return;
-    let stage: ModelStage | null = null, gone = false;
+    let stage: ModelStage | null = null, gone = false, raf = 0;
     setState("loading");
     try { stage = new ModelStage(host.current); } catch { setState("failed"); return; }
     stage.load(url, file?.name).then(() => {
@@ -34,14 +34,19 @@ export function ClipOption({ round, optionKey, picture, file, w, h, on = true, a
       stage.setFloor(true);
       if (angle.kind === "follow") stage.setFollow(angle.code);
       else stage.aim(angle.azimuth, angle.polar);
-      stage.seek(start + roundClock(round.id));
+      const loop = angle.loop;
+      if (loop) {
+        /* A stretch of the take (the moon's flip): held to the round's clock each frame, so it never runs past its end. */
+        const tick = () => { if (gone || !stage) return; stage.seek(loopSeconds(loop, roundClock(round.id))); raf = requestAnimationFrame(tick); };
+        tick();
+      } else stage.seek(start + roundClock(round.id));
       setState("playing");
     }, () => { if (!gone) setState("failed"); });
-    return () => { gone = true; stage?.dispose(); };
+    return () => { gone = true; cancelAnimationFrame(raf); stage?.dispose(); };
   }, [url, angle, start, round.id, file?.name]);
   if (!file || state === "failed") return <>{fallback}</>;
   return (
-    <div {...attrs} data-clip-option={optionKey} data-clip-file={file.name} data-clip-angle={angle.kind === "follow" ? angle.code : angle.label} data-clip-state={state}
+    <div {...attrs} data-clip-option={optionKey} data-clip-file={file.name} data-clip-angle={angle.kind === "follow" ? angle.code : angle.label} data-clip-state={state} data-clip-loop={angle.loop ? `${angle.loop.from}-${angle.loop.to}` : undefined}
       title={`${optionKey}: ${file.name}, played from the model (${angle.label}), looping`}
       style={{ position: "relative", width: w, height: h, overflow: "hidden", background: "#000", ...style, ...(on ? null : { visibility: "hidden" }) }}>
       <div ref={host} style={{ position: "absolute", inset: 0 }} />
