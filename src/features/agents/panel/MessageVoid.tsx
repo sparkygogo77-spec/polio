@@ -40,7 +40,8 @@ import { asNote } from "./notePress";
 import { AskCard, AskDone, AskJump, askingChats, useTurnAsks, type AskItem, type DoneItem } from "./TurnAsk";
 import { StripDrop } from "./StripDrop";
 import { LinePicture } from "./LinePicture";
-import { lineColours } from "./textPrefs";
+import { lineColours } from "./textPrefs";import { questionContext, useShownOption } from "../shownOption";
+
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 const INK = "#f6f1ff", DIM = "#9aa6b8";
@@ -362,7 +363,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     const words = text.trim();
     if (!toChat || !words || busy) return;
     setBusy(true); setSays("");
-    const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "say", target: toChat.chat.id, text: `${chatCode}, about "${toChat.about.title}" (${toChat.about.id}): ${words}` }, true);
+    const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "say", target: toChat.chat.id, text: `${chatCode}, ${questionContext(toChat.about, useShownOption.getState().shown)}: ${words}` }, true);
     setBusy(false);
     if (!r.ok) { setSays(r.says); return; }
     const next = [...readSaid(), { at: new Date().toISOString(), kind: "say", text: words, to: toChat.chat.id } as SaidLine].slice(-60);
@@ -519,6 +520,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
             <span data-void-chat-last="" style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{chatLast ? scrub(priv, chatLast.text) : "no messages yet"}</span>
           </span>
         ) : null}
+        {toChat ? <QuestionAttached about={toChat.about} /> : null}
         {/* 🔤 CHATTEXT Part 5: the questions are in the messages above now (where each was asked), not over the box. */}
         <NotePrompt tone={colour.outer} stacked={bare} />
         {/* ✏️ MARKBOX (J, 28 Nov: "put these prompt lines as colored matched IN the coordinator terminal"): each mark on a model, the red cube where the number is. */}
@@ -601,5 +603,17 @@ function ModelPick({ now, asked, onModel, onSays }: { now: { model: string; effo
       {value ? null : <option value="">Model</option>}
       {MODELS.flatMap((m) => EFFORTS.map((ef) => <option key={`${m}|${ef}`} value={`${m}|${ef}`}>{m} · {ef}</option>))}
     </select>
+  );
+}
+
+/** 🎯 PANELPICKS (CARDLINE part 5): a small chip in the prompt line saying the open question (and the option on screen) goes with what J types. */
+function QuestionAttached({ about }: { about: { id: string; title: string } }) {
+  const shown = useShownOption((s) => s.shown);
+  const opt = shown && shown.id === about.id ? shown : null;
+  return (
+    <span data-void-attached={about.id} data-void-attached-option={opt?.key ?? ""} title={`What you type goes with this: ${about.title}${opt ? `, looking at ${opt.key.toUpperCase()} (${opt.label})` : ""}`}
+      style={{ flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 4, maxWidth: 220, padding: "1px 8px", borderRadius: 999, fontSize: 11, fontWeight: 700, color: "#04121c", background: "#ffd98a", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+      📎 question{opt ? ` · ${opt.key.toUpperCase()}` : ""}
+    </span>
   );
 }

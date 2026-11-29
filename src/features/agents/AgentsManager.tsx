@@ -54,6 +54,7 @@ import { HeadButtons, RightSpace } from "./inbox/HeadButtons";
 import { LanesBoard } from "./LanesBoard";
 import { paneShown, useRingView } from "./ringView";
 import { RoundGrid, RoundSwap, SafePicture, SwapButton, pickPicture, type OnAnswer } from "./RoundSwap";
+import { useShownOption } from "./shownOption";
 import { Workspace } from "@/features/studio/Workspace";
 import { managerShown, readLanes, setPrivate, useLive, usePrivate } from "./feed";
 import { badgeOf, scrub } from "./privacy";
@@ -657,7 +658,9 @@ function QuestionPage({ d, at, of, label, who, chat, now, width, back = "◂ Bac
     const w = ask.trim();
     if (busy || !w) return;
     setBusy(true); setSaid("");
-    const r = await post(ASK_URL, { id: d.id, ask: w });
+    /* 🎯 PANELPICKS: the option on screen goes with the Tweak, as the swap view's own Tweak does. */
+    const sh = useShownOption.getState().shown;
+    const r = await post(ASK_URL, { id: d.id, ask: sh && sh.id === d.id ? `${sh.key.toUpperCase()} (${sh.label}): ${w}` : w });
     setBusy(false);
     if (!r.ok) { setSaid(r.says); return; }
     setAskedFor(w); setAsk("");

@@ -31,7 +31,7 @@ const load = (): { picks: FeedPicks; seen: boolean } => {
 
 interface FeedState { picks: FeedPicks; seen: boolean; loaded: boolean; /** 📊 INFOLINE: which set of model marks is drawn (J's picture round; "p4" until he picks). */ marks: MarkSet; set: (k: FeedKey, on: boolean) => void; saw: () => void; load: () => void }
 export const useFeeds = create<FeedState>((setState, get) => ({
-  picks: { ...DEFAULT_PICKS }, seen: false, loaded: false, marks: "p4",
+  picks: { ...DEFAULT_PICKS }, seen: false, loaded: false, marks: "q2",
   load: () => { if (!get().loaded && typeof window !== "undefined") setState({ ...load(), marks: readMarkSet(), loaded: true }); },
   set: (k, on) => {
     const picks = { ...get().picks, [k]: on };
