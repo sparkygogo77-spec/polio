@@ -1,0 +1,8 @@
+{
+  "commit": "lane",
+  "at": "2026-11-29T07:00:00Z",
+  "added": [
+    { "words": "Open questions now come to you inside your coordinator's chat: one card over its line names the chat that asked (a link that opens it), with the letters to swap the option on the board, Choose, Tweak, Skip, and Previous / Next through every question", "where": "[data-chat-question]", "open": [], "in": "Builder → the green coordinator's chat, just over its line", "explain": "Pressing a letter shows that option big on the board; Tweak puts your typing in the line, which goes to the asking chat with the question and the option you are looking at." }
+  ],
+  "removed": []
+}
