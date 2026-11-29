@@ -91,6 +91,8 @@ import {
 } from "./manager";
 import { cubesOf, rimLook, stepsOf } from "./manager";
 import { chatColours, iconOf, tint } from "./chatLook";
+import { askChips, roundsByChat } from "./askRow";
+import { setAskChips, setAskOn, setRoundFiles, useAsks } from "./askStore";
 import { ChatColours, useChatColour } from "./chatTone";
 import { onRing as ridesRing } from "./ringtidy";
 import type { Ask } from "./inbox/inbox";
@@ -489,7 +491,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
   const leadKeys = (
     <>
       {feeds.questions ? <QuestionsButton count={asks.length} words="" label={labelOf(chat)} onOpen={() => { if (q) onFold?.(); else if (newest) onAsk(newest.id); }} /> : null}
-      {feeds.pictures ? <CubeButton count={cube} checks={checks} label={chat.name} onOpen={onCube} /> : null}
+      {/* 💬 QHUB6 (J, 29 Nov 18:52: "duplicate cube buttons on each panel, keep the one in the top"): the cube is the head's only, next to the name. */}
     </>
   );
   const info = <InfoLine chat={chat} picks={feeds} set={markSet} now={now} age={age} askedAt={askedAt} lead={leadKeys} asked={asked} onEffort={(m, e) => void onModel(m, e)} />;
@@ -541,7 +543,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
           </b>
           {/* 🎛️ PANEL2 (J, 24 Nov: "dont keep these up consuming space at all times … at the very bottom of the converstaion"): the memory bar and its kinds sit at the foot of this chat's own conversation now (`pills`). */}
           <QuestionsButton count={asks.length} words="" label={labelOf(chat)} onOpen={() => { if (q) onFold?.(); else if (newest) onAsk(newest.id); }} />
-          <CubeButton count={cube} label={chat.name} onOpen={onCube} />
+          <CubeButton count={cube} checks={checks} label={chat.name} onOpen={onCube} />
         </span>
         <span className="inline-flex shrink-0 items-end gap-1.5" style={{ minHeight: 20 }}>
         </span>
@@ -1552,6 +1554,25 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     if (useWantOption.getState().want?.id !== bigSlide.id) wantOption(bigSlide.id, key);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bigSlide?.id]);
+  /* 💬 QHUB6 (J, 29 Nov 18:58): the question row in the model view's bar and the big view's strip: one chip per asking
+     chat in its colour; the question shown last stays "on" (its model take in the model view keeps the colour). */
+  React.useEffect(() => { setAskChips(askChips(askedAll, (id) => tones.get(id) ?? "#ffd479", (e) => iconOf(e))); }, [askedAll, tones]);
+  React.useEffect(() => { if (bigSlide) setAskOn(bigSlide.id); }, [bigSlide?.id]);
+  /* 💬 QHUB6 item 5: the files' takes by chat and round. */
+  React.useEffect(() => {
+    setRoundFiles(roundsByChat(feed?.rounds ?? [], (lane) => {
+      const c = feed ? chatsAbout(feed, lane)[0] : undefined;
+      return c ? { code: c.code || c.name, icon: c.emoji ? iconOf(c.emoji) : "💬", tone: tones.get(c.id) ?? "#9fe3ff" } : null;
+    }));
+  }, [feed, tones]);
+  const askWant = useAsks((x) => x.want);
+  React.useEffect(() => {
+    if (!askWant) return;
+    const at = slides.findIndex((x) => x.id === askWant.id);
+    setAskOn(askWant.id);
+    if (at >= 0) showInChat(at, null); else openQuestionHere(askWant.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askWant?.n]);
   const stack = {
     shown: slideAt !== null ? slides[Math.min(slideAt, slides.length - 1)]?.id ?? null : null, filled: fill,
     onShow: (id: string) => { if (showSlide(id)) setFill(false); },

@@ -63,7 +63,7 @@ function OneQuestion({ s, at, onBoard, tone, onShow, onChoose, onTweak, onDone, 
   const held = usePicks();
   const picks = s && held.id === s.id ? held.keys : [];
   React.useEffect(() => { setSays(""); }, [s?.id]);
-  const tones = useChatColour(s?.chat ?? null);
+  const tones = useChatColour(s.chat ?? null);
   const options = optionsOf(s);
   const active = onBoard && shown && shown.id === s.id ? shown.key : sel;
   const chat = s.chat;

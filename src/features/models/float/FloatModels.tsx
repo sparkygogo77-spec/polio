@@ -14,6 +14,7 @@ import { Camera, ChevronLeft, ChevronRight, Circle, GripHorizontal, PenLine, Squ
 import { closeMarkup, openMarkup } from "@/features/markup/store";
 import { noteCamera, notePlay, noteStill, noteStroke, startRecording, stopRecording, useRecording } from "./record";
 import { PlayBar } from "../PlayBar";
+import { QuestionRow, TakeDiff, useAskTone } from "@/features/agents/QuestionRow";
 import { ViewBar } from "../ViewBar";
 import { readCycle, stepFrom } from "../CycleBar";
 import { Mark3dPanel } from "@/features/markup/model/Mark3dPanel";
@@ -119,6 +120,7 @@ function installHook(page: () => Box | null) {
 }
 
 function FloatModelView({ m, zoom, selected, focused, side = false }: { m: FloatModel; zoom: number; selected: boolean; focused: boolean; side?: boolean }) {
+  const askTone = useAskTone();
   /* 🎥 TAKEVIEW: a side take of three plays its climax; only the centre one has the controls. */
   const ctrl = focused && !side;
   const wrap = React.useRef<HTMLDivElement>(null);
@@ -388,7 +390,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       {ctrl ? (
         /* 🏮 MODELBOARD 2 (J: "put the mark up buttons, 236 model cycler in the bottom in a slim format with the play button being much smaller"): one slim bar. */
         <div data-model-board-foot="" data-model-bar="" data-markup-pass="" className="absolute bottom-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg px-2 py-[5px]"
-          style={{ left: 12, right: panel ? 324 : 12, marginInline: "auto", maxWidth: 900, minHeight: 34, background: "rgba(10,6,20,.84)", border: "1px solid rgba(255,255,255,.18)", zIndex: 4, fontFamily: "Inter, system-ui, sans-serif" }}
+          style={{ left: 12, right: panel ? 324 : 12, marginInline: "auto", maxWidth: 900, minHeight: 34, background: "rgba(10,6,20,.84)", border: `1px solid ${askTone ?? "rgba(255,255,255,.18)"}`, boxShadow: askTone ? `0 0 10px ${askTone}55` : undefined, zIndex: 4, fontFamily: "Inter, system-ui, sans-serif" }}
           onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
           {session ? (
             <button type="button" data-model-board-markup-open="" aria-pressed={panel} aria-label="Mark up for the modeller" title="Mark up: draw on the model, then send it to the coordinator"
@@ -415,6 +417,9 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
           ) : null}
           <ViewBar stage={getStage} model={m.url ?? m.name} />
           <PlayBar stage={getStage} slim style={{ flex: 1, minWidth: 230 }} onEvent={(k, f) => notePlay(m.id, k, f)} />
+          {/* 💬 QHUB6: one more slim row, every chat's question one press away; the bar takes the shown one's colour. */}
+          <TakeDiff name={m.name} style={{ flexBasis: "100%" }} />
+          <QuestionRow style={{ flexBasis: "100%" }} />
         </div>
       ) : null}
       {ctrl && session && panel ? (

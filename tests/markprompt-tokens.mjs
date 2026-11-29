@@ -52,7 +52,7 @@ const park = readFileSync(new URL("../src/features/agents/park/park.ts", import.
 check("the send names a picture in the words by its number", /numberPics\(p\.text, number\)/.test(park) && /set in his words where they say \[picture \$\{n\}\]/.test(park));
 const box = readFileSync(new URL("../src/features/agents/panel/MessageVoid.tsx", import.meta.url), "utf8");
 check("paste and drop put pictures in the words", (box.match(/addPictures\(files, true\)/g) ?? []).length === 2);
-check("both Iterations keys set the chip", (box.match(/iterChip/g) ?? []).length >= 3);
+check("every Iterations pick sets the chip", /useIterations\.subscribe\([^]{0,200}?setIterations\(/.test(box));
 
 /* 6. Step 1 source checks: the way back holds the take on its frame; the box's key carries it. */
 const ses = readFileSync(new URL("../src/features/markup/model/session.ts", import.meta.url), "utf8");
