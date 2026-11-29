@@ -15,6 +15,8 @@ import { closeInbox, useInbox } from "./inbox/store";
 import { openGraphs, useGraphs } from "./graphs/GraphsPage";
 import { closeSkillTree, useSkillTree } from "./skilltree/store";
 import { setColumns, useFloatModels } from "../models/float/store";
+import { useFiles } from "./coordpanel/files/store";
+import { useLibraryAt } from "../modlib/at";
 
 export type WorkspaceWho = "round" | "check" | "model" | "inbox" | "graphs" | "skilltree";
 
@@ -53,12 +55,68 @@ function watch<S>(store: { getState: () => S; subscribe: (fn: (s: S, prev: S) =>
     else if (!now && was) releaseWorkspace(who);
   });
 }
+/*
+ * 🧭 WORKSPACE3 (J, 29 Nov 2026: "it should switch to associated info in the cpanel for everytime theres something in
+ * the workspace"): the C-Panel's Files follow what is open. A model in the workspace opens Files on that model's
+ * project; the Library opens Files on the project it shows. When that thing shuts (or a round or question takes the
+ * workspace), Files shut again, unless J moved them somewhere else himself in the meantime.
+ */
+let followed: string | null = null;
+const keyOf = (at: string[]) => at.join("|");
+function followFiles(at: string[]) {
+  const s = useFiles.getState();
+  if (s.open && keyOf(s.at) === keyOf(at)) { followed = keyOf(at); return; }
+  if (s.open && followed === null) return; // J opened Files himself: leave them where he put them
+  useFiles.setState({ open: true, at });
+  followed = keyOf(at);
+}
+function unfollowFiles() {
+  if (followed === null) return;
+  const s = useFiles.getState();
+  if (s.open && keyOf(s.at) === followed) useFiles.setState({ open: false, at: [] });
+  followed = null;
+}
+/** The project folder (`models:<id>`) of the first model in the workspace, or null. */
+export function modelFolder(st: ReturnType<typeof useFloatModels.getState>): string | null {
+  for (const c of st.columns) {
+    if (c.kind !== "model") continue;
+    const m = st.models.find((x) => x.id === c.id);
+    if (m?.project?.id) return m.project.id.startsWith("models:") ? m.project.id : `models:${m.project.id}`;
+    const p = m?.url ? (() => { try { return new URL(m.url).searchParams.get("project"); } catch { return null; } })() : null;
+    if (p) return `models:${p}`;
+  }
+  return null;
+}
+function followWhatIsOpen() {
+  const who = useWorkspace.getState().who;
+  if (who === "model") {
+    const f = modelFolder(useFloatModels.getState());
+    if (f) followFiles([f]);
+    return;
+  }
+  if (who === "inbox" && useInbox.getState().open === "library") {
+    const p = useLibraryAt.getState().project;
+    followFiles(p ? [`models:${p}`] : []);
+    return;
+  }
+  /* A round, question or check shows its own page in the C-Panel's body, which Files would cover: they shut. */
+  if ((who === "round" || who === "check") && useFiles.getState().open) { followed = null; useFiles.setState({ open: false }); return; }
+  unfollowFiles();
+}
+/* A press on the head's Files key (or a step inside) that leaves the followed folder hands Files back to J. */
+const handBack = () => { const s = useFiles.getState(); if (followed !== null && (!s.open || keyOf(s.at) !== followed)) followed = null; };
+
 if (typeof window !== "undefined") {
   watch(useInbox, "inbox", (s) => s.open !== null || s.folder !== null);
   watch(useGraphs, "graphs", (s) => s.open);
   watch(useSkillTree, "skilltree", (s) => s.owner !== null);
   watch(useFloatModels, "model", (s) => s.columns.length > 0);
-  (window as unknown as { __workspace?: unknown }).__workspace = { who: () => useWorkspace.getState().who };
+  useWorkspace.subscribe(followWhatIsOpen);
+  useFloatModels.subscribe((s, prev) => { if (s.columns !== prev.columns || s.models !== prev.models) followWhatIsOpen(); });
+  useInbox.subscribe((s, prev) => { if (s.open !== prev.open) followWhatIsOpen(); });
+  useLibraryAt.subscribe(followWhatIsOpen);
+  useFiles.subscribe(handBack);
+  (window as unknown as { __workspace?: unknown }).__workspace = { who: () => useWorkspace.getState().who, followed: () => followed };
 }
 
 /**

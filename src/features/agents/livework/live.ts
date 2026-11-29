@@ -63,10 +63,17 @@ export function chatsById(feed: LanesFeed | null): Map<string, LaneChat> {
 /** The data attribute's name alone ("data-molten" of "data-molten=1"). */
 const attrName = (a: string) => a.split("=")[0] ?? "";
 
+/** The Builder's own source (what draws his parts), not tests, notes, scripts or the Helper. */
+export const isSource = (file: string) => /(^|\/)src\/.+\.(tsx?|css)$/.test(file.replace(/\\/g, "/"));
+
 /** Does this change touch this part? Its file is the mark's source file, or its new lines name the part's attribute. */
 export function touches(e: Pick<LiveEvent, "file" | "add">, p: AskPart): boolean {
   if (!e.file) return false;
   if (p.file && e.file === p.file) return true;
+  /* 🧭 WORKSPACE3 (J, 29 Nov ~22:00: "the workspace cursor is also messing with my thing"): a test, note, script or
+     PR body that only names the part's attribute (a test reading [data-manager-column-body]) is not work on it; only
+     the Builder's own source can be. */
+  if (!isSource(e.file)) return false;
   const a = attrName(p.attr);
   return a.length > 6 && e.add.includes(a);
 }

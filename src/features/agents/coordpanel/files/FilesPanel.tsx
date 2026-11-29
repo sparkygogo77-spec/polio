@@ -90,7 +90,8 @@ export function FilesPanel({ tone }: { tone: string }) {
   const pid = project?.kind === "models" ? project.id.replace(/^models:/, "") : "";
   const cycle = React.useMemo(() => all.map((m) => ({ name: m.name, url: modelUrl(pid, m.path) })), [all, pid]);
   /* A folder that went away (a build moved, a model folder emptied): back to where it was. */
-  React.useEffect(() => { if (at[0] && !project && state !== "reading") goTop(); }, [at, project, state]);
+  /* 🧭 WORKSPACE3: only once the folders are read ("idle" before the first read sent a followed model back to the top). */
+  React.useEffect(() => { if (at[0] && !project && state !== "reading" && state !== "idle") goTop(); }, [at, project, state]);
 
   /* 🏮 MODELBOARD part 6 (J: "i also cant close this menu"): Escape closes Files too, after anything open over it. */
   React.useEffect(() => {
