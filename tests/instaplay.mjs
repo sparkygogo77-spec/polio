@@ -69,7 +69,11 @@ try {
   await page.goto(`${BASE}/models?model=${encodeURIComponent("/instaplay-test/walk.glb")}&name=walk`);
   await page.waitForSelector("[data-model-game]", { timeout: 90_000 });
   await page.locator("[data-model-game]").click();
-  await page.waitForFunction(() => !!window.__playtest && !!document.querySelector("[data-playtest-menu]"), null, { timeout: 60_000 });
+  /* 🎮 PLAYTAKE: Play from a take opens in the game; Esc (the mouse let go) brings the menu. */
+  await page.waitForFunction(() => !!window.__playtest, null, { timeout: 60_000 });
+  await page.waitForTimeout(500);
+  await page.evaluate(() => document.exitPointerLock());
+  await page.waitForFunction(() => !!document.querySelector("[data-playtest-menu]"), null, { timeout: 30_000 });
   await page.locator('[data-playtest-takes] button', { hasText: "webswing_r7_l2" }).first().waitFor({ timeout: 60_000 });
 
   /* 1. One press: playing. */
