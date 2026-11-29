@@ -1,0 +1,10 @@
+{
+  "commit": "lane",
+  "at": "2026-11-29T22:00:00Z",
+  "added": [
+    { "words": "On a model's mark-up, each mark's words box sits in the 3D view beside its line and turns with the model; it dims when you look from another side", "where": "[data-mark-words-3d]", "open": [], "in": "Builder → a model on the board → Mark up, draw on it", "explain": "Type in the box what should change there. The number key at its left brings back the view as you drew it: the same camera angle and, on a take that moves, the same frame, so the words and the view match." },
+    { "words": "A picture pasted or dropped into the typing box lands where the caret is, between your words, and the send keeps it there", "where": "[data-void-inline=pic]", "open": [], "in": "Builder → Agents → the coordinator's typing line", "explain": "The chat reading it gets the picture named in your words (picture 2) so the words around it give it context. Backspace on it takes it out." },
+    { "words": "Pressing Iterations drops its little sphere-cone-cube icon with the count into your words at the caret; pressing again changes the count in place", "where": "[data-void-inline=iterations]", "open": [], "in": "Builder → Agents → the coordinator's typing line, the Iterations key", "explain": "Off takes the icon out; deleting the icon turns Iterations off." }
+  ],
+  "removed": []
+}

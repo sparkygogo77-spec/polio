@@ -39,7 +39,9 @@ import { asNote } from "./notePress";
 import { AskCard, AskDone, AskJump, askingChats, useTurnAsks, type AskItem, type DoneItem } from "./TurnAsk";
 import { StripDrop } from "./StripDrop";
 import { LinePicture } from "./LinePicture";
-import { lineColours } from "./textPrefs";import { questionContext, useShownOption } from "../shownOption";
+import { lineColours } from "./textPrefs";
+import { healTokens, insertAt, lineOfTag, partsOf, picTags, picToken, retag, setIterations, tokensIn } from "./inlineTokens";
+import { questionContext, useShownOption } from "../shownOption";
 
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
@@ -291,11 +293,23 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
      parks on its own; only Park parks. Each picture keeps its line as lines are added or taken out above it. */
   const [drop, setDrop] = React.useState<LinePic[]>([]);
   const caretRef = React.useRef(0); caretRef.current = caretLine;
-  const addPictures = async (files: Iterable<File>) => {
+  /* ✏ MARKPROMPT (J, 29 Nov: "insert it relevantly directly in between the text like I would want it here"): a picture
+     pasted or dropped on the words goes in at the caret as `[pic N]`, drawn as the picture; the words stay around it. */
+  const tagNext = React.useRef(0);
+  const addPictures = async (files: Iterable<File>, inWords = false) => {
     const got: LinePic[] = [];
     const line = caretRef.current;
-    for (const f of files) if (f.type.startsWith("image/")) { const p = await readPicture(f); if (p) got.push({ ...p, line }); }
-    if (got.length) setDrop((d) => [...d, ...got]);
+    for (const f of files) if (f.type.startsWith("image/")) { const p = await readPicture(f); if (p) got.push({ ...p, line, ...(inWords ? { tag: ++tagNext.current } : {}) }); }
+    if (!got.length) return 0;
+    if (inWords) {
+      const el = typing.current;
+      let at = { text: textRef.current, caret: el?.selectionStart ?? textRef.current.length };
+      for (const p of got) at = insertAt(at.text, at.caret, picToken(p.tag!));
+      for (const p of got) p.line = lineOfTag(at.text, p.tag!) ?? line;
+      setDrop((d) => [...d, ...got]);
+      changeText(at.text, got);
+      putCaret(at.caret);
+    } else setDrop((d) => [...d, ...got]);
     return got.length;
   };
   /* 📎 CLIP: the picks J ticked in the strip above the box ride with the message as pasted pictures do, each on the
@@ -312,21 +326,39 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   const clearPictures = () => { setDrop([]); clearClip(); setPickLine({}); };
   const textRef = React.useRef(text); textRef.current = text;
   /** Every change of the words: the pictures move with their lines. */
-  const changeText = (next: string) => {
+  const changeText = (raw: string, added: readonly LinePic[] = []) => {
     const before = textRef.current;
+    /* ✏ MARKPROMPT: a key that cuts into a `[pic N]` or `[iterations N]` takes it whole; a picture whose token is gone goes too. */
+    const next = added.length ? raw : healTokens(before, raw);
     if (before !== next) {
-      setDrop((d) => d.map((p) => ({ ...p, line: lineAfter(p.line ?? 0, before, next) })));
+      const tags = picTags(next);
+      const isNew = new Set(added.map((p) => p.tag));
+      const goneIter = tokensIn(before).some((t) => t.kind === "iterations") && !tokensIn(next).some((t) => t.kind === "iterations");
+      if (goneIter && useIterations.getState().n) useIterations.setState({ n: 0 as Iterations });
+      setDrop((d) => d.filter((p) => typeof p.tag !== "number" || tags.has(p.tag) || isNew.has(p.tag)).map((p) => ({ ...p, line: typeof p.tag === "number" ? lineOfTag(next, p.tag) ?? p.line : lineAfter(p.line ?? 0, before, next) })));
       setPickLine((m) => Object.fromEntries(Object.entries(m).map(([id, l]) => [id, lineAfter(l, before, next)])));
     }
     textRef.current = next;
     setText(next);
+    if (next !== raw) { let p = 0; while (p < next.length && next[p] === raw[p]) p++; putCaret(p); }
+  };
+  /** The caret to here once React has put the words in. */
+  const putCaret = (at: number) => requestAnimationFrame(() => { const el = typing.current; if (el) { el.setSelectionRange(at, at); setCaretLine(el.value.slice(0, at).split("\n").length - 1); } });
+  /* ✏ MARKPROMPT (J: "the same thing for some buttons i press like the iterations button I want a matching icon"): a press of Iterations sets its chip in the words at the caret (one chip; off takes it out). */
+  const iterChip = (n: Iterations) => {
+    useIterations.setState({ n });
+    const at = setIterations(textRef.current, typing.current?.selectionStart ?? textRef.current.length, n);
+    if (at.text === textRef.current) return;
+    textRef.current = at.text;
+    setText(at.text);
+    putCaret(at.caret);
   };
   const boxRows = React.useMemo(() => text.split("\n"), [text]);
   /** The box's pictures by line (a line past the last one shows on the last). */
   const boxPics = React.useMemo(() => {
     const last = Math.max(0, boxRows.length - 1);
     return [
-      ...drop.map((p, i) => ({ p: p as LinePic, line: Math.min(last, p.line ?? 0), key: `d${i}`, remove: () => setDrop((d) => d.filter((_, j) => j !== i)) })),
+      ...drop.map((p, i) => ({ p: p as LinePic, line: Math.min(last, p.line ?? 0), key: `d${i}`, remove: () => setDrop((d) => d.filter((_, j) => j !== i)) })).filter((x) => typeof x.p.tag !== "number"),
       ...clipped.map((p) => ({ p: p as LinePic, line: Math.min(last, p.line ?? 0), key: `c${p.id}`, remove: () => tickClip(p.id) })),
     ];
   }, [drop, clipped, boxRows.length]);
@@ -349,10 +381,13 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     if (kept.length && p.edits.length) { if (!parkNow()) return; }
     const now = textRef.current.trimEnd();
     const shift = now ? now.split("\n").length : 0;
-    const next = now ? `${now}\n${p.text}` : p.text;
+    /* ✏ MARKPROMPT: its pictures set in the words come back in place, under fresh numbers that never clash with the box's. */
+    const re = retag(p.text, p.pictures.flatMap((x) => (typeof x.tag === "number" ? [x.tag] : [])), tagNext.current + 1);
+    tagNext.current += re.map.size;
+    const next = now ? `${now}\n${re.text}` : re.text;
     textRef.current = next; setText(next);
     if (p.edits.length) useKept.setState({ edits: p.edits, pics: p.pics, failed: "" });
-    setDrop((d) => [...d, ...p.pictures.map((x) => ({ ...x, line: (x.line ?? 0) + shift }))]);
+    setDrop((d) => [...d, ...p.pictures.map((x) => ({ ...x, line: (x.line ?? 0) + shift, ...(typeof x.tag === "number" && re.map.has(x.tag) ? { tag: re.map.get(x.tag)! } : {}) }))]);
     unpark([p.id]);
     setSays("Saved: back in the box to change. Park or Send when it is right.");
     typing.current?.focus();
@@ -494,7 +529,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
           <span data-void-type-box="" style={{ position: "relative", flex: "1 1 auto", minWidth: 0, display: "flex", background: "#000", borderRadius: bare ? 5 : 7, ...(bare ? { margin: "3px 0" } : {}) }}>
           <div ref={tint} aria-hidden data-void-line-colours={lineColoured.length}
             style={{ position: "absolute", inset: 0, boxSizing: "border-box", padding: bare ? "4px 6px" : "5px 8px", paddingRight: (bare ? 6 : 8) + gutter, border: bare ? 0 : "1px solid transparent", font: `12.5px/1.35 ${mono}`, whiteSpace: "pre-wrap", overflowWrap: "break-word", overflow: "hidden", pointerEvents: "none", color: "#fff" }}>
-            {lineColoured.map((l, i) => <span key={i} data-void-typed-line={l.n || undefined} style={{ color: l.colour }}>{l.text}{i < lineColoured.length - 1 ? "\n" : ""}</span>)}{"\u200b"}
+            {lineColoured.map((l, i) => <span key={i} data-void-typed-line={l.n || undefined} style={{ color: l.colour }}><InlineParts line={l.text} pics={drop} tone={colour.outer} />{i < lineColoured.length - 1 ? "\n" : ""}</span>)}{"\u200b"}
           </div>
           <textarea ref={typing} data-void-text-input="" data-terminal-line={bare ? "" : undefined} aria-label={toChat ? `Say something to ${chatCode}` : question ? `Answer, or say something to ${who}` : `Say something to ${who}`} data-void-to={toChat ? toChat.chat.id : undefined}
             placeholder={toChat ? `Say something to ${[toChat.chat.emoji, chatCode].filter(Boolean).join(" ")} about this` : question ? "Type an answer, a note, or a new chat's brief" : `Say something to ${coord?.code || "the coordinator"}`}
@@ -514,9 +549,9 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
               void send(question ? "answer" : "say");
             }}
             onKeyUp={(e) => e.stopPropagation()}
-            onPaste={(e) => { const files = [...e.clipboardData.files]; if (files.some((f) => f.type.startsWith("image/"))) { e.preventDefault(); void addPictures(files); } }}
+            onPaste={(e) => { const files = [...e.clipboardData.files]; if (files.some((f) => f.type.startsWith("image/"))) { e.preventDefault(); void addPictures(files, true); } }}
             onDragOver={(e) => { if ([...e.dataTransfer.types].includes("Files")) e.preventDefault(); }}
-            onDrop={(e) => { const files = [...e.dataTransfer.files]; if (files.some((f) => f.type.startsWith("image/"))) { e.preventDefault(); e.stopPropagation(); void addPictures(files); } }}
+            onDrop={(e) => { const files = [...e.dataTransfer.files]; if (files.some((f) => f.type.startsWith("image/"))) { e.preventDefault(); e.stopPropagation(); void addPictures(files, true); } }}
             onScroll={(e) => { if (tint.current) tint.current.scrollTop = e.currentTarget.scrollTop; if (picLayer.current) picLayer.current.scrollTop = e.currentTarget.scrollTop; }}
             style={bare ? { position: "relative", width: "100%", boxSizing: "border-box", height: lineH - 6, minHeight: lineH - 6, maxHeight: 160, resize: "none", padding: "4px 6px", paddingRight: 6 + gutter, border: 0, borderRadius: 5, background: "transparent", color: "transparent", scrollbarWidth: "none", caretColor: colour.outer, font: `12.5px/1.35 ${mono}`, outline: "none", overflowY: "auto" } : { position: "relative", width: "100%", boxSizing: "border-box", minHeight: 44, maxHeight: 140, resize: "none", padding: "5px 8px", paddingRight: 8 + gutter, borderRadius: 7, border: `1px solid ${colour.outer}66`, background: "transparent", color: "transparent", caretColor: colour.outer, scrollbarWidth: "none", font: `12.5px/1.35 ${mono}`, outlineColor: colour.inner, outlineOffset: -1 }} />
           {/* ✉ MSGBOX (J, 27 Nov: "each line should clearly have its pictures on the same line just aligned right"):
@@ -547,7 +582,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
           {/* ✉ MSGBOX Part 3, P3.2 (J, 28 Nov: "the iterations button which Id prefer stayed to the right of the prompt
               since its unnecessarily on top of it … a button that has a sphere cone and cube icon the three in one"): at
               the line's right; the glyph is a placeholder until 🔵 ICONS draws the real one. */}
-          <IterKey iter={iter} tone={colour.outer} />
+          <IterKey iter={iter} tone={colour.outer} onPress={iterChip} />
           {bare ? lineEnd : null}
         </span>
   );
@@ -620,7 +655,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
               end, just over the terminal button, where Send goes and Send. A note is still Ctrl+Enter. */}
           <ChatTextKey tone={colour.outer} />
           <button type="button" data-void-iter={iter} aria-pressed={iter > 0} title={iter ? `${iterLine(iter)}. Press for ${ITERATIONS[(ITERATIONS.indexOf(iter) + 1) % ITERATIONS.length] || "none"}.` : "Iterations: off. Press to ask for 1, 3 or 5 attempts, from close to bold"}
-            onClick={() => useIterations.setState({ n: ITERATIONS[(ITERATIONS.indexOf(iter) + 1) % ITERATIONS.length]! })}
+            onClick={() => iterChip(ITERATIONS[(ITERATIONS.indexOf(iter) + 1) % ITERATIONS.length]!)}
             style={{ height: 26, padding: "0 9px", borderRadius: 7, fontSize: 11.5, fontWeight: 800, color: iter ? "#04121c" : INK, textShadow: iter ? "none" : EDGE, background: iter ? colour.outer : "transparent", border: `1px solid ${iter ? colour.outer : "rgba(255,255,255,.22)"}` }}>
             Iterations{iter ? ` · ${iter}` : ""}
           </button>
@@ -664,14 +699,51 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   );
 }
 
+/** ✏ MARKPROMPT: the Iterations key's own glyph, for the key and for its chip in the words. */
+function IterGlyph({ w = 20, h = 14 }: { w?: number; h?: number }) {
+  return (
+    <svg aria-hidden data-iter-glyph="" width={w} height={h} viewBox="0 0 20 14" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round">
+      <circle cx="4.5" cy="9" r="3.6" />
+      <path d="M10 1.6 L13.6 12.4 L6.4 12.4 Z" />
+      <path d="M13.2 5.6 h4.6 v6.8 h-4.6 z M13.2 5.6 l1.4 -1.4 h4.6 l-1.4 1.4 M19.2 4.2 v6.8 l-1.4 1.4" />
+    </svg>
+  );
+}
+
+/**
+ * ✏ MARKPROMPT: one typed line as the box draws it under the see-through words. A `[pic N]` keeps its letters (so the
+ * caret lines up) but they are hidden under the picture; an `[iterations N]` is the Iterations key's glyph and count.
+ */
+function InlineParts({ line, pics, tone }: { line: string; pics: readonly LinePic[]; tone: string }) {
+  return (
+    <>
+      {partsOf(line).map((p, k) => {
+        if (p.kind === "text") return <React.Fragment key={k}>{p.text}</React.Fragment>;
+        const pic = p.kind === "pic" ? pics.find((x) => x.tag === p.tag) : undefined;
+        return (
+          <span key={k} data-void-inline={p.kind} data-void-inline-tag={p.kind === "pic" ? p.tag : p.n} style={{ position: "relative", color: "transparent" }}>
+            {p.raw}
+            <span style={{ position: "absolute", inset: "0 1px", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 3, borderRadius: 4, overflow: "hidden", fontSize: 10.5, fontWeight: 800, color: "#04121c",
+              ...(p.kind === "pic"
+                ? { background: pic ? `#111 url("${picSrc(pic)}") center / cover no-repeat` : "#333", boxShadow: `0 0 0 1px ${tone}` }
+                : { background: tone }) }}>
+              {p.kind === "iterations" ? <><IterGlyph w={16} h={11} />{p.n}</> : null}
+            </span>
+          </span>
+        );
+      })}
+    </>
+  );
+}
+
 /** ✉ MSGBOX P3.2: Iterations as one small key at the right of the line: a sphere, a cone and a cube in one; the count beside it when on. */
-function IterKey({ iter, tone }: { iter: Iterations; tone: string }) {
+function IterKey({ iter, tone, onPress }: { iter: Iterations; tone: string; onPress?: (n: Iterations) => void }) {
   const next = ITERATIONS[(ITERATIONS.indexOf(iter) + 1) % ITERATIONS.length]!;
   const ink = iter ? "#04121c" : INK;
   return (
     <button type="button" data-void-iter={iter} aria-pressed={iter > 0} aria-label={iter ? `${iterLine(iter)}. Press for ${next || "none"}.` : "Iterations: off. Press to ask for 1, 3 or 5 attempts, from close to bold"}
       title={iter ? `${iterLine(iter)}. Press for ${next || "none"}.` : "Iterations: off. Press to ask for 1, 3 or 5 attempts, from close to bold"}
-      onClick={() => useIterations.setState({ n: next })}
+      onClick={() => (onPress ? onPress(next) : useIterations.setState({ n: next }))}
       style={{ flex: "none", alignSelf: "flex-end", display: "inline-flex", alignItems: "center", gap: 3, height: 24, margin: "4px 2px", padding: "0 5px", borderRadius: 6, fontSize: 11, fontWeight: 800, fontFamily: mono, color: ink, background: iter ? tone : "transparent", border: `1px solid ${iter ? tone : "rgba(255,255,255,.22)"}`, cursor: "pointer" }}>
       <svg aria-hidden data-iter-glyph="" width="20" height="14" viewBox="0 0 20 14" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round">
         <circle cx="4.5" cy="9" r="3.6" />
