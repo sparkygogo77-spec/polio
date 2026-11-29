@@ -1,0 +1,9 @@
+{
+  "commit": "lane",
+  "at": "2026-11-29T23:00:00Z",
+  "added": [
+    { "words": "Play on a take opens straight in it, no menu (Esc brings the menu); your arm and hand show in 1st person", "where": "[data-model-game]", "open": [], "in": "Builder → a take in view → Play", "explain": "Before, Play opened on the menu and showed no hand." },
+    { "words": "Play on a creature take (the spider grids) stands you clear of every block, on your feet, facing the creature; a cave is a room, not solid rock", "where": "[data-model-game]", "open": [], "in": "Builder → spider_grid_g1 → Play", "explain": "You started stuck in the wall." }
+  ],
+  "removed": []
+}

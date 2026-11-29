@@ -12,7 +12,7 @@ import {
   type Input, type Player, type Scene, type SceneName, type Vec3,
   MOON, STEPS_PER_SECOND, TUNE, eyeOf, lookDir, lookOf, raycast, readout, scene, startPlayer, step, upOf, worldOf,
 } from "./physics";
-import { blocksOf, type SetBox } from "./takes";
+import { blocksOf, filledBlocks, type SetBox } from "./takes";
 import { ShaderChain, loadShade } from "./shaders";
 import { Bench } from "./bench";
 import { craterCells, craterWalls } from "./crater";
@@ -55,6 +55,13 @@ function blockTexture(fill: string, line: string) {
   t.magFilter = THREE.NearestFilter;
   t.anisotropy = 4;
   return t;
+}
+
+/** 🎮 PLAYTAKE: a body is a player when it has a head and arms or legs (a spider has legs but no head part named so). */
+function isPlayerRig(body: THREE.Object3D): boolean {
+  let head = false, limbs = false;
+  body.traverse((o) => { if (/head|skull/i.test(o.name)) head = true; if (/arm|leg/i.test(o.name)) limbs = true; });
+  return head && limbs && !/spider|creature|mob/i.test(body.name);
 }
 
 export class PlayStage {
@@ -113,6 +120,8 @@ export class PlayStage {
   private ndc = new THREE.Vector2();
   /* Kept between frames: a new vector every frame is garbage the browser stops to sweep (the drop every ~10 s). */
   private hand = new THREE.Vector3();
+  /** 🎮 PLAYTAKE: your arm in first person (tests/playtake.mjs reads it). */
+  readonly arm: THREE.Group;
   private tmpA = new THREE.Vector3();
   private tmpB = new THREE.Vector3();
   private ground = new THREE.Vector3();
@@ -138,6 +147,19 @@ export class PlayStage {
     const sun = new THREE.DirectionalLight(0xffffff, 1.5);
     sun.position.set(30, 60, 20);
     this.scene3.add(sun, sun.target, this.world, this.far, this.camera);
+    /* 🎮 PLAYTAKE (J, 29 Nov 2026: "still cant see my hand"): your right arm in first person, the game's way: a sleeve and
+       a hand at the bottom right of the view, raised toward the web while you hold one. */
+    const arm = new THREE.Group();
+    const sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.17, 0.34), new THREE.MeshLambertMaterial({ color: 0x3b6fd6 }));
+    sleeve.position.z = 0.1;
+    const hand = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.15, 0.3), new THREE.MeshLambertMaterial({ color: 0xd8a47f }));
+    hand.position.z = -0.2;
+    arm.add(sleeve, hand);
+    arm.position.set(0.34, -0.3, -0.5);
+    arm.rotation.set(-0.12, 0.22, 0);
+    arm.name = "first-person arm";
+    this.arm = arm;
+    this.camera.add(arm);
     loadShade();
     this.shaders = new ShaderChain(this.renderer, this.scene3, this.camera, sun, hemi);
     const thin = () => new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.012, 1), new THREE.MeshBasicMaterial({ color: LINE_GREEN }));
@@ -214,15 +236,26 @@ export class PlayStage {
     this.base ??= this.scene;
     const group = gltf.scene;
     group.updateMatrixWorld(true);
-    const boxes: SetBox[] = [];
+    const boxes: SetBox[] = [], filled: SetBox[] = [];
+    /* 🎮 PLAYTAKE: a part moves when it or anything above it is keyed (the spider's legs hang under keyed pivots): those
+       play as the ghost and are never blocks. */
+    const keyed = new Set(gltf.animations.flatMap((a) => a.tracks.map((t) => t.name.slice(0, t.name.lastIndexOf(".")))));
+    const moves = (o: THREE.Object3D | null): boolean => !!o && (keyed.has(o.name) || moves(o.parent));
+    const v = new THREE.Vector3();
     group.traverse((o) => {
       const m = o as THREE.Mesh;
-      if (!m.isMesh || (m as unknown as THREE.SkinnedMesh).isSkinnedMesh) return;
-      if (gltf.animations.some((a) => a.tracks.some((t) => t.name.startsWith(`${o.name}.`)))) return;
+      if (!m.isMesh || (m as unknown as THREE.SkinnedMesh).isSkinnedMesh || moves(o)) return;
       const b = new THREE.Box3().setFromObject(m);
-      boxes.push({ min: [b.min.x, b.min.y, b.min.z], max: [b.max.x, b.max.y, b.max.z] });
+      const pos = m.geometry.attributes.position;
+      /* A plain box (or a flat slab) is its box; anything more (a cave: walls, floor and roof in one) the blocks it fills. */
+      if (!pos || pos.count <= 24 || b.max.y - b.min.y < 1) { boxes.push({ min: [b.min.x, b.min.y, b.min.z], max: [b.max.x, b.max.y, b.max.z] }); return; }
+      const idx = m.geometry.index, n = idx ? idx.count : pos.count, tris = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { v.fromBufferAttribute(pos, idx ? idx.getX(i) : i).applyMatrix4(m.matrixWorld); tris.set([v.x, v.y, v.z], i * 3); }
+      const fill = filledBlocks(tris);
+      if (fill) filled.push(...fill);
     });
-    const solid = blocksOf(boxes).map((b) => ({ ...b, tone: 1 }));
+    /* Tone 2: solid to walk on, not drawn again (the take's own meshes show them). */
+    const solid = [...blocksOf(boxes), ...filled].map((b) => ({ ...b, tone: 2 }));
     this.scene = { ...this.base, boxes: [...this.base.boxes, ...solid] };
     this.rewire();
     const mixer = gltf.animations.length ? new THREE.AnimationMixer(group) : null;
@@ -235,6 +268,52 @@ export class PlayStage {
     this.build();
     this.enterTake(gltf.animations, takeOver);
   }
+
+  /**
+   * 🎮 PLAYTAKE (J, 29 Nov 2026: spider_grid_g1 "i started this model stuck in the wall"): J stands where he can watch a
+   * take with no player in it: on a free spot (two blocks of air over something to stand on) 3 to 9 blocks from the
+   * creature (or below it, on the floor under a spider high on a wall), as near its height as can be with nothing in
+   * the way, facing it; the take plays on from `at`.
+   */
+  private watchTake(subject: THREE.Object3D, at: number) {
+    const take = this.take!;
+    take.mixer?.setTime(at);
+    take.group.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(subject);
+    if (box.isEmpty()) box.setFromObject(take.group);
+    const c = box.getCenter(new THREE.Vector3());
+    const solid = this.scene.world.solid;
+    const free = (x: number, y: number, z: number) => !solid(x, y, z) && !solid(x, y + 1, z) && solid(x, y - 1, z);
+    let best: { x: number; y: number; z: number; score: number } | null = null;
+    const cx = Math.floor(c.x), cy = Math.floor(box.min.y), cz = Math.floor(c.z);
+    /* Up to 48 blocks below it (a spider high on a cave wall: J stands on the cave floor and looks up). */
+    for (let dx = -9; dx <= 9; dx++) for (let dz = -9; dz <= 9; dz++) {
+      const r = Math.hypot(dx, dz);
+      if (r < 3 || r > 9) continue;
+      for (let dy = -48; dy <= 6; dy++) {
+        const x = cx + dx, y = Math.max(0, cy + dy), z = cz + dz;
+        if (!free(x, y, z)) continue;
+        /* Near the creature's height, about 5 blocks off, and with nothing solid on the line to it. */
+        let blocked = 0;
+        for (let k = 1; k < 12; k++) { const f = k / 12; if (solid(Math.floor(x + 0.5 + (c.x - x - 0.5) * f), Math.floor(y + 1.6 + (c.y - y - 1.6) * f), Math.floor(z + 0.5 + (c.z - z - 0.5) * f))) blocked++; }
+        const score = Math.abs(dy) * 0.5 + Math.abs(r - 5) + blocked * 6;
+        if (!best || score < best.score) best = { x, y, z, score };
+      }
+    }
+    const p = this.player;
+    const spot: Vec3 = best ? [best.x + 0.5, best.y, best.z + 0.5] : [c.x, Math.max(0, box.max.y + 0.01), c.z + 5];
+    p.pos = spot;
+    p.vel = [0, 0, 0];
+    const to = new THREE.Vector3(c.x - spot[0], c.y - (spot[1] + 1.62), c.z - spot[2]);
+    p.yaw = Math.atan2(-to.x, -to.z);
+    p.pitch = Math.atan2(to.y, Math.hypot(to.x, to.z));
+    p.onGround = true;
+    p.line = null; p.zip = null; p.flip = null;
+    this.input = { yaw: p.yaw, pitch: p.pitch };
+    this.watching = { at: spot, subject: [c.x, c.y, c.z], clear: !!best };
+  }
+  /** 🎮 PLAYTAKE (tests/playtake.mjs): where J stood to watch a take with no player, the creature's middle, and whether the spot was free. */
+  watching: { at: Vec3; subject: Vec3; clear: boolean } | null = null;
 
   /** 🎮 INSTAPLAY: this take from its start, J beside its ghost again. */
   restartTake() {
@@ -275,7 +354,13 @@ export class PlayStage {
   /** Stands J where the take starts (beside its ghost), or in the body's place at `takeOver` seconds. */
   private enterTake(clips: THREE.AnimationClip[], takeOver?: number) {
     const take = this.take, body = take?.mixer ? this.takeBody(clips) : null;
-    if (!take || !body) return;
+    if (!take) return;
+    /* 🎮 PLAYTAKE: on his feet, never flying, whatever the last take left. */
+    this.flyOn = this.sprintOn = false;
+    this.player.flying = false;
+    this.player.sprinting = false;
+    /* A take with no player in it (a spider): J watches it, from a clear spot, not in its place. */
+    if (!body || !isPlayerRig(body)) { this.watchTake(body ?? take.group, takeOver ?? 0); return; }
     const duration = Math.max(0, ...clips.map((c) => c.duration));
     const t = takeOver === undefined ? 0 : Math.min(Math.max(0, takeOver), duration);
     const dt = 1 / 24;
@@ -324,6 +409,7 @@ export class PlayStage {
     this.take.group.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose?.(); });
     this.take = null;
     this.takenOver = null;
+    this.watching = null;
     if (this.base) { this.scene = this.base; this.base = null; this.rewire(); this.build(); }
   }
   /** 🔧 WORKBENCH: a hard landing (E1, or the H6 slam) digs its crater out of the ground or the blocks under it. */
@@ -452,6 +538,7 @@ export class PlayStage {
         const key = `${x},${y},${z}`;
         if (seen.has(key) || this.broken.has(key)) continue;
         seen.add(key);
+        if ((b.tone ?? 0) === 2) continue;
         cells.push({ p: [x, y, z], tone: b.tone ?? 0 });
       }
     for (const tone of [0, 1]) {
@@ -539,6 +626,10 @@ export class PlayStage {
     const fov = p.flying ? 134 : p.sprinting ? 130 : 120;
     if (Math.abs(this.camera.fov - fov) > 0.05) { this.camera.fov += (fov - this.camera.fov) * 0.2; this.camera.updateProjectionMatrix(); }
     this.camera.updateMatrixWorld();
+    /* 🎮 PLAYTAKE: the arm reaches up while a web is held or flying out, and hangs at rest otherwise. */
+    const reach = p.line ? 0.75 : 0;
+    this.arm.rotation.x += (reach - 0.12 - this.arm.rotation.x) * 0.25;
+    this.arm.visible = !this.bench.on;
     const hand = this.hand.set(0.32, -0.28, -0.5).applyMatrix4(this.camera.matrixWorld);
     const ln = p.line;
     const anchor = ln ? this.tmpA.set(...ln.anchor) : null;

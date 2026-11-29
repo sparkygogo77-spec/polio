@@ -87,8 +87,12 @@ try {
   /* Held mid-swing (1.5 s: on the web, moving fast), so the check does not hang on where the loop happens to be. */
   await page.evaluate((x) => window.__floatModels.holdAt(x, 1.5), centre);
   const at = (await page.evaluate((x) => window.__floatModels.timeline(x), centre)).time;
-  await page.locator(`[data-split-host="${centre}"] [data-model-game]`).click();
-  await page.waitForFunction(() => !!window.__playtest?.takenOver, null, { timeout: 60_000 }).catch(async () => console.log("debug", await page.evaluate(() => ({ dialog: !!document.querySelector("[data-playtest]"), stage: !!window.__playtest, take: window.__playtest?.take?.name ?? null, game: document.querySelectorAll("[data-model-game]").length }))));
+  /* The bar redraws often (the frame counter): a press that lands mid-redraw is tried again. */
+  for (let i = 0; i < 3 && !(await page.locator("[data-playtest]").count()); i++) {
+    await page.locator(`[data-split-host="${centre}"] [data-model-game]`).click();
+    await page.waitForSelector("[data-playtest]", { timeout: 4000 }).catch(() => {});
+  }
+  await page.waitForFunction(() => !!window.__playtest?.takenOver, null, { timeout: 60_000 }).catch(() => {});
   const over = await page.evaluate(() => { const s = window.__playtest; if (!s) return null; let hidden = 0; s.take?.group.traverse((o) => { if (!o.visible) hidden++; }); return { take: s.take?.name, over: s.takenOver, pos: s.player.pos, fov: s.camera.fov, hidden }; });
   check("5. Play takes the take over at the frame it was on: J where the body was (L3 stands at x 180), at its speed, on its web, its ghost body gone, a 120° view",
     !!over?.over && Math.abs(over.over.at - at) < 0.1 && Math.abs(over.pos[0] - 180) < 8 && Math.hypot(...over.over.vel) > 2 && over.over.line && over.hidden > 0, JSON.stringify({ at, over }));
