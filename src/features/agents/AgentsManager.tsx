@@ -48,6 +48,7 @@ import { clearKept, pressOf, refusedRename, sentWords, useKept, withoutRenames }
 import { keepSent } from "@/features/markup/pending";
 import { toPage } from "@/features/markup/register";
 import { HELPER_ORIGIN } from "./context";
+import { usePanePictures } from "./panel/panePictures";
 import { toggleFloat, useFloat } from "./FloatPanel";
 import { ANSWER_URL, ASK_URL, PageFrame } from "./Decisions";
 import { HeadButtons, RightSpace } from "./inbox/HeadButtons";
@@ -134,6 +135,8 @@ const keep = (key: string, v: unknown) => { try { localStorage.setItem(key, JSON
 
 type Reply = { ok: true; j: Record<string, unknown> } | { ok: false; says: string };
 /** One press to the helper. A refusal says why in plain words; an older helper doesn't know the newer presses. */
+/** ✏ MARKPROMPT: a pane's words with their pictures, as one press to the chat ("" when it went). */
+const sendPress = async (press: Record<string, unknown>): Promise<string> => { const r = await post(`${HELPER_ORIGIN}/lanes/press`, press, true, 20_000); return r.ok ? "" : `${r.says} Nothing is lost: it is still in the line.`; };
 async function post(url: string, body: Record<string, unknown>, newer = false, wait = 4000): Promise<Reply> {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), wait);
@@ -427,6 +430,8 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
   const [card, setCard] = React.useState<{ x: number; y: number } | null>(null);
   const [more, setMore] = React.useState(false);
   const [text, setText] = React.useState("");
+  /* ✏ MARKPROMPT (J, 19:44: "dont think my image sent with the prompt"): pictures pasted or dropped on the line go with the words. */
+  const box = usePanePictures(text, setText);
   const [said, setSaid] = React.useState("");
   const me = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => { if (shown) me.current?.scrollIntoView({ block: "nearest" }); }, [shown]);
@@ -504,9 +509,10 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
   const say = async () => {
     const words = text.trim();
     if (!words || !onSay) return;
-    const r = await onSay(words);
-    setSaid(r || SAY_WHEN);
-    if (!r) { setText(""); keptMine("say", words); }
+    const withPics = box.press(words, chat.id, chat.name);
+    const r = withPics ? await sendPress(withPics) : await onSay(words);
+    setSaid(r || (withPics ? `${SAY_WHEN} Its ${box.pics.length === 1 ? "picture went" : "pictures went"} with it.` : SAY_WHEN));
+    if (!r) { setText(""); box.clear(); keptMine("say", words); }
   };
   /* 🎛️ PANEL2: what the chat uses on the PC, as a row at the end of its conversation. */
   const pills = (
@@ -629,11 +635,12 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
               a box; Note, New chat and Answer are one picture button each, named on hover, beside the send mark. */}
           <form data-manager-bar="" className="flex items-center" style={{ height: 20, background: "#000", borderRadius: 10, padding: "0 3px 0 9px", gap: 1, textShadow: "none" }} onClick={(e) => { e.stopPropagation(); setPast(true); }} onSubmit={(e) => { e.preventDefault(); void say(); }}>
             <span aria-hidden style={{ color: DIM, fontSize: 11.5, fontFamily: mono }}>›</span>
-            <input data-manager-say="" aria-label={`Say something to ${chat.name}`} value={text} onChange={(e) => setText(e.target.value)} onFocus={() => setPast(true)}
+            <input data-manager-say="" aria-label={`Say something to ${chat.name}`} value={text} onChange={(e) => box.change(e.target.value)} onFocus={() => setPast(true)} {...box.keys}
               onKeyDown={(e) => e.stopPropagation()} onKeyUp={(e) => e.stopPropagation()}
               className="min-w-0 flex-1" style={{ boxSizing: "border-box", height: 18, padding: "0 6px", border: 0, background: "transparent", color: "#fff", font: `11.5px ${mono}` }} />
+            {box.strip}
             <IconKey data-manager-say-as="note" label="Save as a note" on={!!text.trim() && !!onPress} disabled={!text.trim() || !onPress}
-              onClick={() => { const w = text.trim(); void onPress?.("note", w).then((r) => { setSaid(r || SAY_WHEN); if (!r) { setText(""); keptMine("note", w); } }); }}><StickyNote style={{ width: 12, height: 12 }} /></IconKey>
+              onClick={() => { const w = text.trim(); const withPics = box.press(w, chat.id, chat.name, true); void (withPics ? sendPress(withPics) : onPress!("note", w)).then((r) => { setSaid(r || SAY_WHEN); if (!r) { setText(""); box.clear(); keptMine("note", w); } }); }}><StickyNote style={{ width: 12, height: 12 }} /></IconKey>
             <IconKey data-manager-say-as="new-chat" label="Start a new chat with it" on={!!text.trim() && !!onPress} disabled={!text.trim() || !onPress}
               onClick={() => void onPress?.("new-chat", text.trim()).then((r) => { setSaid(r || SAY_WHEN); if (!r) setText(""); })}><MessageSquarePlus style={{ width: 12, height: 12 }} /></IconKey>
             {q ? <IconKey data-manager-say-as="answer" label="Answer the open question with it" on={!!text.trim()} disabled={!text.trim()}
