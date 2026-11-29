@@ -10,8 +10,9 @@
 import * as THREE from "three";
 import {
   type Input, type Player, type Scene, type SceneName, type Vec3,
-  MOON, STEPS_PER_SECOND, TUNE, eyeOf, lookOf, readout, scene, startPlayer, step, upOf,
+  MOON, STEPS_PER_SECOND, TUNE, eyeOf, lookDir, lookOf, raycast, readout, scene, startPlayer, step, upOf, worldOf,
 } from "./physics";
+import { blocksOf, type SetBox } from "./takes";
 import { ShaderChain, loadShade } from "./shaders";
 
 /** Mouse turn, radians per pixel. */
@@ -21,6 +22,21 @@ const DOUBLE_TAP = 0.3;
 const LINE_GREEN = 0x5dffa8;
 /** The sky is clear (the Builder shows) up to here, then fades to black with stars by the second height (moon.md). */
 const SKY_FADE = [320, 600] as const;
+
+/** 🧪 SANDBOX: grass block tops on the ground, as in the game (J: "grass blocks on the ground instead of this grid"). */
+function grassTexture() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 16;
+  const g = c.getContext("2d")!;
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let x = 0; x < 16; x++) for (let y = 0; y < 16; y++) { const v = 0.78 + rnd() * 0.3; g.fillStyle = `rgb(${Math.round(94 * v)},${Math.round(157 * v)},${Math.round(52 * v)})`; g.fillRect(x, y, 1, 1); }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.NearestFilter;
+  return t;
+}
 
 function blockTexture(fill: string, line: string) {
   const c = document.createElement("canvas");
@@ -68,6 +84,15 @@ export class PlayStage {
   readonly shaders: ShaderChain;
   private solid: THREE.Object3D[] = [];
   private lastFrame = 0;
+  /** 🧪 SANDBOX: F freezes time (the look still turns); B breaks the block you look at, as in the game. */
+  frozen = false;
+  private broken = new Set<string>();
+  private base: Scene | null = null;
+  /** The take loaded in (its still parts are blocks in `scene.boxes`; its moving parts play as a ghost). */
+  take: { name: string; group: THREE.Object3D; mixer: THREE.AnimationMixer | null } | null = null;
+  private bits: { mesh: THREE.Mesh; vel: THREE.Vector3; life: number }[] = [];
+  /** Frames slower than 50 ms, with when they came (finding the drop J sees about every 10 s). */
+  readonly hitches: number[] = [];
 
   constructor(private host: HTMLElement, name: SceneName) {
     /* A clear canvas: the Builder's background is the sky. */
@@ -118,19 +143,86 @@ export class PlayStage {
     const tick = (now: number) => {
       if (this.disposed) return;
       this.acc += Math.min(0.1, (now - this.last) / 1000);
-      this.last = now;
       const dt = 1 / STEPS_PER_SECOND;
+      if (this.frozen) this.acc = 0;
+      const frame = now - this.last;
+      if (this.lastFrame && frame > 50) { this.hitches.push(Math.round(now)); if (this.hitches.length > 40) this.hitches.shift(); }
+      this.take?.mixer?.update(this.frozen ? 0 : Math.min(0.1, frame / 1000));
+      this.flyBits(Math.min(0.1, frame / 1000));
       while (this.acc >= dt) { step(this.scene.world, this.player, this.script ?? this.heldInput(), dt); this.acc -= dt; }
       /* Minecraft's sprint ends when W is let go or a wall is hit. */
       if (this.player.flightEnded && this.flyOn) this.flyOn = false;
       if (this.sprintOn && !this.script && (!this.keys.has("KeyW") || /wall/.test(this.player.note))) this.sprintOn = false;
+      this.last = now;
       this.draw();
       this.raf = requestAnimationFrame(tick);
     };
     this.raf = requestAnimationFrame(tick);
   }
 
-  load(name: SceneName) { this.scene = scene(name); this.reset(); this.build(); }
+  load(name: SceneName) { this.scene = scene(name); this.base = null; this.broken.clear(); this.dropTake(); this.reset(); this.build(); }
+  /** The physics world with the broken blocks taken out. */
+  private rewire() {
+    const boxes = this.scene.boxes, broken = this.broken, inner = worldOf(boxes, this.scene.world.moon);
+    this.scene = { ...this.scene, world: { moon: inner.moon, solid: (x, y, z) => !broken.has(`${x},${y},${z}`) && inner.solid(x, y, z) } };
+  }
+  /** 🧪 SANDBOX: a take (a .glb) put into the sandbox: still parts as blocks, moving parts as a ghost playing its move. */
+  async loadTake(url: string, name: string) {
+    const { GLTFLoader } = await import("three/examples/jsm/loaders/GLTFLoader.js");
+    const gltf = await new GLTFLoader().loadAsync(url);
+    if (this.disposed) return;
+    this.dropTake();
+    this.base ??= this.scene;
+    const group = gltf.scene;
+    group.updateMatrixWorld(true);
+    const boxes: SetBox[] = [];
+    group.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || (m as unknown as THREE.SkinnedMesh).isSkinnedMesh) return;
+      if (gltf.animations.some((a) => a.tracks.some((t) => t.name.startsWith(`${o.name}.`)))) return;
+      const b = new THREE.Box3().setFromObject(m);
+      boxes.push({ min: [b.min.x, b.min.y, b.min.z], max: [b.max.x, b.max.y, b.max.z] });
+    });
+    const solid = blocksOf(boxes).map((b) => ({ ...b, tone: 1 }));
+    this.scene = { ...this.base, boxes: [...this.base.boxes, ...solid] };
+    this.rewire();
+    const mixer = gltf.animations.length ? new THREE.AnimationMixer(group) : null;
+    for (const clip of gltf.animations) mixer!.clipAction(clip).play();
+    group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = m.receiveShadow = true; } });
+    this.scene3.add(group);
+    this.take = { name, group, mixer };
+    this.build();
+  }
+  dropTake() {
+    if (!this.take) return;
+    this.scene3.remove(this.take.group);
+    this.take.mixer?.stopAllAction();
+    this.take.group.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose?.(); });
+    this.take = null;
+    if (this.base) { this.scene = this.base; this.base = null; this.rewire(); this.build(); }
+  }
+  /** Breaks the block under the crosshair (5 blocks reach) and throws its bits. */
+  breakBlock() {
+    const p = this.player, eye = eyeOf(p);
+    const hit = raycast(this.scene.world, eye, lookDir(this.input.yaw, this.input.pitch), 5);
+    if (!hit || hit.block[1] < 0) return false;
+    this.broken.add(hit.block.join(","));
+    this.rewire();
+    this.build();
+    const mat = new THREE.MeshLambertMaterial({ color: 0x8a8d98 });
+    for (let i = 0; i < 10; i++) {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.15, 0.15), mat);
+      mesh.position.set(hit.block[0] + 0.5, hit.block[1] + 0.5, hit.block[2] + 0.5);
+      this.scene3.add(mesh);
+      this.bits.push({ mesh, vel: new THREE.Vector3(Math.random() - 0.5, Math.random() + 0.5, Math.random() - 0.5).multiplyScalar(4), life: 0.8 });
+    }
+    return true;
+  }
+  private flyBits(dt: number) {
+    if (this.frozen) return;
+    for (const b of this.bits) { b.life -= dt; b.vel.y -= 20 * dt; b.mesh.position.addScaledVector(b.vel, dt); if (b.life <= 0) { this.scene3.remove(b.mesh); b.mesh.geometry.dispose(); } }
+    this.bits = this.bits.filter((b) => b.life > 0);
+  }
   reset() {
     this.player = startPlayer(this.scene);
     this.input = { yaw: this.player.yaw, pitch: this.player.pitch };
@@ -138,7 +230,7 @@ export class PlayStage {
   }
   readout() {
     const p = this.player;
-    return { ...readout(p), note: p.note, held: p.line?.kind ?? null, sprinting: p.sprinting, crouching: p.crouching, flying: p.flying, onMoon: p.onMoon, charge: p.charge, flip: p.flip?.turned ?? null, zip: !!p.zip, superSpeed: p.sprinting && p.sprintTime >= TUNE.superSprintBuild, landing: p.landing?.kind ?? null };
+    return { ...readout(p), frozen: this.frozen, take: this.take?.name ?? null, hitches: this.hitches.length, note: p.note, held: p.line?.kind ?? null, sprinting: p.sprinting, crouching: p.crouching, flying: p.flying, onMoon: p.onMoon, charge: p.charge, flip: p.flip?.turned ?? null, zip: !!p.zip, superSpeed: p.sprinting && p.sprintTime >= TUNE.superSprintBuild, landing: p.landing?.kind ?? null };
   }
   locked() { return document.pointerLockElement === this.renderer.domElement; }
   /** Takes the mouse (from the settings menu's Resume). */
@@ -160,7 +252,7 @@ export class PlayStage {
     for (const g of [this.world, this.far]) for (const c of [...g.children]) { g.remove(c); (c as THREE.Mesh).geometry?.dispose(); ((c as THREE.Mesh).material as THREE.Material | undefined)?.dispose?.(); }
     for (const t of this.textures) t.dispose();
     /* The Builder's own colours: a deep violet floor with thin lit lines, pale stone. */
-    const ground = blockTexture("#2a2147", "#6b5bd6");
+    const ground = grassTexture();
     ground.repeat.set(240, 240);
     const stoneA = blockTexture("#8a8d98", "#4c4f5c"), stoneB = blockTexture("#a9acb8", "#676a78");
     this.textures = [ground, stoneA, stoneB];
@@ -173,7 +265,7 @@ export class PlayStage {
     for (const b of this.scene.boxes)
       for (let x = b.min[0]; x < b.max[0]; x++) for (let y = b.min[1]; y < b.max[1]; y++) for (let z = b.min[2]; z < b.max[2]; z++) {
         const key = `${x},${y},${z}`;
-        if (seen.has(key)) continue;
+        if (seen.has(key) || this.broken.has(key)) continue;
         seen.add(key);
         cells.push({ p: [x, y, z], tone: b.tone ?? 0 });
       }
@@ -265,6 +357,8 @@ export class PlayStage {
   private onKey = (e: KeyboardEvent) => {
     if (!this.mine(e)) return;
     if (e.code === "KeyR") { this.reset(); return; }
+    if (e.code === "KeyF" && !e.repeat) { this.frozen = !this.frozen; e.preventDefault(); return; }
+    if (e.code === "KeyB" && !e.repeat) { this.breakBlock(); e.preventDefault(); return; }
     if (!["KeyW", "KeyA", "KeyS", "KeyD", "KeyE", "KeyQ", "Space", "ShiftLeft", "ShiftRight", "ControlLeft", "ControlRight"].includes(e.code)) return;
     if (!e.repeat && !this.keys.has(e.code)) {
       const now = e.timeStamp / 1000, twice = now - (this.lastTap[e.code] ?? -9) < DOUBLE_TAP;
@@ -296,6 +390,7 @@ export class PlayStage {
     this.shaders.dispose();
     this.scene3.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose?.(); });
     for (const t of this.textures) t.dispose();
+    this.dropTake();
     this.renderer.dispose();
     el.remove();
   }
