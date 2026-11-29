@@ -1790,6 +1790,15 @@
         { "words": "Mark on the bench: drag on the model to draw; the marks stay on the model as it turns, and Send gives them to the coordinator naming the file", "where": "[data-bench-mark]", "in": "Play, at the bench", "explain": "Sent like a model Mark up, with a picture of the bench; Z takes the last mark back." }
       ],
       "removed": []
+    },
+    {
+      "merge": 248,
+      "commit": "lane",
+      "at": "2026-11-29T03:00:00Z",
+      "added": [
+        { "words": "🪟 The Focus box over the board is back: the count, On its own, Take this piece off the wheel, On the board", "where": "[data-focus-bar]", "open": [], "in": "Builder → Focus (an Interface build)", "explain": "It went by mistake: the box you asked to delete was the chat's dark terminal box. The wheel and the piece's name stay up in the top bar." }
+      ],
+      "removed": []
     }
   ]
 }
