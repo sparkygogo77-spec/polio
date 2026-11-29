@@ -152,7 +152,7 @@ export interface Check { id: string; lane: string; what: string; checked: boolea
  */
 export interface Crop { x: number; y: number; w: number; h: number }
 /** 🧩 SETPICK 4 item 8: `variant` names the option's look of the round's live part (`live`); the picture is its fallback. */
-export interface RoundOption { key: string; label: string; picture: string; crop?: Crop; variant?: string }
+export interface RoundOption { key: string; label: string; picture: string; crop?: Crop; variant?: string; /** 💬 QHUB4: its model take (a .glb) and the take's name. */ glb?: string; model?: string }
 /** `drawing`: J's drawing, shown once behind "Your drawing" (else the other half of a half `crop`). */
 /**
  * 🧩 SETPICK (J, 26 Nov 2026: "i answered one and it answered all three instead of letting me choose one by one"): a round
@@ -344,7 +344,8 @@ export function readRounds(raw: unknown, decisions?: unknown): PictureRound[] {
       const picture = underHandovers(words(o?.picture));
       const crop = readCrop(o?.crop), variant = livePart ? words(o?.variant).trim() : "";
       /* 🧩 SETPICK 4 item 8: in a live round an option with a variant counts even before its picture is made. */
-      return o && typeof o.key === "string" && (pictureKind(picture) || variant) ? [{ key: o.key, label: words(o.label) || o.key, picture, ...(crop ? { crop } : {}), ...(variant ? { variant } : {}) }] : [];
+      const glb = /\.(glb|gltf)$/i.test(words(o?.glb).trim()) ? words(o?.glb).trim() : "";
+      return o && typeof o.key === "string" && (pictureKind(picture) || variant || glb) ? [{ key: o.key, label: words(o.label) || o.key, picture, ...(crop ? { crop } : {}), ...(variant ? { variant } : {}), ...(glb ? { glb, ...(words(o?.model).trim() ? { model: words(o?.model).trim() } : {}) } : {}) }] : [];
     });
     /* The pick is the round's `pick`, or (lane rules, 18 Nov) the option marked `pick: true`. */
     const marked = (r.options as Record<string, unknown>[]).find((o) => o && o.pick === true && typeof o.key === "string");
