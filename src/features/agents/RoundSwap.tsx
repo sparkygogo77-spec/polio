@@ -31,7 +31,8 @@ import { STATE_COLOUR, chosenKeys, isMultiSet, pictureKind, pictureUrl, setOf, t
 import type { Slide } from "./manager";
 import { LiveBoundary, livePart } from "./live";
 import { ClipOption, useClipFiles } from "./rounds/ClipOption";
-import { clearPicks, flipPick, picksAnswer, setShownOption, usePicks, useWantOption } from "./shownOption";
+import { clearPicks, flipPick, modelTake, picksAnswer, setShownOption, usePicks, useWantOption } from "./shownOption";
+import { setColumns } from "@/features/models/float/store";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 const INK = "#f6f1ff", SOFT = "#d9d0ee";
@@ -43,14 +44,36 @@ const PAGE_ASPECT = 1523 / 1167;
 const WHOLE: Crop = { x: 0, y: 0, w: 1, h: 1 };
 
 /** 🧩 SETPICK: `set` is the option's set in a several-set round ("" otherwise); `chosen`: J chose it for that set. */
-type Option = { key: string; label: string; picture: string; crop: Crop; pick: boolean; desc: string; set: string; chosen: boolean; /** 🧩 SETPICK 4 item 8: its look of the round's live part. */ variant?: string };
+type Option = { key: string; label: string; picture: string; crop: Crop; pick: boolean; desc: string; set: string; chosen: boolean; /** 🧩 SETPICK 4 item 8: its look of the round's live part. */ variant?: string; /** 💬 QHUB4: its model take. */ glb?: string; model?: string };
+
+/* 💬 QHUB4 (J, 29 Nov 06:54: "i would prefer to see the three in model view options instead of the video loops"): an
+   option's model take opens in the board's model view (pause and slider); all of them open side by side. */
+type FloatHook = { add: (list: { name: string; url: string; ext?: "glb" }[]) => string[]; view?: (src: { name: string; url: string; ext?: "glb" }) => string | null };
+const floatHook = () => (typeof window === "undefined" ? null : (window as unknown as { __floatModels?: FloatHook }).__floatModels ?? null);
+export function openTake(o: Option): string {
+  const t = modelTake(o, HELPER_ORIGIN), f = floatHook();
+  if (!t) return "This option has no model take.";
+  if (!f?.view) return "The model view is on the Builder's board: open the Builder, then press again.";
+  f.view({ ...t, ext: "glb" });
+  return "";
+}
+export function openAllTakes(options: Option[]): string {
+  const takes = options.map((o) => modelTake(o, HELPER_ORIGIN)).filter((t): t is { name: string; url: string } => !!t);
+  const f = floatHook();
+  if (!takes.length) return "No model takes here.";
+  if (!f) return "The model view is on the Builder's board: open the Builder, then press again.";
+  const ids = f.add(takes.map((t) => ({ ...t, ext: "glb" as const })));
+  if (ids.length) setColumns(ids.map((id) => ({ kind: "model" as const, id })));
+  return "";
+}
+const modelKey: React.CSSProperties = { height: 24, padding: "0 10px", borderRadius: 7, fontSize: 11.5, fontWeight: 800, color: "#04121c", background: "#ffd479", border: 0, cursor: "pointer", textShadow: "none" };
 /** The sets of a slide that need a choice each: a several-set round's; none for a question or a plain round. */
 export const setsOf = (s: Slide): RoundSet[] => (s.kind === "round" && isMultiSet(s.r) ? s.r.sets : []);
 export const optionsOf = (s: Slide): Option[] => s.kind === "question"
   ? s.d.options.map((o) => ({ key: o.key, label: o.label, picture: o.picture ?? "", crop: WHOLE, pick: o.pick, desc: o.desc, set: "", chosen: false }))
   : s.r.options.map((o) => {
     const set = isMultiSet(s.r) ? setOf(s.r, o.key) : undefined;
-    return { key: o.key, label: o.label, picture: o.picture ?? "", crop: o.crop ?? s.r.crop ?? WHOLE, pick: set ? set.pick === o.key : s.r.pick === o.key, desc: "", set: set?.key ?? "", chosen: !!set && chosenKeys(set).includes(o.key), ...(o.variant ? { variant: o.variant } : {}) };
+    return { key: o.key, label: o.label, picture: o.picture ?? "", crop: o.crop ?? s.r.crop ?? WHOLE, pick: set ? set.pick === o.key : s.r.pick === o.key, desc: "", set: set?.key ?? "", chosen: !!set && chosenKeys(set).includes(o.key), ...(o.variant ? { variant: o.variant } : {}), ...(o.glb ? { glb: o.glb, ...(o.model ? { model: o.model } : {}) } : {}) };
   });
 
 /** Item 8: the one picture a round is shown by (the big boxes' thumbnail): Claude's pick, else the first with a picture. */
@@ -306,6 +329,7 @@ export function RoundGrid({ slide, base, onChoose, onAnswer }: { slide: Slide; b
           <span className="min-w-0 flex-1 truncate" title={o.desc || o.label} style={{ fontSize: 13, color: INK, textShadow: "0 1px 3px #000" }}>
             <b>{o.key.toUpperCase()}</b> {o.label}{o.pick ? <span data-round-pick="" className="ml-1 rounded-full px-1.5 font-bold" style={{ fontSize: 10, color: "#04140b", background: "#3dffae", textShadow: "none" }}>pick</span> : null}
           </span>
+          {modelTake(o, HELPER_ORIGIN) ? <button type="button" data-round-model={o.key} title="This option in the model view (pause and slider)" onClick={() => setSaid(openTake(o))} className="shrink-0" style={modelKey}>▶ Model</button> : null}
           <button type="button" data-manager-slide-choose={o.key} data-round-chosen={o.chosen ? "" : undefined} aria-pressed={o.set ? o.chosen : undefined} className="shrink-0 rounded-md font-black"
             style={{ padding: "4px 14px", fontSize: 13, color: o.chosen ? "#04140b" : "#04121c", background: o.chosen ? "#3dffae" : "#fff", textShadow: "none" }}
             onClick={() => void onChoose(slide, o.key).then(setSaid)}>{o.chosen ? "✓ Chosen" : "Choose"}</button>
@@ -316,6 +340,11 @@ export function RoundGrid({ slide, base, onChoose, onAnswer }: { slide: Slide; b
   const done = sets.filter((x) => x.chosen).length;
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
+      {options.some((o) => modelTake(o, HELPER_ORIGIN)) ? (
+        <div className="flex items-center gap-2">
+          <button type="button" data-round-models={options.filter((o) => modelTake(o, HELPER_ORIGIN)).length} title="Every option's model, side by side in the model view (pause and slider)" onClick={() => setSaid(openAllTakes(options))} style={modelKey}>▶ All in model view</button>
+        </div>
+      ) : null}
       {drawing ? (
         <div className="flex items-center gap-2">
           <button type="button" data-round-drawing={drawingOpen ? "open" : "shut"} aria-pressed={drawingOpen} onClick={() => setDrawingOpen((d) => !d)}
@@ -598,6 +627,7 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
           </form>
         ) : null}
         {said ? <span data-swap-said="" role="status" className="truncate" style={{ maxWidth: 320, color: /^Not/.test(said) ? "#ffc9c9" : "#b8f5c8" }}>{said}</span> : null}
+        {o && modelTake(o, HELPER_ORIGIN) ? <button type="button" data-swap-model={o.key} title="This option in the model view (pause and slider)" onClick={() => setSaid(openTake(o))} style={modelKey}>▶ Model view</button> : null}
         <button type="button" data-swap-choose={o?.key ?? ""} aria-pressed={multi && o ? picks.includes(o.key) : undefined} disabled={busy} onClick={() => (multi ? o && flipPick(slide.id, o.key) : void choose())} style={{ ...btn, color: "#04121c", background: multi && o && picks.includes(o.key) ? "#3dffae" : "#fff", borderColor: "#fff", fontWeight: 900 }}>{multi ? `${o && picks.includes(o.key) ? "✓ Picked" : "＋ Pick"} ${o?.key.toUpperCase() ?? ""}` : `Choose ${o?.key.toUpperCase()}`}</button>
         {multi && picks.length ? <button type="button" data-swap-send-picks={picksAnswer(picks, options.map((x) => x.key))} disabled={busy} onClick={() => void sendPicks()} style={{ ...btn, color: "#04140b", background: "#3dffae", borderColor: "#3dffae", fontWeight: 900 }}>Choose {picksAnswer(picks, options.map((x) => x.key)).toUpperCase()}</button> : null}
         {canAdd ? <button type="button" data-swap-add={o?.key ?? ""} aria-pressed={!!o && staged.includes(o.key)} disabled={busy} onClick={add} title="Put this picture on your answer line, to choose two or combine them" style={{ ...btn, ...(o && staged.includes(o.key) ? { color: "#04121c", background: "#3dffae", borderColor: "#3dffae" } : null) }}>{o && staged.includes(o.key) ? `✓ ${o.key.toUpperCase()} added` : `＋ Add ${o?.key.toUpperCase()}`}</button> : null}
