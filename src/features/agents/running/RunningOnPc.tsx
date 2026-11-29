@@ -42,6 +42,8 @@ const STATE_TINT: Record<string, string> = { busy: "#35c8ff", idle: AMBER, waiti
 type Can = "checking" | "yes" | "no-helper" | "old-helper";
 type Said = { words: string; bad: boolean };
 
+/** 📈 USAGEVIEW: the usage page reads the same list. */
+export async function readRunningNow(): Promise<RunningNow | null> { return read(); }
 async function read(): Promise<RunningNow | null> {
   try {
     const r = await fetch(`${HELPER_ORIGIN}/lanes/chats`, { cache: "no-store" });

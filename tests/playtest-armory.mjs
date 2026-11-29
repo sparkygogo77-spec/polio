@@ -55,7 +55,7 @@ try {
     const cv = await page.locator("[data-playtest-canvas]").boundingBox();
     /* Find a spot on the model to draw through. */
     const spot = await page.evaluate(() => {
-      const st = window.__playtest, T = st.camera; const w = st.renderer.domElement.getBoundingClientRect();
+      const st = window.__playtest, T = st.bench.camera ?? st.camera; const w = st.renderer.domElement.getBoundingClientRect();
       for (let y = 0.9; y > -0.9; y -= 0.05) for (let x = -0.5; x <= 0.5; x += 0.05) {
         const v = { x, y }; st.bench["ray"].setFromCamera(v, T);
         if (st.bench["ray"].intersectObject(st.bench["shown"].obj, true).length && (st.bench["ray"].setFromCamera({ x: x + 0.04, y }, T), st.bench["ray"].intersectObject(st.bench["shown"].obj, true).length)) return { x: w.left + ((x + 1) / 2) * w.width, y: w.top + ((1 - y) / 2) * w.height, dx: 0.02 * w.width };
