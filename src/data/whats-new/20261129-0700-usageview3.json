@@ -1,0 +1,8 @@
+{
+  "commit": "lane",
+  "at": "2026-11-29T07:00:00Z",
+  "added": [
+    { "words": "Usage shows whether each coordinator is getting cheaper: one dot per coordinator for everything it and its chats spent, joined up, with an average line and a trend line", "where": "[data-graphs-key]", "open": [], "in": "C-Panel head → Usage (the chart key) → Is each coordinator getting cheaper?", "explain": "The sentence above the dots says if the line falls. Hover a dot and its chats open as a little molecule: its kits in the middle, each chat a ball in its colour joined to the kits it uses, with its tokens and how long it ran (uptime). Click a dot to keep it open." }
+  ],
+  "removed": []
+}
