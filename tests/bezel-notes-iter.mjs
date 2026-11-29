@@ -25,10 +25,13 @@ try {
   const iter = page.locator(P + "[data-void-iter]");
   const near = await page.evaluate((p) => { const a = document.querySelector(p + "[data-void-iter]").getBoundingClientRect(), b = document.querySelector(p + "[data-void-send='say']").getBoundingClientRect(); return Math.abs(a.y - b.y) < 4 && a.left >= b.right - 1 && a.left - b.right < 60; }, P);
   check("1. beside Send, off by default", near && (await iter.getAttribute("data-void-iter")) === "0");
-  const steps = [];
-  for (let i = 0; i < 4; i++) { await iter.click(); steps.push(await iter.getAttribute("data-void-iter")); }
-  check("1. it steps 1, 3, 5, off", steps.join(",") === "1,3,5,0", steps.join(","));
-  await iter.click(); await iter.click();
+  /* 💬 QHUB6 (J, 29 Nov 19:11: "the options should be 3 6 or 9"): a press opens 3, 6, 9 and Off, each with its cost. */
+  const pickN = async (n) => { await iter.click(); await page.locator(P + `[data-void-iter-step="${n}"]`).click(); };
+  await iter.click();
+  const steps = await page.locator(P + "[data-void-iter-step]").evaluateAll((els) => els.map((e) => e.getAttribute("data-void-iter-step")));
+  check("1. it offers 3, 6, 9, off", steps.join(",") === "3,6,9,0", steps.join(","));
+  await page.keyboard.press("Escape"); await iter.click();
+  await pickN(3);
   await page.locator(P + "[data-void-text-input]").fill("try the header darker");
   await shoot("iter-1-on");
   await page.locator(P + "[data-void-send='say']").click();
@@ -36,7 +39,7 @@ try {
   const said = posts.filter((p) => p.kind === "say").at(-1)?.text ?? "";
   check("2. on 3, Send carries the line under the words", said === "try the header darker\n\nIterations wanted: 3 attempts, from close to bold", JSON.stringify(said));
 
-  await iter.click(); await iter.click();
+  await pickN(0);
   check("toggled back off", (await iter.getAttribute("data-void-iter")) === "0");
   await page.locator(P + "[data-void-text-input]").fill("plain words");
   await page.locator(P + "[data-void-send='say']").click();

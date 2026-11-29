@@ -91,8 +91,8 @@ import {
 } from "./manager";
 import { cubesOf, rimLook, stepsOf } from "./manager";
 import { chatColours, iconOf, tint } from "./chatLook";
-import { askChips } from "./askRow";
-import { setAskChips, setAskOn, useAsks } from "./askStore";
+import { askChips, roundsByChat } from "./askRow";
+import { setAskChips, setAskOn, setRoundFiles, useAsks } from "./askStore";
 import { ChatColours, useChatColour } from "./chatTone";
 import { onRing as ridesRing } from "./ringtidy";
 import type { Ask } from "./inbox/inbox";
@@ -1558,6 +1558,13 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
      chat in its colour; the question shown last stays "on" (its model take in the model view keeps the colour). */
   React.useEffect(() => { setAskChips(askChips(askedAll, (id) => tones.get(id) ?? "#ffd479", (e) => iconOf(e))); }, [askedAll, tones]);
   React.useEffect(() => { if (bigSlide) setAskOn(bigSlide.id); }, [bigSlide?.id]);
+  /* 💬 QHUB6 item 5: the files' takes by chat and round. */
+  React.useEffect(() => {
+    setRoundFiles(roundsByChat(feed?.rounds ?? [], (lane) => {
+      const c = feed ? chatsAbout(feed, lane)[0] : undefined;
+      return c ? { code: c.code || c.name, icon: c.emoji ? iconOf(c.emoji) : "💬", tone: tones.get(c.id) ?? "#9fe3ff" } : null;
+    }));
+  }, [feed, tones]);
   const askWant = useAsks((x) => x.want);
   React.useEffect(() => {
     if (!askWant) return;

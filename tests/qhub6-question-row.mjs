@@ -1,0 +1,69 @@
+// 💬 QHUB6 (29 Nov): the question row (one chip per asking chat, in its colour), the differences glow, Iterations 3/6/9
+// with a cost, one cube per chat pane, and the files' takes by round. No server: the pure parts run straight from
+// src/features/agents/askRow.ts (Node 24 strips the types); the wiring is checked in the source.
+// Run: node tests/qhub6-question-row.mjs
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const src = (p) => fs.readFileSync(path.join(root, p), "utf8");
+const R = await import(pathToFileURL(path.join(root, "src/features/agents/askRow.ts")).href);
+let fails = 0;
+const check = (name, ok, more = "") => { console.log(`${ok ? "PASS" : "FAIL"} ${name}${ok ? "" : ` ${more}`}`); if (!ok) fails++; };
+
+// 1. Chips: one per chat, in order, its questions in order; a press cycles that chat's own questions.
+const chat = (id, code, emoji) => ({ id, code, name: code, emoji });
+const list = [
+  { id: "q1", who: "MOON3", chat: chat("c1", "MOON3", "🌙") },
+  { id: "q2", who: "SPIDER", chat: chat("c2", "SPIDER", "🕷") },
+  { id: "q3", who: "MOON3", chat: chat("c1", "MOON3", "🌙") },
+];
+const chips = R.askChips(list, (id) => (id === "c1" ? "#ffcc00" : "#00ccff"));
+check("one chip per asking chat", chips.length === 2 && chips[0].code === "MOON3" && chips[0].ids.join() === "q1,q3" && chips[1].ids.join() === "q2", JSON.stringify(chips));
+check("chip carries the chat's colour and icon", chips[0].tone === "#ffcc00" && chips[0].icon === "🌙" && chips[1].tone === "#00ccff");
+check("a press opens the chat's first question", R.nextAskId(chips[1], "q1") === "q2");
+check("pressed again it steps to that chat's next", R.nextAskId(chips[0], "q1") === "q3" && R.nextAskId(chips[0], "q3") === "q1");
+check("the bar's colour is the shown question's chat", R.chipOf(chips, "q3")?.tone === "#ffcc00" && R.chipOf(chips, null) === null);
+
+// 2. Differences: the chat's own `diff` wins; else the phrases no other option has.
+check("readDiff takes a string, a list, and boxes", R.readDiff("legs tuck").length === 1 && R.readDiff(["a", { says: "b", box: [0.1, 0.2, 0.3, 0.4] }])[1].box?.[2] === 0.3 && R.readDiff({ says: "x", box: [0, 0, 2, 1] }).box === undefined && R.readDiff(42).length === 0);
+const opts = [
+  { key: "p1", desc: "Quick flip, knee bend, lands in 14 s" },
+  { key: "p2", desc: "Slow drift, knee bend, lands in 14 s" },
+  { key: "p3", desc: "anything", diff: [{ says: "Arms out" }] },
+];
+const d1 = R.diffOf(opts, "p1").map((d) => d.says);
+check("diff from the words: only what the others lack", d1.includes("Quick flip") && !d1.includes("knee bend"), JSON.stringify(d1));
+check("the option's own diff wins", R.diffOf(opts, "p3")[0]?.says === "Arms out");
+check("one option alone has no difference", R.diffOf([opts[0]], "p1").length === 0);
+
+// 3. Iterations: off, 3, 6, 9, each with an estimated cost.
+check("iteration steps are 0/3/6/9", R.ITER_STEPS.join() === "0,3,6,9" && R.nextIter(9) === 0 && R.nextIter(0) === 3);
+check("cost per choice", R.iterCost(3) === "≈120k tokens" && R.iterCost(9) === "≈360k tokens" && R.iterCost(0) === "");
+const store = src("src/features/markup/store.ts");
+check("the Iterations store is 3/6/9", /ITERATIONS: Iterations\[\] = \[0, 3, 6, 9\]/.test(store));
+const pick = src("src/features/agents/panel/IterPick.tsx"), mv = src("src/features/agents/panel/MessageVoid.tsx");
+check("a press on Iterations offers 3, 6 or 9 with the cost", /data-void-iter-step=\{n\}/.test(pick) && /iterCost\(n\)/.test(pick) && /<IterPick /.test(mv) && !/1, 3 or 5/.test(mv));
+
+// 4. Files by round: by chat, newest round first; the round in view.
+const rounds = [
+  { id: "moon-2", lane: "moon3", title: "Round 2: landings", at: "2026-11-29T10:00:00Z", options: [{ key: "a", label: "A", model: "moon_r2_a", glb: "x.glb" }] },
+  { id: "moon-3", lane: "moon3", title: "🌙 Round 3: polished", at: "2026-11-29T17:16:00Z", options: [{ key: "P1", label: "P1", model: "moon_r3_p1" }] },
+  { id: "spider-1", lane: "spider", title: "Spider", at: "2026-11-29T12:00:00Z", options: [{ key: "a", label: "A" }] },
+];
+const g = R.roundsByChat(rounds, (lane) => (lane === "moon3" ? { code: "MOON3", icon: "🌙", tone: "#fc0" } : null));
+check("chats with the newest round first", g[0].code === "MOON3" && g[1].code === "SPIDER", JSON.stringify(g.map((x) => x.code)));
+check("rounds newest first, numbered from the title", g[0].rounds.map((r) => r.n).join() === "3,2" && R.roundNo({ id: "spider-1", title: "Spider" }) === 1);
+check("the round in view: the question shown, else a take on the board", R.roundInView(g, "moon-2", []) === "moon-2" && R.roundInView(g, null, ["moon_r3_p1.glb"]) === "moon-3" && R.roundInView(g, null, []) === null);
+
+// 5. Wiring.
+const am = src("src/features/agents/AgentsManager.tsx"), fm = src("src/features/models/float/FloatModels.tsx"), rs = src("src/features/agents/RoundSwap.tsx"), fp = src("src/features/agents/coordpanel/files/FilesPanel.tsx");
+check("the model bar has the question row, coloured by the shown chat", /<QuestionRow /.test(fm) && /askTone \?\?/.test(fm) && /<TakeDiff name=\{m\.name\}/.test(fm));
+check("the big view's console has the row and the glowing difference", /<QuestionRow /.test(rs) && /<DiffNote /.test(rs) && /DiffBoxes/.test(rs));
+check("the panel publishes the chips and answers a press", /setAskChips\(askChips\(askedAll/.test(am) && /askWant\?\.n/.test(am) && /setRoundFiles\(roundsByChat/.test(am));
+check("one cube per pane: none in the info line", !/feeds\.pictures \? <CubeButton/.test(am) && /<CubeButton count=\{cube\} checks=\{checks\}/.test(am));
+check("the files open on the takes by round", /<RoundFiles /.test(fp));
+
+console.log(fails ? `${fails} failed` : "all passed");
+process.exit(fails ? 1 : 0);

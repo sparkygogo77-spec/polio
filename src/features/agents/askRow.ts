@@ -83,3 +83,42 @@ export type IterStep = (typeof ITER_STEPS)[number];
 export const TOKENS_PER_TAKE = 40_000;
 export const nextIter = (n: number): IterStep => ITER_STEPS[(ITER_STEPS.indexOf(n as IterStep) + 1) % ITER_STEPS.length]!;
 export const iterCost = (n: number): string => (n > 0 ? `≈${Math.round((n * TOKENS_PER_TAKE) / 1000)}k tokens` : "");
+
+/**
+ * Files by round (J, 29 Nov ~11:15: "I need a better system to navigate files, the files should show me which roud im in
+ * in the coordinator panel"): the picture rounds' takes grouped by chat, each chat's rounds newest first, chats with the
+ * newest round first. A round's number comes from its title ("Round 3"), else its id ("moon-3"), else its order.
+ */
+export type RoundTake = { key: string; label: string; model?: string; glb?: string; picture?: string };
+export type FileRound = { id: string; n: number; title: string; at: string; takes: RoundTake[] };
+export type ChatRounds = { lane: string; code: string; icon: string; tone: string; rounds: FileRound[] };
+type RoundIn = { id: string; lane: string; title: string; at?: string; options: readonly RoundTake[] };
+export function roundNo(r: { id: string; title: string }): number {
+  const t = /round[\s_-]*(\d+)/i.exec(r.title) ?? /round[\s_-]*(\d+)/i.exec(r.id) ?? /[-_]r?(\d+)$/i.exec(r.id);
+  return t ? Number(t[1]) : 0;
+}
+export function roundsByChat(rounds: readonly RoundIn[], chatOf: (lane: string) => { code: string; icon: string; tone: string } | null): ChatRounds[] {
+  const by = new Map<string, ChatRounds>();
+  rounds.forEach((r, i) => {
+    const lane = r.lane || "?";
+    let g = by.get(lane);
+    if (!g) {
+      const c = chatOf(lane);
+      g = { lane, code: c?.code || lane.toUpperCase(), icon: c?.icon || "💬", tone: c?.tone || "#9fe3ff", rounds: [] };
+      by.set(lane, g);
+    }
+    const n = roundNo(r) || i + 1;
+    g.rounds.push({ id: r.id, n, title: r.title, at: r.at ?? "", takes: r.options.map((o) => ({ key: o.key, label: o.label, ...(o.model ? { model: o.model } : {}), ...(o.glb ? { glb: o.glb } : {}), ...(o.picture ? { picture: o.picture } : {}) })) });
+  });
+  const when = (r: FileRound) => Date.parse(r.at) || 0;
+  const out = [...by.values()];
+  for (const g of out) g.rounds.sort((a, b) => when(b) - when(a) || b.n - a.n);
+  return out.sort((a, b) => when(b.rounds[0]!) - when(a.rounds[0]!));
+}
+/** The round J is in: the question shown (its id), else the round of a take on the board (by model name). */
+export function roundInView(groups: readonly ChatRounds[], on: string | null, onBoard: readonly string[]): string | null {
+  const names = new Set(onBoard.map((x) => x.replace(/\.(glb|gltf)$/i, "").trim().toLowerCase()));
+  for (const g of groups) for (const r of g.rounds) if (r.id === on) return r.id;
+  for (const g of groups) for (const r of g.rounds) if (r.takes.some((t) => t.model && names.has(t.model.toLowerCase()))) return r.id;
+  return null;
+}
