@@ -12,6 +12,7 @@
  *   left    the folders as a tree: project → Animations / Models / Other → area → action, counts and old counts
  *   right   the models under the folder picked, as pictures; a press opens one large, ⤓ saves the .blend
  */
+import { setLibraryAt } from "./at";
 import * as React from "react";
 import { Download, FolderGit2, GitPullRequestArrow, Link2, Search, Unlink, X } from "lucide-react";
 import { HELPER_ORIGIN } from "@/features/agents/context";
@@ -194,6 +195,8 @@ export function LibraryView() {
   const atKey = at || tree[0]?.key || "";
   const path = atKey ? atKey.split("\u0000") : [];
   const project = path[0] ?? "";
+  /* 🧭 WORKSPACE3: the C-Panel's Files follow the project open here. */
+  React.useEffect(() => { setLibraryAt(project); }, [project]);
   const models = React.useMemo(() => pick(all, { q, by, show, at: path }), [all, q, by, show, atKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const oldCount = React.useMemo(() => pick(all, { show: "old", at: path, q }).length, [all, atKey, q]); // eslint-disable-line react-hooks/exhaustive-deps
   const SHOW: { k: Show; w: string }[] = [{ k: "current", w: "Current" }, { k: "all", w: "All" }, { k: "old", w: `Old · ${oldCount}` }];

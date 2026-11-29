@@ -1145,11 +1145,6 @@
      --coord-rim-light  the travelling light's colour.
    A later crosshair pick of thickness or layers only has to change these.
 --------------------------------------------------------------------------- */
-@property --coord-rim-a {
-  syntax: "<angle>";
-  inherits: false;
-  initial-value: 0deg;
-}
 .coord-rim {
   position: absolute;
   inset: 0;
@@ -1160,33 +1155,43 @@
   border: var(--coord-rim-w, 9px) solid transparent;
   border-image: var(--coord-rim-sprite) 20 / var(--coord-rim-w, 9px) stretch;
   filter: var(--coord-rim-tint, none);
+  /* 🧭 WORKSPACE3: the rim's own band is the light's stencil (the sprite only draws there anyway), and its size is
+     what the light's wedge measures itself by. */
+  container-type: size;
+  -webkit-mask: linear-gradient(#000 0 0) padding-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) padding-box exclude, linear-gradient(#000 0 0);
 }
 .coord-rim[data-kind="verdant"] { --coord-rim-sprite: url("/construct/rim-green.png"); }
 .coord-rim[data-kind="azure"] { --coord-rim-sprite: url("/construct/rim-blue.png"); }
 .coord-rim[data-kind="ember"],
 .coord-rim[data-kind="lantern"] { --coord-rim-sprite: url("/construct/rim-red.png"); }
-/* The light: a short bright arc of a conic sweep, cut to the rim's band alone
-   (the middle is masked out), turning once every forty seconds. */
+/* The light: a short bright arc of a conic sweep, shown only in the rim's band, turning once every forty seconds.
+   🧭 WORKSPACE3 (J, 29 Nov: "Workspace stutters"): it used to repaint the whole panel every frame (an animated
+   gradient angle can only run on the main thread). Now the bright arc is drawn once on a quarter-sized wedge whose
+   corner sits on the panel's middle, and the wedge turns: a plain rotation the graphics card runs by itself. */
 .coord-rim::after {
   content: "";
   position: absolute;
-  inset: calc(-1 * var(--coord-rim-w, 9px));
-  padding: var(--coord-rim-w, 9px);
-  border-radius: inherit;
-  background: conic-gradient(from var(--coord-rim-a),
+  --coord-rim-r: calc(71cqmax + 2 * var(--coord-rim-w, 9px));
+  left: calc(50% - var(--coord-rim-r));
+  top: calc(50% - var(--coord-rim-r));
+  width: var(--coord-rim-r);
+  height: var(--coord-rim-r);
+  transform-origin: 100% 100%;
+  background: conic-gradient(from 0deg at 100% 100%,
     transparent 0deg, transparent 300deg,
     color-mix(in oklab, var(--coord-rim-light, #fff) 55%, transparent) 335deg,
     var(--coord-rim-light, #fff) 352deg,
     transparent 360deg);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
   mix-blend-mode: screen;
   opacity: 0.85;
+  will-change: transform;
   animation: coord-rim-travel 40s linear infinite;
 }
 @keyframes coord-rim-travel {
-  to { --coord-rim-a: 360deg; }
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }
 /* Reduced motion: the rim stays, the light stops where it is. */
 @media (prefers-reduced-motion: reduce) {

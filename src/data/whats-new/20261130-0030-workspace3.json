@@ -1,0 +1,9 @@
+{
+  "commit": "lane",
+  "at": "2026-11-30T00:30:00Z",
+  "added": [
+    { "words": "The C-Panel now follows what is open: a model in the workspace opens Files on its project, and the Library opens Files on the project it shows", "where": "[data-panel-slot=\"files\"]", "open": [], "in": "Builder → Agents → open a model or the Library; the C-Panel switches to Files", "explain": "Shut the model or the Library and Files shut again, unless you moved Files somewhere yourself. A picture round or question opened over them shuts Files, so its own page shows in the C-Panel." },
+    { "words": "The coordinator panel's travelling rim light no longer redraws the whole panel every frame, so the Builder stays smoother while it runs", "where": "[data-coord-rim]", "open": [], "in": "Builder → Agents → the coordinator panel's rim", "explain": "The light looks the same and still takes forty seconds a lap; the graphics card turns it now instead of the page repainting it." }
+  ],
+  "removed": []
+}

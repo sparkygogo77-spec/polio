@@ -100,7 +100,7 @@ const rimNow = (page) => page.evaluate((sel) => {
   if (!col || !rim) return null;
   const cs = getComputedStyle(rim), after = getComputedStyle(rim, "::after"), c = col.getBoundingClientRect(), r = rim.getBoundingClientRect();
   return { src: cs.borderImageSource, w: cs.borderTopWidth, kind: rim.getAttribute("data-kind"), tint: cs.filter, anim: after.animationName, dur: after.animationDuration,
-    angle: after.getPropertyValue("--coord-rim-a").trim(), light: after.backgroundImage.slice(0, 40), cover: [r.left - c.left, r.top - c.top, c.right - r.right, c.bottom - r.bottom].map(Math.round).join(), outer: col.getAttribute("data-outer") };
+    angle: after.transform, light: after.backgroundImage.slice(0, 40), cover: [r.left - c.left, r.top - c.top, c.right - r.right, c.bottom - r.bottom].map(Math.round).join(), outer: col.getAttribute("data-outer") };
 }, COL);
 
 try {
