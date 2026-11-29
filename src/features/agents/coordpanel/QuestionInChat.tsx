@@ -9,7 +9,7 @@
 import React from "react";
 import type { Slide } from "../manager";
 import { optionsOf, swapStep } from "../RoundSwap";
-import { clearPicks, flipPick, picksAnswer, usePicks, useShownOption } from "../shownOption";
+import { clearPicks, flipPick, oldHelperSkip, picksAnswer, usePicks, useShownOption } from "../shownOption";
 import { openChatLink } from "../panel/TurnAsk";
 import { post } from "../panel/MessageVoid";
 import { ANSWER_URL } from "../Decisions";
@@ -79,10 +79,12 @@ export function QuestionInChat({ slides, openAt, tone, onShow, onChoose, onTweak
   const skip = async () => {
     if (busy) return;
     setBusy(true);
+    /* 💬 QHUB4 Part 3 (J saw "Not sent: it is {id, answer}, both words."): the press goes first, as every Helper takes
+       it; a Helper older than the skip field refuses that part, and the coordinator is still told. */
+    const told = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "note", target: s.id, text: `Skipped: J chose not to answer "${s.title}"` }, true);
     const r = await post(ANSWER_URL, { id: s.id, skip: true });
-    if (r.ok) void post(`${HELPER_ORIGIN}/lanes/press`, { kind: "note", target: s.id, text: `Skipped: J chose not to answer "${s.title}"` }, true);
     setBusy(false);
-    if (!r.ok) { setSays(r.says); return; }
+    if (!r.ok && !(told.ok && oldHelperSkip(r.says))) { setSays(r.says); return; }
     if (at < n - 1) onShow(at + 1, null); else onDone();
   };
   return (
