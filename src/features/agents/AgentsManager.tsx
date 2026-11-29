@@ -1469,13 +1469,19 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   useWorkspaceSlot("round", slideAt !== null && slides.length > 0, () => { setSlideAt(null); setStageWide(false); });
   useWorkspaceSlot("check", !!shownCheck, () => { if (shownCheck) setOpened(null); });
   /* …and the C-Panel shows what belongs to it: the asking chat's page, unless J already has a page open there. */
-  const slideChat = openSlide?.chat?.id ?? null;
+  /* (coordinator 40, J 29 Nov: a question in the workspace shows that question's info in the C-Panel): a question opens
+     its own page there, a round its chat's page. */
+  const slideChat = openSlide?.chat ?? null;
+  const slideKey = openSlide ? `${openSlide.kind}:${openSlide.id}` : null;
   React.useEffect(() => {
-    if (!slideChat) return;
-    const col = cols.find((c) => c.coord?.id === slideChat || c.panes.some((p) => p.id === slideChat) || c.foot.some((p) => p.id === slideChat));
-    if (col) setOpened((o) => o ?? { col: col.id, kind: "cube", chat: slideChat });
+    if (!openSlide || !slideChat) return;
+    const id = slideChat.id;
+    const col = cols.find((c) => c.coord?.id === id || c.panes.some((p) => p.id === id) || c.foot.some((p) => p.id === id));
+    if (!col) return;
+    if (openSlide.kind === "question") { const q = openSlide.id; setOpened((o) => (o === null || o.kind === "cube" ? { col: col.id, kind: "question", id: q, list: [q], label: slideChat.code || slideChat.name } : o)); }
+    else setOpened((o) => o ?? { col: col.id, kind: "cube", chat: id });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slideChat]);
+  }, [slideKey]);
   const stack = {
     shown: slideAt !== null ? slides[Math.min(slideAt, slides.length - 1)]?.id ?? null : null, filled: fill,
     onShow: (id: string) => { if (showSlide(id)) setFill(false); },
