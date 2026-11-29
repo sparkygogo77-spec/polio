@@ -150,9 +150,11 @@ try {
   const crater = await page.evaluate(async () => {
     const st = window.__playtest;
     st.load("flat");
-    st.frozen = true;
     const at = [12.5, 0, 12.5];
     const dug = st.dig(at, 4);
+    /* The dirt bits a dig throws up fall and go (1.1 s) before time is frozen for the picture. */
+    await new Promise((r) => setTimeout(r, 1600));
+    st.frozen = true;
     st.player.pos = [12.5, 14, 12.5]; st.player.vel = [0, 0, 0];
     st.input.yaw = st.player.yaw = 0; st.input.pitch = st.player.pitch = -1.55;
     await new Promise((r) => setTimeout(r, 900));
