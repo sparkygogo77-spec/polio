@@ -12,6 +12,7 @@ import {
   type Input, type Player, type Scene, type SceneName, type Vec3,
   MOON, STEPS_PER_SECOND, TUNE, eyeOf, lookOf, readout, scene, startPlayer, step, upOf,
 } from "./physics";
+import { ShaderChain, loadShade } from "./shaders";
 
 /** Mouse turn, radians per pixel. */
 const TURN = 0.0024;
@@ -63,6 +64,10 @@ export class PlayStage {
   private last = 0;
   private disposed = false;
   private textures: THREE.Texture[] = [];
+  /** 🌈 SHADERS: J's pack's effects, rebuilt (shaders.ts). */
+  readonly shaders: ShaderChain;
+  private solid: THREE.Object3D[] = [];
+  private lastFrame = 0;
 
   constructor(private host: HTMLElement, name: SceneName) {
     /* A clear canvas: the Builder's background is the sky. */
@@ -74,10 +79,13 @@ export class PlayStage {
     el.style.cssText = "display:block;width:100%;height:100%;cursor:crosshair";
     el.setAttribute("data-playtest-canvas", "");
     host.appendChild(el);
-    this.scene3.add(new THREE.HemisphereLight(0xcfd8ff, 0x3a2f55, 1.7));
+    const hemi = new THREE.HemisphereLight(0xcfd8ff, 0x3a2f55, 1.7);
+    this.scene3.add(hemi);
     const sun = new THREE.DirectionalLight(0xffffff, 1.5);
     sun.position.set(30, 60, 20);
-    this.scene3.add(sun, this.world, this.far, this.camera);
+    this.scene3.add(sun, sun.target, this.world, this.far, this.camera);
+    loadShade();
+    this.shaders = new ShaderChain(this.renderer, this.scene3, this.camera, sun, hemi);
     const thin = () => new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.012, 1), new THREE.MeshBasicMaterial({ color: LINE_GREEN }));
     this.line = thin(); this.zipLine = thin();
     this.pad = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.4), new THREE.MeshBasicMaterial({ color: LINE_GREEN }));
@@ -89,7 +97,7 @@ export class PlayStage {
     }
     const sg = new THREE.BufferGeometry();
     sg.setAttribute("position", new THREE.BufferAttribute(sp, 3));
-    this.stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffffff, size: 2, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false }));
+    this.stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffffff, size: 2, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, fog: false }));
     this.scene3.add(this.line, this.zipLine, this.pad, this.stars);
     this.scene = scene(name);
     this.player = startPlayer(this.scene);
@@ -159,6 +167,7 @@ export class PlayStage {
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), new THREE.MeshLambertMaterial({ map: ground }));
     floor.rotation.x = -Math.PI / 2;
     this.world.add(floor);
+    this.solid = [floor];
     const cells: { p: Vec3; tone: number }[] = [];
     const seen = new Set<string>();
     for (const b of this.scene.boxes)
@@ -175,6 +184,7 @@ export class PlayStage {
       const m = new THREE.Matrix4();
       mine.forEach((c, i) => mesh.setMatrixAt(i, m.makeTranslation(c.p[0] + 0.5, c.p[1] + 0.5, c.p[2] + 0.5)));
       this.world.add(mesh);
+      this.solid.push(mesh);
     }
     if (this.scene.world.moon) {
       /* MOON round 2: the moon overhead (300 across the half) and the planet under you once you are high. */
@@ -184,6 +194,7 @@ export class PlayStage {
       land.rotation.x = -Math.PI / 2; land.position.y = -0.5;
       const sea = new THREE.Mesh(new THREE.RingGeometry(900, 2400, 64), new THREE.MeshBasicMaterial({ color: 0x1f4f8a }));
       sea.rotation.x = -Math.PI / 2; sea.position.y = -0.4;
+      for (const m of [moon, land, sea]) (m.material as THREE.MeshBasicMaterial).fog = false;
       this.far.add(moon, land, sea);
     }
   }
@@ -220,7 +231,10 @@ export class PlayStage {
     this.renderer.setClearColor(0x000000, dark);
     (this.stars.material as THREE.PointsMaterial).opacity = dark;
     this.stars.position.copy(this.camera.position);
-    this.renderer.render(this.scene3, this.camera);
+    const now = performance.now();
+    this.shaders.apply(this.solid, new THREE.Vector3(eye[0], 0, eye[2]));
+    this.shaders.draw(now, this.lastFrame ? now - this.lastFrame : 0);
+    this.lastFrame = now;
   }
 
   private resize() {
@@ -229,6 +243,7 @@ export class PlayStage {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.shaders?.resize(w, h);
   }
 
   private onDown = (e: MouseEvent) => {
@@ -252,7 +267,7 @@ export class PlayStage {
     if (e.code === "KeyR") { this.reset(); return; }
     if (!["KeyW", "KeyA", "KeyS", "KeyD", "KeyE", "KeyQ", "Space", "ShiftLeft", "ShiftRight", "ControlLeft", "ControlRight"].includes(e.code)) return;
     if (!e.repeat && !this.keys.has(e.code)) {
-      const now = performance.now() / 1000, twice = now - (this.lastTap[e.code] ?? -9) < DOUBLE_TAP;
+      const now = e.timeStamp / 1000, twice = now - (this.lastTap[e.code] ?? -9) < DOUBLE_TAP;
       this.lastTap[e.code] = twice ? -9 : now;
       if (twice && e.code === "KeyW") this.sprintOn = true;
       if (twice && e.code === "Space") this.flyOn = !this.flyOn;
@@ -262,7 +277,7 @@ export class PlayStage {
     e.stopPropagation();
   };
   /* A tap counts from its press or its release, whichever is later (a slow first press still double-taps). */
-  private onKeyUp = (e: KeyboardEvent) => { if (this.keys.delete(e.code) && (this.lastTap[e.code] ?? -9) > 0) this.lastTap[e.code] = performance.now() / 1000; };
+  private onKeyUp = (e: KeyboardEvent) => { if (this.keys.delete(e.code) && (this.lastTap[e.code] ?? -9) > 0) this.lastTap[e.code] = e.timeStamp / 1000; };
   private onBlur = () => { this.keys.clear(); this.buttons = 0; };
 
   dispose() {
@@ -278,6 +293,7 @@ export class PlayStage {
     window.removeEventListener("keyup", this.onKeyUp, true);
     window.removeEventListener("blur", this.onBlur);
     this.ro.disconnect();
+    this.shaders.dispose();
     this.scene3.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose?.(); });
     for (const t of this.textures) t.dispose();
     this.renderer.dispose();
