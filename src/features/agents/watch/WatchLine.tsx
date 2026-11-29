@@ -10,20 +10,23 @@
  *     "quiet for N min" in a plain grey, not an alarm;
  *   · one press opens its newest steps (the row's log: one line per tool call) and what it is on now. Nothing opens
  *     by itself. Thinking is not in the chat's file, so none is shown or promised;
- *   · helpers (subagents) and background jobs are small rows under the chat that started them;
- *   · the coordinator's own line stands over its first chat (the column head is another lane's file).
+ *   · helpers (subagents) and background jobs are small rows under the chat that started them.
+ *
+ * 🪪 CARD (J's Builder marks, 24 Nov 2026): on a chat's card the line says less. No kind word or explainer ("redundant
+ * info"), no "quiet for 2 h" (the card's age says it), the model once (here while the card is shut; the model chip
+ * shows it open), no coordinator line over the first chat ("why is a coordinator in a coordinator"), and how many
+ * times it was compacted once anything records that.
  *
  * Kind, model, context, last step and the newest steps come with the lanes feed, so they show with any Helper.
  * Tokens spent, helpers and background jobs need the Helper's GET /lanes/watch: with an older Helper the opened line
  * says they stay unseen until the Helper on the PC is updated.
  */
 import * as React from "react";
-import { useLive } from "../feed";
 import type { LaneChat } from "../lanes";
 import { scrub } from "../privacy";
 import { TypeMark } from "./marks";
 import { useWatch, useWatching } from "./store";
-import { TYPE_MEANS, TYPE_TINT, TYPE_WORD, jobsOf, lastStepAt, liveWords, logOf, modelWords, tokens, typeOf, type AgentType, type HelperRow, type JobRow } from "./watch";
+import { TYPE_MEANS, TYPE_TINT, TYPE_WORD, compactionsOf, jobsOf, liveWords, logOf, modelWords, tokens, typeOf, type AgentType, type HelperRow, type JobRow } from "./watch";
 
 const SOFT = "#c9d3e6";
 const DIM = "#8e9bb3";
@@ -68,33 +71,46 @@ function SubJob({ j, now, priv }: { j: JobRow; now: number; priv: boolean }) {
   );
 }
 
-function Row({ chat, now, priv, over }: { chat: LaneChat; now: number; priv: boolean; over?: boolean }) {
+/** 📡 FEEDLINE: which of the line's parts J's checklist turned off (all shown when not given). */
+export interface WatchHide { model?: boolean; context?: boolean; compacted?: boolean; spent?: boolean }
+function Row({ chat, now, priv, open: full = false, inline = false, hide = {} }: { chat: LaneChat; now: number; priv: boolean; open?: boolean; inline?: boolean; hide?: WatchHide }) {
   const [open, setOpen] = React.useState(false);
   const mine = useWatch((s) => s.read?.chats[chat.id] ?? null);
   const read = useWatch((s) => s.read);
   const old = useWatch((s) => s.old);
   const type = typeOf(chat);
   const working = chat.state === "work";
-  const at = lastStepAt(chat, working ? mine?.spent?.at ?? null : null);
-  const live = chat.state === "done" ? { words: at ? liveWords(at, now, false).words.replace("last step", "finished") : "finished", quiet: false } : liveWords(at, now, working);
   /* The model shows with Private on too, as the row's own model chip does: it names nobody. Step words are scrubbed like every other sentence on the row. */
-  const model = modelWords(chat.model, chat.effort);
+  const model = hide.model ? "" : modelWords(chat.model, chat.effort);
   const log = logOf(chat);
   const newest = log.slice(-LINES).reverse();
   const onNow = working ? [...log].reverse().find((l) => l.kind === "run") ?? log[log.length - 1] ?? null : null;
   const helpers = mine?.helpers ?? [];
   const jobs = jobsOf(read, chat);
-  const spent = mine?.spent ?? null;
+  const spent = hide.spent ? null : mine?.spent ?? null;
+  const squeezed = hide.compacted ? null : compactionsOf(chat, mine?.spent ?? null);
+  const ctxOn = !hide.context && typeof chat.contextTokens === "number";
+  /* One sep between the parts that show, none in front of the first. */
+  const parts = [
+    model && !full ? <span key="m" data-watch-model="">{model}</span> : null,
+    ctxOn ? <span key="c" data-watch-context="" title="What it holds in its head at its last step. Not what it has spent.">context now {tokens(chat.contextTokens ?? 0)}{typeof chat.contextPct === "number" ? ` (${Math.round(chat.contextPct)}%)` : ""}</span> : null,
+    squeezed !== null ? <span key="k" data-watch-compactions={squeezed} title="How many times its context was compacted (summed up and started again).">compacted {squeezed}×</span> : null,
+    spent ? <span key="s" data-watch-spent="" title={`Every token of every request it has made (${spent.calls} requests), mostly re-reading its own context. It wrote ${tokens(spent.out)} of them.`}>spent so far {tokens(spent.total)}</span> : null,
+  ].filter(Boolean) as React.ReactElement[];
+  /* 💠 RIM (J, 24 Nov): a folded card is one line, so its watch words sit on the name's line, cut short with an
+     ellipsis (the whole line on hover); the newest steps and the helpers under it open with the card. */
+  if (inline) {
+    const words = [model, ctxOn ? `context now ${tokens(chat.contextTokens ?? 0)}${typeof chat.contextPct === "number" ? ` (${Math.round(chat.contextPct)}%)` : ""}` : "", squeezed !== null ? `compacted ${squeezed}×` : "", spent ? `spent so far ${tokens(spent.total)}` : ""].filter(Boolean).join(" · ");
+    if (!words) return null;
+    return (
+      <span data-watch={chat.id} data-watch-type={type} data-watch-inline="" title={words} className="min-w-0 flex-1 truncate" style={{ fontSize: 10.5, lineHeight: "16px", color: DIM, flexBasis: 40 }}>{words}</span>
+    );
+  }
   return (
-    <div data-watch={chat.id} data-watch-type={type} data-watch-open={open ? "1" : "0"} data-watch-over={over ? "1" : undefined} onClick={(e) => e.stopPropagation()}
-      className="flex flex-col gap-0.5" style={{ fontSize: 10.5, lineHeight: 1.45, color: DIM, ...(over ? { paddingBottom: 3, marginBottom: 3, borderBottom: "1px solid rgba(255,255,255,.14)" } : {}) }}>
+    <div data-watch={chat.id} data-watch-type={type} data-watch-open={open ? "1" : "0"} onClick={(e) => e.stopPropagation()}
+      className="flex flex-col gap-0.5" style={{ fontSize: 10.5, lineHeight: 1.45, color: DIM }}>
       <div className="flex flex-wrap items-center gap-x-1.5">
-        <TypeWord type={type} />
-        {over ? <b style={{ color: SOFT }}>{chat.code || chat.name}</b> : null}
-        {model ? <>{sep}<span data-watch-model="" title="The model this runs on, as its row says.">{model}</span></> : null}
-        {typeof chat.contextTokens === "number" ? <>{sep}<span data-watch-context="" title="Context now: what it holds in its head at its last step. Not what it has spent.">context now {tokens(chat.contextTokens)}{typeof chat.contextPct === "number" ? ` (${Math.round(chat.contextPct)}%)` : ""}</span></> : null}
-        {spent ? <>{sep}<span data-watch-spent="" title={`Spent so far: every token of every request it has made (${spent.calls} requests), mostly re-reading its own context. It wrote ${tokens(spent.out)} of them.`}>spent so far {tokens(spent.total)}</span></> : null}
-        {sep}<span data-watch-live="" data-quiet={live.quiet ? "1" : "0"} style={live.quiet ? { color: "#aeb6c4" } : undefined}>{live.words}</span>
+        {parts.map((p, k) => <React.Fragment key={k}>{k ? sep : null}{p}</React.Fragment>)}
         <button type="button" data-watch-press="" aria-expanded={open} aria-label={open ? "Put its newest steps away" : "Show its newest steps"} title={open ? "Put its newest steps away" : "Show its newest steps and what it is on now"} onClick={() => setOpen((o) => !o)}
           className="ml-auto inline-flex h-4 shrink-0 items-center rounded px-1" style={{ color: SOFT, background: "rgba(255,255,255,.1)" }}>{open ? "▾" : "▸"}</button>
       </div>
@@ -121,14 +137,8 @@ function Row({ chat, now, priv, over }: { chat: LaneChat; now: number; priv: boo
   );
 }
 
-/** The chat row's watch line; `first` (the column's first chat) also carries the line of the coordinator that runs it. */
-export function WatchLine({ chat, now, priv = false, first = false }: { chat: LaneChat; now: number; priv?: boolean; first?: boolean }) {
+/** The chat card's watch line. `open`: the card is open, so its model chip names the model and this line does not. */
+export function WatchLine({ chat, now, priv = false, open = false, inline = false, hide }: { chat: LaneChat; now: number; priv?: boolean; open?: boolean; inline?: boolean; hide?: WatchHide }) {
   useWatching();
-  const boss = useLive((s) => (first && chat.runBy ? s.lanes.feed?.coordinators.flatMap((c) => c.chats).find((x) => x.id === chat.runBy && typeOf(x) === "coordinator") ?? null : null));
-  return (
-    <>
-      {boss ? <Row chat={boss} now={now} priv={priv} over /> : null}
-      <Row chat={chat} now={now} priv={priv} />
-    </>
-  );
+  return <Row chat={chat} now={now} priv={priv} open={open} inline={inline} hide={hide} />;
 }

@@ -19,6 +19,7 @@ import { createPortal } from "react-dom";
 import type { LaneChat } from "../lanes";
 import { SafePicture } from "../RoundSwap";
 import { areaColour, cpuWords, memWords, pillShare, type OwnerCost } from "../manager";
+import { KitText } from "../skilltree/KitText";
 
 /** "5 min" → "5m", "5 h" → "5h", "12 s" → "12s", "3 d" → "3d". */
 export function tightAge(age: string): string {
@@ -50,9 +51,9 @@ export function usageOf(chat: LaneChat): { on: boolean; words: string } {
 
 export type PcBarLook = "a" | "b" | "c";
 export const PCBAR_KEY = "polio.manager.pcbar";
-/** The look in use: "a" unless this browser was told another (the picture round's three options). */
+/** The look in use: "b", J's pick of the round polish2-pcbar-1 (26 Nov: memory, the context ring, then the chat's last step), unless this browser was told another. */
 export function readPcBarLook(): PcBarLook {
-  try { const v = localStorage.getItem(PCBAR_KEY); return v === "b" || v === "c" ? v : "a"; } catch { return "a"; }
+  try { const v = localStorage.getItem(PCBAR_KEY); return v === "a" || v === "c" ? v : "b"; } catch { return "b"; }
 }
 
 /** RAM over the turn, per chat: what this page has read since it opened (never kept). */
@@ -110,12 +111,19 @@ export function turnHue(hex: string, deg: number): string {
 }
 
 /**
+ * 🪪 CARD mark 3 (J circled "memory ?" and the usage dot with no words, 24 Nov: read as clutter): while the Helper has
+ * not said what a chat uses on the PC, its card shows no bar at all. Set false to bring the "memory ?" bar back.
+ */
+export const FOLD_UNKNOWN_PC = true;
+
+/**
  * The PC-use bar of a chat pane. `cost` null: nothing of the chat runs on the PC (`pcKnown`), or the Helper has not
  * said yet. Hovering it tells each kind's share and the chat's usage (the pane shows them under the row).
  */
 export function PcBar({ chat, cost, heaviest, pcKnown, priv, look, last, onOver }: { chat: LaneChat; cost: OwnerCost | null; heaviest: number; pcKnown: boolean; priv: boolean; look: PcBarLook; last: string; onOver: (on: boolean) => void }) {
   const use = usageOf(chat);
   const trail = useTrail(chat.id, cost ? cost.memBytes : null);
+  if (FOLD_UNKNOWN_PC && !cost && !pcKnown) return null;
   const mem = cost ? (priv ? "memory" : memWords(cost.memBytes)) : pcKnown ? "0 MB" : "memory ?";
   const share = cost ? pillShare(cost.memBytes, heaviest) : 0;
   const cpu = cost ? cpuWords(cost.cpu).replace(/^CPU\s*/, "") : "";
@@ -134,7 +142,7 @@ export function PcBar({ chat, cost, heaviest, pcKnown, priv, look, last, onOver 
             {ctx}%
           </span>
         ) : null}
-        <span data-manager-pcbar-last="" className="min-w-0 flex-1 truncate" style={{ color: dim, fontWeight: 600 }}>{last}</span>
+        <span data-manager-pcbar-last="" className="min-w-0 flex-1 truncate" style={{ color: dim, fontWeight: 600 }}><KitText text={last} /></span>
       </>
     );
   } else if (look === "c") {

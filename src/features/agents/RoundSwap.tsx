@@ -27,8 +27,10 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { HELPER_ORIGIN } from "./context";
 import { ASK_URL } from "./Decisions";
-import { pictureKind, pictureUrl, type Crop } from "./lanes";
+import { STATE_COLOUR, chosenKeys, isMultiSet, pictureKind, pictureUrl, setOf, type Crop, type RoundSet } from "./lanes";
 import type { Slide } from "./manager";
+import { LiveBoundary, livePart } from "./live";
+import { setShownOption } from "./shownOption";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 const INK = "#f6f1ff", SOFT = "#d9d0ee";
@@ -39,10 +41,16 @@ export const STRIP_H = 44;
 const PAGE_ASPECT = 1523 / 1167;
 const WHOLE: Crop = { x: 0, y: 0, w: 1, h: 1 };
 
-type Option = { key: string; label: string; picture: string; crop: Crop; pick: boolean; desc: string };
+/** 🧩 SETPICK: `set` is the option's set in a several-set round ("" otherwise); `chosen`: J chose it for that set. */
+type Option = { key: string; label: string; picture: string; crop: Crop; pick: boolean; desc: string; set: string; chosen: boolean; /** 🧩 SETPICK 4 item 8: its look of the round's live part. */ variant?: string };
+/** The sets of a slide that need a choice each: a several-set round's; none for a question or a plain round. */
+export const setsOf = (s: Slide): RoundSet[] => (s.kind === "round" && isMultiSet(s.r) ? s.r.sets : []);
 export const optionsOf = (s: Slide): Option[] => s.kind === "question"
-  ? s.d.options.map((o) => ({ key: o.key, label: o.label, picture: o.picture ?? "", crop: WHOLE, pick: o.pick, desc: o.desc }))
-  : s.r.options.map((o) => ({ key: o.key, label: o.label, picture: o.picture ?? "", crop: o.crop ?? s.r.crop ?? WHOLE, pick: s.r.pick === o.key, desc: "" }));
+  ? s.d.options.map((o) => ({ key: o.key, label: o.label, picture: o.picture ?? "", crop: WHOLE, pick: o.pick, desc: o.desc, set: "", chosen: false }))
+  : s.r.options.map((o) => {
+    const set = isMultiSet(s.r) ? setOf(s.r, o.key) : undefined;
+    return { key: o.key, label: o.label, picture: o.picture ?? "", crop: o.crop ?? s.r.crop ?? WHOLE, pick: set ? set.pick === o.key : s.r.pick === o.key, desc: "", set: set?.key ?? "", chosen: !!set && chosenKeys(set).includes(o.key), ...(o.variant ? { variant: o.variant } : {}) };
+  });
 
 /** Item 8: the one picture a round is shown by (the big boxes' thumbnail): Claude's pick, else the first with a picture. */
 export function pickPicture(s: Slide, base: string): string {
@@ -173,11 +181,85 @@ function Pic({ src, kind, crop, w, h, title, attrs, style }: { src: string; kind
 }
 
 /**
+ * 🧩 SETPICK 4 Part D item 8 (J, 26 Nov: live Builder copies instead of pictures): an option of a live round, drawn as
+ * the real Builder part in its variant, in the same w×h box a picture would take; the picture (`fallback`) when this
+ * Builder has no such part registered, the option names no variant, or the part throws.
+ */
+export function LiveOption({ part, variant, w, h, attrs, style, fallback }: { part?: string; variant?: string; w: number; h: number; attrs?: Record<string, string>; style?: React.CSSProperties; fallback: React.ReactNode }) {
+  const Part = variant ? livePart(part) : null;
+  if (!Part) return <>{fallback}</>;
+  return (
+    <div {...attrs} data-live-option={variant} data-live-part={part} style={{ position: "relative", width: w, height: h, overflow: "hidden", ...style }}>
+      <LiveBoundary fallback={fallback}><Part variant={variant!} width={w} height={h} /></LiveBoundary>
+    </div>
+  );
+}
+const liveOf = (s: Slide) => (s.kind === "round" ? s.r.live?.part : undefined);
+
+/**
+ * 🧩 SETPICK 4 part F2 (J's mark 2, 27 Nov: "I should see only max 3 of these on screen at once with a wrap around cycle
+ * of options"): more than three options sit in a row of three, the one J is on in the middle and one each side; a step
+ * past the last comes round to the first, and back. Which options show, by index, for the one at `at` of `n`.
+ */
+export const RING_MAX = 3;
+export const ringView = (at: number, n: number): number[] => (n <= RING_MAX ? Array.from({ length: n }, (_, i) => i) : [swapStep(at, -1, n), swapStep(at, 0, n), swapStep(at, 1, n)]);
+
+/** One row of options as a wrap-around ring: the wheel over it, ← → and 1 to 9 (while it is the row in use) step it. */
+function OptionRing({ list, cell, gap, active, onActive }: { list: Option[]; cell: (o: Option, side?: () => void) => React.ReactNode; gap: number; active: boolean; onActive: () => void }) {
+  const [at, setAt] = React.useState(0);
+  const n = list.length;
+  const row = React.useRef<HTMLDivElement>(null);
+  const live = React.useRef({ n, active });
+  live.current = { n, active };
+  React.useEffect(() => {
+    const el = row.current;
+    if (!el) return;
+    let last = 0;
+    const wheel = (e: WheelEvent) => {
+      if (live.current.n <= RING_MAX) return;
+      e.preventDefault(); e.stopPropagation();
+      const d = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+      if (Math.abs(d) < 4 || Date.now() - last < 160) return;
+      last = Date.now();
+      setAt((a) => swapStep(a, d > 0 ? 1 : -1, live.current.n));
+    };
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => el.removeEventListener("wheel", wheel);
+  }, []);
+  React.useEffect(() => {
+    if (!active || n <= RING_MAX) return;
+    const key = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+      if (document.querySelector("[data-swap]")) return;
+      if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); e.stopPropagation(); setAt((a) => swapStep(a, e.key === "ArrowRight" ? 1 : -1, n)); }
+      else if (/^[1-9]$/.test(e.key) && Number(e.key) <= n) { e.preventDefault(); e.stopPropagation(); setAt(Number(e.key) - 1); }
+    };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, [active, n]);
+  const shown = ringView(at, n);
+  return (
+    <div ref={row} data-option-ring={n} data-ring-at={n > RING_MAX ? at : undefined} data-ring-active={active ? "1" : "0"} onMouseEnter={onActive} className="relative flex items-start justify-center" style={{ gap }}>
+      {shown.map((i, k) => {
+        const o = list[i]!, mid = n <= RING_MAX || k === 1;
+        return (
+          <div key={`${o.key}:${k}`} data-ring-pos={n <= RING_MAX ? undefined : mid ? "mid" : "side"} style={{ opacity: mid ? 1 : 0.62, transition: "opacity .2s" }}>
+            {cell(o, mid ? undefined : () => setAt(i))}
+          </div>
+        );
+      })}
+      {n > RING_MAX ? <span data-ring-count="" className="pointer-events-none absolute right-0 top-1 rounded-full font-bold" style={{ padding: "1px 8px", fontSize: 11, color: "#04121c", background: "rgba(255,255,255,.88)", textShadow: "none" }}>{at + 1} of {n}</span> : null}
+    </div>
+  );
+}
+
+/**
  * Item 6: the round view's options, a plain grid straight on the nebula, as large as the space allows for their shape.
  * Each cell: the picture, the letter and short label (Claude's pick marked), Choose. Pressing a picture opens it full
  * screen (items 1 to 4).
  */
-export function RoundGrid({ slide, base, onChoose }: { slide: Slide; base: string; onChoose: (s: Slide, key: string) => Promise<string> }) {
+export function RoundGrid({ slide, base, onChoose, onAnswer }: { slide: Slide; base: string; onChoose: (s: Slide, key: string) => Promise<string>; onAnswer?: OnAnswer }) {
   const options = React.useMemo(() => optionsOf(slide), [slide]);
   const [box, size] = useSize<HTMLDivElement>();
   const [said, setSaid] = React.useState("");
@@ -188,9 +270,44 @@ export function RoundGrid({ slide, base, onChoose }: { slide: Slide; base: strin
   const nat = useNatural(urls);
   const first = options.find((o) => pictureKind(o.picture) === "image");
   const aspect = shapeOf(first ? nat[pictureUrl(base, first.picture)] : undefined, first?.crop ?? WHOLE);
-  const UNDER = 58, GAP = 12;
-  const fit = gridFit(options.length, aspect, size.w, size.h, UNDER, GAP);
+  const UNDER = 58, GAP = 12, SET_HEAD = 30;
+  /* 🧩 SETPICK: a several-set round is one row a set, each under its own line (what it asks, and what J chose). */
+  const sets = setsOf(slide);
+  const widest = Math.min(RING_MAX, Math.max(1, ...sets.map((x) => x.options.length)));
+  /* 🧩 SETPICK 4 part F2: the row the keys step (the one under the pointer last; the first not yet chosen at the start). */
+  const [rowOn, setRowOn] = React.useState<string>("");
+  React.useEffect(() => { setRowOn(""); }, [slide.id]);
+  const rowKey = rowOn || sets.find((x) => !x.chosen)?.key || sets[0]?.key || "";
+  const setFit = (() => {
+    if (!sets.length) return null;
+    const cellW = (size.w - GAP * (widest - 1)) / widest, picH = (size.h - 26 - GAP * sets.length) / sets.length - UNDER - SET_HEAD;
+    /* Never smaller than a picture J can still read; the view scrolls when three rows do not fit. */
+    const pw = Math.floor(Math.max(Math.min(cellW, picH * aspect), Math.min(cellW, 150 * aspect)));
+    return { cols: widest, pw: Math.max(0, pw), ph: Math.max(0, Math.floor(pw / aspect)) };
+  })();
+  const ringed = !sets.length && options.length > RING_MAX;
+  const fit = setFit ?? (ringed ? (() => { const pw = Math.floor(Math.max(0, Math.min((size.w - GAP * 2) / 3, (size.h - UNDER - 8) * aspect))); return { cols: 3, pw, ph: Math.floor(pw / aspect) }; })() : gridFit(options.length, aspect, size.w, size.h, UNDER, GAP));
   const drawing = drawingOf(slide);
+  const cell = (o: Option, side?: () => void) => {
+    const i = options.indexOf(o), kind = pictureKind(o.picture), src = kind ? pictureUrl(base, o.picture) : "";
+    return (
+      <div key={o.key} data-manager-slide-option={o.key} className="flex min-w-0 flex-col gap-1">
+        <button type="button" data-round-open={o.key} title={side ? "Bring this one to the middle" : "Full screen: swap with ← →"} onClick={() => (side ? side() : setFull(i))} style={{ padding: 0, border: 0, background: "none", cursor: side ? "pointer" : "zoom-in", display: "block" }}>
+          <LiveOption part={liveOf(slide)} variant={o.variant} w={fit.pw} h={fit.ph} attrs={{ "data-manager-slide-live": o.key }} style={{ borderRadius: 4, ...(o.chosen ? { boxShadow: "0 0 0 2px #3dffae" } : null) }}
+            fallback={<Pic src={src} kind={kind} crop={o.crop} w={fit.pw} h={fit.ph} title={`${o.label}, as drawn`} attrs={{ "data-manager-slide-picture": o.key }} style={{ borderRadius: 4, ...(o.chosen ? { boxShadow: "0 0 0 2px #3dffae" } : null) }} />} />
+        </button>
+        <div className="flex min-w-0 items-center gap-2" style={{ height: UNDER - 8 }}>
+          <span className="min-w-0 flex-1 truncate" title={o.desc || o.label} style={{ fontSize: 13, color: INK, textShadow: "0 1px 3px #000" }}>
+            <b>{o.key.toUpperCase()}</b> {o.label}{o.pick ? <span data-round-pick="" className="ml-1 rounded-full px-1.5 font-bold" style={{ fontSize: 10, color: "#04140b", background: "#3dffae", textShadow: "none" }}>pick</span> : null}
+          </span>
+          <button type="button" data-manager-slide-choose={o.key} data-round-chosen={o.chosen ? "" : undefined} aria-pressed={o.set ? o.chosen : undefined} className="shrink-0 rounded-md font-black"
+            style={{ padding: "4px 14px", fontSize: 13, color: o.chosen ? "#04140b" : "#04121c", background: o.chosen ? "#3dffae" : "#fff", textShadow: "none" }}
+            onClick={() => void onChoose(slide, o.key).then(setSaid)}>{o.chosen ? "✓ Chosen" : "Choose"}</button>
+        </div>
+      </div>
+    );
+  };
+  const done = sets.filter((x) => x.chosen).length;
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       {drawing ? (
@@ -199,53 +316,72 @@ export function RoundGrid({ slide, base, onChoose }: { slide: Slide; base: strin
             style={{ height: 24, padding: "0 10px", borderRadius: 7, fontSize: 11.5, fontWeight: 700, color: INK, background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.26)" }}>{drawingOpen ? "Hide your drawing" : "Your drawing"}</button>
         </div>
       ) : null}
-      <div ref={box} className="relative min-h-0 flex-1">
+      <div ref={box} className="relative min-h-0 flex-1" style={sets.length ? { overflowY: "auto" } : undefined}>
         {drawingOpen && drawing ? (
           <div data-round-drawing-view="" className="absolute inset-0 z-10 grid place-items-center" style={{ background: "rgba(0,0,0,.82)" }} onClick={() => setDrawingOpen(false)}>
             {(() => { const u = pictureUrl(base, drawing.picture), a = shapeOf(nat[u], drawing.crop), w = Math.min(size.w, size.h * a); return <Pic src={u} kind="image" crop={drawing.crop} w={Math.floor(w)} h={Math.floor(w / a)} title="Your drawing" />; })()}
           </div>
         ) : null}
-        <div data-manager-slide-options={fit.cols} className="grid content-center justify-center" style={{ gap: GAP, gridTemplateColumns: `repeat(${fit.cols}, ${fit.pw}px)`, height: "100%" }}>
-          {fit.pw > 0 ? options.map((o, i) => {
-            const kind = pictureKind(o.picture), src = kind ? pictureUrl(base, o.picture) : "";
-            return (
-              <div key={o.key} data-manager-slide-option={o.key} className="flex min-w-0 flex-col gap-1">
-                <button type="button" data-round-open={o.key} title="Full screen: swap with ← →" onClick={() => setFull(i)} style={{ padding: 0, border: 0, background: "none", cursor: "zoom-in", display: "block" }}>
-                  <Pic src={src} kind={kind} crop={o.crop} w={fit.pw} h={fit.ph} title={`${o.label}, as drawn`} attrs={{ "data-manager-slide-picture": o.key }} style={{ borderRadius: 4 }} />
-                </button>
-                <div className="flex min-w-0 items-center gap-2" style={{ height: UNDER - 8 }}>
-                  <span className="min-w-0 flex-1 truncate" title={o.desc || o.label} style={{ fontSize: 13, color: INK, textShadow: "0 1px 3px #000" }}>
-                    <b>{o.key.toUpperCase()}</b> {o.label}{o.pick ? <span data-round-pick="" className="ml-1 rounded-full px-1.5 font-bold" style={{ fontSize: 10, color: "#04140b", background: "#3dffae", textShadow: "none" }}>pick</span> : null}
-                  </span>
-                  <button type="button" data-manager-slide-choose={o.key} className="shrink-0 rounded-md font-black" style={{ padding: "4px 14px", fontSize: 13, color: "#04121c", background: "#fff", textShadow: "none" }}
-                    onClick={() => void onChoose(slide, o.key).then(setSaid)}>Choose</button>
+        {sets.length ? (
+          <div data-round-sets={sets.length} data-round-sets-done={done} className="flex flex-col" style={{ gap: GAP }}>
+            <p data-round-sets-progress="" className="m-0" style={{ fontSize: 12.5, color: SOFT, textShadow: "0 1px 3px #000" }}><b style={{ color: INK }}>{done} of {sets.length} chosen</b> · one choice in each row; this closes when every row has one</p>
+            {fit.pw > 0 ? sets.map((x) => (
+              <section key={x.key} data-round-set={x.key} data-round-set-chosen={x.chosen} className="flex flex-col gap-1.5">
+                <div className="flex items-center gap-2" style={{ height: SET_HEAD - 6, fontSize: 13.5, color: INK, textShadow: "0 1px 3px #000" }}>
+                  <b data-round-set-label="" className="min-w-0 truncate">{x.label}</b>
+                  {x.chosen
+                    ? <span data-round-set-done="" className="shrink-0 rounded-full px-2 font-bold" style={{ fontSize: 11, color: "#04140b", background: "#3dffae", textShadow: "none" }}>✓ {x.options.includes(x.chosen) ? x.chosen.toUpperCase() : "answered"}</span>
+                    : <span className="shrink-0 rounded-full px-2 font-bold" style={{ fontSize: 11, color: "#fff", background: "#ff4d4d", textShadow: "none" }}>choose one</span>}
                 </div>
-              </div>
-            );
-          }) : null}
-        </div>
+                <div data-manager-slide-options={x.options.length}>
+                  <OptionRing key={`${slide.id}:${x.key}`} list={options.filter((o) => o.set === x.key)} cell={cell} gap={GAP} active={rowKey === x.key} onActive={() => setRowOn(x.key)} />
+                </div>
+              </section>
+            )) : null}
+          </div>
+        ) : (
+          ringed ? (
+            <div data-manager-slide-options={options.length} className="flex h-full flex-col justify-center">
+              {fit.pw > 0 ? <OptionRing key={slide.id} list={options} cell={cell} gap={GAP} active onActive={() => {}} /> : null}
+            </div>
+          ) : (
+            <div data-manager-slide-options={fit.cols} className="grid content-center justify-center" style={{ gap: GAP, gridTemplateColumns: `repeat(${fit.cols}, ${fit.pw}px)`, height: "100%" }}>
+              {fit.pw > 0 ? options.map((o) => cell(o)) : null}
+            </div>
+          )
+        )}
       </div>
-      {said ? <p data-manager-slide-said="" role="status" className="m-0" style={{ fontSize: 12, color: "#ffc9c9" }}>{said}</p> : null}
-      {full !== null ? <RoundSwap slide={slide} base={base} start={full} onChoose={onChoose} onClose={() => setFull(null)} /> : null}
+      {said ? <p data-manager-slide-said="" role="status" className="m-0" style={{ fontSize: 12, color: /^(Not|Off)/.test(said) ? "#ffc9c9" : "#b8f5c8" }}>{said}</p> : null}
+      {/* 🎨 ICONS (J, 28 Nov 01:38: "they should be singled out in the workspace so they can be zoomed in … puts me in a
+          void i dont like to be in"): a pressed picture opens alone on the board it was pressed on, zoomable, not on black. */}
+      {full !== null ? <RoundSwap slide={slide} base={base} start={full} onChoose={onChoose} onAnswer={onAnswer} onClose={() => setFull(null)} inStage /> : null}
     </div>
   );
 }
 
+/**
+ * 🧩 SETPICK 3: an answer of several picks and a line of J's own for a round: `picks` is a set's key ("" for a plain
+ * round) to the option keys chosen in it. Says what happened ("" when saved and the round is done).
+ */
+export type OnAnswer = (s: Slide, picks: Record<string, string[]>, note: string) => Promise<string>;
+/** The zoomed picture's slim side border, and the answer line's height above the bottom bar. */
+export const SIDE = 10, ANSWER_H = 38;
+
 /** What the round view mounts: a press that opens the full-screen view (and opens it at once when J asked for that). */
-export function SwapButton({ slide, base, onChoose, style }: { slide: Slide; base: string; onChoose: (s: Slide, key: string) => Promise<string>; style?: React.CSSProperties }) {
+export function SwapButton({ slide, base, onChoose, onAnswer, style }: { slide: Slide; base: string; onChoose: (s: Slide, key: string) => Promise<string>; onAnswer?: OnAnswer; style?: React.CSSProperties }) {
   const [open, setOpen] = React.useState(readFirst);
   /* A new round in the view: straight here again if J asked for that, else the view as it was. */
   React.useEffect(() => { setOpen((was) => was || readFirst()); }, [slide.id]);
   if (!optionsOf(slide).some((o) => pictureKind(o.picture))) return null;
   return (
     <>
-      <button type="button" data-swap-open={slide.id} title="Full screen: swap the options with ← →, hold Space to flick back" style={style} onClick={() => setOpen(true)}>⛶ Full screen</button>
-      {open ? <RoundSwap key={slide.id} slide={slide} base={base} onChoose={onChoose} onClose={() => setOpen(false)} /> : null}
+      <button type="button" data-swap-open={slide.id} title="One at a time on the board: swap with ← →, zoom with the wheel, hold Space to flick back" style={style} onClick={() => setOpen(true)}>⛶ One at a time</button>
+      {open ? <RoundSwap key={slide.id} slide={slide} base={base} onChoose={onChoose} onAnswer={onAnswer} onClose={() => setOpen(false)} inStage /> : null}
     </>
   );
 }
 
-export function RoundSwap({ slide, base, start = 0, onChoose, onClose }: { slide: Slide; base: string; start?: number; onChoose: (s: Slide, key: string) => Promise<string>; onClose: () => void }) {
+export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose, inStage = false }: { slide: Slide; base: string; start?: number; onChoose: (s: Slide, key: string) => Promise<string>; onAnswer?: OnAnswer; onClose: () => void; /** 🧩 SETPICK 3: fills the box it is put in (the space right of the panel) instead of the whole screen. */ inStage?: boolean }) {
   const options = React.useMemo(() => optionsOf(slide), [slide]);
   const [at, setAt] = React.useState(() => Math.min(Math.max(0, start), Math.max(0, options.length - 1)));
   /* The option seen before this one (Space flicks to it), and whether Space is held now. */
@@ -265,6 +401,23 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onClose }: { slide
   }, [n]);
   const shown = held && prev !== null ? prev : at;
   const o = options[shown];
+  /* 🎯 PANELPICKS: the option on screen, for Tweak and the chat line (cleared when the swap view closes). */
+  React.useEffect(() => { setShownOption(o ? { id: slide.id, key: o.key, label: o.label } : null); }, [slide.id, o?.key, o?.label]);
+  React.useEffect(() => () => setShownOption(null), []);
+  /* 🧩 SETPICK 4 Part E item 11 (J, 26 Nov: "middle one being zoomable and movable"): the one in view zooms with the
+     wheel (toward the pointer) and moves with a drag; a double-click, 0, or the chip puts it back to fit. A new option
+     starts at fit. */
+  const [zv, setView] = React.useState({ z: 1, x: 0, y: 0 });
+  /* 🎨 ICONS (J, 28 Nov 01:47: "switching options shouldnt zoom me out too"): a swap keeps the zoom and place; only a
+     new round starts at fit. */
+  React.useEffect(() => { setView({ z: 1, x: 0, y: 0 }); }, [slide.id]);
+  const drag = React.useRef<{ px: number; py: number; x: number; y: number } | null>(null);
+  const zoomAt = (factor: number, cx: number, cy: number) => setView((v) => {
+    const z = Math.max(1, Math.min(8, v.z * factor));
+    if (z === 1) return { z: 1, x: 0, y: 0 };
+    const k = z / v.z;
+    return { z, x: cx - (cx - v.x) * k, y: cy - (cy - v.y) * k };
+  });
 
   /* Keys are heard first and not passed on: the round view and the Builder underneath have their own use for them. */
   const live = React.useRef({ at, go, onClose, n, tweaking });
@@ -281,15 +434,21 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onClose }: { slide
       else if (e.key === "ArrowLeft") L.go(swapStep(L.at, -1, L.n));
       else if (/^[1-9]$/.test(e.key) && Number(e.key) <= L.n) L.go(Number(e.key) - 1);
       else if (e.key === " " || e.code === "Space") setHeld(true);
+      else if (e.key === "+" || e.key === "=") setView((v) => ({ ...v, z: Math.min(8, v.z * 1.25) }));
+      else if (e.key === "-") setView((v) => (v.z / 1.25 <= 1 ? { z: 1, x: 0, y: 0 } : { ...v, z: v.z / 1.25 }));
+      else if (e.key === "0") setView({ z: 1, x: 0, y: 0 });
       else if (e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "PageUp" || e.key === "PageDown") { /* swallowed: no stepping rounds behind the view */ }
       else used = false;
       if (used) { e.preventDefault(); e.stopImmediatePropagation(); }
     };
     const up = (e: KeyboardEvent) => {
       if (e.key === " " || e.code === "Space") {
+        /* 🎯 PANELPICKS (J, 29 Nov: "buttons dont work"): letting go of Space always ends the flick, even in a field,
+           or a Space pressed before the focus moved left "held" on and every letter showed the old option. */
+        setHeld(false);
         const t = e.target as HTMLElement | null;
         if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
-        e.preventDefault(); e.stopImmediatePropagation(); setHeld(false);
+        e.preventDefault(); e.stopImmediatePropagation();
       }
     };
     const lost = () => setHeld(false);
@@ -299,6 +458,24 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onClose }: { slide
     return () => { window.removeEventListener("keydown", down, true); window.removeEventListener("keyup", up, true); window.removeEventListener("blur", lost); };
   }, []);
 
+  /* 🧩 SETPICK 3: the answer line. `staged`: the pictures J added to his answer and has not sent yet, in the order added. */
+  const [staged, setStaged] = React.useState<string[]>([]);
+  const [line, setLine] = React.useState("");
+  const round = slide.kind === "round" ? slide.r : null;
+  const saved = round ? round.sets.flatMap((x) => chosenKeys(x)) : [];
+  const canAdd = !!round && !!onAnswer && !!o;
+  const add = () => { if (o) { setStaged((k) => (k.includes(o.key) ? k.filter((x) => x !== o.key) : [...k, o.key])); setSaid(""); } };
+  const sendAnswer = async () => {
+    if (busy || !round || !onAnswer || !staged.length) return;
+    const picks: Record<string, string[]> = {};
+    for (const k of staged) { const set = setOf(round, k); if (set) picks[set.key] = [...(picks[set.key] ?? []), k]; }
+    setBusy(true);
+    const r = await onAnswer(slide, picks, line.trim());
+    setBusy(false);
+    if (/^Not/.test(r)) { setSaid(r); return; }
+    setSaid(r || `Sent ${staged.map((k) => k.toUpperCase()).join(" + ")}.`); setStaged([]); setLine("");
+  };
+  const chat = slide.chat, tone = chat ? STATE_COLOUR[chat.state] : "rgba(255,255,255,.4)";
   const choose = async () => {
     if (busy || !o) return;
     setBusy(true);
@@ -319,26 +496,65 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onClose }: { slide
   };
 
   const btn: React.CSSProperties = { height: 28, padding: "0 12px", borderRadius: 7, fontSize: 12, fontWeight: 700, color: INK, background: "rgba(255,255,255,.12)", border: "1px solid rgba(255,255,255,.28)", fontFamily: mono, cursor: "pointer" };
-  return createPortal(
-    <div data-swap={slide.id} data-swap-at={options[at]?.key ?? ""} data-swap-shown={o?.key ?? ""} data-swap-held={held ? "1" : "0"} role="dialog" aria-modal="true" aria-label={`${slide.title}, full screen`}
-      className="fixed inset-0" style={{ zIndex: 2147483646, background: "#000", color: INK, fontFamily: mono }} onWheel={(e) => e.stopPropagation()}>
+  const view = (
+    <div data-swap={slide.id} data-swap-in-stage={inStage ? "1" : undefined} data-swap-at={options[at]?.key ?? ""} data-swap-shown={o?.key ?? ""} data-swap-held={held ? "1" : "0"} role="dialog" aria-modal="true" aria-label={`${slide.title}, full screen`}
+      className={inStage ? "absolute inset-0" : "fixed inset-0"} style={{ zIndex: inStage ? 6 : 2147483646, background: inStage ? "transparent" : "#000", color: INK, fontFamily: mono, textShadow: "none" }} onWheel={(e) => e.stopPropagation()}>
+      {/* 🎨 ICONS: on the board, the round's grid, bar and words step out of sight while one picture is singled out. */}
+      {inStage ? <style data-swap-veil="">{"[data-slide-main] *{visibility:hidden}[data-swap-in-stage],[data-swap-in-stage] *{visibility:visible}"}</style> : null}
       {/* Every picture laid out at once, only the one in view shown: the swap is instant and nothing moves. */}
-      <div ref={stage} data-swap-stage="" className="absolute" style={{ left: 0, top: 0, right: 0, bottom: STRIP_H }}>
+      {/* 🧩 SETPICK 3 (J: "zoomed images … should atleast have a slim border on the left and right side"): the picture
+          never reaches the sides, carries a slim edge left and right in its chat's colour, and stops above the answer line. */}
+      <div ref={stage} data-swap-stage="" data-swap-zoom={zv.z.toFixed(2)} className="absolute overflow-hidden" style={{ left: SIDE, top: 0, right: SIDE, bottom: STRIP_H + ANSWER_H, cursor: zv.z > 1 ? (drag.current ? "grabbing" : "grab") : "zoom-in", touchAction: "none" }}
+        onWheel={(e) => { const r = e.currentTarget.getBoundingClientRect(); zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2); }}
+        onDoubleClick={() => setView({ z: 1, x: 0, y: 0 })}
+        onPointerDown={(e) => { if (zv.z <= 1 || e.button !== 0) return; e.currentTarget.setPointerCapture(e.pointerId); drag.current = { px: e.clientX, py: e.clientY, x: zv.x, y: zv.y }; }}
+        onPointerMove={(e) => { const d = drag.current; if (d) setView((v) => ({ ...v, x: d.x + e.clientX - d.px, y: d.y + e.clientY - d.py })); }}
+        onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}>
+        <div data-swap-pan="" className="absolute inset-0" style={{ transform: `translate(${zv.x}px, ${zv.y}px) scale(${zv.z})`, transformOrigin: "50% 50%", transition: drag.current ? "none" : "transform .12s ease-out" }}>
         {size.w > 0 ? options.map((x, i) => {
           const kind = pictureKind(x.picture), src = kind ? pictureUrl(base, x.picture) : "", on = i === shown;
           const a = shapeOf(nat[src], x.crop), w = Math.floor(Math.min(size.w, size.h * a)), h = Math.floor(w / a);
-          return <Pic key={x.key} src={src} kind={kind} crop={x.crop} w={w} h={h} title={`${x.key.toUpperCase()} ${x.label}`} attrs={{ "data-swap-picture": x.key, "data-on": on ? "1" : "0" }}
-            style={{ position: "absolute", left: Math.round((size.w - w) / 2), top: Math.round((size.h - h) / 2), visibility: on ? "visible" : "hidden" }} />;
+          /* 🎨 ICONS (J, 28 Nov 01:45: "the black bars are problematic put the image in the workspace"): on the board the
+             picture sits on the workspace like any part, no bars or black behind it; full screen keeps its slim edges. */
+          const placed: React.CSSProperties = { position: "absolute", left: Math.round((size.w - w) / 2), top: Math.round((size.h - h) / 2), visibility: on ? "visible" : "hidden", ...(inStage ? { background: "transparent", boxShadow: "0 8px 30px rgba(0,0,0,.45)" } : { boxShadow: `-2px 0 0 ${tone}, 2px 0 0 ${tone}` }) };
+          return <LiveOption key={x.key} part={liveOf(slide)} variant={x.variant} w={w} h={h} attrs={{ "data-swap-live": x.key, "data-on": on ? "1" : "0" }} style={placed}
+            fallback={<Pic src={src} kind={kind} crop={x.crop} w={w} h={h} title={`${x.key.toUpperCase()} ${x.label}`} attrs={{ "data-swap-picture": x.key, "data-on": on ? "1" : "0" }} style={placed} />} />;
         }) : null}
+        </div>
+        {zv.z > 1 ? <button type="button" data-swap-zoom-reset="" title="Back to fit (0, or a double-click)" onClick={() => setView({ z: 1, x: 0, y: 0 })} onPointerDown={(e) => e.stopPropagation()}
+          className="absolute right-2 top-2 rounded-full font-bold" style={{ padding: "2px 10px", fontSize: 11.5, color: "#04121c", background: "#fff", border: 0 }}>{Math.round(zv.z * 100)} % · fit</button> : null}
       </div>
+      {/* 🧩 SETPICK 3 (J: "above the bottom bar I should see my answer chosen be added to a dedicated line that has the
+          icon of the chat its going to"): what is chosen, as chips after the chat's icon, and J's own line about it. */}
+      <form data-swap-answer="" data-swap-answer-to={chat?.id ?? ""} className="absolute flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); void sendAnswer(); }}
+        style={{ left: 0, right: 0, bottom: STRIP_H, height: ANSWER_H, padding: "0 10px", background: "rgba(10,6,18,.96)", borderTop: `1px solid ${tone}`, fontSize: 12.5 }}>
+        <span data-swap-answer-chat="" className="inline-flex shrink-0 items-center gap-1.5 rounded-full" title={chat ? `Your answer goes to ${chat.code || chat.name}` : "Your answer"} style={{ height: 24, padding: "0 9px 0 4px", border: `1px solid ${tone}`, color: "#fff", fontWeight: 800 }}>
+          <span data-swap-answer-icon="" aria-hidden className="inline-flex items-center justify-center" style={{ fontSize: 14, lineHeight: 1, padding: "2px 3px", borderRadius: 6, background: "rgba(255,255,255,.86)" }}>{(chat?.emoji ?? "").trim() || "💬"}</span>
+          {chat?.code || slide.who}
+        </span>
+        {saved.map((k) => <span key={`s:${k}`} data-swap-answer-chip={k} data-saved="1" className="shrink-0 rounded-full font-bold" style={{ padding: "2px 9px", fontSize: 12, color: "#04140b", background: "#3dffae" }}>✓ {k.toUpperCase()}</span>)}
+        {staged.map((k, i) => (
+          <React.Fragment key={`a:${k}`}>
+            {i ? <span aria-hidden style={{ color: SOFT }}>+</span> : null}
+            <button type="button" data-swap-answer-chip={k} data-saved="0" title="Take it off your answer" onClick={() => setStaged((x) => x.filter((y) => y !== k))} className="shrink-0 rounded-full font-bold" style={{ padding: "2px 9px", fontSize: 12, color: "#04121c", background: "#fff", border: 0, cursor: "pointer" }}>{k.toUpperCase()} ✕</button>
+          </React.Fragment>
+        ))}
+        {canAdd ? (
+          <>
+            <input data-swap-answer-line="" aria-label="A line about this choice" placeholder={staged.length ? (staged.length > 1 ? "A line about these two: combine them, or both win…" : "A line about this choice…") : "＋ Add a picture to your answer; add two to combine them or choose both"} value={line} disabled={!staged.length} onChange={(e) => setLine(e.target.value)}
+              style={{ flex: 1, minWidth: 0, height: 26, padding: "0 10px", borderRadius: 7, border: "1px solid rgba(255,255,255,.24)", background: "rgba(0,0,0,.6)", color: "#fff", font: `12px ${mono}` }} />
+            <button type="submit" data-swap-answer-send="" disabled={busy || !staged.length} style={{ ...btn, height: 26, color: "#04121c", background: "#fff", borderColor: "#fff", fontWeight: 900, opacity: busy || !staged.length ? 0.45 : 1 }}>Send{staged.length ? ` ${staged.map((k) => k.toUpperCase()).join(" + ")}` : ""}</button>
+          </>
+        ) : <span className="flex-1" />}
+      </form>
       <div data-swap-strip="" className="absolute flex items-center gap-2" style={{ left: 0, right: 0, bottom: 0, height: STRIP_H, padding: "0 10px", background: "rgba(10,6,18,.96)", borderTop: "1px solid rgba(255,255,255,.14)", fontSize: 12.5 }}>
         <div className="flex gap-1">
           {options.map((x, i) => (
-            <button key={x.key} type="button" data-swap-letter={x.key} aria-pressed={i === shown} title={x.label} onClick={() => go(i)}
+            <button key={x.key} type="button" data-swap-letter={x.key} aria-pressed={i === shown} title={x.label} onClick={() => { setHeld(false); go(i); }}
               style={{ ...btn, width: 32, padding: 0, fontWeight: 900, ...(i === shown ? { color: "#04121c", background: "#fff", borderColor: "#fff" } : null) }}>{x.key.toUpperCase()}</button>
           ))}
         </div>
-        <span data-swap-label="" className="min-w-0 truncate" style={{ flex: tweaking ? "0 1 auto" : 1 }}><b>{o?.key.toUpperCase()}</b> {o?.label}{held ? <span style={{ color: SOFT }}> · held</span> : null}</span>
+        <span data-swap-label="" className="min-w-0 truncate" style={{ flex: tweaking ? "0 1 auto" : 1 }}>{o?.set ? <span data-swap-set={o.set} style={{ color: SOFT }}>{setsOf(slide).find((x) => x.key === o.set)?.label} · </span> : null}<b>{o?.key.toUpperCase()}</b> {o?.label}{o?.chosen ? <span data-swap-chosen="" style={{ color: "#3dffae" }}> · ✓ chosen</span> : null}{held ? <span style={{ color: SOFT }}> · held</span> : null}</span>
         {tweaking ? (
           <form className="flex min-w-0 flex-1 gap-1" onSubmit={(e) => { e.preventDefault(); void tweak(); }}>
             <input data-swap-tweak-words="" autoFocus aria-label={`Tweak ${o?.key.toUpperCase()}`} placeholder={`Tweak ${o?.key.toUpperCase()}: what to change…`} value={words} onChange={(e) => setWords(e.target.value)}
@@ -348,13 +564,14 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onClose }: { slide
         ) : null}
         {said ? <span data-swap-said="" role="status" className="truncate" style={{ maxWidth: 320, color: /^Not/.test(said) ? "#ffc9c9" : "#b8f5c8" }}>{said}</span> : null}
         <button type="button" data-swap-choose={o?.key ?? ""} disabled={busy} onClick={() => void choose()} style={{ ...btn, color: "#04121c", background: "#fff", borderColor: "#fff", fontWeight: 900 }}>Choose {o?.key.toUpperCase()}</button>
+        {canAdd ? <button type="button" data-swap-add={o?.key ?? ""} aria-pressed={!!o && staged.includes(o.key)} disabled={busy} onClick={add} title="Put this picture on your answer line, to choose two or combine them" style={{ ...btn, ...(o && staged.includes(o.key) ? { color: "#04121c", background: "#3dffae", borderColor: "#3dffae" } : null) }}>{o && staged.includes(o.key) ? `✓ ${o.key.toUpperCase()} added` : `＋ Add ${o?.key.toUpperCase()}`}</button> : null}
         <button type="button" data-swap-tweak={o?.key ?? ""} aria-pressed={tweaking} onClick={() => setTweaking((t) => !t)} style={btn}>Tweak</button>
         <label data-swap-first={first ? "on" : "off"} className="flex items-center gap-1" title="Every round you open comes straight to this view" style={{ fontSize: 11, color: SOFT, cursor: "pointer" }}>
-          <input type="checkbox" checked={first} onChange={(e) => { setFirst(e.target.checked); keepFirst(e.target.checked); }} /> Open rounds full screen
+          <input type="checkbox" checked={first} onChange={(e) => { setFirst(e.target.checked); keepFirst(e.target.checked); }} /> Open rounds one at a time
         </label>
-        <button type="button" data-swap-close="" aria-label="Leave full screen (Esc)" title="Leave (Esc)" onClick={onClose} style={{ ...btn, width: 30, padding: 0 }}>✕</button>
+        <button type="button" data-swap-close="" aria-label={inStage ? "Back to the grid (Esc)" : "Leave full screen (Esc)"} title={inStage ? "Back to the grid (Esc)" : "Leave (Esc)"} onClick={onClose} style={{ ...btn, ...(inStage ? { padding: "0 10px" } : { width: 30, padding: 0 }) }}>{inStage ? "▦ Grid" : "✕"}</button>
       </div>
-    </div>,
-    document.body,
+    </div>
   );
+  return inStage ? view : createPortal(view, document.body);
 }

@@ -52,7 +52,7 @@ export function ParkTray({ chatOf, busy, onEdit, onSend }: {
                 {list.map((p) => {
                   const s = sizeOf(p);
                   return (
-                    <div key={p.id} data-park-card={p.id} data-park-in-group={gi + 1}
+                    <div key={p.id} data-park-card={p.id} data-park-line={p.line ? "" : undefined} data-park-in-group={gi + 1}
                       style={{ display: "flex", alignItems: "center", gap: 6, padding: "4px 6px", borderRadius: 6, borderLeft: `3px solid ${hue}`, background: "rgba(255,255,255,.06)" }}>
                       <span style={{ minWidth: 0, flex: "1 1 auto", display: "flex", flexDirection: "column", gap: 2 }}>
                         <span data-park-first="" title={p.text} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 11.5, color: INK }}>{firstLine(p)}</span>

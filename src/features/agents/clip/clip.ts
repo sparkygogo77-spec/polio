@@ -53,6 +53,8 @@ const patch = (id: string, with_: Partial<ClipPick>) => useClip.setState((s) => 
 export const tickClip = (id: string) => useClip.setState((s) => ({ picks: s.picks.map((p) => (p.id === id && p.pic ? { ...p, ticked: !p.ticked } : p)) }));
 export const dropClip = (id: string) => useClip.setState((s) => ({ picks: s.picks.filter((p) => p.id !== id) }));
 export const clearClip = () => useClip.setState({ picks: [] });
+/** Every pick but `id` let go (the others went into a prompt line that was folded). */
+export const keepOnlyClip = (ids: readonly string[]) => useClip.setState((s) => ({ picks: s.picks.filter((p) => ids.includes(p.id)) }));
 /** After a send or a park: the ticked pictures went with it. */
 export const untickClip = () => useClip.setState((s) => (s.picks.some((p) => p.ticked) ? { picks: s.picks.map((p) => (p.ticked ? { ...p, ticked: false } : p)) } : s));
 /** The ticked picks as attachments, in the strip's order. */
@@ -82,7 +84,11 @@ async function draw(id: string) {
 }
 
 /** The parts just picked, newest first in the strip, each drawn in turn. */
+/* 🖍️ PICKMARK 2 (J, 26 Nov: "it should be checked for it on one press, no menu"): a pick is ticked into the next
+   message as it is made; a press on its chip takes it off again. So the ticked picks are the pictures J chose to keep. */
 export function addClips(ids: readonly string[]) {
+  /* A whole piece landing on the board picks all its parts at once: that is not a click of J's. */
+  if (ids.length > 4) return;
   const st = useStudio.getState();
   const fresh: ClipPick[] = [];
   for (const id of ids) {
@@ -92,18 +98,22 @@ export function addClips(ids: readonly string[]) {
     const r = el.getBoundingClientRect();
     const box = toPage({ x: r.left, y: r.top, w: r.width, h: r.height }) ?? { w: r.width, h: r.height };
     const was = useClip.getState().picks.find((p) => p.id === id);
-    fresh.push({ id, name: n ? partName(n, st.nodes) : "Drawing", w: Math.round(n?.w ?? box.w), h: Math.round(n?.h ?? box.h), pic: was?.pic ?? null, state: "drawing", ticked: was?.ticked ?? false, missing: [] });
+    fresh.push({ id, name: n ? partName(n, st.nodes) : "Drawing", w: Math.round(n?.w ?? box.w), h: Math.round(n?.h ?? box.h), pic: was?.pic ?? null, state: "drawing", ticked: true, missing: [] });
   }
   if (!fresh.length) return;
   const got = new Set(fresh.map((p) => p.id));
   useClip.setState((s) => {
-    const all = [...[...fresh].reverse(), ...s.picks.filter((p) => !got.has(p.id))];
+    /* 🖍️ PICKMARK (J, 26 Nov: "this little image box should only be for the latest click of mine, so i dont have to
+       let go of all of them"): the newest pick takes the place of the ones before it. Only a pick J ticked to go
+       with his next message stays, as that was his own press. */
+    const latest = fresh[fresh.length - 1]!;
+    const all = [latest, ...fresh.slice(0, -1).filter((p) => p.ticked), ...s.picks.filter((p) => !got.has(p.id) && p.ticked)];
     /* Past what is kept, the oldest unticked picks go. */
     let over = all.length - CLIP.kept;
     for (let i = all.length - 1; i >= 0 && over > 0; i--) if (!all[i]!.ticked && !got.has(all[i]!.id)) { all.splice(i, 1); over--; }
     return { picks: all };
   });
-  for (const p of fresh) chain = chain.then(() => draw(p.id));
+  for (const p of useClip.getState().picks.filter((x) => got.has(x.id))) chain = chain.then(() => draw(p.id));
 }
 
 let watchers = 0;
@@ -115,6 +125,8 @@ export function watchClip(): () => void {
       if (s.selection === old.selection) return;
       const added = s.selection.filter((id) => !old.selection.includes(id));
       if (added.length) addClips(added);
+      /* 🖍️ PICKMARK: a click on one part of several already picked (a card just landed has all its parts picked) is J's latest click too. */
+      else if (s.selection.length === 1 && old.selection.length > 1) addClips(s.selection);
     });
   }
   return () => { if (--watchers === 0) { stop?.(); stop = null; } };

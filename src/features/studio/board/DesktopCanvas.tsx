@@ -28,6 +28,8 @@ import { SpaceForming,SpaceInk,SpaceMarks,SpaceRefused,SpaceSide } from "../Spac
 import { BringHost } from "../bring-in/ui";
 import { LearnBadge } from "../LearnPanel";
 import { FloatPanel } from "@/features/agents/FloatPanel";
+import { FloatModels } from "@/features/models/float/FloatModels";
+import { addFloating, modelsIn } from "@/features/models/float/store";
 import { partLearned } from "../learn";
 import { useDecideAll } from "../states/ui";
 import { useImportPreview } from "../ImportFlow";
@@ -35,6 +37,7 @@ import { hasPicture,pictureFrom,readDrop } from "../pictureDrop";
 import { put as putPicture } from "../pictures";
 import { isBoundary,spaceAtLine } from "../space";
 import { BASE_ZOOM,BACKGROUND_ID,FIT_MIN,holdSaves,useSteady } from "./store";
+import { boardViewWaiting, doneWithBoardView, takeBoardView, watchBoardView } from "./store/keptBoardView";
 import { interfaceOpen, useInterfaceOpen } from "../interface/onBoard";
 import { aimFocus, focusTopAt, useFocus, useFocusView, viewOf } from "../interface/focus/focus";
 import { rightMost, useRoomDown } from "./boardFit";
@@ -79,6 +82,7 @@ import { midOf,edgePoint,hitNode,hitShape,hitAlong } from "./geometry";
 import { isChain,reasonOn,ShapeView,GROUP_HANDLES,HANDLE_CURSOR } from "./ShapeView";
 import { NodeView } from "./NodeView";
 import { startEdgeScroll } from "./edgeScroll";
+import { Fingers, ownScroller, pinchFactor, wheelPixels, type Pair } from "./twoFinger";
 import { afterWordsDeclined, pressRule } from "./press";
 import { groupDrag, moveDrag, readPress, resizeDrag, SELECTION_FRAME } from "./pressRead";
 import { pulled } from "./stretch";
@@ -441,6 +445,11 @@ export function DesktopCanvas() {
   const focusTop = focus && roomDown ? focusTopAt(focus.box, roomDown, zoom) : null;
   const above = focus && focusTop !== null ? Math.round(focusTop - focus.box.y * zoom) - TOP_GUTTER : Math.round(Math.max(frameTopReach({ shapes, spaces }), -siteTop) * zoom);
   const boardH = focus && roomDown ? roomDown : Math.round(pageH * zoom) + TOP_GUTTER + above;
+  /* 🎯 BOARDIN (J, 27 Nov: "the board is also limited to only being dragged side to side while it shouldnt be limited"): an Interface's board stands in a pane as tall as itself, so there was no scroll for the down half of a drag to go to. It moves down and up by the pan, as it already moved across; a site keeps the pane's own scroll. Focus places the piece itself. */
+  const lifts = iface && !focus;
+  const lift = lifts ? Math.round(pan.y) : 0;
+  const liftRef = React.useRef({ on: lifts, by: lift });
+  liftRef.current = { on: lifts, by: lift };
 
   /*
    * Growing the surface upward must not move what you are looking at.
@@ -545,10 +554,68 @@ export function DesktopCanvas() {
       if (!rect) return { x: 0, y: 0 };
       /* `rect` is the board's own box in the window, so the pane's scroll is
          already in it: there is nothing to add for how far down we are. */
-      return { x: (clientX - rect.left - pan.x) / zoom, y: (clientY - rect.top - TOP_GUTTER - above) / zoom };
+      return { x: (clientX - rect.left - pan.x) / zoom, y: (clientY - rect.top - TOP_GUTTER - above - lift) / zoom };
     },
-    [pan.x, zoom, above],
+    [pan.x, zoom, above, lift],
   );
+
+  /* ------------------------------------------------ 🖐️ PAN: move the view
+   * One place moves the view for a pinch, ctrl+wheel and two fingers: it
+   * puts the board point `p` back under the screen point (x, y), by panning
+   * across (the pane's own scroll across on an Interface) and scrolling the
+   * pane down. Read fresh each time (the store, the board's box), never from
+   * a render's closure, because many moves land between two renders.
+   */
+  const aboveRef = React.useRef(above);
+  aboveRef.current = above;
+  /** A zoom asked for and not yet drawn: where its anchor must land once it is. */
+  const zoomAt = React.useRef<{ x: number; y: number; p: { x: number; y: number } } | null>(null);
+  const canvasAt = React.useCallback((x: number, y: number) => {
+    const rect = ref.current?.getBoundingClientRect();
+    const st = useStudio.getState();
+    const z = st.zoom * BASE_ZOOM;
+    if (!rect) return { x: 0, y: 0 };
+    return { x: (x - rect.left - st.pan.x) / z, y: (y - rect.top - TOP_GUTTER - aboveRef.current - liftRef.current.by) / z };
+  }, []);
+  const placeAt = React.useCallback((a: { x: number; y: number; p: { x: number; y: number } }) => {
+    const rect = ref.current?.getBoundingClientRect();
+    const pane = ref.current?.closest("[data-studio-pane]");
+    if (!rect) return;
+    const st = useStudio.getState();
+    const z = st.zoom * BASE_ZOOM;
+    const offX = rect.left + st.pan.x + a.p.x * z - a.x;
+    const offY = rect.top + TOP_GUTTER + aboveRef.current + liftRef.current.by + a.p.y * z - a.y;
+    if (offX) {
+      if (interfaceOpen() && pane instanceof HTMLElement) pane.scrollLeft += offX;
+      else st.setPan({ x: st.pan.x - offX, y: st.pan.y });
+    }
+    /* 🎯 BOARDIN: an Interface's board moves down by its pan (the pane has no scroll down there). */
+    if (offY && liftRef.current.on) { const y = useStudio.getState().pan.y - offY; liftRef.current = { on: true, by: Math.round(y) }; st.setPan({ x: useStudio.getState().pan.x, y }); }
+    else if (offY && pane instanceof HTMLElement) pane.scrollTop += offY;
+  }, []);
+  /**
+   * Zoom by `factor`, keeping the board point that was under `from` under
+   * `to` (the same point for a wheel; the fingers' old and new midpoint for a
+   * pinch, so a pinch that also slides pans as it zooms). The store keeps its
+   * own limits (`view.ts#setZoom`).
+   */
+  const zoomBy = React.useCallback((factor: number, from: { x: number; y: number }, to: { x: number; y: number }) => {
+    const st = useStudio.getState();
+    /* A zoom still waiting to be drawn keeps its anchor: the box and the height above are the old zoom's until it is. */
+    const p = zoomAt.current?.p ?? canvasAt(from.x, from.y);
+    const was = st.zoom;
+    if (factor !== 1) st.setZoom(was * factor);
+    if (useStudio.getState().zoom !== was || zoomAt.current) zoomAt.current = { x: to.x, y: to.y, p };
+    else placeAt({ x: to.x, y: to.y, p });
+  }, [canvasAt, placeAt]);
+  React.useLayoutEffect(() => {
+    const a = zoomAt.current;
+    zoomAt.current = null;
+    if (a) placeAt(a);
+  }, [zoom, placeAt]);
+  /* Two fingers on a touch screen: a slide pans, a spread or pinch zooms about them. */
+  const fingers = React.useRef(new Fingers());
+  const twoAt = React.useRef<Pair | null>(null);
 
   /* ---------------------------------------------------- fit the frame
    *
@@ -670,10 +737,24 @@ export function DesktopCanvas() {
      */
     const pane = el.closest("[data-studio-pane]") ?? el.parentElement ?? el;
     const apply = () => {
+      /* 🎯 MARKVIEW part 3: a reload at the same width, on the same page, goes back to where J was. */
+      const kept = pane instanceof HTMLElement ? takeBoardView(pane.clientWidth) : null;
+      if (kept && pane instanceof HTMLElement) {
+        const store = useStudio.getState();
+        store.setFitZoom(fitZoom(pane.clientWidth));
+        store.setZoom(kept.zoom);
+        store.setPan(kept.pan);
+        fittedFor.current = fitKey(pane);
+        doneWithBoardView();
+        /* The board's height follows the zoom, so the scroll waits for it to be drawn. */
+        requestAnimationFrame(() => requestAnimationFrame(() => { pane.scrollTop = kept.top; pane.scrollLeft = kept.left; }));
+        return;
+      }
       fitTo(pane);
       if (pane instanceof HTMLElement) pane.scrollTop = 0;
     };
     apply();
+    const unwatch = pane instanceof HTMLElement ? watchBoardView(pane) : () => {};
     /*
      * The frame's width is the pane's width less a gutter, so a pane that
      * changes width is a frame that changes width. Its *height* changing is
@@ -703,7 +784,11 @@ export function DesktopCanvas() {
      */
     /* Under Preview the board is kept, hidden (`StudioPage`), and the pane is wider without the side panel: no fit for a width it is not shown at, so coming back needs none either. */
     /* The width is read first, whatever the view, so the render-time check below has it on coming back to design. */
-    const again = () => { const key = fitKey(pane); if (useStudio.getState().mode === "design" && key !== fittedFor.current) apply(); };
+    const again = () => {
+      const key = fitKey(pane);
+      if (useStudio.getState().mode !== "design") return;
+      if (key !== fittedFor.current || (boardViewWaiting() && pane instanceof HTMLElement && takeBoardView(pane.clientWidth))) apply();
+    };
     const ro = new ResizeObserver(again);
     ro.observe(pane);
     window.addEventListener("resize", again);
@@ -729,6 +814,7 @@ export function DesktopCanvas() {
     const tick = window.setInterval(again, 400);
     return () => {
       ro.disconnect();
+      unwatch();
       window.removeEventListener("resize", again);
       window.clearInterval(tick);
     };
@@ -838,25 +924,33 @@ export function DesktopCanvas() {
           if (STEP_GESTURE === "alt-wheel" ? e.altKey : STEP_GESTURE === "scroll-on-picked" && overArea && !e.altKey) { e.preventDefault(); return; }
         }
       }
-      if (e.ctrlKey || e.metaKey) {
+      const pane = el.closest("[data-studio-pane]");
+      const d = wheelPixels(e, pane instanceof HTMLElement ? pane.clientHeight : 800);
+      /* 🎯 BOARDIN (J, 27 Nov: "while working on a interface the scroll wheel shouldnt need ctrl pressed to do its work and i should be able to scroll from off the actual board"): on an Interface the plain wheel zooms as Ctrl+wheel does, anywhere over the board's ground. Shift keeps it sideways; a list or text box under the pointer that still scrolls keeps its wheel. */
+      const ifaceZoom = !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && interfaceOpen() && Math.abs(d.y) >= Math.abs(d.x) && !!d.y && !ownScroller(e.target, el, 0, d.y);
+      if (e.ctrlKey || e.metaKey || ifaceZoom) {
+        /* 🖐️ PAN: a pinch (a trackpad sends it as ctrl+wheel) or ctrl+wheel zooms about the pointer, by as much as the fingers moved; a mouse notch is the 8% it was. */
         e.preventDefault();
-        const floor = 0.2;
-        store.setZoom(Math.max(floor, store.zoom * (e.deltaY > 0 ? 0.92 : 1.08)));
+        const at = { x: e.clientX, y: e.clientY };
+        zoomBy(pinchFactor(d.y), at, at);
         return;
       }
-      if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
-        /* 📐 FIT: an Interface's pane scrolls across on its own (Shift turns the wheel sideways in the browser). */
-        if (interfaceOpen()) return;
-        e.preventDefault();
-        store.setPan({ x: store.pan.x - e.deltaX, y: store.pan.y });
-        return;
-      }
-      /* Down the page is the pane's, untouched: no preventDefault, no
-         clamp, no handover. Falling through to the browser is the fix. */
+      /* Straight down (every mouse wheel): the pane's, untouched: no
+         preventDefault, no clamp, no handover. Falling through to the
+         browser is the fix. */
+      if (!d.x) return;
+      /* 📐 FIT: an Interface's pane scrolls across on its own (Shift turns the wheel sideways in the browser). */
+      if (interfaceOpen()) return;
+      /* A text box or list under the pointer that still scrolls that way keeps its wheel. */
+      if (ownScroller(e.target, el, d.x, d.y)) return;
+      /* 🖐️ PAN: across AND down from the one gesture, as a page scrolls; it used to keep only the bigger of the two. */
+      e.preventDefault();
+      store.setPan({ x: store.pan.x - d.x, y: store.pan.y });
+      if (d.y && !e.shiftKey && pane instanceof HTMLElement) pane.scrollTop += d.y;
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, []);
+  }, [zoomBy]);
 
   /* ---------------------------------------------------------------- drop */
   const onDrop = (e: React.DragEvent) => {
@@ -884,6 +978,14 @@ export function DesktopCanvas() {
      * Nothing is placed until all of it is here, and what cannot be is said.
      */
     const featureDrag = e.dataTransfer.getData("application/x-studio-feature");
+    /* 🪐 FLOATMODEL: a .glb or .gltf floats on its own beside the page; several dropped together are takes, side by side (`models/float/store.ts`). */
+    const models = featureDrag ? [] : modelsIn(Array.from(e.dataTransfer.files ?? []));
+    if (models.length) {
+      addFloating(models, toCanvas(e.clientX, e.clientY), { x: 0, y: siteTop, w: frameWidth, h: frameH - siteTop });
+      play("confirm");
+      haptic();
+      return;
+    }
     const got = featureDrag ? null : readDrop(e.dataTransfer);
     if (got && hasPicture(got)) {
       const p0 = toCanvas(e.clientX, e.clientY);
@@ -1310,6 +1412,8 @@ export function DesktopCanvas() {
        * is where that scroller was when the hand went down, so a drag that
        * turns round returns to where it started rather than drifting.
        */
+      /* 🎯 BOARDIN: an Interface's board moves down and up with the hand too (by its pan, `lift`); a site's down is the pane's scroll. */
+      if (lifts) { store.setPan({ x: (drag.startPan?.x ?? 0) + (e.clientX - drag.startX), y: (drag.startPan?.y ?? 0) + (e.clientY - drag.startY) }); return; }
       store.setPan({ x: (drag.startPan?.x ?? 0) + (e.clientX - drag.startX), y: 0 });
       const pane = paneOf();
       if (pane) pane.scrollTop = (drag.startTop ?? 0) - (e.clientY - drag.startY);
@@ -1796,6 +1900,44 @@ export function DesktopCanvas() {
   /* Loops far from the view rest, and start again before they come into it (`restFar.ts`). Watched again when the parts drawn or the motion switch change. */
   /* The parts near the view are drawn first, the rest the frame after (`drawNear.ts`). */
   const rides = React.useMemo(() => new Set(stacks.keys()), [stacks]);
+  /*
+   * 🖐️ PAN: two fingers on a touch screen. Caught on the way down (the
+   * capture phase), before a part or a label can stop the press, and only
+   * for touch: a mouse or a pen leaves at the first line, so one finger, the
+   * mouse and the pen do exactly what they did.
+   */
+  const onFingerDown = (e: React.PointerEvent) => {
+    if (e.pointerType !== "touch") return;
+    fingers.current.set(e.pointerId, e.clientX, e.clientY);
+    if (fingers.current.count < 2) return;
+    /* The second finger: what the first one started stops where it is, and the two move the view from here. */
+    e.stopPropagation();
+    e.preventDefault();
+    if (drag) onPointerUp();
+    try { ref.current?.setPointerCapture(e.pointerId); } catch { /* a finger already gone */ }
+    twoAt.current = fingers.current.pair();
+  };
+  const onFingerMove = (e: React.PointerEvent) => {
+    if (e.pointerType !== "touch" || !fingers.current.has(e.pointerId)) return;
+    fingers.current.set(e.pointerId, e.clientX, e.clientY);
+    const was = twoAt.current;
+    if (!was) return;
+    /* While two are down (or one is left of the two) nothing else reads the fingers. */
+    e.stopPropagation();
+    const now = fingers.current.pair();
+    if (!now) return;
+    twoAt.current = now;
+    /* The point under the fingers stays under them: a slide pans, a spread zooms in, both at once if the hand does both. */
+    zoomBy(was.d > 0 && now.d > 0 ? now.d / was.d : 1, was, now);
+  };
+  const onFingerUp = (e: React.PointerEvent) => {
+    if (e.pointerType !== "touch") return;
+    fingers.current.drop(e.pointerId);
+    if (!twoAt.current) return;
+    e.stopPropagation();
+    /* The finger left behind does nothing until it too is lifted; a fresh second finger starts again. */
+    if (!fingers.current.count) twoAt.current = null;
+  };
   const near = useDrawNear(drawOrder, zoom, rides, page?.id ?? null);
   /* Nothing is settled round a part while a look is being tried on it (tryLook.ts): what is tried is drawn, never written. Nor before every part is drawn. */
   useSettleToWords(nodes, React.useCallback((f) => { if (!useTryLook.getState().trying) useStudio.getState().settleToWords(f); }, []), settleFrame, near.all);
@@ -1860,6 +2002,10 @@ export function DesktopCanvas() {
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
+      onPointerDownCapture={onFingerDown}
+      onPointerMoveCapture={onFingerMove}
+      onPointerUpCapture={onFingerUp}
+      onPointerCancelCapture={onFingerUp}
     >
       {/*
         The ground: the same dark matter every other surface stands on, and
@@ -1906,7 +2052,16 @@ export function DesktopCanvas() {
       */}
       {/* The picked part's toolbar, drawn over the window (a portal), up once a press is let go (`PickBar.tsx`). */}
       <PickBar dragging={!!drag} pane={paneOf} />
-      <div className="absolute left-0 top-0" style={{ transform: `translate(${pan.x}px, ${TOP_GUTTER + above}px)` }}>
+      {/*
+        🪐 FLOATMODEL: Blender models floating alone on the nebula, beside the page and never over it, out of the board
+        doc (`models/float`). 💡 LIGHTLOOP: in a layer of their own, carried by the same pan, stacked over the board's
+        corner windows (the companion preview's "Phone" window is z-20 beside the board, and the pan layer below is its
+        own stacking context, so a model inside it could never rise over that window). Mark up (z 90) stays above.
+      */}
+      <div data-float-layer="" className="pointer-events-none absolute left-0 top-0" style={{ transform: `translate(${pan.x}px, ${TOP_GUTTER + above + lift}px)`, zIndex: 21 }}>
+        <FloatModels zoom={zoom} page={{ x: 0, y: siteTop, w: frameWidth, h: frameH - siteTop }} />
+      </div>
+      <div className="absolute left-0 top-0" style={{ transform: `translate(${pan.x}px, ${TOP_GUTTER + above + lift}px)` }}>
       {/* `--chip-scale`: the 1/zoom a part's hover chips are drawn at (and `--point-z` the zoom a pointed part's glow is sized against, globals.css), set here once so a zoom does not redraw every part to tell it (`NodeView.tsx`). */}
       <div ref={zoomRef} data-board-zoom="" data-board-motion={motion} className="absolute left-0 top-0" style={{ zoom, "--chip-scale": Math.max(1, 1 / zoom), "--point-z": zoom } as React.CSSProperties}>
         {/*

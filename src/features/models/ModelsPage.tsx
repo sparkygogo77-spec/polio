@@ -19,8 +19,11 @@
  * corrections with their cameras and pictures for the Blender chat. Pick part
  * names a mesh; "Copy for the modeller" copies the words and downloads the view.
  */
+import { CycleBar } from "./CycleBar";
+import { PlayBar } from "./PlayBar";
+import { ViewBar } from "./ViewBar";
 import * as React from "react";
-import { Box, Copy, Crosshair, Hand, Home, MoveUpRight, PenLine, RotateCw, Trash2, Undo2, Upload } from "lucide-react";
+import { Box, Copy, Crosshair, Hand, Home, MoveUpRight, PenLine, RotateCw, Trash2, Undo2, Upload, X } from "lucide-react";
 import { Button } from "@/core/ui/button";
 import { cn } from "@/core/lib/cn";
 import type { CameraInfo, Look, ModelStage, ViewName } from "./viewer";
@@ -98,15 +101,20 @@ export function ModelsPage() {
   const [note, setNote] = React.useState("");
   const [said, setSaid] = React.useState("");
   const [dragOver, setDragOver] = React.useState(false);
+  /* 🏮 MODELBOARD part 6 (J: "i also cant close this menu"): the mark-up panel closes with × or Escape; Mark up opens it again. */
+  const [aside, setAside] = React.useState(true);
   const drawing = React.useRef<Pt[] | null>(null);
   /* The mark-up's own changes (a stroke, a chip) redraw this page too: the tool's hint, the copy text. */
   const noSub = React.useCallback(() => () => {}, []);
   const noSnap = React.useCallback(() => null, []);
   React.useSyncExternalStore(session?.subscribe ?? noSub, session?.getSnapshot ?? noSnap, session?.getSnapshot ?? noSnap);
 
+  /* 📁 CPFILES Part 2.3: the address of the model in view, so the C-Panel folder's list can step on from it. */
+  const [openUrl, setOpenUrl] = React.useState<string | null>(null);
   const open = React.useCallback(async (src: string | File[], name?: string) => {
     const st = stageRef.current;
     if (!st) return;
+    setOpenUrl(typeof src === "string" ? src : null);
     setStatus(`Opening ${name ?? "the model"}…`);
     try {
       const got = await st.load(src, name);
@@ -158,6 +166,15 @@ export function ModelsPage() {
         model: () => ({ name: st!.name, meshes: st!.meshes().length, parts: st!.parts(), groups: st!.groups() }),
         turntable: () => st!.turntable,
         open: (url: string, name?: string) => open(url, name),
+        /* 🎞 VIEWER (tests/viewer.mjs): where the camera is, the game camera it rides, the take's clock. */
+        pose: () => ({ p: st!.camera.position.toArray(), t: st!.controls.target.toArray(), fov: st!.camera.fov, follow: st!.follow }),
+        timeline: () => st!.timeline(),
+        takeTime: () => st!.takeTime(),
+        /* 🐢 STUTTER (tests/stutter-firstperson.mjs): ride a game camera, and the canvas as drawn now. */
+        follow: (c: "1P" | "3P-BACK" | "3P-FRONT" | null) => st!.setFollow(c),
+        still: () => { st!.draw(); return st!.renderer.domElement.toDataURL("image/png"); },
+        /* 🎮 PLAYTEST (tests/playtest-aim.mjs): hold the take at a time, to see the aim marker after a shot. */
+        hold: (seconds: number) => { st!.seek(seconds); st!.paused = true; st!.dirty = true; },
       };
       /* For the checks (tests/mark3d.mjs): the mark-up, and points of the model on the screen. */
       (window as unknown as { __mark3d?: unknown }).__mark3d = {
@@ -167,6 +184,8 @@ export function ModelsPage() {
         meter: () => mk.meter(),
         faceAt: (x: number, y: number) => mk.faceAt(x, y),
         onSurface: (p: [number, number, number], n: [number, number, number]) => mk.onSurface(p, n),
+        /* 💡 LIGHTLOOP: how the current correction's marks sit ("drawn" by default; "surface" is MARK3D's own). */
+        setAdhere: (m: "drawn" | "hug" | "surface", n?: number) => mk.setAdhere(m, n ?? mk.current),
         inkPoints: (id: number) => mk.inkPoints(id),
         overlay: () => st!.overlay.children.length,
         toScreen: (p: [number, number, number]) => st!.toScreen(fromBlender(p)),
@@ -175,7 +194,8 @@ export function ModelsPage() {
       };
       setReady(true);
       const asked = new URLSearchParams(window.location.search).get("model");
-      const first = asked && /^(\/[^/]|https?:\/\/)/.test(asked) ? { url: asked, label: decodeURIComponent(asked.split("/").pop() || "model") } : { url: SAMPLES[0].url, label: `${SAMPLES[0].label} (sample)` };
+      const named = new URLSearchParams(window.location.search).get("name");
+      const first = asked && /^(\/[^/]|https?:\/\/)/.test(asked) ? { url: asked, label: named || decodeURIComponent(asked.split("/").pop() || "model") } : { url: SAMPLES[0].url, label: `${SAMPLES[0].label} (sample)` };
       void open(first.url, first.label);
     });
     return () => {
@@ -223,6 +243,8 @@ export function ModelsPage() {
         if (m) st.frame(m);
       } else if (k === "Escape" && sessionRef.current?.armed) {
         sessionRef.current.arm(null);
+      } else if (k === "Escape") {
+        setAside(false);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -335,6 +357,7 @@ export function ModelsPage() {
   };
 
   const st = stageRef.current;
+  const playStage = React.useCallback(() => stageRef.current, []);
   const toolKey = (id: Tool, label: string, Icon: typeof Hand, title: string) => (
     <Button key={id} size="sm" variant={tool === id ? "subtle" : "ghost"} aria-pressed={tool === id} data-model-tool={id} title={title} onClick={() => { setTool(id); if (session?.armed?.kind !== "target") session?.arm(null); }}>
       <Icon />
@@ -405,6 +428,9 @@ export function ModelsPage() {
           data-model-stage=""
         >
           <div ref={hostRef} className="absolute inset-0" />
+          <CycleBar url={openUrl} onOpen={(i) => void open(i.url, i.name)} />
+          {ready ? <ViewBar stage={playStage} model={openUrl ?? model?.name ?? "model"} style={{ position: "absolute", left: "50%", transform: "translateX(-50%)", bottom: 116, zIndex: 20, pointerEvents: "auto", padding: "3px 4px", borderRadius: 7, background: "rgba(10,6,20,.82)", border: "1px solid rgba(255,255,255,.22)" }} /> : null}
+          {ready ? <PlayBar stage={playStage} className="pointer-events-auto absolute left-1/2 z-20 -translate-x-1/2" style={{ bottom: 76, width: "min(520px, 70%)" }} /> : null}
           <canvas
             ref={inkRef}
             className="absolute inset-0 h-full w-full"
@@ -458,8 +484,13 @@ export function ModelsPage() {
           {dragOver && <div className="pointer-events-none absolute inset-0 grid place-items-center bg-black/40 text-sm text-white">Drop to open: it stays in this browser</div>}
         </div>
 
-        <aside className="flex w-80 shrink-0 flex-col gap-2 overflow-y-auto rounded-lg border border-border p-3" aria-label="Mark up for the modeller" data-model-markup="">
-          <h2 className="text-sm font-semibold text-fg">Mark up for the modeller</h2>
+        {aside ? <aside className="flex w-80 shrink-0 flex-col gap-2 overflow-y-auto rounded-lg border border-border p-3" aria-label="Mark up for the modeller" data-model-markup="">
+          <div className="flex items-center">
+            <h2 className="flex-1 text-sm font-semibold text-fg">Mark up for the modeller</h2>
+            <Button size="iconXs" variant="ghost" aria-label="Close the mark-up panel" title="Close (Esc)" data-model-markup-close="" onClick={() => setAside(false)}>
+              <X />
+            </Button>
+          </div>
           <div className="flex flex-wrap gap-1">
             {toolKey("orbit", "Move model", Hand, "Drag to turn the model")}
             {toolKey("pen", "Draw", PenLine, "Draw on the model: a line along something, or a loop round it")}
@@ -501,7 +532,12 @@ export function ModelsPage() {
               </pre>
             </details>
           )}
-        </aside>
+        </aside> : (
+          <Button size="sm" variant="outline" className="shrink-0 self-start" data-model-markup-open="" onClick={() => setAside(true)}>
+            <PenLine />
+            Mark up
+          </Button>
+        )}
       </div>
     </div>
   );

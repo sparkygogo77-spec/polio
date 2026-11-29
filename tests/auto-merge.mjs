@@ -184,7 +184,7 @@ try {
   branch("claude/one", "src/one.ts", "export const one = 1;\n", one, msg("You-get: one", "Merge: ready P2"));
   branch("claude/two", "src/two.ts", "export const two = 2;\n", two, msg("Merge: ready P2"));
   branch("claude/clash", "src/app.ts", "export const a = 'clash';\n", null, msg("Merge: ready P2"));
-  branch("claude/helper", "helper/x.ts", "export {};\n", null, msg("Merge: ready P2"));
+  branch("claude/helper", "helper/merge/x.ts", "export {};\n", null, msg("Merge: ready P2"));
   branch("claude/red", "red.txt", "red\n", null, msg("Merge: ready P3"));
   branch("claude/unmarked", "src/u.ts", "export {};\n", null, "not ready yet");
 
@@ -394,7 +394,7 @@ try {
   a = await answer(redSha);
   check("vercel: red: never merged, labelled checks-failed, Vercel's page on the PR", a.done === "red" && !a.merged && a.failed && a.labels.includes("checks-failed") && said(/vercel\.com\/j\/polio\/red/) && ready("v-red") === null);
 
-  fresh("claude/v-helper", "helper/y.ts");
+  fresh("claude/v-helper", "helper/merge/y.ts");
   r = await go("claude/v-helper");
   const waitSha = tipOf("claude/v-helper"); built.set(waitSha, "green");
   a = await answer(waitSha);

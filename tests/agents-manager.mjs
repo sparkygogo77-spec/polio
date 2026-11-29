@@ -210,6 +210,8 @@ const errors = [];
 const posts = [];
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
 const live = () => JSON.parse(JSON.stringify(FEED));
+/* ⏹️ AUTOEND part 2: blue is only ever a beat, so the stand-in beats for every chat the feed calls working. */
+const beatsOf = (f) => f.coordinators.flatMap((c) => c.chats).filter((x) => x.state === "work").map((x) => ({ session: x.id, name: "", at: Date.now() }));
 let feedNow = live();
 async function standIn(ctx, origin) {
   await ctx.route(`${HELPER}/**`, (r) => {
@@ -228,10 +230,10 @@ async function standIn(ctx, origin) {
       if (u.pathname === "/lanes/press") { if (b.kind === "choose") { const it = feedNow.iterations.find((i) => i.id === b.target); if (it) it.chosen = b.option; } return json({ ok: true, kind: b.kind, target: b.target }); }
       return json({ ok: true });
     }
-    if (u.pathname === "/lanes") return json({ feed: feedNow, beats: [], now: Date.now() });
+    if (u.pathname === "/lanes") return json({ feed: feedNow, beats: beatsOf(feedNow), now: Date.now() });
     return r.fulfill({ status: 200, contentType: "text/html", headers: { "access-control-allow-origin": "*" }, body: "<!doctype html><title>dock stub</title><body>dock" });
   });
-  await ctx.route("**/api/lanes", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ feed: feedNow, beats: [], now: Date.now() }) }));
+  await ctx.route("**/api/lanes", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ feed: feedNow, beats: beatsOf(feedNow), now: Date.now() }) }));
   await ctx.route("**/api/lanes/file/**", (r) => r.fulfill({ status: 200, contentType: "image/png", body: PNG }));
 }
 const waitFor = async (page, fn, arg, ms) => page.waitForFunction(fn, arg, { timeout: ms }).then(() => true).catch(() => false);
@@ -421,17 +423,18 @@ try {
     check("…and Looks right saves a check press", posts.some((p) => p.path === "/lanes/press" && p.kind === "check" && p.target === "chk-void"));
     await page.locator("[data-manager-back]").click();
 
-    /* F: archive, with undo. */
+    /* F: archive, with undo. 💠 RIM (J, 24 Nov): a chat card has no Archive key (End archives it); a finished chat's row in the foot keeps one. */
+    check("F: a chat card has no Archive key (End archives)", (await page.locator(`${pane(PARKED.id)} [data-manager-archive]`).count()) === 0 && (await page.locator(`${pane(PARKED.id)} [data-manager-end]`).count()) <= 1);
     const chatsBefore = feedNow.coordinators[0].chats.length;
-    await page.locator(`${pane(PARKED.id)} [data-manager-archive]`).click();
-    const goneNow = await waitFor(page, (id) => !document.querySelector(`[data-manager-pane="${id}"]`) && !!document.querySelector("[data-manager-undo]"), PARKED.id, 3000);
+    if ((await page.locator(`${col(C8.id)} [data-manager-foot]`).getAttribute("data-open")) !== "1") await page.locator(`${col(C8.id)} [data-manager-foot-toggle]`).click();
+    await page.locator(`[data-manager-foot-chat="${FIN_A.id}"] [data-manager-archive]`).click();
+    const goneNow = await waitFor(page, (id) => !document.querySelector(`[data-manager-foot-chat="${id}"]`) && !!document.querySelector("[data-manager-undo]"), FIN_A.id, 3000);
     const ap = posts.filter((p) => p.path === "/lanes/archive");
-    check("F: one press archives a chat: its pane goes at once, the helper is told, an Undo shows", goneNow && ap.length === 1 && ap[0].id === PARKED.id && ap[0].archived === true, JSON.stringify(ap));
+    check("F: one press archives a finished chat: its row goes at once, the helper is told, an Undo shows", goneNow && ap.length === 1 && ap[0].id === FIN_A.id && ap[0].archived === true, JSON.stringify(ap));
     await page.waitForTimeout(900);
-    check("F: …its orb leaves the board, and the foot counts it", (await page.locator(`[data-orrery-ring="${PARKED.id}"]`).count()) === 0 && /2 archived/.test((await page.locator(`${col(C8.id)} [data-manager-foot]`).textContent()) ?? ""));
-    check("F: nothing is deleted: the chat's row is still in the feed", feedNow.coordinators[0].chats.length === chatsBefore && feedNow.coordinators[0].chats.find((c) => c.id === PARKED.id)?.archived === true && /Nothing is deleted/.test((await page.locator("[data-manager-undo]").textContent()) ?? ""));
+    check("F: nothing is deleted: the chat's row is still in the feed", feedNow.coordinators[0].chats.length === chatsBefore && feedNow.coordinators[0].chats.find((c) => c.id === FIN_A.id)?.archived === true && /Nothing is deleted/.test((await page.locator("[data-manager-undo]").textContent()) ?? ""));
     await page.locator("[data-manager-undo-press]").click();
-    const backNow = await waitFor(page, (id) => !!document.querySelector(`[data-manager-pane="${id}"]`) && !document.querySelector("[data-manager-undo]"), PARKED.id, 3000);
+    const backNow = await waitFor(page, (id) => !!document.querySelector(`[data-manager-foot-chat="${id}"]`) && !document.querySelector("[data-manager-undo]"), FIN_A.id, 3000);
     check("F: Undo puts it back", backNow && posts.filter((p) => p.path === "/lanes/archive").at(-1)?.archived === false);
     if ((await page.locator(`${col(C8.id)} [data-manager-foot]`).getAttribute("data-open")) !== "1") await page.locator(`${col(C8.id)} [data-manager-foot-toggle]`).click();
     await page.locator(`${col(C8.id)} [data-manager-archived] summary`).click();

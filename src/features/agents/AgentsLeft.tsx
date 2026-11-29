@@ -17,9 +17,10 @@
  * own page (the site bridge, `bridge.ts`, and Ask agents' Plan it / Start) still loads while the panel shows: out
  * of sight, and shown at the top of the panel only while a part's Ask agents is open.
  */
+import { useOfferSettings, useSettingsDoor } from "@/features/console/settingsKey";
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { Bot, ChevronDown, Code2, Download, ExternalLink, Lightbulb, Pencil, Play, RefreshCw, Server, ShieldCheck, X } from "lucide-react";
+import { Bot, ChevronDown, Code2, Download, ExternalLink, Lightbulb, Pencil, Play, RefreshCw, Server, ShieldCheck, SlidersHorizontal, X } from "lucide-react";
 import { cn } from "@/core/lib/cn";
 import { moltenKeyClass, moltenSeed } from "@/core/ui/molten";
 import { Tooltip } from "@/core/ui/tooltip";
@@ -32,12 +33,12 @@ import { startAsked } from "@/features/builds/start";
 import { INSTALLER_KIND, KindIcon, Ways, installerWays } from "./kinds";
 import { InstallHelper } from "./connect/InstallHelper";
 import { ACTION_WORDS, DOCK_URL, HELPER_ORIGIN, PART_ACTIONS, START_LINK, checkContext, contextFor, installLine, uninstallLine, type AgentsContext, type PartAction, type PartLike, type SystemLike } from "./context";
-import { closeAction, closeAsk, openDock, pressCoordinator, reachHelper, useAgents } from "./store";
+import { readOrbit, useOrbitState } from "./coordpanel/orbit";
+import { closeAction, closeAsk, closeDock, openDock, openManager, pressCoordinator, reachHelper, useAgents } from "./store";
 import { AgentsManager } from "./AgentsManager";
 import { listen } from "./bridge";
 import { dockShown, readHelper, readLanes, startLive, useLive, usePrivate } from "./feed";
-import { HELPER_COLOUR, STATE_COLOUR, isArchived } from "./lanes";
-import { RING_COLOURS, RING_COLOUR_WORD, flipColour, useRingView } from "./ringView";
+import { HELPER_COLOUR } from "./lanes";
 import { columnsOf, coordLabel, paneCount, type Column } from "./manager";
 import { veilFeed } from "./lanes";
 import { badgeOf } from "./privacy";
@@ -57,7 +58,7 @@ export function readContext(action: PartAction | null, partId: string | null): A
 
 /* What was handed to the frame, for the tests and for a look in the console. */
 const sent: AgentsContext[] = [];
-if (typeof window !== "undefined") { const w = window as unknown as { __agents?: Record<string, unknown> }; w.__agents = { ...(w.__agents ?? {}), sent }; }
+if (typeof window !== "undefined") { const w = window as unknown as { __agents?: Record<string, unknown> }; w.__agents = { ...(w.__agents ?? {}), sent, openManager, openDock, closeDock }; } /* 🖍️ MARKUP4: tests/markup4.mjs opens the whole-screen manager (its old key is gone). */
 
 function hand(frame: HTMLIFrameElement | null, ctx: AgentsContext) {
   if (!frame?.contentWindow) return;
@@ -295,27 +296,14 @@ function StartHelper() {
 /* 🪶 SLIM: the orbit (the ring board at the top of the coordinator's column) folds to its name and a count. The
    choice is kept in this browser; with none kept, it starts folded when the panel is short. The ring itself is the
    manager's (AgentsManager, [data-manager-orbs]); folded, this panel hides it by a style rule and draws nothing new. */
-export const ORBIT_KEY = "polio.agents.orbit";
-/** Below this much panel height the orbit and the coordinator's card do not both fit whole, so it starts folded. */
-export const ORBIT_FOLD_UNDER = 900;
+/* 🎛️ PANEL2: the orbit's open or shut is shared (coordpanel/orbit), its press in the coordinator's head. */
+export { ORBIT_KEY, ORBIT_FOLD_UNDER } from "./coordpanel/orbit";
 const SLIM_CSS = `
 [data-agents-left][data-agents-orbit="shut"] [data-manager-orbs]{display:none}
 [data-agents-left][data-agents-stale="1"] [data-manager-orbs],
 [data-agents-left][data-agents-stale="1"] [data-manager-column-body]{opacity:.45;filter:saturate(.4);transition:opacity .2s,filter .2s}
 `;
 
-function useOrbit(panel: React.RefObject<HTMLElement | null>): [boolean, () => void] {
-  const [open, setOpen] = React.useState(true);
-  React.useEffect(() => {
-    let kept: string | null = null;
-    try { kept = localStorage.getItem(ORBIT_KEY); } catch { /* no choice kept */ }
-    if (kept === "open" || kept === "shut") { setOpen(kept === "open"); return; }
-    const h = panel.current?.clientHeight ?? 0;
-    if (h > 0 && h < ORBIT_FOLD_UNDER) setOpen(false);
-  }, [panel]);
-  const flip = React.useCallback(() => setOpen((o) => { try { localStorage.setItem(ORBIT_KEY, o ? "shut" : "open"); } catch { /* this visit only */ } return !o; }), []);
-  return [open, flip];
-}
 
 /**
  * The helper's own page. Loaded while the panel shows, so the site bridge hears it; out of sight unless a part's
@@ -370,8 +358,24 @@ function PairStrip() {
  * The panel, standing where the site panel stands (StudioPage mounts it in that place): the coordinator's column,
  * its edge to drag, and the board refitting to the right of it.
  */
-export function AgentsLeftPanel() {
+/** 🕹 CONSOLE Part 2: the share of the C-Panel's height the Settings section takes, dragged by its top edge. */
+const SETTINGS_SHARE_KEY = "polio:cpanel-settings-share";
+function useSettingsShare(): [number, (v: number) => void] {
+  const [share, setShare] = React.useState(0.5);
+  React.useEffect(() => { try { const v = Number(localStorage.getItem(SETTINGS_SHARE_KEY)); if (v > 0.1 && v < 0.95) setShare(v); } catch { /* private window */ } }, []);
+  return [share, (v) => { const c = Math.min(0.9, Math.max(0.15, v)); setShare(c); try { localStorage.setItem(SETTINGS_SHARE_KEY, String(c)); } catch { /* private window */ } }];
+}
+
+/**
+ * 🕹 CONSOLE Part 2 (J, 28 Nov 2026: "I wanted the entirety of the non coordinator side panel to actually always live
+ * in the coordinator as its probably gonna always be there, the panel should be the side panel thats sent away now and
+ * allows the focus board side to center out"): the Builder's side panel (the Settings page, every group and section)
+ * is a section of the C-Panel, under the coordinator, resized by its top edge and folded by its own key. Folded, one
+ * Settings key brings it back.
+ */
+export function AgentsLeftPanel({ settings, settingsOpen = false, onSettings }: { settings?: React.ReactNode; settingsOpen?: boolean; onSettings?: (open: boolean) => void } = {}) {
   const [width, setWidth] = useLeftWidth();
+  const [share, setShare] = useSettingsShare();
   const left = useAgents((s) => s.left);
   const helper = useLive((s) => s.helper.state);
   const manager = useAgents((s) => s.manager);
@@ -383,10 +387,12 @@ export function AgentsLeftPanel() {
   const now = useNow(5000);
   const stale = useLive((s) => s.helper.state === "off" && rowsStale(s.lanes.feed ? s.lanes.readAt : 0, now));
   const panel = React.useRef<HTMLElement>(null);
-  const [orbit, flipOrbit] = useOrbit(panel);
-  const onRing = useLive((s) => (s.lanes.feed ? s.lanes.feed.coordinators.filter((c) => !c.retired).reduce((n, c) => n + c.chats.filter((x) => !isArchived(x)).length, 0) : 0));
-  const hasFeed = useLive((s) => !!s.lanes.feed);
-  const colours = useRingView((s) => s.colours);
+  const orbit = useOrbitState((s) => s.open);
+  React.useEffect(() => { readOrbit(panel.current?.clientHeight ?? 0); }, []);
+  /* 🕹 CONSOLE3 Part 5: the Settings key is in the coordinator's head and Settings opens in its body
+     (`console/settingsKey.tsx`); this panel keeps its own Settings section and row only while no head draws the key. */
+  useOfferSettings(!!settings, settingsOpen, onSettings, settings);
+  const lineKey = useSettingsDoor((s) => s.keys > 0);
   return (
     <aside ref={panel} data-agents-left="" data-agents-orbit={orbit ? "open" : "shut"} data-agents-stale={stale ? "1" : "0"} data-coord={col?.id ?? ""} data-colour={col?.colours.outer ?? ""} aria-label={`Agents · ${col ? coordLabel(col) : "coordinator"}`}
       className="relative flex min-h-0 shrink-0 flex-col" style={{ width, background: "transparent" }}>
@@ -404,27 +410,28 @@ export function AgentsLeftPanel() {
         </p>
       ) : null}
       <HelperFrame />
-      {/* 🪶 SLIM: one thin row: the orbit's fold. (The chat limit lives in each coordinator's own panel.) */}
-      {hasFeed ? (
-        <div data-agents-slim-row="" className="relative z-20 flex h-7 shrink-0 items-center px-3">
-          <button type="button" data-agents-orbit-press="" aria-expanded={orbit} title={orbit ? "Fold the orbit away" : "Show the orbit"} onClick={() => { play("select"); flipOrbit(); }}
-            className="inline-flex h-6 min-w-0 items-center gap-1 rounded-md px-1 text-[11.5px] font-semibold hover:bg-white/10" style={{ color: "#e6dcff" }}>
-            <ChevronDown className={cn("size-3.5 shrink-0 transition-transform", orbit ? "" : "-rotate-90")} />
-            <span className="truncate">Orbit · <span data-agents-orbit-count={onRing}>{onRing} {onRing === 1 ? "chat" : "chats"}</span></span>
-          </button>
-          {/* 💍 RINGS (J, 23 Nov): show this panel's chats by the colour their ring has: blue working, red needs you, green done. Off: no pane, and the ring dims. */}
-          <span data-rings-filter="" role="group" aria-label="Show chats by colour" className="ml-2 inline-flex shrink-0 items-center gap-1.5">
-            {RING_COLOURS.map((k) => (
-              <button key={k} type="button" data-rings-colour={k} aria-pressed={colours[k]} aria-label={RING_COLOUR_WORD[k]} title={`${RING_COLOUR_WORD[k]}. ${colours[k] ? "Press to hide these chats." : "Hidden: press to show them."}`} onClick={() => { play("select"); flipColour(k); }}
-                className="inline-block size-3.5 rounded-full" style={{ background: colours[k] ? STATE_COLOUR[k] : "transparent", border: `2px solid ${STATE_COLOUR[k]}`, opacity: colours[k] ? 1 : 0.65 }} />
-            ))}
-          </span>
-        </div>
-      ) : null}
       <div className="relative flex min-h-0 flex-1 flex-col">
         {/* One manager at a time: while the whole screen shows, it is the one that draws. */}
         {manager ? null : <AgentsManager docked={col?.id ?? ""} />}
       </div>
+      {settings && settingsOpen && !lineKey ? (
+        <div data-cpanel-settings="" className="relative flex min-h-0 shrink-0 flex-col" style={{ height: `${Math.round(share * 100)}%` }}>
+          <div data-cpanel-settings-grip="" title="Drag to share the panel between the coordinator and the settings" className="absolute inset-x-0 -top-1 z-10 h-2 cursor-ns-resize"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              const box = panel.current?.getBoundingClientRect(); if (!box) return;
+              const move = (ev: PointerEvent) => setShare((box.bottom - ev.clientY) / box.height);
+              const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); };
+              window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+            }} />
+          {settings}
+        </div>
+      ) : settings && !lineKey ? (
+        <button type="button" data-cpanel-settings-open="" onClick={() => onSettings?.(true)} title="Open the settings: parts, look, motion, pages, site, draw"
+          className="tactile mx-1 mb-1 flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-white/15 bg-black/45 px-2 text-[12px] font-semibold text-[#e9e2ff] hover:border-white/40">
+          <SlidersHorizontal aria-hidden style={{ width: 14, height: 14 }} /> Settings
+        </button>
+      ) : null}
       {/* QUOTE B: select words in a chat's messages, Comment, type under the quote, Send. */}
       <QuoteComposer />
       <QuoteButton />

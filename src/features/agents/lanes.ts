@@ -12,7 +12,8 @@
  */
 import { kindFields, readWays, type Way } from "./kinds/kinds.ts";
 
-export type ChatState = "need" | "work" | "done" | "park";
+/** ⏹️ AUTOEND part 2: `rest` is a local chat the feed calls working that has not beaten in `BEAT_MS` (unfinished, idle now). */
+export type ChatState = "need" | "work" | "done" | "park" | "rest";
 
 export interface LaneChat {
   id: string;
@@ -58,6 +59,8 @@ export interface LaneChat {
   area?: string;
   /** LEFTDOCK: a coordinator row's own colour (green, blue, yellow, red, purple, amber); without one it takes its place's. */
   colour?: string;
+  /** 🕹 CONSOLE3: when J renamed this coordinator (its C badge press); its code word is then its name. */
+  namedAt?: string;
   /** 🪟 BEZEL item 16: the seat a coordinator holds ("green" is J's current coordinator, whatever its number). */
   seat?: string;
   /** KITBUILD's hooks (J, 2026-11-15: "let it be known, while also including context usage"): steps taken, the step budget, the context used in tokens and in %. */
@@ -65,6 +68,13 @@ export interface LaneChat {
   budget?: number;
   contextTokens?: number;
   contextPct?: number;
+  /** 📊 STATUSLINE: the kit it was started with ("builder-lane") and any other skills its row names: its line's colours. */
+  kit?: string;
+  skills?: string[];
+  /** 🪪 CARD (J, 24 Nov: "maybe we need a counter for that"): how many times the chat's context was compacted, when its row carries it (nothing writes it yet). */
+  compactions?: number;
+  /** 🪪 CARD: the row's one-line job (`title`), the hover summary's words. */
+  title?: string;
   /** The row's messages and log whole (the void shows them all; `messages` above keeps the last five). */
   whole?: { messages: unknown; log: unknown };
   /** 📥 DOWNLOAD: the files this chat finished (`files` on its row), for the download card. */
@@ -128,26 +138,45 @@ export interface Decision {
   what: string; how: string; context: string; asked: string;
   /** Piece O: the retired lane that first asked it, and when it was carried to `about`, the live lane that owns it now. */
   askedBy: string; carried: string;
+  /** 🧩 SETPICK 4 part G: the chat that owns it (its id), the lane it names, and whether it was closed without an answer (`closed`, `closedAt`, `answeredAt`). */
+  owner?: string; lane?: string; closed?: boolean;
 }
 /** One thing to look at that is not a question (`checks[]`), and one picture round (`iterations[]`): what a chat's cube counts. */
-export interface Check { id: string; lane: string; what: string; checked: boolean }
+export interface Check { id: string; lane: string; what: string; checked: boolean; /** 🖼️ SCREEN: its picture. Written from the Pleo root ("handovers/open/x/a.png"); read as the picture door sees it, inside handovers/ ("open/x/a.png"): 📡 FEEDLINE 2, "Picture not found". */ picture?: string }
 /**
  * 🔀 SWAP item 9: the part of an option picture that is the result, as fractions of the picture (old drawing-loop rounds
  * put J's drawing beside the result in every option). Written `"left" | "right" | "top" | "bottom"` (that half) or
  * `{x, y, w, h}`, on the round or on one option.
  */
 export interface Crop { x: number; y: number; w: number; h: number }
-export interface RoundOption { key: string; label: string; picture: string; crop?: Crop }
+/** 🧩 SETPICK 4 item 8: `variant` names the option's look of the round's live part (`live`); the picture is its fallback. */
+export interface RoundOption { key: string; label: string; picture: string; crop?: Crop; variant?: string }
 /** `drawing`: J's drawing, shown once behind "Your drawing" (else the other half of a half `crop`). */
-export interface PictureRound { id: string; lane: string; title: string; options: RoundOption[]; pick: string; chosen: string; crop?: Crop; drawing?: string; /** 🎞️ STRIP: when it was put up, as the feed wrote it (newest first in the strip). */ at?: string }
+/**
+ * 🧩 SETPICK (J, 26 Nov 2026: "i answered one and it answered all three instead of letting me choose one by one"): a round
+ * may hold several sets of options (three blue chips, three red, three green), and each set is its own choice. A set
+ * comes from the round's own `sets` (`[{ key, label, options: [keys] }]`), from `set` on each option, or from the
+ * questions that name the round (`iteration` on a question whose options are the round's): then `question` is that
+ * question's id and its answer is the set's choice. A round written with none of these is one set, as it always was.
+ */
+export interface RoundSet { key: string; label: string; options: string[]; pick: string; chosen: string; question?: string }
+/** `chosen` is "" until every set has its choice; `sets` always has at least one. */
+/**
+ * 🧩 SETPICK 3 (J, 26 Nov: "I wanted to combine the answer 19 and 49 or choose both as my winners while also prompting a
+ * line specifically for it"): a set's `chosen` may name two or more options ("19, 49"), and the round may carry J's own
+ * line about his choice (`note`). Written back as `chosen: "19, 49"`, `chosen: ["19", "49"]` or `{ set: ["a", "b"] }`,
+ * with `note` on the round (or inside a `chosen` object).
+ */
+export interface PictureRound { id: string; lane: string; title: string; options: RoundOption[]; pick: string; chosen: string; sets: RoundSet[]; note?: string; crop?: Crop; drawing?: string; /** 🧩 SETPICK 4 item 8: the Builder part its options are live copies of (`registerLivePart`). */ live?: { part: string }; /** 🎞️ STRIP: when it was put up, as the feed wrote it (newest first in the strip). */ at?: string }
 /** `decisions` is how many questions wait on J; `questions` are those questions, answered ones included. */
 /** BAM mark 40: one line of the merges list (`merges[]` in lanes.json): its number, title and state ("ready", "sent", "live", …). */
 export interface MergeLine { n: number; title: string; state: string; at: string; note: string; lane?: string }
 export interface LanesFeed { coordinators: LaneCoordinator[]; decisions: number; questions: Decision[]; checks?: Check[]; rounds?: PictureRound[]; merges?: MergeLine[] }
 export interface LaneBeat { session: string; name: string; at: number }
 
-export const STATE_COLOUR: Record<ChatState, string> = { need: "#ff4d4d", work: "#35c8ff", done: "#3dffae", park: "#6f7f99" };
-export const STATE_WORD: Record<ChatState, string> = { need: "needs you", work: "working", done: "done", park: "parked" };
+/** Amber for resting (J, 26 Nov: "blue only while theyre working"): warm, bright on the purple nebula, not red, green, blue or grey. */
+export const STATE_COLOUR: Record<ChatState, string> = { need: "#ff4d4d", work: "#35c8ff", done: "#3dffae", park: "#6f7f99", rest: "#ffb547" };
+export const STATE_WORD: Record<ChatState, string> = { need: "needs you", work: "working", done: "done", park: "parked", rest: "idle" };
 /** A chat is working while it has called a tool this recently. */
 export const BEAT_MS = 2 * 60_000;
 export const POLL_MS = 5000;
@@ -172,6 +201,9 @@ export const rowId = (x: Record<string, unknown>): string => {
   return key ? `lane:${key}` : "";
 };
 
+/** 🧩 SETPICK 4 part G4: what a row with no chat yet (`pending:…`) says in place of "Started by coordinator N". */
+export const NOT_STARTED = "Not started yet";
+const START_LINE = /^\s*started\b[^.]*\bby\b[^.]*\.?\s*$/i;
 /** The feed as the coordinator wrote it, or null when it isn't one. A chat it can't read is left out, never guessed at. */
 export function readFeed(raw: unknown): LanesFeed | null {
   const r = raw as { coordinators?: unknown; decisions?: unknown } | null;
@@ -185,8 +217,11 @@ export function readFeed(raw: unknown): LanesFeed | null {
       const read = x ? stateOf(x.state) : null, toMerge = read === "merge", id = x ? rowId(x) : "";
       if (!x || !id || !read) continue;
       const history = readHistory(x.history), sentAt = typeof x.sentAt === "number" ? x.sentAt : null;
-      chats.push({ id, name: words(x.name) || id, lane: words(x.lane), state: toMerge ? "done" : read, ...(toMerge ? { toMerge } : {}), sentAt, lastSeen: words(x.lastSeen), history, messages: readHistory(x.messages).slice(-5), begun: begunOf(history, sentAt, words(x.lastSeen)), helper: x.helper === true, code: words(x.code), emoji: words(x.emoji), note: words(x.note), last: words(x.last),
-        kind: words(x.kind), runBy: words(x.runBy), ...(typeof x.turns === "number" ? { turns: x.turns } : {}), model: words(x.model), effort: words(x.effort), area: words(x.area), ...(words(x.colour) ? { colour: words(x.colour) } : {}), ...(words(x.seat) ? { seat: words(x.seat) } : {}), ...numbers(x), ...(Array.isArray(x.messages) || Array.isArray(x.log) ? { whole: { messages: x.messages, log: x.log } } : {}), hidden: x.hidden === true, archived: x.archived === true, report: words(x.report), ...(readFiles(x.files).length ? { files: readFiles(x.files) } : {}), ...(readProducts(x.products).length ? { products: readProducts(x.products) } : {}), ...(x.naming && typeof x.naming === "object" ? { naming: x.naming } : {}) });
+      /* 🧩 SETPICK 4 part G4 (J, 27 Nov: "what is the grey panel for"): a row with no chat yet says so, not who started it. */
+      const notYet = id.startsWith("pending:") && read !== "done" && read !== "merge";
+      const startWords = (v: unknown) => { const t = words(v); return notYet && (!t.trim() || START_LINE.test(t)) ? NOT_STARTED : t; };
+      chats.push({ id, name: words(x.name) || id, lane: words(x.lane), state: toMerge ? "done" : read, ...(toMerge ? { toMerge } : {}), sentAt, lastSeen: words(x.lastSeen), history, messages: readHistory(x.messages).slice(-5), begun: begunOf(history, sentAt, words(x.lastSeen)), helper: x.helper === true, code: words(x.code), emoji: words(x.emoji), note: startWords(x.note), last: startWords(x.last),
+        kind: words(x.kind), runBy: words(x.runBy), ...(typeof x.turns === "number" ? { turns: x.turns } : {}), model: words(x.model), effort: words(x.effort), area: words(x.area), ...(words(x.kit) ? { kit: words(x.kit) } : {}), ...(Array.isArray(x.skills) ? { skills: (x.skills as unknown[]).filter((k): k is string => typeof k === "string").slice(0, 6) } : {}), ...(words(x.colour) ? { colour: words(x.colour) } : {}), ...(words(x.seat) ? { seat: words(x.seat) } : {}), ...(words(x.namedAt) ? { namedAt: words(x.namedAt) } : {}), ...numbers(x), ...(Array.isArray(x.messages) || Array.isArray(x.log) ? { whole: { messages: x.messages, log: x.log } } : {}), hidden: x.hidden === true, archived: x.archived === true, report: startWords(x.report), ...(words(x.title) ? { title: words(x.title) } : {}), ...(readFiles(x.files).length ? { files: readFiles(x.files) } : {}), ...(readProducts(x.products).length ? { products: readProducts(x.products) } : {}), ...(x.naming && typeof x.naming === "object" ? { naming: x.naming } : {}) });
     }
     coordinators.push({ id: c.id, name: words(c.name) || c.id, chats, retired: c.retired === true || (chats.length > 0 && chats.every((x) => x.state === "done")), note: words(c.note) });
   }
@@ -195,7 +230,7 @@ export function readFeed(raw: unknown): LanesFeed | null {
   const questions = readDecisions(r.decisions);
   const decisions = Array.isArray(r.decisions) ? questions.filter(isOpen).length : typeof r.decisions === "number" ? r.decisions : need;
   const r2 = raw as { checks?: unknown; iterations?: unknown; merges?: unknown };
-  return settleAnswered({ coordinators, decisions, questions, checks: readChecks(r2.checks), rounds: readRounds(r2.iterations), merges: readMerges(r2.merges) });
+  return settleAnswered({ coordinators, decisions, questions, checks: readChecks(r2.checks), rounds: readRounds(r2.iterations, r.decisions), merges: readMerges(r2.merges) });
 }
 
 /** The feed's `merges[]`, newest first; a line without a number is left out. */
@@ -206,7 +241,7 @@ export function readMerges(raw: unknown): MergeLine[] {
 /** The feed's `checks[]` as written; a row without an id or words is left out. */
 export function readChecks(raw: unknown): Check[] {
   if (!Array.isArray(raw)) return [];
-  return (raw as Record<string, unknown>[]).flatMap((c) => (c && typeof c.id === "string" && typeof c.what === "string" ? [{ id: c.id, lane: words(c.lane), what: c.what, checked: c.checked === true }] : []));
+  return (raw as Record<string, unknown>[]).flatMap((c) => (c && typeof c.id === "string" && typeof c.what === "string" ? [{ id: c.id, lane: words(c.lane), what: c.what, checked: c.checked === true, ...(typeof c.picture === "string" && c.picture.trim() ? { picture: underHandovers(c.picture.trim()) } : {}) }] : []));
 }
 /** A round's pictures are written from the Pleo root ("handovers/open/x/a.png"); the picture door starts inside handovers/. */
 export const underHandovers = (p: string) => p.replace(/^handovers[/]/, "");
@@ -219,20 +254,103 @@ export function readCrop(v: unknown): Crop | undefined {
   const x = n("x"), y = n("y"), w = n("w"), h = n("h");
   return x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= 1.0001 && y + h <= 1.0001 ? { x, y, w, h } : undefined;
 }
-/** The feed's `iterations[]`: the options that have a picture; a round with none is left out. */
-export function readRounds(raw: unknown): PictureRound[] {
+const KEY_GAPS = /[\s,;+]+/;
+/** The options a set's choice names: one, or several when J chose two winners ("19, 49"). */
+export const chosenKeys = (s: RoundSet): string[] => s.chosen.split(KEY_GAPS).filter((t) => s.options.includes(t));
+/** A plain round's `chosen` as written: words, or several keys as a list. */
+const plainChosen = (c: unknown): string => (typeof c === "string" ? c : Array.isArray(c) ? c.filter((t): t is string => typeof t === "string" && !!t.trim()).join(", ") : c && typeof c === "object" && Array.isArray((c as { keys?: unknown }).keys) ? plainChosen((c as { keys: unknown }).keys) : "");
+/** More than one set: each needs its own choice. */
+export const isMultiSet = (r: PictureRound) => r.sets.length > 1;
+/** The set an option belongs to (the only set, for a plain round). */
+export const setOf = (r: PictureRound, key: string): RoundSet | undefined => r.sets.find((s) => s.options.includes(key)) ?? (r.sets.length === 1 ? r.sets[0] : undefined);
+/** How many sets still wait for a choice. */
+export const setsLeft = (r: PictureRound) => r.sets.filter((s) => !s.chosen).length;
+/**
+ * A round with choices J has just pressed (`{ setKey: optionKey }`; a plain round's one set has the key "") laid over
+ * what the feed says, so a press shows at once: a several-set round is done only when every set has one, and a plain
+ * round (🧩 SETPICK 2: "choosing there closes it in the list, as a written question's Choose does") at its one press.
+ */
+export function withSetPicks(r: PictureRound, mine: Record<string, string> | undefined): PictureRound {
+  if (!mine) return r;
+  const sets = r.sets.map((s) => { const k = (mine[s.key] ?? "").split(KEY_GAPS).filter((t) => s.options.includes(t)); return k.length ? { ...s, chosen: k.join(", ") } : s; });
+  return { ...r, sets, chosen: sets.every((s) => s.chosen) ? sets.map((s) => s.chosen).join(", ") : "", ...(mine[NOTE_KEY] ? { note: mine[NOTE_KEY] } : {}) };
+}
+/** Where J's own line about a round's choice is kept among his presses for it (no set has this key). */
+export const NOTE_KEY = "#note";
+const setLabel = (key: string) => key.slice(0, 1).toUpperCase() + key.slice(1);
+/** The sets of one round as written (see `RoundSet`), each with Claude's pick and J's choice so far. */
+function readSets(r: Record<string, unknown>, options: RoundOption[], decisions: unknown): RoundSet[] {
+  const keys = new Set(options.map((o) => o.key));
+  const rawOptions = (r.options as Record<string, unknown>[]).filter((o) => o && typeof o.key === "string" && keys.has(o.key as string));
+  const marked = (inSet: string[]) => String(rawOptions.find((o) => o.pick === true && inSet.includes(o.key as string))?.key ?? "");
+  const roundPick = words(r.pick);
+  const sets: RoundSet[] = [];
+  const taken = new Set<string>();
+  const add = (key: string, label: string, list: string[], pick: string, chosen: string, question?: string) => {
+    const mine = list.filter((k) => keys.has(k) && !taken.has(k));
+    if (!key || !mine.length || sets.some((x) => x.key === key)) return;
+    for (const k of mine) taken.add(k);
+    sets.push({ key, label, options: mine, pick: mine.includes(pick) ? pick : marked(mine) || (mine.includes(roundPick) ? roundPick : ""), chosen, ...(question ? { question } : {}) });
+  };
+  /* 1. The round's own `sets`. */
+  if (Array.isArray(r.sets)) for (const x of r.sets as Record<string, unknown>[]) {
+    if (x && typeof x.key === "string" && Array.isArray(x.options)) add(x.key, words(x.label) || setLabel(x.key), (x.options as unknown[]).filter((k): k is string => typeof k === "string"), words(x.pick), "");
+  }
+  /* 2. `set` on each option. */
+  if (!sets.length) for (const name of [...new Set(rawOptions.map((o) => words(o.set)).filter(Boolean))]) add(name, setLabel(name), rawOptions.filter((o) => o.set === name).map((o) => o.key as string), "", "");
+  /* 3. The questions that name this round, each over its own options of it (how 💭 BUBBLE wrote its nine chips). */
+  if (!sets.length && Array.isArray(decisions)) {
+    const linked = (decisions as Record<string, unknown>[]).filter((d) => d && d.iteration === r.id && typeof d.id === "string" && Array.isArray(d.options));
+    const over = linked.map((d) => ({ d, list: (d.options as Record<string, unknown>[]).flatMap((o) => (o && typeof o.key === "string" && keys.has(o.key) ? [o.key] : [])) })).filter((x) => x.list.length);
+    if (over.length > 1) for (const { d, list } of over) {
+      const pick = String((d.options as Record<string, unknown>[]).find((o) => o && o.pick === true)?.key ?? words(d.pick));
+      add(d.id as string, words(d.question) || (d.id as string), list, pick, words(d.answer).trim(), d.id as string);
+    }
+  }
+  const all = options.map((o) => o.key);
+  if (sets.length < 2) return [{ key: "", label: "", options: all, pick: roundPick || marked(all), chosen: plainChosen(r.chosen) }];
+  const rest = all.filter((k) => !taken.has(k));
+  if (rest.length) add("other", "The rest", rest, "", "");
+  /* What the coordinator wrote back: `chosen` as `{ set: option }`, or option keys in a line ("blue-1, red-2"). Each
+     counts for its own set only; words that name no option close the whole round, as a coordinator closing it does. */
+  const c = r.chosen;
+  if (c && typeof c === "object") {
+    for (const [k, v] of Object.entries(c as Record<string, unknown>)) {
+      if (k === "note" && !sets.some((y) => y.key === "note")) continue;
+      /* One option, or several (two winners): a list, or keys in a line. */
+      const said = Array.isArray(v) ? plainChosen(v) : typeof v === "string" ? v.trim() : "";
+      if (!said) continue;
+      const tokens = said.split(KEY_GAPS).filter(Boolean);
+      const x = sets.find((y) => y.key === k) ?? sets.find((y) => tokens.some((t) => y.options.includes(t)));
+      if (x) x.chosen = tokens.length && tokens.every((t) => x.options.includes(t)) ? tokens.join(", ") : said;
+    }
+  } else if (typeof c === "string" && c.trim()) {
+    const named = c.split(KEY_GAPS).filter((t) => keys.has(t));
+    if (!named.length) for (const x of sets) x.chosen = x.chosen || c.trim();
+    for (const x of sets) { const mine = named.filter((t) => x.options.includes(t)); if (mine.length) x.chosen = mine.join(", "); }
+  }
+  return sets;
+}
+/** The feed's `iterations[]`: the options that have a picture; a round with none is left out. `decisions`: the feed's questions as written, for the rounds they name. */
+export function readRounds(raw: unknown, decisions?: unknown): PictureRound[] {
   if (!Array.isArray(raw)) return [];
   return (raw as Record<string, unknown>[]).flatMap((r) => {
     if (!r || typeof r.id !== "string" || !Array.isArray(r.options)) return [];
+    const livePart = r.live && typeof r.live === "object" ? words((r.live as { part?: unknown }).part).trim() : "";
     const options = (r.options as Record<string, unknown>[]).flatMap((o) => {
       const picture = underHandovers(words(o?.picture));
-      const crop = readCrop(o?.crop);
-      return o && typeof o.key === "string" && pictureKind(picture) ? [{ key: o.key, label: words(o.label) || o.key, picture, ...(crop ? { crop } : {}) }] : [];
+      const crop = readCrop(o?.crop), variant = livePart ? words(o?.variant).trim() : "";
+      /* 🧩 SETPICK 4 item 8: in a live round an option with a variant counts even before its picture is made. */
+      return o && typeof o.key === "string" && (pictureKind(picture) || variant) ? [{ key: o.key, label: words(o.label) || o.key, picture, ...(crop ? { crop } : {}), ...(variant ? { variant } : {}) }] : [];
     });
     /* The pick is the round's `pick`, or (lane rules, 18 Nov) the option marked `pick: true`. */
     const marked = (r.options as Record<string, unknown>[]).find((o) => o && o.pick === true && typeof o.key === "string");
     const crop = readCrop(r.crop), drawing = underHandovers(words(r.drawing));
-    return options.length ? [{ id: r.id, lane: words(r.lane), title: words(r.title) || r.id, options, pick: words(r.pick) || (marked ? String(marked.key) : ""), chosen: words(r.chosen), ...(words(r.at) ? { at: words(r.at) } : {}), ...(crop ? { crop } : {}), ...(pictureKind(drawing) === "image" ? { drawing } : {}) }] : [];
+    if (!options.length) return [];
+    const sets = readSets(r, options, decisions);
+    const chosen = sets.length > 1 ? (sets.every((x) => x.chosen) ? sets.map((x) => x.chosen).join(", ") : "") : plainChosen(r.chosen);
+    const note = words(r.note).trim() || (r.chosen && typeof r.chosen === "object" && !Array.isArray(r.chosen) ? words((r.chosen as { note?: unknown }).note).trim() : "");
+    return options.length ? [{ id: r.id, lane: words(r.lane), title: words(r.title) || r.id, options, pick: words(r.pick) || (marked ? String(marked.key) : ""), chosen, sets, ...(note ? { note } : {}), ...(words(r.at) ? { at: words(r.at) } : {}), ...(crop ? { crop } : {}), ...(pictureKind(drawing) === "image" ? { drawing } : {}), ...(livePart ? { live: { part: livePart } } : {}) }] : [];
   });
 }
 
@@ -247,12 +365,14 @@ export function readDecisions(raw: unknown): Decision[] {
       if (!o || typeof o.key !== "string" || !o.key) continue;
       options.push({ key: o.key, label: words(o.label) || o.key, desc: words(o.desc), picture: pictureKind(words(o.picture)) ? words(o.picture) : "", pick: o.pick === true });
     }
-    out.push({ id: d.id, order: typeof d.order === "number" ? d.order : 1e9, about: words(d.about), question: d.question, why: words(d.why), options, answer: words(d.answer), answeredAt: words(d.answeredAt), area: pictureKind(words(d.area)) ? words(d.area) : "", ask: words(d.ask), askedAt: words(d.askedAt), what: words(d.what), how: words(d.how), context: words(d.context), asked: words(d.asked) || words(d.askedAt), askedBy: words(d.askedBy), carried: words(d.carried) });
+    out.push({ id: d.id, order: typeof d.order === "number" ? d.order : 1e9, about: words(d.about), question: d.question, why: words(d.why), options, answer: words(d.answer), answeredAt: words(d.answeredAt), area: pictureKind(words(d.area)) ? words(d.area) : "", ask: words(d.ask), askedAt: words(d.askedAt), what: words(d.what), how: words(d.how), context: words(d.context), asked: words(d.asked) || words(d.askedAt), askedBy: words(d.askedBy), carried: words(d.carried),
+      ...(words(d.owner) ? { owner: words(d.owner) } : {}), ...(words(d.lane) ? { lane: words(d.lane) } : {}), ...(d.closed === true || !!words(d.closedAt).trim() || !!words(d.answeredAt).trim() ? { closed: true } : {}) });
   }
   return out.map((d, i) => ({ d, i })).sort((a, b) => a.d.order - b.d.order || a.i - b.i).map((x) => x.d);
 }
 
-export const isOpen = (d: Decision) => !d.answer.trim();
+/** Open: no answer, and not closed (🧩 SETPICK 4 part G: `closed`, `closedAt` or `answeredAt` close it too). */
+export const isOpen = (d: Decision) => !d.answer.trim() && !d.closed;
 
 /** When a chat began: its earliest timeline step, else its first send, else when it was last heard from; 0 when nothing says. */
 export function begunOf(history: HistoryStep[], sentAt: number | null, lastSeen: string): number {
@@ -265,9 +385,10 @@ export function begunOf(history: HistoryStep[], sentAt: number | null, lastSeen:
 
 /** A chat's history as written, oldest first; a step without words is left out. */
 /** The step budget's numbers, when a row has them and they are numbers; nothing otherwise. */
-function numbers(x: Record<string, unknown>): { steps?: number; budget?: number; contextTokens?: number; contextPct?: number } {
+function numbers(x: Record<string, unknown>): { steps?: number; budget?: number; contextTokens?: number; contextPct?: number; compactions?: number } {
   const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined);
-  const out: { steps?: number; budget?: number; contextTokens?: number; contextPct?: number } = {};
+  const out: { steps?: number; budget?: number; contextTokens?: number; contextPct?: number; compactions?: number } = {};
+  if (n(x.compactions) !== undefined) out.compactions = Math.round(n(x.compactions)!);
   if (n(x.steps) !== undefined) out.steps = n(x.steps);
   if (n(x.budget) !== undefined) out.budget = n(x.budget);
   if (n(x.contextTokens) !== undefined) out.contextTokens = n(x.contextTokens);
@@ -332,21 +453,31 @@ const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
  * A chat that called a tool in the last two minutes is working, whatever the
  * feed last said, except one that needs J: it still does, and red is the
  * colour that must not hide. A beat knows its chat by the session or the lane
- * (the name, for a chat the feed gives no lane); a chat with no beat keeps the feed's word (a cloud chat never has one).
+ * (the name, for a chat the feed gives no lane).
+ *
+ * ⏹️ AUTOEND part 2 (J, 26 Nov: "Lets make sure chats are loyal to the being blue only while theyre working"): blue
+ * is only ever a beat. A chat that can beat (`canBeat`) and that the feed calls working, or whose questions are all
+ * answered, rests without a fresh one: idle, unfinished, or waiting on its merge. A chat that cannot beat (a cloud
+ * chat, a coordinator) keeps the feed's word. With no beats read at all (`undefined`) nothing changes.
  */
-export function withBeats(feed: LanesFeed, beats: LaneBeat[], now: number): LanesFeed {
+export function withBeats(feed: LanesFeed, beats: LaneBeat[] | undefined, now: number): LanesFeed {
+  if (!beats) return feed;
   const fresh = beats.filter((b) => now - b.at < BEAT_MS);
-  if (!fresh.length) return feed;
   const sessions = new Set(fresh.map((b) => b.session));
   const names = new Set(fresh.map((b) => plain(b.name)).filter(Boolean));
-  return {
-    ...feed,
-    coordinators: feed.coordinators.map((c) => ({
-      ...c,
-      chats: c.chats.map((x) => (x.state !== "need" && (sessions.has(x.id) || names.has(plain(x.lane || x.name))) ? { ...x, state: "work" as const } : x)),
-    })),
+  const beating = (x: LaneChat) => sessions.has(x.id) || names.has(plain(x.lane || x.name));
+  const drawn = (x: LaneChat): LaneChat => {
+    if (x.state === "need") return x;
+    if (beating(x)) return x.state === "work" ? x : { ...x, state: "work" };
+    return x.state === "work" && canBeat(x) ? { ...x, state: "rest" } : x;
   };
+  return { ...feed, coordinators: feed.coordinators.map((c) => ({ ...c, chats: c.chats.map(drawn) })) };
 }
+/**
+ * Whose tools beat: a lane chat on this PC (a desktop session, `local_…`, or one being started, `pending:…`). Cloud
+ * chats never beat. A coordinator does, but its beat is named after its session, not its row, so it is left out.
+ */
+export const canBeat = (x: Pick<LaneChat, "id" | "kind">) => x.kind === "lane" && /^(local_|pending:)/.test(x.id);
 
 /**
  * A ring's colour: red if even one of its chats waits on J, green only when
@@ -356,7 +487,8 @@ export function withBeats(feed: LanesFeed, beats: LaneBeat[], now: number): Lane
 export function ringState(c: LaneCoordinator): ChatState {
   if (c.chats.some((x) => x.state === "need")) return "need";
   if (c.chats.length && c.chats.every((x) => x.state === "done")) return "done";
-  return c.chats.some((x) => x.state === "work") ? "work" : "park";
+  if (c.chats.some((x) => x.state === "work")) return "work";
+  return c.chats.some((x) => x.state === "rest") ? "rest" : "park";
 }
 /**
  * 🔎 AGENTCHECK (J, 22 Nov, by picture: "i should only see associated coordinator orbs when im on the specfic
@@ -386,9 +518,9 @@ export const markOf = (name: string) => {
 /* ------------------------------------------------------------ colour */
 
 export type Rgb = [number, number, number];
-export const STATE_RGB: Record<ChatState, Rgb> = { need: [255, 77, 77], work: [53, 200, 255], done: [61, 255, 174], park: [111, 127, 153] };
+export const STATE_RGB: Record<ChatState, Rgb> = { need: [255, 77, 77], work: [53, 200, 255], done: [61, 255, 174], park: [111, 127, 153], rest: [255, 181, 71] };
 /** What a ring breathes towards: a lighter shade of its own colour. */
-const BREATH_RGB: Record<ChatState, Rgb> = { need: [255, 140, 120], work: [150, 220, 255], done: [180, 255, 220], park: [150, 220, 255] };
+const BREATH_RGB: Record<ChatState, Rgb> = { need: [255, 140, 120], work: [150, 220, 255], done: [180, 255, 220], park: [150, 220, 255], rest: [255, 214, 150] };
 export const mixRgb = (a: Rgb, b: Rgb, u: number): Rgb => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u];
 export const rgbText = (c: Rgb) => `rgb(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])})`;
 /** Colours drift and never snap: 4% of the way every 25 ms, as the prototype's frames did, whatever the frame rate. */
@@ -555,7 +687,7 @@ export function archiveSlot(k: number, n: number, r = 118): Seen {
 /* ------------------------------------------------------------ order on a ring (piece D) */
 
 export type BoardOrder = "state" | "age" | "coordinator";
-const STATE_RANK: Record<ChatState, number> = { need: 0, work: 1, park: 2, done: 3 };
+const STATE_RANK: Record<ChatState, number> = { need: 0, work: 1, rest: 2, park: 3, done: 4 };
 /** The chats waiting at a ring's front, left to right: by state (red first), by age (oldest heard from first) or as the coordinator listed them. */
 export function orderChats(chats: LaneChat[], order: BoardOrder): LaneChat[] {
   const at = chats.map((x, i) => ({ x, i }));
@@ -701,7 +833,7 @@ export function leftovers(feed: LanesFeed | null): Set<string> {
 /**
  * Piece Q (J, 2026-11-10: "I answered the Blender question … the orb stayed red"): a chat is red because a
  * question waits on J. Once every question about it is answered it no longer waits on J, whatever the feed's
- * `state` still says until the coordinator's next turn: it is drawn working. A chat marked "need" with no question
+ * `state` still says until the coordinator's next turn: it is drawn working (blue only while it beats, `withBeats`; else it rests). A chat marked "need" with no question
  * about it at all keeps its red (the coordinator has another reason). The count already follows the answers.
  */
 export function settleAnswered(feed: LanesFeed): LanesFeed {

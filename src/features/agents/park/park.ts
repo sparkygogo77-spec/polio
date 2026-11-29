@@ -31,6 +31,8 @@ export interface Parked {
   pics: Record<number, Pics>;
   /** Pictures J pasted or dropped on the box. */
   pictures: Pic[];
+  /** 🖍️ PICKMARK 2: a line of the prompt being written, folded when the next picture started a new line; Send takes it with the box. */
+  line?: boolean;
 }
 
 /** GUESS (the lane's first pick; J tunes them): see Pleo/handovers/open/park.md for why. */
@@ -56,7 +58,8 @@ export function partsOf(p: Parked): string[] {
   const out = new Set<string>();
   const add = (s: string | undefined) => { const v = (s ?? "").trim().toLowerCase(); if (v) out.add(v); };
   for (const e of p.edits) {
-    if (e.kind === "move" || e.kind === "rename") add(nameOf(e.target));
+    if (e.kind === "move" || e.kind === "rename" || e.kind === "remove" || e.kind === "reshape" || e.kind === "edge") add(nameOf(e.target));
+    else if (e.kind === "look") { add(nameOf(e.target)); add(nameOf(e.source)); }
     else if (e.kind === "swap") { add(nameOf(e.target)); add(nameOf(e.other)); }
     else for (const el of e.elements.slice(0, 4)) add(nameOf(el));
   }
@@ -191,7 +194,7 @@ function read(): Parked[] {
   try {
     const v = JSON.parse(window.localStorage.getItem(PARK_KEY) ?? "[]") as unknown;
     if (!Array.isArray(v)) return [];
-    return (v as Partial<Parked>[]).filter((p) => p && typeof p.id === "string" && typeof p.target === "string").map((p) => ({ id: p.id!, at: p.at ?? "", text: typeof p.text === "string" ? p.text : "", target: p.target!, targetName: p.targetName ?? "", edits: Array.isArray(p.edits) ? p.edits : [], pics: p.pics && typeof p.pics === "object" ? p.pics : {}, pictures: Array.isArray(p.pictures) ? p.pictures : [] }));
+    return (v as Partial<Parked>[]).filter((p) => p && typeof p.id === "string" && typeof p.target === "string").map((p) => ({ id: p.id!, at: p.at ?? "", text: typeof p.text === "string" ? p.text : "", target: p.target!, targetName: p.targetName ?? "", edits: Array.isArray(p.edits) ? p.edits : [], pics: p.pics && typeof p.pics === "object" ? p.pics : {}, pictures: Array.isArray(p.pictures) ? p.pictures : [], ...(p.line ? { line: true } : {}) }));
   } catch { return []; }
 }
 const write = (items: Parked[]): boolean => { try { window.localStorage.setItem(PARK_KEY, JSON.stringify(items)); return true; } catch { return false; } };
