@@ -52,8 +52,10 @@ export function linkStep(stages: ModelStage[], memo: WeakMap<ModelStage, Memo>) 
       if (s === moved) continue;
       if (moved.follow) { if (s.follow !== moved.follow) s.setFollow(moved.follow); }
       else {
-        const p = moved.camera.position, t = moved.controls.target;
-        s.setViewAt([p.x, p.y, p.z], [t.x, t.y, t.z]);
+        /* 🎥 TAKEVIEW: relative to each take's own centre (round takes stand apart in Blender). */
+        const p = moved.camera.position, t = moved.controls.target, from = moved.sharedFrame().center, to = s.sharedFrame().center;
+        const d = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+        s.setViewAt([p.x + d[0]!, p.y + d[1]!, p.z + d[2]!], [t.x + d[0]!, t.y + d[1]!, t.z + d[2]!]);
       }
     }
   }
@@ -70,4 +72,35 @@ export function linkStep(stages: ModelStage[], memo: WeakMap<ModelStage, Memo>) 
     }
   }
   for (const s of stages) memo.set(s, { pose: poseOf(s), paused: s.paused, follow: s.follow ?? "" });
+}
+
+/**
+ * 🎥 TAKEVIEW (J, 29 Nov 2026: "their all at different zoom and doing one thing to one does it on a different scale to
+ * the other two"): the link copied the camera's place as is, but a round's takes stand apart in Blender, so the
+ * others were seen from much further off (round 6: F1, F2, F3 stand about 90 blocks apart). Takes side by side now
+ * share one frame size (the biggest), each centred on its own take, and a linked camera is copied relative to each
+ * take's centre: the same move shows the same zoom in every column.
+ */
+export function shareFrames(stages: ModelStage[]) {
+  if (stages.length < 2) return;
+  const radius = Math.max(...stages.map((s) => s.frameBox().radius));
+  for (const s of stages) s.shareFrame(s.frameBox().center, radius);
+}
+
+/**
+ * 🎥 TAKEVIEW: one step of three takes or more with a centre (`centreOf`): the centre one is J's (its own camera, its
+ * own clock, the controls); every other one plays its climax from the side at one distance shared by all of them, so
+ * the side takes match each other. Hands back what each column shows, for the checks.
+ */
+export function trioStep(stages: ModelStage[], centre: number, memo: WeakMap<ModelStage, Memo>) {
+  shareFrames(stages);
+  const sides = stages.filter((_, i) => i !== centre);
+  const dists = sides.map((s) => s.climaxDistance()).filter((d): d is number => d != null);
+  const distance = dists.length ? Math.max(...dists) : null;
+  stages.forEach((s, i) => {
+    if (i === centre) { memo.delete(s); if (s.show) { s.setShowcase(null); s.reset(); } return; }
+    const was = memo.get(s);
+    const want = distance == null ? "" : distance.toFixed(3);
+    if (was?.follow !== `show:${want}`) { s.setShowcase({ distance: distance ?? 0 }); memo.set(s, { pose: "", paused: false, follow: `show:${want}` }); }
+  });
 }

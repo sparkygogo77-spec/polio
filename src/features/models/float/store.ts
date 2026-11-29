@@ -264,11 +264,32 @@ export const MIN_SHARE = 0.12;
 export const minShare = (n: number) => Math.min(MIN_SHARE, 0.5 / Math.max(1, n));
 export const sameColumn = (a: Column, b: Column) => (a.kind === "model" ? b.kind === "model" && a.id === b.id : b.kind === "piece" && a.build === b.build && a.piece === b.piece);
 
+/**
+ * 🎥 TAKEVIEW (J, 29 Nov 2026: "maybe we really only need the center one in view in a way that works while the other two
+ * just play a really good camera angle capturing the climax … with the center one also being the only one the console
+ * works on and you have to swap to use the controls there"): three takes or more side by side (models only) have a
+ * centre: the one live take (controls, console, Mark up). The others show their climax; a press swaps one to the centre.
+ * -1 when the row is not like that (one or two models, or a piece among them).
+ */
+export const centreOf = (columns: Column[]): number => (columns.length >= 3 && columns.every((c) => c.kind === "model") ? Math.floor(columns.length / 2) : -1);
+/** The centre is half the row; the others share the rest. */
+const trioSizes = (n: number) => { const mid = Math.floor(n / 2); return Array.from({ length: n }, (_, i) => (i === mid ? 0.5 : 0.5 / (n - 1))); };
+/** 🎥 TAKEVIEW: the take in column `i` goes to the centre and the centre one takes its place. */
+export function bringToCentre(i: number) {
+  const { columns, sizes } = useFloatModels.getState();
+  const mid = centreOf(columns);
+  if (mid < 0 || i === mid || i < 0 || i >= columns.length) return;
+  const c = columns.slice();
+  [c[i], c[mid]] = [c[mid]!, c[i]!];
+  setColumns(c, sizes);
+}
+
 export function setColumns(columns: Column[], sizes?: number[]) {
   const c = columns.slice(0, MAX_COLUMNS);
-  const first = c.find((x): x is Extract<Column, { kind: "model" }> => x.kind === "model");
+  const mid = centreOf(c);
+  const first = (mid >= 0 ? c[mid] : c.find((x) => x.kind === "model")) as Extract<Column, { kind: "model" }> | undefined;
   const was = useFloatModels.getState().focused;
-  useFloatModels.setState({ columns: c, sizes: sizes && sizes.length === c.length ? sizes : c.map(() => 1 / (c.length || 1)), focused: first?.id ?? null });
+  useFloatModels.setState({ columns: c, sizes: sizes && sizes.length === c.length ? sizes : mid >= 0 ? trioSizes(c.length) : c.map(() => 1 / (c.length || 1)), focused: first?.id ?? null });
   /* 🏮 MODELBOARD part 7: what is in view is kept, so a reload brings it back. */
   if (!restoring) {
     /* Only a model really put away forgets it: a quiet "nothing in view" at start-up keeps it for the reload. */
