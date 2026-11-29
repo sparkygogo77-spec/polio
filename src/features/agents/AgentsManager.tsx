@@ -54,7 +54,7 @@ import { HeadButtons, RightSpace } from "./inbox/HeadButtons";
 import { LanesBoard } from "./LanesBoard";
 import { paneShown, useRingView } from "./ringView";
 import { RoundGrid, RoundSwap, SafePicture, SwapButton, optionsOf, pickPicture, type OnAnswer } from "./RoundSwap";
-import { bigOnOpen, picksAnswer, questionHome, togglePick, useShownOption, useWantOption, wantOption } from "./shownOption";
+import { bigOnOpen, picksAnswer, togglePick, withWordQuestions, useShownOption, useWantOption, wantOption } from "./shownOption";
 import { QuestionInChat } from "./coordpanel/QuestionInChat";
 import { Workspace } from "@/features/studio/Workspace";
 import { managerShown, readLanes, setPrivate, useLive, usePrivate } from "./feed";
@@ -401,6 +401,9 @@ type PaneProps = {
  * fill its state's design block.
  */
 
+/** 💬 QHUB5 Part 2: questions no longer draw in a chat's pane (J, 29 Nov); the one card is in the coordinator's chat. */
+const QUESTIONS_IN_PANES = false;
+
 function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, open, shown, pinned, peek, asked, qOpen = null, nudge = 0, width = 300, onFlip, onPoint, onAsk, onCube, onModel, onFold, onAnswered, onSay, onSlides, onDelete, onEnd, pcKnown = false, words = true, onPress, barLook = "a", pics = null, onPeek, questionCard = null }: PaneProps) {
   const [past, setPast] = React.useState(false);
   const [shares, setShares] = React.useState<CostKind | "all" | null>(null);
@@ -561,8 +564,10 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
         <>
           {/* 📡 FEEDLINE 2 (J, 26 Nov: "they should all display the same things"): no "needs you · 2 to look at" line on
               some cards only; the tracker's state icon, the head's question and cube counts say it on every card. */}
-          {/* Mark 27: the open question first, opened in place: the pane stretches down in its column. */}
-          {q ? (
+          {/* 💬 QHUB5 Part 2 (J, 29 Nov: "remove the question round controls that you put over everything i just want them
+              in one place at the bottom of the most recent message of the coordinator right below its text"): no question
+              in the pane; every one sits under the coordinator's newest message. (Mark 27's in-place question was here.) */}
+          {QUESTIONS_IN_PANES && q ? (
             <div data-manager-pane-question={q.id} data-in-place="1" onClick={(e) => e.stopPropagation()} style={{ background: "rgba(0,0,0,.34)", borderRadius: 8, padding: "8px 9px", borderLeft: `3px solid ${RED}` }}>
               <QuestionPage key={q.id} d={q} at={list.indexOf(q)} of={list.length} label={chat.code || chat.name} who={labelOf(chat)} now={now} width={width} back="▴ Fold"
                 onBack={() => onFold?.()} onStep={(by) => { const n = list[list.indexOf(q) + by]; if (n) onAsk(n.id); }} onAnswered={(d) => onAnswered?.(d)} onSlides={onSlides ? () => onSlides(q.id) : undefined} onDelete={onDelete} />
@@ -634,7 +639,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
   const point = { onMouseEnter: () => onPoint(chat.id), onMouseLeave: () => onPoint(null) };
   /* A parked chat is cold: no boil, a grey slab. */
   if (!block) return <div ref={me} {...tell} {...point} style={{ ...frame, color: INK, textShadow: EDGE, background: "linear-gradient(180deg, rgba(96,104,122,.6), rgba(44,48,60,.72))" }}>{body}{full && questionCard ? questionCard : null}</div>;
-  return <Block boxRef={me} kind={block} seed={chat.id} at={at} {...tell} {...point} style={frame}>{body}{full && questionCard ? questionCard : null}</Block>;
+  return <Block boxRef={me} kind={block} seed={chat.id} at={at} {...tell} {...point} style={frame}>{body}{QUESTIONS_IN_PANES && full && questionCard ? questionCard : null}</Block>;
 }
 
 /**
@@ -1314,6 +1319,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   /* 🧩 SETPICK 4 part G: every open question and round on one cube, newest first; none left behind. */
   const cubes = React.useMemo(() => cubesOf(feed, cols), [feed, cols]);
   const slides = React.useMemo(() => slidesOf(feed, cols), [feed, cols]);
+  /* 💬 QHUB5 Part 2: every open question, the picture ones (slides) and the word-only ones, for the one card under the coordinator's newest message. */
+  const askedAll = React.useMemo(() => withWordQuestions(slides, cols.flatMap((c) => c.questions), (d) => (feed ? chatsAbout(feed, d.about)[0] : undefined)), [slides, cols, feed]);
   const pc: PcCost | null = cost.pc;
   const everyChat = React.useMemo(() => cols.flatMap((c) => [...(c.coord ? [c.coord] : []), ...c.panes, ...c.foot]), [cols]);
   /* 🧹 SWEEP: a chat program on the PC, by its chat id: its badge, in its coordinator's colour. */
@@ -1402,7 +1409,10 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     const x = x0;
     setFocusQ(id);
     /* A question opens on its chat's pane: an open terminal shuts to show it. */
-    if (isDocked) { setTermOpen(false); setProducts(false); }
+    /* ✉ MSGBOX P3.1 (J, 28 Nov: "clicking things is still seeming to save the previous line i had open … manual thing
+       from now on"): while he has a line written, a click elsewhere leaves his open box as it is. */
+    const writing = !!document.querySelector<HTMLTextAreaElement>("[data-agents-left] [data-void-text-input]")?.value.trim();
+    if (isDocked) { if (!writing) setTermOpen(false); setProducts(false); }
     /* Mark 27: a chat's question opens in place on its pane, which stretches down; never over the column. */
     if (x && col.panes.some((y) => y.id === x.id)) {
       setOpened(null);
@@ -1914,7 +1924,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                           </span>
                         </>
                       )}
-                      card={col.current ? cardFor(slides.filter((sl) => questionHome(sl.chat?.id, col.coord?.id) === "box"), cc.outer, true) : null}
+                      card={col.current ? cardFor(askedAll, cc.outer, true) : null}
                       answerTo={col.current && openSlide?.kind === "question" ? { id: openSlide.id } : null}
                       toChat={col.current && openSlide?.chat ? { chat: openSlide.chat, about: { id: openSlide.id, title: openSlide.title }, focus: lineFocus } : col.current && liveChat ? { chat: liveChat, about: { id: "livework", title: liveTalk.file || "what it is doing now" }, focus: liveTalk.focus } : null}
                       coord={col.coord ? withWholeLines(col.coord, col.coord.whole ?? null) : null} feed={feed} colour={cc} priv={priv} look={look} question={openQ} name={coordLabel(col)} asked={col.coord ? models[col.coord.id] ?? null : null} onModel={col.coord ? (m, e) => askModel(col.coord!, m, e) : undefined} pictures={boxPictures} onPicture={(id) => { const at = slides.findIndex((sl) => sl.id === id); if (at >= 0) { markSeen(id); setSlideAt(at); } }} style={{ flex: termOpen ? 1 : "0 0 auto", minHeight: 0 }} />
