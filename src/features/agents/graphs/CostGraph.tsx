@@ -28,6 +28,8 @@ export function CostGraph({ stacks, uptime }: { stacks: NowStack[]; uptime: (id:
   const open = hover ?? pin;
   const openIdx = dots.findIndex((d) => d.id === open);
   const stack = openIdx >= 0 ? stacks.find((s) => s.id === open) ?? null : null;
+  const last = dots.length - 1, every = Math.max(1, Math.ceil(dots.length / 12));
+  const hi = dots.reduce((m, d, i) => (d.tokens > dots[m]!.tokens ? i : m), 0), lo = dots.reduce((m, d, i) => (d.tokens < dots[m]!.tokens ? i : m), 0);
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * top);
   return (
     <div data-cost-graph={dots.length} data-cost-verdict={line?.verdict ?? "none"} onMouseLeave={() => setHover(null)} style={{ position: "relative", marginTop: 6 }}>
@@ -42,19 +44,19 @@ export function CostGraph({ stacks, uptime }: { stacks: NowStack[]; uptime: (id:
         {line ? (
           <>
             <line data-cost-avg={Math.round(line.avg)} x1={L} x2={W - R} y1={Y(line.avg)} y2={Y(line.avg)} stroke={AVG} strokeWidth={1.4} strokeDasharray="6 5" opacity={0.85} />
-            <text x={W - R} y={Y(line.avg) - 6} textAnchor="end" fill={AVG} fontSize={11} fontWeight={700}>average {short(line.avg)}</text>
+            <text x={L + 6} y={Y(line.avg) - 6} textAnchor="start" fill={AVG} fontSize={11} fontWeight={700}>average {short(line.avg)}</text>
             <line data-cost-trend={line.verdict} x1={X(0)} x2={X(dots.length - 1)} y1={Y(line.a)} y2={Y(line.a + line.b * (dots.length - 1))} stroke={TREND} strokeWidth={2.2} opacity={0.9} />
           </>
         ) : null}
         <polyline points={dots.map((d, i) => `${X(i)},${Y(d.tokens)}`).join(" ")} fill="none" stroke="rgba(236,230,255,0.45)" strokeWidth={1.4} strokeDasharray="2 4" strokeLinecap="round" />
         {dots.map((d, i) => {
-          const on = d.id === open;
+          const on = d.id === open, named = on || i === last || (last - i) % every === 0, valued = on || i === 0 || i === last || i === hi || i === lo;
           return (
             <g key={d.id} data-cost-dot={d.label} data-tokens={d.tokens} style={{ cursor: "pointer" }} onMouseEnter={() => setHover(d.id)} onClick={() => setPin((p) => (p === d.id ? null : d.id))}>
               <circle cx={X(i)} cy={Y(d.tokens)} r={18} fill="transparent" />
-              <circle cx={X(i)} cy={Y(d.tokens)} r={on ? 9 : 7} fill={d.colour} stroke={d.live ? "#fff" : "rgba(8,3,20,.9)"} strokeWidth={d.live ? 2 : 1.5} style={{ filter: `drop-shadow(0 0 ${on ? 10 : 5}px ${d.colour})` }} />
-              <text x={X(i)} y={Y(d.tokens) - 14} textAnchor="middle" fill={INK} fontSize={11} fontWeight={700} style={{ pointerEvents: "none" }}>{short(d.tokens)}</text>
-              <text x={X(i)} y={H - B + 18} textAnchor="middle" fill={on ? INK : MUTED} fontSize={11.5} fontWeight={on ? 800 : 600} style={{ pointerEvents: "none" }}>{d.emoji} {d.label}</text>
+              <circle cx={X(i)} cy={Y(d.tokens)} r={on ? 9 : dots.length > 20 ? 5 : 7} fill={d.colour} stroke={d.live ? "#fff" : "rgba(8,3,20,.9)"} strokeWidth={d.live ? 2 : 1.5} style={{ filter: `drop-shadow(0 0 ${on ? 10 : 5}px ${d.colour})` }} />
+              {valued ? <text x={X(i)} y={Y(d.tokens) - 14} textAnchor="middle" fill={INK} fontSize={11} fontWeight={700} style={{ pointerEvents: "none" }}>{short(d.tokens)}</text> : null}
+              {named ? <text x={X(i)} y={H - B + 18} textAnchor="middle" fill={on ? INK : MUTED} fontSize={11.5} fontWeight={on ? 800 : 600} style={{ pointerEvents: "none" }}>{d.emoji} {d.label}</text> : null}
             </g>
           );
         })}
@@ -79,6 +81,9 @@ function Molecule({ stack, dot, uptime, pinned, onClose }: { stack: NowStack; do
       <svg viewBox={`0 0 ${S} ${S}`} width={S} height={S} style={{ flex: "0 0 auto" }}>
         {m.bonds.map((b) => { const a = m.atoms.find((x) => x.id === b.atom)!, k = kitAt.get(b.kit)!; const on = !atom || atom === b.atom; return (
           <line key={`${b.atom}-${b.kit}`} x1={P(a.x)} y1={P(a.y)} x2={P(k.x)} y2={P(k.y)} stroke={kitById(b.kit)?.colour ?? MUTED} strokeWidth={on ? 2 : 1} opacity={on ? 0.8 : 0.18} />
+        ); })}
+        {m.links.map((l) => { const a = m.atoms.find((x) => x.id === l.from)!, b = m.atoms.find((x) => x.id === l.to)!; const on = !atom || atom === l.to; return (
+          <line key={`${l.from}-${l.to}`} data-cost-link="" x1={P(a.x)} y1={P(a.y)} x2={P(b.x)} y2={P(b.y)} stroke={a.colour} strokeWidth={on ? 1.6 : 1} strokeDasharray="3 3" opacity={on ? 0.7 : 0.18} />
         ); })}
         {m.kits.map((k) => { const kit = kitById(k.id); const on = !lit || lit.has(k.id); return (
           <g key={k.id} data-cost-kit={k.id} opacity={on ? 1 : 0.3}>

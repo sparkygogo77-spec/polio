@@ -44,6 +44,8 @@ check("the molecule's kits: each kit its chats wear, once", ma.kits.length === 4
 check("every chat an atom, bonded to each kit it wears", ma.atoms.length === 4 && ma.bonds.length === 5 && ma.bonds.filter((b) => b.atom === "p").length === 2);
 check("a different kit mix draws a different shape", ma.shape !== mb.shape && mb.kits.length === 2, `${ma.shape} / ${mb.shape}`);
 check("chats with the same mix are nudged apart", (() => { const [s, t] = mb.atoms.filter((a) => a.kits[0] === "console-lane"); return Math.hypot(s.x - t.x, s.y - t.y) > 0.2; })());
+const lost = cost.molecule(stack("k", [bar("k", 100, ["coordinator"]), bar("old", 50, [])]));
+check("the coordinator sits in the middle; a chat with no known kit is bonded to it", lost.atoms.find((x) => x.id === "k").x === 0 && lost.links.length === 1 && lost.links[0].to === "old");
 check("atoms carry uptime and stay inside the box", ma.atoms.find((a) => a.id === "p").uptime === 60_000 && ma.atoms.every((a) => Math.hypot(a.x, a.y) + a.r <= 1.01));
 
 const URL_BASE = process.argv[2];

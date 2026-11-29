@@ -73,12 +73,13 @@ export function uptimeWords(ms: number | null): string {
 
 export type Atom = { id: string; label: string; emoji: string; colour: string; tokens: number; kits: string[]; x: number; y: number; r: number; uptime: number | null };
 export type KitNode = { id: string; count: number; x: number; y: number };
-export type Molecule = { kits: KitNode[]; atoms: Atom[]; bonds: { atom: string; kit: string }[]; shape: string };
+export type Molecule = { kits: KitNode[]; atoms: Atom[]; bonds: { atom: string; kit: string }[]; links: { from: string; to: string }[]; shape: string };
 
 /**
  * A coordinator's molecule in a box of radius 1 (centre 0,0). Kits worn by its chats sit on an inner ring (most worn
  * first, from the top, clockwise); each chat sits out from the mean direction of its kits, farther the fewer it wears,
- * and nudged apart from chats with the same mix. `shape` names the mix (sorted kit sets), so two coordinators with the
+ * and nudged apart from chats with the same mix. The coordinator's own chat sits in the middle; a chat whose kit is not
+ * known (an old chat no longer on the lanes list) is bonded to it instead. `shape` names the mix (sorted kit sets), so two coordinators with the
  * same combinations draw the same shape and different ones differ.
  */
 export function molecule(stack: NowStack, uptime: (id: string) => number | null = () => null): Molecule {
@@ -94,6 +95,7 @@ export function molecule(stack: NowStack, uptime: (id: string) => number | null 
   const most = Math.max(1, ...stack.bars.map((b) => b.tokens));
   const sameMix = new Map<string, number>();
   const atoms: Atom[] = stack.bars.map((b, i) => {
+    if (b.id === stack.id) return { id: b.id, label: b.label, emoji: b.emoji, colour: b.colour, tokens: b.tokens, kits: b.kits, x: 0, y: 0, r: 0.06 + 0.07 * Math.sqrt(b.tokens / most), uptime: uptime(b.id) };
     const mix = [...b.kits].sort().join("+");
     const nth = sameMix.get(mix) ?? 0;
     sameMix.set(mix, nth + 1);
@@ -108,6 +110,7 @@ export function molecule(stack: NowStack, uptime: (id: string) => number | null 
     };
   });
   const bonds = atoms.flatMap((a) => a.kits.filter((k) => at.has(k)).map((kit) => ({ atom: a.id, kit })));
+  const links = atoms.some((a) => a.id === stack.id) ? atoms.filter((a) => a.id !== stack.id && !a.kits.some((k) => at.has(k))).map((a) => ({ from: stack.id, to: a.id })) : [];
   const shape = [...new Set(atoms.map((a) => [...a.kits].sort().join("+") || "none"))].sort().join(" | ");
-  return { kits, atoms, bonds, shape };
+  return { kits, atoms, bonds, links, shape };
 }
