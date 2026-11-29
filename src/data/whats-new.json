@@ -1841,7 +1841,16 @@
       "removed": []
     },
     {
-      "merge": 253,
+      "commit": "lane",
+      "at": "2026-11-29T03:10:00Z",
+      "added": [
+        { "words": "📋 On an open question or round on the board, A, B and C swap again: only the option you picked shows", "where": "[data-swap-letter]", "open": [], "in": "Builder → a question or round → One at a time", "explain": "Live and clip options were all showing on top of each other, so the letters seemed to do nothing." }
+      ],
+      "removed": [],
+      "merge": 253
+    },
+    {
+      "merge": 254,
       "commit": "lane",
       "at": "2026-11-29T20:00:00Z",
       "added": [
