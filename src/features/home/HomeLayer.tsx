@@ -10,7 +10,7 @@ import { useActions } from "@/core/actions";
 import { useBuilds, kindOf, KIND_WORDS } from "@/features/builds/store";
 import { focusFloating, useFloatModels } from "@/features/models/float/store";
 import { KINDS, type Kind } from "./kinds";
-import { leaveHome, openHome, pickKind, toggleHome, useHome, type Layout } from "./store";
+import { LAYOUTS, leaveHome, openHome, pickKind, setLayout, toggleHome, useHome, type Layout } from "./store";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)";
 const SANS = "Inter, system-ui, sans-serif";
@@ -213,6 +213,13 @@ export function HomeLayer() {
         style={{ ...press, position: "absolute", top: 12, right: 14, zIndex: 1, width: 28, height: 28, borderRadius: 8, border: `1px solid ${EDGE}`, background: "transparent", color: DIM, display: "grid", placeItems: "center" }}>
         <X size={15} />
       </button>
+      {/* The four layouts (round homepage-1), one press each, until J keeps one. */}
+      <div data-home-layouts="" style={{ position: "absolute", top: 12, right: 50, zIndex: 1, display: "flex", gap: 4 }}>
+        {LAYOUTS.map((L) => (
+          <button key={L} type="button" data-home-layout={L} aria-pressed={L === layout} title={`Layout ${L}`} onClick={() => setLayout(L)} {...down}
+            style={{ ...press, width: 24, height: 28, borderRadius: 7, border: `1px solid ${L === layout ? "#ffcf6a" : EDGE}`, background: "transparent", color: L === layout ? "#ffcf6a" : DIM, font: `800 12px ${SANS}` }}>{L}</button>
+        ))}
+      </div>
       {body[layout]}
     </div>
   );

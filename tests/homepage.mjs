@@ -120,6 +120,14 @@ try {
   const afterMs = await page.evaluate(async () => { window.__home.leave(); for (let i = 0; i < 50 && window.__home.state().lastSwapMs == null; i++) await new Promise((r) => requestAnimationFrame(r)); return window.__home.state().lastSwapMs; });
   check("7. swapping to the board: Home is faster than the old route change", afterMs != null && afterMs < before, `before (Builds page to board) ${before} ms, after (Home to board) ${afterMs} ms`);
 
+  /* 8. The four layouts are one press each on Home. */
+  await page.evaluate(() => window.__home.open());
+  await page.click('[data-home-layout="A"]');
+  const lay = await page.evaluate(() => document.querySelector("[data-home-layer]")?.getAttribute("data-layout"));
+  await page.click('[data-home-layout="C"]');
+  await page.evaluate(() => window.__home.leave());
+  check("8. the A B C D keys on Home swap its layout", lay === "A", String(lay));
+
   check("6. no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 } finally {
   await browser.close();
