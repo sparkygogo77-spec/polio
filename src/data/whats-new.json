@@ -1725,6 +1725,15 @@
         { "words": "Your pack’s profiles (Potato to Ultra, Off, and yours) as chips, and a frame-time line", "where": "[data-model-game]", "in": "Play, then Esc, then Shaders", "explain": "A profile sets the switches as the pack does; the line shows the milliseconds each frame takes, so you see what a switch costs." }
       ],
       "removed": []
+    },
+    {
+      "merge": 242,
+      "commit": "lane",
+      "at": "2026-11-28T05:00:00Z",
+      "added": [
+        { "words": "Library pictures load, and its .blend and Mod downloads save", "where": "[data-lib-picture]", "explain": "The pictures were broken images: they now come through the Helper the same way the C-Panel Files pictures do.", "in": "C-Panel head → Library" }
+      ],
+      "removed": []
     }
   ]
 }

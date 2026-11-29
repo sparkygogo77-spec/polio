@@ -61,3 +61,42 @@ export function useModelFolders(on: boolean) {
   return useModelList();
 }
 
+/**
+ * Part 2.2 (moved here by 🗂 MODLIB 2 so the Library shares it): the model's picture, made once by the Helper. Asked only once the tile is in view; while Blender draws
+ * it (202) it asks again every few seconds; with none, the cube stands in. A fetch, never a plain <img src>: an image
+ * request carries no Origin and the Helper refuses any request without one.
+ */
+export function usePreview(url: string) {
+  const box = React.useRef<HTMLDivElement>(null);
+  const [src, setSrc] = React.useState<string | null>(null);
+  const [seen, setSeen] = React.useState(false);
+  React.useEffect(() => {
+    const el = box.current;
+    if (!el || seen) return;
+    const io = new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) { setSeen(true); io.disconnect(); } }, { rootMargin: "200px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [seen]);
+  React.useEffect(() => {
+    if (!seen || usePreviewsOld.getState().old) return;
+    let gone = false, t = 0, made: string | null = null;
+    const ask = async () => {
+      try {
+        const r = await fetch(url, { cache: "no-store" });
+        if (gone) return;
+        if (r.status === 202) { t = window.setTimeout(ask, 3000); return; }
+        /* An older Helper: a 403 that reaches the page, or (below) one that does not. */
+        if (r.status === 403) { usePreviewsOld.setState({ old: true }); return; }
+        if (!r.ok) return;
+        made = URL.createObjectURL(await r.blob());
+        if (!gone) setSrc(made);
+      } catch {
+        /* A Helper from before pictures refuses the route without the header the page needs: say it once, ask no more. */
+        usePreviewsOld.setState({ old: true });
+      }
+    };
+    void ask();
+    return () => { gone = true; window.clearTimeout(t); if (made) URL.revokeObjectURL(made); };
+  }, [seen, url]);
+  return { box, src };
+}
