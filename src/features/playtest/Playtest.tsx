@@ -61,6 +61,10 @@ export function Playtest({ onClose, first = "tower", take }: { onClose: () => vo
   const [name, setName] = React.useState<SceneName>(first);
   const [n, setN] = React.useState<Numbers | null>(null);
   const [locked, setLocked] = React.useState(false);
+  /* 🎮 PLAYTAKE: opened on a take, the menu waits until J asks for it (Esc); until then a press anywhere takes the mouse. */
+  const [menuOn, setMenuOn] = React.useState(!take);
+  const wasLocked = React.useRef(false);
+  React.useEffect(() => { if (wasLocked.current && !locked) setMenuOn(true); wasLocked.current = locked; }, [locked]);
   const [box, setBox] = React.useState(() => workspace());
   const [folded, setFolded] = React.useState<MoveId[]>(() => kept().folded ?? []);
   const [ver, redraw] = React.useReducer((x: number) => x + 1, 0);
@@ -114,7 +118,9 @@ export function Playtest({ onClose, first = "tower", take }: { onClose: () => vo
       stage.current = st;
       st.onTakeKey = (k) => takeKeyRef.current(k);
       /* 🎥 TAKEVIEW part 2: Play pressed on a take: J takes its body over at the moment it was on. */
-      if (take) void st.loadTake(take.url, take.name, take.at).catch(() => {});
+      /* 🎮 PLAYTAKE (J: "i still have this awful menu when i expected to be put in the exact scenario of the model i was
+         watching"): straight into the game: the mouse is asked for now, while Play's press still counts. */
+      if (take) { st.lock(); void st.loadTake(take.url, take.name, take.at).catch(() => {}); }
       (window as unknown as { __playtest?: PlayStage }).__playtest = st;
     });
     const t = window.setInterval(() => {
@@ -165,7 +171,12 @@ export function Playtest({ onClose, first = "tower", take }: { onClose: () => vo
       {n?.bench.on ? <BenchHud stage={stage.current} b={n.bench} /> : n?.bench.near && locked ? (
         <div data-bench-hint="" className="pointer-events-none absolute left-1/2" style={{ top: "58%", transform: "translateX(-50%)", padding: "3px 9px", borderRadius: 7, background: PANEL, border: EDGE, color: "#fff", fontSize: 12 }}><b style={{ color: "#5de4ff" }}>V</b> use the bench</div>
       ) : null}
-      {!locked && !n?.bench.on ? (
+      {!locked && !menuOn && !n?.bench.on ? (
+        <button type="button" data-playtest-take-control="" className="absolute inset-0 flex items-center justify-center" style={{ background: "transparent", border: 0, cursor: "pointer" }} onClick={() => stage.current?.lock()}>
+          <span style={{ padding: "6px 12px", borderRadius: 8, background: "rgba(10,6,20,.78)", border: EDGE, color: "#fff", fontSize: 12.5 }}>Press to take control · Esc for the menu</span>
+        </button>
+      ) : null}
+      {!locked && menuOn && !n?.bench.on ? (
         <div data-playtest-menu="" className="absolute left-1/2 top-1/2" style={{ transform: "translate(-50%,-50%)", width: "min(430px, 92%)", maxHeight: "70%", overflowY: "auto", padding: 10, borderRadius: 9, background: "rgba(10,6,20,.9)", border: EDGE, color: "#fff", fontSize: 11.5, lineHeight: "17px" }}>
           <div className="flex items-center gap-1">
             <button type="button" data-playtest-resume="" className="tactile" style={{ ...chip, background: "rgba(93,255,168,.25)", border: "1px solid rgba(93,255,168,.6)" }} onClick={() => stage.current?.lock()}>Play</button>
