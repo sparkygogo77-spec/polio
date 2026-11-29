@@ -49,3 +49,16 @@ export const clearPicks = () => usePicks.setState({ id: "", keys: [] });
 export const questionHome = (askedBy: string | undefined, coordId: string | undefined): "box" | "pane" => (!askedBy || askedBy === coordId ? "box" : "pane");
 /** A Helper older than Skip's field refuses it with this; Skip then still tells the coordinator through a press. */
 export const oldHelperSkip = (says: string) => /\{id, answer\}, both words/.test(says);
+
+/**
+ * 💬 QHUB4 (J, 29 Nov 06:54: "i prefer the consoleview with the pause and slider"): a round option's model take, read
+ * through the Helper's Lanterns project (Documents/LanternLive); null when it has none or the file is elsewhere.
+ */
+export function modelTake(o: { glb?: string; model?: string }, origin: string): { name: string; url: string } | null {
+  const f = (o.glb ?? "").replace(/\\/g, "/");
+  const at = f.toLowerCase().indexOf("/documents/lanternlive/");
+  if (at < 0 || !/\.(glb|gltf)$/i.test(f)) return null;
+  const path = f.slice(at + "/documents/lanternlive/".length);
+  const name = o.model || path.split("/").pop()!.replace(/\.(glb|gltf)$/i, "");
+  return { name, url: `${origin}/projects/model?project=lanterns&path=${encodeURIComponent(path)}` };
+}
