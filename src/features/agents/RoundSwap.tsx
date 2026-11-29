@@ -31,7 +31,7 @@ import { STATE_COLOUR, chosenKeys, isMultiSet, pictureKind, pictureUrl, setOf, t
 import type { Slide } from "./manager";
 import { LiveBoundary, livePart } from "./live";
 import { ClipOption, useClipFiles } from "./rounds/ClipOption";
-import { setShownOption, useWantOption } from "./shownOption";
+import { clearPicks, flipPick, picksAnswer, setShownOption, usePicks, useWantOption } from "./shownOption";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 const INK = "#f6f1ff", SOFT = "#d9d0ee";
@@ -502,6 +502,19 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
     setBusy(false);
     setSaid(r || `Chose ${o.key.toUpperCase()}.`);
   };
+  /* 💬 QHUB4 Part 2 (J, 29 Nov: "make it multi selectable"): a question's Choose adds to J's picks (shared with the chat card); one key sends them all. */
+  const multi = slide.kind === "question" && slide.d.multi !== false;
+  const heldPicks = usePicks();
+  const picks = heldPicks.id === slide.id ? heldPicks.keys : [];
+  const sendPicks = async () => {
+    if (busy || !picks.length) return;
+    const answer = picksAnswer(picks, options.map((x) => x.key));
+    setBusy(true);
+    const r = await onChoose(slide, answer);
+    setBusy(false);
+    clearPicks();
+    setSaid(r || `Chose ${answer.toUpperCase()}.`);
+  };
   const tweak = async () => {
     const w = words.trim();
     if (busy || !w || !o) return;
@@ -585,7 +598,8 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
           </form>
         ) : null}
         {said ? <span data-swap-said="" role="status" className="truncate" style={{ maxWidth: 320, color: /^Not/.test(said) ? "#ffc9c9" : "#b8f5c8" }}>{said}</span> : null}
-        <button type="button" data-swap-choose={o?.key ?? ""} disabled={busy} onClick={() => void choose()} style={{ ...btn, color: "#04121c", background: "#fff", borderColor: "#fff", fontWeight: 900 }}>Choose {o?.key.toUpperCase()}</button>
+        <button type="button" data-swap-choose={o?.key ?? ""} aria-pressed={multi && o ? picks.includes(o.key) : undefined} disabled={busy} onClick={() => (multi ? o && flipPick(slide.id, o.key) : void choose())} style={{ ...btn, color: "#04121c", background: multi && o && picks.includes(o.key) ? "#3dffae" : "#fff", borderColor: "#fff", fontWeight: 900 }}>{multi ? `${o && picks.includes(o.key) ? "✓ Picked" : "＋ Pick"} ${o?.key.toUpperCase() ?? ""}` : `Choose ${o?.key.toUpperCase()}`}</button>
+        {multi && picks.length ? <button type="button" data-swap-send-picks={picksAnswer(picks, options.map((x) => x.key))} disabled={busy} onClick={() => void sendPicks()} style={{ ...btn, color: "#04140b", background: "#3dffae", borderColor: "#3dffae", fontWeight: 900 }}>Choose {picksAnswer(picks, options.map((x) => x.key)).toUpperCase()}</button> : null}
         {canAdd ? <button type="button" data-swap-add={o?.key ?? ""} aria-pressed={!!o && staged.includes(o.key)} disabled={busy} onClick={add} title="Put this picture on your answer line, to choose two or combine them" style={{ ...btn, ...(o && staged.includes(o.key) ? { color: "#04121c", background: "#3dffae", borderColor: "#3dffae" } : null) }}>{o && staged.includes(o.key) ? `✓ ${o.key.toUpperCase()} added` : `＋ Add ${o?.key.toUpperCase()}`}</button> : null}
         <button type="button" data-swap-tweak={o?.key ?? ""} aria-pressed={tweaking} onClick={() => setTweaking((t) => !t)} style={btn}>Tweak</button>
         <label data-swap-first={first ? "on" : "off"} className="flex items-center gap-1" title="Every round you open comes straight to this view" style={{ fontSize: 11, color: SOFT, cursor: "pointer" }}>

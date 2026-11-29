@@ -9,7 +9,7 @@
 import React from "react";
 import type { Slide } from "../manager";
 import { optionsOf, swapStep } from "../RoundSwap";
-import { useShownOption } from "../shownOption";
+import { clearPicks, flipPick, picksAnswer, usePicks, useShownOption } from "../shownOption";
 import { openChatLink } from "../panel/TurnAsk";
 import { post } from "../panel/MessageVoid";
 import { ANSWER_URL } from "../Decisions";
@@ -43,6 +43,9 @@ export function QuestionInChat({ slides, openAt, tone, onShow, onChoose, onTweak
   const n = slides.length;
   const at = openAt !== null ? Math.min(openAt, n - 1) : 0;
   const s = slides[at];
+  /* 💬 QHUB4 Part 2 (J, 29 Nov: "make it multi selectable"): a question takes more than one pick; Send answers with all. */
+  const held = usePicks();
+  const picks = s && held.id === s.id ? held.keys : [];
   React.useEffect(() => { setSays(""); }, [s?.id]);
   if (!s) return null;
   const options = optionsOf(s);
@@ -54,6 +57,17 @@ export function QuestionInChat({ slides, openAt, tone, onShow, onChoose, onTweak
   const link = chat ? openChatLink(chat.id) : "";
   const step = (by: number) => { const to = at + by; if (to >= 0 && to < n) onShow(to, null); };
   const letter = (k: number) => { const o = options[k]; if (o) onShow(at, o.key); };
+  const multi = s.kind === "question" && s.d.multi !== false;
+  const keys = options.map((o) => o.key);
+  const sendPicks = async () => {
+    if (!picks.length || busy) return;
+    const answer = picksAnswer(picks, keys);
+    setBusy(true);
+    const r = await onChoose(s, answer);
+    setBusy(false);
+    clearPicks();
+    setSays(r || `Chose ${answer.toUpperCase()}. ${chat?.code || "The chat"} hears it next.`);
+  };
   const choose = async () => {
     if (!active || busy) return;
     setBusy(true);
@@ -91,14 +105,15 @@ export function QuestionInChat({ slides, openAt, tone, onShow, onChoose, onTweak
           <button type="button" data-chat-question-swap="prev" aria-label="Previous option" onClick={() => letter(activeAt < 0 ? options.length - 1 : swapStep(activeAt, -1, options.length))} style={btn(tone)}>‹</button>
           {options.map((o, k) => (
             <button key={o.key} type="button" data-chat-question-letter={o.key} aria-pressed={active === o.key} title={o.label} onClick={() => letter(k)}
-              style={{ ...btn("#fff", active === o.key), minWidth: 28 }}>{o.key.toUpperCase()}{active === o.key && o.label && o.label !== o.key ? ` · ${o.label.slice(0, 18)}` : ""}</button>
+              style={{ ...btn("#fff", active === o.key), minWidth: 28 }}>{multi && picks.includes(o.key) ? "✓" : ""}{o.key.toUpperCase()}{active === o.key && o.label && o.label !== o.key ? ` · ${o.label.slice(0, 18)}` : ""}</button>
           ))}
           <button type="button" data-chat-question-swap="next" aria-label="Next option" onClick={() => letter(activeAt < 0 ? 0 : swapStep(activeAt, 1, options.length))} style={btn(tone)}>›</button>
         </div>
       ) : null}
       <div style={{ display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
-        <button type="button" data-chat-question-choose={active ?? ""} disabled={!active || busy} title={active ? `Choose ${active.toUpperCase()}` : "Press a letter first: it shows on the board"} onClick={() => void choose()}
-          style={{ ...btn("#46e08a", !!active), opacity: active ? 1 : 0.5 }}>{active ? `Choose ${active.toUpperCase()}` : "Choose"}</button>
+        <button type="button" data-chat-question-choose={active ?? ""} disabled={!active || busy} title={active ? `Choose ${active.toUpperCase()}` : "Press a letter first: it shows on the board"} onClick={() => (multi ? active && flipPick(s.id, active) : void choose())}
+          style={{ ...btn("#46e08a", !!active), opacity: active ? 1 : 0.5 }}>{active ? (multi ? `${picks.includes(active) ? "− Unpick" : "＋ Pick"} ${active.toUpperCase()}` : `Choose ${active.toUpperCase()}`) : multi ? "Pick" : "Choose"}</button>
+        {multi && picks.length ? <button type="button" data-chat-question-picks={picksAnswer(picks, keys)} disabled={busy} title="Send every pick as the answer" onClick={() => void sendPicks()} style={btn("#46e08a", true)}>Choose {picksAnswer(picks, keys).toUpperCase()}</button> : null}
         <button type="button" data-chat-question-tweak="" title={`Type in the line: it goes to ${from} with this question${active ? ` and ${active.toUpperCase()}` : ""}`} onClick={() => onTweak(at)} style={btn(tone)}>Tweak</button>
         <button type="button" data-chat-question-skip="" disabled={busy} title={`Don't answer it: ${chat?.code || "the coordinator"} is told you skipped it`} onClick={() => void skip()} style={btn(tone)}>Skip</button>
         {says ? <span data-chat-question-says="" role="status" style={{ color: "#cfc6e6", fontSize: 10.5 }}>{says}</span> : null}
