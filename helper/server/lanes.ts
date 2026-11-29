@@ -200,7 +200,8 @@ export const LANES_FILE_TYPES: Record<string, string> = {
 export function lanesFileAt(handovers: string, rel: string): { path: string; type: string } | null {
   if (!rel || rel.includes("\0") || rel.includes("\\") || rel.includes(":") || rel.startsWith("/")) return null;
   if (rel.split("/").some((s) => !s || s === "." || s === ".." || s.startsWith("."))) return null;
-  const type = LANES_FILE_TYPES[extname(rel).toLowerCase()];
+  /* 📚 RESEARCH: the research chats' reports and timelines, one JSON file each, only from their own folder. */
+  const type = LANES_FILE_TYPES[extname(rel).toLowerCase()] ?? (/^open\/research\/[a-z0-9][a-z0-9-]*\.json$/i.test(rel) ? "application/json; charset=utf-8" : undefined);
   if (!type) return null;
   try {
     const root = realpathSync(resolve(handovers));

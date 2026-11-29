@@ -1,0 +1,188 @@
+/**
+ * Built-in samples (📚 RESEARCH): one report and one timeline on the history of
+ * the bicycle, every claim tied to a real page. They show on the live site
+ * when no chat has written anything yet, and they are what the iterations and
+ * tests open. Import-free, so node runs it as is.
+ */
+
+const T0 = Date.UTC(2026, 10, 29, 22, 0, 0);
+const at = (s: number) => T0 + s * 1000;
+
+const SOURCES = [
+  { id: "hist", title: "History of the bicycle", url: "https://en.wikipedia.org/wiki/History_of_the_bicycle", publisher: "Wikipedia" },
+  { id: "drais", title: "Karl Drais", url: "https://en.wikipedia.org/wiki/Karl_Drais", publisher: "Wikipedia" },
+  { id: "dandy", title: "Dandy horse", url: "https://en.wikipedia.org/wiki/Dandy_horse", publisher: "Wikipedia" },
+  { id: "tambora", title: "Year Without a Summer", url: "https://en.wikipedia.org/wiki/Year_Without_a_Summer", publisher: "Wikipedia" },
+  { id: "velo", title: "Velocipede", url: "https://en.wikipedia.org/wiki/Velocipede", publisher: "Wikipedia" },
+  { id: "michaux", title: "Pierre Michaux", url: "https://en.wikipedia.org/wiki/Pierre_Michaux", publisher: "Wikipedia" },
+  { id: "penny", title: "Penny-farthing", url: "https://en.wikipedia.org/wiki/Penny-farthing", publisher: "Wikipedia" },
+  { id: "safety", title: "Safety bicycle", url: "https://en.wikipedia.org/wiki/Safety_bicycle", publisher: "Wikipedia" },
+  { id: "starley", title: "John Kemp Starley", url: "https://en.wikipedia.org/wiki/John_Kemp_Starley", publisher: "Wikipedia" },
+  { id: "dunlop", title: "John Boyd Dunlop", url: "https://en.wikipedia.org/wiki/John_Boyd_Dunlop", publisher: "Wikipedia" },
+  { id: "boom", title: "Bike boom", url: "https://en.wikipedia.org/wiki/Bike_boom", publisher: "Wikipedia" },
+  { id: "fem", title: "Bicycling and feminism", url: "https://en.wikipedia.org/wiki/Bicycling_and_feminism", publisher: "Wikipedia" },
+  { id: "tdf", title: "Tour de France", url: "https://en.wikipedia.org/wiki/Tour_de_France", publisher: "Wikipedia" },
+  { id: "derail", title: "Derailleur gears", url: "https://en.wikipedia.org/wiki/Derailleur_gears", publisher: "Wikipedia" },
+  { id: "mtb", title: "Mountain bike", url: "https://en.wikipedia.org/wiki/Mountain_bike", publisher: "Wikipedia" },
+  { id: "share", title: "Bicycle-sharing system", url: "https://en.wikipedia.org/wiki/Bicycle-sharing_system", publisher: "Wikipedia" },
+  { id: "ebike", title: "Electric bicycle", url: "https://en.wikipedia.org/wiki/Electric_bicycle", publisher: "Wikipedia" },
+  { id: "brit", title: "Bicycle", url: "https://www.britannica.com/technology/bicycle", publisher: "Encyclopaedia Britannica" },
+];
+
+const ERAS = [
+  { id: "run", name: "Running machines", from: 1817, to: 1859 },
+  { id: "pedal", name: "Pedals and high wheels", from: 1860, to: 1884 },
+  { id: "safety", name: "The safety bicycle", from: 1885, to: 1899 },
+  { id: "century", name: "A century of refinement", from: 1900, to: 1989 },
+  { id: "now", name: "Bikes today", from: 1990, to: 2030 },
+];
+
+export const SAMPLE_REPORT = {
+  version: 1, kind: "report", id: "sample-bicycle-report",
+  title: "How the bicycle got its shape", subject: "The bicycle",
+  question: "Why does almost every bicycle today have two equal wheels, a chain to the back wheel and air-filled tyres?",
+  status: "done", startedAt: at(0), updatedAt: at(410), by: { code: "RESEARCH", emoji: "📚" },
+  sources: SOURCES, events: [], eras: [],
+  matrix: { scale: "time", group: "era", depth: 3, axis: "down" },
+  thinking: [
+    { at: at(0), kind: "plan", text: "Split the question in four: who first rode on two wheels, how pedals came, why the wheels got even, what the tyre changed.", learn: "A big why-question gets easier as a chain of smaller what-happened-next questions." },
+    { at: at(14), kind: "search", text: "Looking for the first two-wheeled machine a person rode: overviews first, then the inventor's own page.", sources: ["hist", "brit"] },
+    { at: at(31), kind: "read", text: "Karl Drais rode his running machine in Mannheim in June 1817: no pedals, the rider pushed off the ground.", fills: "origins", sources: ["drais", "dandy"] },
+    { at: at(44), kind: "doubt", text: "One account says the 1815 volcano and the hungry year after it killed horses and pushed Drais to it. That is a theory, not a record.", fills: "origins", sources: ["tambora", "drais"], learn: "Label a cause as 'proposed' when the sources say 'may have'." },
+    { at: at(60), kind: "wrote", text: "Wrote the origins: the running machine, its short craze, and why it faded.", fills: "origins" },
+    { at: at(78), kind: "search", text: "Who put pedals on it? Two names come up for 1860s Paris.", sources: ["velo", "michaux"] },
+    { at: at(96), kind: "doubt", text: "Michaux's workshop sold the first pedal velocipedes, but Pierre Lallement filed the US patent in 1866. Credit is still argued.", fills: "pedals", sources: ["michaux", "velo"], learn: "When two sources credit different people, give both and say which is better documented." },
+    { at: at(118), kind: "wrote", text: "Wrote the pedals section: cranks on the front wheel, so one turn of the pedals is one turn of the wheel.", fills: "pedals" },
+    { at: at(140), kind: "found", text: "That is the key to the high wheel: a bigger front wheel goes further per pedal turn, so wheels grew as tall as a rider's legs allowed.", fills: "highwheel", sources: ["penny"], learn: "Shape followed the gearing: no chain meant the wheel itself was the gear." },
+    { at: at(166), kind: "wrote", text: "Wrote the high-wheel section, with the falls that gave it a bad name.", fills: "highwheel" },
+    { at: at(190), kind: "read", text: "Starley's Rover of 1885: equal wheels, chain to the back wheel. The chain is the gear now, so the wheel could shrink.", fills: "safety", sources: ["safety", "starley"] },
+    { at: at(212), kind: "read", text: "Dunlop's air-filled tyre of 1888 made small wheels ride as smoothly as big ones.", fills: "safety", sources: ["dunlop"] },
+    { at: at(236), kind: "wrote", text: "Wrote the safety-bicycle section: chain plus tyre is the shape we still ride.", fills: "safety" },
+    { at: at(262), kind: "search", text: "What did it do to people? The 1890s boom, and women's freedom of movement.", sources: ["boom", "fem"] },
+    { at: at(290), kind: "wrote", text: "Wrote the social section: cheap, fast, personal travel, and its part in changing women's dress and independence.", fills: "people" },
+    { at: at(318), kind: "read", text: "Twentieth century: gears you change while riding, racing, then the mountain bike from California in the 1970s.", fills: "refine", sources: ["derail", "tdf", "mtb"] },
+    { at: at(345), kind: "wrote", text: "Wrote the refinement section.", fills: "refine" },
+    { at: at(366), kind: "read", text: "Today: shared bikes in cities and electric assist, on the same 1885 frame.", fills: "today", sources: ["share", "ebike"] },
+    { at: at(388), kind: "check", text: "Checked every claim has a source and every source is a working page: 18 sources, none unused.", learn: "A report is only as strong as its weakest unsourced line." },
+    { at: at(410), kind: "wrote", text: "Wrote the summary, the consensus and the thesis.", fills: "closing" },
+  ],
+  sections: [
+    { id: "origins", heading: "1. A machine you ran on (1817)", status: "done",
+      body: "The first two-wheeled machine a person rode was Karl Drais's running machine, shown in Mannheim in June 1817. It had no pedals: the rider sat between two wooden wheels and pushed along the ground. It spread to Britain as the 'hobby horse' or 'dandy horse', had a short fashion, and was banned from pavements in several cities.",
+      claims: [
+        { text: "Drais rode his running machine in Mannheim in June 1817.", sources: ["drais", "hist"] },
+        { text: "It was copied in Britain as the hobby horse or dandy horse.", sources: ["dandy"] },
+        { text: "A horse shortage after the 1815 Tambora eruption is a proposed, unproven reason for it.", sources: ["tambora", "drais"] },
+      ] },
+    { id: "pedals", heading: "2. Pedals on the front wheel (1860s)", status: "done",
+      body: "In 1860s Paris, cranks and pedals were fixed straight to the front wheel's hub, making the 'velocipede' or 'boneshaker'. Pierre Michaux's workshop made them in numbers; Pierre Lallement took a US patent in 1866. Who was first is still argued.",
+      claims: [
+        { text: "Pedal cranks were fitted to the front hub in 1860s France.", sources: ["velo", "hist"] },
+        { text: "Michaux's firm made pedal velocipedes in quantity.", sources: ["michaux"] },
+      ] },
+    { id: "highwheel", heading: "3. Why the front wheel grew (1870s)", status: "done",
+      body: "With pedals on the hub, one pedal turn is one wheel turn, so the only way to go faster was a bigger wheel. The 'ordinary', later called the penny-farthing, grew a front wheel as tall as the rider's legs allowed. It was fast but high, and riders pitched over the bars.",
+      claims: [
+        { text: "A larger driven wheel covers more ground per pedal turn.", sources: ["penny"] },
+        { text: "High-wheelers were prone to forward falls.", sources: ["penny", "safety"] },
+      ] },
+    { id: "safety", heading: "4. The safety bicycle and the air tyre (1885 to 1888)", status: "done",
+      body: "John Kemp Starley's Rover of 1885 drove the back wheel with a chain. The chain's sprockets did the gearing, so both wheels could be the same modest size and the rider sat low between them. Three years later John Boyd Dunlop's air-filled tyre took the shake out of small wheels. Chain plus air tyre is still the bicycle.",
+      claims: [
+        { text: "The Rover safety bicycle (1885) had a chain drive to the rear wheel.", sources: ["starley", "safety"] },
+        { text: "Dunlop developed a practical pneumatic tyre in 1888.", sources: ["dunlop"] },
+      ] },
+    { id: "people", heading: "5. What it did to people (1890s)", status: "done",
+      body: "The safety bicycle set off the 1890s bike boom: cheap, fast travel a person owned. It gave many women a new freedom to travel alone and helped change what they wore.",
+      claims: [
+        { text: "The 1890s saw a bicycle boom in Europe and North America.", sources: ["boom"] },
+        { text: "Cycling played a part in women's independence and dress reform.", sources: ["fem"] },
+      ] },
+    { id: "refine", heading: "6. A century of refinement (1900 to 1989)", status: "done",
+      body: "The shape stayed; the parts improved. Racing from the first Tour de France in 1903 drove lighter frames and gears changed on the move (derailleurs). In 1970s California, riders built fat-tyred bikes for hills, the start of the mountain bike.",
+      claims: [
+        { text: "The first Tour de France was in 1903.", sources: ["tdf"] },
+        { text: "Derailleur gears let riders change gear while riding.", sources: ["derail"] },
+        { text: "The mountain bike grew from 1970s Marin County, California.", sources: ["mtb"] },
+      ] },
+    { id: "today", heading: "7. Bikes today", status: "done",
+      body: "City bike-share schemes and electric assist are the big changes of recent decades, both built on the same 1885 frame.",
+      claims: [
+        { text: "Bike-sharing systems now run in many cities.", sources: ["share"] },
+        { text: "Electric bicycles add a motor to a conventional frame.", sources: ["ebike"] },
+      ] },
+  ],
+  closing: {
+    summary: "The bicycle took about seventy years to find its shape: a pushed machine (1817), pedals on the front wheel (1860s), a giant front wheel for speed (1870s), then a chain to the back wheel and air tyres (1885 to 1888). Since then the parts got better but the shape stayed.",
+    consensus: "Sources agree on the sequence and on Drais, Starley and Dunlop. They disagree on who first put pedals on a bicycle, and the volcano story behind Drais is a theory.",
+    thesis: "The modern bicycle is the shape it is because of where the gearing lives: once the chain took the gearing off the wheel, the wheel could be any size, and safety and comfort chose small, equal, air-filled wheels.",
+  },
+};
+
+export const SAMPLE_TIMELINE = {
+  version: 1, kind: "timeline", id: "sample-bicycle-timeline",
+  title: "The bicycle, 1817 to today", subject: "The bicycle",
+  question: "From the first ride to the e-bike: what happened, and what happened in between?",
+  status: "done", startedAt: at(0), updatedAt: at(520), by: { code: "TIMELINE", emoji: "🕰️" },
+  sources: SOURCES, sections: [], eras: ERAS,
+  matrix: { scale: "time", group: "era", depth: 3, axis: "down" },
+  thinking: [
+    { at: at(0), kind: "plan", text: "Find the turning points first, then fill the gaps between them, then group into eras.", learn: "Turning points give a timeline its bones; the in-between gives it the story." },
+    { at: at(40), kind: "found", text: "First ride: Drais, Mannheim, June 1817.", fills: "e1817", sources: ["drais"] },
+    { at: at(80), kind: "found", text: "The craze and the pavement bans, 1818 to 1819.", fills: "b1818", sources: ["dandy"] },
+    { at: at(120), kind: "doubt", text: "Macmillan's 1839 lever-driven bicycle is reported much later; I mark it disputed.", fills: "b1839", sources: ["hist"], learn: "An event first written down decades later is weaker evidence." },
+    { at: at(170), kind: "found", text: "Pedals on the front hub, Paris, 1860s.", fills: "e1864", sources: ["velo", "michaux"] },
+    { at: at(220), kind: "found", text: "High wheel at its height, 1870s to 1880s.", fills: "e1871", sources: ["penny"] },
+    { at: at(270), kind: "found", text: "Rover safety bicycle, 1885; Dunlop tyre, 1888.", fills: "e1885", sources: ["starley", "dunlop"] },
+    { at: at(330), kind: "found", text: "The boom of the 1890s and its crash.", fills: "b1896", sources: ["boom", "fem"] },
+    { at: at(380), kind: "found", text: "1903 Tour de France, derailleurs, the long middle of the century.", fills: "e1903", sources: ["tdf", "derail"] },
+    { at: at(430), kind: "found", text: "Mountain bikes in the 1970s, shared bikes from 1965, e-bikes now.", fills: "e1977", sources: ["mtb", "share", "ebike"] },
+    { at: at(480), kind: "check", text: "Every event has a source; three marked disputed or proposed." },
+    { at: at(520), kind: "wrote", text: "Wrote the summary, the consensus and the thesis.", fills: "closing" },
+  ],
+  events: [
+    { id: "e1817", year: 1817, date: "12 June 1817", title: "Drais's running machine", era: "run", theme: "Machine", weight: 3, sources: ["drais", "hist"],
+      body: "Karl Drais rides a two-wheeled running machine out of Mannheim: no pedals, the rider pushes along the ground." },
+    { id: "b1818", year: 1818, end: 1819, title: "Hobby-horse craze, then bans", era: "run", theme: "People", weight: 1, between: true, sources: ["dandy"],
+      body: "London copies it as the 'dandy horse'. Riders take to pavements; several cities ban them, and the fashion fades." },
+    { id: "b1839", year: 1839, title: "A lever-driven machine? (disputed)", era: "run", theme: "Machine", weight: 1, between: true, sources: ["hist"],
+      body: "Kirkpatrick Macmillan is said to have built a rear-wheel lever-driven bicycle in Scotland; the evidence was written down decades later." },
+    { id: "b1840", year: 1840, end: 1859, title: "Quiet decades of three and four wheels", era: "run", theme: "Machine", weight: 1, between: true, sources: ["hist"],
+      body: "Inventors try tricycles and quadricycles worked by hand and foot; two wheels wait for pedals." },
+    { id: "e1864", year: 1864, date: "1860s", title: "Pedals on the front wheel", era: "pedal", theme: "Machine", weight: 3, sources: ["velo", "michaux"],
+      body: "In Paris, cranks are fixed to the front hub: the velocipede or 'boneshaker'. Michaux's workshop makes them in numbers." },
+    { id: "e1866", year: 1866, title: "Lallement's US patent", era: "pedal", theme: "Machine", weight: 2, sources: ["velo"],
+      body: "Pierre Lallement patents the pedal velocipede in the United States; who came first, he or Michaux, is still argued." },
+    { id: "e1871", year: 1871, title: "The high wheel", era: "pedal", theme: "Machine", weight: 3, sources: ["penny"],
+      body: "With no chain, the wheel is the gear: front wheels grow as tall as a rider's legs allow. Fast, and prone to headfirst falls." },
+    { id: "b1875", year: 1875, end: 1884, title: "Clubs, races and 'headers'", era: "pedal", theme: "People", weight: 1, between: true, sources: ["penny"],
+      body: "Young men ride high wheels in clubs and races; falls over the bars give the machine its dangerous name." },
+    { id: "e1885", year: 1885, title: "Starley's Rover: the safety bicycle", era: "safety", theme: "Machine", weight: 3, sources: ["starley", "safety"],
+      body: "Equal wheels, the rider low between them, a chain to the back wheel. The chain takes over the gearing." },
+    { id: "e1888", year: 1888, title: "Dunlop's air-filled tyre", era: "safety", theme: "Machine", weight: 3, sources: ["dunlop"],
+      body: "John Boyd Dunlop makes a practical pneumatic tyre: small wheels now ride smoothly." },
+    { id: "b1896", year: 1890, end: 1897, title: "The bike boom, and women on wheels", era: "safety", theme: "People", weight: 2, between: true, sources: ["boom", "fem"],
+      body: "Millions buy bicycles; women gain a new freedom to travel and dress reform follows. The boom ends in a glut by the late 1890s." },
+    { id: "e1903", year: 1903, title: "The first Tour de France", era: "century", theme: "Racing", weight: 2, sources: ["tdf"],
+      body: "A newspaper's race around France begins: racing pushes lighter frames and better gears." },
+    { id: "b1905", year: 1905, end: 1950, title: "Gears you change while riding", era: "century", theme: "Machine", weight: 1, between: true, sources: ["derail"],
+      body: "Derailleur gears develop over half a century, moving the chain across sprockets without stopping." },
+    { id: "b1920", year: 1920, end: 1960, title: "Cars take the road", era: "century", theme: "People", weight: 1, between: true, sources: ["hist", "brit"],
+      body: "In much of North America the bicycle becomes a child's toy; in parts of Europe and Asia it stays everyday transport." },
+    { id: "e1965", year: 1965, title: "White bicycles in Amsterdam", era: "century", theme: "Cities", weight: 2, sources: ["share"],
+      body: "A free shared-bicycle plan in Amsterdam: the idea behind today's bike-share schemes." },
+    { id: "e1977", year: 1977, title: "The mountain bike", era: "century", theme: "Machine", weight: 3, sources: ["mtb"],
+      body: "Riders in Marin County, California, build fat-tyred bikes for steep trails; within a decade they are sold everywhere." },
+    { id: "b1990", year: 1990, end: 2010, title: "Bike share goes city-wide", era: "now", theme: "Cities", weight: 1, between: true, sources: ["share"],
+      body: "Docked schemes with locks and cards spread through European cities, then the world." },
+    { id: "e2015", year: 2015, title: "Electric assist goes mainstream", era: "now", theme: "Machine", weight: 3, sources: ["ebike"],
+      body: "Light batteries put a motor on the 1885 frame; e-bikes become one of the best-selling electric vehicles." },
+  ],
+  closing: {
+    summary: "Two hundred years: a pushed machine (1817), pedals (1860s), the high wheel (1870s), the chain-driven safety bicycle with air tyres (1885 to 1888), then a century of better parts, mountain bikes, shared bikes and electric assist.",
+    consensus: "The sources agree on the order of events and on Drais (1817), Starley (1885) and Dunlop (1888). Macmillan's 1839 machine and who first fitted pedals are disputed.",
+    thesis: "The bicycle's shape was settled in 1885 by the chain; everything after it, from racing to e-bikes, is refinement of that one design.",
+  },
+};
+
+export const SAMPLES: unknown[] = [SAMPLE_REPORT, SAMPLE_TIMELINE];
