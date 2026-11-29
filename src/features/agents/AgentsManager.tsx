@@ -54,7 +54,7 @@ import { HeadButtons, RightSpace } from "./inbox/HeadButtons";
 import { LanesBoard } from "./LanesBoard";
 import { paneShown, useRingView } from "./ringView";
 import { RoundGrid, RoundSwap, SafePicture, SwapButton, optionsOf, pickPicture, type OnAnswer } from "./RoundSwap";
-import { bigOnOpen, picksAnswer, togglePick, useShownOption, useWantOption, wantOption } from "./shownOption";
+import { bigOnOpen, picksAnswer, questionHome, togglePick, useShownOption, useWantOption, wantOption } from "./shownOption";
 import { QuestionInChat } from "./coordpanel/QuestionInChat";
 import { Workspace } from "@/features/studio/Workspace";
 import { managerShown, readLanes, setPrivate, useLive, usePrivate } from "./feed";
@@ -388,6 +388,8 @@ type PaneProps = {
   onFlip: () => void; onPoint: (id: string | null) => void; onAsk: (id: string) => void; onCube: () => void; onModel: (model: string, effort: string) => Promise<string>;
   onFold?: () => void; onAnswered?: (d: Decision) => void; onSay?: (words: string) => Promise<string>; onSlides?: (id: string) => void;
   onDelete?: (id: string) => void; onEnd?: () => void; pcKnown?: boolean;
+  /** 💬 QHUB4 Part 3 (J, 29 Nov ~06:55): this chat's question card, at the pane's bottom while it is open. */
+  questionCard?: React.ReactNode;
   /** Mark 40: Words off hides the chat's sentences; `onPress` saves the line as a note or a new chat's brief. */
   words?: boolean; onPress?: (kind: "note" | "new-chat", text: string) => Promise<string>;
   /** 💠 POLISH2: what the PC-use bar holds; the first open question's pictures (mark 13), shown right of the column while the info row is under the pointer. */
@@ -399,7 +401,7 @@ type PaneProps = {
  * fill its state's design block.
  */
 
-function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, open, shown, pinned, peek, asked, qOpen = null, nudge = 0, width = 300, onFlip, onPoint, onAsk, onCube, onModel, onFold, onAnswered, onSay, onSlides, onDelete, onEnd, pcKnown = false, words = true, onPress, barLook = "a", pics = null, onPeek }: PaneProps) {
+function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, open, shown, pinned, peek, asked, qOpen = null, nudge = 0, width = 300, onFlip, onPoint, onAsk, onCube, onModel, onFold, onAnswered, onSay, onSlides, onDelete, onEnd, pcKnown = false, words = true, onPress, barLook = "a", pics = null, onPeek, questionCard = null }: PaneProps) {
   const [past, setPast] = React.useState(false);
   const [shares, setShares] = React.useState<CostKind | "all" | null>(null);
   /* 🪪 CARD (J, 24 Nov: "unnecessary bottomless pit of death"): the terminal is a box of its own height that scrolls,
@@ -631,8 +633,8 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
   const tell = { "data-manager-pane": chat.id, "data-state": chat.state, "data-open": full ? "1" : "0", "data-shown": shown ? "1" : "0", "data-pinned": pinned ? "1" : "0", "data-peek": peek ? "1" : undefined };
   const point = { onMouseEnter: () => onPoint(chat.id), onMouseLeave: () => onPoint(null) };
   /* A parked chat is cold: no boil, a grey slab. */
-  if (!block) return <div ref={me} {...tell} {...point} style={{ ...frame, color: INK, textShadow: EDGE, background: "linear-gradient(180deg, rgba(96,104,122,.6), rgba(44,48,60,.72))" }}>{body}</div>;
-  return <Block boxRef={me} kind={block} seed={chat.id} at={at} {...tell} {...point} style={frame}>{body}</Block>;
+  if (!block) return <div ref={me} {...tell} {...point} style={{ ...frame, color: INK, textShadow: EDGE, background: "linear-gradient(180deg, rgba(96,104,122,.6), rgba(44,48,60,.72))" }}>{body}{full && questionCard ? questionCard : null}</div>;
+  return <Block boxRef={me} kind={block} seed={chat.id} at={at} {...tell} {...point} style={frame}>{body}{full && questionCard ? questionCard : null}</Block>;
 }
 
 /**
@@ -1544,6 +1546,15 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     setSlideAt(at);
     if (key) { setFill(true); wantOption(sl.id, key); }
   };
+  /* 💬 QHUB4 Part 3: one question card for `list` (indexes into it), opening its slide on the board. */
+  const cardFor = (list: Slide[], tone: string, inLine = false) => {
+    if (!list.length) return null;
+    const on = openSlide ? list.findIndex((x) => x.id === openSlide.id) : -1;
+    const g = (at: number) => slides.findIndex((x) => x.id === list[at]?.id);
+    /* A press on the card is the card's, not the pane's (no fold, no flip). */
+    return <div data-pane-question="" onClick={(e) => e.stopPropagation()}><QuestionInChat inLine={inLine} slides={list} openAt={on >= 0 ? on : null} tone={tone}
+      onShow={(at, key) => showInChat(g(at), key)} onChoose={choose} onTweak={(at) => { showInChat(g(at), null); setLineFocus((k) => k + 1); }} onDone={() => setSlideAt(null)} /></div>;
+  };
   const choose = async (s: Slide, key: string): Promise<string> => {
     if (s.kind === "round") {
       const one = await chooseInSet(s.r, key);
@@ -1844,7 +1855,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                           open={openNow} shown={point === x.id || pin === x.id} pinned={pin === x.id} asked={models[x.id] ?? null}
                           qOpen={qOpen} nudge={nudges[x.id] ?? 0} width={colW - 2 * (RING.outer + RING.inner + RING.pad) - 46}
                           onFlip={() => flip(x, openNow)} onPoint={setPoint} onAsk={(id) => openQuestionHere(id)} onCube={() => setOpened({ col: col.id, kind: "cube", chat: x.id })} onModel={(m, e) => askModel(x, m, e)}
-                          onFold={() => { setInPane((m) => ({ ...m, [x.id]: null })); setFocusQ((f) => (f && asks.some((d) => d.id === f) ? null : f)); }} onAnswered={(d) => { markSeen(d.id); setInPane((m) => ({ ...m, [x.id]: undefined as unknown as string })); setTimeout(() => void readLanes(), 300); }} onSay={(w) => sayTo(x, w)} words={words} onPress={(k, t) => pressFor(k, x.id, t)} onDelete={deleteItem} onEnd={() => endChat(x, true)} pcKnown={!!pc} barLook={barLook} pics={picsOf(x, asks)} onPeek={setPeekPics} onSlides={(id) => { const at = slides.findIndex((sl) => sl.id === id); if (at >= 0) { markSeen(id); setSlideAt(at); } }} />;
+                          onFold={() => { setInPane((m) => ({ ...m, [x.id]: null })); setFocusQ((f) => (f && asks.some((d) => d.id === f) ? null : f)); }} onAnswered={(d) => { markSeen(d.id); setInPane((m) => ({ ...m, [x.id]: undefined as unknown as string })); setTimeout(() => void readLanes(), 300); }} onSay={(w) => sayTo(x, w)} words={words} onPress={(k, t) => pressFor(k, x.id, t)} onDelete={deleteItem} onEnd={() => endChat(x, true)} pcKnown={!!pc} barLook={barLook} pics={picsOf(x, asks)} onPeek={setPeekPics} questionCard={x.id !== col.coord?.id ? cardFor(slides.filter((sl) => sl.chat?.id === x.id), STATE_COLOUR[x.state]) : null} onSlides={(id) => { const at = slides.findIndex((sl) => sl.id === id); if (at >= 0) { markSeen(id); setSlideAt(at); } }} />;
                       })}
                       {/* Mark 33/34: a gone chat's open questions, carried to this coordinator, each a pane with Continue. */}
                       {col.carried.map(({ d, from }) => (
@@ -1903,8 +1914,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                           </span>
                         </>
                       )}
-                      card={col.current && slides.length ? <QuestionInChat inLine slides={slides} openAt={openSlide ? Math.min(slideAt ?? 0, slides.length - 1) : null} tone={cc.outer}
-                        onShow={showInChat} onChoose={choose} onTweak={(at) => { showInChat(at, null); setLineFocus((k) => k + 1); }} onDone={() => setSlideAt(null)} /> : null}
+                      card={col.current ? cardFor(slides.filter((sl) => questionHome(sl.chat?.id, col.coord?.id) === "box"), cc.outer, true) : null}
                       answerTo={col.current && openSlide?.kind === "question" ? { id: openSlide.id } : null}
                       toChat={col.current && openSlide?.chat ? { chat: openSlide.chat, about: { id: openSlide.id, title: openSlide.title }, focus: lineFocus } : col.current && liveChat ? { chat: liveChat, about: { id: "livework", title: liveTalk.file || "what it is doing now" }, focus: liveTalk.focus } : null}
                       coord={col.coord ? withWholeLines(col.coord, col.coord.whole ?? null) : null} feed={feed} colour={cc} priv={priv} look={look} question={openQ} name={coordLabel(col)} asked={col.coord ? models[col.coord.id] ?? null : null} onModel={col.coord ? (m, e) => askModel(col.coord!, m, e) : undefined} pictures={boxPictures} onPicture={(id) => { const at = slides.findIndex((sl) => sl.id === id); if (at >= 0) { markSeen(id); setSlideAt(at); } }} style={{ flex: termOpen ? 1 : "0 0 auto", minHeight: 0 }} />

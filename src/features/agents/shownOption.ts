@@ -40,3 +40,12 @@ export const picksAnswer = (picks: string[], keys: string[]): string => keys.fil
 export const usePicks = create<{ id: string; keys: string[] }>(() => ({ id: "", keys: [] }));
 export const flipPick = (id: string, key: string) => usePicks.setState((s) => ({ id, keys: togglePick(s.id === id ? s.keys : [], key) }));
 export const clearPicks = () => usePicks.setState({ id: "", keys: [] });
+
+/**
+ * 💬 QHUB4 Part 3 (J, 29 Nov ~06:55: "it should stay in the chat when it was last asked by a chat in the coordinator chat
+ * section"): where a question's card sits: the coordinator's own (or no chat's) in its typing box, a lane's at the
+ * bottom of that lane's pane.
+ */
+export const questionHome = (askedBy: string | undefined, coordId: string | undefined): "box" | "pane" => (!askedBy || askedBy === coordId ? "box" : "pane");
+/** A Helper older than Skip's field refuses it with this; Skip then still tells the coordinator through a press. */
+export const oldHelperSkip = (says: string) => /\{id, answer\}, both words/.test(says);
