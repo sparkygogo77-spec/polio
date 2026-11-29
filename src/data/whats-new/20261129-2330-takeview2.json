@@ -1,0 +1,13 @@
+{
+  "commit": "lane",
+  "at": "2026-11-29T23:30:00Z",
+  "added": [
+    { "words": "Each take at the side has its own pause key (bottom left); it holds only that take. The middle one's bar pauses only the middle one", "where": "[data-take-pause]", "open": [], "in": "Builder → three or four takes side by side", "explain": "Before, you could not pause one take while several were running." },
+    { "words": "With no take in view, Space pauses (and plays) every take on the board", "where": "[data-float-model]", "open": [], "in": "Builder → takes floating on the board", "explain": "Space only worked for the take in view." },
+    { "words": "1st person opens at 120° (your quake pro view), in the model view and in Play (130 sprinting, 134 flying)", "where": "[data-model-follow]", "open": [], "in": "Builder → a take in view → 1st; or Play", "explain": "It was 70°." },
+    { "words": "The moon takes in 1st person show your body: legs, torso and arms; only the skull and hair are hidden", "where": "[data-model-follow]", "open": [], "in": "Builder → a moon take → 1st", "explain": "The whole 'head group' (your body) was hidden before." },
+    { "words": "Play on a take puts you in it at the frame it was on: your place, your speed, your web. The take's body goes and you carry on", "where": "[data-model-game]", "open": [], "in": "Builder → a take in view → pause where you want → Play", "explain": "Play used to start you at the tower." },
+    { "words": "A take loaded in Play's sandbox (Takes) puts you where it starts, beside its ghost, so you see it play", "where": "[data-playtest-takes]", "open": [], "in": "Play → Takes → Load a take", "explain": "A round's takes stand 90 blocks apart, so the ghost played far off while you stood at the tower." }
+  ],
+  "removed": []
+}

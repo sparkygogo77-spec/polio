@@ -1,0 +1,13 @@
+{
+  "commit": "lane",
+  "at": "2026-11-29T23:00:00Z",
+  "added": [
+    { "words": "A chat's To look at is one box per question, stacked, all the same size; the slideshow in each box is that question's options", "where": "[data-question-stack]", "open": [], "in": "Builder → a chat pane → its cube", "explain": "All questions were one card you scrolled through, and the options only showed once you opened one." },
+    { "words": "Pointing at a box only previews it; a press on its picture opens it and keeps it open (model takes in the model view), a press again closes it", "where": "[data-qbox-frame]", "open": [], "in": "Builder → a chat's cube → a question box", "explain": "Hovering used to open it for good, which got in the way." },
+    { "words": "A model-take option plays as a live model in its box while you point at it or have it open; the others stay as still pictures", "where": "[data-qbox-option]", "open": [], "in": "Builder → a chat's cube → a question with model takes", "explain": "You see the moves, not pictures, and only one plays at a time so the PC stays calm." },
+    { "words": "Under each box: its letters, Choose, + line and Or type your answer; a Sort button puts them newest first or by chat", "where": "[data-qbox-controls]", "open": [], "in": "Builder → a chat's cube", "explain": "Answering needed a press into each question first." }
+  ],
+  "removed": [
+    { "words": "The Open and Delete buttons under the To look at card", "in": "Builder → a chat's cube" }
+  ]
+}

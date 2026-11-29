@@ -17,6 +17,7 @@ import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
 import { BokehPass } from "three/examples/jsm/postprocessing/BokehPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { FXAAShader } from "three/examples/jsm/shaders/FXAAShader.js";
+import { SUN_DIR, makeSunDisc, placeSunDisc } from "@/features/models/engine/sun";
 
 export type EffectId = "bloom" | "tonemap" | "light" | "fog" | "shadows" | "ao" | "vignette" | "dof" | "chroma" | "sharpen" | "outline" | "fxaa";
 export type Slider = { key: ShadeKey; label: string; min: number; max: number; step: number; unit?: string };
@@ -100,10 +101,16 @@ export function loadShade() {
     for (const e of EFFECTS) if (typeof k.on?.[e.id] === "boolean") SHADE.on[e.id] = k.on[e.id];
     for (const key of Object.keys(SHADE_DEFAULTS) as ShadeKey[]) if (typeof k.val?.[key] === "number") SHADE.val[key] = k.val[key];
     if (typeof k.profile === "string") SHADE.profile = k.profile === "LR" ? "GAME" : k.profile;
+    /* ⚙ ENGINE (J, 29 Nov 2026: "always render shaders"): once, a kept "everything off" goes back to his game's look
+       (it is fast enough to stay on now). After that the switches are his again. */
+    if (!k.alwaysOn) {
+      if (!Object.values(SHADE.on).some(Boolean) || SHADE.profile === "OFF") { SHADE.on = { ...ON_DEFAULTS }; SHADE.val = { ...SHADE_DEFAULTS }; SHADE.profile = "GAME"; }
+      localStorage.setItem(KEEP, JSON.stringify({ ...SHADE, alwaysOn: true }));
+    }
   } catch { /* private window */ }
 }
 export function keepShade() {
-  try { localStorage.setItem(KEEP, JSON.stringify(SHADE)); } catch { /* private window */ }
+  try { localStorage.setItem(KEEP, JSON.stringify({ ...SHADE, alwaysOn: true })); } catch { /* private window */ }
 }
 /** A profile sets its switches and values; the other effects keep theirs (the pack's profiles only touch performance). */
 export function applyProfile(id: string) {
@@ -130,6 +137,9 @@ const AMB_BY_TIME = [NOON_AMB.clone().multiply(new THREE.Color(1.21 * 0.95, 0.92
 /** Fog colour: the atmosphere by time, with 0.12 of the Lantern corps green (mainFog.glsl: LanternTint(fog, 0.12)). */
 const CORPS = new THREE.Color(0.5, 1.6, 0.55).multiplyScalar(1 / 1.75);
 const FOG_BY_TIME = [new THREE.Color(0.78, 0.55, 0.45), new THREE.Color(0.55, 0.65, 0.85), new THREE.Color(0.06, 0.08, 0.14)];
+
+/** ⚙ ENGINE: the share of the picture's size the ambient occlusion is worked out at. */
+const AO_SCALE = 0.5;
 
 /** Complementary's tonemap (DoCompTonemap) + BSL saturation + the vignette (final.glsl) + aberration + sharpening, one pass. */
 const GradeShader = {
@@ -201,9 +211,19 @@ export class ShaderChain {
   private output: OutputPass;
   private fxaa: ShaderPass;
   private outlineBox: THREE.LineSegments;
-  private ray = new THREE.Raycaster();
   private fog = new THREE.Fog(0x8899cc, 30, 240);
   private shadowSize = 0;
+  /**
+   * ⚙ ENGINE: the shadow map is drawn again only when a block changed, something that casts moved (`stale`), or you
+   * walked a few blocks (the light's box follows you in steps). It was drawn every frame.
+   */
+  stale = true;
+  shadowDraws = 0;
+  private boxAt = new THREE.Vector3(1e9, 0, 0);
+  private boxHalf = 0;
+  private tint = new THREE.Color();
+  /** The sun in the sky (the same disc as the model views'): it rides with the eyes, out far. */
+  readonly disc = makeSunDisc();
   /** ms: the frame interval and the draw call, both smoothed. */
   frameMs = 0;
   drawMs = 0;
@@ -218,6 +238,11 @@ export class ShaderChain {
     this.render.clearAlpha = 0;
     this.ao = new GTAOPass(scene, camera, size.x, size.y);
     this.ao.output = GTAOPass.OUTPUT.Default;
+    /* ⚙ ENGINE: the creases are soft, so they are worked out at half size with half the samples (a quarter of the
+       pixels of the dearest pass) and blurred up; the picture reads the same. */
+    this.ao.updateGtaoMaterial({ samples: 8 });
+    const aoSize = this.ao.setSize.bind(this.ao);
+    this.ao.setSize = (w: number, h: number) => aoSize(Math.max(1, Math.ceil(w * AO_SCALE)), Math.max(1, Math.ceil(h * AO_SCALE)));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.6, 0.4, 0.82);
     this.dof = new BokehPass(scene, camera, { focus: 10, aperture: 0.002, maxblur: 0.012 });
     this.grade = new ShaderPass(GradeShader);
@@ -228,13 +253,15 @@ export class ShaderChain {
     /* SELECT_OUTLINE_R/G/B 1.35, 0.35, 1.75 (the pack's violet), scaled into 0..1. */
     this.outlineBox = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: new THREE.Color(1.35 / 1.75, 0.35 / 1.75, 1), transparent: true, depthTest: true, fog: false }));
     this.outlineBox.visible = false;
-    scene.add(this.outlineBox);
+    scene.add(this.outlineBox, this.disc);
     this.resize(size.x, size.y);
   }
 
   /** Is any effect on? With none the stage draws straight. */
   any() { return Object.values(SHADE.on).some(Boolean); }
   /** Which composer passes are on (for tests and the page): render, ao, bloom, dof, grade, output, fxaa; plus scene effects. */
+  /** ⚙ ENGINE (tests/engine.mjs): how the chain is working. */
+  stats() { return { shadowDraws: this.shadowDraws, aoScale: AO_SCALE, shadowType: this.renderer.shadowMap.type, sunDir: SUN_DIR.toArray() }; }
   state(): PassState {
     return { ao: this.ao.enabled, bloom: this.bloom.enabled, dof: this.dof.enabled, grade: this.grade.enabled, fxaa: this.fxaa.enabled, composer: this.any(), fog: !!this.scene.fog, shadows: this.renderer.shadowMap.enabled, outline: this.outlineBox.visible || SHADE.on.outline, light: SHADE.on.light };
   }
@@ -247,13 +274,17 @@ export class ShaderChain {
     (this.fxaa.material.uniforms.resolution!.value as THREE.Vector2).set(1 / (w * pr), 1 / (h * pr));
   }
 
-  /** Puts `SHADE` on the scene and the passes. `blocks` are the meshes shadows fall on and the outline aims at. */
-  apply(blocks: THREE.Object3D[], centre: THREE.Vector3) {
+  /**
+   * Puts `SHADE` on the scene and the passes. `blocks` are the meshes shadows fall on; `hit` is the block under the
+   * crosshair (the stage's own voxel walk: no ray through every block mesh each frame), for the outline and the focus.
+   */
+  apply(blocks: THREE.Object3D[], centre: THREE.Vector3, hit: { block: readonly [number, number, number]; distance: number } | null = null) {
     const on = SHADE.on, v = SHADE.val, r = this.renderer;
     const t = Math.max(0, Math.min(2, Math.round(v.TIME)));
     /* Light colours: the pack's sun and ambient colours by time × its multipliers (LIGHT_*_R/G/B/I, AMBIENT_MULT). */
     if (on.light) {
-      const sun = SUN_BY_TIME[t]!.clone().multiply(new THREE.Color(v.LIGHT_R, v.LIGHT_G, v.LIGHT_B)).multiplyScalar(v.LIGHT_I);
+      const sun = this.tint.copy(SUN_BY_TIME[t]!);
+      sun.r *= v.LIGHT_R * v.LIGHT_I; sun.g *= v.LIGHT_G * v.LIGHT_I; sun.b *= v.LIGHT_B * v.LIGHT_I;
       const m = Math.max(sun.r, sun.g, sun.b, 1e-4);
       this.sun.color.setRGB(sun.r / m, sun.g / m, sun.b / m); this.sun.intensity = 1.5 * m;
       const amb = AMB_BY_TIME[t]!;
@@ -268,33 +299,37 @@ export class ShaderChain {
       this.scene.fog = this.fog;
     } else this.scene.fog = null;
     /* Shadows: quality 0..3 = 512..4096 map; distance = the light's box round you; smoothing = PCF soft radius. */
-    if (r.shadowMap.enabled !== on.shadows) { r.shadowMap.enabled = on.shadows; this.scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m) m.needsUpdate = true; }); }
+    if (r.shadowMap.enabled !== on.shadows) { r.shadowMap.enabled = on.shadows; this.stale = true; this.scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m) m.needsUpdate = true; }); }
     this.sun.castShadow = on.shadows;
+    r.shadowMap.autoUpdate = false;
     if (on.shadows) {
-      r.shadowMap.type = v.SHADOW_SMOOTHING >= 2 ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+      /* three 0.186 has one soft kind (PCF with a radius); asking for the old "soft" one warned on every frame. */
+      r.shadowMap.type = THREE.PCFShadowMap;
       const size = 512 * 2 ** Math.max(0, Math.min(3, Math.round(v.SHADOW_QUALITY)));
-      if (size !== this.shadowSize) { this.sun.shadow.mapSize.set(size, size); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null as unknown as THREE.WebGLRenderTarget; this.shadowSize = size; }
-      const half = v.shadowDistance / 2, cam = this.sun.shadow.camera;
-      if (cam.right !== half) { cam.left = -half; cam.right = half; cam.top = half; cam.bottom = -half; cam.near = 1; cam.far = 400; cam.updateProjectionMatrix(); }
+      if (size !== this.shadowSize) { this.sun.shadow.mapSize.set(size, size); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null as unknown as THREE.WebGLRenderTarget; this.shadowSize = size; this.stale = true; }
+      /* The box is a quarter wider than asked and follows you in steps of an eighth of it: between steps the map stands. */
+      const half = (v.shadowDistance / 2) * 1.25, cam = this.sun.shadow.camera, stepSize = half / 4;
+      if (this.boxHalf !== half) { cam.left = -half; cam.right = half; cam.top = half; cam.bottom = -half; cam.near = 1; cam.far = 500; cam.updateProjectionMatrix(); this.boxHalf = half; this.stale = true; }
       this.sun.shadow.radius = v.SHADOW_SMOOTHING;
       this.sun.shadow.bias = -0.0005; this.sun.shadow.normalBias = 0.02;
-      this.sun.target.position.copy(centre);
-      this.sun.position.copy(centre).add(new THREE.Vector3(30, 60, 20));
-      this.sun.target.updateMatrixWorld();
+      const sx = Math.round(centre.x / stepSize) * stepSize, sy = Math.round(centre.y / stepSize) * stepSize, sz = Math.round(centre.z / stepSize) * stepSize;
+      if (sx !== this.boxAt.x || sy !== this.boxAt.y || sz !== this.boxAt.z) {
+        this.boxAt.set(sx, sy, sz);
+        this.sun.target.position.copy(this.boxAt);
+        this.sun.position.copy(this.boxAt).addScaledVector(SUN_DIR, 200);
+        this.sun.target.updateMatrixWorld();
+        this.stale = true;
+      }
       for (const b of blocks) { b.castShadow = true; b.receiveShadow = true; }
+      if (this.stale) { r.shadowMap.needsUpdate = true; this.shadowDraws++; }
+      this.stale = false;
     }
+    placeSunDisc(this.disc, this.camera);
+    this.disc.visible = !on.light || t !== 2;
     /* What the crosshair is on: the outline's block and the depth of field's focus. */
-    let hit: THREE.Intersection | null = null;
-    if (on.outline || on.dof) {
-      this.ray.setFromCamera(new THREE.Vector2(0, 0), this.camera);
-      this.ray.far = 60;
-      hit = this.ray.intersectObjects(blocks, false)[0] ?? null;
-    }
-    this.outlineBox.visible = on.outline && !!hit && hit.instanceId !== undefined;
+    this.outlineBox.visible = on.outline && !!hit;
     if (this.outlineBox.visible && hit) {
-      const m = new THREE.Matrix4();
-      (hit.object as THREE.InstancedMesh).getMatrixAt(hit.instanceId!, m);
-      this.outlineBox.position.setFromMatrixPosition(m);
+      this.outlineBox.position.set(hit.block[0] + 0.5, hit.block[1] + 0.5, hit.block[2] + 0.5);
       const mat = this.outlineBox.material as THREE.LineBasicMaterial;
       mat.opacity = Math.min(1, v.SELECT_OUTLINE_I);
     }
@@ -330,6 +365,7 @@ export class ShaderChain {
     this.composer.dispose();
     this.ao.dispose(); this.bloom.dispose(); this.dof.dispose(); this.output.dispose();
     this.outlineBox.geometry.dispose(); (this.outlineBox.material as THREE.Material).dispose();
+    this.disc.geometry.dispose(); (this.disc.material as THREE.Material).dispose();
     this.scene.fog = null;
   }
 }

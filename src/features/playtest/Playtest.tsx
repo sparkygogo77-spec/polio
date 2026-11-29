@@ -55,7 +55,7 @@ function workspace(): { left: number; top: number; width: number; height: number
   return { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
 }
 
-export function Playtest({ onClose, first = "tower" }: { onClose: () => void; first?: SceneName }) {
+export function Playtest({ onClose, first = "tower", take }: { onClose: () => void; first?: SceneName; /** 🎥 TAKEVIEW part 2: a take to take over at `at` seconds. */ take?: { url: string; name: string; at: number } | null }) {
   const host = React.useRef<HTMLDivElement>(null);
   const stage = React.useRef<PlayStage | null>(null);
   const [name, setName] = React.useState<SceneName>(first);
@@ -74,6 +74,27 @@ export function Playtest({ onClose, first = "tower" }: { onClose: () => void; fi
   const benchRef = React.useRef(benchModels);
   benchRef.current = benchModels;
   const [page, setPage] = React.useState<"takes" | "controls" | "shaders">("takes");
+  /* 🎮 INSTAPLAY: the takes in the Takes list's order, for N / ] / [ while playing (the menu never comes back between takes). */
+  const playList = React.useMemo(() => {
+    const project = lib.list?.projects?.find((p) => p.id === "lanterns") ?? lib.list?.projects?.[0];
+    if (!project) return { series: [] as ReturnType<typeof takesOf>, url: (_t: Take) => "" };
+    return { series: takesOf(project.groups.flatMap((g) => g.models)), url: (t: Take) => (t.glb ? modelUrl(project.id, t.glb) : "") };
+  }, [lib.list]);
+  const playRef = React.useRef(playList);
+  playRef.current = playList;
+  const takeKey = React.useCallback((k: "untested" | "next" | "prev") => {
+    const s = stage.current, { series, url } = playRef.current;
+    const all = series.flatMap((x) => x.takes).filter((t) => t.glb);
+    if (!s || !all.length) return;
+    const at = all.findIndex((t) => t.name === s.take?.name);
+    let to: Take | null;
+    if (k === "untested") {
+      /* Moving on from a take is testing it: it is ticked. */
+      const ticked = at >= 0 ? tickTake(all[at]!.id, true) : testedTakes();
+      to = nextUntested(series, ticked, at >= 0 ? all[at]!.id : null);
+    } else to = all[(Math.max(0, at) + (k === "next" ? 1 : all.length - 1)) % all.length] ?? null;
+    if (to) void s.loadTake(url(to), to.name).catch(() => {});
+  }, []);
   React.useState(() => { loadShade(); return 0; });
 
   /* The kept values, once. */
@@ -91,6 +112,9 @@ export function Playtest({ onClose, first = "tower" }: { onClose: () => void; fi
       if (gone || !host.current) return;
       st = new PlayStage(host.current, first);
       stage.current = st;
+      st.onTakeKey = (k) => takeKeyRef.current(k);
+      /* 🎥 TAKEVIEW part 2: Play pressed on a take: J takes its body over at the moment it was on. */
+      if (take) void st.loadTake(take.url, take.name, take.at).catch(() => {});
       (window as unknown as { __playtest?: PlayStage }).__playtest = st;
     });
     const t = window.setInterval(() => {
@@ -106,8 +130,12 @@ export function Playtest({ onClose, first = "tower" }: { onClose: () => void; fi
       setBox((b) => (Math.abs(b.left - w.left) + Math.abs(b.top - w.top) + Math.abs(b.width - w.width) + Math.abs(b.height - w.height) < 1 ? b : w));
     }, 100);
     return () => { gone = true; veil.remove(); window.clearInterval(t); st?.dispose(); stage.current = null; delete (window as unknown as { __playtest?: PlayStage }).__playtest; };
+    // The take is read once, as Play opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [first]);
 
+  const takeKeyRef = React.useRef(takeKey);
+  takeKeyRef.current = takeKey;
   const pick = (s: SceneName) => { setName(s); stage.current?.load(s); };
   const foldedRef = React.useRef(folded);
   foldedRef.current = folded;
@@ -130,7 +158,7 @@ export function Playtest({ onClose, first = "tower" }: { onClose: () => void; fi
         <div>line <b data-n="line">{f1(n?.line)}</b> · swing <b data-n="swing">{f1(n?.swingDeg, "°")}</b></div>
         {state ? <div style={{ color: "#5dffa8" }}>{state}</div> : null}
         {n?.frozen ? <div data-playtest-frozen="" style={{ color: "#6fd0ff" }}>frozen (F)</div> : null}
-        {n?.take ? <div style={{ color: "#d9dcf0" }}>take: {n.take}</div> : null}
+        {n?.take ? <div data-playtest-take-strip="" style={{ color: "#d9dcf0" }}>take: {n.take}{locked ? <span style={{ opacity: 0.75 }}> · <b>N</b> next untested · <b>[</b> <b>]</b> before / next · <b>R</b> again</span> : null}</div> : null}
         {n?.note ? <div style={{ color: "#ffcf5d" }}>{n.note}</div> : null}
       </div>
       {/* The in-game settings menu: shown whenever the game does not hold the mouse (Esc). */}
@@ -313,6 +341,8 @@ function TakesPage({ stage }: { stage: PlayStage | null }) {
   const left = series.reduce((n, s) => n + s.takes.filter((t) => !tested.has(t.id)).length, 0);
   const open = async (url: string, name: string, id: string) => {
     if (!stage) return;
+    /* 🎮 INSTAPLAY: straight into play: the press is what lets the game take the mouse, so it is taken now, before the take loads. */
+    stage.lock();
     setBusy(id);
     try { await stage.loadTake(url, name); setLoaded(name); } catch { setLoaded(`${name} did not open`); } finally { setBusy(null); }
   };

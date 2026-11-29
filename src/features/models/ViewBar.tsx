@@ -10,7 +10,7 @@
  * number opens the stills, and a press on one goes back to that view (and its frame).
  */
 import * as React from "react";
-import { Camera, Download, Gamepad2, Orbit, X } from "lucide-react";
+import { Camera, Download, Gamepad2, Orbit, X, Sun } from "lucide-react";
 import { FOLLOWS, type FollowCode, type ModelStage } from "./viewer";
 import { addRef, removeRef, smallJpeg, useRefs, type ModelRef } from "./refs";
 
@@ -50,6 +50,7 @@ export function ViewBar({ stage, model, style }: { stage: () => ModelStage | nul
   const [open, setOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [playing, setPlaying] = React.useState(false);
+  const [takeOver, setTakeOver] = React.useState<{ url: string; name: string; at: number } | null>(null);
   const refs = useRefs((s) => s.all[model]?.refs) ?? [];
   /* The stage can leave a game camera by itself (a numpad view, Reset): the keys read it. */
   React.useEffect(() => {
@@ -83,11 +84,22 @@ export function ViewBar({ stage, model, style }: { stage: () => ModelStage | nul
           {own.includes(f.code) ? <span aria-hidden style={{ position: "absolute", top: 2, right: 2, width: 4, height: 4, borderRadius: 4, background: "#ff9238" }} /> : null}
         </button>
       ))}
-      <button type="button" data-model-game="" aria-pressed={playing} title="Play: the web swing yourself, 1st person, mouse and keys (the takes' physics)" className="tactile inline-flex items-center gap-1"
-        style={{ ...key, background: "rgba(93,255,168,.22)", border: "1px solid rgba(93,255,168,.6)" }} onClick={() => setPlaying(true)}>
+      {/* ⚙ ENGINE (J, 29 Nov 2026: "a sun … far off in space at one point i can look at"): turns the free camera to the sun. */}
+      <button type="button" data-model-sun="" aria-label="Look at the sun" title="Look at the sun: the one light of every view, out far, in the same place in the sky" className="tactile inline-flex items-center"
+        style={{ ...key, background: "rgba(255,214,120,.2)", border: "1px solid rgba(255,214,120,.55)" }} onClick={() => { stage()?.lookAtSun(); setFollowState(null); }}>
+        <Sun style={{ width: 12, height: 12 }} />
+      </button>
+      <button type="button" data-model-game="" aria-pressed={playing} title="Play: take this take over from the frame it is on, 1st person, mouse and keys (the takes' physics)" className="tactile inline-flex items-center gap-1"
+        style={{ ...key, background: "rgba(93,255,168,.22)", border: "1px solid rgba(93,255,168,.6)" }} onClick={() => {
+          /* 🎥 TAKEVIEW part 2 (J: "pressing play should put me in the scenario of the video loop taken over by me"): the take, at the frame it is on. */
+          const st = stage(), tl = st?.timeline();
+          setTakeOver(st?.src && tl ? { url: st.src, name: st.name, at: tl.time } : null);
+          if (st) { st.paused = true; st.dirty = true; }
+          setPlaying(true);
+        }}>
         <Gamepad2 style={{ width: 12, height: 12 }} />Play
       </button>
-      {playing ? <React.Suspense fallback={null}><Playtest onClose={() => setPlaying(false)} /></React.Suspense> : null}
+      {playing ? <React.Suspense fallback={null}><Playtest take={takeOver} onClose={() => setPlaying(false)} /></React.Suspense> : null}
       <button type="button" data-model-still="" aria-label="Keep a still of this view" title="Keep a still of this view, with its camera, as a reference" disabled={busy}
         className="tactile inline-flex items-center gap-1" style={{ ...key, background: "rgba(255,146,56,.25)", border: "1px solid rgba(255,146,56,.6)" }} onClick={() => void shoot()}>
         <Camera style={{ width: 12, height: 12 }} />

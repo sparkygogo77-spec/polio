@@ -122,3 +122,13 @@ export function roundInView(groups: readonly ChatRounds[], on: string | null, on
   for (const g of groups) for (const r of g.rounds) if (r.takes.some((t) => t.model && names.has(t.model.toLowerCase()))) return r.id;
   return null;
 }
+
+/**
+ * Part 3 (J, 19:50: "maybe a button to sort questions by chat or recency"): newest first, or grouped by the asking chat
+ * (chats in name order, each chat's newest first).
+ */
+export type AskSort = "recent" | "chat";
+export function sortAsks<T extends { at: number; code: string }>(list: readonly T[], by: AskSort): T[] {
+  const out = [...list];
+  return by === "chat" ? out.sort((a, b) => a.code.localeCompare(b.code) || b.at - a.at) : out.sort((a, b) => b.at - a.at);
+}

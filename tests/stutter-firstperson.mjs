@@ -111,7 +111,8 @@ try {
   await page.evaluate(() => window.__polioModels.follow("1P"));
   await page.waitForTimeout(200);
   const a = await shares();
-  check("1. 1st (made from the body): under 1% of the view is his own head, the block ahead is seen", a.red < 0.01 && a.green > 0.02, `head ${pct(a.red)}, block ${pct(a.green)}`);
+  /* 🎥 TAKEVIEW part 2: 1st person is 120° now (J), so the block 3 ahead fills about 0.9% of the view (5% at 70°). */
+  check("1. 1st (made from the body): under 1% of the view is his own head, the block ahead is seen", a.red < 0.01 && a.green > 0.005, `head ${pct(a.red)}, block ${pct(a.green)}`);
   await page.evaluate(() => window.__polioModels.follow("3P-BACK"));
   await page.waitForTimeout(200);
   const c = await shares();
@@ -125,7 +126,7 @@ try {
   await page.evaluate(() => window.__polioModels.follow("1P"));
   await page.waitForTimeout(200);
   const b = await shares();
-  check("2. 1st with the file's own 1P camera inside the head: under 1% head, the block ahead is seen", b.red < 0.01 && b.green > 0.02, `head ${pct(b.red)}, block ${pct(b.green)}`);
+  check("2. 1st with the file's own 1P camera inside the head: under 1% head, the block ahead is seen", b.red < 0.01 && b.green > 0.005, `head ${pct(b.red)}, block ${pct(b.green)}`);
   check("5. no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 } catch (e) {
   check("ran to the end", false, e.message);
