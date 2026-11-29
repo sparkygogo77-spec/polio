@@ -22,11 +22,12 @@ import { tightAge } from "./PanePolish";
 import { depthOf, readDepthLook, type DepthLook } from "./depth";
 import { inkOf, skillsOf } from "./skills";
 import { DepthMark, FolderKey } from "./StatusBits";
+import { PICKED, pickedOnce } from "@/features/agents/picks";
 
 export type MarkSet = "p1" | "p2" | "p3" | "p4" | "p5" | "p6" | "q1" | "q2" | "q3" | "q4" | "q5" | "q6";
 export const MARK_SETS: readonly MarkSet[] = ["p1", "p2", "p3", "p4", "p5", "p6", "q1", "q2", "q3", "q4", "q5", "q6"];
 export const MODELMARK_KEY = "polio.modelmark";
-export const readMarkSet = (): MarkSet => { try { const v = localStorage.getItem(MODELMARK_KEY) as MarkSet | null; return v && MARK_SETS.includes(v) ? v : "p4"; } catch { return "p4"; } };
+export const readMarkSet = (): MarkSet => { try { if (pickedOnce("infoline-model-3")) { localStorage.setItem(MODELMARK_KEY, PICKED["infoline-model-3"]); return PICKED["infoline-model-3"]; } const v = localStorage.getItem(MODELMARK_KEY) as MarkSet | null; return v && MARK_SETS.includes(v) ? v : "q2"; } catch { return "q2"; } }; // J picked B, neon line planets (q2), 29 Nov
 
 const INK = "#f6f1ff", DIM = "#a9b6c8";
 const SANS = "'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif";

@@ -4,6 +4,7 @@
  * the outputs above it show, and its material (the look J picks from the picture round).
  */
 import { create } from "zustand";
+import { PICKED, pickedOnce } from "@/features/agents/picks";
 
 export type ConsoleLook = "copper" | "ice" | "ruby";
 export const LOOKS: ConsoleLook[] = ["copper", "ice", "ruby"];
@@ -19,19 +20,21 @@ export type BoxPlace = "free" | "bottom" | "board";
 export type ConsoleBox = { id: string; name: string; pieces: string[]; place: BoxPlace; x: number; y: number; w: number; h: number };
 type Kept = { height: number | null; folded: boolean; outputs: boolean; look: ConsoleLook; boxes: ConsoleBox[] };
 const read = (): Kept => {
-  const base: Kept = { height: null, folded: false, outputs: true, look: "copper", boxes: [] };
+  const base: Kept = { height: null, folded: false, outputs: true, look: "ruby", boxes: [] };
   if (typeof window === "undefined") return base;
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? "null") as Partial<Kept> | null;
     /* 🕹 CONSOLE3 P3.1: the Merges and Checks graphs are gone; a box saved with them keeps its other pieces. */
     const boxes = Array.isArray(v?.boxes) ? v.boxes.map((b) => ({ ...b, pieces: (b.pieces ?? []).filter((p) => p !== "out:merges" && p !== "out:checks") })) : [];
-    return v ? { ...base, ...v, boxes, look: LOOKS.includes(v.look as ConsoleLook) ? (v.look as ConsoleLook) : "copper" } : base;
+    const look = pickedOnce("console-look") ? PICKED["console-look"] : LOOKS.includes(v?.look as ConsoleLook) ? (v?.look as ConsoleLook) : "ruby";
+    if (v && look !== v.look) localStorage.setItem(KEY, JSON.stringify({ ...v, look }));
+    return v ? { ...base, ...v, boxes, look } : base;
   } catch { return base; }
 };
 
 /* The first paint is the server's (no storage there), so what this browser kept is read once the page has woken up:
    React does not repaint an attribute that differs on waking, so reading it at load left the server's copper. */
-export const useConsole = create<Kept>(() => ({ height: null, folded: false, outputs: true, look: "copper", boxes: [] }));
+export const useConsole = create<Kept>(() => ({ height: null, folded: false, outputs: true, look: "ruby", boxes: [] }));
 let woke = false;
 export const wakeConsole = () => { if (woke) return; woke = true; useConsole.setState(read()); };
 const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(useConsole.getState())); } catch { /* private window */ } };
