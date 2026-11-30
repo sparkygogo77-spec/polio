@@ -31,7 +31,7 @@ export const WORLD_LOOKS: WorldLook[] = [
   { id: "soft", label: "Soft overcast", zenith: "#7d8da6", horizon: "#c9d0da", below: "#a3abb8", glow: "#ffffff", glowI: 0.15, time: 1, clouds: true, fogFar: 0.7 },
   { id: "builder", label: "Builder (no sky)", zenith: "#000000", horizon: "#000000", below: "#000000", glow: "#000000", glowI: 0, time: 1, clouds: false, fogFar: 1 },
 ];
-export const DEFAULT_LOOK: WorldLookId = "clouds";
+export const DEFAULT_LOOK: WorldLookId = "soft";
 const KEEP = "polio.playtest.world.v1";
 
 export function keptLook(): WorldLookId {

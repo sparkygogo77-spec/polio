@@ -66,7 +66,7 @@ export function Playtest({ onClose, first = "tower", take }: { onClose: () => vo
   const [locked, setLocked] = React.useState(false);
   /* 🎮 PLAYTAKE: opened on a take, the menu waits until J asks for it (Esc); until then a press anywhere takes the mouse. */
   const [menuOn, setMenuOn] = React.useState(!take);
-  const [look, setLook] = React.useState<WorldLookId>(() => (typeof window === "undefined" ? "clouds" : keptLook()));
+  const [look, setLook] = React.useState<WorldLookId>(() => (typeof window === "undefined" ? "soft" : keptLook()));
   const wasLocked = React.useRef(false);
   React.useEffect(() => { if (wasLocked.current && !locked) setMenuOn(true); wasLocked.current = locked; }, [locked]);
   /* The mouse taken or let go is seen at once (not only on the tenth-of-a-second read), so Esc brings the menu straight away. */
