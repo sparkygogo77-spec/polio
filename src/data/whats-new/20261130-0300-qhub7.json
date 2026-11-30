@@ -1,0 +1,9 @@
+{
+  "commit": "lane",
+  "at": "2026-11-30T03:00:00Z",
+  "added": [
+    { "words": "Open works on every picture round in Questions, whichever chat posted it (🍓 FRUITPICK's nine ways to pick opened nothing)", "where": "[data-inbox-round-open]", "open": [], "in": "Builder → Questions → a picture round's Open", "explain": "A round that is also a question of a chat outside the coordinator's columns was in no list Open could find." },
+    { "words": "Pointing at a picture in a chat shows it big over the workspace again: pictures set in the words you are typing and pictures on lines you sent", "where": "[data-void-text-input]", "open": [], "in": "Builder → a chat's prompt line or terminal → point at a picture", "explain": "Pictures set in the words and on sent lines had no big view." }
+  ],
+  "removed": []
+}

@@ -127,7 +127,7 @@ function RehashButton({ feed, now, tone, send }: { feed: LanesFeed | null; now: 
 /** An open picture round, as the head's Pictures view lists it: `at` is its place among the slides the swap view steps through. */
 export interface RoundLine { id: string; title: string; who: string; count: number; at: number }
 
-export function RightSpace({ feed, chats, base, now, tone, onAnswered, rounds = [], onRound }: { feed: LanesFeed | null; chats: LaneChat[]; base: string; now: number; tone: string; onAnswered: () => void; rounds?: RoundLine[]; onRound?: (at: number) => void }) {
+export function RightSpace({ feed, chats, base, now, tone, onAnswered, rounds = [], onRound, onOpen }: { feed: LanesFeed | null; chats: LaneChat[]; base: string; now: number; tone: string; onAnswered: () => void; rounds?: RoundLine[]; onRound?: (at: number) => void; /** 💬 QHUB7: open any slide by id (a round shown as its question too); true when it opened. */ onOpen?: (id: string) => boolean }) {
   const { open } = useInbox();
   const shown = !!open;
   React.useEffect(() => {
@@ -163,7 +163,7 @@ export function RightSpace({ feed, chats, base, now, tone, onAnswered, rounds = 
           </section>
         ) : null}
         {open === "library" ? <LibraryView /> : null}
-        <InboxPage feed={feed} base={base} now={now} onAnswered={onAnswered} onRound={onRound ? (id) => { const r = rounds.find((x) => x.id === id); if (r) { closeInbox(); onRound(r.at); } } : undefined} />
+        <InboxPage feed={feed} base={base} now={now} onAnswered={onAnswered} onRound={onRound || onOpen ? (id) => { const r = rounds.find((x) => x.id === id); if (r && onRound) { closeInbox(); onRound(r.at); } else if (onOpen?.(id)) closeInbox(); } : undefined} />
       </section>
     </Stage>
   );

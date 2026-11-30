@@ -1958,7 +1958,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                 {/* 🗂️ HEADER (J, 23 Nov: "remove these boxes"; Part 3: "delete the pane these buttons all came from"): no shelf
                     row and no tab row; the head's buttons open what they held on the right. */}
                 {isDocked ? <RightSpace feed={feed} chats={[...(col.coord ? [col.coord] : []), ...col.panes]} base={base} now={now} tone={cc.inner} onAnswered={() => setTimeout(() => void readLanes(), 300)}
-                  rounds={slides.flatMap((s, at) => (s.kind === "round" ? [{ id: s.id, title: s.title, who: s.who, count: s.r.options.length, at }] : []))} onRound={(at) => setSlideAt(at)} /> : null}
+                  rounds={slides.flatMap((s, at) => (s.kind === "round" ? [{ id: s.id, title: s.title, who: s.who, count: s.r.options.length, at }] : []))} onRound={(at) => setSlideAt(at)} onOpen={showSlide} /> : null}
                 {/* The body: the chats, or the question that opened over them; docked, the terminal line stands over its foot. */}
                 <div data-docked-stage={isDocked ? (termOpen ? "terminal" : "chats") : undefined} className={isDocked ? "relative flex min-h-0 flex-1 flex-col" : "contents"}>
                 {/* 📁 CPFILES: the head's blue folder opens J's projects and models here, in place of the chats. */}

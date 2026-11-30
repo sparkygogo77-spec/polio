@@ -307,7 +307,9 @@ export function slidesOf(feed: LanesFeed | null, cols: Column[]): Slide[] {
   const chats = cols.flatMap((c) => [...(c.coord ? [c.coord] : []), ...c.panes, ...c.foot]);
   for (const c of cols) for (const d of c.questions) if (hasPictures(d)) { const chat = chatsAbout(feed, d.about)[0]; out.push({ kind: "question", id: d.id, title: d.question, who: chat?.name ?? d.about, ...(chat ? { chat } : {}), d }); }
   /* 💬 QHUB3: a round that is a question's pictures (same id) is that question: it shows once, as the question. */
-  const asked = new Set(feed.questions.filter(hasPictures).map((d) => d.id));
+  /* 💬 QHUB7 (J, 30 Nov: "cant open this question"): only a question that is a slide here stands in for its round; a round
+     whose question sits in no column (FRUITPICK's) shows as the round, so its Open always lands. */
+  const asked = new Set(out.map((x) => x.id));
   for (const r of feed.rounds ?? []) if (!r.chosen && !asked.has(r.id)) { const chat = chats.find((x) => isAbout(x, r.lane)); out.push({ kind: "round", id: r.id, title: r.title, who: chat?.name ?? r.lane, ...(chat ? { chat } : {}), r }); }
   /* 🪡 MEND: newest first, the round strip's own order, so Previous / Next in an opened round step the way the strip reads. */
   const timeOf = (x: Slide) => { const t = Date.parse(x.kind === "round" ? x.r.at ?? "" : x.d.asked || x.d.askedAt); return Number.isFinite(t) ? t : 0; };

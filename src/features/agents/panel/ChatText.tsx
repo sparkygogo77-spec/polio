@@ -8,6 +8,7 @@ import * as React from "react";
 import { Bot, User } from "lucide-react";
 import { CHAT_FONTS, FONT_ORDER, SIZE_MAX, SIZE_MIN, SIZE_STEP, TELL_APART, TELL_WORDS, YOU_TINT, lineColour, loadChatText, noteLines, setChatText, useChatText, type ChatTextPrefs } from "./textPrefs";
 import { SECTION_INK, boldRuns, sectionsOf } from "./sections";
+import { BigPicture } from "./LinePicture";
 
 const INK = "#f6f1ff", DIM = "#9aa6b8";
 const MENU_W = 214;
@@ -81,6 +82,19 @@ export function ChatTextKey({ tone = "#9fe3ff", compact = false }: { tone?: stri
  * should clearly have its pictures on the same line just aligned right"): every line is whole until he presses it to
  * fold it (and again to open it); the pictures that went with a line sit at that line's right end.
  */
+function SentPicture({ src, name }: { src: string; name?: string }) {
+  const [big, setBig] = React.useState(false);
+  return (
+    <>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img data-you-pic="" src={src} alt={name ? `Picture: ${name}` : "Picture"} title={name ?? "Picture"} draggable={false}
+        onMouseEnter={() => setBig(true)} onMouseLeave={() => setBig(false)}
+        style={{ width: 30, height: 22, objectFit: "cover", borderRadius: 3, border: "1px solid rgba(255,255,255,.35)" }} />
+      {big ? <BigPicture src={src} edge="rgba(255,255,255,.6)" /> : null}
+    </>
+  );
+}
+
 export function NoteLines({ text, tint: _tint, pics = [] }: { text: string; tint: string; pics?: readonly { line: number; src: string; name?: string }[] }) {
   const lines = React.useMemo(() => noteLines(text), [text]);
   const [folded, setFolded] = React.useState<Set<number>>(() => new Set());
@@ -109,11 +123,8 @@ export function NoteLines({ text, tint: _tint, pics = [] }: { text: string; tint
             <span data-you-text="" style={whole ? { flex: "1 1 auto", minWidth: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" } : { flex: "1 1 auto", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{l.text}</span>
             {own.length ? (
               <span data-you-line-pics={own.length} style={{ flexShrink: 0, alignSelf: "flex-start", display: "inline-flex", gap: 3, marginLeft: "auto", paddingLeft: 6 }}>
-                {own.map((p, k) => (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img key={k} data-you-pic="" src={p.src} alt={p.name ? `Picture: ${p.name}` : "Picture"} title={p.name ?? "Picture"} draggable={false}
-                    style={{ width: 30, height: 22, objectFit: "cover", borderRadius: 3, border: "1px solid rgba(255,255,255,.35)" }} />
-                ))}
+                {/* 💬 QHUB7: hover shows a sent picture big over the workspace, as the prompt box's pictures do. */}
+                {own.map((p, k) => <SentPicture key={k} src={p.src} name={p.name} />)}
               </span>
             ) : null}
           </button>

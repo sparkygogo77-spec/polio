@@ -39,7 +39,7 @@ import { ChatLine, ChatTextKey, chatTextStyle, useChatTextPrefs } from "./ChatTe
 import { asNote } from "./notePress";
 import { AskCard, AskDone, AskJump, askingChats, useTurnAsks, type AskItem, type DoneItem } from "./TurnAsk";
 import { StripDrop } from "./StripDrop";
-import { LinePicture } from "./LinePicture";
+import { BigPicture, LinePicture } from "./LinePicture";
 import { lineColours } from "./textPrefs";
 import { healTokens, insertAt, lineOfTag, partsOf, picTags, picToken, retag, setIterations, tokensIn } from "./inlineTokens";
 import { questionContext, useShownOption } from "../shownOption";
@@ -366,6 +366,15 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   }, [drop, clipped, boxRows.length]);
   const gutter = React.useMemo(() => { const n = new Map<number, number>(); for (const x of boxPics) n.set(x.line, (n.get(x.line) ?? 0) + 1); const most = Math.max(0, ...n.values()); return most ? most * 25 + 4 : 0; }, [boxPics]);
   const picLayer = React.useRef<HTMLDivElement>(null);
+  /* 💬 QHUB7: a picture set in the words (`[pic N]`) shows big over the workspace while the pointer is on it. The words'
+     copy under the box takes no pointer, so the box finds the picture under the pointer by its place. */
+  const [inlineBig, setInlineBig] = React.useState<{ src: string; n: number } | null>(null);
+  const pointAt = (x: number, y: number) => {
+    const hit = [...(tint.current?.querySelectorAll<HTMLElement>('[data-void-inline="pic"]') ?? [])].find((el) => { const r = el.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; });
+    const tag = hit ? Number(hit.getAttribute("data-void-inline-tag")) : NaN;
+    const pic = Number.isFinite(tag) ? drop.find((p) => p.tag === tag) : undefined;
+    setInlineBig((was) => (pic ? (was?.n === tag ? was : { src: picSrc(pic), n: tag }) : null));
+  };
   const foldedLines = usePark((s) => s.items).filter((p) => p.line && p.target === coord?.id);
   const chatOf = React.useCallback((id: string) => (coord && id === coord.id ? coord : feed?.coordinators.flatMap((c) => c.chats).find((x) => x.id === id) ?? null), [coord, feed]);
   const draftOf = (): Omit<Parked, "id" | "at"> | null => (coord && (text.trim() || kept.length || pictureCount) ? { text: text.trim(), target: coord.id, targetName: name || coord.code || coord.name || "", edits: kept, pics: keptPics, pictures: [...drop, ...clipped.map(({ id: _id, ...p }) => p)] } : null);
@@ -529,6 +538,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
               under the box, whose own letters are see-through (the caret stays). */}
           {/* ✏️ MARKBOX Part 2 B's row of pasted pictures is folded into ✉ MSGBOX: each picture sits at the end of its own line in the box (below), drawn the 💬 CARDLINE way (hover big, press deletes). */}
           <span data-void-type-box="" style={{ position: "relative", flex: "1 1 auto", minWidth: 0, display: "flex", background: "#000", borderRadius: bare ? 5 : 7, ...(bare ? { margin: "3px 0" } : {}) }}>
+          {inlineBig ? <BigPicture src={inlineBig.src} n={inlineBig.n} edge={colour.inner} /> : null}
           <div ref={tint} aria-hidden data-void-line-colours={lineColoured.length}
             style={{ position: "absolute", inset: 0, boxSizing: "border-box", padding: bare ? "4px 6px" : "5px 8px", paddingRight: (bare ? 6 : 8) + gutter, border: bare ? 0 : "1px solid transparent", font: `12.5px/1.35 ${mono}`, whiteSpace: "pre-wrap", overflowWrap: "break-word", overflow: "hidden", pointerEvents: "none", color: "#fff" }}>
             {lineColoured.map((l, i) => <span key={i} data-void-typed-line={l.n || undefined} style={{ color: l.colour }}><InlineParts line={l.text} pics={drop} tone={colour.outer} />{i < lineColoured.length - 1 ? "\n" : ""}</span>)}{"\u200b"}
@@ -536,6 +546,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
           <textarea ref={typing} data-void-text-input="" data-terminal-line={bare ? "" : undefined} aria-label={toChat ? `Say something to ${chatCode}` : question ? `Answer, or say something to ${who}` : `Say something to ${who}`} data-void-to={toChat ? toChat.chat.id : undefined}
             placeholder={toChat ? `Say something to ${[toChat.chat.emoji, chatCode].filter(Boolean).join(" ")} about this` : question ? "Type an answer, a note, or a new chat's brief" : `Say something to ${coord?.code || "the coordinator"}`}
             value={text} rows={bare ? 1 : 2} onChange={(e) => { changeText(e.target.value); lineOf(e.target); }} onSelect={(e) => lineOf(e.currentTarget)}
+            onMouseMove={(e) => pointAt(e.clientX, e.clientY)} onMouseLeave={() => setInlineBig(null)}
             onKeyDown={(e) => {
               e.stopPropagation();
               if (e.key === "Escape" && bare && onEscape) { e.preventDefault(); onEscape(); return; }
