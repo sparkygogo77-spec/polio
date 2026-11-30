@@ -1,0 +1,8 @@
+{
+  "commit": "lane",
+  "at": "2026-11-30T04:20:00Z",
+  "added": [
+    { "words": "Play has a real sky: blue overhead, bright at the horizon, a glow round the sun, distance fading into it, and the game's blocky clouds; pick the look (Clear day, Golden hour, Day with clouds, Soft overcast) in the menu", "where": "[data-playtest-world-looks]", "open": [], "in": "Models → a model → Play → Esc → World", "explain": "Play stood in the Builder's black with fog greying the far ground into a hard edge." }
+  ],
+  "removed": []
+}
