@@ -17,6 +17,7 @@ import { DEFAULTS, FROM_GAME, MOVES, SCENES, TUNE, type MoveId, type SceneName, 
 import type { PlayStage } from "./PlayStage";
 import { modelUrl, useModelFolders } from "@/features/agents/coordpanel/files/data";
 import { nextUntested, takesOf, testedTakes, tickTake, type Take } from "./takes";
+import { WORLD_LOOKS, keptLook, type WorldLookId } from "./world";
 /* 🕷 SPIDERBOX: the creature sandbox opens from the menu, in the same box. */
 const CreatureBox = React.lazy(() => import("@/features/creatures/CreatureBox").then((m) => ({ default: m.CreatureBox })));
 import { EFFECTS, MY_GAME, PROFILES, SHADE, SHADE_DEFAULTS, applyProfile, keepShade, loadShade, type EffectId, type ShadeKey } from "./shaders";
@@ -65,6 +66,7 @@ export function Playtest({ onClose, first = "tower", take }: { onClose: () => vo
   const [locked, setLocked] = React.useState(false);
   /* 🎮 PLAYTAKE: opened on a take, the menu waits until J asks for it (Esc); until then a press anywhere takes the mouse. */
   const [menuOn, setMenuOn] = React.useState(!take);
+  const [look, setLook] = React.useState<WorldLookId>(() => (typeof window === "undefined" ? "soft" : keptLook()));
   const wasLocked = React.useRef(false);
   React.useEffect(() => { if (wasLocked.current && !locked) setMenuOn(true); wasLocked.current = locked; }, [locked]);
   /* The mouse taken or let go is seen at once (not only on the tenth-of-a-second read), so Esc brings the menu straight away. */
@@ -199,6 +201,13 @@ export function Playtest({ onClose, first = "tower", take }: { onClose: () => vo
             <span className="flex-1" />
             <button type="button" data-playtest-reset="" title="Start the scene again (R)" className="tactile inline-flex items-center" style={{ ...chip, background: "rgba(255,255,255,.08)" }} onClick={() => stage.current?.reset()}><RotateCcw style={{ width: 12, height: 12 }} /></button>
             <button type="button" data-playtest-close="" title="Leave the sandbox" className="tactile inline-flex items-center" style={{ ...chip, background: "rgba(255,255,255,.08)" }} onClick={onClose}><X style={{ width: 12, height: 12 }} /></button>
+          </div>
+          {/* 🎮 PLAYFEEL: the world look (sky, fog, light, clouds), kept for next time. */}
+          <div data-playtest-world-looks="" className="flex flex-wrap items-center gap-1" style={{ marginTop: 8 }}>
+            <span style={{ opacity: 0.7 }}>World</span>
+            {WORLD_LOOKS.map((l) => (
+              <button key={l.id} type="button" data-playtest-world={l.id} aria-pressed={look === l.id} className="tactile" style={{ ...chip, background: look === l.id ? ON : "rgba(255,255,255,.08)" }} onClick={() => { stage.current?.setLook(l.id); setLook(l.id); }}>{l.label}</button>
+            ))}
           </div>
           <div className="flex items-center gap-1" style={{ marginTop: 8 }}>
             {(["takes", "controls", "shaders"] as const).map((p) => (
