@@ -61,6 +61,16 @@ export function openTake(o: Option): string {
   f.view({ ...t, ext: "glb" });
   return "";
 }
+/**
+ * 💬 QHUB7 (QHUB6 brief item 6, still open: "a model option in a question still does not open the model view on hover"):
+ * pointing at a model-take option anywhere it is drawn (its tile in the grid, its box on the question page, its row in
+ * Questions) brings that take up in the model view, as the letters already did. Spread on the option's own element.
+ */
+export function hoverTake(o: { glb?: string; model?: string }): { onMouseEnter?: () => void; "data-take-hover"?: string } {
+  const t = modelTake(o, HELPER_ORIGIN);
+  if (!t) return {};
+  return { "data-take-hover": t.name, onMouseEnter: () => { floatHook()?.view?.({ ...t, ext: "glb" }); } };
+}
 /** 💬 QHUB6: the question's model takes and what each does differently, for the model view's bar. */
 export function publishTakes(options: Option[]) {
   setAskTakes(options.flatMap((x) => { const t = modelTake(x, HELPER_ORIGIN); return t ? [{ model: t.name, key: x.key, label: x.label, says: diffOf(options, x.key).map((d) => d.says) }] : []; }));
@@ -328,7 +338,7 @@ export function RoundGrid({ slide, base, onChoose, onAnswer }: { slide: Slide; b
   const cell = (o: Option, side?: () => void) => {
     const i = options.indexOf(o), kind = pictureKind(o.picture), src = kind ? pictureUrl(base, o.picture) : "";
     return (
-      <div key={o.key} data-manager-slide-option={o.key} className="flex min-w-0 flex-col gap-1">
+      <div key={o.key} data-manager-slide-option={o.key} {...hoverTake(o)} className="flex min-w-0 flex-col gap-1">
         <button type="button" data-round-open={o.key} title={side ? "Bring this one to the middle" : "Full screen: swap with ← →"} onClick={() => (side ? side() : setFull(i))} style={{ padding: 0, border: 0, background: "none", cursor: side ? "pointer" : "zoom-in", display: "block" }}>
           <LiveOption part={liveOf(slide)} variant={o.variant} w={fit.pw} h={fit.ph} attrs={{ "data-manager-slide-live": o.key }} style={{ borderRadius: 4, ...(o.chosen ? { boxShadow: "0 0 0 2px #3dffae" } : null) }}
             fallback={(() => { const pic = <Pic src={src} kind={kind} crop={o.crop} w={fit.pw} h={fit.ph} title={`${o.label}, as drawn`} attrs={{ "data-manager-slide-picture": o.key }} style={{ borderRadius: 4, ...(o.chosen ? { boxShadow: "0 0 0 2px #3dffae" } : null) }} />;

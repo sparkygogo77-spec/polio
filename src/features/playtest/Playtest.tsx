@@ -69,6 +69,20 @@ export function Playtest({ onClose, first = "tower", take }: { onClose: () => vo
   const [look, setLook] = React.useState<WorldLookId>(() => (typeof window === "undefined" ? "soft" : keptLook()));
   const wasLocked = React.useRef(false);
   React.useEffect(() => { if (wasLocked.current && !locked) setMenuOn(true); wasLocked.current = locked; }, [locked]);
+  /* 💬 QHUB7: "Esc for the menu" while the game does not hold the mouse too (the browser keeps that Esc for itself
+     only while it does); What's new presses Esc this way on its way to 🕷 Creatures. */
+  /* The game takes that Esc first (capture), so the model view under it does not close on it as well. */
+  const menuRef = React.useRef(menuOn);
+  menuRef.current = menuOn;
+  React.useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || menuRef.current || stage.current?.locked()) return;
+      e.stopImmediatePropagation();
+      setMenuOn(true);
+    };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, []);
   /* The mouse taken or let go is seen at once (not only on the tenth-of-a-second read), so Esc brings the menu straight away. */
   React.useEffect(() => {
     const seen = () => { const s = stage.current; if (s) setLocked(s.locked()); };

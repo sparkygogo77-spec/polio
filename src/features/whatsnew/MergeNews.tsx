@@ -30,7 +30,7 @@ import { onScreen } from "./registry";
 import { autoAllowed } from "./store";
 import { MERGES, ghostBox, lastFew, rangeWords, readSeen, unseen, writeSeen, type MergeEntry, type Removed, type Show } from "./merges";
 import { drawn, runPath, tipSpot } from "./show";
-import { runSteps, undoSteps, until } from "./open";
+import { STEPS, followIn, runSteps, undoSteps, until, walkingIn } from "./open";
 import { DEMOS } from "./demos";
 
 export const MERGE_NEWS_EVENT = "studio:whats-new";
@@ -88,7 +88,8 @@ function spotOf(it: Item): { el: Element; box: Box } | null {
 }
 
 /** Whether pressing the line has somewhere to take you. */
-const canGo = (it: Item) => !!(it.open?.length || it.path?.length || it.demo);
+/* 💬 QHUB7: every line with a part to show can be pressed; with no steps, the press follows its `in` words. */
+const canGo = (it: Item) => !!((it.kind === "added" ? it.where : it.removed?.near) && (it.open?.length || it.path?.length || it.demo || it.in || it.kind === "added"));
 
 /** The one line a hovered item says when its part is not on screen. `missed`: a press found nothing to show. */
 function whereWords(it: Item, going: boolean, missed: boolean): string {
@@ -220,8 +221,13 @@ export function MergeNews() {
     try {
       if (demo && demo !== it.demo) demoOff();
       let ok = !!drawn(target);
+      /* 💬 QHUB7: a first step that is a button not on screen (🕷 Creatures before Play is open) would only wait; the
+         line's own words go first then, and the steps run after them. */
+      const stuck = !!it.open?.length && !STEPS[it.open[0]!] && !drawn(it.open[0]);
+      if (!ok && it.in && stuck) ok = await followIn(it.in, target);
       if (!ok && it.open?.length) ok = (await runSteps(it.open)) && !!(await until(target, 2500));
       if (!ok && it.path?.length) ok = !!(await runPath(target, it.path));
+      if (!ok && it.in && !stuck) ok = await followIn(it.in, target);
       const d = it.demo ? DEMOS[it.demo] : undefined;
       if (!ok && d) {
         setDemo(it.demo!);
@@ -246,7 +252,7 @@ export function MergeNews() {
 
   React.useEffect(() => {
     if (!run) return;
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") clear(); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape" && !walkingIn()) clear(); };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [run, clear]);

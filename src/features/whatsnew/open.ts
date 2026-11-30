@@ -9,7 +9,7 @@
  * Steps press real buttons, the way J would; only `columns` calls the board's own side-by-side hook (there is no one
  * button for "two pieces beside each other").
  */
-import { besideFloating, setColumns, useFloatModels, type Column } from "@/features/models/float/store";
+import { besideFloating, focusFloating, removeFloating, setColumns, useFloatModels, viewModel, type Column } from "@/features/models/float/store";
 import { useBuilds } from "@/features/builds/store";
 import { useStudio } from "@/features/studio/board/store";
 import { drawn } from "./show";
@@ -39,7 +39,25 @@ const PANEL = "[data-agents-left]";
 
 /** What to put back when the card clears (columns opened only to show a line). */
 let undo: (() => void) | null = null;
-export function undoSteps() { try { undo?.(); } finally { undo = null; } }
+/** 💬 QHUB7: a model brought up only to show a line leaves with the card. */
+let undoModel: (() => void) | null = null;
+export function undoSteps() { try { undo?.(); undoModel?.(); } finally { undo = null; undoModel = null; } }
+/** 💬 QHUB7: while a line's walk presses Esc, the card itself must not take it as "close". */
+let walking = false;
+export const walkingIn = () => walking;
+
+/** A model in view: the one in view, else the board's first, else the sample lantern (taken away when the card clears). */
+async function openModel(): Promise<boolean> {
+  const st = useFloatModels.getState();
+  if (st.focused || st.columns.length) return true;
+  const had = st.models[0];
+  if (had) focusFloating(had.id);
+  else {
+    const id = viewModel({ name: "dark_lantern", url: "/models/dark_lantern.glb", ext: "glb" }, null);
+    if (id) undoModel = () => removeFloating(id);
+  }
+  return !!(await until("[data-model-game], [data-model-follow]", 8000));
+}
 
 /** Two of the board's own pieces side by side; made-up ones when the board is empty (they show as named columns). */
 function openColumns(demo: boolean): boolean {
@@ -77,7 +95,92 @@ export const STEPS: Record<string, (o: { demo: boolean }) => Promise<boolean>> =
   },
   /** Two pieces side by side on the board. */
   columns: async ({ demo }) => openColumns(demo) && !!(await until("[data-split-col]")),
+  /** 💬 QHUB7: a model (or take) in view. */
+  model: () => openModel(),
+  /** 💬 QHUB7: Play, the game, on the model in view. */
+  play: async () => (await openModel()) && ensure("[data-playtest-take-control], [data-playtest-menu], [data-creatures-open]", "[data-model-game]", 8000),
 };
+
+/*
+ * 💬 QHUB7 (J, 30 Nov 2026: "i cant click and be taken to the things mentioned in whats new still"): 91 of 96 lines
+ * have no `open` steps, only the words J reads (`in`: "Builder → the coordinator box", "Play → Esc → 🕷 Creatures").
+ * A press follows those words: each part is a known step (the C-Panel, its terminal, Settings, a picture round, the
+ * Questions button), Esc, or a button whose own words start the same way. A part with no button to match (`any model`)
+ * is passed over, and the walk stops as soon as the part is drawn.
+ */
+const bare = (s: string) => s.normalize("NFKD").replace(/[^\p{L}\p{N}&' -]+/gu, " ").replace(/\s+/g, " ").trim().toLowerCase();
+/** The words of one part of an `in` line J could press: the part itself and what its brackets name, without "the", "a" or "button". */
+export function inNames(part: string): string[] {
+  const inner = [...part.matchAll(/\(([^)]*)\)?/g)].map((m) => m[1] ?? "");
+  return [part.replace(/\(.*$/, ""), ...inner].map((s) => bare(s).replace(/^(?:then |or |press |open )?(?:the |a |an |any |each |its )?/, "").replace(/ (?:button|key|icon)$/, "").trim()).filter((s) => s.length >= 2 && s !== "builder");
+}
+/** Which known step a part of an `in` line is, if any. */
+export function inStep(part: string): string | null {
+  const s = bare(part).replace(/^(?:then |or |press |open )+/, "");
+  if (/^esc(ape)?$/.test(s)) return "esc";
+  if (/settings/.test(s)) return "settings";
+  if (/^play$/.test(s)) return "play";
+  if (/^(any |a |the )?(model|take)s?( in view| on the board)?$|take in view|model in view|model take in view|moon take|take'?s? in the model view/.test(s)) return "model";
+  if (/^questions?$|questions?( &| and) guides|questions button|question'?s? page/.test(s)) return "questions";
+  if (/picture round(?!'?s? open)|(question|round)( or round)? (opened|shown) big/.test(s)) return "round";
+  if (/coordinator'?s? (box|chat|typing|messages|column)|terminal|typing (line|box)|chat line/.test(s)) return "terminal";
+  if (/c-?panel|coordinator panel|^agents$|coordinator/.test(s)) return "agents";
+  return null;
+}
+/** The parts of an `in` line, in order. */
+export const inParts = (line: string) => line.split(/\s*(?:→|->|>|;|,)\s*|\s+or\s+/).map((x) => x.trim()).filter(Boolean);
+
+const PRESSABLE = "button, a[href], [role=button], [role=tab], [role=menuitem], summary";
+/** A drawn button whose own words (text, label or title) are one of `names` or start with it. */
+function pressableNamed(names: readonly string[]): HTMLElement | null {
+  if (!names.length) return null;
+  /* Best: the same words, a button rather than a link to another page (the side bar's "Creatures" page is not the
+     game's 🕷 Creatures), and the newest on the page (what the last press opened sits over the rest). */
+  let best: { el: HTMLElement; score: number } | null = null;
+  for (const el of document.querySelectorAll<HTMLElement>(PRESSABLE)) {
+    if (el.closest("[data-merge-news]")) continue;
+    const words = [el.getAttribute("aria-label"), el.innerText, el.getAttribute("title")].map((x) => bare(x ?? "")).filter(Boolean);
+    const exact = words.some((w) => names.includes(w));
+    if (!exact && !words.some((w) => names.some((n) => w.startsWith(`${n} `)))) continue;
+    if (!drawn("*", { querySelector: () => el })) continue;
+    const score = (exact ? 2 : 0) + (el.matches("a[href]") ? 0 : 1);
+    if (!best || score >= best.score) best = { el, score };
+  }
+  return best?.el ?? null;
+}
+
+/** Follow J's `in` words until `target` is drawn; true when it is. */
+export async function followIn(line: string, target: string): Promise<boolean> {
+  if (drawn(target)) return true;
+  /* A part of the model view needs a model in view first, whether or not the words say so ("Builder → 1st"). */
+  if (/\[data-model-/.test(target)) await openModel();
+  for (const part of inParts(line)) {
+    const step = inStep(part);
+    /* Esc in these lines means "the game's menu": when it is open already, a second Esc would shut the game. */
+    if (step === "esc" && drawn("[data-playtest-menu]")) continue;
+    if (step === "esc") {
+      walking = true;
+      const at = (document.activeElement as HTMLElement | null) ?? document.body;
+      for (const type of ["keydown", "keyup"]) at.dispatchEvent(new KeyboardEvent(type, { key: "Escape", code: "Escape", bubbles: true }));
+      await wait(300);
+      walking = false;
+    } else if (step === "questions") {
+      await STEPS.agents!({ demo: false });
+      const el = await until('[data-head-open="questions"]', 1500);
+      if (el && el.getAttribute("aria-pressed") !== "true") { (el as HTMLElement).click(); await wait(300); }
+    } else if (step) {
+      await STEPS[step]!({ demo: false });
+    } else {
+      /* What the last press opened may still be loading (the creature sandbox): look for up to two seconds. */
+      const names = inNames(part), end = Date.now() + 2000;
+      let el = pressableNamed(names);
+      while (!el && names.length && Date.now() < end && !drawn(target)) { await wait(150); el = pressableNamed(names); }
+      if (el) { el.click(); await wait(350); }
+    }
+    if (drawn(target)) return true;
+  }
+  return !!(await until(target, 4000));
+}
 
 /** Run a line's steps in order; false as soon as one cannot be done. A name not in STEPS is a selector to press. */
 export async function runSteps(steps: readonly string[], o: { demo: boolean } = { demo: false }): Promise<boolean> {

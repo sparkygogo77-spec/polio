@@ -53,7 +53,7 @@ import { HeadButtons, RightSpace } from "./inbox/HeadButtons";
 import { EmojiDrop } from "./coordpanel/EmojiDrop";
 import { LanesBoard } from "./LanesBoard";
 import { paneShown, useRingView } from "./ringView";
-import { RoundGrid, RoundSwap, SafePicture, SwapButton, hasTakes, openAllTakes, openTake, optionsOf, pickPicture, publishTakes, type OnAnswer } from "./RoundSwap";
+import { RoundGrid, RoundSwap, SafePicture, SwapButton, hasTakes, hoverTake, openAllTakes, openTake, optionsOf, pickPicture, publishTakes, type OnAnswer } from "./RoundSwap";
 import { bigOnOpen, picksAnswer, togglePick, withWordQuestions, useShownOption, useWantOption, wantOption } from "./shownOption";
 import { QuestionInChat } from "./coordpanel/QuestionInChat";
 import { Workspace } from "@/features/studio/Workspace";
@@ -747,7 +747,7 @@ function QuestionPage({ d, at, of, label, who, chat, by, now, width, back = "◂
       {d.context ? <details data-manager-question-background="" style={{ fontSize: 12, color: SOFT }}><summary className="cursor-pointer" style={{ color: "#9fe3ff" }}>Background</summary><p className="m-0 mt-1 whitespace-pre-wrap">{d.context}</p></details> : null}
       <div data-manager-options={across} className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${across}, minmax(0, 1fr))` }}>
         {d.options.map((o, i) => (
-          <Block key={o.key} kind={o.pick ? "verdant" : "azure"} seed={`${d.id}:${o.key}`} at={i} data-manager-option={o.key} className="flex flex-col gap-1 rounded-lg" style={{ padding: "11px 13px 11px" }}>
+          <Block key={o.key} kind={o.pick ? "verdant" : "azure"} seed={`${d.id}:${o.key}`} at={i} data-manager-option={o.key} {...hoverTake(o)} className="flex flex-col gap-1 rounded-lg" style={{ padding: "11px 13px 11px" }}>
             {/* 💬 QHUB3 (J, 29 Nov): the option's picture; a press opens it full screen on the board, where ‹ › swap the others. */}
             {base && o.picture && pictureKind(o.picture) === "image" ? (
               <button type="button" data-manager-option-picture={o.key} title={onSlides ? "Full screen on the board: ‹ › swap the others" : o.label} disabled={!onSlides} onClick={() => onSlides?.(o.key)} style={{ display: "block", width: "100%", padding: 0, border: 0, background: "none", cursor: onSlides ? "zoom-in" : "default" }}>
