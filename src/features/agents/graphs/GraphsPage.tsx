@@ -19,10 +19,11 @@ import { HELPER_ORIGIN } from "../context";
 import type { LanesFeed } from "../lanes";
 import { readRunningNow } from "../running/RunningOnPc";
 import { groupRunning, mbWords, stateWords, type RunningNow } from "../running/running";
-import { CORE, chatKits, useKits, usesOf, wordsLabel } from "../skilltree/kits";
+import { CORE, chatKits, kitsOf, useKits, usesOf, wordsLabel } from "../skilltree/kits";
 import { KitIcon } from "../skilltree/KitIcon";
 import { NowGraph } from "./NowGraph";
 import { CostGraph } from "./CostGraph";
+import { ChatTree } from "./ChatTree";
 import { uptimeMs } from "./cost";
 import { nowStacks, type RunInfo } from "./now";
 import { chatLabel, colourOfChat, coordLabel, type UsageChat, missing, peaks, rows, says, short, trend, type Point, type Row, type Trend, type UsageRead } from "./model";
@@ -111,14 +112,31 @@ export function GraphsPage({ feed = null }: { feed?: LanesFeed | null }) {
   const t = React.useMemo(() => trend(pts), [pts]);
   const rs = React.useMemo(() => rows(chats), [chats]);
   const gaps = React.useMemo(() => missing(chats), [chats]);
+  const uptime = React.useMemo(() => { const by = new Map(chats.map((c) => [c.id, c])); return (id: string) => { const c = by.get(id); return c ? uptimeMs(c.from, c.to, c.live) : null; }; }, [chats]);
   const [stacks, allStacks] = React.useMemo(() => {
     const byId = new Map((feed?.coordinators ?? []).flatMap((c) => c.chats).map((c) => [c.id, c]));
     const coordIds = new Set((feed?.coordinators ?? []).map((c) => c.id));
-    const kits = (id: string, coord: boolean) => { const c = byId.get(id); return c ? chatKits(c, coordIds, addOns) : coord ? ["coordinator"] : []; };
+    /* 📊 USAGEVIEW4: a chat the live feed no longer carries still wears the kit its lanes.json row names (usage read). */
+    const usageKit = new Map(chats.map((c) => [c.id, c.kit ?? ""]));
+    const kits = (id: string, coord: boolean) => {
+      const c = byId.get(id);
+      if (c) return chatKits(c, coordIds, addOns);
+      const ids = kitsOf(usageKit.get(id));
+      for (const a of addOns[id] ?? []) for (const k of kitsOf(a)) if (!ids.includes(k)) ids.push(k);
+      return ids.length ? ids : coord ? ["coordinator"] : [];
+    };
     const run = new Map<string, RunInfo>((running?.chats ?? []).flatMap((c): [string, RunInfo][] => (c.chat ? [[c.chat, { status: c.status, idleMin: c.idleMin, mb: c.mb, stopsAt: c.stopsAt, running: c.running }]] : [])));
-    return [nowStacks(chats, { kits, run }), nowStacks(chats, { kits, run, max: Infinity })] as const;
-  }, [chats, feed, addOns, known, running]); // eslint-disable-line react-hooks/exhaustive-deps
-  const uptime = React.useMemo(() => { const by = new Map(chats.map((c) => [c.id, c])); return (id: string) => { const c = by.get(id); return c ? uptimeMs(c.from, c.to, c.live) : null; }; }, [chats]);
+    return [nowStacks(chats, { kits, run, uptime }), nowStacks(chats, { kits, run, uptime, max: Infinity })] as const;
+  }, [chats, feed, addOns, known, running, uptime]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* 📊 USAGEVIEW4: whose skill tree the small screen shows: the hovered chat, else the clicked one, else the newest stack's biggest. */
+  const [hoverChat, setHoverChat] = React.useState<string | null>(null);
+  const [pickChat, setPickChat] = React.useState<string | null>(null);
+  const treeFor = React.useMemo(() => {
+    const want = hoverChat ?? pickChat;
+    for (const st of stacks) for (const b of st.bars) if (b.id === want) return { bar: b, coord: `${st.emoji} ${st.label}` };
+    const last = stacks[stacks.length - 1], b = last?.bars[last.bars.length - 1];
+    return b ? { bar: b, coord: `${last!.emoji} ${last!.label}` } : null;
+  }, [stacks, hoverChat, pickChat]);
   return (
     <div data-graphs-page="" data-trend={t?.verdict ?? "none"} style={{ color: INK, padding: "18px 22px 28px", maxWidth: 1200, margin: "0 auto", fontFamily: "inherit" }}>
       <div className="flex items-center" style={{ gap: 10 }}>
@@ -131,11 +149,12 @@ export function GraphsPage({ feed = null }: { feed?: LanesFeed | null }) {
         <>
           <section data-usage-section="now">
             <h3 className="m-0" style={{ marginTop: 10, fontSize: 14, fontWeight: 800 }}>Now: every chat under each coordinator</h3>
-            <NowGraph stacks={stacks} />
+            <ChatTree bar={treeFor?.bar ?? null} coord={treeFor?.coord ?? ""} pinned={!!pickChat} onUnpin={() => setPickChat(null)} />
+            <NowGraph stacks={stacks} picked={treeFor?.bar.id ?? null} onHover={setHoverChat} onPick={(id) => setPickChat((p) => (p === id ? null : id))} />
           </section>
           <section data-usage-section="cost" style={{ marginTop: 18 }}>
             <h3 className="m-0" style={{ fontSize: 14, fontWeight: 800 }}>Is each coordinator getting cheaper?</h3>
-            <CostGraph stacks={allStacks} uptime={uptime} />
+            <CostGraph stacks={allStacks} />
           </section>
           <RunningSection running={running} chats={chats} />
           <KitsSection feed={feed} addOns={addOns} />

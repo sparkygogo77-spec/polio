@@ -62,10 +62,9 @@ if (URL_BASE) {
     check("the cost section draws a dot per coordinator", n >= 2 && (await page.locator("[data-cost-dot]").count()) === n, `${n} dots`);
     check("average and trend lines, and the sentence", (await page.locator("[data-cost-avg]").count()) === 1 && (await page.locator("[data-cost-trend]").count()) === 1, await page.locator("[data-cost-says]").innerText());
     await page.locator("[data-cost-dot]").last().hover();
-    const mol = page.locator("[data-cost-molecule]");
-    await mol.waitFor({ timeout: 5000 });
-    const atoms = await page.locator("[data-cost-atom]").count(), ups = await page.locator("[data-cost-chat]").evaluateAll((els) => els.map((e) => e.textContent?.match(/⏱ (.*)$/)?.[1] ?? ""));
-    check("hovering a dot opens its molecule with kits, atoms and uptimes", atoms >= 1 && (await page.locator("[data-cost-kit]").count()) >= 1 && ups.length === atoms, `${atoms} atoms · ${ups.join(", ")}`);
+    await page.waitForTimeout(400);
+    /* 📊 USAGEVIEW4 (J, 30 Nov): the coordinator-to-chats molecule is gone; each chat's own tree sits over the bars (tests/usageview4.mjs). */
+    check("hovering a dot no longer opens a coordinator molecule", (await page.locator("[data-cost-molecule]").count()) === 0);
     await page.locator("[data-cost-graph]").screenshot({ path: process.env.SHOT ?? "usageview3.png" }).catch(() => {});
   } catch (e) { check("browser part ran", false, String(e.message).slice(0, 200)); }
   await close();
