@@ -89,8 +89,8 @@ try {
   await page.evaluate((id) => window.__floatModels.follow(id, "1P"), ids[0]);
   await page.waitForTimeout(500);
   const fp = await take(ids[0]);
-  const onlyHead = fp.hidden.length > 0 && fp.hidden.every((n) => /head/i.test(n));
-  check("5. 1st person hides only the head: torso, arms (the hand), the web and its flash stay", fp.follow === "1P" && onlyHead, JSON.stringify(fp.hidden));
+  const onlyHead = fp.hidden.some((n) => /head/i.test(n)) && !fp.hidden.some((n) => /arm|strand|flash|pad/i.test(n));
+  check("5. 1st person hides the head (and, since FPARM, the body): the arms (the hand), the web and its flash stay", fp.follow === "1P" && onlyHead, JSON.stringify(fp.hidden));
   await page.screenshot({ path: "C:/Users/Josh/Downloads/Pleo/handovers/open/takeview/takes-first-person.png" });
 
   /* 7. Two takes side by side, in step: a turn of one turns the other the same, seen at the same zoom. */

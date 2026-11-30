@@ -38,8 +38,22 @@ export type TakeTime = { time: number; frame: number; frames: number; fps: numbe
 export const takeTimeOf = (stage: { takeTime(): TakeTime | null } | null | undefined): TakeTime | null => stage?.takeTime() ?? null;
 /** Player eyes above the feet, and the game's third-person distance, in blocks (one model unit is one block). */
 export const EYE = 1.62;
-/** 🎥 TAKEVIEW part 2 (J, 29 Nov 2026: "MAKE THE IN PERSON GAME POV 120 quake pro FOV default"): 1st person's lens. */
-export const FIRST_FOV = 120;
+/** 🎥 1st person's lens: Minecraft's Quake Pro, 110° up and down (J asked for "quake pro" on 29 Nov; FPARM, 30 Nov, matched it exactly). */
+export const FIRST_FOV = 110;
+/** 🎥 FPARM: an arm, or what it holds, the parts 1st person keeps. */
+const ARM_PART = /arm(?!or)|hand|fist|glove|wrist|finger|ring/i;
+/**
+ * 🎥 FPARM: the player's whole body above the head: the highest ancestor named as a player (…_player, a rig), else the
+ * nearest one that also holds an arm. Null when the head stands alone (nothing else is hidden then).
+ */
+function bodyOf(head: THREE.Object3D, root: THREE.Object3D): THREE.Object3D | null {
+  let named: THREE.Object3D | null = null, holding: THREE.Object3D | null = null;
+  for (let n = head.parent; n && n !== root; n = n.parent) {
+    if (/player|character|rig\b/i.test(n.name)) named = n;
+    if (!holding) { let arm = false; n.traverse((c) => { if (ARM_PART.test(c.name)) arm = true; }); if (arm) holding = n; }
+  }
+  return named ?? holding;
+}
 /** 🎥 TAKEVIEW part 2: a part that is the head itself, under a head group that holds more. */
 const HEAD_PART = /head(?!\s*group)|skull|hair|hat|helmet|eye|face|brow|mouth|nose|ear\b/i;
 /** 🎥 TAKEVIEW: the biggest part first person may hide when the take has no head (a helmet's box corner to corner). */
@@ -586,9 +600,13 @@ export class ModelStage {
    */
   private hidden: THREE.Object3D[] = [];
   private shrunk: { bone: THREE.Object3D; scale: THREE.Vector3 } | null = null;
+  /** 🎥 FPARM: parts that hold the arms (a torso) draw none of their own triangles while in 1st person. */
+  private emptied: { geo: THREE.BufferGeometry; start: number; count: number }[] = [];
   private hideOwnHead(on: boolean) {
     for (const o of this.hidden) o.visible = true;
     this.hidden = [];
+    for (const e of this.emptied) e.geo.setDrawRange(e.start, e.count);
+    this.emptied = [];
     /* Put the head bone back, unless the take's own clip has set its scale since (then the clip's value stands). */
     if (this.shrunk) { if (this.shrunk.bone.scale.x < 1e-3) this.shrunk.bone.scale.copy(this.shrunk.scale); this.shrunk = null; }
     const root = this.root;
@@ -615,6 +633,26 @@ export class ModelStage {
         if (headish) hide.add(m);
       });
       if ((head as THREE.Bone).isBone) { this.shrunk = { bone: head, scale: head.scale.clone() }; head.scale.setScalar(1e-4); head.updateMatrixWorld(true); }
+      /*
+       * 🎥 FPARM (J, 30 Nov 2026, on webswing_r7_l4: "in 1st person here i would usually say i should only be able to see
+       * my arm"): as in the game, the rest of the body goes too: legs, torso, head. Only the arms stay, with what they
+       * hold (the hand, the ring). A part that holds an arm (the swing takes' torso) draws none of its own triangles
+       * instead of going, so the arms under it still show.
+       */
+      const body = bodyOf(head, root);
+      if (body) {
+        const armish = (o: THREE.Object3D) => { for (let n: THREE.Object3D | null = o; n && n !== body.parent; n = n.parent) if (ARM_PART.test(n.name)) return true; return false; };
+        body.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (!m.isMesh || (m as THREE.SkinnedMesh).isSkinnedMesh || isEffect(m) || armish(m)) return;
+          let holds = false;
+          m.traverse((c) => { if (c !== m && armish(c)) holds = true; });
+          if (!holds) { hide.add(m); return; }
+          const g = m.geometry;
+          this.emptied.push({ geo: g, start: g.drawRange.start, count: g.drawRange.count });
+          g.setDrawRange(0, 0);
+        });
+      }
     } else {
       /* No head anywhere: only a head-sized solid part the eye is inside (a helmet); never a body, an arm or an effect. */
       const box = new THREE.Box3(), size = new THREE.Vector3();
@@ -756,7 +794,21 @@ export class ModelStage {
   }
 
   /** 🎥 TAKEVIEW (tests/takeview-firstperson.mjs): the parts hidden for first person now. */
-  hiddenInFirst(): string[] { return this.hidden.map((o) => o.name); }
+  /** 🎥 FPARM (tests/fparm.mjs): the player's body parts and whether each is drawn now (shown and with triangles to draw). */
+  bodyParts(): { name: string; drawn: boolean }[] {
+    const head = this.headNode(), root = this.root;
+    if (!head || !root) return [];
+    const body = bodyOf(head, root) ?? head, out: { name: string; drawn: boolean }[] = [];
+    body.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      let shown = true;
+      for (let n: THREE.Object3D | null = m; n; n = n.parent) if (!n.visible) shown = false;
+      out.push({ name: m.name, drawn: shown && m.geometry.drawRange.count !== 0 });
+    });
+    return out;
+  }
+  hiddenInFirst(): string[] { return [...this.hidden.map((o) => o.name), ...this.emptied.map((e) => `${e.geo.name || "part"} (its own triangles)`)]; }
   /** The node the game cameras take as the head: the first named head. */
   private headNode(): THREE.Object3D | null {
     let head: THREE.Object3D | null = null;
@@ -824,14 +876,14 @@ export class ModelStage {
       own.getWorldPosition(this.camera.position);
       own.getWorldQuaternion(this.camera.quaternion);
       const pc = own as THREE.PerspectiveCamera;
-      /* 🎥 TAKEVIEW: 1st person is the game's view at J's 120° (his "quake pro" FOV); the other cameras keep the file's lens. */
+      /* 🎥 TAKEVIEW: 1st person is the game's view at Quake Pro's 110°; the other cameras keep the file's lens. */
       const lens = code === "1P" ? FIRST_FOV : pc.isPerspectiveCamera ? pc.fov : this.camera.fov;
       if (Math.abs(lens - this.camera.fov) > 0.01) { this.camera.fov = lens; this.camera.near = 0.05; this.camera.updateProjectionMatrix(); }
       this.controls.target.copy(new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion).add(this.camera.position));
     } else {
       const b = this.body();
       if (!b) return;
-      /* The game's view (J's 120° in first person, 70° behind and in front), with a near plane small enough for the hand. */
+      /* The game's view (Quake Pro's 110° in first person, 70° behind and in front), with a near plane small enough for the hand. */
       const lens = code === "1P" ? FIRST_FOV : 70;
       if (Math.abs(this.camera.fov - lens) > 0.01) { this.camera.fov = lens; this.camera.near = 0.05; this.camera.updateProjectionMatrix(); }
       const level = new THREE.Vector3(b.forward.x, 0, b.forward.z);
