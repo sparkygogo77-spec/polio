@@ -9,12 +9,13 @@
  */
 import * as THREE from "three";
 import { blockMaterial } from "./blocks";
+import { WorldSky, keepLook, keptLook, WORLD_LOOKS, type WorldLookId } from "./world";
 import {
   type Input, type Player, type Scene, type SceneName, type Vec3,
   MOON, STEPS_PER_SECOND, TUNE, eyeOf, lookDir, lookOf, raycast, readout, scene, startPlayer, step, upOf, worldOf,
 } from "./physics";
 import { blocksOf, filledBlocks, type SetBox } from "./takes";
-import { ShaderChain, loadShade } from "./shaders";
+import { SHADE, ShaderChain, loadShade } from "./shaders";
 import { Bench } from "./bench";
 import { craterCells, craterWalls } from "./crater";
 import { Pace } from "@/features/models/engine/sun";
@@ -124,6 +125,9 @@ export class PlayStage {
    */
   /** 🎮 PLAYFEEL: the view bob's walked distance, its size, and where and when the last frame was. */
   private bob = { walk: 0, size: 0, at: 0, x: 0, z: 0 };
+  /** 🎮 PLAYFEEL: the sky, its clouds and the fog's colour (world.ts). */
+  readonly sky = new WorldSky(keptLook());
+  private skyTint = new THREE.Color();
   private pace = ((max) => new Pace(max, Math.min(1, max)))(Math.min(2, typeof window === "undefined" ? 1 : window.devicePixelRatio || 1));
 
   constructor(private host: HTMLElement, name: SceneName) {
@@ -168,7 +172,7 @@ export class PlayStage {
     const sg = new THREE.BufferGeometry();
     sg.setAttribute("position", new THREE.BufferAttribute(sp, 3));
     this.stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffffff, size: 2, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, fog: false }));
-    this.scene3.add(this.line, this.zipLine, this.pad, this.stars, this.bench.group);
+    this.scene3.add(this.line, this.zipLine, this.pad, this.stars, this.bench.group, this.sky.group);
     this.scene = scene(name);
     this.player = startPlayer(this.scene);
     this.input = { yaw: this.player.yaw, pitch: this.player.pitch };
@@ -594,6 +598,14 @@ export class PlayStage {
     this.lock();
     return true;
   }
+  /** 🎮 PLAYFEEL: a world look (sky, fog, light's time, clouds), kept for next time. */
+  setLook(id: WorldLookId) {
+    const look = WORLD_LOOKS.find((l) => l.id === id);
+    if (!look) return;
+    this.sky.set(id);
+    keepLook(id);
+    SHADE.val.TIME = look.time;
+  }
   private ndcOf(e: MouseEvent) {
     const r = this.renderer.domElement.getBoundingClientRect();
     return this.ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
@@ -664,6 +676,13 @@ export class PlayStage {
     /* The block under the crosshair, by the physics' own walk through the blocks (not a ray through every mesh). */
     const hit = raycast(this.scene.world, eye, f, 60);
     this.shaders.apply(this.solid, this.ground.set(eye[0], Math.max(0, eye[1] - 40), eye[2]), hit && Number.isFinite(hit.block[0]) ? hit : null);
+    /* 🎮 PLAYFEEL: the sky on the eye, the fog melting into its horizon (and black as the sky goes to space). */
+    this.sky.update(this.camera, now / 1000, dark);
+    const fog = this.scene3.fog as THREE.Fog | null;
+    if (fog && this.sky.look.id !== "builder") {
+      fog.color.copy(this.sky.horizon(this.skyTint)).multiplyScalar(1 - dark);
+      fog.far *= this.sky.look.fogFar; fog.near *= this.sky.look.fogFar;
+    }
     this.shaders.draw(now, this.lastFrame ? now - this.lastFrame : 0);
     this.lastFrame = now;
   }
@@ -746,6 +765,7 @@ export class PlayStage {
   private onBlur = () => { this.keys.clear(); this.buttons = 0; };
 
   dispose() {
+    this.sky.dispose();
     this.disposed = true;
     cancelAnimationFrame(this.raf);
     if (this.locked()) document.exitPointerLock();
