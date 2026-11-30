@@ -38,6 +38,8 @@ export type TakeTime = { time: number; frame: number; frames: number; fps: numbe
 export const takeTimeOf = (stage: { takeTime(): TakeTime | null } | null | undefined): TakeTime | null => stage?.takeTime() ?? null;
 /** Player eyes above the feet, and the game's third-person distance, in blocks (one model unit is one block). */
 export const EYE = 1.62;
+/** 🎥 KEEPZOOM: a camera carried from one file to the next (see `ModelStage.carryView`). */
+export type CarriedView = { offset: [number, number, number]; aim: [number, number, number]; follow: FollowCode | null };
 /** 🎥 TAKEVIEW part 2 (J, 29 Nov 2026: "MAKE THE IN PERSON GAME POV 120 quake pro FOV default"): 1st person's lens. */
 export const FIRST_FOV = 120;
 /** 🎥 TAKEVIEW part 2: a part that is the head itself, under a head group that holds more. */
@@ -640,6 +642,21 @@ export class ModelStage {
   /** The take's own frame (before any sharing). */
   private ownFrame: { center: [number, number, number]; radius: number } = { center: [0, 0, 0], radius: 1 };
   frameBox(): { center: [number, number, number]; radius: number } { return this.ownFrame; }
+  /**
+   * 🎥 KEEPZOOM (J, 30 Nov 2026: "every time i move to a new file i have to zoom again … im properly zoomed every time
+   * before i switch"): the camera as J left it, measured from the take's middle, so the next file opens at the same
+   * zoom, angle and aim. A game camera (1st, 3rd) is carried by its name.
+   */
+  carryView(): CarriedView {
+    const c = this.center, t = this.controls.target, p = this.camera.position;
+    return { offset: [p.x - t.x, p.y - t.y, p.z - t.z], aim: [t.x - c.x, t.y - c.y, t.z - c.z], follow: this.follow };
+  }
+  applyView(v: CarriedView) {
+    if (v.follow) { this.setFollow(v.follow); return; }
+    const c = this.center;
+    const t = [c.x + v.aim[0], c.y + v.aim[1], c.z + v.aim[2]];
+    this.setViewAt([t[0]! + v.offset[0], t[1]! + v.offset[1], t[2]! + v.offset[2]], t);
+  }
   /** The frame it stands in now (its own, or the one shared with the takes beside it). */
   sharedFrame(): { center: [number, number, number]; radius: number } { return { center: this.center.toArray() as [number, number, number], radius: this.radius }; }
   shareFrame(center: readonly number[], radius: number) {
