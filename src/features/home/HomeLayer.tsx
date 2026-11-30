@@ -2,7 +2,7 @@
 /**
  * 🏠 HOMEPAGE: the Home layer (`store.ts` says what and why). It stands over the board's column, on the same nebula
  * (no backdrop of its own), with the five kinds to start from and what is open now; a press on an open thing lifts
- * Home and shows it, already drawn. Four layouts (round homepage-1); the store remembers which.
+ * Home and shows it, already drawn. Four takes on layout C (round homepage-2); the store remembers which.
  */
 import * as React from "react";
 import { Box, Clapperboard, Globe, Home, Image as ImageIcon, Sparkles, X } from "lucide-react";
@@ -10,7 +10,7 @@ import { useActions } from "@/core/actions";
 import { useBuilds, kindOf, KIND_WORDS } from "@/features/builds/store";
 import { focusFloating, useFloatModels } from "@/features/models/float/store";
 import { KINDS, type Kind } from "./kinds";
-import { LAYOUTS, leaveHome, openHome, pickKind, setLayout, toggleHome, useHome, type Layout } from "./store";
+import { LAYOUTS, leaveHome, openHome, setLayout, toggleHome, useHome, type Layout } from "./store";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)";
 const SANS = "Inter, system-ui, sans-serif";
@@ -41,123 +41,116 @@ function useOpenThings(): OpenThing[] {
 const press: React.CSSProperties = { cursor: "pointer", transition: "transform 90ms ease, background 120ms ease, border-color 120ms ease" };
 const down = { onPointerDown: (e: React.PointerEvent<HTMLElement>) => { e.currentTarget.style.transform = "scale(0.97)"; }, onPointerUp: (e: React.PointerEvent<HTMLElement>) => { e.currentTarget.style.transform = ""; }, onPointerLeave: (e: React.PointerEvent<HTMLElement>) => { e.currentTarget.style.transform = ""; } };
 
-function Steps({ kind, row }: { kind: Kind; row?: boolean }) {
+/* A step is one press that does it. `hints` shows what it does under its name; `big` draws it as a square key (C4). */
+function Steps({ kind, all, hints, row, big }: { kind: Kind; all?: boolean; hints?: boolean; row?: boolean; big?: boolean }) {
   const ctx = useActions();
+  const list = all ? kind.steps : kind.steps.filter((s) => !s.more);
   return (
-    <div data-home-steps={kind.id} style={{ display: "flex", flexDirection: row ? "row" : "column", gap: 6, flexWrap: "wrap" }}>
-      {kind.steps.map((s, i) => (
+    <div data-home-steps={kind.id} style={{ display: big ? "grid" : "flex", gridTemplateColumns: big ? "repeat(auto-fill, minmax(140px, 1fr))" : undefined, flexDirection: row ? "row" : "column", gap: big ? 8 : 6, flexWrap: "wrap", flex: 1, minWidth: 0 }}>
+      {list.map((s, i) => (
         <button key={s.id} type="button" data-home-step={`${kind.id}:${s.id}`} title={s.hint} onClick={(e) => { e.stopPropagation(); s.run(ctx); }} {...down}
-          style={{ ...press, display: "flex", alignItems: "center", gap: 8, padding: "7px 10px", borderRadius: 9, border: `1px solid ${kind.colour}55`, background: "rgba(8,6,20,0.55)", color: INK, font: `600 13px ${SANS}`, textAlign: "left" }}>
-          <span style={{ width: 20, height: 20, borderRadius: 10, background: kind.colour, color: "#0b0616", display: "grid", placeItems: "center", font: `800 11px ${SANS}`, flex: "none" }}>{i + 1}</span>
-          <span style={{ display: "flex", flexDirection: "column" }}><span>{s.label}</span>{row ? null : <span style={{ color: DIM, font: `500 11px ${SANS}` }}>{s.hint}</span>}</span>
+          style={{ ...press, display: "flex", flexDirection: "row", alignItems: big ? "flex-start" : "center", gap: 8, padding: big ? "10px 12px" : "7px 10px", minHeight: big ? 66 : 0, borderRadius: big ? 12 : 9, border: `1px solid ${kind.colour}${big ? "88" : "55"}`, boxShadow: big ? `inset 0 -3px 0 ${kind.colour}66, 0 0 14px ${kind.colour}22` : undefined, background: "rgba(8,6,20,0.55)", color: INK, font: `600 ${big ? 15 : 13}px ${SANS}`, textAlign: "left" }}>
+          <span style={{ width: big ? 24 : 20, height: big ? 24 : 20, borderRadius: 12, background: kind.colour, color: "#0b0616", display: "grid", placeItems: "center", font: `800 11px ${SANS}`, flex: "none" }}>{i + 1}</span>
+          <span style={{ display: "flex", flexDirection: "column", gap: 2 }}><span>{s.label}</span>{hints || big ? <span style={{ color: DIM, font: `500 11px ${SANS}` }}>{s.hint}</span> : null}</span>
         </button>
       ))}
     </div>
   );
 }
 
-function KindCard({ kind, tall, open }: { kind: Kind; tall?: boolean; open: boolean }) {
+function OpenChip({ t, n, big, tile }: { t: OpenThing; n: number; big?: boolean; tile?: boolean }) {
+  const wide = big || tile;
   return (
-    <div data-home-kind={kind.id} data-open={open ? "" : undefined} onClick={() => pickKind(kind.id)} {...down}
-      style={{ ...press, display: "flex", flexDirection: "column", gap: 10, padding: 16, borderRadius: 14, minHeight: tall ? 300 : 0, border: `1px solid ${open ? kind.colour : EDGE}`, boxShadow: open ? `0 0 22px ${kind.colour}44` : `0 0 10px ${kind.colour}18`, background: "rgba(10,8,26,0.42)" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 10, color: kind.colour }}>{ICONS[kind.id]}<span style={{ color: INK, font: `800 19px ${SANS}` }}>{kind.label}</span></div>
-      <div style={{ color: DIM, font: `500 13px ${SANS}` }}>{kind.summary}</div>
-      {open ? <Steps kind={kind} /> : null}
-    </div>
-  );
-}
-
-function OpenChip({ t, n, big }: { t: OpenThing; n: number; big?: boolean }) {
-  return (
-    <button type="button" data-home-open={t.id} data-now={t.now ? "" : undefined} onClick={t.go} {...down} title={`${t.what} · ${n <= 9 ? `key ${n}` : ""}`}
-      style={{ ...press, display: "flex", alignItems: "center", gap: 8, padding: big ? "12px 14px" : "6px 10px", minWidth: big ? 200 : 0, borderRadius: 10, border: `1px solid ${t.now ? t.colour : EDGE}`, background: "rgba(10,8,26,0.5)", color: INK, font: `600 ${big ? 14 : 12}px ${SANS}`, textAlign: "left" }}>
-      <span style={{ width: 8, height: 8, borderRadius: 4, background: t.colour, flex: "none" }} />
+    <button type="button" data-home-open={t.id} data-now={t.now ? "" : undefined} onClick={t.go} {...down} title={`${t.what}${n <= 9 ? ` · key ${n}` : ""}`}
+      style={{ ...press, display: "flex", flexDirection: tile ? "column" : "row", alignItems: tile ? "flex-start" : "center", gap: 8, padding: wide ? "12px 14px" : "6px 10px", minWidth: tile ? 170 : big ? 200 : 0, maxWidth: tile ? 220 : undefined, flex: "none", borderRadius: 10, border: `1px solid ${t.now ? t.colour : EDGE}`, boxShadow: t.now ? `0 0 16px ${t.colour}55` : undefined, background: "rgba(10,8,26,0.5)", color: INK, font: `600 ${wide ? 14 : 12}px ${SANS}`, textAlign: "left" }}>
+      <span style={{ display: "flex", alignItems: "center", gap: 8, color: t.colour }}>{t.what === "Model" ? <Box size={tile ? 20 : 14} /> : <Globe size={tile ? 20 : 14} />}{tile && n <= 9 ? <span style={{ color: DIM, font: `700 11px ${SANS}` }}>{n}</span> : null}</span>
       <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
-        <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: big ? 220 : 140 }}>{t.label}</span>
-        {big ? <span style={{ color: DIM, font: `500 11px ${SANS}` }}>{t.what}</span> : null}
+        <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: wide ? 190 : 140 }}>{t.label}</span>
+        {wide ? <span style={{ color: t.now ? t.colour : DIM, font: `500 11px ${SANS}` }}>{t.now ? `${t.what} · in view` : t.what}</span> : null}
       </span>
-      {n <= 9 ? <span style={{ marginLeft: "auto", color: DIM, font: `700 10px ${SANS}` }}>{n}</span> : null}
+      {!tile && n <= 9 ? <span style={{ marginLeft: "auto", color: DIM, font: `700 10px ${SANS}` }}>{n}</span> : null}
     </button>
   );
 }
 
 const Title = ({ children }: { children: React.ReactNode }) => <div style={{ color: DIM, font: `700 11px ${SANS}`, letterSpacing: 1.2, textTransform: "uppercase" }}>{children}</div>;
+const KindHead = ({ k }: { k: Kind }) => (
+  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+    <span style={{ color: k.colour, display: "grid" }}>{ICONS[k.id]}</span>
+    <span style={{ display: "flex", flexDirection: "column" }}><span style={{ color: INK, font: `800 16px ${SANS}` }}>{k.label}</span><span style={{ color: DIM, font: `500 11px ${SANS}` }}>{k.summary}</span></span>
+  </div>
+);
+const OpenList = ({ things }: { things: OpenThing[] }) => (
+  <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+    <Title>Open now · press or 1–9</Title>
+    <div className="no-bars" style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: "62vh", overflowY: "auto" }}>{things.map((t, i) => <OpenChip key={t.id} t={t} n={i + 1} big />)}</div>
+  </div>
+);
+const Row = ({ k, children, top }: { k: Kind; children: React.ReactNode; top?: boolean }) => (
+  <div data-home-kind={k.id} style={{ display: "flex", alignItems: top ? "flex-start" : "center", gap: 14, padding: "12px 14px", borderRadius: 12, border: `1px solid ${EDGE}`, boxShadow: `inset 3px 0 0 ${k.colour}`, background: "rgba(10,8,26,0.42)" }}>
+    <div style={{ width: 200, flex: "none", paddingTop: top ? 4 : 0 }}><KindHead k={k} /></div>
+    {children}
+  </div>
+);
 
-/* A · Five doors: the kinds side by side, tall; a press opens its steps in place. What is open runs along the top. */
-function LayoutA({ things, kind }: { things: OpenThing[]; kind: string | null }) {
+/* C1 · Close: round 1's C, with what each step does written under it. Kinds down the left, open things down the right. */
+function LayoutC1({ things }: { things: OpenThing[] }) {
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 28, padding: "28px 36px", height: "100%" }}>
-      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><Title>Open now</Title>{things.map((t, i) => <OpenChip key={t.id} t={t} n={i + 1} />)}</div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: 14, alignContent: "center", flex: 1 }}>
-        {KINDS.map((k) => <KindCard key={k.id} kind={k} tall open={kind === k.id} />)}
-      </div>
-    </div>
-  );
-}
-
-/* B · Orbit: the kinds as orbs round one Make sun; the picked orb's steps stand under the sun. What is open: a row of moons below. */
-function LayoutB({ things, kind }: { things: OpenThing[]; kind: string | null }) {
-  const picked = KINDS.find((k) => k.id === kind) ?? null;
-  const R = 165;
-  return (
-    <div style={{ position: "relative", height: "100%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 20 }}>
-      <div style={{ position: "relative", width: R * 2 + 140, height: R * 2 + 100 }}>
-        <div style={{ position: "absolute", left: "50%", top: "50%", width: R * 2, height: R * 2, marginLeft: -R, marginTop: -R, borderRadius: "50%", border: `1px solid ${EDGE}` }} />
-        <div style={{ position: "absolute", left: "50%", top: "50%", transform: "translate(-50%,-50%)", width: 200, display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
-          <div style={{ width: 92, height: 92, borderRadius: "50%", background: `radial-gradient(circle at 40% 35%, #fff6d8, ${picked?.colour ?? "#ffcf6a"} 55%, transparent 72%)`, boxShadow: `0 0 50px ${picked?.colour ?? "#ffcf6a"}88` }} />
-          <div style={{ color: INK, font: `800 18px ${SANS}` }}>{picked ? picked.label : "Make"}</div>
-          {picked ? null : <div style={{ color: DIM, font: `500 12px ${SANS}`, textAlign: "center" }}>Pick what to start</div>}
-        </div>
-        {KINDS.map((k, i) => {
-          const a = -Math.PI / 2 + (i * 2 * Math.PI) / KINDS.length;
-          const on = kind === k.id;
-          return (
-            <div key={k.id} data-home-kind={k.id} data-open={on ? "" : undefined} onClick={() => pickKind(k.id)} {...down} title={k.summary}
-              style={{ ...press, position: "absolute", left: `calc(50% + ${Math.cos(a) * R}px)`, top: `calc(50% + ${Math.sin(a) * R}px)`, transform: "translate(-50%,-50%)", display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
-              <div style={{ width: on ? 76 : 64, height: on ? 76 : 64, borderRadius: "50%", display: "grid", placeItems: "center", color: "#0b0616", background: `radial-gradient(circle at 35% 30%, #ffffffcc, ${k.colour} 60%)`, boxShadow: `0 0 ${on ? 34 : 18}px ${k.colour}99` }}>{ICONS[k.id]}</div>
-              <span style={{ color: INK, font: `700 14px ${SANS}` }}>{k.label}</span>
-            </div>
-          );
-        })}
-      </div>
-      {picked ? <Steps kind={picked} row /> : null}
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>{things.map((t, i) => <OpenChip key={t.id} t={t} n={i + 1} />)}</div>
-    </div>
-  );
-}
-
-/* C · Start and open: the kinds down the left, each with its steps as one row of presses (nothing to unfold); what is open, big, on the right. */
-function LayoutC({ things }: { things: OpenThing[] }) {
-  return (
-    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.5fr) minmax(0, 1fr)", gap: 32, padding: "28px 36px", height: "100%", alignContent: "center" }}>
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.6fr) minmax(0, 1fr)", gap: 32, padding: "28px 36px", minHeight: "100%", alignContent: "center" }}>
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <Title>Start something new</Title>
+        {KINDS.map((k) => <Row key={k.id} k={k}><Steps kind={k} row hints /></Row>)}
+      </div>
+      <OpenList things={things} />
+    </div>
+  );
+}
+
+/* C2 · Every option: the same rows, each with every way to start it (not only the first steps), wrapping to a second line. */
+function LayoutC2({ things }: { things: OpenThing[] }) {
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 2fr) minmax(0, 1fr)", gap: 28, padding: "28px 36px", minHeight: "100%", alignContent: "center" }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <Title>Every way to start</Title>
+        {KINDS.map((k) => <Row key={k.id} k={k} top><Steps kind={k} row all /></Row>)}
+      </div>
+      <OpenList things={things} />
+    </div>
+  );
+}
+
+/* C3 · Matrix: what is open in one strip along the top; the five kinds as five columns, every option stacked in each. */
+function LayoutC3({ things }: { things: OpenThing[] }) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 22, padding: "24px 36px", minHeight: "100%", justifyContent: "center" }}>
+      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", paddingRight: 190 }}><Title>Open now</Title>{things.map((t, i) => <OpenChip key={t.id} t={t} n={i + 1} />)}</div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: 12 }}>
         {KINDS.map((k) => (
-          <div key={k.id} data-home-kind={k.id} style={{ display: "flex", alignItems: "center", gap: 14, padding: "12px 14px", borderRadius: 12, border: `1px solid ${EDGE}`, boxShadow: `inset 3px 0 0 ${k.colour}`, background: "rgba(10,8,26,0.42)" }}>
-            <div style={{ color: k.colour, width: 26 }}>{ICONS[k.id]}</div>
-            <div style={{ width: 150, flex: "none" }}><div style={{ color: INK, font: `800 16px ${SANS}` }}>{k.label}</div><div style={{ color: DIM, font: `500 11px ${SANS}` }}>{k.summary}</div></div>
-            <Steps kind={k} row />
+          <div key={k.id} data-home-kind={k.id} style={{ display: "flex", flexDirection: "column", gap: 12, padding: 14, borderRadius: 12, border: `1px solid ${EDGE}`, boxShadow: `inset 0 3px 0 ${k.colour}`, background: "rgba(10,8,26,0.42)" }}>
+            <KindHead k={k} />
+            <Steps kind={k} all hints />
           </div>
         ))}
       </div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        <Title>Open now · press or 1–9</Title>
-        <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: "60vh", overflowY: "auto" }} className="no-bars">{things.map((t, i) => <OpenChip key={t.id} t={t} n={i + 1} big />)}</div>
-      </div>
     </div>
   );
 }
 
-/* D · Rail: what is open is a rail down the left, like tabs; the kinds a 3 + 2 grid that opens its steps in place. */
-function LayoutD({ things, kind }: { things: OpenThing[]; kind: string | null }) {
+/* C4 · Launchpad (bold): every option a big key on one board, a band per kind in its colour; what is open a dock of tiles along the foot. */
+function LayoutC4({ things }: { things: OpenThing[] }) {
   return (
-    <div style={{ display: "flex", height: "100%" }}>
-      <div style={{ width: 230, flex: "none", display: "flex", flexDirection: "column", gap: 8, padding: "24px 14px", borderRight: `1px solid ${EDGE}` }}>
-        <Title>Open now</Title>
-        {things.map((t, i) => <OpenChip key={t.id} t={t} n={i + 1} big />)}
+    <div style={{ display: "flex", flexDirection: "column", gap: 16, padding: "22px 36px 16px", minHeight: "100%" }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 8, flex: 1, justifyContent: "center" }}>
+        {KINDS.map((k) => (
+          <div key={k.id} data-home-kind={k.id} style={{ display: "flex", alignItems: "stretch", gap: 14 }}>
+            <div style={{ width: 200, flex: "none", display: "flex", alignItems: "center", paddingLeft: 12, borderLeft: `3px solid ${k.colour}` }}><KindHead k={k} /></div>
+            <Steps kind={k} all big />
+          </div>
+        ))}
       </div>
-      <div style={{ flex: 1, display: "grid", gridTemplateColumns: "repeat(6, minmax(0, 1fr))", gap: 14, padding: "28px 36px", alignContent: "center" }}>
-        {KINDS.map((k, i) => <div key={k.id} style={{ gridColumn: i < 3 ? "span 2" : i === 3 ? "2 / span 2" : "span 2" }}><KindCard kind={k} open={kind === k.id} /></div>)}
+      <div data-home-dock="" className="no-bars" style={{ display: "flex", gap: 10, alignItems: "stretch", overflowX: "auto", padding: "10px 12px", borderRadius: 14, border: `1px solid ${EDGE}`, background: "rgba(10,8,26,0.5)" }}>
+        <div style={{ display: "flex", alignItems: "center", paddingRight: 6 }}><Title>Open now</Title></div>
+        {things.map((t, i) => <OpenChip key={t.id} t={t} n={i + 1} tile />)}
       </div>
     </div>
   );
@@ -177,7 +170,6 @@ export function HomeKey() {
 export function HomeLayer() {
   const open = useHome((s) => s.open);
   const layout = useHome((s) => s.layout);
-  const kind = useHome((s) => s.kind);
   const things = useOpenThings();
   const thingsRef = React.useRef(things);
   thingsRef.current = things;
@@ -202,10 +194,10 @@ export function HomeLayer() {
 
   if (!open) return null;
   const body: Record<Layout, React.ReactNode> = {
-    A: <LayoutA things={things} kind={kind} />,
-    B: <LayoutB things={things} kind={kind} />,
-    C: <LayoutC things={things} />,
-    D: <LayoutD things={things} kind={kind} />,
+    C1: <LayoutC1 things={things} />,
+    C2: <LayoutC2 things={things} />,
+    C3: <LayoutC3 things={things} />,
+    C4: <LayoutC4 things={things} />,
   };
   return (
     <div data-home-layer="" data-layout={layout} style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: "var(--console-h, 0px)", zIndex: 40, overflow: "auto", fontFamily: SANS, visibility: "visible" }} className="no-bars">
@@ -213,11 +205,11 @@ export function HomeLayer() {
         style={{ ...press, position: "absolute", top: 12, right: 14, zIndex: 1, width: 28, height: 28, borderRadius: 8, border: `1px solid ${EDGE}`, background: "transparent", color: DIM, display: "grid", placeItems: "center" }}>
         <X size={15} />
       </button>
-      {/* The four layouts (round homepage-1), one press each, until J keeps one. */}
+      {/* The four takes on C (round homepage-2), one press each, until J keeps one. */}
       <div data-home-layouts="" style={{ position: "absolute", top: 12, right: 50, zIndex: 1, display: "flex", gap: 4 }}>
         {LAYOUTS.map((L) => (
           <button key={L} type="button" data-home-layout={L} aria-pressed={L === layout} title={`Layout ${L}`} onClick={() => setLayout(L)} {...down}
-            style={{ ...press, width: 24, height: 28, borderRadius: 7, border: `1px solid ${L === layout ? "#ffcf6a" : EDGE}`, background: "transparent", color: L === layout ? "#ffcf6a" : DIM, font: `800 12px ${SANS}` }}>{L}</button>
+            style={{ ...press, minWidth: 30, height: 28, borderRadius: 7, border: `1px solid ${L === layout ? "#ffcf6a" : EDGE}`, background: "transparent", color: L === layout ? "#ffcf6a" : DIM, font: `800 12px ${SANS}` }}>{L}</button>
         ))}
       </div>
       {body[layout]}

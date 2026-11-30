@@ -31,7 +31,7 @@ import { STATE_COLOUR, chosenKeys, isMultiSet, pictureKind, pictureUrl, setOf, t
 import type { Slide } from "./manager";
 import { LiveBoundary, livePart } from "./live";
 import { ClipOption, useClipFiles } from "./rounds/ClipOption";
-import { diffOf, type DiffPart } from "./askRow";
+import { diffOf, followWant, tweakAnswer, type DiffPart } from "./askRow";
 import { setAskTakes } from "./askStore";
 import { DiffNote, DIFF_GLOW_CSS } from "./DiffNote";
 import { QuestionRow } from "./QuestionRow";
@@ -453,9 +453,13 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
   }, [n]);
   /* 📋 QHUB2: and follows the card's letters while it is open. */
   const want = useWantOption((x) => x.want);
+  /* 💬 QHUB6 Part 5 (J, 29 Nov 22:54: "dragging my selection … back to the first option after like 3 seconds"): the feed
+     re-reads every few seconds and rebuilds `options`; a press is followed once (by its n), not on every re-read. */
+  const seenWant = React.useRef(useWantOption.getState().want?.n ?? -1);
   React.useEffect(() => {
-    if (!want || want.id !== slide.id) return;
-    const to = options.findIndex((o) => o.key === want.key);
+    if (!followWant(want, slide.id, seenWant.current)) return;
+    seenWant.current = want!.n;
+    const to = options.findIndex((o) => o.key === want!.key);
     if (to >= 0) go(to);
   }, [want, slide.id, options, go]);
   const shown = held && prev !== null ? prev : at;
@@ -559,12 +563,15 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
     const w = words.trim();
     if (busy || !w || !o) return;
     setBusy(true);
+    /* 💬 QHUB6 Part 5 (J, 30 Nov 00:56: "i already answered this question with a tweak why am i still seeing it"): a
+       question's Tweak is its answer (saved, and the question leaves); a round's goes to its chat as a note. */
     const r = slide.kind === "question"
-      ? await send(ASK_URL, { id: slide.id, ask: `${o.key.toUpperCase()} (${o.label}): ${w}` })
-      : await send(`${HELPER_ORIGIN}/lanes/press`, { kind: "note", target: slide.id, text: `Tweak ${o.key.toUpperCase()} (${o.label}): ${w}` });
+      ? await onChoose(slide, tweakAnswer(o.key, o.label, w))
+      : await send(`${HELPER_ORIGIN}/lanes/press`, { kind: "note", target: slide.id, text: tweakAnswer(o.key, o.label, w) });
     setBusy(false);
     if (r) { setSaid(r); return; }
-    setWords(""); setTweaking(false); setSaid(`Tweak for ${o.key.toUpperCase()} sent.`);
+    setWords(""); setTweaking(false); setSaid(`Tweak for ${o.key.toUpperCase()} saved as your answer.`);
+    if (slide.kind === "question") onClose();
   };
 
   /* 💬 QHUB6 (J, 29 Nov 19:02: "the differences … exemplified better while im going through a view … the outline new

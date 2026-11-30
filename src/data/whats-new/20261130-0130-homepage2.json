@@ -1,0 +1,11 @@
+{
+  "commit": "lane",
+  "at": "2026-11-30T01:30:00Z",
+  "added": [
+    { "words": "Home has four takes on the layout C you picked: C1 C2 C3 C4 at its top right, from close to bold", "where": "[data-home-key]", "open": [], "in": "Builder → the house key → C1 C2 C3 C4", "explain": "Round 1's A, B and D are gone; C1 is the C you picked." },
+    { "words": "More ways to start on Home: Import by address and All your sites, New Interface and Pen, New Button", "where": "[data-home-key]", "open": [], "in": "Builder → the house key → C2, C3 or C4", "explain": "Every option for everything in one place." }
+  ],
+  "removed": [
+    { "words": "Home's layouts A (five doors), B (orbit) and D (rail)", "in": "Builder → the house key" }
+  ]
+}

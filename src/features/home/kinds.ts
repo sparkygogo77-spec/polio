@@ -8,9 +8,11 @@ import type { ActionContext } from "@/core/types";
 import { addFloating, focusFloating } from "@/features/models/float/store";
 import { useStudio } from "@/features/studio/board/store";
 import { openDock, useAgents } from "@/features/agents/store";
+import { useBuilds } from "@/features/builds/store";
 import { leaveHome } from "./store";
 
-export type Step = { id: string; label: string; hint: string; run: (ctx: ActionContext) => void };
+/** `more`: past the first steps (the pathway); the layouts that show every option show these too. */
+export type Step = { id: string; label: string; hint: string; run: (ctx: ActionContext) => void; more?: true };
 export type Kind = { id: string; label: string; colour: string; summary: string; steps: Step[] };
 
 const command = (id: string) => (ctx: ActionContext) => { void registry.commands.find((c) => c.id === id)?.run(ctx); };
@@ -49,6 +51,8 @@ function pickModel() {
 }
 
 const ask = (start: string) => () => leaveHome(() => { window.setTimeout(() => sayInLine(start), 0); });
+/** A new build of that kind, open on the board. */
+const newKind = (kind: "interface" | "button") => () => leaveHome(() => { focusFloating(null); const id = useBuilds.getState().createKind(kind); void useBuilds.getState().open(id); });
 const onBoard = (fn: (ctx: ActionContext) => void) => (ctx: ActionContext) => leaveHome(() => { focusFloating(null); fn(ctx); });
 
 export const KINDS: Kind[] = [
@@ -58,6 +62,8 @@ export const KINDS: Kind[] = [
       { id: "draw", label: "Draw a space", hint: "Draw its outline on the board", run: onBoard(command("studio.drawSpace")) },
       { id: "idea", label: "Drop an idea", hint: "A box to fill on the board", run: onBoard(command("studio.newIdea")) },
       { id: "ask", label: "Describe it", hint: "Say it in the line; a chat draws it", run: ask("Make me a graphic: ") },
+      { id: "interface", label: "New Interface", hint: "A screen of its own to draw on", run: newKind("interface"), more: true },
+      { id: "pen", label: "Pen", hint: "Draw freehand on the board", run: onBoard(() => useStudio.getState().setTool("pen")), more: true },
     ],
   },
   {
@@ -66,6 +72,8 @@ export const KINDS: Kind[] = [
       { id: "blank", label: "Start blank", hint: "A new site on a sample page", run: (ctx) => leaveHome(() => { focusFloating(null); command("builds.new")(ctx); }) },
       { id: "bring", label: "Bring one in", hint: "From a GitHub repository", run: command("studio.bringRepo") },
       { id: "ask", label: "Describe it", hint: "Say it in the line; a chat builds it", run: ask("Make me a site: ") },
+      { id: "capture", label: "Import by address", hint: "Paste an address; every part editable", run: onBoard(() => window.dispatchEvent(new Event("studio:capture-site"))), more: true },
+      { id: "all", label: "All your sites", hint: "Every site this browser holds", run: (ctx) => ctx.navigate("/builds"), more: true },
     ],
   },
   {
@@ -89,6 +97,7 @@ export const KINDS: Kind[] = [
     steps: [
       { id: "ask", label: "Say it", hint: "The line takes it to a chat", run: ask("") },
       { id: "idea", label: "Drop an idea", hint: "An orb to place and stretch", run: onBoard(command("studio.newIdea")) },
+      { id: "button", label: "New Button", hint: "One button, built on its own", run: newKind("button"), more: true },
     ],
   },
 ];

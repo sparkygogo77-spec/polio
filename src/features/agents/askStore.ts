@@ -19,3 +19,5 @@ export const setAskTakes = (takes: AskTake[]) => { if (JSON.stringify(useAsks.ge
 /** Files by round: every picture round's takes, by chat, newest round first (the panel writes it from the feed). */
 export const useRoundFiles = create<{ groups: ChatRounds[] }>(() => ({ groups: [] }));
 export const setRoundFiles = (groups: ChatRounds[]) => { if (JSON.stringify(useRoundFiles.getState().groups) !== JSON.stringify(groups)) useRoundFiles.setState({ groups }); };
+/** QHUB6 Part 5: the panel's way to answer a question or note a round by id (the model view's Tweak uses it). */
+export const useAskAnswer = create<{ answer: ((id: string, text: string) => Promise<string>) | null }>(() => ({ answer: null }));

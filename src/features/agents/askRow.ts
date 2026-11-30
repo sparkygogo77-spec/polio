@@ -132,3 +132,17 @@ export function sortAsks<T extends { at: number; code: string }>(list: readonly 
   const out = [...list];
   return by === "chat" ? out.sort((a, b) => a.code.localeCompare(b.code) || b.at - a.at) : out.sort((a, b) => b.at - a.at);
 }
+
+/**
+ * QHUB6 Part 5 (J, 30 Nov 00:56: "i already answered this question with a tweak why am i still seeing it"): a Tweak is
+ * J's answer, saved as the question's answer (the question then leaves), naming the option it tweaks.
+ */
+export const tweakAnswer = (key: string, label: string, words: string): string => {
+  const k = key.trim().toUpperCase(), l = label.trim(), w = words.trim();
+  return k ? `Tweak ${k}${l && l.toUpperCase() !== k ? ` (${l})` : ""}: ${w}` : `Tweak: ${w}`;
+};
+/**
+ * (J, 29 Nov 22:54: "some thing is automatically dragging my selection … back to the first option after like 3 seconds"):
+ * a wanted option is followed once per press (its `n`), never again when the feed re-reads and rebuilds the options.
+ */
+export const followWant = (want: { id: string; n: number } | null, slideId: string, seen: number): boolean => !!want && want.id === slideId && want.n !== seen;
