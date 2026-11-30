@@ -10,13 +10,16 @@
  */
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { Camera, ChevronLeft, ChevronRight, Circle, GripHorizontal, Pause, PenLine, Play, Square, X } from "lucide-react";
+import { Camera, ChevronLeft, ChevronRight, Circle, GripHorizontal, Palette, Pause, PenLine, Play, Square, X } from "lucide-react";
 import { closeMarkup, openMarkup } from "@/features/markup/store";
 import { noteCamera, notePlay, noteStill, noteStroke, startRecording, stopRecording, useRecording } from "./record";
 import { PlayBar } from "../PlayBar";
 import { QuestionRow, TakeDiff, TakeTweak, useAskTone } from "@/features/agents/QuestionRow";
 import { ViewBar } from "../ViewBar";
 import { readCycle, stepFrom } from "../CycleBar";
+import { RoundDesk, TakeLine, useTakeRound, type PickedPart } from "../RoundDesk";
+import { roundCycle } from "../roundmix";
+import { useRoundDesk } from "../deskstore";
 import { Mark3dPanel } from "@/features/markup/model/Mark3dPanel";
 import { MarkWords3d, type WordSpot } from "@/features/markup/model/MarkWords3d";
 import { AdhereChips } from "@/features/markup/model/AdhereChips";
@@ -61,6 +64,8 @@ function installHook(page: () => Box | null) {
     },
     toCentre: (i: number) => bringToCentre(i),
     bodyParts: (id: string) => live.get(id)?.stage.bodyParts() ?? [],
+    /* 🎛 ROUNDDESK (tests/rounddesk.mjs): the take's materials and their colours now. */
+    materials: (id: string) => live.get(id)?.stage.materials() ?? [],
     holdAt: (id: string, seconds: number) => { const st = live.get(id)?.stage; if (st) { st.seek(seconds); st.paused = true; st.dirty = true; } },
     follow: (id: string, code: "1P" | "3P-BACK" | "3P-FRONT" | null) => live.get(id)?.stage.setFollow(code),
     /** The canvas's alpha at a fraction of its box (0 = clear). */
@@ -141,6 +146,29 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
   const [session, setSession] = React.useState<Mark3d | null>(null);
   const bg = useFloatModels((s) => s.bg);
   const getStage = React.useCallback(() => live.get(m.id)?.stage ?? null, [m.id]);
+  /* 🎛 ROUNDDESK: the take's round, the Round panel and the part picked on the model while it is open. */
+  const round = useTakeRound(m.name);
+  const [desk, setDesk] = React.useState(false);
+  const deskOpen = React.useRef(false);
+  deskOpen.current = desk && !panel;
+  const [part, setPart] = React.useState<PickedPart | null>(null);
+  const downAt = React.useRef<{ x: number; y: number } | null>(null);
+  React.useEffect(() => { if (!ctrl) setDesk(false); }, [ctrl]);
+  React.useEffect(() => { if (!desk) { setPart(null); getStage()?.mark(null); } }, [desk, getStage]);
+  /* The colours J gave this take's parts come back with it. */
+  React.useEffect(() => {
+    const st = getStage();
+    if (!st || !session) return;
+    for (const [mat, hex] of Object.entries(useRoundDesk.getState().colours[m.name] ?? {})) st.recolour(mat, hex);
+  }, [session, getStage, m.name]);
+  const pickPart = (e: React.PointerEvent) => {
+    const d = downAt.current; downAt.current = null;
+    if (!deskOpen.current || !d || e.button !== 0 || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) return;
+    const st = getStage(), hit = st?.pick(e.clientX, e.clientY);
+    if (!st || !hit) return;
+    st.mark(hit.mesh);
+    setPart({ mesh: hit.mesh.name || hit.name, material: st.materialOf(hit.mesh) });
+  };
   /* 🏮 MODELBOARD 2: Record, while this model is the one recording. */
   const recState = useRecording();
   const rec = recState.id === m.id;
@@ -264,12 +292,13 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
     return () => window.removeEventListener("keydown", esc, true);
   }, [panel]);
   /* The folder's list this model came from (CPFILES' arrows), to step through in place. */
-  const cycle = React.useMemo(() => (ctrl && m.url ? readCycle() : []), [ctrl, m.url]);
+  /* 🎛 ROUNDDESK (J: "seperate the cycler only by what is in its round"): a take in a round steps through its round only. */
+  const cycle = React.useMemo(() => (ctrl && m.url ? roundCycle(readCycle(), round?.round ?? null) : []), [ctrl, m.url, round]);
   const at = m.url ? cycle.findIndex((x) => x.url === m.url) : -1;
   const step = React.useCallback((by: number) => {
-    const next = m.url ? stepFrom(readCycle(), m.url, by) : null;
+    const next = m.url ? stepFrom(cycle, m.url, by) : null;
     if (next) stepModel(m.id, { ...next, project: m.project, ext: m.ext }, pageNow());
-  }, [m.id, m.url, m.project, m.ext]);
+  }, [m.id, m.url, m.project, m.ext, cycle]);
   React.useEffect(() => {
     if (!ctrl || at < 0 || cycle.length < 2) return;
     const key = (e: KeyboardEvent) => {
@@ -318,8 +347,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       className="pointer-events-auto absolute"
       style={{ ...box, touchAction: "none" }}
       /* Its own board: a press here turns the model and never starts a drag on the board under it. */
-      onPointerDown={(e) => { e.stopPropagation(); selectFloating(m.id); }}
-      onPointerUp={(e) => e.stopPropagation()}
+      onPointerDown={(e) => { e.stopPropagation(); selectFloating(m.id); downAt.current = { x: e.clientX, y: e.clientY }; }}
+      onPointerUp={(e) => { e.stopPropagation(); pickPart(e); }}
       onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}
       onDragOver={(e) => e.stopPropagation()}
       onPointerEnter={() => setHover(true)}
@@ -400,13 +429,16 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       {ctrl ? (
         /* 🏮 MODELBOARD 2 (J: "put the mark up buttons, 236 model cycler in the bottom in a slim format with the play button being much smaller"): one slim bar. */
         <div data-model-board-foot="" data-model-bar="" data-markup-pass="" className="absolute bottom-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg px-2 py-[5px]"
-          style={{ left: 12, right: panel ? 324 : 12, marginInline: "auto", maxWidth: 900, minHeight: 34, background: "rgba(10,6,20,.84)", border: `1px solid ${askTone ?? "rgba(255,255,255,.18)"}`, boxShadow: askTone ? `0 0 10px ${askTone}55` : undefined, zIndex: 4, fontFamily: "Inter, system-ui, sans-serif" }}
+          style={{ left: 12, right: panel || desk ? 324 : 12, marginInline: "auto", maxWidth: 900, minHeight: 34, background: "rgba(10,6,20,.84)", border: `1px solid ${askTone ?? "rgba(255,255,255,.18)"}`, boxShadow: askTone ? `0 0 10px ${askTone}55` : undefined, zIndex: 4, fontFamily: "Inter, system-ui, sans-serif" }}
           onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
           {session ? (
             <button type="button" data-model-board-markup-open="" aria-pressed={panel} aria-label="Mark up for the modeller" title="Mark up: draw on the model, then send it to the coordinator"
               className="tactile inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 text-[11.5px] font-semibold" style={{ height: 24, color: "#fff", background: panel ? "rgba(255,59,107,.35)" : "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.2)" }}
-              onClick={() => { if (panel) { setPanel(false); closeMarkup(); } else { setPanel(true); openMarkup(); } }}><PenLine className="size-3.5" />Mark up</button>
+              onClick={() => { if (panel) { setPanel(false); closeMarkup(); } else { setDesk(false); setPanel(true); openMarkup(); } }}><PenLine className="size-3.5" />Mark up</button>
           ) : null}
+          <button type="button" data-model-round-desk-open="" aria-pressed={desk && !panel} aria-label="Round: pick a part, recolour it, mix and submit" title="Round: press a part to pick it, recolour it, put it in your mix, submit the round"
+            className="tactile inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 text-[11.5px] font-semibold" style={{ height: 24, color: "#fff", background: desk && !panel ? "rgba(79,240,143,.35)" : "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.2)" }}
+            onClick={() => { if (desk && !panel) setDesk(false); else { if (panel) { setPanel(false); closeMarkup(); } setDesk(true); } }}><Palette className="size-3.5" />Round</button>
           <button type="button" data-model-record={rec ? "on" : "off"} aria-pressed={rec} aria-label={rec ? "Stop recording" : "Record"} title={rec ? "Stop: the recording goes into your terminal" : "Record your moves, their speed, your strokes and stills"}
             className="tactile inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 text-[11.5px] font-semibold" style={{ height: 24, color: "#fff", background: rec ? "rgba(255,59,59,.4)" : "rgba(255,255,255,.08)", border: rec ? "1px solid #ff4d4d" : "1px solid rgba(255,255,255,.2)" }}
             onClick={() => (rec ? void stopRec() : startRecording({ id: m.id, name: m.name, project: m.project?.name, ext: m.ext }, getStage))}>
@@ -429,6 +461,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
           <TakeTweak name={m.name} />
           <PlayBar stage={getStage} slim style={{ flex: 1, minWidth: 230 }} onEvent={(k, f) => notePlay(m.id, k, f)} />
           {/* 💬 QHUB6: one more slim row, every chat's question one press away; the bar takes the shown one's colour. */}
+          <TakeLine name={m.name} style={{ flexBasis: "100%" }} />
           <TakeDiff name={m.name} style={{ flexBasis: "100%" }} />
           <QuestionRow style={{ flexBasis: "100%" }} />
         </div>
@@ -446,6 +479,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
           <textarea className="min-h-14 rounded-md border border-white/20 bg-transparent p-2 text-[12.5px]" placeholder="Anything else for the modeller (optional)" aria-label="Note for the modeller" value={note} onChange={(e) => setNote(e.target.value)} />
         </aside>
       ) : null}
+      {ctrl && desk && !panel ? <RoundDesk stage={getStage} name={m.name} picked={part} onClose={() => setDesk(false)} /> : null}
       {focused ? null : <>
       <div
         data-float-model-head=""
