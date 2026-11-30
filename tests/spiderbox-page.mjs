@@ -2,7 +2,7 @@
 /**
  * 🕷 SPIDERBOX in the page: Play → Esc menu → 🕷 Creatures opens the creature sandbox in the same box; the spider
  * moves live (its position changes, its legs step); a situation button puts it on the ceiling and it comes down on its
- * own; the four control layouts each draw; a rival and "Put me in" work; no page errors.
+ * own; the four control layouts each draw; the deep tunnel and the gauntlet load with their own situations; a rival and "Put me in" work; no page errors.
  * Red on the base (no Creatures button), green with this lane.
  *
  *   node --import file:///C:/Users/Josh/Downloads/Pleo/shared/pw-args.mjs tests/spiderbox-page.mjs http://localhost:3291 [shots-dir]
@@ -57,6 +57,18 @@ try {
     await shot(`layout-${l}`);
   }
   check("4. The four control layouts each draw", seen.length === 4, seen.join(", "));
+  /* 4b: the courses (J, 29 Nov 22:59: "a deep tunnel with very difficult terrain", test structures for every model). */
+  const went = [];
+  for (const [k, spot] of [["tunnel", "top"], ["gauntlet", "gaps"]]) {
+    await page.locator("[data-creatures-course]").selectOption(k);
+    await page.locator(`[data-creatures-btn="sit-${spot}"]`).click();
+    await page.waitForFunction((t0) => window.__creatures.world.t > t0 + 4, await page.evaluate(() => window.__creatures.world.t), { timeout: 90_000 }).catch(() => {});
+    const r = await page.evaluate(() => ({ id: window.__creatures.world.course.id, x: window.__creatures.world.creatures[0].pos[0] }));
+    if (r.id === k) went.push(`${k} x ${r.x.toFixed(0)}`);
+    await shot(`course-${k}`);
+  }
+  check("4b. The course picker swaps in the deep tunnel and the gauntlet with their own situations", went.length === 2, went.join(" · "));
+  await page.locator("[data-creatures-course]").selectOption("room");
   /* 5: you, in. */
   await page.locator('[data-creatures-layout="rail"]').click();
   await page.locator('[data-creatures-btn="me"]').click();

@@ -18,7 +18,11 @@ export type Box = { min: Vec; max: Vec; kind: "rock" | "ledge" | "pillar" | "blo
 export type Gait = "walk" | "run" | "dash" | "bound" | "creep";
 export type Mood = "calm" | "hunting" | "enraged";
 export type Doing = "pause" | "look" | "walk" | "run" | "dash" | "bound" | "creep" | "climb" | "ceiling" | "leap" | "pounce" | "drop" | "silk" | "climb line" | "strike" | "hurt" | "backing off" | "threat" | "dying" | "dead";
-export type Situation = "ceiling" | "gap" | "ledge" | "above" | "wall";
+export type Situation = string;
+/** A situation button: where the creature is put and where its target goes. */
+export type Spot = { id: string; label: string; what: string; pos: Vec; n: Vec; face: Vec; marker: Vec };
+/** A world to test in: its rock, its inside, where things start, the camera, its situations. */
+export type Course = { id: string; label: string; what: string; boxes: Box[]; inner: { min: Vec; max: Vec }; start: Vec; player: Vec; yaw: number; view: { pos: Vec; target: Vec }; spots: Spot[] };
 export type Leg = {
   side: 1 | -1; k: number; foot: Vec; from: Vec; to: Vec; t: number; dur: number; lift: number;
   lifted: boolean; trigger: number; wake: number; gone: boolean; settle: number;
@@ -29,7 +33,7 @@ export type Creature = {
   state: "ground" | "air" | "silk" | "dead";
   mood: Mood; force: Gait | null; doing: Doing; note: string;
   hp: number; maxHp: number; hurt: number; legsLost: number; blind: boolean; enemy: string | null;
-  timer: number; dashLeft: number; strikeT: number; cool: number; sink: number; deadT: number; burst: boolean;
+  timer: number; dashLeft: number; stuckT: number; stuckAt: Vec; strikeT: number; cool: number; sink: number; deadT: number; burst: boolean;
   silk: { anchor: Vec; len: number; brake: number; spin: number } | null;
   goal: Vec | null; seen: string | null; legs: Leg[];
 };
@@ -38,7 +42,7 @@ export type World = {
   boxes: Box[]; creatures: Creature[]; player: Player | null; marker: Vec | null;
   seeEachOther: boolean; seePlayer: boolean; timeScale: number; t: number; seed: number;
   /** Creative (J, 29 Nov: "should be able to do everything like its creative"): you take no damage unless this is on. */
-  hurtMe: boolean; hour: number; blocks: number;
+  hurtMe: boolean; hour: number; blocks: number; course: Course;
   brood: { pos: Vec; vel: Vec; life: number; face: number }[]; log: string[];
 };
 
@@ -122,16 +126,33 @@ export function spider(id: string, name: string, at: Vec, tint = 0x0e0b0a): Crea
   const c: Creature = {
     id, name, tint, size: 1, pos: [...at] as Vec, n: [0, 1, 0], up: [0, 1, 0], face: [1, 0, 0], vel: [0, 0, 0], speed: 0,
     state: "ground", mood: "calm", force: null, doing: "pause", note: "", hp: 30, maxHp: 30, hurt: 0, legsLost: 0, blind: false, enemy: null,
-    timer: 0.5, dashLeft: 0, strikeT: 0, cool: 0, sink: 0, deadT: 0, burst: false, silk: null, goal: null, seen: null, legs: [],
+    timer: 0.5, dashLeft: 0, stuckT: 0, stuckAt: [...at] as Vec, strikeT: 0, cool: 0, sink: 0, deadT: 0, burst: false, silk: null, goal: null, seen: null, legs: [],
   };
   for (const side of [1, -1] as const) for (let k = 0; k < 4; k++) c.legs.push({ side, k, foot: [0, 0, 0], from: [0, 0, 0], to: [0, 0, 0], t: 0, dur: 0.3, lift: 0.6, lifted: false, trigger: 1, wake: 0, gone: false, settle: 0 });
   plantAll(c, null);
   return c;
 }
-export function world(seed = 7): World {
-  const w: World = { boxes: room(), creatures: [], player: null, marker: null, seeEachOther: true, seePlayer: true, timeScale: 1, t: 0, seed, brood: [], log: [], hurtMe: false, hour: 13, blocks: 0 };
-  w.creatures.push(spider("a", "Spider", [-6, 0, 2]));
+export function roomCourse(): Course {
+  return {
+    id: "room", label: "Room", what: "One cave room: a pit across the floor, a ledge 9 high, a pillar, the ceiling.",
+    boxes: room(), inner: { min: [-ROOM.x, 0, -ROOM.z], max: [ROOM.x, ROOM.y, ROOM.z] }, start: [-6, 0, 2], player: [-20, 0, 12], yaw: -Math.PI * 0.75,
+    view: { pos: [0, 30, 40], target: [0, 0, 0] }, spots: SITUATIONS,
+  };
+}
+export function world(seed = 7, course: Course = roomCourse()): World {
+  const w: World = { boxes: [...course.boxes], creatures: [], player: null, marker: null, seeEachOther: true, seePlayer: true, timeScale: 1, t: 0, seed, brood: [], log: [], hurtMe: false, hour: 13, blocks: 0, course };
+  w.creatures.push(spider("a", "Spider", course.start));
   return w;
+}
+/** Swaps the world's course: its rock (your placed blocks go with the old one), the creatures to its start, you to its door. */
+export function setCourse(w: World, course: Course) {
+  w.course = course; w.boxes = [...course.boxes]; w.blocks++; w.brood = []; w.marker = null;
+  w.creatures.forEach((c, i) => {
+    c.pos = [course.start[0] + i * 6, course.start[1], course.start[2]]; c.n = [0, 1, 0]; c.up = [0, 1, 0]; c.face = [1, 0, 0];
+    c.state = c.hp > 0 ? "ground" : "dead"; c.silk = null; c.speed = 0; c.vel = [0, 0, 0]; c.goal = null; c.stuckAt = [...c.pos] as Vec; plantAll(c, w);
+  });
+  if (w.player) { w.player.pos = [...course.player] as Vec; w.player.yaw = course.yaw; w.player.vel = [0, 0, 0]; }
+  say(w, `course: ${course.label.toLowerCase()}`);
 }
 /** The body's frame: right, up, forward. */
 export function frame(c: Creature): { r: Vec; u: Vec; f: Vec } {
@@ -142,7 +163,9 @@ export function frame(c: Creature): { r: Vec; u: Vec; f: Vec } {
 export function bodyPos(c: Creature): Vec {
   const lifted = c.legs.filter((l) => l.lifted).length;
   const h = c.state === "dead" ? 0.55 : c.state === "ground" ? HIP * c.size - lifted * 0.05 - c.sink : HIP * c.size * 0.6;
-  return add(c.pos, mul(norm(c.up), h));
+  /* On a surface the body sits off that surface (half-way between its tilt and the surface's normal), never in it. */
+  const dir = c.state === "ground" && c.n ? norm(add(norm(c.up), c.n)) : norm(c.up);
+  return add(c.pos, mul(len(dir) > 0.5 ? dir : c.n ?? c.up, h));
 }
 const local = (c: Creature, x: number, y: number, z: number): Vec => { const { r, u, f } = frame(c); return add(bodyPos(c), add(add(mul(r, x * c.size), mul(u, y * c.size)), mul(f, z * c.size))); };
 export const hipOf = (c: Creature, l: Leg) => local(c, l.side * 0.55, 0, HIP_Z[l.k]!);
@@ -161,26 +184,21 @@ function want(w: World | null, c: Creature, l: Leg, lead: number): Vec {
 function plantAll(c: Creature, w: World | null) { for (const l of c.legs) { l.foot = want(w, c, l, 0); l.lifted = false; l.t = 0; } }
 
 /* ---------- the world's situations (J: "pressing a certain button instantly puts it in a situation") ---------- */
-export const SITUATIONS: { id: Situation; label: string; what: string }[] = [
-  { id: "ceiling", label: "On the ceiling", what: "Upside down on the ceiling; the target is on the floor. Does it walk down a wall, drop, or come down on silk?" },
-  { id: "gap", label: "Across the pit", what: "On one side of the pit; the target is on the other. Does it leap the gap or climb down and up?" },
-  { id: "ledge", label: "On the ledge", what: "On top of the ledge; the target is below it. Silk line, jump down, or down the face?" },
-  { id: "above", label: "Target up high", what: "On the floor; the target is on top of the ledge. It climbs, or leaps up when angry." },
-  { id: "wall", label: "On a wall", what: "Halfway up the far wall, sideways. The target is on the floor." },
+export const SITUATIONS: Spot[] = [
+  { id: "ceiling", label: "On the ceiling", what: "Upside down on the ceiling; the target is on the floor. Does it walk down a wall, drop, or come down on silk?", pos: [-4, 20, 0], n: [0, -1, 0], face: [1, 0, 0], marker: [-6, 0, 6] },
+  { id: "gap", label: "Across the pit", what: "On one side of the pit; the target is on the other. Does it leap the gap or climb down and up?", pos: [-4, 0, 0], n: [0, 1, 0], face: [1, 0, 0], marker: [22, 0, -2] },
+  { id: "ledge", label: "On the ledge", what: "On top of the ledge; the target is below it. Silk line, jump down, or down the face?", pos: [-24, 9, -11], n: [0, 1, 0], face: [1, 0, 0], marker: [-8, 0, 6] },
+  { id: "above", label: "Target up high", what: "On the floor; the target is on top of the ledge. It climbs, or leaps up when angry.", pos: [14, 0, -8], n: [0, 1, 0], face: [-1, 0, 0], marker: [-24, 9, -11] },
+  { id: "wall", label: "On a wall", what: "Halfway up the far wall, sideways. The target is on the floor.", pos: [30, 9, -6], n: [-1, 0, 0], face: [0, 0, 1], marker: [10, 0, -10] },
 ];
 export function situation(w: World, s: Situation, c: Creature = w.creatures[0]!) {
-  const put = (pos: Vec, n: Vec, face: Vec, marker: Vec) => {
-    c.pos = pos; c.n = n; c.up = n; c.face = face; c.state = "ground"; c.silk = null; c.speed = 0; c.vel = [0, 0, 0]; c.sink = 0;
-    if (c.hp <= 0) revive(c);
-    if (c.mood === "calm") c.mood = "hunting";
-    w.marker = marker; c.timer = 0.4; c.doing = "look"; plantAll(c, w);
-  };
-  if (s === "ceiling") put([-4, 20, 0], [0, -1, 0], [1, 0, 0], [8 - 14, 0, 6]);
-  else if (s === "gap") put([-4, 0, 0], [0, 1, 0], [1, 0, 0], [22, 0, -2]);
-  else if (s === "ledge") put([-24, 9, -11], [0, 1, 0], [1, 0, 0], [-8, 0, 6]);
-  else if (s === "above") put([14, 0, -8], [0, 1, 0], [-1, 0, 0], [-24, 9, -11]);
-  else put([30, 9, -6], [-1, 0, 0], [0, 0, 1], [10, 0, -10]);
-  say(w, `${c.name}: ${SITUATIONS.find((x) => x.id === s)!.label.toLowerCase()}`);
+  const spot = w.course.spots.find((x) => x.id === s) ?? w.course.spots[0];
+  if (!spot) return;
+  c.pos = [...spot.pos] as Vec; c.n = spot.n; c.up = spot.n; c.face = spot.face; c.state = "ground"; c.silk = null; c.speed = 0; c.vel = [0, 0, 0]; c.sink = 0;
+  if (c.hp <= 0) revive(c);
+  if (c.mood === "calm") c.mood = "hunting";
+  w.marker = [...spot.marker] as Vec; c.timer = 0.4; c.doing = "look"; c.stuckT = 0; c.stuckAt = [...c.pos] as Vec; plantAll(c, w);
+  say(w, `${c.name}: ${spot.label.toLowerCase()}`);
 }
 export function revive(c: Creature) {
   c.hp = c.maxHp; c.state = "ground"; c.deadT = 0; c.burst = false; c.legsLost = 0; c.hurt = 0;
@@ -239,10 +257,11 @@ export function goalOf(w: World, c: Creature): Vec | null {
   return w.marker;
 }
 function nearestWallUp(w: World, c: Creature): Vec {
-  let best: Vec = [c.pos[0], ROOM.y, c.pos[2]], bd = 1e9;
+  const top = w.course.inner.max[1];
+  let best: Vec = [c.pos[0], top, c.pos[2]], bd = 1e9;
   for (const d of [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]] as Vec[]) {
     const h = cast(w.boxes, add(c.pos, [0, 0.5, 0]), d, 70, 0.25);
-    if (h && h.dist < bd) { bd = h.dist; best = [h.point[0], ROOM.y, h.point[2]]; }
+    if (h && h.dist < bd) { bd = h.dist; best = [h.point[0], top, h.point[2]]; }
   }
   return best;
 }
@@ -286,7 +305,7 @@ function choose(w: World, c: Creature, goal: Vec | null, dist: number, dt: numbe
     if (c.timer <= 0) {
       const r = rand(w);
       if (c.doing === "walk") { c.doing = r < 0.5 ? "pause" : "look"; c.timer = range(w, 0.6, 2.4); }
-      else { c.doing = "walk"; c.timer = range(w, 2, 5); c.goal = [range(w, -26, 26), 0, range(w, -15, 15)]; }
+      else { c.doing = "walk"; c.timer = range(w, 2, 5); const { min, max } = w.course.inner; c.goal = [range(w, min[0] + 4, max[0] - 4), min[1], range(w, min[2] + 2, max[2] - 2)]; }
     }
     return { gait: c.doing === "walk" ? "walk" : null, doing: c.doing };
   }
@@ -373,7 +392,23 @@ export function think(w: World, c: Creature, dt: number) {
     const f = frame(c).f; c.pos = add(c.pos, mul(n, 0.05)); fall(c, add(mul(f, c.speed), [0, 7, 0])); c.doing = "bound"; return;
   }
   moveOn(w, c, dt, goal);
+  if (c.state === "ground" && unstick(w, c, goal, want, dt)) return;
   legs(w, c, dt);
+}
+/** Hard terrain can wedge it: wanting to move for 2.5 s but getting under 1.2 blocks, it leaps for the goal (or turns and tries). */
+function unstick(w: World, c: Creature, goal: Vec | null, want: number, dt: number): boolean {
+  if (want < 1) { c.stuckT = 0; c.stuckAt = [...c.pos] as Vec; return false; }
+  c.stuckT += dt;
+  if (c.stuckT < 2.5) return false;
+  const moved = len(sub(c.pos, c.stuckAt));
+  c.stuckT = 0; c.stuckAt = [...c.pos] as Vec;
+  if (moved > 1.2) return false;
+  say(w, `${c.name} is stuck: it tries another way`);
+  if (goal && sight(w.boxes, bodyPos(c), add(goal, [0, 1, 0]))) { leapTo(w, c, goal, false); return true; }
+  const n = c.n ?? [0, 1, 0], f = frame(c).f, side = norm(cross(n, f));
+  c.face = norm(add(mul(side, rand(w) < 0.5 ? 1 : -1), mul(f, -0.3)));
+  leapTo(w, c, add(add(c.pos, mul(c.face, 6)), mul(n, 3)), false);
+  return true;
 }
 
 function turnTo(c: Creature, dir: Vec, dt: number) {
@@ -454,6 +489,8 @@ function flying(w: World, c: Creature, dt: number) {
   if (hit && len(sub(next, prev)) > 1e-6) {
     const hard = Math.abs(dot(c.vel, hit.n));
     c.pos = add(hit.point, mul(hit.n, 0.001)); c.n = hit.n; c.state = "ground";
+    /* Landed still turning over: the feet come round onto the surface at once. */
+    if (dot(c.up, hit.n) < 0.3) c.up = norm(lerpV(c.up, hit.n, 0.8));
     const along = flat(c.vel, hit.n);
     if (len(along) > 0.5) c.face = norm(along);
     c.speed = len(along) * 0.35; c.vel = [0, 0, 0];
@@ -466,7 +503,7 @@ function flying(w: World, c: Creature, dt: number) {
     return;
   }
   c.pos = next;
-  if (c.pos[1] < -40) { situation(w, "gap", c); }
+  if (c.pos[1] < w.course.inner.min[1] - 20) { c.pos = [...w.course.start] as Vec; c.n = [0, 1, 0]; c.up = [0, 1, 0]; c.state = "ground"; plantAll(c, w); say(w, `${c.name} fell out of the world; back at the start`); }
   legsAir(c, dt);
 }
 function silking(w: World, c: Creature, dt: number) {
@@ -484,7 +521,7 @@ function silking(w: World, c: Creature, dt: number) {
   c.face = norm([Math.cos(s.spin), 0, Math.sin(s.spin)]);
   const floor = cast(w.boxes, c.pos, [0, -1, 0], 60, 0.1);
   const h = floor ? floor.dist : 99;
-  if (climbing && s.len <= 0.6) { c.pos = s.anchor; c.n = s.anchor[1] > ROOM.y - 0.1 ? [0, -1, 0] : [0, 1, 0]; c.state = "ground"; c.silk = null; plantAll(c, w); return; }
+  if (climbing && s.len <= 0.6) { c.pos = s.anchor; c.n = solidAt(w.boxes, add(s.anchor, [0, 0.3, 0])) ? [0, -1, 0] : [0, 1, 0]; c.state = "ground"; c.silk = null; plantAll(c, w); return; }
   if (h < range(w, 2.2, 3.2) + HIP) { c.silk = null; fall(c, [0, -1, 0]); c.up = [0, -1, 0]; c.doing = "drop"; say(w, `${c.name} lets go of the line`); return; }
   legsAir(c, dt);
 }
@@ -577,13 +614,13 @@ function legsAir(c: Creature, dt: number) {
 
 /* ---------- the player, a box of 0.6 × 1.8 ---------- */
 export function enter(w: World): Player {
-  w.player = { pos: [-20, 0, 12], yaw: -Math.PI * 0.75, pitch: -0.1, vel: [0, 0, 0], hp: 20, maxHp: 20, hurt: 0, onGround: true, flying: false };
+  w.player = { pos: [...w.course.player] as Vec, yaw: w.course.yaw, pitch: -0.1, vel: [0, 0, 0], hp: 20, maxHp: 20, hurt: 0, onGround: true, flying: false };
   return w.player;
 }
 export function walkPlayer(w: World, keys: { f: number; r: number; jump: boolean; sprint: boolean; down?: boolean }, dt: number) {
   const p = w.player; if (!p) return;
   if (p.hurt > 0) p.hurt -= dt;
-  if (p.hp <= 0) { p.hp = p.maxHp; p.pos = [-20, 0, 12]; say(w, "you were killed; back at the start"); }
+  if (p.hp <= 0) { p.hp = p.maxHp; p.pos = [...w.course.player] as Vec; say(w, "you were killed; back at the start"); }
   const sp = keys.sprint ? 8 : 4.5, fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
   const vx = (fx * keys.f + Math.cos(p.yaw) * keys.r) * sp, vz = (fz * keys.f - Math.sin(p.yaw) * keys.r) * sp;
   if (p.flying) p.vel = [vx * 2, ((keys.jump ? 1 : 0) - (keys.down ? 1 : 0)) * 9, vz * 2];

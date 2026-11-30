@@ -14,7 +14,9 @@ import {
   ArrowDownToLine, ArrowUpFromLine, Brain, Crosshair, EyeOff, Eye, Flame, Footprints, Gauge, Heart, HeartCrack, MoveUp, Pause, Play,
   Rabbit, Skull, Snail, Sun, Bird, Hand, Trash2, Bug, Spline, Swords, Target, User, UserMinus, Users, Wind, X, Zap, type LucideIcon,
 } from "lucide-react";
-import { act, addSecond, setEnemies, situation, world, enter, BLOCKS, SITUATIONS, SLOTS, type Creature, type Gait, type Mood, type World } from "./brain";
+import { COURSES } from "./courses";
+import { modelUrl, useModelFolders } from "@/features/agents/coordpanel/files/data";
+import { act, addSecond, setEnemies, setCourse, situation, spawn, world, enter, roomCourse, BLOCKS, SLOTS, type Course, type Creature, type Gait, type Mood, type World } from "./brain";
 import type { CreatureStage } from "./CreatureStage";
 
 export type Layout = "rail" | "icons" | "tabs" | "cards";
@@ -55,6 +57,27 @@ export function CreatureBox({ onClose, layout: forced }: { onClose: () => void; 
   const c: Creature | null = w.creatures[Math.min(sel, w.creatures.length - 1)] ?? null;
   const groups = groupsFor(w, c, stage, () => tick(), setSel);
   const fp = !!stage.current?.firstPerson;
+  /* Any .glb in your Lanterns library can be dropped into the course (J: "testing structures for every model"). */
+  const lib = useModelFolders(true);
+  const models = React.useMemo(() => {
+    const project = lib.list?.projects?.find((p) => p.id === "lanterns") ?? lib.list?.projects?.[0];
+    if (!project) return [] as { name: string; url: string }[];
+    return project.groups.flatMap((g) => g.models).filter((m) => m.ext === "glb").map((m) => ({ name: m.name, url: modelUrl(project.id, m.path) }));
+  }, [lib.list]);
+  const [busy, setBusy] = React.useState("");
+  const drop = (
+    <span className="inline-flex items-center gap-1" style={{ pointerEvents: "auto" }}>
+      <select data-creatures-model="" value="" title="Drop any model from your library into this course, to test it there" disabled={!models.length}
+        onChange={(e) => { const m = models.find((x) => x.url === e.target.value); if (!m || !stage.current) return; setBusy(`loading ${m.name}…`); void stage.current.addModel(m.url, m.name).then(() => setBusy(""), () => setBusy(`${m.name} did not load`)); }}
+        style={{ height: 20, maxWidth: 130, borderRadius: 5, fontSize: 10.5, fontWeight: 700, color: "#fff", border: EDGE, background: "rgba(93,228,255,.15)", padding: "0 4px" }}>
+        <option value="" style={{ background: "#120c1e" }}>{models.length ? "+ Model…" : "Models (Helper off)"}</option>
+        {models.map((m) => <option key={m.url} value={m.url} style={{ background: "#120c1e" }}>{m.name}</option>)}
+      </select>
+      {stage.current?.models.length ? <button type="button" data-creatures-models-clear="" title="Take the dropped models out" className="tactile" onClick={() => { stage.current?.clearModels(); tick(); }}
+        style={{ height: 20, padding: "0 6px", borderRadius: 5, fontSize: 10.5, fontWeight: 700, color: "#fff", border: EDGE, background: "rgba(255,255,255,.07)" }}>× {stage.current.models.length}</button> : null}
+      {busy ? <span style={{ fontSize: 10.5, color: "#ffcf5d" }}>{busy}</span> : null}
+    </span>
+  );
   const speed = (
     <label data-creatures-speed="" className="inline-flex items-center gap-1" title="How fast the whole world runs" style={{ fontSize: 11, color: "#fff" }}>
       <Gauge style={{ width: 12, height: 12, color: "#5de4ff" }} />
@@ -72,6 +95,13 @@ export function CreatureBox({ onClose, layout: forced }: { onClose: () => void; 
           onClick={() => setLayout(l.id)}>{i + 1}</button>
       ))}
       <span style={{ width: 8 }} />
+      <select data-creatures-course="" value={w.course.id} title={w.course.what} onChange={(e) => { const k = courseList().find((x) => x.id === e.target.value); if (k) { setCourse(w, k); tick(); } }}
+        style={{ height: 20, borderRadius: 5, fontSize: 10.5, fontWeight: 700, color: "#fff", border: EDGE, background: "rgba(93,255,168,.18)", padding: "0 4px" }}>
+        {courseList().map((k) => <option key={k.id} value={k.id} style={{ background: "#120c1e" }}>{k.label}</option>)}
+      </select>
+      <span style={{ width: 4 }} />
+      {drop}
+      <span style={{ width: 4 }} />
       {(["live", "clips"] as const).map((l) => (
         <button key={l} type="button" data-creatures-look={l} aria-pressed={(stage.current?.look ?? "live") === l} className="tactile"
           title={l === "live" ? "Live legs: every foot planted on the surface it walks on" : "🕷 SPIDER's own animation clips on the same brain (from your Lanterns library)"}
@@ -135,8 +165,9 @@ function groupsFor(w: World, c: Creature | null, stage: React.RefObject<Creature
 }
 function worldGroups(w: World, stage: React.RefObject<CreatureStage | null>, redraw: () => void, setSel: (n: number) => void, fp: boolean, c: Creature | null): Group[] {
   return [
-    { id: "where", title: "Situation", icon: Target, items: SITUATIONS.map((s) => ({ id: `sit-${s.id}`, label: s.label, icon: Target, tint: "#5dffa8", hint: s.what, press: () => { if (!w.creatures.length) addSecond(w, false); situation(w, s.id, c ?? w.creatures[0]!); redraw(); } })) },
+    { id: "where", title: "Situation", icon: Target, items: w.course.spots.map((s) => ({ id: `sit-${s.id}`, label: s.label, icon: Target, tint: "#5dffa8", hint: s.what, press: () => { if (!w.creatures.length) addSecond(w, false); situation(w, s.id, c ?? w.creatures[0]!); redraw(); } })) },
     { id: "two", title: "Two creatures", icon: Users, items: [
+      { id: "drop", label: "Drop a spider", icon: Bug, tint: "#e8e0d0", hint: "Another spider in, at the course's start, with its rings and signs (or pick Spider on the bar and right click where you look)", press: () => { const k = w.course, n = w.creatures.length; spawn(w, [k.start[0] + 4 + n * 3, k.start[1], k.start[2]], [0, 1, 0], "spider"); redraw(); } },
       { id: "rival", label: w.creatures.length > 1 ? "Remove rival" : "Add rival", icon: Users, tint: "#ff9a4d", on: w.creatures.length > 1, hint: "A second spider in the box", press: () => { if (w.creatures.length > 1) { w.creatures.length = 1; w.creatures[0]!.enemy = null; setSel(0); } else addSecond(w, false); redraw(); } },
       { id: "enemies", label: "Enemies", icon: Swords, tint: "#ff4d4d", on: !!w.creatures[0]?.enemy, hint: "They hunt each other", press: () => { if (w.creatures.length < 2) addSecond(w, true); else setEnemies(w, !w.creatures[0]!.enemy); redraw(); } },
       { id: "see", label: w.seeEachOther ? "See each other" : "Can't see", icon: w.seeEachOther ? Eye : EyeOff, tint: "#c99bff", on: !w.seeEachOther, hint: "Off: they cannot see each other at all", press: () => { w.seeEachOther = !w.seeEachOther; redraw(); } },
@@ -347,3 +378,7 @@ function Creative({ w, stage, redraw }: { w: World; stage: React.RefObject<Creat
     </div>
   );
 }
+
+/** Room, deep tunnel, gauntlet: built once each. */
+let built: Course[] | null = null;
+function courseList(): Course[] { return (built ??= [roomCourse(), ...COURSES.map((f) => f())]); }

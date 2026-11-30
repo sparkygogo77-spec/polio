@@ -7,7 +7,8 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { ClipBody, loadLibrary, type Library } from "./clips";
-import { aim, bodyPos, breakBox, SENSE, STRIKE, frame, hipOf, place, remove, spawn, step, swing, walkPlayer, BLOCKS, ROOM, SLOTS, type Creature, type Vec, type World } from "./brain";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { aim, bodyPos, breakBox, SENSE, STRIKE, frame, hipOf, place, remove, spawn, step, swing, walkPlayer, BLOCKS, SLOTS, type Creature, type Vec, type World } from "./brain";
 
 const V = (v: Vec) => new THREE.Vector3(v[0], v[1], v[2]);
 const ROCK: Record<string, number> = { rock: 0x4d463c, ledge: 0x6e6050, pillar: 0x5a4b3a };
@@ -28,8 +29,24 @@ export class CreatureStage {
   paused = false;
   firstPerson = false;
   private rigs: Rig[] = [];
-  private walls: { mesh: THREE.Object3D; out: Vec; at: number }[] = [];
+  private walls: { mesh: THREE.Object3D; min: Vec; max: Vec }[] = [];
   private roomMeshes: THREE.Object3D[] = [];
+  private grid: THREE.GridHelper | null = null;
+  private courseSeen = "";
+  /** Any model from your library, dropped into the course to test it there (its own clip plays). */
+  models: { name: string; obj: THREE.Object3D; mixer: THREE.AnimationMixer | null }[] = [];
+  async addModel(url: string, name: string) {
+    const g = await new GLTFLoader().loadAsync(url);
+    const obj = g.scene;
+    /* Stood on the course's start, a little ahead of the spider, feet on the floor. */
+    const box = new THREE.Box3().setFromObject(obj), k = this.w.course.start, n = this.models.length;
+    obj.position.set(k[0] + 10 + n * 8 - (box.min.x + box.max.x) / 2, k[1] - box.min.y, k[2] - (box.min.z + box.max.z) / 2);
+    this.scene.add(obj);
+    let mixer: THREE.AnimationMixer | null = null;
+    if (g.animations[0]) { mixer = new THREE.AnimationMixer(obj); mixer.clipAction(g.animations[0]).play(); }
+    this.models.push({ name, obj, mixer });
+  }
+  clearModels() { for (const m of this.models) { m.mixer?.stopAllAction(); this.scene.remove(m.obj); } this.models = []; }
   private marker: THREE.Mesh;
   private brood: THREE.InstancedMesh;
   private you: THREE.Mesh;
@@ -81,9 +98,8 @@ export class CreatureStage {
     this.sun = new THREE.DirectionalLight(0xffffff, 1.6); this.sun.position.set(20, 40, 25); this.scene.add(this.sun, this.sun.target, this.blockGroup);
     this.outline = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.01, 1.01, 1.01)), new THREE.LineBasicMaterial({ color: 0xffffff }));
     this.outline.visible = false; this.scene.add(this.outline);
-    this.camera.position.set(0, 30, 40);
+
     this.orbit = new OrbitControls(this.camera, el);
-    this.orbit.target.set(0, 0, 0);
     this.orbit.maxDistance = 70; this.orbit.minDistance = 4;
     this.orbit.update();
     this.buildRoom();
@@ -112,26 +128,46 @@ export class CreatureStage {
   private mat(name: string, color: number, emissive = 0) {
     return (this.mats[name] ??= new THREE.MeshLambertMaterial({ color, emissive }));
   }
+  /** The course's rock (a new course throws the old away). Placed blocks are drawn on their own. */
   private buildRoom() {
+    for (const m of this.roomMeshes) { this.scene.remove(m); m.traverse((o) => (o as THREE.Mesh).geometry?.dispose?.()); }
+    this.roomMeshes = []; this.walls = [];
+    if (this.grid) { this.scene.remove(this.grid); this.grid = null; }
+    this.clearModels();
+    const course = this.w.course;
+    this.courseSeen = course.id;
     for (const b of this.w.boxes) {
+      if (b.kind === "block") continue;
       const size = [b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]];
       const m = new THREE.Mesh(new THREE.BoxGeometry(size[0], size[1], size[2]), this.mat(`rock-${b.kind}`, ROCK[b.kind] ?? 0x555555));
       m.position.set((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2);
       const edges = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({ color: 0x8a8378, transparent: true, opacity: 0.35 }));
       m.add(edges);
       this.scene.add(m); this.roomMeshes.push(m);
-      /* Walls and ceiling cut away when the camera is beyond them. */
-      /* A wall is the box wholly outside one face of the room (a floor that reaches under a wall is not one). */
-      if (b.max[0] <= -ROOM.x + 0.1) this.walls.push({ mesh: m, out: [-1, 0, 0], at: -ROOM.x });
-      else if (b.min[0] >= ROOM.x - 0.1) this.walls.push({ mesh: m, out: [1, 0, 0], at: ROOM.x });
-      else if (b.max[2] <= -ROOM.z + 0.1) this.walls.push({ mesh: m, out: [0, 0, -1], at: -ROOM.z });
-      else if (b.min[2] >= ROOM.z - 0.1) this.walls.push({ mesh: m, out: [0, 0, 1], at: ROOM.z });
-      else if (b.min[1] >= ROOM.y - 0.1) this.walls.push({ mesh: m, out: [0, 1, 0], at: ROOM.y });
+      this.walls.push({ mesh: m, min: b.min, max: b.max });
     }
-    /* A block grid on the floor, faint, for scale. */
-    const grid = new THREE.GridHelper(60, 60, 0x7d776c, 0x6a655c);
-    (grid.material as THREE.Material).transparent = true; (grid.material as THREE.Material).opacity = 0.18;
-    grid.position.y = 0.01; this.scene.add(grid);
+    if (course.id === "room") {
+      /* A block grid on the floor, faint, for scale. */
+      this.grid = new THREE.GridHelper(60, 60, 0x7d776c, 0x6a655c);
+      (this.grid.material as THREE.Material).transparent = true; (this.grid.material as THREE.Material).opacity = 0.18;
+      this.grid.position.y = 0.01; this.scene.add(this.grid);
+    }
+    if (!this.firstPerson) this.home();
+  }
+  /** The course's own camera. */
+  home() {
+    const v = this.w.course.view;
+    this.camera.position.set(v.pos[0], v.pos[1], v.pos[2]); this.orbit.target.set(v.target[0], v.target[1], v.target[2]);
+    this.orbit.maxDistance = 160; this.orbit.update();
+  }
+  /** Cut-away: rock wholly outside the course's inside, on the side the camera is, steps out of the way. */
+  private cutAway() {
+    const c = this.camera.position.toArray() as Vec, { min, max } = this.w.course.inner;
+    for (const x of this.walls) {
+      let hide = false;
+      for (let i = 0; i < 3 && !hide; i++) hide = (c[i]! > max[i]! && x.min[i]! >= max[i]! - 0.1) || (c[i]! < min[i]! && x.max[i]! <= min[i]! + 0.1);
+      x.mesh.visible = !hide;
+    }
   }
   private rigOf(c: Creature): Rig {
     const found = this.rigs.find((r) => r.c === c);
@@ -279,7 +315,8 @@ export class CreatureStage {
       this.camera.position.set(p.pos[0], p.pos[1] + 1.62, p.pos[2]);
       this.camera.rotation.set(p.pitch, p.yaw, 0, "YXZ");
     }
-    if (!this.paused) step(w, dt);
+    if (this.courseSeen !== w.course.id) this.buildRoom();
+    if (!this.paused) { step(w, dt); for (const m of this.models) m.mixer?.update(dt * w.timeScale); }
     if (this.carried) {
       /* Carried: it hangs in front of you, legs spread, until G puts it down. */
       if (!w.creatures.includes(this.carried) || !this.firstPerson) this.carried = null;
@@ -308,7 +345,7 @@ export class CreatureStage {
     this.stick.rotation.set(-Math.sin((this.swingT / 0.3) * Math.PI) * 1.1, 0, 0);
     if (!this.firstPerson) {
       this.orbit.update();
-      for (const x of this.walls) { const c = this.camera.position.toArray() as Vec, s = x.out[0] * c[0] + x.out[1] * c[1] + x.out[2] * c[2]; x.mesh.visible = s < Math.abs(x.at) - 0.5; }
+      this.cutAway();
     } else for (const x of this.walls) x.mesh.visible = true;
     this.flash = Math.max(0, this.flash - dt);
     this.renderer.render(this.scene, this.camera);
@@ -384,7 +421,7 @@ export class CreatureStage {
     this.firstPerson = on;
     this.orbit.enabled = !on;
     if (on) { this.camera.fov = 100; void this.renderer.domElement.requestPointerLock?.()?.catch?.(() => {}); }
-    else { this.camera.fov = 55; this.camera.position.set(0, 30, 40); this.orbit.target.set(0, 0, 0); if (document.pointerLockElement) document.exitPointerLock(); }
+    else { this.camera.fov = 55; this.home(); if (document.pointerLockElement) document.exitPointerLock(); }
     this.camera.updateProjectionMatrix();
   }
   locked() { return document.pointerLockElement === this.renderer.domElement; }
