@@ -97,7 +97,7 @@ import { QuestionStack, type QBox } from "./panel/QuestionStack";
 import { askTime } from "./inbox/inbox.ts";
 import { modelTake as takeOf } from "./shownOption";
 import { chatColour as ownColour } from "./chatLook";
-import { setAskChips, setAskOn, setRoundFiles, useAsks } from "./askStore";
+import { setAskChips, setAskOn, setRoundFiles, useAskAnswer, useAsks } from "./askStore";
 import { ChatColours, useChatColour } from "./chatTone";
 import { onRing as ridesRing } from "./ringtidy";
 import type { Ask } from "./inbox/inbox";
@@ -1714,6 +1714,17 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     if (slideAt !== null && slideAt < slides.length - 1) setSlideAt(slideAt); else setSlideAt(null);
     return "";
   };
+  /* 💬 QHUB6 Part 5: the model view's Tweak answers through here: a question's answer is saved (and it leaves at
+     once, as a choice does), a round's words go to its chat as a note. */
+  React.useEffect(() => {
+    useAskAnswer.setState({ answer: async (id: string, text: string) => {
+      const sl = (askedAll as Slide[]).find((x) => x.id === id);
+      if (sl?.kind === "round") { const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "note", target: id, text }, true); return r.ok ? "" : r.says; }
+      if (sl) return choose(sl, text);
+      const r = await post(ANSWER_URL, { id, answer: text });
+      return r.ok ? "" : r.says;
+    } });
+  });
   const check = async (id: string): Promise<string> => { const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "check", target: id }, true); return r.ok ? "" : r.says; };
 
   const [body, width, height] = useWidth<HTMLDivElement>();
