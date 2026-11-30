@@ -1,0 +1,59 @@
+{
+  "commit": "lane",
+  "at": "2026-11-30T00:30:00Z",
+  "added": [
+    {
+      "words": "Creatures in Play: your spider moves live in a room, thinking for itself, and you can force any move, mood or status",
+      "where": "[data-creatures-open]",
+      "open": [],
+      "in": "Builder → any model → Play → Esc → 🕷 Creatures",
+      "explain": "Not a loop: it picks its own moves by mood and distance. Buttons force walk, run, bound or dash (the fastest, 22 blocks a second), leap, silk drop, climb, strike; set calm, hunting or enraged; hurt, blind, kill or revive it. A speed slider runs the whole world slower or faster. Click any surface to put the target there."
+    },
+    {
+      "words": "Situation buttons drop the spider straight into a spot and you watch how it gets out",
+      "where": "[data-creatures-btn^=\"sit-\"]",
+      "open": [
+        "[data-creatures-open]"
+      ],
+      "in": "Play → Esc → 🕷 Creatures → Situation",
+      "explain": "On the ceiling, across the pit, on the ledge, target up high, on a wall: it decides for itself whether to climb, leap the gap, come down on a silk line or let go."
+    },
+    {
+      "words": "A rival spider in the same room: enemies that hunt each other, or a switch so they cannot see each other",
+      "where": "[data-creatures-btn=\"enemies\"]",
+      "open": [
+        "[data-creatures-open]"
+      ],
+      "in": "Play → Esc → 🕷 Creatures → Two creatures",
+      "explain": "Not enemies, they size each other up and keep apart. Enemies, they hunt and bite until one dies."
+    },
+    {
+      "words": "Put yourself in with the spiders and hit them: they limp when a leg goes, get enraged, and die with the brood bursting out",
+      "where": "[data-creatures-btn=\"me\"]",
+      "open": [
+        "[data-creatures-open]"
+      ],
+      "in": "Play → Esc → 🕷 Creatures → You → Put me in",
+      "explain": "1st person: mouse look, WASD, Space, Shift runs, click hits. They bite back; your hearts show at the bottom. 'Hidden' makes them unable to see you."
+    },
+    {
+      "words": "Two new places to test in: a deep tunnel with very hard terrain, and a gauntlet of test structures",
+      "where": "[data-creatures-course]",
+      "open": [
+        "[data-creatures-open]"
+      ],
+      "in": "Play → Esc → 🕷 Creatures → the course list at the top",
+      "explain": "The tunnel is 140 long and 50 deep: stairs, a chasm with a one-block beam, a crawl under stalactites, a 36-deep shaft, rubble, a crevice narrower than the spider, broken steps up. The gauntlet has steps 1-6 high, gaps 2-14 wide, beams 3, 2 and 1 wide, a 12-high wall, an overhang and a cage of pillars. Each has its own situation buttons."
+    },
+    {
+      "words": "Drop any model from your library into the sandbox, or another spider with its range rings and threat signs",
+      "where": "[data-creatures-model]",
+      "open": [
+        "[data-creatures-open]"
+      ],
+      "in": "Play → Esc → 🕷 Creatures → + Model… (top), or Two creatures → Drop a spider",
+      "explain": "A model stands at the course's start and plays its own clip; × takes them out. Each spider shows how far it notices you, its strike reach, and a sign over its head when it threatens or attacks."
+    }
+  ],
+  "removed": []
+}
