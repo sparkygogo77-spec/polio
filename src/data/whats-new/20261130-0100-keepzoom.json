@@ -1,0 +1,8 @@
+{
+  "commit": "lane",
+  "at": "2026-11-30T01:00:00Z",
+  "added": [
+    { "words": "Stepping to the next or previous file keeps your zoom, angle and aim (and 1st or 3rd person); no zooming again on every file", "where": "[data-model-cycle]", "open": [], "in": "Builder → a take in view → the arrows (or ← →)", "explain": "Each file used to open framed from scratch." }
+  ],
+  "removed": []
+}

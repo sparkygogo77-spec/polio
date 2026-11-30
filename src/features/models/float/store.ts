@@ -17,6 +17,7 @@
  * No three.js in this file: the board and Mark up import it, and three.js loads only with a model (`FloatModels`).
  */
 import { create } from "zustand";
+import type { CarriedView } from "../viewer";
 
 export type FloatModel = {
   id: string;
@@ -240,13 +241,22 @@ export function viewModel(src: FloatSource, page: Box | null, at?: { x: number; 
  * 🏮 MODELBOARD: the model in view steps to `next` (the folder's next model, CPFILES' arrows): it opens in the same
  * column, and the one it steps from leaves the board (it was only being looked through).
  */
+/** 🎥 KEEPZOOM: how the board reads a model's camera (FloatModels sets it), and the cameras waiting for the next file. */
+let viewOf: ((id: string) => CarriedView | null) | null = null;
+export const readCameraWith = (f: typeof viewOf) => { viewOf = f; };
+const carried = new Map<string, CarriedView>();
+/** The camera carried to this model from the file before it (once). */
+export function takeCarried(id: string): CarriedView | null { const v = carried.get(id) ?? null; carried.delete(id); return v; }
+
 export function stepModel(from: string, next: FloatSource, page: Box | null): string | null {
   const st = useFloatModels.getState();
+  const view = viewOf?.(from) ?? null;
   const old = st.models.find((m) => m.id === from);
   const at = st.columns.findIndex((c) => c.kind === "model" && c.id === from);
   const had = next.url ? st.models.find((m) => m.url === next.url) : undefined;
   const id = had?.id ?? addFloating([next], old ? { x: old.x + old.w / 2, y: old.y + old.h / 2 } : { x: 300, y: 260 }, page)[0] ?? null;
   if (!id) return null;
+  if (view && id !== from) carried.set(id, view);
   const cols = useFloatModels.getState().columns;
   if (at >= 0) setColumns(cols.map((c, i): Column => (i === at ? { kind: "model", id } : c)).filter((c, i, all) => all.findIndex((x) => sameColumn(x, c)) === i), useFloatModels.getState().sizes);
   else focusFloating(id);
