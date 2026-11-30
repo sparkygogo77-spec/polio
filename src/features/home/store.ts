@@ -11,19 +11,19 @@
  */
 import { create } from "zustand";
 
-/** The four layouts J was shown (round homepage-1); `C` is the default until he picks. */
-export const LAYOUTS = ["A", "B", "C", "D"] as const;
+/** J kept layout C (homepage-1, 29 Nov 23:20: "i like being able to see all the options for everything in one place"); C1-C4 are its four takes (round homepage-2, close to bold), C1 on until he picks. A kept A, B, C or D from round 1 reads as C1. */
+export const LAYOUTS = ["C1", "C2", "C3", "C4"] as const;
 export type Layout = (typeof LAYOUTS)[number];
 const LAYOUT_KEY = "polio.home.layout";
 const OPEN_KEY = "polio.home.open";
 
 const readLayout = (): Layout => {
-  try { const v = localStorage.getItem(LAYOUT_KEY); return (LAYOUTS as readonly string[]).includes(v ?? "") ? (v as Layout) : "C"; } catch { return "C"; }
+  try { const v = localStorage.getItem(LAYOUT_KEY); return (LAYOUTS as readonly string[]).includes(v ?? "") ? (v as Layout) : "C1"; } catch { return "C1"; }
 };
 
 export const useHome = create<{ open: boolean; layout: Layout; kind: string | null; lastSwapMs: number | null }>()(() => ({
   open: false,
-  layout: typeof window === "undefined" ? "C" : readLayout(),
+  layout: typeof window === "undefined" ? "C1" : readLayout(),
   kind: null,
   lastSwapMs: null,
 }));
