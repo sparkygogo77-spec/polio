@@ -73,7 +73,7 @@ function SubJob({ j, now, priv }: { j: JobRow; now: number; priv: boolean }) {
 
 /** 📡 FEEDLINE: which of the line's parts J's checklist turned off (all shown when not given). */
 export interface WatchHide { model?: boolean; context?: boolean; compacted?: boolean; spent?: boolean }
-function Row({ chat, now, priv, open: full = false, inline = false, hide = {} }: { chat: LaneChat; now: number; priv: boolean; open?: boolean; inline?: boolean; hide?: WatchHide }) {
+function Row({ chat, now, priv, open: full = false, inline = false, hide = {}, steps = true }: { chat: LaneChat; now: number; priv: boolean; open?: boolean; inline?: boolean; hide?: WatchHide; steps?: boolean }) {
   const [open, setOpen] = React.useState(false);
   const mine = useWatch((s) => s.read?.chats[chat.id] ?? null);
   const read = useWatch((s) => s.read);
@@ -106,24 +106,29 @@ function Row({ chat, now, priv, open: full = false, inline = false, hide = {} }:
       <span data-watch={chat.id} data-watch-type={type} data-watch-inline="" title={words} className="min-w-0 flex-1 truncate" style={{ fontSize: 10.5, lineHeight: "16px", color: DIM, flexBasis: 40 }}>{words}</span>
     );
   }
+  /* 🪟 PANEPOLISH3 (J, 30 Nov 02:44: "these three lines in the chat panel should be in the one pane where changing is,
+     no need for duplicate lines"): where the pane's own news line already shows the steps (`steps` false), this line
+     shows no "On now", no step list and no note about steps; it opens only for what the news line does not say. */
+  const more = !!spent || old;
+  const press = steps || more;
   return (
-    <div data-watch={chat.id} data-watch-type={type} data-watch-open={open ? "1" : "0"} onClick={(e) => e.stopPropagation()}
+    <div data-watch={chat.id} data-watch-type={type} data-watch-open={open ? "1" : "0"} data-watch-steps={steps ? "1" : "0"} onClick={(e) => e.stopPropagation()}
       className="flex flex-col gap-0.5" style={{ fontSize: 10.5, lineHeight: 1.45, color: DIM }}>
       <div className="flex flex-wrap items-center gap-x-1.5">
         {parts.map((p, k) => <React.Fragment key={k}>{k ? sep : null}{p}</React.Fragment>)}
-        <button type="button" data-watch-press="" aria-expanded={open} aria-label={open ? "Put its newest steps away" : "Show its newest steps"} title={open ? "Put its newest steps away" : "Show its newest steps and what it is on now"} onClick={() => setOpen((o) => !o)}
-          className="ml-auto inline-flex h-4 shrink-0 items-center rounded px-1" style={{ color: SOFT, background: "rgba(255,255,255,.1)" }}>{open ? "▾" : "▸"}</button>
+        {press ? <button type="button" data-watch-press="" aria-expanded={open} aria-label={open ? (steps ? "Put its newest steps away" : "Put this away") : (steps ? "Show its newest steps" : "Show more on what it spent")} title={open ? (steps ? "Put its newest steps away" : "Put this away") : (steps ? "Show its newest steps and what it is on now" : "Show more on what it spent")} onClick={() => setOpen((o) => !o)}
+          className="ml-auto inline-flex h-4 shrink-0 items-center rounded px-1" style={{ color: SOFT, background: "rgba(255,255,255,.1)" }}>{open ? "▾" : "▸"}</button> : null}
       </div>
-      {open ? (
-        <div data-watch-lines={newest.length} className="flex flex-col gap-0.5 rounded" style={{ background: "rgba(0,0,0,.4)", padding: "4px 7px", color: SOFT }}>
-          {onNow ? <p data-watch-on-now="" className="m-0"><b>On now:</b> {scrub(priv, onNow.text)}</p> : null}
-          {newest.length ? (
+      {open && press ? (
+        <div data-watch-lines={steps ? newest.length : 0} className="flex flex-col gap-0.5 rounded" style={{ background: "rgba(0,0,0,.4)", padding: "4px 7px", color: SOFT }}>
+          {steps && onNow ? <p data-watch-on-now="" className="m-0"><b>On now:</b> {scrub(priv, onNow.text)}</p> : null}
+          {!steps ? null : newest.length ? (
             <ol className="m-0 flex list-none flex-col gap-0.5 p-0">
               {newest.map((l, k) => <li key={`${l.at}:${k}`} data-watch-line="" className="flex gap-2"><span className="shrink-0 tabular-nums" style={{ color: DIM }}>{liveWords(l.at, now, false).words.replace("last step ", "")}</span><span className="min-w-0" style={{ overflowWrap: "anywhere" }}>{scrub(priv, l.text)}</span></li>)}
             </ol>
           ) : <p data-watch-no-lines="" className="m-0">No steps written on its row yet.</p>}
           {spent ? <p data-watch-spent-long="" className="m-0" style={{ color: DIM }}>Spent so far {tokens(spent.total)} over {spent.calls} requests; it wrote {tokens(spent.out)} of them. The rest is reading, mostly its own context again.</p> : null}
-          <p data-watch-thinking="" className="m-0" style={{ color: DIM }}>These are its steps, one line per tool call. Its thinking is not saved in the chat&apos;s file, so it can&apos;t be shown.</p>
+          {steps ? <p data-watch-thinking="" className="m-0" style={{ color: DIM }}>These are its steps, one line per tool call. Its thinking is not saved in the chat&apos;s file, so it can&apos;t be shown.</p> : null}
           {old ? <p data-watch-old="" className="m-0" style={{ color: DIM }}>Tokens spent, helpers and background jobs stay unseen until the Helper on the PC is updated. Everything else on this line is live.</p> : null}
         </div>
       ) : null}
@@ -138,7 +143,8 @@ function Row({ chat, now, priv, open: full = false, inline = false, hide = {} }:
 }
 
 /** The chat card's watch line. `open`: the card is open, so its model chip names the model and this line does not. */
-export function WatchLine({ chat, now, priv = false, open = false, inline = false, hide }: { chat: LaneChat; now: number; priv?: boolean; open?: boolean; inline?: boolean; hide?: WatchHide }) {
+/** `steps` false: the pane's news line already shows its steps, so this line does not repeat them. */
+export function WatchLine({ chat, now, priv = false, open = false, inline = false, hide, steps = true }: { chat: LaneChat; now: number; priv?: boolean; open?: boolean; inline?: boolean; hide?: WatchHide; steps?: boolean }) {
   useWatching();
-  return <Row chat={chat} now={now} priv={priv} open={open} inline={inline} hide={hide} />;
+  return <Row chat={chat} now={now} priv={priv} open={open} inline={inline} hide={hide} steps={steps} />;
 }

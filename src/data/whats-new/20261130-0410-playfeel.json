@@ -1,0 +1,8 @@
+{
+  "commit": "lane",
+  "at": "2026-11-30T04:10:00Z",
+  "added": [
+    { "words": "Moving in Play feels like the game: Minecraft's ground grip and stop, air drift, 1.25-block jump, sprint-jump push, 0.6 step-up, view bobbing and the sprint zoom at its own pace", "where": "[data-model-game]", "open": [], "in": "Models → a model → Play → walk, sprint (double-tap W) and jump", "explain": "Play sped up on a straight ramp, jumped 1.06 blocks, kept its speed in the air and never stepped up; the camera did not bob." }
+  ],
+  "removed": []
+}
