@@ -85,5 +85,9 @@ const qs = src('src/features/agents/panel/QuestionStack.tsx');
 check('one live model at a time: only the middle option of the box pointed at or opened', qs.includes('pos === "mid" && live && x.take ? <LiveTake'));
 check('no Open or Delete button in the stack', !/DeleteButton|Open ▸/.test(qs));
 
+// 8. Part 5: a press is followed once (never on a feed re-read); a Tweak reads as an answer naming the option.
+check('a wanted option is followed once per press', R.followWant({ id: 's', n: 2 }, 's', 1) && !R.followWant({ id: 's', n: 2 }, 's', 2) && !R.followWant({ id: 't', n: 3 }, 's', 1) && !R.followWant(null, 's', 1));
+check('a Tweak answer names the option', R.tweakAnswer('c', 'Look C', ' warmer ') === 'Tweak C (Look C): warmer' && R.tweakAnswer('P1', 'p1', 'x') === 'Tweak P1: x' && R.tweakAnswer('', '', 'y') === 'Tweak: y');
+
 console.log(fails ? `${fails} failed` : "all passed");
 process.exit(fails ? 1 : 0);

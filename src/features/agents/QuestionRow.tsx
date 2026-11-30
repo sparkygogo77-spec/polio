@@ -9,7 +9,8 @@
  */
 import * as React from "react";
 import { chipOf, nextAskId } from "./askRow";
-import { useAsks, wantAsk } from "./askStore";
+import { useAskAnswer, useAsks, wantAsk } from "./askStore";
+import { tweakAnswer } from "./askRow";
 import { DiffNote } from "./DiffNote";
 
 /** The colour of the chat whose question is shown, or null when none is. */
@@ -51,4 +52,41 @@ export function TakeDiff({ name, style }: { name: string; style?: React.CSSPrope
   const t = takes.find((x) => bare(x.model) === bare(name));
   if (!t || !t.says.length) return null;
   return <DiffNote key={t.key} what={t.key.toUpperCase()} says={t.says} attrs={{ "data-model-take-diff": t.key }} style={{ marginTop: 0, fontSize: 11.5, padding: "2px 8px", ...style }} />;
+}
+
+/**
+ * 💬 QHUB6 Part 5 (J: tweak "from the workspace" too): the take in the model view that belongs to the question shown has
+ * its own Tweak: the words are saved as that question's answer, naming the take ("Tweak P1 (label): …").
+ */
+export function TakeTweak({ name }: { name: string }) {
+  const takes = useAsks((s) => s.takes), on = useAsks((s) => s.on);
+  const answer = useAskAnswer((s) => s.answer);
+  const [open, setOpen] = React.useState(false);
+  const [words, setWords] = React.useState("");
+  const [said, setSaid] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const t = takes.find((x) => bare(x.model) === bare(name));
+  if (!t || !on || !answer) return null;
+  const send = async () => {
+    const w = words.trim();
+    if (!w || busy) return;
+    setBusy(true);
+    const r = await answer(on, tweakAnswer(t.key, t.label, w));
+    setBusy(false);
+    if (r) { setSaid(r); return; }
+    setWords(""); setOpen(false); setSaid(`Tweak for ${t.key.toUpperCase()} saved as your answer.`);
+  };
+  const look: React.CSSProperties = { height: 24, padding: "0 8px", borderRadius: 6, fontSize: 11.5, fontWeight: 800, color: "#fff", background: "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.2)", cursor: "pointer" };
+  return (
+    <span data-model-take-tweak={t.key} style={{ display: "inline-flex", alignItems: "center", gap: 4, minWidth: 0 }} onPointerDown={(e) => e.stopPropagation()}>
+      {open ? (
+        <form style={{ display: "inline-flex", gap: 4 }} onSubmit={(e) => { e.preventDefault(); void send(); }}>
+          <input data-model-take-tweak-words="" autoFocus aria-label={`Tweak ${t.key.toUpperCase()}`} placeholder={`Tweak ${t.key.toUpperCase()}: what to change…`} value={words} onChange={(e) => setWords(e.target.value)} onKeyDown={(e) => e.stopPropagation()}
+            style={{ width: 220, height: 24, padding: "0 8px", borderRadius: 6, border: "1px solid rgba(255,255,255,.3)", background: "rgba(0,0,0,.6)", color: "#fff", fontSize: 11.5 }} />
+          <button type="submit" data-model-take-tweak-send="" disabled={busy || !words.trim()} style={{ ...look, opacity: busy || !words.trim() ? 0.5 : 1 }}>Send</button>
+        </form>
+      ) : <button type="button" data-model-take-tweak-open="" title={`Tweak ${t.key.toUpperCase()}: your words are saved as the answer`} onClick={() => setOpen(true)} style={look}>Tweak {t.key.toUpperCase()}</button>}
+      {said ? <span data-model-take-tweak-said="" role="status" style={{ fontSize: 11, color: /^Not/.test(said) ? "#ffc9c9" : "#b8f5c8" }}>{said}</span> : null}
+    </span>
+  );
 }
