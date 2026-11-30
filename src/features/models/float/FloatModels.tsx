@@ -25,7 +25,7 @@ import type { Mark3d } from "@/features/markup/model/session";
 import type { Adhere } from "@/features/markup/model/correction";
 import { SplitStage } from "../split/SplitStage";
 import { linkStep, shareFrames, trioStep, useCompare } from "../split/compare";
-import { addFloating, bringToCentre, centreOf, setColumns, besideFloating, focusFloating, loadFloating, moveFloating, registerSink, removeFloating, selectFloating, setStageBg, settleFloating, keepView, readView, keepMarks, readMarks, takePendingView, useLostView, STAGE_BGS, bgFill, sourceOf, stepModel, useFloatModels, viewModel, type FloatModel, type FloatSource, type StageBg } from "./store";
+import { addFloating, bringToCentre, centreOf, setColumns, readCameraWith, takeCarried, besideFloating, focusFloating, loadFloating, moveFloating, registerSink, removeFloating, selectFloating, setStageBg, settleFloating, keepView, readView, keepMarks, readMarks, takePendingView, useLostView, STAGE_BGS, bgFill, sourceOf, stepModel, useFloatModels, viewModel, type FloatModel, type FloatSource, type StageBg } from "./store";
 
 type Live = { stage: ModelStage; mark: Mark3d };
 const live = new Map<string, Live>();
@@ -206,6 +206,9 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
         if (saving) return;
         saving = window.setTimeout(() => { saving = 0; keepMarks(m.id, mark.corrections.length ? mark.saved() : null); }, 300);
       });
+      /* 🎥 KEEPZOOM: stepped to from another file: J's zoom, angle and aim come with him. */
+      const carry = takeCarried(m.id);
+      if (carry) stage.applyView(carry);
       if (back?.markup) { setPanel(true); openMarkup(); }
       if (back) {
         if (back.cam) stage.setViewAt(back.cam.p, back.cam.t);
@@ -573,6 +576,7 @@ export function FloatModels({ zoom, page }: { zoom: number; page: Box }) {
   React.useEffect(() => {
     void loadFloating();
     installHook(() => pageRef.current);
+    readCameraWith((id) => live.get(id)?.stage.carryView() ?? null);
     pageNow = () => pageRef.current;
     return () => { delete (window as unknown as { __floatModels?: unknown }).__floatModels; };
   }, []);
