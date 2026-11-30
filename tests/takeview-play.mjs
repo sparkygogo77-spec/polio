@@ -80,7 +80,7 @@ try {
   await page.locator(`[data-split-host="${centre}"] [data-model-follow="1P"]`).click();
   await page.waitForTimeout(300);
   const fov = await page.evaluate((x) => window.__floatModels.camera(x).fov, centre);
-  check("3. 1st person opens at J's 120°", Math.abs(fov - 120) < 0.5, `fov ${fov}`);
+  check("3. 1st person opens at Quake Pro's 110° (FPARM; it was 120°)", Math.abs(fov - 110) < 0.5, `fov ${fov}`);
 
   /* 5. Play on the centre take: it is taken over at its frame. */
   await page.locator(`[data-split-host="${centre}"] [data-model-follow="free"]`).click();
@@ -98,7 +98,7 @@ try {
     !!over?.over && Math.abs(over.over.at - at) < 0.1 && Math.abs(over.pos[0] - 180) < 8 && Math.hypot(...over.over.vel) > 2 && over.over.line && over.hidden > 0, JSON.stringify({ at, over }));
   await page.waitForTimeout(800);
   const fovNow = await page.evaluate(() => window.__playtest?.camera.fov ?? 0);
-  check("5b. Play's own view is 120° (130 sprinting, 134 flying)", fovNow > 115, `fov ${fovNow.toFixed(1)}`);
+  check("5b. Play's own view is Quake Pro's 110° (126.5 sprinting, 121 flying)", fovNow > 105, `fov ${fovNow.toFixed(1)}`);
 
   /* 6. Every r7 and r6f take in the sandbox: J at its start, the ghost playing. */
   const rows = [];
@@ -144,8 +144,8 @@ try {
     moons.push({ n, hidden: t?.hidden ?? null });
     await page.evaluate((x) => window.__floatModels.remove(x), id);
   }
-  check("4. the moon takes in 1st person hide only the skull and hair: legs, torso and arms stay",
-    moons.every((m) => m.hidden && m.hidden.length > 0 && m.hidden.every((h) => /skull|hair|head(?!_group)/i.test(h))), JSON.stringify(moons));
+  check("4. the moon takes in 1st person show only the arms (FPARM): skull, hair, legs and torso go, the arms and ring stay",
+    moons.every((m) => m.hidden && m.hidden.some((h) => /skull/i.test(h)) && m.hidden.some((h) => /leg/i.test(h)) && !m.hidden.some((h) => /arm|ring/i.test(h))), JSON.stringify(moons));
 
   check("7. no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 } finally {

@@ -1,0 +1,9 @@
+{
+  "commit": "lane",
+  "at": "2026-11-30T01:30:00Z",
+  "added": [
+    { "words": "1st person shows only your arm (and the ring), as in the game: no legs, torso or head", "where": "[data-model-follow]", "open": [], "in": "Builder → a take in view → 1st", "explain": "Your body showed in 1st person." },
+    { "words": "1st person is now exactly Minecraft's Quake Pro: 110° up and down (Play: 126.5° sprinting, 121° flying)", "where": "[data-model-follow]", "open": [], "in": "Builder → 1st; or Play", "explain": "It was 120°, wider than Quake Pro." }
+  ],
+  "removed": []
+}

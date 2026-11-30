@@ -60,6 +60,7 @@ function installHook(page: () => Box | null) {
       return { show: st.show, climax: st.climax(), frame: st.frameBox(), shared: st.sharedFrame(), pos: [p.x, p.y, p.z], target: [t.x, t.y, t.z], dist: p.distanceTo(t), driven: st.controls.enabled, time: tl?.time ?? null, follow: st.follow, hidden: st.hiddenInFirst() };
     },
     toCentre: (i: number) => bringToCentre(i),
+    bodyParts: (id: string) => live.get(id)?.stage.bodyParts() ?? [],
     holdAt: (id: string, seconds: number) => { const st = live.get(id)?.stage; if (st) { st.seek(seconds); st.paused = true; st.dirty = true; } },
     follow: (id: string, code: "1P" | "3P-BACK" | "3P-FRONT" | null) => live.get(id)?.stage.setFollow(code),
     /** The canvas's alpha at a fraction of its box (0 = clear). */

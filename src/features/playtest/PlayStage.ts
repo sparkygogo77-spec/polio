@@ -67,7 +67,7 @@ function isPlayerRig(body: THREE.Object3D): boolean {
 export class PlayStage {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene3 = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(120, 1, 0.05, 6000);
+  readonly camera = new THREE.PerspectiveCamera(110, 1, 0.05, 6000);
   scene: Scene;
   player: Player;
   /** Where the mouse looks. */
@@ -621,9 +621,9 @@ export class PlayStage {
     this.camera.lookAt(eye[0] + f[0], eye[1] + f[1], eye[2] + f[2]);
     /* A flip tips the view forward (or back) by a part of the turn (flipView); 0 keeps the eyes level. */
     if (p.flip) this.camera.rotateX((-p.flip.dir * p.flip.turned * TUNE.flipView * Math.PI) / 180);
-    /* 🎥 TAKEVIEW part 2 (J, 29 Nov 2026: "MAKE THE IN PERSON GAME POV 120 quake pro FOV default"): 120°; sprint widens
-       it by 10 as in the game, flight by 14. */
-    const fov = p.flying ? 134 : p.sprinting ? 130 : 120;
+    /* 🎥 FPARM (J, 30 Nov 2026: "is this the same view as quake pro?"): Minecraft's Quake Pro, 110° up and down; sprinting
+       widens it by 15% and flying by 10%, as the game does (126.5° and 121°). */
+    const fov = p.flying ? 121 : p.sprinting ? 126.5 : 110;
     if (Math.abs(this.camera.fov - fov) > 0.05) { this.camera.fov += (fov - this.camera.fov) * 0.2; this.camera.updateProjectionMatrix(); }
     this.camera.updateMatrixWorld();
     /* 🎮 PLAYTAKE: the arm reaches up while a web is held or flying out, and hangs at rest otherwise. */
