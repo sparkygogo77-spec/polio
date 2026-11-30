@@ -1,0 +1,8 @@
+{
+  "commit": "lane",
+  "at": "2026-11-30T04:00:00Z",
+  "added": [
+    { "words": "Play's block lines stay clean: no stepped, blurry or broken-up lines on stone, near or far, and the blocks have a fine grain like the game's", "where": "[data-model-game]", "open": [], "in": "Models → a model → Play → Tower (stand on the roof)", "explain": "The lines were read from a small picture (stepped up close, dashed far off), and slow frames drew the world at 60% size and stretched it." }
+  ],
+  "removed": []
+}

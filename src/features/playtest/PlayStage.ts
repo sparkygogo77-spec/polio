@@ -8,6 +8,7 @@
  * Space jump · double-tap Space flight · left hold web swing · right hold web zip · E reel · Q flip · R again.
  */
 import * as THREE from "three";
+import { blockMaterial } from "./blocks";
 import {
   type Input, type Player, type Scene, type SceneName, type Vec3,
   MOON, STEPS_PER_SECOND, TUNE, eyeOf, lookDir, lookOf, raycast, readout, scene, startPlayer, step, upOf, worldOf,
@@ -40,20 +41,6 @@ function grassTexture() {
   t.colorSpace = THREE.SRGBColorSpace;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.magFilter = THREE.NearestFilter;
-  return t;
-}
-
-function blockTexture(fill: string, line: string) {
-  const c = document.createElement("canvas");
-  c.width = c.height = 64;
-  const g = c.getContext("2d")!;
-  g.fillStyle = fill; g.fillRect(0, 0, 64, 64);
-  g.strokeStyle = line; g.lineWidth = 3; g.strokeRect(1.5, 1.5, 61, 61);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.magFilter = THREE.NearestFilter;
-  t.anisotropy = 4;
   return t;
 }
 
@@ -130,7 +117,12 @@ export class PlayStage {
    * rebuild (a crater or a broken block made them all anew, and the GPU took them all again: a dropped frame).
    */
   private looks: { ground: THREE.Texture; stoneA: THREE.MeshLambertMaterial; stoneB: THREE.MeshLambertMaterial; dirt: THREE.MeshLambertMaterial; cube: THREE.BoxGeometry; plane: THREE.PlaneGeometry; bit: THREE.BoxGeometry; dirtBit: THREE.MeshLambertMaterial; stoneBit: THREE.MeshLambertMaterial } | null = null;
-  private pace = new Pace(Math.min(2, typeof window === "undefined" ? 1 : window.devicePixelRatio || 1));
+  /*
+   * 🎮 PLAYFEEL (J, 30 Nov 2026: "gridded blocks have a visual glitch"): under ~46 frames a second Pace drew the world as
+   * small as 60% and stretched it, so every block line came out soft and stepped. Like the game, Play is never drawn
+   * under the screen's own pixels; on a sharper screen it may still step down to them.
+   */
+  private pace = ((max) => new Pace(max, Math.min(1, max)))(Math.min(2, typeof window === "undefined" ? 1 : window.devicePixelRatio || 1));
 
   constructor(private host: HTMLElement, name: SceneName) {
     /* A clear canvas: the Builder's background is the sky. */
@@ -493,10 +485,11 @@ export class PlayStage {
     const ground = grassTexture();
     ground.repeat.set(240, 240);
     /* The Builder's own colours: pale stone with thin lines, dirt for a crater's bowl. */
-    const sA = blockTexture("#8a8d98", "#4c4f5c"), sB = blockTexture("#a9acb8", "#676a78"), d = blockTexture("#6b4a2e", "#4a3220");
-    this.textures = [ground, sA, sB, d];
+    /* 🎮 PLAYFEEL: the border lines are drawn per pixel (blocks.ts), so they cannot break up or shimmer. */
+    const stoneA = blockMaterial("#8a8d98", "#4c4f5c", 11), stoneB = blockMaterial("#a9acb8", "#676a78", 23), dirt = blockMaterial("#6b4a2e", "#4a3220", 37);
+    this.textures = [ground, stoneA.map!, stoneB.map!, dirt.map!];
     this.looks = {
-      ground, stoneA: new THREE.MeshLambertMaterial({ map: sA }), stoneB: new THREE.MeshLambertMaterial({ map: sB }), dirt: new THREE.MeshLambertMaterial({ map: d }),
+      ground, stoneA, stoneB, dirt,
       cube: new THREE.BoxGeometry(1, 1, 1), plane: new THREE.PlaneGeometry(240, 240), bit: new THREE.BoxGeometry(0.2, 0.2, 0.2),
       dirtBit: new THREE.MeshLambertMaterial({ color: 0x6b4a2e }), stoneBit: new THREE.MeshLambertMaterial({ color: 0x8a8d98 }),
     };
