@@ -50,13 +50,13 @@ try {
       await page.evaluate(() => { const [id] = window.__floatModels.add([{ name: "Web swing", url: "/homepage-test/swing.glb", ext: "glb" }]); return id; });
       await page.waitForTimeout(1500);
     }
-    for (const L of ["A", "B", "C", "D"]) {
+    for (const L of ["C1", "C2", "C3", "C4"]) {
       await page.evaluate((l) => window.__home.layout(l), L);
       await page.evaluate(() => window.__home.kind("models"));
       await page.waitForTimeout(400);
       await page.locator("[data-home-layer]").screenshot({ path: `${SHOTS}/${L.toLowerCase()}.png` });
     }
-    await page.evaluate(() => window.__home.layout("C"));
+    await page.evaluate(() => window.__home.layout("C1"));
   }
 
   /* Re-open on the same page for the swaps (the reload above built a fresh one). */
@@ -95,9 +95,8 @@ try {
 
   /* 5. A step does the thing: Anything's "Say it" puts the caret in the one terminal line. */
   await page.evaluate(() => window.__home.open());
-  await page.click('[data-home-kind="anything"]').catch(() => {});
   await page.click('[data-home-step="anything:ask"]');
-  await page.waitForTimeout(300);
+  await page.waitForFunction(() => !!document.activeElement?.matches?.("textarea[data-terminal-line], textarea[data-void-text-input]"), null, { timeout: 4000 }).catch(() => {});
   const said = await page.evaluate(() => ({ open: window.__home.state().open, caret: !!document.activeElement?.matches?.("textarea[data-terminal-line], textarea[data-void-text-input]") }));
   check("5. Anything's first step leaves Home with the caret in the terminal line", !said.open && said.caret, JSON.stringify(said));
 
@@ -122,11 +121,12 @@ try {
 
   /* 8. The four layouts are one press each on Home. */
   await page.evaluate(() => window.__home.open());
-  await page.click('[data-home-layout="A"]');
+  await page.click('[data-home-layout="C3"]');
   const lay = await page.evaluate(() => document.querySelector("[data-home-layer]")?.getAttribute("data-layout"));
-  await page.click('[data-home-layout="C"]');
+  const every = await page.evaluate(() => !!document.querySelector('[data-home-step="sites:capture"]'));
+  await page.click('[data-home-layout="C1"]');
   await page.evaluate(() => window.__home.leave());
-  check("8. the A B C D keys on Home swap its layout", lay === "A", String(lay));
+  check("8. the C1-C4 keys on Home swap its take; C3 shows every way to start (Import by address too)", lay === "C3" && every, String(lay) + " " + every);
 
   check("6. no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 } finally {
