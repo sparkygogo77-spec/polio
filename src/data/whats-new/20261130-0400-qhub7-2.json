@@ -1,0 +1,10 @@
+{
+  "commit": "lane",
+  "at": "2026-11-30T04:00:00Z",
+  "added": [
+    { "words": "Pressing a What's new line takes you to what it names far more often: it follows the line's own \"In …\" words (opens the C-Panel, its chat, Questions, a model, Play, 🕷 Creatures) and glows the part", "where": "[data-merge-news]", "open": [], "in": "Builder → What's new → press a line", "explain": "Most lines had no steps of their own, so a press did nothing unless the part was already on screen." },
+    { "words": "Esc in Play opens the game's menu even before you take the mouse, and no longer shuts the model view under it", "where": "[data-playtest-menu]", "open": [], "in": "Builder → any model → Play → Esc", "explain": "The menu only came when the game let go of the mouse." },
+    { "words": "Pointing at a model option opens its take in the model view wherever it shows: its picture in a round, its box on the question page, its row in Questions", "where": "[data-take-hover]", "open": [], "in": "Builder → a question with model takes → point at an option", "explain": "Only the letters did this before." }
+  ],
+  "removed": []
+}

@@ -17,7 +17,7 @@
 import * as React from "react";
 import { ANSWER_URL, ASK_URL } from "../Decisions";
 import { STATE_COLOUR, ageOf, carriedWords, isMultiSet, pictureKind, pictureUrl, whenOf, type Decision, type PictureRound } from "../lanes";
-import { SafePicture } from "../RoundSwap";
+import { SafePicture, hoverTake } from "../RoundSwap";
 import { partsOf, useCardDesign, type CardPart } from "./design";
 import { HELPER_ORIGIN } from "../context";
 import { dismissQuestion, undoDismiss, useDismissed } from "./dismiss";
@@ -209,6 +209,7 @@ export function QuestionCard({ d, who, colour, now, onAnswered }: { d: Decision;
           <div
             key={o.key}
             data-inbox-option={o.key}
+            {...hoverTake(o)}
             data-pick={o.pick ? "1" : undefined}
             aria-label={`Option ${o.key.toUpperCase()}: ${o.label}`}
             className="flex items-start gap-2"
