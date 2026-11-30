@@ -30,7 +30,10 @@ try {
   const pos = () => page.evaluate(() => { const c = window.__creatures.world.creatures[0]; return { pos: c.pos.slice(), doing: c.doing, steps: c.legs.map((l) => l.lifted) }; });
   /* 1: live. */
   await page.evaluate(() => { window.__creatures.world.marker = [24, 0, 10]; window.__creatures.world.creatures[0].mood = "hunting"; });
-  const a = await pos(); await page.waitForTimeout(2500); const b = await pos();
+  /* Headless draws at a few frames a second and each frame is capped at 0.05 s of world time: wait on the world's own clock. */
+  const a = await pos(); const t0 = await page.evaluate(() => window.__creatures.world.t);
+  await page.waitForFunction((t0) => window.__creatures.world.t > t0 + 2.5, t0, { timeout: 90_000 }).catch(() => {});
+  const b = await pos();
   const moved = Math.hypot(b.pos[0] - a.pos[0], b.pos[2] - a.pos[2]);
   check("1. Creatures opens in Play's box and the spider moves live", moved > 1, `moved ${moved.toFixed(1)} blocks · doing ${b.doing}`);
   /* 2: a situation. */

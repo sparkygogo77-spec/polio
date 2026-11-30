@@ -10,7 +10,7 @@ import { ClipBody, loadLibrary, type Library } from "./clips";
 import { aim, bodyPos, breakBox, SENSE, STRIKE, frame, hipOf, place, remove, spawn, step, swing, walkPlayer, BLOCKS, ROOM, SLOTS, type Creature, type Vec, type World } from "./brain";
 
 const V = (v: Vec) => new THREE.Vector3(v[0], v[1], v[2]);
-const ROCK: Record<string, number> = { rock: 0x54514c, ledge: 0x615c54, pillar: 0x47443f };
+const ROCK: Record<string, number> = { rock: 0x4d463c, ledge: 0x6e6050, pillar: 0x5a4b3a };
 const MOOD_EYE: Record<string, number> = { calm: 0xffc71a, hunting: 0xffa21a, enraged: 0xff2a1a };
 
 type Rig = {
@@ -81,9 +81,9 @@ export class CreatureStage {
     this.sun = new THREE.DirectionalLight(0xffffff, 1.6); this.sun.position.set(20, 40, 25); this.scene.add(this.sun, this.sun.target, this.blockGroup);
     this.outline = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.01, 1.01, 1.01)), new THREE.LineBasicMaterial({ color: 0xffffff }));
     this.outline.visible = false; this.scene.add(this.outline);
-    this.camera.position.set(4, 17, 30);
+    this.camera.position.set(0, 30, 40);
     this.orbit = new OrbitControls(this.camera, el);
-    this.orbit.target.set(0, 4, 0);
+    this.orbit.target.set(0, 0, 0);
     this.orbit.maxDistance = 70; this.orbit.minDistance = 4;
     this.orbit.update();
     this.buildRoom();
@@ -121,8 +121,9 @@ export class CreatureStage {
       m.add(edges);
       this.scene.add(m); this.roomMeshes.push(m);
       /* Walls and ceiling cut away when the camera is beyond them. */
-      if (b.min[0] <= -ROOM.x - 1) this.walls.push({ mesh: m, out: [-1, 0, 0], at: -ROOM.x });
-      else if (b.max[0] >= ROOM.x + 1 && b.min[0] >= ROOM.x - 0.1) this.walls.push({ mesh: m, out: [1, 0, 0], at: ROOM.x });
+      /* A wall is the box wholly outside one face of the room (a floor that reaches under a wall is not one). */
+      if (b.max[0] <= -ROOM.x + 0.1) this.walls.push({ mesh: m, out: [-1, 0, 0], at: -ROOM.x });
+      else if (b.min[0] >= ROOM.x - 0.1) this.walls.push({ mesh: m, out: [1, 0, 0], at: ROOM.x });
       else if (b.max[2] <= -ROOM.z + 0.1) this.walls.push({ mesh: m, out: [0, 0, -1], at: -ROOM.z });
       else if (b.min[2] >= ROOM.z - 0.1) this.walls.push({ mesh: m, out: [0, 0, 1], at: ROOM.z });
       else if (b.min[1] >= ROOM.y - 0.1) this.walls.push({ mesh: m, out: [0, 1, 0], at: ROOM.y });
@@ -383,7 +384,7 @@ export class CreatureStage {
     this.firstPerson = on;
     this.orbit.enabled = !on;
     if (on) { this.camera.fov = 100; void this.renderer.domElement.requestPointerLock?.()?.catch?.(() => {}); }
-    else { this.camera.fov = 55; this.camera.position.set(4, 17, 30); this.orbit.target.set(0, 4, 0); if (document.pointerLockElement) document.exitPointerLock(); }
+    else { this.camera.fov = 55; this.camera.position.set(0, 30, 40); this.orbit.target.set(0, 0, 0); if (document.pointerLockElement) document.exitPointerLock(); }
     this.camera.updateProjectionMatrix();
   }
   locked() { return document.pointerLockElement === this.renderer.domElement; }
