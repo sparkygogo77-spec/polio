@@ -1,0 +1,10 @@
+{
+  "commit": "lane",
+  "at": "2026-11-30T02:00:00Z",
+  "added": [
+    { "words": "The option you pick in a question shown big stays picked; it no longer jumps back to A a few seconds later", "where": "[data-swap]", "open": [], "in": "Builder → a question opened big → press a letter", "explain": "The view went back to the first option each time the questions were read again, so Tweak could land on A." },
+    { "words": "Tweak is your answer: it is saved as \"Tweak C (its name): your words\" and the question leaves the panel and the workspace", "where": "[data-swap-tweak]", "open": [], "in": "Builder → a question opened big, or its card → Tweak", "explain": "A Tweak was kept as a side note, so the question stayed as if unanswered." },
+    { "words": "Tweak from the model view too: the take in view has its own Tweak in the bar", "where": "[data-model-take-tweak]", "open": [], "in": "Builder → a question's take in the model view", "explain": "Tweaking needed the coordinator panel." }
+  ],
+  "removed": []
+}

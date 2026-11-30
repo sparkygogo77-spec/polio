@@ -79,7 +79,10 @@ try {
   await page.goto(`${BASE}/builder`, { waitUntil: "load" });
   await page.locator("[data-agents-key]").waitFor({ timeout: 120_000 });
   await page.locator("[data-agents-key]").click();
-  await page.waitForSelector('[data-chat-question="fruit-q"]', { timeout: 30_000 });
+  /* The cards sit under the coordinator's newest message: open its terminal. */
+  await page.waitForSelector('[data-chat-question="fruit-q"]', { state: 'attached', timeout: 30_000 });
+  if (!(await page.locator('[data-chat-question="fruit-q"]').isVisible())) await page.locator('[data-agents-left] [data-terminal-toggle]').first().click();
+  await page.waitForSelector('[data-chat-question="fruit-q"]', { timeout: 15_000 });
 
   /* 1. Open the picture question big, press C, and wait through several feed reads. */
   await page.locator('[data-chat-question="fruit-q"] [data-chat-question-title]').click();
