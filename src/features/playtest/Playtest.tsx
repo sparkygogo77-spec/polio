@@ -158,7 +158,7 @@ export function Playtest({ onClose, first = "tower", take }: { onClose: () => vo
         <div style={{ position: "absolute", left: 7, top: 0, width: 2, height: 16, background: "#fff", boxShadow: "0 0 0 1px rgba(0,0,0,.55)" }} />
       </div>
       {/* The live numbers, small, top right. */}
-      <div data-playtest-numbers="" data-state={state} className="pointer-events-none absolute right-2 top-2" style={{ padding: "4px 8px", borderRadius: 7, background: PANEL, border: EDGE, color: "#fff", fontSize: 11, lineHeight: "15px", fontVariantNumeric: "tabular-nums", minWidth: 132 }}>
+      <div data-playtest-numbers="" data-state={state} className="pointer-events-none absolute right-2 top-2" hidden={creatures} style={{ padding: "4px 8px", borderRadius: 7, background: PANEL, border: EDGE, color: "#fff", fontSize: 11, lineHeight: "15px", fontVariantNumeric: "tabular-nums", minWidth: 132 }}>
         <div>speed <b data-n="speed">{f1(n?.speed)}</b> · height <b data-n="height">{f1(n?.height)}</b></div>
         <div>line <b data-n="line">{f1(n?.line)}</b> · swing <b data-n="swing">{f1(n?.swingDeg, "°")}</b></div>
         {state ? <div style={{ color: "#5dffa8" }}>{state}</div> : null}
