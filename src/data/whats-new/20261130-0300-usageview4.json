@@ -1,0 +1,12 @@
+{
+  "commit": "lane",
+  "at": "2026-11-30T03:00:00Z",
+  "added": [
+    { "words": "Usage opens with one chat's own skill tree in a small screen over the bars: the chat, the rules every chat keeps, its kits and the add-ons on them, with its tokens and uptime", "where": "[data-graphs-key]", "open": [], "in": "C-Panel head → Usage (the chart key) → the top, over the bars", "explain": "Hover a bar or a chat's line and its tree shows; click to keep it there (✕ lets hover choose again). Beside the tree, what each kit carries and how many words its rule card costs." },
+    { "words": "Each chat's tokens and uptime under its coordinator's stack on the top chart", "where": "[data-graphs-key]", "open": [], "in": "C-Panel head → Usage → the top chart, under each stack", "explain": "Biggest first, five a stack; +more shows the rest. Uptime is first message to last." },
+    { "words": "Hovering a kit under the top chart now lights every chat that used it, old ones too, the way the coordinator kit singles out the coordinators", "where": "[data-graphs-key]", "open": [], "in": "C-Panel head → Usage → the kit chips under the top chart", "explain": "Each chat's kit now comes with its usage numbers, so chats that have left the live list still wear their kit icons." }
+  ],
+  "removed": [
+    { "words": "The coordinator molecule that opened when hovering a dot in Is each coordinator getting cheaper? (each chat’s own tree at the top replaces it)" }
+  ]
+}
