@@ -11,6 +11,8 @@ export type UsageChat = {
   id: string; kind: "coordinator" | "lane"; n: number | null; code: string; name: string; emoji: string; colour: string;
   runBy: string | null; from: string | null; to: string | null; contextEnd: number | null; contextPeak: number | null;
   compactions: number; tokens: number | null; live: boolean;
+  /** 📊 USAGEVIEW4: the kit(s) its lanes.json row names; missing from an older Helper. */
+  kit?: string;
 };
 export type UsageRead = { ok: true; updated: string | null; chats: UsageChat[] } | { ok: false; error: string };
 
