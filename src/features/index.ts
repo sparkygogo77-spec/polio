@@ -20,5 +20,6 @@ import { studio } from "./studio";
 import { tour } from "./tour";
 import { tweets } from "./tweets";
 import { whatsnew } from "./whatsnew";
+import { research } from "./research";
 
-export const modules: FeatureModule[] = [builds, studio, showcase, tweets, keys, account, tour, whatsnew, agents, markup, pasteup, audit, models, bench, choices];
+export const modules: FeatureModule[] = [builds, studio, showcase, tweets, keys, account, tour, whatsnew, agents, markup, pasteup, audit, models, bench, choices, research];
