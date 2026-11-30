@@ -1040,6 +1040,47 @@ export class ModelStage {
     return [...new Set(this.meshes().map((m) => partName(m)))];
   }
 
+  /** 🎛 ROUNDDESK: each material's first colour, before J recoloured it. */
+  private tinted = new Map<THREE.Material, THREE.Color>();
+  private ownMaterials(m: THREE.Mesh): THREE.Material[] {
+    return ([] as THREE.Material[]).concat(this.originals.get(m) ?? m.material);
+  }
+  /** The model's materials with their colours now (the palette, and what a part is made of). */
+  materials(): { name: string; hex: string; was: string; parts: string[] }[] {
+    const out = new Map<string, { name: string; hex: string; was: string; parts: Set<string> }>();
+    for (const m of this.meshes()) for (const mat of this.ownMaterials(m)) {
+      const c = (mat as THREE.MeshStandardMaterial).color;
+      if (!c) continue;
+      const name = mat.name || mat.uuid;
+      const row = out.get(name) ?? { name, hex: `#${c.getHexString()}`, was: `#${(this.tinted.get(mat) ?? c).getHexString()}`, parts: new Set<string>() };
+      row.parts.add(m.name || partName(m));
+      out.set(name, row);
+    }
+    return [...out.values()].map((r) => ({ ...r, parts: [...r.parts] }));
+  }
+  /** The material of a mesh (its first, when it has several). */
+  materialOf(mesh: THREE.Mesh): string {
+    const mat = this.ownMaterials(mesh)[0];
+    return mat ? mat.name || mat.uuid : "";
+  }
+  /** 🎛 ROUNDDESK (J: "a drop picker to select a color and recolor it"): every part made of this material takes the colour; null puts its own back. */
+  recolour(material: string, hex: string | null): number {
+    let n = 0;
+    const seen = new Set<THREE.Material>();
+    for (const m of this.meshes()) for (const mat of this.ownMaterials(m)) {
+      if (seen.has(mat) || (mat.name || mat.uuid) !== material) continue;
+      seen.add(mat);
+      const c = (mat as THREE.MeshStandardMaterial).color;
+      if (!c) continue;
+      if (!this.tinted.has(mat)) this.tinted.set(mat, c.clone());
+      if (hex) c.set(hex); else c.copy(this.tinted.get(mat)!);
+      n++;
+    }
+    this.dirty = true;
+    this.onChange();
+    return n;
+  }
+
   /** Material: the model's own colours. Solid: Blender Workbench's flat studio grey, to judge the form. */
   setLook(look: Look) {
     this.look = look;

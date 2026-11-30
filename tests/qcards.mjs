@@ -9,7 +9,8 @@
  *   1. the Builder's queue bars: each look draws one mark per waiting change, a press on the count turns to the next
  *      look and keeps it; the board does not move;
  *   2. the C-Panel's Lanterns: three boxes for three rounds (round 4's three, round 3's three, a stem of its own),
- *      the question is the first tab in big words; one press checks an answer, a second sends the round's choice;
+ *      the question is the first tab in big words; one press checks an answer, a right press picks it, Submit
+ *      round sends the round's choice and its note (🎛 ROUNDDESK, 30 Nov);
  *      a Mark up send on a model shows its number; the slider sizes the answers; each layout draws.
  *
  *   POLIO_TURBO_ROOT=<Pleo> npx next dev --turbopack -p 3255
@@ -61,8 +62,9 @@ if (Q) {
   check("0: no box holds another round's file", !mixed);
   check("0: each answer knows its option key", boxes.find((b) => b.id === "webswing-4").keys["movement/webswing/webswing_b_b2.glb"] === "B2");
   check("0: the question in big words is the round's first sentence", Q.questionWords(ROUNDS[2].title) === "The line as a rubber band, and web barriers", Q.questionWords(ROUNDS[2].title));
-  const a = Q.pressAnswer([], "", "x"), b = Q.pressAnswer(a.checked, a.picked, "x"), c = Q.pressAnswer(b.checked, b.picked, "y");
-  check("0: one press checks, a second on the same answer picks, another answer is only checked", !a.pick && a.checked.includes("x") && b.pick && b.picked === "x" && !c.pick && c.picked === "x" && c.checked.includes("y"));
+  /* 🎛 ROUNDDESK (J, 30 Nov): a left press only checks; the right press picks (and again lets go). */
+  const a = Q.pressAnswer([], "x"), b = Q.pressAnswer(a, "x"), c = Q.pressAnswer(b, "y");
+  check("0: a press checks (a second changes nothing); a right press picks, again lets go", a.join() === "x" && b.join() === "x" && c.join() === "x,y" && Q.rightPress("", "x") === "x" && Q.rightPress("x", "x") === "" && Q.rightPress("x", "y") === "y");
   const f = Q.fitSpans([3, 1, 8], 500, 120);
   check("0: 'fit' spans a box over its answers, at most every column", f.cols === 3 && JSON.stringify(f.spans) === "[3,1,3]", JSON.stringify(f));
 }
@@ -154,7 +156,7 @@ try {
     check(`2: layout ${layout} draws`, drawn.layout === layout && (layout === "tabs" ? drawn.boxes === 1 && drawn.tabs === 4 : drawn.boxes === 4), JSON.stringify(drawn));
     if (SHOTS) { const r = await page.evaluate(() => { const e = document.querySelector("[data-cpanel-files]"); const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: Math.min(b.height, 1167 - b.y) }; }); await page.screenshot({ path: join(SHOTS, "qcards-1", `${String.fromCharCode(97 + i)}-${layout}.png`), clip: r }); }
   }
-  await openLanterns("");
+  await openLanterns("fit"); // J picked tabs as the default (29 Nov); the per-round boxes are read in "fit"
   const boxes = await page.evaluate(() => [...document.querySelectorAll("[data-qcards-box]")].map((b) => ({ id: b.getAttribute("data-qcards-box"), q: b.querySelector("[data-qcards-question] h3")?.textContent, size: parseFloat(getComputedStyle(b.querySelector("[data-qcards-question] h3")).fontSize), files: [...b.querySelectorAll("[data-qcards-answer]")].map((a) => a.getAttribute("data-qcards-answer").split("/").pop()) })));
   check("2: one box per round, plus the run no round names", boxes.map((b) => b.id).join() === "webswing-4,webswing-3,webswing-1,stem:solo", JSON.stringify(boxes.map((b) => b.id)));
   check("2: round 4's box holds its .blend and b1, b2, b3 only", JSON.stringify(boxes.find((b) => b.id === "webswing-4")?.files) === JSON.stringify(["webswing_b_b1.glb", "webswing_b_b2.glb", "webswing_b_b3.glb", "webswing_b.blend"]), JSON.stringify(boxes.find((b) => b.id === "webswing-4")));
@@ -165,9 +167,15 @@ try {
   const one = await page.getAttribute(b2, "data-checked");
   await page.click(`${b2} [data-cpanel-files-picbox]`);
   await page.waitForTimeout(600);
-  const pick = await page.getAttribute(b2, "data-pick");
-  const sent = posts.find((p) => p.path === "/lanes/press" && p.kind === "choose");
-  check("2: one press checks an answer; a second makes it the pick and sends the round's choice", one === "1" && pick === "1" && sent?.target === "webswing-4" && sent?.option === "B2", JSON.stringify({ one, pick, sent }));
+  const notYet = await page.getAttribute(b2, "data-pick");
+  await page.click(`${b2} [data-cpanel-files-picbox]`, { button: "right" });
+  await page.waitForTimeout(400);
+  const pick = await page.getAttribute(b2, "data-pick"), menu = await page.locator("[data-cpanel-files-menu]").count();
+  const early = posts.filter((p) => p.path === "/lanes/press").length;
+  await page.click('[data-qcards-submit="webswing-4"]');
+  await page.waitForTimeout(800);
+  const sent = posts.find((p) => p.path === "/lanes/press" && p.kind === "choose"), note = posts.find((p) => p.path === "/lanes/press" && p.kind === "note");
+  check("2: a press checks an answer, a second never picks; the right press picks; Submit round sends the choice and the note", one === "1" && notYet === "0" && pick === "1" && menu === 0 && early === 0 && sent?.target === "webswing-4" && sent?.option === "B2" && note?.target === "webswing-4" && /Pick: webswing_b_b2 \(option B2\)/.test(note?.text ?? ""), JSON.stringify({ one, notYet, pick, menu, early, sent, note }));
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("polio:markup-model", { detail: { name: "webswing_b_b1" } })));
   await page.waitForTimeout(200);
   const n = await page.getAttribute('[data-qcards-answer="movement/webswing/webswing_b_b1.glb"] [data-qcards-marks]', "data-qcards-marks");
