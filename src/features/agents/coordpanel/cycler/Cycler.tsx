@@ -167,8 +167,18 @@ export function PanelCycler() {
   if (!current && !model) return null;
   const modelFocused = !!model && model.id === focusedModel;
   const tint = model ? modelTint(model) : colourOf(projectOf(current!.build));
-  const sides = !model && focused && ring.length > 1;
+  /* 🪟 PANEPOLISH2 (J, 30 Nov: "missing my cycle buttons for the models"): with two or more models open, ‹ › turn
+     through them too, each one singled out in turn (newest last, wrapping round). */
+  const modelSides = !!model && models.length > 1;
+  const sides = modelSides || (!model && focused && ring.length > 1);
   const f = useFocus.getState();
+  const turn = (d: 1 | -1) => {
+    if (!model) { f.turn(d); return; }
+    const i = models.findIndex((m) => m.id === model.id);
+    const next = models[(i + d + models.length) % models.length];
+    if (next) focusFloating(next.id);
+  };
+  const sideWords = (d: 1 | -1) => (model ? (d < 0 ? "The model before" : "The next model") : d < 0 ? "The piece before (Alt + ←)" : "The next piece (Alt + →)");
   const press = () => {
     if (model) { focusFloating(modelFocused ? null : model.id); return; }
     if (fresh) f.add(fresh); else if (focused) f.toBoard(); else if (current!.build === here) f.back(); else goTo(current!);
@@ -246,7 +256,7 @@ export function PanelCycler() {
   return (
     <div ref={box} data-focus-cycler="" data-cpanel-cycler={model ? `model:${model.id}` : current!.build} data-on={pressOn ? "1" : "0"} data-count={ring.length} data-project={model ? "models" : projectOf(current!.build)} data-tint={tint} role="group" aria-label="Focus"
       className="relative flex items-center" style={{ gap: 4, marginTop: 6, fontFamily: SANS }}>
-      {sides ? <button type="button" data-focus-turn="-1" aria-label="The piece before (Alt + ←)" style={side} onClick={() => f.turn(-1)}><ChevronLeft style={{ width: 14, height: 14 }} /></button> : null}
+      {sides ? <button type="button" data-focus-turn="-1" data-model-turn={model ? "-1" : undefined} aria-label={sideWords(-1)} title={sideWords(-1)} style={side} onClick={() => turn(-1)}><ChevronLeft style={{ width: 14, height: 14 }} /></button> : null}
       <button type="button" data-cpanel-cycler-name="" aria-expanded={open} aria-haspopup="listbox" title={`${sub}: every piece and model you have open`}
         className="flex min-w-0 flex-1 items-center" style={{ gap: 6, height: 26, padding: "0 8px", borderRadius: 7, fontSize: 12, fontWeight: 800, color: "#06101a", background: tint, boxShadow: `0 0 10px ${tint}66`, border: 0 }}
         onClick={() => setOpen((o) => !o)}>
@@ -255,7 +265,7 @@ export function PanelCycler() {
         <span className="shrink-0 truncate" style={{ maxWidth: 110, fontSize: 10.5, fontWeight: 700, opacity: 0.75 }}>{sub}</span>
         <ChevronDown style={{ width: 13, height: 13, flexShrink: 0 }} />
       </button>
-      {sides ? <button type="button" data-focus-turn="1" aria-label="The next piece (Alt + →)" style={side} onClick={() => f.turn(1)}><ChevronRight style={{ width: 14, height: 14 }} /></button> : null}
+      {sides ? <button type="button" data-focus-turn="1" data-model-turn={model ? "1" : undefined} aria-label={sideWords(1)} title={sideWords(1)} style={side} onClick={() => turn(1)}><ChevronRight style={{ width: 14, height: 14 }} /></button> : null}
       <button type="button" data-focus-press={model ? (modelFocused ? "board" : "focus") : fresh ? "focus" : focused ? "board" : "back"} aria-pressed={pressOn} aria-label={pressWords} title={pressWords}
         style={{ ...side, color: pressOn ? "#06101a" : INK, background: pressOn ? tint : side.background }} onClick={press}><FocusIcon style={{ width: 13, height: 13 }} /></button>
       {fresh && !model ? null : <button type="button" data-cpanel-cycler-close="" aria-label={`Close ${name}`} title={`Close ${name}: off the wheel and out of this list`} style={side} onClick={close}><X style={{ width: 13, height: 13 }} /></button>}

@@ -23,4 +23,6 @@ export const PICKED = {
   "queuebars-1": "ring",
   "qcards-1": "tabs",
   "livework-1": "ghost",
+  "panepolish-1": "p3",
+  "panepolish-2": "now",
 } as const;

@@ -11,7 +11,8 @@ import { create } from "zustand";
 import type { NewsItem } from "./ticker";
 import { NEWS_INK, newsSeconds } from "./ticker";
 import { TEACH_INK, TEACH_VERB, TEACH_WHY, learnedOf, mixOf, teachOf, type Teach } from "./teach";
-import { HEAD_LOOK_KEY, PANE_LOOK_KEY, headLookOf, newsModeOf, paneLookOf, readLook, type HeadLook, type PaneLook } from "./paneLook";
+import { pickedOnce } from "@/features/agents/picks";
+import { DEFAULT_HEAD_LOOK, DEFAULT_PANE_LOOK, HEAD_LOOK_KEY, PANE_LOOK_KEY, headLookOf, newsModeOf, paneLookOf, readLook, type HeadLook, type PaneLook } from "./paneLook";
 
 const SANS = "'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif";
 const DIM = "#a59fb8";
@@ -21,6 +22,11 @@ export const useLooks = create<{ pane: PaneLook; head: HeadLook; ready: boolean 
 export function usePaneLooks(): { pane: PaneLook; head: HeadLook } {
   const s = useLooks();
   React.useEffect(() => {
+    /* J's picks land once over a look this browser kept from before them (`pickedOnce`); his switching after is kept. */
+    try {
+      if (pickedOnce("panepolish-1")) window.localStorage.setItem(PANE_LOOK_KEY, DEFAULT_PANE_LOOK);
+      if (pickedOnce("panepolish-2")) window.localStorage.setItem(HEAD_LOOK_KEY, DEFAULT_HEAD_LOOK);
+    } catch { /* storage shut: the defaults show anyway */ }
     const read = () => useLooks.setState({ pane: readLook(PANE_LOOK_KEY, paneLookOf), head: readLook(HEAD_LOOK_KEY, headLookOf), ready: true });
     if (!useLooks.getState().ready) read();
     /* Another tab, or a page that wrote the keys itself, says so with this event. */

@@ -1,0 +1,16 @@
+{
+  "commit": "lane",
+  "at": "2026-11-30T02:00:00Z",
+  "added": [
+    { "words": "Your chat panes wear the look you picked (P3 Step ladder: the last three steps stacked, newest brightest); the C-Panel head keeps today's look", "where": "[data-pane-look]", "open": [], "in": "Builder → C-Panel, any chat pane", "explain": "It lands once over the look your browser kept before; switching after is kept." },
+    { "words": "Model cycle buttons: with two or more models open, ‹ › beside the model card in the C-Panel step through them, each shown alone in turn", "where": "[data-model-turn]", "open": [], "in": "Builder → C-Panel, the card under the head", "explain": "Open two models, then press › to go to the next one." },
+    { "words": "Your coordinator's emoji now comes first, before the C number; press it for a menu of emojis and marks in groups, or type any emoji", "where": "[data-manager-emoji-pick]", "open": [], "in": "Builder → C-Panel head", "explain": "The pick is saved with the coordinator's name, so every view shows it." },
+    { "words": "The cube (models and rounds) sits up in the head beside Pictures and the ?", "where": "[data-head-asks]", "open": [], "in": "Builder → C-Panel head", "explain": "It shows when this coordinator has something in its cube." }
+  ],
+  "removed": [
+    { "words": "The Words key: every chat's words always show now", "in": "C-Panel head" },
+    { "words": "The Private and What-it-made keys", "in": "C-Panel head" },
+    { "words": "The chat cursors switch and the ghost-outline look key (they did not work from here yet)", "in": "C-Panel head" },
+    { "words": "The Settings key and the Settings page inside the panel", "in": "C-Panel head" }
+  ]
+}
