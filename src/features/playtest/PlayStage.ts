@@ -122,6 +122,8 @@ export class PlayStage {
    * small as 60% and stretched it, so every block line came out soft and stepped. Like the game, Play is never drawn
    * under the screen's own pixels; on a sharper screen it may still step down to them.
    */
+  /** 🎮 PLAYFEEL: the view bob's walked distance, its size, and where and when the last frame was. */
+  private bob = { walk: 0, size: 0, at: 0, x: 0, z: 0 };
   private pace = ((max) => new Pace(max, Math.min(1, max)))(Math.min(2, typeof window === "undefined" ? 1 : window.devicePixelRatio || 1));
 
   constructor(private host: HTMLElement, name: SceneName) {
@@ -617,7 +619,28 @@ export class PlayStage {
     /* 🎥 FPARM (J, 30 Nov 2026: "is this the same view as quake pro?"): Minecraft's Quake Pro, 110° up and down; sprinting
        widens it by 15% and flying by 10%, as the game does (126.5° and 121°). */
     const fov = p.flying ? 121 : p.sprinting ? 126.5 : 110;
-    if (Math.abs(this.camera.fov - fov) > 0.05) { this.camera.fov += (fov - this.camera.fov) * 0.2; this.camera.updateProjectionMatrix(); }
+    /*
+     * 🎮 PLAYFEEL: the game eases the field of view half way each tick (×0.5 a tick: 90% there in 0.17 s), at any frame
+     * rate; it eased a fifth a frame, slower on a slow PC and quicker on a fast one. And its view bobbing (the game's
+     * bobView): the walked distance (0.6 of the ground covered) swings the eye sideways and down and rolls it 3° and
+     * tips it 5° at most, sized by the speed (0.1 a tick at most, eased 0.4 a tick); in the air it settles.
+     */
+    const tNow = performance.now(), dtv = this.bob.at ? Math.min(0.1, (tNow - this.bob.at) / 1000) : 0;
+    this.bob.at = tNow;
+    if (Math.abs(this.camera.fov - fov) > 0.05) { this.camera.fov = fov + (this.camera.fov - fov) * Math.exp(-13.86 * dtv); this.camera.updateProjectionMatrix(); }
+    const moved = Math.hypot(p.pos[0] - this.bob.x, p.pos[2] - this.bob.z);
+    this.bob.x = p.pos[0]; this.bob.z = p.pos[2];
+    const ground = p.onGround && !p.flying && moved < 2;
+    if (ground) this.bob.walk += moved * 0.6;
+    const per = dtv > 0 && ground ? Math.min(0.1, moved / (dtv * 20)) : 0;
+    this.bob.size = per + (this.bob.size - per) * Math.exp(-10.22 * dtv);
+    if (TUNE.viewBob >= 0.5 && this.bob.size > 1e-4 && !p.flip) {
+      const g = this.bob.walk * Math.PI, h = this.bob.size;
+      this.camera.translateX(Math.sin(g) * h * 0.5);
+      this.camera.translateY(-Math.abs(Math.cos(g) * h));
+      this.camera.rotateZ((Math.sin(g) * h * 3 * Math.PI) / 180);
+      this.camera.rotateX((-Math.abs(Math.cos(g - 0.2) * h) * 5 * Math.PI) / 180);
+    }
     this.camera.updateMatrixWorld();
     /* 🎮 PLAYTAKE: the arm reaches up while a web is held or flying out, and hangs at rest otherwise. */
     const reach = p.line ? 0.75 : 0;
