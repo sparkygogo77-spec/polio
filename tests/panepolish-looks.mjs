@@ -40,7 +40,7 @@ if (T && L) {
   check("A. the mix counts kinds, largest first", mix[0]?.kind === "read" && mix[0].n === 2 && mix[1]?.kind === "test");
   check("A. six pane takes and six head takes beside now", L.PANE_LOOKS.length === 7 && L.HEAD_LOOKS.length === 7 && L.PANE_LOOKS[0].key === "now" && L.HEAD_LOOKS[0].key === "now");
   check("A. each pane take draws the news its own way", new Set(L.PANE_LOOKS.map((l) => l.news)).size === 7);
-  check("A. an unknown look is now; now stays the default until J picks", L.paneLookOf("zz") === "now" && L.headLookOf(null) === "now" && L.DEFAULT_PANE_LOOK === "now" && L.DEFAULT_HEAD_LOOK === "now");
+  check("A. an unknown look falls back to J's picks (pane p3, head now)", L.paneLookOf("zz") === "p3" && L.headLookOf(null) === "now" && L.DEFAULT_PANE_LOOK === "p3" && L.DEFAULT_HEAD_LOOK === "now");
   check("A. now has no style rule of its own", !/look="now"/.test(L.LOOKS_CSS));
 }
 

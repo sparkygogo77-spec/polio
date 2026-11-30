@@ -15,7 +15,8 @@ export type NewsMode = "ticker" | "teach" | "why" | "ladder" | "learned" | "chip
 
 export const PANE_LOOK_KEY = "polio.manager.panelook";
 export const HEAD_LOOK_KEY = "polio.manager.headlook";
-export const DEFAULT_PANE_LOOK: PaneLook = "now";
+/** J's picks (Builder presses): pane round panepolish-1 → p3 (30 Nov 00:58 UTC); head round panepolish-2 → now (29 Nov 22:51). */
+export const DEFAULT_PANE_LOOK: PaneLook = "p3";
 export const DEFAULT_HEAD_LOOK: HeadLook = "now";
 
 export interface LookWords { key: string; label: string; gives: string }

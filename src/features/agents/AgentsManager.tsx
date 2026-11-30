@@ -31,7 +31,6 @@
  * The rules, with sizes: Pleo/handovers/open/columns-rules.md.
  */
 import { useLiveTalk } from "./livework/talk";
-import { LiveSwitch } from "./livework/LiveSwitch";
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { AppWindow, Archive, ChevronDown, ChevronUp, ChevronsDownUp, ChevronsUpDown, Circle, CornerDownLeft, Crosshair, EyeOff, Globe, Hexagon, Images, MessageSquarePlus, Package, PanelLeft, Pencil, PictureInPicture2, Plus, Reply, SquareTerminal, StickyNote, Type, Undo2, X } from "lucide-react";
@@ -40,7 +39,6 @@ import { moltenClass, moltenKeyClass, moltenSeed, type MoltenKind } from "@/core
 import { openMarkup, useMarkup, withIterations } from "@/features/markup/store";
 import { EditsButton, NotePrompt } from "@/features/markup/NotePrompt";
 import { GraphsKey } from "./graphs/GraphsPage";
-import { SettingsHeadKey, useSettingsDoor, useSettingsInBody } from "@/features/console/settingsKey";
 import { DriveKeys, DriveWatch } from "./drive/Drive";
 import { inkOf, skillsOf } from "./panel/skills";
 import { SkillIcons } from "./panel/StatusBits";
@@ -52,6 +50,7 @@ import { usePanePictures } from "./panel/panePictures";
 import { toggleFloat, useFloat } from "./FloatPanel";
 import { ANSWER_URL, ASK_URL, PageFrame } from "./Decisions";
 import { HeadButtons, RightSpace } from "./inbox/HeadButtons";
+import { EmojiDrop } from "./coordpanel/EmojiDrop";
 import { LanesBoard } from "./LanesBoard";
 import { paneShown, useRingView } from "./ringView";
 import { RoundGrid, RoundSwap, SafePicture, SwapButton, hasTakes, openAllTakes, openTake, optionsOf, pickPicture, publishTakes, type OnAnswer } from "./RoundSwap";
@@ -1272,7 +1271,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   const lanesAsked = useLive((s) => !!s.lanes.asked), lanesReached = useLive((s) => s.lanes.reached);
   const access = useConnect((s) => s.access);
   const cost = useLive((s) => s.cost);
-  const priv = usePrivate((s) => s.on);
+  const priv = usePrivate((s) => s.on) && !isDocked; /* 🪟 PANEPOLISH2 (J's 21:34 mark 2: "privacy doesnt matter for now"): never private when docked */
   /* 🪐 SKY round 2 (J, 18 Nov, 7:00 pm): every chat always shows; the terminal is one line at the panel's foot that opens
      upward over the chats, its darkness spreading over the green, and shuts the same way (the line again, or Esc). */
   const [termOpen, setTermOpen] = React.useState(false);
@@ -1283,8 +1282,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   const [products, setProducts] = React.useState(false);
   const filesOpen = useFiles((s) => s.open);
   /* 🕹 CONSOLE3 Part 5: the Settings section, open in the docked panel's body. */
-  const settingsHere = useSettingsInBody();
-  const settingsBody = useSettingsDoor((s) => s.body);
+  const settingsHere = false as boolean /* 🪟 PANEPOLISH2 (J's 21:34 mark 6): no Settings page in the panel */;
   /* 🧰 MBAR: Mark up's tool row lives above the message box, so a panel Mark up opened itself shows Messages (not kept:
      J's view comes back on the next visit). ✍️ WORDS (J, 18 Nov 2026: "the terminal which changes up while in markup mode
      which is an issue"): a panel J had open already stays as it is, so whatever state it is in can be marked; with no
@@ -1335,7 +1333,9 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   /* Mark 44: the chat waiting for a second press before it is ended. */
   const [ending, setEnding] = React.useState<LaneChat | null>(null);
   /* Mark 40: Words on or off, the merges list, the head's ⋯, and the head blocks' order. */
-  const [words, setWords] = React.useState<boolean>(() => kept<{ on?: boolean }>(WORDS_KEY, { on: true }).on !== false);
+  const [wordsKept, setWords] = React.useState<boolean>(() => kept<{ on?: boolean }>(WORDS_KEY, { on: true }).on !== false);
+  /* 🪟 PANEPOLISH2 (J's 21:34 mark 3: "on by default, remove button"): docked, every chat's words always show. */
+  const words = isDocked || wordsKept;
   const [mergesOpen, setMergesOpen] = React.useState(false);
   const [blocks, setBlocks] = React.useState<HeadBlock[]>(() => { const v = kept<HeadBlock[]>(BLOCKS_KEY, HEAD_BLOCKS); return Array.isArray(v) && v.length === HEAD_BLOCKS.length && HEAD_BLOCKS.every((b) => v.includes(b)) ? v : HEAD_BLOCKS; });
   /* 💠 POLISH2: the pictures showing right of the column (mark 13), and what the PC-use bar holds (mark 6). */
@@ -1859,6 +1859,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     {/* 🎛️ PANEL2 (J's e4): docked, the C-number is a press to rename the coordinator, and its colour button stands right after it. */}
                     {isDocked && col.coord ? (
                       <span data-head-label="" className="inline-flex shrink-0 items-center" style={{ gap: 4 }}>
+                        {/* 🪟 PANEPOLISH2 (J's 21:34 mark 1): the emoji first, before the C number; a press picks another. */}
+                        <EmojiDrop id={col.coord.id} label={coordName(col)} emoji={col.coord.emoji ?? ""} tone={cc.inner} size={22} face={(e, s) => <Emoji e={e} size={s} />} />
                         <RenameLabel id={col.coord.id} label={coordName(col)} emoji={col.coord.emoji ?? ""} tone={cc.inner} style={{ fontFamily: HEAD_FONT, fontSize: 31, lineHeight: "30px", fontWeight: 700, color: cc.inner, letterSpacing: ".01em", fontVariantNumeric: "lining-nums" }} />
                         <ColourDrop cols={cols} col={col} />
                       </span>
@@ -1866,6 +1868,11 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     {/* 💠 POLISH2 (16:42, mark 3): after it, a folder for each build its chats work on. */}
                     {/* 🗂️ HEADER (J, 23 Nov): docked, each folder opens on the right, with Questions & guides and Pictures beside them. */}
                     {isDocked ? <HeadButtons areas={areas} feed={feed} tone={cc.inner} now={now} send={async (b) => { const r = await post(`${HELPER_ORIGIN}/lanes/press`, b, true); return r.ok ? "" : r.says; }} /> : <BuildIcons areas={areas} />}
+                    {/* 🪟 PANEPOLISH2 (J's 21:34 mark 4: "questions that are not text like the ? mark or models like the cube
+                        that should be up here as a button"): beside Pictures and its ? (Questions & guides), the cube (models and rounds). */}
+                    {isDocked && col.coord ? <span data-head-asks="" className="inline-flex shrink-0 items-center" style={{ gap: 6 }}>
+                      <CubeButton count={coordCube} checks={coordChecks} label={col.name} onOpen={() => setOpened({ col: col.id, kind: "cube", chat: col.coord!.id })} />
+                    </span> : null}
                     {/* 📡 FEEDLINE: the checklist of what every chat card shows; it opens only on a press. */}
                     <FeedKey tone={cc.inner} />
                     {/* ☀️ SUNMERGE (J, 18 Nov: "a merge button in the builder in the coordinator panel at the top"). */}
@@ -1873,7 +1880,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     {col.coord && !isDocked && col.current ? <MergeButton m={merge} onPress={() => void pressMerge(merge)} /> : null}
                     {/* 🕹 CONSOLE3 (J, 28 Nov: "The coordinator name here should be the same one as the C"): the name is the C
                         badge's alone (`coordName`); the head keeps the coordinator's emoji after it, not a second name. */}
-                    {col.coord ? (col.coord.emoji ? (
+                    {col.coord ? (col.coord.emoji && !isDocked ? (
                       <b data-manager-head-name="" data-manager-coord-label={coordLabel(col)} className="min-w-0" style={{ fontSize: 15, color: "#fff" }}><Emoji e={col.coord.emoji} size={15} /></b>
                     ) : null) : nameTwice ? null : (
                       <b data-manager-head-name="" data-manager-coord-label={coordLabel(col)} className="min-w-0" style={{ fontSize: 15, color: "#fff", overflowWrap: "anywhere" }}>
@@ -1883,7 +1890,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     {sum ? <HeadCost cost={sum} heaviest={Math.max(heaviest, sum.memBytes)} now={now} priv={priv} /> : null}
                     {/* 💠 POLISH2 (marks 7, 10, 15): no question button and no turns count on the head; the chats' own question buttons stay. */}
                     <span data-manager-count={feed ? paneCount(feed, col) : 0} hidden />
-                    {col.coord ? <CubeButton count={coordCube} checks={coordChecks} label={col.name} onOpen={() => setOpened({ col: col.id, kind: "cube", chat: col.coord!.id })} /> : null}
+                    {col.coord && !isDocked ? <CubeButton count={coordCube} checks={coordChecks} label={col.name} onOpen={() => setOpened({ col: col.id, kind: "cube", chat: col.coord!.id })} /> : null}
                     </div>
                     {/* 🎨 The coordinators' colours: one dropdown box, top right of the panel. */}
                     {/* 🎛️ PANEL2 (J's e3, e9): top right, Show chats by colour and the orbit's fold (no row of their own above the panel). */}
@@ -1910,9 +1917,6 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                           const lit = (on: boolean): React.CSSProperties => ({ ...iconTab, color: on ? "#04121c" : INK, background: on ? cc.inner : iconTab.background });
                           return (
                             <span data-head-icons="" className="flex flex-wrap items-center gap-1">
-                              <button type="button" data-manager-words={words ? "on" : "off"} data-panel-icon="words" aria-pressed={words} style={lit(words)} title={words ? "Words on: every chat's sentences show. Press to hide them." : "Words off: press to show every chat's sentences."} aria-label={words ? "Words on" : "Words off"} onClick={() => setWords((w) => { keep(WORDS_KEY, { on: !w }); return !w; })}><Type style={ICON} /></button>
-                              <button type="button" data-manager-private={priv ? "on" : "off"} data-panel-icon="private" aria-pressed={priv} style={lit(priv)} title={priv ? "Private: press to show names again." : "Private is off: press to hide names, memory and models for a screenshot."} aria-label={priv ? "Private on" : "Private off"} onClick={() => setPrivate(!priv)}><EyeOff style={ICON} /></button>
-                              <button type="button" data-docked-products={col.foot.length} data-panel-icon="made" aria-pressed={products} style={lit(products)} title={`What it made: its finished chats (${col.foot.length})`} aria-label={`What it made, ${col.foot.length}`} onClick={() => setProducts((p) => !p)}><Package style={ICON} /></button>
                               {/* 🪟 FLOAT (J's mark 4): the same panel, live, floating over the board's nebula; the twin itself has no Float. */}
                               {twin ? null : <button type="button" data-float-toggle={floatOn ? "on" : "off"} data-panel-icon="float" aria-pressed={floatOn} style={lit(floatOn)} title={floatOn ? "Put the floating panel away" : "Float this panel over the board: a live twin you can move and size, taking no board space"} aria-label="Float" onClick={toggleFloat}><PictureInPicture2 style={ICON} /></button>}
                               {/* 🧹 SWEEP: what runs on this PC, as a count; the list opens on a press. */}
@@ -1925,12 +1929,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                               {/* 🪪 CARD (J's move, 24 Nov): the age right after "Chats at once". */}
                               <AgeMark age={coordAge} style={{ alignSelf: "center", lineHeight: "24px" }} />
                               </span>
-                              {/* 🕹 CONSOLE3 Part 5 (J, 28 Nov: "put it at the top near the chat slider"): Settings, beside the slider. */}
-                              <SettingsHeadKey style={lit(settingsHere)} />
                               {/* 📈 GRAPHS (J, 28 Nov): chat lengths over time and what each chat spent, in the workspace beside the panel. */}
                               <GraphsKey lit={lit} feed={feed} />
-                              {/* 👾 LIVEWORK 2 (J, 28 Nov: "i need to be able to turn them off though"): the chat cursors, on or off. */}
-                              <LiveSwitch style={lit} />
                               {/* 🛞 DRIVE: Stop halts every chat acting in this Builder at once (the cursors obey LIVEWORK's switch beside it). */}
                               <DriveKeys lit={lit} />
                             </span>
@@ -1954,13 +1954,6 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                 {isDocked && filesOpen && !products ? (
                   <div data-panel-slot="files" className="flex min-h-0 flex-1 flex-col" style={{ paddingBottom: TERM_LINE_H }}>
                     <FilesPanel tone={cc.inner} />
-                  </div>
-                ) : null}
-                {/* 🕹 CONSOLE3 Part 5 (J, 28 Nov: "have the settings open in the body of the coordinator panel … not a whole
-                    another panel below it"): Settings stands here, in place of the chats; its head key brings them back. */}
-                {isDocked && settingsHere && !products && !filesOpen ? (
-                  <div data-panel-slot="settings" data-cpanel-settings="" className="flex min-h-0 flex-1 flex-col" style={{ paddingBottom: TERM_LINE_H }}>
-                    {settingsBody}
                   </div>
                 ) : null}
                 {isDocked && products ? (
