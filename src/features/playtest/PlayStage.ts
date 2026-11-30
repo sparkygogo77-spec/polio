@@ -8,12 +8,14 @@
  * Space jump · double-tap Space flight · left hold web swing · right hold web zip · E reel · Q flip · R again.
  */
 import * as THREE from "three";
+import { blockMaterial } from "./blocks";
+import { WorldSky, keepLook, keptLook, WORLD_LOOKS, type WorldLookId } from "./world";
 import {
   type Input, type Player, type Scene, type SceneName, type Vec3,
   MOON, STEPS_PER_SECOND, TUNE, eyeOf, lookDir, lookOf, raycast, readout, scene, startPlayer, step, upOf, worldOf,
 } from "./physics";
 import { blocksOf, filledBlocks, type SetBox } from "./takes";
-import { ShaderChain, loadShade } from "./shaders";
+import { SHADE, ShaderChain, loadShade } from "./shaders";
 import { Bench } from "./bench";
 import { craterCells, craterWalls } from "./crater";
 import { Pace } from "@/features/models/engine/sun";
@@ -40,20 +42,6 @@ function grassTexture() {
   t.colorSpace = THREE.SRGBColorSpace;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.magFilter = THREE.NearestFilter;
-  return t;
-}
-
-function blockTexture(fill: string, line: string) {
-  const c = document.createElement("canvas");
-  c.width = c.height = 64;
-  const g = c.getContext("2d")!;
-  g.fillStyle = fill; g.fillRect(0, 0, 64, 64);
-  g.strokeStyle = line; g.lineWidth = 3; g.strokeRect(1.5, 1.5, 61, 61);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.magFilter = THREE.NearestFilter;
-  t.anisotropy = 4;
   return t;
 }
 
@@ -130,7 +118,17 @@ export class PlayStage {
    * rebuild (a crater or a broken block made them all anew, and the GPU took them all again: a dropped frame).
    */
   private looks: { ground: THREE.Texture; stoneA: THREE.MeshLambertMaterial; stoneB: THREE.MeshLambertMaterial; dirt: THREE.MeshLambertMaterial; cube: THREE.BoxGeometry; plane: THREE.PlaneGeometry; bit: THREE.BoxGeometry; dirtBit: THREE.MeshLambertMaterial; stoneBit: THREE.MeshLambertMaterial } | null = null;
-  private pace = new Pace(Math.min(2, typeof window === "undefined" ? 1 : window.devicePixelRatio || 1));
+  /*
+   * 🎮 PLAYFEEL (J, 30 Nov 2026: "gridded blocks have a visual glitch"): under ~46 frames a second Pace drew the world as
+   * small as 60% and stretched it, so every block line came out soft and stepped. Like the game, Play is never drawn
+   * under the screen's own pixels; on a sharper screen it may still step down to them.
+   */
+  /** 🎮 PLAYFEEL: the view bob's walked distance, its size, and where and when the last frame was. */
+  private bob = { walk: 0, size: 0, at: 0, x: 0, z: 0 };
+  /** 🎮 PLAYFEEL: the sky, its clouds and the fog's colour (world.ts). */
+  readonly sky = new WorldSky(keptLook());
+  private skyTint = new THREE.Color();
+  private pace = ((max) => new Pace(max, Math.min(1, max)))(Math.min(2, typeof window === "undefined" ? 1 : window.devicePixelRatio || 1));
 
   constructor(private host: HTMLElement, name: SceneName) {
     /* A clear canvas: the Builder's background is the sky. */
@@ -174,7 +172,7 @@ export class PlayStage {
     const sg = new THREE.BufferGeometry();
     sg.setAttribute("position", new THREE.BufferAttribute(sp, 3));
     this.stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffffff, size: 2, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, fog: false }));
-    this.scene3.add(this.line, this.zipLine, this.pad, this.stars, this.bench.group);
+    this.scene3.add(this.line, this.zipLine, this.pad, this.stars, this.bench.group, this.sky.group);
     this.scene = scene(name);
     this.player = startPlayer(this.scene);
     this.input = { yaw: this.player.yaw, pitch: this.player.pitch };
@@ -493,10 +491,11 @@ export class PlayStage {
     const ground = grassTexture();
     ground.repeat.set(240, 240);
     /* The Builder's own colours: pale stone with thin lines, dirt for a crater's bowl. */
-    const sA = blockTexture("#8a8d98", "#4c4f5c"), sB = blockTexture("#a9acb8", "#676a78"), d = blockTexture("#6b4a2e", "#4a3220");
-    this.textures = [ground, sA, sB, d];
+    /* 🎮 PLAYFEEL: the border lines are drawn per pixel (blocks.ts), so they cannot break up or shimmer. */
+    const stoneA = blockMaterial("#8a8d98", "#4c4f5c", 11), stoneB = blockMaterial("#a9acb8", "#676a78", 23), dirt = blockMaterial("#6b4a2e", "#4a3220", 37);
+    this.textures = [ground, stoneA.map!, stoneB.map!, dirt.map!];
     this.looks = {
-      ground, stoneA: new THREE.MeshLambertMaterial({ map: sA }), stoneB: new THREE.MeshLambertMaterial({ map: sB }), dirt: new THREE.MeshLambertMaterial({ map: d }),
+      ground, stoneA, stoneB, dirt,
       cube: new THREE.BoxGeometry(1, 1, 1), plane: new THREE.PlaneGeometry(240, 240), bit: new THREE.BoxGeometry(0.2, 0.2, 0.2),
       dirtBit: new THREE.MeshLambertMaterial({ color: 0x6b4a2e }), stoneBit: new THREE.MeshLambertMaterial({ color: 0x8a8d98 }),
     };
@@ -599,6 +598,14 @@ export class PlayStage {
     this.lock();
     return true;
   }
+  /** 🎮 PLAYFEEL: a world look (sky, fog, light's time, clouds), kept for next time. */
+  setLook(id: WorldLookId) {
+    const look = WORLD_LOOKS.find((l) => l.id === id);
+    if (!look) return;
+    this.sky.set(id);
+    keepLook(id);
+    SHADE.val.TIME = look.time;
+  }
   private ndcOf(e: MouseEvent) {
     const r = this.renderer.domElement.getBoundingClientRect();
     return this.ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
@@ -624,7 +631,28 @@ export class PlayStage {
     /* 🎥 FPARM (J, 30 Nov 2026: "is this the same view as quake pro?"): Minecraft's Quake Pro, 110° up and down; sprinting
        widens it by 15% and flying by 10%, as the game does (126.5° and 121°). */
     const fov = p.flying ? 121 : p.sprinting ? 126.5 : 110;
-    if (Math.abs(this.camera.fov - fov) > 0.05) { this.camera.fov += (fov - this.camera.fov) * 0.2; this.camera.updateProjectionMatrix(); }
+    /*
+     * 🎮 PLAYFEEL: the game eases the field of view half way each tick (×0.5 a tick: 90% there in 0.17 s), at any frame
+     * rate; it eased a fifth a frame, slower on a slow PC and quicker on a fast one. And its view bobbing (the game's
+     * bobView): the walked distance (0.6 of the ground covered) swings the eye sideways and down and rolls it 3° and
+     * tips it 5° at most, sized by the speed (0.1 a tick at most, eased 0.4 a tick); in the air it settles.
+     */
+    const tNow = performance.now(), dtv = this.bob.at ? Math.min(0.1, (tNow - this.bob.at) / 1000) : 0;
+    this.bob.at = tNow;
+    if (Math.abs(this.camera.fov - fov) > 0.05) { this.camera.fov = fov + (this.camera.fov - fov) * Math.exp(-13.86 * dtv); this.camera.updateProjectionMatrix(); }
+    const moved = Math.hypot(p.pos[0] - this.bob.x, p.pos[2] - this.bob.z);
+    this.bob.x = p.pos[0]; this.bob.z = p.pos[2];
+    const ground = p.onGround && !p.flying && moved < 2;
+    if (ground) this.bob.walk += moved * 0.6;
+    const per = dtv > 0 && ground ? Math.min(0.1, moved / (dtv * 20)) : 0;
+    this.bob.size = per + (this.bob.size - per) * Math.exp(-10.22 * dtv);
+    if (TUNE.viewBob >= 0.5 && this.bob.size > 1e-4 && !p.flip) {
+      const g = this.bob.walk * Math.PI, h = this.bob.size;
+      this.camera.translateX(Math.sin(g) * h * 0.5);
+      this.camera.translateY(-Math.abs(Math.cos(g) * h));
+      this.camera.rotateZ((Math.sin(g) * h * 3 * Math.PI) / 180);
+      this.camera.rotateX((-Math.abs(Math.cos(g - 0.2) * h) * 5 * Math.PI) / 180);
+    }
     this.camera.updateMatrixWorld();
     /* 🎮 PLAYTAKE: the arm reaches up while a web is held or flying out, and hangs at rest otherwise. */
     const reach = p.line ? 0.75 : 0;
@@ -648,6 +676,13 @@ export class PlayStage {
     /* The block under the crosshair, by the physics' own walk through the blocks (not a ray through every mesh). */
     const hit = raycast(this.scene.world, eye, f, 60);
     this.shaders.apply(this.solid, this.ground.set(eye[0], Math.max(0, eye[1] - 40), eye[2]), hit && Number.isFinite(hit.block[0]) ? hit : null);
+    /* 🎮 PLAYFEEL: the sky on the eye, the fog melting into its horizon (and black as the sky goes to space). */
+    this.sky.update(this.camera, now / 1000, dark);
+    const fog = this.scene3.fog as THREE.Fog | null;
+    if (fog && this.sky.look.id !== "builder") {
+      fog.color.copy(this.sky.horizon(this.skyTint)).multiplyScalar(1 - dark);
+      fog.far *= this.sky.look.fogFar; fog.near *= this.sky.look.fogFar;
+    }
     this.shaders.draw(now, this.lastFrame ? now - this.lastFrame : 0);
     this.lastFrame = now;
   }
@@ -730,6 +765,7 @@ export class PlayStage {
   private onBlur = () => { this.keys.clear(); this.buttons = 0; };
 
   dispose() {
+    this.sky.dispose();
     this.disposed = true;
     cancelAnimationFrame(this.raf);
     if (this.locked()) document.exitPointerLock();

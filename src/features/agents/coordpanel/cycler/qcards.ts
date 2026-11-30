@@ -82,11 +82,16 @@ export function questionBoxes<F extends QFile>(files: readonly F[], rounds: read
 
 /* ---------------------------------------------------------------- the press: check, then pick */
 
-/** One press on an answer: an unchecked one is checked; a press on a checked one makes it the pick. */
-export function pressAnswer(checked: readonly string[], picked: string, path: string): { checked: string[]; picked: string; pick: boolean } {
-  if (picked === path) return { checked: [...checked], picked, pick: false };
-  if (checked.includes(path)) return { checked: [...checked], picked: path, pick: true };
-  return { checked: [...checked, path], picked, pick: false };
+/**
+ * 🎛 ROUNDDESK (J, 30 Nov 2026: "left clicking through was also picking them for me, make the pick a right click
+ * action then"): a left press only checks an answer (and opens it); it never picks, however often it comes.
+ */
+export function pressAnswer(checked: readonly string[], path: string): string[] {
+  return checked.includes(path) ? [...checked] : [...checked, path];
+}
+/** A right press makes the answer the round's pick; a right press on the pick lets it go. Nothing is sent: Submit round sends. */
+export function rightPress(picked: string, path: string): string {
+  return picked === path ? "" : path;
 }
 
 /* ---------------------------------------------------------------- the layouts and the grid size */

@@ -1,0 +1,10 @@
+{
+  "commit": "lane",
+  "at": "2026-11-30T03:00:00Z",
+  "added": [
+    { "words": "A chat pane shows its steps once, in its Changing ladder; the line under its name keeps only context and what it spent", "where": "[data-watch-steps=\"0\"]", "open": [], "in": "Builder → C-Panel, any open chat pane", "explain": "Open a chat pane: what it is doing now is in the ladder, not twice." }
+  ],
+  "removed": [
+    { "words": "The On now line, the newest-steps list and the note about steps under a chat's name (the ladder shows them)", "in": "Builder → C-Panel, any open chat pane" }
+  ]
+}

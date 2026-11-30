@@ -1,0 +1,12 @@
+{
+  "commit": "lane",
+  "at": "2026-11-30T04:30:00Z",
+  "added": [
+    { "words": "Round boxes in the C-Panel: a click only opens a take; a right click makes it your pick; Submit round sends your pick and notes for the whole round", "where": "[data-qcards-submit]", "open": [], "in": "C-Panel → Files → Lanterns → a round's box", "explain": "Clicking through takes kept picking them by mistake." },
+    { "words": "The model view's ‹ › steps only through the takes of the round you opened, and the bottom bar shows the take's description line", "where": "[data-model-take-line]", "open": [], "in": "Open a take from a round box → the bottom bar", "explain": "The arrows went through the whole folder (66 of 131)." },
+    { "words": "Round panel in the model view: click a part to pick it, recolour it (colour box, eyedropper, the take's own colours), put it in your mix from any take, and Submit round", "where": "[data-model-round-desk-open]", "open": [], "in": "A take in view → Round (bottom bar)", "explain": "For mix and match: legs from one take, fangs from another, in your own colours." }
+  ],
+  "removed": [
+    { "words": "A second left click on a checked take no longer picks it", "where": "[data-qcards-answer]", "in": "C-Panel → Files → a round's box" }
+  ]
+}

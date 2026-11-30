@@ -1,0 +1,9 @@
+{
+  "commit": "lane",
+  "at": "2026-11-30T05:00:00Z",
+  "added": [
+    { "words": "Submit round also answers the round's question, so it shows answered in Questions, the question bar and the C-Panel: no second answer needed", "where": "[data-model-round-desk-submit]", "open": [], "in": "A take in view → Round → Submit round (or Submit round on a round's box)", "explain": "Answering in the model view left the same question open elsewhere." },
+    { "words": "Takes by round lists every chat's rounds and picture questions, open ones first and marked open, answered ones faded and folded, with an open count", "where": "[data-cpanel-rounds]", "open": [], "in": "C-Panel → Files (Projects)", "explain": "Some rounds were missing or folded away, so they seemed scattered." }
+  ],
+  "removed": []
+}

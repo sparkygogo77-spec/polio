@@ -90,9 +90,31 @@ export const iterCost = (n: number): string => (n > 0 ? `≈${Math.round((n * TO
  * newest round first. A round's number comes from its title ("Round 3"), else its id ("moon-3"), else its order.
  */
 export type RoundTake = { key: string; label: string; model?: string; glb?: string; picture?: string };
-export type FileRound = { id: string; n: number; title: string; at: string; takes: RoundTake[] };
+/** 🎛 ROUNDDESK 2: `open` while J has not chosen it and its question is not answered or closed. */
+export type FileRound = { id: string; n: number; title: string; at: string; takes: RoundTake[]; open?: boolean };
 export type ChatRounds = { lane: string; code: string; icon: string; tone: string; rounds: FileRound[] };
-type RoundIn = { id: string; lane: string; title: string; at?: string; options: readonly RoundTake[] };
+type RoundIn = { id: string; lane: string; title: string; at?: string; chosen?: string; options: readonly RoundTake[] };
+/** A question as the feed has it, for the rounds that are only a question with pictures or model takes. */
+type QuestionIn = { id: string; about: string; lane?: string; question: string; answer: string; closed?: boolean; askedAt?: string; options: readonly RoundTake[] };
+
+/**
+ * 🎛 ROUNDDESK 2 (J, 30 Nov ~03:20: "why isnt the rounds in this list of projects they all seem to be scattered"): every
+ * round, open or not, plus every open question whose options are pictures or model takes but that no round names, each
+ * marked open or answered. A round is answered when J chose it or its question (the same id) has an answer or is closed.
+ */
+export function allRounds(rounds: readonly RoundIn[], questions: readonly QuestionIn[]): (RoundIn & { open: boolean })[] {
+  const q = new Map(questions.map((d) => [d.id, d]));
+  const done = (d: QuestionIn | undefined) => !!d && (!!d.answer.trim() || d.closed === true);
+  const out = rounds.map((r) => ({ ...r, open: !(r.chosen ?? "").trim() && !done(q.get(r.id)) }));
+  const have = new Set(rounds.map((r) => r.id));
+  for (const d of questions) {
+    if (have.has(d.id) || done(d)) continue;
+    const takes = d.options.filter((o) => o.picture || o.glb || o.model);
+    if (!takes.length) continue;
+    out.push({ id: d.id, lane: d.lane || d.about.toLowerCase(), title: d.question, at: d.askedAt ?? "", options: takes, open: true });
+  }
+  return out;
+}
 export function roundNo(r: { id: string; title: string }): number {
   const t = /round[\s_-]*(\d+)/i.exec(r.title) ?? /round[\s_-]*(\d+)/i.exec(r.id) ?? /[-_]r?(\d+)$/i.exec(r.id);
   return t ? Number(t[1]) : 0;
@@ -108,12 +130,15 @@ export function roundsByChat(rounds: readonly RoundIn[], chatOf: (lane: string) 
       by.set(lane, g);
     }
     const n = roundNo(r) || i + 1;
-    g.rounds.push({ id: r.id, n, title: r.title, at: r.at ?? "", takes: r.options.map((o) => ({ key: o.key, label: o.label, ...(o.model ? { model: o.model } : {}), ...(o.glb ? { glb: o.glb } : {}), ...(o.picture ? { picture: o.picture } : {}) })) });
+    const open = (r as { open?: boolean }).open;
+    g.rounds.push({ id: r.id, n, title: r.title, at: r.at ?? "", takes: r.options.map((o) => ({ key: o.key, label: o.label, ...(o.model ? { model: o.model } : {}), ...(o.glb ? { glb: o.glb } : {}), ...(o.picture ? { picture: o.picture } : {}) })), ...(typeof open === "boolean" ? { open } : {}) });
   });
   const when = (r: FileRound) => Date.parse(r.at) || 0;
   const out = [...by.values()];
-  for (const g of out) g.rounds.sort((a, b) => when(b) - when(a) || b.n - a.n);
-  return out.sort((a, b) => when(b.rounds[0]!) - when(a.rounds[0]!));
+  /* 🎛 ROUNDDESK 2: open rounds first, in each chat and across chats. */
+  for (const g of out) g.rounds.sort((a, b) => Number(b.open === true) - Number(a.open === true) || when(b) - when(a) || b.n - a.n);
+  const opens = (g: ChatRounds) => g.rounds.some((r) => r.open === true);
+  return out.sort((a, b) => Number(opens(b)) - Number(opens(a)) || when(b.rounds[0]!) - when(a.rounds[0]!));
 }
 /** The round J is in: the question shown (its id), else the round of a take on the board (by model name). */
 export function roundInView(groups: readonly ChatRounds[], on: string | null, onBoard: readonly string[]): string | null {

@@ -91,7 +91,7 @@ import {
 } from "./manager";
 import { cubesOf, rimLook, stepsOf } from "./manager";
 import { chatColours, iconOf, tint } from "./chatLook";
-import { askChips, roundsByChat } from "./askRow";
+import { allRounds, askChips, roundsByChat } from "./askRow";
 import { QuestionStack, type QBox } from "./panel/QuestionStack";
 import { askTime } from "./inbox/inbox.ts";
 import { modelTake as takeOf } from "./shownOption";
@@ -568,7 +568,8 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
           running line, newest words at the right; then any extra feeds J ticked on. */}
       {/* 📡 FEEDLINE 2 (J's moves, CTX marks 1 and 2: "Show its newest steps" and the watch line up about 21 px): open,
           the watch line sits right under the head, above the tracker. */}
-      {full ? <WatchLine chat={chat} now={now} priv={priv} open hide={hide} /> : null}
+      {/* 🪟 PANEPOLISH3: the steps show once, in the pane's news line (J: "no need for duplicate lines"). */}
+      {full ? <WatchLine chat={chat} now={now} priv={priv} open hide={hide} steps={false} /> : null}
       {/* 📊 INFOLINE: the info line (J's pick A), then the tracker: what J must act on, else the chat's real steps. */}
       {info}
       {/* 📊 STATUSLINE parts 2 and 3: one updating line in the chat's skill colours; a press drops its full list down; its skills ^ under it. */}
@@ -1598,7 +1599,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   React.useEffect(() => { if (bigSlide) setAskOn(bigSlide.id); }, [bigSlide?.id]);
   /* 💬 QHUB6 item 5: the files' takes by chat and round. */
   React.useEffect(() => {
-    setRoundFiles(roundsByChat(feed?.rounds ?? [], (lane) => {
+    setRoundFiles(roundsByChat(allRounds(feed?.rounds ?? [], feed?.questions ?? []), (lane) => {
       const c = feed ? chatsAbout(feed, lane)[0] : undefined;
       return c ? { code: c.code || c.name, icon: c.emoji ? iconOf(c.emoji) : "💬", tone: tones.get(c.id) ?? "#9fe3ff" } : null;
     }));

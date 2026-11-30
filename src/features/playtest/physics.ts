@@ -21,12 +21,18 @@ export const DEFAULTS = {
   sprint: 5.612,
   /** Crouching (Shift), blocks/s: 0.3 of the walk. */
   crouch: 1.295,
-  /** Jump speed straight up, blocks/s (about 1.1 blocks high; webswing.md). */
-  jump: 8.4,
+  /**
+   * Jump speed straight up, blocks/s. 🎮 PLAYFEEL: the game's jump is 0.42 a tick with gravity 0.08 and drag 0.98 a
+   * tick, which peaks at 1.2522 blocks and lands in 12 ticks; 9.29 is the speed that peaks at the same 1.2522 here
+   * (8.4, the game's 0.42 × 20 taken straight, only reached 1.10).
+   */
+  jump: 9.29,
   /** Steering in the air, blocks/s². */
   airSteer: 6,
   /** Air drag: speed kept each game tick (the takes: 0.99; Minecraft: 0.98). */
   dragPerTick: 0.99,
+  /** 🎮 PLAYFEEL: Minecraft's view bobbing (Video Settings → View Bobbing): 1 on, 0 off. */
+  viewBob: 1,
 
   /* Web swing (webswing.md, webswing5.md) */
   /** The line flies from the hand at this speed, blocks/s. */
@@ -139,6 +145,7 @@ export const MOVES: { id: MoveId; name: string; how: string; sliders: Slider[] }
     { key: "walk", label: "walk", min: 1, max: 12, step: 0.1 }, { key: "sprint", label: "sprint", min: 1, max: 20, step: 0.1 },
     { key: "crouch", label: "crouch", min: 0.3, max: 5, step: 0.05 }, { key: "jump", label: "jump", min: 2, max: 20, step: 0.1 },
     { key: "gravity", label: "gravity", min: 2, max: 64, step: 1 }, { key: "airSteer", label: "air steer", min: 0, max: 40, step: 1 },
+    { key: "viewBob", label: "view bob", min: 0, max: 1, step: 1 },
   ] },
   { id: "superspeed", name: "Super speed", how: "sprint (double-tap W) and keep going: it builds to FAST", sliders: [
     { key: "superSprintBuild", label: "builds over", min: 0, max: 5, step: 0.05, unit: "s" }, { key: "superSprint", label: "FAST", min: 6, max: 80, step: 1 },
@@ -191,8 +198,40 @@ export const CROUCH_HEIGHT = 1.5;
 export const CROUCH_EYE = 1.27;
 /** Where the line pulls on the body: the shooting hand held up, blocks above the feet. */
 export const HAND_HEIGHT = 1.9;
-/** How quickly the feet reach their speed on the ground, blocks/s². */
+/** How quickly the feet reach their speed on the ground, blocks/s² (before PLAYFEEL; kept for the tests that read it). */
 export const GROUND_ACCEL = 60;
+
+/*
+ * 🎮 PLAYFEEL (J, 30 Nov 2026: "moving doesnt feel like the game"). Minecraft moves the player once a tick (20 a second):
+ *   on the ground: speed × 0.546 (block slipperiness 0.6 × 0.91), plus a push of 0.1 (walk) or 0.13 (sprint) a tick
+ *     → top speeds 4.317 and 5.612 blocks/s, 90% of it in about 0.19 s, and the same quick stop;
+ *   in the air: speed × 0.91, plus a push of 0.02 (0.026 sprinting): you keep your run, steer a little, and with no key
+ *     held you slow down within about a second;
+ *   falling: (speed − 0.08) × 0.98 a tick; a jump is 0.42 up (1.2522 blocks), and a sprinting jump adds 0.2 forward;
+ *   a step up to 0.6 blocks is taken without a jump.
+ * Here each of those runs as the same curve per second, so it is the same at any frame rate.
+ */
+export const MC = {
+  /** Ground speed kept each tick, and the rate per second it gives: −ln(0.546) × 20. */
+  groundKeep: 0.546, groundRate: -Math.log(0.546) * 20,
+  /** Air speed kept each tick, and its rate: −ln(0.91) × 20. */
+  airKeep: 0.91, airRate: -Math.log(0.91) * 20,
+  /** The air push a tick, walking and sprinting: their top speeds are push / (1 − 0.91) × 20 = 4.44 and 5.78 blocks/s. */
+  airPush: 0.02, airPushSprint: 0.026,
+  /** Up-and-down speed kept each tick while falling, and its rate. */
+  fallKeep: 0.98, fallRate: -Math.log(0.98) * 20,
+  /** A sprinting jump's push forward: 0.2 a tick = 4 blocks/s. */
+  sprintJump: 4,
+  /** The highest step taken without a jump, blocks. */
+  stepUp: 0.6,
+  /** Faster than this sideways, blocks/s, the air is the mod's (a swing's or zip's carry): its 0.99 drag and air steer. */
+  ownAirAbove: 11,
+} as const;
+/** Eases `v` to `target` the way a per-tick "keep k, push the rest" does, for `rate` = −ln(k) × 20 over `dt` seconds. */
+const easeTo = (v: Vec3, target: Vec3, rate: number, dt: number): Vec3 => {
+  const k = Math.exp(-rate * dt);
+  return [target[0] + (v[0] - target[0]) * k, target[1] + (v[1] - target[1]) * k, target[2] + (v[2] - target[2]) * k];
+};
 /** The line is never reeled shorter than this, blocks. */
 export const LINE_MIN_LENGTH = 1.5;
 /** A zip lets go this near its anchor, blocks. */
@@ -252,6 +291,8 @@ export type Player = {
   time: number;
   /** PLAYTEST3: seconds sprinted without a stop (super speed builds on it). */
   sprintTime: number;
+  /** 🎮 PLAYFEEL: in the air from a super jump (the mod's air until it lands, not the game's). */
+  superAir?: boolean;
   /** Highest point since leaving the ground (the drop sizes the crater). */
   peak: number;
   /** A landing under way (E1 crater, DISSOLVE slide, D0 stop, L4 soft, H6 slam): seconds still held, crater radius. */
@@ -362,6 +403,16 @@ function moveBox(world: World, p: Player, delta: Vec3, edge = false): { hitY: nu
     next[i] += delta[i];
     if (edge && i !== 1 && !boxHits(world, [next[0], next[1] - 0.05, next[2]], 0.04)) { p.vel[i] = 0; continue; }
     if (!boxHits(world, next, height)) { p.pos = next; continue; }
+    /* 🎮 PLAYFEEL: on the ground a ledge up to 0.6 high is stepped onto, as in the game. */
+    if (i !== 1 && p.onGround && !p.onMoon) {
+      const up = [next[0], next[1] + MC.stepUp, next[2]] as Vec3;
+      if (!boxHits(world, [p.pos[0], p.pos[1] + MC.stepUp, p.pos[2]], height) && !boxHits(world, up, height)) {
+        let a = 0, b: number = MC.stepUp;
+        for (let k = 0; k < 12; k++) { const mid = (a + b) / 2; if (boxHits(world, [next[0], next[1] + mid, next[2]], height)) a = mid; else b = mid; }
+        p.pos = [next[0], next[1] + b, next[2]];
+        continue;
+      }
+    }
     let lo = 0, hi = 1;
     for (let k = 0; k < 12; k++) {
       const mid = (lo + hi) / 2, test = [...p.pos] as Vec3;
@@ -525,18 +576,29 @@ export function step(world: World, p: Player, input: Input, dt: number) {
       const speed = p.crouching ? T.crouch : p.sprinting ? superSpeedOf(p) : T.walk;
       /* Only the speed along the ground is steered; the speed up and down is left alone. */
       const vUp = dot(p.vel, upNow), along = sub(p.vel, scale(upNow, vUp));
-      p.vel = add(towards(along, scale(wish, speed), GROUND_ACCEL * dt), scale(upNow, vUp));
+      /* 🎮 PLAYFEEL: the game's ground friction (see MC): quick to speed, quick to stop, the same at any frame rate. */
+      /* Super speed (FAST, J's mod) still builds on its own ramp: the game has no such speed. */
+      p.vel = add(speed > T.sprint + 1e-6 ? towards(along, scale(wish, speed), GROUND_ACCEL * dt) : easeTo(along, scale(wish, speed), MC.groundRate, dt), scale(upNow, vUp));
       if (jumpPress || (input.jump && !p.crouching)) {
         let v = T.jump;
         if (p.crouching && armed) {
           const k = Math.max(0, Math.min(1, (p.charge - T.superArmed) / Math.max(0.01, T.superFull - T.superArmed)));
           v = Math.sqrt(2 * g * (T.superMin + (T.superHeight - T.superMin) * k));
           p.note = `super jump ${(v * v / (2 * g)).toFixed(0)} blocks`;
+          p.superAir = true;
         }
         p.vel = add(sub(p.vel, scale(upNow, dot(p.vel, upNow))), scale(upNow, v));
+        /* A sprinting jump pushes 4 blocks/s forward, as in the game. */
+        if (p.sprinting && !(p.crouching && armed) && speed <= T.sprint + 1e-6) p.vel = add(p.vel, scale(fwd, MC.sprintJump));
         p.onGround = false; p.charge = 0;
       }
-    } else p.vel = add(p.vel, scale(wish, T.airSteer * dt));
+    } else if (ownAir(p, upNow)) p.vel = add(p.vel, scale(wish, T.airSteer * dt));
+    else {
+      /* 🎮 PLAYFEEL: an ordinary jump or fall: the game's air (see MC). */
+      const vUp = dot(p.vel, upNow), along = sub(p.vel, scale(upNow, vUp));
+      const top = ((p.sprinting ? MC.airPushSprint : MC.airPush) / (1 - MC.airKeep)) * 20;
+      p.vel = add(easeTo(along, scale(wish, top), MC.airRate, dt), scale(upNow, vUp));
+    }
     /* Gravity (a tenth of it while a zip pulls), the zip's pull, air drag. */
     p.vel = sub(p.vel, scale(upNow, g * (p.zip ? T.zipWeight : 1) * dt));
     if (p.zip) {
@@ -545,7 +607,10 @@ export function step(world: World, p: Player, input: Input, dt: number) {
       const sp = length(p.vel);
       if (sp > T.zipTop) p.vel = scale(p.vel, T.zipTop / sp);
     }
-    if (!p.onGround) p.vel = scale(p.vel, Math.exp(Math.log(T.dragPerTick) * 20 * dt));
+    if (!p.onGround) {
+      if (ownAir(p, upNow)) p.vel = scale(p.vel, Math.exp(Math.log(T.dragPerTick) * 20 * dt));
+      else { const vUp = dot(p.vel, upNow); p.vel = add(p.vel, scale(upNow, vUp * (Math.exp(-MC.fallRate * dt) - 1))); }
+    }
   }
 
   const vBefore: Vec3 = [...p.vel];
@@ -582,7 +647,15 @@ export function step(world: World, p: Player, input: Input, dt: number) {
   p.was = { fire, zip, flip: !!input.flip, jump: !!input.jump };
   if (!p.onGround) p.peak = Math.max(p.peak, p.pos[1]);
   else if (!wasGround) land(p, vBefore);
+  if (p.onGround) p.superAir = false;
   if (p.onGround && !p.landing) p.peak = p.pos[1];
+}
+
+/** 🎮 PLAYFEEL: the mod's own air (a line, a zip, a soft landing, or a carry faster than a sprinting jump), else the game's. */
+function ownAir(p: Player, up: Vec3): boolean {
+  if (p.line || p.zip || p.soft || p.onMoon || p.superAir) return true;
+  const vUp = dot(p.vel, up), along = sub(p.vel, scale(up, vUp));
+  return length(along) > MC.ownAirAbove;
 }
 
 /** Super speed (FAST): the sprint builds from its own speed to superSprint over superSprintBuild seconds. */
