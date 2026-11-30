@@ -19,6 +19,8 @@ export type UsageChat = {
   /** The highest context it reached, when recorded (`contextPeak`); null when it is not. */
   contextPeak: number | null;
   compactions: number; tokens: number | null; live: boolean;
+  /** 📊 USAGEVIEW4: the kit(s) its lanes.json row names ("builder-lane + drawing-loop"); "" when it is not on the list. */
+  kit: string;
 };
 export type UsageRead = { ok: true; updated: string | null; chats: UsageChat[] } | { ok: false; error: string };
 
@@ -53,7 +55,7 @@ export function readUsage(handovers: string): UsageRead {
     chats.push({
       id, kind: c.kind === "coordinator" ? "coordinator" : "lane", n: num(c.n), code: clean(str(c.code)), name: clean(str(c.name)), emoji: str(c.emoji).slice(0, 8),
       colour: str(row.colour) || str(c.colour), runBy: str(c.runBy) || str(row.runBy) || null, from: str(c.from) || null, to: str(c.to) || null,
-      contextEnd: num(c.contextEnd), contextPeak: num(c.contextPeak), compactions: num(c.compactions) ?? 0, tokens: num(t?.total), live: false,
+      contextEnd: num(c.contextEnd), contextPeak: num(c.contextPeak), compactions: num(c.compactions) ?? 0, tokens: num(t?.total), live: false, kit: clean(str(row.kit)),
     });
   }
   /* A chat on lanes.json that usage.json has not read yet: its live context only (no spend measured). */
@@ -61,7 +63,7 @@ export function readUsage(handovers: string): UsageRead {
     if (seen.has(id) || !id.startsWith("local_") || num(r.contextTokens) === null) continue;
     chats.push({
       id, kind: r.kind === "coordinator" ? "coordinator" : "lane", n: num(r.num), code: clean(str(r.code)), name: clean(str(r.name)), emoji: str(r.emoji).slice(0, 8),
-      colour: str(r.colour), runBy: str(r.runBy) || null, from: null, to: null, contextEnd: num(r.contextTokens), contextPeak: null, compactions: 0, tokens: null, live: true,
+      colour: str(r.colour), runBy: str(r.runBy) || null, from: null, to: null, contextEnd: num(r.contextTokens), contextPeak: null, compactions: 0, tokens: null, live: true, kit: clean(str(r.kit)),
     });
   }
   return { ok: true, updated: str(u.updated) || null, chats };
