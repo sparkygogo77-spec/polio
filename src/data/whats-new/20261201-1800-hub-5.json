@@ -1,0 +1,33 @@
+{
+  "commit": "lane",
+  "at": "2026-12-01T18:00:00Z",
+  "added": [
+    {
+      "words": "A creature now opens in the workspace's model window, shaded like your Blender models, in its own scene: the shark in the ocean from your world, with the 1.8-block person beside it, the camera following it as it swims, and the same bar as every model",
+      "where": "[data-float-model]",
+      "open": [
+        "[data-home-key]",
+        "[data-hub-project='mod:lanterns']",
+        "[data-hub-scene='creature:shark']"
+      ],
+      "in": "Home → Lanterns → Shark → In its scene",
+      "explain": "One shaded simulation in the workspace, not a page of its own. One clip plays at a time (all of them playing together was the glitching)."
+    },
+    {
+      "words": "A Behaviour pane top right of the simulation: one section per animal, what it is doing now in plain words, each clip with its state, length and measured speed; press a clip to play it; Fold all folds them",
+      "where": "[data-behaviour-pane]",
+      "open": [
+        "[data-home-key]",
+        "[data-hub-project='mod:lanterns']",
+        "[data-hub-scene='creature:shark']"
+      ],
+      "in": "The shark's simulation, top right",
+      "explain": "So you can see what it is doing and how fast."
+    }
+  ],
+  "removed": [
+    {
+      "words": "The full-page animation view for creatures (the Creatures room and the separate simulation box opened from Lanterns)"
+    }
+  ]
+}

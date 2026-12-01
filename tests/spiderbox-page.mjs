@@ -27,6 +27,10 @@ try {
   await page.waitForSelector("[data-creatures-open]", { timeout: 60_000 });
   await page.locator("[data-creatures-open]").click();
   await page.waitForFunction(() => !!window.__creatures, null, { timeout: 60_000 });
+  /* 🕳 SIMROOM: the room now opens in the generated cave; these checks are the Room course's. */
+  check("0. The room opens in the generated cave", await page.evaluate(() => /^cave-/.test(window.__creatures.world.course.id)));
+  await page.locator("[data-creatures-course]").selectOption("room");
+  await page.waitForTimeout(300);
   const pos = () => page.evaluate(() => { const c = window.__creatures.world.creatures[0]; return { pos: c.pos.slice(), doing: c.doing, steps: c.legs.map((l) => l.lifted) }; });
   /* 1: live. */
   await page.evaluate(() => { window.__creatures.world.marker = [24, 0, 10]; window.__creatures.world.creatures[0].mood = "hunting"; });

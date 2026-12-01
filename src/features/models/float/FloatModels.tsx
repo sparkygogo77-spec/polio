@@ -31,6 +31,8 @@ import type { ModelStage } from "../viewer";
 import type { Mark3d } from "@/features/markup/model/session";
 import type { Adhere } from "@/features/markup/model/correction";
 import { SplitStage } from "../split/SplitStage";
+import { BehaviourPane } from "@/features/hub/BehaviourPane";
+import { simFor } from "@/features/hub/hubData";
 import { linkStep, shareFrames, trioStep, useCompare } from "../split/compare";
 import { addFloating, bringToCentre, centreOf, setColumns, readCameraWith, takeCarried, besideFloating, focusFloating, loadFloating, moveFloating, registerSink, removeFloating, selectFloating, setStageBg, settleFloating, keepView, readView, keepMarks, readMarks, takePendingView, useLostView, STAGE_BGS, bgFill, sourceOf, stepModel, useFloatModels, viewModel, type FloatModel, type FloatSource, type StageBg } from "./store";
 
@@ -58,6 +60,9 @@ function installHook(page: () => Box | null) {
     overlay: (id: string) => live.get(id)?.stage.overlay.children.length ?? 0,
     spin: (id: string, deg: number) => live.get(id)?.stage.spin(deg),
     camera: (id: string) => live.get(id)?.stage.cameraInfo() ?? null,
+    /* 🏠 HUB 5: the creature's own scene round it, and each clip's measured speed. */
+    world: (id: string) => live.get(id)?.stage.worldState() ?? null,
+    moves: (id: string) => live.get(id)?.stage.clipMoves() ?? {},
     /* 🎥 TAKEVIEW (tests/takeview.mjs): takes side by side, the centre, what a take shows, the swap. */
     takes: (ids: string[]) => setColumns(ids.map((id) => ({ kind: "model" as const, id }))),
     take: (id: string) => {
@@ -211,6 +216,9 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       const mark = new Mark3d(stage);
       try {
         await stage.load(src, m.name);
+        /* 🏠 HUB 5: a creature opens in its own scene (ocean, steppe), shaded like every model here. */
+        const sim = m.url ? simFor(m.url) : null;
+        if (sim) await stage.setWorld(sim.world).catch(() => setSaid(`${sim.label} did not load: the ${sim.name} shows alone`));
       } catch (e) {
         if (!gone) setSaid(`That model could not open: ${(e as Error).message}`);
         return;
@@ -372,6 +380,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       title={side ? undefined : focused ? "Drag turns · Shift-drag, right or middle drag moves · wheel zooms" : undefined}
     >
       <div ref={host} data-float-canvas="" className="h-full w-full" />
+      {!side && m.url && simFor(m.url) ? <BehaviourPane animals={[{ sim: simFor(m.url)!, stage: getStage }]} /> : null}
       {side ? (
         /* 🎥 TAKEVIEW (J: "you have to swap to use the controls there"): a press brings this take to the centre. */
         <button type="button" data-take-to-centre={m.id} aria-label={`Bring ${m.name} to the centre`} title={`${m.name}: its climax, playing. Press to bring it to the centre.`}

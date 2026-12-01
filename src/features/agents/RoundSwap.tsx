@@ -24,6 +24,8 @@
  * behind "Your drawing".
  */
 import * as React from "react";
+import { PlainOption } from "@/features/verdict/OptionCard";
+import { VerdictButtons } from "@/features/verdict/VerdictButtons";
 import { createPortal } from "react-dom";
 import { HELPER_ORIGIN } from "./context";
 import { ASK_URL } from "./Decisions";
@@ -208,7 +210,7 @@ export function SafePicture({ src, alt, style }: { src: string; alt: string; sty
 }
 
 /** A picture drawn `w`×`h`, showing only its `crop` (the whole of it when there is none). */
-function Pic({ src, kind, crop, w, h, title, attrs, style }: { src: string; kind: "image" | "page" | null; crop: Crop; w: number; h: number; title: string; attrs?: Record<string, string>; style?: React.CSSProperties }) {
+function Pic({ src, kind, crop, w, h, title, attrs, style, plain }: { src: string; kind: "image" | "page" | null; crop: Crop; w: number; h: number; title: string; attrs?: Record<string, string>; style?: React.CSSProperties; /** 👍 VERDICT 3: an option with no picture shows its words in the same box. */ plain?: { key: string; label: string; desc?: string } }) {
   const inner: React.CSSProperties = { position: "absolute", left: `${(-crop.x / crop.w) * 100}%`, top: `${(-crop.y / crop.h) * 100}%`, width: `${100 / crop.w}%`, height: `${100 / crop.h}%`, maxWidth: "none", border: 0, display: "block" };
   /* 🪟 BEZEL (J, 23 Nov: "images are broken"): a file the feed names but nobody kept (left out of a copy, moved to the
      archive) shows a plain box with the option's words, never the browser's broken-picture icon. */
@@ -219,7 +221,7 @@ function Pic({ src, kind, crop, w, h, title, attrs, style }: { src: string; kind
       {kind === "image" && gone ? <MissingPicture words={title} />
         : kind === "image" ? <img src={src} alt={title} draggable={false} style={inner} onError={() => setGone(true)} />
         : kind === "page" ? <iframe src={src} title={title} sandbox="allow-scripts allow-same-origin" style={{ ...inner, background: "#fff" }} />
-        : <div className="grid h-full place-items-center" style={{ color: SOFT, fontSize: 12 }}>no picture</div>}
+        : plain ? <PlainOption optionKey={plain.key} label={plain.label} desc={plain.desc} w={w} h={h} style={{ border: 0 }} /> : <div className="grid h-full place-items-center" style={{ color: SOFT, fontSize: 12 }}>no picture</div>}
     </div>
   );
 }
@@ -317,7 +319,8 @@ export function RoundGrid({ slide, base, onChoose, onAnswer }: { slide: Slide; b
   const nat = useNatural(urls);
   const first = options.find((o) => pictureKind(o.picture) === "image");
   const aspect = shapeOf(first ? nat[pictureUrl(base, first.picture)] : undefined, first?.crop ?? WHOLE);
-  const UNDER = 58, GAP = 12, SET_HEAD = 30;
+  /* 👍 VERDICT: room under each picture for its name and the three verdict buttons. */
+  const UNDER = 84, GAP = 12, SET_HEAD = 30;
   /* 🧩 SETPICK: a several-set round is one row a set, each under its own line (what it asks, and what J chose). */
   const sets = setsOf(slide);
   const widest = Math.min(RING_MAX, Math.max(1, ...sets.map((x) => x.options.length)));
@@ -341,19 +344,19 @@ export function RoundGrid({ slide, base, onChoose, onAnswer }: { slide: Slide; b
       <div key={o.key} data-manager-slide-option={o.key} {...hoverTake(o)} className="flex min-w-0 flex-col gap-1">
         <button type="button" data-round-open={o.key} title={side ? "Bring this one to the middle" : "Full screen: swap with ← →"} onClick={() => (side ? side() : setFull(i))} style={{ padding: 0, border: 0, background: "none", cursor: side ? "pointer" : "zoom-in", display: "block" }}>
           <LiveOption part={liveOf(slide)} variant={o.variant} w={fit.pw} h={fit.ph} attrs={{ "data-manager-slide-live": o.key }} style={{ borderRadius: 4, ...(o.chosen ? { boxShadow: "0 0 0 2px #3dffae" } : null) }}
-            fallback={(() => { const pic = <Pic src={src} kind={kind} crop={o.crop} w={fit.pw} h={fit.ph} title={`${o.label}, as drawn`} attrs={{ "data-manager-slide-picture": o.key }} style={{ borderRadius: 4, ...(o.chosen ? { boxShadow: "0 0 0 2px #3dffae" } : null) }} />;
+            fallback={(() => { const pic = <Pic src={src} kind={kind} crop={o.crop} w={fit.pw} h={fit.ph} title={`${o.label}, as drawn`} plain={{ key: o.key, label: o.label, desc: o.desc }} attrs={{ "data-manager-slide-picture": o.key }} style={{ borderRadius: 4, ...(o.chosen ? { boxShadow: "0 0 0 2px #3dffae" } : null) }} />;
               const r = roundOfSlide(slide);
               return r ? <ClipOption round={r} optionKey={o.key} picture={o.picture} file={clips[o.key]} w={fit.pw} h={fit.ph} style={{ borderRadius: 4, ...(o.chosen ? { boxShadow: "0 0 0 2px #3dffae" } : null) }} fallback={pic} /> : pic; })()} />
         </button>
-        <div className="flex min-w-0 items-center gap-2" style={{ height: UNDER - 8 }}>
+        <div className="flex min-w-0 items-center gap-2" style={{ height: 30 }}>
           <span className="min-w-0 flex-1 truncate" title={o.desc || o.label} style={{ fontSize: 13, color: INK, textShadow: "0 1px 3px #000" }}>
             <b>{o.key.toUpperCase()}</b> {o.label}{o.pick ? <span data-round-pick="" className="ml-1 rounded-full px-1.5 font-bold" style={{ fontSize: 10, color: "#04140b", background: "#3dffae", textShadow: "none" }}>pick</span> : null}
           </span>
           {modelTake(o, HELPER_ORIGIN) ? <button type="button" data-round-model={o.key} title="This option in the model view (pause and slider)" onClick={() => setSaid(openTake(o))} className="shrink-0" style={modelKey}>▶ Model</button> : null}
-          <button type="button" data-manager-slide-choose={o.key} data-round-chosen={o.chosen ? "" : undefined} aria-pressed={o.set ? o.chosen : undefined} className="shrink-0 rounded-md font-black"
-            style={{ padding: "4px 14px", fontSize: 13, color: o.chosen ? "#04140b" : "#04121c", background: o.chosen ? "#3dffae" : "#fff", textShadow: "none" }}
-            onClick={() => void onChoose(slide, o.key).then(setSaid)}>{o.chosen ? "✓ Chosen" : "Choose"}</button>
+          {o.chosen ? <span data-round-chosen="" className="shrink-0 rounded-full px-2 font-bold" style={{ fontSize: 11, color: "#04140b", background: "#3dffae", textShadow: "none" }}>✓ Chosen</span> : null}
         </div>
+        {/* 👍 VERDICT: Pick, Bad attempt, Try again on every take; a Pick chooses it the way Choose did. */}
+        <VerdictButtons question={o.set ? `${slide.id}/${o.set}` : slide.id} option={o.key} answer={false} size="tiny" pickAttrs={{ "data-manager-slide-choose": o.key }} onSent={(l) => { if (l === "pick") void onChoose(slide, o.key).then(setSaid); }} />
       </div>
     );
   };
@@ -630,7 +633,7 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
              picture sits on the workspace like any part, no bars or black behind it; full screen keeps its slim edges. */
           const placed: React.CSSProperties = { position: "absolute", left: Math.round((size.w - w) / 2), top: Math.round((size.h - h) / 2), visibility: on ? "visible" : "hidden", ...(inStage ? { background: "transparent", boxShadow: "0 8px 30px rgba(0,0,0,.45)" } : { boxShadow: `-2px 0 0 ${tone}, 2px 0 0 ${tone}` }) };
           return <LiveOption key={x.key} part={liveOf(slide)} variant={x.variant} w={w} h={h} attrs={{ "data-swap-live": x.key, "data-on": on ? "1" : "0" }} style={placed}
-            fallback={(() => { const pic = <Pic src={src} kind={kind} crop={x.crop} w={w} h={h} title={`${x.key.toUpperCase()} ${x.label}`} attrs={{ "data-swap-picture": x.key, "data-on": on ? "1" : "0" }} style={placed} />;
+            fallback={(() => { const pic = <Pic src={src} kind={kind} crop={x.crop} w={w} h={h} title={`${x.key.toUpperCase()} ${x.label}`} plain={{ key: x.key, label: x.label, desc: x.desc }} attrs={{ "data-swap-picture": x.key, "data-on": on ? "1" : "0" }} style={placed} />;
               const r = roundOfSlide(slide);
               return r ? <ClipOption round={r} optionKey={x.key} picture={x.picture} file={clips[x.key]} w={w} h={h} attrs={{ "data-swap-clip": x.key, "data-on": on ? "1" : "0" }} style={placed} fallback={pic} /> : pic; })()} />;
         }) : null}

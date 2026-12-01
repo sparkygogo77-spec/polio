@@ -22,6 +22,9 @@ import { partsOf, useCardDesign, type CardPart } from "./design";
 import { HELPER_ORIGIN } from "../context";
 import { dismissQuestion, undoDismiss, useDismissed } from "./dismiss";
 import { sinceParts, type SinceLine } from "./inbox";
+import { VerdictButtons } from "@/features/verdict/VerdictButtons";
+import { pickAnswer } from "@/features/verdict/verdictRules";
+import { OPTION_ROW_H, clamp2 } from "@/features/verdict/OptionCard";
 
 const INK = "#f6f1ff", SOFT = "#d9d0ee", DIM = "#a9b6c8", BLUE = "#9fe3ff";
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
@@ -137,14 +140,6 @@ export function QuestionCard({ d, who, colour, now, onAnswered }: { d: Decision;
     setText("");
     if (tweak) { setAskedFor(answer.trim()); setTweak(false); } else onAnswered(d, answer.trim());
   };
-  const choose = async (key: string) => {
-    if (busy) return;
-    setBusy(true); setSaid(""); setTweak(false);
-    const r = await send(ANSWER_URL, { id: d.id, answer: key });
-    setBusy(false);
-    if (!r.ok) { setSaid(r.says); return; }
-    onAnswered(d, key);
-  };
   const pick = d.options.find((o) => o.pick);
   /* Piece two: the parts in J's own order (the default until he keeps one from a board), a part he left off not drawn. */
   const design = useCardDesign((s) => s.design);
@@ -212,14 +207,14 @@ export function QuestionCard({ d, who, colour, now, onAnswered }: { d: Decision;
             {...hoverTake(o)}
             data-pick={o.pick ? "1" : undefined}
             aria-label={`Option ${o.key.toUpperCase()}: ${o.label}`}
-            className="flex items-start gap-2"
-            style={{ padding: "8px 10px", borderRadius: 10, background: o.pick ? "rgba(61,255,174,.1)" : "rgba(255,255,255,.06)", border: `1px solid ${o.pick ? STATE_COLOUR.done : "rgba(255,255,255,.18)"}` }}
+            className="flex flex-wrap items-start gap-2"
+            style={{ minHeight: OPTION_ROW_H, boxSizing: "border-box", padding: "8px 10px", borderRadius: 10, background: o.pick ? "rgba(61,255,174,.1)" : "rgba(255,255,255,.06)", border: `1px solid ${o.pick ? STATE_COLOUR.done : "rgba(255,255,255,.18)"}` }}
           >
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span style={{ fontSize: 12.5, lineHeight: 1.25, color: "#fff" }}><b>{o.key.toUpperCase()}</b> {o.label}{o.pick ? <span data-inbox-pick="" data-label="Pick mark" className="ml-1.5 rounded-full px-1.5 font-bold" style={{ fontSize: 10, color: "#04140b", background: STATE_COLOUR.done }}>pick</span> : null}</span>
-              {o.desc ? <span data-inbox-gives="" data-label="What it gives" style={{ fontSize: 11, lineHeight: 1.3, color: SOFT }}>{o.desc}</span> : null}
+              <span title={o.label} style={{ fontSize: 12.5, lineHeight: 1.25, color: "#fff", ...clamp2 }}><b>{o.key.toUpperCase()}</b> {o.label}{o.pick ? <span data-inbox-pick="" data-label="Pick mark" className="ml-1.5 rounded-full px-1.5 font-bold" style={{ fontSize: 10, color: "#04140b", background: STATE_COLOUR.done }}>pick</span> : null}</span>
+              {o.desc ? <span data-inbox-gives="" data-label="What it gives" title={o.desc} style={{ fontSize: 11, lineHeight: 1.3, color: SOFT, ...clamp2 }}>{o.desc}</span> : null}
             </span>
-            <button type="button" data-inbox-choose={o.key} disabled={busy} aria-label={`Choose ${o.key.toUpperCase()}: ${o.label}`} onClick={() => void choose(o.key)} className="shrink-0 rounded-md font-black" style={{ padding: "4px 12px", fontSize: 12, color: "#04121c", background: "#fff" }}>Choose</button>
+            <VerdictButtons question={d.id} option={o.key} disabled={busy} pickAttrs={{ "data-inbox-choose": o.key }} onSent={(l, w) => { if (l === "pick") onAnswered(d, pickAnswer(o.key, w)); }} />
           </div>
         ))}
       </div>

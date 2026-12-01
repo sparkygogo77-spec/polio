@@ -145,7 +145,7 @@ try {
   await page.waitForTimeout(400);
   await shot("round-opened-from-questions");
   check("2: Open shows that round in the round view, in place of the board", (await page.locator('[data-board-stage] [data-manager-slide="infoline-model-1"]').count()) === 1 && (await page.locator('[data-board-stage] [data-manager-slide-option]').count()) === 3);
-  await page.locator('[data-board-stage] [data-manager-slide-choose="b"]').click({ timeout: 8000 }).catch(() => {});
+  await page.locator('[data-board-stage] [data-manager-slide-choose="b"]').dblclick({ timeout: 8000 }).catch(() => {});
   await page.waitForTimeout(900);
   const sent = posts.filter((p) => p.path === "/lanes/press" && p.kind === "choose");
   check("2: the choice is saved for that round", sent.length === 1 && sent[0].target === "infoline-model-1" && sent[0].option === "b", JSON.stringify(sent));
