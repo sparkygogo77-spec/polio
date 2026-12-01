@@ -10,6 +10,7 @@ import { useActions } from "@/core/actions";
 import { useBuilds, kindOf, KIND_WORDS } from "@/features/builds/store";
 import { focusFloating, useFloatModels } from "@/features/models/float/store";
 import { KINDS, type Kind } from "./kinds";
+import { ProjectsTier } from "@/features/hub/Projects";
 import { LAYOUTS, leaveHome, openHome, setLayout, toggleHome, useHome, type Layout } from "./store";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)";
@@ -212,6 +213,8 @@ export function HomeLayer() {
             style={{ ...press, minWidth: 30, height: 28, borderRadius: 7, border: `1px solid ${L === layout ? "#ffcf6a" : EDGE}`, background: "transparent", color: L === layout ? "#ffcf6a" : DIM, font: `800 12px ${SANS}` }}>{L}</button>
         ))}
       </div>
+      {/* 🏠 HUB: My projects first, every project one tier (round hub-1); then the kinds to start from. */}
+      <ProjectsTier />
       {body[layout]}
     </div>
   );
