@@ -194,3 +194,7 @@ export function docAt(doc: ResearchDoc, n: number): ResearchDoc {
     closing: touched.has("closing") ? doc.closing : { summary: "", consensus: "", thesis: "" },
   };
 }
+
+/** 🪟 WORKSPACE4: the chat that writes a document, as its emoji and code word ("📚 RESEARCH"), for Mark up to send to. */
+export const chatOf = (doc: Pick<ResearchDoc, "by"> | null | undefined): string | undefined =>
+  doc?.by?.code ? `${doc.by.emoji ?? ""} ${doc.by.code}`.trim() : undefined;

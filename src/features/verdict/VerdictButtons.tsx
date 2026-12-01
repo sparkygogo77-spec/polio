@@ -5,7 +5,8 @@
  * sends it, pressing the same button again sends it with no words, Esc closes the line. The option's verdict stays lit.
  */
 import * as React from "react";
-import { LEVELS, LEVEL_ASK, LEVEL_WORDS, type Level } from "./verdictRules";
+import { LEVELS, LEVEL_ASK, LEVEL_WORDS, type Level, type Tag } from "./verdictRules";
+import { TagChips } from "./TagChips";
 import { sendVerdict, useVerdicts } from "./verdictStore";
 
 export const LEVEL_COLOUR: Record<Level, string> = { pick: "#3dffae", bad: "#ff8a8a", again: "#ffd166" };
@@ -19,7 +20,7 @@ export interface VerdictButtonsProps {
   answer?: boolean;
   disabled?: boolean;
   /** Called after a verdict went to the Helper. */
-  onSent?: (level: Level, words: string) => void;
+  onSent?: (level: Level, words: string, tags: Tag[]) => void;
   /** Extra attributes for the Pick button (older tests and callers find it by them). */
   pickAttrs?: Record<string, string>;
   size?: "small" | "tiny";
@@ -29,6 +30,7 @@ export function VerdictButtons({ question, option, answer, disabled, onSent, pic
   const mine = useVerdicts((s) => s.all[question]?.[option]);
   const [open, setOpen] = React.useState<Level | null>(null);
   const [words, setWords] = React.useState("");
+  const [ticked, setTicked] = React.useState<Tag[]>([]);
   const [busy, setBusy] = React.useState(false);
   const [said, setSaid] = React.useState("");
   const field = React.useRef<HTMLInputElement>(null);
@@ -37,11 +39,11 @@ export function VerdictButtons({ question, option, answer, disabled, onSent, pic
   const send = async (level: Level) => {
     if (busy) return;
     setBusy(true); setSaid("");
-    const why = await sendVerdict(question, option, level, words, { answer });
+    const why = await sendVerdict(question, option, level, words, { answer, tags: ticked });
     setBusy(false);
     if (why) { setSaid(why); return; }
-    setOpen(null); setWords("");
-    onSent?.(level, words.trim());
+    setOpen(null); setWords(""); setTicked([]);
+    onSent?.(level, words.trim(), ticked);
   };
   const press = (level: Level) => {
     if (open === level) { void send(level); return; }
@@ -72,7 +74,7 @@ export function VerdictButtons({ question, option, answer, disabled, onSent, pic
         })}
       </span>
       {open ? (
-        <form data-verdict-line={open} className="flex gap-1" onSubmit={(e) => { e.preventDefault(); void send(open); }}>
+        <span className="flex flex-col gap-1"><form data-verdict-line={open} className="flex gap-1" onSubmit={(e) => { e.preventDefault(); void send(open); }}>
           <input
             ref={field}
             data-verdict-words=""
@@ -88,6 +90,7 @@ export function VerdictButtons({ question, option, answer, disabled, onSent, pic
             {busy ? "…" : `${LEVEL_WORDS[open]} ${option.toUpperCase()}`}
           </button>
         </form>
+        <TagChips ticked={ticked} onTicked={setTicked} font={font - 1} /></span>
       ) : mine?.words ? <span data-verdict-said="" style={{ fontSize: font - 0.5, color: LEVEL_COLOUR[mine.level] }}>{LEVEL_WORDS[mine.level]}: {mine.words}</span> : null}
       {said ? <span role="status" data-verdict-error="" style={{ fontSize: font - 0.5, color: "#ffc9c9" }}>{said}</span> : null}
     </span>

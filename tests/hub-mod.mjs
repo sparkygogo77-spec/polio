@@ -81,25 +81,37 @@ try {
     await page.click("[data-creatures-close]");
     await page.waitForTimeout(500);
     check("6e. Closing the scene goes back to the Lanterns page", !(await page.locator("[data-hub-sandbox]").count()) && (await page.locator("[data-hub-mod]").count()) === 1);
+    /* 🏠 HUB 5 (J, 1 Dec): the shark opens in the workspace (not the whole page), in its ocean, shaded, with the Behaviour pane. */
     await page.click("[data-hub-scene='creature:shark']");
-    const sim = await page.waitForFunction(() => window.__simBox?.loaded || window.__simBox?.error ? window.__simBox : null, null, { timeout: 90_000 }).then((h) => h.jsonValue()).catch(() => null);
-    check("6f. The shark opens in its simulation box: the ocean scene, only the shark (no Creatures room), under the sea surface", !!sim?.loaded && sim.env && !(await page.evaluate(() => !!window.__creatures)) && sim.look[1] < 0 && (sim.props ?? []).length === 0, JSON.stringify(sim && { env: sim.env, look: sim.look, err: sim.error, person: sim.person, props: sim.props }));
-    const bar = await page.evaluate(() => ({ now: document.querySelector("[data-sim-now]")?.textContent ?? "", clips: document.querySelectorAll("[data-sim-clip]").length }));
-    check("6g. A clip bar names what is playing in plain words", bar.clips >= 5 && /^Playing: Swimming/.test(bar.now), JSON.stringify(bar));
-    await page.click("[data-sim-clip='mega_swim_fast']");
-    const a = await page.evaluate(() => ({ look: window.__simBox.look, cam: window.__simBox.cam }));
-    await page.waitForTimeout(2500);
-    const b = await page.evaluate(() => ({ look: window.__simBox.look, cam: window.__simBox.cam, clip: window.__simBox.clip }));
+    const id = await page.waitForFunction(() => { const l = window.__floatModels?.list?.() ?? []; const m = l.find((x) => /megalodon|shark/i.test(x.name)); return m && window.__floatModels.world(m.id) ? m.id : null; }, null, { timeout: 120_000 }).then((h) => h.jsonValue()).catch(() => null);
+    const w = id ? await page.evaluate((i) => window.__floatModels.world(i), id) : null;
+    const box = id ? await page.evaluate((i) => { const r = document.querySelector(`[data-float-model="${i}"]`)?.getBoundingClientRect(); return r ? { w: r.width, h: r.height, vw: innerWidth, vh: innerHeight } : null; }, id) : null;
+    check("6d. The shark opens in the workspace's model window, not the whole page, no Creatures room", !!id && !!box && box.h < box.vh * 0.95 && !(await page.locator("[data-home-layer]").count()) && !(await page.evaluate(() => !!window.__creatures || !!document.querySelector("[data-hub-sandbox]"))), JSON.stringify(box));
+    check("6e. In its ocean, under the sea surface, the person beside it, only the shark (no props)", !!w?.on && w.look[1] < 0 && w.person.length === 3 && w.props.length === 0, JSON.stringify(w && { look: w.look, person: w.person, props: w.props, under: w.under, clips: w.clips.length }));
+    const pane = await page.evaluate((i) => { const p = document.querySelector(`[data-float-model="${i}"] [data-behaviour-pane]`); const r = p?.getBoundingClientRect(), m = document.querySelector(`[data-float-model="${i}"]`)?.getBoundingClientRect(); return p && r && m ? { animals: p.querySelectorAll("[data-behaviour-animal]").length, now: p.querySelector("[data-behaviour-now]")?.textContent ?? "", clips: p.querySelectorAll("[data-behaviour-clip]").length, topRight: r.right > m.right - 30 && r.top < m.top + 60 } : null; }, id);
+    check("6f. A Behaviour pane top right: one section for the shark, what it is doing in plain words, its clips", !!pane && pane.animals === 1 && pane.topRight && /Doing now: /.test(pane.now) && pane.clips >= 5, JSON.stringify(pane));
+    const a1 = await page.evaluate((i) => window.__floatModels.world(i), id);
+    await page.waitForTimeout(3000);
+    const a2 = await page.evaluate((i) => window.__floatModels.world(i), id);
     const dist = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
-    check("6h. A swim that moves the shark: the camera follows it (same distance to it, the shark moved)", b.clip === "mega_swim_fast" && dist(a.look, b.look) > 1 && Math.abs(dist(a.cam, a.look) - dist(b.cam, b.look)) < 1.5, JSON.stringify({ moved: dist(a.look, b.look).toFixed(1), before: dist(a.cam, a.look).toFixed(1), after: dist(b.cam, b.look).toFixed(1) }));
-    await page.click("[data-sim-play]");
-    const paused = await page.evaluate(() => window.__simBox.playing === false && document.querySelector("[data-sim-play]")?.getAttribute("aria-pressed") === "false");
-    check("6i. Pause stops the clip", paused);
-    await page.click("[data-sim-play]");
-    if (SHOTS) { await page.waitForTimeout(1500); await page.screenshot({ path: `${SHOTS}/shark-sim.png` }); }
-    await page.click("[data-sim-close]");
-    await page.waitForTimeout(400);
-    check("6j. Closing the box goes back to Lanterns", !(await page.locator("[data-hub-sandbox]").count()));
+    check("6g. As it swims, the camera follows it (same distance, the shark moved)", dist(a1.look, a2.look) > 0.5 && Math.abs(dist(a1.camera, a1.look) - dist(a2.camera, a2.look)) < 1.5, JSON.stringify({ moved: dist(a1.look, a2.look).toFixed(1), before: dist(a1.camera, a1.look).toFixed(1), after: dist(a2.camera, a2.look).toFixed(1) }));
+    await page.click(`[data-float-model="${id}"] [data-behaviour-clip="mega_swim_fast"]`);
+    await page.waitForTimeout(2000);
+    const fast = await page.evaluate((i) => window.__floatModels.world(i), id);
+    check("6g2. A press on a clip in the pane plays only that clip", fast.clips.filter((c) => c.running).map((c) => c.name).join() === "mega_swim_fast", fast.clips.filter((c) => c.running).map((c) => c.name).join());
+    const moves = await page.evaluate((i) => window.__floatModels.moves(i), id);
+    check("6h. The pane measures the swim's speed as it plays", (moves.mega_swim?.speed ?? 0) > 0.2 && (moves.mega_swim_fast?.speed ?? 0) > (moves.mega_swim?.speed ?? 0), JSON.stringify(moves));
+    await page.click(`[data-float-model="${id}"] [data-behaviour-fold-all]`);
+    const folded = await page.evaluate((i) => document.querySelectorAll(`[data-float-model="${i}"] [data-behaviour-animal][data-open]`).length, id);
+    await page.click(`[data-float-model="${id}"] [data-behaviour-toggle]`);
+    const reopened = await page.evaluate((i) => document.querySelectorAll(`[data-float-model="${i}"] [data-behaviour-animal][data-open]`).length, id);
+    check("6i. Fold all folds every animal; each opens again on its own", folded === 0 && reopened === 1, `${folded} then ${reopened}`);
+    if (SHOTS) { await page.waitForTimeout(1500); await page.screenshot({ path: `${SHOTS}/shark-workspace.png`, timeout: 90_000, animations: "disabled", caret: "hide" }).catch(() => {}); }
+    check("6j. No full-page scene is left anywhere", !(await page.locator("[data-hub-sandbox],[data-sim-box]").count()));
+    await page.goto(`${BASE}/home`, { waitUntil: "domcontentloaded" });
+    await page.waitForSelector("[data-hub-project='mod:lanterns']", { timeout: 120_000 });
+    await page.click("[data-hub-project='mod:lanterns']");
+    await page.waitForSelector("[data-hub-mod]", { timeout: 10_000 });
   }
 
   if (helper) {

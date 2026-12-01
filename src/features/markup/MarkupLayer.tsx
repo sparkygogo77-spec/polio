@@ -41,6 +41,7 @@ import { holdOutside, unfreeze } from "./freeze";
 import { landOnModels } from "@/features/models/float/store";
 import { canvasesIn } from "./canvasShots";
 import { layerPaints, rowsWithPictures, rowWords as pasteRowWords } from "@/features/pasteup/compose";
+import { markTarget } from "./markTarget";
 
 type Tool = "auto" | "arrow" | "area" | "move" | "focus" | "rename" | "edges";
 const TOOLS_BY_ID: Tool[] = ["auto", "arrow", "area", "move", "focus", "rename", "edges"];
@@ -935,11 +936,13 @@ function Layer() {
     /* With areas, the whole picture is the areas and what is drawn in them: a move has its own picture. */
     const drawn = areas.length ? out.map((e, i) => [e, i] as const).filter(([e]) => e.kind === "area" || (e.kind === "stroke" && areaHolding(e, out))) : out.map((e, i) => [e, i] as const);
     const all = await pictureOf(whole, drawn.map(([e, i]) => paintEdit(e, shownN(i, first))), drawn.flatMap(([e]) => namedIn(e)), missing, 1100);
-    const r = await postPress({ kind: "markup", format: 3, target: "coordinator", note: wordsNow() || undefined, summary: summaryOf(out, first), order: doOrder(out).map((i) => i + 1), edits: rows, picture: all, missing: [...missing], view: viewOf() });
+    /* 🪟 WORKSPACE4: marks all on one chat's page in the workspace go to that chat (the coordinator passes them on). */
+    const to = markTarget(out);
+    const r = await postPress({ kind: "markup", format: 3, target: to.target, note: wordsNow() || undefined, summary: summaryOf(out, first), order: doOrder(out).map((i) => i + 1), edits: rows, picture: all, missing: [...missing], view: viewOf() });
     setBusy(false);
     /* 💭 BUBBLE: a send that fails keeps every edit (here and in this browser) for Send again. */
     if (r) { setSaid(`${r} Your edits are kept: press Send again when it's ready.`); useKept.setState({ failed: r }); return; }
-    setSaid(`Sent ${edits.length} ${edits.length === 1 ? "edit" : "edits"} to the coordinator: it reads them on its next turn.`);
+    setSaid(`Sent ${edits.length} ${edits.length === 1 ? "edit" : "edits"} ${to.target === "coordinator" ? "to the coordinator: it reads them on its next turn." : `for ${to.target}: the coordinator passes them on.`}`);
     /* 🌱 GROW: what went stays on the board as ghosts until it is built. */
     keepSent(out, lastAt, (bx) => toPage(bx));
     const said = sentWords(out, wordsNow(), first);
