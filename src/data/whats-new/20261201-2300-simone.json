@@ -1,0 +1,20 @@
+{
+  "commit": "lane",
+  "at": "2026-12-01T23:00:00Z",
+  "added": [
+    {
+      "words": "One pane on the right of every model view: the model as a small picture button (a press opens every take as a grid beside the pane, × or Esc closes it), the take's source in one line, its verdict buttons (Pick, Bad attempt, Try again, each with your words), the question's Tweak, and Size and Pace sliders plus Hurt it that are always shown; each animal's behaviour folds under them",
+      "where": "[data-model-pane]",
+      "open": [],
+      "in": "Model view (Lanterns → a model → In its scene, or any model you open)",
+      "explain": "You said the pane worked like trash, your controls and thumbs down were missing, and there were too many views of one model."
+    }
+  ],
+  "removed": [
+    {
+      "words": "The model picker strip that filled the Behaviour pane, and the source line, Tweak and take differences in the bottom console (they are in the pane now); the chats' question rows fold behind one Questions button",
+      "in": "Model view",
+      "explain": "One place for each thing."
+    }
+  ]
+}
