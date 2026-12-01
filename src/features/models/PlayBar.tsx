@@ -12,6 +12,8 @@
 import * as React from "react";
 import { Pause, Play } from "lucide-react";
 import type { ModelStage } from "./viewer";
+import type { Mark3d } from "@/features/markup/model/session";
+import { MarkPins } from "@/features/markup/model/MarkPins";
 
 type Line = { time: number; duration: number; paused: boolean; fps: number };
 
@@ -23,7 +25,7 @@ export function spaceTaken(t: EventTarget | null): boolean {
   return el.tagName === "INPUT" && !["range", "checkbox", "radio", "button"].includes((el as HTMLInputElement).type);
 }
 
-export function PlayBar({ stage, className, style, slim, onEvent }: { stage: () => ModelStage | null; className?: string; style?: React.CSSProperties; slim?: boolean; onEvent?: (kind: "play" | "pause" | "seek", frame: number) => void }) {
+export function PlayBar({ stage, className, style, slim, onEvent, marks }: { stage: () => ModelStage | null; className?: string; style?: React.CSSProperties; slim?: boolean; onEvent?: (kind: "play" | "pause" | "seek", frame: number) => void; marks?: Mark3d | null }) {
   const [line, setLine] = React.useState<Line | null>(null);
   React.useEffect(() => {
     let raf = 0, last = "";
@@ -82,9 +84,13 @@ export function PlayBar({ stage, className, style, slim, onEvent }: { stage: () 
         style={{ ...key, background: "#ff9238", color: "#1a0d02", border: 0 }} onClick={toggle}>
         {line.paused ? <Play style={{ width: ic, height: ic, marginLeft: 1 }} fill="currentColor" /> : <Pause style={{ width: ic, height: ic }} fill="currentColor" />}
       </button>
-      <input type="range" data-model-play-scrub="" aria-label="Frame" min={1} max={frames} step={1} value={frame}
-        style={{ flex: 1, minWidth: slim ? 80 : 120, height: slim ? 14 : undefined, accentColor: "#ff9238" }}
-        onChange={(e) => seekTo(Number(e.target.value))} />
+      {/* 📍 MARKTIME: the scrubber in a box of its own, so J's marks sit on it at the frames they were drawn on. */}
+      <span data-model-play-track="" style={{ position: "relative", flex: 1, minWidth: slim ? 80 : 120, display: "flex", alignItems: "center" }}>
+        <input type="range" data-model-play-scrub="" aria-label="Frame" min={1} max={frames} step={1} value={frame}
+          style={{ flex: 1, width: "100%", minWidth: 0, margin: 0, height: slim ? 14 : undefined, accentColor: "#ff9238" }}
+          onChange={(e) => seekTo(Number(e.target.value))} />
+        {marks ? <MarkPins session={marks} frames={frames} /> : null}
+      </span>
       <span data-model-play-fps={FPS} title={`Recorded at ${FPS} frames a second (read from the take's keys)`} style={{ fontSize: 10, color: "#a99fc4", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{FPS} fps</span>
       <span data-model-play-frame="" style={{ fontSize: 11.5, color: "#d9d0ee", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{frame} / {frames}</span>
     </div>

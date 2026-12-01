@@ -498,7 +498,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
             </div>
           ) : null}
           <ViewBar stage={getStage} model={m.url ?? m.name} />
-          <PlayBar stage={getStage} slim style={{ flex: 1, minWidth: 230 }} onEvent={(k, f) => notePlay(m.id, k, f)} />
+          <PlayBar stage={getStage} slim style={{ flex: 1, minWidth: 230 }} onEvent={(k, f) => notePlay(m.id, k, f)} marks={session} />
           <ClipSounds stage={getStage} model={m.name} style={{ width: 22, height: 22 }} />
           {/* 💬 QHUB6: every chat's question one press away. 🎬 SIMONE (J: "too many views"): folded behind one button, opened on press. */}
           {askCount ? (
