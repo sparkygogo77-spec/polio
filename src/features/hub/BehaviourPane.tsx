@@ -14,6 +14,7 @@ import type { SimFor } from "./hubData";
 import { readModelList, useModelList } from "@/features/agents/coordpanel/files/data";
 import { pathOf, swapChoices, withPath } from "./simStudio";
 import { useScrapped } from "./scrap";
+import { SourceLine } from "@/features/feed/SourceCard";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)";
 
@@ -67,6 +68,8 @@ export function BehaviourPane({ animals, swap }: { animals: Animal[]; swap?: Swa
           style={{ height: 22, color: any ? INK : DIM, background: "rgba(255,255,255,.08)", border: `1px solid ${EDGE}` }}><ChevronsDownUp className="size-3.5" />Fold all</button>
       </div>
       {swap ? <ModelPick swap={swap} /> : null}
+      {/* 📡 FEEDIN 5 (J, 1 Dec: the source as one line, the controls after it): what this take recreates, when it is in a round. */}
+      {swap ? <SourceLine name={pathOf(swap.url)} style={{ flexWrap: "wrap" }} /> : null}
       {animals.map(({ sim, stage }) => {
         const on = !!open[sim.id];
         const st = stage();

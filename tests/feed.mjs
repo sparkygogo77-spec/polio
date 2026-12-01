@@ -64,6 +64,9 @@ assert.equal(F.refCreature("notes", ["open/notes/refs/sky.png"]), null);
 /* The coordinator column carries the strip of its chats' lanes, above its foot (source check: the board is not opened here). */
 const AM = readFileSync(new URL("../src/features/agents/AgentsManager.tsx", import.meta.url), "utf8");
 assert.match(AM, /<ColumnInspiration codes=\{\[\.\.\.col\.panes, \.\.\.col\.foot\][^]{0,80}?\/>\}\s*\r?\n\s*\{\/\* The foot:/);
+/* 📡 FEEDIN 5: the Simulator's Behaviour pane carries the same one line under its model picker (source check: the Simulator is not opened here). */
+const BP = readFileSync(new URL("../src/features/hub/BehaviourPane.tsx", import.meta.url), "utf8");
+assert.match(BP, /<ModelPick swap=\{swap\} \/> : null\}[^]{0,200}?<SourceLine name=\{pathOf\(swap\.url\)\}/);
 console.log("1. pure: ok");
 
 /* ---- 2. the snapshot and the picks, against a stand-in GitHub ---- */
