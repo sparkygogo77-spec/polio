@@ -22,6 +22,7 @@ import { CAP, feedItems, PICKS_BRANCH, SNAPSHOT_BRANCH, SNAPSHOT_REPO, snapshotP
 import { answerLanes, lanesFileAt, pressLanes } from "./lanes.ts";
 import { groupsOf, readModelProjects, modelFoldersFile } from "./projects.ts";
 import { readGithubToken } from "../merge/token.ts";
+import { readRefs } from "./refs.ts";
 
 export type FeedStatus = { on: boolean; pushedAt: number | null; checkedAt: number | null; applied: number; error: string | null; files: number; bytes: number; skipped: number };
 type Fetch = typeof fetch;
@@ -87,7 +88,9 @@ export function buildSnapshot(lanesFile: string, modelHome?: string, now = Date.
       creatures.push({ id: `creature:${c}`, name: words(c), note: mine.length ? `${mine.length} files${glb ? ` · newest ${glb.name}` : " · no .glb yet"}` : "not started", ...(model ? { model } : {}) });
     }
   } catch { /* no model folders: no creature tiles */ }
-  return { snap: { v: 1, at: now, items: out, creatures, skipped }, files, shrink };
+  /* 📡 FEEDIN 3: the reference pictures chats use, so the laptop's creature tiles show them too. */
+  const refs = readRefs(handovers).map((r) => ({ lane: r.lane, files: r.files.map((f) => take("pictures", join(handovers, f), CAP.picture)).filter((x): x is string => !!x) })).filter((r) => r.files.length);
+  return { snap: { v: 1, at: now, items: out, creatures, skipped, refs }, files, shrink };
 }
 
 /** The biggest picture worth shrinking; bigger ones are left out. */

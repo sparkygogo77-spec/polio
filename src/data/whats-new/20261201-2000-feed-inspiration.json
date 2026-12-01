@@ -1,0 +1,25 @@
+{
+  "commit": "lane",
+  "at": "2026-12-01T20:00:00Z",
+  "added": [
+    {
+      "words": "Each creature in the Feed shows an Inspiration strip: the reference pictures the chats making it work from (the crab has three photos); press one to see it whole",
+      "where": "[data-inspiration]",
+      "open": [
+        "[data-home-key]",
+        "[data-hub-project='mod:lanterns']",
+        "[data-hub-section='feed']"
+      ],
+      "in": "Home → Lanterns → Feed",
+      "explain": "You asked to see the images the chats use as inspiration."
+    },
+    {
+      "words": "Each coordinator column shows the same strip for its chats, above its finished chats",
+      "where": "[data-manager-inspiration]",
+      "open": [],
+      "in": "Builder → the coordinator columns",
+      "explain": "Only columns whose chats have reference pictures show it."
+    }
+  ],
+  "removed": []
+}
