@@ -145,22 +145,22 @@ try {
   const state = () => page.evaluate(() => ({
     open: !!document.querySelector('[data-board-stage] [data-manager-slide="chips-1"]'),
     sets: [...document.querySelectorAll("[data-board-stage] [data-round-set]")].map((e) => [e.getAttribute("data-round-set"), e.getAttribute("data-round-set-chosen"), e.querySelectorAll("[data-manager-slide-option]").length]),
-    chosen: [...document.querySelectorAll("[data-board-stage] [data-round-chosen]")].map((e) => e.getAttribute("data-manager-slide-choose")),
+    chosen: [...document.querySelectorAll("[data-board-stage] [data-round-chosen]")].map((e) => e.closest("[data-manager-slide-option]")?.getAttribute("data-manager-slide-option")),
   }));
   const s0 = await state();
   check("A: the nine pictures show as three sets of three, none chosen yet", s0.sets.length === 3 && s0.sets.every((x) => x[2] === 3 && !x[1]), JSON.stringify(s0.sets));
   const saved = () => posts.filter((p) => p.path === "/lanes/answer" || (p.path === "/lanes/press" && p.kind === "choose"));
-  await page.locator('[data-board-stage] [data-manager-slide-choose="blue-2"]').click({ timeout: 8000 }).catch(() => {});
+  await page.locator('[data-board-stage] [data-manager-slide-choose="blue-2"]').dblclick({ timeout: 8000 }).catch(() => {});
   await page.waitForTimeout(900);
   const s1 = await state();
   await shot("nine-one-chosen");
   check("A: one Choose saves one choice, for its own set only", saved().length === 1 && (saved()[0].answer ?? saved()[0].option) === "blue-2", JSON.stringify(saved()));
   check("A: after one choice the round is still open, with red and green still to choose", s1.open && s1.sets.filter((x) => x[1]).length === 1 && s1.chosen.join() === "blue-2", JSON.stringify(s1));
-  await page.locator('[data-board-stage] [data-manager-slide-choose="red-3"]').click().catch(() => {});
+  await page.locator('[data-board-stage] [data-manager-slide-choose="red-3"]').dblclick().catch(() => {});
   await page.waitForTimeout(900);
   const s2 = await state();
   check("A: after two the round is still open, one set left", s2.open && s2.sets.filter((x) => x[1]).length === 2 && saved().length === 2, JSON.stringify(s2));
-  await page.locator('[data-board-stage] [data-manager-slide-choose="green-1"]').click().catch(() => {});
+  await page.locator('[data-board-stage] [data-manager-slide-choose="green-1"]').dblclick().catch(() => {});
   await page.waitForTimeout(1200);
   const s3 = await state();
   check("A: the third choice is saved on its own and only then is the round done", !s3.open && saved().length === 3 && saved().map((p) => p.answer ?? p.option).join() === "blue-2,red-3,green-1", JSON.stringify({ open: s3.open, saved: saved().map((p) => p.answer ?? p.option) }));
@@ -178,7 +178,7 @@ try {
   await shot("plain-round");
   const plainSets = await page.locator("[data-board-stage] [data-round-set]").count();
   const plainOwner = await page.locator("[data-board-stage] [data-manager-owner] [data-manager-emoji]").first().textContent().catch(() => "");
-  await page.locator('[data-board-stage] [data-manager-slide-choose="b"]').click().catch(() => {});
+  await page.locator('[data-board-stage] [data-manager-slide-choose="b"]').dblclick().catch(() => {});
   await page.waitForTimeout(600);
   const sent = posts.slice(before).filter((p) => p.path === "/lanes/press" && p.kind === "choose");
   check("A: a plain round has no sets and one Choose sends its one press, as before", plainSets === 0 && sent.length === 1 && sent[0].target === "qbar-look-1" && sent[0].option === "b", JSON.stringify(sent));

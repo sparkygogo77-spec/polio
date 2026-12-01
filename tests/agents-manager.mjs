@@ -403,7 +403,7 @@ try {
     await page.mouse.wheel(0, 300);
     await page.waitForTimeout(300);
     check("D: the wheel steps too, once the slide has no further to scroll", (await page.locator("[data-manager-slides]").getAttribute("data-slide-at")) === "1");
-    await page.locator('[data-manager-slide-choose="b"]').click();
+    await page.locator('[data-manager-slide-choose="b"]').dblclick();
     await waitFor(page, () => !document.querySelector("[data-manager-slides]"), null, 5000);
     const cp = posts.find((p) => p.path === "/lanes/press" && p.kind === "choose");
     check("D: Choose on a picture round saves the pick for the coordinator, and the columns return after the last one", cp?.target === "round-1" && cp.option === "b" && (await page.locator("[data-manager-slides]").count()) === 0, JSON.stringify(cp));
