@@ -41,7 +41,7 @@ import { AskCard, AskDone, AskJump, askingChats, useTurnAsks, type AskItem, type
 import { StripDrop } from "./StripDrop";
 import { BigPicture, LinePicture } from "./LinePicture";
 import { lineColours } from "./textPrefs";
-import { healTokens, insertAt, lineOfTag, partsOf, picTags, picToken, retag, setIterations, tokensIn } from "./inlineTokens";
+import { answerWithPictures, healTokens, insertAt, lineOfTag, partsOf, picTags, picToken, retag, setIterations, tokensIn } from "./inlineTokens";
 import { questionContext, useShownOption } from "../shownOption";
 
 
@@ -433,6 +433,19 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     if ((kind === "say" || kind === "note") && foldedLines.length && coord && !busy && !toNew) {
       const d = draftOf();
       if (await sendParked([...foldedLines, ...(d ? [{ id: "draft", at: "", ...d, text: words }] : [])], kind === "note")) { unpark(foldedLines.map((p) => p.id)); setText(""); clearKept(); clearPictures(); }
+      return;
+    }
+    /* 🔠 QBOARD (J's answer to spiderhunt-3, 1 Dec 18:31, came in as "[pic 1]…" with no picture): an answer with
+       pictures pasted in sends them first, as a note on the question, then the answer naming them. */
+    if (kind === "answer" && pictureCount && coord && !busy) {
+      const aid = answerId ?? question?.id ?? null;
+      const d = draftOf();
+      if (!aid || !d) return;
+      if (!(await sendParked([{ id: "draft", at: "", ...d, text: `Pictures for my answer to ${aid}: ${words}` }], true))) return;
+      const r = await post(ANSWER_URL, { id: aid, answer: answerWithPictures(words) });
+      if (!r.ok) { setSays(`${r.says} The pictures went as a note.`); return; }
+      setText(""); clearKept(); clearPictures();
+      setSays("Answered, with your pictures. The coordinator reads it on its next turn.");
       return;
     }
     /* 🅿️ PARK: pictures pasted on the box go with the words (and any kept edits) as one message. */

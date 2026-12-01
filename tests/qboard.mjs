@@ -77,5 +77,21 @@ const rf = src("src/features/agents/coordpanel/files/RoundFiles.tsx");
 check("Takes by round draws model entries with clip chips and a Scene mark", /groupTakes\(r\.takes\)/.test(rf) && /data-cpanel-round-clip=/.test(rf) && /data-cpanel-round-kind=/.test(rf));
 check("the feed keeps each take's clip", /clip: words\(o\?\.clip\)\.trim\(\)/.test(src("src/features/agents/lanes.ts")) && /o\.clip \? \{ clip: o\.clip \}/.test(src("src/features/agents/askRow.ts")));
 
+/* QBOARD 2 (C55, from J's answer to spiderhunt-3 "[pic 1]i should be able to delete my line here"). */
+const IT = await import("../src/features/agents/panel/inlineTokens.ts");
+check("an answer's [pic N] names its picture, not a bare token", IT.answerWithPictures("[pic 1]i should be able to delete my line here") === "[picture 1, in the note sent with this answer] i should be able to delete my line here", IT.answerWithPictures("[pic 1]i should be able to delete my line here"));
+const mv = src("src/features/agents/panel/MessageVoid.tsx");
+check("an answer with pictures sends them first, as a note", /kind === "answer" && pictureCount[^]{0,400}?sendParked\([^]{0,200}?, true\)[^]{0,200}?answerWithPictures\(words\)/.test(mv));
+const vb = src("src/features/verdict/VerdictButtons.tsx");
+check("a verdict line has a × that closes it", /data-verdict-close=\{open\}[^]{0,300}?setOpen\(null\); setWords\(""\)/.test(vb));
+check("a given verdict can be deleted", /data-verdict-clear=\{option\}[^]{0,400}?clearVerdict\(question, option\)/.test(vb));
+const { textZoom } = await import("../src/features/agents/inbox/qboardLook.ts");
+check("text zoom is 1 at the default size", textZoom(DEFAULT_LOOK) === 1, textZoom(DEFAULT_LOOK));
+check("text zoom grows with A+", textZoom({ ...DEFAULT_LOOK, size: 1.5 }) === 1.25, textZoom({ ...DEFAULT_LOOK, size: 1.5 }));
+check("the in-chat question follows the text size", /style=\{\{ zoom, cursor: "pointer"/.test(src("src/features/agents/coordpanel/QuestionInChat.tsx")));
+check("the Feed follows the text size", /data-text-zoom=\{zoom\} style=\{\{ zoom, display: "flex"/.test(src("src/features/feed/FeedView.tsx")));
+check("Takes by round follows the text size", /data-text-zoom=\{zoom\} style=\{\{ zoom, padding/.test(src("src/features/agents/coordpanel/files/RoundFiles.tsx")));
+check("Since folds to one line with only the question showing", /look\.detail === "question"[^]{0,200}?data-qboard-since=/.test(src("src/features/agents/inbox/InboxShelf.tsx")));
+
 console.log(bad ? `${bad} failed` : "all ok");
 process.exit(bad ? 1 : 0);
