@@ -83,6 +83,18 @@ if (R) {
   } finally { rmSync(pleo, { recursive: true, force: true }); }
 }
 
+// The Builder tile's logic (src/features/agents/renders/renderRows.ts, import-free).
+let V;
+try { V = await import("../src/features/agents/renders/renderRows.ts"); } catch (e) { check("the tile's renderRows.ts loads", false, e.message); }
+if (V) {
+  const rows = V.rowsOf({ renders: [{ lane: "SPIDERHUNT", what: "web", frame: 12, frames: 48, minutes: 7, v: 123, updated: 1 }, { lane: "../x", what: "bad" }, { lane: "CRAB2", frame: null, frames: 0, minutes: 0, v: null, updated: 2 }] });
+  check("the tile keeps good rows and drops a path-shaped lane", rows.length === 2 && rows[1].frames === null);
+  check("progress reads 'frame 12 of 48 · 7 min' and 'just started'", V.progressOf(rows[0]) === "frame 12 of 48 · 7 min" && V.progressOf(rows[1]) === "just started", V.progressOf(rows[0]));
+  check("the picture address changes only with the job's new frame", V.pictureOf("http://h", rows[0]) === "http://h/lanes/renders/SPIDERHUNT.png?v=123" && V.pictureOf("http://h", rows[1]) === null);
+  check("twice a second at most while one runs; every 15 s with none; nothing shut or hidden", V.nextPoll(rows, true, true) === 500 && V.nextPoll([], true, true) === 15000 && V.nextPoll(rows, true, false) === null && V.nextPoll(rows, false, true) === null);
+  check("the bar shows how far along", V.shareOf(rows[0]) === 0.25 && V.shareOf(rows[1]) === null);
+}
+
 const pass = results.filter(Boolean).length;
 console.log(`\n${pass} passed, ${results.length - pass} failed`);
 process.exit(pass === results.length ? 0 : 1);

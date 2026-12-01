@@ -9,6 +9,7 @@
  * Blender's Z-up is the glTF exporter's Y-up, so Blender front (from -Y) is
  * +Z here, Blender right (+X) is +X, and Blender top (+Z) is +Y.
  */
+import { deadZone, hurtClip, hurtRed, keepInBox, outOfBox, type V3 } from "@/features/hub/simRules";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -216,7 +217,7 @@ export class ModelStage {
   /** The file's own glTF animations, playing on a loop by themselves. */
   private mixer: THREE.AnimationMixer | null = null;
   /** 🏠 HUB 5: the creature's own scene round it (`setWorld`), or null. */
-  private world: { env: THREE.Object3D; person: THREE.Object3D; look: THREE.Object3D; last: THREE.Vector3; water: boolean; props: THREE.Object3D[]; clips: THREE.AnimationClip[]; moves: Record<string, { distance: number; time: number }>; sky: THREE.Color; deep: THREE.Color; under: THREE.FogExp2; far: THREE.Fog } | null = null;
+  private world: { env: THREE.Object3D; person: THREE.Object3D; look: THREE.Object3D; last: THREE.Vector3; base: THREE.Vector3; bounds: { min: V3; max: V3 }; margin: number; low: number; grounds: Map<string, number | null>; follow: V3; sway: number; hurtAt: number; back: string | null; reds: Map<THREE.Material, { c: THREE.Color; i: number }>; water: boolean; props: THREE.Object3D[]; clips: THREE.AnimationClip[]; moves: Record<string, { distance: number; time: number }>; sky: THREE.Color; deep: THREE.Color; under: THREE.FogExp2; far: THREE.Fog } | null = null;
   private clips: THREE.AnimationClip[] = [];
   private lastPlay = 0;
   /**
@@ -538,7 +539,14 @@ export class ModelStage {
     all.getCenter(this.whole.center);
     this.whole.radius = Math.max(all.getSize(new THREE.Vector3()).length() / 2, this.radius);
     const sky = new THREE.Color("#9cc8e8"), deep = new THREE.Color("#0b3550");
-    this.world = { env, person, look: body, last: body.getWorldPosition(new THREE.Vector3()), water: w.water, props, clips: [...this.clips], moves: {}, sky, deep, under: new THREE.FogExp2(deep.getHex(), 0.014), far: new THREE.Fog(sky.getHex(), 90, 320) };
+    /* 🎬 SIMSTUDIO part 2: the box it lives in (the scene's), how far its centre sits above its lowest point, the camera's still spot. */
+    /* J, 1 Dec ~19:45 (camera inside the mammoth, "a mess of inner box faces … just the shell?"): a creature is drawn as a shell, front faces only. */
+    root.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; for (const mat of (Array.isArray(m.material) ? m.material : [m.material])) if (mat && mat.side !== THREE.FrontSide) { mat.side = THREE.FrontSide; mat.needsUpdate = true; } });
+    const restAt = body.getWorldPosition(new THREE.Vector3());
+    const own = new THREE.Box3().setFromObject(root);
+    const span = own.getSize(new THREE.Vector3());
+    const bounds = { min: all.min.toArray() as V3, max: all.max.toArray() as V3 };
+    this.world = { env, person, look: body, last: restAt.clone(), base: root.position.clone(), bounds, margin: Math.min(6, Math.max(1, Math.max(span.x, span.z) * 0.35)), low: Math.max(0.2, Math.min(restAt.y - own.min.y, span.y * 0.5)), grounds: new Map(), follow: restAt.toArray() as V3, sway: Math.min(6, Math.max(1.5, Math.max(span.x, span.y, span.z) * 0.4)), hurtAt: -1, back: null, reds: new Map(), water: w.water, props, clips: [...this.clips], moves: {}, sky, deep, under: new THREE.FogExp2(deep.getHex(), 0.014), far: new THREE.Fog(sky.getHex(), 90, 320) };
     const at = body.getWorldPosition(new THREE.Vector3());
     const size = Math.min(60, Math.max(4, new THREE.Box3().setFromObject(body).getSize(new THREE.Vector3()).length()));
     this.controls.target.copy(at);
@@ -572,14 +580,38 @@ export class ModelStage {
   private rideWorld(dt = 0) {
     const w = this.world;
     if (!w) return;
+    /* 🎬 SIMSTUDIO part 2 (J: "every model is bound by its display box (sea floor, walls)"): the clip moves the body, the
+       box pulls it back in: the root is shifted by however far the body went out, so it slides along a wall or the floor. */
+    const root = this.root;
+    if (root) {
+      root.position.copy(w.base);
+      root.updateMatrixWorld(true);
+      const raw = w.look.getWorldPosition(new THREE.Vector3());
+      const kept = keepInBox(raw.toArray() as V3, w.bounds, w.margin, this.groundAt(raw.x, raw.z), w.low);
+      if (kept[0] !== raw.x || kept[1] !== raw.y || kept[2] !== raw.z) { root.position.add(new THREE.Vector3(...kept).sub(raw)); root.updateMatrixWorld(true); }
+    }
     const here = w.look.getWorldPosition(new THREE.Vector3());
-    const d = here.clone().sub(w.last);
+    /* J: "the screen shouldn't move with the animation": the camera stays put while the body sways near its spot and is
+       dragged only by the part of a move that goes somewhere. */
+    const was = w.follow;
+    w.follow = deadZone(was, here.toArray() as V3, w.sway);
+    const d = new THREE.Vector3(w.follow[0] - was[0], w.follow[1] - was[1], w.follow[2] - was[2]);
     if (d.lengthSq() > 1e-8) { this.camera.position.add(d); this.controls.target.add(d); this.dirty = true; }
+    /* J (same picture): the camera never goes inside a creature: out of its box, along the way it looks from. */
+    if (root) {
+      const own = new THREE.Box3();
+      root.traverseVisible((o) => { if ((o as THREE.Mesh).isMesh && !w.props.some((p) => p === o || p.getObjectById(o.id))) own.union(new THREE.Box3().setFromObject(o, false)); });
+      const out = own.isEmpty() ? null : outOfBox(this.camera.position.toArray() as V3, { min: own.min.toArray() as V3, max: own.max.toArray() as V3 }, 0.4);
+      if (out) { this.camera.position.set(...out); this.dirty = true; }
+    }
+    if (here.distanceToSquared(w.last) > 1e-8) this.dirty = true;
+    const step = here.clone().sub(w.last);
     w.last.copy(here);
-    if (dt > 0 && this.mixer && d.length() < 20) for (const a of (this.mixer as unknown as { _actions: THREE.AnimationAction[] })._actions) {
+    this.flashHurt();
+    if (dt > 0 && this.mixer && step.length() < 20) for (const a of (this.mixer as unknown as { _actions: THREE.AnimationAction[] })._actions) {
       if (!a.isRunning()) continue;
       const m = (w.moves[a.getClip().name] ??= { distance: 0, time: 0 });
-      m.distance += d.length(); m.time += dt;
+      m.distance += step.length(); m.time += dt;
     }
     const under = w.water && this.camera.position.y < 0;
     const bg = under ? w.deep : w.sky;
@@ -591,6 +623,73 @@ export class ModelStage {
       for (const o of w.props) { const n = THREE.PropertyBinding.sanitizeNodeName(o.name); o.visible = on.some((c) => c.tracks.some((t) => t.name.startsWith(`${n}.`))); }
     }
   }
+
+  /** 🎬 SIMSTUDIO part 2: the scene's ground (not water) under a spot, asked once per 2-block cell. */
+  private groundAt(x: number, z: number): number | null {
+    const w = this.world;
+    if (!w) return null;
+    const key = `${Math.round(x / 2)},${Math.round(z / 2)}`;
+    if (!w.grounds.has(key)) {
+      const hit = new THREE.Raycaster(new THREE.Vector3(Math.round(x / 2) * 2, w.bounds.max[1] + 50, Math.round(z / 2) * 2), new THREE.Vector3(0, -1, 0)).intersectObject(w.env, true).find((h) => !/water/i.test(h.object.name));
+      w.grounds.set(key, hit?.point.y ?? null);
+    }
+    return w.grounds.get(key) ?? null;
+  }
+
+  /**
+   * 🎬 SIMSTUDIO part 2 (J: "hurt = instant damage and its hurt reaction with the red damage flash like in game, not a
+   * video"): at once, the model goes red for half a second as in Minecraft and plays its hurt clip once (when the file
+   * has one), then goes back to what it was doing.
+   */
+  hurt(): boolean {
+    const w = this.world;
+    if (!w || !this.root) return false;
+    w.hurtAt = performance.now();
+    const clip = hurtClip(w.clips);
+    if (clip && this.mixer) {
+      const was = this.clips[0];
+      if (was && was !== clip) w.back = was.name;
+      this.mixer.stopAllAction();
+      this.clips = [clip];
+      const a = this.mixer.clipAction(clip).reset().setLoop(THREE.LoopOnce, 1);
+      a.clampWhenFinished = true;
+      a.play();
+      const done = (e: { action: THREE.AnimationAction }) => {
+        if (e.action !== a) return;
+        this.mixer?.removeEventListener("finished", done);
+        const back = w.back; w.back = null;
+        if (back && this.world === w) this.playOnly(back);
+      };
+      this.mixer.addEventListener("finished", done);
+      this.paused = false;
+    }
+    this.flashHurt();
+    this.dirty = true;
+    return true;
+  }
+
+  /** The red of a hurt, on every material of the model (put back as it was once the half second is over). */
+  private flashHurt() {
+    const w = this.world;
+    if (!w || !this.root || w.hurtAt < 0) return;
+    const red = hurtRed((performance.now() - w.hurtAt) / 1000);
+    this.root.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      for (const mat of (Array.isArray(m.material) ? m.material : [m.material]) as THREE.MeshStandardMaterial[]) {
+        if (!mat?.emissive) continue;
+        if (!w.reds.has(mat)) w.reds.set(mat, { c: mat.emissive.clone(), i: mat.emissiveIntensity });
+        const was = w.reds.get(mat)!;
+        mat.emissive.copy(was.c).lerp(new THREE.Color("#ff1a1a"), red * 0.75);
+        mat.emissiveIntensity = was.i + (1 - was.i) * red;
+      }
+    });
+    if (red === 0) { w.hurtAt = -1; w.reds.clear(); }
+    this.dirty = true;
+  }
+
+  /** 🎬 SIMSTUDIO part 2: how red the hurt is now (0 to 1), for tests. */
+  hurtNow(): number { const w = this.world; return w && w.hurtAt >= 0 ? hurtRed((performance.now() - w.hurtAt) / 1000) : 0; }
 
   /** 🏠 HUB 5: each clip's speed and distance as measured while it played here (blocks/s, blocks per run of the clip). */
   clipMoves(): Record<string, { speed: number; distance: number }> {
@@ -604,12 +703,14 @@ export class ModelStage {
   }
 
   /** 🏠 HUB 5: what the world shows now (tests, the Behaviour pane). */
-  worldState(): { on: boolean; look: number[]; camera: number[]; person: number[]; props: string[]; under: boolean; clips: { name: string; duration: number; running: boolean }[] } | null {
+  worldState(): { on: boolean; look: number[]; camera: number[]; inside: boolean; red: number; person: number[]; props: string[]; under: boolean; clips: { name: string; duration: number; running: boolean }[] } | null {
     const w = this.world;
     if (!w) return null;
     const r = (v: THREE.Vector3) => v.toArray().map((x) => Math.round(x * 100) / 100);
     const on = this.clips[0];
-    return { on: true, look: r(w.look.getWorldPosition(new THREE.Vector3())), camera: r(this.camera.position), person: r(w.person.position), props: w.props.filter((o) => o.visible).map((o) => o.name), under: w.water && this.camera.position.y < 0, clips: w.clips.map((c) => ({ name: c.name, duration: c.duration, running: c === on })) };
+    const at = w.look.getWorldPosition(new THREE.Vector3());
+    const inside = at.x >= w.bounds.min[0] && at.x <= w.bounds.max[0] && at.z >= w.bounds.min[2] && at.z <= w.bounds.max[2];
+    return { on: true, look: r(at), camera: r(this.camera.position), inside, red: this.hurtNow(), person: r(w.person.position), props: w.props.filter((o) => o.visible).map((o) => o.name), under: w.water && this.camera.position.y < 0, clips: w.clips.map((c) => ({ name: c.name, duration: c.duration, running: c === on })) };
   }
 
   /** Draws one frame: through the true light when floating. */

@@ -10,7 +10,9 @@
  * with one press to start each, until their studios exist. A press on a model opens it in the Model view.
  */
 import * as React from "react";
-import { ArrowLeft, Box, Check, Clapperboard, Lamp, MessageCircleQuestion, Mountain, Play, Plus } from "lucide-react";
+import { ArrowLeft, Box, Check, Clapperboard, Lamp, MessageCircleQuestion, Mountain, Play, Plus, Trash2, Undo2 } from "lucide-react";
+import { scrap, unscrap, useScrapped } from "./scrap";
+import { notScrapped } from "./simStudio";
 import { create } from "zustand";
 import { modelUrl, previewUrl, readModelList, useModelList, usePreview } from "@/features/agents/coordpanel/files/data";
 import { colourOf } from "@/features/agents/coordpanel/files/folders";
@@ -93,6 +95,8 @@ function Orbit({ mod, models, tint }: { mod: string; models: LibModel[]; tint: s
 
 function ModelCard({ mod, modName, m, tint, done }: { mod: string; modName: string; m: LibModel; tint: string; done: boolean }) {
   const glb = glbOf(m);
+  /* 🎬 SIMSTUDIO part 1 (J, 1 Dec: "I should be able to scrap them"): Scrap asks once, then the model goes to the Trash. */
+  const [sure, setSure] = React.useState(false);
   const scene = sceneOf(m.id);
   return (
     <div data-hub-model={m.id} data-done={done ? "" : undefined} style={{ display: "flex", flexDirection: "column", gap: 10, padding: 12, borderRadius: 14, border: `1px solid ${EDGE}`, boxShadow: done ? undefined : `inset 0 3px 0 ${tint}`, background: "rgba(10,8,26,0.5)", opacity: done ? 0.7 : 1 }}>
@@ -107,7 +111,16 @@ function ModelCard({ mod, modName, m, tint, done }: { mod: string; modName: stri
         </span>
         <button type="button" data-hub-done={m.id} aria-pressed={done} title={done ? "Marked finished: press to put it back up top" : "Mark finished: it moves down the list"} onClick={() => toggleDone(m.id)} {...down}
           style={{ ...press, marginLeft: "auto", display: "flex", alignItems: "center", gap: 4, height: 24, padding: "0 8px", borderRadius: 7, border: `1px solid ${done ? "#7dff8a" : EDGE}`, background: "transparent", color: done ? "#7dff8a" : DIM, font: `700 11px ${SANS}` }}><Check size={12} />{done ? "Finished" : "Finish"}</button>
+        <button type="button" data-hub-scrap={m.id} title={`Scrap ${m.name}: it goes to the Trash (its files stay; put it back any time)`} aria-label={`Scrap ${m.name}`} onClick={() => setSure(true)} {...down}
+          style={{ ...press, display: "grid", placeItems: "center", width: 24, height: 24, borderRadius: 7, border: `1px solid ${EDGE}`, background: "transparent", color: DIM }}><Trash2 size={12} /></button>
       </div>
+      {sure ? (
+        <div data-hub-scrap-sure={m.id} style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 8px", borderRadius: 9, border: "1px solid #ff6b6b88", background: "rgba(255,80,80,.1)", color: INK, font: `600 12px ${SANS}` }}>
+          Scrap {m.name}?
+          <button type="button" data-hub-scrap-yes={m.id} onClick={() => { setSure(false); scrap(m.id, m.name); }} {...down} style={{ ...press, marginLeft: "auto", height: 24, padding: "0 10px", borderRadius: 7, border: "1px solid #ff6b6b", background: "#ff6b6b33", color: INK, font: `700 12px ${SANS}` }}>Scrap</button>
+          <button type="button" data-hub-scrap-no={m.id} onClick={() => setSure(false)} {...down} style={{ ...press, height: 24, padding: "0 10px", borderRadius: 7, border: `1px solid ${EDGE}`, background: "transparent", color: DIM, font: `700 12px ${SANS}` }}>Keep</button>
+        </div>
+      ) : null}
       {m.kind === "Creature" ? (
         <button type="button" data-hub-scene={m.id} disabled={!glb} title={glb ? `Open ${m.name} in its scene (${scene.label}${scene.wanted ? `; wanted: ${scene.wanted}` : ""}) to judge its size and play it` : `${m.name}: no .glb yet to put in a scene`} onClick={() => openSandbox(mod, modName, m)} {...down}
           style={{ ...press, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, height: 30, borderRadius: 9, border: `1px solid ${glb ? tint : EDGE}`, background: glb ? `${tint}22` : "transparent", color: glb ? INK : DIM, font: `700 13px ${SANS}`, cursor: glb ? "pointer" : "default" }}><Mountain size={14} />In its scene · {scene.label}</button>
@@ -180,6 +193,8 @@ export function ModPage() {
   React.useEffect(() => { void readModelList(); }, []);
   const project = list?.projects.find((p) => p.id === mod) ?? null;
   const lib = React.useMemo(() => modLibrary(project?.groups ?? [], done), [project, done]);
+  const scrapped = useScrapped((s) => s.list);
+  const [trash, setTrash] = React.useState(false);
   if (!mod) return null;
   const name = project?.name ?? "Lanterns";
   const tint = colourOf(`models:${mod}`);
@@ -188,7 +203,7 @@ export function ModPage() {
     <section data-hub-mod={mod} data-section={section} style={{ display: "flex", flexDirection: "column", gap: 16, padding: "16px 36px 28px" }}>
       <style>{"@keyframes hub-spin{to{rotate:360deg}}"}</style>
       <div style={{ display: "flex", alignItems: "center", gap: 24, paddingRight: 190 }}>
-        <Orbit mod={mod} models={lib.models} tint={tint} />
+        <Orbit mod={mod} models={notScrapped(lib.models, scrapped)} tint={tint} />
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <button type="button" data-hub-mod-back="" onClick={() => openMod(null)} {...down}
             style={{ ...press, alignSelf: "flex-start", display: "flex", alignItems: "center", gap: 6, height: 26, padding: "0 10px", borderRadius: 7, border: `1px solid ${EDGE}`, background: "transparent", color: DIM, font: `700 12px ${SANS}` }}><ArrowLeft size={13} />My projects</button>
@@ -203,8 +218,20 @@ export function ModPage() {
         </div>
       </div>
       {section === "models" ? (
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        {scrapped.length ? (
+          <div data-hub-trash="" data-open={trash ? "" : undefined} style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            <button type="button" data-hub-trash-toggle="" aria-expanded={trash} onClick={() => setTrash(!trash)} {...down}
+              style={{ ...press, display: "flex", alignItems: "center", gap: 6, height: 26, padding: "0 10px", borderRadius: 7, border: `1px solid ${EDGE}`, background: "transparent", color: DIM, font: `700 12px ${SANS}` }}><Trash2 size={12} />Trash · {scrapped.length}</button>
+            {trash ? scrapped.map((s) => (
+              <button key={s.id} type="button" data-hub-unscrap={s.id} title={`Put ${s.name} back`} onClick={() => unscrap(s.id)} {...down}
+                style={{ ...press, display: "flex", alignItems: "center", gap: 5, height: 26, padding: "0 10px", borderRadius: 13, border: `1px solid ${tint}55`, background: "rgba(8,6,20,0.55)", color: INK, font: `600 12px ${SANS}` }}><Undo2 size={12} />{s.name}</button>
+            )) : null}
+          </div>
+        ) : null}
         <div data-hub-models="" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 14 }}>
-          {lib.models.map((m) => <ModelCard key={m.id} mod={mod} modName={name} m={m} tint={tint} done={done.includes(m.id)} />)}
+          {notScrapped(lib.models, scrapped).map((m) => <ModelCard key={m.id} mod={mod} modName={name} m={m} tint={tint} done={done.includes(m.id)} />)}
+        </div>
         </div>
       ) : section === "animations" ? (
         <div data-hub-animations="" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 10 }}>

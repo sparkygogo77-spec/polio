@@ -1,0 +1,18 @@
+{
+  "commit": "lane",
+  "at": "2026-12-01T23:00:00Z",
+  "added": [
+    {
+      "words": "In a creature's scene it now stays inside the scene (walls and sea floor stop it), the camera keeps still while it sways and never goes inside it, creatures are drawn as a shell only, and Hurt it in the Behaviour pane flashes it red at once as in the game and plays its hurt move",
+      "where": "[data-sim-hurt]",
+      "open": [
+        "[data-home-key]",
+        "[data-hub-project='mod:lanterns']",
+        "[data-hub-scene='creature:shark']"
+      ],
+      "in": "Home → Lanterns → a creature's In its scene",
+      "explain": "The red lasts half a second (Minecraft's 10 ticks); then it carries on with what it was doing."
+    }
+  ],
+  "removed": []
+}

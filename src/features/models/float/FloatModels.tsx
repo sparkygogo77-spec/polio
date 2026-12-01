@@ -19,6 +19,9 @@ import { QuestionRow, TakeDiff, TakeTweak, useAskTone } from "@/features/agents/
 import { ViewBar } from "../ViewBar";
 import { readCycle, stepFrom } from "../CycleBar";
 import { RoundDesk, TakeLine, useTakeRound, type PickedPart } from "../RoundDesk";
+import { SourceCard } from "@/features/feed/SourceCard";
+import { modelTake } from "@/features/agents/shownOption";
+import { HELPER_ORIGIN } from "@/features/agents/context";
 import { roundCycle } from "../roundmix";
 import { useRoundDesk } from "../deskstore";
 import { Mark3dPanel } from "@/features/markup/model/Mark3dPanel";
@@ -30,6 +33,7 @@ import type { Adhere } from "@/features/markup/model/correction";
 import { SplitStage } from "../split/SplitStage";
 import { BehaviourPane } from "@/features/hub/BehaviourPane";
 import { simFor } from "@/features/hub/hubData";
+import { pathOf } from "@/features/hub/simStudio";
 import { linkStep, shareFrames, trioStep, useCompare } from "../split/compare";
 import { addFloating, bringToCentre, centreOf, setColumns, readCameraWith, takeCarried, besideFloating, focusFloating, loadFloating, moveFloating, registerSink, removeFloating, selectFloating, setStageBg, settleFloating, keepView, readView, keepMarks, readMarks, takePendingView, useLostView, STAGE_BGS, bgFill, sourceOf, stepModel, useFloatModels, viewModel, type FloatModel, type FloatSource, type StageBg } from "./store";
 
@@ -308,6 +312,16 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
     const next = m.url ? stepFrom(cycle, m.url, by) : null;
     if (next) stepModel(m.id, { ...next, project: m.project, ext: m.ext }, pageNow());
   }, [m.id, m.url, m.project, m.ext, cycle]);
+  /* 📡 FEEDIN 4: the Source card's ‹ ›: the next take of this round that has a model, through the Helper's Lanterns project. */
+  const stepRound = React.useCallback((by: number) => {
+    if (!round) return;
+    const opts = round.round.options, at = opts.indexOf(round.option);
+    for (let i = 1; i <= opts.length; i++) {
+      const o = opts[(((at + by * i) % opts.length) + opts.length) % opts.length]!;
+      const t = modelTake(o, HELPER_ORIGIN);
+      if (t && o !== round.option) { stepModel(m.id, { name: t.name, url: t.url, project: m.project, ext: "glb" }, pageNow()); return; }
+    }
+  }, [round, m.id, m.project]);
   React.useEffect(() => {
     if (!ctrl || at < 0 || cycle.length < 2) return;
     const key = (e: KeyboardEvent) => {
@@ -367,7 +381,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       title={side ? undefined : focused ? "Drag turns · Shift-drag, right or middle drag moves · wheel zooms" : undefined}
     >
       <div ref={host} data-float-canvas="" className="h-full w-full" />
-      {!side && m.url && simFor(m.url) ? <BehaviourPane animals={[{ sim: simFor(m.url)!, stage: getStage }]} /> : null}
+      {!side && m.url && (simFor(m.url) || /^creatures\//i.test(pathOf(m.url))) ? <BehaviourPane animals={simFor(m.url) ? [{ sim: simFor(m.url)!, stage: getStage }] : []} swap={{ url: m.url, to: (src) => stepModel(m.id, { ...src, project: m.project }, pageNow()) }} /> : null}
       {side ? (
         /* 🎥 TAKEVIEW (J: "you have to swap to use the controls there"): a press brings this take to the centre. */
         <button type="button" data-take-to-centre={m.id} aria-label={`Bring ${m.name} to the centre`} title={`${m.name}: its climax, playing. Press to bring it to the centre.`}
@@ -491,6 +505,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
         </aside>
       ) : null}
       {ctrl && desk && !panel ? <RoundDesk stage={getStage} name={m.name} picked={part} onClose={() => setDesk(false)} /> : null}
+      {/* 📡 FEEDIN 4: the Source card beside a round's take: what it recreates and where it took inspiration; ‹ › step the round. */}
+      {ctrl && round && !panel ? <SourceCard round={round.round} take={round.option} at={Math.max(0, round.round.options.indexOf(round.option))} of={round.round.options.length} onStep={stepRound} /> : null}
       {focused ? null : <>
       <div
         data-float-model-head=""

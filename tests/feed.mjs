@@ -178,6 +178,49 @@ if (url) {
     assert.ok(insp.filter((x) => /crab/.test(x.tile ?? "")).length >= 3, "the crab lane's pictures are on the crab (other lanes' land on their own creature)");
     if (process.argv[3]) await page.screenshot({ path: process.argv[3] });
     console.log(`3. Builder: ok (${got.from}: ${got.status})`);
+
+    /* ---- 4. 📡 FEEDIN 4: the Source card. A stand-in round (added to the dev server's own lanes read) whose take A
+       recreates SPIDERLEGS's real giant huntsman reference and take B is a free variation, each with a real model. ---- */
+    const LL = "C:/Users/Josh/Documents/LanternLive/creatures/mammoth";
+    const SRC = { id: "feedin-src", title: "Source card check", at: new Date().toISOString(), options: [
+      { key: "a", label: "Giant huntsman legs", picture: "handovers/open/spiderlegs/round-1/giant_huntsman-ref.png", glb: `${LL}/mammoth_r3_t5.glb`, ref: "handovers/open/spiderlegs/round-1/giant_huntsman-ref.png", why: "recreates giant huntsman: long flat sweep" },
+      { key: "b", label: "Own idea", picture: "handovers/open/spiderlegs/round-1/orb_weaver-ref.png", glb: `${LL}/mammoth_r3_t6.glb`, why: "no reference, a shorter crouch" },
+    ] };
+    const p2 = await browser.newPage({ viewport: { width: 1500, height: 950 } });
+    await p2.route(/127\.0\.0\.1:47821/, async (r) => {
+      if (r.request().method() === "OPTIONS") return r.fulfill({ status: 204, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "GET,POST" } });
+      if (r.request().method() !== "GET") return r.abort();
+      const res = await r.fetch({ headers: { ...r.request().headers(), origin: "https://polio-two.vercel.app" } }).catch(() => null);
+      if (!res) return r.abort();
+      return r.fulfill({ response: res, headers: { ...res.headers(), "access-control-allow-origin": "*" } });
+    });
+    await p2.route(/\/api\/lanes$/, async (r) => {
+      const res = await r.fetch(); const j = await res.json();
+      if (j.feed) { j.feed.iterations = [SRC, ...(j.feed.iterations ?? [])]; }
+      return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(j) });
+    });
+    await p2.goto(`${url}/home`, { waitUntil: "domcontentloaded" });
+    await p2.waitForSelector("[data-hub-project='mod:lanterns']", { timeout: 120_000 });
+    await p2.click("[data-hub-project='mod:lanterns']");
+    await p2.click("[data-hub-section='feed']", { timeout: 20_000 });
+    const card = p2.locator("[data-feed-item='feedin-src']");
+    await card.waitFor({ timeout: 30_000 });
+    await p2.waitForFunction(() => { const i = document.querySelector("[data-feed-item='feedin-src'] [data-feed-recreates] img"); return i && i.complete && i.naturalWidth > 0; }, null, { timeout: 20_000 }).catch(async (e) => { console.log("DEBUG", (await card.locator("[data-feed-option='a']").innerHTML()).slice(0, 900)); throw e; });
+    assert.match(await card.locator("[data-feed-option='a']").innerText(), /Recreates[\s\S]*giant huntsman/);
+    assert.match(await card.locator("[data-feed-option='b'] [data-feed-free]").innerText(), /Free variation/);
+    await card.locator("[data-feed-3d='a']").click();
+    const src = p2.locator("[data-source-card='feedin-src']").first();
+    await src.waitFor({ timeout: 60_000 });
+    assert.equal(await src.getAttribute("data-take"), "a");
+    await p2.waitForFunction(() => { const i = document.querySelector("[data-source-card] [data-source-pic]"); return i && i.complete && i.naturalWidth > 0; }, null, { timeout: 20_000 });
+    assert.match(await src.locator("[data-source-why]").innerText(), /giant huntsman/);
+    if (process.argv[3]) await p2.screenshot({ path: process.argv[3].replace(/(\.\w+)$/, "-source$1") });
+    await src.locator("[data-source-step='1']").click();
+    await p2.waitForFunction(() => document.querySelector("[data-source-card]")?.getAttribute("data-take") === "b", null, { timeout: 60_000 });
+    assert.equal(await p2.locator("[data-source-card] [data-source-free]").count(), 1, "take B says free variation");
+    await p2.locator("[data-source-card] [data-source-fold]").click();
+    assert.equal(await p2.locator("[data-source-card] [data-source-why]").count(), 0, "folded to its head");
+    console.log("4. Source card: ok (Feed recreates/free; model view card follows ‹ ›, folds)");
   } finally { await browser.close(); }
 }
 console.log("feed: all ok");
