@@ -24,7 +24,10 @@ import { dismissQuestion, undoDismiss, useDismissed } from "./dismiss";
 import { sinceParts, type SinceLine } from "./inbox";
 import { VerdictButtons } from "@/features/verdict/VerdictButtons";
 import { pickAnswer } from "@/features/verdict/verdictRules";
-import { OPTION_ROW_H, clamp2 } from "@/features/verdict/OptionCard";
+import { clamp2 } from "@/features/verdict/OptionCard";
+import { useBoardLook } from "./BoardLookBar";
+import { sizesOf } from "./qboardLook";
+import { modelTake } from "../shownOption";
 
 const INK = "#f6f1ff", SOFT = "#d9d0ee", DIM = "#a9b6c8", BLUE = "#9fe3ff";
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
@@ -125,7 +128,12 @@ export function RoundCard({ r, who, colour, base, now, onOpen }: { r: PictureRou
 }
 
 /** One question whole, answerable where it stands. `who` is the chat it is about, as J reads it. */
-export function QuestionCard({ d, who, colour, now, onAnswered }: { d: Decision; who: string; colour: string; now: number; onAnswered: (d: Decision, answer: string) => void }) {
+export function QuestionCard({ d, who, colour, now, onAnswered, base = "", onPicture }: { d: Decision; who: string; colour: string; now: number; onAnswered: (d: Decision, answer: string) => void; /** 🔠 QBOARD: the picture folder, for each option's thumbnail. */ base?: string; /** 🔠 QBOARD: a press on a thumbnail or a cube opens the question in the workspace. */ onPicture?: () => void }) {
+  /* 🔠 QBOARD (J, 1 Dec: "too many words on small font"): J's text size, spacing and density; What / Why / How behind "more". */
+  const look = useBoardLook();
+  const z = sizesOf(look);
+  const [more, setMore] = React.useState(false);
+  const full = look.detail === "full" || more;
   const [busy, setBusy] = React.useState(false);
   const [said, setSaid] = React.useState("");
   const [text, setText] = React.useState("");
@@ -162,13 +170,14 @@ export function QuestionCard({ d, who, colour, now, onAnswered }: { d: Decision;
       data-inbox-design={design ? "mine" : "default"}
       data-inbox-order={shown.join()}
       aria-label={`Question: ${d.question}`}
-      style={{ ...card, borderColor: colour, opacity: busy ? 0.75 : 1 }}
+      data-qboard-detail={full ? "full" : "question"}
+      style={{ ...card, padding: z.pad, gap: z.gap, lineHeight: z.line, borderColor: colour, opacity: busy ? 0.75 : 1 }}
     >
       <header
         data-inbox-part="from"
         data-label="Who asks"
         className="flex flex-wrap items-baseline gap-x-2"
-        style={{ fontSize: 11, ...at("from") }}
+        style={{ fontSize: z.fs(11), ...at("from") }}
       >
         <b style={{ color: colour }}>{who || d.about || "the coordinator"}</b>
         <span style={{ color: DIM }}>{carriedWords(d, who) || "asks"}{d.asked ? ` · ${whenOf(d.asked)} (${ageOf(d.asked, now)} ago)` : ""}</span>
@@ -177,53 +186,64 @@ export function QuestionCard({ d, who, colour, now, onAnswered }: { d: Decision;
         data-inbox-part="question"
         data-label="Question"
         className="m-0 font-bold"
-        style={{ fontSize: 15, lineHeight: 1.25, color: "#fff", overflowWrap: "anywhere", ...at("question") }}
+        style={{ fontSize: z.fs(15), lineHeight: Math.min(z.line, 1.35), color: "#fff", overflowWrap: "anywhere", ...at("question") }}
       >
         {d.question}
       </h3>
-      {d.what || d.why || d.how ? (
+      {(d.what || d.why || d.how || d.context) && look.detail !== "full" ? (
+        <button type="button" data-qboard-more={d.id} aria-expanded={more} onClick={() => setMore((m) => !m)} className="self-start underline" style={{ fontSize: z.fs(11.5), color: BLUE, order: shown.includes("question") ? shown.indexOf("question") : 0 }}>{more ? "less ▴" : "more ▾ (what, why, how)"}</button>
+      ) : null}
+      {full && (d.what || d.why || d.how) ? (
         <dl
           data-inbox-part="whole"
           data-label="What, why, how"
           className="m-0 grid gap-x-2 gap-y-1"
-          style={{ gridTemplateColumns: "3.2em 1fr", fontSize: 12, lineHeight: 1.35, color: SOFT, ...at("whole") }}
+          style={{ gridTemplateColumns: "3.2em 1fr", fontSize: z.fs(12), lineHeight: z.line, color: SOFT, ...at("whole") }}
         >
           {d.what ? <><dt className="font-bold text-white">What</dt><dd data-inbox-part="what" data-label="What" className="m-0">{d.what}</dd></> : null}
           {d.why ? <><dt className="font-bold text-white">Why</dt><dd data-inbox-part="why" data-label="Why" className="m-0">{d.why}</dd></> : null}
           {d.how ? <><dt className="font-bold text-white">How</dt><dd data-inbox-part="how" data-label="How" className="m-0">{d.how}</dd></> : null}
         </dl>
       ) : null}
-      {d.context ? <details data-inbox-part="background" data-label="Background" style={{ fontSize: 12, color: SOFT, ...at("background") }}><summary className="cursor-pointer" style={{ color: BLUE }}>Background</summary><p className="m-0 mt-1 whitespace-pre-wrap">{d.context}</p></details> : null}
+      {full && d.context ? <details data-inbox-part="background" data-label="Background" style={{ fontSize: z.fs(12), color: SOFT, ...at("background") }}><summary className="cursor-pointer" style={{ color: BLUE }}>Background</summary><p className="m-0 mt-1 whitespace-pre-wrap">{d.context}</p></details> : null}
       <div
         data-inbox-part="options"
         data-label="Options"
-        className="flex flex-col gap-1.5"
-        style={at("options")}
+        className="flex flex-col"
+        style={{ gap: Math.max(4, z.gap - 3), ...at("options") }}
       >
-        {d.options.map((o) => (
+        {d.options.map((o) => { const img = base && pictureKind(o.picture ?? "") === "image" ? pictureUrl(base, o.picture!) : ""; const take = modelTake(o, HELPER_ORIGIN); return (
           <div
             key={o.key}
             data-inbox-option={o.key}
             {...hoverTake(o)}
             data-pick={o.pick ? "1" : undefined}
             aria-label={`Option ${o.key.toUpperCase()}: ${o.label}`}
-            className="flex flex-wrap items-start gap-2"
-            style={{ minHeight: OPTION_ROW_H, boxSizing: "border-box", padding: "8px 10px", borderRadius: 10, background: o.pick ? "rgba(61,255,174,.1)" : "rgba(255,255,255,.06)", border: `1px solid ${o.pick ? STATE_COLOUR.done : "rgba(255,255,255,.18)"}` }}
+            className="flex flex-wrap items-center gap-2"
+            style={{ minHeight: z.rowH, boxSizing: "border-box", padding: look.density === "roomy" ? "8px 10px" : "4px 8px", borderRadius: 10, background: o.pick ? "rgba(61,255,174,.1)" : "rgba(255,255,255,.06)", border: `1px solid ${o.pick ? STATE_COLOUR.done : "rgba(255,255,255,.18)"}` }}
           >
+            {/* 🔠 QBOARD (J: "the images and the models should open in the workspace"): one small picture at most; a press opens it there. */}
+            {img || take ? (
+              <button type="button" data-qboard-thumb={o.key} data-qboard-thumb-kind={img ? "picture" : "model"} disabled={!onPicture} onClick={onPicture} title={onPicture ? "Open it in the workspace" : o.label} aria-label={`Open ${o.key.toUpperCase()} in the workspace`}
+                className="relative shrink-0 overflow-hidden rounded-md p-0" style={{ width: Math.round(64 * look.size), height: Math.round(40 * look.size), border: "1px solid rgba(255,255,255,.25)", background: "#000", cursor: onPicture ? "zoom-in" : "default" }}>
+                {img ? <SafePicture src={img} alt={o.label} style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }} /> : null}
+                {take ? <span aria-hidden className="absolute grid place-items-center" style={{ inset: img ? "auto 2px 2px auto" : 0, fontSize: img ? 12 : 18 }}>🧊</span> : null}
+              </button>
+            ) : null}
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span title={o.label} style={{ fontSize: 12.5, lineHeight: 1.25, color: "#fff", ...clamp2 }}><b>{o.key.toUpperCase()}</b> {o.label}{o.pick ? <span data-inbox-pick="" data-label="Pick mark" className="ml-1.5 rounded-full px-1.5 font-bold" style={{ fontSize: 10, color: "#04140b", background: STATE_COLOUR.done }}>pick</span> : null}</span>
-              {o.desc ? <span data-inbox-gives="" data-label="What it gives" title={o.desc} style={{ fontSize: 11, lineHeight: 1.3, color: SOFT, ...clamp2 }}>{o.desc}</span> : null}
+              <span title={o.label} style={{ fontSize: z.fs(12.5), lineHeight: Math.min(z.line, 1.35), color: "#fff", ...clamp2 }}><b>{o.key.toUpperCase()}</b> {o.label}{o.pick ? <span data-inbox-pick="" data-label="Pick mark" className="ml-1.5 rounded-full px-1.5 font-bold" style={{ fontSize: 10, color: "#04140b", background: STATE_COLOUR.done }}>pick</span> : null}</span>
+              {o.desc && full ? <span data-inbox-gives="" data-label="What it gives" title={o.desc} style={{ fontSize: z.fs(11), lineHeight: z.line, color: SOFT, ...clamp2 }}>{o.desc}</span> : null}
             </span>
             <VerdictButtons question={d.id} option={o.key} disabled={busy} pickAttrs={{ "data-inbox-choose": o.key }} onSent={(l, w) => { if (l === "pick") onAnswered(d, pickAnswer(o.key, w)); }} />
           </div>
-        ))}
+        ); })}
       </div>
       {pick ? (
         <p
           data-inbox-part="pick"
           data-label="The coordinator's pick"
           className="m-0"
-          style={{ fontSize: 11.5, color: STATE_COLOUR.done, ...at("pick") }}
+          style={{ fontSize: z.fs(11.5), color: STATE_COLOUR.done, ...at("pick") }}
         >
           The coordinator would pick {pick.key.toUpperCase()}: {pick.label}
         </p>

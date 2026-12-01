@@ -14,10 +14,10 @@
  * and only the one in the middle: every other one is its still picture (J's PC runs at 100%).
  */
 import * as React from "react";
-import { ModelStage } from "@/features/models/viewer";
 import { sortAsks, type AskSort } from "../askRow";
 import { picksAnswer, togglePick } from "../shownOption";
-import { PlainOption } from "@/features/verdict/OptionCard";
+import { useBoardLook } from "../inbox/BoardLookBar";
+import { sizesOf } from "../inbox/qboardLook";
 
 export type QOption = { key: string; label: string; desc: string; still: string; take: { name: string; url: string } | null };
 export type QBox = { id: string; kind: "question" | "round"; title: string; chat: string; code: string; icon: string; tone: string; at: number; multi: boolean; options: QOption[] };
@@ -28,56 +28,14 @@ const keepSort = (s: AskSort) => { try { localStorage.setItem(SORT_KEY, s); } ca
 const MID = 0.8, GAP = 0.03;
 const INK = "#f6f1ff", SOFT = "#cfc6e6";
 
-/** One model take, live, filling its box; its still picture until it has loaded, and if it cannot. */
-function LiveTake({ take, still, label }: { take: { name: string; url: string }; still: string; label: string }) {
-  const host = React.useRef<HTMLDivElement>(null);
-  const [state, setState] = React.useState<"loading" | "live" | "failed">("loading");
-  React.useEffect(() => {
-    if (!host.current) return;
-    let stage: ModelStage | null = null, gone = false;
-    setState("loading");
-    try { stage = new ModelStage(host.current); } catch { setState("failed"); return; }
-    stage.load(take.url, take.name).then(() => { if (gone || !stage) return; stage.setFloor(true); setState("live"); }, () => { if (!gone) setState("failed"); });
-    return () => { gone = true; stage?.dispose(); };
-  }, [take.url, take.name]);
-  return (
-    <div data-qbox-live-take={take.name} data-qbox-live-state={state} style={{ position: "absolute", inset: 0, background: "#000" }}>
-      {state !== "live" && still ? <img src={still} alt={label} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", opacity: 0.7 }} /> : null}
-      <div ref={host} style={{ position: "absolute", inset: 0, visibility: state === "failed" ? "hidden" : "visible" }} />
-      <span style={{ position: "absolute", left: 6, bottom: 5, fontSize: 10.5, color: INK, background: "rgba(0,0,0,.6)", borderRadius: 999, padding: "1px 7px", pointerEvents: "none" }}>{state === "loading" ? "▶ loading the model…" : state === "failed" ? "the model would not load: its picture" : "▶ live model"}</span>
-    </div>
-  );
-}
-
-function Still({ o }: { o: QOption }) {
-  return o.still
-    ? <img src={o.still} alt={`${o.key.toUpperCase()} ${o.label}`} draggable={false} style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }} />
-    : <PlainOption optionKey={o.key} label={o.label} desc={o.desc} style={{ height: "100%", aspectRatio: "auto", border: 0 }} />;
-}
-
 function Box({ b, hot, open, onHot, onOpen, onChoose, onLine }: { b: QBox; hot: boolean; open: boolean; onHot: (on: boolean) => void; onOpen: () => void; onChoose: (key: string) => Promise<string>; onLine: () => void }) {
   const [at, setAt] = React.useState(0);
   const [picks, setPicks] = React.useState<string[]>([]);
   const [own, setOwn] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [said, setSaid] = React.useState("");
-  const frame = React.useRef<HTMLDivElement>(null);
+  const z = sizesOf(useBoardLook());
   const n = b.options.length, i = Math.min(at, Math.max(0, n - 1)), o = b.options[i];
-  const step = React.useCallback((by: number) => setAt((a) => Math.max(0, Math.min(n - 1, a + by))), [n]);
-  React.useEffect(() => {
-    const el = frame.current;
-    if (!el) return;
-    let last = 0;
-    const wheel = (e: WheelEvent) => {
-      if (n < 2) return;
-      e.preventDefault(); e.stopPropagation();
-      if (Math.abs(e.deltaY) < 4 || Date.now() - last < 160) return;
-      last = Date.now();
-      step(e.deltaY > 0 ? 1 : -1);
-    };
-    el.addEventListener("wheel", wheel, { passive: false });
-    return () => el.removeEventListener("wheel", wheel);
-  }, [n, step]);
   const send = async (answer: string, done: string) => {
     if (!answer || busy) return;
     setBusy(true);
@@ -86,38 +44,34 @@ function Box({ b, hot, open, onHot, onOpen, onChoose, onLine }: { b: QBox; hot: 
     setSaid(r || done);
     if (!r) { setPicks([]); setOwn(""); }
   };
-  const live = hot || open;
-  const btn = (on: boolean): React.CSSProperties => ({ height: 24, padding: "0 9px", borderRadius: 6, fontSize: 11.5, fontWeight: 800, color: on ? "#04121c" : INK, background: on ? "#fff" : "rgba(255,255,255,.1)", border: `1px solid ${on ? "#fff" : "rgba(255,255,255,.26)"}`, cursor: "pointer", textShadow: "none" });
+  const btn = (on: boolean): React.CSSProperties => ({ height: Math.round(z.fs(24)), padding: "0 9px", borderRadius: 6, fontSize: z.fs(11.5), fontWeight: 800, color: on ? "#04121c" : INK, background: on ? "#fff" : "rgba(255,255,255,.1)", border: `1px solid ${on ? "#fff" : "rgba(255,255,255,.26)"}`, cursor: "pointer", textShadow: "none" });
   const keys = b.options.map((x) => x.key);
   return (
     <div data-qbox={b.id} data-qbox-kind={b.kind} data-qbox-chat={b.code} data-qbox-hot={hot ? "1" : "0"} data-qbox-open={open ? "1" : "0"} data-qbox-at={o?.key ?? ""}
       onMouseEnter={() => onHot(true)} onMouseLeave={() => onHot(false)}
       className="flex flex-col gap-1.5 rounded-lg" style={{ padding: 8, background: "rgba(0,0,0,.38)", border: `1px solid ${open ? b.tone : hot ? `${b.tone}aa` : "rgba(255,255,255,.16)"}`, boxShadow: open ? `0 0 10px ${b.tone}66` : "none" }}>
-      <div data-qbox-head="" className="flex items-center gap-1.5" style={{ height: 34, minWidth: 0 }}>
+      <div data-qbox-head="" className="flex items-center gap-1.5" style={{ minHeight: 34, minWidth: 0 }}>
         <span aria-hidden style={{ flexShrink: 0, fontSize: 12, lineHeight: 1, padding: "2px 3px", borderRadius: 5, background: "rgba(255,255,255,.86)" }}>{b.icon}</span>
         <b style={{ flexShrink: 0, fontSize: 11.5, color: b.tone }}>{b.code}</b>
         <span title={b.title} style={{ minWidth: 0, fontSize: 12, lineHeight: 1.3, color: "#fff", fontWeight: 700, overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>{b.title}</span>
+        <span className="flex-1" />
+        <button type="button" data-qbox-open-cube="" aria-pressed={open} title={open ? "Close it" : "Open it in the workspace"} aria-label={open ? `Close ${b.title}` : `Open ${b.title} in the workspace`} onClick={onOpen} style={{ ...btn(open), flexShrink: 0 }}>🧊 {open ? "Close" : "Open"}</button>
       </div>
-      <div ref={frame} data-qbox-frame="" tabIndex={0} role="group" aria-roledescription="slideshow" aria-label={`${n} options; ${o ? o.key.toUpperCase() : ""} in the middle. Arrow keys or the wheel move one; a press opens it.`}
-        onKeyDown={(e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); e.stopPropagation(); step(e.key === "ArrowRight" ? 1 : -1); } }}
-        className="relative overflow-hidden rounded-md" style={{ aspectRatio: "16 / 9", background: "rgba(0,0,0,.55)", outline: "none" }}>
-        <div className="absolute inset-y-0 left-0 flex w-full" style={{ gap: `${GAP * 100}%`, transform: `translateX(${((1 - MID) / 2 - i * (MID + GAP)) * 100}%)`, transition: "transform .22s ease-out" }}>
-          {b.options.map((x, k) => {
-            const pos = k === i ? "mid" : Math.abs(k - i) === 1 ? "side" : "off";
-            return (
-              <button key={x.key} type="button" data-qbox-option={x.key} data-qbox-pos={pos} tabIndex={pos === "mid" ? 0 : -1} aria-hidden={pos === "off" ? true : undefined}
-                title={pos === "mid" ? (open ? "Close it" : x.take ? "Open every take in the model view" : "Open it") : `${x.key.toUpperCase()} ${x.label}`}
-                onClick={() => (k === i ? onOpen() : step(k - i))}
-                className="relative block h-full shrink-0 overflow-hidden rounded-md p-0" style={{ flex: `0 0 ${MID * 100}%`, border: 0, background: "#000", cursor: "pointer", opacity: pos === "mid" ? 1 : 0.5, transition: "opacity .22s" }}>
-                {pos === "mid" && live && x.take ? <LiveTake take={x.take} still={x.still} label={x.label} /> : <Still o={x} />}
-                <span style={{ position: "absolute", left: 6, top: 5, fontSize: 11, fontWeight: 900, color: "#04121c", background: "#fff", borderRadius: 5, padding: "0 6px", pointerEvents: "none" }}>{x.key.toUpperCase()}</span>
+      <ul data-qbox-lines={n} className="m-0 flex list-none flex-col gap-1 p-0">
+        {b.options.map((x, k) => (
+          <li key={x.key} data-qbox-option={x.key} data-qbox-pos={k === i ? "mid" : "off"} className="flex items-center gap-2 rounded-md" onMouseEnter={() => setAt(k)}
+            style={{ padding: "3px 5px", background: k === i ? "rgba(255,255,255,.08)" : "transparent" }}>
+            {x.still || x.take ? (
+              <button type="button" data-qbox-thumb={x.key} title={open ? "Close it" : "Open it in the workspace: ‹ › step through the takes"} aria-label={`Open ${x.key.toUpperCase()} ${x.label} in the workspace`} onClick={() => { setAt(k); onOpen(); }}
+                className="relative shrink-0 overflow-hidden rounded p-0" style={{ width: Math.round(z.fs(56)), height: Math.round(z.fs(35)), border: `1px solid ${k === i && open ? b.tone : "rgba(255,255,255,.25)"}`, background: "#000", cursor: "zoom-in" }}>
+                {x.still ? <img src={x.still} alt="" draggable={false} style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }} /> : null}
+                {x.take ? <span aria-hidden className="absolute grid place-items-center" style={{ inset: x.still ? "auto 1px 1px auto" : 0, fontSize: x.still ? 11 : 16 }}>🧊</span> : null}
               </button>
-            );
-          })}
-        </div>
-        {n > 1 ? <span className="pointer-events-none absolute right-1.5 top-1.5 rounded-full font-bold" style={{ padding: "1px 8px", fontSize: 11, color: "#04121c", background: "#fff" }}>{i + 1} of {n}</span> : null}
-      </div>
-      <span data-qbox-label="" className="truncate" style={{ fontSize: 11.5, color: SOFT, height: 16 }} title={o ? `${o.label}${o.desc ? `: ${o.desc}` : ""}` : ""}>{o ? <><b style={{ color: "#fff" }}>{o.key.toUpperCase()}</b> {o.label}{o.desc ? ` · ${o.desc}` : ""}</> : "No options"}</span>
+            ) : null}
+            <span className="min-w-0 flex-1 truncate" title={`${x.key.toUpperCase()} ${x.label}${x.desc ? `: ${x.desc}` : ""}`} style={{ fontSize: z.fs(12), color: SOFT }}><b style={{ color: "#fff" }}>{x.key.toUpperCase()}</b> {x.label}</span>
+          </li>
+        ))}
+      </ul>
       <div data-qbox-controls="" className="flex flex-wrap items-center gap-1">
         {b.options.map((x, k) => (
           <button key={x.key} type="button" data-qbox-letter={x.key} aria-pressed={k === i} title={`${x.key.toUpperCase()} ${x.label}`} onMouseEnter={() => setAt(k)} onClick={() => (b.multi ? setPicks((p) => togglePick(p, x.key)) : setAt(k))}
@@ -147,7 +101,7 @@ export function QuestionStack({ boxes, open, onPreview, onOpen, onChoose, onLine
   return (
     <div data-question-stack={boxes.length} data-question-sort={sort} className="flex flex-col gap-2">
       <div className="flex items-center gap-2" style={{ fontSize: 11.5, color: SOFT }}>
-        <span>{boxes.length} {boxes.length === 1 ? "question" : "questions"} · point to look, press the picture to open</span>
+        <span>{boxes.length} {boxes.length === 1 ? "round" : "rounds"} · press a picture to open it in the workspace</span>
         <span className="flex-1" />
         <button type="button" data-question-sort-key={sort} onClick={flip} title="Sort by chat or by when each was asked"
           style={{ height: 22, padding: "0 9px", borderRadius: 6, fontSize: 11, fontWeight: 800, color: INK, background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.26)", cursor: "pointer" }}>Sort: {sort === "recent" ? "newest first" : "by chat"}</button>
