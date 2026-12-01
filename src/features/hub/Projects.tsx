@@ -6,7 +6,7 @@
  */
 import * as React from "react";
 import {
-  AppWindow, Box, Brush, Clapperboard, Flame, Gem, Globe, Image as ImageIcon, Lamp, Map as MapIcon, Menu, MonitorDot, Music, Plus,
+  AppWindow, Box, Brush, Clapperboard, Dna, Flame, Gem, Globe, Image as ImageIcon, Lamp, Map as MapIcon, Menu, MonitorDot, Music, Plus,
   Settings2, SquareTerminal, Volume2, Wand2, X,
 } from "lucide-react";
 import { useBuilds, kindOf } from "@/features/builds/store";
@@ -17,6 +17,8 @@ import { openMod } from "./ModPage";
 import { ask } from "@/features/home/kinds";
 import { leaveHome } from "@/features/home/store";
 import { create } from "zustand";
+import { MobConsole } from "@/features/mobmaker/MobConsole";
+import { openMobMaker, useMobMaker } from "@/features/mobmaker/store";
 import { myProjects, NEW_OPTIONS, PROJECT_TAKES, type HubProject, type NewOption, type ProjectTake } from "./hubData";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)";
@@ -33,7 +35,7 @@ const toggleNew = () => useProjectsTier.setState((s) => ({ newOpen: !s.newOpen }
 const PICS: Record<string, React.ComponentType<{ size?: number }>> = {
   lantern: Lamp, mod: Gem, site: Globe, builder: AppWindow, console: SquareTerminal, tray: MonitorDot,
   model: Box, animation: Clapperboard, sound: Volume2, vfx: Wand2, menu: Menu, settings: Settings2, texture: Brush, music: Music,
-  item: Gem, world: MapIcon, poster: ImageIcon, fire: Flame,
+  item: Gem, world: MapIcon, poster: ImageIcon, fire: Flame, mob: Dna,
 };
 const Pic = ({ name, size }: { name: string; size: number }) => { const P = PICS[name] ?? Box; return <P size={size} />; };
 
@@ -171,7 +173,7 @@ function TakeP4({ list }: { list: HubProject[] }) {
 /* ---- New: what can be made; J named the first seven, the rest are the ones he felt were missing ---- */
 
 function NewSheet() {
-  const go = (o: NewOption) => ask(o.start)();
+  const go = (o: NewOption) => (o.id === "mob" ? openMobMaker() : ask(o.start)());
   return (
     <div data-hub-new-sheet="" style={{ display: "flex", flexDirection: "column", gap: 10, padding: 14, borderRadius: 14, border: `1px solid ${EDGE}`, background: "rgba(10,8,26,0.55)" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -198,6 +200,7 @@ function NewSheet() {
 export function ProjectsTier() {
   const take = useProjectsTier((s) => s.take);
   const newOpen = useProjectsTier((s) => s.newOpen);
+  const mobOpen = useMobMaker((s) => s.open);
   const list = useMyProjects();
   const body: Record<ProjectTake, React.ReactNode> = { P1: <TakeP1 list={list} />, P2: <TakeP2 list={list} />, P3: <TakeP3 list={list} />, P4: <TakeP4 list={list} /> };
   return (
@@ -214,6 +217,7 @@ export function ProjectsTier() {
       </div>
       {body[take]}
       {newOpen ? <NewSheet /> : null}
+      {mobOpen ? <MobConsole /> : null}
     </section>
   );
 }

@@ -72,6 +72,7 @@ import { openDock, useAgents } from "@/features/agents/store";
 import { PlaceOrbs } from "@/features/placeorbs/PlaceOrbs";
 import { ControlConsole } from "@/features/console/ControlConsole";
 import { HomeLayer } from "@/features/home/HomeLayer";
+import { MobPicks } from "@/features/mobmaker/MobPicks";
 
 export function StudioPage() {
   useStudioHydration();
@@ -477,6 +478,8 @@ export function StudioPage() {
         >
           {/* 🏠 HOMEPAGE: Home stands over the board column; what is open stays mounted under it, veiled. */}
           <HomeLayer />
+          {/* 🧬 MOBMAKER: a modelling chat's three-card pick, live over whatever is open. */}
+          <MobPicks />
           {/*
             One ground, for the whole app, and it holds still.
 
