@@ -89,7 +89,7 @@ export const iterCost = (n: number): string => (n > 0 ? `≈${Math.round((n * TO
  * in the coordinator panel"): the picture rounds' takes grouped by chat, each chat's rounds newest first, chats with the
  * newest round first. A round's number comes from its title ("Round 3"), else its id ("moon-3"), else its order.
  */
-export type RoundTake = { key: string; label: string; model?: string; glb?: string; picture?: string };
+export type RoundTake = { key: string; label: string; model?: string; glb?: string; picture?: string; /** 🔠 QBOARD: the clip / state this take shows of its model. */ clip?: string };
 /** 🎛 ROUNDDESK 2: `open` while J has not chosen it and its question is not answered or closed. */
 export type FileRound = { id: string; n: number; title: string; at: string; takes: RoundTake[]; open?: boolean };
 export type ChatRounds = { lane: string; code: string; icon: string; tone: string; rounds: FileRound[] };
@@ -131,7 +131,7 @@ export function roundsByChat(rounds: readonly RoundIn[], chatOf: (lane: string) 
     }
     const n = roundNo(r) || i + 1;
     const open = (r as { open?: boolean }).open;
-    g.rounds.push({ id: r.id, n, title: r.title, at: r.at ?? "", takes: r.options.map((o) => ({ key: o.key, label: o.label, ...(o.model ? { model: o.model } : {}), ...(o.glb ? { glb: o.glb } : {}), ...(o.picture ? { picture: o.picture } : {}) })), ...(typeof open === "boolean" ? { open } : {}) });
+    g.rounds.push({ id: r.id, n, title: r.title, at: r.at ?? "", takes: r.options.map((o) => ({ key: o.key, label: o.label, ...(o.model ? { model: o.model } : {}), ...(o.glb ? { glb: o.glb } : {}), ...(o.picture ? { picture: o.picture } : {}), ...(o.clip ? { clip: o.clip } : {}) })), ...(typeof open === "boolean" ? { open } : {}) });
   });
   const when = (r: FileRound) => Date.parse(r.at) || 0;
   const out = [...by.values()];

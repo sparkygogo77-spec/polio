@@ -7,6 +7,9 @@
  * 🎛 ROUNDDESK 2 (J, 30 Nov: "why isnt the rounds in this list of projects"): every open round of every chat is listed
  * (rounds, and questions with picture or model options), open ones first and unfolded with an "open" mark; answered
  * ones fold and fade.
+ * 🔠 QBOARD (J, 1 Dec ~19:50: seven "megalodon_r2_t1" in MOBS round 6, "all the same thing … this is the simulation"):
+ * a round lists its MODELS, one entry each ("Megalodon, take 1"), its clips as chips inside it (`takeGroups.ts`); a
+ * round that shows clips of a model in a world is marked Scene, a round of different models Models.
  */
 import * as React from "react";
 import { HELPER_ORIGIN } from "../../context";
@@ -14,6 +17,7 @@ import { roundInView, type FileRound, type RoundTake } from "../../askRow";
 import { setAskOn, useAsks, useRoundFiles, wantAsk } from "../../askStore";
 import { modelTake, wantOption } from "../../shownOption";
 import { useFloatModels } from "@/features/models/float/store";
+import { groupTakes, isScene } from "./takeGroups";
 
 type FloatHook = { view?: (src: { name: string; url: string; ext?: "glb" }) => string | null };
 const floats = () => (window as unknown as { __floatModels?: FloatHook }).__floatModels ?? null;
@@ -53,6 +57,7 @@ export function RoundFiles({ onSaid }: { onSaid: (s: string) => void }) {
             const isHere = r.id === here;
             const isOpen = r.open !== false;
             const shown = open[r.id] ?? (r.open === true || isHere || (i === 0 && r.open === undefined));
+            const models = groupTakes(r.takes), scene = isScene(r.takes);
             return (
               <div key={r.id} data-cpanel-round={r.id} data-cpanel-round-here={isHere ? "1" : "0"} data-cpanel-round-open={isOpen ? "1" : "0"}
                 style={{ opacity: isOpen || isHere ? 1 : 0.6, borderRadius: 7, padding: "3px 6px", background: isHere ? `${g.tone}22` : "transparent", border: `1px solid ${isHere ? g.tone : "rgba(255,255,255,.1)"}` }}>
@@ -60,18 +65,24 @@ export function RoundFiles({ onSaid }: { onSaid: (s: string) => void }) {
                   style={{ all: "unset", cursor: "pointer", display: "flex", gap: 6, alignItems: "baseline", width: "100%", fontSize: 11.5, color: "#fff" }}>
                   <span aria-hidden style={{ color: "#a9b6c8" }}>{shown ? "▾" : "▸"}</span>
                   <b style={{ whiteSpace: "nowrap" }}>Round {r.n}</b>
+                  <span data-cpanel-round-kind={scene ? "scene" : "models"} title={scene ? "A simulation: models placed in a world, doing things" : "Different models to pick from"} style={{ fontSize: 10, fontWeight: 800, padding: "0 6px", borderRadius: 999, color: scene ? "#04121c" : "#fff", background: scene ? "#ffd166" : "rgba(255,255,255,.14)" }}>{scene ? "Scene" : "Models"}</span>
                   {isHere ? <span data-cpanel-round-you="" style={{ fontSize: 10, fontWeight: 900, padding: "0 6px", borderRadius: 999, color: "#04121c", background: g.tone }}>you are here</span> : null}
                   {r.open === true ? <span data-cpanel-round-open-mark="" style={{ fontSize: 10, fontWeight: 900, color: "#3dffae" }}>open</span> : r.open === false ? <span style={{ fontSize: 10, color: "#a9b6c8" }}>answered</span> : i === 0 ? <span style={{ fontSize: 10, color: "#3dffae" }}>newest</span> : null}
-                  <span style={{ marginLeft: "auto", fontSize: 10.5, color: "#a9b6c8" }}>{r.takes.length} {r.takes.length === 1 ? "take" : "takes"}</span>
+                  <span style={{ marginLeft: "auto", fontSize: 10.5, color: "#a9b6c8" }}>{scene ? `${models.length} ${models.length === 1 ? "model" : "models"} · ${r.takes.length} clips` : `${models.length} ${models.length === 1 ? "model" : "models"}`}</span>
                 </button>
                 {shown ? (
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 3 }}>
-                    {r.takes.map((t) => (
-                      <button key={t.key} type="button" data-cpanel-round-take={`${r.id}:${t.key}`} title={`${t.label}${t.model ? ` (${t.model}): opens in the model view` : ": opens big on the board"}`}
-                        onClick={() => onSaid(openTakeOf(r, t))}
-                        style={{ padding: "2px 8px", borderRadius: 6, fontSize: 11, fontWeight: 800, color: "#fff", background: "rgba(255,255,255,.08)", border: `1px solid ${g.tone}88`, cursor: "pointer", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                        {t.model ? "▶ " : ""}{t.model || t.key.toUpperCase()}
-                      </button>
+                  <div style={{ display: "flex", flexDirection: scene ? "column" : "row", flexWrap: "wrap", gap: 4, marginTop: 3 }}>
+                    {models.map((m) => (
+                      <div key={m.id} data-cpanel-round-model={m.id} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 4 }}>
+                        <button type="button" data-cpanel-round-take={`${r.id}:${m.first.key}`} title={`${m.name}${m.first.model ? ": opens in the model view" : ": opens big on the board"}`}
+                          onClick={() => onSaid(openTakeOf(r, m.first))} style={{ padding: "2px 8px", borderRadius: 6, fontSize: 11, fontWeight: 800, color: "#fff", background: "rgba(255,255,255,.08)", border: `1px solid ${g.tone}88`, cursor: "pointer", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {m.first.model || m.first.glb ? "▶ " : ""}{m.name}{m.note ? <span style={{ fontWeight: 600, color: "#a9b6c8" }}> · {m.note}</span> : null}
+                        </button>
+                        {m.clips.map((c) => (
+                          <button key={c.take.key} type="button" data-cpanel-round-clip={c.take.clip || c.take.key} title={`${m.name}: ${c.label}`} onClick={() => onSaid(openTakeOf(r, c.take))}
+                            style={{ padding: "1px 7px", borderRadius: 999, fontSize: 10.5, fontWeight: 700, color: "#d9d0ee", background: "rgba(255,255,255,.06)", border: "1px solid rgba(255,255,255,.2)", cursor: "pointer", whiteSpace: "nowrap" }}>{c.label}</button>
+                        ))}
+                      </div>
                     ))}
                   </div>
                 ) : null}
