@@ -607,7 +607,7 @@ export class ModelStage {
 
   /** 🎬 SIMONE: the file's clips, and which play now (the pane). */
   clipList(): { name: string; duration: number; running: boolean }[] {
-    return this.allClips.map((c) => ({ name: c.name, duration: c.duration, running: this.clips.includes(c) }));
+    return (this.world?.clips ?? this.allClips).map((c) => ({ name: c.name, duration: c.duration, running: this.clips.includes(c) }));
   }
 
   /** Each frame while a world is on: the camera moves with the body, the water's fog when under it, props only in use. */

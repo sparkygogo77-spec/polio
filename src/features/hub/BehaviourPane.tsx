@@ -130,7 +130,7 @@ function Slider({ label, attr, min, max, step, value, set, shown }: { label: str
 }
 
 /** The controls, always shown: size and pace of whatever is loaded, and Hurt it in a scene. */
-function Controls({ stage, world, onHurt }: { stage: () => ModelStage | null; world: boolean; onHurt: () => void }) {
+function Controls({ stage, world, listed, onHurt }: { stage: () => ModelStage | null; world: boolean; listed: boolean; onHurt: () => void }) {
   const st = stage();
   const [size, setSize] = React.useState(1);
   const [pace, setPace] = React.useState(1);
@@ -146,7 +146,7 @@ function Controls({ stage, world, onHurt }: { stage: () => ModelStage | null; wo
           Blocks burst on touch <span style={{ color: INK }}>{st.shatterState().free}/{st.shatterState().blocks}</span>
         </label>
       ) : null}
-      {!world && st && st.clipList().length > 1 ? (
+      {!listed && st && st.clipList().length > 1 ? (
         /* 🎬 SIMONE: a file with several clips plays one at a time from here (it opens playing them all together). */
         <div data-pane-clips="" className="flex flex-col" style={{ gap: 2 }}>
           <span style={{ color: DIM }}>Clips</span>
@@ -156,7 +156,7 @@ function Controls({ stage, world, onHurt }: { stage: () => ModelStage | null; wo
               {c.running ? "▶ " : ""}{clipWords(c.name)} · {c.duration.toFixed(1)} s
             </button>
           ))}
-          <button type="button" data-pane-clip-all="" onClick={() => { st.playAll(); onHurt(); }} className="self-start rounded-md px-2" style={{ height: 22, color: INK, background: "rgba(255,255,255,.08)", border: `1px solid ${EDGE}`, font: "inherit" }}>All together</button>
+          {world ? null : <button type="button" data-pane-clip-all="" onClick={() => { st.playAll(); onHurt(); }} className="self-start rounded-md px-2" style={{ height: 22, color: INK, background: "rgba(255,255,255,.08)", border: `1px solid ${EDGE}`, font: "inherit" }}>All together</button>}
         </div>
       ) : null}
       {world ? (
@@ -188,7 +188,7 @@ export function BehaviourPane({ name, animals, swap, stage, onStep }: { name: st
         <TakeVerdict name={name} />
         <TakeTweak name={name} />
         <TakeDiff name={name} style={{ display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }} />
-        <Controls stage={stage} world={world} onHurt={tick} />
+        <Controls stage={stage} world={world} listed={animals.length > 0} onHurt={tick} />
         {animals.length ? (
           <div className="flex items-center gap-2">
             <b style={{ fontSize: 13 }}>Behaviour</b>
