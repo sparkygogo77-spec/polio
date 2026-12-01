@@ -30,6 +30,7 @@ import type { Adhere } from "@/features/markup/model/correction";
 import { SplitStage } from "../split/SplitStage";
 import { BehaviourPane } from "@/features/hub/BehaviourPane";
 import { simFor } from "@/features/hub/hubData";
+import { pathOf } from "@/features/hub/simStudio";
 import { linkStep, shareFrames, trioStep, useCompare } from "../split/compare";
 import { addFloating, bringToCentre, centreOf, setColumns, readCameraWith, takeCarried, besideFloating, focusFloating, loadFloating, moveFloating, registerSink, removeFloating, selectFloating, setStageBg, settleFloating, keepView, readView, keepMarks, readMarks, takePendingView, useLostView, STAGE_BGS, bgFill, sourceOf, stepModel, useFloatModels, viewModel, type FloatModel, type FloatSource, type StageBg } from "./store";
 
@@ -367,7 +368,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       title={side ? undefined : focused ? "Drag turns · Shift-drag, right or middle drag moves · wheel zooms" : undefined}
     >
       <div ref={host} data-float-canvas="" className="h-full w-full" />
-      {!side && m.url && simFor(m.url) ? <BehaviourPane animals={[{ sim: simFor(m.url)!, stage: getStage }]} /> : null}
+      {!side && m.url && (simFor(m.url) || /^creatures\//i.test(pathOf(m.url))) ? <BehaviourPane animals={simFor(m.url) ? [{ sim: simFor(m.url)!, stage: getStage }] : []} swap={{ url: m.url, to: (src) => stepModel(m.id, { ...src, project: m.project }, pageNow()) }} /> : null}
       {side ? (
         /* 🎥 TAKEVIEW (J: "you have to swap to use the controls there"): a press brings this take to the centre. */
         <button type="button" data-take-to-centre={m.id} aria-label={`Bring ${m.name} to the centre`} title={`${m.name}: its climax, playing. Press to bring it to the centre.`}

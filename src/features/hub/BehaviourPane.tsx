@@ -11,12 +11,49 @@ import { ChevronDown, ChevronRight, ChevronsDownUp } from "lucide-react";
 import type { ModelStage } from "@/features/models/viewer";
 import { clipState, clipWords } from "./hubData";
 import type { SimFor } from "./hubData";
+import { readModelList, useModelList } from "@/features/agents/coordpanel/files/data";
+import { pathOf, swapChoices, withPath } from "./simStudio";
+import { useScrapped } from "./scrap";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)";
 
 type Animal = { sim: SimFor; stage: () => ModelStage | null };
+/** 🎬 SIMSTUDIO part 1: the model in the sim now, and how to put another in its place (same column, its own scene). */
+export type Swap = { url: string; to: (src: { name: string; url: string; ext: "blend" | "glb" }) => void };
 
-export function BehaviourPane({ animals }: { animals: Animal[] }) {
+/**
+ * 🎬 SIMSTUDIO part 1 (J, 1 Dec: "I can't swap the model in this screen, only tweak; I should be able to swap between all
+ * models"): every creature take the Helper lists, grouped by creature; picking one puts it in the sim at once.
+ */
+function ModelPick({ swap }: { swap: Swap }) {
+  const list = useModelList((s) => s.list);
+  const scrapped = useScrapped((s) => s.list);
+  React.useEffect(() => { void readModelList(); }, []);
+  const project = (() => { try { return new URL(swap.url).searchParams.get("project") ?? ""; } catch { return ""; } })();
+  const groups = list?.projects.find((p) => p.id === project)?.groups ?? [];
+  const now = pathOf(swap.url);
+  const creatures = swapChoices(groups, scrapped.map((s) => s.id));
+  const has = creatures.some((c) => c.choices.some((x) => x.path === now));
+  return (
+    <label className="flex items-center gap-1.5" style={{ color: DIM }}>
+      Model
+      <select data-sim-swap="" value={now} title="Swap the model in this simulation" onChange={(e) => {
+        const path = e.target.value;
+        const f = creatures.flatMap((c) => c.choices).find((x) => x.path === path);
+        if (f && path !== now) swap.to({ name: f.name, url: withPath(swap.url, path), ext: f.ext });
+      }} style={{ flex: 1, minWidth: 0, height: 24, color: INK, background: "rgba(255,255,255,.08)", border: `1px solid ${EDGE}`, borderRadius: 6, font: "inherit" }}>
+        {has ? null : <option value={now}>{now.split("/").at(-1) || "This model"}</option>}
+        {creatures.map((c) => (
+          <optgroup key={c.id} label={c.name}>
+            {c.choices.map((x) => <option key={x.path} value={x.path} data-sim-swap-to={x.path}>{x.set} · {x.name}{x.ext === "blend" ? " (.blend)" : ""}</option>)}
+          </optgroup>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+export function BehaviourPane({ animals, swap }: { animals: Animal[]; swap?: Swap }) {
   const [open, setOpen] = React.useState<Record<string, boolean>>(() => Object.fromEntries(animals.map((a) => [a.sim.id, true])));
   const [, tick] = React.useReducer((x: number) => x + 1, 0);
   React.useEffect(() => { const t = window.setInterval(tick, 400); return () => window.clearInterval(t); }, []);
@@ -29,6 +66,7 @@ export function BehaviourPane({ animals }: { animals: Animal[] }) {
         <button type="button" data-behaviour-fold-all="" disabled={!any} title="Fold every animal" onClick={() => setOpen({})} className="tactile ml-auto inline-flex items-center gap-1 rounded-md px-1.5"
           style={{ height: 22, color: any ? INK : DIM, background: "rgba(255,255,255,.08)", border: `1px solid ${EDGE}` }}><ChevronsDownUp className="size-3.5" />Fold all</button>
       </div>
+      {swap ? <ModelPick swap={swap} /> : null}
       {animals.map(({ sim, stage }) => {
         const on = !!open[sim.id];
         const st = stage();
