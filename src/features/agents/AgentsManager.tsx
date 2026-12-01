@@ -95,6 +95,7 @@ import { allRounds, askChips, roundsByChat } from "./askRow";
 import { QuestionStack, type QBox } from "./panel/QuestionStack";
 import { askTime } from "./inbox/inbox.ts";
 import { modelTake as takeOf } from "./shownOption";
+import { ColumnInspiration } from "@/features/feed/Inspiration";
 import { chatColour as ownColour } from "./chatLook";
 import { setAskChips, setAskOn, setRoundFiles, useAskAnswer, useAsks } from "./askStore";
 import { ChatColours, useChatColour } from "./chatTone";
@@ -2069,6 +2070,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                 ) : null}
                 
                 </div>
+                {/* 📡 FEEDIN 3 (J, 1 Dec): the reference pictures this column's chats work from. */}
+                {isDocked ? null : <ColumnInspiration codes={[...col.panes, ...col.foot].map((x) => x.code ?? "")} />}
                 {/* The foot: finished chats by age, newest first; the archived ones, findable, never deleted. */}
                 <Block kind={cc.block} turn={cc.turn} tone={cc.filter} seed={`${col.id}:foot`} at={ci + 1} data-manager-foot={col.id} hidden={isDocked} data-open={foot ? "1" : "0"} className="shrink-0" style={{ borderTop: `${RING.inner}px solid ${cc.inner}`, padding: "10px 13px 10px" }}>
                   <button type="button" data-manager-foot-toggle="" aria-expanded={foot} className="flex w-full items-baseline gap-2 text-left" style={{ fontSize: 12, color: INK }} onClick={() => (isDocked ? setProducts(true) : setFootOpen((f) => ({ ...f, [col.id]: !foot })))}>

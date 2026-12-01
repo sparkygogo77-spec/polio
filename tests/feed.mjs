@@ -18,6 +18,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const F = await import("../src/features/feed/feedData.ts");
 const S = await import("../helper/server/feedSnapshot.ts");
@@ -55,6 +56,14 @@ const f = (path) => ({ name: path.split("/").pop(), path, ext: "glb", at: 1 });
 const crabs = H.modLibrary([{ name: "creatures", models: [f("creatures/spider_crab/grab/a.glb"), f("creatures/spidercrab/b.glb")] }]).models.filter((m) => /crab/i.test(m.id));
 assert.equal(crabs.length, 1, "one crab tile");
 assert.equal(crabs[0].count, 2);
+/* 📡 FEEDIN 3: inspiration pictures land on the creature they are about. */
+assert.equal(F.refCreature("crab2", ["open/crab2/refs/japanese-spider-crab-1.webp"]), "crab");
+assert.equal(F.creatureWord("creature:spidercrab"), "crab");
+assert.equal(F.creatureWord("creature:spider"), "spider");
+assert.equal(F.refCreature("notes", ["open/notes/refs/sky.png"]), null);
+/* The coordinator column carries the strip of its chats' lanes, above its foot (source check: the board is not opened here). */
+const AM = readFileSync(new URL("../src/features/agents/AgentsManager.tsx", import.meta.url), "utf8");
+assert.match(AM, /<ColumnInspiration codes=\{\[\.\.\.col\.panes, \.\.\.col\.foot\][^]{0,80}?\/>\}\s*\r?\n\s*\{\/\* The foot:/);
 console.log("1. pure: ok");
 
 /* ---- 2. the snapshot and the picks, against a stand-in GitHub ---- */
@@ -64,6 +73,11 @@ try {
   mkdirSync(join(handovers, "open", "feedtest"), { recursive: true });
   writeFileSync(join(handovers, "open", "feedtest", "a.png"), Buffer.from("png-a"));
   writeFileSync(join(handovers, "lanes.json"), JSON.stringify(RAW));
+  mkdirSync(join(handovers, "open", "crab9", "refs"), { recursive: true });
+  writeFileSync(join(handovers, "open", "crab9", "refs", "spider-crab.webp"), Buffer.from("ref"));
+  writeFileSync(join(handovers, "open", "crab9", "refs", "notes.txt"), "not a picture");
+  const R = await import("../helper/server/refs.ts");
+  assert.deepEqual(R.readRefs(handovers).map((r) => [r.lane, r.files]), [["crab9", ["open/crab9/refs/spider-crab.webp"]]], "only pictures, as picture-door paths");
   const lanesFile = join(handovers, "lanes.json");
 
   const refs = new Map(), blobs = new Map(), trees = new Map(), commits = new Map(), pickFiles = new Map();
@@ -99,6 +113,8 @@ try {
   assert.match(pic, /^pictures\//, "the picture travels with the snapshot");
   assert.equal(blobs.get(tree.find((e) => e.path === pic).sha).toString(), "png-a");
   assert.equal(index.items[0].options[1].picture, undefined, "a missing picture is left out, not a broken path");
+  assert.equal(index.refs?.[0]?.lane, "crab9", "the laptop gets the inspiration pictures too");
+  assert.equal(blobs.get(tree.find((e) => e.path === index.refs[0].files[0]).sha).toString(), "ref");
   assert.equal(index.skipped, 0, "only files over the caps count as left out");
   const sent = blobs.size;
   await sync.tick(now + 60_000);
@@ -126,9 +142,14 @@ if (url) {
   try {
     const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
     /* The Helper answers only the live site's origin: relay its reads as that origin (kit: real reads). */
-    await page.route(/127.0.0.1:47821/, async (r) => {
+    await page.route(/127\.0\.0\.1:47821/, async (r) => {
       if (r.request().method() === "OPTIONS") return r.fulfill({ status: 204, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "GET,POST" } });
       if (r.request().method() !== "GET") return r.abort();
+      /* The Helper J runs may be older than this branch: answer /lanes/refs with this branch's reader over the real folder. */
+      if (new URL(r.request().url()).pathname === "/lanes/refs") {
+        const R = await import("../helper/server/refs.ts");
+        return r.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ ok: true, refs: R.readRefs(fileURLToPath(new URL("../../handovers", import.meta.url))) }) });
+      }
       const res = await r.fetch({ headers: { ...r.request().headers(), origin: "https://polio-two.vercel.app" } }).catch(() => null);
       if (!res) return r.abort();
       return r.fulfill({ response: res, headers: { ...res.headers(), "access-control-allow-origin": "*" } });
@@ -148,6 +169,13 @@ if (url) {
     const tiles = await page.evaluate(() => [...document.querySelectorAll("[data-feed-creature]")].map((t) => { const i = t.querySelector("img"); return { id: t.getAttribute("data-feed-creature"), broken: !!i && i.complete && i.naturalWidth === 0 }; }));
     assert.equal(tiles.filter((t) => /crab/.test(t.id)).length, 1, "one crab tile in the Feed");
     assert.deepEqual(tiles.filter((t) => t.broken), [], "no broken creature picture");
+    /* 📡 FEEDIN 3: the crab tile carries the crab lane's reference pictures, drawn. */
+    await page.locator("[data-inspiration]").first().scrollIntoViewIfNeeded({ timeout: 15_000 }).catch(() => {});
+    await page.waitForFunction(() => { const a = [...document.querySelectorAll("[data-inspiration-pic]")]; return a.length && a.every((i) => i.complete); }, null, { timeout: 30_000 }).catch(() => {});
+    const insp = await page.evaluate(() => [...document.querySelectorAll("[data-inspiration-pic]")].map((i) => ({ tile: i.closest("[data-feed-creatures] > div")?.querySelector("[data-feed-creature]")?.getAttribute("data-feed-creature"), ok: i.complete && i.naturalWidth > 0 })));
+    console.log(`   inspiration pictures: ${insp.length} (${insp.filter((x) => x.ok).length} drawn) on ${[...new Set(insp.map((x) => x.tile))].join(", ")}`);
+    assert.ok(insp.length >= 1 && insp.every((x) => x.ok), "the reference pictures draw");
+    assert.ok(insp.filter((x) => /crab/.test(x.tile ?? "")).length >= 3, "the crab lane's pictures are on the crab (other lanes' land on their own creature)");
     if (process.argv[3]) await page.screenshot({ path: process.argv[3] });
     console.log(`3. Builder: ok (${got.from}: ${got.status})`);
   } finally { await browser.close(); }
