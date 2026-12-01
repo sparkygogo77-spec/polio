@@ -10,7 +10,7 @@
 import { checker } from "./header-lib.mjs";
 const { check, done } = checker();
 
-const { myProjects, NEW_OPTIONS, OWN_INTERFACES, PROJECT_TAKES, modLibrary, MOD_SECTIONS } = await import("../src/features/hub/hubData.ts");
+const { myProjects, NEW_OPTIONS, OWN_INTERFACES, PROJECT_TAKES, modLibrary, MOD_SECTIONS, statesOf, sceneOf, questionsFor } = await import("../src/features/hub/hubData.ts");
 const colour = (id) => `#${id.length.toString(16).padStart(6, "0")}`;
 
 /* 1. Helper off: Lanterns still shows, then the sites newest first, then the three interfaces. */
@@ -41,12 +41,20 @@ const groups = [
 ];
 const lib = modLibrary(groups);
 const spider = lib.models.find((m) => m.id === "creature:spider");
-check("9. The spider is ONE model, with its looks and hill climbs as animation sets", lib.models.filter((m) => /spider/.test(m.id)).length === 1 && spider?.anims.map((a) => a.name).sort().join(",") === "Hill,Looks", JSON.stringify(spider?.anims.map((a) => a.name)));
+check("9. The spider is ONE model, with its looks and hill climbs as animation sets", lib.models.filter((m) => /^creature:spider$/.test(m.id)).length === 1 && spider?.anims.map((a) => a.name).sort().join(",") === "Hill,Looks", JSON.stringify(spider?.anims.map((a) => a.name)));
 check("10. Shark, mammoth and spider are all tiles (mammoth before it has a file)", ["spider", "shark", "mammoth"].every((c) => lib.models.some((m) => m.id === `creature:${c}`)) && lib.models.find((m) => m.id === "creature:mammoth")?.count === 0);
 check("11. A set opens its newest .glb", spider?.anims.find((a) => a.name === "Looks")?.open?.path === "creatures/spider/looks/spider_look_r2_eyed.glb");
 check("12. One yellow lantern item, not two", lib.models.filter((m) => m.id === "item:yellow_lantern").length === 1);
 const fin = modLibrary(groups, ["creature:spider"]);
 check("13. Unfinished models come first; one marked finished goes after them", fin.models.at(-1)?.id === "creature:spider" && fin.models[0]?.kind === "Creature", fin.models.map((m) => m.id).join(", "));
 check("14. Animations: the moves (webswing, super jump, loose) and every creature's sets", ["movement/webswing", "movement/super_jump", "movement/movement", "spider/looks", "spider/hill"].every((id) => lib.animations.some((a) => a.id === id)), lib.animations.map((a) => a.id).join(", "));
-check("15. A mod has Models, Animations, Sounds, Behaviour, Menus, Website and Graphics", MOD_SECTIONS.map((s) => s.id).join(",") === "models,animations,sounds,behaviour,menus,website,graphics");
+check("15. A mod has Models, Animations, Sounds, Behaviour, Menus, Website and Graphics", MOD_SECTIONS.map((s) => s.id).join(",") === "models,animations,questions,sounds,behaviour,menus,website,graphics");
+/* 6. J, 1 Dec: states on the one model, a scene for every creature, questions inside each project, the spider crab next. */
+check("16. The spider crab has a tile waiting for it", lib.models.some((m) => m.id === "creature:spider_crab" && m.name === "Spider Crab"));
+const st = statesOf(spider);
+check("17. The spider's states sit on its one model: hill climbs under Travelling, looks under Looks, sleeping not made yet", st.find((x) => x.state.id === "travel")?.sets.some((a) => a.id === "spider/hill") && st.find((x) => x.state.id === "look")?.sets.length === 1 && st.find((x) => x.state.id === "sleep")?.sets.length === 0, st.map((x) => x.state.id + ":" + x.sets.length).join(", "));
+check("18. Each creature opens in its scene: spider the cave, shark and spider crab wait on the ocean", sceneOf("creature:spider").course === "tunnel" && /ocean/i.test(sceneOf("creature:shark").wanted) && /ocean/i.test(sceneOf("creature:spider_crab").wanted) && /seed/i.test(sceneOf("creature:mammoth").wanted));
+const qs = [{ id: "a", question: "Which spider sleep pose?", answer: "" }, { id: "b", question: "Header colour for the site?", answer: "" }, { id: "c", question: "Shark fin shape?", answer: "B" }, { id: "d", question: "Anything", project: "site:x" }];
+const lq = questionsFor("mod:lanterns", qs);
+check("19. A project's questions: only its own, open ones first", lq.map((q) => q.id).join(",") === "a,c" && questionsFor("site:x", qs).map((q) => q.id).join(",") === "d", lq.map((q) => q.id).join(","));
 done();

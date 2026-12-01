@@ -10,21 +10,26 @@
  * with one press to start each, until their studios exist. A press on a model opens it in the Model view.
  */
 import * as React from "react";
-import { ArrowLeft, Box, Check, Clapperboard, Lamp, Play } from "lucide-react";
+import { createPortal } from "react-dom";
+import { ArrowLeft, Box, Check, Clapperboard, Lamp, MessageCircleQuestion, Mountain, Play, Plus } from "lucide-react";
 import { create } from "zustand";
 import { modelUrl, previewUrl, readModelList, useModelList, usePreview } from "@/features/agents/coordpanel/files/data";
 import { colourOf } from "@/features/agents/coordpanel/files/folders";
 import { setCycle } from "@/features/models/CycleBar";
 import { ask } from "@/features/home/kinds";
 import { leaveHome } from "@/features/home/store";
-import { MOD_SECTIONS, modLibrary, type AnimSet, type LibFile, type LibModel, type ModSection } from "./hubData";
+import { readLanes, useLive } from "@/features/agents/feed";
+import { MOD_SECTIONS, modLibrary, questionsFor, sceneOf, statesOf, type AnimSet, type AskedQ, type LibFile, type LibModel, type ModSection, type Scene } from "./hubData";
+
+const CreatureBox = React.lazy(() => import("@/features/creatures/CreatureBox").then((m) => ({ default: m.CreatureBox })));
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)";
 const SANS = "Inter, system-ui, sans-serif";
 const DONE_KEY = "polio.hub.done";
 
 const readDone = (): string[] => { try { return JSON.parse(localStorage.getItem(DONE_KEY) ?? "[]") as string[]; } catch { return []; } };
-export const useMod = create<{ mod: string | null; section: ModSection; done: string[] }>()(() => ({ mod: null, section: "models", done: typeof window === "undefined" ? [] : readDone() }));
+type Sandbox = { id: string; name: string; url: string; scene: Scene };
+export const useMod = create<{ mod: string | null; section: ModSection; done: string[]; sandbox: Sandbox | null }>()(() => ({ mod: null, section: "models", done: typeof window === "undefined" ? [] : readDone(), sandbox: null }));
 export const openMod = (mod: string | null) => useMod.setState({ mod, section: "models" });
 const toggleDone = (id: string) => useMod.setState((s) => {
   const done = s.done.includes(id) ? s.done.filter((x) => x !== id) : [...s.done, id];
@@ -43,6 +48,46 @@ function openInView(mod: string, modName: string, f: LibFile, set: readonly LibF
     else window.location.assign(`/models?model=${encodeURIComponent(url)}&name=${encodeURIComponent(f.name)}`);
   });
 }
+
+/**
+ * J, 1 Dec: "the simulated environment option for everything to gauge size". The Creatures room (🎮 PLAYFEEL / 🕷 SPIDERBOX)
+ * opens over Home with the model already in its scene: the spider in the cave tunnel, the others in the course nearest to
+ * what J asked for until the ocean and the mammoth's world are built. Its own controls (first person, moves) are all there.
+ */
+type CreaturesHook = { stage: { addModel: (url: string, name: string) => Promise<unknown> }; world: unknown };
+function SandboxLayer() {
+  const sb = useMod((s) => s.sandbox);
+  const [note, setNote] = React.useState("");
+  React.useEffect(() => {
+    if (!sb) return;
+    let gone = false, tries = 0;
+    setNote(`loading ${sb.name}…`);
+    const put = async () => {
+      const hook = (window as unknown as { __creatures?: CreaturesHook }).__creatures;
+      if (!hook) { if (!gone && tries++ < 100) window.setTimeout(put, 100); return; }
+      const [brain, courses] = await Promise.all([import("@/features/creatures/brain"), import("@/features/creatures/courses")]);
+      if (gone) return;
+      const course = sb.scene.course === "tunnel" ? courses.tunnel() : sb.scene.course === "gauntlet" ? courses.gauntlet() : brain.roomCourse();
+      brain.setCourse(hook.world as Parameters<typeof brain.setCourse>[0], course);
+      try { await hook.stage.addModel(sb.url, sb.name); if (!gone) setNote(""); } catch { if (!gone) setNote(`${sb.name} did not load`); }
+    };
+    void put();
+    return () => { gone = true; };
+  }, [sb]);
+  if (!sb || typeof document === "undefined") return null;
+  return createPortal(
+    <div data-hub-sandbox={sb.id} data-scene={sb.scene.course} style={{ position: "fixed", inset: 0, zIndex: 2147483000, background: "#05040c" }}>
+      <React.Suspense fallback={null}><CreatureBox onClose={() => useMod.setState({ sandbox: null })} /></React.Suspense>
+      <span data-hub-sandbox-note="" style={{ position: "absolute", left: 12, bottom: 12, padding: "4px 10px", borderRadius: 7, background: "rgba(8,6,20,0.75)", color: INK, font: `600 12px ${SANS}`, pointerEvents: "none" }}>
+        {sb.name} · {sb.scene.label}{sb.scene.wanted ? ` · wanted: ${sb.scene.wanted}` : ""}{note ? ` · ${note}` : ""}
+      </span>
+    </div>,
+    document.body,
+  );
+}
+/** The newest .glb of a model (the sandbox draws .glb only). */
+const glbOf = (m: LibModel): LibFile | null => (m.cover?.ext === "glb" ? m.cover : m.anims.flatMap((a) => a.files).filter((f) => f.ext === "glb").sort((a, b) => b.at - a.at)[0] ?? null);
+const openSandbox = (mod: string, m: LibModel) => { const f = glbOf(m); if (f) useMod.setState({ sandbox: { id: m.id, name: m.name, url: modelUrl(mod, f.path), scene: sceneOf(m.id) } }); };
 
 const press: React.CSSProperties = { cursor: "pointer", transition: "transform 90ms ease, border-color 120ms ease" };
 const down = { onPointerDown: (e: React.PointerEvent<HTMLElement>) => { e.currentTarget.style.transform = "scale(0.97)"; }, onPointerUp: (e: React.PointerEvent<HTMLElement>) => { e.currentTarget.style.transform = ""; }, onPointerLeave: (e: React.PointerEvent<HTMLElement>) => { e.currentTarget.style.transform = ""; } };
@@ -84,6 +129,8 @@ function Orbit({ mod, models, tint }: { mod: string; models: LibModel[]; tint: s
 }
 
 function ModelCard({ mod, modName, m, tint, done }: { mod: string; modName: string; m: LibModel; tint: string; done: boolean }) {
+  const glb = glbOf(m);
+  const scene = sceneOf(m.id);
   return (
     <div data-hub-model={m.id} data-done={done ? "" : undefined} style={{ display: "flex", flexDirection: "column", gap: 10, padding: 12, borderRadius: 14, border: `1px solid ${EDGE}`, boxShadow: done ? undefined : `inset 0 3px 0 ${tint}`, background: "rgba(10,8,26,0.5)", opacity: done ? 0.7 : 1 }}>
       <button type="button" data-hub-model-open={m.id} disabled={!m.cover} title={m.cover ? `Open ${m.name} in the Model view` : `${m.name}: no file yet`} onClick={() => m.cover && openInView(mod, modName, m.cover, m.anims.flatMap((a) => a.files).length ? m.anims.flatMap((a) => a.files) : [m.cover])} {...down}
@@ -98,14 +145,52 @@ function ModelCard({ mod, modName, m, tint, done }: { mod: string; modName: stri
         <button type="button" data-hub-done={m.id} aria-pressed={done} title={done ? "Marked finished: press to put it back up top" : "Mark finished: it moves down the list"} onClick={() => toggleDone(m.id)} {...down}
           style={{ ...press, marginLeft: "auto", display: "flex", alignItems: "center", gap: 4, height: 24, padding: "0 8px", borderRadius: 7, border: `1px solid ${done ? "#7dff8a" : EDGE}`, background: "transparent", color: done ? "#7dff8a" : DIM, font: `700 11px ${SANS}` }}><Check size={12} />{done ? "Finished" : "Finish"}</button>
       </div>
-      {m.anims.length ? (
-        <div data-hub-model-anims="" className="no-bars" style={{ display: "flex", gap: 6, flexWrap: "wrap", maxHeight: 64, overflowY: "auto" }}>
-          {m.anims.map((a) => (
-            <button key={a.id} type="button" data-hub-anim={a.id} disabled={!a.open} title={`${a.name}: ${a.count} takes; opens the newest`} onClick={() => a.open && openInView(mod, modName, a.open, a.files)} {...down}
-              style={{ ...press, display: "flex", alignItems: "center", gap: 5, height: 26, padding: "0 9px", borderRadius: 13, border: `1px solid ${tint}55`, background: "rgba(8,6,20,0.55)", color: INK, font: `600 12px ${SANS}` }}><Play size={11} />{a.name}<span style={{ color: DIM }}>{a.count}</span></button>
+      {m.kind === "Creature" ? (
+        <button type="button" data-hub-scene={m.id} disabled={!glb} title={glb ? `Open ${m.name} in its scene (${scene.label}${scene.wanted ? `; wanted: ${scene.wanted}` : ""}) to judge its size and play it` : `${m.name}: no .glb yet to put in a scene`} onClick={() => openSandbox(mod, m)} {...down}
+          style={{ ...press, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, height: 30, borderRadius: 9, border: `1px solid ${glb ? tint : EDGE}`, background: glb ? `${tint}22` : "transparent", color: glb ? INK : DIM, font: `700 13px ${SANS}`, cursor: glb ? "pointer" : "default" }}><Mountain size={14} />In its scene · {scene.label}</button>
+      ) : null}
+      {m.kind === "Creature" ? (
+        <div data-hub-model-anims="" className="no-bars" style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 150, overflowY: "auto" }}>
+          {statesOf(m).map(({ state, sets }) => (
+            <div key={state.id} data-hub-state={state.id} data-made={sets.length ? "" : undefined} style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+              <span style={{ width: 78, flex: "none", color: sets.length ? INK : DIM, font: `700 11px ${SANS}` }}>{state.label}</span>
+              {sets.length ? sets.map((a) => (
+                <button key={a.id} type="button" data-hub-anim={a.id} disabled={!a.open} title={`${a.name}: ${a.count} takes; opens the newest`} onClick={() => a.open && openInView(mod, modName, a.open, a.files)} {...down}
+                  style={{ ...press, display: "flex", alignItems: "center", gap: 5, height: 24, padding: "0 8px", borderRadius: 12, border: `1px solid ${tint}55`, background: "rgba(8,6,20,0.55)", color: INK, font: `600 11px ${SANS}` }}><Play size={10} />{a.name}<span style={{ color: DIM }}>{a.count}</span></button>
+              )) : (
+                <button type="button" data-hub-state-start={state.id} title={`No ${state.label.toLowerCase()} animation yet: press to ask for one`} onClick={() => ask(`Make the ${m.name} ${state.label.toLowerCase()} animation (Lanterns): `)()} {...down}
+                  style={{ ...press, display: "flex", alignItems: "center", gap: 4, height: 24, padding: "0 8px", borderRadius: 12, border: `1px dashed ${EDGE}`, background: "transparent", color: DIM, font: `600 11px ${SANS}` }}><Plus size={10} />not made yet</button>
+              )}
+            </div>
           ))}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/** J, 1 Dec: "questions to be within each project as its own option or a feed of questions specifically to the project". */
+function QuestionsFeed({ projectId, name, tint }: { projectId: string; name: string; tint: string }) {
+  const feed = useLive((s) => s.lanes.feed);
+  React.useEffect(() => { if (!feed) void readLanes(); }, [feed]);
+  const list = React.useMemo(() => questionsFor(projectId, (feed?.questions ?? []) as AskedQ[]), [feed, projectId]);
+  if (!list.length) return (
+    <div data-hub-questions="" data-count="0" style={{ padding: 20, borderRadius: 14, border: `1px dashed ${tint}66`, color: DIM, font: `600 14px ${SANS}` }}>{feed ? `No questions about ${name} right now.` : "Reading the questions…"}</div>
+  );
+  return (
+    <div data-hub-questions="" data-count={list.length} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      {list.map((q) => {
+        const open = !q.answer?.trim() && !q.closed;
+        return (
+          <div key={q.id} data-hub-question={q.id} data-open={open ? "" : undefined} style={{ display: "flex", gap: 10, padding: "10px 12px", borderRadius: 12, border: `1px solid ${open ? `${tint}88` : EDGE}`, background: "rgba(10,8,26,0.5)" }}>
+            <MessageCircleQuestion size={16} style={{ color: open ? tint : DIM, flex: "none", marginTop: 2 }} />
+            <span style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0 }}>
+              <span style={{ color: INK, font: `700 14px ${SANS}` }}>{q.question || q.what || q.id}</span>
+              <span style={{ color: DIM, font: `500 12px ${SANS}` }}>{q.about ? `${q.about} · ` : ""}{open ? "waiting for you" : q.closed ? "closed" : `answered: ${q.answer}`}</span>
+            </span>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -139,6 +224,7 @@ export function ModPage() {
   return (
     <section data-hub-mod={mod} data-section={section} style={{ display: "flex", flexDirection: "column", gap: 16, padding: "16px 36px 28px" }}>
       <style>{"@keyframes hub-spin{to{rotate:360deg}}"}</style>
+      <SandboxLayer />
       <div style={{ display: "flex", alignItems: "center", gap: 24, paddingRight: 190 }}>
         <Orbit mod={mod} models={lib.models} tint={tint} />
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -162,6 +248,8 @@ export function ModPage() {
         <div data-hub-animations="" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 10 }}>
           {lib.animations.map((a) => <AnimTile key={a.id} mod={mod} modName={name} a={a} tint={tint} />)}
         </div>
+      ) : section === "questions" ? (
+        <QuestionsFeed projectId={`mod:${mod}`} name={name} tint={tint} />
       ) : (
         <div data-hub-slot={section} style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 10, padding: 20, borderRadius: 14, border: `1px dashed ${tint}66`, background: "rgba(10,8,26,0.4)" }}>
           <span style={{ color: INK, font: `700 15px ${SANS}` }}>No {sec.label.toLowerCase()} in {name} yet</span>
@@ -173,4 +261,4 @@ export function ModPage() {
   );
 }
 
-if (typeof window !== "undefined") (window as unknown as { __hubMod?: unknown }).__hubMod = { open: openMod, section: (s: ModSection) => useMod.setState({ section: s }), state: () => useMod.getState() };
+if (typeof window !== "undefined") (window as unknown as { __hubMod?: unknown }).__hubMod = { open: openMod, sandbox: () => useMod.getState().sandbox, section: (s: ModSection) => useMod.setState({ section: s }), state: () => useMod.getState() };
