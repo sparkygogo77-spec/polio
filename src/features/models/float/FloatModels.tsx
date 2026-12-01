@@ -25,6 +25,7 @@ import { modelTake } from "@/features/agents/shownOption";
 import { HELPER_ORIGIN } from "@/features/agents/context";
 import { roundCycle } from "../roundmix";
 import { useRoundDesk } from "../deskstore";
+import { isPartKey } from "../partPalette";
 import { Mark3dPanel } from "@/features/markup/model/Mark3dPanel";
 import { MarkWords3d, type WordSpot } from "@/features/markup/model/MarkWords3d";
 import { AdhereChips } from "@/features/markup/model/AdhereChips";
@@ -83,6 +84,8 @@ function installHook(page: () => Box | null) {
     bodyParts: (id: string) => live.get(id)?.stage.bodyParts() ?? [],
     /* 🎛 ROUNDDESK (tests/rounddesk.mjs): the take's materials and their colours now. */
     materials: (id: string) => live.get(id)?.stage.materials() ?? [],
+    /* 🚀 RENDERFIX (tests/renderfix.mjs): a part's own colours. */
+    partColours: (id: string, mesh: string) => live.get(id)?.stage.partColours(mesh) ?? null,
     holdAt: (id: string, seconds: number) => { const st = live.get(id)?.stage; if (st) { st.seek(seconds); st.paused = true; st.dirty = true; } },
     follow: (id: string, code: "1P" | "3P-BACK" | "3P-FRONT" | null) => live.get(id)?.stage.setFollow(code),
     /** The canvas's alpha at a fraction of its box (0 = clear). */
@@ -176,7 +179,10 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
   React.useEffect(() => {
     const st = getStage();
     if (!st || !session) return;
-    for (const [mat, hex] of Object.entries(useRoundDesk.getState().colours[m.name] ?? {})) st.recolour(mat, hex);
+    for (const [mat, hex] of Object.entries(useRoundDesk.getState().colours[m.name] ?? {})) {
+      /* 🚀 RENDERFIX: "part|#was" is one colour of one part; a bare name is a whole material. */
+      if (isPartKey(mat)) { const [mesh, was] = mat.split("|"); st.recolourPart(mesh!, was!, hex); } else st.recolour(mat, hex);
+    }
   }, [session, getStage, m.name]);
   const pickPart = (e: React.PointerEvent) => {
     const d = downAt.current; downAt.current = null;
@@ -184,7 +190,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
     const st = getStage(), hit = st?.pick(e.clientX, e.clientY);
     if (!st || !hit) return;
     st.mark(hit.mesh);
-    setPart({ mesh: hit.mesh.name || hit.name, material: st.materialOf(hit.mesh) });
+    setPart({ mesh: hit.mesh.name || hit.name, material: st.materialOf(hit.mesh), ...(hit.swatch ? { swatch: hit.swatch } : {}) });
   };
   /* 🏮 MODELBOARD 2: Record, while this model is the one recording. */
   const recState = useRecording();
@@ -593,9 +599,13 @@ function useFocusStage(on: boolean): HTMLDivElement | null {
     veil.setAttribute("data-model-focus-veil", "");
     veil.textContent = "[data-studio-scroll]{visibility:hidden!important}";
     document.head.append(veil);
-    let raf = 0, was = "";
+    /* 🚀 RENDERFIX: fitted when the pane or the window changes size (and twice a second for the console's height), not
+       every frame: a box read each frame forced the page's layout 60 times a second under a playing model (~60 ms/s). */
+    let was = "", watched: Element | null = null;
+    const ro = new ResizeObserver(() => fit());
     const fit = () => {
       const pane = document.querySelector<HTMLElement>("[data-studio-scroll]");
+      if (pane !== watched) { if (watched) ro.unobserve(watched); watched = pane; if (pane) ro.observe(pane); }
       const r = pane?.getBoundingClientRect() ?? { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
       const below = parseFloat(getComputedStyle(pane ?? document.documentElement).getPropertyValue("--console-h")) || 0;
       const now = `${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)},${Math.max(80, Math.round(r.height - below))}`;
@@ -604,11 +614,12 @@ function useFocusStage(on: boolean): HTMLDivElement | null {
         const [l, t, w, h] = now.split(",");
         Object.assign(el.style, { left: `${l}px`, top: `${t}px`, width: `${w}px`, height: `${h}px` });
       }
-      raf = requestAnimationFrame(fit);
     };
     fit();
+    const iv = window.setInterval(fit, 500);
+    window.addEventListener("resize", fit);
     setStage(el);
-    return () => { cancelAnimationFrame(raf); veil.remove(); el.remove(); setStage(null); };
+    return () => { window.clearInterval(iv); window.removeEventListener("resize", fit); ro.disconnect(); veil.remove(); el.remove(); setStage(null); };
   }, [on]);
   return stage;
 }

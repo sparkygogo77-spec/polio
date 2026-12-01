@@ -16,6 +16,7 @@ import { useModelMarks } from "@/features/agents/coordpanel/cycler/marks";
 import type { ModelStage } from "./viewer";
 import { kindWords, partKind, partOf, roundOfTake, submitText, takeLine, type DeskRound, type MixPart } from "./roundmix";
 import { mixPart, setColour, submitRound, unmix, useRoundDesk } from "./deskstore";
+import { partKey } from "./partPalette";
 
 const CHECKED_KEY = "polio.qcards.checked";
 const NO_MIX: MixPart[] = [];
@@ -37,7 +38,7 @@ export function TakeLine({ name, style }: { name: string; style?: React.CSSPrope
   );
 }
 
-export interface PickedPart { mesh: string; material: string }
+export interface PickedPart { mesh: string; material: string; /** 🚀 RENDERFIX: the part's colour under the press */ swatch?: string }
 
 const btn: React.CSSProperties = { height: 24, padding: "0 8px", borderRadius: 6, fontSize: 11.5, fontWeight: 700, color: "#fff", background: "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.2)", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 4 };
 
@@ -51,17 +52,47 @@ export function RoundDesk({ stage, name, picked, onClose }: { stage: () => Model
   const marks = useModelMarks((s) => s.counts);
   const [said, setSaid] = React.useState("");
   const [palette, setPalette] = React.useState<{ name: string; hex: string; was: string }[]>([]);
-  const [tick, setTick] = React.useState(0);
-  React.useEffect(() => { setPalette(stage()?.materials() ?? []); }, [stage, picked, tick]);
+  /* 🚀 RENDERFIX (J: "a hard time separating the colour other than the one I can actually change"): the picked part's own
+     colours, a swatch each; the one under the press is chosen. A part not painted per vertex keeps its material's one colour. */
+  const [own, setOwn] = React.useState<{ was: string; hex: string; share: number }[] | null>(null);
+  const [sel, setSel] = React.useState(0);
+  React.useEffect(() => { setPalette(stage()?.materials() ?? []); }, [stage, picked]);
+  React.useEffect(() => {
+    const list = picked ? stage()?.partColours(picked.mesh) ?? null : null;
+    setOwn(list);
+    setSel(Math.max(0, list?.findIndex((c) => c.was === picked?.swatch) ?? 0));
+  }, [stage, picked]);
   React.useEffect(() => { if (!said) return; const t = setTimeout(() => setSaid(""), 5000); return () => clearTimeout(t); }, [said]);
 
   const now = picked ? palette.find((p) => p.name === picked.material) : undefined;
-  const paint = (hex: string | null) => {
+  const chosen = own?.[sel];
+  /* 🚀 RENDERFIX: the picker sends a colour on every move of a drag. Each move is written once per frame (the newest),
+     straight into the part's colours on the graphics card; it is kept, and told to the C-Panel, once the drag rests. */
+  const pending = React.useRef<{ hex: string | null; at: number } | null>(null);
+  const frame = React.useRef(0), saveT = React.useRef(0);
+  const flush = () => {
+    frame.current = 0;
+    const p = pending.current; pending.current = null;
     const st = stage();
-    if (!st || !picked) return;
-    st.recolour(picked.material, hex);
-    setColour(name, picked.material, hex && hex !== now?.was ? hex : null);
-    setTick((n) => n + 1);
+    if (!p || !st || !picked) return;
+    let key: string, was: string, shown: string;
+    const c = own?.[p.at];
+    if (c) {
+      st.recolourPart(picked.mesh, c.was, p.hex);
+      key = partKey(picked.mesh, c.was); was = c.was; shown = p.hex ?? c.was;
+      setOwn((l) => l && l.map((x, i) => (i === p.at ? { ...x, hex: shown } : x)));
+    } else {
+      st.recolour(picked.material, p.hex);
+      key = picked.material; was = now?.was ?? ""; shown = p.hex ?? was;
+      setPalette((l) => l.map((x) => (x.name === picked.material ? { ...x, hex: shown } : x)));
+    }
+    window.clearTimeout(saveT.current);
+    saveT.current = window.setTimeout(() => setColour(name, key, shown !== was ? shown : null), 350);
+  };
+  const paint = (hex: string | null, at = sel) => {
+    if (!picked) return;
+    pending.current = { hex, at };
+    if (!frame.current) frame.current = requestAnimationFrame(flush);
   };
   const drop = async () => {
     const E = (window as unknown as { EyeDropper?: new () => { open: () => Promise<{ sRGBHex: string }> } }).EyeDropper;
@@ -97,14 +128,24 @@ export function RoundDesk({ stage, name, picked, onClose }: { stage: () => Model
         {picked ? (
           <>
             <div className="flex flex-wrap items-center gap-1.5">
-              <input type="color" data-model-round-desk-colour="" aria-label="Colour of the picked part" value={now?.hex ?? "#888888"} onChange={(e) => paint(e.target.value)} style={{ width: 34, height: 24, padding: 0, border: "1px solid rgba(255,255,255,.3)", borderRadius: 5, background: "transparent" }} />
+              <input type="color" data-model-round-desk-colour="" aria-label="Colour of the picked part" value={chosen?.hex ?? now?.hex ?? "#888888"} onChange={(e) => paint(e.target.value)} style={{ width: 34, height: 24, padding: 0, border: "1px solid rgba(255,255,255,.3)", borderRadius: 5, background: "transparent" }} />
               <button type="button" data-model-round-desk-dropper="" style={btn} title="Pick a colour from anywhere on the screen" onClick={() => void drop()}><Pipette className="size-3.5" />Eyedropper</button>
               <button type="button" data-model-round-desk-reset="" style={btn} title="Its own colour back" onClick={() => paint(null)}><RotateCcw className="size-3.5" />Own colour</button>
             </div>
+            {own && own.length ? (
+              <div data-model-round-desk-own="" className="flex flex-wrap items-center gap-1.5" aria-label="This part's colours: choose one to change it">
+                <span className="text-[11px] text-white/60">{own.length === 1 ? "Its colour" : `Its ${own.length} colours`}</span>
+                {own.map((c, i) => (
+                  <button key={c.was} type="button" data-part-swatch={c.was} data-now={c.hex} aria-pressed={i === sel} title={`${c.hex}: ${Math.round(c.share * 100)}% of this part${c.hex !== c.was ? ` (was ${c.was})` : ""}`}
+                    aria-label={`Colour ${i + 1} of this part, ${c.hex}`} onClick={() => setSel(i)}
+                    style={{ width: 26, height: 26, borderRadius: 6, background: c.hex, border: i === sel ? "2px solid #4ff08f" : "1px solid rgba(255,255,255,.35)", boxShadow: i === sel ? "0 0 0 2px rgba(79,240,143,.35)" : "none", cursor: "pointer" }} />
+                ))}
+              </div>
+            ) : null}
             <div data-model-round-desk-palette="" className="flex flex-wrap gap-1" aria-label="This take's colours">
               {[...new Set(palette.flatMap((p) => [p.was, p.hex]))].slice(0, 24).map((hex) => (
                 <button key={hex} type="button" data-swatch={hex} title={hex} aria-label={`Colour ${hex}`} onClick={() => paint(hex)}
-                  style={{ width: 18, height: 18, borderRadius: 4, background: hex, border: now?.hex === hex ? "2px solid #fff" : "1px solid rgba(255,255,255,.3)", cursor: "pointer" }} />
+                  style={{ width: 18, height: 18, borderRadius: 4, background: hex, border: (chosen?.hex ?? now?.hex) === hex ? "2px solid #fff" : "1px solid rgba(255,255,255,.3)", cursor: "pointer" }} />
               ))}
             </div>
             <button type="button" data-model-round-desk-mix-add="" style={{ ...btn, alignSelf: "flex-start", background: "rgba(79,240,143,.22)" }}

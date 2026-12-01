@@ -13,6 +13,7 @@ import { deadZone, hurtClip, hurtRed, keepInBox, outOfBox, type V3 } from "@/fea
 import { glowLevels } from "@/features/hub/glow";
 import { fly, isLooseBlock, seeded, throwFrom, touches, wentBack, type Vec } from "@/features/hub/shatter";
 import * as THREE from "three";
+import { hexOf, partPalette, rgbOf, type PartPalette } from "./partPalette";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
@@ -1491,9 +1492,66 @@ export class ModelStage {
       if (hex) c.set(hex); else c.copy(this.tinted.get(mat)!);
       n++;
     }
-    this.dirty = true;
-    this.onChange();
+    /* 🚀 RENDERFIX: a colour moves nothing, so the sun's shadows are not drawn again and the page is not told (the picker
+       sends this on every move of a drag; each told the whole view to redraw). */
+    this.isDirty = true;
     return n;
+  }
+
+  /** 🚀 RENDERFIX: each painted part's colours (its vertex paint as first loaded, in sRGB) and which vertex is which. */
+  private paints = new WeakMap<object, { attr: THREE.BufferAttribute | THREE.InterleavedBufferAttribute; srgb: Float32Array; pal: PartPalette; idx: Uint32Array[] }>();
+  private meshNamed(name: string): THREE.Mesh | null {
+    return this.meshes().find((m) => (m.name || partName(m)) === name) ?? null;
+  }
+  private paintOf(mesh: THREE.Mesh) {
+    const attr = mesh.geometry?.getAttribute("color") as THREE.BufferAttribute | THREE.InterleavedBufferAttribute | undefined;
+    if (!attr?.count || !this.ownMaterials(mesh).some((m) => (m as THREE.MeshStandardMaterial).vertexColors)) return null;
+    let p = this.paints.get(attr);
+    if (!p) {
+      const srgb = new Float32Array(attr.count * 3);
+      const c = new THREE.Color(), t = { r: 0, g: 0, b: 0 };
+      for (let i = 0; i < attr.count; i++) {
+        c.setRGB(attr.getX(i), attr.getY(i), attr.getZ(i)).getRGB(t, THREE.SRGBColorSpace);
+        srgb[i * 3] = t.r; srgb[i * 3 + 1] = t.g; srgb[i * 3 + 2] = t.b;
+      }
+      const pal = partPalette(srgb);
+      const lists: number[][] = pal.centres.map(() => []);
+      pal.assign.forEach((j, i) => lists[j]!.push(i));
+      p = { attr, srgb, pal, idx: lists.map((l) => Uint32Array.from(l)) };
+      this.paints.set(attr, p);
+    }
+    return p;
+  }
+  /** 🚀 RENDERFIX: the colours a part is painted with (a swatch each, biggest first): what it was and what it is now; null when the part is not vertex-painted. */
+  partColours(mesh: string): { was: string; hex: string; share: number }[] | null {
+    const m = this.meshNamed(mesh), p = m ? this.paintOf(m) : null;
+    if (!p) return null;
+    return p.pal.centres.map((c, j) => {
+      const i = p.idx[j]![0]!;
+      const now = new THREE.Color().setRGB(p.attr.getX(i), p.attr.getY(i), p.attr.getZ(i)).getRGB({ r: 0, g: 0, b: 0 }, THREE.SRGBColorSpace);
+      const moved = p.srgb[i * 3]! - c[0], g = p.srgb[i * 3 + 1]! - c[1], b = p.srgb[i * 3 + 2]! - c[2];
+      return { was: hexOf(c), hex: hexOf([now.r - moved, now.g - g, now.b - b]), share: p.pal.share[j]! };
+    });
+  }
+  /**
+   * 🚀 RENDERFIX: one of a part's colours becomes `hex` (null: its own back). The mottling stays (each vertex moves by
+   * the same step); only that colour's vertices are written and only its buffer goes up again: no material is rebuilt,
+   * no shader compiled, the shadows not drawn again, so a drag of the picker keeps the frame rate.
+   */
+  recolourPart(mesh: string, was: string, hex: string | null): boolean {
+    const m = this.meshNamed(mesh), p = m ? this.paintOf(m) : null;
+    const j = p ? p.pal.centres.findIndex((c) => hexOf(c) === was) : -1;
+    if (!p || j < 0) return false;
+    const c = p.pal.centres[j]!, to = hex ? rgbOf(hex) : c;
+    const d = [to[0] - c[0], to[1] - c[1], to[2] - c[2]];
+    const col = new THREE.Color(), cl = (v: number) => Math.min(1, Math.max(0, v));
+    for (const i of p.idx[j]!) {
+      col.setRGB(cl(p.srgb[i * 3]! + d[0]!), cl(p.srgb[i * 3 + 1]! + d[1]!), cl(p.srgb[i * 3 + 2]! + d[2]!), THREE.SRGBColorSpace);
+      p.attr.setXYZ(i, col.r, col.g, col.b);
+    }
+    p.attr.needsUpdate = true;
+    this.isDirty = true;
+    return true;
   }
 
   /** Material: the model's own colours. Solid: Blender Workbench's flat studio grey, to judge the form. */
@@ -1632,14 +1690,17 @@ export class ModelStage {
   }
 
   /** The part under a point of the canvas (client coordinates), or null. */
-  pick(clientX: number, clientY: number): { name: string; mesh: THREE.Mesh; point: THREE.Vector3 } | null {
+  pick(clientX: number, clientY: number): { name: string; mesh: THREE.Mesh; point: THREE.Vector3; swatch?: string } | null {
     const r = this.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
     this.ray.setFromCamera(ndc, this.camera);
     const hit = this.ray.intersectObjects(this.meshes(), false).find((h) => (h.object as THREE.Mesh).visible);
     if (!hit) return null;
     const mesh = hit.object as THREE.Mesh;
-    return { name: partName(mesh), mesh, point: hit.point };
+    /* 🚀 RENDERFIX: which of the part's own colours is under the pointer (a press on the green of a mottled leg picks the green). */
+    const paint = hit.face ? this.paintOf(mesh) : null;
+    const swatch = paint && hit.face ? hexOf(paint.pal.centres[paint.pal.assign[hit.face.a]!]!) : undefined;
+    return { name: partName(mesh), mesh, point: hit.point, ...(swatch ? { swatch } : {}) };
   }
 
   mark(mesh: THREE.Mesh | null) {
