@@ -65,6 +65,8 @@ export function buildSnapshot(lanesFile: string, modelHome?: string, now = Date.
       const pic = o.picture ? take("pictures", lanesFileAt(handovers, o.picture.replace(/^handovers\//, ""))?.path ?? null, CAP.picture) : undefined;
       const next = { ...o };
       if (pic) next.picture = pic; else delete next.picture;
+      const ref = o.ref ? take("pictures", lanesFileAt(handovers, o.ref.replace(/^handovers[/]/, ""))?.path ?? null, CAP.picture) : undefined;
+      if (ref) next.ref = ref; else delete next.ref;
       return next;
     }),
   }));

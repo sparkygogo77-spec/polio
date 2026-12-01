@@ -28,6 +28,8 @@ export type Leg = {
   lifted: boolean; trigger: number; wake: number; gone: boolean; settle: number;
 };
 export type Creature = {
+  /** 🕳 SIMROOM: its build from the sliders (none: as drawn). */
+  build?: Build;
   id: string; name: string; tint: number; size: number;
   pos: Vec; n: Vec | null; up: Vec; face: Vec; vel: Vec; speed: number;
   state: "ground" | "air" | "silk" | "dead";
@@ -45,6 +47,29 @@ export type World = {
   hurtMe: boolean; hour: number; blocks: number; course: Course;
   brood: { pos: Vec; vel: Vec; life: number; face: number }[]; log: string[];
 };
+
+/**
+ * 🕳 SIMROOM (J, 1 Dec: "maybe we'll make it smaller which is why I want sliders for all of that"): the live spider's
+ * build, every number 1 = as drawn before. size scales everything (its reach, its senses); height lifts the body off its
+ * feet; femur and tibia are the two leg segments' lengths; thick is the legs' girth (a look only).
+ */
+export type Build = { size: number; height: number; femur: number; tibia: number; thick: number };
+export const BUILD: Build = { size: 1, height: 1, femur: 1, tibia: 1, thick: 1 };
+export const BUILD_RANGE: Record<keyof Build, { min: number; max: number; label: string; hint: string }> = {
+  size: { min: 0.25, max: 3, label: "Size", hint: "The whole creature, its reach and senses with it" },
+  height: { min: 0.5, max: 2, label: "Height", hint: "How high the body rides over its feet" },
+  femur: { min: 0.4, max: 2.2, label: "Upper leg", hint: "The femur: the leg's first long segment" },
+  tibia: { min: 0.4, max: 2.2, label: "Lower leg", hint: "The tibia to the foot: the leg's second long segment" },
+  thick: { min: 0.4, max: 2.5, label: "Leg thickness", hint: "How thick the legs are" },
+};
+export const buildOf = (c: Creature): Build => c.build ?? BUILD;
+/** How much longer the legs are than drawn before (both segments together). */
+export const legScale = (b: Build) => (2.45 * b.femur + 2.9 * b.tibia) / 5.35;
+export function setBuild(c: Creature, b: Partial<Build>) {
+  const next = { ...buildOf(c), ...b };
+  c.build = next; c.size = next.size;
+  plantAll(c, null);
+}
 
 /* ---------- small vector helpers (arrays, no classes: cheap and import-free) ---------- */
 const add = (a: Vec, b: Vec): Vec => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -181,7 +206,8 @@ export function frame(c: Creature): { r: Vec; u: Vec; f: Vec } {
 }
 export function bodyPos(c: Creature): Vec {
   const lifted = c.legs.filter((l) => l.lifted).length;
-  const h = c.state === "dead" ? 0.55 : c.state === "ground" ? HIP * c.size - lifted * 0.05 - c.sink : HIP * c.size * 0.6;
+  const bh = buildOf(c).height;
+  const h = c.state === "dead" ? 0.55 * c.size : c.state === "ground" ? HIP * c.size * bh - lifted * 0.05 - c.sink : HIP * c.size * 0.6 * bh;
   /* On a surface the body sits off that surface (half-way between its tilt and the surface's normal), never in it. */
   const dir = c.state === "ground" && c.n ? norm(add(norm(c.up), c.n)) : norm(c.up);
   return add(c.pos, mul(len(dir) > 0.5 ? dir : c.n ?? c.up, h));
@@ -191,7 +217,8 @@ export const hipOf = (c: Creature, l: Leg) => local(c, l.side * 0.55, 0, HIP_Z[l
 /** Where a leg would like its foot: its rest spot, ahead by the speed, put down on the surface under it. */
 function want(w: World | null, c: Creature, l: Leg, lead: number): Vec {
   const { f } = frame(c), n = c.n ?? c.up;
-  let p = add(local(c, l.side * REST_X[l.k]!, 0, REST_Z[l.k]!), mul(f, c.speed * lead));
+  const ls = legScale(buildOf(c));
+  let p = add(local(c, l.side * REST_X[l.k]! * ls, 0, REST_Z[l.k]! * (0.6 + 0.4 * ls)), mul(f, c.speed * lead));
   p = sub(p, mul(n, dot(sub(p, c.pos), n)));
   if (!w) return p;
   const down = cast(w.boxes, add(p, mul(n, 1.6)), mul(n, -1), 3.2, 0.1);
@@ -605,7 +632,7 @@ export function legs(w: World, c: Creature, dt: number) {
     const target = want(w, c, l, 0.45), off = len(sub(l.foot, target));
     if (!l.trigger || l.trigger < 0.5) l.trigger = range(w, 0.75, 1.15);
     const hip = hipOf(c, l), reach = len(sub(l.foot, hip));
-    const need = off > l.trigger * (l.wake > 0 ? 0.65 : 1) || reach > 4.6 * c.size || (s > 0.2 && off > 0.4 && dot(sub(l.foot, c.pos), frame(c).f) < -3.6);
+    const need = off > l.trigger * (l.wake > 0 ? 0.65 : 1) || reach > 4.6 * c.size * legScale(buildOf(c)) || (s > 0.2 && off > 0.4 && dot(sub(l.foot, c.pos), frame(c).f) < -3.6);
     const urgent = off > l.trigger * 2.2;
     const held = neighbours(c, l).some((o) => o.lifted && (!urgent || o.side === l.side));
     if (need && !held && lifted() < 4) {
