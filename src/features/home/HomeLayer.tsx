@@ -13,6 +13,8 @@ import { KINDS, type Kind } from "./kinds";
 import { ProjectsTier } from "@/features/hub/Projects";
 import { ModPage, useMod } from "@/features/hub/ModPage";
 import { LAYOUTS, leaveHome, openHome, setLayout, toggleHome, useHome, type Layout } from "./store";
+import { boardEmpty, somethingUnder, startPlace } from "./place";
+import { useStudio } from "@/features/studio/board/store";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)";
 const SANS = "Inter, system-ui, sans-serif";
@@ -162,7 +164,7 @@ function LayoutC4({ things }: { things: OpenThing[] }) {
 export function HomeKey() {
   const open = useHome((s) => s.open);
   return (
-    <button type="button" data-home-key="" aria-label="Home" title="Home: start something new, or swap to what is open" onClick={toggleHome} {...down}
+    <button type="button" data-home-key="" aria-label="Home" title="Home: start something new, or swap to what is open" onClick={() => (useHome.getState().open ? somethingUnder() && toggleHome() : toggleHome())} {...down}
       style={{ ...press, display: "grid", placeItems: "center", width: 28, height: 28, borderRadius: 8, border: `1px solid ${open ? "#ffcf6a" : EDGE}`, background: open ? "rgba(255,207,106,0.14)" : "transparent", color: open ? "#ffcf6a" : INK }}>
       <Home size={15} />
     </button>
@@ -177,8 +179,12 @@ export function HomeLayer() {
   const thingsRef = React.useRef(things);
   thingsRef.current = things;
 
-  /* The address says Home: open on it. */
-  React.useEffect(() => { if (window.location.pathname === "/home") openHome(); }, []);
+  /* 🏠 HOMEFALL: land on Home, or where J was (place.ts); /home always opens on Home. */
+  React.useEffect(() => { startPlace(); if (window.location.pathname === "/home") openHome(); }, []);
+  /* Something to go back to: a model in view, or a site page with something on it. Nothing: Home stays. */
+  const columns = useFloatModels((s) => s.columns.length);
+  const filled = useStudio(() => !boardEmpty());
+  const canLeave = columns > 0 || filled;
 
   /* Escape leaves Home, 1–9 swap to what is open (never while typing). */
   React.useEffect(() => {
@@ -187,7 +193,7 @@ export function HomeLayer() {
       if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (!useHome.getState().open) return;
-      if (e.key === "Escape") { e.preventDefault(); leaveHome(); return; }
+      if (e.key === "Escape") { e.preventDefault(); if (somethingUnder()) leaveHome(); return; }
       const n = Number(e.key);
       if (n >= 1 && n <= 9) { const th = thingsRef.current[n - 1]; if (th) { e.preventDefault(); th.go(); } }
     };
@@ -204,10 +210,10 @@ export function HomeLayer() {
   };
   return (
     <div data-home-layer="" data-layout={layout} style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: "var(--console-h, 0px)", zIndex: 40, overflow: "auto", fontFamily: SANS, visibility: "visible" }} className="no-bars">
-      <button type="button" aria-label="Back to what was open" data-home-close="" onClick={() => leaveHome()} {...down}
+      {canLeave ? <button type="button" aria-label="Back to what was open" data-home-close="" onClick={() => leaveHome()} {...down}
         style={{ ...press, position: "absolute", top: 12, right: 14, zIndex: 1, width: 28, height: 28, borderRadius: 8, border: `1px solid ${EDGE}`, background: "transparent", color: DIM, display: "grid", placeItems: "center" }}>
         <X size={15} />
-      </button>
+      </button> : null}
       {/* The four takes on C (round homepage-2), one press each, until J keeps one. */}
       <div data-home-layouts="" style={{ position: "absolute", top: 12, right: 50, zIndex: 1, display: "flex", gap: 4 }}>
         {LAYOUTS.map((L) => (
