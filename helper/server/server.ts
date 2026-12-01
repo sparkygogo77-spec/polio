@@ -87,6 +87,7 @@ import type { ControlResult } from "../agents/runner.ts";
 import { describeCall, type BridgeLog } from "./bridgeLog.ts";
 import type { PhoneLink } from "./phone.ts";
 import type { FeedStatus } from "./feedSnapshot.ts";
+import { readRefs } from "./refs.ts";
 import { answerLanes, archiveLanes, askLanes, costFor, downloadFileAt, downloadHeaders, lanesFileAt, lanesFileHeaders, nameLanes, pressLanes, readLanes, readMarks, type LanesFiles } from "./lanes.ts";
 import { MARKUP_MAX_BODY } from "./markup.ts";
 import { handlePack } from "../pack/route.ts";
@@ -294,6 +295,8 @@ export async function startHelperServer(opts: {
           : answerLanes(opts.lanes.file, b);
         return send(res, r.ok ? 200 : r.status, r, cors);
       }
+      /* 📡 FEEDIN 3: the reference pictures chats use (handovers/open/<lane>/refs/), as paths for /lanes/file/. */
+      if (path === "/lanes/refs" && method === "GET") return send(res, 200, opts.lanes ? { ok: true, refs: readRefs(dirname(opts.lanes.file)) } : { ok: false, error: "this helper has no lanes.json" }, cors);
       if (path === "/feed/status" && method === "GET") return send(res, 200, opts.feed ? { ok: true, ...opts.feed.status() } : { ok: false, error: "this Helper does not send the feed" }, cors);
       if (path === "/health" && method === "GET") return send(res, 200, { helper: true, paired: opts.pairing.paired, version: opts.installed?.version ?? null, commit: opts.installed?.commit ?? null }, cors);
       if (path === "/lanes" && method === "GET") return send(res, 200, opts.lanes ? readLanes(opts.lanes) : { feed: null, beats: [], now: Date.now() }, cors);

@@ -8,7 +8,8 @@
  */
 import * as React from "react";
 import { Box, Check, Play, RefreshCw } from "lucide-react";
-import { FEED_PROJECTS, statusLine, type FeedItem, type FeedOption, type FeedState } from "./feedData";
+import { Inspiration, readRefs, useRefs } from "./Inspiration";
+import { creatureWord, FEED_PROJECTS, refCreature, statusLine, type FeedItem, type FeedOption, type FeedState } from "./feedData";
 import { usePreview } from "@/features/agents/coordpanel/files/data";
 import { openModel, pcModel, pcPicture, refreshFeed, saveAnswer, snapFile, useFeed, useSnap } from "./source";
 
@@ -116,7 +117,10 @@ export function FeedView({ tint, pcCreatures }: { tint: string; pcCreatures: PcC
   const [filter, setFilter] = React.useState<string>("all");
   const [say, setSay] = React.useState("");
   const [now, setNow] = React.useState(() => Date.now());
-  React.useEffect(() => { void refreshFeed(); const t = setInterval(() => { setNow(Date.now()); void refreshFeed(); }, 60_000); return () => clearInterval(t); }, []);
+  React.useEffect(() => { void refreshFeed(); void readRefs(); const t = setInterval(() => { setNow(Date.now()); void refreshFeed(); void readRefs(); }, 60_000); return () => clearInterval(t); }, []);
+  /* 📡 FEEDIN 3: the reference pictures chats use, on the creature they are about. */
+  const pcRefs = useRefs((s) => s.refs);
+  const snapRefs = useSnap((s) => s.snap?.refs);
   const status = statusLine(state, now);
   const snap = state.from === "snapshot";
   const tiles = snap
@@ -145,12 +149,15 @@ export function FeedView({ tint, pcCreatures }: { tint: string; pcCreatures: PcC
       {tiles.length ? (
         <div data-feed-creatures="" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))", gap: 10 }}>
           {tiles.map((t) => (
-            <button key={t.id} type="button" data-feed-creature={t.id} disabled={!t.model} onClick={() => void openTile(t)}
+            <div key={t.id} style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
+            <button type="button" data-feed-creature={t.id} disabled={!t.model} onClick={() => void openTile(t)}
               style={{ cursor: t.model ? "pointer" : "default", padding: 0, borderRadius: 12, overflow: "hidden", border: `1px solid ${EDGE}`, background: "rgba(10,8,26,0.5)", color: INK, textAlign: "left", display: "flex", flexDirection: "column" }}>
               {t.picture ? (snap ? <Pic src={t.picture} snap alt={t.name} /> : <PreviewPic url={t.picture} alt={t.name} tint={tint} />) : <span style={{ display: "grid", placeItems: "center", aspectRatio: "16 / 10", color: tint }}><Box size={28} /></span>}
               <span style={{ padding: "8px 10px 2px", font: `800 14px ${SANS}`, display: "flex", alignItems: "center", gap: 6 }}>{t.model ? <Play size={12} style={{ color: tint }} /> : null}{t.name}</span>
               <span style={{ padding: "0 10px 9px", color: DIM, font: `500 11px ${SANS}` }}>{t.note}</span>
             </button>
+            <Inspiration snap={snap} refs={(snap ? snapRefs ?? [] : pcRefs).filter((r) => refCreature(r.lane, r.files) === creatureWord(t.id))} />
+            </div>
           ))}
         </div>
       ) : null}
