@@ -1,0 +1,27 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T01:10:00Z",
+  "added": [
+    {
+      "words": "Four card styles for your models (Glass, Poster, Lamp, Bare), one press each above the Models grid; Glass is the new default",
+      "where": "[data-look-styles]",
+      "open": [],
+      "in": "Lanterns page, Models",
+      "explain": "You wanted new card types and no pink."
+    },
+    {
+      "words": "Roundness and Card size sliders beside them, one pixel a step (arrow keys too); your choice stays after a reload",
+      "where": "[data-look-bar]",
+      "open": [],
+      "in": "Lanterns page, Models",
+      "explain": "You asked for control over the cards' roundness and the grid size on a very incremental slider."
+    }
+  ],
+  "removed": [
+    {
+      "words": "The pink stripe on top of every model card and the pink buttons inside them (now the lantern's amber)",
+      "in": "Lanterns page, Models",
+      "explain": "You didn't like the pink."
+    }
+  ]
+}

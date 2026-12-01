@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-01T23:20:00Z",
+  "added": [
+    {
+      "words": "The Dark Lantern opens with its glow on it (its own glow file, drawn as light with a light of its own that lights what is round it), and the model's pane has a Glow slider: 0 off, 1 as made, up to 3",
+      "where": "[data-pane-slider='glow']",
+      "open": [],
+      "in": "Model view of a lantern that has a _glow file beside it (Dark Lantern)",
+      "explain": "You said the glow should be on the model with its controls and its strength, not separate."
+    }
+  ],
+  "removed": []
+}
