@@ -3,6 +3,8 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEven
 import type { RouteProps } from "@/core/types";
 import { bandsFor, eventsFor, progressOf, type Matrix, type ResearchDoc, type TimelineEvent } from "./format";
 import { useResearchDoc } from "./live";
+import { useWorkspaceOwner } from "@/core/shell/workspacePages";
+import { chatOf } from "./format";
 import { bandColour, Closing, Header, SourceChip, Styles, Switch, ThoughtLine, useLook, useReplay } from "./parts";
 
 /**
@@ -23,6 +25,8 @@ export function TimelinePage({ params }: RouteProps) {
   const { view: doc, playing, play, stop } = useReplay(live, 1000);
   const [look, setLook] = useLook("polio.research.timelineLook", 3);
   const [m, setM] = useState<Matrix | null>(null);
+  /* 🪟 WORKSPACE4: in the workspace, marks on this timeline go to the chat that writes it. */
+  useWorkspaceOwner(chatOf(live), live?.title);
   if (!doc) return <div className="rs-page" style={{ padding: 24, color: "var(--fg-muted)" }}><Styles />{reached ? `No timeline called ${id} yet.` : "Reading the timeline…"}</div>;
   const matrix = m ?? doc.matrix;
   const set = (p: Partial<Matrix>) => setM({ ...matrix, ...p });

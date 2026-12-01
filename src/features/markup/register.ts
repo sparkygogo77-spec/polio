@@ -76,12 +76,13 @@ export function subjectOf(el: Element | null): Element | null {
   return null;
 }
 
-/** The chat, orb, pane or column the element belongs to, by the nearest attribute that carries one. */
+/** The chat, orb, pane or column the element belongs to, by the nearest attribute that carries one. 🪟 WORKSPACE4: a page in
+ *  the workspace carries its chat as `data-workspace-owner`. */
 function ownerOf(el: Element): Owner | undefined {
   for (let e: Element | null = el; e && e !== document.body; e = e.parentElement) {
     for (const a of [...e.attributes]) {
       if (!a.name.startsWith("data-") || !a.value) continue;
-      if (/^local_[0-9a-z-]{6,}$/i.test(a.value) || /^data-(lanes-orb|lanes-moon|manager-column|manager-question|manager-pane-question|manager-carried|manager-foot-chat)$/.test(a.name)) return { attr: a.name, id: a.value.slice(0, 120) };
+      if (/^local_[0-9a-z-]{6,}$/i.test(a.value) || /^data-(lanes-orb|lanes-moon|manager-column|manager-question|manager-pane-question|manager-carried|manager-foot-chat|workspace-owner)$/.test(a.name)) return { attr: a.name, id: a.value.slice(0, 120) };
     }
   }
   return undefined;

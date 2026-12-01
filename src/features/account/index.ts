@@ -26,7 +26,7 @@ export const account = defineFeature({
   description: "Sign in with a key to keep boards, saved textures and the shelf in your account, and open them in any browser.",
   icon: UserRound,
   hidden: true,
-  routes: [{ path: "/account", component: AccountPage, title: "Account" }],
+  routes: [{ path: "/account", component: AccountPage, title: "Account", workspace: true }],
   nav: [],
   topBarItems: [{ id: "account.button", order: 11, component: AccountButton }],
   commands: [
