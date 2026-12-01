@@ -73,7 +73,47 @@ function TeachTicker({ items, bar }: { items: { t: Teach; ink: string }[]; bar?:
   );
 }
 
-export function PaneNews({ look, feed, news, steps, onOpen }: {
+/**
+ * 💬 CHATBOX (J, 1 Dec 2026: "I should see this hover on the chat panels when I'm hovering over the 'asking you' red
+ * alert … scroll wheel cycles its questions, and clicking on the box while one is open takes you to the full workspace
+ * question of it"): what the red "Asking you" line does under the pointer. The pane owns the questions and the popup.
+ */
+export interface AskHover {
+  /** The pointer came onto the line (`el`) or left it (null). */
+  hover: (el: HTMLElement | null) => void;
+  /** The wheel turned over the line: +1 the next (older) question, -1 back. */
+  wheel: (by: 1 | -1) => void;
+  /** A press on the line while its popup shows: open that question whole. */
+  press: () => void;
+}
+
+/** The ask line's own handlers: hover, a wheel that does not scroll the column, and a press that opens the question. */
+function useAskLine(ask: AskHover | undefined) {
+  const ref = React.useRef<HTMLElement | null>(null);
+  const askRef = React.useRef(ask);
+  askRef.current = ask;
+  const set = React.useCallback((el: HTMLElement | null) => {
+    const was = ref.current as (HTMLElement & { __askWheel?: (e: WheelEvent) => void }) | null;
+    if (was?.__askWheel) { was.removeEventListener("wheel", was.__askWheel); delete was.__askWheel; }
+    ref.current = el;
+    if (!el) return;
+    /* React's wheel is passive, so the column would scroll too: a native listener that may stop it. */
+    const on = (e: WheelEvent) => { const a = askRef.current; if (!a || !e.deltaY) return; e.preventDefault(); a.wheel(e.deltaY > 0 ? 1 : -1); };
+    (el as HTMLElement & { __askWheel?: (e: WheelEvent) => void }).__askWheel = on;
+    el.addEventListener("wheel", on, { passive: false });
+  }, []);
+  if (!ask) return null;
+  return {
+    ref: set,
+    "data-chat-ask": "",
+    onMouseEnter: (e: React.MouseEvent<HTMLElement>) => ask.hover(e.currentTarget),
+    onMouseLeave: () => ask.hover(null),
+    onClick: (e: React.MouseEvent) => { e.stopPropagation(); ask.press(); },
+    title: "Pictures of its question; the wheel goes through its questions; press to open it whole",
+  };
+}
+
+export function PaneNews({ look, feed, news, steps, onOpen, ask }: {
   look: PaneLook;
   /** Today's line (the pane's FeedLine), drawn as it is in "ticker" and above the extra line in "learned" and "mix". */
   feed: React.ReactNode;
@@ -82,18 +122,23 @@ export function PaneNews({ look, feed, news, steps, onOpen }: {
   /** The chat's steps, oldest first. */
   steps: readonly { at: number | string; text: string }[];
   onOpen?: () => void;
+  /** 💬 CHATBOX: the red "Asking you" line's hover popup, wheel and press (only when the chat has open questions). */
+  ask?: AskHover;
 }) {
   const mode = newsModeOf(look);
   const items = React.useMemo(() => news.map((n) => ({ t: teachOf(n.words), ink: NEWS_INK[n.kind], kind: n.kind })).map((i) => (i.kind === "ask" || i.kind === "done" ? { ...i, t: { ...i.t, kind: i.kind, verb: TEACH_VERB[i.kind], why: TEACH_WHY[i.kind] } } : i)), [news]);
-  if (mode === "ticker" || !items.length) return <>{feed}</>;
-  const now = items[0]!;
+  const now = items[0];
+  /* The ask line's handlers: on the ladder's red row, or on the whole one-line looks while their line is the ask. */
+  const askLine = useAskLine(ask && items.some((i) => i.t.kind === "ask") ? ask : undefined);
+  if (mode === "ticker" || !now) return askLine ? <span {...askLine} className="block min-w-0">{feed}</span> : <>{feed}</>;
   const press = { role: onOpen ? "button" as const : undefined, tabIndex: onOpen ? 0 : undefined, onClick: (e: React.MouseEvent) => { e.stopPropagation(); onOpen?.(); } };
+  const onAsk = now.t.kind === "ask" && askLine ? askLine : null;
 
-  if (mode === "teach") return <span {...press} data-pane-news-wrap="teach" className="block min-w-0"><TeachTicker items={items} /></span>;
+  if (mode === "teach") return <span {...press} {...onAsk} data-pane-news-wrap="teach" className="block min-w-0"><TeachTicker items={items} /></span>;
 
   if (mode === "why") {
     return (
-      <div {...press} data-pane-news="why" key={now.t.what} data-teach-in="" className="flex min-w-0 shrink-0 flex-col" style={{ ...pill, padding: "4px 8px", gap: 2 }} title={now.t.what}>
+      <div {...press} {...onAsk} data-pane-news="why" key={now.t.what} data-teach-in="" className="flex min-w-0 shrink-0 flex-col" style={{ ...pill, padding: "4px 8px", gap: 2 }} title={now.t.what}>
         <span className="flex min-w-0 items-center" style={{ gap: 6 }}><Chip t={now.t} /><span data-teach-what="" className="min-w-0 flex-1 truncate" style={{ color: now.ink }}>{now.t.what}</span></span>
         {now.t.why ? <span data-teach-why="" className="min-w-0" style={{ color: DIM, fontWeight: 600, fontSize: 10.5, lineHeight: 1.3, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>Why: {now.t.why}.</span> : null}
       </div>
@@ -101,10 +146,13 @@ export function PaneNews({ look, feed, news, steps, onOpen }: {
   }
 
   if (mode === "ladder") {
+    /* 💬 CHATBOX (J: "make the news in the status pane recent news on the bottom instead of the top"): the newest step
+       is the last row, so an opened box reads down from its history into its news. */
+    const rows = items.slice(0, 3).map((it, i) => ({ it, i })).reverse();
     return (
-      <ol {...press} data-pane-news="ladder" className="m-0 flex min-w-0 shrink-0 list-none flex-col" style={{ ...pill, padding: "4px 8px", gap: 3 }}>
-        {items.slice(0, 3).map((it, i) => (
-          <li key={it.t.what} data-teach-step={it.t.kind} data-teach-in={i === 0 ? "" : undefined} className="flex min-w-0 items-center" style={{ gap: 6, opacity: i === 0 ? 1 : i === 1 ? 0.72 : 0.5 }} title={it.t.why ? `${it.t.verb}: ${it.t.why}` : it.t.verb}>
+      <ol {...press} data-pane-news="ladder" data-news-order="newest-last" className="m-0 flex min-w-0 shrink-0 list-none flex-col" style={{ ...pill, padding: "4px 8px", gap: 3 }}>
+        {rows.map(({ it, i }) => (
+          <li key={it.t.what} {...(it.t.kind === "ask" && askLine ? askLine : {})} data-teach-step={it.t.kind} data-teach-in={i === 0 ? "" : undefined} className="flex min-w-0 items-center" style={{ gap: 6, opacity: i === 0 ? 1 : i === 1 ? 0.72 : 0.5, cursor: it.t.kind === "ask" && askLine ? "pointer" : undefined }} title={it.t.kind === "ask" && askLine ? askLine.title : it.t.why ? `${it.t.verb}: ${it.t.why}` : it.t.verb}>
             <span aria-hidden className="shrink-0 rounded-full" style={{ width: 7, height: 7, background: TEACH_INK[it.t.kind], boxShadow: i === 0 ? `0 0 6px ${TEACH_INK[it.t.kind]}` : undefined }} />
             <b className="shrink-0" style={{ color: TEACH_INK[it.t.kind], fontSize: 10, width: 54 }}>{it.t.verb}</b>
             <span className="min-w-0 flex-1 truncate" style={{ color: it.ink, fontWeight: i === 0 ? 700 : 600 }}>{it.t.what}</span>
@@ -132,7 +180,7 @@ export function PaneNews({ look, feed, news, steps, onOpen }: {
 
   if (mode === "chip") {
     return (
-      <div {...press} data-pane-news="chip" key={now.t.what} data-teach-in="" className="flex min-w-0 shrink-0 items-center" style={{ ...pill, borderRadius: 999, height: 20, padding: "0 9px 0 4px", gap: 6 }} title={now.t.why ? `${now.t.what}\nWhy: ${now.t.why}.` : now.t.what}>
+      <div {...press} {...onAsk} data-pane-news="chip" key={now.t.what} data-teach-in="" className="flex min-w-0 shrink-0 items-center" style={{ ...pill, borderRadius: 999, height: 20, padding: "0 9px 0 4px", gap: 6 }} title={now.t.why ? `${now.t.what}\nWhy: ${now.t.why}.` : now.t.what}>
         <Chip t={now.t} /><span data-teach-what="" className="min-w-0 flex-1 truncate" style={{ color: now.ink }}>{now.t.what}</span>
       </div>
     );
