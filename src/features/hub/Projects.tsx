@@ -19,6 +19,7 @@ import { leaveHome } from "@/features/home/store";
 import { create } from "zustand";
 import { MobConsole } from "@/features/mobmaker/MobConsole";
 import { openMobMaker, useMobMaker } from "@/features/mobmaker/store";
+import { LanternFace } from "./LanternFace";
 import { myProjects, NEW_OPTIONS, PROJECT_TAKES, type HubProject, type NewOption, type ProjectTake } from "./hubData";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)";
@@ -77,7 +78,7 @@ function Card({ p }: { p: HubProject }) {
   return (
     <button type="button" data-hub-project={p.id} data-what={p.what} title={p.hint} onClick={() => openProject(p)} {...down}
       style={{ ...press, width: 176, height: 118, flex: "none", display: "flex", flexDirection: "column", justifyContent: "space-between", padding: "14px 14px 12px", borderRadius: 14, border: `1px solid ${EDGE}`, boxShadow: `inset 0 3px 0 ${p.colour}, 0 0 18px ${p.colour}18`, background: "rgba(10,8,26,0.5)", color: INK, textAlign: "left" }}>
-      <span style={{ color: p.colour, display: "grid" }}><Pic name={p.icon} size={28} /></span>
+      {p.icon === "lantern" ? <LanternFace size={46} /> : <span style={{ color: p.colour, display: "grid" }}><Pic name={p.icon} size={28} /></span>}
       <span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
         <span style={{ font: `800 15px ${SANS}`, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.name}</span>
         <span style={{ color: DIM, font: `500 11px ${SANS}` }}>{sub(p)}</span>
@@ -121,7 +122,7 @@ function TakeP2({ list }: { list: HubProject[] }) {
         return (
           <button key={p.id} type="button" data-hub-project={p.id} data-what={p.what} title={p.hint} onClick={() => openProject(p)} {...down}
             style={{ ...press, position: "absolute", left: x - 55, top: y - 34, width: 110, display: "flex", flexDirection: "column", alignItems: "center", gap: 5, border: "none", background: "transparent", color: INK, padding: 0 }}>
-            <span style={{ display: "grid", placeItems: "center", width: 50, height: 50, borderRadius: 25, color: p.colour, background: `radial-gradient(circle at 35% 30%, ${p.colour}44, rgba(10,8,26,0.85) 72%)`, border: `1px solid ${p.colour}88`, boxShadow: `0 0 16px ${p.colour}44` }}><Pic name={p.icon} size={22} /></span>
+            {p.icon === "lantern" ? <LanternFace size={50} /> : <span style={{ display: "grid", placeItems: "center", width: 50, height: 50, borderRadius: 25, color: p.colour, background: `radial-gradient(circle at 35% 30%, ${p.colour}44, rgba(10,8,26,0.85) 72%)`, border: `1px solid ${p.colour}88`, boxShadow: `0 0 16px ${p.colour}44` }}><Pic name={p.icon} size={22} /></span>}
             <span style={{ font: `700 12px ${SANS}`, maxWidth: 110, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.name}</span>
           </button>
         );
@@ -138,7 +139,7 @@ function TakeP3({ list }: { list: HubProject[] }) {
       {list.map((p) => (
         <button key={p.id} type="button" data-hub-project={p.id} data-what={p.what} title={p.hint} onClick={() => openProject(p)} {...down}
           style={{ ...press, height: 92, display: "flex", alignItems: "center", gap: 14, padding: "0 16px", borderRadius: 14, border: `1px solid ${EDGE}`, boxShadow: `inset 4px 0 0 ${p.colour}`, background: "rgba(10,8,26,0.5)", color: INK, textAlign: "left" }}>
-          <span style={{ display: "grid", placeItems: "center", width: 52, height: 52, flex: "none", borderRadius: 12, color: p.colour, background: `${p.colour}1c` }}><Pic name={p.icon} size={28} /></span>
+          {p.icon === "lantern" ? <LanternFace size={52} /> : <span style={{ display: "grid", placeItems: "center", width: 52, height: 52, flex: "none", borderRadius: 12, color: p.colour, background: `${p.colour}1c` }}><Pic name={p.icon} size={28} /></span>}
           <span style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0 }}>
             <span style={{ font: `800 16px ${SANS}`, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.name}</span>
             <span style={{ color: DIM, font: `500 11.5px ${SANS}` }}>{sub(p)}</span>
@@ -161,7 +162,7 @@ function TakeP4({ list }: { list: HubProject[] }) {
       {list.map((p) => (
         <button key={p.id} type="button" data-hub-project={p.id} data-what={p.what} title={`${p.what} · ${p.hint}`} onClick={() => openProject(p)} {...down}
           style={{ ...press, width: 84, height: 118, flex: "none", display: "flex", flexDirection: "column", alignItems: "center", gap: 6, border: "none", background: "transparent", color: INK, padding: 0 }}>
-          <span style={{ display: "grid", placeItems: "center", width: 64, height: 64, borderRadius: 32, color: p.colour, border: `1px solid ${p.colour}99`, background: "rgba(10,8,26,0.6)", boxShadow: `0 0 14px ${p.colour}33` }}><Pic name={p.icon} size={28} /></span>
+          {p.icon === "lantern" ? <LanternFace size={64} /> : <span style={{ display: "grid", placeItems: "center", width: 64, height: 64, borderRadius: 32, color: p.colour, border: `1px solid ${p.colour}99`, background: "rgba(10,8,26,0.6)", boxShadow: `0 0 14px ${p.colour}33` }}><Pic name={p.icon} size={28} /></span>}
           <span style={{ font: `700 12px ${SANS}`, maxWidth: 84, textAlign: "center", lineHeight: 1.2 }}>{p.name}</span>
           <span style={{ color: DIM, font: `500 10.5px ${SANS}`, marginTop: -3 }}>{p.what}</span>
         </button>

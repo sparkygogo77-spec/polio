@@ -12,6 +12,7 @@
 import * as React from "react";
 import { ArrowLeft, Box, Check, Clapperboard, Lamp, MessageCircleQuestion, Mountain, Play, Plus, Trash2, Undo2 } from "lucide-react";
 import { scrap, unscrap, useScrapped } from "./scrap";
+import { LanternFace } from "./LanternFace";
 import { notScrapped } from "./simStudio";
 import { create } from "zustand";
 import { modelUrl, previewUrl, readModelList, useModelList, usePreview } from "@/features/agents/coordpanel/files/data";
@@ -78,7 +79,12 @@ function Orbit({ mod, models, tint }: { mod: string; models: LibModel[]; tint: s
   return (
     <div aria-hidden style={{ position: "relative", width: 240, height: 240, flex: "none" }}>
       <span style={{ position: "absolute", inset: 120 - R, borderRadius: "50%", border: `1px solid ${tint}44` }} />
-      <span style={{ position: "absolute", left: 120 - 34, top: 120 - 34, width: 68, height: 68, borderRadius: 34, display: "grid", placeItems: "center", color: "#140b02", background: `radial-gradient(circle at 45% 40%, #fff3c4, ${tint} 60%, transparent)`, boxShadow: `0 0 40px ${tint}88` }}><Lamp size={30} /></span>
+      {/* 🏮 LANTERNWALL: the middle is the Dark Lantern itself, its glow loop playing on hover (`LanternFace.tsx`). */}
+      {mod === "lanterns" ? (
+        <span data-lantern-host="" style={{ position: "absolute", left: 120 - 48, top: 120 - 48, zIndex: 1 }}><LanternFace size={96} /></span>
+      ) : (
+        <span style={{ position: "absolute", left: 120 - 34, top: 120 - 34, width: 68, height: 68, borderRadius: 34, display: "grid", placeItems: "center", color: "#140b02", background: `radial-gradient(circle at 45% 40%, #fff3c4, ${tint} 60%, transparent)`, boxShadow: `0 0 40px ${tint}88` }}><Lamp size={30} /></span>
+      )}
       <div data-hub-orbit="" style={{ position: "absolute", inset: 0, animation: "hub-spin 40s linear infinite" }}>
         {ring.map((m, i) => {
           const a = (i / ring.length) * Math.PI * 2;
