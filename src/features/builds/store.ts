@@ -19,6 +19,7 @@ import { otherTab, swapDoc, takeCarriedRepo, takeOpenSite, useStudio } from "@/f
 import { flushDocs, isPointer, readDoc, readMirror, shapeOfRaw, unpackDocText, writeDocNow } from "@/features/studio/docStore";
 import type { PreviewDoc } from "@/features/studio/SitePreview";
 import { dropRecords } from "@/features/studio/reference/store";
+import { forgetSite } from "@/features/account/gone";
 
 /** A hydration settled the list (`settle`), and storage does not have it yet. */
 let unsettled = false;
@@ -449,6 +450,8 @@ export const useBuilds = create<Builds>()(
         const was = get().activeId;
         await write(slot(id), null);
         void dropRecords(id);
+        /* 🏮 LANTERNWALL: a deleted site stays deleted; the account sync never brings its copy back (`account/gone.ts`). */
+        forgetSite(id);
         set((s) => {
           const left = s.projects.filter((p) => p.id !== id);
           return { projects: left, activeId: s.activeId === id ? (left.find(isSite)?.id ?? null) : s.activeId };
