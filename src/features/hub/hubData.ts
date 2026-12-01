@@ -57,3 +57,83 @@ export const NEW_OPTIONS: readonly NewOption[] = [
 /** Round hub-1's four takes on how My projects sits on Home. */
 export const PROJECT_TAKES = ["P1", "P2", "P3", "P4"] as const;
 export type ProjectTake = (typeof PROJECT_TAKES)[number];
+
+/* ---- Inside a mod project (brief item 2): one model per creature, every animation of it one press away ---- */
+
+/** The Helper's files, in the shape `coordpanel/files/folders.ts` gives them (kept here so the check loads it in Node). */
+export type LibFile = { name: string; path: string; ext: "blend" | "glb"; at: number };
+export type LibGroup = { name: string; models: LibFile[] };
+/** A set of takes: a folder of one creature (its looks, its hill climb) or a move (webswing, super jump). `open` is the file a press opens. */
+export type AnimSet = { id: string; name: string; count: number; at: number; open: LibFile | null; files: LibFile[] };
+export type LibModel = { id: string; name: string; kind: "Creature" | "Item"; count: number; at: number; cover: LibFile | null; anims: AnimSet[] };
+
+/** J, 30 Nov: "Shark, mammoth and the spider still to finish as mobs, only the beginning": each a tile even before it has a file. */
+export const WANTED_CREATURES = ["spider", "shark", "mammoth"];
+export const CREATURE_AREA = "creatures";
+export const ITEM_AREAS = ["lanterns_drill", "models_glb", "red_battery_final", "kl_assets"];
+export const MOVE_AREAS = ["movement", "combat"];
+
+const words = (s: string) => s.replace(/[_-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()).trim();
+/** The file a press opens: the newest .glb (ready to draw), else the newest .blend (the Helper makes a .glb of it). */
+export function pickOpen(files: readonly LibFile[]): LibFile | null {
+  const by = (ext: string) => files.filter((f) => f.ext === ext).sort((a, b) => b.at - a.at)[0] ?? null;
+  return by("glb") ?? by("blend");
+}
+function setOf(id: string, name: string, files: LibFile[]): AnimSet {
+  return { id, name, count: files.length, at: Math.max(0, ...files.map((f) => f.at)), open: pickOpen(files), files: [...files].sort((a, b) => b.at - a.at) };
+}
+
+/**
+ * Models: each creature folder is ONE model (J: "the spider is ONE model with many animations"), its sub-folders its
+ * animation sets; each item file is one model. Animations: the move folders, plus every creature's sets. Unfinished
+ * models (not in `done`) come first, then the newest.
+ */
+export function modLibrary(groups: readonly LibGroup[], done: readonly string[] = []): { models: LibModel[]; animations: AnimSet[] } {
+  const models: LibModel[] = [];
+  const creatures = new Map<string, LibFile[]>();
+  for (const c of WANTED_CREATURES) creatures.set(c, []);
+  for (const g of groups) {
+    if (g.name.toLowerCase() !== CREATURE_AREA) continue;
+    for (const f of g.models) {
+      const c = f.path.split("/")[1]?.toLowerCase();
+      if (c && f.path.split("/").length >= 3) (creatures.get(c) ?? creatures.set(c, []).get(c)!).push(f);
+    }
+  }
+  for (const [c, files] of creatures) {
+    const sets = new Map<string, LibFile[]>();
+    for (const f of files) { const p = f.path.split("/"); const s = p.length >= 4 ? p[2]! : "takes"; (sets.get(s) ?? sets.set(s, []).get(s)!).push(f); }
+    const anims = [...sets].map(([s, fs]) => setOf(`${c}/${s}`, words(s), fs)).sort((a, b) => b.at - a.at);
+    models.push({ id: `creature:${c}`, name: words(c), kind: "Creature", count: files.length, at: Math.max(0, ...files.map((f) => f.at)), cover: pickOpen(files), anims });
+  }
+  const items = new Map<string, LibFile[]>();
+  for (const g of groups) {
+    if (!ITEM_AREAS.includes(g.name.toLowerCase())) continue;
+    for (const f of g.models) { const k = f.name.toLowerCase(); (items.get(k) ?? items.set(k, []).get(k)!).push(f); }
+  }
+  for (const [k, files] of items) models.push({ id: `item:${k}`, name: words(files[0]!.name), kind: "Item", count: files.length, at: Math.max(...files.map((f) => f.at)), cover: pickOpen(files), anims: [] });
+  const isDone = (m: LibModel) => done.includes(m.id);
+  models.sort((a, b) => Number(isDone(a)) - Number(isDone(b)) || Number(b.kind === "Creature") - Number(a.kind === "Creature") || b.at - a.at);
+
+  const animations: AnimSet[] = [];
+  for (const g of groups) {
+    if (!MOVE_AREAS.includes(g.name.toLowerCase())) continue;
+    const sets = new Map<string, LibFile[]>();
+    for (const f of g.models) { const p = f.path.split("/"); const s = p.length >= 3 ? p[1]! : g.name; (sets.get(s) ?? sets.set(s, []).get(s)!).push(f); }
+    for (const [s, fs] of sets) animations.push(setOf(`${g.name}/${s}`, words(s === g.name ? `${g.name} (loose)` : s), fs));
+  }
+  for (const m of models) for (const a of m.anims) animations.push({ ...a, name: `${m.name} · ${a.name}` });
+  animations.sort((a, b) => b.at - a.at);
+  return { models, animations };
+}
+
+/** The sections of a mod project, in J's order (30 Nov). `ready`: it has a view now; the others are slots to start from. */
+export const MOD_SECTIONS = [
+  { id: "models", label: "Models", ready: true, start: "" },
+  { id: "animations", label: "Animations", ready: true, start: "" },
+  { id: "sounds", label: "Sounds", ready: false, start: "Make me a creature sound effect for Lanterns: " },
+  { id: "behaviour", label: "Behaviour", ready: false, start: "Change a Lanterns mob's behaviour setting: " },
+  { id: "menus", label: "Menus", ready: false, start: "Make me a Lanterns menu: " },
+  { id: "website", label: "Website", ready: false, start: "Make me a website for Lanterns: " },
+  { id: "graphics", label: "Graphics", ready: false, start: "Make me a Lanterns graphic or effect: " },
+] as const;
+export type ModSection = (typeof MOD_SECTIONS)[number]["id"];

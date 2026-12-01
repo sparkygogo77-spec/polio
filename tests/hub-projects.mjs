@@ -10,7 +10,7 @@
 import { checker } from "./header-lib.mjs";
 const { check, done } = checker();
 
-const { myProjects, NEW_OPTIONS, OWN_INTERFACES, PROJECT_TAKES } = await import("../src/features/hub/hubData.ts");
+const { myProjects, NEW_OPTIONS, OWN_INTERFACES, PROJECT_TAKES, modLibrary, MOD_SECTIONS } = await import("../src/features/hub/hubData.ts");
 const colour = (id) => `#${id.length.toString(16).padStart(6, "0")}`;
 
 /* 1. Helper off: Lanterns still shows, then the sites newest first, then the three interfaces. */
@@ -31,4 +31,22 @@ const ids = NEW_OPTIONS.map((o) => o.id);
 check("6. New offers models, animations, sound effects, graphics/VFX, menus, mod settings and a website", ["model", "animation", "sound", "graphics", "menu", "settings", "site"].every((i) => ids.includes(i)), ids.join(", "));
 check("7. New proposes the options J was missing (marked as not asked)", NEW_OPTIONS.filter((o) => !o.asked).length >= 4, NEW_OPTIONS.filter((o) => !o.asked).map((o) => o.id).join(", "));
 check("8. Four takes on the arrangement", PROJECT_TAKES.length === 4);
+/* 5. Inside a mod (brief item 2): one model per creature, its folders its animation sets; items one model each. */
+const f = (path, at, ext = "glb") => ({ name: path.split("/").pop().replace(/\.\w+$/, ""), path, ext, at });
+const groups = [
+  { name: "creatures", models: [f("creatures/spider/looks/spider_look_r2_eyed.glb", 50), f("creatures/spider/looks/1215_eyed.blend", 49, "blend"), f("creatures/spider/hill/spider_r5_h4.glb", 40), f("creatures/shark/shark_r1_t1.glb", 30)] },
+  { name: "movement", models: [f("movement/webswing/webswing_b_b1.glb", 20), f("movement/super_jump/super_jump_rise.blend", 10, "blend"), f("movement/land_tight.blend", 5, "blend")] },
+  { name: "models_glb", models: [f("models_glb/yellow_lantern.glb", 8)] },
+  { name: "lanterns_drill", models: [f("lanterns_drill/yellow_lantern.glb", 9)] },
+];
+const lib = modLibrary(groups);
+const spider = lib.models.find((m) => m.id === "creature:spider");
+check("9. The spider is ONE model, with its looks and hill climbs as animation sets", lib.models.filter((m) => /spider/.test(m.id)).length === 1 && spider?.anims.map((a) => a.name).sort().join(",") === "Hill,Looks", JSON.stringify(spider?.anims.map((a) => a.name)));
+check("10. Shark, mammoth and spider are all tiles (mammoth before it has a file)", ["spider", "shark", "mammoth"].every((c) => lib.models.some((m) => m.id === `creature:${c}`)) && lib.models.find((m) => m.id === "creature:mammoth")?.count === 0);
+check("11. A set opens its newest .glb", spider?.anims.find((a) => a.name === "Looks")?.open?.path === "creatures/spider/looks/spider_look_r2_eyed.glb");
+check("12. One yellow lantern item, not two", lib.models.filter((m) => m.id === "item:yellow_lantern").length === 1);
+const fin = modLibrary(groups, ["creature:spider"]);
+check("13. Unfinished models come first; one marked finished goes after them", fin.models.at(-1)?.id === "creature:spider" && fin.models[0]?.kind === "Creature", fin.models.map((m) => m.id).join(", "));
+check("14. Animations: the moves (webswing, super jump, loose) and every creature's sets", ["movement/webswing", "movement/super_jump", "movement/movement", "spider/looks", "spider/hill"].every((id) => lib.animations.some((a) => a.id === id)), lib.animations.map((a) => a.id).join(", "));
+check("15. A mod has Models, Animations, Sounds, Behaviour, Menus, Website and Graphics", MOD_SECTIONS.map((s) => s.id).join(",") === "models,animations,sounds,behaviour,menus,website,graphics");
 done();
