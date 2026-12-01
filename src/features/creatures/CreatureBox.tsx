@@ -18,12 +18,15 @@ import { COURSES } from "./courses";
 import { modelUrl, useModelFolders } from "@/features/agents/coordpanel/files/data";
 import { act, addSecond, setEnemies, setCourse, situation, spawn, world, enter, roomCourse, BLOCKS, SLOTS, type Course, type Creature, type Gait, type Mood, type World } from "./brain";
 import type { CreatureStage } from "./CreatureStage";
+import { roundOf, sameRect, workspaceBox, type Rect, type Round } from "./room";
+import { takesOf } from "@/features/playtest/takes";
 
 export type Layout = "rail" | "icons" | "tabs" | "cards";
 export const LAYOUTS: { id: Layout; label: string }[] = [
   { id: "rail", label: "Side rail" }, { id: "icons", label: "Icon column" }, { id: "tabs", label: "Tabs" }, { id: "cards", label: "Creature cards" },
 ];
 const KEEP = "polio.creatures.layout.v1";
+const SHUT = "polio.creatures.panel-shut.v1";
 const PANEL = "rgba(10,6,20,.84)";
 const EDGE = "1px solid rgba(255,255,255,.2)";
 const MOOD: Record<Mood, string> = { calm: "#5dffa8", hunting: "#ffb24d", enraged: "#ff4d4d" };
@@ -33,13 +36,69 @@ type Group = { id: string; title: string; icon: LucideIcon; items: Item[]; per?:
 
 function readLayout(): Layout { try { const v = localStorage.getItem(KEEP); if (v && LAYOUTS.some((l) => l.id === v)) return v as Layout; } catch { /* private window */ } return "rail"; }
 
-export function CreatureBox({ onClose, layout: forced }: { onClose: () => void; layout?: Layout }) {
+/** Where the room was opened from: the Lanterns page's "in its scene" (it adds its own model), Play on a take, or neither. */
+type From = { kind: "hub"; name: string; url: string } | { kind: "play"; take: string } | null;
+function openedFrom(): From {
+  const win = window as unknown as { __hubMod?: { sandbox?: () => { name: string; url: string } | null }; __playtest?: { take?: { name: string } | null } };
+  const sb = win.__hubMod?.sandbox?.();
+  if (sb) return { kind: "hub", name: sb.name, url: sb.url };
+  const take = win.__playtest?.take?.name;
+  return take ? { kind: "play", take } : null;
+}
+
+/**
+ * 🕳 SIMROOM: the room lives in the workspace only (J, 1 Dec: "never takeover the whole page and coordinator panel").
+ * Whatever full-window layer it is opened in is held to the workspace's box (above the coordinator console), so the
+ * C-Panel and the console stay seen and usable; Esc (with the mouse free) closes it back to what was there.
+ */
+function useDock(root: React.RefObject<HTMLDivElement | null>, onClose: () => void) {
+  const close = React.useRef(onClose);
+  close.current = onClose;
+  React.useEffect(() => {
+    let layer: HTMLElement | null = null;
+    for (let el = root.current?.parentElement ?? null; el && el !== document.body; el = el.parentElement) {
+      if (getComputedStyle(el).position === "fixed") { layer = el; break; }
+    }
+    /* Play already sits in the workspace's box and keeps it there itself. */
+    if (layer?.hasAttribute("data-playtest")) layer = null;
+    const was = layer?.style.cssText ?? "";
+    let last: Rect | null = null;
+    const fit = () => {
+      if (!layer) return;
+      const b = workspaceBox();
+      if (last && sameRect(last, b)) return;
+      last = b;
+      Object.assign(layer.style, { inset: "auto", left: `${b.left}px`, top: `${b.top}px`, width: `${b.width}px`, height: `${b.height}px`, zIndex: "47", overflow: "hidden" });
+      layer.setAttribute("data-creatures-docked", "");
+    };
+    fit();
+    const t = window.setInterval(fit, 150);
+    window.addEventListener("resize", fit);
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || document.pointerLockElement) return;
+      e.stopImmediatePropagation();
+      close.current();
+    };
+    window.addEventListener("keydown", key, true);
+    return () => {
+      window.clearInterval(t); window.removeEventListener("resize", fit); window.removeEventListener("keydown", key, true);
+      if (layer) { layer.style.cssText = was; layer.removeAttribute("data-creatures-docked"); }
+    };
+  }, [root]);
+}
+
+export function CreatureBox({ onClose, layout: forced, round: given }: { onClose: () => void; layout?: Layout; /** 🕳 SIMROOM: only these models (a round's takes) in the room. */ round?: Round | null }) {
+  const root = React.useRef<HTMLDivElement>(null);
+  useDock(root, onClose);
   const host = React.useRef<HTMLDivElement>(null);
   const stage = React.useRef<CreatureStage | null>(null);
   const [w] = React.useState<World>(() => world(Date.now() % 100000));
   const [layout, setLayoutState] = React.useState<Layout>(() => forced ?? readLayout());
   const [sel, setSel] = React.useState(0);
   const [tab, setTab] = React.useState("moves");
+  /* 🕳 SIMROOM: the control panel folds away (J: "keep the existing control panel … as a collapsible pane"). */
+  const [shut, setShutState] = React.useState(() => { try { return localStorage.getItem(SHUT) === "1"; } catch { return false; } });
+  const setShut = (v: boolean) => { setShutState(v); try { localStorage.setItem(SHUT, v ? "1" : "0"); } catch { /* fine */ } };
   const [, tick] = React.useReducer((x: number) => x + 1, 0);
   const setLayout = (l: Layout) => { setLayoutState(l); try { localStorage.setItem(KEEP, l); } catch { /* fine */ } };
 
@@ -59,18 +118,52 @@ export function CreatureBox({ onClose, layout: forced }: { onClose: () => void; 
   const fp = !!stage.current?.firstPerson;
   /* Any .glb in your Lanterns library can be dropped into the course (J: "testing structures for every model"). */
   const lib = useModelFolders(true);
+  const project = React.useMemo(() => lib.list?.projects?.find((p) => p.id === "lanterns") ?? lib.list?.projects?.[0] ?? null, [lib.list]);
+  /* 🕳 SIMROOM round-only (J: "generate only whats in a round so i dont have to have everything with these old model
+     boxes"): opened on a take, the room holds that take's round and nothing else; the library stays out. */
+  const [from] = React.useState<From>(() => (given || typeof window === "undefined" ? null : openedFrom()));
+  const round = React.useMemo<Round | null>(() => {
+    if (given) return given;
+    if (from?.kind === "hub") return { name: from.name, models: [{ name: from.name, url: from.url }] };
+    if (from?.kind === "play" && project) return roundOf(takesOf(project.groups.flatMap((g) => g.models)), from.take, (p) => modelUrl(project.id, p));
+    return null;
+  }, [given, from, project]);
   const models = React.useMemo(() => {
-    const project = lib.list?.projects?.find((p) => p.id === "lanterns") ?? lib.list?.projects?.[0];
+    if (round) return round.models;
     if (!project) return [] as { name: string; url: string }[];
     return project.groups.flatMap((g) => g.models).filter((m) => m.ext === "glb").map((m) => ({ name: m.name, url: modelUrl(project.id, m.path) }));
-  }, [lib.list]);
+  }, [project, round]);
   const [busy, setBusy] = React.useState("");
+  /* The round goes in once the room is up: the stock spider out, the round's takes in (the Lanterns page adds its own). */
+  const placed = React.useRef(false);
+  React.useEffect(() => {
+    if (!round || placed.current) return;
+    let gone = false, tries = 0;
+    const put = async () => {
+      const st = stage.current;
+      if (!st) { if (!gone && tries++ < 100) window.setTimeout(() => void put(), 100); return; }
+      if (placed.current) return;
+      placed.current = true;
+      w.creatures.length = 0; setSel(0); tick();
+      if (from?.kind === "hub") return;
+      for (const m of round.models) {
+        if (gone) return;
+        setBusy(`loading ${m.name}…`);
+        try { await st.addModel(m.url, m.name); } catch { setBusy(`${m.name} did not load`); continue; }
+      }
+      if (!gone) { setBusy(""); tick(); }
+    };
+    void put();
+    return () => { gone = true; };
+  }, [round, from, w]);
   const drop = (
     <span className="inline-flex items-center gap-1" style={{ pointerEvents: "auto" }}>
-      <select data-creatures-model="" value="" title="Drop any model from your library into this course, to test it there" disabled={!models.length}
+      {round ? <span data-creatures-round={round.name} title={`Only this round's models are in the room: ${round.models.map((m) => m.name).join(", ")}`}
+        style={{ height: 20, lineHeight: "20px", padding: "0 7px", borderRadius: 5, fontSize: 10.5, fontWeight: 700, color: "#fff", border: "1px solid rgba(255,207,93,.6)", background: "rgba(255,207,93,.16)" }}>Round: {round.name} · {round.models.length}</span> : null}
+      <select data-creatures-model="" value="" title={round ? "Put one of this round's models in again" : "Drop any model from your library into this course, to test it there"} disabled={!models.length}
         onChange={(e) => { const m = models.find((x) => x.url === e.target.value); if (!m || !stage.current) return; setBusy(`loading ${m.name}…`); void stage.current.addModel(m.url, m.name).then(() => setBusy(""), () => setBusy(`${m.name} did not load`)); }}
         style={{ height: 20, maxWidth: 130, borderRadius: 5, fontSize: 10.5, fontWeight: 700, color: "#fff", border: EDGE, background: "rgba(93,228,255,.15)", padding: "0 4px" }}>
-        <option value="" style={{ background: "#120c1e" }}>{models.length ? "+ Model…" : "Models (Helper off)"}</option>
+        <option value="" style={{ background: "#120c1e" }}>{models.length ? (round ? "+ Round model…" : "+ Model…") : "Models (Helper off)"}</option>
         {models.map((m) => <option key={m.url} value={m.url} style={{ background: "#120c1e" }}>{m.name}</option>)}
       </select>
       {stage.current?.models.length ? <button type="button" data-creatures-models-clear="" title="Take the dropped models out" className="tactile" onClick={() => { stage.current?.clearModels(); tick(); }}
@@ -89,6 +182,9 @@ export function CreatureBox({ onClose, layout: forced }: { onClose: () => void; 
   const top = (
     <div className="flex items-center gap-1" style={{ pointerEvents: "auto" }}>
       <span style={{ fontWeight: 800, fontSize: 12, color: "#fff", marginRight: 4 }}>🕷 Creatures</span>
+      <button type="button" data-creatures-panel-toggle="" aria-pressed={!shut} title={shut ? "Show the control panel" : "Fold the control panel away"} className="tactile"
+        style={{ height: 20, padding: "0 7px", borderRadius: 5, fontSize: 10.5, fontWeight: 700, color: "#fff", border: EDGE, background: shut ? "rgba(255,255,255,.07)" : "rgba(63,182,255,.4)", marginRight: 4 }}
+        onClick={() => setShut(!shut)}>{shut ? "Controls ▸" : "Controls ▾"}</button>
       {LAYOUTS.map((l, i) => (
         <button key={l.id} type="button" data-creatures-layout={l.id} aria-pressed={layout === l.id} title={l.label} className="tactile"
           style={{ height: 20, minWidth: 20, borderRadius: 5, fontSize: 10.5, fontWeight: 700, color: "#fff", border: EDGE, background: layout === l.id ? "rgba(63,182,255,.4)" : "rgba(255,255,255,.07)" }}
@@ -116,15 +212,15 @@ export function CreatureBox({ onClose, layout: forced }: { onClose: () => void; 
   );
 
   return (
-    <div data-creatures="" data-layout={layout} className="absolute inset-0" style={{ fontFamily: "Inter, system-ui, sans-serif", zIndex: 3 }} onPointerDown={(e) => e.stopPropagation()}>
+    <div ref={root} data-creatures="" data-layout={layout} data-round={round?.name ?? ""} className="absolute inset-0" style={{ fontFamily: "Inter, system-ui, sans-serif", zIndex: 3 }} onPointerDown={(e) => e.stopPropagation()}>
       <div ref={host} className="absolute inset-0" />
       {fp ? <Crosshairs hurt={(w.player?.hurt ?? 0) > 0} /> : null}
       {fp && w.player ? <YouBar w={w} locked={!!stage.current?.locked()} /> : null}
       <div className="pointer-events-none absolute inset-x-2 top-2">{top}</div>
-      {layout === "rail" ? <Rail groups={groups} c={c} w={w} sel={sel} setSel={setSel} /> : null}
-      {layout === "icons" ? <Icons groups={groups} c={c} w={w} sel={sel} setSel={setSel} /> : null}
-      {layout === "tabs" ? <Tabs groups={groups} c={c} w={w} sel={sel} setSel={setSel} tab={tab} setTab={setTab} /> : null}
-      {layout === "cards" ? <Cards w={w} stage={stage} redraw={() => tick()} /> : null}
+      {!shut && layout === "rail" ? <Rail groups={groups} c={c} w={w} sel={sel} setSel={setSel} /> : null}
+      {!shut && layout === "icons" ? <Icons groups={groups} c={c} w={w} sel={sel} setSel={setSel} /> : null}
+      {!shut && layout === "tabs" ? <Tabs groups={groups} c={c} w={w} sel={sel} setSel={setSel} tab={tab} setTab={setTab} /> : null}
+      {!shut && layout === "cards" ? <Cards w={w} stage={stage} redraw={() => tick()} /> : null}
       <Log w={w} side={layout === "rail" ? "right" : "left"} low={layout === "cards"} />
       <Creative w={w} stage={stage} redraw={() => tick()} />
     </div>
