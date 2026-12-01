@@ -19,7 +19,7 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
 export interface ModelProject { id: string; name: string; root: string; skip?: string[] }
 /** 🏮 MODELBOARD 2: what a model holds, read off its .glb (a .blend: the .glb Blender made of it, once there is one). */
@@ -117,7 +117,7 @@ export function glbStats(file: string): ModelStats | null {
 function statsOf(file: string, ext: "blend" | "glb"): ModelStats | null {
   let glb = file;
   try {
-    if (ext === "blend") { glb = cachePath(file, "glb"); if (!existsSync(glb)) return null; }
+    if (ext === "blend") { glb = madeGlbOf(file) ?? cachePath(file, "glb"); if (!existsSync(glb)) return null; }
     const st = statSync(glb);
     const key = `${glb}|${st.size}|${st.mtimeMs}`;
     if (!statsMemo.has(key)) statsMemo.set(key, glbStats(glb));
@@ -233,6 +233,28 @@ export function previewScript(src: string, out: string, size = 320): string {
     "bpy.ops.render.render(write_still=True)",
     "",
   ].join("\n");
+}
+
+/**
+ * 🐙 KRAKENVIEW (J, 1 Dec: "I can't see anything in the kraken one"): the .glb a modelling lane exported from this
+ * .blend, when a card beside it (`*.card.json` with `blend` and `glb`) names both and that .glb is there. Opening the
+ * .blend then shows the lane's own export at once, clips and all, instead of Blender exporting it again here (a big rig
+ * can take longer than the 5 minutes that export is given, and the view stays empty sky).
+ */
+export function madeGlbOf(blend: string): string | null {
+  try {
+    const dir = dirname(blend), name = basename(blend).toLowerCase();
+    for (const f of readdirSync(dir)) {
+      if (!/\.card\.json$/i.test(f)) continue;
+      try {
+        const c = JSON.parse(readFileSync(join(dir, f), "utf8")) as { blend?: unknown; glb?: unknown };
+        if (typeof c.blend !== "string" || typeof c.glb !== "string" || basename(c.blend).toLowerCase() !== name) continue;
+        const glb = join(dir, basename(c.glb));
+        if (/\.glb$/i.test(glb) && existsSync(glb)) return glb;
+      } catch { /* a card that does not read is skipped */ }
+    }
+  } catch { /* no folder */ }
+  return null;
 }
 
 /** Where the cache keeps `src` turned into `to`: by path, size and time, so a changed file is made again. */

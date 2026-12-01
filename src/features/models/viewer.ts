@@ -1820,9 +1820,19 @@ export function fitBox(obj: THREE.Object3D): THREE.Box3 {
   const all = new THREE.Box3().setFromObject(obj);
   const kept = new THREE.Box3();
   const b = new THREE.Box3(), s = new THREE.Vector3();
+  /*
+   * 🐙 KRAKENVIEW (J, 1 Dec: "I can't see anything in the kraken one"): a part shrunk away (a prop a take hides by
+   * scale 0.001 until its clip, parked wherever it waits) or hidden is not what shows, so it does not stretch the
+   * frame: the kraken's boats and spray sat 50 blocks round it and the creature came out a speck. "Shrunk" is beside
+   * the model's own biggest part scale, so a model built in millimetres (every part at 0.001) still frames on all.
+   */
+  let top = 0;
+  obj.traverseVisible((o) => { if ((o as THREE.Mesh).isMesh) top = Math.max(top, o.matrixWorld.getMaxScaleOnAxis()); });
+  const shown = new Set<THREE.Object3D>();
+  obj.traverseVisible((o) => { if ((o as THREE.Mesh).isMesh && o.matrixWorld.getMaxScaleOnAxis() >= top * 0.01) shown.add(o); });
   obj.traverse((o) => {
     const m = o as THREE.Mesh;
-    if (!m.isMesh || !m.geometry) return;
+    if (!m.isMesh || !m.geometry || !shown.has(m)) return;
     if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
     b.copy(m.geometry.boundingBox!).applyMatrix4(m.matrixWorld);
     b.getSize(s);

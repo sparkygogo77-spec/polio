@@ -102,7 +102,7 @@ import { readWatch, watchDirsFor } from "./watch.ts";
 import { readKitsFor } from "./kits.ts";
 import { REMOVE_CODE_MS, REMOVE_WORD, RemoveGate, type SelfRemover } from "../remove/self-remove.ts";
 import type { SiteTickets } from "./tickets.ts";
-import { convert, findBlender, listProjects, modelAt, modelFoldersFile, previewOf, readModelProjects } from "./projects.ts";
+import { convert, findBlender, listProjects, madeGlbOf, modelAt, modelFoldersFile, previewOf, readModelProjects } from "./projects.ts";
 import { connectRepo, downloadOf, forgetRepo, listLinks, pullRepo, reposFileFor } from "./repos.ts";
 
 /** What the server needs behind it: the runner alone, or the coordinator's queue in front of it. */
@@ -386,7 +386,10 @@ export async function startHelperServer(opts: {
         }
         const to = path === "/projects/model" ? "glb" : "blend";
         let file = at.file;
-        if (at.ext !== to) {
+        /* 🐙 KRAKENVIEW: a .blend whose lane already exported it opens that .glb (projects.ts madeGlbOf). */
+        const made = to === "glb" && at.ext === "blend" ? madeGlbOf(at.file) : null;
+        if (made) file = made;
+        else if (at.ext !== to) {
           try { file = await convert(at.file, to, { blender, dir: opts.modelCache, run: opts.blenderRun }); }
           catch (e) { return send(res, 503, { ok: false, error: String((e as Error).message) }, cors); }
         }
