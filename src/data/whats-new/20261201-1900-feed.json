@@ -1,0 +1,28 @@
+{
+  "commit": "lane",
+  "at": "2026-12-01T19:00:00Z",
+  "added": [
+    {
+      "words": "Lanterns has a Feed: your creatures (each opens in 3D with its moves) and every open round and question, with pictures, Pick (one or more), a note and Save answer, filtered by Spider, Shark, Mammoth, Spider crab, Home page or Sound studio",
+      "where": "[data-hub-section='feed']",
+      "open": [
+        "[data-home-key]",
+        "[data-hub-project='mod:lanterns']"
+      ],
+      "in": "Home → Lanterns → Feed",
+      "explain": "You expected the laptop feed inside your Builder. A saved answer closes the question everywhere, like an answer in the C-Panel."
+    },
+    {
+      "words": "The Feed works on the laptop too: with no Helper there it reads the copy your PC's Helper sends every minute (needs your GitHub key in Keys once), and picks made there reach the PC within about a minute",
+      "where": "[data-feed-status]",
+      "open": [
+        "[data-home-key]",
+        "[data-hub-project='mod:lanterns']",
+        "[data-hub-section='feed']"
+      ],
+      "in": "Home → Lanterns → Feed",
+      "explain": "The line at the top always says where the feed came from, when the copy was taken, and what is missing if it cannot load."
+    }
+  ],
+  "removed": []
+}

@@ -58,6 +58,7 @@ import type { Reading } from "../livecheck/compare.ts";
 import { BASE } from "../merge/github.ts";
 import { mergeStep, type MergeJob, type MergeStep } from "../merge/route.ts";
 import { readGithubToken } from "../merge/token.ts";
+import { FeedSync } from "./feedSnapshot.ts";
 import { findInstall, selfRemover } from "../remove/self-remove.ts";
 import { Pairing } from "./pairing.ts";
 import { readInstalled } from "../install/version.ts";
@@ -362,7 +363,11 @@ if (import.meta.main) {
   // 📱 PHONE 2: off until J switches it on in the Builder; then only on this PC's Tailscale address (phone.ts).
   const phone = new PhoneLink({ stateDir, lanesFile: join(handoversDir, "lanes.json") });
   void phone.resume();
+  // 📡 FEEDIN: the Feed for the laptop, on a private branch, and the laptop's picks back (feedSnapshot.ts).
+  const feedSync = new FeedSync({ lanesFile: join(handoversDir, "lanes.json") });
+  feedSync.start();
   const helper = await startHelperServer({
+    feed: { status: () => feedSync.status },
     runner, pairing, tickets, port, installed, siteLog: new BridgeLog(stateDir), phone,
     remove: install ? selfRemover({ root: install.root, program: install.name, script: fileURLToPath(new URL("../install/uninstall.ps1", import.meta.url)) }) : undefined,
     lanes: { file: join(handoversDir, "lanes.json"), beats: join(agentsDir, "lanes") },
@@ -384,7 +389,7 @@ if (import.meta.main) {
   });
   console.log(`Polio Helper on http://127.0.0.1:${helper.port} (on your plan, ${coordinator.atOnce} lanes at once, at most ${caps.tokensPerDay} tokens a day)\n@ready ${helper.port}`);
 
-  const quit = async () => { clearInterval(every); await coordinator.stopAll(); await helper.close(); watch?.close(); process.exit(0); };
+  const quit = async () => { clearInterval(every); feedSync.stop(); await coordinator.stopAll(); await helper.close(); watch?.close(); process.exit(0); };
   process.on("SIGINT", quit);
   process.on("SIGTERM", quit);
   // The tray pipes stdin; from a terminal these lines can be typed too.
