@@ -125,6 +125,8 @@ export function sortQuestions(feed: LanesFeed, questions: Decision[], by: Questi
 export const openRounds = (feed: LanesFeed | null): PictureRound[] => (feed?.rounds ?? []).filter((r) => !r.chosen);
 /** How many things wait on J: the open written questions and the open picture rounds. */
 export const waitingCount = (feed: LanesFeed | null): number => waitingOf(feed).length;
+/** 🔠 QBOARD (J, 1 Dec): the ? button and the Questions tab count the written questions only; rounds are the cube's. */
+export const questionsWaiting = (feed: LanesFeed | null): number => waitingOf(feed).filter((a) => a.kind === "question").length;
 /**
  * 🧩 SETPICK 4 part G (J, 27 Nov: "I want every one from every coordinator routed here and none left behind"): every
  * thing that waits on J, once: the open written questions (not merged, not a set inside an open round, which waits as
@@ -183,14 +185,12 @@ export function shelfOf(feed: LanesFeed | null, inbox: Inbox): ShelfItem[] {
   const open = (feed?.questions ?? []).filter(isOpen);
   const newestQ = [...open].sort((a, b) => timeOf(b.asked) - timeOf(a.asked))[0];
   /* 🧩 SETPICK 2: the open picture rounds count with the questions; the newest of either names the tab. */
-  const rounds = openRounds(feed), newestR = [...rounds].sort((a, b) => timeOf(b.at) - timeOf(a.at))[0];
-  const roundNewer = !!newestR && (!newestQ || timeOf(newestR.at) > timeOf(newestQ.asked));
   const pics = picturesOf(feed, inbox);
   const g = inbox.guides[0];
   const firstSince = sinceParts(inbox.since.untold[0]?.text ?? inbox.since.told[0]?.text ?? "");
   return [
     { key: "since", label: "Since", count: inbox.since.untold.length, newest: clip(firstSince.words), when: firstSince.when.replace(/ \(.*$/, "") },
-    { key: "questions", label: "Questions", count: waitingCount(feed), newest: clip(roundNewer ? newestR!.title : newestQ?.question ?? ""), when: roundNewer ? dayOf(timeOf(newestR!.at)) : newestQ ? dayOf(timeOf(newestQ.asked)) : "" },
+    { key: "questions", label: "Questions", count: questionsWaiting(feed), newest: clip(newestQ?.question ?? ""), when: newestQ ? dayOf(timeOf(newestQ.asked)) : "" },
     { key: "guides", label: "Guides", count: inbox.guides.length, newest: g?.title ?? "", when: (g?.date ?? "").replace(/ \d{4}$/, "") },
     { key: "pictures", label: "Pictures", count: pics.length, newest: pics[0]?.name ?? "", when: pics[0] ? dayOf(pics[0].at) : "" },
   ].map((s) => ({ ...s, key: s.key as ShelfKey }));

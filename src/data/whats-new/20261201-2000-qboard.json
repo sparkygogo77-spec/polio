@@ -1,0 +1,15 @@
+{
+  "commit": "lane",
+  "at": "2026-12-01T20:00:00Z",
+  "added": [
+    { "words": "A− / A+ on the Questions board: bigger or smaller text, remembered, and bigger than before to start", "where": "[data-qboard-bar]", "open": [], "in": "Questions & guides → Questions → top, under Since", "explain": "You said it was too many words on a small font." },
+    { "words": "Customise the Questions board: line spacing, compact or roomy cards, only the question or What · Why · How, and hide the answered ones", "where": "[data-qboard-panel]", "open": [], "in": "Questions → ⚙ Customise", "explain": "Kept in this browser; Back to the default undoes it." },
+    { "words": "A question shows the question and short option labels; What, Why, How and each option's longer line fold behind \"more\"", "where": "[data-qboard-more]", "open": [], "in": "Questions → any question → more", "explain": "Choose What · Why · How in Customise to keep them open." },
+    { "words": "An option with a picture or a model shows one small thumbnail; pressing it opens the question in the workspace", "where": "[data-qboard-thumb]", "open": [], "in": "Questions → an option with a picture", "explain": "No pictures crammed into the question box any more." },
+    { "words": "The cube is picture and model rounds only: each take is one short line with a small thumbnail, and pressing it (or 🧊 Open) opens the round in the workspace, where ‹ › step through the takes", "where": "[data-qbox-lines]", "open": [], "in": "C-Panel head → the cube", "explain": "The question button (?) and the cube are separate now: ? is written questions, the cube is rounds." }
+  ],
+  "removed": [
+    { "words": "Picture rounds in the Questions board and in the ? count (they are behind the cube and in Pictures)", "where": "[data-inbox-card=\"round\"]", "in": "Questions & guides → Questions" },
+    { "words": "The big slideshow and the live model inside each box of the cube's list", "where": "[data-qbox-frame]", "in": "C-Panel head → the cube" }
+  ]
+}

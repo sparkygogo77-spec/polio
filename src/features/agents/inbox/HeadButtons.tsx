@@ -17,7 +17,7 @@ import { toggleFiles, useFiles } from "../coordpanel/files/store";
 import { plainRefusal, rehashOf, rehashWords } from "./rehash";
 import { STATE_COLOUR, type LaneChat, type LanesFeed } from "../lanes";
 import { InboxPage, InboxTabs, QG_TABS } from "./InboxShelf";
-import { picturesOf, waitingCount } from "./inbox";
+import { picturesOf, questionsWaiting } from "./inbox";
 import { closeInbox, pressShelf, useInbox } from "./store";
 import { LibraryIcon, LibraryView } from "@/features/modlib/LibraryView";
 import { SkillTreeButton } from "../skilltree/SkillTreeButton";
@@ -35,7 +35,8 @@ export function HeadButtons({ areas, feed, tone, now = Date.now(), send }: { are
   const { inbox, open } = useInbox();
   const files = useFiles((s) => s.open);
   /* 🧩 SETPICK 2: the open picture rounds count with the written questions. */
-  const asks = waitingCount(feed);
+  /* 🔠 QBOARD (J, 1 Dec): ? is the written questions only; the rounds (pictures, models) are behind the cube. */
+  const asks = questionsWaiting(feed);
   const pics = React.useMemo(() => picturesOf(feed, inbox).length, [feed, inbox]);
   const qgOn = !!open && QG_TABS.includes(open);
   return (

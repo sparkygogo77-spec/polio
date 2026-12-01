@@ -1,0 +1,18 @@
+{
+  "commit": "lane",
+  "at": "2026-12-01T23:00:00Z",
+  "added": [
+    {
+      "words": "Sizes in the Creatures room's control pane: the spider's size, height, upper and lower leg and leg thickness, and for a model in the room its size, height, thickness and one slider per part its legs, arms and claws are named for (every femur together, each claw). They change it live, are kept for next time, and Copy for its card gives the numbers for its card",
+      "where": "[data-creatures-sizes]",
+      "open": [
+        "[data-home-key]",
+        "[data-hub-project='mod:lanterns']",
+        "[data-hub-scene='creature:spider']"
+      ],
+      "in": "Home → Lanterns → a model's scene → Controls → Sizes",
+      "explain": "Pick whose sizes in the list over the sliders when there are two or more (a spider and a model). Reset puts it back as it was made."
+    }
+  ],
+  "removed": []
+}

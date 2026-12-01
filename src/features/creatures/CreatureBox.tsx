@@ -12,13 +12,14 @@
 import * as React from "react";
 import {
   ArrowDownToLine, ArrowUpFromLine, Brain, Crosshair, EyeOff, Eye, Flame, Footprints, Gauge, Heart, HeartCrack, MoveUp, Pause, Play,
-  Rabbit, Skull, Snail, Sun, Bird, Hand, Trash2, Bug, Spline, Swords, Target, User, UserMinus, Users, Wind, X, Zap, type LucideIcon,
+  Rabbit, Ruler, Skull, Snail, Sun, Bird, Hand, Trash2, Bug, Spline, Swords, Target, User, UserMinus, Users, Wind, X, Zap, type LucideIcon,
 } from "lucide-react";
 import { COURSES } from "./courses";
 import { modelUrl, useModelFolders } from "@/features/agents/coordpanel/files/data";
 import { act, addSecond, setEnemies, setCourse, situation, spawn, world, enter, roomCourse, BLOCKS, SLOTS, type Course, type Creature, type Gait, type Mood, type World } from "./brain";
 import type { CreatureStage } from "./CreatureStage";
 import { cave } from "./cave";
+import { SizePanel, applyKept } from "./SizePanel";
 import { roundOf, sameRect, workspaceBox, type Rect, type Round } from "./room";
 import { takesOf } from "@/features/playtest/takes";
 
@@ -52,11 +53,10 @@ function openedFrom(): From {
 /**
  * 🕳 SIMROOM: the room lives in the workspace only (J, 1 Dec: "never takeover the whole page and coordinator panel").
  * Whatever full-window layer it is opened in is held to the workspace's box (above the coordinator console), so the
- * C-Panel and the console stay seen and usable; Esc (with the mouse free) closes it back to what was there.
+ * C-Panel and the console stay seen and usable. Only × closes it (J, 1 Dec ~19:30: "esc shouldn't close out my
+ * workspace"): Esc steps out of first person, Mark up and the like, one level a press, never out of the room.
  */
-function useDock(root: React.RefObject<HTMLDivElement | null>, onClose: () => void) {
-  const close = React.useRef(onClose);
-  close.current = onClose;
+function useDock(root: React.RefObject<HTMLDivElement | null>) {
   React.useEffect(() => {
     let layer: HTMLElement | null = null;
     for (let el = root.current?.parentElement ?? null; el && el !== document.body; el = el.parentElement) {
@@ -77,14 +77,13 @@ function useDock(root: React.RefObject<HTMLDivElement | null>, onClose: () => vo
     fit();
     const t = window.setInterval(fit, 150);
     window.addEventListener("resize", fit);
-    const key = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || document.pointerLockElement) return;
-      e.stopImmediatePropagation();
-      close.current();
-    };
-    window.addEventListener("keydown", key, true);
+    /* Esc is not "leave": Home closes on it (and swaps on 1-9, the room's hotbar), so while the room is open those
+       keys stop at the document, before Home's window listener. Mark up and the game listen earlier (window capture),
+       so Esc still backs out of Mark up, one level a press. */
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape" || /^[1-9]$/.test(e.key)) e.stopPropagation(); };
+    document.addEventListener("keydown", esc);
     return () => {
-      window.clearInterval(t); window.removeEventListener("resize", fit); window.removeEventListener("keydown", key, true);
+      window.clearInterval(t); window.removeEventListener("resize", fit); document.removeEventListener("keydown", esc);
       if (layer) { layer.style.cssText = was; layer.removeAttribute("data-creatures-docked"); }
     };
   }, [root]);
@@ -92,7 +91,7 @@ function useDock(root: React.RefObject<HTMLDivElement | null>, onClose: () => vo
 
 export function CreatureBox({ onClose, layout: forced, round: given }: { onClose: () => void; layout?: Layout; /** 🕳 SIMROOM: only these models (a round's takes) in the room. */ round?: Round | null }) {
   const root = React.useRef<HTMLDivElement>(null);
-  useDock(root, onClose);
+  useDock(root);
   const host = React.useRef<HTMLDivElement>(null);
   const stage = React.useRef<CreatureStage | null>(null);
   /* 🕳 SIMROOM: the big generated cave is where the room opens (J: "give me a big generated cave"); its seed is kept. */
@@ -134,7 +133,8 @@ export function CreatureBox({ onClose, layout: forced, round: given }: { onClose
       void st.setLook("clips").then(() => tick());
       (window as unknown as { __creatures?: { stage: CreatureStage; world: World } }).__creatures = { stage: st, world: w };
     });
-    const t = window.setInterval(tick, 150);
+    /* Kept sizes go back on whatever came into the room (a spider dropped in, a model loaded). */
+    const t = window.setInterval(() => { applyKept(w, stage.current); tick(); }, 150);
     return () => { gone = true; window.clearInterval(t); st?.dispose(); stage.current = null; delete (window as unknown as { __creatures?: unknown }).__creatures; };
   }, [w]);
 
@@ -206,6 +206,8 @@ export function CreatureBox({ onClose, layout: forced, round: given }: { onClose
       <Btn it={{ id: "pause", label: stage.current?.paused ? "Go" : "Pause", icon: stage.current?.paused ? Play : Pause, tint: "#5de4ff", on: !!stage.current?.paused, hint: "Stop the clock (the camera still moves)", press: () => { if (stage.current) stage.current.paused = !stage.current.paused; tick(); } }} small />
     </label>
   );
+  /* 🕳 SIMROOM: sliders for the chosen creature or a model in the room, live. */
+  const sizes = <SizePanel w={w} stage={stage.current} c={c} redraw={() => tick()} />;
   const top = (
     <div className="flex items-center gap-1" style={{ pointerEvents: "auto" }}>
       <span style={{ fontWeight: 800, fontSize: 12, color: "#fff", marginRight: 4 }}>🕷 Creatures</span>
@@ -256,7 +258,8 @@ export function CreatureBox({ onClose, layout: forced, round: given }: { onClose
       {fp ? <Crosshairs hurt={(w.player?.hurt ?? 0) > 0} /> : null}
       {fp && w.player ? <YouBar w={w} locked={!!stage.current?.locked()} /> : null}
       <div className="pointer-events-none absolute inset-x-2 top-2">{top}</div>
-      {!shut && layout === "rail" ? <Rail groups={groups} c={c} w={w} sel={sel} setSel={setSel} /> : null}
+      {!shut && layout === "rail" ? <Rail groups={groups} c={c} w={w} sel={sel} setSel={setSel} sizes={sizes} /> : null}
+      {!shut && layout !== "rail" ? <div data-creatures-sizebox="" className="absolute" style={{ right: 8, top: layout === "tabs" ? 120 : layout === "icons" ? 34 : 34, marginRight: layout === "icons" ? 74 : 0, width: 236, padding: 8, borderRadius: 9, background: PANEL, border: EDGE }}>{sizes}</div> : null}
       {!shut && layout === "icons" ? <Icons groups={groups} c={c} w={w} sel={sel} setSel={setSel} /> : null}
       {!shut && layout === "tabs" ? <Tabs groups={groups} c={c} w={w} sel={sel} setSel={setSel} tab={tab} setTab={setTab} /> : null}
       {!shut && layout === "cards" ? <Cards w={w} stage={stage} redraw={() => tick()} /> : null}
@@ -358,11 +361,15 @@ function Live({ c, compact }: { c: Creature | null; compact?: boolean }) {
 type P = { groups: Group[]; c: Creature | null; w: World; sel: number; setSel: (n: number) => void };
 
 /** Option 1: one rail down the left, a section per kind. */
-function Rail({ groups, c, w, sel, setSel }: P) {
+function Rail({ groups, c, w, sel, setSel, sizes }: P & { sizes: React.ReactNode }) {
   return (
     <div data-creatures-rail="" className="absolute left-2" style={{ top: 34, bottom: 8, width: 236, overflowY: "auto", scrollbarWidth: "none", padding: 8, borderRadius: 9, background: PANEL, border: EDGE }}>
       <Who w={w} sel={sel} setSel={setSel} />
       <div style={{ margin: "4px 0 6px" }}><Live c={c} /></div>
+      <div style={{ marginTop: 7 }}>
+        <div className="inline-flex items-center gap-1" style={{ color: "rgba(255,255,255,.7)", fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.4, marginBottom: 3 }}><Ruler style={{ width: 11, height: 11 }} />Sizes</div>
+        {sizes}
+      </div>
       {groups.map((g) => (
         <div key={g.id} style={{ marginTop: 7 }}>
           <div className="inline-flex items-center gap-1" style={{ color: "rgba(255,255,255,.7)", fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.4 }}><g.icon style={{ width: 11, height: 11 }} />{g.title}</div>

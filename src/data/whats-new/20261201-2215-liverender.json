@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-01T22:15:00Z",
+  "added": [
+    {
+      "words": "Live renders: every Blender job a modelling chat is running shows its newest frame, the chat, what it is making, frame n of m and minutes, as a tab beside the coordinator",
+      "where": "[data-live-renders]",
+      "open": [],
+      "in": "Builder → Live renders in the side bar (after Update Polio Helper)",
+      "explain": "It asks the Helper twice a second only while a job runs and its tab is in front, and fetches a picture only when a new frame exists. With one job running, Mark up on it goes to that chat."
+    }
+  ],
+  "removed": []
+}

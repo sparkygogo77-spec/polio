@@ -6,7 +6,8 @@
  *   1. /research/<id> lands on the Builder with the report as a tab in the workspace and the coordinator column open
  *   2. the tab names the chat that writes it, and the page carries it for Mark up (`data-workspace-owner`)
  *   3. a link to a timeline pressed inside the Builder opens a second tab without leaving the page
- *   4. Esc closes the tab in front (the report comes back); × closes the last one and the board shows again
+ *   4. Esc never closes a page (J, 1 Dec ~19:30: it backs out of Mark up / rounds only); × closes the tab in front
+ *      (the report comes back), and × on the last one shows the board again
  *   5. ?full=1 keeps a page on its own
  *
  *   POLIO_TURBO_ROOT="C:/Users/Josh/Downloads/New folder" npx next dev --turbopack -p 3296
@@ -58,7 +59,10 @@ try {
   await page.locator("body").click({ position: { x: 5, y: 5 } }).catch(() => {});
   await page.keyboard.press("Escape");
   await page.waitForTimeout(400);
-  check("4 Esc closes the tab in front, the report comes back", (await tl.count()) === 0 && (await page.locator("[data-workspace-page]").getAttribute("data-workspace-page")) === "/research/sample-bicycle-report");
+  check("4 Esc leaves the page open", (await tl.count()) === 1 && (await page.locator("[data-workspace-page]").getAttribute("data-workspace-page")) === "/timeline/sample-bicycle-timeline");
+  await page.locator('[data-workspace-close="/timeline/sample-bicycle-timeline"]').click();
+  await page.waitForTimeout(300);
+  check("4 × closes the tab in front, the report comes back", (await tl.count()) === 0 && (await page.locator("[data-workspace-page]").getAttribute("data-workspace-page")) === "/research/sample-bicycle-report");
   await page.locator('[data-workspace-close="/research/sample-bicycle-report"]').click();
   await page.waitForTimeout(300);
   check("4 × closes the last one: the board shows", (await page.locator("[data-workspace-pages]").count()) === 0 && (await page.locator("[data-studio-scroll]").isVisible()));
