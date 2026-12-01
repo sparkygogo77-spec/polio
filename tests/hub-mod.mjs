@@ -77,7 +77,7 @@ try {
     await page.waitForTimeout(4000);
     const note = await page.evaluate(() => document.querySelector("[data-hub-sandbox-note]")?.textContent ?? "");
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/scene.png` });
-    check("6d. In its scene: the spider opens in the Creatures room, in the cave tunnel, its model loaded", sb?.scene === "tunnel" && sb?.course === "tunnel" && !/did not load/.test(note), JSON.stringify(sb) + " " + note);
+    check("6d. In its scene: the spider opens in the Creatures room, in the cave tunnel, its model loaded", sb?.scene === "tunnel" && (sb?.course === "tunnel" || /^cave-/.test(sb?.course ?? "")) /* 🕳 SIMROOM: the room then moves it into the big cave */ && !/did not load/.test(note), JSON.stringify(sb) + " " + note);
     await page.click("[data-creatures-close]");
     await page.waitForTimeout(500);
     check("6e. Closing the scene goes back to the Lanterns page", !(await page.locator("[data-hub-sandbox]").count()) && (await page.locator("[data-hub-mod]").count()) === 1);

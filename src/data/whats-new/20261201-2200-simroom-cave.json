@@ -1,0 +1,18 @@
+{
+  "commit": "lane",
+  "at": "2026-12-01T22:00:00Z",
+  "added": [
+    {
+      "words": "The Creatures room opens in a big generated cave: a great hall with ledges, pillars and stalactites, chambers joined by winding tunnels, a shaft into a deep pit, stone and deepslate blocks, dim lamps with shadows. A seed box and New cave on its bar: the same seed gives the same cave; Room, Deep tunnel and Gauntlet are still in the course list",
+      "where": "[data-creatures-newcave]",
+      "open": [
+        "[data-home-key]",
+        "[data-hub-project='mod:lanterns']",
+        "[data-hub-scene='creature:spider']"
+      ],
+      "in": "Home → Lanterns → a model's scene (or Play → 🕷 Creatures)",
+      "explain": "The spider and you (Put me in) walk it like any course; the situations put the spider in the hall, on a ledge, under the roof, in the shaft or in a tunnel."
+    }
+  ],
+  "removed": []
+}

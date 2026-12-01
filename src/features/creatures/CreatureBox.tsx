@@ -18,6 +18,7 @@ import { COURSES } from "./courses";
 import { modelUrl, useModelFolders } from "@/features/agents/coordpanel/files/data";
 import { act, addSecond, setEnemies, setCourse, situation, spawn, world, enter, roomCourse, BLOCKS, SLOTS, type Course, type Creature, type Gait, type Mood, type World } from "./brain";
 import type { CreatureStage } from "./CreatureStage";
+import { cave } from "./cave";
 import { roundOf, sameRect, workspaceBox, type Rect, type Round } from "./room";
 import { takesOf } from "@/features/playtest/takes";
 
@@ -27,6 +28,8 @@ export const LAYOUTS: { id: Layout; label: string }[] = [
 ];
 const KEEP = "polio.creatures.layout.v1";
 const SHUT = "polio.creatures.panel-shut.v1";
+const SEED = "polio.creatures.cave-seed.v1";
+function readSeed(): number { try { const v = Number(localStorage.getItem(SEED)); if (Number.isInteger(v) && v > 0) return v; } catch { /* private window */ } return 1; }
 const PANEL = "rgba(10,6,20,.84)";
 const EDGE = "1px solid rgba(255,255,255,.2)";
 const MOOD: Record<Mood, string> = { calm: "#5dffa8", hunting: "#ffb24d", enraged: "#ff4d4d" };
@@ -92,7 +95,26 @@ export function CreatureBox({ onClose, layout: forced, round: given }: { onClose
   useDock(root, onClose);
   const host = React.useRef<HTMLDivElement>(null);
   const stage = React.useRef<CreatureStage | null>(null);
-  const [w] = React.useState<World>(() => world(Date.now() % 100000));
+  /* 🕳 SIMROOM: the big generated cave is where the room opens (J: "give me a big generated cave"); its seed is kept. */
+  const [w] = React.useState<World>(() => { const seed = readSeed(); return world(Date.now() % 100000, cave(seed)); });
+  const [busy, setBusy] = React.useState("");
+  const [seedText, setSeedText] = React.useState(() => String(w.course.seed ?? readSeed()));
+  /** The models put in this room (so a new course or a new cave takes them along). */
+  const inRoom = React.useRef<{ name: string; url: string }[]>([]);
+  const putIn = React.useCallback(async (m: { name: string; url: string }, keep = true) => {
+    const st = stage.current; if (!st) return;
+    setBusy(`loading ${m.name}…`);
+    try { await st.addModel(m.url, m.name); if (keep) inRoom.current.push(m); setBusy(""); } catch { setBusy(`${m.name} did not load`); }
+    tick();
+  }, []);
+  /** Another course: drawn at once and the room's models put back in it. */
+  const goCourse = React.useCallback((k: Course) => {
+    setCourse(w, k);
+    stage.current?.rebuild();
+    if (k.seed) { try { localStorage.setItem(SEED, String(k.seed)); } catch { /* fine */ } setSeedText(String(k.seed)); }
+    void (async () => { for (const m of inRoom.current) await putIn(m, false); })();
+    tick();
+  }, [w, putIn]);
   const [layout, setLayoutState] = React.useState<Layout>(() => forced ?? readLayout());
   const [sel, setSel] = React.useState(0);
   const [tab, setTab] = React.useState("moves");
@@ -133,40 +155,42 @@ export function CreatureBox({ onClose, layout: forced, round: given }: { onClose
     if (!project) return [] as { name: string; url: string }[];
     return project.groups.flatMap((g) => g.models).filter((m) => m.ext === "glb").map((m) => ({ name: m.name, url: modelUrl(project.id, m.path) }));
   }, [project, round]);
-  const [busy, setBusy] = React.useState("");
   /* The round goes in once the room is up: the stock spider out, the round's takes in (the Lanterns page adds its own). */
   const placed = React.useRef(false);
+  /* Gone only when the room closes: the round settling (the library arriving) must not stop a put-in half way. */
+  const alive = React.useRef(true);
+  React.useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   React.useEffect(() => {
     if (!round || placed.current) return;
-    let gone = false, tries = 0;
+    let tries = 0;
     const put = async () => {
       const st = stage.current;
-      if (!st) { if (!gone && tries++ < 100) window.setTimeout(() => void put(), 100); return; }
+      if (!st) { if (alive.current && tries++ < 100) window.setTimeout(() => void put(), 100); return; }
       if (placed.current) return;
       placed.current = true;
       w.creatures.length = 0; setSel(0); tick();
-      if (from?.kind === "hub") return;
-      for (const m of round.models) {
-        if (gone) return;
-        setBusy(`loading ${m.name}…`);
-        try { await st.addModel(m.url, m.name); } catch { setBusy(`${m.name} did not load`); continue; }
+      if (from?.kind === "hub") {
+        /* The Lanterns page sets its course and adds its model; then the room moves it all into the cave. */
+        inRoom.current = [{ name: from.name, url: from.url }];
+        for (let i = 0; i < 200 && alive.current && !st.models.length; i++) await new Promise((ok) => window.setTimeout(ok, 100));
+        if (alive.current && !w.course.lamps) goCourse(cave(readSeed()));
+        return;
       }
-      if (!gone) { setBusy(""); tick(); }
+      for (const m of round.models) { if (!alive.current) return; await putIn(m); }
     };
     void put();
-    return () => { gone = true; };
-  }, [round, from, w]);
+  }, [round, from, w, putIn, goCourse]);
   const drop = (
     <span className="inline-flex items-center gap-1" style={{ pointerEvents: "auto" }}>
       {round ? <span data-creatures-round={round.name} title={`Only this round's models are in the room: ${round.models.map((m) => m.name).join(", ")}`}
         style={{ height: 20, lineHeight: "20px", padding: "0 7px", borderRadius: 5, fontSize: 10.5, fontWeight: 700, color: "#fff", border: "1px solid rgba(255,207,93,.6)", background: "rgba(255,207,93,.16)" }}>Round: {round.name} · {round.models.length}</span> : null}
       <select data-creatures-model="" value="" title={round ? "Put one of this round's models in again" : "Drop any model from your library into this course, to test it there"} disabled={!models.length}
-        onChange={(e) => { const m = models.find((x) => x.url === e.target.value); if (!m || !stage.current) return; setBusy(`loading ${m.name}…`); void stage.current.addModel(m.url, m.name).then(() => setBusy(""), () => setBusy(`${m.name} did not load`)); }}
+        onChange={(e) => { const m = models.find((x) => x.url === e.target.value); if (m) void putIn(m); }}
         style={{ height: 20, maxWidth: 130, borderRadius: 5, fontSize: 10.5, fontWeight: 700, color: "#fff", border: EDGE, background: "rgba(93,228,255,.15)", padding: "0 4px" }}>
         <option value="" style={{ background: "#120c1e" }}>{models.length ? (round ? "+ Round model…" : "+ Model…") : "Models (Helper off)"}</option>
         {models.map((m) => <option key={m.url} value={m.url} style={{ background: "#120c1e" }}>{m.name}</option>)}
       </select>
-      {stage.current?.models.length ? <button type="button" data-creatures-models-clear="" title="Take the dropped models out" className="tactile" onClick={() => { stage.current?.clearModels(); tick(); }}
+      {stage.current?.models.length ? <button type="button" data-creatures-models-clear="" title="Take the dropped models out" className="tactile" onClick={() => { stage.current?.clearModels(); inRoom.current = []; tick(); }}
         style={{ height: 20, padding: "0 6px", borderRadius: 5, fontSize: 10.5, fontWeight: 700, color: "#fff", border: EDGE, background: "rgba(255,255,255,.07)" }}>× {stage.current.models.length}</button> : null}
       {busy ? <span style={{ fontSize: 10.5, color: "#ffcf5d" }}>{busy}</span> : null}
     </span>
@@ -191,10 +215,22 @@ export function CreatureBox({ onClose, layout: forced, round: given }: { onClose
           onClick={() => setLayout(l.id)}>{i + 1}</button>
       ))}
       <span style={{ width: 8 }} />
-      <select data-creatures-course="" value={w.course.id} title={w.course.what} onChange={(e) => { const k = courseList().find((x) => x.id === e.target.value); if (k) { setCourse(w, k); tick(); } }}
+      <select data-creatures-course="" value={w.course.lamps ? "cave" : w.course.id} title={w.course.what} onChange={(e) => { const v = e.target.value; const k = v === "cave" ? cave(Number(seedText) || readSeed()) : courseList().find((x) => x.id === v); if (k) goCourse(k); }}
         style={{ height: 20, borderRadius: 5, fontSize: 10.5, fontWeight: 700, color: "#fff", border: EDGE, background: "rgba(93,255,168,.18)", padding: "0 4px" }}>
+        <option value="cave" style={{ background: "#120c1e" }}>Cave</option>
         {courseList().map((k) => <option key={k.id} value={k.id} style={{ background: "#120c1e" }}>{k.label}</option>)}
       </select>
+      {w.course.lamps ? (
+        <span className="inline-flex items-center gap-1" style={{ pointerEvents: "auto", marginLeft: 4 }}>
+          <input data-creatures-seed="" value={seedText} inputMode="numeric" title="The cave's seed: the same seed always makes the same cave (Enter to build it)" aria-label="Cave seed"
+            onChange={(e) => setSeedText(e.target.value.replace(/[^0-9]/g, "").slice(0, 7))}
+            onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") { const n = Number(seedText); if (n > 0 && n !== w.course.seed) goCourse(cave(n)); } }}
+            style={{ height: 20, width: 58, borderRadius: 5, fontSize: 10.5, fontWeight: 700, color: "#fff", border: EDGE, background: "rgba(255,255,255,.07)", padding: "0 5px" }} />
+          <button type="button" data-creatures-newcave="" title="A new cave from a new seed" className="tactile"
+            style={{ height: 20, padding: "0 7px", borderRadius: 5, fontSize: 10.5, fontWeight: 700, color: "#fff", border: EDGE, background: "rgba(93,255,168,.18)" }}
+            onClick={() => goCourse(cave(1 + Math.floor(Math.random() * 999999)))}>New cave</button>
+        </span>
+      ) : null}
       <span style={{ width: 4 }} />
       {drop}
       <span style={{ width: 4 }} />
