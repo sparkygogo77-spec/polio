@@ -1,0 +1,176 @@
+"use client";
+/**
+ * 🏠 HUB brief item 2: inside a mod project (J, 30 Nov 2026: "Lanterns project page: e.g. his mob/item models rotating
+ * like an orbit"; "Inside a mod project: Blender models, creature sound effects, the mod's behaviour settings
+ * (applicable ones only), MENUS …, the mod's website as an option (none yet)"; "Animations separate from models but
+ * using them; models get a library-like view with every associated animation one click away, more space per model").
+ *
+ * It stands in Home (not a page of its own): the head with his models turning on a ring, then the sections. Models and
+ * Animations read the Helper's files (`hubData.ts` sorts them: one model per creature); the other sections are slots
+ * with one press to start each, until their studios exist. A press on a model opens it in the Model view.
+ */
+import * as React from "react";
+import { ArrowLeft, Box, Check, Clapperboard, Lamp, Play } from "lucide-react";
+import { create } from "zustand";
+import { modelUrl, previewUrl, readModelList, useModelList, usePreview } from "@/features/agents/coordpanel/files/data";
+import { colourOf } from "@/features/agents/coordpanel/files/folders";
+import { setCycle } from "@/features/models/CycleBar";
+import { ask } from "@/features/home/kinds";
+import { leaveHome } from "@/features/home/store";
+import { MOD_SECTIONS, modLibrary, type AnimSet, type LibFile, type LibModel, type ModSection } from "./hubData";
+
+const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)";
+const SANS = "Inter, system-ui, sans-serif";
+const DONE_KEY = "polio.hub.done";
+
+const readDone = (): string[] => { try { return JSON.parse(localStorage.getItem(DONE_KEY) ?? "[]") as string[]; } catch { return []; } };
+export const useMod = create<{ mod: string | null; section: ModSection; done: string[] }>()(() => ({ mod: null, section: "models", done: typeof window === "undefined" ? [] : readDone() }));
+export const openMod = (mod: string | null) => useMod.setState({ mod, section: "models" });
+const toggleDone = (id: string) => useMod.setState((s) => {
+  const done = s.done.includes(id) ? s.done.filter((x) => x !== id) : [...s.done, id];
+  try { localStorage.setItem(DONE_KEY, JSON.stringify(done)); } catch { /* this visit */ }
+  return { done };
+});
+
+type FloatHook = { view?: (src: { name: string; url: string; project?: { id: string; name: string; colour: string }; ext?: "blend" | "glb" }) => string | null };
+/** One press: the file in the Model view, with its set to step through (‹ ›). */
+function openInView(mod: string, modName: string, f: LibFile, set: readonly LibFile[]) {
+  const url = modelUrl(mod, f.path);
+  setCycle(set.map((x) => ({ name: x.name, url: modelUrl(mod, x.path) })));
+  leaveHome(() => {
+    const view = (window as unknown as { __floatModels?: FloatHook }).__floatModels?.view;
+    if (view) view({ name: f.name, url, project: { id: `models:${mod}`, name: modName, colour: colourOf(`models:${mod}`) }, ext: f.ext });
+    else window.location.assign(`/models?model=${encodeURIComponent(url)}&name=${encodeURIComponent(f.name)}`);
+  });
+}
+
+const press: React.CSSProperties = { cursor: "pointer", transition: "transform 90ms ease, border-color 120ms ease" };
+const down = { onPointerDown: (e: React.PointerEvent<HTMLElement>) => { e.currentTarget.style.transform = "scale(0.97)"; }, onPointerUp: (e: React.PointerEvent<HTMLElement>) => { e.currentTarget.style.transform = ""; }, onPointerLeave: (e: React.PointerEvent<HTMLElement>) => { e.currentTarget.style.transform = ""; } };
+
+const picBox = (size: number | string): React.CSSProperties => ({ display: "grid", placeItems: "center", width: size, height: typeof size === "number" ? size : undefined, aspectRatio: "1 / 1", flex: "none", overflow: "hidden", borderRadius: 12, background: "radial-gradient(circle at 50% 45%, rgba(255,255,255,.08), rgba(0,0,0,.25))" });
+/** A model's picture from the Helper, asked for only once it scrolls near; a calm cube while none (or no file yet). */
+function Pic({ mod, f, size, tint }: { mod: string; f: LibFile | null; size: number | string; tint: string }) {
+  return f ? <PicOf url={previewUrl(mod, f.path)} size={size} tint={tint} /> : <span data-hub-pic="none" style={picBox(size)}><Box size={28} style={{ color: tint, opacity: 0.5 }} /></span>;
+}
+function PicOf({ url, size, tint }: { url: string; size: number | string; tint: string }) {
+  const { box, src } = usePreview(url);
+  return (
+    <span ref={box as unknown as React.RefObject<HTMLSpanElement>} data-hub-pic={src ? "1" : "0"} style={picBox(size)}>
+      {src ? <img src={src} alt="" draggable={false} style={{ width: "100%", height: "100%", objectFit: "contain" }} /> : <Box size={28} style={{ color: tint, opacity: 0.7 }} />}
+    </span>
+  );
+}
+
+/** The head: his models turning on one ring round the mod's lantern (transform only: nothing repaints). */
+function Orbit({ mod, models, tint }: { mod: string; models: LibModel[]; tint: string }) {
+  const ring = models.filter((m) => m.cover).slice(0, 8);
+  const R = 92;
+  return (
+    <div aria-hidden style={{ position: "relative", width: 240, height: 240, flex: "none" }}>
+      <span style={{ position: "absolute", inset: 120 - R, borderRadius: "50%", border: `1px solid ${tint}44` }} />
+      <span style={{ position: "absolute", left: 120 - 34, top: 120 - 34, width: 68, height: 68, borderRadius: 34, display: "grid", placeItems: "center", color: "#140b02", background: `radial-gradient(circle at 45% 40%, #fff3c4, ${tint} 60%, transparent)`, boxShadow: `0 0 40px ${tint}88` }}><Lamp size={30} /></span>
+      <div data-hub-orbit="" style={{ position: "absolute", inset: 0, animation: "hub-spin 40s linear infinite" }}>
+        {ring.map((m, i) => {
+          const a = (i / ring.length) * Math.PI * 2;
+          return (
+            <span key={m.id} style={{ position: "absolute", left: 120 + R * Math.cos(a) - 24, top: 120 + R * Math.sin(a) - 24, animation: "hub-spin 40s linear infinite reverse" }}>
+              <span style={{ display: "block", borderRadius: 24, border: `1px solid ${tint}66`, overflow: "hidden" }}><Pic mod={mod} f={m.cover} size={48} tint={tint} /></span>
+            </span>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function ModelCard({ mod, modName, m, tint, done }: { mod: string; modName: string; m: LibModel; tint: string; done: boolean }) {
+  return (
+    <div data-hub-model={m.id} data-done={done ? "" : undefined} style={{ display: "flex", flexDirection: "column", gap: 10, padding: 12, borderRadius: 14, border: `1px solid ${EDGE}`, boxShadow: done ? undefined : `inset 0 3px 0 ${tint}`, background: "rgba(10,8,26,0.5)", opacity: done ? 0.7 : 1 }}>
+      <button type="button" data-hub-model-open={m.id} disabled={!m.cover} title={m.cover ? `Open ${m.name} in the Model view` : `${m.name}: no file yet`} onClick={() => m.cover && openInView(mod, modName, m.cover, m.anims.flatMap((a) => a.files).length ? m.anims.flatMap((a) => a.files) : [m.cover])} {...down}
+        style={{ ...press, padding: 0, border: "none", background: "transparent", cursor: m.cover ? "pointer" : "default" }}>
+        <Pic mod={mod} f={m.cover} size="100%" tint={tint} />
+      </button>
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
+          <span style={{ color: INK, font: `800 16px ${SANS}` }}>{m.name}</span>
+          <span style={{ color: DIM, font: `500 11px ${SANS}` }}>{m.kind}{m.count ? ` · ${m.count} files` : " · not started"}</span>
+        </span>
+        <button type="button" data-hub-done={m.id} aria-pressed={done} title={done ? "Marked finished: press to put it back up top" : "Mark finished: it moves down the list"} onClick={() => toggleDone(m.id)} {...down}
+          style={{ ...press, marginLeft: "auto", display: "flex", alignItems: "center", gap: 4, height: 24, padding: "0 8px", borderRadius: 7, border: `1px solid ${done ? "#7dff8a" : EDGE}`, background: "transparent", color: done ? "#7dff8a" : DIM, font: `700 11px ${SANS}` }}><Check size={12} />{done ? "Finished" : "Finish"}</button>
+      </div>
+      {m.anims.length ? (
+        <div data-hub-model-anims="" className="no-bars" style={{ display: "flex", gap: 6, flexWrap: "wrap", maxHeight: 64, overflowY: "auto" }}>
+          {m.anims.map((a) => (
+            <button key={a.id} type="button" data-hub-anim={a.id} disabled={!a.open} title={`${a.name}: ${a.count} takes; opens the newest`} onClick={() => a.open && openInView(mod, modName, a.open, a.files)} {...down}
+              style={{ ...press, display: "flex", alignItems: "center", gap: 5, height: 26, padding: "0 9px", borderRadius: 13, border: `1px solid ${tint}55`, background: "rgba(8,6,20,0.55)", color: INK, font: `600 12px ${SANS}` }}><Play size={11} />{a.name}<span style={{ color: DIM }}>{a.count}</span></button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function AnimTile({ mod, modName, a, tint }: { mod: string; modName: string; a: AnimSet; tint: string }) {
+  return (
+    <button type="button" data-hub-anim={a.id} disabled={!a.open} title={`${a.count} takes; opens the newest`} onClick={() => a.open && openInView(mod, modName, a.open, a.files)} {...down}
+      style={{ ...press, display: "flex", alignItems: "center", gap: 12, padding: 10, borderRadius: 12, border: `1px solid ${EDGE}`, background: "rgba(10,8,26,0.5)", color: INK, textAlign: "left" }}>
+      <Pic mod={mod} f={a.open} size={64} tint={tint} />
+      <span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+        <span style={{ font: `700 14px ${SANS}` }}>{a.name}</span>
+        <span style={{ color: DIM, font: `500 11px ${SANS}` }}><Clapperboard size={11} style={{ verticalAlign: -1 }} /> {a.count} takes</span>
+      </span>
+    </button>
+  );
+}
+
+export function ModPage() {
+  const mod = useMod((s) => s.mod);
+  const section = useMod((s) => s.section);
+  const done = useMod((s) => s.done);
+  const list = useModelList((s) => s.list);
+  const state = useModelList((s) => s.state);
+  React.useEffect(() => { void readModelList(); }, []);
+  const project = list?.projects.find((p) => p.id === mod) ?? null;
+  const lib = React.useMemo(() => modLibrary(project?.groups ?? [], done), [project, done]);
+  if (!mod) return null;
+  const name = project?.name ?? "Lanterns";
+  const tint = colourOf(`models:${mod}`);
+  const sec = MOD_SECTIONS.find((s) => s.id === section) ?? MOD_SECTIONS[0];
+  return (
+    <section data-hub-mod={mod} data-section={section} style={{ display: "flex", flexDirection: "column", gap: 16, padding: "16px 36px 28px" }}>
+      <style>{"@keyframes hub-spin{to{rotate:360deg}}"}</style>
+      <div style={{ display: "flex", alignItems: "center", gap: 24, paddingRight: 190 }}>
+        <Orbit mod={mod} models={lib.models} tint={tint} />
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <button type="button" data-hub-mod-back="" onClick={() => openMod(null)} {...down}
+            style={{ ...press, alignSelf: "flex-start", display: "flex", alignItems: "center", gap: 6, height: 26, padding: "0 10px", borderRadius: 7, border: `1px solid ${EDGE}`, background: "transparent", color: DIM, font: `700 12px ${SANS}` }}><ArrowLeft size={13} />My projects</button>
+          <span style={{ color: INK, font: `800 30px ${SANS}` }}>{name}</span>
+          <span style={{ color: DIM, font: `500 13px ${SANS}` }}>Mod · {lib.models.length} models · {lib.animations.length} animation sets{state === "off" ? " · start Polio Helper to see the files" : ""}</span>
+          <div data-hub-sections="" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {MOD_SECTIONS.map((s) => (
+              <button key={s.id} type="button" data-hub-section={s.id} aria-pressed={s.id === section} onClick={() => useMod.setState({ section: s.id })} {...down}
+                style={{ ...press, height: 30, padding: "0 12px", borderRadius: 8, border: `1px solid ${s.id === section ? tint : EDGE}`, background: s.id === section ? `${tint}22` : "transparent", color: s.id === section ? INK : DIM, font: `700 13px ${SANS}` }}>{s.label}</button>
+            ))}
+          </div>
+        </div>
+      </div>
+      {section === "models" ? (
+        <div data-hub-models="" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 14 }}>
+          {lib.models.map((m) => <ModelCard key={m.id} mod={mod} modName={name} m={m} tint={tint} done={done.includes(m.id)} />)}
+        </div>
+      ) : section === "animations" ? (
+        <div data-hub-animations="" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 10 }}>
+          {lib.animations.map((a) => <AnimTile key={a.id} mod={mod} modName={name} a={a} tint={tint} />)}
+        </div>
+      ) : (
+        <div data-hub-slot={section} style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 10, padding: 20, borderRadius: 14, border: `1px dashed ${tint}66`, background: "rgba(10,8,26,0.4)" }}>
+          <span style={{ color: INK, font: `700 15px ${SANS}` }}>No {sec.label.toLowerCase()} in {name} yet</span>
+          <button type="button" data-hub-slot-start={section} onClick={() => ask(sec.start)()} {...down}
+            style={{ ...press, height: 32, padding: "0 14px", borderRadius: 9, border: `1px solid ${tint}`, background: `${tint}22`, color: INK, font: `700 13px ${SANS}` }}>Start one</button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+if (typeof window !== "undefined") (window as unknown as { __hubMod?: unknown }).__hubMod = { open: openMod, section: (s: ModSection) => useMod.setState({ section: s }), state: () => useMod.getState() };

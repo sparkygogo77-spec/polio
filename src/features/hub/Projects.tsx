@@ -11,10 +11,9 @@ import {
 } from "lucide-react";
 import { useBuilds, kindOf } from "@/features/builds/store";
 import { focusFloating } from "@/features/models/float/store";
-import { openDock } from "@/features/agents/store";
 import { colourOf } from "@/features/agents/coordpanel/files/folders";
 import { readModelList, useModelList } from "@/features/agents/coordpanel/files/data";
-import { useFiles } from "@/features/agents/coordpanel/files/store";
+import { openMod } from "./ModPage";
 import { ask } from "@/features/home/kinds";
 import { leaveHome } from "@/features/home/store";
 import { create } from "zustand";
@@ -41,7 +40,8 @@ const Pic = ({ name, size }: { name: string; size: number }) => { const P = PICS
 /** What a press on a project does: it opens that project where it lives today (its own page comes with the hub). */
 function openProject(p: HubProject) {
   const [kind, id] = [p.id.slice(0, p.id.indexOf(":")), p.id.slice(p.id.indexOf(":") + 1)];
-  if (kind === "mod") return leaveHome(() => { openDock(); useFiles.setState({ open: true, at: [`models:${id}`] }); });
+  /* A mod opens its own page here in Home (brief item 2); its files stay in the C-Panel's Files too. */
+  if (kind === "mod") return openMod(id);
   if (kind === "site") return leaveHome(() => { focusFloating(null); void useBuilds.getState().open(id); });
   if (id === "builder") return leaveHome(() => focusFloating(null));
   if (id === "console") return ask("Change the Console helper: ")();
