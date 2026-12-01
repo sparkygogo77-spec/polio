@@ -10,7 +10,7 @@
  *   the submit     one note for the coordinator with the pick, the checked ones, the mix, the colours and the marks
  */
 
-export interface DeskOption { key: string; label: string; model?: string; glb?: string; desc?: string; why?: string; gives?: string }
+export interface DeskOption { key: string; label: string; model?: string; glb?: string; desc?: string; why?: string; gives?: string; /** 📡 FEEDIN 4: the reference picture it recreates. */ ref?: string }
 export interface DeskRound { id: string; title: string; options: DeskOption[] }
 export interface MixPart { kind: string; part: string; take: string }
 
