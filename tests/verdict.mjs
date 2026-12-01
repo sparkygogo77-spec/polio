@@ -47,6 +47,10 @@ check("a cleared option goes, and an empty question with it", !("q2" in all));
 check("the press row: kind verdict, option, level, words", JSON.stringify(V.verdictPress("q1", "a", "bad", " too dark ")) === JSON.stringify({ kind: "verdict", target: "q1", option: "a", level: "bad", text: "too dark" }) && !("text" in V.verdictPress("q1", "a", "again", "  ")));
 check("the note an older Helper gets says it in words", V.verdictNote("b", "again", "bigger eyes") === "Try again: B. bigger eyes" && V.verdictNote("c", "pick", "") === "Pick: C");
 check("the answer a Pick writes: the key, then the words", V.pickAnswer("b", "") === "b" && V.pickAnswer("b", " warmer ") === "b: warmer");
+check("tags: one seeded, \"life stages\", meaning the four stages", V.tagsOrSeed(null).length === 1 && V.tagsOrSeed(null)[0].name === "life stages" && /baby, young, adolescent and adult/.test(V.tagsOrSeed(null)[0].means) && V.tagsOrSeed([]).length === 0);
+const T = V.addTag(V.tagsOrSeed(null), V.cleanTag("  four   legs ", "walks on four legs"));
+check("a new tag goes first, one of the same name replaces it, an empty one is refused", T.map((t) => t.name).join() === "four legs,life stages" && V.addTag(T, { name: "Four Legs", means: "x" })[0].means === "x" && V.addTag(T, { name: "Four Legs", means: "x" }).length === 2 && V.cleanTag("x", " ") === null);
+check("ticked tags ride on the press and in the older Helper's note", JSON.stringify(V.verdictPress("q", "a", "again", "", [T[0]]).tags) === JSON.stringify([{ name: "four legs", means: "walks on four legs" }]) && /Tags \(do these\): four legs = walks on four legs/.test(V.verdictNote("a", "again", "", [T[0]])));
 check("three buttons, in this order, no other scale", V.LEVELS.join() === "pick,bad,again" && V.LEVELS.map((l) => V.LEVEL_WORDS[l]).join() === "Pick,Bad attempt,Try again");
 
 /* ---- 1. the Helper ---- */
@@ -61,6 +65,10 @@ const row = JSON.parse(readFileSync(join(root, "p.json"), "utf8"))[0];
 check("the Helper keeps a verdict press: option, level and words", p1.ok && row.kind === "verdict" && row.option === "a" && row.level === "bad" && row.text === "too\ndark" && row.from === "builder", JSON.stringify(row));
 const p2 = HL.pressLanes(join(root, "p.json"), { kind: "verdict", target: "q1", option: "a", level: "great" });
 check("…and refuses a level that is not pick, bad or again", !p2.ok && p2.status === 400);
+HL.pressLanes(join(root, "p.json"), { kind: "verdict", target: "q1", option: "b", level: "again", tags: [{ name: "life stages", means: "baby, young, adolescent and adult" }] });
+const row2 = JSON.parse(readFileSync(join(root, "p.json"), "utf8"))[1];
+check("the Helper keeps ticked tags on the press", row2?.tags?.[0]?.name === "life stages" && /adolescent/.test(row2.tags[0].means), JSON.stringify(row2));
+check("…and refuses a tag with no meaning", HL.pressLanes(join(root, "p.json"), { kind: "note", target: "q1", text: "x", tags: [{ name: "x", means: "" }] }).status === 400);
 
 /* ---- 2. the Builder ---- */
 const ago = (m) => new Date(Date.now() - m * 60_000).toISOString();
@@ -127,7 +135,19 @@ check("…the option shows Bad attempt lit, with his words, and the question sta
 
 await page.locator(`${Qo("shelf-order", "b")} [data-verdict-button="again"]`).click();
 await page.locator(`${Qo("shelf-order", "b")} [data-verdict-words]`).fill("try it with two jumps");
+/* 🏷 tags: the seeded "life stages" is offered; a new tag is named once and offered on the next prompt too. */
+check("the prompt line offers the seeded tag \"life stages\"", (await page.locator(`${Qo("shelf-order", "b")} [data-tag="life stages"]`).count()) === 1);
+await page.locator(`${Qo("shelf-order", "b")} [data-tag="life stages"]`).click();
+await page.locator(`${Qo("shelf-order", "b")} [data-tag-add]`).click();
+await page.locator(`${Qo("shelf-order", "b")} [data-tag-new-name]`).fill("four legs");
+await page.locator(`${Qo("shelf-order", "b")} [data-tag-new-means]`).fill("Every creature walks on four legs.");
+await page.keyboard.press("Enter");
+check("a new tag is kept and ticked; Enter in it does not send", (await page.locator(`${Qo("shelf-order", "b")} [data-tag="four legs"]`).getAttribute("aria-pressed")) === "true" && presses().length === 1);
 await page.locator(`${Qo("shelf-order", "b")} [data-verdict-send]`).click();
+await page.waitForFunction(() => document.querySelector('[data-inbox-question="shelf-order"] [data-inbox-option="b"] [data-verdict]')?.getAttribute("data-verdict-level") === "again", null, { timeout: 8000 }).catch(() => {});
+check("the ticked tags travel with the press, each with what it means", JSON.stringify(presses()[1]?.tags?.map((t) => t.name)) === JSON.stringify(["life stages", "four legs"]) && /baby, young, adolescent and adult/.test(presses()[1]?.tags?.[0]?.means ?? ""), JSON.stringify(presses()[1]));
+await page.locator(`${Qo("shelf-order", "c")} [data-verdict-button="again"]`).click();
+check("…and the new tag is offered on the next prompt, not ticked", (await page.locator(`${Qo("shelf-order", "c")} [data-tag="four legs"]`).getAttribute("aria-pressed")) === "false");
 await page.waitForFunction(() => document.querySelector('[data-inbox-question="shelf-order"] [data-inbox-option="b"] [data-verdict]')?.getAttribute("data-verdict-level") === "again", null, { timeout: 8000 }).catch(() => {});
 check("Try again on another option keeps both verdicts", presses().length === 2 && presses()[1].level === "again" && (await page.locator(`${Qo("shelf-order", "a")} [data-verdict]`).getAttribute("data-verdict-level")) === "bad");
 

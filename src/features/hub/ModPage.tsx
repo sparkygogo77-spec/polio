@@ -10,7 +10,6 @@
  * with one press to start each, until their studios exist. A press on a model opens it in the Model view.
  */
 import * as React from "react";
-import { createPortal } from "react-dom";
 import { ArrowLeft, Box, Check, Clapperboard, Lamp, MessageCircleQuestion, Mountain, Play, Plus } from "lucide-react";
 import { create } from "zustand";
 import { modelUrl, previewUrl, readModelList, useModelList, usePreview } from "@/features/agents/coordpanel/files/data";
@@ -19,19 +18,16 @@ import { setCycle } from "@/features/models/CycleBar";
 import { ask } from "@/features/home/kinds";
 import { leaveHome } from "@/features/home/store";
 import { readLanes, useLive } from "@/features/agents/feed";
-import { MOD_SECTIONS, modLibrary, questionsFor, sceneOf, statesOf, type AnimSet, type AskedQ, type LibFile, type LibModel, type ModSection, type Scene } from "./hubData";
+import { MOD_SECTIONS, modLibrary, questionsFor, sceneOf, statesOf, type AnimSet, type AskedQ, type LibFile, type LibModel, type ModSection } from "./hubData";
 
 const FeedView = React.lazy(() => import("@/features/feed/FeedView").then((m) => ({ default: m.FeedView })));
-const SimBox = React.lazy(() => import("./SimBox").then((m) => ({ default: m.SimBox })));
-const CreatureBox = React.lazy(() => import("@/features/creatures/CreatureBox").then((m) => ({ default: m.CreatureBox })));
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)";
 const SANS = "Inter, system-ui, sans-serif";
 const DONE_KEY = "polio.hub.done";
 
 const readDone = (): string[] => { try { return JSON.parse(localStorage.getItem(DONE_KEY) ?? "[]") as string[]; } catch { return []; } };
-type Sandbox = { id: string; name: string; url: string; scene: Scene; envUrl: string };
-export const useMod = create<{ mod: string | null; section: ModSection; done: string[]; sandbox: Sandbox | null }>()(() => ({ mod: null, section: "models", done: typeof window === "undefined" ? [] : readDone(), sandbox: null }));
+export const useMod = create<{ mod: string | null; section: ModSection; done: string[] }>()(() => ({ mod: null, section: "models", done: typeof window === "undefined" ? [] : readDone() }));
 export const openMod = (mod: string | null) => useMod.setState({ mod, section: "models" });
 const toggleDone = (id: string) => useMod.setState((s) => {
   const done = s.done.includes(id) ? s.done.filter((x) => x !== id) : [...s.done, id];
@@ -51,47 +47,10 @@ function openInView(mod: string, modName: string, f: LibFile, set: readonly LibF
   });
 }
 
-/**
- * J, 1 Dec: "the simulated environment option for everything to gauge size". The Creatures room (🎮 PLAYFEEL / 🕷 SPIDERBOX)
- * opens over Home with the model already in its scene: the spider in the cave tunnel, the others in the course nearest to
- * what J asked for until the ocean and the mammoth's world are built. Its own controls (first person, moves) are all there.
- */
-type CreaturesHook = { stage: { addModel: (url: string, name: string) => Promise<unknown> }; world: unknown };
-function SandboxLayer() {
-  const sb = useMod((s) => s.sandbox);
-  const [note, setNote] = React.useState("");
-  React.useEffect(() => {
-    if (!sb || sb.scene.world) return;
-    let gone = false, tries = 0;
-    setNote(`loading ${sb.name}…`);
-    const put = async () => {
-      const hook = (window as unknown as { __creatures?: CreaturesHook }).__creatures;
-      if (!hook) { if (!gone && tries++ < 100) window.setTimeout(put, 100); return; }
-      const [brain, courses] = await Promise.all([import("@/features/creatures/brain"), import("@/features/creatures/courses")]);
-      if (gone) return;
-      const course = sb.scene.course === "tunnel" ? courses.tunnel() : sb.scene.course === "gauntlet" ? courses.gauntlet() : brain.roomCourse();
-      brain.setCourse(hook.world as Parameters<typeof brain.setCourse>[0], course);
-      try { await hook.stage.addModel(sb.url, sb.name); if (!gone) setNote(""); } catch { if (!gone) setNote(`${sb.name} did not load`); }
-    };
-    void put();
-    return () => { gone = true; };
-  }, [sb]);
-  if (!sb || typeof document === "undefined") return null;
-  return createPortal(
-    <div data-hub-sandbox={sb.id} data-scene={sb.scene.course} style={{ position: "fixed", inset: 0, zIndex: 2147483000, background: "#05040c" }}>
-      {sb.scene.world ? (
-        <React.Suspense fallback={null}><SimBox id={sb.id} name={sb.name} url={sb.url} world={sb.scene.world} envUrl={sb.envUrl} onClose={() => useMod.setState({ sandbox: null })} /></React.Suspense>
-      ) : <React.Suspense fallback={null}><CreatureBox onClose={() => useMod.setState({ sandbox: null })} /></React.Suspense>}
-      {sb.scene.world ? null : <span data-hub-sandbox-note="" style={{ position: "absolute", left: 12, bottom: 12, padding: "4px 10px", borderRadius: 7, background: "rgba(8,6,20,0.75)", color: INK, font: `600 12px ${SANS}`, pointerEvents: "none" }}>
-        {sb.name} · {sb.scene.label}{sb.scene.wanted ? ` · wanted: ${sb.scene.wanted}` : ""}{note ? ` · ${note}` : ""}
-      </span>}
-    </div>,
-    document.body,
-  );
-}
 /** The newest .glb of a model (the sandbox draws .glb only). */
 const glbOf = (m: LibModel): LibFile | null => (m.cover?.ext === "glb" ? m.cover : m.anims.flatMap((a) => a.files).filter((f) => f.ext === "glb").sort((a, b) => b.at - a.at)[0] ?? null);
-const openSandbox = (mod: string, m: LibModel) => { const f = glbOf(m); if (f) useMod.setState({ sandbox: { id: m.id, name: m.name, url: modelUrl(mod, f.path), scene: sceneOf(m.id), envUrl: (() => { const w = sceneOf(m.id).world; return w ? modelUrl(mod, w.env) : ""; })() } }); };
+/** J, 1 Dec: "put everything into a shaded simulation … it should open in the workspace not taking the whole page": the creature opens in the workspace's model window, in its own scene (`viewer.ts` `setWorld`, from the file's address). */
+const openSandbox = (mod: string, modName: string, m: LibModel) => { const f = glbOf(m); if (f) openInView(mod, modName, f, [f]); };
 
 const press: React.CSSProperties = { cursor: "pointer", transition: "transform 90ms ease, border-color 120ms ease" };
 const down = { onPointerDown: (e: React.PointerEvent<HTMLElement>) => { e.currentTarget.style.transform = "scale(0.97)"; }, onPointerUp: (e: React.PointerEvent<HTMLElement>) => { e.currentTarget.style.transform = ""; }, onPointerLeave: (e: React.PointerEvent<HTMLElement>) => { e.currentTarget.style.transform = ""; } };
@@ -150,7 +109,7 @@ function ModelCard({ mod, modName, m, tint, done }: { mod: string; modName: stri
           style={{ ...press, marginLeft: "auto", display: "flex", alignItems: "center", gap: 4, height: 24, padding: "0 8px", borderRadius: 7, border: `1px solid ${done ? "#7dff8a" : EDGE}`, background: "transparent", color: done ? "#7dff8a" : DIM, font: `700 11px ${SANS}` }}><Check size={12} />{done ? "Finished" : "Finish"}</button>
       </div>
       {m.kind === "Creature" ? (
-        <button type="button" data-hub-scene={m.id} disabled={!glb} title={glb ? `Open ${m.name} in its scene (${scene.label}${scene.wanted ? `; wanted: ${scene.wanted}` : ""}) to judge its size and play it` : `${m.name}: no .glb yet to put in a scene`} onClick={() => openSandbox(mod, m)} {...down}
+        <button type="button" data-hub-scene={m.id} disabled={!glb} title={glb ? `Open ${m.name} in its scene (${scene.label}${scene.wanted ? `; wanted: ${scene.wanted}` : ""}) to judge its size and play it` : `${m.name}: no .glb yet to put in a scene`} onClick={() => openSandbox(mod, modName, m)} {...down}
           style={{ ...press, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, height: 30, borderRadius: 9, border: `1px solid ${glb ? tint : EDGE}`, background: glb ? `${tint}22` : "transparent", color: glb ? INK : DIM, font: `700 13px ${SANS}`, cursor: glb ? "pointer" : "default" }}><Mountain size={14} />In its scene · {scene.label}</button>
       ) : null}
       {m.kind === "Creature" ? (
@@ -228,7 +187,6 @@ export function ModPage() {
   return (
     <section data-hub-mod={mod} data-section={section} style={{ display: "flex", flexDirection: "column", gap: 16, padding: "16px 36px 28px" }}>
       <style>{"@keyframes hub-spin{to{rotate:360deg}}"}</style>
-      <SandboxLayer />
       <div style={{ display: "flex", alignItems: "center", gap: 24, paddingRight: 190 }}>
         <Orbit mod={mod} models={lib.models} tint={tint} />
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -269,4 +227,4 @@ export function ModPage() {
   );
 }
 
-if (typeof window !== "undefined") (window as unknown as { __hubMod?: unknown }).__hubMod = { open: openMod, sandbox: () => useMod.getState().sandbox, section: (s: ModSection) => useMod.setState({ section: s }), state: () => useMod.getState() };
+if (typeof window !== "undefined") (window as unknown as { __hubMod?: unknown }).__hubMod = { open: openMod, section: (s: ModSection) => useMod.setState({ section: s }), state: () => useMod.getState() };
