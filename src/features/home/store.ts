@@ -21,8 +21,10 @@ const readLayout = (): Layout => {
   try { const v = localStorage.getItem(LAYOUT_KEY); return (LAYOUTS as readonly string[]).includes(v ?? "") ? (v as Layout) : "C1"; } catch { return "C1"; }
 };
 
-export const useHome = create<{ open: boolean; layout: Layout; kind: string | null; lastSwapMs: number | null }>()(() => ({
+/** `boardReady`: the site's page has been shown once, so its canvas is built (🏠 HOMEFALL, `place.ts`). */
+export const useHome = create<{ open: boolean; layout: Layout; kind: string | null; lastSwapMs: number | null; boardReady: boolean }>()(() => ({
   open: false,
+  boardReady: false,
   layout: typeof window === "undefined" ? "C1" : readLayout(),
   kind: null,
   lastSwapMs: null,

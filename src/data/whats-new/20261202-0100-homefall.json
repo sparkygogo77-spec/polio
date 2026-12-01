@@ -1,0 +1,19 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T01:00:00Z",
+  "added": [
+    {
+      "words": "The Builder opens on Home, or where you were (a model, or a site page with something on it), never on an empty site page; a reload, the Reload bar and Escape all keep you there",
+      "where": "[data-home-layer]",
+      "open": [],
+      "in": "Builder → reload the page with Home up",
+      "explain": "Closing the last model or page falls back to Home unless you had a filled site page open. A site's page is only built once you open it, so Home starts lighter."
+    }
+  ],
+  "removed": [
+    {
+      "words": "The × and Escape on Home when only an empty site page is under it (there is nothing to go back to)",
+      "in": "Builder → Home"
+    }
+  ]
+}

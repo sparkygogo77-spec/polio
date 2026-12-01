@@ -28,7 +28,7 @@ const keepSort = (s: AskSort) => { try { localStorage.setItem(SORT_KEY, s); } ca
 const MID = 0.8, GAP = 0.03;
 const INK = "#f6f1ff", SOFT = "#cfc6e6";
 
-function Box({ b, hot, open, onHot, onOpen, onChoose, onLine }: { b: QBox; hot: boolean; open: boolean; onHot: (on: boolean) => void; onOpen: () => void; onChoose: (key: string) => Promise<string>; onLine: () => void }) {
+function Box({ b, hot, open, onHot, onOpen, onOpenOne, onChoose, onLine }: { b: QBox; hot: boolean; open: boolean; onHot: (on: boolean) => void; onOpen: () => void; onOpenOne: (key: string) => void; onChoose: (key: string) => Promise<string>; onLine: () => void }) {
   const [at, setAt] = React.useState(0);
   const [picks, setPicks] = React.useState<string[]>([]);
   const [own, setOwn] = React.useState("");
@@ -62,8 +62,8 @@ function Box({ b, hot, open, onHot, onOpen, onChoose, onLine }: { b: QBox; hot: 
           <li key={x.key} data-qbox-option={x.key} data-qbox-pos={k === i ? "mid" : "off"} className="flex items-center gap-2 rounded-md" onMouseEnter={() => setAt(k)}
             style={{ padding: "3px 5px", background: k === i ? "rgba(255,255,255,.08)" : "transparent" }}>
             {x.still || x.take ? (
-              <button type="button" data-qbox-thumb={x.key} title={open ? "Close it" : "Open it in the workspace: ‹ › step through the takes"} aria-label={`Open ${x.key.toUpperCase()} ${x.label} in the workspace`} onClick={() => { setAt(k); onOpen(); }}
-                className="relative shrink-0 overflow-hidden rounded p-0" style={{ width: Math.round(z.fs(56)), height: Math.round(z.fs(35)), border: `1px solid ${k === i && open ? b.tone : "rgba(255,255,255,.25)"}`, background: "#000", cursor: "zoom-in" }}>
+              <button type="button" data-qbox-thumb={x.key} title={`Open ${x.key.toUpperCase()} alone in the workspace`} aria-label={`Open ${x.key.toUpperCase()} ${x.label} in the workspace`} onClick={() => { setAt(k); onOpenOne(x.key); }}
+                className="relative shrink-0 overflow-hidden rounded p-0" style={{ width: Math.round(z.fs(56)), height: Math.round(z.fs(35)), border: `1px solid ${k === i && open ? b.tone : "rgba(255,255,255,.25)"}`, background: "#000", cursor: "pointer" }}>
                 {x.still ? <img src={x.still} alt="" draggable={false} style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }} /> : null}
                 {x.take ? <span aria-hidden className="absolute grid place-items-center" style={{ inset: x.still ? "auto 1px 1px auto" : 0, fontSize: x.still ? 11 : 16 }}>🧊</span> : null}
               </button>
@@ -92,7 +92,7 @@ function Box({ b, hot, open, onHot, onOpen, onChoose, onLine }: { b: QBox; hot: 
   );
 }
 
-export function QuestionStack({ boxes, open, onPreview, onOpen, onChoose, onLine }: { boxes: QBox[]; open: string | null; onPreview: (id: string | null) => void; onOpen: (id: string) => void; onChoose: (id: string, answer: string) => Promise<string>; onLine: (id: string) => void }) {
+export function QuestionStack({ boxes, open, onPreview, onOpen, onOpenOne, onChoose, onLine }: { boxes: QBox[]; open: string | null; onPreview: (id: string | null) => void; onOpen: (id: string) => void; /** 🔍 ONE TAKE: a picture's press opens that one take only. */ onOpenOne?: (id: string, key: string) => void; onChoose: (id: string, answer: string) => Promise<string>; onLine: (id: string) => void }) {
   const [sort, setSort] = React.useState<AskSort>(readSort);
   const [hot, setHot] = React.useState<string | null>(null);
   const list = React.useMemo(() => sortAsks(boxes, sort), [boxes, sort]);
@@ -109,7 +109,7 @@ export function QuestionStack({ boxes, open, onPreview, onOpen, onChoose, onLine
       {list.map((b) => (
         <Box key={b.id} b={b} hot={hot === b.id} open={open === b.id}
           onHot={(on) => { setHot(on ? b.id : null); onPreview(on ? b.id : null); }}
-          onOpen={() => onOpen(b.id)} onChoose={(a) => onChoose(b.id, a)} onLine={() => onLine(b.id)} />
+          onOpen={() => onOpen(b.id)} onOpenOne={(key) => (onOpenOne ? onOpenOne(b.id, key) : onOpen(b.id))} onChoose={(a) => onChoose(b.id, a)} onLine={() => onLine(b.id)} />
       ))}
     </div>
   );
