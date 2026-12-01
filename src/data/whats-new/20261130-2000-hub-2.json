@@ -1,0 +1,27 @@
+{
+  "commit": "lane",
+  "at": "2026-11-30T20:00:00Z",
+  "added": [
+    {
+      "words": "Lanterns has its own page in Home: your models turning on a ring, then Models (one tile per creature, the spider is one model with every animation one press away), Animations, Sounds, Behaviour, Menus, Website and Graphics",
+      "where": "[data-hub-mod]",
+      "open": [
+        "[data-home-key]",
+        "[data-hub-project='mod:lanterns']"
+      ],
+      "in": "Home → My projects → Lanterns",
+      "explain": "Your models and moves were spread across folders; now each creature is one model with its animations on it."
+    },
+    {
+      "words": "Finish on a model tile moves it down: models you have not marked finished (shark, mammoth, spider) stay first",
+      "where": "[data-hub-done]",
+      "open": [
+        "[data-home-key]",
+        "[data-hub-project='mod:lanterns']"
+      ],
+      "in": "Home → Lanterns → Models",
+      "explain": "So what is still to finish comes up first."
+    }
+  ],
+  "removed": []
+}
