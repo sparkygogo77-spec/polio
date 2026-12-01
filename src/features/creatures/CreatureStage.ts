@@ -6,11 +6,39 @@
  */
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { partKind } from "./room";
 import { ClipBody, loadLibrary, type Library } from "./clips";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { aim, bodyPos, breakBox, cast, SENSE, STRIKE, frame, hipOf, place, remove, spawn, step, swing, walkPlayer, BLOCKS, SLOTS, type Creature, type Vec, type World } from "./brain";
+import { aim, bodyPos, breakBox, buildOf, cast, SENSE, STRIKE, frame, hipOf, place, remove, spawn, step, swing, walkPlayer, BLOCKS, SLOTS, type Creature, type Vec, type World } from "./brain";
 
 const V = (v: Vec) => new THREE.Vector3(v[0], v[1], v[2]);
+
+/**
+ * 🕳 SIMROOM: a dropped model's sliders. Its parts are found by their names (legs, arms, claws and the seven leg
+ * segments), one slider per kind (every femur together, left and right); a part's length is its own y (a Blender bone's
+ * axis), its girth x and z. "size" scales the whole model, "height" stretches it up; it stays standing on the floor.
+ */
+export type ModelBuild = Record<string, number>;
+type Part = { node: THREE.Object3D; kind: string; base: THREE.Vector3 };
+type SimModel = { name: string; obj: THREE.Object3D; mixer: THREE.AnimationMixer | null; base: THREE.Vector3; floorY: number; minY: number; parts: Part[]; animated: Set<string>; build: ModelBuild };
+function partsOf(obj: THREE.Object3D): Part[] {
+  const out: Part[] = [];
+  obj.traverse((o) => { if (o === obj) return; const k = partKind(o.name); if (k) out.push({ node: o, kind: k, base: o.scale.clone() }); });
+  /* A part inside another of the same kind (a mesh under its bone) would be scaled twice: keep the outer one. */
+  return out.filter((p) => { for (let a = p.node.parent; a && a !== obj; a = a.parent) if (out.some((q) => q.node === a && q.kind === p.kind)) return false; return true; });
+}
+function applyModelBuild(m: SimModel) {
+  const b = m.build, size = b.size ?? 1, height = b.height ?? 1, thick = b.thick ?? 1;
+  m.obj.scale.set(m.base.x * size, m.base.y * size * height, m.base.z * size);
+  m.obj.position.y = m.floorY + m.minY - m.minY * size * height;
+  for (const p of m.parts) {
+    const k = b[p.kind] ?? 1;
+    if (k === 1 && thick === 1 && !m.animated.has(p.node.name)) { p.node.scale.copy(p.base); continue; }
+    /* A clip that animates this part's scale sets it each frame: scale what it set; otherwise scale the part's own. */
+    const from = m.animated.has(p.node.name) ? p.node.scale.clone() : p.base;
+    p.node.scale.set(from.x * thick, from.y * k, from.z * thick);
+  }
+}
 
 /**
  * 🕳 SIMROOM: the cave's stone. Every box is one draw of a unit cube scaled, so the blocks are drawn by the shader from
@@ -67,7 +95,9 @@ export class CreatureStage {
   private grid: THREE.GridHelper | null = null;
   private courseSeen = "";
   /** Any model from your library, dropped into the course to test it there (its own clip plays). */
-  models: { name: string; obj: THREE.Object3D; mixer: THREE.AnimationMixer | null }[] = [];
+  models: SimModel[] = [];
+  /** 🕳 SIMROOM: a model's sliders (size, height, each part kind), applied every frame after its clip. */
+  setModelBuild(name: string, b: ModelBuild) { for (const m of this.models) if (m.name === name) m.build = { ...m.build, ...b }; }
   async addModel(url: string, name: string) {
     const g = await new GLTFLoader().loadAsync(url);
     const obj = g.scene;
@@ -83,7 +113,8 @@ export class CreatureStage {
     this.scene.add(obj);
     let mixer: THREE.AnimationMixer | null = null;
     if (g.animations[0]) { mixer = new THREE.AnimationMixer(obj); mixer.clipAction(g.animations[0]).play(); }
-    this.models.push({ name, obj, mixer });
+    const parts = partsOf(obj), animated = new Set((g.animations[0]?.tracks ?? []).filter((t) => t.name.endsWith(".scale")).map((t) => t.name.slice(0, -6)));
+    this.models.push({ name, obj, mixer, base: obj.scale.clone(), floorY: obj.position.y, minY: box.min.y, parts, animated, build: {} });
   }
   clearModels() { for (const m of this.models) { m.mixer?.stopAllAction(); this.scene.remove(m.obj); } this.models = []; }
   private marker: THREE.Mesh;
@@ -123,6 +154,7 @@ export class CreatureStage {
   private lastSpace = 0;
   private outline: THREE.LineSegments;
   private cube = new THREE.BoxGeometry(1, 1, 1);
+  private minMs = (() => { try { const f = Number(localStorage.getItem("polio.creatures.fps")); return f > 0 ? 1000 / f : 0; } catch { return 0; } })();
 
   constructor(private host: HTMLElement, public w: World) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
@@ -285,11 +317,11 @@ export class CreatureStage {
     return r;
   }
   /** Lays a cylinder from a to b. */
-  private bone(m: THREE.Mesh, a: THREE.Vector3, b: THREE.Vector3) {
+  private bone(m: THREE.Mesh, a: THREE.Vector3, b: THREE.Vector3, girth = 1) {
     const d = b.clone().sub(a), l = d.length();
     m.visible = l > 0.01;
     m.position.copy(a).addScaledVector(d, 0.5);
-    m.scale.set(1, l, 1);
+    m.scale.set(girth, l, girth);
     m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
   }
   private drawCreature(r: Rig, dt: number) {
@@ -314,7 +346,7 @@ export class CreatureStage {
     /* J (mark on grid tile 9): no instant deflation; the middle rips open and it only slowly shrinks as the brood leaves. */
     const after = c.burst ? Math.max(0, c.deadT - 1.6) : 0;
     const breathe = 1 + (c.state === "dead" ? 0 : Math.sin(performance.now() / 1000 * Math.PI * 2 * 0.35) * 0.03) + (c.state === "dead" && !c.burst ? Math.min(0.15, c.deadT * 0.1) : 0) - Math.min(0.15, after * 0.04);
-    r.abdomen.scale.set(1.45 * breathe, 1.2 * breathe, 1.85 * breathe);
+    r.abdomen.scale.set(1.45 * breathe * c.size, 1.2 * breathe * c.size, 1.85 * breathe * c.size);
     r.wound.visible = c.burst && !clips;
     if (c.burst) {
       const open = Math.min(1, after / 0.5);
@@ -325,6 +357,8 @@ export class CreatureStage {
     const rear = c.doing === "strike" ? Math.sin(Math.min(1, (0.7 - c.strikeT) / 0.4) * Math.PI) * 0.5 : 0;
     r.head.position.copy(B).addScaledVector(F, 1.55).addScaledVector(U, 0.15 + rear * 0.8);
     r.head.quaternion.copy(q);
+    /* 🕳 SIMROOM: the body, the abdomen and the head at the creature's size. */
+    r.body.scale.set(1.05 * c.size, 0.7 * c.size, 1.25 * c.size); r.head.scale.setScalar(c.size);
     const eye = c.state === "dead" ? 0x2a2a2a : c.hurt > 0 ? 0xffffff : MOOD_EYE[c.mood] ?? 0xffc71a;
     for (const e of r.eyes) (e.material as THREE.MeshBasicMaterial).color.setHex(eye);
     (r.body.material as THREE.MeshLambertMaterial).emissive.setHex(c.hurt > 0 ? 0x661010 : 0x000000);
@@ -340,13 +374,13 @@ export class CreatureStage {
         foot = hip.clone().addScaledVector(R, l.side * (2.7 - curl * 1.5)).addScaledVector(U, -0.5 + curl * 0.35 + tw).addScaledVector(F, (1.5 - l.k) * (1.2 - curl * 0.6));
       }
       /* Two-bone reach: the knee bends up and out. */
-      const a = 2.45, b = 2.9, d = foot.clone().sub(hip), dl = Math.min(a + b - 0.01, Math.max(0.3, d.length()));
+      const bl = buildOf(c), a = 2.45 * c.size * bl.femur, b = 2.9 * c.size * bl.tibia, d = foot.clone().sub(hip), dl = Math.min(a + b - 0.01, Math.max(0.3, d.length()));
       const dir = d.clone().normalize();
       const out = R.clone().multiplyScalar(l.side).add(U.clone().multiplyScalar(1.4)).normalize();
       const bend = out.sub(dir.clone().multiplyScalar(out.dot(dir))).normalize();
       const x = (a * a - b * b + dl * dl) / (2 * dl), y = Math.sqrt(Math.max(0, a * a - x * x));
       const knee = hip.clone().addScaledVector(dir, x).addScaledVector(bend, y);
-      this.bone(L.femur, hip, knee); this.bone(L.tibia, knee, hip.clone().addScaledVector(dir, dl));
+      this.bone(L.femur, hip, knee, c.size * bl.thick); this.bone(L.tibia, knee, hip.clone().addScaledVector(dir, dl), c.size * bl.thick);
     });
     r.silk.visible = !!c.silk;
     if (c.silk) this.bone(r.silk, V(c.silk.anchor), B.clone().addScaledVector(F, -2.8));
@@ -381,6 +415,8 @@ export class CreatureStage {
   }
   private frame = (now: number) => {
     this.raf = requestAnimationFrame(this.frame);
+    /* A frame cap a test (or a slow PC) can set: `localStorage["polio.creatures.fps"]`; none by default. */
+    if (this.minMs && now - this.last < this.minMs) return;
     const dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
     const w = this.w;
     if (this.firstPerson && w.player) {
@@ -391,6 +427,7 @@ export class CreatureStage {
     }
     if (this.courseSeen !== w.course.id) this.buildRoom();
     if (!this.paused) { step(w, dt); for (const m of this.models) m.mixer?.update(dt * w.timeScale); }
+    for (const m of this.models) applyModelBuild(m);
     if (this.carried) {
       /* Carried: it hangs in front of you, legs spread, until G puts it down. */
       if (!w.creatures.includes(this.carried) || !this.firstPerson) this.carried = null;

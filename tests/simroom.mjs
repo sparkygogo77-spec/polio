@@ -29,7 +29,13 @@ if (BASE) {
   const { chromium } = await import("playwright-core");
   const SHOTS = process.env.SHOTS ?? "";
   const browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: 1600, height: 950 } });
+  /* Cheap on J's PC (coordinator 54, 1 Dec): a small window, one pixel per pixel, the room drawn 4 times a second, the
+     whole run under two minutes, the browser closed straight after. Run it holding agents/heavy.lock. */
+  /* The watchdog starts once the page is up (a dev server's first compile is not the 3D part). */
+  let watchdog = 0;
+  const arm = () => { watchdog = setTimeout(() => { console.log(" FAIL  the room part took over 120 s"); void browser.close().finally(() => process.exit(1)); }, 120_000); };
+  const page = await browser.newPage({ viewport: { width: 1100, height: 640 }, deviceScaleFactor: 1 });
+  await page.addInitScript(() => { localStorage.setItem("polio.creatures.fps", "4"); localStorage.setItem("polio.creatures.layout.v1", "rail"); localStorage.removeItem("polio.creatures.build.v1"); localStorage.removeItem("polio.creatures.panel-shut.v1"); });
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.route("http://127.0.0.1:47821/**", async (route) => {
@@ -40,7 +46,9 @@ if (BASE) {
   });
   try {
     await page.goto(`${BASE}/home`, { waitUntil: "domcontentloaded" });
-    await page.waitForSelector("[data-hub-project='mod:lanterns']", { timeout: 180_000 });
+    await page.waitForSelector("[data-hub-project='mod:lanterns']", { timeout: 60_000 });
+    arm();
+    const t0 = Date.now();
     await page.click("[data-hub-project='mod:lanterns']");
     await page.waitForSelector("[data-hub-scene='creature:spider']:not([disabled])", { timeout: 60_000 });
     await page.click("[data-hub-scene='creature:spider']");
@@ -70,21 +78,35 @@ if (BASE) {
     const cv = await page.waitForFunction(() => { const w = window.__creatures; return w && /^cave-/.test(w.world.course.id) && w.stage.models.length ? { course: w.world.course.id, models: w.stage.models.map((m) => m.name), boxes: w.world.boxes.length } : null; }, null, { timeout: 60_000, polling: 500 }).then((h) => h.jsonValue()).catch(() => null);
     check("5c. The room opens in the big generated cave, the round's model standing in it", !!cv && cv.boxes > 1000 && cv.models.length === 1, JSON.stringify(cv));
     if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: `${SHOTS}/cave.png` }); }
-    await page.click("[data-creatures-newcave]");
-    const nc = await page.waitForFunction((was) => { const w = window.__creatures; return w.world.course.id !== was && w.stage.models.length ? { course: w.world.course.id, models: w.stage.models.length, seed: document.querySelector("[data-creatures-seed]")?.value } : null; }, cv?.course ?? "", { timeout: 30_000, polling: 500 }).then((h) => h.jsonValue()).catch(() => null);
-    check("5d. New cave: another seed, another cave, the model taken along, the seed shown", !!nc && /^cave-\d+$/.test(nc.course) && nc.course === `cave-${nc.seed}` && nc.models === 1, JSON.stringify(nc));
+    /* Sliders (J: "sliders for all of that"): the model's size, then a spider's upper leg, live and kept. */
+    const tgt = await page.evaluate(() => [...document.querySelectorAll("[data-creatures-size-target] option, [data-creatures-sizes]")].map((e) => e.getAttribute("value") ?? e.getAttribute("data-creatures-sizes")));
+    const slide = (sel, v) => page.evaluate(([sel, v]) => { const el = document.querySelector(sel); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set; set.call(el, v); el.dispatchEvent(new Event("input", { bubbles: true })); }, [sel, v]);
+    await slide('[data-creatures-size="size"] input', "0.5");
+    const ms = await page.evaluate(() => { const m = window.__creatures.stage.models[0]; return { s: m.obj.scale.x / m.base.x, kinds: [...document.querySelectorAll("[data-creatures-size]")].map((e) => e.getAttribute("data-creatures-size")) }; });
+    check("5d. A model's Size slider scales it live in the room", Math.abs(ms.s - 0.5) < 0.02 && ms.kinds.includes("height"), JSON.stringify({ tgt, ...ms }));
+    await page.click('[data-creatures-btn="drop"]');
+    await page.waitForSelector("[data-creatures-size-target]", { timeout: 10_000 });
+    await page.selectOption("[data-creatures-size-target]", "creature:spider");
+    await slide('[data-creatures-size="femur"] input', "1.6");
+    const cs = await page.evaluate(() => ({ femur: window.__creatures.world.creatures[0]?.build?.femur, kept: JSON.parse(localStorage.getItem("polio.creatures.build.v1") ?? "{}") }));
+    check("5e. A spider's Upper leg slider sets its build live and keeps it (and the model's) for next time", cs.femur === 1.6 && cs.kept["creature:spider"]?.femur === 1.6 && cs.kept["model:Spider"]?.size === 0.5, JSON.stringify(cs));
     const panel = async () => page.evaluate(() => !!document.querySelector("[data-creatures-rail],[data-creatures-icons],[data-creatures-tabs],[data-creatures-cards]"));
     const before = await panel();
     await page.click("[data-creatures-panel-toggle]");
     const folded = await panel();
     await page.click("[data-creatures-panel-toggle]");
     check("5b. The control panel folds away and comes back (Controls)", before && !folded && (await panel()), JSON.stringify({ before, folded }));
-    await page.mouse.move(800, 400);
+    await page.mouse.move(500, 300);
     await page.keyboard.press("Escape");
-    await page.waitForTimeout(500);
-    check("6. Esc closes the room back to the Lanterns page", !(await page.locator("[data-hub-sandbox]").count()) && (await page.locator("[data-hub-mod]").count()) === 1);
+    await page.waitForTimeout(400);
+    const still = (await page.locator("[data-hub-sandbox]").count()) === 1;
+    await page.click("[data-creatures-close]", { timeout: 10_000 });
+    await page.waitForTimeout(400);
+    check("6. Esc never closes the room (J: it backs out of Mark up and the like); × takes it back to the Lanterns page", still && !(await page.locator("[data-hub-sandbox]").count()) && (await page.locator("[data-hub-mod]").count()) === 1, JSON.stringify({ still }));
+    console.log(`  (room part ${((Date.now() - t0) / 1000).toFixed(0)} s)`);
     check("7. No page errors", errors.length === 0, errors.slice(0, 2).join(" | "));
   } finally {
+    clearTimeout(watchdog);
     await browser.close();
   }
 }
