@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T01:00:00Z",
+  "added": [
+    {
+      "words": "The crosshair on a button, link, slider, switch or menu keeps it working as in use, with a card beside it: pick another kind (a switch, a stepper, a menu …) to try a working one in its place, then queue the swap for the next merge",
+      "where": "[data-dissect-press]",
+      "open": [],
+      "in": "Builder → the crosshair in the top bar (or its key) → point at a control and press",
+      "explain": "The swap is saved as one of your Mark up marks, with the code file that draws the control. Take a bigger part with ↑ to put it on a board as before."
+    }
+  ],
+  "removed": []
+}

@@ -104,7 +104,7 @@ import type { Ask } from "./inbox/inbox";
 import { ThemedBlock } from "./panel/Themed";
 import { paneFace } from "./panel/paneFace";
 import { LOOKS_CSS } from "./panel/paneLook";
-import { PaneNews, usePaneLooks } from "./panel/PaneNews";
+import { PaneNews, usePaneLooks, type AskHover } from "./panel/PaneNews";
 import { openNaming } from "./naming/store";
 import { MessageVoid, Parts, ProductsPage, emptyWords, keepUnit, readUnit, stepParts, useConnect, withWholeLines, type ContextUnit, type VoidLook } from "./panel";
 import { DownloadCard } from "./panel/DownloadCard";
@@ -413,6 +413,8 @@ type PaneProps = {
   words?: boolean; onPress?: (kind: "note" | "new-chat", text: string) => Promise<string>;
   /** 💠 POLISH2: what the PC-use bar holds; the first open question's pictures (mark 13), shown right of the column while the info row is under the pointer. */
   barLook?: PcBarLook; pics?: Omit<PeekPictures, "right" | "top"> | null; onPeek?: (p: PeekPictures | null) => void;
+  /** 💬 CHATBOX: one question's pictures for the "Asking you" popup, read only while the pointer is on that line. */
+  picsFor?: (d: Decision) => Omit<PeekPictures, "right" | "top">;
 };
 /**
  * One chat, compact (rules §4): the head row, two lines of words, the bar.
@@ -423,7 +425,7 @@ type PaneProps = {
 /** 💬 QHUB5 Part 2: questions no longer draw in a chat's pane (J, 29 Nov); the one card is in the coordinator's chat. */
 const QUESTIONS_IN_PANES = false;
 
-function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, open, shown, pinned, peek, asked, qOpen = null, nudge = 0, width = 300, onFlip, onPoint, onAsk, onCube, onModel, onFold, onAnswered, onSay, onSlides, onDelete, onEnd, pcKnown = false, words = true, onPress, barLook = "a", pics = null, onPeek, questionCard = null }: PaneProps) {
+function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, open, shown, pinned, peek, asked, qOpen = null, nudge = 0, width = 300, onFlip, onPoint, onAsk, onCube, onModel, onFold, onAnswered, onSay, onSlides, onDelete, onEnd, pcKnown = false, words = true, onPress, barLook = "a", pics = null, onPeek, picsFor, questionCard = null }: PaneProps) {
   const [past, setPast] = React.useState(false);
   const [shares, setShares] = React.useState<CostKind | "all" | null>(null);
   /* 🪪 CARD (J, 24 Nov: "unnecessary bottomless pit of death"): the terminal is a box of its own height that scrolls,
@@ -491,6 +493,25 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
   const keptMine = (kind: string, words: string) => { keepMine({ at: new Date().toISOString(), kind, text: words, to: chat.id }); setMineAt(Date.now()); };
   React.useEffect(() => { const el = termRef.current; if (el) el.scrollTop = el.scrollHeight; }, [past, termLines.length]);
   const rounds = cube;
+  /* 💬 CHATBOX (J, 1 Dec: "when I'm hovering over the 'asking you' red alert: it should open its recent iterations variation
+     like so on hover, scroll wheel cycles its questions, and clicking on the box while one is open takes you to the full
+     workspace question of it"): the pictures are read only while the pointer is on the line, never while the box is shut. */
+  const askEl = React.useRef<HTMLElement | null>(null);
+  const [askAt, setAskAt] = React.useState<number | null>(null);
+  const showAsk = (i: number | null) => {
+    const el = askEl.current, col = el?.closest("[data-manager-column]");
+    const d = i === null ? undefined : list[i];
+    if (!onPeek) return;
+    if (!d || !el || !col) { onPeek(null); setAskAt(null); return; }
+    const p = picsFor ? picsFor(d) : { id: d.id, chat: chat.id, title: d.question, pictures: [] };
+    onPeek({ ...p, title: d.question, right: col.getBoundingClientRect().right, top: el.getBoundingClientRect().top, at: i ?? 0, of: list.length });
+    setAskAt(i);
+  };
+  const ask: AskHover | undefined = list.length && onPeek ? {
+    hover: (el) => { askEl.current = el; showAsk(el ? 0 : null); },
+    wheel: (by) => { if (askAt === null || list.length < 2) return; showAsk((askAt + by + list.length) % list.length); },
+    press: () => { const d = list[askAt ?? 0]; if (!d) return; onPeek?.(null); setAskAt(null); onAsk(d.id); },
+  } : undefined;
   const askedAt = asks.map((d) => d.askedAt).filter(Boolean);
   /* 📊 INFOLINE (J: "without these lines that always mention merging and all that is the space of it"): the card's
      words are what J must act on (its newest question, pictures to look at); else its newest real step, never its
@@ -536,6 +557,38 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
             }) : null}
     </>
   );
+  /* 💬 CHATBOX: the box's parts, drawn in one place (the status lines, the input line, the chat's options). */
+  const newsLine = <PaneNews look={looks.pane} news={news} steps={earlier} ask={ask} onOpen={words ? () => setPast((p) => !p) : undefined} feed={<FeedLine chat={chat} priv={priv} age={age} say={act || calm} act={!!act} news={news} open={past} onOpen={words ? () => setPast((p) => !p) : undefined} />} />;
+  const bar = (
+    <>
+          {/* Mark 27, then 💠 POLISH2 (16:42, marks 9 and 11): the terminal line, slimmer, one black pill with no box inside
+              a box; Note, New chat and Answer are one picture button each, named on hover, beside the send mark. */}
+          <form data-manager-bar="" className="flex items-center" style={{ height: 20, background: "#000", borderRadius: 10, padding: "0 3px 0 9px", gap: 1, textShadow: "none" }} onClick={(e) => { e.stopPropagation(); setPast(true); }} onSubmit={(e) => { e.preventDefault(); void say(); }}>
+            <span aria-hidden style={{ color: DIM, fontSize: 11.5, fontFamily: mono }}>›</span>
+            <input data-manager-say="" aria-label={`Say something to ${chat.name}`} value={text} onChange={(e) => box.change(e.target.value)} onFocus={() => setPast(true)} {...box.keys}
+              onKeyDown={(e) => e.stopPropagation()} onKeyUp={(e) => e.stopPropagation()}
+              className="min-w-0 flex-1" style={{ boxSizing: "border-box", height: 18, padding: "0 6px", border: 0, background: "transparent", color: "#fff", font: `11.5px ${mono}` }} />
+            {box.strip}
+            <IconKey data-manager-say-as="note" label="Save as a note" on={!!text.trim() && !!onPress} disabled={!text.trim() || !onPress}
+              onClick={() => { const w = text.trim(); const withPics = box.press(w, chat.id, chat.name, true); void (withPics ? sendPress(withPics) : onPress!("note", w)).then((r) => { setSaid(r || SAY_WHEN); if (!r) { setText(""); box.clear(); keptMine("note", w); } }); }}><StickyNote style={{ width: 12, height: 12 }} /></IconKey>
+            <IconKey data-manager-say-as="new-chat" label="Start a new chat with it" on={!!text.trim() && !!onPress} disabled={!text.trim() || !onPress}
+              onClick={() => void onPress?.("new-chat", text.trim()).then((r) => { setSaid(r || SAY_WHEN); if (!r) setText(""); })}><MessageSquarePlus style={{ width: 12, height: 12 }} /></IconKey>
+            {q ? <IconKey data-manager-say-as="answer" label="Answer the open question with it" on={!!text.trim()} disabled={!text.trim()}
+              onClick={() => void post(ANSWER_URL, { id: q.id, answer: text.trim() }).then((r) => { if (!r.ok) { setSaid(r.says); return; } setSaid("Answered. The coordinator reads it on its next turn."); setText(""); onAnswered?.(q); })}><Reply style={{ width: 12, height: 12 }} /></IconKey> : null}
+            <IconKey type="submit" data-manager-say-send="" label="Send: saved for this chat, read on its next turn" on={!!text.trim()} disabled={!text.trim()}><CornerDownLeft style={{ width: 12, height: 12 }} /></IconKey>
+          </form>
+    </>
+  );
+  const meta = (
+          <div data-manager-meta="" className="flex flex-wrap items-center gap-x-1.5 gap-y-1" onClick={(e) => e.stopPropagation()}>
+            {feeds.model ? <ModelChip chat={chat} asked={asked} priv={priv} onAsk={onModel} /> : null}
+            {/* Mark 43: End this chat: its orb leaves the ring at once; the coordinator stops or retires it. */}
+            {onEnd ? <button type="button" data-manager-end={chat.id} title="End this chat: it leaves the ring at once (to the archive, not erased); the coordinator stops or retires it" onClick={(e) => { e.stopPropagation(); onEnd(); }}
+              className="shrink-0 rounded font-bold" style={{ height: 18, padding: "0 6px", fontSize: 10.5, color: "#ffd0d0", background: "rgba(0,0,0,.35)", border: "1px solid rgba(255,140,140,.55)" }}>End</button> : null}
+            {/* 🔤 CHATTEXT: the chat text's size, font and how J's lines are told apart, beside End (one setting for every terminal). */}
+            {words ? <ChatTextKey compact tone={colour} /> : null}
+          </div>
+  );
   const body = (
     <>
       {/* The head row, as drawn: name, dot, pill, question, cube at the left; the age always at the right of the first line. */}
@@ -574,7 +627,26 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
       {/* 📊 INFOLINE: the info line (J's pick A), then the tracker: what J must act on, else the chat's real steps. */}
       {info}
       {/* 📊 STATUSLINE parts 2 and 3: one updating line in the chat's skill colours; a press drops its full list down; its skills ^ under it. */}
-      <PaneNews look={looks.pane} news={news} steps={earlier} onOpen={words ? () => setPast((p) => !p) : undefined} feed={<FeedLine chat={chat} priv={priv} age={age} say={act || calm} act={!!act} news={news} open={past} onOpen={words ? () => setPast((p) => !p) : undefined} />} />
+      {/* 💬 CHATBOX (J: "when I click the status box drop it down so I get an input line, terminal and options (they
+          shouldn't be there unless I open it), and make the boxes the same, just the expanded version"): one box. Shut,
+          its status lines only; pressed, the same box grows: history above, the news at its foot, then the input line
+          and the chat's options. */}
+      {words && past ? (
+        <div data-chat-box="open" className="flex min-w-0 flex-col" style={{ gap: 4, background: "rgba(0,0,0,.55)", borderRadius: 10, padding: 4, boxShadow: `inset 0 0 0 1px ${colour}66` }} onClick={(e) => e.stopPropagation()}>
+          {termLines.length ? (
+            <ol ref={termRef} data-manager-pane-past={termLines.length} data-card-terminal="" tabIndex={0} aria-label={`${chat.name}: its messages and steps`} className="m-0 flex list-none flex-col gap-0.5 p-0" style={{ ...chatTextStyle(textPrefs, 11 / 13), color: SOFT, background: "#000", borderRadius: 6, padding: "4px 7px", textShadow: "none", maxHeight: TERMINAL_H, overflowY: "auto", overscrollBehavior: "contain", flexShrink: 0 }}>
+              {/* 📊 STATUSLINE part 3 (J: "the bot timer response is pushing the prompt to the right"): no time column; the
+                  time is on hover, the chat's own words in its skill colour. */}
+              {termLines.map((h) => <ChatLine key={h.key} who={h.who} prefs={textPrefs} ink={inkOf(skillsOf(chat))?.a ?? SOFT} log={inkOf(skillsOf(chat))?.b ? `${inkOf(skillsOf(chat))!.b}bb` : DIM} text={scrub(priv, h.text)} dataAttrs={{ "data-card-line": h.kind, title: whenOf(new Date(h.at).toISOString()) }} />)}
+              <li data-card-pills="" className="flex flex-wrap items-center gap-x-1.5 gap-y-1" style={{ marginTop: 3 }}>{pills}</li>
+            </ol>
+          ) : null}
+          {newsLine}
+          {bar}
+          {said ? <div data-manager-said="" role="status" style={{ fontSize: 10.5, color: DIM }}>{said}</div> : null}
+          {meta}
+        </div>
+      ) : <div data-chat-box="shut" className="flex min-w-0 flex-col">{newsLine}</div>}
       <SkillIcons skills={skillsOf(chat)} />
       {card ? (() => {
         const sm = summaryOf(chat);
@@ -619,43 +691,8 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
               </details>
             ) : null}
           </div>
-          {/* The chat's own things in one small row: the model chip, its turns, End. 💠 RIM (J, 24 Nov): no Archive key: End already archives. */}
-          <div data-manager-meta="" className="flex flex-wrap items-center gap-x-1.5 gap-y-1" onClick={(e) => e.stopPropagation()}>
-            {feeds.model ? <ModelChip chat={chat} asked={asked} priv={priv} onAsk={onModel} /> : null}
-            {/* Mark 43: End this chat: its orb leaves the ring at once; the coordinator stops or retires it. */}
-            {onEnd ? <button type="button" data-manager-end={chat.id} title="End this chat: it leaves the ring at once (to the archive, not erased); the coordinator stops or retires it" onClick={(e) => { e.stopPropagation(); onEnd(); }}
-              className="shrink-0 rounded font-bold" style={{ height: 18, padding: "0 6px", fontSize: 10.5, color: "#ffd0d0", background: "rgba(0,0,0,.35)", border: "1px solid rgba(255,140,140,.55)" }}>End</button> : null}
-            {/* 🔤 CHATTEXT: the chat text's size, font and how J's lines are told apart, beside End (one setting for every terminal). */}
-            {words ? <ChatTextKey compact tone={colour} /> : null}
-          </div>
-          {/* Mark 27: the chat's previous messages, above its line once J presses the line. */}
-          {words && past && termLines.length ? (
-            <ol ref={termRef} data-manager-pane-past={termLines.length} data-card-terminal="" tabIndex={0} aria-label={`${chat.name}: its messages and steps`} className="m-0 flex list-none flex-col gap-0.5 p-0" style={{ ...chatTextStyle(textPrefs, 11 / 13), color: SOFT, background: "#000", borderRadius: 4, padding: "4px 7px", textShadow: "none", maxHeight: TERMINAL_H, overflowY: "auto", overscrollBehavior: "contain", flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
-              {/* 📊 STATUSLINE part 3 (J: "the bot timer response is pushing the prompt to the right"): no time column; the
-                  time is on hover, the chat's own words in its skill colour. */}
-              {termLines.map((h) => <ChatLine key={h.key} who={h.who} prefs={textPrefs} ink={inkOf(skillsOf(chat))?.a ?? SOFT} log={inkOf(skillsOf(chat))?.b ? `${inkOf(skillsOf(chat))!.b}bb` : DIM} text={scrub(priv, h.text)} dataAttrs={{ "data-card-line": h.kind, title: whenOf(new Date(h.at).toISOString()) }} />)}
-              <li data-card-pills="" className="flex flex-wrap items-center gap-x-1.5 gap-y-1" style={{ marginTop: 3 }}>{pills}</li>
-            </ol>
-          ) : null}
           {/* 🛞 DRIVE (J, 28 Nov: "SHOW ME what theyre doing"): open, its work in your Builder as numbered lines, lit as each runs. */}
           <DriveWatch pane={chat.id} />
-          {/* Mark 27, then 💠 POLISH2 (16:42, marks 9 and 11): the terminal line, slimmer, one black pill with no box inside
-              a box; Note, New chat and Answer are one picture button each, named on hover, beside the send mark. */}
-          <form data-manager-bar="" className="flex items-center" style={{ height: 20, background: "#000", borderRadius: 10, padding: "0 3px 0 9px", gap: 1, textShadow: "none" }} onClick={(e) => { e.stopPropagation(); setPast(true); }} onSubmit={(e) => { e.preventDefault(); void say(); }}>
-            <span aria-hidden style={{ color: DIM, fontSize: 11.5, fontFamily: mono }}>›</span>
-            <input data-manager-say="" aria-label={`Say something to ${chat.name}`} value={text} onChange={(e) => box.change(e.target.value)} onFocus={() => setPast(true)} {...box.keys}
-              onKeyDown={(e) => e.stopPropagation()} onKeyUp={(e) => e.stopPropagation()}
-              className="min-w-0 flex-1" style={{ boxSizing: "border-box", height: 18, padding: "0 6px", border: 0, background: "transparent", color: "#fff", font: `11.5px ${mono}` }} />
-            {box.strip}
-            <IconKey data-manager-say-as="note" label="Save as a note" on={!!text.trim() && !!onPress} disabled={!text.trim() || !onPress}
-              onClick={() => { const w = text.trim(); const withPics = box.press(w, chat.id, chat.name, true); void (withPics ? sendPress(withPics) : onPress!("note", w)).then((r) => { setSaid(r || SAY_WHEN); if (!r) { setText(""); box.clear(); keptMine("note", w); } }); }}><StickyNote style={{ width: 12, height: 12 }} /></IconKey>
-            <IconKey data-manager-say-as="new-chat" label="Start a new chat with it" on={!!text.trim() && !!onPress} disabled={!text.trim() || !onPress}
-              onClick={() => void onPress?.("new-chat", text.trim()).then((r) => { setSaid(r || SAY_WHEN); if (!r) setText(""); })}><MessageSquarePlus style={{ width: 12, height: 12 }} /></IconKey>
-            {q ? <IconKey data-manager-say-as="answer" label="Answer the open question with it" on={!!text.trim()} disabled={!text.trim()}
-              onClick={() => void post(ANSWER_URL, { id: q.id, answer: text.trim() }).then((r) => { if (!r.ok) { setSaid(r.says); return; } setSaid("Answered. The coordinator reads it on its next turn."); setText(""); onAnswered?.(q); })}><Reply style={{ width: 12, height: 12 }} /></IconKey> : null}
-            <IconKey type="submit" data-manager-say-send="" label="Send: saved for this chat, read on its next turn" on={!!text.trim()} disabled={!text.trim()}><CornerDownLeft style={{ width: 12, height: 12 }} /></IconKey>
-          </form>
-          {said ? <div data-manager-said="" role="status" style={{ fontSize: 10.5, color: DIM }}>{said}</div> : null}
         </>
       ) : null}
     </>
@@ -877,7 +914,7 @@ function LookStack({ chat, items, shown, filled, onShow, onFill, onQuestion, onL
    addresses that chat while its round is open (`toChat` on MessageVoid). */
 
 /** The cube opened over the column: the things to look at, and the picture rounds (which open as slides). */
-function CubePage({ feed, chat, asks: waiting, onAsk, base, away, picked = null, onPick, onBack, onSlide, onCheck, onChoose, onDelete, slides = [], stack }: { /** 🧩 SETPICK 3: the open slides (for each one's thumbnail), and what the one card's presses do. */ slides?: Slide[]; /** 🧩 SETPICK 4 part G: what this cube holds, newest first (`cubesOf`), and how a question of it opens. */ asks: Ask[]; onAsk?: (id: string) => void; stack?: { shown: string | null; filled: boolean; onShow: (id: string) => void; onFill: (id: string, on: boolean) => void; onQuestion: (id: string) => void; onLine: (id: string) => void; /** 💬 QHUB6 Part 3. */ pinned: string | null; onPreview: (id: string | null) => void; onOpen: (sl: Slide) => void; onAnswer: (sl: Slide, answer: string) => Promise<string> }; feed: LanesFeed; chat: LaneChat; base: string; away?: boolean; picked?: string | null; onPick?: (id: string) => void; onBack: () => void; onSlide: (id: string) => void; onCheck: (id: string) => Promise<string>; onChoose: (roundId: string, key: string) => Promise<string>; onDelete: (id: string) => void }) {
+function CubePage({ feed, chat, asks: waiting, onAsk, base, away, picked = null, onPick, onBack, onSlide, onCheck, onChoose, onDelete, slides = [], stack }: { /** 🧩 SETPICK 3: the open slides (for each one's thumbnail), and what the one card's presses do. */ slides?: Slide[]; /** 🧩 SETPICK 4 part G: what this cube holds, newest first (`cubesOf`), and how a question of it opens. */ asks: Ask[]; onAsk?: (id: string) => void; stack?: { shown: string | null; filled: boolean; onShow: (id: string) => void; onFill: (id: string, on: boolean) => void; onQuestion: (id: string) => void; onLine: (id: string) => void; /** 💬 QHUB6 Part 3. */ pinned: string | null; onPreview: (id: string | null) => void; onOpen: (sl: Slide) => void; /** 🔍 ONE TAKE */ onOpenOne?: (sl: Slide, key: string) => void; onAnswer: (sl: Slide, answer: string) => Promise<string> }; feed: LanesFeed; chat: LaneChat; base: string; away?: boolean; picked?: string | null; onPick?: (id: string) => void; onBack: () => void; onSlide: (id: string) => void; onCheck: (id: string) => Promise<string>; onChoose: (roundId: string, key: string) => Promise<string>; onDelete: (id: string) => void }) {
   const { checks } = cubeOf(feed, chat);
   const rounds = React.useMemo(() => waiting.flatMap((a) => (a.kind === "round" ? [a.r] : [])), [waiting]);
   const [said, setSaid] = React.useState<Record<string, string>>({});
@@ -917,6 +954,7 @@ function CubePage({ feed, chat, asks: waiting, onAsk, base, away, picked = null,
       {/* 🔀 SWAP (J, 7:55 pm: "they should match the one open … the images also shouldnt stay within the coordinator panel"):
           docked, a round is one line here and opens in place of the board, the same view as everywhere else. */}
       {away && stack && boxes.length ? <QuestionStack boxes={boxes} open={stack.pinned} onPreview={stack.onPreview} onOpen={(id) => { const sl = boxSlides.get(id); if (sl) stack.onOpen(sl); }}
+        onOpenOne={(id, key) => { const sl = boxSlides.get(id); if (!sl) return; if (stack.onOpenOne) stack.onOpenOne(sl, key); else stack.onOpen(sl); }}
         onChoose={(id, answer) => { const sl = boxSlides.get(id); return sl ? stack.onAnswer(sl, answer) : Promise.resolve("Not sent: that question is gone."); }} onLine={stack.onLine} /> : null}
       {/* 🧩 SETPICK 4 part G: undocked, the cube's written questions too, newest first, each opening as its question. */}
       {away ? null : waiting.flatMap((a, i) => (a.kind === "question" ? [(
@@ -1642,6 +1680,16 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
       showInChat(at, null);
       if (!hasTakes(optionsOf(sl))) setFill(true);
     },
+    /* 🔍 ONE TAKE (J, 1 Dec: "Clicking on the image here should only open the SINGLE one I clicked on instead of every
+       single one in the round"): a press on one take's picture opens that take alone (a model take in the model view, a
+       picture big on the board), never the round's every take as workspace columns. */
+    onOpenOne: (sl: Slide, key: string) => {
+      previewed.current = null;
+      setPinnedAsk(sl.id);
+      const at = slides.findIndex((x) => x.id === sl.id);
+      if (at < 0) { showWordQuestion(sl, key); return; }
+      showInChat(at, key);
+    },
     onAnswer: async (sl: Slide, answer: string) => {
       /* A round takes one of its letters; J's own words on a round go to its chat as a note (a round has no free answer). */
       if (sl.kind === "round" && !optionsOf(sl).some((o) => o.key === answer)) {
@@ -1780,6 +1828,9 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     const d = newestFirst(asks).find(hasPictures);
     return d ? { id: d.id, chat: x.id, title: d.question, pictures: shots(d.options) } : null;
   };
+  /* 💬 CHATBOX: one question's pictures for the "Asking you" popup (none when it has none). */
+  const picsOne = (x: LaneChat, d: Decision): Omit<PeekPictures, "right" | "top"> => ({ id: d.id, chat: x.id, title: d.question,
+    pictures: d.options.filter((p) => p.picture && pictureKind(p.picture) === "image").map((p) => ({ key: p.key, label: p.label, src: pictureUrl(base, p.picture!) })) });
   const loose = unowned(pc, cols);
   const flip = (x: LaneChat, was: boolean) => setFlipped((f) => { const n = { ...f, [x.id]: !was }; keep(OPEN_KEY, n); return n; });
   const tab: React.CSSProperties = { height: 21, padding: "0 6px", borderRadius: 7, fontSize: 10.5, fontWeight: 700, color: INK, background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.26)" };
@@ -2004,7 +2055,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                           open={openNow} shown={point === x.id || pin === x.id} pinned={pin === x.id} asked={models[x.id] ?? null}
                           qOpen={qOpen} nudge={nudges[x.id] ?? 0} width={colW - 2 * (RING.outer + RING.inner + RING.pad) - 46}
                           onFlip={() => flip(x, openNow)} onPoint={setPoint} onAsk={(id) => openQuestionHere(id)} onCube={() => setOpened({ col: col.id, kind: "cube", chat: x.id })} onModel={(m, e) => askModel(x, m, e)}
-                          onFold={() => { setInPane((m) => ({ ...m, [x.id]: null })); setFocusQ((f) => (f && asks.some((d) => d.id === f) ? null : f)); }} onAnswered={(d) => { markSeen(d.id); setInPane((m) => ({ ...m, [x.id]: undefined as unknown as string })); setTimeout(() => void readLanes(), 300); }} onSay={(w) => sayTo(x, w)} words={words} onPress={(k, t) => pressFor(k, x.id, t)} onDelete={deleteItem} onEnd={() => endChat(x, true)} pcKnown={!!pc} barLook={barLook} pics={picsOf(x, asks)} onPeek={setPeekPics} questionCard={x.id !== col.coord?.id ? cardFor(slides.filter((sl) => sl.chat?.id === x.id), toneOf(x) ?? STATE_COLOUR[x.state]) : null} onSlides={(id) => { const at = slides.findIndex((sl) => sl.id === id); if (at >= 0) { markSeen(id); setSlideAt(at); } }} />;
+                          onFold={() => { setInPane((m) => ({ ...m, [x.id]: null })); setFocusQ((f) => (f && asks.some((d) => d.id === f) ? null : f)); }} onAnswered={(d) => { markSeen(d.id); setInPane((m) => ({ ...m, [x.id]: undefined as unknown as string })); setTimeout(() => void readLanes(), 300); }} onSay={(w) => sayTo(x, w)} words={words} onPress={(k, t) => pressFor(k, x.id, t)} onDelete={deleteItem} onEnd={() => endChat(x, true)} pcKnown={!!pc} barLook={barLook} pics={picsOf(x, asks)} picsFor={(d) => picsOne(x, d)} onPeek={setPeekPics} questionCard={x.id !== col.coord?.id ? cardFor(slides.filter((sl) => sl.chat?.id === x.id), toneOf(x) ?? STATE_COLOUR[x.state]) : null} onSlides={(id) => { const at = slides.findIndex((sl) => sl.id === id); if (at >= 0) { markSeen(id); setSlideAt(at); } }} />;
                       })}
                       {/* Mark 33/34: a gone chat's open questions, carried to this coordinator, each a pane with Continue. */}
                       {col.carried.map(({ d, from }) => (

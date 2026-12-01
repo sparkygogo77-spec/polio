@@ -195,10 +195,11 @@ export function SolidCube({ size = 18 }: { size?: number }) {
   );
 }
 
-export type PeekPictures = { id: string; chat: string; title: string; pictures: { key: string; label: string; src: string }[]; right: number; top: number };
+export type PeekPictures = { id: string; chat: string; title: string; pictures: { key: string; label: string; src: string }[]; right: number; top: number; /** 💬 CHATBOX: from the "Asking you" line: which of the chat's open questions this is (0 = newest) and how many. */ at?: number; of?: number };
 /** A question's (or a picture round's) pictures, right of the column, while its chat's info row is under the pointer. */
 export function PicturePeek({ peek }: { peek: PeekPictures | null }) {
-  if (!peek || !peek.pictures.length || typeof document === "undefined") return null;
+  /* 💬 CHATBOX: from the ask line a question with no pictures still shows its words and place. */
+  if (!peek || (!peek.pictures.length && peek.of == null) || typeof document === "undefined") return null;
   const left = Math.round(peek.right + 10);
   const width = Math.max(220, Math.min(460, window.innerWidth - left - 12));
   const across = peek.pictures.length > 1 ? 2 : 1;
@@ -206,7 +207,7 @@ export function PicturePeek({ peek }: { peek: PeekPictures | null }) {
   const tall = 46 + rows * ((width / across) * (2 / 3) + 22);
   const top = Math.round(Math.max(8, Math.min(peek.top, window.innerHeight - tall - 8)));
   return createPortal(
-    <div data-manager-peek-pictures={peek.id} data-for={peek.chat} role="tooltip" className="fixed z-[70] flex flex-col gap-1.5 rounded-xl"
+    <div data-manager-peek-pictures={peek.id} data-for={peek.chat} data-peek-at={peek.at} data-peek-of={peek.of} role="tooltip" className="fixed z-[70] flex flex-col gap-1.5 rounded-xl"
       style={{ left, top, width, boxSizing: "border-box", padding: 8, pointerEvents: "none", background: "rgba(8,4,16,.94)", border: "1px solid rgba(255,255,255,.3)", boxShadow: "0 8px 30px rgba(0,0,0,.7)", color: "#f6f1ff", font: `600 11px/1.3 ${SANS}` }}>
       <b style={{ color: "#fff", overflowWrap: "anywhere" }}>{peek.title}</b>
       <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${across}, minmax(0, 1fr))` }}>
@@ -217,6 +218,11 @@ export function PicturePeek({ peek }: { peek: PeekPictures | null }) {
           </figure>
         ))}
       </div>
+      {peek.of != null ? (
+        <span data-peek-foot="" style={{ color: "#a59fb8", fontSize: 10 }}>
+          {peek.of > 1 ? `Question ${(peek.at ?? 0) + 1} of ${peek.of} · wheel for the next · ` : ""}press to open it whole
+        </span>
+      ) : null}
     </div>,
     document.body,
   );
