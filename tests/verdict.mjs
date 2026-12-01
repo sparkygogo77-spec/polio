@@ -53,6 +53,14 @@ check("a new tag goes first, one of the same name replaces it, an empty one is r
 check("ticked tags ride on the press and in the older Helper's note", JSON.stringify(V.verdictPress("q", "a", "again", "", [T[0]]).tags) === JSON.stringify([{ name: "four legs", means: "walks on four legs" }]) && /Tags \(do these\): four legs = walks on four legs/.test(V.verdictNote("a", "again", "", [T[0]])));
 check("three buttons, in this order, no other scale", V.LEVELS.join() === "pick,bad,again" && V.LEVELS.map((l) => V.LEVEL_WORDS[l]).join() === "Pick,Bad attempt,Try again");
 
+/* ---- 0b. one card size (J, 1 Dec: "my questions need to all be the same size even if they don't have an image") ---- */
+const src = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
+const OC = src("src/features/verdict/OptionCard.tsx"), FV = src("src/features/feed/FeedView.tsx"), RS = src("src/features/agents/RoundSwap.tsx"), QS = src("src/features/agents/panel/QuestionStack.tsx");
+check("one shared size: OPTION_ASPECT, and a grid whose rows are all as tall as the tallest", OC.includes('OPTION_ASPECT = "16 / 10"') && OC.includes('gridAutoRows: "1fr"'));
+check("Feed: an option with no picture gets the plain panel, in the same-size grid", FV.includes(": <PlainOption optionKey={o.key} label={o.label}") && FV.includes("sameSizeGrid(210)") && FV.includes('aspectRatio: "16 / 10"'));
+check("rounds and the swap view: a take with no picture shows its words in the picture's box", RS.split("plain={{ key: ").length === 3 && RS.includes("plain ? <PlainOption optionKey={plain.key} label={plain.label} desc={plain.desc} w={w} h={h}"));
+check("the question stack: the same plain panel", QS.includes("<PlainOption optionKey={o.key}"));
+
 /* ---- 1. the Helper ---- */
 const root = mkdtempSync(join(tmpdir(), "verdict-"));
 const handovers = join(root, "handovers");
@@ -76,7 +84,7 @@ const uid = (k) => `local_${String(k).padStart(8, "0")}-0000-4000-8000-000000000
 const C = { id: uid(22), name: "Coordinator 22", lane: "coordinator-22", code: "C22", emoji: "🧭", kind: "coordinator", state: "work", lastSeen: ago(1), turns: 3 };
 const SHELF = { id: uid(31), name: "Shelf", lane: "shelf", code: "SHELF", emoji: "📚", kind: "lane", state: "need", runBy: C.id, lastSeen: ago(2), turns: 1 };
 const Q = (id, order, question) => ({ id, order, about: "shelf", question, asked: ago(10 + order), answer: "", answeredAt: "",
-  options: [{ key: "a", label: `${id} the plain way` }, { key: "b", label: `${id} the careful way` }, { key: "c", label: `${id} the odd way` }] });
+  options: [{ key: "a", label: `${id} the plain way`, desc: "A long line about what it gives, long enough to wrap onto two or three lines in the card so this option would be the tallest one if the cards were not all one size." }, { key: "b", label: `${id} the careful way` }, { key: "c", label: `${id} the odd way` }] });
 const LANES = join(handovers, "lanes.json");
 writeFileSync(LANES, JSON.stringify({ updated: ago(0), decisions: [Q("shelf-order", 1, "Which jump comes first?"), Q("shelf-size", 2, "How tall is the shelf?")], merges: [], checks: [], iterations: [],
   coordinators: [{ id: "c22", name: "Coordinator 22", chats: [C, SHELF] }] }, null, 1));
@@ -121,6 +129,8 @@ await page.waitForSelector('[data-inbox-question="shelf-order"]', { timeout: 15_
 const Qo = (q, o) => `[data-inbox-question="${q}"] [data-inbox-option="${o}"]`;
 const buttons = await page.evaluate(() => [...document.querySelectorAll('[data-inbox-question="shelf-order"] [data-inbox-option]')].map((o) => [...o.querySelectorAll("[data-verdict-button]")].map((b) => b.textContent).join("|")));
 check("every option has Pick, Bad attempt, Try again", buttons.length === 3 && buttons.every((b) => b === "Pick|Bad attempt|Try again"), JSON.stringify(buttons));
+const heights = await page.evaluate(() => [...document.querySelectorAll('[data-inbox-question="shelf-order"] [data-inbox-option]')].map((o) => Math.round(o.getBoundingClientRect().height)));
+check("VERDICT 3: every option card in a question is the same size, a long line or not", heights.length === 3 && new Set(heights).size === 1, JSON.stringify(heights));
 
 await page.locator(`${Qo("shelf-order", "a")} [data-verdict-button="bad"]`).click();
 const line = await page.locator(`${Qo("shelf-order", "a")} [data-verdict-line="bad"] [data-verdict-words]`).count();
