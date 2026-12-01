@@ -57,5 +57,25 @@ check("no slideshow frame", !/data-qbox-frame/.test(stack));
 check("each option is a line with one thumbnail", /data-qbox-lines=/.test(stack) && /data-qbox-thumb=\{x\.key\}/.test(stack));
 check("a cube button opens it in the workspace", /data-qbox-open-cube=""[^]{0,300}?onClick=\{onOpen\}/.test(stack));
 
+/* Takes by round (J, 1 Dec ~19:50): one entry per model, clips as chips, scenes apart from model rounds. */
+const T = await import("../src/features/agents/coordpanel/files/takeGroups.ts");
+check("model name in plain words", T.modelName("megalodon_r2_t1") === "Megalodon, take 1", T.modelName("megalodon_r2_t1"));
+check("a clips file is just the creature", T.modelName("spidercrab_clips") === "Spidercrab", T.modelName("spidercrab_clips"));
+check("a path's .glb is named the same", T.modelName("C:/x/creatures/shark/shark_r1_t3.glb") === "Shark, take 3", T.modelName("C:/x/creatures/shark/shark_r1_t3.glb"));
+const glb = "C:/Users/Josh/Documents/LanternLive/creatures/shark/megalodon_r2_t1.glb";
+const scene = ["Cruise", "Ambush from below", "Bite and shake", "Roll and tear", "Breach", "Eats the spider crab", "Snapping thrash"].map((w, i) => ({ key: `S${i + 1}`, label: `${i + 1} · ${w}`, model: "megalodon_r2_t1", glb, clip: `mega_${i}` }));
+const g6 = T.groupTakes(scene);
+check("MOBS round 6: seven takes of one model are one entry", g6.length === 1 && g6[0].name === "Megalodon, take 1", JSON.stringify(g6.map((g) => g.name)));
+check("its seven clips are chips in plain words", g6[0].clips.length === 7 && g6[0].clips[0].label === "Cruise" && g6[0].clips[2].label === "Bite and shake", JSON.stringify(g6[0].clips.map((c) => c.label)));
+check("round 6 is a scene", T.isScene(scene) === true);
+const r3 = [1, 2, 3, 4].map((n) => ({ key: `T${n}`, label: `T${n} · Look ${n}`, model: `megalodon_r2_t${n}`, glb: `C:/x/megalodon_r2_t${n}.glb` }));
+const g3 = T.groupTakes(r3);
+check("a round of four models is four entries", g3.length === 4 && g3[1].name === "Megalodon, take 2" && g3[1].note === "Look 2" && !g3[1].clips.length, JSON.stringify(g3.map((g) => [g.name, g.note, g.clips.length])));
+check("a round of models is not a scene", T.isScene(r3) === false);
+check("picture takes with no model stay one each", T.groupTakes([{ key: "a", label: "A" }, { key: "b", label: "B" }]).length === 2);
+const rf = src("src/features/agents/coordpanel/files/RoundFiles.tsx");
+check("Takes by round draws model entries with clip chips and a Scene mark", /groupTakes\(r\.takes\)/.test(rf) && /data-cpanel-round-clip=/.test(rf) && /data-cpanel-round-kind=/.test(rf));
+check("the feed keeps each take's clip", /clip: words\(o\?\.clip\)\.trim\(\)/.test(src("src/features/agents/lanes.ts")) && /o\.clip \? \{ clip: o\.clip \}/.test(src("src/features/agents/askRow.ts")));
+
 console.log(bad ? `${bad} failed` : "all ok");
 process.exit(bad ? 1 : 0);
