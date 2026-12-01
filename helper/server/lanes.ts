@@ -326,7 +326,7 @@ export function archiveLanes(file: string, body: unknown, now = new Date()): Arc
  * check ticked; and, from the manager's terminal (BAM, J 2026-11-11: "a terminal … is how you chat"), words: said
  * to the coordinator, a note on a question or a chat, or the brief of a new chat.
  */
-export const PRESS_KINDS = ["model", "choose", "check", "say", "note", "new-chat", "delete", "end", "continue", "new-coordinator", "merge", "name", "colour", "rehash", "verdict", ...MARKUP_KINDS, MODEL_KIND] as const;
+export const PRESS_KINDS = ["model", "choose", "check", "say", "note", "new-chat", "delete", "end", "continue", "new-coordinator", "merge", "name", "colour", "rehash", "verdict", "new-mob", ...MARKUP_KINDS, MODEL_KIND] as const;
 /**
  * BAM (J, 2026-11-11: "I should be able to delete questions and end the orbs from the builder"): `delete` a question or
  * a picture round (the coordinator closes it in lanes.json with a backup), `end` a chat (the coordinator stops or
@@ -380,7 +380,7 @@ export function pressLanes(file: string, body: unknown, now = new Date()): Press
     if (text.length > MAX_SAY) return { ok: false, status: 400, error: `at most ${MAX_SAY} characters` };
     if (text) row.text = text;
   }
-  if (kind === "say" || kind === "note" || kind === "new-chat") {
+  if (kind === "say" || kind === "note" || kind === "new-chat" || kind === "new-mob") {
     const text = typeof b.text === "string" ? b.text.replace(/\r\n?/g, "\n").replace(/\0/g, "").trim() : "";
     if (!text) return { ok: false, status: 400, error: "there are no words to save" };
     if (text.length > MAX_SAY) return { ok: false, status: 400, error: `at most ${MAX_SAY} characters` };

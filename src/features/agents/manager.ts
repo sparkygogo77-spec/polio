@@ -274,7 +274,7 @@ export function cubeOf(feed: LanesFeed, chat: LaneChat): { checks: Check[]; roun
  * a column; otherwise on the current (green) coordinator's own cube. Each list is newest first. The sum of every list
  * is `waitingCount`, the Questions page's number.
  */
-export function cubesOf(feed: LanesFeed | null, cols: Column[]): Map<string, Ask[]> {
+export function cubesOf(feed: LanesFeed | null, cols: Column[], only?: Ask["kind"]): Map<string, Ask[]> {
   const out = new Map<string, Ask[]>();
   if (!feed) return out;
   const cur = currentOf(cols);
@@ -284,7 +284,8 @@ export function cubesOf(feed: LanesFeed | null, cols: Column[]): Map<string, Ask
     for (const k of keys) { if (!k?.trim()) continue; const x = shown.find((y) => y.id === k) ?? shown.find((y) => isAbout(y, k)); if (x) return x; }
     return null;
   };
-  const list = waitingOf(feed).map((a, i) => ({ a, i, t: askTime(a) })).sort((p, q) => q.t - p.t || p.i - q.i);
+  /* 🔠 QBOARD (J, 1 Dec: "the question and cube buttons should be … separated"): `only: "round"` keeps the cubes to picture and model rounds. */
+  const list = waitingOf(feed).filter((a) => !only || a.kind === only).map((a, i) => ({ a, i, t: askTime(a) })).sort((p, q) => q.t - p.t || p.i - q.i);
   for (const { a } of list) {
     const id = find(a.kind === "round" ? [a.r.lane] : [a.d.owner, a.d.lane, a.d.about, a.d.askedBy])?.id ?? home;
     if (!id) continue;

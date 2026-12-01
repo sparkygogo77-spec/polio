@@ -32,7 +32,7 @@ const all = swapChoices(groups);
 check("1. One group per creature, by name", all.map((c) => c.name).join(",") === "Mammoth,Shark,Spider crab", all.map((c) => c.name).join(","));
 const shark = all.find((c) => c.id === "creature:shark");
 check("2. Scene files (env_*) are not offered", !all.some((c) => c.choices.some((x) => /env_/.test(x.path))));
-check("3. Ready .glb first, newest first, then .blend", shark?.choices.map((x) => x.name + "." + x.ext).join(",") === "mega_bite.glb,mega_swim.glb,mega_bite.blend", shark?.choices.map((x) => x.name).join(","));
+check("3. Newest first; a .blend beside its .glb is left out (simstudio-3)", shark?.choices.map((x) => x.name + "." + x.ext).join(",") === "mega_bite.glb,mega_swim.glb", shark?.choices.map((x) => x.name).join(","));
 check("4. Each take names its set", shark?.choices[0]?.set === "Bite" && all.find((c) => c.id === "creature:spidercrab")?.choices[0]?.set === "Takes");
 check("5. Move folders and loose files are not creatures", !all.some((c) => c.choices.some((x) => /movement|stray/.test(x.path))));
 check("6. Spider_Crab reads as the hub's one id", creatureOf("creatures/Spider_Crab/x.glb") === "spidercrab");
