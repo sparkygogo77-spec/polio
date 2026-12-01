@@ -50,6 +50,8 @@ export function ViewBar({ stage, model, style }: { stage: () => ModelStage | nul
   const [open, setOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [playing, setPlaying] = React.useState(false);
+  /* 🌊 SIMVIEW: the ☀ button is Shaders on/off (J: "this button is supposed to toggle shaders, it's making me look at the sun still"). */
+  const [shaded, setShaded] = React.useState(true);
   const [takeOver, setTakeOver] = React.useState<{ url: string; name: string; at: number } | null>(null);
   const refs = useRefs((s) => s.all[model]?.refs) ?? [];
   /* The stage can leave a game camera by itself (a numpad view, Reset): the keys read it. */
@@ -84,10 +86,10 @@ export function ViewBar({ stage, model, style }: { stage: () => ModelStage | nul
           {own.includes(f.code) ? <span aria-hidden style={{ position: "absolute", top: 2, right: 2, width: 4, height: 4, borderRadius: 4, background: "#ff9238" }} /> : null}
         </button>
       ))}
-      {/* ⚙ ENGINE (J, 29 Nov 2026: "a sun … far off in space at one point i can look at"): turns the free camera to the sun. */}
-      <button type="button" data-model-sun="" aria-label="Look at the sun" title="Look at the sun: the one light of every view, out far, in the same place in the sky" className="tactile inline-flex items-center"
-        style={{ ...key, background: "rgba(255,214,120,.2)", border: "1px solid rgba(255,214,120,.55)" }} onClick={() => { stage()?.lookAtSun(); setFollowState(null); }}>
-        <Sun style={{ width: 12, height: 12 }} />
+      <button type="button" data-model-sun="" data-model-shaders={shaded ? "on" : "off"} aria-pressed={shaded} aria-label={shaded ? "Shaders on: press for plain light" : "Shaders off: press for the sun, shadows and reflections"}
+        title={shaded ? "Shaders on (sun, shadows, reflections): press for plain light. The camera stays where it is." : "Shaders off (plain light): press for the sun, shadows and reflections. The camera stays where it is."} className="tactile inline-flex items-center"
+        style={{ ...key, background: shaded ? "rgba(255,214,120,.2)" : "rgba(255,255,255,.08)", border: `1px solid ${shaded ? "rgba(255,214,120,.55)" : "rgba(255,255,255,.2)"}` }} onClick={() => { const on = !shaded; stage()?.setShaders(on); setShaded(on); }}>
+        <Sun style={{ width: 12, height: 12, opacity: shaded ? 1 : 0.5 }} />
       </button>
       <button type="button" data-model-game="" aria-pressed={playing} title="Play: take this take over from the frame it is on, 1st person, mouse and keys (the takes' physics)" className="tactile inline-flex items-center gap-1"
         style={{ ...key, background: "rgba(93,255,168,.22)", border: "1px solid rgba(93,255,168,.6)" }} onClick={() => {

@@ -11,6 +11,7 @@
  */
 import { deadZone, hurtClip, hurtRed, keepInBox, outOfBox, type V3 } from "@/features/hub/simRules";
 import { glowLevels } from "@/features/hub/glow";
+import { actAfter, isLimb, kindOf, pick, restFor, rng, sortClips, turnTo, wanderTo, type ClipFacts } from "@/features/creatures/life";
 import { fly, isLooseBlock, seeded, throwFrom, touches, wentBack, type Vec } from "@/features/hub/shatter";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -234,6 +235,20 @@ export class ModelStage {
   private mixer: THREE.AnimationMixer | null = null;
   /** 🏠 HUB 5: the creature's own scene round it (`setWorld`), or null. */
   private world: { env: THREE.Object3D; person: THREE.Object3D; look: THREE.Object3D; last: THREE.Vector3; base: THREE.Vector3; bounds: { min: V3; max: V3 }; margin: number; low: number; grounds: Map<string, number | null>; follow: V3; sway: number; hurtAt: number; back: string | null; reds: Map<THREE.Material, { c: THREE.Color; i: number }>; water: boolean; props: THREE.Object3D[]; clips: THREE.AnimationClip[]; moves: Record<string, { distance: number; time: number }>; sky: THREE.Color; deep: THREE.Color; under: THREE.FogExp2; far: THREE.Fog } | null = null;
+  /**
+   * 🌊 SIMVIEW (J, 1 Dec: "I need my simulated environment for everything with the behaviours and animations within it,
+   * that will be the standard view"): the creature's life in its world (`creatures/life.ts` decides): a move or a rest
+   * as its base (in place; the brain walks it along a wander route), acts layered on top in a second mixer.
+   */
+  private life: {
+    r: () => number; sort: ReturnType<typeof sortClips>; motion: string; floor: boolean; home: THREE.Vector3; reach: number;
+    forward: number; heading: number; speed: number; state: "move" | "rest"; target: [number, number] | null; restLeft: number; actLeft: number;
+    base: THREE.AnimationAction | null; baseName: string; inPlace: Map<string, THREE.AnimationClip>; layer: THREE.AnimationMixer;
+    layers: Map<string, THREE.AnimationAction>; auto: boolean; travelled: number;
+  } | null = null;
+  /** 🌊 SIMVIEW (J: "this button is supposed to toggle shaders"): sun, shadows and reflections on, or plain light. */
+  private shaded = true;
+  private plainLight: THREE.AmbientLight | null = null;
   private clips: THREE.AnimationClip[] = [];
   /** 🎬 SIMONE: every clip the file carries (`clips` is what plays now). */
   private allClips: THREE.AnimationClip[] = [];
@@ -350,6 +365,7 @@ export class ModelStage {
       const real = Math.min(1, (clock - (this.lastPlay || clock)) / 1000);
       this.lastPlay = clock;
       if (this.mixer && !this.paused) { this.mixer.update(real); this.dirty = true; }
+      if (this.life && !this.paused) this.stepLife(real);
       if (this.loose.length) this.stepLoose(this.paused ? 0 : real * (this.mixer?.timeScale ?? 1));
       if (this.charge && !this.paused) { this.charge.tick(real); this.dirty = true; }
       /* 🎥 TAKEVIEW: a side take plays its climax round and round. */
@@ -477,6 +493,7 @@ export class ModelStage {
     this.show = null;
     this.root = obj;
     this.sized = 1;
+    this.life = null;
     this.glowLayer = null;
     this.findLoose(obj);
     this.name = name;
@@ -577,15 +594,20 @@ export class ModelStage {
     this.camera.near = 0.05;
     this.camera.updateProjectionMatrix();
     this.controls.maxDistance = Math.max(this.controls.maxDistance, this.whole.radius * 2);
-    /* One clip at a time in a scene (the file's clips all playing together is what looked like glitching). */
-    const first = this.world.clips.find((c) => /swim|walk|idle|roam|crawl/i.test(c.name)) ?? this.world.clips[0];
-    if (first) this.playOnly(first.name);
+    /* 🌊 SIMVIEW: it lives here: one move or rest at a time (never the file's clips heaped together), acts on top. */
+    this.startLife(w.floor);
+    if (!this.life) {
+      const first = this.world.clips.find((c) => /swim|walk|idle|roam|crawl/i.test(c.name)) ?? this.world.clips[0];
+      if (first) this.playOnly(first.name);
+    }
     this.rideWorld();
     this.dirty = true;
   }
 
   /** 🏠 HUB 5: in a scene, play this one clip of the file (looping); the bar's time and scrubber follow it. */
   playOnly(name: string) {
+    /* 🌊 SIMVIEW (J: "when I press one of the animations in the panel it does it like it's doing it in game, along with whatever it's doing"). */
+    if (this.life) { this.doClip(name); return; }
     const w = this.world;
     /* 🎬 SIMONE: outside a scene too, so a file with several clips (walk, threat, crush …) plays one at a time. */
     const c = (w?.clips ?? this.allClips).find((x) => x.name === name);
@@ -611,8 +633,199 @@ export class ModelStage {
 
   /** 🎬 SIMONE: the file's clips, and which play now (the pane). */
   clipList(): { name: string; duration: number; running: boolean }[] {
-    return (this.world?.clips ?? this.allClips).map((c) => ({ name: c.name, duration: c.duration, running: this.clips.includes(c) }));
+    const on = this.runningNames();
+    return (this.world?.clips ?? this.allClips).map((c) => ({ name: c.name, duration: c.duration, running: on.has(c.name) }));
   }
+
+  /** What plays now, by name: the base clip and every act layered on it. */
+  private runningNames(): Set<string> {
+    const s = new Set(this.clips.map((c) => c.name));
+    if (this.life) for (const n of this.life.layers.keys()) s.add(n);
+    return s;
+  }
+
+  /**
+   * 🌊 SIMVIEW: starts the creature's life in its world. The node that carries its travel is `<name>_motion` (else the
+   * body's top node); each clip's travel is read off that node's track, so the brain knows which clips move it, how fast
+   * and which way its front is. No clips: nothing to live by, it stays as the file has it.
+   */
+  private startLife(floor: boolean) {
+    const w = this.world, root = this.root;
+    this.life = null;
+    if (!w || !root || !this.mixer || !w.clips.length) return;
+    const prefix = (w.look.name.split("_")[0] ?? "").toLowerCase();
+    let motion: THREE.Object3D | null = null;
+    if (prefix) root.traverse((o) => { if (!motion && o.name.toLowerCase() === `${prefix}_motion`) motion = o; });
+    if (!motion) { let o: THREE.Object3D = w.look; while (o.parent && o.parent !== root) o = o.parent; motion = o; }
+    const mName = THREE.PropertyBinding.sanitizeNodeName((motion as THREE.Object3D).name);
+    const facts: ClipFacts[] = w.clips.map((c) => {
+      const v = c.tracks.find((t) => t.name === `${mName}.position`)?.values;
+      const n = v ? v.length / 3 : 0;
+      return { name: c.name, duration: c.duration, travel: v && n > 1 ? [v[(n - 1) * 3]! - v[0]!, v[(n - 1) * 3 + 1]! - v[1]!, v[(n - 1) * 3 + 2]! - v[2]!] : [0, 0, 0] };
+    });
+    const sort = sortClips(facts);
+    if (!sort.moves.length && !sort.rests.length) return;
+    const span = new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3());
+    const forward = sort.forward ?? 0;
+    const seed = [...this.name].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 7) ^ Math.floor(performance.now());
+    this.mixer.stopAllAction();
+    this.life = {
+      r: rng(seed), sort, motion: mName, floor, home: w.base.clone(), reach: Math.min(40, Math.max(8, Math.max(span.x, span.z) * 2.5)),
+      forward, heading: forward, speed: 0, state: "rest", target: null, restLeft: 1.5, actLeft: 4, base: null, baseName: "",
+      inPlace: new Map(), layer: new THREE.AnimationMixer(root), layers: new Map(), auto: true, travelled: 0,
+    };
+    this.lifeRest(1.5);
+  }
+
+  /** A clip played where the creature is: its travel and heading taken off (the brain moves and turns it). */
+  private inPlaceOf(name: string): THREE.AnimationClip | null {
+    const L = this.life, c = this.world?.clips.find((x) => x.name === name);
+    if (!L || !c) return null;
+    if (!L.inPlace.has(name)) {
+      const k = c.clone();
+      k.tracks = k.tracks.filter((t) => t.name !== `${L.motion}.quaternion`).map((t) => {
+        if (t.name !== `${L.motion}.position`) return t;
+        const v = t.values.slice();
+        for (let i = 3; i < v.length; i += 3) { v[i] = v[0]!; v[i + 2] = v[2]!; }
+        const nt = t.clone(); nt.values = v; return nt;
+      });
+      L.inPlace.set(name, k);
+    }
+    return L.inPlace.get(name)!;
+  }
+
+  /** The base clip, faded in over what it was doing. */
+  private setBase(name: string) {
+    const L = this.life, clip = this.inPlaceOf(name);
+    if (!L || !clip || !this.mixer) return;
+    const next = this.mixer.clipAction(clip);
+    if (L.base !== next) {
+      next.reset().setLoop(THREE.LoopRepeat, Infinity).setEffectiveWeight(1);
+      next.fadeIn(L.base ? 0.5 : 0).play();
+      if (L.base) L.base.fadeOut(0.5);
+      L.base = next;
+    }
+    L.baseName = name;
+    this.clips = [clip];
+  }
+
+  private lifeMove(name?: string) {
+    const L = this.life, w = this.world;
+    if (!L || !w) return;
+    const m = name ?? (L.r() < 0.7 ? [...L.sort.moves].sort((a, b) => (L.sort.speed[a] ?? 0) - (L.sort.speed[b] ?? 0))[0] : pick(L.r, L.sort.moves));
+    if (!m) { this.lifeRest(); return; }
+    L.state = "move";
+    L.speed = L.sort.speed[m] ?? 1;
+    L.target = wanderTo(L.r, L.home.toArray(), w.base.toArray(), { min: w.bounds.min, max: w.bounds.max }, w.margin + 1, L.reach);
+    this.setBase(m);
+  }
+
+  private lifeRest(seconds?: number, name?: string) {
+    const L = this.life;
+    if (!L) return;
+    const r = name ?? pick(L.r, L.sort.rests);
+    if (!r) { this.lifeMove(); return; }
+    L.state = "rest";
+    L.target = null;
+    L.restLeft = seconds ?? restFor(L.r);
+    this.setBase(r);
+  }
+
+  /**
+   * 🌊 SIMVIEW: an act ON TOP of what the creature is doing, where it is (J: "eating while moving … multiple behaviours
+   * and animations at once"): its travel taken off, parts it never moves left alone, and while it travels its legs left
+   * to the walk. It plays once and fades, and the creature carries on. Several at once mix where they share a part.
+   */
+  private layerClip(name: string) {
+    const L = this.life, c = this.world?.clips.find((x) => x.name === name);
+    if (!L || !c) return;
+    const old = L.layers.get(name);
+    if (old) { old.stop(); L.layer.uncacheAction(old.getClip()); L.layers.delete(name); }
+    const moving = L.state === "move";
+    const k = c.clone();
+    k.tracks = k.tracks.filter((t) => {
+      const node = t.name.slice(0, t.name.lastIndexOf("."));
+      if (node === L.motion || (moving && isLimb(node))) return false;
+      const v = t.values, s = t.getValueSize();
+      for (let i = s; i < v.length; i++) if (Math.abs(v[i]! - v[i % s]!) > 1e-4) return true;
+      return false;
+    });
+    const a = L.layer.clipAction(k);
+    a.reset().setLoop(THREE.LoopOnce, 1);
+    a.clampWhenFinished = false;
+    a.fadeIn(0.25).play();
+    L.layers.set(name, a);
+    this.dirty = true;
+  }
+
+  /** A clip pressed in the pane: a move or a rest becomes what it does now; anything else is layered on top. */
+  doClip(name: string) {
+    const L = this.life, c = this.world?.clips.find((x) => x.name === name);
+    if (!L || !c) return;
+    const kind = kindOf({ name, duration: c.duration, travel: [0, 0, 0] });
+    if (L.sort.moves.includes(name)) this.lifeMove(name);
+    else if (L.sort.rests.includes(name) && kind !== "act") this.lifeRest(8, name);
+    else this.layerClip(name);
+    this.paused = false;
+    this.dirty = true;
+  }
+
+  /** Each frame: the brain walks, turns and rests the creature; acts come on their own now and then; the layers play on top. */
+  private stepLife(dt: number) {
+    const L = this.life, w = this.world, root = this.root;
+    if (!L || !w || !root) return;
+    const pace = this.mixer?.timeScale ?? 1, t = dt * pace;
+    if (L.state === "move" && L.target) {
+      const p = w.base, dx = L.target[0] - p.x, dz = L.target[1] - p.z, far = Math.hypot(dx, dz);
+      if (far < 1.2) this.lifeRest();
+      else {
+        const turn = turnTo(L.heading, Math.atan2(dx, dz)), most = 1.3 * t;
+        L.heading += Math.max(-most, Math.min(most, turn));
+        const go = L.speed * t * (Math.abs(turn) > 1.2 ? 0.35 : 1);
+        p.x += Math.sin(L.heading) * go; p.z += Math.cos(L.heading) * go;
+        L.travelled += go;
+        if (L.floor) { const g = this.groundAt(p.x, p.z); if (g !== null) p.y += (g - p.y) * Math.min(1, t * 6); }
+      }
+    } else if (L.auto) { L.restLeft -= t; if (L.restLeft <= 0) this.lifeMove(); }
+    if (L.auto) {
+      L.actLeft -= t;
+      if (L.actLeft <= 0) { L.actLeft = actAfter(L.r); const a = pick(L.r, L.sort.acts); if (a && !L.layers.size) this.layerClip(a); }
+    }
+    root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), L.heading - L.forward);
+    /* The layers blend from the pose the base just put on (not the file's rest pose), so a fade never snaps to a T-pose. */
+    if (L.layers.size) {
+      for (const b of (L.layer as unknown as { _bindings: { saveOriginalState(): void }[] })._bindings) b.saveOriginalState();
+      L.layer.timeScale = pace;
+      L.layer.update(dt);
+      for (const [n, a] of [...L.layers]) {
+        const d = a.getClip().duration;
+        if (!a.isRunning() && a.time >= d - 1e-3) { a.stop(); L.layer.uncacheAction(a.getClip()); L.layers.delete(n); }
+        else if (a.time > d - 0.3 && a.getEffectiveWeight() >= 1) a.fadeOut(0.3);
+      }
+    }
+    this.dirty = true;
+  }
+
+  /** 🌊 SIMVIEW: what the creature's life is doing now (tests, the pane). */
+  lifeState(): { state: string; doing: string; layers: string[]; at: number[]; heading: number; travelled: number; moves: string[]; rests: string[]; acts: string[] } | null {
+    const L = this.life, w = this.world;
+    if (!L || !w) return null;
+    return { state: L.state, doing: L.baseName, layers: [...L.layers.keys()], at: w.base.toArray().map((x) => Math.round(x * 100) / 100), heading: Math.round(L.heading * 100) / 100, travelled: Math.round(L.travelled * 100) / 100, moves: L.sort.moves, rests: L.sort.rests, acts: L.sort.acts };
+  }
+
+  /** 🌊 SIMVIEW (J: "this button is supposed to toggle shaders, it's making me look at the sun still"): shaded (sun, shadows, reflections) or plain light; the camera stays. */
+  setShaders(on: boolean) {
+    this.shaded = on;
+    this.sun.light.castShadow = on;
+    this.sun.light.intensity = on ? (this.floating ? 1.5 : 1.1) : 0.35;
+    this.sun.disc.visible = on;
+    this.scene.environmentIntensity = on ? (this.floating ? 0.45 : 0.35) : 0;
+    if (!this.plainLight) { this.plainLight = new THREE.AmbientLight(0xffffff, 0); this.scene.add(this.plainLight); }
+    this.plainLight.intensity = on ? 0 : 1.6;
+    this.sun.stale = true;
+    this.dirty = true;
+  }
+  shadersNow(): boolean { return this.shaded; }
 
   /** Each frame while a world is on: the camera moves with the body, the water's fog when under it, props only in use. */
   private rideWorld(dt = 0) {
@@ -657,7 +870,8 @@ export class ModelStage {
     const fog = under ? w.under : w.water ? null : w.far;
     if (this.scene.fog !== fog) { this.scene.fog = fog; this.dirty = true; }
     if (w.props.length && this.mixer) {
-      const on = (this.mixer as unknown as { _actions: THREE.AnimationAction[] })._actions.filter((a) => a.isRunning() || (a.paused && a.enabled)).map((a) => a.getClip());
+      const acts = (m: THREE.AnimationMixer) => (m as unknown as { _actions: THREE.AnimationAction[] })._actions;
+      const on = [...acts(this.mixer), ...(this.life ? acts(this.life.layer) : [])].filter((a) => a.isRunning() || (a.paused && a.enabled)).map((a) => a.getClip());
       for (const o of w.props) { const n = THREE.PropertyBinding.sanitizeNodeName(o.name); o.visible = on.some((c) => c.tracks.some((t) => t.name.startsWith(`${n}.`))); }
     }
   }
@@ -841,7 +1055,9 @@ export class ModelStage {
     if (!w || !this.root) return false;
     w.hurtAt = performance.now();
     const clip = hurtClip(w.clips);
-    if (clip && this.mixer) {
+    /* 🌊 SIMVIEW: in its life the hurt plays on top of what it does, and it carries on. */
+    if (clip && this.life) this.layerClip(clip.name);
+    else if (clip && this.mixer) {
       const was = this.clips[0];
       if (was && was !== clip) w.back = was.name;
       this.mixer.stopAllAction();
@@ -902,10 +1118,10 @@ export class ModelStage {
     const w = this.world;
     if (!w) return null;
     const r = (v: THREE.Vector3) => v.toArray().map((x) => Math.round(x * 100) / 100);
-    const on = this.clips[0];
+    const running = this.runningNames();
     const at = w.look.getWorldPosition(new THREE.Vector3());
     const inside = at.x >= w.bounds.min[0] && at.x <= w.bounds.max[0] && at.z >= w.bounds.min[2] && at.z <= w.bounds.max[2];
-    return { on: true, look: r(at), camera: r(this.camera.position), inside, red: this.hurtNow(), person: r(w.person.position), props: w.props.filter((o) => o.visible).map((o) => o.name), under: w.water && this.camera.position.y < 0, clips: w.clips.map((c) => ({ name: c.name, duration: c.duration, running: c === on })) };
+    return { on: true, look: r(at), camera: r(this.camera.position), inside, red: this.hurtNow(), person: r(w.person.position), props: w.props.filter((o) => o.visible).map((o) => o.name), under: w.water && this.camera.position.y < 0, clips: w.clips.map((c) => ({ name: c.name, duration: c.duration, running: running.has(c.name) })) };
   }
 
   /** Draws one frame: through the true light when floating. */
@@ -1720,6 +1936,9 @@ export class ModelStage {
     this.unwatch();
     /* The sun goes on with the renderer to the next view: out of this scene before the scene is freed. */
     this.sun.light.removeFromParent(); this.sun.light.target.removeFromParent(); this.sun.disc.removeFromParent();
+    /* 🌊 SIMVIEW: shaders back on for the next view that borrows this sun. */
+    this.sun.light.castShadow = true; this.sun.disc.visible = true;
+    this.life?.layer.stopAllAction();
     this.aimOverlay?.dispose();
     this.mixer?.stopAllAction();
     if (this.root) this.mixer?.uncacheRoot(this.root);
