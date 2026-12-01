@@ -7,6 +7,7 @@
  * says which, and when the snapshot was taken.
  */
 import * as React from "react";
+import { PlainOption, sameSizeGrid } from "@/features/verdict/OptionCard";
 import { Box, Check, Play, RefreshCw } from "lucide-react";
 import { FEED_PROJECTS, statusLine, type FeedItem, type FeedOption, type FeedState } from "./feedData";
 import { usePreview } from "@/features/agents/coordpanel/files/data";
@@ -57,7 +58,7 @@ function OptionBox({ o, on, item, snap, base, tint, onPick, say }: { o: FeedOpti
   const pic = o.picture ? (snap ? o.picture : pcPicture(base, o.picture)) : "";
   return (
     <div data-feed-option={o.key} data-on={on ? "" : undefined} style={{ display: "flex", flexDirection: "column", minWidth: 0, borderRadius: 10, overflow: "hidden", border: `1px solid ${on ? GOOD : EDGE}`, boxShadow: on ? `0 0 0 1px ${GOOD}` : undefined, background: "rgba(10,8,26,0.55)" }}>
-      {pic ? <Pic src={pic} snap={snap} alt={o.label} /> : null}
+      {pic ? <Pic src={pic} snap={snap} alt={o.label} /> : <PlainOption optionKey={o.key} label={o.label} desc={o.why} />}
       <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "8px 10px", flex: 1 }}>
         <span style={{ color: INK, font: `700 13px ${SANS}` }}>{o.label}</span>
         {o.why ? <span style={{ color: DIM, font: `500 12px ${SANS}` }}>{o.why}</span> : null}
@@ -95,7 +96,7 @@ function Card({ item, from, base, tint }: { item: FeedItem; from: FeedState["fro
       <span style={{ color: DIM, font: `500 12px ${SANS}` }}>{item.kind === "round" ? "Round" : "Question"} {item.id}{item.open && item.multi && item.options.length > 1 ? " · pick one or more" : ""}{!item.open && item.answer ? ` · you said: ${item.answer}` : ""}</span>
       {item.what ? <span style={{ color: DIM, font: `500 13px ${SANS}` }}>{item.what}</span> : null}
       {item.options.length ? (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))", gap: 10 }}>
+        <div data-feed-options="" style={sameSizeGrid(210)}>
           {item.options.map((o) => <OptionBox key={o.key} o={o} on={picks.includes(o.key)} item={item} snap={snap} base={base} tint={tint} onPick={() => pick(o.key)} say={setLine} />)}
         </div>
       ) : null}
