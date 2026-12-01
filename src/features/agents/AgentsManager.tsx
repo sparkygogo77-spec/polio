@@ -877,7 +877,7 @@ function LookStack({ chat, items, shown, filled, onShow, onFill, onQuestion, onL
    addresses that chat while its round is open (`toChat` on MessageVoid). */
 
 /** The cube opened over the column: the things to look at, and the picture rounds (which open as slides). */
-function CubePage({ feed, chat, asks: waiting, onAsk, base, away, picked = null, onPick, onBack, onSlide, onCheck, onChoose, onDelete, slides = [], stack }: { /** 🧩 SETPICK 3: the open slides (for each one's thumbnail), and what the one card's presses do. */ slides?: Slide[]; /** 🧩 SETPICK 4 part G: what this cube holds, newest first (`cubesOf`), and how a question of it opens. */ asks: Ask[]; onAsk?: (id: string) => void; stack?: { shown: string | null; filled: boolean; onShow: (id: string) => void; onFill: (id: string, on: boolean) => void; onQuestion: (id: string) => void; onLine: (id: string) => void; /** 💬 QHUB6 Part 3. */ pinned: string | null; onPreview: (id: string | null) => void; onOpen: (sl: Slide) => void; onAnswer: (sl: Slide, answer: string) => Promise<string> }; feed: LanesFeed; chat: LaneChat; base: string; away?: boolean; picked?: string | null; onPick?: (id: string) => void; onBack: () => void; onSlide: (id: string) => void; onCheck: (id: string) => Promise<string>; onChoose: (roundId: string, key: string) => Promise<string>; onDelete: (id: string) => void }) {
+function CubePage({ feed, chat, asks: waiting, onAsk, base, away, picked = null, onPick, onBack, onSlide, onCheck, onChoose, onDelete, slides = [], stack }: { /** 🧩 SETPICK 3: the open slides (for each one's thumbnail), and what the one card's presses do. */ slides?: Slide[]; /** 🧩 SETPICK 4 part G: what this cube holds, newest first (`cubesOf`), and how a question of it opens. */ asks: Ask[]; onAsk?: (id: string) => void; stack?: { shown: string | null; filled: boolean; onShow: (id: string) => void; onFill: (id: string, on: boolean) => void; onQuestion: (id: string) => void; onLine: (id: string) => void; /** 💬 QHUB6 Part 3. */ pinned: string | null; onPreview: (id: string | null) => void; onOpen: (sl: Slide) => void; /** 🔍 ONE TAKE */ onOpenOne?: (sl: Slide, key: string) => void; onAnswer: (sl: Slide, answer: string) => Promise<string> }; feed: LanesFeed; chat: LaneChat; base: string; away?: boolean; picked?: string | null; onPick?: (id: string) => void; onBack: () => void; onSlide: (id: string) => void; onCheck: (id: string) => Promise<string>; onChoose: (roundId: string, key: string) => Promise<string>; onDelete: (id: string) => void }) {
   const { checks } = cubeOf(feed, chat);
   const rounds = React.useMemo(() => waiting.flatMap((a) => (a.kind === "round" ? [a.r] : [])), [waiting]);
   const [said, setSaid] = React.useState<Record<string, string>>({});
@@ -917,6 +917,7 @@ function CubePage({ feed, chat, asks: waiting, onAsk, base, away, picked = null,
       {/* 🔀 SWAP (J, 7:55 pm: "they should match the one open … the images also shouldnt stay within the coordinator panel"):
           docked, a round is one line here and opens in place of the board, the same view as everywhere else. */}
       {away && stack && boxes.length ? <QuestionStack boxes={boxes} open={stack.pinned} onPreview={stack.onPreview} onOpen={(id) => { const sl = boxSlides.get(id); if (sl) stack.onOpen(sl); }}
+        onOpenOne={(id, key) => { const sl = boxSlides.get(id); if (!sl) return; if (stack.onOpenOne) stack.onOpenOne(sl, key); else stack.onOpen(sl); }}
         onChoose={(id, answer) => { const sl = boxSlides.get(id); return sl ? stack.onAnswer(sl, answer) : Promise.resolve("Not sent: that question is gone."); }} onLine={stack.onLine} /> : null}
       {/* 🧩 SETPICK 4 part G: undocked, the cube's written questions too, newest first, each opening as its question. */}
       {away ? null : waiting.flatMap((a, i) => (a.kind === "question" ? [(
@@ -1641,6 +1642,16 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
       if (at < 0) { showWordQuestion(sl, null); return; }
       showInChat(at, null);
       if (!hasTakes(optionsOf(sl))) setFill(true);
+    },
+    /* 🔍 ONE TAKE (J, 1 Dec: "Clicking on the image here should only open the SINGLE one I clicked on instead of every
+       single one in the round"): a press on one take's picture opens that take alone (a model take in the model view, a
+       picture big on the board), never the round's every take as workspace columns. */
+    onOpenOne: (sl: Slide, key: string) => {
+      previewed.current = null;
+      setPinnedAsk(sl.id);
+      const at = slides.findIndex((x) => x.id === sl.id);
+      if (at < 0) { showWordQuestion(sl, key); return; }
+      showInChat(at, key);
     },
     onAnswer: async (sl: Slide, answer: string) => {
       /* A round takes one of its letters; J's own words on a round go to its chat as a note (a round has no free answer). */
