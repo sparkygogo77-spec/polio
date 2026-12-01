@@ -10,6 +10,7 @@
  * +Z here, Blender right (+X) is +X, and Blender top (+Z) is +Y.
  */
 import { deadZone, hurtClip, hurtRed, keepInBox, outOfBox, type V3 } from "@/features/hub/simRules";
+import { glowLevels } from "@/features/hub/glow";
 import { fly, isLooseBlock, seeded, throwFrom, touches, wentBack, type Vec } from "@/features/hub/shatter";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -180,6 +181,8 @@ export class ModelStage {
   private looseTime = 0;
   private looseRand = seeded(7);
   private shatterOn = true;
+  /** 🎬 SIMONE part 3: a lantern's glow layer (its own file), its light and its strength. */
+  private glowLayer: { obj: THREE.Object3D; mats: THREE.MeshBasicMaterial[]; light: THREE.PointLight; f: number } | null = null;
   private looseBones: THREE.Object3D[] = [];
   private looseGap = Infinity;
   private looseNear = "";
@@ -474,6 +477,7 @@ export class ModelStage {
     this.show = null;
     this.root = obj;
     this.sized = 1;
+    this.glowLayer = null;
     this.findLoose(obj);
     this.name = name;
     this.scene.add(obj);
@@ -776,6 +780,55 @@ export class ModelStage {
     const b = this.loose[0] ? this.boxOf(this.loose[0].node) : null;
     return Math.max(0.2, b ? Math.max(b[1][0] - b[0][0], b[1][1] - b[0][1], b[1][2] - b[0][2]) * 0.5 : 0.3);
   }
+
+  /**
+   * 🎬 SIMONE part 3 (J's dark lantern mark, 20:27): the lantern's glow file put on the lantern itself, drawn as light
+   * (additive, no depth write) with a point light at its middle so it lights what is round it; `setGlow` sets its strength.
+   */
+  async addGlow(url: string): Promise<boolean> {
+    const root = this.root;
+    if (!root) return false;
+    const gltf = await new GLTFLoader().loadAsync(url);
+    if (this.root !== root) return false;
+    if (this.glowLayer) { this.glowLayer.obj.removeFromParent(); this.glowLayer.light.removeFromParent(); }
+    const mats: THREE.MeshBasicMaterial[] = [];
+    const col = new THREE.Color(0, 0, 0);
+    let n = 0;
+    gltf.scene.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const was = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial;
+      const c = was?.emissive && was.emissive.getHex() ? was.emissive.clone() : was?.color?.clone() ?? new THREE.Color(0x9f6bff);
+      col.add(c); n++;
+      const m = new THREE.MeshBasicMaterial({ color: c, map: was?.emissiveMap ?? was?.map ?? null, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+      mats.push(m);
+      mesh.material = m;
+      mesh.renderOrder = 2;
+    });
+    if (n) col.multiplyScalar(1 / n);
+    gltf.scene.name = "polio_glow";
+    root.add(gltf.scene);
+    const box = new THREE.Box3().setFromObject(gltf.scene);
+    const light = new THREE.PointLight(col, 1, Math.max(4, box.getSize(new THREE.Vector3()).length() * 6), 2);
+    box.getCenter(light.position);
+    root.worldToLocal(light.position);
+    root.add(light);
+    this.glowLayer = { obj: gltf.scene, mats, light, f: 1 };
+    this.setGlow(1);
+    return true;
+  }
+  setGlow(f: number) {
+    const g = this.glowLayer;
+    if (!g) return;
+    g.f = Math.max(0, f);
+    const l = glowLevels(g.f);
+    for (const m of g.mats) m.opacity = l.opacity;
+    g.obj.visible = g.f > 0;
+    g.light.intensity = l.light;
+    this.dirty = true;
+  }
+  /** The glow's strength, or null when the model has no glow layer. */
+  glowNow(): number | null { return this.glowLayer ? this.glowLayer.f : null; }
 
   /** 🎬 SIMONE part 4: blocks burst on touch (on by default), and how many there are, thrown and still flying (tests, the pane). */
   setShatter(on: boolean) { this.shatterOn = on; if (!on) this.standLoose(); this.dirty = true; }
