@@ -1,0 +1,21 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T01:20:00Z",
+  "added": [
+    {
+      "words": "Right-click a model card to mark it for a prompt (as many as you like; right-click again to unmark): it lights amber and a small coordinator tab comes up at the bottom right with their names already in its line, ready to type",
+      "where": "[data-prompt-tab]",
+      "open": [],
+      "in": "Lanterns page, Models",
+      "explain": "You wanted to mark models with a right-click and prompt the coordinator about them at once."
+    },
+    {
+      "words": "The tab is the coordinator panel's terminal and nothing else: the line, and its messages when you press the arrow to expand it; it sends to the current coordinator, the same as the Builder's line; × unmarks all",
+      "where": "[data-prompt-expand]",
+      "open": [],
+      "in": "Lanterns page, the tab at the bottom right",
+      "explain": "Same floating coordinator panel, just the chat line and terminal part."
+    }
+  ],
+  "removed": []
+}

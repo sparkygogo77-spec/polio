@@ -13,6 +13,7 @@ import * as React from "react";
 import { ArrowLeft, Box, Check, Clapperboard, Lamp, MessageCircleQuestion, Mountain, Play, Plus, Trash2, Undo2 } from "lucide-react";
 import { scrap, unscrap, useScrapped } from "./scrap";
 import { LanternFace } from "./LanternFace";
+import { markModel, PromptTab, useMarks } from "./PromptTab";
 import { CARD_STYLES, LAMP, LOOK_DEFAULT, LOOK_KEY, readLook, ROUND, SIZE, type CardLook } from "./cardLook";
 import { notScrapped } from "./simStudio";
 import { create } from "zustand";
@@ -152,8 +153,13 @@ function ModelCard({ mod, modName, m, tint, done, look }: { mod: string; modName
   /* 🎬 SIMSTUDIO part 1 (J, 1 Dec: "I should be able to scrap them"): Scrap asks once, then the model goes to the Trash. */
   const [sure, setSure] = React.useState(false);
   const scene = sceneOf(m.id);
+  /* 🏮 LANTERNWALL part 4: right-click marks it for a prompt (several at once); the tab comes up with its name in the line. */
+  const marked = useMarks((s) => s.mod === mod && s.list.some((x) => x.id === m.id));
+  const onMark = (e: React.MouseEvent) => { e.preventDefault(); e.stopPropagation(); markModel(mod, { id: m.id, name: m.name, ...(m.cover ? { path: m.cover.path } : {}) }, modName); };
   return (
-    <div data-hub-model={m.id} data-card-style={look.style} data-done={done ? "" : undefined} style={{ ...frameOf(look), opacity: done ? 0.7 : 1 }}>
+    <div data-hub-model={m.id} data-card-style={look.style} data-marked={marked ? "" : undefined} data-done={done ? "" : undefined} onContextMenu={onMark}
+      title={marked ? "Marked for your prompt: right-click to unmark" : "Right-click to mark it for a prompt (several at once)"}
+      style={{ ...frameOf(look), opacity: done ? 0.7 : 1, ...(marked ? { borderColor: LAMP, boxShadow: `0 0 0 2px ${LAMP}, 0 0 22px ${LAMP}66` } : {}) }}>
       <button type="button" data-hub-model-open={m.id} disabled={!m.cover} title={m.cover ? `Open ${m.name} in the Model view` : `${m.name}: no file yet`} onClick={() => m.cover && openInView(mod, modName, m.cover, m.anims.flatMap((a) => a.files).length ? m.anims.flatMap((a) => a.files) : [m.cover])} {...down}
         style={{ ...press, position: "relative", padding: 0, border: "none", background: "transparent", cursor: m.cover ? "pointer" : "default", borderRadius: inner, overflow: "hidden" }}>
         <Pic mod={mod} f={m.cover} size="100%" tint={tint} />
@@ -263,6 +269,7 @@ export function ModPage() {
   return (
     <section data-hub-mod={mod} data-section={section} style={{ display: "flex", flexDirection: "column", gap: 16, padding: "16px 36px 28px" }}>
       <style>{"@keyframes hub-spin{to{rotate:360deg}}"}</style>
+      <PromptTab />
       <div style={{ display: "flex", alignItems: "center", gap: 24, paddingRight: 190 }}>
         <Orbit mod={mod} models={notScrapped(lib.models, scrapped)} tint={tint} />
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
