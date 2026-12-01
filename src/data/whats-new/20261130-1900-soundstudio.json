@@ -1,0 +1,10 @@
+{
+  "commit": "lane",
+  "at": "2026-11-30T19:00:00Z",
+  "added": [
+    { "words": "A sound studio for your creatures' sounds: nine to start (the spider's bite, hiss, web spin, sleep and feeding; a shark's bite and swim; a mammoth's trumpet and stomp), each made of tracks you drag along a timeline and reshape", "where": "[data-sound-studio]", "open": [], "in": "Search (Ctrl K) → Sound studio, or /sound", "explain": "Creature sounds are now made in the Builder, with no outside program or paid service." },
+    { "words": "A model's sounds play in step with its animation: the spider's bite lands on the strike's hit, every loop; one small speaker turns them off", "where": "[data-clip-sounds]", "open": [], "in": "A model with animations in the Model view → the speaker beside Play", "explain": "You hear a sound where it belongs on the animation instead of guessing the timing." },
+    { "words": "Save the sounds folder: every sound as a .wav, laid out the way a Minecraft resource pack wants it, with sounds.json, in one .zip", "where": "[data-sound-save-all]", "open": [], "in": "Sound studio → Save the sounds folder", "explain": "The files drop straight into the mod's assets folder." }
+  ],
+  "removed": []
+}
