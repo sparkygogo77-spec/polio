@@ -13,6 +13,7 @@ import * as React from "react";
 import { ArrowLeft, Box, Check, Clapperboard, Lamp, MessageCircleQuestion, Mountain, Play, Plus, Trash2, Undo2 } from "lucide-react";
 import { scrap, unscrap, useScrapped } from "./scrap";
 import { LanternFace } from "./LanternFace";
+import { CARD_STYLES, LAMP, LOOK_DEFAULT, LOOK_KEY, readLook, ROUND, SIZE, type CardLook } from "./cardLook";
 import { notScrapped } from "./simStudio";
 import { create } from "zustand";
 import { modelUrl, previewUrl, readModelList, useModelList, usePreview } from "@/features/agents/coordpanel/files/data";
@@ -37,6 +38,51 @@ const toggleDone = (id: string) => useMod.setState((s) => {
   try { localStorage.setItem(DONE_KEY, JSON.stringify(done)); } catch { /* this visit */ }
   return { done };
 });
+
+/* 🏮 LANTERNWALL part 3: the Models cards' look (style, roundness, card size), kept in this browser (`cardLook.ts`). */
+export const useLook = create<CardLook>()(() => {
+  if (typeof window === "undefined") return LOOK_DEFAULT;
+  try { return readLook(localStorage.getItem(LOOK_KEY)); } catch { return LOOK_DEFAULT; }
+});
+export const setLook = (p: Partial<CardLook>) => {
+  useLook.setState(readLook(JSON.stringify({ ...useLook.getState(), ...p })));
+  try { localStorage.setItem(LOOK_KEY, JSON.stringify(useLook.getState())); } catch { /* this visit */ }
+};
+
+/** The strip above Models: four card styles, one press each, and two sliders that move one pixel at a time. */
+function LookBar() {
+  const look = useLook();
+  const slider = (id: "round" | "size", label: string, r: { min: number; max: number; step: number }) => (
+    <label data-look-slider={id} title={`${label}: ${look[id]} px (arrow keys move it one pixel)`} style={{ display: "flex", alignItems: "center", gap: 8, color: DIM, font: `700 12px ${SANS}` }}>
+      {label}
+      <input type="range" min={r.min} max={r.max} step={r.step} value={look[id]} onChange={(e) => setLook({ [id]: Number(e.target.value) })} style={{ width: 150, accentColor: LAMP }} />
+      <span style={{ minWidth: 30, color: INK, font: `800 12px ${SANS}` }}>{look[id]}</span>
+    </label>
+  );
+  return (
+    <div data-look-bar="" style={{ display: "flex", alignItems: "center", gap: 18, flexWrap: "wrap" }}>
+      <span data-look-styles="" style={{ display: "flex", gap: 4 }}>
+        {CARD_STYLES.map((c) => (
+          <button key={c.id} type="button" data-look-style={c.id} aria-pressed={look.style === c.id} title={c.hint} onClick={() => setLook({ style: c.id })} {...down}
+            style={{ ...press, height: 26, padding: "0 10px", borderRadius: 7, border: `1px solid ${look.style === c.id ? LAMP : EDGE}`, background: look.style === c.id ? `${LAMP}22` : "transparent", color: look.style === c.id ? INK : DIM, font: `700 12px ${SANS}` }}>{c.label}</button>
+        ))}
+      </span>
+      {slider("round", "Roundness", ROUND)}
+      {slider("size", "Card size", SIZE)}
+    </div>
+  );
+}
+
+/** Each style's frame round a model card; the picture inside is the Helper's (📸 RESHOOT owns it). */
+function frameOf(look: CardLook): React.CSSProperties {
+  const r = look.round;
+  const base: React.CSSProperties = { display: "flex", flexDirection: "column", gap: 10, padding: 12, borderRadius: r, transition: "box-shadow 160ms ease, border-color 160ms ease" };
+  if (look.style === "poster") return { ...base, padding: 0, gap: 0, overflow: "hidden", border: `1px solid ${EDGE}`, background: "rgba(6,5,16,0.7)" };
+  if (look.style === "lamp") return { ...base, border: `1px solid ${LAMP}38`, background: `radial-gradient(120% 70% at 50% 30%, ${LAMP}2a, rgba(10,8,26,0.62) 62%)` };
+  if (look.style === "bare") return { ...base, padding: 4, border: "1px solid transparent", background: "transparent" };
+  return { ...base, border: `1px solid ${EDGE}`, background: "rgba(10,8,26,0.5)", boxShadow: "0 0 18px rgba(150,170,255,0.06)" };
+}
+const LOOK_CSS = `[data-card-style="lamp"]:hover{box-shadow:0 0 26px ${LAMP}55;border-color:${LAMP}99}[data-card-style="glass"]:hover{border-color:rgba(190,200,255,0.34)}[data-card-style="poster"]:hover{border-color:${LAMP}88}`;
 
 type FloatHook = { view?: (src: { name: string; url: string; project?: { id: string; name: string; colour: string }; ext?: "blend" | "glb" }) => string | null };
 /** One press: the file in the Model view, with its set to step through (‹ ›). */
@@ -99,19 +145,27 @@ function Orbit({ mod, models, tint }: { mod: string; models: LibModel[]; tint: s
   );
 }
 
-function ModelCard({ mod, modName, m, tint, done }: { mod: string; modName: string; m: LibModel; tint: string; done: boolean }) {
+function ModelCard({ mod, modName, m, tint, done, look }: { mod: string; modName: string; m: LibModel; tint: string; done: boolean; look: CardLook }) {
+  const poster = look.style === "poster";
+  const inner = Math.max(0, look.round - (poster ? 0 : 4));
   const glb = glbOf(m);
   /* 🎬 SIMSTUDIO part 1 (J, 1 Dec: "I should be able to scrap them"): Scrap asks once, then the model goes to the Trash. */
   const [sure, setSure] = React.useState(false);
   const scene = sceneOf(m.id);
   return (
-    <div data-hub-model={m.id} data-done={done ? "" : undefined} style={{ display: "flex", flexDirection: "column", gap: 10, padding: 12, borderRadius: 14, border: `1px solid ${EDGE}`, boxShadow: done ? undefined : `inset 0 3px 0 ${tint}`, background: "rgba(10,8,26,0.5)", opacity: done ? 0.7 : 1 }}>
+    <div data-hub-model={m.id} data-card-style={look.style} data-done={done ? "" : undefined} style={{ ...frameOf(look), opacity: done ? 0.7 : 1 }}>
       <button type="button" data-hub-model-open={m.id} disabled={!m.cover} title={m.cover ? `Open ${m.name} in the Model view` : `${m.name}: no file yet`} onClick={() => m.cover && openInView(mod, modName, m.cover, m.anims.flatMap((a) => a.files).length ? m.anims.flatMap((a) => a.files) : [m.cover])} {...down}
-        style={{ ...press, padding: 0, border: "none", background: "transparent", cursor: m.cover ? "pointer" : "default" }}>
+        style={{ ...press, position: "relative", padding: 0, border: "none", background: "transparent", cursor: m.cover ? "pointer" : "default", borderRadius: inner, overflow: "hidden" }}>
         <Pic mod={mod} f={m.cover} size="100%" tint={tint} />
+        {poster ? (
+          <span data-card-poster-name="" style={{ position: "absolute", left: 0, right: 0, bottom: 0, display: "flex", flexDirection: "column", padding: "28px 12px 10px", textAlign: "left", background: "linear-gradient(transparent, rgba(4,3,12,0.92))" }}>
+            <span style={{ color: INK, font: `800 16px ${SANS}` }}>{m.name}</span>
+            <span style={{ color: DIM, font: `500 11px ${SANS}` }}>{m.kind}{m.count ? ` · ${m.count} files` : " · not started"}</span>
+          </span>
+        ) : null}
       </button>
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-        <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, ...(poster ? { padding: "8px 10px 10px" } : {}) }}>
+        <span style={{ display: poster ? "none" : "flex", flexDirection: "column", minWidth: 0 }}>
           <span style={{ color: INK, font: `800 16px ${SANS}` }}>{m.name}</span>
           <span style={{ color: DIM, font: `500 11px ${SANS}` }}>{m.kind}{m.count ? ` · ${m.count} files` : " · not started"}</span>
         </span>
@@ -201,6 +255,7 @@ export function ModPage() {
   const lib = React.useMemo(() => modLibrary(project?.groups ?? [], done), [project, done]);
   const scrapped = useScrapped((s) => s.list);
   const [trash, setTrash] = React.useState(false);
+  const look = useLook();
   if (!mod) return null;
   const name = project?.name ?? "Lanterns";
   const tint = colourOf(`models:${mod}`);
@@ -235,8 +290,10 @@ export function ModPage() {
             )) : null}
           </div>
         ) : null}
-        <div data-hub-models="" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 14 }}>
-          {notScrapped(lib.models, scrapped).map((m) => <ModelCard key={m.id} mod={mod} modName={name} m={m} tint={tint} done={done.includes(m.id)} />)}
+        <style>{LOOK_CSS}</style>
+        <LookBar />
+        <div data-hub-models="" data-card-size={look.size} style={{ display: "grid", gridTemplateColumns: `repeat(auto-fill, ${look.size}px)`, gap: 14 }}>
+          {notScrapped(lib.models, scrapped).map((m) => <ModelCard key={m.id} mod={mod} modName={name} m={m} tint={LAMP} done={done.includes(m.id)} look={look} />)}
         </div>
         </div>
       ) : section === "animations" ? (
@@ -260,4 +317,4 @@ export function ModPage() {
   );
 }
 
-if (typeof window !== "undefined") (window as unknown as { __hubMod?: unknown }).__hubMod = { open: openMod, section: (s: ModSection) => useMod.setState({ section: s }), state: () => useMod.getState() };
+if (typeof window !== "undefined") (window as unknown as { __hubMod?: unknown }).__hubMod = { look: setLook, open: openMod, section: (s: ModSection) => useMod.setState({ section: s }), state: () => useMod.getState() };
