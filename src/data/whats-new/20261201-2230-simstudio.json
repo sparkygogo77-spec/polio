@@ -1,0 +1,28 @@
+{
+  "commit": "lane",
+  "at": "2026-12-01T22:30:00Z",
+  "added": [
+    {
+      "words": "A Model picker at the top of the simulation's Behaviour pane: every creature take, grouped by creature; pick one and it takes the place of the model in the simulation, in its own scene",
+      "where": "[data-sim-swap]",
+      "open": [
+        "[data-home-key]",
+        "[data-hub-project='mod:lanterns']",
+        "[data-hub-scene='creature:shark']"
+      ],
+      "in": "Home → Lanterns → a creature's In its scene",
+      "explain": "Works for every creature model opened from Lanterns or the files, even one with no scene yet."
+    },
+    {
+      "words": "Scrap on every model tile in Lanterns: it asks once, then the model goes to the Trash (its files stay); Trash puts it back",
+      "where": "[data-hub-scrap]",
+      "open": [
+        "[data-home-key]",
+        "[data-hub-project='mod:lanterns']"
+      ],
+      "in": "Home → Lanterns → Models",
+      "explain": "Scrapped models also leave the simulation's Model picker."
+    }
+  ],
+  "removed": []
+}
