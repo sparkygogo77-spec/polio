@@ -50,7 +50,7 @@ function pickModel() {
   input.click();
 }
 
-const ask = (start: string) => () => leaveHome(() => { window.setTimeout(() => sayInLine(start), 0); });
+export const ask = (start: string) => () => leaveHome(() => { window.setTimeout(() => sayInLine(start), 0); });
 /** A new build of that kind, open on the board. */
 const newKind = (kind: "interface" | "button") => () => leaveHome(() => { focusFloating(null); const id = useBuilds.getState().createKind(kind); void useBuilds.getState().open(id); });
 const onBoard = (fn: (ctx: ActionContext) => void) => (ctx: ActionContext) => leaveHome(() => { focusFloating(null); fn(ctx); });

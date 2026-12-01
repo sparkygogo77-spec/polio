@@ -1,0 +1,9 @@
+{
+  "commit": "lane",
+  "at": "2026-11-30T19:00:00Z",
+  "added": [
+    { "words": "Home starts with My projects: Lanterns, each of your websites, the Builder, the Console helper and the Helper tray icon, all the same size, in four layouts to try (P1-P4)", "where": "[data-hub-projects]", "open": ["[data-home-key]"], "in": "Home (the house key in the bar) → My projects", "explain": "Your mod, your sites and Polio's own interfaces were in different places; now they are one tier of projects." },
+    { "words": "A New key on My projects lists what you can make: Blender models, animations, sound effects, graphics & VFX, menus, mod settings, websites, plus textures, music, items, worlds and posters", "where": "[data-hub-new]", "open": ["[data-home-key]"], "in": "Home → My projects → New", "explain": "One place to start anything; the ones marked NEW are options you said you were missing." }
+  ],
+  "removed": []
+}

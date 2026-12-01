@@ -1,0 +1,227 @@
+"use client";
+/**
+ * 🏠 HUB round hub-1: My projects, on Home (J, 30 Nov 2026; `projects.ts` has his words). Every project is the same
+ * size and tier: Lanterns, each website, and the Builder, Console helper and Helper tray icon interfaces. A New key,
+ * decorated, opens what can be made. Four takes on the arrangement (P1-P4), one press each, until J keeps one.
+ */
+import * as React from "react";
+import {
+  AppWindow, Box, Brush, Clapperboard, Flame, Gem, Globe, Image as ImageIcon, Lamp, Map as MapIcon, Menu, MonitorDot, Music, Plus,
+  Settings2, SquareTerminal, Volume2, Wand2, X,
+} from "lucide-react";
+import { useBuilds, kindOf } from "@/features/builds/store";
+import { focusFloating } from "@/features/models/float/store";
+import { openDock } from "@/features/agents/store";
+import { colourOf } from "@/features/agents/coordpanel/files/folders";
+import { readModelList, useModelList } from "@/features/agents/coordpanel/files/data";
+import { useFiles } from "@/features/agents/coordpanel/files/store";
+import { ask } from "@/features/home/kinds";
+import { leaveHome } from "@/features/home/store";
+import { create } from "zustand";
+import { myProjects, NEW_OPTIONS, PROJECT_TAKES, type HubProject, type NewOption, type ProjectTake } from "./hubData";
+
+const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)";
+const SANS = "Inter, system-ui, sans-serif";
+const TAKE_KEY = "polio.home.projects";
+
+const readTake = (): ProjectTake => {
+  try { const v = localStorage.getItem(TAKE_KEY); return (PROJECT_TAKES as readonly string[]).includes(v ?? "") ? (v as ProjectTake) : "P1"; } catch { return "P1"; }
+};
+export const useProjectsTier = create<{ take: ProjectTake; newOpen: boolean }>()(() => ({ take: typeof window === "undefined" ? "P1" : readTake(), newOpen: false }));
+export const setProjectTake = (take: ProjectTake) => { useProjectsTier.setState({ take }); try { localStorage.setItem(TAKE_KEY, take); } catch { /* this visit */ } };
+const toggleNew = () => useProjectsTier.setState((s) => ({ newOpen: !s.newOpen }));
+
+const PICS: Record<string, React.ComponentType<{ size?: number }>> = {
+  lantern: Lamp, mod: Gem, site: Globe, builder: AppWindow, console: SquareTerminal, tray: MonitorDot,
+  model: Box, animation: Clapperboard, sound: Volume2, vfx: Wand2, menu: Menu, settings: Settings2, texture: Brush, music: Music,
+  item: Gem, world: MapIcon, poster: ImageIcon, fire: Flame,
+};
+const Pic = ({ name, size }: { name: string; size: number }) => { const P = PICS[name] ?? Box; return <P size={size} />; };
+
+/** What a press on a project does: it opens that project where it lives today (its own page comes with the hub). */
+function openProject(p: HubProject) {
+  const [kind, id] = [p.id.slice(0, p.id.indexOf(":")), p.id.slice(p.id.indexOf(":") + 1)];
+  if (kind === "mod") return leaveHome(() => { openDock(); useFiles.setState({ open: true, at: [`models:${id}`] }); });
+  if (kind === "site") return leaveHome(() => { focusFloating(null); void useBuilds.getState().open(id); });
+  if (id === "builder") return leaveHome(() => focusFloating(null));
+  if (id === "console") return ask("Change the Console helper: ")();
+  return ask("Change the Helper tray icon: ")();
+}
+
+function useMyProjects(): HubProject[] {
+  const builds = useBuilds((s) => s.projects);
+  const list = useModelList((s) => s.list);
+  React.useEffect(() => { void readModelList(); }, []);
+  return React.useMemo(() => myProjects(list?.projects ?? null, builds.filter((b) => kindOf(b) === "site"), colourOf), [builds, list]);
+}
+
+const press: React.CSSProperties = { cursor: "pointer", transition: "transform 90ms ease, border-color 120ms ease, box-shadow 120ms ease" };
+const down = { onPointerDown: (e: React.PointerEvent<HTMLElement>) => { e.currentTarget.style.transform = "scale(0.97)"; }, onPointerUp: (e: React.PointerEvent<HTMLElement>) => { e.currentTarget.style.transform = ""; }, onPointerLeave: (e: React.PointerEvent<HTMLElement>) => { e.currentTarget.style.transform = ""; } };
+const sub = (p: HubProject) => (p.count ? `${p.what} · ${p.count} models` : p.what);
+/** The New key's decoration: a turning rainbow rim (a transform on a masked wedge, never a repainted gradient). */
+const RIM = "conic-gradient(from 0deg, #ff5fd2, #ffcf3a, #7dff8a, #38d6ff, #b28cff, #ff5fd2)";
+
+function NewRim({ radius }: { radius: number | string }) {
+  return (
+    <span aria-hidden style={{ position: "absolute", inset: -1, borderRadius: radius, padding: 2, overflow: "hidden", WebkitMask: "linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0)", WebkitMaskComposite: "xor", maskComposite: "exclude", pointerEvents: "none" }}>
+      <span data-hub-new-rim="" style={{ position: "absolute", left: "50%", top: "50%", width: "300%", aspectRatio: "1", translate: "-50% -50%", background: RIM, animation: "hub-spin 6s linear infinite" }} />
+    </span>
+  );
+}
+
+/* ---- one project, drawn per take; every project the same size in a take ---- */
+
+function Card({ p }: { p: HubProject }) {
+  return (
+    <button type="button" data-hub-project={p.id} data-what={p.what} title={p.hint} onClick={() => openProject(p)} {...down}
+      style={{ ...press, width: 176, height: 118, flex: "none", display: "flex", flexDirection: "column", justifyContent: "space-between", padding: "14px 14px 12px", borderRadius: 14, border: `1px solid ${EDGE}`, boxShadow: `inset 0 3px 0 ${p.colour}, 0 0 18px ${p.colour}18`, background: "rgba(10,8,26,0.5)", color: INK, textAlign: "left" }}>
+      <span style={{ color: p.colour, display: "grid" }}><Pic name={p.icon} size={28} /></span>
+      <span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+        <span style={{ font: `800 15px ${SANS}`, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.name}</span>
+        <span style={{ color: DIM, font: `500 11px ${SANS}` }}>{sub(p)}</span>
+      </span>
+    </button>
+  );
+}
+function NewCard({ w, h }: { w?: number; h: number }) {
+  const open = useProjectsTier((s) => s.newOpen);
+  return (
+    <button type="button" data-hub-new="" aria-expanded={open} title="Make something new" onClick={toggleNew} {...down}
+      style={{ ...press, position: "relative", width: w ?? "auto", height: h, flex: "none", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 8, borderRadius: 14, border: "none", background: "radial-gradient(circle at 50% 40%, rgba(255,207,106,0.18), rgba(10,8,26,0.55) 70%)", color: INK }}>
+      <NewRim radius={14} />
+      <span style={{ display: "grid", placeItems: "center", width: 38, height: 38, borderRadius: 19, background: "#ffcf6a", color: "#140b02" }}><Plus size={22} strokeWidth={3} /></span>
+      <span style={{ font: `800 15px ${SANS}` }}>New</span>
+    </button>
+  );
+}
+
+/* P1 · Shelf: one row of equal cards, New at the end. */
+function TakeP1({ list }: { list: HubProject[] }) {
+  return <div className="no-bars" style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>{list.map((p) => <Card key={p.id} p={p} />)}<NewCard w={176} h={118} /></div>;
+}
+
+/* P2 · Orbit: the projects as equal planets on one ring round New, the sun. */
+function TakeP2({ list }: { list: HubProject[] }) {
+  const W = 760, H = 300, rx = 320, ry = 112;
+  return (
+    <div style={{ position: "relative", width: W, height: H, margin: "0 auto", flex: "none" }}>
+      <span aria-hidden style={{ position: "absolute", left: W / 2 - rx, top: H / 2 - ry, width: rx * 2, height: ry * 2, borderRadius: "50%", border: "1px solid rgba(255,207,106,0.22)" }} />
+      <span style={{ position: "absolute", left: W / 2 - 58, top: H / 2 - 58 }}>
+        <button type="button" data-hub-new="" title="Make something new" onClick={toggleNew} {...down}
+          style={{ ...press, position: "relative", width: 116, height: 116, borderRadius: 58, border: "none", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4, background: "radial-gradient(circle at 45% 40%, #fff3c4, #ffcf6a 38%, #ff9238 70%, rgba(255,146,56,0.2))", boxShadow: "0 0 48px rgba(255,190,90,0.45)", color: "#140b02" }}>
+          <NewRim radius={58} />
+          <Plus size={30} strokeWidth={3} /><span style={{ font: `800 15px ${SANS}` }}>New</span>
+        </button>
+      </span>
+      {list.map((p, i) => {
+        const a = -Math.PI / 2 + (i / list.length) * Math.PI * 2;
+        const x = W / 2 + rx * Math.cos(a), y = H / 2 + ry * Math.sin(a);
+        return (
+          <button key={p.id} type="button" data-hub-project={p.id} data-what={p.what} title={p.hint} onClick={() => openProject(p)} {...down}
+            style={{ ...press, position: "absolute", left: x - 55, top: y - 34, width: 110, display: "flex", flexDirection: "column", alignItems: "center", gap: 5, border: "none", background: "transparent", color: INK, padding: 0 }}>
+            <span style={{ display: "grid", placeItems: "center", width: 50, height: 50, borderRadius: 25, color: p.colour, background: `radial-gradient(circle at 35% 30%, ${p.colour}44, rgba(10,8,26,0.85) 72%)`, border: `1px solid ${p.colour}88`, boxShadow: `0 0 16px ${p.colour}44` }}><Pic name={p.icon} size={22} /></span>
+            <span style={{ font: `700 12px ${SANS}`, maxWidth: 110, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.name}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/* P3 · Big tiles: a grid of wide equal tiles with room for what each holds; New is the first tile. */
+function TakeP3({ list }: { list: HubProject[] }) {
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))", gap: 12 }}>
+      <NewCard h={92} />
+      {list.map((p) => (
+        <button key={p.id} type="button" data-hub-project={p.id} data-what={p.what} title={p.hint} onClick={() => openProject(p)} {...down}
+          style={{ ...press, height: 92, display: "flex", alignItems: "center", gap: 14, padding: "0 16px", borderRadius: 14, border: `1px solid ${EDGE}`, boxShadow: `inset 4px 0 0 ${p.colour}`, background: "rgba(10,8,26,0.5)", color: INK, textAlign: "left" }}>
+          <span style={{ display: "grid", placeItems: "center", width: 52, height: 52, flex: "none", borderRadius: 12, color: p.colour, background: `${p.colour}1c` }}><Pic name={p.icon} size={28} /></span>
+          <span style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0 }}>
+            <span style={{ font: `800 16px ${SANS}`, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.name}</span>
+            <span style={{ color: DIM, font: `500 11.5px ${SANS}` }}>{sub(p)}</span>
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/* P4 · Dock: round keys in one strip, name under each, New first; the least height, Home's kinds stay in view. */
+function TakeP4({ list }: { list: HubProject[] }) {
+  return (
+    <div className="no-bars" style={{ display: "flex", gap: 18, alignItems: "flex-start", overflowX: "auto", padding: "4px 2px" }}>
+      <button type="button" data-hub-new="" title="Make something new" onClick={toggleNew} {...down}
+        style={{ ...press, width: 84, flex: "none", display: "flex", flexDirection: "column", alignItems: "center", gap: 6, border: "none", background: "transparent", color: INK, padding: 0 }}>
+        <span style={{ position: "relative", display: "grid", placeItems: "center", width: 64, height: 64, borderRadius: 32, background: "radial-gradient(circle, rgba(255,207,106,0.3), rgba(10,8,26,0.7) 70%)", color: "#ffcf6a" }}><NewRim radius={32} /><Plus size={28} strokeWidth={3} /></span>
+        <span style={{ font: `800 12px ${SANS}` }}>New</span>
+      </button>
+      {list.map((p) => (
+        <button key={p.id} type="button" data-hub-project={p.id} data-what={p.what} title={`${p.what} · ${p.hint}`} onClick={() => openProject(p)} {...down}
+          style={{ ...press, width: 84, height: 118, flex: "none", display: "flex", flexDirection: "column", alignItems: "center", gap: 6, border: "none", background: "transparent", color: INK, padding: 0 }}>
+          <span style={{ display: "grid", placeItems: "center", width: 64, height: 64, borderRadius: 32, color: p.colour, border: `1px solid ${p.colour}99`, background: "rgba(10,8,26,0.6)", boxShadow: `0 0 14px ${p.colour}33` }}><Pic name={p.icon} size={28} /></span>
+          <span style={{ font: `700 12px ${SANS}`, maxWidth: 84, textAlign: "center", lineHeight: 1.2 }}>{p.name}</span>
+          <span style={{ color: DIM, font: `500 10.5px ${SANS}`, marginTop: -3 }}>{p.what}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/* ---- New: what can be made; J named the first seven, the rest are the ones he felt were missing ---- */
+
+function NewSheet() {
+  const go = (o: NewOption) => ask(o.start)();
+  return (
+    <div data-hub-new-sheet="" style={{ display: "flex", flexDirection: "column", gap: 10, padding: 14, borderRadius: 14, border: `1px solid ${EDGE}`, background: "rgba(10,8,26,0.55)" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <span style={{ color: INK, font: `800 15px ${SANS}` }}>Make something new</span>
+        <button type="button" aria-label="Close" onClick={toggleNew} style={{ ...press, marginLeft: "auto", width: 26, height: 26, borderRadius: 7, border: `1px solid ${EDGE}`, background: "transparent", color: DIM, display: "grid", placeItems: "center" }}><X size={14} /></button>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 8 }}>
+        {NEW_OPTIONS.map((o) => (
+          <button key={o.id} type="button" data-hub-new-option={o.id} data-asked={o.asked ? "" : undefined} title={o.hint} onClick={() => go(o)} {...down}
+            style={{ ...press, display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderRadius: 11, border: `1px solid ${o.colour}66`, background: "rgba(8,6,20,0.55)", color: INK, textAlign: "left" }}>
+            <span style={{ color: o.colour, display: "grid", flex: "none" }}><Pic name={o.icon} size={22} /></span>
+            <span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+              <span style={{ font: `700 13.5px ${SANS}` }}>{o.label}{o.asked ? null : <span title="One you felt was missing" style={{ marginLeft: 6, color: "#ffcf6a", font: `800 10px ${SANS}` }}>NEW</span>}</span>
+              <span style={{ color: DIM, font: `500 11px ${SANS}` }}>{o.hint}</span>
+            </span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** The tier at the top of Home: My projects in the take J has on, the four take keys, and New's sheet when open. */
+export function ProjectsTier() {
+  const take = useProjectsTier((s) => s.take);
+  const newOpen = useProjectsTier((s) => s.newOpen);
+  const list = useMyProjects();
+  const body: Record<ProjectTake, React.ReactNode> = { P1: <TakeP1 list={list} />, P2: <TakeP2 list={list} />, P3: <TakeP3 list={list} />, P4: <TakeP4 list={list} /> };
+  return (
+    <section data-hub-projects="" data-take={take} style={{ display: "flex", flexDirection: "column", gap: 12, padding: "16px 36px 6px" }}>
+      <style>{"@keyframes hub-spin{to{rotate:360deg}}"}</style>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, paddingRight: 190 }}>
+        <span style={{ color: DIM, font: `700 11px ${SANS}`, letterSpacing: 1.2, textTransform: "uppercase" }}>My projects</span>
+        <span data-hub-takes="" style={{ display: "flex", gap: 4 }}>
+          {PROJECT_TAKES.map((t) => (
+            <button key={t} type="button" data-hub-take={t} aria-pressed={t === take} title={`Projects take ${t}`} onClick={() => setProjectTake(t)} {...down}
+              style={{ ...press, minWidth: 28, height: 22, borderRadius: 6, border: `1px solid ${t === take ? "#ffcf6a" : EDGE}`, background: "transparent", color: t === take ? "#ffcf6a" : DIM, font: `800 11px ${SANS}` }}>{t}</button>
+          ))}
+        </span>
+      </div>
+      {body[take]}
+      {newOpen ? <NewSheet /> : null}
+    </section>
+  );
+}
+
+if (typeof window !== "undefined") {
+  (window as unknown as { __hub?: unknown }).__hub = {
+    take: setProjectTake,
+    newOpen: (on: boolean) => useProjectsTier.setState({ newOpen: on }),
+    state: () => ({ ...useProjectsTier.getState(), projects: [...document.querySelectorAll("[data-hub-project]")].map((e) => e.getAttribute("data-hub-project")) }),
+  };
+}
