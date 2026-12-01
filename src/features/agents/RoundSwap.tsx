@@ -24,6 +24,7 @@
  * behind "Your drawing".
  */
 import * as React from "react";
+import { VerdictButtons } from "@/features/verdict/VerdictButtons";
 import { createPortal } from "react-dom";
 import { HELPER_ORIGIN } from "./context";
 import { ASK_URL } from "./Decisions";
@@ -317,7 +318,8 @@ export function RoundGrid({ slide, base, onChoose, onAnswer }: { slide: Slide; b
   const nat = useNatural(urls);
   const first = options.find((o) => pictureKind(o.picture) === "image");
   const aspect = shapeOf(first ? nat[pictureUrl(base, first.picture)] : undefined, first?.crop ?? WHOLE);
-  const UNDER = 58, GAP = 12, SET_HEAD = 30;
+  /* 👍 VERDICT: room under each picture for its name and the three verdict buttons. */
+  const UNDER = 84, GAP = 12, SET_HEAD = 30;
   /* 🧩 SETPICK: a several-set round is one row a set, each under its own line (what it asks, and what J chose). */
   const sets = setsOf(slide);
   const widest = Math.min(RING_MAX, Math.max(1, ...sets.map((x) => x.options.length)));
@@ -345,15 +347,15 @@ export function RoundGrid({ slide, base, onChoose, onAnswer }: { slide: Slide; b
               const r = roundOfSlide(slide);
               return r ? <ClipOption round={r} optionKey={o.key} picture={o.picture} file={clips[o.key]} w={fit.pw} h={fit.ph} style={{ borderRadius: 4, ...(o.chosen ? { boxShadow: "0 0 0 2px #3dffae" } : null) }} fallback={pic} /> : pic; })()} />
         </button>
-        <div className="flex min-w-0 items-center gap-2" style={{ height: UNDER - 8 }}>
+        <div className="flex min-w-0 items-center gap-2" style={{ height: 30 }}>
           <span className="min-w-0 flex-1 truncate" title={o.desc || o.label} style={{ fontSize: 13, color: INK, textShadow: "0 1px 3px #000" }}>
             <b>{o.key.toUpperCase()}</b> {o.label}{o.pick ? <span data-round-pick="" className="ml-1 rounded-full px-1.5 font-bold" style={{ fontSize: 10, color: "#04140b", background: "#3dffae", textShadow: "none" }}>pick</span> : null}
           </span>
           {modelTake(o, HELPER_ORIGIN) ? <button type="button" data-round-model={o.key} title="This option in the model view (pause and slider)" onClick={() => setSaid(openTake(o))} className="shrink-0" style={modelKey}>▶ Model</button> : null}
-          <button type="button" data-manager-slide-choose={o.key} data-round-chosen={o.chosen ? "" : undefined} aria-pressed={o.set ? o.chosen : undefined} className="shrink-0 rounded-md font-black"
-            style={{ padding: "4px 14px", fontSize: 13, color: o.chosen ? "#04140b" : "#04121c", background: o.chosen ? "#3dffae" : "#fff", textShadow: "none" }}
-            onClick={() => void onChoose(slide, o.key).then(setSaid)}>{o.chosen ? "✓ Chosen" : "Choose"}</button>
+          {o.chosen ? <span data-round-chosen="" className="shrink-0 rounded-full px-2 font-bold" style={{ fontSize: 11, color: "#04140b", background: "#3dffae", textShadow: "none" }}>✓ Chosen</span> : null}
         </div>
+        {/* 👍 VERDICT: Pick, Bad attempt, Try again on every take; a Pick chooses it the way Choose did. */}
+        <VerdictButtons question={o.set ? `${slide.id}/${o.set}` : slide.id} option={o.key} answer={false} size="tiny" pickAttrs={{ "data-manager-slide-choose": o.key }} onSent={(l) => { if (l === "pick") void onChoose(slide, o.key).then(setSaid); }} />
       </div>
     );
   };

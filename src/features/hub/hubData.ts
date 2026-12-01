@@ -96,7 +96,8 @@ export function modLibrary(groups: readonly LibGroup[], done: readonly string[] 
   for (const g of groups) {
     if (g.name.toLowerCase() !== CREATURE_AREA) continue;
     for (const f of g.models) {
-      const c = f.path.split("/")[1]?.toLowerCase();
+      /* 📡 FEEDIN 2 (J, 1 Dec: two crab tiles): "spider_crab", "Spider Crab" and "spidercrab" are one creature. */
+      const c = f.path.split("/")[1]?.toLowerCase().replace(/[^a-z0-9]/g, "");
       if (c && f.path.split("/").length >= 3 && !/^env_/i.test(f.name)) (creatures.get(c) ?? creatures.set(c, []).get(c)!).push(f);
     }
   }
