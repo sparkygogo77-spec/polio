@@ -1,0 +1,12 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T01:00:00Z",
+  "added": [
+    { "words": "Point at a chat's red Asking you line: its newest question's pictures open beside the column; the scroll wheel goes through its open questions; a press opens that question whole in the workspace", "where": "[data-chat-ask]", "open": [], "in": "C-Panel → a chat asking you → its red Asking you line", "explain": "You asked for the pictures on hover over the red alert, the wheel to cycle its questions and a click to take you to the question." },
+    { "words": "A chat's status box and its terminal are one box: shut it shows only its status lines; press it and the same box grows with the chat's history above, its news at the foot, then the input line and the options", "where": "[data-chat-box]", "open": [], "in": "C-Panel → press a chat's status lines", "explain": "You said the input line, terminal and options should not be there unless you open it, and the two boxes should be one." },
+    { "words": "A chat's status lines put the newest step at the bottom", "where": "[data-news-order]", "open": [], "in": "C-Panel → any chat's status lines", "explain": "You asked for recent news at the bottom, so an opened box reads down from its history into its news." }
+  ],
+  "removed": [
+    { "words": "The input line, End and Aa no longer show on a chat's pane until you open its box", "in": "C-Panel → a chat pane" }
+  ]
+}
