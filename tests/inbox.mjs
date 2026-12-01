@@ -175,7 +175,7 @@ check("the answered one is folded away", c?.answered === "1" && !c.cards.some((x
 await shot("2-questions");
 
 /* 4. Answering. */
-await page.locator('[data-inbox-question="shelf-order"] [data-inbox-choose="b"]').click();
+await page.locator('[data-inbox-question="shelf-order"] [data-inbox-choose="b"]').dblclick();
 await page.waitForFunction(() => !document.querySelector('[data-inbox-question="shelf-order"]'), null, { timeout: 10_000 }).catch(() => {});
 check("a press on an option writes the answer through the Helper", question("shelf-order").answer === "b" && Math.abs(Date.parse(question("shelf-order").answeredAt) - Date.now()) < 20_000 && posts.some((p) => p.path === "/lanes/answer" && p.body.id === "shelf-order" && p.body.answer === "b"), JSON.stringify(posts));
 check("…and nothing else in the file", question("shelf-size").answer === "" && question("card-look").answer === "" && lanesNow().coordinators[0].chats.length === 3);
