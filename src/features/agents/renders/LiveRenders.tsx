@@ -5,22 +5,24 @@
  * frame or preview it wrote, the chat (emoji, code word, its coordinator's colour), what it is making, frame n of m
  * and minutes. Data: the Helper's GET /lanes/renders and /lanes/renders/<LANE>.png (helper/server/renders.ts).
  *
- * Cost: shut, it reads nothing. Open with nothing running, one small question every 15 s. While a job runs, twice a
+ * Cost: closed (or its tab not in front), it reads nothing. Open with nothing running, one small question every 15 s. While a job runs, twice a
  * second, and the picture is fetched only when the job wrote a new one (its `v` moved). Hidden tab: nothing.
  *
- * Mounting: 🪟 WORKSPACE4 owns the workspace host. This file only exports the tile, its open state and `openLiveRenders`;
- * the host shows `<LiveRenders onClose={…} />` while `useLiveRenders` says open.
+ * Mounting: through 🪟 WORKSPACE4's host. The route `/renders` (agents/index.ts, `workspace: true`) opens it as a tab
+ * beside the coordinator; the host draws its × (Esc never closes a page, J 1 Dec). It opens only when J asks (side nav
+ * "Live renders", or the command), never by itself (J, 18 Nov: things open only on his press). While exactly one job
+ * runs, the tab names that chat as its owner, so Mark up on it goes to the modelling chat.
  */
 import * as React from "react";
 import { create } from "zustand";
-import { X } from "lucide-react";
+import { useWorkspaceOwner } from "@/core/shell/workspacePages";
+import type { RouteProps } from "@/core/types";
 import { HELPER_ORIGIN } from "../context";
 import { useLive } from "../feed";
 import type { LaneChat, LanesFeed } from "../lanes";
 import { nextPoll, pictureOf, progressOf, rowsOf, shareOf, type RenderRow } from "./renderRows";
 
-export const useLiveRenders = create<{ open: boolean; rows: RenderRow[]; readAt: number }>(() => ({ open: false, rows: [], readAt: 0 }));
-export const openLiveRenders = (open = true) => useLiveRenders.setState({ open });
+export const useLiveRenders = create<{ rows: RenderRow[]; readAt: number }>(() => ({ rows: [], readAt: 0 }));
 
 async function readOnce(origin: string) {
   try {
@@ -30,24 +32,22 @@ async function readOnce(origin: string) {
   } catch { /* no Helper: keep what we had, it goes stale and drops */ }
 }
 
-/** Polls while the tile is open and the tab visible; quick only while something runs. */
+/** Polls while the tile is drawn (its tab in front) and the browser tab visible; quick only while something runs. */
 function useRenderPoll(origin: string) {
-  const open = useLiveRenders((s) => s.open);
   React.useEffect(() => {
-    if (!open) return;
     let timer: ReturnType<typeof setTimeout> | null = null, gone = false;
     const step = async () => {
       if (gone) return;
       const visible = document.visibilityState !== "hidden";
       if (visible) await readOnce(origin);
-      const wait = nextPoll(useLiveRenders.getState().rows, visible, useLiveRenders.getState().open) ?? 2_000;
+      const wait = nextPoll(useLiveRenders.getState().rows, visible, true) ?? 2_000;
       if (!gone) timer = setTimeout(step, wait);
     };
     void step();
     const wake = () => { if (document.visibilityState !== "hidden" && timer) { clearTimeout(timer); void step(); } };
     document.addEventListener("visibilitychange", wake);
     return () => { gone = true; if (timer) clearTimeout(timer); document.removeEventListener("visibilitychange", wake); };
-  }, [open, origin]);
+  }, [origin]);
 }
 
 /** The chat behind a lane code: its emoji, code word and its coordinator's colour. */
@@ -78,24 +78,18 @@ function Card({ r, feed, origin }: { r: RenderRow; feed: LanesFeed | null; origi
   );
 }
 
-/** The tile. `onClose` comes from the workspace host (× and Esc close it back to the last view). */
-export function LiveRenders({ onClose, origin = HELPER_ORIGIN }: { onClose?: () => void; origin?: string }) {
+/** The tile, drawn by the workspace host as the `/renders` page (the host's × closes it). */
+export function LiveRenders({ origin = HELPER_ORIGIN }: { origin?: string }) {
   useRenderPoll(origin);
   const rows = useLiveRenders((s) => s.rows);
   const readAt = useLiveRenders((s) => s.readAt);
   const feed = useLive((s) => s.lanes.feed);
-  const close = React.useCallback(() => { openLiveRenders(false); onClose?.(); }, [onClose]);
-  React.useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, [close]);
+  const only = rows.length === 1 ? rows[0]! : null;
+  const owner = only ? `${chatOf(feed, only.lane).chat?.emoji ?? "🎬"} ${only.lane}` : undefined;
+  useWorkspaceOwner(owner, "Live renders");
   return (
     <section data-live-renders className="flex h-full min-h-0 flex-col gap-3 overflow-auto p-4 text-white">
-      <header className="flex items-center justify-between">
-        <h2 className="m-0 text-sm font-semibold">Live renders</h2>
-        <button type="button" aria-label="Close live renders" data-live-renders-close onClick={close} className="rounded-md p-1 text-white/70 hover:bg-white/10 hover:text-white"><X className="size-4" /></button>
-      </header>
+      <h2 className="m-0 text-sm font-semibold">Live renders</h2>
       {rows.length ? (
         <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))" }}>
           {rows.map((r) => <Card key={r.lane} r={r} feed={feed} origin={origin} />)}
@@ -106,3 +100,6 @@ export function LiveRenders({ onClose, origin = HELPER_ORIGIN }: { onClose?: () 
     </section>
   );
 }
+
+/** The `/renders` route's page. */
+export function LiveRendersPage(_: RouteProps) { return <LiveRenders />; }
