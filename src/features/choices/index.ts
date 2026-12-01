@@ -18,8 +18,8 @@ export const choices = defineFeature({
   tags: ["choices", "options", "pick", "lab"],
   hidden: true,
   routes: [
-    { path: "/choices-lab", component: ChoicesLab, title: "Choices lab" },
-    { path: "/choices-lab/:way", component: ChoicesLab, title: "Choices lab" },
+    { path: "/choices-lab", component: ChoicesLab, title: "Choices lab", workspace: true }, /* 🪟 WORKSPACE4: opens beside the coordinator */
+    { path: "/choices-lab/:way", component: ChoicesLab, title: "Choices lab", workspace: true },
   ],
   commands: [
     {

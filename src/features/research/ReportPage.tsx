@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import type { RouteProps } from "@/core/types";
 import { progressOf, sourceUse, type ResearchDoc, type Section, type Source } from "./format";
 import { useResearchDoc } from "./live";
+import { useWorkspaceOwner } from "@/core/shell/workspacePages";
+import { chatOf } from "./format";
 import { Closing, Header, SourceChip, Styles, Switch, ThoughtLine, useLook, useReplay } from "./parts";
 
 /**
@@ -20,6 +22,8 @@ export function ReportPage({ params }: RouteProps) {
   const { doc: live, reached } = useResearchDoc(id);
   const { view: doc, playing, play, stop } = useReplay(live);
   const [look, setLook] = useLook("polio.research.reportLook", 2);
+  /* 🪟 WORKSPACE4: in the workspace, marks on this report go to the chat that writes it. */
+  useWorkspaceOwner(chatOf(live), live?.title);
   if (!doc) return <div className="rs-page" style={{ padding: 24, color: "var(--fg-muted)" }}><Styles />{reached ? `No report called ${id} yet.` : "Reading the report…"}</div>;
   const p = progressOf(doc);
   return (

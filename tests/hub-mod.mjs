@@ -71,6 +71,16 @@ try {
   const states = await page.evaluate(() => [...document.querySelectorAll("[data-hub-model='creature:spider'] [data-hub-state]")].map((e) => e.getAttribute("data-hub-state")));
   check("6c. The spider's states (sleeping, attacking, travelling) are rows on its one tile", ["sleep", "attack", "travel"].every((x) => states.includes(x)) && (await page.locator("[data-hub-model='creature:spidercrab']").count()) === 1, states.join(","));
   if (helper) {
+    await page.click("[data-hub-scene='creature:spider']");
+    await page.waitForSelector("[data-hub-sandbox]", { timeout: 10_000 }).catch(() => {});
+    const sb = await page.waitForFunction(() => { const w = window.__creatures; const n = document.querySelector("[data-hub-sandbox-note]")?.textContent ?? ""; return w && n && !/loading/.test(n) ? { scene: document.querySelector("[data-hub-sandbox]").getAttribute("data-scene"), course: w.world.course?.id, note: document.querySelector("[data-hub-sandbox-note]")?.textContent } : null; }, null, { timeout: 60_000 }).then((h) => h.jsonValue()).catch(() => null);
+    await page.waitForTimeout(4000);
+    const note = await page.evaluate(() => document.querySelector("[data-hub-sandbox-note]")?.textContent ?? "");
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/scene.png` });
+    check("6d. In its scene: the spider opens in the Creatures room, in the cave tunnel, its model loaded", sb?.scene === "tunnel" && (sb?.course === "tunnel" || /^cave-/.test(sb?.course ?? "")) /* 🕳 SIMROOM: the room then moves it into the big cave */ && !/did not load/.test(note), JSON.stringify(sb) + " " + note);
+    await page.click("[data-creatures-close]");
+    await page.waitForTimeout(500);
+    check("6e. Closing the scene goes back to the Lanterns page", !(await page.locator("[data-hub-sandbox]").count()) && (await page.locator("[data-hub-mod]").count()) === 1);
     /* 🏠 HUB 5 (J, 1 Dec): the shark opens in the workspace (not the whole page), in its ocean, shaded, with the Behaviour pane. */
     await page.click("[data-hub-scene='creature:shark']");
     const id = await page.waitForFunction(() => { const l = window.__floatModels?.list?.() ?? []; const m = l.find((x) => /megalodon|shark/i.test(x.name)); return m && window.__floatModels.world(m.id) ? m.id : null; }, null, { timeout: 120_000 }).then((h) => h.jsonValue()).catch(() => null);

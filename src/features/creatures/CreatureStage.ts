@@ -8,9 +8,42 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { ClipBody, loadLibrary, type Library } from "./clips";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { aim, bodyPos, breakBox, SENSE, STRIKE, frame, hipOf, place, remove, spawn, step, swing, walkPlayer, BLOCKS, SLOTS, type Creature, type Vec, type World } from "./brain";
+import { aim, bodyPos, breakBox, cast, SENSE, STRIKE, frame, hipOf, place, remove, spawn, step, swing, walkPlayer, BLOCKS, SLOTS, type Creature, type Vec, type World } from "./brain";
 
 const V = (v: Vec) => new THREE.Vector3(v[0], v[1], v[2]);
+
+/**
+ * 🕳 SIMROOM: the cave's stone. Every box is one draw of a unit cube scaled, so the blocks are drawn by the shader from
+ * the world position: each 1-block cell its own shade, a 4 × 4 speckle inside it, dark seams between blocks, stone
+ * above and blue-black deepslate below y -12 (a ragged line). Minecraft-like, with no texture to load.
+ */
+let caveMat: THREE.MeshLambertMaterial | null = null;
+function caveMaterial() {
+  if (caveMat) return caveMat;
+  const m = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vCaveW;\nvarying vec3 vCaveN;")
+      .replace("#include <project_vertex>", "#include <project_vertex>\nvec4 caveP = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\ncaveP = instanceMatrix * caveP;\n#endif\nvCaveW = (modelMatrix * caveP).xyz;\nvCaveN = objectNormal;");
+    sh.fragmentShader = sh.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vCaveW;\nvarying vec3 vCaveN;\nfloat caveH(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }")
+      .replace("#include <color_fragment>", [
+        "#include <color_fragment>",
+        "vec3 cn = abs(normalize(vCaveN));",
+        "vec3 cp = vCaveW - normalize(vCaveN) * 0.01;",
+        "vec3 cell = floor(cp);",
+        "float deep = step(cp.y + (caveH(vec3(cell.x, 0.0, cell.z)) - 0.5) * 3.0, -12.0);",
+        "vec3 stone = mix(vec3(0.47, 0.46, 0.44), vec3(0.24, 0.25, 0.29), deep);",
+        "float shade = 0.82 + 0.26 * caveH(cell);",
+        "float speck = 0.88 + 0.2 * caveH(floor(cp * 4.0));",
+        "vec3 f = abs(fract(cp) - 0.5);",
+        "float e = max(f.x * (1.0 - cn.x), max(f.y * (1.0 - cn.y), f.z * (1.0 - cn.z)));",
+        "float seam = 1.0 - 0.35 * smoothstep(0.44, 0.49, e);",
+        "diffuseColor.rgb = stone * shade * speck * seam;",
+      ].join("\n"));
+  };
+  return (caveMat = m);
+}
 const ROCK: Record<string, number> = { rock: 0x4d463c, ledge: 0x6e6050, pillar: 0x5a4b3a };
 const MOOD_EYE: Record<string, number> = { calm: 0xffc71a, hunting: 0xffa21a, enraged: 0xff2a1a };
 
@@ -40,7 +73,13 @@ export class CreatureStage {
     const obj = g.scene;
     /* Stood on the course's start, a little ahead of the spider, feet on the floor. */
     const box = new THREE.Box3().setFromObject(obj), k = this.w.course.start, n = this.models.length;
-    obj.position.set(k[0] + 10 + n * 8 - (box.min.x + box.max.x) / 2, k[1] - box.min.y, k[2] - (box.min.z + box.max.z) / 2);
+    /* 🕳 SIMROOM: round the start on a ring (the first one ahead of it), dropped onto the floor found there. */
+    const a = n * 1.3, rad = 8 + Math.floor(n / 5) * 6;
+    const x = k[0] + Math.cos(a) * rad, z = k[2] + Math.sin(a) * rad;
+    const hit = cast(this.w.boxes, [x, k[1] + 4, z], [0, -1, 0], 30, 0.1);
+    const floor = hit ? hit.point[1] : k[1];
+    obj.position.set(x - (box.min.x + box.max.x) / 2, floor - box.min.y, z - (box.min.z + box.max.z) / 2);
+    obj.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     this.scene.add(obj);
     let mixer: THREE.AnimationMixer | null = null;
     if (g.animations[0]) { mixer = new THREE.AnimationMixer(obj); mixer.clipAction(g.animations[0]).play(); }
@@ -128,6 +167,8 @@ export class CreatureStage {
   private mat(name: string, color: number, emissive = 0) {
     return (this.mats[name] ??= new THREE.MeshLambertMaterial({ color, emissive }));
   }
+  /** Draws the world's course now (not on the next frame), so a model added straight after stays. */
+  rebuild() { this.buildRoom(); }
   /** The course's rock (a new course throws the old away). Placed blocks are drawn on their own. */
   private buildRoom() {
     for (const m of this.roomMeshes) { this.scene.remove(m); m.traverse((o) => (o as THREE.Mesh).geometry?.dispose?.()); }
@@ -136,6 +177,10 @@ export class CreatureStage {
     this.clearModels();
     const course = this.w.course;
     this.courseSeen = course.id;
+    for (const l of this.lamps) this.scene.remove(l);
+    this.lamps = [];
+    this.dark = !!course.lamps;
+    if (course.lamps) { this.buildCave(); if (!this.firstPerson) this.home(); return; }
     for (const b of this.w.boxes) {
       if (b.kind === "block") continue;
       const size = [b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]];
@@ -154,6 +199,34 @@ export class CreatureStage {
     }
     if (!this.firstPerson) this.home();
   }
+  private lamps: THREE.Object3D[] = [];
+  /** A dark course (the cave): lit by its lamps and a lantern on the camera, not by the hour. */
+  private dark = false;
+  private lantern = new THREE.PointLight(0xffe6c4, 9, 22, 1.7);
+  private buildCave() {
+    const rock = this.w.boxes.filter((b) => b.kind !== "block");
+    const mesh = new THREE.InstancedMesh(this.cube, caveMaterial(), rock.length);
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), sc = new THREE.Vector3();
+    rock.forEach((b, i) => {
+      pos.set((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2);
+      sc.set(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]);
+      mesh.setMatrixAt(i, m.compose(pos, q, sc));
+    });
+    mesh.castShadow = true; mesh.receiveShadow = true;
+    mesh.computeBoundingSphere();
+    this.scene.add(mesh); this.roomMeshes.push(mesh);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    /* Warm lamps in the chambers; the hall's one throws shadows (one shadow light keeps it quick). */
+    (this.w.course.lamps ?? []).forEach((at, i) => {
+      const l = new THREE.PointLight(i === 0 ? 0xffd2a0 : 0xa8c8ff, i === 0 ? 70 : 28, i === 0 ? 55 : 30, 1.6);
+      l.position.set(at[0], at[1], at[2]);
+      if (i === 0) { l.castShadow = true; l.shadow.mapSize.set(1024, 1024); l.shadow.bias = -0.002; l.shadow.camera.near = 0.5; l.shadow.camera.far = 60; }
+      const glow = new THREE.Mesh(new THREE.OctahedronGeometry(0.45), new THREE.MeshBasicMaterial({ color: i === 0 ? 0xffd9a0 : 0xbfe0ff }));
+      glow.position.copy(l.position);
+      this.scene.add(l, glow); this.lamps.push(l, glow);
+    });
+  }
   /** The course's own camera. */
   home() {
     const v = this.w.course.view;
@@ -162,6 +235,7 @@ export class CreatureStage {
   }
   /** Cut-away: rock wholly outside the course's inside, on the side the camera is, steps out of the way. */
   private cutAway() {
+    if (this.dark) return;
     const c = this.camera.position.toArray() as Vec, { min, max } = this.w.course.inner;
     for (const x of this.walls) {
       let hide = false;
@@ -365,6 +439,15 @@ export class CreatureStage {
   }
   /** The hour: the sun goes round, dusk is orange, night is a dark blue with a little moonlight. */
   private light() {
+    if (this.dark) {
+      this.sun.intensity = 0; this.hemi.intensity = 0.12; this.hemi.color.setRGB(0.55, 0.6, 0.85);
+      if (!this.lantern.parent) this.camera.add(this.lantern);
+      this.lantern.visible = true;
+      this.renderer.setClearColor(0x020203, 1);
+      return;
+    }
+    this.lantern.visible = false;
+    this.renderer.shadowMap.enabled = false;
     const h = this.w.hour, a = ((h - 6) / 12) * Math.PI, up = Math.sin(a);
     const day = Math.max(0, Math.min(1, up * 2 + 0.3)), dusk = h > 4 && h < 20 ? Math.max(0, 1 - Math.abs(up) * 3) : 0;
     this.sun.position.set(Math.cos(a) * 50, Math.max(5, up * 60), 20);

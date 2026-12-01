@@ -17,8 +17,10 @@ import { closeSkillTree, useSkillTree } from "./skilltree/store";
 import { setColumns, useFloatModels } from "../models/float/store";
 import { useFiles } from "./coordpanel/files/store";
 import { useLibraryAt } from "../modlib/at";
+import { showPages, useWorkspacePages } from "@/core/shell/workspacePages";
 
-export type WorkspaceWho = "round" | "check" | "model" | "inbox" | "graphs" | "skilltree";
+/* 🪟 WORKSPACE4: "page", the tabs of pages opened beside the coordinator (`core/shell/workspacePages.ts`). */
+export type WorkspaceWho = "round" | "check" | "model" | "inbox" | "graphs" | "skilltree" | "page";
 
 /** What is in the workspace now, or null when the board shows. */
 export const useWorkspace = create<{ who: WorkspaceWho | null }>(() => ({ who: null }));
@@ -34,6 +36,8 @@ add("inbox", closeInbox);
 add("graphs", () => openGraphs(false));
 add("skilltree", closeSkillTree);
 add("model", () => { if (useFloatModels.getState().columns.length) setColumns([]); });
+/* Pages are hidden, not closed: their tabs stay, and the "pages open" chip brings them back. */
+add("page", () => showPages(false));
 
 /** `who` opened: it is the one thing in the workspace, and every other view shuts. */
 export function claimWorkspace(who: WorkspaceWho) {
@@ -110,6 +114,7 @@ if (typeof window !== "undefined") {
   watch(useInbox, "inbox", (s) => s.open !== null || s.folder !== null);
   watch(useGraphs, "graphs", (s) => s.open);
   watch(useSkillTree, "skilltree", (s) => s.owner !== null);
+  watch(useWorkspacePages, "page", (s) => s.shown && s.tabs.length > 0);
   watch(useFloatModels, "model", (s) => s.columns.length > 0);
   useWorkspace.subscribe(followWhatIsOpen);
   useFloatModels.subscribe((s, prev) => { if (s.columns !== prev.columns || s.models !== prev.models) followWhatIsOpen(); });

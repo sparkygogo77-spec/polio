@@ -22,7 +22,7 @@ export type Situation = string;
 /** A situation button: where the creature is put and where its target goes. */
 export type Spot = { id: string; label: string; what: string; pos: Vec; n: Vec; face: Vec; marker: Vec };
 /** A world to test in: its rock, its inside, where things start, the camera, its situations. */
-export type Course = { id: string; label: string; what: string; boxes: Box[]; inner: { min: Vec; max: Vec }; start: Vec; player: Vec; yaw: number; view: { pos: Vec; target: Vec }; spots: Spot[] };
+export type Course = { id: string; label: string; what: string; boxes: Box[]; inner: { min: Vec; max: Vec }; start: Vec; player: Vec; yaw: number; view: { pos: Vec; target: Vec }; spots: Spot[]; /** 🕳 SIMROOM: a dark course lit only by these (the cave). */ lamps?: Vec[]; seed?: number };
 export type Leg = {
   side: 1 | -1; k: number; foot: Vec; from: Vec; to: Vec; t: number; dur: number; lift: number;
   lifted: boolean; trigger: number; wake: number; gone: boolean; settle: number;
@@ -82,8 +82,27 @@ export function room(): Box[] {
   ];
 }
 const E = 1e-4;
+const inBox = (b: Box, p: Vec) => p[0] > b.min[0] + E && p[0] < b.max[0] - E && p[1] > b.min[1] + E && p[1] < b.max[1] - E && p[2] > b.min[2] + E && p[2] < b.max[2] - E;
+/* 🕳 SIMROOM: a big cave is thousands of boxes; a grid of 8-block cells finds the few near a point (small worlds stay a plain loop). */
+const CELL = 8;
+type Index = { n: number; cells: Map<number, Box[]> };
+const indexes = new WeakMap<Box[], Index>();
+const cellKey = (i: number, j: number, k: number) => ((i + 1024) * 2048 + (j + 1024)) * 2048 + (k + 1024);
+function addToIndex(ix: Index, b: Box) {
+  const lo = b.min.map((v) => Math.floor(v / CELL)), hi = b.max.map((v) => Math.floor((v - E) / CELL));
+  for (let i = lo[0]!; i <= hi[0]!; i++) for (let j = lo[1]!; j <= hi[1]!; j++) for (let k = lo[2]!; k <= hi[2]!; k++) {
+    const key = cellKey(i, j, k), list = ix.cells.get(key);
+    if (list) list.push(b); else ix.cells.set(key, [b]);
+  }
+}
 export function solidAt(boxes: Box[], p: Vec): Box | null {
-  for (const b of boxes) if (p[0] > b.min[0] + E && p[0] < b.max[0] - E && p[1] > b.min[1] + E && p[1] < b.max[1] - E && p[2] > b.min[2] + E && p[2] < b.max[2] - E) return b;
+  if (boxes.length < 64) { for (const b of boxes) if (inBox(b, p)) return b; return null; }
+  let ix = indexes.get(boxes);
+  /* Placed blocks are pushed on the end: add only those; anything else (a new array) builds it again. */
+  if (!ix || ix.n > boxes.length) { ix = { n: 0, cells: new Map() }; indexes.set(boxes, ix); }
+  while (ix.n < boxes.length) addToIndex(ix, boxes[ix.n++]!);
+  const list = ix.cells.get(cellKey(Math.floor(p[0] / CELL), Math.floor(p[1] / CELL), Math.floor(p[2] / CELL)));
+  if (list) for (const b of list) if (inBox(b, p)) return b;
   return null;
 }
 /** March from `from` along `dir` until inside rock; the last free point and the face normal it entered by. */

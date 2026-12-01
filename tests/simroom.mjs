@@ -67,6 +67,12 @@ if (BASE) {
     check("4. The coordinator console and the top bar stay seen and usable", s.consolePts > 0 && s.consoleFree >= s.consolePts - 1 && s.headerFree, JSON.stringify({ free: s.consoleFree, of: s.consolePts, header: s.headerFree }));
     check("5. Only the round is in the room: the spider's model, no stock spider, the Round chip", !!s.round && s.creatures === 0 && s.models.length <= 1, JSON.stringify({ round: s.round, creatures: s.creatures, models: s.models }));
     if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: `${SHOTS}/docked.png` }); }
+    const cv = await page.waitForFunction(() => { const w = window.__creatures; return w && /^cave-/.test(w.world.course.id) && w.stage.models.length ? { course: w.world.course.id, models: w.stage.models.map((m) => m.name), boxes: w.world.boxes.length } : null; }, null, { timeout: 60_000, polling: 500 }).then((h) => h.jsonValue()).catch(() => null);
+    check("5c. The room opens in the big generated cave, the round's model standing in it", !!cv && cv.boxes > 1000 && cv.models.length === 1, JSON.stringify(cv));
+    if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: `${SHOTS}/cave.png` }); }
+    await page.click("[data-creatures-newcave]");
+    const nc = await page.waitForFunction((was) => { const w = window.__creatures; return w.world.course.id !== was && w.stage.models.length ? { course: w.world.course.id, models: w.stage.models.length, seed: document.querySelector("[data-creatures-seed]")?.value } : null; }, cv?.course ?? "", { timeout: 30_000, polling: 500 }).then((h) => h.jsonValue()).catch(() => null);
+    check("5d. New cave: another seed, another cave, the model taken along, the seed shown", !!nc && /^cave-\d+$/.test(nc.course) && nc.course === `cave-${nc.seed}` && nc.models === 1, JSON.stringify(nc));
     const panel = async () => page.evaluate(() => !!document.querySelector("[data-creatures-rail],[data-creatures-icons],[data-creatures-tabs],[data-creatures-cards]"));
     const before = await panel();
     await page.click("[data-creatures-panel-toggle]");
