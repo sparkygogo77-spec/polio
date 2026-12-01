@@ -1,0 +1,25 @@
+{
+  "commit": "lane",
+  "at": "2026-12-01T21:00:00Z",
+  "added": [
+    {
+      "words": "A Source card floats beside a round's take in the model view and the sim box: the reference picture that take recreates and the chat's line on where it took inspiration; ‹ › step the round's takes and the card follows; drag it, fold it, or open the picture full size; a take with no reference says Free variation",
+      "where": "[data-source-card]",
+      "open": [],
+      "in": "Model view (a round's take) and the sim box",
+      "explain": "You asked to see exactly what each take tried to recreate, while still allowing variation. It shows once a chat writes ref and why on its round's takes (🦵 SPIDERLEGS is first)."
+    },
+    {
+      "words": "In the Feed each take of such a round says what it recreates, with the reference small beside it, or Free variation",
+      "where": "[data-feed-recreates]",
+      "open": [
+        "[data-home-key]",
+        "[data-hub-project='mod:lanterns']",
+        "[data-hub-section='feed']"
+      ],
+      "in": "Home → Lanterns → Feed",
+      "explain": "The same source as the card, before you open the take."
+    }
+  ],
+  "removed": []
+}

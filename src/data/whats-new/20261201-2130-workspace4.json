@@ -3,7 +3,7 @@
   "at": "2026-12-01T21:30:00Z",
   "added": [
     {
-      "words": "Research reports and timelines open beside the coordinator as tabs in your workspace, each with its own × (Esc closes the one in front); the coordinator column stays seen and usable",
+      "words": "Research reports and timelines open beside the coordinator as tabs in your workspace, each closed only by its own × (Esc never closes a page: it backs you out of Mark up, the crosshair or a round); the coordinator column stays seen and usable",
       "where": "[data-workspace-tabs]",
       "open": [],
       "in": "Builder → Research in the side bar, or any report or timeline link",

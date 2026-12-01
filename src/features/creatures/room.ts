@@ -42,3 +42,16 @@ export function roundOf(series: readonly SeriesLike[], take: string, url: (glb: 
   takes.sort((a, b) => (a.name.toLowerCase() === want ? -1 : b.name.toLowerCase() === want ? 1 : 0));
   return { name: s.name.slice(s.name.lastIndexOf("/") + 1), models: takes.map((t) => ({ name: t.name, url: url(t.glb!) })) };
 }
+
+/* 🕳 SIMROOM sliders: a model's parts by name (no three.js here, so the room's panel can use them). */
+export const PART_KINDS = ["leg", "arm", "claw", "pincer", "coxa", "trochanter", "femur", "patella", "tibia", "metatarsus", "tarsus"] as const;
+/* Most specific first: "metatarsus" before "tarsus", a segment before "leg". */
+const MATCH = ["metatarsus", "tarsus", "tibia", "patella", "femur", "trochanter", "coxa", "pincer", "claw", "arm", "leg"];
+/** The kind a node's name is, or null ("Armature", the rig's root, is not an arm). */
+export function partKind(name: string): string | null {
+  const n = name.toLowerCase().replace(/armature/g, "");
+  for (const k of MATCH) if (n.includes(k)) return k;
+  return null;
+}
+/** The kinds a model has, for its sliders. */
+export const kindsOf = (m: { parts: { kind: string }[] }) => [...new Set(m.parts.map((p) => p.kind))].sort((a, b) => PART_KINDS.indexOf(a as never) - PART_KINDS.indexOf(b as never));
