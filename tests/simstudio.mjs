@@ -58,7 +58,7 @@ const pane = fs.readFileSync(new URL("../src/features/hub/BehaviourPane.tsx", im
 const float = fs.readFileSync(new URL("../src/features/models/float/FloatModels.tsx", import.meta.url), "utf8");
 const mod = fs.readFileSync(new URL("../src/features/hub/ModPage.tsx", import.meta.url), "utf8");
 check("14. The sim's pane has the Model picker", /data-sim-swap=""/.test(pane) && /swapChoices\(/.test(pane));
-check("15. The model window swaps in place (same column) and shows the pane for any creature", /swap=\{\{ url: m\.url, to: \(src\) => stepModel\(m\.id/.test(float) && /\^creatures\\\//.test(float));
+check("15. The model window swaps in place (same column) and shows the pane for any creature", /swap=\{[^]{0,120}?\{ url: m\.url, to: \(src\) => stepModel\(m\.id/.test(float) && /\^creatures\\\//.test(float));
 check("16. Scrap asks first, then hides; the Trash puts it back", /data-hub-scrap-sure/.test(mod) && /data-hub-scrap-yes[^]{0,200}?scrap\(m\.id/.test(mod) && /data-hub-unscrap[^]{0,200}?unscrap\(s\.id\)/.test(mod) && /notScrapped\(lib\.models, scrapped\)/.test(mod));
 
 done();

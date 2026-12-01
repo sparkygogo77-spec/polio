@@ -43,7 +43,7 @@ const pane = fs.readFileSync(new URL("../src/features/hub/BehaviourPane.tsx", im
 check("12. The scene keeps the body in its box every frame", /keepInBox\(raw\.toArray\(\)/.test(v) && /root\.position\.copy\(w\.base\)/.test(v));
 check("13. The camera follows through the dead zone, not the body", /w\.follow = deadZone\(/.test(v) && !/const d = here\.clone\(\)\.sub\(w\.last\)/.test(v));
 check("14. hurt() plays the hurt clip once and goes back", /hurt\(\): boolean/.test(v) && /LoopOnce/.test(v) && /this\.playOnly\(back\)/.test(v));
-check("15. The pane has Hurt it", /data-sim-hurt=\{sim\.id\}[^]{0,200}?st\?\.hurt\(\)/.test(pane));
+check("15. The pane has Hurt it", /data-sim-hurt=""[^]{0,300}?stage\(\)\?\.hurt\(\)/.test(pane));
 
 /* 5. J ~19:45: the camera never inside a creature; a creature is a shell. */
 const mam = { min: [-2, 0, -3], max: [2, 4, 3] };

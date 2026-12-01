@@ -2,12 +2,16 @@
 /**
  * 🏠 HUB 5 (J, 1 Dec: "add a pane in the top right for the animals behavior i should be able to open multiple or collapse
  * them all"): one section per animal in the simulation, each opens and folds on its own, several open at once, one key
- * folds them all. Each section shows what the animal is doing now in plain words and its behaviour as the file gives
- * it: its states with their clips, and each clip's length, measured speed and distance. Nothing here is editable yet
- * (the settings audit in the hub handover lists where each setting lives).
+ * folds them all.
+ *
+ * 🎬 SIMONE (J, 1 Dec ~20:45: "the pane here works like trash where are my controls and thumbs down tweaking options, I
+ * still have too many views we need to merge"): this is now the ONE right-hand pane of the model view, for every model:
+ * the model (a small picture button; a press opens the takes as a grid BESIDE the pane, never inside it), the take's
+ * source as one line, its verdict (Pick, Bad attempt, Try again with words), the question's Tweak, and the controls
+ * (size, pace, Hurt it), which are always shown; then each animal's behaviour, folding on its own.
  */
 import * as React from "react";
-import { Box, ChevronDown, ChevronRight, ChevronsDownUp } from "lucide-react";
+import { Box, ChevronDown, ChevronRight, ChevronsDownUp, X } from "lucide-react";
 import type { ModelStage } from "@/features/models/viewer";
 import { clipState, clipWords } from "./hubData";
 import type { SimFor } from "./hubData";
@@ -15,136 +19,196 @@ import { previewUrl, readModelList, usePreview, useModelList } from "@/features/
 import { pathOf, swapChoices, withPath, type SwapChoice } from "./simStudio";
 import { useScrapped } from "./scrap";
 import { SourceLine } from "@/features/feed/SourceCard";
+import { useLive } from "@/features/agents/feed";
+import { roundOfTake, type DeskRound } from "@/features/models/roundmix";
+import { VerdictButtons } from "@/features/verdict/VerdictButtons";
+import { TakeDiff, TakeTweak } from "@/features/agents/QuestionRow";
+import { paneWidth } from "./simRules";
 
-const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)";
+const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)", BG = "rgba(10,8,26,0.86)";
 
 type Animal = { sim: SimFor; stage: () => ModelStage | null };
 /** 🎬 SIMSTUDIO part 1: the model in the sim now, and how to put another in its place (same column, its own scene). */
 export type Swap = { url: string; to: (src: { name: string; url: string; ext: "blend" | "glb" }) => void };
 
-/**
- * 🎬 SIMSTUDIO (J, 1 Dec: "I can't swap the model in this screen … swap between all models"; ~20:35: "give me just a
- * thumbnail pic preview of the model I'm selecting, name them better"): the model in the sim as a picture and a plain
- * name; a press opens every creature's takes as pictures, by creature then life stage, newest first; the one under the
- * pointer shows big at the top; a press puts it in the sim at once.
- */
-function Thumb({ url, size }: { url: string; size: number }) {
+function Thumb({ url, size }: { url: string; size: number | string }) {
   const { box, src } = usePreview(url);
   return (
-    <span ref={box as unknown as React.RefObject<HTMLSpanElement>} data-sim-thumb={src ? "1" : "0"} style={{ display: "grid", placeItems: "center", width: size, height: size, flex: "none", borderRadius: 6, overflow: "hidden", background: "radial-gradient(circle at 50% 45%, rgba(255,255,255,.1), rgba(0,0,0,.3))" }}>
+    <span ref={box as unknown as React.RefObject<HTMLSpanElement>} data-sim-thumb={src ? "1" : "0"} style={{ display: "grid", placeItems: "center", width: size, height: size, aspectRatio: "1", flex: "none", borderRadius: 6, overflow: "hidden", background: "radial-gradient(circle at 50% 45%, rgba(255,255,255,.1), rgba(0,0,0,.3))" }}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
       {src ? <img src={src} alt="" draggable={false} style={{ width: "100%", height: "100%", objectFit: "contain" }} /> : <Box className="size-4" style={{ color: DIM }} />}
     </span>
   );
 }
 
-function ModelPick({ swap }: { swap: Swap }) {
+function useSwapList(swap?: Swap) {
   const list = useModelList((s) => s.list);
   const scrapped = useScrapped((s) => s.list);
-  const [open, setOpen] = React.useState(false);
-  const [hover, setHover] = React.useState<SwapChoice | null>(null);
-  React.useEffect(() => { void readModelList(); }, []);
+  React.useEffect(() => { if (swap) void readModelList(); }, [swap]);
+  if (!swap) return null;
   const project = (() => { try { return new URL(swap.url).searchParams.get("project") ?? ""; } catch { return ""; } })();
   const groups = list?.projects.find((p) => p.id === project)?.groups ?? [];
   const now = pathOf(swap.url);
   const creatures = swapChoices(groups, scrapped.map((s) => s.id));
   const mine = creatures.find((c) => c.choices.some((x) => x.path === now));
   const cur = mine?.choices.find((x) => x.path === now) ?? null;
-  const pic = (path: string) => previewUrl(project, path);
-  const big = hover ?? cur;
+  return { project, now, creatures, mine, cur, pic: (path: string) => previewUrl(project, path) };
+}
+
+/** The closed picker: the model's picture and name, one small button. */
+function PickButton({ s, open, onOpen }: { s: NonNullable<ReturnType<typeof useSwapList>>; open: boolean; onOpen: () => void }) {
   return (
-    <div className="flex flex-col gap-1">
-      <button type="button" data-sim-swap="" aria-expanded={open} title="Swap the model in this simulation" onClick={() => setOpen(!open)}
-        className="tactile flex items-center gap-2 rounded-md text-left" style={{ padding: 4, color: INK, background: "rgba(255,255,255,.06)", border: `1px solid ${EDGE}`, font: "inherit" }}>
-        <Thumb url={pic(now)} size={36} />
-        <span className="flex min-w-0 flex-col"><b className="truncate">{mine?.name ?? "Model"}</b><span className="truncate" style={{ color: DIM }}>{cur?.label ?? now.split("/").at(-1)}</span></span>
-        <span className="ml-auto" style={{ color: DIM }}>Swap</span>
-      </button>
-      {open ? (
-        <div data-sim-swap-list="" className="flex flex-col gap-1.5" style={{ maxHeight: 360, overflowY: "auto", padding: 6, borderRadius: 8, background: "rgba(0,0,0,.35)", border: `1px solid ${EDGE}` }}>
-          {big ? (
-            <div data-sim-swap-big="" className="flex flex-col items-center gap-1" style={{ position: "sticky", top: -6, zIndex: 1, padding: 4, background: "rgba(10,8,26,.95)", borderRadius: 6 }}>
-              <Thumb url={pic(big.path)} size={150} />
-              <span style={{ color: INK }}>{big.label}</span>
-            </div>
-          ) : null}
-          {creatures.map((c) => (
-            <section key={c.id} data-sim-swap-creature={c.id} className="flex flex-col gap-1">
-              <b style={{ fontSize: 13 }}>{c.name}</b>
-              {c.stages.map((g) => (
-                <div key={g.stage || "other"} className="flex flex-col gap-1">
-                  {c.stages.length > 1 || g.stage ? <span style={{ color: DIM, textTransform: "capitalize" }}>{g.stage || "Other takes"}</span> : null}
-                  <div className="grid gap-1" style={{ gridTemplateColumns: "repeat(3, 1fr)" }}>
-                    {g.choices.map((x) => (
-                      <button type="button" key={x.path} data-sim-swap-to={x.path} aria-pressed={x.path === now} title={`${c.name} · ${x.label}`}
-                        onPointerEnter={() => setHover(x)} onPointerLeave={() => setHover((h) => (h === x ? null : h))}
-                        onClick={() => { setOpen(false); setHover(null); if (x.path !== now) swap.to({ name: x.name, url: withPath(swap.url, x.path), ext: x.ext }); }}
-                        className="flex flex-col items-center gap-0.5 rounded-md" style={{ padding: 3, color: x.path === now ? INK : DIM, background: x.path === now ? "rgba(127,212,255,.18)" : "transparent", border: `1px solid ${x.path === now ? "rgba(127,212,255,.6)" : "transparent"}`, font: "500 10px Inter, system-ui, sans-serif", cursor: "pointer" }}>
-                        <Thumb url={pic(x.path)} size={60} />
-                        <span style={{ width: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{x.label}</span>
-                      </button>
-                    ))}
-                  </div>
+    <button type="button" data-sim-swap="" aria-expanded={open} title="Swap the model in this simulation: opens every take as pictures beside this pane" onClick={onOpen}
+      className="tactile flex min-w-0 items-center gap-2 rounded-md text-left" style={{ padding: 4, color: INK, background: open ? "rgba(127,212,255,.16)" : "rgba(255,255,255,.06)", border: `1px solid ${open ? "rgba(127,212,255,.6)" : EDGE}`, font: "inherit" }}>
+      <Thumb url={s.pic(s.now)} size={36} />
+      <span className="flex min-w-0 flex-1 flex-col"><b className="truncate">{s.mine?.name ?? "Model"}</b><span className="truncate" style={{ color: DIM }}>{s.cur?.label ?? s.now.split("/").at(-1)}</span></span>
+      <span className="shrink-0" style={{ color: DIM }}>Swap ▾</span>
+    </button>
+  );
+}
+
+/** The open picker: a grid of every take, left of the pane, its own scroll; the hovered one shows big in its head. */
+function PickGrid({ s, swap, onClose }: { s: NonNullable<ReturnType<typeof useSwapList>>; swap: Swap; onClose: () => void }) {
+  const [hover, setHover] = React.useState<SwapChoice | null>(null);
+  const big = hover ?? s.cur;
+  return (
+    <div data-sim-swap-list="" role="dialog" aria-label="Swap the model" className="absolute flex flex-col" style={{ top: 44, bottom: 8, right: paneWidth + 16, width: 360, maxWidth: "calc(100% - " + (paneWidth + 32) + "px)", zIndex: 6, borderRadius: 10, background: BG, border: `1px solid ${EDGE}`, color: INK, font: "500 12px Inter, system-ui, sans-serif" }}
+      onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}
+      onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
+      <div data-sim-swap-big="" className="flex shrink-0 items-center gap-2" style={{ padding: 6, borderBottom: `1px solid ${EDGE}` }}>
+        {big ? <Thumb url={s.pic(big.path)} size={64} /> : null}
+        <span className="flex min-w-0 flex-1 flex-col"><b className="truncate">{big ? (s.creatures.find((c) => c.choices.includes(big))?.name ?? "") : "Pick a take"}</b><span className="truncate" style={{ color: DIM }}>{big?.label ?? ""}</span></span>
+        <button type="button" data-sim-swap-close="" aria-label="Close the picker" title="Close" onClick={onClose} className="tactile shrink-0 rounded p-1" style={{ color: INK, background: "rgba(255,255,255,.08)", border: `1px solid ${EDGE}` }}><X className="size-3.5" /></button>
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col gap-2" style={{ overflowY: "auto", overflowX: "hidden", padding: 6 }}>
+        {s.creatures.map((c) => (
+          <section key={c.id} data-sim-swap-creature={c.id} className="flex flex-col gap-1">
+            <b style={{ fontSize: 13 }}>{c.name}</b>
+            {c.stages.map((g) => (
+              <div key={g.stage || "other"} className="flex flex-col gap-1">
+                {c.stages.length > 1 || g.stage ? <span style={{ color: DIM, textTransform: "capitalize" }}>{g.stage || "Other takes"}</span> : null}
+                <div className="grid gap-1" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(76px, 1fr))" }}>
+                  {g.choices.map((x) => (
+                    <button type="button" key={x.path} data-sim-swap-to={x.path} aria-pressed={x.path === s.now} title={`${c.name} · ${x.label}`}
+                      onPointerEnter={() => setHover(x)} onPointerLeave={() => setHover((h) => (h === x ? null : h))}
+                      onClick={() => { onClose(); if (x.path !== s.now) swap.to({ name: x.name, url: withPath(swap.url, x.path), ext: x.ext }); }}
+                      className="flex min-w-0 flex-col items-center gap-0.5 rounded-md" style={{ padding: 3, color: x.path === s.now ? INK : DIM, background: x.path === s.now ? "rgba(127,212,255,.18)" : "transparent", border: `1px solid ${x.path === s.now ? "rgba(127,212,255,.6)" : "transparent"}`, font: "500 10px Inter, system-ui, sans-serif", cursor: "pointer" }}>
+                      <Thumb url={s.pic(x.path)} size="100%" />
+                      <span style={{ width: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "center" }}>{x.label}</span>
+                    </button>
+                  ))}
                 </div>
-              ))}
-            </section>
-          ))}
-        </div>
+              </div>
+            ))}
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** The take's verdict, when it is a round's take: Pick, Bad attempt (thumbs down), Try again, each with words. */
+function TakeVerdict({ name }: { name: string }) {
+  const rounds = useLive((s) => s.lanes.feed?.rounds);
+  const hit = React.useMemo(() => roundOfTake((rounds ?? []) as unknown as DeskRound[], name), [rounds, name]);
+  if (!hit) return null;
+  return (
+    <div data-pane-verdict={hit.round.id} className="flex flex-col gap-1">
+      <VerdictButtons question={hit.round.id} option={hit.option.key} answer={false} size="tiny" />
+    </div>
+  );
+}
+
+function Slider({ label, attr, min, max, step, value, set, shown }: { label: string; attr: string; min: number; max: number; step: number; value: number; set: (v: number) => void; shown: string }) {
+  return (
+    <label className="flex items-center gap-2" style={{ color: DIM }}>
+      <span style={{ width: 38, flex: "none" }}>{label}</span>
+      <input type="range" data-pane-slider={attr} min={min} max={max} step={step} value={value} onChange={(e) => set(Number(e.target.value))} onDoubleClick={() => set(1)} className="min-w-0 flex-1" title="Double-click puts it back" />
+      <span style={{ width: 34, flex: "none", textAlign: "right", color: INK }}>{shown}</span>
+    </label>
+  );
+}
+
+/** The controls, always shown: size and pace of whatever is loaded, and Hurt it in a scene. */
+function Controls({ stage, world, onHurt }: { stage: () => ModelStage | null; world: boolean; onHurt: () => void }) {
+  const st = stage();
+  const [size, setSize] = React.useState(1);
+  const [pace, setPace] = React.useState(1);
+  React.useEffect(() => { setSize(st?.sizeNow?.() ?? 1); setPace(st?.paceNow?.() ?? 1); }, [st]);
+  return (
+    <div data-pane-controls="" className="flex flex-col gap-1 rounded-md" style={{ padding: "6px 8px", background: "rgba(255,255,255,.04)", border: `1px solid ${EDGE}` }}>
+      <Slider label="Size" attr="size" min={0.25} max={3} step={0.05} value={size} shown={`${size.toFixed(2)}×`} set={(v) => { setSize(v); stage()?.setSize(v); }} />
+      <Slider label="Pace" attr="pace" min={0} max={3} step={0.05} value={pace} shown={`${pace.toFixed(2)}×`} set={(v) => { setPace(v); stage()?.setPace(v); }} />
+      {world ? (
+        /* 🎬 SIMSTUDIO part 2 (J: "hurt = instant damage … with the red damage flash like in game"): at once, red for half a second, its hurt clip once. */
+        <button type="button" data-sim-hurt="" title="Hit it: it flashes red as in the game and plays its hurt reaction, then carries on" onClick={() => { stage()?.hurt(); onHurt(); }}
+          className="tactile self-start rounded-md px-2" style={{ height: 24, color: INK, background: "rgba(255,60,60,.22)", border: "1px solid rgba(255,90,90,.6)", font: "inherit" }}>Hurt it</button>
       ) : null}
     </div>
   );
 }
 
-export function BehaviourPane({ animals, swap }: { animals: Animal[]; swap?: Swap }) {
+export function BehaviourPane({ name, animals, swap, stage, onStep }: { name: string; animals: Animal[]; swap?: Swap; stage: () => ModelStage | null; onStep?: (by: number) => void }) {
   const [open, setOpen] = React.useState<Record<string, boolean>>(() => Object.fromEntries(animals.map((a) => [a.sim.id, true])));
+  const [picking, setPicking] = React.useState(false);
   const [, tick] = React.useReducer((x: number) => x + 1, 0);
   React.useEffect(() => { const t = window.setInterval(tick, 400); return () => window.clearInterval(t); }, []);
+  React.useEffect(() => setPicking(false), [swap?.url]);
+  const s = useSwapList(swap);
   const any = animals.some((a) => open[a.sim.id]);
+  const world = !!stage()?.worldState();
   return (
-    <div data-behaviour-pane="" className="absolute right-2 flex flex-col gap-1.5" style={{ top: 44, zIndex: 4, width: 250, maxHeight: "calc(100% - 56px)", overflowY: "auto", padding: 8, borderRadius: 10, background: "rgba(10,8,26,0.78)", border: `1px solid ${EDGE}`, color: INK, font: "500 12px Inter, system-ui, sans-serif" }}
-      onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
-      <div className="flex items-center gap-2">
-        <b style={{ fontSize: 13 }}>Behaviour</b>
-        <button type="button" data-behaviour-fold-all="" disabled={!any} title="Fold every animal" onClick={() => setOpen({})} className="tactile ml-auto inline-flex items-center gap-1 rounded-md px-1.5"
-          style={{ height: 22, color: any ? INK : DIM, background: "rgba(255,255,255,.08)", border: `1px solid ${EDGE}` }}><ChevronsDownUp className="size-3.5" />Fold all</button>
-      </div>
-      {swap ? <ModelPick swap={swap} /> : null}
-      {/* 📡 FEEDIN 5 (J, 1 Dec: the source as one line, the controls after it): what this take recreates, when it is in a round. */}
-      {swap ? <SourceLine name={pathOf(swap.url)} style={{ flexWrap: "wrap" }} /> : null}
-      {animals.map(({ sim, stage }) => {
-        const on = !!open[sim.id];
-        const st = stage();
-        const w = st?.worldState() ?? null;
-        const clips = w?.clips ?? [];
-        const now = clips.find((c) => c.running);
-        const measured = st?.clipMoves?.() ?? {};
-        return (
-          <section key={sim.id} data-behaviour-animal={sim.id} data-open={on ? "" : undefined} className="flex flex-col gap-1 rounded-md" style={{ padding: "6px 8px", background: "rgba(255,255,255,.04)", border: `1px solid ${EDGE}` }}>
-            <button type="button" data-behaviour-toggle={sim.id} aria-expanded={on} onClick={() => setOpen((o) => ({ ...o, [sim.id]: !on }))} className="flex items-center gap-1 text-left" style={{ color: INK, background: "transparent", border: 0, padding: 0 }}>
-              {on ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}<b style={{ fontSize: 13 }}>{sim.name}</b><span style={{ color: DIM }}>· {sim.label}</span>
-            </button>
-            {on ? (
-              <div className="flex flex-col gap-1">
-                <span data-behaviour-now="" style={{ color: INK }}>Doing now: <b>{now ? clipWords(now.name) : "nothing playing"}</b>{now && clipState(sim.id, now.name) ? <span style={{ color: DIM }}> ({clipState(sim.id, now.name)})</span> : null}</span>
-                {/* 🎬 SIMSTUDIO part 2 (J: "hurt = instant damage … with the red damage flash like in game"): at once, red for half a second, its hurt clip once. */}
-                <button type="button" data-sim-hurt={sim.id} title="Hit it: it flashes red as in the game and plays its hurt reaction, then carries on" onClick={() => { st?.hurt(); tick(); }}
-                  className="tactile self-start rounded-md px-2" style={{ height: 24, color: INK, background: "rgba(255,60,60,.22)", border: "1px solid rgba(255,90,90,.6)", font: "inherit" }}>Hurt it</button>
-                <span style={{ color: DIM }}>The person beside it is 1.8 blocks tall.</span>
-                <div data-behaviour-clips="" className="flex flex-col" style={{ gap: 2 }}>
-                  {clips.map((c) => {
-                    const m = measured[c.name];
-                    return (
-                      <button type="button" key={c.name} data-behaviour-clip={c.name} aria-pressed={c.running} title="Play this" onClick={() => { st?.playOnly(c.name); tick(); }} className="text-left"
-                        style={{ color: c.running ? INK : DIM, background: c.running ? "rgba(127,212,255,.16)" : "transparent", border: 0, borderRadius: 5, padding: "1px 4px", font: "inherit", cursor: "pointer" }}>
-                        {c.running ? "▶ " : ""}{clipWords(c.name)}{clipState(sim.id, c.name) ? ` · ${clipState(sim.id, c.name)}` : ""} · {c.duration.toFixed(1)} s{m ? ` · ${m.speed.toFixed(1)} blocks/s, ${m.distance.toFixed(0)} blocks` : ""}
-                      </button>
-                    );
-                  })}
+    <>
+      {picking && s && swap ? <PickGrid s={s} swap={swap} onClose={() => setPicking(false)} /> : null}
+      <div data-behaviour-pane="" data-model-pane="" className="absolute right-2 flex flex-col gap-1.5" style={{ top: 44, zIndex: 4, width: paneWidth, maxHeight: "calc(100% - 52px)", overflowY: "auto", overflowX: "hidden", padding: 8, borderRadius: 10, background: BG, border: `1px solid ${EDGE}`, color: INK, font: "500 12px Inter, system-ui, sans-serif" }}
+        onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
+        {s ? <PickButton s={s} open={picking} onOpen={() => setPicking(!picking)} /> : <b data-pane-name="" className="truncate" style={{ fontSize: 13 }} title={name}>{name}</b>}
+        {/* 📡 FEEDIN 5 (J, 1 Dec: the source as one line, the controls after it): what this take recreates, when it is in a round. */}
+        <SourceLine name={name} onStep={onStep} />
+        <TakeVerdict name={name} />
+        <TakeTweak name={name} />
+        <TakeDiff name={name} style={{ display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }} />
+        <Controls stage={stage} world={world} onHurt={tick} />
+        {animals.length ? (
+          <div className="flex items-center gap-2">
+            <b style={{ fontSize: 13 }}>Behaviour</b>
+            <button type="button" data-behaviour-fold-all="" disabled={!any} title="Fold every animal" onClick={() => setOpen({})} className="tactile ml-auto inline-flex items-center gap-1 rounded-md px-1.5"
+              style={{ height: 22, color: any ? INK : DIM, background: "rgba(255,255,255,.08)", border: `1px solid ${EDGE}` }}><ChevronsDownUp className="size-3.5" />Fold all</button>
+          </div>
+        ) : null}
+        {animals.map(({ sim, stage: one }) => {
+          const on = !!open[sim.id];
+          const st = one();
+          const w = st?.worldState() ?? null;
+          const clips = w?.clips ?? [];
+          const now = clips.find((c) => c.running);
+          const measured = st?.clipMoves?.() ?? {};
+          return (
+            <section key={sim.id} data-behaviour-animal={sim.id} data-open={on ? "" : undefined} className="flex flex-col gap-1 rounded-md" style={{ padding: "6px 8px", background: "rgba(255,255,255,.04)", border: `1px solid ${EDGE}` }}>
+              <button type="button" data-behaviour-toggle={sim.id} aria-expanded={on} onClick={() => setOpen((o) => ({ ...o, [sim.id]: !on }))} className="flex items-center gap-1 text-left" style={{ color: INK, background: "transparent", border: 0, padding: 0 }}>
+                {on ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}<b style={{ fontSize: 13 }}>{sim.name}</b><span className="truncate" style={{ color: DIM }}>· {sim.label}</span>
+              </button>
+              <span data-behaviour-now="" style={{ color: INK }}>Doing now: <b>{now ? clipWords(now.name) : "nothing playing"}</b>{now && clipState(sim.id, now.name) ? <span style={{ color: DIM }}> ({clipState(sim.id, now.name)})</span> : null}</span>
+              {on ? (
+                <div className="flex flex-col gap-1">
+                  <span style={{ color: DIM }}>The person beside it is 1.8 blocks tall.</span>
+                  <div data-behaviour-clips="" className="flex flex-col" style={{ gap: 2 }}>
+                    {clips.map((c) => {
+                      const m = measured[c.name];
+                      return (
+                        <button type="button" key={c.name} data-behaviour-clip={c.name} aria-pressed={c.running} title="Play this" onClick={() => { st?.playOnly(c.name); tick(); }} className="text-left"
+                          style={{ color: c.running ? INK : DIM, background: c.running ? "rgba(127,212,255,.16)" : "transparent", border: 0, borderRadius: 5, padding: "1px 4px", font: "inherit", cursor: "pointer" }}>
+                          {c.running ? "▶ " : ""}{clipWords(c.name)}{clipState(sim.id, c.name) ? ` · ${clipState(sim.id, c.name)}` : ""} · {c.duration.toFixed(1)} s{m ? ` · ${m.speed.toFixed(1)} blocks/s, ${m.distance.toFixed(0)} blocks` : ""}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-            ) : null}
-          </section>
-        );
-      })}
-    </div>
+              ) : null}
+            </section>
+          );
+        })}
+      </div>
+    </>
   );
 }

@@ -15,11 +15,12 @@ import { closeMarkup, openMarkup } from "@/features/markup/store";
 import { noteCamera, notePlay, noteStill, noteStroke, startRecording, stopRecording, useRecording } from "./record";
 import { PlayBar } from "../PlayBar";
 import { ClipSounds } from "@/features/sound/ClipSounds";
-import { QuestionRow, TakeDiff, TakeTweak, useAskTone } from "@/features/agents/QuestionRow";
+import { QuestionRow, useAskTone } from "@/features/agents/QuestionRow";
+import { useAsks } from "@/features/agents/askStore";
+import { paneWidth } from "@/features/hub/simRules";
 import { ViewBar } from "../ViewBar";
 import { readCycle, stepFrom } from "../CycleBar";
 import { RoundDesk, useTakeRound, type PickedPart } from "../RoundDesk";
-import { SourceLine } from "@/features/feed/SourceCard";
 import { modelTake } from "@/features/agents/shownOption";
 import { HELPER_ORIGIN } from "@/features/agents/context";
 import { roundCycle } from "../roundmix";
@@ -63,6 +64,8 @@ function installHook(page: () => Box | null) {
     camera: (id: string) => live.get(id)?.stage.cameraInfo() ?? null,
     /* 🏠 HUB 5: the creature's own scene round it, and each clip's measured speed. */
     world: (id: string) => live.get(id)?.stage.worldState() ?? null,
+    /* 🎬 SIMONE: the size the pane set (tests). */
+    size: (id: string) => live.get(id)?.stage.sizeNow() ?? null,
     moves: (id: string) => live.get(id)?.stage.clipMoves() ?? {},
     /* 🎥 TAKEVIEW (tests/takeview.mjs): takes side by side, the centre, what a take shows, the swap. */
     takes: (ids: string[]) => setColumns(ids.map((id) => ({ kind: "model" as const, id }))),
@@ -322,6 +325,10 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       if (t && o !== round.option) { stepModel(m.id, { name: t.name, url: t.url, project: m.project, ext: "glb" }, pageNow()); return; }
     }
   }, [round, m.id, m.project]);
+  /* 🎬 SIMONE: the one right-hand pane, except while Mark up or Round fill that side. */
+  const paneOn = ctrl && !panel && !desk;
+  const [asks, setAsks] = React.useState(false);
+  const askCount = useAsks((x) => x.chips.reduce((n, c) => n + c.ids.length, 0));
   React.useEffect(() => {
     if (!ctrl || at < 0 || cycle.length < 2) return;
     const key = (e: KeyboardEvent) => {
@@ -381,7 +388,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       title={side ? undefined : focused ? "Drag turns · Shift-drag, right or middle drag moves · wheel zooms" : undefined}
     >
       <div ref={host} data-float-canvas="" className="h-full w-full" />
-      {!side && m.url && (simFor(m.url) || /^creatures\//i.test(pathOf(m.url))) ? <BehaviourPane animals={simFor(m.url) ? [{ sim: simFor(m.url)!, stage: getStage }] : []} swap={{ url: m.url, to: (src) => stepModel(m.id, { ...src, project: m.project }, pageNow()) }} /> : null}
+      {/* 🎬 SIMONE (J: "too many views we need to merge"): ONE right-hand pane for every model in view: picker, source, verdict, controls, behaviour. */}
+      {paneOn ? <BehaviourPane name={m.name} stage={getStage} onStep={stepRound} animals={m.url && simFor(m.url) ? [{ sim: simFor(m.url)!, stage: getStage }] : []} swap={m.url && (simFor(m.url) || /^creatures\//i.test(pathOf(m.url))) ? { url: m.url, to: (src) => stepModel(m.id, { ...src, project: m.project }, pageNow()) } : undefined} /> : null}
       {side ? (
         /* 🎥 TAKEVIEW (J: "you have to swap to use the controls there"): a press brings this take to the centre. */
         <button type="button" data-take-to-centre={m.id} aria-label={`Bring ${m.name} to the centre`} title={`${m.name}: its climax, playing. Press to bring it to the centre.`}
@@ -435,7 +443,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       ))}
       {said ? <p className="absolute inset-x-2 bottom-2 text-center text-[11px] text-white/70">{said}</p> : null}
       {ctrl && marks.count ? (
-        <div data-float-focus-head="" className="absolute right-2" style={{ top: 38 }} onPointerDown={(e) => e.stopPropagation()}>
+        <div data-float-focus-head="" className="absolute" style={{ top: 38, right: paneOn ? paneWidth + 16 : 8 }} onPointerDown={(e) => e.stopPropagation()}>
           <AdhereChips value={marks.adhere} set={(v) => live.get(m.id)?.mark.setAdhere(v)} />
         </div>
       ) : null}
@@ -453,10 +461,9 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       {ctrl ? (
         /* 🏮 MODELBOARD 2 (J: "put the mark up buttons, 236 model cycler in the bottom in a slim format with the play button being much smaller"): one slim bar. */
         <div data-model-board-foot="" data-model-bar="" data-markup-pass="" className="absolute bottom-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg px-2 py-[5px]"
-          style={{ left: 12, right: panel || desk ? 324 : 12, marginInline: "auto", maxWidth: 900, minHeight: 34, background: "rgba(10,6,20,.84)", border: `1px solid ${askTone ?? "rgba(255,255,255,.18)"}`, boxShadow: askTone ? `0 0 10px ${askTone}55` : undefined, zIndex: 4, fontFamily: "Inter, system-ui, sans-serif" }}
+          style={{ left: 12, right: panel || desk ? 324 : paneOn ? paneWidth + 16 : 12, marginInline: "auto", maxWidth: 900, minHeight: 34, background: "rgba(10,6,20,.84)", border: `1px solid ${askTone ?? "rgba(255,255,255,.18)"}`, boxShadow: askTone ? `0 0 10px ${askTone}55` : undefined, zIndex: 4, fontFamily: "Inter, system-ui, sans-serif" }}
           onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
           {/* 📡 FEEDIN 5 (J: "integrate it into the centre console … a singular line"): the take's source, one line above the controls; ‹ › step the round. */}
-          <SourceLine name={m.name} onStep={stepRound} style={{ flexBasis: "100%" }} />
           {session ? (
             <button type="button" data-model-board-markup-open="" aria-pressed={panel} aria-label="Mark up for the modeller" title="Mark up: draw on the model, then send it to the coordinator"
               className="tactile inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 text-[11.5px] font-semibold" style={{ height: 24, color: "#fff", background: panel ? "rgba(255,59,107,.35)" : "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.2)" }}
@@ -484,12 +491,14 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
             </div>
           ) : null}
           <ViewBar stage={getStage} model={m.url ?? m.name} />
-          <TakeTweak name={m.name} />
           <PlayBar stage={getStage} slim style={{ flex: 1, minWidth: 230 }} onEvent={(k, f) => notePlay(m.id, k, f)} />
           <ClipSounds stage={getStage} model={m.name} style={{ width: 22, height: 22 }} />
-          {/* 💬 QHUB6: one more slim row, every chat's question one press away; the bar takes the shown one's colour. */}
-          <TakeDiff name={m.name} style={{ flexBasis: "100%" }} />
-          <QuestionRow style={{ flexBasis: "100%" }} />
+          {/* 💬 QHUB6: every chat's question one press away. 🎬 SIMONE (J: "too many views"): folded behind one button, opened on press. */}
+          {askCount ? (
+            <button type="button" data-model-questions-toggle={askCount} aria-expanded={asks} title={asks ? "Fold the chats' questions" : "Show the chats' questions"} onClick={() => setAsks(!asks)}
+              className="tactile inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 text-[11.5px] font-semibold" style={{ height: 24, color: "#fff", background: asks ? "rgba(127,212,255,.25)" : "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.2)" }}>Questions {askCount}</button>
+          ) : null}
+          {asks ? <QuestionRow style={{ flexBasis: "100%" }} /> : null}
         </div>
       ) : null}
       {ctrl && session && panel ? (
