@@ -298,10 +298,22 @@ function StartHelper() {
    manager's (AgentsManager, [data-manager-orbs]); folded, this panel hides it by a style rule and draws nothing new. */
 /* 🎛️ PANEL2: the orbit's open or shut is shared (coordpanel/orbit), its press in the coordinator's head. */
 export { ORBIT_KEY, ORBIT_FOLD_UNDER } from "./coordpanel/orbit";
+/**
+ * ⚡ CPANELPERF (J, 1 Dec 2026: "opening the C-Panel in the Builder is massively impacting my performance for the viewing
+ * in my workspace"). Measured on the graphics card with a model floating in the workspace: the panel's ~50 molten keys
+ * run ~200 endless glides and swells (`core/ui/molten.css`), and ticking them cost ~460 ms of main-thread work every
+ * second (style ~160 ms/s plus paint), the workspace's frames with it. Their cycles are 20 to 47 seconds, so standing
+ * still they look the same: they hold where they are while the pointer is off the panel and move again under it.
+ * Pausing (not removing) keeps every key exactly where its light was. `tests/cpanelperf.mjs` holds it.
+ */
+export const CALM_CSS = [".molten::before", ".molten::after", "[data-molten]::before", "[data-molten]::after", ".molten-vine > i", ".coord-rim::after"]
+  .map((s) => `[data-agents-left]:not(:hover) ${s}`).join(",\n") + "{animation-play-state:paused}";
+
 const SLIM_CSS = `
 [data-agents-left][data-agents-orbit="shut"] [data-manager-orbs]{display:none}
 [data-agents-left][data-agents-stale="1"] [data-manager-orbs],
 [data-agents-left][data-agents-stale="1"] [data-manager-column-body]{opacity:.45;filter:saturate(.4);transition:opacity .2s,filter .2s}
+${CALM_CSS}
 `;
 
 

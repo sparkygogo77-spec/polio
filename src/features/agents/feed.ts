@@ -79,7 +79,23 @@ export async function readHelper(): Promise<HelperNow> {
 
 type Kept = { raw: { feed: unknown; beats?: LaneBeat[]; now?: number; inbox?: unknown }; base: string; readAt: number };
 let kept: Kept | null = null;
-function keep(k: Kept) { kept = k; put(KEEP_KEY, JSON.stringify(k)); }
+/**
+ * ⚡ CPANELPERF (J, 1 Dec 2026): the kept copy is the whole feed, 2.2 MB on J's PC, and writing it to localStorage on
+ * every read (stringify plus a synchronous write) was most of a ~390 ms frame every 15 s with the C-Panel open. It is
+ * only there so a reload shows the chats at once, so it is written when the feed changed, at most once a minute,
+ * and when the page goes away.
+ */
+const KEEP_EVERY_MS = 60_000;
+let keptAt = 0, keepTimer: ReturnType<typeof setTimeout> | null = null, keepDirty = false, keepHeard = false;
+function flushKeep() { if (keepTimer) { clearTimeout(keepTimer); keepTimer = null; } if (!keepDirty || !kept) return; keepDirty = false; keptAt = Date.now(); put(KEEP_KEY, JSON.stringify(kept)); }
+function keep(k: Kept, changed = true) {
+  kept = k;
+  if (!changed) return;
+  keepDirty = true;
+  if (!keepHeard && typeof window !== "undefined") { keepHeard = true; window.addEventListener("pagehide", flushKeep); }
+  if (keepTimer) return;
+  keepTimer = setTimeout(flushKeep, Math.max(0, keptAt + KEEP_EVERY_MS - Date.now()));
+}
 function keptRead(): Kept | null {
   if (kept) return kept;
   try { const k = JSON.parse(store(KEEP_KEY) ?? "null") as Kept | null; if (k && readFeed(k.raw?.feed)) kept = k; } catch { /* nothing kept */ }
@@ -87,17 +103,41 @@ function keptRead(): Kept | null {
 }
 const feedOf = (k: Kept, asked = true): Feed => ({ feed: withBeats(readFeed(k.raw.feed)!, k.raw.beats, k.raw.now ?? k.readAt), reached: true, base: k.base, readAt: k.readAt, asked });
 
-async function json(url: string): Promise<{ feed: unknown; beats?: LaneBeat[]; now?: number; inbox?: unknown } | null> {
+type Raw = { feed: unknown; beats?: LaneBeat[]; now?: number; inbox?: unknown };
+async function json(url: string): Promise<{ raw: Raw; text: string } | null> {
   const r = await get(url);
-  return r?.ok ? ((await r.json().catch(() => null)) as { feed: unknown } | null) : null;
+  if (!r?.ok) return null;
+  const text = await r.text().catch(() => "");
+  try { const raw = JSON.parse(text) as Raw | null; return raw ? { raw, text } : null; } catch { return null; }
 }
-let viaHelper = false;
+/**
+ * ⚡ CPANELPERF: the part of a read that is not the clock (`now` changes on every read). Both servers answer
+ * `{"feed":…,"beats":…,"now":…,"inbox":…}` in that order, so the text before `"now"` and the text after it are the
+ * feed with its beats and the shelf: when both are the same as last time nothing changed, and the 2 MB feed is
+ * neither checked again nor handed to the panel (which would draw every chat again).
+ */
+export function sameParts(text: string): string {
+  const at = text.indexOf(',"now":');
+  if (at < 0) return text;
+  const end = text.indexOf(",", at + 7);
+  return text.slice(0, at) + (end < 0 ? "" : text.slice(end));
+}
+let viaHelper = false, lastParts = "";
 /** One read of the feed: the Builder's own route on this PC, else the helper. A failed read keeps the last good feed. */
 export async function readLanes(): Promise<void> {
-  let got = viaHelper ? null : await json("/api/lanes");
-  if (!got?.feed) { const h = await json(`${HELPER_ORIGIN}/lanes`); if (h) { got = h; viaHelper = true; } }
-  if (got && readFeed(got.feed)) {
-    const k: Kept = { raw: got, base: viaHelper ? `${HELPER_ORIGIN}/lanes/file` : "/api/lanes/file", readAt: Date.now() };
+  let read = viaHelper ? null : await json("/api/lanes");
+  if (!read?.raw.feed) { const h = await json(`${HELPER_ORIGIN}/lanes`); if (h) { read = h; viaHelper = true; } }
+  const got = read?.raw ?? null;
+  const base = viaHelper ? `${HELPER_ORIGIN}/lanes/file` : "/api/lanes/file";
+  const parts = read ? sameParts(read.text) : "";
+  const was = useLive.getState().lanes;
+  if (got && parts === lastParts && was.feed && was.base === base) {
+    /* Nothing changed: the same feed object stays, so nothing that reads it draws again; only when it was read moves. */
+    keep({ raw: got, base, readAt: Date.now() }, false);
+    useLive.setState({ lanes: { ...was, readAt: Date.now(), asked: true } });
+  } else if (got && readFeed(got.feed)) {
+    lastParts = parts;
+    const k: Kept = { raw: got, base, readAt: Date.now() };
     keep(k);
     setInbox(got.inbox);
     useLive.setState({ lanes: feedOf(k) });
