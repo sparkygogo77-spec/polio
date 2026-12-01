@@ -326,7 +326,7 @@ export function archiveLanes(file: string, body: unknown, now = new Date()): Arc
  * check ticked; and, from the manager's terminal (BAM, J 2026-11-11: "a terminal … is how you chat"), words: said
  * to the coordinator, a note on a question or a chat, or the brief of a new chat.
  */
-export const PRESS_KINDS = ["model", "choose", "check", "say", "note", "new-chat", "delete", "end", "continue", "new-coordinator", "merge", "name", "colour", "rehash", ...MARKUP_KINDS, MODEL_KIND] as const;
+export const PRESS_KINDS = ["model", "choose", "check", "say", "note", "new-chat", "delete", "end", "continue", "new-coordinator", "merge", "name", "colour", "rehash", "verdict", ...MARKUP_KINDS, MODEL_KIND] as const;
 /**
  * BAM (J, 2026-11-11: "I should be able to delete questions and end the orbs from the builder"): `delete` a question or
  * a picture round (the coordinator closes it in lanes.json with a backup), `end` a chat (the coordinator stops or
@@ -364,6 +364,15 @@ export function pressLanes(file: string, body: unknown, now = new Date()): Press
     const option = word(b.option, 40);
     if (!option) return { ok: false, status: 400, error: "a choose press names the option" };
     row.option = option;
+  }
+  /* 👍 VERDICT: J's Pick, Bad attempt or Try again on one option, with his words when he gave some. */
+  if (kind === "verdict") {
+    const option = word(b.option, 40);
+    if (!option || !["pick", "bad", "again"].includes(b.level as string)) return { ok: false, status: 400, error: "a verdict press names the option and a level: pick, bad or again" };
+    row.option = option; row.level = b.level;
+    const text = typeof b.text === "string" ? b.text.replace(/\r\n?/g, "\n").replace(/\0/g, "").trim() : "";
+    if (text.length > MAX_SAY) return { ok: false, status: 400, error: `at most ${MAX_SAY} characters` };
+    if (text) row.text = text;
   }
   if (kind === "say" || kind === "note" || kind === "new-chat") {
     const text = typeof b.text === "string" ? b.text.replace(/\r\n?/g, "\n").replace(/\0/g, "").trim() : "";
