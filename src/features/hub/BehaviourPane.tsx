@@ -82,6 +82,9 @@ export function BehaviourPane({ animals, swap }: { animals: Animal[]; swap?: Swa
             {on ? (
               <div className="flex flex-col gap-1">
                 <span data-behaviour-now="" style={{ color: INK }}>Doing now: <b>{now ? clipWords(now.name) : "nothing playing"}</b>{now && clipState(sim.id, now.name) ? <span style={{ color: DIM }}> ({clipState(sim.id, now.name)})</span> : null}</span>
+                {/* 🎬 SIMSTUDIO part 2 (J: "hurt = instant damage … with the red damage flash like in game"): at once, red for half a second, its hurt clip once. */}
+                <button type="button" data-sim-hurt={sim.id} title="Hit it: it flashes red as in the game and plays its hurt reaction, then carries on" onClick={() => { st?.hurt(); tick(); }}
+                  className="tactile self-start rounded-md px-2" style={{ height: 24, color: INK, background: "rgba(255,60,60,.22)", border: "1px solid rgba(255,90,90,.6)", font: "inherit" }}>Hurt it</button>
                 <span style={{ color: DIM }}>The person beside it is 1.8 blocks tall.</span>
                 <div data-behaviour-clips="" className="flex flex-col" style={{ gap: 2 }}>
                   {clips.map((c) => {

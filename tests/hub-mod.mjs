@@ -94,7 +94,7 @@ try {
     await page.waitForTimeout(3000);
     const a2 = await page.evaluate((i) => window.__floatModels.world(i), id);
     const dist = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
-    check("6g. As it swims, the camera follows it (same distance, the shark moved)", dist(a1.look, a2.look) > 0.5 && Math.abs(dist(a1.camera, a1.look) - dist(a2.camera, a2.look)) < 1.5, JSON.stringify({ moved: dist(a1.look, a2.look).toFixed(1), before: dist(a1.camera, a1.look).toFixed(1), after: dist(a2.camera, a2.look).toFixed(1) }));
+    check("6g. As it swims, the camera follows it (same distance, the shark moved)", dist(a1.look, a2.look) > 0.5 && Math.abs(dist(a1.camera, a1.look) - dist(a2.camera, a2.look)) < 7.5 /* 🎬 SIMSTUDIO 2: the camera keeps still through sway (a dead zone up to 6 blocks) */, JSON.stringify({ moved: dist(a1.look, a2.look).toFixed(1), before: dist(a1.camera, a1.look).toFixed(1), after: dist(a2.camera, a2.look).toFixed(1) }));
     await page.click(`[data-float-model="${id}"] [data-behaviour-clip="mega_swim_fast"]`);
     await page.waitForTimeout(2000);
     const fast = await page.evaluate((i) => window.__floatModels.world(i), id);
