@@ -19,6 +19,9 @@ import { QuestionRow, TakeDiff, TakeTweak, useAskTone } from "@/features/agents/
 import { ViewBar } from "../ViewBar";
 import { readCycle, stepFrom } from "../CycleBar";
 import { RoundDesk, TakeLine, useTakeRound, type PickedPart } from "../RoundDesk";
+import { SourceCard } from "@/features/feed/SourceCard";
+import { modelTake } from "@/features/agents/shownOption";
+import { HELPER_ORIGIN } from "@/features/agents/context";
 import { roundCycle } from "../roundmix";
 import { useRoundDesk } from "../deskstore";
 import { Mark3dPanel } from "@/features/markup/model/Mark3dPanel";
@@ -300,6 +303,16 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
     const next = m.url ? stepFrom(cycle, m.url, by) : null;
     if (next) stepModel(m.id, { ...next, project: m.project, ext: m.ext }, pageNow());
   }, [m.id, m.url, m.project, m.ext, cycle]);
+  /* 📡 FEEDIN 4: the Source card's ‹ ›: the next take of this round that has a model, through the Helper's Lanterns project. */
+  const stepRound = React.useCallback((by: number) => {
+    if (!round) return;
+    const opts = round.round.options, at = opts.indexOf(round.option);
+    for (let i = 1; i <= opts.length; i++) {
+      const o = opts[(((at + by * i) % opts.length) + opts.length) % opts.length]!;
+      const t = modelTake(o, HELPER_ORIGIN);
+      if (t && o !== round.option) { stepModel(m.id, { name: t.name, url: t.url, project: m.project, ext: "glb" }, pageNow()); return; }
+    }
+  }, [round, m.id, m.project]);
   React.useEffect(() => {
     if (!ctrl || at < 0 || cycle.length < 2) return;
     const key = (e: KeyboardEvent) => {
@@ -482,6 +495,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
         </aside>
       ) : null}
       {ctrl && desk && !panel ? <RoundDesk stage={getStage} name={m.name} picked={part} onClose={() => setDesk(false)} /> : null}
+      {/* 📡 FEEDIN 4: the Source card beside a round's take: what it recreates and where it took inspiration; ‹ › step the round. */}
+      {ctrl && round && !panel ? <SourceCard round={round.round} take={round.option} at={Math.max(0, round.round.options.indexOf(round.option))} of={round.round.options.length} onStep={stepRound} /> : null}
       {focused ? null : <>
       <div
         data-float-model-head=""

@@ -21,6 +21,7 @@ import { leaveHome } from "@/features/home/store";
 import { readLanes, useLive } from "@/features/agents/feed";
 import { MOD_SECTIONS, modLibrary, questionsFor, sceneOf, statesOf, type AnimSet, type AskedQ, type LibFile, type LibModel, type ModSection, type Scene } from "./hubData";
 
+import { TakeSource } from "@/features/feed/SourceCard";
 const FeedView = React.lazy(() => import("@/features/feed/FeedView").then((m) => ({ default: m.FeedView })));
 const SimBox = React.lazy(() => import("./SimBox").then((m) => ({ default: m.SimBox })));
 const CreatureBox = React.lazy(() => import("@/features/creatures/CreatureBox").then((m) => ({ default: m.CreatureBox })));
@@ -82,6 +83,8 @@ function SandboxLayer() {
       {sb.scene.world ? (
         <React.Suspense fallback={null}><SimBox id={sb.id} name={sb.name} url={sb.url} world={sb.scene.world} envUrl={sb.envUrl} onClose={() => useMod.setState({ sandbox: null })} /></React.Suspense>
       ) : <React.Suspense fallback={null}><CreatureBox onClose={() => useMod.setState({ sandbox: null })} /></React.Suspense>}
+      {/* 📡 FEEDIN 4: what this take recreates, beside it in the sim box. */}
+      <TakeSource name={sb.name} />
       {sb.scene.world ? null : <span data-hub-sandbox-note="" style={{ position: "absolute", left: 12, bottom: 12, padding: "4px 10px", borderRadius: 7, background: "rgba(8,6,20,0.75)", color: INK, font: `600 12px ${SANS}`, pointerEvents: "none" }}>
         {sb.name} · {sb.scene.label}{sb.scene.wanted ? ` · wanted: ${sb.scene.wanted}` : ""}{note ? ` · ${note}` : ""}
       </span>}
