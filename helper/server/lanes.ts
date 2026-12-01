@@ -356,6 +356,12 @@ export function pressLanes(file: string, body: unknown, now = new Date()): Press
   if (!kind) return { ok: false, status: 400, error: `this Helper does not know the press "${typeof b.kind === "string" ? b.kind.slice(0, 40) : ""}" (it knows kind one of ${PRESS_KINDS.join(", ")})` };
   if (!target) return { ok: false, status: 400, error: "the press does not say what it is for" };
   const row: Record<string, unknown> = { at: now.toISOString(), kind, target, from: "builder" };
+  /* 🏷 VERDICT tags (J, 1 Dec): any press may carry J's ticked tags, each a name and what it means, for the chat to do. */
+  if (b.tags !== undefined) {
+    const tags = Array.isArray(b.tags) ? b.tags.map((t) => (t ?? {}) as Record<string, unknown>).map((t) => ({ name: word(t.name, 40), means: typeof t.means === "string" ? t.means.replace(/\s+/g, " ").trim() : "" })) : null;
+    if (!tags || tags.length > 20 || tags.some((t) => !t.name || !t.means || t.means.length > 400)) return { ok: false, status: 400, error: "tags are a list of at most 20, each a name (up to 40 characters) and what it means (up to 400)" };
+    if (tags.length) row.tags = tags;
+  }
   if (kind === "model") {
     if (!PRESS_MODELS.includes(b.model as string) || !PRESS_EFFORTS.includes(b.effort as string)) return { ok: false, status: 400, error: "a model press names one of the four models and an effort" };
     row.model = b.model; row.effort = b.effort;
