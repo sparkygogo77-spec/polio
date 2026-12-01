@@ -6,6 +6,7 @@
  */
 import { readFileSync } from "node:fs";
 import { checker } from "./header-lib.mjs";
+import { glowLevels, glowUrl } from "../src/features/hub/glow.ts";
 import { fly, isLooseBlock, seeded, throwFrom, touches, wentBack } from "../src/features/hub/shatter.ts";
 
 const src = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
@@ -34,4 +35,12 @@ check("12. It rises, falls and comes to rest on the floor within a few seconds",
 check("13. Boxes touch when they overlap or nearly do", touches([[0, 0, 0], [1, 1, 1]], [[1.02, 0, 0], [2, 1, 1]]) && !touches([[0, 0, 0], [1, 1, 1]], [[1.5, 0, 0], [2, 1, 1]]));
 check("14. The wall stands again when the clip starts over (not on a small step back)", wentBack(7.8, 0.1) && !wentBack(7.8, 7.79));
 check("15. The viewer finds the blocks on load and steps them each frame and on a seek", v.includes("this.findLoose(obj)") && v.includes("if (this.loose.length) this.stepLoose(this.paused ? 0") && v.includes("if (this.loose.length) this.stepLoose(0);"));
+
+/* Part 3 (J's dark lantern mark, 20:27): the glow file goes on the lantern, with a strength. */
+check("16. A lantern's glow file is found beside it (Helper path or plain path); not for other models or the glow itself",
+  glowUrl("/models/dark_lantern.glb") === "/models/dark_lantern_glow.glb" &&
+  glowUrl("http://127.0.0.1:47821/projects/file?project=mod%3Alanterns&path=kl_assets%2Fdark_lantern.glb") === "http://127.0.0.1:47821/projects/file?project=mod%3Alanterns&path=kl_assets%2Fdark_lantern_glow.glb" &&
+  glowUrl("/models/dark_lantern_glow.glb") === null && glowUrl("/models/crab2_r2_biomech.glb") === null);
+check("17. Glow strength: 0 is off, 1 as made, 3 the most", glowLevels(0).opacity === 0 && glowLevels(0).light === 0 && glowLevels(1).light === 6 && glowLevels(9).light === 18 && glowLevels(3).opacity === 1);
+check("18. The model view puts the glow on the lantern and the pane has its slider", fm.includes("const glow = typeof src === \"string\" ? glowUrl(src) : null;") && pane.includes('attr="glow"') && v.includes("async addGlow(url: string)"));
 done();

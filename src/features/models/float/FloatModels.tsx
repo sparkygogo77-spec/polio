@@ -35,6 +35,7 @@ import { SplitStage } from "../split/SplitStage";
 import { BehaviourPane } from "@/features/hub/BehaviourPane";
 import { simFor } from "@/features/hub/hubData";
 import { pathOf } from "@/features/hub/simStudio";
+import { glowUrl } from "@/features/hub/glow";
 import { linkStep, shareFrames, trioStep, useCompare } from "../split/compare";
 import { addFloating, bringToCentre, centreOf, setColumns, readCameraWith, takeCarried, besideFloating, focusFloating, loadFloating, moveFloating, registerSink, removeFloating, selectFloating, setStageBg, settleFloating, keepView, readView, keepMarks, readMarks, takePendingView, useLostView, STAGE_BGS, bgFill, sourceOf, stepModel, useFloatModels, viewModel, type FloatModel, type FloatSource, type StageBg } from "./store";
 
@@ -67,6 +68,7 @@ function installHook(page: () => Box | null) {
     /* 🎬 SIMONE: the size the pane set (tests). */
     size: (id: string) => live.get(id)?.stage.sizeNow() ?? null,
     shatter: (id: string) => live.get(id)?.stage.shatterState() ?? null,
+    glow: (id: string) => live.get(id)?.stage.glowNow() ?? null,
     playOnly: (id: string, name: string) => live.get(id)?.stage.playOnly(name),
     moves: (id: string) => live.get(id)?.stage.clipMoves() ?? {},
     /* 🎥 TAKEVIEW (tests/takeview.mjs): takes side by side, the centre, what a take shows, the swap. */
@@ -225,6 +227,9 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
         /* 🏠 HUB 5: a creature opens in its own scene (ocean, steppe), shaded like every model here. */
         const sim = m.url ? simFor(m.url) : null;
         if (sim) await stage.setWorld(sim.world).catch(() => setSaid(`${sim.label} did not load: the ${sim.name} shows alone`));
+        /* 🎬 SIMONE part 3 (J: the lantern's glow "should be put in here with the model's controls"): its glow file, on it. */
+        const glow = typeof src === "string" ? glowUrl(src) : null;
+        if (glow) void stage.addGlow(glow).catch(() => {});
       } catch (e) {
         if (!gone) setSaid(`That model could not open: ${(e as Error).message}`);
         return;
