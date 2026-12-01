@@ -130,7 +130,7 @@ function Slider({ label, attr, min, max, step, value, set, shown }: { label: str
 }
 
 /** The controls, always shown: size and pace of whatever is loaded, and Hurt it in a scene. */
-function Controls({ stage, world, onHurt }: { stage: () => ModelStage | null; world: boolean; onHurt: () => void }) {
+function Controls({ stage, world, listed, onHurt }: { stage: () => ModelStage | null; world: boolean; listed: boolean; onHurt: () => void }) {
   const st = stage();
   const [size, setSize] = React.useState(1);
   const [pace, setPace] = React.useState(1);
@@ -139,6 +139,26 @@ function Controls({ stage, world, onHurt }: { stage: () => ModelStage | null; wo
     <div data-pane-controls="" className="flex flex-col gap-1 rounded-md" style={{ padding: "6px 8px", background: "rgba(255,255,255,.04)", border: `1px solid ${EDGE}` }}>
       <Slider label="Size" attr="size" min={0.25} max={3} step={0.05} value={size} shown={`${size.toFixed(2)}×`} set={(v) => { setSize(v); stage()?.setSize(v); }} />
       <Slider label="Pace" attr="pace" min={0} max={3} step={0.05} value={pace} shown={`${pace.toFixed(2)}×`} set={(v) => { setPace(v); stage()?.setPace(v); }} />
+      {st && st.shatterState().blocks ? (
+        /* 🎬 SIMONE part 4 (J: "the wall shatter should be instant on collision"): the model's loose blocks burst the moment it touches them. */
+        <label data-pane-shatter={st.shatterState().free} className="flex items-center gap-2" style={{ color: DIM }} title="The wall's blocks fly off the moment the creature touches them, and stand again when the clip starts over">
+          <input type="checkbox" checked={st.shatterState().on} onChange={(e) => { st.setShatter(e.target.checked); onHurt(); }} />
+          Blocks burst on touch <span style={{ color: INK }}>{st.shatterState().free}/{st.shatterState().blocks}</span>
+        </label>
+      ) : null}
+      {!listed && st && st.clipList().length > 1 ? (
+        /* 🎬 SIMONE: a file with several clips plays one at a time from here (it opens playing them all together). */
+        <div data-pane-clips="" className="flex flex-col" style={{ gap: 2 }}>
+          <span style={{ color: DIM }}>Clips</span>
+          {st.clipList().map((c) => (
+            <button type="button" key={c.name} data-pane-clip={c.name} aria-pressed={c.running} title="Play only this" onClick={() => { st.playOnly(c.name); onHurt(); }} className="text-left"
+              style={{ color: c.running ? INK : DIM, background: c.running ? "rgba(127,212,255,.16)" : "transparent", border: 0, borderRadius: 5, padding: "1px 4px", font: "inherit", cursor: "pointer" }}>
+              {c.running ? "▶ " : ""}{clipWords(c.name)} · {c.duration.toFixed(1)} s
+            </button>
+          ))}
+          {world ? null : <button type="button" data-pane-clip-all="" onClick={() => { st.playAll(); onHurt(); }} className="self-start rounded-md px-2" style={{ height: 22, color: INK, background: "rgba(255,255,255,.08)", border: `1px solid ${EDGE}`, font: "inherit" }}>All together</button>}
+        </div>
+      ) : null}
       {world ? (
         /* 🎬 SIMSTUDIO part 2 (J: "hurt = instant damage … with the red damage flash like in game"): at once, red for half a second, its hurt clip once. */
         <button type="button" data-sim-hurt="" title="Hit it: it flashes red as in the game and plays its hurt reaction, then carries on" onClick={() => { stage()?.hurt(); onHurt(); }}
@@ -168,7 +188,7 @@ export function BehaviourPane({ name, animals, swap, stage, onStep }: { name: st
         <TakeVerdict name={name} />
         <TakeTweak name={name} />
         <TakeDiff name={name} style={{ display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }} />
-        <Controls stage={stage} world={world} onHurt={tick} />
+        <Controls stage={stage} world={world} listed={animals.length > 0} onHurt={tick} />
         {animals.length ? (
           <div className="flex items-center gap-2">
             <b style={{ fontSize: 13 }}>Behaviour</b>

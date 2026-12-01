@@ -1,0 +1,21 @@
+{
+  "commit": "lane",
+  "at": "2026-12-01T23:10:00Z",
+  "added": [
+    {
+      "words": "A wall of loose blocks bursts the moment the creature touches it: each block is thrown away from the touch, spins, falls and settles, and knocks its neighbours off; when the clip starts over the wall stands again. \"Blocks burst on touch\" in the model's pane turns it off",
+      "where": "[data-pane-shatter]",
+      "open": [],
+      "in": "Model view, the pane on the right (a model with a block wall, e.g. crab2 biomech's crush)",
+      "explain": "You marked the crab's wall: the shatter should be instant on collision, blowing and knocking the blocks away."
+    },
+    {
+      "words": "A model whose file has several clips (walk, threat, crush …) lists them in its pane; a press plays only that one, All together plays them all again",
+      "where": "[data-pane-clips]",
+      "open": [],
+      "in": "Model view, the pane on the right",
+      "explain": "A file with several clips opened playing all of them blended at once."
+    }
+  ],
+  "removed": []
+}

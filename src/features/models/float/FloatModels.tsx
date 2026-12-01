@@ -66,6 +66,8 @@ function installHook(page: () => Box | null) {
     world: (id: string) => live.get(id)?.stage.worldState() ?? null,
     /* 🎬 SIMONE: the size the pane set (tests). */
     size: (id: string) => live.get(id)?.stage.sizeNow() ?? null,
+    shatter: (id: string) => live.get(id)?.stage.shatterState() ?? null,
+    playOnly: (id: string, name: string) => live.get(id)?.stage.playOnly(name),
     moves: (id: string) => live.get(id)?.stage.clipMoves() ?? {},
     /* 🎥 TAKEVIEW (tests/takeview.mjs): takes side by side, the centre, what a take shows, the swap. */
     takes: (ids: string[]) => setColumns(ids.map((id) => ({ kind: "model" as const, id }))),
