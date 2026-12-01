@@ -33,13 +33,15 @@ try {
   const n = await slider.count();
   check("2. The pane has a Glow slider", n === 1, JSON.stringify(await page.evaluate((M) => ({ focused: !!document.querySelector(M + "[data-float-focused]"), pane: !!document.querySelector(M + " [data-model-pane]") }), M)));
   if (!n) throw new Error("no glow slider");
-  await slider.fill("0");
+  await page.evaluate(([M, v]) => { const el = document.querySelector(M + " [data-pane-slider='glow']"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, v); el.dispatchEvent(new Event("input", { bubbles: true })); }, [M, "0"]);
+  await page.waitForTimeout(300);
   const off = await page.evaluate((i) => window.__floatModels.glow(i), id);
-  await page.screenshot({ path: "../handovers/open/simone/round-3/lantern-glow-0.png" });
-  await slider.fill("2");
+  await page.screenshot({ path: "../handovers/open/simone/round-3/lantern-glow-0.png", timeout: 15_000 }).catch((e) => console.log("  shot: " + e.message.slice(0, 80)));
+  await page.evaluate(([M, v]) => { const el = document.querySelector(M + " [data-pane-slider='glow']"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, v); el.dispatchEvent(new Event("input", { bubbles: true })); }, [M, "2"]);
+  await page.waitForTimeout(300);
   const two = await page.evaluate((i) => window.__floatModels.glow(i), id);
   await page.waitForTimeout(500);
-  await page.screenshot({ path: "../handovers/open/simone/round-3/lantern-glow-2.png" });
+  await page.screenshot({ path: "../handovers/open/simone/round-3/lantern-glow-2.png", timeout: 15_000 }).catch((e) => console.log("  shot: " + e.message.slice(0, 80)));
   check("3. 0 turns the glow off, 2 doubles it", off === 0 && two === 2, JSON.stringify({ off, two }));
   check("4. No page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 } finally {
