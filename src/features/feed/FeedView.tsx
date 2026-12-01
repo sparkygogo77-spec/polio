@@ -9,6 +9,7 @@
 import * as React from "react";
 import { Box, Check, Play, RefreshCw } from "lucide-react";
 import { FEED_PROJECTS, statusLine, type FeedItem, type FeedOption, type FeedState } from "./feedData";
+import { usePreview } from "@/features/agents/coordpanel/files/data";
 import { openModel, pcModel, pcPicture, refreshFeed, saveAnswer, snapFile, useFeed, useSnap } from "./source";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)", WARN = "#ffb547", GOOD = "#3dffae";
@@ -29,6 +30,19 @@ function Pic({ src, snap, alt }: { src: string; snap: boolean; alt: string }) {
       <img data-feed-pic="1" src={url} alt={alt} onClick={() => setZoom(true)} style={{ display: "block", width: "100%", aspectRatio: "16 / 10", objectFit: "contain", background: "rgba(0,0,0,.35)", cursor: "zoom-in" }} />
       {zoom ? <div data-feed-zoom="" onClick={() => setZoom(false)} style={{ position: "fixed", inset: 0, zIndex: 80, background: "rgba(0,0,0,.86)", display: "grid", placeItems: "center", padding: 16, cursor: "zoom-out" }}><img src={url} alt={alt} style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain" }} /></div> : null}
     </>
+  );
+}
+
+/**
+ * 📡 FEEDIN 2 (J, 1 Dec: "images arent working in the first row there"): a creature's picture on the PC is the Helper's
+ * preview, which answers 202 while Blender draws it: read it the way the Models tiles do, not as a plain <img>.
+ */
+function PreviewPic({ url, alt, tint }: { url: string; alt: string; tint: string }) {
+  const { box, src } = usePreview(url);
+  return (
+    <span ref={box as unknown as React.RefObject<HTMLSpanElement>} data-feed-pic={src ? "1" : "0"} style={{ display: "grid", placeItems: "center", aspectRatio: "16 / 10", background: "rgba(0,0,0,.35)" }}>
+      {src ? <img src={src} alt={alt} draggable={false} style={{ width: "100%", height: "100%", objectFit: "contain" }} /> : <Box size={28} style={{ color: tint, opacity: 0.6 }} />}
+    </span>
   );
 }
 
@@ -133,7 +147,7 @@ export function FeedView({ tint, pcCreatures }: { tint: string; pcCreatures: PcC
           {tiles.map((t) => (
             <button key={t.id} type="button" data-feed-creature={t.id} disabled={!t.model} onClick={() => void openTile(t)}
               style={{ cursor: t.model ? "pointer" : "default", padding: 0, borderRadius: 12, overflow: "hidden", border: `1px solid ${EDGE}`, background: "rgba(10,8,26,0.5)", color: INK, textAlign: "left", display: "flex", flexDirection: "column" }}>
-              {t.picture ? <Pic src={t.picture} snap={snap} alt={t.name} /> : <span style={{ display: "grid", placeItems: "center", aspectRatio: "16 / 10", color: tint }}><Box size={28} /></span>}
+              {t.picture ? (snap ? <Pic src={t.picture} snap alt={t.name} /> : <PreviewPic url={t.picture} alt={t.name} tint={tint} />) : <span style={{ display: "grid", placeItems: "center", aspectRatio: "16 / 10", color: tint }}><Box size={28} /></span>}
               <span style={{ padding: "8px 10px 2px", font: `800 14px ${SANS}`, display: "flex", alignItems: "center", gap: 6 }}>{t.model ? <Play size={12} style={{ color: tint }} /> : null}{t.name}</span>
               <span style={{ padding: "0 10px 9px", color: DIM, font: `500 11px ${SANS}` }}>{t.note}</span>
             </button>
