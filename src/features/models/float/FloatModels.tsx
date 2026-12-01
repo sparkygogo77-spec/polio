@@ -14,6 +14,7 @@ import { Camera, ChevronLeft, ChevronRight, Circle, GripHorizontal, Palette, Pau
 import { closeMarkup, openMarkup } from "@/features/markup/store";
 import { noteCamera, notePlay, noteStill, noteStroke, startRecording, stopRecording, useRecording } from "./record";
 import { PlayBar } from "../PlayBar";
+import { ClipSounds } from "@/features/sound/ClipSounds";
 import { QuestionRow, TakeDiff, TakeTweak, useAskTone } from "@/features/agents/QuestionRow";
 import { ViewBar } from "../ViewBar";
 import { readCycle, stepFrom } from "../CycleBar";
@@ -460,6 +461,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
           <ViewBar stage={getStage} model={m.url ?? m.name} />
           <TakeTweak name={m.name} />
           <PlayBar stage={getStage} slim style={{ flex: 1, minWidth: 230 }} onEvent={(k, f) => notePlay(m.id, k, f)} />
+          <ClipSounds stage={getStage} model={m.name} style={{ width: 22, height: 22 }} />
           {/* 💬 QHUB6: one more slim row, every chat's question one press away; the bar takes the shown one's colour. */}
           <TakeLine name={m.name} style={{ flexBasis: "100%" }} />
           <TakeDiff name={m.name} style={{ flexBasis: "100%" }} />
