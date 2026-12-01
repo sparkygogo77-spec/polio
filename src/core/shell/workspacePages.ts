@@ -5,7 +5,7 @@
  *
  * The one shared host for pages: a route marked `workspace: true` (core/types.ts) opens here as a tab, and the
  * Builder shows the tabs in its workspace, right of the coordinator column (`features/agents/pages/PagesHost.tsx`).
- * Several pages sit as tabs; × or Esc closes one, and closing the last gives the board back.
+ * Several pages sit as tabs; × closes one (never Esc: J, 1 Dec, Esc backs out of Mark up and rounds), and closing the last gives the board back.
  *
  * Other code opens a page with `openPage(path)`; a page tells the host which chat owns it with
  * `useWorkspaceOwner(code)`, so Mark up sends marks on it to that chat.
