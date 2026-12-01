@@ -19,6 +19,10 @@ import { setPick, submitRound, useRoundDesk } from "@/features/models/deskstore"
 import { submitText } from "@/features/models/roundmix";
 import { useModelMarks } from "./marks";
 import { pickedOnce } from "@/features/agents/picks";
+import { readTileLook, type TileLook } from "./tileLook";
+
+/** 🧱 TILE LOOKS: how one take is drawn in its round's box (cycler/tileLook.ts); its letter in the round when it has one. */
+export type TileView = { look: TileLook; size: "normal" | "big" | "small"; letter: string };
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", PICK = "#4ff08f", CHECK = "#3fb6ff";
 const SANS = "Inter, system-ui, sans-serif";
@@ -46,7 +50,7 @@ function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] 
 }
 
 /** 🎛 ROUNDDESK: `renderTile` gets the box's own files too, so a model opened from a round steps only through that round. */
-export function QuestionCards<F extends QFile>({ files, tint, renderTile }: { files: readonly F[]; tint: string; renderTile: (f: F, inBox: readonly F[]) => React.ReactNode }) {
+export function QuestionCards<F extends QFile>({ files, tint, renderTile }: { files: readonly F[]; tint: string; renderTile: (f: F, inBox: readonly F[], view: TileView) => React.ReactNode }) {
   const rounds = useLive((s) => s.lanes.feed?.rounds);
   const boxes = React.useMemo(() => questionBoxes(files, rounds ?? []), [files, rounds]);
   const [layout, setLayout] = React.useState<Layout>(LAYOUT_PICK);
@@ -57,9 +61,13 @@ export function QuestionCards<F extends QFile>({ files, tint, renderTile }: { fi
   const [checked, setChecked] = React.useState<Record<string, string[]>>({});
   const [tab, setTab] = React.useState("");
   const [said, setSaid] = React.useState("");
+  const [tileLook, setTileLook] = React.useState<TileLook>("now");
+  /* 🧱 Stage: the take each box shows big (a press on the strip brings one up). */
+  const [staged, setStaged] = React.useState<Record<string, string>>({});
   React.useEffect(() => {
     setLayout(readLayout()); setSize(Math.max(SIZE_MIN, Math.min(SIZE_MAX, Number(readJson(SIZE_KEY, SIZE_START)) || SIZE_START)));
     setChecked(readJson(CHECKED_KEY, {}));
+    setTileLook(readTileLook());
   }, []);
   React.useEffect(() => { if (!said) return; const t = setTimeout(() => setSaid(""), 4000); return () => clearTimeout(t); }, [said]);
   const [ref, width] = useWidth<HTMLDivElement>();
@@ -87,6 +95,35 @@ export function QuestionCards<F extends QFile>({ files, tint, renderTile }: { fi
     setSaid(why || `Round sent to the coordinator${pf ? `, with ${pf.name} as your pick` : ""}.`);
   };
 
+  /* 🧱 TILE LOOKS: the box's takes, in the container J picks (cards today; gallery, stage, orbs or rows). */
+  const answers = (b: QBox<F>, chosenPath: string, cols: number) => {
+    const one = (f: F, sz: TileView["size"] = "normal") => (
+      <Answer key={f.path} f={f} on={(checked[b.id] ?? []).includes(f.path)} pick={chosenPath === f.path} round={tileLook === "orbs"} onPress={() => press(b, f)} onPick={(e) => pickPress(b, f, e)}>
+        {renderTile(f, b.files, { look: tileLook, size: sz, letter: b.keys[f.path] ?? "" })}
+      </Answer>
+    );
+    const grid = (min: number, gap: number) => ({ padding: 8, display: "grid", gap, gridTemplateColumns: cols ? `repeat(${cols}, minmax(0, 1fr))` : `repeat(auto-fill, minmax(${min}px, 1fr))` }) as React.CSSProperties;
+    if (tileLook === "rows") return <div data-qcards-answers="" data-tile-look="rows" className="flex flex-col" style={{ padding: 8, gap: 4 }}>{b.files.map((f) => one(f))}</div>;
+    if (tileLook === "stage") {
+      const up = b.files.find((f) => f.path === staged[b.id]) ?? b.files.find((f) => f.path === chosenPath) ?? b.files[0];
+      return (
+        <div data-qcards-answers="" data-tile-look="stage" className="flex flex-col" style={{ padding: 8, gap: 6 }}>
+          {up ? one(up, "big") : null}
+          {b.files.length > 1 ? (
+            <div data-tile-strip="" style={{ display: "grid", gap: 5, gridTemplateColumns: `repeat(auto-fill, minmax(${Math.max(48, Math.round(size * 0.42))}px, 1fr))` }}>
+              {b.files.map((f) => (
+                /* A press on the strip brings that take up; it opens from the big one. */
+                <div key={f.path} data-tile-strip-take={f.path} data-up={f.path === up?.path ? "1" : "0"} onClickCapture={(e) => { e.stopPropagation(); e.preventDefault(); setStaged((m) => ({ ...m, [b.id]: f.path })); }}
+                  style={{ opacity: f.path === up?.path ? 1 : 0.62, transition: "opacity .15s" }}>{one(f, "small")}</div>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      );
+    }
+    return <div data-qcards-answers="" data-tile-look={tileLook} style={tileLook === "gallery" ? grid(size, 4) : tileLook === "orbs" ? grid(Math.round(size * 0.8), 12) : grid(size, 8)}>{b.files.map((f) => one(f))}</div>;
+  };
+
   const box = (b: QBox<F>, span = 0) => {
     const picked = picks[b.id] || "";
     const chosenPath = picked || (b.chosen ? b.files.find((f) => b.keys[f.path] === b.chosen)?.path ?? "" : "");
@@ -100,9 +137,7 @@ export function QuestionCards<F extends QFile>({ files, tint, renderTile }: { fi
             onClick={() => void submit(b)}
             style={{ flexShrink: 0, padding: "2px 9px", borderRadius: 999, fontSize: 11, fontWeight: 800, color: "#0b0614", background: picked ? PICK : tint, border: "none", cursor: "pointer" }}>{sentAt[b.round ?? b.id] ? "Submit again" : "Submit round"}</button>
         </header>
-        <div data-qcards-answers="" style={{ padding: 8, display: "grid", gap: 8, gridTemplateColumns: cols ? `repeat(${cols}, minmax(0, 1fr))` : `repeat(auto-fill, minmax(${size}px, 1fr))` }}>
-          {b.files.map((f) => <Answer key={f.path} f={f} on={(checked[b.id] ?? []).includes(f.path)} pick={chosenPath === f.path} onPress={() => press(b, f)} onPick={(e) => pickPress(b, f, e)}>{renderTile(f, b.files)}</Answer>)}
-        </div>
+        {answers(b, chosenPath, cols)}
       </section>
     );
   };
@@ -144,13 +179,13 @@ export function QuestionCards<F extends QFile>({ files, tint, renderTile }: { fi
   );
 }
 
-function Answer({ f, on, pick, onPress, onPick, children }: { f: QFile; on: boolean; pick: boolean; onPress: () => void; onPick: (e: React.MouseEvent) => void; children: React.ReactNode }) {
+function Answer({ f, on, pick, round = false, onPress, onPick, children }: { f: QFile; on: boolean; pick: boolean; /** 🧱 orbs: the ring hugs a rounder shape. */ round?: boolean; onPress: () => void; onPick: (e: React.MouseEvent) => void; children: React.ReactNode }) {
   const marks = useModelMarks((s) => s.counts[f.name] ?? 0);
   const ring = pick ? PICK : on ? CHECK : "";
   return (
     <div data-qcards-answer={f.path} data-checked={on ? "1" : "0"} data-pick={pick ? "1" : "0"} className="relative min-w-0" onClickCapture={onPress} onContextMenuCapture={onPick}
       title={pick ? "Your pick (right press lets it go)" : "Press to open it · right press to make it your pick"}
-      style={{ borderRadius: 11, outline: ring ? `2px solid ${ring}` : undefined, outlineOffset: 1, boxShadow: pick ? `0 0 14px ${PICK}66` : undefined }}>
+      style={{ borderRadius: round ? 16 : 11, outline: ring ? `2px solid ${ring}` : undefined, outlineOffset: 1, boxShadow: pick ? `0 0 14px ${PICK}66` : undefined }}>
       {children}
       {on || pick ? (
         <span data-qcards-tick="" aria-label={pick ? "Your pick" : "Checked"} className="absolute flex items-center justify-center rounded-full" style={{ top: 6, left: 6, width: 20, height: 20, background: ring, color: "#06101a", pointerEvents: "none" }}>
