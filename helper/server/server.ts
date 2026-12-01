@@ -86,6 +86,7 @@ import { problems, type Message, type Plan } from "../contract.ts";
 import type { ControlResult } from "../agents/runner.ts";
 import { describeCall, type BridgeLog } from "./bridgeLog.ts";
 import type { PhoneLink } from "./phone.ts";
+import type { FeedStatus } from "./feedSnapshot.ts";
 import { answerLanes, archiveLanes, askLanes, costFor, downloadFileAt, downloadHeaders, lanesFileAt, lanesFileHeaders, nameLanes, pressLanes, readLanes, readMarks, type LanesFiles } from "./lanes.ts";
 import { MARKUP_MAX_BODY } from "./markup.ts";
 import { handlePack } from "../pack/route.ts";
@@ -157,6 +158,8 @@ export async function startHelperServer(opts: {
   modelHome?: string; blender?: string | null; modelCache?: string; blenderRun?: Parameters<typeof convert>[2]["run"];
   /** 📱 PHONE 2: J's phone on this PC's Tailscale address (phone.ts); the Builder sees and switches it here. */
   phone?: PhoneLink;
+  /** 📡 FEEDIN: the laptop snapshot's state (feedSnapshot.ts), read by the Builder's Feed on GET /feed/status. */
+  feed?: { status: () => FeedStatus };
 }): Promise<HelperServer> {
   const removeGate = new RemoveGate();
   let removing = false;
@@ -291,6 +294,7 @@ export async function startHelperServer(opts: {
           : answerLanes(opts.lanes.file, b);
         return send(res, r.ok ? 200 : r.status, r, cors);
       }
+      if (path === "/feed/status" && method === "GET") return send(res, 200, opts.feed ? { ok: true, ...opts.feed.status() } : { ok: false, error: "this Helper does not send the feed" }, cors);
       if (path === "/health" && method === "GET") return send(res, 200, { helper: true, paired: opts.pairing.paired, version: opts.installed?.version ?? null, commit: opts.installed?.commit ?? null }, cors);
       if (path === "/lanes" && method === "GET") return send(res, 200, opts.lanes ? readLanes(opts.lanes) : { feed: null, beats: [], now: Date.now() }, cors);
       /* 🌱 GROW: the coordinator's grouping of J's Mark up sends, read-only. */

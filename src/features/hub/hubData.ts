@@ -132,6 +132,8 @@ export const MOD_SECTIONS = [
   { id: "models", label: "Models", ready: true, start: "" },
   { id: "animations", label: "Animations", ready: true, start: "" },
   { id: "questions", label: "Questions", ready: true, start: "" },
+  /** 📡 FEEDIN (J, 1 Dec: "i expected this inside my builder"): rounds and questions with pictures, Pick and Save answer, on the PC and the laptop. */
+  { id: "feed", label: "Feed", ready: true, start: "" },
   { id: "sounds", label: "Sounds", ready: false, start: "Make me a creature sound effect for Lanterns: " },
   { id: "behaviour", label: "Behaviour", ready: false, start: "Change a Lanterns mob's behaviour setting: " },
   { id: "menus", label: "Menus", ready: false, start: "Make me a Lanterns menu: " },

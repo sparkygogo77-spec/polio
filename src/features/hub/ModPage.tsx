@@ -21,6 +21,7 @@ import { leaveHome } from "@/features/home/store";
 import { readLanes, useLive } from "@/features/agents/feed";
 import { MOD_SECTIONS, modLibrary, questionsFor, sceneOf, statesOf, type AnimSet, type AskedQ, type LibFile, type LibModel, type ModSection, type Scene } from "./hubData";
 
+const FeedView = React.lazy(() => import("@/features/feed/FeedView").then((m) => ({ default: m.FeedView })));
 const CreatureBox = React.lazy(() => import("@/features/creatures/CreatureBox").then((m) => ({ default: m.CreatureBox })));
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)";
@@ -248,6 +249,10 @@ export function ModPage() {
         <div data-hub-animations="" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 10 }}>
           {lib.animations.map((a) => <AnimTile key={a.id} mod={mod} modName={name} a={a} tint={tint} />)}
         </div>
+      ) : section === "feed" ? (
+        <React.Suspense fallback={<span style={{ color: DIM, font: `600 13px ${SANS}` }}>Opening the Feed…</span>}>
+          <FeedView tint={tint} pcCreatures={lib.models.filter((m) => m.kind === "Creature").map((m) => ({ id: m.id, name: m.name, note: `${m.anims.length} animation sets · ${m.count} files`, url: m.cover ? modelUrl(mod, m.cover.path) : null, picture: m.cover ? previewUrl(mod, m.cover.path) : null }))} />
+        </React.Suspense>
       ) : section === "questions" ? (
         <QuestionsFeed projectId={`mod:${mod}`} name={name} tint={tint} />
       ) : (

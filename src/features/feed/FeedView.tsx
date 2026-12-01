@@ -1,0 +1,150 @@
+"use client";
+/**
+ * 📡 FEEDIN (J, 1 Dec 2026: "could not load, i expected this inside my builder"): the Feed, a section of the hub's mod
+ * page on Home. A project filter, the creatures (each opens in the model view with its moves), and what waits on J:
+ * open rounds and questions first, pictures, Pick (one or more), a note and Save answer. On the PC it reads and writes
+ * through Polio Helper; on the laptop through the snapshot the PC's Helper sends (source.ts). The line at the top always
+ * says which, and when the snapshot was taken.
+ */
+import * as React from "react";
+import { Box, Check, Play, RefreshCw } from "lucide-react";
+import { FEED_PROJECTS, statusLine, type FeedItem, type FeedOption, type FeedState } from "./feedData";
+import { openModel, pcModel, pcPicture, refreshFeed, saveAnswer, snapFile, useFeed, useSnap } from "./source";
+
+const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)", WARN = "#ffb547", GOOD = "#3dffae";
+const SANS = "Inter, system-ui, sans-serif";
+const btn: React.CSSProperties = { cursor: "pointer", height: 28, padding: "0 10px", borderRadius: 7, border: `1px solid ${EDGE}`, background: "transparent", color: INK, font: `700 12px ${SANS}`, display: "inline-flex", alignItems: "center", gap: 5 };
+
+/** A creature tile from the PC's files (the mod page fills these). */
+export type PcCreature = { id: string; name: string; note: string; url: string | null; picture: string | null };
+
+/** A picture: the Helper's address on the PC, or a file on the snapshot branch read with the key. */
+function Pic({ src, snap, alt }: { src: string; snap: boolean; alt: string }) {
+  const [url, setUrl] = React.useState(snap ? "" : src);
+  React.useEffect(() => { if (!snap) { setUrl(src); return; } let live = true; void snapFile(src, "image/png").then((u) => { if (live) setUrl(u); }); return () => { live = false; }; }, [src, snap]);
+  const [zoom, setZoom] = React.useState(false);
+  if (!url) return <span data-feed-pic="0" style={{ display: "grid", placeItems: "center", aspectRatio: "16 / 10", background: "rgba(0,0,0,.35)", color: DIM, font: `500 11px ${SANS}` }}>{snap ? "Picture loading…" : "No picture"}</span>;
+  return (
+    <>
+      <img data-feed-pic="1" src={url} alt={alt} onClick={() => setZoom(true)} style={{ display: "block", width: "100%", aspectRatio: "16 / 10", objectFit: "contain", background: "rgba(0,0,0,.35)", cursor: "zoom-in" }} />
+      {zoom ? <div data-feed-zoom="" onClick={() => setZoom(false)} style={{ position: "fixed", inset: 0, zIndex: 80, background: "rgba(0,0,0,.86)", display: "grid", placeItems: "center", padding: 16, cursor: "zoom-out" }}><img src={url} alt={alt} style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain" }} /></div> : null}
+    </>
+  );
+}
+
+async function open3d(name: string, glb: string, snap: boolean, tint: string): Promise<string> {
+  if (snap) { const u = await snapFile(glb, "model/gltf-binary"); if (!u) return "This model did not come with the snapshot."; openModel(name, u, tint); return ""; }
+  const t = pcModel(glb);
+  if (!t) return "This take's model is not in your Lanterns folder.";
+  openModel(t.name, t.url, tint); return "";
+}
+
+function OptionBox({ o, on, item, snap, base, tint, onPick, say }: { o: FeedOption; on: boolean; item: FeedItem; snap: boolean; base: string; tint: string; onPick: () => void; say: (s: string) => void }) {
+  const pic = o.picture ? (snap ? o.picture : pcPicture(base, o.picture)) : "";
+  return (
+    <div data-feed-option={o.key} data-on={on ? "" : undefined} style={{ display: "flex", flexDirection: "column", minWidth: 0, borderRadius: 10, overflow: "hidden", border: `1px solid ${on ? GOOD : EDGE}`, boxShadow: on ? `0 0 0 1px ${GOOD}` : undefined, background: "rgba(10,8,26,0.55)" }}>
+      {pic ? <Pic src={pic} snap={snap} alt={o.label} /> : null}
+      <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "8px 10px", flex: 1 }}>
+        <span style={{ color: INK, font: `700 13px ${SANS}` }}>{o.label}</span>
+        {o.why ? <span style={{ color: DIM, font: `500 12px ${SANS}` }}>{o.why}</span> : null}
+        <span style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: "auto" }}>
+          {o.glb ? <button type="button" data-feed-3d={o.key} onClick={() => void open3d(o.label, o.glb!, snap, tint).then((w) => w && say(w))} style={btn}><Box size={12} />Open in 3D</button> : null}
+          {item.open ? <button type="button" data-feed-pick={o.key} aria-pressed={on} onClick={onPick} style={{ ...btn, borderColor: on ? GOOD : EDGE, background: on ? `${GOOD}22` : "transparent" }}>{on ? <><Check size={12} />Picked</> : "Pick"}</button> : null}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function Card({ item, from, base, tint }: { item: FeedItem; from: FeedState["from"]; base: string; tint: string }) {
+  const sent = useSnap((s) => s.sent[item.id]);
+  const [picks, setPicks] = React.useState<string[]>([]);
+  const [note, setNote] = React.useState("");
+  const [line, setLine] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const snap = from === "snapshot";
+  const waiting = item.open && !sent;
+  const pick = (k: string) => setPicks((p) => (p.includes(k) ? p.filter((x) => x !== k) : item.multi ? [...p, k] : [k]));
+  const save = async () => {
+    setBusy(true); setLine("Saving…");
+    const why = await saveAnswer(item, picks, note, from);
+    setBusy(false);
+    setLine(why || (snap ? "Saved. It reaches your PC when its Helper next looks (about a minute)." : "Saved. It shows answered everywhere in the Builder."));
+  };
+  const tag = !item.open ? "Answered" : sent ? "Sent" : item.kind === "question" ? "Question" : "Pick";
+  return (
+    <article data-feed-item={item.id} data-kind={item.kind} data-open={waiting ? "" : undefined} style={{ display: "flex", flexDirection: "column", gap: 10, padding: 14, borderRadius: 14, border: `1px solid ${waiting ? `${tint}88` : EDGE}`, background: "rgba(10,8,26,0.5)", minWidth: 0 }}>
+      <div style={{ display: "flex", gap: 10, alignItems: "flex-start", justifyContent: "space-between", flexWrap: "wrap" }}>
+        <span style={{ color: INK, font: `800 15px ${SANS}`, minWidth: 0 }}>{item.title}</span>
+        <span data-feed-tag={tag} style={{ padding: "2px 8px", borderRadius: 5, font: `800 10.5px ${SANS}`, letterSpacing: ".06em", textTransform: "uppercase", background: waiting ? tint : !item.open || sent ? `${GOOD}33` : EDGE, color: waiting ? "#0b0820" : INK }}>{tag}</span>
+      </div>
+      <span style={{ color: DIM, font: `500 12px ${SANS}` }}>{item.kind === "round" ? "Round" : "Question"} {item.id}{item.open && item.multi && item.options.length > 1 ? " · pick one or more" : ""}{!item.open && item.answer ? ` · you said: ${item.answer}` : ""}</span>
+      {item.what ? <span style={{ color: DIM, font: `500 13px ${SANS}` }}>{item.what}</span> : null}
+      {item.options.length ? (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))", gap: 10 }}>
+          {item.options.map((o) => <OptionBox key={o.key} o={o} on={picks.includes(o.key)} item={item} snap={snap} base={base} tint={tint} onPick={() => pick(o.key)} say={setLine} />)}
+        </div>
+      ) : null}
+      {item.open ? (
+        <div style={{ display: "flex", gap: 10, alignItems: "flex-start", flexWrap: "wrap" }}>
+          <textarea data-feed-note="" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Anything to add (optional)"
+            style={{ flex: 1, minWidth: 200, minHeight: 40, padding: 8, borderRadius: 8, border: `1px solid ${EDGE}`, background: "rgba(0,0,0,.3)", color: INK, font: `500 13px ${SANS}`, resize: "vertical" }} />
+          <button type="button" data-feed-save="" disabled={busy} onClick={() => void save()} style={{ ...btn, height: 32, borderColor: tint, background: `${tint}33` }}>Save answer</button>
+        </div>
+      ) : null}
+      {line ? <span data-feed-line="" style={{ color: DIM, font: `600 12px ${SANS}` }}>{line}</span> : null}
+    </article>
+  );
+}
+
+export function FeedView({ tint, pcCreatures }: { tint: string; pcCreatures: PcCreature[] }) {
+  const { items, state, creatures, base } = useFeed();
+  const [filter, setFilter] = React.useState<string>("all");
+  const [say, setSay] = React.useState("");
+  const [now, setNow] = React.useState(() => Date.now());
+  React.useEffect(() => { void refreshFeed(); const t = setInterval(() => { setNow(Date.now()); void refreshFeed(); }, 60_000); return () => clearInterval(t); }, []);
+  const status = statusLine(state, now);
+  const snap = state.from === "snapshot";
+  const tiles = snap
+    ? creatures.map((c) => ({ id: c.id, name: c.name, note: c.note, model: c.model ?? null, picture: c.picture ?? null }))
+    : pcCreatures.map((c) => ({ id: c.id, name: c.name, note: c.note, model: c.url, picture: c.picture }));
+  const list = items.filter((x) => filter === "all" || x.project === filter);
+  const openTile = async (t: (typeof tiles)[number]) => {
+    if (!t.model) return setSay(`${t.name}: no model yet.`);
+    if (!snap) return openModel(t.name, t.model, tint);
+    const u = await snapFile(t.model, "model/gltf-binary");
+    if (u) openModel(t.name, u, tint); else setSay(`${t.name}: its model did not come with the snapshot.`);
+  };
+  return (
+    <div data-feed="" data-from={state.from} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+        <span data-feed-status="" data-warn={status.warn ? "" : undefined} style={{ color: status.warn ? WARN : DIM, font: `600 13px ${SANS}`, flex: 1, minWidth: 240 }}>{status.text}</span>
+        <button type="button" data-feed-refresh="" onClick={() => { setNow(Date.now()); void refreshFeed(); }} style={btn}><RefreshCw size={12} />Read again</button>
+      </div>
+      <div data-feed-chips="" role="toolbar" aria-label="Filter by project" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        {FEED_PROJECTS.map((p) => {
+          const n = p.id === "all" ? items.filter((x) => x.open).length : items.filter((x) => x.open && x.project === p.id).length;
+          return <button key={p.id} type="button" data-feed-chip={p.id} aria-pressed={filter === p.id} onClick={() => setFilter(p.id)}
+            style={{ ...btn, borderRadius: 999, borderColor: filter === p.id ? tint : EDGE, background: filter === p.id ? `${tint}22` : "transparent", color: filter === p.id ? INK : DIM }}>{p.label}{n ? ` · ${n}` : ""}</button>;
+        })}
+      </div>
+      {tiles.length ? (
+        <div data-feed-creatures="" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))", gap: 10 }}>
+          {tiles.map((t) => (
+            <button key={t.id} type="button" data-feed-creature={t.id} disabled={!t.model} onClick={() => void openTile(t)}
+              style={{ cursor: t.model ? "pointer" : "default", padding: 0, borderRadius: 12, overflow: "hidden", border: `1px solid ${EDGE}`, background: "rgba(10,8,26,0.5)", color: INK, textAlign: "left", display: "flex", flexDirection: "column" }}>
+              {t.picture ? <Pic src={t.picture} snap={snap} alt={t.name} /> : <span style={{ display: "grid", placeItems: "center", aspectRatio: "16 / 10", color: tint }}><Box size={28} /></span>}
+              <span style={{ padding: "8px 10px 2px", font: `800 14px ${SANS}`, display: "flex", alignItems: "center", gap: 6 }}>{t.model ? <Play size={12} style={{ color: tint }} /> : null}{t.name}</span>
+              <span style={{ padding: "0 10px 9px", color: DIM, font: `500 11px ${SANS}` }}>{t.note}</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {say ? <span data-feed-say="" style={{ color: WARN, font: `600 12px ${SANS}` }}>{say}</span> : null}
+      <div data-feed-list="" data-count={list.length} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        {list.length ? list.map((x) => <Card key={`${x.kind}:${x.id}`} item={x} from={state.from} base={base} tint={tint} />)
+          : <div style={{ padding: 20, borderRadius: 14, border: `1px dashed ${tint}66`, color: DIM, font: `600 14px ${SANS}` }}>{state.from === "none" ? "Nothing to show yet: the line above says why." : "Nothing waiting on you here."}</div>}
+      </div>
+    </div>
+  );
+}

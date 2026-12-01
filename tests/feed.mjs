@@ -1,0 +1,136 @@
+#!/usr/bin/env node
+/**
+ * 📡 FEEDIN: the Feed inside the hub, on the PC and the laptop.
+ *
+ *   1. pure (feedData.ts): open rounds and questions first, each in its project; a question a round answers sits in the
+ *      round; Save answer on a round sends a choose press per pick, the note, and the answer on the questions it
+ *      closes; on a question, one answer; the status line names where the feed came from and when.
+ *   2. the Helper's snapshot (feedSnapshot.ts) against a stand-in GitHub: a temp lanes.json with a round and its
+ *      picture becomes feed.json plus the picture on `feed-snapshot`; a pick file left on `feed-picks` becomes
+ *      `choose` presses in console-presses.json and an answer in lanes.json, and the file is deleted.
+ *   3. (with a Builder address) the Feed opens on Home → Lanterns → Feed, with its status line and project chips.
+ *
+ *   node tests/feed.mjs [http://localhost:3290]
+ *
+ * Covers: src/features/feed/*, helper/server/feedSnapshot.ts, src/features/hub/ModPage.tsx (Feed entry)
+ */
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const F = await import("../src/features/feed/feedData.ts");
+const S = await import("../helper/server/feedSnapshot.ts");
+const L = await import("../src/features/agents/lanes.ts");
+
+const RAW = {
+  coordinators: [],
+  decisions: [
+    { id: "r-spider-legs", iteration: "r-spider-legs", question: "Which legs for the spider?", options: [{ key: "a" }, { key: "b" }] },
+    { id: "q-sound", question: "Which sound studio layout?", about: "Sound studio", options: [{ key: "x", label: "Two rows" }, { key: "y", label: "One strip" }] },
+    { id: "q-old", question: "Home page colour?", answer: "blue", answeredAt: "2026-11-30T10:00:00Z" },
+  ],
+  iterations: [{ id: "r-spider-legs", title: "Spider legs, round 2", at: "2026-12-01T09:00:00Z", options: [{ key: "a", label: "Thin", picture: "handovers/open/feedtest/a.png" }, { key: "b", label: "Thick", picture: "handovers/open/feedtest/b.png" }] }],
+};
+
+/* ---- 1. pure ---- */
+const items = F.feedItems(L.readFeed(RAW));
+assert.deepEqual(items.map((x) => [x.kind, x.id, x.open]), [["round", "r-spider-legs", true], ["question", "q-sound", true], ["question", "q-old", false]], "open first, the round's own question inside the round");
+assert.equal(items[0].project, "spider");
+assert.equal(items[1].project, "sound");
+assert.equal(items[2].project, "hub");
+assert.equal(F.projectOf("spider crab grab"), "crab", "spider crab is not the spider");
+assert.deepEqual(items[0].closes, ["r-spider-legs"]);
+const w = F.writesFor(items[0], ["a", "b"], "both, thinner tips");
+assert.deepEqual(w.map((x) => [x.path, x.body.kind ?? "", x.body.option ?? x.body.id ?? ""]), [["/lanes/press", "choose", "a"], ["/lanes/press", "choose", "b"], ["/lanes/press", "note", ""], ["/lanes/answer", "", "r-spider-legs"]]);
+assert.deepEqual(F.writesFor(items[1], ["y"], ""), [{ path: "/lanes/answer", body: { id: "q-sound", answer: "y (One strip)" } }]);
+assert.deepEqual(F.writesFor(items[1], [], "  "), [], "nothing picked, nothing said: nothing sent");
+const now = Date.parse("2026-12-01T12:00:00Z");
+assert.match(F.statusLine({ from: "snapshot", at: now - 45 * 60_000 }, now).text, /45 min ago/);
+assert.equal(F.statusLine({ from: "snapshot", at: now - 45 * 60_000 }, now).warn, true, "an old snapshot warns");
+assert.match(F.statusLine({ from: "none", why: "no-helper-no-key" }, now).text, /GitHub key in Keys/);
+console.log("1. pure: ok");
+
+/* ---- 2. the snapshot and the picks, against a stand-in GitHub ---- */
+const dir = mkdtempSync(join(tmpdir(), "feedin-"));
+try {
+  const handovers = join(dir, "handovers");
+  mkdirSync(join(handovers, "open", "feedtest"), { recursive: true });
+  writeFileSync(join(handovers, "open", "feedtest", "a.png"), Buffer.from("png-a"));
+  writeFileSync(join(handovers, "lanes.json"), JSON.stringify(RAW));
+  const lanesFile = join(handovers, "lanes.json");
+
+  const refs = new Map(), blobs = new Map(), trees = new Map(), commits = new Map(), pickFiles = new Map();
+  let n = 0;
+  const id = () => `${(++n).toString(16).padStart(40, "0")}`;
+  const reply = (status, data) => ({ ok: status < 300, status, json: async () => data });
+  const gh = async (url, init = {}) => {
+    const path = url.replace("https://gh.test/repos/o/r", "");
+    const body = init.body ? JSON.parse(init.body) : null;
+    const m = init.method ?? "GET";
+    assert.match(init.headers.authorization, /^Bearer t0ken$/);
+    if (path === "/git/blobs" && m === "POST") { const b = Buffer.from(body.content, "base64"), sha = S.blobSha(b); blobs.set(sha, b); return reply(201, { sha }); }
+    if (path === "/git/trees" && m === "POST") { const sha = id(); trees.set(sha, body.tree); return reply(201, { sha }); }
+    if (path === "/git/commits" && m === "POST") { const sha = id(); commits.set(sha, body); return reply(201, { sha }); }
+    if (path.startsWith("/git/refs/heads/") && m === "PATCH") { const b = path.slice(16); if (!refs.has(b)) return reply(422, {}); refs.set(b, body.sha); return reply(200, {}); }
+    if (path === "/git/refs" && m === "POST") { refs.set(body.ref.replace("refs/heads/", ""), body.sha); return reply(201, {}); }
+    if (path.startsWith("/git/ref/heads/")) return refs.has(path.slice(15)) ? reply(200, {}) : reply(404, {});
+    if (path === `/contents/picks?ref=${F.PICKS_BRANCH}`) return reply(200, [...pickFiles.keys()].map((p) => ({ name: p.slice(6), path: p, sha: "s" })));
+    if (path.startsWith("/contents/picks/") && m === "GET") { const p = decodeURIComponent(path.slice(10).split("?")[0]); return reply(200, { content: Buffer.from(pickFiles.get(p)).toString("base64") }); }
+    if (path.startsWith("/contents/picks/") && m === "DELETE") { pickFiles.delete(decodeURIComponent(path.slice(10))); return reply(200, {}); }
+    return reply(404, { message: `stand-in has no ${m} ${path}` });
+  };
+  const sync = new S.FeedSync({ lanesFile, modelHome: join(dir, "nohome"), token: async () => "t0ken", fetch: gh, api: "https://gh.test", repo: "o/r" });
+
+  const st = await sync.tick(now);
+  assert.equal(st.error, null, st.error ?? "");
+  assert.ok(refs.has(F.SNAPSHOT_BRANCH) && refs.has(F.PICKS_BRANCH), "both branches made");
+  const tree = trees.get(commits.get(refs.get(F.SNAPSHOT_BRANCH)).tree);
+  const index = JSON.parse(blobs.get(tree.find((e) => e.path === "feed.json").sha).toString());
+  assert.equal(index.at, now);
+  assert.equal(index.items[0].id, "r-spider-legs");
+  const pic = index.items[0].options[0].picture;
+  assert.match(pic, /^pictures\//, "the picture travels with the snapshot");
+  assert.equal(blobs.get(tree.find((e) => e.path === pic).sha).toString(), "png-a");
+  assert.equal(index.items[0].options[1].picture, undefined, "a missing picture is left out, not a broken path");
+  assert.equal(index.skipped, 0, "only files over the caps count as left out");
+  const sent = blobs.size;
+  await sync.tick(now + 60_000);
+  assert.equal(blobs.size, sent, "nothing changed: nothing sent again");
+
+  /* A pick from the laptop. */
+  pickFiles.set(F.pickFileName("r-spider-legs", now), JSON.stringify({ item: index.items[0], picks: ["b"], note: "thick but shorter", at: new Date(now).toISOString() }));
+  await sync.tick(now + 120_000);
+  assert.equal(pickFiles.size, 0, "the pick file is taken");
+  const presses = JSON.parse(readFileSync(join(handovers, "console-presses.json"), "utf8"));
+  const rows = Array.isArray(presses) ? presses : presses.presses;
+  assert.ok(rows.some((r) => r.kind === "choose" && r.target === "r-spider-legs" && r.option === "b"), "a choose press for B");
+  assert.ok(rows.some((r) => r.kind === "note" && /shorter/.test(r.text)), "the note too");
+  const lanes = JSON.parse(readFileSync(lanesFile, "utf8"));
+  assert.match(lanes.decisions.find((d) => d.id === "r-spider-legs").answer, /Answered in the Feed: b \(Thick\)/, "the round's question reads answered everywhere");
+  assert.equal(sync.status.applied, 1);
+  console.log("2. snapshot and picks: ok");
+} finally { rmSync(dir, { recursive: true, force: true }); }
+
+/* ---- 3. in the Builder ---- */
+const url = process.argv[2];
+if (url) {
+  const { chromium } = await import("playwright-core").catch(() => import("playwright"));
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+    await page.goto(`${url}/home`, { waitUntil: "domcontentloaded" });
+    await page.waitForSelector("[data-hub-project='mod:lanterns']", { timeout: 120_000 });
+    await page.click("[data-hub-project='mod:lanterns']");
+    await page.click("[data-hub-section='feed']", { timeout: 20_000 });
+    await page.waitForSelector("[data-feed-status]", { timeout: 60_000 });
+    await page.waitForFunction(() => !/Reading the feed/.test(document.querySelector("[data-feed-status]")?.textContent ?? ""), null, { timeout: 30_000 });
+    const got = await page.evaluate(() => ({ from: document.querySelector("[data-feed]")?.getAttribute("data-from"), status: document.querySelector("[data-feed-status]")?.textContent, chips: [...document.querySelectorAll("[data-feed-chip]")].map((c) => c.getAttribute("data-feed-chip")), tab: !!document.querySelector('[data-hub-section="feed"]') }));
+    assert.ok(got.tab, "Feed is one of the mod page's sections");
+    assert.deepEqual(got.chips, ["all", "spider", "shark", "mammoth", "crab", "hub", "sound", "other"]);
+    assert.ok(got.status && got.status.length > 10, "the status line always says where the feed came from");
+    if (process.argv[3]) await page.screenshot({ path: process.argv[3] });
+    console.log(`3. Builder: ok (${got.from}: ${got.status})`);
+  } finally { await browser.close(); }
+}
+console.log("feed: all ok");
