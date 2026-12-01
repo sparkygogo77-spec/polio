@@ -73,7 +73,7 @@ function OptionBox({ o, on, item, snap, base, tint, onPick, say }: { o: FeedOpti
       <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "8px 10px", flex: 1 }}>
         <span style={{ color: INK, font: `700 13px ${SANS}` }}>{o.label}</span>
         {o.why && o.why !== o.inspired ? <span style={{ color: DIM, font: `500 12px ${SANS}` }}>{o.why}</span> : null}
-        {o.ref ? <Recreates o={o} snap={snap} base={base} /> : item.options.some((x) => x.ref) ? <span data-feed-free="" style={{ color: DIM, font: `600 11px ${SANS}` }}>Free variation{o.inspired ? `: ${o.inspired}` : ""}</span> : o.inspired ? <span style={{ color: DIM, font: `500 12px ${SANS}` }}>{o.inspired}</span> : null}
+        {o.ref ? <Recreates o={o} snap={snap} base={base} /> : item.options.some((x) => x.ref) ? <span data-feed-free="" style={{ color: DIM, font: `600 11px ${SANS}` }}>own idea{o.inspired ? `: ${o.inspired.replace(/^(own idea|free variation)\s*[:,-]?\s*/i, "")}` : ""}</span> : o.inspired ? <span style={{ color: DIM, font: `500 12px ${SANS}` }}>{o.inspired}</span> : null}
         <span style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: "auto" }}>
           {o.glb ? <button type="button" data-feed-3d={o.key} onClick={() => void open3d(o.label, o.glb!, snap, tint).then((w) => w && say(w))} style={btn}><Box size={12} />Open in 3D</button> : null}
           {item.open ? <button type="button" data-feed-pick={o.key} aria-pressed={on} onClick={onPick} style={{ ...btn, borderColor: on ? GOOD : EDGE, background: on ? `${GOOD}22` : "transparent" }}>{on ? <><Check size={12} />Picked</> : "Pick"}</button> : null}

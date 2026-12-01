@@ -192,6 +192,12 @@ if (url) {
       if (r.request().method() !== "GET") return r.abort();
       const res = await r.fetch({ headers: { ...r.request().headers(), origin: "https://polio-two.vercel.app" } }).catch(() => null);
       if (!res) return r.abort();
+      /* The Builder may read the Helper's /lanes instead of the dev server's: the stand-in round rides on both. */
+      if (new URL(r.request().url()).pathname === "/lanes") {
+        const j = await res.json().catch(() => null);
+        if (j?.feed) j.feed.iterations = [SRC, ...(j.feed.iterations ?? [])];
+        return r.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(j) });
+      }
       return r.fulfill({ response: res, headers: { ...res.headers(), "access-control-allow-origin": "*" } });
     });
     await p2.route(/\/api\/lanes$/, async (r) => {
@@ -207,20 +213,24 @@ if (url) {
     await card.waitFor({ timeout: 30_000 });
     await p2.waitForFunction(() => { const i = document.querySelector("[data-feed-item='feedin-src'] [data-feed-recreates] img"); return i && i.complete && i.naturalWidth > 0; }, null, { timeout: 20_000 }).catch(async (e) => { console.log("DEBUG", (await card.locator("[data-feed-option='a']").innerHTML()).slice(0, 900)); throw e; });
     assert.match(await card.locator("[data-feed-option='a']").innerText(), /Recreates[\s\S]*giant huntsman/);
-    assert.match(await card.locator("[data-feed-option='b'] [data-feed-free]").innerText(), /Free variation/);
+    assert.match(await card.locator("[data-feed-option='b'] [data-feed-free]").innerText(), /^own idea: no reference, a shorter crouch$/i);
     await card.locator("[data-feed-3d='a']").click();
-    const src = p2.locator("[data-source-card='feedin-src']").first();
-    await src.waitFor({ timeout: 60_000 });
-    assert.equal(await src.getAttribute("data-take"), "a");
-    await p2.waitForFunction(() => { const i = document.querySelector("[data-source-card] [data-source-pic]"); return i && i.complete && i.naturalWidth > 0; }, null, { timeout: 20_000 });
-    assert.match(await src.locator("[data-source-why]").innerText(), /giant huntsman/);
-    if (process.argv[3]) await p2.screenshot({ path: process.argv[3].replace(/(\.\w+)$/, "-source$1") });
-    await src.locator("[data-source-step='1']").click();
-    await p2.waitForFunction(() => document.querySelector("[data-source-card]")?.getAttribute("data-take") === "b", null, { timeout: 60_000 });
-    assert.equal(await p2.locator("[data-source-card] [data-source-free]").count(), 1, "take B says free variation");
-    await p2.locator("[data-source-card] [data-source-fold]").click();
-    assert.equal(await p2.locator("[data-source-card] [data-source-why]").count(), 0, "folded to its head");
-    console.log("4. Source card: ok (Feed recreates/free; model view card follows ‹ ›, folds)");
+    /* 📡 FEEDIN 5 (J: no floating pane, one line in the centre console above the controls). */
+    const line = p2.locator("[data-model-bar] [data-source-line='feedin-src']").first();
+    await line.waitFor({ timeout: 60_000 }).catch(async (e) => { console.log("DEBUG", JSON.stringify(await p2.evaluate(() => ({ bar: document.querySelectorAll("[data-model-bar]").length, lines: [...document.querySelectorAll("[data-source-line]")].map((x) => x.getAttribute("data-source-line") + " vis=" + (x.getBoundingClientRect().height > 0)), takeLines: document.querySelectorAll("[data-model-take-line]").length, models: (window.__floatModels?.list?.() ?? []).map((m) => m.name) })))); throw e; });
+    assert.equal(await p2.locator("[data-source-card]").count(), 0, "no floating pane");
+    assert.equal(await line.getAttribute("data-take"), "a");
+    await p2.waitForFunction(() => { const i = document.querySelector("[data-source-line] [data-source-pic]"); return i && i.complete && i.naturalWidth > 0; }, null, { timeout: 20_000 });
+    assert.equal(await line.locator("[data-source-words]").innerText(), "recreates giant huntsman: long flat sweep from giant_huntsman-ref.png");
+    const geo = await p2.evaluate(() => { const l = document.querySelector("[data-source-line]").getBoundingClientRect(), b = document.querySelector("[data-model-bar]").getBoundingClientRect(), c = document.querySelector("[data-model-round-desk-open]").getBoundingClientRect(); return { oneLine: l.height <= 26, above: l.bottom <= c.top + 1, inBar: l.top >= b.top && l.bottom <= b.bottom }; });
+    assert.deepEqual(geo, { oneLine: true, above: true, inBar: true }, "one line, in the bar, above the controls");
+    if (process.argv[3]) await p2.locator("[data-model-bar]").screenshot({ path: process.argv[3].replace(/(\.\w+)$/, "-source$1") });
+    await line.locator("[data-source-step='1']").click();
+    await p2.waitForFunction(() => document.querySelector("[data-source-line]")?.getAttribute("data-take") === "b", null, { timeout: 60_000 });
+    const free = p2.locator("[data-source-line]").first();
+    assert.equal(await free.locator("[data-source-words]").innerText(), "own idea: no reference, a shorter crouch");
+    assert.equal(await free.locator("[data-source-pic]").count(), 0, "a free take has no picture box");
+    console.log("4. Source line: ok (Feed recreates / own idea; one console line above the controls, ‹ › steps the round)");
   } finally { await browser.close(); }
 }
 console.log("feed: all ok");
