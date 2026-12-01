@@ -1,0 +1,25 @@
+{
+  "commit": "lane",
+  "at": "2026-12-01T22:00:00Z",
+  "added": [
+    {
+      "words": "New → Mob opens a console to start a new creature: tick tags for its kind, behaviour, look and style (hover any tag to see what it changes), pick a colour palette or a picture's colours, drop in pictures, tick your own tags like life stages, name it and press Start",
+      "where": "[data-mobmaker]",
+      "open": [
+        "[data-home-key]",
+        "[data-hub-new]",
+        "[data-hub-new-option='mob']"
+      ],
+      "in": "Home → New → Mob",
+      "explain": "Start writes the brief for a modelling chat; the coordinator starts it on your next message."
+    },
+    {
+      "words": "While a modelling chat makes a mob, it can ask you to choose between three cards (pictures or words) in the corner of the Builder: one click answers and the chat carries on",
+      "where": "[data-mob-picks]",
+      "open": [],
+      "in": "Any page, when a chat is waiting",
+      "explain": "If you don't answer in time, the chat takes its own pick and says so; every pick is saved with the mob."
+    }
+  ],
+  "removed": []
+}

@@ -7,6 +7,7 @@
  * says which, and when the snapshot was taken.
  */
 import * as React from "react";
+import { useTextZoom } from "@/features/agents/inbox/BoardLookBar";
 import { PlainOption, sameSizeGrid } from "@/features/verdict/OptionCard";
 import { Box, Check, Play, RefreshCw } from "lucide-react";
 import { Inspiration, readRefs, useRefs } from "./Inspiration";
@@ -98,9 +99,10 @@ function Card({ item, from, base, tint }: { item: FeedItem; from: FeedState["fro
     setBusy(false);
     setLine(why || (snap ? "Saved. It reaches your PC when its Helper next looks (about a minute)." : "Saved. It shows answered everywhere in the Builder."));
   };
+  const zoom = useTextZoom();
   const tag = !item.open ? "Answered" : sent ? "Sent" : item.kind === "question" ? "Question" : "Pick";
   return (
-    <article data-feed-item={item.id} data-kind={item.kind} data-open={waiting ? "" : undefined} style={{ display: "flex", flexDirection: "column", gap: 10, padding: 14, borderRadius: 14, border: `1px solid ${waiting ? `${tint}88` : EDGE}`, background: "rgba(10,8,26,0.5)", minWidth: 0 }}>
+    <article data-feed-item={item.id} data-kind={item.kind} data-open={waiting ? "" : undefined} data-text-zoom={zoom} style={{ zoom, display: "flex", flexDirection: "column", gap: 10, padding: 14, borderRadius: 14, border: `1px solid ${waiting ? `${tint}88` : EDGE}`, background: "rgba(10,8,26,0.5)", minWidth: 0 }}>
       <div style={{ display: "flex", gap: 10, alignItems: "flex-start", justifyContent: "space-between", flexWrap: "wrap" }}>
         <span style={{ color: INK, font: `800 15px ${SANS}`, minWidth: 0 }}>{item.title}</span>
         <span data-feed-tag={tag} style={{ padding: "2px 8px", borderRadius: 5, font: `800 10.5px ${SANS}`, letterSpacing: ".06em", textTransform: "uppercase", background: waiting ? tint : !item.open || sent ? `${GOOD}33` : EDGE, color: waiting ? "#0b0820" : INK }}>{tag}</span>

@@ -16,6 +16,8 @@ const RE = /\[(pic|iterations) (\d{1,4})\]/g;
 
 export const picToken = (tag: number) => `[pic ${tag}]`;
 export const iterToken = (n: number) => `[iterations ${n}]`;
+/** 🔠 QBOARD: an answer whose pictures went ahead as a note names each one where it stood, so no bare `[pic N]` is left. */
+export const answerWithPictures = (text: string): string => text.replace(/\[pic (\d{1,4})\]\s*/g,"[picture $1, in the note sent with this answer] ").trim();
 
 /** Every token in the words, in order, with where it starts. */
 export function tokensIn(text: string): Token[] {

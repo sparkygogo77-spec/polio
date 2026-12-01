@@ -89,6 +89,7 @@ import { describeCall, type BridgeLog } from "./bridgeLog.ts";
 import type { PhoneLink } from "./phone.ts";
 import type { FeedStatus } from "./feedSnapshot.ts";
 import { readRefs } from "./refs.ts";
+import { answerPick, MOB_MAX_BODY, openPicks, startMob } from "./mobmaker.ts";
 import { answerLanes, archiveLanes, askLanes, costFor, downloadFileAt, downloadHeaders, lanesFileAt, lanesFileHeaders, nameLanes, pressLanes, readLanes, readMarks, type LanesFiles } from "./lanes.ts";
 import { MARKUP_MAX_BODY } from "./markup.ts";
 import { handlePack } from "../pack/route.ts";
@@ -306,6 +307,20 @@ export async function startHelperServer(opts: {
       }
       /* 📡 FEEDIN 3: the reference pictures chats use (handovers/open/<lane>/refs/), as paths for /lanes/file/. */
       if (path === "/lanes/refs" && method === "GET") return send(res, 200, opts.lanes ? { ok: true, refs: readRefs(dirname(opts.lanes.file)) } : { ok: false, error: "this helper has no lanes.json" }, cors);
+      /* 🧬 MOBMAKER: the New mob console's Start, and the live 3-card picks a modelling chat waits on. */
+      if (path.startsWith("/mobmaker/")) {
+        if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); }
+        if (!opts.lanes) return send(res, 404, { ok: false, error: "this helper has no Pleo folder" }, cors);
+        const handovers = dirname(opts.lanes.file);
+        if (path === "/mobmaker/picks" && method === "GET") return send(res, 200, { ok: true, picks: openPicks(handovers) }, cors);
+        if ((path === "/mobmaker/start" || path === "/mobmaker/answer") && method === "POST") {
+          let mb: unknown;
+          try { mb = await body(req, path === "/mobmaker/start" ? MOB_MAX_BODY : MAX_BODY); } catch (e) { return send(res, 400, { ok: false, error: String((e as Error).message) }, cors); }
+          const r = path === "/mobmaker/start" ? startMob(handovers, mb) : answerPick(handovers, mb);
+          return send(res, r.ok ? 200 : r.status, r, cors);
+        }
+        return send(res, 405, { ok: false, error: "no such mobmaker door" }, cors);
+      }
       if (path === "/feed/status" && method === "GET") return send(res, 200, opts.feed ? { ok: true, ...opts.feed.status() } : { ok: false, error: "this Helper does not send the feed" }, cors);
       if (path === "/health" && method === "GET") return send(res, 200, { helper: true, paired: opts.pairing.paired, version: opts.installed?.version ?? null, commit: opts.installed?.commit ?? null }, cors);
       if (path === "/lanes" && method === "GET") return send(res, 200, opts.lanes ? readLanes(opts.lanes) : { feed: null, beats: [], now: Date.now() }, cors);
