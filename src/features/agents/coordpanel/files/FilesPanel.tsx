@@ -21,7 +21,7 @@ import { closeFiles, goInto, goTop, goUp, useFiles } from "./store";
 import { useFloatModels } from "@/features/models/float/store";
 import { cancelCompare, compareWith, startCompare, useCompare } from "@/features/models/split/compare";
 import { BASE_PATH, NewModel } from "@/features/models/NewModel";
-import { QuestionCards } from "../cycler/QuestionCards";
+import { QuestionCards, type TileView } from "../cycler/QuestionCards";
 import { RoundFiles } from "./RoundFiles";
 
 const INK = "#f6f1ff", SOFT = "#d9d0ee", DIM = "#a9b6c8";
@@ -166,7 +166,7 @@ export function FilesPanel({ tone }: { tone: string }) {
               </>
             ) : (
               /* 🗂 QCARDS (J, 28 Nov): each question its own box, its model files the answers, never mixed. */
-              <QuestionCards files={all} tint={project.colour} renderTile={(m, inBox) => <ModelTile m={m} project={pid} projectName={project.name} tint={project.colour} cycle={inBox.length > 1 ? inBox.map((x) => ({ name: x.name, url: modelUrl(pid, x.path) })) : cycle} onSaid={setSaid} />} />
+              <QuestionCards files={all} tint={project.colour} renderTile={(m, inBox, view) => <ModelTile m={m} project={pid} projectName={project.name} tint={project.colour} cycle={inBox.length > 1 ? inBox.map((x) => ({ name: x.name, url: modelUrl(pid, x.path) })) : cycle} onSaid={setSaid} view={view} />} />
             )}
           </>
         ) : project.kind === "builds" ? (
@@ -188,7 +188,7 @@ function FolderTile({ f }: { f: Folder }) {
   );
 }
 
-function ModelTile({ m, project, projectName, tint, cycle, onSaid }: { m: ModelItem; project: string; projectName: string; tint: string; cycle: CycleItem[]; onSaid: (s: string) => void }) {
+function ModelTile({ m, project, projectName, tint, cycle, onSaid, view }: { m: ModelItem; project: string; projectName: string; tint: string; cycle: CycleItem[]; onSaid: (s: string) => void; view?: TileView }) {
   const url = modelUrl(project, m.path);
   const { box, src } = usePreview(previewUrl(project, m.path));
   const tag: Tag = { project: { id: `models:${project}`, name: projectName, colour: tint }, ext: m.both || m.ext === "blend" ? "blend" : "glb" };
@@ -217,19 +217,79 @@ function ModelTile({ m, project, projectName, tint, cycle, onSaid }: { m: ModelI
     if (f?.view) { f.view({ name: m.name, url, ...tag }); return; }
     window.location.assign(`/models?model=${encodeURIComponent(url)}&name=${encodeURIComponent(m.name)}`);
   };
+  /* 🧱 TILE LOOKS: the same take, its presses and its menu, in one of five containers (cycler/tileLook.ts). */
+  const look = view?.look ?? "now";
+  const sz = view?.size ?? "normal";
+  const letter = view?.letter ?? "";
+  const faces = m.stats ? `${countWords(m.stats.faces || m.stats.verts)} faces` : "";
+  const numbers = [sizeWords(m.size), m.stats?.frames ? `${m.stats.frames} f` : "", faces, ageOf(m.at)].filter(Boolean).join(" · ");
+  const extWords = m.both ? <><b style={{ color: "#3fb6ff" }}>.glb</b> + <b style={{ color: "#ff9238" }}>.blend</b></> : <b style={{ color: m.ext === "blend" ? "#ff9238" : "#3fb6ff" }}>.{m.ext}</b>;
+  const ring = viewing ? `2px solid ${BLEND}` : undefined;
+  const pic = (style: React.CSSProperties, cube = 30) => (
+    <span data-cpanel-files-picbox="" className="flex shrink-0 items-center justify-center overflow-hidden" style={{ background: "radial-gradient(circle at 50% 45%, rgba(255,255,255,.08), rgba(0,0,0,.25))", ...style }}>
+      {src ? <img data-cpanel-files-preview="" src={src} alt="" draggable={false} style={{ width: "100%", height: "100%", objectFit: look === "orbs" ? "cover" : "contain" }} /> : <Box style={{ width: cube, height: cube, color: tint, opacity: 0.7 }} />}
+    </span>
+  );
+  const chip = letter ? <b data-tile-letter={letter} style={{ fontSize: 11, fontWeight: 900, color: "#0b0614", background: tint, borderRadius: 5, padding: "0 5px", lineHeight: "16px" }}>{letter}</b> : null;
+  const rootStyle: React.CSSProperties =
+    look === "gallery" ? { position: "relative", display: "block", aspectRatio: "1 / 1", borderRadius: 10, overflow: "hidden", border: `1px solid ${tint}44`, background: "#05030c", cursor: "pointer", outline: ring, fontFamily: SANS }
+    : look === "orbs" ? { position: "relative", display: "flex", flexDirection: "column", alignItems: "center", gap: 5, padding: 4, cursor: "pointer", outline: ring, borderRadius: 12, fontFamily: SANS, color: INK, textAlign: "center" }
+    : look === "rows" ? { position: "relative", display: "flex", alignItems: "center", gap: 8, padding: "4px 6px", borderRadius: 8, border: `1px solid ${tint}33`, background: "rgba(8,6,18,.5)", cursor: "pointer", outline: ring, fontFamily: SANS, color: INK, minWidth: 0 }
+    : look === "stage" && sz === "small" ? { position: "relative", display: "block", aspectRatio: "1 / 1", borderRadius: 8, overflow: "hidden", border: `1px solid ${tint}44`, background: "#05030c", cursor: "pointer", outline: ring }
+    : look === "stage" ? { position: "relative", display: "flex", flexDirection: "column", gap: 4, padding: 6, borderRadius: 11, border: `1px solid ${tint}66`, background: "rgba(8,6,18,.55)", boxShadow: `0 0 14px ${tint}33`, cursor: "pointer", outline: ring, fontFamily: SANS, color: INK }
+    : { ...tile(tint), minHeight: 0, padding: 6, justifyContent: "flex-start", gap: 3, outline: ring };
+  const body =
+    look === "gallery" ? (
+      <>
+        {pic({ position: "absolute", inset: 0 })}
+        <span data-tile-caption="" className="absolute inset-x-0 bottom-0 flex items-center gap-1.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100" style={{ padding: "14px 7px 6px", background: "linear-gradient(transparent, rgba(0,0,0,.85))" }}>
+          {chip}<span style={{ ...nameStyle, fontSize: 11.5, textAlign: "left" }}>{m.name}</span>
+        </span>
+      </>
+    ) : look === "orbs" ? (
+      <>
+        {pic({ width: "100%", aspectRatio: "1 / 1", borderRadius: "50%", border: `1px solid ${tint}99`, boxShadow: `0 0 16px ${tint}55, inset 0 0 18px rgba(0,0,0,.6)` })}
+        <span className="flex items-center gap-1" style={{ maxWidth: "100%" }}>{chip}<span style={{ ...nameStyle, fontSize: 11 }}>{m.name}</span></span>
+      </>
+    ) : look === "rows" ? (
+      <>
+        {pic({ width: 40, height: 40, borderRadius: 6 }, 18)}
+        {chip}
+        <span className="flex min-w-0 flex-1 flex-col" style={{ gap: 1 }}>
+          <span className="truncate" style={{ ...nameStyle, fontSize: 12.5 }}>{m.name}</span>
+          <span data-cpanel-files-stats="" className="truncate" style={small}>{extWords} · {numbers}</span>
+        </span>
+      </>
+    ) : look === "stage" && sz === "small" ? (
+      <>
+        {pic({ position: "absolute", inset: 0 }, 16)}
+        {letter ? <span className="absolute" style={{ left: 3, bottom: 3 }}>{chip}</span> : null}
+      </>
+    ) : look === "stage" ? (
+      <>
+        {pic({ width: "100%", aspectRatio: "16 / 10", borderRadius: 8 }, 40)}
+        <span className="flex items-center gap-2" style={{ minWidth: 0 }}>{chip}<span className="min-w-0 flex-1 truncate" style={{ ...nameStyle, fontSize: 13.5 }}>{m.name}</span></span>
+        <span data-cpanel-files-stats="" style={{ ...small, textAlign: "left" }}>{extWords} · {numbers}</span>
+      </>
+    ) : (
+      <>
+        {/* Part 3: the picture box keeps its square whether or not a picture comes; a calm cube stands in meanwhile. */}
+        {pic({ width: "100%", aspectRatio: "1 / 1", borderRadius: 7 })}
+        <span style={{ ...nameStyle, fontSize: 12 }}>{m.name}</span>
+        <span style={small}>{extWords} · {ageOf(m.at)}</span>
+        <span data-cpanel-files-stats="" style={small}>{sizeWords(m.size)}{m.stats?.frames ? ` · ${m.stats.frames} f` : ""}{m.stats ? ` · ${faces}` : ""}</span>
+      </>
+    );
+  /* The float and save keys: on the card as before; over the picture on hover where the picture is the whole tile. */
+  const keysOnHover = look === "gallery" || look === "orbs" || (look === "stage" && sz === "small");
   return (
-    <div ref={box} role="button" tabIndex={0} draggable data-cpanel-files-model={m.path} data-ext={m.ext} data-preview={src ? "1" : "0"} data-viewing={viewing ? "" : undefined} aria-current={viewing || undefined} style={{ ...tile(tint), minHeight: 0, padding: 6, justifyContent: "flex-start", gap: 3, outline: viewing ? `2px solid ${BLEND}` : undefined }} title={`${m.name}.${m.ext}: press to open it in the workspace; drag it onto the board`}
+    <div ref={box} role="button" tabIndex={0} draggable data-cpanel-files-model={m.path} data-tile-look={look} data-tile-size={sz} data-ext={m.ext} data-preview={src ? "1" : "0"} data-viewing={viewing ? "" : undefined} aria-current={viewing || undefined} className="group" style={rootStyle}
+      title={look === "now" ? `${m.name}.${m.ext}: press to open it in the workspace; drag it onto the board` : `${m.name}.${m.both ? "glb + .blend" : m.ext} · ${numbers}: press to open it in the workspace; drag it onto the board`}
       onDragStart={(e) => { e.dataTransfer.setData(MODEL_DRAG, JSON.stringify({ name: m.name, url })); e.dataTransfer.setData("text/plain", m.name); e.dataTransfer.effectAllowed = "copy"; }}
       onClick={openLarge}
       onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: e.clientX - r.left, y: e.clientY - r.top }); }}
       onKeyDown={(e) => { if (e.key === "Enter") openLarge(); }}>
-      {/* Part 3: the picture box keeps its square whether or not a picture comes; a calm cube stands in meanwhile. */}
-      <span data-cpanel-files-picbox="" className="flex w-full shrink-0 items-center justify-center overflow-hidden" style={{ aspectRatio: "1 / 1", borderRadius: 7, background: "radial-gradient(circle at 50% 45%, rgba(255,255,255,.08), rgba(0,0,0,.25))" }}>
-        {src ? <img data-cpanel-files-preview="" src={src} alt="" draggable={false} style={{ width: "100%", height: "100%", objectFit: "contain" }} /> : <Box style={{ width: 30, height: 30, color: tint, opacity: 0.7 }} />}
-      </span>
-      <span style={{ ...nameStyle, fontSize: 12 }}>{m.name}</span>
-      <span style={small}>{m.both ? <><b style={{ color: "#3fb6ff" }}>.glb</b> + <b style={{ color: "#ff9238" }}>.blend</b></> : <b style={{ color: m.ext === "blend" ? "#ff9238" : "#3fb6ff" }}>.{m.ext}</b>} · {ageOf(m.at)}</span>
-      <span data-cpanel-files-stats="" style={small}>{sizeWords(m.size)}{m.stats?.frames ? ` · ${m.stats.frames} f` : ""}{m.stats ? ` · ${countWords(m.stats.faces || m.stats.verts)} faces` : ""}</span>
+      {body}
       {menu ? (
         <span data-cpanel-files-menu="" role="menu" className="absolute flex flex-col" style={{ left: Math.min(menu.x, 60), top: menu.y, zIndex: 5, minWidth: 140, padding: 3, borderRadius: 7, background: "rgba(10,6,20,.96)", border: "1px solid rgba(255,255,255,.25)", boxShadow: "0 6px 18px rgba(0,0,0,.5)", textAlign: "left" }}
           onClick={(e) => e.stopPropagation()}>
@@ -238,7 +298,7 @@ function ModelTile({ m, project, projectName, tint, cycle, onSaid }: { m: ModelI
           <button type="button" role="menuitem" data-cpanel-files-open="" className="rounded px-2 py-1 text-left hover:bg-white/10" style={{ fontSize: 12, color: "#fff" }} onClick={() => { setMenu(null); openLarge(); }}>Open</button>
         </span>
       ) : null}
-      <span className="absolute flex gap-1" style={{ top: 8, right: 8 }}>
+      <span className={look === "rows" ? "flex shrink-0 gap-1" : keysOnHover ? "absolute flex gap-1 opacity-0 transition-opacity duration-150 group-hover:opacity-100" : "absolute flex gap-1"} style={look === "rows" ? { marginRight: 20 } : { top: look === "orbs" ? 4 : 8, right: look === "orbs" ? 4 : 8 }}>
         <button type="button" data-cpanel-files-float="" aria-label="Float it beside the page" title="Float it beside the page on the board" style={iconBtn} onClick={(e) => { e.stopPropagation(); if (openModel(m, url, tag) === "board") onSaid(`${m.name} is beside the page`); }}><PictureInPicture2 style={{ width: 12, height: 12 }} /></button>
         <a data-cpanel-files-blend="" href={blendUrl(project, m.blendPath)} download={`${m.name}.blend`} aria-label="Save as .blend" title="Save as .blend" style={iconBtn} onClick={(e) => e.stopPropagation()}><Download style={{ width: 12, height: 12 }} /></a>
       </span>

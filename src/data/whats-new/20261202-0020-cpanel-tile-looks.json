@@ -1,0 +1,18 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T00:20:00Z",
+  "added": [
+    {
+      "words": "Four new containers for the model takes in your C-Panel rounds are ready to pick: Gallery, Stage, Orbs and Rows. Your rounds keep today's cards until you answer the question",
+      "where": "[data-qcards-answers]",
+      "open": [
+        "[data-agents-key]",
+        "[data-head-files]",
+        "[data-cpanel-files-folder='models:lanterns']"
+      ],
+      "in": "Builder → the Agents key (the C-Panel) → Files → Lanterns",
+      "explain": "Add ?qtile=gallery, stage, orbs or rows to the Builder's address to try one now."
+    }
+  ],
+  "removed": []
+}
