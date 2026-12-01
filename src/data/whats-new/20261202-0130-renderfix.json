@@ -1,0 +1,21 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T01:30:00Z",
+  "added": [
+    {
+      "words": "A picked part shows each of its own colours as a swatch (a mottled brown and green leg: the brown, the green, each on its own); choose one and the colour box, eyedropper or palette changes only that colour, live while you drag",
+      "where": "[data-model-round-desk-own]",
+      "open": [],
+      "in": "Builder → a model's view → Round (right pane) → press a part of the model",
+      "explain": "Pressing a spot on the part chooses the colour under it. The drag keeps the frame rate: nothing is rebuilt per move, and your colours are kept once the drag rests."
+    },
+    {
+      "words": "The model view and the workspace do less work every second: the model's stage is no longer measured every frame, and the notice corner no longer measures the page while it is empty",
+      "where": "[data-model-focus-stage]",
+      "open": [],
+      "in": "Builder → any model's view, and the workspace",
+      "explain": "About half the workspace's script time when idle, and about a sixth less in a playing model's view."
+    }
+  ],
+  "removed": []
+}
