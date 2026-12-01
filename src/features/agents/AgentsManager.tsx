@@ -52,6 +52,7 @@ import { ANSWER_URL, ASK_URL, PageFrame } from "./Decisions";
 import { HeadButtons, RightSpace } from "./inbox/HeadButtons";
 import { EmojiDrop } from "./coordpanel/EmojiDrop";
 import { LanesBoard } from "./LanesBoard";
+import { ExtColumns, ExtDock } from "../ext/ExtSlot";
 import { paneShown, useRingView } from "./ringView";
 import { RoundGrid, RoundSwap, SafePicture, SwapButton, hasTakes, hoverTake, openAllTakes, openTake, optionsOf, pickPicture, publishTakes, type OnAnswer } from "./RoundSwap";
 import { bigOnOpen, picksAnswer, togglePick, withWordQuestions, useShownOption, useWantOption, wantOption } from "./shownOption";
@@ -2163,6 +2164,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
             </section>
           );
         })}
+        {/* 🛰 EXTPANEL: the outside models (Ergo, Gemini): columns here on the whole screen, chips beside the docked panel. */}
+        {isDocked ? (twin ? null : <ExtDock Stage={BoardStage} />) : <ExtColumns stacked={stacked} />}
         {/* The nebula shows between the columns and the rail. */}
         {!stacked && !isDocked ? <div aria-hidden data-manager-gap="" className="min-w-0 flex-1" /> : null}
         {/* The rail (marks 9, 13): the ring in the top right, the coordinator's terminal under it, the rest of the height. */}

@@ -1,0 +1,316 @@
+/**
+ * 🛰 EXTPANEL (J, 1 Dec: "I want them to have their own coordinator panels you can interact with … watch them work in
+ * real time or even create benchmark for them and of course customize it in the Builder"): the outside models (Ergo,
+ * Gemini, more later) that 🔌 EXTRUN's runner drives, served to the Builder's C-Panel.
+ *
+ * Files (contract: handovers/open/extrun-contract.md, plus the panel's three in handovers/open/extpanel.md):
+ *   agents/ext/<agent>/status.json   state, task, step n of N, tokens, cost (the runner rewrites it every step)
+ *   agents/ext/<agent>/log.jsonl     one line per event {at, kind think|tool|msg|frame, text, step}
+ *   agents/ext/<agent>/inbox.jsonl   J's lines to it {at, from, text}: this route only ever appends a whole line
+ *   agents/ext/<agent>/settings.json model id, region, cap, steps, system prompt (never a key)
+ *   agents/ext/<agent>/stop.json     J's Stop; the runner reads it between steps and ends
+ *   agents/ext/<agent>/tasks/*.md    a task J started: `capUSD: n`, `steps: n`, a blank line, the brief
+ *   agents/running/render/<agent>/latest.png   the newest frame
+ *   handovers/open/extbench/results.json       the benchmark (Claude, Ergo, Gemini side by side)
+ *
+ * Doors (the Builder only, like every /lanes door; pictures for an <img>, which sends no Origin):
+ *   GET  /ext                     every agent: status, the log since its last start, settings, key set or not, briefs
+ *   GET  /ext/<agent>/frame.png   its newest frame
+ *   GET  /ext/bench               the benchmark rows
+ *   GET  /ext/pic?p=<rel>         a benchmark picture (only under the render folders or handovers/open/extbench)
+ *   POST /ext/<agent>/say         {text}: one line onto its inbox
+ *   POST /ext/<agent>/start       {brief | briefName, capUSD, steps}: a task file, and the runner started hidden
+ *   POST /ext/<agent>/stop        {}: stop.json
+ *   POST /ext/<agent>/settings    {model, region, capUSD, steps, systemPrompt}
+ *
+ * Never sent or stored: a key. "Key set / not set" is all the Builder learns, from the Helper's own environment.
+ */
+import { spawn } from "node:child_process";
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, writeFileSync, createReadStream } from "node:fs";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { homedir } from "node:os";
+import { basename, dirname, join, normalize, sep } from "node:path";
+
+export const AGENT_RE = /^[a-z][a-z0-9_-]{0,23}$/;
+/** The log lines sent per agent (from its last start). */
+export const LOG_MAX = 160;
+/** How much of the log's tail is read. */
+const LOG_TAIL = 256 << 10;
+export const SAY_MAX = 2000;
+export const BRIEF_MAX = 20_000;
+const PICTURE_MAX = 8 << 20;
+
+/** Known outside models: name and colour the panel starts from (J can change the colour in the panel). */
+export const KNOWN: Record<string, { name: string; colour: string; key: string }> = {
+  ergo: { name: "Ergo", colour: "#ff9900", key: "aws" },
+  gemini: { name: "Gemini", colour: "#4f8bff", key: "gemini" },
+};
+
+export const pleoFor = (lanesFile: string) => dirname(dirname(lanesFile));
+export const extDirFor = (lanesFile: string) => join(pleoFor(lanesFile), "agents", "ext");
+
+const KEY_SHAPED = /\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|ASIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|vc[pk]_[A-Za-z0-9]{20,}|Bearer\s+\S{10,})/g;
+export const hasKey = (s: string) => { KEY_SHAPED.lastIndex = 0; const hit = KEY_SHAPED.test(s); KEY_SHAPED.lastIndex = 0; return hit; };
+/** Keys blanked, absolute paths cut to their file name, control characters gone. */
+export const clean = (v: unknown, max = 600): string => {
+  if (typeof v !== "string") return "";
+  return v.replace(KEY_SHAPED, "•••")
+    .replace(/[A-Za-z]:[\\/][^\s"'<>|]*/g, (p) => basename(p.replace(/\\/g, "/")))
+    .replace(/[\u0000-\u0008\u000b-\u001f]/g, " ")
+    .slice(0, max);
+};
+const json = (file: string): unknown => { try { return JSON.parse(readFileSync(file, "utf8").replace(/^﻿/, "")); } catch { return null; } };
+const num = (v: unknown, lo = 0, hi = 1e9) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : null);
+const mtime = (f: string) => { try { return Math.round(statSync(f).mtimeMs); } catch { return null; } };
+const writeAtomic = (file: string, body: string) => { mkdirSync(dirname(file), { recursive: true }); const tmp = `${file}.${process.pid}.tmp`; writeFileSync(tmp, body); renameSync(tmp, file); };
+
+export type ExtState = "idle" | "working" | "blocked" | "done";
+export type ExtLogLine = { at: string; kind: "think" | "tool" | "msg" | "frame"; text: string; step: number | null };
+export type ExtSettings = { model: string; region: string; capUSD: number | null; steps: number | null; systemPrompt: string };
+export type ExtAgent = {
+  agent: string; name: string; colour: string; model: string; state: ExtState; task: string; step: number; steps: number;
+  tokensIn: number; tokensOut: number; costUSD: number; capUSD: number | null; startedAt: string | null; updatedAt: number | null;
+  lastMessage: string; blockedReason: string;
+  /** When the newest frame changed (ms), or null: the Builder refetches the picture when it moves. */
+  frameV: number | null;
+  log: ExtLogLine[]; inbox: { at: string; from: string; text: string }[];
+  settings: ExtSettings; keySet: boolean; runner: boolean;
+};
+
+/** Whether the key this model needs is in the Helper's environment (never the key itself). */
+export function keySetFor(agent: string, env: NodeJS.ProcessEnv = process.env, home = homedir()): boolean {
+  const k = KNOWN[agent]?.key;
+  if (k === "gemini") return !!(env.GEMINI_API_KEY || env.GOOGLE_API_KEY);
+  if (k === "aws") {
+    if (env.AWS_ACCESS_KEY_ID || env.AWS_PROFILE || env.AWS_BEARER_TOKEN_BEDROCK) return true;
+    const cfg = join(home, ".aws");
+    return existsSync(join(cfg, "credentials")) || /\[(profile |default|sso-session)/.test((() => { try { return readFileSync(join(cfg, "config"), "utf8"); } catch { return ""; } })());
+  }
+  return !!env[`${agent.toUpperCase()}_API_KEY`];
+}
+
+/** The last lines of a .jsonl file, parsed; a broken line is skipped. */
+function tailJsonl(file: string, maxBytes = LOG_TAIL): unknown[] {
+  let fd: number | null = null;
+  try {
+    const size = statSync(file).size;
+    const from = Math.max(0, size - maxBytes), len = size - from;
+    const buf = Buffer.alloc(len);
+    fd = openSync(file, "r"); readSync(fd, buf, 0, len, from);
+    let text = buf.toString("utf8");
+    if (from > 0) text = text.slice(text.indexOf("\n") + 1);
+    const out: unknown[] = [];
+    for (const l of text.split(/\r?\n/)) { if (!l.trim()) continue; try { out.push(JSON.parse(l)); } catch { /* half a line */ } }
+    return out;
+  } catch { return []; } finally { if (fd !== null) closeSync(fd); }
+}
+
+export function readSettings(dir: string): ExtSettings {
+  const s = (json(join(dir, "settings.json")) ?? {}) as Record<string, unknown>;
+  return { model: clean(s.model, 80), region: clean(s.region, 30), capUSD: num(s.capUSD, 0, 50), steps: num(s.steps, 1, 500), systemPrompt: clean(s.systemPrompt, 4000) };
+}
+
+/** The agents: every folder under agents/ext with a status.json, the known ones even before, never the bench-only Claude. */
+export function listAgents(extDir: string): string[] {
+  const out = new Set<string>(Object.keys(KNOWN));
+  try { for (const n of readdirSync(extDir)) if (AGENT_RE.test(n) && n !== "claude" && existsSync(join(extDir, n, "status.json"))) out.add(n); } catch { /* no folder yet */ }
+  const list = json(join(extDir, "agents.json"));
+  if (Array.isArray(list)) for (const n of list) if (typeof n === "string" && AGENT_RE.test(n) && n !== "claude") out.add(n);
+  return [...out];
+}
+
+export function readAgent(pleo: string, agent: string, env: NodeJS.ProcessEnv = process.env, home?: string): ExtAgent {
+  const dir = join(pleo, "agents", "ext", agent);
+  const s = (json(join(dir, "status.json")) ?? {}) as Record<string, unknown>;
+  const known = KNOWN[agent];
+  const settings = readSettings(dir);
+  const states: ExtState[] = ["idle", "working", "blocked", "done"];
+  const all = tailJsonl(join(dir, "log.jsonl")) as Record<string, unknown>[];
+  // from the newest `start` line on, so a new task begins a clean stream
+  let from = 0;
+  for (let i = all.length - 1; i >= 0; i--) if (all[i]?.kind === "msg" && typeof all[i]?.text === "string" && /^start\b/i.test(all[i]!.text as string)) { from = i; break; }
+  const kinds = new Set(["think", "tool", "msg", "frame"]);
+  const log = all.slice(from).slice(-LOG_MAX).filter((l) => l && kinds.has(l.kind as string)).map((l) => ({
+    at: typeof l.at === "string" ? l.at : "", kind: l.kind as ExtLogLine["kind"],
+    text: l.kind === "frame" ? clean(basename(String(l.text ?? "").replace(/\\/g, "/")), 120) : clean(l.text, 1200), step: num(l.step, 0, 1e6),
+  }));
+  const inbox = (tailJsonl(join(dir, "inbox.jsonl"), 32 << 10) as Record<string, unknown>[]).slice(-30)
+    .map((l) => ({ at: typeof l?.at === "string" ? l.at : "", from: clean(l?.from, 30), text: clean(l?.text, SAY_MAX) }));
+  const updated = typeof s.updatedAt === "string" ? Date.parse(s.updatedAt) : mtime(join(dir, "status.json"));
+  return {
+    agent, name: known?.name ?? agent[0]!.toUpperCase() + agent.slice(1), colour: known?.colour ?? "#22d3ee",
+    model: clean(s.model, 80) || settings.model, state: states.includes(s.state as ExtState) ? (s.state as ExtState) : "idle",
+    task: typeof s.task === "string" ? clean(basename(s.task.replace(/\\/g, "/")), 120) : "",
+    step: num(s.step) ?? 0, steps: num(s.steps) ?? 0, tokensIn: num(s.tokensIn) ?? 0, tokensOut: num(s.tokensOut) ?? 0,
+    costUSD: num(s.costUSD) ?? 0, capUSD: num(s.capUSD) ?? settings.capUSD, startedAt: typeof s.startedAt === "string" ? s.startedAt : null,
+    updatedAt: Number.isFinite(updated) ? updated : null, lastMessage: clean(s.lastMessage, 300), blockedReason: clean(s.blockedReason, 200),
+    frameV: mtime(join(pleo, "agents", "running", "render", agent, "latest.png")),
+    log, inbox, settings, keySet: keySetFor(agent, env, home), runner: existsSync(join(pleo, "agents", "ext-agent.mjs")),
+  };
+}
+
+/** Briefs J can pick: the benchmark's tasks and any saved under agents/ext/briefs. Names only. */
+export function listBriefs(pleo: string): string[] {
+  const out: string[] = [];
+  for (const d of [join(pleo, "handovers", "open", "extbench"), join(pleo, "agents", "ext", "briefs")]) {
+    try { for (const n of readdirSync(d)) if (/^[\w .-]{1,80}\.md$/.test(n) && !out.includes(n)) out.push(n); } catch { /* none */ }
+  }
+  return out.sort();
+}
+const briefFile = (pleo: string, name: string) => {
+  if (!/^[\w .-]{1,80}\.md$/.test(name)) return null;
+  for (const d of [join(pleo, "handovers", "open", "extbench"), join(pleo, "agents", "ext", "briefs")]) if (existsSync(join(d, name))) return join(d, name);
+  return null;
+};
+
+export function readExt(pleo: string, env: NodeJS.ProcessEnv = process.env, home?: string) {
+  const ext = join(pleo, "agents", "ext");
+  return { ok: true as const, now: Date.now(), agents: listAgents(ext).map((a) => readAgent(pleo, a, env, home)), briefs: listBriefs(pleo) };
+}
+
+/* ---------- the benchmark ---------- */
+export type BenchRow = { agent: string; name: string; model: string; seconds: number | null; costUSD: number | null; steps: number | null; faces: number | null; errors: number | null; error: string; pictures: string[] };
+const relPic = (pleo: string, p: unknown): string | null => {
+  if (typeof p !== "string" || !p) return null;
+  const abs = /^[A-Za-z]:[\\/]|^\//.test(p) ? normalize(p) : normalize(join(pleo, p));
+  return picAllowed(pleo, abs) ? abs.slice(pleo.length + 1).split(sep).join("/") : null;
+};
+/** Only pictures in the render folders or the benchmark's own folder are ever served. */
+export function picAllowed(pleo: string, abs: string): boolean {
+  const n = normalize(abs), roots = [join(pleo, "agents", "running", "render"), join(pleo, "handovers", "open", "extbench")].map((r) => normalize(r) + sep);
+  return roots.some((r) => n.toLowerCase().startsWith(r.toLowerCase())) && /\.(png|jpe?g|webp)$/i.test(n) && !n.includes("..");
+}
+export function readBench(pleo: string) {
+  const file = join(pleo, "handovers", "open", "extbench", "results.json");
+  const raw = json(file) as Record<string, unknown> | unknown[] | null;
+  if (!raw) return { ok: true as const, rows: [] as BenchRow[], task: "", round: "extbench-1", at: null as number | null };
+  const r = (Array.isArray(raw) ? { runs: raw } : raw) as Record<string, unknown>;
+  const list: Record<string, unknown>[] = Array.isArray(r.runs) ? (r.runs as Record<string, unknown>[]) : Array.isArray(r.results) ? (r.results as Record<string, unknown>[])
+    : r.agents && typeof r.agents === "object" ? Object.entries(r.agents as Record<string, Record<string, unknown>>).map(([agent, v]) => ({ agent, ...v })) : [];
+  const rows = list.filter((x) => x && typeof x === "object").map((x) => {
+    const agent = String(x.agent ?? x.name ?? "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 24) || "?";
+    const secs = num(x.seconds) ?? num(x.timeS) ?? (num(x.ms) !== null ? num(x.ms)! / 1000 : null) ?? (num(x.timeMs) !== null ? num(x.timeMs)! / 1000 : null);
+    const pics = [x.frames, x.pictures, x.takes].flatMap((v) => (Array.isArray(v) ? v : [])).concat([x.lastFrame, x.picture, x.frame]).map((p) => relPic(pleo, typeof p === "object" && p ? (p as { path?: unknown }).path : p)).filter((p): p is string => !!p);
+    return {
+      agent, name: KNOWN[agent]?.name ?? (agent === "claude" ? "Claude" : agent), model: clean(x.model, 80),
+      seconds: secs, costUSD: num(x.costUSD) ?? num(x.cost), steps: num(x.steps), faces: num(x.faces),
+      errors: num(x.errors) ?? (Array.isArray(x.errors) ? x.errors.length : null), error: clean(typeof x.error === "string" ? x.error : "", 200),
+      pictures: [...new Set(pics)].slice(-6),
+    };
+  });
+  return { ok: true as const, rows, task: clean(typeof r.task === "string" ? basename(r.task.replace(/\\/g, "/")) : "", 120), round: typeof r.round === "string" && /^[\w-]{1,40}$/.test(r.round) ? r.round : "extbench-1", at: mtime(file) };
+}
+
+/* ---------- J's writes ---------- */
+type Done = { ok: true; [k: string]: unknown } | { ok: false; status: number; error: string };
+const isoNow = (now: Date) => now.toISOString();
+
+export function sayTo(pleo: string, agent: string, body: unknown, now = new Date()): Done {
+  const t = (body as { text?: unknown })?.text;
+  if (typeof t !== "string" || !t.trim()) return { ok: false, status: 400, error: "it is {text}" };
+  const text = t.replace(/[\r\n]+/g, " ").trim().slice(0, SAY_MAX);
+  if (hasKey(text)) return { ok: false, status: 400, error: "that looks like a key: keys stay in your environment, never in a chat line" };
+  const from = (body as { from?: unknown }).from === "coordinator" ? "coordinator" : "J";
+  const line = { at: isoNow(now), from, text };
+  const dir = join(pleo, "agents", "ext", agent);
+  mkdirSync(dir, { recursive: true });
+  appendFileSync(join(dir, "inbox.jsonl"), JSON.stringify(line) + "\n");
+  return { ok: true, line };
+}
+
+export type Spawner = (script: string, args: string[], cwd: string) => number | null;
+const realSpawn: Spawner = (script, args, cwd) => {
+  const p = spawn(process.execPath, [script, ...args], { cwd, detached: true, stdio: "ignore", windowsHide: true });
+  p.unref();
+  return p.pid ?? null;
+};
+
+export function startTask(pleo: string, agent: string, body: unknown, now = new Date(), run: Spawner = realSpawn): Done {
+  const b = (body ?? {}) as { brief?: unknown; briefName?: unknown; capUSD?: unknown; steps?: unknown };
+  const dir = join(pleo, "agents", "ext", agent);
+  const st = (json(join(dir, "status.json")) ?? {}) as { state?: unknown };
+  if (st.state === "working") return { ok: false, status: 409, error: "it is working on a task: Stop it first" };
+  let brief = typeof b.brief === "string" ? b.brief.trim() : "";
+  if (!brief && typeof b.briefName === "string") { const f = briefFile(pleo, b.briefName); if (!f) return { ok: false, status: 404, error: "no such brief" }; brief = readFileSync(f, "utf8"); }
+  if (!brief) return { ok: false, status: 400, error: "pick a brief or type one" };
+  if (brief.length > BRIEF_MAX) return { ok: false, status: 400, error: "that brief is too long" };
+  if (hasKey(brief)) return { ok: false, status: 400, error: "that looks like a key: keys stay in your environment" };
+  const set = readSettings(dir);
+  const cap = num(b.capUSD, 0.01, 50) ?? set.capUSD ?? 2, steps = Math.round(num(b.steps, 1, 500) ?? set.steps ?? 40);
+  const stamp = isoNow(now).replace(/[:.]/g, "-");
+  const name = typeof b.briefName === "string" ? b.briefName.replace(/\.md$/, "").replace(/[^\w-]/g, "-").slice(0, 40) : "typed";
+  const file = join(dir, "tasks", `${stamp}-${name}.md`);
+  writeAtomic(file, `capUSD: ${cap}\nsteps: ${steps}\n\n${brief.replace(/\r\n/g, "\n")}\n`);
+  try { const stop = join(dir, "stop.json"); if (existsSync(stop)) renameSync(stop, `${stop}.old`); } catch { /* the runner clears it too */ }
+  const script = join(pleo, "agents", "ext-agent.mjs");
+  if (!existsSync(script)) return { ok: true, task: basename(file), started: false, says: "Saved the task. The runner is not on this PC yet, so it waits." };
+  const pid = run(script, [agent, file], pleo);
+  return { ok: true, task: basename(file), started: pid !== null, pid };
+}
+
+export function stopTask(pleo: string, agent: string, now = new Date()): Done {
+  writeAtomic(join(pleo, "agents", "ext", agent, "stop.json"), JSON.stringify({ at: isoNow(now), from: "J" }) + "\n");
+  return { ok: true, stopping: true };
+}
+
+export function saveSettings(pleo: string, agent: string, body: unknown): Done {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const words = Object.values(b).filter((v) => typeof v === "string").join(" ");
+  if (hasKey(words)) return { ok: false, status: 400, error: "that looks like a key: keys stay in your environment, only \"key set / not set\" shows here" };
+  if (b.model !== undefined && (typeof b.model !== "string" || !/^[\w.:/@-]{0,80}$/.test(b.model))) return { ok: false, status: 400, error: "a model id is letters, digits and . : / - _" };
+  if (b.region !== undefined && (typeof b.region !== "string" || !/^([a-z]{2}(-[a-z]+)+-\d|)$/.test(b.region))) return { ok: false, status: 400, error: "a region looks like us-east-2" };
+  if (b.systemPrompt !== undefined && (typeof b.systemPrompt !== "string" || b.systemPrompt.length > 4000)) return { ok: false, status: 400, error: "the system prompt is words, up to 4000" };
+  const dir = join(pleo, "agents", "ext", agent);
+  const was = (json(join(dir, "settings.json")) ?? {}) as Record<string, unknown>;
+  const next = { ...was,
+    ...(b.model !== undefined ? { model: b.model } : {}), ...(b.region !== undefined ? { region: b.region } : {}),
+    ...(b.capUSD !== undefined ? { capUSD: num(b.capUSD, 0.01, 50) } : {}), ...(b.steps !== undefined ? { steps: num(b.steps, 1, 500) } : {}),
+    ...(b.systemPrompt !== undefined ? { systemPrompt: b.systemPrompt } : {}), savedAt: new Date().toISOString() };
+  writeAtomic(join(dir, "settings.json"), JSON.stringify(next, null, 2) + "\n");
+  return { ok: true, settings: readSettings(dir) };
+}
+
+/* ---------- the doors ---------- */
+export type ExtCtx = {
+  who: string; builder: string; method: string; path: string; url: URL; lanesFile: string | null;
+  send: (res: ServerResponse, status: number, body: unknown, extra?: Record<string, string>) => void;
+  body: (req: IncomingMessage) => Promise<unknown>;
+  spawn?: Spawner; env?: NodeJS.ProcessEnv; home?: string;
+};
+
+export async function handleExt(req: IncomingMessage, res: ServerResponse, c: ExtCtx): Promise<void> {
+  const cors: Record<string, string> = c.who === "builder" ? { "access-control-allow-origin": c.builder, vary: "Origin" } : {};
+  if (!c.lanesFile) return c.send(res, 404, { ok: false, error: "this helper has no Pleo folder" }, cors);
+  const pleo = pleoFor(c.lanesFile);
+  const parts = c.path.split("/").filter(Boolean); // ["ext", agent?, door?]
+  const agent = parts[1] && AGENT_RE.test(parts[1]) ? parts[1] : null;
+  const picture = (file: string | null) => {
+    try {
+      if (!file || !existsSync(file)) return c.send(res, 404, { ok: false, error: "no picture yet" }, cors);
+      const s = statSync(file);
+      if (!s.isFile() || s.size > PICTURE_MAX) return c.send(res, 404, { ok: false, error: "no picture" }, cors);
+      const type = /\.jpe?g$/i.test(file) ? "image/jpeg" : /\.webp$/i.test(file) ? "image/webp" : "image/png";
+      res.writeHead(200, { "content-type": type, "content-length": String(s.size), "cache-control": "no-store", "x-content-type-options": "nosniff", "cross-origin-resource-policy": "cross-origin", ...cors });
+      return void createReadStream(file).on("error", () => res.destroy()).pipe(res);
+    } catch { return c.send(res, 404, { ok: false, error: "no picture" }, cors); }
+  };
+  // pictures: an <img> sends no Origin
+  if (c.method === "GET" && agent && parts[2] === "frame.png" && parts.length === 3) return picture(join(pleo, "agents", "running", "render", agent, "latest.png"));
+  if (c.method === "GET" && c.path === "/ext/pic") {
+    const p = c.url.searchParams.get("p") ?? "";
+    const abs = normalize(join(pleo, p));
+    return picture(p && !p.includes("..") && picAllowed(pleo, abs) ? abs : null);
+  }
+  if (c.who !== "builder") return c.send(res, 403, { ok: false, error: "the Builder only" });
+  if (c.method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return void res.end(); }
+  if (c.method === "GET" && c.path === "/ext") return c.send(res, 200, readExt(pleo, c.env, c.home), cors);
+  if (c.method === "GET" && c.path === "/ext/bench") return c.send(res, 200, readBench(pleo), cors);
+  if (c.method === "POST" && agent && parts.length === 3) {
+    let b: unknown = {};
+    try { b = await c.body(req); } catch (e) { return c.send(res, 400, { ok: false, error: String((e as Error).message) }, cors); }
+    const door = parts[2];
+    const r: Done = door === "say" ? sayTo(pleo, agent, b) : door === "start" ? startTask(pleo, agent, b, new Date(), c.spawn) : door === "stop" ? stopTask(pleo, agent) : door === "settings" ? saveSettings(pleo, agent, b) : { ok: false, status: 404, error: "no such door" };
+    return c.send(res, r.ok ? 200 : r.status, r, cors);
+  }
+  return c.send(res, 404, { ok: false, error: "no such door" }, cors);
+}
