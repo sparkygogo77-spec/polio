@@ -1,0 +1,29 @@
+{
+  "commit": "lane",
+  "at": "2026-12-01T21:00:00Z",
+  "added": [
+    {
+      "words": "The Creatures room opens inside your workspace only: the coordinator console and the top bar stay seen and usable, Esc takes you back, and its control panel folds away under Controls",
+      "where": "[data-creatures-panel-toggle]",
+      "open": [
+        "[data-home-key]",
+        "[data-hub-project='mod:lanterns']",
+        "[data-hub-scene='creature:spider']"
+      ],
+      "in": "Home → Lanterns → a model's scene",
+      "explain": "It used to cover the whole page, console included."
+    },
+    {
+      "words": "Opened on a take, the Creatures room holds only that take's round (its takes), with a Round chip on its bar: no stock spider and no library list",
+      "where": "[data-creatures-round]",
+      "open": [
+        "[data-home-key]",
+        "[data-hub-project='mod:lanterns']",
+        "[data-hub-scene='creature:spider']"
+      ],
+      "in": "Home → Lanterns → a model's scene, or Play on a take → 🕷 Creatures",
+      "explain": "Opened with no take, it offers your whole library as before."
+    }
+  ],
+  "removed": []
+}
