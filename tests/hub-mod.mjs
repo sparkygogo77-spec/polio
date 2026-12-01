@@ -44,10 +44,10 @@ try {
     sections: [...document.querySelectorAll("[data-hub-section]")].map((e) => e.getAttribute("data-hub-section")),
   }));
   check("1. Lanterns opens its own page inside Home, with the ring of models", head.page && head.tierGone && head.orbit, JSON.stringify(head));
-  check("2. Its sections: Models, Animations, Sounds, Behaviour, Menus, Website, Graphics", head.sections.join(",") === "models,animations,sounds,behaviour,menus,website,graphics", head.sections.join(","));
+  check("2. Its sections: Models, Animations, Sounds, Behaviour, Menus, Website, Graphics", head.sections.join(",") === "models,animations,questions,sounds,behaviour,menus,website,graphics", head.sections.join(","));
 
   const models = await page.evaluate(() => [...document.querySelectorAll("[data-hub-model]")].map((e) => ({ id: e.getAttribute("data-hub-model"), anims: e.querySelectorAll("[data-hub-anim]").length })));
-  const spiders = models.filter((m) => m.id.startsWith("creature:spider"));
+  const spiders = models.filter((m) => m.id === "creature:spider");
   check("3. Spider, shark and mammoth are model tiles; the spider is one tile", ["spider", "shark", "mammoth"].every((c) => models.some((m) => m.id === `creature:${c}`)) && spiders.length === 1, models.slice(0, 6).map((m) => `${m.id}(${m.anims})`).join(", "));
   const helper = await page.evaluate(() => fetch("http://127.0.0.1:47821/health").then((r) => r.ok, () => false));
   if (helper) check("4. With the Helper: the spider's animations are one press away on its tile", (spiders[0]?.anims ?? 0) >= 3, String(spiders[0]?.anims));
@@ -62,6 +62,26 @@ try {
   await page.click("[data-hub-section='sounds']");
   const slot = await page.evaluate(() => !!document.querySelector("[data-hub-slot='sounds'] [data-hub-slot-start]"));
   check("6. Sounds (no studio yet) is a slot with one press to start", slot);
+
+  await page.click("[data-hub-section='questions']");
+  await page.waitForSelector("[data-hub-questions]", { timeout: 10_000 }).catch(() => {});
+  const qs = await page.evaluate(() => !!document.querySelector("[data-hub-questions]"));
+  check("6b. Questions is a section of the project (its own feed)", qs);
+  await page.click("[data-hub-section='models']");
+  const states = await page.evaluate(() => [...document.querySelectorAll("[data-hub-model='creature:spider'] [data-hub-state]")].map((e) => e.getAttribute("data-hub-state")));
+  check("6c. The spider's states (sleeping, attacking, travelling) are rows on its one tile", ["sleep", "attack", "travel"].every((x) => states.includes(x)) && (await page.locator("[data-hub-model='creature:spider_crab']").count()) === 1, states.join(","));
+  if (helper) {
+    await page.click("[data-hub-scene='creature:spider']");
+    await page.waitForSelector("[data-hub-sandbox]", { timeout: 10_000 }).catch(() => {});
+    const sb = await page.waitForFunction(() => { const w = window.__creatures; const n = document.querySelector("[data-hub-sandbox-note]")?.textContent ?? ""; return w && n && !/loading/.test(n) ? { scene: document.querySelector("[data-hub-sandbox]").getAttribute("data-scene"), course: w.world.course?.id, note: document.querySelector("[data-hub-sandbox-note]")?.textContent } : null; }, null, { timeout: 60_000 }).then((h) => h.jsonValue()).catch(() => null);
+    await page.waitForTimeout(4000);
+    const note = await page.evaluate(() => document.querySelector("[data-hub-sandbox-note]")?.textContent ?? "");
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/scene.png` });
+    check("6d. In its scene: the spider opens in the Creatures room, in the cave tunnel, its model loaded", sb?.scene === "tunnel" && sb?.course === "tunnel" && !/did not load/.test(note), JSON.stringify(sb) + " " + note);
+    await page.click("[data-creatures-close]");
+    await page.waitForTimeout(500);
+    check("6e. Closing the scene goes back to the Lanterns page", !(await page.locator("[data-hub-sandbox]").count()) && (await page.locator("[data-hub-mod]").count()) === 1);
+  }
 
   if (helper) {
     await page.click("[data-hub-section='models']");

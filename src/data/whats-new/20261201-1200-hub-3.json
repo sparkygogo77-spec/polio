@@ -1,0 +1,47 @@
+{
+  "commit": "lane",
+  "at": "2026-12-01T12:00:00Z",
+  "added": [
+    {
+      "words": "Each creature on Lanterns has an \"In its scene\" key: it opens the Creatures room with that model in it (the spider in the cave tunnel), to judge its size and play it",
+      "where": "[data-hub-scene]",
+      "open": [
+        "[data-home-key]",
+        "[data-hub-project='mod:lanterns']"
+      ],
+      "in": "Home → Lanterns → Models",
+      "explain": "You asked for a simulated scene for every model. The shark and spider crab wait on an ocean, and the mammoth on a saved world, neither built yet."
+    },
+    {
+      "words": "A creature's tile lists its states (sleeping, attacking, travelling…), each with its animations; a state with none says \"not made yet\" and one press asks for it",
+      "where": "[data-hub-state]",
+      "open": [
+        "[data-home-key]",
+        "[data-hub-project='mod:lanterns']"
+      ],
+      "in": "Home → Lanterns → Models",
+      "explain": "Every state lives on the one model."
+    },
+    {
+      "words": "Questions is a section of the project: only the questions about that project, the open ones first",
+      "where": "[data-hub-section='questions']",
+      "open": [
+        "[data-home-key]",
+        "[data-hub-project='mod:lanterns']"
+      ],
+      "in": "Home → Lanterns → Questions",
+      "explain": "The questions live inside each project."
+    },
+    {
+      "words": "The spider crab has a tile waiting on Lanterns",
+      "where": "[data-hub-model='creature:spider_crab']",
+      "open": [
+        "[data-home-key]",
+        "[data-hub-project='mod:lanterns']"
+      ],
+      "in": "Home → Lanterns → Models",
+      "explain": "It is the next mob."
+    }
+  ],
+  "removed": []
+}

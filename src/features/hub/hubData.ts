@@ -68,7 +68,8 @@ export type AnimSet = { id: string; name: string; count: number; at: number; ope
 export type LibModel = { id: string; name: string; kind: "Creature" | "Item"; count: number; at: number; cover: LibFile | null; anims: AnimSet[] };
 
 /** J, 30 Nov: "Shark, mammoth and the spider still to finish as mobs, only the beginning": each a tile even before it has a file. */
-export const WANTED_CREATURES = ["spider", "shark", "mammoth"];
+/** J, 1 Dec: "I want a spidercrab next" (🦈 MOBS builds it): a tile waiting for it. */
+export const WANTED_CREATURES = ["spider", "shark", "mammoth", "spider_crab"];
 export const CREATURE_AREA = "creatures";
 export const ITEM_AREAS = ["lanterns_drill", "models_glb", "red_battery_final", "kl_assets"];
 export const MOVE_AREAS = ["movement", "combat"];
@@ -130,6 +131,7 @@ export function modLibrary(groups: readonly LibGroup[], done: readonly string[] 
 export const MOD_SECTIONS = [
   { id: "models", label: "Models", ready: true, start: "" },
   { id: "animations", label: "Animations", ready: true, start: "" },
+  { id: "questions", label: "Questions", ready: true, start: "" },
   { id: "sounds", label: "Sounds", ready: false, start: "Make me a creature sound effect for Lanterns: " },
   { id: "behaviour", label: "Behaviour", ready: false, start: "Change a Lanterns mob's behaviour setting: " },
   { id: "menus", label: "Menus", ready: false, start: "Make me a Lanterns menu: " },
@@ -137,3 +139,66 @@ export const MOD_SECTIONS = [
   { id: "graphics", label: "Graphics", ready: false, start: "Make me a Lanterns graphic or effect: " },
 ] as const;
 export type ModSection = (typeof MOD_SECTIONS)[number]["id"];
+
+/* ---- J, 1 Dec: states on the one model, a scene for every model, questions inside each project ---- */
+
+/** One state of a mob (sleeping, attacking, travelling…): its animation sets are the ones whose folder names match `words`. */
+export type MobState = { id: string; label: string; words: string[] };
+const STATES: Record<string, MobState[]> = {
+  spider: [
+    { id: "sleep", label: "Sleeping", words: ["sleep", "hammock", "rest", "idle"] },
+    { id: "attack", label: "Attacking", words: ["attack", "strike", "bite", "pounce", "combat", "fang"] },
+    { id: "travel", label: "Travelling", words: ["walk", "run", "climb", "hill", "propel", "web", "jump", "grid", "move", "rappel"] },
+    { id: "look", label: "Looks", words: ["look", "colour", "color", "skin"] },
+  ],
+  shark: [
+    { id: "swim", label: "Swimming", words: ["swim", "cruise", "glide", "turn"] },
+    { id: "attack", label: "Attacking", words: ["attack", "bite", "lunge", "breach"] },
+    { id: "rest", label: "Resting", words: ["rest", "sleep", "idle"] },
+  ],
+  mammoth: [
+    { id: "roam", label: "Roaming", words: ["walk", "roam", "run", "trot"] },
+    { id: "swipe", label: "Tusk swipe", words: ["swipe", "tusk", "attack", "charge"] },
+    { id: "sleep", label: "Sleeping", words: ["sleep", "rest", "idle"] },
+  ],
+  spider_crab: [
+    { id: "dormant", label: "Dormant", words: ["dormant", "sleep", "rest", "idle"] },
+    { id: "grab", label: "Grab and pinch", words: ["grab", "pinch", "squeeze", "claw", "attack"] },
+    { id: "travel", label: "Crawling", words: ["walk", "crawl", "scuttle", "move"] },
+    { id: "eat", label: "Eating", words: ["eat", "feed", "fish"] },
+  ],
+};
+/** The states of a creature, each with the animation sets that show it (empty: not made yet). Every set lands somewhere: unmatched ones go under "Other". */
+export function statesOf(m: LibModel): { state: MobState; sets: AnimSet[] }[] {
+  const c = m.id.replace(/^creature:/, "");
+  const list = STATES[c] ?? [];
+  const out = list.map((state) => ({ state, sets: [] as AnimSet[] }));
+  const other: AnimSet[] = [];
+  for (const a of m.anims) {
+    const key = a.id.split("/").slice(1).join("/").toLowerCase();
+    const hit = out.find((o) => o.state.words.some((w) => key.includes(w)));
+    (hit ? hit.sets : other).push(a);
+  }
+  if (other.length) out.push({ state: { id: "other", label: "Other", words: [] }, sets: other });
+  return out;
+}
+
+/** The scene a model opens in, to judge its size and try it (J: "the simulated environment option for everything to gauge size"). `course` is a Creatures room course that exists now; `wanted` the scene J asked for when it is not built yet. */
+export type Scene = { course: "tunnel" | "gauntlet" | "room"; label: string; wanted: string };
+export function sceneOf(id: string): Scene {
+  const c = id.replace(/^creature:/, "");
+  if (c === "spider") return { course: "tunnel", label: "Cave", wanted: "" };
+  if (c === "shark" || c === "spider_crab") return { course: "room", label: "Room", wanted: "Ocean (not built yet)" };
+  if (c === "mammoth") return { course: "gauntlet", label: "Open course", wanted: "A saved world seed to roam (not built yet)" };
+  return { course: "room", label: "Room", wanted: "" };
+}
+
+/** A question's words, enough to tell which project it is about. */
+export type AskedQ = { id: string; about?: string; lane?: string; question?: string; why?: string; what?: string; project?: string; answer?: string; closed?: boolean };
+const MOD_WORDS = /\b(lanterns?|mod|mobs?|creatures?|spider|shark|mammoth|crab|webswing|super ?jump|moon|minecraft|blender|animation|model)/i;
+/** The questions of one project: a `project` field names it outright; otherwise a mod's are those about its mobs, models and moves. Open ones first. */
+export function questionsFor(projectId: string, list: readonly AskedQ[]): AskedQ[] {
+  const mine = list.filter((q) => (q.project ? q.project === projectId : projectId.startsWith("mod:") && MOD_WORDS.test([q.about, q.lane, q.question, q.what, q.why].join(" "))));
+  const open = (q: AskedQ) => !q.answer?.trim() && !q.closed;
+  return mine.sort((a, b) => Number(open(b)) - Number(open(a)));
+}
