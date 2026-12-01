@@ -28,7 +28,7 @@ export const audit = defineFeature({
   description: "Polio's features on one dated line, what each costs a deployment, and the cuts and shortcuts on offer.",
   icon: Gauge,
   hidden: true,
-  routes: [{ path: "/builder/audit", component: AuditPage, title: "Audit and optimize" }],
+  routes: [{ path: "/builder/audit", component: AuditPage, title: "Audit and optimize", workspace: true }],
   nav: [],
   commands: [
     {

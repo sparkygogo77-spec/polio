@@ -1,0 +1,28 @@
+{
+  "commit": "lane",
+  "at": "2026-12-01T21:30:00Z",
+  "added": [
+    {
+      "words": "Research reports and timelines open beside the coordinator as tabs in your workspace, each with its own × (Esc closes the one in front); the coordinator column stays seen and usable",
+      "where": "[data-workspace-tabs]",
+      "open": [],
+      "in": "Builder → Research in the side bar, or any report or timeline link",
+      "explain": "They used to take the whole page. Add ?full=1 to an address to see one on its own."
+    },
+    {
+      "words": "Mark up on a report or timeline in the workspace sends your marks for the chat that writes it (its name shows on the tab)",
+      "where": "[data-workspace-page]",
+      "open": [],
+      "in": "Builder → a report or timeline tab → Mark up",
+      "explain": "Marks across several chats' pages still go to the coordinator."
+    },
+    {
+      "words": "Showcase, the Choices lab, Account and Audit open as workspace tabs too; other pages left open stay as tabs, and a 'pages open' chip brings them back after a round or the Library took the workspace",
+      "where": "[data-workspace-pages]",
+      "open": [],
+      "in": "Builder, right of the coordinator column",
+      "explain": "One shared host: later pages open there by default."
+    }
+  ],
+  "removed": []
+}

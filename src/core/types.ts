@@ -314,6 +314,12 @@ export interface RouteDef {
    * a floor above.
    */
   ownSearch?: boolean;
+  /**
+   * 🪟 WORKSPACE4 (J, 1 Dec 2026: "every single workspace we are working on to open beside the coordinator in a
+   * workspace that is closable"): this page opens as a tab in the Builder's workspace, beside the coordinator column,
+   * instead of taking the whole window (`core/shell/workspacePages.ts`). `?full=1` on its address still shows it alone.
+   */
+  workspace?: boolean;
 }
 
 export interface NavEntry {
