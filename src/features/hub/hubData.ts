@@ -67,7 +67,10 @@ export type LibFile = { name: string; path: string; ext: "blend" | "glb"; at: nu
 export type LibGroup = { name: string; models: LibFile[] };
 /** A set of takes: a folder of one creature (its looks, its hill climb) or a move (webswing, super jump). `open` is the file a press opens. */
 export type AnimSet = { id: string; name: string; count: number; at: number; open: LibFile | null; files: LibFile[] };
-export type LibModel = { id: string; name: string; kind: "Creature" | "Item"; count: number; at: number; cover: LibFile | null; anims: AnimSet[] };
+export type LibModel = { id: string; name: string; kind: "Creature" | "Item"; count: number; at: number; cover: LibFile | null; anims: AnimSet[]; /** 🏮 LANTERNWALL: the glow files folded into this model (Dark Lantern Glow is the Dark Lantern's). */ glow?: LibFile[] };
+
+/** "dark_lantern_glow" → "dark_lantern": the model a glow file belongs to, or null when it is not a glow. */
+export const glowOwner = (key: string): string | null => { const m = /^(.+?)[\s_-]*glow$/i.exec(key.trim()); return m ? m[1]!.toLowerCase() : null; };
 
 /** J, 30 Nov: "Shark, mammoth and the spider still to finish as mobs, only the beginning": each a tile even before it has a file. */
 /** J, 1 Dec: "I want a spidercrab next" (🦈 MOBS builds it): a tile waiting for it. */
@@ -114,7 +117,14 @@ export function modLibrary(groups: readonly LibGroup[], done: readonly string[] 
     if (!ITEM_AREAS.includes(g.name.toLowerCase())) continue;
     for (const f of g.models) { const k = f.name.toLowerCase(); (items.get(k) ?? items.set(k, []).get(k)!).push(f); }
   }
-  for (const [k, files] of items) models.push({ id: `item:${k}`, name: words(files[0]!.name), kind: "Item", count: files.length, at: Math.max(...files.map((f) => f.at)), cover: pickOpen(files), anims: [] });
+  /* 🏮 LANTERNWALL (J, 1 Dec: "Dark Lantern Glow and Dark Lantern … need to be together"): a glow is one card with its model. */
+  const glows = new Map<string, LibFile[]>();
+  for (const [k, files] of [...items]) { const owner = glowOwner(k); if (owner && items.has(owner)) { glows.set(owner, [...(glows.get(owner) ?? []), ...files]); items.delete(k); } }
+  for (const [k, files] of items) {
+    const glow = glows.get(k);
+    const all = glow ? [...files, ...glow] : files;
+    models.push({ id: `item:${k}`, name: words(files[0]!.name), kind: "Item", count: all.length, at: Math.max(...all.map((f) => f.at)), cover: pickOpen(files), anims: [], ...(glow ? { glow } : {}) });
+  }
   const isDone = (m: LibModel) => done.includes(m.id);
   models.sort((a, b) => Number(isDone(a)) - Number(isDone(b)) || Number(b.kind === "Creature") - Number(a.kind === "Creature") || b.at - a.at);
 
