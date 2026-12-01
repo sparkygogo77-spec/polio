@@ -1,0 +1,16 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T00:00:00Z",
+  "added": [
+    {
+      "words": "The C-Panel no longer slows the workspace: its glowing keys hold still while your pointer is off the panel and move again under it, and the chats' saved copy is written once a minute instead of on every read",
+      "where": "[data-agents-left]",
+      "open": [
+        "[data-agents-key]"
+      ],
+      "in": "Builder → the Agents key (the C-Panel)",
+      "explain": "Measured with a model in the workspace: the open panel took about 700 ms of every second of the page's main thread, now about a fifth of that (130 ms), back to 60 frames a second, and the 0.4 s stall every 15 s is gone."
+    }
+  ],
+  "removed": []
+}
