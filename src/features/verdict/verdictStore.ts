@@ -7,9 +7,24 @@
  */
 import { create } from "zustand";
 import { HELPER_ORIGIN } from "@/features/agents/context";
-import { giveVerdict, pickAnswer, verdictNote, verdictPress, type Level, type Verdicts } from "./verdictRules";
+import { addTag, giveVerdict, pickAnswer, tagsLine, tagsOrSeed, verdictNote, verdictPress, type Level, type Tag, type Verdicts } from "./verdictRules";
 
-const KEY = "polio.verdicts";
+const KEY = "polio.verdicts", TAGS_KEY = "polio.verdict.tags";
+
+function readTags(): Tag[] {
+  if (typeof window === "undefined") return tagsOrSeed(null);
+  try { return tagsOrSeed(JSON.parse(localStorage.getItem(TAGS_KEY) ?? "null") as Tag[] | null); } catch { return tagsOrSeed(null); }
+}
+/** 🏷 J's tags, offered as chips on every prompt line (seeded with "life stages"). */
+export const useTags = create<{ tags: Tag[] }>()(() => ({ tags: readTags() }));
+/** Keeps a new (or changed) tag for every later prompt. */
+export function keepTag(tag: Tag) {
+  const tags = addTag(useTags.getState().tags, tag);
+  useTags.setState({ tags });
+  try { localStorage.setItem(TAGS_KEY, JSON.stringify(tags)); } catch { /* this page only */ }
+}
+/** The ticked tags' words for any prompt that sends plain text (a note, a new chat). */
+export { tagsLine };
 
 function read(): Verdicts {
   if (typeof window === "undefined") return {};
@@ -24,7 +39,7 @@ function keep(all: Verdicts) {
 }
 
 type Reply = { ok: true } | { ok: false; says: string; unknown?: boolean };
-async function post(path: string, body: Record<string, string>): Promise<Reply> {
+async function post(path: string, body: Record<string, unknown>): Promise<Reply> {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), 4000);
   try {
@@ -42,13 +57,14 @@ async function post(path: string, body: Record<string, string>): Promise<Reply> 
  * Gives J's verdict on one option and sends it. Returns "" when it went, else the words to show. The verdict is kept in
  * this browser either way, so the buttons show it. `answer: false` for a round's take (its pick goes through the round).
  */
-export async function sendVerdict(question: string, option: string, level: Level, words: string, opts: { answer?: boolean } = {}): Promise<string> {
+export async function sendVerdict(question: string, option: string, level: Level, words: string, opts: { answer?: boolean; tags?: readonly Tag[] } = {}): Promise<string> {
+  const tags = opts.tags ?? [];
   keep(giveVerdict(useVerdicts.getState().all, question, option, level, words));
-  let r = await post("/lanes/press", verdictPress(question, option, level, words));
-  if (!r.ok && r.unknown) r = await post("/lanes/press", { kind: "note", target: question, text: verdictNote(option, level, words) });
+  let r = await post("/lanes/press", verdictPress(question, option, level, words, tags));
+  if (!r.ok && r.unknown) r = await post("/lanes/press", { kind: "note", target: question, text: verdictNote(option, level, words, tags) });
   if (!r.ok) return r.says;
   if (level === "pick" && opts.answer !== false) {
-    const a = await post("/lanes/answer", { id: question, answer: pickAnswer(option, words) });
+    const a = await post("/lanes/answer", { id: question, answer: [pickAnswer(option, words), tagsLine(tags)].filter(Boolean).join("\n") });
     if (!a.ok) return a.says;
   }
   return "";
@@ -60,5 +76,5 @@ export function clearVerdict(question: string, option: string) {
 }
 
 if (typeof window !== "undefined") {
-  window.addEventListener("storage", (e) => { if (e.key === KEY) useVerdicts.setState({ all: read() }); });
+  window.addEventListener("storage", (e) => { if (e.key === KEY) useVerdicts.setState({ all: read() }); if (e.key === TAGS_KEY) useTags.setState({ tags: readTags() }); });
 }

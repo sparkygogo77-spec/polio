@@ -69,6 +69,7 @@ import { SettingsPage } from "../settingspage/SettingsPage";
 import { AgentsLeftPanel } from "@/features/agents/AgentsLeft";
 import { MergeNews } from "@/features/whatsnew/MergeNews";
 import { openDock, useAgents } from "@/features/agents/store";
+import { PagesHost } from "@/features/agents/pages/PagesHost";
 import { PlaceOrbs } from "@/features/placeorbs/PlaceOrbs";
 import { ControlConsole } from "@/features/console/ControlConsole";
 import { HomeLayer } from "@/features/home/HomeLayer";
@@ -477,6 +478,8 @@ export function StudioPage() {
         >
           {/* 🏠 HOMEPAGE: Home stands over the board column; what is open stays mounted under it, veiled. */}
           <HomeLayer />
+          {/* 🪟 WORKSPACE4: pages opened beside the coordinator, as closable tabs over the board's column. */}
+          <PagesHost />
           {/*
             One ground, for the whole app, and it holds still.
 

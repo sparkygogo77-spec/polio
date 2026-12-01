@@ -22,8 +22,8 @@ export const showcase = defineFeature({
   // Kept as a developer reference; the Builder's library is where components are browsed.
   hidden: true,
   routes: [
-    { path: "/showcase", component: ShowcasePage, title: "Showcase" },
-    { path: "/showcase/agents-panel", component: PanelMockPage, title: "Coordinator panel mock", fullBleed: true },
+    { path: "/showcase", component: ShowcasePage, title: "Showcase", workspace: true }, /* 🪟 WORKSPACE4: opens beside the coordinator */
+    { path: "/showcase/agents-panel", component: PanelMockPage, title: "Coordinator panel mock", fullBleed: true, workspace: true },
   ],
   settings: [
   ],

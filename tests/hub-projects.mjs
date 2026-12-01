@@ -10,7 +10,7 @@
 import { checker } from "./header-lib.mjs";
 const { check, done } = checker();
 
-const { myProjects, NEW_OPTIONS, OWN_INTERFACES, PROJECT_TAKES, modLibrary, MOD_SECTIONS, statesOf, sceneOf, questionsFor, clipWords, clipState } = await import("../src/features/hub/hubData.ts");
+const { myProjects, NEW_OPTIONS, OWN_INTERFACES, PROJECT_TAKES, modLibrary, MOD_SECTIONS, statesOf, sceneOf, questionsFor, clipWords, clipState, simFor } = await import("../src/features/hub/hubData.ts");
 const colour = (id) => `#${id.length.toString(16).padStart(6, "0")}`;
 
 /* 1. Helper off: Lanterns still shows, then the sites newest first, then the three interfaces. */
@@ -60,4 +60,8 @@ check("18c. The ocean scene file is not counted as a take of the shark", !lib2.m
 const qs = [{ id: "a", question: "Which spider sleep pose?", answer: "" }, { id: "b", question: "Header colour for the site?", answer: "" }, { id: "c", question: "Shark fin shape?", answer: "B" }, { id: "d", question: "Anything", project: "site:x" }];
 const lq = questionsFor("mod:lanterns", qs);
 check("19. A project's questions: only its own, open ones first", lq.map((q) => q.id).join(",") === "a,c" && questionsFor("site:x", qs).map((q) => q.id).join(",") === "d", lq.map((q) => q.id).join(","));
+const H = "http://127.0.0.1:47821/projects/model?project=lanterns&path=";
+const sh = simFor(H + encodeURIComponent("creatures/shark/megalodon_r2_t1.glb"));
+check("20. A shark file opened in the workspace knows its ocean from its own address (so a reload keeps it)", sh?.id === "creature:shark" && sh.world.water && new URL(sh.world.envUrl).searchParams.get("path") === "creatures/shark/ocean/env_ocean_newworld5.glb" && new URL(sh.world.envUrl).searchParams.get("project") === "lanterns", JSON.stringify(sh));
+check("21. The spider (no scene file yet), an item and the ocean file itself open alone", simFor(H + encodeURIComponent("creatures/spider/looks/a.glb")) === null && simFor(H + encodeURIComponent("models_glb/yellow_lantern.glb")) === null && simFor(H + encodeURIComponent("creatures/shark/ocean/env_ocean_newworld5.glb")) === null && simFor("not a url") === null);
 done();

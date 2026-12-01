@@ -192,7 +192,20 @@ export type Snapshot = {
   creatures: { id: string; name: string; note: string; model?: string; picture?: string }[];
   /** What was left out for size, so the view can say so. */
   skipped: number;
+  /** 📡 FEEDIN 3: the reference pictures chats use, per lane (paths on the branch). */
+  refs?: { lane: string; files: string[] }[];
 };
+
+/**
+ * 📡 FEEDIN 3: which creature a lane's reference pictures are about, from the lane's folder and the pictures' names
+ * ("crab2" with "japanese-spider-crab-1.webp" is the spider crab). null when they name none.
+ */
+export function refCreature(lane: string, files: readonly string[]): "spider" | "shark" | "mammoth" | "crab" | null {
+  const p = projectOf([lane, ...files.map((f) => f.split("/").pop() ?? "")].join(" ").replace(/[_-]+/g, " "));
+  return p === "spider" || p === "shark" || p === "mammoth" || p === "crab" ? p : null;
+}
+/** A creature tile's id ("creature:spidercrab") as the project word refCreature gives. */
+export const creatureWord = (id: string) => projectOf(id.replace(/^creature:/, "").replace(/(spider)(crab)/, "$1 $2"));
 
 /** A pick the laptop leaves for the PC (picks/<stamp>-<id>.json on PICKS_BRANCH). */
 export type LaptopPick = { item: FeedItem; picks: string[]; note: string; at: string };

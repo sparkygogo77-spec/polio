@@ -17,6 +17,7 @@ import * as React from "react";
 import { ModelStage } from "@/features/models/viewer";
 import { sortAsks, type AskSort } from "../askRow";
 import { picksAnswer, togglePick } from "../shownOption";
+import { PlainOption } from "@/features/verdict/OptionCard";
 
 export type QOption = { key: string; label: string; desc: string; still: string; take: { name: string; url: string } | null };
 export type QBox = { id: string; kind: "question" | "round"; title: string; chat: string; code: string; icon: string; tone: string; at: number; multi: boolean; options: QOption[] };
@@ -51,7 +52,7 @@ function LiveTake({ take, still, label }: { take: { name: string; url: string };
 function Still({ o }: { o: QOption }) {
   return o.still
     ? <img src={o.still} alt={`${o.key.toUpperCase()} ${o.label}`} draggable={false} style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }} />
-    : <span className="grid h-full place-items-center px-3 text-center" style={{ fontSize: 12.5, lineHeight: 1.3, color: INK }}><span><b>{o.key.toUpperCase()}</b> {o.label}{o.desc ? <span style={{ display: "block", marginTop: 4, fontSize: 11, color: SOFT }}>{o.desc}</span> : null}</span></span>;
+    : <PlainOption optionKey={o.key} label={o.label} desc={o.desc} style={{ height: "100%", aspectRatio: "auto", border: 0 }} />;
 }
 
 function Box({ b, hot, open, onHot, onOpen, onChoose, onLine }: { b: QBox; hot: boolean; open: boolean; onHot: (on: boolean) => void; onOpen: () => void; onChoose: (key: string) => Promise<string>; onLine: () => void }) {
