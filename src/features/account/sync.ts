@@ -41,6 +41,7 @@ import { keepAll } from "@/features/studio/pictures";
 import { keepAllRuns, mergeRemembered, readRuns, type CaptureRun } from "@/features/studio/captureRuns";
 import { learnedNow, useLearned } from "@/features/studio/shelf/ui";
 import { libraryList, mergeLibrary } from "@/features/studio/system/store";
+import { mergeGone, readGone, writeGone } from "./gone";
 
 export const LINKS_KEY = "builder.account.links";
 const TEXTURES_KEY = "builder.savedTextures";
@@ -151,7 +152,7 @@ const base64Of = async (b: Blob): Promise<string> => {
 
 /* ── 1. shelf things ─────────────────────────────────────────────── */
 
-interface Prefs { kind: "polio-account-prefs"; version: 1; textures: { key: string }[]; learned?: unknown; captureRuns?: CaptureRun[]; capturer?: string; /** The library of Systems (`studio/system/store.ts`): merged by id, the later copy of each kept. */ systems?: unknown[] }
+interface Prefs { kind: "polio-account-prefs"; version: 1; textures: { key: string }[]; learned?: unknown; captureRuns?: CaptureRun[]; capturer?: string; /** The library of Systems (`studio/system/store.ts`): merged by id, the later copy of each kept. */ systems?: unknown[]; /** Account ids of deleted sites (`gone.ts`). */ gone?: string[] }
 
 async function syncPrefs(a: Api, man: Map<string, { etag: string }>): Promise<void> {
   let theirs: Prefs | null = null;
@@ -178,7 +179,10 @@ async function syncPrefs(a: Api, man: Map<string, { etag: string }>): Promise<vo
     capturer = theirs.capturer;
     try { localStorage.setItem(CAPTURER_KEY, capturer); } catch { /* kept in the account */ }
   }
-  const next: Prefs = { kind: "polio-account-prefs", version: 1, textures, learned: learnedNow(), captureRuns: runs, ...(capturer ? { capturer } : {}), systems: libraryList() };
+  /* Sites deleted in any browser (🏮 LANTERNWALL): a union, never shortened. */
+  const gone = mergeGone(readGone(), theirs?.gone);
+  if (gone.length !== readGone().length) writeGone(gone);
+  const next: Prefs = { kind: "polio-account-prefs", version: 1, textures, learned: learnedNow(), captureRuns: runs, ...(capturer ? { capturer } : {}), systems: libraryList(), ...(gone.length ? { gone } : {}) };
   const text = JSON.stringify(next);
   if (theirs && JSON.stringify(theirs) === text) return;
   await a.put("data/prefs.json", new Blob([text], { type: "application/json" }), "application/json");
@@ -218,11 +222,19 @@ export interface SyncReport { up: number; down: number; updated: number; both: n
 
 async function pullSites(a: Api, man: Map<string, { etag: string }>, links: Links, report: SyncReport): Promise<void> {
   const { projects } = useBuilds.getState();
+  /* A link left by a site deleted before this list was kept counts as deleted too, unless a site here still holds that copy. */
+  const held = new Set(Object.entries(links).filter(([id]) => projects.some((p) => p.id === id)).map(([, l]) => l.aid));
+  const stale = Object.entries(links).filter(([id, l]) => !projects.some((p) => p.id === id) && !held.has(l.aid));
+  for (const [id] of stale) delete links[id];
+  const gone = new Set(stale.length ? mergeGone(readGone(), stale.map(([, l]) => l.aid)) : readGone());
+  if (stale.length) writeGone(gone);
   const byAid = new Map(Object.entries(links).filter(([id]) => projects.some((p) => p.id === id)).map(([id, l]) => [l.aid, { id, ...l }]));
   for (const [path, { etag }] of man) {
     const m = /^data\/sites\/([A-Za-z0-9_-]+)\.json$/.exec(path);
     if (!m) continue;
     const aid = m[1]!;
+    /* Deleted here or in another browser: never brought back (🏮 LANTERNWALL). */
+    if (gone.has(aid)) continue;
     const here = byAid.get(aid);
     if (here && here.etag === etag) continue;
     const project = here ? projects.find((p) => p.id === here.id) : undefined;
