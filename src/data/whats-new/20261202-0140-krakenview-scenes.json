@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T01:40:00Z",
+  "added": [
+    {
+      "words": "A .blend scene opens from its own Blender camera (the shot its chat set up), with a Shot menu for its other cameras; and the clip list shows one row per animation that plays all its parts, with each part's track folded under it",
+      "where": "[data-pane-shots]",
+      "open": [],
+      "in": "Builder → Lanterns files → any .blend scene → float it",
+      "explain": "Before, a scene was framed on everything (a cave, a sheet of 39 takes) so the creature was a speck, and the clip list had one row per moving part that each moved one part."
+    }
+  ],
+  "removed": []
+}

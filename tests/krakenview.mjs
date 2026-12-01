@@ -57,7 +57,8 @@ if (typeof made === "function") {
 const list = await fetch(`${HELPER}/projects/models`, { headers: { origin: ORIGIN } }).then((r) => r.json()).catch(() => null);
 const takes = [];
 for (const p of list?.projects ?? []) for (const g of p.groups ?? []) for (const m of g.models ?? []) {
-  if (/^creatures\/kraken\/[^/]+\.glb$/i.test(m.path) && !/^env_/i.test(m.name)) takes.push({ project: p.id, ...m });
+  const want = (process.env.KRAKENVIEW_PATHS ?? "").split(",").filter(Boolean);
+  if (want.length ? want.includes(m.path) : /^creatures\/kraken\/[^/]+\.glb$/i.test(m.path) && !/^env_/i.test(m.name)) takes.push({ project: p.id, ...m });
 }
 check("the Helper lists kraken takes (.glb)", takes.length > 0, takes.map((t) => t.name).join(", ") || (list ? "none" : "Helper not running"));
 

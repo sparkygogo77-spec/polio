@@ -21,6 +21,7 @@ import { chargeOf, ChargePlayer } from "./float/charge";
 import { AimOverlay } from "./aimOverlay";
 import { findShots, type AimSample, type AimShot } from "@/features/playtest/aim";
 import { Pace, Sun, SUN_DIR, watchInFrame } from "./engine/sun";
+import { groupKey } from "./clipGroups";
 
 export type ViewName = "front" | "back" | "right" | "left" | "top" | "bottom";
 export type Look = "material" | "solid";
@@ -457,6 +458,12 @@ export class ModelStage {
       this.play(gltf);
       this.fileCams.clear();
       for (const c of gltf.cameras ?? []) { const code = followOfName(c.name) ?? followOfName(c.parent?.name ?? ""); if (code && !this.fileCams.has(code)) this.fileCams.set(code, c); }
+      /* 🐙 KRAKENVIEW (J, 1 Dec: "I also can't view .blend scenes"): a scene's own cameras (the Helper keeps them, and
+         names the .blend's active one in the scene's extras): it opens from that shot, not a frame round everything. */
+      this.sceneCams = (gltf.cameras ?? []).filter((c) => !followOfName(c.name) && !followOfName(c.parent?.name ?? ""));
+      const active = (gltf.scene.userData as { polio_camera?: unknown } | undefined)?.polio_camera;
+      /* three.js cleans node names (spaces to "_"): the extras keep Blender's. */
+      if (typeof active === "string" && !this.follow) this.fromCamera(active) || this.fromCamera(THREE.PropertyBinding.sanitizeNodeName(active));
       if (this.follow) this.setFollow(this.follow);
     } finally {
       for (const u of urls) URL.revokeObjectURL(u);
@@ -593,6 +600,24 @@ export class ModelStage {
     this.mixer.stopAllAction();
     this.clips = [c];
     this.mixer.clipAction(c).reset().setLoop(THREE.LoopRepeat, Infinity).play();
+    this.mixer.update(0);
+    this.paused = false;
+    if (w) w.look.getWorldPosition(w.last);
+    this.dirty = true;
+  }
+
+  /**
+   * 🐙 KRAKENVIEW: one animation with all its parts (every clip named `key` or `key|part`, clipGroups.ts), looping
+   * together: what "Kill quick bite" means when the export split it into one clip per moving part.
+   */
+  playGroup(key: string) {
+    const w = this.world;
+    const cs = (w?.clips ?? this.allClips).filter((x) => groupKey(x.name) === key);
+    if (!cs.length || !this.mixer) return;
+    if (cs.length === 1) return this.playOnly(cs[0]!.name);
+    this.mixer.stopAllAction();
+    this.clips = cs;
+    for (const c of cs) this.mixer.clipAction(c).reset().setLoop(THREE.LoopRepeat, Infinity).play();
     this.mixer.update(0);
     this.paused = false;
     if (w) w.look.getWorldPosition(w.last);
@@ -1526,6 +1551,43 @@ export class ModelStage {
     const fov = THREE.MathUtils.degToRad(this.camera.fov);
     const fovH = 2 * Math.atan(Math.tan(fov / 2) * this.camera.aspect);
     return (radius * 1.15) / Math.sin(Math.min(fov, fovH) / 2);
+  }
+
+  /** 🐙 KRAKENVIEW: the file's own scene cameras (Blender's shots), by name; the follow cameras (1P/3P) are not here. */
+  sceneCameras(): string[] { return this.sceneCams.map((c) => c.name); }
+  /** How nearly the view faces the way that file camera does (1 = the same way; null when there is no such camera). */
+  facing(name: string): number | null {
+    const c = this.sceneCams.find((x) => x.name === name);
+    if (!c) return null;
+    c.updateWorldMatrix(true, false);
+    return c.getWorldDirection(new THREE.Vector3()).dot(this.camera.getWorldDirection(new THREE.Vector3()));
+  }
+  private sceneCams: THREE.Camera[] = [];
+
+  /**
+   * 🐙 KRAKENVIEW: look through one of the file's cameras: from where it stands, the way it faces, and as wide (the
+   * view keeps its own 40° lens and stands back or in to match the shot's). Orbiting goes round the point it aims at.
+   * False when the file has no camera of that name.
+   */
+  fromCamera(name: string): boolean {
+    const c = this.sceneCams.find((x) => x.name === name);
+    if (!c) return false;
+    this.turntable = false;
+    this.leaveFollow();
+    c.updateWorldMatrix(true, false);
+    const pos = c.getWorldPosition(new THREE.Vector3());
+    const dir = c.getWorldDirection(new THREE.Vector3());
+    const ahead = Math.max(this.center.clone().sub(pos).dot(dir), this.radius * 0.25, 0.01);
+    const target = pos.clone().addScaledVector(dir, ahead);
+    const fov = (c as THREE.PerspectiveCamera).isPerspectiveCamera ? (c as THREE.PerspectiveCamera).fov : this.camera.fov;
+    const k = Math.tan(THREE.MathUtils.degToRad(fov) / 2) / Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2);
+    this.camera.position.copy(target).addScaledVector(dir, -ahead * k);
+    this.controls.target.copy(target);
+    this.camera.lookAt(target);
+    this.controls.update();
+    this.dirty = true;
+    this.onChange();
+    return true;
   }
 
   /** Reset view: the whole model, from the review site's angle. Home in Blender. */
