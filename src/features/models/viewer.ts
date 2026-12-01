@@ -180,6 +180,8 @@ export class ModelStage {
   private looseTime = 0;
   private looseRand = seeded(7);
   private shatterOn = true;
+  private looseBones: THREE.Object3D[] = [];
+  private looseGap = Infinity;
   private grid: THREE.Group;
   private marker: THREE.BoxHelper | null = null;
   private originals = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
@@ -674,12 +676,16 @@ export class ModelStage {
    * spins, falls and settles on the floor, and knocks the ones it hits. When the clip starts over, the wall stands again.
    */
   private findLoose(obj: THREE.Object3D) {
-    this.loose = []; this.hitters = []; this.looseTime = 0; this.looseRand = seeded(7);
+    this.loose = []; this.hitters = []; this.looseBones = []; this.looseTime = 0; this.looseRand = seeded(7);
     const inLoose = (o: THREE.Object3D) => { for (let p: THREE.Object3D | null = o; p; p = p.parent) if (isLooseBlock(p.name)) return true; return false; };
     obj.traverse((o) => {
       if (isLooseBlock(o.name) && !(o.parent && inLoose(o.parent))) this.loose.push({ node: o, rest: [o.position.clone(), o.quaternion.clone(), o.scale.clone()], free: false, moving: false, p: [0, 0, 0], v: [0, 0, 0], spin: [0, 0, 0], q: new THREE.Quaternion(), s: new THREE.Vector3(1, 1, 1), half: 0 });
-      else if ((o as THREE.Mesh).isMesh && !inLoose(o)) this.hitters.push(o);
+      else if ((o as THREE.Mesh).isMesh && !(o as THREE.SkinnedMesh).isSkinnedMesh && !inLoose(o)) this.hitters.push(o);
     });
+    /* A skinned body's mesh box stays where it was bound: its bones are where it really is, so each bone touches. */
+    const bones = new Set<THREE.Object3D>();
+    obj.traverse((o) => { const sk = (o as THREE.SkinnedMesh).isSkinnedMesh ? (o as THREE.SkinnedMesh).skeleton : null; if (sk && !inLoose(o)) for (const b of sk.bones) if (!inLoose(b)) bones.add(b); });
+    this.looseBones = [...bones];
     if (this.loose.length) this.looseFloor = new THREE.Box3().setFromObject(obj).min.y;
   }
 
@@ -709,11 +715,15 @@ export class ModelStage {
     if (standing.length) {
       const hits: { box: [Vec, Vec]; power: number }[] = [];
       for (const h of this.hitters) if (h.visible) { const box = this.boxOf(h); if (box) hits.push({ box, power: 1 }); }
+      const bp = new THREE.Vector3(), r = this.looseReach();
+      for (const b of this.looseBones) { b.getWorldPosition(bp); hits.push({ box: [[bp.x - r, bp.y - r, bp.z - r], [bp.x + r, bp.y + r, bp.z + r]], power: 1 }); }
+      this.looseGap = Infinity;
       for (const b of this.loose) if (b.moving) { const box = this.boxOf(b.node); if (box) hits.push({ box, power: 0.6 }); }
       for (const b of standing) {
         const box = this.boxOf(b.node);
         if (!box) continue;
         const hit = hits.find((h) => touches(box, h.box));
+        for (const h of hits) { let g = 0; for (let i = 0; i < 3; i++) g = Math.max(g, h.box[0][i]! - box[1][i]!, box[0][i]! - h.box[1][i]!); this.looseGap = Math.min(this.looseGap, g); }
         if (!hit) continue;
         const touch: Vec = [(hit.box[0][0] + hit.box[1][0]) / 2, (hit.box[0][1] + hit.box[1][1]) / 2, (hit.box[0][2] + hit.box[1][2]) / 2];
         const at = b.node.getWorldPosition(new THREE.Vector3());
@@ -742,10 +752,16 @@ export class ModelStage {
     this.dirty = true;
   }
 
+  /** A bone's reach: a tenth of a typical block's size in this model, at least a fifth of a block. */
+  private looseReach(): number {
+    const b = this.loose[0] ? this.boxOf(this.loose[0].node) : null;
+    return Math.max(0.2, b ? Math.max(b[1][0] - b[0][0], b[1][1] - b[0][1], b[1][2] - b[0][2]) * 0.5 : 0.3);
+  }
+
   /** 🎬 SIMONE part 4: blocks burst on touch (on by default), and how many there are, thrown and still flying (tests, the pane). */
   setShatter(on: boolean) { this.shatterOn = on; if (!on) this.standLoose(); this.dirty = true; }
-  shatterState(): { on: boolean; blocks: number; free: number; moving: number } {
-    return { on: this.shatterOn, blocks: this.loose.length, free: this.loose.filter((b) => b.free).length, moving: this.loose.filter((b) => b.moving).length };
+  shatterState(): { on: boolean; blocks: number; free: number; moving: number; hitters: number; bones: number; gap: number | null } {
+    return { on: this.shatterOn, blocks: this.loose.length, free: this.loose.filter((b) => b.free).length, moving: this.loose.filter((b) => b.moving).length, hitters: this.hitters.length, bones: this.looseBones.length, gap: Number.isFinite(this.looseGap) ? Math.round(this.looseGap * 100) / 100 : null };
   }
 
   hurt(): boolean {

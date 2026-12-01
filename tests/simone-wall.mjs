@@ -55,7 +55,7 @@ try {
       const firstFree = seen.find((x) => x.free > 0);
       check("3. The wall stands before the crab reaches it", atStart.s.free === 0 && (firstFree ? firstFree.t > 1 : false), JSON.stringify({ blocks: first.s.blocks, dur, firstFree, start: atStart.s }));
       const most = Math.max(...seen.map((x) => x.free));
-      check("4. Once touched, blocks are knocked off (several, not one)", most >= 3, JSON.stringify(seen.filter((_, k) => k % 4 === 0).map((x) => `${x.t}:${x.free}`).join(" ")));
+      check("4. Once touched, blocks are knocked off (several, not one)", most >= 3, JSON.stringify(seen.filter((_, k) => k % 4 === 0).map((x) => `${x.t}:${x.free}/${x.gap}`).join(" ")));
       /* Play on for real: the thrown blocks fly and settle. */
       await page.evaluate(([i, s]) => { window.__floatModels.holdAt(i, s); }, [id, (firstFree?.t ?? 7) + 0.3]);
       await page.evaluate((i) => { const st = window.__floatModels; st.holdAt(i, st.timeline(i).time); }, id);
