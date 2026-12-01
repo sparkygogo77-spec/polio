@@ -59,7 +59,7 @@ check("the round in view: the question shown, else a take on the board", R.round
 
 // 5. Wiring.
 const am = src("src/features/agents/AgentsManager.tsx"), fm = src("src/features/models/float/FloatModels.tsx"), rs = src("src/features/agents/RoundSwap.tsx"), fp = src("src/features/agents/coordpanel/files/FilesPanel.tsx");
-check("the model bar has the question row, coloured by the shown chat", /<QuestionRow /.test(fm) && /askTone \?\?/.test(fm) && /<TakeDiff name=\{m\.name\}/.test(fm));
+check("the model bar has the question row, coloured by the shown chat", /<QuestionRow /.test(fm) && /askTone \?\?/.test(fm) && /<TakeDiff name=\{name\}/.test(src("src/features/hub/BehaviourPane.tsx")));
 check("the big view's console has the row and the glowing difference", /<QuestionRow /.test(rs) && /<DiffNote /.test(rs) && /DiffBoxes/.test(rs));
 check("the panel publishes the chips and answers a press", /setAskChips\(askChips\(askedAll/.test(am) && /askWant\?\.n/.test(am) && /setRoundFiles\(roundsByChat/.test(am));
 check("one cube per pane: none in the info line", !/feeds\.pictures \? <CubeButton/.test(am) && /<CubeButton count=\{cube\} checks=\{checks\}/.test(am));

@@ -59,3 +59,6 @@ export function outOfBox(cam: V3, box: Box, pad: number): V3 | null {
   out[best] = side < 0 ? lo[best]! : hi[best]!;
   return out;
 }
+
+/** 🎬 SIMONE: the one right-hand pane's width in the model view; the bottom bar stops short of it, the picker opens left of it. */
+export const paneWidth = 264;

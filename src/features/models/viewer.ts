@@ -170,6 +170,8 @@ export class ModelStage {
   private aimOverlay: AimOverlay | null = null;
   private aimShotsCache: AimShot[] | null = null;
   private root: THREE.Object3D | null = null;
+  /** 🎬 SIMONE: the size the pane set (1 = as loaded); back to 1 with each new file. */
+  private sized = 1;
   private grid: THREE.Group;
   private marker: THREE.BoxHelper | null = null;
   private originals = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
@@ -457,6 +459,7 @@ export class ModelStage {
     this.climaxCache = undefined;
     this.show = null;
     this.root = obj;
+    this.sized = 1;
     this.name = name;
     this.scene.add(obj);
     const box = fitBox(obj);
@@ -641,6 +644,19 @@ export class ModelStage {
    * video"): at once, the model goes red for half a second as in Minecraft and plays its hurt clip once (when the file
    * has one), then goes back to what it was doing.
    */
+  /** 🎬 SIMONE (J: "my sliders all should always be present"): the model's size (1 = as made) and every clip's pace, live. */
+  setSize(f: number) {
+    if (!this.root) return;
+    const k = Math.max(0.05, f);
+    this.root.scale.multiplyScalar(k / this.sized);
+    this.sized = k;
+    this.root.updateMatrixWorld(true);
+    this.dirty = true;
+  }
+  sizeNow(): number { return this.sized; }
+  setPace(f: number) { if (this.mixer) this.mixer.timeScale = Math.max(0, f); this.dirty = true; }
+  paceNow(): number { return this.mixer?.timeScale ?? 1; }
+
   hurt(): boolean {
     const w = this.world;
     if (!w || !this.root) return false;
