@@ -18,8 +18,8 @@ import { ClipSounds } from "@/features/sound/ClipSounds";
 import { QuestionRow, TakeDiff, TakeTweak, useAskTone } from "@/features/agents/QuestionRow";
 import { ViewBar } from "../ViewBar";
 import { readCycle, stepFrom } from "../CycleBar";
-import { RoundDesk, TakeLine, useTakeRound, type PickedPart } from "../RoundDesk";
-import { SourceCard } from "@/features/feed/SourceCard";
+import { RoundDesk, useTakeRound, type PickedPart } from "../RoundDesk";
+import { SourceLine } from "@/features/feed/SourceCard";
 import { modelTake } from "@/features/agents/shownOption";
 import { HELPER_ORIGIN } from "@/features/agents/context";
 import { roundCycle } from "../roundmix";
@@ -455,6 +455,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
         <div data-model-board-foot="" data-model-bar="" data-markup-pass="" className="absolute bottom-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg px-2 py-[5px]"
           style={{ left: 12, right: panel || desk ? 324 : 12, marginInline: "auto", maxWidth: 900, minHeight: 34, background: "rgba(10,6,20,.84)", border: `1px solid ${askTone ?? "rgba(255,255,255,.18)"}`, boxShadow: askTone ? `0 0 10px ${askTone}55` : undefined, zIndex: 4, fontFamily: "Inter, system-ui, sans-serif" }}
           onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
+          {/* 📡 FEEDIN 5 (J: "integrate it into the centre console … a singular line"): the take's source, one line above the controls; ‹ › step the round. */}
+          <SourceLine name={m.name} onStep={stepRound} style={{ flexBasis: "100%" }} />
           {session ? (
             <button type="button" data-model-board-markup-open="" aria-pressed={panel} aria-label="Mark up for the modeller" title="Mark up: draw on the model, then send it to the coordinator"
               className="tactile inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 text-[11.5px] font-semibold" style={{ height: 24, color: "#fff", background: panel ? "rgba(255,59,107,.35)" : "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.2)" }}
@@ -486,7 +488,6 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
           <PlayBar stage={getStage} slim style={{ flex: 1, minWidth: 230 }} onEvent={(k, f) => notePlay(m.id, k, f)} />
           <ClipSounds stage={getStage} model={m.name} style={{ width: 22, height: 22 }} />
           {/* 💬 QHUB6: one more slim row, every chat's question one press away; the bar takes the shown one's colour. */}
-          <TakeLine name={m.name} style={{ flexBasis: "100%" }} />
           <TakeDiff name={m.name} style={{ flexBasis: "100%" }} />
           <QuestionRow style={{ flexBasis: "100%" }} />
         </div>
@@ -505,8 +506,6 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
         </aside>
       ) : null}
       {ctrl && desk && !panel ? <RoundDesk stage={getStage} name={m.name} picked={part} onClose={() => setDesk(false)} /> : null}
-      {/* 📡 FEEDIN 4: the Source card beside a round's take: what it recreates and where it took inspiration; ‹ › step the round. */}
-      {ctrl && round && !panel ? <SourceCard round={round.round} take={round.option} at={Math.max(0, round.round.options.indexOf(round.option))} of={round.round.options.length} onStep={stepRound} /> : null}
       {focused ? null : <>
       <div
         data-float-model-head=""

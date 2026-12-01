@@ -1,0 +1,20 @@
+{
+  "commit": "lane",
+  "at": "2026-12-01T22:00:00Z",
+  "added": [
+    {
+      "words": "A round's take shows its source as one line on top of the model view's bottom console: ‹ › to step the round, the take's letter and name, then \"recreates … from <picture>\" with a small picture (press it to see it whole), or \"own idea: …\" when it has no reference",
+      "where": "[data-source-line]",
+      "open": [],
+      "in": "Model view, bottom console (a round's take)",
+      "explain": "You wanted it in the centre console as one line, not a floating pane, with the controls after it."
+    }
+  ],
+  "removed": [
+    {
+      "words": "The floating Source card beside a take (and its big Free variation box)",
+      "in": "Model view",
+      "explain": "Replaced by the one line in the console."
+    }
+  ]
+}
