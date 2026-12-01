@@ -1,0 +1,16 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T00:10:00Z",
+  "added": [
+    {
+      "words": "In the C-Panel's rounds, pressing one take's picture opens only that take in the workspace, not every take of the round; the magnifier cursor over the pictures is gone",
+      "where": "[data-question-stack]",
+      "open": [
+        "[data-agents-key]"
+      ],
+      "in": "Builder → the Agents key (the C-Panel) → To look at",
+      "explain": "The round's own open key still opens all of its takes side by side when you want them together."
+    }
+  ],
+  "removed": []
+}

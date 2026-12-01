@@ -73,6 +73,7 @@ import { PagesHost } from "@/features/agents/pages/PagesHost";
 import { PlaceOrbs } from "@/features/placeorbs/PlaceOrbs";
 import { ControlConsole } from "@/features/console/ControlConsole";
 import { HomeLayer } from "@/features/home/HomeLayer";
+import { useHome } from "@/features/home/store";
 import { MobPicks } from "@/features/mobmaker/MobPicks";
 
 export function StudioPage() {
@@ -107,6 +108,9 @@ export function StudioPage() {
   const shelfLowered = useShelfLowered();
   const design = mode === "design";
   const book = mode === "book";
+  /* 🏠 HOMEFALL: the site's page (canvas, live stage, timeline, picture bakers) is built only once the board is shown;
+     under Home, a model or a page at start it is not loaded at all. Kept from then on, so swaps stay instant. */
+  const boardReady = useHome((s) => s.boardReady);
   /* LEFTDOCK (J, 2026-11-15): a coordinator's panel takes the site panel's place; the board refits to the right of it. */
   const agentsLeft = useAgents((s) => s.open);
   /* 🕹 CONSOLE Part 2 (J, 28 Nov 2026): on a wide window the side panel lives in the C-Panel; the column beside the board
@@ -388,7 +392,7 @@ export function StudioPage() {
       {/* Pictures are baked into tiles from the document, not from a panel:
           a patch re-rolled on the wheel has to cook whether or not Look is
           open. Renders nothing. */}
-      <Bakers />
+      {boardReady ? <Bakers /> : null}
       {/* ✨ NEWS (J, 18 Nov): what changed since the last look, glowing and fading on the Builder; one press clears it. */}
       <MergeNews />
 
@@ -547,7 +551,7 @@ export function StudioPage() {
             data-side-scrolls={fitSideways ? "" : undefined}
             className={cn("no-bars relative flex min-h-0 w-full flex-1 flex-col overflow-y-auto [overflow-anchor:none]", fitSideways ? "overflow-x-auto" : "overflow-x-hidden")}
           >
-            {design ? null : book ? (
+            {!boardReady ? null : design ? null : book ? (
               <Timeline />
             ) : (
               <LiveStage device={viewportDevice} pageId={page.id} onNavigatePage={(id) => useStudio.getState().setActivePage(id)} />
@@ -562,7 +566,7 @@ export function StudioPage() {
               taking no height: coming back only shows it. After the site, so
               the first of anything found in Preview is the site's.
             */}
-            {book ? null : (
+            {book || !boardReady ? null : (
               <div
                 data-board-kept={design ? undefined : ""}
                 aria-hidden={design ? undefined : true}
