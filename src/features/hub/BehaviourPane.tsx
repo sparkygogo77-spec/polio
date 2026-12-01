@@ -146,6 +146,19 @@ function Controls({ stage, world, onHurt }: { stage: () => ModelStage | null; wo
           Blocks burst on touch <span style={{ color: INK }}>{st.shatterState().free}/{st.shatterState().blocks}</span>
         </label>
       ) : null}
+      {!world && st && st.clipList().length > 1 ? (
+        /* 🎬 SIMONE: a file with several clips plays one at a time from here (it opens playing them all together). */
+        <div data-pane-clips="" className="flex flex-col" style={{ gap: 2 }}>
+          <span style={{ color: DIM }}>Clips</span>
+          {st.clipList().map((c) => (
+            <button type="button" key={c.name} data-pane-clip={c.name} aria-pressed={c.running} title="Play only this" onClick={() => { st.playOnly(c.name); onHurt(); }} className="text-left"
+              style={{ color: c.running ? INK : DIM, background: c.running ? "rgba(127,212,255,.16)" : "transparent", border: 0, borderRadius: 5, padding: "1px 4px", font: "inherit", cursor: "pointer" }}>
+              {c.running ? "▶ " : ""}{clipWords(c.name)} · {c.duration.toFixed(1)} s
+            </button>
+          ))}
+          <button type="button" data-pane-clip-all="" onClick={() => { st.playAll(); onHurt(); }} className="self-start rounded-md px-2" style={{ height: 22, color: INK, background: "rgba(255,255,255,.08)", border: `1px solid ${EDGE}`, font: "inherit" }}>All together</button>
+        </div>
+      ) : null}
       {world ? (
         /* 🎬 SIMSTUDIO part 2 (J: "hurt = instant damage … with the red damage flash like in game"): at once, red for half a second, its hurt clip once. */
         <button type="button" data-sim-hurt="" title="Hit it: it flashes red as in the game and plays its hurt reaction, then carries on" onClick={() => { stage()?.hurt(); onHurt(); }}

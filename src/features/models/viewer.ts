@@ -182,6 +182,7 @@ export class ModelStage {
   private shatterOn = true;
   private looseBones: THREE.Object3D[] = [];
   private looseGap = Infinity;
+  private looseNear = "";
   private grid: THREE.Group;
   private marker: THREE.BoxHelper | null = null;
   private originals = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
@@ -231,6 +232,8 @@ export class ModelStage {
   /** 🏠 HUB 5: the creature's own scene round it (`setWorld`), or null. */
   private world: { env: THREE.Object3D; person: THREE.Object3D; look: THREE.Object3D; last: THREE.Vector3; base: THREE.Vector3; bounds: { min: V3; max: V3 }; margin: number; low: number; grounds: Map<string, number | null>; follow: V3; sway: number; hurtAt: number; back: string | null; reds: Map<THREE.Material, { c: THREE.Color; i: number }>; water: boolean; props: THREE.Object3D[]; clips: THREE.AnimationClip[]; moves: Record<string, { distance: number; time: number }>; sky: THREE.Color; deep: THREE.Color; under: THREE.FogExp2; far: THREE.Fog } | null = null;
   private clips: THREE.AnimationClip[] = [];
+  /** 🎬 SIMONE: every clip the file carries (`clips` is what plays now). */
+  private allClips: THREE.AnimationClip[] = [];
   private lastPlay = 0;
   /**
    * 🏮 MODELBOARD (J, 28 Nov 2026: "I should be able to press play to play the animation sequences and pause"): held
@@ -580,15 +583,31 @@ export class ModelStage {
   /** 🏠 HUB 5: in a scene, play this one clip of the file (looping); the bar's time and scrubber follow it. */
   playOnly(name: string) {
     const w = this.world;
-    const c = w?.clips.find((x) => x.name === name);
-    if (!w || !c || !this.mixer) return;
+    /* 🎬 SIMONE: outside a scene too, so a file with several clips (walk, threat, crush …) plays one at a time. */
+    const c = (w?.clips ?? this.allClips).find((x) => x.name === name);
+    if (!c || !this.mixer) return;
     this.mixer.stopAllAction();
     this.clips = [c];
     this.mixer.clipAction(c).reset().setLoop(THREE.LoopRepeat, Infinity).play();
     this.mixer.update(0);
     this.paused = false;
-    w.look.getWorldPosition(w.last);
+    if (w) w.look.getWorldPosition(w.last);
     this.dirty = true;
+  }
+
+  /** 🎬 SIMONE: every clip of the file again, together (as it opens). */
+  playAll() {
+    if (!this.mixer || this.world) return;
+    this.mixer.stopAllAction();
+    this.clips = [...this.allClips];
+    for (const c of this.clips) this.mixer.clipAction(c).reset().setLoop(THREE.LoopRepeat, Infinity).play();
+    this.mixer.update(0);
+    this.dirty = true;
+  }
+
+  /** 🎬 SIMONE: the file's clips, and which play now (the pane). */
+  clipList(): { name: string; duration: number; running: boolean }[] {
+    return this.allClips.map((c) => ({ name: c.name, duration: c.duration, running: this.clips.includes(c) }));
   }
 
   /** Each frame while a world is on: the camera moves with the body, the water's fog when under it, props only in use. */
@@ -713,17 +732,17 @@ export class ModelStage {
     root.updateMatrixWorld(true);
     const standing = this.loose.filter((b) => !b.free && b.node.visible && b.node.getWorldScale(new THREE.Vector3()).x > 0.01);
     if (standing.length) {
-      const hits: { box: [Vec, Vec]; power: number }[] = [];
-      for (const h of this.hitters) if (h.visible) { const box = this.boxOf(h); if (box) hits.push({ box, power: 1 }); }
+      const hits: { box: [Vec, Vec]; power: number; name: string }[] = [];
+      for (const h of this.hitters) if (h.visible) { const box = this.boxOf(h); if (box) hits.push({ box, power: 1, name: h.name }); }
       const bp = new THREE.Vector3(), r = this.looseReach();
-      for (const b of this.looseBones) { b.getWorldPosition(bp); hits.push({ box: [[bp.x - r, bp.y - r, bp.z - r], [bp.x + r, bp.y + r, bp.z + r]], power: 1 }); }
+      for (const b of this.looseBones) { b.getWorldPosition(bp); hits.push({ box: [[bp.x - r, bp.y - r, bp.z - r], [bp.x + r, bp.y + r, bp.z + r]], power: 1, name: b.name }); }
       this.looseGap = Infinity;
-      for (const b of this.loose) if (b.moving) { const box = this.boxOf(b.node); if (box) hits.push({ box, power: 0.6 }); }
+      for (const b of this.loose) if (b.moving) { const box = this.boxOf(b.node); if (box) hits.push({ box, power: 0.6, name: b.node.name }); }
       for (const b of standing) {
         const box = this.boxOf(b.node);
         if (!box) continue;
         const hit = hits.find((h) => touches(box, h.box));
-        for (const h of hits) { let g = 0; for (let i = 0; i < 3; i++) g = Math.max(g, h.box[0][i]! - box[1][i]!, box[0][i]! - h.box[1][i]!); this.looseGap = Math.min(this.looseGap, g); }
+        for (const h of hits) { let g = 0; for (let i = 0; i < 3; i++) g = Math.max(g, h.box[0][i]! - box[1][i]!, box[0][i]! - h.box[1][i]!); if (g < this.looseGap) { this.looseGap = g; this.looseNear = `${h.name} → ${b.node.name} ${h.box[0].map((x) => x.toFixed(1))}..${h.box[1].map((x) => x.toFixed(1))} | ${box[0].map((x) => x.toFixed(1))}`; } }
         if (!hit) continue;
         const touch: Vec = [(hit.box[0][0] + hit.box[1][0]) / 2, (hit.box[0][1] + hit.box[1][1]) / 2, (hit.box[0][2] + hit.box[1][2]) / 2];
         const at = b.node.getWorldPosition(new THREE.Vector3());
@@ -760,8 +779,8 @@ export class ModelStage {
 
   /** 🎬 SIMONE part 4: blocks burst on touch (on by default), and how many there are, thrown and still flying (tests, the pane). */
   setShatter(on: boolean) { this.shatterOn = on; if (!on) this.standLoose(); this.dirty = true; }
-  shatterState(): { on: boolean; blocks: number; free: number; moving: number; hitters: number; bones: number; gap: number | null } {
-    return { on: this.shatterOn, blocks: this.loose.length, free: this.loose.filter((b) => b.free).length, moving: this.loose.filter((b) => b.moving).length, hitters: this.hitters.length, bones: this.looseBones.length, gap: Number.isFinite(this.looseGap) ? Math.round(this.looseGap * 100) / 100 : null };
+  shatterState(): { on: boolean; blocks: number; free: number; moving: number; hitters: number; bones: number; gap: number | null; near: string } {
+    return { on: this.shatterOn, blocks: this.loose.length, free: this.loose.filter((b) => b.free).length, moving: this.loose.filter((b) => b.moving).length, hitters: this.hitters.length, bones: this.looseBones.length, gap: Number.isFinite(this.looseGap) ? Math.round(this.looseGap * 100) / 100 : null, near: this.looseNear };
   }
 
   hurt(): boolean {
@@ -853,6 +872,7 @@ export class ModelStage {
     this.mixer?.stopAllAction();
     this.mixer = null;
     this.clips = gltf.animations ?? [];
+    this.allClips = [...this.clips];
     if (this.clips.length) {
       this.mixer = new THREE.AnimationMixer(gltf.scene);
       for (const c of this.clips) this.mixer.clipAction(c).setLoop(THREE.LoopRepeat, Infinity).play();
