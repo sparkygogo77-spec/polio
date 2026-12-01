@@ -1,0 +1,34 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T01:00:00Z",
+  "added": [
+    {
+      "words": "Lanterns' picture is your Dark Lantern itself, live in a round window: hover it and its glow charge plays on its loop while it turns; on Home and in the middle of the Lanterns page",
+      "where": "[data-lantern-face]",
+      "open": [],
+      "in": "Home (My projects) and the Lanterns page",
+      "explain": "You wanted the Lanterns icon to be the real lantern with its glowing loop, not a lamp icon."
+    },
+    {
+      "words": "Dark Lantern and Dark Lantern Glow are one card: Dark Lantern, counting the glow's files; opening it shows the lantern with its glow on",
+      "where": "[data-hub-model=\"item:dark_lantern\"]",
+      "open": [],
+      "in": "Lanterns page, Models",
+      "explain": "They were two separate cards when they are one model."
+    },
+    {
+      "words": "Sites you delete stay deleted: the account no longer brings them back on the next sync, in this browser or any other",
+      "where": "[data-hub-projects]",
+      "open": [],
+      "in": "Home and the Builds page",
+      "explain": "Deleted sites kept coming back."
+    }
+  ],
+  "removed": [
+    {
+      "words": "The lamp icon for Lanterns, and the separate Dark Lantern Glow card",
+      "in": "Home and the Lanterns page",
+      "explain": "The real lantern stands in for both."
+    }
+  ]
+}
