@@ -7,7 +7,7 @@
 import * as React from "react";
 import { LEVELS, LEVEL_ASK, LEVEL_WORDS, type Level, type Tag } from "./verdictRules";
 import { TagChips } from "./TagChips";
-import { sendVerdict, useVerdicts } from "./verdictStore";
+import { sendVerdict, useVerdicts, clearVerdict } from "./verdictStore";
 
 export const LEVEL_COLOUR: Record<Level, string> = { pick: "#3dffae", bad: "#ff8a8a", again: "#ffd166" };
 
@@ -89,9 +89,17 @@ export function VerdictButtons({ question, option, answer, disabled, onSent, pic
           <button type="submit" data-verdict-send={open} disabled={busy} className="shrink-0 rounded-md font-black" style={{ padding: pad, fontSize: font, color: "#04121c", background: LEVEL_COLOUR[open] }}>
             {busy ? "…" : `${LEVEL_WORDS[open]} ${option.toUpperCase()}`}
           </button>
+          {/* 🔠 QBOARD (J, 1 Dec 18:31: "i should be able to delete my line here"): × closes the line, words and all. */}
+          <button type="button" data-verdict-close={open} aria-label="Close this line" title="Close this line (Esc)" onClick={() => { setOpen(null); setWords(""); setTicked([]); }}
+            className="shrink-0 rounded-md font-black" style={{ padding: pad, fontSize: font, color: "#fff", background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.3)" }}>×</button>
         </form>
         <TagChips ticked={ticked} onTicked={setTicked} font={font - 1} /></span>
-      ) : mine?.words ? <span data-verdict-said="" style={{ fontSize: font - 0.5, color: LEVEL_COLOUR[mine.level] }}>{LEVEL_WORDS[mine.level]}: {mine.words}</span> : null}
+      ) : mine ? <span data-verdict-said="" className="flex items-center gap-1.5" style={{ fontSize: font - 0.5, color: LEVEL_COLOUR[mine.level] }}>
+        {mine.words ? <span className="min-w-0">{LEVEL_WORDS[mine.level]}: {mine.words}</span> : null}
+        {/* …and a verdict already given comes off again here (this browser; the chat keeps what it was sent). */}
+        <button type="button" data-verdict-clear={option} aria-label={`Take back ${LEVEL_WORDS[mine.level]} on ${option.toUpperCase()}`} title={`Take back ${LEVEL_WORDS[mine.level]}`} onClick={() => clearVerdict(question, option)}
+          className="shrink-0 rounded" style={{ padding: "0 5px", fontSize: font - 1, color: "#fff", background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.25)" }}>× {mine.words ? "delete" : `undo ${LEVEL_WORDS[mine.level]}`}</button>
+      </span> : null}
       {said ? <span role="status" data-verdict-error="" style={{ fontSize: font - 0.5, color: "#ffc9c9" }}>{said}</span> : null}
     </span>
   );

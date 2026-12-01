@@ -18,6 +18,7 @@ import { setAskOn, useAsks, useRoundFiles, wantAsk } from "../../askStore";
 import { modelTake, wantOption } from "../../shownOption";
 import { useFloatModels } from "@/features/models/float/store";
 import { groupTakes, isScene } from "./takeGroups";
+import { useTextZoom } from "../../inbox/BoardLookBar";
 
 type FloatHook = { view?: (src: { name: string; url: string; ext?: "glb" }) => string | null };
 const floats = () => (window as unknown as { __floatModels?: FloatHook }).__floatModels ?? null;
@@ -42,10 +43,12 @@ export function RoundFiles({ onSaid }: { onSaid: (s: string) => void }) {
   const names = useFloatModels((s) => s.models.map((m) => m.name).join("\n"));
   const here = React.useMemo(() => roundInView(groups, on, names ? names.split("\n") : []), [groups, on, names]);
   const [open, setOpen] = React.useState<Record<string, boolean>>({});
+  /* 🔠 QBOARD 2: J's text size from the Questions board. */
+  const zoom = useTextZoom();
   if (!groups.length) return null;
   const openCount = groups.reduce((n, g) => n + g.rounds.filter((r) => r.open === true).length, 0);
   return (
-    <section data-cpanel-rounds={groups.length} data-cpanel-rounds-open={openCount} aria-label="Takes by round" style={{ padding: "8px 10px 2px", display: "flex", flexDirection: "column", gap: 6 }}>
+    <section data-cpanel-rounds={groups.length} data-cpanel-rounds-open={openCount} aria-label="Takes by round" data-text-zoom={zoom} style={{ zoom, padding: "8px 10px 2px", display: "flex", flexDirection: "column", gap: 6 }}>
       <b style={{ fontSize: 12, color: "#d9d0ee", letterSpacing: ".04em" }}>TAKES BY ROUND{openCount ? <span data-cpanel-rounds-open-count="" style={{ fontWeight: 800, color: "#3dffae" }}> · {openCount} open</span> : null}{here ? <span style={{ fontWeight: 600, color: "#a9b6c8" }}> · you are in {(() => { for (const g of groups) { const r = g.rounds.find((x) => x.id === here); if (r) return `${g.code} round ${r.n}`; } return ""; })()}</span> : null}</b>
       {groups.map((g) => (
         <div key={g.lane} data-cpanel-rounds-chat={g.code} style={{ borderLeft: `3px solid ${g.tone}`, paddingLeft: 7, display: "flex", flexDirection: "column", gap: 3 }}>

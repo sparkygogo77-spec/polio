@@ -66,3 +66,6 @@ export function sizesOf(look: BoardLook): LookSizes {
     rowH: Math.round((roomy ? 52 : 36) * s),
   };
 }
+
+/** 🔠 QBOARD 2: how much bigger than the default J has set the text, for places that scale as a whole (`zoom`): 1 at the default. */
+export const textZoom = (look: BoardLook): number => Math.round((clampSize(look.size) / DEFAULT_LOOK.size) * 100) / 100;

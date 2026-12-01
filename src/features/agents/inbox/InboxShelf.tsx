@@ -104,7 +104,10 @@ export function InboxPage({ feed, base, now, onAnswered, onRound }: { feed: Lane
       {open === "questions" ? (
         <>
           {/* The first part of every message: what landed since the last one, short; the whole list is under Since. */}
-          <SinceCard untold={inbox.since.untold} told={[]} folded />
+          {/* 🔠 QBOARD 2 (J: "too many words"): with only the question showing, Since is one line; its press opens the Since tab. */}
+          {look.detail === "question"
+            ? <button type="button" data-qboard-since={inbox.since.untold.length} onClick={() => pressShelf("since", false)} className="self-start rounded-lg" style={{ padding: "5px 10px", fontSize: z.fs(11.5), fontWeight: 700, color: inbox.since.untold.length ? "#04140b" : SOFT, background: inbox.since.untold.length ? STATE_COLOUR.done : "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.2)" }}>Since your last message · {inbox.since.untold.length ? `${inbox.since.untold.length} not yet told` : "nothing new"} ▸</button>
+            : <SinceCard untold={inbox.since.untold} told={[]} folded />}
           <DesignLine />
           <div className="flex flex-wrap items-start justify-between gap-2">
             <BoardLookBar />

@@ -1,0 +1,11 @@
+{
+  "commit": "lane",
+  "at": "2026-12-01T20:30:00Z",
+  "added": [
+    { "words": "A Pick / Bad attempt / Try again line has a × that closes it, and a verdict you gave can be deleted again (× delete / × undo)", "where": "[data-verdict-close]", "open": [], "in": "Questions → an option → Bad attempt → ×", "explain": "You said on the spider question: \"i should be able to delete my line here\"." },
+    { "words": "An answer typed in the coordinator box with a pasted picture sends the picture too, as a note on the question, and the answer says where it is", "where": "[data-void-text-input]", "open": [], "in": "A question open → paste a picture in the box → Answer", "explain": "Your spider answer reached the chat as \"[pic 1]…\" without the picture." },
+    { "words": "With only the question showing, Since is one line at the top of Questions; press it for the Since tab", "where": "[data-qboard-since]", "open": [], "in": "Questions & guides → Questions → top", "explain": "Fewer words before the questions." },
+    { "words": "A− / A+ also sizes the question in the chat, the Feed and Takes by round", "where": "[data-text-zoom]", "open": [], "in": "Questions → A+, then a chat's question or the Feed", "explain": "One text size for every place a question shows." }
+  ],
+  "removed": []
+}

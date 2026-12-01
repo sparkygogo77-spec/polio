@@ -5,7 +5,7 @@
  * kept in this browser (`qboardLook.ts`).
  */
 import * as React from "react";
-import { DEFAULT_LOOK, LOOK_KEY, SIZE_MAX, SIZE_MIN, parseLook, sizePercent, stepSize, type BoardLook } from "./qboardLook";
+import { DEFAULT_LOOK, LOOK_KEY, SIZE_MAX, SIZE_MIN, parseLook, sizePercent, stepSize, textZoom, type BoardLook } from "./qboardLook";
 
 const INK = "#f6f1ff", SOFT = "#d9d0ee", BLUE = "#9fe3ff";
 
@@ -26,6 +26,9 @@ const subscribe = (f: () => void) => { listeners.add(f); return () => { listener
 export function useBoardLook(): BoardLook {
   return React.useSyncExternalStore(subscribe, read, () => DEFAULT_LOOK);
 }
+
+/** 🔠 QBOARD 2: J's text size for the in-chat question, the Feed and the C-Panel rows (1 at the default size). */
+export function useTextZoom(): number { return textZoom(useBoardLook()); }
 
 const key = (on = false): React.CSSProperties => ({ height: 26, minWidth: 30, padding: "0 9px", borderRadius: 7, fontSize: 12, fontWeight: 800, color: on ? "#04121c" : INK, background: on ? BLUE : "rgba(255,255,255,.1)", border: `1px solid ${on ? BLUE : "rgba(255,255,255,.28)"}`, cursor: "pointer" });
 
