@@ -215,6 +215,8 @@ export class ModelStage {
   private kit: Kit;
   /** The file's own glTF animations, playing on a loop by themselves. */
   private mixer: THREE.AnimationMixer | null = null;
+  /** 🏠 HUB 5: the creature's own scene round it (`setWorld`), or null. */
+  private world: { env: THREE.Object3D; person: THREE.Object3D; look: THREE.Object3D; last: THREE.Vector3; water: boolean; props: THREE.Object3D[]; clips: THREE.AnimationClip[]; moves: Record<string, { distance: number; time: number }>; sky: THREE.Color; deep: THREE.Color; under: THREE.FogExp2; far: THREE.Fog } | null = null;
   private clips: THREE.AnimationClip[] = [];
   private lastPlay = 0;
   /**
@@ -333,6 +335,7 @@ export class ModelStage {
       /* 🎥 TAKEVIEW: a side take plays its climax round and round. */
       if (this.show) { const tl = this.timeline(); if (tl && (tl.time > this.show.to || tl.time < this.show.from - 0.05)) this.seek(this.show.from); this.trackShow(); }
       if (this.follow) this.ride();
+      if (this.world) this.rideWorld(this.paused ? 0 : real);
       /* Drawn only when something moved: a pass of two thousand meshes would otherwise hold the page every frame. */
       if (this.controls.update() || this.isDirty) {
         this.isDirty = false;
@@ -493,6 +496,120 @@ export class ModelStage {
     const at = half >= w.radius ? w.center : this.follow ? cam.position : this.controls.target;
     this.sun.fit(at, half, w.radius + at.distanceTo(w.center));
     this.sun.frame(this.renderer, cam);
+  }
+
+  /**
+   * 🏠 HUB 5 (J, 1 Dec: "put everything into a shaded simulation that looks just like our blender models … in the
+   * workspace"): the creature in its real scene (🦈 MOBS's patch of J's world, a .glb), lit and shadowed as this stage
+   * lights every model, with the 1.8-block person for size. `anchor` is where the clips start (glTF y up; the ocean's
+   * surface is y 0); `floor` stands it on the ground found under the spot. The camera follows `look` (the body node)
+   * when a clip moves it. Props of the file (`<prefix>_prey|chunk|crab|splash|fish`) show only while a clip moves them.
+   */
+  async setWorld(w: { envUrl: string; water: boolean; anchor: readonly [number, number, number]; floor: boolean; person: readonly [number, number, number]; look: string }) {
+    const root = this.root;
+    if (!root) return;
+    const env = (await new GLTFLoader().loadAsync(w.envUrl)).scene;
+    if (this.disposed || this.root !== root) { freeScene(env); return; }
+    env.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; const see = /water/i.test(m.name) || (Array.isArray(m.material) ? m.material : [m.material]).some((x) => x?.transparent); m.receiveShadow = !see; m.castShadow = !see; });
+    this.scene.add(env);
+    env.updateMatrixWorld(true);
+    const ground = (x: number, z: number) => {
+      const hit = new THREE.Raycaster(new THREE.Vector3(x, 500, z), new THREE.Vector3(0, -1, 0)).intersectObject(env, true).find((h) => !/water/i.test(h.object.name));
+      return hit?.point.y ?? null;
+    };
+    root.position.set(w.anchor[0], w.floor ? ground(w.anchor[0], w.anchor[2]) ?? w.anchor[1] : w.anchor[1], w.anchor[2]);
+    root.updateMatrixWorld(true);
+    const person = new THREE.Group();
+    person.name = "sim_person_1_8";
+    const mat = (c: string) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8 });
+    const box = (wd: number, h: number, d: number, y: number, m: THREE.Material, x = 0) => { const b = new THREE.Mesh(new THREE.BoxGeometry(wd, h, d), m); b.position.set(x, y, 0); b.castShadow = b.receiveShadow = true; person.add(b); };
+    const legs = mat("#2b2f5a");
+    box(0.25, 0.75, 0.25, 0.375, legs, -0.13); box(0.25, 0.75, 0.25, 0.375, legs, 0.13); box(0.5, 0.65, 0.25, 1.075, mat("#3f7fd0")); box(0.4, 0.4, 0.4, 1.6, mat("#e0b48c"));
+    person.position.set(w.person[0], w.floor ? ground(w.person[0], w.person[2]) ?? w.person[1] : w.person[1], w.person[2]);
+    this.scene.add(person);
+    let look: THREE.Object3D | null = null;
+    root.traverse((o) => { if (!look && o.name.toLowerCase().endsWith(w.look)) look = o; });
+    const body: THREE.Object3D = look ?? root;
+    const prefix = body.name.split("_")[0] ?? "";
+    const propRe = new RegExp(`^${prefix}_(prey|chunk|crab|splash|fish)`, "i");
+    const props: THREE.Object3D[] = [];
+    if (prefix) root.traverse((o) => { if (o !== body && propRe.test(o.name) && !(o.parent && propRe.test(o.parent.name))) props.push(o); });
+    const all = new THREE.Box3().setFromObject(env);
+    all.getCenter(this.whole.center);
+    this.whole.radius = Math.max(all.getSize(new THREE.Vector3()).length() / 2, this.radius);
+    const sky = new THREE.Color("#9cc8e8"), deep = new THREE.Color("#0b3550");
+    this.world = { env, person, look: body, last: body.getWorldPosition(new THREE.Vector3()), water: w.water, props, clips: [...this.clips], moves: {}, sky, deep, under: new THREE.FogExp2(deep.getHex(), 0.014), far: new THREE.Fog(sky.getHex(), 90, 320) };
+    const at = body.getWorldPosition(new THREE.Vector3());
+    const size = Math.min(60, Math.max(4, new THREE.Box3().setFromObject(body).getSize(new THREE.Vector3()).length()));
+    this.controls.target.copy(at);
+    this.camera.position.copy(at).add(new THREE.Vector3(size * 0.9, size * 0.3, size * 0.9));
+    if (w.water && at.y < 0) this.camera.position.y = Math.min(this.camera.position.y, -1.5);
+    this.camera.near = 0.05;
+    this.camera.updateProjectionMatrix();
+    this.controls.maxDistance = Math.max(this.controls.maxDistance, this.whole.radius * 2);
+    /* One clip at a time in a scene (the file's clips all playing together is what looked like glitching). */
+    const first = this.world.clips.find((c) => /swim|walk|idle|roam|crawl/i.test(c.name)) ?? this.world.clips[0];
+    if (first) this.playOnly(first.name);
+    this.rideWorld();
+    this.dirty = true;
+  }
+
+  /** 🏠 HUB 5: in a scene, play this one clip of the file (looping); the bar's time and scrubber follow it. */
+  playOnly(name: string) {
+    const w = this.world;
+    const c = w?.clips.find((x) => x.name === name);
+    if (!w || !c || !this.mixer) return;
+    this.mixer.stopAllAction();
+    this.clips = [c];
+    this.mixer.clipAction(c).reset().setLoop(THREE.LoopRepeat, Infinity).play();
+    this.mixer.update(0);
+    this.paused = false;
+    w.look.getWorldPosition(w.last);
+    this.dirty = true;
+  }
+
+  /** Each frame while a world is on: the camera moves with the body, the water's fog when under it, props only in use. */
+  private rideWorld(dt = 0) {
+    const w = this.world;
+    if (!w) return;
+    const here = w.look.getWorldPosition(new THREE.Vector3());
+    const d = here.clone().sub(w.last);
+    if (d.lengthSq() > 1e-8) { this.camera.position.add(d); this.controls.target.add(d); this.dirty = true; }
+    w.last.copy(here);
+    if (dt > 0 && this.mixer && d.length() < 20) for (const a of (this.mixer as unknown as { _actions: THREE.AnimationAction[] })._actions) {
+      if (!a.isRunning()) continue;
+      const m = (w.moves[a.getClip().name] ??= { distance: 0, time: 0 });
+      m.distance += d.length(); m.time += dt;
+    }
+    const under = w.water && this.camera.position.y < 0;
+    const bg = under ? w.deep : w.sky;
+    if (!(this.scene.background instanceof THREE.Color) || !this.scene.background.equals(bg)) { this.scene.background = bg.clone(); this.dirty = true; }
+    const fog = under ? w.under : w.water ? null : w.far;
+    if (this.scene.fog !== fog) { this.scene.fog = fog; this.dirty = true; }
+    if (w.props.length && this.mixer) {
+      const on = (this.mixer as unknown as { _actions: THREE.AnimationAction[] })._actions.filter((a) => a.isRunning() || (a.paused && a.enabled)).map((a) => a.getClip());
+      for (const o of w.props) { const n = THREE.PropertyBinding.sanitizeNodeName(o.name); o.visible = on.some((c) => c.tracks.some((t) => t.name.startsWith(`${n}.`))); }
+    }
+  }
+
+  /** 🏠 HUB 5: each clip's speed and distance as measured while it played here (blocks/s, blocks per run of the clip). */
+  clipMoves(): Record<string, { speed: number; distance: number }> {
+    const out: Record<string, { speed: number; distance: number }> = {};
+    for (const [name, m] of Object.entries(this.world?.moves ?? {})) {
+      if (m.time < 0.3) continue;
+      const len = this.world?.clips.find((c) => c.name === name)?.duration ?? 0;
+      out[name] = { speed: m.distance / m.time, distance: (m.distance / m.time) * len };
+    }
+    return out;
+  }
+
+  /** 🏠 HUB 5: what the world shows now (tests, the Behaviour pane). */
+  worldState(): { on: boolean; look: number[]; camera: number[]; person: number[]; props: string[]; under: boolean; clips: { name: string; duration: number; running: boolean }[] } | null {
+    const w = this.world;
+    if (!w) return null;
+    const r = (v: THREE.Vector3) => v.toArray().map((x) => Math.round(x * 100) / 100);
+    const on = this.clips[0];
+    return { on: true, look: r(w.look.getWorldPosition(new THREE.Vector3())), camera: r(this.camera.position), person: r(w.person.position), props: w.props.filter((o) => o.visible).map((o) => o.name), under: w.water && this.camera.position.y < 0, clips: w.clips.map((c) => ({ name: c.name, duration: c.duration, running: c === on })) };
   }
 
   /** Draws one frame: through the true light when floating. */
