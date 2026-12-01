@@ -4,6 +4,7 @@
   "added": [
     { "words": "Every option in Questions has Pick, Bad attempt and Try again; each opens a line for your words (optional), and Pick answers the question", "where": "[data-verdict-button]", "open": [], "in": "Questions & guides → Questions → any option", "explain": "Each option keeps its own verdict, but only one Pick a question: picking another moves it. Your words reach the chat that asked." },
     { "words": "Tags under every Pick / Bad attempt / Try again line: tick \"life stages\" or name your own once with what it means, and the chat must do it", "where": "[data-tag-chips]", "open": [], "in": "Questions → an option → Bad attempt or Try again → the chips under the line", "explain": "A tag is kept and offered on every later prompt; the ticked ones go to the chat with your words." },
+    { "words": "Every option is one size: in Questions each option is the same height, and in the Feed, rounds and the question stack an option with no picture shows its words big in a panel the size of a picture", "where": "[data-option-plain]", "open": [], "in": "Questions; Feed; a picture round", "explain": "Options without a picture used to shrink or show a grey \"no picture\"." },
     { "words": "A round's takes have the same three buttons under each picture; Pick chooses it the way Choose did", "where": "[data-manager-slide-option] [data-verdict]", "open": [], "in": "Open a picture round → under each take", "explain": "One set of buttons everywhere, so a bad take can be named and redone without picking it." }
   ],
   "removed": [
