@@ -60,17 +60,23 @@ try {
     const c1 = await W(); await page.waitForTimeout(400); const c2 = await W();
     const d = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
     check("4. The camera does not jiggle with the swim (moves less than the body)", d(c1.camera, c2.camera) <= d(c1.look, c2.look) + 0.05, JSON.stringify({ cam: d(c1.camera, c2.camera).toFixed(2), body: d(c1.look, c2.look).toFixed(2) }));
-    await page.click(`[data-float-model="${id}"] [data-sim-hurt]`);
-    const red = (await W()).red;
+    /* Pressed and read in one go: a slow headless page can take longer than the half second of red between two calls. */
+    const red = await page.evaluate((i) => { document.querySelector(`[data-float-model="${i}"] [data-sim-hurt]`)?.click(); return window.__floatModels.world(i).red; }, id);
     await page.waitForTimeout(900);
     const after = await W();
     check("5. Hurt it: red at once, gone within a second", red > 0.5 && after.red === 0, JSON.stringify({ red, after: after.red, playing: after.clips.find((c) => c.running)?.name }));
 
     /* Part 1: the Model picker swaps it in place. */
-    const opts = await page.evaluate((i) => [...document.querySelectorAll(`[data-float-model="${i}"] [data-sim-swap] option`)].map((o) => o.value), id);
-    const now = await page.evaluate((i) => document.querySelector(`[data-float-model="${i}"] [data-sim-swap]`)?.value, id);
-    const to = opts.find((v) => v !== now && /\.glb$/i.test(v) && /mammoth|shark/i.test(v) && v.split("/")[1] !== now?.split("/")[1]) ?? opts.find((v) => v !== now && /\.glb$/i.test(v));
-    await page.selectOption(`[data-float-model="${id}"] [data-sim-swap]`, to ?? "");
+    await page.click(`[data-float-model="${id}"] [data-sim-swap]`);
+    await page.waitForSelector(`[data-float-model="${id}"] [data-sim-swap-to]`, { timeout: 30_000 });
+    const opts = await page.evaluate((i) => [...document.querySelectorAll(`[data-float-model="${i}"] [data-sim-swap-to]`)].map((o) => o.getAttribute("data-sim-swap-to")), id);
+    const now = await page.evaluate((i) => document.querySelector(`[data-float-model="${i}"] [data-sim-swap-to][aria-pressed="true"]`)?.getAttribute("data-sim-swap-to"), id);
+    const to = opts.find((v) => v !== now && /.glb$/i.test(v) && /mammoth/i.test(v)) ?? opts.find((v) => v !== now && /.glb$/i.test(v));
+    await page.hover(`[data-float-model="${id}"] [data-sim-swap-to="${to}"]`);
+    const big = await page.locator(`[data-float-model="${id}"] [data-sim-swap-big]`).innerText().catch(() => "");
+    const pics = await page.waitForFunction((i) => document.querySelectorAll(`[data-float-model="${i}"] [data-sim-thumb="1"]`).length >= 3, id, { timeout: 60_000 }).then(() => true).catch(() => false);
+    check("6a. The picker is pictures with plain names, the hovered one big, the current one marked", !!now && !!big && !/_/.test(big) && pics, JSON.stringify({ now, big, pics }));
+    await page.click(`[data-float-model="${id}"] [data-sim-swap-to="${to}"]`);
     const swapped = await page.waitForFunction(([old, path]) => { const l = window.__floatModels?.list?.() ?? []; const m = l.find((x) => x.id !== old && decodeURIComponent(x.url ?? "").includes(path)); return m && !l.some((x) => x.id === old) ? m.id : null; }, [id, to], { timeout: 90_000 }).then((h) => h.jsonValue()).catch(() => null);
     check("6. The Model picker lists every creature's takes and swaps the model in place", opts.length >= 3 && !!to && !!swapped, JSON.stringify({ options: opts.length, to, swapped }));
   }

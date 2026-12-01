@@ -129,6 +129,9 @@ export function CreatureBox({ onClose, layout: forced, round: given }: { onClose
     void import("./CreatureStage").then(({ CreatureStage }) => {
       if (gone || !host.current) return;
       st = new CreatureStage(host.current, w); stage.current = st;
+      /* 🎬 SIMSTUDIO (J, 1 Dec ~20:10: "still waiting to be able to use MY spider model"): the spider wears his look (r3_1,
+         his recolour, every move: 🕷 SPIDERHUNT's spider_clips.glb) from the start; live legs only when the Helper is off. */
+      void st.setLook("clips").then(() => tick());
       (window as unknown as { __creatures?: { stage: CreatureStage; world: World } }).__creatures = { stage: st, world: w };
     });
     const t = window.setInterval(tick, 150);

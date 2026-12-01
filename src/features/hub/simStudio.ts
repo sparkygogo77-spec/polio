@@ -11,15 +11,51 @@
 
 export type SwapFile = { name: string; path: string; ext: "blend" | "glb"; at: number };
 export type SwapGroup = { name: string; models: SwapFile[] };
-export type SwapChoice = { path: string; name: string; ext: "blend" | "glb"; set: string };
-export type SwapCreature = { id: string; name: string; choices: SwapChoice[] };
+/** One take to swap to: `label` in plain words ("Take 6 · baby"), `stage` its life stage ("" when the name gives none). */
+export type SwapChoice = { path: string; name: string; ext: "blend" | "glb"; set: string; label: string; stage: string; at: number };
+/** One creature's takes, newest first, and the same takes by life stage (baby, young, adolescent, adult, then the rest). */
+export type SwapCreature = { id: string; name: string; choices: SwapChoice[]; stages: { stage: string; choices: SwapChoice[] }[] };
 
-const words = (s: string) => s.replace(/[_-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()).trim();
+const words = (s: string): string => s.replace(/[_-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()).trim();
 const NAMES: Record<string, string> = { spidercrab: "Spider crab" };
 /** "creatures/Spider_Crab/…" → "spidercrab" (the hub's one id per creature). */
 export const creatureOf = (path: string): string => (path.split("/")[1] ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
-/** Every creature's files to swap to: .glb first in each set (ready to draw), scene files (`env_*`) and scrapped creatures left out. */
+/** Life stages in order (J's rule, 1 Dec: every creature gets baby, young, adolescent, adult). */
+export const STAGES = ["baby", "young", "adolescent", "adult"] as const;
+const STAGE_WORDS: Record<string, string> = { baby: "baby", hatchling: "baby", calf: "baby", pup: "baby", young: "young", juvenile: "young", adolescent: "adolescent", teen: "adolescent", adult: "adult", elder: "adult" };
+const PREFIX = /^(mega|megalodon|shark|mammoth|spidercrab|spider|crab|sc)$/;
+
+/**
+ * J, 1 Dec ~20:35 ("name them better"): a file name in plain words. "mammoth_r3_t6_baby" → "Take 6 · baby · round 3";
+ * "mega_bite_ambush" → "Bite ambush"; "spider_look_r3_1" → "Look · take 1 · round 3". The creature's own name is left
+ * to the group heading.
+ */
+export function niceName(file: string): { label: string; stage: string } {
+  /* J's own spider (r3_1 recoloured, every move): 🕷 SPIDERHUNT's clip library. */
+  if (/^spider_clips(.glb)?$/i.test(file)) return { label: "Your spider · every move", stage: "" };
+  const parts = file.toLowerCase().replace(/\.(glb|blend)$/, "").split(/[_\-.\s]+/).filter(Boolean);
+  while (parts.length > 1 && (PREFIX.test(parts[0]!) || (parts[0] === "spider" || parts[0] === "crab"))) parts.shift();
+  let round = "", take = "", stage = "";
+  const rest: string[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    const w = parts[i]!;
+    const r = /^r(\d+)$/.exec(w), t = /^t(\d+)$/.exec(w);
+    if (r) { round = r[1]!; if (/^\d+$/.test(parts[i + 1] ?? "") && !take) { take = parts[i + 1]!; i++; } }
+    else if (t) take = t[1]!;
+    else if (STAGE_WORDS[w]) stage = STAGE_WORDS[w]!;
+    else if (/^\d+$/.test(w) && !take) take = w;
+    else rest.push(w);
+  }
+  const bits = [rest.length ? words(rest.join(" ")) : "", take ? `take ${take}` : "", stage, round ? `round ${round}` : ""].filter(Boolean);
+  const label = bits.join(" · ") || words(file);
+  return { label: label[0]!.toUpperCase() + label.slice(1), stage };
+}
+
+/**
+ * Every creature's takes to swap to (J, 1 Dec ~20:10: "the model swap lists every take of every creature, newest
+ * first"): a .blend is left out when its .glb sits beside it; scene files (`env_*`) and scrapped ones left out.
+ */
 export function swapChoices(groups: readonly SwapGroup[], scrapped: readonly string[] = []): SwapCreature[] {
   const by = new Map<string, SwapFile[]>();
   for (const g of groups) {
@@ -34,8 +70,13 @@ export function swapChoices(groups: readonly SwapGroup[], scrapped: readonly str
   }
   const out: SwapCreature[] = [];
   for (const [c, files] of by) {
-    const sorted = [...files].sort((a, b) => Number(b.ext === "glb") - Number(a.ext === "glb") || b.at - a.at);
-    out.push({ id: `creature:${c}`, name: NAMES[c] ?? words(c), choices: sorted.map((f) => { const p = f.path.split("/"); return { path: f.path, name: f.name, ext: f.ext, set: p.length >= 4 ? words(p[2]!) : "Takes" }; }) });
+    const glbs = new Set(files.filter((f) => f.ext === "glb").map((f) => f.path.replace(/\.glb$/i, "")));
+    const kept = files.filter((f) => f.ext === "glb" || !glbs.has(f.path.replace(/\.blend$/i, "")));
+    const sorted = [...kept].sort((a, b) => b.at - a.at || Number(b.ext === "glb") - Number(a.ext === "glb"));
+    const choices = sorted.map((f): SwapChoice => { const p = f.path.split("/"); const n = niceName(f.name); return { path: f.path, name: f.name, ext: f.ext, set: p.length >= 4 ? words(p[2]!) : "Takes", label: n.label, stage: n.stage, at: f.at }; });
+    const order = [...STAGES, ""] as string[];
+    const stages = order.map((stage) => ({ stage, choices: choices.filter((x) => x.stage === stage) })).filter((x) => x.choices.length);
+    out.push({ id: `creature:${c}`, name: NAMES[c] ?? words(c), choices, stages });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }
