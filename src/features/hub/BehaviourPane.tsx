@@ -134,10 +134,12 @@ function Controls({ stage, world, listed, onHurt }: { stage: () => ModelStage | 
   const st = stage();
   const [size, setSize] = React.useState(1);
   const [pace, setPace] = React.useState(1);
+  const [glow, setGlow] = React.useState(1);
   React.useEffect(() => { setSize(st?.sizeNow?.() ?? 1); setPace(st?.paceNow?.() ?? 1); }, [st]);
   return (
     <div data-pane-controls="" className="flex flex-col gap-1 rounded-md" style={{ padding: "6px 8px", background: "rgba(255,255,255,.04)", border: `1px solid ${EDGE}` }}>
       <Slider label="Size" attr="size" min={0.25} max={3} step={0.05} value={size} shown={`${size.toFixed(2)}×`} set={(v) => { setSize(v); stage()?.setSize(v); }} />
+      {st && st.glowNow() !== null ? <Slider label="Glow" attr="glow" min={0} max={3} step={0.05} value={glow} shown={`${glow.toFixed(2)}×`} set={(v) => { setGlow(v); stage()?.setGlow(v); }} /> : null}
       <Slider label="Pace" attr="pace" min={0} max={3} step={0.05} value={pace} shown={`${pace.toFixed(2)}×`} set={(v) => { setPace(v); stage()?.setPace(v); }} />
       {st && st.shatterState().blocks ? (
         /* 🎬 SIMONE part 4 (J: "the wall shatter should be instant on collision"): the model's loose blocks burst the moment it touches them. */
