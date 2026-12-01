@@ -69,7 +69,7 @@ export type LibModel = { id: string; name: string; kind: "Creature" | "Item"; co
 
 /** J, 30 Nov: "Shark, mammoth and the spider still to finish as mobs, only the beginning": each a tile even before it has a file. */
 /** J, 1 Dec: "I want a spidercrab next" (🦈 MOBS builds it): a tile waiting for it. */
-export const WANTED_CREATURES = ["spider", "shark", "mammoth", "spider_crab"];
+export const WANTED_CREATURES = ["spider", "shark", "mammoth", "spidercrab"];
 export const CREATURE_AREA = "creatures";
 export const ITEM_AREAS = ["lanterns_drill", "models_glb", "red_battery_final", "kl_assets"];
 export const MOVE_AREAS = ["movement", "combat"];
@@ -97,14 +97,14 @@ export function modLibrary(groups: readonly LibGroup[], done: readonly string[] 
     if (g.name.toLowerCase() !== CREATURE_AREA) continue;
     for (const f of g.models) {
       const c = f.path.split("/")[1]?.toLowerCase();
-      if (c && f.path.split("/").length >= 3) (creatures.get(c) ?? creatures.set(c, []).get(c)!).push(f);
+      if (c && f.path.split("/").length >= 3 && !/^env_/i.test(f.name)) (creatures.get(c) ?? creatures.set(c, []).get(c)!).push(f);
     }
   }
   for (const [c, files] of creatures) {
     const sets = new Map<string, LibFile[]>();
     for (const f of files) { const p = f.path.split("/"); const s = p.length >= 4 ? p[2]! : "takes"; (sets.get(s) ?? sets.set(s, []).get(s)!).push(f); }
     const anims = [...sets].map(([s, fs]) => setOf(`${c}/${s}`, words(s), fs)).sort((a, b) => b.at - a.at);
-    models.push({ id: `creature:${c}`, name: words(c), kind: "Creature", count: files.length, at: Math.max(0, ...files.map((f) => f.at)), cover: pickOpen(files), anims });
+    models.push({ id: `creature:${c}`, name: CREATURE_NAMES[c] ?? words(c), kind: "Creature", count: files.length, at: Math.max(0, ...files.map((f) => f.at)), cover: pickOpen(files), anims });
   }
   const items = new Map<string, LibFile[]>();
   for (const g of groups) {
@@ -163,7 +163,7 @@ const STATES: Record<string, MobState[]> = {
     { id: "swipe", label: "Tusk swipe", words: ["swipe", "tusk", "attack", "charge"] },
     { id: "sleep", label: "Sleeping", words: ["sleep", "rest", "idle"] },
   ],
-  spider_crab: [
+  spidercrab: [
     { id: "dormant", label: "Dormant", words: ["dormant", "sleep", "rest", "idle"] },
     { id: "grab", label: "Grab and pinch", words: ["grab", "pinch", "squeeze", "claw", "attack"] },
     { id: "travel", label: "Crawling", words: ["walk", "crawl", "scuttle", "move"] },
@@ -186,13 +186,23 @@ export function statesOf(m: LibModel): { state: MobState; sets: AnimSet[] }[] {
 }
 
 /** The scene a model opens in, to judge its size and try it (J: "the simulated environment option for everything to gauge size"). `course` is a Creatures room course that exists now; `wanted` the scene J asked for when it is not built yet. */
-export type Scene = { course: "tunnel" | "gauntlet" | "room"; label: string; wanted: string };
+/**
+ * J, 1 Dec (coordinator 54): "I need my simulation box in one button now": a real-world scene from 🦈 MOBS (a patch of
+ * his saved world "New World (5)", exported by `shark/ocean/reel.py`) with ONLY that creature in it. Coordinates are the
+ * glTF ones (Y up): the ocean's sea surface is y 0 and the shark's clips start 7 blocks under it (`anchor_dz` -7); a land
+ * scene's spot is y 0 and the creature stands on the ground found under it (`floor`). `person`: the 1.8-block person.
+ */
+export type SimWorld = { env: string; label: string; water: boolean; anchor: [number, number, number]; floor: boolean; person: [number, number, number]; look: string };
+export type Scene = { course: "tunnel" | "gauntlet" | "room"; label: string; wanted: string; world: SimWorld | null };
+const OCEAN = "creatures/shark/ocean/env_ocean_newworld5.glb";
+const STEPPE = "creatures/mammoth/world/env_steppe_newworld5.glb";
 export function sceneOf(id: string): Scene {
   const c = id.replace(/^creature:/, "");
-  if (c === "spider") return { course: "tunnel", label: "Cave", wanted: "" };
-  if (c === "shark" || c === "spider_crab") return { course: "room", label: "Room", wanted: "Ocean (not built yet)" };
-  if (c === "mammoth") return { course: "gauntlet", label: "Open course", wanted: "A saved world seed to roam (not built yet)" };
-  return { course: "room", label: "Room", wanted: "" };
+  if (c === "spider") return { course: "tunnel", label: "Cave", wanted: "", world: null };
+  if (c === "shark") return { course: "room", label: "Ocean", wanted: "", world: { env: OCEAN, label: "Ocean", water: true, anchor: [0, -7, 0], floor: false, person: [0, -9, -12], look: "_body" } };
+  if (c === "spidercrab") return { course: "room", label: "Ocean floor", wanted: "", world: { env: OCEAN, label: "Ocean floor", water: true, anchor: [0, 0, 0], floor: true, person: [3, 0, 3], look: "_root" } };
+  if (c === "mammoth") return { course: "gauntlet", label: "Steppe", wanted: "", world: { env: STEPPE, label: "Steppe", water: false, anchor: [0, 0, 0], floor: true, person: [4, 0, 4], look: "_root" } };
+  return { course: "room", label: "Room", wanted: "", world: null };
 }
 
 /** A question's words, enough to tell which project it is about. */
@@ -203,4 +213,28 @@ export function questionsFor(projectId: string, list: readonly AskedQ[]): AskedQ
   const mine = list.filter((q) => (q.project ? q.project === projectId : projectId.startsWith("mod:") && MOD_WORDS.test([q.about, q.lane, q.question, q.what, q.why].join(" "))));
   const open = (q: AskedQ) => !q.answer?.trim() && !q.closed;
   return mine.sort((a, b) => Number(open(b)) - Number(open(a)));
+}
+
+/** Creature names in plain words where the folder name runs together. */
+export const CREATURE_NAMES: Record<string, string> = { spidercrab: "Spider crab" };
+
+const CLIP_WORDS: Record<string, string> = {
+  swim: "swimming", fast: "fast", turn: "turning", left: "left", right: "right", bite: "bite", lunge: "lunging", ambush: "from ambush",
+  side: "side", snap: "snap", shake: "and shake", roll: "roll", tear: "and tear", thrash: "and thrash", breach: "leaps out of the water",
+  hurt: "hurt", death: "dies", eat: "eats", crab: "a crab", walk: "walking", run: "running", charge: "charging", roam: "roaming",
+  swipe: "tusk swipe", tusk: "tusk", idle: "standing still", sleep: "sleeping", dormant: "dormant", grab: "grabs", pinch: "pinches",
+  squeeze: "squeezes", crawl: "crawling", scuttle: "scuttling", rear: "rears up", trumpet: "trumpets", graze: "grazing", fish: "a fish",
+};
+/** A clip's name in plain words: "mega_bite_ambush" → "Bite from ambush"; its creature prefix dropped. */
+export function clipWords(name: string): string {
+  const parts = name.toLowerCase().split(/[_\-.\s]+/).filter(Boolean);
+  if (parts.length > 1 && /^(mega|megalodon|shark|mammoth|crab|spidercrab|spider)$/.test(parts[0]!)) parts.shift();
+  const s = parts.map((p) => CLIP_WORDS[p] ?? p).join(" ").replace(/\s+/g, " ").trim();
+  return s ? s[0]!.toUpperCase() + s.slice(1) : name;
+}
+/** Which of the creature's states a clip shows (its label), or "" when none matches. */
+export function clipState(creatureId: string, clip: string): string {
+  const c = creatureId.replace(/^creature:/, "");
+  const key = clip.toLowerCase();
+  return (STATES[c] ?? []).find((s) => s.words.some((w) => key.includes(w)))?.label ?? "";
 }

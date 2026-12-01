@@ -22,6 +22,7 @@ import { readLanes, useLive } from "@/features/agents/feed";
 import { MOD_SECTIONS, modLibrary, questionsFor, sceneOf, statesOf, type AnimSet, type AskedQ, type LibFile, type LibModel, type ModSection, type Scene } from "./hubData";
 
 const FeedView = React.lazy(() => import("@/features/feed/FeedView").then((m) => ({ default: m.FeedView })));
+const SimBox = React.lazy(() => import("./SimBox").then((m) => ({ default: m.SimBox })));
 const CreatureBox = React.lazy(() => import("@/features/creatures/CreatureBox").then((m) => ({ default: m.CreatureBox })));
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)";
@@ -29,7 +30,7 @@ const SANS = "Inter, system-ui, sans-serif";
 const DONE_KEY = "polio.hub.done";
 
 const readDone = (): string[] => { try { return JSON.parse(localStorage.getItem(DONE_KEY) ?? "[]") as string[]; } catch { return []; } };
-type Sandbox = { id: string; name: string; url: string; scene: Scene };
+type Sandbox = { id: string; name: string; url: string; scene: Scene; envUrl: string };
 export const useMod = create<{ mod: string | null; section: ModSection; done: string[]; sandbox: Sandbox | null }>()(() => ({ mod: null, section: "models", done: typeof window === "undefined" ? [] : readDone(), sandbox: null }));
 export const openMod = (mod: string | null) => useMod.setState({ mod, section: "models" });
 const toggleDone = (id: string) => useMod.setState((s) => {
@@ -60,7 +61,7 @@ function SandboxLayer() {
   const sb = useMod((s) => s.sandbox);
   const [note, setNote] = React.useState("");
   React.useEffect(() => {
-    if (!sb) return;
+    if (!sb || sb.scene.world) return;
     let gone = false, tries = 0;
     setNote(`loading ${sb.name}…`);
     const put = async () => {
@@ -78,17 +79,19 @@ function SandboxLayer() {
   if (!sb || typeof document === "undefined") return null;
   return createPortal(
     <div data-hub-sandbox={sb.id} data-scene={sb.scene.course} style={{ position: "fixed", inset: 0, zIndex: 2147483000, background: "#05040c" }}>
-      <React.Suspense fallback={null}><CreatureBox onClose={() => useMod.setState({ sandbox: null })} /></React.Suspense>
-      <span data-hub-sandbox-note="" style={{ position: "absolute", left: 12, bottom: 12, padding: "4px 10px", borderRadius: 7, background: "rgba(8,6,20,0.75)", color: INK, font: `600 12px ${SANS}`, pointerEvents: "none" }}>
+      {sb.scene.world ? (
+        <React.Suspense fallback={null}><SimBox id={sb.id} name={sb.name} url={sb.url} world={sb.scene.world} envUrl={sb.envUrl} onClose={() => useMod.setState({ sandbox: null })} /></React.Suspense>
+      ) : <React.Suspense fallback={null}><CreatureBox onClose={() => useMod.setState({ sandbox: null })} /></React.Suspense>}
+      {sb.scene.world ? null : <span data-hub-sandbox-note="" style={{ position: "absolute", left: 12, bottom: 12, padding: "4px 10px", borderRadius: 7, background: "rgba(8,6,20,0.75)", color: INK, font: `600 12px ${SANS}`, pointerEvents: "none" }}>
         {sb.name} · {sb.scene.label}{sb.scene.wanted ? ` · wanted: ${sb.scene.wanted}` : ""}{note ? ` · ${note}` : ""}
-      </span>
+      </span>}
     </div>,
     document.body,
   );
 }
 /** The newest .glb of a model (the sandbox draws .glb only). */
 const glbOf = (m: LibModel): LibFile | null => (m.cover?.ext === "glb" ? m.cover : m.anims.flatMap((a) => a.files).filter((f) => f.ext === "glb").sort((a, b) => b.at - a.at)[0] ?? null);
-const openSandbox = (mod: string, m: LibModel) => { const f = glbOf(m); if (f) useMod.setState({ sandbox: { id: m.id, name: m.name, url: modelUrl(mod, f.path), scene: sceneOf(m.id) } }); };
+const openSandbox = (mod: string, m: LibModel) => { const f = glbOf(m); if (f) useMod.setState({ sandbox: { id: m.id, name: m.name, url: modelUrl(mod, f.path), scene: sceneOf(m.id), envUrl: (() => { const w = sceneOf(m.id).world; return w ? modelUrl(mod, w.env) : ""; })() } }); };
 
 const press: React.CSSProperties = { cursor: "pointer", transition: "transform 90ms ease, border-color 120ms ease" };
 const down = { onPointerDown: (e: React.PointerEvent<HTMLElement>) => { e.currentTarget.style.transform = "scale(0.97)"; }, onPointerUp: (e: React.PointerEvent<HTMLElement>) => { e.currentTarget.style.transform = ""; }, onPointerLeave: (e: React.PointerEvent<HTMLElement>) => { e.currentTarget.style.transform = ""; } };

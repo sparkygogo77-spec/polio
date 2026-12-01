@@ -1,0 +1,32 @@
+{
+  "commit": "lane",
+  "at": "2026-12-01T15:00:00Z",
+  "added": [
+    {
+      "words": "The shark's \"In its scene\" opens its simulation box: the ocean from your world, only the shark in it, a 1.8-block person beside it for size, and the camera following it as it swims",
+      "where": "[data-hub-scene='creature:shark']",
+      "open": [
+        "[data-home-key]",
+        "[data-hub-project='mod:lanterns']"
+      ],
+      "in": "Home → Lanterns → Models → Shark",
+      "explain": "The old scene floated the shark in purple space with test blocks and other creatures. The mammoth gets the steppe and the spider crab the ocean floor the same way."
+    },
+    {
+      "words": "A clip bar along the foot says what is playing in plain words (\"Playing: Bite from ambush\", its state and time), with play and pause and every clip one press away",
+      "where": "[data-sim-clips]",
+      "open": [
+        "[data-home-key]",
+        "[data-hub-project='mod:lanterns']",
+        "[data-hub-scene='creature:shark']"
+      ],
+      "in": "Home → Lanterns → Shark → In its scene",
+      "explain": "So you can tell what you are looking at."
+    }
+  ],
+  "removed": [
+    {
+      "words": "The shark, mammoth and spider crab no longer open in the Creatures room (purple space, test blocks, other creatures)"
+    }
+  ]
+}
