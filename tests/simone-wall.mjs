@@ -42,7 +42,9 @@ try {
     check("2. The crab loads with its wall's loose blocks found", !!id);
     if (id) {
       const S = () => page.evaluate((i) => ({ s: window.__floatModels.shatter(i), t: window.__floatModels.timeline(i) }), id);
-      await page.click(`[data-float-model="${id}"] [data-pane-clip='crab_crush_stone_wall']`);
+      const clipBtn = page.locator(`[data-float-model="${id}"] :is([data-pane-clip='crab_crush_stone_wall'], [data-behaviour-clip='crab_crush_stone_wall'])`).first();
+      if (!(await clipBtn.count())) console.log("  FAIL  pane has no crush clip: " + JSON.stringify(await page.evaluate((i) => { const p = document.querySelector(`[data-float-model="${i}"] [data-model-pane]`); return p ? [...p.querySelectorAll('[data-pane-clip],[data-behaviour-clip],[data-behaviour-animal]')].map((e) => e.outerHTML.slice(0, 80)) : 'no pane'; }, id)));
+      await clipBtn.click({ timeout: 10_000 });
       const solo = await page.evaluate((i) => window.__floatModels.timeline(i), id);
       check("2b. The pane's Clips list plays the wall crush on its own", Math.abs((solo?.duration ?? 0) - 11.96) < 0.1, JSON.stringify(solo));
       const first = await S();
