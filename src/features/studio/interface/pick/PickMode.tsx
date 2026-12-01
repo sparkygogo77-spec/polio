@@ -22,6 +22,7 @@ import { useStudio } from "@/features/studio/board/store";
 import { FocusBar } from "../focus/FocusBar";
 import { ScreenList } from "./ScreenList";
 import { PartWords } from "./PartWords";
+import { controlOf, LiveControl, openLiveControl } from "@/features/markup/LiveControl";
 import { codeOf, landPending, loadHooks, movesText, nameOf, partAt, takePart, type CodeTie } from "./dissect";
 
 export const usePick = create<{ on: boolean; busy: boolean; set: (on: boolean) => void }>()((set) => ({
@@ -110,6 +111,14 @@ function PickLayer() {
     const take = async () => {
       const el = current();
       if (!el || usePick.getState().busy) return;
+      /* 🎚️ MARKLIVE: a control under the crosshair (not a bigger part taken with ↑) stays live, with its swap card beside it. */
+      const ctl = trail.current.length === 1 ? controlOf(point.current) : null;
+      if (ctl) {
+        setSeen(null);
+        off();
+        openLiveControl(ctl, (idx ? codeOf(ctl, idx).files : []).map((x) => `${x.file}${x.line ? `:${x.line}` : ""}`));
+        return;
+      }
       usePick.setState({ busy: true });
       setSeen(null);
       off();
@@ -220,6 +229,8 @@ export function PickPress() {
       <FocusBar />
       {/* 🖍️ PICKMARK 2: a picked piece's parts are real (moved, deleted, worded, coloured), and a double-click changes a part's words. */}
       <PartWords />
+      {/* 🎚️ MARKLIVE: a control taken with the crosshair, live, with the kinds to swap it for. */}
+      <LiveControl />
     </>
   );
 }
