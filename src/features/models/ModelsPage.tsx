@@ -441,7 +441,7 @@ export function ModelsPage() {
           <div ref={hostRef} className="absolute inset-0" />
           <CycleBar url={openUrl} onOpen={(i) => void open(i.url, i.name)} />
           {ready ? <ViewBar stage={playStage} model={openUrl ?? model?.name ?? "model"} style={{ position: "absolute", left: "50%", transform: "translateX(-50%)", bottom: 116, zIndex: 20, pointerEvents: "auto", padding: "3px 4px", borderRadius: 7, background: "rgba(10,6,20,.82)", border: "1px solid rgba(255,255,255,.22)" }} /> : null}
-          {ready ? <PlayBar stage={playStage} className="pointer-events-auto absolute left-1/2 z-20 -translate-x-1/2" style={{ bottom: 76, width: "min(520px, 70%)" }} /> : null}
+          {ready ? <PlayBar stage={playStage} className="pointer-events-auto absolute left-1/2 z-20 -translate-x-1/2" style={{ bottom: 76, width: "min(520px, 70%)" }} marks={session} /> : null}
           {/* 🔊 SOUNDSTUDIO: the model's sounds play in step with its clips; the speaker turns them off. */}
           {ready ? <ClipSounds stage={playStage} model={model?.name ?? ""} className="pointer-events-auto absolute z-20" style={{ bottom: 78, left: "calc(50% + min(260px, 35%) + 8px)" }} /> : null}
           <canvas

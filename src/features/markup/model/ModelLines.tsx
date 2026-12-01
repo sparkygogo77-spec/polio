@@ -62,10 +62,14 @@ export function MarkLine({ session, n, many, onEnter }: { session: Mark3d; n: nu
   );
 }
 
-/** Every model's marks, one line each. `sessions` narrows it to one model (the box under that model). */
-export function ModelLines({ sessions, style }: { sessions?: Mark3d[]; style?: React.CSSProperties }) {
+/**
+ * Every model's marks, one line each. `sessions` narrows it to one model (the box under that model).
+ * 📍 MARKTIME (J, 1 Dec 2026: "timestamped onto the timeline … instead of a line above the console"): `stillOnly`
+ * leaves out models that move: their marks are pins on the play bar's timeline (MarkPins) instead.
+ */
+export function ModelLines({ sessions, style, stillOnly }: { sessions?: Mark3d[]; style?: React.CSSProperties; stillOnly?: boolean }) {
   const all = useLiveSessions();
-  const list = (sessions ?? all).filter((s) => s.corrections.length);
+  const list = (sessions ?? all).filter((s) => s.corrections.length && !(stillOnly && s.pins().length));
   if (!list.length) return null;
   const many = list.length > 1;
   return (

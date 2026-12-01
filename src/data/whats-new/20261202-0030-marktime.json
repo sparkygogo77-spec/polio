@@ -1,0 +1,26 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T00:30:00Z",
+  "added": [
+    {
+      "words": "Your marks on a moving model sit on its timeline: each is a small numbered arrow over the play bar at the frame you paused on to draw it; point at one for a card with its picture and words, press it to go back to that frame",
+      "where": "[data-model-play-track]",
+      "open": [],
+      "in": "Builder → a model in view → the play bar in its bottom console",
+      "explain": "Marks keep their place after a reload. A still model's marks are still lines in the coordinator's box."
+    },
+    {
+      "words": "Mark up's picture keeps the page under your strokes: the board's cloud ground is no longer pasted over everything",
+      "where": "[data-markup-layer]",
+      "open": [],
+      "in": "Builder → Mark up → Send",
+      "explain": "Only a drawing you can actually see (like a model's view) goes into the picture; the background behind the page stays behind it."
+    }
+  ],
+  "removed": [
+    {
+      "words": "The line of marks above the coordinator's typing box, for a moving model (they are on its timeline now)",
+      "in": "Builder → the Agents key (the C-Panel)"
+    }
+  ]
+}

@@ -135,6 +135,7 @@ export class Mark3d {
     this.current = null;
     this.armed = null;
     this.nextN = 1;
+    this.thumbs.clear();
     this.looked = new Set();
     this.changed();
   }
@@ -403,9 +404,56 @@ export class Mark3d {
       this.corrections.push(c);
       this.current = c.n;
       this.place(stroke, c.n, { lifted, normals });
+      /* 📍 MARKTIME: the view and frame J paused on, as its pin's picture (once the ink is in the frame). */
+      if (stroke.take && !this.laying && typeof requestAnimationFrame === "function") requestAnimationFrame(() => void this.keepThumb(c.n));
     }
     this.changed();
     return stroke;
+  }
+
+  /* -------------------------------------------------------------- 📍 MARKTIME: the marks on the timeline */
+
+  /** Laying kept marks again (a reload): their pictures are not taken from the frame the take is on now. */
+  private laying = false;
+  /** Each mark's small picture as drawn (this visit only; a kept mark makes one from its camera when first asked). */
+  private thumbs = new Map<number, string>();
+
+  private async keepThumb(n: number) {
+    if (this.thumbs.has(n) || !this.get(n)) return;
+    try {
+      const p = await shrink(this.stage.snapshot(), 260);
+      if (p && this.get(n)) this.thumbs.set(n, `data:${p.mime};base64,${p.data}`);
+    } catch { /* no picture: the card shows the words only */ }
+  }
+
+  /** A mark's picture for its pin's card: the one taken as it was drawn, else its view now from its camera. */
+  async thumbOf(n: number): Promise<string | null> {
+    const had = this.thumbs.get(n);
+    if (had) return had;
+    const c = this.get(n);
+    if (!c) return null;
+    const p = await this.picture(c, 260).catch(() => null);
+    if (!p) return null;
+    const url = `data:${p.mime};base64,${p.data}`;
+    this.thumbs.set(n, url);
+    return url;
+  }
+
+  /**
+   * 📍 MARKTIME (J, 1 Dec 2026: "make them tagged little arrows or cards onto the timeline when i paused to mark it"):
+   * one pin per mark and frame it was drawn at, in the take's own seconds; marks on a still model have none.
+   */
+  pins(): { correction: number; stroke: number; time: number; frame: number; color: string; words: string }[] {
+    const out: { correction: number; stroke: number; time: number; frame: number; color: string; words: string }[] = [];
+    for (const c of this.corrections) {
+      const seen = new Set<number>();
+      for (const s of c.strokes) {
+        if (!s.take || seen.has(s.take.frame)) continue;
+        seen.add(s.take.frame);
+        out.push({ correction: c.n, stroke: s.id, time: s.take.time, frame: s.take.frame, color: this.colourOf(c.n), words: c.words || "" });
+      }
+    }
+    return out;
   }
 
   /**
@@ -611,6 +659,7 @@ export class Mark3d {
     const st = this.stage;
     const keep = { pos: st.camera.position.clone(), target: st.controls.target.clone() };
     const r = st.renderer.domElement.getBoundingClientRect();
+    this.laying = true;
     try {
       for (const was of kept.corrections) {
         let n: number | null = null;
@@ -638,6 +687,7 @@ export class Mark3d {
         if (was.colour) c.colour = was.colour;
       }
     } finally {
+      this.laying = false;
       this.joinMode = "auto";
       this.armed = null;
       this.adhereNext = kept.adhere ?? this.adhereNext;
@@ -766,6 +816,7 @@ export class Mark3d {
   remove(n: number) {
     const c = this.get(n);
     if (!c) return;
+    this.thumbs.delete(n);
     for (const s of c.strokes) { const g = this.ink.get(s.id); if (g) { this.stage.overlay.remove(g); disposeInk(g); this.ink.delete(s.id); } this.inked.delete(s.id); }
     this.corrections = this.corrections.filter((x) => x !== c);
     if (this.current === n) this.current = this.corrections.at(-1)?.n ?? null;
