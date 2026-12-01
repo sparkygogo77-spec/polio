@@ -238,3 +238,21 @@ export function clipState(creatureId: string, clip: string): string {
   const key = clip.toLowerCase();
   return (STATES[c] ?? []).find((s) => s.words.some((w) => key.includes(w)))?.label ?? "";
 }
+export type StageWorld = { envUrl: string; water: boolean; anchor: readonly [number, number, number]; floor: boolean; person: readonly [number, number, number]; look: string };
+export type SimFor = { creature: string; id: string; name: string; label: string; world: StageWorld };
+
+/** A Helper model address (`/projects/model?project=…&path=creatures/<name>/…`) → its creature and scene, or null. */
+export function simFor(url: string): SimFor | null {
+  let u: URL;
+  try { u = new URL(url); } catch { return null; }
+  const path = u.searchParams.get("path") ?? "";
+  const parts = path.split("/");
+  if (parts[0]?.toLowerCase() !== "creatures" || parts.length < 3 || /^env_/i.test(parts.at(-1) ?? "")) return null;
+  const creature = parts[1]!.toLowerCase();
+  const w: SimWorld | null = sceneOf(`creature:${creature}`).world;
+  if (!w) return null;
+  const env = new URL(u.toString());
+  env.searchParams.set("path", w.env);
+  const name = CREATURE_NAMES[creature] ?? creature.replace(/\b\w/g, (c) => c.toUpperCase());
+  return { creature, id: `creature:${creature}`, name, label: w.label, world: { envUrl: env.toString(), water: w.water, anchor: w.anchor, floor: w.floor, person: w.person, look: w.look } };
+}
