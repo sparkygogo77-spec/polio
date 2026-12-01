@@ -4,8 +4,9 @@
  * WORKSPACE THAT IS CLOSABLE SO I CAN EDIT ... BY MARKUP OR THE SELECT CROSSHAIR").
  *
  * The Builder's one host for pages (`core/shell/workspacePages.ts`): it stands over the board's column, right of the
- * coordinator column, which stays where it is and usable. Each page is a tab with its own ×; Esc closes the one in
- * front; the last one closed gives the board back. Mark up and the crosshair work on it as on the rest of the
+ * coordinator column, which stays where it is and usable. Each page is a tab with its own ×, the only way to close it
+ * (J, 1 Dec ~19:30: "esc shouldn't close out my workspace, it was meant to back me out of markup / colour round": Esc
+ * is left to Mark up, the crosshair and rounds); the last one closed gives the board back. Mark up and the crosshair work on it as on the rest of the
  * Builder, and a page that names its chat (`useWorkspaceOwner`) has its marks sent for that chat.
  *
  * A link to a workspace page pressed anywhere in the Builder opens here instead of leaving the Builder. Another view
@@ -14,12 +15,9 @@
 import * as React from "react";
 import { X } from "lucide-react";
 import { resolveRoute } from "@/core/registry";
-import { isTypingTarget } from "@/core/lib/env";
 import {
   closePage, isWorkspacePath, openPage, pickPage, showPages, useWorkspacePages, WorkspacePageContext,
 } from "@/core/shell/workspacePages";
-import { useMarkup } from "@/features/markup/store";
-import { usePick } from "@/features/studio/interface/pick/PickMode";
 import { openDock, useAgents } from "../store";
 
 /** The page a tab shows, drawn by its route's own component. */
@@ -52,17 +50,8 @@ export function PagesHost() {
       e.stopPropagation();
       openPage(u.pathname);
     };
-    /* Esc closes the page in front, unless Mark up, the crosshair or a box being typed in has it. */
-    const key = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || isTypingTarget(e.target)) return;
-      const s = useWorkspacePages.getState();
-      if (!s.shown || !s.active || useMarkup.getState().on || usePick.getState().on) return;
-      e.preventDefault();
-      closePage(s.active);
-    };
     document.addEventListener("click", click, true);
-    window.addEventListener("keydown", key);
-    return () => { off(); document.removeEventListener("click", click, true); window.removeEventListener("keydown", key); };
+    return () => { off(); document.removeEventListener("click", click, true); };
   }, []);
 
   if (!tabs.length) return null;
@@ -88,7 +77,7 @@ export function PagesHost() {
                 style={{ all: "unset", cursor: "pointer", fontSize: 12.5, padding: "6px 0", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}>
                 {t.title}{t.owner ? <span style={{ color: "var(--fg-muted)" }}> · {t.owner}</span> : null}
               </button>
-              <button type="button" data-workspace-close={t.path} aria-label={`Close ${t.title}`} title="Close (Esc)" onClick={() => closePage(t.path)}
+              <button type="button" data-workspace-close={t.path} aria-label={`Close ${t.title}`} title="Close this page" onClick={() => closePage(t.path)}
                 style={{ all: "unset", cursor: "pointer", display: "grid", placeItems: "center", width: 22, height: 22, borderRadius: 6, color: "var(--fg-muted)" }}>
                 <X style={{ width: 13, height: 13 }} />
               </button>
