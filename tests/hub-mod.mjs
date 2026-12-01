@@ -44,7 +44,7 @@ try {
     sections: [...document.querySelectorAll("[data-hub-section]")].map((e) => e.getAttribute("data-hub-section")),
   }));
   check("1. Lanterns opens its own page inside Home, with the ring of models", head.page && head.tierGone && head.orbit, JSON.stringify(head));
-  check("2. Its sections: Models, Animations, Sounds, Behaviour, Menus, Website, Graphics", head.sections.join(",") === "models,animations,questions,sounds,behaviour,menus,website,graphics", head.sections.join(","));
+  check("2. Its sections: Models, Animations, Sounds, Behaviour, Menus, Website, Graphics", head.sections.join(",") === "models,animations,questions,feed,sounds,behaviour,menus,website,graphics", head.sections.join(","));
 
   const models = await page.evaluate(() => [...document.querySelectorAll("[data-hub-model]")].map((e) => ({ id: e.getAttribute("data-hub-model"), anims: e.querySelectorAll("[data-hub-anim]").length })));
   const spiders = models.filter((m) => m.id === "creature:spider");
@@ -69,7 +69,7 @@ try {
   check("6b. Questions is a section of the project (its own feed)", qs);
   await page.click("[data-hub-section='models']");
   const states = await page.evaluate(() => [...document.querySelectorAll("[data-hub-model='creature:spider'] [data-hub-state]")].map((e) => e.getAttribute("data-hub-state")));
-  check("6c. The spider's states (sleeping, attacking, travelling) are rows on its one tile", ["sleep", "attack", "travel"].every((x) => states.includes(x)) && (await page.locator("[data-hub-model='creature:spider_crab']").count()) === 1, states.join(","));
+  check("6c. The spider's states (sleeping, attacking, travelling) are rows on its one tile", ["sleep", "attack", "travel"].every((x) => states.includes(x)) && (await page.locator("[data-hub-model='creature:spidercrab']").count()) === 1, states.join(","));
   if (helper) {
     await page.click("[data-hub-scene='creature:spider']");
     await page.waitForSelector("[data-hub-sandbox]", { timeout: 10_000 }).catch(() => {});
@@ -81,6 +81,25 @@ try {
     await page.click("[data-creatures-close]");
     await page.waitForTimeout(500);
     check("6e. Closing the scene goes back to the Lanterns page", !(await page.locator("[data-hub-sandbox]").count()) && (await page.locator("[data-hub-mod]").count()) === 1);
+    await page.click("[data-hub-scene='creature:shark']");
+    const sim = await page.waitForFunction(() => window.__simBox?.loaded || window.__simBox?.error ? window.__simBox : null, null, { timeout: 90_000 }).then((h) => h.jsonValue()).catch(() => null);
+    check("6f. The shark opens in its simulation box: the ocean scene, only the shark (no Creatures room), under the sea surface", !!sim?.loaded && sim.env && !(await page.evaluate(() => !!window.__creatures)) && sim.look[1] < 0 && (sim.props ?? []).length === 0, JSON.stringify(sim && { env: sim.env, look: sim.look, err: sim.error, person: sim.person, props: sim.props }));
+    const bar = await page.evaluate(() => ({ now: document.querySelector("[data-sim-now]")?.textContent ?? "", clips: document.querySelectorAll("[data-sim-clip]").length }));
+    check("6g. A clip bar names what is playing in plain words", bar.clips >= 5 && /^Playing: Swimming/.test(bar.now), JSON.stringify(bar));
+    await page.click("[data-sim-clip='mega_swim_fast']");
+    const a = await page.evaluate(() => ({ look: window.__simBox.look, cam: window.__simBox.cam }));
+    await page.waitForTimeout(2500);
+    const b = await page.evaluate(() => ({ look: window.__simBox.look, cam: window.__simBox.cam, clip: window.__simBox.clip }));
+    const dist = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+    check("6h. A swim that moves the shark: the camera follows it (same distance to it, the shark moved)", b.clip === "mega_swim_fast" && dist(a.look, b.look) > 1 && Math.abs(dist(a.cam, a.look) - dist(b.cam, b.look)) < 1.5, JSON.stringify({ moved: dist(a.look, b.look).toFixed(1), before: dist(a.cam, a.look).toFixed(1), after: dist(b.cam, b.look).toFixed(1) }));
+    await page.click("[data-sim-play]");
+    const paused = await page.evaluate(() => window.__simBox.playing === false && document.querySelector("[data-sim-play]")?.getAttribute("aria-pressed") === "false");
+    check("6i. Pause stops the clip", paused);
+    await page.click("[data-sim-play]");
+    if (SHOTS) { await page.waitForTimeout(1500); await page.screenshot({ path: `${SHOTS}/shark-sim.png` }); }
+    await page.click("[data-sim-close]");
+    await page.waitForTimeout(400);
+    check("6j. Closing the box goes back to Lanterns", !(await page.locator("[data-hub-sandbox]").count()));
   }
 
   if (helper) {

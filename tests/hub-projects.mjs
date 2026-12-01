@@ -10,7 +10,7 @@
 import { checker } from "./header-lib.mjs";
 const { check, done } = checker();
 
-const { myProjects, NEW_OPTIONS, OWN_INTERFACES, PROJECT_TAKES, modLibrary, MOD_SECTIONS, statesOf, sceneOf, questionsFor } = await import("../src/features/hub/hubData.ts");
+const { myProjects, NEW_OPTIONS, OWN_INTERFACES, PROJECT_TAKES, modLibrary, MOD_SECTIONS, statesOf, sceneOf, questionsFor, clipWords, clipState } = await import("../src/features/hub/hubData.ts");
 const colour = (id) => `#${id.length.toString(16).padStart(6, "0")}`;
 
 /* 1. Helper off: Lanterns still shows, then the sites newest first, then the three interfaces. */
@@ -48,12 +48,15 @@ check("12. One yellow lantern item, not two", lib.models.filter((m) => m.id === 
 const fin = modLibrary(groups, ["creature:spider"]);
 check("13. Unfinished models come first; one marked finished goes after them", fin.models.at(-1)?.id === "creature:spider" && fin.models[0]?.kind === "Creature", fin.models.map((m) => m.id).join(", "));
 check("14. Animations: the moves (webswing, super jump, loose) and every creature's sets", ["movement/webswing", "movement/super_jump", "movement/movement", "spider/looks", "spider/hill"].every((id) => lib.animations.some((a) => a.id === id)), lib.animations.map((a) => a.id).join(", "));
-check("15. A mod has Models, Animations, Sounds, Behaviour, Menus, Website and Graphics", MOD_SECTIONS.map((s) => s.id).join(",") === "models,animations,questions,sounds,behaviour,menus,website,graphics");
+check("15. A mod has Models, Animations, Sounds, Behaviour, Menus, Website and Graphics", MOD_SECTIONS.map((s) => s.id).join(",") === "models,animations,questions,feed,sounds,behaviour,menus,website,graphics");
 /* 6. J, 1 Dec: states on the one model, a scene for every creature, questions inside each project, the spider crab next. */
-check("16. The spider crab has a tile waiting for it", lib.models.some((m) => m.id === "creature:spider_crab" && m.name === "Spider Crab"));
+check("16. The spider crab has a tile waiting for it", lib.models.some((m) => m.id === "creature:spidercrab" && m.name === "Spider crab"));
 const st = statesOf(spider);
 check("17. The spider's states sit on its one model: hill climbs under Travelling, looks under Looks, sleeping not made yet", st.find((x) => x.state.id === "travel")?.sets.some((a) => a.id === "spider/hill") && st.find((x) => x.state.id === "look")?.sets.length === 1 && st.find((x) => x.state.id === "sleep")?.sets.length === 0, st.map((x) => x.state.id + ":" + x.sets.length).join(", "));
-check("18. Each creature opens in its scene: spider the cave, shark and spider crab wait on the ocean", sceneOf("creature:spider").course === "tunnel" && /ocean/i.test(sceneOf("creature:shark").wanted) && /ocean/i.test(sceneOf("creature:spider_crab").wanted) && /seed/i.test(sceneOf("creature:mammoth").wanted));
+const lib2 = modLibrary([{ name: "creatures", models: [f("creatures/shark/megalodon_r2_t1.glb", 10), f("creatures/shark/ocean/env_ocean_newworld5.glb", 20)] }]);
+check("18. Each creature opens in its scene: spider the cave, shark the ocean (7 blocks down), spider crab the ocean floor, mammoth the steppe", sceneOf("creature:spider").world === null && sceneOf("creature:shark").world?.water && sceneOf("creature:shark").world?.anchor[1] === -7 && /env_ocean/.test(sceneOf("creature:spidercrab").world?.env ?? "") && sceneOf("creature:spidercrab").world?.floor && /env_steppe/.test(sceneOf("creature:mammoth").world?.env ?? ""));
+check("18b. Clip names in plain words, with their state", clipWords("mega_bite_ambush") === "Bite from ambush" && clipWords("mega_breach") === "Leaps out of the water" && clipState("creature:shark", "mega_swim_fast") === "Swimming" && clipState("creature:shark", "mega_bite_lunge") === "Attacking", clipWords("mega_bite_ambush") + " | " + clipWords("mega_breach"));
+check("18c. The ocean scene file is not counted as a take of the shark", !lib2.models.find((m) => m.id === "creature:shark")?.anims.some((a) => a.files.some((f) => /^env_/.test(f.name))) && lib2.models.find((m) => m.id === "creature:shark")?.cover?.name === "megalodon_r2_t1");
 const qs = [{ id: "a", question: "Which spider sleep pose?", answer: "" }, { id: "b", question: "Header colour for the site?", answer: "" }, { id: "c", question: "Shark fin shape?", answer: "B" }, { id: "d", question: "Anything", project: "site:x" }];
 const lq = questionsFor("mod:lanterns", qs);
 check("19. A project's questions: only its own, open ones first", lq.map((q) => q.id).join(",") === "a,c" && questionsFor("site:x", qs).map((q) => q.id).join(",") === "d", lq.map((q) => q.id).join(","));
