@@ -10,6 +10,7 @@
  * +Z here, Blender right (+X) is +X, and Blender top (+Z) is +Y.
  */
 import { deadZone, hurtClip, hurtRed, keepInBox, outOfBox, type V3 } from "@/features/hub/simRules";
+import { fly, isLooseBlock, seeded, throwFrom, touches, wentBack, type Vec } from "@/features/hub/shatter";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -172,6 +173,13 @@ export class ModelStage {
   private root: THREE.Object3D | null = null;
   /** 🎬 SIMONE: the size the pane set (1 = as loaded); back to 1 with each new file. */
   private sized = 1;
+  /** 🎬 SIMONE part 4: the model's loose blocks (`…_chunk_…`), the parts that knock them, the floor they land on. */
+  private loose: { node: THREE.Object3D; rest: [THREE.Vector3, THREE.Quaternion, THREE.Vector3]; free: boolean; moving: boolean; p: Vec; v: Vec; spin: Vec; q: THREE.Quaternion; s: THREE.Vector3; half: number }[] = [];
+  private hitters: THREE.Object3D[] = [];
+  private looseFloor = 0;
+  private looseTime = 0;
+  private looseRand = seeded(7);
+  private shatterOn = true;
   private grid: THREE.Group;
   private marker: THREE.BoxHelper | null = null;
   private originals = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
@@ -334,6 +342,7 @@ export class ModelStage {
       const real = Math.min(1, (clock - (this.lastPlay || clock)) / 1000);
       this.lastPlay = clock;
       if (this.mixer && !this.paused) { this.mixer.update(real); this.dirty = true; }
+      if (this.loose.length) this.stepLoose(this.paused ? 0 : real * (this.mixer?.timeScale ?? 1));
       if (this.charge && !this.paused) { this.charge.tick(real); this.dirty = true; }
       /* 🎥 TAKEVIEW: a side take plays its climax round and round. */
       if (this.show) { const tl = this.timeline(); if (tl && (tl.time > this.show.to || tl.time < this.show.from - 0.05)) this.seek(this.show.from); this.trackShow(); }
@@ -460,6 +469,7 @@ export class ModelStage {
     this.show = null;
     this.root = obj;
     this.sized = 1;
+    this.findLoose(obj);
     this.name = name;
     this.scene.add(obj);
     const box = fitBox(obj);
@@ -656,6 +666,87 @@ export class ModelStage {
   sizeNow(): number { return this.sized; }
   setPace(f: number) { if (this.mixer) this.mixer.timeScale = Math.max(0, f); this.dirty = true; }
   paceNow(): number { return this.mixer?.timeScale ?? 1; }
+
+  /**
+   * 🎬 SIMONE part 4 (J, crab wall mark 20:30: "the wall shatter should be instant on collision with the crab, blowing and
+   * knocking the blocks away"): the blocks named `…_chunk_…` (not a prey's pieces) stand as the file has them until any
+   * other part of the model, or a block already flying, touches one; that block is thrown at once, away from the touch,
+   * spins, falls and settles on the floor, and knocks the ones it hits. When the clip starts over, the wall stands again.
+   */
+  private findLoose(obj: THREE.Object3D) {
+    this.loose = []; this.hitters = []; this.looseTime = 0; this.looseRand = seeded(7);
+    const inLoose = (o: THREE.Object3D) => { for (let p: THREE.Object3D | null = o; p; p = p.parent) if (isLooseBlock(p.name)) return true; return false; };
+    obj.traverse((o) => {
+      if (isLooseBlock(o.name) && !(o.parent && inLoose(o.parent))) this.loose.push({ node: o, rest: [o.position.clone(), o.quaternion.clone(), o.scale.clone()], free: false, moving: false, p: [0, 0, 0], v: [0, 0, 0], spin: [0, 0, 0], q: new THREE.Quaternion(), s: new THREE.Vector3(1, 1, 1), half: 0 });
+      else if ((o as THREE.Mesh).isMesh && !inLoose(o)) this.hitters.push(o);
+    });
+    if (this.loose.length) this.looseFloor = new THREE.Box3().setFromObject(obj).min.y;
+  }
+
+  private standLoose() {
+    for (const b of this.loose) {
+      if (!b.free) continue;
+      b.free = false; b.moving = false;
+      b.node.position.copy(b.rest[0]); b.node.quaternion.copy(b.rest[1]); b.node.scale.copy(b.rest[2]);
+    }
+    this.looseRand = seeded(7);
+  }
+
+  private boxOf(o: THREE.Object3D): [Vec, Vec] | null {
+    const b = new THREE.Box3().expandByObject(o, false);
+    return b.isEmpty() ? null : [b.min.toArray() as Vec, b.max.toArray() as Vec];
+  }
+
+  private stepLoose(dt: number) {
+    const root = this.root;
+    if (!root) return;
+    const on = this.clips[0] && this.mixer ? this.mixer.existingAction(this.clips[0])?.time ?? 0 : 0;
+    if (wentBack(this.looseTime, on)) this.standLoose();
+    this.looseTime = on;
+    if (!this.shatterOn) return;
+    root.updateMatrixWorld(true);
+    const standing = this.loose.filter((b) => !b.free && b.node.visible && b.node.getWorldScale(new THREE.Vector3()).x > 0.01);
+    if (standing.length) {
+      const hits: { box: [Vec, Vec]; power: number }[] = [];
+      for (const h of this.hitters) if (h.visible) { const box = this.boxOf(h); if (box) hits.push({ box, power: 1 }); }
+      for (const b of this.loose) if (b.moving) { const box = this.boxOf(b.node); if (box) hits.push({ box, power: 0.6 }); }
+      for (const b of standing) {
+        const box = this.boxOf(b.node);
+        if (!box) continue;
+        const hit = hits.find((h) => touches(box, h.box));
+        if (!hit) continue;
+        const touch: Vec = [(hit.box[0][0] + hit.box[1][0]) / 2, (hit.box[0][1] + hit.box[1][1]) / 2, (hit.box[0][2] + hit.box[1][2]) / 2];
+        const at = b.node.getWorldPosition(new THREE.Vector3());
+        const thrown = throwFrom([(box[0][0] + box[1][0]) / 2, (box[0][1] + box[1][1]) / 2, (box[0][2] + box[1][2]) / 2], touch, hit.power, this.looseRand);
+        b.free = true; b.moving = true;
+        b.p = at.toArray() as Vec; b.v = thrown.v; b.spin = thrown.spin;
+        b.q = b.node.getWorldQuaternion(new THREE.Quaternion()); b.s = b.node.getWorldScale(new THREE.Vector3());
+        b.half = Math.max(0.01, at.y - box[0][1]);
+      }
+    }
+    const turn = new THREE.Quaternion(), e = new THREE.Euler(), m = new THREE.Matrix4(), inv = new THREE.Matrix4();
+    for (const b of this.loose) {
+      if (!b.free) continue;
+      if (b.moving && dt > 0) {
+        const floor = this.world ? this.groundAt(b.p[0], b.p[2]) ?? this.looseFloor : this.looseFloor;
+        b.moving = fly(b.p, b.v, b.spin, dt, floor, b.half);
+        b.q.premultiply(turn.setFromEuler(e.set(b.spin[0] * dt, b.spin[1] * dt, b.spin[2] * dt)));
+      }
+      const parent = b.node.parent;
+      if (!parent) continue;
+      inv.copy(parent.matrixWorld).invert();
+      m.compose(new THREE.Vector3(...b.p), b.q, b.s).premultiply(inv);
+      m.decompose(b.node.position, b.node.quaternion, b.node.scale);
+      b.node.updateMatrixWorld(true);
+    }
+    this.dirty = true;
+  }
+
+  /** 🎬 SIMONE part 4: blocks burst on touch (on by default), and how many there are, thrown and still flying (tests, the pane). */
+  setShatter(on: boolean) { this.shatterOn = on; if (!on) this.standLoose(); this.dirty = true; }
+  shatterState(): { on: boolean; blocks: number; free: number; moving: number } {
+    return { on: this.shatterOn, blocks: this.loose.length, free: this.loose.filter((b) => b.free).length, moving: this.loose.filter((b) => b.moving).length };
+  }
 
   hurt(): boolean {
     const w = this.world;
@@ -1175,6 +1266,7 @@ export class ModelStage {
       }
       this.mixer.update(0);
     }
+    if (this.loose.length) this.stepLoose(0);
     this.charge?.seek(seconds);
     this.dirty = true;
   }
