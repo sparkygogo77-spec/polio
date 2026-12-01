@@ -73,6 +73,7 @@ import { PagesHost } from "@/features/agents/pages/PagesHost";
 import { PlaceOrbs } from "@/features/placeorbs/PlaceOrbs";
 import { ControlConsole } from "@/features/console/ControlConsole";
 import { HomeLayer } from "@/features/home/HomeLayer";
+import { MobPicks } from "@/features/mobmaker/MobPicks";
 
 export function StudioPage() {
   useStudioHydration();
@@ -480,6 +481,8 @@ export function StudioPage() {
           <HomeLayer />
           {/* 🪟 WORKSPACE4: pages opened beside the coordinator, as closable tabs over the board's column. */}
           <PagesHost />
+          {/* 🧬 MOBMAKER: a modelling chat's three-card pick, live over whatever is open. */}
+          <MobPicks />
           {/*
             One ground, for the whole app, and it holds still.
 

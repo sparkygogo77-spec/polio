@@ -40,6 +40,8 @@ export function myProjects(
  */
 export type NewOption = { id: string; label: string; hint: string; icon: string; colour: string; asked: boolean; start: string };
 export const NEW_OPTIONS: readonly NewOption[] = [
+  /* 🧬 MOBMAKER (J, 1 Dec): "I'm going to want to generate a new mob, give me a console that lets me pick from a bunch of tags". */
+  { id: "mob", label: "Mob", hint: "A new creature from tags: kind, behaviour, look, style, colours, pictures", icon: "mob", colour: "#7dff8a", asked: true, start: "" },
   { id: "model", label: "Blender model", hint: "A creature, item or block, one model per creature", icon: "model", colour: "#ffb454", asked: true, start: "Make me a Blender model: " },
   { id: "animation", label: "Animation", hint: "A move for a model you already have", icon: "animation", colour: "#7dff8a", asked: true, start: "Make me an animation for " },
   { id: "sound", label: "Sound effect", hint: "A creature or item sound, from the sound studio", icon: "sound", colour: "#31e3d2", asked: true, start: "Make me a sound effect: " },

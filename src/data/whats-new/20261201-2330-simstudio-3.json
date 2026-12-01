@@ -1,0 +1,25 @@
+{
+  "commit": "lane",
+  "at": "2026-12-01T23:30:00Z",
+  "added": [
+    {
+      "words": "The simulation's model picker is now pictures: every creature's takes by creature and life stage, newest first, named in plain words (Take 6 · baby · round 3), the one under the pointer shown big; a press swaps it in",
+      "where": "[data-sim-swap]",
+      "open": [
+        "[data-home-key]",
+        "[data-hub-project='mod:lanterns']",
+        "[data-hub-scene='creature:shark']"
+      ],
+      "in": "Home → Lanterns → a creature's In its scene → Swap",
+      "explain": "Your own spider (your recolour, every move) is in the list as Your spider · every move."
+    },
+    {
+      "words": "The Creatures room's spider wears your own look (your recolour of r3_1, every move) from the start",
+      "where": "[data-creatures-close]",
+      "open": [],
+      "in": "Play → 🕷 Creatures",
+      "explain": "Live legs only when Polio Helper is off."
+    }
+  ],
+  "removed": []
+}
