@@ -1,0 +1,21 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T01:30:00Z",
+  "added": [
+    {
+      "words": "Ergo and Gemini each have a chip beside the coordinator panel: their colour, name and step. Press one and its panel opens on the board: what it is doing, step n of N, tokens and cost, its newest Blender frame, its thinking and tool calls as a live stream, and a line to talk to it",
+      "where": "[data-ext-dock]",
+      "open": [],
+      "in": "Builder, beside the coordinator panel",
+      "explain": "You wanted the outside models to have their own coordinator panels you can watch and talk to."
+    },
+    {
+      "words": "Give it a task (pick a brief or type one, a $ cap and steps, Start; Stop while it works), Bench shows Claude, Ergo and Gemini side by side with Keep, Retry and Clarify on each take, and ⚙ sets its colour, size, which parts show, model id, region, cap and system prompt (keys stay on your PC: it only says key set or not set)",
+      "where": "[data-ext-panel]",
+      "open": ["[data-ext-dock] [data-ext-chip]"],
+      "in": "An outside model's panel",
+      "explain": "Tasks, the benchmark and your own settings for each model, all from the Builder."
+    }
+  ],
+  "removed": []
+}
