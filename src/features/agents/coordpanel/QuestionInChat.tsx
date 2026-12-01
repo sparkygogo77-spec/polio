@@ -7,6 +7,7 @@
  * Previous / Next through every open question, one at a time. The board shows the option big (the strip across it).
  */
 import React from "react";
+import { useTextZoom } from "../inbox/BoardLookBar";
 import type { Slide } from "../manager";
 import { optionsOf } from "../RoundSwap";
 import { clearPicks, flipPick, oldHelperSkip, picksAnswer, usePicks, useShownOption } from "../shownOption";
@@ -54,6 +55,8 @@ export function QuestionInChat({ slides, openAt, ...rest }: QuestionInChatProps)
 }
 
 function OneQuestion({ s, at, onBoard, tone, onShow, onChoose, onTweak, onDone, inLine = false }: Omit<QuestionInChatProps, "slides" | "openAt"> & { s: Slide; at: number; onBoard: boolean }) {
+  /* 🔠 QBOARD 2: J's text size from the Questions board. */
+  const zoom = useTextZoom();
   const shown = useShownOption((x) => x.shown);
   const [says, setSays] = React.useState("");
   const [busy, setBusy] = React.useState(false);
@@ -116,9 +119,9 @@ function OneQuestion({ s, at, onBoard, tone, onShow, onChoose, onTweak, onDone, 
     if (onBoard) onDone();
   };
   return (
-    <div data-chat-question={s.id} data-chat-question-in-line={inLine ? "1" : "0"} data-chat-question-on-board={onBoard ? "1" : "0"} title="Open it big in the workspace"
+    <div data-chat-question={s.id} data-text-zoom={zoom} data-chat-question-in-line={inLine ? "1" : "0"} data-chat-question-on-board={onBoard ? "1" : "0"} title="Open it big in the workspace"
       onClick={(e) => { if (!(e.target as HTMLElement).closest("button, a, input")) onShow(at, null); }}
-      style={{ cursor: "pointer", position: "relative", zIndex: 1, ...(inLine ? { margin: "2px 10px 2px 0", padding: "6px 0 4px", borderTop: `1px solid ${tone}88` } : { margin: "6px 10px 4px", padding: "8px 10px", borderRadius: 9, border: `1px solid ${tone}`, background: "rgba(20,14,4,.92)", boxShadow: `0 0 8px ${tone}44` }), display: "flex", flexDirection: "column", gap: 6, fontSize: 11.5, color: "#f3eefc" }}>
+      style={{ zoom, cursor: "pointer", position: "relative", zIndex: 1, ...(inLine ? { margin: "2px 10px 2px 0", padding: "6px 0 4px", borderTop: `1px solid ${tone}88` } : { margin: "6px 10px 4px", padding: "8px 10px", borderRadius: 9, border: `1px solid ${tone}`, background: "rgba(20,14,4,.92)", boxShadow: `0 0 8px ${tone}44` }), display: "flex", flexDirection: "column", gap: 6, fontSize: 11.5, color: "#f3eefc" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
         <span style={{ color: tone, fontWeight: 700 }}>Question</span>
         {link
