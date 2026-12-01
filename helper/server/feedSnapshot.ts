@@ -30,7 +30,7 @@ const ALIVE_MS = 15 * 60_000;
 const API = "https://api.github.com";
 
 /** The Builder's creatures, in the order J asked for them (hubData WANTED_CREATURES). */
-const CREATURES = ["spider", "shark", "mammoth", "spider_crab"];
+const CREATURES = ["spider", "shark", "mammoth", "spidercrab"];
 const words = (s: string) => s.replace(/[_-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()).trim();
 
 /**
@@ -81,7 +81,7 @@ export function buildSnapshot(lanesFile: string, modelHome?: string, now = Date.
     const lanterns = readModelProjects(modelFoldersFile(lanesFile), modelHome).find((p) => p.id === "lanterns");
     const models = lanterns ? groupsOf(lanterns).find((g) => g.name.toLowerCase() === "creatures")?.models ?? [] : [];
     for (const c of CREATURES) {
-      const mine = models.filter((m) => m.path.split("/")[1]?.toLowerCase() === c);
+      const mine = models.filter((m) => m.path.split("/")[1]?.toLowerCase().replace(/[^a-z0-9]/g, "") === c);
       const glb = mine.filter((m) => m.ext === "glb").sort((a, b) => b.at - a.at)[0];
       const model = glb && lanterns ? take("models", join(lanterns.root, glb.path), CAP.model) : undefined;
       creatures.push({ id: `creature:${c}`, name: words(c), note: mine.length ? `${mine.length} files${glb ? ` · newest ${glb.name}` : " · no .glb yet"}` : "not started", ...(model ? { model } : {}) });

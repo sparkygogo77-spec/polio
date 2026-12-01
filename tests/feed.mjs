@@ -49,6 +49,12 @@ const now = Date.parse("2026-12-01T12:00:00Z");
 assert.match(F.statusLine({ from: "snapshot", at: now - 45 * 60_000 }, now).text, /45 min ago/);
 assert.equal(F.statusLine({ from: "snapshot", at: now - 45 * 60_000 }, now).warn, true, "an old snapshot warns");
 assert.match(F.statusLine({ from: "none", why: "no-helper-no-key" }, now).text, /GitHub key in Keys/);
+/* 📡 FEEDIN 2: "spider_crab" and "spidercrab" folders are one creature tile. */
+const H = await import("../src/features/hub/hubData.ts");
+const f = (path) => ({ name: path.split("/").pop(), path, ext: "glb", at: 1 });
+const crabs = H.modLibrary([{ name: "creatures", models: [f("creatures/spider_crab/grab/a.glb"), f("creatures/spidercrab/b.glb")] }]).models.filter((m) => /crab/i.test(m.id));
+assert.equal(crabs.length, 1, "one crab tile");
+assert.equal(crabs[0].count, 2);
 console.log("1. pure: ok");
 
 /* ---- 2. the snapshot and the picks, against a stand-in GitHub ---- */
@@ -119,6 +125,14 @@ if (url) {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+    /* The Helper answers only the live site's origin: relay its reads as that origin (kit: real reads). */
+    await page.route(/127.0.0.1:47821/, async (r) => {
+      if (r.request().method() === "OPTIONS") return r.fulfill({ status: 204, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "GET,POST" } });
+      if (r.request().method() !== "GET") return r.abort();
+      const res = await r.fetch({ headers: { ...r.request().headers(), origin: "https://polio-two.vercel.app" } }).catch(() => null);
+      if (!res) return r.abort();
+      return r.fulfill({ response: res, headers: { ...res.headers(), "access-control-allow-origin": "*" } });
+    });
     await page.goto(`${url}/home`, { waitUntil: "domcontentloaded" });
     await page.waitForSelector("[data-hub-project='mod:lanterns']", { timeout: 120_000 });
     await page.click("[data-hub-project='mod:lanterns']");
@@ -129,6 +143,11 @@ if (url) {
     assert.ok(got.tab, "Feed is one of the mod page's sections");
     assert.deepEqual(got.chips, ["all", "spider", "shark", "mammoth", "crab", "hub", "sound", "other"]);
     assert.ok(got.status && got.status.length > 10, "the status line always says where the feed came from");
+    /* 📡 FEEDIN 2 (J: "images arent working in the first row"): no creature picture is a broken image. */
+    await page.waitForTimeout(4000);
+    const tiles = await page.evaluate(() => [...document.querySelectorAll("[data-feed-creature]")].map((t) => { const i = t.querySelector("img"); return { id: t.getAttribute("data-feed-creature"), broken: !!i && i.complete && i.naturalWidth === 0 }; }));
+    assert.equal(tiles.filter((t) => /crab/.test(t.id)).length, 1, "one crab tile in the Feed");
+    assert.deepEqual(tiles.filter((t) => t.broken), [], "no broken creature picture");
     if (process.argv[3]) await page.screenshot({ path: process.argv[3] });
     console.log(`3. Builder: ok (${got.from}: ${got.status})`);
   } finally { await browser.close(); }
