@@ -34,7 +34,7 @@ export function projectOf(words: string): FeedProject {
 }
 
 /** One option J can pick: `picture` and `glb` are as the source wrote them (the view turns them into addresses). */
-export type FeedOption = { key: string; label: string; why?: string; picture?: string; glb?: string };
+export type FeedOption = { key: string; label: string; why?: string; picture?: string; glb?: string; /** 📡 FEEDIN 4: the reference picture this take recreates, and the chat's line on it. */ ref?: string; inspired?: string };
 export type FeedItem = {
   /** The round's id, or the question's id. */
   id: string;
@@ -56,7 +56,7 @@ export type FeedItem = {
 };
 
 /* The feed's own shape, only as much as this file reads (agents/lanes.ts has the whole of it). */
-type Opt = { key?: string; label?: string; desc?: string; picture?: string; glb?: string };
+type Opt = { key?: string; label?: string; desc?: string; picture?: string; glb?: string; ref?: string; why?: string };
 type Q = { id: string; about?: string; question?: string; why?: string; what?: string; how?: string; options?: Opt[]; answer?: string; closed?: boolean; multi?: boolean; asked?: string; lane?: string };
 type Set = { key?: string; options?: string[]; chosen?: string; question?: string };
 type Round = { id: string; lane?: string; title?: string; options?: Opt[]; chosen?: string; sets?: Set[]; at?: string };
@@ -68,6 +68,8 @@ const optionOf = (o: Opt): FeedOption => {
   if (s(o.desc)) out.why = s(o.desc);
   if (s(o.picture)) out.picture = s(o.picture);
   if (s(o.glb)) out.glb = s(o.glb);
+  if (s(o.ref)) out.ref = s(o.ref);
+  if (s(o.why)) out.inspired = s(o.why);
   return out;
 };
 /** A round still open: some set has no choice yet (agents/lanes.ts `isOpen` for rounds). */
