@@ -3,7 +3,7 @@
   "at": "2026-12-01T21:00:00Z",
   "added": [
     {
-      "words": "The Creatures room opens inside your workspace only: the coordinator console and the top bar stay seen and usable, Esc takes you back, and its control panel folds away under Controls",
+      "words": "The Creatures room opens inside your workspace only: the coordinator console and the top bar stay seen and usable, × takes you back (Esc never closes it), and its control panel folds away under Controls",
       "where": "[data-creatures-panel-toggle]",
       "open": [
         "[data-home-key]",

@@ -166,7 +166,7 @@ export interface Check { id: string; lane: string; what: string; checked: boolea
  */
 export interface Crop { x: number; y: number; w: number; h: number }
 /** 🧩 SETPICK 4 item 8: `variant` names the option's look of the round's live part (`live`); the picture is its fallback. */
-export interface RoundOption { key: string; label: string; picture: string; crop?: Crop; variant?: string; /** 💬 QHUB4: its model take (a .glb) and the take's name. */ glb?: string; model?: string; /** 🔠 QBOARD: the clip / state of its model this take shows. */ clip?: string; /** 💬 QHUB6: what it gives (`gives`, `why` or `desc`) and what makes it different (`diff`). */ desc?: string; diff?: DiffPart[] }
+export interface RoundOption { /** 📡 FEEDIN 4: the reference picture this take recreates (under handovers/), and where it took inspiration. */ ref?: string; why?: string; key: string; label: string; picture: string; crop?: Crop; variant?: string; /** 💬 QHUB4: its model take (a .glb) and the take's name. */ glb?: string; model?: string; /** 🔠 QBOARD: the clip / state of its model this take shows. */ clip?: string; /** 💬 QHUB6: what it gives (`gives`, `why` or `desc`) and what makes it different (`diff`). */ desc?: string; diff?: DiffPart[] }
 /** `drawing`: J's drawing, shown once behind "Your drawing" (else the other half of a half `crop`). */
 /**
  * 🧩 SETPICK (J, 26 Nov 2026: "i answered one and it answered all three instead of letting me choose one by one"): a round
@@ -297,11 +297,13 @@ export const NOTE_KEY = "#note";
 const setLabel = (key: string) => key.slice(0, 1).toUpperCase() + key.slice(1);
 /** The sets of one round as written (see `RoundSet`), each with Claude's pick and J's choice so far. */
 /** 💬 QHUB6: a round option's words (what it gives) and its differences, when the chat wrote them. */
-function roundWords(o: Record<string, unknown> | undefined): { desc?: string; diff?: DiffPart[] } {
+function roundWords(o: Record<string, unknown> | undefined): { desc?: string; diff?: DiffPart[]; ref?: string; why?: string } {
   const w = (x: unknown) => (typeof x === "string" ? x.trim() : "");
   const desc = w(o?.gives) || w(o?.why) || w(o?.desc);
   const diff = readDiff(o?.diff);
-  return { ...(desc ? { desc } : {}), ...(diff.length ? { diff } : {}) };
+  /* 📡 FEEDIN 4 (J, 1 Dec: "show me exactly the recreation it tried to make"): the reference picture a take recreates and the chat's line on where it took inspiration. */
+  const ref = underHandovers(w(o?.ref)), why = w(o?.why);
+  return { ...(desc ? { desc } : {}), ...(diff.length ? { diff } : {}), ...(pictureKind(ref) === "image" ? { ref } : {}), ...(why ? { why } : {}) };
 }
 function readSets(r: Record<string, unknown>, options: RoundOption[], decisions: unknown): RoundSet[] {
   const keys = new Set(options.map((o) => o.key));
