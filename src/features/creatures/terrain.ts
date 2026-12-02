@@ -32,7 +32,16 @@ export function heightAt(ground: Ground, x: number, z: number, seed = 5): number
   const big = noise(x / 64, z / 64, seed), mid = noise(x / 22, z / 22, seed + 1), small = noise(x / 7, z / 7, seed + 2);
   if (ground === "sea") {
     const trench = Math.max(0, 0.32 - Math.abs(noise(x / 90, z / 90, seed + 3) - 0.5)) * 14;
-    return Math.round(SEA_FLOOR + (big - 0.5) * 10 + (mid - 0.5) * 4 + (small - 0.5) * 1.2 - trench * trench * 0.35);
+    const bed = SEA_FLOOR + (big - 0.5) * 10 + (mid - 0.5) * 4 + (small - 0.5) * 1.2 - trench * trench * 0.35;
+    /* 🌳 BIOMES (J, 2 Dec: "generate a beach on the edge of the water for me"): the sea meets land east of the middle:
+       the bed rises to shallows, a sand beach with dunes, then grass. */
+    const s = shoreAt(x, z, seed);
+    if (s < -64) return Math.round(bed);
+    if (s < -10) return Math.round(bed + (-2 - bed) * ease((s + 64) / 54));
+    if (s < 0) return Math.round(-2 + (s + 10) * 0.12 + (small - 0.5) * 0.6);
+    const dune = s > 6 ? Math.max(0, noise(x / 9, z / 9, seed + 31) - 0.45) * 7 * Math.min(1, (s - 6) / 6) : 0;
+    if (s < 22) return Math.round(1 + s * 0.06 + dune);
+    return Math.round(2 + Math.min(3, (s - 22) * 0.12) + (mid - 0.5) * 3 + (small - 0.5) + Math.max(0, dune * (1 - (s - 22) / 10)));
   }
   const h = Math.max(0, Math.round((big - 0.5) * 9 + (mid - 0.5) * 3 + (small - 0.5)));
   const f = lakeAt(x, z, seed);
@@ -51,9 +60,14 @@ export function lakeAt(x: number, z: number, seed = 5): number {
   const far = (noise(x / 46, z / 46, seed + 21) - 0.66) / 0.3 + (noise(x / 9, z / 9, seed + 23) - 0.5) * 0.3;
   return Math.max(0, Math.min(1, Math.max(near, far)));
 }
-/** The water's top over a column (y), or null where it is dry. The sea is water everywhere (surface y 0). */
+/** How far a spot is inland of the sea world's shore (blocks; < 0 = out to sea). The shore wanders round x 60. */
+export const SHORE_X = 60;
+export function shoreAt(x: number, z: number, seed = 5): number { return x - SHORE_X - (noise(z / 70, 3.7, seed + 29) - 0.5) * 40; }
+const ease = (t: number) => { const u = Math.max(0, Math.min(1, t)); return u * u * (3 - 2 * u); };
+
+/** The water's top over a column (y), or null where it is dry. The sea is water up to its shore (surface y 0). */
 export function waterAt(ground: Ground, x: number, z: number, seed = 5): number | null {
-  if (ground === "sea") return 0;
+  if (ground === "sea") return heightAt(ground, Math.floor(x), Math.floor(z), seed) <= -1 ? 0 : null;
   return heightAt(ground, Math.floor(x), Math.floor(z), seed) <= -1 ? LAND_WATER : null;
 }
 /** The nearest spot (column middle) with at least `deep` blocks of water, searched outward in rings; null when none within `reach`. */
@@ -71,7 +85,7 @@ export type Block = "sand" | "gravel" | "clay" | "grass" | "dirt" | "stone";
 /** The top block of a column. */
 export function blockAt(ground: Ground, x: number, z: number, seed = 5): Block {
   const n = noise(x / 12, z / 12, seed + 7);
-  if (ground === "sea") return n < 0.62 ? "sand" : n < 0.82 ? "gravel" : "clay";
+  if (ground === "sea") { const s = shoreAt(x, z, seed); return s > 22 + n * 6 ? "grass" : s > -40 ? "sand" : n < 0.62 ? "sand" : n < 0.82 ? "gravel" : "clay"; }
   if (lakeAt(x, z, seed) > 0) return n < 0.7 ? "sand" : "clay";
   return heightAt(ground, x, z, seed) > 3 && n > 0.7 ? "stone" : "grass";
 }
@@ -83,9 +97,14 @@ export function plantsOf(ground: Ground, cx: number, cz: number, seed = 5): Plan
   const out: Plant[] = [];
   for (let i = 0; i < CHUNK; i++) for (let k = 0; k < CHUNK; k++) {
     const x = cx * CHUNK + i, z = cz * CHUNK + k, r = hash(x, z, seed + 11), y = heightAt(ground, x, z, seed);
-    if (ground === "sea") {
+    if (ground === "sea" && y >= 0) {
+      /* the beach: grass tufts on the dunes, grass and the odd bush inland */
+      const s = shoreAt(x, z, seed);
+      if (s > 22) { if (r < 0.12) out.push({ x, z, y, tall: 1, kind: "grass" }); else if (r > 0.994) out.push({ x, z, y, tall: 2, kind: "bush" }); }
+      else if (s > 6 && r < 0.07) out.push({ x, z, y, tall: 1, kind: "grass" });
+    } else if (ground === "sea") {
       const patch = noise(x / 18, z / 18, seed + 13);
-      if (patch > 0.6 && r < 0.09) out.push({ x, z, y, tall: 4 + Math.floor(hash(x, z, seed + 17) * Math.min(10, -y - 6)), kind: "kelp" });
+      if (patch > 0.6 && r < 0.09 && y < -8) out.push({ x, z, y, tall: 4 + Math.floor(hash(x, z, seed + 17) * Math.min(10, -y - 6)), kind: "kelp" });
       else if (r < 0.06 + patch * 0.08) out.push({ x, z, y, tall: 1, kind: "seagrass" });
     } else if (y <= -1) {
       if (r < 0.08) out.push({ x, z, y, tall: 1, kind: "seagrass" });

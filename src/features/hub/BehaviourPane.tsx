@@ -18,6 +18,7 @@ import { MOODS, type Mood, type Status } from "@/features/creatures/status";
 import type { Scene } from "@/features/creatures/scenes";
 import { Scenes, SizeSlider, Thoughts } from "@/features/creatures/ScenesPane";
 import { FightPane } from "@/features/creatures/FightPane";
+import { PlacePicker } from "@/features/creatures/PlacePicker";
 import { SensesPane } from "@/features/creatures/sensesPane";
 import { savedSize } from "@/features/creatures/sizes";
 import { postPress } from "@/features/markup/MarkupLayer";
@@ -403,6 +404,7 @@ export function BehaviourPane({ name, animals, swap, stage, onStep, sandbox }: {
         onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
         {sandbox ? <SandboxStrip sb={sandbox} s={s} adding={adding} onAdd={() => { setAdding(!adding); setSwapping(null); setPicking(false); }} /> : null}
         {world ? <WorldSize stage={stage} /> : null}
+        {world ? <PlacePicker stage={stage} /> : null}
         {/* ⚔ FIGHTS: sides, Brawl, camera shake, rings, slow motion, replay. */}
         {world && sandbox && sandbox.members.length > 1 ? <FightPane stage={stage} members={sandbox.members} /> : null}
         {/* 👁 SENSES: the selected creature's sight, cone width, hearing and reach. */}

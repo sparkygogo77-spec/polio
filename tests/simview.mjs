@@ -63,11 +63,11 @@ if (existsSync(KRAKEN)) {
 } else console.log("  skip 19. kraken_t2.glb is not on this PC");
 
 /* Part 2 (J: "they were walking off the generated area … an entire optimally generated sea"). */
-const far = [[0, 0], [5000, -3000], [-12345, 777], [1e6, 1e6]];
+const far = [[0, 0], [-5000, -3000], [-12345, 777], [-1e6, 1e6]]; /* 🌳 BIOMES: the sea has a shore and beach east of x 60; out to sea it is endless */
 check("20. The sea floor is everywhere (no edge to walk off), round 21 under the surface, never above it; land round y 0", far.every(([x, z]) => { const h = heightAt("sea", x, z); return h < -8 && h > SEA_FLOOR - 16; }) && far.every(([x, z]) => Math.abs(heightAt("land", x, z)) < 8), JSON.stringify(far.map(([x, z]) => heightAt("sea", x, z))));
 check("21. Same spot, same ground (a chunk built again matches); the ground rolls (not flat)", heightAt("sea", 40, 41) === heightAt("sea", 40, 41) && new Set(Array.from({ length: 40 }, (_, i) => heightAt("sea", i * 5, 0))).size > 3);
 const kelp = plantsOf("sea", 0, 0).filter((p) => p.kind === "kelp"), grass = plantsOf("sea", 0, 0).filter((p) => p.kind === "seagrass");
-check("22. A chunk has seagrass, kelp stays under the surface", grass.length > 10 && plantsOf("sea", 3, -2).concat(kelp).every((p) => p.y + p.tall < 0), JSON.stringify({ kelp: kelp.length, grass: grass.length }));
+check("22. A chunk has seagrass, kelp stays under the surface", grass.length > 10 && plantsOf("sea", -3, -2).concat(kelp).every((p) => p.y + p.tall < 0), JSON.stringify({ kelp: kelp.length, grass: grass.length }));
 check("23. 5 × 5 chunks round the camera; steps are filled down to the lowest neighbour (no holes)", chunksAround(10, 10).length === 25 && CHUNK === 32 && columnDepth("sea", 7, 9) >= 1);
 const g = src("src/features/models/genWorld.ts");
 check("24. Cheap: one block mesh and one plant mesh per chunk (instanced), far chunks freed, blocks cast no shadow", g.includes("new THREE.InstancedMesh(BLOCK") && g.includes("new THREE.InstancedMesh(CROSS") && g.includes("im.dispose()") && g.includes("blocks.castShadow = false") && v.includes("this.gen.follow(t.x, t.z)"));
