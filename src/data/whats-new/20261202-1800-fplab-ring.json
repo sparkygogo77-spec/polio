@@ -1,0 +1,21 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T18:00:00Z",
+  "added": [
+    {
+      "words": "First-person lab: a Ring construct clip. Your fist wears the ring and a construct forms in front of it from glowing points and spreading circles that join up, see-through with bright outer edges. Three takes: the game's Wall, a shield, a hammer round the fist",
+      "where": "[data-fplab-take=\"game-wall\"]",
+      "open": [],
+      "in": "/fplab, Clips, Ring construct",
+      "explain": "You asked for the ring construct in first person like in game."
+    },
+    {
+      "words": "First-person lab: the lantern charge has a Game take first, timed and posed from the mod itself (hold, the lantern up in the off hand, the ring shown, lined up and pulled onto the port, the light building to its peak, then letting go)",
+      "where": "[data-fplab-take=\"game\"]",
+      "open": [],
+      "in": "/fplab, Clips, Lantern charging",
+      "explain": "You asked for the charging animation to match the game."
+    }
+  ],
+  "removed": []
+}

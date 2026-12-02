@@ -11,8 +11,130 @@
 
 export type V3 = [number, number, number];
 /** One pose: `p` position, `r` rotation in degrees (x pitch, y yaw, z roll). Missing parts keep the rest pose. */
-export interface Key { t: number; p?: V3; r?: V3 }
+export interface Key {
+  t: number;
+  p?: V3;
+  r?: V3;
+  /**
+   * 1st person only, the game's way (`RingFirstPerson.aimArm`): [fist, elbow, back] in first-person hand space (x right,
+   * y up, -z ahead, blocks = metres). The arm runs elbow → fist with the back of the hand toward `back`. Wins over p/r.
+   */
+  aim?: [V3, V3, V3];
+}
 export interface ValKey { t: number; v: number }
+
+/**
+ * A construct the ring casts (🔦 FPLAB2). J's rules (mod-design 26, 45): it forms from random points and circles that
+ * spread and connect, never bottom up; see-through (≤ 99% opaque), outer shell only, no seams.
+ * `anchor` "world": `at` is in the player's space (x right, y up from the feet, -z ahead), cells of `cell` metres;
+ * "fist": `at` is in the fist's space (the 1st-person arm group / the 3rd-person hand), so it forms round the fist.
+ */
+export interface ConstructSpec {
+  shape: "wall" | "disc" | "hammer";
+  anchor: "world" | "fist";
+  at: V3;
+  cell: number;
+  /** wall: [across, up]; disc: [radius in cells]; hammer: [head long, head thick, handle long]. */
+  size: number[];
+  /** Seconds: the first point lights, all points have lit, and the circles spread this many cells a second. */
+  start: number;
+  spread: number;
+  speed: number;
+  /** How many points it starts from. */
+  points: number;
+  /** Seconds it starts to fade, and is gone. Omit to hold to the end. */
+  fadeAt?: number;
+  goneAt?: number;
+  /** 0..0.99, the shell's opacity at full. */
+  opacity: number;
+  seed: number;
+}
+
+/** One construct cell (grid units) and when it forms; `seed` is the point whose circle reached it first. */
+export interface Cell { c: V3; at: number; seed: number }
+export interface Seed { c: V3; at: number }
+
+function rng(seed: number) {
+  let s = seed >>> 0 || 1;
+  return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+}
+
+/** The construct's cells in grid units (centred across, from 0 up for a wall), before any timing. */
+export function constructShape(spec: ConstructSpec): V3[] {
+  const out: V3[] = [];
+  if (spec.shape === "wall") {
+    const [w = 9, h = 9] = spec.size;
+    const half = Math.floor(w / 2);
+    for (let x = -half; x <= w - 1 - half; x++) for (let y = 0; y < h; y++) out.push([x, y, 0]);
+  } else if (spec.shape === "disc") {
+    const r = spec.size[0] ?? 4;
+    for (let x = -r; x <= r; x++) for (let y = -r; y <= r; y++) if (x * x + y * y <= r * r + r * 0.6) out.push([x, y, 0]);
+  } else {
+    /* A hammer held in the fist: the handle runs up through the fist (+y), the head across the top (x). */
+    const [head = 5, thick = 3, handle = 5] = spec.size;
+    for (let y = -1; y < handle; y++) out.push([0, y, 0]);
+    const hh = Math.floor(head / 2), ht = Math.floor(thick / 2);
+    for (let x = -hh; x <= hh; x++) for (let y = handle; y < handle + thick; y++) for (let z = -ht; z <= ht; z++) out.push([x, y, z]);
+  }
+  return out;
+}
+
+/** The points it starts from (random cells, each lighting at its own time) and when every cell forms. */
+export function constructTimeline(spec: ConstructSpec): { seeds: Seed[]; cells: Cell[] } {
+  const shape = constructShape(spec);
+  const rand = rng(spec.seed);
+  const n = Math.max(1, Math.min(spec.points, shape.length));
+  const picked = new Set<number>();
+  const seeds: Seed[] = [];
+  while (seeds.length < n) {
+    const i = Math.floor(rand() * shape.length);
+    if (picked.has(i)) continue;
+    picked.add(i);
+    seeds.push({ c: shape[i]!, at: spec.start + (seeds.length === 0 ? 0 : rand() * spec.spread) });
+  }
+  const cells = shape.map((c) => {
+    let best = Infinity, who = 0;
+    seeds.forEach((s, i) => {
+      const d = Math.hypot(c[0] - s.c[0], c[1] - s.c[1], c[2] - s.c[2]);
+      const at = s.at + d / spec.speed;
+      if (at < best) { best = at; who = i; }
+    });
+    return { c, at: best, seed: who };
+  });
+  return { seeds, cells };
+}
+
+/** How formed it is at `t` (0..1 of its cells) and its opacity then. */
+export function sampleConstruct(spec: ConstructSpec | undefined, t: number): { formed: number; alpha: number } {
+  if (!spec) return { formed: 0, alpha: 0 };
+  const { cells } = constructTimeline(spec);
+  const formed = cells.filter((c) => c.at <= t).length / Math.max(1, cells.length);
+  let alpha = spec.opacity;
+  if (spec.fadeAt != null && spec.goneAt != null && t > spec.fadeAt) alpha *= Math.max(0, 1 - (t - spec.fadeAt) / Math.max(1e-6, spec.goneAt - spec.fadeAt));
+  return { formed: alpha > 0 ? formed : 0, alpha: formed > 0 ? alpha : 0 };
+}
+
+/**
+ * The game's arm aim (`RingFirstPerson.aimArm` / `orient`) as the lab's arm pose: the arm group's origin on the fist,
+ * its -z along elbow → fist and its +y toward the back of the hand. Rotation as XYZ Euler degrees (three's default).
+ */
+export function aimToPose(fist: V3, elbow: V3, back: V3): { p: V3; r: V3 } {
+  const norm = (v: V3): V3 => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+  const along = norm([fist[0] - elbow[0], fist[1] - elbow[1], fist[2] - elbow[2]]);
+  const z: V3 = [-along[0], -along[1], -along[2]];
+  const d = back[0] * z[0] + back[1] * z[1] + back[2] * z[2];
+  const y = norm([back[0] - z[0] * d, back[1] - z[1] * d, back[2] - z[2] * d]);
+  const x: V3 = [y[1] * z[2] - y[2] * z[1], y[2] * z[0] - y[0] * z[2], y[0] * z[1] - y[1] * z[0]];
+  /* Rotation matrix columns x, y, z → XYZ Euler (three's Euler.setFromRotationMatrix, order "XYZ"). */
+  const m13 = z[0], m11 = x[0], m12 = y[0], m23 = z[1], m33 = z[2], m22 = y[1], m32 = y[2];
+  const ry = Math.asin(Math.max(-1, Math.min(1, m13)));
+  let rx: number, rz: number;
+  if (Math.abs(m13) < 0.9999999) { rx = Math.atan2(-m23, m33); rz = Math.atan2(-m12, m11); } else { rx = Math.atan2(m32, m22); rz = 0; }
+  const deg = 180 / Math.PI;
+  return { p: [...fist] as V3, r: [rx * deg, ry * deg, rz * deg] };
+}
+
+const keyPose = (k: Key, rest: { p: V3; r: V3 }) => (k.aim ? aimToPose(k.aim[0], k.aim[1], k.aim[2]) : { p: k.p ?? rest.p, r: k.r ?? rest.r });
 
 export interface Take {
   id: string;
@@ -22,10 +144,21 @@ export interface Take {
   duration: number;
   /** 1st person: arm in camera space (metres, camera looks down -z). `armL` only for two-handed takes. */
   fp: { arm: Key[]; armL?: Key[] };
-  /** 3rd person: shoulder rotations of the blocky player (deg; x < 0 swings the arm forward and up). */
+  /**
+   * 3rd person: shoulder rotations of the blocky player in the game's ModelPart convention (deg of xRot / yRot / zRot;
+   * x < 0 swings the arm forward and up; y < 0 turns the right arm inward), so Java numbers copy straight in.
+   */
   tp: { armR: Key[]; armL?: Key[] };
   glow: ValKey[];
   shake?: ValKey[];
+  /** Which hand holds the item: "R" (default) or "L" (the game holds the lantern in the off hand while charging). */
+  itemHand?: "R" | "L";
+  /** The ring is worn on the right fist (on for every take of a ring clip). */
+  ring?: boolean;
+  /** A construct the ring casts during the take. */
+  construct?: ConstructSpec;
+  /** 3rd-person camera for this take, in the player's space: [eye, target]. */
+  tpCam?: [V3, V3];
 }
 
 export interface Clip {
@@ -57,14 +190,18 @@ function around<T extends { t: number }>(keys: T[], t: number): [T, T, number] {
   let i = 0;
   while (i < keys.length - 2 && keys[i + 1]!.t <= t) i++;
   const a = keys[i]!, b = keys[i + 1]!;
-  return [a, b, ease((t - a.t) / Math.max(1e-6, b.t - a.t))];
+  const k = (t - a.t) / Math.max(1e-6, b.t - a.t);
+  /* Keys baked from the game (gen-game.mjs, every 0.1 s) already carry its easing: join them straight, or each short
+   * segment would ease in and out on its own and the motion would pulse. */
+  return [a, b, b.t - a.t <= 0.15 ? k : ease(k)];
 }
 
 /** The pose a key track gives at time `t` (eased between keys), filling gaps from `rest`. */
 export function samplePose(keys: Key[] | undefined, t: number, rest: { p: V3; r: V3 }): { p: V3; r: V3 } {
   if (!keys?.length) return { p: [...rest.p] as V3, r: [...rest.r] as V3 };
   const [a, b, k] = around(keys, t);
-  return { p: lerp3(a.p ?? rest.p, b.p ?? rest.p, k), r: lerp3(a.r ?? rest.r, b.r ?? rest.r, k) };
+  const pa = keyPose(a, rest), pb = keyPose(b, rest);
+  return { p: lerp3(pa.p, pb.p, k), r: lerp3(pa.r, pb.r, k) };
 }
 
 /** A value track at `t` (glow, shake); 0 when there is none. */
@@ -89,12 +226,14 @@ export function sampleTake(take: Take, t: number) {
     tpL: samplePose(take.tp.armL, t, REST.tpL),
     glow: sampleValue(take.glow, t),
     shake,
+    construct: sampleConstruct(take.construct, t),
   };
 }
 
 /** The clip slots the lab shows, filled or waiting (J's brief: charge first; pick-up, use, idle, walk bob later). */
 export const SLOTS = [
   { id: "charge", label: "Charge" },
+  { id: "construct", label: "Ring construct" },
   { id: "pick-up", label: "Pick up" },
   { id: "use", label: "Use" },
   { id: "idle", label: "Idle" },
