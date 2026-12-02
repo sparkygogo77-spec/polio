@@ -10,8 +10,9 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
 /** One pose per species: the clip it is drawn in (the first that matches), and how the moment in it is picked. */
-export const SIGNATURE: readonly { species: RegExp; clip: RegExp; words: string }[] = [
-  { species: /titanoboa|boa|snake/i, clip: /threat/i, words: "front end lifted, threatening (threat clip, highest head)" },
+export const SIGNATURE: readonly { species: RegExp; clip: RegExp; words: string; /** a set moment (seconds) when the clip has one */ at?: { clip: string; seconds: number } }[] = [
+  /* 🧰 MODELFIX2: titanoboa_threat_rear frame 84 (3.5 s): front third reared ~3.1 blocks, hood spread, jaw open, tail tip up */
+  { species: /titanoboa|boa|snake/i, clip: /threat_rear|threat/i, words: "reared up, hood spread, hissing (threat_rear, 3.5 s)", at: { clip: "titanoboa_threat_rear", seconds: 3.5 } },
   { species: /spidercrab|crab/i, clip: /threat|grab|squeeze/i, words: "claws up, threatening (threat clip)" },
   { species: /megalodon|mega|shark/i, clip: /bite_lunge|lunge|bite/i, words: "jaws open in the lunge (bite lunge)" },
   { species: /kraken|squid|octo/i, clip: /hunt|strangle/i, words: "arms spread in the hunt" },
@@ -23,6 +24,7 @@ const ANY = /threat|roar|rear|strike|attack|bite/i;
 /** The clip a tile draws (a species' signature clip, else any threat or attack, else its first). */
 export function signatureClip(url: string, names: readonly string[]): string | null {
   const sp = SIGNATURE.find((s) => s.species.test(decodeURIComponent(url)));
+  if (sp?.at && names.includes(sp.at.clip)) return sp.at.clip;
   return (sp && names.find((n) => sp.clip.test(n) && !/layer/i.test(n))) ?? names.find((n) => ANY.test(n) && !/layer/i.test(n)) ?? names[0] ?? null;
 }
 
@@ -62,7 +64,9 @@ async function draw(url: string): Promise<string | null> {
   const clip = clips.find((c) => c.name === name) ?? null;
   const mixer = new THREE.AnimationMixer(root);
   /* The moment: of 16 through the clip, the one that stands tallest against its length (a raised front, a rear-up). */
-  if (clip && clip.duration > 0) {
+  const set = SIGNATURE.find((s) => s.species.test(decodeURIComponent(url)))?.at;
+  if (clip && set && set.clip === clip.name) { const a = mixer.clipAction(clip).play(); a.time = Math.min(set.seconds, clip.duration); mixer.update(0); }
+  else if (clip && clip.duration > 0) {
     const a = mixer.clipAction(clip).play();
     let best = 0, bestT = 0;
     for (let i = 0; i < 16; i++) {
