@@ -33,7 +33,7 @@ check("2. Hits land only at contact (every hit's gap < 0.1 blocks)", hits.length
 
 const kHeavy = knockOf(massOf(3), massOf(1)), kLight = knockOf(massOf(0.6), massOf(1));
 const t1 = makeFighter({ id: "t", x: 0, z: 0, r: 1, walk: 2 }), t2 = makeFighter({ id: "t", x: 0, z: 0, r: 1, walk: 2 });
-const e = (m) => ({ kind: "hit", from: "s", to: "t", at: [0, 0], gap: 0, damage: 1, knock: knockOf(m, t1.mass), dir: [1, 0], mass: m, speed: 1, blocked: false });
+const e = (m) => ({ kind: "hit", from: "s", to: "t", at: [0, 0], gap: 0, damage: 1, knock: F.hitKnock ? F.hitKnock(0, m, t1.mass, 1, 2) : knockOf(m, t1.mass), dir: [1, 0], mass: m, speed: 1, blocked: false });
 takeHit(t1, e(massOf(3))); takeHit(t2, e(massOf(0.6)));
 const mh = runs.filter((r) => r.a === "mammoth").flatMap((r) => r.events.filter((x) => x.kind === "hit" && !x.blocked));
 const byM = mh.filter((x) => x.from === "mammoth").map((x) => x.knock), byO = mh.filter((x) => x.from === "orangutan").map((x) => x.knock);

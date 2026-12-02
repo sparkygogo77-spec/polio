@@ -24,8 +24,11 @@ import { AimOverlay } from "./aimOverlay";
 import { findShots, type AimSample, type AimShot } from "@/features/playtest/aim";
 import { Pace, Sun, SUN_DIR, watchInFrame } from "./engine/sun";
 import { GenWorld } from "./genWorld";
-import { Guest, HeadLook, bodyRadius, footGap, mergeParts, setPieces, type Blow, type Foe, type GuestState, type Other } from "@/features/creatures/guest";
-import { CONTACT, SHAKE_MODES, knockOf, makeFighter, massOf, ringsOf, shakeAt, waveOf, windUpOf, type FightEvent, type Fighter, type ShakeMode } from "@/features/creatures/fight";
+import { Guest, HeadLook, STAGE_PIECE, bodyRadius, footGap, mergeParts, setPieces, type Blow, type Foe, type GuestState, type Other } from "@/features/creatures/guest";
+import { CONTACT, SHAKE_MODES, closeGap, knockOf, makeFighter, massOf, reachNow, ringsOf, shakeAt, strikeGap, tipOf, waveOf, windUpOf, type FightEvent, type Fighter, type ShakeMode } from "@/features/creatures/fight";
+import { MC_TUNE, TUNE, perceive, sensesDefault, sensesOf, setTune, type SenseOverride, type Senses, type Tune } from "@/features/creatures/senses";
+import { rigOf, shapeOf, type Shape } from "@/features/creatures/sensesBody";
+import { SenseView, type DragKind } from "@/features/creatures/sensesView";
 import { Mind, natureOf, type Choice } from "@/features/creatures/mind";
 import { makeSchools, stepFish, type Fish, type School } from "@/features/creatures/fish";
 import { bodyParts, clipFor, type Scene } from "@/features/creatures/scenes";
@@ -731,7 +734,7 @@ export class ModelStage {
       if (!this.world) return null;
       return {
         id: "main", at: () => (this.world ? this.world.base.clone() : null), radius: () => this.mainR * this.sized, hurt: (by, blow) => this.hurtMain(by, blow), dead: () => this.status.dead,
-        fighter: () => this.mainFighter(), parts: () => this.mainNow().parts,
+        fighter: () => { const f = this.mainFighter(); return f ? this.shaped("main", f) : null; }, parts: () => this.mainNow().parts,
         dodge: (from) => { const w = this.world; if (!w) return; const nx = w.base.x - from.x, nz = w.base.z - from.z, n = Math.max(1e-6, Math.hypot(nx, nz)); this.mainKnock[0] += (-nz / n) * 3; this.mainKnock[1] += (nx / n) * 3; },
       };
     }
@@ -739,7 +742,7 @@ export class ModelStage {
     return g ? {
       id, at: () => (this.guests.includes(g) ? g.base.clone() : null), radius: () => g.radius, hurt: (by, blow) => g.hurt(by, blow?.part, blow), dead: () => g.status.dead,
       /* Not fighting: it stands ready (it can still dodge or block). */
-      fighter: () => g.fighter ?? { ...makeFighter({ id, name: g.name + " " + g.url, x: g.base.x, z: g.base.z, heading: g.heading, r: g.radius, walk: 0, hp: g.status.hp, maxHp: g.status.maxHp, fear: 0.2, anger: 0.4 }, () => 0.5), phase: g.status.dead ? "dead" as const : "circle" as const },
+      fighter: () => g.fighter ? this.shaped(id, g.fighter) : this.shaped(id, { ...makeFighter({ id, name: g.name + " " + g.url, x: g.base.x, z: g.base.z, heading: g.heading, r: g.radius, walk: 0, hp: g.status.hp, maxHp: g.status.maxHp, fear: 0.2, anger: 0.4 }, () => 0.5), phase: g.status.dead ? "dead" as const : "circle" as const }),
       parts: () => g.parts(), dodge: (from) => g.dodge(from),
     } : null;
   }
@@ -776,9 +779,13 @@ export class ModelStage {
     T.left -= dt;
     const at = T.foe.at();
     if (!at || T.left <= 0 || this.status.dead || (T.kind !== "flee" && T.foe.dead())) { this.mainTask = null; this.mainWhy = at && T.foe.dead() ? `killed ${T.foe.id}` : ""; return; }
-    const dx = at.x - w.base.x, dz = at.z - w.base.z, far = Math.hypot(dx, dz), reach = this.mainR * this.sized + T.foe.radius() + CONTACT;
+    const dx = at.x - w.base.x, dz = at.z - w.base.z, far = Math.hypot(dx, dz);
+    /* 👁 SENSES: in reach when its striking part (facing the foe) is within its reach of the foe's body. */
+    const meF = this.mainFighter(), themF = T.foe.fighter?.() ?? null;
+    if (meF) this.shaped("main", meF);
+    const reach = meF && themF ? reachNow(meF) : CONTACT, close = meF && themF ? closeGap(meF, themF) : far - this.mainR * this.sized - T.foe.radius();
     if (T.kind === "flee") { const k = 12 / Math.max(0.1, far); this.walkTo("main", w.base.x - dx * k, w.base.z - dz * k); this.mainWhy = `fleeing ${T.foe.id}`; return; }
-    if (far > reach) { if (L.state !== "move" || !L.target || Math.hypot(L.target[0] - at.x, L.target[1] - at.z) > 1) this.walkTo("main", at.x, at.z); this.mainWhy = `${T.kind === "fight" ? "going for" : "chasing"} ${T.foe.id}`; return; }
+    if (close > reach) { if (L.state !== "move" || !L.target || Math.hypot(L.target[0] - at.x, L.target[1] - at.z) > 1) this.walkTo("main", at.x, at.z); this.mainWhy = `${T.kind === "fight" ? "going for" : "chasing"} ${T.foe.id}`; return; }
     if (T.kind !== "fight") return;
     if (L.state === "move") this.lifeRest(30);
     L.heading += Math.max(-0.2, Math.min(0.2, turnTo(L.heading, Math.atan2(dx, dz))));
@@ -789,7 +796,11 @@ export class ModelStage {
     if (T.strike <= 0 && T.winding) {
       T.winding = false; T.strike = 0.4 + wind * 0.6;
       const them = T.foe.fighter?.(), tm = them?.mass ?? massOf(T.foe.radius()), n = Math.max(1e-6, far);
-      const e: Extract<FightEvent, { kind: "hit" }> = { kind: "hit", from: "main", to: T.foe.id, at: [w.base.x + (dx / n) * (n - T.foe.radius()), w.base.z + (dz / n) * (n - T.foe.radius())], gap: far - reach + CONTACT, damage: Math.round((1.5 + 2.5 * Math.cbrt(mass)) * 10) / 10, knock: knockOf(mass, tm), dir: [dx / n, dz / n], mass, speed: 1, blocked: false };
+      /* 👁 SENSES: the blow lands only if its striking part touches the foe's body now (it may have moved away). */
+      const me = this.mainFighter(); if (me) { this.shaped("main", me); me.heading = Math.atan2(dx, dz); }
+      const gap = me && them ? strikeGap(me, them) : close;
+      if (me && them && gap > reachNow(me)) { this.fightEvent({ kind: "whiff", from: "main", to: T.foe.id, at: tipOf(me) }); this.mainWhy = "missed"; return; }
+      const e: Extract<FightEvent, { kind: "hit" }> = { kind: "hit", from: "main", to: T.foe.id, at: me ? tipOf(me) : [w.base.x + (dx / n) * (n - T.foe.radius()), w.base.z + (dz / n) * (n - T.foe.radius())], gap, damage: Math.round((1.5 + 2.5 * Math.cbrt(mass)) * TUNE.damage * 10) / 10, knock: knockOf(mass, tm) * TUNE.knock, dir: [dx / n, dz / n], mass, speed: 1, blocked: false };
       this.fightEvent(e);
       const parts = T.foe.parts?.() ?? [];
       const killed = T.foe.hurt(e.damage, { from: "main", part: parts.length ? parts[Math.floor(Math.random() * parts.length)] : undefined, hit: e });
@@ -1272,7 +1283,9 @@ export class ModelStage {
     const led = this.followId === "main" ? null : this.guest(this.followId);
     const from = led ? led.base.clone() : null;
     const sel = this.followId;
-    for (const g of this.guests) { g.lookAt = g.id === sel ? () => this.camera.position : null; g.others = () => this.othersNow; g.foeOf ??= (id) => this.foe(id); g.step(dt, ground); }
+    /* 👁 SENSES: each notices only what it sees, hears or feels; a fighter strikes with its real striking part. */
+    this.feedShapes();
+    for (const g of this.guests) { g.lookAt = g.id === sel ? () => this.camera.position : null; g.others = () => this.perceivedBy(g.id); g.foeOf ??= (id) => this.foe(id); g.step(dt, ground); }
     const w = this.world;
     /* ⚔ FIGHTS: what they sent out (hits, dodges, footfalls) shakes the camera and rings out; the first model is carried
        by a knockback; bodies that touch are pushed apart by weight (the lighter further), never through each other. */
@@ -1284,8 +1297,8 @@ export class ModelStage {
     }
     {
       const all: { x: number; z: number; r: number; m: number; set: (x: number, z: number) => void }[] = [
-        ...(w ? [{ x: w.base.x, z: w.base.z, r: this.mainR * this.sized, m: this.life ? massOf(this.mainR * this.sized) : 1e9, set: (x: number, z: number) => { w.base.x = x; w.base.z = z; } }] : []),
-        ...this.guests.map((g) => ({ x: g.base.x, z: g.base.z, r: g.radius, m: g.mass, set: (x: number, z: number) => { g.base.x = x; g.base.z = z; if (g.fighter) { g.fighter.x = x; g.fighter.z = z; } } })),
+        ...(w ? [{ x: w.base.x, z: w.base.z, r: this.apartR("main", this.mainR * this.sized), m: this.life ? massOf(this.mainR * this.sized) : 1e9, set: (x: number, z: number) => { w.base.x = x; w.base.z = z; } }] : []),
+        ...this.guests.map((g) => ({ x: g.base.x, z: g.base.z, r: this.apartR(g.id, g.radius), m: g.mass, set: (x: number, z: number) => { g.base.x = x; g.base.z = z; if (g.fighter) { g.fighter.x = x; g.fighter.z = z; } } })),
       ];
       for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
         const a = all[i]!, b = all[j]!, dx = b.x - a.x, dz = b.z - a.z, d = Math.max(1e-6, Math.hypot(dx, dz)), over = a.r + b.r - d;
@@ -1296,7 +1309,7 @@ export class ModelStage {
       }
     }
     this.stepTeams(dt);
-    const bodies: Body[] = [...(w ? [{ x: w.base.x, z: w.base.z, r: this.mainR * this.sized, fixed: !this.life }] : []), ...this.guests.map((g) => ({ x: g.base.x, z: g.base.z, r: g.radius }))];
+    const bodies: Body[] = [...(w ? [{ x: w.base.x, z: w.base.z, r: this.apartR("main", this.mainR * this.sized), fixed: !this.life }] : []), ...this.guests.map((g) => ({ x: g.base.x, z: g.base.z, r: this.apartR(g.id, g.radius) }))];
     if (separate(bodies)) {
       let i = 0;
       if (w) { const b = bodies[i++]!; w.base.x = b.x; w.base.z = b.z; }
@@ -1344,9 +1357,126 @@ export class ModelStage {
     const ids = id === "all" ? ["main", ...this.guests.map((g) => g.id)] : [id];
     for (const x of ids) if (on) this.ringIds.add(x); else this.ringIds.delete(x);
     if (!on && id === "all") this.ringIds.clear();
+    this.senseView?.keep(new Set(this.ringIds));
     this.wakeFights(); this.dirty = true;
   }
   ringsOn(): string[] { return [...this.ringIds]; }
+
+  /* 👁 SENSES ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+     J (2 Dec): sight cones from each eye, a hearing sphere from the ear, all 3D and draggable; strikes only when the
+     striking part touches the other's body; every ring and range in one Settings. The maths: creatures/senses.ts; the
+     model reading: sensesBody.ts; the volumes and handles: sensesView.ts. */
+  private senseOver: Record<string, SenseOverride> = (() => { try { setTune(JSON.parse(localStorage.getItem("polio.sandbox.tune.v1") ?? "{}") as Partial<Tune>); return JSON.parse(localStorage.getItem("polio.sandbox.senses.v1") ?? "{}") as Record<string, SenseOverride>; } catch { return {}; } })();
+  private senseView: SenseView | null = null;
+  private shapes = new Map<string, { at: number; shape: Shape; senses: Senses }>();
+  private senseClock = 0;
+  /** A creature of the sandbox as the senses need it. */
+  private creatureOf(id: string): { root: THREE.Object3D; at: THREE.Vector3; heading: number; headYaw: number; r: number; name: string; key: string; skip: (o: THREE.Object3D) => boolean; speed: number } | null {
+    const w = this.world;
+    if (id === "main") {
+      if (!w) return null;
+      const name = w.look.name || "creature";
+      return { root: w.look, at: w.base, heading: this.life?.heading ?? 0, headYaw: this.mainHead?.yaw ?? 0, r: this.mainR * this.sized, name, key: "main:" + name, skip: (o) => w.props.includes(o) || STAGE_PIECE.test(o.name), speed: this.life?.state === "move" ? 1.5 : 0 };
+    }
+    const g = this.guest(id);
+    if (!g) return null;
+    const own = g as unknown as { headLook?: { yaw: number }; props?: THREE.Object3D[] };
+    return { root: g.root, at: g.base, heading: g.heading, headYaw: own.headLook?.yaw ?? 0, r: g.radius, name: g.name + " " + g.url, key: g.id, skip: (o) => !!own.props?.includes(o) || STAGE_PIECE.test(o.name), speed: g.speedNow() };
+  }
+  /** Its shape and senses now (worked out each frame while it shows them or fights; else four times a second). */
+  private shapeNow(id: string, fresh = false): { shape: Shape; senses: Senses } | null {
+    const had = this.shapes.get(id);
+    if (had && (had.at === this.senseClock || (!fresh && this.senseClock - had.at < 0.25))) return had;
+    const c = this.creatureOf(id);
+    if (!c) return null;
+    const senses = sensesOf(c.name, c.r, this.senseOver[c.key]);
+    const shape = shapeOf(rigOf(c.root, c.skip), c.root, c.at, c.heading, c.headYaw, senses.axis, c.r);
+    const v = { at: this.senseClock, shape, senses };
+    this.shapes.set(id, v);
+    return v;
+  }
+  /** A fighter with its striking part, reach and body from the model (fight.ts strikes part to body). */
+  private shaped<F extends Fighter>(id: string, f: F): F {
+    const s = this.shapeNow(id, true);
+    if (s) { f.tip = s.shape.tip; f.reach = s.senses.reach; f.body = s.shape.body; }
+    return f;
+  }
+  /** Who `id` notices now: in either sight cone, inside its hearing and the other's sound, or felt through the ground. */
+  private perceivedBy(id: string): Other[] {
+    const me = this.shapeNow(id);
+    if (!me) return this.othersNow;
+    return this.othersNow.filter((o) => {
+      if (o.id === id) return true;
+      const c = this.creatureOf(o.id), sh = this.shapeNow(o.id);
+      const at: V3 = sh ? [o.at.x, o.at.y + sh.shape.headY * 0.5, o.at.z] : [o.at.x, o.at.y, o.at.z];
+      return perceive({ eyes: me.shape.eyes, ear: me.shape.ear, feet: me.shape.feet, s: me.senses }, { at, r: sh?.shape.core ?? o.radius, heard: ringsOf(o.radius, c?.speed ?? 0).heard, moving: (c?.speed ?? 0) > 0.1 }).any;
+    });
+  }
+  /** Each frame: the fighters get their striking part and body. */
+  private feedShapes() {
+    this.senseClock += 1;
+    for (const g of this.guests) if (g.fighter) this.shaped(g.id, g.fighter);
+  }
+  /** How far apart two bodies are held: in a fight, their narrower sides (so they can touch); else their whole width. */
+  private apartR(id: string, r: number): number {
+    const busy = id === "main" ? this.mainTask?.kind === "fight" : !!this.guest(id)?.fighter;
+    return busy ? Math.min(r, this.shapeNow(id)?.shape.core ?? r) : r;
+  }
+  /** One creature's senses, for its pane and the tests: the values, the species' own, where the handles are (screen). */
+  senseState(id: string) {
+    const s = this.shapeNow(id, true), c = this.creatureOf(id);
+    if (!s || !c) return null;
+    const hs = this.senseView?.handleAt(id) ?? null, rect = this.renderer.domElement.getBoundingClientRect();
+    const screen = (p: V3) => { const v = new THREE.Vector3(...p).project(this.camera); return [Math.round(rect.left + ((v.x + 1) / 2) * rect.width), Math.round(rect.top + ((1 - v.y) / 2) * rect.height)]; };
+    const r2 = (v: number) => Math.round(v * 100) / 100;
+    return {
+      id, ...s.senses, own: this.senseOver[c.key] ?? {}, species0: sensesDefault(c.name, c.r), tune: { ...TUNE },
+      eyes: s.shape.eyes.map((e) => ({ at: e.at.map(r2), dir: e.dir.map(r2) })), ear: s.shape.ear.map(r2), tipAt: s.shape.tipAt.map(r2), tip: s.shape.tip.map(r2), core: r2(s.shape.core), parts: s.shape.body.length,
+      eyeScreen: screen(s.shape.eyes[0]!.at), heading: r2(c.heading), headYaw: r2(c.headYaw),
+      handles: hs ? Object.fromEntries(Object.entries(hs).map(([k, p]) => [k, { at: p.map(r2), screen: screen(p) }])) : null,
+      notices: this.perceivedBy(id).filter((o) => o.id !== id).map((o) => o.id),
+    };
+  }
+  /** J's own values for one creature (null: back to its species'); saved for the sandbox. */
+  setSense(id: string, o: SenseOverride | null) {
+    const c = this.creatureOf(id);
+    if (!c) return;
+    if (o === null) delete this.senseOver[c.key];
+    else { const n = { ...this.senseOver[c.key], ...o }; for (const k of Object.keys(n) as (keyof SenseOverride)[]) if (!(typeof n[k] === "number" && isFinite(n[k]!))) delete n[k]; this.senseOver[c.key] = n; }
+    try { localStorage.setItem("polio.sandbox.senses.v1", JSON.stringify(this.senseOver)); } catch { /* this visit only */ }
+    this.shapes.delete(id); this.wakeFights(); this.dirty = true;
+  }
+  /** The Fights panel's Settings (null: back to Minecraft's). */
+  setTuning(t: Partial<Tune> | null) {
+    if (t === null) setTune(MC_TUNE); else setTune(t);
+    try { localStorage.setItem("polio.sandbox.tune.v1", JSON.stringify(TUNE)); } catch { /* this visit only */ }
+    this.shapes.clear(); this.wakeFights(); this.dirty = true;
+  }
+  tuning(): Tune { return { ...TUNE }; }
+  /** A drag in the view: the value comes after the Settings' multiplier, J's own value is before it. */
+  private senseDragged(id: string, kind: DragKind, value: number) {
+    const k = kind === "see" ? TUNE.sight : kind === "hear" ? TUNE.hearing : kind === "reach" ? TUNE.reach : 1;
+    this.setSense(id, { [kind]: Math.round((value / Math.max(0.01, k)) * 100) / 100 });
+  }
+  /** The tests drag a handle to a world point the same way the pointer does. */
+  dragSense(id: string, kind: DragKind, p: V3): number | null {
+    const v = this.senseView?.valueAt(id, kind, p) ?? null;
+    if (v !== null) this.senseDragged(id, kind, v);
+    return v;
+  }
+  /** Each frame with rings on: every shown creature's volumes. */
+  private drawSenses() {
+    if (!this.senseView) this.senseView = new SenseView(this.scene, this.camera, this.renderer.domElement, this.controls, (id, k, v) => this.senseDragged(id, k, v));
+    const shown = new Set<string>();
+    for (const id of this.ringIds) {
+      const s = this.shapeNow(id, true), c = this.creatureOf(id);
+      if (!s || !c) continue;
+      const rings = ringsOf(c.r, c.speed);
+      this.senseView.draw(id, s.shape, s.senses, rings.heard, s.senses.feel);
+      shown.add(id);
+    }
+    this.senseView.keep(shown);
+  }
 
   /** What the first model is in a fight (it has no fight engine of its own: it stands ready, so it can still dodge). */
   private mainFighter(): Fighter | null {
@@ -1410,8 +1540,10 @@ export class ModelStage {
   /** Each frame: the rings round the creatures that show them, the waves growing and fading, the shake dying away. */
   private drawFightRings(dt: number) {
     const g = this.ringLayer(), w = this.world;
+    /* 👁 SENSES: 3D sight cones, hearing and sound spheres, the ground field and the reach (sensesView.ts). */
+    this.drawSenses();
     for (const [id, loops] of this.ringMeshes) if (!this.ringIds.has(id)) { for (const l of loops) { l.removeFromParent(); l.geometry.dispose(); (l.material as THREE.Material).dispose(); } this.ringMeshes.delete(id); }
-    for (const id of this.ringIds) {
+    for (const id of [] as string[]) {
       const gg = id === "main" ? null : this.guest(id);
       const at = id === "main" ? w?.base : gg?.base;
       if (!at || (id !== "main" && !gg)) continue;
@@ -1522,7 +1654,7 @@ export class ModelStage {
   /** The fights now (tests and the pane): each fighter, the shake, the rings drawn, the last events. */
   fightState() {
     const r2 = (v: number) => Math.round(v * 100) / 100;
-    const ring = (id: string) => { const l = this.ringMeshes.get(id); return l ? Object.fromEntries(l.map((x) => [x.name.replace("sim_ring_", ""), r2(x.userData.radius as number)])) : null; };
+    const ring = (id: string) => { if (!this.ringIds.has(id)) return null; const s = this.shapeNow(id), c = this.creatureOf(id); if (!s || !c) return null; const k = ringsOf(c.r, c.speed); return { sees: s.senses.see, half: s.senses.half, hears: s.senses.hear, heard: k.heard, wave: k.wave, feel: s.senses.feel, reach: s.senses.reach }; };
     return {
       shake: this.shakeMode, shakeNow: r2(this.shakeAmp), slow: this.slowBy < 1, replaying: !!this.replaying, teams: Object.fromEntries(this.teams),
       fighters: [...(this.world ? [{ id: "main", hp: this.status.hp, maxHp: this.status.maxHp, dead: this.status.dead, mass: r2(massOf(this.mainR * this.sized)), phase: this.mainTask?.kind === "fight" ? (this.mainTask.winding ? "windup" : "fight") : "", foe: this.mainTask?.foe.id ?? null, at: this.world.base.toArray().map(r2), r: r2(this.mainR * this.sized), rings: ring("main") }] : []),

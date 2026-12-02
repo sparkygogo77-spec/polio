@@ -15,7 +15,9 @@ import type { ShakeMode } from "./fight";
 
 const INK = "#e8f1ff", DIM = "#9fb0c8", EDGE = "rgba(255,255,255,.14)";
 const SIDE = { A: "#ff5a5a", B: "#5aa8ff" } as const;
-const RING_KEY: [string, string][] = [["sees", "#7fd4ff"], ["hears", "#5dffa8"], ["can be heard", "#ffd479"], ["shake", "#ff7a2a"]];
+const RING_KEY: [string, string][] = [["sees (cones)", "#7fd4ff"], ["hears", "#5dffa8"], ["can be heard", "#ffd479"], ["feels the ground", "#ff7a2a"], ["strike reach", "#ff5a5a"]];
+/** 👁 SENSES: the Settings' rows (1× = the Minecraft numbers, mc.ts). */
+const TUNE_ROWS: [string, string, string][] = [["sight", "Sight", "#7fd4ff"], ["hearing", "Hearing", "#5dffa8"], ["heard", "Can be heard", "#ffd479"], ["shake", "Shake", "#ff7a2a"], ["reach", "Strike reach", "#ff5a5a"], ["knock", "Knockback", "#e8f1ff"], ["damage", "Damage", "#ff5a5a"]];
 const SAY: Record<string, string> = { approach: "closing in", circle: "circling", windup: "winding up", strike: "striking", recover: "recovering", backoff: "backing off", stagger: "staggered", fight: "fighting" };
 const btn = (on = false, tint = "#7fd4ff"): React.CSSProperties => ({ minHeight: 24, padding: "2px 6px", color: on ? "#04121c" : INK, background: on ? tint : "rgba(255,255,255,.06)", border: "1px solid " + (on ? tint : EDGE), font: "inherit", fontWeight: 700, lineHeight: 1.1, borderRadius: 6 });
 
@@ -28,6 +30,8 @@ export function FightPane({ stage, members }: { stage: () => ModelStage | null; 
     const t = window.setInterval(() => { const st = stage(); if (st?.fightState) setFs(st.fightState()); }, 300);
     return () => window.clearInterval(t);
   }, [stage]);
+  const [settings, setSettings] = React.useState(false);
+  const [tune, setTune] = React.useState<Record<string, number>>(() => stage()?.tuning?.() ?? {});
   const st = stage();
   if (!st?.fightState) return null;
   const rings = new Set(st.ringsOn());
@@ -70,6 +74,26 @@ export function FightPane({ stage, members }: { stage: () => ModelStage | null; 
       {rings.size ? (
         <div className="flex flex-wrap gap-x-2" style={{ color: DIM }}>
           {RING_KEY.map(([k, c]) => <span key={k}><span style={{ color: c }}>◯</span> {k}</span>)}
+        </div>
+      ) : null}
+      {/* 👁 SENSES (J: "where are my settings to adjust all these rings and values"): every ring and range in one place. */}
+      <button type="button" data-fight-settings="" aria-expanded={settings} onClick={() => setSettings(!settings)} className="tactile flex items-center justify-between" style={{ ...btn(settings), justifyContent: "space-between" }}>
+        <span>Settings</span><span>{settings ? "▾" : "▸"}</span>
+      </button>
+      {settings ? (
+        <div className="flex flex-col gap-0.5">
+          {TUNE_ROWS.map(([k, label, c]) => {
+            const v = tune[k] ?? 1;
+            return (
+              <label key={k} className="grid items-center gap-1" style={{ gridTemplateColumns: "92px 1fr 40px", color: DIM }}>
+                <span><span style={{ color: c }}>●</span> {label}</span>
+                <input type="range" data-tune={k} min={0} max={4} step={0.05} value={v} onChange={(e) => { st.setTuning({ [k]: Number(e.target.value) }); setTune(st.tuning()); }} />
+                <span style={{ color: INK, textAlign: "right" }}>{v.toFixed(2)}×</span>
+              </label>
+            );
+          })}
+          <span style={{ color: DIM, lineHeight: 1.3 }}>Each creature&apos;s own sight, cone width, hearing and reach are under Senses in its pane, or drag the round handles in the view (rings on).</span>
+          <button type="button" data-tune-reset="" onClick={() => { st.setTuning(null); setTune(st.tuning()); }} className="tactile" style={btn(false, "#ffd479")}>Reset to Minecraft</button>
         </div>
       ) : null}
       {fighters.length ? (

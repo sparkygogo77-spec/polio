@@ -15,6 +15,7 @@
  */
 
 import { GROUND_FRICTION, AIR_FRICTION, GRAVITY, AIR_DRAG_Y, TPS, hitDamage, knockback, mcFallDamage, mcStatsFor, meleeKnock, throughIframes, type McStats } from "./mc.ts";
+import { TUNE } from "./senses.ts";
 
 export type Phase = "approach" | "circle" | "windup" | "strike" | "recover" | "backoff" | "stagger" | "dead";
 export type Fighter = {
@@ -49,6 +50,10 @@ export type Fighter = {
   inv: number; lastDmg: number; lastTaken: number;
   /** Ticks not yet run (its knockback and fall run on the game's 20 ticks a second). */
   acc: number;
+  /** 👁 SENSES: its striking part (jaw, claw, tusk) as [side, forward] blocks from its centre in its own frame (none:
+   *  the front of its circle), how far past that part a strike still lands, and its body as boxes on the ground
+   *  ([minX, minZ, maxX, maxZ], world axes, from its centre; none: its circle). The viewer reads them off the model. */
+  tip?: [number, number]; reach?: number; body?: [number, number, number, number][];
 };
 export type FightEvent =
   | { kind: "hit"; from: string; to: string; at: [number, number]; gap: number; damage: number; knock: number; dir: [number, number]; mass: number; speed: number; blocked: boolean; crit?: boolean; arrow?: boolean }
@@ -96,12 +101,12 @@ export function shakeAt(mass: number, speed: number, dist: number, kind: "hit" |
   return clamp(SHAKE_BY[mode] * src / (1 + (dist / reach) ** 2), 0, 1.5);
 }
 /** How far its shake wave carries (blocks): the expanding ring it sends out when it hits or steps. */
-export const waveOf = (mass: number) => 2 + 6 * cbrt(mass);
+export const waveOf = (mass: number) => (2 + 6 * cbrt(mass)) * TUNE.shake;
 /** Its rings: how far it sees, hears, can be heard (louder the heavier and faster), and its shake wave's reach. */
 export function ringsOf(r: number, speed = 0): { sees: number; hears: number; heard: number; wave: number } {
   const m = massOf(r);
   const round = (v: number) => Math.round(v * 100) / 100;
-  return { sees: round(8 + 8 * r), hears: round(6 + 5 * r), heard: round(clamp((2 + 5 * cbrt(m)) * (0.4 + Math.abs(speed) / 4), 1, 80)), wave: round(waveOf(m)) };
+  return { sees: round(8 + 8 * r), hears: round(6 + 5 * r), heard: round(clamp((2 + 5 * cbrt(m)) * (0.4 + Math.abs(speed) / 4), 1, 80) * TUNE.heard), wave: round(waveOf(m)) };
 }
 
 export function makeFighter(o: { id: string; x: number; z: number; heading?: number; r: number; walk: number; hp?: number; maxHp?: number; fear?: number; anger?: number; mass?: number; mc?: McStats; name?: string }, rand: () => number = Math.random): Fighter {
@@ -124,6 +129,33 @@ const LEAPS = /spider|wolf/i;
 
 /** The gap between two bodies (negative: they overlap). */
 export const gapOf = (a: { x: number; z: number; r: number }, b: { x: number; z: number; r: number }) => Math.hypot(b.x - a.x, b.z - a.z) - a.r - b.r;
+
+type Shaped = { x: number; z: number; r: number; heading: number; tip?: [number, number]; body?: [number, number, number, number][] };
+/** 👁 SENSES: where its striking part is now (world x, z). */
+export function tipOf(f: Shaped): [number, number] {
+  const [side, fwd] = f.tip ?? [0, f.r];
+  const s = Math.sin(f.heading), c = Math.cos(f.heading);
+  return [f.x + s * fwd + c * side, f.z + c * fwd - s * side];
+}
+/** How far a point is from a body (its boxes, or its circle); 0 inside. */
+export function toBody(b: Shaped, px: number, pz: number): number {
+  if (!b.body?.length) return Math.max(0, Math.hypot(px - b.x, pz - b.z) - b.r);
+  let best = Infinity;
+  for (const [x0, z0, x1, z1] of b.body) {
+    const dx = Math.max(b.x + x0 - px, 0, px - (b.x + x1)), dz = Math.max(b.z + z0 - pz, 0, pz - (b.z + z1));
+    best = Math.min(best, Math.hypot(dx, dz));
+  }
+  return best;
+}
+/** 👁 SENSES (J: "they dont touch eachother and strike well beyond their range"): its striking part to the other's body. */
+export const strikeGap = (f: Shaped, foe: Shaped) => { const [x, z] = tipOf(f); return toBody(foe, x, z); };
+/** How far its part must still travel if it faced the other: centre to body, less its part's length (for closing in). */
+export function closeGap(f: Shaped, foe: Shaped): number {
+  const [side, fwd] = f.tip ?? [0, f.r];
+  return toBody(foe, f.x, f.z) - Math.hypot(side, fwd);
+}
+/** The reach past its part a strike lands within (its own, or the contact, by the Settings). */
+export const reachNow = (f: { reach?: number }) => f.reach ?? CONTACT * TUNE.reach;
 const turnTo = (from: number, to: number) => { let d = (to - from) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
 
 /**
@@ -133,7 +165,9 @@ const turnTo = (from: number, to: number) => { let d = (to - from) % (Math.PI * 
 export function stepFight(f: Fighter, foe: Fighter, dt: number, rand: () => number = Math.random): FightEvent[] {
   const out: FightEvent[] = [];
   if (f.phase === "dead" || dt <= 0) return out;
-  const dx = foe.x - f.x, dz = foe.z - f.z, dist = Math.max(1e-6, Math.hypot(dx, dz)), gap = dist - f.r - foe.r;
+  const dx = foe.x - f.x, dz = foe.z - f.z;
+  /* 👁 SENSES: how far it is from striking distance (its part to the other's body, as if it faced it). */
+  const gap = closeGap(f, foe);
   const toFoe = Math.atan2(dx, dz), range = rangeOf(f.r);
   const wind = windUpOf(f.mass);
   let want = toFoe, wantSpeed = 0, turnK = 1, accelK = 1;
@@ -173,11 +207,12 @@ export function stepFight(f: Fighter, foe: Fighter, dt: number, rand: () => numb
       }
       break;
     case "strike":
-      /* Drives in: lands only when the bodies touch. */
+      /* Drives in: lands only when its striking part touches the other's body (👁 SENSES: part to body, not circles). */
       turnK = 0.8; accelK = 6; wantSpeed = f.lunge;
-      if (gap <= CONTACT) {
+      const hitGap = strikeGap(f, foe);
+      if (hitGap <= reachNow(f)) {
         f.telegraph = 0;
-        out.push(resolveStrike(f, foe, gap, rand));
+        out.push(resolveStrike(f, foe, hitGap, rand));
         f.speed = 0;
         f.phase = "recover"; f.t = 0.35 + 0.4 * wind;
       } else if (f.t <= 0) {
@@ -261,7 +296,7 @@ function resolveStrike(f: Fighter, foe: Fighter, gap: number, rand: () => number
     if (rand() < dodge) return { kind: "dodge", from: f.id, to: foe.id, at };
   }
   const crit = !f.onGround && f.vy < 0;
-  return { kind: "hit", from: f.id, to: foe.id, at, gap, damage: hitDamage(f.mc.damage, crit, foe.mc.armor, foe.mc.toughness), knock: meleeKnock(f.mc.attackKb), dir, mass: f.mass, speed: f.speed, blocked: false, crit };
+  return { kind: "hit", from: f.id, to: foe.id, at: f.tip || foe.body ? tipOf(f) : at, gap, damage: Math.round(hitDamage(f.mc.damage, crit, foe.mc.armor, foe.mc.toughness) * TUNE.damage * 100) / 100, knock: hitKnock(f.mc.attackKb, f.mass, foe.mass, f.speed, f.walk), dir, mass: f.mass, speed: f.speed, blocked: false, crit };
 }
 
 /**
@@ -277,6 +312,9 @@ export function takeHit(t: Fighter, e: Extract<FightEvent, { kind: "hit" }>): bo
   t.hp = Math.max(0, Math.round((t.hp - r.take) * 100) / 100);
   if (r.knock) {
     const k = t.scale * TPS, v = knockback([t.vx / k, t.vy / k, t.vz / k], e.dir[0], e.dir[1], e.knock, t.mc.kbRes, t.onGround);
+    /* 👁 SENSES (J, 21:10: "the titanaboa sent it insanely far"): never slides further than KNOCK_SLIDE of its own radius. */
+    const most = slideCap(t.r, t.scale), h = Math.hypot(v[0], v[2]);
+    if (h > most) { v[0] *= most / h; v[2] *= most / h; }
     t.vx = v[0] * k; t.vz = v[2] * k;
     if (v[1] > 0 && t.onGround) { t.vy = v[1] * k; t.onGround = false; t.peak = t.y; }
   }
@@ -287,6 +325,22 @@ export function takeHit(t: Fighter, e: Extract<FightEvent, { kind: "hit" }>): bo
   if (r.knock) { t.phase = "stagger"; t.t = 0.5; t.speed = 0; }
   return false;
 }
+/** The most a knock-back slides a body: this many times its radius (a hard Minecraft hit throws a mob a few of its widths). */
+export const KNOCK_SLIDE = 3;
+/** The strongest knock any Minecraft mob gives (a ravager or warden: 0.4 + 1.5 / 2 blocks a tick). */
+export const KNOCK_MAX = 1.15;
+/** The horizontal speed (Minecraft blocks a tick) that slides a body KNOCK_SLIDE radii in all (a lifted hit flies ~8 ticks' worth). */
+export const slideCap = (r: number, scale: number) => (KNOCK_SLIDE * r) / Math.max(1e-6, scale) / 8;
+/**
+ * 👁 SENSES: a hit's knock-back from the real hit: the mob's own (0.4 + attack_knockback / 2) × how heavy the striker is
+ * against the target (equal: 1×; far heavier: up to 1.5×; far lighter: down to 0.25×) × how fast it drove in, by the
+ * Settings, never over the strongest mob's.
+ */
+export function hitKnock(attackKb: number, strikerMass: number, targetMass: number, speed: number, walk: number): number {
+  const byMass = clamp((2 * strikerMass) / (strikerMass + targetMass), 0.25, 1.5);
+  const bySpeed = 0.7 + 0.3 * clamp(Math.abs(speed) / Math.max(0.5, walk * 1.6), 0, 1);
+  return Math.round(clamp(meleeKnock(attackKb) * byMass * bySpeed * TUNE.knock, 0, KNOCK_MAX * Math.max(1, TUNE.knock)) * 1000) / 1000;
+}
 /** A dodge: it hops aside (a quick push across the blow). */
 export function takeDodge(t: Fighter, from: { x: number; z: number }, rand: () => number = Math.random) {
   const nx = t.x - from.x, nz = t.z - from.z, n = Math.max(1e-6, Math.hypot(nx, nz)), side = rand() < 0.5 ? 1 : -1;
@@ -294,9 +348,16 @@ export function takeDodge(t: Fighter, from: { x: number; z: number }, rand: () =
   t.vx += (-nz / n) * side * hop + (nx / n) * hop * 0.3; t.vz += (nx / n) * side * hop + (nz / n) * hop * 0.3;
 }
 
+/** 👁 SENSES: how far from its centre another is held off: its body's narrower side (a snake is long and thin), else its circle. */
+export function apartOf(f: { r: number; body?: [number, number, number, number][] }): number {
+  if (!f.body?.length) return f.r;
+  let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+  for (const b of f.body) { x0 = Math.min(x0, b[0]); z0 = Math.min(z0, b[1]); x1 = Math.max(x1, b[2]); z1 = Math.max(z1, b[3]); }
+  return Math.min(f.r, Math.max(0.15, Math.min(x1 - x0, z1 - z0) / 2));
+}
 /** Two bodies never pass through each other: pushed apart, the lighter one further. */
 export function keepApart(a: Fighter, b: Fighter) {
-  const dx = b.x - a.x, dz = b.z - a.z, d = Math.max(1e-6, Math.hypot(dx, dz)), over = a.r + b.r - d;
+  const dx = b.x - a.x, dz = b.z - a.z, d = Math.max(1e-6, Math.hypot(dx, dz)), over = apartOf(a) + apartOf(b) - d;
   if (over <= 0) return;
   const wa = b.mass / (a.mass + b.mass), wb = 1 - wa;
   a.x -= (dx / d) * over * wa; a.z -= (dz / d) * over * wa;
