@@ -24,6 +24,7 @@ import { roundOfTake, type DeskRound } from "@/features/models/roundmix";
 import { VerdictButtons } from "@/features/verdict/VerdictButtons";
 import { TakeDiff, TakeTweak } from "@/features/agents/QuestionRow";
 import { paneWidth } from "./simRules";
+import { groupClips } from "@/features/models/clipGroups";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)", BG = "rgba(10,8,26,0.86)";
 
@@ -150,16 +151,40 @@ function Controls({ stage, world, listed, onHurt }: { stage: () => ModelStage | 
           Blocks burst on touch <span style={{ color: INK }}>{st.shatterState().free}/{st.shatterState().blocks}</span>
         </label>
       ) : null}
+      {st && !world && st.sceneCameras().length ? (
+        /* 🐙 KRAKENVIEW (J: "I also can't view .blend scenes"): the scene's own shots, as set up in Blender; it opens on the active one. */
+        <label data-pane-shots="" className="flex items-center gap-2" style={{ color: DIM }}>
+          Shot
+          <select data-pane-shot="" defaultValue="" onChange={(e) => { if (e.target.value) st.fromCamera(e.target.value); else st.reset(); onHurt(); }}
+            style={{ flex: 1, minWidth: 0, color: INK, background: "rgba(255,255,255,.06)", border: `1px solid ${EDGE}`, borderRadius: 5, font: "inherit" }}>
+            <option value="">Whole model</option>
+            {st.sceneCameras().map((n) => <option key={n} value={n}>{n}</option>)}
+          </select>
+        </label>
+      ) : null}
       {!listed && st && st.clipList().length > 1 ? (
         /* 🎬 SIMONE: a file with several clips plays one at a time from here (it opens playing them all together). */
         <div data-pane-clips="" className="flex flex-col" style={{ gap: 2 }}>
           <span style={{ color: DIM }}>Clips</span>
-          {st.clipList().map((c) => (
-            <button type="button" key={c.name} data-pane-clip={c.name} aria-pressed={c.running} title="Play only this" onClick={() => { st.playOnly(c.name); onHurt(); }} className="text-left"
-              style={{ color: c.running ? INK : DIM, background: c.running ? "rgba(127,212,255,.16)" : "transparent", border: 0, borderRadius: 5, padding: "1px 4px", font: "inherit", cursor: "pointer" }}>
-              {c.running ? "▶ " : ""}{clipWords(c.name)} · {c.duration.toFixed(1)} s
+          {/* 🐙 KRAKENVIEW (J: rows that "don't do anything"): one row per animation, all its parts together. */}
+          {groupClips(st.clipList()).map((g) => (
+            <button type="button" key={g.key} data-pane-clip={g.key} data-pane-clip-parts={g.parts.length} aria-pressed={g.running} title="Play only this" onClick={() => { st.playGroup(g.key); onHurt(); }} className="text-left"
+              style={{ color: g.running ? INK : DIM, background: g.running ? "rgba(127,212,255,.16)" : "transparent", border: 0, borderRadius: 5, padding: "1px 4px", font: "inherit", cursor: "pointer" }}>
+              {g.running ? "▶ " : ""}{clipWords(g.key)} · {g.duration.toFixed(1)} s
             </button>
           ))}
+          {st.clipList().some((c) => c.name.includes("|")) ? (
+            /* Each part's own track, for checking one part: folded away. */
+            <details data-pane-clip-parts-fold="">
+              <summary style={{ color: DIM, cursor: "pointer" }}>Each part ({st.clipList().length})</summary>
+              {st.clipList().map((c) => (
+                <button type="button" key={c.name} data-pane-clip-part={c.name} aria-pressed={c.running} title="Play only this part's track" onClick={() => { st.playOnly(c.name); onHurt(); }} className="block text-left"
+                  style={{ color: c.running ? INK : DIM, background: c.running ? "rgba(127,212,255,.16)" : "transparent", border: 0, borderRadius: 5, padding: "1px 4px", font: "inherit", cursor: "pointer" }}>
+                  {c.name} · {c.duration.toFixed(1)} s
+                </button>
+              ))}
+            </details>
+          ) : null}
           {world ? null : <button type="button" data-pane-clip-all="" onClick={() => { st.playAll(); onHurt(); }} className="self-start rounded-md px-2" style={{ height: 22, color: INK, background: "rgba(255,255,255,.08)", border: `1px solid ${EDGE}`, font: "inherit" }}>All together</button>}
         </div>
       ) : null}

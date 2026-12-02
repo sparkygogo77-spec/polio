@@ -9,7 +9,8 @@
 import * as React from "react";
 import { Box, Link2, Unlink2, X } from "lucide-react";
 import { setLinked, useCompare } from "./compare";
-import { centreOf, closeColumn, moveDivider, setColumns, useFloatModels, type Column } from "../float/store";
+import { bringToCentre, centreOf, closeColumn, cycleColumns, focusOf, moveDivider, setColumns, useFloatModels, type Column } from "../float/store";
+import { ringShown, ringSpot, ringStyle, ringWheel, useRingKeys } from "@/core/ui/focusRing";
 import { pick, usePicked } from "./picked";
 import { PieceStill } from "./PieceStill";
 
@@ -62,28 +63,53 @@ export function SplitStage({ onHost }: { onHost: (id: string, el: HTMLDivElement
   }, []);
 
   const many = columns.length > 1;
+  /* 🪟 WORKSPACE5: three or more stand as a ring: one in front, two far back, the rest not drawn. */
+  const focus = focusOf(columns);
+  const ring = focus >= 0;
+  /* Pages over the models (a workspace tab in front) have the keys while they show. */
+  useRingKeys(ring, (by) => cycleColumns(by), "[data-workspace-pages]");
+  React.useEffect(() => {
+    const el = row.current;
+    if (!el || !ring) return;
+    const toward = ringWheel((by) => cycleColumns(by));
+    /* Caught before the far take's own wheel (which would zoom or do nothing): over a far one it turns the ring. */
+    const wheel = (e: WheelEvent) => {
+      const at = (e.target as Element | null)?.closest?.("[data-ring-spot]") as HTMLElement | null;
+      const spot = Number(at?.dataset.ringSpot ?? 0);
+      if (!spot || e.ctrlKey || e.metaKey) return;
+      e.preventDefault(); e.stopPropagation();
+      toward(spot);
+    };
+    el.addEventListener("wheel", wheel, { capture: true, passive: false });
+    return () => el.removeEventListener("wheel", wheel, { capture: true });
+  }, [ring]);
   /* 🎞 VIEWER part 5: two takes or more play in step with linked cameras; one key on the first model's head lets them apart. */
   const linked = useCompare((s) => s.linked);
   const modelCount = columns.filter((c) => c.kind === "model").length;
   const firstModel = columns.findIndex((c) => c.kind === "model");
   return (
-    <div ref={row} data-split-row={columns.length} className="flex h-full w-full" style={{ fontFamily: "Inter, system-ui, sans-serif" }}
+    <div ref={row} data-split-row={columns.length} data-ring={ring ? focus : undefined} className={ring ? "relative h-full w-full overflow-hidden" : "flex h-full w-full"} style={{ fontFamily: "Inter, system-ui, sans-serif" }}
       /* Its own space: a press here never reaches the board's listeners under it (which would take the pointer). */
       onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
       {columns.map((c, i) => {
         const name = c.kind === "model" ? models.find((m) => m.id === c.id)?.name ?? "Model" : c.name;
         const tint = c.kind === "model" ? MODEL : PIECE;
         const key = c.kind === "model" ? `m:${c.id}` : `p:${c.build}:${c.piece}`;
+        const spot = ring ? ringSpot(i, focus, columns.length) : 0;
+        const far = spot !== 0;
         return (
           <React.Fragment key={key}>
-            {i > 0 ? (
+            {i > 0 && !ring ? (
               <div data-split-divider={i - 1} role="separator" aria-orientation="vertical" aria-label="Drag to size the columns" title="Drag to size the columns"
                 className="relative shrink-0" style={{ width: 8, cursor: "col-resize", touchAction: "none" }}
                 onPointerDown={down(i - 1)} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
                 <div className="absolute inset-y-2" style={{ left: 3, width: 2, borderRadius: 2, background: "rgba(200,190,255,.35)" }} />
               </div>
             ) : null}
-            <section data-split-col={key} data-split-kind={c.kind} className="relative flex min-w-0 flex-col" style={{ flex: `${sizes[i] ?? 1} 1 0`, borderRadius: many ? 8 : 0, boxShadow: many ? `inset 0 0 0 1px ${tint}44` : undefined }}>
+            <section data-split-col={key} data-split-kind={c.kind} data-ring-spot={ring ? spot : undefined} data-ring-shown={ring ? (ringShown(spot) ? "" : undefined) : undefined}
+              aria-hidden={ring && far ? true : undefined} {...(ring && !ringShown(spot) ? { inert: true } : {})}
+              className={ring ? "absolute flex min-w-0 flex-col" : "relative flex min-w-0 flex-col"}
+              style={ring ? { ...ringStyle(spot), borderRadius: 10, background: "rgba(10,6,20,.55)", boxShadow: far ? `inset 0 0 0 1px ${tint}33` : `inset 0 0 0 1px ${tint}66, 0 18px 60px rgba(0,0,0,.55)` } : { flex: `${sizes[i] ?? 1} 1 0`, borderRadius: many ? 8 : 0, boxShadow: many ? `inset 0 0 0 1px ${tint}44` : undefined }}>
               <header className="relative z-[2] flex shrink-0 items-center gap-1.5 px-2" style={{ height: 26, color: INK, fontSize: 12 }}>
                 {c.kind === "model" ? <Box style={{ width: 12, height: 12, color: tint, flexShrink: 0 }} aria-label="Model" /> : <span aria-hidden style={{ width: 8, height: 8, borderRadius: 2, background: tint, flexShrink: 0 }} />}
                 <span className="min-w-0 truncate font-semibold">{name}</span>
@@ -99,6 +125,12 @@ export function SplitStage({ onHost }: { onHost: (id: string, el: HTMLDivElement
                   <X style={{ width: 13, height: 13 }} />
                 </button>
               </header>
+              {ring && far && ringShown(spot) && c.kind !== "model" ? (
+                /* 🪟 WORKSPACE5 (J: "to view or manipulate another you cycle to it"): a far one only comes to the front (a far take has its own, in FloatModels). */
+                <button type="button" data-ring-bring={key} aria-label={`Bring ${name} to the front`} title={`${name}: press to bring it to the front (Alt + ← / → turns the ring)`}
+                  className="absolute inset-0" style={{ zIndex: 6, background: "transparent", border: 0, cursor: "pointer" }}
+                  onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); bringToCentre(i); }} />
+              ) : null}
               <div className="relative min-h-0 flex-1">
                 {c.kind === "model"
                   ? <div ref={hostRef(c.id)} data-split-host={c.id} className="absolute inset-0" />
