@@ -131,6 +131,8 @@ function installHook(page: () => Box | null) {
     mood: (id: string, member: string, m: "calm" | "hunting" | "enraged") => { const st = live.get(id)?.stage; if (member === "main") st?.setMood(m); else st?.guest(member)?.setMood(m); },
     hurtMember: (id: string, member: string) => { const st = live.get(id)?.stage; return member === "main" ? st?.hurt() ?? false : st?.guest(member)?.hurt() ?? false; },
     revive: (id: string, member: string) => { const st = live.get(id)?.stage; if (member === "main") st?.revive(); else st?.guest(member)?.revive(); },
+    /* J (2 Dec: "why is the spider still floating"): each model's lowest foot above the ground under it (0 = standing). */
+    feet: (id: string) => { const st = live.get(id)?.stage; return st ? { main: st.feetNow(), guests: st.guestFeet() } : null; },
     worldSize: (id: string, r?: number) => { const st = live.get(id)?.stage; if (st && typeof r === "number") st.setWorldSize(r); return st?.worldSize() ?? null; },
     step: (id: string, by: number) => {
       const m = useFloatModels.getState().models.find((x) => x.id === id);

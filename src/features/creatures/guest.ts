@@ -11,6 +11,39 @@ import { actBy, deathClip, fastMove, freshStatus, hit, moveFor, restBy, revive, 
 
 type Sort = ReturnType<typeof sortClips>;
 
+/**
+ * J (2 Dec, mammoth pane: "Charge|mammoth …" rows repeated): a file that keeps each animation as one clip per part
+ * ("Charge|mammoth_leg_FL", "Charge|mammoth_trunk" …) becomes one clip per animation, every part's tracks together, so
+ * the pane lists it once and its life plays the whole body, not one part at a time.
+ */
+export function mergeParts(clips: readonly THREE.AnimationClip[]): THREE.AnimationClip[] {
+  const by = new Map<string, THREE.AnimationClip[]>();
+  for (const c of clips) { const i = c.name.indexOf("|"), k = (i > 0 ? c.name.slice(0, i) : c.name).trim(); by.set(k, [...(by.get(k) ?? []), c]); }
+  return [...by].map(([k, cs]) => {
+    if (cs.length === 1) return cs[0]!;
+    const seen = new Set<string>();
+    const tracks = cs.flatMap((c) => c.tracks).filter((t) => (seen.has(t.name) ? false : (seen.add(t.name), true)));
+    return new THREE.AnimationClip(k, Math.max(...cs.map((c) => c.duration)), tracks);
+  });
+}
+
+/** Lines that hang from a creature (silk, a dragline, web threads): never its feet. */
+const HANGS = /silk|dragline|web|thread|strand|rope/i;
+/**
+ * J (2 Dec: "why is the spider still floating"): how far the creature's lowest foot sits above (or below) its origin,
+ * as posed now: its body's visible meshes, props, set pieces and hanging lines left out. The world stands it on that foot.
+ */
+export function footGap(root: THREE.Object3D, body: THREE.Object3D, skip: readonly THREE.Object3D[]): number {
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3();
+  body.traverseVisible((o) => {
+    if (!(o as THREE.Mesh).isMesh || HANGS.test(o.name)) return;
+    for (let p: THREE.Object3D | null = o; p && p !== root; p = p.parent) if (skip.includes(p) || HANGS.test(p.name)) return;
+    box.union(new THREE.Box3().setFromObject(o, false));
+  });
+  return box.isEmpty() ? 0 : box.min.y - root.position.y;
+}
+
 /** A file's props (`<prefix>_prey|chunk|crab|splash|fish`): shown only while a clip moves them, as the first model's are. */
 export function propsOf(root: THREE.Object3D, body: THREE.Object3D): THREE.Object3D[] {
   const prefix = body.name.split("_")[0] ?? "";
@@ -66,6 +99,12 @@ export class Guest {
   heading: number;
   private own: { r: number };
   private props: THREE.Object3D[];
+  private body: THREE.Object3D;
+  /** How far the origin is lifted so the lowest foot stands on the ground (at size 1). */
+  private lift = 0;
+  /** What a pose that reaches lower than the rest pose adds, so a foot never goes into the ground (checked 5 times a second). */
+  private dip = 0;
+  private dipLeft = 0;
   size = 1;
   state: "rest" | "move" | "act" | "dead" = "rest";
   /** The Creatures room's statuses: mood, health, dead (`status.ts`). */
@@ -86,6 +125,7 @@ export class Guest {
 
   private constructor(readonly id: string, public name: string, readonly url: string, root: THREE.Object3D, clips: THREE.AnimationClip[], readonly floor: boolean, readonly y: number, seed: number) {
     this.root = root;
+    clips = mergeParts(clips);
     this.clips = clips;
     this.mixer = new THREE.AnimationMixer(root);
     this.r = rng(seed);
@@ -107,6 +147,7 @@ export class Guest {
     this.sort = sortClips(facts);
     this.forward = this.sort.forward ?? 0;
     this.heading = this.forward;
+    this.body = body;
     this.props = propsOf(root, body);
     for (const p of setPieces(root, body, clips)) p.visible = false;
     this.own = { r: bodyRadius(body, this.props) };
@@ -119,6 +160,8 @@ export class Guest {
     const seed = [...id].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 11);
     const g = new Guest(id, name, url, gltf.scene, gltf.animations ?? [], opts.floor, opts.y, seed);
     g.restNow(1 + g.r() * 2);
+    g.mixer.update(0);
+    g.lift = -footGap(g.root, g.body, g.props);
     return g;
   }
 
@@ -131,6 +174,13 @@ export class Guest {
   place(x: number, z: number, ground: (x: number, z: number) => number | null) {
     this.base.set(x, this.floor ? ground(x, z) ?? this.y : this.y, z);
     this.root.position.copy(this.base);
+    if (this.floor) this.root.position.y += this.lift * this.size;
+  }
+  /** Its lowest foot's height above the ground under it now (tests: 0 = standing on it). */
+  feet(ground: (x: number, z: number) => number | null): number | null {
+    if (!this.floor) return null;
+    const g = ground(this.base.x, this.base.z);
+    return g === null ? null : Math.round((this.root.position.y + footGap(this.root, this.body, this.props) - g) * 100) / 100;
   }
 
   private inPlaceOf(name: string): THREE.AnimationClip | null {
@@ -211,7 +261,7 @@ export class Guest {
   /** Each frame: walk, turn, rest, act; stands on the ground; the clip plays. */
   step(dt: number, ground: (x: number, z: number) => number | null) {
     const pace = this.pace, t = dt * pace;
-    if (this.state === "dead") { this.root.position.copy(this.base); this.mixer.timeScale = pace; this.mixer.update(dt); return; }
+    if (this.state === "dead") { this.root.position.copy(this.base); if (this.floor) this.root.position.y += this.lift * this.size; this.mixer.timeScale = pace; this.mixer.update(dt); this.keepFeetUp(dt, ground); return; }
     if (this.state === "move" && this.target) {
       const p = this.base, dx = this.target[0] - p.x, dz = this.target[1] - p.z, far = Math.hypot(dx, dz);
       if (far < Math.max(0.6, this.radius * 0.5)) this.restNow();
@@ -237,13 +287,33 @@ export class Guest {
     }
     if (this.floor) { const g = ground(this.base.x, this.base.z); if (g !== null) this.base.y += (g - this.base.y) * Math.min(1, t * 6 + 0.05); }
     this.root.position.copy(this.base);
+    if (this.floor) this.root.position.y += this.lift * this.size;
     this.root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.heading - this.forward);
     this.mixer.timeScale = pace;
     this.mixer.update(dt);
+    this.keepFeetUp(dt, ground);
     if (this.props.length) {
       const on = (this.mixer as unknown as { _actions: THREE.AnimationAction[] })._actions.filter((a) => a.isRunning()).map((a) => a.getClip());
       for (const o of this.props) { const n = THREE.PropertyBinding.sanitizeNodeName(o.name); o.visible = on.some((c) => c.tracks.some((t) => t.name.startsWith(`${n}.`))); }
     }
+  }
+
+  /**
+   * The pose now may reach lower than the rest pose (a crouch, a leg stretched down): the body is raised so its lowest
+   * foot stays on the ground under it; a pose that lifts it (a leap) is left in the air.
+   */
+  private keepFeetUp(dt: number, ground: (x: number, z: number) => number | null) {
+    if (!this.floor) return;
+    this.dipLeft -= dt;
+    if (this.dipLeft <= 0) {
+      this.dipLeft = 0.2;
+      const g = ground(this.base.x, this.base.z);
+      if (g !== null) {
+        const low = this.root.position.y + footGap(this.root, this.body, this.props);
+        this.dip = Math.max(0, (g - low) / this.size);
+      }
+    }
+    this.root.position.y += this.dip * this.size;
   }
 
   stateNow(): GuestState {
