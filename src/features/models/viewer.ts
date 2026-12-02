@@ -24,6 +24,8 @@ import { AimOverlay } from "./aimOverlay";
 import { findShots, type AimSample, type AimShot } from "@/features/playtest/aim";
 import { Pace, Sun, SUN_DIR, watchInFrame } from "./engine/sun";
 import { GenWorld } from "./genWorld";
+import { PlaceWorld } from "./placeWorld";
+import type { PlaceFile } from "@/features/creatures/place";
 import { Guest, HeadLook, bodyRadius, footGap, mergeParts, setPieces, type Blow, type Foe, type GuestState, type Other } from "@/features/creatures/guest";
 import { CONTACT, SHAKE_MODES, knockOf, makeFighter, massOf, ringsOf, shakeAt, waveOf, windUpOf, type FightEvent, type Fighter, type ShakeMode } from "@/features/creatures/fight";
 import { Mind, natureOf, type Choice } from "@/features/creatures/mind";
@@ -280,7 +282,7 @@ export class ModelStage {
   private shaded = true;
   private plainLight: THREE.AmbientLight | null = null;
   /** 🌊 SIMVIEW part 2: the endless generated world round the creature (sea or land). */
-  private gen: GenWorld | null = null;
+  private gen: GenWorld | PlaceWorld | null = null;
   private clips: THREE.AnimationClip[] = [];
   /** 🎬 SIMONE: every clip the file carries (`clips` is what plays now). */
   private allClips: THREE.AnimationClip[] = [];
@@ -1678,6 +1680,55 @@ export class ModelStage {
     if (L) { this.mixer?.stopAllAction(); L.base = null; this.lifeRest(2); }
     this.dirty = true;
   }
+  /**
+   * 🌳 BIOMES (J, 2 Dec: "map the best parts of it and load in certain parts based on what i need"): the world becomes a
+   * real place cut from the one Minecraft seed (null: back to the generated world). Every creature is set down again in
+   * it: swimmers in its water, the rest on dry ground near the middle.
+   */
+  loadPlace(file: PlaceFile | null): boolean {
+    const w = this.world, root = this.root;
+    if (!w || !root) return false;
+    this.gen?.dispose();
+    const gen = file ? new PlaceWorld(file) : new GenWorld(w.water ? "sea" : "land");
+    this.gen = gen;
+    this.scene.add(gen.group);
+    w.env = gen.group;
+    w.grounds.clear();
+    gen.follow(0, 0);
+    const spot = (water: boolean, x: number, z: number, deep = 2): [number, number] => (water ? gen.nearestWater(x, z, deep) : null) ?? gen.nearestDry(x, z);
+    const [mx, mz] = spot(w.water, 0, 0, Math.min(4, Math.max(2, this.mainR * this.sized * 0.5)));
+    const dx = mx - w.base.x, dz = mz - w.base.z;
+    root.position.x += dx; root.position.z += dz;
+    root.position.y = w.water ? root.position.y : gen.groundAt(mx, mz);
+    w.base.set(mx, root.position.y, mz);
+    w.last.add(new THREE.Vector3(dx, 0, dz));
+    root.updateMatrixWorld(true);
+    w.person.position.set(mx + 4, gen.groundAt(mx + 4, mz + 4), mz + 4);
+    const ground = (x: number, z: number) => this.groundAt(x, z);
+    this.guests.forEach((g, i) => {
+      g.wet = { water: (x, z) => gen.waterAt(x, z), nearest: (x, z, deep) => gen.nearestWater(x, z, deep) };
+      const a = (i + 1) * 2.4, r = 4 + i * 1.5;
+      const [x, z] = spot(!!g.water, mx + Math.cos(a) * r, mz + Math.sin(a) * r, Math.min(4, Math.max(2, g.radius * 0.5)));
+      g.place(x, z, ground);
+    });
+    if (this.life) this.life.home.copy(w.base);
+    this.controls.target.set(mx, w.base.y + 1, mz);
+    this.whole.center.copy(this.controls.target);
+    if (file) { this.whole.radius = Math.max(140, (gen as PlaceWorld).place.half * 1.6); this.controls.maxDistance = Math.max(this.controls.maxDistance, this.whole.radius * 2); }
+    if (this.fish) this.spawnFish(mx, mz);
+    this.sun.stale = true;
+    this.dirty = true;
+    return true;
+  }
+  /** 🌳 BIOMES: which real place is loaded (its id), or null for the generated world. */
+  placeNow(): string | null { return this.gen instanceof PlaceWorld ? this.gen.id : null; }
+  /** Tests: the loaded place's block census and the ground/water/depth at a spot. */
+  placeState(x = 0, z = 0): { id: string; census: Record<string, number>; ground: number; water: number | null; depth: number; calls: number } | null {
+    const g = this.gen;
+    if (!(g instanceof PlaceWorld)) return null;
+    return { id: g.id, census: g.census(), ground: g.groundAt(x, z), water: g.waterAt(x, z), depth: g.place.depthAt(x, z), calls: g.stats().calls };
+  }
+
   /** J (2 Dec: "generate as big of an area as i need"): chunks out from the middle (1 = 96 blocks across … 12 = 800). */
   worldSize(): number | null { return this.gen?.radius ?? null; }
   setWorldSize(r: number) {
