@@ -27,9 +27,10 @@ import { GenWorld } from "./genWorld";
 import { PlaceWorld } from "./placeWorld";
 import type { PlaceFile } from "@/features/creatures/place";
 import { Guest, HeadLook, STAGE_PIECE, bodyRadius, footGap, mergeParts, setPieces, type Blow, type Foe, type GuestState, type Other } from "@/features/creatures/guest";
-import { CONTACT, SHAKE_MODES, closeGap, knockOf, makeFighter, massOf, reachNow, ringsOf, shakeAt, strikeGap, tipOf, waveOf, windUpOf, type FightEvent, type Fighter, type ShakeMode } from "@/features/creatures/fight";
+import { CONTACT, SHAKE_MODES, closeGap, contactOf, fleshGap, holdOn, knockOf, makeFighter, massOf, reachNow, ringsOf, shakeAt, strikeGap, tipOf, waveOf, windUpOf, type FightEvent, type Fighter, type ShakeMode } from "@/features/creatures/fight";
 import { MC_TUNE, TUNE, perceive, sensesDefault, sensesOf, setTune, type SenseOverride, type Senses, type Tune } from "@/features/creatures/senses";
 import { rigOf, shapeOf, type Shape } from "@/features/creatures/sensesBody";
+import { separateBodies, type Cap, type V3c } from "@/features/creatures/sensesContact";
 import { SenseView, type DragKind } from "@/features/creatures/sensesView";
 import { Mind, natureOf, type Choice } from "@/features/creatures/mind";
 import { makeSchools, stepFish, type Fish, type School } from "@/features/creatures/fish";
@@ -800,9 +801,9 @@ export class ModelStage {
       const them = T.foe.fighter?.(), tm = them?.mass ?? massOf(T.foe.radius()), n = Math.max(1e-6, far);
       /* 👁 SENSES: the blow lands only if its striking part touches the foe's body now (it may have moved away). */
       const me = this.mainFighter(); if (me) { this.shaped("main", me); me.heading = Math.atan2(dx, dz); }
-      const gap = me && them ? strikeGap(me, them) : close;
+      const touch = me && them ? contactOf(me, them) : null, gap = touch ? touch.gap : close;
       if (me && them && gap > reachNow(me)) { this.fightEvent({ kind: "whiff", from: "main", to: T.foe.id, at: tipOf(me) }); this.mainWhy = "missed"; return; }
-      const e: Extract<FightEvent, { kind: "hit" }> = { kind: "hit", from: "main", to: T.foe.id, at: me ? tipOf(me) : [w.base.x + (dx / n) * (n - T.foe.radius()), w.base.z + (dz / n) * (n - T.foe.radius())], gap, damage: Math.round((1.5 + 2.5 * Math.cbrt(mass)) * TUNE.damage * 10) / 10, knock: knockOf(mass, tm) * TUNE.knock, dir: [dx / n, dz / n], mass, speed: 1, blocked: false };
+      const e: Extract<FightEvent, { kind: "hit" }> = { kind: "hit", from: "main", to: T.foe.id, at: me ? tipOf(me) : [w.base.x + (dx / n) * (n - T.foe.radius()), w.base.z + (dz / n) * (n - T.foe.radius())], gap, damage: Math.round((1.5 + 2.5 * Math.cbrt(mass)) * TUNE.damage * 10) / 10, knock: knockOf(mass, tm) * TUNE.knock, dir: [dx / n, dz / n], mass, speed: 1, blocked: false, ...(touch ? { at3: touch.at.map((v) => Math.round(v * 1000) / 1000) as V3c } : {}) };
       this.fightEvent(e);
       const parts = T.foe.parts?.() ?? [];
       const killed = T.foe.hurt(e.damage, { from: "main", part: parts.length ? parts[Math.floor(Math.random() * parts.length)] : undefined, hit: e });
@@ -1317,6 +1318,7 @@ export class ModelStage {
       if (w) { const b = bodies[i++]!; w.base.x = b.x; w.base.z = b.z; }
       for (const g of this.guests) { const b = bodies[i++]!; g.base.x = b.x; g.base.z = b.z; g.root.position.x = b.x; g.root.position.z = b.z; }
     }
+    this.touchApart();
     /* The camera goes with the selected guest as it goes with the first model (only what it travels, not its sway). */
     if (led && from && !this.flyer?.on) { const d = led.base.clone().sub(from); this.camera.position.add(d); this.controls.target.add(d); }
     this.record(dt);
@@ -1344,7 +1346,10 @@ export class ModelStage {
   private teamLeft = 0;
   private frames: ReplayFrame[] = [];
   private lastHitAt: number | null = null;
-  private replaying: { from: number; to: number; at: number; end: ReplayFrame } | null = null;
+  private replaying: { from: number; to: number; at: number; end: ReplayFrame; pause: number; freeze: boolean; marked: boolean } | null = null;
+  /** 🥊 CONTACT: the last hit as it landed: where the part met the flesh, which way it knocked and how far the body really slid. */
+  private lastHit: { t: number; from: string; to: string; at3: V3c; dir: [number, number]; knock: number; gap: number; slid: number | null } | null = null;
+  private hitMarks: THREE.Group | null = null;
 
   /** Starts the loop if it had stopped (a still view), without losing the clock of a running one. */
   private wakeFights() { if (!this.raf) this.wakeLoop(); this.isDirty = true; }
@@ -1400,7 +1405,12 @@ export class ModelStage {
   /** A fighter with its striking part, reach and body from the model (fight.ts strikes part to body). */
   private shaped<F extends Fighter>(id: string, f: F): F {
     const s = this.shapeNow(id, true);
-    if (s) { f.tip = s.shape.tip; f.reach = s.senses.reach; f.body = s.shape.body; }
+    if (s) {
+      f.tip = s.shape.tip; f.reach = s.senses.reach; f.body = s.shape.body;
+      /* 🥊 CONTACT: its striking part's height and its body as capsules off the bones now; the ground under it. */
+      const c = this.creatureOf(id);
+      f.tipY = s.shape.tipY; f.caps = s.shape.caps.length ? s.shape.caps : undefined; f.grips = s.shape.grips || /snake|boa|crocodil|crab|shark|spider|cat/i.test(s.senses.species); f.gy = (c?.at.y ?? 0) - (f.y ?? 0);
+    }
     return f;
   }
   /** Who `id` notices now: in either sight cone, inside its hearing and the other's sound, or felt through the ground. */
@@ -1421,8 +1431,44 @@ export class ModelStage {
   }
   /** How far apart two bodies are held: in a fight, their narrower sides (so they can touch); else their whole width. */
   private apartR(id: string, r: number): number {
+    /* 🥊 CONTACT: a body read off its model is held apart by its flesh (`touchApart`), in a fight or not; the circle
+       only keeps its narrow core from stacking. */
+    const s = this.shapeNow(id);
+    if (s?.shape.caps.length) return Math.min(r, s.shape.core);
     const busy = id === "main" ? this.mainTask?.kind === "fight" : !!this.guest(id)?.fighter;
-    return busy ? Math.min(r, this.shapeNow(id)?.shape.core ?? r) : r;
+    return busy ? Math.min(r, s?.shape.core ?? r) : r;
+  }
+  /**
+   * 🥊 CONTACT (J: "they dont touch eachother"): every two bodies held apart where their flesh meets in 3D (capsules
+   * round the bones), so they touch, coil and bite at real distance and nothing passes through; then a fighter that
+   * just landed a hit keeps its grip on the other.
+   */
+  private touchApart() {
+    const w = this.world;
+    /* Their bodies as they are posed now (the step just moved and animated them). */
+    this.senseClock += 1;
+    type B = { id: string; x: number; z: number; r: number; gy: number; y: number; heading: number; caps: Cap[]; mass: number; set: (x: number, z: number) => void };
+    const all: B[] = [];
+    const add = (id: string, at: THREE.Vector3, r: number, heading: number, mass: number, set: (x: number, z: number) => void) => {
+      const s = this.shapeNow(id);
+      if (s?.shape.caps.length) all.push({ id, x: at.x, z: at.z, r, gy: at.y, y: 0, heading, caps: s.shape.caps, mass, set });
+    };
+    if (w) add("main", w.base, this.mainR * this.sized, this.life?.heading ?? 0, this.life ? massOf(this.mainR * this.sized) : 1e9, (x, z) => { w.base.x = x; w.base.z = z; });
+    for (const g of this.guests) add(g.id, g.base, g.radius, g.heading, g.mass, (x, z) => { g.base.x = x; g.base.z = z; g.root.position.x = x; g.root.position.z = z; if (g.fighter) { g.fighter.x = x; g.fighter.z = z; } });
+    for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
+      const a = all[i]!, b = all[j]!;
+      if (Math.hypot(b.x - a.x, b.z - a.z) > a.r + b.r + 0.5) continue;
+      const ax = a.x, az = a.z, bx = b.x, bz = b.z;
+      separateBodies(a, b);
+      if (a.x !== ax || a.z !== az) a.set(a.x, a.z);
+      if (b.x !== bx || b.z !== bz) b.set(b.x, b.z);
+    }
+    for (const g of this.guests) {
+      const f = g.fighter, them = g.foe?.fighter?.();
+      if (!f?.hold || !them) continue;
+      this.shaped(g.id, f); f.x = g.base.x; f.z = g.base.z;
+      if (holdOn(f, them)) { g.base.x = f.x; g.base.z = f.z; g.root.position.x = f.x; g.root.position.z = f.z; }
+    }
   }
   /** One creature's senses, for its pane and the tests: the values, the species' own, where the handles are (screen). */
   senseState(id: string) {
@@ -1515,7 +1561,11 @@ export class ModelStage {
     else if (e.kind === "death") amp = shakeAt(massOf(this.radiusOf(e.to)), 2, dist, "hit", this.shakeMode) * 0.8;
     this.shakeAmp = Math.min(1.5, Math.max(this.shakeAmp, amp));
     if (e.kind === "hit" || e.kind === "death" || (e.kind === "step" && e.mass > 0.6)) this.wave(p, e.kind === "step" ? e.mass : e.kind === "hit" ? e.mass : massOf(this.radiusOf(e.to)), e.kind === "step" ? 0.45 : 1);
-    if (e.kind === "hit") { this.lastHitAt = this.fightClock; this.damageLabel(p, e.damage, !!e.crit); }
+    if (e.kind === "hit") {
+      this.lastHitAt = this.fightClock; this.damageLabel(p, e.damage, !!e.crit);
+      const a3: V3c = e.at3 ?? [e.at[0], y + this.radiusOf(e.to) * 0.5, e.at[1]];
+      this.lastHit = { t: this.fightClock, from: e.from, to: e.to, at3: a3, dir: e.dir, knock: e.knock, gap: Math.round(e.gap * 1000) / 1000, slid: null };
+    }
     if (e.kind === "fall") this.damageLabel(p, e.damage, false);
     this.fightLog.push({ ...e, t: Math.round(this.fightClock * 100) / 100, shake: Math.round(amp * 1000) / 1000, dist: Math.round(dist * 10) / 10 });
     if (this.fightLog.length > 200) this.fightLog.splice(0, this.fightLog.length - 200);
@@ -1634,15 +1684,24 @@ export class ModelStage {
     while (this.frames.length && this.frames[0]!.t < this.fightClock - 5) this.frames.shift();
   }
   /** Replays the last hit: 2.5 s before it to 1 s after, at a third of the speed, then back to now. */
-  replayLastHit(): boolean {
+  replayLastHit(o: { freeze?: boolean } = {}): boolean {
     if (this.lastHitAt === null || this.frames.length < 4 || this.replaying) return false;
     const end = this.frames[this.frames.length - 1]!;
     const from = Math.max(this.frames[0]!.t, this.lastHitAt - 2.5), to = Math.min(end.t, this.lastHitAt + 1);
-    this.replaying = { from, to, at: from, end };
+    /* 🥊 CONTACT: how far the struck body really slid (its place at the hit to a second after), for the arrow. */
+    const H = this.lastHit, obj = H ? (H.to === "main" ? this.root : this.guest(H.to)?.root) : null;
+    if (H && obj) {
+      const at = (t: number) => (this.frames.find((f) => f.t >= t) ?? end).poses.find((x) => x.o === obj)?.p;
+      const p0 = at(H.t), p1 = at(Math.min(end.t, H.t + 1));
+      if (p0 && p1) H.slid = Math.round(Math.hypot(p1.x - p0.x, p1.z - p0.z) * 100) / 100;
+    }
+    this.replaying = { from, to, at: from, end, pause: 0, freeze: !!o.freeze, marked: false };
     this.wakeFights();
     return true;
   }
   replayingNow(): boolean { return !!this.replaying; }
+  /** Ends a replay now (a frozen one too) and puts the sandbox back as it is. */
+  endReplay() { if (!this.replaying) return; this.pose(this.replaying.end); this.replaying = null; this.markHit(false); this.dirty = true; }
   private pose(f: ReplayFrame) {
     for (const x of f.poses) {
       x.o.position.copy(x.p); x.o.quaternion.copy(x.q);
@@ -1653,16 +1712,70 @@ export class ModelStage {
       x.mixer.update(0);
     }
   }
+  /** 🥊 CONTACT: the replay's marks at the hit: a spark where the part met the flesh and an arrow the way (and as far as) it knocked. */
+  private markHit(on: boolean) {
+    if (!on && this.hitView) { this.camera.position.copy(this.hitView.p); this.controls.target.copy(this.hitView.t); this.hitView = null; }
+    if (this.hitMarks) { this.hitMarks.removeFromParent(); this.hitMarks.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose?.(); }); this.hitMarks = null; }
+    const H = this.lastHit;
+    if (!on || !H) return;
+    const g = new THREE.Group(); g.name = "sim_hit_marks";
+    const size = Math.max(0.25, 0.18 * this.radiusOf(H.to));
+    const hot = (c: number, o = 1) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, depthTest: false, depthWrite: false });
+    const core = new THREE.Mesh(new THREE.SphereGeometry(size * 0.45, 16, 12), hot(0xffffff)); core.name = "sim_spark";
+    const glow = new THREE.Mesh(new THREE.SphereGeometry(size, 20, 14), hot(0xffb030, 0.45));
+    g.add(core, glow);
+    /* Rays out of the spark (a star). */
+    for (let i = 0; i < 10; i++) {
+      const ray = new THREE.Mesh(new THREE.ConeGeometry(size * 0.12, size * 2.2, 6), hot(0xffd24a, 0.9));
+      const a = (i / 10) * Math.PI * 2, b = (i % 2 ? 0.5 : -0.4);
+      ray.position.set(Math.cos(a) * Math.cos(b), Math.sin(b), Math.sin(a) * Math.cos(b)).multiplyScalar(size * 1.4);
+      ray.lookAt(new THREE.Vector3()); ray.rotateX(-Math.PI / 2);
+      g.add(ray);
+    }
+    g.position.set(H.at3[0], H.at3[1], H.at3[2]);
+    /* The knock: from the contact, the way the blow pushed, as long as the body really slid (at least its size). */
+    const len = Math.max(size * 3, H.slid ?? H.knock * 4);
+    const arrow = new THREE.ArrowHelper(new THREE.Vector3(H.dir[0], 0, H.dir[1]).normalize(), new THREE.Vector3(), len, 0xff3b30, Math.min(len * 0.35, size * 2.5), size * 1.2);
+    arrow.name = "sim_knock_arrow";
+    arrow.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m) { m.depthTest = false; m.transparent = true; } o.renderOrder = 10; });
+    g.add(arrow);
+    g.traverse((o) => { o.renderOrder = 10; });
+    this.scene.add(g);
+    this.hitMarks = g;
+    /* The view turns to the hit (moved, not swung: it keeps its angle) and goes back when the replay ends. */
+    if (!this.flyer?.on) {
+      this.hitView = { p: this.camera.position.clone(), t: this.controls.target.clone() };
+      const d = g.position.clone().sub(this.controls.target), want = Math.max(4, 10 * size);
+      this.camera.position.add(d); this.controls.target.copy(g.position);
+      const off = this.camera.position.clone().sub(g.position), k = off.length();
+      if (k > want) this.camera.position.copy(g.position).add(off.multiplyScalar(want / k));
+    }
+  }
+  private hitView: { p: THREE.Vector3; t: THREE.Vector3 } | null = null;
   private stepReplay(dt: number) {
     const R = this.replaying!;
+    /* 🥊 CONTACT: at the moment of the hit the replay holds (a second; or until asked, frozen) with its spark and arrow. */
+    if (R.pause > 0) { R.pause -= dt; this.shakeAmp = 0; this.dirty = true; if (R.pause > 0) return; }
     R.at += dt / 3;
-    if (R.at >= R.to) { this.pose(R.end); this.replaying = null; this.dirty = true; return; }
+    if (!R.marked && this.lastHitAt !== null && R.at >= this.lastHitAt) {
+      R.marked = true; R.at = this.lastHitAt; R.pause = R.freeze ? Infinity : 1.2;
+      this.pose(this.frames.find((x) => x.t >= R.at) ?? R.end); this.markHit(true); this.dirty = true; return;
+    }
+    if (R.at >= R.to) { this.pose(R.end); this.replaying = null; this.markHit(false); this.dirty = true; return; }
     const f = this.frames.find((x) => x.t >= R.at) ?? R.end;
     this.pose(f);
     this.shakeAmp = 0;
     this.dirty = true;
   }
 
+  /** 🥊 CONTACT: each fighter's flesh gap to its foe now (3D; negative overlaps), whether it holds on, its capsules and head pitch. */
+  private contactNow() {
+    const r3 = (v: number) => Math.round(v * 1000) / 1000;
+    return this.guests.filter((g) => g.fighter && g.foe).map((g) => {
+      const f = this.shaped(g.id, g.fighter!), them = g.foe!.fighter?.(), s = this.shapeNow(g.id);
+      return { id: g.id, foe: g.foe!.id, gap: them ? r3(fleshGap(f, them)) : null, part: them ? r3(contactOf(f, them).gap) : null, hold: r3(f.hold ?? 0), phase: f.phase, caps: f.caps?.length ?? 0, onGround: f.onGround && (them?.onGround ?? true), pitch: r3(s?.shape.pitch ?? 0), tipY: r3(f.tipY ?? 0) };
+    });
+  }
   /** The fights now (tests and the pane): each fighter, the shake, the rings drawn, the last events. */
   fightState() {
     const r2 = (v: number) => Math.round(v * 100) / 100;
@@ -1672,6 +1785,8 @@ export class ModelStage {
       fighters: [...(this.world ? [{ id: "main", hp: this.status.hp, maxHp: this.status.maxHp, dead: this.status.dead, mass: r2(massOf(this.mainR * this.sized)), phase: this.mainTask?.kind === "fight" ? (this.mainTask.winding ? "windup" : "fight") : "", foe: this.mainTask?.foe.id ?? null, at: this.world.base.toArray().map(r2), r: r2(this.mainR * this.sized), rings: ring("main") }] : []),
         ...this.guests.map((g) => ({ id: g.id, hp: g.status.hp, maxHp: g.status.maxHp, dead: g.status.dead, mass: r2(g.mass), phase: g.fighter?.phase ?? "", foe: g.foe?.id ?? null, at: g.base.toArray().map(r2), r: r2(g.radius), rings: ring(g.id) }))],
       waves: this.waves.length, events: this.fightLog.slice(-60),
+      lastHit: this.lastHit, marks: this.hitMarks ? { spark: this.hitMarks.position.toArray().map(r2), arrow: !!this.hitMarks.getObjectByName("sim_knock_arrow") } : null,
+      contact: this.contactNow(),
     };
   }
 

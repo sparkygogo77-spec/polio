@@ -119,9 +119,10 @@ const len = (a: V3) => Math.hypot(a[0], a[1], a[2]);
 const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
 /** The two eye directions (unit, world) for a head looking along yaw `yaw` (0 = +z) and pitch 0: each turned out by `axis`. */
-export function eyeDirs(yaw: number, axisDeg: number): [V3, V3] {
-  const a = (axisDeg * Math.PI) / 180;
-  return [[Math.sin(yaw + a), 0, Math.cos(yaw + a)], [Math.sin(yaw - a), 0, Math.cos(yaw - a)]];
+export function eyeDirs(yaw: number, axisDeg: number, pitch = 0): [V3, V3] {
+  /* 🥊 CONTACT: the cones tip up and down with the head bone (pitch: up is positive). */
+  const a = (axisDeg * Math.PI) / 180, cp = Math.cos(pitch), sp = Math.sin(pitch);
+  return [[Math.sin(yaw + a) * cp, sp, Math.cos(yaw + a) * cp], [Math.sin(yaw - a) * cp, sp, Math.cos(yaw - a) * cp]];
 }
 /** Whether a point (with a body radius `r`) lies inside one eye's cone. */
 export function inCone(eye: V3, dir: V3, halfDeg: number, range: number, p: V3, r = 0): boolean {

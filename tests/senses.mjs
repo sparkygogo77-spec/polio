@@ -72,7 +72,7 @@ check("13. A hit lands where the striking part is", touching.length > 0 && touch
 /* Settings: damage and knockback multiply; Reset to Minecraft puts 1× back. */
 const once = () => { const a = makeFighter({ id: "a", name: "spider", x: 0, z: 0, r: 0.5, walk: 2 }, rng(7)), b = makeFighter({ id: "b", name: "spider", x: 2.5, z: 0, heading: Math.PI, r: 0.5, walk: 2 }, rng(8)); return duel(a, b, { seconds: 30, rand: rng(10) }).events.find((e) => e.kind === "hit" && !e.crit); };
 const base = once(); setTune({ damage: 2, knock: 3 }); const doubled = once(); setTune(MC_TUNE);
-check("14. Settings: damage 2× doubles a hit, knockback 3× triples it; Reset to Minecraft is 1× everywhere", !!base && !!doubled && Math.abs(doubled.damage - base.damage * 2) < 0.02 && Math.abs(doubled.knock - base.knock * 3) < 1e-6 && Object.values(TUNE).every((v) => v === 1), JSON.stringify({ base: base && [base.damage, base.knock], doubled: doubled && [doubled.damage, doubled.knock] }));
+check("14. Settings: damage 2× doubles a hit, knockback 3× triples it; Reset to Minecraft is 1× everywhere", !!base && !!doubled && Math.abs(doubled.damage - base.damage * 2) < 0.02 && Math.abs(doubled.knock - base.knock * 3) < 0.0021 /* knock is rounded to 0.001 */ && Object.values(TUNE).every((v) => v === 1), JSON.stringify({ base: base && [base.damage, base.knock], doubled: doubled && [doubled.damage, doubled.knock] }));
 void tipOf;
 
 /* J (21:10): "the titanaboa sent it insanely far": knock-back scales with the real hit and stays inside Minecraft-like limits. */
