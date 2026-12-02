@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T22:00:00Z",
+  "added": [
+    {
+      "words": "The sandbox's model picker shows each animal once (Spider, Spider crab, Shark, Kraken, Mammoth, Orangutan, Titanoboa); pick one, then its Type and its Colour. Every variant now has the animal's whole set of moves (borrowed from a sibling with the same body, or made), and a spider in water swims, rising and sinking, instead of standing on the sea bed. The pane's All clips says where each move came from",
+      "where": "[data-sandbox-add]",
+      "open": [],
+      "in": "/builder",
+      "explain": "You picked one of many spider files that had a single animation and stood on the sea floor; you asked for one Spider with type and recolour variants, all able to move every way, swimming in water."
+    }
+  ],
+  "removed": []
+}

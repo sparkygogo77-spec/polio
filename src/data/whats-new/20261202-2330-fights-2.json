@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T23:30:00Z",
+  "added": [
+    {
+      "words": "Fights follow Minecraft's numbers: every creature has the health and attack damage of the Minecraft mob it is matched to (a spider 16 health and 2 damage, a mammoth fights like a ravager, 100 and 12), knockback is the game's 0.4 push with a small lift and falls back under the game's gravity, 0.5 s of invulnerability after each hit, armour takes its share, a spider leaps and its falling strike is a critical (× 1.5), a fall over 3 blocks hurts; each hit shows its damage over the creature as a number and in hearts",
+      "where": "[data-fights]",
+      "open": [],
+      "in": "Model view (any creature's sandbox with two or more creatures)",
+      "explain": "You asked for perfect fight physics to Minecraft and damage that makes sense."
+    }
+  ],
+  "removed": []
+}
