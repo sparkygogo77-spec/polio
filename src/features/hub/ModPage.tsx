@@ -34,6 +34,8 @@ import { MOD_SECTIONS, modLibrary, questionsFor, sceneOf, statesOf, type AnimSet
 import { openModel as openWorkspaceModel } from "@/features/models/float/open";
 import { groupAnimations, shownSets, type AnimGroup } from "./animGroups";
 import { FirstPersonCard, FpClipLinks, fpClipsFor } from "./FirstPerson";
+import mobTable from "@/data/mobset.json";
+import { CARD_PX, poseTile } from "@/features/models/poseTile";
 
 const FeedView = React.lazy(() => import("@/features/feed/FeedView").then((m) => ({ default: m.FeedView })));
 
@@ -110,7 +112,7 @@ function openInView(mod: string, modName: string, f: LibFile, set: readonly LibF
 /** The newest .glb of a model (the sandbox draws .glb only). */
 const glbOf = (m: LibModel): LibFile | null => (m.cover?.ext === "glb" ? m.cover : m.anims.flatMap((a) => a.files).filter((f) => f.ext === "glb").sort((a, b) => b.at - a.at)[0] ?? null);
 /** J, 1 Dec: "put everything into a shaded simulation … it should open in the workspace not taking the whole page": the creature opens in the workspace's model window, in its own scene (`viewer.ts` `setWorld`, from the file's address). */
-const openSandbox = (mod: string, modName: string, m: LibModel) => { const f = glbOf(m); if (f) openInView(mod, modName, f, [f]); };
+const openSandbox = (mod: string, modName: string, m: LibModel) => { const s = shownFile(m); const f = s?.ext === "glb" ? s : glbOf(m); if (f) openInView(mod, modName, f, [f]); };
 
 const press: React.CSSProperties = { cursor: "pointer", transition: "transform 90ms ease, border-color 120ms ease" };
 const down = { onPointerDown: (e: React.PointerEvent<HTMLElement>) => { e.currentTarget.style.transform = "scale(0.97)"; }, onPointerUp: (e: React.PointerEvent<HTMLElement>) => { e.currentTarget.style.transform = ""; }, onPointerLeave: (e: React.PointerEvent<HTMLElement>) => { e.currentTarget.style.transform = ""; } };
@@ -127,6 +129,27 @@ function PicOf({ url, size, tint }: { url: string; size: number | string; tint: 
       {src ? <img src={src} alt="" draggable={false} style={{ width: "100%", height: "100%", objectFit: "contain" }} /> : <Box size={28} style={{ color: tint, opacity: 0.7 }} />}
     </span>
   );
+}
+
+/**
+ * 🖼 SHOWCASE (J, 2 Dec ~22:45: "i want the better angles of my models … just show me my latest designed spider model
+ * which would go in the sandbox"): the file a creature's card shows and opens: the sandbox's own pick for that species
+ * (`mobset.json` default: the spider is his orb-weaver-legged one, no tunnel), else its newest .glb, else its cover.
+ */
+export function shownFile(m: LibModel): LibFile | null {
+  if (m.kind !== "Creature") return m.cover;
+  const def = (mobTable as { species?: Record<string, { default?: string }> }).species?.[m.id.replace(/^creature:/, "")]?.default;
+  const all = m.anims.flatMap((a) => a.files);
+  return (def ? all.find((f) => f.path === def) : undefined) ?? glbOf(m) ?? m.cover;
+}
+/** A creature card's picture: the model itself drawn shaded, close, from its best angle, in its signature pose
+ *  (GROUNDUP's tile renderer, bigger); the Helper's picture while it draws or when it cannot. */
+function CardPic({ mod, f, tint }: { mod: string; f: LibFile | null; tint: string }) {
+  const url = f && f.ext === "glb" ? modelUrl(mod, f.path) : null;
+  const [src, setSrc] = React.useState<string | null>(null);
+  React.useEffect(() => { let gone = false; setSrc(null); if (url) void poseTile(url, CARD_PX).then((x) => { if (!gone) setSrc(x); }); return () => { gone = true; }; }, [url]);
+  if (!src) return <Pic mod={mod} f={f} size="100%" tint={tint} />;
+  return <span data-hub-pic="pose" style={{ ...picBox("100%"), background: "radial-gradient(circle at 50% 42%, rgba(120,140,190,0.28), rgba(10,12,24,0.9) 72%)" }}><img src={src} alt="" draggable={false} style={{ width: "100%", height: "100%", objectFit: "contain" }} /></span>;
 }
 
 /** The head: his models turning on one ring round the mod's lantern (transform only: nothing repaints). */
@@ -160,6 +183,7 @@ function ModelCard({ mod, modName, m, tint, done, look }: { mod: string; modName
   const poster = look.style === "poster";
   const inner = Math.max(0, look.round - (poster ? 0 : 4));
   const glb = glbOf(m);
+  const shown = shownFile(m);
   /* 🎬 SIMSTUDIO part 1 (J, 1 Dec: "I should be able to scrap them"): Scrap asks once, then the model goes to the Trash. */
   const [sure, setSure] = React.useState(false);
   const scene = sceneOf(m.id);
@@ -170,9 +194,9 @@ function ModelCard({ mod, modName, m, tint, done, look }: { mod: string; modName
     <div data-hub-model={m.id} data-card-style={look.style} data-marked={marked ? "" : undefined} data-done={done ? "" : undefined} onContextMenu={onMark}
       title={marked ? "Marked for your prompt: right-click to unmark" : "Right-click to mark it for a prompt (several at once)"}
       style={{ ...frameOf(look), opacity: done ? 0.7 : 1, ...(marked ? { borderColor: LAMP, boxShadow: `0 0 0 2px ${LAMP}, 0 0 22px ${LAMP}66` } : {}) }}>
-      <button type="button" data-hub-model-open={m.id} disabled={!m.cover} title={m.cover ? `Open ${m.name} in the Model view` : `${m.name}: no file yet`} onClick={() => m.cover && openInView(mod, modName, m.cover, m.anims.flatMap((a) => a.files).length ? m.anims.flatMap((a) => a.files) : [m.cover])} {...down}
+      <button type="button" data-hub-model-open={m.id} disabled={!m.cover} title={m.cover ? `Open ${m.name} in the Model view` : `${m.name}: no file yet`} onClick={() => shown && openInView(mod, modName, shown, m.anims.flatMap((a) => a.files).length ? m.anims.flatMap((a) => a.files) : [shown])} {...down}
         style={{ ...press, position: "relative", padding: 0, border: "none", background: "transparent", cursor: m.cover ? "pointer" : "default", borderRadius: inner, overflow: "hidden" }}>
-        <Pic mod={mod} f={m.cover} size="100%" tint={tint} />
+        <CardPic mod={mod} f={shown} tint={tint} />
         {poster ? (
           <span data-card-poster-name="" style={{ position: "absolute", left: 0, right: 0, bottom: 0, display: "flex", flexDirection: "column", padding: "28px 12px 10px", textAlign: "left", background: "linear-gradient(transparent, rgba(4,3,12,0.92))" }}>
             <span style={{ color: INK, font: `800 16px ${SANS}` }}>{m.name}</span>

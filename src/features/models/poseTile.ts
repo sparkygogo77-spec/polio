@@ -18,6 +18,8 @@ export const SIGNATURE: readonly { species: RegExp; clip: RegExp; words: string;
   { species: /kraken|squid|octo/i, clip: /hunt|strangle/i, words: "arms spread in the hunt" },
   { species: /mammoth/i, clip: /charge|trumpet|threat|tusk|swipe/i, words: "trunk raised, tusks forward (charge)" },
   { species: /spider|huntsman/i, clip: /pounce|threat|rear/i, words: "front legs reared (pounce)" },
+  /* 🖼 SHOWCASE: 🧰 MODELFIX2's Purussaurus: high on its legs, jaws wide (croc_threat) */
+  { species: /croc|purussaurus|caiman|gator/i, clip: /threat|bite/i, words: "high on its legs, jaws wide (threat)" },
 ];
 const ANY = /threat|roar|rear|strike|attack|bite/i;
 
@@ -29,17 +31,21 @@ export function signatureClip(url: string, names: readonly string[]): string | n
 }
 
 const made = new Map<string, Promise<string | null>>();
+/** 🖼 SHOWCASE: the Models cards ask for a bigger picture than the sandbox tiles. */
+export const CARD_PX = 360;
 let chain: Promise<unknown> = Promise.resolve();
 let renderer: THREE.WebGLRenderer | null = null;
 const PX = 192;
+const HEAD = /(^|_)head$|_head_|cephalo|carapace$/i;
 
 /** The tile's picture (a data URL), drawn once per file; null when it cannot be drawn (no WebGL, the file refused). */
-export function poseTile(url: string): Promise<string | null> {
-  let p = made.get(url);
+export function poseTile(url: string, px = PX): Promise<string | null> {
+  const key = `${px}|${url}`;
+  let p = made.get(key);
   if (!p) {
-    p = chain.then(() => draw(url)).catch(() => null);
+    p = chain.then(() => draw(url, px)).catch(() => null);
     chain = p;
-    made.set(url, p);
+    made.set(key, p);
   }
   return p;
 }
@@ -55,7 +61,7 @@ function bodyBox(root: THREE.Object3D): THREE.Box3 {
   return b;
 }
 
-async function draw(url: string): Promise<string | null> {
+async function draw(url: string, px: number): Promise<string | null> {
   if (typeof document === "undefined") return null;
   const gltf = await new GLTFLoader().loadAsync(url);
   const root = gltf.scene;
@@ -90,19 +96,34 @@ async function draw(url: string): Promise<string | null> {
   const rim = new THREE.DirectionalLight(0x9fc8ff, 1.1);
   rim.position.set(mid.x - size.length(), mid.y + size.length() * 0.4, mid.z - size.length());
   scene.add(rim);
-  /* Close, on its side: the camera looks across the body's longer side, a little from the front and above. */
-  const side = size.x >= size.z ? new THREE.Vector3(0.3, 0.12, 1) : new THREE.Vector3(1, 0.12, 0.3);
+  /* 🖼 SHOWCASE (J, 2 Dec ~22:45: "i want the better angles of my models"): a three-quarter view from in front: the
+     front is where its head is (else the long side's end), the camera ~40° round from the head toward its side and a
+     little above, then pulled in until the whole body just fills the square (its 8 box corners all inside). */
+  let head: THREE.Object3D | null = null;
+  root.traverse((o) => { if (!head && HEAD.test(o.name)) head = o; });
+  const hp = head ? (head as THREE.Object3D).getWorldPosition(new THREE.Vector3()) : null;
+  const front = hp ? new THREE.Vector3(hp.x - mid.x, 0, hp.z - mid.z) : new THREE.Vector3();
+  if (front.lengthSq() < 1e-6) front.set(size.x >= size.z ? 1 : 0, 0, size.x >= size.z ? 0 : 1);
+  front.normalize();
+  const sideways = new THREE.Vector3(-front.z, 0, front.x);
+  const dir = front.clone().multiplyScalar(Math.cos(0.7)).addScaledVector(sideways, Math.sin(0.7)).setY(0.42).normalize();
   const cam = new THREE.PerspectiveCamera(30, 1, 0.01, 1e4);
-  const span = Math.max(size.x, size.y, size.z) * 0.5;
-  const dist = span / Math.tan(THREE.MathUtils.degToRad(15)) * 0.92;
-  cam.position.copy(mid).add(side.normalize().multiplyScalar(dist));
+  const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z));
+  let dist = size.length() * 3;
+  for (let k = 0; k < 24; k++) {
+    cam.position.copy(mid).addScaledVector(dir, dist); cam.lookAt(mid); cam.near = dist / 100; cam.far = dist * 10; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+    const reach = Math.max(...corners.map((c) => { const p = c.clone().project(cam); return Math.max(Math.abs(p.x), Math.abs(p.y)); }));
+    dist *= reach / 0.9;
+    if (Math.abs(reach - 0.9) < 0.01) break;
+  }
+  cam.position.copy(mid).addScaledVector(dir, dist);
   cam.lookAt(mid);
   cam.near = dist / 50; cam.far = dist * 10; cam.updateProjectionMatrix();
   try {
     renderer ??= new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
   } catch { return null; }
   renderer.setPixelRatio(1);
-  renderer.setSize(PX, PX, false);
+  renderer.setSize(px, px, false);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.setClearColor(0x000000, 0);

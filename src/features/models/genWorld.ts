@@ -9,6 +9,12 @@ import * as THREE from "three";
 import { CHUNK, COLOURS, LAND_WATER, RADIUS, blockAt, chunksAround, columnDepth, heightAt, nearestDry, nearestWater, plantsOf, waterAt, type Ground } from "@/features/creatures/terrain";
 
 const BLOCK = new THREE.BoxGeometry(1, 1, 1);
+/**
+ * 🖼 SHOWCASE (J, 2 Dec ~22:45: "also the water isnt the same"): the one water look, the ocean sandbox's, used by every
+ * world (the generated sea and land, and every Load place): see-through blue, smooth on top, seen from both sides.
+ */
+export const WATER = { color: "#2f7fb0", opacity: 0.55, roughness: 0.15 } as const;
+export const waterMaterial = (): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ color: WATER.color, transparent: true, opacity: WATER.opacity, roughness: WATER.roughness, side: THREE.DoubleSide, depthWrite: false });
 /** Two crossed planes, 1 block, standing on y 0. */
 const CROSS = (() => {
   const a = new THREE.PlaneGeometry(0.9, 1).translate(0, 0.5, 0), b = a.clone().rotateY(Math.PI / 2);
@@ -38,7 +44,7 @@ export class GenWorld {
     /* 🌊 SIMVIEW3: the land has lakes now, so its water plane is drawn too (under dry ground it never shows). */
     this.surface = ground === "sea" ? 0 : LAND_WATER;
     {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(CHUNK, CHUNK).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: "#2f7fb0", transparent: true, opacity: 0.55, roughness: 0.15, side: THREE.DoubleSide, depthWrite: false }));
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(CHUNK, CHUNK).rotateX(-Math.PI / 2), waterMaterial());
       m.name = "gen_water";
       m.scale.set(RADIUS * 2 + 3, 1, RADIUS * 2 + 3);
       this.water = m;

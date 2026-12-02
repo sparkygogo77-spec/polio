@@ -1,0 +1,35 @@
+{
+  "commit": "lane",
+  "at": "2026-12-03T00:30:00Z",
+  "added": [
+    {
+      "words": "🖼 The Models cards show each creature drawn shaded in its own colours, close up from three-quarters in front, in its signature pose (titanoboa reared, croc jaws wide); the Spider card is your orb-weaver-legged spider, with no tunnel",
+      "where": "[data-hub-model]",
+      "open": [],
+      "in": "Home → Lanterns → Models",
+      "explain": "You asked for better angles of your models and your chosen spider on its own."
+    },
+    {
+      "words": "The croc (Purussaurus) is a species in the sandbox picker, with all its clips; its death roll is an attack, not its death",
+      "where": "[data-sandbox-strip]",
+      "open": [],
+      "in": "Model view (a creature's sandbox), Add a model",
+      "explain": "You asked for the croc in the sandbox."
+    },
+    {
+      "words": "Thoughts over the creatures are Minecraft name tags: a see-through dark box with white text just over the creature's head, smaller the further away",
+      "where": "[data-sandbox-strip]",
+      "open": [],
+      "in": "Model view (a creature's sandbox), Thoughts over them",
+      "explain": "You said the tag was far higher than it should be and asked for a real in-game name tag."
+    },
+    {
+      "words": "Load place water (Beach, Ocean, Reef …) is the ocean sandbox's own water: the same light see-through blue, smooth on top, no dark block grid",
+      "where": "[data-place-select]",
+      "open": [],
+      "in": "Model view (a creature's sandbox), Load place",
+      "explain": "You said the water isn't the same."
+    }
+  ],
+  "removed": []
+}

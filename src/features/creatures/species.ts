@@ -24,7 +24,7 @@ const words = (s: string): string => { const w = s.replace(/[_-]+/g, " ").replac
 const AGES: Record<string, string> = { baby: "baby", hatchling: "baby", calf: "baby", pup: "baby", young: "young", juvenile: "young", adolescent: "adolescent", teen: "adolescent", adult: "adult", elder: "adult" };
 const AGE_ORDER = ["adult", "adolescent", "young", "baby"];
 /** Words that only name the creature (the folder already does). */
-const LEAD = /^(mega|megalodon|shark|mammoth|spidercrab|spiderlegs|spider|crab|kraken|orangutan|titanoboa|sc|spiderhunt2?)$/;
+const LEAD = /^(mega|megalodon|shark|mammoth|spidercrab|spiderlegs|spider|crab|kraken|orangutan|titanoboa|croc|purussaurus|sc|spiderhunt2?)$/;
 
 /** The species of a path: its folder under creatures/ ("creatures/Spider_Crab/x.glb" → "spidercrab"). */
 export const speciesOf = (path: string): string => (path.split("/")[1] ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");

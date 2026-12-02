@@ -7,9 +7,11 @@
 import * as THREE from "three";
 import { Place, colourOf, type PlaceFile } from "@/features/creatures/place";
 import { Standins } from "@/features/creatures/standins";
+import { waterMaterial } from "./genWorld";
 
 const BLOCK = new THREE.BoxGeometry(1, 1, 1);
-const SLAB = new THREE.BoxGeometry(1, 0.9, 1).translate(0, -0.05, 0);
+/** 🖼 SHOWCASE: a water top: one flat square at the water's surface (no sides, so neighbours never stack into a dark grid). */
+const TOP = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 const CROSS = (() => {
   const a = new THREE.PlaneGeometry(0.9, 1).translate(0, 0.5, 0), b = a.clone().rotateY(Math.PI / 2);
   const g = new THREE.BufferGeometry();
@@ -33,7 +35,8 @@ export class PlaceWorld {
   private blockMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 });
   private leafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, transparent: true, opacity: 0.92 });
   private plantMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, side: THREE.DoubleSide });
-  private waterMat = new THREE.MeshStandardMaterial({ color: "#2f7fb0", transparent: true, opacity: 0.55, roughness: 0.15, depthWrite: false });
+  /* 🖼 SHOWCASE: the ocean sandbox's own water (`genWorld.ts` WATER), not a darker copy */
+  private waterMat = waterMaterial();
 
   readonly mobs: Standins;
   /** `mobs`: who lives here (seeded places carry their own); the stand-in kinds walk about, the rest are J's models. */
@@ -100,7 +103,7 @@ export class PlaceWorld {
       }
     }
     const m = new THREE.Matrix4(), c = new THREE.Color();
-    const make = (geo: THREE.BufferGeometry, mat: THREE.Material, cells: number[], name: string, yOff = 0) => {
+    const make = (geo: THREE.BufferGeometry, mat: THREE.Material, cells: number[], name: string, yOff = 0, tint = true) => {
       const n = cells.length / 3;
       if (!n) return;
       const im = new THREE.InstancedMesh(geo, mat, n);
@@ -109,6 +112,7 @@ export class PlaceWorld {
         const x = i - p.ox, y = p.yOf(j), z = k - p.oz;
         m.makeTranslation(x + 0.5, y + yOff, z + 0.5);
         im.setMatrixAt(q, m);
+        if (!tint) continue;
         const nm = p.name(i, j, k);
         c.set(colourOf(nm)).offsetHSL(0, 0, ((((i * 7 + k * 13 + j * 5) % 5) + 5) % 5 - 2) * 0.012);
         /* grass tops: the side of a grass block reads as dirt under its top */
@@ -124,7 +128,8 @@ export class PlaceWorld {
     make(BLOCK, this.blockMat, solid, "place_blocks", 0.5);
     make(BLOCK, this.leafMat, leaves, "place_leaves", 0.5);
     make(CROSS, this.plantMat, plants, "place_plants", 0);
-    make(SLAB, this.waterMat, water, "place_water", 0.5);
+    /* 🖼 SHOWCASE: water tops at the block's top, untinted (the block colour times the water's blue made it navy) */
+    make(TOP, this.waterMat, water, "place_water", 1, false);
     this.built++;
     return g;
   }

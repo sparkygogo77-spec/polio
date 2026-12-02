@@ -24,7 +24,7 @@ export const creatureOf = (path: string): string => (path.split("/")[1] ?? "").t
 /** Life stages in order (J's rule, 1 Dec: every creature gets baby, young, adolescent, adult). */
 export const STAGES = ["baby", "young", "adolescent", "adult"] as const;
 const STAGE_WORDS: Record<string, string> = { baby: "baby", hatchling: "baby", calf: "baby", pup: "baby", young: "young", juvenile: "young", adolescent: "adolescent", teen: "adolescent", adult: "adult", elder: "adult" };
-const PREFIX = /^(mega|megalodon|shark|mammoth|spidercrab|spider|crab|sc)$/;
+const PREFIX = /^(mega|megalodon|shark|mammoth|spidercrab|spider|crab|croc|sc)$/;
 
 /**
  * J, 1 Dec ~20:35 ("name them better"): a file name in plain words. "mammoth_r3_t6_baby" → "Take 6 · baby · round 3";

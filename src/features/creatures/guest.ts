@@ -51,6 +51,27 @@ export function footGap(root: THREE.Object3D, body: THREE.Object3D, skip: readon
   return box.isEmpty() ? 0 : box.min.y - root.position.y;
 }
 
+/**
+ * 🖼 SHOWCASE (J, 2 Dec ~22:50: "its prompt tag is way higher than it should be, make it look like a actual in game
+ * minecraft name tag right over its head"): where a creature's name tag sits, as posed now: over its head (the part
+ * named head, else the body's middle), just above the top of its body (props and hanging lines left out).
+ */
+const heads = new WeakMap<THREE.Object3D, THREE.Object3D | null>();
+export function tagSpot(root: THREE.Object3D, body: THREE.Object3D, skip: readonly THREE.Object3D[], out = new THREE.Vector3()): THREE.Vector3 | null {
+  const box = new THREE.Box3();
+  for (const b of partBoxes(root, body, skip)) box.union(b);
+  if (box.isEmpty()) return null;
+  let head = heads.get(body);
+  if (head === undefined) {
+    head = null;
+    body.traverse((o) => { if (!head && /(^|_)head$|_head_|cephalo|carapace$/i.test(o.name)) head = o; });
+    heads.set(body, head);
+  }
+  if (head) { (head as THREE.Object3D).getWorldPosition(out); if (!box.containsPoint(out.clone().setY(box.min.y))) box.getCenter(out); }
+  else box.getCenter(out);
+  return out.setY(box.max.y);
+}
+
 type Ground = (x: number, z: number) => number | null;
 /** Its parts' boxes as posed now (body meshes only: props, set pieces and hanging lines left out). */
 function partBoxes(root: THREE.Object3D, body: THREE.Object3D, skip: readonly THREE.Object3D[]): THREE.Box3[] {
@@ -930,6 +951,8 @@ export class Guest {
   }
   /** 🦶 GROUNDUP (tests): its contact gap on the pose drawn now. */
   contact(ground: (x: number, z: number) => number | null) { return contactGap(this.root, this.body, this.props, ground); }
+  /** 🖼 SHOWCASE: just over its head, at the top of its body (its name tag's spot). */
+  tagAt(out?: THREE.Vector3): THREE.Vector3 | null { return tagSpot(this.root, this.body, this.props, out); }
   /** Its lowest contact's height above the ground under that part, after it was stood (tests: 0 = touching). */
   lastGap: number | null = null;
   private readonly bend: Bend;
