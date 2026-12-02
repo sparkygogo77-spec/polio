@@ -212,12 +212,12 @@ export class ModelStage {
   /**
    * 🪟 WORKSPACE5 (J: "the others need to be off in the distance"; ⚡ CPANELPERF: keep the workspace light): a view far
    * back in the ring draws a moment more (so its still settles) and then its loop stops until it comes to the front.
-   * -1 awake; otherwise the frames it still has.
+   * -1 awake; otherwise the time (performance.now) its loop stops at.
    */
   private restLeft = -1;
   private wakeLoop: () => void = () => {};
   rest(on: boolean) {
-    if (on) { if (this.restLeft < 0) this.restLeft = 45; return; }
+    if (on) { if (this.restLeft < 0) this.restLeft = performance.now() + 900; return; }
     if (this.restLeft < 0) return;
     this.restLeft = -1;
     this.wakeLoop();
@@ -356,8 +356,7 @@ export class ModelStage {
       if (this.disposed) return;
       /* ⚙ ENGINE (J: "only render them when in frame when i need them"): out of frame the loop stops; `wake` starts it. */
       if (!this.inFrame) { this.raf = 0; return; }
-      if (this.restLeft === 0) { this.raf = 0; return; }
-      if (this.restLeft > 0) this.restLeft--;
+      if (this.restLeft >= 0 && now >= this.restLeft) { this.raf = 0; return; }
       this.counts.ticks++;
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
