@@ -13,6 +13,7 @@ import { Box, Check, Play, RefreshCw } from "lucide-react";
 import { Inspiration, readRefs, useRefs } from "./Inspiration";
 import { creatureWord, FEED_PROJECTS, refCreature, statusLine, type FeedItem, type FeedOption, type FeedState } from "./feedData";
 import { usePreview } from "@/features/agents/coordpanel/files/data";
+import { FirstPersonCard } from "@/features/hub/FirstPerson";
 import { openModel, pcModel, pcPicture, refreshFeed, saveAnswer, snapFile, useFeed, useSnap } from "./source";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)", WARN = "#ffb547", GOOD = "#3dffae";
@@ -160,8 +161,10 @@ export function FeedView({ tint, pcCreatures }: { tint: string; pcCreatures: PcC
             style={{ ...btn, borderRadius: 999, borderColor: filter === p.id ? tint : EDGE, background: filter === p.id ? `${tint}22` : "transparent", color: filter === p.id ? INK : DIM }}>{p.label}{n ? ` · ${n}` : ""}</button>;
         })}
       </div>
-      {tiles.length ? (
+      {/* 🗃 ANIMGROUP (J, 2 Dec: "i would expect my first person stuff in the feed"): the lab's clips come first, Helper or not. */}
+      {(
         <div data-feed-creatures="" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))", gap: 10 }}>
+          <FirstPersonCard tint={tint} where="feed" />
           {tiles.map((t) => (
             <div key={t.id} style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
             <button type="button" data-feed-creature={t.id} disabled={!t.model} onClick={() => void openTile(t)}
@@ -174,7 +177,7 @@ export function FeedView({ tint, pcCreatures }: { tint: string; pcCreatures: PcC
             </div>
           ))}
         </div>
-      ) : null}
+      )}
       {say ? <span data-feed-say="" style={{ color: WARN, font: `600 12px ${SANS}` }}>{say}</span> : null}
       <div data-feed-list="" data-count={list.length} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         {list.length ? list.map((x) => <Card key={`${x.kind}:${x.id}`} item={x} from={state.from} base={base} tint={tint} />)
