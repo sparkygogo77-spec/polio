@@ -179,6 +179,8 @@ function installHook(page: () => Box | null) {
     revive: (id: string, member: string) => { const st = live.get(id)?.stage; if (member === "main") st?.revive(); else st?.guest(member)?.revive(); },
     /* J (2 Dec: "why is the spider still floating"): each model's lowest foot above the ground under it (0 = standing). */
     feet: (id: string) => { const st = live.get(id)?.stage; return st ? { main: st.feetNow(), guests: st.guestFeet() } : null; },
+    /* 🌳 BIOMES: the loaded place (its blocks, ground and mobs at a spot), or null in the generated world. */
+    place: (id: string, x = 0, z = 0) => live.get(id)?.stage?.placeState(x, z) ?? null,
     worldSize: (id: string, r?: number) => { const st = live.get(id)?.stage; if (st && typeof r === "number") st.setWorldSize(r); return st?.worldSize() ?? null; },
     step: (id: string, by: number) => {
       const m = useFloatModels.getState().models.find((x) => x.id === id);

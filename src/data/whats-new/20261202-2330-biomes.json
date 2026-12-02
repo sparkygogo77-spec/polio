@@ -1,0 +1,21 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T23:30:00Z",
+  "added": [
+    {
+      "words": "Load place under World size: real biomes from one seed. Pick a place (or click a dot on the seed's map) and its world loads in: plains, oak and birch forest, jungle with tall trees and vines, desert with cactus, a desert village with houses, a well, paths and a bell, acacia savanna, spruce taiga and snow, swamp, cold steppe for the mammoth, mountains with big caves, beach, ocean with kelp and a sand floor, a warm coral reef and a shipwreck; 7+ blocks of ground under everything",
+      "where": "[data-place-picker]",
+      "open": [],
+      "in": "Model view (any creature's sandbox)",
+      "explain": "You asked for real generated biomes grouped like Minecraft, and for one seed mapped so you can load the part you need."
+    },
+    {
+      "words": "Seed box, Random and a size (96 to 256 blocks) for the biome world; the same seed always gives the same world. Each place has its own mobs: cows graze, a creeper walks at the person and swells and flashes when close, villagers run from creepers and big creatures; far ones are not drawn",
+      "where": "[data-place-seed]",
+      "open": [],
+      "in": "Model view (any creature's sandbox)",
+      "explain": "You asked for real ocean seeds you can scale, and for mobs and a creeper to show how they behave together."
+    }
+  ],
+  "removed": []
+}
