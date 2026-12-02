@@ -13,6 +13,7 @@ import { wearJSpider } from "./looks";
 import { Mind, natureOf, type Choice, type Needs, type Sense } from "./mind";
 import { mcStatsFor } from "./mc";
 import { accelOf, makeFighter, massOf, stepFight, takeDodge, takeHit, turnRateOf, windUpOf, type FightEvent, type Fighter } from "./fight";
+import { fillClips, swimsHere, swimBob } from "./clipshare";
 
 type Sort = ReturnType<typeof sortClips>;
 
@@ -271,7 +272,9 @@ export class Guest {
   static async load(id: string, name: string, url: string, opts: { floor: boolean; y: number; water?: boolean }): Promise<Guest> {
     const gltf = await new GLTFLoader().loadAsync(url);
     const seed = [...id].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 11);
-    const g = new Guest(id, name, url, gltf.scene, gltf.animations ?? [], opts.floor, opts.y, seed, !!opts.water);
+    /* 🕷 MOBSET: the species' whole movement set (borrowed from a same-rig sibling, else made). */
+    const clips = await fillClips(url, gltf.scene, mergeParts(gltf.animations ?? [])).catch(() => gltf.animations ?? []);
+    const g = new Guest(id, name, url, gltf.scene, clips, opts.floor, opts.y, seed, !!opts.water);
     g.restNow(1 + g.r() * 2);
     g.mixer.update(0);
     g.lift = -footGap(g.root, g.body, g.props);
@@ -294,7 +297,7 @@ export class Guest {
   speedNow() { return this.fighter ? Math.abs(this.fighter.speed) : this.state === "move" ? this.cur : 0; }
 
   /** Swims (off the ground, in mid water) rather than walking the bed. */
-  private get swims() { return this.water && !this.floor; }
+  private get swims() { return (this.water && !this.floor) || swimsHere(this.sort.moves, !!this.groundFn && this.inWater(this.groundFn)); }
   /** The water's depth where it is (0 on dry land). */
   private depthAt(x: number, z: number, ground: (x: number, z: number) => number | null): number {
     const top = this.wet?.water(x, z) ?? null, g = ground(x, z);
@@ -727,7 +730,12 @@ export class Guest {
       if (c) this.enact(c);
     }
     if (this.state !== "fall") {
-      if (this.swims) { const y = this.swimY(this.base.x, this.base.z, ground); if (y !== null) this.base.y += (y - this.base.y) * Math.min(1, t * 2 + 0.02); }
+      if (this.swims) {
+        /* 🕷 MOBSET (J: "this one should be swimming"): a walker in water treads water with its swim, rising and sinking. */
+        const sw = !this.water && this.state === "rest" && !SWIM.test(this.baseName) ? this.sort.moves.find((n) => SWIM.test(n)) : undefined;
+        if (sw) this.setBase(sw);
+        const y = this.swimY(this.base.x, this.base.z, ground); if (y !== null) this.base.y += (y + (this.water ? 0 : swimBob(this.mixer.time, this.radius)) - this.base.y) * Math.min(1, t * 2 + 0.02);
+      }
       else if (this.floor) { const g = ground(this.base.x, this.base.z); if (g !== null) this.base.y += (g - this.base.y) * Math.min(1, t * 6 + 0.05); }
     }
     this.root.position.copy(this.base);

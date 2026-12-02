@@ -33,6 +33,8 @@ import { VerdictButtons } from "@/features/verdict/VerdictButtons";
 import { TakeDiff, TakeTweak } from "@/features/agents/QuestionRow";
 import { paneWidth } from "./simRules";
 import { groupClips } from "@/features/models/clipGroups";
+import { SpeciesPicker, speciesWords, useSpecies } from "./SpeciesPicker";
+import { clipSources } from "@/features/creatures/clipshare";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)", BG = "rgba(10,8,26,0.86)";
 
@@ -94,46 +96,13 @@ function PickButton({ s, open, onOpen }: { s: NonNullable<ReturnType<typeof useS
   );
 }
 
-/** The open picker: a grid of every take, left of the pane, its own scroll; the hovered one shows big in its head. */
+/** The open picker, left of the pane (🕷 MOBSET: each species once, then its Type and Colour; `SpeciesPicker`). */
 function PickGrid({ s, swap, onClose, list, now, onPick, title = "Swap the model" }: { s: NonNullable<ReturnType<typeof useSwapList>>; swap?: Swap; onClose: () => void; list?: SwapCreature[]; now?: string; onPick?: (x: SwapChoice) => void; title?: string }) {
-  const [hover, setHover] = React.useState<SwapChoice | null>(null);
-  const creatures = list ?? s.creatures;
   const here = now ?? s.now;
-  const cur = creatures.flatMap((c) => c.choices).find((x) => x.path === here) ?? null;
-  const big = hover ?? cur;
   return (
-    <div data-sim-swap-list={onPick ? "add" : ""} role="dialog" aria-label={title} className="absolute flex flex-col" style={{ top: 44, bottom: 8, right: paneWidth + 16, width: 360, maxWidth: "calc(100% - " + (paneWidth + 32) + "px)", zIndex: 6, borderRadius: 10, background: BG, border: `1px solid ${EDGE}`, color: INK, font: "500 12px Inter, system-ui, sans-serif" }}
-      onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}
-      onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
-      <div data-sim-swap-big="" className="flex shrink-0 items-center gap-2" style={{ padding: 6, borderBottom: `1px solid ${EDGE}` }}>
-        {big ? <Thumb url={s.pic(big.path)} size={64} /> : null}
-        <span className="flex min-w-0 flex-1 flex-col"><b className="truncate">{big ? (creatures.find((c) => c.choices.includes(big))?.name ?? "") : title}</b><span className="truncate" style={{ color: DIM }}>{big?.label ?? ""}</span></span>
-        <button type="button" data-sim-swap-close="" aria-label="Close the picker" title="Close" onClick={onClose} className="tactile shrink-0 rounded p-1" style={{ color: INK, background: "rgba(255,255,255,.08)", border: `1px solid ${EDGE}` }}><X className="size-3.5" /></button>
-      </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-2" style={{ overflowY: "auto", overflowX: "hidden", padding: 6 }}>
-        {creatures.map((c) => (
-          <section key={c.id} data-sim-swap-creature={c.id} className="flex flex-col gap-1">
-            <b style={{ fontSize: 13 }}>{c.name}</b>
-            {c.stages.map((g) => (
-              <div key={g.stage || "other"} className="flex flex-col gap-1">
-                {c.stages.length > 1 || g.stage ? <span style={{ color: DIM, textTransform: "capitalize" }}>{g.stage || "Other takes"}</span> : null}
-                <div className="grid gap-1" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(76px, 1fr))" }}>
-                  {g.choices.map((x) => (
-                    <button type="button" key={x.path} data-sim-swap-to={x.path} aria-pressed={x.path === here} title={`${c.name} · ${x.label}`}
-                      onPointerEnter={() => setHover(x)} onPointerLeave={() => setHover((h) => (h === x ? null : h))}
-                      onClick={() => { onClose(); if (onPick) onPick(x); else if (swap && x.path !== here) swap.to({ name: x.name, url: withPath(swap.url, x.path), ext: x.ext }); }}
-                      className="flex min-w-0 flex-col items-center gap-0.5 rounded-md" style={{ padding: 3, color: x.path === here ? INK : DIM, background: x.path === here ? "rgba(127,212,255,.18)" : "transparent", border: `1px solid ${x.path === here ? "rgba(127,212,255,.6)" : "transparent"}`, font: "500 10px Inter, system-ui, sans-serif", cursor: "pointer" }}>
-                      <Thumb url={s.pic(x.path)} size="100%" />
-                      <span style={{ width: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "center" }}>{x.label}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </section>
-        ))}
-      </div>
-    </div>
+    <SpeciesPicker creatures={list ?? s.creatures} project={s.project} here={here} title={title} onClose={onClose}
+      thumb={(path, size) => <Thumb url={s.pic(path)} size={size} />}
+      onPick={(x) => { if (onPick) onPick(x); else if (swap) swap.to({ name: x.name, url: withPath(swap.url, x.path), ext: x.ext }); }} />
   );
 }
 
@@ -315,6 +284,7 @@ function PromptBox({ name, url, others }: { name: string; url: string; others: s
 
 /** Every model standing in the sandbox, one press selects its pane; Add a model brings any animal's take in. */
 function SandboxStrip({ sb, s, adding, onAdd }: { sb: Sandbox; s: ReturnType<typeof useSwapList>; adding: boolean; onAdd: () => void }) {
+  const species = useSpecies(s?.all, s?.project ?? "");
   return (
     <div data-sandbox-strip={sb.members.length} className="flex flex-col gap-1 rounded-md" style={{ padding: "6px 8px", background: "rgba(255,255,255,.04)", border: `1px solid ${EDGE}` }}>
       <div className="flex items-center gap-1">
@@ -325,11 +295,13 @@ function SandboxStrip({ sb, s, adding, onAdd }: { sb: Sandbox; s: ReturnType<typ
       <div className="grid gap-1" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(64px, 1fr))" }}>
         {sb.members.map((m) => {
           const on = m.id === sb.selected;
+          /* 🕷 MOBSET: the species' name, its type and colour in the hover (J: "one spider option"). */
+          const sw = speciesWords(species, pathOf(m.url));
           return (
-            <button type="button" key={m.id} data-sandbox-member={m.id} aria-pressed={on} title={`${m.name}: its pane (or click it in the sandbox)`} onClick={() => sb.select(m.id)}
+            <button type="button" key={m.id} data-sandbox-member={m.id} data-mob-name={sw?.name ?? ""} aria-pressed={on} title={`${sw?.words ?? m.name}: its pane (or click it in the sandbox)`} onClick={() => sb.select(m.id)}
               className="flex min-w-0 flex-col items-center gap-0.5 rounded-md" style={{ padding: 3, color: on ? INK : DIM, background: on ? "rgba(127,212,255,.18)" : "transparent", border: `1px solid ${on ? "rgba(127,212,255,.6)" : EDGE}`, font: "500 10px Inter, system-ui, sans-serif", cursor: "pointer" }}>
               {s ? <Thumb url={s.pic(pathOf(m.url))} size={40} /> : <Box className="size-4" />}
-              <span style={{ width: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "center" }}>{m.name}</span>
+              <span style={{ width: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "center" }}>{sw?.name ?? m.name}</span>
             </button>
           );
         })}
@@ -353,13 +325,15 @@ function GuestPane({ sb, id, s, onSwap, swapping }: { sb: Sandbox; id: string; s
   React.useEffect(() => { setSize(g?.size ?? 1); setPace(g?.pace ?? 1); }, [g]);
   const list = st ? paneClips(st.clips, st.moves) : { shown: [], moves: [] };
   const now = st?.clips.find((c) => c.running);
+  const sw = speciesWords(useSpecies(s?.all, s?.project ?? ""), pathOf(m.url));
+  const from = clipSources(m.url);
   return (
     <div data-guest-pane={id} className="flex flex-col gap-1.5">
       <div className="flex items-center gap-1">
         <button type="button" data-sandbox-swap={id} aria-expanded={swapping} title="Swap this model for another take of the same animal: it keeps its place" onClick={onSwap}
           className="tactile flex min-w-0 flex-1 items-center gap-2 rounded-md text-left" style={{ padding: 4, color: INK, background: swapping ? "rgba(127,212,255,.16)" : "rgba(255,255,255,.06)", border: `1px solid ${swapping ? "rgba(127,212,255,.6)" : EDGE}`, font: "inherit" }}>
           {s ? <Thumb url={s.pic(pathOf(m.url))} size={36} /> : null}
-          <span className="flex min-w-0 flex-1 flex-col"><b className="truncate">{m.name}</b><span className="truncate" style={{ color: DIM }}>{pathOf(m.url).split("/").slice(1, 2).join("") || "model"}</span></span>
+          <span className="flex min-w-0 flex-1 flex-col"><b className="truncate" title={m.name}>{sw?.name ?? m.name}</b><span className="truncate" style={{ color: DIM }}>{sw ? sw.words.split(" · ").slice(1).join(" · ") || "Standard" : pathOf(m.url).split("/").slice(1, 2).join("") || "model"}</span></span>
           <span className="shrink-0" style={{ color: DIM }}>Swap ▾</span>
         </button>
         <button type="button" data-sandbox-remove={id} aria-label={`Take ${m.name} out of the sandbox`} title="Take it out of the sandbox" onClick={() => sb.remove(id)}
@@ -381,12 +355,14 @@ function GuestPane({ sb, id, s, onSwap, swapping }: { sb: Sandbox; id: string; s
           <Scenes who={id} parts={st.parts} now={st.scene} why="" onScene={(sc, part) => sb.scene?.(id, sc, part)} />
           <span data-behaviour-now="" style={{ color: INK }}>Doing now: <b>{st.state === "dead" ? "dead" : st.state === "fall" ? "falling" : now ? clipWords(now.name) : st.state === "move" ? "walking" : "nothing playing"}</b>{st.water ? <span style={{ color: DIM }}> · {st.inWater ? "in water" : "out of water"}</span> : null}</span>
           {list.moves.length ? <span data-guest-moves={list.moves.length} style={{ color: DIM }}>Moves by itself with {list.moves.map(clipWords).join(", ")}; click the ground to send it there.</span> : null}
-          <details data-all-clips="" style={{ color: DIM }}><summary style={{ cursor: "pointer" }}>All clips · {list.shown.length}</summary>
-          <div data-guest-clips={list.shown.length} className="flex flex-col" style={{ gap: 2 }}>
-            {list.shown.map((c) => (
+          <details data-all-clips="" style={{ color: DIM }}><summary style={{ cursor: "pointer" }}>All clips · {st.clips.length}</summary>
+          <div data-guest-clips={st.clips.length} className="flex flex-col" style={{ gap: 2 }}>
+            {st.clips.map((c) => (
               <button type="button" key={c.name} data-guest-clip={c.name} aria-pressed={c.running} title="Play this" onClick={() => g.play(c.name)} className="text-left"
                 style={{ color: c.running ? INK : DIM, background: c.running ? "rgba(127,212,255,.16)" : "transparent", border: 0, borderRadius: 5, padding: "1px 4px", font: "inherit", cursor: "pointer" }}>
                 {c.running ? "▶ " : ""}{clipWords(c.name)} · {c.duration.toFixed(1)} s
+                {/* 🕷 MOBSET: where it came from (its own, a sibling's, or made from its parts). */}
+                {from?.get(c.name) ? <span data-clip-from={from.get(c.name)!.from} style={{ color: DIM, opacity: 0.75 }}> · {from.get(c.name)!.from === "own" ? "own" : from.get(c.name)!.from === "made" ? "made" : `from ${from.get(c.name)!.donor}`}</span> : null}
               </button>
             ))}
             {!st.clips.length ? <span style={{ color: DIM }}>This file has no clips: it stands.</span> : null}
