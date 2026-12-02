@@ -72,6 +72,9 @@ function installHook(page: () => Box | null) {
     glow: (id: string) => live.get(id)?.stage.glowNow() ?? null,
     playOnly: (id: string, name: string) => live.get(id)?.stage.playOnly(name),
     moves: (id: string) => live.get(id)?.stage.clipMoves() ?? {},
+    /* 🌊 SIMVIEW (tests/simview-live.mjs): the creature's life in its world, and the ☀ shaders. */
+    life: (id: string) => live.get(id)?.stage.lifeState() ?? null,
+    shaders: (id: string) => live.get(id)?.stage.shadersNow() ?? null,
     /* 🎥 TAKEVIEW (tests/takeview.mjs): takes side by side, the centre, what a take shows, the swap. */
     takes: (ids: string[]) => setColumns(ids.map((id) => ({ kind: "model" as const, id }))),
     take: (id: string) => {

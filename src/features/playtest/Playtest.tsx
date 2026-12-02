@@ -204,8 +204,9 @@ export function Playtest({ onClose, first = "tower", take }: { onClose: () => vo
         </button>
       ) : null}
       {!locked && menuOn && !n?.bench.on && !creatures ? (
-        <div data-playtest-menu="" className="absolute left-1/2 top-1/2" style={{ transform: "translate(-50%,-50%)", width: "min(430px, 92%)", maxHeight: "70%", overflowY: "auto", padding: 10, borderRadius: 9, background: "rgba(10,6,20,.9)", border: EDGE, color: "#fff", fontSize: 11.5, lineHeight: "17px" }}>
-          <div className="flex items-center gap-1">
+        /* 🌊 SIMVIEW (J, 1 Dec: "these views and all views should remain in the workspace, make it optimal"): the menu docks as a pane on the right, under the numbers and above the moves, its buttons wrapping: never over the middle of the view, never a sideways scroll. */
+        <div data-playtest-menu="" data-docked="" className="absolute" style={{ right: 8, top: 72, width: "min(380px, 44%)", maxHeight: "calc(58% - 84px)", overflowY: "auto", overflowX: "hidden", padding: 10, borderRadius: 9, background: "rgba(10,6,20,.9)", border: EDGE, color: "#fff", fontSize: 11.5, lineHeight: "17px" }}>
+          <div className="flex flex-wrap items-center gap-1">
             <button type="button" data-playtest-resume="" className="tactile" style={{ ...chip, background: "rgba(93,255,168,.25)", border: "1px solid rgba(93,255,168,.6)" }} onClick={() => stage.current?.lock()}>Play</button>
             {SCENES.map((s) => (
               <button key={s.name} type="button" data-playtest-scene={s.name} aria-pressed={name === s.name} className="tactile" style={{ ...chip, background: name === s.name ? ON : "rgba(255,255,255,.08)" }} onClick={() => pick(s.name)}>{s.label}</button>
@@ -223,7 +224,7 @@ export function Playtest({ onClose, first = "tower", take }: { onClose: () => vo
               <button key={l.id} type="button" data-playtest-world={l.id} aria-pressed={look === l.id} className="tactile" style={{ ...chip, background: look === l.id ? ON : "rgba(255,255,255,.08)" }} onClick={() => { stage.current?.setLook(l.id); setLook(l.id); }}>{l.label}</button>
             ))}
           </div>
-          <div className="flex items-center gap-1" style={{ marginTop: 8 }}>
+          <div className="flex flex-wrap items-center gap-1" style={{ marginTop: 8 }}>
             {(["takes", "controls", "shaders"] as const).map((p) => (
               <button key={p} type="button" data-playtest-page={p} aria-pressed={page === p} className="tactile" style={{ ...chip, background: page === p ? ON : "rgba(255,255,255,.08)" }} onClick={() => setPage(p)}>{p === "takes" ? "Takes" : p === "controls" ? "Controls" : "Shaders"}</button>
             ))}

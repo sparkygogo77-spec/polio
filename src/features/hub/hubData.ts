@@ -211,11 +211,17 @@ const OCEAN = "creatures/shark/ocean/env_ocean_newworld5.glb";
 const STEPPE = "creatures/mammoth/world/env_steppe_newworld5.glb";
 export function sceneOf(id: string): Scene {
   const c = id.replace(/^creature:/, "");
-  if (c === "spider") return { course: "tunnel", label: "Cave", wanted: "", world: null };
+  /* 🌊 SIMVIEW (J, 1 Dec: "I need my simulated environment for everything … that will be the standard view"; on the
+     spider: "this floating spider stuff is making me mad, I need the simulation box"): every creature opens in a world.
+     The spider keeps its cave in the Creatures room (`course`); in the model view it lives on the steppe's ground until
+     a cave scene file exists. */
+  if (c === "spider") return { course: "tunnel", label: "Steppe", wanted: "", world: { env: STEPPE, label: "Steppe", water: false, anchor: [0, 0, 0], floor: true, person: [3, 0, 3], look: "_root" } };
+  if (c === "kraken") return { course: "room", label: "Ocean floor", wanted: "", world: { env: OCEAN, label: "Ocean floor", water: true, anchor: [0, 0, 0], floor: true, person: [6, 0, 8], look: "_root" } };
   if (c === "shark") return { course: "room", label: "Ocean", wanted: "", world: { env: OCEAN, label: "Ocean", water: true, anchor: [0, -7, 0], floor: false, person: [0, -9, -12], look: "_body" } };
   if (c === "spidercrab") return { course: "room", label: "Ocean floor", wanted: "", world: { env: OCEAN, label: "Ocean floor", water: true, anchor: [0, 0, 0], floor: true, person: [3, 0, 3], look: "_root" } };
   if (c === "mammoth") return { course: "gauntlet", label: "Steppe", wanted: "", world: { env: STEPPE, label: "Steppe", water: false, anchor: [0, 0, 0], floor: true, person: [4, 0, 4], look: "_root" } };
-  return { course: "room", label: "Room", wanted: "", world: null };
+  /* 🌊 SIMVIEW: any other creature (tiger, grizzly, a new one) stands on the steppe, alive, never floating alone. */
+  return { course: "room", label: "Steppe", wanted: "", world: { env: STEPPE, label: "Steppe", water: false, anchor: [0, 0, 0], floor: true, person: [4, 0, 4], look: "_root" } };
 }
 
 /** A question's words, enough to tell which project it is about. */

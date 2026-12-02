@@ -20,6 +20,7 @@
  * names a mesh; "Copy for the modeller" copies the words and downloads the view.
  */
 import { CycleBar } from "./CycleBar";
+import { simFor } from "@/features/hub/hubData";
 import { PlayBar } from "./PlayBar";
 import { ClipSounds } from "@/features/sound/ClipSounds";
 import { ViewBar } from "./ViewBar";
@@ -122,6 +123,9 @@ export function ModelsPage() {
     setStatus(`Opening ${name ?? "the model"}…`);
     try {
       const got = await st.load(src, name);
+      /* 🌊 SIMVIEW (J: "I need my simulated environment for everything … that will be the standard view"): a creature opened on this page lives in its world too. */
+      const sim = typeof src === "string" ? simFor(src) : null;
+      if (sim) await st.setWorld(sim.world).catch(() => setStatus(`${sim.label} did not load: the ${sim.name} shows alone`));
       setModel({ name: st.name, ...got, groups: st.groups() });
       setFramed("");
       setParts([]);
