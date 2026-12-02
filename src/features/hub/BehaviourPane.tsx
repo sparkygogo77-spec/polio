@@ -19,6 +19,7 @@ import type { Scene } from "@/features/creatures/scenes";
 import { Scenes, SizeSlider, Thoughts } from "@/features/creatures/ScenesPane";
 import { FightPane } from "@/features/creatures/FightPane";
 import { PlacePicker } from "@/features/creatures/PlacePicker";
+import { SensesPane } from "@/features/creatures/sensesPane";
 import { savedSize } from "@/features/creatures/sizes";
 import { postPress } from "@/features/markup/MarkupLayer";
 import type { ModelStage } from "@/features/models/viewer";
@@ -406,6 +407,8 @@ export function BehaviourPane({ name, animals, swap, stage, onStep, sandbox }: {
         {world ? <PlacePicker stage={stage} /> : null}
         {/* ⚔ FIGHTS: sides, Brawl, camera shake, rings, slow motion, replay. */}
         {world && sandbox && sandbox.members.length > 1 ? <FightPane stage={stage} members={sandbox.members} /> : null}
+        {/* 👁 SENSES: the selected creature's sight, cone width, hearing and reach. */}
+        {world ? <SensesPane key={sel ?? "main"} stage={stage} id={sel ?? "main"} /> : null}
         {sel && sandbox ? <GuestPane sb={sandbox} id={sel} s={s} swapping={!!swapping} onSwap={() => { setSwapping(swapping ? null : sel); setAdding(false); }} /> : (
           <>
             {s && swap ? <PickButton s={s} open={picking} onOpen={() => { setPicking(!picking); setAdding(false); }} /> : <b data-pane-name="" className="truncate" style={{ fontSize: 13 }} title={name}>{name}</b>}
