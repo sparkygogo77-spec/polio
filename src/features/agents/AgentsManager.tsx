@@ -94,6 +94,7 @@ import { cubesOf, rimLook, stepsOf } from "./manager";
 import { chatColours, iconOf, tint } from "./chatLook";
 import { allRounds, askChips, roundsByChat } from "./askRow";
 import { QuestionStack, type QBox } from "./panel/QuestionStack";
+import { leaveHome, openHome, useHome } from "@/features/home/store";
 import { askTime } from "./inbox/inbox.ts";
 import { modelTake as takeOf } from "./shownOption";
 import { ColumnInspiration } from "@/features/feed/Inspiration";
@@ -876,7 +877,7 @@ function LookStack({ chat, items, shown, filled, onShow, onFill, onQuestion, onL
   return (
     <div data-look-stack={n} data-look-at={i} data-look-item={it.id} data-look-filled={isFilled ? "1" : "0"} data-manager-round={it.kind === "round" ? it.id : undefined} data-manager-round-away="" className="flex flex-col gap-1.5 rounded-lg"
       style={{ padding: 8, background: "rgba(0,0,0,.35)", border: `1px solid ${shown === it.id ? STATE_COLOUR[chat.state] : "rgba(255,255,255,.16)"}` }}
-      onMouseEnter={() => { setOver(true); if (it.slide) onShow(it.id); }} onMouseLeave={() => setOver(false)}>
+      /* ❓ QFIX item 3: pointing only lights it; a press shows it. */ onMouseEnter={() => setOver(true)} onMouseLeave={() => setOver(false)}>
       <div ref={frame} data-look-frame="" tabIndex={0} role="group" aria-roledescription="slideshow" aria-label={`${n} to look at; ${i + 1} is in the middle. Arrow keys or the wheel move one step.`}
         onKeyDown={(e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); e.stopPropagation(); step(e.key === "ArrowRight" ? 1 : -1); } }}
         className="relative overflow-hidden rounded-md" style={{ aspectRatio: "16 / 9", background: "rgba(0,0,0,.5)", outline: "none" }}>
@@ -1601,6 +1602,14 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     return left ? `Saved ${Object.values(mine).join(", ")}. ${left} more to choose.` : "";
   };
   React.useEffect(() => { if (slideAt === null) setFill(false); }, [slideAt]);
+  /* ❓ QFIX item 3 (J, 2 Dec 00:34: "the question shouldnt overlay the home, it should overtake it no point of both, home
+     will always be the fallback"): a question or round opening in the workspace takes Home down (Home is not drawn
+     behind it); when it closes, Home comes back if it was up when the question opened. */
+  const homeUnder = React.useRef(false);
+  React.useEffect(() => {
+    if (slideAt !== null) { if (useHome.getState().open) { homeUnder.current = true; leaveHome(); } }
+    else if (homeUnder.current) { homeUnder.current = false; openHome(); }
+  }, [slideAt !== null]); // eslint-disable-line react-hooks/exhaustive-deps
   /* The one card's presses: the "To look at" page stays where it is, the item opens on the right. */
   const showSlide = (id: string) => { const at = slides.findIndex((x) => x.id === id); if (at >= 0) setSlideAt(at); return at >= 0; };
   /* 🧩 SETPICK 4 part F1: the round or picture question open in the board's place; its chat is who the column's box talks to. */

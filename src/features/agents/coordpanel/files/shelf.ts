@@ -23,7 +23,14 @@ export interface ShelfFile { path: string; name: string; at: number }
 export interface ShelfBox<F extends ShelfFile = ShelfFile> { id: string; files: F[]; newest: number }
 
 export interface ShelfSubject<B> { id: string; name: string; boxes: B[]; newest: number; count: number }
-export interface ShelfPart<B> { id: string; name: string; subjects: ShelfSubject<B>[]; newest: number; count: number }
+/**
+ * ❓ QFIX item 5 (J, 2 Dec 01:37: "way too many folders i do not have 200+ creatures so the filing is off"): a part's
+ * `count` is how many things are in it (one per mob, move or thing: its subjects), its takes and clips folded under
+ * each; `files` keeps the file total for the hover words. A subject's `count` stays its files (its rounds are `boxes`).
+ */
+export interface ShelfPart<B> { id: string; name: string; subjects: ShelfSubject<B>[]; newest: number; count: number; files: number }
+/** What a part's count counts, in J's words ("6 creatures", "4 moves", "3 things"). */
+export const unitOf = (partId: string, n: number): string => (partId === "creatures" ? (n === 1 ? "creature" : "creatures") : partId === "moves" ? (n === 1 ? "move" : "moves") : n === 1 ? "thing" : "things");
 
 /** The project's subcategories, in the order J meets them; an area not named here keeps its own name, after these. */
 export const PARTS: { id: string; name: string; areas: string[] }[] = [
@@ -73,7 +80,7 @@ export function shelfOf<F extends ShelfFile, B extends ShelfBox<F>>(boxes: reado
     if (!f) continue;
     const p = partOf(f.path), s = subjectOf(f.path, f.name);
     let part = parts.get(p.id);
-    if (!part) parts.set(p.id, (part = { id: p.id, name: p.name, subjects: [], newest: 0, count: 0 }));
+    if (!part) parts.set(p.id, (part = { id: p.id, name: p.name, subjects: [], newest: 0, count: 0, files: 0 }));
     const sid = `${p.id}/${s.id}`;
     let sub = part.subjects.find((x) => x.id === sid);
     if (!sub) part.subjects.push((sub = { id: sid, name: s.name, boxes: [], newest: 0, count: 0 }));
@@ -81,7 +88,8 @@ export function shelfOf<F extends ShelfFile, B extends ShelfBox<F>>(boxes: reado
     sub.newest = Math.max(sub.newest, b.newest);
     sub.count += b.files.length;
     part.newest = Math.max(part.newest, b.newest);
-    part.count += b.files.length;
+    part.files += b.files.length;
+    part.count = part.subjects.length;
   }
   const order = (id: string) => { const i = PARTS.findIndex((x) => x.id === id); return i >= 0 ? i : id === "other" ? 99 : 50; };
   const out = [...parts.values()].sort((a, b) => order(a.id) - order(b.id) || b.newest - a.newest);

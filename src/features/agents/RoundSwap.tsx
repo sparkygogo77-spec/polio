@@ -68,10 +68,13 @@ export function openTake(o: Option): string {
  * pointing at a model-take option anywhere it is drawn (its tile in the grid, its box on the question page, its row in
  * Questions) brings that take up in the model view, as the letters already did. Spread on the option's own element.
  */
+/* ❓ QFIX item 2 (J, 2 Dec 01:43: "hovering these options takes me here", the Lanterns folder pane): pointing no longer
+   opens the model view (opening it brought the files pane up on the left and took J off his question). The option is
+   only marked with its take's name; the take opens on a press where a card offers one. */
 export function hoverTake(o: { glb?: string; model?: string }): { onMouseEnter?: () => void; "data-take-hover"?: string } {
   const t = modelTake(o, HELPER_ORIGIN);
   if (!t) return {};
-  return { "data-take-hover": t.name, onMouseEnter: () => { floatHook()?.view?.({ ...t, ext: "glb" }); } };
+  return { "data-take-hover": t.name };
 }
 /** 💬 QHUB6: the question's model takes and what each does differently, for the model view's bar. */
 export function publishTakes(options: Option[]) {
@@ -667,7 +670,7 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
       <div data-swap-strip="" className="absolute flex items-center gap-2" style={{ left: 0, right: 0, bottom: 0, height: STRIP_H, padding: "0 10px", background: "rgba(10,6,18,.96)", borderTop: "1px solid rgba(255,255,255,.14)", fontSize: 12.5 }}>
         <div className="flex gap-1">
           {options.map((x, i) => (
-            <button key={x.key} type="button" data-swap-letter={x.key} aria-pressed={i === shown} title={x.label} onClick={() => { setHeld(false); go(i); }} onMouseEnter={() => { setHeld(false); go(i); /* 💬 QHUB6 item 6 (QHUB5's Not done): pointing at a model-take option opens it in the model view. */ if (modelTake(x, HELPER_ORIGIN)) setSaid(openTake(x)); }}
+            <button key={x.key} type="button" data-swap-letter={x.key} aria-pressed={i === shown} title={x.label} onClick={() => { setHeld(false); go(i); }} onMouseEnter={() => { setHeld(false); go(i); /* ❓ QFIX item 2: pointing swaps the picture only; the model view opens on a press. */ }}
               style={{ ...btn, width: 32, padding: 0, fontWeight: 900, ...(i === shown ? { color: "#04121c", background: "#fff", borderColor: "#fff" } : null) }}>{x.key.toUpperCase()}</button>
           ))}
         </div>
