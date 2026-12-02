@@ -64,7 +64,7 @@ function Box({ b, hot, open, onHot, onOpen, onOpenOne, onChoose, onLine }: { b: 
             {x.still || x.take ? (
               <button type="button" data-qbox-thumb={x.key} title={`Open ${x.key.toUpperCase()} alone in the workspace`} aria-label={`Open ${x.key.toUpperCase()} ${x.label} in the workspace`} onClick={() => { setAt(k); onOpenOne(x.key); }}
                 className="relative shrink-0 overflow-hidden rounded p-0" style={{ width: Math.round(z.fs(56)), height: Math.round(z.fs(35)), border: `1px solid ${k === i && open ? b.tone : "rgba(255,255,255,.25)"}`, background: "#000", cursor: "pointer" }}>
-                {x.still ? <img src={x.still} alt="" draggable={false} style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }} /> : null}
+                {x.still ? <img data-qbox-still={x.key} src={x.still} alt="" draggable={false} style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }} /> : null}
                 {x.take ? <span aria-hidden className="absolute grid place-items-center" style={{ inset: x.still ? "auto 1px 1px auto" : 0, fontSize: x.still ? 11 : 16 }}>🧊</span> : null}
               </button>
             ) : null}
@@ -100,6 +100,8 @@ export function QuestionStack({ boxes, open, onPreview, onOpen, onOpenOne, onCho
   const flip = () => { const s: AskSort = sort === "recent" ? "chat" : "recent"; setSort(s); keepSort(s); };
   return (
     <div data-question-stack={boxes.length} data-question-sort={sort} className="flex flex-col gap-2">
+      {/* ❓ QFIX item 2: pointing at an option's picture only makes it bigger, in place. */}
+      <style>{"[data-qbox-thumb]{transition:transform 140ms ease;transform-origin:left center}[data-qbox-thumb]:hover{transform:scale(2.4);z-index:5;box-shadow:0 8px 28px rgba(0,0,0,.75)}"}</style>
       <div className="flex items-center gap-2" style={{ fontSize: 11.5, color: SOFT }}>
         <span>{boxes.length} {boxes.length === 1 ? "round" : "rounds"} · press a picture to open it in the workspace</span>
         <span className="flex-1" />
@@ -108,7 +110,10 @@ export function QuestionStack({ boxes, open, onPreview, onOpen, onOpenOne, onCho
       </div>
       {list.map((b) => (
         <Box key={b.id} b={b} hot={hot === b.id} open={open === b.id}
-          onHot={(on) => { setHot(on ? b.id : null); onPreview(on ? b.id : null); }}
+          /* ❓ QFIX item 3 (J, 2 Dec 01:38: "if i hover over the questions here it opens the home page over it … the
+             questions page comes up and i have to close out the C3 options X"): pointing at a box only lights it; the
+             workspace changes on a press (🧊 Open, a picture), never on hover. `onPreview` stays for callers. */
+          onHot={(on) => { setHot(on ? b.id : null); void onPreview; }}
           onOpen={() => onOpen(b.id)} onOpenOne={(key) => (onOpenOne ? onOpenOne(b.id, key) : onOpen(b.id))} onChoose={(a) => onChoose(b.id, a)} onLine={() => onLine(b.id)} />
       ))}
     </div>
