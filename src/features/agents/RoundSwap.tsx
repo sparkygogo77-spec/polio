@@ -39,6 +39,7 @@ import { DiffNote, DIFF_GLOW_CSS } from "./DiffNote";
 import { QuestionRow } from "./QuestionRow";
 import { askLines, clearPicks, flipPick, modelTake, picksAnswer, setShownOption, usePicks, useWantOption } from "./shownOption";
 import { setColumns } from "@/features/models/float/store";
+import { openModel as openWorkspaceModel, toWorkspace } from "@/features/models/float/open";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 const INK = "#f6f1ff", SOFT = "#d9d0ee";
@@ -59,7 +60,9 @@ const floatHook = () => (typeof window === "undefined" ? null : (window as unkno
 export function openTake(o: Option): string {
   const t = modelTake(o, HELPER_ORIGIN), f = floatHook();
   if (!t) return "This option has no model take.";
-  if (!f?.view) return "The model view is on the Builder's board: open the Builder, then press again.";
+  /* 🗃 ANIMGROUP 2: from any page, the viewer opens (Home closes, or the Builder opens). */
+  if (!f?.view) { openWorkspaceModel({ ...t, ext: "glb" }); return ""; }
+  toWorkspace();
   f.view({ ...t, ext: "glb" });
   return "";
 }
