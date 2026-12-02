@@ -34,7 +34,8 @@ import type { ModelStage } from "../viewer";
 import type { Mark3d } from "@/features/markup/model/session";
 import type { Adhere } from "@/features/markup/model/correction";
 import { SplitStage } from "../split/SplitStage";
-import { BehaviourPane } from "@/features/hub/BehaviourPane";
+import { BehaviourPane, type Sandbox } from "@/features/hub/BehaviourPane";
+import { useSandbox } from "@/features/creatures/sandbox";
 import { simFor } from "@/features/hub/hubData";
 import { pathOf } from "@/features/hub/simStudio";
 import { glowUrl } from "@/features/hub/glow";
@@ -113,6 +114,16 @@ function installHook(page: () => Box | null) {
     memory: (id: string) => { const r = live.get(id)?.stage.renderer; return r ? { geometries: r.info.memory.geometries, textures: r.info.memory.textures, programs: r.info.programs?.length ?? 0 } : null; },
     /* 🏮 MODELBOARD: open one in view (the C-Panel's press), step on, play / pause, the background round. */
     view: (src: FloatSource) => viewModel(src, page()),
+    /* 🌊 SIMVIEW2 step 0 (J: "each round just put all of the models into the same sandbox"): the first opens in view, the
+       rest stand beside it in its world; the sandbox's models, where each stands and what each does (tests/simview2-live.mjs). */
+    sandbox: (list: FloatSource[]) => { const [first, ...rest] = list; if (!first?.url) return null; useSandbox.getState().open(first.url, rest.filter((x) => !!x.url).map((x) => ({ name: x.name, url: x.url! }))); return viewModel(first, page()); },
+    sandboxState: (id: string) => { const st = live.get(id)?.stage; const sb = useSandbox.getState(); return st ? { main: sb.main, selected: sb.selected, members: sb.guests.map((g) => g.id), mainAt: st.whereIs("main"), mainRadius: st.mainRadius(), guests: st.guestsState() } : null; },
+    sandboxAdd: (src: { name: string; url: string }) => useSandbox.getState().add(src),
+    sandboxSwap: (member: string, src: { name: string; url: string }) => useSandbox.getState().swap(member, src),
+    sandboxRemove: (member: string) => useSandbox.getState().remove(member),
+    sandboxSelect: (member: string) => useSandbox.getState().select(member),
+    walkTo: (id: string, member: string, x: number, z: number) => live.get(id)?.stage.walkTo(member, x, z) ?? false,
+    guestPlay: (id: string, member: string, clip: string) => live.get(id)?.stage.guest(member)?.play(clip),
     step: (id: string, by: number) => {
       const m = useFloatModels.getState().models.find((x) => x.id === id);
       const next = m?.url ? stepFrom(readCycle(), m.url, by) : null;
@@ -345,6 +356,38 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
   }, [round, m.id, m.project]);
   /* 🎬 SIMONE: the one right-hand pane, except while Mark up or Round fill that side. */
   const paneOn = ctrl && !panel && !desk;
+  /* 🌊 SIMVIEW2 step 0: the sandbox this model heads (its guests live in its world), and its behaviour panes. */
+  const sbMain = useSandbox((x) => x.main), sbGuests = useSandbox((x) => x.guests), sbSel = useSandbox((x) => x.selected);
+  const inSandbox = ctrl && !!m.url && sbMain === m.url;
+  const guestKey = inSandbox ? JSON.stringify(sbGuests) : "[]";
+  React.useEffect(() => {
+    const st = getStage();
+    if (!st || !session) return;
+    const list = (JSON.parse(guestKey) as { id: string; name: string; url: string }[]).map((g) => {
+      const w = simFor(g.url)?.world;
+      return { ...g, floor: w ? w.floor : true, y: w && !w.floor ? w.anchor[1] : 0 };
+    });
+    void st.setGuests(list).then((bad) => { if (bad.length) setSaid(`Not in the sandbox: ${bad.join("; ")}`); });
+  }, [guestKey, session, getStage]);
+  React.useEffect(() => { if (inSandbox && session) getStage()?.lookAtMember(sbSel); }, [inSandbox, sbSel, session, getStage]);
+  const sandbox: Sandbox | undefined = ctrl && m.url ? {
+    members: [{ id: "main", name: m.name, url: m.url }, ...(inSandbox ? sbGuests : [])],
+    selected: inSandbox ? sbSel : "main",
+    select: (id) => useSandbox.getState().select(id),
+    add: (src) => { const sb = useSandbox.getState(); if (sb.main !== m.url) sb.open(m.url!, []); useSandbox.getState().add(src); },
+    swap: (id, src) => useSandbox.getState().swap(id, src),
+    remove: (id) => useSandbox.getState().remove(id),
+    guest: (id) => getStage()?.guest(id) ?? null,
+  } : undefined;
+  /* J (0g: "click on the sandbox on the floor and it will travel to it"): a click on a model selects its pane; a click on
+     the ground sends the selected one there. */
+  const sandboxClick = (e: React.PointerEvent, d: { x: number; y: number } | null) => {
+    if (!paneOn || !d || e.button !== 0 || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) return;
+    const st = getStage(), hit = st?.who(e.clientX, e.clientY);
+    if (!st || !hit) return;
+    if ("id" in hit) { if (inSandbox || hit.id === "main") useSandbox.getState().select(hit.id); return; }
+    st.walkTo(inSandbox ? sbSel : "main", hit.ground[0], hit.ground[1]);
+  };
   const [asks, setAsks] = React.useState(false);
   const askCount = useAsks((x) => x.chips.reduce((n, c) => n + c.ids.length, 0));
   React.useEffect(() => {
@@ -396,7 +439,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       style={{ ...box, touchAction: "none" }}
       /* Its own board: a press here turns the model and never starts a drag on the board under it. */
       onPointerDown={(e) => { e.stopPropagation(); selectFloating(m.id); downAt.current = { x: e.clientX, y: e.clientY }; }}
-      onPointerUp={(e) => { e.stopPropagation(); pickPart(e); }}
+      onPointerUp={(e) => { e.stopPropagation(); const d = downAt.current; pickPart(e); sandboxClick(e, d); }}
       onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}
       onDragOver={(e) => e.stopPropagation()}
       onPointerEnter={() => setHover(true)}
@@ -407,7 +450,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
     >
       <div ref={host} data-float-canvas="" className="h-full w-full" />
       {/* 🎬 SIMONE (J: "too many views we need to merge"): ONE right-hand pane for every model in view: picker, source, verdict, controls, behaviour. */}
-      {paneOn ? <BehaviourPane name={m.name} stage={getStage} onStep={stepRound} animals={m.url && simFor(m.url) ? [{ sim: simFor(m.url)!, stage: getStage }] : []} swap={m.url && (simFor(m.url) || /^creatures\//i.test(pathOf(m.url))) ? { url: m.url, to: (src) => stepModel(m.id, { ...src, project: m.project }, pageNow()) } : undefined} /> : null}
+      {paneOn ? <BehaviourPane name={m.name} stage={getStage} onStep={stepRound} animals={m.url && simFor(m.url) ? [{ sim: simFor(m.url)!, stage: getStage }] : []} swap={m.url && (simFor(m.url) || /^creatures\//i.test(pathOf(m.url))) ? { url: m.url, to: (src) => { if (inSandbox) useSandbox.getState().setMain(src.url); stepModel(m.id, { ...src, project: m.project }, pageNow()); } } : undefined} sandbox={sandbox} /> : null}
       {side ? (
         /* 🎥 TAKEVIEW (J: "you have to swap to use the controls there"): a press brings this take to the centre. */
         <button type="button" data-take-to-centre={m.id} aria-label={`Bring ${m.name} to the front`} title={`${m.name}: press to bring it to the front (Alt + ← / → turns the ring)`}

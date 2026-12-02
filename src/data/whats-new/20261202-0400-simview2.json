@@ -1,0 +1,20 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T04:00:00Z",
+  "added": [
+    {
+      "words": "A round's takes open as ONE sandbox: the first take in its world and every other take standing beside it, each alive and never inside another; the pane on the right starts with 'In this sandbox' (a picture of each model, press one for its own pane, or click the model itself) and 'Add a model' (any animal's take); each model's pane has Swap (another take of the same animal, it keeps its place), Remove, Pick / Bad attempt, your words box (Send goes to the coordinator naming that model and its file), its own Size, Pace and 'Lives on its own', and its clips with the walking ones left out; a click on the ground sends the selected model walking there",
+      "where": "[data-sandbox-strip]",
+      "open": [],
+      "in": "Model view (a round's All in model view, or Add a model in any creature's pane)",
+      "explain": "You said: each round, put all of the models into the same sandbox, every model needs a behaviour pane, and you can put any model in."
+    }
+  ],
+  "removed": [
+    {
+      "words": "A round's takes side by side, each in its own view (they now stand together in one sandbox); the walk, swim and crawl clips in a creature's clip list (it picks them itself from where it goes)",
+      "in": "Model view",
+      "explain": "One sandbox to pick from; the movement clips were noise in the list."
+    }
+  ]
+}
