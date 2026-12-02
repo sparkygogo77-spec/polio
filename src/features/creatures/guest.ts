@@ -9,6 +9,49 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { actAfter, kindOf, pick, restFor, rng, sortClips, turnTo, wanderTo, type ClipFacts } from "./life";
 
 type Sort = ReturnType<typeof sortClips>;
+
+/** A file's props (`<prefix>_prey|chunk|crab|splash|fish`): shown only while a clip moves them, as the first model's are. */
+export function propsOf(root: THREE.Object3D, body: THREE.Object3D): THREE.Object3D[] {
+  const prefix = body.name.split("_")[0] ?? "";
+  if (!prefix) return [];
+  const re = new RegExp(`^${prefix}_(prey|chunk|crab|splash|fish|boat|rowboat|shark)`, "i");
+  const out: THREE.Object3D[] = [];
+  root.traverse((o) => { if (o !== body && re.test(o.name) && !(o.parent && re.test(o.parent.name))) out.push(o); });
+  return out;
+}
+
+/**
+ * J (2 Dec, spiderhunt_spider_sleep_hall: "the spider should be freeroaming", its clip's cave and web hanging in the
+ * sky): the file's set pieces (top-level parts that do not hold the body and that no clip moves) are dropped in a world;
+ * the creature roams the generated ground instead of standing on its clip's little stage.
+ */
+export function setPieces(scene: THREE.Object3D, body: THREE.Object3D, clips: readonly THREE.AnimationClip[]): THREE.Object3D[] {
+  const moved = new Set<string>();
+  for (const c of clips) for (const t of c.tracks) moved.add(t.name.slice(0, t.name.lastIndexOf(".")));
+  const holdsBody = (o: THREE.Object3D) => { for (let p: THREE.Object3D | null = body; p; p = p.parent) if (p === o) return true; return false; };
+  const out: THREE.Object3D[] = [];
+  for (const top of scene.children) {
+    if (holdsBody(top)) continue;
+    let any = false, mesh = false;
+    top.traverse((o) => { if (moved.has(THREE.PropertyBinding.sanitizeNodeName(o.name))) any = true; if ((o as THREE.Mesh).isMesh) mesh = true; });
+    if (mesh && !any) out.push(top);
+  }
+  return out;
+}
+
+/** How wide a model stands (half its longer side on the ground), from its body's own meshes: props and set pieces left out. */
+export function bodyRadius(root: THREE.Object3D, props: readonly THREE.Object3D[]): number {
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3();
+  root.traverse((o) => {
+    if (!(o as THREE.Mesh).isMesh) return;
+    for (let p: THREE.Object3D | null = o; p; p = p.parent) if (props.includes(p)) return;
+    box.union(new THREE.Box3().setFromObject(o, false));
+  });
+  if (box.isEmpty()) box.setFromObject(root);
+  const s = box.getSize(new THREE.Vector3());
+  return Math.max(0.3, Math.max(s.x, s.z) / 2);
+}
 export type GuestState = { id: string; name: string; state: string; doing: string; at: number[]; heading: number; travelled: number; radius: number; size: number; clips: { name: string; duration: number; running: boolean }[]; moves: string[]; rests: string[]; acts: string[] };
 
 export class Guest {
@@ -21,6 +64,7 @@ export class Guest {
   private forward: number;
   heading: number;
   private own: { r: number };
+  private props: THREE.Object3D[];
   size = 1;
   state: "rest" | "move" | "act" = "rest";
   target: [number, number] | null = null;
@@ -45,7 +89,7 @@ export class Guest {
     /* A creature is drawn as a shell (J, 1 Dec: no inner box faces when the camera comes near). */
     root.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; m.castShadow = m.receiveShadow = true; for (const mat of (Array.isArray(m.material) ? m.material : [m.material])) if (mat && mat.side !== THREE.FrontSide) { mat.side = THREE.FrontSide; mat.needsUpdate = true; } });
     let look: THREE.Object3D | null = null;
-    root.traverse((o) => { if (!look && /_root$/i.test(o.name)) look = o; });
+    root.traverse((o) => { if (!look && /_(root|body)$/i.test(o.name)) look = o; });
     const body: THREE.Object3D = look ?? root.children[0] ?? root;
     const prefix = (body.name.split("_")[0] ?? "").toLowerCase();
     let motion: THREE.Object3D | null = null;
@@ -60,8 +104,10 @@ export class Guest {
     this.sort = sortClips(facts);
     this.forward = this.sort.forward ?? 0;
     this.heading = this.forward;
-    const span = new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3());
-    this.own = { r: Math.max(0.3, Math.max(span.x, span.z) / 2) };
+    this.props = propsOf(root, body);
+    for (const p of setPieces(root, body, clips)) p.visible = false;
+    this.own = { r: bodyRadius(body, this.props) };
+    for (const p of this.props) p.visible = false;
   }
 
   /** Reads the file and makes the guest (not yet in a scene). */
@@ -169,6 +215,10 @@ export class Guest {
     this.root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.heading - this.forward);
     this.mixer.timeScale = pace;
     this.mixer.update(dt);
+    if (this.props.length) {
+      const on = (this.mixer as unknown as { _actions: THREE.AnimationAction[] })._actions.filter((a) => a.isRunning()).map((a) => a.getClip());
+      for (const o of this.props) { const n = THREE.PropertyBinding.sanitizeNodeName(o.name); o.visible = on.some((c) => c.tracks.some((t) => t.name.startsWith(`${n}.`))); }
+    }
   }
 
   stateNow(): GuestState {

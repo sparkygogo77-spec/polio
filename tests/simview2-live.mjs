@@ -75,7 +75,9 @@ if (SHOTS) await page.screenshot({ path: `${SHOTS}/guest-pane.png` });
 
 /* 5. Sent to a spot on the ground, the spider closes in on it. */
 const g0 = (await page.evaluate((i) => window.__floatModels.sandboxState(i), id)).guests.find((g) => g.id === spiderId);
-const goal = [g0.at[0] + 12, g0.at[2] + 6];
+/* Out to open ground (away from the first model, so no one stands in the way). */
+const away = Math.sign(g0.at[0] - (st0?.mainAt?.[0] ?? 0)) || 1;
+const goal = [g0.at[0] + away * 12, g0.at[2] + 6];
 const sent = await page.evaluate((a) => window.__floatModels.walkTo(a.id, a.g, a.x, a.z), { id, g: spiderId, x: goal[0], z: goal[1] });
 await page.waitForTimeout(6000);
 const g1 = (await page.evaluate((i) => window.__floatModels.sandboxState(i), id)).guests.find((g) => g.id === spiderId);

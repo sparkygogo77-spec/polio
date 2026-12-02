@@ -24,7 +24,7 @@ import { AimOverlay } from "./aimOverlay";
 import { findShots, type AimSample, type AimShot } from "@/features/playtest/aim";
 import { Pace, Sun, SUN_DIR, watchInFrame } from "./engine/sun";
 import { GenWorld } from "./genWorld";
-import { Guest, type GuestState } from "@/features/creatures/guest";
+import { Guest, bodyRadius, setPieces, type GuestState } from "@/features/creatures/guest";
 import { separate, spots, type Body } from "@/features/creatures/herd";
 import { groupKey } from "./clipGroups";
 
@@ -623,7 +623,9 @@ export class ModelStage {
     const own = new THREE.Box3().setFromObject(root);
     const span = own.getSize(new THREE.Vector3());
     const bounds = { min: all.min.toArray() as V3, max: all.max.toArray() as V3 };
-    this.mainR = Math.max(0.3, Math.max(span.x, span.z) / 2);
+    /* J (2 Dec: "the spider should be freeroaming"): the clip's set pieces (a cave, a web no clip moves) are dropped. */
+    for (const p of setPieces(root, body, [...this.allClips, ...this.clips])) p.visible = false;
+    this.mainR = bodyRadius(body, props);
     this.world = { env, person, look: body, last: restAt.clone(), base: root.position.clone(), bounds, margin: Math.min(6, Math.max(1, Math.max(span.x, span.z) * 0.35)), low: Math.max(0.2, Math.min(restAt.y - own.min.y, span.y * 0.5)), grounds: new Map(), follow: restAt.toArray() as V3, sway: Math.min(6, Math.max(1.5, Math.max(span.x, span.y, span.z) * 0.4)), hurtAt: -1, back: null, reds: new Map(), water: w.water, props, clips: [...this.clips], moves: {}, sky, deep, under: new THREE.FogExp2(deep.getHex(), 0.014), far: new THREE.Fog(sky.getHex(), 90, 320) };
     const at = body.getWorldPosition(new THREE.Vector3());
     const size = Math.min(60, Math.max(4, new THREE.Box3().setFromObject(body).getSize(new THREE.Vector3()).length()));
@@ -913,6 +915,7 @@ export class ModelStage {
       const k = kept.get(g.id);
       if (k) { g.setSize(k.size); g.heading = k.heading; g.place(k.x, k.z, ground); } else added.push(g);
     }
+    const firstFill = this.guests.length === added.length && added.length > 0;
     const order = (id: string) => list.findIndex((x) => x.id === id);
     this.guests.sort((a, b) => order(a.id) - order(b.id));
     if (added.length) {
@@ -923,6 +926,16 @@ export class ModelStage {
       const far = Math.max(...sp.map((s) => Math.hypot(s.x - (w?.base.x ?? 0), s.z - (w?.base.z ?? 0)))) + 20;
       this.whole.radius = Math.max(this.whole.radius, far);
       this.controls.maxDistance = Math.max(this.controls.maxDistance, far * 3);
+      /* A sandbox just filled: the camera steps back (same angle) until the whole row is in view. */
+      if (firstFill) {
+        const xs = sp.map((s, i) => [s.x - (i ? this.guests[i - 1]!.radius : this.mainR * this.sized), s.x + (i ? this.guests[i - 1]!.radius : this.mainR * this.sized)]).flat();
+        const lo = Math.min(...xs), hi = Math.max(...xs), mid = (lo + hi) / 2;
+        const half = (hi - lo) / 2, fov = (this.camera.fov * Math.PI) / 180;
+        const need = (half * 1.15) / Math.tan(Math.atan(Math.tan(fov / 2) * this.camera.aspect));
+        const t = this.controls.target, dir = this.camera.position.clone().sub(t).normalize();
+        t.set(mid, t.y, sp[0]!.z);
+        this.camera.position.copy(t).addScaledVector(dir, Math.max(need, this.camera.position.distanceTo(t)));
+      }
     }
     this.sun.stale = true;
     this.dirty = true;
