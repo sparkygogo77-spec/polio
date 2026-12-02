@@ -188,6 +188,12 @@ export function ModelsPage() {
         hold: (seconds: number) => { st!.seek(seconds); st!.paused = true; st!.dirty = true; },
         /* 🐙 KRAKENVIEW (tests/krakenview.mjs): one clip of a many-clip creature, as the floating pane plays it. */
         only: (name?: string) => { const n = name ?? st!.clipList()[0]?.name; if (n) st!.playOnly(n); return n ?? null; },
+        /* 🐙 KRAKENVIEW (tests/krakenview-scenes.mjs): one animation's parts together, and the scene's own shots. */
+        group: (key: string) => { st!.playGroup(key); return st!.clipList().filter((c) => c.running).length; },
+        clips: () => st!.clipList().map((c) => c.name),
+        shots: () => st!.sceneCameras(),
+        shot: (name: string) => st!.fromCamera(name),
+        facing: (name: string) => st!.facing(name),
       };
       /* For the checks (tests/mark3d.mjs): the mark-up, and points of the model on the screen. */
       (window as unknown as { __mark3d?: unknown }).__mark3d = {
