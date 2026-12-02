@@ -36,6 +36,27 @@
       "open": [],
       "in": "C-Panel → Lanterns folders",
       "explain": "You said you don't have 200+ creatures, so the filing looked off."
+    },
+    {
+      "words": "Pick, Bad attempt and Try again never get lost: one that can't reach your PC says 'Not sent yet' and goes again on its own; 'Sent today' lists what landed",
+      "where": "[data-verdict]",
+      "open": [],
+      "in": "Model view, under a take; every option's buttons",
+      "explain": "You asked if your in-model Pick, Try again and Bad attempt marks got through."
+    },
+    {
+      "words": "A take that isn't part of any round still has Pick, Bad attempt and Try again in the model view",
+      "where": "[data-pane-verdict]",
+      "open": [],
+      "in": "Model view, right pane",
+      "explain": "The buttons only showed for takes from a round, so some presses had nowhere to go."
+    },
+    {
+      "words": "A round or question you answered stops saying 'waiting for you' everywhere and shows your pick, without waiting for a chat to write it back",
+      "where": "[data-hub-questions]",
+      "open": [],
+      "in": "Lanterns › Questions, the C-Panel, the question stack",
+      "explain": "You said answers you'd picked were still showing as questions."
     }
   ],
   "removed": [
