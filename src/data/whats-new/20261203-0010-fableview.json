@@ -1,0 +1,21 @@
+{
+  "commit": "lane",
+  "at": "2026-12-03T00:10:00Z",
+  "added": [
+    {
+      "words": "A sandbox opens about three times sooner and the page no longer freezes while it does: two creatures in a world went from 11 seconds (6.6 of them frozen) to under 4, with every button answering meanwhile",
+      "where": "[data-split-kind=\"model\"]",
+      "open": [],
+      "in": "Model view (opening a sandbox, adding a creature, Load place)",
+      "explain": "You said everything takes a long time to load into the sandbox. The graphics card's programs are now prepared beside the page, all at once, before the first frame."
+    },
+    {
+      "words": "A running sandbox leaves more of each second for the creatures: the pane no longer rebuilds its whole list of models several times a second, and the thought labels no longer make the page re-measure itself every frame",
+      "where": "[data-behaviour-pane]",
+      "open": [],
+      "in": "Model view (any sandbox)",
+      "explain": "Measured over 10 seconds of a running sandbox: about 2 seconds of wasted work removed."
+    }
+  ],
+  "removed": []
+}
