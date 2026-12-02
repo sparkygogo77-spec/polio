@@ -38,7 +38,7 @@ export function TagChips({ ticked, onTicked, font = 11, auto = null }: { ticked:
   const field: React.CSSProperties = { padding: "2px 6px", fontSize: font, color: "#fff", background: "rgba(0,0,0,.35)", border: "1px solid rgba(255,255,255,.25)", borderRadius: 6 };
   const chip = (lit: boolean, c: string, dashed = false): React.CSSProperties => ({ padding: "1px 8px", fontSize: font, cursor: "pointer", color: lit ? "#04121c" : c, background: lit ? c : "transparent", border: `1px ${dashed ? "dashed" : "solid"} ${c}` });
   return (
-    <span data-tag-chips={tags.length} className="flex flex-wrap items-center gap-1">
+    <span data-tag-chips={tags.length} className="flex flex-wrap items-center gap-1" style={{ width: 0, minWidth: "100%" }}>
       {auto ? (
         <button type="button" data-tag-auto={auto.name} aria-pressed={on(auto)} title={`Filled in from the model: ${auto.means}`} onClick={() => flip(auto)} className="rounded-full font-bold" style={chip(on(auto), AUTO)}>
           {on(auto) ? "✓ " : "# "}{auto.name}
