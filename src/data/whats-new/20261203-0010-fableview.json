@@ -15,6 +15,13 @@
       "open": [],
       "in": "Model view (any sandbox)",
       "explain": "Measured over 10 seconds of a running sandbox: about 2 seconds of wasted work removed."
+    },
+    {
+      "words": "Load place: the seed box, Random and the place size all fit inside the pane (Random was cut off by its edge and the size picker was out of sight)",
+      "where": "[data-place-seed-row]",
+      "open": [],
+      "in": "Model view (a sandbox's pane, Load place)",
+      "explain": "Seen while using the sandbox: the size of a place could not be reached."
     }
   ],
   "removed": []

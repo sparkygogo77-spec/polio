@@ -79,7 +79,7 @@ export function PlacePicker({ stage }: { stage: () => ModelStage | null }) {
   const spot = view.spots.find((s) => s.id === now);
   const box = { height: 24, color: INK, background: "rgba(255,255,255,.06)", border: `1px solid ${EDGE}`, font: "inherit" } as const;
   return (
-    <div className="grid gap-1" data-place-picker={view.real ? "real" : "seeded"}>
+    <div className="grid gap-1" style={{ gridTemplateColumns: "minmax(0, 1fr)" }} data-place-picker={view.real ? "real" : "seeded"}>
       <label className="flex items-center gap-2" style={{ color: DIM }} title={view.real ? `Real places from one Minecraft seed (${view.seed})` : "Places of the seeded biome world: one of each biome group, a desert village, a shipwreck and a big cave"}>
         <span style={{ width: 62, flex: "none" }}>Load place</span>
         <select data-place-select="" value={now ?? ""} onChange={(e) => void go(e.target.value)} className="min-w-0 flex-1 rounded-md" style={box}>
@@ -90,11 +90,12 @@ export function PlacePicker({ stage }: { stage: () => ModelStage | null }) {
           className="tactile rounded-md" style={{ ...box, padding: "0 6px", background: map ? "rgba(93,255,168,.14)" : box.background }}>Map</button>
       </label>
       {!view.real ? (
-        <div className="flex items-center gap-2" style={{ color: DIM }}>
+        /* 🔮 FABLEVIEW: the row wraps (Random and the size were cut off by the pane's right edge, the size out of sight). */
+        <div data-place-seed-row="" className="flex flex-wrap items-center gap-2" style={{ color: DIM }}>
           <span style={{ width: 62, flex: "none" }}>Seed</span>
           <input data-place-seed="" value={typed} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") reseed(typed); }} onBlur={() => { if (typed !== seed) reseed(typed); }}
-            className="min-w-0 flex-1 rounded-md" style={{ ...box, padding: "0 6px" }} />
-          <button type="button" data-place-random="" onClick={() => reseed(String(Math.floor(Math.random() * 1e9)))} className="tactile rounded-md" style={{ ...box, padding: "0 6px" }}>Random</button>
+            className="min-w-0 flex-1 rounded-md" style={{ ...box, padding: "0 6px", minWidth: 72 }} />
+          <button type="button" data-place-random="" onClick={() => reseed(String(Math.floor(Math.random() * 1e9)))} className="tactile rounded-md" style={{ ...box, padding: "0 6px", flex: "none" }}>Random</button>
           <select data-place-size="" value={size} onChange={(e) => setSize(Number(e.target.value))} title="How many blocks across a place is" className="rounded-md" style={box}>
             {[96, 128, 192, 256].map((n) => <option key={n} value={n}>{n}</option>)}
           </select>

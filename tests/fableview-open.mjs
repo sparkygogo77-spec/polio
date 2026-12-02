@@ -57,8 +57,14 @@ const a = (await F("warmState", id)).drawn;
 await page.waitForTimeout(1500);
 const b = await F("warmState", id);
 check("5. It keeps drawing afterwards, with nothing more to compile", b.drawn > a && !b.warming, JSON.stringify({ a, b }));
+const row = await page.evaluate(() => {
+  const pane = document.querySelector("[data-behaviour-pane]")?.getBoundingClientRect();
+  const parts = ["[data-place-seed]", "[data-place-random]", "[data-place-size]"].map((s) => [...document.querySelectorAll(s)].find((e) => e.getBoundingClientRect().width > 0)?.getBoundingClientRect());
+  return pane && parts.every(Boolean) ? { right: Math.round(pane.right), parts: parts.map((r) => [Math.round(r.left), Math.round(r.right)]) } : null;
+});
+check("7. Load place: the seed box, Random and the size are all inside the pane (Random was cut off, the size out of sight)", !!row && row.parts.every(([l, r]) => l >= 0 && r <= row.right + 1), JSON.stringify(row));
 if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/open.png`, timeout: 90_000, animations: "disabled" }).catch(() => {});
-check("6. No page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
+check("8. No page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 clearTimeout(watchdog);
 await browser.close();
 process.exit(done());
