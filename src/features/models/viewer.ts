@@ -24,7 +24,11 @@ import { AimOverlay } from "./aimOverlay";
 import { findShots, type AimSample, type AimShot } from "@/features/playtest/aim";
 import { Pace, Sun, SUN_DIR, watchInFrame } from "./engine/sun";
 import { GenWorld } from "./genWorld";
-import { Guest, bodyRadius, footGap, mergeParts, setPieces, type GuestState } from "@/features/creatures/guest";
+import { Guest, HeadLook, bodyRadius, footGap, mergeParts, setPieces, type Foe, type GuestState } from "@/features/creatures/guest";
+import { makeSchools, stepFish, type Fish, type School } from "@/features/creatures/fish";
+import { bodyParts, clipFor, type Scene } from "@/features/creatures/scenes";
+import { wearJSpider } from "@/features/creatures/looks";
+import { savedSize } from "@/features/creatures/sizes";
 import { separate, spots, type Body } from "@/features/creatures/herd";
 import { actBy, deathClip, fastMove, freshStatus, hit, moveFor, restBy, revive, speedBy, type Mood, type Status } from "@/features/creatures/status";
 import { groupKey } from "./clipGroups";
@@ -387,8 +391,9 @@ export class ModelStage {
       const clock = performance.now();
       const real = Math.min(1, (clock - (this.lastPlay || clock)) / 1000);
       this.lastPlay = clock;
+      this.mainHead?.restore();
       if (this.mixer && !this.paused) { this.mixer.update(real); this.dirty = true; }
-      if (this.life && !this.paused) this.stepLife(real);
+      if (this.life && !this.paused) { this.stepLife(real); this.stepMainTask(real); this.stepMainFall(real); }
       if (this.guests.length && !this.paused) this.stepGuests(real);
       if (this.loose.length) this.stepLoose(this.paused ? 0 : real * (this.mixer?.timeScale ?? 1));
       if (this.charge && !this.paused) { this.charge.tick(real); this.dirty = true; }
@@ -396,6 +401,9 @@ export class ModelStage {
       if (this.show) { const tl = this.timeline(); if (tl && (tl.time > this.show.to || tl.time < this.show.from - 0.05)) this.seek(this.show.from); this.trackShow(); }
       if (this.follow) this.ride();
       if (this.world) this.rideWorld(this.paused ? 0 : real);
+      /* 🌊 SIMVIEW3: its head turns to face you (or what it fights); the fish school round it. */
+      if (this.world && this.mainHead && this.life && !this.paused) { this.root?.updateMatrixWorld(true); const foe = this.mainTask?.foe.at(); this.mainHead.apply(this.life.heading, foe ?? this.camera.position, real); }
+      if (this.fish && !this.paused) this.stepFishNow(real);
       /* Drawn only when something moved: a pass of two thousand meshes would otherwise hold the page every frame. */
       if (this.controls.update() || this.isDirty) {
         this.isDirty = false;
@@ -626,6 +634,9 @@ export class ModelStage {
     const bounds = { min: all.min.toArray() as V3, max: all.max.toArray() as V3 };
     /* J (2 Dec: "the spider should be freeroaming"): the clip's set pieces (a cave, a web no clip moves) are dropped. */
     for (const p of setPieces(root, body, [...this.allClips, ...this.clips])) p.visible = false;
+    /* 🌊 SIMVIEW3 (J, 03:25: "what happened to my spider recolor?"): a spider in its world wears J's colours; its head looks at you. */
+    wearJSpider(root as unknown as Parameters<typeof wearJSpider>[0]);
+    this.mainHead = new HeadLook(body);
     this.mainR = bodyRadius(body, props);
     this.world = { env, person, look: body, last: restAt.clone(), base: root.position.clone(), bounds, margin: Math.min(6, Math.max(1, Math.max(span.x, span.z) * 0.35)), low: Math.max(0.2, Math.min(restAt.y - own.min.y, span.y * 0.5)), grounds: new Map(), follow: restAt.toArray() as V3, sway: Math.min(6, Math.max(1.5, Math.max(span.x, span.y, span.z) * 0.4)), hurtAt: -1, back: null, reds: new Map(), water: w.water, props, clips: mergeParts(this.clips), moves: {}, sky, deep, under: new THREE.FogExp2(deep.getHex(), 0.014), far: new THREE.Fog(sky.getHex(), 90, 320) };
     const at = body.getWorldPosition(new THREE.Vector3());
@@ -646,7 +657,159 @@ export class ModelStage {
       if (first) this.playOnly(first.name);
     }
     this.rideWorld();
+    this.spawnFish(w.anchor[0], w.anchor[2]);
     this.dirty = true;
+  }
+
+  /* ------------------------------------------------------------------ 🌊 SIMVIEW3: fish, foes, scenarios */
+
+  private mainHead: HeadLook | null = null;
+  private r01 = rng(29);
+  private fish: { list: Fish[]; schools: School[]; mesh: THREE.InstancedMesh; r: () => number; at: THREE.Vector3; fleeing: number } | null = null;
+  /** J (03:16: "can i have realistically populated fish simmed"): schools by the water there is, one instanced mesh. */
+  private spawnFish(x: number, z: number) {
+    const gen = this.gen;
+    if (this.fish) { this.fish.mesh.removeFromParent(); this.fish.mesh.geometry.dispose(); (this.fish.mesh.material as THREE.Material).dispose(); this.fish = null; }
+    if (!gen) return;
+    const r = rng(17 + Math.round(x) * 7 + Math.round(z) * 13);
+    const w = { water: (a: number, b: number) => gen.waterAt(a, b), ground: (a: number, b: number) => gen.groundAt(a, b) };
+    const { fish, schools } = makeSchools(w, x, z, r, 64);
+    if (!fish.length) return;
+    const geo = new THREE.BoxGeometry(0.16, 0.3, 0.62);
+    const mesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45, metalness: 0.2 }), fish.length);
+    mesh.name = "sim_fish";
+    const c = new THREE.Color();
+    fish.forEach((f, i) => { c.set(schools[f.school]!.colour).offsetHSL(0, 0, ((i % 5) - 2) * 0.02); mesh.setColorAt(i, c); });
+    mesh.frustumCulled = false;
+    this.scene.add(mesh);
+    this.fish = { list: fish, schools, mesh, r, at: new THREE.Vector3(x, 0, z), fleeing: 0 };
+    this.placeFish();
+  }
+  private placeFish() {
+    const f = this.fish!, m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
+    f.list.forEach((x, i) => { q.setFromAxisAngle(up, Math.atan2(x.v[0], x.v[2])); m.compose(new THREE.Vector3(...x.p), q, s); f.mesh.setMatrixAt(i, m); });
+    f.mesh.instanceMatrix.needsUpdate = true;
+  }
+  private stepFishNow(dt: number) {
+    const f = this.fish!, gen = this.gen;
+    if (!gen) return;
+    /* The schools stay round what you look at: far behind, they are set out again round it. */
+    const t = this.controls.target;
+    if (Math.hypot(t.x - f.at.x, t.z - f.at.z) > 90) { this.spawnFish(t.x, t.z); return; }
+    const threats = [...this.guests.filter((g) => g.water).map((g) => ({ x: g.base.x, y: g.base.y, z: g.base.z, r: g.radius })), ...(this.world?.water && this.world ? [{ x: this.world.base.x, y: this.world.base.y, z: this.world.base.z, r: this.mainR * this.sized }] : [])];
+    f.fleeing = stepFish(f.list, f.schools, { water: (a, b) => gen.waterAt(a, b), ground: (a, b) => gen.groundAt(a, b) }, threats, dt, f.r);
+    this.placeFish();
+    this.dirty = true;
+  }
+  /** Tests: how many fish, how many fleeing, and the worst one out of the water (blocks over the surface; ≤ 0 = all in it). */
+  fishState(): { count: number; schools: number; fleeing: number; worstOut: number; underBed: number } | null {
+    const f = this.fish, gen = this.gen;
+    if (!f || !gen) return null;
+    let worst = -Infinity, under = 0;
+    for (const x of f.list) { const top = gen.waterAt(x.p[0], x.p[2]); worst = Math.max(worst, top === null ? 99 : x.p[1] - top); if (x.p[1] < gen.groundAt(x.p[0], x.p[2])) under++; }
+    return { count: f.list.length, schools: f.schools.length, fleeing: f.fleeing, worstOut: Math.round(worst * 100) / 100, underBed: under };
+  }
+
+  /** Any model of the sandbox as a foe (to fight, chase or flee). */
+  foe(id: string): Foe | null {
+    if (id === "main") {
+      if (!this.world) return null;
+      return { id: "main", at: () => (this.world ? this.world.base.clone() : null), radius: () => this.mainR * this.sized, hurt: () => { this.hurt(); return this.status.dead; }, dead: () => this.status.dead };
+    }
+    const g = this.guest(id);
+    return g ? { id, at: () => (this.guests.includes(g) ? g.base.clone() : null), radius: () => g.radius, hurt: (by) => g.hurt(by), dead: () => g.status.dead } : null;
+  }
+  /** The nearest other model alive (null: it is alone). */
+  nearest(id: string): string | null {
+    const me = this.whereIs(id);
+    if (!me) return null;
+    let best: string | null = null, d = Infinity;
+    for (const o of ["main", ...this.guests.map((g) => g.id)]) {
+      if (o === id) continue;
+      const at = this.whereIs(o), f = this.foe(o);
+      if (!at || !f || f.dead()) continue;
+      const k = Math.hypot(at[0] - me[0], at[2] - me[2]);
+      if (k < d) { d = k; best = o; }
+    }
+    return best;
+  }
+
+  private mainTask: { kind: "fight" | "chase" | "flee"; foe: Foe; left: number; strike: number } | null = null;
+  /** J (03:28: "if i click on something while on its pane it should attack and try to kill it"). */
+  attack(id: string, target: string, kind: "fight" | "chase" | "flee" = "fight"): boolean {
+    const foe = this.foe(target);
+    if (!foe || target === id) return false;
+    if (id !== "main") { const g = this.guest(id); if (!g || g.status.dead) return false; g.go(kind, foe); return true; }
+    if (!this.life || this.status.dead) return false;
+    this.mainTask = { kind, foe, left: kind === "fight" ? 60 : kind === "chase" ? 14 : 9, strike: 0 };
+    this.dirty = true;
+    return true;
+  }
+  /** The first model's fight, chase or flee, each frame (its life walks it; strikes are layered on). */
+  private stepMainTask(dt: number) {
+    const T = this.mainTask, L = this.life, w = this.world;
+    if (!T || !L || !w) return;
+    T.left -= dt;
+    const at = T.foe.at();
+    if (!at || T.left <= 0 || this.status.dead || (T.kind !== "flee" && T.foe.dead())) { this.mainTask = null; this.mainWhy = at && T.foe.dead() ? `killed ${T.foe.id}` : ""; return; }
+    const dx = at.x - w.base.x, dz = at.z - w.base.z, far = Math.hypot(dx, dz), reach = this.mainR * this.sized + T.foe.radius() + 0.8;
+    if (T.kind === "flee") { const k = 12 / Math.max(0.1, far); this.walkTo("main", w.base.x - dx * k, w.base.z - dz * k); this.mainWhy = `fleeing ${T.foe.id}`; return; }
+    if (far > reach) { if (L.state !== "move" || !L.target || Math.hypot(L.target[0] - at.x, L.target[1] - at.z) > 1) this.walkTo("main", at.x, at.z); this.mainWhy = `${T.kind === "fight" ? "going for" : "chasing"} ${T.foe.id}`; return; }
+    if (T.kind !== "fight") return;
+    if (L.state === "move") this.lifeRest(30);
+    L.heading += Math.max(-0.2, Math.min(0.2, turnTo(L.heading, Math.atan2(dx, dz))));
+    T.strike -= dt;
+    if (T.strike <= 0) {
+      const s = clipFor("strike", (w.clips ?? []).map((c) => c.name));
+      if (s) this.layerClip(s);
+      T.strike = 1.1;
+      this.mainWhy = T.foe.hurt(4) ? `killed ${T.foe.id}` : `attacking ${T.foe.id}`;
+    }
+  }
+  private mainWhy = "";
+  private mainScene = "";
+  private fallMain: { from: number; vy: number } | null = null;
+  /** The first model's scenario (the guests have their own, `Guest.doScene`). */
+  doScene(id: string, s: Scene, part?: string): boolean {
+    if (id !== "main") {
+      const g = this.guest(id);
+      if (!g) return false;
+      const near = s === "fight" || s === "chase" || s === "flee" ? this.nearest(id) : null;
+      g.doScene(s, { part, foe: near ? this.foe(near) : null });
+      return true;
+    }
+    const L = this.life, w = this.world;
+    if (!L || !w) return false;
+    const names = w.clips.map((c) => c.name);
+    if (s !== "die" && this.status.dead) this.revive();
+    this.mainScene = s;
+    if (s === "die") { if (!this.status.dead) { this.status.hp = 0; this.status.dead = true; this.flashHurt(); w.hurtAt = performance.now(); this.dieNow(); } this.mainWhy = "you pressed Dying"; }
+    else if (s === "hurt") { this.hurt(); this.mainWhy = `hit on the ${(part ?? "body").toLowerCase()}`; }
+    else if (s === "fall") { const g = this.groundAt(w.base.x, w.base.z) ?? w.base.y; this.fallMain = { from: g + 24, vy: 0 }; w.base.y = g + 24; L.target = null; this.lifeRest(30); this.mainWhy = "dropped from 24 blocks"; }
+    else if (s === "eat") { const c = clipFor("eat", names); if (c) this.doClip(c); this.mainWhy = "eating"; }
+    else if (s === "sleep") { const c = clipFor("sleep", names); this.lifeRest(14, c ?? undefined); this.mainWhy = "sleeping"; }
+    else { const n = this.nearest("main"); if (!n) { this.mainWhy = `no one near to ${s}`; return false; } this.attack("main", n, s); }
+    this.dirty = true;
+    return true;
+  }
+  /** A fall of the first model, each frame: down at Minecraft's pull, the fall damage when it lands. */
+  private stepMainFall(dt: number) {
+    const F = this.fallMain, w = this.world;
+    if (!F || !w) return;
+    F.vy -= 32 * dt; w.base.y += F.vy * dt;
+    const g = this.groundAt(w.base.x, w.base.z) ?? 0;
+    if (w.base.y > g) return;
+    w.base.y = g; this.fallMain = null;
+    const dmg = Math.max(0, Math.floor(F.from - g - 3));
+    this.mainWhy = `fell ${Math.round(F.from - g)} blocks: ${dmg} damage`;
+    for (let k = dmg; k > 0 && !this.status.dead; k -= 4) this.hurt();
+    if (this.status.dead) this.mainWhy += ", it died";
+  }
+  /** What the first model is up to (the pane's line): its scenario or task, and why. */
+  mainNow(): { scene: string; why: string; foe: string | null; parts: string[]; headYaw: number | null } {
+    const nodes: string[] = [];
+    this.world?.look.traverse((o) => { if (o.name) nodes.push(o.name); });
+    return { scene: this.mainTask?.kind ?? this.mainScene, why: this.mainWhy, foe: this.mainTask?.foe.id ?? null, parts: bodyParts(nodes), headYaw: this.mainHead?.head ? Math.round(this.mainHead.yaw * 100) / 100 : null };
   }
 
   /** 🏠 HUB 5: in a scene, play this one clip of the file (looping); the bar's time and scrubber follow it. */
@@ -851,7 +1014,7 @@ export class ModelStage {
         const go = L.speed * this.sized * t * (Math.abs(turn) > 1.2 ? 0.35 : 1);
         p.x += Math.sin(L.heading) * go; p.z += Math.cos(L.heading) * go;
         L.travelled += go;
-        if (L.floor) { const g = this.groundAt(p.x, p.z); if (g !== null) p.y += (g - p.y) * Math.min(1, t * 6); }
+        if (L.floor && !this.fallMain) { const g = this.groundAt(p.x, p.z); if (g !== null) p.y += (g - p.y) * Math.min(1, t * 6); }
       }
     } else if (L.auto) { L.restLeft -= t; if (L.restLeft <= 0) this.lifeMove(); }
     if (L.auto) {
@@ -899,13 +1062,13 @@ export class ModelStage {
    * stand in a row beside the first, each its own width apart. A model with no world gets the land one first.
    * Calls run one after another, so a quick add then remove never leaves a stray. Returns what did not load.
    */
-  setGuests(list: { id: string; name: string; url: string; floor: boolean; y: number }[]): Promise<string[]> {
+  setGuests(list: { id: string; name: string; url: string; floor: boolean; y: number; water?: boolean }[]): Promise<string[]> {
     const run = this.guestChain.then(() => this.applyGuests(list));
     this.guestChain = run.catch(() => {});
     return run;
   }
 
-  private async applyGuests(list: { id: string; name: string; url: string; floor: boolean; y: number }[]): Promise<string[]> {
+  private async applyGuests(list: { id: string; name: string; url: string; floor: boolean; y: number; water?: boolean }[]): Promise<string[]> {
     if (!this.root || this.disposed) return [];
     if (list.length && !this.world) await this.setWorld({ envUrl: "", water: false, anchor: [0, 0, 0], floor: true, person: [4, 0, 4], look: "_root" });
     const errors: string[] = [];
@@ -920,7 +1083,7 @@ export class ModelStage {
     }
     const ground = (x: number, z: number) => this.groundAt(x, z);
     const fresh = list.filter((w) => !this.guests.some((g) => g.id === w.id));
-    const loaded = await Promise.all(fresh.map((w) => Guest.load(w.id, w.name, w.url, { floor: w.floor, y: w.y }).catch((e) => { errors.push(`${w.name}: ${(e as Error).message}`); return null; })));
+    const loaded = await Promise.all(fresh.map((w) => Guest.load(w.id, w.name, w.url, { floor: w.floor, y: w.y, water: w.water }).catch((e) => { errors.push(`${w.name}: ${(e as Error).message}`); return null; })));
     if (this.disposed) { for (const g of loaded) g?.dispose(); return errors; }
     const added: Guest[] = [];
     for (const g of loaded) {
@@ -928,6 +1091,11 @@ export class ModelStage {
       this.scene.add(g.root);
       this.sun.dress(g.root);
       this.guests.push(g);
+      const gen = this.gen;
+      if (gen) g.wet = { water: (x, z) => gen.waterAt(x, z), nearest: (x, z, deep) => gen.nearestWater(x, z, deep) };
+      /* 🌊 SIMVIEW3 (J: "size needs to be saved"): the size J last gave this model, in any sandbox. */
+      const saved = savedSize(g.url);
+      if (saved) g.setSize(saved);
       const k = kept.get(g.id);
       if (k) { g.setSize(k.size); g.heading = k.heading; g.place(k.x, k.z, ground); } else added.push(g);
     }
@@ -937,7 +1105,16 @@ export class ModelStage {
     if (added.length) {
       const w = this.world;
       const sp = spots([this.mainR * this.sized, ...this.guests.map((g) => g.radius)], 2, w ? { x: w.base.x, z: w.base.z } : { x: 0, z: 0 });
-      this.guests.forEach((g, i) => { if (added.includes(g)) g.place(sp[i + 1]!.x, sp[i + 1]!.z, ground); });
+      /* 🌊 SIMVIEW3 (J, 03:24: "it should add it to the sandbox were in"): one model added later stands near where you look. */
+      const t = this.controls.target;
+      this.guests.forEach((g, i) => {
+        if (!added.includes(g)) return;
+        let x = firstFill ? sp[i + 1]!.x : t.x + (this.r01() - 0.5) * 6, z = firstFill ? sp[i + 1]!.z : t.z + (this.r01() - 0.5) * 6;
+        /* J (03:21: "when swimming it needs to be placed in water, we need this 1 to 1"): a creature of the water starts in it. */
+        if (g.water && this.gen) { const wet = this.gen.nearestWater(x, z, Math.min(4, Math.max(2, g.radius * 0.5))); if (wet) [x, z] = wet; }
+        else if (this.gen) [x, z] = this.gen.nearestDry(x, z);
+        g.place(x, z, ground);
+      });
       /* The far plane and the light reach the whole row. */
       const far = Math.max(...sp.map((s) => Math.hypot(s.x - (w?.base.x ?? 0), s.z - (w?.base.z ?? 0)))) + 20;
       this.whole.radius = Math.max(this.whole.radius, far);
@@ -963,7 +1140,8 @@ export class ModelStage {
     const ground = (x: number, z: number) => this.groundAt(x, z);
     const led = this.followId === "main" ? null : this.guest(this.followId);
     const from = led ? led.base.clone() : null;
-    for (const g of this.guests) g.step(dt, ground);
+    const sel = this.followId;
+    for (const g of this.guests) { g.lookAt = g.id === sel ? () => this.camera.position : null; g.step(dt, ground); }
     const w = this.world;
     const bodies: Body[] = [...(w ? [{ x: w.base.x, z: w.base.z, r: this.mainR * this.sized, fixed: !this.life }] : []), ...this.guests.map((g) => ({ x: g.base.x, z: g.base.z, r: g.radius }))];
     if (separate(bodies)) {

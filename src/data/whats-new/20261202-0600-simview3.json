@@ -1,0 +1,41 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T06:00:00Z",
+  "added": [
+    {
+      "words": "Fish: schools of small fish swim in the sea and in the land world's lakes, as many as the water holds; they keep together and scatter when a shark or any big swimmer comes near; the land world now has lakes, so a shark or fish added to a land sandbox lives in the water and never swims onto land, and a walker never starts in a lake",
+      "where": "[data-sandbox-strip]",
+      "open": [],
+      "in": "Model view (any creature's sandbox)",
+      "explain": "You asked for realistically populated fish, and for swimmers to be placed in water one to one."
+    },
+    {
+      "words": "A model pressed in the C-Panel's list while a sandbox is open joins that sandbox near where you look (a creature of the water in the nearest water) instead of opening a new one",
+      "where": "[data-sandbox-strip]",
+      "open": [],
+      "in": "Model view with the C-Panel's models",
+      "explain": "You said clicking a model in the left C-Panel should add it to the sandbox you're in."
+    },
+    {
+      "words": "Eight scenario buttons on every creature's pane: Dying, Hurt (pick where: head, body, left or right legs, arms, tail: that part flashes red), Fall 24 blocks (it lands and takes Minecraft's fall damage), Fight, Chase, Flee, Eat, Sleep; with a creature's pane open, click another creature and it goes for it and tries to kill it (Shift-click opens the other one's pane); the clip list folds under All clips",
+      "where": "[data-scenes]",
+      "open": [],
+      "in": "Model view, a creature's pane",
+      "explain": "You wanted the best scenarios as buttons instead of a long clip list, and a click on something to make it attack."
+    },
+    {
+      "words": "Size: the slider no longer lags (the model is rescaled a few times a second while you drag, once when you let go), the size is kept for that model in every sandbox, and Send size tells the modelling lane to build its next takes at that size; a creature's head turns to look at you, or at what it fights; every spider wears your recolour of spider_look_r3_1; spiders are out of their hammocks (the cave, hammock and web of a take are dropped, its sleep clip no longer lifts it)",
+      "where": "[data-pane-slider]",
+      "open": [],
+      "in": "Model view, a creature's pane",
+      "explain": "You said size was laggy and needs saving for the next iterations, it should look at you or its meals, your spider recolour was missing, and the spiders were stuck in the hammock."
+    }
+  ],
+  "removed": [
+    {
+      "words": "The long clip list at the top of a creature's pane (it is folded under All clips; the scenario buttons come first)",
+      "in": "Model view",
+      "explain": "You said there were way too many animations there."
+    }
+  ]
+}
