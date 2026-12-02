@@ -7,6 +7,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { actAfter, kindOf, pick, restFor, rng, sortClips, turnTo, wanderTo, type ClipFacts } from "./life";
+import { actBy, deathClip, fastMove, freshStatus, hit, moveFor, restBy, revive, speedBy, type Mood, type Status } from "./status";
 
 type Sort = ReturnType<typeof sortClips>;
 
@@ -52,7 +53,7 @@ export function bodyRadius(root: THREE.Object3D, props: readonly THREE.Object3D[
   const s = box.getSize(new THREE.Vector3());
   return Math.max(0.3, Math.max(s.x, s.z) / 2);
 }
-export type GuestState = { id: string; name: string; state: string; doing: string; at: number[]; heading: number; travelled: number; radius: number; size: number; clips: { name: string; duration: number; running: boolean }[]; moves: string[]; rests: string[]; acts: string[] };
+export type GuestState = { status: Status; id: string; name: string; state: string; doing: string; at: number[]; heading: number; travelled: number; radius: number; size: number; clips: { name: string; duration: number; running: boolean }[]; moves: string[]; rests: string[]; acts: string[] };
 
 export class Guest {
   readonly root: THREE.Object3D;
@@ -66,7 +67,9 @@ export class Guest {
   private own: { r: number };
   private props: THREE.Object3D[];
   size = 1;
-  state: "rest" | "move" | "act" = "rest";
+  state: "rest" | "move" | "act" | "dead" = "rest";
+  /** The Creatures room's statuses: mood, health, dead (`status.ts`). */
+  readonly status: Status = freshStatus();
   target: [number, number] | null = null;
   private restLeft = 1;
   private actLeft = 4;
@@ -160,23 +163,44 @@ export class Guest {
   private restNow(seconds?: number, name?: string) {
     const r = name ?? pick(this.r, this.sort.rests);
     this.state = "rest"; this.target = null;
-    this.restLeft = seconds ?? restFor(this.r);
+    this.restLeft = seconds ?? restBy(this.status.mood, restFor(this.r));
     if (r) this.setBase(r);
   }
 
   /** Walks to a spot over the ground with its slowest move (J, 0g: "click on the floor and it will travel to it"). */
   walkTo(x: number, z: number, move?: string) {
-    const m = move ?? [...this.sort.moves].sort((a, b) => (this.sort.speed[a] ?? 0) - (this.sort.speed[b] ?? 0))[0];
+    if (this.status.dead) return false;
+    const m = move ?? moveFor(this.sort.moves, this.sort.speed, fastMove(this.status.mood));
     if (!m) { this.target = null; return false; }
-    this.state = "move"; this.speed = this.sort.speed[m] ?? 1; this.target = [x, z];
+    this.state = "move"; this.speed = (this.sort.speed[m] ?? 1) * speedBy(this.status.mood); this.target = [x, z];
     this.setBase(m);
     return true;
   }
 
   /** A clip pressed in its pane: a move sets off somewhere, a rest rests, anything else plays once and it carries on. */
+  setMood(m: Mood) { this.status.mood = m; if (this.state === "rest") this.restLeft = Math.min(this.restLeft, restBy(m, 3)); this.actLeft = Math.min(this.actLeft, actBy(m, 4)); }
+
+  /** A hit (J: "instant damage … like in game"): its hurt clip once; at no health its death clip, then it lies still. */
+  hurt(by = 4): boolean {
+    if (this.status.dead) return false;
+    const killed = hit(this.status, by);
+    if (killed) { this.die(); return true; }
+    const h = this.clips.find((c) => /hurt|hit|flinch/i.test(c.name));
+    if (h) { this.state = "act"; this.target = null; this.setBase(h.name, true); }
+    return false;
+  }
+
+  private die() {
+    this.state = "dead"; this.target = null;
+    const d = deathClip(this.clips.map((c) => c.name));
+    if (d) this.setBase(d, true); else { this.mixer.stopAllAction(); this.action = null; this.baseName = ""; }
+  }
+
+  revive() { revive(this.status); this.restNow(2); }
+
   play(name: string) {
     const c = this.clips.find((x) => x.name === name);
-    if (!c) return;
+    if (!c || this.status.dead) return;
     if (this.sort.moves.includes(name)) { const [x, z] = wanderTo(this.r, this.base.toArray(), this.base.toArray(), { min: [-1e4, -1e4, -1e4], max: [1e4, 1e4, 1e4] }, 1, Math.max(8, this.radius * 5)); this.walkTo(x, z, name); return; }
     const kind = kindOf({ name, duration: c.duration, travel: [0, 0, 0] });
     if (this.sort.rests.includes(name) && kind !== "act") { this.restNow(8, name); return; }
@@ -187,6 +211,7 @@ export class Guest {
   /** Each frame: walk, turn, rest, act; stands on the ground; the clip plays. */
   step(dt: number, ground: (x: number, z: number) => number | null) {
     const pace = this.pace, t = dt * pace;
+    if (this.state === "dead") { this.root.position.copy(this.base); this.mixer.timeScale = pace; this.mixer.update(dt); return; }
     if (this.state === "move" && this.target) {
       const p = this.base, dx = this.target[0] - p.x, dz = this.target[1] - p.z, far = Math.hypot(dx, dz);
       if (far < Math.max(0.6, this.radius * 0.5)) this.restNow();
@@ -208,7 +233,7 @@ export class Guest {
     }
     if (this.auto && this.state !== "act") {
       this.actLeft -= t;
-      if (this.actLeft <= 0) { this.actLeft = actAfter(this.r); const a = pick(this.r, this.sort.acts); if (a && this.state === "rest") this.play(a); }
+      if (this.actLeft <= 0) { this.actLeft = actBy(this.status.mood, actAfter(this.r)); const a = pick(this.r, this.sort.acts); if (a && this.state === "rest") this.play(a); }
     }
     if (this.floor) { const g = ground(this.base.x, this.base.z); if (g !== null) this.base.y += (g - this.base.y) * Math.min(1, t * 6 + 0.05); }
     this.root.position.copy(this.base);
@@ -224,7 +249,7 @@ export class Guest {
   stateNow(): GuestState {
     const running = new Set((this.mixer as unknown as { _actions: THREE.AnimationAction[] })._actions.filter((a) => a.isRunning()).map((a) => a.getClip().name));
     return {
-      id: this.id, name: this.name, state: this.state, doing: this.baseName, at: this.base.toArray().map((x) => Math.round(x * 100) / 100), heading: Math.round(this.heading * 100) / 100,
+      status: { ...this.status }, id: this.id, name: this.name, state: this.state, doing: this.baseName, at: this.base.toArray().map((x) => Math.round(x * 100) / 100), heading: Math.round(this.heading * 100) / 100,
       travelled: Math.round(this.travelled * 100) / 100, radius: Math.round(this.radius * 100) / 100, size: this.size,
       clips: this.clips.map((c) => ({ name: c.name, duration: c.duration, running: running.has(c.name) })), moves: this.sort.moves, rests: this.sort.rests, acts: this.sort.acts,
     };

@@ -13,7 +13,8 @@ const src = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 const { check, done } = checker();
 const pane = src("src/features/hub/BehaviourPane.tsx"), fm = src("src/features/models/float/FloatModels.tsx"), v = src("src/features/models/viewer.ts");
 
-check("1. The picker is one small button; the grid is a separate box beside the pane, never inside it", /function PickButton/.test(pane) && /function PickGrid/.test(pane) && /right: paneWidth \+ 16/.test(pane) && /\{picking && s && swap \? <PickGrid [^]{0,200}?<div data-behaviour-pane=""/.test(pane));
+check("1. The picker is one small button; the grid is a separate box beside the pane, never inside it", /function PickButton/.test(pane) && /function PickGrid/.test(pane) && /right: paneWidth \+ 16/.test(pane) && /* 🌊 SIMVIEW2: the sandbox's Add and guest Swap grids sit beside the pane too (between the picker and the pane). */
+  /\{picking && s && swap(?: && !sel)? \? <PickGrid [^]{0,1400}?<div data-behaviour-pane=""/.test(pane));
 check("2. Grid tiles shrink to fit (no clipped, sideways-scrolling strip)", /minmax\(76px, 1fr\)/.test(pane) && /overflowX: "hidden"/.test(pane));
 check("3. The pane carries the source line, the verdict, the Tweak and the take's differences", /<SourceLine name=\{name\} onStep=\{onStep\} \/>/.test(pane) && /<VerdictButtons question=\{hit\.round\.id\} option=\{hit\.option\.key\} answer=\{false\}/.test(pane) && /<TakeTweak name=\{name\} \/>/.test(pane) && /<TakeDiff name=\{name\}/.test(pane));
 check("4. Controls (size, pace, Hurt it) are not inside any fold", /<Controls stage=\{stage\}/.test(pane) && !/\{on \? \([^]{0,400}?<Controls/.test(pane) && /data-pane-slider=\{attr\}/.test(pane));

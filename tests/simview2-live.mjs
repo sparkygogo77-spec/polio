@@ -98,6 +98,25 @@ const gone = await page.waitForFunction((a) => { const s = window.__floatModels.
 const views = await page.evaluate(() => window.__floatModels.list().length);
 check("7. Remove takes a guest out of the sandbox", gone === 2, JSON.stringify({ gone, views }));
 
+/* 9. The Creatures room's statuses in the pane: mood buttons on the spider's grid; five hits kill it (its death clip), Revive brings it back. */
+await page.locator(`[data-float-model="${id}"] [data-sandbox-member="${spiderId}"]`).click({ timeout: 10_000 }).catch(() => {});
+await page.locator(`[data-float-model="${id}"] [data-status-grid="${spiderId}"] [data-status-mood="enraged"]`).click({ timeout: 10_000 }).catch(() => {});
+const moodNow = await page.evaluate((a) => window.__floatModels.status(a.id, a.g)?.mood, { id, g: spiderId });
+for (let k = 0; k < 5; k++) { await page.locator(`[data-float-model="${id}"] [data-status-grid="${spiderId}"] [data-status-hurt]`).click({ timeout: 5_000 }).catch(() => page.evaluate((a) => window.__floatModels.hurtMember(a.id, a.g), { id, g: spiderId })); await page.waitForTimeout(150); }
+const dead = await page.evaluate((a) => { const s = window.__floatModels.sandboxState(a.id).guests.find((g) => g.id === a.g); return { status: s.status, state: s.state, doing: s.doing, at: s.at }; }, { id, g: spiderId });
+await page.waitForTimeout(1500);
+const still = await page.evaluate((a) => window.__floatModels.sandboxState(a.id).guests.find((g) => g.id === a.g).at, { id, g: spiderId });
+await page.evaluate((a) => window.__floatModels.revive(a.id, a.g), { id, g: spiderId });
+const back = await page.evaluate((a) => window.__floatModels.status(a.id, a.g), { id, g: spiderId });
+check("9. Statuses: Enraged from its grid; five hits kill it (death clip, it lies still); Revive brings it back", moodNow === "enraged" && dead.status.dead && dead.state === "dead" && /death|dies|dead|dying/i.test(dead.doing) && Math.hypot(still[0] - dead.at[0], still[2] - dead.at[2]) < 1.5 && back && !back.dead && back.hp === back.maxHp, JSON.stringify({ moodNow, dead, still, back }));
+const mainMood = await page.evaluate((i) => { window.__floatModels.mood(i, "main", "hunting"); return window.__floatModels.status(i, "main"); }, id);
+check("10. The first model has the same statuses (mood set, health shown)", mainMood?.mood === "hunting" && mainMood.hp > 0, JSON.stringify(mainMood));
+
+/* 11. World size: a bigger area is built round the view. */
+const small = await page.evaluate((i) => ({ r: window.__floatModels.worldSize(i), chunks: window.__floatModels.gen(i)?.chunks }), id);
+const big = await page.evaluate((i) => { window.__floatModels.worldSize(i, 4); return { r: window.__floatModels.worldSize(i), chunks: window.__floatModels.gen(i)?.chunks }; }, id);
+check("11. World size: set to 4 chunks out, 81 chunks are built round the view (was 25)", small.r === 2 && big.r === 4 && big.chunks >= 81, JSON.stringify({ small, big }));
+
 const eng = await page.evaluate((i) => window.__floatModels.engine(i), id);
 console.log(JSON.stringify({ cost: eng, moved, errors: errors.slice(0, 5) }));
 check("8. No page errors", errors.length === 0, errors.slice(0, 3).join(" | "));

@@ -43,6 +43,18 @@ check("6. A member's id comes from its file", memberId(u) === "creatures-spiderc
 const t = promptText("crab3r2_stilt", "creatures/spidercrab/takes_r3/crab3r2_stilt.glb", " longer legs ", ["megalodon_r2_t1"]);
 check("7. A prompt names the model and its file, then J's words, then who else stands there", t.startsWith("[Sandbox] crab3r2_stilt (creatures/spidercrab/takes_r3/crab3r2_stilt.glb): longer legs") && t.includes("In the same sandbox: megalodon_r2_t1"), t);
 
+/* 12-15. The Creatures room's statuses (creatures/status.ts). */
+const S = await import("../src/features/creatures/status.ts");
+const st = S.freshStatus();
+const blows = [1, 2, 3, 4, 5].map(() => S.hit(st));
+check("12. Health: five hits of 4 take 20; only the last kills; a dead one takes no more", blows.join() === "false,false,false,false,true" && st.dead && st.hp === 0 && S.hit(st) === false, JSON.stringify({ blows, st }));
+S.revive(st);
+check("13. Revive: full health, alive", !st.dead && st.hp === st.maxHp);
+check("14. Mood: calm rests longest and acts least; enraged hardly rests and goes a third quicker", S.restBy("calm", 10) > S.restBy("hunting", 10) && S.restBy("hunting", 10) > S.restBy("enraged", 10) && S.actBy("enraged", 8) < S.actBy("calm", 8) && S.speedBy("enraged") > S.speedBy("calm") && !S.fastMove("calm") && S.fastMove("hunting"));
+check("15. Its death clip and its fastest / slowest move by name and speed", S.deathClip(["walk", "spider_death_curl"]) === "spider_death_curl" && S.deathClip(["walk"]) === null && S.moveFor(["walk", "dash"], { walk: 1, dash: 5 }, true) === "dash" && S.moveFor(["walk", "dash"], { walk: 1, dash: 5 }, false) === "walk");
+const gw = readFileSync(new URL("../src/features/models/genWorld.ts", import.meta.url), "utf8");
+check("16. World size: the generated world builds as many chunks out as J sets (1 to 12)", /setRadius\(r: number, x: number, z: number\)/.test(gw) && /chunksAround\(x, z, this\.radius\)/.test(gw));
+
 /* 8. Source: a round's "open all" goes to one sandbox; every model in it gets a pane; the pane sends J's words as a Builder send. */
 const swap = readFileSync(new URL("../src/features/agents/RoundSwap.tsx", import.meta.url), "utf8");
 const pane = readFileSync(new URL("../src/features/hub/BehaviourPane.tsx", import.meta.url), "utf8");

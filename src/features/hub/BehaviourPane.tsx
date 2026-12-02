@@ -14,6 +14,7 @@ import * as React from "react";
 import { Box, ChevronDown, ChevronRight, ChevronsDownUp, Plus, Send, Trash2, X } from "lucide-react";
 import type { Guest } from "@/features/creatures/guest";
 import { promptText } from "@/features/creatures/herd";
+import { MOODS, type Mood, type Status } from "@/features/creatures/status";
 import { postPress } from "@/features/markup/MarkupLayer";
 import type { ModelStage } from "@/features/models/viewer";
 import { clipState, clipWords } from "./hubData";
@@ -220,6 +221,53 @@ function Controls({ stage, world, listed, onHurt }: { stage: () => ModelStage | 
   );
 }
 
+/**
+ * 🌊 SIMVIEW2 (J, 2 Dec: "its missing all of its status behaviors that were in the creatures port"): the Creatures
+ * room's statuses on one grid: its mood (calm, hunting, enraged: how much it rests, how fast it goes, how often it
+ * acts), its health (a hit takes some; at none it plays its death clip and lies still), Hurt and Revive.
+ */
+function StatusGrid({ s, who, onMood, onHurt, onRevive }: { s: Status; who: string; onMood: (m: Mood) => void; onHurt?: () => void; onRevive: () => void }) {
+  return (
+    <div data-status-grid={who} data-mood={s.mood} data-dead={s.dead ? "" : undefined} className="flex flex-col gap-1">
+      <div className="grid gap-1" style={{ gridTemplateColumns: "repeat(3, 1fr)" }}>
+        {MOODS.map((m) => (
+          <button type="button" key={m.mood} data-status-mood={m.mood} aria-pressed={s.mood === m.mood} title={m.hint} onClick={() => onMood(m.mood)}
+            className="tactile rounded-md" style={{ height: 24, color: s.mood === m.mood ? "#04121c" : INK, background: s.mood === m.mood ? m.tint : "rgba(255,255,255,.06)", border: `1px solid ${s.mood === m.mood ? m.tint : EDGE}`, font: "inherit", fontWeight: 700 }}>{m.label}</button>
+        ))}
+      </div>
+      <div className="flex items-center gap-2">
+        <span style={{ width: 38, flex: "none", color: DIM }}>Health</span>
+        <span data-status-hp={s.hp} className="relative min-w-0 flex-1 overflow-hidden rounded" style={{ height: 8, background: "rgba(255,255,255,.08)" }}>
+          <span className="absolute inset-y-0 left-0" style={{ width: `${(100 * s.hp) / s.maxHp}%`, background: s.hp > s.maxHp / 2 ? "#5dffa8" : s.hp > 0 ? "#ffd479" : "#ff5a5a" }} />
+        </span>
+        <span style={{ width: 40, flex: "none", textAlign: "right", color: INK }}>{s.dead ? "dead" : `${s.hp}/${s.maxHp}`}</span>
+      </div>
+      <div className="grid gap-1" style={{ gridTemplateColumns: onHurt ? "1fr 1fr" : "1fr" }}>
+        {onHurt ? <button type="button" data-status-hurt="" disabled={s.dead} title="Hit it: some health goes, it plays its hurt clip; at none it dies" onClick={onHurt}
+          className="tactile rounded-md" style={{ height: 24, color: INK, background: "rgba(255,60,60,.22)", border: "1px solid rgba(255,90,90,.6)", font: "inherit", opacity: s.dead ? 0.5 : 1 }}>Hurt it</button> : null}
+        <button type="button" data-status-revive="" disabled={!s.dead && s.hp === s.maxHp} title="Full health again, and back to living" onClick={onRevive}
+          className="tactile rounded-md" style={{ height: 24, color: INK, background: "rgba(93,255,168,.14)", border: "1px solid rgba(93,255,168,.5)", font: "inherit", opacity: !s.dead && s.hp === s.maxHp ? 0.5 : 1 }}>{s.dead ? "Revive" : "Heal"}</button>
+      </div>
+    </div>
+  );
+}
+
+/** J (2 Dec: "generate as big of an area as i need"): how far the generated world reaches, built in chunks round the view. */
+function WorldSize({ stage }: { stage: () => ModelStage | null }) {
+  const st = stage();
+  const now = st?.worldSize?.() ?? null;
+  const [r, setR] = React.useState(now ?? 2);
+  React.useEffect(() => { if (now !== null) setR(now); }, [now]);
+  if (now === null) return null;
+  return (
+    <label className="flex items-center gap-2" style={{ color: DIM }} title="How big an area is generated round the view (built in chunks, so far ground costs only while you are near it)">
+      <span style={{ width: 62, flex: "none" }}>World size</span>
+      <input type="range" data-world-size={r} min={1} max={12} step={1} value={r} onChange={(e) => { const v = Number(e.target.value); setR(v); stage()?.setWorldSize(v); }} className="min-w-0 flex-1" />
+      <span style={{ width: 58, flex: "none", textAlign: "right", color: INK }}>{(r * 2 + 1) * 32} blocks</span>
+    </label>
+  );
+}
+
 /** 🌊 SIMVIEW2 step 0: J's words about one model, sent to the coordinator as a Builder send (which model, which file). */
 function PromptBox({ name, url, others }: { name: string; url: string; others: string[] }) {
   const [words, setWords] = React.useState("");
@@ -310,7 +358,8 @@ function GuestPane({ sb, id, s, onSwap, swapping }: { sb: Sandbox; id: string; s
           <label className="flex items-center gap-2" style={{ color: DIM }} title="Off: it stands and only does what you press here">
             <input type="checkbox" data-guest-auto="" checked={g.auto} onChange={(e) => { g.auto = e.target.checked; }} />Lives on its own
           </label>
-          <span data-behaviour-now="" style={{ color: INK }}>Doing now: <b>{now ? clipWords(now.name) : st.state === "move" ? "walking" : "nothing playing"}</b></span>
+          <StatusGrid s={st.status} who={id} onMood={(md) => g.setMood(md)} onHurt={() => g.hurt()} onRevive={() => g.revive()} />
+          <span data-behaviour-now="" style={{ color: INK }}>Doing now: <b>{st.state === "dead" ? "dead" : now ? clipWords(now.name) : st.state === "move" ? "walking" : "nothing playing"}</b></span>
           {list.moves.length ? <span data-guest-moves={list.moves.length} style={{ color: DIM }}>Moves by itself with {list.moves.map(clipWords).join(", ")}; click the ground to send it there.</span> : null}
           <div data-guest-clips={list.shown.length} className="flex flex-col" style={{ gap: 2 }}>
             {list.shown.map((c) => (
@@ -354,6 +403,7 @@ export function BehaviourPane({ name, animals, swap, stage, onStep, sandbox }: {
       <div data-behaviour-pane="" data-model-pane="" data-pane-for={sel ?? "main"} className="absolute right-2 flex flex-col gap-1.5" style={{ top: 44, zIndex: 4, width: paneWidth, maxHeight: "calc(100% - 52px)", overflowY: "auto", overflowX: "hidden", padding: 8, borderRadius: 10, background: BG, border: `1px solid ${EDGE}`, color: INK, font: "500 12px Inter, system-ui, sans-serif" }}
         onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
         {sandbox ? <SandboxStrip sb={sandbox} s={s} adding={adding} onAdd={() => { setAdding(!adding); setSwapping(null); setPicking(false); }} /> : null}
+        {world ? <WorldSize stage={stage} /> : null}
         {sel && sandbox ? <GuestPane sb={sandbox} id={sel} s={s} swapping={!!swapping} onSwap={() => { setSwapping(swapping ? null : sel); setAdding(false); }} /> : (
           <>
             {s && swap ? <PickButton s={s} open={picking} onOpen={() => { setPicking(!picking); setAdding(false); }} /> : <b data-pane-name="" className="truncate" style={{ fontSize: 13 }} title={name}>{name}</b>}
@@ -364,6 +414,7 @@ export function BehaviourPane({ name, animals, swap, stage, onStep, sandbox }: {
             <TakeDiff name={name} style={{ display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }} />
             {sandbox ? <PromptBox name={name} url={sandbox.members[0]?.url ?? ""} others={sandbox.members.slice(1).map((x) => x.name)} /> : null}
             <Controls stage={stage} world={world} listed={animals.length > 0} onHurt={tick} />
+            {world && life && stage()?.statusNow ? <StatusGrid s={stage()!.statusNow()} who="main" onMood={(md) => { stage()?.setMood(md); tick(); }} onRevive={() => { stage()?.revive(); tick(); }} /> : null}
             {animals.length ? (
               <div className="flex items-center gap-2">
                 <b style={{ fontSize: 13 }}>Behaviour</b>

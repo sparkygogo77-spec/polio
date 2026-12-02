@@ -8,6 +8,13 @@
       "open": [],
       "in": "Model view (a round's All in model view, or Add a model in any creature's pane)",
       "explain": "You said: each round, put all of the models into the same sandbox, every model needs a behaviour pane, and you can put any model in."
+    },
+    {
+      "words": "Every model's pane has the Creatures room's statuses: Calm, Hunting or Enraged (how much it rests, how fast it goes, how often it acts), a health bar, Hurt it (five hits and it plays its death clip and lies still) and Revive; a clip's loose set pieces (the spider's sleep-hall cave and web) are dropped so it roams the ground; a World size slider builds as big an area as you want (96 to 800 blocks across)",
+      "where": "[data-status-grid]",
+      "open": [],
+      "in": "Model view (any creature, any model in a sandbox)",
+      "explain": "You said the spider should roam free, its status behaviours from the Creatures room were missing, and you need to generate as big an area as you need."
     }
   ],
   "removed": [
