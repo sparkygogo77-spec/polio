@@ -210,6 +210,20 @@ export class ModelStage {
   readonly sun: Sun;
   /** ⚙ ENGINE: on the screen? Out of frame (scrolled away, behind Play, another tab) nothing is drawn and nothing ticks. */
   inFrame = true;
+  /**
+   * 🪟 WORKSPACE5 (J: "the others need to be off in the distance"; ⚡ CPANELPERF: keep the workspace light): a view far
+   * back in the ring draws a moment more (so its still settles) and then its loop stops until it comes to the front.
+   * -1 awake; otherwise the time (performance.now) its loop stops at.
+   */
+  private restLeft = -1;
+  private wakeLoop: () => void = () => {};
+  rest(on: boolean) {
+    if (on) { if (this.restLeft < 0) this.restLeft = performance.now() + 900; return; }
+    if (this.restLeft < 0) return;
+    this.restLeft = -1;
+    this.wakeLoop();
+  }
+  get resting() { return this.restLeft >= 0; }
   private unwatch: () => void = () => {};
   private pace: Pace;
   private lastDrawn = 0;
@@ -343,6 +357,7 @@ export class ModelStage {
       if (this.disposed) return;
       /* ⚙ ENGINE (J: "only render them when in frame when i need them"): out of frame the loop stops; `wake` starts it. */
       if (!this.inFrame) { this.raf = 0; return; }
+      if (this.restLeft >= 0 && now >= this.restLeft) { this.raf = 0; return; }
       this.counts.ticks++;
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
@@ -369,6 +384,14 @@ export class ModelStage {
       this.raf = requestAnimationFrame(tick);
     };
     this.raf = requestAnimationFrame(tick);
+    this.wakeLoop = () => {
+      if (this.disposed || !this.inFrame) return;
+      this.counts.woke++;
+      this.lastPlay = 0; this.lastDrawn = 0;
+      last = performance.now();
+      this.isDirty = true;
+      if (!this.raf) this.raf = requestAnimationFrame(tick);
+    };
     this.unwatch = watchInFrame(host, (on) => {
       this.inFrame = on;
       if (!on || this.disposed) return;

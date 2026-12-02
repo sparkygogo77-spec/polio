@@ -10,7 +10,7 @@
  */
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { Camera, ChevronLeft, ChevronRight, Circle, GripHorizontal, Palette, Pause, PenLine, Play, Square, X } from "lucide-react";
+import { Camera, ChevronLeft, ChevronRight, Circle, GripHorizontal, Palette, PenLine, Square, X } from "lucide-react";
 import { closeMarkup, openMarkup } from "@/features/markup/store";
 import { noteCamera, notePlay, noteStill, noteStroke, startRecording, stopRecording, useRecording } from "./record";
 import { PlayBar } from "../PlayBar";
@@ -38,7 +38,7 @@ import { simFor } from "@/features/hub/hubData";
 import { pathOf } from "@/features/hub/simStudio";
 import { glowUrl } from "@/features/hub/glow";
 import { linkStep, shareFrames, trioStep, useCompare } from "../split/compare";
-import { addFloating, bringToCentre, centreOf, setColumns, readCameraWith, takeCarried, besideFloating, focusFloating, loadFloating, moveFloating, registerSink, removeFloating, selectFloating, setStageBg, settleFloating, keepView, readView, keepMarks, readMarks, takePendingView, useLostView, STAGE_BGS, bgFill, sourceOf, stepModel, useFloatModels, viewModel, type FloatModel, type FloatSource, type StageBg } from "./store";
+import { addFloating, bringToCentre, centreOf, focusOf, setColumns, readCameraWith, takeCarried, besideFloating, focusFloating, loadFloating, moveFloating, registerSink, removeFloating, selectFloating, setStageBg, settleFloating, keepView, readView, keepMarks, readMarks, takePendingView, useLostView, STAGE_BGS, bgFill, sourceOf, stepModel, useFloatModels, viewModel, type FloatModel, type FloatSource, type StageBg } from "./store";
 
 type Live = { stage: ModelStage; mark: Mark3d };
 const live = new Map<string, Live>();
@@ -405,15 +405,14 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       {paneOn ? <BehaviourPane name={m.name} stage={getStage} onStep={stepRound} animals={m.url && simFor(m.url) ? [{ sim: simFor(m.url)!, stage: getStage }] : []} swap={m.url && (simFor(m.url) || /^creatures\//i.test(pathOf(m.url))) ? { url: m.url, to: (src) => stepModel(m.id, { ...src, project: m.project }, pageNow()) } : undefined} /> : null}
       {side ? (
         /* 🎥 TAKEVIEW (J: "you have to swap to use the controls there"): a press brings this take to the centre. */
-        <button type="button" data-take-to-centre={m.id} aria-label={`Bring ${m.name} to the centre`} title={`${m.name}: its climax, playing. Press to bring it to the centre.`}
+        <button type="button" data-take-to-centre={m.id} aria-label={`Bring ${m.name} to the front`} title={`${m.name}: press to bring it to the front (Alt + ← / → turns the ring)`}
           className="absolute inset-0 flex items-end justify-center pb-3" style={{ background: "transparent", border: 0, cursor: "pointer", zIndex: 3 }}
           onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); bringToCentre(useFloatModels.getState().columns.findIndex((c) => c.kind === "model" && c.id === m.id)); }}>
-          <span className="rounded-md px-2 py-1 text-[11.5px] font-semibold text-white" style={{ background: "rgba(10,6,20,.78)", border: "1px solid rgba(255,255,255,.2)" }}>Climax · press to bring to the centre</span>
         </button>
       ) : null}
       {/* ✏ MARKPROMPT: each mark's words in the scene beside its ink; its key is the view (and frame) it was drawn at. */}
       {session && !side ? <MarkWords3d session={session} spots={marks.words} width={marks.width} /> : null}
-      {side ? <SidePause id={m.id} /> : null}
+      {/* 🪟 WORKSPACE5: a far take has no keys of its own (TAKEVIEW part 2's pause went): it sleeps until it is in front. */}
       {marks.away.map((a) => (
         <React.Fragment key={a.stroke}>
           <button
@@ -564,26 +563,6 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
 }
 
 /**
- * 🎥 TAKEVIEW part 2 (J, 29 Nov 2026: "while 4 are running simultaneously i cant space pause or even click the button to
- * pause a single one"): each side take has its own pause key; it holds only that take.
- */
-function SidePause({ id }: { id: string }) {
-  const [paused, setPaused] = React.useState(() => !!live.get(id)?.stage.paused);
-  React.useEffect(() => {
-    const iv = window.setInterval(() => setPaused(!!live.get(id)?.stage.paused), 250);
-    return () => window.clearInterval(iv);
-  }, [id]);
-  return (
-    <button type="button" data-take-pause={id} aria-pressed={paused} aria-label={paused ? "Play this take" : "Pause this take"} title={paused ? "Play this take" : "Pause this take on this frame"}
-      className="tactile absolute inline-flex items-center justify-center rounded-md" style={{ left: 8, bottom: 10, width: 28, height: 26, zIndex: 4, color: "#04121c", background: "#ff9238", border: 0 }}
-      onPointerDown={(e) => e.stopPropagation()}
-      onClick={(e) => { e.stopPropagation(); const st = live.get(id)?.stage; if (st) { st.paused = !st.paused; st.dirty = true; setPaused(st.paused); } }}>
-      {paused ? <Play className="size-3.5" fill="currentColor" /> : <Pause className="size-3.5" fill="currentColor" />}
-    </button>
-  );
-}
-
-/**
  * 🔭 MODELFOCUS: where the focused models and pieces stand, side by side (`split/SplitStage.tsx`). The board's pane, above the console (`--console-h`, set by the
  * console), fixed: the board steps out of sight so the model sits alone on the nebula.
  */
@@ -657,8 +636,33 @@ export function FloatModels({ zoom, page }: { zoom: number; page: Box }) {
   }, []);
   const standing = new Set(columns.flatMap((c) => (c.kind === "model" ? [c.id] : [])));
   /* 🎥 TAKEVIEW: three takes or more: the centre one is live, the others show their climax. */
-  const centre = centreOf(columns);
-  const sideIds = new Set(centre < 0 ? [] : columns.flatMap((c, i) => (c.kind === "model" && i !== centre ? [c.id] : [])));
+  /* 🪟 WORKSPACE5: any ring of three or more (pieces too): only the one in front has the controls. */
+  const front = focusOf(columns);
+  const sideIds = new Set(front < 0 ? [] : columns.flatMap((c, i) => (c.kind === "model" && i !== front ? [c.id] : [])));
+  /* 🪟 WORKSPACE5 (⚡ CPANELPERF: keep it light): a take far back draws its still and then sleeps; one further round is
+     not drawn at all (hidden, so its loop stops); the one in front wakes. */
+  const ringKey = columns.map((c) => (c.kind === "model" ? c.id : "")).join("|");
+  React.useEffect(() => {
+    const cols = useFloatModels.getState().columns;
+    const f = focusOf(cols);
+    const ids = cols.map((c) => (c.kind === "model" ? c.id : ""));
+    const t = window.setTimeout(() => ids.forEach((id, i) => {
+      const st = id ? live.get(id)?.stage : null;
+      if (!st) return;
+      if (f < 0 || i === f) { st.rest(false); return; }
+      st.rest(false); st.rest(true);
+    }), 60);
+    /* A take still loading when the ring turned is put to sleep once its view is there. */
+    const late = window.setInterval(() => ids.forEach((id, i) => {
+      const st = id ? live.get(id)?.stage : null;
+      if (!st || f < 0) return;
+      if (i === f) { if (st.resting) st.rest(false); }
+      else if (!st.resting) st.rest(true);
+    }), 1000);
+    return () => { window.clearTimeout(t); window.clearInterval(late); };
+  }, [ringKey]);
+  /* When the row goes, every take is awake again. */
+  React.useEffect(() => () => { for (const m of useFloatModels.getState().models) live.get(m.id)?.stage.rest(false); }, []);
   const pageRef = React.useRef(page);
   pageRef.current = page;
   React.useEffect(() => {
