@@ -10,10 +10,12 @@ import type { RouteProps } from "@/core/types";
 import { type Clip, type Take, SLOTS, sampleTake } from "./clip";
 import { LabStage, type Grip, type View } from "./stage";
 import lanternCharge from "./clips/lantern-charge.json";
+import ringConstruct from "./clips/ring-construct.json";
 import gripDefaults from "./grips.json";
 
 const CHARGE = lanternCharge as unknown as Clip;
-const CLIPS = [CHARGE];
+const RING = ringConstruct as unknown as Clip;
+const CLIPS = [CHARGE, RING];
 /** The items the lab can hold: the Lanterns models that ship with the Builder (`public/models`). */
 const ITEMS = [
   { id: "dark_lantern", label: "Dark Lantern", url: "/models/dark_lantern.glb" },
@@ -44,7 +46,8 @@ export function FpLab(_props: RouteProps) {
   const [item, setItem] = React.useState("dark_lantern");
   const [grips, setGrips] = React.useState<Grips>({});
   const [glowStrength, setGlowStrength] = React.useState(1);
-  const clip = CHARGE;
+  const [clipId, setClipId] = React.useState(CHARGE.id);
+  const clip = CLIPS.find((c) => c.id === clipId) ?? CHARGE;
   const [takeId, setTakeId] = React.useState(clip.takes[0]!.id);
   const take: Take = clip.takes.find((t) => t.id === takeId) ?? clip.takes[0]!;
   const [t, setT] = React.useState(0);
@@ -76,14 +79,18 @@ export function FpLab(_props: RouteProps) {
         L.t = nt;
         if (now - shown > 60) { shown = now; setT(nt); }
       }
-      s.pose(sampleTake(L.take, L.t));
+      const at = sampleTake(L.take, L.t);
+      s.pose(at);
+      s.setConstruct(L.t, at.construct.alpha, at.construct.formed);
       s.frame(dt);
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     (window as unknown as { __fplab: unknown }).__fplab = {
       ready: () => !!stage.current && host.current?.dataset.fplab === "ready",
-      seek: (x: number) => { live.current.t = x; setT(x); s.pose(sampleTake(live.current.take, x)); s.frame(0); },
+      seek: (x: number) => { live.current.t = x; setT(x); const at = sampleTake(live.current.take, x); s.pose(at); s.setConstruct(x, at.construct.alpha, at.construct.formed); s.frame(0); },
+      construct: () => s.constructState(),
+      pick: (id: string) => { const c = CLIPS.find((k) => k.takes.some((tk) => tk.id === id)); if (c) { setClipId(c.id); setTakeId(id); } },
       light: () => s.lightIntensity(),
       arm: () => s.armTransform(),
       item: () => s.itemOnScreen(),
@@ -94,14 +101,16 @@ export function FpLab(_props: RouteProps) {
   }, []);
 
   React.useEffect(() => { stage.current?.setView(view); }, [view]);
+  React.useEffect(() => { live.current.take = take; stage.current?.setTake(take); }, [take]);
   React.useEffect(() => { if (stage.current) stage.current.glowStrength = glowStrength; }, [glowStrength]);
   React.useEffect(() => {
     const s = stage.current;
     const it = ITEMS.find((i) => i.id === item);
     if (!s || !it) return;
     setReady(false);
-    s.setItem(it.url).then(() => setReady(true), () => setReady(false));
-  }, [item]);
+    /* A ring clip holds no item: the fist wears the ring. */
+    s.setItem(clip.item === "ring" ? null : it.url).then(() => setReady(true), () => setReady(false));
+  }, [item, clip.item]);
   React.useEffect(() => {
     const s = stage.current;
     if (!s) return;
@@ -121,7 +130,7 @@ export function FpLab(_props: RouteProps) {
   };
   const resetGrip = () => { const next = { ...grips }; delete next[item]; setGrips(next); writeJson(GRIP_KEY, next); };
   const seek = (x: number) => { live.current.t = x; setT(x); };
-  const pickTake = (id: string) => { setTakeId(id); seek(0); setPlaying(true); };
+  const pickTake = (clipOf: string, id: string) => { setClipId(clipOf); setTakeId(id); seek(0); setPlaying(true); };
   const mark = (id: string, v: string) => { const next = { ...verdicts, [id]: verdicts[id] === v ? "" : v }; setVerdicts(next); writeJson(VERDICT_KEY, next); };
 
   const slider = (label: string, value: number, min: number, max: number, step: number, set: (v: number) => void, key?: string) => (
@@ -166,7 +175,7 @@ export function FpLab(_props: RouteProps) {
         <section className="flex flex-col gap-1.5" data-fplab-clips="">
           <div className="text-xs font-semibold text-fg">Clips</div>
           {SLOTS.map((slot) => {
-            const c = CLIPS.find((x) => x.slot === slot.id && x.item === item.replace(/_(g3|L1)$/, ""));
+            const c = CLIPS.find((x) => x.slot === slot.id && (x.item === "ring" || x.item === item.replace(/_(g3|L1)$/, "")));
             return (
               <div key={slot.id} data-fplab-slot={slot.id} className="rounded-md border border-border p-2">
                 <div className="text-xs text-fg">{c ? c.name : slot.label}{c ? null : <span className="text-fg-muted"> · no clip yet</span>}</div>
@@ -174,7 +183,7 @@ export function FpLab(_props: RouteProps) {
                   <div className="mt-1.5 flex flex-col gap-1">
                     {c.takes.map((tk) => (
                       <div key={tk.id} className="flex items-center gap-1">
-                        <button type="button" data-fplab-take={tk.id} aria-pressed={tk.id === take.id} title={tk.note} onClick={() => pickTake(tk.id)} className={`${btn} min-w-0 flex-1 truncate text-left ${tk.id === take.id ? on : ""}`}>{tk.label}</button>
+                        <button type="button" data-fplab-take={tk.id} aria-pressed={tk.id === take.id} title={tk.note} onClick={() => pickTake(c.id, tk.id)} className={`${btn} min-w-0 flex-1 truncate text-left ${tk.id === take.id ? on : ""}`}>{tk.label}</button>
                         {([["pick", "Pick"], ["bad", "Bad"], ["again", "Again"]] as const).map(([v, l]) => (
                           <button key={v} type="button" data-fplab-verdict={v} aria-pressed={verdicts[tk.id] === v} title={v === "pick" ? "Pick this take" : v === "bad" ? "Bad attempt" : "Try again"} onClick={() => mark(tk.id, v)}
                             className={`h-7 rounded-md border px-1.5 text-[10px] ${verdicts[tk.id] === v ? (v === "pick" ? "border-green-500 text-green-400" : v === "bad" ? "border-red-500 text-red-400" : "border-amber-500 text-amber-400") : "border-border text-fg-muted hover:text-fg"}`}>{l}</button>
