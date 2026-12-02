@@ -14,6 +14,7 @@ import { glowLevels } from "@/features/hub/glow";
 import { actAfter, isLimb, kindOf, pick, restFor, rng, sortClips, turnTo, wanderTo, type ClipFacts } from "@/features/creatures/life";
 import { fly, isLooseBlock, seeded, throwFrom, touches, wentBack, type Vec } from "@/features/hub/shatter";
 import * as THREE from "three";
+import { hexOf, partPalette, rgbOf, type PartPalette } from "./partPalette";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
@@ -22,6 +23,7 @@ import { chargeOf, ChargePlayer } from "./float/charge";
 import { AimOverlay } from "./aimOverlay";
 import { findShots, type AimSample, type AimShot } from "@/features/playtest/aim";
 import { Pace, Sun, SUN_DIR, watchInFrame } from "./engine/sun";
+import { groupKey } from "./clipGroups";
 
 export type ViewName = "front" | "back" | "right" | "left" | "top" | "bottom";
 export type Look = "material" | "solid";
@@ -209,6 +211,20 @@ export class ModelStage {
   readonly sun: Sun;
   /** ⚙ ENGINE: on the screen? Out of frame (scrolled away, behind Play, another tab) nothing is drawn and nothing ticks. */
   inFrame = true;
+  /**
+   * 🪟 WORKSPACE5 (J: "the others need to be off in the distance"; ⚡ CPANELPERF: keep the workspace light): a view far
+   * back in the ring draws a moment more (so its still settles) and then its loop stops until it comes to the front.
+   * -1 awake; otherwise the time (performance.now) its loop stops at.
+   */
+  private restLeft = -1;
+  private wakeLoop: () => void = () => {};
+  rest(on: boolean) {
+    if (on) { if (this.restLeft < 0) this.restLeft = performance.now() + 900; return; }
+    if (this.restLeft < 0) return;
+    this.restLeft = -1;
+    this.wakeLoop();
+  }
+  get resting() { return this.restLeft >= 0; }
   private unwatch: () => void = () => {};
   private pace: Pace;
   private lastDrawn = 0;
@@ -356,6 +372,7 @@ export class ModelStage {
       if (this.disposed) return;
       /* ⚙ ENGINE (J: "only render them when in frame when i need them"): out of frame the loop stops; `wake` starts it. */
       if (!this.inFrame) { this.raf = 0; return; }
+      if (this.restLeft >= 0 && now >= this.restLeft) { this.raf = 0; return; }
       this.counts.ticks++;
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
@@ -383,6 +400,14 @@ export class ModelStage {
       this.raf = requestAnimationFrame(tick);
     };
     this.raf = requestAnimationFrame(tick);
+    this.wakeLoop = () => {
+      if (this.disposed || !this.inFrame) return;
+      this.counts.woke++;
+      this.lastPlay = 0; this.lastDrawn = 0;
+      last = performance.now();
+      this.isDirty = true;
+      if (!this.raf) this.raf = requestAnimationFrame(tick);
+    };
     this.unwatch = watchInFrame(host, (on) => {
       this.inFrame = on;
       if (!on || this.disposed) return;
@@ -473,6 +498,12 @@ export class ModelStage {
       this.play(gltf);
       this.fileCams.clear();
       for (const c of gltf.cameras ?? []) { const code = followOfName(c.name) ?? followOfName(c.parent?.name ?? ""); if (code && !this.fileCams.has(code)) this.fileCams.set(code, c); }
+      /* 🐙 KRAKENVIEW (J, 1 Dec: "I also can't view .blend scenes"): a scene's own cameras (the Helper keeps them, and
+         names the .blend's active one in the scene's extras): it opens from that shot, not a frame round everything. */
+      this.sceneCams = (gltf.cameras ?? []).filter((c) => !followOfName(c.name) && !followOfName(c.parent?.name ?? ""));
+      const active = (gltf.scene.userData as { polio_camera?: unknown } | undefined)?.polio_camera;
+      /* three.js cleans node names (spaces to "_"): the extras keep Blender's. */
+      if (typeof active === "string" && !this.follow) this.fromCamera(active) || this.fromCamera(THREE.PropertyBinding.sanitizeNodeName(active));
       if (this.follow) this.setFollow(this.follow);
     } finally {
       for (const u of urls) URL.revokeObjectURL(u);
@@ -615,6 +646,24 @@ export class ModelStage {
     this.mixer.stopAllAction();
     this.clips = [c];
     this.mixer.clipAction(c).reset().setLoop(THREE.LoopRepeat, Infinity).play();
+    this.mixer.update(0);
+    this.paused = false;
+    if (w) w.look.getWorldPosition(w.last);
+    this.dirty = true;
+  }
+
+  /**
+   * 🐙 KRAKENVIEW: one animation with all its parts (every clip named `key` or `key|part`, clipGroups.ts), looping
+   * together: what "Kill quick bite" means when the export split it into one clip per moving part.
+   */
+  playGroup(key: string) {
+    const w = this.world;
+    const cs = (w?.clips ?? this.allClips).filter((x) => groupKey(x.name) === key);
+    if (!cs.length || !this.mixer) return;
+    if (cs.length === 1) return this.playOnly(cs[0]!.name);
+    this.mixer.stopAllAction();
+    this.clips = cs;
+    for (const c of cs) this.mixer.clipAction(c).reset().setLoop(THREE.LoopRepeat, Infinity).play();
     this.mixer.update(0);
     this.paused = false;
     if (w) w.look.getWorldPosition(w.last);
@@ -1707,9 +1756,66 @@ export class ModelStage {
       if (hex) c.set(hex); else c.copy(this.tinted.get(mat)!);
       n++;
     }
-    this.dirty = true;
-    this.onChange();
+    /* 🚀 RENDERFIX: a colour moves nothing, so the sun's shadows are not drawn again and the page is not told (the picker
+       sends this on every move of a drag; each told the whole view to redraw). */
+    this.isDirty = true;
     return n;
+  }
+
+  /** 🚀 RENDERFIX: each painted part's colours (its vertex paint as first loaded, in sRGB) and which vertex is which. */
+  private paints = new WeakMap<object, { attr: THREE.BufferAttribute | THREE.InterleavedBufferAttribute; srgb: Float32Array; pal: PartPalette; idx: Uint32Array[] }>();
+  private meshNamed(name: string): THREE.Mesh | null {
+    return this.meshes().find((m) => (m.name || partName(m)) === name) ?? null;
+  }
+  private paintOf(mesh: THREE.Mesh) {
+    const attr = mesh.geometry?.getAttribute("color") as THREE.BufferAttribute | THREE.InterleavedBufferAttribute | undefined;
+    if (!attr?.count || !this.ownMaterials(mesh).some((m) => (m as THREE.MeshStandardMaterial).vertexColors)) return null;
+    let p = this.paints.get(attr);
+    if (!p) {
+      const srgb = new Float32Array(attr.count * 3);
+      const c = new THREE.Color(), t = { r: 0, g: 0, b: 0 };
+      for (let i = 0; i < attr.count; i++) {
+        c.setRGB(attr.getX(i), attr.getY(i), attr.getZ(i)).getRGB(t, THREE.SRGBColorSpace);
+        srgb[i * 3] = t.r; srgb[i * 3 + 1] = t.g; srgb[i * 3 + 2] = t.b;
+      }
+      const pal = partPalette(srgb);
+      const lists: number[][] = pal.centres.map(() => []);
+      pal.assign.forEach((j, i) => lists[j]!.push(i));
+      p = { attr, srgb, pal, idx: lists.map((l) => Uint32Array.from(l)) };
+      this.paints.set(attr, p);
+    }
+    return p;
+  }
+  /** 🚀 RENDERFIX: the colours a part is painted with (a swatch each, biggest first): what it was and what it is now; null when the part is not vertex-painted. */
+  partColours(mesh: string): { was: string; hex: string; share: number }[] | null {
+    const m = this.meshNamed(mesh), p = m ? this.paintOf(m) : null;
+    if (!p) return null;
+    return p.pal.centres.map((c, j) => {
+      const i = p.idx[j]![0]!;
+      const now = new THREE.Color().setRGB(p.attr.getX(i), p.attr.getY(i), p.attr.getZ(i)).getRGB({ r: 0, g: 0, b: 0 }, THREE.SRGBColorSpace);
+      const moved = p.srgb[i * 3]! - c[0], g = p.srgb[i * 3 + 1]! - c[1], b = p.srgb[i * 3 + 2]! - c[2];
+      return { was: hexOf(c), hex: hexOf([now.r - moved, now.g - g, now.b - b]), share: p.pal.share[j]! };
+    });
+  }
+  /**
+   * 🚀 RENDERFIX: one of a part's colours becomes `hex` (null: its own back). The mottling stays (each vertex moves by
+   * the same step); only that colour's vertices are written and only its buffer goes up again: no material is rebuilt,
+   * no shader compiled, the shadows not drawn again, so a drag of the picker keeps the frame rate.
+   */
+  recolourPart(mesh: string, was: string, hex: string | null): boolean {
+    const m = this.meshNamed(mesh), p = m ? this.paintOf(m) : null;
+    const j = p ? p.pal.centres.findIndex((c) => hexOf(c) === was) : -1;
+    if (!p || j < 0) return false;
+    const c = p.pal.centres[j]!, to = hex ? rgbOf(hex) : c;
+    const d = [to[0] - c[0], to[1] - c[1], to[2] - c[2]];
+    const col = new THREE.Color(), cl = (v: number) => Math.min(1, Math.max(0, v));
+    for (const i of p.idx[j]!) {
+      col.setRGB(cl(p.srgb[i * 3]! + d[0]!), cl(p.srgb[i * 3 + 1]! + d[1]!), cl(p.srgb[i * 3 + 2]! + d[2]!), THREE.SRGBColorSpace);
+      p.attr.setXYZ(i, col.r, col.g, col.b);
+    }
+    p.attr.needsUpdate = true;
+    this.isDirty = true;
+    return true;
   }
 
   /** Material: the model's own colours. Solid: Blender Workbench's flat studio grey, to judge the form. */
@@ -1742,6 +1848,43 @@ export class ModelStage {
     const fov = THREE.MathUtils.degToRad(this.camera.fov);
     const fovH = 2 * Math.atan(Math.tan(fov / 2) * this.camera.aspect);
     return (radius * 1.15) / Math.sin(Math.min(fov, fovH) / 2);
+  }
+
+  /** 🐙 KRAKENVIEW: the file's own scene cameras (Blender's shots), by name; the follow cameras (1P/3P) are not here. */
+  sceneCameras(): string[] { return this.sceneCams.map((c) => c.name); }
+  /** How nearly the view faces the way that file camera does (1 = the same way; null when there is no such camera). */
+  facing(name: string): number | null {
+    const c = this.sceneCams.find((x) => x.name === name);
+    if (!c) return null;
+    c.updateWorldMatrix(true, false);
+    return c.getWorldDirection(new THREE.Vector3()).dot(this.camera.getWorldDirection(new THREE.Vector3()));
+  }
+  private sceneCams: THREE.Camera[] = [];
+
+  /**
+   * 🐙 KRAKENVIEW: look through one of the file's cameras: from where it stands, the way it faces, and as wide (the
+   * view keeps its own 40° lens and stands back or in to match the shot's). Orbiting goes round the point it aims at.
+   * False when the file has no camera of that name.
+   */
+  fromCamera(name: string): boolean {
+    const c = this.sceneCams.find((x) => x.name === name);
+    if (!c) return false;
+    this.turntable = false;
+    this.leaveFollow();
+    c.updateWorldMatrix(true, false);
+    const pos = c.getWorldPosition(new THREE.Vector3());
+    const dir = c.getWorldDirection(new THREE.Vector3());
+    const ahead = Math.max(this.center.clone().sub(pos).dot(dir), this.radius * 0.25, 0.01);
+    const target = pos.clone().addScaledVector(dir, ahead);
+    const fov = (c as THREE.PerspectiveCamera).isPerspectiveCamera ? (c as THREE.PerspectiveCamera).fov : this.camera.fov;
+    const k = Math.tan(THREE.MathUtils.degToRad(fov) / 2) / Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2);
+    this.camera.position.copy(target).addScaledVector(dir, -ahead * k);
+    this.controls.target.copy(target);
+    this.camera.lookAt(target);
+    this.controls.update();
+    this.dirty = true;
+    this.onChange();
+    return true;
   }
 
   /** Reset view: the whole model, from the review site's angle. Home in Blender. */
@@ -1848,14 +1991,17 @@ export class ModelStage {
   }
 
   /** The part under a point of the canvas (client coordinates), or null. */
-  pick(clientX: number, clientY: number): { name: string; mesh: THREE.Mesh; point: THREE.Vector3 } | null {
+  pick(clientX: number, clientY: number): { name: string; mesh: THREE.Mesh; point: THREE.Vector3; swatch?: string } | null {
     const r = this.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
     this.ray.setFromCamera(ndc, this.camera);
     const hit = this.ray.intersectObjects(this.meshes(), false).find((h) => (h.object as THREE.Mesh).visible);
     if (!hit) return null;
     const mesh = hit.object as THREE.Mesh;
-    return { name: partName(mesh), mesh, point: hit.point };
+    /* 🚀 RENDERFIX: which of the part's own colours is under the pointer (a press on the green of a mottled leg picks the green). */
+    const paint = hit.face ? this.paintOf(mesh) : null;
+    const swatch = paint && hit.face ? hexOf(paint.pal.centres[paint.pal.assign[hit.face.a]!]!) : undefined;
+    return { name: partName(mesh), mesh, point: hit.point, ...(swatch ? { swatch } : {}) };
   }
 
   mark(mesh: THREE.Mesh | null) {
@@ -1978,9 +2124,19 @@ export function fitBox(obj: THREE.Object3D): THREE.Box3 {
   const all = new THREE.Box3().setFromObject(obj);
   const kept = new THREE.Box3();
   const b = new THREE.Box3(), s = new THREE.Vector3();
+  /*
+   * 🐙 KRAKENVIEW (J, 1 Dec: "I can't see anything in the kraken one"): a part shrunk away (a prop a take hides by
+   * scale 0.001 until its clip, parked wherever it waits) or hidden is not what shows, so it does not stretch the
+   * frame: the kraken's boats and spray sat 50 blocks round it and the creature came out a speck. "Shrunk" is beside
+   * the model's own biggest part scale, so a model built in millimetres (every part at 0.001) still frames on all.
+   */
+  let top = 0;
+  obj.traverseVisible((o) => { if ((o as THREE.Mesh).isMesh) top = Math.max(top, o.matrixWorld.getMaxScaleOnAxis()); });
+  const shown = new Set<THREE.Object3D>();
+  obj.traverseVisible((o) => { if ((o as THREE.Mesh).isMesh && o.matrixWorld.getMaxScaleOnAxis() >= top * 0.01) shown.add(o); });
   obj.traverse((o) => {
     const m = o as THREE.Mesh;
-    if (!m.isMesh || !m.geometry) return;
+    if (!m.isMesh || !m.geometry || !shown.has(m)) return;
     if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
     b.copy(m.geometry.boundingBox!).applyMatrix4(m.matrixWorld);
     b.getSize(s);

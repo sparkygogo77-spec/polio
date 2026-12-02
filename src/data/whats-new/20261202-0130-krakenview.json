@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T01:30:00Z",
+  "added": [
+    {
+      "words": "The kraken shows in the model view: its Blender file opens the kraken its chat exported (all 15 clips) at once, and every model frames on what shows, not on props shrunk away until their clip",
+      "where": "[data-model-stage]",
+      "open": [],
+      "in": "Builder → Lanterns files → creatures → kraken",
+      "explain": "Before, the kraken's file was never finished exporting, so the view waited 5 minutes on Blender and showed only sky. A Blender file whose chat left a card and a .glb beside it now opens that .glb."
+    }
+  ],
+  "removed": []
+}
