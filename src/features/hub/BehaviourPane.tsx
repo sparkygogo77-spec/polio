@@ -15,6 +15,9 @@ import { Box, ChevronDown, ChevronRight, ChevronsDownUp, Plus, Send, Trash2, X }
 import type { Guest } from "@/features/creatures/guest";
 import { promptText } from "@/features/creatures/herd";
 import { MOODS, type Mood, type Status } from "@/features/creatures/status";
+import type { Scene } from "@/features/creatures/scenes";
+import { Scenes, SizeSlider } from "@/features/creatures/ScenesPane";
+import { savedSize } from "@/features/creatures/sizes";
 import { postPress } from "@/features/markup/MarkupLayer";
 import type { ModelStage } from "@/features/models/viewer";
 import { clipState, clipWords } from "./hubData";
@@ -47,6 +50,8 @@ export type Sandbox = {
   swap: (id: string, src: { name: string; url: string }) => void;
   remove: (id: string) => void;
   guest: (id: string) => Guest | null;
+  /** 🌊 SIMVIEW3: a scenario button pressed for a model of the sandbox. */
+  scene?: (id: string, s: Scene, part?: string) => void;
 };
 
 function Thumb({ url, size }: { url: string; size: number | string }) {
@@ -157,15 +162,20 @@ function Slider({ label, attr, min, max, step, value, set, shown }: { label: str
 }
 
 /** The controls, always shown: size and pace of whatever is loaded, and Hurt it in a scene. */
-function Controls({ stage, world, listed, onHurt }: { stage: () => ModelStage | null; world: boolean; listed: boolean; onHurt: () => void }) {
+function Controls({ stage, world, listed, onHurt, url, name }: { stage: () => ModelStage | null; world: boolean; listed: boolean; onHurt: () => void; url?: string; name?: string }) {
   const st = stage();
   const [size, setSize] = React.useState(1);
   const [pace, setPace] = React.useState(1);
   const [glow, setGlow] = React.useState(1);
-  React.useEffect(() => { setSize(st?.sizeNow?.() ?? 1); setPace(st?.paceNow?.() ?? 1); }, [st]);
+  React.useEffect(() => {
+    /* The size J last gave this model, in any sandbox. */
+    const keep = url && world ? savedSize(url) : null;
+    if (keep && st && Math.abs(st.sizeNow() - keep) > 1e-3) st.setSize(keep);
+    setSize(st?.sizeNow?.() ?? 1); setPace(st?.paceNow?.() ?? 1);
+  }, [st, url, world]);
   return (
     <div data-pane-controls="" className="flex flex-col gap-1 rounded-md" style={{ padding: "6px 8px", background: "rgba(255,255,255,.04)", border: `1px solid ${EDGE}` }}>
-      <Slider label="Size" attr="size" min={0.25} max={3} step={0.05} value={size} shown={`${size.toFixed(2)}×`} set={(v) => { setSize(v); stage()?.setSize(v); }} />
+      <SizeSlider attr="size" value={size} apply={(v) => stage()?.setSize(v)} url={world ? url : undefined} name={name} />
       {st && st.glowNow() !== null ? <Slider label="Glow" attr="glow" min={0} max={3} step={0.05} value={glow} shown={`${glow.toFixed(2)}×`} set={(v) => { setGlow(v); stage()?.setGlow(v); }} /> : null}
       <Slider label="Pace" attr="pace" min={0} max={3} step={0.05} value={pace} shown={`${pace.toFixed(2)}×`} set={(v) => { setPace(v); stage()?.setPace(v); }} />
       {st && st.shatterState().blocks ? (
@@ -353,14 +363,16 @@ function GuestPane({ sb, id, s, onSwap, swapping }: { sb: Sandbox; id: string; s
       <PromptBox name={m.name} url={m.url} others={sb.members.filter((x) => x.id !== id).map((x) => x.name)} />
       {!g || !st ? <span data-guest-loading="" style={{ color: DIM }}>Loading it into the sandbox…</span> : (
         <div data-pane-controls="" className="flex flex-col gap-1 rounded-md" style={{ padding: "6px 8px", background: "rgba(255,255,255,.04)", border: `1px solid ${EDGE}` }}>
-          <Slider label="Size" attr="guest-size" min={0.25} max={3} step={0.05} value={size} shown={`${size.toFixed(2)}×`} set={(v) => { setSize(v); g.setSize(v); }} />
+          <SizeSlider attr="guest-size" value={size} apply={(v) => { setSize(v); g.setSize(v); }} url={m.url} name={m.name} />
           <Slider label="Pace" attr="guest-pace" min={0} max={3} step={0.05} value={pace} shown={`${pace.toFixed(2)}×`} set={(v) => { setPace(v); g.pace = v; }} />
           <label className="flex items-center gap-2" style={{ color: DIM }} title="Off: it stands and only does what you press here">
             <input type="checkbox" data-guest-auto="" checked={g.auto} onChange={(e) => { g.auto = e.target.checked; }} />Lives on its own
           </label>
           <StatusGrid s={st.status} who={id} onMood={(md) => g.setMood(md)} onHurt={() => g.hurt()} onRevive={() => g.revive()} />
-          <span data-behaviour-now="" style={{ color: INK }}>Doing now: <b>{st.state === "dead" ? "dead" : now ? clipWords(now.name) : st.state === "move" ? "walking" : "nothing playing"}</b></span>
+          <Scenes who={id} parts={st.parts} now={st.scene} why={st.why} onScene={(sc, part) => sb.scene?.(id, sc, part)} />
+          <span data-behaviour-now="" style={{ color: INK }}>Doing now: <b>{st.state === "dead" ? "dead" : st.state === "fall" ? "falling" : now ? clipWords(now.name) : st.state === "move" ? "walking" : "nothing playing"}</b>{st.water ? <span style={{ color: DIM }}> · {st.inWater ? "in water" : "out of water"}</span> : null}</span>
           {list.moves.length ? <span data-guest-moves={list.moves.length} style={{ color: DIM }}>Moves by itself with {list.moves.map(clipWords).join(", ")}; click the ground to send it there.</span> : null}
+          <details data-all-clips="" style={{ color: DIM }}><summary style={{ cursor: "pointer" }}>All clips · {list.shown.length}</summary>
           <div data-guest-clips={list.shown.length} className="flex flex-col" style={{ gap: 2 }}>
             {list.shown.map((c) => (
               <button type="button" key={c.name} data-guest-clip={c.name} aria-pressed={c.running} title="Play this" onClick={() => g.play(c.name)} className="text-left"
@@ -369,7 +381,7 @@ function GuestPane({ sb, id, s, onSwap, swapping }: { sb: Sandbox; id: string; s
               </button>
             ))}
             {!st.clips.length ? <span style={{ color: DIM }}>This file has no clips: it stands.</span> : null}
-          </div>
+          </div></details>
         </div>
       )}
     </div>
@@ -413,8 +425,9 @@ export function BehaviourPane({ name, animals, swap, stage, onStep, sandbox }: {
             <TakeTweak name={name} />
             <TakeDiff name={name} style={{ display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }} />
             {sandbox ? <PromptBox name={name} url={sandbox.members[0]?.url ?? ""} others={sandbox.members.slice(1).map((x) => x.name)} /> : null}
-            <Controls stage={stage} world={world} listed={animals.length > 0} onHurt={tick} />
+            <Controls stage={stage} world={world} listed={animals.length > 0} onHurt={tick} url={sandbox?.members[0]?.url} name={name} />
             {world && life && stage()?.statusNow ? <StatusGrid s={stage()!.statusNow()} who="main" onMood={(md) => { stage()?.setMood(md); tick(); }} onRevive={() => { stage()?.revive(); tick(); }} /> : null}
+            {world && life && stage()?.mainNow ? (() => { const mn = stage()!.mainNow(); return <Scenes who="main" parts={mn.parts} now={mn.scene} why={mn.why} onScene={(sc, part) => { stage()?.doScene("main", sc, part); tick(); }} />; })() : null}
             {animals.length ? (
               <div className="flex items-center gap-2">
                 <b style={{ fontSize: 13 }}>Behaviour</b>
@@ -436,7 +449,7 @@ export function BehaviourPane({ name, animals, swap, stage, onStep, sandbox }: {
                   </button>
                   <span data-behaviour-now="" style={{ color: INK }}>Doing now: <b>{now ? clipWords(now.name) : "nothing playing"}</b>{now && clipState(sim.id, now.name) ? <span style={{ color: DIM }}> ({clipState(sim.id, now.name)})</span> : null}</span>
                   {on ? (
-                    <div className="flex flex-col gap-1">
+                    <details data-all-clips="" open={!world} className="flex flex-col gap-1"><summary style={{ cursor: "pointer", color: DIM }}>All clips · {list.shown.length}</summary>
                       <span style={{ color: DIM }}>The person beside it is 1.8 blocks tall.</span>
                       {list.moves.length ? <span data-behaviour-moves={list.moves.length} style={{ color: DIM }}>Moves by itself with {list.moves.map(clipWords).join(", ")}; click the ground to send it there.</span> : null}
                       <div data-behaviour-clips="" className="flex flex-col" style={{ gap: 2 }}>
@@ -450,7 +463,7 @@ export function BehaviourPane({ name, animals, swap, stage, onStep, sandbox }: {
                           );
                         })}
                       </div>
-                    </div>
+                    </details>
                   ) : null}
                 </section>
               );

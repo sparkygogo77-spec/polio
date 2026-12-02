@@ -34,7 +34,37 @@ export function heightAt(ground: Ground, x: number, z: number, seed = 5): number
     const trench = Math.max(0, 0.32 - Math.abs(noise(x / 90, z / 90, seed + 3) - 0.5)) * 14;
     return Math.round(SEA_FLOOR + (big - 0.5) * 10 + (mid - 0.5) * 4 + (small - 0.5) * 1.2 - trench * trench * 0.35);
   }
-  return Math.round((big - 0.5) * 9 + (mid - 0.5) * 3 + (small - 0.5));
+  const h = Math.max(0, Math.round((big - 0.5) * 9 + (mid - 0.5) * 3 + (small - 0.5)));
+  const f = lakeAt(x, z, seed);
+  return f > 0 ? Math.min(h, -1 - Math.round(f * 6)) : h;
+}
+
+/**
+ * 🌊 SIMVIEW3 (J, 2 Dec: "when swimming it needs to be placed in water, we need this 1 to 1"): the land world has real
+ * lakes (dug up to 7 blocks under its water) so a swimmer added to a land sandbox lives in water. One lake always sits
+ * just beside the middle; more come and go with the noise. 0 = dry, up to 1 = the deepest middle of a lake.
+ */
+export const LAKE_AT: readonly [number, number] = [34, 6];
+export const LAND_WATER = -0.4;
+export function lakeAt(x: number, z: number, seed = 5): number {
+  const near = 1.15 - Math.hypot(x - LAKE_AT[0], z - LAKE_AT[1]) / 20 + (noise(x / 9, z / 9, seed + 23) - 0.5) * 0.5;
+  const far = (noise(x / 46, z / 46, seed + 21) - 0.66) / 0.3 + (noise(x / 9, z / 9, seed + 23) - 0.5) * 0.3;
+  return Math.max(0, Math.min(1, Math.max(near, far)));
+}
+/** The water's top over a column (y), or null where it is dry. The sea is water everywhere (surface y 0). */
+export function waterAt(ground: Ground, x: number, z: number, seed = 5): number | null {
+  if (ground === "sea") return 0;
+  return heightAt(ground, Math.floor(x), Math.floor(z), seed) <= -1 ? LAND_WATER : null;
+}
+/** The nearest spot (column middle) with at least `deep` blocks of water, searched outward in rings; null when none within `reach`. */
+export function nearestWater(ground: Ground, x: number, z: number, deep = 2, reach = 160, seed = 5): [number, number] | null {
+  const ok = (a: number, b: number) => { const w = waterAt(ground, a, b, seed); return w !== null && w - heightAt(ground, Math.floor(a), Math.floor(b), seed) >= deep; };
+  if (ok(x, z)) return [x, z];
+  for (let r = 2; r <= reach; r += 2) {
+    const n = Math.max(8, Math.round(r * 1.5));
+    for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2, px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r; if (ok(px, pz)) return [Math.floor(px) + 0.5, Math.floor(pz) + 0.5]; }
+  }
+  return null;
 }
 
 export type Block = "sand" | "gravel" | "clay" | "grass" | "dirt" | "stone";
@@ -42,6 +72,7 @@ export type Block = "sand" | "gravel" | "clay" | "grass" | "dirt" | "stone";
 export function blockAt(ground: Ground, x: number, z: number, seed = 5): Block {
   const n = noise(x / 12, z / 12, seed + 7);
   if (ground === "sea") return n < 0.62 ? "sand" : n < 0.82 ? "gravel" : "clay";
+  if (lakeAt(x, z, seed) > 0) return n < 0.7 ? "sand" : "clay";
   return heightAt(ground, x, z, seed) > 3 && n > 0.7 ? "stone" : "grass";
 }
 export const COLOURS: Record<Block, string> = { sand: "#d9cc93", gravel: "#857f7b", clay: "#9aa3b2", grass: "#5f9b3c", dirt: "#7a5636", stone: "#7d7d7d" };
@@ -56,6 +87,8 @@ export function plantsOf(ground: Ground, cx: number, cz: number, seed = 5): Plan
       const patch = noise(x / 18, z / 18, seed + 13);
       if (patch > 0.6 && r < 0.09) out.push({ x, z, y, tall: 4 + Math.floor(hash(x, z, seed + 17) * Math.min(10, -y - 6)), kind: "kelp" });
       else if (r < 0.06 + patch * 0.08) out.push({ x, z, y, tall: 1, kind: "seagrass" });
+    } else if (y <= -1) {
+      if (r < 0.08) out.push({ x, z, y, tall: 1, kind: "seagrass" });
     } else {
       if (r < 0.12) out.push({ x, z, y, tall: 1, kind: "grass" });
       else if (r > 0.996) out.push({ x, z, y, tall: 2, kind: "bush" });

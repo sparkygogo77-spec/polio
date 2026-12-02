@@ -38,6 +38,8 @@ import { takePending } from "./open";
 import { BlenderTools } from "./BlenderTools";
 import { BehaviourPane, type Sandbox } from "@/features/hub/BehaviourPane";
 import { useSandbox } from "@/features/creatures/sandbox";
+import type { Scene } from "@/features/creatures/scenes";
+import { sizeCalls } from "@/features/creatures/sizes";
 import { simFor } from "@/features/hub/hubData";
 import { pathOf } from "@/features/hub/simStudio";
 import { glowUrl } from "@/features/hub/glow";
@@ -55,6 +57,23 @@ type Box = { x: number; y: number; w: number; h: number };
 let pageNow: () => Box | null = () => null;
 
 /** For the checks (tests/float-model.mjs) and for a chat that sends takes: float, read and drive them. */
+/**
+ * 🌊 SIMVIEW3 (J, 2 Dec 03:24: "clicking a model in teh left c panel should not open a whole new sandbox anymore instead
+ * it should add it to the sandbox were in"): while a sandbox is in view, a model pressed anywhere (the C-Panel's list)
+ * joins it (near where you look; a creature of the water in the nearest water) instead of opening on its own. One
+ * already in it is selected. Hands back the sandbox's view id, or null when no sandbox is in view.
+ */
+function toSandbox(src: FloatSource): string | null {
+  const sb = useSandbox.getState();
+  if (!sb.main || !src.url || src.url === sb.main || (src.ext && src.ext !== "glb")) return null;
+  const fm = useFloatModels.getState();
+  const head = fm.models.find((x) => x.url === sb.main);
+  if (!head || !fm.columns.some((c) => c.kind === "model" && c.id === head.id) || !live.get(head.id)?.stage.worldState()) return null;
+  const had = sb.guests.find((g) => g.url === src.url);
+  if (had) sb.select(had.id); else sb.add({ name: src.name, url: src.url });
+  return head.id;
+}
+
 function installHook(page: () => Box | null) {
   (window as unknown as { __floatModels?: unknown }).__floatModels = {
     add: (list: FloatSource[], at?: { x: number; y: number }) => {
@@ -115,7 +134,7 @@ function installHook(page: () => Box | null) {
     /** 🐢 STUTTER: what the model's renderer holds on the GPU now (tests/stutter.mjs). */
     memory: (id: string) => { const r = live.get(id)?.stage.renderer; return r ? { geometries: r.info.memory.geometries, textures: r.info.memory.textures, programs: r.info.programs?.length ?? 0 } : null; },
     /* 🏮 MODELBOARD: open one in view (the C-Panel's press), step on, play / pause, the background round. */
-    view: (src: FloatSource) => viewModel(src, page()),
+    view: (src: FloatSource) => toSandbox(src) ?? viewModel(src, page()),
     /* 🌊 SIMVIEW2 step 0 (J: "each round just put all of the models into the same sandbox"): the first opens in view, the
        rest stand beside it in its world; the sandbox's models, where each stands and what each does (tests/simview2-live.mjs). */
     sandbox: (list: FloatSource[]) => { const [first, ...rest] = list; if (!first?.url) return null; useSandbox.getState().open(first.url, rest.filter((x) => !!x.url).map((x) => ({ name: x.name, url: x.url! }))); return viewModel(first, page()); },
@@ -126,6 +145,12 @@ function installHook(page: () => Box | null) {
     sandboxSelect: (member: string) => useSandbox.getState().select(member),
     walkTo: (id: string, member: string, x: number, z: number) => live.get(id)?.stage.walkTo(member, x, z) ?? false,
     guestPlay: (id: string, member: string, clip: string) => live.get(id)?.stage.guest(member)?.play(clip),
+    /* 🌊 SIMVIEW3: scenario buttons, click-to-attack, the fish, what a model is up to (tests/simview3-live.mjs). */
+    scene: (id: string, member: string, s: Scene, part?: string) => live.get(id)?.stage.doScene(member, s, part) ?? false,
+    attack: (id: string, member: string, target: string, kind?: "fight" | "chase" | "flee") => live.get(id)?.stage.attack(member, target, kind) ?? false,
+    fish: (id: string) => live.get(id)?.stage.fishState() ?? null,
+    mainNow: (id: string) => live.get(id)?.stage.mainNow() ?? null,
+    sizeCalls: () => sizeCalls(),
     /* The Creatures room's statuses per model, and the world's size (tests/simview2-live.mjs). */
     status: (id: string, member = "main") => { const st = live.get(id)?.stage; return member === "main" ? st?.statusNow() ?? null : st?.guest(member)?.stateNow().status ?? null; },
     mood: (id: string, member: string, m: "calm" | "hunting" | "enraged") => { const st = live.get(id)?.stage; if (member === "main") st?.setMood(m); else st?.guest(member)?.setMood(m); },
@@ -375,7 +400,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
     if (!st || !session) return;
     const list = (JSON.parse(guestKey) as { id: string; name: string; url: string }[]).map((g) => {
       const w = simFor(g.url)?.world;
-      return { ...g, floor: w ? w.floor : true, y: w && !w.floor ? w.anchor[1] : 0 };
+      return { ...g, floor: w ? w.floor : true, y: w && !w.floor ? w.anchor[1] : 0, water: !!w?.water };
     });
     void st.setGuests(list).then((bad) => { if (bad.length) setSaid(`Not in the sandbox: ${bad.join("; ")}`); });
   }, [guestKey, session, getStage]);
@@ -388,6 +413,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
     swap: (id, src) => useSandbox.getState().swap(id, src),
     remove: (id) => useSandbox.getState().remove(id),
     guest: (id) => getStage()?.guest(id) ?? null,
+    scene: (id, s, part) => { getStage()?.doScene(id, s, part); },
   } : undefined;
   /* J (0g: "click on the sandbox on the floor and it will travel to it"): a click on a model selects its pane; a click on
      the ground sends the selected one there. */
@@ -395,9 +421,17 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
     if (!paneOn || !d || e.button !== 0 || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) return;
     const st = getStage(), hit = st?.who(e.clientX, e.clientY);
     if (!st || !hit) return;
-    if ("id" in hit) { if (inSandbox || hit.id === "main") useSandbox.getState().select(hit.id); return; }
+    /* 🌊 SIMVIEW3 (J, 03:28: "if i click on something while on its pane it should attack and try to kill it"): a click on
+       another creature sends the one whose pane is open at it; Shift-click (or its picture in the strip) opens its pane. */
+    if ("id" in hit) {
+      const me = inSandbox ? sbSel : "main";
+      if (e.shiftKey || hit.id === me) { if (inSandbox || hit.id === "main") useSandbox.getState().select(hit.id); return; }
+      if (st.attack(me, hit.id)) setSaid(`${nameOf(me)} goes for ${nameOf(hit.id)}`);
+      return;
+    }
     st.walkTo(inSandbox ? sbSel : "main", hit.ground[0], hit.ground[1]);
   };
+  const nameOf = (id: string) => (id === "main" ? m.name : sbGuests.find((g) => g.id === id)?.name ?? id);
   const [asks, setAsks] = React.useState(false);
   const askCount = useAsks((x) => x.chips.reduce((n, c) => n + c.ids.length, 0));
   React.useEffect(() => {

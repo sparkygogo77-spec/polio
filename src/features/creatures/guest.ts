@@ -8,6 +8,8 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { actAfter, kindOf, pick, restFor, rng, sortClips, turnTo, wanderTo, type ClipFacts } from "./life";
 import { actBy, deathClip, fastMove, freshStatus, hit, moveFor, restBy, revive, speedBy, type Mood, type Status } from "./status";
+import { FALL_FROM, bodyParts, clipFor, fallDamage, inPart, type Scene } from "./scenes";
+import { wearJSpider } from "./looks";
 
 type Sort = ReturnType<typeof sortClips>;
 
@@ -68,10 +70,19 @@ export function setPieces(scene: THREE.Object3D, body: THREE.Object3D, clips: re
     if (holdsBody(top)) continue;
     let any = false, mesh = false;
     top.traverse((o) => { if (moved.has(THREE.PropertyBinding.sanitizeNodeName(o.name))) any = true; if ((o as THREE.Mesh).isMesh) mesh = true; });
-    if (mesh && !any) out.push(top);
+    if (mesh && (!any || STAGE_PIECE.test(top.name))) out.push(top);
   }
+  /* 🌊 SIMVIEW3 (J, 2 Dec 03:23: "all the spider models are stuck in the hammock thing"): a cave, a hammock, a web or a
+     lantern of the take's stage is dropped even when a clip sways it, wherever it hangs, unless it holds the body. */
+  scene.traverse((o) => {
+    if (o === scene || out.includes(o) || holdsBody(o) || !STAGE_PIECE.test(o.name)) return;
+    for (let p: THREE.Object3D | null = o.parent; p; p = p.parent) if (out.includes(p) || p === body) return;
+    out.push(o);
+  });
   return out;
 }
+/** A take's stage, by name (the spider takes' "<clip> cave", "<clip> web", "spider_web_<stage>", "lantern", "cave fill"). */
+export const STAGE_PIECE = /(^|[ _])(cave|hammock|web|larder|lantern|fill|stage|backdrop)([ _.]|$)|^spider_web_/i;
 
 /** How wide a model stands (half its longer side on the ground), from its body's own meshes: props and set pieces left out. */
 export function bodyRadius(root: THREE.Object3D, props: readonly THREE.Object3D[]): number {
@@ -86,7 +97,51 @@ export function bodyRadius(root: THREE.Object3D, props: readonly THREE.Object3D[
   const s = box.getSize(new THREE.Vector3());
   return Math.max(0.3, Math.max(s.x, s.z) / 2);
 }
-export type GuestState = { status: Status; id: string; name: string; state: string; doing: string; at: number[]; heading: number; travelled: number; radius: number; size: number; clips: { name: string; duration: number; running: boolean }[]; moves: string[]; rests: string[]; acts: string[] };
+/**
+ * 🌊 SIMVIEW3 (J, 2 Dec 03:23 on titanoboa: "it also should look directly at you or its meals"): its head turns (yaw,
+ * up to 70° either way, eased) to face what it looks at. Put back before the clip plays each frame, so a head no clip
+ * moves never winds round.
+ */
+export class HeadLook {
+  readonly head: THREE.Object3D | null;
+  private pre = new THREE.Quaternion();
+  private had = false;
+  yaw = 0;
+  constructor(body: THREE.Object3D) {
+    let head: THREE.Object3D | null = null;
+    body.traverse((o) => { if (!head && /(^|_)(head|skull)(_|$)|_head\d*$/i.test(o.name) && !/headlight|header/i.test(o.name)) head = o; });
+    this.head = head;
+  }
+  /** Before the clip plays: the head as it was before the turn was added. */
+  restore() { if (this.head && this.had) { this.head.quaternion.copy(this.pre); this.had = false; } }
+  /** After the clip played: turn the head toward `at` from a body facing `heading` (world yaw). */
+  apply(heading: number, at: THREE.Vector3 | null, dt: number) {
+    const h = this.head;
+    if (!h) return;
+    let want = 0;
+    if (at) {
+      const p = h.getWorldPosition(new THREE.Vector3());
+      want = Math.max(-1.22, Math.min(1.22, turnTo(heading, Math.atan2(at.x - p.x, at.z - p.z))));
+    }
+    this.yaw += (want - this.yaw) * Math.min(1, dt * 5);
+    if (Math.abs(this.yaw) < 1e-3) return;
+    this.pre.copy(h.quaternion); this.had = true;
+    const parent = h.parent;
+    const pw = parent ? parent.getWorldQuaternion(new THREE.Quaternion()) : new THREE.Quaternion();
+    const world = pw.clone().multiply(h.quaternion);
+    const turned = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw).multiply(world);
+    h.quaternion.copy(pw.invert().multiply(turned));
+  }
+}
+
+/** Another creature of the sandbox, as a guest sees it (to fight, chase or flee). */
+export type Foe = { id: string; at: () => THREE.Vector3 | null; radius: () => number; hurt: (by: number) => boolean; dead: () => boolean };
+/** The water of the world it lives in (the viewer's generated world). */
+export type Wet = { water: (x: number, z: number) => number | null; nearest: (x: number, z: number, deep?: number) => [number, number] | null };
+
+export type GuestState = { status: Status; id: string; name: string; state: string; doing: string; at: number[]; heading: number; travelled: number; radius: number; size: number; clips: { name: string; duration: number; running: boolean }[]; moves: string[]; rests: string[]; acts: string[]; water: boolean; inWater: boolean; scene: string; foe: string | null; parts: string[]; why: string };
+
+const SWIM = /swim|paddle|glide|cruise|jet|propel|drift/i;
 
 export class Guest {
   readonly root: THREE.Object3D;
@@ -106,7 +161,7 @@ export class Guest {
   private dip = 0;
   private dipLeft = 0;
   size = 1;
-  state: "rest" | "move" | "act" | "dead" = "rest";
+  state: "rest" | "move" | "act" | "dead" | "fall" = "rest";
   /** The Creatures room's statuses: mood, health, dead (`status.ts`). */
   readonly status: Status = freshStatus();
   target: [number, number] | null = null;
@@ -122,15 +177,40 @@ export class Guest {
   pace = 1;
   /** Off: it stands still and only does what the pane asks. */
   auto = true;
+  /** 🌊 SIMVIEW3: it lives in water (a shark, a fish, a crab of the sea floor): placed in water and kept there. */
+  readonly water: boolean;
+  /** The world's water (set by the viewer). */
+  wet: Wet | null = null;
+  /** What it fights, chases or flees (a scenario or a click while its pane is open), and until when. */
+  foe: Foe | null = null;
+  task: { kind: "fight" | "chase" | "flee"; left: number } | null = null;
+  private strikeLeft = 0;
+  /** The scenario playing now (the pane shows it) and why it does what it does. */
+  scene = "";
+  why = "";
+  /** Where its head looks (the viewer sets the camera; a foe wins). */
+  lookAt: (() => THREE.Vector3 | null) | null = null;
+  private headLook: HeadLook;
+  private fallFrom = 0;
+  private vy = 0;
+  private topple = 0;
+  private reds: { mesh: THREE.Mesh; was: THREE.Material | THREE.Material[] }[] = [];
+  private redLeft = 0;
+  private climbs = new Set<string>();
+  private then: string | null = null;
+  readonly nodes: string[] = [];
 
-  private constructor(readonly id: string, public name: string, readonly url: string, root: THREE.Object3D, clips: THREE.AnimationClip[], readonly floor: boolean, readonly y: number, seed: number) {
+  private constructor(readonly id: string, public name: string, readonly url: string, root: THREE.Object3D, clips: THREE.AnimationClip[], readonly floor: boolean, readonly y: number, seed: number, water = false) {
     this.root = root;
+    this.water = water;
     clips = mergeParts(clips);
     this.clips = clips;
     this.mixer = new THREE.AnimationMixer(root);
     this.r = rng(seed);
     /* A creature is drawn as a shell (J, 1 Dec: no inner box faces when the camera comes near). */
     root.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; m.castShadow = m.receiveShadow = true; for (const mat of (Array.isArray(m.material) ? m.material : [m.material])) if (mat && mat.side !== THREE.FrontSide) { mat.side = THREE.FrontSide; mat.needsUpdate = true; } });
+    /* J (03:25: "what happened to my spider recolor?"): every spider wears his colours. */
+    wearJSpider(root as unknown as Parameters<typeof wearJSpider>[0]);
     let look: THREE.Object3D | null = null;
     root.traverse((o) => { if (!look && /_(root|body)$/i.test(o.name)) look = o; });
     const body: THREE.Object3D = look ?? root.children[0] ?? root;
@@ -142,9 +222,13 @@ export class Guest {
     const facts: ClipFacts[] = clips.map((c) => {
       const v = c.tracks.find((t) => t.name === `${this.motion}.position`)?.values;
       const n = v ? v.length / 3 : 0;
+      /* A clip whose travel climbs (a sleep that goes up the wall into its hammock) is never one it does by itself. */
+      if (v && n > 1) { let lo = Infinity, hi = -Infinity; for (let i = 1; i < v.length; i += 3) { lo = Math.min(lo, v[i]!); hi = Math.max(hi, v[i]!); } if (hi - lo > 1.5) this.climbs.add(c.name); }
       return { name: c.name, duration: c.duration, travel: v && n > 1 ? [v[(n - 1) * 3]! - v[0]!, v[(n - 1) * 3 + 1]! - v[1]!, v[(n - 1) * 3 + 2]! - v[2]!] : [0, 0, 0] };
     });
     this.sort = sortClips(facts);
+    const keep = (list: string[]) => { const k = list.filter((n) => !this.climbs.has(n)); return k.length ? k : list; };
+    this.sort.rests = keep(this.sort.rests); this.sort.acts = this.sort.acts.filter((n) => !this.climbs.has(n));
     this.forward = this.sort.forward ?? 0;
     this.heading = this.forward;
     this.body = body;
@@ -152,13 +236,15 @@ export class Guest {
     for (const p of setPieces(root, body, clips)) p.visible = false;
     this.own = { r: bodyRadius(body, this.props) };
     for (const p of this.props) p.visible = false;
+    this.headLook = new HeadLook(body);
+    body.traverse((o) => { if (o.name) this.nodes.push(o.name); });
   }
 
   /** Reads the file and makes the guest (not yet in a scene). */
-  static async load(id: string, name: string, url: string, opts: { floor: boolean; y: number }): Promise<Guest> {
+  static async load(id: string, name: string, url: string, opts: { floor: boolean; y: number; water?: boolean }): Promise<Guest> {
     const gltf = await new GLTFLoader().loadAsync(url);
     const seed = [...id].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 11);
-    const g = new Guest(id, name, url, gltf.scene, gltf.animations ?? [], opts.floor, opts.y, seed);
+    const g = new Guest(id, name, url, gltf.scene, gltf.animations ?? [], opts.floor, opts.y, seed, !!opts.water);
     g.restNow(1 + g.r() * 2);
     g.mixer.update(0);
     g.lift = -footGap(g.root, g.body, g.props);
@@ -170,11 +256,28 @@ export class Guest {
 
   setSize(f: number) { this.size = Math.max(0.05, f); this.root.scale.setScalar(this.size); }
 
-  /** Stands it at a spot (the ground found there when it walks on the floor). */
+  /** Swims (off the ground, in mid water) rather than walking the bed. */
+  private get swims() { return this.water && !this.floor; }
+  /** The water's depth where it is (0 on dry land). */
+  private depthAt(x: number, z: number, ground: (x: number, z: number) => number | null): number {
+    const top = this.wet?.water(x, z) ?? null, g = ground(x, z);
+    return top === null || g === null ? 0 : top - g;
+  }
+  inWater(ground: (x: number, z: number) => number | null) { return this.depthAt(this.base.x, this.base.z, ground) > Math.max(1, this.radius * 0.4); }
+
+  /** Stands it at a spot (the ground found there when it walks on the floor; mid water when it swims). */
   place(x: number, z: number, ground: (x: number, z: number) => number | null) {
-    this.base.set(x, this.floor ? ground(x, z) ?? this.y : this.y, z);
+    const g = ground(x, z);
+    this.base.set(x, this.floor ? g ?? this.y : this.swimY(x, z, ground) ?? this.y, z);
     this.root.position.copy(this.base);
     if (this.floor) this.root.position.y += this.lift * this.size;
+  }
+  /** The height a swimmer keeps over a spot: the middle of the water, its body clear of the bed and the surface. */
+  private swimY(x: number, z: number, ground: (x: number, z: number) => number | null): number | null {
+    const top = this.wet?.water(x, z) ?? null, g = ground(x, z);
+    if (top === null || g === null) return null;
+    const half = Math.min(this.radius * 0.35, (top - g) / 2);
+    return Math.max(g + half + 0.3, Math.min(top - half - 0.3, g + (top - g) * 0.45));
   }
   /** Its lowest foot's height above the ground under it now (tests: 0 = standing on it). */
   feet(ground: (x: number, z: number) => number | null): number | null {
@@ -191,7 +294,8 @@ export class Guest {
       k.tracks = k.tracks.filter((t) => t.name !== `${this.motion}.quaternion`).map((t) => {
         if (t.name !== `${this.motion}.position`) return t;
         const v = t.values.slice();
-        for (let i = 3; i < v.length; i += 3) { v[i] = v[0]!; v[i + 2] = v[2]!; }
+        /* In place: no travel and (🌊 SIMVIEW3) no climb either, so a sleep clip never lifts it into the air. */
+        for (let i = 3; i < v.length; i += 3) { v[i] = v[0]!; v[i + 2] = v[2]!; if (this.climbs.has(name)) v[i + 1] = v[1]!; }
         const nt = t.clone(); nt.values = v; return nt;
       });
       this.inPlace.set(name, k);
@@ -217,86 +321,224 @@ export class Guest {
     if (r) this.setBase(r);
   }
 
+  /** Its moves that fit where it is: swims in water, walks on land (J: "a swimming clip never plays on land"). */
+  private movesHere(ground: ((x: number, z: number) => number | null) | null): string[] {
+    const all = this.sort.moves, swim = all.filter((n) => SWIM.test(n)), walk = all.filter((n) => !SWIM.test(n));
+    if (this.swims) return swim.length ? swim : all;
+    const wet = ground ? this.inWater(ground) : false;
+    return wet ? (swim.length ? swim : walk) : walk;
+  }
+  private groundFn: ((x: number, z: number) => number | null) | null = null;
+
   /** Walks to a spot over the ground with its slowest move (J, 0g: "click on the floor and it will travel to it"). */
   walkTo(x: number, z: number, move?: string) {
-    if (this.status.dead) return false;
-    const m = move ?? moveFor(this.sort.moves, this.sort.speed, fastMove(this.status.mood));
+    if (this.status.dead || this.state === "fall") return false;
+    /* A creature of the water goes to the water nearest the spot: never onto land. */
+    if (this.water && this.wet && this.wet.water(x, z) === null) { const w = this.wet.nearest(x, z, 2); if (!w) return false; [x, z] = w; }
+    const fast = fastMove(this.status.mood) || !!this.task;
+    const m = move ?? moveFor(this.movesHere(this.groundFn), this.sort.speed, fast);
     if (!m) { this.target = null; return false; }
-    this.state = "move"; this.speed = (this.sort.speed[m] ?? 1) * speedBy(this.status.mood); this.target = [x, z];
-    this.setBase(m);
+    this.state = "move"; this.speed = (this.sort.speed[m] ?? 1) * speedBy(this.status.mood) * (this.task ? 1.25 : 1); this.target = [x, z];
+    if (this.baseName !== m || this.action?.loop !== THREE.LoopRepeat) this.setBase(m);
     return true;
   }
 
-  /** A clip pressed in its pane: a move sets off somewhere, a rest rests, anything else plays once and it carries on. */
   setMood(m: Mood) { this.status.mood = m; if (this.state === "rest") this.restLeft = Math.min(this.restLeft, restBy(m, 3)); this.actLeft = Math.min(this.actLeft, actBy(m, 4)); }
 
-  /** A hit (J: "instant damage … like in game"): its hurt clip once; at no health its death clip, then it lies still. */
-  hurt(by = 4): boolean {
+  /**
+   * A hit (J: "instant damage … like in game"): its hurt clip once; at no health its death clip, then it lies still.
+   * 🌊 SIMVIEW3: on one part of its body (J: "getting hurt in specific area"): that part alone flashes red.
+   */
+  hurt(by = 4, part?: string): boolean {
     if (this.status.dead) return false;
+    this.flash(part);
     const killed = hit(this.status, by);
     if (killed) { this.die(); return true; }
-    const h = this.clips.find((c) => /hurt|hit|flinch/i.test(c.name));
-    if (h) { this.state = "act"; this.target = null; this.setBase(h.name, true); }
+    const h = clipFor("hurt", this.clips.map((c) => c.name));
+    if (h && !this.task) { this.state = "act"; this.target = null; this.setBase(h, true); }
     return false;
   }
+  private flash(part?: string) {
+    this.unflash();
+    const red = new THREE.MeshStandardMaterial({ color: "#ff2a2a", emissive: "#a00000", roughness: 0.6 });
+    this.root.traverseVisible((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      if (part) { let on = false; for (let p: THREE.Object3D | null = m; p && p !== this.root; p = p.parent) if (inPart(p.name, part)) { on = true; break; } if (!on) return; }
+      this.reds.push({ mesh: m, was: m.material });
+      m.material = red;
+    });
+    this.redLeft = 0.45;
+  }
+  private unflash() { for (const r of this.reds) r.mesh.material = r.was; this.reds = []; }
 
   private die() {
-    this.state = "dead"; this.target = null;
+    this.state = "dead"; this.target = null; this.task = null; this.foe = null;
     const d = deathClip(this.clips.map((c) => c.name));
-    if (d) this.setBase(d, true); else { this.mixer.stopAllAction(); this.action = null; this.baseName = ""; }
+    if (d) this.setBase(d, true); else { this.mixer.stopAllAction(); this.action = null; this.baseName = ""; this.topple = 0.0001; }
   }
 
-  revive() { revive(this.status); this.restNow(2); }
+  revive() { revive(this.status); this.topple = 0; this.scene = ""; this.task = null; this.foe = null; this.restNow(2); }
 
+  /** The pane's parts of its body a hit can land on. */
+  parts(): string[] { return bodyParts(this.nodes); }
+
+  /**
+   * 🌊 SIMVIEW3: a scenario button of its pane (`scenes.ts`). Fight, chase and flee need the creature to go for (the
+   * viewer hands the nearest); the others it acts out where it is, then it carries on by itself.
+   */
+  doScene(s: Scene, opts: { part?: string; foe?: Foe | null } = {}) {
+    const names = this.clips.map((c) => c.name);
+    if (s !== "die" && this.status.dead) this.revive();
+    this.scene = s;
+    switch (s) {
+      case "die": if (!this.status.dead) { this.flash(); this.status.hp = 0; this.status.dead = true; this.die(); } this.why = "you pressed Dying"; return;
+      case "hurt": this.hurt(4, opts.part); this.why = `hit on the ${(opts.part ?? "body").toLowerCase()}`; return;
+      case "fall": {
+        const g = this.groundFn?.(this.base.x, this.base.z) ?? this.base.y;
+        this.fallFrom = g + FALL_FROM; this.base.y = this.fallFrom; this.vy = 0; this.state = "fall"; this.target = null; this.task = null;
+        const r = pick(this.r, this.sort.rests); if (r) this.setBase(r);
+        this.why = `dropped from ${FALL_FROM} blocks`;
+        return;
+      }
+      case "eat": { const c = clipFor("eat", names); if (c) { this.state = "act"; this.target = null; this.setBase(c, true); } else this.restNow(5); this.why = "eating"; return; }
+      case "sleep": { const c = clipFor("sleep", names); this.restNow(14, c ?? undefined); this.why = "sleeping"; return; }
+      case "fight": case "chase": case "flee":
+        if (!opts.foe) { this.why = "no one near to " + s; this.scene = ""; return; }
+        this.go(s, opts.foe); return;
+    }
+  }
+
+  /** J (03:28: "if i click on something while on its pane it should attack and try to kill it"): it goes for a creature. */
+  go(kind: "fight" | "chase" | "flee", foe: Foe) {
+    if (this.status.dead || foe.id === this.id) return;
+    this.foe = foe; this.task = { kind, left: kind === "fight" ? 60 : kind === "chase" ? 14 : 9 }; this.scene = kind; this.strikeLeft = 0;
+    this.why = kind === "fight" ? `attacking ${foe.id}` : kind === "chase" ? `chasing ${foe.id}` : `fleeing ${foe.id}`;
+  }
+
+  /** A clip pressed in its pane: a move sets off somewhere, a rest rests, anything else plays once and it carries on. */
   play(name: string) {
     const c = this.clips.find((x) => x.name === name);
     if (!c || this.status.dead) return;
-    if (this.sort.moves.includes(name)) { const [x, z] = wanderTo(this.r, this.base.toArray(), this.base.toArray(), { min: [-1e4, -1e4, -1e4], max: [1e4, 1e4, 1e4] }, 1, Math.max(8, this.radius * 5)); this.walkTo(x, z, name); return; }
+    if (this.sort.moves.includes(name)) {
+      /* A swim pressed on land: it goes to the nearest water first, then swims (J: "when swimming it needs to be placed in water"). */
+      if (SWIM.test(name) && !this.water && this.groundFn && !this.inWater(this.groundFn) && this.wet) {
+        const w = this.wet.nearest(this.base.x, this.base.z, 2);
+        if (w) { const walk = this.movesHere(this.groundFn)[0]; this.then = name; this.walkTo(w[0], w[1], walk); this.why = "going to the water to swim"; }
+        return;
+      }
+      const [x, z] = this.wanderSpot(); this.walkTo(x, z, name); return;
+    }
     const kind = kindOf({ name, duration: c.duration, travel: [0, 0, 0] });
     if (this.sort.rests.includes(name) && kind !== "act") { this.restNow(8, name); return; }
     this.state = "act"; this.target = null;
     this.setBase(name, true);
   }
 
-  /** Each frame: walk, turn, rest, act; stands on the ground; the clip plays. */
+  /** Somewhere to wander: water spots only for a creature of the water. */
+  private wanderSpot(): [number, number] {
+    const reach = Math.max(6, this.radius * 4);
+    for (let k = 0; k < 8; k++) {
+      const s = wanderTo(this.r, this.base.toArray(), this.base.toArray(), { min: [-1e4, -1e4, -1e4], max: [1e4, 1e4, 1e4] }, 1, reach);
+      if (!this.water || !this.wet || !this.groundFn || this.depthAt(s[0], s[1], this.groundFn) >= 2) return s;
+    }
+    return this.wet?.nearest(this.base.x, this.base.z, 2) ?? [this.base.x, this.base.z];
+  }
+
+  /** Fight, chase or flee: where it heads each frame, and the strikes. */
+  private stepTask(t: number) {
+    const task = this.task!, foe = this.foe!;
+    task.left -= t;
+    const at = foe.at();
+    if (!at || task.left <= 0 || (task.kind !== "flee" && foe.dead())) { this.task = null; this.foe = null; this.scene = ""; this.why = at && foe.dead() ? `killed ${foe.id}` : ""; this.restNow(2); return; }
+    const dx = at.x - this.base.x, dz = at.z - this.base.z, far = Math.hypot(dx, dz), reach = this.radius + foe.radius() + 0.8;
+    if (task.kind === "flee") { const k = 12 / Math.max(0.1, far); this.walkTo(this.base.x - dx * k, this.base.z - dz * k); return; }
+    if (task.kind === "chase" || far > reach) { if (far > reach * 0.8) { this.walkTo(at.x, at.z); return; } }
+    if (task.kind !== "fight") return;
+    /* In reach: face it, strike; each strike lands as a hit. */
+    this.target = null;
+    this.heading += Math.max(-0.2, Math.min(0.2, turnTo(this.heading, Math.atan2(dx, dz))));
+    this.strikeLeft -= t;
+    if (this.strikeLeft <= 0) {
+      const s = clipFor("strike", this.clips.map((c) => c.name));
+      if (s) { this.state = "act"; this.setBase(s, true); } else this.state = "rest";
+      this.strikeLeft = Math.max(0.9, s ? (this.clips.find((c) => c.name === s)?.duration ?? 1) * 0.8 : 1.2);
+      if (foe.hurt(4)) this.why = `killed ${foe.id}`;
+    }
+  }
+
+  /** Each frame: walk, turn, rest, act; stands on the ground (or swims in mid water); the clip plays. */
   step(dt: number, ground: (x: number, z: number) => number | null) {
+    this.groundFn = ground;
     const pace = this.pace, t = dt * pace;
-    if (this.state === "dead") { this.root.position.copy(this.base); if (this.floor) this.root.position.y += this.lift * this.size; this.mixer.timeScale = pace; this.mixer.update(dt); this.keepFeetUp(dt, ground); return; }
+    this.headLook.restore();
+    if (this.redLeft > 0 && (this.redLeft -= dt) <= 0) this.unflash();
+    if (this.state === "dead") {
+      this.root.position.copy(this.base); if (this.floor) this.root.position.y += this.lift * this.size;
+      if (this.topple > 0) { this.topple = Math.min(1, this.topple + dt * 1.6); this.root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.heading - this.forward).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), (Math.PI / 2) * this.topple * this.topple)); }
+      this.mixer.timeScale = pace; this.mixer.update(dt); this.keepFeetUp(dt, ground); return;
+    }
+    if (this.state === "fall") {
+      this.vy -= 32 * t; this.base.y += this.vy * t;
+      const g = ground(this.base.x, this.base.z) ?? 0;
+      if (this.base.y <= g) {
+        this.base.y = g; const dmg = fallDamage(this.fallFrom - g);
+        this.state = "rest"; this.why = `fell ${Math.round(this.fallFrom - g)} blocks: ${dmg} damage`;
+        if (dmg > 0 && this.hurt(dmg)) this.why += ", it died";
+        else if (this.state === "rest") this.restNow(3);
+      }
+    } else if (this.task && this.foe && this.state !== "act") this.stepTask(t);
+    else if (this.task && this.foe && this.state === "act" && (!this.action || !this.action.isRunning())) this.stepTask(t);
     if (this.state === "move" && this.target) {
       const p = this.base, dx = this.target[0] - p.x, dz = this.target[1] - p.z, far = Math.hypot(dx, dz);
-      if (far < Math.max(0.6, this.radius * 0.5)) this.restNow();
-      else {
+      if (far < Math.max(0.6, this.radius * 0.5)) {
+        if (this.then) { const n = this.then; this.then = null; this.play(n); } else if (!this.task) this.restNow();
+      } else {
         const turn = turnTo(this.heading, Math.atan2(dx, dz)), most = (1.3 * t) / Math.sqrt(this.size);
         this.heading += Math.max(-most, Math.min(most, turn));
         const go = Math.max(0.3, this.speed) * this.size * t * (Math.abs(turn) > 1.2 ? 0.35 : 1);
-        p.x += Math.sin(this.heading) * go; p.z += Math.cos(this.heading) * go;
-        this.travelled += go;
+        const nx = p.x + Math.sin(this.heading) * go, nz = p.z + Math.cos(this.heading) * go;
+        /* A creature of the water never swims onto land: it turns back and picks somewhere else. */
+        if (this.water && this.wet && this.depthAt(nx, nz, ground) < 1) { if (!this.task) { const [x, z] = this.wanderSpot(); this.target = [x, z]; } }
+        else { p.x = nx; p.z = nz; this.travelled += go; }
+        /* A walker that reaches the water swaps to its swim (and back on land). */
+        if (!this.then && this.baseName && !this.movesHere(ground).includes(this.baseName)) { const m = moveFor(this.movesHere(ground), this.sort.speed, fastMove(this.status.mood) || !!this.task); if (m) this.setBase(m); }
       }
     } else if (this.state === "act") {
-      if (!this.action || !this.action.isRunning()) this.restNow();
-    } else if (this.auto) {
+      if (!this.action || !this.action.isRunning()) { if (this.task) this.state = "rest"; else this.restNow(); }
+    } else if (this.state === "rest" && this.auto && !this.task) {
       this.restLeft -= t;
       if (this.restLeft <= 0) {
-        const [x, z] = wanderTo(this.r, this.base.toArray(), this.base.toArray(), { min: [-1e4, -1e4, -1e4], max: [1e4, 1e4, 1e4] }, 1, Math.max(6, this.radius * 4));
+        if (this.scene === "sleep") this.scene = "";
+        const [x, z] = this.wanderSpot();
         if (!this.walkTo(x, z)) this.restLeft = restFor(this.r);
       }
     }
-    if (this.auto && this.state !== "act") {
+    if (this.auto && this.state !== "act" && this.state !== "fall" && !this.task) {
       this.actLeft -= t;
       if (this.actLeft <= 0) { this.actLeft = actBy(this.status.mood, actAfter(this.r)); const a = pick(this.r, this.sort.acts); if (a && this.state === "rest") this.play(a); }
     }
-    if (this.floor) { const g = ground(this.base.x, this.base.z); if (g !== null) this.base.y += (g - this.base.y) * Math.min(1, t * 6 + 0.05); }
+    if (this.state !== "fall") {
+      if (this.swims) { const y = this.swimY(this.base.x, this.base.z, ground); if (y !== null) this.base.y += (y - this.base.y) * Math.min(1, t * 2 + 0.02); }
+      else if (this.floor) { const g = ground(this.base.x, this.base.z); if (g !== null) this.base.y += (g - this.base.y) * Math.min(1, t * 6 + 0.05); }
+    }
     this.root.position.copy(this.base);
     if (this.floor) this.root.position.y += this.lift * this.size;
     this.root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.heading - this.forward);
     this.mixer.timeScale = pace;
     this.mixer.update(dt);
-    this.keepFeetUp(dt, ground);
+    if (this.state !== "fall") this.keepFeetUp(dt, ground);
+    this.root.updateMatrixWorld(true);
+    const foeAt = this.foe?.at() ?? null;
+    this.headLook.apply(this.heading, foeAt ? foeAt.clone().setY(foeAt.y + this.foe!.radius() * 0.5) : this.lookAt?.() ?? null, dt);
     if (this.props.length) {
       const on = (this.mixer as unknown as { _actions: THREE.AnimationAction[] })._actions.filter((a) => a.isRunning()).map((a) => a.getClip());
       for (const o of this.props) { const n = THREE.PropertyBinding.sanitizeNodeName(o.name); o.visible = on.some((c) => c.tracks.some((t) => t.name.startsWith(`${n}.`))); }
     }
   }
+
+  /** Where its head looks now (tests): the turn added to the clip's own, radians. */
+  headYaw(): number | null { return this.headLook.head ? Math.round(this.headLook.yaw * 100) / 100 : null; }
 
   /**
    * The pose now may reach lower than the rest pose (a crouch, a leg stretched down): the body is raised so its lowest
@@ -322,10 +564,12 @@ export class Guest {
       status: { ...this.status }, id: this.id, name: this.name, state: this.state, doing: this.baseName, at: this.base.toArray().map((x) => Math.round(x * 100) / 100), heading: Math.round(this.heading * 100) / 100,
       travelled: Math.round(this.travelled * 100) / 100, radius: Math.round(this.radius * 100) / 100, size: this.size,
       clips: this.clips.map((c) => ({ name: c.name, duration: c.duration, running: running.has(c.name) })), moves: this.sort.moves, rests: this.sort.rests, acts: this.sort.acts,
+      water: this.water, inWater: this.groundFn ? this.inWater(this.groundFn) : false, scene: this.scene, foe: this.foe?.id ?? null, parts: this.parts(), why: this.why,
     };
   }
 
   dispose() {
+    this.unflash();
     this.mixer.stopAllAction();
     this.mixer.uncacheRoot(this.root);
     this.root.removeFromParent();

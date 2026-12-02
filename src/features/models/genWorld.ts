@@ -6,7 +6,7 @@
  * water is one plane that rides with the camera.
  */
 import * as THREE from "three";
-import { CHUNK, COLOURS, RADIUS, blockAt, chunksAround, columnDepth, heightAt, plantsOf, type Ground } from "@/features/creatures/terrain";
+import { CHUNK, COLOURS, LAND_WATER, RADIUS, blockAt, chunksAround, columnDepth, heightAt, nearestWater, plantsOf, waterAt, type Ground } from "@/features/creatures/terrain";
 
 const BLOCK = new THREE.BoxGeometry(1, 1, 1);
 /** Two crossed planes, 1 block, standing on y 0. */
@@ -35,7 +35,9 @@ export class GenWorld {
 
   constructor(readonly ground: Ground, readonly seed = 5) {
     this.group.name = `gen_${ground}`;
-    if (ground === "sea") {
+    /* 🌊 SIMVIEW3: the land has lakes now, so its water plane is drawn too (under dry ground it never shows). */
+    this.surface = ground === "sea" ? 0 : LAND_WATER;
+    {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(CHUNK, CHUNK).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: "#2f7fb0", transparent: true, opacity: 0.55, roughness: 0.15, side: THREE.DoubleSide, depthWrite: false }));
       m.name = "gen_water";
       m.scale.set(RADIUS * 2 + 3, 1, RADIUS * 2 + 3);
@@ -56,10 +58,16 @@ export class GenWorld {
 
   /** The ground's top under a spot (a block's top face; whole blocks). */
   groundAt(x: number, z: number): number { return heightAt(this.ground, Math.floor(x), Math.floor(z), this.seed); }
+  /** 🌊 SIMVIEW3: the water's top (y) everywhere it is wet. */
+  surface = 0;
+  /** The water's top over a spot, or null where it is dry. */
+  waterAt(x: number, z: number): number | null { return waterAt(this.ground, x, z, this.seed); }
+  /** The nearest spot with at least `deep` blocks of water (null: none near). */
+  nearestWater(x: number, z: number, deep = 2): [number, number] | null { return nearestWater(this.ground, x, z, deep, 160, this.seed); }
 
   /** Chunks round this spot built, far ones freed; the water follows. Cheap when the spot stays in its chunk. */
   follow(x: number, z: number): boolean {
-    if (this.water) this.water.position.set(Math.round(x), 0, Math.round(z));
+    if (this.water) this.water.position.set(Math.round(x), this.surface, Math.round(z));
     const key = `${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`;
     if (key === this.at) return false;
     this.at = key;
