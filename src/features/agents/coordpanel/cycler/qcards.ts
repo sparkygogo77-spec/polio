@@ -61,10 +61,12 @@ export function questionBoxes<F extends QFile>(files: readonly F[], rounds: read
   const boxes = new Map<string, QBox<F>>();
   for (const f of files) {
     const hit = roundOf(f.name, rounds);
-    const id = hit ? hit.round.id : `stem:${stemOf(f.name) || f.name}`;
+    /* 🗂 SHELF: a .blend's save number ("1367_crab3r2_wreck") does not make it a run of its own. */
+    const plain = f.name.replace(/^\d+_/, "");
+    const id = hit ? hit.round.id : `stem:${stemOf(plain) || plain}`;
     let b = boxes.get(id);
     if (!b) {
-      const stem = stemOf(f.name) || f.name;
+      const stem = stemOf(plain) || plain;
       b = hit
         ? { id, question: questionWords(hit.round.title), full: hit.round.title, round: hit.round.id, files: [], keys: {}, chosen: hit.round.chosen, newest: 0 }
         : { id, question: stem.replace(/_/g, " "), full: `${stem}: files no round names yet`, round: null, files: [], keys: {}, chosen: "", newest: 0 };
@@ -96,10 +98,12 @@ export function rightPress(picked: string, path: string): string {
 
 /* ---------------------------------------------------------------- the layouts and the grid size */
 
-export const LAYOUTS = ["fit", "rows", "tabs"] as const;
+export const LAYOUTS = ["shelf", "fit", "rows", "tabs"] as const;
 export type Layout = (typeof LAYOUTS)[number];
-export const LAYOUT_PICK: Layout = "tabs"; // J picked C, question tabs, 29 Nov
-export const LAYOUT_NAMES: Record<Layout, string> = { fit: "Boxes sized by answers", rows: "One row per question", tabs: "Question tabs" };
+/* 🗂 SHELF (J, 1 Dec: "group by the animal and then within that group the rounds, so I don't see two at once"): the
+ * folders by animal are the default now; J picked question tabs on 29 Nov, and they stay one press away. */
+export const LAYOUT_PICK: Layout = "shelf";
+export const LAYOUT_NAMES: Record<Layout, string> = { shelf: "Folders by animal", fit: "Boxes sized by answers", rows: "One row per question", tabs: "Question tabs" };
 export const SIZE_MIN = 70, SIZE_MAX = 220, SIZE_START = 95;
 
 /** "fit": how many columns of answers fit, and how many each box spans (its answers, at most every column). */

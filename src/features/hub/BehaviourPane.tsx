@@ -117,7 +117,7 @@ function TakeVerdict({ name }: { name: string }) {
   if (!hit) return null;
   return (
     <div data-pane-verdict={hit.round.id} className="flex flex-col gap-1">
-      <VerdictButtons question={hit.round.id} option={hit.option.key} answer={false} size="tiny" />
+      <VerdictButtons question={hit.round.id} option={hit.option.key} answer={false} size="tiny" subject={name} />
     </div>
   );
 }

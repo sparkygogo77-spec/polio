@@ -63,7 +63,8 @@ export interface ModelItem extends ModelFile { blendPath: string; both: boolean 
 export function onePerModel(models: readonly ModelFile[]): ModelItem[] {
   const by = new Map<string, ModelFile[]>();
   for (const m of models) {
-    const key = `${m.path.slice(0, m.path.lastIndexOf("/") + 1)}${m.name}`.toLowerCase();
+    /* 🗂 SHELF: Blender's save number ("1367_crab3r2_wreck.blend" beside "crab3r2_wreck.glb") is the same model. */
+    const key = `${m.path.slice(0, m.path.lastIndexOf("/") + 1)}${m.name.replace(/^\d+_/, "")}`.toLowerCase();
     (by.get(key) ?? by.set(key, []).get(key)!).push(m);
   }
   return [...by.values()].map((same) => {

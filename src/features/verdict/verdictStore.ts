@@ -7,7 +7,7 @@
  */
 import { create } from "zustand";
 import { HELPER_ORIGIN } from "@/features/agents/context";
-import { addTag, giveVerdict, pickAnswer, tagsLine, tagsOrSeed, verdictNote, verdictPress, type Level, type Tag, type Verdicts } from "./verdictRules";
+import { addTag, moveTag, removeTag, giveVerdict, pickAnswer, tagsLine, tagsOrSeed, verdictNote, verdictPress, type Level, type Tag, type Verdicts } from "./verdictRules";
 
 const KEY = "polio.verdicts", TAGS_KEY = "polio.verdict.tags";
 
@@ -23,6 +23,14 @@ export function keepTag(tag: Tag) {
   useTags.setState({ tags });
   try { localStorage.setItem(TAGS_KEY, JSON.stringify(tags)); } catch { /* this page only */ }
 }
+function keepTags(tags: Tag[]) {
+  useTags.setState({ tags });
+  try { localStorage.setItem(TAGS_KEY, JSON.stringify(tags)); } catch { /* this page only */ }
+}
+/** 🗂 SHELF (J, 1 Dec: "allow me to delete tags too"): a tag off every later prompt. */
+export const dropTag = (name: string) => keepTags(removeTag(useTags.getState().tags, name));
+/** 🗂 SHELF: a tag moved to another place among the chips. */
+export const placeTag = (name: string, to: number) => keepTags(moveTag(useTags.getState().tags, name, to));
 /** The ticked tags' words for any prompt that sends plain text (a note, a new chat). */
 export { tagsLine };
 
