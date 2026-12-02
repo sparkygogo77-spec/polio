@@ -1,0 +1,31 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T05:30:00Z",
+  "added": [
+    {
+      "words": "Escape no longer closes your models: it only lets go of a picked part; a model stays until you close it",
+      "where": "[data-split-col]",
+      "open": [],
+      "in": "Builder workspace",
+      "explain": "You said not every view should be easy to leave with Esc."
+    },
+    {
+      "words": "A model closes from the ⋯ on its head instead of a bare ×",
+      "where": "[data-close-menu]",
+      "open": [],
+      "in": "Builder workspace → a model's head",
+      "explain": "You said not with an x either."
+    },
+    {
+      "words": "The nebula holds still while a model or Play is in front, so the 3D view gets the frames",
+      "where": "[data-workspace-ground]",
+      "open": [],
+      "in": "Builder workspace",
+      "explain": "You asked to make the nebula cheaper so everything sits in the workspace."
+    }
+  ],
+  "removed": [
+    { "words": "Escape closing every open model at once" },
+    { "words": "The × on a model's head (Close is in its ⋯ menu now)" }
+  ]
+}
