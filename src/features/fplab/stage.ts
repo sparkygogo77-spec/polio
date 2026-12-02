@@ -180,6 +180,7 @@ export interface PlayHost {
   scene3: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   player: { pos: [number, number, number] };
+  input: { pitch: number };
   rider: PlayRider | null;
 }
 /** What Play calls on the lab each frame. */
@@ -267,6 +268,8 @@ export class LabRig implements PlayRider {
     this.buildBody();
     play.scene3.add(this.body, this.light, this.cLight, this.constructWorld);
     play.rider = this;
+    /* The look starts level (J: the camera looked down from high): the held item is in front, the world behind it. */
+    play.input.pitch = 0;
   }
 
   /** The player model's arm, 4 x 12 x 4 px, skin with the shirt's sleeve at the shoulder, pixel-sharp. */
@@ -371,10 +374,10 @@ export class LabRig implements PlayRider {
     const at = sampleTake(take, 0);
     this.pose0 = at;
     this.c0R.copy(keyMatrix(at.fp));
-    this.kR = handAt(this.restR).length() / Math.max(0.05, new THREE.Vector3(...at.fp.p).length());
+    this.kR = Math.min(2, handAt(this.restR).length() / Math.max(0.05, new THREE.Vector3(...at.fp.p).length()));
     const l0 = at.fpL ?? firstLeft(take) ?? { p: [-at.fp.p[0], at.fp.p[1], at.fp.p[2]] as V3, r: [at.fp.r[0], -at.fp.r[1], -at.fp.r[2]] as V3 };
     this.c0L.copy(keyMatrix(l0));
-    this.kL = handAt(this.restL).length() / Math.max(0.05, new THREE.Vector3(...l0.p).length());
+    this.kL = Math.min(2, handAt(this.restL).length() / Math.max(0.05, new THREE.Vector3(...l0.p).length()));
     if (this.constructSpec !== (take.construct ?? null)) {
       for (const c of this.constructs) { c.group.removeFromParent(); c.dispose(); }
       this.constructs = [];
@@ -411,21 +414,30 @@ export class LabRig implements PlayRider {
     this.glowNow = p.glow;
   }
 
-  /** The arm at the game's rest, moved by the key's change from the take's first key (`move = S · C · C0⁻¹ · S⁻¹`). */
+  /**
+   * 🔦 FPLAB4 (J, 2 Dec 2026: "the charging is off": the arm floated mid-screen, the lantern out of sight): the shoulder
+   * stays where the game puts it (off the bottom right, or bottom left for the left arm) and the arm reaches from there to
+   * the fist. The fist is the game's rest fist moved by the key's change from the take's first key (scaled to the
+   * game's distance), then kept inside the view (higher for a hand a lantern hangs from, so the lantern shows too).
+   */
   private place(arm: THREE.Group, hand: THREE.Group, rest: THREE.Matrix4, c0: THREE.Matrix4, k: number, key: { p: V3; r: V3 }, f: 1 | -1) {
     const c = keyMatrix(key);
-    /* The turn is about the fist (not the eye: 1.4 m out, a turn about the eye swings the hand across the view); the
-     * fist moves by the key's move, scaled. */
-    const fist = handAt(rest);
-    const turn = new THREE.Matrix4().extractRotation(c).multiply(new THREE.Matrix4().extractRotation(c0).transpose());
-    const shift = new THREE.Vector3().setFromMatrixPosition(c).sub(new THREE.Vector3().setFromMatrixPosition(c0)).multiplyScalar(k);
-    const move = this.m.makeTranslation(fist.x + shift.x, fist.y + shift.y, fist.z + shift.z).multiply(turn).multiply(new THREE.Matrix4().makeTranslation(-fist.x, -fist.y, -fist.z));
-    arm.matrix.copy(move).multiply(rest);
+    const fist0 = handAt(rest), root = rootAt(rest);
+    const fist = new THREE.Vector3().setFromMatrixPosition(c).sub(new THREE.Vector3().setFromMatrixPosition(c0)).multiplyScalar(k).add(fist0);
+    const hangs = this.itemHand === (f > 0 ? "R" : "L") && (f < 0 || this.fpHangS != null);
+    /* A lantern standing on the fist needs room above it; one hanging from it needs room below. */
+    const holds = this.itemHand === (f > 0 ? "R" : "L") && !this.ringFp.visible;
+    keepInView(fist, this.handCam, f, hangs ? -0.1 : -0.75, holds && !hangs ? 0.15 : 0.55);
+    const d0 = fist0.clone().sub(root), d = fist.clone().sub(root);
+    const len0 = d0.length(), reach = Math.min(1.8, Math.max(0.25, d.length() / len0));
+    const swing = new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(d0.normalize(), d.clone().normalize()));
+    /* Turn about the shoulder, and the arm made as long as the reach (along its own length, from the shoulder end). */
+    arm.matrix.makeTranslation(root.x, root.y, root.z).multiply(swing).multiply(new THREE.Matrix4().makeTranslation(-root.x, -root.y, -root.z)).multiply(rest)
+      .multiply(new THREE.Matrix4().makeTranslation(0, -2 / 16, 0)).multiply(new THREE.Matrix4().makeScale(1, reach, 1)).multiply(new THREE.Matrix4().makeTranslation(0, 2 / 16, 0));
     arm.matrixWorldNeedsUpdate = true;
-    hand.position.copy(handAt(rest)).applyMatrix4(move);
+    hand.position.copy(root).addScaledVector(d.normalize(), len0 * reach);
     hand.quaternion.setFromRotationMatrix(c);
     hand.scale.setScalar(k);
-    void f;
   }
 
   lightIntensity() { return this.light.intensity; }
@@ -446,7 +458,8 @@ export class LabRig implements PlayRider {
   arms() {
     this.handScene.updateMatrixWorld(true);
     const at = (h: THREE.Group) => { const v = h.getWorldPosition(new THREE.Vector3()).project(this.handCam); return [(v.x + 1) / 2, (1 - v.y) / 2]; };
-    return { right: this.armR.visible && this.view === "fp", left: this.armL.visible && this.view === "fp", rightHand: at(this.handR), leftHand: at(this.handL) };
+    const root = (arm: THREE.Group) => { const v = new THREE.Vector3(-1 / 16, -2 / 16, 0).applyMatrix4(arm.matrix).project(this.handCam); return [(v.x + 1) / 2, (1 - v.y) / 2]; };
+    return { right: this.armR.visible && this.view === "fp", left: this.armL.visible && this.view === "fp", rightHand: at(this.handR), leftHand: at(this.handL), rightRoot: root(this.armR), leftRoot: root(this.armL) };
   }
 
   /** `sh`: the right shoulder in the keys' (game) convention, radians; x < 0 is raised forward. */
@@ -578,6 +591,17 @@ export function armRest(f: 1 | -1) {
 }
 /** The fist: the arm's far end (9 px down it), in the eye's space. */
 function handAt(rest: THREE.Matrix4) { return new THREE.Vector3(-1 / 16, 9 / 16, 0).applyMatrix4(rest); }
+/** The shoulder end of the arm (its top, 2 px above the pivot), in the eye's space: off the bottom of the view. */
+function rootAt(rest: THREE.Matrix4) { return new THREE.Vector3(-1 / 16, -2 / 16, 0).applyMatrix4(rest); }
+/** Moves a point in the eye's space so it shows: at least 0.45 m out, across within 85% of the view, its height
+ * between `low` and `high` (view units, -1 bottom to 1 top); a right hand stays right of the middle, a left hand left. */
+function keepInView(p: THREE.Vector3, cam: THREE.PerspectiveCamera, f: 1 | -1, low: number, high: number) {
+  if (p.z > -0.45) p.z = -0.45;
+  const ty = Math.tan(D(cam.fov / 2)), tx = ty * cam.aspect, z = -p.z;
+  const x = Math.max(f > 0 ? 0.05 : -0.85, Math.min(f > 0 ? 0.85 : -0.05, p.x / (z * tx)));
+  const y = Math.max(low, Math.min(high, p.y / (z * ty)));
+  p.x = x * z * tx; p.y = y * z * ty;
+}
 function keyMatrix(k: { p: V3; r: V3 }) {
   return new THREE.Matrix4().compose(new THREE.Vector3(...k.p), new THREE.Quaternion().setFromEuler(new THREE.Euler(D(k.r[0]), D(k.r[1]), D(k.r[2]))), new THREE.Vector3(1, 1, 1));
 }
