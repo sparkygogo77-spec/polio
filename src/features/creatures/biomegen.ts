@@ -234,7 +234,7 @@ export function generatePlace(seedIn: string | number, x: number, z: number, siz
     const wet = gh[k * W + i]! < SEA, swimmer = kind === "shark" || kind === "kraken";
     if (wet !== swimmer && kind !== "crab") continue;
     const key = `${grp}:${kind}`;
-    if ((seen.get(key) ?? 0) >= 2) continue;
+    if ((seen.get(key) ?? 0) >= (kind === "creeper" ? 1 : 2)) continue;
     seen.set(key, (seen.get(key) ?? 0) + 1);
     mobs.push({ kind, x: i - Math.floor(W / 2) + 0.5, z: k - Math.floor(D / 2) + 0.5, biome: grp });
   }

@@ -1713,6 +1713,9 @@ export class ModelStage {
     });
     if (this.life) this.life.home.copy(w.base);
     this.controls.target.set(mx, w.base.y + 1, mz);
+    /* a view from above and aside, so the place shows round the creature (not a tree trunk in the face) */
+    this.camera.position.set(mx + 20, w.base.y + 22, mz + 28);
+    w.follow = w.look.getWorldPosition(new THREE.Vector3()).toArray() as V3;
     this.whole.center.copy(this.controls.target);
     if (file) { this.whole.radius = Math.max(140, (gen as PlaceWorld).place.half * 1.6); this.controls.maxDistance = Math.max(this.controls.maxDistance, this.whole.radius * 2); }
     if (this.fish) this.spawnFish(mx, mz);

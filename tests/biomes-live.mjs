@@ -6,6 +6,7 @@
  */
 import { chromium } from "playwright-core";
 import { checker } from "./header-lib.mjs";
+import { readBoard, seedBoard } from "./lib/board.mjs";
 
 const BASE = (process.argv[2] ?? "http://localhost:3357").replace(/\/$/, "");
 const H = "http://127.0.0.1:47821/projects/model?project=lanterns&path=";
@@ -23,6 +24,7 @@ await page.route("http://127.0.0.1:47821/**", async (route) => {
   } catch { await route.abort(); }
 });
 await page.goto(`${BASE}/api/version`, { waitUntil: "load", timeout: 300_000 });
+await seedBoard(page, readBoard("pst"));
 await page.evaluate(() => { try { localStorage.removeItem("polio.sandbox.v1"); localStorage.removeItem("polio.sandbox.seed.v1"); } catch { /* fresh */ } });
 await page.goto(`${BASE}/builder`, { waitUntil: "domcontentloaded", timeout: 300_000 });
 await page.evaluate(() => window.__home?.leave?.());
