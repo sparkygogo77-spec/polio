@@ -31,7 +31,7 @@ const table = JSON.parse(readFileSync(new URL("../src/data/mobset.json", import.
 check("1a. The croc is a species of the sandbox picker, its name says which", table.species?.croc?.name === "Croc (Purussaurus)");
 check("1b. The croc's file words drop its own name (croc_r1_t1 → round 1, take 1)", (() => { const t = tokens("croc_r1_t1.glb"); return t.round === "1" && t.take === "1" && t.rest.length === 0; })(), JSON.stringify(tokens("croc_r1_t1.glb")));
 check("1c. The croc's death roll is an attack, its death is its death", kindOfName("croc_death_roll") === "attack" && kindOfName("croc_death") === "die", `${kindOfName("croc_death_roll")} / ${kindOfName("croc_death")}`);
-check("1d. The spider's sandbox pick is J's orb-weaver-legged spider", table.species?.spider?.default === "creatures/spider/legs/spiderlegs_orb_weaver.glb", table.species?.spider?.default);
+check("1d. The spider's sandbox pick is J's orb-weaver-legged spider", table.species?.spider?.default === "creatures/spider/orb/spider_orb.glb", table.species?.spider?.default);
 
 /* J, 22:55: "more realistic looking landscape like in the game": trees, flowers and tall grass on the generated land */
 let trees = 0, flowers = 0, tall = 0;
