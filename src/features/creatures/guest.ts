@@ -325,7 +325,9 @@ export class Guest {
     const top = this.wet?.water(x, z) ?? null, g = ground(x, z);
     if (top === null || g === null) return null;
     const half = Math.min(this.radius * 0.35, (top - g) / 2);
-    return Math.max(g + half + 0.3, Math.min(top - half - 0.3, g + (top - g) * 0.45));
+    /* 🥊 CONTACT: in a fight it swims at its foe's height (down to a crab on the bed), so its jaw can really reach it. */
+    const foe = this.task?.kind === "fight" ? this.foe?.at() : null, want = foe ? foe.y + Math.min(1, this.foe!.radius() * 0.4) : g + (top - g) * 0.45;
+    return Math.max(g + half + 0.3, Math.min(top - half - 0.3, want));
   }
   /** Its lowest foot's height above the ground under it now (tests: 0 = standing on it). */
   feet(ground: (x: number, z: number) => number | null): number | null {
