@@ -12,6 +12,7 @@ import { focusFloating, useFloatModels } from "@/features/models/float/store";
 import { KINDS, type Kind } from "./kinds";
 import { ProjectsTier } from "@/features/hub/Projects";
 import { ModPage, useMod } from "@/features/hub/ModPage";
+import { InterfacePage, useInterfacePage } from "@/features/hub/InterfacePage";
 import { LAYOUTS, leaveHome, openHome, setLayout, toggleHome, useHome, type Layout } from "./store";
 import { boardEmpty, somethingUnder, startPlace } from "./place";
 import { useStudio } from "@/features/studio/board/store";
@@ -175,6 +176,7 @@ export function HomeLayer() {
   const open = useHome((s) => s.open);
   const layout = useHome((s) => s.layout);
   const mod = useMod((s) => s.mod);
+  const iface = useInterfacePage((s) => s.open);
   const things = useOpenThings();
   const thingsRef = React.useRef(things);
   thingsRef.current = things;
@@ -222,7 +224,7 @@ export function HomeLayer() {
         ))}
       </div>
       {/* 🏠 HUB: My projects first, every project one tier (round hub-1); then the kinds to start from. */}
-      {mod ? <ModPage /> : <><ProjectsTier />{body[layout]}</>}
+      {iface ? <InterfacePage /> : mod ? <ModPage /> : <><ProjectsTier />{body[layout]}</>}
     </div>
   );
 }

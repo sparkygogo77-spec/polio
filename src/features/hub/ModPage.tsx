@@ -12,6 +12,8 @@
 import * as React from "react";
 import { ArrowLeft, Box, Check, Clapperboard, Lamp, MessageCircleQuestion, Mountain, Play, Plus, Trash2, Undo2 } from "lucide-react";
 import { scrap, unscrap, useScrapped } from "./scrap";
+import { DeleteQuestion } from "@/features/agents/inbox/DeleteQuestion";
+import { useDismissed } from "@/features/agents/inbox/dismiss";
 import { LanternFace } from "./LanternFace";
 import { markModel, PromptTab, useMarks } from "./PromptTab";
 import { CARD_STYLES, LAMP, LOOK_DEFAULT, LOOK_KEY, readLook, ROUND, SIZE, type CardLook } from "./cardLook";
@@ -224,7 +226,9 @@ function QuestionsFeed({ projectId, name, tint }: { projectId: string; name: str
   React.useEffect(() => { if (!feed) void readLanes(); }, [feed]);
   /* ❓ QFIX item 4: a question whose chat is finished and put away is not "waiting for you" (`askState.ts`). */
   const chats = React.useMemo(() => (feed?.coordinators ?? []).flatMap((c) => c.chats) as ChatLite[], [feed]);
-  const list = React.useMemo(() => sortAsks(questionsFor(projectId, (feed?.questions ?? []) as AskedQ[]) as (AskedQ & Partial<Decision>)[], chats), [feed, projectId, chats]);
+  /* 🏠 HOMEFIX item 3: a question deleted anywhere is gone here too (one hidden list). */
+  const hidden = useDismissed((s) => s.hidden);
+  const list = React.useMemo(() => sortAsks(questionsFor(projectId, ((feed?.questions ?? []) as AskedQ[]).filter((q) => !hidden[q.id])) as (AskedQ & Partial<Decision>)[], chats), [feed, projectId, chats, hidden]);
   const [opened, setOpened] = React.useState<string | null>(null);
   if (!list.length) return (
     <div data-hub-questions="" data-count="0" style={{ padding: 20, borderRadius: 14, border: `1px dashed ${tint}66`, color: DIM, font: `600 14px ${SANS}` }}>{feed ? `No questions about ${name} right now.` : "Reading the questions…"}</div>
@@ -267,14 +271,17 @@ function AskRow({ q, look, tint, base, open, onFlip }: { q: AskedQ & Partial<Dec
   const btn = (on: boolean): React.CSSProperties => ({ ...press, height: 28, padding: "0 11px", borderRadius: 8, border: `1px solid ${on ? "#fff" : EDGE}`, background: on ? "#fff" : "rgba(255,255,255,.08)", color: on ? "#120a20" : INK, font: `800 12px ${SANS}` });
   return (
     <div data-hub-question={q.id} data-open={live ? "" : undefined} data-look={look} data-expanded={open ? "1" : "0"} style={{ display: "flex", flexDirection: "column", borderRadius: 12, border: `1px solid ${open ? tint : live ? `${tint}88` : EDGE}`, background: "rgba(10,8,26,0.5)", opacity: look === "ended" || look === "closed" ? 0.65 : 1 }}>
-      <button type="button" data-hub-question-toggle={q.id} aria-expanded={open} onClick={onFlip} title={open ? "Fold it" : "Open it to answer"}
-        style={{ ...press, display: "flex", gap: 10, padding: "10px 12px", border: "none", background: "transparent", textAlign: "left", width: "100%" }}>
+      <div style={{ display: "flex", alignItems: "flex-start" }}>
+        <button type="button" data-hub-question-toggle={q.id} aria-expanded={open} onClick={onFlip} title={open ? "Fold it" : "Open it to answer"}
+        style={{ ...press, display: "flex", gap: 10, padding: "10px 12px", border: "none", background: "transparent", textAlign: "left", flex: 1, minWidth: 0 }}>
         <MessageCircleQuestion size={16} style={{ color: live ? tint : DIM, flex: "none", marginTop: 2 }} />
         <span style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0 }}>
           <span style={{ color: INK, font: `700 14px ${SANS}` }}>{q.question || q.what || q.id}</span>
           <span style={{ color: DIM, font: `500 12px ${SANS}` }}>{q.about ? `${q.about} · ` : ""}{askWords(look, q.answer)}</span>
         </span>
       </button>
+        <DeleteQuestion id={q.id} title={q.question || q.what || ""} style={{ margin: "10px 12px 0 0" }} />
+      </div>
       {open ? (
         <div data-hub-question-body={q.id} style={{ display: "flex", flexDirection: "column", gap: 10, padding: "0 14px 14px 38px" }}>
           {q.what || q.why || q.how ? (

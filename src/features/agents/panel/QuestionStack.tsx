@@ -20,6 +20,7 @@ import { sizesOf } from "../inbox/qboardLook";
 import { SHOWN_OPTIONS, flipPick, judgedOf, picksWords, scrapWords, stackOrder, type Judge, type Judged } from "../../hub/askState";
 import { useVerdicts } from "../../verdict/verdictStore";
 import { VerdictButtons } from "../../verdict/VerdictButtons";
+import { DeleteQuestion } from "../inbox/DeleteQuestion";
 
 export type QOption = { key: string; label: string; desc: string; still: string; take: { name: string; url: string } | null };
 /** ❓ QFIX2: `old` when its chat is over (done, archived, or its coordinator retired): it folds under "Old chats". */
@@ -74,6 +75,7 @@ function Box({ b, j, hot, open, onHot, onOpen, onOpenOne, onChoose, onScrap, onM
         <span className="flex-1" />
         {j.judged ? <span data-qbox-judged-count={`${j.judged}/${j.of}`} title="Takes you judged (Pick, Bad attempt, Try again), here or in the model view" style={{ flexShrink: 0, fontSize: 11, fontWeight: 800, color: j.judged === j.of ? PICKED : SOFT }}>{j.judged} of {j.of} judged</span> : null}
         <button type="button" data-qbox-open-cube="" aria-pressed={open} title={open ? "Close it" : "Open it in the workspace"} aria-label={open ? `Close ${b.title}` : `Open ${b.title} in the workspace`} onClick={onOpen} style={{ ...btn(open), flexShrink: 0 }}>🧊 {open ? "Close" : "Open"}</button>
+        <DeleteQuestion id={b.id} title={b.title} what={b.kind === "round" ? "picture round" : "question"} />
       </div>
       {j.done ? <span data-qbox-done="" role="status" style={{ fontSize: 11.5, fontWeight: 800, color: PICKED }}>Done: waiting for the chat to make the next grid.</span> : null}
       <ul data-qbox-lines={b.options.length} data-qbox-shown={shown.length} className="m-0 flex list-none flex-col gap-1 p-0">

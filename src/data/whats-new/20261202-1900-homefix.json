@@ -1,0 +1,34 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T19:00:00Z",
+  "added": [
+    {
+      "words": "Home closes itself when you open anything else: a model, a question, Usage, a page. It no longer comes back over them; it opens again only from its own button",
+      "where": "[data-home-layer]",
+      "open": [],
+      "in": "Home",
+      "explain": "You said Home stayed open behind a model with only an x, and got pulled over Usage."
+    },
+    {
+      "words": "Pressing a question opens that question, not Home or the folders",
+      "where": "[data-manager-pane-question]",
+      "open": [],
+      "in": "C-Panel",
+      "explain": "You pressed a question and landed on Home over the model."
+    },
+    {
+      "words": "Every question has a small ✕ Delete wherever it shows, with Undo for a few seconds at the bottom of the screen",
+      "where": "[data-question-delete]",
+      "open": [],
+      "in": "C-Panel, Takes by round, Lanterns → Questions",
+      "explain": "You said you should be able to delete questions anywhere you see them."
+    },
+    {
+      "words": "Console helper and Helper tray icon open their own page in Home: what they are, what is in them, whether the Helper answers, and Ask for a change",
+      "where": "[data-hub-interface]",
+      "open": [],
+      "in": "Home → My projects",
+      "explain": "The tray icon took you to an empty page and the Console helper to your models."
+    }
+  ]
+}

@@ -14,6 +14,7 @@ import { focusFloating } from "@/features/models/float/store";
 import { colourOf } from "@/features/agents/coordpanel/files/folders";
 import { readModelList, useModelList } from "@/features/agents/coordpanel/files/data";
 import { openMod } from "./ModPage";
+import { openInterface } from "./InterfacePage";
 import { ask } from "@/features/home/kinds";
 import { leaveHome } from "@/features/home/store";
 import { create } from "zustand";
@@ -44,11 +45,12 @@ const Pic = ({ name, size }: { name: string; size: number }) => { const P = PICS
 function openProject(p: HubProject) {
   const [kind, id] = [p.id.slice(0, p.id.indexOf(":")), p.id.slice(p.id.indexOf(":") + 1)];
   /* A mod opens its own page here in Home (brief item 2); its files stay in the C-Panel's Files too. */
-  if (kind === "mod") return openMod(id);
+  if (kind === "mod") { openInterface(null); return openMod(id); }
   if (kind === "site") return leaveHome(() => { focusFloating(null); void useBuilds.getState().open(id); });
   if (id === "builder") return leaveHome(() => focusFloating(null));
-  if (id === "console") return ask("Change the Console helper: ")();
-  return ask("Change the Helper tray icon: ")();
+  /* 🏠 HOMEFIX item 4: the Console helper and the tray icon open their own page here, not what was under Home. */
+  if (id === "console" || id === "tray") { openMod(null); return openInterface(id); }
+  return ask(`Change ${p.name}: `)();
 }
 
 function useMyProjects(): HubProject[] {

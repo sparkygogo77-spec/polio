@@ -50,6 +50,8 @@ import { usePanePictures } from "./panel/panePictures";
 import { toggleFloat, useFloat } from "./FloatPanel";
 import { ANSWER_URL, ASK_URL, PageFrame } from "./Decisions";
 import { HeadButtons, RightSpace } from "./inbox/HeadButtons";
+import { deleteQuestion, keepHiddenOnly, useDismissed } from "./inbox/dismiss";
+import { DeleteQuestion } from "./inbox/DeleteQuestion";
 import { EmojiDrop } from "./coordpanel/EmojiDrop";
 import { LanesBoard } from "./LanesBoard";
 import { ExtColumns, ExtDock } from "../ext/ExtSlot";
@@ -95,7 +97,7 @@ import { cubesOf, rimLook, stepsOf } from "./manager";
 import { chatColours, iconOf, tint } from "./chatLook";
 import { allRounds, askChips, roundsByChat } from "./askRow";
 import { QuestionStack, type QBox } from "./panel/QuestionStack";
-import { leaveHome, openHome, useHome } from "@/features/home/store";
+import { leaveHome, useHome } from "@/features/home/store";
 import { askTime } from "./inbox/inbox.ts";
 import { modelTake as takeOf } from "./shownOption";
 import { ColumnInspiration } from "@/features/feed/Inspiration";
@@ -131,7 +133,7 @@ const GONE_KEY = "polio.manager.gone", MODEL_KEY = "polio.manager.models", OPEN_
 /** BAM: the questions J has opened here (what "new since you last looked" is measured from), and what J typed in the terminal. */
 /** 🧩 SETPICK: the choices J pressed in several-set rounds, a round id to { set: option }, until the feed says the same. */
 const SET_PICKS_KEY = "polio.manager.setPicks";
-const SEEN_KEY = "polio.manager.seen", SAID_KEY = "polio.manager.said", DELETED_KEY = "polio.manager.deleted";
+const SEEN_KEY = "polio.manager.seen", SAID_KEY = "polio.manager.said";
 /** BAM mark 40: Words on or off (the console's switch), and the order J gave the head's blocks (mark 10/41). */
 const WORDS_KEY = "polio.manager.words", BLOCKS_KEY = "polio.manager.headBlocks";
 const LIVE_BUILDER = "https://polio-two.vercel.app";
@@ -329,7 +331,7 @@ function MergesList({ merges, onMerge, onClose }: { merges: MergeLine[]; onMerge
 /** Mark 42: Delete on a question or a picture round: it leaves the view at once; the coordinator closes it with a backup. */
 function DeleteButton({ id, what, onDelete }: { id: string; what: string; onDelete: (id: string) => void }) {
   return (
-    <button type="button" data-manager-delete={id} title={`Delete this ${what}: it goes from here at once; the coordinator closes it, with a backup`} aria-label={`Delete this ${what}`}
+    <button type="button" data-manager-delete={id} title={`Delete this ${what}: it goes at once, Undo for a few seconds, then the coordinator closes it, with a backup`} aria-label={`Delete this ${what}`}
       onClick={(e) => { e.stopPropagation(); onDelete(id); }}
       className="inline-flex shrink-0 items-center justify-center rounded font-black" style={{ height: 22, padding: "0 7px", fontSize: 11, color: "#ffd0d0", background: "rgba(0,0,0,.4)", border: "1px solid rgba(255,140,140,.6)", textShadow: "none" }}>
       ✕ Delete
@@ -677,10 +679,14 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
                 onBack={() => onFold?.()} onStep={(by) => { const n = list[list.indexOf(q) + by]; if (n) onAsk(n.id); }} onAnswered={(d) => onAnswered?.(d)} onSlides={onSlides ? () => onSlides(q.id) : undefined} onDelete={onDelete} />
             </div>
           ) : newest ? (
+            <span className="flex items-start gap-1.5">
             <button type="button" data-manager-pane-question={newest.id} title="Open this question here" onClick={(e) => { e.stopPropagation(); onAsk(newest.id); }}
-              className="m-0 text-left font-bold" style={{ fontSize: 12.5, lineHeight: 1.3, color: "#fff", background: "rgba(0,0,0,.28)", borderRadius: 6, padding: "4px 8px", borderLeft: `3px solid ${RED}`, overflowWrap: "anywhere" }}>
+              className="m-0 min-w-0 flex-1 text-left font-bold" style={{ fontSize: 12.5, lineHeight: 1.3, color: "#fff", background: "rgba(0,0,0,.28)", borderRadius: 6, padding: "4px 8px", borderLeft: `3px solid ${RED}`, overflowWrap: "anywhere" }}>
               {newest.question}
             </button>
+            {/* 🏠 HOMEFIX item 3: Delete (with Undo) here too. */}
+            <DeleteQuestion id={newest.id} title={newest.question} />
+            </span>
           ) : null}
           {words && one.words && !isHousekeeping(one.words) ? <p data-manager-line="1" className="m-0" style={{ fontSize: 12, lineHeight: 1.3, color: INK }}><KitText text={one.words} />{one.more ? <button type="button" data-manager-more="" className="ml-1 font-bold" style={{ color: "#9fe3ff" }} onClick={() => setMore(true)}>▸ more</button> : null}</p> : null}
           {words && two.words && !isHousekeeping(two.words) ? <p data-manager-line="2" className="m-0" style={{ fontSize: 11.5, lineHeight: 1.3, color: SOFT }}><KitText text={two.words} />{two.more ? <button type="button" className="ml-1 font-bold" style={{ color: "#9fe3ff" }} onClick={() => setMore(true)}>▸ more</button> : null}</p> : null}
@@ -1379,7 +1385,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   const [focusQ, setFocusQ] = React.useState<string | null>(null);
   /* Mark 25: the area each column shows ("" for all). */
   /* Mark 42: what J deleted here, gone from view until the feed drops it too. */
-  const [deleted, setDeleted] = React.useState<Record<string, boolean>>(() => kept(DELETED_KEY, {}));
+  /* 🏠 HOMEFIX item 3: one hidden list for every Delete (inbox/dismiss.ts, the same `polio.manager.deleted`), with Undo. */
+  const deleted = useDismissed((s) => s.hidden);
   /* Mark 44: the chat waiting for a second press before it is ended. */
   const [ending, setEnding] = React.useState<LaneChat | null>(null);
   /* Mark 40: Words on or off, the merges list, the head's ⋯, and the head blocks' order. */
@@ -1404,7 +1411,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   React.useEffect(() => {
     if (!read) return;
     const there = new Set([...read.questions.map((d) => d.id), ...(read.rounds ?? []).map((r) => r.id)]);
-    setDeleted((m) => { const n = Object.fromEntries(Object.entries(m).filter(([id]) => there.has(id))); if (Object.keys(n).length === Object.keys(m).length) return m; keep(DELETED_KEY, n); return n; });
+    keepHiddenOnly(there);
     /* 🧩 SETPICK 2: a choice J pressed is kept only while its round is still in the feed. */
     setSetPicks((m) => { const n = Object.fromEntries(Object.entries(m).filter(([id]) => there.has(id))); if (Object.keys(n).length === Object.keys(m).length) return m; keep(SET_PICKS_KEY, n); return n; });
   }, [read]);
@@ -1501,6 +1508,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
    */
   const openQuestionHere = React.useCallback((id: string, list?: Decision[], label?: string) => {
     const at = slides.findIndex((s) => s.id === id);
+    /* 🏠 HOMEFIX item 2: the question opened is what shows; Home goes. */
+    if (useHome.getState().open) leaveHome();
     markSeen(id);
     const col = cols.find((c) => c.questions.some((d) => d.id === id));
     const d0 = col?.questions.find((q) => q.id === id);
@@ -1613,11 +1622,10 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   /* ❓ QFIX item 3 (J, 2 Dec 00:34: "the question shouldnt overlay the home, it should overtake it no point of both, home
      will always be the fallback"): a question or round opening in the workspace takes Home down (Home is not drawn
      behind it); when it closes, Home comes back if it was up when the question opened. */
-  const homeUnder = React.useRef(false);
-  React.useEffect(() => {
-    if (slideAt !== null) { if (useHome.getState().open) { homeUnder.current = true; leaveHome(); } }
-    else if (homeUnder.current) { homeUnder.current = false; openHome(); }
-  }, [slideAt !== null]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* 🏠 HOMEFIX (J, 2 Dec: Home "should automatically be closed when something else is opened"): newer than QFIX's
+     return: every question or round opened (a new one too, not only the first) takes Home down, and closing it does
+     not bring Home back; Home opens again only from its own button. */
+  React.useEffect(() => { if (slideAt !== null && useHome.getState().open) leaveHome(); }, [slideAt]);
   /* The one card's presses: the "To look at" page stays where it is, the item opens on the right. */
   const showSlide = (id: string) => { const at = slides.findIndex((x) => x.id === id); if (at >= 0) setSlideAt(at); return at >= 0; };
   /* 🧩 SETPICK 4 part F1: the round or picture question open in the board's place; its chat is who the column's box talks to. */
@@ -1681,6 +1689,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   const askWant = useAsks((x) => x.want);
   React.useEffect(() => {
     if (!askWant) return;
+    /* 🏠 HOMEFIX item 2: a question asked for from anywhere is the thing on show, never Home over it. */
+    if (useHome.getState().open) leaveHome();
     const at = slides.findIndex((x) => x.id === askWant.id);
     setAskOn(askWant.id);
     if (at >= 0) showInChat(at, null); else openQuestionHere(askWant.id);
@@ -1869,11 +1879,10 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   const qLabel = opened?.kind === "question" ? opened.label : openQ && feed ? (chatsAbout(feed, openQ.about)[0]?.code ?? "") : "";
   /* Mark 42: Delete a question or a round: gone from view at once, a press for the coordinator. */
   const deleteItem = (id: string) => {
-    setDeleted((m) => { const n = { ...m, [id]: true }; keep(DELETED_KEY, n); return n; });
+    deleteQuestion(id, slides.find((x) => x.id === id)?.title ?? "");
     if (opened?.kind === "question" && opened.id === id) setOpened(null);
     if (focusQ === id) setFocusQ(null);
     setSlideAt((a) => (a === null ? a : slides.filter((x) => x.id !== id).length ? Math.min(a, slides.filter((x) => x.id !== id).length - 1) : null));
-    void post(`${HELPER_ORIGIN}/lanes/press`, { kind: "delete", target: id }, true).then((r) => setSaid(r.ok ? "Deleted here; the coordinator closes it in the feed, with a backup." : `Gone from here only. ${r.says}`));
   };
   /* Mark 43: End a chat: off the ring and the column at once (to the archive), a press for the coordinator; mark 44: ask first while it works. */
   const endChat = (x: LaneChat, sure = false) => {
