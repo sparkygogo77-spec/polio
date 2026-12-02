@@ -1,7 +1,7 @@
 "use client";
 import * as React from "react";
-import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { isWorkspacePath, openPage } from "./workspacePages";
 import { Moon, MoreHorizontal, Search, Settings, Sun } from "lucide-react";
 import { registry, resolveRoute } from "@/core/registry";
 import { Guarded } from "./Guarded";
@@ -21,6 +21,7 @@ export function TopBar() {
   const panels = useUi((s) => s.panels);
   const [mode, setMode] = useSetting<string>("appearance.mode");
   const topTabs = useSettingValue<boolean>("appearance.topTabs");
+  const router = useRouter();
   /* Only what belongs on this page: the open site's controls stay in the Builder. */
   const items = registry.topBarItems.filter((i) => i.shows(pathname));
   const tabs = registry.nav.filter((n) => n.placement !== "side");
@@ -48,32 +49,6 @@ export function TopBar() {
         </div>
       ) : null}
 
-      {topTabs ? (
-        <nav className="ml-2 hidden h-full items-end gap-0.5 md:flex" aria-label="Primary">
-          {tabs.map((n) => {
-            const active = n.href === "/" ? pathname === "/" : pathname.startsWith(n.href);
-            const Icon = n.icon;
-            return (
-              <Link
-                key={n.href}
-                href={n.href}
-                onClick={() => play("navigate")}
-                className={cn("tactile relative flex h-8 items-center gap-1.5 rounded-t-md px-2.5 text-xs text-fg-muted hover:bg-hover hover:text-fg", active && "text-fg")}
-              >
-                {Icon ? <Icon className="size-3.5" /> : null}
-                {n.label}
-                {n.badge ? (
-                  <Badge variant="accent" size="sm">
-                    {n.badge}
-                  </Badge>
-                ) : null}
-                <span className={cn("absolute inset-x-1 -bottom-px h-0.5 rounded-full bg-accent transition-opacity", active ? "opacity-100" : "opacity-0")} />
-              </Link>
-            );
-          })}
-        </nav>
-      ) : null}
-
       {/* 🧭 ONEBAR (J, 2 Dec 2026: "convert the two top bars we have into one"): the Builder's page bar puts its
           navigation here (Home, the site, the pages, Panels) and its other tools in the ⋯ below (`studio/page/toolbar.tsx`). */}
       <div data-topbar-centre="" className="flex min-w-0 flex-1 items-center justify-center gap-1" />
@@ -87,6 +62,22 @@ export function TopBar() {
       </div>
 
       <MoreFold>
+        {/* 🏠 HOMEFIX 2 (J, 2 Dec ~18:10: "reserach and live redners are still here and i want them in a workspace"): the
+            route tabs (Research, Live renders) left the bar's left; here they open as a page in the workspace, a tab there. */}
+        {topTabs && tabs.length ? (
+          <nav data-topbar-pages="" aria-label="Pages" className="flex w-full flex-wrap items-center gap-1">
+            {tabs.map((n) => {
+              const Icon = n.icon;
+              return (
+                <Button key={n.href} variant="ghost" size="sm" data-topbar-page={n.href} onClick={() => { play("navigate"); if (!isWorkspacePath(n.href)) { router.push(n.href); return; } openPage(n.href, n.label); if (!pathname.startsWith("/builder") && !pathname.startsWith("/home")) router.push("/builder"); }}>
+                  {Icon ? <Icon className="size-3.5" /> : null}
+                  {n.label}
+                  {n.badge ? <Badge variant="accent" size="sm">{n.badge}</Badge> : null}
+                </Button>
+              );
+            })}
+          </nav>
+        ) : null}
         {/* A route that carries its own search does not get this one as well. */}
         {ownSearch ? null : (
           <>
