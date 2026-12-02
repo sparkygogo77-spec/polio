@@ -4,18 +4,28 @@
  * for later that force it into the generation like (life stages)"). J's kept tags as chips under a prompt line: a press
  * ticks one (it travels with the press), "+ Tag" names a new one once with what it means, and it is offered on every
  * later prompt. Shared: any prompt line can put it under its field and send `ticked` with its press.
+ *
+ * 🗂 SHELF (J, 1 Dec 21:53: "make it automatic the biome type it is … make 'more detailed' a tag too; simple commands
+ * I've given and you respond well to based on my feedback as tags, give me some options, allow me to delete tags too"):
+ *   · the model's biome comes first as a tag of its own, ticked for him (`auto`); a press unticks it;
+ *   · his commands as ideas (dashed): a press keeps one and ticks it;
+ *   · × on a kept tag deletes it; a drag puts it somewhere else in the row.
  */
 import * as React from "react";
-import { cleanTag, TAG_MEANS_MAX, TAG_NAME_MAX, type Tag } from "./verdictRules";
-import { keepTag, useTags } from "./verdictStore";
+import { cleanTag, suggestTags, TAG_MEANS_MAX, TAG_NAME_MAX, type Tag } from "./verdictRules";
+import { dropTag, keepTag, placeTag, useTags, useVerdicts } from "./verdictStore";
 
-const TAG = "#a5b4ff";
+const TAG = "#a5b4ff", AUTO = "#4ff08f";
+const DRAG = "application/x-polio-tag";
 
-export function TagChips({ ticked, onTicked, font = 11 }: { ticked: Tag[]; onTicked: (t: Tag[]) => void; font?: number }) {
+export function TagChips({ ticked, onTicked, font = 11, auto = null }: { ticked: Tag[]; onTicked: (t: Tag[]) => void; font?: number; auto?: Tag | null }) {
   const tags = useTags((s) => s.tags);
+  const all = useVerdicts((s) => s.all);
+  const ideas = React.useMemo(() => suggestTags(Object.values(all).flatMap((q) => Object.values(q).map((v) => v.words)).filter(Boolean), tags).slice(0, 6), [all, tags]);
   const [making, setMaking] = React.useState(false);
   const [name, setName] = React.useState("");
   const [means, setMeans] = React.useState("");
+  const [over, setOver] = React.useState("");
   const on = (t: Tag) => ticked.some((x) => x.name === t.name);
   const flip = (t: Tag) => onTicked(on(t) ? ticked.filter((x) => x.name !== t.name) : [...ticked, t]);
   const keep = () => {
@@ -26,13 +36,34 @@ export function TagChips({ ticked, onTicked, font = 11 }: { ticked: Tag[]; onTic
     setName(""); setMeans(""); setMaking(false);
   };
   const field: React.CSSProperties = { padding: "2px 6px", fontSize: font, color: "#fff", background: "rgba(0,0,0,.35)", border: "1px solid rgba(255,255,255,.25)", borderRadius: 6 };
+  const chip = (lit: boolean, c: string, dashed = false): React.CSSProperties => ({ padding: "1px 8px", fontSize: font, cursor: "pointer", color: lit ? "#04121c" : c, background: lit ? c : "transparent", border: `1px ${dashed ? "dashed" : "solid"} ${c}` });
   return (
     <span data-tag-chips={tags.length} className="flex flex-wrap items-center gap-1">
-      {tags.map((t) => (
-        <button key={t.name} type="button" data-tag={t.name} aria-pressed={on(t)} title={`${t.name}: ${t.means}`} onClick={() => flip(t)}
-          className="rounded-full font-bold" style={{ padding: "1px 8px", fontSize: font, cursor: "pointer", color: on(t) ? "#04121c" : TAG, background: on(t) ? TAG : "transparent", border: `1px solid ${TAG}` }}>
-          {on(t) ? "✓ " : "# "}{t.name}
+      {auto ? (
+        <button type="button" data-tag-auto={auto.name} aria-pressed={on(auto)} title={`Filled in from the model: ${auto.means}`} onClick={() => flip(auto)} className="rounded-full font-bold" style={chip(on(auto), AUTO)}>
+          {on(auto) ? "✓ " : "# "}{auto.name}
         </button>
+      ) : null}
+      {tags.map((t, i) => (
+        <span key={t.name} draggable data-tag-kept={t.name} className="inline-flex items-center rounded-full"
+          onDragStart={(e) => { e.dataTransfer.setData(DRAG, t.name); e.dataTransfer.effectAllowed = "move"; }}
+          onDragOver={(e) => { if (e.dataTransfer.types.includes(DRAG)) { e.preventDefault(); setOver(t.name); } }}
+          onDragLeave={() => setOver((o) => (o === t.name ? "" : o))}
+          onDrop={(e) => { const n = e.dataTransfer.getData(DRAG); setOver(""); if (n && n !== t.name) { e.preventDefault(); placeTag(n, i); } }}
+          style={{ outline: over === t.name ? `1px dashed ${TAG}` : undefined, outlineOffset: 2 }}>
+          <button type="button" data-tag={t.name} aria-pressed={on(t)} title={`${t.name}: ${t.means} (drag to move it)`} onClick={() => flip(t)}
+            className="rounded-l-full font-bold" style={{ ...chip(on(t), TAG), borderRight: "none", paddingRight: 5 }}>
+            {on(t) ? "✓ " : "# "}{t.name}
+          </button>
+          <button type="button" data-tag-delete={t.name} aria-label={`Delete the tag ${t.name}`} title={`Delete ${t.name} from every later prompt`}
+            onClick={() => { dropTag(t.name); if (on(t)) onTicked(ticked.filter((x) => x.name !== t.name)); }}
+            className="rounded-r-full" style={{ ...chip(false, TAG), borderLeft: `1px solid ${TAG}55`, padding: "1px 6px", color: "#cfd6ff" }}>×</button>
+        </span>
+      ))}
+      {ideas.map((t) => (
+        <button key={`idea:${t.name}`} type="button" data-tag-idea={t.name} title={`Keep "${t.name}" as a tag: ${t.means}`}
+          onClick={() => { keepTag(t); onTicked([...ticked.filter((x) => x.name.toLowerCase() !== t.name.toLowerCase()), t]); }}
+          className="rounded-full" style={{ ...chip(false, "#cfd6ff", true), opacity: 0.8 }}>+ {t.name}</button>
       ))}
       {making ? (
         <span data-tag-new="" className="flex flex-wrap items-center gap-1">

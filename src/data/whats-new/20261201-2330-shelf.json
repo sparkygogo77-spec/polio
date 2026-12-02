@@ -1,0 +1,13 @@
+{
+  "commit": "lane",
+  "at": "2026-12-01T23:30:00Z",
+  "added": [
+    { "words": "Your models in folders by animal: Lanterns › Creatures › Crab, then that animal's rounds, the newest open and older ones folded under it; every folder folds with one press and stays as you left it", "where": "[data-shelf]", "open": ["[data-head-files]", "[data-cpanel-files-folder=\"models:lanterns\"]"], "in": "C-Panel → Files → Lanterns", "explain": "You saw crab3r2 and crab3 stacked as two rounds; now one Crab folder holds both." },
+    { "words": "A path at the top of your models (Lanterns › Creatures › Crab): a press on a step folds back up to it", "where": "[data-shelf-pathway]", "open": ["[data-head-files]", "[data-cpanel-files-folder=\"models:lanterns\"]"], "in": "C-Panel → Files → Lanterns", "explain": "Like Home's pathways." },
+    { "words": "The note under Pick / Bad attempt / Try again grows as you type and floats over the menu around it, so the whole prompt shows; Esc or a press elsewhere puts it back on its line", "where": "[data-grow-note]", "open": [], "in": "Any option → Bad attempt or Try again", "explain": "Shift + Enter starts a new line; Enter sends." },
+    { "words": "Tags: the model's biome is filled in and ticked for you, your common commands (More detailed, Realism, Bigger, Threat display …) are offered with one press to keep, and words you repeat in notes join them; × deletes a tag and a drag moves it", "where": "[data-tag-chips]", "open": [], "in": "Any option → Bad attempt or Try again → the chips under the note" }
+  ],
+  "removed": [
+    { "words": "Question tabs as the first view of your models (still one press away in the bar)", "where": "[data-qcards-layout=\"tabs\"]", "in": "C-Panel → Files → Lanterns" }
+  ]
+}

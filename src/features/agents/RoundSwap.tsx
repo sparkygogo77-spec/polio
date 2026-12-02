@@ -356,7 +356,7 @@ export function RoundGrid({ slide, base, onChoose, onAnswer }: { slide: Slide; b
           {o.chosen ? <span data-round-chosen="" className="shrink-0 rounded-full px-2 font-bold" style={{ fontSize: 11, color: "#04140b", background: "#3dffae", textShadow: "none" }}>✓ Chosen</span> : null}
         </div>
         {/* 👍 VERDICT: Pick, Bad attempt, Try again on every take; a Pick chooses it the way Choose did. */}
-        <VerdictButtons question={o.set ? `${slide.id}/${o.set}` : slide.id} option={o.key} answer={false} size="tiny" pickAttrs={{ "data-manager-slide-choose": o.key }} onSent={(l) => { if (l === "pick") void onChoose(slide, o.key).then(setSaid); }} />
+        <VerdictButtons question={o.set ? `${slide.id}/${o.set}` : slide.id} option={o.key} answer={false} size="tiny" subject={`${slide.title ?? ""} ${o.label} ${o.desc ?? ""}`} pickAttrs={{ "data-manager-slide-choose": o.key }} onSent={(l) => { if (l === "pick") void onChoose(slide, o.key).then(setSaid); }} />
       </div>
     );
   };

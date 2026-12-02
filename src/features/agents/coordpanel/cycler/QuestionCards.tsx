@@ -20,6 +20,10 @@ import { submitText } from "@/features/models/roundmix";
 import { useModelMarks } from "./marks";
 import { pickedOnce } from "@/features/agents/picks";
 import { readTileLook, type TileLook } from "./tileLook";
+import { flipFold, isOpen, openByDefault, pathwayOf, shelfOf, type Folds } from "../files/shelf";
+import { ChevronRight } from "lucide-react";
+
+const FOLDS_KEY = "polio.shelf.folds";
 
 /** 🧱 TILE LOOKS: how one take is drawn in its round's box (cycler/tileLook.ts); its letter in the round when it has one. */
 export type TileView = { look: TileLook; size: "normal" | "big" | "small"; letter: string };
@@ -32,7 +36,8 @@ function readJson<T>(key: string, fallback: T): T { try { const v = JSON.parse(l
 function keepJson(key: string, v: unknown) { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* this page only */ } }
 function readLayout(): Layout {
   try { const q = new URLSearchParams(window.location.search).get("qcards"); if ((LAYOUTS as readonly string[]).includes(q ?? "")) return q as Layout; } catch { /* no address */ }
-  if (pickedOnce("qcards-1")) { keepJson(LAYOUT_KEY, LAYOUT_PICK); return LAYOUT_PICK; }
+  /* 🗂 SHELF: J's kept layout from before gives way to the folders once; what he picks after that stays. */
+  if (pickedOnce("shelf-1")) { keepJson(LAYOUT_KEY, LAYOUT_PICK); return LAYOUT_PICK; }
   const v = readJson<string>(LAYOUT_KEY, LAYOUT_PICK);
   return (LAYOUTS as readonly string[]).includes(v) ? (v as Layout) : LAYOUT_PICK;
 }
@@ -50,9 +55,16 @@ function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] 
 }
 
 /** 🎛 ROUNDDESK: `renderTile` gets the box's own files too, so a model opened from a round steps only through that round. */
-export function QuestionCards<F extends QFile>({ files, tint, renderTile }: { files: readonly F[]; tint: string; renderTile: (f: F, inBox: readonly F[], view: TileView) => React.ReactNode }) {
+export function QuestionCards<F extends QFile>({ files, tint, renderTile, project = "Models" }: { files: readonly F[]; tint: string; renderTile: (f: F, inBox: readonly F[], view: TileView) => React.ReactNode; project?: string }) {
   const rounds = useLive((s) => s.lanes.feed?.rounds);
   const boxes = React.useMemo(() => questionBoxes(files, rounds ?? []), [files, rounds]);
+  /* 🗂 SHELF: the rounds in folders, project › part › animal › rounds; what J folds is kept in this browser. */
+  const shelf = React.useMemo(() => shelfOf(boxes), [boxes]);
+  const defaults = React.useMemo(() => openByDefault(shelf), [shelf]);
+  const [folds, setFolds] = React.useState<Folds>({});
+  React.useEffect(() => { setFolds(readJson<Folds>(FOLDS_KEY, {})); }, []);
+  const flip = (id: string) => setFolds((f) => { const n = flipFold(f, defaults, id); keepJson(FOLDS_KEY, n); return n; });
+  const opened = (id: string) => isOpen(folds, defaults, id);
   const [layout, setLayout] = React.useState<Layout>(LAYOUT_PICK);
   const [size, setSize] = React.useState(SIZE_START);
   const picks = useRoundDesk((s) => s.picks);
@@ -124,20 +136,27 @@ export function QuestionCards<F extends QFile>({ files, tint, renderTile }: { fi
     return <div data-qcards-answers="" data-tile-look={tileLook} style={tileLook === "gallery" ? grid(size, 4) : tileLook === "orbs" ? grid(Math.round(size * 0.8), 12) : grid(size, 8)}>{b.files.map((f) => one(f))}</div>;
   };
 
-  const box = (b: QBox<F>, span = 0) => {
+  const box = (b: QBox<F>, span = 0, fold?: { open: boolean; flip: () => void }) => {
     const picked = picks[b.id] || "";
     const chosenPath = picked || (b.chosen ? b.files.find((f) => b.keys[f.path] === b.chosen)?.path ?? "" : "");
     const cols = span || 0;
+    const shut = fold ? !fold.open : false;
     return (
-      <section key={b.id} data-qcards-box={b.id} data-qcards-count={b.files.length} className="flex min-w-0 flex-col" style={{ gridColumn: span ? `span ${span}` : "1 / -1", borderRadius: 12, border: `1px solid ${tint}55`, background: "rgba(8,6,18,.45)", boxShadow: `0 0 12px ${tint}1f`, overflow: "hidden" }}>
-        <header data-qcards-question="" title={b.full} className="flex items-start" style={{ gap: 8, padding: "8px 10px 7px", background: `linear-gradient(180deg, ${tint}2e, transparent)`, borderBottom: `1px solid ${tint}33` }}>
-          <h3 className="m-0 min-w-0 flex-1" style={{ fontSize: 17, lineHeight: 1.2, fontWeight: 800, color: "#fff", overflowWrap: "anywhere" }}>{b.question}</h3>
+      <section key={b.id} data-qcards-box={b.id} data-qcards-count={b.files.length} data-shelf-round={fold ? (fold.open ? "open" : "folded") : undefined} className="flex min-w-0 flex-col" style={{ gridColumn: span ? `span ${span}` : "1 / -1", borderRadius: 12, border: `1px solid ${tint}55`, background: "rgba(8,6,18,.45)", boxShadow: `0 0 12px ${tint}1f`, overflow: "hidden" }}>
+        <header data-qcards-question="" title={b.full} className="flex items-start" style={{ gap: 8, padding: shut ? "5px 10px" : "8px 10px 7px", background: `linear-gradient(180deg, ${tint}2e, transparent)`, borderBottom: shut ? "none" : `1px solid ${tint}33` }}>
+          {fold ? (
+            <button type="button" data-shelf-fold={`round:${b.id}`} aria-expanded={fold.open} aria-label={fold.open ? "Fold this round" : "Open this round"} title={fold.open ? "Fold this round" : "Open this round"} onClick={fold.flip}
+              className="shrink-0" style={{ padding: 0, marginTop: shut ? 0 : 2, color: "#fff", background: "transparent", border: "none", cursor: "pointer" }}>
+              <ChevronRight style={{ width: 15, height: 15, transform: fold.open ? "rotate(90deg)" : "none", transition: "transform .15s" }} />
+            </button>
+          ) : null}
+          <h3 className="m-0 min-w-0 flex-1" onClick={fold?.flip} style={{ fontSize: shut ? 13 : 17, lineHeight: 1.2, fontWeight: 800, color: shut ? "#d9d0ee" : "#fff", overflowWrap: "anywhere", cursor: fold ? "pointer" : undefined }}>{b.question}</h3>
           <span className="shrink-0" style={{ fontSize: 11, fontWeight: 800, color: chosenPath ? PICK : DIM, paddingTop: 3 }}>{chosenPath ? "picked" : `${b.files.length} ${b.files.length === 1 ? "answer" : "answers"}`}</span>
           <button type="button" data-qcards-submit={b.round ?? b.id} data-sent={sentAt[b.round ?? b.id] ? "1" : "0"} title="Send this round to the coordinator: your pick (right press), what you checked, your mix, your colours and your Mark up notes"
             onClick={() => void submit(b)}
             style={{ flexShrink: 0, padding: "2px 9px", borderRadius: 999, fontSize: 11, fontWeight: 800, color: "#0b0614", background: picked ? PICK : tint, border: "none", cursor: "pointer" }}>{sentAt[b.round ?? b.id] ? "Submit again" : "Submit round"}</button>
         </header>
-        {answers(b, chosenPath, cols)}
+        {shut ? null : answers(b, chosenPath, cols)}
       </section>
     );
   };
@@ -161,7 +180,45 @@ export function QuestionCards<F extends QFile>({ files, tint, renderTile }: { fi
       </div>
       {said ? <p data-qcards-said="" role="status" className="m-0" style={{ fontSize: 11.5, color: "#b8f5c8" }}>{said}</p> : null}
       <div ref={ref} data-qcards-grid="" style={{ display: "grid", gap: 8, alignItems: "start", gridAutoFlow: "row dense", gridTemplateColumns: fit ? `repeat(${fit.cols}, minmax(0, 1fr))` : "minmax(0, 1fr)" }}>
-        {layout === "tabs" ? (
+        {layout === "shelf" ? (
+          <div data-shelf="" className="flex min-w-0 flex-col" style={{ gap: 6 }}>
+            {/* Home's pathways in here: where J is, each step a press that folds the rest of the way back up. */}
+            <nav data-shelf-pathway="" aria-label="Where you are" className="flex flex-wrap items-center" style={{ gap: 4, fontSize: 12, fontWeight: 800 }}>
+              {pathwayOf(project, shelf, folds, defaults).map((w, i, all) => (
+                <React.Fragment key={w.id}>
+                  {i ? <ChevronRight aria-hidden style={{ width: 12, height: 12, color: DIM }} /> : null}
+                  <button type="button" data-shelf-crumb={w.id} disabled={i === all.length - 1} onClick={() => { if (w.id === "top") { const n: Folds = { ...folds }; for (const p of shelf) n[`part:${p.id}`] = false; setFolds(n); keepJson(FOLDS_KEY, n); } else flip(all[i + 1]!.id); }}
+                    style={{ padding: "1px 7px", borderRadius: 999, color: i === all.length - 1 ? "#0b0614" : INK, background: i === all.length - 1 ? tint : "rgba(255,255,255,.07)", border: `1px solid ${tint}88`, cursor: i === all.length - 1 ? "default" : "pointer" }}>{w.name}</button>
+                </React.Fragment>
+              ))}
+            </nav>
+            {shelf.map((p) => {
+              const pOpen = opened(`part:${p.id}`);
+              return (
+                <section key={p.id} data-shelf-part={p.id} data-open={pOpen ? "1" : "0"} className="flex min-w-0 flex-col" style={{ gap: 5 }}>
+                  <FolderRow id={`part:${p.id}`} name={p.name} count={p.count} open={pOpen} tint={tint} big onFlip={() => flip(`part:${p.id}`)} />
+                  {pOpen ? (
+                    <div className="flex min-w-0 flex-col" style={{ gap: 5, paddingLeft: 12, borderLeft: `1px solid ${tint}33`, marginLeft: 7 }}>
+                      {p.subjects.map((s) => {
+                        const sOpen = opened(`subject:${s.id}`);
+                        return (
+                          <section key={s.id} data-shelf-subject={s.id} data-open={sOpen ? "1" : "0"} className="flex min-w-0 flex-col" style={{ gap: 5 }}>
+                            <FolderRow id={`subject:${s.id}`} name={s.name} count={s.count} rounds={s.boxes.length} open={sOpen} tint={tint} onFlip={() => flip(`subject:${s.id}`)} />
+                            {sOpen ? (
+                              <div className="flex min-w-0 flex-col" style={{ gap: 6, paddingLeft: 12, borderLeft: `1px solid ${tint}33`, marginLeft: 7 }}>
+                                {s.boxes.map((b) => box(b, 0, { open: opened(`round:${b.id}`), flip: () => flip(`round:${b.id}`) }))}
+                              </div>
+                            ) : null}
+                          </section>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                </section>
+              );
+            })}
+          </div>
+        ) : layout === "tabs" ? (
           <>
             <div data-qcards-tabs="" role="tablist" className="flex flex-wrap" style={{ gap: 6 }}>
               {boxes.map((b) => (
@@ -176,6 +233,21 @@ export function QuestionCards<F extends QFile>({ files, tint, renderTile }: { fi
         ) : boxes.map((b, i) => box(b, fit ? fit.spans[i] : 0))}
       </div>
     </div>
+  );
+}
+
+/** 🗂 SHELF: one folder line (a part of the project, or an animal): a press folds or opens it, and it is kept. */
+function FolderRow({ id, name, count, rounds, open, tint, big = false, onFlip }: { id: string; name: string; count: number; rounds?: number; open: boolean; tint: string; big?: boolean; onFlip: () => void }) {
+  return (
+    <button type="button" data-shelf-fold={id} aria-expanded={open} onClick={onFlip} title={open ? `Fold ${name}` : `Open ${name}`}
+      className="flex min-w-0 items-center text-left" style={{ gap: 7, padding: big ? "6px 9px" : "4px 8px", borderRadius: 9, color: "#fff", background: open ? `${tint}22` : "rgba(8,6,18,.5)", border: `1px solid ${tint}${open ? "88" : "44"}`, cursor: "pointer", fontFamily: SANS }}>
+      <ChevronRight aria-hidden style={{ width: 14, height: 14, flexShrink: 0, transform: open ? "rotate(90deg)" : "none", transition: "transform .15s" }} />
+      <svg width={big ? 18 : 15} height={big ? 15 : 12} viewBox="0 0 24 20" aria-hidden style={{ flexShrink: 0 }}>
+        <path d="M2 4.2C2 3 3 2 4.2 2h4.3c.7 0 1.3.3 1.7.9l.9 1.3h8.7C21 4.2 22 5.2 22 6.4v9.4c0 1.2-1 2.2-2.2 2.2H4.2C3 18 2 17 2 15.8z" fill={tint} />
+      </svg>
+      <b className="min-w-0 flex-1 truncate" style={{ fontSize: big ? 14 : 13, fontWeight: 800 }}>{name}</b>
+      <span className="shrink-0" style={{ fontSize: 10.5, color: DIM }}>{rounds != null ? `${rounds} ${rounds === 1 ? "round" : "rounds"} · ` : ""}{count}</span>
+    </button>
   );
 }
 

@@ -166,7 +166,7 @@ export function FilesPanel({ tone }: { tone: string }) {
               </>
             ) : (
               /* 🗂 QCARDS (J, 28 Nov): each question its own box, its model files the answers, never mixed. */
-              <QuestionCards files={all} tint={project.colour} renderTile={(m, inBox, view) => <ModelTile m={m} project={pid} projectName={project.name} tint={project.colour} cycle={inBox.length > 1 ? inBox.map((x) => ({ name: x.name, url: modelUrl(pid, x.path) })) : cycle} onSaid={setSaid} view={view} />} />
+              <QuestionCards files={all} tint={project.colour} project={project.name} renderTile={(m, inBox, view) => <ModelTile m={m} project={pid} projectName={project.name} tint={project.colour} cycle={inBox.length > 1 ? inBox.map((x) => ({ name: x.name, url: modelUrl(pid, x.path) })) : cycle} onSaid={setSaid} view={view} />} />
             )}
           </>
         ) : project.kind === "builds" ? (

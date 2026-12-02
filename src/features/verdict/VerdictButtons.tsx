@@ -5,7 +5,8 @@
  * sends it, pressing the same button again sends it with no words, Esc closes the line. The option's verdict stays lit.
  */
 import * as React from "react";
-import { LEVELS, LEVEL_ASK, LEVEL_WORDS, type Level, type Tag } from "./verdictRules";
+import { biomeOf, biomeTag, LEVELS, LEVEL_ASK, LEVEL_WORDS, type Level, type Tag } from "./verdictRules";
+import { GrowNote } from "./GrowNote";
 import { TagChips } from "./TagChips";
 import { sendVerdict, useVerdicts, clearVerdict } from "./verdictStore";
 
@@ -24,16 +25,20 @@ export interface VerdictButtonsProps {
   /** Extra attributes for the Pick button (older tests and callers find it by them). */
   pickAttrs?: Record<string, string>;
   size?: "small" | "tiny";
+  /** 🗂 SHELF: the model's own words (name, folder), read for its biome tag. */
+  subject?: string;
 }
 
-export function VerdictButtons({ question, option, answer, disabled, onSent, pickAttrs, size = "small" }: VerdictButtonsProps) {
+export function VerdictButtons({ question, option, answer, disabled, onSent, pickAttrs, size = "small", subject = "" }: VerdictButtonsProps) {
   const mine = useVerdicts((s) => s.all[question]?.[option]);
   const [open, setOpen] = React.useState<Level | null>(null);
   const [words, setWords] = React.useState("");
   const [ticked, setTicked] = React.useState<Tag[]>([]);
   const [busy, setBusy] = React.useState(false);
   const [said, setSaid] = React.useState("");
-  const field = React.useRef<HTMLInputElement>(null);
+  const field = React.useRef<HTMLTextAreaElement>(null);
+  /* 🗂 SHELF (J: "make it automatic the biome type it is"): the biome read off the model, ticked for him when a line opens. */
+  const auto = React.useMemo(() => { const b = biomeOf(`${subject} ${question} ${option}`); return b ? biomeTag(b) : null; }, [subject, question, option]);
   React.useEffect(() => { if (open) field.current?.focus(); }, [open]);
 
   const send = async (level: Level) => {
@@ -48,6 +53,7 @@ export function VerdictButtons({ question, option, answer, disabled, onSent, pic
   const press = (level: Level) => {
     if (open === level) { void send(level); return; }
     setOpen(level); setSaid("");
+    if (!open && auto) setTicked((t) => (t.some((x) => x.name === auto.name) ? t : [auto, ...t]));
   };
   const pad = size === "tiny" ? "2px 6px" : "4px 9px", font = size === "tiny" ? 10.5 : 11.5;
   return (
@@ -75,16 +81,16 @@ export function VerdictButtons({ question, option, answer, disabled, onSent, pic
       </span>
       {open ? (
         <span className="flex flex-col gap-1"><form data-verdict-line={open} className="flex gap-1" onSubmit={(e) => { e.preventDefault(); void send(open); }}>
-          <input
+          {/* 🗂 SHELF (J, 21:51: "this textbox … should be able to float and expand a little over its surrounding menu so I can see the whole prompt"). */}
+          <GrowNote
             ref={field}
             data-verdict-words=""
             aria-label={`${LEVEL_WORDS[open]} ${option.toUpperCase()}: ${LEVEL_ASK[open]}`}
             placeholder={LEVEL_ASK[open]}
             value={words}
-            onChange={(e) => setWords(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(null); } }}
-            className="min-w-0 flex-1 rounded-md"
-            style={{ padding: "3px 7px", fontSize: font, color: "#fff", background: "rgba(0,0,0,.35)", border: "1px solid rgba(255,255,255,.25)" }}
+            onChange={setWords}
+            font={font}
+            onEscape={() => setOpen(null)}
           />
           <button type="submit" data-verdict-send={open} disabled={busy} className="shrink-0 rounded-md font-black" style={{ padding: pad, fontSize: font, color: "#04121c", background: LEVEL_COLOUR[open] }}>
             {busy ? "…" : `${LEVEL_WORDS[open]} ${option.toUpperCase()}`}
@@ -93,7 +99,7 @@ export function VerdictButtons({ question, option, answer, disabled, onSent, pic
           <button type="button" data-verdict-close={open} aria-label="Close this line" title="Close this line (Esc)" onClick={() => { setOpen(null); setWords(""); setTicked([]); }}
             className="shrink-0 rounded-md font-black" style={{ padding: pad, fontSize: font, color: "#fff", background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.3)" }}>×</button>
         </form>
-        <TagChips ticked={ticked} onTicked={setTicked} font={font - 1} /></span>
+        <TagChips ticked={ticked} onTicked={setTicked} font={font - 1} auto={auto} /></span>
       ) : mine ? <span data-verdict-said="" className="flex items-center gap-1.5" style={{ fontSize: font - 0.5, color: LEVEL_COLOUR[mine.level] }}>
         {mine.words ? <span className="min-w-0">{LEVEL_WORDS[mine.level]}: {mine.words}</span> : null}
         {/* …and a verdict already given comes off again here (this browser; the chat keeps what it was sent). */}
