@@ -1,0 +1,122 @@
+/**
+ * 🌊 SIMVIEW part 2 (J: "I should have an entire optimally generated sea"): the endless block world drawn round what the
+ * camera looks at (`creatures/terrain.ts` decides every block). Cheap by build: one InstancedMesh of blocks and one of
+ * plants per 32 × 32 chunk (2 draw calls a chunk, 25 chunks), built once when it comes into reach and dropped (freed)
+ * when it is two chunks out; three.js culls the chunks out of view; blocks receive the sun's shadow but cast none; the
+ * water is one plane that rides with the camera.
+ */
+import * as THREE from "three";
+import { CHUNK, COLOURS, RADIUS, blockAt, chunksAround, columnDepth, heightAt, plantsOf, type Ground } from "@/features/creatures/terrain";
+
+const BLOCK = new THREE.BoxGeometry(1, 1, 1);
+/** Two crossed planes, 1 block, standing on y 0. */
+const CROSS = (() => {
+  const a = new THREE.PlaneGeometry(0.9, 1).translate(0, 0.5, 0), b = a.clone().rotateY(Math.PI / 2);
+  const g = new THREE.BufferGeometry();
+  const pos = [...a.attributes.position!.array, ...b.attributes.position!.array], nor = [...a.attributes.normal!.array, ...b.attributes.normal!.array];
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
+  const idx = Array.from(a.index!.array as ArrayLike<number>), n = a.attributes.position!.count;
+  g.setIndex([...idx, ...idx.map((i) => i + n)]);
+  return g;
+})();
+const PLANT_COLOUR: Record<string, string> = { kelp: "#3f7a2e", seagrass: "#5aa042", grass: "#6fae46", bush: "#3e7a2c" };
+const UNDER: Record<string, string> = { sand: "#c4b47a", gravel: "#6f6a66", clay: "#878f9c", grass: "#7a5636", dirt: "#6b4a2e", stone: "#6c6c6c" };
+
+export class GenWorld {
+  readonly group = new THREE.Group();
+  private chunks = new Map<string, THREE.Object3D>();
+  private blockMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 });
+  private plantMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, side: THREE.DoubleSide });
+  readonly water: THREE.Mesh | null = null;
+  private at = "";
+  built = 0;
+
+  constructor(readonly ground: Ground, readonly seed = 5) {
+    this.group.name = `gen_${ground}`;
+    if (ground === "sea") {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(CHUNK * (RADIUS * 2 + 3), CHUNK * (RADIUS * 2 + 3)).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: "#2f7fb0", transparent: true, opacity: 0.55, roughness: 0.15, side: THREE.DoubleSide, depthWrite: false }));
+      m.name = "gen_water";
+      this.water = m;
+      this.group.add(m);
+    }
+  }
+
+  /** The ground's top under a spot (a block's top face; whole blocks). */
+  groundAt(x: number, z: number): number { return heightAt(this.ground, Math.floor(x), Math.floor(z), this.seed); }
+
+  /** Chunks round this spot built, far ones freed; the water follows. Cheap when the spot stays in its chunk. */
+  follow(x: number, z: number): boolean {
+    if (this.water) this.water.position.set(Math.round(x), 0, Math.round(z));
+    const key = `${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`;
+    if (key === this.at) return false;
+    this.at = key;
+    const want = new Set(chunksAround(x, z).map(([a, b]) => `${a},${b}`));
+    for (const [k, o] of this.chunks) {
+      const [a, b] = k.split(",").map(Number) as [number, number];
+      const [ca, cb] = key.split(",").map(Number) as [number, number];
+      if (Math.max(Math.abs(a - ca), Math.abs(b - cb)) > RADIUS + 1) { this.drop(o); this.chunks.delete(k); }
+    }
+    for (const k of want) if (!this.chunks.has(k)) { const [a, b] = k.split(",").map(Number) as [number, number]; const c = this.build(a, b); this.chunks.set(k, c); this.group.add(c); }
+    return true;
+  }
+
+  private build(cx: number, cz: number): THREE.Object3D {
+    const g = new THREE.Group();
+    g.name = `gen_chunk_${cx}_${cz}`;
+    const cols: { x: number; z: number; h: number; d: number; top: string; under: string }[] = [];
+    let n = 0;
+    for (let i = 0; i < CHUNK; i++) for (let k = 0; k < CHUNK; k++) {
+      const x = cx * CHUNK + i, z = cz * CHUNK + k, h = heightAt(this.ground, x, z, this.seed), d = columnDepth(this.ground, x, z, this.seed), b = blockAt(this.ground, x, z, this.seed);
+      cols.push({ x, z, h, d, top: COLOURS[b], under: UNDER[b] ?? COLOURS[b] });
+      n += d;
+    }
+    const blocks = new THREE.InstancedMesh(BLOCK, this.blockMat, n);
+    const m = new THREE.Matrix4(), c = new THREE.Color();
+    let j = 0;
+    for (const col of cols) for (let d = 0; d < col.d; d++) {
+      m.makeTranslation(col.x + 0.5, col.h - 0.5 - d, col.z + 0.5);
+      blocks.setMatrixAt(j, m);
+      c.set(d === 0 ? col.top : col.under).offsetHSL(0, 0, (((col.x * 7 + col.z * 13) % 5) - 2) * 0.012);
+      blocks.setColorAt(j++, c);
+    }
+    blocks.receiveShadow = true;
+    blocks.castShadow = false;
+    blocks.computeBoundingSphere();
+    blocks.name = "gen_blocks";
+    g.add(blocks);
+    const plants = plantsOf(this.ground, cx, cz, this.seed);
+    const segs = plants.reduce((s, p) => s + p.tall, 0);
+    if (segs) {
+      const pm = new THREE.InstancedMesh(CROSS, this.plantMat, segs);
+      let q = 0;
+      for (const p of plants) for (let s = 0; s < p.tall; s++) {
+        const wob = ((p.x * 31 + p.z * 17 + s * 7) % 9) / 40;
+        m.makeTranslation(p.x + 0.5 + wob, p.y + s, p.z + 0.5 - wob);
+        if (p.kind === "seagrass" || p.kind === "grass") m.scale(new THREE.Vector3(0.8, 0.7, 0.8));
+        pm.setMatrixAt(q, m);
+        c.set(PLANT_COLOUR[p.kind] ?? "#4a8a3a").offsetHSL(0, 0, s * 0.01);
+        pm.setColorAt(q++, c);
+      }
+      pm.computeBoundingSphere();
+      pm.name = "gen_plants";
+      g.add(pm);
+    }
+    this.built++;
+    return g;
+  }
+
+  private drop(o: THREE.Object3D) {
+    o.removeFromParent();
+    o.traverse((x) => { const im = x as THREE.InstancedMesh; if (im.isInstancedMesh) im.dispose(); });
+  }
+
+  stats() { return { chunks: this.chunks.size, built: this.built, calls: this.chunks.size * 2 + (this.water ? 1 : 0) }; }
+
+  dispose() {
+    for (const o of this.chunks.values()) this.drop(o);
+    this.chunks.clear();
+    this.blockMat.dispose(); this.plantMat.dispose();
+    if (this.water) { this.water.geometry.dispose(); (this.water.material as THREE.Material).dispose(); }
+    this.group.removeFromParent();
+  }
+}

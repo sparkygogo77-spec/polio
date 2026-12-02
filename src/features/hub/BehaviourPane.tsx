@@ -50,8 +50,10 @@ function useSwapList(swap?: Swap) {
   const project = (() => { try { return new URL(swap.url).searchParams.get("project") ?? ""; } catch { return ""; } })();
   const groups = list?.projects.find((p) => p.id === project)?.groups ?? [];
   const now = pathOf(swap.url);
-  const creatures = swapChoices(groups, scrapped.map((s) => s.id));
-  const mine = creatures.find((c) => c.choices.some((x) => x.path === now));
+  const all = swapChoices(groups, scrapped.map((s) => s.id));
+  const mine = all.find((c) => c.choices.some((x) => x.path === now));
+  /* 🌊 SIMVIEW (J, 1 Dec ~23:20: "for the model swapping it should be spider models only UNLESS im adding another panel"): only the loaded animal's takes. */
+  const creatures = mine ? [mine] : all;
   const cur = mine?.choices.find((x) => x.path === now) ?? null;
   return { project, now, creatures, mine, cur, pic: (path: string) => previewUrl(project, path) };
 }
