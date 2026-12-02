@@ -370,6 +370,8 @@ export function ModPage() {
               <button key={s.id} type="button" data-hub-section={s.id} aria-pressed={s.id === section} onClick={() => useMod.setState({ section: s.id })} {...down}
                 style={{ ...press, height: 30, padding: "0 12px", borderRadius: 8, border: `1px solid ${s.id === section ? tint : EDGE}`, background: s.id === section ? `${tint}22` : "transparent", color: s.id === section ? INK : DIM, font: `700 13px ${SANS}` }}>{s.label}</button>
             ))}
+            {/* 🔦 FPLAB: the first-person lab, where the lantern is held and its charge plays in 1st and 3rd person. */}
+            <a data-hub-fplab="" href="/fplab" {...down} style={{ ...press, display: "flex", alignItems: "center", height: 30, padding: "0 12px", borderRadius: 8, border: `1px solid ${EDGE}`, color: DIM, font: `700 13px ${SANS}`, textDecoration: "none" }}>🔦 First-person lab</a>
           </div>
         </div>
       </div>

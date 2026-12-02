@@ -1,0 +1,6 @@
+{
+  "_": "🔦 FPLAB: where each item sits in the hand, per view. p metres from the hand, r degrees, s scale (1 = 0.32 m tall). The lab saves J's slider changes in this browser; copy them here to make them the default.",
+  "dark_lantern": { "fp": { "p": [0, 0.02, -0.04], "r": [0, 25, 0], "s": 0.6 }, "tp": { "p": [0, -0.36, -0.04], "r": [0, 0, 0], "s": 1 } },
+  "dark_lantern_g3": { "fp": { "p": [0, 0.02, -0.04], "r": [0, 25, 0], "s": 0.6 }, "tp": { "p": [0, -0.36, -0.04], "r": [0, 0, 0], "s": 1 } },
+  "dark_lantern_L1": { "fp": { "p": [0, 0.02, -0.04], "r": [0, 25, 0], "s": 0.6 }, "tp": { "p": [0, -0.36, -0.04], "r": [0, 0, 0], "s": 1 } }
+}
