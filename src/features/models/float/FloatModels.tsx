@@ -33,6 +33,8 @@ import type { ModelStage } from "../viewer";
 import type { Mark3d } from "@/features/markup/model/session";
 import type { Adhere } from "@/features/markup/model/correction";
 import { SplitStage } from "../split/SplitStage";
+import { takePending } from "./open";
+import { BlenderTools } from "./BlenderTools";
 import { BehaviourPane } from "@/features/hub/BehaviourPane";
 import { simFor } from "@/features/hub/hubData";
 import { pathOf } from "@/features/hub/simStudio";
@@ -507,6 +509,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
             </div>
           ) : null}
           <ViewBar stage={getStage} model={m.url ?? m.name} />
+          <BlenderTools stage={getStage} />
           <PlayBar stage={getStage} slim style={{ flex: 1, minWidth: 230 }} onEvent={(k, f) => notePlay(m.id, k, f)} marks={session} />
           <ClipSounds stage={getStage} model={m.name} style={{ width: 22, height: 22 }} />
           {/* 💬 QHUB6: every chat's question one press away. 🎬 SIMONE (J: "too many views"): folded behind one button, opened on press. */}
@@ -670,7 +673,8 @@ export function FloatModels({ zoom, page }: { zoom: number; page: Box }) {
   const pageRef = React.useRef(page);
   pageRef.current = page;
   React.useEffect(() => {
-    void loadFloating();
+    /* 🧭 ONEBAR: a model pressed while the workspace was off screen (or an old /models address) opens here. */
+    void loadFloating().then(() => { for (const src of takePending()) viewModel(src, pageRef.current); });
     installHook(() => pageRef.current);
     readCameraWith((id) => live.get(id)?.stage.carryView() ?? null);
     pageNow = () => pageRef.current;

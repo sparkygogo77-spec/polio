@@ -1,14 +1,12 @@
 import { Box } from "lucide-react";
-import { defineFeature, type RouteProps } from "@/core/types";
-import dynamic from "next/dynamic";
-
-/* The page, and three.js under it, load with the route only (`tests/route-split.mjs`). */
-const ModelsPage = dynamic<RouteProps>(() => import("./ModelsPage").then((m) => m.ModelsPage), { ssr: false });
+import { defineFeature } from "@/core/types";
+import { ModelsRedirect } from "./ModelsRedirect";
+import { WORKSPACE_PATH } from "./float/open";
 
 /**
- * Models: a Blender-like 360° viewer for .glb / .gltf passes, with markup for
- * the modeller (`ModelsPage.tsx`). Reached from the Builds page ("Models"),
- * the command palette and `g m`; it stands until the console drives Blender.
+ * Models: a Blender-like 360° viewer for .glb / .gltf passes, with markup for the modeller. 🧭 ONEBAR (J, 2 Dec
+ * 2026): it lives only in the workspace now (`float/FloatModels.tsx`); the old full-page view is gone and its
+ * addresses (`/models`, `/studio/models`) open the Builder with the model inside the workspace.
  */
 export const models = defineFeature({
   id: "models",
@@ -16,17 +14,20 @@ export const models = defineFeature({
   description: "Look at a 3D model from every side, Blender's way, and mark it up for the modeller.",
   icon: Box,
   hidden: true,
-  routes: [{ path: "/models", component: ModelsPage, title: "Models" }],
+  routes: [
+    { path: "/models", component: ModelsRedirect, title: "Models" },
+    { path: "/studio/models", component: ModelsRedirect, title: "Models" },
+  ],
   nav: [],
   commands: [
     {
       id: "models.open",
-      label: "Models (3D viewer)",
+      label: "Models (in the workspace)",
       group: "Builds",
       icon: Box,
       keywords: ["3d", "glb", "gltf", "blender", "model", "orbit", "turntable", "viewer"],
-      run: (ctx) => ctx.navigate("/models"),
+      run: (ctx) => ctx.navigate(WORKSPACE_PATH),
     },
   ],
-  shortcuts: [{ keys: "g m", label: "Go to Models", group: "Navigate", run: (c) => c.navigate("/models") }],
+  shortcuts: [{ keys: "g m", label: "Go to the workspace (models)", group: "Navigate", run: (c) => c.navigate(WORKSPACE_PATH) }],
 });

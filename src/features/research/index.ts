@@ -24,7 +24,7 @@ export const research = defineFeature({
     { path: "/research/:id", component: ReportPage, title: "Report", fullBleed: true, workspace: true },
     { path: "/timeline/:id", component: TimelinePage, title: "Timeline", fullBleed: true, workspace: true },
   ],
-  nav: [{ label: "Research", href: "/research", icon: BookOpen, group: "Studio", placement: "side" }],
+  nav: [{ label: "Research", href: "/research", icon: BookOpen, group: "Studio", placement: "top" }],
   commands: [
     { id: "research.open", label: "Open research reports and timelines", group: "Navigate", icon: BookOpen, keywords: ["research", "report", "timeline", "sources"], run: (c) => c.navigate("/research") },
   ],

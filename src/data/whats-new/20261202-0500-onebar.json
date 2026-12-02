@@ -1,0 +1,31 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T05:00:00Z",
+  "added": [
+    {
+      "words": "Every model you press, anywhere (C-Panel files, Lanterns, Library, downloads, old links), opens inside your workspace; the old Models page is gone",
+      "where": "[data-float-model]",
+      "open": [],
+      "in": "Builder workspace",
+      "explain": "You asked why the separate Models page was still there."
+    },
+    {
+      "words": "The old page's own tools moved into the model's bar under View: Front, Right, Top, Back, Left, Bottom, Turntable, Reset view, Material or Solid, Frame and Open a file",
+      "where": "[data-model-tools-toggle]",
+      "open": [],
+      "in": "Builder workspace → a model's bar → View",
+      "explain": "So nothing went with the page."
+    },
+    {
+      "words": "Research and Live renders sit in the top bar and open as workspace tabs; the STUDIO side nav is gone",
+      "where": "[data-app-topbar]",
+      "open": [],
+      "in": "Top bar",
+      "explain": "You said they were hidden in a side nav when they should be workspaces."
+    }
+  ],
+  "removed": [
+    { "words": "The STUDIO › Models page (its address now opens the model in your workspace)" },
+    { "words": "The STUDIO side nav with Research and Live renders (both are in the top bar now)" }
+  ]
+}

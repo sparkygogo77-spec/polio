@@ -10,6 +10,7 @@ import { useStudio } from "@/features/studio/board/store";
 import { openDock, useAgents } from "@/features/agents/store";
 import { useBuilds } from "@/features/builds/store";
 import { leaveHome } from "./store";
+import { useFiles } from "@/features/agents/coordpanel/files/store";
 
 /** `more`: past the first steps (the pathway); the layouts that show every option show these too. */
 export type Step = { id: string; label: string; hint: string; run: (ctx: ActionContext) => void; more?: true };
@@ -80,7 +81,7 @@ export const KINDS: Kind[] = [
     id: "models", label: "Models", colour: "#ffb454", summary: "A 3D model to turn, mark up and play.",
     steps: [
       { id: "file", label: "Open a model file", hint: ".glb or .gltf from this PC", run: () => pickModel() },
-      { id: "list", label: "Your model list", hint: "Every model you have", run: (ctx) => ctx.navigate("/models") },
+      { id: "list", label: "Your model list", hint: "Every model you have", run: (ctx) => { useFiles.setState({ open: true }); ctx.navigate("/builder"); } },
       { id: "ask", label: "Describe it", hint: "Say it in the line; a modeller makes it", run: ask("Make me a model: ") },
     ],
   },

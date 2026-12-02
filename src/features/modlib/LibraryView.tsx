@@ -18,6 +18,7 @@ import { Download, FolderGit2, GitPullRequestArrow, Link2, Search, Unlink, X } f
 import { HELPER_ORIGIN } from "@/features/agents/context";
 import { blendUrl, modelUrl, previewUrl, useModelFolders, usePreview, ageOf } from "@/features/agents/coordpanel/files/data";
 import { libraryOf, pick, treeOf, type Branch, type LibModel, type Show, type SortBy } from "./sort";
+import { openModel as openWorkspaceModel } from "@/features/models/float/open";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8";
 export const LIB_COLOUR = "#31e3d2";
@@ -158,7 +159,7 @@ function openModel(m: LibModel) {
   const url = modelUrl(m.project, m.path);
   const f = (window as unknown as { __floatModels?: FloatHook }).__floatModels;
   if (f) { f.add([{ name: m.name, url, ext: m.both ? "blend" : m.ext }]); return; }
-  window.location.assign(`/models?model=${encodeURIComponent(url)}&name=${encodeURIComponent(m.name)}`);
+  openWorkspaceModel({ name: m.name, url: url });
 }
 
 function Tile({ m }: { m: LibModel }) {

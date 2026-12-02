@@ -87,6 +87,7 @@ import { downloadBackup, pickAndLoadBackup } from "@/features/studio/backup";
 import { LearnedButton, LearnedDialog } from "@/features/studio/LearnedPanel";
 import { askRoute, token as githubToken } from "@/features/studio/RepoPicker";
 import { keysReady, useKeys } from "@/features/keys/store";
+import { useFiles } from "@/features/agents/coordpanel/files/store";
 
 /** "owner/name" if it looks like one, else nothing. */
 function parseRepo(text: string): { owner: string; name: string } | null {
@@ -329,7 +330,7 @@ function SiteCard({ project, active }: { project: Project; active: boolean }) {
       </button>
       ) : kind === "model" ? (
         /* A model is looked at on the Models page, never on the site board. */
-        <Link href="/models" aria-label={`${project.name}: open Models`} data-card-kind-door="model" className="relative block aspect-[15/7] w-full overflow-hidden border-b border-border bg-elevated/40">
+        <Link href="/builder" onClick={() => useFiles.setState({ open: true })} aria-label={`${project.name}: open its models in the workspace`} data-card-kind-door="model" className="relative block aspect-[15/7] w-full overflow-hidden border-b border-border bg-elevated/40">
           <KindThumb kind={kind} />
         </Link>
       ) : (
@@ -469,7 +470,7 @@ function SiteCard({ project, active }: { project: Project; active: boolean }) {
           {preview ? <PreviewDialog name={project.name} doc={doc} onClose={() => setPreview(false)} /> : null}
           {kind === "model" ? (
             <Button asChild size="sm" variant="outline">
-              <Link href="/models" data-card-models="">
+              <Link href="/builder" onClick={() => useFiles.setState({ open: true })} data-card-models="">
                 Models
                 <ArrowRight />
               </Link>
@@ -928,7 +929,7 @@ export function BuildsPage() {
           </Button>
           {/* A 3D model from Blender, looked at from every side and marked up for the modeller (`features/models`). */}
           <Button size="md" variant="outline" asChild data-builds-models="">
-            <Link href="/models">
+            <Link href="/builder" onClick={() => useFiles.setState({ open: true })}>
               <ModelIcon />
               Models
             </Link>

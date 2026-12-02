@@ -18,7 +18,7 @@ export const liveRenders = defineFeature({
   icon: Clapperboard,
   tags: ["render", "blender", "live", "model"],
   routes: [{ path: "/renders", component: LiveRendersPage, title: "Live renders", workspace: true }],
-  nav: [{ label: "Live renders", href: "/renders", icon: Clapperboard, group: "Studio", placement: "side" }],
+  nav: [{ label: "Live renders", href: "/renders", icon: Clapperboard, group: "Studio", placement: "top" }],
   commands: [
     { id: "live-renders.open", label: "Live renders: watch the modelling chats' Blender jobs", group: "Navigate", icon: Clapperboard, keywords: ["render", "blender", "live", "frame", "model"], run: () => openLiveRenders() },
   ],

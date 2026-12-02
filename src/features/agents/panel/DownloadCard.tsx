@@ -11,6 +11,7 @@ import { useUi } from "@/core/ui-state/store";
 import { useLive } from "../feed";
 import type { FinishedFile } from "../lanes";
 import { FileKind } from "../kinds";
+import { openModel as openWorkspaceModel } from "@/features/models/float/open";
 
 /** Bytes as J reads them. */
 export function sizeWords(n: number | null): string {
@@ -87,7 +88,7 @@ export function DownloadCard({ files, from }: { files: FinishedFile[]; from: str
                   <li key={f.path} data-download-version={f.version ?? ""} className="flex flex-wrap items-center gap-2" style={{ fontSize: 11.5, color: "#dfe7f2" }}>
                     <span className="min-w-0 flex-1 truncate">{f.version !== null ? `v${f.version} · ` : ""}{nameOf(f)} · {sizeWords(f.size)}</span>
                     {MODEL_VIEW.test(f.path) ? (
-                      <a data-download-model={f.path} href={`/models?model=${encodeURIComponent(downloadUrl(base, f))}`} title="Open in Models: Turntable to rotate, Mark up for the modeller" style={{ color: "#9fe3ff", fontWeight: 700 }}>Rotate · Mark up</a>
+                      <a data-download-model={f.path} href={`/models?model=${encodeURIComponent(downloadUrl(base, f))}`} onClick={(e) => { e.preventDefault(); openWorkspaceModel({ name: nameOf(f), url: downloadUrl(base, f) }); }} title="Open it in your workspace: Turntable to rotate, Mark up for the modeller" style={{ color: "#9fe3ff", fontWeight: 700 }}>Rotate · Mark up</a>
                     ) : null}
                     {isOpen ? <button type="button" data-download-save={f.path} onClick={() => void save(f)} className="font-bold" style={{ color: "#3dffae" }}>Download</button> : null}
                     {isOpen && f !== top && said[f.path] ? <span style={{ color: "#b9c6d8" }}>{said[f.path]}</span> : null}

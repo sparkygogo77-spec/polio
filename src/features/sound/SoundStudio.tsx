@@ -18,6 +18,7 @@ import { CLIPS, CREATURES, MODELS } from "./presets";
 import { bodyLength, packPath, peaks, RATE, renderLayer, soundLength, soundsJson, wavBytes, zipStore, type Cue, type Layer, type Sound, type Wave } from "./synth";
 import { download, playSound, samplesOf } from "./player";
 import { useSounds } from "./store";
+import { openModel as openWorkspaceModel } from "@/features/models/float/open";
 
 const INK = "#f6f1ff", DIM = "#a99fc4", GO = "#ff9238";
 const EDGE = "1px solid rgba(255,255,255,.2)";
@@ -294,7 +295,7 @@ function Cues({ sound, lane }: { sound: Sound; lane?: boolean }) {
           </span>
         )) : null}
         <button type="button" data-sound-cue-add="" title="Play it on another animation too" className="tactile" style={{ ...key(), height: 22 }} onClick={() => setCues(sound.id, [...sound.cues, { clip: names.find((n) => !sound.cues.some((c) => c.clip === n)) ?? `${sound.creature}_idle`, at: 0 }])}><Plus style={{ width: 11, height: 11 }} />Animation</button>
-        {model ? <a data-sound-on-model="" href={`/models?model=${encodeURIComponent(modelUrl("lanterns", model))}&name=${encodeURIComponent(model.split("/").pop()!.replace(/\.glb$/, ""))}`} title="Open the model: its sounds play in step with its animations" className="tactile" style={{ ...key(), height: 22, textDecoration: "none" }}><Box style={{ width: 11, height: 11 }} />Hear it on the {sound.creature}</a> : null}
+        {model ? <a data-sound-on-model="" href={`/models?model=${encodeURIComponent(modelUrl("lanterns", model))}&name=${encodeURIComponent(model.split("/").pop()!.replace(/\.glb$/, ""))}`} onClick={(e) => { e.preventDefault(); openWorkspaceModel({ name: model.split("/").pop()!.replace(/\.glb$/, ""), url: modelUrl("lanterns", model) }); }} title="Open the model in your workspace: its sounds play in step with its animations" className="tactile" style={{ ...key(), height: 22, textDecoration: "none" }}><Box style={{ width: 11, height: 11 }} />Hear it on the {sound.creature}</a> : null}
       </div>
       {lane ? sound.cues.map((c, i) => {
         const dur = clipSeconds(c.clip, sound, c.at);

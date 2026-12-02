@@ -29,6 +29,7 @@ import { pictureKind, pictureUrl, type Decision } from "@/features/agents/lanes"
 import { picksAnswer, togglePick } from "@/features/agents/shownOption";
 import { askLook, askWords, sortAsks, type AskLook, type ChatLite } from "./askState";
 import { MOD_SECTIONS, modLibrary, questionsFor, sceneOf, statesOf, type AnimSet, type AskedQ, type LibFile, type LibModel, type ModSection } from "./hubData";
+import { openModel as openWorkspaceModel } from "@/features/models/float/open";
 
 const FeedView = React.lazy(() => import("@/features/feed/FeedView").then((m) => ({ default: m.FeedView })));
 
@@ -98,7 +99,7 @@ function openInView(mod: string, modName: string, f: LibFile, set: readonly LibF
   leaveHome(() => {
     const view = (window as unknown as { __floatModels?: FloatHook }).__floatModels?.view;
     if (view) view({ name: f.name, url, project: { id: `models:${mod}`, name: modName, colour: colourOf(`models:${mod}`) }, ext: f.ext });
-    else window.location.assign(`/models?model=${encodeURIComponent(url)}&name=${encodeURIComponent(f.name)}`);
+    else openWorkspaceModel({ name: f.name, url: url });
   });
 }
 

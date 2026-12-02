@@ -17,6 +17,7 @@ import { modelTake } from "@/features/agents/shownOption";
 import { heldKeys, keysReady } from "@/features/keys/store";
 import { leaveHome } from "@/features/home/store";
 import { feedItems, pickFileName, PICKS_BRANCH, SNAPSHOT_BRANCH, SNAPSHOT_REPO, writesFor, type FeedItem, type FeedState, type LaptopPick, type Snapshot } from "./feedData";
+import { openModel as openWorkspaceModel } from "@/features/models/float/open";
 
 const API = "https://api.github.com";
 const SENT_KEY = "polio.feed.sent";
@@ -92,7 +93,7 @@ export function openModel(name: string, url: string, colour: string) {
   leaveHome(() => {
     const view = (window as unknown as { __floatModels?: FloatHook }).__floatModels?.view;
     if (view) view({ name, url, project: { id: "models:lanterns", name: "Lanterns", colour }, ext: "glb" });
-    else window.location.assign(`/models?model=${encodeURIComponent(url)}&name=${encodeURIComponent(name)}`);
+    else openWorkspaceModel({ name: name, url: url });
   });
 }
 

@@ -23,6 +23,7 @@ import { cancelCompare, compareWith, startCompare, useCompare } from "@/features
 import { BASE_PATH, NewModel } from "@/features/models/NewModel";
 import { QuestionCards, type TileView } from "../cycler/QuestionCards";
 import { RoundFiles } from "./RoundFiles";
+import { openModel as openWorkspaceModel } from "@/features/models/float/open";
 
 const INK = "#f6f1ff", SOFT = "#d9d0ee", DIM = "#a9b6c8";
 /** A Blender file's colour (Blender's own orange), the same in the tiles, the cycler and the play bar. */
@@ -55,7 +56,7 @@ const floats = () => (window as unknown as { __floatModels?: FloatHook }).__floa
 function openModel(m: ModelFile, url: string, tag: Tag = {}) {
   const f = floats();
   if (f) { f.add([{ name: m.name, url, ...tag }]); return "board"; }
-  window.location.assign(`/models?model=${encodeURIComponent(url)}&name=${encodeURIComponent(m.name)}`);
+  openWorkspaceModel({ name: m.name, url: url });
   return "page";
 }
 
@@ -145,7 +146,7 @@ export function FilesPanel({ tone }: { tone: string }) {
               ))}
             </div>
             {making ? <NewModel base={baseModel ? modelUrl(pid, baseModel.path) : null} onClose={() => setMaking(false)}
-              onOpenBase={() => { if (!baseModel) return; const url = modelUrl(pid, baseModel.path); const f = floats(); const src = { name: baseModel.name, url, project: { id: `models:${pid}`, name: project.name, colour: project.colour }, ext: "glb" as const }; if (f?.view) f.view(src); else window.location.assign(`/models?model=${encodeURIComponent(url)}&name=${encodeURIComponent(baseModel.name)}`); }} /> : null}
+              onOpenBase={() => { if (!baseModel) return; const url = modelUrl(pid, baseModel.path); const f = floats(); const src = { name: baseModel.name, url, project: { id: `models:${pid}`, name: project.name, colour: project.colour }, ext: "glb" as const }; if (f?.view) f.view(src); else openWorkspaceModel({ name: baseModel.name, url: url }); }} /> : null}
             {comparing ? (
               <p data-cpanel-files-comparing={comparing.name} className="m-0 flex items-center gap-2" style={{ gridColumn: "1 / -1", fontSize: 12, color: "#fff", padding: "4px 8px", borderRadius: 7, background: "rgba(63,182,255,.18)", border: "1px solid rgba(63,182,255,.5)" }}>
                 <span style={{ flex: 1 }}>Press the second take to put beside <b>{comparing.name}</b></span>
@@ -215,7 +216,7 @@ function ModelTile({ m, project, projectName, tint, cycle, onSaid, view }: { m: 
     setCycle(cycle);
     const f = floats();
     if (f?.view) { f.view({ name: m.name, url, ...tag }); return; }
-    window.location.assign(`/models?model=${encodeURIComponent(url)}&name=${encodeURIComponent(m.name)}`);
+    openWorkspaceModel({ name: m.name, url: url });
   };
   /* 🧱 TILE LOOKS: the same take, its presses and its menu, in one of five containers (cycler/tileLook.ts). */
   const look = view?.look ?? "now";
