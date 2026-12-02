@@ -18,6 +18,7 @@ import { resolveRoute } from "@/core/registry";
 import {
   closePage, isWorkspacePath, openPage, pickPage, showPages, useWorkspacePages, WorkspacePageContext,
 } from "@/core/shell/workspacePages";
+import { ringShown, ringSpot, ringStyle, ringWheel, useRingKeys } from "@/core/ui/focusRing";
 import { openDock, useAgents } from "../store";
 
 /** The page a tab shows, drawn by its route's own component. */
@@ -54,7 +55,27 @@ export function PagesHost() {
     return () => { off(); document.removeEventListener("click", click, true); };
   }, []);
 
-  if (!tabs.length) return null;
+  /*
+   * 🪟 WORKSPACE5 (J, 1 Dec 2026: "I only want THREE on one screen max … to view or manipulate another you cycle to it"):
+   * two pages or more stand as a ring (`core/ui/focusRing.ts`): the one in front takes most of the view, the tabs either
+   * side of it stand far back as dim cards (not drawn: they read nothing), Alt + ← / →, the wheel or a press on a card
+   * turns it. The tab strip stays.
+   */
+  const turn = React.useCallback((by: 1 | -1) => {
+    const s = useWorkspacePages.getState();
+    const n = s.tabs.length;
+    if (n < 2) return;
+    const at = Math.max(0, s.tabs.findIndex((t) => t.path === s.active));
+    pickPage(s.tabs[(at + by + n) % n]!.path);
+  }, []);
+  useRingKeys(shown && tabs.length >= 2, turn);
+  const toward = React.useMemo(() => ringWheel(turn), [turn]);
+
+  /* The tabs are read from this browser: drawn after the first paint, so the server's page and the first client one match. */
+  const [mounted, setMounted] = React.useState(false);
+  React.useEffect(() => setMounted(true), []);
+
+  if (!tabs.length || !mounted) return null;
   if (!shown) {
     return (
       <button type="button" data-workspace-pages-back="" onClick={() => showPages(true)} title="Bring the open pages back into the workspace"
@@ -64,6 +85,8 @@ export function PagesHost() {
     );
   }
   const front = tabs.find((t) => t.path === active) ?? tabs[0]!;
+  const at = tabs.indexOf(front);
+  const ring = tabs.length >= 2;
   return (
     <section data-workspace-pages="" aria-label="Pages in the workspace"
       style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: "var(--console-h, 0px)", zIndex: 46, display: "flex", flexDirection: "column", background: "var(--bg)", color: "var(--fg)" }}>
@@ -86,10 +109,25 @@ export function PagesHost() {
         })}
       </div>
       {/* Only the page in front is drawn: the others keep their place in the tabs and read nothing meanwhile. */}
-      <div key={front.path} data-workspace-page={front.path} data-workspace-owner={front.owner || undefined} style={{ flex: 1, minHeight: 0, overflow: "auto", position: "relative" }}>
-        <WorkspacePageContext.Provider value={front.path}>
-          <PageBody path={front.path} />
-        </WorkspacePageContext.Provider>
+      <div data-workspace-ring={ring ? at : undefined} style={{ flex: 1, minHeight: 0, position: "relative", overflow: "hidden" }}>
+        {ring ? tabs.map((t, i) => {
+          const d = ringSpot(i, at, tabs.length);
+          if (d === 0 || !ringShown(d)) return null;
+          return (
+            <button key={t.path} type="button" data-ring-card={t.path} data-ring-spot={d} aria-label={`Bring ${t.title} to the front`}
+              title={`${t.title}: press to bring it to the front (Alt + ← / → turns the ring)`}
+              onClick={() => pickPage(t.path)} onWheel={() => toward(d)}
+              style={{ ...ringStyle(d), position: "absolute", cursor: "pointer", borderRadius: 12, border: "1px solid var(--border, rgba(255,255,255,0.14))", background: "var(--bg-subtle, rgba(255,255,255,0.04))", color: "var(--fg)", display: "flex", alignItems: "flex-start", justifyContent: "center", padding: 28, fontSize: 30, fontWeight: 600, overflow: "hidden" }}>
+              <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%" }}>{t.title}</span>
+            </button>
+          );
+        }) : null}
+        <div key={front.path} data-workspace-page={front.path} data-workspace-owner={front.owner || undefined} data-ring-spot={ring ? 0 : undefined}
+          style={ring ? { ...ringStyle(0), position: "absolute", overflow: "auto", background: "var(--bg)", borderRadius: 12, border: "1px solid var(--border, rgba(255,255,255,0.14))", boxShadow: "0 18px 60px rgba(0,0,0,.45)" } : { position: "absolute", inset: 0, overflow: "auto" }}>
+          <WorkspacePageContext.Provider value={front.path}>
+            <PageBody path={front.path} />
+          </WorkspacePageContext.Provider>
+        </div>
       </div>
     </section>
   );

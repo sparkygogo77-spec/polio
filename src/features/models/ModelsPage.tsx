@@ -20,6 +20,7 @@
  * names a mesh; "Copy for the modeller" copies the words and downloads the view.
  */
 import { CycleBar } from "./CycleBar";
+import { simFor } from "@/features/hub/hubData";
 import { PlayBar } from "./PlayBar";
 import { ClipSounds } from "@/features/sound/ClipSounds";
 import { ViewBar } from "./ViewBar";
@@ -122,6 +123,9 @@ export function ModelsPage() {
     setStatus(`Opening ${name ?? "the model"}…`);
     try {
       const got = await st.load(src, name);
+      /* 🌊 SIMVIEW (J: "I need my simulated environment for everything … that will be the standard view"): a creature opened on this page lives in its world too. */
+      const sim = typeof src === "string" ? simFor(src) : null;
+      if (sim) await st.setWorld(sim.world).catch(() => setStatus(`${sim.label} did not load: the ${sim.name} shows alone`));
       setModel({ name: st.name, ...got, groups: st.groups() });
       setFramed("");
       setParts([]);
@@ -186,6 +190,14 @@ export function ModelsPage() {
         still: () => { st!.draw(); return st!.renderer.domElement.toDataURL("image/png"); },
         /* 🎮 PLAYTEST (tests/playtest-aim.mjs): hold the take at a time, to see the aim marker after a shot. */
         hold: (seconds: number) => { st!.seek(seconds); st!.paused = true; st!.dirty = true; },
+        /* 🐙 KRAKENVIEW (tests/krakenview.mjs): one clip of a many-clip creature, as the floating pane plays it. */
+        only: (name?: string) => { const n = name ?? st!.clipList()[0]?.name; if (n) st!.playOnly(n); return n ?? null; },
+        /* 🐙 KRAKENVIEW (tests/krakenview-scenes.mjs): one animation's parts together, and the scene's own shots. */
+        group: (key: string) => { st!.playGroup(key); return st!.clipList().filter((c) => c.running).length; },
+        clips: () => st!.clipList().map((c) => c.name),
+        shots: () => st!.sceneCameras(),
+        shot: (name: string) => st!.fromCamera(name),
+        facing: (name: string) => st!.facing(name),
       };
       /* For the checks (tests/mark3d.mjs): the mark-up, and points of the model on the screen. */
       (window as unknown as { __mark3d?: unknown }).__mark3d = {

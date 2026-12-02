@@ -164,14 +164,19 @@ function useRoom(stack: React.RefObject<HTMLDivElement | null>): CornerRoom {
   const [room, setRoom] = React.useState<CornerRoom>({ lift: 8, ceil: 56 });
   React.useEffect(() => {
     const read = () => {
-      const r = stack.current?.getBoundingClientRect();
+      /* 🚀 RENDERFIX: nothing in the corner, nothing to place: the page's buttons are not measured (~17 ms a second, always). */
+      if (!stack.current?.offsetHeight) return;
+      const r = stack.current.getBoundingClientRect();
       const next = cornerRoom(r?.width || undefined, r?.height ?? 0);
       setRoom((was) => (was.lift === next.lift && was.ceil === next.ceil ? was : next));
     };
     read();
     const id = window.setInterval(read, 400);
     window.addEventListener("resize", read);
-    return () => { window.clearInterval(id); window.removeEventListener("resize", read); };
+    /* A card arriving (or leaving) changes the stack's size: placed at once. */
+    const ro = stack.current ? new ResizeObserver(() => read()) : null;
+    if (stack.current) ro!.observe(stack.current);
+    return () => { window.clearInterval(id); window.removeEventListener("resize", read); ro?.disconnect(); };
   }, [stack]);
   return room;
 }
