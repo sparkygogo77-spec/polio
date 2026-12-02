@@ -16,7 +16,7 @@ import type { Guest } from "@/features/creatures/guest";
 import { promptText } from "@/features/creatures/herd";
 import { MOODS, type Mood, type Status } from "@/features/creatures/status";
 import type { Scene } from "@/features/creatures/scenes";
-import { Scenes, SizeSlider } from "@/features/creatures/ScenesPane";
+import { Scenes, SizeSlider, Thoughts } from "@/features/creatures/ScenesPane";
 import { savedSize } from "@/features/creatures/sizes";
 import { postPress } from "@/features/markup/MarkupLayer";
 import type { ModelStage } from "@/features/models/viewer";
@@ -268,13 +268,20 @@ function WorldSize({ stage }: { stage: () => ModelStage | null }) {
   const now = st?.worldSize?.() ?? null;
   const [r, setR] = React.useState(now ?? 2);
   React.useEffect(() => { if (now !== null) setR(now); }, [now]);
+  const [labels, setLabels] = React.useState(() => st?.thoughtsOn?.() ?? true);
   if (now === null) return null;
   return (
-    <label className="flex items-center gap-2" style={{ color: DIM }} title="How big an area is generated round the view (built in chunks, so far ground costs only while you are near it)">
-      <span style={{ width: 62, flex: "none" }}>World size</span>
-      <input type="range" data-world-size={r} min={1} max={12} step={1} value={r} onChange={(e) => { const v = Number(e.target.value); setR(v); stage()?.setWorldSize(v); }} className="min-w-0 flex-1" />
-      <span style={{ width: 58, flex: "none", textAlign: "right", color: INK }}>{(r * 2 + 1) * 32} blocks</span>
-    </label>
+    <>
+      <label className="flex items-center gap-2" style={{ color: DIM }} title="How big an area is generated round the view (built in chunks, so far ground costs only while you are near it)">
+        <span style={{ width: 62, flex: "none" }}>World size</span>
+        <input type="range" data-world-size={r} min={1} max={12} step={1} value={r} onChange={(e) => { const v = Number(e.target.value); setR(v); stage()?.setWorldSize(v); }} className="min-w-0 flex-1" />
+        <span style={{ width: 58, flex: "none", textAlign: "right", color: INK }}>{(r * 2 + 1) * 32} blocks</span>
+      </label>
+      {/* 🌊 SIMVIEW3 (J, 03:32: "i want to see the status of what its thinking"): a label over each creature. */}
+      <label className="flex items-center gap-2" style={{ color: DIM }} title="A small label over every creature with what it is thinking now">
+        <input type="checkbox" data-thought-labels="" checked={labels} onChange={(e) => { setLabels(e.target.checked); stage()?.setThoughts(e.target.checked); }} />Thoughts over them
+      </label>
+    </>
   );
 }
 
@@ -369,7 +376,8 @@ function GuestPane({ sb, id, s, onSwap, swapping }: { sb: Sandbox; id: string; s
             <input type="checkbox" data-guest-auto="" checked={g.auto} onChange={(e) => { g.auto = e.target.checked; }} />Lives on its own
           </label>
           <StatusGrid s={st.status} who={id} onMood={(md) => g.setMood(md)} onHurt={() => g.hurt()} onRevive={() => g.revive()} />
-          <Scenes who={id} parts={st.parts} now={st.scene} why={st.why} onScene={(sc, part) => sb.scene?.(id, sc, part)} />
+          <Thoughts who={id} needs={st.needs} action={st.action} thinks={st.thinks} />
+          <Scenes who={id} parts={st.parts} now={st.scene} why="" onScene={(sc, part) => sb.scene?.(id, sc, part)} />
           <span data-behaviour-now="" style={{ color: INK }}>Doing now: <b>{st.state === "dead" ? "dead" : st.state === "fall" ? "falling" : now ? clipWords(now.name) : st.state === "move" ? "walking" : "nothing playing"}</b>{st.water ? <span style={{ color: DIM }}> · {st.inWater ? "in water" : "out of water"}</span> : null}</span>
           {list.moves.length ? <span data-guest-moves={list.moves.length} style={{ color: DIM }}>Moves by itself with {list.moves.map(clipWords).join(", ")}; click the ground to send it there.</span> : null}
           <details data-all-clips="" style={{ color: DIM }}><summary style={{ cursor: "pointer" }}>All clips · {list.shown.length}</summary>
@@ -427,7 +435,7 @@ export function BehaviourPane({ name, animals, swap, stage, onStep, sandbox }: {
             {sandbox ? <PromptBox name={name} url={sandbox.members[0]?.url ?? ""} others={sandbox.members.slice(1).map((x) => x.name)} /> : null}
             <Controls stage={stage} world={world} listed={animals.length > 0} onHurt={tick} url={sandbox?.members[0]?.url} name={name} />
             {world && life && stage()?.statusNow ? <StatusGrid s={stage()!.statusNow()} who="main" onMood={(md) => { stage()?.setMood(md); tick(); }} onRevive={() => { stage()?.revive(); tick(); }} /> : null}
-            {world && life && stage()?.mainNow ? (() => { const mn = stage()!.mainNow(); return <Scenes who="main" parts={mn.parts} now={mn.scene} why={mn.why} onScene={(sc, part) => { stage()?.doScene("main", sc, part); tick(); }} />; })() : null}
+            {world && life && stage()?.mainNow ? (() => { const mn = stage()!.mainNow(); return (<><Thoughts who="main" needs={mn.needs} action={mn.action} thinks={mn.why || "waking up"} /><Scenes who="main" parts={mn.parts} now={mn.scene} why="" onScene={(sc, part) => { stage()?.doScene("main", sc, part); tick(); }} /></>); })() : null}
             {animals.length ? (
               <div className="flex items-center gap-2">
                 <b style={{ fontSize: 13 }}>Behaviour</b>

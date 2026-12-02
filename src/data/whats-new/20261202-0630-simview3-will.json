@@ -1,0 +1,20 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T06:30:00Z",
+  "added": [
+    {
+      "words": "Every creature in a sandbox has a mind of its own: hunger, tiredness, fear, curiosity and anger rise and fall, and when it finishes one thing it picks the next by those needs plus chance (wander, explore, rest, sleep, look around, hunt the nearest smaller one, eat, flee a bigger hunter, keep with its kind), never the same loop; a hit frightens a grazer and angers a hunter; its pane shows what it is thinking (\"hungry 0.80 → hunt\") and its five needs as bars, and a small label over each creature says the same (Thoughts over them, under World size, turns them off); no clip plays on a timer any more, only for a reason; a scenario button, a clip you press or a click sends it, and then it goes back to its own will",
+      "where": "[data-thoughts]",
+      "open": [],
+      "in": "Model view (any creature's sandbox)",
+      "explain": "You asked that things have free random will, and to see what the spider is thinking since it was doing a bunch of useless animations."
+    }
+  ],
+  "removed": [
+    {
+      "words": "The random act every few seconds (a clip played on a timer for no reason)",
+      "in": "Model view",
+      "explain": "Every clip now comes from what the creature decided to do."
+    }
+  ]
+}

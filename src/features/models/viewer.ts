@@ -24,7 +24,8 @@ import { AimOverlay } from "./aimOverlay";
 import { findShots, type AimSample, type AimShot } from "@/features/playtest/aim";
 import { Pace, Sun, SUN_DIR, watchInFrame } from "./engine/sun";
 import { GenWorld } from "./genWorld";
-import { Guest, HeadLook, bodyRadius, footGap, mergeParts, setPieces, type Foe, type GuestState } from "@/features/creatures/guest";
+import { Guest, HeadLook, bodyRadius, footGap, mergeParts, setPieces, type Foe, type GuestState, type Other } from "@/features/creatures/guest";
+import { Mind, natureOf, type Choice } from "@/features/creatures/mind";
 import { makeSchools, stepFish, type Fish, type School } from "@/features/creatures/fish";
 import { bodyParts, clipFor, type Scene } from "@/features/creatures/scenes";
 import { wearJSpider } from "@/features/creatures/looks";
@@ -402,7 +403,8 @@ export class ModelStage {
       if (this.follow) this.ride();
       if (this.world) this.rideWorld(this.paused ? 0 : real);
       /* 🌊 SIMVIEW3: its head turns to face you (or what it fights); the fish school round it. */
-      if (this.world && this.mainHead && this.life && !this.paused) { this.root?.updateMatrixWorld(true); const foe = this.mainTask?.foe.at(); this.mainHead.apply(this.life.heading, foe ?? this.camera.position, real); }
+      if (this.world && this.mainHead && this.life && !this.paused) { this.root?.updateMatrixWorld(true); const foe = this.mainTask?.foe.at(); this.mainHead.apply(this.life.heading, foe ?? (this.followId === "main" ? this.camera.position : this.mainLook), real); }
+      if (this.thoughts) this.drawThoughts();
       if (this.fish && !this.paused) this.stepFishNow(real);
       /* Drawn only when something moved: a pass of two thousand meshes would otherwise hold the page every frame. */
       if (this.controls.update() || this.isDirty) {
@@ -767,6 +769,55 @@ export class ModelStage {
     }
   }
   private mainWhy = "";
+  /** The first model's mind (in a generated world); held while a scenario, a task or a click drives it. */
+  private mainMind: Mind | null = null;
+  private mainHold = 0;
+  private mainWas = "rest";
+  private mainLook: THREE.Vector3 | null = null;
+  private stepMainMind(t: number) {
+    const L = this.life, w = this.world;
+    if (!L || !w) return;
+    if (!this.mainMind) this.mainMind = new Mind(natureOf(w.look.name || "creature", this.mainR), rng(41));
+    const M = this.mainMind;
+    if (!this.guests.length) this.othersNow = this.sandboxOthers();
+    const arrived = this.mainWas === "move" && L.state === "rest";
+    this.mainWas = L.state;
+    if (this.mainTask || this.fallMain) { M.held = true; return; }
+    if (this.mainHold > 0) { this.mainHold -= t; if (arrived) this.mainHold = 0; M.tick(t, this.mainSense()); if (this.mainHold > 0) return; this.mainScene = ""; M.left = 0; }
+    M.held = false;
+    const c = M.tick(t, this.mainSense(), arrived);
+    if (c) this.mainEnact(c);
+  }
+  private mainSense() {
+    const w = this.world!, me = this.mainR * this.sized, L = this.life!;
+    const list = this.othersNow.filter((o) => o.id !== "main" && !o.dead);
+    const near = (o: Other, d: number) => Math.hypot(o.at.x - w.base.x, o.at.z - w.base.z) < d;
+    const names = w.clips.map((c) => c.name);
+    return { prey: list.some((o) => o.radius < me * 1.3 && near(o, 60)), threat: list.some((o) => o.hunter > 0.5 && o.radius > me * 1.5 && near(o, 14 + o.radius * 2)), kin: false, canEat: !!clipFor("eat", names), canSleep: L.sort.rests.length > 0, canMove: L.sort.moves.length > 0 };
+  }
+  private mainEnact(c: Choice) {
+    const L = this.life!, w = this.world!, names = w.clips.map((x) => x.name);
+    this.mainWhy = c.why; this.mainLook = null;
+    const list = this.othersNow.filter((o) => o.id !== "main" && !o.dead);
+    const dist = (o: Other) => Math.hypot(o.at.x - w.base.x, o.at.z - w.base.z);
+    const me = this.mainR * this.sized;
+    switch (c.action) {
+      case "wander": this.lifeMove(); return;
+      case "explore": this.lifeMove(); if (L.target) L.target = [w.base.x + (L.target[0] - w.base.x) * 2.2, w.base.z + (L.target[1] - w.base.z) * 2.2]; return;
+      case "rest": this.lifeRest(c.seconds); return;
+      case "sleep": this.lifeRest(c.seconds, clipFor("sleep", names) ?? undefined); return;
+      case "look": { this.lifeRest(c.seconds); const a = L.r() * Math.PI * 2; this.mainLook = new THREE.Vector3(w.base.x + Math.sin(a) * 10, w.base.y + 1, w.base.z + Math.cos(a) * 10); return; }
+      case "eat": { const e = clipFor("eat", names); this.lifeRest(c.seconds); if (e) this.layerClip(e); this.mainMind?.feel("ate"); return; }
+      case "hunt": case "flee": {
+        const o = list.filter((x) => (c.action === "hunt" ? x.radius < me * 1.3 : x.hunter > 0.5 && x.radius > me * 1.2)).sort((a, b) => dist(a) - dist(b))[0];
+        if (!o || !this.attack("main", o.id, c.action === "hunt" ? "fight" : "flee")) { this.lifeMove(); return; }
+        if (this.mainTask) this.mainTask.left = c.seconds;
+        this.mainWhy = c.why + ` (${o.name})`;
+        return;
+      }
+      case "follow": this.lifeMove(); return;
+    }
+  }
   private mainScene = "";
   private fallMain: { from: number; vy: number } | null = null;
   /** The first model's scenario (the guests have their own, `Guest.doScene`). */
@@ -783,6 +834,7 @@ export class ModelStage {
     const names = w.clips.map((c) => c.name);
     if (s !== "die" && this.status.dead) this.revive();
     this.mainScene = s;
+    this.mainHold = s === "sleep" ? 14 : 6;
     if (s === "die") { if (!this.status.dead) { this.status.hp = 0; this.status.dead = true; this.flashHurt(); w.hurtAt = performance.now(); this.dieNow(); } this.mainWhy = "you pressed Dying"; }
     else if (s === "hurt") { this.hurt(); this.mainWhy = `hit on the ${(part ?? "body").toLowerCase()}`; }
     else if (s === "fall") { const g = this.groundAt(w.base.x, w.base.z) ?? w.base.y; this.fallMain = { from: g + 24, vy: 0 }; w.base.y = g + 24; L.target = null; this.lifeRest(30); this.mainWhy = "dropped from 24 blocks"; }
@@ -806,10 +858,46 @@ export class ModelStage {
     if (this.status.dead) this.mainWhy += ", it died";
   }
   /** What the first model is up to (the pane's line): its scenario or task, and why. */
-  mainNow(): { scene: string; why: string; foe: string | null; parts: string[]; headYaw: number | null } {
+  mainNow(): { scene: string; why: string; foe: string | null; parts: string[]; headYaw: number | null; needs: Record<string, number> | null; action: string | null; log: { t: number; action: string; why: string }[] } {
     const nodes: string[] = [];
     this.world?.look.traverse((o) => { if (o.name) nodes.push(o.name); });
-    return { scene: this.mainTask?.kind ?? this.mainScene, why: this.mainWhy, foe: this.mainTask?.foe.id ?? null, parts: bodyParts(nodes), headYaw: this.mainHead?.head ? Math.round(this.mainHead.yaw * 100) / 100 : null };
+    return { scene: this.mainTask?.kind ?? this.mainScene, why: this.status.dead ? "dead" : this.mainWhy, foe: this.mainTask?.foe.id ?? null, parts: bodyParts(nodes), headYaw: this.mainHead?.head ? Math.round(this.mainHead.yaw * 100) / 100 : null, needs: this.mainMind?.now() ?? null, action: this.mainTask?.kind ?? this.mainMind?.action ?? null, log: this.mainMind?.log.slice(-40) ?? [] };
+  }
+
+  /**
+   * 🌊 SIMVIEW3 (J, 03:32: "i want to see the status of what its thinking"): a small label over each creature with what
+   * it is thinking now ("hungry 0.80 → hunt"); the pane's "Thoughts over them" turns them off.
+   */
+  private thoughts = true;
+  private labels = new Map<string, HTMLDivElement>();
+  setThoughts(on: boolean) { this.thoughts = on; if (!on) { for (const d of this.labels.values()) d.remove(); this.labels.clear(); } this.dirty = true; }
+  thoughtsOn(): boolean { return this.thoughts; }
+  private drawThoughts() {
+    const w = this.world;
+    if (!w || !this.gen) return;
+    const r = this.renderer.domElement.getBoundingClientRect(), h = this.host.getBoundingClientRect();
+    const all: { id: string; at: THREE.Vector3; up: number; text: string }[] = [];
+    all.push({ id: "main", at: w.base, up: Math.max(1.5, this.mainR * this.sized * 0.9), text: this.status.dead ? "dead" : this.mainWhy || "waking up" });
+    for (const g of this.guests) all.push({ id: g.id, at: g.base, up: Math.max(1.5, g.radius * 0.9), text: g.thinks() });
+    const seen = new Set<string>();
+    for (const m of all) {
+      seen.add(m.id);
+      let d = this.labels.get(m.id);
+      if (!d) {
+        d = document.createElement("div");
+        d.dataset.thought = m.id;
+        d.style.cssText = "position:absolute;pointer-events:none;transform:translate(-50%,-100%);padding:2px 6px;border-radius:6px;background:rgba(6,12,24,.72);color:#e8f1ff;font:600 11px Inter,system-ui,sans-serif;white-space:nowrap;z-index:3";
+        this.host.appendChild(d);
+        this.labels.set(m.id, d);
+      }
+      const p = m.at.clone().setY(m.at.y + m.up * 2).project(this.camera);
+      const behind = p.z > 1 || p.z < -1;
+      d.style.display = behind ? "none" : "block";
+      d.style.left = `${r.left - h.left + ((p.x + 1) / 2) * r.width}px`;
+      d.style.top = `${r.top - h.top + ((1 - p.y) / 2) * r.height}px`;
+      if (d.textContent !== m.text) d.textContent = m.text;
+    }
+    for (const [id, d] of this.labels) if (!seen.has(id)) { d.remove(); this.labels.delete(id); }
   }
 
   /** 🏠 HUB 5: in a scene, play this one clip of the file (looping); the bar's time and scrubber follow it. */
@@ -1016,8 +1104,10 @@ export class ModelStage {
         L.travelled += go;
         if (L.floor && !this.fallMain) { const g = this.groundAt(p.x, p.z); if (g !== null) p.y += (g - p.y) * Math.min(1, t * 6); }
       }
-    } else if (L.auto) { L.restLeft -= t; if (L.restLeft <= 0) this.lifeMove(); }
-    if (L.auto) {
+    } else if (L.auto && !this.gen) { L.restLeft -= t; if (L.restLeft <= 0) this.lifeMove(); }
+    /* 🌊 SIMVIEW3 part B: in a generated world it lives by its mind (needs, a weighted random pick, why). */
+    if (L.auto && this.gen) this.stepMainMind(t);
+    if (L.auto && !this.gen) {
       L.actLeft -= t;
       if (L.actLeft <= 0) { L.actLeft = actBy(this.status.mood, actAfter(L.r)); const a = pick(L.r, L.sort.acts); if (a && !L.layers.size) this.layerClip(a); }
     }
@@ -1136,12 +1226,24 @@ export class ModelStage {
   }
 
   /** Each frame: every guest lives a step, then no two models stand inside each other (J: "they never overlap"). */
+  /** Every model of the sandbox as a mind sees it (worked out once a frame). */
+  private othersNow: Other[] = [];
+  private hunterOf = new Map<string, number>();
+  private sandboxOthers(): Other[] {
+    const w = this.world, out: Other[] = [];
+    const hunter = (key: string, name: string, r: number) => { let h = this.hunterOf.get(key); if (h === undefined) { h = natureOf(name, r).hunter; this.hunterOf.set(key, h); } return h; };
+    if (w) { const n = w.look.name || "main"; out.push({ id: "main", name: n, at: w.base.clone(), radius: this.mainR * this.sized, dead: this.status.dead, hunter: hunter("main:" + n, n, this.mainR) }); }
+    for (const g of this.guests) out.push({ id: g.id, name: g.name, at: g.base.clone(), radius: g.radius, dead: g.status.dead, hunter: hunter(g.id + g.url, g.name + " " + g.url, g.radius) });
+    return out;
+  }
+
   private stepGuests(dt: number) {
     const ground = (x: number, z: number) => this.groundAt(x, z);
+    this.othersNow = this.sandboxOthers();
     const led = this.followId === "main" ? null : this.guest(this.followId);
     const from = led ? led.base.clone() : null;
     const sel = this.followId;
-    for (const g of this.guests) { g.lookAt = g.id === sel ? () => this.camera.position : null; g.step(dt, ground); }
+    for (const g of this.guests) { g.lookAt = g.id === sel ? () => this.camera.position : null; g.others = () => this.othersNow; g.foeOf ??= (id) => this.foe(id); g.step(dt, ground); }
     const w = this.world;
     const bodies: Body[] = [...(w ? [{ x: w.base.x, z: w.base.z, r: this.mainR * this.sized, fixed: !this.life }] : []), ...this.guests.map((g) => ({ x: g.base.x, z: g.base.z, r: g.radius }))];
     if (separate(bodies)) {
@@ -1177,7 +1279,9 @@ export class ModelStage {
 
   /** J (0g: "click on the sandbox on the floor and it will travel to it"): the model walks there with its own move. */
   walkTo(id: string, x: number, z: number): boolean {
-    if (id !== "main") { const g = this.guest(id); return g ? g.walkTo(x, z) : false; }
+    if (id !== "main") { const g = this.guest(id); if (!g) return false; const ok = g.walkTo(x, z); if (ok) { g.mind.held = true; g.why = "you sent it there"; } return ok; }
+    this.mainHold = 30;
+    this.mainWhy = "you sent it there";
     const L = this.life;
     if (!L || !L.sort.moves.length) return false;
     this.lifeMove();
@@ -2475,6 +2579,8 @@ export class ModelStage {
   }
 
   dispose() {
+    for (const d of this.labels.values()) d.remove();
+    this.labels.clear();
     this.disposed = true;
     cancelAnimationFrame(this.raf);
     this.unwatch();
