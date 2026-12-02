@@ -11,7 +11,8 @@ import { actBy, deathClip, fastMove, freshStatus, hit, moveFor, restBy, revive, 
 import { FALL_FROM, bodyParts, clipFor, fallDamage, inPart, type Scene } from "./scenes";
 import { wearJSpider } from "./looks";
 import { Mind, natureOf, type Choice, type Needs, type Sense } from "./mind";
-import { accelOf, hpFor, makeFighter, massOf, stepFight, takeDodge, takeHit, turnRateOf, windUpOf, type FightEvent, type Fighter } from "./fight";
+import { mcStatsFor } from "./mc";
+import { accelOf, makeFighter, massOf, stepFight, takeDodge, takeHit, turnRateOf, windUpOf, type FightEvent, type Fighter } from "./fight";
 
 type Sort = ReturnType<typeof sortClips>;
 
@@ -285,7 +286,8 @@ export class Guest {
   /** ⚔ FIGHTS: its mass (from its size: radius cubed) and so its health; a hurt one keeps its share. */
   get mass() { return massOf(this.radius); }
   private weigh() {
-    const max = hpFor(this.mass), share = this.status.maxHp ? this.status.hp / this.status.maxHp : 1;
+    /* ⚔ FIGHTS 2: its Minecraft mob's health (mc.ts), in half-hearts. */
+    const max = mcStatsFor(this.name + " " + this.url, this.radius).health, share = this.status.maxHp ? this.status.hp / this.status.maxHp : 1;
     this.status.maxHp = max; this.status.hp = this.status.dead ? 0 : Math.max(1, Math.round(max * share));
   }
   /** Its forward speed now (blocks/s): the rings' "can be heard" grows with it. */
@@ -402,7 +404,7 @@ export class Guest {
         this.go(scared ? "flee" : "fight", foe, true);
         this.why = scared ? `hit by ${blow.from}: running` : `hit by ${blow.from}: fighting back`;
       }
-      if (this.fighter) { this.fighter.hp = this.status.hp; takeHit(this.fighter, blow.hit); }
+      if (this.fighter) { this.fighter.hp = this.status.hp; takeHit(this.fighter, blow.hit); by = this.fighter.lastTaken; if (by <= 0) return false; }
       else { this.base.x += blow.hit.dir[0] * blow.hit.knock * 0.25; this.base.z += blow.hit.dir[1] * blow.hit.knock * 0.25; }
     }
     const killed = hit(this.status, by);
@@ -473,7 +475,7 @@ export class Guest {
     this.foe = foe; this.task = { kind, left: kind === "fight" ? 60 : kind === "chase" ? 14 : 9 }; this.scene = kind; this.strikeLeft = 0;
     if (kind === "fight") {
       const n = this.mind.now() as Record<string, number>;
-      this.fighter = makeFighter({ id: this.id, x: this.base.x, z: this.base.z, heading: this.heading, r: this.radius, walk: this.walkTop(), hp: this.status.hp, maxHp: this.status.maxHp, fear: n.fear ?? 0.2, anger: Math.max(0.45, n.aggression ?? 0.5) }, this.r);
+      this.fighter = makeFighter({ id: this.id, name: this.name + " " + this.url, x: this.base.x, z: this.base.z, heading: this.heading, r: this.radius, walk: this.walkTop(), hp: this.status.hp, maxHp: this.status.maxHp, fear: n.fear ?? 0.2, anger: Math.max(0.45, n.aggression ?? 0.5) }, this.r);
       this.fighter.speed = this.state === "move" ? this.cur : 0;
       this.fightPhase = "";
     } else this.fighter = null;
@@ -730,6 +732,7 @@ export class Guest {
     }
     this.root.position.copy(this.base);
     if (this.floor) this.root.position.y += this.lift * this.size;
+    if (this.fighter) this.root.position.y += this.fighter.y;
     this.root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.heading - this.forward);
     this.mixer.timeScale = pace;
     this.mixer.update(dt);

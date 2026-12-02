@@ -14,6 +14,8 @@
  * harder, is pushed less, and its steps and hits shake the ground further (camera shake and the rings).
  */
 
+import { GROUND_FRICTION, AIR_FRICTION, GRAVITY, AIR_DRAG_Y, TPS, hitDamage, knockback, mcFallDamage, mcStatsFor, meleeKnock, throughIframes, type McStats } from "./mc.ts";
+
 export type Phase = "approach" | "circle" | "windup" | "strike" | "recover" | "backoff" | "stagger" | "dead";
 export type Fighter = {
   id: string;
@@ -38,9 +40,19 @@ export type Fighter = {
   strideLeft: number;
   /** Gap to the foe when the strike set off, and how fast it drives. */
   lunge: number;
+  /** ⚔ FIGHTS 2: its Minecraft numbers (`mc.ts`), and how many world blocks one of its Minecraft blocks is (a
+   *  spider drawn 48× the game's size moves 48× as far: the same fight, filmed bigger). */
+  mc: McStats; scale: number;
+  /** Height over the ground (blocks) and vertical speed (blocks/s); a knockback lifts it, gravity brings it down. */
+  y: number; vy: number; onGround: boolean; peak: number;
+  /** Invulnerability left (s) and the hit that started it (LivingEntity.hurt). */
+  inv: number; lastDmg: number; lastTaken: number;
+  /** Ticks not yet run (its knockback and fall run on the game's 20 ticks a second). */
+  acc: number;
 };
 export type FightEvent =
-  | { kind: "hit"; from: string; to: string; at: [number, number]; gap: number; damage: number; knock: number; dir: [number, number]; mass: number; speed: number; blocked: boolean }
+  | { kind: "hit"; from: string; to: string; at: [number, number]; gap: number; damage: number; knock: number; dir: [number, number]; mass: number; speed: number; blocked: boolean; crit?: boolean; arrow?: boolean }
+  | { kind: "fall"; from: string; to: string; at: [number, number]; damage: number; blocks: number }
   | { kind: "dodge"; from: string; to: string; at: [number, number] }
   | { kind: "whiff"; from: string; to: string; at: [number, number] }
   | { kind: "step"; from: string; at: [number, number]; mass: number; speed: number }
@@ -92,15 +104,23 @@ export function ringsOf(r: number, speed = 0): { sees: number; hears: number; he
   return { sees: round(8 + 8 * r), hears: round(6 + 5 * r), heard: round(clamp((2 + 5 * cbrt(m)) * (0.4 + Math.abs(speed) / 4), 1, 80)), wave: round(waveOf(m)) };
 }
 
-export function makeFighter(o: { id: string; x: number; z: number; heading?: number; r: number; walk: number; hp?: number; maxHp?: number; fear?: number; anger?: number; mass?: number }, rand: () => number = Math.random): Fighter {
+export function makeFighter(o: { id: string; x: number; z: number; heading?: number; r: number; walk: number; hp?: number; maxHp?: number; fear?: number; anger?: number; mass?: number; mc?: McStats; name?: string }, rand: () => number = Math.random): Fighter {
   const mass = o.mass ?? massOf(o.r);
-  const maxHp = o.maxHp ?? hpFor(mass);
+  const mc = o.mc ?? mcStatsFor(o.name ?? o.id, o.r);
+  /* ⚔ FIGHTS 2: health is the Minecraft mob's, in half-hearts. */
+  const maxHp = o.maxHp ?? mc.health;
   return {
     id: o.id, x: o.x, z: o.z, heading: o.heading ?? 0, speed: 0, vx: 0, vz: 0, r: o.r, mass, hp: o.hp ?? maxHp, maxHp,
     walk: Math.max(0, o.walk), phase: "approach", t: 0, fear: clamp(o.fear ?? 0.2, 0, 1), anger: clamp(o.anger ?? 0.5, 0, 1),
     circleDir: rand() < 0.5 ? 1 : -1, telegraph: 0, feint: 0, strideLeft: 0.9 + 0.9 * o.r, lunge: 0,
+    mc, scale: scaleOf(o.r, mc), y: 0, vy: 0, onGround: true, peak: 0, inv: 0, lastDmg: 0, lastTaken: 0, acc: 0,
   };
 }
+
+/** World blocks per Minecraft block for a creature of this radius matched to this mob (never under 1). */
+export const scaleOf = (r: number, mc: McStats) => Math.max(1, (2 * r) / mc.width);
+/** Mobs that leap at their target (LeapAtTargetGoal, y 0.4): a strike from the leap lands falling, a critical. */
+const LEAPS = /spider|wolf/i;
 
 /** The gap between two bodies (negative: they overlap). */
 export const gapOf = (a: { x: number; z: number; r: number }, b: { x: number; z: number; r: number }) => Math.hypot(b.x - a.x, b.z - a.z) - a.r - b.r;
@@ -118,6 +138,7 @@ export function stepFight(f: Fighter, foe: Fighter, dt: number, rand: () => numb
   const wind = windUpOf(f.mass);
   let want = toFoe, wantSpeed = 0, turnK = 1, accelK = 1;
   f.t -= dt;
+  f.inv = Math.max(0, f.inv - dt);
   if (foe.phase === "dead") { f.phase = "recover"; f.t = Math.max(f.t, 0.5); }
   switch (f.phase) {
     case "approach":
@@ -148,6 +169,7 @@ export function stepFight(f: Fighter, foe: Fighter, dt: number, rand: () => numb
         f.t = lungeT;
         f.lunge = Math.max(f.walk * 1.6, (Math.max(0, gap) + 0.05) / lungeT * 1.15);
         f.speed = Math.max(f.speed, f.lunge * 0.6);
+        if (LEAPS.test(f.mc.as) && f.onGround) { f.vy = 0.4 * TPS * f.scale; f.onGround = false; f.peak = f.y; }
       }
       break;
     case "strike":
@@ -199,12 +221,29 @@ function move(f: Fighter, want: number, wantSpeed: number, dt: number, turnK: nu
   const target = wantSpeed * (Math.abs(turn) > 1.2 ? 0.35 : 1);
   const a = accelOf(f.mass) * accelK * dt;
   f.speed += clamp(target - f.speed, -a, a);
-  const kx = f.vx * dt, kz = f.vz * dt;
-  f.x += Math.sin(f.heading) * f.speed * dt + kx;
-  f.z += Math.cos(f.heading) * f.speed * dt + kz;
-  const decay = Math.exp(-dt * 4);
-  f.vx *= decay; f.vz *= decay;
-  if (Math.hypot(f.vx, f.vz) < 0.02) f.vx = f.vz = 0;
+  f.x += Math.sin(f.heading) * f.speed * dt;
+  f.z += Math.cos(f.heading) * f.speed * dt;
+  /* ⚔ FIGHTS 2: knockback and falls on the game's ticks (mc.ts: gravity 0.08, drag 0.98, friction 0.546 / 0.91). */
+  const x0 = f.x, z0 = f.z;
+  f.acc += dt;
+  while (f.acc >= 1 / TPS) {
+    f.acc -= 1 / TPS;
+    const k = f.scale, step = 1 / TPS;
+    f.x += f.vx * step; f.z += f.vz * step;
+    if (!f.onGround || f.vy > 0) {
+      f.y += f.vy * step;
+      if (f.y <= 0) {
+        f.y = 0; f.vy = 0; f.onGround = true;
+        const blocks = (f.peak - 0) / k, dmg = mcFallDamage(blocks);
+        if (dmg > 0) { f.hp = Math.max(0, f.hp - dmg); out.push({ kind: "fall", from: f.id, to: f.id, at: [f.x, f.z], damage: dmg, blocks: Math.round(blocks * 100) / 100 }); if (f.hp <= 0) f.phase = "dead"; }
+        f.peak = 0;
+      } else { f.onGround = false; f.peak = Math.max(f.peak, f.y); f.vy = ((f.vy / (TPS * k)) - GRAVITY) * AIR_DRAG_Y * TPS * k; }
+    }
+    const fr = f.onGround ? GROUND_FRICTION : AIR_FRICTION;
+    f.vx *= fr; f.vz *= fr;
+    if (Math.hypot(f.vx, f.vz) < 0.01 * k) f.vx = f.vz = 0;
+  }
+  const kx = f.x - x0, kz = f.z - z0;
   f.strideLeft -= Math.abs(f.speed) * dt + Math.hypot(kx, kz);
   if (f.strideLeft <= 0) { f.strideLeft = 0.9 + 0.9 * f.r; out.push({ kind: "step", from: f.id, at: [f.x, f.z], mass: f.mass, speed: Math.abs(f.speed) }); }
 }
@@ -215,17 +254,14 @@ function resolveStrike(f: Fighter, foe: Fighter, gap: number, rand: () => number
   const nx = (foe.x - f.x), nz = (foe.z - f.z), n = Math.max(1e-6, Math.hypot(nx, nz));
   const dir: [number, number] = [nx / n, nz / n];
   const at: [number, number] = [f.x + dir[0] * (n - foe.r), f.z + dir[1] * (n - foe.r)];
+  /* ⚔ FIGHTS 2: no mob blocks in the game; a ready one may still sidestep (a miss). */
   if (ready) {
     const nimble = 0.3 / (1 + cbrt(foe.mass));
-    const dodge = clamp(0.08 + nimble + 0.3 * foe.fear * (f.mass > foe.mass ? 1.3 : 0.7), 0, 0.5);
-    const block = clamp(0.1 + 0.25 * foe.anger * (foe.mass >= f.mass ? 1 : 0.5), 0, 0.4);
-    const roll = rand();
-    if (roll < dodge) return { kind: "dodge", from: f.id, to: foe.id, at };
-    if (roll < dodge + block) {
-      return { kind: "hit", from: f.id, to: foe.id, at, gap, damage: Math.round(damageOf(f.mass) * 0.3 * 10) / 10, knock: knockOf(f.mass, foe.mass, 0.5), dir, mass: f.mass, speed: f.speed, blocked: true };
-    }
+    const dodge = clamp(0.05 + nimble + 0.25 * foe.fear * (f.mass > foe.mass ? 1.3 : 0.7), 0, 0.5);
+    if (rand() < dodge) return { kind: "dodge", from: f.id, to: foe.id, at };
   }
-  return { kind: "hit", from: f.id, to: foe.id, at, gap, damage: damageOf(f.mass), knock: knockOf(f.mass, foe.mass), dir, mass: f.mass, speed: f.speed, blocked: false };
+  const crit = !f.onGround && f.vy < 0;
+  return { kind: "hit", from: f.id, to: foe.id, at, gap, damage: hitDamage(f.mc.damage, crit, foe.mc.armor, foe.mc.toughness), knock: meleeKnock(f.mc.attackKb), dir, mass: f.mass, speed: f.speed, blocked: false, crit };
 }
 
 /**
@@ -234,13 +270,21 @@ function resolveStrike(f: Fighter, foe: Fighter, gap: number, rand: () => number
  */
 export function takeHit(t: Fighter, e: Extract<FightEvent, { kind: "hit" }>): boolean {
   if (t.phase === "dead") return false;
-  t.hp = Math.max(0, t.hp - e.damage);
-  t.vx += e.dir[0] * e.knock; t.vz += e.dir[1] * e.knock;
+  /* ⚔ FIGHTS 2: within 0.5 s of a hit only a stronger one counts, by its difference, and none knocks back. */
+  const r = throughIframes(t.inv, t.lastDmg, e.damage);
+  t.inv = r.left; t.lastDmg = r.last; t.lastTaken = r.take;
+  if (r.take <= 0) return false;
+  t.hp = Math.max(0, Math.round((t.hp - r.take) * 100) / 100);
+  if (r.knock) {
+    const k = t.scale * TPS, v = knockback([t.vx / k, t.vy / k, t.vz / k], e.dir[0], e.dir[1], e.knock, t.mc.kbRes, t.onGround);
+    t.vx = v[0] * k; t.vz = v[2] * k;
+    if (v[1] > 0 && t.onGround) { t.vy = v[1] * k; t.onGround = false; t.peak = t.y; }
+  }
   t.fear = clamp(t.fear + 0.12 * (e.mass / (e.mass + t.mass)) * 2, 0, 1);
   t.anger = clamp(t.anger + 0.08, 0, 1);
   t.telegraph = 0;
   if (t.hp <= 0) { t.phase = "dead"; t.speed = 0; return true; }
-  if (!e.blocked) { t.phase = "stagger"; t.t = 0.25 + 0.06 * e.knock; t.speed = 0; }
+  if (r.knock) { t.phase = "stagger"; t.t = 0.5; t.speed = 0; }
   return false;
 }
 /** A dodge: it hops aside (a quick push across the blow). */

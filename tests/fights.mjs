@@ -40,7 +40,7 @@ const byM = mh.filter((x) => x.from === "mammoth").map((x) => x.knock), byO = mh
 const avg = (l) => l.reduce((s, v) => s + v, 0) / Math.max(1, l.length);
 check("3. Knockback is larger for the heavier striker", kHeavy > kLight * 2 && t1.vx > t2.vx * 2 && avg(byM) > avg(byO) * 2, `knock ${kHeavy.toFixed(2)} vs ${kLight.toFixed(2)}; in the mammoth fights ${avg(byM).toFixed(2)} vs ${avg(byO).toFixed(2)}`);
 
-const N = 60;
+const N = 90; /* ⚔ FIGHTS 2: Minecraft's health (a guardian 30 vs an elder guardian 80) makes fights longer. */
 const deaths = runs.map((r) => ({ pair: `${r.a}-${r.b}#${r.s}`, at: r.deadAt, winner: r.winner, hp: r.events.some((x) => x.kind === "hit" && x.damage > 0) }));
 check(`4. Health drops and a death happens in every 1v1 within ${N} s`, deaths.every((d) => d.hp && d.at !== null && d.at < N), JSON.stringify(deaths.map((d) => `${d.pair}:${d.at === null ? "none" : d.at.toFixed(1) + "s " + d.winner}`)));
 const both = runs.filter((r) => new Set(r.events.filter((x) => x.kind === "hit" || x.kind === "dodge" || x.kind === "whiff").map((x) => x.from)).size === 2).length;
