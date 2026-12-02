@@ -1,0 +1,51 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T07:00:00Z",
+  "added": [
+    {
+      "words": "Your questions see what you judged: each take shows Pick ✓, Bad ✗ or Try again ↻ wherever you gave it (model view included), with 'n of N judged'",
+      "where": "[data-qbox-judged-count]",
+      "open": [],
+      "in": "C-Panel → To look at",
+      "explain": "You judged L1 to L4 in the model view and the questions never recognised it."
+    },
+    {
+      "words": "Point at a take in a question to judge it right there: Pick, Bad attempt or Try again",
+      "where": "[data-qbox-judge]",
+      "open": [],
+      "in": "C-Panel → To look at",
+      "explain": "You said these are iterations to be judged, not choices."
+    },
+    {
+      "words": "When every take is judged the question says 'Done: waiting for the chat to make the next grid' and stops waiting on you",
+      "where": "[data-qbox-done]",
+      "open": [],
+      "in": "C-Panel, Lanterns › Questions, everywhere questions show",
+      "explain": "You asked to see which ones a chat already has your judgement on, and that it's waiting for the whole grid."
+    },
+    {
+      "words": "Mark answered closes a question you already answered somewhere else and tells its chat",
+      "where": "[data-qbox-mark]",
+      "open": [],
+      "in": "C-Panel → To look at",
+      "explain": "You asked to mark some as already answered since none of them saw it."
+    },
+    {
+      "words": "Answer ▸ on a round in the Lanterns folders opens its whole question: what it asks, every option with its picture, picks, Send, Scrap all",
+      "where": "[data-qcards-answer]",
+      "open": [],
+      "in": "C-Panel → Lanterns folders, on each round",
+      "explain": "You said there was no proper question page for the chats' questions, only folder tiles with answer counts."
+    },
+    {
+      "words": "A round or question opened over the board is solid: the page behind no longer shows through or overlaps it",
+      "where": "[data-board-stage]",
+      "open": [],
+      "in": "The board, with a round open",
+      "explain": "You saw a weird overlap: the question view drawn see-through over Lanterns › Models."
+    }
+  ],
+  "removed": [
+    { "words": "Opening a model no longer opens the Lanterns folders by itself; they open only from their own button" }
+  ]
+}

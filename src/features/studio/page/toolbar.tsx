@@ -1,5 +1,6 @@
 "use client";
 import * as React from "react";
+import { createPortal } from "react-dom";
 import { Camera, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Ellipsis, Eye, EyeOff, History, Link2, Link2Off, Monitor, PanelLeft, PauseCircle, PlayCircle, Search, Sparkle, Smartphone, Square, Tablet, TriangleDashed, ZoomIn, ZoomOut } from "lucide-react";
 import { HistoryControls } from "../HistoryControls";
 import { CaptureSiteDoor } from "../CaptureSiteDialog";
@@ -25,6 +26,26 @@ import { pressSidePanel, useAgents } from "@/features/agents/store";
 import { setBoardMotion, useBoardMotion } from "../board/themeDraw";
 import { useConsoleOn } from "@/features/console/ControlConsole";
 
+/** 🧭 ONEBAR: the app bar's centre and its ⋯'s tools row, once the bar is drawn; null on a narrow window. */
+function useOneBar(on: boolean): { centre: HTMLElement; more: HTMLElement } | null {
+  const [t, setT] = React.useState<{ centre: HTMLElement; more: HTMLElement } | null>(null);
+  React.useEffect(() => {
+    if (!on) { setT(null); return; }
+    const find = () => {
+      const centre = document.querySelector<HTMLElement>("[data-topbar-centre]");
+      const more = document.querySelector<HTMLElement>("[data-topbar-more-tools]");
+      if (!centre || !more) return false;
+      setT((p) => (p?.centre === centre && p.more === more ? p : { centre, more }));
+      return true;
+    };
+    /* Found, then looked at again now and then: a bar drawn afresh (another route and back) gets the tools again. */
+    find();
+    const id = setInterval(find, 1000);
+    return () => clearInterval(id);
+  }, [on]);
+  return t;
+}
+
 export function Toolbar({ libraryOpen, onToggleLibrary }: { libraryOpen: boolean; onToggleLibrary: () => void }) {
   const iface = useInterfaceOpen();
   const agentsOpen = useAgents((s) => s.open);
@@ -49,6 +70,8 @@ export function Toolbar({ libraryOpen, onToggleLibrary }: { libraryOpen: boolean
   const mode = useStudio((s) => s.mode);
   /* 🕹 CONSOLE (J, 27 Nov 2026): on a wide window the tools live in the control console at the bottom. */
   const inConsole = useConsoleOn();
+  /* 🧭 ONEBAR: where the app's one bar takes this bar's navigation and tools (wide windows only). */
+  const oneBar = useOneBar(wideSettings);
 
   // In Preview the board is the site, so the drawing tools have nothing to act on.
   if (mode === "preview") {
@@ -120,6 +143,149 @@ export function Toolbar({ libraryOpen, onToggleLibrary }: { libraryOpen: boolean
    * eight sizes from 640 up, because a ladder that is merely written down is
    * a comment, not a guarantee.
    */
+  /* 🧭 ONEBAR (J, 2 Dec 2026: "convert the two top bars we have into one"): on a wide window the bar's navigation
+     stands in the centre of the app's one bar and every other tool in that bar's ⋯ (`core/shell/TopBar.tsx`); no
+     second row is drawn. Below md (phones) the row stays as it was. */
+  const centre = (
+    <>
+        <HomeKey />
+        <SiteHead />
+        <span className="mx-1 hidden h-4 w-px bg-border md:block" />
+        <PageChips />
+    </>
+  );
+  const rest = (
+    <>
+        <span className="mx-1 hidden h-4 w-px bg-border md:block" />
+        {/* 🪐 SKY (J, 18 Nov, edit 3): with a coordinator's panel open, this key is that panel's: off puts the coordinator on the whole screen. */}
+        <Tooltip content={agentsOpen ? (sideOn ? "Put the coordinator on the whole screen" : "Bring the coordinator back beside the board") : libraryOpen ? "Hide the side panel" : "Show the side panel"} shortcut="l">
+          <Button variant={sideOn ? "subtle" : "ghost"} size="iconXs" aria-label="Toggle the side panel" aria-pressed={sideOn} data-agents-manager-open={agentsOpen && sideOn ? "" : undefined} onClick={() => { if (!pressSidePanel()) onToggleLibrary(); }}>
+            <PanelLeft />
+          </Button>
+        </Tooltip>
+        <span className="mx-1 hidden h-4 w-px bg-border md:block" />
+        {inConsole ? null : (<>
+        <ToolPicker tool={tool} setTool={setTool} />
+        {/* Draw a space, with its name on it: the one tool the owner could not find again once an import stopped opening it (`tests/space-command.mjs`). */}
+        <button
+          type="button"
+          data-draw-space-button=""
+          aria-label="Draw a space"
+          aria-pressed={tool === "space"}
+          title="Draw a space (S): draw a closed shape on the page, and its panel opens on the right"
+          onClick={() => setTool(tool === "space" ? "select" : "space")}
+          className={cn("tactile ml-1 hidden h-6 shrink-0 items-center gap-1 rounded-md border px-1.5 md:inline-flex text-small [&_svg]:size-3.5", tool === "space" ? "border-[oklch(0.62_0.19_25)] text-fg" : "border-border text-fg-muted hover:text-fg")}
+        >
+          <TriangleDashed />
+          {/* Below 768 the button is not in the bar at all: the tool picker
+              holds Draw a space too, and S takes it; on a phone-wide bar the
+              button cost Preview and Finish a third row
+              (`tests/phone-way-out.mjs`). And while the pen's row is out, the
+              word waits for a wide bar: at 1281 the row and the word left the
+              search no room for its own words (`tests/menu-pass.mjs`). */}
+          <span className={tool === "pen" || tool === "arrow" ? "hidden 2xl:inline" : "inline"}>Draw a space</span>
+        </button>
+  
+        {/* The tool in hand, and its own settings: the pen's colour, the select tool's checkbox. See `toolOptions.tsx`. */}
+        <ToolOptions tool={tool} />
+        </>)}
+  
+        <span className="mx-1 hidden h-4 w-px bg-border md:block" />
+        {/* 🔀 SWITCH: an Interface's screens have no device widths. */}
+        {iface ? null : <DeviceSwitch width={frameWidth} />}
+        <CompanionToggle />
+        {/* 🎯 CPFILES (J's mark 1, 27 Nov): Focus's wheel moved into the C-Panel (agents/coordpanel/cycler/Cycler.tsx). */}
+  
+        {/*
+          The search for a tool, in the row of tools.
+  
+          It was in the window's chrome a floor above, which is where an app
+          puts a search for its own pages — and this one searches the things on
+          this bar. It sits where the hand already is, between the devices and
+          the menu's own switch.
+        */}
+        {/*
+          The spacer that pushes the search to the right — and, on a wrapping
+          bar, the thing that made a third row.
+          `flex-1` on a zero-width span takes every pixel left on its line, so
+          everything after it breaks. Measured at 375: the bar was 109px in
+          three rows, with Finish alone on the last one, while its content came
+          to about 583 — a comfortable two rows of 371. It was not full; it was
+          being pushed. Below md there is no room to push anything anyway, so
+          the spacer only exists from md up, where the bar is one row again.
+        */}
+        <span className="hidden flex-1 md:block xl:hidden" />
+        <SearchTools />
+  
+        {/* The part menu's edge and the wires are in More now, with the other
+            controls that are rarely pressed: the bar had about twenty small
+            icons and these were the least used (`tests/decide-count.mjs`). */}
+        {/* Undo and redo, each naming its step, and the list of steps behind them (`HistoryControls.tsx`). */}
+        <HistoryControls />
+  
+        {/* `shrink-0` so the three are one thing. Cut in half is the worst of
+            the three states: at 375 the minus was on screen and the plus was
+            not, which is a control that can only make the page smaller. */}
+        <div className="ml-1 flex shrink-0 items-center gap-0.5 rounded-md border border-border bg-elevated px-0.5">
+          <Button variant="ghost" size="iconXs" aria-label="Zoom out" onClick={() => useStudio.getState().setZoom(zoom * 0.9)}>
+            <ZoomOut />
+          </Button>
+          <button
+            type="button"
+            aria-label="Fit in view"
+            title="Fit in view"
+            data-fit-readout=""
+            /* The number is the nominal zoom (J's working size reads 100%, `store/model.ts#BASE_ZOOM`); the page is drawn at nominal × 1.21, and that scale is here for an agent or a test to read, not guess (EDIT-ISSUES #54). */
+            data-zoom-drawn={(zoom * BASE_ZOOM).toFixed(2)}
+            onClick={() => useStudio.getState().requestFit()}
+            /* Rung 3 of the ladder above said this goes below lg and the minus
+               and plus stay. It stays at every width now, and the ladder says
+               so: it is not only a readout, it is the one press that puts the
+               page back where it fits, and a way back that is not on screen is
+               not a way back. Forty pixels, and the row wraps to hold them.
+  
+               It is the only one now. The Fit button beside it is gone, and so
+               is the timeline's own "centre" in the corner: the zoom it shows
+               is the same number on both surfaces, so one press fits the board
+               or settles the timeline, whichever is in front. */
+            className="num block w-10 text-center text-small text-fg-muted hover:text-fg"
+          >
+            {Math.round(zoom * 100)}%
+          </button>
+          <Button variant="ghost" size="iconXs" aria-label="Zoom in" onClick={() => useStudio.getState().setZoom(zoom * 1.1)}>
+            <ZoomIn />
+          </Button>
+        </div>
+  
+        {/* The two ways out of Design, at the end of the bar and in that order:
+            look at it, then finish it. */}
+        <span className="mx-1 hidden h-4 w-px bg-border md:block" />
+        {/* An Interface build is pictures of screens: no motion to play, and no site to capture (J, 18 Nov 2026). */}
+        {iface ? null : <MotionSwitch />}
+        <DecideCount />
+        <MoreTools folding={folding} shape={shape} menuOpen={menuOpen} showWires={showWires} zoom={zoom} tool={tool} inkHue={inkHue} onUpdates={() => setUpdatesOpen(true)} />
+        {/* THE WAY IN, and it lives in the bar because a row above the board
+            would move the board — which is the one thing the Builder promises
+            not to do, and it moved a drawn space out from under a suite that
+            draws by coordinate. He made a fresh site, went looking for a way
+            to pull a repository into it, searched the palette for "import"
+            and for "site", and there was none: the Builds page's field only
+            binds where Publish pushes, and the GitHub control draws nothing
+            at all until a site already has a repository or a token. */}
+        {/* On a phone-wide bar Capture sits behind More tools: in the bar it
+            helped push Preview and Finish onto a third row
+            (`tests/phone-way-out.mjs`). Bring stays, being the way in on a
+            phone too (`tests/bring-repo-door.mjs`). The capture dialog stays
+            mounted either way; it is drawn in a portal, and More opens it. */}
+        {iface ? null : <CaptureSiteDoor hidden />}
+        <UpdatesToggle open={updatesOpen} onOpenChange={setUpdatesOpen} />
+        {iface ? null : <PreviewToggle />}
+        {/* Finish (the way into the timeline) is a command now; on the timeline its key stays, as the way back to the board.
+            The Agents key moved up into the top bar, at its far left (J's Mark up, 17 Nov 2026; `BuilderLead`). */}
+        {mode === "book" ? <ProcessCounter /> : null}
+    </>
+  );
+  if (oneBar) return <>{createPortal(<div data-onebar-nav="" className="flex min-w-0 items-center gap-1">{centre}</div>, oneBar.centre)}{createPortal(rest, oneBar.more)}</>;
   return (
     <div
       data-studio-bar=""
@@ -153,137 +319,8 @@ export function Toolbar({ libraryOpen, onToggleLibrary }: { libraryOpen: boolean
         "[&_button]:min-h-9 [&_button]:min-w-9 md:[&_button]:min-h-0 md:[&_button]:min-w-0",
       )}
     >
-      <HomeKey />
-      <SiteHead />
-      <span className="mx-1 hidden h-4 w-px bg-border md:block" />
-      <PageChips />
-      <span className="mx-1 hidden h-4 w-px bg-border md:block" />
-      {/* 🪐 SKY (J, 18 Nov, edit 3): with a coordinator's panel open, this key is that panel's: off puts the coordinator on the whole screen. */}
-      <Tooltip content={agentsOpen ? (sideOn ? "Put the coordinator on the whole screen" : "Bring the coordinator back beside the board") : libraryOpen ? "Hide the side panel" : "Show the side panel"} shortcut="l">
-        <Button variant={sideOn ? "subtle" : "ghost"} size="iconXs" aria-label="Toggle the side panel" aria-pressed={sideOn} data-agents-manager-open={agentsOpen && sideOn ? "" : undefined} onClick={() => { if (!pressSidePanel()) onToggleLibrary(); }}>
-          <PanelLeft />
-        </Button>
-      </Tooltip>
-      <span className="mx-1 hidden h-4 w-px bg-border md:block" />
-      {inConsole ? null : (<>
-      <ToolPicker tool={tool} setTool={setTool} />
-      {/* Draw a space, with its name on it: the one tool the owner could not find again once an import stopped opening it (`tests/space-command.mjs`). */}
-      <button
-        type="button"
-        data-draw-space-button=""
-        aria-label="Draw a space"
-        aria-pressed={tool === "space"}
-        title="Draw a space (S): draw a closed shape on the page, and its panel opens on the right"
-        onClick={() => setTool(tool === "space" ? "select" : "space")}
-        className={cn("tactile ml-1 hidden h-6 shrink-0 items-center gap-1 rounded-md border px-1.5 md:inline-flex text-small [&_svg]:size-3.5", tool === "space" ? "border-[oklch(0.62_0.19_25)] text-fg" : "border-border text-fg-muted hover:text-fg")}
-      >
-        <TriangleDashed />
-        {/* Below 768 the button is not in the bar at all: the tool picker
-            holds Draw a space too, and S takes it; on a phone-wide bar the
-            button cost Preview and Finish a third row
-            (`tests/phone-way-out.mjs`). And while the pen's row is out, the
-            word waits for a wide bar: at 1281 the row and the word left the
-            search no room for its own words (`tests/menu-pass.mjs`). */}
-        <span className={tool === "pen" || tool === "arrow" ? "hidden 2xl:inline" : "inline"}>Draw a space</span>
-      </button>
-
-      {/* The tool in hand, and its own settings: the pen's colour, the select tool's checkbox. See `toolOptions.tsx`. */}
-      <ToolOptions tool={tool} />
-      </>)}
-
-      <span className="mx-1 hidden h-4 w-px bg-border md:block" />
-      {/* 🔀 SWITCH: an Interface's screens have no device widths. */}
-      {iface ? null : <DeviceSwitch width={frameWidth} />}
-      <CompanionToggle />
-      {/* 🎯 CPFILES (J's mark 1, 27 Nov): Focus's wheel moved into the C-Panel (agents/coordpanel/cycler/Cycler.tsx). */}
-
-      {/*
-        The search for a tool, in the row of tools.
-
-        It was in the window's chrome a floor above, which is where an app
-        puts a search for its own pages — and this one searches the things on
-        this bar. It sits where the hand already is, between the devices and
-        the menu's own switch.
-      */}
-      {/*
-        The spacer that pushes the search to the right — and, on a wrapping
-        bar, the thing that made a third row.
-        `flex-1` on a zero-width span takes every pixel left on its line, so
-        everything after it breaks. Measured at 375: the bar was 109px in
-        three rows, with Finish alone on the last one, while its content came
-        to about 583 — a comfortable two rows of 371. It was not full; it was
-        being pushed. Below md there is no room to push anything anyway, so
-        the spacer only exists from md up, where the bar is one row again.
-      */}
-      <span className="hidden flex-1 md:block xl:hidden" />
-      <SearchTools />
-
-      {/* The part menu's edge and the wires are in More now, with the other
-          controls that are rarely pressed: the bar had about twenty small
-          icons and these were the least used (`tests/decide-count.mjs`). */}
-      {/* Undo and redo, each naming its step, and the list of steps behind them (`HistoryControls.tsx`). */}
-      <HistoryControls />
-
-      {/* `shrink-0` so the three are one thing. Cut in half is the worst of
-          the three states: at 375 the minus was on screen and the plus was
-          not, which is a control that can only make the page smaller. */}
-      <div className="ml-1 flex shrink-0 items-center gap-0.5 rounded-md border border-border bg-elevated px-0.5">
-        <Button variant="ghost" size="iconXs" aria-label="Zoom out" onClick={() => useStudio.getState().setZoom(zoom * 0.9)}>
-          <ZoomOut />
-        </Button>
-        <button
-          type="button"
-          aria-label="Fit in view"
-          title="Fit in view"
-          data-fit-readout=""
-          /* The number is the nominal zoom (J's working size reads 100%, `store/model.ts#BASE_ZOOM`); the page is drawn at nominal × 1.21, and that scale is here for an agent or a test to read, not guess (EDIT-ISSUES #54). */
-          data-zoom-drawn={(zoom * BASE_ZOOM).toFixed(2)}
-          onClick={() => useStudio.getState().requestFit()}
-          /* Rung 3 of the ladder above said this goes below lg and the minus
-             and plus stay. It stays at every width now, and the ladder says
-             so: it is not only a readout, it is the one press that puts the
-             page back where it fits, and a way back that is not on screen is
-             not a way back. Forty pixels, and the row wraps to hold them.
-
-             It is the only one now. The Fit button beside it is gone, and so
-             is the timeline's own "centre" in the corner: the zoom it shows
-             is the same number on both surfaces, so one press fits the board
-             or settles the timeline, whichever is in front. */
-          className="num block w-10 text-center text-small text-fg-muted hover:text-fg"
-        >
-          {Math.round(zoom * 100)}%
-        </button>
-        <Button variant="ghost" size="iconXs" aria-label="Zoom in" onClick={() => useStudio.getState().setZoom(zoom * 1.1)}>
-          <ZoomIn />
-        </Button>
-      </div>
-
-      {/* The two ways out of Design, at the end of the bar and in that order:
-          look at it, then finish it. */}
-      <span className="mx-1 hidden h-4 w-px bg-border md:block" />
-      {/* An Interface build is pictures of screens: no motion to play, and no site to capture (J, 18 Nov 2026). */}
-      {iface ? null : <MotionSwitch />}
-      <DecideCount />
-      <MoreTools folding={folding} shape={shape} menuOpen={menuOpen} showWires={showWires} zoom={zoom} tool={tool} inkHue={inkHue} onUpdates={() => setUpdatesOpen(true)} />
-      {/* THE WAY IN, and it lives in the bar because a row above the board
-          would move the board — which is the one thing the Builder promises
-          not to do, and it moved a drawn space out from under a suite that
-          draws by coordinate. He made a fresh site, went looking for a way
-          to pull a repository into it, searched the palette for "import"
-          and for "site", and there was none: the Builds page's field only
-          binds where Publish pushes, and the GitHub control draws nothing
-          at all until a site already has a repository or a token. */}
-      {/* On a phone-wide bar Capture sits behind More tools: in the bar it
-          helped push Preview and Finish onto a third row
-          (`tests/phone-way-out.mjs`). Bring stays, being the way in on a
-          phone too (`tests/bring-repo-door.mjs`). The capture dialog stays
-          mounted either way; it is drawn in a portal, and More opens it. */}
-      {iface ? null : <CaptureSiteDoor hidden />}
-      <UpdatesToggle open={updatesOpen} onOpenChange={setUpdatesOpen} />
-      {iface ? null : <PreviewToggle />}
-      {/* Finish (the way into the timeline) is a command now; on the timeline its key stays, as the way back to the board.
-          The Agents key moved up into the top bar, at its far left (J's Mark up, 17 Nov 2026; `BuilderLead`). */}
-      {mode === "book" ? <ProcessCounter /> : null}
+      {centre}
+      {rest}
     </div>
   );
 }

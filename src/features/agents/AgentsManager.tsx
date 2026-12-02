@@ -58,7 +58,8 @@ import { RoundGrid, RoundSwap, SafePicture, SwapButton, hasTakes, hoverTake, ope
 import { bigOnOpen, picksAnswer, togglePick, withWordQuestions, useShownOption, useWantOption, wantOption } from "./shownOption";
 import { QuestionInChat } from "./coordpanel/QuestionInChat";
 import { Workspace } from "@/features/studio/Workspace";
-import { managerShown, readLanes, setPrivate, useLive, usePrivate } from "./feed";
+import { answeredHere, managerShown, readLanes, setPrivate, useLive, usePrivate } from "./feed";
+import { MARKED, scrapWords } from "../hub/askState";
 import { badgeOf, scrub } from "./privacy";
 import { closeDock, closeManager, useAgents } from "./store";
 import { ColourDrop } from "./coordpanel/ColourDrop";
@@ -915,8 +916,13 @@ function LookStack({ chat, items, shown, filled, onShow, onFill, onQuestion, onL
    wasting space"): the chat's line box that SETPICK 3 put under an open round is gone; the column's own message box
    addresses that chat while its round is open (`toChat` on MessageVoid). */
 
+/** ❓ QFIX2 item 3: a chat that is over: done, archived, or on a retired coordinator. */
+function chatOver(feed: LanesFeed | null, who: LaneChat): boolean {
+  if (who.state === "done" || isArchived(who)) return true;
+  return !!feed?.coordinators.some((c) => c.retired && (c.id === who.id || c.chats.some((x) => x.id === who.id)));
+}
 /** The cube opened over the column: the things to look at, and the picture rounds (which open as slides). */
-function CubePage({ feed, chat, asks: waiting, onAsk, base, away, picked = null, onPick, onBack, onSlide, onCheck, onChoose, onDelete, slides = [], stack }: { /** 🧩 SETPICK 3: the open slides (for each one's thumbnail), and what the one card's presses do. */ slides?: Slide[]; /** 🧩 SETPICK 4 part G: what this cube holds, newest first (`cubesOf`), and how a question of it opens. */ asks: Ask[]; onAsk?: (id: string) => void; stack?: { shown: string | null; filled: boolean; onShow: (id: string) => void; onFill: (id: string, on: boolean) => void; onQuestion: (id: string) => void; onLine: (id: string) => void; /** 💬 QHUB6 Part 3. */ pinned: string | null; onPreview: (id: string | null) => void; onOpen: (sl: Slide) => void; /** 🔍 ONE TAKE */ onOpenOne?: (sl: Slide, key: string) => void; onAnswer: (sl: Slide, answer: string) => Promise<string> }; feed: LanesFeed; chat: LaneChat; base: string; away?: boolean; picked?: string | null; onPick?: (id: string) => void; onBack: () => void; onSlide: (id: string) => void; onCheck: (id: string) => Promise<string>; onChoose: (roundId: string, key: string) => Promise<string>; onDelete: (id: string) => void }) {
+function CubePage({ feed, chat, asks: waiting, onAsk, base, away, picked = null, onPick, onBack, onSlide, onCheck, onChoose, onDelete, slides = [], stack }: { /** 🧩 SETPICK 3: the open slides (for each one's thumbnail), and what the one card's presses do. */ slides?: Slide[]; /** 🧩 SETPICK 4 part G: what this cube holds, newest first (`cubesOf`), and how a question of it opens. */ asks: Ask[]; onAsk?: (id: string) => void; stack?: { shown: string | null; filled: boolean; onShow: (id: string) => void; onFill: (id: string, on: boolean) => void; onQuestion: (id: string) => void; onLine: (id: string) => void; /** 💬 QHUB6 Part 3. */ pinned: string | null; onPreview: (id: string | null) => void; onOpen: (sl: Slide) => void; /** 🔍 ONE TAKE */ onOpenOne?: (sl: Slide, key: string) => void; onAnswer: (sl: Slide, answer: string) => Promise<string>; /** ❓ QFIX2: Scrap all. */ onScrap: (sl: Slide, why: string) => Promise<string>; /** ❓ QFIX2 item 8: Mark answered. */ onMark: (sl: Slide) => Promise<string> }; feed: LanesFeed; chat: LaneChat; base: string; away?: boolean; picked?: string | null; onPick?: (id: string) => void; onBack: () => void; onSlide: (id: string) => void; onCheck: (id: string) => Promise<string>; onChoose: (roundId: string, key: string) => Promise<string>; onDelete: (id: string) => void }) {
   const { checks } = cubeOf(feed, chat);
   const rounds = React.useMemo(() => waiting.flatMap((a) => (a.kind === "round" ? [a.r] : [])), [waiting]);
   const [said, setSaid] = React.useState<Record<string, string>>({});
@@ -945,7 +951,7 @@ function CubePage({ feed, chat, asks: waiting, onAsk, base, away, picked = null,
     const sl = boxSlides.get(a.id);
     if (!sl) return [];
     const who = sl.chat ?? chat;
-    return [{ id: a.id, kind: a.kind, title: sl.title, chat: who.id, code: who.code || who.name, icon: iconOf(who.emoji || "💬"), tone: tones.get(who.id) ?? ownColour(who), at: askTime(a), multi: a.kind === "question" && a.d.multi !== false,
+    return [{ id: a.id, kind: a.kind, title: sl.title, chat: who.id, code: who.code || who.name, icon: iconOf(who.emoji || "💬"), tone: tones.get(who.id) ?? ownColour(who), at: askTime(a), multi: true, old: chatOver(feed, who),
       options: optionsOf(sl).map((o) => ({ key: o.key, label: o.label, desc: o.desc, still: o.picture && pictureKind(o.picture) === "image" && base ? pictureUrl(base, o.picture) : "", take: takeOf(o, HELPER_ORIGIN) })) }];
   }), [waiting, boxSlides, chat, tones, base]);
   const small: React.CSSProperties = { height: 26, padding: "0 10px", borderRadius: 8, fontSize: 11.5, fontWeight: 700, color: INK, background: "rgba(255,255,255,.14)", border: "1px solid rgba(255,255,255,.3)" };
@@ -957,7 +963,9 @@ function CubePage({ feed, chat, asks: waiting, onAsk, base, away, picked = null,
           docked, a round is one line here and opens in place of the board, the same view as everywhere else. */}
       {away && stack && boxes.length ? <QuestionStack boxes={boxes} open={stack.pinned} onPreview={stack.onPreview} onOpen={(id) => { const sl = boxSlides.get(id); if (sl) stack.onOpen(sl); }}
         onOpenOne={(id, key) => { const sl = boxSlides.get(id); if (!sl) return; if (stack.onOpenOne) stack.onOpenOne(sl, key); else stack.onOpen(sl); }}
-        onChoose={(id, answer) => { const sl = boxSlides.get(id); return sl ? stack.onAnswer(sl, answer) : Promise.resolve("Not sent: that question is gone."); }} onLine={stack.onLine} /> : null}
+        onChoose={(id, answer) => { const sl = boxSlides.get(id); return sl ? stack.onAnswer(sl, answer) : Promise.resolve("Not sent: that question is gone."); }}
+        onScrap={(id, why) => { const sl = boxSlides.get(id); return sl ? stack.onScrap(sl, why) : Promise.resolve("Not sent: that question is gone."); }}
+        onMark={(id) => { const sl = boxSlides.get(id); return sl ? stack.onMark(sl) : Promise.resolve("Not sent: that question is gone."); }} onLine={stack.onLine} /> : null}
       {/* 🧩 SETPICK 4 part G: undocked, the cube's written questions too, newest first, each opening as its question. */}
       {away ? null : waiting.flatMap((a, i) => (a.kind === "question" ? [(
         <Block key={a.id} kind="lantern" seed={a.id} at={i} data-manager-cube-question={a.id} className="flex items-center gap-2 rounded-lg" style={{ padding: "9px 12px" }}>
@@ -1654,6 +1662,22 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
       return c ? { code: c.code || c.name, icon: c.emoji ? iconOf(c.emoji) : "💬", tone: tones.get(c.id) ?? "#9fe3ff" } : null;
     }));
   }, [feed, tones]);
+  /* ❓ QFIX2 item 7 (J, 03:33: "there is no proper question page for these questions from the chats"): a round's
+     "Answer" in the Lanterns folder opens its whole question box (what it asks, every option with its picture, picks,
+     Send, Scrap all, Mark answered) in its chat's "To look at", with Files shut so it is in view. */
+  const boxWant = useAsks((x) => x.box);
+  React.useEffect(() => {
+    if (!boxWant) return;
+    const owner = [...cubes.entries()].find(([, list]) => list.some((a) => a.id === boxWant.id))?.[0];
+    const col = owner ? cols.find((c) => c.coord?.id === owner || c.panes.some((x) => x.id === owner)) : undefined;
+    if (!owner || !col) { useAsks.setState({ boxSaid: "That round is answered already, or its chat is gone." }); return; }
+    useAsks.setState({ boxSaid: "" });
+    useFiles.setState({ open: false });
+    setOpened({ col: col.id, kind: "cube", chat: owner });
+    const id = boxWant.id;
+    setTimeout(() => document.querySelector(`[data-qbox="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" }), 250);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [boxWant?.n]);
   const askWant = useAsks((x) => x.want);
   React.useEffect(() => {
     if (!askWant) return;
@@ -1664,6 +1688,16 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   }, [askWant?.n]);
   const [pinnedAsk, setPinnedAsk] = React.useState<string | null>(null);
   const previewed = React.useRef<string | null>(null);
+  /* ❓ QFIX2 item 4 (J, 03:18: "i cant see the entirety of the pane because of the growing prompt"): the line at the
+     column's foot grows as J types (up to 160 px) and lies over the column; the column keeps that much room under its
+     last part, so everything above the line can still be scrolled to. */
+  const footWatch = React.useCallback((el: HTMLDivElement | null) => {
+    const host = el?.parentElement;
+    if (!el || !host || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => host.style.setProperty("--void-h", `${el.offsetHeight}px`));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const stack = {
     shown: slideAt !== null ? slides[Math.min(slideAt, slides.length - 1)]?.id ?? null : null, filled: fill,
     onShow: (id: string) => { if (showSlide(id)) setFill(false); },
@@ -1701,14 +1735,48 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
       showInChat(at, key);
     },
     onAnswer: async (sl: Slide, answer: string) => {
-      /* A round takes one of its letters; J's own words on a round go to its chat as a note (a round has no free answer). */
-      if (sl.kind === "round" && !optionsOf(sl).some((o) => o.key === answer)) {
+      /* A round takes its letters (❓ QFIX2: several, "B, D"); J's own words on a round go to its chat as a note (a round has no free answer). */
+      const keys = optionsOf(sl).map((o) => o.key.toLowerCase());
+      const letters = answer.split(",").map((k) => k.trim().toLowerCase()).filter(Boolean);
+      if (sl.kind === "round" && !(letters.length && letters.every((k) => keys.includes(k)))) {
         const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "note", target: sl.id, text: `J's answer to "${sl.title}": ${answer}` }, true);
-        return r.ok ? "" : r.says;
+        if (!r.ok) return r.says;
+        answeredHere(sl.id, answer);
+        if (pinnedAsk === sl.id) setPinnedAsk(null);
+        return "";
       }
       const r = await choose(sl, answer);
+      if (r) return r;
+      /* ❓ QFIX2 item 6: kept in this browser, so it leaves every list now, whatever Helper J runs. */
+      answeredHere(sl.id, answer);
       if (pinnedAsk === sl.id) setPinnedAsk(null);
-      return r;
+      return "";
+    },
+    /* ❓ QFIX2 item 8 (J, 03:38: "I should ALSO be able to mark some of thes as already answered since none of them see
+       it yet"): closed here at once; its chat gets a note saying so (a Helper that cannot be reached does not keep it open). */
+    onMark: async (sl: Slide) => {
+      await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "note", target: sl.id, text: `J marked "${sl.title}" as already answered.` }, true).catch(() => null);
+      answeredHere(sl.id, MARKED);
+      if (pinnedAsk === sl.id) setPinnedAsk(null);
+      return "";
+    },
+    /* ❓ QFIX2 item 5 (J, 03:19: "I didnt like any of them, it should be a scrap all"): none of these, try again. A
+       question gets it as its answer; a round gets a note with J's why and a "none" choice, both read by its chat. */
+    onScrap: async (sl: Slide, why: string) => {
+      const words = scrapWords(why);
+      if (sl.kind === "round") {
+        const n = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "note", target: sl.id, text: `Scrap all on "${sl.title}": ${words}` }, true);
+        if (!n.ok) return n.says;
+        const c = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "choose", target: sl.id, option: "none" }, true);
+        if (!c.ok) return c.says;
+      } else {
+        const r = await post(ANSWER_URL, { id: sl.id, answer: words });
+        if (!r.ok) return r.says;
+      }
+      answeredHere(sl.id, sl.kind === "round" ? "none" : words);
+      if (pinnedAsk === sl.id) setPinnedAsk(null);
+      setTimeout(() => void readLanes(), 300);
+      return "";
     },
   };
   const notePlainPick = (id: string, key: string) => setSetPicks((m) => { const n = { ...m, [id]: { "": key } }; keep(SET_PICKS_KEY, n); return n; });
@@ -2036,7 +2104,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     <ProductsPage coord={col.coord} feed={feed} colour={cc} priv={priv} base={base || undefined} onBack={() => setProducts(false)} style={{ flex: 1, minHeight: 0 }} />
                   </div>
                 ) : null}
-                <div data-manager-column-body="" hidden={isDocked && (products || filesOpen || settingsHere)} aria-hidden={isDocked && termOpen ? true : undefined} className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto" style={{ padding: RING.pad, paddingBottom: isDocked ? TERM_LINE_H + RING.pad : RING.pad }}>
+                <div data-manager-column-body="" hidden={isDocked && (products || filesOpen || settingsHere)} aria-hidden={isDocked && termOpen ? true : undefined} className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto" style={{ padding: RING.pad, paddingBottom: isDocked ? (termOpen ? TERM_LINE_H + RING.pad : `calc(var(--void-h, ${TERM_LINE_H}px) + ${RING.pad}px)`) : RING.pad }}>
                   {q && feed ? (
                     <QuestionPage key={q.id} d={q} at={Math.max(0, qList.indexOf(q))} of={Math.max(1, qList.length)} label={page?.kind === "question" ? page.label : ""} who={chatsAbout(feed, q.about)[0] ? labelOf(chatsAbout(feed, q.about)[0]!) : ""} chat={chatsAbout(feed, q.about)[0]} now={now} width={colW - 2 * (RING.outer + RING.inner + RING.pad)}
                       onBack={() => setOpened(null)} onStep={(by) => { const n = qList[qList.indexOf(q) + by]; if (n && page?.kind === "question") openQuestionHere(n.id, qList, page.label); }}
@@ -2104,7 +2172,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                 {/* J, 22 Nov: his changes are chips at the right of the bottom line (LineQueue); a pressed one opens here, over the line, as its own picture or details. Nothing lies over the messages unasked. */}
                 {isDocked ? <LineCard tone={cc.inner} priv={priv} bottom={TERM_LINE_H + 6} /> : null}
                 {isDocked ? (
-                  <div data-panel-slot="void" data-terminal={termOpen ? "open" : "shut"} className="absolute inset-x-0 bottom-0 z-20 flex flex-col overflow-hidden"
+                  <div ref={footWatch} data-panel-slot="void" data-terminal={termOpen ? "open" : "shut"} className="absolute inset-x-0 bottom-0 z-20 flex flex-col overflow-hidden"
                     style={{ height: termOpen ? "100%" : "auto", maxHeight: "100%", background: "#000", borderTop: `1px solid ${cc.outer}`, boxShadow: `0 -1px 0 ${cc.outer}66, 0 -2px 7px ${cc.outer}44` }}>
                     {/* 🪟 BEZEL (J, 23 Nov): "keep it at the bottom and expand the black of it above and slide the green outline
                         toward the top … terminal line stays at the bottom always". The slot is pinned to the stage's foot, so
@@ -2267,7 +2335,7 @@ function BoardStage({ wide, children }: { wide: boolean; children: React.ReactNo
   }, [wide]);
   if (!at) return null;
   return createPortal(
-    <div data-board-stage={wide ? "wide" : "board"} className="fixed z-[46] overflow-hidden" style={{ ...at, borderRadius: wide ? 14 : 0, transition: "left .35s ease, top .35s ease, width .35s ease, height .35s ease" }}>{children}</div>,
+    <div data-board-stage={wide ? "wide" : "board"} className="fixed z-[46] overflow-hidden" style={{ ...at, borderRadius: wide ? 14 : 0, /* ❓ QFIX2 item 10 (J, ~03:50: "weird overlap"): solid, so the page behind (Lanterns › Models) neither shows nor takes presses. */ background: "radial-gradient(120% 90% at 50% 0%, #1a1233 0%, #0b0818 55%, #05040b 100%)", isolation: "isolate", transition: "left .35s ease, top .35s ease, width .35s ease, height .35s ease" }}>{children}</div>,
     document.body,
   );
 }

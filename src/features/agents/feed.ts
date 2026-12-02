@@ -22,6 +22,8 @@ import { HELPER_POLL_MS, POLL_MS, helperStateOf, readFeed, withBeats, type Helpe
 import { readCost, type PcCost } from "./manager";
 import { onAccessChange, readAccess } from "./panel/connect";
 import { setInbox } from "./inbox/store";
+import { foldAnswers } from "../../../helper/server/answered.ts";
+import { HERE_KEY, addHere, herePresses, readHere, type ChoosePress } from "../hub/askState";
 
 const WAIT_MS = 2500;
 const SEEN_KEY = "polio.helper.seen";
@@ -101,7 +103,25 @@ function keptRead(): Kept | null {
   try { const k = JSON.parse(store(KEEP_KEY) ?? "null") as Kept | null; if (k && readFeed(k.raw?.feed)) kept = k; } catch { /* nothing kept */ }
   return kept;
 }
-const feedOf = (k: Kept, asked = true): Feed => ({ feed: withBeats(readFeed(k.raw.feed)!, k.raw.beats, k.raw.now ?? k.readAt), reached: true, base: k.base, readAt: k.readAt, asked });
+/* ❓ QFIX2 item 6: the answers this browser gave fold into the feed (the Helper's own `foldAnswers`), so an answered
+   round leaves everywhere at once even when J's Helper is older than answered.ts. */
+const parse = <T,>(k: string): T | null => { try { return JSON.parse(store(k) ?? "null") as T; } catch { return null; } };
+function hereNow(raw?: unknown): ChoosePress[] {
+  if (typeof window === "undefined") return [];
+  const now = Date.now();
+  const rounds = raw && typeof raw === "object" ? (raw as { iterations?: unknown }).iterations : null;
+  return herePresses(readHere(store(HERE_KEY), now), parse("polio.verdicts"), rounds);
+}
+const feedOf = (k: Kept, asked = true): Feed => {
+  const here = hereNow(k.raw.feed);
+  return { feed: withBeats(readFeed(here.length ? foldAnswers(k.raw.feed, here) : k.raw.feed)!, k.raw.beats, k.raw.now ?? k.readAt), reached: true, base: k.base, readAt: k.readAt, asked };
+};
+/** ❓ QFIX2: J answered or scrapped a question here: keep it, and the feed drops it at once. */
+export function answeredHere(id: string, answer: string) {
+  put(HERE_KEY, JSON.stringify(addHere(readHere(store(HERE_KEY), Date.now()), { id, answer, at: Date.now() })));
+  const k = keptRead();
+  if (k) useLive.setState((s) => ({ lanes: { ...feedOf(k, s.lanes.asked), reached: s.lanes.reached } }));
+}
 
 type Raw = { feed: unknown; beats?: LaneBeat[]; now?: number; inbox?: unknown };
 async function json(url: string): Promise<{ raw: Raw; text: string } | null> {
@@ -129,7 +149,8 @@ export async function readLanes(): Promise<void> {
   if (!read?.raw.feed) { const h = await json(`${HELPER_ORIGIN}/lanes`); if (h) { read = h; viaHelper = true; } }
   const got = read?.raw ?? null;
   const base = viaHelper ? `${HELPER_ORIGIN}/lanes/file` : "/api/lanes/file";
-  const parts = read ? sameParts(read.text) : "";
+  /* ❓ QFIX2: a judgement or an answer given here changes what is folded in, so it counts as a change too. */
+  const parts = read ? sameParts(read.text) + JSON.stringify(hereNow(read.raw.feed)) : "";
   const was = useLive.getState().lanes;
   if (got && parts === lastParts && was.feed && was.base === base) {
     /* Nothing changed: the same feed object stays, so nothing that reads it draws again; only when it was read moves. */
