@@ -17,7 +17,9 @@ import * as React from "react";
 import { sortAsks, type AskSort } from "../askRow";
 import { useBoardLook } from "../inbox/BoardLookBar";
 import { sizesOf } from "../inbox/qboardLook";
-import { SHOWN_OPTIONS, flipPick, picksWords, scrapWords, stackOrder } from "../../hub/askState";
+import { SHOWN_OPTIONS, flipPick, judgedOf, picksWords, scrapWords, stackOrder, type Judge, type Judged } from "../../hub/askState";
+import { useVerdicts } from "../../verdict/verdictStore";
+import { VerdictButtons } from "../../verdict/VerdictButtons";
 
 export type QOption = { key: string; label: string; desc: string; still: string; take: { name: string; url: string } | null };
 /** ❓ QFIX2: `old` when its chat is over (done, archived, or its coordinator retired): it folds under "Old chats". */
@@ -27,6 +29,8 @@ const SORT_KEY = "polio.manager.questionSort";
 const readSort = (): AskSort => { try { return localStorage.getItem(SORT_KEY) === "chat" ? "chat" : "recent"; } catch { return "recent"; } };
 const keepSort = (s: AskSort) => { try { localStorage.setItem(SORT_KEY, s); } catch { /* this visit only */ } };
 const INK = "#f6f1ff", SOFT = "#cfc6e6", PICKED = "#3dffae";
+/* ❓ QFIX2 item 8: a take's judgement, as the model view and the round view gave it. */
+const JUDGE: Record<Judge, { mark: string; word: string; tone: string }> = { pick: { mark: "✓", word: "Pick", tone: "#3dffae" }, bad: { mark: "✗", word: "Bad", tone: "#ff8a8a" }, again: { mark: "↻", word: "Try again", tone: "#ffd166" } };
 
 /**
  * ❓ QFIX2 (J, 2 Dec 03:14: "every one i hover over changes my answer and clicking does nothing … too many options and
@@ -36,7 +40,7 @@ const INK = "#f6f1ff", SOFT = "#cfc6e6", PICKED = "#3dffae";
  * show; any more fold under "More (n)". Scrap all (03:19: "I didnt like any of them, it should be a scrap all") closes
  * it with "none of these, try again" and J's optional why.
  */
-function Box({ b, hot, open, onHot, onOpen, onOpenOne, onChoose, onScrap, onLine }: { b: QBox; hot: boolean; open: boolean; onHot: (on: boolean) => void; onOpen: () => void; onOpenOne: (key: string) => void; onChoose: (answer: string) => Promise<string>; onScrap: (why: string) => Promise<string>; onLine: () => void }) {
+function Box({ b, j, hot, open, onHot, onOpen, onOpenOne, onChoose, onScrap, onMark, onLine }: { b: QBox; /** ❓ QFIX2 item 8: its takes' judgements from the one store. */ j: Judged; hot: boolean; open: boolean; onHot: (on: boolean) => void; onOpen: () => void; onOpenOne: (key: string) => void; onChoose: (answer: string) => Promise<string>; onScrap: (why: string) => Promise<string>; onMark: () => Promise<string>; onLine: () => void }) {
   const [at, setAt] = React.useState<string | null>(null);
   const [picks, setPicks] = React.useState<string[]>([]);
   const [more, setMore] = React.useState(false);
@@ -68,8 +72,10 @@ function Box({ b, hot, open, onHot, onOpen, onOpenOne, onChoose, onScrap, onLine
         <b style={{ flexShrink: 0, fontSize: 11.5, color: b.tone }}>{b.code}</b>
         <span title={b.title} style={{ minWidth: 0, fontSize: 12, lineHeight: 1.3, color: "#fff", fontWeight: 700, overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>{b.title}</span>
         <span className="flex-1" />
+        {j.judged ? <span data-qbox-judged-count={`${j.judged}/${j.of}`} title="Takes you judged (Pick, Bad attempt, Try again), here or in the model view" style={{ flexShrink: 0, fontSize: 11, fontWeight: 800, color: j.judged === j.of ? PICKED : SOFT }}>{j.judged} of {j.of} judged</span> : null}
         <button type="button" data-qbox-open-cube="" aria-pressed={open} title={open ? "Close it" : "Open it in the workspace"} aria-label={open ? `Close ${b.title}` : `Open ${b.title} in the workspace`} onClick={onOpen} style={{ ...btn(open), flexShrink: 0 }}>🧊 {open ? "Close" : "Open"}</button>
       </div>
+      {j.done ? <span data-qbox-done="" role="status" style={{ fontSize: 11.5, fontWeight: 800, color: PICKED }}>Done: waiting for the chat to make the next grid.</span> : null}
       <ul data-qbox-lines={b.options.length} data-qbox-shown={shown.length} className="m-0 flex list-none flex-col gap-1 p-0">
         {shown.map((x) => {
           const on = picks.includes(x.key), lit = at === x.key;
@@ -87,17 +93,25 @@ function Box({ b, hot, open, onHot, onOpen, onOpenOne, onChoose, onScrap, onLine
                 </span>
               ) : null}
               <span className="min-w-0 flex-1 truncate" style={{ fontSize: z.fs(12), color: SOFT }}><b data-qbox-letter={x.key} style={{ color: "#fff" }}>{x.key.toUpperCase()}</b> {x.label}</span>
+              {j.marks[x.key] ? <span data-qbox-judged={j.marks[x.key]} title={`You judged it: ${JUDGE[j.marks[x.key]!].word}`} className="shrink-0 rounded" style={{ padding: "1px 5px", fontSize: 10.5, fontWeight: 900, color: "#04140b", background: JUDGE[j.marks[x.key]!].tone }}>{JUDGE[j.marks[x.key]!].mark} {JUDGE[j.marks[x.key]!].word}</span> : null}
               {x.take ? <button type="button" data-qbox-one={x.key} title={`Open ${x.key.toUpperCase()} alone in the workspace`} aria-label={`Open ${x.key.toUpperCase()} ${x.label} alone in the workspace`}
                 onClick={(e) => { e.stopPropagation(); onOpenOne(x.key); }} style={{ ...btn(false), width: 26, padding: 0, flexShrink: 0 }}>🧊</button> : null}
             </li>
           );
         })}
       </ul>
+      {at ? (
+        <div data-qbox-judge={at} className="flex flex-wrap items-center gap-1" style={{ fontSize: 11, color: SOFT }} onClick={(e) => e.stopPropagation()}>
+          <span>Judge <b style={{ color: "#fff" }}>{at.toUpperCase()}</b>:</span>
+          <VerdictButtons question={b.id} option={at} answer={false} size="tiny" subject={`${b.title} ${b.options.find((x) => x.key === at)?.label ?? ""}`} />
+        </div>
+      ) : null}
       {extra ? <button type="button" data-qbox-more={extra} aria-expanded={more} onClick={() => setMore((m) => !m)} style={{ ...btn(false), alignSelf: "flex-start" }}>{more ? "Fewer" : `More (${extra})`}</button> : null}
       <div data-qbox-controls="" className="flex flex-wrap items-center gap-1">
         <button type="button" data-qbox-choose={answer} disabled={busy || !picks.length} onClick={() => void send(() => onChoose(answer), `Sent ${answer}.`)}
           style={{ ...btn(!!picks.length), opacity: picks.length ? 1 : 0.5 }}>{picks.length ? `Send ${answer}` : "Press options to pick"}</button>
         <button type="button" data-qbox-line="" title="Type a line about this one, for its chat" onClick={onLine} style={btn(false)}>+ line</button>
+        <button type="button" data-qbox-mark="" title="You already answered this somewhere: close it here and tell its chat" onClick={() => void send(onMark, "Marked answered.")} style={btn(false)}>Mark answered</button>
         <button type="button" data-qbox-scrap="" aria-expanded={scrap !== null} title="None of these: close it and ask for new ones" onClick={() => setScrap((s) => (s === null ? "" : null))} style={{ ...btn(false), color: "#ffc9c9", borderColor: "rgba(255,140,140,.45)" }}>Scrap all: none of these</button>
         <form data-qbox-own="" className="flex min-w-0 gap-1" style={{ flex: "1 1 150px" }} onSubmit={(e) => { e.preventDefault(); if (own.trim()) void send(() => onChoose(own.trim()), "Answered in your words."); }}>
           <input data-qbox-own-words="" aria-label={`Or type your answer to: ${b.title}`} placeholder="Or type your answer…" value={own} onChange={(e) => setOwn(e.target.value)} onKeyDown={(e) => e.stopPropagation()}
@@ -118,7 +132,8 @@ function Box({ b, hot, open, onHot, onOpen, onOpenOne, onChoose, onScrap, onLine
   );
 }
 
-export function QuestionStack({ boxes, open, onPreview, onOpen, onOpenOne, onChoose, onScrap, onLine }: { boxes: QBox[]; open: string | null; onPreview: (id: string | null) => void; onOpen: (id: string) => void; /** 🔍 ONE TAKE: a 🧊 on an option opens that one take only. */ onOpenOne?: (id: string, key: string) => void; onChoose: (id: string, answer: string) => Promise<string>; /** ❓ QFIX2: none of these, try again. */ onScrap: (id: string, why: string) => Promise<string>; onLine: (id: string) => void }) {
+export function QuestionStack({ boxes, open, onPreview, onOpen, onOpenOne, onChoose, onScrap, onMark, onLine }: { boxes: QBox[]; open: string | null; onPreview: (id: string | null) => void; onOpen: (id: string) => void; /** 🔍 ONE TAKE: a 🧊 on an option opens that one take only. */ onOpenOne?: (id: string, key: string) => void; onChoose: (id: string, answer: string) => Promise<string>; /** ❓ QFIX2: none of these, try again. */ onScrap: (id: string, why: string) => Promise<string>; /** ❓ QFIX2 item 8: closed by hand. */ onMark: (id: string) => Promise<string>; onLine: (id: string) => void }) {
+  const verdicts = useVerdicts((s) => s.all);
   const [sort, setSort] = React.useState<AskSort>(readSort);
   const [hot, setHot] = React.useState<string | null>(null);
   const [showOld, setShowOld] = React.useState(false);
@@ -127,10 +142,10 @@ export function QuestionStack({ boxes, open, onPreview, onOpen, onOpenOne, onCho
   if (!boxes.length) return null;
   const flip = () => { const s: AskSort = sort === "recent" ? "chat" : "recent"; setSort(s); keepSort(s); };
   const box = (b: QBox) => (
-    <Box key={b.id} b={b} hot={hot === b.id} open={open === b.id}
+    <Box key={b.id} b={b} j={judgedOf(b.id, b.options.map((x) => x.key), verdicts)} hot={hot === b.id} open={open === b.id}
       /* ❓ QFIX item 3: pointing at a box only lights it; the workspace changes on a press (🧊 Open), never on hover. */
       onHot={(on) => { setHot(on ? b.id : null); void onPreview; }}
-      onOpen={() => onOpen(b.id)} onOpenOne={(key) => (onOpenOne ? onOpenOne(b.id, key) : onOpen(b.id))} onChoose={(a) => onChoose(b.id, a)} onScrap={(why) => onScrap(b.id, why)} onLine={() => onLine(b.id)} />
+      onOpen={() => onOpen(b.id)} onOpenOne={(key) => (onOpenOne ? onOpenOne(b.id, key) : onOpen(b.id))} onChoose={(a) => onChoose(b.id, a)} onScrap={(why) => onScrap(b.id, why)} onMark={() => onMark(b.id)} onLine={() => onLine(b.id)} />
   );
   return (
     <div data-question-stack={boxes.length} data-question-sort={sort} className="flex flex-col gap-2">
