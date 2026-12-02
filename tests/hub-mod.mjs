@@ -55,8 +55,8 @@ try {
 
   await page.click("[data-hub-section='animations']");
   await page.waitForTimeout(500);
-  const sets = await page.evaluate(() => document.querySelectorAll("[data-hub-animations] [data-hub-anim]").length);
-  if (helper) check("5. Animations lists the move sets and the creatures' sets", sets >= 5, String(sets));
+  const sets = await page.evaluate(() => document.querySelectorAll("[data-hub-animations] [data-hub-anim-group]").length);
+  if (helper) check("5. Animations lists one card per animal (🗃 ANIMGROUP: sets live inside)", sets >= 5, String(sets));
   if (SHOTS) { await page.waitForTimeout(2500); await page.locator("[data-home-layer]").screenshot({ path: `${SHOTS}/animations.png` }); }
 
   await page.click("[data-hub-section='sounds']");

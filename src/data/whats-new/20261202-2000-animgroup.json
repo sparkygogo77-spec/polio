@@ -1,0 +1,27 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T20:00:00Z",
+  "added": [
+    {
+      "words": "Animations is one card per animal: Kraken, Orangutan, Spider crab, Spider, Shark, Mammoth, Titanoboa, and Other for the movement and combat sets. Open a card to see its sets inside, newest first",
+      "where": "[data-hub-animations]",
+      "open": [],
+      "in": "Lanterns → Animations",
+      "explain": "You said every animation should sit within its model, with no animal on several tiles."
+    },
+    {
+      "words": "Older rounds hide on their own when a newer one exists (Spider crab shows Takes R5; R2 to R4 wait under Show older), and every set has a Hide button. Nothing is deleted",
+      "where": "[data-hub-show-older]",
+      "open": [],
+      "in": "Lanterns → Animations, inside an animal",
+      "explain": "You said you should be able to hide previous versions now there are updated ones."
+    },
+    {
+      "words": "A First person card on the Feed and on Animations: Lantern charging and Ring construct, each opening the first-person lab on that clip",
+      "where": "[data-fp-card]",
+      "open": [],
+      "in": "Lanterns → Feed, Lanterns → Animations",
+      "explain": "You said you expected your first-person animations in the Feed."
+    }
+  ]
+}

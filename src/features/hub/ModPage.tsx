@@ -32,6 +32,8 @@ import { picksAnswer, togglePick } from "@/features/agents/shownOption";
 import { askLook, askWords, sortAsks, type AskLook, type ChatLite } from "./askState";
 import { MOD_SECTIONS, modLibrary, questionsFor, sceneOf, statesOf, type AnimSet, type AskedQ, type LibFile, type LibModel, type ModSection } from "./hubData";
 import { openModel as openWorkspaceModel } from "@/features/models/float/open";
+import { groupAnimations, shownSets, type AnimGroup } from "./animGroups";
+import { FirstPersonCard, FpClipLinks, fpClipsFor } from "./FirstPerson";
 
 const FeedView = React.lazy(() => import("@/features/feed/FeedView").then((m) => ({ default: m.FeedView })));
 
@@ -215,6 +217,72 @@ function ModelCard({ mod, modName, m, tint, done, look }: { mod: string; modName
           ))}
         </div>
       ) : null}
+      {m.kind === "Item" && fpClipsFor(m.name).length ? (
+        <div data-hub-model-fp={m.id} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <span style={{ color: DIM, font: `700 11px ${SANS}` }}>First person</span>
+          <FpClipLinks clips={fpClipsFor(m.name)} tint={tint} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/* 🗃 ANIMGROUP (J, 2 Dec): sets J hid by hand, kept in this browser (localStorage "polio.animgroup.hidden"); never deletes a file. */
+const HIDDEN_KEY = "polio.animgroup.hidden";
+const useHiddenSets = create<{ ids: string[] }>(() => ({ ids: (() => { try { return JSON.parse(localStorage.getItem(HIDDEN_KEY) ?? "[]") as string[]; } catch { return []; } })() }));
+function toggleHidden(id: string) {
+  const ids = useHiddenSets.getState().ids;
+  const next = ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id];
+  useHiddenSets.setState({ ids: next });
+  try { localStorage.setItem(HIDDEN_KEY, JSON.stringify(next)); } catch { /* this visit */ }
+}
+
+/** 🗃 ANIMGROUP: one animal's card. Closed: its picture, name and counts. Open: its sets newest first, older rounds tucked away. */
+function AnimGroupCard({ mod, modName, g, tint, open, onOpen, fpItem }: { mod: string; modName: string; g: AnimGroup; tint: string; open: boolean; onOpen: () => void; fpItem?: boolean }) {
+  const hidden = useHiddenSets((s) => s.ids);
+  const [older, setOlder] = React.useState(false);
+  const { shown, tucked } = shownSets(g, hidden, older);
+  const cover = shown[0]?.open ?? g.sets[0]?.open ?? null;
+  return (
+    <div data-hub-anim-group={g.id} data-open={open ? "" : undefined} style={{ gridColumn: open ? "1 / -1" : undefined, display: "flex", flexDirection: "column", gap: 10, padding: 10, borderRadius: 12, border: `1px solid ${open ? `${tint}88` : EDGE}`, background: "rgba(10,8,26,0.5)", color: INK, minWidth: 0 }}>
+      <button type="button" data-hub-anim-group-open={g.id} aria-expanded={open} onClick={onOpen} {...down}
+        style={{ ...press, display: "flex", alignItems: "center", gap: 12, padding: 0, border: "none", background: "transparent", color: INK, textAlign: "left" }}>
+        <Pic mod={mod} f={cover} size={64} tint={tint} />
+        <span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+          <span style={{ font: `700 14px ${SANS}` }}>{g.name}</span>
+          <span style={{ color: DIM, font: `500 11px ${SANS}` }}><Clapperboard size={11} style={{ verticalAlign: -1 }} /> {g.sets.length - tucked} set{g.sets.length - tucked === 1 ? "" : "s"}{tucked ? ` (+${tucked} older)` : ""} · {g.takes} takes</span>
+        </span>
+      </button>
+      {open ? (
+        <div data-hub-anim-sets="" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 8 }}>
+          {shown.map((a) => {
+            const off = a.older || hidden.includes(a.id);
+            return (
+              <div key={a.id} data-hub-set={a.id} data-older={a.older ? "" : undefined} data-hidden={hidden.includes(a.id) ? "" : undefined} style={{ display: "flex", alignItems: "center", gap: 6, opacity: off ? 0.55 : 1, minWidth: 0 }}>
+                <div style={{ flex: 1, minWidth: 0 }}><AnimTile mod={mod} modName={modName} a={{ ...a, name: a.short }} tint={tint} /></div>
+                <button type="button" data-hub-set-hide={a.id} title={hidden.includes(a.id) ? "Show this set again" : "Hide this set (the files stay)"} onClick={() => toggleHidden(a.id)} {...down}
+                  style={{ ...press, height: 26, padding: "0 8px", borderRadius: 7, border: `1px solid ${EDGE}`, background: "transparent", color: DIM, font: `700 11px ${SANS}` }}>{hidden.includes(a.id) ? "Unhide" : "Hide"}</button>
+              </div>
+            );
+          })}
+          {tucked ? (
+            <button type="button" data-hub-show-older={g.id} aria-pressed={older} onClick={() => setOlder(!older)} {...down}
+              style={{ ...press, alignSelf: "center", justifySelf: "start", height: 28, padding: "0 12px", borderRadius: 8, border: `1px dashed ${EDGE}`, background: "transparent", color: DIM, font: `700 12px ${SANS}` }}>{older ? "Hide older" : `Show older (${tucked})`}</button>
+          ) : null}
+          {fpItem ? <FpClipLinks clips={fpClipsFor(g.name)} tint={tint} /> : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function AnimGroups({ mod, modName, lib, tint }: { mod: string; modName: string; lib: { models: LibModel[]; animations: AnimSet[] }; tint: string }) {
+  const groups = React.useMemo(() => groupAnimations(lib.models, lib.animations), [lib]);
+  const [open, setOpen] = React.useState<string | null>(null);
+  return (
+    <div data-hub-animations="" data-groups={groups.length} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 10 }}>
+      <FirstPersonCard tint={tint} where="animations" />
+      {groups.map((g) => <AnimGroupCard key={g.id} mod={mod} modName={modName} g={g} tint={tint} open={open === g.id} onOpen={() => setOpen(open === g.id ? null : g.id)} fpItem={g.kind === "Item" && fpClipsFor(g.name).length > 0} />)}
     </div>
   );
 }
@@ -401,9 +469,7 @@ export function ModPage() {
         </div>
         </div>
       ) : section === "animations" ? (
-        <div data-hub-animations="" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 10 }}>
-          {lib.animations.map((a) => <AnimTile key={a.id} mod={mod} modName={name} a={a} tint={tint} />)}
-        </div>
+        <AnimGroups mod={mod} modName={name} lib={lib} tint={tint} />
       ) : section === "feed" ? (
         <React.Suspense fallback={<span style={{ color: DIM, font: `600 13px ${SANS}` }}>Opening the Feed…</span>}>
           <FeedView tint={tint} pcCreatures={lib.models.filter((m) => m.kind === "Creature").map((m) => ({ id: m.id, name: m.name, note: `${m.anims.length} animation sets · ${m.count} files`, url: m.cover ? modelUrl(mod, m.cover.path) : null, picture: m.cover ? previewUrl(mod, m.cover.path) : null }))} />
