@@ -24,6 +24,8 @@ import { AimOverlay } from "./aimOverlay";
 import { findShots, type AimSample, type AimShot } from "@/features/playtest/aim";
 import { Pace, Sun, SUN_DIR, watchInFrame } from "./engine/sun";
 import { GenWorld } from "./genWorld";
+import { Guest, bodyRadius, setPieces, type GuestState } from "@/features/creatures/guest";
+import { separate, spots, type Body } from "@/features/creatures/herd";
 import { groupKey } from "./clipGroups";
 
 export type ViewName = "front" | "back" | "right" | "left" | "top" | "bottom";
@@ -386,6 +388,7 @@ export class ModelStage {
       this.lastPlay = clock;
       if (this.mixer && !this.paused) { this.mixer.update(real); this.dirty = true; }
       if (this.life && !this.paused) this.stepLife(real);
+      if (this.guests.length && !this.paused) this.stepGuests(real);
       if (this.loose.length) this.stepLoose(this.paused ? 0 : real * (this.mixer?.timeScale ?? 1));
       if (this.charge && !this.paused) { this.charge.tick(real); this.dirty = true; }
       /* 🎥 TAKEVIEW: a side take plays its climax round and round. */
@@ -620,6 +623,9 @@ export class ModelStage {
     const own = new THREE.Box3().setFromObject(root);
     const span = own.getSize(new THREE.Vector3());
     const bounds = { min: all.min.toArray() as V3, max: all.max.toArray() as V3 };
+    /* J (2 Dec: "the spider should be freeroaming"): the clip's set pieces (a cave, a web no clip moves) are dropped. */
+    for (const p of setPieces(root, body, [...this.allClips, ...this.clips])) p.visible = false;
+    this.mainR = bodyRadius(body, props);
     this.world = { env, person, look: body, last: restAt.clone(), base: root.position.clone(), bounds, margin: Math.min(6, Math.max(1, Math.max(span.x, span.z) * 0.35)), low: Math.max(0.2, Math.min(restAt.y - own.min.y, span.y * 0.5)), grounds: new Map(), follow: restAt.toArray() as V3, sway: Math.min(6, Math.max(1.5, Math.max(span.x, span.y, span.z) * 0.4)), hurtAt: -1, back: null, reds: new Map(), water: w.water, props, clips: [...this.clips], moves: {}, sky, deep, under: new THREE.FogExp2(deep.getHex(), 0.014), far: new THREE.Fog(sky.getHex(), 90, 320) };
     const at = body.getWorldPosition(new THREE.Vector3());
     const size = Math.min(60, Math.max(4, new THREE.Box3().setFromObject(body).getSize(new THREE.Vector3()).length()));
@@ -862,6 +868,150 @@ export class ModelStage {
     this.dirty = true;
   }
 
+  /* ------------------------------------------------------------------ 🌊 SIMVIEW2 step 0: the sandbox's other models */
+
+  private guests: Guest[] = [];
+  private guestChain: Promise<unknown> = Promise.resolve();
+  /** The first model's radius on the ground at size 1 (set with its world). */
+  private mainR = 1;
+  /** The model the camera goes with: "main" or a guest's id (the one selected in the pane). */
+  private followId = "main";
+
+  /**
+   * J (2 Dec ~01:00: "each round just put all of the models into the same sandbox"): the other models of the sandbox, in
+   * the same world as this one, each alive. A guest whose file changed (Swap) keeps its place, heading and size; new ones
+   * stand in a row beside the first, each its own width apart. A model with no world gets the land one first.
+   * Calls run one after another, so a quick add then remove never leaves a stray. Returns what did not load.
+   */
+  setGuests(list: { id: string; name: string; url: string; floor: boolean; y: number }[]): Promise<string[]> {
+    const run = this.guestChain.then(() => this.applyGuests(list));
+    this.guestChain = run.catch(() => {});
+    return run;
+  }
+
+  private async applyGuests(list: { id: string; name: string; url: string; floor: boolean; y: number }[]): Promise<string[]> {
+    if (!this.root || this.disposed) return [];
+    if (list.length && !this.world) await this.setWorld({ envUrl: "", water: false, anchor: [0, 0, 0], floor: true, person: [4, 0, 4], look: "_root" });
+    const errors: string[] = [];
+    const want = new Map(list.map((g) => [g.id, g]));
+    const kept = new Map<string, { x: number; z: number; heading: number; size: number }>();
+    for (const g of [...this.guests]) {
+      const w = want.get(g.id);
+      if (w && w.url === g.url) continue;
+      if (w) kept.set(g.id, { x: g.base.x, z: g.base.z, heading: g.heading, size: g.size });
+      g.dispose();
+      this.guests = this.guests.filter((x) => x !== g);
+    }
+    const ground = (x: number, z: number) => this.groundAt(x, z);
+    const fresh = list.filter((w) => !this.guests.some((g) => g.id === w.id));
+    const loaded = await Promise.all(fresh.map((w) => Guest.load(w.id, w.name, w.url, { floor: w.floor, y: w.y }).catch((e) => { errors.push(`${w.name}: ${(e as Error).message}`); return null; })));
+    if (this.disposed) { for (const g of loaded) g?.dispose(); return errors; }
+    const added: Guest[] = [];
+    for (const g of loaded) {
+      if (!g) continue;
+      this.scene.add(g.root);
+      this.sun.dress(g.root);
+      this.guests.push(g);
+      const k = kept.get(g.id);
+      if (k) { g.setSize(k.size); g.heading = k.heading; g.place(k.x, k.z, ground); } else added.push(g);
+    }
+    const firstFill = this.guests.length === added.length && added.length > 0;
+    const order = (id: string) => list.findIndex((x) => x.id === id);
+    this.guests.sort((a, b) => order(a.id) - order(b.id));
+    if (added.length) {
+      const w = this.world;
+      const sp = spots([this.mainR * this.sized, ...this.guests.map((g) => g.radius)], 2, w ? { x: w.base.x, z: w.base.z } : { x: 0, z: 0 });
+      this.guests.forEach((g, i) => { if (added.includes(g)) g.place(sp[i + 1]!.x, sp[i + 1]!.z, ground); });
+      /* The far plane and the light reach the whole row. */
+      const far = Math.max(...sp.map((s) => Math.hypot(s.x - (w?.base.x ?? 0), s.z - (w?.base.z ?? 0)))) + 20;
+      this.whole.radius = Math.max(this.whole.radius, far);
+      this.controls.maxDistance = Math.max(this.controls.maxDistance, far * 3);
+      /* A sandbox just filled: the camera steps back (same angle) until the whole row is in view. */
+      if (firstFill) {
+        const xs = sp.map((s, i) => [s.x - (i ? this.guests[i - 1]!.radius : this.mainR * this.sized), s.x + (i ? this.guests[i - 1]!.radius : this.mainR * this.sized)]).flat();
+        const lo = Math.min(...xs), hi = Math.max(...xs), mid = (lo + hi) / 2;
+        const half = (hi - lo) / 2, fov = (this.camera.fov * Math.PI) / 180;
+        const need = (half * 1.15) / Math.tan(Math.atan(Math.tan(fov / 2) * this.camera.aspect));
+        const t = this.controls.target, dir = this.camera.position.clone().sub(t).normalize();
+        t.set(mid, t.y, sp[0]!.z);
+        this.camera.position.copy(t).addScaledVector(dir, Math.max(need, this.camera.position.distanceTo(t)));
+      }
+    }
+    this.sun.stale = true;
+    this.dirty = true;
+    return errors;
+  }
+
+  /** Each frame: every guest lives a step, then no two models stand inside each other (J: "they never overlap"). */
+  private stepGuests(dt: number) {
+    const ground = (x: number, z: number) => this.groundAt(x, z);
+    const led = this.followId === "main" ? null : this.guest(this.followId);
+    const from = led ? led.base.clone() : null;
+    for (const g of this.guests) g.step(dt, ground);
+    const w = this.world;
+    const bodies: Body[] = [...(w ? [{ x: w.base.x, z: w.base.z, r: this.mainR * this.sized, fixed: !this.life }] : []), ...this.guests.map((g) => ({ x: g.base.x, z: g.base.z, r: g.radius }))];
+    if (separate(bodies)) {
+      let i = 0;
+      if (w) { const b = bodies[i++]!; w.base.x = b.x; w.base.z = b.z; }
+      for (const g of this.guests) { const b = bodies[i++]!; g.base.x = b.x; g.base.z = b.z; g.root.position.copy(g.base); }
+    }
+    /* The camera goes with the selected guest as it goes with the first model (only what it travels, not its sway). */
+    if (led && from) { const d = led.base.clone().sub(from); this.camera.position.add(d); this.controls.target.add(d); }
+    this.dirty = true;
+  }
+
+  /** One guest, for its pane. */
+  guest(id: string): Guest | null { return this.guests.find((g) => g.id === id) ?? null; }
+  guestsState(): GuestState[] { return this.guests.map((g) => g.stateNow()); }
+  /** The first model's radius on the ground now. */
+  mainRadius(): number { return this.mainR * this.sized; }
+
+  /** What is under the pointer: a model of the sandbox ("main" or a guest's id), else the spot on the ground. */
+  who(clientX: number, clientY: number): { id: string } | { ground: [number, number] } | null {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    this.ray.setFromCamera(new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1), this.camera);
+    let best: { id: string; d: number } | null = null;
+    const all: { id: string; o: THREE.Object3D }[] = [...(this.root ? [{ id: "main", o: this.root }] : []), ...this.guests.map((g) => ({ id: g.id, o: g.root }))];
+    for (const c of all) {
+      const h = this.ray.intersectObject(c.o, true).find((x) => (x.object as THREE.Mesh).isMesh && x.object.visible);
+      if (h && (!best || h.distance < best.d)) best = { id: c.id, d: h.distance };
+    }
+    if (best) return { id: best.id };
+    const g = this.gen ? this.ray.intersectObject(this.gen.group, true)[0] : null;
+    return g ? { ground: [g.point.x, g.point.z] } : null;
+  }
+
+  /** J (0g: "click on the sandbox on the floor and it will travel to it"): the model walks there with its own move. */
+  walkTo(id: string, x: number, z: number): boolean {
+    if (id !== "main") { const g = this.guest(id); return g ? g.walkTo(x, z) : false; }
+    const L = this.life;
+    if (!L || !L.sort.moves.length) return false;
+    this.lifeMove();
+    if (L.state !== "move") return false;
+    L.target = [x, z];
+    this.dirty = true;
+    return true;
+  }
+
+  /** Where a model of the sandbox stands now (the first one's ground point, a guest's base). */
+  whereIs(id: string): [number, number, number] | null {
+    if (id === "main") return this.world ? (this.world.base.toArray() as [number, number, number]) : null;
+    const g = this.guest(id);
+    return g ? (g.base.toArray() as [number, number, number]) : null;
+  }
+
+  /** The camera turns to look at one model of the sandbox (selecting it in the pane), keeping its angle and distance. */
+  lookAtMember(id: string) {
+    const at = this.whereIs(id);
+    if (!at) return;
+    this.followId = id;
+    const lift = id === "main" ? 0 : Math.min(3, (this.guest(id)?.radius ?? 1) * 0.6);
+    const d = new THREE.Vector3(at[0], at[1] + lift, at[2]).sub(this.controls.target);
+    this.camera.position.add(d);
+    this.controls.target.add(d);
+    this.dirty = true;
+  }
+
   /** 🌊 SIMVIEW: what the creature's life is doing now (tests, the pane). */
   lifeState(): { state: string; doing: string; layers: string[]; at: number[]; heading: number; travelled: number; moves: string[]; rests: string[]; acts: string[] } | null {
     const L = this.life, w = this.world;
@@ -910,7 +1060,7 @@ export class ModelStage {
     const was = w.follow;
     w.follow = deadZone(was, here.toArray() as V3, w.sway);
     const d = new THREE.Vector3(w.follow[0] - was[0], w.follow[1] - was[1], w.follow[2] - was[2]);
-    if (d.lengthSq() > 1e-8) { this.camera.position.add(d); this.controls.target.add(d); this.dirty = true; }
+    if (d.lengthSq() > 1e-8 && this.followId === "main") { this.camera.position.add(d); this.controls.target.add(d); this.dirty = true; }
     /* J (same picture): the camera never goes inside a creature: out of its box, along the way it looks from. */
     if (root) {
       const own = new THREE.Box3();
@@ -2100,6 +2250,8 @@ export class ModelStage {
     /* 🌊 SIMVIEW: shaders back on for the next view that borrows this sun. */
     this.sun.light.castShadow = true; this.sun.disc.visible = true;
     this.life?.layer.stopAllAction();
+    for (const g of this.guests) g.dispose();
+    this.guests = [];
     this.gen?.dispose(); this.gen = null;
     this.aimOverlay?.dispose();
     this.mixer?.stopAllAction();
