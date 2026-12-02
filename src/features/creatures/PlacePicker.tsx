@@ -1,0 +1,117 @@
+"use client";
+/**
+ * 🌳 BIOMES (J, 2 Dec: "take one real seed. map the best parts of it and load in certain parts based on what i need"):
+ * "Load place" under World size. Pick a spot of the seed's atlas (or click a dot on its map) and that place's blocks
+ * replace the generated world, with its mobs. Real places (cut from the real game, `public/places/atlas.json`) when
+ * they are there; otherwise the seeded biome world (`biomegen.ts`: seed box, Random, size). "Generated" goes back.
+ */
+import * as React from "react";
+import type { ModelStage } from "@/features/models/viewer";
+import type { Atlas, AtlasSpot, PlaceFile } from "./place";
+import { BIOME_COLOUR, generatePlace, heightAt, seedAtlas, seedOf, SEA } from "./biomegen";
+
+const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)";
+export const DEFAULT_SEED = "18";
+let atlasP: Promise<Atlas | null> | null = null;
+const files = new Map<string, Promise<PlaceFile | null>>();
+export function loadAtlas(): Promise<Atlas | null> {
+  atlasP ??= fetch("/places/atlas.json").then((r) => (r.ok ? (r.json() as Promise<Atlas>) : null)).catch(() => null);
+  return atlasP;
+}
+export function loadPlaceFile(id: string): Promise<PlaceFile | null> {
+  if (!files.has(id)) files.set(id, fetch(`/places/${id}.json`).then((r) => (r.ok ? (r.json() as Promise<PlaceFile>) : null)).catch(() => null));
+  return files.get(id)!;
+}
+const SEED_KEY = "polio.sandbox.seed.v1";
+const readSeed = () => { try { return localStorage.getItem(SEED_KEY) || DEFAULT_SEED; } catch { return DEFAULT_SEED; } };
+
+type View = { seed: string; real: boolean; spots: AtlasSpot[]; map: string; x0: number; z0: number; size: number };
+
+function seededView(seed: string): View {
+  const a = seedAtlas(seed);
+  let map = "";
+  try {
+    const c = document.createElement("canvas");
+    c.width = a.n; c.height = a.n;
+    const g = c.getContext("2d")!;
+    const img = g.createImageData(a.n, a.n);
+    for (let i = 0; i < a.n * a.n; i++) {
+      const hex = BIOME_COLOUR[a.grid[i]!];
+      img.data[i * 4] = parseInt(hex.slice(1, 3), 16); img.data[i * 4 + 1] = parseInt(hex.slice(3, 5), 16); img.data[i * 4 + 2] = parseInt(hex.slice(5, 7), 16); img.data[i * 4 + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    map = c.toDataURL();
+  } catch { /* no canvas: list only */ }
+  return { seed: String(a.seed), real: false, spots: a.spots, map, x0: a.x0, z0: a.z0, size: a.size };
+}
+
+export function PlacePicker({ stage }: { stage: () => ModelStage | null }) {
+  const [real, setReal] = React.useState<Atlas | null | undefined>(undefined);
+  const [seed, setSeed] = React.useState(readSeed);
+  const [typed, setTyped] = React.useState(seed);
+  const [size, setSize] = React.useState(128);
+  const [now, setNow] = React.useState<string | null>(() => stage()?.placeNow?.() ?? null);
+  const [busy, setBusy] = React.useState("");
+  const [map, setMap] = React.useState(false);
+  React.useEffect(() => { let on = true; void loadAtlas().then((a) => { if (on) setReal(a); }); return () => { on = false; }; }, []);
+  const view: View | null = React.useMemo(() => {
+    if (real === undefined) return null;
+    if (real) return { seed: real.seed, real: true, spots: real.spots, map: `/places/${real.map.file}`, x0: real.map.x0, z0: real.map.z0, size: real.map.size };
+    return seededView(seed);
+  }, [real, seed]);
+  if (!view) return null;
+  const go = async (id: string) => {
+    if (id === "") { stage()?.loadPlace(null); setNow(null); return; }
+    const s = view.spots.find((x) => x.id === id);
+    if (!s) return;
+    setBusy(id);
+    await new Promise((r) => setTimeout(r, 30));
+    let f: PlaceFile | null = null;
+    if (view.real) f = await loadPlaceFile(id);
+    else {
+      const cave = s.group === "cave", sd = seedOf(view.seed);
+      f = generatePlace(view.seed, s.x, s.z, size, { id: `${view.seed}:${id}`, name: s.name, note: s.note, floor: cave ? Math.min(SEA - 20, heightAt(sd, s.x, s.z) - 60) : undefined });
+    }
+    setBusy("");
+    if (f && stage()?.loadPlace(f, view.real ? s.mobs : undefined)) setNow(id);
+  };
+  const reseed = (v: string) => { const t = v.trim() || DEFAULT_SEED; setSeed(t); setTyped(t); setNow(null); try { localStorage.setItem(SEED_KEY, t); } catch { /* private window */ } };
+  const spot = view.spots.find((s) => s.id === now);
+  const box = { height: 24, color: INK, background: "rgba(255,255,255,.06)", border: `1px solid ${EDGE}`, font: "inherit" } as const;
+  return (
+    <div className="grid gap-1" data-place-picker={view.real ? "real" : "seeded"}>
+      <label className="flex items-center gap-2" style={{ color: DIM }} title={view.real ? `Real places from one Minecraft seed (${view.seed})` : "Places of the seeded biome world: one of each biome group, a desert village, a shipwreck and a big cave"}>
+        <span style={{ width: 62, flex: "none" }}>Load place</span>
+        <select data-place-select="" value={now ?? ""} onChange={(e) => void go(e.target.value)} className="min-w-0 flex-1 rounded-md" style={box}>
+          <option value="">Generated world</option>
+          {view.spots.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </select>
+        <button type="button" data-place-map-toggle="" onClick={() => setMap((v) => !v)} title="The seed's map: click a dot to load that place"
+          className="tactile rounded-md" style={{ ...box, padding: "0 6px", background: map ? "rgba(93,255,168,.14)" : box.background }}>Map</button>
+      </label>
+      {!view.real ? (
+        <div className="flex items-center gap-2" style={{ color: DIM }}>
+          <span style={{ width: 62, flex: "none" }}>Seed</span>
+          <input data-place-seed="" value={typed} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") reseed(typed); }} onBlur={() => { if (typed !== seed) reseed(typed); }}
+            className="min-w-0 flex-1 rounded-md" style={{ ...box, padding: "0 6px" }} />
+          <button type="button" data-place-random="" onClick={() => reseed(String(Math.floor(Math.random() * 1e9)))} className="tactile rounded-md" style={{ ...box, padding: "0 6px" }}>Random</button>
+          <select data-place-size="" value={size} onChange={(e) => setSize(Number(e.target.value))} title="How many blocks across a place is" className="rounded-md" style={box}>
+            {[96, 128, 192, 256].map((n) => <option key={n} value={n}>{n}</option>)}
+          </select>
+        </div>
+      ) : null}
+      {busy ? <div style={{ color: DIM }}>Building {view.spots.find((s) => s.id === busy)?.name}…</div>
+        : spot ? <div data-place-note="" style={{ color: DIM }}>{spot.note} · at {spot.x}, {spot.z}{spot.mobs.length ? ` · lives here: ${spot.mobs.join(", ")}` : ""}</div> : null}
+      {map && view.map ? (
+        <div data-place-map="" style={{ position: "relative", width: "100%", aspectRatio: "1", borderRadius: 6, overflow: "hidden", border: `1px solid ${EDGE}` }}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={view.map} alt={`Map of seed ${view.seed}`} style={{ width: "100%", height: "100%", imageRendering: "pixelated", display: "block" }} />
+          {view.spots.map((s) => (
+            <button key={s.id} type="button" data-place-dot={s.id} title={`${s.name}: ${s.note}`} onClick={() => void go(s.id)}
+              style={{ position: "absolute", left: `${((s.x - view.x0) / view.size) * 100}%`, top: `${((s.z - view.z0) / view.size) * 100}%`, transform: "translate(-50%,-50%)", width: 12, height: 12, borderRadius: 6, padding: 0, cursor: "pointer", background: s.id === now ? "#5dffa8" : "#fff", border: "2px solid #111" }} />
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}

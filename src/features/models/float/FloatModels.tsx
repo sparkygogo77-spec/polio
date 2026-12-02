@@ -173,6 +173,12 @@ function installHook(page: () => Box | null) {
       if (o.slow !== undefined) st.setSlow(o.slow);
       return o.replay ? st.replayLastHit() : true;
     },
+    /* 👁 SENSES (tests/senses-live.mjs): one creature's senses, J's values, a handle dragged, the Settings. */
+    senseState: (id: string, member = "main") => live.get(id)?.stage.senseState(member) ?? null,
+    senseSet: (id: string, member: string, o: { see?: number; width?: number; hear?: number; reach?: number } | null) => { live.get(id)?.stage.setSense(member, o); return live.get(id)?.stage.senseState(member) ?? null; },
+    senseLook: (id: string, member: string) => live.get(id)?.stage.lookAtSense(member) ?? false,
+    senseDrag: (id: string, member: string, kind: "see" | "width" | "hear" | "reach", p: [number, number, number]) => live.get(id)?.stage.dragSense(member, kind, p) ?? null,
+    tuneSet: (id: string, t: Record<string, number> | null) => { live.get(id)?.stage.setTuning(t); return live.get(id)?.stage.tuning() ?? null; },
     /* The Creatures room's statuses per model, and the world's size (tests/simview2-live.mjs). */
     status: (id: string, member = "main") => { const st = live.get(id)?.stage; return member === "main" ? st?.statusNow() ?? null : st?.guest(member)?.stateNow().status ?? null; },
     mood: (id: string, member: string, m: "calm" | "hunting" | "enraged") => { const st = live.get(id)?.stage; if (member === "main") st?.setMood(m); else st?.guest(member)?.setMood(m); },
@@ -183,6 +189,8 @@ function installHook(page: () => Box | null) {
     clipTimes: (id: string) => live.get(id)?.stage?.clipTimes() ?? null,
     spawn: (take: { name: string; url: string }, clip: string) => spawnAsk(take, clip),
     feet: (id: string) => { const st = live.get(id)?.stage; return st ? { main: st.feetNow(), guests: st.guestFeet() } : null; },
+    /* 🌳 BIOMES: the loaded place (its blocks, ground and mobs at a spot), or null in the generated world. */
+    place: (id: string, x = 0, z = 0) => live.get(id)?.stage?.placeState(x, z) ?? null,
     worldSize: (id: string, r?: number) => { const st = live.get(id)?.stage; if (st && typeof r === "number") st.setWorldSize(r); return st?.worldSize() ?? null; },
     step: (id: string, by: number) => {
       const m = useFloatModels.getState().models.find((x) => x.id === id);

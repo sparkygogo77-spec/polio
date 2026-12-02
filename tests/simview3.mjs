@@ -35,7 +35,7 @@ check("3. The middle itself is dry land (a land creature stands there), at or ab
 const near = T.nearestWater("land", 0, 0, 3);
 check("4. From the middle the nearest water 3 deep is found within ~30 blocks", !!near && Math.hypot(near[0], near[1]) < 34 && T.LAND_WATER - T.heightAt("land", Math.floor(near[0]), Math.floor(near[1])) >= 3, JSON.stringify(near));
 const far = Array.from({ length: 60 }, (_, i) => [i * 37 - 900, i * 53 - 1200]);
-check("5. Land stays within 8 of y 0 everywhere (old rule kept), the sea is water everywhere", far.every(([x, z]) => Math.abs(T.heightAt("land", x, z)) < 8) && far.every(([x, z]) => T.waterAt("sea", x, z) === 0));
+check("5. Land stays within 8 of y 0 everywhere (old rule kept), the sea is water everywhere out from its shore (BIOMES: a beach east of x 60)", far.every(([x, z]) => Math.abs(T.heightAt("land", x, z)) < 8) && far.every(([x, z]) => T.shoreAt(x, z) > -64 || T.waterAt("sea", x, z) === 0));
 
 /* Fish */
 const w = { water: (x, z) => T.waterAt("sea", x, z), ground: (x, z) => T.heightAt("sea", Math.floor(x), Math.floor(z)) };

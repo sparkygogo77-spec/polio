@@ -1,0 +1,41 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T23:30:00Z",
+  "added": [
+    {
+      "words": "Senses in 3D: each creature's sight is two see-through cones, one from each eye, turning with its head (side eyes with a small overlap in front for snakes and crocodiles, forward eyes for big cats); hearing is a sphere round its ear, \"can be heard\" a sphere round it, the ground it feels a dome hugging the floor, and its strike reach a red ball on its jaw or claw. Drag the round handles: the cone's end for how far it sees, its rim for how wide, the sphere's edge for how far it hears",
+      "where": "[data-fights]",
+      "open": [],
+      "in": "Model view (a sandbox with rings on: ◎ or All rings)",
+      "explain": "You asked for vision cones from each side of the head instead of flat rings, realistic ears, all as 3D fields you can drag."
+    },
+    {
+      "words": "Creatures now notice only what they see, hear or feel through the ground: a snake finds you mostly by the ground shaking, not by eye",
+      "where": "[data-senses]",
+      "open": [],
+      "in": "Model view (any sandbox)",
+      "explain": "Dragging a cone or sphere changes what the creature really notices."
+    },
+    {
+      "words": "👁 Senses in each creature's pane: sliders for how far it sees, cone width, how far it hears and its strike reach, what leads its senses in plain words, the source, and Reset",
+      "where": "[data-senses]",
+      "open": [],
+      "in": "Model view (the creature's pane)",
+      "explain": "The same values as the handles in the view, saved per creature."
+    },
+    {
+      "words": "Settings in the Fights box: sight, hearing, can be heard, shake, strike reach, knockback and damage, each as a multiplier, with Reset to Minecraft",
+      "where": "[data-fight-settings]",
+      "open": [],
+      "in": "Model view (a sandbox with two or more creatures)",
+      "explain": "You asked where the settings were to adjust all these rings and values."
+    }
+  ],
+  "removed": [
+    {
+      "words": "Flat top-down rings for sees, hears, can be heard and shake; strikes landing when two creatures' circles touched, far from the jaw or claw",
+      "in": "Model view",
+      "explain": "A strike now lands only when the striking part touches the other's body; bodies are held apart by their real width, so they can touch."
+    }
+  ]
+}
