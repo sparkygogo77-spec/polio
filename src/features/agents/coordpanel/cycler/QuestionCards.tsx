@@ -14,6 +14,7 @@ import * as React from "react";
 import { Check, Star } from "lucide-react";
 import { HELPER_ORIGIN } from "../../context";
 import { useLive } from "../../feed";
+import { openAskBox } from "../../askStore";
 import { LAYOUTS, LAYOUT_NAMES, LAYOUT_PICK, SIZE_MAX, SIZE_MIN, SIZE_START, fitSpans, pressAnswer, questionBoxes, rightPress, type Layout, type QBox, type QFile } from "./qcards";
 import { setPick, submitRound, useRoundDesk } from "@/features/models/deskstore";
 import { submitText } from "@/features/models/roundmix";
@@ -152,6 +153,9 @@ export function QuestionCards<F extends QFile>({ files, tint, renderTile, projec
           ) : null}
           <h3 className="m-0 min-w-0 flex-1" onClick={fold?.flip} style={{ fontSize: shut ? 13 : 17, lineHeight: 1.2, fontWeight: 800, color: shut ? "#d9d0ee" : "#fff", overflowWrap: "anywhere", cursor: fold ? "pointer" : undefined }}>{b.question}</h3>
           <span className="shrink-0" style={{ fontSize: 11, fontWeight: 800, color: chosenPath ? PICK : DIM, paddingTop: 3 }}>{chosenPath ? "picked" : `${b.files.length} ${b.files.length === 1 ? "answer" : "answers"}`}</span>
+          {b.round ? <button type="button" data-qcards-answer={b.round} title="Open this question whole: what it asks, every option with its picture, pick several, Send, Scrap all"
+            onClick={() => openAskBox(b.round!)}
+            style={{ flexShrink: 0, padding: "2px 9px", borderRadius: 999, fontSize: 11, fontWeight: 800, color: "#fff", background: "transparent", border: `1px solid ${tint}`, cursor: "pointer" }}>Answer ▸</button> : null}
           <button type="button" data-qcards-submit={b.round ?? b.id} data-sent={sentAt[b.round ?? b.id] ? "1" : "0"} title="Send this round to the coordinator: your pick (right press), what you checked, your mix, your colours and your Mark up notes"
             onClick={() => void submit(b)}
             style={{ flexShrink: 0, padding: "2px 9px", borderRadius: 999, fontSize: 11, fontWeight: 800, color: "#0b0614", background: picked ? PICK : tint, border: "none", cursor: "pointer" }}>{sentAt[b.round ?? b.id] ? "Submit again" : "Submit round"}</button>

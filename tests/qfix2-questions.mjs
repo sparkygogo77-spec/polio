@@ -30,6 +30,7 @@ const FEED = {
     { id: "lab-mid", lane: "linelab", title: "Line colours", at: ago(10), options: ["A", "B", "C", "D"].map((k) => opt(k, "colour")) },
     { id: "lab-new", lane: "linelab", title: "Line designs", at: ago(5), options: ["A", "B", "C", "D", "E", "F"].map((k) => opt(k, "design")) },
     { id: "lab-picked", lane: "linelab", title: "Line widths", at: ago(40), options: ["A", "B", "C", "D"].map((k) => opt(k, "width")) },
+    { id: "lab-part", lane: "linelab", title: "Line ends", at: ago(30), options: ["A", "B", "C", "D"].map((k) => opt(k, "width")) },
   ],
   merges: [], checks: [],
   coordinators: [{ id: "c", name: "Coordinator", chats: [C32, LAB] }],
@@ -60,7 +61,7 @@ try {
   await ctx.route("**/api/lanes/file/**", file);
   await ctx.route("**/api/lanes", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ feed: FEED, beats: [], now: Date.now() }) }));
   /* J picked B on "Line widths" 20 minutes ago (the verdict buttons), before this visit. */
-  const picked = { "lab-picked": { B: { level: "pick", words: "", at: ago(20) } } };
+  const picked = { "lab-picked": { A: { level: "bad", words: "", at: ago(20) }, B: { level: "pick", words: "", at: ago(20) }, C: { level: "again", words: "", at: ago(20) }, D: { level: "bad", words: "", at: ago(20) } }, "lab-part": { A: { level: "pick", words: "", at: ago(3) }, C: { level: "bad", words: "", at: ago(3) } } };
   await ctx.addInitScript((picked) => { try { localStorage.setItem("polio.helper.seen", "1"); localStorage.removeItem("polio.manager.questionSort"); localStorage.removeItem("polio.asks.answered"); localStorage.setItem("polio.verdicts", JSON.stringify(picked)); } catch {} }, picked);
   await ctx.addInitScript(() => { addEventListener("DOMContentLoaded", () => { const st = document.createElement("style"); st.textContent = "nextjs-portal{display:none!important}"; document.head.append(st); }); });
   const page = await ctx.newPage();
@@ -78,9 +79,17 @@ try {
 
   const ids = await page.evaluate((L) => [...document.querySelectorAll(`${L} [data-qbox]`)].map((b) => b.getAttribute("data-qbox")), L);
   check("1. newest first (designs 5 min, colours 10 min)", ids.indexOf("lab-new") === 0 && ids.indexOf("lab-mid") === 1, ids.join());
-  check("2. a round J already picked here is gone (old Helper, Pick 20 min ago)", !ids.includes("lab-picked"), ids.join());
+  check("2. a round whose every take J judged is gone (old Helper)", !ids.includes("lab-picked"), ids.join());
   const shown = await page.locator(`${NEW} [data-qbox-option]`).count();
   check("3. at most 4 options show; the rest under More (2)", shown === 4 && (await page.locator(`${NEW} [data-qbox-more="2"]`).count()) === 1, `shown ${shown}`);
+
+  // Item 10: a round opened from its box fills the centre with a solid view.
+  await page.locator(`${NEW} [data-qbox-open-cube]`).click();
+  await page.waitForSelector("[data-board-stage]", { timeout: 10_000 }).catch(() => {});
+  const stage = await page.evaluate(() => { const el = document.querySelector("[data-board-stage]"); if (!el) return null; const cs = getComputedStyle(el); return { bg: cs.backgroundImage !== "none" || !["rgba(0, 0, 0, 0)", "transparent"].includes(cs.backgroundColor), image: cs.backgroundImage.slice(0, 30), colour: cs.backgroundColor }; });
+  check("13. the opened round's view is solid (nothing behind shows through)", stage?.bg === true, JSON.stringify(stage));
+  await page.locator(`${NEW} [data-qbox-open-cube]`).click();
+  await page.waitForTimeout(400);
 
   // Hover never changes the answer.
   const sendBtn = page.locator(`${NEW} [data-qbox-choose]`);
@@ -115,6 +124,15 @@ try {
   const note = posts.find((p) => p.kind === "note" && p.target === "lab-mid");
   check("8. Scrap all sends \"none of these, try again\" with the why", /none of these, try again: too dark/.test(note?.text ?? "") && posts.some((p) => p.kind === "choose" && p.target === "lab-mid" && p.option === "none"), JSON.stringify(posts.slice(-2)));
   check("9. the scrapped round leaves", (await page.locator(MID).count()) === 0);
+
+  // Item 8: a part-judged round shows its judgements; Mark answered closes it.
+  const PART = `${L} [data-qbox="lab-part"]`;
+  const part = await page.evaluate((P) => { const b = document.querySelector(P); return b ? { count: b.querySelector("[data-qbox-judged-count]")?.getAttribute("data-qbox-judged-count"), marks: [...b.querySelectorAll("[data-qbox-judged]")].map((x) => `${x.closest("[data-qbox-option]")?.getAttribute("data-qbox-option")}=${x.getAttribute("data-qbox-judged")}`).join() } : null; }, PART);
+  check("11. a part-judged round shows 2 of 4 judged, A Pick and C Bad", part?.count === "2/4" && part?.marks === "A=pick,C=bad", JSON.stringify(part));
+  if (SHOTS) await page.locator(PART).screenshot({ path: `${SHOTS}/judged-2-of-4.png` });
+  await page.locator(`${PART} [data-qbox-mark]`).click();
+  await page.waitForTimeout(1200);
+  check("12. Mark answered tells its chat and closes it", posts.some((p) => p.kind === "note" && p.target === "lab-part" && /marked/.test(p.text)) && (await page.locator(PART).count()) === 0, JSON.stringify(posts.slice(-1)));
 
   // The growing line at the foot never covers the column.
   await page.locator(`${L} [data-void-text-input]`).first().fill("are we really using these old chats and i never answered their questions?? ".repeat(6));

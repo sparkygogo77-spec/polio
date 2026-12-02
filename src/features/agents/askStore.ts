@@ -9,8 +9,10 @@ import type { AskChip, ChatRounds } from "./askRow";
 
 /** The shown question's model takes and what each does differently, so the model view says it while J goes through them. */
 export type AskTake = { model: string; key: string; label: string; says: string[] };
-type Asks = { chips: AskChip[]; on: string | null; want: { id: string; n: number } | null; takes: AskTake[] };
-export const useAsks = create<Asks>(() => ({ chips: [], on: null, want: null, takes: [] }));
+/** ❓ QFIX2 item 7: `box`, a press asking the panel to open a round's question box; `boxSaid`, why it could not. */
+type Asks = { chips: AskChip[]; on: string | null; want: { id: string; n: number } | null; takes: AskTake[]; box: { id: string; n: number } | null; boxSaid: string };
+export const useAsks = create<Asks>(() => ({ chips: [], on: null, want: null, takes: [], box: null, boxSaid: "" }));
+export const openAskBox = (id: string) => useAsks.setState((s) => ({ box: { id, n: (s.box?.n ?? 0) + 1 } }));
 const same = (a: AskChip[], b: AskChip[]) => a.length === b.length && a.every((x, i) => x.chat === b[i]!.chat && x.tone === b[i]!.tone && x.icon === b[i]!.icon && x.ids.join() === b[i]!.ids.join());
 export const setAskChips = (chips: AskChip[]) => { if (!same(useAsks.getState().chips, chips)) useAsks.setState({ chips }); };
 export const setAskOn = (on: string | null) => { if (useAsks.getState().on !== on) useAsks.setState({ on }); };
