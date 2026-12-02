@@ -59,6 +59,20 @@ assert.deepEqual(samplePose([], 1, REST.fp), REST.fp);
 assert.equal(sampleValue([{ t: 0, v: 0 }, { t: 2, v: 2 }], 1), 1);
 assert.deepEqual(SLOTS.map((s) => s.id), ["charge", "construct", "pick-up", "use", "idle", "walk-bob"]);
 assert.match(readFileSync(new URL("../src/features/hub/ModPage.tsx", import.meta.url), "utf8"), /data-hub-fplab="" href="\/fplab"/, "the Lanterns page links the lab");
+{
+  /* 🔦 FPLAB3: the lab is Play's own view (no world of its own) and its arm is the game's, placed as the game places it. */
+  const src = (p) => readFileSync(new URL(`../src/features/${p}`, import.meta.url), "utf8");
+  const page = src("fplab/FpLab.tsx"), rig = src("fplab/stage.ts"), play = src("playtest/PlayStage.ts");
+  assert.ok(page.includes("<Playtest ") && page.includes("onStage={onStage}"), "FPLAB3: the lab page opens Play");
+  assert.match(page, /data-playtest-dock=""/, "FPLAB3: Play docks beside the lab panel");
+  for (const k of ["new THREE.WebGLRenderer", "OrbitControls", "buildWorld"]) assert.ok(!rig.includes(k), `FPLAB3: no separate scene, renderer or orbit camera (${k})`);
+  assert.ok(play.includes("rider: { view3(cam: THREE.PerspectiveCamera): void; overlay(renderer: THREE.WebGLRenderer): void } | null"), "FPLAB3: Play carries a rider");
+  assert.ok(play.includes("this.rider?.overlay(this.renderer)"), "FPLAB3: the hand is drawn over Play's world");
+  /* ItemInHandRenderer.renderPlayerArm's numbers, and the game's 70° hand view. */
+  for (const k of ["0.64000005", "-0.71999997", "f * 45", "3.6, 3.5", "f * 120", "D(200)", "f * -135", "f * 5.6", "(-5 * f) / 16"]) assert.ok(rig.includes(k), `FPLAB3: the game's arm transform (${k})`);
+  assert.match(rig, /HAND_FOV = 70/, "FPLAB3: the hand at the game's 70° view");
+  assert.ok(rig.includes("BoxGeometry(4 / 16, 12 / 16, 4 / 16)"), "FPLAB3: the arm is the player model's 4 x 12 x 4 px");
+}
 console.log("fplab unit: ok");
 
 if (process.env.BASE) {
@@ -73,10 +87,21 @@ if (process.env.BASE) {
   await page.evaluate(() => window.__fplab.pick("slow-hold"));
   await page.waitForFunction(() => window.__fplab.take().id === "slow-hold");
   await page.evaluate(() => window.__fplab.seek(0));
+  /* 🔦 FPLAB3: Play is the view (its canvas fills the dock beside the panel), one arm, the hand lower right. */
+  assert.ok(await page.evaluate(() => window.__fplab.play()), "FPLAB3: the lab rides on Play");
+  const geo = await page.evaluate(() => {
+    const r = (q) => { const e = document.querySelector(q); if (!e) return null; const b = e.getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, b: b.bottom }; };
+    return { canvas: r("[data-playtest-canvas]"), dock: r("[data-playtest-dock]"), panel: r("[data-fplab-panel]") };
+  });
+  assert.ok(geo.canvas && geo.panel && Math.abs(geo.canvas.l - geo.dock.l) < 2 && Math.abs(geo.canvas.r - geo.dock.r) < 2 && geo.canvas.r <= geo.panel.l + 1, `FPLAB3: Play's canvas fills the dock, the panel beside it (${JSON.stringify(geo)})`);
+  const arms = await page.evaluate(() => window.__fplab.arms());
+  assert.ok(arms.right && !arms.left, `FPLAB3: one arm in a one-handed take (${JSON.stringify(arms)})`);
+  assert.ok(arms.rightHand[0] > 0.55 && arms.rightHand[1] > 0.55, `FPLAB3: the hand in the lower right (${JSON.stringify(arms.rightHand)})`);
   const it = await page.evaluate(() => window.__fplab.item());
   assert.ok(it.has && it.x > 0.5 && it.y > 0.5 && it.x < 1 && it.y < 1, `the lantern sits in the lower-right quarter in 1st person (${JSON.stringify(it)})`);
   const shots = process.env.SHOTS;
-  const canvas = page.locator("[data-fplab] canvas");
+  if (shots) await page.screenshot({ path: `${shots}/fp-rest.png` });
+  const canvas = page.locator("[data-playtest-canvas]");
 
   const take = await page.evaluate(() => window.__fplab.take());
   const l0 = await page.evaluate(() => window.__fplab.light());
@@ -138,6 +163,12 @@ if (process.env.BASE) {
   const h = await page.evaluate(() => window.__fplab.construct());
   assert.ok(h.visible && h.formed > 0.9 && h.x > 0.3 && h.x < 1 && h.y > 0 && h.y < 1, `the hammer round the fist on screen (${JSON.stringify(h)})`);
   if (shots) await page.screenshot({ path: `${shots}/fp-hammer.png` });
+  /* 🔦 FPLAB3: the two-handed take brings the left arm in. */
+  await page.click('[data-fplab-take="two-hand-cradle"]');
+  await page.waitForFunction(() => window.__fplab.take().id === "two-hand-cradle");
+  await page.click('[data-fplab-play]');
+  await page.evaluate(() => window.__fplab.seek(2));
+  assert.ok((await page.evaluate(() => window.__fplab.arms())).left, "FPLAB3: two hands in the cradle take");
   /* The game charge: lantern in the off hand, light peaks. */
   await page.click('[data-fplab-take="game"]');
   await page.waitForFunction(() => window.__fplab.take().id === "game");

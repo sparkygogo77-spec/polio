@@ -110,6 +110,12 @@ export class PlayStage {
   private hand = new THREE.Vector3();
   /** 🎮 PLAYTAKE: your arm in first person (tests/playtake.mjs reads it). */
   readonly arm: THREE.Group;
+  /**
+   * 🔦 FPLAB3 (J, 2 Dec 2026: "FIRST PERSON LAB SHOULDNT BE ANY DIFFERENT VIEW FROM THE MODEL SANDBOX VIEW, IN PLAY MODE"):
+   * the first-person lab rides on Play. Once the eye is placed it may move it (3rd person) and stand its body; after the
+   * world is drawn it draws the hand on top. While it rides, Play's own arm steps aside for the lab's.
+   */
+  rider: { view3(cam: THREE.PerspectiveCamera): void; overlay(renderer: THREE.WebGLRenderer): void } | null = null;
   private tmpA = new THREE.Vector3();
   private tmpB = new THREE.Vector3();
   private ground = new THREE.Vector3();
@@ -654,10 +660,11 @@ export class PlayStage {
       this.camera.rotateX((-Math.abs(Math.cos(g - 0.2) * h) * 5 * Math.PI) / 180);
     }
     this.camera.updateMatrixWorld();
+    if (this.rider) { this.rider.view3(this.camera); this.camera.updateMatrixWorld(); }
     /* 🎮 PLAYTAKE: the arm reaches up while a web is held or flying out, and hangs at rest otherwise. */
     const reach = p.line ? 0.75 : 0;
     this.arm.rotation.x += (reach - 0.12 - this.arm.rotation.x) * 0.25;
-    this.arm.visible = !this.bench.on;
+    this.arm.visible = !this.bench.on && !this.rider;
     const hand = this.hand.set(0.32, -0.28, -0.5).applyMatrix4(this.camera.matrixWorld);
     const ln = p.line;
     const anchor = ln ? this.tmpA.set(...ln.anchor) : null;
@@ -684,6 +691,7 @@ export class PlayStage {
       fog.far *= this.sky.look.fogFar; fog.near *= this.sky.look.fogFar;
     }
     this.shaders.draw(now, this.lastFrame ? now - this.lastFrame : 0);
+    this.rider?.overlay(this.renderer);
     this.lastFrame = now;
   }
 

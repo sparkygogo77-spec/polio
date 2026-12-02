@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T21:00:00Z",
+  "added": [
+    {
+      "words": "First-person lab is now the sandbox's Play: the same world, sky, light, camera and player, with the lab panel beside it. Your right arm is the game's own arm, coming in from the lower right at the game's angle with the item in your hand (both arms only in two-handed takes)",
+      "where": "[data-fplab-panel]",
+      "open": [],
+      "in": "/fplab",
+      "explain": "You said the first-person lab should look no different from the sandbox in Play mode."
+    }
+  ],
+  "removed": []
+}

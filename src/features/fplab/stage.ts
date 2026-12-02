@@ -1,12 +1,9 @@
 /**
- * 🔦 FPLAB: the lab's scene. A small block world at dusk, one point light that rides on the held item (so a lantern
- * really lights the blocks), a 1st-person camera with the right (and left) arm in the lower corner the way a block game
- * draws it, and a blocky player for 3rd person with an orbit camera. The page (`FpLab.tsx`) feeds it a pose each frame.
+ * 🔦 FPLAB: the lab's rig. It has no world of its own (FPLAB3): it rides on Play's (`PlayStage`), adding the held item,
+ * the arm, the clip's pose, the constructs and a 3rd-person body. The page (`FpLab.tsx`) feeds it a pose each frame.
  */
 import * as THREE from "three";
-import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { type ConstructSpec, type Take, type V3, constructTimeline } from "./clip";
+import { type ConstructSpec, type Take, type V3, constructTimeline, sampleTake } from "./clip";
 
 export type View = "fp" | "tp";
 export interface Grip { p: V3; r: V3; s: number }
@@ -177,37 +174,64 @@ function box(w: number, h: number, d: number, color: number) {
   return new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color, roughness: 0.9 }));
 }
 
-export class LabStage {
-  readonly renderer: THREE.WebGLRenderer;
-  readonly scene = new THREE.Scene();
-  readonly fpCam = new THREE.PerspectiveCamera(70, 1, 0.02, 200);
-  readonly tpCam = new THREE.PerspectiveCamera(50, 1, 0.05, 200);
-  readonly controls: OrbitControls;
-  readonly light = new THREE.PointLight(0xffb060, 0, 12, 2);
+/** What the lab needs from Play (`PlayStage`): its scene, camera and player. Play calls the rider's `view3` once the eye
+ * is placed and `overlay` after the world is drawn. */
+export interface PlayHost {
+  scene3: THREE.Scene;
+  camera: THREE.PerspectiveCamera;
+  player: { pos: [number, number, number] };
+  rider: PlayRider | null;
+}
+/** What Play calls on the lab each frame. */
+export interface PlayRider { view3(cam: THREE.PerspectiveCamera): void; overlay(renderer: THREE.WebGLRenderer): void }
+
+/**
+ * 🔦 FPLAB3 (J, 2 Dec 2026: "FIRST PERSON LAB SHOULDNT BE ANY DIFFERENT VIEW FROM THE MODEL SANDBOX VIEW, IN PLAY MODE"):
+ * the lab rides on Play. Same world, sky, light, camera and player; the lab adds the held item, the arm, the clip's pose,
+ * the constructs and a 3rd-person body.
+ *
+ * 1st person is drawn the game's way: the hand is its own pass on top of the world (depth cleared), at the game's fixed
+ * 70° hand view (GameRenderer.renderItemInHand asks getFov(.., false): 70, not the FOV setting, so Quake Pro's 110° does
+ * not stretch the arm). The right arm is the player model's arm (4 x 12 x 4 px, 1/16 block a px), placed exactly as
+ * ItemInHandRenderer.renderPlayerArm places the empty hand at rest:
+ * translate(0.64, -0.6, -0.72) · rotY(45) · translate(-1, 3.6, 3.5) · rotZ(120) · rotX(200) · rotY(-135) · translate(5.6, 0, 0),
+ * then the arm part's pivot (-5, 2, 0) px. A clip moves the hand from there: its keys are read as a move away from the
+ * take's first key (scaled from the lab's old arm distance to the game's), so every take still plays.
+ */
+export class LabRig implements PlayRider {
   view: View = "fp";
   glowStrength = 1;
-  /** Feet position and look of the player. */
-  pos = new THREE.Vector3(0, 0, 2.6);
-  yaw = 0;
-  pitch = -0.08;
-  private armR = new THREE.Group();
-  private armL = new THREE.Group();
+  readonly handScene = new THREE.Scene();
+  readonly handCam = new THREE.PerspectiveCamera(HAND_FOV, 1, 0.02, 50);
+  /** The lantern's light in the world (Play's blocks) and its twin in the hand pass. */
+  readonly light = new THREE.PointLight(0xffb060, 0, 14, 2);
+  private handLight = new THREE.PointLight(0xffb060, 0, 3, 2);
+  readonly cLight = new THREE.PointLight(HARD_LIGHT.getHex(), 0, 14, 2);
+  private armR: THREE.Group;
+  private armL: THREE.Group;
+  /** The hand: at the fist, turned by the clip, scaled from the lab's old units to the game's distance. */
+  private handR = new THREE.Group();
+  private handL = new THREE.Group();
   private gripFp = new THREE.Group();
-  private player = new THREE.Group();
+  private gripFpL = new THREE.Group();
+  private restR = armRest(1);
+  private restL = armRest(-1);
+  private c0R = new THREE.Matrix4();
+  private c0L = new THREE.Matrix4();
+  private kR = 1;
+  private kL = 1;
+  private body = new THREE.Group();
   private shR = new THREE.Group();
   private shL = new THREE.Group();
+  private tpHandR = new THREE.Group();
+  private tpHandL = new THREE.Group();
   private gripTp = new THREE.Group();
-  private fpArmMats: THREE.MeshBasicMaterial[] = [];
-  /** The 3rd-person grip's own turn; with `hang` on, the item keeps it in the world (a lantern hangs from its handle). */
   private gripTpTurn = new THREE.Quaternion();
   private gripTpPos = new THREE.Vector3();
   hang = true;
-  private handR = new THREE.Group();
-  private handL = new THREE.Group();
-  /** 1st person, item in the left hand: the lantern hangs from the left fist, its port turned to the ring hand. */
-  private gripFpL = new THREE.Group();
   private itemHand: "R" | "L" = "R";
   private fpGripS = 0.6;
+  private fpHangS: number | null = null;
   private ringFp = makeRing(0.034, 0.009);
   private ringTp = makeRing(0.075, 0.018);
   private constructSpec: ConstructSpec | null = null;
@@ -215,97 +239,59 @@ export class LabStage {
   private constructWorld = new THREE.Group();
   private constructFp = new THREE.Group();
   private constructTp = new THREE.Group();
-  readonly cLight = new THREE.PointLight(HARD_LIGHT.getHex(), 0, 14, 2);
   private constructNow = { t: 0, alpha: 0, formed: 0 };
-  private takeCam: [V3, V3] | null = null;
-  private lightColor = new THREE.Color(0xffb060);
+  private takeCam: [V3, V3] = DEFAULT_TP_CAM;
   private itemMats: THREE.MeshStandardMaterial[] = [];
-  private keys = new Set<string>();
+  private armMats: THREE.MeshLambertMaterial[] = [];
   private glowNow = 0;
-  private host: HTMLElement;
-  private ro: ResizeObserver;
   private loadToken = 0;
+  private pose0: Pose | null = null;
+  private tpKeys: V3 = [0, 0, 0];
+  private yaw = 0;
+  private m = new THREE.Matrix4();
+  private v = new THREE.Vector3();
 
-  constructor(host: HTMLElement) {
-    this.host = host;
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
-    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    host.appendChild(this.renderer.domElement);
-    this.renderer.domElement.style.display = "block";
-    this.renderer.domElement.tabIndex = 0;
-
-    const s = this.scene;
-    s.background = new THREE.Color(0x1d2440);
-    s.fog = new THREE.Fog(0x1d2440, 10, 26);
-    s.add(new THREE.HemisphereLight(0x8a9ad0, 0x2a2018, 0.55));
-    const moon = new THREE.DirectionalLight(0xbfcfff, 0.45);
-    moon.position.set(-4, 8, 3);
-    s.add(moon, this.light, this.cLight, this.constructWorld);
-    this.buildWorld();
-    this.buildFp();
-    this.buildPlayer();
-
-    this.controls = new OrbitControls(this.tpCam, this.renderer.domElement);
-    this.controls.enableDamping = true;
-    this.controls.enabled = false;
-    this.tpCam.position.set(2.4, 2.1, 0.2);
-    this.controls.target.set(0, 1.1, 2.6);
-
-    this.ro = new ResizeObserver(() => this.resize());
-    this.ro.observe(host);
-    this.resize();
-    this.bindInput();
-  }
-
-  private buildWorld() {
-    const geo = new THREE.BoxGeometry(1, 1, 1);
-    const mat = new THREE.MeshStandardMaterial({ roughness: 0.95 });
-    const cells: [number, number, number, number][] = [];
-    for (let x = -7; x <= 7; x++) for (let z = -8; z <= 6; z++) {
-      const n = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453;
-      const k = n - Math.floor(n);
-      cells.push([x, -0.5, z, k < 0.12 ? 0x6f5a3c : k < 0.55 ? 0x4f7a34 : 0x5a8a3a]);
-    }
-    for (let x = -4; x <= 3; x++) for (let y = 0; y < (x % 3 === 0 ? 3 : 2); y++) cells.push([x, y + 0.5, -3, (x + y) % 2 ? 0x7b7b80 : 0x6a6a70]);
-    for (let y = 0; y < 4; y++) cells.push([3, y + 0.5, 0, 0x6b4a2a]);
-    cells.push([-2, 0.5, 0, 0x8a8a8f], [-2, 1.5, 0, 0x6a6a70], [-3, 0.5, 0, 0x7b7b80], [2, 0.5, 1, 0x9a7a4a]);
-    const mesh = new THREE.InstancedMesh(geo, mat, cells.length);
-    const m = new THREE.Matrix4(), c = new THREE.Color();
-    cells.forEach(([x, y, z, col], i) => { m.makeTranslation(x, y, z); mesh.setMatrixAt(i, m); mesh.setColorAt(i, c.setHex(col)); });
-    this.scene.add(mesh);
-  }
-
-  /** 1st person: arms hang off the camera. Each arm group's origin is the hand; the arm runs back toward the camera. */
-  private buildFp() {
-    this.scene.add(this.fpCam);
-    for (const [arm, side] of [[this.armR, 1], [this.armL, -1]] as const) {
-      /* Flat-shaded and lit by hand in `frame`: a real light 10 cm from the arm burns it white. */
-      const sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 0.42), new THREE.MeshBasicMaterial({ color: SHIRT }));
-      sleeve.position.set(0, 0, 0.42);
-      const skin = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.24), new THREE.MeshBasicMaterial({ color: SKIN }));
-      this.fpArmMats.push(sleeve.material, skin.material);
-      skin.position.set(0, 0, 0.1);
-      arm.add(sleeve, skin);
-      arm.userData.side = side;
-      this.fpCam.add(arm);
-    }
+  constructor(readonly play: PlayHost) {
+    const hs = this.handScene;
+    hs.add(new THREE.HemisphereLight(0xffffff, 0x606070, 1.6));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.1);
+    sun.position.set(-0.4, 1, 0.6);
+    hs.add(sun, this.handLight, this.handCam);
+    this.armR = this.buildArm(1);
+    this.armL = this.buildArm(-1);
     this.armL.visible = false;
-    this.armR.add(this.gripFp);
-    /* The ring on the fist's knuckles, its gem on the punching face (-z). */
+    hs.add(this.armR, this.armL, this.handR, this.handL, this.gripFpL);
+    this.handR.add(this.gripFp);
     this.ringFp.position.set(0, -0.018, -0.012);
-    this.armR.add(this.ringFp, this.constructFp);
-    this.fpCam.add(this.gripFpL);
+    this.handR.add(this.ringFp, this.constructFp);
+    this.buildBody();
+    play.scene3.add(this.body, this.light, this.cLight, this.constructWorld);
+    play.rider = this;
   }
 
-  /** 3rd person: a blocky player. Shoulder groups pivot at the top of each arm; the hand anchor is at the arm's end. */
-  private buildPlayer() {
-    const p = this.player;
+  /** The player model's arm, 4 x 12 x 4 px, skin with the shirt's sleeve at the shoulder, pixel-sharp. */
+  private buildArm(f: 1 | -1) {
+    const arm = new THREE.Group();
+    arm.matrixAutoUpdate = false;
+    const side = armTexture("side"), end = armTexture("hand"), top = armTexture("sleeve");
+    const mats = [side, side, end, top, side, side].map((t) => new THREE.MeshLambertMaterial({ map: t }));
+    this.armMats.push(...mats);
+    const cube = new THREE.Mesh(new THREE.BoxGeometry(4 / 16, 12 / 16, 4 / 16), mats);
+    /* The cube runs -2..10 px down the arm from its pivot, -3..1 px across (the right arm; the left mirrors). */
+    cube.position.set((-1 * f) / 16, 4 / 16, 0);
+    arm.add(cube);
+    arm.name = f > 0 ? "fplab right arm" : "fplab left arm";
+    return arm;
+  }
+
+  /** 3rd person: a blocky player standing where Play's player stands. */
+  private buildBody() {
+    const p = this.body;
     const legL = box(0.24, 0.75, 0.25, PANTS); legL.position.set(-0.125, 0.375, 0);
     const legR = box(0.24, 0.75, 0.25, PANTS); legR.position.set(0.125, 0.375, 0);
-    const body = box(0.5, 0.75, 0.25, SHIRT); body.position.set(0, 1.125, 0);
+    const torso = box(0.5, 0.75, 0.25, SHIRT); torso.position.set(0, 1.125, 0);
     const head = box(0.5, 0.5, 0.5, SKIN); head.position.set(0, 1.75, 0);
-    p.add(legL, legR, body, head);
+    p.add(legL, legR, torso, head);
     for (const [sh, x] of [[this.shR, 0.375], [this.shL, -0.375]] as const) {
       sh.position.set(x, 1.4, 0);
       const arm = box(0.24, 0.75, 0.24, SKIN); arm.position.set(0, -0.3, 0);
@@ -313,53 +299,25 @@ export class LabStage {
       sh.add(arm, sleeve);
       p.add(sh);
     }
-    this.handR.position.set(0, -0.66, 0);
-    this.handL.position.set(0, -0.66, 0);
-    this.handR.add(this.gripTp);
-    /* The ring on the knuckles, gem facing ahead when the arm hangs (the front is -z). */
+    this.tpHandR.position.set(0, -0.66, 0);
+    this.tpHandL.position.set(0, -0.66, 0);
+    this.tpHandR.add(this.gripTp);
     this.ringTp.rotation.x = -Math.PI / 2;
     this.ringTp.position.set(0, 0.0, -0.12);
-    this.handR.add(this.ringTp, this.constructTp);
-    this.shR.add(this.handR);
-    this.shL.add(this.handL);
+    this.tpHandR.add(this.ringTp, this.constructTp);
+    this.shR.add(this.tpHandR);
+    this.shL.add(this.tpHandL);
     p.name = "fplab-player";
-    this.scene.add(p);
+    p.visible = false;
   }
 
-  private bindInput() {
-    const el = this.renderer.domElement;
-    let drag: { x: number; y: number } | null = null;
-    el.addEventListener("pointerdown", (e) => { if (this.view === "fp") { drag = { x: e.clientX, y: e.clientY }; el.setPointerCapture(e.pointerId); el.focus(); } });
-    el.addEventListener("pointermove", (e) => {
-      if (!drag) return;
-      this.yaw -= (e.clientX - drag.x) * 0.005;
-      this.pitch = Math.max(-1.4, Math.min(1.4, this.pitch - (e.clientY - drag.y) * 0.005));
-      drag = { x: e.clientX, y: e.clientY };
-    });
-    el.addEventListener("pointerup", () => { drag = null; });
-    el.addEventListener("keydown", (e) => this.keys.add(e.key.toLowerCase()));
-    el.addEventListener("keyup", (e) => this.keys.delete(e.key.toLowerCase()));
-    el.addEventListener("blur", () => this.keys.clear());
-  }
-
-  resize() {
-    const w = Math.max(1, this.host.clientWidth), h = Math.max(1, this.host.clientHeight);
-    this.renderer.setSize(w, h, false);
-    this.renderer.domElement.style.width = "100%";
-    this.renderer.domElement.style.height = "100%";
-    for (const c of [this.fpCam, this.tpCam]) { c.aspect = w / h; c.updateProjectionMatrix(); }
-  }
-
-  setView(v: View) {
-    this.view = v;
-    this.controls.enabled = v === "tp";
-    if (v === "tp") this.controls.target.set(this.pos.x, 1.1, this.pos.z);
-  }
+  setView(v: View) { this.view = v; }
 
   /** Puts a model in both hands (one copy each), scaled to ITEM_HEIGHT with its bottom at the grip. */
   async setItem(url: string | null) {
     const token = ++this.loadToken;
     if (!url) { for (const g of [this.gripFp, this.gripTp]) g.clear(); this.itemMats = []; return; }
+    const { GLTFLoader } = await import("three/examples/jsm/loaders/GLTFLoader.js");
     const gltf = await new GLTFLoader().loadAsync(url);
     if (token !== this.loadToken) return;
     for (const g of [this.gripFp, this.gripTp]) g.clear();
@@ -403,18 +361,20 @@ export class LabStage {
   /** What a take brings besides its keys: which hand holds the item, the ring, the construct, the 3rd-person camera. */
   setTake(take: Take) {
     this.itemHand = take.itemHand ?? "R";
-    /* Item in the left hand: 1st person it hangs from the left fist (placed each frame), 3rd person it rides the left hand. */
-    if (this.itemHand === "L") { this.gripFpL.add(this.gripFp); this.handL.add(this.gripTp); }
-    else { this.armR.add(this.gripFp); this.handR.add(this.gripTp); }
+    if (this.itemHand === "L") { this.gripFpL.add(this.gripFp); this.tpHandL.add(this.gripTp); }
+    else { this.handR.add(this.gripFp); this.tpHandR.add(this.gripTp); }
     this.ringFp.visible = this.ringTp.visible = !!take.ring;
-    /* Ring takes use the game's arm: 4 px = 0.25 m wide (the player model's arm at 1/16), the lab's own is 0.1 m. */
-    const w = take.ring ? GAME_ARM : 1;
-    for (const arm of [this.armR, this.armL]) for (const m of arm.children) if ((m as THREE.Mesh).isMesh) m.scale.set(w, w, 1);
-    this.ringFp.scale.setScalar(w);
-    this.ringFp.position.set(0, -0.018 * w, -0.012);
     this.fpHangS = take.itemHand === "L" ? GAME_LANTERN_S : null;
-    this.lightColor.setHex(take.ring && !take.itemHand ? HARD_LIGHT.getHex() : 0xffb060);
-    this.light.color.copy(this.lightColor);
+    const lc = take.ring && !take.itemHand ? HARD_LIGHT.getHex() : 0xffb060;
+    this.light.color.setHex(lc); this.handLight.color.setHex(lc);
+    /* The take's first key is the arm's rest: the game's rest pose stands there, and the keys move it from there. */
+    const at = sampleTake(take, 0);
+    this.pose0 = at;
+    this.c0R.copy(keyMatrix(at.fp));
+    this.kR = handAt(this.restR).length() / Math.max(0.05, new THREE.Vector3(...at.fp.p).length());
+    const l0 = at.fpL ?? firstLeft(take) ?? { p: [-at.fp.p[0], at.fp.p[1], at.fp.p[2]] as V3, r: [at.fp.r[0], -at.fp.r[1], -at.fp.r[2]] as V3 };
+    this.c0L.copy(keyMatrix(l0));
+    this.kL = handAt(this.restL).length() / Math.max(0.05, new THREE.Vector3(...l0.p).length());
     if (this.constructSpec !== (take.construct ?? null)) {
       for (const c of this.constructs) { c.group.removeFromParent(); c.dispose(); }
       this.constructs = [];
@@ -426,7 +386,6 @@ export class LabStage {
           const m = new ConstructMesh(spec);
           m.group.position.set(...spec.at);
           if (parent === this.constructTp) {
-            /* The 3rd-person hand: the arm runs +y and the back of the hand faces -z, about the 1st-person (game) arm's width. */
             m.group.rotation.x = -Math.PI / 2;
             m.group.scale.setScalar(TP_ARM_SCALE);
             m.group.position.set(spec.at[0] * TP_ARM_SCALE, spec.at[2] * TP_ARM_SCALE, -spec.at[1] * TP_ARM_SCALE);
@@ -436,135 +395,215 @@ export class LabStage {
         }
       }
     }
-    this.takeCam = take.tpCam ?? null;
-    this.placeTpCam();
+    this.takeCam = take.tpCam ?? DEFAULT_TP_CAM;
   }
 
-  private placeTpCam() {
-    if (!this.takeCam) return;
-    const toWorld = (v: V3) => new THREE.Vector3(...v).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw).add(this.pos);
-    this.tpCam.position.copy(toWorld(this.takeCam[0]));
-    this.controls.target.copy(toWorld(this.takeCam[1]));
-  }
-
-  /** The construct at `t` seconds with its opacity (from `sampleConstruct`). */
   setConstruct(t: number, alpha: number, formed: number) { this.constructNow = { t, alpha, formed }; }
 
-  /** The construct as the test reads it: formed part, opacity, and its centre on screen (0..1) in the view in use. */
-  constructState() {
-    const m = this.constructs.find((c) => (this.view === "fp" ? c.group.parent !== this.constructTp : c.group.parent !== this.constructFp));
-    if (!m) return { has: false, formed: 0, alpha: 0, x: 0, y: 0 };
-    this.scene.updateMatrixWorld(true);
-    const w = m.group.localToWorld(m.centre.clone());
-    const v = w.project(this.view === "fp" ? this.fpCam : this.tpCam);
-    return { has: true, visible: m.group.visible, formed: this.constructNow.formed, alpha: this.constructNow.alpha, x: (v.x + 1) / 2, y: (1 - v.y) / 2 };
-  }
-
   pose(p: Pose) {
-    this.armR.position.set(...p.fp.p);
-    this.armR.rotation.set(D(p.fp.r[0]), D(p.fp.r[1]), D(p.fp.r[2]));
+    this.place(this.armR, this.handR, this.restR, this.c0R, this.kR, p.fp, 1);
     this.armL.visible = !!p.fpL;
-    if (p.fpL) { this.armL.position.set(...p.fpL.p); this.armL.rotation.set(D(p.fpL.r[0]), D(p.fpL.r[1]), D(p.fpL.r[2])); }
+    if (p.fpL) this.place(this.armL, this.handL, this.restL, this.c0L, this.kL, p.fpL, -1);
     /* Keys are in the game's ModelPart convention; the model's space is ours turned half round z (x and y flip). */
     this.shR.rotation.set(-D(p.tpR.r[0]), -D(p.tpR.r[1]), D(p.tpR.r[2]));
     this.shL.rotation.set(-D(p.tpL.r[0]), -D(p.tpL.r[1]), D(p.tpL.r[2]));
     this.tpKeys = [p.tpR.r[0], p.tpR.r[1], p.tpR.r[2]];
     this.glowNow = p.glow;
   }
-  private tpKeys: V3 = [0, 0, 0];
-  private camPlaced = false;
-  private fpHangS: number | null = null;
 
-  /** The light's strength now (what the test reads). */
+  /** The arm at the game's rest, moved by the key's change from the take's first key (`move = S · C · C0⁻¹ · S⁻¹`). */
+  private place(arm: THREE.Group, hand: THREE.Group, rest: THREE.Matrix4, c0: THREE.Matrix4, k: number, key: { p: V3; r: V3 }, f: 1 | -1) {
+    const c = keyMatrix(key);
+    /* The turn is about the fist (not the eye: 1.4 m out, a turn about the eye swings the hand across the view); the
+     * fist moves by the key's move, scaled. */
+    const fist = handAt(rest);
+    const turn = new THREE.Matrix4().extractRotation(c).multiply(new THREE.Matrix4().extractRotation(c0).transpose());
+    const shift = new THREE.Vector3().setFromMatrixPosition(c).sub(new THREE.Vector3().setFromMatrixPosition(c0)).multiplyScalar(k);
+    const move = this.m.makeTranslation(fist.x + shift.x, fist.y + shift.y, fist.z + shift.z).multiply(turn).multiply(new THREE.Matrix4().makeTranslation(-fist.x, -fist.y, -fist.z));
+    arm.matrix.copy(move).multiply(rest);
+    arm.matrixWorldNeedsUpdate = true;
+    hand.position.copy(handAt(rest)).applyMatrix4(move);
+    hand.quaternion.setFromRotationMatrix(c);
+    hand.scale.setScalar(k);
+    void f;
+  }
+
   lightIntensity() { return this.light.intensity; }
 
   /** The held item's centre on screen in 0..1 (x right, y down), for the view in use. */
   itemOnScreen() {
-    const grip = this.view === "fp" ? this.gripFp : this.gripTp;
+    const fp = this.view === "fp";
+    const grip = fp ? this.gripFp : this.gripTp;
+    (fp ? this.handScene : this.play.scene3).updateMatrixWorld(true);
     const w = grip.localToWorld(new THREE.Vector3(0, ITEM_HEIGHT / 2, 0));
-    const v = w.project(this.view === "fp" ? this.fpCam : this.tpCam);
+    const v = w.project(fp ? this.handCam : this.play.camera);
     let shown = grip.children.length > 0;
     for (let o: THREE.Object3D | null = grip; o; o = o.parent) shown &&= o.visible;
-    const box = new THREE.Box3().setFromObject(grip);
-    return { x: (v.x + 1) / 2, y: (1 - v.y) / 2, has: grip.children.length > 0, shown, tall: Math.round((box.max.y - box.min.y) * 100) / 100 };
+    return { x: (v.x + 1) / 2, y: (1 - v.y) / 2, has: grip.children.length > 0, shown };
+  }
+
+  /** Which arms show, and where each hand is on screen (0..1), in 1st person. */
+  arms() {
+    this.handScene.updateMatrixWorld(true);
+    const at = (h: THREE.Group) => { const v = h.getWorldPosition(new THREE.Vector3()).project(this.handCam); return [(v.x + 1) / 2, (1 - v.y) / 2]; };
+    return { right: this.armR.visible && this.view === "fp", left: this.armL.visible && this.view === "fp", rightHand: at(this.handR), leftHand: at(this.handL) };
   }
 
   /** `sh`: the right shoulder in the keys' (game) convention, radians; x < 0 is raised forward. */
-  armTransform() { return { p: this.armR.position.toArray(), r: [this.armR.rotation.x, this.armR.rotation.y, this.armR.rotation.z], sh: this.tpKeys.map(D) }; }
+  armTransform() { return { p: this.handR.position.toArray(), r: [this.handR.rotation.x, this.handR.rotation.y, this.handR.rotation.z], sh: this.tpKeys.map(D) }; }
 
-  frame(dt: number) {
-    if (this.view === "fp") {
-      const sp = 3 * dt, f = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)), r = new THREE.Vector3(-f.z, 0, f.x);
-      if (this.keys.has("w")) this.pos.addScaledVector(f, sp);
-      if (this.keys.has("s")) this.pos.addScaledVector(f, -sp);
-      if (this.keys.has("d")) this.pos.addScaledVector(r, sp);
-      if (this.keys.has("a")) this.pos.addScaledVector(r, -sp);
+  constructState() {
+    const m = this.constructs.find((c) => (this.view === "fp" ? c.group.parent !== this.constructTp : c.group.parent !== this.constructFp));
+    if (!m) return { has: false, formed: 0, alpha: 0, x: 0, y: 0 };
+    const inHand = m.group.parent === this.constructFp;
+    (inHand ? this.handScene : this.play.scene3).updateMatrixWorld(true);
+    const w = m.group.localToWorld(m.centre.clone());
+    const v = w.project(inHand ? this.handCam : this.play.camera);
+    return { has: true, visible: m.group.visible, formed: this.constructNow.formed, alpha: this.constructNow.alpha, x: (v.x + 1) / 2, y: (1 - v.y) / 2 };
+  }
+
+  /** Play has placed its eye: stand the body there and, in 3rd person, move the eye behind it. */
+  view3(cam: THREE.PerspectiveCamera) {
+    const p = this.play.player.pos;
+    cam.getWorldDirection(this.v);
+    if (Math.hypot(this.v.x, this.v.z) > 1e-4) this.yaw = Math.atan2(-this.v.x, -this.v.z);
+    this.body.position.set(p[0], p[1], p[2]);
+    this.body.rotation.set(0, this.yaw, 0);
+    this.body.visible = this.view === "tp";
+    if (this.view === "tp") {
+      const toWorld = (v: V3) => new THREE.Vector3(...v).applyAxisAngle(Y, this.yaw).add(this.body.position);
+      cam.position.copy(toWorld(this.takeCam[0]));
+      cam.up.set(0, 1, 0);
+      cam.lookAt(toWorld(this.takeCam[1]));
+      cam.updateMatrixWorld();
     }
-    this.fpCam.position.set(this.pos.x, this.pos.y + 1.62, this.pos.z);
-    this.fpCam.rotation.set(this.pitch, this.yaw, 0, "YXZ");
-    this.player.position.copy(this.pos);
-    this.player.rotation.y = this.yaw;
+    this.handCam.aspect = cam.aspect;
+    this.handCam.updateProjectionMatrix();
+    this.update(cam);
+  }
+
+  private update(cam: THREE.PerspectiveCamera) {
+    this.body.updateMatrixWorld(true);
     if (this.hang && this.gripTp.parent) {
-      this.player.updateMatrixWorld(true);
       const parentQ = this.gripTp.parent.getWorldQuaternion(new THREE.Quaternion());
-      const want = this.player.getWorldQuaternion(new THREE.Quaternion()).multiply(this.gripTpTurn);
+      const want = this.body.getWorldQuaternion(new THREE.Quaternion()).multiply(this.gripTpTurn);
       const parent = this.gripTp.parent;
-      const at = parent.localToWorld(new THREE.Vector3()).add(this.gripTpPos.clone().applyQuaternion(this.player.quaternion));
+      const at = parent.localToWorld(new THREE.Vector3()).add(this.gripTpPos.clone().applyQuaternion(this.body.quaternion));
       this.gripTp.quaternion.copy(parentQ.invert().multiply(want));
       this.gripTp.position.copy(parent.worldToLocal(at));
     }
     if (this.itemHand === "L") {
-      /* Hangs from the left fist: handle top at the fist, keeps camera-up, port turned RAISED_YAW toward the ring hand. */
-      const hs = this.fpHangS ?? this.fpGripS;
+      /* Hangs from the left fist: handle top at the fist, keeps the view's up, port turned RAISED_YAW to the ring hand. */
+      const hs = (this.fpHangS ?? this.fpGripS) * this.kL;
       this.gripFp.scale.setScalar(hs);
-      /* hangSide (LanternFirstPerson.java:79): it hangs 0.1 toward the middle of the screen from the fist; its top tips
-       * toward you by ChargeMotion.TILT = 10 deg when raised (ChargeMotion.java:104, LanternFirstPerson.java:239). */
-      this.gripFpL.position.set(this.armL.position.x + 0.1, this.armL.position.y - ITEM_HEIGHT * hs * 0.92, this.armL.position.z);
+      this.gripFpL.position.copy(this.handL.position).add(this.v.set(0.1 * this.kL, -ITEM_HEIGHT * hs * 0.92, 0));
       this.gripFpL.rotation.set(D(10), D(RAISED_YAW), 0);
       this.gripFp.position.set(0, 0, 0);
       this.gripFp.rotation.set(0, 0, 0);
-      this.gripFpL.visible = this.armL.visible && this.view === "fp";
+      this.gripFpL.visible = this.armL.visible;
     }
-    if (this.takeCam && this.view === "tp" && !this.camPlaced) { this.placeTpCam(); this.camPlaced = true; }
-    if (this.view !== "tp") this.camPlaced = false;
+    const fp = this.view === "fp";
     const cs = this.constructSpec;
     if (cs) {
-      this.constructWorld.position.copy(this.pos);
+      this.constructWorld.position.copy(this.body.position);
       this.constructWorld.rotation.set(0, this.yaw, 0);
-      this.constructFp.visible = this.view === "fp";
-      this.constructTp.visible = this.view === "tp";
+      this.constructFp.visible = fp;
+      this.constructTp.visible = !fp;
       for (const m of this.constructs) m.update(this.constructNow.t, this.constructNow.alpha);
     }
-    this.player.visible = this.view === "tp";
-    this.armR.visible = this.view === "fp";
-    this.armL.visible = this.armL.visible && this.view === "fp";
-    if (this.view === "tp") this.controls.update();
-    this.scene.updateMatrixWorld(true);
-
+    this.handScene.updateMatrixWorld(true);
+    this.play.scene3.updateMatrixWorld(true);
     const g = Math.max(0, this.glowNow * this.glowStrength);
-    const grip = this.view === "fp" ? this.gripFp : this.gripTp;
-    this.light.position.copy(grip.localToWorld(new THREE.Vector3(0, ITEM_HEIGHT / 2, 0.05)));
+    const grip = fp ? this.gripFp : this.gripTp;
+    const lamp = grip.localToWorld(new THREE.Vector3(0, ITEM_HEIGHT / 2, 0.05));
+    this.handLight.position.copy(lamp);
+    /* The hand pass is the eye's own space: the same point in the world is the eye's matrix times it. */
+    if (fp) lamp.applyMatrix4(cam.matrixWorld);
+    this.light.position.copy(lamp);
     this.light.intensity = 3 * g;
+    this.handLight.intensity = 0.6 * g;
     for (const m of this.itemMats) m.emissiveIntensity = 0.6 * g;
-    /* The ring's gem follows the glow; the construct lights the blocks round it while it stands. */
     for (const r of [this.ringFp, this.ringTp]) {
       const gem = r.getObjectByName("gem") as THREE.Mesh | undefined;
       if (gem) (gem.material as THREE.MeshBasicMaterial).color.copy(HARD_LIGHT).multiplyScalar(0.55 + 0.3 * Math.min(3, g));
     }
-    const live = this.constructs.find((m) => m.group.parent === this.constructWorld || (this.view === "fp" ? m.group.parent === this.constructFp : m.group.parent === this.constructTp));
+    const live = this.constructs.find((m) => m.group.parent === this.constructWorld || (fp ? m.group.parent === this.constructFp : m.group.parent === this.constructTp));
     if (live && cs) {
-      this.cLight.position.copy(live.group.localToWorld(live.centre.clone()));
+      const c = live.group.localToWorld(live.centre.clone());
+      if (live.group.parent === this.constructFp) c.applyMatrix4(cam.matrixWorld);
+      this.cLight.position.copy(c);
       this.cLight.intensity = 6 * this.constructNow.alpha * this.constructNow.formed * (cs.anchor === "world" ? 1.6 : 0.5);
     } else this.cLight.intensity = 0;
-    const lit = 0.32 + 0.16 * Math.min(3, g);
-    this.fpArmMats.forEach((m, i) => m.color.setHex(i % 2 ? SKIN : SHIRT).multiplyScalar(lit).lerp(GLOW, 0.06 * Math.min(3, g)));
-    this.renderer.render(this.scene, this.view === "fp" ? this.fpCam : this.tpCam);
+    for (const m of this.armMats) m.emissive.copy(GLOW).multiplyScalar(0.05 * Math.min(3, g));
+  }
+
+  /** After the world: the hand pass on top (1st person only), depth cleared so the arm never sinks into a block. */
+  overlay(renderer: THREE.WebGLRenderer) {
+    if (this.view !== "fp") return;
+    const auto = renderer.autoClear;
+    renderer.autoClear = false;
+    renderer.setRenderTarget(null);
+    renderer.clearDepth();
+    renderer.render(this.handScene, this.handCam);
+    renderer.autoClear = auto;
   }
 
   dispose() {
-    this.ro.disconnect();
-    this.controls.dispose();
-    this.renderer.dispose();
-    this.renderer.domElement.remove();
+    if (this.play.rider === this) this.play.rider = null;
+    for (const c of this.constructs) c.dispose();
+    for (const o of [this.body, this.light, this.cLight, this.constructWorld]) o.removeFromParent();
+    this.handScene.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); const mat = m.material; if (Array.isArray(mat)) mat.forEach((x) => { (x as THREE.MeshLambertMaterial).map?.dispose(); x.dispose(); }); else (mat as THREE.Material | undefined)?.dispose?.(); });
   }
+}
+
+const Y = new THREE.Vector3(0, 1, 0);
+/** The game's hand view (GameRenderer.renderItemInHand: getFov(camera, delta, false) = 70). */
+export const HAND_FOV = 70;
+/** 3rd person when a take names no camera: in front of you and to the right, looking back at the held item. */
+const DEFAULT_TP_CAM: [V3, V3] = [[2.4, 2.1, -2.4], [0, 1.1, 0]];
+
+/** ItemInHandRenderer.renderPlayerArm at rest (no swing, equipped), then the arm part's pivot (-5, 2, 0) px. */
+export function armRest(f: 1 | -1) {
+  const m = new THREE.Matrix4();
+  const T = (x: number, y: number, z: number) => m.multiply(new THREE.Matrix4().makeTranslation(x, y, z));
+  T(f * 0.64000005, -0.6, -0.71999997);
+  m.multiply(new THREE.Matrix4().makeRotationY(D(f * 45)));
+  T(f * -1, 3.6, 3.5);
+  m.multiply(new THREE.Matrix4().makeRotationZ(D(f * 120)));
+  m.multiply(new THREE.Matrix4().makeRotationX(D(200)));
+  m.multiply(new THREE.Matrix4().makeRotationY(D(f * -135)));
+  T(f * 5.6, 0, 0);
+  T((-5 * f) / 16, 2 / 16, 0);
+  return m;
+}
+/** The fist: the arm's far end (9 px down it), in the eye's space. */
+function handAt(rest: THREE.Matrix4) { return new THREE.Vector3(-1 / 16, 9 / 16, 0).applyMatrix4(rest); }
+function keyMatrix(k: { p: V3; r: V3 }) {
+  return new THREE.Matrix4().compose(new THREE.Vector3(...k.p), new THREE.Quaternion().setFromEuler(new THREE.Euler(D(k.r[0]), D(k.r[1]), D(k.r[2]))), new THREE.Vector3(1, 1, 1));
+}
+function firstLeft(take: Take) {
+  for (let t = 0; t <= take.duration; t += take.duration / 40) { const s = sampleTake(take, t); if (s.fpL) return s.fpL; }
+  return null;
+}
+
+/** The arm's skin, pixel by pixel (16 px a block): skin down to the hand, the shirt's short sleeve at the shoulder. */
+function armTexture(kind: "side" | "hand" | "sleeve") {
+  const c = document.createElement("canvas");
+  c.width = 4; c.height = kind === "side" ? 12 : 4;
+  const g = c.getContext("2d")!;
+  let seed = kind === "side" ? 11 : kind === "hand" ? 23 : 37;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let y = 0; y < c.height; y++) for (let x = 0; x < 4; x++) {
+    /* Canvas top is the hand end (the box's +y); the bottom 4 rows of a side are the sleeve. */
+    const sleeve = kind === "sleeve" || (kind === "side" && y >= 8);
+    const v = 0.9 + rnd() * 0.14;
+    const [r, gg, b] = sleeve ? [0, 168, 168] : [198, 148, 119];
+    g.fillStyle = `rgb(${Math.round(r * v)},${Math.round(gg * v)},${Math.round(b * v)})`;
+    g.fillRect(x, y, 1, 1);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.magFilter = THREE.NearestFilter;
+  t.minFilter = THREE.NearestFilter;
+  return t;
 }

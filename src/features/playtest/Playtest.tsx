@@ -45,6 +45,9 @@ function keep(folded: MoveId[]) {
 
 /** The model workspace's box: the focused model's stage, else the board's pane above the console, else the Models page's stage. */
 function workspace(): { left: number; top: number; width: number; height: number } {
+  /* 🔦 FPLAB3: the first-person lab's page keeps a place for Play beside its panel. */
+  const dock = document.querySelector<HTMLElement>("[data-playtest-dock]");
+  if (dock) return dock.getBoundingClientRect();
   const focus = document.querySelector<HTMLElement>("[data-model-focus-stage]");
   if (focus) return focus.getBoundingClientRect();
   const pane = document.querySelector<HTMLElement>("[data-studio-scroll]");
@@ -58,14 +61,20 @@ function workspace(): { left: number; top: number; width: number; height: number
   return { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
 }
 
-export function Playtest({ onClose, first = "tower", take }: { onClose: () => void; first?: SceneName; /** 🎥 TAKEVIEW part 2: a take to take over at `at` seconds. */ take?: { url: string; name: string; at: number } | null }) {
+export function Playtest({ onClose, first = "tower", take, onStage }: {
+  onClose: () => void; first?: SceneName; /** 🎥 TAKEVIEW part 2: a take to take over at `at` seconds. */ take?: { url: string; name: string; at: number } | null;
+  /** 🔦 FPLAB3: the first-person lab rides on this Play (it opens straight into the game, no menu until Esc). */
+  onStage?: (s: PlayStage | null) => void;
+}) {
   const host = React.useRef<HTMLDivElement>(null);
   const stage = React.useRef<PlayStage | null>(null);
   const [name, setName] = React.useState<SceneName>(first);
   const [n, setN] = React.useState<Numbers | null>(null);
   const [locked, setLocked] = React.useState(false);
   /* 🎮 PLAYTAKE: opened on a take, the menu waits until J asks for it (Esc); until then a press anywhere takes the mouse. */
-  const [menuOn, setMenuOn] = React.useState(!take);
+  const [menuOn, setMenuOn] = React.useState(!take && !onStage);
+  const onStageRef = React.useRef(onStage);
+  onStageRef.current = onStage;
   const [look, setLook] = React.useState<WorldLookId>(() => (typeof window === "undefined" ? "soft" : keptLook()));
   const wasLocked = React.useRef(false);
   React.useEffect(() => { if (wasLocked.current && !locked) setMenuOn(true); wasLocked.current = locked; }, [locked]);
@@ -148,6 +157,7 @@ export function Playtest({ onClose, first = "tower", take }: { onClose: () => vo
          watching"): straight into the game: the mouse is asked for now, while Play's press still counts. */
       if (take) { st.lock(); void st.loadTake(take.url, take.name, take.at).catch(() => {}); }
       (window as unknown as { __playtest?: PlayStage }).__playtest = st;
+      onStageRef.current?.(st);
     });
     const t = window.setInterval(() => {
       const s = stage.current;
@@ -161,7 +171,7 @@ export function Playtest({ onClose, first = "tower", take }: { onClose: () => vo
       const w = workspace();
       setBox((b) => (Math.abs(b.left - w.left) + Math.abs(b.top - w.top) + Math.abs(b.width - w.width) + Math.abs(b.height - w.height) < 1 ? b : w));
     }, 100);
-    return () => { gone = true; veil.remove(); window.clearInterval(t); st?.dispose(); stage.current = null; delete (window as unknown as { __playtest?: PlayStage }).__playtest; };
+    return () => { gone = true; veil.remove(); window.clearInterval(t); onStageRef.current?.(null); st?.dispose(); stage.current = null; delete (window as unknown as { __playtest?: PlayStage }).__playtest; };
     // The take is read once, as Play opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [first]);
@@ -246,7 +256,8 @@ export function Playtest({ onClose, first = "tower", take }: { onClose: () => vo
         </div>
       ) : null}
       {/* One slim line per move, just above the console. */}
-      {n?.bench.on || creatures ? null : <MoveLines folded={folded} fold={fold} set={set} ver={ver} />}
+      {/* 🔦 FPLAB3: in the first-person lab the move sliders wait in the menu (Esc), so the held item is not covered. */}
+      {n?.bench.on || creatures || (onStage && !menuOn) ? null : <MoveLines folded={folded} fold={fold} set={set} ver={ver} />}
     </div>,
     document.body,
   );

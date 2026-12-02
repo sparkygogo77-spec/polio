@@ -4,11 +4,17 @@
  * person and in game items used and the 1st person animations as well as 3rd, I want the lantern charging animation first".
  * A base to grow: hold an item, switch 1st / 3rd person, play a clip's takes, set the grip and the glow. Clips are plain
  * JSON (`clips/*.json`, format in `clip.ts`) so later lanes and the mod read the same files.
+ *
+ * 🔦 FPLAB3 (J, 2 Dec 2026: "FIRST PERSON LAB SHOULDNT BE ANY DIFFERENT VIEW FROM THE MODEL SANDBOX VIEW, IN PLAY MODE"):
+ * the lab is Play (the sandbox's own world, sky, light, camera and player) with this panel docked beside it; the rig
+ * (`stage.ts`) adds the held item, the game's arm and the clip.
  */
 import * as React from "react";
 import type { RouteProps } from "@/core/types";
 import { type Clip, type Take, SLOTS, sampleTake } from "./clip";
-import { LabStage, type Grip, type View } from "./stage";
+import { LabRig, type Grip, type View } from "./stage";
+import { Playtest } from "@/features/playtest/Playtest";
+import type { PlayStage } from "@/features/playtest/PlayStage";
 import lanternCharge from "./clips/lantern-charge.json";
 import ringConstruct from "./clips/ring-construct.json";
 import gripDefaults from "./grips.json";
@@ -40,8 +46,8 @@ const btn = "tactile h-7 rounded-md border border-border px-2.5 text-xs text-fg-
 const on = "border-accent bg-accent/15 text-fg";
 
 export function FpLab(_props: RouteProps) {
-  const host = React.useRef<HTMLDivElement>(null);
-  const stage = React.useRef<LabStage | null>(null);
+  const stage = React.useRef<LabRig | null>(null);
+  const [rig, setRig] = React.useState<LabRig | null>(null);
   const [view, setView] = React.useState<View>("fp");
   const [item, setItem] = React.useState("dark_lantern");
   const [grips, setGrips] = React.useState<Grips>({});
@@ -56,17 +62,25 @@ export function FpLab(_props: RouteProps) {
   const [speed, setSpeed] = React.useState(1);
   const [verdicts, setVerdicts] = React.useState<Record<string, string>>({});
   const [ready, setReady] = React.useState(false);
-  const live = React.useRef({ t: 0, playing: false, loop: true, speed: 1, take });
-  live.current = { ...live.current, playing, loop, speed, take };
+  const live = React.useRef({ t: 0, playing: false, loop: true, speed: 1, take, view });
+  live.current = { ...live.current, playing, loop, speed, take, view };
 
   React.useEffect(() => { setGrips(readJson(GRIP_KEY, {})); setVerdicts(readJson(VERDICT_KEY, {})); }, []);
   /* 🗃 ANIMGROUP: /fplab?clip=<id> (the First person card on the Feed and Animations) opens on that clip. */
   React.useEffect(() => { const c = CLIPS.find((k) => k.id === new URLSearchParams(window.location.search).get("clip")); if (c) { setClipId(c.id); setTakeId(c.takes[0]!.id); } }, []);
 
+  /* Play hands its stage over once it stands; the rig rides on it until Play goes. */
+  const onStage = React.useCallback((play: PlayStage | null) => {
+    stage.current?.dispose();
+    stage.current = null;
+    setRig(play ? new LabRig(play) : null);
+  }, []);
   React.useEffect(() => {
-    if (!host.current) return;
-    const s = new LabStage(host.current);
+    if (!rig) return;
+    const s = rig;
     stage.current = s;
+    s.setView(live.current.view);
+    s.setTake(live.current.take);
     let raf = 0, last = performance.now(), shown = 0;
     const tick = (now: number) => {
       const dt = Math.min(0.1, (now - last) / 1000);
@@ -84,27 +98,28 @@ export function FpLab(_props: RouteProps) {
       const at = sampleTake(L.take, L.t);
       s.pose(at);
       s.setConstruct(L.t, at.construct.alpha, at.construct.formed);
-      s.frame(dt);
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     (window as unknown as { __fplab: unknown }).__fplab = {
-      ready: () => !!stage.current && host.current?.dataset.fplab === "ready",
-      seek: (x: number) => { live.current.t = x; setT(x); const at = sampleTake(live.current.take, x); s.pose(at); s.setConstruct(x, at.construct.alpha, at.construct.formed); s.frame(0); },
+      ready: () => stage.current === s && document.querySelector("[data-fplab-page]")?.getAttribute("data-fplab") === "ready",
+      seek: (x: number) => { live.current.t = x; setT(x); const at = sampleTake(live.current.take, x); s.pose(at); s.setConstruct(x, at.construct.alpha, at.construct.formed); s.view3(s.play.camera); },
       construct: () => s.constructState(),
       pick: (id: string) => { const c = CLIPS.find((k) => k.takes.some((tk) => tk.id === id)); if (c) { setClipId(c.id); setTakeId(id); } },
       light: () => s.lightIntensity(),
       arm: () => s.armTransform(),
+      arms: () => s.arms(),
       item: () => s.itemOnScreen(),
       view: () => s.view,
+      play: () => !!s.play && s.play.rider === s,
       take: () => ({ id: live.current.take.id, duration: live.current.take.duration, t: live.current.t }),
     };
-    return () => { cancelAnimationFrame(raf); s.dispose(); stage.current = null; };
-  }, []);
+    return () => { cancelAnimationFrame(raf); s.dispose(); if (stage.current === s) stage.current = null; };
+  }, [rig]);
 
-  React.useEffect(() => { stage.current?.setView(view); }, [view]);
-  React.useEffect(() => { live.current.take = take; stage.current?.setTake(take); }, [take]);
-  React.useEffect(() => { if (stage.current) stage.current.glowStrength = glowStrength; }, [glowStrength]);
+  React.useEffect(() => { stage.current?.setView(view); }, [view, rig]);
+  React.useEffect(() => { live.current.take = take; stage.current?.setTake(take); }, [take, rig]);
+  React.useEffect(() => { if (stage.current) stage.current.glowStrength = glowStrength; }, [glowStrength, rig]);
   React.useEffect(() => {
     const s = stage.current;
     const it = ITEMS.find((i) => i.id === item);
@@ -112,7 +127,7 @@ export function FpLab(_props: RouteProps) {
     setReady(false);
     /* A ring clip holds no item: the fist wears the ring. */
     s.setItem(clip.item === "ring" ? null : it.url).then(() => setReady(true), () => setReady(false));
-  }, [item, clip.item]);
+  }, [item, clip.item, rig]);
   React.useEffect(() => {
     const s = stage.current;
     if (!s) return;
@@ -144,11 +159,9 @@ export function FpLab(_props: RouteProps) {
   );
 
   return (
-    <div data-fplab-page="" className="flex min-h-0 w-full" style={{ height: "calc(100dvh - var(--topbar-h, 44px))" }}>
-      <div ref={host} data-fplab={ready ? "ready" : "loading"} data-fplab-view={view} className="relative min-w-0 flex-1 overflow-hidden bg-black">
-        <div className="pointer-events-none absolute left-3 top-3 z-10 rounded-md bg-black/50 px-2 py-1 text-[11px] text-white/80">
-          {view === "fp" ? "1st person · drag to look · click then WASD to walk" : "3rd person · drag to orbit · wheel to zoom"}
-        </div>
+    <div data-fplab-page="" data-fplab={ready ? "ready" : "loading"} className="flex min-h-0 w-full" style={{ height: "calc(100dvh - var(--topbar-h, 44px))" }}>
+      <div data-playtest-dock="" data-fplab-view={view} className="relative min-w-0 flex-1 overflow-hidden">
+        <Playtest onClose={() => window.history.back()} onStage={onStage} />
       </div>
       <aside data-fplab-panel="" className="flex w-[300px] shrink-0 flex-col gap-4 overflow-y-auto border-l border-border bg-panel/60 p-3 text-sm">
         <div className="text-base font-bold text-fg">🔦 First-person lab</div>
