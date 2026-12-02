@@ -4,7 +4,7 @@
  * it, that will be the standard view"): the life rules and the worlds, no server.
  *   node tests/simview.mjs
  */
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { checker } from "./header-lib.mjs";
 import { isLimb, kindOf, rng, sortClips, turnTo, wanderTo } from "../src/features/creatures/life.ts";
 import { sceneOf, simFor } from "../src/features/hub/hubData.ts";
@@ -43,7 +43,24 @@ check("13. Items and scene files still open alone; the spider keeps its cave cou
 check("14. In a world the creature lives (startLife), never the file's clips heaped together", /this\.startLife\(w\.floor\)/.test(v) && /private startLife\(floor: boolean\)[^]{0,1500}?this\.mixer\.stopAllAction\(\)/.test(v) && /if \(this\.life && !this\.paused\) this\.stepLife\(real\);/.test(v));
 check("15. A pressed clip goes through the life (layered or made the base), Hurt too", /playOnly\(name: string\) \{[^]{0,200}?if \(this\.life\) \{ this\.doClip\(name\); return; \}/.test(v) && /if \(clip && this\.life\) this\.layerClip\(clip\.name\);/.test(v));
 check("16. Layers blend from the base's pose (saveOriginalState each frame), never the T-pose", /_bindings[^]{0,80}?saveOriginalState\(\)/.test(v));
-check("17. ☀ toggles shaders and no longer turns the camera to the sun", /data-model-shaders=/.test(bar) && /stage\(\)\?\.setShaders\(on\)/.test(bar) && !/onClick=\{\(\) => \{ stage\(\)\?\.lookAtSun\(\)/.test(bar) && /setShaders\(on: boolean\) \{[^]{0,500}?castShadow = on/.test(v) && !/setShaders\(on: boolean\) \{[^]{0,700}?setView/.test(v));
+check("17. ☀ toggles shaders and no longer turns the camera to the sun", /data-model-shaders=/.test(bar) && /st\?\.setShaders\(on\)/.test(bar) && !/onClick=\{\(\) => \{ stage\(\)\?\.lookAtSun\(\)/.test(bar) && /setShaders\(on: boolean\) \{[^]{0,500}?castShadow = on/.test(v) && !/setShaders\(on: boolean\) \{[^]{0,700}?setView/.test(v));
+/* The real kraken_t2 file (J's PC; skipped where it is not): its clips' travel read off kraken_motion as the viewer reads it. */
+const KRAKEN = "C:/Users/Josh/Documents/LanternLive/creatures/kraken/kraken_t2.glb";
+if (existsSync(KRAKEN)) {
+  const b = readFileSync(KRAKEN), j = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString());
+  const binAt = 20 + b.readUInt32LE(12) + 8;
+  const vec3 = (ai) => { const a = j.accessors[ai], bv = j.bufferViews[a.bufferView], off = binAt + (bv.byteOffset ?? 0) + (a.byteOffset ?? 0), st = bv.byteStride ?? 12; return Array.from({ length: a.count }, (_, i) => [0, 1, 2].map((k) => b.readFloatLE(off + i * st + k * 4))); };
+  const motion = j.nodes.findIndex((n) => n.name === "kraken_motion");
+  const facts = j.animations.map((a) => {
+    const ch = a.channels.find((c) => c.target.node === motion && c.target.path === "translation");
+    const times = j.accessors[a.samplers[(ch ?? a.channels[0]).sampler].input];
+    const v = ch ? vec3(a.samplers[ch.sampler].output) : null;
+    return { name: a.name, duration: times.max[0], travel: v && v.length > 1 ? [0, 1, 2].map((k) => v.at(-1)[k] - v[0][k]) : [0, 0, 0] };
+  });
+  const real = sortClips(facts);
+  check("19. The real kraken_t2: it travels by crawl/jet, rests idle, and the boats, shark, feed and ink are acts (never all at once at the origin)", real.moves.includes("kraken_crawl") && real.rests.includes("kraken_idle") && ["kraken_sink_ship", "kraken_sink_rowboat", "kraken_sink_fishing_boat", "kraken_strangle_shark", "kraken_feed"].every((n) => real.acts.includes(n)) && !/hatchling|juvenile|subadult/.test([...real.moves, ...real.rests, ...real.acts].join()), JSON.stringify({ moves: real.moves, rests: real.rests, acts: real.acts, speed: real.speed, forward: real.forward }));
+} else console.log("  skip 19. kraken_t2.glb is not on this PC");
+
 /* J, 1 Dec (the Play sandbox picture): "these views and all views should remain in the workspace, make it optimal". */
 const play = src("src/features/playtest/Playtest.tsx");
 check("18. Play stays in the workspace box, its menu docked on the right (not over the middle), buttons wrapping, no sideways scroll", /data-playtest=""[^]{0,200}?left: box\.left, top: box\.top, width: box\.width, height: box\.height/.test(play) && /data-playtest-menu="" data-docked="" className="absolute" style=\{\{ right: 8, top: 72,[^]{0,200}?overflowX: "hidden"/.test(play) && !/data-playtest-menu="" className="absolute left-1\/2 top-1\/2"/.test(play) && /data-playtest-menu=[^]{0,500}?flex flex-wrap items-center gap-1/.test(play));

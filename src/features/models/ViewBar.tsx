@@ -88,7 +88,7 @@ export function ViewBar({ stage, model, style }: { stage: () => ModelStage | nul
       ))}
       <button type="button" data-model-sun="" data-model-shaders={shaded ? "on" : "off"} aria-pressed={shaded} aria-label={shaded ? "Shaders on: press for plain light" : "Shaders off: press for the sun, shadows and reflections"}
         title={shaded ? "Shaders on (sun, shadows, reflections): press for plain light. The camera stays where it is." : "Shaders off (plain light): press for the sun, shadows and reflections. The camera stays where it is."} className="tactile inline-flex items-center"
-        style={{ ...key, background: shaded ? "rgba(255,214,120,.2)" : "rgba(255,255,255,.08)", border: `1px solid ${shaded ? "rgba(255,214,120,.55)" : "rgba(255,255,255,.2)"}` }} onClick={() => { const on = !shaded; stage()?.setShaders(on); setShaded(on); }}>
+        style={{ ...key, background: shaded ? "rgba(255,214,120,.2)" : "rgba(255,255,255,.08)", border: `1px solid ${shaded ? "rgba(255,214,120,.55)" : "rgba(255,255,255,.2)"}` }} onClick={() => { const st = stage(); const on = !(st ? st.shadersNow() : shaded); st?.setShaders(on); setShaded(on); }}>
         <Sun style={{ width: 12, height: 12, opacity: shaded ? 1 : 0.5 }} />
       </button>
       <button type="button" data-model-game="" aria-pressed={playing} title="Play: take this take over from the frame it is on, 1st person, mouse and keys (the takes' physics)" className="tactile inline-flex items-center gap-1"
