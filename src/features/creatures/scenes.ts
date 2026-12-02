@@ -29,7 +29,11 @@ export function clipFor(scene: Scene | "strike", names: readonly string[]): stri
     case "hurt": return pick(/hurt|hit|flinch|stagger/i);
     case "eat": return pick(/(^|_)eat|feed|graze|chew|devour|suck/i) ?? pick(/bite/i);
     case "sleep": return pick(/sleep|dormant|rest|lie/i, /wall|ceiling|drop_from|hall|tunnel|nook|shaft|wake/i) ?? pick(/idle|breath/i);
-    case "strike": case "fight": return pick(/strike|bite|attack|pounce|lunge|swipe|snap|charge|tusk|pinch|grab|ram|crush/i, /wall|ceiling|drop_from|dragline/i);
+    case "strike": case "fight": {
+      /* The plainest strike first (a strike, an attack, a bite), the showy ones (a charge, a pounce) last. */
+      for (const w of ["strike", "attack", "bite", "swipe", "snap", "lunge", "pinch", "grab", "crush", "tusk", "ram", "charge", "pounce"]) { const n = pick(new RegExp(w, "i"), /wall|ceiling|drop_from|dragline/i); if (n) return n; }
+      return null;
+    }
     default: return null;
   }
 }
@@ -41,11 +45,17 @@ export function bodyParts(nodes: readonly string[]): string[] {
     const s = n.toLowerCase();
     if (/head|skull|jaw|fang|eye/.test(s)) out.add("Head");
     else if (/abdomen|body|torso|chest|belly|thorax|ribs|spine/.test(s)) out.add("Body");
-    else if (/leg|femur|tibia|foot|feet/.test(s)) out.add(/(_|^)(l|left)|l\d/.test(s.replace(/.*(leg|femur|tibia)/, "$1")) ? "Left legs" : /r\d|right/.test(s) ? "Right legs" : "Legs");
+    else if (/leg|femur|tibia|foot|feet/.test(s)) out.add(side(s) === "l" ? "Left legs" : side(s) === "r" ? "Right legs" : "Legs");
     else if (/arm|claw|pincer|tusk|trunk/.test(s)) out.add("Arms");
     else if (/tail|fluke|fin/.test(s)) out.add("Tail");
   }
   return ["Head", "Body", "Left legs", "Right legs", "Legs", "Arms", "Tail"].filter((p) => out.has(p));
+}
+/** Which side a leg is on from its name ("spider_legl1_femur", "leg_r_2", "left_leg"), or "" when it does not say. */
+function side(s: string): "l" | "r" | "" {
+  const m = /leg_?([lr])\d|_([lr])_|(left|right)/.exec(s);
+  const k = m ? (m[1] ?? m[2] ?? m[3] ?? "").charAt(0) : "";
+  return k === "l" || k === "r" ? k : "";
 }
 /** Does a node belong to a part (for the red flash on that part only)? */
 export function inPart(node: string, part: string): boolean {
@@ -53,8 +63,8 @@ export function inPart(node: string, part: string): boolean {
   switch (part) {
     case "Head": return /head|skull|jaw|fang|eye/.test(s);
     case "Body": return /abdomen|body|torso|chest|belly|thorax|ribs|spine/.test(s) && !/head/.test(s);
-    case "Left legs": return /leg|femur|tibia|foot/.test(s) && /(leg|femur|tibia)?l\d|_l_|left/.test(s);
-    case "Right legs": return /leg|femur|tibia|foot/.test(s) && /(leg|femur|tibia)?r\d|_r_|right/.test(s);
+    case "Left legs": return /leg|femur|tibia|foot/.test(s) && side(s) === "l";
+    case "Right legs": return /leg|femur|tibia|foot/.test(s) && side(s) === "r";
     case "Legs": return /leg|femur|tibia|foot/.test(s);
     case "Arms": return /arm|claw|pincer|tusk|trunk/.test(s);
     case "Tail": return /tail|fluke|fin/.test(s);

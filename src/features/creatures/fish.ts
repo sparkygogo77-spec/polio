@@ -89,11 +89,13 @@ export function stepFish(fish: Fish[], schools: School[], w: FishWorld, threats:
     const sp = len(f.v[0], f.v[1], f.v[2]), most = scared ? 9 : 4, least = 1.2;
     const k = sp > most ? most / sp : sp < least ? least / sp : 1;
     f.v[0] *= k; f.v[1] *= k * 0.5; f.v[2] *= k;
+    const was0 = f.p[0], was1 = f.p[1], was2 = f.p[2];
     f.p[0] += f.v[0] * h; f.p[1] += f.v[1] * h; f.p[2] += f.v[2] * h;
     /* Never out of the water: held under the surface and over the bed of the column it is in. */
     const t2 = w.water(f.p[0], f.p[2]);
     if (t2 !== null) { const b2 = w.ground(f.p[0], f.p[2]); f.p[1] = Math.min(t2 - 0.3, Math.max(b2 + 0.3, f.p[1])); }
-    else { f.p[0] -= f.v[0] * h * 2; f.p[2] -= f.v[2] * h * 2; }
+    /* Over dry land (the shore): back where it was, turned round. */
+    else { f.p[0] = was0; f.p[1] = was1; f.p[2] = was2; f.v[0] = -f.v[0]; f.v[2] = -f.v[2]; }
   }
   return fleeing;
 }

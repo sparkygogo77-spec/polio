@@ -6,7 +6,7 @@
  * water is one plane that rides with the camera.
  */
 import * as THREE from "three";
-import { CHUNK, COLOURS, LAND_WATER, RADIUS, blockAt, chunksAround, columnDepth, heightAt, nearestWater, plantsOf, waterAt, type Ground } from "@/features/creatures/terrain";
+import { CHUNK, COLOURS, LAND_WATER, RADIUS, blockAt, chunksAround, columnDepth, heightAt, nearestDry, nearestWater, plantsOf, waterAt, type Ground } from "@/features/creatures/terrain";
 
 const BLOCK = new THREE.BoxGeometry(1, 1, 1);
 /** Two crossed planes, 1 block, standing on y 0. */
@@ -64,6 +64,8 @@ export class GenWorld {
   waterAt(x: number, z: number): number | null { return waterAt(this.ground, x, z, this.seed); }
   /** The nearest spot with at least `deep` blocks of water (null: none near). */
   nearestWater(x: number, z: number, deep = 2): [number, number] | null { return nearestWater(this.ground, x, z, deep, 160, this.seed); }
+  /** The nearest dry spot (itself when dry). */
+  nearestDry(x: number, z: number): [number, number] { return nearestDry(this.ground, x, z, 120, this.seed); }
 
   /** Chunks round this spot built, far ones freed; the water follows. Cheap when the spot stays in its chunk. */
   follow(x: number, z: number): boolean {

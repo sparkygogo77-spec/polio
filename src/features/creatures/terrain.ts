@@ -44,10 +44,10 @@ export function heightAt(ground: Ground, x: number, z: number, seed = 5): number
  * lakes (dug up to 7 blocks under its water) so a swimmer added to a land sandbox lives in water. One lake always sits
  * just beside the middle; more come and go with the noise. 0 = dry, up to 1 = the deepest middle of a lake.
  */
-export const LAKE_AT: readonly [number, number] = [34, 6];
+export const LAKE_AT: readonly [number, number] = [0, 50];
 export const LAND_WATER = -0.4;
 export function lakeAt(x: number, z: number, seed = 5): number {
-  const near = 1.15 - Math.hypot(x - LAKE_AT[0], z - LAKE_AT[1]) / 20 + (noise(x / 9, z / 9, seed + 23) - 0.5) * 0.5;
+  const near = 1.25 - Math.hypot(x - LAKE_AT[0], z - LAKE_AT[1]) / 28 + (noise(x / 9, z / 9, seed + 23) - 0.5) * 0.5;
   const far = (noise(x / 46, z / 46, seed + 21) - 0.66) / 0.3 + (noise(x / 9, z / 9, seed + 23) - 0.5) * 0.3;
   return Math.max(0, Math.min(1, Math.max(near, far)));
 }
@@ -109,4 +109,14 @@ export function chunksAround(x: number, z: number, radius = RADIUS): [number, nu
   const cx = Math.floor(x / CHUNK), cz = Math.floor(z / CHUNK), out: [number, number][] = [];
   for (let i = -radius; i <= radius; i++) for (let k = -radius; k <= radius; k++) out.push([cx + i, cz + k]);
   return out;
+}
+
+/** 🌊 SIMVIEW3: the nearest dry column to a spot (a walker is never set down in a lake); itself when dry. */
+export function nearestDry(ground: Ground, x: number, z: number, reach = 120, seed = 5): [number, number] {
+  if (waterAt(ground, x, z, seed) === null) return [x, z];
+  for (let r = 2; r <= reach; r += 2) {
+    const n = Math.max(8, Math.round(r * 1.5));
+    for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2, px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r; if (waterAt(ground, px, pz, seed) === null) return [Math.floor(px) + 0.5, Math.floor(pz) + 0.5]; }
+  }
+  return [x, z];
 }

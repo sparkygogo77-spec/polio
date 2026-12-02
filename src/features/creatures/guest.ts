@@ -139,7 +139,7 @@ export type Foe = { id: string; at: () => THREE.Vector3 | null; radius: () => nu
 /** The water of the world it lives in (the viewer's generated world). */
 export type Wet = { water: (x: number, z: number) => number | null; nearest: (x: number, z: number, deep?: number) => [number, number] | null };
 
-export type GuestState = { status: Status; id: string; name: string; state: string; doing: string; at: number[]; heading: number; travelled: number; radius: number; size: number; clips: { name: string; duration: number; running: boolean }[]; moves: string[]; rests: string[]; acts: string[]; water: boolean; inWater: boolean; scene: string; foe: string | null; parts: string[]; why: string };
+export type GuestState = { status: Status; id: string; name: string; state: string; doing: string; at: number[]; heading: number; travelled: number; radius: number; size: number; clips: { name: string; duration: number; running: boolean }[]; moves: string[]; rests: string[]; acts: string[]; water: boolean; inWater: boolean; scene: string; foe: string | null; parts: string[]; why: string; pieces: number; headYaw: number | null; y: number; feet: number | null };
 
 const SWIM = /swim|paddle|glide|cruise|jet|propel|drift/i;
 
@@ -263,7 +263,11 @@ export class Guest {
     const top = this.wet?.water(x, z) ?? null, g = ground(x, z);
     return top === null || g === null ? 0 : top - g;
   }
-  inWater(ground: (x: number, z: number) => number | null) { return this.depthAt(this.base.x, this.base.z, ground) > Math.max(1, this.radius * 0.4); }
+  inWater(ground: (x: number, z: number) => number | null) { return this.depthAt(this.base.x, this.base.z, ground) > Math.max(1, Math.min(3, this.radius * 0.4)); }
+  /** How deep the water must be for it to swim there (a megalodon wants more than a fish). */
+  private get deepNeed() { return Math.max(2, Math.min(4, this.radius * 0.5)); }
+  /** A walker with no swim stays out of water deeper than its knees. */
+  private get keepsDry() { return !this.water && !this.sort.moves.some((n) => SWIM.test(n)); }
 
   /** Stands it at a spot (the ground found there when it walks on the floor; mid water when it swims). */
   place(x: number, z: number, ground: (x: number, z: number) => number | null) {
@@ -334,7 +338,7 @@ export class Guest {
   walkTo(x: number, z: number, move?: string) {
     if (this.status.dead || this.state === "fall") return false;
     /* A creature of the water goes to the water nearest the spot: never onto land. */
-    if (this.water && this.wet && this.wet.water(x, z) === null) { const w = this.wet.nearest(x, z, 2); if (!w) return false; [x, z] = w; }
+    if (this.water && this.wet && this.wet.water(x, z) === null) { const w = this.wet.nearest(x, z, this.deepNeed); if (!w) return false; [x, z] = w; }
     const fast = fastMove(this.status.mood) || !!this.task;
     const m = move ?? moveFor(this.movesHere(this.groundFn), this.sort.speed, fast);
     if (!m) { this.target = null; return false; }
@@ -414,6 +418,7 @@ export class Guest {
     if (this.status.dead || foe.id === this.id) return;
     this.foe = foe; this.task = { kind, left: kind === "fight" ? 60 : kind === "chase" ? 14 : 9 }; this.scene = kind; this.strikeLeft = 0;
     this.why = kind === "fight" ? `attacking ${foe.id}` : kind === "chase" ? `chasing ${foe.id}` : `fleeing ${foe.id}`;
+    if (!this.sort.moves.length) this.why += " (it has no walking clip: it strikes only what comes into reach)";
   }
 
   /** A clip pressed in its pane: a move sets off somewhere, a rest rests, anything else plays once and it carries on. */
@@ -423,7 +428,7 @@ export class Guest {
     if (this.sort.moves.includes(name)) {
       /* A swim pressed on land: it goes to the nearest water first, then swims (J: "when swimming it needs to be placed in water"). */
       if (SWIM.test(name) && !this.water && this.groundFn && !this.inWater(this.groundFn) && this.wet) {
-        const w = this.wet.nearest(this.base.x, this.base.z, 2);
+        const w = this.wet.nearest(this.base.x, this.base.z, 1.5);
         if (w) { const walk = this.movesHere(this.groundFn)[0]; this.then = name; this.walkTo(w[0], w[1], walk); this.why = "going to the water to swim"; }
         return;
       }
@@ -440,9 +445,11 @@ export class Guest {
     const reach = Math.max(6, this.radius * 4);
     for (let k = 0; k < 8; k++) {
       const s = wanderTo(this.r, this.base.toArray(), this.base.toArray(), { min: [-1e4, -1e4, -1e4], max: [1e4, 1e4, 1e4] }, 1, reach);
-      if (!this.water || !this.wet || !this.groundFn || this.depthAt(s[0], s[1], this.groundFn) >= 2) return s;
+      if (!this.wet || !this.groundFn) return s;
+      const d = this.depthAt(s[0], s[1], this.groundFn);
+      if (this.water ? d >= this.deepNeed : !this.keepsDry || d < 0.5) return s;
     }
-    return this.wet?.nearest(this.base.x, this.base.z, 2) ?? [this.base.x, this.base.z];
+    return this.water ? this.wet?.nearest(this.base.x, this.base.z, this.deepNeed) ?? [this.base.x, this.base.z] : [this.base.x, this.base.z];
   }
 
   /** Fight, chase or flee: where it heads each frame, and the strikes. */
@@ -499,7 +506,7 @@ export class Guest {
         const go = Math.max(0.3, this.speed) * this.size * t * (Math.abs(turn) > 1.2 ? 0.35 : 1);
         const nx = p.x + Math.sin(this.heading) * go, nz = p.z + Math.cos(this.heading) * go;
         /* A creature of the water never swims onto land: it turns back and picks somewhere else. */
-        if (this.water && this.wet && this.depthAt(nx, nz, ground) < 1) { if (!this.task) { const [x, z] = this.wanderSpot(); this.target = [x, z]; } }
+        if (this.wet && (this.water ? this.depthAt(nx, nz, ground) < this.deepNeed * 0.75 : this.keepsDry && this.depthAt(nx, nz, ground) > 0.5)) { if (!this.task) { const [x, z] = this.wanderSpot(); this.target = [x, z]; } }
         else { p.x = nx; p.z = nz; this.travelled += go; }
         /* A walker that reaches the water swaps to its swim (and back on land). */
         if (!this.then && this.baseName && !this.movesHere(ground).includes(this.baseName)) { const m = moveFor(this.movesHere(ground), this.sort.speed, fastMove(this.status.mood) || !!this.task); if (m) this.setBase(m); }
@@ -537,6 +544,8 @@ export class Guest {
     }
   }
 
+  /** How many parts of a take's stage (cave, hammock, web) still show (tests: 0). */
+  piecesShown(): number { let n = 0; this.root.traverseVisible((o) => { if ((o as THREE.Mesh).isMesh && STAGE_PIECE.test(o.name)) n++; }); return n; }
   /** Where its head looks now (tests): the turn added to the clip's own, radians. */
   headYaw(): number | null { return this.headLook.head ? Math.round(this.headLook.yaw * 100) / 100 : null; }
 
@@ -564,7 +573,7 @@ export class Guest {
       status: { ...this.status }, id: this.id, name: this.name, state: this.state, doing: this.baseName, at: this.base.toArray().map((x) => Math.round(x * 100) / 100), heading: Math.round(this.heading * 100) / 100,
       travelled: Math.round(this.travelled * 100) / 100, radius: Math.round(this.radius * 100) / 100, size: this.size,
       clips: this.clips.map((c) => ({ name: c.name, duration: c.duration, running: running.has(c.name) })), moves: this.sort.moves, rests: this.sort.rests, acts: this.sort.acts,
-      water: this.water, inWater: this.groundFn ? this.inWater(this.groundFn) : false, scene: this.scene, foe: this.foe?.id ?? null, parts: this.parts(), why: this.why,
+      water: this.water, inWater: this.groundFn ? this.inWater(this.groundFn) : false, scene: this.scene, foe: this.foe?.id ?? null, parts: this.parts(), why: this.why, pieces: this.piecesShown(), headYaw: this.headYaw(), y: Math.round(this.root.position.y * 100) / 100, feet: this.groundFn ? this.feet(this.groundFn) : null,
     };
   }
 

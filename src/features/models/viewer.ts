@@ -1111,7 +1111,8 @@ export class ModelStage {
         if (!added.includes(g)) return;
         let x = firstFill ? sp[i + 1]!.x : t.x + (this.r01() - 0.5) * 6, z = firstFill ? sp[i + 1]!.z : t.z + (this.r01() - 0.5) * 6;
         /* J (03:21: "when swimming it needs to be placed in water, we need this 1 to 1"): a creature of the water starts in it. */
-        if (g.water && this.gen) { const wet = this.gen.nearestWater(x, z, Math.min(6, Math.max(2, g.radius))); if (wet) [x, z] = wet; }
+        if (g.water && this.gen) { const wet = this.gen.nearestWater(x, z, Math.min(4, Math.max(2, g.radius * 0.5))); if (wet) [x, z] = wet; }
+        else if (this.gen) [x, z] = this.gen.nearestDry(x, z);
         g.place(x, z, ground);
       });
       /* The far plane and the light reach the whole row. */
