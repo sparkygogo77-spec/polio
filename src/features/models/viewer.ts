@@ -34,6 +34,7 @@ import { savedSize } from "@/features/creatures/sizes";
 import { separate, spots, type Body } from "@/features/creatures/herd";
 import { actBy, deathClip, fastMove, freshStatus, hit, moveFor, restBy, revive, speedBy, type Mood, type Status } from "@/features/creatures/status";
 import { groupKey } from "./clipGroups";
+import { Flyer, type FlyMode } from "./fly";
 
 export type ViewName = "front" | "back" | "right" | "left" | "top" | "bottom";
 export type Look = "material" | "solid";
@@ -409,7 +410,11 @@ export class ModelStage {
       /* 🎥 TAKEVIEW: a side take plays its climax round and round. */
       if (this.show) { const tl = this.timeline(); if (tl && (tl.time > this.show.to || tl.time < this.show.from - 0.05)) this.seek(this.show.from); this.trackShow(); }
       if (this.follow) this.ride();
+      /* 🦅 PLAYIN: flying or walking in the sandbox moves the camera; everything else keeps living. */
+      if (this.flyer?.on) { this.flyer.step(dt, this.camera, this.controls.target, (x, z) => this.groundAt(x, z), (x, z) => this.gen?.waterAt(x, z) ?? null); if (this.flyer.busy()) this.isDirty = true; }
       if (this.world) this.rideWorld(this.paused ? 0 : real);
+      if (this.pingMark) this.stepPing(real);
+      if (this.guests.length) this.cullFar();
       /* 🌊 SIMVIEW3: its head turns to face you (or what it fights); the fish school round it. */
       if (this.world && this.mainHead && this.life && !this.paused) { this.root?.updateMatrixWorld(true); const foe = this.mainTask?.foe.at(); this.mainHead.apply(this.life.heading, foe ?? (this.followId === "main" ? this.camera.position : this.mainLook), real); }
       if (this.thoughts) this.drawThoughts();
@@ -1298,7 +1303,7 @@ export class ModelStage {
       for (const g of this.guests) { const b = bodies[i++]!; g.base.x = b.x; g.base.z = b.z; g.root.position.x = b.x; g.root.position.z = b.z; }
     }
     /* The camera goes with the selected guest as it goes with the first model (only what it travels, not its sway). */
-    if (led && from) { const d = led.base.clone().sub(from); this.camera.position.add(d); this.controls.target.add(d); }
+    if (led && from && !this.flyer?.on) { const d = led.base.clone().sub(from); this.camera.position.add(d); this.controls.target.add(d); }
     this.record(dt);
     this.dirty = true;
   }
@@ -1561,6 +1566,70 @@ export class ModelStage {
     return true;
   }
 
+  /**
+   * 🦅 PLAYIN (J, 2 Dec 03:03: "I want to see where on the ground im pinging for the mob to travel to, other mobs should
+   * try to get there too"): a marker on the ground where you sent it (a ring and a beam that fade), and every other
+   * creature not fighting heads for a spot round it. Hands back how many set off.
+   */
+  private pingMark: { group: THREE.Group; left: number } | null = null;
+  ping(id: string, x: number, z: number): number {
+    let n = this.walkTo(id, x, z) ? 1 : 0;
+    const y = this.groundAt(x, z) ?? this.world?.base.y ?? 0;
+    const sender = id === "main" ? this.mainR * this.sized : this.guest(id)?.radius ?? 2;
+    const r = Math.max(1.2, sender * 0.35);
+    if (this.pingMark) { this.scene.remove(this.pingMark.group); this.pingMark.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } }); }
+    const group = new THREE.Group();
+    group.name = "sim_ping";
+    const mat = () => new THREE.MeshBasicMaterial({ color: 0x8dffc4, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(r * 0.8, r, 48), mat());
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.08;
+    const dot = new THREE.Mesh(new THREE.CircleGeometry(r * 0.18, 24), mat());
+    dot.rotation.x = -Math.PI / 2;
+    dot.position.y = 0.09;
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.05, r * 0.05, r * 6, 8, 1, true), mat());
+    beam.position.y = r * 3;
+    group.add(ring, dot, beam);
+    group.position.set(x, y, z);
+    this.scene.add(group);
+    this.pingMark = { group, left: 15 };
+    /* The others: each to its own place on a circle round the spot (so they gather, not pile up). */
+    const others = [...(id === "main" ? [] : ["main"]), ...this.guests.filter((g) => g.id !== id && !g.status.dead && !g.task).map((g) => g.id)];
+    others.forEach((o, i) => {
+      const or = o === "main" ? this.mainR * this.sized : this.guest(o)?.radius ?? 2;
+      const a = (i / Math.max(1, others.length)) * Math.PI * 2, d = r + sender + or;
+      if (this.walkTo(o, x + Math.cos(a) * d, z + Math.sin(a) * d)) n++;
+    });
+    this.isDirty = true;
+    if (!this.raf) this.wakeLoop();
+    return n;
+  }
+  pingState(): { at: number[]; left: number } | null { const p = this.pingMark; return p ? { at: p.group.position.toArray(), left: Math.round(p.left * 10) / 10 } : null; }
+  private stepPing(dt: number) {
+    const p = this.pingMark;
+    if (!p) return;
+    p.left -= dt;
+    const fade = Math.max(0, Math.min(1, p.left / 3));
+    p.group.children.forEach((c, i) => { ((c as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.85 * fade; if (i === 0) c.scale.setScalar(1 + 0.08 * Math.sin(p.left * 6)); });
+    this.isDirty = true;
+    if (p.left <= 0) { this.scene.remove(p.group); p.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } }); this.pingMark = null; }
+  }
+  /**
+   * 🦅 PLAYIN (J, 2 Dec 19:54: "dont force far away mobs to render, also the world should always be moving"): a creature
+   * far from the camera is not drawn, but it goes on living (its mind, moves and fights still step).
+   */
+  static FAR_DRAW = 256;
+  private farHidden = new Set<Guest>();
+  private cullFar() {
+    const c = this.camera.position;
+    for (const g of this.guests) {
+      const far = Math.hypot(g.base.x - c.x, g.base.z - c.z) > ModelStage.FAR_DRAW + g.radius * 3;
+      if (far && g.root.visible) { g.root.visible = false; this.farHidden.add(g); }
+      else if (!far && this.farHidden.has(g)) { g.root.visible = true; this.farHidden.delete(g); }
+    }
+  }
+  farState(): { hidden: string[]; drawn: string[] } { return { hidden: [...this.farHidden].map((g) => g.id), drawn: this.guests.filter((g) => g.root.visible).map((g) => g.id) }; }
+
   /** Where a model of the sandbox stands now (the first one's ground point, a guest's base). */
   whereIs(id: string): [number, number, number] | null {
     if (id === "main") return this.world ? (this.world.base.toArray() as [number, number, number]) : null;
@@ -1665,9 +1734,10 @@ export class ModelStage {
     const was = w.follow;
     w.follow = deadZone(was, here.toArray() as V3, w.sway);
     const d = new THREE.Vector3(w.follow[0] - was[0], w.follow[1] - was[1], w.follow[2] - was[2]);
-    if (d.lengthSq() > 1e-8 && this.followId === "main") { this.camera.position.add(d); this.controls.target.add(d); this.dirty = true; }
+    if (d.lengthSq() > 1e-8 && this.followId === "main" && !this.flyer?.on) { this.camera.position.add(d); this.controls.target.add(d); this.dirty = true; }
     /* J (same picture): the camera never goes inside a creature: out of its box, along the way it looks from. */
-    if (root) {
+    /* 🦅 PLAYIN: while you fly or walk the camera is yours (no follow, no push out of a body). */
+    if (root && !this.flyer?.on) {
       const own = new THREE.Box3();
       root.traverseVisible((o) => { if ((o as THREE.Mesh).isMesh && !w.props.some((p) => p === o || p.getObjectById(o.id))) own.union(new THREE.Box3().setFromObject(o, false)); });
       const out = own.isEmpty() ? null : outOfBox(this.camera.position.toArray() as V3, { min: own.min.toArray() as V3, max: own.max.toArray() as V3 }, 0.4);
@@ -2011,7 +2081,67 @@ export class ModelStage {
   ownCameras(): FollowCode[] { return [...this.fileCams.keys()]; }
 
   /** 🎞 VIEWER: ride a game camera with the body (null: back to the free orbit). */
+  /**
+   * 🦅 PLAYIN (J, 2 Dec 2026: "i want to pop out like im flying looking at the landscape from the same view im watching
+   * now"): Fly (or Walk, Play in this sandbox) from exactly where the camera is. The creatures, fights and fish go on.
+   */
+  flyer: Flyer | null = null;
+  private flyFollow: FollowCode | null = null;
+  fly(mode: FlyMode = "fly"): boolean {
+    if (this.flyer?.on) { this.flyer.setMode(mode); this.isDirty = true; return true; }
+    const p = this.camera.position.clone(), q = this.camera.quaternion.clone(), fov = this.camera.fov;
+    this.flyFollow = this.follow;
+    /* A game camera hands over its place and look; the body's head shows again (you left it). */
+    if (this.follow) { this.hideOwnHead(false); this.aimOverlay?.hide(); this.follow = null; }
+    this.camera.position.copy(p); this.camera.quaternion.copy(q);
+    this.camera.fov = fov; this.camera.near = Math.min(this.camera.near, 0.05); this.camera.updateProjectionMatrix();
+    this.camera.updateMatrixWorld();
+    this.turntable = false;
+    this.controls.enabled = false;
+    this.flyer ??= new Flyer(this.renderer.domElement, () => { this.isDirty = true; if (!this.raf) this.wakeLoop(); });
+    this.flyer.begin(this.camera, this.controls.target.clone(), mode);
+    this.rest(false);
+    this.isDirty = true;
+    this.onChange();
+    return true;
+  }
+  /** Lands: back to the orbit view from where you are now (`back` = the view flight started from). */
+  land(back = false): boolean {
+    const f = this.flyer;
+    if (!f?.on) return false;
+    f.end();
+    const start = f.start;
+    this.controls.enabled = true;
+    if (back && start) {
+      if (this.flyFollow) { this.setFollow(this.flyFollow); return true; }
+      this.camera.fov = start.fov; this.camera.updateProjectionMatrix();
+      this.setViewAt(start.p, start.t);
+    } else {
+      /* The orbit turns round a point ahead at the distance you started from, so the view stays where it is. */
+      const d = new THREE.Vector3();
+      this.camera.getWorldDirection(d);
+      const far = start ? Math.max(2, Math.hypot(start.p[0] - start.t[0], start.p[1] - start.t[1], start.p[2] - start.t[2])) : 10;
+      this.controls.target.copy(this.camera.position).addScaledVector(d, far);
+      this.camera.fov = 40; this.camera.updateProjectionMatrix();
+      this.controls.update();
+    }
+    this.isDirty = true;
+    this.onChange();
+    return true;
+  }
+  flyState() { return this.flyer?.state() ?? null; }
+  /** In a sandbox world (Play walks in it; without one Play opens its own block world). */
+  get sandboxed() { return !!this.world; }
+  /** The camera's place and where it looks (unit vector): a test compares it before and after Fly. */
+  cameraPose(): { p: number[]; d: number[]; fov: number } {
+    const d = new THREE.Vector3();
+    this.camera.updateMatrixWorld();
+    this.camera.getWorldDirection(d);
+    return { p: this.camera.position.toArray(), d: d.toArray(), fov: this.camera.fov };
+  }
+
   setFollow(code: FollowCode | null) {
+    if (this.flyer?.on) { this.flyer.end(); this.controls.enabled = true; }
     if (!code) { this.leaveFollow(); this.dirty = true; this.onChange(); return; }
     this.follow = code;
     this.turntable = false;
@@ -2857,6 +2987,7 @@ export class ModelStage {
   }
 
   dispose() {
+    this.flyer?.end();
     for (const d of this.labels.values()) d.remove();
     this.labels.clear();
     this.disposed = true;

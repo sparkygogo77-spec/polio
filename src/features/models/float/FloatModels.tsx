@@ -155,6 +155,15 @@ function installHook(page: () => Box | null) {
     matchup: (id: string, a: string[], b: string[]) => live.get(id)?.stage.matchup(a, b) ?? false,
     brawl: (id: string) => live.get(id)?.stage.brawl() ?? 0,
     fightState: (id: string) => live.get(id)?.stage.fightState() ?? null,
+    /* 🦅 PLAYIN (tests/playin-live.mjs): fly or walk from the camera, keys held, land, the camera now. */
+    fly: (id: string, mode?: "fly" | "walk") => live.get(id)?.stage.fly(mode) ?? false,
+    land: (id: string, back?: boolean) => live.get(id)?.stage.land(back) ?? false,
+    flyState: (id: string) => live.get(id)?.stage.flyState() ?? null,
+    flyKeys: (id: string, keys: string[], speed?: number) => { const f = live.get(id)?.stage.flyer; if (!f) return false; f.held = new Set(keys); if (speed) f.speed = speed; live.get(id)?.stage.rest(false); return true; },
+    ping: (id: string, member: string, x: number, z: number) => live.get(id)?.stage.ping(member, x, z) ?? 0,
+    pingState: (id: string) => live.get(id)?.stage.pingState() ?? null,
+    farState: (id: string) => live.get(id)?.stage.farState() ?? null,
+    pose: (id: string) => live.get(id)?.stage.cameraPose() ?? null,
     fightSet: (id: string, o: { shake?: "off" | "low" | "full"; rings?: [string, boolean]; slow?: boolean; replay?: boolean }) => {
       const st = live.get(id)?.stage;
       if (!st) return false;
@@ -441,7 +450,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       if (st.attack(me, hit.id)) setSaid(`${nameOf(me)} goes for ${nameOf(hit.id)}`);
       return;
     }
-    st.walkTo(inSandbox ? sbSel : "main", hit.ground[0], hit.ground[1]);
+    /* 🦅 PLAYIN: a marker where you sent it; the others head there too. */
+    st.ping(inSandbox ? sbSel : "main", hit.ground[0], hit.ground[1]);
   };
   const nameOf = (id: string) => (id === "main" ? m.name : sbGuests.find((g) => g.id === id)?.name ?? id);
   const [asks, setAsks] = React.useState(false);

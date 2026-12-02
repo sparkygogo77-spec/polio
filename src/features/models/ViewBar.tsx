@@ -10,7 +10,7 @@
  * number opens the stills, and a press on one goes back to that view (and its frame).
  */
 import * as React from "react";
-import { Camera, Download, Flashlight, Gamepad2, Orbit, X, Sun } from "lucide-react";
+import { Bird, Camera, Download, Flashlight, Gamepad2, Orbit, Undo2, X, Sun } from "lucide-react";
 import { FOLLOWS, type FollowCode, type ModelStage } from "./viewer";
 import { addRef, removeRef, smallJpeg, useRefs, type ModelRef } from "./refs";
 
@@ -57,19 +57,48 @@ export function ViewBar({ stage, model, style }: { stage: () => ModelStage | nul
   const [shaded, setShaded] = React.useState(true);
   const [takeOver, setTakeOver] = React.useState<{ url: string; name: string; at: number } | null>(null);
   const refs = useRefs((s) => s.all[model]?.refs) ?? [];
+  /* 🦅 PLAYIN: flying / walking in this sandbox (read from the stage, which can land by itself). */
+  const [flying, setFlying] = React.useState<"fly" | "walk" | null>(null);
   /* The stage can leave a game camera by itself (a numpad view, Reset): the keys read it. */
   React.useEffect(() => {
     let raf = 0, last = "";
     const read = () => {
       const st = stage();
-      const k = `${st?.follow ?? ""}|${st?.ownCameras().join(",") ?? ""}`;
-      if (k !== last) { last = k; setFollowState(st?.follow ?? null); setOwn(st?.ownCameras() ?? []); }
+      const fl = st?.flyer?.on ? st.flyer.mode : null;
+      const k = `${st?.follow ?? ""}|${st?.ownCameras().join(",") ?? ""}|${fl ?? ""}`;
+      if (k !== last) { last = k; setFollowState(st?.follow ?? null); setOwn(st?.ownCameras() ?? []); setFlying(fl); }
       raf = requestAnimationFrame(read);
     };
     raf = requestAnimationFrame(read);
     return () => cancelAnimationFrame(raf);
   }, [stage]);
   const pickFollow = (c: FollowCode | null) => { stage()?.setFollow(c); setFollowState(c); };
+  /* 🦅 PLAYIN (J, 2 Dec 2026: "pop out like im flying looking at the landscape from the same view im watching now"):
+     Fly takes the camera from exactly here; F (with the pointer over this view) flies and lands. */
+  const toggleFly = React.useCallback((mode: "fly" | "walk" = "fly") => {
+    const st = stage();
+    if (!st) return;
+    if (st.flyer?.on && st.flyer.mode === mode) { st.land(); setFlying(null); }
+    else { st.fly(mode); setFlying(mode); }
+  }, [stage]);
+  React.useEffect(() => {
+    let at = { x: -1, y: -1 };
+    const move = (e: PointerEvent) => { at = { x: e.clientX, y: e.clientY }; };
+    const key = (e: KeyboardEvent) => {
+      if (e.code !== "KeyF" || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+      const st = stage(), el = st?.renderer.domElement;
+      if (!st || !el) return;
+      const over = document.pointerLockElement === el || (at.x >= 0 && el.contains(document.elementFromPoint(at.x, at.y)));
+      if (!over && !st.flyer?.on) return;
+      e.preventDefault();
+      if (st.flyer?.on) { st.land(); setFlying(null); } else { st.fly("fly"); setFlying("fly"); }
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("keydown", key);
+    return () => { window.removeEventListener("pointermove", move); window.removeEventListener("keydown", key); };
+  }, [stage]);
   const shoot = async () => {
     const st = stage();
     if (!st || busy) return;
@@ -94,10 +123,13 @@ export function ViewBar({ stage, model, style }: { stage: () => ModelStage | nul
         style={{ ...key, background: shaded ? "rgba(255,214,120,.2)" : "rgba(255,255,255,.08)", border: `1px solid ${shaded ? "rgba(255,214,120,.55)" : "rgba(255,255,255,.2)"}` }} onClick={() => { const st = stage(); const on = !(st ? st.shadersNow() : shaded); st?.setShaders(on); setShaded(on); }}>
         <Sun style={{ width: 12, height: 12, opacity: shaded ? 1 : 0.5 }} />
       </button>
-      <button type="button" data-model-game="" aria-pressed={playing} title="Play: take this take over from the frame it is on, 1st person, mouse and keys (the takes' physics)" className="tactile inline-flex items-center gap-1"
+      <button type="button" data-model-game="" aria-pressed={playing || flying === "walk"} title="Play: in a sandbox, walk in it from right here (WASD, mouse, Space jumps, Space twice flies); else take this take over from the frame it is on" className="tactile inline-flex items-center gap-1"
         style={{ ...key, background: "rgba(93,255,168,.22)", border: "1px solid rgba(93,255,168,.6)" }} onClick={() => {
           /* 🎥 TAKEVIEW part 2 (J: "pressing play should put me in the scenario of the video loop taken over by me"): the take, at the frame it is on. */
           const st = stage(), tl = st?.timeline();
+          /* 🦅 PLAYIN (J: "make sure the fights and play exist IN THIS SANDBOX"): in a sandbox, Play walks in it from
+             right here (Play's own block world is "Old world"). */
+          if (st?.sandboxed) { toggleFly("walk"); return; }
           setTakeOver(st?.src && tl ? { url: st.src, name: st.name, at: tl.time } : null);
           if (st) { st.paused = true; st.dirty = true; }
           setHeld(false);
@@ -115,6 +147,21 @@ export function ViewBar({ stage, model, style }: { stage: () => ModelStage | nul
         }}>
         <Flashlight style={{ width: 12, height: 12 }} />Held
       </button>
+      <button type="button" data-model-fly="" aria-pressed={flying === "fly"} title="Fly (F): from exactly this view, WASD + mouse, Space up, Shift down, wheel = speed, Ctrl faster. F again lands where you are." className="tactile inline-flex items-center gap-1"
+        style={{ ...key, background: flying === "fly" ? ON : "rgba(255,255,255,.08)" }} onClick={() => toggleFly("fly")}>
+        <Bird style={{ width: 12, height: 12 }} />Fly
+      </button>
+      {flying ? (
+        <>
+          <button type="button" data-model-fly-back="" title="Back to the view you flew from" className="tactile inline-flex items-center gap-1" style={{ ...key, background: "rgba(255,255,255,.08)" }}
+            onClick={() => { stage()?.land(true); setFlying(null); }}><Undo2 style={{ width: 12, height: 12 }} />Back</button>
+          <button type="button" data-model-old-world="" title="Play's own block world (flat, tower, pillars, grid, moon) with the take, as before" className="tactile inline-flex items-center" style={{ ...key, background: "rgba(255,255,255,.08)" }}
+            onClick={() => { const st = stage(); st?.land(); setFlying(null); const tl = st?.timeline(); setTakeOver(st?.src && tl ? { url: st.src, name: st.name, at: tl.time } : null); setHeld(false); setPlaying(true); }}>Old world</button>
+          <span data-model-fly-help="" style={{ fontSize: 10, color: "rgba(255,255,255,.75)", whiteSpace: "nowrap" }}>
+            {flying === "fly" ? "WASD · mouse · Space/Shift · wheel speed · F lands" : "WASD · mouse · Space jumps · Space twice flies"}
+          </span>
+        </>
+      ) : null}
       {playing ? <React.Suspense fallback={null}><Playtest key={held ? "held" : "play"} take={held ? null : takeOver} lab={held} onClose={() => setPlaying(false)} /></React.Suspense> : null}
       <button type="button" data-model-still="" aria-label="Keep a still of this view" title="Keep a still of this view, with its camera, as a reference" disabled={busy}
         className="tactile inline-flex items-center gap-1" style={{ ...key, background: "rgba(255,146,56,.25)", border: "1px solid rgba(255,146,56,.6)" }} onClick={() => void shoot()}>
