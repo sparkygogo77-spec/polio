@@ -1,0 +1,41 @@
+{
+  "commit": "lane",
+  "at": "2026-12-03T00:30:00Z",
+  "added": [
+    {
+      "words": "The Helper tray icon page now shows your real tray menu, read from its own code: POLIO with running, CPU, GPU and memory, JOBS with each job, CHATS with state and turn, Waiting on you, Heavy job lock, HELPER, Claude app, Open the running labels folder and Quit the tray, filled live from the Helper",
+      "where": "[data-mirror-menu]",
+      "open": ["[data-hub-project='ui:tray']"],
+      "in": "Home › My projects › Helper tray icon",
+      "explain": "You showed the page had 4 made-up cards; it is now the tray itself, line for line."
+    },
+    {
+      "words": "Click any line for its pathway: the code line it comes from, the data it reads (and the reader line that fills it, e.g. CPU from Get-Counter) and what clicking it runs",
+      "where": "[data-mirror-pathway]",
+      "open": ["[data-hub-project='ui:tray']", "[data-mirror-row]"],
+      "in": "Helper tray icon page",
+      "explain": "The code behind each line, not just its surface."
+    },
+    {
+      "words": "Remap any line: rename it, recolour it, bind its click to another action, move it up, down or into another part; and the tray's own left click, tooltip and balloons. Export writes the tray program back with your changes, and it runs as if it never went through the Builder",
+      "where": "[data-mirror-export]",
+      "open": ["[data-hub-project='ui:tray']"],
+      "in": "Helper tray icon page",
+      "explain": "Every input and output mapped separately and reconfigurable, exported back working."
+    },
+    {
+      "words": "The Helper's own tray (Open, Pause all, Quit) reads the same way: switch to it at the top of the page",
+      "where": "[data-mirror-program='helper']",
+      "open": ["[data-hub-project='ui:tray']"],
+      "in": "Helper tray icon page",
+      "explain": "The method is general, not one program."
+    }
+  ],
+  "removed": [
+    {
+      "words": "The 4 made-up cards on the Helper tray icon page (Open, Pause all, Quit, Pairing window)",
+      "in": "Home › My projects › Helper tray icon",
+      "explain": "Replaced by the real menu read from the code."
+    }
+  ]
+}
