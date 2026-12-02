@@ -9,7 +9,8 @@
 import * as React from "react";
 import { Box, Link2, Unlink2, X } from "lucide-react";
 import { setLinked, useCompare } from "./compare";
-import { bringToCentre, centreOf, closeColumn, cycleColumns, focusOf, moveDivider, setColumns, useFloatModels, type Column } from "../float/store";
+import { bringToCentre, centreOf, closeColumn, cycleColumns, focusOf, moveDivider, useFloatModels, type Column } from "../float/store";
+import { CloseMenu } from "./CloseMenu";
 import { ringShown, ringSpot, ringStyle, ringWheel, useRingKeys } from "@/core/ui/focusRing";
 import { pick, usePicked } from "./picked";
 import { PieceStill } from "./PieceStill";
@@ -55,8 +56,9 @@ export function SplitStage({ onHost }: { onHost: (id: string, el: HTMLDivElement
       if (document.querySelector("[data-markup-layer], [data-cpanel-cycler-list]")) return;
       const t = e.target as Element | null;
       if (t?.closest?.("input, textarea, [contenteditable=true]")) return;
+      /* 🧭 ONEBAR (J, 2 Dec 2026: "not every option should be easily exitable with esc or with an x either"): Escape
+         lets go of a pressed part and nothing more; the models stay until J closes one from its ⋯ menu. */
       if (usePicked.getState().part) pick(null, null);
-      else setColumns([]);
     };
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
@@ -120,10 +122,8 @@ export function SplitStage({ onHost }: { onHost: (id: string, el: HTMLDivElement
                     {linked ? <Link2 style={{ width: 12, height: 12 }} /> : <Unlink2 style={{ width: 12, height: 12 }} />}{linked ? "In step" : "Apart"}
                   </button>
                 ) : null}
-                <button type="button" data-split-close={i} {...(c.kind === "model" ? { "data-float-unfocus": "" } : {})} aria-label={`Close ${name} here`} title={many ? `Close ${name} here` : "Back to the board"}
-                  className="ml-auto rounded p-0.5 hover:bg-white/10" style={{ color: INK }} onClick={() => closeColumn(i)}>
-                  <X style={{ width: 13, height: 13 }} />
-                </button>
+                <CloseMenu label={many ? `Close ${name}` : "Close, back to the board"} color={INK} onClose={() => closeColumn(i)}
+                  item={{ "data-split-close": String(i), ...(c.kind === "model" ? { "data-float-unfocus": "" } : {}) }} />
               </header>
               {ring && far && ringShown(spot) && c.kind !== "model" ? (
                 /* 🪟 WORKSPACE5 (J: "to view or manipulate another you cycle to it"): a far one only comes to the front (a far take has its own, in FloatModels). */

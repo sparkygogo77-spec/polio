@@ -33,6 +33,7 @@ import type { ModelStage } from "../viewer";
 import type { Mark3d } from "@/features/markup/model/session";
 import type { Adhere } from "@/features/markup/model/correction";
 import { SplitStage } from "../split/SplitStage";
+import { CloseMenu } from "../split/CloseMenu";
 import { BehaviourPane } from "@/features/hub/BehaviourPane";
 import { simFor } from "@/features/hub/hubData";
 import { pathOf } from "@/features/hub/simStudio";
@@ -546,9 +547,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
         <span className="truncate">{m.name}</span>
         {marks.count ? <AdhereChips value={marks.adhere} set={(v) => live.get(m.id)?.mark.setAdhere(v)} /> : null}
         {m.takes > 1 ? <span data-float-take-code="" className="shrink-0 rounded px-1 text-[10px]" style={{ background: "rgba(160,140,255,.22)" }}>{m.take}/{m.takes}</span> : null}
-        <button type="button" data-float-remove="" aria-label={`Take ${m.name} off the board`} title="Take it off the board" className="ml-auto rounded px-0.5 hover:bg-white/10" onPointerDown={(e) => e.stopPropagation()} onClick={() => removeFloating(m.id)}>
-          <X className="size-3.5" />
-        </button>
+        {/* 🧭 ONEBAR: closed from its ⋯ menu, never a bare × one slip away. */}
+        <CloseMenu label="Take it off the board" onClose={() => removeFloating(m.id)} item={{ "data-float-remove": "" }} />
       </div>
       <div
         data-float-model-size=""
