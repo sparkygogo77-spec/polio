@@ -1,0 +1,23 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T03:00:00Z",
+  "added": [
+    {
+      "words": "Creatures live in an endless generated world: a whole sea floor of sand, gravel and clay with seagrass and kelp under the water, or rolling grassland, made round them as they go, so they never walk off the edge",
+      "where": "[data-model-pane]",
+      "open": [],
+      "in": "Model view of any creature",
+      "explain": "You said they were walking off the generated area and you wanted an entire generated sea."
+    },
+    {
+      "words": "A creature travels and turns by its size (a bigger one covers more ground, turns slower), and Swap lists only takes of the animal that is loaded",
+      "where": "[data-sim-swap]",
+      "open": [],
+      "in": "Model view of a creature, right pane",
+      "explain": "You asked for models to act by their size, and for spider swaps to show spider models only."
+    }
+  ],
+  "removed": [
+    { "words": "The fixed patch of your saved world under the shark, crab and mammoth (replaced by the endless generated sea and land)" }
+  ]
+}
