@@ -45,7 +45,23 @@ function gripOf(saved: Grips, item: string): Record<View, Grip> {
 const btn = "tactile h-7 rounded-md border border-border px-2.5 text-xs text-fg-muted hover:bg-hover hover:text-fg";
 const on = "border-accent bg-accent/15 text-fg";
 
+/**
+ * 🔦 FPLAB4 (J, 2 Dec 2026: "ALSO THIS SHOULDNT BE A SEPERATE LAB IT SHOUDL BE ADDED AS VIEW IN THE CURRENT SANDBOX
+ * MODELER"): the lab page is gone. The held-item view is a view of the sandbox (the model view's "Held" key, or Held in
+ * Play's menu): Play shows this panel at its right. /fplab only opens Play in that view.
+ */
 export function FpLab(_props: RouteProps) {
+  return (
+    <div data-fplab-page="" className="flex min-h-0 w-full" style={{ height: "calc(100dvh - var(--topbar-h, 44px))" }}>
+      <div data-playtest-dock="" className="relative min-w-0 flex-1 overflow-hidden">
+        <Playtest onClose={() => window.history.back()} lab />
+      </div>
+    </div>
+  );
+}
+
+/** The held-item panel docked in Play: item, grip, clips, takes and verdicts, 1st / 3rd person. */
+export function LabPanel({ play }: { play: PlayStage }) {
   const stage = React.useRef<LabRig | null>(null);
   const [rig, setRig] = React.useState<LabRig | null>(null);
   const [view, setView] = React.useState<View>("fp");
@@ -69,12 +85,8 @@ export function FpLab(_props: RouteProps) {
   /* 🗃 ANIMGROUP: /fplab?clip=<id> (the First person card on the Feed and Animations) opens on that clip. */
   React.useEffect(() => { const c = CLIPS.find((k) => k.id === new URLSearchParams(window.location.search).get("clip")); if (c) { setClipId(c.id); setTakeId(c.takes[0]!.id); } }, []);
 
-  /* Play hands its stage over once it stands; the rig rides on it until Play goes. */
-  const onStage = React.useCallback((play: PlayStage | null) => {
-    stage.current?.dispose();
-    stage.current = null;
-    setRig(play ? new LabRig(play) : null);
-  }, []);
+  /* The rig rides on Play's stage while the panel shows. */
+  React.useEffect(() => { setRig(new LabRig(play)); return () => setRig(null); }, [play]);
   React.useEffect(() => {
     if (!rig) return;
     const s = rig;
@@ -102,7 +114,7 @@ export function FpLab(_props: RouteProps) {
     };
     raf = requestAnimationFrame(tick);
     (window as unknown as { __fplab: unknown }).__fplab = {
-      ready: () => stage.current === s && document.querySelector("[data-fplab-page]")?.getAttribute("data-fplab") === "ready",
+      ready: () => stage.current === s && document.querySelector("[data-fplab-panel]")?.getAttribute("data-fplab") === "ready",
       seek: (x: number) => { live.current.t = x; setT(x); const at = sampleTake(live.current.take, x); s.pose(at); s.setConstruct(x, at.construct.alpha, at.construct.formed); s.view3(s.play.camera); },
       construct: () => s.constructState(),
       pick: (id: string) => { const c = CLIPS.find((k) => k.takes.some((tk) => tk.id === id)); if (c) { setClipId(c.id); setTakeId(id); } },
@@ -159,11 +171,7 @@ export function FpLab(_props: RouteProps) {
   );
 
   return (
-    <div data-fplab-page="" data-fplab={ready ? "ready" : "loading"} className="flex min-h-0 w-full" style={{ height: "calc(100dvh - var(--topbar-h, 44px))" }}>
-      <div data-playtest-dock="" data-fplab-view={view} className="relative min-w-0 flex-1 overflow-hidden">
-        <Playtest onClose={() => window.history.back()} onStage={onStage} />
-      </div>
-      <aside data-fplab-panel="" className="flex w-[300px] shrink-0 flex-col gap-4 overflow-y-auto border-l border-border bg-panel/60 p-3 text-sm">
+      <aside data-fplab-panel="" data-fplab={ready ? "ready" : "loading"} data-fplab-view={view} className="flex h-full w-[300px] shrink-0 flex-col gap-4 overflow-y-auto border-l border-border bg-panel p-3 text-sm">
         <div className="text-base font-bold text-fg">🔦 First-person lab</div>
 
         <section className="flex gap-1.5" data-fplab-views="">
@@ -224,6 +232,5 @@ export function FpLab(_props: RouteProps) {
           </div>
         </section>
       </aside>
-    </div>
   );
 }
