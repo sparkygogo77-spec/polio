@@ -1,0 +1,13 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T19:30:00Z",
+  "added": [
+    {
+      "words": "Research and Live renders left the top bar: they are in the ⋯ now and open as a page in your workspace",
+      "where": "[data-topbar-page]",
+      "open": ["[data-topbar-more-toggle]"],
+      "in": "Top bar → ⋯",
+      "explain": "You said Research and Live renders were still on the bar and you wanted them in a workspace."
+    }
+  ]
+}

@@ -66,6 +66,8 @@ export function FpLab(_props: RouteProps) {
   live.current = { ...live.current, playing, loop, speed, take, view };
 
   React.useEffect(() => { setGrips(readJson(GRIP_KEY, {})); setVerdicts(readJson(VERDICT_KEY, {})); }, []);
+  /* 🗃 ANIMGROUP: /fplab?clip=<id> (the First person card on the Feed and Animations) opens on that clip. */
+  React.useEffect(() => { const c = CLIPS.find((k) => k.id === new URLSearchParams(window.location.search).get("clip")); if (c) { setClipId(c.id); setTakeId(c.takes[0]!.id); } }, []);
 
   /* Play hands its stage over once it stands; the rig rides on it until Play goes. */
   const onStage = React.useCallback((play: PlayStage | null) => {
