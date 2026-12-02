@@ -14,7 +14,8 @@ import { create } from "zustand";
 import { closeInbox, useInbox } from "./inbox/store";
 import { openGraphs, useGraphs } from "./graphs/GraphsPage";
 import { closeSkillTree, useSkillTree } from "./skilltree/store";
-import { setColumns, useFloatModels } from "../models/float/store";
+import { restoringView, setColumns, useFloatModels } from "../models/float/store";
+import { leaveHome, useHome } from "@/features/home/store";
 import { useFiles } from "./coordpanel/files/store";
 import { useLibraryAt } from "../modlib/at";
 import { showPages, useWorkspacePages } from "@/core/shell/workspacePages";
@@ -124,6 +125,18 @@ if (typeof window !== "undefined") {
   useInbox.subscribe((s, prev) => { if (s.open !== prev.open) followWhatIsOpen(); });
   useLibraryAt.subscribe(followWhatIsOpen);
   useFiles.subscribe(handBack);
+  /*
+   * 🏠 HOMEFIX (J, 2 Dec 2026: "when opening a model the home page stays open but receives and x to close it in the top
+   * right, it should automatically be closed when something else is opened from the left menu"): one rule. Anything
+   * opening in the workspace (a model, a round or question, Usage, the inbox, a page, the skill tree) takes Home down;
+   * Home comes back only from its own button. A model coming back by itself on load is not J opening it.
+   */
+  const homeGives = () => { if (useHome.getState().open && !restoringView()) leaveHome(); };
+  useWorkspace.subscribe((s, prev) => { if (s.who && s.who !== prev.who) homeGives(); });
+  useFloatModels.subscribe((s, prev) => { if (s.columns !== prev.columns && s.columns.length) homeGives(); });
+  useInbox.subscribe((s, prev) => { if ((s.open && s.open !== prev.open) || (s.folder && s.folder !== prev.folder)) homeGives(); });
+  useWorkspacePages.subscribe((s, prev) => { if (s.shown && s.tabs.length && (s.opened !== prev.opened || !prev.shown)) homeGives(); });
+  useGraphs.subscribe((s, prev) => { if (s.open && !prev.open) homeGives(); });
   (window as unknown as { __workspace?: unknown }).__workspace = { who: () => useWorkspace.getState().who, followed: () => followed };
 }
 

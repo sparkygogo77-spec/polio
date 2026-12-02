@@ -73,6 +73,7 @@ import { PagesHost } from "@/features/agents/pages/PagesHost";
 import { PlaceOrbs } from "@/features/placeorbs/PlaceOrbs";
 import { ControlConsole } from "@/features/console/ControlConsole";
 import { HomeLayer } from "@/features/home/HomeLayer";
+import { UndoDeletes } from "@/features/agents/inbox/DeleteQuestion";
 import { useHome } from "@/features/home/store";
 import { MobPicks } from "@/features/mobmaker/MobPicks";
 
@@ -483,6 +484,8 @@ export function StudioPage() {
         >
           {/* 🏠 HOMEPAGE: Home stands over the board column; what is open stays mounted under it, veiled. */}
           <HomeLayer />
+          {/* 🏠 HOMEFIX item 3: Undo for any question just deleted, wherever it was. */}
+          <UndoDeletes />
           {/* 🪟 WORKSPACE4: pages opened beside the coordinator, as closable tabs over the board's column. */}
           <PagesHost />
           {/* 🧬 MOBMAKER: a modelling chat's three-card pick, live over whatever is open. */}

@@ -354,6 +354,8 @@ export function keepMarks(id: string, data: unknown | null) {
 }
 const VIEW_KEY = "polio.model-view.v1";
 let restoring = false;
+/** 🏠 HOMEFIX: true while the kept model comes back by itself on load (not J opening it), so Home stays where it was. */
+export const restoringView = () => restoring;
 export function readView(): KeptView | null {
   try { const v = JSON.parse(localStorage.getItem(VIEW_KEY) ?? "null") as KeptView | null; return v && typeof v.id === "string" ? v : null; } catch { return null; }
 }

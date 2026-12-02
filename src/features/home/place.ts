@@ -15,6 +15,7 @@
 import { useHome, openHome, leaveHome } from "./store";
 import { useFloatModels, readView } from "@/features/models/float/store";
 import { useWorkspacePages } from "@/core/shell/workspacePages";
+import { useWorkspace } from "@/features/agents/workspace";
 import { useStudio } from "@/features/studio/board/store";
 
 export type Place = "home" | "board" | "model";
@@ -95,6 +96,9 @@ function settle() {
   if (!home.boardReady && !home.open && useFloatModels.getState().columns.length === 0) useHome.setState({ boardReady: true });
 }
 
+/** Something other than `who` holds the workspace now (it closed `who` as it opened). */
+const heldByOther = (who: string) => { const now = useWorkspace.getState().who; return now !== null && now !== who; };
+
 function track() {
   useHome.subscribe((s, prev) => {
     if (s.open === prev.open) return;
@@ -106,6 +110,8 @@ function track() {
     if (s.columns === prev.columns || useHome.getState().open) return;
     if (s.columns.length) { writePlace("model"); return; }
     if (!prev.columns.length) return;
+    /* 🏠 HOMEFIX: the model went because something else took the workspace (a question, Usage, a page): Home stays down. */
+    if (heldByOther("model")) return;
     /* The last model column closed: back to the board only if that is where he was and it has something on it. */
     if (kept.base === "board" && !boardEmpty()) { writePlace("board"); settle(); }
     else openHome();
@@ -114,6 +120,7 @@ function track() {
     const was = prev.shown && prev.tabs.length > 0;
     const now = s.shown && s.tabs.length > 0;
     if (!was || now || useHome.getState().open || useFloatModels.getState().columns.length) return;
+    if (heldByOther("page")) return;
     /* The last page closed (or the pages were put away) over the board: an empty or unchosen board falls back to Home. */
     if (kept.base !== "board" || boardEmpty()) openHome();
   });

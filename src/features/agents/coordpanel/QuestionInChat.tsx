@@ -18,6 +18,7 @@ import { HELPER_ORIGIN } from "../context";
 import { iconOf } from "../chatLook";
 import { tweakAnswer } from "../askRow";
 import { useChatColour } from "../chatTone";
+import { DeleteQuestion } from "../inbox/DeleteQuestion";
 
 export interface QuestionInChatProps {
   slides: Slide[];
@@ -127,6 +128,7 @@ function OneQuestion({ s, at, onBoard, tone, onShow, onChoose, onTweak, onDone, 
         {link
           ? <a data-chat-question-from={chat!.id} href={link} title={`Open ${from}'s chat`} data-chat-tone={fromTone} style={{ color: fromTone, fontWeight: 700, textDecoration: "underline", textUnderlineOffset: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{from}</a>
           : <span data-chat-question-from="" data-chat-tone={fromTone} style={{ color: fromTone, fontWeight: 700 }}>{from}</span>}
+        <DeleteQuestion id={s.id} title={s.title} what={s.kind === "round" ? "picture round" : "question"} style={{ marginLeft: "auto" }} />
       </div>
       <button type="button" data-chat-question-title="" title="Open it big in the workspace" onClick={() => onShow(at, null)}
         style={{ all: "unset", cursor: "pointer", fontWeight: 700, fontSize: 16, lineHeight: 1.3, overflowWrap: "anywhere" }}>{s.title}</button>

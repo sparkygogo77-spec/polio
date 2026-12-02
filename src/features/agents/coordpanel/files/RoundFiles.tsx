@@ -18,6 +18,7 @@ import { setAskOn, useAsks, useRoundFiles, wantAsk } from "../../askStore";
 import { modelTake, wantOption } from "../../shownOption";
 import { useFloatModels } from "@/features/models/float/store";
 import { groupTakes, isScene } from "./takeGroups";
+import { DeleteQuestion } from "../../inbox/DeleteQuestion";
 import { useTextZoom } from "../../inbox/BoardLookBar";
 
 type FloatHook = { view?: (src: { name: string; url: string; ext?: "glb" }) => string | null };
@@ -64,8 +65,9 @@ export function RoundFiles({ onSaid }: { onSaid: (s: string) => void }) {
             return (
               <div key={r.id} data-cpanel-round={r.id} data-cpanel-round-here={isHere ? "1" : "0"} data-cpanel-round-open={isOpen ? "1" : "0"}
                 style={{ opacity: isOpen || isHere ? 1 : 0.6, borderRadius: 7, padding: "3px 6px", background: isHere ? `${g.tone}22` : "transparent", border: `1px solid ${isHere ? g.tone : "rgba(255,255,255,.1)"}` }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                 <button type="button" data-cpanel-round-fold={r.id} aria-expanded={shown} title={r.title} onClick={() => setOpen((o) => ({ ...o, [r.id]: !shown }))}
-                  style={{ all: "unset", cursor: "pointer", display: "flex", gap: 6, alignItems: "baseline", width: "100%", fontSize: 11.5, color: "#fff" }}>
+                  style={{ all: "unset", cursor: "pointer", display: "flex", gap: 6, alignItems: "baseline", flex: 1, minWidth: 0, fontSize: 11.5, color: "#fff" }}>
                   <span aria-hidden style={{ color: "#a9b6c8" }}>{shown ? "▾" : "▸"}</span>
                   <b style={{ whiteSpace: "nowrap" }}>Round {r.n}</b>
                   <span data-cpanel-round-kind={scene ? "scene" : "models"} title={scene ? "A simulation: models placed in a world, doing things" : "Different models to pick from"} style={{ fontSize: 10, fontWeight: 800, padding: "0 6px", borderRadius: 999, color: scene ? "#04121c" : "#fff", background: scene ? "#ffd166" : "rgba(255,255,255,.14)" }}>{scene ? "Scene" : "Models"}</span>
@@ -73,6 +75,8 @@ export function RoundFiles({ onSaid }: { onSaid: (s: string) => void }) {
                   {r.open === true ? <span data-cpanel-round-open-mark="" style={{ fontSize: 10, fontWeight: 900, color: "#3dffae" }}>open</span> : r.open === false ? <span style={{ fontSize: 10, color: "#a9b6c8" }}>answered</span> : i === 0 ? <span style={{ fontSize: 10, color: "#3dffae" }}>newest</span> : null}
                   <span style={{ marginLeft: "auto", fontSize: 10.5, color: "#a9b6c8" }}>{scene ? `${models.length} ${models.length === 1 ? "model" : "models"} · ${r.takes.length} clips` : `${models.length} ${models.length === 1 ? "model" : "models"}`}</span>
                 </button>
+                <DeleteQuestion id={r.id} title={r.title} what="round" style={{ height: 18, minWidth: 18, fontSize: 10 }} />
+                </div>
                 {shown ? (
                   <div style={{ display: "flex", flexDirection: scene ? "column" : "row", flexWrap: "wrap", gap: 4, marginTop: 3 }}>
                     {models.map((m) => (
