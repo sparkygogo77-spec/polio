@@ -1714,7 +1714,9 @@ export class ModelStage {
     if (this.life) this.life.home.copy(w.base);
     this.controls.target.set(mx, w.base.y + 1, mz);
     /* a view from above and aside, so the place shows round the creature (not a tree trunk in the face) */
-    this.camera.position.set(mx + 20, w.base.y + 22, mz + 28);
+    let over = w.base.y + 22;
+    if (gen instanceof PlaceWorld) for (let t = 0; t <= 1; t += 0.1) over = Math.max(over, gen.place.topAt(mx + 24 * t, mz + 34 * t) + 8 + 6 * t);
+    this.camera.position.set(mx + 24, over, mz + 34);
     w.follow = w.look.getWorldPosition(new THREE.Vector3()).toArray() as V3;
     this.whole.center.copy(this.controls.target);
     if (file) { this.whole.radius = Math.max(140, (gen as PlaceWorld).place.half * 1.6); this.controls.maxDistance = Math.max(this.controls.maxDistance, this.whole.radius * 2); }

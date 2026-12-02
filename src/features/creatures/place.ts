@@ -104,6 +104,12 @@ export class Place {
     for (let j = this.f.h - 1; j >= 0; j--) if (this.kind(ci, j, ck) === "solid") return this.yOf(j) + 1;
     return this.yOf(0);
   }
+  /** The top of anything (trees too) over a spot, sandbox y; for the camera. */
+  topAt(x: number, z: number): number {
+    const i = Math.max(0, Math.min(this.f.w - 1, Math.floor(x) + this.ox)), k = Math.max(0, Math.min(this.f.d - 1, Math.floor(z) + this.oz));
+    for (let j = this.f.h - 1; j >= 0; j--) if (this.kind(i, j, k) !== "air") return this.yOf(j) + 1;
+    return this.yOf(0);
+  }
   /** The water's top over a spot (sandbox y), or null where it is dry. */
   waterAt(x: number, z: number): number | null {
     const i = Math.floor(x) + this.ox, k = Math.floor(z) + this.oz;
