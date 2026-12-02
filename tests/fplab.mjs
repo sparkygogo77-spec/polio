@@ -63,7 +63,7 @@ assert.match(readFileSync(new URL("../src/features/hub/ModPage.tsx", import.meta
   /* 🔦 FPLAB3: the lab is Play's own view (no world of its own) and its arm is the game's, placed as the game places it. */
   const src = (p) => readFileSync(new URL(`../src/features/${p}`, import.meta.url), "utf8");
   const page = src("fplab/FpLab.tsx"), rig = src("fplab/stage.ts"), play = src("playtest/PlayStage.ts");
-  assert.ok(page.includes("<Playtest ") && page.includes("onStage={onStage}"), "FPLAB3: the lab page opens Play");
+  assert.ok(page.includes("<Playtest ") && page.includes(" lab />"), "FPLAB4: /fplab only opens Play in the held view");
   assert.match(page, /data-playtest-dock=""/, "FPLAB3: Play docks beside the lab panel");
   for (const k of ["new THREE.WebGLRenderer", "OrbitControls", "buildWorld"]) assert.ok(!rig.includes(k), `FPLAB3: no separate scene, renderer or orbit camera (${k})`);
   assert.ok(play.includes("rider: { view3(cam: THREE.PerspectiveCamera): void; overlay(renderer: THREE.WebGLRenderer): void } | null"), "FPLAB3: Play carries a rider");
@@ -72,6 +72,16 @@ assert.match(readFileSync(new URL("../src/features/hub/ModPage.tsx", import.meta
   for (const k of ["0.64000005", "-0.71999997", "f * 45", "3.6, 3.5", "f * 120", "D(200)", "f * -135", "f * 5.6", "(-5 * f) / 16"]) assert.ok(rig.includes(k), `FPLAB3: the game's arm transform (${k})`);
   assert.match(rig, /HAND_FOV = 70/, "FPLAB3: the hand at the game's 70° view");
   assert.ok(rig.includes("BoxGeometry(4 / 16, 12 / 16, 4 / 16)"), "FPLAB3: the arm is the player model's 4 x 12 x 4 px");
+}
+{
+  /* 🔦 FPLAB4: the held-item view is a view of the sandbox modeller: a key on its camera bar, a switch in Play's menu. */
+  const src = (p) => readFileSync(new URL("../src/features/" + p, import.meta.url), "utf8");
+  const bar = src("models/ViewBar.tsx"), pt = src("playtest/Playtest.tsx"), fp = src("fplab/FpLab.tsx");
+  assert.ok(bar.includes('data-model-follow="held"') && bar.includes("lab={held}"), "FPLAB4: Held is a view on the model view's camera bar");
+  assert.ok(pt.includes('data-playtest-held=""') && pt.includes("<LabPanel play={playStage} />"), "FPLAB4: Play shows the lab panel in its held view");
+  assert.ok(fp.includes("export function LabPanel"), "FPLAB4: the panel is a part of Play, not a page");
+  const rig = src("fplab/stage.ts");
+  assert.ok(rig.includes("function rootAt(") && rig.includes("function keepInView("), "FPLAB4: the arm reaches from the shoulder, the fist kept in view");
 }
 console.log("fplab unit: ok");
 
@@ -93,7 +103,7 @@ if (process.env.BASE) {
     const r = (q) => { const e = document.querySelector(q); if (!e) return null; const b = e.getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, b: b.bottom }; };
     return { canvas: r("[data-playtest-canvas]"), dock: r("[data-playtest-dock]"), panel: r("[data-fplab-panel]") };
   });
-  assert.ok(geo.canvas && geo.panel && Math.abs(geo.canvas.l - geo.dock.l) < 2 && Math.abs(geo.canvas.r - geo.dock.r) < 2 && geo.canvas.r <= geo.panel.l + 1, `FPLAB3: Play's canvas fills the dock, the panel beside it (${JSON.stringify(geo)})`);
+  assert.ok(geo.canvas && geo.panel && Math.abs(geo.canvas.l - geo.dock.l) < 2 && geo.canvas.r <= geo.panel.l + 1 && Math.abs(geo.panel.r - geo.dock.r) < 2, `FPLAB4: Play's canvas in the dock, the lab panel at its right inside Play (${JSON.stringify(geo)})`);
   const arms = await page.evaluate(() => window.__fplab.arms());
   assert.ok(arms.right && !arms.left, `FPLAB3: one arm in a one-handed take (${JSON.stringify(arms)})`);
   assert.ok(arms.rightHand[0] > 0.55 && arms.rightHand[1] > 0.55, `FPLAB3: the hand in the lower right (${JSON.stringify(arms.rightHand)})`);
@@ -169,6 +179,24 @@ if (process.env.BASE) {
   await page.click('[data-fplab-play]');
   await page.evaluate(() => window.__fplab.seek(2));
   assert.ok((await page.evaluate(() => window.__fplab.arms())).left, "FPLAB3: two hands in the cradle take");
+  /* 🔦 FPLAB4 (J: "the charging is off"): every charge take, every 0.5 s: the lantern's centre on screen and each arm's
+     shoulder end at the bottom or its own side edge (never floating mid-view). */
+  for (const id of ["game", "slow-hold", "quick-pump", "two-hand-cradle"]) {
+    await page.click('[data-fplab-take="' + id + '"]');
+    await page.waitForFunction((x) => window.__fplab.take().id === x, id);
+    await page.click('[data-fplab-play]');
+    const dur = await page.evaluate(() => window.__fplab.take().duration);
+    for (let t = 0; t <= dur + 1e-6; t += 0.5) {
+      await page.evaluate((x) => window.__fplab.seek(x), t);
+      const r = await page.evaluate(() => ({ it: window.__fplab.item(), a: window.__fplab.arms() }));
+      const at = id + " at " + t.toFixed(1) + " s " + JSON.stringify(r);
+      assert.ok(r.it.x > 0 && r.it.x < 1 && r.it.y > 0 && r.it.y < 1, "FPLAB4: lantern centre on screen, " + at);
+      assert.ok(r.a.rightRoot[1] >= 0.97 || r.a.rightRoot[0] >= 0.97, "FPLAB4: right arm from the bottom/right edge, " + at);
+      if (r.a.left) assert.ok(r.a.leftRoot[1] >= 0.97 || r.a.leftRoot[0] <= 0.03, "FPLAB4: left arm from the bottom/left edge, " + at);
+      assert.ok(r.a.rightHand[0] > 0 && r.a.rightHand[0] < 1 && r.a.rightHand[1] > 0 && r.a.rightHand[1] < 1, "FPLAB4: right fist on screen, " + at);
+    }
+    if (shots && id === "game") { await page.evaluate(() => window.__fplab.seek(6.5)); await page.screenshot({ path: shots + "/fp-game-6.5s.png" }); }
+  }
   /* The game charge: lantern in the off hand, light peaks. */
   await page.click('[data-fplab-take="game"]');
   await page.waitForFunction(() => window.__fplab.take().id === "game");

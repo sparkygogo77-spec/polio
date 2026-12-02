@@ -1,0 +1,13 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T22:00:00Z",
+  "added": [
+    {
+      "words": "Pressing a take in Takes by round (or any model in the Projects panel) always opens it in the viewer: from Home, Home steps aside and the model shows, with no model open before",
+      "where": "[data-cpanel-rounds]",
+      "open": [],
+      "in": "Coordinator column → Projects",
+      "explain": "You said the list was disconnected from the viewer and only opened anything when the sandbox was already open."
+    }
+  ]
+}

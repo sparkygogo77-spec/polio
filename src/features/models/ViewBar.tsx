@@ -10,7 +10,7 @@
  * number opens the stills, and a press on one goes back to that view (and its frame).
  */
 import * as React from "react";
-import { Camera, Download, Gamepad2, Orbit, X, Sun } from "lucide-react";
+import { Camera, Download, Flashlight, Gamepad2, Orbit, X, Sun } from "lucide-react";
 import { FOLLOWS, type FollowCode, type ModelStage } from "./viewer";
 import { addRef, removeRef, smallJpeg, useRefs, type ModelRef } from "./refs";
 
@@ -50,6 +50,9 @@ export function ViewBar({ stage, model, style }: { stage: () => ModelStage | nul
   const [open, setOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [playing, setPlaying] = React.useState(false);
+  /* 🔦 FPLAB4 (J, 2 Dec 2026: "IT SHOUDL BE ADDED AS VIEW IN THE CURRENT SANDBOX MODELER"): Held, the first-person
+     held-item view: Play in 1st person with the item in your hand and the clips' panel at the right. */
+  const [held, setHeld] = React.useState(false);
   /* 🌊 SIMVIEW: the ☀ button is Shaders on/off (J: "this button is supposed to toggle shaders, it's making me look at the sun still"). */
   const [shaded, setShaded] = React.useState(true);
   const [takeOver, setTakeOver] = React.useState<{ url: string; name: string; at: number } | null>(null);
@@ -97,11 +100,22 @@ export function ViewBar({ stage, model, style }: { stage: () => ModelStage | nul
           const st = stage(), tl = st?.timeline();
           setTakeOver(st?.src && tl ? { url: st.src, name: st.name, at: tl.time } : null);
           if (st) { st.paused = true; st.dirty = true; }
+          setHeld(false);
           setPlaying(true);
         }}>
         <Gamepad2 style={{ width: 12, height: 12 }} />Play
       </button>
-      {playing ? <React.Suspense fallback={null}><Playtest take={takeOver} onClose={() => setPlaying(false)} /></React.Suspense> : null}
+      <button type="button" data-model-follow="held" aria-pressed={playing && held} title="Held: 1st person with the item in your hand, its clips and takes (charge, construct), 3rd person too" className="tactile inline-flex items-center gap-1"
+        style={{ ...key, background: playing && held ? ON : "rgba(255,255,255,.08)" }} onClick={() => {
+          const st = stage();
+          if (st) { st.paused = true; st.dirty = true; }
+          setTakeOver(null);
+          setHeld(true);
+          setPlaying(true);
+        }}>
+        <Flashlight style={{ width: 12, height: 12 }} />Held
+      </button>
+      {playing ? <React.Suspense fallback={null}><Playtest key={held ? "held" : "play"} take={held ? null : takeOver} lab={held} onClose={() => setPlaying(false)} /></React.Suspense> : null}
       <button type="button" data-model-still="" aria-label="Keep a still of this view" title="Keep a still of this view, with its camera, as a reference" disabled={busy}
         className="tactile inline-flex items-center gap-1" style={{ ...key, background: "rgba(255,146,56,.25)", border: "1px solid rgba(255,146,56,.6)" }} onClick={() => void shoot()}>
         <Camera style={{ width: 12, height: 12 }} />

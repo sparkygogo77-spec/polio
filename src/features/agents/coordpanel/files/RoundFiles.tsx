@@ -17,19 +17,17 @@ import { roundInView, type FileRound, type RoundTake } from "../../askRow";
 import { setAskOn, useAsks, useRoundFiles, wantAsk } from "../../askStore";
 import { modelTake, wantOption } from "../../shownOption";
 import { useFloatModels } from "@/features/models/float/store";
+import { openModel } from "@/features/models/float/open";
 import { groupTakes, isScene } from "./takeGroups";
 import { DeleteQuestion } from "../../inbox/DeleteQuestion";
 import { useTextZoom } from "../../inbox/BoardLookBar";
 
-type FloatHook = { view?: (src: { name: string; url: string; ext?: "glb" }) => string | null };
-const floats = () => (window as unknown as { __floatModels?: FloatHook }).__floatModels ?? null;
 
 function openTakeOf(r: FileRound, t: RoundTake): string {
   const m = modelTake(t, HELPER_ORIGIN);
   if (m) {
-    const f = floats();
-    if (!f?.view) return "The model view is on the Builder's board.";
-    f.view({ ...m, ext: "glb" });
+    /* 🗃 ANIMGROUP 2: opens the viewer from any page, sandbox open or not. */
+    openModel({ ...m, ext: "glb" });
     setAskOn(r.id);
     return "";
   }

@@ -1,0 +1,27 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T22:00:00Z",
+  "added": [
+    {
+      "words": "Real fights in the sandbox: creatures close in, circle and feint, wind up (slower the heavier), and a strike lands only when the bodies touch, never through air; the one hit is knocked back by the striker's weight, staggers and flashes red where it was hit, then dodges, blocks, counters or backs off; both fight back, health comes from size, and at none it plays its dying; heavy creatures speed up and turn slowly and their walk plays at the pace they really move",
+      "where": "[data-fights]",
+      "open": [],
+      "in": "Model view (any creature's sandbox with two or more creatures)",
+      "explain": "You asked for good fights, and for slow, heavy, physical movement."
+    },
+    {
+      "words": "A ⚔ Fights box under World size: click creatures to put them on red or blue and press Fight, or Brawl for everyone; Camera shake off, low or full (hits and heavy steps shake the view less the further away they are); ◎ rings per creature for how far it sees, hears, can be heard (louder the heavier and faster) and its shake wave, with a wave running out on the ground at each hit and heavy step; Slow-mo; Replay hit plays the last hit again slowly; health bars for everyone fighting",
+      "where": "[data-fights]",
+      "open": [],
+      "in": "Model view (any creature's sandbox with two or more creatures)",
+      "explain": "You asked for a camera shake setting and a radius round each mob showing how far it sees, hears and can be heard, and the strength of its shake waves."
+    }
+  ],
+  "removed": [
+    {
+      "words": "The old fight: a walk-up and a red flash every second, landing from almost a block away",
+      "in": "Model view",
+      "explain": "Strikes now need contact and come with wind-ups, knockback and reactions."
+    }
+  ]
+}

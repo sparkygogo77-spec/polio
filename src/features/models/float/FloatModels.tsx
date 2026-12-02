@@ -151,6 +151,18 @@ function installHook(page: () => Box | null) {
     fish: (id: string) => live.get(id)?.stage.fishState() ?? null,
     mainNow: (id: string) => live.get(id)?.stage.mainNow() ?? null,
     sizeCalls: () => sizeCalls(),
+    /* ⚔ FIGHTS (tests/fights-live.mjs): sides, a brawl, the fights now, camera shake, rings, slow motion, the replay. */
+    matchup: (id: string, a: string[], b: string[]) => live.get(id)?.stage.matchup(a, b) ?? false,
+    brawl: (id: string) => live.get(id)?.stage.brawl() ?? 0,
+    fightState: (id: string) => live.get(id)?.stage.fightState() ?? null,
+    fightSet: (id: string, o: { shake?: "off" | "low" | "full"; rings?: [string, boolean]; slow?: boolean; replay?: boolean }) => {
+      const st = live.get(id)?.stage;
+      if (!st) return false;
+      if (o.shake) st.setShake(o.shake);
+      if (o.rings) st.setRings(o.rings[0], o.rings[1]);
+      if (o.slow !== undefined) st.setSlow(o.slow);
+      return o.replay ? st.replayLastHit() : true;
+    },
     /* The Creatures room's statuses per model, and the world's size (tests/simview2-live.mjs). */
     status: (id: string, member = "main") => { const st = live.get(id)?.stage; return member === "main" ? st?.statusNow() ?? null : st?.guest(member)?.stateNow().status ?? null; },
     mood: (id: string, member: string, m: "calm" | "hunting" | "enraged") => { const st = live.get(id)?.stage; if (member === "main") st?.setMood(m); else st?.guest(member)?.setMood(m); },

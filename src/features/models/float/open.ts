@@ -7,6 +7,8 @@
  * land in the same place (`ModelsRedirect`).
  */
 
+import { leaveHome, useHome } from "@/features/home/store";
+
 export type OpenModel = { name: string; url: string; project?: { id: string; name: string; colour: string }; ext?: "blend" | "glb" };
 
 type FloatHook = { view?: (src: OpenModel) => string | null; add?: (list: OpenModel[]) => string[] };
@@ -36,12 +38,25 @@ export function takePending(): OpenModel[] {
   return list;
 }
 
+/**
+ * 🗃 ANIMGROUP 2 (J, 2 Dec: "this list is disconnected from the viewer it doesnt open it unless the sandbox is already
+ * open"): Home lies over the workspace, so a model opened there was opened behind it. Close Home first.
+ */
+export function toWorkspace(): boolean {
+  if (typeof window === "undefined" || !useHome.getState().open) return false;
+  leaveHome();
+  return true;
+}
+
 /** Open a model in the workspace: at once when it is on screen, else after the Builder opens. Says where it went. */
 export function openModel(src: OpenModel): "workspace" | "builder" {
+  const left = toWorkspace();
   const f = hook();
   if (f?.view) { f.view(src); return "workspace"; }
   if (f?.add) { f.add([src]); return "workspace"; }
   queueModel(src);
+  /* Home was over the workspace: the board mounts now and opens what waits (FloatModels takePending), no page load. */
+  if (left && window.location.pathname === WORKSPACE_PATH) return "workspace";
   window.location.assign(WORKSPACE_PATH);
   return "builder";
 }
