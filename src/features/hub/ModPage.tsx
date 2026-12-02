@@ -23,6 +23,11 @@ import { setCycle } from "@/features/models/CycleBar";
 import { ask } from "@/features/home/kinds";
 import { leaveHome } from "@/features/home/store";
 import { readLanes, useLive } from "@/features/agents/feed";
+import { post } from "@/features/agents/panel/MessageVoid";
+import { HELPER_ORIGIN } from "@/features/agents/context";
+import { pictureKind, pictureUrl, type Decision } from "@/features/agents/lanes";
+import { picksAnswer, togglePick } from "@/features/agents/shownOption";
+import { askLook, askWords, sortAsks, type AskLook, type ChatLite } from "./askState";
 import { MOD_SECTIONS, modLibrary, questionsFor, sceneOf, statesOf, type AnimSet, type AskedQ, type LibFile, type LibModel, type ModSection } from "./hubData";
 
 const FeedView = React.lazy(() => import("@/features/feed/FeedView").then((m) => ({ default: m.FeedView })));
@@ -214,25 +219,107 @@ function ModelCard({ mod, modName, m, tint, done, look }: { mod: string; modName
 /** J, 1 Dec: "questions to be within each project as its own option or a feed of questions specifically to the project". */
 function QuestionsFeed({ projectId, name, tint }: { projectId: string; name: string; tint: string }) {
   const feed = useLive((s) => s.lanes.feed);
+  const base = useLive((s) => s.lanes.base);
   React.useEffect(() => { if (!feed) void readLanes(); }, [feed]);
-  const list = React.useMemo(() => questionsFor(projectId, (feed?.questions ?? []) as AskedQ[]), [feed, projectId]);
+  /* ❓ QFIX item 4: a question whose chat is finished and put away is not "waiting for you" (`askState.ts`). */
+  const chats = React.useMemo(() => (feed?.coordinators ?? []).flatMap((c) => c.chats) as ChatLite[], [feed]);
+  const list = React.useMemo(() => sortAsks(questionsFor(projectId, (feed?.questions ?? []) as AskedQ[]) as (AskedQ & Partial<Decision>)[], chats), [feed, projectId, chats]);
+  const [opened, setOpened] = React.useState<string | null>(null);
   if (!list.length) return (
     <div data-hub-questions="" data-count="0" style={{ padding: 20, borderRadius: 14, border: `1px dashed ${tint}66`, color: DIM, font: `600 14px ${SANS}` }}>{feed ? `No questions about ${name} right now.` : "Reading the questions…"}</div>
   );
   return (
     <div data-hub-questions="" data-count={list.length} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-      {list.map((q) => {
-        const open = !q.answer?.trim() && !q.closed;
-        return (
-          <div key={q.id} data-hub-question={q.id} data-open={open ? "" : undefined} style={{ display: "flex", gap: 10, padding: "10px 12px", borderRadius: 12, border: `1px solid ${open ? `${tint}88` : EDGE}`, background: "rgba(10,8,26,0.5)" }}>
-            <MessageCircleQuestion size={16} style={{ color: open ? tint : DIM, flex: "none", marginTop: 2 }} />
-            <span style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0 }}>
-              <span style={{ color: INK, font: `700 14px ${SANS}` }}>{q.question || q.what || q.id}</span>
-              <span style={{ color: DIM, font: `500 12px ${SANS}` }}>{q.about ? `${q.about} · ` : ""}{open ? "waiting for you" : q.closed ? "closed" : `answered: ${q.answer}`}</span>
-            </span>
+      <style>{"[data-hub-option-pic]{transition:transform 140ms ease}[data-hub-option-pic]:hover{transform:scale(1.9);z-index:3;position:relative;box-shadow:0 8px 30px rgba(0,0,0,.7)}"}</style>
+      {list.map((q) => <AskRow key={q.id} q={q} look={askLook(q, chats)} tint={tint} base={base} open={opened === q.id} onFlip={() => setOpened(opened === q.id ? null : q.id)} />)}
+    </div>
+  );
+}
+
+/**
+ * ❓ QFIX item 1 (J, 2 Dec 01:37: "I cant answer my questions here"): a press on a row expands it in place into the whole
+ * question (What / Why / How, every option with its picture, the letters, Choose, + line and a typed answer); a press on
+ * its head again folds it. Answering writes what the C-Panel's question card writes (`/lanes/answer`, {id, answer}).
+ * Pointing at a picture only makes it bigger: nothing opens on hover.
+ */
+function AskRow({ q, look, tint, base, open, onFlip }: { q: AskedQ & Partial<Decision>; look: AskLook; tint: string; base: string; open: boolean; onFlip: () => void }) {
+  const live = look === "waiting";
+  const options = q.options ?? [];
+  const multi = q.multi !== false;
+  const keys = options.map((o) => o.key);
+  const [picks, setPicks] = React.useState<string[]>([]);
+  const [own, setOwn] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const [said, setSaid] = React.useState("");
+  const pick = (k: string) => setPicks((p) => (multi ? togglePick(p, k) : p[0] === k ? [] : [k]));
+  const send = async (answer: string) => {
+    if (!answer.trim() || busy) return;
+    setBusy(true); setSaid("");
+    const r = await post(`${HELPER_ORIGIN}/lanes/answer`, { id: q.id, answer });
+    setBusy(false);
+    if (!r.ok) { setSaid(r.says); return; }
+    setPicks([]); setOwn("");
+    setSaid(`Sent ${answer.length <= 12 ? answer.toUpperCase() : "your answer"}. ${q.about || "The chat"} hears it next.`);
+    void readLanes();
+  };
+  const chosen = picksAnswer(picks, keys);
+  const btn = (on: boolean): React.CSSProperties => ({ ...press, height: 28, padding: "0 11px", borderRadius: 8, border: `1px solid ${on ? "#fff" : EDGE}`, background: on ? "#fff" : "rgba(255,255,255,.08)", color: on ? "#120a20" : INK, font: `800 12px ${SANS}` });
+  return (
+    <div data-hub-question={q.id} data-open={live ? "" : undefined} data-look={look} data-expanded={open ? "1" : "0"} style={{ display: "flex", flexDirection: "column", borderRadius: 12, border: `1px solid ${open ? tint : live ? `${tint}88` : EDGE}`, background: "rgba(10,8,26,0.5)", opacity: look === "ended" || look === "closed" ? 0.65 : 1 }}>
+      <button type="button" data-hub-question-toggle={q.id} aria-expanded={open} onClick={onFlip} title={open ? "Fold it" : "Open it to answer"}
+        style={{ ...press, display: "flex", gap: 10, padding: "10px 12px", border: "none", background: "transparent", textAlign: "left", width: "100%" }}>
+        <MessageCircleQuestion size={16} style={{ color: live ? tint : DIM, flex: "none", marginTop: 2 }} />
+        <span style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0 }}>
+          <span style={{ color: INK, font: `700 14px ${SANS}` }}>{q.question || q.what || q.id}</span>
+          <span style={{ color: DIM, font: `500 12px ${SANS}` }}>{q.about ? `${q.about} · ` : ""}{askWords(look, q.answer)}</span>
+        </span>
+      </button>
+      {open ? (
+        <div data-hub-question-body={q.id} style={{ display: "flex", flexDirection: "column", gap: 10, padding: "0 14px 14px 38px" }}>
+          {q.what || q.why || q.how ? (
+            <dl style={{ display: "grid", gridTemplateColumns: "3.4em 1fr", gap: "2px 8px", margin: 0, color: DIM, font: `500 12.5px/1.35 ${SANS}` }}>
+              {q.what ? <><dt style={{ color: INK, fontWeight: 700 }}>What</dt><dd style={{ margin: 0 }}>{q.what}</dd></> : null}
+              {q.why ? <><dt style={{ color: INK, fontWeight: 700 }}>Why</dt><dd style={{ margin: 0 }}>{q.why}</dd></> : null}
+              {q.how ? <><dt style={{ color: INK, fontWeight: 700 }}>How</dt><dd style={{ margin: 0 }}>{q.how}</dd></> : null}
+            </dl>
+          ) : null}
+          {options.length ? (
+            <div data-hub-options={options.length} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              {options.map((o) => {
+                const on = picks.includes(o.key);
+                return (
+                  <button key={o.key} type="button" data-hub-option={o.key} aria-pressed={on} onClick={() => pick(o.key)} title={`${multi ? "Pick" : "Choose"} ${o.key.toUpperCase()}`}
+                    style={{ ...press, display: "flex", alignItems: "center", gap: 10, padding: "5px 8px", borderRadius: 9, border: `1px solid ${on ? tint : "transparent"}`, background: on ? `${tint}22` : "rgba(255,255,255,.04)", textAlign: "left", color: INK }}>
+                    {o.picture && base && pictureKind(o.picture) === "image" ? (
+                      <img data-hub-option-pic={o.key} src={pictureUrl(base, o.picture)} alt="" draggable={false} style={{ width: 84, height: 54, flex: "none", objectFit: "cover", borderRadius: 6, background: "#000" }} />
+                    ) : null}
+                    <span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+                      <span style={{ font: `700 13px ${SANS}` }}><b>{o.key.toUpperCase()}</b> · {o.label}{o.pick ? <span style={{ marginLeft: 6, color: "#7dff8a", font: `800 10px ${SANS}` }}>pick</span> : null}</span>
+                      {o.desc ? <span style={{ color: DIM, font: `500 11.5px ${SANS}` }}>{o.desc}</span> : null}
+                    </span>
+                    {on ? <Check size={14} style={{ marginLeft: "auto", color: tint, flex: "none" }} /> : null}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+          <div data-hub-question-controls="" style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            {options.map((o) => (
+              <button key={o.key} type="button" data-hub-letter={o.key} aria-pressed={picks.includes(o.key)} onClick={() => pick(o.key)} {...down} style={{ ...btn(picks.includes(o.key)), width: 30, padding: 0 }}>{o.key.toUpperCase()}</button>
+            ))}
+            {options.length ? (
+              <button type="button" data-hub-choose={chosen} disabled={!chosen || busy} onClick={() => void send(chosen)} {...down} style={{ ...btn(!!chosen), opacity: chosen ? 1 : 0.5 }}>{chosen ? `Choose ${chosen.toUpperCase()}` : multi ? "Pick one or more" : "Pick one"}</button>
+            ) : null}
+            <button type="button" data-hub-line={q.id} title="Type a line about this one" onClick={() => ask(`About "${q.question || q.id}"${q.about ? ` (${q.about})` : ""}: `)()} {...down} style={btn(false)}>+ line</button>
+            <form data-hub-own={q.id} onSubmit={(e) => { e.preventDefault(); void send(own.trim()); }} style={{ display: "flex", gap: 6, flex: "1 1 220px", minWidth: 0 }}>
+              <input data-hub-own-words="" aria-label={`Or type your answer to: ${q.question || q.id}`} placeholder="Or type your answer…" value={own} onChange={(e) => setOwn(e.target.value)} onKeyDown={(e) => e.stopPropagation()}
+                style={{ flex: 1, minWidth: 0, height: 28, padding: "0 10px", borderRadius: 8, border: `1px solid ${EDGE}`, background: "rgba(0,0,0,.5)", color: INK, font: `500 12px ${SANS}` }} />
+              <button type="submit" data-hub-own-send="" disabled={!own.trim() || busy} style={{ ...btn(!!own.trim()), opacity: own.trim() ? 1 : 0.5 }}>Answer</button>
+            </form>
           </div>
-        );
-      })}
+          {said ? <span data-hub-question-said="" role="status" style={{ color: /^Not/.test(said) ? "#ffc9c9" : "#b8f5c8", font: `600 12px ${SANS}` }}>{said}</span> : null}
+        </div>
+      ) : null}
     </div>
   );
 }

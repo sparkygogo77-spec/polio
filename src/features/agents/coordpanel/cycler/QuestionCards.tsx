@@ -20,7 +20,7 @@ import { submitText } from "@/features/models/roundmix";
 import { useModelMarks } from "./marks";
 import { pickedOnce } from "@/features/agents/picks";
 import { readTileLook, type TileLook } from "./tileLook";
-import { flipFold, isOpen, openByDefault, pathwayOf, shelfOf, type Folds } from "../files/shelf";
+import { flipFold, isOpen, openByDefault, pathwayOf, shelfOf, unitOf, type Folds } from "../files/shelf";
 import { ChevronRight } from "lucide-react";
 
 const FOLDS_KEY = "polio.shelf.folds";
@@ -196,7 +196,7 @@ export function QuestionCards<F extends QFile>({ files, tint, renderTile, projec
               const pOpen = opened(`part:${p.id}`);
               return (
                 <section key={p.id} data-shelf-part={p.id} data-open={pOpen ? "1" : "0"} className="flex min-w-0 flex-col" style={{ gap: 5 }}>
-                  <FolderRow id={`part:${p.id}`} name={p.name} count={p.count} open={pOpen} tint={tint} big onFlip={() => flip(`part:${p.id}`)} />
+                  <FolderRow id={`part:${p.id}`} name={p.name} count={p.count} unit={unitOf(p.id, p.count)} files={p.files} open={pOpen} tint={tint} big onFlip={() => flip(`part:${p.id}`)} />
                   {pOpen ? (
                     <div className="flex min-w-0 flex-col" style={{ gap: 5, paddingLeft: 12, borderLeft: `1px solid ${tint}33`, marginLeft: 7 }}>
                       {p.subjects.map((s) => {
@@ -237,16 +237,16 @@ export function QuestionCards<F extends QFile>({ files, tint, renderTile, projec
 }
 
 /** 🗂 SHELF: one folder line (a part of the project, or an animal): a press folds or opens it, and it is kept. */
-function FolderRow({ id, name, count, rounds, open, tint, big = false, onFlip }: { id: string; name: string; count: number; rounds?: number; open: boolean; tint: string; big?: boolean; onFlip: () => void }) {
+function FolderRow({ id, name, count, unit, files, rounds, open, tint, big = false, onFlip }: { id: string; name: string; count: number; /** ❓ QFIX: a part counts its things ("6 creatures"), not its files. */ unit?: string; files?: number; rounds?: number; open: boolean; tint: string; big?: boolean; onFlip: () => void }) {
   return (
-    <button type="button" data-shelf-fold={id} aria-expanded={open} onClick={onFlip} title={open ? `Fold ${name}` : `Open ${name}`}
+    <button type="button" data-shelf-fold={id} aria-expanded={open} onClick={onFlip} title={`${open ? "Fold" : "Open"} ${name}${unit && files != null ? `: ${count} ${unit}, ${files} files` : ""}`}
       className="flex min-w-0 items-center text-left" style={{ gap: 7, padding: big ? "6px 9px" : "4px 8px", borderRadius: 9, color: "#fff", background: open ? `${tint}22` : "rgba(8,6,18,.5)", border: `1px solid ${tint}${open ? "88" : "44"}`, cursor: "pointer", fontFamily: SANS }}>
       <ChevronRight aria-hidden style={{ width: 14, height: 14, flexShrink: 0, transform: open ? "rotate(90deg)" : "none", transition: "transform .15s" }} />
       <svg width={big ? 18 : 15} height={big ? 15 : 12} viewBox="0 0 24 20" aria-hidden style={{ flexShrink: 0 }}>
         <path d="M2 4.2C2 3 3 2 4.2 2h4.3c.7 0 1.3.3 1.7.9l.9 1.3h8.7C21 4.2 22 5.2 22 6.4v9.4c0 1.2-1 2.2-2.2 2.2H4.2C3 18 2 17 2 15.8z" fill={tint} />
       </svg>
       <b className="min-w-0 flex-1 truncate" style={{ fontSize: big ? 14 : 13, fontWeight: 800 }}>{name}</b>
-      <span className="shrink-0" style={{ fontSize: 10.5, color: DIM }}>{rounds != null ? `${rounds} ${rounds === 1 ? "round" : "rounds"} · ` : ""}{count}</span>
+      <span className="shrink-0" style={{ fontSize: 10.5, color: DIM }}>{rounds != null ? `${rounds} ${rounds === 1 ? "round" : "rounds"} · ` : ""}{count}{unit ? ` ${unit}` : ""}</span>
     </button>
   );
 }

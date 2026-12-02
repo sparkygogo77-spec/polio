@@ -1,0 +1,65 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T04:00:00Z",
+  "added": [
+    {
+      "words": "Lanterns › Questions: press a question to open it right there, with its pictures, A-D, Choose, + line and a box to type your answer",
+      "where": "[data-hub-questions]",
+      "open": [],
+      "in": "Home → Lanterns → Questions",
+      "explain": "You said you couldn't answer your questions there: the rows didn't open."
+    },
+    {
+      "words": "Pointing at a question or one of its options never opens anything any more: a picture just gets bigger; a press picks and Choose sends",
+      "where": "[data-question-stack]",
+      "open": [],
+      "in": "C-Panel questions, Lanterns › Questions",
+      "explain": "Hovering options took you to the Lanterns folders on the left, and hovering a question brought a questions page up over Home."
+    },
+    {
+      "words": "A question you open takes the place of Home instead of sitting on top of it; Home comes back when you close the question",
+      "where": "[data-home-layer]",
+      "open": [],
+      "in": "Home",
+      "explain": "You said the question should take over Home, not overlay it, with Home as the fallback."
+    },
+    {
+      "words": "Questions from chats that are finished and put away say 'its chat ended' and sit under the ones still waiting on you",
+      "where": "[data-hub-questions]",
+      "open": [],
+      "in": "Home → Lanterns → Questions",
+      "explain": "SPIDERHUNT and SPIDERLOOK still said 'waiting for you' after you deleted their rounds."
+    },
+    {
+      "words": "The Lanterns folders count your creatures, not their files: Creatures reads 6 creatures, not 238",
+      "where": "[data-shelf-part]",
+      "open": [],
+      "in": "C-Panel → Lanterns folders",
+      "explain": "You said you don't have 200+ creatures, so the filing looked off."
+    },
+    {
+      "words": "Pick, Bad attempt and Try again never get lost: one that can't reach your PC says 'Not sent yet' and goes again on its own; 'Sent today' lists what landed",
+      "where": "[data-verdict]",
+      "open": [],
+      "in": "Model view, under a take; every option's buttons",
+      "explain": "You asked if your in-model Pick, Try again and Bad attempt marks got through."
+    },
+    {
+      "words": "A take that isn't part of any round still has Pick, Bad attempt and Try again in the model view",
+      "where": "[data-pane-verdict]",
+      "open": [],
+      "in": "Model view, right pane",
+      "explain": "The buttons only showed for takes from a round, so some presses had nowhere to go."
+    },
+    {
+      "words": "A round or question you answered stops saying 'waiting for you' everywhere and shows your pick, without waiting for a chat to write it back",
+      "where": "[data-hub-questions]",
+      "open": [],
+      "in": "Lanterns › Questions, the C-Panel, the question stack",
+      "explain": "You said answers you'd picked were still showing as questions."
+    }
+  ],
+  "removed": [
+    { "words": "Hovering a model option no longer opens it in the model view (press it instead)" }
+  ]
+}

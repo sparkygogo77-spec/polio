@@ -8,6 +8,7 @@
 import { create } from "zustand";
 import { HELPER_ORIGIN } from "@/features/agents/context";
 import { addTag, moveTag, removeTag, giveVerdict, pickAnswer, tagsLine, tagsOrSeed, verdictNote, verdictPress, type Level, type Tag, type Verdicts } from "./verdictRules";
+import { keepSent, OUTBOX_KEY, outgoing, readList, SENT_KEY, sendOne, type Outgoing, type SentRow, type Step } from "./outbox";
 
 const KEY = "polio.verdicts", TAGS_KEY = "polio.verdict.tags";
 
@@ -46,36 +47,74 @@ function keep(all: Verdicts) {
   try { localStorage.setItem(KEY, JSON.stringify(all)); } catch { /* this page only */ }
 }
 
-type Reply = { ok: true } | { ok: false; says: string; unknown?: boolean };
-async function post(path: string, body: Record<string, unknown>): Promise<Reply> {
+async function post(path: string, body: Record<string, unknown>): Promise<Step> {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), 4000);
   try {
     const r = await fetch(`${HELPER_ORIGIN}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: stop.signal });
     const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
     if (r.ok && j?.ok !== false) return { ok: true };
-    const error = j?.error ?? `the Helper answered ${r.status}`;
-    return { ok: false, says: `Not sent: ${error}.`, unknown: /does not know the press/.test(error) };
+    /* Not paired (401) or refused by the origin check: the Helper never looked at the press, so the note would fail too. */
+    if (r.status === 401 || r.status === 403) return { ok: false, reached: false, says: `Not sent yet: the Helper on your PC refused this page (${r.status}). Kept here; it goes again on its own.` };
+    return { ok: false, reached: true, says: `Not sent: ${j?.error ?? `the Helper answered ${r.status}`}. Kept here; it goes again on its own.` };
   } catch {
-    return { ok: false, says: "Kept here: the Helper isn't running, so the coordinator has not got it yet." };
+    return { ok: false, reached: false, says: "Not sent yet: the Helper isn't answering. Kept here; it goes again on its own when it is back." };
   } finally { clearTimeout(timer); }
 }
 
+/* ❓ QFIX item 6: the outbox (sent again until it lands) and what landed today (`outbox.ts`). */
+const store = (k: string) => { try { return typeof window === "undefined" ? null : localStorage.getItem(k); } catch { return null; } };
+const save = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* this page only */ } };
+export const useVerdictLog = create<{ outbox: Outgoing[]; sent: SentRow[]; sending: boolean }>()(() => ({ outbox: readList<Outgoing>(store(OUTBOX_KEY)), sent: readList<SentRow>(store(SENT_KEY)), sending: false }));
+const setLog = (p: { outbox?: Outgoing[]; sent?: SentRow[] }) => { useVerdictLog.setState(p); if (p.outbox) save(OUTBOX_KEY, p.outbox); if (p.sent) save(SENT_KEY, p.sent); };
+const verdictBody = (o: Outgoing) => verdictPress(o.question, o.option, o.level, o.words, o.tags);
+const noteBody = (o: Outgoing) => ({ kind: "note", target: o.question, text: verdictNote(o.option, o.level, o.words, o.tags) });
+const answerOf = (o: Outgoing) => ({ id: o.question, answer: [pickAnswer(o.option, o.words), tagsLine(o.tags)].filter(Boolean).join("\n") });
+const press = (b: Record<string, unknown>) => post("/lanes/press", b);
+const answerPost = (b: Record<string, unknown>) => post("/lanes/answer", b);
+
+/** One row through the Helper; what is left goes (back) in the outbox, what landed in the day's list. */
+const flying = new Set<string>();
+async function deliver(o: Outgoing): Promise<string> {
+  /* One row is never on its way twice (a press and the outbox's resend at the same moment would write it twice). */
+  if (flying.has(o.id)) return "";
+  flying.add(o.id);
+  const r = await sendOne(o, press, answerOf, answerPost, verdictBody, noteBody, Date.now()).finally(() => flying.delete(o.id));
+  const s = useVerdictLog.getState();
+  const rest = s.outbox.filter((x) => x.id !== o.id);
+  setLog({ outbox: r.left ? [...rest, r.left] : rest, ...(r.sent ? { sent: keepSent(s.sent, r.sent) } : {}) });
+  return r.says;
+}
+
+/** Sends every row still waiting, oldest first; stops at the first that does not land (the Helper is still away). */
+export async function flushVerdicts(): Promise<number> {
+  if (useVerdictLog.getState().sending) return useVerdictLog.getState().outbox.length;
+  useVerdictLog.setState({ sending: true });
+  try {
+    for (const o of [...useVerdictLog.getState().outbox].sort((a, b) => a.at - b.at)) if (await deliver(o)) break;
+  } finally { useVerdictLog.setState({ sending: false }); }
+  return useVerdictLog.getState().outbox.length;
+}
+
 /**
- * Gives J's verdict on one option and sends it. Returns "" when it went, else the words to show. The verdict is kept in
- * this browser either way, so the buttons show it. `answer: false` for a round's take (its pick goes through the round).
+ * Gives J's verdict on one option and sends it. Returns "" when it went, else the words to show (it stays in the outbox
+ * and goes again on its own). The verdict is kept in this browser either way, so the buttons show it. `answer: false`
+ * for a round's take (its pick goes through the round).
  */
 export async function sendVerdict(question: string, option: string, level: Level, words: string, opts: { answer?: boolean; tags?: readonly Tag[] } = {}): Promise<string> {
-  const tags = opts.tags ?? [];
   keep(giveVerdict(useVerdicts.getState().all, question, option, level, words));
-  let r = await post("/lanes/press", verdictPress(question, option, level, words, tags));
-  if (!r.ok && r.unknown) r = await post("/lanes/press", { kind: "note", target: question, text: verdictNote(option, level, words, tags) });
-  if (!r.ok) return r.says;
-  if (level === "pick" && opts.answer !== false) {
-    const a = await post("/lanes/answer", { id: question, answer: [pickAnswer(option, words), tagsLine(tags)].filter(Boolean).join("\n") });
-    if (!a.ok) return a.says;
-  }
-  return "";
+  const o = outgoing(question, option, level, words, opts.tags ?? [], opts.answer !== false, Date.now());
+  setLog({ outbox: [...useVerdictLog.getState().outbox, o] });
+  return deliver(o);
+}
+
+if (typeof window !== "undefined") {
+  const again = () => { if (useVerdictLog.getState().outbox.length) void flushVerdicts(); };
+  setInterval(again, 15_000);
+  window.addEventListener("focus", again);
+  window.addEventListener("online", again);
+  setTimeout(again, 3000);
+  (window as unknown as { __verdicts?: unknown }).__verdicts = { log: () => useVerdictLog.getState(), flush: flushVerdicts };
 }
 
 /** Takes J's verdict off an option (kept in this browser only: the coordinator has the rows it was sent). */

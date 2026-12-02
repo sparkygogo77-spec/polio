@@ -39,6 +39,7 @@ import { dirname, extname, join, resolve, sep } from "node:path";
 import { MARKUP_KINDS, markupRow } from "./markup.ts";
 import { MODEL_KIND, markupModelRow } from "./markup-model.ts";
 import { readInbox, type InboxRead } from "./inbox.ts";
+import { foldAnswers } from "./answered.ts";
 
 export type LanesFiles = { file: string; beats: string };
 /** `inbox` (📨 INBOX): the Since list, the guides and the Mark up pictures, read beside the feed (`inbox.ts`). */
@@ -50,6 +51,8 @@ const KEEP_MS = 10 * 60_000;
 export function readLanes(at: LanesFiles, now = Date.now()): LanesRead {
   let feed: unknown = null;
   try { feed = blankKeys(forBuilder(JSON.parse(readFileSync(at.file, "utf8")))); } catch { /* not there, or caught mid-write: the board keeps what it has */ }
+  /* ❓ QFIX item 7: J's own answer presses close their rounds and questions in what the Builder reads (`answered.ts`). */
+  if (feed) { try { const presses = JSON.parse(readFileSync(join(dirname(at.file), "console-presses.json"), "utf8")); if (Array.isArray(presses)) feed = foldAnswers(feed, presses); } catch { /* no presses yet, or caught mid-write */ } }
   const beats: LanesRead["beats"] = [];
   let names: string[] = [];
   try { names = readdirSync(at.beats); } catch { /* no hook has run yet */ }
