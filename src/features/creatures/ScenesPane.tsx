@@ -80,3 +80,34 @@ export function Scenes({ who, parts, now, why, onScene }: { who: string; parts: 
     </div>
   );
 }
+
+/**
+ * 🌊 SIMVIEW3 part B (J, 03:32: "i want to see the status of what its thinking since its doing a bunch of uselss
+ * animations"): what its mind is doing: the action and why, and each need as a bar.
+ */
+const NEED_TINT: Record<string, string> = { hunger: "#ffb36b", tiredness: "#9fa8ff", fear: "#ff6b8b", curiosity: "#7fd4ff", aggression: "#ff4a4a" };
+const NEED_WORD: Record<string, string> = { hunger: "Hungry", tiredness: "Tired", fear: "Afraid", curiosity: "Curious", aggression: "Angry" };
+export function Thoughts({ who, needs, action, thinks, labels, onLabels }: { who: string; needs: Record<string, number> | null; action: string | null; thinks: string; labels?: boolean; onLabels?: (on: boolean) => void }) {
+  return (
+    <div data-thoughts={who} data-action={action ?? ""} className="flex flex-col gap-1 rounded-md" style={{ padding: "5px 6px", background: "rgba(127,212,255,.06)", border: "1px solid " + EDGE }}>
+      <span style={{ color: INK }}>Thinking: <b data-thinks="">{thinks}</b></span>
+      {needs ? (
+        <div className="grid gap-x-2 gap-y-0.5" style={{ gridTemplateColumns: "auto 1fr" }}>
+          {Object.entries(needs).map(([k, v]) => (
+            <React.Fragment key={k}>
+              <span style={{ color: DIM }}>{NEED_WORD[k] ?? k}</span>
+              <span data-need={k} data-value={v} className="relative self-center overflow-hidden rounded" style={{ height: 6, background: "rgba(255,255,255,.08)" }}>
+                <span className="absolute inset-y-0 left-0" style={{ width: `${Math.round(v * 100)}%`, background: NEED_TINT[k] ?? "#7fd4ff" }} />
+              </span>
+            </React.Fragment>
+          ))}
+        </div>
+      ) : null}
+      {onLabels ? (
+        <label className="flex items-center gap-2" style={{ color: DIM }} title="A small label over every creature with what it is thinking">
+          <input type="checkbox" data-thought-labels="" checked={!!labels} onChange={(e) => onLabels(e.target.checked)} />Thoughts over them
+        </label>
+      ) : null}
+    </div>
+  );
+}

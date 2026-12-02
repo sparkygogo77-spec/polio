@@ -10,6 +10,7 @@ import { actAfter, kindOf, pick, restFor, rng, sortClips, turnTo, wanderTo, type
 import { actBy, deathClip, fastMove, freshStatus, hit, moveFor, restBy, revive, speedBy, type Mood, type Status } from "./status";
 import { FALL_FROM, bodyParts, clipFor, fallDamage, inPart, type Scene } from "./scenes";
 import { wearJSpider } from "./looks";
+import { Mind, natureOf, type Choice, type Needs, type Sense } from "./mind";
 
 type Sort = ReturnType<typeof sortClips>;
 
@@ -136,10 +137,12 @@ export class HeadLook {
 
 /** Another creature of the sandbox, as a guest sees it (to fight, chase or flee). */
 export type Foe = { id: string; at: () => THREE.Vector3 | null; radius: () => number; hurt: (by: number) => boolean; dead: () => boolean };
+/** The others round it, as its mind sees them (the viewer hands them each frame). */
+export type Other = { id: string; name: string; at: THREE.Vector3; radius: number; dead: boolean; hunter: number };
 /** The water of the world it lives in (the viewer's generated world). */
 export type Wet = { water: (x: number, z: number) => number | null; nearest: (x: number, z: number, deep?: number) => [number, number] | null };
 
-export type GuestState = { status: Status; id: string; name: string; state: string; doing: string; at: number[]; heading: number; travelled: number; radius: number; size: number; clips: { name: string; duration: number; running: boolean }[]; moves: string[]; rests: string[]; acts: string[]; water: boolean; inWater: boolean; scene: string; foe: string | null; parts: string[]; why: string; pieces: number; headYaw: number | null; y: number; feet: number | null };
+export type GuestState = { status: Status; id: string; name: string; state: string; doing: string; at: number[]; heading: number; travelled: number; radius: number; size: number; clips: { name: string; duration: number; running: boolean }[]; moves: string[]; rests: string[]; acts: string[]; water: boolean; inWater: boolean; scene: string; foe: string | null; parts: string[]; why: string; pieces: number; headYaw: number | null; y: number; feet: number | null; needs: Needs; action: string | null; thinks: string; log: { t: number; action: string; why: string }[] };
 
 const SWIM = /swim|paddle|glide|cruise|jet|propel|drift/i;
 
@@ -199,6 +202,14 @@ export class Guest {
   private climbs = new Set<string>();
   private then: string | null = null;
   readonly nodes: string[] = [];
+  /** 🌊 SIMVIEW3 part B (J: "ensure things have free random will"): its mind (needs, a weighted random pick, why). */
+  mind!: Mind;
+  /** The others round it and a foe for one of them (set by the viewer). */
+  others: (() => Other[]) | null = null;
+  foeOf: ((id: string) => Foe | null) | null = null;
+  private arrived = false;
+  private lookSpot: THREE.Vector3 | null = null;
+  private threatSeen = false;
 
   private constructor(readonly id: string, public name: string, readonly url: string, root: THREE.Object3D, clips: THREE.AnimationClip[], readonly floor: boolean, readonly y: number, seed: number, water = false) {
     this.root = root;
@@ -237,6 +248,7 @@ export class Guest {
     this.own = { r: bodyRadius(body, this.props) };
     for (const p of this.props) p.visible = false;
     this.headLook = new HeadLook(body);
+    this.mind = new Mind(natureOf(name + " " + url, this.own.r), rng(seed * 7 + 3));
     body.traverse((o) => { if (o.name) this.nodes.push(o.name); });
   }
 
@@ -356,6 +368,7 @@ export class Guest {
   hurt(by = 4, part?: string): boolean {
     if (this.status.dead) return false;
     this.flash(part);
+    this.mind?.feel("hit");
     const killed = hit(this.status, by);
     if (killed) { this.die(); return true; }
     const h = clipFor("hurt", this.clips.map((c) => c.name));
@@ -382,7 +395,7 @@ export class Guest {
     if (d) this.setBase(d, true); else { this.mixer.stopAllAction(); this.action = null; this.baseName = ""; this.topple = 0.0001; }
   }
 
-  revive() { revive(this.status); this.topple = 0; this.scene = ""; this.task = null; this.foe = null; this.restNow(2); }
+  revive() { revive(this.status); this.topple = 0; this.scene = ""; this.task = null; this.foe = null; this.mind.held = false; this.mind.left = 0; this.restNow(2); }
 
   /** The pane's parts of its body a hit can land on. */
   parts(): string[] { return bodyParts(this.nodes); }
@@ -395,6 +408,7 @@ export class Guest {
     const names = this.clips.map((c) => c.name);
     if (s !== "die" && this.status.dead) this.revive();
     this.scene = s;
+    this.mind.held = true; this.mind.left = Math.max(this.mind.left, 6);
     switch (s) {
       case "die": if (!this.status.dead) { this.flash(); this.status.hp = 0; this.status.dead = true; this.die(); } this.why = "you pressed Dying"; return;
       case "hurt": this.hurt(4, opts.part); this.why = `hit on the ${(opts.part ?? "body").toLowerCase()}`; return;
@@ -414,8 +428,9 @@ export class Guest {
   }
 
   /** J (03:28: "if i click on something while on its pane it should attack and try to kill it"): it goes for a creature. */
-  go(kind: "fight" | "chase" | "flee", foe: Foe) {
+  go(kind: "fight" | "chase" | "flee", foe: Foe, byMind = false) {
     if (this.status.dead || foe.id === this.id) return;
+    this.mind.held = !byMind;
     this.foe = foe; this.task = { kind, left: kind === "fight" ? 60 : kind === "chase" ? 14 : 9 }; this.scene = kind; this.strikeLeft = 0;
     this.why = kind === "fight" ? `attacking ${foe.id}` : kind === "chase" ? `chasing ${foe.id}` : `fleeing ${foe.id}`;
     if (!this.sort.moves.length) this.why += " (it has no walking clip: it strikes only what comes into reach)";
@@ -425,6 +440,8 @@ export class Guest {
   play(name: string) {
     const c = this.clips.find((x) => x.name === name);
     if (!c || this.status.dead) return;
+    /* A clip you press overrides its mind for that one thing (it picks again when it is done). */
+    this.mind.held = true; this.why = "you pressed " + name;
     if (this.sort.moves.includes(name)) {
       /* A swim pressed on land: it goes to the nearest water first, then swims (J: "when swimming it needs to be placed in water"). */
       if (SWIM.test(name) && !this.water && this.groundFn && !this.inWater(this.groundFn) && this.wet) {
@@ -452,12 +469,73 @@ export class Guest {
     return this.water ? this.wet?.nearest(this.base.x, this.base.z, this.deepNeed) ?? [this.base.x, this.base.z] : [this.base.x, this.base.z];
   }
 
+  /** What it notices round it now: smaller ones to hunt, bigger hunters near, its own kind. */
+  private sense(): Sense {
+    const list = (this.others?.() ?? []).filter((o) => !o.dead && o.id !== this.id);
+    const me = this.radius, near = (o: Other, d: number) => Math.hypot(o.at.x - this.base.x, o.at.z - this.base.z) < d;
+    const kind = (n: string) => (n.split(/[_\s-]/)[0] ?? "").replace(/\d+/g, "").toLowerCase();
+    const threat = list.some((o) => o.hunter > 0.5 && o.radius > me * 1.5 && near(o, 14 + o.radius * 2));
+    if (threat && !this.threatSeen) this.mind.feel("threat");
+    this.threatSeen = threat;
+    const names = this.clips.map((c) => c.name);
+    return {
+      prey: list.some((o) => o.radius < me * 1.3 && near(o, 60)), threat, kin: list.some((o) => kind(o.name) === kind(this.name) && near(o, 80)),
+      canEat: !!clipFor("eat", names), canSleep: this.sort.rests.length > 0, canMove: this.sort.moves.length > 0,
+    };
+  }
+
+  /** Acts out what its mind picked, with its own clips (J: "no clip plays without a reason from the mind"). */
+  private enact(c: Choice) {
+    const names = this.clips.map((x) => x.name);
+    this.why = c.why; this.lookSpot = null;
+    const list = (this.others?.() ?? []).filter((o) => !o.dead && o.id !== this.id);
+    const dist = (o: Other) => Math.hypot(o.at.x - this.base.x, o.at.z - this.base.z);
+    const nearestBy = (ok: (o: Other) => boolean) => list.filter(ok).sort((a, b) => dist(a) - dist(b))[0] ?? null;
+    switch (c.action) {
+      case "wander": { const [x, z] = this.wanderSpot(); if (!this.walkTo(x, z)) this.restNow(c.seconds); return; }
+      case "explore": {
+        const [x, z] = this.wanderSpot();
+        const k = 2.2, tx = this.base.x + (x - this.base.x) * k, tz = this.base.z + (z - this.base.z) * k;
+        const okHere = !this.wet || !this.groundFn || (this.water ? this.depthAt(tx, tz, this.groundFn) >= this.deepNeed : !this.keepsDry || this.depthAt(tx, tz, this.groundFn) < 0.5);
+        if (!this.walkTo(okHere ? tx : x, okHere ? tz : z)) this.restNow(c.seconds);
+        return;
+      }
+      case "rest": this.restNow(c.seconds); return;
+      case "sleep": { this.restNow(c.seconds, clipFor("sleep", names) ?? undefined); return; }
+      case "look": {
+        this.restNow(c.seconds);
+        const a = this.r() * Math.PI * 2;
+        this.lookSpot = new THREE.Vector3(this.base.x + Math.sin(a) * 10, this.base.y + 1, this.base.z + Math.cos(a) * 10);
+        return;
+      }
+      case "eat": { const e = clipFor("eat", names); if (e) { this.state = "act"; this.target = null; this.setBase(e, true); } else this.restNow(c.seconds); this.mind.feel("ate"); return; }
+      case "hunt": case "flee": {
+        const o = c.action === "hunt" ? nearestBy((x) => x.radius < this.radius * 1.3) : nearestBy((x) => x.hunter > 0.5 && x.radius > this.radius * 1.2);
+        const foe = o ? this.foeOf?.(o.id) ?? null : null;
+        if (!foe) { const [x, z] = this.wanderSpot(); if (!this.walkTo(x, z)) this.restNow(c.seconds); return; }
+        this.go(c.action === "hunt" ? "fight" : "flee", foe, true);
+        this.why = c.why + ` (${o!.name})`;
+        if (this.task) this.task.left = c.seconds;
+        return;
+      }
+      case "follow": {
+        const kind = (n: string) => (n.split(/[_\s-]/)[0] ?? "").replace(/\d+/g, "").toLowerCase();
+        const o = nearestBy((x) => kind(x.name) === kind(this.name)) ?? nearestBy(() => true);
+        if (!o) { this.restNow(c.seconds); return; }
+        const d = Math.max(0.1, dist(o)), keep = this.radius + o.radius + 1.5;
+        if (d <= keep * 1.2) { this.restNow(c.seconds); return; }
+        if (!this.walkTo(o.at.x - ((o.at.x - this.base.x) / d) * keep, o.at.z - ((o.at.z - this.base.z) / d) * keep)) this.restNow(c.seconds);
+        return;
+      }
+    }
+  }
+
   /** Fight, chase or flee: where it heads each frame, and the strikes. */
   private stepTask(t: number) {
     const task = this.task!, foe = this.foe!;
     task.left -= t;
     const at = foe.at();
-    if (!at || task.left <= 0 || (task.kind !== "flee" && foe.dead())) { this.task = null; this.foe = null; this.scene = ""; this.why = at && foe.dead() ? `killed ${foe.id}` : ""; this.restNow(2); return; }
+    if (!at || task.left <= 0 || (task.kind !== "flee" && foe.dead())) { this.task = null; this.foe = null; this.scene = ""; this.why = at && foe.dead() ? `killed ${foe.id}` : ""; this.mind.held = false; this.mind.left = 0; this.restNow(1); return; }
     const dx = at.x - this.base.x, dz = at.z - this.base.z, far = Math.hypot(dx, dz), reach = this.radius + foe.radius() + 0.8;
     if (task.kind === "flee") { const k = 12 / Math.max(0.1, far); this.walkTo(this.base.x - dx * k, this.base.z - dz * k); return; }
     if (task.kind === "chase" || far > reach) { if (far > reach * 0.8) { this.walkTo(at.x, at.z); return; } }
@@ -470,7 +548,7 @@ export class Guest {
       const s = clipFor("strike", this.clips.map((c) => c.name));
       if (s) { this.state = "act"; this.setBase(s, true); } else this.state = "rest";
       this.strikeLeft = Math.max(0.9, s ? (this.clips.find((c) => c.name === s)?.duration ?? 1) * 0.8 : 1.2);
-      if (foe.hurt(4)) this.why = `killed ${foe.id}`;
+      if (foe.hurt(4)) { this.why = `killed ${foe.id}`; this.mind.feel("kill"); }
     }
   }
 
@@ -499,7 +577,7 @@ export class Guest {
     if (this.state === "move" && this.target) {
       const p = this.base, dx = this.target[0] - p.x, dz = this.target[1] - p.z, far = Math.hypot(dx, dz);
       if (far < Math.max(0.6, this.radius * 0.5)) {
-        if (this.then) { const n = this.then; this.then = null; this.play(n); } else if (!this.task) this.restNow();
+        if (this.then) { const n = this.then; this.then = null; this.play(n); } else if (!this.task) { this.arrived = true; this.mind.held = false; this.restNow(30); }
       } else {
         const turn = turnTo(this.heading, Math.atan2(dx, dz)), most = (1.3 * t) / Math.sqrt(this.size);
         this.heading += Math.max(-most, Math.min(most, turn));
@@ -512,18 +590,16 @@ export class Guest {
         if (!this.then && this.baseName && !this.movesHere(ground).includes(this.baseName)) { const m = moveFor(this.movesHere(ground), this.sort.speed, fastMove(this.status.mood) || !!this.task); if (m) this.setBase(m); }
       }
     } else if (this.state === "act") {
-      if (!this.action || !this.action.isRunning()) { if (this.task) this.state = "rest"; else this.restNow(); }
-    } else if (this.state === "rest" && this.auto && !this.task) {
+      if (!this.action || !this.action.isRunning()) { if (this.task) this.state = "rest"; else { this.arrived = true; this.mind.held = false; if (this.scene !== "sleep") this.scene = ""; this.restNow(30); } }
+    } else if (this.state === "rest" && !this.auto) {
       this.restLeft -= t;
-      if (this.restLeft <= 0) {
-        if (this.scene === "sleep") this.scene = "";
-        const [x, z] = this.wanderSpot();
-        if (!this.walkTo(x, z)) this.restLeft = restFor(this.r);
-      }
     }
-    if (this.auto && this.state !== "act" && this.state !== "fall" && !this.task) {
-      this.actLeft -= t;
-      if (this.actLeft <= 0) { this.actLeft = actBy(this.status.mood, actAfter(this.r)); const a = pick(this.r, this.sort.acts); if (a && this.state === "rest") this.play(a); }
+    /* Its mind: needs drift; when what it does is over it picks again (a weighted random draw), and says why. */
+    if (this.auto && this.state !== "fall" && !this.task) {
+      if (this.mind.held && this.state === "rest" && (this.restLeft -= t) <= 0) { this.mind.held = false; this.scene = ""; this.mind.left = 0; }
+      const c = this.mind.tick(t, this.sense(), this.arrived);
+      this.arrived = false;
+      if (c) this.enact(c);
     }
     if (this.state !== "fall") {
       if (this.swims) { const y = this.swimY(this.base.x, this.base.z, ground); if (y !== null) this.base.y += (y - this.base.y) * Math.min(1, t * 2 + 0.02); }
@@ -537,7 +613,7 @@ export class Guest {
     if (this.state !== "fall") this.keepFeetUp(dt, ground);
     this.root.updateMatrixWorld(true);
     const foeAt = this.foe?.at() ?? null;
-    this.headLook.apply(this.heading, foeAt ? foeAt.clone().setY(foeAt.y + this.foe!.radius() * 0.5) : this.lookAt?.() ?? null, dt);
+    this.headLook.apply(this.heading, foeAt ? foeAt.clone().setY(foeAt.y + this.foe!.radius() * 0.5) : this.lookAt?.() ?? this.lookSpot, dt);
     if (this.props.length) {
       const on = (this.mixer as unknown as { _actions: THREE.AnimationAction[] })._actions.filter((a) => a.isRunning()).map((a) => a.getClip());
       for (const o of this.props) { const n = THREE.PropertyBinding.sanitizeNodeName(o.name); o.visible = on.some((c) => c.tracks.some((t) => t.name.startsWith(`${n}.`))); }
@@ -546,6 +622,14 @@ export class Guest {
 
   /** How many parts of a take's stage (cave, hammock, web) still show (tests: 0). */
   piecesShown(): number { let n = 0; this.root.traverseVisible((o) => { if ((o as THREE.Mesh).isMesh && STAGE_PIECE.test(o.name)) n++; }); return n; }
+  /** What it is thinking, in a line (its pane and the label over it). */
+  thinks(): string {
+    if (this.status.dead) return "dead";
+    if (this.state === "fall") return "falling";
+    if (this.scene && this.mind.held) return this.why || this.scene;
+    return this.why || "waking up";
+  }
+
   /** Where its head looks now (tests): the turn added to the clip's own, radians. */
   headYaw(): number | null { return this.headLook.head ? Math.round(this.headLook.yaw * 100) / 100 : null; }
 
@@ -573,7 +657,7 @@ export class Guest {
       status: { ...this.status }, id: this.id, name: this.name, state: this.state, doing: this.baseName, at: this.base.toArray().map((x) => Math.round(x * 100) / 100), heading: Math.round(this.heading * 100) / 100,
       travelled: Math.round(this.travelled * 100) / 100, radius: Math.round(this.radius * 100) / 100, size: this.size,
       clips: this.clips.map((c) => ({ name: c.name, duration: c.duration, running: running.has(c.name) })), moves: this.sort.moves, rests: this.sort.rests, acts: this.sort.acts,
-      water: this.water, inWater: this.groundFn ? this.inWater(this.groundFn) : false, scene: this.scene, foe: this.foe?.id ?? null, parts: this.parts(), why: this.why, pieces: this.piecesShown(), headYaw: this.headYaw(), y: Math.round(this.root.position.y * 100) / 100, feet: this.groundFn ? this.feet(this.groundFn) : null,
+      water: this.water, inWater: this.groundFn ? this.inWater(this.groundFn) : false, scene: this.scene, foe: this.foe?.id ?? null, parts: this.parts(), why: this.why, pieces: this.piecesShown(), headYaw: this.headYaw(), y: Math.round(this.root.position.y * 100) / 100, feet: this.groundFn ? this.feet(this.groundFn) : null, needs: this.mind.now(), action: this.task ? this.task.kind : this.mind.action, thinks: this.thinks(), log: this.mind.log.slice(-40),
     };
   }
 
