@@ -15,40 +15,53 @@
  */
 import * as React from "react";
 import { sortAsks, type AskSort } from "../askRow";
-import { picksAnswer, togglePick } from "../shownOption";
 import { useBoardLook } from "../inbox/BoardLookBar";
 import { sizesOf } from "../inbox/qboardLook";
+import { SHOWN_OPTIONS, flipPick, picksWords, scrapWords, stackOrder } from "../../hub/askState";
 
 export type QOption = { key: string; label: string; desc: string; still: string; take: { name: string; url: string } | null };
-export type QBox = { id: string; kind: "question" | "round"; title: string; chat: string; code: string; icon: string; tone: string; at: number; multi: boolean; options: QOption[] };
+/** ❓ QFIX2: `old` when its chat is over (done, archived, or its coordinator retired): it folds under "Old chats". */
+export type QBox = { id: string; kind: "question" | "round"; title: string; chat: string; code: string; icon: string; tone: string; at: number; multi: boolean; old?: boolean; options: QOption[] };
 
 const SORT_KEY = "polio.manager.questionSort";
 const readSort = (): AskSort => { try { return localStorage.getItem(SORT_KEY) === "chat" ? "chat" : "recent"; } catch { return "recent"; } };
 const keepSort = (s: AskSort) => { try { localStorage.setItem(SORT_KEY, s); } catch { /* this visit only */ } };
-const MID = 0.8, GAP = 0.03;
-const INK = "#f6f1ff", SOFT = "#cfc6e6";
+const INK = "#f6f1ff", SOFT = "#cfc6e6", PICKED = "#3dffae";
 
-function Box({ b, hot, open, onHot, onOpen, onOpenOne, onChoose, onLine }: { b: QBox; hot: boolean; open: boolean; onHot: (on: boolean) => void; onOpen: () => void; onOpenOne: (key: string) => void; onChoose: (key: string) => Promise<string>; onLine: () => void }) {
-  const [at, setAt] = React.useState(0);
+/**
+ * ❓ QFIX2 (J, 2 Dec 03:14: "every one i hover over changes my answer and clicking does nothing … too many options and
+ * i can only select one and it doesnt even let me click to select one or multiple at all"): pointing at an option only
+ * previews it (its row lights, its picture grows); a press anywhere on the row (its picture, its letter, its words)
+ * picks it or un-picks it, several at once on every question; Send sends them all as one answer ("B, D"). Four options
+ * show; any more fold under "More (n)". Scrap all (03:19: "I didnt like any of them, it should be a scrap all") closes
+ * it with "none of these, try again" and J's optional why.
+ */
+function Box({ b, hot, open, onHot, onOpen, onOpenOne, onChoose, onScrap, onLine }: { b: QBox; hot: boolean; open: boolean; onHot: (on: boolean) => void; onOpen: () => void; onOpenOne: (key: string) => void; onChoose: (answer: string) => Promise<string>; onScrap: (why: string) => Promise<string>; onLine: () => void }) {
+  const [at, setAt] = React.useState<string | null>(null);
   const [picks, setPicks] = React.useState<string[]>([]);
+  const [more, setMore] = React.useState(false);
   const [own, setOwn] = React.useState("");
+  const [scrap, setScrap] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [said, setSaid] = React.useState("");
   const z = sizesOf(useBoardLook());
-  const n = b.options.length, i = Math.min(at, Math.max(0, n - 1)), o = b.options[i];
-  const send = async (answer: string, done: string) => {
-    if (!answer || busy) return;
+  const keys = b.options.map((x) => x.key);
+  const extra = Math.max(0, b.options.length - SHOWN_OPTIONS);
+  const shown = more ? b.options : b.options.slice(0, SHOWN_OPTIONS);
+  const send = async (go: () => Promise<string>, done: string) => {
+    if (busy) return;
     setBusy(true);
-    const r = await onChoose(answer);
+    const r = await go();
     setBusy(false);
     setSaid(r || done);
-    if (!r) { setPicks([]); setOwn(""); }
+    if (!r) { setPicks([]); setOwn(""); setScrap(null); }
   };
+  const pick = (key: string) => setPicks((p) => flipPick(p, key, keys));
   const btn = (on: boolean): React.CSSProperties => ({ height: Math.round(z.fs(24)), padding: "0 9px", borderRadius: 6, fontSize: z.fs(11.5), fontWeight: 800, color: on ? "#04121c" : INK, background: on ? "#fff" : "rgba(255,255,255,.1)", border: `1px solid ${on ? "#fff" : "rgba(255,255,255,.26)"}`, cursor: "pointer", textShadow: "none" });
-  const keys = b.options.map((x) => x.key);
+  const answer = picksWords(picks.map((k) => k.toUpperCase()));
   return (
-    <div data-qbox={b.id} data-qbox-kind={b.kind} data-qbox-chat={b.code} data-qbox-hot={hot ? "1" : "0"} data-qbox-open={open ? "1" : "0"} data-qbox-at={o?.key ?? ""}
-      onMouseEnter={() => onHot(true)} onMouseLeave={() => onHot(false)}
+    <div data-qbox={b.id} data-qbox-kind={b.kind} data-qbox-chat={b.code} data-qbox-hot={hot ? "1" : "0"} data-qbox-open={open ? "1" : "0"} data-qbox-at={at ?? ""} data-qbox-picks={picks.join(",")} data-qbox-old={b.old ? "1" : "0"}
+      onMouseEnter={() => onHot(true)} onMouseLeave={() => { onHot(false); setAt(null); }}
       className="flex flex-col gap-1.5 rounded-lg" style={{ padding: 8, background: "rgba(0,0,0,.38)", border: `1px solid ${open ? b.tone : hot ? `${b.tone}aa` : "rgba(255,255,255,.16)"}`, boxShadow: open ? `0 0 10px ${b.tone}66` : "none" }}>
       <div data-qbox-head="" className="flex items-center gap-1.5" style={{ minHeight: 34, minWidth: 0 }}>
         <span aria-hidden style={{ flexShrink: 0, fontSize: 12, lineHeight: 1, padding: "2px 3px", borderRadius: 5, background: "rgba(255,255,255,.86)" }}>{b.icon}</span>
@@ -57,65 +70,86 @@ function Box({ b, hot, open, onHot, onOpen, onOpenOne, onChoose, onLine }: { b: 
         <span className="flex-1" />
         <button type="button" data-qbox-open-cube="" aria-pressed={open} title={open ? "Close it" : "Open it in the workspace"} aria-label={open ? `Close ${b.title}` : `Open ${b.title} in the workspace`} onClick={onOpen} style={{ ...btn(open), flexShrink: 0 }}>🧊 {open ? "Close" : "Open"}</button>
       </div>
-      <ul data-qbox-lines={n} className="m-0 flex list-none flex-col gap-1 p-0">
-        {b.options.map((x, k) => (
-          <li key={x.key} data-qbox-option={x.key} data-qbox-pos={k === i ? "mid" : "off"} className="flex items-center gap-2 rounded-md" onMouseEnter={() => setAt(k)}
-            style={{ padding: "3px 5px", background: k === i ? "rgba(255,255,255,.08)" : "transparent" }}>
-            {x.still || x.take ? (
-              <button type="button" data-qbox-thumb={x.key} title={`Open ${x.key.toUpperCase()} alone in the workspace`} aria-label={`Open ${x.key.toUpperCase()} ${x.label} in the workspace`} onClick={() => { setAt(k); onOpenOne(x.key); }}
-                className="relative shrink-0 overflow-hidden rounded p-0" style={{ width: Math.round(z.fs(56)), height: Math.round(z.fs(35)), border: `1px solid ${k === i && open ? b.tone : "rgba(255,255,255,.25)"}`, background: "#000", cursor: "pointer" }}>
-                {x.still ? <img data-qbox-still={x.key} src={x.still} alt="" draggable={false} style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }} /> : null}
-                {x.take ? <span aria-hidden className="absolute grid place-items-center" style={{ inset: x.still ? "auto 1px 1px auto" : 0, fontSize: x.still ? 11 : 16 }}>🧊</span> : null}
-              </button>
-            ) : null}
-            <span className="min-w-0 flex-1 truncate" title={`${x.key.toUpperCase()} ${x.label}${x.desc ? `: ${x.desc}` : ""}`} style={{ fontSize: z.fs(12), color: SOFT }}><b style={{ color: "#fff" }}>{x.key.toUpperCase()}</b> {x.label}</span>
-          </li>
-        ))}
+      <ul data-qbox-lines={b.options.length} data-qbox-shown={shown.length} className="m-0 flex list-none flex-col gap-1 p-0">
+        {shown.map((x) => {
+          const on = picks.includes(x.key), lit = at === x.key;
+          return (
+            <li key={x.key} data-qbox-option={x.key} data-qbox-picked={on ? "1" : "0"} data-qbox-pos={lit ? "mid" : "off"} role="checkbox" aria-checked={on} tabIndex={0}
+              aria-label={`${on ? "Picked" : "Pick"} ${x.key.toUpperCase()} ${x.label}`} title={`${x.key.toUpperCase()} ${x.label}${x.desc ? `: ${x.desc}` : ""}. Press to ${on ? "un-pick" : "pick"} it (several OK).`}
+              onMouseEnter={() => setAt(x.key)} onClick={() => pick(x.key)}
+              onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); e.stopPropagation(); pick(x.key); } }}
+              className="flex cursor-pointer select-none items-center gap-2 rounded-md"
+              style={{ padding: "3px 5px", background: on ? "rgba(61,255,174,.16)" : lit ? "rgba(255,255,255,.08)" : "transparent", border: `1px solid ${on ? PICKED : "transparent"}` }}>
+              <span aria-hidden data-qbox-tick={x.key} className="grid shrink-0 place-items-center rounded" style={{ width: 16, height: 16, fontSize: 11, fontWeight: 900, color: "#04140b", background: on ? PICKED : "transparent", border: `1.5px solid ${on ? PICKED : "rgba(255,255,255,.45)"}` }}>{on ? "✓" : ""}</span>
+              {x.still || x.take ? (
+                <span data-qbox-thumb={x.key} className="relative shrink-0 overflow-hidden rounded" style={{ width: Math.round(z.fs(56)), height: Math.round(z.fs(35)), border: `1px solid ${on ? PICKED : "rgba(255,255,255,.25)"}`, background: "#000" }}>
+                  {x.still ? <img data-qbox-still={x.key} src={x.still} alt="" draggable={false} style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }} /> : null}
+                </span>
+              ) : null}
+              <span className="min-w-0 flex-1 truncate" style={{ fontSize: z.fs(12), color: SOFT }}><b data-qbox-letter={x.key} style={{ color: "#fff" }}>{x.key.toUpperCase()}</b> {x.label}</span>
+              {x.take ? <button type="button" data-qbox-one={x.key} title={`Open ${x.key.toUpperCase()} alone in the workspace`} aria-label={`Open ${x.key.toUpperCase()} ${x.label} alone in the workspace`}
+                onClick={(e) => { e.stopPropagation(); onOpenOne(x.key); }} style={{ ...btn(false), width: 26, padding: 0, flexShrink: 0 }}>🧊</button> : null}
+            </li>
+          );
+        })}
       </ul>
+      {extra ? <button type="button" data-qbox-more={extra} aria-expanded={more} onClick={() => setMore((m) => !m)} style={{ ...btn(false), alignSelf: "flex-start" }}>{more ? "Fewer" : `More (${extra})`}</button> : null}
       <div data-qbox-controls="" className="flex flex-wrap items-center gap-1">
-        {b.options.map((x, k) => (
-          <button key={x.key} type="button" data-qbox-letter={x.key} aria-pressed={k === i} title={`${x.key.toUpperCase()} ${x.label}`} onMouseEnter={() => setAt(k)} onClick={() => (b.multi ? setPicks((p) => togglePick(p, x.key)) : setAt(k))}
-            style={{ ...btn(k === i), width: 28, padding: 0, ...(picks.includes(x.key) ? { background: "#3dffae", borderColor: "#3dffae", color: "#04140b" } : null) }}>{x.key.toUpperCase()}</button>
-        ))}
-        {b.multi
-          ? <button type="button" data-qbox-choose={picksAnswer(picks, keys) || ""} disabled={busy || !picks.length} onClick={() => void send(picksAnswer(picks, keys), `Chose ${picksAnswer(picks, keys).toUpperCase()}.`)} style={{ ...btn(!!picks.length), opacity: picks.length ? 1 : 0.5 }}>{picks.length ? `Choose ${picksAnswer(picks, keys).toUpperCase()}` : "Press letters to pick"}</button>
-          : <button type="button" data-qbox-choose={o?.key ?? ""} disabled={busy || !o} onClick={() => o && void send(o.key, `Chose ${o.key.toUpperCase()}.`)} style={btn(true)}>Choose {o?.key.toUpperCase()}</button>}
+        <button type="button" data-qbox-choose={answer} disabled={busy || !picks.length} onClick={() => void send(() => onChoose(answer), `Sent ${answer}.`)}
+          style={{ ...btn(!!picks.length), opacity: picks.length ? 1 : 0.5 }}>{picks.length ? `Send ${answer}` : "Press options to pick"}</button>
         <button type="button" data-qbox-line="" title="Type a line about this one, for its chat" onClick={onLine} style={btn(false)}>+ line</button>
-        <form data-qbox-own="" className="flex min-w-0 gap-1" style={{ flex: "1 1 150px" }} onSubmit={(e) => { e.preventDefault(); void send(own.trim(), "Answered in your words."); }}>
+        <button type="button" data-qbox-scrap="" aria-expanded={scrap !== null} title="None of these: close it and ask for new ones" onClick={() => setScrap((s) => (s === null ? "" : null))} style={{ ...btn(false), color: "#ffc9c9", borderColor: "rgba(255,140,140,.45)" }}>Scrap all: none of these</button>
+        <form data-qbox-own="" className="flex min-w-0 gap-1" style={{ flex: "1 1 150px" }} onSubmit={(e) => { e.preventDefault(); if (own.trim()) void send(() => onChoose(own.trim()), "Answered in your words."); }}>
           <input data-qbox-own-words="" aria-label={`Or type your answer to: ${b.title}`} placeholder="Or type your answer…" value={own} onChange={(e) => setOwn(e.target.value)} onKeyDown={(e) => e.stopPropagation()}
             style={{ flex: 1, minWidth: 0, height: 24, padding: "0 8px", borderRadius: 6, border: "1px solid rgba(255,255,255,.22)", background: "rgba(0,0,0,.55)", color: "#fff", fontSize: 11 }} />
           <button type="submit" disabled={busy || !own.trim()} style={{ ...btn(!!own.trim()), opacity: own.trim() ? 1 : 0.5 }}>Answer</button>
         </form>
       </div>
+      {scrap !== null ? (
+        <form data-qbox-scrap-form="" className="flex min-w-0 flex-wrap items-center gap-1" onSubmit={(e) => { e.preventDefault(); void send(() => onScrap(scrap), "Scrapped: its chat will try again."); }}>
+          <input data-qbox-scrap-why="" aria-label="Why none of these (optional)" placeholder="Why none of these? (optional)" value={scrap} onChange={(e) => setScrap(e.target.value)} onKeyDown={(e) => e.stopPropagation()} autoFocus
+            style={{ flex: "1 1 150px", minWidth: 0, height: 24, padding: "0 8px", borderRadius: 6, border: "1px solid rgba(255,140,140,.45)", background: "rgba(0,0,0,.55)", color: "#fff", fontSize: 11 }} />
+          <button type="submit" data-qbox-scrap-send={scrapWords(scrap)} disabled={busy} style={{ ...btn(true), background: "#ff8c8c", borderColor: "#ff8c8c" }}>Scrap it</button>
+          <button type="button" onClick={() => setScrap(null)} style={btn(false)}>Keep</button>
+        </form>
+      ) : null}
       {said ? <span data-qbox-said="" role="status" style={{ fontSize: 11, color: /^Not/.test(said) ? "#ffc9c9" : "#b8f5c8" }}>{said}</span> : null}
     </div>
   );
 }
 
-export function QuestionStack({ boxes, open, onPreview, onOpen, onOpenOne, onChoose, onLine }: { boxes: QBox[]; open: string | null; onPreview: (id: string | null) => void; onOpen: (id: string) => void; /** 🔍 ONE TAKE: a picture's press opens that one take only. */ onOpenOne?: (id: string, key: string) => void; onChoose: (id: string, answer: string) => Promise<string>; onLine: (id: string) => void }) {
+export function QuestionStack({ boxes, open, onPreview, onOpen, onOpenOne, onChoose, onScrap, onLine }: { boxes: QBox[]; open: string | null; onPreview: (id: string | null) => void; onOpen: (id: string) => void; /** 🔍 ONE TAKE: a 🧊 on an option opens that one take only. */ onOpenOne?: (id: string, key: string) => void; onChoose: (id: string, answer: string) => Promise<string>; /** ❓ QFIX2: none of these, try again. */ onScrap: (id: string, why: string) => Promise<string>; onLine: (id: string) => void }) {
   const [sort, setSort] = React.useState<AskSort>(readSort);
   const [hot, setHot] = React.useState<string | null>(null);
-  const list = React.useMemo(() => sortAsks(boxes, sort), [boxes, sort]);
+  const [showOld, setShowOld] = React.useState(false);
+  /* ❓ QFIX2 item 3: newest first; boxes of chats that are over sit in their own folded group at the bottom. */
+  const { live, old } = React.useMemo(() => { const g = stackOrder(boxes.map((b) => ({ ...b, old: !!b.old }))); return { live: sortAsks(g.live, sort), old: sortAsks(g.old, sort) }; }, [boxes, sort]);
   if (!boxes.length) return null;
   const flip = () => { const s: AskSort = sort === "recent" ? "chat" : "recent"; setSort(s); keepSort(s); };
+  const box = (b: QBox) => (
+    <Box key={b.id} b={b} hot={hot === b.id} open={open === b.id}
+      /* ❓ QFIX item 3: pointing at a box only lights it; the workspace changes on a press (🧊 Open), never on hover. */
+      onHot={(on) => { setHot(on ? b.id : null); void onPreview; }}
+      onOpen={() => onOpen(b.id)} onOpenOne={(key) => (onOpenOne ? onOpenOne(b.id, key) : onOpen(b.id))} onChoose={(a) => onChoose(b.id, a)} onScrap={(why) => onScrap(b.id, why)} onLine={() => onLine(b.id)} />
+  );
   return (
     <div data-question-stack={boxes.length} data-question-sort={sort} className="flex flex-col gap-2">
       {/* ❓ QFIX item 2: pointing at an option's picture only makes it bigger, in place. */}
-      <style>{"[data-qbox-thumb]{transition:transform 140ms ease;transform-origin:left center}[data-qbox-thumb]:hover{transform:scale(2.4);z-index:5;box-shadow:0 8px 28px rgba(0,0,0,.75)}"}</style>
+      <style>{"[data-qbox-thumb]{transition:transform 140ms ease;transform-origin:left center}[data-qbox-option]:hover [data-qbox-thumb]{transform:scale(2.4);z-index:5;box-shadow:0 8px 28px rgba(0,0,0,.75)}"}</style>
       <div className="flex items-center gap-2" style={{ fontSize: 11.5, color: SOFT }}>
-        <span>{boxes.length} {boxes.length === 1 ? "round" : "rounds"} · press a picture to open it in the workspace</span>
+        <span>{live.length} waiting · press options to pick (several OK), then Send</span>
         <span className="flex-1" />
         <button type="button" data-question-sort-key={sort} onClick={flip} title="Sort by chat or by when each was asked"
           style={{ height: 22, padding: "0 9px", borderRadius: 6, fontSize: 11, fontWeight: 800, color: INK, background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.26)", cursor: "pointer" }}>Sort: {sort === "recent" ? "newest first" : "by chat"}</button>
       </div>
-      {list.map((b) => (
-        <Box key={b.id} b={b} hot={hot === b.id} open={open === b.id}
-          /* ❓ QFIX item 3 (J, 2 Dec 01:38: "if i hover over the questions here it opens the home page over it … the
-             questions page comes up and i have to close out the C3 options X"): pointing at a box only lights it; the
-             workspace changes on a press (🧊 Open, a picture), never on hover. `onPreview` stays for callers. */
-          onHot={(on) => { setHot(on ? b.id : null); void onPreview; }}
-          onOpen={() => onOpen(b.id)} onOpenOne={(key) => (onOpenOne ? onOpenOne(b.id, key) : onOpen(b.id))} onChoose={(a) => onChoose(b.id, a)} onLine={() => onLine(b.id)} />
-      ))}
+      {live.map(box)}
+      {old.length ? (
+        <div data-question-old={old.length} className="flex flex-col gap-2">
+          <button type="button" data-question-old-fold="" aria-expanded={showOld} onClick={() => setShowOld((v) => !v)} title="Questions from chats that are finished, archived or retired"
+            style={{ alignSelf: "flex-start", height: 24, padding: "0 10px", borderRadius: 6, fontSize: 11.5, fontWeight: 800, color: SOFT, background: "rgba(255,255,255,.06)", border: "1px solid rgba(255,255,255,.2)", cursor: "pointer" }}>{showOld ? "▾" : "▸"} Old chats ({old.length})</button>
+          {showOld ? old.map(box) : null}
+        </div>
+      ) : null}
     </div>
   );
 }
