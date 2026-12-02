@@ -59,7 +59,7 @@ import { bigOnOpen, picksAnswer, togglePick, withWordQuestions, useShownOption, 
 import { QuestionInChat } from "./coordpanel/QuestionInChat";
 import { Workspace } from "@/features/studio/Workspace";
 import { answeredHere, managerShown, readLanes, setPrivate, useLive, usePrivate } from "./feed";
-import { scrapWords } from "../hub/askState";
+import { MARKED, scrapWords } from "../hub/askState";
 import { badgeOf, scrub } from "./privacy";
 import { closeDock, closeManager, useAgents } from "./store";
 import { ColourDrop } from "./coordpanel/ColourDrop";
@@ -922,7 +922,7 @@ function chatOver(feed: LanesFeed | null, who: LaneChat): boolean {
   return !!feed?.coordinators.some((c) => c.retired && (c.id === who.id || c.chats.some((x) => x.id === who.id)));
 }
 /** The cube opened over the column: the things to look at, and the picture rounds (which open as slides). */
-function CubePage({ feed, chat, asks: waiting, onAsk, base, away, picked = null, onPick, onBack, onSlide, onCheck, onChoose, onDelete, slides = [], stack }: { /** 🧩 SETPICK 3: the open slides (for each one's thumbnail), and what the one card's presses do. */ slides?: Slide[]; /** 🧩 SETPICK 4 part G: what this cube holds, newest first (`cubesOf`), and how a question of it opens. */ asks: Ask[]; onAsk?: (id: string) => void; stack?: { shown: string | null; filled: boolean; onShow: (id: string) => void; onFill: (id: string, on: boolean) => void; onQuestion: (id: string) => void; onLine: (id: string) => void; /** 💬 QHUB6 Part 3. */ pinned: string | null; onPreview: (id: string | null) => void; onOpen: (sl: Slide) => void; /** 🔍 ONE TAKE */ onOpenOne?: (sl: Slide, key: string) => void; onAnswer: (sl: Slide, answer: string) => Promise<string>; /** ❓ QFIX2: Scrap all. */ onScrap: (sl: Slide, why: string) => Promise<string> }; feed: LanesFeed; chat: LaneChat; base: string; away?: boolean; picked?: string | null; onPick?: (id: string) => void; onBack: () => void; onSlide: (id: string) => void; onCheck: (id: string) => Promise<string>; onChoose: (roundId: string, key: string) => Promise<string>; onDelete: (id: string) => void }) {
+function CubePage({ feed, chat, asks: waiting, onAsk, base, away, picked = null, onPick, onBack, onSlide, onCheck, onChoose, onDelete, slides = [], stack }: { /** 🧩 SETPICK 3: the open slides (for each one's thumbnail), and what the one card's presses do. */ slides?: Slide[]; /** 🧩 SETPICK 4 part G: what this cube holds, newest first (`cubesOf`), and how a question of it opens. */ asks: Ask[]; onAsk?: (id: string) => void; stack?: { shown: string | null; filled: boolean; onShow: (id: string) => void; onFill: (id: string, on: boolean) => void; onQuestion: (id: string) => void; onLine: (id: string) => void; /** 💬 QHUB6 Part 3. */ pinned: string | null; onPreview: (id: string | null) => void; onOpen: (sl: Slide) => void; /** 🔍 ONE TAKE */ onOpenOne?: (sl: Slide, key: string) => void; onAnswer: (sl: Slide, answer: string) => Promise<string>; /** ❓ QFIX2: Scrap all. */ onScrap: (sl: Slide, why: string) => Promise<string>; /** ❓ QFIX2 item 8: Mark answered. */ onMark: (sl: Slide) => Promise<string> }; feed: LanesFeed; chat: LaneChat; base: string; away?: boolean; picked?: string | null; onPick?: (id: string) => void; onBack: () => void; onSlide: (id: string) => void; onCheck: (id: string) => Promise<string>; onChoose: (roundId: string, key: string) => Promise<string>; onDelete: (id: string) => void }) {
   const { checks } = cubeOf(feed, chat);
   const rounds = React.useMemo(() => waiting.flatMap((a) => (a.kind === "round" ? [a.r] : [])), [waiting]);
   const [said, setSaid] = React.useState<Record<string, string>>({});
@@ -964,7 +964,8 @@ function CubePage({ feed, chat, asks: waiting, onAsk, base, away, picked = null,
       {away && stack && boxes.length ? <QuestionStack boxes={boxes} open={stack.pinned} onPreview={stack.onPreview} onOpen={(id) => { const sl = boxSlides.get(id); if (sl) stack.onOpen(sl); }}
         onOpenOne={(id, key) => { const sl = boxSlides.get(id); if (!sl) return; if (stack.onOpenOne) stack.onOpenOne(sl, key); else stack.onOpen(sl); }}
         onChoose={(id, answer) => { const sl = boxSlides.get(id); return sl ? stack.onAnswer(sl, answer) : Promise.resolve("Not sent: that question is gone."); }}
-        onScrap={(id, why) => { const sl = boxSlides.get(id); return sl ? stack.onScrap(sl, why) : Promise.resolve("Not sent: that question is gone."); }} onLine={stack.onLine} /> : null}
+        onScrap={(id, why) => { const sl = boxSlides.get(id); return sl ? stack.onScrap(sl, why) : Promise.resolve("Not sent: that question is gone."); }}
+        onMark={(id) => { const sl = boxSlides.get(id); return sl ? stack.onMark(sl) : Promise.resolve("Not sent: that question is gone."); }} onLine={stack.onLine} /> : null}
       {/* 🧩 SETPICK 4 part G: undocked, the cube's written questions too, newest first, each opening as its question. */}
       {away ? null : waiting.flatMap((a, i) => (a.kind === "question" ? [(
         <Block key={a.id} kind="lantern" seed={a.id} at={i} data-manager-cube-question={a.id} className="flex items-center gap-2 rounded-lg" style={{ padding: "9px 12px" }}>
@@ -1661,6 +1662,22 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
       return c ? { code: c.code || c.name, icon: c.emoji ? iconOf(c.emoji) : "💬", tone: tones.get(c.id) ?? "#9fe3ff" } : null;
     }));
   }, [feed, tones]);
+  /* ❓ QFIX2 item 7 (J, 03:33: "there is no proper question page for these questions from the chats"): a round's
+     "Answer" in the Lanterns folder opens its whole question box (what it asks, every option with its picture, picks,
+     Send, Scrap all, Mark answered) in its chat's "To look at", with Files shut so it is in view. */
+  const boxWant = useAsks((x) => x.box);
+  React.useEffect(() => {
+    if (!boxWant) return;
+    const owner = [...cubes.entries()].find(([, list]) => list.some((a) => a.id === boxWant.id))?.[0];
+    const col = owner ? cols.find((c) => c.coord?.id === owner || c.panes.some((x) => x.id === owner)) : undefined;
+    if (!owner || !col) { useAsks.setState({ boxSaid: "That round is answered already, or its chat is gone." }); return; }
+    useAsks.setState({ boxSaid: "" });
+    useFiles.setState({ open: false });
+    setOpened({ col: col.id, kind: "cube", chat: owner });
+    const id = boxWant.id;
+    setTimeout(() => document.querySelector(`[data-qbox="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" }), 250);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [boxWant?.n]);
   const askWant = useAsks((x) => x.want);
   React.useEffect(() => {
     if (!askWant) return;
@@ -1732,6 +1749,14 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
       if (r) return r;
       /* ❓ QFIX2 item 6: kept in this browser, so it leaves every list now, whatever Helper J runs. */
       answeredHere(sl.id, answer);
+      if (pinnedAsk === sl.id) setPinnedAsk(null);
+      return "";
+    },
+    /* ❓ QFIX2 item 8 (J, 03:38: "I should ALSO be able to mark some of thes as already answered since none of them see
+       it yet"): closed here at once; its chat gets a note saying so (a Helper that cannot be reached does not keep it open). */
+    onMark: async (sl: Slide) => {
+      await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "note", target: sl.id, text: `J marked "${sl.title}" as already answered.` }, true).catch(() => null);
+      answeredHere(sl.id, MARKED);
       if (pinnedAsk === sl.id) setPinnedAsk(null);
       return "";
     },
@@ -2310,7 +2335,7 @@ function BoardStage({ wide, children }: { wide: boolean; children: React.ReactNo
   }, [wide]);
   if (!at) return null;
   return createPortal(
-    <div data-board-stage={wide ? "wide" : "board"} className="fixed z-[46] overflow-hidden" style={{ ...at, borderRadius: wide ? 14 : 0, transition: "left .35s ease, top .35s ease, width .35s ease, height .35s ease" }}>{children}</div>,
+    <div data-board-stage={wide ? "wide" : "board"} className="fixed z-[46] overflow-hidden" style={{ ...at, borderRadius: wide ? 14 : 0, /* ❓ QFIX2 item 10 (J, ~03:50: "weird overlap"): solid, so the page behind (Lanterns › Models) neither shows nor takes presses. */ background: "radial-gradient(120% 90% at 50% 0%, #1a1233 0%, #0b0818 55%, #05040b 100%)", isolation: "isolate", transition: "left .35s ease, top .35s ease, width .35s ease, height .35s ease" }}>{children}</div>,
     document.body,
   );
 }

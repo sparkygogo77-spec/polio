@@ -106,13 +106,14 @@ function keptRead(): Kept | null {
 /* ❓ QFIX2 item 6: the answers this browser gave fold into the feed (the Helper's own `foldAnswers`), so an answered
    round leaves everywhere at once even when J's Helper is older than answered.ts. */
 const parse = <T,>(k: string): T | null => { try { return JSON.parse(store(k) ?? "null") as T; } catch { return null; } };
-function hereNow(): ChoosePress[] {
+function hereNow(raw?: unknown): ChoosePress[] {
   if (typeof window === "undefined") return [];
   const now = Date.now();
-  return herePresses(readHere(store(HERE_KEY), now), parse("polio.verdicts"), parse("polio.verdict.sent"), now);
+  const rounds = raw && typeof raw === "object" ? (raw as { iterations?: unknown }).iterations : null;
+  return herePresses(readHere(store(HERE_KEY), now), parse("polio.verdicts"), rounds);
 }
 const feedOf = (k: Kept, asked = true): Feed => {
-  const here = hereNow();
+  const here = hereNow(k.raw.feed);
   return { feed: withBeats(readFeed(here.length ? foldAnswers(k.raw.feed, here) : k.raw.feed)!, k.raw.beats, k.raw.now ?? k.readAt), reached: true, base: k.base, readAt: k.readAt, asked };
 };
 /** ❓ QFIX2: J answered or scrapped a question here: keep it, and the feed drops it at once. */
@@ -148,8 +149,8 @@ export async function readLanes(): Promise<void> {
   if (!read?.raw.feed) { const h = await json(`${HELPER_ORIGIN}/lanes`); if (h) { read = h; viaHelper = true; } }
   const got = read?.raw ?? null;
   const base = viaHelper ? `${HELPER_ORIGIN}/lanes/file` : "/api/lanes/file";
-  /* ❓ QFIX2: a Pick settling (SETTLE_MS) changes what is folded in, so it counts as a change too. */
-  const parts = read ? sameParts(read.text) + JSON.stringify(hereNow()) : "";
+  /* ❓ QFIX2: a judgement or an answer given here changes what is folded in, so it counts as a change too. */
+  const parts = read ? sameParts(read.text) + JSON.stringify(hereNow(read.raw.feed)) : "";
   const was = useLive.getState().lanes;
   if (got && parts === lastParts && was.feed && was.base === base) {
     /* Nothing changed: the same feed object stays, so nothing that reads it draws again; only when it was read moves. */

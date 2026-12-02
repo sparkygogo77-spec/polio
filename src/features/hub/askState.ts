@@ -47,22 +47,34 @@ export function askWords(look: AskLook, answer?: string): string {
 /* ------------------------------------------------------------ ❓ QFIX2: answers this browser already gave */
 
 /**
- * ❓ QFIX2 item 6 (J, 2 Dec 03:19-03:20: "provided my answers here already", "answered this one aswell"): J's Helper on
- * his PC was the 28 Nov build, from before QFIX's answered.ts, so a round J answered (a choose press, a Pick) went on
- * reading "waiting" until a coordinator wrote its `chosen`. The Builder now folds in the answers THIS browser gave,
- * as presses for the same `foldAnswers` the Helper uses, so they leave at once with any Helper:
+ * ❓ QFIX2 items 6 and 8: ONE answer store, read by every place a question shows.
  *
- *   here      answers and scraps sent from the question boxes (`polio.asks.answered`), as soon as they landed;
- *   verdicts  a Pick J pressed on a round's take (`polio.verdicts`), once it is SETTLE_MS old (time to pick several);
- *   sent      a Pick the verdict outbox saw land (`polio.verdict.sent`).
+ * Item 6 (J, 2 Dec 03:19-03:20: "provided my answers here already"): J's Helper on his PC was the 28 Nov build, from
+ * before QFIX's answered.ts, so a round J answered went on reading "waiting" until a coordinator wrote its `chosen`.
+ * Item 8 (J, 03:38: "i judged l1 through l4 and the quetions dont recognize it ever … these are all iterations to be
+ * judged, NOT choices … I should ALSO be able to mark some of thes as already answered"): a round of takes is judged
+ * take by take, and the questions must see those judgements.
+ *
+ * The store is what J already writes, keyed by round id + option key, never by place:
+ *   verdicts  every Pick / Bad attempt / Try again (`polio.verdicts`: round id → option key → level). The model view
+ *             files a take under its round (`roundOfTake`), the round view and the question boxes under the round;
+ *   row       a coordinator's copy on the round's row in the feed (`verdicts: { L1: "Pick: …", L3: "Bad attempt" }`);
+ *   here      answers, scraps and "Mark answered" sent from the question boxes (`polio.asks.answered`).
+ * `judgedOf` reads one round from it; `herePresses` turns it into presses for the Helper's own `foldAnswers`, so a round
+ * leaves every list when it is answered here, scrapped, marked answered, or every take of it is judged.
  */
 export const HERE_KEY = "polio.asks.answered";
-export const SETTLE_MS = 10 * 60_000;
 export const HERE_KEEP_MS = 14 * 24 * 60 * 60_000;
 /** The words a Scrap all sends as the answer: none of the options, try again. */
 export const SCRAP_ANSWER = "none of these, try again";
+/** What "Mark answered" keeps: J closed it by hand. */
+export const MARKED = "marked answered";
+/** A round whose every take is judged and none picked closes with this. */
+export const ALL_JUDGED = "all judged";
 export interface HereRow { id: string; answer: string; at: number }
 export type ChoosePress = { kind: "choose"; target: string; option: string };
+export type Judge = "pick" | "bad" | "again";
+export interface Judged { marks: Record<string, Judge>; judged: number; of: number; done: boolean; answer: string }
 
 export function readHere(raw: string | null, now: number): HereRow[] {
   try {
@@ -73,20 +85,49 @@ export function readHere(raw: string | null, now: number): HereRow[] {
 /** The list with this answer added (one row a question; the newest wins), last 300. */
 export const addHere = (rows: readonly HereRow[], row: HereRow): HereRow[] => [...rows.filter((r) => r.id !== row.id), row].slice(-300);
 
-/** Every answer this browser knows of, as choose presses for `foldAnswers` (helper/server/answered.ts). */
-export function herePresses(here: readonly HereRow[], verdicts: unknown, sent: unknown, now: number): ChoosePress[] {
-  const out: ChoosePress[] = here.map((r) => ({ kind: "choose", target: r.id, option: r.answer }));
-  if (verdicts && typeof verdicts === "object") {
-    for (const [q, opts] of Object.entries(verdicts as Record<string, unknown>)) {
-      if (!opts || typeof opts !== "object") continue;
-      for (const [key, v] of Object.entries(opts as Record<string, { level?: unknown; at?: unknown }>)) {
-        const t = typeof v?.at === "string" ? Date.parse(v.at) : NaN;
-        if (v?.level === "pick" && Number.isFinite(t) && now - t >= SETTLE_MS) out.push({ kind: "choose", target: q, option: key });
-      }
+/** A level as the verdict store or a row's words write it ("Pick: fastest", "Bad attempt", "Try again"). */
+export function judgeOf(v: unknown): Judge | null {
+  const s = typeof v === "string" ? v : v && typeof v === "object" ? (v as { level?: unknown }).level : null;
+  if (typeof s !== "string") return null;
+  const t = s.trim().toLowerCase();
+  return t === "pick" || t.startsWith("pick:") ? "pick" : t === "bad" || t.startsWith("bad") ? "bad" : t === "again" || t.startsWith("try again") ? "again" : null;
+}
+/**
+ * One round from the store: each option's judgement (keys as the round writes them), how many are judged, and its
+ * answer when it has one (sent here or marked answered: `done` with `answer`; every take judged: `done`).
+ */
+export function judgedOf(id: string, keys: readonly string[], verdicts: unknown, here: readonly HereRow[] = [], row?: unknown): Judged {
+  const marks: Record<string, Judge> = {};
+  const fill = (src: unknown) => {
+    if (!src || typeof src !== "object") return;
+    for (const [k, v] of Object.entries(src as Record<string, unknown>)) {
+      const key = keys.find((x) => x.toLowerCase() === k.toLowerCase()), j = judgeOf(v);
+      if (key && j && !marks[key]) marks[key] = j;
     }
-  }
-  if (Array.isArray(sent)) for (const s of sent as { question?: unknown; option?: unknown; level?: unknown; at?: unknown }[]) {
-    if (s && s.level === "pick" && typeof s.question === "string" && typeof s.option === "string" && typeof s.at === "number" && now - s.at >= SETTLE_MS) out.push({ kind: "choose", target: s.question, option: s.option });
+  };
+  fill(verdicts && typeof verdicts === "object" ? (verdicts as Record<string, unknown>)[id] : null);
+  fill(row);
+  const said = here.find((r) => r.id === id)?.answer ?? "";
+  /* Keys sent from a box ("B, D") are Picks. */
+  for (const k of said.split(",").map((x) => x.trim())) { const key = keys.find((x) => x.toLowerCase() === k.toLowerCase()); if (key) marks[key] = "pick"; }
+  const judged = keys.filter((k) => marks[k]).length, of = keys.length;
+  const picks = keys.filter((k) => marks[k] === "pick");
+  const all = of > 0 && judged === of;
+  return { marks, judged, of, done: !!said || all, answer: said || (all ? (picks.length ? picks.join(", ") : ALL_JUDGED) : "") };
+}
+
+/** A round as the raw feed has it, enough to judge it. */
+type RawRound = { id?: unknown; options?: unknown; verdicts?: unknown };
+const keysOf = (r: RawRound): string[] => (Array.isArray(r.options) ? r.options.map((o) => (o && typeof o === "object" ? (o as { key?: unknown }).key : null)).filter((k): k is string => typeof k === "string") : []);
+
+/** Every answer the store holds, as choose presses for `foldAnswers` (helper/server/answered.ts). */
+export function herePresses(here: readonly HereRow[], verdicts: unknown, rounds: unknown): ChoosePress[] {
+  const out: ChoosePress[] = here.map((r) => ({ kind: "choose", target: r.id, option: r.answer }));
+  const sent = new Set(here.map((r) => r.id));
+  for (const r of Array.isArray(rounds) ? (rounds as RawRound[]) : []) {
+    if (!r || typeof r.id !== "string" || sent.has(r.id)) continue;
+    const j = judgedOf(r.id, keysOf(r), verdicts, [], r.verdicts);
+    if (j.done) out.push({ kind: "choose", target: r.id, option: j.answer });
   }
   return out;
 }
