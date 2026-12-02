@@ -30,15 +30,28 @@ export class GenWorld {
   readonly water: THREE.Mesh | null = null;
   private at = "";
   built = 0;
+  /** 🌊 SIMVIEW2 (J, 2 Dec: "generate as big of an area as i need"): how many chunks out from the middle are built. */
+  radius = RADIUS;
 
   constructor(readonly ground: Ground, readonly seed = 5) {
     this.group.name = `gen_${ground}`;
     if (ground === "sea") {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(CHUNK * (RADIUS * 2 + 3), CHUNK * (RADIUS * 2 + 3)).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: "#2f7fb0", transparent: true, opacity: 0.55, roughness: 0.15, side: THREE.DoubleSide, depthWrite: false }));
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(CHUNK, CHUNK).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: "#2f7fb0", transparent: true, opacity: 0.55, roughness: 0.15, side: THREE.DoubleSide, depthWrite: false }));
       m.name = "gen_water";
+      m.scale.set(RADIUS * 2 + 3, 1, RADIUS * 2 + 3);
       this.water = m;
       this.group.add(m);
     }
+  }
+
+  /** A bigger or smaller area: chunks out from the middle (1 to 12); built at once round the last spot. */
+  setRadius(r: number, x: number, z: number): boolean {
+    const n = Math.max(1, Math.min(12, Math.round(r)));
+    if (n === this.radius) return false;
+    this.radius = n;
+    this.water?.scale.set(n * 2 + 3, 1, n * 2 + 3);
+    this.at = "";
+    return this.follow(x, z);
   }
 
   /** The ground's top under a spot (a block's top face; whole blocks). */
@@ -50,11 +63,11 @@ export class GenWorld {
     const key = `${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`;
     if (key === this.at) return false;
     this.at = key;
-    const want = new Set(chunksAround(x, z).map(([a, b]) => `${a},${b}`));
+    const want = new Set(chunksAround(x, z, this.radius).map(([a, b]) => `${a},${b}`));
     for (const [k, o] of this.chunks) {
       const [a, b] = k.split(",").map(Number) as [number, number];
       const [ca, cb] = key.split(",").map(Number) as [number, number];
-      if (Math.max(Math.abs(a - ca), Math.abs(b - cb)) > RADIUS + 1) { this.drop(o); this.chunks.delete(k); }
+      if (Math.max(Math.abs(a - ca), Math.abs(b - cb)) > this.radius + 1) { this.drop(o); this.chunks.delete(k); }
     }
     for (const k of want) if (!this.chunks.has(k)) { const [a, b] = k.split(",").map(Number) as [number, number]; const c = this.build(a, b); this.chunks.set(k, c); this.group.add(c); }
     return true;

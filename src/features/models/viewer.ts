@@ -26,6 +26,7 @@ import { Pace, Sun, SUN_DIR, watchInFrame } from "./engine/sun";
 import { GenWorld } from "./genWorld";
 import { Guest, bodyRadius, setPieces, type GuestState } from "@/features/creatures/guest";
 import { separate, spots, type Body } from "@/features/creatures/herd";
+import { actBy, deathClip, fastMove, freshStatus, hit, moveFor, restBy, revive, speedBy, type Mood, type Status } from "@/features/creatures/status";
 import { groupKey } from "./clipGroups";
 
 export type ViewName = "front" | "back" | "right" | "left" | "top" | "bottom";
@@ -771,10 +772,11 @@ export class ModelStage {
   private lifeMove(name?: string) {
     const L = this.life, w = this.world;
     if (!L || !w) return;
-    const m = name ?? (L.r() < 0.7 ? [...L.sort.moves].sort((a, b) => (L.sort.speed[a] ?? 0) - (L.sort.speed[b] ?? 0))[0] : pick(L.r, L.sort.moves));
+    if (this.status.dead) return;
+    const m = name ?? (fastMove(this.status.mood) ? moveFor(L.sort.moves, L.sort.speed, true) : L.r() < 0.7 ? [...L.sort.moves].sort((a, b) => (L.sort.speed[a] ?? 0) - (L.sort.speed[b] ?? 0))[0] : pick(L.r, L.sort.moves));
     if (!m) { this.lifeRest(); return; }
     L.state = "move";
-    L.speed = L.sort.speed[m] ?? 1;
+    L.speed = (L.sort.speed[m] ?? 1) * speedBy(this.status.mood);
     /* An endless world: each leg sets off from where it is, so it roams on (never walks off: the ground is made as it goes). */
     if (this.gen) L.home.copy(w.base);
     L.target = wanderTo(L.r, L.home.toArray(), w.base.toArray(), { min: w.bounds.min, max: w.bounds.max }, w.margin + 1, L.reach);
@@ -788,7 +790,7 @@ export class ModelStage {
     if (!r) { this.lifeMove(); return; }
     L.state = "rest";
     L.target = null;
-    L.restLeft = seconds ?? restFor(L.r);
+    L.restLeft = seconds ?? restBy(this.status.mood, restFor(L.r));
     this.setBase(r);
   }
 
@@ -834,7 +836,7 @@ export class ModelStage {
   /** Each frame: the brain walks, turns and rests the creature; acts come on their own now and then; the layers play on top. */
   private stepLife(dt: number) {
     const L = this.life, w = this.world, root = this.root;
-    if (!L || !w || !root) return;
+    if (!L || !w || !root || this.status.dead) return;
     const pace = this.mixer?.timeScale ?? 1, t = dt * pace;
     if (L.state === "move" && L.target) {
       const p = w.base, dx = L.target[0] - p.x, dz = L.target[1] - p.z, far = Math.hypot(dx, dz);
@@ -851,7 +853,7 @@ export class ModelStage {
     } else if (L.auto) { L.restLeft -= t; if (L.restLeft <= 0) this.lifeMove(); }
     if (L.auto) {
       L.actLeft -= t;
-      if (L.actLeft <= 0) { L.actLeft = actAfter(L.r); const a = pick(L.r, L.sort.acts); if (a && !L.layers.size) this.layerClip(a); }
+      if (L.actLeft <= 0) { L.actLeft = actBy(this.status.mood, actAfter(L.r)); const a = pick(L.r, L.sort.acts); if (a && !L.layers.size) this.layerClip(a); }
     }
     root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), L.heading - L.forward);
     /* The layers blend from the pose the base just put on (not the file's rest pose), so a fade never snaps to a T-pose. */
@@ -1010,6 +1012,42 @@ export class ModelStage {
     this.camera.position.add(d);
     this.controls.target.add(d);
     this.dirty = true;
+  }
+
+  /* ------------------------------------------------------------------ 🌊 SIMVIEW2: the Creatures room's statuses */
+
+  private status: Status = freshStatus();
+  statusNow(): Status { return { ...this.status }; }
+  setMood(m: Mood) {
+    this.status.mood = m;
+    const L = this.life;
+    if (L) { if (L.state === "rest") L.restLeft = Math.min(L.restLeft, restBy(m, 3)); L.actLeft = Math.min(L.actLeft, actBy(m, 4)); }
+    this.dirty = true;
+  }
+  /** Its death clip once (it stays on the last frame), its life stopped; nothing more moves it. */
+  private dieNow() {
+    const L = this.life, w = this.world;
+    if (!L || !w || !this.mixer) return;
+    for (const a of L.layers.values()) a.stop();
+    L.layers.clear();
+    this.mixer.stopAllAction();
+    L.base = null; L.target = null;
+    const d = deathClip(w.clips.map((c) => c.name));
+    const clip = d ? this.inPlaceOf(d) : null;
+    if (clip) { const a = this.mixer.clipAction(clip).reset().setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; a.play(); this.clips = [clip]; L.baseName = d!; }
+    else L.baseName = "";
+  }
+  revive() {
+    revive(this.status);
+    const L = this.life;
+    if (L) { this.mixer?.stopAllAction(); L.base = null; this.lifeRest(2); }
+    this.dirty = true;
+  }
+  /** J (2 Dec: "generate as big of an area as i need"): chunks out from the middle (1 = 96 blocks across … 12 = 800). */
+  worldSize(): number | null { return this.gen?.radius ?? null; }
+  setWorldSize(r: number) {
+    const t = this.controls.target;
+    if (this.gen?.setRadius(r, t.x, t.z)) { this.whole.radius = Math.max(140, (this.gen.radius * 2 + 1) * 32 * 0.75); this.controls.maxDistance = Math.max(this.controls.maxDistance, this.whole.radius * 2); this.sun.stale = true; this.dirty = true; }
   }
 
   /** 🌊 SIMVIEW: what the creature's life is doing now (tests, the pane). */
@@ -1266,8 +1304,10 @@ export class ModelStage {
 
   hurt(): boolean {
     const w = this.world;
-    if (!w || !this.root) return false;
+    if (!w || !this.root || this.status.dead) return false;
     w.hurtAt = performance.now();
+    /* 🌊 SIMVIEW2 (the Creatures room's health): each hit takes some; at none it dies. */
+    if (this.life && hit(this.status)) { this.flashHurt(); this.dieNow(); this.dirty = true; return true; }
     const clip = hurtClip(w.clips);
     /* 🌊 SIMVIEW: in its life the hurt plays on top of what it does, and it carries on. */
     if (clip && this.life) this.layerClip(clip.name);
