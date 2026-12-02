@@ -38,13 +38,19 @@ import { takePending } from "./open";
 import { BlenderTools } from "./BlenderTools";
 import { BehaviourPane, type Sandbox } from "@/features/hub/BehaviourPane";
 import { useSandbox } from "@/features/creatures/sandbox";
-import type { Scene } from "@/features/creatures/scenes";
-import { sizeCalls } from "@/features/creatures/sizes";
 import { simFor } from "@/features/hub/hubData";
 import { pathOf } from "@/features/hub/simStudio";
 import { glowUrl } from "@/features/hub/glow";
 import { linkStep, shareFrames, trioStep, useCompare } from "../split/compare";
-import { addFloating, bringToCentre, centreOf, focusOf, setColumns, readCameraWith, takeCarried, besideFloating, focusFloating, loadFloating, moveFloating, registerSink, removeFloating, selectFloating, setStageBg, settleFloating, keepView, readView, keepMarks, readMarks, takePendingView, useLostView, STAGE_BGS, bgFill, sourceOf, stepModel, useFloatModels, viewModel, type FloatModel, type FloatSource, type StageBg } from "./store";
+import { addFloating, bringToCentre, centreOf, focusOf, readCameraWith, takeCarried, loadFloating, moveFloating, registerSink, removeFloating, selectFloating, setStageBg, settleFloating, keepView, readView, keepMarks, readMarks, takePendingView, useLostView, STAGE_BGS, bgFill, sourceOf, stepModel, useFloatModels, viewModel, type FloatModel, type FloatSource } from "./store";
+import { boardHooks } from "./hooks/board";
+import { marksHooks } from "./hooks/marks";
+import { flyHooks } from "./hooks/fly";
+import { sandboxHooks } from "./hooks/sandbox";
+import { placesHooks } from "./hooks/places";
+import { takesHooks } from "./hooks/takes";
+import { fightsHooks } from "./hooks/fights";
+import { sensesHooks } from "./hooks/senses";
 
 type Live = { stage: ModelStage; mark: Mark3d };
 const live = new Map<string, Live>();
@@ -74,163 +80,15 @@ function toSandbox(src: FloatSource): string | null {
   return head.id;
 }
 
+/** 🧩 STAGESPLIT: what the hook groups in `float/hooks/` borrow from this file. */
+function hookCtx(page: () => Box | null) {
+  return { live, page, toSandbox };
+}
+export type HookCtx = ReturnType<typeof hookCtx>;
+
 function installHook(page: () => Box | null) {
-  (window as unknown as { __floatModels?: unknown }).__floatModels = {
-    add: (list: FloatSource[], at?: { x: number; y: number }) => {
-      const p = page();
-      return addFloating(list, at ?? (p ? { x: p.x + p.w + 300, y: p.y + 260 } : { x: 300, y: 260 }), p);
-    },
-    list: () => useFloatModels.getState().models.map((m) => ({ ...m })),
-    page,
-    ready: (id: string) => !!live.get(id)?.mark.surface?.triangles,
-    corrections: (id: string) => JSON.parse(JSON.stringify(live.get(id)?.mark.corrections ?? [])),
-    overlay: (id: string) => live.get(id)?.stage.overlay.children.length ?? 0,
-    spin: (id: string, deg: number) => live.get(id)?.stage.spin(deg),
-    camera: (id: string) => live.get(id)?.stage.cameraInfo() ?? null,
-    /* 🏠 HUB 5: the creature's own scene round it, and each clip's measured speed. */
-    world: (id: string) => live.get(id)?.stage.worldState() ?? null,
-    /* 🎬 SIMONE: the size the pane set (tests). */
-    size: (id: string) => live.get(id)?.stage.sizeNow() ?? null,
-    shatter: (id: string) => live.get(id)?.stage.shatterState() ?? null,
-    glow: (id: string) => live.get(id)?.stage.glowNow() ?? null,
-    playOnly: (id: string, name: string) => live.get(id)?.stage.playOnly(name),
-    moves: (id: string) => live.get(id)?.stage.clipMoves() ?? {},
-    /* 🌊 SIMVIEW (tests/simview-live.mjs): the creature's life in its world, and the ☀ shaders. */
-    life: (id: string) => live.get(id)?.stage.lifeState() ?? null,
-    shaders: (id: string) => live.get(id)?.stage.shadersNow() ?? null,
-    gen: (id: string) => live.get(id)?.stage.genState() ?? null,
-    /* 🎥 TAKEVIEW (tests/takeview.mjs): takes side by side, the centre, what a take shows, the swap. */
-    takes: (ids: string[]) => setColumns(ids.map((id) => ({ kind: "model" as const, id }))),
-    take: (id: string) => {
-      const st = live.get(id)?.stage;
-      if (!st) return null;
-      const p = st.camera.position, t = st.controls.target, tl = st.timeline();
-      return { show: st.show, climax: st.climax(), frame: st.frameBox(), shared: st.sharedFrame(), pos: [p.x, p.y, p.z], target: [t.x, t.y, t.z], dist: p.distanceTo(t), driven: st.controls.enabled, time: tl?.time ?? null, follow: st.follow, hidden: st.hiddenInFirst() };
-    },
-    toCentre: (i: number) => bringToCentre(i),
-    bodyParts: (id: string) => live.get(id)?.stage.bodyParts() ?? [],
-    /* 🎛 ROUNDDESK (tests/rounddesk.mjs): the take's materials and their colours now. */
-    materials: (id: string) => live.get(id)?.stage.materials() ?? [],
-    /* 🚀 RENDERFIX (tests/renderfix.mjs): a part's own colours. */
-    partColours: (id: string, mesh: string) => live.get(id)?.stage.partColours(mesh) ?? null,
-    holdAt: (id: string, seconds: number) => { const st = live.get(id)?.stage; if (st) { st.seek(seconds); st.paused = true; st.dirty = true; } },
-    follow: (id: string, code: "1P" | "3P-BACK" | "3P-FRONT" | null) => live.get(id)?.stage.setFollow(code),
-    /** The canvas's alpha at a fraction of its box (0 = clear). */
-    alphaAt: (id: string, fx: number, fy: number) => {
-      const c = live.get(id)?.stage.renderer.domElement;
-      if (!c) return null;
-      live.get(id)!.stage.draw();
-      const o = document.createElement("canvas");
-      o.width = c.width; o.height = c.height;
-      const g = o.getContext("2d")!;
-      g.drawImage(c, 0, 0);
-      return g.getImageData(Math.min(c.width - 1, Math.floor(fx * c.width)), Math.min(c.height - 1, Math.floor(fy * c.height)), 1, 1).data[3];
-    },
-    remove: (id: string) => removeFloating(id),
-    /* ⚙ ENGINE (tests/engine.mjs): what a view did (frames, shadow maps, in frame), the sun, and a pixel of the model. */
-    engine: (id: string) => live.get(id)?.stage.engineStats() ?? null,
-    lookAtSun: (id: string) => live.get(id)?.stage.lookAtSun(),
-    pixelAt: (id: string, p: [number, number, number]) => live.get(id)?.stage.pixelAt(p) ?? null,
-    /** 🐢 STUTTER: what the model's renderer holds on the GPU now (tests/stutter.mjs). */
-    memory: (id: string) => { const r = live.get(id)?.stage.renderer; return r ? { geometries: r.info.memory.geometries, textures: r.info.memory.textures, programs: r.info.programs?.length ?? 0 } : null; },
-    /* 🏮 MODELBOARD: open one in view (the C-Panel's press), step on, play / pause, the background round. */
-    view: (src: FloatSource) => toSandbox(src) ?? viewModel(src, page()),
-    /* 🌊 SIMVIEW2 step 0 (J: "each round just put all of the models into the same sandbox"): the first opens in view, the
-       rest stand beside it in its world; the sandbox's models, where each stands and what each does (tests/simview2-live.mjs). */
-    sandbox: (list: FloatSource[]) => { const [first, ...rest] = list; if (!first?.url) return null; useSandbox.getState().open(first.url, rest.filter((x) => !!x.url).map((x) => ({ name: x.name, url: x.url! }))); return viewModel(first, page()); },
-    sandboxState: (id: string) => { const st = live.get(id)?.stage; const sb = useSandbox.getState(); return st ? { main: sb.main, selected: sb.selected, members: sb.guests.map((g) => g.id), mainAt: st.whereIs("main"), mainRadius: st.mainRadius(), guests: st.guestsState() } : null; },
-    sandboxAdd: (src: { name: string; url: string }) => useSandbox.getState().add(src),
-    sandboxSwap: (member: string, src: { name: string; url: string }) => useSandbox.getState().swap(member, src),
-    sandboxRemove: (member: string) => useSandbox.getState().remove(member),
-    sandboxSelect: (member: string) => useSandbox.getState().select(member),
-    walkTo: (id: string, member: string, x: number, z: number) => live.get(id)?.stage.walkTo(member, x, z) ?? false,
-    guestPlay: (id: string, member: string, clip: string) => live.get(id)?.stage.guest(member)?.play(clip),
-    /* 🌊 SIMVIEW3: scenario buttons, click-to-attack, the fish, what a model is up to (tests/simview3-live.mjs). */
-    scene: (id: string, member: string, s: Scene, part?: string) => live.get(id)?.stage.doScene(member, s, part) ?? false,
-    attack: (id: string, member: string, target: string, kind?: "fight" | "chase" | "flee") => live.get(id)?.stage.attack(member, target, kind) ?? false,
-    fish: (id: string) => live.get(id)?.stage.fishState() ?? null,
-    mainNow: (id: string) => live.get(id)?.stage.mainNow() ?? null,
-    sizeCalls: () => sizeCalls(),
-    /* ⚔ FIGHTS (tests/fights-live.mjs): sides, a brawl, the fights now, camera shake, rings, slow motion, the replay. */
-    matchup: (id: string, a: string[], b: string[]) => live.get(id)?.stage.matchup(a, b) ?? false,
-    brawl: (id: string) => live.get(id)?.stage.brawl() ?? 0,
-    fightState: (id: string) => live.get(id)?.stage.fightState() ?? null,
-    /* 🦅 PLAYIN (tests/playin-live.mjs): fly or walk from the camera, keys held, land, the camera now. */
-    fly: (id: string, mode?: "fly" | "walk") => live.get(id)?.stage.fly(mode) ?? false,
-    land: (id: string, back?: boolean) => live.get(id)?.stage.land(back) ?? false,
-    flyState: (id: string) => live.get(id)?.stage.flyState() ?? null,
-    flyKeys: (id: string, keys: string[], speed?: number) => { const f = live.get(id)?.stage.flyer; if (!f) return false; f.held = new Set(keys); if (speed) f.speed = speed; live.get(id)?.stage.rest(false); return true; },
-    ping: (id: string, member: string, x: number, z: number) => live.get(id)?.stage.ping(member, x, z) ?? 0,
-    pingState: (id: string) => live.get(id)?.stage.pingState() ?? null,
-    farState: (id: string) => live.get(id)?.stage.farState() ?? null,
-    /* 🔮 FABLEVIEW: programs compiled ahead of the frame (how many times, and whether one is under way), and frames drawn. */
-    warmState: (id: string) => live.get(id)?.stage.warmState() ?? null,
-    pose: (id: string) => live.get(id)?.stage.cameraPose() ?? null,
-    fightSet: (id: string, o: { shake?: "off" | "low" | "full"; rings?: [string, boolean]; slow?: boolean; replay?: boolean; freeze?: boolean; endReplay?: boolean }) => {
-      const st = live.get(id)?.stage;
-      if (!st) return false;
-      if (o.shake) st.setShake(o.shake);
-      if (o.rings) st.setRings(o.rings[0], o.rings[1]);
-      if (o.slow !== undefined) st.setSlow(o.slow);
-      if (o.endReplay) st.endReplay();
-      return o.replay ? st.replayLastHit({ freeze: o.freeze }) : true;
-    },
-    /* 👁 SENSES (tests/senses-live.mjs): one creature's senses, J's values, a handle dragged, the Settings. */
-    senseState: (id: string, member = "main") => live.get(id)?.stage.senseState(member) ?? null,
-    senseSet: (id: string, member: string, o: { see?: number; width?: number; hear?: number; reach?: number } | null) => { live.get(id)?.stage.setSense(member, o); return live.get(id)?.stage.senseState(member) ?? null; },
-    senseLook: (id: string, member: string) => live.get(id)?.stage.lookAtSense(member) ?? false,
-    senseDrag: (id: string, member: string, kind: "see" | "width" | "hear" | "reach", p: [number, number, number]) => live.get(id)?.stage.dragSense(member, kind, p) ?? null,
-    tuneSet: (id: string, t: Record<string, number> | null) => { live.get(id)?.stage.setTuning(t); return live.get(id)?.stage.tuning() ?? null; },
-    /* The Creatures room's statuses per model, and the world's size (tests/simview2-live.mjs). */
-    status: (id: string, member = "main") => { const st = live.get(id)?.stage; return member === "main" ? st?.statusNow() ?? null : st?.guest(member)?.stateNow().status ?? null; },
-    mood: (id: string, member: string, m: "calm" | "hunting" | "enraged") => { const st = live.get(id)?.stage; if (member === "main") st?.setMood(m); else st?.guest(member)?.setMood(m); },
-    hurtMember: (id: string, member: string) => { const st = live.get(id)?.stage; return member === "main" ? st?.hurt() ?? false : st?.guest(member)?.hurt() ?? false; },
-    revive: (id: string, member: string) => { const st = live.get(id)?.stage; if (member === "main") st?.revive(); else st?.guest(member)?.revive(); },
-    /* J (2 Dec: "why is the spider still floating"): each model's lowest foot above the ground under it (0 = standing). */
-    feet: (id: string) => { const st = live.get(id)?.stage; return st ? { main: st.feetNow(), guests: st.guestFeet() } : null; },
-    /* 🌳 BIOMES: the loaded place (its blocks, ground and mobs at a spot), or null in the generated world. */
-    place: (id: string, x = 0, z = 0) => live.get(id)?.stage?.placeState(x, z) ?? null,
-    worldSize: (id: string, r?: number) => { const st = live.get(id)?.stage; if (st && typeof r === "number") st.setWorldSize(r); return st?.worldSize() ?? null; },
-    step: (id: string, by: number) => {
-      const m = useFloatModels.getState().models.find((x) => x.id === id);
-      const next = m?.url ? stepFrom(readCycle(), m.url, by) : null;
-      return next ? stepModel(id, { ...next, project: m!.project, ext: m!.ext }, page()) : null;
-    },
-    timeline: (id: string) => live.get(id)?.stage.timeline() ?? null,
-    pause: (id: string, on: boolean) => { const st = live.get(id)?.stage; if (st) { st.paused = on; st.dirty = true; } },
-    bg: (b?: StageBg) => { if (b) setStageBg(b); return useFloatModels.getState().bg; },
-    floor: (id: string) => live.get(id)?.stage.floorState() ?? null,
-    /* 🔭 MODELFOCUS: one model alone and fixed over the board, and the frame moved (tests/modelfocus.mjs). */
-    focus: (id: string | null) => focusFloating(id),
-    focused: () => useFloatModels.getState().focused,
-    /* Part 2: side by side. */
-    beside: (col: Parameters<typeof besideFloating>[0]) => besideFloating(col),
-    columns: () => JSON.parse(JSON.stringify({ columns: useFloatModels.getState().columns, sizes: useFloatModels.getState().sizes })),
-    pan: (id: string, dx: number, dy: number) => live.get(id)?.stage.pan(dx, dy),
-    /* 💡 LIGHTLOOP: how marks sit, and the checks (tests/light-loop.mjs). */
-    strokes: (id: string) => live.get(id)?.mark.strokeIds() ?? [],
-    setAdhere: (id: string, mode: Adhere) => live.get(id)?.mark.setAdhere(mode),
-    inkCheck: (id: string) => live.get(id)?.mark.inkCheck() ?? null,
-    drawnCheck: (id: string, stroke: number) => live.get(id)?.mark.drawnCheck(stroke) ?? null,
-    paneCheck: (id: string, stroke: number) => live.get(id)?.mark.paneCheck(stroke) ?? null,
-    away: (id: string) => live.get(id)?.mark.awayMarks() ?? [],
-    backTo: (id: string, stroke: number) => live.get(id)?.mark.backTo(stroke),
-    /* ✏ MARKPROMPT (tests/markprompt.mjs): the take's clock, and the marks' words boxes in the scene. */
-    takeTime: (id: string) => live.get(id)?.stage.takeTime() ?? null,
-    takeTo: (id: string, seconds: number) => { const st = live.get(id)?.stage; if (st) { st.seek(seconds); st.paused = true; st.dirty = true; } },
-    wordSpots: (id: string) => live.get(id)?.mark.wordSpots() ?? [],
-    /* 🎯 MARKVIEW: a mark's added views, and the record a Send carries (tests/markview.mjs). */
-    addView: (id: string, stroke: number) => live.get(id)?.mark.addView(stroke) ?? 0,
-    goView: (id: string, stroke: number, at: number) => live.get(id)?.mark.goView(stroke, at),
-    payload: async (id: string) => { const mk = live.get(id)?.mark; if (!mk) return null; const p = await mk.payload(""); return JSON.parse(JSON.stringify(p)); },
-    /* The light and what plays: the rig Blender rebuilds, the clips and the charge, a still of one moment. */
-    rig: (id: string) => live.get(id)?.stage.rig() ?? null,
-    playing: (id: string) => live.get(id)?.stage.playing() ?? null,
-    seek: (id: string, seconds: number) => { const st = live.get(id)?.stage; if (st?.charge) { st.charge.seek(seconds); st.dirty = true; } return st?.charge?.state() ?? null; },
-    hold: (id: string, on: boolean) => { const st = live.get(id)?.stage; if (st?.charge) st.charge.held = on; },
-    /** The canvas as it is now (a PNG data URL), drawn fresh. */
-    still: (id: string) => { const st = live.get(id)?.stage; if (!st) return null; st.draw(); return st.renderer.domElement.toDataURL("image/png"); },
-  };
+  const c = hookCtx(page);
+  (window as unknown as { __floatModels?: unknown }).__floatModels = { ...boardHooks(c), ...marksHooks(c), ...flyHooks(c), ...sandboxHooks(c), ...placesHooks(c), ...takesHooks(c), ...fightsHooks(c), ...sensesHooks(c) };
 }
 
 function FloatModelView({ m, zoom, selected, focused, side = false }: { m: FloatModel; zoom: number; selected: boolean; focused: boolean; side?: boolean }) {

@@ -1,0 +1,173 @@
+/**
+ * 🧩 STAGESPLIT: What each creature sees, hears and feels, the bodies kept apart, and the sense shapes you drag.
+ * Moved out of `viewer.ts` unchanged: each function runs as a ModelStage method (`this` is the stage), and
+ * ModelStage keeps a one-line stand-in that calls it, so callers and test hooks see the same stage as before.
+ */
+import { type V3 } from "@/features/hub/simRules";
+import * as THREE from "three";
+import { STAGE_PIECE, type Other } from "@/features/creatures/guest";
+import { holdOn, massOf, ringsOf } from "@/features/creatures/fight";
+import { MC_TUNE, TUNE, perceive, sensesDefault, sensesOf, setTune, type SenseOverride, type Senses, type Tune } from "@/features/creatures/senses";
+import { rigOf, shapeOf, type Shape } from "@/features/creatures/sensesBody";
+import { separateBodies, type Cap } from "@/features/creatures/sensesContact";
+import { SenseView, type DragKind } from "@/features/creatures/sensesView";
+import type { ModelStage } from "../viewer";
+
+/** A creature of the sandbox as the senses need it. */
+export function creatureOf(this: ModelStage, id: string): { root: THREE.Object3D; at: THREE.Vector3; heading: number; headYaw: number; r: number; name: string; key: string; skip: (o: THREE.Object3D) => boolean; speed: number } | null {
+  const w = this.world;
+  if (id === "main") {
+    if (!w) return null;
+    const name = w.look.name || "creature";
+    return { root: w.look, at: w.base, heading: this.life?.heading ?? 0, headYaw: this.mainHead?.yaw ?? 0, r: this.mainR * this.sized, name, key: "main:" + name, skip: (o) => w.props.includes(o) || STAGE_PIECE.test(o.name), speed: this.life?.state === "move" ? 1.5 : 0 };
+  }
+  const g = this.guest(id);
+  if (!g) return null;
+  const own = g as unknown as { headLook?: { yaw: number }; props?: THREE.Object3D[] };
+  return { root: g.root, at: g.base, heading: g.heading, headYaw: own.headLook?.yaw ?? 0, r: g.radius, name: g.name + " " + g.url, key: g.id, skip: (o) => !!own.props?.includes(o) || STAGE_PIECE.test(o.name), speed: g.speedNow() };
+}
+
+/** Its shape and senses now (worked out each frame while it shows them or fights; else four times a second). */
+export function shapeNow(this: ModelStage, id: string, fresh = false): { shape: Shape; senses: Senses } | null {
+  const had = this.shapes.get(id);
+  if (had && (had.at === this.senseClock || (!fresh && this.senseClock - had.at < 0.25))) return had;
+  const c = this.creatureOf(id);
+  if (!c) return null;
+  const senses = sensesOf(c.name, c.r, this.senseOver[c.key]);
+  const shape = shapeOf(rigOf(c.root, c.skip), c.root, c.at, c.heading, c.headYaw, senses.axis, c.r);
+  const v = { at: this.senseClock, shape, senses };
+  this.shapes.set(id, v);
+  return v;
+}
+
+/** Who `id` notices now: in either sight cone, inside its hearing and the other's sound, or felt through the ground. */
+export function perceivedBy(this: ModelStage, id: string): Other[] {
+  const me = this.shapeNow(id);
+  if (!me) return this.othersNow;
+  return this.othersNow.filter((o) => {
+    if (o.id === id) return true;
+    const c = this.creatureOf(o.id), sh = this.shapeNow(o.id);
+    const at: V3 = sh ? [o.at.x, o.at.y + sh.shape.headY * 0.5, o.at.z] : [o.at.x, o.at.y, o.at.z];
+    return perceive({ eyes: me.shape.eyes, ear: me.shape.ear, feet: me.shape.feet, s: me.senses }, { at, r: sh?.shape.core ?? o.radius, heard: ringsOf(o.radius, c?.speed ?? 0).heard, moving: (c?.speed ?? 0) > 0.1 }).any;
+  });
+}
+
+/** Each frame: the fighters get their striking part and body. */
+export function feedShapes(this: ModelStage) {
+  this.senseClock += 1;
+  for (const g of this.guests) if (g.fighter) this.shaped(g.id, g.fighter);
+}
+
+/** How far apart two bodies are held: in a fight, their narrower sides (so they can touch); else their whole width. */
+export function apartR(this: ModelStage, id: string, r: number): number {
+  /* 🥊 CONTACT: a body read off its model is held apart by its flesh (`touchApart`), in a fight or not; the circle
+     only keeps its narrow core from stacking. */
+  const s = this.shapeNow(id);
+  if (s?.shape.caps.length) return Math.min(r, s.shape.core);
+  const busy = id === "main" ? this.mainTask?.kind === "fight" : !!this.guest(id)?.fighter;
+  return busy ? Math.min(r, s?.shape.core ?? r) : r;
+}
+
+/**
+ * 🥊 CONTACT (J: "they dont touch eachother"): every two bodies held apart where their flesh meets in 3D (capsules
+ * round the bones), so they touch, coil and bite at real distance and nothing passes through; then a fighter that
+ * just landed a hit keeps its grip on the other.
+ */
+export function touchApart(this: ModelStage) {
+  const w = this.world;
+  /* Their bodies as they are posed now (the step just moved and animated them). */
+  this.senseClock += 1;
+  type B = { id: string; x: number; z: number; r: number; gy: number; y: number; heading: number; caps: Cap[]; mass: number; set: (x: number, z: number) => void };
+  const all: B[] = [];
+  const add = (id: string, at: THREE.Vector3, r: number, heading: number, mass: number, set: (x: number, z: number) => void) => {
+    const s = this.shapeNow(id);
+    if (s?.shape.caps.length) all.push({ id, x: at.x, z: at.z, r, gy: at.y, y: 0, heading, caps: s.shape.caps, mass, set });
+  };
+  if (w) add("main", w.base, this.mainR * this.sized, this.life?.heading ?? 0, this.life ? massOf(this.mainR * this.sized) : 1e9, (x, z) => { w.base.x = x; w.base.z = z; });
+  for (const g of this.guests) add(g.id, g.base, g.radius, g.heading, g.mass, (x, z) => { g.base.x = x; g.base.z = z; g.root.position.x = x; g.root.position.z = z; if (g.fighter) { g.fighter.x = x; g.fighter.z = z; } });
+  for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
+    const a = all[i]!, b = all[j]!;
+    if (Math.hypot(b.x - a.x, b.z - a.z) > a.r + b.r + 0.5) continue;
+    const ax = a.x, az = a.z, bx = b.x, bz = b.z;
+    separateBodies(a, b);
+    if (a.x !== ax || a.z !== az) a.set(a.x, a.z);
+    if (b.x !== bx || b.z !== bz) b.set(b.x, b.z);
+  }
+  for (const g of this.guests) {
+    const f = g.fighter, them = g.foe?.fighter?.();
+    if (!f?.hold || !them) continue;
+    this.shaped(g.id, f); f.x = g.base.x; f.z = g.base.z;
+    if (holdOn(f, them)) { g.base.x = f.x; g.base.z = f.z; g.root.position.x = f.x; g.root.position.z = f.z; }
+  }
+}
+
+/** One creature's senses, for its pane and the tests: the values, the species' own, where the handles are (screen). */
+export function senseState(this: ModelStage, id: string) {
+  const s = this.shapeNow(id, true), c = this.creatureOf(id);
+  if (!s || !c) return null;
+  const hs = this.senseView?.handleAt(id) ?? null, rect = this.renderer.domElement.getBoundingClientRect();
+  const screen = (p: V3) => { const v = new THREE.Vector3(...p).project(this.camera); return [Math.round(rect.left + ((v.x + 1) / 2) * rect.width), Math.round(rect.top + ((1 - v.y) / 2) * rect.height)]; };
+  const r2 = (v: number) => Math.round(v * 100) / 100;
+  return {
+    id, ...s.senses, own: this.senseOver[c.key] ?? {}, species0: sensesDefault(c.name, c.r), tune: { ...TUNE },
+    eyes: s.shape.eyes.map((e) => ({ at: e.at.map(r2), dir: e.dir.map(r2) })), ear: s.shape.ear.map(r2), tipAt: s.shape.tipAt.map(r2), tip: s.shape.tip.map(r2), core: r2(s.shape.core), parts: s.shape.body.length,
+    eyeScreen: screen(s.shape.eyes[0]!.at), heading: r2(c.heading), headYaw: r2(c.headYaw),
+    handles: hs ? Object.fromEntries(Object.entries(hs).map(([k, p]) => [k, { at: p.map(r2), screen: screen(p) }])) : null,
+    notices: this.perceivedBy(id).filter((o) => o.id !== id).map((o) => o.id),
+  };
+}
+
+/** J's own values for one creature (null: back to its species'); saved for the sandbox. */
+export function setSense(this: ModelStage, id: string, o: SenseOverride | null) {
+  const c = this.creatureOf(id);
+  if (!c) return;
+  if (o === null) delete this.senseOver[c.key];
+  else { const n = { ...this.senseOver[c.key], ...o }; for (const k of Object.keys(n) as (keyof SenseOverride)[]) if (!(typeof n[k] === "number" && isFinite(n[k]!))) delete n[k]; this.senseOver[c.key] = n; }
+  try { localStorage.setItem("polio.sandbox.senses.v1", JSON.stringify(this.senseOver)); } catch { /* this visit only */ }
+  this.shapes.delete(id); this.wakeFights(); this.dirty = true;
+}
+
+/** The Fights panel's Settings (null: back to Minecraft's). */
+export function setTuning(this: ModelStage, t: Partial<Tune> | null) {
+  if (t === null) setTune(MC_TUNE); else setTune(t);
+  try { localStorage.setItem("polio.sandbox.tune.v1", JSON.stringify(TUNE)); } catch { /* this visit only */ }
+  this.shapes.clear(); this.wakeFights(); this.dirty = true;
+}
+
+/** A drag in the view: the value comes after the Settings' multiplier, J's own value is before it. */
+export function senseDragged(this: ModelStage, id: string, kind: DragKind, value: number) {
+  const k = kind === "see" ? TUNE.sight : kind === "hear" ? TUNE.hearing : kind === "reach" ? TUNE.reach : 1;
+  this.setSense(id, { [kind]: Math.round((value / Math.max(0.01, k)) * 100) / 100 });
+}
+
+/** The camera on a creature's eyes from above and behind (the tests, before a real drag). */
+export function lookAtSense(this: ModelStage, id: string) {
+  const s = this.shapeNow(id, true);
+  if (!s) return false;
+  const e = new THREE.Vector3(...s.shape.eyes[0]!.at), d = Math.max(6, s.senses.see * 1.6);
+  this.controls.target.copy(e);
+  this.camera.position.copy(e).add(new THREE.Vector3(0, d * 0.9, -d * 0.6));
+  this.camera.lookAt(e); this.camera.updateMatrixWorld(); this.controls.update(); this.dirty = true;
+  return true;
+}
+
+/** The tests drag a handle to a world point the same way the pointer does. */
+export function dragSense(this: ModelStage, id: string, kind: DragKind, p: V3): number | null {
+  const v = this.senseView?.valueAt(id, kind, p) ?? null;
+  if (v !== null) this.senseDragged(id, kind, v);
+  return v;
+}
+
+/** Each frame with rings on: every shown creature's volumes. */
+export function drawSenses(this: ModelStage) {
+  if (!this.senseView) this.senseView = new SenseView(this.scene, this.camera, this.renderer.domElement, this.controls, (id, k, v) => this.senseDragged(id, k, v));
+  const shown = new Set<string>();
+  for (const id of this.ringIds) {
+    const s = this.shapeNow(id, true), c = this.creatureOf(id);
+    if (!s || !c) continue;
+    const rings = ringsOf(c.r, c.speed);
+    this.senseView.draw(id, s.shape, s.senses, rings.heard, s.senses.feel);
+    shown.add(id);
+  }
+  this.senseView.keep(shown);
+}

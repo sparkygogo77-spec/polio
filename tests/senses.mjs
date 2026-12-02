@@ -10,6 +10,7 @@
  */
 import { readFileSync } from "node:fs";
 import { checker } from "./header-lib.mjs";
+import { withParts } from "./stagesplit-src.mjs";
 
 const { check, done } = checker();
 const ROOT = new URL("..", import.meta.url);
@@ -85,9 +86,9 @@ check("19. Knock-back scales with the hit (a heavy, fast striker more than a lig
   heavy > slow && heavy > light && ravager <= KNOCK_MAX && slid <= KNOCK_SLIDE * crabT.r + 0.05, JSON.stringify({ heavy, light, slow, ravager, slid: Math.round(slid * 100) / 100, cap: KNOCK_SLIDE * crabT.r }));
 
 /* Wiring. */
-const viewer = src("src/features/models/viewer.ts"), view = src("src/features/creatures/sensesView.ts"), pane = src("src/features/creatures/FightPane.tsx"), spane = src("src/features/creatures/sensesPane.tsx"), body = src("src/features/creatures/sensesBody.ts");
+const viewer = withParts(new URL("../", import.meta.url), "src/features/models/viewer.ts"), view = src("src/features/creatures/sensesView.ts"), pane = src("src/features/creatures/FightPane.tsx"), spane = src("src/features/creatures/sensesPane.tsx"), body = src("src/features/creatures/sensesBody.ts");
 check("15. The view draws 3D cones, spheres and a ground dome with handles to drag (no flat rings)", /LatheGeometry/.test(view) && /SphereGeometry/.test(view) && /sim_handle_/.test(view) && /setPointerCapture/.test(view) && /this\.drawSenses\(\)/.test(viewer));
 check("16. Senses are read off any model's eyes, ears, jaw or claw and body", /eye/.test(body) && /ear/.test(body) && /claw\|pincer/.test(body) && /isBone/.test(body));
-check("17. Each creature notices only what it sees, hears or feels; fighters strike with their real part", /g\.others = \(\) => this\.perceivedBy\(g\.id\)/.test(viewer) && /this\.feedShapes\(\)/.test(viewer) && /strikeGap/.test(viewer));
+check("17. Each creature notices only what it sees, hears or feels; fighters strike with their real part", /g\.others = \(\) => this\.perceivedBy\(g\.id\)/.test(viewer) && /this\.feedShapes\(\)/.test(viewer) && /strikeGap/.test(viewer + src("src/features/creatures/fight.ts")));
 check("18. The Fights panel has Settings with Reset to Minecraft; the creature's pane has Senses sliders", /data-fight-settings/.test(pane) && /Reset to Minecraft/.test(pane) && /data-sense=/.test(spane) && /SensesPane/.test(src("src/features/hub/BehaviourPane.tsx")));
 process.exit(done());

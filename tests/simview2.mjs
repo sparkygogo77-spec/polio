@@ -8,6 +8,7 @@
  */
 import { readFileSync } from "node:fs";
 import { checker } from "./header-lib.mjs";
+import { withParts } from "./stagesplit-src.mjs";
 
 const { check, done } = checker();
 let herd = null;
@@ -58,7 +59,7 @@ check("16. World size: the generated world builds as many chunks out as J sets (
 /* 8. Source: a round's "open all" goes to one sandbox; every model in it gets a pane; the pane sends J's words as a Builder send. */
 const swap = readFileSync(new URL("../src/features/agents/RoundSwap.tsx", import.meta.url), "utf8");
 const pane = readFileSync(new URL("../src/features/hub/BehaviourPane.tsx", import.meta.url), "utf8");
-const fm = readFileSync(new URL("../src/features/models/float/FloatModels.tsx", import.meta.url), "utf8");
+const fm = withParts(new URL("../", import.meta.url), "src/features/models/float/FloatModels.tsx");
 check("8. A round's All in model view opens one sandbox (not side-by-side views)", /if \(f\.sandbox\) \{ f\.sandbox\(/.test(swap));
 check("9. The pane: a strip of every model, Add a model, a guest pane with Swap, Remove, verdict and words", ["data-sandbox-strip", "data-sandbox-add", "data-guest-pane", "data-sandbox-swap", "data-sandbox-remove", "data-sandbox-prompt", "<TakeVerdict name={m.name} />"].every((x) => pane.includes(x)));
 check("10. Words go as a Builder send (a say press to the coordinator)", /postPress\(\{ kind: "say", target: "coordinator", text: promptText\(/.test(pane));

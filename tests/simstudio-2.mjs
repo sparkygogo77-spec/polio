@@ -10,6 +10,7 @@
  */
 import fs from "node:fs";
 import { checker } from "./header-lib.mjs";
+import { withParts } from "./stagesplit-src.mjs";
 const { check, done } = checker();
 
 const { keepInBox, deadZone, hurtRed, hurtClip, HURT_TIME, outOfBox } = await import("../src/features/hub/simRules.ts");
@@ -38,7 +39,7 @@ check("10. Gone after half a second", HURT_TIME === 0.5 && hurtRed(0.5) === 0 &&
 check("11. The hurt clip is found by name", hurtClip([{ name: "mega_swim" }, { name: "mega_hurt" }])?.name === "mega_hurt" && hurtClip([{ name: "swim" }]) === null);
 
 /* 4. Wired in the scene and the pane. */
-const v = fs.readFileSync(new URL("../src/features/models/viewer.ts", import.meta.url), "utf8");
+const v = withParts(new URL("../", import.meta.url), "src/features/models/viewer.ts");
 const pane = fs.readFileSync(new URL("../src/features/hub/BehaviourPane.tsx", import.meta.url), "utf8");
 check("12. The scene keeps the body in its box every frame", /keepInBox\(raw\.toArray\(\)/.test(v) && /root\.position\.copy\(w\.base\)/.test(v));
 check("13. The camera follows through the dead zone, not the body", /w\.follow = deadZone\(/.test(v) && !/const d = here\.clone\(\)\.sub\(w\.last\)/.test(v));

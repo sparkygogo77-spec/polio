@@ -11,6 +11,7 @@
  */
 import { readFileSync } from "node:fs";
 import { checker } from "./header-lib.mjs";
+import { withParts } from "./stagesplit-src.mjs";
 
 const { check, done } = checker();
 const ROOT = new URL("..", import.meta.url);
@@ -73,7 +74,7 @@ check("9. A mammoth and an orangutan (no model) both land hits at contact; the b
 
 /* The wiring: the model is read as capsules and head pitch; the viewer holds bodies apart by flesh for everyone, keeps a
    grip, and the replay shows a spark where it touched and the knock-back arrow. */
-const body = src("src/features/creatures/sensesBody.ts"), viewer = src("src/features/models/viewer.ts"), pane = src("src/features/creatures/FightPane.tsx");
+const body = src("src/features/creatures/sensesBody.ts"), viewer = withParts(new URL("../", import.meta.url), "src/features/models/viewer.ts"), pane = src("src/features/creatures/FightPane.tsx");
 check("10. Capsules come off the skin round each bone (and off each mesh), and the head bone's pitch tips the cones", /function skinSegs/.test(body) && /function pitchOf/.test(body) && /eyeDirs\(heading \+ headYaw, axis, pitch\)/.test(body) && /caps, pitch/.test(body));
 check("11. The sandbox holds every pair apart by flesh (in a fight or not) and a fighter keeps its grip", /private touchApart\(\)/.test(viewer) && /this\.touchApart\(\);/.test(viewer) && /separateBodies\(a, b\)/.test(viewer) && /holdOn\(f, them\)/.test(viewer) && /f\.caps = s\.shape\.caps/.test(viewer));
 check("12. The replay stops on the hit with a spark where it touched and an arrow as far as it really slid", /sim_spark/.test(viewer) && /sim_knock_arrow/.test(viewer) && /H\.slid/.test(viewer) && /markHit\(true\)/.test(viewer) && /replayLastHit/.test(pane));

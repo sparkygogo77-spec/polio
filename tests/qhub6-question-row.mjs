@@ -5,6 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { withParts } from "./stagesplit-src.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const src = (p) => fs.readFileSync(path.join(root, p), "utf8");
@@ -58,7 +59,7 @@ check("rounds newest first, numbered from the title", g[0].rounds.map((r) => r.n
 check("the round in view: the question shown, else a take on the board", R.roundInView(g, "moon-2", []) === "moon-2" && R.roundInView(g, null, ["moon_r3_p1.glb"]) === "moon-3" && R.roundInView(g, null, []) === null);
 
 // 5. Wiring.
-const am = src("src/features/agents/AgentsManager.tsx"), fm = src("src/features/models/float/FloatModels.tsx"), rs = src("src/features/agents/RoundSwap.tsx"), fp = src("src/features/agents/coordpanel/files/FilesPanel.tsx");
+const am = src("src/features/agents/AgentsManager.tsx"), fm = withParts(new URL("../", import.meta.url), "src/features/models/float/FloatModels.tsx"), rs = src("src/features/agents/RoundSwap.tsx"), fp = src("src/features/agents/coordpanel/files/FilesPanel.tsx");
 check("the model bar has the question row, coloured by the shown chat", /<QuestionRow /.test(fm) && /askTone \?\?/.test(fm) && /<TakeDiff name=\{name\}/.test(src("src/features/hub/BehaviourPane.tsx")));
 check("the big view's console has the row and the glowing difference", /<QuestionRow /.test(rs) && /<DiffNote /.test(rs) && /DiffBoxes/.test(rs));
 check("the panel publishes the chips and answers a press", /setAskChips\(askChips\(askedAll/.test(am) && /askWant\?\.n/.test(am) && /setRoundFiles\(roundsByChat/.test(am));
