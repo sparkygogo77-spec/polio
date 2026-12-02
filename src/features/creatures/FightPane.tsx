@@ -68,7 +68,7 @@ export function FightPane({ stage, members }: { stage: () => ModelStage | null; 
       </div>
       <div className="grid gap-1" style={{ gridTemplateColumns: "1fr 1fr 1fr" }}>
         <button type="button" data-slowmo="" aria-pressed={!!fs?.slow} title="A quarter speed" onClick={() => { st.setSlow(!st.slow()); setFs(st.fightState()); }} className="tactile" style={btn(!!fs?.slow)}>Slow-mo</button>
-        <button type="button" data-replay="" title="The last hit again, slowly (2.5 s before it to 1 s after)" disabled={!fs?.events.some((e) => e.kind === "hit") || !!fs?.replaying} onClick={() => st.replayLastHit()} className="tactile" style={{ ...btn(!!fs?.replaying, "#ffd479"), opacity: fs?.events.some((e) => e.kind === "hit") ? 1 : 0.5 }}>{fs?.replaying ? "Replaying" : "Replay hit"}</button>
+        <button type="button" data-replay="" title="The last hit again, slowly (2.5 s before it to 1 s after); it stops on the hit: a spark where it touched, a red arrow the way and as far as it knocked" disabled={!fs?.events.some((e) => e.kind === "hit") || !!fs?.replaying} onClick={() => st.replayLastHit()} className="tactile" style={{ ...btn(!!fs?.replaying, "#ffd479"), opacity: fs?.events.some((e) => e.kind === "hit") ? 1 : 0.5 }}>{fs?.replaying ? "Replaying" : "Replay hit"}</button>
         <button type="button" data-rings="all" aria-pressed={rings.size > 0} onClick={() => { st.setRings("all", rings.size === 0); setFs(st.fightState()); }} className="tactile" style={btn(rings.size > 0, "#ffd479")}>{rings.size ? "Rings off" : "All rings"}</button>
       </div>
       {rings.size ? (

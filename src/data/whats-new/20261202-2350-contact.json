@@ -1,0 +1,41 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T23:50:00Z",
+  "added": [
+    {
+      "words": "Fights where bodies really meet: each creature's body is read as capsules round its bones as they move, so a strike lands only where the claw, jaw or tusk touches the other's flesh in 3D (a claw over a body no longer counts), and bodies are held apart where their flesh meets, in a fight or not, so they touch instead of stopping a block away",
+      "where": "[data-fights]",
+      "open": [],
+      "in": "Model view (a sandbox with two or more creatures)",
+      "explain": "You said they don't touch each other and strike well beyond their range."
+    },
+    {
+      "words": "A bite or a pinch keeps its grip for a moment: a snake, crocodile or crab stays on what it struck instead of throwing it into the air",
+      "where": "[data-fights]",
+      "open": [],
+      "in": "Model view (a fight)",
+      "explain": "Grappling and coiling at real distance."
+    },
+    {
+      "words": "Replay hit stops on the hit: a spark where the part touched and a red arrow the way and as far as the body was knocked; the view turns to it and goes back after",
+      "where": "[data-replay]",
+      "open": [],
+      "in": "Model view (Fights box: Replay hit)",
+      "explain": "So you can see each hit really registered."
+    },
+    {
+      "words": "Sight cones tip up and down with the head bone, and a swimmer in a fight dives to its foe's height",
+      "where": "[data-senses]",
+      "open": [],
+      "in": "Model view (rings on)",
+      "explain": "A titanoboa swimming over a crab on the bottom can no longer bite it from far above."
+    }
+  ],
+  "removed": [
+    {
+      "words": "Hits tested on the ground plane only (height ignored), and creatures outside a fight held apart by a whole circle round each",
+      "in": "Model view",
+      "explain": "Both now use the body's real shape in 3D."
+    }
+  ]
+}
