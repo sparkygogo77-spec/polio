@@ -8,8 +8,8 @@ import * as THREE from "three";
 import { Place, colourOf, type PlaceFile } from "@/features/creatures/place";
 import { Standins } from "@/features/creatures/standins";
 import { waterMaterial } from "./genWorld";
+import { BLOCK_SHADED, GRASS_BLOCK, blockMaterial } from "./mcLook";
 
-const BLOCK = new THREE.BoxGeometry(1, 1, 1);
 /** 🖼 SHOWCASE: a water top: one flat square at the water's surface (no sides, so neighbours never stack into a dark grid). */
 const TOP = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 const CROSS = (() => {
@@ -32,8 +32,9 @@ export class PlaceWorld {
   radius: number;
   built = 0;
   private chunks: THREE.Object3D[] = [];
-  private blockMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 });
-  private leafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, transparent: true, opacity: 0.92 });
+  /* 🖼 SHOWCASE (J, 22:55: "more realistic looking landscape like in the game"): the game's cube look (`mcLook.ts`) */
+  private blockMat = blockMaterial();
+  private leafMat = blockMaterial({ transparent: true, opacity: 0.94 });
   private plantMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, side: THREE.DoubleSide });
   /* 🖼 SHOWCASE: the ocean sandbox's own water (`genWorld.ts` WATER), not a darker copy */
   private waterMat = waterMaterial();
@@ -87,7 +88,7 @@ export class PlaceWorld {
     const p = this.place, g = new THREE.Group();
     g.name = `place_chunk_${ci}_${ck}`;
     const open = (i: number, j: number, k: number) => { const kd = p.kind(i, j, k); return kd !== "solid"; };
-    const solid: number[] = [], leaves: number[] = [], plants: number[] = [], water: number[] = [];
+    const solid: number[] = [], leaves: number[] = [], plants: number[] = [], water: number[] = [], grassTops: number[] = [];
     const i1 = Math.min(p.w, (ci + 1) * CH), k1 = Math.min(p.d, (ck + 1) * CH);
     for (let j = 0; j < p.h; j++) for (let k = ck * CH; k < k1; k++) for (let i = ci * CH; i < i1; i++) {
       const kd = p.kind(i, j, k);
@@ -99,7 +100,7 @@ export class PlaceWorld {
       else {
         /* the place's bottom and outer walls stay closed (a cut, not a cliff of open faces): only faces inside count */
         const edge = (a: number, b: number, c: number) => a < 0 || c < 0 || a >= p.w || c >= p.d || b < 0 ? false : open(a, b, c);
-        if (edge(i + 1, j, k) || edge(i - 1, j, k) || edge(i, j + 1, k) || (j + 1 >= p.h) || edge(i, j - 1, k) || edge(i, j, k + 1) || edge(i, j, k - 1)) solid.push(...cell);
+        if (edge(i + 1, j, k) || edge(i - 1, j, k) || edge(i, j + 1, k) || (j + 1 >= p.h) || edge(i, j - 1, k) || edge(i, j, k + 1) || edge(i, j, k - 1)) (p.name(i, j, k) === "minecraft:grass_block" && p.kind(i, j + 1, k) !== "solid" ? grassTops : solid).push(...cell);
       }
     }
     const m = new THREE.Matrix4(), c = new THREE.Color();
@@ -125,8 +126,9 @@ export class PlaceWorld {
       im.computeBoundingSphere();
       g.add(im);
     };
-    make(BLOCK, this.blockMat, solid, "place_blocks", 0.5);
-    make(BLOCK, this.leafMat, leaves, "place_leaves", 0.5);
+    make(BLOCK_SHADED, this.blockMat, solid, "place_blocks", 0.5);
+    make(GRASS_BLOCK, this.blockMat, grassTops, "place_grass", 0.5, false);
+    make(BLOCK_SHADED, this.leafMat, leaves, "place_leaves", 0.5);
     make(CROSS, this.plantMat, plants, "place_plants", 0);
     /* 🖼 SHOWCASE: water tops at the block's top, untinted (the block colour times the water's blue made it navy) */
     make(TOP, this.waterMat, water, "place_water", 1, false);
