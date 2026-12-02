@@ -1,0 +1,51 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T06:00:00Z",
+  "added": [
+    {
+      "words": "Your questions: pointing at an option only shows it bigger; a press on an option (its row, picture or letter) picks it, press again to un-pick, several at once, then Send",
+      "where": "[data-question-stack]",
+      "open": [],
+      "in": "C-Panel → a chat's cube → To look at",
+      "explain": "You said every option you hovered changed your answer, clicking did nothing, and you could only pick one."
+    },
+    {
+      "words": "Four options show per question; any more fold under More",
+      "where": "[data-qbox-more]",
+      "open": [],
+      "in": "C-Panel → To look at",
+      "explain": "You said the list was too many options."
+    },
+    {
+      "words": "Scrap all: none of these closes a question and tells its chat to try again, with a line for why if you want",
+      "where": "[data-qbox-scrap]",
+      "open": [],
+      "in": "C-Panel → To look at, under every question",
+      "explain": "You said you didn't like any of the options and wanted to scrap them all."
+    },
+    {
+      "words": "Newest questions first; questions from finished, archived or retired chats fold under Old chats at the bottom",
+      "where": "[data-question-old]",
+      "open": [],
+      "in": "C-Panel → To look at",
+      "explain": "You asked why old chats' questions were still mixed in and wanted the most recent first."
+    },
+    {
+      "words": "A question you answered or picked in this browser leaves at once, even before your Helper is updated",
+      "where": "[data-question-stack]",
+      "open": [],
+      "in": "C-Panel, Lanterns › Questions, everywhere questions show",
+      "explain": "You said you'd already answered the crab, mammoth and model-picture rounds and they still showed."
+    },
+    {
+      "words": "The message line at the bottom of the C-Panel no longer covers the pane as it grows: the pane keeps room under it",
+      "where": "[data-manager-column-body]",
+      "open": [],
+      "in": "C-Panel",
+      "explain": "You said you couldn't see the whole pane because of the growing prompt."
+    }
+  ],
+  "removed": [
+    { "words": "The row of letter buttons under each question (press the option itself instead)" }
+  ]
+}

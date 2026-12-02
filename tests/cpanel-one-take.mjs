@@ -23,9 +23,10 @@ const man = read("src/features/agents/AgentsManager.tsx");
 const results = [];
 const check = (name, ok, detail = "") => { results.push(ok === true); console.log(`${ok === true ? "  ok  " : " FAIL "} ${name}${detail ? ` — ${detail}` : ""}`); };
 
-const thumb = stack.match(/<button[^>]*data-qbox-thumb=\{x\.key\}[^]{0,900}?<\/button>/)?.[0] ?? "";
+/* ❓ QFIX2 (J, 2 Dec 03:14): a press on an option (its picture too) now picks it; the take opens alone from its own 🧊 button. */
+const thumb = stack.match(/<button[^>]*data-qbox-one=\{x\.key\}[^]{0,900}?<\/button>/)?.[0] ?? "";
 check("the take's picture is there", !!thumb);
-check("its press opens that take only (onOpenOne with its key)", /onClick=\{\(\) => \{[^}]*onOpenOne\(x\.key\)/.test(thumb) && !/onClick=\{\(\) => \{[^}]*\bonOpen\(\)/.test(thumb), thumb.match(/onClick=\{[^]{0,60}/)?.[0] ?? "");
+check("its press opens that take only (onOpenOne with its key)", /onClick=\{\(e\) => \{[^}]*onOpenOne\(x\.key\)/.test(thumb) && !/\bonOpen\(\)/.test(thumb), thumb.match(/onClick=\{[^]{0,60}/)?.[0] ?? "");
 check("no zoom-in magnifier on it", !/zoom-in/.test(thumb));
 const one = man.match(/onOpenOne: \(sl: Slide, key: string\) => \{[^]{0,400}?\n {4}\},/)?.[0] ?? "";
 check("the manager's one-take open shows the pressed key", /showInChat\(at, key\)/.test(one) && /showWordQuestion\(sl, key\)/.test(one) && !/showInChat\(at, null\)/.test(one), one.slice(0, 80));

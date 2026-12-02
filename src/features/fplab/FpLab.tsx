@@ -1,0 +1,205 @@
+"use client";
+/**
+ * 🔦 FPLAB (J, 2 Dec 2026): "make me a very quick first person lab to build off of that we will start using to augment in
+ * person and in game items used and the 1st person animations as well as 3rd, I want the lantern charging animation first".
+ * A base to grow: hold an item, switch 1st / 3rd person, play a clip's takes, set the grip and the glow. Clips are plain
+ * JSON (`clips/*.json`, format in `clip.ts`) so later lanes and the mod read the same files.
+ */
+import * as React from "react";
+import type { RouteProps } from "@/core/types";
+import { type Clip, type Take, SLOTS, sampleTake } from "./clip";
+import { LabStage, type Grip, type View } from "./stage";
+import lanternCharge from "./clips/lantern-charge.json";
+import gripDefaults from "./grips.json";
+
+const CHARGE = lanternCharge as unknown as Clip;
+const CLIPS = [CHARGE];
+/** The items the lab can hold: the Lanterns models that ship with the Builder (`public/models`). */
+const ITEMS = [
+  { id: "dark_lantern", label: "Dark Lantern", url: "/models/dark_lantern.glb" },
+  { id: "dark_lantern_g3", label: "Dark Lantern (G3)", url: "/models/dark_lantern_g3.glb" },
+  { id: "dark_lantern_L1", label: "Dark Lantern (L1)", url: "/models/dark_lantern_L1.glb" },
+];
+const FALLBACK: Record<View, Grip> = { fp: { p: [0, 0.02, -0.04], r: [0, 25, 0], s: 0.6 }, tp: { p: [0, -0.36, -0.04], r: [0, 0, 0], s: 1 } };
+const GRIP_KEY = "fplab.grips";
+const VERDICT_KEY = "fplab.verdicts";
+
+type Grips = Record<string, Record<View, Grip>>;
+function readJson<T>(key: string, empty: T): T {
+  try { const s = localStorage.getItem(key); return s ? (JSON.parse(s) as T) : empty; } catch { return empty; }
+}
+function writeJson(key: string, v: unknown) { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* private window */ } }
+function gripOf(saved: Grips, item: string): Record<View, Grip> {
+  const d = (gripDefaults as unknown as Grips)[item] ?? FALLBACK;
+  return saved[item] ?? d;
+}
+
+const btn = "tactile h-7 rounded-md border border-border px-2.5 text-xs text-fg-muted hover:bg-hover hover:text-fg";
+const on = "border-accent bg-accent/15 text-fg";
+
+export function FpLab(_props: RouteProps) {
+  const host = React.useRef<HTMLDivElement>(null);
+  const stage = React.useRef<LabStage | null>(null);
+  const [view, setView] = React.useState<View>("fp");
+  const [item, setItem] = React.useState("dark_lantern");
+  const [grips, setGrips] = React.useState<Grips>({});
+  const [glowStrength, setGlowStrength] = React.useState(1);
+  const clip = CHARGE;
+  const [takeId, setTakeId] = React.useState(clip.takes[0]!.id);
+  const take: Take = clip.takes.find((t) => t.id === takeId) ?? clip.takes[0]!;
+  const [t, setT] = React.useState(0);
+  const [playing, setPlaying] = React.useState(false);
+  const [loop, setLoop] = React.useState(true);
+  const [speed, setSpeed] = React.useState(1);
+  const [verdicts, setVerdicts] = React.useState<Record<string, string>>({});
+  const [ready, setReady] = React.useState(false);
+  const live = React.useRef({ t: 0, playing: false, loop: true, speed: 1, take });
+  live.current = { ...live.current, playing, loop, speed, take };
+
+  React.useEffect(() => { setGrips(readJson(GRIP_KEY, {})); setVerdicts(readJson(VERDICT_KEY, {})); }, []);
+
+  React.useEffect(() => {
+    if (!host.current) return;
+    const s = new LabStage(host.current);
+    stage.current = s;
+    let raf = 0, last = performance.now(), shown = 0;
+    const tick = (now: number) => {
+      const dt = Math.min(0.1, (now - last) / 1000);
+      last = now;
+      const L = live.current;
+      if (L.playing) {
+        let nt = L.t + dt * L.speed;
+        if (nt >= L.take.duration) {
+          if (L.loop) nt %= L.take.duration;
+          else { nt = L.take.duration; setPlaying(false); }
+        }
+        L.t = nt;
+        if (now - shown > 60) { shown = now; setT(nt); }
+      }
+      s.pose(sampleTake(L.take, L.t));
+      s.frame(dt);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    (window as unknown as { __fplab: unknown }).__fplab = {
+      ready: () => !!stage.current && host.current?.dataset.fplab === "ready",
+      seek: (x: number) => { live.current.t = x; setT(x); s.pose(sampleTake(live.current.take, x)); s.frame(0); },
+      light: () => s.lightIntensity(),
+      arm: () => s.armTransform(),
+      item: () => s.itemOnScreen(),
+      view: () => s.view,
+      take: () => ({ id: live.current.take.id, duration: live.current.take.duration, t: live.current.t }),
+    };
+    return () => { cancelAnimationFrame(raf); s.dispose(); stage.current = null; };
+  }, []);
+
+  React.useEffect(() => { stage.current?.setView(view); }, [view]);
+  React.useEffect(() => { if (stage.current) stage.current.glowStrength = glowStrength; }, [glowStrength]);
+  React.useEffect(() => {
+    const s = stage.current;
+    const it = ITEMS.find((i) => i.id === item);
+    if (!s || !it) return;
+    setReady(false);
+    s.setItem(it.url).then(() => setReady(true), () => setReady(false));
+  }, [item]);
+  React.useEffect(() => {
+    const s = stage.current;
+    if (!s) return;
+    const g = gripOf(grips, item);
+    s.setGrip("fp", g.fp);
+    s.setGrip("tp", g.tp);
+  }, [grips, item, ready]);
+
+  const grip = gripOf(grips, item)[view];
+  const editGrip = (part: "p" | "r" | "s", i: number, v: number) => {
+    const both = gripOf(grips, item);
+    const g: Grip = { p: [...both[view].p], r: [...both[view].r], s: both[view].s };
+    if (part === "s") g.s = v; else g[part][i] = v;
+    const next = { ...grips, [item]: { ...both, [view]: g } };
+    setGrips(next);
+    writeJson(GRIP_KEY, next);
+  };
+  const resetGrip = () => { const next = { ...grips }; delete next[item]; setGrips(next); writeJson(GRIP_KEY, next); };
+  const seek = (x: number) => { live.current.t = x; setT(x); };
+  const pickTake = (id: string) => { setTakeId(id); seek(0); setPlaying(true); };
+  const mark = (id: string, v: string) => { const next = { ...verdicts, [id]: verdicts[id] === v ? "" : v }; setVerdicts(next); writeJson(VERDICT_KEY, next); };
+
+  const slider = (label: string, value: number, min: number, max: number, step: number, set: (v: number) => void, key?: string) => (
+    <label key={key ?? label} className="flex items-center gap-2 text-[11px] text-fg-muted">
+      <span className="w-12 shrink-0">{label}</span>
+      <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => set(Number(e.target.value))} className="min-w-0 flex-1 accent-[var(--accent,#f5a524)]" />
+      <span className="w-10 text-right tabular-nums">{Math.round(value * 100) / 100}</span>
+    </label>
+  );
+
+  return (
+    <div data-fplab-page="" className="flex min-h-0 w-full" style={{ height: "calc(100dvh - var(--topbar-h, 44px))" }}>
+      <div ref={host} data-fplab={ready ? "ready" : "loading"} data-fplab-view={view} className="relative min-w-0 flex-1 overflow-hidden bg-black">
+        <div className="pointer-events-none absolute left-3 top-3 z-10 rounded-md bg-black/50 px-2 py-1 text-[11px] text-white/80">
+          {view === "fp" ? "1st person · drag to look · click then WASD to walk" : "3rd person · drag to orbit · wheel to zoom"}
+        </div>
+      </div>
+      <aside data-fplab-panel="" className="flex w-[300px] shrink-0 flex-col gap-4 overflow-y-auto border-l border-border bg-panel/60 p-3 text-sm">
+        <div className="text-base font-bold text-fg">🔦 First-person lab</div>
+
+        <section className="flex gap-1.5" data-fplab-views="">
+          {(["fp", "tp"] as const).map((v) => (
+            <button key={v} type="button" data-fplab-viewbtn={v} aria-pressed={view === v} onClick={() => setView(v)} className={`${btn} flex-1 ${view === v ? on : ""}`}>{v === "fp" ? "1st person" : "3rd person"}</button>
+          ))}
+        </section>
+
+        <section className="flex flex-col gap-1.5">
+          <div className="text-xs font-semibold text-fg">Held item</div>
+          <select data-fplab-item="" value={item} onChange={(e) => setItem(e.target.value)} className="h-7 rounded-md border border-border bg-panel px-2 text-xs text-fg">
+            {ITEMS.map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}
+          </select>
+          {slider("Glow", glowStrength, 0, 3, 0.05, setGlowStrength)}
+        </section>
+
+        <section className="flex flex-col gap-1" data-fplab-grip="">
+          <div className="flex items-center text-xs font-semibold text-fg">Grip ({view === "fp" ? "1st" : "3rd"} person)<span className="flex-1" /><button type="button" onClick={resetGrip} className="text-[11px] font-normal text-fg-muted hover:text-fg">Reset</button></div>
+          {(["x", "y", "z"] as const).map((a, i) => slider(`Move ${a}`, grip.p[i]!,-0.6, 0.6, 0.01, (v) => editGrip("p", i, v)))}
+          {(["x", "y", "z"] as const).map((a, i) => slider(`Turn ${a}`, grip.r[i]!,-180, 180, 1, (v) => editGrip("r", i, v)))}
+          {slider("Size", grip.s, 0.2, 3, 0.05, (v) => editGrip("s", 0, v))}
+        </section>
+
+        <section className="flex flex-col gap-1.5" data-fplab-clips="">
+          <div className="text-xs font-semibold text-fg">Clips</div>
+          {SLOTS.map((slot) => {
+            const c = CLIPS.find((x) => x.slot === slot.id && x.item === item.replace(/_(g3|L1)$/, ""));
+            return (
+              <div key={slot.id} data-fplab-slot={slot.id} className="rounded-md border border-border p-2">
+                <div className="text-xs text-fg">{c ? c.name : slot.label}{c ? null : <span className="text-fg-muted"> · no clip yet</span>}</div>
+                {c ? (
+                  <div className="mt-1.5 flex flex-col gap-1">
+                    {c.takes.map((tk) => (
+                      <div key={tk.id} className="flex items-center gap-1">
+                        <button type="button" data-fplab-take={tk.id} aria-pressed={tk.id === take.id} title={tk.note} onClick={() => pickTake(tk.id)} className={`${btn} min-w-0 flex-1 truncate text-left ${tk.id === take.id ? on : ""}`}>{tk.label}</button>
+                        {([["pick", "Pick"], ["bad", "Bad"], ["again", "Again"]] as const).map(([v, l]) => (
+                          <button key={v} type="button" data-fplab-verdict={v} aria-pressed={verdicts[tk.id] === v} title={v === "pick" ? "Pick this take" : v === "bad" ? "Bad attempt" : "Try again"} onClick={() => mark(tk.id, v)}
+                            className={`h-7 rounded-md border px-1.5 text-[10px] ${verdicts[tk.id] === v ? (v === "pick" ? "border-green-500 text-green-400" : v === "bad" ? "border-red-500 text-red-400" : "border-amber-500 text-amber-400") : "border-border text-fg-muted hover:text-fg"}`}>{l}</button>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </section>
+
+        <section className="flex flex-col gap-1.5" data-fplab-player="">
+          <div className="text-xs font-semibold text-fg">{take.label} · {t.toFixed(2)} / {take.duration.toFixed(1)} s</div>
+          <input data-fplab-scrub="" type="range" min={0} max={take.duration} step={0.01} value={t} onChange={(e) => { setPlaying(false); seek(Number(e.target.value)); }} className="w-full" />
+          <div className="flex items-center gap-1.5">
+            <button type="button" data-fplab-play="" onClick={() => { if (!playing && t >= take.duration) seek(0); setPlaying(!playing); }} className={`${btn} ${playing ? on : ""}`}>{playing ? "Pause" : "Play"}</button>
+            <button type="button" data-fplab-loop="" aria-pressed={loop} onClick={() => setLoop(!loop)} className={`${btn} ${loop ? on : ""}`}>Loop</button>
+            <select data-fplab-speed="" value={speed} onChange={(e) => setSpeed(Number(e.target.value))} className="h-7 rounded-md border border-border bg-panel px-1 text-xs text-fg">
+              {[0.25, 0.5, 1, 1.5, 2].map((s) => <option key={s} value={s}>{s}×</option>)}
+            </select>
+          </div>
+        </section>
+      </aside>
+    </div>
+  );
+}

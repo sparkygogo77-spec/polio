@@ -69,6 +69,9 @@ let followed: string | null = null;
 const keyOf = (at: string[]) => at.join("|");
 function followFiles(at: string[]) {
   const s = useFiles.getState();
+  /* ❓ QFIX2 item 9 (J, 2 Dec 03:39: "the folder needs to stop opening anytime a model is opened"): newer than
+     WORKSPACE3's follow: what opens in the workspace never opens Files; they open only on their own button. */
+  if (!s.open) return;
   if (s.open && keyOf(s.at) === keyOf(at)) { followed = keyOf(at); return; }
   if (s.open && followed === null) return; // J opened Files himself: leave them where he put them
   useFiles.setState({ open: true, at });

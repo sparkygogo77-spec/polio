@@ -2,7 +2,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Moon, Search, Settings, Sun } from "lucide-react";
+import { Moon, MoreHorizontal, Search, Settings, Sun } from "lucide-react";
 import { registry, resolveRoute } from "@/core/registry";
 import { Guarded } from "./Guarded";
 import { useActions } from "@/core/actions";
@@ -74,7 +74,19 @@ export function TopBar() {
         </nav>
       ) : null}
 
-      <div className="ml-auto flex items-center gap-1">
+      {/* 🧭 ONEBAR (J, 2 Dec 2026: "convert the two top bars we have into one"): the Builder's page bar puts its
+          navigation here (Home, the site, the pages, Panels) and its other tools in the ⋯ below (`studio/page/toolbar.tsx`). */}
+      <div data-topbar-centre="" className="flex min-w-0 flex-1 items-center justify-center gap-1" />
+
+      {/* What a module wants *shown* rather than pressed: work in flight, what is saved and waiting. A glance, so it
+          stays on the bar beside the ⋯. The bar knows none by name. */}
+      <div data-topbar-status="" className="flex shrink-0 items-center gap-1">
+        {items.filter((i) => i.slot === "status").map((i) => (
+          <Guarded key={i.id} id={i.id}><i.component /></Guarded>
+        ))}
+      </div>
+
+      <MoreFold>
         {/* A route that carries its own search does not get this one as well. */}
         {ownSearch ? null : (
           <>
@@ -95,13 +107,6 @@ export function TopBar() {
           </>
         )}
 
-        {/* What a module wants *shown* rather than pressed, on the near side
-            of the controls: work in flight, and anything else that is a
-            glance rather than a control. The bar knows none by name. */}
-        {items.filter((i) => i.slot === "status").map((i) => (
-          <Guarded key={i.id} id={i.id}><i.component /></Guarded>
-        ))}
-
         {/* There was a mute here. Nothing makes a sound now but the ping that
             says something is waiting on him, and that one is not for muting. */}
         <Tooltip content={dark ? "Light theme" : "Dark theme"} shortcut="mod+shift+l">
@@ -121,7 +126,39 @@ export function TopBar() {
             <Settings />
           </Button>
         </Tooltip>
-      </div>
+      </MoreFold>
     </header>
+  );
+}
+
+/** Pressed inside these, the ⋯ stays open: its own menus, dialogs and pickers are drawn in portals. */
+const KEEPS_OPEN = "[data-topbar-more], [data-topbar-more-toggle], [data-radix-popper-content-wrapper], [role=dialog], [role=menu], [role=listbox]";
+
+/**
+ * 🧭 ONEBAR: the one bar's ⋯. Every control that is not navigation, Builds or the changes count sits in it (J: "everything
+ * else folds into the bar's ⋯ menu"). The controls stay mounted while it is shut, so their own state and shortcuts
+ * carry on; the Builder's tools join them in their own row (`data-topbar-more-tools`).
+ */
+function MoreFold({ children }: { children: React.ReactNode }) {
+  const [open, setOpen] = React.useState(false);
+  React.useEffect(() => {
+    if (!open) return;
+    const off = (e: PointerEvent) => { if (!(e.target as Element | null)?.closest?.(KEEPS_OPEN)) setOpen(false); };
+    window.addEventListener("pointerdown", off, true);
+    return () => window.removeEventListener("pointerdown", off, true);
+  }, [open]);
+  return (
+    <div className="relative ml-auto flex shrink-0 items-center">
+      <Tooltip content={open ? "Fold the tools" : "Every other tool"}>
+        <Button variant={open ? "subtle" : "ghost"} size="icon" data-topbar-more-toggle="" aria-label="More" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+          <MoreHorizontal />
+        </Button>
+      </Tooltip>
+      <div data-topbar-more="" data-open={open ? "" : undefined} role="group" aria-label="Every other tool"
+        className={cn("absolute right-0 top-full z-[80] mt-1 w-[min(760px,96vw)] flex-col gap-2 rounded-lg border border-border bg-panel p-2 shadow-lg", open ? "flex" : "hidden")}>
+        <div className="flex flex-wrap items-center gap-1">{children}</div>
+        <div data-topbar-more-tools="" className="flex flex-wrap items-center gap-1 empty:hidden" />
+      </div>
+    </div>
   );
 }
