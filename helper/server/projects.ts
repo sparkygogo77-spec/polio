@@ -174,7 +174,9 @@ const py = (s: string) => JSON.stringify(s.split(sep).join("/"));
 export function scriptFor(to: "glb" | "blend" | "png", src: string, out: string): string {
   if (to === "png") return previewScript(src, out);
   return to === "glb"
-    ? `import bpy\nbpy.ops.export_scene.gltf(filepath=${py(out)}, export_format='GLB', export_apply=True, export_yup=True)\n`
+    /* 🐙 KRAKENVIEW (J, 1 Dec: "I also can't view .blend scenes"): the scene's cameras come too, and the one it
+       renders from is named in the scene's extras, so the view opens on the shot the lane set up (viewer.ts fromCamera). */
+    ? `import bpy\ns = bpy.context.scene\nif s.camera: s['polio_camera'] = s.camera.name\nbpy.ops.export_scene.gltf(filepath=${py(out)}, export_format='GLB', export_apply=True, export_yup=True, export_cameras=True, export_extras=True)\n`
     : `import bpy\nbpy.ops.wm.read_factory_settings(use_empty=True)\nbpy.ops.import_scene.gltf(filepath=${py(src)})\nbpy.ops.wm.save_as_mainfile(filepath=${py(out)}, compress=True)\n`;
 }
 
@@ -260,7 +262,8 @@ export function madeGlbOf(blend: string): string | null {
 /** Where the cache keeps `src` turned into `to`: by path, size and time, so a changed file is made again. */
 export function cachePath(src: string, to: string, dir = cacheDir()): string {
   const st = statSync(src);
-  return join(dir, `${createHash("sha1").update(`${src}|${st.size}|${st.mtimeMs}|${to}`).digest("hex").slice(0, 20)}.${to}`);
+  /* A .glb made before scenes kept their cameras (KRAKENVIEW) is made again once: "|cams" in its key. */
+  return join(dir, `${createHash("sha1").update(`${src}|${st.size}|${st.mtimeMs}|${to}${to === "glb" ? "|cams" : ""}`).digest("hex").slice(0, 20)}.${to}`);
 }
 
 /**
