@@ -5,11 +5,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const { sampleTake, samplePose, sampleValue, REST, SLOTS } = await import("../src/features/fplab/clip.ts");
+const { sampleTake, samplePose, sampleValue, sampleConstruct, constructTimeline, aimToPose, REST, SLOTS } = await import("../src/features/fplab/clip.ts");
 const clip = JSON.parse(readFileSync(new URL("../src/features/fplab/clips/lantern-charge.json", import.meta.url), "utf8"));
 assert.equal(clip.item, "dark_lantern");
 assert.equal(clip.slot, "charge");
-assert.equal(clip.takes.length, 3, "three takes to judge");
+assert.equal(clip.takes.length, 4, "the game's take and three more to judge");
+assert.equal(clip.takes[0].id, "game", "🔦 FPLAB2: the game's charge comes first");
+assert.equal(clip.takes[0].itemHand, "L", "the game holds the lantern in the off hand");
+assert.ok(Math.abs(clip.takes[0].duration - 7.5) < 0.01, "game timeline: 0.5 s hold + 6 s charge + 0.8 s settle (+0.2)");
 for (const tk of clip.takes) {
   const a = sampleTake(tk, 0), m = sampleTake(tk, tk.duration / 2);
   assert.ok(m.glow > a.glow + 0.5, `${tk.id}: the glow is higher mid-charge (${a.glow} → ${m.glow})`);
@@ -18,10 +21,43 @@ for (const tk of clip.takes) {
   assert.notDeepEqual(m.fp.p, a.fp.p, `${tk.id}: the 1st-person arm moves`);
   assert.notDeepEqual(m.tpR.r, a.tpR.r, `${tk.id}: the 3rd-person arm moves`);
 }
-assert.ok(sampleTake(clip.takes[2], 2).fpL, "the cradle take uses both hands");
+assert.ok(sampleTake(clip.takes.find((t) => t.id === "two-hand-cradle"), 2).fpL, "the cradle take uses both hands");
+{
+  /* The game take: the ring hand is on the port mid-charge (fist near the lens, left of its rest) and off it at the end. */
+  const g = clip.takes[0];
+  const rest = sampleTake(g, 0).fp.p, on = sampleTake(g, 3).fp.p;
+  assert.ok(on[0] < rest[0] - 0.15 && on[2] < rest[2] - 0.3, `game: the ring hand reaches the port (${rest} → ${on})`);
+  assert.ok(sampleTake(g, 3).tpR.r[0] < -60 && sampleTake(g, 3).tpL.r[0] < -60, "game: both arms up in 3rd person mid-charge");
+  assert.ok(sampleTake(g, 6.55).glow >= 4.9, "game: the light peaks at 5 when full");
+}
+/* aimToPose: an arm pointing straight ahead with the back of the hand up is the unturned arm. */
+assert.deepEqual(aimToPose([0.3, -0.3, -0.8], [0.3, -0.3, 0], [0, 1, 0]).r.map((x) => Math.round(x) + 0), [0, 0, 0]);
+
+/* 🔦 FPLAB2: the ring construct clip. */
+const ring = JSON.parse(readFileSync(new URL("../src/features/fplab/clips/ring-construct.json", import.meta.url), "utf8"));
+assert.equal(ring.item, "ring");
+assert.equal(ring.slot, "construct");
+assert.equal(ring.takes.length, 3, "three takes");
+assert.equal(ring.takes[0].id, "game-wall", "the game's Wall first");
+for (const tk of ring.takes) {
+  const c = tk.construct;
+  assert.ok(c && c.opacity <= 0.99, `${tk.id}: a see-through construct`);
+  assert.equal(sampleConstruct(c, 0).formed, 0, `${tk.id}: nothing formed at t=0`);
+  const mid = (c.start + c.spread + c.fadeAt) / 2;
+  assert.ok(sampleConstruct(c, mid).formed > 0.99 && sampleConstruct(c, mid).alpha > 0, `${tk.id}: formed by mid-clip`);
+  assert.equal(sampleConstruct(c, tk.duration).alpha, 0, `${tk.id}: gone at the end`);
+  const { seeds, cells } = constructTimeline(c);
+  assert.ok(seeds.length >= 4, `${tk.id}: starts from several points`);
+  /* Not bottom up (mod-design 26): the first tenth to form is not the bottom rows. */
+  const early = [...cells].sort((a, b) => a.at - b.at).slice(0, Math.ceil(cells.length / 10));
+  const minY = Math.min(...cells.map((x) => x.c[1]));
+  assert.ok(early.some((x) => x.c[1] > minY + 1), `${tk.id}: forms from points, not bottom up`);
+  assert.notDeepEqual(sampleTake(tk, mid).fp, sampleTake(tk, 0).fp, `${tk.id}: the ring arm moves to cast`);
+}
+assert.ok(SLOTS.some((s) => s.id === "construct"), "a construct slot");
 assert.deepEqual(samplePose([], 1, REST.fp), REST.fp);
 assert.equal(sampleValue([{ t: 0, v: 0 }, { t: 2, v: 2 }], 1), 1);
-assert.deepEqual(SLOTS.map((s) => s.id), ["charge", "pick-up", "use", "idle", "walk-bob"]);
+assert.deepEqual(SLOTS.map((s) => s.id), ["charge", "construct", "pick-up", "use", "idle", "walk-bob"]);
 assert.match(readFileSync(new URL("../src/features/hub/ModPage.tsx", import.meta.url), "utf8"), /data-hub-fplab="" href="\/fplab"/, "the Lanterns page links the lab");
 console.log("fplab unit: ok");
 
@@ -34,6 +70,8 @@ if (process.env.BASE) {
   await page.goto(`${process.env.BASE}/fplab`, { waitUntil: "domcontentloaded", timeout: 150000 });
   await page.waitForSelector('[data-fplab="ready"]', { timeout: 150000 });
   const lab = () => page.evaluate(() => window.__fplab);
+  await page.evaluate(() => window.__fplab.pick("slow-hold"));
+  await page.waitForFunction(() => window.__fplab.take().id === "slow-hold");
   await page.evaluate(() => window.__fplab.seek(0));
   const it = await page.evaluate(() => window.__fplab.item());
   assert.ok(it.has && it.x > 0.5 && it.y > 0.5 && it.x < 1 && it.y < 1, `the lantern sits in the lower-right quarter in 1st person (${JSON.stringify(it)})`);
@@ -66,6 +104,48 @@ if (process.env.BASE) {
   assert.ok(moved !== take.duration / 2, "Play runs the clip");
   await canvas.count();
   void lab;
+
+  /* 🔦 FPLAB2: the ring construct in 1st person: nothing at t=0, formed and on screen mid-clip, ring hand out. */
+  await page.click('[data-fplab-play]');
+  await page.click('[data-fplab-viewbtn="fp"]');
+  await page.click('[data-fplab-take="game-wall"]');
+  await page.waitForFunction(() => window.__fplab.take().id === "game-wall");
+  await page.click('[data-fplab-play]');
+  await page.evaluate(() => window.__fplab.seek(0));
+  const c0 = await page.evaluate(() => window.__fplab.construct());
+  assert.ok(c0.has && c0.formed === 0 && c0.alpha === 0, `no construct at t=0 (${JSON.stringify(c0)})`);
+  await page.evaluate(() => window.__fplab.seek(2));
+  const c1 = await page.evaluate(() => window.__fplab.construct());
+  assert.ok(c1.visible && c1.formed > 0.9 && c1.alpha > 0.3 && c1.x > 0.1 && c1.x < 0.9 && c1.y > -0.6 && c1.y < 0.5, `the Wall stands ahead (its middle 4.5 m up, above the view) mid-clip in 1st person (${JSON.stringify(c1)})`);
+  await page.evaluate(() => window.__fplab.seek(0.7));
+  const cf = await page.evaluate(() => window.__fplab.construct());
+  assert.ok(cf.formed > 0 && cf.formed < 1, `forming at 0.7 s (${cf.formed})`);
+  if (shots) { await page.evaluate(() => window.__fplab.seek(0.75)); await page.screenshot({ path: `${shots}/fp-mid-construct.png` }); }
+  await page.click('[data-fplab-viewbtn="tp"]');
+  await page.waitForFunction(() => window.__fplab.view() === "tp");
+  await page.waitForTimeout(300);
+  await page.evaluate(() => window.__fplab.seek(2));
+  const c2 = await page.evaluate(() => window.__fplab.construct());
+  assert.ok(c2.visible && c2.x > 0 && c2.x < 1 && c2.y > 0 && c2.y < 1, `the Wall on screen in 3rd person (${JSON.stringify(c2)})`);
+  assert.ok((await page.evaluate(() => window.__fplab.arm().sh[0])) < -1.2, "the player points the ring arm");
+  if (shots) { await page.evaluate(() => window.__fplab.seek(0.75)); await page.screenshot({ path: `${shots}/tp-mid-construct.png` }); }
+  /* The fist hammer forms round the fist in 1st person. */
+  await page.click('[data-fplab-viewbtn="fp"]');
+  await page.click('[data-fplab-take="fist-hammer"]');
+  await page.waitForFunction(() => window.__fplab.take().id === "fist-hammer");
+  await page.click('[data-fplab-play]');
+  await page.evaluate(() => window.__fplab.seek(1.6));
+  const h = await page.evaluate(() => window.__fplab.construct());
+  assert.ok(h.visible && h.formed > 0.9 && h.x > 0.3 && h.x < 1 && h.y > 0 && h.y < 1, `the hammer round the fist on screen (${JSON.stringify(h)})`);
+  if (shots) await page.screenshot({ path: `${shots}/fp-hammer.png` });
+  /* The game charge: lantern in the off hand, light peaks. */
+  await page.click('[data-fplab-take="game"]');
+  await page.waitForFunction(() => window.__fplab.take().id === "game");
+  await page.click('[data-fplab-play]');
+  await page.evaluate(() => window.__fplab.seek(3.5));
+  const gl = await page.evaluate(() => window.__fplab.item());
+  assert.ok(gl.has && gl.x > 0.2 && gl.x < 0.8, `game charge: the lantern held up in front (${JSON.stringify(gl)})`);
+  if (shots) await page.screenshot({ path: `${shots}/fp-game-charge.png` });
   assert.deepEqual(errors, [], "no page errors");
   await browser.close();
   console.log(`fplab live: ok (light ${l0.toFixed(2)} → ${l1.toFixed(2)})`);
