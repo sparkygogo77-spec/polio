@@ -153,6 +153,16 @@ export function groundCovered(box: HTMLElement): boolean {
   return false;
 }
 
+/**
+ * 🧭 ONEBAR (J, 2 Dec 2026: "optimize the nebula background ... to make everything sit in the workspace"): while a
+ * 3D view stands in front (Play, or a model the focus ring holds), the ground holds still as it does when covered:
+ * the view's own renderer gets the frame budget, and the sky behind it keeps no clock nobody watches.
+ */
+export const THREE_IN_FRONT = "[data-playtest], [data-model-focus-stage]";
+export function threeInFront(): boolean {
+  return typeof document !== "undefined" && !!document.querySelector(THREE_IN_FRONT);
+}
+
 export interface GroundOpts {
   /** How far away the weather is, 0..1. One is the disc's own. */
   dim?: number;
@@ -367,7 +377,7 @@ export function useGround(
     const lookCovered = (t: number) => {
       if (t - coverAt < COVER_CHECK_MS) return covered;
       coverAt = t;
-      const now = groundCovered(box);
+      const now = groundCovered(box) || threeInFront();
       if (now !== covered) {
         covered = now;
         layer.style.animationPlayState = now ? "paused" : "";
