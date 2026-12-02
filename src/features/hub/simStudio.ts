@@ -99,3 +99,20 @@ export const scrapIn = (list: readonly Scrap[], s: Scrap): Scrap[] => [s, ...lis
 export const unscrapIn = (list: readonly Scrap[], id: string): Scrap[] => list.filter((x) => x.id !== id);
 /** What the screen shows: everything not in the Trash. */
 export const notScrapped = <T extends { id: string }>(items: readonly T[], list: readonly Scrap[]): T[] => items.filter((m) => !list.some((s) => s.id === m.id));
+
+/**
+ * 🔮 FABLEVIEW (measured 2 Dec: the sandbox's pane re-renders many times a second and rebuilt this list, and the species
+ * list made from it, on every one: 1.6 s of every 10 s). The same list object for the same Helper list and Trash, so
+ * everything memoised on it (the species picker) stays put.
+ */
+const NO_GROUPS: readonly SwapGroup[] = [];
+let kept: { groups: readonly SwapGroup[]; scrapped: readonly { id: string }[]; out: SwapCreature[] } | null = null;
+export function swapChoicesKept(groups: readonly SwapGroup[] | undefined, scrapped: readonly { id: string }[]): SwapCreature[] {
+  const g = groups ?? NO_GROUPS;
+  if (kept && kept.groups === g && kept.scrapped === scrapped) return kept.out;
+  kept = { groups: g, scrapped, out: swapChoices(g, scrapped.map((s) => s.id)) };
+  return kept.out;
+}
+/** One creature as a list of one, the same list each time (hooks cannot be used after the pane's early return). */
+const alone = new WeakMap<SwapCreature, SwapCreature[]>();
+export const onlyKept = (c: SwapCreature): SwapCreature[] => alone.get(c) ?? alone.set(c, [c]).get(c)!;

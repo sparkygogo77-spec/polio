@@ -135,6 +135,9 @@ const spare: Kit[] = [];
 function makeKit(floating: boolean): Kit {
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: floating, premultipliedAlpha: true });
   /* ⚙ ENGINE: the sun's shadows, drawn again only when something that casts moved (engine/sun.ts). */
+  /* 🔮 FABLEVIEW: on the live site a program's log is not read back after every link (three.js does by default, and each
+     read waits for that program: 0.9 s of a sandbox's opening). A local dev build still reads them, so a broken shader shows. */
+  renderer.debug.checkShaderErrors = process.env.NODE_ENV !== "production";
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
@@ -248,7 +251,7 @@ export class ModelStage {
   private unwatch: () => void = () => {};
   private pace: Pace;
   private lastDrawn = 0;
-  private counts = { ticks: 0, drawn: 0, woke: 0 };
+  private counts = { ticks: 0, drawn: 0, woke: 0, warmed: 0 };
   /** Everything in the model (flat ground too): how far the sun's shadows and the far plane must reach. */
   private whole = { center: new THREE.Vector3(), radius: 1 };
   look: Look = "material";
@@ -385,7 +388,7 @@ export class ModelStage {
     this.renderer.domElement.addEventListener("wheel", this.onWheel, { capture: true, passive: false });
     this.renderer.domElement.addEventListener("dblclick", this.onDouble);
     this.renderer.domElement.addEventListener("pointerup", this.onUp);
-    this.ro = new ResizeObserver(() => this.resize());
+    this.ro = new ResizeObserver(() => { this.canvasAt = null; this.resize(); });
     this.ro.observe(host);
     this.resize();
     this.frameAll(false);
@@ -426,7 +429,10 @@ export class ModelStage {
       if (this.thoughts) this.drawThoughts();
       if (this.fish && !this.paused) this.stepFishNow(real);
       /* Drawn only when something moved: a pass of two thousand meshes would otherwise hold the page every frame. */
-      if (this.controls.update() || this.isDirty) {
+      const moved = this.controls.update();
+      /* 🔮 FABLEVIEW: new things in the scene get their shaders compiled off the main thread first; the page stays alive. */
+      if ((moved || this.isDirty) && this.warmUp()) this.isDirty = true;
+      else if (moved || this.isDirty) {
         this.isDirty = false;
         /* Keeps the frame rate: a view that runs slow for a while is drawn a step less sharp, and sharp again when it can. */
         if (this.pace.tick(this.lastDrawn ? now - this.lastDrawn : 0)) { this.renderer.setPixelRatio(this.pace.ratio); this.resize(); this.isDirty = false; }
@@ -915,10 +921,23 @@ export class ModelStage {
   private labels = new Map<string, HTMLDivElement>();
   setThoughts(on: boolean) { this.thoughts = on; if (!on) { for (const d of this.labels.values()) d.remove(); this.labels.clear(); } this.dirty = true; }
   thoughtsOn(): boolean { return this.thoughts; }
+  /**
+   * 🔮 FABLEVIEW (measured 2 Dec: 450 ms of every 10 s went on asking the page where the canvas is, every frame, which
+   * forces a layout each time): where the canvas sits in its host, read at most twice a second and after a resize.
+   */
+  private canvasAt: { t: number; left: number; top: number; width: number; height: number } | null = null;
+  private canvasBox(): { left: number; top: number; width: number; height: number } {
+    const now = performance.now();
+    if (!this.canvasAt || now - this.canvasAt.t > 500) {
+      const r = this.renderer.domElement.getBoundingClientRect(), h = this.host.getBoundingClientRect();
+      this.canvasAt = { t: now, left: r.left - h.left, top: r.top - h.top, width: r.width, height: r.height };
+    }
+    return this.canvasAt;
+  }
   private drawThoughts() {
     const w = this.world;
     if (!w || !this.gen) return;
-    const r = this.renderer.domElement.getBoundingClientRect(), h = this.host.getBoundingClientRect();
+    const r = this.canvasBox();
     const all: { id: string; at: THREE.Vector3; up: number; text: string }[] = [];
     all.push({ id: "main", at: w.base, up: Math.max(1.5, this.mainR * this.sized * 0.9), text: this.status.dead ? "dead" : this.mainWhy || "waking up" });
     for (const g of this.guests) all.push({ id: g.id, at: g.base, up: Math.max(1.5, g.radius * 0.9), text: g.thinks() });
@@ -936,8 +955,8 @@ export class ModelStage {
       const p = m.at.clone().setY(m.at.y + m.up * 2).project(this.camera);
       const behind = p.z > 1 || p.z < -1;
       d.style.display = behind ? "none" : "block";
-      d.style.left = `${r.left - h.left + ((p.x + 1) / 2) * r.width}px`;
-      d.style.top = `${r.top - h.top + ((1 - p.y) / 2) * r.height}px`;
+      d.style.left = `${r.left + ((p.x + 1) / 2) * r.width}px`;
+      d.style.top = `${r.top + ((1 - p.y) / 2) * r.height}px`;
       if (d.textContent !== m.text) d.textContent = m.text;
     }
     for (const [id, d] of this.labels) if (!seen.has(id)) { d.remove(); this.labels.delete(id); }
@@ -2329,6 +2348,32 @@ export class ModelStage {
     const inside = at.x >= w.bounds.min[0] && at.x <= w.bounds.max[0] && at.z >= w.bounds.min[2] && at.z <= w.bounds.max[2];
     return { on: true, look: r(at), camera: r(this.camera.position), inside, red: this.hurtNow(), person: r(w.person.position), props: w.props.filter((o) => o.visible).map((o) => o.name), under: w.water && this.camera.position.y < 0, clips: w.clips.map((c) => ({ name: c.name, duration: c.duration, running: running.has(c.name) })) };
   }
+
+  /**
+   * 🔮 FABLEVIEW (J, 2 Dec: "everything is taking a long time to load into the sandbox"; measured: of 11.4 s to open a
+   * sandbox with two creatures, 6.6 s was the page frozen while the graphics card's programs were compiled one by one on
+   * the first frame). When something new stands in the scene (a model, a world, a guest), its programs are compiled
+   * by the browser beside the page (`compileAsync`, all at once), and the frame is drawn when they are ready: the
+   * frame before stays up meanwhile, and every button keeps answering. True while it waits (8 s at most).
+   */
+  private warmKey = "";
+  private warming = 0;
+  private warmUp(): boolean {
+    const now = performance.now();
+    if (this.warming) { if (now - this.warming < 8000) return true; this.warming = 0; }
+    const key = `${this.scene.children.length}|${this.root?.uuid ?? ""}|${this.guests.length}|${this.gen ? 1 : 0}`;
+    if (key === this.warmKey) return false;
+    this.warmKey = key;
+    if (!this.renderer.extensions.get("KHR_parallel_shader_compile")) return false;
+    this.warming = now;
+    this.counts.warmed++;
+    this.prepare();
+    const done = () => { this.warming = 0; this.isDirty = true; };
+    this.renderer.compileAsync(this.scene, this.camera).then(done, done);
+    return true;
+  }
+  /** Test hook: how many times the scene's programs were compiled ahead of the frame, and whether one is under way. */
+  warmState(): { warmed: number; warming: boolean; drawn: number } { return { warmed: this.counts.warmed, warming: !!this.warming, drawn: this.counts.drawn }; }
 
   /** Draws one frame: through the true light when floating. */
   draw() {
