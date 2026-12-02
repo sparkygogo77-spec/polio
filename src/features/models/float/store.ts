@@ -268,7 +268,7 @@ export function stepModel(from: string, next: FloatSource, page: Box | null): st
 export const setStageBg = (bg: StageBg) => { useFloatModels.setState({ bg }); try { localStorage.setItem(BG_KEY, bg); } catch { /* this visit only */ } };
 
 /** At most this many columns side by side (J, 28 Nov 2026: "2 shouldnt be the limit"). */
-export const MAX_COLUMNS = 8;
+export const MAX_COLUMNS = 12;
 /** The narrowest a column may be dragged, as a share of the width: less as more stand side by side. */
 export const MIN_SHARE = 0.12;
 export const minShare = (n: number) => Math.min(MIN_SHARE, 0.5 / Math.max(1, n));
@@ -282,22 +282,36 @@ export const sameColumn = (a: Column, b: Column) => (a.kind === "model" ? b.kind
  * -1 when the row is not like that (one or two models, or a piece among them).
  */
 export const centreOf = (columns: Column[]): number => (columns.length >= 3 && columns.every((c) => c.kind === "model") ? Math.floor(columns.length / 2) : -1);
+/**
+ * 🪟 WORKSPACE5 (J, 1 Dec 2026: "I only want THREE on one screen max"): three columns or more of any kind stand as a ring
+ * (`core/ui/focusRing.ts`): the middle one in focus takes most of the view, its two neighbours far back, the rest not drawn.
+ * Every action is for the one in focus. -1 for one or two columns (they stand side by side as before).
+ */
+export const focusOf = (columns: Column[]): number => (columns.length >= 3 ? Math.floor(columns.length / 2) : -1);
+/** 🪟 WORKSPACE5: turn the ring `by` steps (the order round the ring stays; the next one comes to the middle). */
+export function cycleColumns(by: number) {
+  const { columns, sizes } = useFloatModels.getState();
+  const n = columns.length;
+  if (focusOf(columns) < 0 || !by) return;
+  const k = ((by % n) + n) % n;
+  setColumns([...columns.slice(k), ...columns.slice(0, k)], sizes);
+}
 /** The centre is half the row; the others share the rest. */
 const trioSizes = (n: number) => { const mid = Math.floor(n / 2); return Array.from({ length: n }, (_, i) => (i === mid ? 0.5 : 0.5 / (n - 1))); };
 /** 🎥 TAKEVIEW: the take in column `i` goes to the centre and the centre one takes its place. */
 export function bringToCentre(i: number) {
-  const { columns, sizes } = useFloatModels.getState();
-  const mid = centreOf(columns);
+  const { columns } = useFloatModels.getState();
+  const mid = focusOf(columns);
   if (mid < 0 || i === mid || i < 0 || i >= columns.length) return;
-  const c = columns.slice();
-  [c[i], c[mid]] = [c[mid]!, c[i]!];
-  setColumns(c, sizes);
+  /* 🪟 WORKSPACE5: the ring turns (it used to swap two), so the ones round it keep their order. */
+  cycleColumns(i - mid);
 }
 
 export function setColumns(columns: Column[], sizes?: number[]) {
   const c = columns.slice(0, MAX_COLUMNS);
   const mid = centreOf(c);
-  const first = (mid >= 0 ? c[mid] : c.find((x) => x.kind === "model")) as Extract<Column, { kind: "model" }> | undefined;
+  const at = focusOf(c);
+  const first = (at >= 0 && c[at]!.kind === "model" ? c[at] : c.find((x) => x.kind === "model")) as Extract<Column, { kind: "model" }> | undefined;
   const was = useFloatModels.getState().focused;
   useFloatModels.setState({ columns: c, sizes: sizes && sizes.length === c.length ? sizes : mid >= 0 ? trioSizes(c.length) : c.map(() => 1 / (c.length || 1)), focused: first?.id ?? null });
   /* 🏮 MODELBOARD part 7: what is in view is kept, so a reload brings it back. */

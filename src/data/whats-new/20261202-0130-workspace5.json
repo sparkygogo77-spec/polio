@@ -1,0 +1,33 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T01:30:00Z",
+  "added": [
+    {
+      "words": "Three models or more in the workspace stand as a ring: the one in front takes most of the view and has every control; the two beside it sit far back, small and dim; the rest are not drawn. Alt + ← / →, the wheel over a far one, or a press on it brings it to the front with a smooth turn",
+      "where": "[data-split-row]",
+      "open": [],
+      "in": "Builder, models open side by side",
+      "explain": "You wanted three on screen at most, one in focus and the others barely visible, cycling to work on another."
+    },
+    {
+      "words": "Pages opened as tabs do the same: the page in front fills most of the view, the tabs either side wait far back as dim cards; Alt + ← / → or a press on a card turns to it",
+      "where": "[data-workspace-ring]",
+      "open": [],
+      "in": "Builder, pages in the workspace (two or more tabs)",
+      "explain": "The same one-in-focus rule for pages and tabs, not only models."
+    },
+    {
+      "words": "Models out of front stop drawing (the two beside it keep a still), so nine open cost about what one does",
+      "where": "[data-split-row]",
+      "open": [],
+      "in": "Builder, models open side by side",
+      "explain": "Keeps the workspace light while many are open."
+    }
+  ],
+  "removed": [
+    {
+      "words": "The 'Climax · press to bring to the centre' label and the small pause button on the side models (they now sleep far back until they come to the front)",
+      "in": "Builder, models open side by side"
+    }
+  ]
+}
