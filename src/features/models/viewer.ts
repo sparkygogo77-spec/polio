@@ -1458,6 +1458,16 @@ export class ModelStage {
     const k = kind === "see" ? TUNE.sight : kind === "hear" ? TUNE.hearing : kind === "reach" ? TUNE.reach : 1;
     this.setSense(id, { [kind]: Math.round((value / Math.max(0.01, k)) * 100) / 100 });
   }
+  /** The camera on a creature's eyes from above and behind (the tests, before a real drag). */
+  lookAtSense(id: string) {
+    const s = this.shapeNow(id, true);
+    if (!s) return false;
+    const e = new THREE.Vector3(...s.shape.eyes[0]!.at), d = Math.max(6, s.senses.see * 1.6);
+    this.controls.target.copy(e);
+    this.camera.position.copy(e).add(new THREE.Vector3(0, d * 0.9, -d * 0.6));
+    this.camera.lookAt(e); this.camera.updateMatrixWorld(); this.controls.update(); this.dirty = true;
+    return true;
+  }
   /** The tests drag a handle to a world point the same way the pointer does. */
   dragSense(id: string, kind: DragKind, p: V3): number | null {
     const v = this.senseView?.valueAt(id, kind, p) ?? null;

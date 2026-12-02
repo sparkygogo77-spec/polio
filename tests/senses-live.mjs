@@ -72,6 +72,7 @@ if (SHOTS) await shot(`${SHOTS}/1-cones.png`);
 await F("senseSet", id, snake, { see: 6 });
 /* Held still while J drags (Play off). */
 await F("pause", id, true);
+await F("senseLook", id, snake);
 await page.waitForTimeout(1500);
 const h = await S(snake);
 const from = h?.handles?.see?.screen, eye = h?.eyeScreen;
