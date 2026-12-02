@@ -1,0 +1,90 @@
+"use client";
+/**
+ * ⚔ FIGHTS (J, 2 Dec: "give me good fights"; 1 Dec: "I need a camera shake setting and a radius around each mob that
+ * shows not only how far it can see, hear, but also how far it can be heard and the strength of the waves of the camera
+ * shake"): the sandbox's fight controls, under World size in the behaviour pane.
+ * - Pick sides: each creature's chip goes none → red → blue; Fight sets red against blue. Brawl: everyone, each for itself.
+ * - Camera shake: off / low / full. Slow motion. Replay of the last hit.
+ * - Rings per creature (◎ on its chip, or All rings): sees, hears, can be heard (louder the heavier and faster), and
+ *   its shake wave; a wave runs out on the ground at each hit and heavy step.
+ * - Each fighter's health as a bar.
+ */
+import * as React from "react";
+import type { ModelStage } from "@/features/models/viewer";
+import type { ShakeMode } from "./fight";
+
+const INK = "#e8f1ff", DIM = "#9fb0c8", EDGE = "rgba(255,255,255,.14)";
+const SIDE = { A: "#ff5a5a", B: "#5aa8ff" } as const;
+const RING_KEY: [string, string][] = [["sees", "#7fd4ff"], ["hears", "#5dffa8"], ["can be heard", "#ffd479"], ["shake", "#ff7a2a"]];
+const SAY: Record<string, string> = { approach: "closing in", circle: "circling", windup: "winding up", strike: "striking", recover: "recovering", backoff: "backing off", stagger: "staggered", fight: "fighting" };
+const btn = (on = false, tint = "#7fd4ff"): React.CSSProperties => ({ minHeight: 24, padding: "2px 6px", color: on ? "#04121c" : INK, background: on ? tint : "rgba(255,255,255,.06)", border: "1px solid " + (on ? tint : EDGE), font: "inherit", fontWeight: 700, lineHeight: 1.1, borderRadius: 6 });
+
+type FS = ReturnType<ModelStage["fightState"]>;
+
+export function FightPane({ stage, members }: { stage: () => ModelStage | null; members: { id: string; name: string }[] }) {
+  const [side, setSide] = React.useState<Record<string, "A" | "B">>({});
+  const [fs, setFs] = React.useState<FS | null>(null);
+  React.useEffect(() => {
+    const t = window.setInterval(() => { const st = stage(); if (st?.fightState) setFs(st.fightState()); }, 300);
+    return () => window.clearInterval(t);
+  }, [stage]);
+  const st = stage();
+  if (!st?.fightState) return null;
+  const rings = new Set(st.ringsOn());
+  const cycle = (id: string) => setSide((s) => { const n = { ...s }; if (!n[id]) n[id] = "A"; else if (n[id] === "A") n[id] = "B"; else delete n[id]; return n; });
+  const a = members.filter((m) => side[m.id] === "A").map((m) => m.id), b = members.filter((m) => side[m.id] === "B").map((m) => m.id);
+  const fighters = (fs?.fighters ?? []).filter((f) => f.phase || f.foe || f.hp < f.maxHp);
+  const nameOf = (id: string) => members.find((m) => m.id === id)?.name ?? id;
+  return (
+    <div data-fights="" className="flex flex-col gap-1 rounded-md" style={{ padding: "5px 6px", background: "rgba(255,90,90,.05)", border: "1px solid " + EDGE }}>
+      <span style={{ color: INK, fontWeight: 700 }}>⚔ Fights</span>
+      <div className="flex flex-wrap gap-1" title="Click a creature to put it on red, then blue, then off; ◎ shows its rings">
+        {members.map((m) => {
+          const s = side[m.id];
+          return (
+            <span key={m.id} className="flex items-center" style={{ border: "1px solid " + (s ? SIDE[s] : EDGE), borderRadius: 6, overflow: "hidden" }}>
+              <button type="button" data-fight-pick={m.id} data-side={s ?? ""} onClick={() => cycle(m.id)} className="tactile"
+                style={{ padding: "2px 6px", color: s ? "#04121c" : INK, background: s ? SIDE[s] : "rgba(255,255,255,.06)", border: "none", font: "inherit", maxWidth: 120, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.name}</button>
+              <button type="button" data-rings={m.id} aria-pressed={rings.has(m.id)} title="Its rings: sees, hears, can be heard, shake" onClick={() => { st.setRings(m.id, !rings.has(m.id)); setFs(st.fightState()); }} className="tactile"
+                style={{ padding: "2px 5px", color: rings.has(m.id) ? "#04121c" : DIM, background: rings.has(m.id) ? "#ffd479" : "transparent", border: "none", borderLeft: "1px solid " + EDGE, font: "inherit" }}>◎</button>
+            </span>
+          );
+        })}
+      </div>
+      <div className="grid gap-1" style={{ gridTemplateColumns: "1fr 1fr 1fr" }}>
+        <button type="button" data-fight-go="" disabled={!a.length || !b.length} title="Red against blue: each goes for the nearest of the other side" onClick={() => st.matchup(a, b)} className="tactile" style={{ ...btn(), opacity: a.length && b.length ? 1 : 0.5 }}>Fight</button>
+        <button type="button" data-brawl="" title="Everyone here, each for itself" onClick={() => st.brawl()} className="tactile" style={btn(false)}>Brawl</button>
+        <button type="button" data-fight-stop="" title="No new fights (the ones going on end by themselves)" onClick={() => st.stopFights()} className="tactile" style={btn(false)}>Stop</button>
+      </div>
+      <div className="flex items-center gap-1" style={{ color: DIM }}>
+        <span style={{ flex: "none", width: 82 }}>Camera shake</span>
+        {(["off", "low", "full"] as ShakeMode[]).map((m) => (
+          <button type="button" key={m} data-shake={m} aria-pressed={fs?.shake === m} onClick={() => { st.setShake(m); setFs(st.fightState()); }} className="tactile" style={{ ...btn(fs?.shake === m), flex: 1, textTransform: "capitalize" }}>{m}</button>
+        ))}
+      </div>
+      <div className="grid gap-1" style={{ gridTemplateColumns: "1fr 1fr 1fr" }}>
+        <button type="button" data-slowmo="" aria-pressed={!!fs?.slow} title="A quarter speed" onClick={() => { st.setSlow(!st.slow()); setFs(st.fightState()); }} className="tactile" style={btn(!!fs?.slow)}>Slow-mo</button>
+        <button type="button" data-replay="" title="The last hit again, slowly (2.5 s before it to 1 s after)" disabled={!fs?.events.some((e) => e.kind === "hit") || !!fs?.replaying} onClick={() => st.replayLastHit()} className="tactile" style={{ ...btn(!!fs?.replaying, "#ffd479"), opacity: fs?.events.some((e) => e.kind === "hit") ? 1 : 0.5 }}>{fs?.replaying ? "Replaying" : "Replay hit"}</button>
+        <button type="button" data-rings="all" aria-pressed={rings.size > 0} onClick={() => { st.setRings("all", rings.size === 0); setFs(st.fightState()); }} className="tactile" style={btn(rings.size > 0, "#ffd479")}>{rings.size ? "Rings off" : "All rings"}</button>
+      </div>
+      {rings.size ? (
+        <div className="flex flex-wrap gap-x-2" style={{ color: DIM }}>
+          {RING_KEY.map(([k, c]) => <span key={k}><span style={{ color: c }}>◯</span> {k}</span>)}
+        </div>
+      ) : null}
+      {fighters.length ? (
+        <div className="grid gap-x-2 gap-y-0.5" style={{ gridTemplateColumns: "auto 1fr auto" }}>
+          {fighters.map((f) => (
+            <React.Fragment key={f.id}>
+              <span style={{ color: f.dead ? DIM : INK, maxWidth: 110, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{nameOf(f.id)}</span>
+              <span data-fight-hp={f.id} data-value={f.hp} className="relative self-center overflow-hidden rounded" style={{ height: 6, background: "rgba(255,255,255,.08)" }}>
+                <span className="absolute inset-y-0 left-0" style={{ width: `${Math.round((f.hp / Math.max(1, f.maxHp)) * 100)}%`, background: f.hp / f.maxHp > 0.5 ? "#5dffa8" : f.hp / f.maxHp > 0.25 ? "#ffd479" : "#ff5a5a" }} />
+              </span>
+              <span style={{ color: DIM }}>{f.dead ? "dead" : SAY[f.phase] ?? (f.phase || "—")}</span>
+            </React.Fragment>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}

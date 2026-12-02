@@ -1,0 +1,283 @@
+/**
+ * ⚔ FIGHTS (J, 2 Dec: "give me good fights"; 1 Dec: "a camera shake setting and a radius around each mob that shows not
+ * only how far it can see, hear, but also how far it can be heard and the strength of the waves of the camera shake
+ * based on its movements which is why i want slow HEAVY really physics movements").
+ *
+ * One fighter against one foe, on the ground plane, in blocks and seconds. Import-free, so `tests/fights.mjs` runs it
+ * in Node. The sandbox's guests (`guest.ts`) run the same loop and map each phase to their own clips.
+ *
+ *   approach → circle / feint at range → wind-up (the telegraph; slower the heavier) → strike: a lunge that lands only
+ *   when the bodies touch (gap under 0.1 blocks; no hits through air) → the foe dodges, blocks or takes it: damage,
+ *   knockback by mass, a stagger → recover → press again or back off. At no health it dies.
+ *
+ * Weight: mass grows with the cube of its size; a heavy one accelerates and turns slowly, winds up longer, hits
+ * harder, is pushed less, and its steps and hits shake the ground further (camera shake and the rings).
+ */
+
+export type Phase = "approach" | "circle" | "windup" | "strike" | "recover" | "backoff" | "stagger" | "dead";
+export type Fighter = {
+  id: string;
+  x: number; z: number;
+  /** Facing (world yaw: 0 looks down +z). */
+  heading: number;
+  /** Its own forward speed now (blocks/s; feet planted: the walk clip plays at this pace). */
+  speed: number;
+  /** Knockback it is carried by (blocks/s), dying away. */
+  vx: number; vz: number;
+  r: number; mass: number; hp: number; maxHp: number;
+  /** Its top walking speed (blocks/s). */
+  walk: number;
+  phase: Phase;
+  /** Time left in this phase. */
+  t: number;
+  fear: number; anger: number;
+  circleDir: 1 | -1;
+  /** 0…1 while it winds up (and a little during a feint): how far it has drawn back. */
+  telegraph: number;
+  feint: number;
+  strideLeft: number;
+  /** Gap to the foe when the strike set off, and how fast it drives. */
+  lunge: number;
+};
+export type FightEvent =
+  | { kind: "hit"; from: string; to: string; at: [number, number]; gap: number; damage: number; knock: number; dir: [number, number]; mass: number; speed: number; blocked: boolean }
+  | { kind: "dodge"; from: string; to: string; at: [number, number] }
+  | { kind: "whiff"; from: string; to: string; at: [number, number] }
+  | { kind: "step"; from: string; at: [number, number]; mass: number; speed: number }
+  | { kind: "death"; from: string; to: string; at: [number, number] };
+
+/** The contact a strike needs (blocks between the two bodies). */
+export const CONTACT = 0.1;
+const cbrt = Math.cbrt;
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
+/** Mass from size: its radius on the ground cubed (a creature 2 blocks wide weighs 1). */
+export const massOf = (r: number) => Math.max(0.01, r * r * r);
+/** Health from mass: a spider ~17, a mammoth ~42. */
+export const hpFor = (mass: number) => Math.round(12 + 10 * cbrt(mass));
+/** One clean hit's damage. */
+export const damageOf = (mass: number) => Math.round((1.5 + 2.5 * cbrt(mass)) * 10) / 10;
+/** How long it draws back before it strikes (the telegraph): heavier is slower. */
+export const windUpOf = (mass: number) => clamp(0.35 + 0.3 * cbrt(mass), 0.35, 1.6);
+/** How fast it can turn (radians a second). */
+export const turnRateOf = (mass: number) => 4 / (1 + 0.6 * cbrt(mass));
+/** How fast it can gain or lose speed (blocks/s²). */
+export const accelOf = (mass: number) => 10 / (1 + cbrt(mass));
+/** The knockback a strike gives (blocks/s): more from a heavier striker, less on a heavier target. */
+export function knockOf(striker: number, target: number, power = 1): number {
+  return clamp(9 * power * (striker / (striker + target)) * (0.6 + 0.4 * cbrt(striker)), 0, 14);
+}
+/** How far it stands off while it circles (the gap between bodies). */
+export const rangeOf = (r: number) => 0.6 + 0.3 * r;
+
+/** Camera shake setting: what each wave is worth. */
+export type ShakeMode = "off" | "low" | "full";
+export const SHAKE_MODES: ShakeMode[] = ["off", "low", "full"];
+const SHAKE_BY: Record<ShakeMode, number> = { off: 0, low: 0.35, full: 1 };
+/**
+ * The shake a hit or a step sends to the camera `dist` blocks away (0…1.5; the viewer turns it into a jolt): from the
+ * mover's mass and speed, falling off with distance (half at its reach, `waveOf`).
+ */
+export function shakeAt(mass: number, speed: number, dist: number, kind: "hit" | "step", mode: ShakeMode = "full"): number {
+  const src = (kind === "hit" ? 0.45 : 0.15) * cbrt(mass) * (0.5 + Math.abs(speed) / 6);
+  const reach = waveOf(mass);
+  return clamp(SHAKE_BY[mode] * src / (1 + (dist / reach) ** 2), 0, 1.5);
+}
+/** How far its shake wave carries (blocks): the expanding ring it sends out when it hits or steps. */
+export const waveOf = (mass: number) => 2 + 6 * cbrt(mass);
+/** Its rings: how far it sees, hears, can be heard (louder the heavier and faster), and its shake wave's reach. */
+export function ringsOf(r: number, speed = 0): { sees: number; hears: number; heard: number; wave: number } {
+  const m = massOf(r);
+  const round = (v: number) => Math.round(v * 100) / 100;
+  return { sees: round(8 + 8 * r), hears: round(6 + 5 * r), heard: round(clamp((2 + 5 * cbrt(m)) * (0.4 + Math.abs(speed) / 4), 1, 80)), wave: round(waveOf(m)) };
+}
+
+export function makeFighter(o: { id: string; x: number; z: number; heading?: number; r: number; walk: number; hp?: number; maxHp?: number; fear?: number; anger?: number; mass?: number }, rand: () => number = Math.random): Fighter {
+  const mass = o.mass ?? massOf(o.r);
+  const maxHp = o.maxHp ?? hpFor(mass);
+  return {
+    id: o.id, x: o.x, z: o.z, heading: o.heading ?? 0, speed: 0, vx: 0, vz: 0, r: o.r, mass, hp: o.hp ?? maxHp, maxHp,
+    walk: Math.max(0, o.walk), phase: "approach", t: 0, fear: clamp(o.fear ?? 0.2, 0, 1), anger: clamp(o.anger ?? 0.5, 0, 1),
+    circleDir: rand() < 0.5 ? 1 : -1, telegraph: 0, feint: 0, strideLeft: 0.9 + 0.9 * o.r, lunge: 0,
+  };
+}
+
+/** The gap between two bodies (negative: they overlap). */
+export const gapOf = (a: { x: number; z: number; r: number }, b: { x: number; z: number; r: number }) => Math.hypot(b.x - a.x, b.z - a.z) - a.r - b.r;
+const turnTo = (from: number, to: number) => { let d = (to - from) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
+
+/**
+ * One step of `f`'s fight with `foe` (`foe` is read, never changed: what lands on it comes back as a "hit" event, and
+ * its owner calls `takeHit`). Moves `f` along its heading at its own speed plus any knockback.
+ */
+export function stepFight(f: Fighter, foe: Fighter, dt: number, rand: () => number = Math.random): FightEvent[] {
+  const out: FightEvent[] = [];
+  if (f.phase === "dead" || dt <= 0) return out;
+  const dx = foe.x - f.x, dz = foe.z - f.z, dist = Math.max(1e-6, Math.hypot(dx, dz)), gap = dist - f.r - foe.r;
+  const toFoe = Math.atan2(dx, dz), range = rangeOf(f.r);
+  const wind = windUpOf(f.mass);
+  let want = toFoe, wantSpeed = 0, turnK = 1, accelK = 1;
+  f.t -= dt;
+  if (foe.phase === "dead") { f.phase = "recover"; f.t = Math.max(f.t, 0.5); }
+  switch (f.phase) {
+    case "approach":
+      wantSpeed = f.walk * (gap > range * 3 ? 1 : 0.7);
+      if (gap <= range * 1.1) {
+        /* At range: circle and look for an opening (a quick one, the angrier and the closer); now and then a feint. */
+        f.phase = "circle"; f.t = (0.6 + rand() * 1.6) * (1.2 - f.anger * 0.5); f.circleDir = rand() < 0.5 ? 1 : -1;
+        f.feint = rand() < 0.35 ? 0.35 : 0;
+      }
+      break;
+    case "circle": {
+      /* Sideways round the foe, holding the range: it faces where it walks (feet planted; no sliding sideways). */
+      const hold = clamp((gap - range) / Math.max(0.3, range), -1, 1);
+      want = toFoe + f.circleDir * (Math.PI / 2 - hold * 0.9);
+      wantSpeed = f.walk * 0.45;
+      if (f.feint > 0) { f.feint -= dt; f.telegraph = Math.min(0.5, f.telegraph + dt * 3); if (f.feint <= 0) f.telegraph = 0; }
+      if (f.t <= 0) { f.phase = "windup"; f.t = wind; f.telegraph = 0; f.feint = 0; }
+      if (gap > range * 3) f.phase = "approach";
+      break;
+    }
+    case "windup":
+      /* Faces it and draws back (the clip draws back; the body holds still): the telegraph. */
+      turnK = 1.6; wantSpeed = 0;
+      f.telegraph = clamp(1 - f.t / wind, 0, 1);
+      if (f.t <= 0) {
+        f.phase = "strike"; f.telegraph = 1;
+        const lungeT = 0.22 + 0.08 * cbrt(f.mass);
+        f.t = lungeT;
+        f.lunge = Math.max(f.walk * 1.6, (Math.max(0, gap) + 0.05) / lungeT * 1.15);
+        f.speed = Math.max(f.speed, f.lunge * 0.6);
+      }
+      break;
+    case "strike":
+      /* Drives in: lands only when the bodies touch. */
+      turnK = 0.8; accelK = 6; wantSpeed = f.lunge;
+      if (gap <= CONTACT) {
+        f.telegraph = 0;
+        out.push(resolveStrike(f, foe, gap, rand));
+        f.speed = 0;
+        f.phase = "recover"; f.t = 0.35 + 0.4 * wind;
+      } else if (f.t <= 0) {
+        f.telegraph = 0;
+        out.push({ kind: "whiff", from: f.id, to: foe.id, at: [f.x, f.z] });
+        f.phase = "recover"; f.t = 0.5 + 0.5 * wind;
+      }
+      break;
+    case "recover":
+      wantSpeed = 0; turnK = 0.6;
+      if (f.t <= 0 && foe.phase !== "dead") {
+        if (f.anger + rand() * 0.35 >= f.fear + 0.1) { f.phase = gap > range * 1.5 ? "approach" : "circle"; f.t = 0.3 + rand() * 0.8; f.circleDir = rand() < 0.5 ? 1 : -1; }
+        else { f.phase = "backoff"; f.t = 0.8 + rand() * 0.8; }
+      }
+      break;
+    case "backoff":
+      /* Arcs away, then comes again. */
+      want = toFoe + Math.PI - f.circleDir * 0.7; wantSpeed = f.walk * 0.6;
+      if (f.t <= 0) { f.phase = "approach"; f.fear = Math.max(0, f.fear - 0.1); }
+      break;
+    case "stagger":
+      /* Knocked: no control while it is carried; then it recovers. */
+      wantSpeed = 0; turnK = 0; accelK = 3; f.telegraph = 0;
+      /* Then it backs off (afraid), or (angry) counters at once, or steadies itself. */
+      if (f.t <= 0) {
+        if (f.fear > f.anger + 0.25) { f.phase = "backoff"; f.t = 0.8 + rand() * 0.6; }
+        else if (rand() < 0.25 + f.anger * 0.4) { f.phase = "windup"; f.t = wind * 0.8; }
+        else { f.phase = "recover"; f.t = 0.25; }
+      }
+      break;
+  }
+  move(f, want, wantSpeed, dt, turnK, accelK, out);
+  return out;
+}
+
+/** Turns toward `want` and eases its speed toward `wantSpeed`, by its weight; carried by any knockback; counts strides. */
+function move(f: Fighter, want: number, wantSpeed: number, dt: number, turnK: number, accelK: number, out: FightEvent[]) {
+  const turn = turnTo(f.heading, want), most = turnRateOf(f.mass) * turnK * dt;
+  f.heading += clamp(turn, -most, most);
+  /* A sharp turn wants a slower step (a heavy one swings round before it goes). */
+  const target = wantSpeed * (Math.abs(turn) > 1.2 ? 0.35 : 1);
+  const a = accelOf(f.mass) * accelK * dt;
+  f.speed += clamp(target - f.speed, -a, a);
+  const kx = f.vx * dt, kz = f.vz * dt;
+  f.x += Math.sin(f.heading) * f.speed * dt + kx;
+  f.z += Math.cos(f.heading) * f.speed * dt + kz;
+  const decay = Math.exp(-dt * 4);
+  f.vx *= decay; f.vz *= decay;
+  if (Math.hypot(f.vx, f.vz) < 0.02) f.vx = f.vz = 0;
+  f.strideLeft -= Math.abs(f.speed) * dt + Math.hypot(kx, kz);
+  if (f.strideLeft <= 0) { f.strideLeft = 0.9 + 0.9 * f.r; out.push({ kind: "step", from: f.id, at: [f.x, f.z], mass: f.mass, speed: Math.abs(f.speed) }); }
+}
+
+/** A strike that touched: the foe dodges (small and afraid), blocks (big and angry), or takes it. */
+function resolveStrike(f: Fighter, foe: Fighter, gap: number, rand: () => number): FightEvent {
+  const ready = foe.phase !== "windup" && foe.phase !== "strike" && foe.phase !== "stagger" && foe.phase !== "dead";
+  const nx = (foe.x - f.x), nz = (foe.z - f.z), n = Math.max(1e-6, Math.hypot(nx, nz));
+  const dir: [number, number] = [nx / n, nz / n];
+  const at: [number, number] = [f.x + dir[0] * (n - foe.r), f.z + dir[1] * (n - foe.r)];
+  if (ready) {
+    const nimble = 0.3 / (1 + cbrt(foe.mass));
+    const dodge = clamp(0.08 + nimble + 0.3 * foe.fear * (f.mass > foe.mass ? 1.3 : 0.7), 0, 0.5);
+    const block = clamp(0.1 + 0.25 * foe.anger * (foe.mass >= f.mass ? 1 : 0.5), 0, 0.4);
+    const roll = rand();
+    if (roll < dodge) return { kind: "dodge", from: f.id, to: foe.id, at };
+    if (roll < dodge + block) {
+      return { kind: "hit", from: f.id, to: foe.id, at, gap, damage: Math.round(damageOf(f.mass) * 0.3 * 10) / 10, knock: knockOf(f.mass, foe.mass, 0.5), dir, mass: f.mass, speed: f.speed, blocked: true };
+    }
+  }
+  return { kind: "hit", from: f.id, to: foe.id, at, gap, damage: damageOf(f.mass), knock: knockOf(f.mass, foe.mass), dir, mass: f.mass, speed: f.speed, blocked: false };
+}
+
+/**
+ * What a hit does to the one it lands on: health, knockback along the blow, a stagger (not when blocked), and its
+ * feelings (more afraid of a heavier striker, angrier either way). True when it killed it.
+ */
+export function takeHit(t: Fighter, e: Extract<FightEvent, { kind: "hit" }>): boolean {
+  if (t.phase === "dead") return false;
+  t.hp = Math.max(0, t.hp - e.damage);
+  t.vx += e.dir[0] * e.knock; t.vz += e.dir[1] * e.knock;
+  t.fear = clamp(t.fear + 0.12 * (e.mass / (e.mass + t.mass)) * 2, 0, 1);
+  t.anger = clamp(t.anger + 0.08, 0, 1);
+  t.telegraph = 0;
+  if (t.hp <= 0) { t.phase = "dead"; t.speed = 0; return true; }
+  if (!e.blocked) { t.phase = "stagger"; t.t = 0.25 + 0.06 * e.knock; t.speed = 0; }
+  return false;
+}
+/** A dodge: it hops aside (a quick push across the blow). */
+export function takeDodge(t: Fighter, from: { x: number; z: number }, rand: () => number = Math.random) {
+  const nx = t.x - from.x, nz = t.z - from.z, n = Math.max(1e-6, Math.hypot(nx, nz)), side = rand() < 0.5 ? 1 : -1;
+  const hop = 4 / (1 + 0.5 * cbrt(t.mass));
+  t.vx += (-nz / n) * side * hop + (nx / n) * hop * 0.3; t.vz += (nx / n) * side * hop + (nz / n) * hop * 0.3;
+}
+
+/** Two bodies never pass through each other: pushed apart, the lighter one further. */
+export function keepApart(a: Fighter, b: Fighter) {
+  const dx = b.x - a.x, dz = b.z - a.z, d = Math.max(1e-6, Math.hypot(dx, dz)), over = a.r + b.r - d;
+  if (over <= 0) return;
+  const wa = b.mass / (a.mass + b.mass), wb = 1 - wa;
+  a.x -= (dx / d) * over * wa; a.z -= (dz / d) * over * wa;
+  b.x += (dx / d) * over * wb; b.z += (dz / d) * over * wb;
+}
+
+/**
+ * A whole 1v1 with no world round it (the tests, and a quick sense of who wins): both act each step until one dies or
+ * time is up. Every event comes back, with when.
+ */
+export function duel(a: Fighter, b: Fighter, o: { seconds?: number; dt?: number; rand?: () => number } = {}): { events: (FightEvent & { time: number })[]; deadAt: number | null; winner: string | null } {
+  const dt = o.dt ?? 1 / 30, rand = o.rand ?? Math.random, seconds = o.seconds ?? 60;
+  const events: (FightEvent & { time: number })[] = [];
+  const side = (me: Fighter, other: Fighter, time: number) => {
+    for (const e of stepFight(me, other, dt, rand)) {
+      events.push({ ...e, time });
+      if (e.kind === "hit" && takeHit(other, e)) events.push({ kind: "death", from: me.id, to: other.id, at: [other.x, other.z], time });
+      if (e.kind === "dodge") takeDodge(other, me, rand);
+    }
+  };
+  for (let time = 0; time < seconds; time += dt) {
+    side(a, b, time);
+    if (b.phase !== "dead") side(b, a, time);
+    keepApart(a, b);
+    if (a.phase === "dead" || b.phase === "dead") return { events, deadAt: time, winner: a.phase === "dead" ? b.id : a.id };
+  }
+  return { events, deadAt: null, winner: null };
+}

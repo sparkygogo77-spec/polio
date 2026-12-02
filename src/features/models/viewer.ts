@@ -24,7 +24,8 @@ import { AimOverlay } from "./aimOverlay";
 import { findShots, type AimSample, type AimShot } from "@/features/playtest/aim";
 import { Pace, Sun, SUN_DIR, watchInFrame } from "./engine/sun";
 import { GenWorld } from "./genWorld";
-import { Guest, HeadLook, bodyRadius, footGap, mergeParts, setPieces, type Foe, type GuestState, type Other } from "@/features/creatures/guest";
+import { Guest, HeadLook, bodyRadius, footGap, mergeParts, setPieces, type Blow, type Foe, type GuestState, type Other } from "@/features/creatures/guest";
+import { CONTACT, SHAKE_MODES, knockOf, makeFighter, massOf, ringsOf, shakeAt, waveOf, windUpOf, type FightEvent, type Fighter, type ShakeMode } from "@/features/creatures/fight";
 import { Mind, natureOf, type Choice } from "@/features/creatures/mind";
 import { makeSchools, stepFish, type Fish, type School } from "@/features/creatures/fish";
 import { bodyParts, clipFor, type Scene } from "@/features/creatures/scenes";
@@ -173,6 +174,9 @@ function freeScene(obj: THREE.Object3D, keep?: THREE.Texture) {
     mat.dispose();
   }
 }
+
+/** ⚔ FIGHTS: one recorded frame of the sandbox (for the replay of the last hit). */
+type ReplayFrame = { t: number; poses: { o: THREE.Object3D; mixer: THREE.AnimationMixer; p: THREE.Vector3; q: THREE.Quaternion; acts: { a: THREE.AnimationAction; time: number; w: number }[] }[] };
 
 export class ModelStage {
   readonly renderer: THREE.WebGLRenderer;
@@ -390,12 +394,16 @@ export class ModelStage {
       if (this.turntable) this.spin(this.turntableSpeed * dt);
       /* What plays keeps the clock's time even when frames come slowly (the 0.1 s cap is for the turntable's steps). */
       const clock = performance.now();
-      const real = Math.min(1, (clock - (this.lastPlay || clock)) / 1000);
+      const real = Math.min(1, (clock - (this.lastPlay || clock)) / 1000) * this.slowBy;
       this.lastPlay = clock;
+      /* ⚔ FIGHTS: a replay of the last hit holds the sandbox and plays what was recorded, slowly. */
+      if (this.replaying) this.stepReplay(real / this.slowBy);
       this.mainHead?.restore();
-      if (this.mixer && !this.paused) { this.mixer.update(real); this.dirty = true; }
-      if (this.life && !this.paused) { this.stepLife(real); this.stepMainTask(real); this.stepMainFall(real); }
-      if (this.guests.length && !this.paused) this.stepGuests(real);
+      const held = this.paused || !!this.replaying;
+      if (this.mixer && !held) { this.mixer.update(real); this.dirty = true; }
+      if (this.life && !held) { this.stepLife(real); this.stepMainTask(real); this.stepMainFall(real); }
+      if (this.guests.length && !held) this.stepGuests(real);
+      if (this.world && (this.ringIds.size || this.waves.length || this.shakeAmp > 0.001)) this.drawFightRings(held ? 0 : real);
       if (this.loose.length) this.stepLoose(this.paused ? 0 : real * (this.mixer?.timeScale ?? 1));
       if (this.charge && !this.paused) { this.charge.tick(real); this.dirty = true; }
       /* 🎥 TAKEVIEW: a side take plays its climax round and round. */
@@ -716,10 +724,19 @@ export class ModelStage {
   foe(id: string): Foe | null {
     if (id === "main") {
       if (!this.world) return null;
-      return { id: "main", at: () => (this.world ? this.world.base.clone() : null), radius: () => this.mainR * this.sized, hurt: () => { this.hurt(); return this.status.dead; }, dead: () => this.status.dead };
+      return {
+        id: "main", at: () => (this.world ? this.world.base.clone() : null), radius: () => this.mainR * this.sized, hurt: (by, blow) => this.hurtMain(by, blow), dead: () => this.status.dead,
+        fighter: () => this.mainFighter(), parts: () => this.mainNow().parts,
+        dodge: (from) => { const w = this.world; if (!w) return; const nx = w.base.x - from.x, nz = w.base.z - from.z, n = Math.max(1e-6, Math.hypot(nx, nz)); this.mainKnock[0] += (-nz / n) * 3; this.mainKnock[1] += (nx / n) * 3; },
+      };
     }
     const g = this.guest(id);
-    return g ? { id, at: () => (this.guests.includes(g) ? g.base.clone() : null), radius: () => g.radius, hurt: (by) => g.hurt(by), dead: () => g.status.dead } : null;
+    return g ? {
+      id, at: () => (this.guests.includes(g) ? g.base.clone() : null), radius: () => g.radius, hurt: (by, blow) => g.hurt(by, blow?.part, blow), dead: () => g.status.dead,
+      /* Not fighting: it stands ready (it can still dodge or block). */
+      fighter: () => g.fighter ?? { ...makeFighter({ id, x: g.base.x, z: g.base.z, heading: g.heading, r: g.radius, walk: 0, hp: g.status.hp, maxHp: g.status.maxHp, fear: 0.2, anger: 0.4 }, () => 0.5), phase: g.status.dead ? "dead" as const : "circle" as const },
+      parts: () => g.parts(), dodge: (from) => g.dodge(from),
+    } : null;
   }
   /** The nearest other model alive (null: it is alone). */
   nearest(id: string): string | null {
@@ -736,7 +753,7 @@ export class ModelStage {
     return best;
   }
 
-  private mainTask: { kind: "fight" | "chase" | "flee"; foe: Foe; left: number; strike: number } | null = null;
+  private mainTask: { kind: "fight" | "chase" | "flee"; foe: Foe; left: number; strike: number; winding?: boolean } | null = null;
   /** J (03:28: "if i click on something while on its pane it should attack and try to kill it"). */
   attack(id: string, target: string, kind: "fight" | "chase" | "flee" = "fight"): boolean {
     const foe = this.foe(target);
@@ -754,18 +771,25 @@ export class ModelStage {
     T.left -= dt;
     const at = T.foe.at();
     if (!at || T.left <= 0 || this.status.dead || (T.kind !== "flee" && T.foe.dead())) { this.mainTask = null; this.mainWhy = at && T.foe.dead() ? `killed ${T.foe.id}` : ""; return; }
-    const dx = at.x - w.base.x, dz = at.z - w.base.z, far = Math.hypot(dx, dz), reach = this.mainR * this.sized + T.foe.radius() + 0.8;
+    const dx = at.x - w.base.x, dz = at.z - w.base.z, far = Math.hypot(dx, dz), reach = this.mainR * this.sized + T.foe.radius() + CONTACT;
     if (T.kind === "flee") { const k = 12 / Math.max(0.1, far); this.walkTo("main", w.base.x - dx * k, w.base.z - dz * k); this.mainWhy = `fleeing ${T.foe.id}`; return; }
     if (far > reach) { if (L.state !== "move" || !L.target || Math.hypot(L.target[0] - at.x, L.target[1] - at.z) > 1) this.walkTo("main", at.x, at.z); this.mainWhy = `${T.kind === "fight" ? "going for" : "chasing"} ${T.foe.id}`; return; }
     if (T.kind !== "fight") return;
     if (L.state === "move") this.lifeRest(30);
     L.heading += Math.max(-0.2, Math.min(0.2, turnTo(L.heading, Math.atan2(dx, dz))));
+    /* ⚔ FIGHTS: in contact it winds up (slower the heavier), then the blow lands with knockback by mass. */
+    const mass = massOf(this.mainR * this.sized), wind = windUpOf(mass);
+    if (T.strike <= 0 && !T.winding) { T.winding = true; T.strike = wind; const s = clipFor("strike", (w.clips ?? []).map((c) => c.name)); if (s) this.layerClip(s); this.mainWhy = `winding up at ${T.foe.id}`; return; }
     T.strike -= dt;
-    if (T.strike <= 0) {
-      const s = clipFor("strike", (w.clips ?? []).map((c) => c.name));
-      if (s) this.layerClip(s);
-      T.strike = 1.1;
-      this.mainWhy = T.foe.hurt(4) ? `killed ${T.foe.id}` : `attacking ${T.foe.id}`;
+    if (T.strike <= 0 && T.winding) {
+      T.winding = false; T.strike = 0.4 + wind * 0.6;
+      const them = T.foe.fighter?.(), tm = them?.mass ?? massOf(T.foe.radius()), n = Math.max(1e-6, far);
+      const e: Extract<FightEvent, { kind: "hit" }> = { kind: "hit", from: "main", to: T.foe.id, at: [w.base.x + (dx / n) * (n - T.foe.radius()), w.base.z + (dz / n) * (n - T.foe.radius())], gap: far - reach + CONTACT, damage: Math.round((1.5 + 2.5 * Math.cbrt(mass)) * 10) / 10, knock: knockOf(mass, tm), dir: [dx / n, dz / n], mass, speed: 1, blocked: false };
+      this.fightEvent(e);
+      const parts = T.foe.parts?.() ?? [];
+      const killed = T.foe.hurt(e.damage, { from: "main", part: parts.length ? parts[Math.floor(Math.random() * parts.length)] : undefined, hit: e });
+      if (killed) this.fightEvent({ kind: "death", from: "main", to: T.foe.id, at: [at.x, at.z] });
+      this.mainWhy = killed ? `killed ${T.foe.id}` : `hit ${T.foe.id}`;
     }
   }
   private mainWhy = "";
@@ -1245,6 +1269,28 @@ export class ModelStage {
     const sel = this.followId;
     for (const g of this.guests) { g.lookAt = g.id === sel ? () => this.camera.position : null; g.others = () => this.othersNow; g.foeOf ??= (id) => this.foe(id); g.step(dt, ground); }
     const w = this.world;
+    /* ⚔ FIGHTS: what they sent out (hits, dodges, footfalls) shakes the camera and rings out; the first model is carried
+       by a knockback; bodies that touch are pushed apart by weight (the lighter further), never through each other. */
+    for (const g of this.guests) { for (const e of g.events) this.fightEvent(e); g.events.length = 0; }
+    if (w && (this.mainKnock[0] || this.mainKnock[1])) {
+      w.base.x += this.mainKnock[0] * dt; w.base.z += this.mainKnock[1] * dt;
+      const k = Math.exp(-dt * 4); this.mainKnock[0] *= k; this.mainKnock[1] *= k;
+      if (Math.hypot(this.mainKnock[0], this.mainKnock[1]) < 0.02) this.mainKnock = [0, 0];
+    }
+    {
+      const all: { x: number; z: number; r: number; m: number; set: (x: number, z: number) => void }[] = [
+        ...(w ? [{ x: w.base.x, z: w.base.z, r: this.mainR * this.sized, m: this.life ? massOf(this.mainR * this.sized) : 1e9, set: (x: number, z: number) => { w.base.x = x; w.base.z = z; } }] : []),
+        ...this.guests.map((g) => ({ x: g.base.x, z: g.base.z, r: g.radius, m: g.mass, set: (x: number, z: number) => { g.base.x = x; g.base.z = z; if (g.fighter) { g.fighter.x = x; g.fighter.z = z; } } })),
+      ];
+      for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
+        const a = all[i]!, b = all[j]!, dx = b.x - a.x, dz = b.z - a.z, d = Math.max(1e-6, Math.hypot(dx, dz)), over = a.r + b.r - d;
+        if (over <= 0) continue;
+        const wa = b.m / (a.m + b.m), wb = 1 - wa;
+        a.x -= (dx / d) * over * wa; a.z -= (dz / d) * over * wa; b.x += (dx / d) * over * wb; b.z += (dz / d) * over * wb;
+        a.set(a.x, a.z); b.set(b.x, b.z);
+      }
+    }
+    this.stepTeams(dt);
     const bodies: Body[] = [...(w ? [{ x: w.base.x, z: w.base.z, r: this.mainR * this.sized, fixed: !this.life }] : []), ...this.guests.map((g) => ({ x: g.base.x, z: g.base.z, r: g.radius }))];
     if (separate(bodies)) {
       let i = 0;
@@ -1253,7 +1299,217 @@ export class ModelStage {
     }
     /* The camera goes with the selected guest as it goes with the first model (only what it travels, not its sway). */
     if (led && from) { const d = led.base.clone().sub(from); this.camera.position.add(d); this.controls.target.add(d); }
+    this.record(dt);
     this.dirty = true;
+  }
+
+  /* ⚔ FIGHTS ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+     J (2 Dec): "give me good fights". J (1 Dec): "I need a camera shake setting and a radius around each mob that shows
+     not only how far it can see, hear, but also how far it can be heard and the strength of the waves of the camera
+     shake based on its movements". The engine is `creatures/fight.ts`; here: the shake, the rings and waves, who fights
+     whom (a matchup, a brawl), slow motion and a replay of the last hit. */
+  private mainKnock: [number, number] = [0, 0];
+  private shakeMode: ShakeMode = (() => { try { const v = localStorage.getItem("polio.sandbox.shake.v1"); return (SHAKE_MODES as string[]).includes(v ?? "") ? (v as ShakeMode) : "full"; } catch { return "full"; } })();
+  private shakeAmp = 0;
+  private shakeT = 0;
+  private shakeOff = new THREE.Vector3();
+  private fightLog: (FightEvent & { t: number; shake: number; dist: number })[] = [];
+  private fightClock = 0;
+  private slowBy = 1;
+  private ringIds = new Set<string>();
+  private ringGroup: THREE.Group | null = null;
+  private ringMeshes = new Map<string, THREE.LineLoop[]>();
+  private waves: { mesh: THREE.Mesh; age: number; life: number; reach: number }[] = [];
+  private teams = new Map<string, string>();
+  private teamLeft = 0;
+  private frames: ReplayFrame[] = [];
+  private lastHitAt: number | null = null;
+  private replaying: { from: number; to: number; at: number; end: ReplayFrame } | null = null;
+
+  /** Starts the loop if it had stopped (a still view), without losing the clock of a running one. */
+  private wakeFights() { if (!this.raf) this.wakeLoop(); this.isDirty = true; }
+  /** Camera shake: off, low or full (kept for every sandbox). */
+  setShake(mode: ShakeMode) { this.shakeMode = mode; try { localStorage.setItem("polio.sandbox.shake.v1", mode); } catch { /* private window */ } this.wakeFights(); }
+  shake(): ShakeMode { return this.shakeMode; }
+  /** Slow motion (a quarter speed) on or off. */
+  setSlow(on: boolean) { this.slowBy = on ? 0.25 : 1; this.wakeFights(); }
+  slow(): boolean { return this.slowBy < 1; }
+  /** Rings round one creature ("main" or a guest id), or every one ("all"). */
+  setRings(id: string, on: boolean) {
+    const ids = id === "all" ? ["main", ...this.guests.map((g) => g.id)] : [id];
+    for (const x of ids) if (on) this.ringIds.add(x); else this.ringIds.delete(x);
+    if (!on && id === "all") this.ringIds.clear();
+    this.wakeFights(); this.dirty = true;
+  }
+  ringsOn(): string[] { return [...this.ringIds]; }
+
+  /** What the first model is in a fight (it has no fight engine of its own: it stands ready, so it can still dodge). */
+  private mainFighter(): Fighter | null {
+    const w = this.world;
+    if (!w) return null;
+    const r = this.mainR * this.sized;
+    return { ...makeFighter({ id: "main", x: w.base.x, z: w.base.z, heading: this.life?.heading ?? 0, r, walk: 0, hp: this.status.hp, maxHp: this.status.maxHp, fear: 0.15, anger: 0.5 }, () => 0.5), phase: this.status.dead ? "dead" : this.mainTask?.winding ? "windup" : "circle" };
+  }
+  /** A blow on the first model: health, the knockback, and (not busy) it turns on the one that hit it. */
+  private hurtMain(by: number, blow?: Blow): boolean {
+    if (blow?.hit) { this.mainKnock[0] += blow.hit.dir[0] * blow.hit.knock; this.mainKnock[1] += blow.hit.dir[1] * blow.hit.knock; }
+    this.hurt(by);
+    if (!this.status.dead && blow && !this.mainTask && this.life) { this.attack("main", blow.from); this.mainWhy = `hit by ${blow.from}: fighting back`; }
+    return this.status.dead;
+  }
+
+  /** One thing a fight sent out: a camera shake by its weight and distance, a wave on the ground, the log. */
+  private fightEvent(e: FightEvent) {
+    const y = this.groundAt(e.at[0], e.at[1]) ?? this.world?.base.y ?? 0;
+    const p = new THREE.Vector3(e.at[0], y, e.at[1]), dist = p.distanceTo(this.camera.position);
+    let amp = 0;
+    if (e.kind === "hit") amp = shakeAt(e.mass, e.speed, dist, "hit", this.shakeMode);
+    else if (e.kind === "step") amp = shakeAt(e.mass, e.speed, dist, "step", this.shakeMode);
+    else if (e.kind === "death") amp = shakeAt(massOf(this.radiusOf(e.to)), 2, dist, "hit", this.shakeMode) * 0.8;
+    this.shakeAmp = Math.min(1.5, Math.max(this.shakeAmp, amp));
+    if (e.kind === "hit" || e.kind === "death" || (e.kind === "step" && e.mass > 0.6)) this.wave(p, e.kind === "step" ? e.mass : e.kind === "hit" ? e.mass : massOf(this.radiusOf(e.to)), e.kind === "step" ? 0.45 : 1);
+    if (e.kind === "hit") this.lastHitAt = this.fightClock;
+    this.fightLog.push({ ...e, t: Math.round(this.fightClock * 100) / 100, shake: Math.round(amp * 1000) / 1000, dist: Math.round(dist * 10) / 10 });
+    if (this.fightLog.length > 200) this.fightLog.splice(0, this.fightLog.length - 200);
+  }
+  private radiusOf(id: string): number { return id === "main" ? this.mainR * this.sized : this.guest(id)?.radius ?? 1; }
+
+  /** A shake wave: a ring on the ground that runs out to the mover's reach and fades. */
+  private wave(at: THREE.Vector3, mass: number, strength: number) {
+    const g = this.ringLayer();
+    if (this.waves.length > 24) { const old = this.waves.shift()!; old.mesh.removeFromParent(); old.mesh.geometry.dispose(); (old.mesh.material as THREE.Material).dispose(); }
+    const mesh = new THREE.Mesh(new THREE.RingGeometry(0.92, 1, 64), new THREE.MeshBasicMaterial({ color: strength >= 1 ? 0xff7a2a : 0xffc46b, transparent: true, opacity: 0.85 * strength, depthWrite: false, side: THREE.DoubleSide }));
+    mesh.rotation.x = -Math.PI / 2; mesh.position.copy(at).setY(at.y + 0.06); mesh.name = "sim_wave"; mesh.renderOrder = 5;
+    g.add(mesh);
+    this.waves.push({ mesh, age: 0, life: 0.5 + 0.25 * Math.cbrt(mass), reach: waveOf(mass) });
+  }
+  private ringLayer(): THREE.Group {
+    if (!this.ringGroup) { this.ringGroup = new THREE.Group(); this.ringGroup.name = "sim_rings"; this.scene.add(this.ringGroup); }
+    return this.ringGroup;
+  }
+  private static RING_LOOK: [keyof ReturnType<typeof ringsOf>, number][] = [["sees", 0x7fd4ff], ["hears", 0x5dffa8], ["heard", 0xffd479], ["wave", 0xff7a2a]];
+  /** Each frame: the rings round the creatures that show them, the waves growing and fading, the shake dying away. */
+  private drawFightRings(dt: number) {
+    const g = this.ringLayer(), w = this.world;
+    for (const [id, loops] of this.ringMeshes) if (!this.ringIds.has(id)) { for (const l of loops) { l.removeFromParent(); l.geometry.dispose(); (l.material as THREE.Material).dispose(); } this.ringMeshes.delete(id); }
+    for (const id of this.ringIds) {
+      const gg = id === "main" ? null : this.guest(id);
+      const at = id === "main" ? w?.base : gg?.base;
+      if (!at || (id !== "main" && !gg)) continue;
+      const r = id === "main" ? this.mainR * this.sized : gg!.radius, speed = id === "main" ? (this.life?.state === "move" ? 1.5 : 0) : gg!.speedNow();
+      const radii = ringsOf(r, speed);
+      let loops = this.ringMeshes.get(id);
+      if (!loops) {
+        const circle = new THREE.BufferGeometry().setFromPoints(Array.from({ length: 96 }, (_, i) => new THREE.Vector3(Math.sin((i / 96) * Math.PI * 2), 0, Math.cos((i / 96) * Math.PI * 2))));
+        loops = ModelStage.RING_LOOK.map(([k, color]) => { const l = new THREE.LineLoop(circle, new THREE.LineDashedMaterial({ color, transparent: true, opacity: k === "wave" ? 0.5 : 0.85, dashSize: 0.6, gapSize: 0.35, depthWrite: false })); l.name = `sim_ring_${k}`; l.renderOrder = 5; g.add(l); return l; });
+        this.ringMeshes.set(id, loops);
+      }
+      ModelStage.RING_LOOK.forEach(([k], i) => { const l = loops![i]!; l.position.set(at.x, at.y + 0.08 + i * 0.02, at.z); l.scale.setScalar(radii[k]); l.userData.radius = radii[k]; });
+    }
+    for (const v of [...this.waves]) {
+      v.age += dt;
+      const k = Math.min(1, v.age / v.life);
+      v.mesh.scale.setScalar(0.3 + v.reach * (1 - (1 - k) * (1 - k)));
+      (v.mesh.material as THREE.MeshBasicMaterial).opacity *= Math.max(0, 1 - dt * 2.2);
+      if (k >= 1) { v.mesh.removeFromParent(); v.mesh.geometry.dispose(); (v.mesh.material as THREE.Material).dispose(); this.waves.splice(this.waves.indexOf(v), 1); }
+    }
+    this.shakeT += dt;
+    this.shakeAmp *= Math.exp(-dt * 5);
+    if (this.shakeAmp < 0.001) this.shakeAmp = 0;
+    this.dirty = true;
+  }
+
+  /** Any creatures against any others (each goes for the nearest of the other side); with no sides, everyone. */
+  matchup(a: string[], b: string[]): boolean {
+    this.teams.clear();
+    for (const x of a) this.teams.set(x, "A");
+    for (const x of b) if (!this.teams.has(x)) this.teams.set(x, "B");
+    this.teamLeft = 0;
+    this.stepTeams(1);
+    this.wakeFights();
+    return a.length > 0 && b.length > 0;
+  }
+  /** J's "Brawl": everyone present, each for itself. */
+  brawl(): number {
+    const ids = [...(this.world ? ["main"] : []), ...this.guests.map((g) => g.id)];
+    this.teams = new Map(ids.map((x) => [x, x]));
+    this.teamLeft = 0;
+    this.stepTeams(1);
+    this.wakeFights();
+    return ids.length;
+  }
+  /** Stops the matchup (they go back to their own minds when their fight ends). */
+  stopFights() { this.teams.clear(); }
+  /** Twice a second: a fighter of a side with no fight goes for the nearest of another side, until one side is left. */
+  private stepTeams(dt: number) {
+    if (!this.teams.size || (this.teamLeft -= dt) > 0) return;
+    this.teamLeft = 0.5;
+    const alive = [...this.teams.keys()].filter((id) => { const f = this.foe(id); return f && !f.dead(); });
+    if (new Set(alive.map((id) => this.teams.get(id))).size < 2) { this.teams.clear(); return; }
+    for (const id of alive) {
+      const busy = id === "main" ? this.mainTask?.kind === "fight" : this.guest(id)?.task?.kind === "fight";
+      if (busy) continue;
+      const me = this.whereIs(id);
+      if (!me) continue;
+      let best: string | null = null, d = Infinity;
+      for (const o of alive) {
+        if (this.teams.get(o) === this.teams.get(id)) continue;
+        const at = this.whereIs(o);
+        const k = at ? Math.hypot(at[0] - me[0], at[2] - me[2]) : Infinity;
+        if (k < d) { d = k; best = o; }
+      }
+      if (best && this.attack(id, best)) { const g = this.guest(id); if (g?.task) g.task.left = 300; if (id === "main" && this.mainTask) this.mainTask.left = 300; }
+    }
+  }
+
+  /** The last few seconds, frame by frame (every creature's place and its clips' times), for the replay. */
+  private record(dt: number) {
+    this.fightClock += dt;
+    if (!this.lastHitAt && !this.teams.size && !this.guests.some((g) => g.fighter)) { this.frames.length = 0; return; }
+    const objs: { o: THREE.Object3D; mixer: THREE.AnimationMixer }[] = [...(this.root && this.mixer ? [{ o: this.root, mixer: this.mixer }] : []), ...this.guests.map((g) => ({ o: g.root, mixer: g.mixer }))];
+    this.frames.push({ t: this.fightClock, poses: objs.map(({ o, mixer }) => ({ o, mixer, p: o.position.clone(), q: o.quaternion.clone(), acts: (mixer as unknown as { _actions: THREE.AnimationAction[] })._actions.filter((a) => a.isRunning() || a.getEffectiveWeight() > 0).map((a) => ({ a, time: a.time, w: a.getEffectiveWeight() })) })) });
+    while (this.frames.length && this.frames[0]!.t < this.fightClock - 5) this.frames.shift();
+  }
+  /** Replays the last hit: 2.5 s before it to 1 s after, at a third of the speed, then back to now. */
+  replayLastHit(): boolean {
+    if (this.lastHitAt === null || this.frames.length < 4 || this.replaying) return false;
+    const end = this.frames[this.frames.length - 1]!;
+    const from = Math.max(this.frames[0]!.t, this.lastHitAt - 2.5), to = Math.min(end.t, this.lastHitAt + 1);
+    this.replaying = { from, to, at: from, end };
+    this.wakeFights();
+    return true;
+  }
+  replayingNow(): boolean { return !!this.replaying; }
+  private pose(f: ReplayFrame) {
+    for (const x of f.poses) {
+      x.o.position.copy(x.p); x.o.quaternion.copy(x.q);
+      /* Only what played then shows (any other clip of it is weighed out). */
+      const on = new Set(x.acts.map((a) => a.a));
+      for (const a of (x.mixer as unknown as { _actions: THREE.AnimationAction[] })._actions) if (!on.has(a)) a.setEffectiveWeight(0);
+      for (const a of x.acts) { a.a.enabled = true; if (!a.a.isScheduled()) a.a.play(); a.a.time = a.time; a.a.setEffectiveWeight(a.w); }
+      x.mixer.update(0);
+    }
+  }
+  private stepReplay(dt: number) {
+    const R = this.replaying!;
+    R.at += dt / 3;
+    if (R.at >= R.to) { this.pose(R.end); this.replaying = null; this.dirty = true; return; }
+    const f = this.frames.find((x) => x.t >= R.at) ?? R.end;
+    this.pose(f);
+    this.shakeAmp = 0;
+    this.dirty = true;
+  }
+
+  /** The fights now (tests and the pane): each fighter, the shake, the rings drawn, the last events. */
+  fightState() {
+    const r2 = (v: number) => Math.round(v * 100) / 100;
+    const ring = (id: string) => { const l = this.ringMeshes.get(id); return l ? Object.fromEntries(l.map((x) => [x.name.replace("sim_ring_", ""), r2(x.userData.radius as number)])) : null; };
+    return {
+      shake: this.shakeMode, shakeNow: r2(this.shakeAmp), slow: this.slowBy < 1, replaying: !!this.replaying, teams: Object.fromEntries(this.teams),
+      fighters: [...(this.world ? [{ id: "main", hp: this.status.hp, maxHp: this.status.maxHp, dead: this.status.dead, mass: r2(massOf(this.mainR * this.sized)), phase: this.mainTask?.kind === "fight" ? (this.mainTask.winding ? "windup" : "fight") : "", foe: this.mainTask?.foe.id ?? null, at: this.world.base.toArray().map(r2), r: r2(this.mainR * this.sized), rings: ring("main") }] : []),
+        ...this.guests.map((g) => ({ id: g.id, hp: g.status.hp, maxHp: g.status.maxHp, dead: g.status.dead, mass: r2(g.mass), phase: g.fighter?.phase ?? "", foe: g.foe?.id ?? null, at: g.base.toArray().map(r2), r: r2(g.radius), rings: ring(g.id) }))],
+      waves: this.waves.length, events: this.fightLog.slice(-60),
+    };
   }
 
   /** One guest, for its pane. */
@@ -1599,12 +1855,12 @@ export class ModelStage {
     return { on: this.shatterOn, blocks: this.loose.length, free: this.loose.filter((b) => b.free).length, moving: this.loose.filter((b) => b.moving).length, hitters: this.hitters.length, bones: this.looseBones.length, gap: Number.isFinite(this.looseGap) ? Math.round(this.looseGap * 100) / 100 : null, near: this.looseNear };
   }
 
-  hurt(): boolean {
+  hurt(by = 4): boolean {
     const w = this.world;
     if (!w || !this.root || this.status.dead) return false;
     w.hurtAt = performance.now();
     /* 🌊 SIMVIEW2 (the Creatures room's health): each hit takes some; at none it dies. */
-    if (this.life && hit(this.status)) { this.flashHurt(); this.dieNow(); this.dirty = true; return true; }
+    if (this.life && hit(this.status, by)) { this.flashHurt(); this.dieNow(); this.dirty = true; return true; }
     const clip = hurtClip(w.clips);
     /* 🌊 SIMVIEW: in its life the hurt plays on top of what it does, and it carries on. */
     if (clip && this.life) this.layerClip(clip.name);
@@ -1679,8 +1935,16 @@ export class ModelStage {
   draw() {
     this.prepare();
     this.counts.drawn++;
+    /* ⚔ FIGHTS: the camera shake, a jolt that dies away (up and down more than sideways, like a heavy footfall). */
+    const shaking = this.shakeAmp > 0.001;
+    if (shaking) {
+      const a = this.shakeAmp * 0.12 * Math.max(0.5, Math.min(4, this.camera.position.distanceTo(this.controls.target) / 10)), t = this.shakeT * 38;
+      this.shakeOff.set(Math.sin(t * 1.3) * a * 0.6, Math.sin(t * 1.9 + 1) * a, Math.sin(t * 1.1 + 2) * a * 0.6);
+      this.camera.position.add(this.shakeOff);
+    }
     if (this.light) this.light.render(this.scene, this.camera);
     else this.renderer.render(this.scene, this.camera);
+    if (shaking) this.camera.position.sub(this.shakeOff);
   }
 
   /**

@@ -11,6 +11,7 @@ import { actBy, deathClip, fastMove, freshStatus, hit, moveFor, restBy, revive, 
 import { FALL_FROM, bodyParts, clipFor, fallDamage, inPart, type Scene } from "./scenes";
 import { wearJSpider } from "./looks";
 import { Mind, natureOf, type Choice, type Needs, type Sense } from "./mind";
+import { accelOf, hpFor, makeFighter, massOf, stepFight, takeDodge, takeHit, turnRateOf, windUpOf, type FightEvent, type Fighter } from "./fight";
 
 type Sort = ReturnType<typeof sortClips>;
 
@@ -136,7 +137,13 @@ export class HeadLook {
 }
 
 /** Another creature of the sandbox, as a guest sees it (to fight, chase or flee). */
-export type Foe = { id: string; at: () => THREE.Vector3 | null; radius: () => number; hurt: (by: number) => boolean; dead: () => boolean };
+export type Foe = {
+  id: string; at: () => THREE.Vector3 | null; radius: () => number; hurt: (by: number, blow?: Blow) => boolean; dead: () => boolean;
+  /** ⚔ FIGHTS: how it stands in a fight now (read only), its parts a blow can land on, and a dodge it makes. */
+  fighter?: () => Fighter | null; parts?: () => string[]; dodge?: (from: { x: number; z: number }) => void;
+};
+/** ⚔ FIGHTS: a blow from another creature (who, where on the body, the hit that landed: its knockback). */
+export type Blow = { from: string; part?: string; hit?: Extract<FightEvent, { kind: "hit" }> };
 /** The others round it, as its mind sees them (the viewer hands them each frame). */
 export type Other = { id: string; name: string; at: THREE.Vector3; radius: number; dead: boolean; hunter: number };
 /** The water of the world it lives in (the viewer's generated world). */
@@ -210,6 +217,13 @@ export class Guest {
   private arrived = false;
   private lookSpot: THREE.Vector3 | null = null;
   private threatSeen = false;
+  /** ⚔ FIGHTS: its side of a fight (the engine in `fight.ts`), what it sent out this frame (hits, steps: the viewer
+   *  shakes the camera and draws waves), its speed now (heavy ones gain it slowly), and how far to its next footfall. */
+  fighter: Fighter | null = null;
+  events: FightEvent[] = [];
+  private cur = 0;
+  private strideLeft = 1;
+  private fightPhase = "";
 
   private constructor(readonly id: string, public name: string, readonly url: string, root: THREE.Object3D, clips: THREE.AnimationClip[], readonly floor: boolean, readonly y: number, seed: number, water = false) {
     this.root = root;
@@ -260,13 +274,22 @@ export class Guest {
     g.restNow(1 + g.r() * 2);
     g.mixer.update(0);
     g.lift = -footGap(g.root, g.body, g.props);
+    g.weigh();
     return g;
   }
 
   /** Its radius on the ground (half its longer side), at its size now. */
   get radius() { return this.own.r * this.size; }
 
-  setSize(f: number) { this.size = Math.max(0.05, f); this.root.scale.setScalar(this.size); }
+  setSize(f: number) { this.size = Math.max(0.05, f); this.root.scale.setScalar(this.size); this.weigh(); }
+  /** ⚔ FIGHTS: its mass (from its size: radius cubed) and so its health; a hurt one keeps its share. */
+  get mass() { return massOf(this.radius); }
+  private weigh() {
+    const max = hpFor(this.mass), share = this.status.maxHp ? this.status.hp / this.status.maxHp : 1;
+    this.status.maxHp = max; this.status.hp = this.status.dead ? 0 : Math.max(1, Math.round(max * share));
+  }
+  /** Its forward speed now (blocks/s): the rings' "can be heard" grows with it. */
+  speedNow() { return this.fighter ? Math.abs(this.fighter.speed) : this.state === "move" ? this.cur : 0; }
 
   /** Swims (off the ground, in mid water) rather than walking the bed. */
   private get swims() { return this.water && !this.floor; }
@@ -323,7 +346,7 @@ export class Guest {
     const clip = this.inPlaceOf(name);
     if (!clip) return;
     const next = this.mixer.clipAction(clip);
-    next.reset().setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity).setEffectiveWeight(1);
+    next.reset().setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity).setEffectiveWeight(1).setEffectiveTimeScale(1);
     next.clampWhenFinished = once;
     if (this.action !== next) { next.fadeIn(this.action ? 0.4 : 0).play(); this.action?.fadeOut(0.4); } else next.play();
     this.action = next;
@@ -332,7 +355,7 @@ export class Guest {
 
   private restNow(seconds?: number, name?: string) {
     const r = name ?? pick(this.r, this.sort.rests);
-    this.state = "rest"; this.target = null;
+    this.state = "rest"; this.target = null; this.cur = 0;
     this.restLeft = seconds ?? restBy(this.status.mood, restFor(this.r));
     if (r) this.setBase(r);
   }
@@ -365,16 +388,32 @@ export class Guest {
    * A hit (J: "instant damage … like in game"): its hurt clip once; at no health its death clip, then it lies still.
    * 🌊 SIMVIEW3: on one part of its body (J: "getting hurt in specific area"): that part alone flashes red.
    */
-  hurt(by = 4, part?: string): boolean {
+  hurt(by = 4, part?: string, blow?: Blow): boolean {
     if (this.status.dead) return false;
     this.flash(part);
     this.mind?.feel("hit");
+    /* ⚔ FIGHTS: the blow's knockback and stagger land on its fighter; struck while not fighting, it turns on the one
+       that hit it (or runs, when it is the more afraid). */
+    if (blow?.hit) {
+      const foe = this.foeOf?.(blow.from) ?? null;
+      if (!this.fighter && foe && !this.task) {
+        const n = this.mind.now() as Record<string, number>;
+        const scared = (n.fear ?? 0) > 0.6 && (foe.radius() > this.radius * 1.3);
+        this.go(scared ? "flee" : "fight", foe, true);
+        this.why = scared ? `hit by ${blow.from}: running` : `hit by ${blow.from}: fighting back`;
+      }
+      if (this.fighter) { this.fighter.hp = this.status.hp; takeHit(this.fighter, blow.hit); }
+      else { this.base.x += blow.hit.dir[0] * blow.hit.knock * 0.25; this.base.z += blow.hit.dir[1] * blow.hit.knock * 0.25; }
+    }
     const killed = hit(this.status, by);
+    if (this.fighter) this.fighter.hp = this.status.hp;
     if (killed) { this.die(); return true; }
     const h = clipFor("hurt", this.clips.map((c) => c.name));
     if (h && !this.task) { this.state = "act"; this.target = null; this.setBase(h, true); }
     return false;
   }
+  /** ⚔ FIGHTS: it saw a strike coming and hopped aside. */
+  dodge(from: { x: number; z: number }) { if (this.fighter) takeDodge(this.fighter, from, this.r); this.why = "dodged"; }
   private flash(part?: string) {
     this.unflash();
     const red = new THREE.MeshStandardMaterial({ color: "#ff2a2a", emissive: "#a00000", roughness: 0.6 });
@@ -390,12 +429,12 @@ export class Guest {
   private unflash() { for (const r of this.reds) r.mesh.material = r.was; this.reds = []; }
 
   private die() {
-    this.state = "dead"; this.target = null; this.task = null; this.foe = null;
+    this.state = "dead"; this.target = null; this.task = null; this.foe = null; this.fighter = null;
     const d = deathClip(this.clips.map((c) => c.name));
     if (d) this.setBase(d, true); else { this.mixer.stopAllAction(); this.action = null; this.baseName = ""; this.topple = 0.0001; }
   }
 
-  revive() { revive(this.status); this.topple = 0; this.scene = ""; this.task = null; this.foe = null; this.mind.held = false; this.mind.left = 0; this.restNow(2); }
+  revive() { revive(this.status); this.fighter = null; this.topple = 0; this.scene = ""; this.task = null; this.foe = null; this.mind.held = false; this.mind.left = 0; this.restNow(2); }
 
   /** The pane's parts of its body a hit can land on. */
   parts(): string[] { return bodyParts(this.nodes); }
@@ -432,6 +471,12 @@ export class Guest {
     if (this.status.dead || foe.id === this.id) return;
     this.mind.held = !byMind;
     this.foe = foe; this.task = { kind, left: kind === "fight" ? 60 : kind === "chase" ? 14 : 9 }; this.scene = kind; this.strikeLeft = 0;
+    if (kind === "fight") {
+      const n = this.mind.now() as Record<string, number>;
+      this.fighter = makeFighter({ id: this.id, x: this.base.x, z: this.base.z, heading: this.heading, r: this.radius, walk: this.walkTop(), hp: this.status.hp, maxHp: this.status.maxHp, fear: n.fear ?? 0.2, anger: Math.max(0.45, n.aggression ?? 0.5) }, this.r);
+      this.fighter.speed = this.state === "move" ? this.cur : 0;
+      this.fightPhase = "";
+    } else this.fighter = null;
     this.why = kind === "fight" ? `attacking ${foe.id}` : kind === "chase" ? `chasing ${foe.id}` : `fleeing ${foe.id}`;
     if (!this.sort.moves.length) this.why += " (it has no walking clip: it strikes only what comes into reach)";
   }
@@ -536,25 +581,95 @@ export class Guest {
     task.left -= t;
     const at = foe.at();
     if (!at || task.left <= 0 || (task.kind !== "flee" && foe.dead())) { this.task = null; this.foe = null; this.scene = ""; this.why = at && foe.dead() ? `killed ${foe.id}` : ""; this.mind.held = false; this.mind.left = 0; this.restNow(1); return; }
-    const dx = at.x - this.base.x, dz = at.z - this.base.z, far = Math.hypot(dx, dz), reach = this.radius + foe.radius() + 0.8;
+    const dx = at.x - this.base.x, dz = at.z - this.base.z, far = Math.hypot(dx, dz), reach = this.radius + foe.radius() + 0.1;
     if (task.kind === "flee") { const k = 12 / Math.max(0.1, far); this.walkTo(this.base.x - dx * k, this.base.z - dz * k); return; }
-    if (task.kind === "chase" || far > reach) { if (far > reach * 0.8) { this.walkTo(at.x, at.z); return; } }
-    if (task.kind !== "fight") return;
-    /* In reach: face it, strike; each strike lands as a hit. */
-    this.target = null;
-    this.heading += Math.max(-0.2, Math.min(0.2, turnTo(this.heading, Math.atan2(dx, dz))));
-    this.strikeLeft -= t;
-    if (this.strikeLeft <= 0) {
-      const s = clipFor("strike", this.clips.map((c) => c.name));
-      if (s) { this.state = "act"; this.setBase(s, true); } else this.state = "rest";
-      this.strikeLeft = Math.max(0.9, s ? (this.clips.find((c) => c.name === s)?.duration ?? 1) * 0.8 : 1.2);
-      if (foe.hurt(4)) { this.why = `killed ${foe.id}`; this.mind.feel("kill"); }
+    if (task.kind === "chase" && far > reach) { this.walkTo(at.x, at.z); return; }
+  }
+
+  /** Its top speed (blocks/s): its fastest move at its size (0: it has no walk, it strikes only what comes to it). */
+  private walkTop(): number {
+    const m = moveFor(this.movesHere(this.groundFn), this.sort.speed, true);
+    return m ? Math.max(0.3, this.sort.speed[m] ?? 1) * this.size * speedBy(this.status.mood) : 0;
+  }
+
+  /**
+   * ⚔ FIGHTS (J: "give me good fights"): one frame of its fight, by the engine (`fight.ts`): approach, circle, wind up,
+   * a strike that lands only on contact, knockback by mass, stagger, recover. Its clips follow the phase: the walk at
+   * the pace it really moves (feet planted), the strike drawn back slowly then driven, the hurt when staggered.
+   */
+  private stepFight(t: number, ground: (x: number, z: number) => number | null) {
+    const task = this.task!, foe = this.foe!, f = this.fighter!;
+    task.left -= t;
+    const at = foe.at();
+    if (!at || task.left <= 0 || foe.dead()) {
+      this.task = null; this.foe = null; this.fighter = null; this.scene = ""; this.mind.held = false; this.mind.left = 0;
+      this.why = at && foe.dead() ? `killed ${foe.id}` : ""; if (at && foe.dead()) this.mind.feel("kill");
+      this.restNow(1); return;
+    }
+    const them = foe.fighter?.() ?? { ...makeFighter({ id: foe.id, x: at.x, z: at.z, r: foe.radius(), walk: 0 }), phase: "recover" as const };
+    f.x = this.base.x; f.z = this.base.z; f.r = this.radius; f.mass = this.mass; f.hp = this.status.hp; f.maxHp = this.status.maxHp;
+    f.walk = this.walkTop();
+    const was = [f.x, f.z];
+    /* In small steps, so a slow frame never carries a lunge through the foe (and a hit still needs contact). */
+    const n = Math.min(20, Math.ceil(t / 0.04)), out: FightEvent[] = [];
+    for (let k = 0; k < n && f.phase !== "dead"; k++) out.push(...stepFight(f, them, t / n, this.r));
+    for (const e of out) {
+      this.events.push(e);
+      if (e.kind === "hit") {
+        const parts = foe.parts?.() ?? [];
+        const part = parts.length ? parts[Math.floor(this.r() * parts.length)] : undefined;
+        if (foe.hurt(e.damage, { from: this.id, part, hit: e })) { this.events.push({ kind: "death", from: this.id, to: foe.id, at: [at.x, at.z] }); }
+        this.why = `${e.blocked ? "blocked by" : "hit"} ${foe.id}${part ? " on the " + part.toLowerCase() : ""}`;
+      } else if (e.kind === "dodge") { foe.dodge?.({ x: f.x, z: f.z }); this.why = `${foe.id} dodged`; }
+      else if (e.kind === "whiff") this.why = "missed";
+    }
+    /* A creature of the water stays in it; a walker stays out of deep water (it is held where it was). */
+    if (this.wet && (this.water ? this.depthAt(f.x, f.z, ground) < this.deepNeed * 0.5 : this.keepsDry && this.depthAt(f.x, f.z, ground) > 0.8)) { f.x = was[0]!; f.z = was[1]!; f.vx = f.vz = 0; }
+    this.base.x = f.x; this.base.z = f.z; this.heading = f.heading; this.travelled += Math.hypot(f.x - was[0]!, f.z - was[1]!);
+    this.state = "act"; this.target = null;
+    this.fightClips(f);
+  }
+
+  private fightClips(f: Fighter) {
+    const names = this.clips.map((c) => c.name), entered = this.fightPhase !== f.phase;
+    this.fightPhase = f.phase;
+    const strike = clipFor("strike", names), dur = (n: string | null) => this.clips.find((c) => c.name === n)?.duration ?? 1;
+    const rest = () => { if (!this.sort.rests.includes(this.baseName) || this.action?.loop !== THREE.LoopRepeat) { const r = this.sort.rests[0]; if (r) this.setBase(r); } };
+    switch (f.phase) {
+      case "windup":
+        /* The draw-back: the strike's first half stretched over the wind-up (a heavy one draws back slowly). */
+        if (entered && strike) { this.setBase(strike, true); this.action?.setEffectiveTimeScale((dur(strike) * 0.45) / windUpOf(f.mass)); }
+        this.why = `winding up at ${this.foe?.id ?? "it"}`;
+        return;
+      case "strike":
+        if (entered && strike && this.baseName === strike) this.action?.setEffectiveTimeScale(1.6);
+        else if (entered && strike) { this.setBase(strike, true); this.action?.setEffectiveTimeScale(1.6); }
+        return;
+      case "stagger": {
+        const h = clipFor("hurt", names);
+        if (entered && h) this.setBase(h, true);
+        else if (entered) rest();
+        return;
+      }
+      case "recover":
+        if (!this.action || !this.action.isRunning() || this.action.loop === THREE.LoopRepeat) rest();
+        return;
+      default: {
+        /* Moving: its walk (or its fastest move when it runs) at the pace it really goes; standing: a rest. */
+        const moves = this.movesHere(this.groundFn);
+        if (Math.abs(f.speed) < 0.08 || !moves.length) { if (!this.action || !this.action.isRunning() || this.action.loop === THREE.LoopRepeat) rest(); return; }
+        const m = moveFor(moves, this.sort.speed, Math.abs(f.speed) > f.walk * 0.6)!;
+        if (this.baseName !== m || this.action?.loop !== THREE.LoopRepeat) this.setBase(m);
+        const natural = Math.max(0.3, this.sort.speed[m] ?? 1) * this.size;
+        this.action?.setEffectiveTimeScale(Math.max(0.15, Math.min(1.6, Math.abs(f.speed) / natural)));
+      }
     }
   }
 
   /** Each frame: walk, turn, rest, act; stands on the ground (or swims in mid water); the clip plays. */
   step(dt: number, ground: (x: number, z: number) => number | null) {
     this.groundFn = ground;
+    if (this.fighter && (this.task?.kind !== "fight" || !this.foe)) this.fighter = null;
     const pace = this.pace, t = dt * pace;
     this.headLook.restore();
     if (this.redLeft > 0 && (this.redLeft -= dt) <= 0) this.unflash();
@@ -572,16 +687,24 @@ export class Guest {
         if (dmg > 0 && this.hurt(dmg)) this.why += ", it died";
         else if (this.state === "rest") this.restNow(3);
       }
-    } else if (this.task && this.foe && this.state !== "act") this.stepTask(t);
+    } else if (this.fighter && this.task?.kind === "fight" && this.foe) this.stepFight(t, ground);
+    else if (this.task && this.foe && this.state !== "act") this.stepTask(t);
     else if (this.task && this.foe && this.state === "act" && (!this.action || !this.action.isRunning())) this.stepTask(t);
-    if (this.state === "move" && this.target) {
+    if (this.fighter) { /* the fight moved it */ }
+    else if (this.state === "move" && this.target) {
       const p = this.base, dx = this.target[0] - p.x, dz = this.target[1] - p.z, far = Math.hypot(dx, dz);
       if (far < Math.max(0.6, this.radius * 0.5)) {
         if (this.then) { const n = this.then; this.then = null; this.play(n); } else if (!this.task) { this.arrived = true; this.mind.held = false; this.restNow(30); }
       } else {
-        const turn = turnTo(this.heading, Math.atan2(dx, dz)), most = (1.3 * t) / Math.sqrt(this.size);
+        /* ⚔ FIGHTS (J: "slow HEAVY really physics movements"): it turns and gains speed by its weight; its walk plays
+           at the pace it really goes (feet planted, no sliding); each footfall goes out as a step (the shake). */
+        const turn = turnTo(this.heading, Math.atan2(dx, dz)), most = Math.min((1.3 * t) / Math.sqrt(this.size), turnRateOf(this.mass) * 0.6 * t);
         this.heading += Math.max(-most, Math.min(most, turn));
-        const go = Math.max(0.3, this.speed) * this.size * t * (Math.abs(turn) > 1.2 ? 0.35 : 1);
+        const want = Math.max(0.3, this.speed) * this.size * (Math.abs(turn) > 1.2 ? 0.35 : 1);
+        this.cur += Math.max(-accelOf(this.mass) * t, Math.min(accelOf(this.mass) * t, want - this.cur));
+        this.action?.setEffectiveTimeScale(Math.max(0.15, Math.min(1, this.cur / Math.max(0.05, want))));
+        const go = this.cur * t;
+        if ((this.strideLeft -= go) <= 0) { this.strideLeft = 0.9 + 0.9 * this.radius; this.events.push({ kind: "step", from: this.id, at: [p.x, p.z], mass: this.mass, speed: this.cur }); }
         const nx = p.x + Math.sin(this.heading) * go, nz = p.z + Math.cos(this.heading) * go;
         /* A creature of the water never swims onto land: it turns back and picks somewhere else. */
         if (this.wet && (this.water ? this.depthAt(nx, nz, ground) < this.deepNeed * 0.75 : this.keepsDry && this.depthAt(nx, nz, ground) > 0.5)) { if (!this.task) { const [x, z] = this.wanderSpot(); this.target = [x, z]; } }
