@@ -12,6 +12,7 @@ import { FALL_FROM, bodyParts, clipFor, fallDamage, inPart, type Scene } from ".
 import { wearJSpider } from "./looks";
 import { Mind, natureOf, type Choice, type Needs, type Sense } from "./mind";
 import { fillClips, swimsHere, swimBob } from "./clipshare";
+import { Breath } from "./breath";
 
 type Sort = ReturnType<typeof sortClips>;
 
@@ -185,6 +186,8 @@ export class Guest {
   readonly water: boolean;
   /** The world's water (set by the viewer). */
   wet: Wet | null = null;
+  /** 🕷 MOBSET: its air under water (a creature of the land; `breath.ts`). */
+  readonly breath: Breath;
   /** What it fights, chases or flees (a scenario or a click while its pane is open), and until when. */
   foe: Foe | null = null;
   task: { kind: "fight" | "chase" | "flee"; left: number } | null = null;
@@ -215,6 +218,7 @@ export class Guest {
   private constructor(readonly id: string, public name: string, readonly url: string, root: THREE.Object3D, clips: THREE.AnimationClip[], readonly floor: boolean, readonly y: number, seed: number, water = false) {
     this.root = root;
     this.water = water;
+    this.breath = new Breath(id);
     clips = mergeParts(clips);
     this.clips = clips;
     this.mixer = new THREE.AnimationMixer(root);
@@ -609,7 +613,10 @@ export class Guest {
         /* 🕷 MOBSET (J: "this one should be swimming"): a walker in water treads water with its swim, rising and sinking. */
         const sw = !this.water && this.state === "rest" && !SWIM.test(this.baseName) ? this.sort.moves.find((n) => SWIM.test(n)) : undefined;
         if (sw) this.setBase(sw);
-        const y = this.swimY(this.base.x, this.base.z, ground); if (y !== null) this.base.y += (y + (this.water ? 0 : swimBob(this.mixer.time, this.radius)) - this.base.y) * Math.min(1, t * 2 + 0.02);
+        /* Low on air (or not yet full after coming up), a land swimmer rises to the surface to breathe. */
+        const top = this.wet?.water(this.base.x, this.base.z) ?? null;
+        if (!this.water && top !== null) this.breath.surfacing = this.breath.air < 6 || (this.breath.surfacing && this.breath.air < 14);
+        const y = !this.water && top !== null && this.breath.surfacing ? top - this.radius * 0.15 : this.swimY(this.base.x, this.base.z, ground); if (y !== null) this.base.y += (y + (this.water ? 0 : swimBob(this.mixer.time, this.radius)) - this.base.y) * Math.min(1, t * 2 + 0.02);
       }
       else if (this.floor) { const g = ground(this.base.x, this.base.z); if (g !== null) this.base.y += (g - this.base.y) * Math.min(1, t * 6 + 0.05); }
     }
@@ -620,6 +627,8 @@ export class Guest {
     this.mixer.update(dt);
     if (this.state !== "fall") this.keepFeetUp(dt, ground);
     this.root.updateMatrixWorld(true);
+    /* 🕷 MOBSET: a land creature under water holds its breath, bubbles rising, then drowns (`breath.ts`). */
+    if (!this.water && this.wet) { const head = this.body.getWorldPosition(new THREE.Vector3()); head.y += this.radius * 0.4; const top = this.wet.water(head.x, head.z); const d = this.breath.step(dt, top !== null && head.y < top, head, top, this.root.parent, this.size); if (d) this.hurt(d); }
     const foeAt = this.foe?.at() ?? null;
     this.headLook.apply(this.heading, foeAt ? foeAt.clone().setY(foeAt.y + this.foe!.radius() * 0.5) : this.lookAt?.() ?? this.lookSpot, dt);
     if (this.props.length) {
@@ -670,6 +679,7 @@ export class Guest {
   }
 
   dispose() {
+    this.breath.dispose(this.id);
     this.unflash();
     this.mixer.stopAllAction();
     this.mixer.uncacheRoot(this.root);

@@ -353,6 +353,7 @@ function GuestPane({ sb, id, s, onSwap, swapping }: { sb: Sandbox; id: string; s
           <Thoughts who={id} needs={st.needs} action={st.action} thinks={st.thinks} />
           <Scenes who={id} parts={st.parts} now={st.scene} why="" onScene={(sc, part) => sb.scene?.(id, sc, part)} />
           <span data-behaviour-now="" style={{ color: INK }}>Doing now: <b>{st.state === "dead" ? "dead" : st.state === "fall" ? "falling" : now ? clipWords(now.name) : st.state === "move" ? "walking" : "nothing playing"}</b>{st.water ? <span style={{ color: DIM }}> · {st.inWater ? "in water" : "out of water"}</span> : null}</span>
+          {g.breath && st.inWater && !st.water ? <span data-guest-air={g.breath.bubbles} style={{ color: g.breath.air > 0 ? DIM : "#ff8a8a" }}>Air: {"●".repeat(g.breath.bubbles)}{"○".repeat(10 - g.breath.bubbles)}{g.breath.air <= 0 ? " · drowning" : ""}</span> : null}
           {list.moves.length ? <span data-guest-moves={list.moves.length} style={{ color: DIM }}>Moves by itself with {list.moves.map(clipWords).join(", ")}; click the ground to send it there.</span> : null}
           <details data-all-clips="" style={{ color: DIM }}><summary style={{ cursor: "pointer" }}>All clips · {st.clips.length}</summary>
           <div data-guest-clips={st.clips.length} className="flex flex-col" style={{ gap: 2 }}>

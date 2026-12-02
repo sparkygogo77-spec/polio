@@ -95,6 +95,9 @@ const span = ys.length ? Math.max(...ys) - Math.min(...ys) : 0;
 check("3. In the sea it swims: its swim clip plays and its height changes over time", swimming >= 6 && wet >= 6 && span > 0.3, JSON.stringify({ swimming, wet, span: +span.toFixed(2), ys, doing: last?.doing, feet: last?.feet }));
 await shot("swimming.png");
 
+/* 3b (C61 from J 19:58: "breath bubbles before it starts drowning"): under water its air runs down with bubbles rising. */
+const br = await page.evaluate((sp) => { const b = window.__breath?.get(sp); return b ? { air: +b.air.toFixed(1), bubbles: b.bubbles, puffs: b.puffs, drowned: b.drowned } : null; }, spider);
+check("3b. Under water it holds its breath: bubbles rise from it, and it comes up for air before it drowns (alive after 18 s)", !!br && br.puffs > 0 && last?.state !== "dead", JSON.stringify({ ...br, state: last?.state }));
 check("4. No page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 clearTimeout(watchdog);
 await browser.close();
