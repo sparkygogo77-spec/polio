@@ -24,6 +24,7 @@ import type { ModelStage } from "@/features/models/viewer";
 import { clipState, clipWords } from "./hubData";
 import type { SimFor } from "./hubData";
 import { previewUrl, readModelList, usePreview, useModelList } from "@/features/agents/coordpanel/files/data";
+import { poseTile } from "@/features/models/poseTile";
 import { pathOf, swapChoices, withPath, type SwapChoice, type SwapCreature } from "./simStudio";
 import { useScrapped } from "./scrap";
 import { SourceLine } from "@/features/feed/SourceCard";
@@ -63,6 +64,19 @@ function Thumb({ url, size }: { url: string; size: number | string }) {
     <span ref={box as unknown as React.RefObject<HTMLSpanElement>} data-sim-thumb={src ? "1" : "0"} style={{ display: "grid", placeItems: "center", width: size, height: size, aspectRatio: "1", flex: "none", borderRadius: 6, overflow: "hidden", background: "radial-gradient(circle at 50% 45%, rgba(255,255,255,.1), rgba(0,0,0,.3))" }}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       {src ? <img src={src} alt="" draggable={false} style={{ width: "100%", height: "100%", objectFit: "contain" }} /> : <Box className="size-4" style={{ color: DIM }} />}
+    </span>
+  );
+}
+
+/** 🦶 GROUNDUP: the model drawn from its own file, shaded, in its signature pose (the Helper's grey picture until it is). */
+function PoseThumb({ url, fallback, size }: { url: string; fallback?: string; size: number }) {
+  const [src, setSrc] = React.useState<string | null>(null);
+  React.useEffect(() => { let gone = false; setSrc(null); void poseTile(url).then((x) => { if (!gone) setSrc(x); }); return () => { gone = true; }; }, [url]);
+  if (!src) return fallback ? <Thumb url={fallback} size={size} /> : <Box className="size-4" />;
+  return (
+    <span data-pose-tile="" style={{ display: "grid", placeItems: "center", width: size, height: size, flex: "none", borderRadius: 6, overflow: "hidden", background: "radial-gradient(circle at 50% 40%, rgba(127,212,255,.22), rgba(0,0,0,.35))" }}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={src} alt="" draggable={false} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
     </span>
   );
 }
@@ -283,7 +297,7 @@ function PromptBox({ name, url, others }: { name: string; url: string; others: s
 }
 
 /** Every model standing in the sandbox, one press selects its pane; Add a model brings any animal's take in. */
-function SandboxStrip({ sb, s, adding, onAdd }: { sb: Sandbox; s: ReturnType<typeof useSwapList>; adding: boolean; onAdd: () => void }) {
+function SandboxStrip({ sb, s, adding, onAdd, swapOpen, onSwap }: { sb: Sandbox; s: ReturnType<typeof useSwapList>; adding: boolean; onAdd: () => void; swapOpen: string | null; onSwap: (id: string) => void }) {
   const species = useSpecies(s?.all, s?.project ?? "");
   return (
     <div data-sandbox-strip={sb.members.length} className="flex flex-col gap-1 rounded-md" style={{ padding: "6px 8px", background: "rgba(255,255,255,.04)", border: `1px solid ${EDGE}` }}>
@@ -292,16 +306,21 @@ function SandboxStrip({ sb, s, adding, onAdd }: { sb: Sandbox; s: ReturnType<typ
         <button type="button" data-sandbox-add="" aria-expanded={adding} onClick={onAdd} title="Put any model (any animal, any round) into this sandbox"
           className="tactile ml-auto inline-flex items-center gap-1 rounded-md px-1.5" style={{ height: 22, color: INK, background: adding ? "rgba(127,212,255,.16)" : "rgba(255,255,255,.08)", border: `1px solid ${adding ? "rgba(127,212,255,.6)" : EDGE}`, font: "inherit" }}><Plus className="size-3.5" />Add a model</button>
       </div>
-      <div className="grid gap-1" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(64px, 1fr))" }}>
-        {sb.members.map((m) => {
-          const on = m.id === sb.selected;
+      <div className="grid gap-1" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(72px, 1fr))" }}>
+        {sb.members.map((m, i) => {
+          const on = m.id === sb.selected || (i === 0 && !sb.members.some((x) => x.id === sb.selected));
+          const id = i === 0 ? "main" : m.id, open = swapOpen === id;
           /* 🕷 MOBSET: the species' name, its type and colour in the hover (J: "one spider option"). */
           const sw = speciesWords(species, pathOf(m.url));
           return (
-            <button type="button" key={m.id} data-sandbox-member={m.id} data-mob-name={sw?.name ?? ""} aria-pressed={on} title={`${sw?.words ?? m.name}: its pane (or click it in the sandbox)`} onClick={() => sb.select(m.id)}
-              className="flex min-w-0 flex-col items-center gap-0.5 rounded-md" style={{ padding: 3, color: on ? INK : DIM, background: on ? "rgba(127,212,255,.18)" : "transparent", border: `1px solid ${on ? "rgba(127,212,255,.6)" : EDGE}`, font: "500 10px Inter, system-ui, sans-serif", cursor: "pointer" }}>
-              {s ? <Thumb url={s.pic(pathOf(m.url))} size={40} /> : <Box className="size-4" />}
+            /* 🦶 GROUNDUP (J: "make the swap button of the model the same one as the preview box"): the tile is the Swap:
+               a press opens its pane, a press on the open one opens every take of that animal to swap it for. */
+            <button type="button" key={m.id} data-sandbox-member={m.id} data-sandbox-swap={on && i > 0 ? m.id : undefined} data-sim-swap={on && i === 0 ? "" : undefined} data-mob-name={sw?.name ?? ""} aria-pressed={on} aria-expanded={on ? open : undefined}
+              title={on ? `${sw?.words ?? m.name}: press to swap it for another take of the same animal (it keeps its place)` : `${sw?.words ?? m.name}: its pane (or click it in the sandbox)`} onClick={() => (on ? onSwap(id) : sb.select(m.id))}
+              className="tactile flex min-w-0 flex-col items-center gap-0.5 rounded-md" style={{ padding: 3, color: on ? INK : DIM, background: open ? "rgba(127,212,255,.28)" : on ? "rgba(127,212,255,.18)" : "transparent", border: `1px solid ${on ? "rgba(127,212,255,.6)" : EDGE}`, font: "500 10px Inter, system-ui, sans-serif", cursor: "pointer" }}>
+              <PoseThumb url={m.url} fallback={s ? s.pic(pathOf(m.url)) : undefined} size={56} />
               <span style={{ width: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "center" }}>{sw?.name ?? m.name}</span>
+              {on ? <span data-tile-swap="" style={{ fontSize: 9.5, color: open ? INK : DIM }}>Swap ▾</span> : null}
             </button>
           );
         })}
@@ -330,12 +349,7 @@ function GuestPane({ sb, id, s, onSwap, swapping }: { sb: Sandbox; id: string; s
   return (
     <div data-guest-pane={id} className="flex flex-col gap-1.5">
       <div className="flex items-center gap-1">
-        <button type="button" data-sandbox-swap={id} aria-expanded={swapping} title="Swap this model for another take of the same animal: it keeps its place" onClick={onSwap}
-          className="tactile flex min-w-0 flex-1 items-center gap-2 rounded-md text-left" style={{ padding: 4, color: INK, background: swapping ? "rgba(127,212,255,.16)" : "rgba(255,255,255,.06)", border: `1px solid ${swapping ? "rgba(127,212,255,.6)" : EDGE}`, font: "inherit" }}>
-          {s ? <Thumb url={s.pic(pathOf(m.url))} size={36} /> : null}
-          <span className="flex min-w-0 flex-1 flex-col"><b className="truncate" title={m.name}>{sw?.name ?? m.name}</b><span className="truncate" style={{ color: DIM }}>{sw ? sw.words.split(" · ").slice(1).join(" · ") || "Standard" : pathOf(m.url).split("/").slice(1, 2).join("") || "model"}</span></span>
-          <span className="shrink-0" style={{ color: DIM }}>Swap ▾</span>
-        </button>
+        <span data-guest-name={id} data-swapping={swapping ? "" : undefined} className="flex min-w-0 flex-1 flex-col" style={{ padding: "2px 4px" }}><b className="truncate" title={m.name}>{sw?.name ?? m.name}</b><span className="truncate" style={{ color: DIM }}>{sw ? sw.words.split(" · ").slice(1).join(" · ") || "Standard" : pathOf(m.url).split("/").slice(1, 2).join("") || "model"}</span></span>
         <button type="button" data-sandbox-remove={id} aria-label={`Take ${m.name} out of the sandbox`} title="Take it out of the sandbox" onClick={() => sb.remove(id)}
           className="tactile shrink-0 rounded-md p-1.5" style={{ color: INK, background: "rgba(255,60,60,.16)", border: "1px solid rgba(255,90,90,.5)" }}><Trash2 className="size-3.5" /></button>
       </div>
@@ -400,13 +414,14 @@ export function BehaviourPane({ name, animals, swap, stage, onStep, sandbox }: {
       })() : null}
       <div data-behaviour-pane="" data-model-pane="" data-pane-for={sel ?? "main"} className="absolute right-2 flex flex-col gap-1.5" style={{ top: 44, zIndex: 4, width: paneWidth, maxHeight: "calc(100% - 52px)", overflowY: "auto", overflowX: "hidden", padding: 8, borderRadius: 10, background: BG, border: `1px solid ${EDGE}`, color: INK, font: "500 12px Inter, system-ui, sans-serif" }}
         onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
-        {sandbox ? <SandboxStrip sb={sandbox} s={s} adding={adding} onAdd={() => { setAdding(!adding); setSwapping(null); setPicking(false); }} /> : null}
+        {sandbox ? <SandboxStrip sb={sandbox} s={s} adding={adding} onAdd={() => { setAdding(!adding); setSwapping(null); setPicking(false); }}
+          swapOpen={picking ? "main" : swapping} onSwap={(id) => { setAdding(false); if (id === "main") { if (s && swap) setPicking(!picking); } else setSwapping(swapping ? null : id); }} /> : null}
         {world ? <WorldSize stage={stage} /> : null}
         {/* ⚔ FIGHTS: sides, Brawl, camera shake, rings, slow motion, replay. */}
         {world && sandbox && sandbox.members.length > 1 ? <FightPane stage={stage} members={sandbox.members} /> : null}
         {sel && sandbox ? <GuestPane sb={sandbox} id={sel} s={s} swapping={!!swapping} onSwap={() => { setSwapping(swapping ? null : sel); setAdding(false); }} /> : (
           <>
-            {s && swap ? <PickButton s={s} open={picking} onOpen={() => { setPicking(!picking); setAdding(false); }} /> : <b data-pane-name="" className="truncate" style={{ fontSize: 13 }} title={name}>{name}</b>}
+            {s && swap && !sandbox ? <PickButton s={s} open={picking} onOpen={() => { setPicking(!picking); setAdding(false); }} /> : <b data-pane-name="" className="truncate" style={{ fontSize: 13 }} title={name}>{name}</b>}
             {/* 📡 FEEDIN 5 (J, 1 Dec: the source as one line, the controls after it): what this take recreates, when it is in a round. */}
             <SourceLine name={name} onStep={onStep} />
             <TakeVerdict name={name} />

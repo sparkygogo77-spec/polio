@@ -1,0 +1,41 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T23:45:00Z",
+  "added": [
+    {
+      "words": "🦶 Models stand on the ground under their own feet, belly and tail, every frame of every animation: a snake bends over the hills, nothing hovers over a dip; in the sea the crab and snake walk the bed, swimmers stay off it, a resting sea creature settles on it; climb, wall and ceiling clips get a trunk, a wall or a ceiling to do it on",
+      "where": "[data-sandbox-strip]",
+      "open": [],
+      "in": "Model view (a creature's sandbox)",
+      "explain": "You said the snakes float at some point in their animations."
+    },
+    {
+      "words": "The play bar's scrubber follows the creature whose pane is open, with This one / All: All rewinds every creature in the sandbox together",
+      "where": "[data-rewind-scope]",
+      "open": [],
+      "in": "Model view (a sandbox with more than one model), the play bar",
+      "explain": "You said rewinding on the titanoboa's pane only reversed the crab."
+    },
+    {
+      "words": "The sandbox tiles are each model drawn from its own file, lit and shaded, close up in its signature pose (titanoboa front raised and threatening); the open model's tile is its Swap",
+      "where": "[data-sandbox-strip]",
+      "open": [],
+      "in": "Model view (a creature's sandbox), In this sandbox",
+      "explain": "You asked for the Swap button and the preview box to be one, shaded properly, in a unique pose."
+    },
+    {
+      "words": "Spawn on a question's option: adds that model to the sandbox starting on the option's animation, then it lives like any added model; Do it when that model is already there",
+      "where": "[data-qbox-spawn]",
+      "open": [],
+      "in": "Questions, each option row with a model",
+      "explain": "You asked to force the crab to do one of the questions, or spawn a model starting on the animation you clicked."
+    }
+  ],
+  "removed": [
+    {
+      "words": "The grey Swap button with its own picture at the top of a model's pane",
+      "in": "Model view",
+      "explain": "The tile in In this sandbox is the Swap now."
+    }
+  ]
+}
