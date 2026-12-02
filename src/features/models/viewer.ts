@@ -1685,11 +1685,11 @@ export class ModelStage {
    * real place cut from the one Minecraft seed (null: back to the generated world). Every creature is set down again in
    * it: swimmers in its water, the rest on dry ground near the middle.
    */
-  loadPlace(file: PlaceFile | null): boolean {
+  loadPlace(file: PlaceFile | null, kinds?: string[]): boolean {
     const w = this.world, root = this.root;
     if (!w || !root) return false;
     this.gen?.dispose();
-    const gen = file ? new PlaceWorld(file) : new GenWorld(w.water ? "sea" : "land");
+    const gen = file ? new PlaceWorld(file, kinds) : new GenWorld(w.water ? "sea" : "land");
     this.gen = gen;
     this.scene.add(gen.group);
     w.env = gen.group;
@@ -1723,10 +1723,10 @@ export class ModelStage {
   /** 🌳 BIOMES: which real place is loaded (its id), or null for the generated world. */
   placeNow(): string | null { return this.gen instanceof PlaceWorld ? this.gen.id : null; }
   /** Tests: the loaded place's block census and the ground/water/depth at a spot. */
-  placeState(x = 0, z = 0): { id: string; census: Record<string, number>; ground: number; water: number | null; depth: number; calls: number } | null {
+  placeState(x = 0, z = 0): { id: string; census: Record<string, number>; ground: number; water: number | null; depth: number; calls: number; mobs: ReturnType<PlaceWorld["mobs"]["state"]> } | null {
     const g = this.gen;
     if (!(g instanceof PlaceWorld)) return null;
-    return { id: g.id, census: g.census(), ground: g.groundAt(x, z), water: g.waterAt(x, z), depth: g.place.depthAt(x, z), calls: g.stats().calls };
+    return { id: g.id, census: g.census(), ground: g.groundAt(x, z), water: g.waterAt(x, z), depth: g.place.depthAt(x, z), calls: g.stats().calls, mobs: g.mobs.state() };
   }
 
   /** J (2 Dec: "generate as big of an area as i need"): chunks out from the middle (1 = 96 blocks across … 12 = 800). */
@@ -1768,6 +1768,8 @@ export class ModelStage {
     if (!w) return;
     /* 🌊 SIMVIEW part 2: the generated world grows round what the camera looks at; light and far plane go with it. */
     if (this.gen) { const t = this.controls.target; if (this.gen.follow(t.x, t.z)) { this.sun.stale = true; this.dirty = true; } this.whole.center.copy(t); }
+    /* 🌳 BIOMES: the place's stand-in mobs live (creeper at the person, villagers away from creepers and creatures) */
+    if (this.gen instanceof PlaceWorld && dt > 0) { const t = this.controls.target; this.gen.step(Math.min(dt, 0.1), { x: w.person.position.x, z: w.person.position.z }, [{ x: w.base.x, z: w.base.z }, ...this.guests.map((g) => ({ x: g.base.x, z: g.base.z }))], { x: t.x, z: t.z }); }
     /* 🎬 SIMSTUDIO part 2 (J: "every model is bound by its display box (sea floor, walls)"): the clip moves the body, the
        box pulls it back in: the root is shifted by however far the body went out, so it slides along a wall or the floor. */
     const root = this.root;

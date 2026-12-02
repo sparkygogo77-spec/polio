@@ -6,6 +6,7 @@
  */
 import * as THREE from "three";
 import { Place, colourOf, type PlaceFile } from "@/features/creatures/place";
+import { Standins } from "@/features/creatures/standins";
 
 const BLOCK = new THREE.BoxGeometry(1, 1, 1);
 const SLAB = new THREE.BoxGeometry(1, 0.9, 1).translate(0, -0.05, 0);
@@ -34,13 +35,26 @@ export class PlaceWorld {
   private plantMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, side: THREE.DoubleSide });
   private waterMat = new THREE.MeshStandardMaterial({ color: "#2f7fb0", transparent: true, opacity: 0.55, roughness: 0.15, depthWrite: false });
 
-  constructor(file: PlaceFile) {
-    this.place = new Place(file);
+  readonly mobs: Standins;
+  /** `mobs`: who lives here (seeded places carry their own); the stand-in kinds walk about, the rest are J's models. */
+  constructor(file: PlaceFile, kinds?: string[]) {
+    this.place = new Place(file, (file as PlaceFile & { cells?: Uint16Array }).cells);
     this.group.name = `place_${file.id}`;
     this.radius = Math.ceil(this.place.half / 32);
     const p = this.place;
     for (let ck = 0; ck * CH < p.d; ck++) for (let ci = 0; ci * CH < p.w; ci++) { const c = this.build(ci, ck); this.chunks.push(c); this.group.add(c); }
+    const own = (file as PlaceFile & { mobs?: { kind: string; x: number; z: number }[] }).mobs;
+    let spots = own ?? [];
+    if (!own && kinds?.length) {
+      /* a real place: its kinds set down on dry ground round the middle, two of each */
+      spots = kinds.flatMap((kind, n) => [0, 1].map((t) => { const a = n * 1.9 + t * 3.1, r = 10 + t * 8 + n * 2; const at = this.nearestDry(Math.cos(a) * r, Math.sin(a) * r); return { kind, x: at[0], z: at[1] }; }));
+    }
+    this.mobs = new Standins(spots, (x, z) => this.groundAt(x, z), (x, z) => this.waterAt(x, z) !== null, (x, z) => this.inside(x, z, 2));
+    this.group.add(this.mobs.group);
   }
+  /** Who lives here, by kind (stand-ins and J's creatures). */
+  get lives(): string[] { const own = (this.place.f as PlaceFile & { mobs?: { kind: string }[] }).mobs; return [...new Set((own ?? []).map((m) => m.kind))]; }
+  step(dt: number, person: { x: number; z: number }, big: { x: number; z: number }[], eye: { x: number; z: number }) { this.mobs.step(dt, person, big, eye); }
 
   get id() { return this.place.f.id; }
   /** A place has its own size: the slider leaves it. */
@@ -127,6 +141,7 @@ export class PlaceWorld {
   dispose() {
     for (const o of this.chunks) { o.removeFromParent(); o.traverse((x) => { const im = x as THREE.InstancedMesh; if (im.isInstancedMesh) im.dispose(); }); }
     this.chunks = [];
+    this.mobs.dispose();
     this.blockMat.dispose(); this.leafMat.dispose(); this.plantMat.dispose(); this.waterMat.dispose();
     this.group.removeFromParent();
   }

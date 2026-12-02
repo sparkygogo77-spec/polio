@@ -72,12 +72,18 @@ export class Place {
   readonly kinds: Kind[];
   /** World offset: place block (i, j, k) is at world x = i - ox, y = j + y0 - sea, z = k - oz. */
   readonly ox: number; readonly oz: number;
-  constructor(readonly f: PlaceFile) {
-    this.cells = new Uint16Array(f.w * f.d * f.h);
-    const bytes = decode64(f.data);
-    let o = 0, at = 0;
-    const read = () => { let v = 0, m = 1; for (;;) { const b = bytes[o++]!; v += (b & 127) * m; if (b < 128) return v; m *= 128; } };
-    while (o < bytes.length) { const n = read(), p = read(); this.cells.fill(p, at, at + n); at += n; }
+  readonly f: PlaceFile;
+  /** From a place file (run-length data), or straight from cells (the seeded generator). */
+  constructor(f: PlaceFile, cells?: Uint16Array) {
+    this.f = f;
+    if (cells) this.cells = cells;
+    else {
+      this.cells = new Uint16Array(f.w * f.d * f.h);
+      const bytes = decode64(f.data);
+      let o = 0, at = 0;
+      const read = () => { let v = 0, m = 1; for (;;) { const b = bytes[o++]!; v += (b & 127) * m; if (b < 128) return v; m *= 128; } };
+      while (o < bytes.length) { const n = read(), p = read(); this.cells.fill(p, at, at + n); at += n; }
+    }
     this.kinds = f.palette.map(kindOf);
     this.ox = Math.floor(f.w / 2); this.oz = Math.floor(f.d / 2);
   }
