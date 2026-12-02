@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T05:00:00Z",
+  "added": [
+    {
+      "words": "A first-person lab: hold the Dark Lantern in 1st or 3rd person in a little block world at dusk, and play its charge (three takes to pick from) while its light really lights the blocks; set its grip and glow with sliders",
+      "where": "[data-hub-fplab]",
+      "open": [],
+      "in": "The Lanterns page (🔦 First-person lab), or /fplab",
+      "explain": "You wanted a quick first-person lab to build held items and their 1st and 3rd person animations on, starting with the lantern charging."
+    }
+  ],
+  "removed": []
+}

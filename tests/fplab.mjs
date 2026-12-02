@@ -1,0 +1,72 @@
+// 🔦 FPLAB: the first-person lab. `node tests/fplab.mjs` (unit, no server: the clip sampler and the lantern charge clip);
+// `BASE=http://localhost:3345 node tests/fplab.mjs` also opens the lab in a real Builder: the lantern is held in the
+// lower right in 1st person, 3rd person shows the player, the light is stronger mid-charge than at the start, and
+// scrubbing moves the arm. `SHOTS=<dir>` saves 1st and 3rd person pictures mid-charge.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const { sampleTake, samplePose, sampleValue, REST, SLOTS } = await import("../src/features/fplab/clip.ts");
+const clip = JSON.parse(readFileSync(new URL("../src/features/fplab/clips/lantern-charge.json", import.meta.url), "utf8"));
+assert.equal(clip.item, "dark_lantern");
+assert.equal(clip.slot, "charge");
+assert.equal(clip.takes.length, 3, "three takes to judge");
+for (const tk of clip.takes) {
+  const a = sampleTake(tk, 0), m = sampleTake(tk, tk.duration / 2);
+  assert.ok(m.glow > a.glow + 0.5, `${tk.id}: the glow is higher mid-charge (${a.glow} → ${m.glow})`);
+  assert.ok(Math.max(...tk.glow.map((k) => k.v)) >= 2.9, `${tk.id}: reaches full`);
+  assert.ok((tk.shake ?? []).some((k) => k.v > 0), `${tk.id}: shakes at full`);
+  assert.notDeepEqual(m.fp.p, a.fp.p, `${tk.id}: the 1st-person arm moves`);
+  assert.notDeepEqual(m.tpR.r, a.tpR.r, `${tk.id}: the 3rd-person arm moves`);
+}
+assert.ok(sampleTake(clip.takes[2], 2).fpL, "the cradle take uses both hands");
+assert.deepEqual(samplePose([], 1, REST.fp), REST.fp);
+assert.equal(sampleValue([{ t: 0, v: 0 }, { t: 2, v: 2 }], 1), 1);
+assert.deepEqual(SLOTS.map((s) => s.id), ["charge", "pick-up", "use", "idle", "walk-bob"]);
+assert.match(readFileSync(new URL("../src/features/hub/ModPage.tsx", import.meta.url), "utf8"), /data-hub-fplab="" href="\/fplab"/, "the Lanterns page links the lab");
+console.log("fplab unit: ok");
+
+if (process.env.BASE) {
+  const { chromium } = await import("playwright-core");
+  const browser = await chromium.launch({ args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.goto(`${process.env.BASE}/fplab`, { waitUntil: "domcontentloaded", timeout: 150000 });
+  await page.waitForSelector('[data-fplab="ready"]', { timeout: 150000 });
+  const lab = () => page.evaluate(() => window.__fplab);
+  await page.evaluate(() => window.__fplab.seek(0));
+  const it = await page.evaluate(() => window.__fplab.item());
+  assert.ok(it.has && it.x > 0.5 && it.y > 0.5 && it.x < 1 && it.y < 1, `the lantern sits in the lower-right quarter in 1st person (${JSON.stringify(it)})`);
+  const shots = process.env.SHOTS;
+  const canvas = page.locator("[data-fplab] canvas");
+
+  const take = await page.evaluate(() => window.__fplab.take());
+  const l0 = await page.evaluate(() => window.__fplab.light());
+  const arm0 = await page.evaluate(() => window.__fplab.arm());
+  await page.evaluate((d) => window.__fplab.seek(d / 2), take.duration);
+  const l1 = await page.evaluate(() => window.__fplab.light());
+  const arm1 = await page.evaluate(() => window.__fplab.arm());
+  assert.ok(l1 > l0, `the light is stronger mid-charge (${l0} → ${l1})`);
+  assert.notDeepEqual(arm1.p, arm0.p, "scrubbing moves the 1st-person arm");
+  if (shots) await page.screenshot({ path: `${shots}/fp-mid-charge.png` });
+
+  await page.click('[data-fplab-viewbtn="tp"]');
+  await page.waitForFunction(() => window.__fplab.view() === "tp");
+  await page.evaluate((d) => window.__fplab.seek(d / 2), take.duration);
+  assert.ok(await page.evaluate(() => !!document.querySelector('[data-fplab-view="tp"]')), "3rd person on");
+  const tp = await page.evaluate(() => window.__fplab.item());
+  assert.ok(tp.has && tp.x > 0 && tp.x < 1 && tp.y > 0 && tp.y < 1, `the player holds it on screen in 3rd person (${JSON.stringify(tp)})`);
+  const sh = await page.evaluate(() => window.__fplab.arm().sh[0]);
+  assert.ok(sh < -0.5, `the player's arm is raised mid-charge (${sh})`);
+  if (shots) await page.screenshot({ path: `${shots}/tp-mid-charge.png` });
+
+  await page.click('[data-fplab-play]');
+  await page.waitForTimeout(1500);
+  const moved = await page.evaluate(() => window.__fplab.take().t);
+  assert.ok(moved !== take.duration / 2, "Play runs the clip");
+  await canvas.count();
+  void lab;
+  assert.deepEqual(errors, [], "no page errors");
+  await browser.close();
+  console.log(`fplab live: ok (light ${l0.toFixed(2)} → ${l1.toFixed(2)})`);
+}

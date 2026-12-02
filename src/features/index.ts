@@ -23,5 +23,6 @@ import { whatsnew } from "./whatsnew";
 import { research } from "./research";
 import { liveRenders } from "./agents/renders";
 import { sound } from "./sound";
+import { fplab } from "./fplab";
 
-export const modules: FeatureModule[] = [builds, studio, showcase, tweets, keys, account, tour, whatsnew, agents, markup, pasteup, audit, models, bench, choices, research, liveRenders, sound];
+export const modules: FeatureModule[] = [builds, studio, showcase, tweets, keys, account, tour, whatsnew, agents, markup, pasteup, audit, models, bench, choices, research, liveRenders, sound, fplab];
