@@ -24,7 +24,7 @@ import { AimOverlay } from "./aimOverlay";
 import { findShots, type AimSample, type AimShot } from "@/features/playtest/aim";
 import { Pace, Sun, SUN_DIR, watchInFrame } from "./engine/sun";
 import { GenWorld } from "./genWorld";
-import { Guest, bodyRadius, setPieces, type GuestState } from "@/features/creatures/guest";
+import { Guest, bodyRadius, footGap, mergeParts, setPieces, type GuestState } from "@/features/creatures/guest";
 import { separate, spots, type Body } from "@/features/creatures/herd";
 import { actBy, deathClip, fastMove, freshStatus, hit, moveFor, restBy, revive, speedBy, type Mood, type Status } from "@/features/creatures/status";
 import { groupKey } from "./clipGroups";
@@ -627,7 +627,7 @@ export class ModelStage {
     /* J (2 Dec: "the spider should be freeroaming"): the clip's set pieces (a cave, a web no clip moves) are dropped. */
     for (const p of setPieces(root, body, [...this.allClips, ...this.clips])) p.visible = false;
     this.mainR = bodyRadius(body, props);
-    this.world = { env, person, look: body, last: restAt.clone(), base: root.position.clone(), bounds, margin: Math.min(6, Math.max(1, Math.max(span.x, span.z) * 0.35)), low: Math.max(0.2, Math.min(restAt.y - own.min.y, span.y * 0.5)), grounds: new Map(), follow: restAt.toArray() as V3, sway: Math.min(6, Math.max(1.5, Math.max(span.x, span.y, span.z) * 0.4)), hurtAt: -1, back: null, reds: new Map(), water: w.water, props, clips: [...this.clips], moves: {}, sky, deep, under: new THREE.FogExp2(deep.getHex(), 0.014), far: new THREE.Fog(sky.getHex(), 90, 320) };
+    this.world = { env, person, look: body, last: restAt.clone(), base: root.position.clone(), bounds, margin: Math.min(6, Math.max(1, Math.max(span.x, span.z) * 0.35)), low: Math.max(0.2, Math.min(restAt.y - own.min.y, span.y * 0.5)), grounds: new Map(), follow: restAt.toArray() as V3, sway: Math.min(6, Math.max(1.5, Math.max(span.x, span.y, span.z) * 0.4)), hurtAt: -1, back: null, reds: new Map(), water: w.water, props, clips: mergeParts(this.clips), moves: {}, sky, deep, under: new THREE.FogExp2(deep.getHex(), 0.014), far: new THREE.Fog(sky.getHex(), 90, 320) };
     const at = body.getWorldPosition(new THREE.Vector3());
     const size = Math.min(60, Math.max(4, new THREE.Box3().setFromObject(body).getSize(new THREE.Vector3()).length()));
     this.controls.target.copy(at);
@@ -638,6 +638,9 @@ export class ModelStage {
     this.controls.maxDistance = Math.max(this.controls.maxDistance, this.whole.radius * 2);
     /* 🌊 SIMVIEW: it lives here: one move or rest at a time (never the file's clips heaped together), acts on top. */
     this.startLife(w.floor);
+    /* J (2 Dec: "why is the spider still floating"): its lowest foot on the ground, whatever height the file's origin is at. */
+    this.footLift = 0;
+    if (w.floor && this.mixer) { this.mixer.update(0); root.position.copy(this.world.base); this.footLift = -footGap(root, body, props); }
     if (!this.life) {
       const first = this.world.clips.find((c) => /swim|walk|idle|roam|crawl/i.test(c.name)) ?? this.world.clips[0];
       if (first) this.playOnly(first.name);
@@ -876,6 +879,17 @@ export class ModelStage {
   private guestChain: Promise<unknown> = Promise.resolve();
   /** The first model's radius on the ground at size 1 (set with its world). */
   private mainR = 1;
+  /** How far the first model's origin is lifted so its lowest foot stands on the ground (at size 1). */
+  private footLift = 0;
+  /** Its lowest foot's height above the ground under it now (tests: 0 = standing on it). */
+  feetNow(): number | null {
+    const w = this.world, root = this.root;
+    if (!w || !root || !this.gen) return null;
+    const g = this.gen.groundAt(w.base.x, w.base.z);
+    return Math.round((root.position.y + footGap(root, w.look, w.props) - g) * 100) / 100;
+  }
+  /** Each guest's lowest foot above the ground (tests). */
+  guestFeet(): Record<string, number | null> { return Object.fromEntries(this.guests.map((g) => [g.id, g.feet((x, z) => this.groundAt(x, z))])); }
   /** The model the camera goes with: "main" or a guest's id (the one selected in the pane). */
   private followId = "main";
 
@@ -955,7 +969,7 @@ export class ModelStage {
     if (separate(bodies)) {
       let i = 0;
       if (w) { const b = bodies[i++]!; w.base.x = b.x; w.base.z = b.z; }
-      for (const g of this.guests) { const b = bodies[i++]!; g.base.x = b.x; g.base.z = b.z; g.root.position.copy(g.base); }
+      for (const g of this.guests) { const b = bodies[i++]!; g.base.x = b.x; g.base.z = b.z; g.root.position.x = b.x; g.root.position.z = b.z; }
     }
     /* The camera goes with the selected guest as it goes with the first model (only what it travels, not its sway). */
     if (led && from) { const d = led.base.clone().sub(from); this.camera.position.add(d); this.controls.target.add(d); }
@@ -1087,6 +1101,7 @@ export class ModelStage {
     const root = this.root;
     if (root) {
       root.position.copy(w.base);
+      root.position.y += this.footLift * this.sized;
       root.updateMatrixWorld(true);
       const raw = w.look.getWorldPosition(new THREE.Vector3());
       const kept = keepInBox(raw.toArray() as V3, w.bounds, w.margin, this.groundAt(raw.x, raw.z), w.low);
