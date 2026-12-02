@@ -8,7 +8,7 @@
  * 🗂 SHELF (J, 1 Dec 21:53: "make it automatic the biome type it is … make 'more detailed' a tag too; simple commands
  * I've given and you respond well to based on my feedback as tags, give me some options, allow me to delete tags too"):
  *   · the model's biome comes first as a tag of its own, ticked for him (`auto`); a press unticks it;
- *   · his commands as ideas (dashed): a press keeps one and ticks it;
+ *   · his commands as ideas (dashed, under + Tag): a press keeps one and ticks it;
  *   · × on a kept tag deletes it; a drag puts it somewhere else in the row.
  */
 import * as React from "react";
@@ -60,13 +60,14 @@ export function TagChips({ ticked, onTicked, font = 11, auto = null }: { ticked:
             className="rounded-r-full" style={{ ...chip(false, TAG), borderLeft: `1px solid ${TAG}55`, padding: "1px 6px", color: "#cfd6ff" }}>×</button>
         </span>
       ))}
-      {ideas.map((t) => (
-        <button key={`idea:${t.name}`} type="button" data-tag-idea={t.name} title={`Keep "${t.name}" as a tag: ${t.means}`}
-          onClick={() => { keepTag(t); onTicked([...ticked.filter((x) => x.name.toLowerCase() !== t.name.toLowerCase()), t]); }}
-          className="rounded-full" style={{ ...chip(false, "#cfd6ff", true), opacity: 0.8 }}>+ {t.name}</button>
-      ))}
       {making ? (
         <span data-tag-new="" className="flex flex-wrap items-center gap-1">
+          {/* Ideas fold under + Tag (a long row of them pushed the note out of reach). */}
+          {ideas.map((t) => (
+            <button key={`idea:${t.name}`} type="button" data-tag-idea={t.name} title={`Keep "${t.name}" as a tag: ${t.means}`}
+              onClick={() => { keepTag(t); onTicked([...ticked.filter((x) => x.name.toLowerCase() !== t.name.toLowerCase()), t]); }}
+              className="rounded-full" style={{ ...chip(false, "#cfd6ff", true), opacity: 0.8 }}>+ {t.name}</button>
+          ))}
           <input data-tag-new-name="" aria-label="Tag name" placeholder="tag, e.g. life stages" maxLength={TAG_NAME_MAX} value={name} onChange={(e) => setName(e.target.value)} style={{ ...field, width: 120 }}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); keep(); } if (e.key === "Escape") { e.stopPropagation(); setMaking(false); } }} />
           <input data-tag-new-means="" aria-label="What the tag means: what the chat must do" placeholder="what it makes the chat do" maxLength={TAG_MEANS_MAX} value={means} onChange={(e) => setMeans(e.target.value)} style={{ ...field, flex: "1 1 160px", minWidth: 120 }}

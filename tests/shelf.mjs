@@ -169,6 +169,7 @@ try {
   const auto = await page.locator(`${opt} [data-tag-auto]`).getAttribute("aria-pressed").catch(() => null);
   const autoName = await page.locator(`${opt} [data-tag-auto]`).getAttribute("data-tag-auto").catch(() => null);
   check("2: the biome tag is filled in from the model and ticked for him", autoName === "Biome: reef" && auto === "true", JSON.stringify({ autoName, auto }));
+  await page.locator(`${opt} [data-tag-add]`).click();
   const ideaShown = await page.locator(`${opt} [data-tag-idea="More detailed"]`).count();
   await page.locator(`${opt} [data-tag-idea="More detailed"]`).click().catch(() => {});
   await page.locator(`${opt} [data-tag-delete="life stages"]`).click().catch(() => {});

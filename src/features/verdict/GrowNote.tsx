@@ -40,9 +40,11 @@ export const GrowNote = React.forwardRef<HTMLTextAreaElement, GrowNoteProps>(fun
   const measure = React.useCallback((force = false) => {
     const s = slot.current, a = area.current;
     if (!s || !a) return;
-    if (document.activeElement !== a) { setFloat(null); return; }
+    /* No words yet: stays on its line (a long placeholder in a narrow cell must not lift it). */
+    if (document.activeElement !== a || !a.value) { setFloat(null); return; }
     const r = s.getBoundingClientRect();
-    const width = Math.max(r.width, Math.min(460, window.innerWidth - r.left - 12));
+    /* It keeps its right edge (Send and × stay free) and grows left and up (the tags under it stay free). */
+    const width = Math.max(r.width, Math.min(460, r.right - 8));
     if (!floatRef.current && !force) {
       /* Still on its line: lift it only once the words no longer fit there. */
       if (a.scrollHeight <= a.clientHeight + 2 && a.scrollWidth <= a.clientWidth + 2) return;
@@ -53,8 +55,8 @@ export const GrowNote = React.forwardRef<HTMLTextAreaElement, GrowNoteProps>(fun
     const need = a.scrollHeight;
     a.style.height = probe; a.style.width = wide;
     const height = Math.max(LINE, Math.min(need + 2, Math.round(window.innerHeight * 0.5)));
-    const top = Math.max(8, Math.min(r.top, window.innerHeight - height - 8));
-    setFloat({ left: r.left, top, width, height });
+    const top = Math.max(8, r.bottom - height);
+    setFloat({ left: r.right - width, top, width, height });
   }, [setFloat]);
 
   React.useLayoutEffect(() => { measure(); }, [value, measure]);
@@ -81,6 +83,7 @@ export const GrowNote = React.forwardRef<HTMLTextAreaElement, GrowNoteProps>(fun
         ref={area}
         {...rest}
         rows={1}
+        cols={1}
         value={value}
         placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
