@@ -38,6 +38,7 @@ import { takePending } from "./open";
 import { BlenderTools } from "./BlenderTools";
 import { BehaviourPane, type Sandbox } from "@/features/hub/BehaviourPane";
 import { useSandbox } from "@/features/creatures/sandbox";
+import { sameFile, spawnAsk, takeSpawn, useSpawn } from "../spawn";
 import type { Scene } from "@/features/creatures/scenes";
 import { sizeCalls } from "@/features/creatures/sizes";
 import { simFor } from "@/features/hub/hubData";
@@ -187,6 +188,9 @@ function installHook(page: () => Box | null) {
     hurtMember: (id: string, member: string) => { const st = live.get(id)?.stage; return member === "main" ? st?.hurt() ?? false : st?.guest(member)?.hurt() ?? false; },
     revive: (id: string, member: string) => { const st = live.get(id)?.stage; if (member === "main") st?.revive(); else st?.guest(member)?.revive(); },
     /* J (2 Dec: "why is the spider still floating"): each model's lowest foot above the ground under it (0 = standing). */
+    contacts: (id: string) => live.get(id)?.stage?.contacts() ?? null,
+    clipTimes: (id: string) => live.get(id)?.stage?.clipTimes() ?? null,
+    spawn: (take: { name: string; url: string }, clip: string) => spawnAsk(take, clip),
     feet: (id: string) => { const st = live.get(id)?.stage; return st ? { main: st.feetNow(), guests: st.guestFeet() } : null; },
     /* 🌳 BIOMES: the loaded place (its blocks, ground and mobs at a spot), or null in the generated world. */
     place: (id: string, x = 0, z = 0) => live.get(id)?.stage?.placeState(x, z) ?? null,
@@ -447,6 +451,34 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
     guest: (id) => getStage()?.guest(id) ?? null,
     scene: (id, s, part) => { getStage()?.doScene(id, s, part); },
   } : undefined;
+  /* 🦶 GROUNDUP (J: "force the crab to do one of the questions or spawn in a model starting with the animation i clicked
+     on"): a question's Spawn / Do it. The model view holding the sandbox takes it first (another waits a moment): the
+     model already here does the clip, another one is added starting on it. */
+  const spawnAt = useSpawn((x) => x.ask?.at ?? 0);
+  React.useEffect(() => { if (inSandbox && m.url) useSpawn.setState({ here: [m.url, ...sbGuests.map((g) => g.url)] }); }, [inSandbox, sbGuests, m.url]);
+  React.useEffect(() => {
+    if (!spawnAt || !ctrl || !m.url) return;
+    let t = 0, tries = 0;
+    const go = () => {
+      const a = useSpawn.getState().ask;
+      if (!a || a.at !== spawnAt) return;
+      const st = getStage();
+      if (sameFile(a.url, m.url!)) {
+        /* the take just opened for it: wait for its world before the clip */
+        if (!st?.worldState() && tries++ < 60) { t = window.setTimeout(go, 500); return; }
+        if (takeSpawn(spawnAt)) st?.startWith("main", a.clip);
+        return;
+      }
+      if (!takeSpawn(spawnAt)) return;
+      if (useSandbox.getState().main !== m.url) useSandbox.getState().open(m.url!, []);
+      const had = useSandbox.getState().guests.find((g) => sameFile(g.url, a.url));
+      if (had) { useSandbox.getState().select(had.id); st?.startWith(had.id, a.clip); return; }
+      const id = useSandbox.getState().add({ name: a.name, url: a.url });
+      if (id) st?.startWith(id, a.clip);
+    };
+    t = window.setTimeout(go, inSandbox ? 0 : 250);
+    return () => window.clearTimeout(t);
+  }, [spawnAt, ctrl, inSandbox, m.url, getStage]);
   /* J (0g: "click on the sandbox on the floor and it will travel to it"): a click on a model selects its pane; a click on
      the ground sends the selected one there. */
   const sandboxClick = (e: React.PointerEvent, d: { x: number; y: number } | null) => {
