@@ -114,10 +114,13 @@ function PickGrid({ s, swap, onClose }: { s: NonNullable<ReturnType<typeof useSw
 function TakeVerdict({ name }: { name: string }) {
   const rounds = useLive((s) => s.lanes.feed?.rounds);
   const hit = React.useMemo(() => roundOfTake((rounds ?? []) as unknown as DeskRound[], name), [rounds, name]);
-  if (!hit) return null;
+  /* ❓ QFIX item 6: a take no round names still gets the three buttons: the verdict goes to the coordinator about that
+     take (`take:<name>`), so a press in the model view never has nowhere to go. */
+  if (!name) return null;
+  const question = hit ? hit.round.id : `take:${name}`.slice(0, 120);
   return (
-    <div data-pane-verdict={hit.round.id} className="flex flex-col gap-1">
-      <VerdictButtons question={hit.round.id} option={hit.option.key} answer={false} size="tiny" subject={name} />
+    <div data-pane-verdict={question} className="flex flex-col gap-1">
+      <VerdictButtons question={question} option={hit ? hit.option.key : "take"} answer={false} size="tiny" subject={name} />
     </div>
   );
 }
