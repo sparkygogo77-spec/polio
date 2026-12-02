@@ -22,6 +22,7 @@ import { chargeOf, ChargePlayer } from "./float/charge";
 import { AimOverlay } from "./aimOverlay";
 import { findShots, type AimSample, type AimShot } from "@/features/playtest/aim";
 import { Pace, Sun, SUN_DIR, watchInFrame } from "./engine/sun";
+import { GenWorld } from "./genWorld";
 
 export type ViewName = "front" | "back" | "right" | "left" | "top" | "bottom";
 export type Look = "material" | "solid";
@@ -249,6 +250,8 @@ export class ModelStage {
   /** 🌊 SIMVIEW (J: "this button is supposed to toggle shaders"): sun, shadows and reflections on, or plain light. */
   private shaded = true;
   private plainLight: THREE.AmbientLight | null = null;
+  /** 🌊 SIMVIEW part 2: the endless generated world round the creature (sea or land). */
+  private gen: GenWorld | null = null;
   private clips: THREE.AnimationClip[] = [];
   /** 🎬 SIMONE: every clip the file carries (`clips` is what plays now). */
   private allClips: THREE.AnimationClip[] = [];
@@ -548,15 +551,15 @@ export class ModelStage {
   async setWorld(w: { envUrl: string; water: boolean; anchor: readonly [number, number, number]; floor: boolean; person: readonly [number, number, number]; look: string }) {
     const root = this.root;
     if (!root) return;
-    const env = (await new GLTFLoader().loadAsync(w.envUrl)).scene;
-    if (this.disposed || this.root !== root) { freeScene(env); return; }
-    env.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; const see = /water/i.test(m.name) || (Array.isArray(m.material) ? m.material : [m.material]).some((x) => x?.transparent); m.receiveShadow = !see; m.castShadow = !see; });
+    /* 🌊 SIMVIEW part 2 (J: "they were walking off the generated area … I should have an entire optimally generated sea"):
+       an endless generated world (sea or land) built in chunks round the creature as it goes, instead of a fixed patch. */
+    this.gen?.dispose();
+    const gen = new GenWorld(w.water ? "sea" : "land");
+    this.gen = gen;
+    const env = gen.group;
     this.scene.add(env);
-    env.updateMatrixWorld(true);
-    const ground = (x: number, z: number) => {
-      const hit = new THREE.Raycaster(new THREE.Vector3(x, 500, z), new THREE.Vector3(0, -1, 0)).intersectObject(env, true).find((h) => !/water/i.test(h.object.name));
-      return hit?.point.y ?? null;
-    };
+    gen.follow(w.anchor[0], w.anchor[2]);
+    const ground = (x: number, z: number): number | null => gen.groundAt(x, z);
     root.position.set(w.anchor[0], w.floor ? ground(w.anchor[0], w.anchor[2]) ?? w.anchor[1] : w.anchor[1], w.anchor[2]);
     root.updateMatrixWorld(true);
     const person = new THREE.Group();
@@ -574,9 +577,10 @@ export class ModelStage {
     const propRe = new RegExp(`^${prefix}_(prey|chunk|crab|splash|fish)`, "i");
     const props: THREE.Object3D[] = [];
     if (prefix) root.traverse((o) => { if (o !== body && propRe.test(o.name) && !(o.parent && propRe.test(o.parent.name))) props.push(o); });
-    const all = new THREE.Box3().setFromObject(env);
-    all.getCenter(this.whole.center);
-    this.whole.radius = Math.max(all.getSize(new THREE.Vector3()).length() / 2, this.radius);
+    /* Endless: the box is far out (nothing reaches it); the light and the far plane reach round the camera's spot. */
+    const all = new THREE.Box3(new THREE.Vector3(-1e4, w.water ? -80 : -60, -1e4), new THREE.Vector3(1e4, 80, 1e4));
+    this.whole.center.copy(root.position);
+    this.whole.radius = Math.max(140, this.radius);
     const sky = new THREE.Color("#9cc8e8"), deep = new THREE.Color("#0b3550");
     /* 🎬 SIMSTUDIO part 2: the box it lives in (the scene's), how far its centre sits above its lowest point, the camera's still spot. */
     /* J, 1 Dec ~19:45 (camera inside the mammoth, "a mess of inner box faces … just the shell?"): a creature is drawn as a shell, front faces only. */
@@ -716,6 +720,8 @@ export class ModelStage {
     if (!m) { this.lifeRest(); return; }
     L.state = "move";
     L.speed = L.sort.speed[m] ?? 1;
+    /* An endless world: each leg sets off from where it is, so it roams on (never walks off: the ground is made as it goes). */
+    if (this.gen) L.home.copy(w.base);
     L.target = wanderTo(L.r, L.home.toArray(), w.base.toArray(), { min: w.bounds.min, max: w.bounds.max }, w.margin + 1, L.reach);
     this.setBase(m);
   }
@@ -779,9 +785,10 @@ export class ModelStage {
       const p = w.base, dx = L.target[0] - p.x, dz = L.target[1] - p.z, far = Math.hypot(dx, dz);
       if (far < 1.2) this.lifeRest();
       else {
-        const turn = turnTo(L.heading, Math.atan2(dx, dz)), most = 1.3 * t;
+        /* J: "models should act according to their size": travel scales with the size, a big one turns slower. */
+        const turn = turnTo(L.heading, Math.atan2(dx, dz)), most = (1.3 * t) / Math.sqrt(this.sized);
         L.heading += Math.max(-most, Math.min(most, turn));
-        const go = L.speed * t * (Math.abs(turn) > 1.2 ? 0.35 : 1);
+        const go = L.speed * this.sized * t * (Math.abs(turn) > 1.2 ? 0.35 : 1);
         p.x += Math.sin(L.heading) * go; p.z += Math.cos(L.heading) * go;
         L.travelled += go;
         if (L.floor) { const g = this.groundAt(p.x, p.z); if (g !== null) p.y += (g - p.y) * Math.min(1, t * 6); }
@@ -826,11 +833,18 @@ export class ModelStage {
     this.dirty = true;
   }
   shadersNow(): boolean { return this.shaded; }
+  /** 🌊 SIMVIEW part 2: the generated world now (tests; the per-frame cost note). */
+  genState(): { ground: string; chunks: number; built: number; calls: number; groundHere: number | null } | null {
+    const g = this.gen, w = this.world;
+    return g && w ? { ground: g.ground, ...g.stats(), groundHere: g.groundAt(w.base.x, w.base.z) } : null;
+  }
 
   /** Each frame while a world is on: the camera moves with the body, the water's fog when under it, props only in use. */
   private rideWorld(dt = 0) {
     const w = this.world;
     if (!w) return;
+    /* 🌊 SIMVIEW part 2: the generated world grows round what the camera looks at; light and far plane go with it. */
+    if (this.gen) { const t = this.controls.target; if (this.gen.follow(t.x, t.z)) { this.sun.stale = true; this.dirty = true; } this.whole.center.copy(t); }
     /* 🎬 SIMSTUDIO part 2 (J: "every model is bound by its display box (sea floor, walls)"): the clip moves the body, the
        box pulls it back in: the root is shifted by however far the body went out, so it slides along a wall or the floor. */
     const root = this.root;
@@ -880,6 +894,7 @@ export class ModelStage {
   private groundAt(x: number, z: number): number | null {
     const w = this.world;
     if (!w) return null;
+    if (this.gen) return this.gen.groundAt(x, z);
     const key = `${Math.round(x / 2)},${Math.round(z / 2)}`;
     if (!w.grounds.has(key)) {
       const hit = new THREE.Raycaster(new THREE.Vector3(Math.round(x / 2) * 2, w.bounds.max[1] + 50, Math.round(z / 2) * 2), new THREE.Vector3(0, -1, 0)).intersectObject(w.env, true).find((h) => !/water/i.test(h.object.name));
@@ -1939,6 +1954,7 @@ export class ModelStage {
     /* 🌊 SIMVIEW: shaders back on for the next view that borrows this sun. */
     this.sun.light.castShadow = true; this.sun.disc.visible = true;
     this.life?.layer.stopAllAction();
+    this.gen?.dispose(); this.gen = null;
     this.aimOverlay?.dispose();
     this.mixer?.stopAllAction();
     if (this.root) this.mixer?.uncacheRoot(this.root);

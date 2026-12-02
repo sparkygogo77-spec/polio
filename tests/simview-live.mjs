@@ -64,6 +64,9 @@ for (const m of MODELS) {
   if (!life0) continue;
   const lived = await page.waitForFunction((i) => { const l = window.__floatModels.life(i); return l && (l.travelled > 0.5 || l.state === "move") ? l : null; }, id, { timeout: 40_000, polling: 500 }).then((h) => h.jsonValue()).catch(() => null);
   check(`${m.tag} 2. It goes about on its own (sets off on a wander route)`, !!lived, JSON.stringify(lived ?? await page.evaluate((i) => window.__floatModels.life(i), id)));
+  /* Part 2 (J: "walking off the generated area … an entire optimally generated sea"): the generated world round it, ground under it wherever it is. */
+  const gs = await page.evaluate((i) => ({ gen: window.__floatModels.gen?.(i) ?? null, life: window.__floatModels.life(i), calls: window.__floatModels.engine(i)?.calls ?? null }), id);
+  check(`${m.tag} 5. It stands in the generated world (25 chunks round it, ground under it; draw calls noted)`, !!gs.gen && gs.gen.chunks >= 25 && gs.gen.groundHere !== null && Math.abs(gs.life.at[1] - gs.gen.groundHere) < 1.5, JSON.stringify(gs));
   /* Press an act in the pane: it layers on top; the base keeps playing. */
   const durs = Object.fromEntries((w0?.clips ?? []).map((c) => [c.name, c.duration]));
   const act = [...life0.acts].filter((a) => !/hurt|turn/.test(a)).sort((a, b) => (durs[b] ?? 0) - (durs[a] ?? 0))[0] ?? life0.acts[0];
