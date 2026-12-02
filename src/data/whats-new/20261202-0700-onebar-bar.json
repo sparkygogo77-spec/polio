@@ -1,0 +1,23 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T07:00:00Z",
+  "added": [
+    {
+      "words": "One top bar: Home, the site and its pages sit in its centre; Builds and your changes stay at its ends",
+      "where": "[data-topbar-centre]",
+      "open": [],
+      "in": "Builder, top",
+      "explain": "You asked to turn the two top bars into one, with the navigation in the centre."
+    },
+    {
+      "words": "Every other tool (Refresh, Publish, Go live, Mark up, devices, search, undo, zoom, Preview, settings) is one press away under ⋯ at the bar's right",
+      "where": "[data-topbar-more-toggle]",
+      "open": ["[data-topbar-more-toggle]"],
+      "in": "Builder, top right",
+      "explain": "You said everything else can fold into the three dots."
+    }
+  ],
+  "removed": [
+    { "words": "The second top bar under the first (its tools moved into the one bar and its ⋯)" }
+  ]
+}
