@@ -20,6 +20,8 @@ import { nextUntested, takesOf, testedTakes, tickTake, type Take } from "./takes
 import { WORLD_LOOKS, keptLook, type WorldLookId } from "./world";
 /* 🕷 SPIDERBOX: the creature sandbox opens from the menu, in the same box. */
 const CreatureBox = React.lazy(() => import("@/features/creatures/CreatureBox").then((m) => ({ default: m.CreatureBox })));
+/** 🔦 FPLAB4: the held-item view's panel (item, grip, clips, takes), loaded when that view is on. */
+const LabPanel = React.lazy(() => import("@/features/fplab/FpLab").then((m) => ({ default: m.LabPanel })));
 import { EFFECTS, MY_GAME, PROFILES, SHADE, SHADE_DEFAULTS, applyProfile, keepShade, loadShade, type EffectId, type ShadeKey } from "./shaders";
 
 type Numbers = ReturnType<PlayStage["readout"]>;
@@ -61,10 +63,10 @@ function workspace(): { left: number; top: number; width: number; height: number
   return { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
 }
 
-export function Playtest({ onClose, first = "tower", take, onStage }: {
+export function Playtest({ onClose, first = "tower", take, lab = false }: {
   onClose: () => void; first?: SceneName; /** 🎥 TAKEVIEW part 2: a take to take over at `at` seconds. */ take?: { url: string; name: string; at: number } | null;
-  /** 🔦 FPLAB3: the first-person lab rides on this Play (it opens straight into the game, no menu until Esc). */
-  onStage?: (s: PlayStage | null) => void;
+  /** 🔦 FPLAB4: open in the held-item view (the lab's panel at the right; straight into the game, menu on Esc). */
+  lab?: boolean;
 }) {
   const host = React.useRef<HTMLDivElement>(null);
   const stage = React.useRef<PlayStage | null>(null);
@@ -72,9 +74,10 @@ export function Playtest({ onClose, first = "tower", take, onStage }: {
   const [n, setN] = React.useState<Numbers | null>(null);
   const [locked, setLocked] = React.useState(false);
   /* 🎮 PLAYTAKE: opened on a take, the menu waits until J asks for it (Esc); until then a press anywhere takes the mouse. */
-  const [menuOn, setMenuOn] = React.useState(!take && !onStage);
-  const onStageRef = React.useRef(onStage);
-  onStageRef.current = onStage;
+  const [menuOn, setMenuOn] = React.useState(!take && !lab);
+  /* 🔦 FPLAB4 (J: "IT SHOUDL BE ADDED AS VIEW IN THE CURRENT SANDBOX MODELER"): the held-item view, on or off. */
+  const [labOn, setLabOn] = React.useState(lab);
+  const [playStage, setPlayStage] = React.useState<PlayStage | null>(null);
   const [look, setLook] = React.useState<WorldLookId>(() => (typeof window === "undefined" ? "soft" : keptLook()));
   const wasLocked = React.useRef(false);
   React.useEffect(() => { if (wasLocked.current && !locked) setMenuOn(true); wasLocked.current = locked; }, [locked]);
@@ -157,7 +160,7 @@ export function Playtest({ onClose, first = "tower", take, onStage }: {
          watching"): straight into the game: the mouse is asked for now, while Play's press still counts. */
       if (take) { st.lock(); void st.loadTake(take.url, take.name, take.at).catch(() => {}); }
       (window as unknown as { __playtest?: PlayStage }).__playtest = st;
-      onStageRef.current?.(st);
+      setPlayStage(st);
     });
     const t = window.setInterval(() => {
       const s = stage.current;
@@ -171,7 +174,7 @@ export function Playtest({ onClose, first = "tower", take, onStage }: {
       const w = workspace();
       setBox((b) => (Math.abs(b.left - w.left) + Math.abs(b.top - w.top) + Math.abs(b.width - w.width) + Math.abs(b.height - w.height) < 1 ? b : w));
     }, 100);
-    return () => { gone = true; veil.remove(); window.clearInterval(t); onStageRef.current?.(null); st?.dispose(); stage.current = null; delete (window as unknown as { __playtest?: PlayStage }).__playtest; };
+    return () => { gone = true; veil.remove(); window.clearInterval(t); setPlayStage(null); st?.dispose(); stage.current = null; delete (window as unknown as { __playtest?: PlayStage }).__playtest; };
     // The take is read once, as Play opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [first]);
@@ -189,14 +192,15 @@ export function Playtest({ onClose, first = "tower", take, onStage }: {
   return createPortal(
     <div data-playtest="" role="dialog" aria-label="Sandbox: play the moves" style={{ position: "fixed", left: box.left, top: box.top, width: box.width, height: box.height, zIndex: 47, overflow: "hidden", fontFamily: "Inter, system-ui, sans-serif" }}
       onPointerDown={(e) => e.stopPropagation()}>
-      <div ref={host} className="absolute inset-0" style={{ visibility: creatures ? "hidden" : undefined }} />
+      <div ref={host} className="absolute inset-0" style={{ visibility: creatures ? "hidden" : undefined, right: labOn ? 300 : 0 }} />
+      {labOn && playStage ? <div data-playtest-lab="" className="absolute bottom-0 right-0 top-0" style={{ zIndex: 2 }} onKeyDown={(e) => e.stopPropagation()}><React.Suspense fallback={null}><LabPanel play={playStage} /></React.Suspense></div> : null}
       {creatures ? <React.Suspense fallback={null}><CreatureBox onClose={() => setCreatures(false)} /></React.Suspense> : null}
-      <div data-playtest-crosshair="" className="pointer-events-none absolute left-1/2 top-1/2" style={{ width: 16, height: 16, transform: "translate(-50%,-50%)" }}>
+      <div data-playtest-crosshair="" className="pointer-events-none absolute left-1/2 top-1/2" style={{ left: labOn ? "calc(50% - 150px)" : undefined, width: 16, height: 16, transform: "translate(-50%,-50%)" }}>
         <div style={{ position: "absolute", left: 0, top: 7, width: 16, height: 2, background: "#fff", boxShadow: "0 0 0 1px rgba(0,0,0,.55)" }} />
         <div style={{ position: "absolute", left: 7, top: 0, width: 2, height: 16, background: "#fff", boxShadow: "0 0 0 1px rgba(0,0,0,.55)" }} />
       </div>
       {/* The live numbers, small, top right. */}
-      <div data-playtest-numbers="" data-state={state} className="pointer-events-none absolute right-2 top-2" hidden={creatures} style={{ padding: "4px 8px", borderRadius: 7, background: PANEL, border: EDGE, color: "#fff", fontSize: 11, lineHeight: "15px", fontVariantNumeric: "tabular-nums", minWidth: 132 }}>
+      <div data-playtest-numbers="" data-state={state} className="pointer-events-none absolute right-2 top-2" hidden={creatures} style={{ right: labOn ? 308 : undefined, padding: "4px 8px", borderRadius: 7, background: PANEL, border: EDGE, color: "#fff", fontSize: 11, lineHeight: "15px", fontVariantNumeric: "tabular-nums", minWidth: 132 }}>
         <div>speed <b data-n="speed">{f1(n?.speed)}</b> · height <b data-n="height">{f1(n?.height)}</b></div>
         <div>line <b data-n="line">{f1(n?.line)}</b> · swing <b data-n="swing">{f1(n?.swingDeg, "°")}</b></div>
         {state ? <div style={{ color: "#5dffa8" }}>{state}</div> : null}
@@ -215,7 +219,7 @@ export function Playtest({ onClose, first = "tower", take, onStage }: {
       ) : null}
       {!locked && menuOn && !n?.bench.on && !creatures ? (
         /* 🌊 SIMVIEW (J, 1 Dec: "these views and all views should remain in the workspace, make it optimal"): the menu docks as a pane on the right, under the numbers and above the moves, its buttons wrapping: never over the middle of the view, never a sideways scroll. */
-        <div data-playtest-menu="" data-docked="" className="absolute" style={{ right: 8, top: 72, width: "min(380px, 44%)", maxHeight: "calc(58% - 84px)", overflowY: "auto", overflowX: "hidden", padding: 10, borderRadius: 9, background: "rgba(10,6,20,.9)", border: EDGE, color: "#fff", fontSize: 11.5, lineHeight: "17px" }}>
+        <div data-playtest-menu="" data-docked="" className="absolute" style={{ right: labOn ? 308 : 8, top: 72, width: "min(380px, 44%)", maxHeight: "calc(58% - 84px)", overflowY: "auto", overflowX: "hidden", padding: 10, borderRadius: 9, background: "rgba(10,6,20,.9)", border: EDGE, color: "#fff", fontSize: 11.5, lineHeight: "17px" }}>
           <div className="flex flex-wrap items-center gap-1">
             <button type="button" data-playtest-resume="" className="tactile" style={{ ...chip, background: "rgba(93,255,168,.25)", border: "1px solid rgba(93,255,168,.6)" }} onClick={() => stage.current?.lock()}>Play</button>
             {SCENES.map((s) => (
@@ -224,6 +228,7 @@ export function Playtest({ onClose, first = "tower", take, onStage }: {
             <button type="button" data-bench-open="" title="The workshop bench: view, turn and mark your models (or walk up to it and press V)" className="tactile inline-flex items-center gap-1" style={{ ...chip, background: "rgba(93,228,255,.18)", border: "1px solid rgba(93,228,255,.5)" }} onClick={() => void stage.current?.enterBench()}><Hammer style={{ width: 12, height: 12 }} />Bench</button>
             <button type="button" data-creatures-open="" title="The creature sandbox: your spider live in a box, every move, mood and status; two creatures; put yourself in" className="tactile inline-flex items-center gap-1" style={{ ...chip, background: "rgba(255,77,77,.2)", border: "1px solid rgba(255,120,90,.6)" }} onClick={() => setCreatures(true)}>🕷 Creatures</button>
             <span className="flex-1" />
+            <button type="button" data-playtest-held="" aria-pressed={labOn} title="Held-item view: 1st person with the item in your hand, its clips and takes (the lab panel)" className="tactile" style={{ ...chip, background: labOn ? ON : "rgba(255,255,255,.08)" }} onClick={() => setLabOn((v) => !v)}>Held</button>
             <button type="button" data-playtest-reset="" title="Start the scene again (R)" className="tactile inline-flex items-center" style={{ ...chip, background: "rgba(255,255,255,.08)" }} onClick={() => stage.current?.reset()}><RotateCcw style={{ width: 12, height: 12 }} /></button>
             <button type="button" data-playtest-close="" title="Leave the sandbox" className="tactile inline-flex items-center" style={{ ...chip, background: "rgba(255,255,255,.08)" }} onClick={onClose}><X style={{ width: 12, height: 12 }} /></button>
           </div>
@@ -257,7 +262,7 @@ export function Playtest({ onClose, first = "tower", take, onStage }: {
       ) : null}
       {/* One slim line per move, just above the console. */}
       {/* 🔦 FPLAB3: in the first-person lab the move sliders wait in the menu (Esc), so the held item is not covered. */}
-      {n?.bench.on || creatures || (onStage && !menuOn) ? null : <MoveLines folded={folded} fold={fold} set={set} ver={ver} />}
+      {n?.bench.on || creatures || (labOn && !menuOn) ? null : <MoveLines folded={folded} fold={fold} set={set} ver={ver} />}
     </div>,
     document.body,
   );
