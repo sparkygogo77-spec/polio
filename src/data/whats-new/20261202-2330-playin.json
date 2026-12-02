@@ -1,0 +1,27 @@
+{
+  "commit": "lane",
+  "at": "2026-12-02T23:30:00Z",
+  "added": [
+    {
+      "words": "🦅 Fly from the sandbox you are watching: the Fly button (or F with the pointer over the view) pops the camera out from exactly where it is into free flight: WASD and the mouse, Space up, Shift down, the wheel for speed (starts at creative flight), Ctrl faster; the creatures keep living and fighting below you; F again lands where you are, Back returns to the view you flew from",
+      "where": "[data-model-fly]",
+      "open": [],
+      "in": "Model view (a creature's sandbox), the camera row",
+      "explain": "You asked to pop out like you're flying over the landscape from the same view you are watching."
+    },
+    {
+      "words": "Play in a sandbox now walks in that sandbox, from right where the camera is: its land, water and creatures, fights going on round you; Space jumps, Space twice flies; Play's own block world (flat, tower, pillars, grid, moon) is behind \"Old world\"",
+      "where": "[data-model-game]",
+      "open": [],
+      "in": "Model view (a creature's sandbox), the camera row",
+      "explain": "You asked for Play and the fights to happen in this sandbox, not in the old saved world."
+    }
+  ],
+  "removed": [
+    {
+      "words": "Play opening its own old block world when pressed in a sandbox",
+      "in": "Model view",
+      "explain": "It is behind Old world now."
+    }
+  ]
+}
