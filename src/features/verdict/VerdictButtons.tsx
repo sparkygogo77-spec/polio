@@ -8,7 +8,8 @@ import * as React from "react";
 import { biomeOf, biomeTag, LEVELS, LEVEL_ASK, LEVEL_WORDS, type Level, type Tag } from "./verdictRules";
 import { GrowNote } from "./GrowNote";
 import { TagChips } from "./TagChips";
-import { sendVerdict, useVerdicts, clearVerdict } from "./verdictStore";
+import { sendVerdict, useVerdicts, clearVerdict, useVerdictLog } from "./verdictStore";
+import { sentToday } from "./outbox";
 
 export const LEVEL_COLOUR: Record<Level, string> = { pick: "#3dffae", bad: "#ff8a8a", again: "#ffd166" };
 
@@ -36,6 +37,11 @@ export function VerdictButtons({ question, option, answer, disabled, onSent, pic
   const [ticked, setTicked] = React.useState<Tag[]>([]);
   const [busy, setBusy] = React.useState(false);
   const [said, setSaid] = React.useState("");
+  /* ❓ QFIX item 6: what the last press did, said plainly until the next one, and the day's list one press away. */
+  const [went, setWent] = React.useState<"" | "sent" | "kept">("");
+  const [list, setList] = React.useState(false);
+  const waiting = useVerdictLog((s) => s.outbox.filter((o) => o.question === question && o.option === option).length);
+  const sentRows = useVerdictLog((s) => s.sent);
   const field = React.useRef<HTMLTextAreaElement>(null);
   /* 🗂 SHELF (J: "make it automatic the biome type it is"): the biome read off the model, ticked for him when a line opens. */
   const auto = React.useMemo(() => { const b = biomeOf(`${subject} ${question} ${option}`); return b ? biomeTag(b) : null; }, [subject, question, option]);
@@ -46,13 +52,14 @@ export function VerdictButtons({ question, option, answer, disabled, onSent, pic
     setBusy(true); setSaid("");
     const why = await sendVerdict(question, option, level, words, { answer, tags: ticked });
     setBusy(false);
-    if (why) { setSaid(why); return; }
+    if (why) { setSaid(why); setWent("kept"); setOpen(null); setWords(""); setTicked([]); return; }
+    setWent("sent");
     setOpen(null); setWords(""); setTicked([]);
     onSent?.(level, words.trim(), ticked);
   };
   const press = (level: Level) => {
     if (open === level) { void send(level); return; }
-    setOpen(level); setSaid("");
+    setOpen(level); setSaid(""); setWent("");
     if (!open && auto) setTicked((t) => (t.some((x) => x.name === auto.name) ? t : [auto, ...t]));
   };
   const pad = size === "tiny" ? "2px 6px" : "4px 9px", font = size === "tiny" ? 10.5 : 11.5;
@@ -106,7 +113,21 @@ export function VerdictButtons({ question, option, answer, disabled, onSent, pic
         <button type="button" data-verdict-clear={option} aria-label={`Take back ${LEVEL_WORDS[mine.level]} on ${option.toUpperCase()}`} title={`Take back ${LEVEL_WORDS[mine.level]}`} onClick={() => clearVerdict(question, option)}
           className="shrink-0 rounded" style={{ padding: "0 5px", fontSize: font - 1, color: "#fff", background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.25)" }}>× {mine.words ? "delete" : `undo ${LEVEL_WORDS[mine.level]}`}</button>
       </span> : null}
-      {said ? <span role="status" data-verdict-error="" style={{ fontSize: font - 0.5, color: "#ffc9c9" }}>{said}</span> : null}
+      {went === "sent" && !waiting ? <span role="status" data-verdict-sent="" style={{ fontSize: font - 0.5, color: "#b8f5c8", fontWeight: 800 }}>Sent: the coordinator has it</span> : null}
+      {waiting ? <span role="status" data-verdict-error="" data-verdict-waiting={waiting} style={{ fontSize: font - 0.5, color: "#ffc9c9", fontWeight: 800 }}>Not sent yet{said ? `: ${said.replace(/^Not sent( yet)?: /, "")}` : ": kept here, it goes again on its own."}</span> : said && went !== "kept" ? <span role="status" data-verdict-error="" style={{ fontSize: font - 0.5, color: "#ffc9c9" }}>{said}</span> : null}
+      {went || waiting || mine ? (
+        <span className="flex flex-col gap-0.5">
+          <button type="button" data-verdict-today={question} aria-expanded={list} onClick={() => setList(!list)} className="self-start rounded" style={{ padding: "0 6px", fontSize: font - 1, color: "#fff", background: "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.22)" }}>Sent today · {sentToday(sentRows, Date.now()).length}{list ? " ▴" : " ▾"}</button>
+          {list ? (
+            <ul data-verdict-today-list="" className="m-0 flex list-none flex-col p-0" style={{ gap: 1, maxHeight: 160, overflowY: "auto", fontSize: font - 1, color: "#d9d0ee" }}>
+              {sentToday(sentRows, Date.now()).map((r) => (
+                <li key={r.id} data-verdict-today-row={r.how}>{new Date(r.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · <b style={{ color: LEVEL_COLOUR[r.level] }}>{LEVEL_WORDS[r.level]}</b> {r.option.toUpperCase()} on {r.question}{r.words ? `: ${r.words}` : ""}{r.how === "note" ? " (as a note)" : ""}</li>
+              ))}
+              {!sentToday(sentRows, Date.now()).length ? <li>Nothing has landed today yet.</li> : null}
+            </ul>
+          ) : null}
+        </span>
+      ) : null}
     </span>
   );
 }
