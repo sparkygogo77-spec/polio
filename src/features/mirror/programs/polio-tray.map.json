@@ -1,0 +1,1777 @@
+{
+ "program": "Polio tray",
+ "file": "agents/tray/polio-tray.ps1",
+ "lineCount": 309,
+ "menuVar": "menu",
+ "trayVar": "tray",
+ "region": {
+  "from": 227,
+  "to": 278
+ },
+ "colours": {
+  "$null": "rgb(232, 234, 237)",
+  "$Dim": "rgb(150, 156, 164)",
+  "$Head": "rgb(110, 200, 220)",
+  "$Warn": "rgb(240, 180, 60)"
+ },
+ "blocks": [
+  {
+   "id": "block:1",
+   "kind": "item",
+   "from": 226,
+   "to": 226,
+   "label": "POLIO  ·  $n running  ·  CPU $($s.cpu)%  ·  GPU $($s.gpu)%  ·  memory $($s.memUsed) of $($s.memTotal) GB",
+   "items": [
+    "item:1"
+   ],
+   "head": "Add-Item \"POLIO  ·  $n running  ·  CPU $($s.cpu)%  ·  GPU $($s.gpu)%  ·  memory $($s.memUsed) of $($s.memTotal) GB\" $null $Head"
+  },
+  {
+   "id": "block:2",
+   "kind": "sep",
+   "from": 227,
+   "to": 227,
+   "label": "separator",
+   "items": [],
+   "head": "[void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))"
+  },
+  {
+   "id": "block:3",
+   "kind": "item",
+   "from": 228,
+   "to": 228,
+   "label": "JOBS  (click one for its log; its processes are listed under it)",
+   "items": [
+    "item:2"
+   ],
+   "head": "Add-Item 'JOBS  (click one for its log; its processes are listed under it)' $null $Dim"
+  },
+  {
+   "id": "block:4",
+   "kind": "group",
+   "from": 229,
+   "to": 239,
+   "label": "each $alive",
+   "items": [
+    "item:3",
+    "item:4",
+    "item:5",
+    "item:6"
+   ],
+   "head": "foreach ($j in $alive) {"
+  },
+  {
+   "id": "block:5",
+   "kind": "group",
+   "from": 240,
+   "to": 243,
+   "label": "each $loose",
+   "items": [
+    "item:7",
+    "item:8"
+   ],
+   "head": "foreach ($u in $loose) {"
+  },
+  {
+   "id": "block:6",
+   "kind": "group",
+   "from": 244,
+   "to": 247,
+   "label": "each $tests",
+   "items": [
+    "item:9",
+    "item:10"
+   ],
+   "head": "foreach ($u in $tests) {"
+  },
+  {
+   "id": "block:7",
+   "kind": "group",
+   "from": 248,
+   "to": 248,
+   "label": "if (-not $n)",
+   "items": [
+    "item:11"
+   ],
+   "head": "if (-not $n) { Add-Item \"Nothing running from Claude's chats.\" $null $Dim }"
+  },
+  {
+   "id": "block:8",
+   "kind": "sep",
+   "from": 249,
+   "to": 249,
+   "label": "separator",
+   "items": [],
+   "head": "[void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))"
+  },
+  {
+   "id": "block:9",
+   "kind": "item",
+   "from": 250,
+   "to": 250,
+   "label": "CHATS",
+   "items": [
+    "item:12"
+   ],
+   "head": "Add-Item 'CHATS' $null $Dim"
+  },
+  {
+   "id": "block:10",
+   "kind": "group",
+   "from": 251,
+   "to": 257,
+   "label": "each @($s.chats)",
+   "items": [
+    "item:13"
+   ],
+   "head": "foreach ($c in @($s.chats)) {"
+  },
+  {
+   "id": "block:11",
+   "kind": "sep",
+   "from": 258,
+   "to": 258,
+   "label": "separator",
+   "items": [],
+   "head": "[void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))"
+  },
+  {
+   "id": "block:12",
+   "kind": "item",
+   "from": 259,
+   "to": 260,
+   "label": "Waiting on you: $($s.questions) questions · $($m.Count) merge$(if ($m.Count -ne 1) { 's' })$(if ($m.Count) { ' (' + ($m -join ', ') + ')' })",
+   "items": [
+    "item:14"
+   ],
+   "head": "Add-Item \"Waiting on you: $($s.questions) questions · $($m.Count) merge$(if ($m.Count -ne 1) { 's' })$(if ($m.Count) { ' (' + ($m -join ', ') + ')' })\" $null"
+  },
+  {
+   "id": "block:13",
+   "kind": "item",
+   "from": 261,
+   "to": 261,
+   "label": "Heavy job lock: $(if ($s.lock) { Badge $s $s.lock } else { 'free' })",
+   "items": [
+    "item:15"
+   ],
+   "head": "Add-Item \"Heavy job lock: $(if ($s.lock) { Badge $s $s.lock } else { 'free' })\" $null"
+  },
+  {
+   "id": "block:14",
+   "kind": "sep",
+   "from": 262,
+   "to": 262,
+   "label": "separator",
+   "items": [],
+   "head": "[void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))"
+  },
+  {
+   "id": "block:15",
+   "kind": "item",
+   "from": 263,
+   "to": 263,
+   "label": "HELPER  (runs chats the Builder can steer)",
+   "items": [
+    "item:16"
+   ],
+   "head": "Add-Item 'HELPER  (runs chats the Builder can steer)' $null $Dim"
+  },
+  {
+   "id": "block:16",
+   "kind": "group",
+   "from": 264,
+   "to": 273,
+   "label": "one of, by \"$($s.helper)\"",
+   "items": [
+    "item:17",
+    "item:18",
+    "item:19",
+    "item:20",
+    "item:21",
+    "item:22",
+    "item:23"
+   ],
+   "head": "switch (\"$($s.helper)\") {",
+   "cases": [
+    {
+     "when": "paired",
+     "items": [
+      "item:17",
+      "item:18"
+     ]
+    },
+    {
+     "when": "running",
+     "items": [
+      "item:19",
+      "item:20"
+     ]
+    },
+    {
+     "when": "off",
+     "items": [
+      "item:21",
+      "item:22"
+     ]
+    },
+    {
+     "when": "default",
+     "items": [
+      "item:23"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "block:17",
+   "kind": "item",
+   "from": 274,
+   "to": 274,
+   "label": "Claude app itself: $($s.appCount) processes · $(Mem ([double]$s.appMb))",
+   "items": [
+    "item:24"
+   ],
+   "head": "Add-Item \"Claude app itself: $($s.appCount) processes · $(Mem ([double]$s.appMb))\" $null $Dim"
+  },
+  {
+   "id": "block:18",
+   "kind": "sep",
+   "from": 275,
+   "to": 275,
+   "label": "separator",
+   "items": [],
+   "head": "[void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))"
+  },
+  {
+   "id": "block:19",
+   "kind": "item",
+   "from": 276,
+   "to": 276,
+   "label": "Open the running labels folder",
+   "items": [
+    "item:25"
+   ],
+   "head": "Add-Item 'Open the running labels folder' { Start-Process explorer.exe -ArgumentList \"$Root\\agents\\running\" }"
+  },
+  {
+   "id": "block:20",
+   "kind": "item",
+   "from": 277,
+   "to": 277,
+   "label": "Quit the tray",
+   "items": [
+    "item:26"
+   ],
+   "head": "Add-Item 'Quit the tray' { $tray.Visible = $false; [System.Windows.Forms.Application]::Exit() }"
+  }
+ ],
+ "sections": [
+  {
+   "name": "POLIO",
+   "blocks": [
+    "block:1",
+    "block:2"
+   ]
+  },
+  {
+   "name": "JOBS",
+   "blocks": [
+    "block:3",
+    "block:4",
+    "block:5",
+    "block:6",
+    "block:7",
+    "block:8"
+   ]
+  },
+  {
+   "name": "CHATS",
+   "blocks": [
+    "block:9",
+    "block:10",
+    "block:11"
+   ]
+  },
+  {
+   "name": "Waiting on you",
+   "blocks": [
+    "block:12",
+    "block:13",
+    "block:14"
+   ]
+  },
+  {
+   "name": "HELPER",
+   "blocks": [
+    "block:15",
+    "block:16",
+    "block:17",
+    "block:18"
+   ]
+  },
+  {
+   "name": "Open the running labels folder",
+   "blocks": [
+    "block:19",
+    "block:20"
+   ]
+  }
+ ],
+ "items": [
+  {
+   "id": "item:1",
+   "block": "block:1",
+   "line": 227,
+   "code": "Add-Item \"POLIO  ·  $n running  ·  CPU $($s.cpu)%  ·  GPU $($s.gpu)%  ·  memory $($s.memUsed) of $($s.memTotal) GB\" $null $Head",
+   "label": {
+    "id": "lit:227:11",
+    "quote": "\"",
+    "value": "POLIO  ·  $n running  ·  CPU $($s.cpu)%  ·  GPU $($s.gpu)%  ·  memory $($s.memUsed) of $($s.memTotal) GB",
+    "span": {
+     "line": 226,
+     "start": 11,
+     "end": 117
+    },
+    "line": 227
+   },
+   "labelVar": null,
+   "action": null,
+   "color": {
+    "raw": "$Head",
+    "span": {
+     "line": 226,
+     "start": 124,
+     "end": 129
+    }
+   },
+   "callSpan": {
+    "line": 226,
+    "start": 11,
+    "end": 129
+   },
+   "guard": [],
+   "reads": [
+    "cpu",
+    "gpu",
+    "memUsed",
+    "memTotal",
+    "run"
+   ],
+   "kind": "item"
+  },
+  {
+   "id": "item:2",
+   "block": "block:3",
+   "line": 229,
+   "code": "Add-Item 'JOBS  (click one for its log; its processes are listed under it)' $null $Dim",
+   "label": {
+    "id": "lit:229:11",
+    "quote": "'",
+    "value": "JOBS  (click one for its log; its processes are listed under it)",
+    "span": {
+     "line": 228,
+     "start": 11,
+     "end": 77
+    },
+    "line": 229
+   },
+   "labelVar": null,
+   "action": null,
+   "color": {
+    "raw": "$Dim",
+    "span": {
+     "line": 228,
+     "start": 84,
+     "end": 88
+    }
+   },
+   "callSpan": {
+    "line": 228,
+    "start": 11,
+    "end": 88
+   },
+   "guard": [],
+   "reads": [],
+   "kind": "item"
+  },
+  {
+   "id": "item:3",
+   "block": "block:4",
+   "line": 236,
+   "code": "Add-Item $it ([scriptblock]::Create(\"Start-Process notepad.exe -ArgumentList '\"\"$logPath\"\"'\"))",
+   "label": {
+    "id": "lit:232:10",
+    "quote": "\"",
+    "value": "●  $(Badge $s $j.session) · $(Cut \"$($j.purpose)\" 70)$port · up $(Ago ($now - [double]$j.created)) · $(Mem (Tree-Mb $s $j.pid))",
+    "span": {
+     "line": 231,
+     "start": 10,
+     "end": 139
+    },
+    "line": 232
+   },
+   "labelVar": "$it",
+   "action": {
+    "raw": "([scriptblock]::Create(\"Start-Process notepad.exe -ArgumentList '\"\"$logPath\"\"'\"))",
+    "span": {
+     "line": 235,
+     "start": 19,
+     "end": 100
+    }
+   },
+   "color": null,
+   "callSpan": {
+    "line": 235,
+    "start": 15,
+    "end": 100
+   },
+   "guard": [
+    "if ($j.log)"
+   ],
+   "reads": [
+    "chats",
+    "trees",
+    "run"
+   ],
+   "kind": "item"
+  },
+  {
+   "id": "item:4",
+   "block": "block:4",
+   "line": 237,
+   "code": "} else { Add-Item $it $null }",
+   "label": {
+    "id": "lit:232:10",
+    "quote": "\"",
+    "value": "●  $(Badge $s $j.session) · $(Cut \"$($j.purpose)\" 70)$port · up $(Ago ($now - [double]$j.created)) · $(Mem (Tree-Mb $s $j.pid))",
+    "span": {
+     "line": 231,
+     "start": 10,
+     "end": 139
+    },
+    "line": 232
+   },
+   "labelVar": "$it",
+   "action": null,
+   "color": null,
+   "callSpan": {
+    "line": 236,
+    "start": 22,
+    "end": 31
+   },
+   "guard": [
+    "else (not if ($j.log))"
+   ],
+   "reads": [
+    "chats",
+    "trees",
+    "run"
+   ],
+   "kind": "item"
+  },
+  {
+   "id": "item:5",
+   "block": "block:4",
+   "line": 238,
+   "code": "if ($last) { Add-Item \"          last line: $(Cut $last 100)\" $null $Dim }",
+   "label": {
+    "id": "lit:238:26",
+    "quote": "\"",
+    "value": "          last line: $(Cut $last 100)",
+    "span": {
+     "line": 237,
+     "start": 26,
+     "end": 65
+    },
+    "line": 238
+   },
+   "labelVar": null,
+   "action": null,
+   "color": {
+    "raw": "$Dim",
+    "span": {
+     "line": 237,
+     "start": 72,
+     "end": 76
+    }
+   },
+   "callSpan": {
+    "line": 237,
+    "start": 26,
+    "end": 76
+   },
+   "guard": [
+    "if ($last)"
+   ],
+   "reads": [
+    "run"
+   ],
+   "kind": "item"
+  },
+  {
+   "id": "item:6",
+   "block": "block:4",
+   "line": 239,
+   "code": "Add-Tree $s $j.pid",
+   "label": null,
+   "labelVar": null,
+   "action": null,
+   "color": null,
+   "callSpan": {
+    "line": 238,
+    "start": 0,
+    "end": 0
+   },
+   "guard": [],
+   "reads": [
+    "trees",
+    "run"
+   ],
+   "kind": "tree"
+  },
+  {
+   "id": "item:7",
+   "block": "block:5",
+   "line": 242,
+   "code": "Add-Item \"▲  NO LABEL · $($u.kind)$(if ($u.owner) { \" of $(Badge $s $u.owner)\" }) · $(Cut \"$($u.cmd)\" 70) · $(Ago ($now - [double]$u.created)) · $(Mem (Tree-Mb $s $u.pid))\" $null $Warn",
+   "label": {
+    "id": "lit:242:13",
+    "quote": "\"",
+    "value": "▲  NO LABEL · $($u.kind)$(if ($u.owner) { \" of $(Badge $s $u.owner)\" }) · $(Cut \"$($u.cmd)\" 70) · $(Ago ($now - [double]$u.created)) · $(Mem (Tree-Mb $s $u.pid))",
+    "span": {
+     "line": 241,
+     "start": 13,
+     "end": 176
+    },
+    "line": 242
+   },
+   "labelVar": null,
+   "action": null,
+   "color": {
+    "raw": "$Warn",
+    "span": {
+     "line": 241,
+     "start": 183,
+     "end": 188
+    }
+   },
+   "callSpan": {
+    "line": 241,
+    "start": 13,
+    "end": 188
+   },
+   "guard": [],
+   "reads": [
+    "chats",
+    "trees",
+    "run"
+   ],
+   "kind": "item"
+  },
+  {
+   "id": "item:8",
+   "block": "block:5",
+   "line": 243,
+   "code": "Add-Tree $s $u.pid",
+   "label": null,
+   "labelVar": null,
+   "action": null,
+   "color": null,
+   "callSpan": {
+    "line": 242,
+    "start": 0,
+    "end": 0
+   },
+   "guard": [],
+   "reads": [
+    "trees",
+    "run"
+   ],
+   "kind": "tree"
+  },
+  {
+   "id": "item:9",
+   "block": "block:6",
+   "line": 246,
+   "code": "Add-Item \"○  $($u.kind)$(if ($u.owner) { \" of $(Badge $s $u.owner)\" }) · $(Cut \"$($u.cmd)\" 70) · $(Ago ($now - [double]$u.created)) · $(Mem (Tree-Mb $s $u.pid))\" $null",
+   "label": {
+    "id": "lit:246:13",
+    "quote": "\"",
+    "value": "○  $($u.kind)$(if ($u.owner) { \" of $(Badge $s $u.owner)\" }) · $(Cut \"$($u.cmd)\" 70) · $(Ago ($now - [double]$u.created)) · $(Mem (Tree-Mb $s $u.pid))",
+    "span": {
+     "line": 245,
+     "start": 13,
+     "end": 165
+    },
+    "line": 246
+   },
+   "labelVar": null,
+   "action": null,
+   "color": null,
+   "callSpan": {
+    "line": 245,
+    "start": 13,
+    "end": 171
+   },
+   "guard": [],
+   "reads": [
+    "chats",
+    "trees",
+    "run"
+   ],
+   "kind": "item"
+  },
+  {
+   "id": "item:10",
+   "block": "block:6",
+   "line": 247,
+   "code": "Add-Tree $s $u.pid",
+   "label": null,
+   "labelVar": null,
+   "action": null,
+   "color": null,
+   "callSpan": {
+    "line": 246,
+    "start": 0,
+    "end": 0
+   },
+   "guard": [],
+   "reads": [
+    "trees",
+    "run"
+   ],
+   "kind": "tree"
+  },
+  {
+   "id": "item:11",
+   "block": "block:7",
+   "line": 249,
+   "code": "if (-not $n) { Add-Item \"Nothing running from Claude's chats.\" $null $Dim }",
+   "label": {
+    "id": "lit:249:26",
+    "quote": "\"",
+    "value": "Nothing running from Claude's chats.",
+    "span": {
+     "line": 248,
+     "start": 26,
+     "end": 64
+    },
+    "line": 249
+   },
+   "labelVar": null,
+   "action": null,
+   "color": {
+    "raw": "$Dim",
+    "span": {
+     "line": 248,
+     "start": 71,
+     "end": 75
+    }
+   },
+   "callSpan": {
+    "line": 248,
+    "start": 26,
+    "end": 75
+   },
+   "guard": [
+    "if (-not $n)"
+   ],
+   "reads": [
+    "run"
+   ],
+   "kind": "item"
+  },
+  {
+   "id": "item:12",
+   "block": "block:9",
+   "line": 251,
+   "code": "Add-Item 'CHATS' $null $Dim",
+   "label": {
+    "id": "lit:251:11",
+    "quote": "'",
+    "value": "CHATS",
+    "span": {
+     "line": 250,
+     "start": 11,
+     "end": 18
+    },
+    "line": 251
+   },
+   "labelVar": null,
+   "action": null,
+   "color": {
+    "raw": "$Dim",
+    "span": {
+     "line": 250,
+     "start": 25,
+     "end": 29
+    }
+   },
+   "callSpan": {
+    "line": 250,
+    "start": 11,
+    "end": 29
+   },
+   "guard": [],
+   "reads": [],
+   "kind": "item"
+  },
+  {
+   "id": "item:13",
+   "block": "block:10",
+   "line": 257,
+   "code": "Add-Item \"$mark  $(\"$($c.emoji) $($c.code)\".Trim()) · $($c.name) · $(State-Word $c.state)$age · $(Cut \"$($c.last)\" 70)\" $null $col",
+   "label": {
+    "id": "lit:257:13",
+    "quote": "\"",
+    "value": "$mark  $(\"$($c.emoji) $($c.code)\".Trim()) · $($c.name) · $(State-Word $c.state)$age · $(Cut \"$($c.last)\" 70)",
+    "span": {
+     "line": 256,
+     "start": 13,
+     "end": 123
+    },
+    "line": 257
+   },
+   "labelVar": null,
+   "action": null,
+   "color": {
+    "raw": "$col",
+    "span": {
+     "line": 256,
+     "start": 130,
+     "end": 134
+    }
+   },
+   "callSpan": {
+    "line": 256,
+    "start": 13,
+    "end": 134
+   },
+   "guard": [],
+   "reads": [
+    "chats"
+   ],
+   "kind": "item"
+  },
+  {
+   "id": "item:14",
+   "block": "block:12",
+   "line": 261,
+   "code": "Add-Item \"Waiting on you: $($s.questions) questions · $($m.Count) merge$(if ($m.Count -ne 1) { 's' })$(if ($m.Count) { ' (' + ($m -join ', ') + ')' })\" $null",
+   "label": {
+    "id": "lit:261:11",
+    "quote": "\"",
+    "value": "Waiting on you: $($s.questions) questions · $($m.Count) merge$(if ($m.Count -ne 1) { 's' })$(if ($m.Count) { ' (' + ($m -join ', ') + ')' })",
+    "span": {
+     "line": 260,
+     "start": 11,
+     "end": 153
+    },
+    "line": 261
+   },
+   "labelVar": null,
+   "action": null,
+   "color": null,
+   "callSpan": {
+    "line": 260,
+    "start": 11,
+    "end": 159
+   },
+   "guard": [],
+   "reads": [
+    "questions",
+    "merges"
+   ],
+   "kind": "item"
+  },
+  {
+   "id": "item:15",
+   "block": "block:13",
+   "line": 262,
+   "code": "Add-Item \"Heavy job lock: $(if ($s.lock) { Badge $s $s.lock } else { 'free' })\" $null",
+   "label": {
+    "id": "lit:262:11",
+    "quote": "\"",
+    "value": "Heavy job lock: $(if ($s.lock) { Badge $s $s.lock } else { 'free' })",
+    "span": {
+     "line": 261,
+     "start": 11,
+     "end": 81
+    },
+    "line": 262
+   },
+   "labelVar": null,
+   "action": null,
+   "color": null,
+   "callSpan": {
+    "line": 261,
+    "start": 11,
+    "end": 87
+   },
+   "guard": [],
+   "reads": [
+    "lock",
+    "chats"
+   ],
+   "kind": "item"
+  },
+  {
+   "id": "item:16",
+   "block": "block:15",
+   "line": 264,
+   "code": "Add-Item 'HELPER  (runs chats the Builder can steer)' $null $Dim",
+   "label": {
+    "id": "lit:264:11",
+    "quote": "'",
+    "value": "HELPER  (runs chats the Builder can steer)",
+    "span": {
+     "line": 263,
+     "start": 11,
+     "end": 55
+    },
+    "line": 264
+   },
+   "labelVar": null,
+   "action": null,
+   "color": {
+    "raw": "$Dim",
+    "span": {
+     "line": 263,
+     "start": 62,
+     "end": 66
+    }
+   },
+   "callSpan": {
+    "line": 263,
+    "start": 11,
+    "end": 66
+   },
+   "guard": [],
+   "reads": [],
+   "kind": "item"
+  },
+  {
+   "id": "item:17",
+   "block": "block:16",
+   "line": 267,
+   "code": "'paired'  { Add-Item '●  Polio Helper · running · paired with the Builder' $null",
+   "label": {
+    "id": "lit:267:25",
+    "quote": "'",
+    "value": "●  Polio Helper · running · paired with the Builder",
+    "span": {
+     "line": 266,
+     "start": 25,
+     "end": 78
+    },
+    "line": 267
+   },
+   "labelVar": null,
+   "action": null,
+   "color": null,
+   "callSpan": {
+    "line": 266,
+    "start": 25,
+    "end": 84
+   },
+   "guard": [],
+   "reads": [
+    "helper"
+   ],
+   "kind": "item"
+  },
+  {
+   "id": "item:18",
+   "block": "block:16",
+   "line": 268,
+   "code": "Add-Item '      Open its dock' ([scriptblock]::Create(\"Start-Process wscript.exe -ArgumentList '\"\"$launch\"\"','open'\")) }",
+   "label": {
+    "id": "lit:268:25",
+    "quote": "'",
+    "value": "      Open its dock",
+    "span": {
+     "line": 267,
+     "start": 25,
+     "end": 46
+    },
+    "line": 268
+   },
+   "labelVar": null,
+   "action": {
+    "raw": "([scriptblock]::Create(\"Start-Process wscript.exe -ArgumentList '\"\"$launch\"\"','open'\"))",
+    "span": {
+     "line": 267,
+     "start": 47,
+     "end": 134
+    }
+   },
+   "color": null,
+   "callSpan": {
+    "line": 267,
+    "start": 25,
+    "end": 134
+   },
+   "guard": [],
+   "reads": [
+    "helper"
+   ],
+   "kind": "item"
+  },
+  {
+   "id": "item:19",
+   "block": "block:16",
+   "line": 269,
+   "code": "'running' { Add-Item '●  Polio Helper · running (to pair: Builder > Agents > Show a code on my PC)' $null",
+   "label": {
+    "id": "lit:269:25",
+    "quote": "'",
+    "value": "●  Polio Helper · running (to pair: Builder > Agents > Show a code on my PC)",
+    "span": {
+     "line": 268,
+     "start": 25,
+     "end": 103
+    },
+    "line": 269
+   },
+   "labelVar": null,
+   "action": null,
+   "color": null,
+   "callSpan": {
+    "line": 268,
+    "start": 25,
+    "end": 109
+   },
+   "guard": [],
+   "reads": [
+    "helper"
+   ],
+   "kind": "item"
+  },
+  {
+   "id": "item:20",
+   "block": "block:16",
+   "line": 270,
+   "code": "Add-Item '      Open its dock' ([scriptblock]::Create(\"Start-Process wscript.exe -ArgumentList '\"\"$launch\"\"','open'\")) }",
+   "label": {
+    "id": "lit:270:25",
+    "quote": "'",
+    "value": "      Open its dock",
+    "span": {
+     "line": 269,
+     "start": 25,
+     "end": 46
+    },
+    "line": 270
+   },
+   "labelVar": null,
+   "action": {
+    "raw": "([scriptblock]::Create(\"Start-Process wscript.exe -ArgumentList '\"\"$launch\"\"','open'\"))",
+    "span": {
+     "line": 269,
+     "start": 47,
+     "end": 134
+    }
+   },
+   "color": null,
+   "callSpan": {
+    "line": 269,
+    "start": 25,
+    "end": 134
+   },
+   "guard": [],
+   "reads": [
+    "helper"
+   ],
+   "kind": "item"
+  },
+  {
+   "id": "item:21",
+   "block": "block:16",
+   "line": 271,
+   "code": "'off'     { Add-Item '○  Polio Helper · installed · not running' $null $Dim",
+   "label": {
+    "id": "lit:271:25",
+    "quote": "'",
+    "value": "○  Polio Helper · installed · not running",
+    "span": {
+     "line": 270,
+     "start": 25,
+     "end": 68
+    },
+    "line": 271
+   },
+   "labelVar": null,
+   "action": null,
+   "color": {
+    "raw": "$Dim",
+    "span": {
+     "line": 270,
+     "start": 75,
+     "end": 79
+    }
+   },
+   "callSpan": {
+    "line": 270,
+    "start": 25,
+    "end": 79
+   },
+   "guard": [],
+   "reads": [
+    "helper"
+   ],
+   "kind": "item"
+  },
+  {
+   "id": "item:22",
+   "block": "block:16",
+   "line": 272,
+   "code": "Add-Item '      Start the Helper' ([scriptblock]::Create(\"Start-Process wscript.exe -ArgumentList '\"\"$launch\"\"','start'\")) }",
+   "label": {
+    "id": "lit:272:25",
+    "quote": "'",
+    "value": "      Start the Helper",
+    "span": {
+     "line": 271,
+     "start": 25,
+     "end": 49
+    },
+    "line": 272
+   },
+   "labelVar": null,
+   "action": {
+    "raw": "([scriptblock]::Create(\"Start-Process wscript.exe -ArgumentList '\"\"$launch\"\"','start'\"))",
+    "span": {
+     "line": 271,
+     "start": 50,
+     "end": 138
+    }
+   },
+   "color": null,
+   "callSpan": {
+    "line": 271,
+    "start": 25,
+    "end": 138
+   },
+   "guard": [],
+   "reads": [
+    "helper"
+   ],
+   "kind": "item"
+  },
+  {
+   "id": "item:23",
+   "block": "block:16",
+   "line": 273,
+   "code": "default   { Add-Item '○  Polio Helper · not installed' $null $Dim }",
+   "label": {
+    "id": "lit:273:25",
+    "quote": "'",
+    "value": "○  Polio Helper · not installed",
+    "span": {
+     "line": 272,
+     "start": 25,
+     "end": 58
+    },
+    "line": 273
+   },
+   "labelVar": null,
+   "action": null,
+   "color": {
+    "raw": "$Dim",
+    "span": {
+     "line": 272,
+     "start": 65,
+     "end": 69
+    }
+   },
+   "callSpan": {
+    "line": 272,
+    "start": 25,
+    "end": 69
+   },
+   "guard": [],
+   "reads": [
+    "helper"
+   ],
+   "kind": "item"
+  },
+  {
+   "id": "item:24",
+   "block": "block:17",
+   "line": 275,
+   "code": "Add-Item \"Claude app itself: $($s.appCount) processes · $(Mem ([double]$s.appMb))\" $null $Dim",
+   "label": {
+    "id": "lit:275:11",
+    "quote": "\"",
+    "value": "Claude app itself: $($s.appCount) processes · $(Mem ([double]$s.appMb))",
+    "span": {
+     "line": 274,
+     "start": 11,
+     "end": 84
+    },
+    "line": 275
+   },
+   "labelVar": null,
+   "action": null,
+   "color": {
+    "raw": "$Dim",
+    "span": {
+     "line": 274,
+     "start": 91,
+     "end": 95
+    }
+   },
+   "callSpan": {
+    "line": 274,
+    "start": 11,
+    "end": 95
+   },
+   "guard": [],
+   "reads": [
+    "appCount",
+    "appMb"
+   ],
+   "kind": "item"
+  },
+  {
+   "id": "item:25",
+   "block": "block:19",
+   "line": 277,
+   "code": "Add-Item 'Open the running labels folder' { Start-Process explorer.exe -ArgumentList \"$Root\\agents\\running\" }",
+   "label": {
+    "id": "lit:277:11",
+    "quote": "'",
+    "value": "Open the running labels folder",
+    "span": {
+     "line": 276,
+     "start": 11,
+     "end": 43
+    },
+    "line": 277
+   },
+   "labelVar": null,
+   "action": {
+    "raw": "{ Start-Process explorer.exe -ArgumentList \"$Root\\agents\\running\" }",
+    "span": {
+     "line": 276,
+     "start": 44,
+     "end": 111
+    }
+   },
+   "color": null,
+   "callSpan": {
+    "line": 276,
+    "start": 11,
+    "end": 111
+   },
+   "guard": [],
+   "reads": [],
+   "kind": "item"
+  },
+  {
+   "id": "item:26",
+   "block": "block:20",
+   "line": 278,
+   "code": "Add-Item 'Quit the tray' { $tray.Visible = $false; [System.Windows.Forms.Application]::Exit() }",
+   "label": {
+    "id": "lit:278:11",
+    "quote": "'",
+    "value": "Quit the tray",
+    "span": {
+     "line": 277,
+     "start": 11,
+     "end": 26
+    },
+    "line": 278
+   },
+   "labelVar": null,
+   "action": {
+    "raw": "{ $tray.Visible = $false; [System.Windows.Forms.Application]::Exit() }",
+    "span": {
+     "line": 277,
+     "start": 27,
+     "end": 97
+    }
+   },
+   "color": null,
+   "callSpan": {
+    "line": 277,
+    "start": 11,
+    "end": 97
+   },
+   "guard": [],
+   "reads": [],
+   "kind": "item"
+  }
+ ],
+ "literals": [
+  {
+   "id": "lit:227:11",
+   "quote": "\"",
+   "value": "POLIO  ·  $n running  ·  CPU $($s.cpu)%  ·  GPU $($s.gpu)%  ·  memory $($s.memUsed) of $($s.memTotal) GB",
+   "span": {
+    "line": 226,
+    "start": 11,
+    "end": 117
+   },
+   "line": 227
+  },
+  {
+   "id": "lit:229:11",
+   "quote": "'",
+   "value": "JOBS  (click one for its log; its processes are listed under it)",
+   "span": {
+    "line": 228,
+    "start": 11,
+    "end": 77
+   },
+   "line": 229
+  },
+  {
+   "id": "lit:232:10",
+   "quote": "\"",
+   "value": "●  $(Badge $s $j.session) · $(Cut \"$($j.purpose)\" 70)$port · up $(Ago ($now - [double]$j.created)) · $(Mem (Tree-Mb $s $j.pid))",
+   "span": {
+    "line": 231,
+    "start": 10,
+    "end": 139
+   },
+   "line": 232
+  },
+  {
+   "id": "lit:238:26",
+   "quote": "\"",
+   "value": "          last line: $(Cut $last 100)",
+   "span": {
+    "line": 237,
+    "start": 26,
+    "end": 65
+   },
+   "line": 238
+  },
+  {
+   "id": "lit:242:13",
+   "quote": "\"",
+   "value": "▲  NO LABEL · $($u.kind)$(if ($u.owner) { \" of $(Badge $s $u.owner)\" }) · $(Cut \"$($u.cmd)\" 70) · $(Ago ($now - [double]$u.created)) · $(Mem (Tree-Mb $s $u.pid))",
+   "span": {
+    "line": 241,
+    "start": 13,
+    "end": 176
+   },
+   "line": 242
+  },
+  {
+   "id": "lit:246:13",
+   "quote": "\"",
+   "value": "○  $($u.kind)$(if ($u.owner) { \" of $(Badge $s $u.owner)\" }) · $(Cut \"$($u.cmd)\" 70) · $(Ago ($now - [double]$u.created)) · $(Mem (Tree-Mb $s $u.pid))",
+   "span": {
+    "line": 245,
+    "start": 13,
+    "end": 165
+   },
+   "line": 246
+  },
+  {
+   "id": "lit:249:26",
+   "quote": "\"",
+   "value": "Nothing running from Claude's chats.",
+   "span": {
+    "line": 248,
+    "start": 26,
+    "end": 64
+   },
+   "line": 249
+  },
+  {
+   "id": "lit:251:11",
+   "quote": "'",
+   "value": "CHATS",
+   "span": {
+    "line": 250,
+    "start": 11,
+    "end": 18
+   },
+   "line": 251
+  },
+  {
+   "id": "lit:257:13",
+   "quote": "\"",
+   "value": "$mark  $(\"$($c.emoji) $($c.code)\".Trim()) · $($c.name) · $(State-Word $c.state)$age · $(Cut \"$($c.last)\" 70)",
+   "span": {
+    "line": 256,
+    "start": 13,
+    "end": 123
+   },
+   "line": 257
+  },
+  {
+   "id": "lit:261:11",
+   "quote": "\"",
+   "value": "Waiting on you: $($s.questions) questions · $($m.Count) merge$(if ($m.Count -ne 1) { 's' })$(if ($m.Count) { ' (' + ($m -join ', ') + ')' })",
+   "span": {
+    "line": 260,
+    "start": 11,
+    "end": 153
+   },
+   "line": 261
+  },
+  {
+   "id": "lit:262:11",
+   "quote": "\"",
+   "value": "Heavy job lock: $(if ($s.lock) { Badge $s $s.lock } else { 'free' })",
+   "span": {
+    "line": 261,
+    "start": 11,
+    "end": 81
+   },
+   "line": 262
+  },
+  {
+   "id": "lit:264:11",
+   "quote": "'",
+   "value": "HELPER  (runs chats the Builder can steer)",
+   "span": {
+    "line": 263,
+    "start": 11,
+    "end": 55
+   },
+   "line": 264
+  },
+  {
+   "id": "lit:267:25",
+   "quote": "'",
+   "value": "●  Polio Helper · running · paired with the Builder",
+   "span": {
+    "line": 266,
+    "start": 25,
+    "end": 78
+   },
+   "line": 267
+  },
+  {
+   "id": "lit:268:25",
+   "quote": "'",
+   "value": "      Open its dock",
+   "span": {
+    "line": 267,
+    "start": 25,
+    "end": 46
+   },
+   "line": 268
+  },
+  {
+   "id": "lit:269:25",
+   "quote": "'",
+   "value": "●  Polio Helper · running (to pair: Builder > Agents > Show a code on my PC)",
+   "span": {
+    "line": 268,
+    "start": 25,
+    "end": 103
+   },
+   "line": 269
+  },
+  {
+   "id": "lit:270:25",
+   "quote": "'",
+   "value": "      Open its dock",
+   "span": {
+    "line": 269,
+    "start": 25,
+    "end": 46
+   },
+   "line": 270
+  },
+  {
+   "id": "lit:271:25",
+   "quote": "'",
+   "value": "○  Polio Helper · installed · not running",
+   "span": {
+    "line": 270,
+    "start": 25,
+    "end": 68
+   },
+   "line": 271
+  },
+  {
+   "id": "lit:272:25",
+   "quote": "'",
+   "value": "      Start the Helper",
+   "span": {
+    "line": 271,
+    "start": 25,
+    "end": 49
+   },
+   "line": 272
+  },
+  {
+   "id": "lit:273:25",
+   "quote": "'",
+   "value": "○  Polio Helper · not installed",
+   "span": {
+    "line": 272,
+    "start": 25,
+    "end": 58
+   },
+   "line": 273
+  },
+  {
+   "id": "lit:275:11",
+   "quote": "\"",
+   "value": "Claude app itself: $($s.appCount) processes · $(Mem ([double]$s.appMb))",
+   "span": {
+    "line": 274,
+    "start": 11,
+    "end": 84
+   },
+   "line": 275
+  },
+  {
+   "id": "lit:277:11",
+   "quote": "'",
+   "value": "Open the running labels folder",
+   "span": {
+    "line": 276,
+    "start": 11,
+    "end": 43
+   },
+   "line": 277
+  },
+  {
+   "id": "lit:278:11",
+   "quote": "'",
+   "value": "Quit the tray",
+   "span": {
+    "line": 277,
+    "start": 11,
+    "end": 26
+   },
+   "line": 278
+  },
+  {
+   "id": "lit:129:13",
+   "quote": "'",
+   "value": "Polio: reading",
+   "span": {
+    "line": 128,
+    "start": 13,
+    "end": 29
+   },
+   "line": 129
+  },
+  {
+   "id": "lit:209:9",
+   "quote": "\"",
+   "value": "Polio: $n running, CPU $($s.cpu)%, GPU $($s.gpu)%, $queued queued",
+   "span": {
+    "line": 208,
+    "start": 9,
+    "end": 76
+   },
+   "line": 209
+  },
+  {
+   "id": "lit:220:53",
+   "quote": "'",
+   "value": "Started",
+   "span": {
+    "line": 219,
+    "start": 53,
+    "end": 62
+   },
+   "line": 220
+  },
+  {
+   "id": "lit:221:57",
+   "quote": "'",
+   "value": "Stopped",
+   "span": {
+    "line": 220,
+    "start": 57,
+    "end": 66
+   },
+   "line": 221
+  }
+ ],
+ "sources": [
+  {
+   "key": "run",
+   "lines": [
+    45,
+    46
+   ],
+   "code": "$json = & $Node \"$Root\\mods\\polio-console\\tools\\running.mjs\" 2>$null | Select-Object -Last 1\n$out.run = $json | ConvertFrom-Json"
+  },
+  {
+   "key": "ok",
+   "lines": [
+    47
+   ],
+   "code": "} catch { $out.ok = $false; $out.err = \"$_\" }"
+  },
+  {
+   "key": "err",
+   "lines": [
+    47,
+    93
+   ],
+   "code": "} catch { $out.ok = $false; $out.err = \"$_\" }\n} catch { $out.err = \"$_\" }"
+  },
+  {
+   "key": "cpu",
+   "lines": [
+    49,
+    50,
+    51,
+    54
+   ],
+   "code": "$c = Get-Counter -Counter @('\\Processor(_Total)\\% Processor Time', '\\GPU Engine(*engtype_3D)\\Utilization Percentage') -SampleInterval 1 -MaxSamples 1 -ErrorAction SilentlyContinue\n$s = $c.CounterSamples\n$out.cpu = [math]::Round((($s | Where-Object { $_.Path -like '*processor(_total)*' }).CookedValue | Measure-Object -Sum).Sum)\nif ($null -eq $out.cpu) { $out.cpu = (Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average }"
+  },
+  {
+   "key": "gpu",
+   "lines": [
+    49,
+    50,
+    52
+   ],
+   "code": "$c = Get-Counter -Counter @('\\Processor(_Total)\\% Processor Time', '\\GPU Engine(*engtype_3D)\\Utilization Percentage') -SampleInterval 1 -MaxSamples 1 -ErrorAction SilentlyContinue\n$s = $c.CounterSamples\n$out.gpu = [math]::Min(100, [math]::Round((($s | Where-Object { $_.Path -like '*gpu engine*' }).CookedValue | Measure-Object -Sum).Sum))"
+  },
+  {
+   "key": "trees",
+   "lines": [
+    73,
+    86
+   ],
+   "code": "$trees = @{}\n$out.trees = $trees"
+  },
+  {
+   "key": "appCount",
+   "lines": [
+    57,
+    87,
+    88
+   ],
+   "code": "$all = @(Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, Name, WorkingSetSize, CommandLine, CreationDate)\n$app = @($all | Where-Object { $_.Name -eq 'claude.exe' })\n$out.appCount = $app.Count"
+  },
+  {
+   "key": "appMb",
+   "lines": [
+    57,
+    87,
+    89
+   ],
+   "code": "$all = @(Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, Name, WorkingSetSize, CommandLine, CreationDate)\n$app = @($all | Where-Object { $_.Name -eq 'claude.exe' })\n$out.appMb = [math]::Round((($app | Measure-Object -Property WorkingSetSize -Sum).Sum) / 1MB)"
+  },
+  {
+   "key": "memTotal",
+   "lines": [
+    90,
+    91
+   ],
+   "code": "$os = Get-CimInstance Win32_OperatingSystem\n$out.memTotal = [math]::Round($os.TotalVisibleMemorySize / 1MB, 1)"
+  },
+  {
+   "key": "memUsed",
+   "lines": [
+    90,
+    92
+   ],
+   "code": "$os = Get-CimInstance Win32_OperatingSystem\n$out.memUsed = [math]::Round(($os.TotalVisibleMemorySize - $os.FreePhysicalMemory) / 1MB, 1)"
+  },
+  {
+   "key": "chats",
+   "lines": [
+    95,
+    96,
+    97
+   ],
+   "code": "$l = Get-Content \"$Root\\handovers\\lanes.json\" -Raw -Encoding utf8 | ConvertFrom-Json\n$chats = @($l.coordinators | ForEach-Object { $_.chats } | Where-Object { -not $_.hidden })\n$out.chats = @($chats | Where-Object { $_.state -ne 'done' } | ForEach-Object { [pscustomobject]@{ id = \"$($_.id)\"; name = \"$($_.name)\"; code = \"$($_.code)\"; emoji = \"$($_.emoji)\"; state = \"$($_.state)\"; turns = $_.turns; last = \"$($_.last)\" } })"
+  },
+  {
+   "key": "working",
+   "lines": [
+    95,
+    96,
+    98
+   ],
+   "code": "$l = Get-Content \"$Root\\handovers\\lanes.json\" -Raw -Encoding utf8 | ConvertFrom-Json\n$chats = @($l.coordinators | ForEach-Object { $_.chats } | Where-Object { -not $_.hidden })\n$out.working = @($chats | Where-Object { $_.state -eq 'work' } | ForEach-Object { $_.name })"
+  },
+  {
+   "key": "merges",
+   "lines": [
+    95,
+    96,
+    99
+   ],
+   "code": "$l = Get-Content \"$Root\\handovers\\lanes.json\" -Raw -Encoding utf8 | ConvertFrom-Json\n$chats = @($l.coordinators | ForEach-Object { $_.chats } | Where-Object { -not $_.hidden })\n$out.merges = @($chats | Where-Object { $_.state -eq 'merge' } | ForEach-Object { $_.name })"
+  },
+  {
+   "key": "questions",
+   "lines": [
+    95,
+    100
+   ],
+   "code": "$l = Get-Content \"$Root\\handovers\\lanes.json\" -Raw -Encoding utf8 | ConvertFrom-Json\n$out.questions = @($l.decisions | Where-Object { -not $_.answer }).Count"
+  },
+  {
+   "key": "helperHome",
+   "lines": [
+    103
+   ],
+   "code": "$out.helperHome = Join-Path $env:USERPROFILE 'PolioHelper'"
+  },
+  {
+   "key": "helper",
+   "lines": [
+    105,
+    106,
+    109,
+    110
+   ],
+   "code": "$h = Invoke-RestMethod -Uri 'http://127.0.0.1:47821/health' -TimeoutSec 2 -ErrorAction Stop\n$out.helper = if ($h.paired) { 'paired' } else { 'running' }\nif ($_.Exception.Response) { $out.helper = 'running' }\nelse { $out.helper = if (Test-Path (Join-Path $out.helperHome 'launch.vbs')) { 'off' } else { 'none' } }"
+  },
+  {
+   "key": "lock",
+   "lines": [
+    112,
+    114,
+    115
+   ],
+   "code": "$lock = \"$Root\\agents\\heavy.lock\"\ntry { $j = Get-Content $lock -Raw | ConvertFrom-Json; $out.lock = \"$($j.lane)$($j.session)$($j.owner)\".Trim(); if (-not $out.lock) { $out.lock = 'taken' } } catch { $out.lock = 'taken' }\n} else { $out.lock = '' }"
+  }
+ ],
+ "actions": [
+  {
+   "id": "act:in:mouseclick",
+   "name": "Opens the menu",
+   "raw": "{ param($sender, $e) if ($e.Button -eq 'Left') { $m = [System.Windows.Forms.NotifyIcon].GetMethod('ShowContextMenu', [System.Reflection.BindingFlags]'Instance,NonPublic'); $m.Invoke($tray, $null) } }",
+   "line": 300,
+   "words": "Opens the menu",
+   "scope": "input",
+   "needsState": false
+  },
+  {
+   "id": "act:item:3",
+   "name": "●  … · …\" 70)$port · up …) · …)",
+   "raw": "([scriptblock]::Create(\"Start-Process notepad.exe -ArgumentList '\"\"$logPath\"\"'\"))",
+   "line": 236,
+   "words": "Opens the job's log in Notepad",
+   "scope": "block:4",
+   "needsState": false
+  },
+  {
+   "id": "act:item:18",
+   "name": "Open its dock",
+   "raw": "([scriptblock]::Create(\"Start-Process wscript.exe -ArgumentList '\"\"$launch\"\"','open'\"))",
+   "line": 268,
+   "words": "Runs the Helper's launch.vbs with open (opens its dock)",
+   "scope": null,
+   "needsState": true
+  },
+  {
+   "id": "act:item:22",
+   "name": "Start the Helper",
+   "raw": "([scriptblock]::Create(\"Start-Process wscript.exe -ArgumentList '\"\"$launch\"\"','start'\"))",
+   "line": 272,
+   "words": "Runs the Helper's launch.vbs with start (starts the Helper)",
+   "scope": null,
+   "needsState": true
+  },
+  {
+   "id": "act:item:25",
+   "name": "Open the running labels folder",
+   "raw": "{ Start-Process explorer.exe -ArgumentList \"$Root\\agents\\running\" }",
+   "line": 277,
+   "words": "Opens a folder in File Explorer",
+   "scope": null,
+   "needsState": false
+  },
+  {
+   "id": "act:item:26",
+   "name": "Quit the tray",
+   "raw": "{ $tray.Visible = $false; [System.Windows.Forms.Application]::Exit() }",
+   "line": 278,
+   "words": "Hides the icon and quits the tray",
+   "scope": null,
+   "needsState": false
+  }
+ ],
+ "inputs": [
+  {
+   "id": "in:right",
+   "event": "Right click",
+   "line": 136,
+   "code": "$tray.ContextMenuStrip = $menu",
+   "does": "Opens the menu (Windows does this for a ContextMenuStrip)",
+   "span": null,
+   "action": null
+  },
+  {
+   "id": "in:hover",
+   "event": "Hover",
+   "line": 211,
+   "code": "$tray.Text = $tip",
+   "does": "Shows the tooltip",
+   "span": null,
+   "action": null
+  },
+  {
+   "id": "in:mouseclick",
+   "event": "Left click",
+   "line": 300,
+   "code": "$tray.add_MouseClick({ param($sender, $e) if ($e.Button -eq 'Left') { $m = [System.Windows.Forms.NotifyIcon].GetMethod('ShowContextMenu', [System.Reflection.BindingFlags]'Instance,NonPublic'); $m.Invoke($tray, $null) } })",
+   "does": "Opens the menu",
+   "span": {
+    "line": 299,
+    "start": 21,
+    "end": 220
+   },
+   "action": "act:in:mouseclick"
+  }
+ ],
+ "outputs": [
+  {
+   "id": "out:text:129",
+   "what": "Tooltip while starting",
+   "line": 129,
+   "code": "$tray.Text = 'Polio: reading'",
+   "literals": [
+    "lit:129:13"
+   ]
+  },
+  {
+   "id": "out:icon",
+   "what": "The icon (number running, colour, CPU bar)",
+   "line": 141,
+   "code": "function Draw-Icon([int]$n, [string]$tone, [int]$cpu) {",
+   "literals": []
+  },
+  {
+   "id": "out:tooltip",
+   "what": "Tooltip",
+   "line": 209,
+   "code": "$tip = \"Polio: $n running, CPU $($s.cpu)%, GPU $($s.gpu)%, $queued queued\"",
+   "literals": [
+    "lit:209:9"
+   ]
+  },
+  {
+   "id": "out:balloon:220",
+   "what": "Balloon \"Started\"",
+   "line": 220,
+   "code": "if ($started.Count) { $tray.ShowBalloonTip(4000, 'Started', ($started -join \"`n\"), 'Info') }",
+   "literals": [
+    "lit:220:53"
+   ]
+  },
+  {
+   "id": "out:balloon:221",
+   "what": "Balloon \"Stopped\"",
+   "line": 221,
+   "code": "elseif ($stopped.Count) { $tray.ShowBalloonTip(3000, 'Stopped', ($stopped -join \"`n\"), 'None') }",
+   "literals": [
+    "lit:221:57"
+   ]
+  }
+ ]
+}

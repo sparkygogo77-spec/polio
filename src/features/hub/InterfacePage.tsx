@@ -11,6 +11,7 @@ import { ArrowLeft, MessageSquarePlus, MonitorDot, SquareTerminal } from "lucide
 import { create } from "zustand";
 import { sayInLine } from "@/features/home/kinds";
 import { HELPER_ORIGIN } from "@/features/agents/context";
+import { MirrorTray } from "@/features/mirror/MirrorTray";
 
 export type InterfaceId = "console" | "tray";
 export const useInterfacePage = create<{ open: InterfaceId | null }>()(() => ({ open: null }));
@@ -35,7 +36,7 @@ const PAGES: Record<InterfaceId, Page> = {
   tray: {
     name: "Helper tray icon", colour: "#7dff8a", ask: "Change the Helper tray icon: ",
     where: "The Polio icon by the clock on this PC (Windows tray).",
-    what: "Starts the Polio Helper hidden at log on and keeps it running; its tip says whether it is running.",
+    what: "Your tray menu read from its own code, 1 to 1: click a line for the code, the data and the action behind it, change any line, then Export writes the program back, working (🪞 MIRROR).",
     parts: [
       { name: "Open", what: "Opens the dock" },
       { name: "Pause all / Resume all", what: "Pauses every chat the Helper runs, or lets them go on" },
@@ -63,7 +64,7 @@ export function InterfacePage() {
   const Icon = id === "console" ? SquareTerminal : MonitorDot;
   const btn: React.CSSProperties = { cursor: "pointer", display: "flex", alignItems: "center", gap: 6, height: 28, padding: "0 12px", borderRadius: 8, border: `1px solid ${EDGE}`, background: "transparent", color: DIM, font: `700 12px ${SANS}` };
   return (
-    <section data-hub-interface={id} aria-label={p.name} style={{ padding: "18px 28px 40px", display: "flex", flexDirection: "column", gap: 16, color: INK, fontFamily: SANS, maxWidth: 900 }}>
+    <section data-hub-interface={id} aria-label={p.name} style={{ padding: "18px 28px 40px", display: "flex", flexDirection: "column", gap: 16, color: INK, fontFamily: SANS, maxWidth: id === "tray" ? 1320 : 900 }}>
       <button type="button" data-hub-interface-back="" onClick={() => openInterface(null)} style={{ ...btn, alignSelf: "flex-start", height: 26 }}><ArrowLeft size={13} />My projects</button>
       <header style={{ display: "flex", alignItems: "center", gap: 14 }}>
         <span aria-hidden style={{ width: 54, height: 54, borderRadius: 14, display: "grid", placeItems: "center", color: p.colour, border: `1px solid ${p.colour}88`, boxShadow: `0 0 22px ${p.colour}33` }}><Icon size={26} /></span>
@@ -76,14 +77,14 @@ export function InterfacePage() {
       <p data-hub-interface-helper={up === null ? "checking" : up ? "up" : "down"} style={{ margin: 0, font: `600 12.5px ${SANS}`, color: up ? "#3dffae" : up === null ? DIM : "#ffb3b3" }}>
         {up === null ? "Asking the Helper…" : up ? "The Helper on this PC is answering." : "The Helper on this PC is not answering (start it from the tray icon, or the dock's Connect)."}
       </p>
-      <ul data-hub-interface-parts={p.parts.length} style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 8 }}>
+      {id === "tray" ? <div data-hub-interface-parts={p.parts.length}><MirrorTray /></div> : <ul data-hub-interface-parts={p.parts.length} style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 8 }}>
         {p.parts.map((x) => (
           <li key={x.name} style={{ padding: "10px 12px", borderRadius: 10, border: `1px solid ${EDGE}`, background: "rgba(10,8,26,0.5)", boxShadow: `inset 0 2px 0 ${p.colour}` }}>
             <b style={{ display: "block", font: `700 13px ${SANS}` }}>{x.name}</b>
             <span style={{ color: DIM, font: `500 12px ${SANS}` }}>{x.what}</span>
           </li>
         ))}
-      </ul>
+      </ul>}
       <button type="button" data-hub-interface-ask={id} onClick={() => sayInLine(p.ask)} style={{ ...btn, alignSelf: "flex-start", color: INK, borderColor: `${p.colour}88` }}>
         <MessageSquarePlus size={14} />Ask for a change
       </button>
