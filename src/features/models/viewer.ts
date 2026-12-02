@@ -734,7 +734,7 @@ export class ModelStage {
     return g ? {
       id, at: () => (this.guests.includes(g) ? g.base.clone() : null), radius: () => g.radius, hurt: (by, blow) => g.hurt(by, blow?.part, blow), dead: () => g.status.dead,
       /* Not fighting: it stands ready (it can still dodge or block). */
-      fighter: () => g.fighter ?? { ...makeFighter({ id, x: g.base.x, z: g.base.z, heading: g.heading, r: g.radius, walk: 0, hp: g.status.hp, maxHp: g.status.maxHp, fear: 0.2, anger: 0.4 }, () => 0.5), phase: g.status.dead ? "dead" as const : "circle" as const },
+      fighter: () => g.fighter ?? { ...makeFighter({ id, name: g.name + " " + g.url, x: g.base.x, z: g.base.z, heading: g.heading, r: g.radius, walk: 0, hp: g.status.hp, maxHp: g.status.maxHp, fear: 0.2, anger: 0.4 }, () => 0.5), phase: g.status.dead ? "dead" as const : "circle" as const },
       parts: () => g.parts(), dodge: (from) => g.dodge(from),
     } : null;
   }
@@ -1348,7 +1348,7 @@ export class ModelStage {
     const w = this.world;
     if (!w) return null;
     const r = this.mainR * this.sized;
-    return { ...makeFighter({ id: "main", x: w.base.x, z: w.base.z, heading: this.life?.heading ?? 0, r, walk: 0, hp: this.status.hp, maxHp: this.status.maxHp, fear: 0.15, anger: 0.5 }, () => 0.5), phase: this.status.dead ? "dead" : this.mainTask?.winding ? "windup" : "circle" };
+    return { ...makeFighter({ id: "main", name: w.look.name || "creature", x: w.base.x, z: w.base.z, heading: this.life?.heading ?? 0, r, walk: 0, hp: this.status.hp, maxHp: this.status.maxHp, fear: 0.15, anger: 0.5 }, () => 0.5), phase: this.status.dead ? "dead" : this.mainTask?.winding ? "windup" : "circle" };
   }
   /** A blow on the first model: health, the knockback, and (not busy) it turns on the one that hit it. */
   private hurtMain(by: number, blow?: Blow): boolean {
@@ -1368,9 +1368,23 @@ export class ModelStage {
     else if (e.kind === "death") amp = shakeAt(massOf(this.radiusOf(e.to)), 2, dist, "hit", this.shakeMode) * 0.8;
     this.shakeAmp = Math.min(1.5, Math.max(this.shakeAmp, amp));
     if (e.kind === "hit" || e.kind === "death" || (e.kind === "step" && e.mass > 0.6)) this.wave(p, e.kind === "step" ? e.mass : e.kind === "hit" ? e.mass : massOf(this.radiusOf(e.to)), e.kind === "step" ? 0.45 : 1);
-    if (e.kind === "hit") this.lastHitAt = this.fightClock;
+    if (e.kind === "hit") { this.lastHitAt = this.fightClock; this.damageLabel(p, e.damage, !!e.crit); }
+    if (e.kind === "fall") this.damageLabel(p, e.damage, false);
     this.fightLog.push({ ...e, t: Math.round(this.fightClock * 100) / 100, shake: Math.round(amp * 1000) / 1000, dist: Math.round(dist * 10) / 10 });
     if (this.fightLog.length > 200) this.fightLog.splice(0, this.fightLog.length - 200);
+  }
+  /** ⚔ FIGHTS 2: the damage of a hit, as a number and in hearts, rising over where it landed and fading (1.2 s). */
+  private damageLabel(at: THREE.Vector3, dmg: number, crit: boolean) {
+    const r = this.renderer.domElement.getBoundingClientRect(), h = this.host.getBoundingClientRect();
+    const p = at.clone().project(this.camera);
+    if (p.z > 1 || p.z < -1) return;
+    const d = document.createElement("div");
+    d.dataset.dmg = String(dmg);
+    d.textContent = `${crit ? "✦ " : ""}−${dmg} (${Math.round((dmg / 2) * 10) / 10}♥)`;
+    d.style.cssText = `position:absolute;pointer-events:none;transform:translate(-50%,-100%);left:${r.left - h.left + ((p.x + 1) / 2) * r.width}px;top:${r.top - h.top + ((1 - p.y) / 2) * r.height}px;padding:1px 6px;border-radius:6px;background:rgba(40,0,0,.7);color:${crit ? "#ffd479" : "#ff6b6b"};font:800 13px Inter,system-ui,sans-serif;white-space:nowrap;z-index:4;transition:transform 1.2s ease-out,opacity 1.2s ease-in`;
+    this.host.appendChild(d);
+    requestAnimationFrame(() => { d.style.transform = "translate(-50%,-180%)"; d.style.opacity = "0"; });
+    window.setTimeout(() => d.remove(), 1300);
   }
   private radiusOf(id: string): number { return id === "main" ? this.mainR * this.sized : this.guest(id)?.radius ?? 1; }
 
