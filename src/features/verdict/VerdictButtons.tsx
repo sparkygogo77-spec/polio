@@ -28,9 +28,11 @@ export interface VerdictButtonsProps {
   size?: "small" | "tiny";
   /** 🗂 SHELF: the model's own words (name, folder), read for its biome tag. */
   subject?: string;
+  /** 🧺 LEFTOVERS: the line opens above the buttons (a fixed bottom strip, like the swap view's). */
+  up?: boolean;
 }
 
-export function VerdictButtons({ question, option, answer, disabled, onSent, pickAttrs, size = "small", subject = "" }: VerdictButtonsProps) {
+export function VerdictButtons({ question, option, answer, disabled, onSent, pickAttrs, size = "small", subject = "", up = false }: VerdictButtonsProps) {
   const mine = useVerdicts((s) => s.all[question]?.[option]);
   const [open, setOpen] = React.useState<Level | null>(null);
   const [words, setWords] = React.useState("");
@@ -64,7 +66,7 @@ export function VerdictButtons({ question, option, answer, disabled, onSent, pic
   };
   const pad = size === "tiny" ? "2px 6px" : "4px 9px", font = size === "tiny" ? 10.5 : 11.5;
   return (
-    <span data-verdict={option} data-verdict-for={question} data-verdict-level={mine?.level ?? ""} className="flex min-w-0 flex-col gap-1" onClick={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
+    <span data-verdict={option} data-verdict-for={question} data-verdict-level={mine?.level ?? ""} className={`flex min-w-0 ${up ? "flex-col-reverse" : "flex-col"} gap-1`} onClick={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
       <span className="flex flex-wrap gap-1">
         {LEVELS.map((l) => {
           const lit = mine?.level === l, on = open === l;
