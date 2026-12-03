@@ -27,6 +27,7 @@ export function spaceTaken(t: EventTarget | null): boolean {
 
 export function PlayBar({ stage, className, style, slim, onEvent, marks }: { stage: () => ModelStage | null; className?: string; style?: React.CSSProperties; slim?: boolean; onEvent?: (kind: "play" | "pause" | "seek", frame: number) => void; marks?: Mark3d | null }) {
   const [line, setLine] = React.useState<Line | null>(null);
+  const [all, setAll] = React.useState(false);
   React.useEffect(() => {
     let raf = 0, last = "";
     const read = () => {
@@ -65,6 +66,10 @@ export function PlayBar({ stage, className, style, slim, onEvent, marks }: { sta
     return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); };
   }, [has, stage]);
   if (!line) return null;
+  /* 🦶 GROUNDUP (J: "it is reversing only for hte crab ... or ALL of them i shoud be able to toggle"): with more than one
+     model in the sandbox, the scrubber moves the one whose pane is open, or all of them. */
+  const st0 = stage(), many = !!st0?.hasGuests?.();
+  const scope = (all: boolean) => { const st = stage(); if (st) { st.rewindAll = all; setAll(all); } };
   const FPS = line.fps;
   const frames = Math.max(1, Math.round(line.duration * FPS));
   const frame = Math.min(frames, Math.floor(line.time * FPS) + 1);
@@ -91,6 +96,14 @@ export function PlayBar({ stage, className, style, slim, onEvent, marks }: { sta
           onChange={(e) => seekTo(Number(e.target.value))} />
         {marks ? <MarkPins session={marks} frames={frames} /> : null}
       </span>
+      {many ? (
+        <span data-rewind-scope={all ? "all" : "one"} role="group" aria-label="Rewind which" style={{ display: "inline-flex", gap: 2, flexShrink: 0 }}>
+          {([[false, "This one", "The scrubber moves only the model whose pane is open"], [true, "All", "The scrubber moves every model in the sandbox together"]] as const).map(([v, label, tip]) => (
+            <button key={label} type="button" data-rewind-scope-btn={v ? "all" : "one"} aria-pressed={all === v} title={tip} onClick={() => scope(v)}
+              className="tactile" style={{ fontSize: 10.5, padding: "1px 6px", borderRadius: 5, border: 0, background: all === v ? "#ff9238" : "rgba(255,255,255,.1)", color: all === v ? "#1a0d02" : "#d9d0ee", whiteSpace: "nowrap" }}>{label}</button>
+          ))}
+        </span>
+      ) : null}
       <span data-model-play-fps={FPS} title={`Recorded at ${FPS} frames a second (read from the take's keys)`} style={{ fontSize: 10, color: "#a99fc4", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{FPS} fps</span>
       <span data-model-play-frame="" style={{ fontSize: 11.5, color: "#d9d0ee", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{frame} / {frames}</span>
     </div>

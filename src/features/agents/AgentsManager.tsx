@@ -80,11 +80,12 @@ import { ChatRoom, StuckMark } from "./limits/ChatRoom";
 import { RunningOnPc } from "./running/RunningOnPc";
 import type { Who } from "./running/running";
 import { WatchLine } from "./watch/WatchLine";
-import { isStartLine, summaryOf, terminalOf } from "./watch/watch";
+import { isStartLine, jobsOf, summaryOf, terminalOf } from "./watch/watch";
 import {
   HELPER_COLOUR, STATE_COLOUR, STATE_WORD, ageOf, carriedWords, chatLink, chatsAbout, helperWords, NOTE_KEY, isMultiSet, pictureKind, pictureUrl, productNow, productsBefore, setOf, veilFeed, whenOf, withSetPicks,
   type ChatState, type Decision, type LaneChat, type LaneCoordinator, type LanesFeed, type MergeLine, type PictureRound,
   isArchived,
+  BEAT_MS,
 } from "./lanes";
 import {
   EFFORTS, KIND_WORD, MODELS, RING, asksOf, columnCost, columnWidth, columnsOf, costOf, cpuWords, cubeOf, cutAt, hasPictures, memWords, modelOf, pillShare, shareLines,
@@ -109,7 +110,11 @@ import type { Ask } from "./inbox/inbox";
 import { ThemedBlock } from "./panel/Themed";
 import { paneFace } from "./panel/paneFace";
 import { LOOKS_CSS } from "./panel/paneLook";
-import { PaneNews, usePaneLooks, type AskHover } from "./panel/PaneNews";
+import { usePaneLooks, useAskLine, type AskHover } from "./panel/PaneNews";
+import { FeedBox, FeedKeyCard } from "./panel/FeedBox";
+import { oneFeed } from "./panel/oneFeed";
+import { teachOf } from "./panel/teach";
+import { useWatch, useWatching } from "./watch/store";
 import { openNaming } from "./naming/store";
 import { MessageVoid, Parts, ProductsPage, emptyWords, keepUnit, readUnit, stepParts, useConnect, withWholeLines, type ContextUnit, type VoidLook } from "./panel";
 import { DownloadCard } from "./panel/DownloadCard";
@@ -447,7 +452,16 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
   React.useEffect(() => { if (shown) me.current?.scrollIntoView({ block: "nearest" }); }, [shown]);
   /* Asked for from the head's list or an orb: the pane comes into view with its question open. */
   React.useEffect(() => { if (nudge) me.current?.scrollIntoView({ block: "start" }); }, [nudge]);
-  const face = paneFace(chat.state);
+  /* 📡 FEEDLINE 3: its helpers and servers, from the Helper's watch read (the feed shows them; a working helper keeps the chat blue). */
+  useWatching();
+  const watchMine = useWatch((s) => s.read?.chats[chat.id] ?? null);
+  const watchRead = useWatch((s) => s.read);
+  /* 📡 FEEDLINE 3 (J, 2 Dec: "contact is still working but its red?"): the glow means one thing, the state; a chat the
+     feed calls idle while one of its helpers wrote in the last two minutes is working, and glows blue. */
+  const helperBusy = (watchMine?.helpers ?? []).some((h) => !h.finished && now - h.at < BEAT_MS);
+  const glow = chat.state === "rest" && helperBusy ? "work" : chat.state;
+  const face = paneFace(glow);
+  const [keyOpen, setKeyOpen] = React.useState(false);
   /* 🪟 PANEPOLISH: the take this pane wears ("now" = as it is today). */
   const looks = usePaneLooks();
   /* 🎨 CHATLOOK (J, 29 Nov: "each chat has a unique color and icon"): the frame is the chat's own colour; its state
@@ -497,6 +511,15 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
   ].sort((a, b) => a.at - b.at), [earlier, mine]);
   const keptMine = (kind: string, words: string) => { keepMine({ at: new Date().toISOString(), kind, text: words, to: chat.id }); setMineAt(Date.now()); };
   React.useEffect(() => { const el = termRef.current; if (el) el.scrollTop = el.scrollHeight; }, [past, termLines.length]);
+  /* 📡 FEEDLINE 3 (J, 2 Dec: "converge all of them so they update in order"): its helpers' lines, the black box of steps
+     and the three newest status lines are one feed now, oldest first, newest at the bottom, every line with its mark. */
+  const feedLines = React.useMemo(() => oneFeed({
+    steps: earlier.map((h) => ({ at: h.at, text: scrub(priv, h.text), kind: h.log ?? "", source: h.kind })),
+    mine: mine.map((m) => ({ at: Date.parse(m.at), text: scrub(priv, m.text), kind: m.kind })).filter((m) => Number.isFinite(m.at)),
+    helpers: (watchMine?.helpers ?? []).map((h) => ({ ...h, what: scrub(priv, h.what) })),
+    jobs: jobsOf(watchRead, chat).map((j) => ({ ...j, purpose: scrub(priv, j.purpose) })),
+    now,
+  }, (t) => teachOf(t).kind), [earlier, mine, watchMine, watchRead, chat, priv, now]);
   const rounds = cube;
   /* 💬 CHATBOX (J, 1 Dec: "when I'm hovering over the 'asking you' red alert: it should open its recent iterations variation
      like so on hover, scroll wheel cycles its questions, and clicking on the box while one is open takes you to the full
@@ -517,6 +540,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
     wheel: (by) => { if (askAt === null || list.length < 2) return; showAsk((askAt + by + list.length) % list.length); },
     press: () => { const d = list[askAt ?? 0]; if (!d) return; onPeek?.(null); setAskAt(null); onAsk(d.id); },
   } : undefined;
+  const askProps = useAskLine(ask);
   const askedAt = asks.map((d) => d.askedAt).filter(Boolean);
   /* 📊 INFOLINE (J: "without these lines that always mention merging and all that is the space of it"): the card's
      words are what J must act on (its newest question, pictures to look at); else its newest real step, never its
@@ -563,7 +587,13 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
     </>
   );
   /* 💬 CHATBOX: the box's parts, drawn in one place (the status lines, the input line, the chat's options). */
-  const newsLine = <PaneNews look={looks.pane} news={news} steps={earlier} ask={ask} onOpen={words ? () => setPast((p) => !p) : undefined} feed={<FeedLine chat={chat} priv={priv} age={age} say={act || calm} act={!!act} news={news} open={past} onOpen={words ? () => setPast((p) => !p) : undefined} />} />;
+  /* 📡 FEEDLINE 3: shut, the feed's three newest lines (its open question last, in red); a press opens the whole feed. */
+  const feedAsk = act ? { words: act, props: newest ? askProps : null } : null;
+  /* Shut, no housekeeping (INFOLINE, J: "without these lines that always mention merging"); open, every line. */
+  const shutLines = feedLines.filter((l) => !isHousekeeping(l.words));
+  const newsLine = shutLines.length || feedAsk
+    ? <FeedBox lines={shutLines} open={false} ask={feedAsk} onOpen={words ? () => setPast((p) => !p) : undefined} />
+    : <FeedLine chat={chat} priv={priv} age={age} say={act || calm} act={!!act} news={news} open={past} onOpen={words ? () => setPast((p) => !p) : undefined} />;
   const bar = (
     <>
           {/* Mark 27, then 💠 POLISH2 (16:42, marks 9 and 11): the terminal line, slimmer, one black pill with no box inside
@@ -585,6 +615,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
     </>
   );
   const meta = (
+          <>
           <div data-manager-meta="" className="flex flex-wrap items-center gap-x-1.5 gap-y-1" onClick={(e) => e.stopPropagation()}>
             {feeds.model ? <ModelChip chat={chat} asked={asked} priv={priv} onAsk={onModel} /> : null}
             {/* Mark 43: End this chat: its orb leaves the ring at once; the coordinator stops or retires it. */}
@@ -592,7 +623,12 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
               className="shrink-0 rounded font-bold" style={{ height: 18, padding: "0 6px", fontSize: 10.5, color: "#ffd0d0", background: "rgba(0,0,0,.35)", border: "1px solid rgba(255,140,140,.55)" }}>End</button> : null}
             {/* 🔤 CHATTEXT: the chat text's size, font and how J's lines are told apart, beside End (one setting for every terminal). */}
             {words ? <ChatTextKey compact tone={colour} /> : null}
+            {/* 📡 FEEDLINE 3: the key (what the glow and every feed mark mean). */}
+            <button type="button" data-one-key-open={keyOpen ? "1" : "0"} aria-expanded={keyOpen} title="What the glow and every mark in the feed mean" onClick={(e) => { e.stopPropagation(); setKeyOpen((k) => !k); }}
+              className="shrink-0 rounded font-bold" style={{ height: 18, padding: "0 6px", fontSize: 10.5, color: "#e8e3f6", background: "rgba(0,0,0,.35)", border: "1px solid rgba(255,255,255,.35)" }}>Key</button>
           </div>
+          {keyOpen ? <FeedKeyCard /> : null}
+          </>
   );
   const body = (
     <>
@@ -628,7 +664,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
       {/* 📡 FEEDLINE 2 (J's moves, CTX marks 1 and 2: "Show its newest steps" and the watch line up about 21 px): open,
           the watch line sits right under the head, above the tracker. */}
       {/* 🪟 PANEPOLISH3: the steps show once, in the pane's news line (J: "no need for duplicate lines"). */}
-      {full ? <WatchLine chat={chat} now={now} priv={priv} open hide={hide} steps={false} /> : null}
+      {full ? <WatchLine chat={chat} now={now} priv={priv} open hide={hide} steps={false} under={false} /> : null}
       {/* 📊 INFOLINE: the info line (J's pick A), then the tracker: what J must act on, else the chat's real steps. */}
       {info}
       {/* 📊 STATUSLINE parts 2 and 3: one updating line in the chat's skill colours; a press drops its full list down; its skills ^ under it. */}
@@ -638,15 +674,10 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
           and the chat's options. */}
       {words && past ? (
         <div data-chat-box="open" className="flex min-w-0 flex-col" style={{ gap: 4, background: "rgba(0,0,0,.55)", borderRadius: 10, padding: 4, boxShadow: `inset 0 0 0 1px ${colour}66` }} onClick={(e) => e.stopPropagation()}>
-          {termLines.length ? (
-            <ol ref={termRef} data-manager-pane-past={termLines.length} data-card-terminal="" tabIndex={0} aria-label={`${chat.name}: its messages and steps`} className="m-0 flex list-none flex-col gap-0.5 p-0" style={{ ...chatTextStyle(textPrefs, 11 / 13), color: SOFT, background: "#000", borderRadius: 6, padding: "4px 7px", textShadow: "none", maxHeight: TERMINAL_H, overflowY: "auto", overscrollBehavior: "contain", flexShrink: 0 }}>
-              {/* 📊 STATUSLINE part 3 (J: "the bot timer response is pushing the prompt to the right"): no time column; the
-                  time is on hover, the chat's own words in its skill colour. */}
-              {termLines.map((h) => <ChatLine key={h.key} who={h.who} prefs={textPrefs} ink={inkOf(skillsOf(chat))?.a ?? SOFT} log={inkOf(skillsOf(chat))?.b ? `${inkOf(skillsOf(chat))!.b}bb` : DIM} text={scrub(priv, h.text)} dataAttrs={{ "data-card-line": h.kind, title: whenOf(new Date(h.at).toISOString()) }} />)}
-              <li data-card-pills="" className="flex flex-wrap items-center gap-x-1.5 gap-y-1" style={{ marginTop: 3 }}>{pills}</li>
-            </ol>
-          ) : null}
-          {newsLine}
+          {/* 📡 FEEDLINE 3: open, the same feed whole (it scrolls, newest at the bottom), its PC use at its foot. */}
+          <div style={chatTextStyle(textPrefs, 11 / 13)} data-card-terminal="" data-manager-pane-past={feedLines.length}>
+            <FeedBox lines={feedLines} open ask={feedAsk} maxHeight={TERMINAL_H + 60} tail={<li data-card-pills="" className="flex flex-wrap items-center gap-x-1.5 gap-y-1" style={{ marginTop: 3 }}>{pills}</li>} />
+          </div>
           {bar}
           {said ? <div data-manager-said="" role="status" style={{ fontSize: 10.5, color: DIM }}>{said}</div> : null}
           {meta}
@@ -711,7 +742,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
     display: "flex", flexDirection: "column", gap: 4, flexShrink: 0, ["--pane-tone" as string]: colour,
     boxShadow: shown ? `0 0 0 2px #fff, 0 0 22px ${colour}` : "0 2px 5px rgba(0,0,0,.5)",
   };
-  const tell = { "data-pane-look": looks.pane, "data-manager-pane": chat.id, "data-chat-tone": colour, "data-state": chat.state, "data-open": full ? "1" : "0", "data-shown": shown ? "1" : "0", "data-pinned": pinned ? "1" : "0", "data-peek": peek ? "1" : undefined };
+  const tell = { "data-pane-look": looks.pane, "data-manager-pane": chat.id, "data-chat-tone": colour, "data-state": chat.state, "data-glow": glow, "data-open": full ? "1" : "0", "data-shown": shown ? "1" : "0", "data-pinned": pinned ? "1" : "0", "data-peek": peek ? "1" : undefined };
   const point = { onMouseEnter: () => onPoint(chat.id), onMouseLeave: () => onPoint(null) };
   /* 🪟 PANEPOLISH (J, 29 Nov: "these gray panels need to go"): every state has a glowing face; a parked or idle chat is no grey slab. */
   return <Block boxRef={me} kind={face.kind} turn={face.turn} tone={face.tone} seed={chat.id} at={at} {...tell} {...point} style={frame}>{body}{QUESTIONS_IN_PANES && full && questionCard ? questionCard : null}</Block>;
@@ -958,7 +989,7 @@ function CubePage({ feed, chat, asks: waiting, onAsk, base, away, picked = null,
     if (!sl) return [];
     const who = sl.chat ?? chat;
     return [{ id: a.id, kind: a.kind, title: sl.title, chat: who.id, code: who.code || who.name, icon: iconOf(who.emoji || "💬"), tone: tones.get(who.id) ?? ownColour(who), at: askTime(a), multi: true, old: chatOver(feed, who),
-      options: optionsOf(sl).map((o) => ({ key: o.key, label: o.label, desc: o.desc, still: o.picture && pictureKind(o.picture) === "image" && base ? pictureUrl(base, o.picture) : "", take: takeOf(o, HELPER_ORIGIN) })) }];
+      options: optionsOf(sl).map((o) => ({ key: o.key, label: o.label, desc: o.desc, still: o.picture && pictureKind(o.picture) === "image" && base ? pictureUrl(base, o.picture) : "", take: takeOf(o, HELPER_ORIGIN), clip: (o as { clip?: string }).clip ?? "" })) }];
   }), [waiting, boxSlides, chat, tones, base]);
   const small: React.CSSProperties = { height: 26, padding: "0 10px", borderRadius: 8, fontSize: 11.5, fontWeight: 700, color: INK, background: "rgba(255,255,255,.14)", border: "1px solid rgba(255,255,255,.3)" };
   return (

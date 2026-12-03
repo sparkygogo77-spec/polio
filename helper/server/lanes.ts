@@ -43,7 +43,7 @@ import { foldAnswers } from "./answered.ts";
 
 export type LanesFiles = { file: string; beats: string };
 /** `inbox` (📨 INBOX): the Since list, the guides and the Mark up pictures, read beside the feed (`inbox.ts`). */
-export type LanesRead = { feed: unknown; beats: { session: string; name: string; at: number }[]; now: number; inbox?: InboxRead };
+export type LanesRead = { feed: unknown; beats: { session: string; name: string; at: number; host?: string }[]; now: number; inbox?: InboxRead };
 
 /** Beats older than this can't turn a chat blue, so they aren't worth handing over. */
 const KEEP_MS = 10 * 60_000;
@@ -59,8 +59,8 @@ export function readLanes(at: LanesFiles, now = Date.now()): LanesRead {
   for (const n of names) {
     if (!n.endsWith(".json")) continue;
     try {
-      const b = JSON.parse(readFileSync(join(at.beats, n), "utf8")) as { name?: unknown; at?: unknown };
-      if (typeof b.at === "number" && now - b.at < KEEP_MS) beats.push({ session: n.slice(0, -5), name: typeof b.name === "string" ? b.name : "", at: b.at });
+      const b = JSON.parse(readFileSync(join(at.beats, n), "utf8")) as { name?: unknown; at?: unknown; host?: unknown };
+      if (typeof b.at === "number" && now - b.at < KEEP_MS) beats.push({ session: n.slice(0, -5), name: typeof b.name === "string" ? b.name : "", at: b.at, ...(typeof b.host === "string" && b.host ? { host: b.host } : {}) }); // 📡 FEEDLINE 3: the chat's own id, so a beat finds its row whatever its folder is called
     } catch { /* a beat caught mid-write: the next one will do */ }
   }
   let inbox: InboxRead | undefined;

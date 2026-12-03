@@ -88,7 +88,7 @@ export interface AskHover {
 }
 
 /** The ask line's own handlers: hover, a wheel that does not scroll the column, and a press that opens the question. */
-function useAskLine(ask: AskHover | undefined) {
+export function useAskLine(ask: AskHover | undefined) {
   const ref = React.useRef<HTMLElement | null>(null);
   const askRef = React.useRef(ask);
   askRef.current = ask;

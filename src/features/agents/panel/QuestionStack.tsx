@@ -21,8 +21,9 @@ import { SHOWN_OPTIONS, flipPick, judgedOf, picksWords, scrapWords, stackOrder, 
 import { useVerdicts } from "../../verdict/verdictStore";
 import { VerdictButtons } from "../../verdict/VerdictButtons";
 import { DeleteQuestion } from "../inbox/DeleteQuestion";
+import { sameFile, spawnAsk, useSpawn } from "../../models/spawn";
 
-export type QOption = { key: string; label: string; desc: string; still: string; take: { name: string; url: string } | null };
+export type QOption = { key: string; label: string; desc: string; still: string; take: { name: string; url: string } | null; /** 🦶 GROUNDUP: the clip this option shows. */ clip?: string };
 /** ❓ QFIX2: `old` when its chat is over (done, archived, or its coordinator retired): it folds under "Old chats". */
 export type QBox = { id: string; kind: "question" | "round"; title: string; chat: string; code: string; icon: string; tone: string; at: number; multi: boolean; old?: boolean; options: QOption[] };
 
@@ -96,6 +97,8 @@ function Box({ b, j, hot, open, onHot, onOpen, onOpenOne, onChoose, onScrap, onM
               ) : null}
               <span className="min-w-0 flex-1 truncate" style={{ fontSize: z.fs(12), color: SOFT }}><b data-qbox-letter={x.key} style={{ color: "#fff" }}>{x.key.toUpperCase()}</b> {x.label}</span>
               {j.marks[x.key] ? <span data-qbox-judged={j.marks[x.key]} title={`You judged it: ${JUDGE[j.marks[x.key]!].word}`} className="shrink-0 rounded" style={{ padding: "1px 5px", fontSize: 10.5, fontWeight: 900, color: "#04140b", background: JUDGE[j.marks[x.key]!].tone }}>{JUDGE[j.marks[x.key]!].mark} {JUDGE[j.marks[x.key]!].word}</span> : null}
+              {/* 🦶 GROUNDUP (J: "force the crab to do one of the questions or spawn in a model starting with the animation i clicked on"). */}
+              {x.take && x.clip ? <SpawnButton take={x.take} clip={x.clip} k={x.key} label={x.label} style={btn(false)} onOpen={() => onOpenOne(x.key)} /> : null}
               {x.take ? <button type="button" data-qbox-one={x.key} title={`Open ${x.key.toUpperCase()} alone in the workspace`} aria-label={`Open ${x.key.toUpperCase()} ${x.label} alone in the workspace`}
                 onClick={(e) => { e.stopPropagation(); onOpenOne(x.key); }} style={{ ...btn(false), width: 26, padding: 0, flexShrink: 0 }}>🧊</button> : null}
             </li>
@@ -131,6 +134,16 @@ function Box({ b, j, hot, open, onHot, onOpen, onOpenOne, onChoose, onScrap, onM
       ) : null}
       {said ? <span data-qbox-said="" role="status" style={{ fontSize: 11, color: /^Not/.test(said) ? "#ffc9c9" : "#b8f5c8" }}>{said}</span> : null}
     </div>
+  );
+}
+
+/** 🦶 GROUNDUP: "Spawn" adds the option's model to the sandbox starting on its clip; "Do it" when that model is already there. */
+function SpawnButton({ take, clip, k, label, style, onOpen }: { take: { name: string; url: string }; clip: string; k: string; label: string; style: React.CSSProperties; onOpen: () => void }) {
+  const here = useSpawn((s) => s.here.some((u) => sameFile(u, take.url)));
+  const word = here ? "Do it" : "Spawn";
+  return (
+    <button type="button" data-qbox-spawn={k} data-spawn-clip={clip} title={here ? `The ${take.name} in the sandbox does ${label} now` : `Add ${take.name} to the sandbox, starting on ${label}; then it lives like any added model`}
+      onClick={(e) => { e.stopPropagation(); spawnAsk(take, clip); const at = useSpawn.getState().ask?.at; /* no model view took it: the take opens alone and starts on the clip */ window.setTimeout(() => { if (at && useSpawn.getState().ask?.at === at) onOpen(); }, 600); }} style={{ ...style, padding: "0 6px", flexShrink: 0, whiteSpace: "nowrap" }}>{word}</button>
   );
 }
 

@@ -1,0 +1,41 @@
+{
+  "commit": "lane",
+  "at": "2026-12-03T01:00:00Z",
+  "added": [
+    {
+      "words": "Each chat card has one feed now: its steps, its messages, your lines to it, its helpers (indented under it) and the servers it left running, in time order with the newest at the bottom. Shut, its three newest lines; press it for the whole feed",
+      "where": "[data-one-feed]",
+      "open": ["[data-agents-key]"],
+      "in": "Agents › a coordinator's column › any chat card",
+      "explain": "The helper lines, the black box and the three status lines were three lists of the same work."
+    },
+    {
+      "words": "Every line has its own mark in its colour: reading, changing, running, testing, building, a server up, a picture round, a merge, a question for you, waiting on the lock, a helper working or done, what the chat said, your own line. Hover a line for what, where (the file) and when",
+      "where": "[data-one-mark]",
+      "open": ["[data-agents-key]"],
+      "in": "Any chat card",
+      "explain": "An indicator for everything that had none."
+    },
+    {
+      "words": "A helper's line shows its model, its spend and its step count; hover says the spend is that helper's own context re-read at each step, a fresh agent, not reused and not added to the chat's count",
+      "where": "[data-one-meta]",
+      "open": ["[data-agents-key]"],
+      "in": "A chat card with helpers",
+      "explain": "You asked whether helpers are reused or cost that much every time."
+    },
+    {
+      "words": "A Key button beside End and Aa on an open card says what each glow colour and each feed mark means",
+      "where": "[data-one-key-open]",
+      "open": ["[data-agents-key]", "[data-one-feed]"],
+      "in": "An open chat card",
+      "explain": "The glow means one thing now: the chat's state."
+    }
+  ],
+  "removed": [
+    {
+      "words": "A working chat drawn amber (it looked red) because its beat was named after its folder (CONTACT works in work-fights), or because only its helper was working: it glows blue now",
+      "in": "Agents › chat cards",
+      "explain": "\"contact is still working but its red?\""
+    }
+  ]
+}

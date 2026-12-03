@@ -6,7 +6,8 @@ export const KINDS = ["idle", "walk", "run", "turn", "climb", "swim", "jump", "a
 export type MoveKind = (typeof KINDS)[number];
 
 const RULES: [MoveKind, RegExp][] = [
-  ["die", /death|dies|dying|dead|brood_burst/i],
+  /* 🖼 SHOWCASE: the croc's death_roll is an attack, not its death */
+  ["die", /death(?!_roll)|dies|dying|dead|brood_burst/i],
   ["hurt", /hurt|flinch|stagger|(^|_)hit($|_)/i],
   ["swim", /swim|paddle|glide|cruise|jet|propel|drift|stroke/i],
   ["climb", /climb|wall|ceiling|brachiate|concertina/i],
@@ -14,7 +15,7 @@ const RULES: [MoveKind, RegExp][] = [
   ["eat", /(^|_)eat|feed|graze|chew|devour|swallow|digest/i],
   ["turn", /turn/i],
   ["jump", /jump|leap|pounce|bound|drop|fall|breach/i],
-  ["attack", /strike|bite|attack|kill|stab|gore|snap|swipe|swat|tusk|crush|strangle|constrict|ambush|charge|lunge|thrash|threat|tear|pinch/i],
+  ["attack", /strike|bite|attack|kill|stab|gore|snap|swipe|swat|tusk|crush|strangle|constrict|ambush|death_roll|charge|lunge|thrash|threat|tear|pinch/i],
   ["run", /run|dash|sprint|gallop|trot/i],
   ["walk", /walk|crawl|creep|slither|roam|patrol|scuttle|travel|stalk/i],
   ["idle", /idle|breath|stand|sit|wait|hover|float/i],

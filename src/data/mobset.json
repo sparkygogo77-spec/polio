@@ -3,13 +3,16 @@
   "species": {
     "spider": {
       "name": "Spider",
-      "default": "creatures/spider/clips/spider_clips.glb",
+      "default": "creatures/spider/orb/spider_orb.glb",
       "hide": ["creatures/spider/behaviours/"],
       "types": [
         { "match": "creatures/spider/clips/", "type": "Lantern spider" },
         { "match": "creatures/spider/looks/spider_look_r2_", "type": "Lantern spider" },
         { "match": "creatures/spider/looks/spider_look_r3_", "type": "Lantern spider" },
         { "match": "creatures/spider/looks/", "type": "Lantern spider" },
+        { "match": "creatures/spider/orb/spider_orb", "type": "Your spider (orb-weaver legs)" },
+        { "match": "creatures/spider/orb/", "type": "$file" },
+        { "match": "creatures/spider/legs/spiderlegs_orb_weaver", "type": "Orb-weaver legs (your pick)" },
         { "match": "creatures/spider/legs/", "type": "$file" },
         { "match": "creatures/spider/round-1/", "type": "First spider" },
         { "match": "creatures/spider/round-2/", "type": "Hairy spider" },
@@ -29,9 +32,12 @@
     "kraken": { "name": "Kraken" },
     "mammoth": { "name": "Mammoth" },
     "orangutan": { "name": "Orangutan" },
-    "titanoboa": { "name": "Titanoboa" }
+    "titanoboa": { "name": "Titanoboa" },
+    "croc": { "name": "Croc (Purussaurus)" }
   },
   "files": {
-    "creatures/spider/clips/spider_clips.glb": { "colour": "Your colours" }
+    "creatures/spider/clips/spider_clips.glb": { "colour": "Your colours" },
+    "creatures/spider/legs/spiderlegs_orb_weaver.glb": { "colour": "Your colours" },
+    "creatures/spider/orb/spider_orb.glb": { "colour": "Your colours" }
   }
 }
