@@ -40,6 +40,7 @@ import { takePending } from "./open";
 import { BlenderTools } from "./BlenderTools";
 import { TuneButton } from "@/features/tune/TunePanel";
 import { BehaviourPane, type Sandbox } from "@/features/hub/BehaviourPane";
+import { RigPane } from "@/features/rig/RigPane";
 import { useSandbox } from "@/features/creatures/sandbox";
 import { fileName as sceneFileName } from "@/features/creatures/scenefile";
 import { sameFile, takeSpawn, useSpawn } from "../spawn";
@@ -294,6 +295,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
   /* 🎬 SIMONE: the one right-hand pane, except while Round fills that side. 🗺 MINIMAP (J, 3 Dec: "my markup shouldnt hid
      the behaviour pane"): Mark up opens beside it instead, and takes the statuses set there with the markup. */
   const paneOn = ctrl && !desk;
+  /* 🦀 RIGSCROLL (J, 3 Dec: "while im in rigging mode i shouldnt be able to ping this ... I only really want to see the rigging settings"). */
+  const [rigOn, setRigOn] = React.useState(false);
   const [statusLine, setStatusLine] = React.useState("");
   /* 🌊 SIMVIEW2 step 0: the sandbox this model heads (its guests live in its world), and its behaviour panes. */
   const sbView = useSandbox((x) => x.view), sbGuests = useSandbox((x) => x.guests), sbSel = useSandbox((x) => x.selected), sbRev = useSandbox((x) => x.rev);
@@ -390,7 +393,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
   /* J (0g: "click on the sandbox on the floor and it will travel to it"): a click on a model selects its pane; a click on
      the ground sends the selected one there. */
   const sandboxClick = (e: React.PointerEvent, d: { x: number; y: number } | null) => {
-    if (!paneOn || !d || e.button !== 0 || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) return;
+    if (!paneOn || rigOn || !d || e.button !== 0 || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) return;
     const st = getStage(), hit = st?.who(e.clientX, e.clientY);
     if (!st || !hit) return;
     /* 🌊 SIMVIEW3 (J, 03:28: "if i click on something while on its pane it should attack and try to kill it"): a click on
@@ -467,7 +470,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
     >
       <div ref={host} data-float-canvas="" className="h-full w-full" />
       {/* 🎬 SIMONE (J: "too many views we need to merge"): ONE right-hand pane for every model in view: picker, source, verdict, controls, behaviour. */}
-      {paneOn ? <BehaviourPane name={m.name} stage={getStage} onStep={stepRound} animals={m.url && simFor(m.url) ? [{ sim: simFor(m.url)!, stage: getStage }] : []} swap={m.url && (simFor(m.url) || /^creatures\//i.test(pathOf(m.url))) ? { url: m.url, to: (src) => { if (inSandbox) useSandbox.getState().setMain(src.url); stepModel(m.id, { ...src, project: m.project }, pageNow()); } } : undefined} sandbox={sandbox} /> : null}
+      {paneOn && rigOn ? <RigPane name={m.name} /> : null}
+      {paneOn && !rigOn ? <BehaviourPane name={m.name} stage={getStage} onStep={stepRound} animals={m.url && simFor(m.url) ? [{ sim: simFor(m.url)!, stage: getStage }] : []} swap={m.url && (simFor(m.url) || /^creatures\//i.test(pathOf(m.url))) ? { url: m.url, to: (src) => { if (inSandbox) useSandbox.getState().setMain(src.url); stepModel(m.id, { ...src, project: m.project }, pageNow()); } } : undefined} sandbox={sandbox} /> : null}
       {/* 🗺 MINIMAP (J, 3 Dec): who rules the area, in the sandbox's corner; it also keeps the faint status rims on the models. */}
       {inSandbox && session && sandbox ? <Minimap stage={getStage} urls={Object.fromEntries(sandbox.members.map((x) => [x.id, x.url]))} onPick={sandbox.select} style={{ top: 40, left: 8 }} /> : null}
       {side ? (
@@ -569,7 +573,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
               <button type="button" data-model-cycle-step="1" aria-label="The next model (→)" title="The next model (→)" className="tactile inline-flex size-6 shrink-0 items-center justify-center rounded text-white hover:bg-white/10" onClick={() => step(1)}><ChevronRight className="size-4" /></button>
             </div>
           ) : null}
-          <ViewBar stage={getStage} model={m.url ?? m.name} />
+          <ViewBar stage={getStage} model={m.url ?? m.name} onRig={setRigOn} />
           <BlenderTools stage={getStage} />
           <TuneButton stage={getStage} id={m.id} />
           <PlayBar stage={getStage} slim style={{ flex: 1, minWidth: 230 }} onEvent={(k, f) => notePlay(m.id, k, f)} marks={session} />
