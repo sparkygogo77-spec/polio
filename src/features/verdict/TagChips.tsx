@@ -13,7 +13,7 @@
  */
 import * as React from "react";
 import { cleanTag, suggestTags, TAG_MEANS_MAX, TAG_NAME_MAX, type Tag } from "./verdictRules";
-import { dropTag, keepTag, placeTag, useTags, useVerdicts } from "./verdictStore";
+import { dropTag, keepTag, placeTag, useTags, useTagWords, useVerdicts } from "./verdictStore";
 
 const TAG = "#a5b4ff", AUTO = "#4ff08f";
 const DRAG = "application/x-polio-tag";
@@ -21,7 +21,8 @@ const DRAG = "application/x-polio-tag";
 export function TagChips({ ticked, onTicked, font = 11, auto = null }: { ticked: Tag[]; onTicked: (t: Tag[]) => void; font?: number; auto?: Tag | null }) {
   const tags = useTags((s) => s.tags);
   const all = useVerdicts((s) => s.all);
-  const ideas = React.useMemo(() => suggestTags(Object.values(all).flatMap((q) => Object.values(q).map((v) => v.words)).filter(Boolean), tags).slice(0, 6), [all, tags]);
+  const older = useTagWords((s) => s.words);
+  const ideas = React.useMemo(() => suggestTags(Object.values(all).flatMap((q) => Object.values(q).map((v) => v.words)).filter(Boolean), tags, 9, older).slice(0, 9), [all, tags, older]);
   const [making, setMaking] = React.useState(false);
   const [name, setName] = React.useState("");
   const [means, setMeans] = React.useState("");
