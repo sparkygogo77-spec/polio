@@ -157,7 +157,7 @@ export function stepMainMind(this: ModelStage, t: number) {
   const arrived = this.mainWas === "move" && L.state === "rest";
   this.mainWas = L.state;
   if (this.mainTask || this.fallMain) { M.held = true; return; }
-  if (this.mainHold > 0) { this.mainHold -= t; if (arrived) this.mainHold = 0; M.tick(t, this.mainSense()); if (this.mainHold > 0) return; this.mainScene = ""; M.left = 0; }
+  if (this.mainHold > 0) { this.mainHold -= t; if (arrived) this.mainHold = Math.min(this.mainHold, 6); /* 🐊 CROCWALK: sent, it stays on the spot a moment */ M.tick(t, this.mainSense()); if (this.mainHold > 0) return; this.mainScene = ""; M.left = 0; }
   M.held = false;
   const c = M.tick(t, this.mainSense(), arrived);
   if (c) this.mainEnact(c);
@@ -482,7 +482,9 @@ export function stepLife(this: ModelStage, dt: number) {
       /* J: "models should act according to their size": travel scales with the size, a big one turns slower. */
       const turn = turnTo(L.heading, Math.atan2(dx, dz)), most = (1.3 * t) / Math.sqrt(this.sized);
       L.heading += Math.max(-most, Math.min(most, turn));
-      const go = L.speed * this.sized * t * (Math.abs(turn) > 1.2 ? 0.35 : 1);
+      /* 🐊 CROCWALK (J: "its not moving to my thing"): near the spot it slows so its turning circle fits in what is left
+         (most / t per second, so the circle is go / most): faster than that it circled the spot until it gave up. */
+      const go = Math.min(L.speed * this.sized * t * (Math.abs(turn) > 1.2 ? 0.35 : 1), most * far * 0.5);
       /* 🎞 ANIMAUDIT: its walk plays at the pace it really goes (enraged it went 1.35× with the walk at 1: sliding feet). */
       { const natural = (L.sort.speed[L.baseName] ?? 0) * this.sized; if (natural > 0.01 && t > 0) L.base?.setEffectiveTimeScale(Math.max(0.15, Math.min(1.8, go / t / natural))); }
       p.x += Math.sin(L.heading) * go; p.z += Math.cos(L.heading) * go;

@@ -122,6 +122,10 @@ export class Bend {
   undo() { this.segs.forEach((o, i) => { o.position.y -= this.put[i] ?? 0; }); this.put = []; }
   apply(root: THREE.Object3D, ground: Ground, at: THREE.Vector3) {
     if (!this.segs.length) return;
+    /* 🐊 CROCWALK (J, 3 Dec: "my croc starts flying for some reason when i pause?"): paused, the clip never re-poses the
+       segments, so the last bend is taken off here first; bent again on top of it each frame, the body sank further into
+       the low ground and the ground step lifted the whole creature higher and higher. */
+    this.undo();
     const mid = ground(at.x, at.z);
     if (mid === null) return;
     root.updateMatrixWorld(true);
@@ -855,7 +859,8 @@ export class Guest {
            went faster while its walk played at 1, so every step slid a quarter of its length. */
         const natural = Math.max(0.05, (this.sort.speed[this.baseName] ?? this.speed) * this.size);
         this.action?.setEffectiveTimeScale(Math.max(0.15, Math.min(1.8, this.cur / natural)));
-        const go = this.cur * t;
+        /* 🐊 CROCWALK: near the spot it slows so its turning circle fits in what is left (else it circles the spot). */
+        const go = Math.min(this.cur * t, most * far * 0.5);
         if ((this.strideLeft -= go) <= 0) { this.strideLeft = 0.9 + 0.9 * this.radius; this.events.push({ kind: "step", from: this.id, at: [p.x, p.z], mass: this.mass, speed: this.cur }); }
         const nx = p.x + Math.sin(this.heading) * go, nz = p.z + Math.cos(this.heading) * go;
         /* A creature of the water never swims onto land: it turns back and picks somewhere else. */

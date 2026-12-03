@@ -174,6 +174,9 @@ export function who(this: ModelStage, clientX: number, clientY: number): { id: s
 
 /** J (0g: "click on the sandbox on the floor and it will travel to it"): the model walks there with its own move. */
 export function walkTo(this: ModelStage, id: string, x: number, z: number): boolean {
+  /* 🐊 CROCWALK (J, 3 Dec: "its not moving to my thing", paused): sending one somewhere plays the clock again, as
+     pressing a clip does; paused, it stood there under its marker. */
+  this.paused = false;
   if (id !== "main") { const g = this.guest(id); if (!g) return false; const ok = g.walkTo(x, z); if (ok) { g.mind.held = true; g.why = "you sent it there"; this.freeLook(id); } return ok; }
   this.mainHold = 30;
   /* 👀 LOOKCURSOR (J: "unless i give them a destination then let them look where they want randomly") */
