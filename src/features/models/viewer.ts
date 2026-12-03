@@ -140,7 +140,7 @@ export class ModelStage {
    */
   life: {
     r: () => number; sort: ReturnType<typeof sortClips>; motion: string; floor: boolean; home: THREE.Vector3; reach: number;
-    forward: number; heading: number; speed: number; state: "move" | "rest"; target: [number, number] | null; restLeft: number; actLeft: number;
+    forward: number; face: number; heading: number; speed: number; state: "move" | "rest"; target: [number, number] | null; restLeft: number; actLeft: number;
     base: THREE.AnimationAction | null; baseName: string; inPlace: Map<string, THREE.AnimationClip>; layer: THREE.AnimationMixer;
     layers: Map<string, THREE.AnimationAction>; auto: boolean; travelled: number;
   } | null = null;

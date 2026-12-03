@@ -24,8 +24,22 @@ export function keptFov(): number {
   } catch { return FOV_DEFAULT; }
 }
 
+/**
+ * 🎞 ANIMAUDIT (J: one view setting): the view J chose with the slider, or null while he has never moved it. The model
+ * view's 1st person follows it once he has; until then it keeps the Quake Pro 110° he asked for on 29 Nov. Read from
+ * the browser once, then held (it is asked for every frame).
+ */
+let chosen: number | null | undefined;
+export function chosenFov(): number | null {
+  if (chosen === undefined) {
+    try { const v = localStorage.getItem(KEY); chosen = v === null ? null : clampFov(Number(v)); } catch { chosen = null; }
+  }
+  return chosen;
+}
+
 export function keepFov(v: number): number {
   const f = clampFov(v);
+  chosen = f;
   try { localStorage.setItem(KEY, String(f)); } catch { /* private window */ }
   return f;
 }

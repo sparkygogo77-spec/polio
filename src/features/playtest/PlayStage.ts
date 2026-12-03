@@ -14,7 +14,7 @@ import {
   type Input, type Player, type Scene, type SceneName, type Vec3,
   MOON, STEPS_PER_SECOND, TUNE, eyeOf, lookDir, lookOf, raycast, readout, scene, startPlayer, step, upOf, worldOf,
 } from "./physics";
-import { blocksOf, filledBlocks, type SetBox } from "./takes";
+import { blocksOf, filledBlocks, takeClipsToPlay, type SetBox } from "./takes";
 import { SHADE, ShaderChain, loadShade } from "./shaders";
 import { Bench } from "./bench";
 import { craterCells, craterWalls } from "./crater";
@@ -262,7 +262,7 @@ export class PlayStage {
     this.scene = { ...this.base, boxes: [...this.base.boxes, ...solid] };
     this.rewire();
     const mixer = gltf.animations.length ? new THREE.AnimationMixer(group) : null;
-    for (const clip of gltf.animations) mixer!.clipAction(clip).play();
+    for (const clip of this.takePlays(gltf.animations)) mixer!.clipAction(clip).play();
     group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = m.receiveShadow = true; } });
     this.scene3.add(group);
     this.shaders.stale = true;
@@ -318,12 +318,23 @@ export class PlayStage {
   /** 🎮 PLAYTAKE (tests/playtake.mjs): where J stood to watch a take with no player, the creature's middle, and whether the spot was free. */
   watching: { at: Vec3; subject: Vec3; clear: boolean } | null = null;
 
+  /**
+   * 🎞 ANIMAUDIT (3 Dec 2026): which of a file's clips play in the sandbox. A take is one scene cut into a clip per
+   * part (each keys its own nodes): all of them together are the scene. A creature file is many clips over the SAME
+   * nodes (walk, bite, death …): played together they were one mush of every pose at once, so only the first one that
+   * a creature rests or stands in plays (its idle), or its first clip.
+   */
+  takePlays(clips: THREE.AnimationClip[]): THREE.AnimationClip[] {
+    const pick = takeClipsToPlay(clips.map((c) => ({ name: c.name, nodes: c.tracks.map((t) => t.name.slice(0, t.name.lastIndexOf("."))) })));
+    return clips.filter((c) => pick.includes(c.name));
+  }
+
   /** 🎮 INSTAPLAY: this take from its start, J beside its ghost again. */
   restartTake() {
     if (!this.take) return;
     this.take.group.traverse((o) => { if (!o.visible && o.userData.takeHidden) o.visible = true; });
     this.take.mixer?.stopAllAction();
-    for (const c of this.takeClips) this.take.mixer?.clipAction(c).reset().play();
+    for (const c of this.takePlays(this.takeClips)) this.take.mixer?.clipAction(c).reset().play();
     this.takenOver = null;
     this.enterTake(this.takeClips);
   }

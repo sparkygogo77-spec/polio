@@ -1,0 +1,45 @@
+{
+  "commit": "lane",
+  "at": "2026-12-03T04:00:00Z",
+  "added": [
+    {
+      "words": "A creature's walk is played at the pace it really goes and along that walk's own line, so its feet hold the ground better: hunting or enraged it no longer slides a quarter of every step, and the spider crab no longer walks sideways across its own stride",
+      "where": "[data-model-game]",
+      "open": [],
+      "in": "Any sandbox with a creature walking",
+      "explain": "Every creature file was measured clip by clip; the walk was being played at one speed and along one line whatever the clip's own stride was."
+    },
+    {
+      "words": "Staged fights and kills (the crab against the shark, the spider's wrap scenes) are no longer taken for walks or rests, and small overlay clips (a tongue flick, an eye lid) are never a creature's rest: it no longer stands in its file pose with only its tongue moving",
+      "where": "[data-model-game]",
+      "open": [],
+      "in": "Any sandbox › a creature left to itself",
+      "explain": "The audit found 30 clips sorted as the wrong kind across the croc, titanoboa, spider crab, spider and mammoth."
+    },
+    {
+      "words": "A rest that ends away from where it starts (the titanoboa's ambush and climb, the croc's ambush) plays once and holds, instead of jumping back every loop",
+      "where": "[data-model-game]",
+      "open": [],
+      "in": "Any sandbox › a creature at rest"
+    },
+    {
+      "words": "A creature file opened in Play's block world plays one clip (its idle), not every clip blended into one pose",
+      "where": "[data-playtest-menu]",
+      "open": [],
+      "in": "Play › a creature file as a take"
+    },
+    {
+      "words": "In Play's block world Esc with the menu up plays on again",
+      "where": "[data-playtest-menu]",
+      "open": [],
+      "in": "Play › Esc, Esc"
+    },
+    {
+      "words": "1st person in the model view follows the FOV slider once you have moved it (it stays at Quake Pro's 110° until you do)",
+      "where": "[data-model-game]",
+      "open": [],
+      "in": "Any model › 1st"
+    }
+  ],
+  "removed": []
+}

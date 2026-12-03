@@ -90,8 +90,10 @@ export function Playtest({ onClose, first = "tower", take, lab = false }: {
   menuRef.current = menuOn;
   React.useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || menuRef.current || stage.current?.locked()) return;
+      if (e.key !== "Escape" || stage.current?.locked()) return;
       e.stopImmediatePropagation();
+      /* 🎞 ANIMAUDIT (J, 3 Dec: Esc frees the mouse, Esc again plays on): with the menu up, Esc is its Play button. */
+      if (menuRef.current) { if (!e.repeat) stage.current?.lock(); return; }
       setMenuOn(true);
     };
     window.addEventListener("keydown", key, true);
