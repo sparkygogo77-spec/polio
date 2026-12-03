@@ -21,7 +21,10 @@ export { FLY_SPEED, WALK_SPEED } from "../world/player.ts";
 
 export type FlyMode = "fly" | "walk";
 export type FlyPose = { p: [number, number, number]; t: [number, number, number]; fov: number };
-export type FlyState = { on: boolean; mode: FlyMode; speed: number; pos: [number, number, number]; yaw: number; pitch: number; onGround: boolean; start: FlyPose | null; moved: number; swimming: boolean; hand: boolean; ground: number | null };
+/** 🎬 ANIMPLAY: how the mouse is used now. "mouse": it is taken and turns the view; "cursor": Esc freed it, the view
+ *  holds still so you can press buttons; "drag": never taken (the browser said no), a held drag turns the view. */
+export type FlyLook = "mouse" | "cursor" | "drag";
+export type FlyState = { on: boolean; mode: FlyMode; speed: number; pos: [number, number, number]; yaw: number; pitch: number; onGround: boolean; start: FlyPose | null; moved: number; swimming: boolean; hand: boolean; ground: number | null; play: boolean; look: FlyLook; fov: number | null; menu: boolean };
 
 const typing = (e: Event) => {
   const t = e.target as HTMLElement | null;
@@ -51,6 +54,18 @@ export class Flyer {
   hand = false;
   /** The World's ground under the eye after the last step (tests compare the eye with it). */
   ground: number | null = null;
+  /** 🎬 ANIMPLAY: Play (walking in the sandbox, with your hand), not the free flight; stays on if Space twice flies. */
+  play = false;
+  /** 🎬 ANIMPLAY: the field of view to hold while this is on (Play's kept one); null leaves the camera's own. */
+  fov: number | null = null;
+  /** 🎬 ANIMPLAY (J, 3 Dec 2026: "pressing esc should enable cursor mode … instead of my cursor also moving the camera"):
+   *  Esc frees the mouse and the view stops turning; Esc again, or a press on the view, takes it back. */
+  cursor = false;
+  private hadLock = false;
+  /** 🎞 ANIMAUDIT (J, 3 Dec 2026, on where the cursor is after Esc: "make this the right click menu instead and it should
+   *  put me in cursor mode"): a right press while you play frees the mouse and asks for the menu of common buttons in
+   *  the middle of the view; looking again puts it away. */
+  menu = false;
   private drag: { x: number; y: number } | null = null;
   private off: (() => void) | null = null;
 
@@ -66,6 +81,10 @@ export class Flyer {
     cam.getWorldDirection(d);
     this.player.place(cam.position.x, cam.position.y, cam.position.z, Math.atan2(-d.x, -d.z), Math.asin(Math.max(-1, Math.min(1, d.y))));
     this.player.setMode(mode);
+    this.play = mode === "walk";
+    this.cursor = false;
+    this.menu = false;
+    this.hadLock = false;
     this.on = true;
     this.listen();
   }
@@ -73,6 +92,9 @@ export class Flyer {
     this.on = false;
     this.hand = false;
     this.player.clear();
+    this.cursor = false;
+    this.menu = false;
+    this.fov = null;
     this.off?.();
     this.off = null;
     if (typeof document !== "undefined" && document.pointerLockElement === this.el) document.exitPointerLock?.();
@@ -83,6 +105,25 @@ export class Flyer {
     return out.set(x, y, z);
   }
 
+  private locked() { return typeof document !== "undefined" && document.pointerLockElement === this.el; }
+  /** Which way the mouse is used now (shown on screen while you play). */
+  lookNow(): FlyLook { return this.locked() ? "mouse" : this.cursor ? "cursor" : "drag"; }
+  /** Esc: the mouse is yours again and the view holds still. */
+  freeMouse() {
+    this.cursor = true;
+    this.drag = null;
+    this.player.clear();
+    if (this.locked()) document.exitPointerLock?.();
+    this.wake();
+  }
+  /** Esc again, or a press on the view: the mouse turns the view again. */
+  takeMouse() {
+    this.cursor = false;
+    this.menu = false;
+    /* The browser refuses a lock for about a second after Esc let one go: then a drag turns the view until the next press. */
+    try { if (!this.locked()) void this.el.requestPointerLock?.()?.catch?.(() => {}); } catch { /* not allowed here */ }
+    this.wake();
+  }
   private look(dx: number, dy: number) {
     this.player.look(dx, dy);
     this.wake();
@@ -92,6 +133,12 @@ export class Flyer {
     const el = this.el;
     const down = (e: KeyboardEvent) => {
       if (typing(e) || e.metaKey || e.altKey) return;
+      /* 🎬 ANIMPLAY: Esc swaps between the mouse turning the view and a free cursor; it never closes the view under you. */
+      if (e.code === "Escape") {
+        e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+        if (!e.repeat) { if (this.cursor) this.takeMouse(); else this.freeMouse(); }
+        return;
+      }
       if (!MOVE_KEYS.has(e.code)) return;
       e.preventDefault(); e.stopPropagation();
       this.player.press(e.code, performance.now(), e.repeat);
@@ -100,14 +147,17 @@ export class Flyer {
     const up = (e: KeyboardEvent) => { if (this.player.release(e.code)) { e.stopPropagation(); } };
     const blur = () => this.player.clear();
     const press = (e: PointerEvent) => {
+      if (e.button === 2 && this.play) { e.preventDefault(); e.stopPropagation(); this.menu = true; this.freeMouse(); return; }
       if (e.button !== 0) return;
+      this.cursor = false;
+      this.menu = false;
       /* A click locks the mouse to the view (move = look); without the lock a drag looks. */
       try { if (document.pointerLockElement !== el) void el.requestPointerLock?.()?.catch?.(() => {}); } catch { /* not allowed here */ }
       this.drag = { x: e.clientX, y: e.clientY };
     };
     const move = (e: PointerEvent) => {
       if (document.pointerLockElement === el) { this.look(e.movementX, e.movementY); return; }
-      if (!this.drag) return;
+      if (this.cursor || !this.drag) return;
       this.look(e.clientX - this.drag.x, e.clientY - this.drag.y);
       this.drag = { x: e.clientX, y: e.clientY };
     };
@@ -116,6 +166,15 @@ export class Flyer {
       e.preventDefault(); e.stopPropagation();
       this.speed = Math.max(1, Math.min(400, this.speed * (e.deltaY < 0 ? 1.25 : 0.8)));
     };
+    /* The browser's own Esc lets the mouse go without telling the page a key was pressed: that is cursor mode too. */
+    const lockSeen = () => {
+      if (this.locked()) { this.hadLock = true; this.cursor = false; }
+      else if (this.hadLock) { this.hadLock = false; this.cursor = true; this.drag = null; this.player.clear(); }
+      this.wake();
+    };
+    const noMenu = (e: Event) => { if (this.play) e.preventDefault(); };
+    el.addEventListener("contextmenu", noMenu);
+    document.addEventListener?.("pointerlockchange", lockSeen);
     window.addEventListener("keydown", down, true);
     window.addEventListener("keyup", up, true);
     window.addEventListener("blur", blur);
@@ -124,6 +183,8 @@ export class Flyer {
     window.addEventListener("pointerup", release);
     el.addEventListener("wheel", wheel, { capture: true, passive: false });
     this.off = () => {
+      el.removeEventListener("contextmenu", noMenu);
+      document.removeEventListener?.("pointerlockchange", lockSeen);
       window.removeEventListener("keydown", down, true);
       window.removeEventListener("keyup", up, true);
       window.removeEventListener("blur", blur);
@@ -148,6 +209,7 @@ export class Flyer {
     this.player.step(dt, w);
     this.ground = w.heightAt(this.player.x, this.player.z);
     this.pos.set(this.player.x, this.player.y, this.player.z);
+    if (this.fov !== null && Math.abs(cam.fov - this.fov) > 0.01) { cam.fov = this.fov; cam.updateProjectionMatrix(); }
     cam.position.copy(this.pos);
     const d = this.dir();
     target.copy(this.pos).addScaledVector(d, 10);
@@ -156,6 +218,6 @@ export class Flyer {
 
   state(): FlyState {
     const r = (v: number) => Math.round(v * 1000) / 1000;
-    return { on: this.on, mode: this.mode, speed: r(this.speed), pos: this.pos.toArray().map(r) as [number, number, number], yaw: r(this.yaw), pitch: r(this.pitch), onGround: this.onGround, start: this.start, moved: r(this.moved), swimming: this.player.swimming, hand: this.hand, ground: this.ground !== null && Number.isFinite(this.ground) ? r(this.ground) : null };
+    return { on: this.on, mode: this.mode, speed: r(this.speed), pos: this.pos.toArray().map(r) as [number, number, number], yaw: r(this.yaw), pitch: r(this.pitch), onGround: this.onGround, start: this.start, moved: r(this.moved), play: this.play, look: this.lookNow(), fov: this.fov, menu: this.menu, swimming: this.player.swimming, hand: this.hand, ground: this.ground !== null && Number.isFinite(this.ground) ? r(this.ground) : null };
   }
 }

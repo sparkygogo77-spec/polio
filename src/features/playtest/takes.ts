@@ -10,6 +10,31 @@ export type TakeSeries = { name: string; takes: Take[] };
 
 const TICKS = "polio.playtest.tested.v1";
 
+/**
+ * 🎞 ANIMAUDIT (3 Dec 2026): which of a file's clips play together in Play's block world. A take is one scene cut into
+ * a clip per part, each keying its own nodes: all of them. A creature file is many clips over the same nodes (idle,
+ * walk, bite, death …): one only (its idle or rest, else its first), since every clip at once is a blend of every pose.
+ */
+export function takeClipsToPlay(clips: readonly { name: string; nodes: readonly string[] }[]): string[] {
+  if (clips.length < 2) return clips.map((c) => c.name);
+  const sets = clips.map((c) => new Set(c.nodes));
+  let shared = 0, pairs = 0;
+  for (let i = 0; i < sets.length; i++) for (let j = i + 1; j < sets.length; j++) {
+    const a = sets[i]!, b = sets[j]!, small = a.size <= b.size ? a : b, big = small === a ? b : a;
+    if (!small.size) continue;
+    let n = 0;
+    for (const k of small) if (big.has(k)) n++;
+    pairs++;
+    if (n / small.size > 0.5) shared++;
+  }
+  if (!pairs || shared / pairs < 0.5) return clips.map((c) => c.name);
+  /* overlays (two or three parts keyed) are never the one clip */
+  const most = Math.max(...sets.map((s) => s.size));
+  const whole = clips.filter((_, i) => sets[i]!.size >= most * 0.3);
+  const one = whole.find((c) => /idle|rest|stand|breath|hover|float/i.test(c.name)) ?? whole[0] ?? clips[0]!;
+  return [one.name];
+}
+
 /** The series a take belongs to: its folder plus its name without the last variant part (webswing_z_z1 → webswing_z). */
 export function seriesOf(path: string, name: string): string {
   const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "loose";
