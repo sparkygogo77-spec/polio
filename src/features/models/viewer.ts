@@ -280,7 +280,7 @@ export class ModelStage {
       if (this.show) { const tl = this.timeline(); if (tl && (tl.time > this.show.to || tl.time < this.show.from - 0.05)) this.seek(this.show.from); this.trackShow(); }
       if (this.follow) this.ride();
       /* 🦅 PLAYIN: flying or walking in the sandbox moves the camera; everything else keeps living. */
-      if (this.flyer?.on) { this.flyer.step(dt, this.camera, this.controls.target, (x, z) => this.groundAt(x, z), (x, z) => this.gen?.waterAt(x, z) ?? null); if (this.flyer.busy()) this.isDirty = true; }
+      if (this.flyer?.on) { this.flyer.step(dt, this.camera, this.controls.target, this.oneWorld()); if (this.flyer.busy()) this.isDirty = true; }
       if (this.world) this.rideWorld(this.paused ? 0 : real);
       if (this.pingMark) this.stepPing(real);
       if (this.guests.length) this.cullFar();
@@ -583,6 +583,7 @@ export class ModelStage {
   mainGap: number | null = null;
   standMain(...a: Parameters<typeof life.standMain>) { return life.standMain.call(this, ...a); }
   groundAt(...a: Parameters<typeof places.groundAt>) { return places.groundAt.call(this, ...a); }
+  oneWorld(...a: Parameters<typeof places.oneWorld>) { return places.oneWorld.call(this, ...a); }
   setSize(...a: Parameters<typeof places.setSize>) { return places.setSize.call(this, ...a); }
   sizeNow(...a: Parameters<typeof places.sizeNow>) { return places.sizeNow.call(this, ...a); }
   setPace(f: number) { if (this.mixer) this.mixer.timeScale = Math.max(0, f); this.dirty = true; }
