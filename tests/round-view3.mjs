@@ -214,7 +214,7 @@ try {
   check("B: a press on the left thumbnail again goes back to the grid", (await page.locator(`${STAGE} [data-swap-in-stage]`).count()) === 0 && (await page.locator(`${STAGE} [data-manager-slide="linelab-colours"]`).count()) === 1 && (await page.locator(`${STAGE} [data-manager-slide-option]`).count()) === 2);
   await page.locator(MID).click({ timeout: 5000 }).catch(() => {});
   await page.waitForSelector(`${STAGE} [data-swap-in-stage]`, { timeout: 8000 }).catch(() => {});
-  await page.locator(`${SW} [data-swap-choose="a"]`).click({ timeout: 5000 }).catch(() => {});
+  await page.locator(`${SW} [data-swap-choose="a"]`).dblclick({ timeout: 5000 }).catch(() => {});
   await page.waitForTimeout(800);
   const chose2 = posts.filter((p) => p.path === "/lanes/press" && p.kind === "choose");
   check("A: a one-pick round works as before: Choose sends its one key at once", chose2.length === 2 && chose2[1].target === "linelab-colours" && chose2[1].option === "a", JSON.stringify(chose2.slice(1)));
