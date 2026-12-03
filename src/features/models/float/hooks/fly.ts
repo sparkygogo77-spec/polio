@@ -12,6 +12,10 @@ export function flyHooks(c: HookCtx) {
     land: (id: string, back?: boolean) => live.get(id)?.stage.land(back) ?? false,
     flyState: (id: string) => live.get(id)?.stage.flyState() ?? null,
     flyKeys: (id: string, keys: string[], speed?: number) => { const f = live.get(id)?.stage.flyer; if (!f) return false; f.held = new Set(keys); if (speed) f.speed = speed; live.get(id)?.stage.rest(false); return true; },
+    /* 🎬 ANIMPLAY (tests/animplay-live.mjs): Play in the sandbox: view, hand, rings, mouse mode. */
+    playState: (id: string) => live.get(id)?.stage.playState() ?? null,
+    playFov: (id: string, v: number) => live.get(id)?.stage.setPlayFov(v) ?? null,
+    playRings: (id: string, on: boolean) => live.get(id)?.stage.setPlayRings(on),
     pose: (id: string) => live.get(id)?.stage.cameraPose() ?? null,
     pan: (id: string, dx: number, dy: number) => live.get(id)?.stage.pan(dx, dy),
   };

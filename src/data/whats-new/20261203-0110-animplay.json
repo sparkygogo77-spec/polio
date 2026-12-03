@@ -1,0 +1,49 @@
+{
+  "commit": "lane",
+  "at": "2026-12-03T01:10:00Z",
+  "added": [
+    {
+      "words": "Play in a sandbox is seen the way Minecraft shows it: a 70° view (it was a zoomed-in 40°, which made the blocks look huge and flat), with a FOV slider from 30 to 110 beside Play that is kept for next time",
+      "where": "[data-model-game]",
+      "open": [],
+      "in": "Any sandbox › Play",
+      "explain": "You said the FOV was wrong and the world did not look like the sandbox's."
+    },
+    {
+      "words": "Your hand is back while you play: the game's own arm, up from the lower right, in the sandbox and in Play's block world",
+      "where": "[data-model-game]",
+      "open": [],
+      "in": "Any sandbox › Play",
+      "explain": "You said your hand was gone."
+    },
+    {
+      "words": "Esc frees the mouse and the view holds still so you can press buttons; Esc again, or a press on the view, looks with the mouse again. The view says which mode you are in, and F goes back to free cam",
+      "where": "[data-model-game]",
+      "open": [],
+      "in": "Any sandbox › Play or Fly",
+      "explain": "The camera kept turning with the cursor while you tried to press a button."
+    },
+    {
+      "words": "No rings or waves across your view while you play; the Rings key beside Play shows them when you want them",
+      "where": "[data-model-game]",
+      "open": [],
+      "in": "Any sandbox › Play",
+      "explain": "A bright green ring band cut across the view."
+    },
+    {
+      "words": "The words over a creature's head name the other creature (\"winding up at the croc\"), never its file name",
+      "where": "[data-model-game]",
+      "open": [],
+      "in": "Any sandbox with two creatures",
+      "explain": "A label read \"winding up at creatures-croc-croc-r1-t1-glb\"."
+    }
+  ],
+  "removed": [
+    {
+      "words": "Play's block world no longer opens at Quake Pro (110°): it opens at 70°, and the FOV slider in its Esc menu goes back up to 110",
+      "where": "[data-model-game]",
+      "open": [],
+      "in": "Play › Esc menu › FOV"
+    }
+  ]
+}

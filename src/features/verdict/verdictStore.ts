@@ -40,6 +40,13 @@ function read(): Verdicts {
   try { return (JSON.parse(localStorage.getItem(KEY) ?? "null") as Verdicts | null) ?? {}; } catch { return {}; }
 }
 
+/** 🧺 LEFTOVERS: J's repeated phrases the Helper found in console-presses.json (set by the lanes read). */
+export const useTagWords = create<{ words: string[] }>()(() => ({ words: [] }));
+export function setTagWords(raw: unknown) {
+  const words = Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string" && x.length <= 60).slice(0, 12) : [];
+  if (words.join("|") !== useTagWords.getState().words.join("|")) useTagWords.setState({ words });
+}
+
 export const useVerdicts = create<{ all: Verdicts }>()(() => ({ all: read() }));
 
 function keep(all: Verdicts) {
