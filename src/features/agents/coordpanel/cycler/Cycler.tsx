@@ -37,6 +37,7 @@ const INK = "#f6f1ff", DIM = "#a9b6c8";
 const SANS = "Inter, system-ui, sans-serif";
 /** A model's colour in the list and on the card: lantern amber, so a model never reads as an Interface piece. */
 const MODEL = "#ffb454";
+const NO_MODELS: FM[] = [];
 /**
  * 🏮 MODELBOARD (J, 28 Nov 2026: "the selected file being visible in the coordinator like the interfaces but color coded
  * as a blender file that belongs to a project"): a Blender file wears Blender's orange; the models sit under their
@@ -117,7 +118,9 @@ export function PanelCycler() {
   const selection = useStudio((s) => s.selection);
   const design = useStudio((s) => s.mode === "design");
   const ring = useFocus((s) => s.ring), at = useFocus((s) => s.at), on = useFocus((s) => s.on);
-  const models = useFloatModels((s) => s.models);
+  /* 💾 SCENEFILE (J, 3 Dec 01:40: "remove the orange model count since i will manage it from within the sandbox on the
+     right"): the open models are no longer on this card nor in its list; the sandbox pane holds them. */
+  const models = NO_MODELS;
   const focusedModel = useFloatModels((s) => s.focused);
   const [open, setOpen] = React.useState(false);
   const box = React.useRef<HTMLDivElement>(null);

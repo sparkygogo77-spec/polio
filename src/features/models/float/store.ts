@@ -248,6 +248,8 @@ const carried = new Map<string, CarriedView>();
 /** The camera carried to this model from the file before it (once). */
 export function takeCarried(id: string): CarriedView | null { const v = carried.get(id) ?? null; carried.delete(id); return v; }
 
+/** 💾 SCENEFILE: told when a view steps to another file under a new id (its sandbox goes with it). */
+export const stepHooks: ((from: string, to: string) => void)[] = [];
 export function stepModel(from: string, next: FloatSource, page: Box | null): string | null {
   const st = useFloatModels.getState();
   const view = viewOf?.(from) ?? null;
@@ -257,6 +259,7 @@ export function stepModel(from: string, next: FloatSource, page: Box | null): st
   const id = had?.id ?? addFloating([next], old ? { x: old.x + old.w / 2, y: old.y + old.h / 2 } : { x: 300, y: 260 }, page)[0] ?? null;
   if (!id) return null;
   if (view && id !== from) carried.set(id, view);
+  if (id !== from) for (const h of stepHooks) h(from, id);
   const cols = useFloatModels.getState().columns;
   if (at >= 0) setColumns(cols.map((c, i): Column => (i === at ? { kind: "model", id } : c)).filter((c, i, all) => all.findIndex((x) => sameColumn(x, c)) === i), useFloatModels.getState().sizes);
   else focusFloating(id);

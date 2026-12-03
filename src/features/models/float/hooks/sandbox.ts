@@ -27,6 +27,12 @@ export function sandboxHooks(c: HookCtx) {
        rest stand beside it in its world; the sandbox's models, where each stands and what each does (tests/simview2-live.mjs). */
     sandbox: (list: FloatSource[]) => { const [first, ...rest] = list; if (!first?.url) return null; useSandbox.getState().open(first.url, rest.filter((x) => !!x.url).map((x) => ({ name: x.name, url: x.url! }))); return viewModel(first, page()); },
     sandboxState: (id: string) => { const st = live.get(id)?.stage; const sb = useSandbox.getState(); return st ? { main: sb.main, selected: sb.selected, members: sb.guests.map((g) => g.id), mainAt: st.whereIs("main"), mainRadius: st.mainRadius(), guests: st.guestsState() } : null; },
+    /* 💾 SCENEFILE: the scene in view, the saved list, Save as / Open / rename (tests/scenefile-live.mjs). */
+    sceneNow: () => { const sb = useSandbox.getState(); return { view: sb.view, scene: sb.scene() }; },
+    sceneList: () => useSandbox.getState().list(),
+    sceneSaveAs: (name: string) => useSandbox.getState().saveAs(name),
+    sceneOpen: (sceneId: string) => useSandbox.getState().openScene(sceneId),
+    sceneRename: (name: string) => useSandbox.getState().rename(name),
     sandboxAdd: (src: { name: string; url: string }) => useSandbox.getState().add(src),
     sandboxSwap: (member: string, src: { name: string; url: string }) => useSandbox.getState().swap(member, src),
     sandboxRemove: (member: string) => useSandbox.getState().remove(member),

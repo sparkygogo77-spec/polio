@@ -13,7 +13,7 @@ import { type ReplayFrame } from "./common";
 import { ModelStage } from "../viewer";
 
 /** Camera shake: off, low or full (kept for every sandbox). */
-export function setShake(this: ModelStage, mode: ShakeMode) { this.shakeMode = mode; try { localStorage.setItem("polio.sandbox.shake.v1", mode); } catch { /* private window */ } this.wakeFights(); }
+export function setShake(this: ModelStage, mode: ShakeMode) { this.shakeMode = mode; try { localStorage.setItem("polio.sandbox.shake.v1", mode); } catch { /* private window */ } this.onPicks?.({ shake: mode }); this.wakeFights(); }
 
 /** Slow motion (a quarter speed) on or off. */
 export function setSlow(this: ModelStage, on: boolean) { this.slowBy = on ? 0.25 : 1; this.wakeFights(); }
