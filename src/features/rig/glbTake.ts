@@ -108,6 +108,22 @@ export function addClip(buf: ArrayBuffer, name: string, tracks: GlbTrack[]): { g
   return { glb: writeGlb(json, all), name: clip, written: use.length };
 }
 
+/**
+ * The .glb again with some nodes resized for good (J: "I should be able to resize any part of a model here once im
+ * done"): each node's own scale is written; nothing else changes. A node kept as one matrix is left alone and counted.
+ */
+export function setScales(buf: ArrayBuffer, sizes: { node: number; scale: [number, number, number] }[]): { glb: ArrayBuffer; written: number; skipped: number } {
+  const { json, bin } = readGlb(buf);
+  let written = 0, skipped = 0;
+  for (const s of sizes) {
+    const n = (json.nodes as (Record<string, unknown> | undefined)[] | undefined)?.[s.node];
+    if (!n || n.matrix) { skipped++; continue; }
+    n.scale = s.scale.map((v) => Math.round(v * 1e6) / 1e6);
+    written++;
+  }
+  return { glb: writeGlb(json, bin), written, skipped };
+}
+
 /** The file name of take number `n` of a model: "kraken.glb" gives "kraken.rig-01.glb" (a take of a take keeps one tag). */
 export function takeName(file: string, n: number): string {
   const base = file.replace(/\.(glb|gltf|blend)$/i, "").replace(/\.rig-\d+$/i, "");
