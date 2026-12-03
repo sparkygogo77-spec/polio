@@ -3,7 +3,7 @@
  * Moved out of `viewer.ts` unchanged: each function runs as a ModelStage method (`this` is the stage), and
  * ModelStage keeps a one-line stand-in that calls it, so callers and test hooks see the same stage as before.
  */
-import { actAfter, factsOf, isLimb, kindOf, pick, restFor, rng, sortClips, turnTo, wanderTo, type ClipFacts } from "@/features/creatures/life";
+import { actAfter, auditFacts, factsOf, inPlaceTravel, isLimb, kindOf, pick, restFor, rng, sortClips, strideOf, turnTo, wanderTo, type ClipFacts } from "@/features/creatures/life";
 import * as THREE from "three";
 import { chargeOf, ChargePlayer } from "../float/charge";
 import { Bend, contactGap, footGap, type Foe, type Other } from "@/features/creatures/guest";
@@ -347,7 +347,9 @@ export function startLife(this: ModelStage, floor: boolean) {
      one it does by itself on open ground (J: "oh my?", "what the hell is it climbing"). */
   const san = THREE.PropertyBinding.sanitizeNodeName;
   const propNames = w.props.map((o) => san(o.name));
-  const facts: ClipFacts[] = w.clips.map((c) => factsOf(c, mName, san(w.look.name), propNames));
+  /* 🎞 ANIMAUDIT: its stride along its own nose, and whether it ends where it starts. */
+  const reach = Math.max(0.3, new THREE.Box3().setFromObject(w.look).getSize(new THREE.Vector3()).length() * 0.12);
+  const facts: ClipFacts[] = w.clips.map((c) => auditFacts(factsOf(c, mName, san(w.look.name), propNames), c, mName, reach));
   const sort = sortClips(facts);
   if (!sort.moves.length && !sort.rests.length) return;
   const span = new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3());
@@ -356,7 +358,7 @@ export function startLife(this: ModelStage, floor: boolean) {
   this.mixer.stopAllAction();
   this.life = {
     r: rng(seed), sort, motion: mName, floor, home: w.base.clone(), reach: Math.min(40, Math.max(8, Math.max(span.x, span.z) * 2.5)),
-    forward, heading: forward, speed: 0, state: "rest", target: null, restLeft: 1.5, actLeft: 4, base: null, baseName: "",
+    forward, face: forward, heading: forward, speed: 0, state: "rest", target: null, restLeft: 1.5, actLeft: 4, base: null, baseName: "",
     inPlace: new Map(), layer: new THREE.AnimationMixer(root), layers: new Map(), auto: true, travelled: 0,
   };
   this.lifeRest(1.5);
@@ -369,11 +371,11 @@ export function inPlaceOf(this: ModelStage, name: string): THREE.AnimationClip |
   if (!L || !c) return null;
   if (!L.inPlace.has(name)) {
     const k = c.clone();
+    const turn = c.tracks.find((t) => t.name === `${L.motion}.quaternion`);
     k.tracks = k.tracks.filter((t) => t.name !== `${L.motion}.quaternion`).map((t) => {
       if (t.name !== `${L.motion}.position`) return t;
-      const v = t.values.slice();
-      for (let i = 3; i < v.length; i += 3) { v[i] = v[0]!; v[i + 2] = v[2]!; }
-      const nt = t.clone(); nt.values = v; return nt;
+      /* 🎞 ANIMAUDIT: a move keeps the file's own surge and sway about its steady line. */
+      const nt = t.clone(); nt.values = L.sort.moves.includes(name) ? strideOf(t.times, t.values, turn?.times, turn?.values).sway : inPlaceTravel(t.times, t.values, false); return nt;
     });
     L.inPlace.set(name, k);
   }
@@ -387,7 +389,10 @@ export function setBase(this: ModelStage, name: string) {
   if (!L || !clip || !this.mixer) return;
   const next = this.mixer.clipAction(clip);
   if (L.base !== next) {
-    next.reset().setLoop(THREE.LoopRepeat, Infinity).setEffectiveWeight(1);
+    /* 🎞 ANIMAUDIT: a rest whose end is not its start plays once and holds its last pose (no pop every loop). */
+    const once = L.sort.once.includes(name);
+    next.reset().setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity).setEffectiveWeight(1).setEffectiveTimeScale(1);
+    next.clampWhenFinished = once;
     next.fadeIn(L.base ? 0.5 : 0).play();
     if (L.base) L.base.fadeOut(0.5);
     L.base = next;
@@ -478,6 +483,8 @@ export function stepLife(this: ModelStage, dt: number) {
       const turn = turnTo(L.heading, Math.atan2(dx, dz)), most = (1.3 * t) / Math.sqrt(this.sized);
       L.heading += Math.max(-most, Math.min(most, turn));
       const go = L.speed * this.sized * t * (Math.abs(turn) > 1.2 ? 0.35 : 1);
+      /* 🎞 ANIMAUDIT: its walk plays at the pace it really goes (enraged it went 1.35× with the walk at 1: sliding feet). */
+      { const natural = (L.sort.speed[L.baseName] ?? 0) * this.sized; if (natural > 0.01 && t > 0) L.base?.setEffectiveTimeScale(Math.max(0.15, Math.min(1.8, go / t / natural))); }
       p.x += Math.sin(L.heading) * go; p.z += Math.cos(L.heading) * go;
       L.travelled += go;
       if (L.floor && !this.fallMain) { const g = this.groundAt(p.x, p.z); if (g !== null) p.y += (g - p.y) * Math.min(1, t * 6); }
@@ -490,7 +497,9 @@ export function stepLife(this: ModelStage, dt: number) {
     L.actLeft -= t;
     if (L.actLeft <= 0) { L.actLeft = actBy(this.status.mood, actAfter(L.r)); const a = pick(L.r, L.sort.acts); if (a && !L.layers.size) this.layerClip(a); }
   }
-  root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), L.heading - L.forward);
+  /* 🎞 ANIMAUDIT: while a move plays the body is turned so that clip's own stride points where it goes. */
+  { const want = L.state === "move" ? L.sort.dir[L.baseName] ?? L.forward : L.forward; L.face += Math.max(-2.5 * t, Math.min(2.5 * t, turnTo(L.face, want))); }
+  root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), L.heading - L.face);
   /* The layers blend from the pose the base just put on (not the file's rest pose), so a fade never snaps to a T-pose. */
   if (L.layers.size) {
     for (const b of (L.layer as unknown as { _bindings: { saveOriginalState(): void }[] })._bindings) b.saveOriginalState();

@@ -32,6 +32,7 @@ import { Mind } from "@/features/creatures/mind";
 import { type Fish, type School } from "@/features/creatures/fish";
 import { freshStatus, hit, type Status } from "@/features/creatures/status";
 import { Flyer } from "./fly";
+import type { GameArm } from "@/features/playtest/arm";
 import { type Look, type FollowCode, type ReplayFrame } from "./stage/common";
 import { type Kit, takeKit, giveKit, freeScene } from "./stage/kit";
 import * as camera from "./stage/camera";
@@ -139,7 +140,7 @@ export class ModelStage {
    */
   life: {
     r: () => number; sort: ReturnType<typeof sortClips>; motion: string; floor: boolean; home: THREE.Vector3; reach: number;
-    forward: number; heading: number; speed: number; state: "move" | "rest"; target: [number, number] | null; restLeft: number; actLeft: number;
+    forward: number; face: number; heading: number; speed: number; state: "move" | "rest"; target: [number, number] | null; restLeft: number; actLeft: number;
     base: THREE.AnimationAction | null; baseName: string; inPlace: Map<string, THREE.AnimationClip>; layer: THREE.AnimationMixer;
     layers: Map<string, THREE.AnimationAction>; auto: boolean; travelled: number;
     /** 🕷 SPIDERACT: eating while it walks on (J: "it should MOVE independently of EATING"): the eat clip, seconds left. */
@@ -643,6 +644,7 @@ export class ModelStage {
   /** Draws one frame: through the true light when floating. */
   draw() {
     this.prepare();
+    this.playDress();
     this.counts.drawn++;
     /* ⚔ FIGHTS: the camera shake, a jolt that dies away (up and down more than sideways, like a heavy footfall). */
     const shaking = this.shakeAmp > 0.001;
@@ -676,6 +678,14 @@ export class ModelStage {
   /** In a sandbox world (Play walks in it; without one Play opens its own block world). */
   get sandboxed() { return !!this.world; }
   cameraPose(...a: Parameters<typeof flycam.cameraPose>) { return flycam.cameraPose.call(this, ...a); }
+  /** 🎬 ANIMPLAY: Play in the sandbox: your arm, the rings asked for or not, and what was hidden last frame. */
+  playArm: GameArm | null = null;
+  playRings = false;
+  playHid: boolean | null = null;
+  playDress(...a: Parameters<typeof flycam.playDress>) { return flycam.playDress.call(this, ...a); }
+  setPlayFov(...a: Parameters<typeof flycam.setPlayFov>) { return flycam.setPlayFov.call(this, ...a); }
+  setPlayRings(...a: Parameters<typeof flycam.setPlayRings>) { return flycam.setPlayRings.call(this, ...a); }
+  playState(...a: Parameters<typeof flycam.playState>) { return flycam.playState.call(this, ...a); }
   setFollow(...a: Parameters<typeof flycam.setFollow>) { return flycam.setFollow.call(this, ...a); }
   body(...a: Parameters<typeof flycam.bodyStage>) { return flycam.bodyStage.call(this, ...a); }
 
@@ -838,6 +848,7 @@ export class ModelStage {
 
   dispose() {
     this.flyer?.end();
+    this.playArm?.dispose();
     for (const d of this.labels.values()) d.remove();
     this.labels.clear();
     this.disposed = true;
