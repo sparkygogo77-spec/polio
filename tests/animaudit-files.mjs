@@ -131,6 +131,8 @@ for (const path of args) {
       const sB = slide(inPlace.frames, dirOwn[0] * speed, dirOwn[1] * speed);
       if (sF) row.slideF = r2(sF.mean / speed);
       if (sB) { row.slideB = r2(sB.mean / speed); row.stride = r2(-(sB.back[0] * dirOwn[0] + sB.back[1] * dirOwn[1])); row.planted = Math.round((sB.n / (N * parts.length)) * 100); }
+      /* 🎬 ANIMPOLISH: where the planted feet push the body (heading, blocks a second), measured in place: the line and pace a walk should travel. */
+      { const sI = slide(inPlace.frames, 0, 0); if (sI) { row.footDir = Math.round(Math.atan2(-sI.back[0], -sI.back[1]) * 180 / Math.PI); row.footSpeed = r2(Math.hypot(sI.back[0], sI.back[1])); } }
     }
     /* snap: last frame against the first, in place. */
     {
@@ -148,6 +150,6 @@ for (const path of args) {
   all[file] = { size: { h: r2(size.h), l: r2(size.l) }, parts: parts.length, forward: forward === null ? null : Math.round(forward * 180 / Math.PI), rows };
   console.log(`\n== ${file}: ${parts.length} parts, ${r2(size.h)} tall, ${r2(size.l)} long, front ${all[file].forward}°`);
   console.log("clip | kind | len | speed | bend | side | slideF | slideB | stride | planted% | feet | snap | lift | pop");
-  for (const r of rows) console.log([r.clip + (r.thin ? " (thin)" : ""), r.kind + (r.once ? " once" : ""), r.len, r.speed, r.bend ?? "", r.side ?? "", r.slideF ?? "", r.slideB ?? "", r.stride ?? "", r.planted ?? "", r.feet, r.snap + (r.snapAt ? ` ${r.snapAt}` : ""), r.lift, `${r.pop} ${r.popAt}`].join(" | "));
+  for (const r of rows) console.log([r.clip + (r.thin ? " (thin)" : ""), r.kind + (r.once ? " once" : ""), r.len, r.speed, r.bend ?? "", r.side ?? "", r.slideF ?? "", r.slideB ?? "", r.stride ?? "", r.planted ?? "", r.feet, r.snap + (r.snapAt ? ` ${r.snapAt}` : ""), r.lift, `${r.pop} ${r.popAt}`, r.footDir === undefined ? "" : `feet ${r.footDir}° ${r.footSpeed}/s`].join(" | "));
 }
 if (jsonOut) writeFileSync(jsonOut, JSON.stringify(all, null, 1));
