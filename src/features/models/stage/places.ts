@@ -13,6 +13,7 @@ import { HeadLook, bodyRadius, footGap, mergeParts, setPieces } from "@/features
 import { wearJSpider } from "@/features/creatures/looks";
 import { hit } from "@/features/creatures/status";
 import type { ModelStage } from "../viewer";
+import { looseWorld, type World } from "@/features/world/world";
 
 
 export function makeGrid(this: ModelStage, size: number) {
@@ -250,6 +251,15 @@ export function rideWorld(this: ModelStage, dt = 0) {
   }
 }
 
+
+/**
+ * 🌍 ONEWORLD: the one World this sandbox stands in: the seeded world or the place it draws, else (a loaded scene
+ * model) its ground by ray casts. The player (Play, Fly, Held) walks, swims and flies on it.
+ */
+export function oneWorld(this: ModelStage): World {
+  if (this.gen) return this.gen.world;
+  return looseWorld((x, z) => this.groundAt(x, z), () => null);
+}
 
 /** 🎬 SIMSTUDIO part 2: the scene's ground (not water) under a spot, asked once per 2-block cell. */
 export function groundAt(this: ModelStage, x: number, z: number): number | null {
