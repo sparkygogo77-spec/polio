@@ -9,9 +9,10 @@
  */
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { Bone, Brush, ChevronDown, ChevronRight, Diamond, FlaskConical, Hand, Move3d, Pause, Play, Redo2, Rotate3d, RotateCcw, Save, Split, Trash2, Undo2, X } from "lucide-react";
+import { Bone, Brush, ChevronDown, ChevronRight, Diamond, FlaskConical, Hand, Box, Move3d, Pause, Play, Radio, Scaling, Redo2, Rotate3d, RotateCcw, Save, Split, Trash2, Undo2, X } from "lucide-react";
 import type { ModelStage } from "@/features/models/viewer";
-import { RigView, type RigTool, type Saved } from "./rigView";
+import { RigView, type RigMode, type RigTool, type Saved } from "./rigView";
+import { bindRig } from "./rigSettings";
 
 const ON = "rgba(63,182,255,.38)";
 const key: React.CSSProperties = { height: 22, padding: "0 6px", borderRadius: 5, fontSize: 11, fontWeight: 600, color: "#fff", border: "1px solid rgba(255,255,255,.2)", whiteSpace: "nowrap", background: "rgba(255,255,255,.08)" };
@@ -51,9 +52,11 @@ export function RigBench({ stage, onClose }: { stage: () => ModelStage | null; o
       let queued = 0;
       v.onChange = () => { if (!queued) queued = requestAnimationFrame(() => { queued = 0; setTick((n) => n + 1); }); };
       setView(v);
+      unbind = bindRig(v);
     };
+    let unbind = () => {};
     start();
-    return () => { cancelAnimationFrame(raf); v?.dispose(); setView(null); };
+    return () => { cancelAnimationFrame(raf); unbind(); v?.dispose(); setView(null); };
   }, [stage]);
 
   /* Ctrl+Z / Ctrl+Y while the pointer is not in a text box. */
@@ -75,7 +78,7 @@ export function RigBench({ stage, onClose }: { stage: () => ModelStage | null; o
     const r = view.rig;
     const at = (name: string | number) => (typeof name === "number" ? name : r.indexOf(name));
     const hook = {
-      state: () => ({ kind: r.kind, bones: r.count, selected: r.selected >= 0 ? r.name(r.selected) : null, tool: view.tool, mirror: r.mirror, keys: r.keys.map((k) => k.t), time: view.time, undo: r.canUndo, redo: r.canRedo, last: r.lastStep, handles: r.handles().map((i) => r.name(i)), meshes: r.meshes.length }),
+      state: () => ({ live: view.live, hitbox: view.showHit, mode: view.mode, resized: r.resized().length, kind: r.kind, bones: r.count, selected: r.selected >= 0 ? r.name(r.selected) : null, tool: view.tool, mirror: r.mirror, keys: r.keys.map((k) => k.t), time: view.time, undo: r.canUndo, redo: r.canRedo, last: r.lastStep, handles: r.handles().map((i) => r.name(i)), meshes: r.meshes.length }),
       bones: () => r.bones.map((b, i) => ({ name: b.name, plain: r.plain(i), parent: r.parent[i], twin: r.twin[i] })),
       select: (name: string | number) => { view.select(at(name)); return r.selected; },
       tool: (t: RigTool) => view.setTool(t),
@@ -91,6 +94,13 @@ export function RigBench({ stage, onClose }: { stage: () => ModelStage | null; o
       /** The point of the first mesh that follows a bone most. */
       pointOn: (name: string | number) => { const m = r.meshes[0]; if (!m) return -1; const w = r.weights(m, at(name)); let best = -1, top = 0; w.forEach((x, v) => { if (x > top) { top = x; best = v; } }); return best; },
       screen: (name: string | number) => { const b = r.bones[at(name)], st = view.stage; if (!b) return null; const c = st.renderer.domElement.getBoundingClientRect(); const p = b.getWorldPosition(st.camera.position.clone()).project(st.camera); return [c.left + ((p.x + 1) / 2) * c.width, c.top + ((1 - p.y) / 2) * c.height]; },
+      live: (on: boolean) => view.setLive(on),
+      hitbox: (on: boolean) => view.setHit(on),
+      /** The capsules ⚙ PHYSICS takes: creature.reshape(window.__rig.hitboxes()). */
+      hitboxes: () => r.hitboxes(),
+      mode: (m: RigMode) => view.setMode(m),
+      size: (name: string | number, x: number, y?: number, z?: number) => { const i = at(name); r.begin(); r.setSized(i, x, y ?? x, z ?? x); r.commit(`Resize ${r.plain(i)}`); return r.sized(i); },
+      sized: (name: string | number) => r.sized(at(name)),
       reset: (name: string | number) => r.resetBone(at(name)),
       rest: () => r.resetAll(),
       limit: (name: string | number, min: [number, number, number] | null, max?: [number, number, number]) => r.setLimit(at(name), min && max ? { min, max } : null),
@@ -129,6 +139,8 @@ export function RigBench({ stage, onClose }: { stage: () => ModelStage | null; o
 
   const sel = r.selected, tool = TOOLS.find((t) => t.id === view.tool)!;
   const turned = sel >= 0 ? r.turned(sel) : [0, 0, 0];
+  const sized = sel >= 0 ? r.sized(sel) : [1, 1, 1];
+  const resized = r.resized().length;
   const limit = sel >= 0 ? r.limits.get(sel) ?? null : null;
   const span = Math.max(2, Math.ceil(r.duration + 1));
   const depth = (i: number) => { let d = 0; for (let p = r.parent[i]!; p >= 0; p = r.parent[p]!) d++; return d; };
@@ -143,13 +155,15 @@ export function RigBench({ stage, onClose }: { stage: () => ModelStage | null; o
             <button key={t.id} type="button" data-rig-tool-key={t.id} aria-pressed={view.tool === t.id} title={t.hint} className="tactile inline-flex items-center gap-1" style={{ ...key, background: view.tool === t.id ? ON : key.background }} onClick={() => view.setTool(t.id)}>{t.icon}{t.label}</button>
           ))}
           {view.tool === "pose" ? (
-            <button type="button" data-rig-mode={view.mode} title={view.mode === "rotate" ? "Turning the bone. Press to move it instead." : "Moving the bone. Press to turn it instead."} className="tactile inline-flex items-center gap-1" style={key} onClick={() => view.setMode(view.mode === "rotate" ? "translate" : "rotate")}>
-              {view.mode === "rotate" ? <Rotate3d style={{ width: 12, height: 12 }} /> : <Move3d style={{ width: 12, height: 12 }} />}{view.mode === "rotate" ? "Turn" : "Move"}
+            <button type="button" data-rig-mode={view.mode} title={view.mode === "rotate" ? "Turning the bone. Press to move it instead." : view.mode === "translate" ? "Moving the bone. Press to resize it instead." : "Resizing the bone and what hangs on it (drag a cube; the middle one keeps its shape). Press to turn it instead."} className="tactile inline-flex items-center gap-1" style={key} onClick={() => view.setMode(view.mode === "rotate" ? "translate" : view.mode === "translate" ? "scale" : "rotate")}>
+              {view.mode === "rotate" ? <Rotate3d style={{ width: 12, height: 12 }} /> : view.mode === "translate" ? <Move3d style={{ width: 12, height: 12 }} /> : <Scaling style={{ width: 12, height: 12 }} />}{view.mode === "rotate" ? "Turn" : view.mode === "translate" ? "Move" : "Size"}
             </button>
           ) : null}
           <button type="button" data-rig-mirror={r.mirror ? "on" : "off"} aria-pressed={r.mirror} title="Mirror: what you do to a left bone happens to its right twin (shown green)" className="tactile inline-flex items-center gap-1" style={{ ...key, background: r.mirror ? "rgba(93,255,168,.22)" : key.background, border: `1px solid ${r.mirror ? "rgba(93,255,168,.6)" : "rgba(255,255,255,.2)"}` }} onClick={() => { r.mirror = !r.mirror; view.redraw(); setTick((n) => n + 1); }}>
             <Split style={{ width: 12, height: 12 }} />Mirror
           </button>
+          <button type="button" data-rig-live={view.live ? "on" : "off"} aria-pressed={view.live} title={view.live ? "Live: the model is playing and its skeleton moves with it. Press a bone, or here, to hold it still and pose." : "Live: let the model play and watch its skeleton move with it"} className="tactile inline-flex items-center gap-1" style={{ ...key, background: view.live ? ON : key.background }} onClick={() => view.setLive(!view.live)}><Radio style={{ width: 12, height: 12 }} />Live</button>
+          <button type="button" data-rig-hitbox={view.showHit ? "on" : "off"} aria-pressed={view.showHit} title="Hitbox: the solid shape of each part (green), as the physics takes it. It follows the pose and every resize." className="tactile inline-flex items-center gap-1" style={{ ...key, background: view.showHit ? "rgba(93,255,168,.22)" : key.background, border: `1px solid ${view.showHit ? "rgba(93,255,168,.6)" : "rgba(255,255,255,.2)"}` }} onClick={() => view.setHit(!view.showHit)}><Box style={{ width: 12, height: 12 }} />Hitbox</button>
           <button type="button" data-rig-undo="" disabled={!r.canUndo} title={r.canUndo ? `Undo: ${r.lastStep} (Ctrl+Z)` : "Nothing to undo"} aria-label="Undo" className="tactile inline-flex items-center" style={{ ...key, opacity: r.canUndo ? 1 : 0.4 }} onClick={() => { r.undo(); view.select(r.selected); }}><Undo2 style={{ width: 12, height: 12 }} /></button>
           <button type="button" data-rig-redo="" disabled={!r.canRedo} title="Redo (Ctrl+Y)" aria-label="Redo" className="tactile inline-flex items-center" style={{ ...key, opacity: r.canRedo ? 1 : 0.4 }} onClick={() => { r.redo(); view.select(r.selected); }}><Redo2 style={{ width: 12, height: 12 }} /></button>
           <button type="button" data-rig-rest="" title={r.kind === "parts" ? "Rest pose: every part back to how it was when you opened Rig (one Undo brings your pose back)" : "Rest pose: every bone back to how the model was made (one Undo brings your pose back)"} className="tactile inline-flex items-center gap-1" style={key} onClick={() => { r.resetAll(); view.select(r.selected); }}><RotateCcw style={{ width: 12, height: 12 }} />Rest</button>
@@ -193,6 +207,13 @@ export function RigBench({ stage, onClose }: { stage: () => ModelStage | null; o
                 <span style={{ width: 30, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{Math.round(turned[a]!)}°</span>
               </label>
             ))}
+            <label className="flex items-center gap-1" style={{ marginTop: 3 }} title="Size: this part, and what hangs on it, beside how it was made (1 = as made). Its hitbox follows. Saved into the take for good.">
+              <span style={{ width: 34, fontWeight: 700, color: "#5dffa8" }}>Size</span>
+              <input data-rig-size="" type="range" min={0.2} max={3} step={0.05} value={Math.round(((sized[0]! + sized[1]! + sized[2]!) / 3) * 100) / 100} style={{ flex: 1, minWidth: 0, accentColor: "#5dffa8" }}
+                onPointerDown={() => r.begin()} onPointerUp={() => { r.commit(`Resize ${r.plain(sel)}`); view.select(sel); }}
+                onChange={(e) => r.setSized(sel, Number(e.target.value))} />
+              <span style={{ width: 30, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{((sized[0]! + sized[1]! + sized[2]!) / 3).toFixed(2)}×</span>
+            </label>
             <button type="button" data-rig-limits-open="" aria-expanded={open.limits} title="Limits: how far this joint may turn, so a knee cannot bend backwards. Drawn as arcs on the model." className="tactile flex w-full items-center gap-1" style={{ marginTop: 5, fontWeight: 700, color: limit ? "#5dffa8" : "#fff" }} onClick={() => setOpen((o) => ({ ...o, limits: !o.limits }))}>
               {open.limits ? <ChevronDown style={{ width: 12, height: 12 }} /> : <ChevronRight style={{ width: 12, height: 12 }} />}Limits{limit ? " on" : ""}
             </button>
@@ -238,10 +259,10 @@ export function RigBench({ stage, onClose }: { stage: () => ModelStage | null; o
         {(() => { const at = r.keys.findIndex((k) => Math.abs(k.t - view.time) < 0.02); return at >= 0 ? (
           <button type="button" data-rig-key-drop="" aria-label="Remove this key" title="Remove the key at this time" className="tactile inline-flex items-center" style={key} onClick={() => r.dropKey(at)}><Trash2 style={{ width: 11, height: 11 }} /></button>
         ) : null; })()}
-        <button type="button" data-rig-save="" disabled={!r.keys.length || saved === "saving"} title={r.keys.length ? "Save take: your keys become a clip in a NEW file beside the model (name.rig-01.glb). The model's own file is never changed." : "Save take needs a key first"} className="tactile inline-flex items-center gap-1" style={{ ...key, opacity: r.keys.length ? 1 : 0.4, background: "rgba(93,255,168,.22)", border: "1px solid rgba(93,255,168,.6)" }} onClick={() => void doSave()}><Save style={{ width: 12, height: 12 }} />{saved === "saving" ? "Saving…" : "Save take"}</button>
+        <button type="button" data-rig-save="" disabled={(!r.keys.length && !resized) || saved === "saving"} title={r.keys.length || resized ? "Save take: your keys become a clip, and resized parts keep their new size, in a NEW file beside the model (name.rig-01.glb). The model's own file is never changed." : "Save take needs a key or a resized part first"} className="tactile inline-flex items-center gap-1" style={{ ...key, opacity: r.keys.length || resized ? 1 : 0.4, background: "rgba(93,255,168,.22)", border: "1px solid rgba(93,255,168,.6)" }} onClick={() => void doSave()}><Save style={{ width: 12, height: 12 }} />{saved === "saving" ? "Saving…" : "Save take"}</button>
         {saved && saved !== "saving" ? (
           <span data-rig-saved={saved.ok ? saved.where : "no"} title={saved.ok && saved.skipped ? `${saved.skipped} moving bones were not found in the file and were left out` : undefined} className="truncate" style={{ maxWidth: 240, color: saved.ok ? "#5dffa8" : "#ff8a7a" }}>
-            {saved.ok ? (saved.where === "helper" ? `Saved as ${saved.name} (clip “${saved.clip}”)` : `Downloaded ${saved.name}: put it beside the model`) : saved.error}
+            {saved.ok ? (saved.where === "helper" ? `Saved as ${saved.name}${saved.clip ? ` (clip “${saved.clip}”)` : ""}${saved.resized ? `, ${saved.resized} resized` : ""}` : `Downloaded ${saved.name}: put it beside the model`) : saved.error}
           </span>
         ) : null}
       </div>

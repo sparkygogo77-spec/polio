@@ -24,7 +24,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as THREE from "three";
 import { Rig, mirrorName, plainName, sideOf } from "../src/features/rig/rigCore.ts";
-import { addClip, readGlb, writeGlb, nodesFor, takeName } from "../src/features/rig/glbTake.ts";
+import { addClip, readGlb, writeGlb, nodesFor, setScales, takeName } from "../src/features/rig/glbTake.ts";
 import { saveTake } from "../helper/server/takes.ts";
 
 let failed = 0, n = 0;
@@ -268,6 +268,26 @@ let clipOf;
   rig.undo(); rig.undo(); rig.undo();
   check("10 undo walks all the way back", worldOf(tipL.children[0]).distanceTo(before) < 1e-6);
   void shinR; void legR; void shinL;
+
+  /* 11: J, 3 Dec: "I should be able to resize any part of a model here once im done, ITS HITBOX SHOULD MATCH". */
+  rig.mirror = true;
+  const leg = rig.indexOf("leg_L"), twin = rig.indexOf("leg_R"), bodyI = rig.indexOf("body");
+  const hit0 = rig.hitboxes();
+  const tip0 = worldOf(tipL);
+  rig.begin(); rig.setSized(leg, 2); rig.commit("Resize left leg");
+  const hit1 = rig.hitboxes();
+  check("11 a part resizes, with what hangs on it, and its twin with it", near(rig.sized(leg)[0], 2) && near(rig.sized(twin)[1], 2) && worldOf(tipL).distanceTo(worldOf(legL)) > tip0.distanceTo(worldOf(legL)) * 1.9 && rig.resized().length === 2);
+  check("11 the hitbox matches: the resized part's capsule is twice as thick, the body's is as it was", near(hit1[leg].radius, hit0[leg].radius * 2, 1e-4) && near(hit1[twin].radius, hit0[twin].radius * 2, 1e-4) && near(hit1[bodyI].radius, hit0[bodyI].radius, 1e-6)
+    && hit1[leg].name === "leg_L" && hit1[leg].parent === bodyI && hit1.length === rig.count, `leg radius ${hit0[leg].radius.toFixed(3)} to ${hit1[leg].radius.toFixed(3)}`);
+  const shinHit0 = hit0[rig.indexOf("shin_L")], shinHit1 = hit1[rig.indexOf("shin_L")];
+  check("11 what hangs on a resized part has a bigger hitbox too, further out", near(shinHit1.radius, shinHit0.radius * 2, 1e-4) && Math.abs(shinHit1.a[0]) > Math.abs(shinHit0.a[0]) + 0.3);
+  const json = { asset: { version: "2.0" }, nodes: [{ name: "root" }, ...rig.bones.map((b) => ({ name: b.name, translation: [0, 0, 0] })), { name: "flat", matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] }], buffers: [{ byteLength: 4 }] };
+  const nodes = nodesFor(json, rig.bones.map((b) => b.name));
+  const out = setScales(writeGlb(json, new Uint8Array([1, 2, 3, 4])), [...rig.resized().map((s) => ({ node: nodes[s.bone], scale: s.scale })), { node: json.nodes.length - 1, scale: [2, 2, 2] }]);
+  const back = readGlb(out.glb);
+  check("11 a saved take keeps the new sizes in the file; a node it cannot size is counted, not broken", out.written === 2 && out.skipped === 1 && JSON.stringify(back.json.nodes[nodes[leg]].scale) === "[2,2,2]" && !back.json.nodes[nodes[bodyI]].scale && back.bin.slice(0, 4).join() === "1,2,3,4" && !back.json.nodes[json.nodes.length - 1].scale);
+  rig.undo();
+  check("11 undo puts the size back", near(rig.sized(leg)[0], 1) && near(rig.sized(twin)[0], 1) && near(rig.hitboxes()[leg].radius, hit0[leg].radius, 1e-6));
 }
 
 console.log(`\n${n - failed}/${n} passed`);

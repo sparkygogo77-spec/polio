@@ -7,10 +7,11 @@ import * as THREE from "three";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import type { ModelStage } from "@/features/models/viewer";
 import { Rig } from "./rigCore";
-import { addClip, nodesFor, readGlb, takeName } from "./glbTake";
+import { addClip, nodesFor, readGlb, setScales, takeName } from "./glbTake";
 
 export type RigTool = "pose" | "reach" | "weights";
-export type Saved = { ok: true; name: string; where: "helper" | "download"; clip: string; skipped: number } | { ok: false; error: string };
+export type RigMode = "rotate" | "translate" | "scale";
+export type Saved = { ok: true; name: string; where: "helper" | "download"; clip: string | null; resized: number; skipped: number } | { ok: false; error: string };
 
 const BONE = new THREE.Color("#9fd8ff"), PICKED = new THREE.Color("#ff9238"), TWIN = new THREE.Color("#5dffa8");
 const AXES = ["#ff5a6a", "#7dff7a", "#5aa8ff"];
@@ -44,8 +45,14 @@ export class RigView {
   readonly rig: Rig;
   readonly gizmo: TransformControls;
   tool: RigTool = "pose";
-  /** Pose tool: turn the bone, or move it. */
-  mode: "rotate" | "translate" = "rotate";
+  /** Pose tool: turn the bone, move it, or resize it. */
+  mode: RigMode = "rotate";
+  /** Live: the model plays and the skeleton moves with it (J: "atleast let me see in the workspace the live rigging"). */
+  live = false;
+  /** The hitbox drawn over the model: one capsule a bone, as ⚙ PHYSICS will take it. */
+  showHit = false;
+  private hits = new THREE.Group();
+  private liveRaf = 0;
   brush = { size: 0.15, strength: 0.25, add: true };
   time = 0;
   playing = false;
@@ -76,7 +83,8 @@ export class RigView {
     this.lines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x9fd8ff, transparent: true, opacity: 0.75, depthTest: false, toneMapped: false }));
     this.lines.renderOrder = 999; this.lines.frustumCulled = false; this.lines.raycast = () => {};
     this.handles.visible = false;
-    this.group.add(this.lines, this.dots, this.handles, this.arcs, this.target);
+    this.hits.matrixAutoUpdate = false;
+    this.group.add(this.lines, this.dots, this.handles, this.arcs, this.target, this.hits);
     this.group.name = "rig-view";
     st.scene.add(this.group);
     this.gizmo = new TransformControls(st.camera, st.renderer.domElement);
@@ -119,8 +127,42 @@ export class RigView {
     this.handles.geometry.setAttribute("color", new THREE.BufferAttribute(hcol, 3));
     this.handles.visible = this.tool === "reach";
     this.drawArcs();
+    this.drawHits();
     if (this.tool === "weights") this.colour();
     this.wake();
+  }
+  /** The hitbox: a green wire capsule round each bone, following pose and size. */
+  private drawHits() {
+    for (const c of [...this.hits.children]) { this.hits.remove(c); (c as THREE.Mesh).geometry.dispose(); }
+    if (!this.showHit) return;
+    this.hits.matrix.copy(this.rig.root.matrixWorld);
+    this.hits.matrixWorldNeedsUpdate = true;
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+    for (const h of this.rig.hitboxes()) {
+      a.fromArray(h.a); b.fromArray(h.b);
+      const len = a.distanceTo(b);
+      const m = new THREE.Mesh(new THREE.CapsuleGeometry(h.radius, len, 2, 8), this.hitMat);
+      m.position.copy(a).add(b).multiplyScalar(0.5);
+      if (len > 1e-6) m.quaternion.setFromUnitVectors(up, b.sub(a).normalize());
+      m.renderOrder = 997; m.frustumCulled = false; m.raycast = () => {};
+      this.hits.add(m);
+    }
+  }
+  private hitMat = new THREE.MeshBasicMaterial({ color: 0x5dffa8, wireframe: true, transparent: true, opacity: 0.45, depthTest: false, toneMapped: false });
+  setHit(on: boolean) { this.showHit = on; this.redraw(); this.onChange(); }
+  /** Live on: the model plays, the skeleton (and hitbox) follow it. Off, or a press on a bone: it holds still to pose. */
+  setLive(on: boolean) {
+    cancelAnimationFrame(this.liveRaf);
+    this.live = on;
+    this.st.paused = !on;
+    if (on) {
+      this.play(false);
+      this.gizmo.detach();
+      const tick = () => { if (!this.live || this.gone) return; this.rig.root.updateWorldMatrix(true, true); this.redraw(); this.liveRaf = requestAnimationFrame(tick); };
+      this.liveRaf = requestAnimationFrame(tick);
+    } else this.attach();
+    this.wake();
+    this.onChange();
   }
   /** The selected joint's limits: one arc for each axis it may turn round, from its least to its most. */
   private drawArcs() {
@@ -171,8 +213,9 @@ export class RigView {
     this.attach();
     this.redraw(); this.onChange();
   }
-  setMode(m: "rotate" | "translate") { this.mode = m; this.attach(); this.onChange(); }
+  setMode(m: RigMode) { this.mode = m; this.attach(); this.onChange(); }
   select(i: number) {
+    if (this.live) this.setLive(false);
     this.rig.selected = i >= 0 && i < this.rig.count ? i : -1;
     this.attach();
     this.redraw(); this.onChange();
@@ -180,7 +223,7 @@ export class RigView {
   private attach() {
     const b = this.rig.bones[this.rig.selected];
     this.gizmo.detach();
-    if (!b || this.tool === "weights") { this.wake(); return; }
+    if (!b || this.tool === "weights" || this.live) { this.wake(); return; }
     if (this.tool === "reach") {
       if (!this.rig.chain(this.rig.selected).length) { this.wake(); return; }
       this.target.position.setFromMatrixPosition(b.matrixWorld);
@@ -198,7 +241,7 @@ export class RigView {
     if (e.value) this.rig.begin();
     else {
       const name = this.rig.plain(this.rig.selected);
-      this.rig.commit(this.tool === "reach" ? `Reach ${name}` : this.mode === "rotate" ? `Turn ${name}` : `Move ${name}`);
+      this.rig.commit(this.tool === "reach" ? `Reach ${name}` : this.mode === "rotate" ? `Turn ${name}` : this.mode === "scale" ? `Resize ${name}` : `Move ${name}`);
       this.attach();
       this.onChange();
     }
@@ -312,20 +355,27 @@ export class RigView {
     try {
       const src = this.st.src;
       if (!src) return { ok: false, error: "this model has no file to make a take of" };
-      if (!this.rig.keys.length) return { ok: false, error: "No keys yet: pose a bone and press Key first" };
+      const sizes = this.rig.resized();
+      if (!this.rig.keys.length && !sizes.length) return { ok: false, error: "Nothing to save yet: pose a bone and press Key, or resize a part" };
       const url = new URL(src, location.href);
       const got = await fetch(url.href);
       if (!got.ok) return { ok: false, error: `the model's file did not open (${got.status})` };
-      const bytes = await got.arrayBuffer();
-      const clip = this.rig.clip(clipName);
+      let bytes = await got.arrayBuffer();
       const nodes = nodesFor(readGlb(bytes).json, this.rig.bones.map((b) => b.name));
-      const tracks = clip.tracks.map((t) => ({ node: nodes[t.bone]!, path: t.path, times: t.times, values: t.values }));
-      const out = addClip(bytes, clipName, tracks);
-      const skipped = tracks.length - out.written;
+      let skipped = 0, resized = 0;
+      /* Sizes first, for good (each part's own scale in the file); then the clip, when there are keys. */
+      if (sizes.length) { const s = setScales(bytes, sizes.map((x) => ({ node: nodes[x.bone]!, scale: x.scale }))); bytes = s.glb; resized = s.written; skipped += s.skipped; }
+      let out: { glb: ArrayBuffer; name: string | null } = { glb: bytes, name: null };
+      if (this.rig.keys.length) {
+        const tracks = this.rig.clip(clipName).tracks.map((t) => ({ node: nodes[t.bone]!, path: t.path, times: t.times, values: t.values }));
+        const c = addClip(bytes, clipName, tracks);
+        skipped += tracks.length - c.written;
+        out = c;
+      }
       const viaHelper = url.pathname === "/projects/model" && url.searchParams.get("project");
       if (viaHelper) {
         const r = await fetch(`${url.origin}/projects/take?project=${encodeURIComponent(url.searchParams.get("project")!)}&path=${encodeURIComponent(url.searchParams.get("path") ?? "")}`, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: out.glb }).catch(() => null);
-        if (r?.ok) { const j = (await r.json()) as { name: string }; return { ok: true, name: j.name, where: "helper", clip: out.name, skipped }; }
+        if (r?.ok) { const j = (await r.json()) as { name: string }; return { ok: true, name: j.name, where: "helper", clip: out.name, resized, skipped }; }
         if (r && r.status !== 404 && r.status !== 403 && r.status !== 405) return { ok: false, error: ((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? `the Helper answered ${r.status}` };
       }
       /* No Helper (or an older one): the take comes down as a file instead. */
@@ -335,13 +385,15 @@ export class RigView {
       a.download = name;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
-      return { ok: true, name, where: "download", clip: out.name, skipped };
+      return { ok: true, name, where: "download", clip: out.name, resized, skipped };
     } catch (e) { return { ok: false, error: String((e as Error).message) }; }
   }
 
   dispose() {
     this.gone = true;
     cancelAnimationFrame(this.raf);
+    cancelAnimationFrame(this.liveRaf);
+    this.hitMat.dispose();
     const el = this.st.renderer.domElement;
     el.removeEventListener("pointerdown", this.onDown, true);
     el.removeEventListener("pointermove", this.onPaint);

@@ -148,6 +148,24 @@ check("6. Save take writes a new file beside the model", files.length === 2 && !
 check("6. the take is the model with one more clip; the model's own file is unchanged", more && same);
 await shot("4-saved.png");
 
+/* 8: J, 3 Dec: "atleast let me see in the workspace the live rigging" · "I should be able to resize any part … ITS HITBOX SHOULD MATCH". */
+await page.locator("[data-rig-live]:visible").click();
+const liveA = await R("where", tip);
+const moved = await page.waitForFunction(([n, a]) => { const s = window.__rig.state(); const w = window.__rig.where(n); return s.live && Math.hypot(w[0] - a[0], w[1] - a[1], w[2] - a[2]) > 1e-3; }, [tip, liveA], { timeout: 60_000, polling: 200 }).then(() => true).catch(() => false);
+check("8. Live: the model plays and its skeleton moves with it", moved);
+await R("live", false);
+await page.locator("[data-rig-hitbox]:visible").click();
+const h0 = (await R("hitboxes")).find((h) => h.name === bone);
+await R("mirror", false);
+await R("select", bone);
+await R("size", bone, 2);
+const h1 = (await R("hitboxes")).find((h) => h.name === bone);
+const st8 = await R("state");
+check("8. a part resizes and its hitbox matches", st8.hitbox && st8.resized === 1 && Math.abs(h1.radius / h0.radius - 2) < 0.05 && /2\.00/.test(await page.locator("[data-rig-bone]:visible").innerText()), `${bone}: hitbox radius ${h0.radius.toFixed(3)} to ${h1.radius.toFixed(3)}`);
+const tune = await page.evaluate(() => { const t = window.__tune; if (!t) return null; const before = t.list("rig.").map((s) => s.key); t.set("rig.hitbox", false, "🦴 RIGBENCH test"); return { keys: before, off: window.__rig.state().hitbox === false }; });
+check("8. the rig's settings are in the live-tune list, and a chat can set one", !!tune && tune.keys.includes("rig.live") && tune.keys.includes("rig.hitbox") && tune.keys.includes("rig.mirror") && tune.off, JSON.stringify(tune));
+await shot("5-resized.png");
+
 /* 7 */
 await page.locator("[data-rig-close]:visible").click();
 await page.waitForTimeout(400);
