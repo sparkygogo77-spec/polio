@@ -1,0 +1,34 @@
+{
+  "commit": "lane",
+  "at": "2026-12-03T01:00:00Z",
+  "added": [
+    {
+      "words": "💾 Each sandbox is its own saved scene: its creatures, seed and place, each creature's senses and the fight settings stay with that sandbox only, come back after a reload, and a sandbox opened on another model starts with only that model (nothing from another sandbox appears in it)",
+      "where": "[data-scene-head]",
+      "open": [],
+      "in": "Model view (a creature's sandbox), the pane's head",
+      "explain": "You said your megalodon from another interface was bleeding into your sandbox and your picks weren't saving."
+    },
+    {
+      "words": "The sandbox has a name at the top of its pane (press it to rename) and a small menu: Save as, Open (your saved sandboxes, newest first) and Send (the sandbox as a file, with your words, to the coordinator); each save is kept by the Helper too, so a browser reset does not lose it",
+      "where": "[data-scene-menu]",
+      "open": [],
+      "in": "Model view (a creature's sandbox), the pane's head, where 'In this sandbox' was",
+      "explain": "You asked for a sandbox you can name, save, reopen and send."
+    },
+    {
+      "words": "A model you press anywhere (the C-Panel's rounds and files) joins the sandbox you are in, every time, instead of opening a sandbox of its own; pressing the sandbox's own first model just selects it",
+      "where": "[data-sandbox-strip]",
+      "open": [],
+      "in": "Model view (a creature's sandbox)",
+      "explain": "You said the models you clicked were creating new sandboxes instead of joining the one you were in."
+    },
+    {
+      "words": "Every model in the sandbox has a ✕ on its tile, the first one too: take the first out and the next one leads the sandbox; the orange model card in the coordinator panel no longer lists the open models (the sandbox pane holds them)",
+      "where": "[data-sandbox-delete]",
+      "open": [],
+      "in": "Model view (a creature's sandbox), In this sandbox; the coordinator panel's top card",
+      "explain": "You asked to remove the orange model count and make every model deletable, the main one included."
+    }
+  ]
+}

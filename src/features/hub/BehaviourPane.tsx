@@ -19,6 +19,7 @@ import type { Scene } from "@/features/creatures/scenes";
 import { Scenes, SizeSlider, Thoughts } from "@/features/creatures/ScenesPane";
 import { FightPane } from "@/features/creatures/FightPane";
 import { PlacePicker } from "@/features/creatures/PlacePicker";
+import { SceneHead } from "@/features/creatures/SceneHead";
 import { SensesPane } from "@/features/creatures/sensesPane";
 import { savedSize } from "@/features/creatures/sizes";
 import { postPress } from "@/features/markup/MarkupLayer";
@@ -58,6 +59,8 @@ export type Sandbox = {
   guest: (id: string) => Guest | null;
   /** 🌊 SIMVIEW3: a scenario button pressed for a model of the sandbox. */
   scene?: (id: string, s: Scene, part?: string) => void;
+  /** 💾 SCENEFILE: where everyone stands now, into the scene before a Save or Send. */
+  snap?: () => void;
 };
 
 function Thumb({ url, size }: { url: string; size: number | string }) {
@@ -325,8 +328,9 @@ function SandboxStrip({ sb, s, adding, onAdd, swapOpen, onSwap }: { sb: Sandbox;
   const species = useSpecies(s?.all, s?.project ?? "");
   return (
     <div data-sandbox-strip={sb.members.length} className="flex flex-col gap-1 rounded-md" style={{ padding: "6px 8px", background: "rgba(255,255,255,.04)", border: `1px solid ${EDGE}` }}>
-      <div className="flex items-center gap-1">
-        <b style={{ fontSize: 13 }}>In this sandbox</b><span style={{ color: DIM }}>{sb.members.length}</span>
+      <div className="flex items-start gap-1">
+        {/* 💾 SCENEFILE: the sandbox's name (press to rename) and its Save as / Open / Send menu. */}
+        <SceneHead count={sb.members.length} snap={sb.snap} />
         <button type="button" data-sandbox-add="" aria-expanded={adding} onClick={onAdd} title="Put any model (any animal, any round) into this sandbox"
           className="tactile ml-auto inline-flex items-center gap-1 rounded-md px-1.5" style={{ height: 22, color: INK, background: adding ? "rgba(127,212,255,.16)" : "rgba(255,255,255,.08)", border: `1px solid ${adding ? "rgba(127,212,255,.6)" : EDGE}`, font: "inherit" }}><Plus className="size-3.5" />Add a model</button>
       </div>
@@ -339,13 +343,19 @@ function SandboxStrip({ sb, s, adding, onAdd, swapOpen, onSwap }: { sb: Sandbox;
           return (
             /* 🦶 GROUNDUP (J: "make the swap button of the model the same one as the preview box"): the tile is the Swap:
                a press opens its pane, a press on the open one opens every take of that animal to swap it for. */
-            <button type="button" key={m.id} data-sandbox-member={m.id} data-sandbox-swap={on && i > 0 ? m.id : undefined} data-sim-swap={on && i === 0 ? "" : undefined} data-mob-name={sw?.name ?? ""} aria-pressed={on} aria-expanded={on ? open : undefined}
+            /* 💾 SCENEFILE (J, 3 Dec 01:40: "make every model deletable including the main first one"): a ✕ on every tile. */
+            <div key={m.id} className="relative min-w-0">
+            <button type="button" data-sandbox-member={m.id} data-sandbox-swap={on && i > 0 ? m.id : undefined} data-sim-swap={on && i === 0 ? "" : undefined} data-mob-name={sw?.name ?? ""} aria-pressed={on} aria-expanded={on ? open : undefined}
               title={on ? `${sw?.words ?? m.name}: press to swap it for another take of the same animal (it keeps its place)` : `${sw?.words ?? m.name}: its pane (or click it in the sandbox)`} onClick={() => (on ? onSwap(id) : sb.select(m.id))}
               className="tactile flex min-w-0 flex-col items-center gap-0.5 rounded-md" style={{ padding: 3, color: on ? INK : DIM, background: open ? "rgba(127,212,255,.28)" : on ? "rgba(127,212,255,.18)" : "transparent", border: `1px solid ${on ? "rgba(127,212,255,.6)" : EDGE}`, font: "500 10px Inter, system-ui, sans-serif", cursor: "pointer" }}>
               <PoseThumb url={m.url} fallback={s ? s.pic(pathOf(m.url)) : undefined} size={56} />
               <span style={{ width: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "center" }}>{sw?.name ?? m.name}</span>
               {on ? <span data-tile-swap="" style={{ fontSize: 9.5, color: open ? INK : DIM }}>Swap ▾</span> : null}
             </button>
+            <button type="button" data-sandbox-delete={id} aria-label={`Take ${sw?.name ?? m.name} out of the sandbox`} title={i === 0 ? `Take ${sw?.name ?? m.name} out (the next model leads the sandbox; the last one closes it)` : `Take ${sw?.name ?? m.name} out of the sandbox`}
+              onClick={(e) => { e.stopPropagation(); sb.remove(id); }}
+              className="tactile absolute inline-flex items-center justify-center rounded-full" style={{ top: 2, right: 2, width: 16, height: 16, padding: 0, color: INK, background: "rgba(10,6,20,.75)", border: `1px solid ${EDGE}`, cursor: "pointer" }}><X className="size-2.5" /></button>
+            </div>
           );
         })}
       </div>

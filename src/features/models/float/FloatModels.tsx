@@ -41,12 +41,13 @@ import { BlenderTools } from "./BlenderTools";
 import { TuneButton } from "@/features/tune/TunePanel";
 import { BehaviourPane, type Sandbox } from "@/features/hub/BehaviourPane";
 import { useSandbox } from "@/features/creatures/sandbox";
+import { fileName as sceneFileName } from "@/features/creatures/scenefile";
 import { sameFile, takeSpawn, useSpawn } from "../spawn";
 import { simFor } from "@/features/hub/hubData";
 import { pathOf } from "@/features/hub/simStudio";
 import { glowUrl } from "@/features/hub/glow";
 import { linkStep, shareFrames, trioStep, useCompare } from "../split/compare";
-import { addFloating, bringToCentre, centreOf, focusOf, readCameraWith, takeCarried, loadFloating, moveFloating, registerSink, removeFloating, selectFloating, setStageBg, settleFloating, keepView, readView, keepMarks, readMarks, takePendingView, useLostView, STAGE_BGS, bgFill, sourceOf, stepModel, useFloatModels, viewModel, type FloatModel, type FloatSource } from "./store";
+import { addFloating, bringToCentre, centreOf, focusOf, readCameraWith, takeCarried, loadFloating, moveFloating, registerSink, removeFloating, selectFloating, setStageBg, settleFloating, keepView, readView, keepMarks, readMarks, takePendingView, useLostView, STAGE_BGS, bgFill, sourceOf, stepModel, stepHooks, useFloatModels, viewModel, type FloatModel, type FloatSource } from "./store";
 import { boardHooks } from "./hooks/board";
 import { marksHooks } from "./hooks/marks";
 import { flyHooks } from "./hooks/fly";
@@ -75,16 +76,23 @@ let pageNow: () => Box | null = () => null;
  */
 function toSandbox(src: FloatSource): string | null {
   const sb = useSandbox.getState();
-  if (!sb.main || !src.url || src.url === sb.main || (src.ext && src.ext !== "glb")) return null;
+  if (!sb.main || !src.url || (src.ext && src.ext !== "glb")) return null;
   const fm = useFloatModels.getState();
-  const head = fm.models.find((x) => x.url === sb.main);
-  if (!head || !fm.columns.some((c) => c.kind === "model" && c.id === head.id) || !live.get(head.id)?.stage.worldState()) return null;
-  const had = sb.guests.find((g) => g.url === src.url);
+  /* 💾 SCENEFILE: the sandbox belongs to one view (its scene), not to every view of the same model. */
+  const head = fm.models.find((x) => x.id === sb.view) ?? fm.models.find((x) => x.url === sb.main);
+  /* 💾 SCENEFILE (J, 3 Dec 01:40: "the models im clicking here are creating new sandboxes instead of adding the models
+     to the existing one"): the sandbox's own view takes it whenever it is open, its world built or not. */
+  if (!head || !live.get(head.id)) return null;
+  if (sameFile(src.url, sb.main)) { sb.select("main"); return head.id; }
+  const had = sb.guests.find((g) => sameFile(g.url, src.url!));
   if (had) sb.select(had.id); else sb.add({ name: src.name, url: src.url });
   return head.id;
 }
 
 /** 🧩 STAGESPLIT: what the hook groups in `float/hooks/` borrow from this file. */
+/* 💾 SCENEFILE: a sandbox's view stepped to another take or file keeps its sandbox. */
+if (typeof window !== "undefined" && !stepHooks.length) stepHooks.push((from, to) => useSandbox.getState().carry(from, to));
+
 function hookCtx(page: () => Box | null) {
   return { live, page, toSandbox };
 }
@@ -288,8 +296,27 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
   const paneOn = ctrl && !desk;
   const [statusLine, setStatusLine] = React.useState("");
   /* 🌊 SIMVIEW2 step 0: the sandbox this model heads (its guests live in its world), and its behaviour panes. */
-  const sbMain = useSandbox((x) => x.main), sbGuests = useSandbox((x) => x.guests), sbSel = useSandbox((x) => x.selected);
-  const inSandbox = ctrl && !!m.url && sbMain === m.url;
+  const sbView = useSandbox((x) => x.view), sbGuests = useSandbox((x) => x.guests), sbSel = useSandbox((x) => x.selected), sbRev = useSandbox((x) => x.rev);
+  /* 💾 SCENEFILE (J: "my megaladon from another interface is bleeding into my sandbox"): the view in control holds its
+     own scene; another view (another interface) starts with only its own model. */
+  React.useEffect(() => { if (ctrl && m.url) useSandbox.getState().bind(m.id, m.url, m.name); }, [ctrl, m.id, m.url, m.name]);
+  const inSandbox = ctrl && !!m.url && sbView === m.id;
+  /* 💾 A scene opened here whose first model is another file: the view steps to that file (its creatures stay). */
+  const sbMain = useSandbox((x) => x.main);
+  React.useEffect(() => {
+    const main = useSandbox.getState().main;
+    if (!inSandbox || !main || !m.url || sameFile(main, m.url)) return;
+    stepModel(m.id, { name: sceneFileName(main), url: main, project: m.project, ext: "glb" }, pageNow());
+  }, [inSandbox, sbMain, m.url, m.id, m.project]);
+  /* 💾 The scene's picks go on the stage when it is bound or opened; J's changes on the stage come back into the scene. */
+  React.useEffect(() => {
+    const st = getStage();
+    if (!inSandbox || !session || !st) return;
+    const p = useSandbox.getState().picks;
+    st.setPicks({ senses: p.senses, tune: p.tune, shake: p.shake });
+    st.onPicks = (p) => useSandbox.getState().capture(p);
+    return () => { if (st.onPicks) st.onPicks = undefined; };
+  }, [inSandbox, session, sbRev, getStage]);
   const guestKey = inSandbox ? JSON.stringify(sbGuests) : "[]";
   React.useEffect(() => {
     const st = getStage();
@@ -305,11 +332,32 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
     members: [{ id: "main", name: m.name, url: m.url }, ...(inSandbox ? sbGuests : [])],
     selected: inSandbox ? sbSel : "main",
     select: (id) => useSandbox.getState().select(id),
-    add: (src) => { const sb = useSandbox.getState(); if (sb.main !== m.url) sb.open(m.url!, []); useSandbox.getState().add(src); },
+    add: (src) => { useSandbox.getState().add(src); },
     swap: (id, src) => useSandbox.getState().swap(id, src),
-    remove: (id) => useSandbox.getState().remove(id),
+    /* 💾 SCENEFILE (J: "make every model deletable including the main first one"): the first one out, the next one
+       leads the sandbox (the view steps to it); the last one out closes the view. */
+    remove: (id) => {
+      const sb = useSandbox.getState();
+      if (id !== "main") { sb.remove(id); return; }
+      const next = inSandbox ? sb.guests[0] : undefined;
+      if (!next) { removeFloating(m.id); return; }
+      sb.remove(next.id);
+      sb.setMain(next.url);
+    },
     guest: (id) => getStage()?.guest(id) ?? null,
     scene: (id, s, part) => { getStage()?.doScene(id, s, part); },
+    /* 💾 SCENEFILE: where each creature stands now, the camera and the place, into the scene before a Save or a Send. */
+    snap: () => {
+      const st = getStage();
+      if (!st || !inSandbox) return;
+      const w = st.worldState();
+      const v3 = (a: readonly number[] | null | undefined) => (a && a.length >= 3 ? [a[0]!, a[1]!, a[2]!] as [number, number, number] : null);
+      useSandbox.getState().capture({
+        place: st.placeNow(),
+        camera: w && v3(w.camera) && v3(w.look) ? { at: v3(w.camera)!, look: v3(w.look)! } : null,
+        creatures: [{ id: "main", at: v3(st.whereIs("main")), size: st.sizeNow() }, ...st.guestsState().map((g) => ({ id: g.id, at: v3(g.at), heading: g.heading, size: g.size }))],
+      });
+    },
   } : undefined;
   /* 🦶 GROUNDUP (J: "force the crab to do one of the questions or spawn in a model starting with the animation i clicked
      on"): a question's Spawn / Do it. The model view holding the sandbox takes it first (another waits a moment): the
@@ -330,7 +378,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
         return;
       }
       if (!takeSpawn(spawnAt)) return;
-      if (useSandbox.getState().main !== m.url) useSandbox.getState().open(m.url!, []);
+      if (useSandbox.getState().view !== m.id) useSandbox.getState().bind(m.id, m.url!, m.name);
       const had = useSandbox.getState().guests.find((g) => sameFile(g.url, a.url));
       if (had) { useSandbox.getState().select(had.id); st?.startWith(had.id, a.clip); return; }
       const id = useSandbox.getState().add({ name: a.name, url: a.url });

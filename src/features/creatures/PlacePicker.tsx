@@ -11,6 +11,7 @@ import type { Atlas, AtlasSpot, PlaceFile } from "./place";
 import { slotStates, type Pick, type SpiderTable } from "./spiderBiome";
 import SPIDER_TABLE from "@/data/spider-biomes.json";
 import { BIOME_COLOUR, generatePlace, heightAt, seedAtlas, seedOf, SEA } from "./biomegen";
+import { useSandbox } from "./sandbox";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)";
 export const DEFAULT_SEED = "18";
@@ -25,7 +26,8 @@ export function loadPlaceFile(id: string): Promise<PlaceFile | null> {
   return files.get(id)!;
 }
 const SEED_KEY = "polio.sandbox.seed.v1";
-const readSeed = () => { try { return localStorage.getItem(SEED_KEY) || DEFAULT_SEED; } catch { return DEFAULT_SEED; } };
+/* 💾 SCENEFILE: the seed, the place and its size are the sandbox's own (its scene), not one for every sandbox. */
+const readSeed = () => useSandbox.getState().picks.seed || DEFAULT_SEED;
 
 type View = { seed: string; real: boolean; spots: AtlasSpot[]; map: string; x0: number; z0: number; size: number };
 
@@ -51,20 +53,31 @@ export function PlacePicker({ stage }: { stage: () => ModelStage | null }) {
   const [real, setReal] = React.useState<Atlas | null | undefined>(undefined);
   const [seed, setSeed] = React.useState(readSeed);
   const [typed, setTyped] = React.useState(seed);
-  const [size, setSize] = React.useState(128);
+  const [size, setSize] = React.useState(() => useSandbox.getState().picks.worldSize ?? 128);
   const [now, setNow] = React.useState<string | null>(() => stage()?.placeNow?.() ?? null);
   const [busy, setBusy] = React.useState("");
   const [map, setMap] = React.useState(false);
   const [pick, setPick] = React.useState<Pick | null>(() => stage()?.spiderPick ?? null);
   React.useEffect(() => { let on = true; void loadAtlas().then((a) => { if (on) setReal(a); }); return () => { on = false; }; }, []);
+  /* 💾 another scene opened in this view: its seed and size come with it */
+  const rev = useSandbox((x) => x.rev), sceneSeed = useSandbox((x) => x.picks.seed), scenePlace = useSandbox((x) => x.picks.place);
+  React.useEffect(() => { const p = useSandbox.getState().picks; setSeed(p.seed || DEFAULT_SEED); setTyped(p.seed || DEFAULT_SEED); if (p.worldSize) setSize(p.worldSize); }, [rev, sceneSeed]);
   const view: View | null = React.useMemo(() => {
     if (real === undefined) return null;
     if (real) return { seed: real.seed, real: true, spots: real.spots, map: `/places/${real.map.file}`, x0: real.map.x0, z0: real.map.z0, size: real.map.size };
     return seededView(seed);
   }, [real, seed]);
+  /* 💾 the scene's place comes back when it is reopened (or the page reloaded) */
+  const goRef = React.useRef<(id: string) => Promise<void>>(async () => {});
+  React.useEffect(() => {
+    if (!view || !scenePlace || busy) return;
+    const st = stage();
+    if (!st || st.placeNow?.() === scenePlace || !view.spots.some((x) => x.id === scenePlace)) return;
+    void goRef.current(scenePlace);
+  }, [view, scenePlace, rev, stage]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!view) return null;
   const go = async (id: string) => {
-    if (id === "") { stage()?.loadPlace(null); setNow(null); setPick(null); return; }
+    if (id === "") { stage()?.loadPlace(null); setNow(null); setPick(null); useSandbox.getState().capture({ place: null }); return; }
     const s = view.spots.find((x) => x.id === id);
     if (!s) return;
     setBusy(id);
@@ -76,9 +89,10 @@ export function PlacePicker({ stage }: { stage: () => ModelStage | null }) {
       f = generatePlace(view.seed, s.x, s.z, size, { id: `${view.seed}:${id}`, name: s.name, note: s.note, floor: cave ? Math.min(SEA - 20, heightAt(sd, s.x, s.z) - 60) : undefined });
     }
     setBusy("");
-    if (f && stage()?.loadPlace(f, view.real ? s.mobs : undefined)) { setNow(id); setPick(stage()?.spiderPick ?? null); }
+    if (f && stage()?.loadPlace(f, view.real ? s.mobs : undefined)) { setNow(id); setPick(stage()?.spiderPick ?? null); useSandbox.getState().capture({ place: id, worldSize: size }); }
   };
-  const reseed = (v: string) => { const t = v.trim() || DEFAULT_SEED; setSeed(t); setTyped(t); setNow(null); try { localStorage.setItem(SEED_KEY, t); } catch { /* private window */ } };
+  goRef.current = go;
+  const reseed = (v: string) => { const t = v.trim() || DEFAULT_SEED; setSeed(t); setTyped(t); setNow(null); useSandbox.getState().capture({ seed: t }); try { localStorage.setItem(SEED_KEY, t); } catch { /* private window */ } };
   const spot = view.spots.find((s) => s.id === now);
   const box = { height: 24, color: INK, background: "rgba(255,255,255,.06)", border: `1px solid ${EDGE}`, font: "inherit" } as const;
   return (
@@ -99,7 +113,7 @@ export function PlacePicker({ stage }: { stage: () => ModelStage | null }) {
           <input data-place-seed="" value={typed} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") reseed(typed); }} onBlur={() => { if (typed !== seed) reseed(typed); }}
             className="min-w-0 flex-1 rounded-md" style={{ ...box, padding: "0 6px", minWidth: 72 }} />
           <button type="button" data-place-random="" onClick={() => reseed(String(Math.floor(Math.random() * 1e9)))} className="tactile rounded-md" style={{ ...box, padding: "0 6px", flex: "none" }}>Random</button>
-          <select data-place-size="" value={size} onChange={(e) => setSize(Number(e.target.value))} title="How many blocks across a place is" className="rounded-md" style={box}>
+          <select data-place-size="" value={size} onChange={(e) => { setSize(Number(e.target.value)); useSandbox.getState().capture({ worldSize: Number(e.target.value) }); }} title="How many blocks across a place is" className="rounded-md" style={box}>
             {[96, 128, 192, 256].map((n) => <option key={n} value={n}>{n}</option>)}
           </select>
         </div>

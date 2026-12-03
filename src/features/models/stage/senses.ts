@@ -6,7 +6,7 @@
 import { type V3 } from "@/features/hub/simRules";
 import * as THREE from "three";
 import { STAGE_PIECE, type Other } from "@/features/creatures/guest";
-import { holdOn, massOf, ringsOf } from "@/features/creatures/fight";
+import { holdOn, massOf, ringsOf, SHAKE_MODES, type ShakeMode } from "@/features/creatures/fight";
 import { MC_TUNE, TUNE, perceive, sensesDefault, sensesOf, setTune, type Blockers, type SenseOverride, type Senses, type Tune } from "@/features/creatures/senses";
 import { PlaceWorld } from "../placeWorld";
 import { rigOf, shapeOf, type Shape } from "@/features/creatures/sensesBody";
@@ -161,13 +161,23 @@ export function setSense(this: ModelStage, id: string, o: SenseOverride | null) 
   if (o === null) delete this.senseOver[c.key];
   else { const n = { ...this.senseOver[c.key], ...o }; for (const k of Object.keys(n) as (keyof SenseOverride)[]) if (!(typeof n[k] === "number" && isFinite(n[k]!))) delete n[k]; this.senseOver[c.key] = n; }
   try { localStorage.setItem("polio.sandbox.senses.v1", JSON.stringify(this.senseOver)); } catch { /* this visit only */ }
+  this.onPicks?.({ senses: JSON.parse(JSON.stringify(this.senseOver)) as Record<string, Record<string, number>> });
   this.shapes.delete(id); this.wakeFights(); this.dirty = true;
+}
+
+/** 💾 SCENEFILE: a scene's own senses, fight settings and shake on this stage (nothing of another sandbox stays). */
+export function setPicks(this: ModelStage, p: { senses: Record<string, SenseOverride>; tune: Partial<Tune>; shake: string }) {
+  this.senseOver = JSON.parse(JSON.stringify(p.senses ?? {})) as Record<string, SenseOverride>;
+  setTune(MC_TUNE); setTune(p.tune ?? {});
+  this.shakeMode = (SHAKE_MODES as string[]).includes(p.shake) ? (p.shake as ShakeMode) : "full";
+  this.shapes.clear(); this.wakeFights(); this.dirty = true;
 }
 
 /** The Fights panel's Settings (null: back to Minecraft's). */
 export function setTuning(this: ModelStage, t: Partial<Tune> | null) {
   if (t === null) setTune(MC_TUNE); else setTune(t);
   try { localStorage.setItem("polio.sandbox.tune.v1", JSON.stringify(TUNE)); } catch { /* this visit only */ }
+  this.onPicks?.({ tune: { ...TUNE } });
   this.shapes.clear(); this.wakeFights(); this.dirty = true;
 }
 
