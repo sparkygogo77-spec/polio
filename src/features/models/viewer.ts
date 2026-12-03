@@ -26,7 +26,7 @@ import { Pace, Sun, SUN_DIR, watchInFrame } from "./engine/sun";
 import { GenWorld } from "./genWorld";
 import { PlaceWorld } from "./placeWorld";
 import type { PlaceFile } from "@/features/creatures/place";
-import { Guest, HeadLook, STAGE_PIECE, bodyRadius, footGap, mergeParts, setPieces, type Blow, type Foe, type GuestState, type Other } from "@/features/creatures/guest";
+import { Bend, Guest, HeadLook, STAGE_PIECE, bodyRadius, contactGap, footGap, mergeParts, setPieces, type Blow, type Foe, type GuestState, type Other } from "@/features/creatures/guest";
 import { CONTACT, SHAKE_MODES, closeGap, contactOf, fleshGap, holdOn, knockOf, makeFighter, massOf, reachNow, ringsOf, shakeAt, strikeGap, tipOf, waveOf, windUpOf, type FightEvent, type Fighter, type ShakeMode } from "@/features/creatures/fight";
 import { MC_TUNE, TUNE, perceive, sensesDefault, sensesOf, setTune, type SenseOverride, type Senses, type Tune } from "@/features/creatures/senses";
 import { rigOf, shapeOf, type Shape } from "@/features/creatures/sensesBody";
@@ -410,7 +410,7 @@ export class ModelStage {
       if (this.replaying) this.stepReplay(real / this.slowBy);
       this.mainHead?.restore();
       const held = this.paused || !!this.replaying;
-      if (this.mixer && !held) { this.mixer.update(real); this.dirty = true; }
+      if (this.mixer && !held) { this.mainBend?.undo(); this.mixer.update(real); this.dirty = true; }
       if (this.life && !held) { this.stepLife(real); this.stepMainTask(real); this.stepMainFall(real); }
       if (this.guests.length && !held) this.stepGuests(real);
       if (this.world && (this.ringIds.size || this.waves.length || this.shakeAmp > 0.001)) this.drawFightRings(held ? 0 : real);
@@ -665,6 +665,7 @@ export class ModelStage {
     wearJSpider(root as unknown as Parameters<typeof wearJSpider>[0]);
     this.mainHead = new HeadLook(body);
     this.mainR = bodyRadius(body, props);
+    this.mainBend = null;
     this.world = { env, person, look: body, last: restAt.clone(), base: root.position.clone(), bounds, margin: Math.min(6, Math.max(1, Math.max(span.x, span.z) * 0.35)), low: Math.max(0.2, Math.min(restAt.y - own.min.y, span.y * 0.5)), grounds: new Map(), follow: restAt.toArray() as V3, sway: Math.min(6, Math.max(1.5, Math.max(span.x, span.y, span.z) * 0.4)), hurtAt: -1, back: null, reds: new Map(), water: w.water, props, clips: mergeParts(this.clips), moves: {}, sky, deep, under: new THREE.FogExp2(deep.getHex(), 0.014), far: new THREE.Fog(sky.getHex(), 90, 320) };
     const at = body.getWorldPosition(new THREE.Vector3());
     const size = Math.min(60, Math.max(4, new THREE.Box3().setFromObject(body).getSize(new THREE.Vector3()).length()));
@@ -1204,6 +1205,13 @@ export class ModelStage {
     return Math.round((root.position.y + footGap(root, w.look, w.props) - g) * 100) / 100;
   }
   /** Each guest's lowest foot above the ground (tests). */
+  /** 🦶 GROUNDUP (tests): where the first model's loop and each guest's clip are (seconds). */
+  clipTimes() { const f = this.followId; this.followId = "main"; const main = this.timeline()?.time ?? null; this.followId = f; return { main, guests: Object.fromEntries(this.guests.map((g) => [g.id, g.clipTime()?.time ?? null])), all: this.rewindAll }; }
+  /** 🦶 GROUNDUP (tests): each one's lowest contact above the ground under that part, measured on the pose drawn now. */
+  contacts(): { main: number | null; guests: Record<string, { gap: number | null; inWater: boolean; state: string; doing: string; hop: number }> } {
+    const ground = (x: number, z: number) => this.groundAt(x, z), w = this.world, r = (v: number | null) => (v === null ? null : Math.round(v * 100) / 100);
+    return { main: w && this.root ? r(contactGap(this.root, w.look, w.props, ground)) : null, guests: Object.fromEntries(this.guests.map((g) => [g.id, { gap: r(g.contact(ground)), inWater: g.inWater(ground), state: g.state, doing: g.stateNow().doing, hop: Math.round((g.fighter?.y ?? 0) * 100) / 100 }])) };
+  }
   guestFeet(): Record<string, number | null> { return Object.fromEntries(this.guests.map((g) => [g.id, g.feet((x, z) => this.groundAt(x, z))])); }
   /** The model the camera goes with: "main" or a guest's id (the one selected in the pane). */
   private followId = "main";
@@ -1245,6 +1253,8 @@ export class ModelStage {
       this.guests.push(g);
       const gen = this.gen;
       if (gen) g.wet = { water: (x, z) => gen.waterAt(x, z), nearest: (x, z, deep) => gen.nearestWater(x, z, deep) };
+      const first = this.startClips.get(g.id);
+      if (first) { this.startClips.delete(g.id); window.setTimeout(() => g.play(first), 60); }
       /* 🌊 SIMVIEW3 (J: "size needs to be saved"): the size J last gave this model, in any sandbox. */
       const saved = savedSize(g.url);
       if (saved) g.setSize(saved);
@@ -2061,6 +2071,7 @@ export class ModelStage {
       const raw = w.look.getWorldPosition(new THREE.Vector3());
       const kept = keepInBox(raw.toArray() as V3, w.bounds, w.margin, this.groundAt(raw.x, raw.z), w.low);
       if (kept[0] !== raw.x || kept[1] !== raw.y || kept[2] !== raw.z) { root.position.add(new THREE.Vector3(...kept).sub(raw)); root.updateMatrixWorld(true); }
+      this.standMain();
     }
     const here = w.look.getWorldPosition(new THREE.Vector3());
     /* J: "the screen shouldn't move with the animation": the camera stays put while the body sways near its spot and is
@@ -2096,6 +2107,40 @@ export class ModelStage {
       const on = [...acts(this.mixer), ...(this.life ? acts(this.life.layer) : [])].filter((a) => a.isRunning() || (a.paused && a.enabled)).map((a) => a.getClip());
       for (const o of w.props) { const n = THREE.PropertyBinding.sanitizeNodeName(o.name); o.visible = on.some((c) => c.tracks.some((t) => t.name.startsWith(`${n}.`))); }
     }
+  }
+
+  /** 🦶 GROUNDUP (J: "spawn in a model starting with the animation i clicked on"): a guest that is still loading starts on this clip. */
+  private startClips = new Map<string, string>();
+  /** 🦶 GROUNDUP: a model of the sandbox does a clip now ("main" or a guest's id); a guest still loading starts on it. */
+  startWith(id: string, clip: string) {
+    if (id === "main") { this.doClip(clip); return; }
+    const g = this.guest(id);
+    if (g) g.play(clip); else this.startClips.set(id, clip);
+    this.dirty = true;
+  }
+  /** 🦶 GROUNDUP: the dock's rewind moves every model of the sandbox (All) or only the one whose pane is open. */
+  rewindAll = false;
+  /** 🦶 GROUNDUP: the sandbox has more than one model (the dock then shows This one / All). */
+  hasGuests() { return this.guests.length > 0; }
+  /** 🦶 GROUNDUP: the first model's long body bends over the hills (made with its world). */
+  private mainBend: Bend | null = null;
+  /** 🦶 GROUNDUP: its lowest contact's height above the ground under that part, after it was stood (tests). */
+  mainGap: number | null = null;
+  /**
+   * 🦶 GROUNDUP (J, 2 Dec: "these snakes ( they are floating at some point in their animations"): in a generated world the
+   * first model stands on the ground under its contact parts every frame (its long body bent over the hills), its lowest
+   * contact touching; one that swims is only kept out of the bed. Falling, it is left to fall.
+   */
+  private standMain() {
+    const w = this.world, root = this.root, L = this.life;
+    if (!w || !root || !this.gen || this.fallMain) return;
+    const ground = (x: number, z: number) => this.groundAt(x, z), floor = !!L?.floor;
+    if (floor) { this.mainBend ??= new Bend(w.look); this.mainBend.apply(root, ground, w.base); }
+    const gap = contactGap(root, w.look, w.props, ground);
+    if (gap === null) { this.mainGap = null; return; }
+    const d = floor ? -gap : Math.max(0, -gap);
+    root.position.y += d; root.updateMatrixWorld(true);
+    this.mainGap = Math.round((gap + d) * 100) / 100;
   }
 
   /** 🎬 SIMSTUDIO part 2: the scene's ground (not water) under a spot, asked once per 2-block cell. */
@@ -2412,6 +2457,10 @@ export class ModelStage {
 
   /** 🏮 MODELBOARD: the loop's length and where it is (seconds): the longest clip, else the charge. Null when nothing moves. */
   timeline(): { time: number; duration: number; paused: boolean } | null {
+    /* 🦶 GROUNDUP (J: "the dock is disconnected when i rewind it while im on the titanaboa pane"): with another model's
+       pane open the dock follows what that one plays. */
+    const g = this.followId !== "main" ? this.guest(this.followId) : null;
+    if (g) { const c = g.clipTime(); if (c) return { ...c, paused: this.paused }; }
     const longest = this.clips.reduce<THREE.AnimationClip | null>((a, c) => (!a || c.duration > a.duration ? c : a), null);
     if (longest && longest.duration > 0) return { time: this.mixer?.existingAction(longest)?.time ?? 0, duration: longest.duration, paused: this.paused };
     if (this.charge) return { time: (this.charge.state() as unknown as { time: number }).time, duration: this.charge.duration, paused: this.paused };
@@ -2883,6 +2932,12 @@ export class ModelStage {
 
   /** 🏮 MODELBOARD: puts every clip (and the charge) at one time, playing or paused. */
   seek(seconds: number) {
+    /* 🦶 GROUNDUP (J: "it is reversing only for hte crab which it should be associated or ALL of them i shoud be able to
+       toggle"): "This one" moves only the model whose pane is open; "All" moves every model of the sandbox together. */
+    const ground = (x: number, z: number) => this.groundAt(x, z);
+    const one = this.followId !== "main" ? this.guest(this.followId) : null;
+    if (this.rewindAll) for (const g of this.guests) g.seekTo(seconds, ground);
+    else if (one) { one.seekTo(seconds, ground); this.dirty = true; return; }
     if (this.mixer) {
       for (const c of this.clips) {
         const a = this.mixer.existingAction(c);

@@ -51,6 +51,113 @@ export function footGap(root: THREE.Object3D, body: THREE.Object3D, skip: readon
   return box.isEmpty() ? 0 : box.min.y - root.position.y;
 }
 
+type Ground = (x: number, z: number) => number | null;
+/** Its parts' boxes as posed now (body meshes only: props, set pieces and hanging lines left out). */
+function partBoxes(root: THREE.Object3D, body: THREE.Object3D, skip: readonly THREE.Object3D[]): THREE.Box3[] {
+  root.updateMatrixWorld(true);
+  const out: THREE.Box3[] = [];
+  body.traverseVisible((o) => {
+    if (!(o as THREE.Mesh).isMesh || HANGS.test(o.name)) return;
+    for (let p: THREE.Object3D | null = o; p && p !== root; p = p.parent) if (skip.includes(p) || HANGS.test(p.name)) return;
+    const b = new THREE.Box3().setFromObject(o, false);
+    if (!b.isEmpty()) out.push(b);
+  });
+  return out;
+}
+/** The highest ground under a box (its middle, and its corners when it is wider than a block). */
+function groundUnder(b: THREE.Box3, ground: Ground): number | null {
+  const cx = (b.min.x + b.max.x) / 2, cz = (b.min.z + b.max.z) / 2;
+  let g = ground(cx, cz);
+  if (b.max.x - b.min.x > 1 || b.max.z - b.min.z > 1)
+    for (const [x, z] of [[b.min.x, b.min.z], [b.min.x, b.max.z], [b.max.x, b.min.z], [b.max.x, b.max.z]] as const) { const h = ground(x, z); if (h !== null && (g === null || h > g)) g = h; }
+  return g;
+}
+/**
+ * 🦶 GROUNDUP (J, 2 Dec: "these snakes ( they are floating at some point in their animations"): how far its contact parts
+ * stand above the ground under each of them, as posed now: the smallest gap over its parts (feet, belly segments, tail),
+ * each against the ground under that part, not under the origin. 0 = the lowest contact touches; null = no ground found.
+ */
+export function contactGap(root: THREE.Object3D, body: THREE.Object3D, skip: readonly THREE.Object3D[], ground: Ground): number | null {
+  let best = Infinity;
+  for (const b of partBoxes(root, body, skip)) { const g = groundUnder(b, ground); if (g !== null) best = Math.min(best, b.min.y - g); }
+  return best === Infinity ? null : best;
+}
+/**
+ * 🦶 GROUNDUP: a long body made of many segments (a snake's `_seg_N` parts, siblings under one motion node) follows the
+ * land: after the clip has posed it, each segment is raised or lowered by the land's rise under it (against the ground
+ * under the whole body's middle), eased along the chain, so the clip's own shape (a raised head) rides on the hills.
+ * `undo` before the clip poses it again (a segment without a position key keeps what was put on it).
+ */
+export class Bend {
+  private segs: THREE.Object3D[];
+  private put: number[] = [];
+  constructor(body: THREE.Object3D) {
+    const s: THREE.Object3D[] = [];
+    body.traverse((o) => { if (/_seg_?\d+$/i.test(o.name)) s.push(o); });
+    s.sort((a, b) => Number(/(\d+)$/.exec(a.name)![1]) - Number(/(\d+)$/.exec(b.name)![1]));
+    this.segs = s.length >= 8 && s.every((o) => o.parent === s[0]!.parent) ? s : [];
+  }
+  get on() { return this.segs.length > 0; }
+  undo() { this.segs.forEach((o, i) => { o.position.y -= this.put[i] ?? 0; }); this.put = []; }
+  apply(root: THREE.Object3D, ground: Ground, at: THREE.Vector3) {
+    if (!this.segs.length) return;
+    const mid = ground(at.x, at.z);
+    if (mid === null) return;
+    root.updateMatrixWorld(true);
+    const v = new THREE.Vector3(), raw = this.segs.map((o) => { o.getWorldPosition(v); const g = ground(v.x, v.z); return g === null ? 0 : g - mid; });
+    const scale = this.segs[0]!.parent!.getWorldScale(new THREE.Vector3()).y || 1;
+    /* eased over 5 segments either side: a block's step becomes a ramp along the body */
+    this.put = raw.map((_, i) => { let s = 0, n = 0; for (let k = Math.max(0, i - 5); k <= Math.min(raw.length - 1, i + 5); k++) { s += raw[k]!; n++; } return s / n / scale; });
+    this.segs.forEach((o, i) => { o.position.y += this.put[i]!; });
+    root.updateMatrixWorld(true);
+  }
+}
+
+/** 🦶 GROUNDUP: the scene a clip was made for (🧰 MODELFIX's table: swims at the water, climbs on a trunk, a wall, a ceiling). */
+export type ClipScene = "land" | "water" | "tree" | "wall" | "ceiling";
+export function sceneOf(clip: string): ClipScene {
+  if (/ceiling|wake_pounce|hang/i.test(clip)) return "ceiling";
+  if (/wall/i.test(clip)) return "wall";
+  if (/climb|tree/i.test(clip)) return "tree";
+  if (/swim|jet|drift|dive|breach|ink_retreat/i.test(clip)) return "water";
+  return "land";
+}
+/**
+ * 🦶 GROUNDUP (brief: "when one plays, the sandbox puts what it needs there (a tree to climb, a ceiling, a wall)"): while a
+ * tree, wall or ceiling clip plays, a block set piece stands where the body reaches: a trunk under its middle up past its
+ * top, a wall at its front, a ceiling just over it. Gone when the clip ends.
+ */
+export class Scenery {
+  private mesh: THREE.Mesh | null = null;
+  kind: ClipScene = "land";
+  show(kind: ClipScene, root: THREE.Object3D, body: THREE.Object3D, skip: readonly THREE.Object3D[], ground: Ground, heading: number) {
+    this.kind = kind;
+    const parent = root.parent;
+    if (kind === "land" || kind === "water" || !parent) { if (this.mesh) this.mesh.visible = false; return; }
+    if (!this.mesh) {
+      this.mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: 0x6b6258, roughness: 0.95 }));
+      this.mesh.name = "groundup_scenery"; this.mesh.castShadow = this.mesh.receiveShadow = true;
+    }
+    if (this.mesh.parent !== parent) parent.add(this.mesh);
+    const box = new THREE.Box3();
+    for (const b of partBoxes(root, body, skip)) box.union(b);
+    if (box.isEmpty()) return;
+    const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3()), g = ground(c.x, c.z) ?? box.min.y;
+    const m = this.mesh, mat = m.material as THREE.MeshStandardMaterial;
+    m.visible = true; m.rotation.set(0, heading, 0);
+    if (kind === "tree") {
+      const w = Math.max(0.8, Math.min(2.5, Math.min(s.x, s.z) * 0.35)), top = Math.max(box.max.y + 2, g + 4);
+      mat.color.setHex(0x5a3d22); m.scale.set(w, top - g, w); m.position.set(c.x, (top + g) / 2, c.z);
+    } else if (kind === "wall") {
+      const f = new THREE.Vector3(Math.sin(heading), 0, Math.cos(heading)), reach = Math.max(s.x, s.z) / 2 + 0.5, top = Math.max(box.max.y + 2, g + 6);
+      mat.color.setHex(0x7a746c); m.scale.set(Math.max(s.x, s.z) + 4, top - g, 1); m.position.set(c.x + f.x * reach, (top + g) / 2, c.z + f.z * reach);
+    } else {
+      mat.color.setHex(0x55504a); m.scale.set(s.x + 4, 1, s.z + 4); m.position.set(c.x, box.max.y + 0.5, c.z);
+    }
+  }
+  dispose() { this.mesh?.removeFromParent(); this.mesh?.geometry.dispose(); (this.mesh?.material as THREE.Material | undefined)?.dispose(); this.mesh = null; }
+}
+
 /** A file's props (`<prefix>_prey|chunk|crab|splash|fish`): shown only while a clip moves them, as the first model's are. */
 export function propsOf(root: THREE.Object3D, body: THREE.Object3D): THREE.Object3D[] {
   const prefix = body.name.split("_")[0] ?? "";
@@ -263,6 +370,7 @@ export class Guest {
     this.forward = this.sort.forward ?? 0;
     this.heading = this.forward;
     this.body = body;
+    this.bend = new Bend(body);
     this.props = propsOf(root, body);
     for (const p of setPieces(root, body, clips)) p.visible = false;
     this.own = { r: bodyRadius(body, this.props) };
@@ -497,7 +605,7 @@ export class Guest {
     const c = this.clips.find((x) => x.name === name);
     if (!c || this.status.dead) return;
     /* A clip you press overrides its mind for that one thing (it picks again when it is done). */
-    this.mind.held = true; this.why = "you pressed " + name;
+    this.mind.held = true; this.why = "you pressed " + name; this.pressed = name;
     if (this.sort.moves.includes(name)) {
       /* A swim pressed on land: it goes to the nearest water first, then swims (J: "when swimming it needs to be placed in water"). */
       if (SWIM.test(name) && !this.water && this.groundFn && !this.inWater(this.groundFn) && this.wet) {
@@ -687,7 +795,7 @@ export class Guest {
     if (this.state === "dead") {
       this.root.position.copy(this.base); if (this.floor) this.root.position.y += this.lift * this.size;
       if (this.topple > 0) { this.topple = Math.min(1, this.topple + dt * 1.6); this.root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.heading - this.forward).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), (Math.PI / 2) * this.topple * this.topple)); }
-      this.mixer.timeScale = pace; this.mixer.update(dt); this.keepFeetUp(dt, ground); return;
+      this.mixer.timeScale = pace; this.bend.undo(); this.mixer.update(dt); this.keepFeetUp(dt, ground); return;
     }
     if (this.state === "fall") {
       this.vy -= 32 * t; this.base.y += this.vy * t;
@@ -705,7 +813,7 @@ export class Guest {
     else if (this.state === "move" && this.target) {
       const p = this.base, dx = this.target[0] - p.x, dz = this.target[1] - p.z, far = Math.hypot(dx, dz);
       if (far < Math.max(0.6, this.radius * 0.5)) {
-        if (this.then) { const n = this.then; this.then = null; this.play(n); } else if (!this.task) { this.arrived = true; this.mind.held = false; this.restNow(30); }
+        if (this.then) { const n = this.then; this.then = null; this.play(n); } else if (!this.task) { this.arrived = true; this.mind.held = false; this.pressed = ""; this.restNow(30); }
       } else {
         /* ⚔ FIGHTS (J: "slow HEAVY really physics movements"): it turns and gains speed by its weight; its walk plays
            at the pace it really goes (feet planted, no sliding); each footfall goes out as a step (the shake). */
@@ -721,7 +829,7 @@ export class Guest {
         if (this.wet && (this.water ? this.depthAt(nx, nz, ground) < this.deepNeed * 0.75 : this.keepsDry && this.depthAt(nx, nz, ground) > 0.5)) { if (!this.task) { const [x, z] = this.wanderSpot(); this.target = [x, z]; } }
         else { p.x = nx; p.z = nz; this.travelled += go; }
         /* A walker that reaches the water swaps to its swim (and back on land). */
-        if (!this.then && this.baseName && !this.movesHere(ground).includes(this.baseName)) { const m = moveFor(this.movesHere(ground), this.sort.speed, fastMove(this.status.mood) || !!this.task); if (m) this.setBase(m); }
+        if (!this.then && this.baseName && this.baseName !== this.pressed && !this.movesHere(ground).includes(this.baseName)) { const m = moveFor(this.movesHere(ground), this.sort.speed, fastMove(this.status.mood) || !!this.task); if (m) this.setBase(m); }
       }
     } else if (this.state === "act") {
       if (!this.action || !this.action.isRunning()) { if (this.task) this.state = "rest"; else { this.arrived = true; this.mind.held = false; if (this.scene !== "sleep") this.scene = ""; this.restNow(30); } }
@@ -743,7 +851,7 @@ export class Guest {
         /* Low on air (or not yet full after coming up), a land swimmer rises to the surface to breathe. */
         const top = this.wet?.water(this.base.x, this.base.z) ?? null;
         if (!this.water && top !== null) this.breath.surfacing = this.breath.air < 6 || (this.breath.surfacing && this.breath.air < 14);
-        const y = !this.water && top !== null && this.breath.surfacing ? top - this.radius * 0.15 : this.swimY(this.base.x, this.base.z, ground); if (y !== null) this.base.y += (y + (this.water ? 0 : swimBob(this.mixer.time, this.radius)) - this.base.y) * Math.min(1, t * 2 + 0.02);
+        const y = !this.water && top !== null && this.breath.surfacing ? top - this.radius * 0.15 : this.swimY(this.base.x, this.base.z, ground); if (y !== null && !this.settling) this.base.y += (y + (this.water ? 0 : swimBob(this.mixer.time, this.radius)) - this.base.y) * Math.min(1, t * 2 + 0.02);
       }
       else if (this.floor) { const g = ground(this.base.x, this.base.z); if (g !== null) this.base.y += (g - this.base.y) * Math.min(1, t * 6 + 0.05); }
     }
@@ -752,6 +860,7 @@ export class Guest {
     if (this.fighter) this.root.position.y += this.fighter.y;
     this.root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.heading - this.forward);
     this.mixer.timeScale = pace;
+    this.bend.undo();
     this.mixer.update(dt);
     if (this.state !== "fall") this.keepFeetUp(dt, ground);
     this.root.updateMatrixWorld(true);
@@ -779,22 +888,58 @@ export class Guest {
   headYaw(): number | null { return this.headLook.head ? Math.round(this.headLook.yaw * 100) / 100 : null; }
 
   /**
-   * The pose now may reach lower than the rest pose (a crouch, a leg stretched down): the body is raised so its lowest
-   * foot stays on the ground under it; a pose that lifts it (a leap) is left in the air.
+   * 🦶 GROUNDUP (J, 2 Dec: "these snakes ( they are floating at some point in their animations we need this solved)"):
+   * every frame, as the clip has posed it, it stands on the ground under its contact parts: a long body bends over the
+   * hills, then the whole is moved so its lowest contact touches (a clip made floating comes down, a crouch comes up).
+   * A swimmer is only kept out of the bed (and a resting fish of the sea settles on it); a leap in a fight stays up.
    */
   private keepFeetUp(dt: number, ground: (x: number, z: number) => number | null) {
-    if (!this.floor) return;
-    this.dipLeft -= dt;
-    if (this.dipLeft <= 0) {
-      this.dipLeft = 0.2;
-      const g = ground(this.base.x, this.base.z);
-      if (g !== null) {
-        const low = this.root.position.y + footGap(this.root, this.body, this.props);
-        this.dip = Math.max(0, (g - low) / this.size);
-      }
-    }
-    this.root.position.y += this.dip * this.size;
+    /* off the bed only while it really swims (a swim clip, or a fish of the sea on the move); a crab acting in water stands on the bed */
+    const swims = this.state !== "dead" && this.swims && (!this.water || this.inWater(ground)) && (sceneOf(this.baseName) === "water" || (this.water && this.state === "move"));
+    if (!this.floor && !swims && !this.water) return;
+    /* a tree, wall or ceiling clip stands on the ground but keeps its climb (its set piece stands there) */
+    const scene = this.state === "dead" ? "land" : sceneOf(this.baseName);
+    this.scenery.show(scene, this.root, this.body, this.props, ground, this.heading);
+    if (!swims && this.floor && scene === "land") this.bend.apply(this.root, ground, this.base);
+    const gap = contactGap(this.root, this.body, this.props, ground);
+    this.dip = 0;
+    if (gap === null) return;
+    const up = swims || (this.fighter && this.fighter.y > 0.05) || scene === "tree" || scene === "wall" || scene === "ceiling";
+    this.dip = up ? Math.max(0, -gap) : -gap;
+    this.root.position.y += this.dip;
+    if (swims && this.settling) this.base.y -= Math.max(0, gap) * Math.min(1, dt * 1.5);
+    this.lastGap = Math.round((gap + this.dip) * 100) / 100;
   }
+  /** 🦶 GROUNDUP: what it plays now, for the dock (its base clip, or the act on top). */
+  clipTime(): { time: number; duration: number } | null {
+    const a = this.action;
+    if (!a) return null;
+    const d = a.getClip().duration;
+    return d > 0 ? { time: Math.min(d, Math.max(0, a.time)), duration: d } : null;
+  }
+  /** 🦶 GROUNDUP (J: "rewind ... ALL of them"): puts what it plays at a time (the dock's scrubber), standing on the ground. */
+  seekTo(seconds: number, ground: (x: number, z: number) => number | null) {
+    for (const a of (this.mixer as unknown as { _actions: THREE.AnimationAction[] })._actions) {
+      if (!a.enabled) continue;
+      const d = a.getClip().duration;
+      a.time = d > 0 ? ((seconds % d) + d) % d : 0;
+    }
+    this.root.position.copy(this.base);
+    if (this.floor) this.root.position.y += this.lift * this.size;
+    this.bend.undo();
+    this.mixer.update(0);
+    this.keepFeetUp(0, ground);
+  }
+  /** 🦶 GROUNDUP (tests): its contact gap on the pose drawn now. */
+  contact(ground: (x: number, z: number) => number | null) { return contactGap(this.root, this.body, this.props, ground); }
+  /** Its lowest contact's height above the ground under that part, after it was stood (tests: 0 = touching). */
+  lastGap: number | null = null;
+  private readonly bend: Bend;
+  /** 🦶 GROUNDUP: the clip you pressed (or spawned it on): kept even where the world would pick another move. */
+  private pressed = "";
+  private readonly scenery = new Scenery();
+  /** A fish of the sea resting: it sinks to the bed instead of hanging in mid water. */
+  private get settling() { return this.water && this.state === "rest" && !this.task && !this.fighter; }
 
   stateNow(): GuestState {
     const running = new Set((this.mixer as unknown as { _actions: THREE.AnimationAction[] })._actions.filter((a) => a.isRunning()).map((a) => a.getClip().name));
@@ -808,6 +953,7 @@ export class Guest {
 
   dispose() {
     this.breath.dispose(this.id);
+    this.scenery.dispose();
     this.unflash();
     this.mixer.stopAllAction();
     this.mixer.uncacheRoot(this.root);
