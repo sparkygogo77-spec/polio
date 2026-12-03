@@ -1,0 +1,232 @@
+/**
+ * ✋ PLAYHAND: your body in sandbox Play: the hand (the game's arm, swaying, bobbing and swinging as in the game), the item
+ * in it (the lantern under test hanging lower left, as in J's game, or a block in the fist), the hotbar, hits on
+ * creatures, and breaking and placing blocks. The stage calls `frame()` each drawn frame while you Play; the Flyer calls
+ * `attack()` and `use()` for the mouse buttons and `slot()` for keys 1 to 0.
+ */
+import * as THREE from "three";
+import { GameArm, armRest } from "@/features/playtest/arm";
+import { handScale } from "@/features/playtest/fov";
+import type { World } from "../world/world.ts";
+import { HandMotion, type HandPose } from "./hand.ts";
+import { Hotbar, type Control, type HeldItem } from "./hotbar.ts";
+import { BlockEdits, type Target } from "./blocks.ts";
+
+const D = THREE.MathUtils.degToRad;
+/** The lantern's place in the view (70° hand pass, metres in front of the eye), measured off J's screenshot: lower
+ *  left, about a third of the view tall. The pivot is its handle. */
+const LANTERN_AT = new THREE.Vector3(-0.46, 0.06, -1);
+const LANTERN_H = 0.42;
+
+export type Creature = { id: string; root: THREE.Object3D; hurt: (dir: [number, number]) => void };
+export type PlayCtx = {
+  dt: number;
+  camera: THREE.PerspectiveCamera;
+  scene: THREE.Scene;
+  /** The world's drawn group (its chunks), for the blocks you can reach. */
+  worldRoot: THREE.Object3D | null;
+  world: World;
+  look: { yaw: number; pitch: number };
+  eye: THREE.Vector3;
+  onGround: boolean;
+  creatures: () => Creature[];
+};
+
+export class PlayKit {
+  /** On the camera: sways and bobs. */
+  readonly hand = new THREE.Group();
+  readonly arm = new GameArm(true);
+  private armInner: THREE.Object3D;
+  private armTail: THREE.Matrix4;
+  /** The block in the fist (inside the arm). */
+  private fistItem = new THREE.Group();
+  /** The lantern: pivot at its handle (inside the hand, not the arm). */
+  private lantern = new THREE.Group();
+  private lanternUrl: string | null = null;
+  readonly motion = new HandMotion();
+  readonly hotbar = new Hotbar();
+  readonly edits = new BlockEdits();
+  pose: HandPose | null = null;
+  attacking = false;
+  aim: Target | null = null;
+  hits: { id: string; at: number }[] = [];
+  private last = new THREE.Vector3(NaN, 0, 0);
+  private bobOn = { x: 0, y: 0, rz: 0, rx: 0 };
+  onControl: ((c: Control) => void) | null = null;
+  private ctx: PlayCtx | null = null;
+
+  constructor() {
+    this.hand.name = "play_hand";
+    this.armInner = this.arm.group.children[0]!;
+    /* armRest = T(0.64, −0.6, −0.72) · RotY(45°) · tail: keep the tail, the swing moves the head. */
+    this.armTail = new THREE.Matrix4().makeRotationY(D(45)).invert().multiply(new THREE.Matrix4().makeTranslation(-0.64000005, 0.6, 0.71999997)).multiply(armRest());
+    this.hand.add(this.arm.group);
+    /* The fist: the arm's hand end (−1, 9..10 px along the arm). */
+    this.fistItem.position.set(-1 / 16, 10.5 / 16, 0);
+    this.fistItem.name = "play_fist_item";
+    this.armInner.add(this.fistItem);
+    this.lantern.name = "play_lantern";
+    this.hand.add(this.lantern);
+    this.setItem(this.hotbar.held);
+  }
+
+  attach(camera: THREE.Camera, scene: THREE.Scene) {
+    if (this.hand.parent !== camera) camera.add(this.hand);
+    if (this.edits.group.parent !== scene) scene.add(this.edits.group);
+  }
+  show(on: boolean) { this.hand.visible = on; this.edits.group.visible = on; if (!on) { this.attacking = false; this.edits.stopDig(); this.edits.show(null); } }
+
+  /** Puts the item in your hand: a lantern lower left (loaded once), a block in the fist. */
+  setItem(item: HeldItem) {
+    this.fistItem.clear();
+    if (item.kind === "block") {
+      const mats = [0, 1, 2, 3, 4, 5].map((f) => new THREE.MeshLambertMaterial({ color: f === 2 && item.top ? item.top : item.colour, depthTest: false, depthWrite: false, fog: false, transparent: item.id === "glass", opacity: item.id === "glass" ? 0.55 : 1 }));
+      const b = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.42), mats);
+      b.rotation.set(D(10), D(45), 0);
+      b.renderOrder = 1000;
+      b.frustumCulled = false;
+      this.fistItem.add(b);
+      this.lantern.visible = false;
+      return;
+    }
+    this.lantern.visible = true;
+    if (item.url && item.url !== this.lanternUrl) {
+      this.lanternUrl = item.url;
+      const url = item.url;
+      void import("three/examples/jsm/loaders/GLTFLoader.js").then(({ GLTFLoader }) => new GLTFLoader().loadAsync(url)).then((g) => {
+        if (this.lanternUrl !== url) return;
+        this.lantern.clear();
+        const root = g.scene;
+        const bb = new THREE.Box3().setFromObject(root), size = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3());
+        const k = LANTERN_H / Math.max(1e-6, size.y);
+        root.scale.setScalar(k);
+        /* Handle (the top) at the pivot. */
+        root.position.set(-c.x * k, -bb.max.y * k, -c.z * k);
+        root.rotation.y = D(25);
+        root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.frustumCulled = false; m.renderOrder = 998; } });
+        this.lantern.add(root);
+      }).catch(() => { /* the model is missing: the hand shows alone */ });
+    }
+  }
+
+  /** A key 1..0 (0-based slot). */
+  slot(i: number) {
+    const c = this.hotbar.press(i);
+    if (c === "item") this.setItem(this.hotbar.held);
+    else if (c) this.hotbar.selected = i;
+    if (c) this.onControl?.(c);
+    return c;
+  }
+
+  /** Left button down / up. Down swings at once (and hits a creature in reach); held, it digs the block looked at. */
+  attack(down: boolean, ctx: Pick<PlayCtx, "camera" | "creatures"> | null = this.ctx) {
+    this.attacking = down;
+    if (!down) { this.edits.stopDig(); return; }
+    this.motion.swing();
+    if (ctx) this.hitCreature(ctx);
+  }
+  /** Right button: places the held block. False when the hand holds nothing placeable (the cursor menu then opens). */
+  use(body: { x: number; feet: number; z: number }): boolean {
+    if (!this.hotbar.placeable()) return false;
+    if (this.edits.place(this.aim, this.hotbar.held, body)) this.motion.swing();
+    return true;
+  }
+
+  private hitCreature(ctx: Pick<PlayCtx, "camera" | "creatures">): boolean {
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(0, 0), ctx.camera);
+    ray.far = this.aim ? Math.min(3.5, this.aim.dist) : 3.5;
+    let best: { c: Creature; d: number } | null = null;
+    /* As the game: the ray against the creature's box (grown a little), so a thin leg or a skinned body still counts. */
+    const box = new THREE.Box3(), at = new THREE.Vector3();
+    for (const c of ctx.creatures()) {
+      c.root.updateMatrixWorld(true);
+      box.setFromObject(c.root).expandByScalar(0.1);
+      if (box.isEmpty()) continue;
+      const h = ray.ray.intersectBox(box, at);
+      const d = h ? (box.containsPoint(ray.ray.origin) ? 0 : h.distanceTo(ray.ray.origin)) : Infinity;
+      if (d <= ray.far && (!best || d < best.d)) best = { c, d };
+    }
+    if (!best) return false;
+    const d = new THREE.Vector3();
+    ctx.camera.getWorldDirection(d);
+    const n = Math.hypot(d.x, d.z) || 1;
+    best.c.hurt([d.x / n, d.z / n]);
+    this.hits.push({ id: best.c.id, at: performance.now() });
+    if (this.hits.length > 20) this.hits.shift();
+    return true;
+  }
+
+  /** The World you walk on, with the holes dug and blocks placed. */
+  worldFor(base: World, feet: () => number): World { return this.edits.world(base, feet); }
+
+  /** One drawn frame. Returns true while something moves (the stage keeps drawing). */
+  frame(ctx: PlayCtx): boolean {
+    const { dt, camera } = ctx;
+    this.ctx = ctx;
+    this.attach(camera, ctx.scene);
+    const moved = Number.isNaN(this.last.x) ? { dx: 0, dz: 0 } : { dx: ctx.eye.x - this.last.x, dz: ctx.eye.z - this.last.z };
+    this.last.copy(ctx.eye);
+    /* Aim and dig. */
+    this.edits.index(ctx.worldRoot, ctx.eye);
+    const dir = new THREE.Vector3();
+    camera.getWorldDirection(dir);
+    this.aim = this.edits.target(ctx.world, ctx.eye, dir);
+    this.edits.show(this.aim);
+    if (this.attacking) {
+      if (!this.motion.swinging()) { this.motion.swing(); this.hitCreature(ctx); }
+      this.edits.dig(ctx.world, this.aim, dt);
+    }
+    const busyBlocks = this.edits.step(dt, ctx.eye, ctx.world);
+    /* The hand. */
+    const p = (this.pose = this.motion.step(dt, ctx.look, moved, ctx.onGround));
+    const k = handScale(camera.fov);
+    this.hand.scale.set(k, k, 1);
+    this.arm.group.scale.set(1, 1, 1);
+    this.hand.position.set(p.bob.x, p.bob.y, 0);
+    this.hand.rotation.set(-p.sway[0] + p.bob.rx + p.aim[1], -p.sway[1] + p.aim[0], p.bob.rz, "ZXY");
+    const head = new THREE.Matrix4().makeTranslation(0.64000005 + p.arm.x, -0.6 + p.arm.y, -0.71999997 + p.arm.z)
+      .multiply(new THREE.Matrix4().makeRotationY(D(45) + p.arm.ry))
+      .multiply(new THREE.Matrix4().makeRotationZ(p.arm.rz));
+    this.armInner.matrix.copy(head.multiply(this.armTail));
+    this.armInner.matrixWorldNeedsUpdate = true;
+    /* The lantern hangs from its handle and swings. */
+    this.lantern.position.copy(LANTERN_AT);
+    this.lantern.rotation.set(p.lantern[0], 0, p.lantern[1]);
+    /* The view bobs too (the game's bobView moves the whole view): taken off again before the next step. */
+    this.bobOn = p.bob;
+    camera.translateX(p.bob.x * 0.6); camera.translateY(p.bob.y * 0.6);
+    camera.rotateZ(p.bob.rz * 0.6); camera.rotateX(p.bob.rx * 0.6);
+    camera.updateMatrixWorld();
+    const settling = Math.abs(p.sway[0]) + Math.abs(p.sway[1]) > 1e-4 || Math.abs(p.lantern[0]) + Math.abs(p.lantern[1]) > 1e-3 || p.swing > 0 || this.motion.bob > 1e-3;
+    return settling || busyBlocks || this.attacking;
+  }
+
+  /** Where the lantern is on screen (−1..1 across and up): its box's corners projected. Null when not shown. */
+  lanternOnScreen(): { x: [number, number]; y: [number, number] } | null {
+    const cam = this.ctx?.camera;
+    if (!cam || !this.lantern.visible || !this.lantern.children.length || !this.hand.visible) return null;
+    cam.updateMatrixWorld(); this.hand.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(this.lantern);
+    const xs: number[] = [], ys: number[] = [], v = new THREE.Vector3();
+    for (let i = 0; i < 8; i++) { v.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).project(cam); xs.push(v.x); ys.push(v.y); }
+    const r = (n: number) => Math.round(n * 1000) / 1000;
+    return { x: [r(Math.min(...xs)), r(Math.max(...xs))], y: [r(Math.min(...ys)), r(Math.max(...ys))] };
+  }
+
+  /** Tests and the bar: what the hand and blocks are doing. */
+  state() {
+    const r = (v: number) => Math.round(v * 1000) / 1000;
+    const p = this.pose;
+    return {
+      item: this.hotbar.held.id, itemKind: this.hotbar.held.kind, selected: this.hotbar.selected, placeable: this.hotbar.placeable(),
+      swing: p ? r(p.swing) : 0, swings: this.motion.swings, sway: p ? p.sway.map(r) : [0, 0], bob: p ? r(this.motion.bob) : 0, walk: r(this.motion.walk),
+      lantern: p ? p.lantern.map(r) : [0, 0], lanternLoaded: this.lantern.children.length > 0, lanternShown: this.lantern.visible, lanternAt: this.lanternOnScreen(),
+      aim: this.aim ? { at: this.aim.at, face: this.aim.face, kind: this.aim.kind, dist: r(this.aim.dist) } : null,
+      breaking: this.edits.breaking ? { t: r(this.edits.breaking.t), total: this.edits.breaking.total } : null,
+      ...this.edits.stats, own: this.edits.own.size, hits: this.hits.length,
+    };
+  }
+
+  dispose() { this.hand.removeFromParent(); this.arm.dispose(); this.edits.dispose(); }
+}

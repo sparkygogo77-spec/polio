@@ -1,0 +1,75 @@
+"use client";
+/**
+ * ✋ PLAYHAND (J, 3 Dec 2026: "I need the controls to be my buttons 1-10"): the hotbar at the bottom of the view while
+ * you Play in the sandbox, drawn like the game's: ten dark slots, the chosen one with a white frame, the key under each.
+ * Slot 1 shows the item in your hand (press 1 again for the next item under test); 2 to 0 are controls.
+ */
+import * as React from "react";
+import { createPortal } from "react-dom";
+import { Bird, Bone, Camera, CircleDot, Flashlight, Globe, LogOut, PenLine, Sun, Undo2 } from "lucide-react";
+import { ITEMS, SLOTS, type Control } from "./hotbar";
+
+const ICONS: Record<Exclude<Control, "item">, React.ComponentType<{ style?: React.CSSProperties }>> = {
+  markup: PenLine, still: Camera, rings: CircleDot, free: Bird, shaders: Sun, rig: Bone, back: Undo2, oldworld: Globe, leave: LogOut,
+};
+
+export type HotbarState = { item: string; selected: number; breaking: { t: number; total: number } | null; sprinting: boolean } | null;
+
+export function PlayHotbar({ host, read, press }: { host: HTMLElement; read: () => HotbarState; press: (slot: number) => void }) {
+  const [s, setS] = React.useState<HotbarState>(null);
+  /* Above whatever the page lays over the view's bottom edge (the take's time bar, Mark up's row): found by looking up
+     from the bottom middle for the first spot where the view itself shows. */
+  const [lift, setLift] = React.useState(8);
+  const self = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    let raf = 0, last = "", measured = 0;
+    const tick = () => {
+      if (performance.now() - measured > 400) {
+        measured = performance.now();
+        const r = host.getBoundingClientRect(), cx = r.left + r.width / 2;
+        /* The highest covered spot in the view's lower third (the hotbar itself is looked through). */
+        let covered = r.bottom;
+        for (let y = r.bottom - 2; y > r.bottom - r.height / 3; y -= 4) {
+          const el = document.elementsFromPoint(cx, y).find((e) => !self.current?.contains(e));
+          if (el && el !== host && el.tagName !== "CANVAS") covered = y;
+        }
+        const want = Math.round(r.bottom - covered) + 6;
+        setLift((l) => (Math.abs(l - want) > 3 ? want : l));
+      }
+      const v = read();
+      const k = JSON.stringify(v);
+      if (k !== last) { last = k; setS(v); }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [read, host]);
+  if (!s) return null;
+  const item = ITEMS.find((i) => i.id === s.item) ?? ITEMS[0]!;
+  const size = 40;
+  return createPortal(
+    <div ref={self} data-play-hotbar="" onPointerDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}
+      style={{ position: "absolute", left: "50%", bottom: lift, transform: "translateX(-50%)", zIndex: 4, display: "flex", flexDirection: "column", alignItems: "center", gap: 4, fontFamily: "Inter, system-ui, sans-serif", userSelect: "none" }}>
+      <div data-play-item-name="" style={{ fontSize: 11, fontWeight: 600, color: "#fff", textShadow: "0 1px 2px #000", height: 14 }}>{item.label}{s.breaking ? ` · breaking ${Math.round((s.breaking.t / Math.max(0.01, s.breaking.total)) * 100)}%` : ""}</div>
+      <div style={{ display: "flex", padding: 2, background: "rgba(0,0,0,.45)", border: "2px solid rgba(40,40,40,.9)", borderRadius: 2 }}>
+        {SLOTS.map((sl, i) => {
+          const on = s.selected === i;
+          const Icon = sl.control === "item" ? null : ICONS[sl.control];
+          return (
+            <button key={sl.key} type="button" data-play-slot={sl.key} data-control={sl.control} aria-pressed={on} title={`${sl.key}: ${sl.control === "item" ? `${item.label} (1 again: the next item)` : sl.label}`}
+              onClick={() => press(i)}
+              style={{ position: "relative", width: size, height: size, margin: 0, padding: 0, background: "rgba(139,139,139,.35)", border: on ? "3px solid #fff" : "2px solid rgba(80,80,80,.9)", boxShadow: on ? "0 0 0 1px #000" : "inset 1px 1px 0 rgba(255,255,255,.15)", display: "grid", placeItems: "center", cursor: "pointer" }}>
+              {sl.control === "item" ? (
+                item.kind === "block"
+                  ? <span aria-hidden style={{ width: 20, height: 20, background: item.colour, borderTop: `6px solid ${item.top ?? item.colour}`, transform: "rotate(45deg) scale(.85)", boxShadow: "inset -3px -3px 0 rgba(0,0,0,.25)" }} />
+                  : <Flashlight style={{ width: 20, height: 20, color: "#5dffa8" }} />
+              ) : Icon ? <Icon style={{ width: 18, height: 18, color: "#f2f2f2" }} /> : null}
+              <span style={{ position: "absolute", right: 2, bottom: 0, fontSize: 10, fontWeight: 700, color: "#fff", textShadow: "1px 1px 0 #3f3f3f" }}>{sl.key}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>,
+    host,
+  );
+}

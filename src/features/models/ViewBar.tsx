@@ -15,6 +15,9 @@ import { FOLLOWS, type FollowCode, type ModelStage } from "./viewer";
 import { addRef, removeRef, smallJpeg, useRefs, type ModelRef } from "./refs";
 import { createPortal } from "react-dom";
 import { FOV_MAX, FOV_MIN, keptFov } from "@/features/playtest/fov";
+import { PlayHotbar } from "@/features/play/PlayBar";
+import type { Control } from "@/features/play/hotbar";
+import { openMarkup, useMarkup } from "@/features/markup/store";
 
 const ON = "rgba(63,182,255,.38)";
 /** 🎮 PLAYTEST: the playable web swing, loaded only when Play is pressed. */
@@ -115,6 +118,38 @@ export function ViewBar({ stage, model, style }: { stage: () => ModelStage | nul
     window.addEventListener("keydown", key);
     return () => { window.removeEventListener("pointermove", move); window.removeEventListener("keydown", key); };
   }, [stage]);
+  /* ✋ PLAYHAND (J, 3 Dec 2026: "the rest should be contorls like markup which freezes and lets me draw and add the
+     note"): keys 2 to 0 while you Play run the bar's own buttons; Mark up holds the sandbox still, frees the mouse and
+     opens the Builder's Mark up over the frozen view (its note and Send as for any mark-up); the sandbox goes on when
+     Mark up closes. */
+  const barRef = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    const st = stage();
+    if (!st || !play.on) return;
+    const click = (sel: string) => (barRef.current?.querySelector(sel) as HTMLElement | null)?.click();
+    st.onPlayControl((c: Control) => {
+      const s = stage();
+      if (!s) return;
+      if (c === "markup") {
+        s.paused = true; s.isDirty = true;
+        s.flyer?.freeMouse();
+        openMarkup();
+        const off = useMarkup.subscribe((m) => { if (!m.on) { off(); s.paused = false; s.isDirty = true; } });
+      } else if (c === "still") click("[data-model-still]");
+      else if (c === "rings") click("[data-model-play-rings]");
+      else if (c === "free") toggleFly("fly");
+      else if (c === "shaders") click("[data-model-sun]");
+      else if (c === "rig") click("[data-model-rig]");
+      else if (c === "back") click("[data-model-fly-back]");
+      else if (c === "oldworld") click("[data-model-old-world]");
+      else if (c === "leave") { s.land(); setFlying(null); }
+    });
+    return () => { stage()?.onPlayControl(null); };
+  }, [stage, play.on, toggleFly]);
+  const readHotbar = React.useCallback(() => {
+    const h = stage()?.playHand();
+    return h ? { item: h.item, selected: h.selected, breaking: h.breaking, sprinting: h.sprinting } : null;
+  }, [stage]);
   const shoot = async () => {
     const st = stage();
     if (!st || busy) return;
@@ -122,7 +157,7 @@ export function ViewBar({ stage, model, style }: { stage: () => ModelStage | nul
     try { await takeRef(st, model); } finally { setBusy(false); }
   };
   return (
-    <div data-model-viewbar="" role="group" aria-label="Cameras and stills" className="relative flex shrink-0 items-center gap-1" style={{ fontFamily: "Inter, system-ui, sans-serif", ...style }}
+    <div ref={barRef} data-model-viewbar="" role="group" aria-label="Cameras and stills" className="relative flex shrink-0 items-center gap-1" style={{ fontFamily: "Inter, system-ui, sans-serif", ...style }}
       onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
       <button type="button" data-model-follow="free" aria-pressed={!follow} title="Free: drag to orbit round the model" className="tactile inline-flex items-center gap-1"
         style={{ ...key, background: !follow ? ON : "rgba(255,255,255,.08)" }} onClick={() => pickFollow(null)}><Orbit style={{ width: 12, height: 12 }} />Free</button>
@@ -210,6 +245,10 @@ export function ViewBar({ stage, model, style }: { stage: () => ModelStage | nul
                 onClick={() => { const on = !rings; stage()?.setPlayRings(on); setRings(on); }}>Rings</button>
             </>
           ) : null}
+          {(() => {
+            const host = stage()?.renderer.domElement.parentElement;
+            return host && play.on ? <PlayHotbar host={host} read={readHotbar} press={(i) => stage()?.playKit()?.slot(i)} /> : null;
+          })()}
           {/* 🎞 ANIMAUDIT (J, 3 Dec, on where the cursor is after Esc: "Pick: C. make this the right click menu instead and
               it should put me in cursor mode"): a right press while you play frees the mouse and puts the common buttons
               in the middle of the view; Look again (or Esc, or a press on the view) puts them away. */}
