@@ -944,8 +944,9 @@ export class ModelStage {
        dark box, white text with its shadow, always facing you, smaller the further it is (its own size in blocks). */
     const all: { id: string; at: THREE.Vector3; text: string }[] = [];
     const lift = (v: THREE.Vector3 | null, fb: THREE.Vector3, up: number) => (v ? v.setY(v.y + 0.25) : fb.clone().setY(fb.y + up));
-    all.push({ id: "main", at: lift(this.root ? tagSpot(this.root, w.look, w.props) : null, w.base, Math.max(1.5, this.mainR * this.sized * 1.8)), text: this.status.dead ? "dead" : this.mainWhy || "waking up" });
-    for (const g of this.guests) all.push({ id: g.id, at: lift(g.tagAt(), g.base, Math.max(1.5, g.radius * 1.8)), text: g.thinks() });
+    const spot = (_id: string, f: () => THREE.Vector3 | null, fb: THREE.Vector3, up: number) => lift(f(), fb, up);
+    all.push({ id: "main", at: spot("main", () => (this.root ? tagSpot(this.root, w.look, w.props) : null), w.base, Math.max(1.5, this.mainR * this.sized * 1.8)), text: this.status.dead ? "dead" : this.mainWhy || "waking up" });
+    for (const g of this.guests) all.push({ id: g.id, at: spot(g.id, () => g.tagAt(), g.base, Math.max(1.5, g.radius * 1.8)), text: g.thinks() });
     const fov = THREE.MathUtils.degToRad(this.camera.fov);
     const seen = new Set<string>();
     for (const m of all) {

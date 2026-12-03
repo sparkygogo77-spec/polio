@@ -35,7 +35,7 @@ export class GenWorld {
   private chunks = new Map<string, THREE.Object3D>();
   /* 🖼 SHOWCASE: the game's cube look (`mcLook.ts`): face light in the vertex colours, matte */
   private blockMat = blockMaterial();
-  private leafMat = blockMaterial({ transparent: true, opacity: 0.94 });
+  private leafMat = blockMaterial();
   private plantMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, side: THREE.DoubleSide });
   readonly water: THREE.Mesh | null = null;
   private at = "";
@@ -133,7 +133,7 @@ export class GenWorld {
         for (const [x, y, z] of t.logs) { m.makeTranslation(x + 0.5, y + 0.5, z + 0.5); logs.setMatrixAt(a, m); logs.setColorAt(a++, c.set(TREE_COLOUR[t.kind].log)); }
         for (const [x, y, z] of t.leaves) { m.makeTranslation(x + 0.5, y + 0.5, z + 0.5); leaves.setMatrixAt(b, m); leaves.setColorAt(b++, c.set(TREE_COLOUR[t.kind].leaf).offsetHSL(0, 0, ((((x * 5 + y * 3 + z * 7) % 5) + 5) % 5 - 2) * 0.02)); }
       }
-      for (const [im, name] of [[logs, "gen_logs"], [leaves, "gen_leaves"]] as const) { im.castShadow = true; im.receiveShadow = true; im.computeBoundingSphere(); im.name = name; g.add(im); }
+      for (const [im, name] of [[logs, "gen_logs"], [leaves, "gen_leaves"]] as const) { im.castShadow = false; im.receiveShadow = true; /* no shadow pass for trees: frames stay as fast as before */ im.computeBoundingSphere(); im.name = name; g.add(im); }
     }
     const plants = plantsOf(this.ground, cx, cz, this.seed);
     const segs = plants.reduce((s, p) => s + p.tall, 0);

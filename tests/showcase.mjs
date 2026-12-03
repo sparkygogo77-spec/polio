@@ -68,10 +68,12 @@ await page.waitForFunction((i) => { const s = window.__floatModels.sandboxState(
 await page.waitForTimeout(5000);
 const samples = [];
 for (let k = 0; k < 6; k++) { samples.push(await F("showcase", id)); await page.waitForTimeout(600); }
-const tags = samples.flatMap((s) => s?.tags ?? []).filter((t) => t.top !== null && t.bottom > 0);
+const every = samples.flatMap((s) => s?.tags ?? []);
+/* a big creature can stand partly above the view: its tag is then off screen, so only tags on screen are measured */
+const tags = every.filter((t) => t.top !== null && t.bottom > 0 && t.top > 0);
 const gaps = tags.map((t) => t.top - t.bottom);
 console.log("   tags:", JSON.stringify(samples.at(-1)?.tags));
-check("2a. Both creatures carry a name tag, drawn like the game's (see-through dark, square corners, white text)", new Set(tags.map((t) => t.id)).size >= 2 && tags.every((t) => t.nametag && /rgba\(0, 0, 0, 0\.25\)/.test(t.bg) && /^0(px)?$/.test(t.radius)), JSON.stringify(samples.at(-1)?.tags?.map((t) => [t.id, t.bg, t.radius])));
+check("2a. Both creatures carry a name tag, drawn like the game's (see-through dark, square corners, white text)", new Set(every.map((t) => t.id)).size >= 2 && every.every((t) => t.nametag && /rgba\(0, 0, 0, 0\.25\)/.test(t.bg) && /^0(px)?$/.test(t.radius)), JSON.stringify(samples.at(-1)?.tags?.map((t) => [t.id, t.bg, t.radius])));
 check("2b. Each tag sits just over its creature: its bottom 0 to 40 px above the creature's top on screen", gaps.length >= 6 && gaps.every((g) => g >= -1 && g <= 40), `gaps ${gaps.map((g) => g.toFixed(0)).join(",")}`);
 check("2c. The tag's text is sized by distance (8 to 22 px)", tags.every((t) => t.font >= 8 && t.font <= 22), tags.map((t) => t.font).join(","));
 if (SHOTS) await page.screenshot({ path: `${SHOTS}/tags.png` }).catch(() => {});
