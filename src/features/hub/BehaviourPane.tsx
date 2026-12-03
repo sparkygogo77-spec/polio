@@ -113,10 +113,10 @@ function PickButton({ s, open, onOpen }: { s: NonNullable<ReturnType<typeof useS
 }
 
 /** The open picker, left of the pane (🕷 MOBSET: each species once, then its Type and Colour; `SpeciesPicker`). */
-function PickGrid({ s, swap, onClose, list, now, onPick, title = "Swap the model" }: { s: NonNullable<ReturnType<typeof useSwapList>>; swap?: Swap; onClose: () => void; list?: SwapCreature[]; now?: string; onPick?: (x: SwapChoice) => void; title?: string }) {
+function PickGrid({ s, swap, onClose, list, now, onPick, title = "Swap the model", multi }: { s: NonNullable<ReturnType<typeof useSwapList>>; swap?: Swap; onClose: () => void; list?: SwapCreature[]; now?: string; onPick?: (x: SwapChoice) => void; title?: string; multi?: boolean }) {
   const here = now ?? s.now;
   return (
-    <SpeciesPicker creatures={list ?? s.creatures} project={s.project} here={here} title={title} onClose={onClose}
+    <SpeciesPicker creatures={list ?? s.creatures} project={s.project} here={here} title={title} onClose={onClose} multi={multi}
       thumb={(path, size) => <Thumb url={s.pic(path)} size={size} />}
       onPick={(x) => { if (onPick) onPick(x); else if (swap) swap.to({ name: x.name, url: withPath(swap.url, x.path), ext: x.ext }); }} />
   );
@@ -391,7 +391,7 @@ export function BehaviourPane({ name, animals, swap, stage, onStep, sandbox }: {
   return (
     <>
       {picking && s && swap && !sel ? <PickGrid s={s} swap={swap} onClose={() => setPicking(false)} /> : null}
-      {adding && s && sandbox ? <PickGrid s={s} list={s.all} now="" title="Add a model to the sandbox" onPick={(x) => sandbox.add({ name: x.name, url: withPath(s.url, x.path) })} onClose={() => setAdding(false)} /> : null}
+      {adding && s && sandbox ? <PickGrid s={s} list={s.all} now="" title="Add a model to the sandbox" multi onPick={(x) => sandbox.add({ name: x.name, url: withPath(s.url, x.path) })} onClose={() => setAdding(false)} /> : null}
       {swapOf && s && sandbox ? (() => {
         const path = pathOf(swapOf.url);
         const mine = s.all.filter((c) => c.choices.some((x) => x.path === path));

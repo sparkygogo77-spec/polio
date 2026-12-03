@@ -13,6 +13,7 @@ import * as React from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { PANE_SECTIONS } from "./sections";
 import type { PaneCtx, PaneSection } from "./types";
+import { LOOK_CSS, lookOf } from "./looks";
 import { keepTab, layoutOf, sandboxKey, tabFor, tabOf, tabsOf, type Layout, type Tab } from "./layout";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)", ON = "rgba(127,212,255,.6)";
@@ -125,13 +126,25 @@ function Rail({ c }: { c: PaneCtx }) {
   );
 }
 
+/** 🗂 PANE3b: the panels' look (`looks.ts`), set on <html> so the pane and its picker both follow it. */
+function useLook() {
+  React.useEffect(() => {
+    const read = () => { try { document.documentElement.dataset.sandboxLook = lookOf(localStorage); } catch { /* fine */ } };
+    read();
+    window.addEventListener("storage", read);
+    window.addEventListener("polio:pane-layout", read);
+    return () => { window.removeEventListener("storage", read); window.removeEventListener("polio:pane-layout", read); };
+  }, []);
+}
+
 export function PaneLayout({ c }: { c: PaneCtx }) {
   const layout = useLayout();
+  useLook();
   const shown = PANE_SECTIONS.filter((s) => s.shown(c));
   return (
     /* keyed by the layout: a switch (rare: J's pick) draws every section afresh, its Advanced folds included */
     <div key={layout} data-pane-layout={layout} className="flex flex-col gap-1.5">
-      <style>{SIZE_RULES}</style>
+      <style>{SIZE_RULES + LOOK_CSS}</style>
       {!c.world ? (
         /* No world (a plain model view): the creature and its clips, as they always were. */
         shown.map((s) => <Plain key={s.id} s={s} c={c} />)
