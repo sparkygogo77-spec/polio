@@ -565,6 +565,11 @@ export class ModelStage {
   loadPlace(...a: Parameters<typeof places.loadPlace>) { return places.loadPlace.call(this, ...a); }
   /** 🌳 BIOMES: which real place is loaded (its id), or null for the generated world. */
   placeNow(): string | null { return this.gen instanceof PlaceWorld ? this.gen.id : null; }
+  /** 🕸 SPIDERBIOME: the spiders' look in this place (the biome's slot or a random existing look), a test's own table, and the files' own colours. */
+  spiderPick: import("@/features/creatures/spiderBiome").Pick | null = null;
+  spiderTable: import("@/features/creatures/spiderBiome").SpiderTable | null = null;
+  spiderOwn = new Map<object, string>();
+  dressSpiders(...a: Parameters<typeof places.dressSpiders>) { return places.dressSpiders.call(this, ...a); }
   placeState(...a: Parameters<typeof places.placeState>) { return places.placeState.call(this, ...a); }
 
   /** J (2 Dec: "generate as big of an area as i need"): chunks out from the middle (1 = 96 blocks across … 12 = 800). */
