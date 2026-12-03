@@ -94,7 +94,8 @@ export function liveWords(at: number | null, now: number, working: boolean): { w
 
 export interface Spent { total: number; out: number; calls: number; at: number; compactions?: number; /** 📟 TICKER: the parts, when the Helper is new enough to say them. */ in?: number; cacheRead?: number; cacheMade?: number }
 export interface HelperRow { id: string; what: string; type: string; model: string; tokens: number; out: number; at: number; finished: boolean; /** 📡 FEEDLINE 3: its steps (requests) so far; missing from an older Helper. */ calls?: number }
-export interface JobRow { chat: string | null; lane: string; purpose: string; port: number | null; created: number | null }
+/** 🌡 PCLOAD: kind, memory (MB) and share of the whole PC (%) come from the tray's load file through the Helper; absent from an older Helper. */
+export interface JobRow { chat: string | null; lane: string; purpose: string; port: number | null; created: number | null; kind?: "server" | "test" | "job"; mb?: number | null; cpu?: number | null }
 /** 🔤 CHATTEXT Part 2: the question a chat ended its turn on and its answer buttons, open until a message reaches it. */
 export interface TurnAsk { ask: string; recap: string; options: string[]; at: number }
 export interface WatchRead { now: number; chats: Record<string, { spent: Spent | null; helpers: HelperRow[]; ask?: TurnAsk | null }>; jobs: JobRow[] }
@@ -116,7 +117,7 @@ export function readWatch(raw: unknown): WatchRead | null {
       ...(v.ask && typeof v.ask === "object" && typeof v.ask.ask === "string" && v.ask.ask ? { ask: { ask: s0(v.ask.ask), recap: s0(v.ask.recap), options: Array.isArray(v.ask.options) ? (v.ask.options as unknown[]).filter((o): o is string => typeof o === "string" && !!o).slice(0, 4) : [], at: n0(v.ask.at) } } : {}),
     };
   }
-  const jobs = Array.isArray(r.jobs) ? (r.jobs as Record<string, unknown>[]).flatMap((j) => (j && typeof j === "object" ? [{ chat: typeof j.chat === "string" ? j.chat : null, lane: s0(j.lane), purpose: s0(j.purpose), port: typeof j.port === "number" ? j.port : null, created: typeof j.created === "number" ? j.created : null }] : [])) : [];
+  const jobs = Array.isArray(r.jobs) ? (r.jobs as Record<string, unknown>[]).flatMap((j) => (j && typeof j === "object" ? [{ chat: typeof j.chat === "string" ? j.chat : null, lane: s0(j.lane), purpose: s0(j.purpose), port: typeof j.port === "number" ? j.port : null, created: typeof j.created === "number" ? j.created : null, kind: j.kind === "server" || j.kind === "test" || j.kind === "job" ? (j.kind as "server" | "test" | "job") : undefined, mb: typeof j.mb === "number" ? j.mb : null, cpu: typeof j.cpu === "number" ? j.cpu : null }] : [])) : [];
   return { now: n0(r.now), chats, jobs };
 }
 

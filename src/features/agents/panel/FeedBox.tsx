@@ -46,7 +46,7 @@ function Row({ l, i, of, open }: { l: FeedLine; i: number; of: number; open: boo
       <FeedMark kind={l.kind} lit={newest} />
       <b className="shrink-0" style={{ color: k.ink, fontSize: 10, minWidth: l.depth ? 0 : 54 }}>{k.word}</b>
       <span data-one-words="" className={open && !l.meta ? "min-w-0 flex-1" : "min-w-0 flex-1 truncate"} style={{ color: l.kind === "you" ? "#fff" : "#e8e3f6", fontWeight: newest ? 700 : 600, overflowWrap: open && !l.meta ? "anywhere" : undefined }}>{l.words}</span>
-      {l.meta ? <span data-one-meta="" className="shrink-0" style={{ color: DIM, fontSize: 10, fontWeight: 600 }}>{l.meta}</span> : null}
+      {l.meta ? (l.href ? <a data-one-meta="" data-one-jump={l.href} href={l.href} target={l.href.startsWith("http") ? "_blank" : undefined} rel="noreferrer" onClick={(e) => e.stopPropagation()} className="shrink-0" style={{ color: "#9fd8ff", fontSize: 10, fontWeight: 700, textDecoration: "underline dotted", cursor: "pointer" }}>{l.meta}</a> : <span data-one-meta="" className="shrink-0" style={{ color: DIM, fontSize: 10, fontWeight: 600 }}>{l.meta}</span>) : null}
     </li>
   );
 }
