@@ -490,6 +490,9 @@ export class ModelStage {
   senseState(...a: Parameters<typeof senses.senseState>) { return senses.senseState.call(this, ...a); }
   setSense(...a: Parameters<typeof senses.setSense>) { return senses.setSense.call(this, ...a); }
   setTuning(...a: Parameters<typeof senses.setTuning>) { return senses.setTuning.call(this, ...a); }
+  /** 💾 SCENEFILE: a scene's picks put on the stage, and J's changes handed back to the scene that holds it. */
+  setPicks(...a: Parameters<typeof senses.setPicks>) { return senses.setPicks.call(this, ...a); }
+  onPicks?: (p: { senses?: Record<string, Record<string, number>>; tune?: Record<string, number>; shake?: string }) => void;
   tuning(): Tune { return { ...TUNE }; }
   senseDragged(...a: Parameters<typeof senses.senseDragged>) { return senses.senseDragged.call(this, ...a); }
   lookAtSense(...a: Parameters<typeof senses.lookAtSense>) { return senses.lookAtSense.call(this, ...a); }

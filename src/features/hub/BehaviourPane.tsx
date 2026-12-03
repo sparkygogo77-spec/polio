@@ -19,6 +19,7 @@ import type { Scene } from "@/features/creatures/scenes";
 import { Scenes, SizeSlider, Thoughts } from "@/features/creatures/ScenesPane";
 import { FightPane } from "@/features/creatures/FightPane";
 import { PlacePicker } from "@/features/creatures/PlacePicker";
+import { SceneHead } from "@/features/creatures/SceneHead";
 import { SensesPane } from "@/features/creatures/sensesPane";
 import { savedSize } from "@/features/creatures/sizes";
 import { postPress } from "@/features/markup/MarkupLayer";
@@ -58,6 +59,8 @@ export type Sandbox = {
   guest: (id: string) => Guest | null;
   /** 🌊 SIMVIEW3: a scenario button pressed for a model of the sandbox. */
   scene?: (id: string, s: Scene, part?: string) => void;
+  /** 💾 SCENEFILE: where everyone stands now, into the scene before a Save or Send. */
+  snap?: () => void;
 };
 
 function Thumb({ url, size }: { url: string; size: number | string }) {
@@ -325,8 +328,9 @@ function SandboxStrip({ sb, s, adding, onAdd, swapOpen, onSwap }: { sb: Sandbox;
   const species = useSpecies(s?.all, s?.project ?? "");
   return (
     <div data-sandbox-strip={sb.members.length} className="flex flex-col gap-1 rounded-md" style={{ padding: "6px 8px", background: "rgba(255,255,255,.04)", border: `1px solid ${EDGE}` }}>
-      <div className="flex items-center gap-1">
-        <b style={{ fontSize: 13 }}>In this sandbox</b><span style={{ color: DIM }}>{sb.members.length}</span>
+      <div className="flex items-start gap-1">
+        {/* 💾 SCENEFILE: the sandbox's name (press to rename) and its Save as / Open / Send menu. */}
+        <SceneHead count={sb.members.length} snap={sb.snap} />
         <button type="button" data-sandbox-add="" aria-expanded={adding} onClick={onAdd} title="Put any model (any animal, any round) into this sandbox"
           className="tactile ml-auto inline-flex items-center gap-1 rounded-md px-1.5" style={{ height: 22, color: INK, background: adding ? "rgba(127,212,255,.16)" : "rgba(255,255,255,.08)", border: `1px solid ${adding ? "rgba(127,212,255,.6)" : EDGE}`, font: "inherit" }}><Plus className="size-3.5" />Add a model</button>
       </div>
