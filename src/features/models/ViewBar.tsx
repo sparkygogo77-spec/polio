@@ -10,7 +10,7 @@
  * number opens the stills, and a press on one goes back to that view (and its frame).
  */
 import * as React from "react";
-import { Bird, Camera, Download, Flashlight, Gamepad2, Orbit, Undo2, X, Sun } from "lucide-react";
+import { Bird, Bone, Camera, Download, Flashlight, Gamepad2, Orbit, Undo2, X, Sun } from "lucide-react";
 import { FOLLOWS, type FollowCode, type ModelStage } from "./viewer";
 import { addRef, removeRef, smallJpeg, useRefs, type ModelRef } from "./refs";
 import { createPortal } from "react-dom";
@@ -19,6 +19,8 @@ import { FOV_MAX, FOV_MIN, keptFov } from "@/features/playtest/fov";
 const ON = "rgba(63,182,255,.38)";
 /** 🎮 PLAYTEST: the playable web swing, loaded only when Play is pressed. */
 const Playtest = React.lazy(() => import("@/features/playtest/Playtest").then((m) => ({ default: m.Playtest })));
+/** 🦴 RIGBENCH: Rig mode (pick a bone, pose it, key a clip), loaded only when Rig is pressed. */
+const RigBench = React.lazy(() => import("@/features/rig/RigBench").then((m) => ({ default: m.RigBench })));
 const key: React.CSSProperties = { height: 22, padding: "0 6px", borderRadius: 5, fontSize: 11, fontWeight: 600, color: "#fff", border: "1px solid rgba(255,255,255,.2)", whiteSpace: "nowrap" };
 
 /** Takes a still of the stage as it is now, with its camera and frame, into the model's references. */
@@ -57,6 +59,8 @@ export function ViewBar({ stage, model, style }: { stage: () => ModelStage | nul
   const [held, setHeld] = React.useState(false);
   /* 🌊 SIMVIEW: the ☀ button is Shaders on/off (J: "this button is supposed to toggle shaders, it's making me look at the sun still"). */
   const [shaded, setShaded] = React.useState(true);
+  const [rigging, setRigging] = React.useState(false);
+  const endRig = React.useCallback(() => setRigging(false), []);
   const [takeOver, setTakeOver] = React.useState<{ url: string; name: string; at: number } | null>(null);
   const refs = useRefs((s) => s.all[model]?.refs) ?? [];
   /* 🦅 PLAYIN: flying / walking in this sandbox (read from the stage, which can land by itself). */
@@ -172,6 +176,11 @@ export function ViewBar({ stage, model, style }: { stage: () => ModelStage | nul
         style={{ ...key, background: flying === "fly" ? ON : "rgba(255,255,255,.08)" }} onClick={() => toggleFly("fly")}>
         <Bird style={{ width: 12, height: 12 }} />Fly
       </button>
+      <button type="button" data-model-rig={rigging ? "on" : "off"} aria-pressed={rigging} title="Rig: see the skeleton, pick a bone, pose it, key a clip and save it as a new take" className="tactile inline-flex items-center gap-1"
+        style={{ ...key, background: rigging ? ON : "rgba(255,255,255,.08)" }} onClick={() => { const st = stage(); if (!rigging && st?.flyer?.on) { st.land(); setFlying(null); } if (!rigging) pickFollow(null); setRigging((r) => !r); }}>
+        <Bone style={{ width: 12, height: 12 }} />Rig
+      </button>
+      {rigging ? <React.Suspense fallback={null}><RigBench stage={stage} onClose={endRig} /></React.Suspense> : null}
       {flying ? (
         <>
           <button type="button" data-model-fly-back="" title="Back to the view you flew from" className="tactile inline-flex items-center gap-1" style={{ ...key, background: "rgba(255,255,255,.08)" }}
