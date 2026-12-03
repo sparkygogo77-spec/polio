@@ -1,0 +1,42 @@
+{
+  "commit": "lane",
+  "at": "2026-12-03T00:30:00Z",
+  "added": [
+    {
+      "words": "Every sense field grows with the creature: at Size 2 its sight cones, hearing, ground feel and strike reach are twice as far (your own dragged values grow the same way)",
+      "where": "[data-senses]",
+      "open": [],
+      "in": "Model view (a creature's pane, Senses)",
+      "explain": "You said every field should scale with size."
+    },
+    {
+      "words": "Sight cones start at each eye and follow that eye's own turn, and stop where its own body, another creature or a block is in the way; what it can see uses the same line, so it no longer sees through its belly or round blocks",
+      "where": "[data-senses]",
+      "open": [],
+      "in": "Model view (rings on)",
+      "explain": "You asked for cones from the eyes, blocked by bodies and blocks."
+    },
+    {
+      "words": "A fighter stays on the ground and plays its own attack, hurt and death clips: no more climbing onto the other (the orangutan on the titanoboa)",
+      "where": "[data-fights]",
+      "open": [],
+      "in": "Model view (a fight)",
+      "explain": "You saw the orangutan climbing the titanoboa to hurt it."
+    },
+    {
+      "words": "A mark-up's data now lists every sense field on screen (its kind, whose, where, how big, how wide) and which ones your line crosses",
+      "where": "[data-model-board-markup-open]",
+      "open": [],
+      "in": "Model view (Mark up)",
+      "explain": "You asked for markups to record the fields."
+    },
+    {
+      "words": "The view's own swimmer settles on the sea bed while it rests and rises again to swim",
+      "where": "[data-model-bar]",
+      "open": [],
+      "in": "Model view (a sea world)",
+      "explain": "Left over from the ground fix: a resting megalodon settles on the bed."
+    }
+  ],
+  "removed": []
+}

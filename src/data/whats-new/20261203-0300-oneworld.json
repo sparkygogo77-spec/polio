@@ -1,0 +1,20 @@
+{
+  "commit": "lane",
+  "at": "2026-12-03T03:00:00Z",
+  "added": [
+    {
+      "words": "🌍 Held in a sandbox puts you in first person in that same world, from right where the camera is: its land, water and creatures, fights going on round you; walk with WASD and the mouse, Space jumps, Space twice flies, Held again lands. The old Held (the item in your hand, its clips and takes) is behind Old world",
+      "where": "[data-model-follow=held]",
+      "open": [],
+      "in": "Model view (a creature's sandbox), the camera row",
+      "explain": "Held opened Play's old world, not your sandbox. Play, Fly and Held now move one player through one world, so a fix to standing, swimming or flying lands everywhere at once."
+    }
+  ],
+  "removed": [
+    {
+      "words": "Held opening Play's old block world when pressed in a sandbox",
+      "in": "Model view",
+      "explain": "It is behind Old world now, until you say to remove it."
+    }
+  ]
+}

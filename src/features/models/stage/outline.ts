@@ -1,0 +1,149 @@
+/**
+ * 🗺 MINIMAP (J, 3 Dec 00:21: "i want outlines on the silhouettes very mildly and transparently to indicate status over
+ * the models here as well"): every creature of the sandbox gets a faint see-through glow round its edge in its status
+ * colour (the behaviour pane's own: `MOODS` in `creatures/status.ts`, calm green, hunting gold, enraged red); a dead one
+ * has none. Each mesh gets a shell on the same geometry (and bones) drawing only its rim, so nothing of the model's own
+ * materials changes. Also what the corner minimap reads: where everyone stands, how big, and their status.
+ */
+import * as THREE from "three";
+import { MOODS, type Status } from "@/features/creatures/status";
+import type { Dot } from "@/features/creatures/minimap/power";
+import type { ModelStage } from "../viewer";
+
+/** How strong the rim is at the very edge (J: "very mildly"); it fades to nothing toward the middle of the body. */
+export const OUTLINE_STRENGTH = 0.42;
+
+/** Its status colour, or null when it has none to show (dead). */
+export function statusTint(s: Status): string | null {
+  if (s.dead) return null;
+  return MOODS.find((m) => m.mood === s.mood)?.tint ?? null;
+}
+
+const VERT = /* glsl */ `
+#include <common>
+#include <batching_pars_vertex>
+#include <morphtarget_pars_vertex>
+#include <skinning_pars_vertex>
+varying vec3 vN;
+varying vec3 vV;
+void main() {
+  #include <batching_vertex>
+  #include <beginnormal_vertex>
+  #include <morphnormal_vertex>
+  #include <skinbase_vertex>
+  #include <skinnormal_vertex>
+  #include <defaultnormal_vertex>
+  #include <begin_vertex>
+  #include <morphtarget_vertex>
+  #include <skinning_vertex>
+  #include <project_vertex>
+  vN = normalize(transformedNormal);
+  vV = -mvPosition.xyz;
+}`;
+const FRAG = /* glsl */ `
+uniform vec3 tint;
+uniform float strength;
+varying vec3 vN;
+varying vec3 vV;
+void main() {
+  float edge = 1.0 - abs(dot(normalize(vN), normalize(vV)));
+  gl_FragColor = vec4(tint, pow(edge, 2.6) * strength);
+}`;
+
+type Shelled = { mat: THREE.ShaderMaterial; shells: THREE.Mesh[]; tint: string | null };
+const done = new WeakMap<THREE.Object3D, Shelled>();
+
+function shellFor(o: THREE.Mesh, mat: THREE.ShaderMaterial): THREE.Mesh | null {
+  if (!o.geometry?.attributes?.normal) return null;
+  let s: THREE.Mesh;
+  if ((o as THREE.SkinnedMesh).isSkinnedMesh) {
+    const k = o as THREE.SkinnedMesh, sk = new THREE.SkinnedMesh(k.geometry, mat);
+    sk.bindMode = k.bindMode;
+    sk.bind(k.skeleton, k.bindMatrix);
+    s = sk;
+  } else if ((o as THREE.InstancedMesh).isInstancedMesh) {
+    const k = o as THREE.InstancedMesh, im = new THREE.InstancedMesh(k.geometry, mat, k.count);
+    im.instanceMatrix = k.instanceMatrix;
+    s = im;
+  } else s = new THREE.Mesh(o.geometry, mat);
+  s.morphTargetInfluences = o.morphTargetInfluences;
+  s.morphTargetDictionary = o.morphTargetDictionary;
+  s.userData.outlineShell = true;
+  s.renderOrder = 2;
+  s.castShadow = s.receiveShadow = false;
+  s.frustumCulled = o.frustumCulled;
+  s.raycast = () => {};
+  o.add(s);
+  return s;
+}
+
+function shell(root: THREE.Object3D): Shelled {
+  const had = done.get(root);
+  if (had) return had;
+  const mat = new THREE.ShaderMaterial({
+    vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, depthFunc: THREE.LessEqualDepth,
+    blending: THREE.AdditiveBlending, side: THREE.FrontSide,
+    uniforms: { tint: { value: new THREE.Color() }, strength: { value: OUTLINE_STRENGTH } },
+  });
+  mat.name = "status-outline";
+  const meshes: THREE.Mesh[] = [];
+  root.traverse((o) => { if ((o as THREE.Mesh).isMesh && !o.userData.outlineShell && o.visible) meshes.push(o as THREE.Mesh); });
+  const shells = meshes.map((o) => shellFor(o, mat)).filter((s): s is THREE.Mesh => !!s);
+  const out = { mat, shells, tint: "" as string | null };
+  done.set(root, out);
+  return out;
+}
+
+/** Each creature's body and status: the main one, then the guests. */
+function bodies(st: ModelStage): { id: string; root: THREE.Object3D; status: Status }[] {
+  const out: { id: string; root: THREE.Object3D; status: Status }[] = [];
+  if (st.world && st.root) out.push({ id: "main", root: st.root, status: st.status });
+  for (const g of st.guests) out.push({ id: g.id, root: g.root, status: g.status });
+  return out;
+}
+
+/** Off-switch per stage (J may want the plain models back); on by default in the sandbox. */
+const offFor = new WeakSet<ModelStage>();
+
+/** Shells made for new creatures and every rim set to its creature's status now; the view redrawn only when one changed. */
+export function stepOutlines(st: ModelStage): void {
+  const on = !offFor.has(st);
+  for (const b of bodies(st)) {
+    const sh = on ? shell(b.root) : done.get(b.root);
+    if (!sh) continue;
+    const t = on ? statusTint(b.status) : null;
+    if (t === sh.tint) continue;
+    sh.tint = t;
+    if (t) (sh.mat.uniforms.tint!.value as THREE.Color).set(t);
+    for (const s of sh.shells) s.visible = !!t;
+    st.dirty = true;
+  }
+}
+export function setOutlines(st: ModelStage, on: boolean): void {
+  if (on) offFor.delete(st); else offFor.add(st);
+  stepOutlines(st);
+}
+/** For tests: each creature's rim colour (null: none shown) and how many shells it has. */
+export function outlineState(st: ModelStage): { on: boolean; bodies: { id: string; tint: string | null; shells: number; meshes: number }[] } {
+  return {
+    on: !offFor.has(st),
+    bodies: bodies(st).map((b) => {
+      const sh = done.get(b.root);
+      let meshes = 0;
+      b.root.traverse((o) => { if ((o as THREE.Mesh).isMesh && !o.userData.outlineShell) meshes++; });
+      return { id: b.id, tint: sh?.tint ?? null, shells: sh?.shells.filter((s) => s.visible).length ?? 0, meshes };
+    }),
+  };
+}
+
+/** What the minimap draws: every creature where it stands, its size and status, and where the camera looks from. */
+export function minimapNow(st: ModelStage): { dots: Dot[]; cam: { x: number; z: number; tx: number; tz: number } } | null {
+  const w = st.world;
+  if (!w) return null;
+  const dots: Dot[] = [];
+  const s = st.status;
+  dots.push({ id: "main", name: w.look.name || "main", x: w.base.x, z: w.base.z, r: st.mainR * st.sized, mood: s.mood, hp: s.hp, maxHp: s.maxHp, dead: s.dead, heading: st.life?.heading ?? 0 });
+  for (const g of st.guests) dots.push({ id: g.id, name: g.name, x: g.base.x, z: g.base.z, r: g.radius, mood: g.status.mood, hp: g.status.hp, maxHp: g.status.maxHp, dead: g.status.dead, heading: g.heading });
+  const c = st.camera.position, t = st.controls.target;
+  return { dots, cam: { x: c.x, z: c.z, tx: t.x, tz: t.z } };
+}

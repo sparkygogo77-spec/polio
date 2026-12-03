@@ -93,24 +93,29 @@ export const reachOf = (r: number) => 0.1 + 0.06 * r;
 /**
  * Its senses: the species' numbers at its size, J's own values over them, then the Settings' multipliers.
  * The per-eye cone from the whole field and the overlap: half + axis = total/2 and half − axis = overlap/2.
+ *
+ * 👁 SIGHT (J via CONTACT's notes, 2 Dec: "every field scales with size"): `r` is its radius now and `k` its Size
+ * slider (1 = as made), so its real body is r / k. Every range is worked out for its real body and then grown by k:
+ * at Size 2 it sees, hears, feels and reaches twice as far. J's own values are kept at Size 1 and grow the same way.
  */
-export function sensesOf(name: string, r: number, o: SenseOverride = {}): Senses {
+export function sensesOf(name: string, r: number, o: SenseOverride = {}, k = 1): Senses {
   const s = speciesOf(name);
   const half0 = (s.total + s.overlap) / 4, axis = (s.total - s.overlap) / 4;
   const half = clamp(o.width ?? half0, 2, 175);
+  const K = k > 0 && isFinite(k) ? k : 1, r0 = r / K;
   return {
     species: s.label, eyes: s.eyes, half: r2(half), axis: r2(axis),
-    see: r2((o.see ?? s.see[0] + s.see[1] * r) * TUNE.sight),
-    hear: r2((o.hear ?? s.hear[0] + s.hear[1] * r) * TUNE.hearing),
-    feel: r2((s.feel[0] + s.feel[1] * r) * TUNE.shake),
-    reach: r2((o.reach ?? reachOf(r)) * TUNE.reach),
+    see: r2((o.see ?? s.see[0] + s.see[1] * r0) * K * TUNE.sight),
+    hear: r2((o.hear ?? s.hear[0] + s.hear[1] * r0) * K * TUNE.hearing),
+    feel: r2((s.feel[0] + s.feel[1] * r0) * K * TUNE.shake),
+    reach: r2((o.reach ?? reachOf(r0)) * K * TUNE.reach),
     note: s.note, source: s.source, thin: !!s.thin,
   };
 }
-/** The default (species) values, before J's own and before the Settings: what "Reset" puts back. */
-export function sensesDefault(name: string, r: number): Required<SenseOverride> {
-  const s = speciesOf(name);
-  return { see: r2(s.see[0] + s.see[1] * r), width: r2((s.total + s.overlap) / 4), hear: r2(s.hear[0] + s.hear[1] * r), reach: r2(reachOf(r)) };
+/** The default (species) values at Size 1, before J's own and before the Settings: what "Reset" puts back. */
+export function sensesDefault(name: string, r: number, k = 1): Required<SenseOverride> {
+  const s = speciesOf(name), r0 = r / (k > 0 && isFinite(k) ? k : 1);
+  return { see: r2(s.see[0] + s.see[1] * r0), width: r2((s.total + s.overlap) / 4), hear: r2(s.hear[0] + s.hear[1] * r0), reach: r2(reachOf(r0)) };
 }
 
 export type V3 = [number, number, number];
@@ -134,11 +139,79 @@ export function inCone(eye: V3, dir: V3, halfDeg: number, range: number, p: V3, 
   return ang <= (halfDeg * Math.PI) / 180 + Math.atan2(r, n);
 }
 
-export type Perceiver = { eyes: { at: V3; dir: V3 }[]; ear: V3; feet: V3; s: Senses };
+/**
+ * 👁 SIGHT (J via CONTACT's notes: "it can't see under its belly or round blocks"): what stands in the way of its eyes.
+ * `caps`: its own body as capsules in the world ([ax, ay, az, bx, by, bz, radius]); `solid`: whether the world has a
+ * block at a point. The one ray test below is used both to clip the drawn cone and for "can see".
+ */
+export type Blockers = { caps?: number[][]; solid?: ((x: number, y: number, z: number) => boolean) | null; step?: number };
+const add3 = (a: V3, b: V3, k = 1): V3 => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
+/** How far a point is from a capsule's flesh (negative: inside). */
+function capGap(p: V3, c: number[]): number {
+  const a: V3 = [c[0]!, c[1]!, c[2]!], ab = sub([c[3]!, c[4]!, c[5]!], a), l = dot(ab, ab);
+  const t = l < 1e-12 ? 0 : clamp(dot(sub(p, a), ab) / l, 0, 1);
+  return len(sub(p, add3(a, ab, t))) - c[6]!;
+}
+/**
+ * How far along from → to (0..1) the sight gets before its own body or a block stops it (1: clear all the way).
+ * A capsule the eye sits in or on (its own head round it) does not block that eye.
+ */
+export function sightClear(from: V3, to: V3, b?: Blockers | null): number {
+  if (!b) return 1;
+  const d = sub(to, from), n = len(d);
+  if (n < 1e-6) return 1;
+  let best = 1;
+  for (const c of b.caps ?? []) {
+    if (capGap(from, c) < 0.35 * c[6]!) continue;
+    /* The gap along the ray is convex: find its lowest point, then the first point inside by halving. */
+    let lo = 0, hi = best;
+    for (let i = 0; i < 24; i++) { const m1 = lo + (hi - lo) / 3, m2 = hi - (hi - lo) / 3; if (capGap(add3(from, d, m1), c) < capGap(add3(from, d, m2), c)) hi = m2; else lo = m1; }
+    const tm = (lo + hi) / 2;
+    if (capGap(add3(from, d, tm), c) > 0) continue;
+    let a = 0, z = tm;
+    for (let i = 0; i < 20; i++) { const m = (a + z) / 2; if (capGap(add3(from, d, m), c) > 0) a = m; else z = m; }
+    best = Math.min(best, a);
+  }
+  if (b.solid) {
+    const step = b.step ?? 0.25, k = Math.min(400, Math.ceil((n * best) / step));
+    for (let i = 1; i <= k; i++) {
+      const t = (best * i) / k, p = add3(from, d, t);
+      if (!b.solid(p[0], p[1], p[2])) continue;
+      /* The block's face: halve between the last clear step and this one. */
+      let a = (best * (i - 1)) / k, z = t;
+      for (let j = 0; j < 8; j++) { const m = (a + z) / 2, q = add3(from, d, m); if (b.solid(q[0], q[1], q[2])) z = m; else a = m; }
+      best = Math.max(0, a);
+      break;
+    }
+  }
+  return best;
+}
+/**
+ * One eye's cone as rays: the axis, then `rings` rings of `around` rays out to its rim; each ray as far as it sees
+ * (its range, or less where its body or a block is in the way). The view draws the cone from these.
+ */
+export function coneRays(eye: V3, dir: V3, halfDeg: number, range: number, b?: Blockers | null, rings = 6, around = 20): { dirs: V3[]; lens: number[] } {
+  const n = len(dir) || 1, w: V3 = [dir[0] / n, dir[1] / n, dir[2] / n];
+  const helper: V3 = Math.abs(w[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+  const cross = (a: V3, c: V3): V3 => [a[1] * c[2] - a[2] * c[1], a[2] * c[0] - a[0] * c[2], a[0] * c[1] - a[1] * c[0]];
+  const u0 = cross(helper, w), ul = len(u0), u: V3 = [u0[0] / ul, u0[1] / ul, u0[2] / ul], v = cross(w, u);
+  const dirs: V3[] = [w], h = (halfDeg * Math.PI) / 180;
+  for (let i = 1; i <= rings; i++) {
+    const t = (h * i) / rings, ct = Math.cos(t), st = Math.sin(t);
+    for (let j = 0; j < around; j++) { const a = (j / around) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a); dirs.push([w[0] * ct + (u[0] * ca + v[0] * sa) * st, w[1] * ct + (u[1] * ca + v[1] * sa) * st, w[2] * ct + (u[2] * ca + v[2] * sa) * st]); }
+  }
+  return { dirs, lens: dirs.map((d) => range * sightClear(eye, add3(eye, d, range), b)) };
+}
+
+export type Perceiver = { eyes: { at: V3; dir: V3 }[]; ear: V3; feet: V3; s: Senses; block?: Blockers | null };
 export type Perceived = { at: V3; r: number; heard: number; moving: boolean };
-/** What it notices of another: seen (in either cone), heard (inside its hearing and the other's sound), felt (a footfall in its ground field). */
+/**
+ * What it notices of another: seen (in either cone, with a clear line from that eye to it: its middle or its top),
+ * heard (inside its hearing and the other's sound), felt (a footfall in its ground field).
+ */
 export function perceive(me: Perceiver, o: Perceived): { seen: boolean; heard: boolean; felt: boolean; any: boolean } {
-  const seen = me.eyes.some((e) => inCone(e.at, e.dir, me.s.half, me.s.see, o.at, o.r));
+  const marks: V3[] = [o.at, [o.at[0], o.at[1] + o.r * 0.8, o.at[2]]];
+  const seen = me.eyes.some((e) => inCone(e.at, e.dir, me.s.half, me.s.see, o.at, o.r) && marks.some((p) => sightClear(e.at, p, me.block) >= 1 - 1e-6));
   const de = len(sub(o.at, me.ear)) - o.r;
   const heard = de <= me.s.hear && de <= o.heard;
   const df = Math.hypot(o.at[0] - me.feet[0], o.at[2] - me.feet[2]) - o.r;
