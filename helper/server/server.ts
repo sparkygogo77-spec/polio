@@ -102,7 +102,7 @@ import { readWatch, watchDirsFor } from "./watch.ts";
 import { readKitsFor } from "./kits.ts";
 import { REMOVE_CODE_MS, REMOVE_WORD, RemoveGate, type SelfRemover } from "../remove/self-remove.ts";
 import type { SiteTickets } from "./tickets.ts";
-import { convert, findBlender, listProjects, madeGlbOf, modelAt, modelFoldersFile, previewOf, readModelProjects } from "./projects.ts";
+import { convert, etagMatches, findBlender, listProjects, madeGlbOf, modelAt, modelEtag, modelFoldersFile, previewOf, readModelProjects } from "./projects.ts";
 import { connectRepo, downloadOf, forgetRepo, listLinks, pullRepo, reposFileFor } from "./repos.ts";
 
 /** What the server needs behind it: the runner alone, or the coordinator's queue in front of it. */
@@ -394,8 +394,16 @@ export async function startHelperServer(opts: {
           catch (e) { return send(res, 503, { ok: false, error: String((e as Error).message) }, cors); }
         }
         const name = (q.get("path") ?? "model").split("/").pop()!.replace(/\.(blend|glb)$/i, "").replace(/[^\w .-]/g, "_");
+        /* 🪶 SLIMMODELS: the browser keeps the model and asks again each open (no-cache); the Helper answers 304 while
+           the file's size and time are the same, so a re-open reads nothing and a changed take still shows at once. */
+        const st = statSync(file);
+        const etag = modelEtag(st.size, st.mtimeMs);
+        if (etagMatches(req.headers["if-none-match"], etag)) {
+          res.writeHead(304, { ...cors, etag, "cache-control": "no-cache" });
+          return void res.end();
+        }
         res.writeHead(200, {
-          ...cors, "cache-control": "no-store", "x-content-type-options": "nosniff", "content-length": String(statSync(file).size),
+          ...cors, etag, "cache-control": "no-cache", "x-content-type-options": "nosniff", "content-length": String(st.size),
           "content-type": to === "glb" ? "model/gltf-binary" : "application/x-blender",
           ...(to === "blend" ? { "content-disposition": `attachment; filename="${name}.blend"` } : {}),
         });
