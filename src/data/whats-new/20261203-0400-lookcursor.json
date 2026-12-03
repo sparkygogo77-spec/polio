@@ -1,0 +1,20 @@
+{
+  "commit": "lane",
+  "at": "2026-12-03T04:00:00Z",
+  "added": [
+    {
+      "words": "👀 Creatures in a sandbox look at your pointer, not your camera: move the pointer over the ground and their heads follow the spot under it. A creature you send somewhere looks where it wants while it goes there and for 30 seconds after; with the pointer off the view they all look where they want",
+      "where": "canvas",
+      "open": [],
+      "in": "Model view (a creature's sandbox)",
+      "explain": "You said the models seemed to look at you; you asked for them to look at the cursor unless you gave them a destination, and never to consider the camera."
+    }
+  ],
+  "removed": [
+    {
+      "words": "The selected creature looking at the camera",
+      "in": "Model view",
+      "explain": "The camera is never a look target now."
+    }
+  ]
+}
