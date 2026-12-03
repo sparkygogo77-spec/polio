@@ -11,6 +11,8 @@ import { PlaceWorld } from "../placeWorld";
 import type { PlaceFile } from "@/features/creatures/place";
 import { HeadLook, bodyRadius, footGap, mergeParts, setPieces } from "@/features/creatures/guest";
 import { wearJSpider } from "@/features/creatures/looks";
+import { isSpider, pickSpider, slotOf, wearLook, type Pick, type SpiderTable } from "@/features/creatures/spiderBiome";
+import SPIDER_TABLE from "@/data/spider-biomes.json";
 import { hit } from "@/features/creatures/status";
 import type { ModelStage } from "../viewer";
 import { looseWorld, type World } from "@/features/world/world";
@@ -155,9 +157,31 @@ export function loadPlace(this: ModelStage, file: PlaceFile | null, kinds?: stri
   this.whole.center.copy(this.controls.target);
   if (file) { this.whole.radius = Math.max(140, (gen as PlaceWorld).place.half * 1.6); this.controls.maxDistance = Math.max(this.controls.maxDistance, this.whole.radius * 2); }
   if (this.fish) this.spawnFish(mx, mz);
+  /* 🕸 SPIDERBIOME (J, 3 Dec: "the spider and its spiderlings … generated according to biome"): the biome's look, or a random existing one. */
+  this.dressSpiders(file);
   this.sun.stale = true;
   this.dirty = true;
   return true;
+}
+
+type Painted = { name: string; color?: THREE.Color };
+/** 🕸 SPIDERBIOME: every spider here (the main one and guests) and its spiderlings wear the place's biome slot, or (an
+ *  empty slot) a random pick of the existing looks; back in the generated world they wear their files' own colours again. */
+export function dressSpiders(this: ModelStage, place: { id?: string; biome?: string } | null, table?: SpiderTable): Pick | null {
+  const roots = [this.root, ...this.guests.map((g) => g.root)].filter((r): r is THREE.Object3D => !!r && isSpider(r as never));
+  const own = this.spiderOwn;
+  for (const r of roots) r.traverse((o) => { const m = (o as THREE.Mesh).material; for (const x of (m ? (Array.isArray(m) ? m : [m]) : []) as Painted[]) if (x.color && !own.has(x)) own.set(x, x.color.getHexString()); });
+  if (!place) {
+    for (const r of roots) r.traverse((o) => { const m = (o as THREE.Mesh).material; for (const x of (m ? (Array.isArray(m) ? m : [m]) : []) as Painted[]) { const h = own.get(x); if (h && x.color) x.color.set(`#${h}`); } });
+    this.spiderPick = null;
+    this.dirty = true;
+    return null;
+  }
+  const pick = pickSpider(slotOf(place), table ?? this.spiderTable ?? (SPIDER_TABLE as unknown as SpiderTable));
+  for (const r of roots) wearLook(r as never, pick.look);
+  this.spiderPick = roots.length ? pick : null;
+  this.dirty = true;
+  return this.spiderPick;
 }
 
 /** Tests: the loaded place's block census and the ground/water/depth at a spot. */
