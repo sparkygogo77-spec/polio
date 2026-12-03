@@ -51,7 +51,7 @@ export function poseTile(url: string, px = PX): Promise<string | null> {
 }
 
 /** Its parts' box as posed now (props named `_prey|chunk|fish…` and hanging lines left out). */
-function bodyBox(root: THREE.Object3D): THREE.Box3 {
+export function bodyBox(root: THREE.Object3D): THREE.Box3 {
   root.updateMatrixWorld(true);
   const b = new THREE.Box3();
   root.traverseVisible((o) => {
@@ -61,34 +61,42 @@ function bodyBox(root: THREE.Object3D): THREE.Box3 {
   return b;
 }
 
-async function draw(url: string, px: number): Promise<string | null> {
-  if (typeof document === "undefined") return null;
-  const gltf = await new GLTFLoader().loadAsync(url);
-  const root = gltf.scene;
-  const clips = gltf.animations ?? [];
+/** 🎬 ANIMPOLISH: the signature pose (its clip and the moment in it), so the Home card's player starts from the very pose its picture shows. */
+export function signaturePose(url: string, root: THREE.Object3D, clips: readonly THREE.AnimationClip[]): { clip: THREE.AnimationClip | null; time: number } {
   const name = signatureClip(url, clips.map((c) => c.name));
   const clip = clips.find((c) => c.name === name) ?? null;
-  const mixer = new THREE.AnimationMixer(root);
-  /* The moment: of 16 through the clip, the one that stands tallest against its length (a raised front, a rear-up). */
+  if (!clip) return { clip: null, time: 0 };
   const set = SIGNATURE.find((s) => s.species.test(decodeURIComponent(url)))?.at;
-  if (clip && set && set.clip === clip.name) { const a = mixer.clipAction(clip).play(); a.time = Math.min(set.seconds, clip.duration); mixer.update(0); }
-  else if (clip && clip.duration > 0) {
-    const a = mixer.clipAction(clip).play();
-    let best = 0, bestT = 0;
-    for (let i = 0; i < 16; i++) {
-      const t = (clip.duration * (i + 0.5)) / 16;
-      a.time = t; mixer.update(0);
-      const s = bodyBox(root).getSize(new THREE.Vector3());
-      const tall = s.y; /* the highest reach: a raised front, a rear-up */
-      if (tall > best) { best = tall; bestT = t; }
-    }
-    a.time = bestT; mixer.update(0);
+  if (set && set.clip === clip.name) return { clip, time: Math.min(set.seconds, clip.duration) };
+  if (!(clip.duration > 0)) return { clip, time: 0 };
+  /* The moment: of 16 through the clip, the one that stands tallest (a raised front, a rear-up). */
+  const mixer = new THREE.AnimationMixer(root);
+  const a = mixer.clipAction(clip).play();
+  let best = 0, bestT = 0;
+  for (let i = 0; i < 16; i++) {
+    const t = (clip.duration * (i + 0.5)) / 16;
+    a.time = t; mixer.update(0);
+    const tall = bodyBox(root).getSize(new THREE.Vector3()).y;
+    if (tall > best) { best = tall; bestT = t; }
   }
-  const box = bodyBox(root);
-  if (box.isEmpty()) return null;
+  mixer.stopAllAction();
+  mixer.uncacheRoot(root);
+  return { clip, time: bestT };
+}
+
+/** Holds `root` in a pose (one action paused at that moment); null for a model with no clip. */
+export function holdPose(mixer: THREE.AnimationMixer, pose: { clip: THREE.AnimationClip | null; time: number }): THREE.AnimationAction | null {
+  if (!pose.clip) return null;
+  const a = mixer.clipAction(pose.clip);
+  a.reset().play();
+  a.time = pose.time; a.paused = true; a.setEffectiveWeight(1);
+  mixer.update(0);
+  return a;
+}
+
+/** The tile's lights round the body box: a sky fill, a warm sun and a cool rim. */
+export function lightFor(scene: THREE.Scene, box: THREE.Box3) {
   const size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3());
-  const scene = new THREE.Scene();
-  scene.add(root);
   scene.add(new THREE.HemisphereLight(0xe8f0ff, 0x3a2c22, 1.6));
   const sun = new THREE.DirectionalLight(0xfff1dc, 2.6);
   sun.position.set(mid.x + size.length(), mid.y + size.length() * 1.4, mid.z + size.length() * 0.8);
@@ -96,9 +104,16 @@ async function draw(url: string, px: number): Promise<string | null> {
   const rim = new THREE.DirectionalLight(0x9fc8ff, 1.1);
   rim.position.set(mid.x - size.length(), mid.y + size.length() * 0.4, mid.z - size.length());
   scene.add(rim);
-  /* 🖼 SHOWCASE (J, 2 Dec ~22:45: "i want the better angles of my models"): a three-quarter view from in front: the
-     front is where its head is (else the long side's end), the camera ~40° round from the head toward its side and a
-     little above, then pulled in until the whole body just fills the square (its 8 box corners all inside). */
+}
+
+/**
+ * 🖼 SHOWCASE (J, 2 Dec ~22:45: "i want the better angles of my models"): a three-quarter view from in front: the
+ * front is where its head is (else the long side's end), the camera ~40° round from the head toward its side and a
+ * little above, then pulled in until the whole body just fills the square (its 8 box corners all inside).
+ * Returns the camera's offset from the box middle (the card's player keeps it while the body moves).
+ */
+export function frameCamera(root: THREE.Object3D, box: THREE.Box3, cam: THREE.PerspectiveCamera): THREE.Vector3 {
+  const size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3());
   let head: THREE.Object3D | null = null;
   root.traverse((o) => { if (!head && HEAD.test(o.name)) head = o; });
   const hp = head ? (head as THREE.Object3D).getWorldPosition(new THREE.Vector3()) : null;
@@ -107,7 +122,6 @@ async function draw(url: string, px: number): Promise<string | null> {
   front.normalize();
   const sideways = new THREE.Vector3(-front.z, 0, front.x);
   const dir = front.clone().multiplyScalar(Math.cos(0.7)).addScaledVector(sideways, Math.sin(0.7)).setY(0.42).normalize();
-  const cam = new THREE.PerspectiveCamera(30, 1, 0.01, 1e4);
   const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z));
   let dist = size.length() * 3;
   for (let k = 0; k < 24; k++) {
@@ -119,6 +133,22 @@ async function draw(url: string, px: number): Promise<string | null> {
   cam.position.copy(mid).addScaledVector(dir, dist);
   cam.lookAt(mid);
   cam.near = dist / 50; cam.far = dist * 10; cam.updateProjectionMatrix();
+  return cam.position.clone().sub(mid);
+}
+
+async function draw(url: string, px: number): Promise<string | null> {
+  if (typeof document === "undefined") return null;
+  const gltf = await new GLTFLoader().loadAsync(url);
+  const root = gltf.scene;
+  const mixer = new THREE.AnimationMixer(root);
+  holdPose(mixer, signaturePose(url, root, gltf.animations ?? []));
+  const box = bodyBox(root);
+  if (box.isEmpty()) return null;
+  const scene = new THREE.Scene();
+  scene.add(root);
+  lightFor(scene, box);
+  const cam = new THREE.PerspectiveCamera(30, 1, 0.01, 1e4);
+  frameCamera(root, box, cam);
   try {
     renderer ??= new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
   } catch { return null; }

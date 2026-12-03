@@ -1,0 +1,21 @@
+{
+  "commit": "lane",
+  "at": "2026-12-03T06:00:00Z",
+  "added": [
+    {
+      "words": "🎬 A creature's card on Home plays its takes right there: press a set and every take is listed; press one and the picture starts moving from the pose it is in, then loops. Its moves sit under the picture, one press each, and each fades in from where the body is",
+      "where": "[data-hub-model-anims]",
+      "open": [],
+      "in": "Home, Lanterns, a creature's card",
+      "explain": "Before, a set's button opened the Model view with the other takes tucked behind arrows. Stop puts the picture back."
+    },
+    {
+      "words": "🎬 The card's scene button now just says Open, and it opens the take that is playing",
+      "where": "[data-hub-scene]",
+      "open": [],
+      "in": "Home, Lanterns, a creature's card",
+      "explain": "It was \"In its scene · <scene>\"; the scene is still named when you hover it."
+    }
+  ],
+  "removed": []
+}
