@@ -9,7 +9,7 @@
  */
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { Bone, Brush, ChevronDown, ChevronRight, Diamond, FlaskConical, Hand, Box, Move3d, Pause, Play, Radio, Scaling, Redo2, Rotate3d, RotateCcw, Save, Split, Trash2, Undo2, X } from "lucide-react";
+import { Bone, Brush, Wand2, ChevronDown, ChevronRight, Diamond, FlaskConical, Hand, Box, Move3d, Pause, Play, Radio, Scaling, Redo2, Rotate3d, RotateCcw, Save, Split, Trash2, Undo2, X } from "lucide-react";
 import type { ModelStage } from "@/features/models/viewer";
 import { RigView, type RigMode, type RigTool, type Saved } from "./rigView";
 import { bindRig } from "./rigSettings";
@@ -21,13 +21,13 @@ const GUIDE_KEY = "polio.rig.guide.v1";
 const AXIS = ["#ff5a6a", "#7dff7a", "#5aa8ff"];
 
 const TOOLS: { id: RigTool; label: string; icon: React.ReactNode; hint: string }[] = [
-  { id: "pose", label: "Pose", icon: <Bone style={{ width: 12, height: 12 }} />, hint: "Press a dot to pick a bone, then drag a coloured ring to turn it." },
-  { id: "reach", label: "Reach", icon: <Hand style={{ width: 12, height: 12 }} />, hint: "Press a green square (a foot, a hand, the head) and drag the arrows: the limb bends to follow." },
+  { id: "pose", label: "Pose", icon: <Bone style={{ width: 12, height: 12 }} />, hint: "Drag any part: it swings from its joint and everything after it comes along. Or press a dot and drag a coloured ring. Drag beside the model to look round it." },
+  { id: "reach", label: "Reach", icon: <Hand style={{ width: 12, height: 12 }} />, hint: "Drag a foot (green square), or any part of a limb: the whole limb bends to follow, like pulling a real leg." },
   { id: "weights", label: "Weights", icon: <Brush style={{ width: 12, height: 12 }} />, hint: "Colour shows how much the skin follows the picked bone: red fully, blue not at all. Drag on the model to paint." },
 ];
 const STEPS = [
-  "Press a dot on the model. Each dot is a bone: a part you can pose.",
-  "Drag a coloured ring to turn the bone. Undo is always there.",
+  "Press a part of the model, or a dot. Each dot is a joint: the limb after it turns round it.",
+  "Drag the part: it swings from its joint and takes the rest of the limb along. Undo is always there.",
   "Press Key to keep this pose. Slide the time on, pose again, press Key again.",
   "Press Play to watch your clip, then Save take. Your model's own file is never changed.",
 ];
@@ -78,8 +78,22 @@ export function RigBench({ stage, onClose }: { stage: () => ModelStage | null; o
     const r = view.rig;
     const at = (name: string | number) => (typeof name === "number" ? name : r.indexOf(name));
     const hook = {
-      state: () => ({ live: view.live, hitbox: view.showHit, mode: view.mode, resized: r.resized().length, kind: r.kind, bones: r.count, selected: r.selected >= 0 ? r.name(r.selected) : null, tool: view.tool, mirror: r.mirror, keys: r.keys.map((k) => k.t), time: view.time, undo: r.canUndo, redo: r.canRedo, last: r.lastStep, handles: r.handles().map((i) => r.name(i)), meshes: r.meshes.length }),
-      bones: () => r.bones.map((b, i) => ({ name: b.name, plain: r.plain(i), parent: r.parent[i], twin: r.twin[i] })),
+      state: () => ({ rigged: r.rigged, joints: r.joints().length, hover: view.hover >= 0 ? r.name(view.hover) : null, live: view.live, hitbox: view.showHit, mode: view.mode, resized: r.resized().length, kind: r.kind, bones: r.count, selected: r.selected >= 0 ? r.name(r.selected) : null, tool: view.tool, mirror: r.mirror, keys: r.keys.map((k) => k.t), time: view.time, undo: r.canUndo, redo: r.canRedo, last: r.lastStep, handles: r.handles().map((i) => r.name(i)), meshes: r.meshes.length }),
+      bones: () => r.bones.map((b, i) => ({ name: b.name, plain: r.plain(i), parent: r.parent[i], twin: r.twin[i], link: r.link[i], stiff: r.stiff[i], hidden: r.hidden[i] })),
+      /** 🦴 RIGFEEL: Auto-rig again; where a bone's joint and far end are; its limb; what swings with it; the worst gap between joined pieces. */
+      autoRig: () => view.autoRig(),
+      gizmoAt: () => view.handleAt(),
+      playing: () => { const st = view.stage; return { paused: st.paused, mixer: !!st.mixer, clips: st.clips.length, all: st.allClips.length, time: st.mixer?.time ?? null }; },
+      camera: () => view.stage.camera.position.toArray(),
+      canvas: () => { const c = view.stage.renderer.domElement.getBoundingClientRect(); return [c.left, c.top, c.width, c.height]; },
+      joint: (name: string | number) => r.jointAt(at(name), view.stage.camera.position.clone()).toArray(),
+      tip: (name: string | number) => r.tipAt(at(name), view.stage.camera.position.clone()).toArray(),
+      limb: (name: string | number) => { const l = r.limb(at(name)); return { tip: r.name(l.tip), joints: l.joints.map((k) => r.name(k)) }; },
+      after: (name: string | number) => r.after(at(name)).map((k) => r.name(k)),
+      words: (name: string | number) => r.axisWords(at(name)),
+      gap: () => { const a = view.stage.camera.position.clone(), b = a.clone(); let worst = 0; r.bones.forEach((_, i) => { const l = r.link[i]!; if (l >= 0 && l !== r.parent[i] && r.tail[l] && !r.hidden[i]) worst = Math.max(worst, r.jointAt(i, a).distanceTo(r.tipAt(l, b))); }); return worst; },
+      /** Where a place in the world is on screen (client pixels). */
+      onScreen: (p: [number, number, number]) => { const st = view.stage, c = st.renderer.domElement.getBoundingClientRect(), q = st.camera.position.clone().set(p[0], p[1], p[2]).project(st.camera); return [c.left + ((q.x + 1) / 2) * c.width, c.top + ((1 - q.y) / 2) * c.height]; },
       select: (name: string | number) => { view.select(at(name)); return r.selected; },
       tool: (t: RigTool) => view.setTool(t),
       mirror: (on: boolean) => { r.mirror = on; view.redraw(); },
@@ -93,7 +107,7 @@ export function RigBench({ stage, onClose }: { stage: () => ModelStage | null; o
       point: (v: number) => { const m = r.meshes[0]; if (!m) return null; const p = r.posed(m); return [p[v * 3], p[v * 3 + 1], p[v * 3 + 2]]; },
       /** The point of the first mesh that follows a bone most. */
       pointOn: (name: string | number) => { const m = r.meshes[0]; if (!m) return -1; const w = r.weights(m, at(name)); let best = -1, top = 0; w.forEach((x, v) => { if (x > top) { top = x; best = v; } }); return best; },
-      screen: (name: string | number) => { const b = r.bones[at(name)], st = view.stage; if (!b) return null; const c = st.renderer.domElement.getBoundingClientRect(); const p = b.getWorldPosition(st.camera.position.clone()).project(st.camera); return [c.left + ((p.x + 1) / 2) * c.width, c.top + ((1 - p.y) / 2) * c.height]; },
+      screen: (name: string | number) => { const b = r.bones[at(name)], st = view.stage; if (!b) return null; const c = st.renderer.domElement.getBoundingClientRect(); const p = r.jointAt(at(name), st.camera.position.clone()).project(st.camera); return [c.left + ((p.x + 1) / 2) * c.width, c.top + ((1 - p.y) / 2) * c.height]; },
       live: (on: boolean) => view.setLive(on),
       hitbox: (on: boolean) => view.setHit(on),
       /** The capsules ⚙ PHYSICS takes: creature.reshape(window.__rig.hitboxes()). */
@@ -139,11 +153,16 @@ export function RigBench({ stage, onClose }: { stage: () => ModelStage | null; o
 
   const sel = r.selected, tool = TOOLS.find((t) => t.id === view.tool)!;
   const turned = sel >= 0 ? r.turned(sel) : [0, 0, 0];
+  const words = sel >= 0 ? r.axisWords(sel) : (["Tilt", "Twist", "Swing"] as const);
+  const WORD: Record<string, string> = { Lift: "raises and lowers it from this joint", Swing: "swings it side to side from this joint", Twist: "rolls it round its own length", Tilt: "tips it" };
+  const carried = sel >= 0 ? r.after(sel).filter((k) => !r.hidden[k]).length : 0;
+  const joints = r.joints();
+  const hov = view.hover;
   const sized = sel >= 0 ? r.sized(sel) : [1, 1, 1];
   const resized = r.resized().length;
   const limit = sel >= 0 ? r.limits.get(sel) ?? null : null;
   const span = Math.max(2, Math.ceil(r.duration + 1));
-  const depth = (i: number) => { let d = 0; for (let p = r.parent[i]!; p >= 0; p = r.parent[p]!) d++; return d; };
+  const depth = (i: number) => { let d = 0; for (let p = r.link[i]!; p >= 0; p = r.link[p]!) if (r.shown(p)) d++; return d; };
   const doSave = async () => { setSaved("saving"); const s = await view.save(); setSaved(s); if (s.ok && step === 3) endGuide(); };
 
   return createPortal(
@@ -162,7 +181,8 @@ export function RigBench({ stage, onClose }: { stage: () => ModelStage | null; o
           <button type="button" data-rig-mirror={r.mirror ? "on" : "off"} aria-pressed={r.mirror} title="Mirror: what you do to a left bone happens to its right twin (shown green)" className="tactile inline-flex items-center gap-1" style={{ ...key, background: r.mirror ? "rgba(93,255,168,.22)" : key.background, border: `1px solid ${r.mirror ? "rgba(93,255,168,.6)" : "rgba(255,255,255,.2)"}` }} onClick={() => { r.mirror = !r.mirror; view.redraw(); setTick((n) => n + 1); }}>
             <Split style={{ width: 12, height: 12 }} />Mirror
           </button>
-          <button type="button" data-rig-live={view.live ? "on" : "off"} aria-pressed={view.live} title={view.live ? "Live: the model is playing and its skeleton moves with it. Press a bone, or here, to hold it still and pose." : "Live: let the model play and watch its skeleton move with it"} className="tactile inline-flex items-center gap-1" style={{ ...key, background: view.live ? ON : key.background }} onClick={() => view.setLive(!view.live)}><Radio style={{ width: 12, height: 12 }} />Live</button>
+          <button type="button" data-rig-auto={r.rigged ? "done" : "no"} title={r.rigged ? `Auto-rig did this for you: ${r.rigged.limbs} limbs, ${r.rigged.joints} joints, ${r.rigged.limits} joints with limits, ${r.rigged.pairs} left and right pairs${r.rigged.rest ? ", resting in its idle pose" : ""}. Press to work it out again (your pose goes back to rest).` : "Auto-rig: works out the limbs, joints, how far each may bend, and left and right pairs from the model itself, so you only drag a foot"} className="tactile inline-flex items-center gap-1" style={{ ...key, background: r.rigged ? "rgba(93,255,168,.22)" : "rgba(255,214,120,.25)", border: `1px solid ${r.rigged ? "rgba(93,255,168,.6)" : "rgba(255,214,120,.7)"}` }} onClick={() => { view.autoRig(); setTick((n) => n + 1); }}><Wand2 style={{ width: 12, height: 12 }} />{r.rigged ? "Rigged" : "Auto-rig"}</button>
+          <button type="button" data-rig-live={view.live ? "on" : "off"} aria-pressed={view.live} title={view.live ? "Watching live: the creature is alive and its rig moves with it. Press a part, or here, to hold it still and pose." : "Watch live: the creature comes back to life right here and you watch its rig move with it"} className="tactile inline-flex items-center gap-1" style={{ ...key, background: view.live ? ON : key.background }} onClick={() => view.setLive(!view.live)}><Radio style={{ width: 12, height: 12 }} />{view.live ? "Watching live" : "Watch live"}</button>
           <button type="button" data-rig-hitbox={view.showHit ? "on" : "off"} aria-pressed={view.showHit} title="Hitbox: the solid shape of each part (green), as the physics takes it. It follows the pose and every resize." className="tactile inline-flex items-center gap-1" style={{ ...key, background: view.showHit ? "rgba(93,255,168,.22)" : key.background, border: `1px solid ${view.showHit ? "rgba(93,255,168,.6)" : "rgba(255,255,255,.2)"}` }} onClick={() => view.setHit(!view.showHit)}><Box style={{ width: 12, height: 12 }} />Hitbox</button>
           <button type="button" data-rig-undo="" disabled={!r.canUndo} title={r.canUndo ? `Undo: ${r.lastStep} (Ctrl+Z)` : "Nothing to undo"} aria-label="Undo" className="tactile inline-flex items-center" style={{ ...key, opacity: r.canUndo ? 1 : 0.4 }} onClick={() => { r.undo(); view.select(r.selected); }}><Undo2 style={{ width: 12, height: 12 }} /></button>
           <button type="button" data-rig-redo="" disabled={!r.canRedo} title="Redo (Ctrl+Y)" aria-label="Redo" className="tactile inline-flex items-center" style={{ ...key, opacity: r.canRedo ? 1 : 0.4 }} onClick={() => { r.redo(); view.select(r.selected); }}><Redo2 style={{ width: 12, height: 12 }} /></button>
@@ -170,7 +190,8 @@ export function RigBench({ stage, onClose }: { stage: () => ModelStage | null; o
           <button type="button" data-rig-test="" disabled title="Test the rig (drop it, ragdoll it, walk it): arrives with the physics engine, which is still being built" className="inline-flex items-center gap-1" style={{ ...key, opacity: 0.45 }}><FlaskConical style={{ width: 12, height: 12 }} />Test</button>
           <button type="button" data-rig-close="" aria-label="Leave Rig mode" title="Leave Rig mode: the model plays again. Keys not saved as a take are lost." className="tactile inline-flex items-center" style={{ ...key, background: "rgba(255,146,56,.25)", border: "1px solid rgba(255,146,56,.6)" }} onClick={onClose}><X style={{ width: 12, height: 12 }} /></button>
         </div>
-        <div data-rig-hint="" style={{ fontSize: 11, marginTop: 4, color: "#cfe9ff", maxWidth: 440 }}>{tool.hint}</div>
+        <div data-rig-hint="" style={{ fontSize: 11, marginTop: 4, color: "#cfe9ff", maxWidth: 440 }}>{view.live ? "Watching live: the lines and dots are the rig, moving as the creature moves. Press any part to hold it still and pose it." : tool.hint}</div>
+        {r.rigged && r.kind === "parts" ? <div data-rig-report="" style={{ fontSize: 11, marginTop: 2, color: "#5dffa8", maxWidth: 440 }}>Rigged for you: {r.rigged.limbs} limbs, {r.rigged.joints} joints{r.rigged.pairs ? ", left and right paired" : ""}{r.rigged.limits ? ", bends kept natural" : ""}.</div> : null}
         {view.tool === "weights" ? (
           <div data-rig-brush="" className="flex flex-wrap items-center gap-2" style={{ fontSize: 11, marginTop: 4 }}>
             <button type="button" data-rig-brush-add={view.brush.add ? "on" : "off"} title={view.brush.add ? "Painting on: the skin follows this bone more. Press to take away." : "Taking away: the skin follows this bone less. Press to paint on."} className="tactile" style={{ ...key, background: view.brush.add ? "rgba(255,90,60,.35)" : "rgba(60,90,255,.4)" }} onClick={() => { view.brush.add = !view.brush.add; setTick((n) => n + 1); }}>{view.brush.add ? "Paint on" : "Take away"}</button>
@@ -180,6 +201,14 @@ export function RigBench({ stage, onClose }: { stage: () => ModelStage | null; o
           </div>
         ) : null}
       </div>
+
+      {/* What is under the pointer, beside it. */}
+      {hov >= 0 && view.tool !== "weights" ? (
+        <div data-rig-hover={r.name(hov)} style={{ ...card, position: "absolute", left: Math.max(4, view.hoverAt.x + 14), top: Math.max(4, view.hoverAt.y + 14), padding: "2px 6px", fontSize: 11, pointerEvents: "none", whiteSpace: "nowrap", border: "1px solid rgba(255,243,168,.7)" }}>
+          <b style={{ color: "#fff3a8" }}>{r.plain(hov)}</b>{" "}
+          {view.tool === "reach" && r.chain(hov).length ? "drag: the whole limb follows" : (() => { const k = r.after(hov).filter((x) => !r.hidden[x]).length; return k ? `drag to swing it; ${k} part${k === 1 ? "" : "s"} follow` : "drag to swing it"; })()}
+        </div>
+      ) : null}
 
       {/* The first run: one line at a time, moved on by doing. */}
       {step >= 0 ? (
@@ -198,8 +227,9 @@ export function RigBench({ stage, onClose }: { stage: () => ModelStage | null; o
               <b data-rig-bone-name="" title={`In the file: ${r.name(sel)}`} className="min-w-0 flex-1 truncate" style={{ fontSize: 12.5, color: "#ffb672" }}>{r.plain(sel)}</b>
               <button type="button" data-rig-reset="" title="Reset: this bone back to its rest pose (its twin too while Mirror is on)" className="tactile inline-flex items-center gap-1" style={key} onClick={() => { r.resetBone(sel); view.select(sel); }}><RotateCcw style={{ width: 11, height: 11 }} />Reset</button>
             </div>
-            {(["Tilt", "Twist", "Swing"] as const).map((label, a) => (
-              <label key={label} className="flex items-center gap-1" style={{ marginTop: 3 }} title={`${label}: degrees away from rest round the ${"xyz"[a]} ring (${["red", "green", "blue"][a]})`}>
+            <div data-rig-carries="" style={{ color: "#ffc48a", marginTop: 1 }}>{carried ? `Turns from its joint. ${carried} part${carried === 1 ? "" : "s"} after it come${carried === 1 ? "s" : ""} along.` : "Turns from its joint."}</div>
+            {words.map((label, a) => (
+              <label key={a} data-rig-word={label} className="flex items-center gap-1" style={{ marginTop: 3 }} title={`${label}: ${WORD[label] ?? ""} (the ${["red", "green", "blue"][a]} ring), in degrees away from rest`}>
                 <span style={{ width: 34, color: AXIS[a], fontWeight: 700 }}>{label}</span>
                 <input data-rig-turn={a} type="range" min={-180} max={180} step={1} value={Math.round(turned[a]!)} style={{ flex: 1, minWidth: 0, accentColor: AXIS[a] }}
                   onPointerDown={() => r.begin()} onPointerUp={() => { r.commit(`Turn ${r.plain(sel)}`); view.select(sel); }}
@@ -221,8 +251,8 @@ export function RigBench({ stage, onClose }: { stage: () => ModelStage | null; o
               <div data-rig-limits="">
                 <button type="button" data-rig-limit={limit ? "on" : "off"} aria-pressed={!!limit} title={limit ? "This joint is limited. Press to let it turn freely." : "Press to limit this joint (starts at 45° each way; slide to change)"} className="tactile" style={{ ...key, marginTop: 3, background: limit ? "rgba(93,255,168,.22)" : key.background }}
                   onClick={() => r.setLimit(sel, limit ? null : { min: [-45, -45, -45], max: [45, 45, 45] })}>{limit ? "Limited" : "Free: press to limit"}</button>
-                {limit ? (["Tilt", "Twist", "Swing"] as const).map((label, a) => (
-                  <div key={label} className="flex items-center gap-1" style={{ marginTop: 3 }}>
+                {limit ? words.map((label, a) => (
+                  <div key={a} className="flex items-center gap-1" style={{ marginTop: 3 }}>
                     <span style={{ width: 34, color: AXIS[a], fontWeight: 700 }}>{label}</span>
                     <input data-rig-limit-min={a} aria-label={`${label}: least`} title="Least" type="range" min={-180} max={0} step={5} value={limit.min[a]} style={{ flex: 1, minWidth: 0, accentColor: AXIS[a] }} onChange={(e) => { const l = { min: [...limit.min], max: [...limit.max] } as typeof limit; l.min[a] = Number(e.target.value); r.setLimit(sel, l); }} />
                     <input data-rig-limit-max={a} aria-label={`${label}: most`} title="Most" type="range" min={0} max={180} step={5} value={limit.max[a]} style={{ flex: 1, minWidth: 0, accentColor: AXIS[a] }} onChange={(e) => { const l = { min: [...limit.min], max: [...limit.max] } as typeof limit; l.max[a] = Number(e.target.value); r.setLimit(sel, l); }} />
@@ -232,15 +262,15 @@ export function RigBench({ stage, onClose }: { stage: () => ModelStage | null; o
               </div>
             ) : null}
           </>
-        ) : <div data-rig-none="" style={{ color: "#cfe9ff" }}>No bone picked. Press a dot on the model, or pick one below.</div>}
-        <button type="button" data-rig-bones-open="" aria-expanded={open.bones} title="Every bone of this model, by name" className="tactile flex w-full items-center gap-1" style={{ marginTop: 5, fontWeight: 700 }} onClick={() => setOpen((o) => ({ ...o, bones: !o.bones }))}>
-          {open.bones ? <ChevronDown style={{ width: 12, height: 12 }} /> : <ChevronRight style={{ width: 12, height: 12 }} />}All {r.count} bones
+        ) : <div data-rig-none="" style={{ color: "#cfe9ff" }}>Nothing picked. Press a part of the model, or pick a joint below.</div>}
+        <button type="button" data-rig-bones-open="" aria-expanded={open.bones} title="Every joint of this model, by name" className="tactile flex w-full items-center gap-1" style={{ marginTop: 5, fontWeight: 700 }} onClick={() => setOpen((o) => ({ ...o, bones: !o.bones }))}>
+          {open.bones ? <ChevronDown style={{ width: 12, height: 12 }} /> : <ChevronRight style={{ width: 12, height: 12 }} />}All {joints.length} joints
         </button>
         {open.bones ? (
           <div data-rig-bones="" style={{ maxHeight: 220, overflowY: "auto", marginTop: 2 }}>
-            {r.bones.map((b, i) => (
+            {joints.map((i) => { const b = r.bones[i]!; return (
               <button key={b.uuid} type="button" data-rig-bone-row={b.name} aria-pressed={i === sel} title={`In the file: ${b.name}`} className="block w-full truncate text-left" style={{ padding: "1px 4px", paddingLeft: 4 + Math.min(8, depth(i)) * 7, borderRadius: 4, background: i === sel ? "rgba(255,146,56,.3)" : i === (r.mirror ? r.twin[sel] : -2) ? "rgba(93,255,168,.18)" : "transparent" }} onClick={() => view.select(i)}>{r.plain(i)}</button>
-            ))}
+            ); })}
           </div>
         ) : null}
       </div>

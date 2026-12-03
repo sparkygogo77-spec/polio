@@ -4,6 +4,7 @@
  * both files; they live here once, with the per-block tint and the instanced-block builder.
  */
 import * as THREE from "three";
+import { tuftMaterial } from "@/features/models/mcLook";
 
 /** Two crossed planes, 1 block, standing on y 0: every plant (grass, flowers, kelp, seagrass). */
 export const CROSS: THREE.BufferGeometry = (() => {
@@ -11,6 +12,8 @@ export const CROSS: THREE.BufferGeometry = (() => {
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute([...a.attributes.position!.array, ...b.attributes.position!.array], 3));
   g.setAttribute("normal", new THREE.Float32BufferAttribute([...a.attributes.normal!.array, ...b.attributes.normal!.array], 3));
+  /* 🌿 SHADELOOK: picture coordinates, so a plant can wear its cut-out tuft or flower */
+  g.setAttribute("uv", new THREE.Float32BufferAttribute([...a.attributes.uv!.array, ...b.attributes.uv!.array], 2));
   const idx = Array.from(a.index!.array as ArrayLike<number>), n = a.attributes.position!.count;
   g.setIndex([...idx, ...idx.map((i) => i + n)]);
   return g;
@@ -26,7 +29,8 @@ export const WATER_TOP: THREE.BufferGeometry = new THREE.PlaneGeometry(1, 1).rot
 export const WATER = { color: "#2f7fb0", opacity: 0.55, roughness: 0.15 } as const;
 export const waterMaterial = (): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ color: WATER.color, transparent: true, opacity: WATER.opacity, roughness: WATER.roughness, side: THREE.DoubleSide, depthWrite: false });
 /** The plants' material (both sides, matte, tinted per instance). */
-export const plantMaterial = (): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, side: THREE.DoubleSide });
+/* 🌿 SHADELOOK: a cut-out grass tuft that sways (flowers have their own, `mcLook.ts` flowerMaterial). */
+export const plantMaterial = (): THREE.MeshStandardMaterial => tuftMaterial();
 
 /** A block's small light wobble so a flat field does not read as one sheet (same x, y, z → same shade). */
 export function wobble(x: number, y: number, z: number, step = 0.012): number { return ((((x * 7 + z * 13 + y * 5) % 5) + 5) % 5 - 2) * step; }

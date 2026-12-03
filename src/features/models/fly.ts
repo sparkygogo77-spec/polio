@@ -16,6 +16,10 @@
 import * as THREE from "three";
 import { Player } from "../world/player.ts";
 import { looseWorld, type World } from "../world/world.ts";
+import { EYE } from "../world/player.ts";
+import { Moves, easeFov, fovFor } from "../play/hand.ts";
+import { slotOfCode } from "../play/hotbar.ts";
+import type { PlayKit } from "../play/kit.ts";
 
 export { FLY_SPEED, WALK_SPEED } from "../world/player.ts";
 
@@ -24,7 +28,7 @@ export type FlyPose = { p: [number, number, number]; t: [number, number, number]
 /** 🎬 ANIMPLAY: how the mouse is used now. "mouse": it is taken and turns the view; "cursor": Esc freed it, the view
  *  holds still so you can press buttons; "drag": never taken (the browser said no), a held drag turns the view. */
 export type FlyLook = "mouse" | "cursor" | "drag";
-export type FlyState = { on: boolean; mode: FlyMode; speed: number; pos: [number, number, number]; yaw: number; pitch: number; onGround: boolean; start: FlyPose | null; moved: number; swimming: boolean; hand: boolean; ground: number | null; play: boolean; look: FlyLook; fov: number | null; menu: boolean };
+export type FlyState = { on: boolean; mode: FlyMode; speed: number; pos: [number, number, number]; yaw: number; pitch: number; onGround: boolean; start: FlyPose | null; moved: number; swimming: boolean; hand: boolean; sprinting: boolean; fastFly: boolean; ground: number | null; play: boolean; look: FlyLook; fov: number | null; menu: boolean };
 
 const typing = (e: Event) => {
   const t = e.target as HTMLElement | null;
@@ -68,6 +72,12 @@ export class Flyer {
   menu = false;
   private drag: { x: number; y: number } | null = null;
   private off: (() => void) | null = null;
+  /** ✋ PLAYHAND: double-tap forward (sprint on the ground, fly fast in the air). */
+  readonly moves = new Moves();
+  /** ✋ PLAYHAND: your hand, hotbar and blocks while you Play (the stage hands it in). */
+  kit: PlayKit | null = null;
+  /** ✋ PLAYHAND: sprinting (double-tap W or Ctrl) and moving forward, after the last step. */
+  sprinting = false;
 
   private el: HTMLElement;
   private wake: () => void;
@@ -134,21 +144,31 @@ export class Flyer {
     const down = (e: KeyboardEvent) => {
       if (typing(e) || e.metaKey || e.altKey) return;
       /* 🎬 ANIMPLAY: Esc swaps between the mouse turning the view and a free cursor; it never closes the view under you. */
+      /* ✋ PLAYHAND: while Mark up is open (hotbar 2) its own Esc and keys go to it. */
+      if (typeof document !== "undefined" && document.querySelector("[data-markup-layer]")) return;
       if (e.code === "Escape") {
         e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
         if (!e.repeat) { if (this.cursor) this.takeMouse(); else this.freeMouse(); }
         return;
       }
+      /* ✋ PLAYHAND (J: "I need the controls to be my buttons 1-10"): keys 1 to 0 are the hotbar while you Play. */
+      const slot = this.play && this.kit && !e.ctrlKey ? slotOfCode(e.code) : -1;
+      if (slot >= 0) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) this.kit!.slot(slot); this.wake(); return; }
       if (!MOVE_KEYS.has(e.code)) return;
       e.preventDefault(); e.stopPropagation();
+      this.moves.press(e.code, performance.now(), e.repeat);
       this.player.press(e.code, performance.now(), e.repeat);
       this.wake();
     };
-    const up = (e: KeyboardEvent) => { if (this.player.release(e.code)) { e.stopPropagation(); } };
-    const blur = () => this.player.clear();
+    const up = (e: KeyboardEvent) => { this.moves.release(e.code); if (this.player.release(e.code)) { e.stopPropagation(); } };
+    const blur = () => { this.player.clear(); this.moves.clear(); this.kit?.attack(false); };
     const press = (e: PointerEvent) => {
+      /* ✋ PLAYHAND: with a block in your hand a right press places it; with anything else it is the cursor menu (pick C). */
+      if (e.button === 2 && this.play && this.locked() && this.kit?.use({ x: this.player.x, feet: this.player.y - EYE, z: this.player.z })) { e.preventDefault(); e.stopPropagation(); this.wake(); return; }
       if (e.button === 2 && this.play) { e.preventDefault(); e.stopPropagation(); this.menu = true; this.freeMouse(); return; }
       if (e.button !== 0) return;
+      /* ✋ PLAYHAND: with the mouse taken, a left press swings (hits, and held, breaks the block looked at). */
+      if (this.play && this.locked() && this.kit) { e.preventDefault(); this.kit.attack(true); this.wake(); return; }
       this.cursor = false;
       this.menu = false;
       /* A click locks the mouse to the view (move = look); without the lock a drag looks. */
@@ -161,7 +181,7 @@ export class Flyer {
       this.look(e.clientX - this.drag.x, e.clientY - this.drag.y);
       this.drag = { x: e.clientX, y: e.clientY };
     };
-    const release = () => { this.drag = null; };
+    const release = (e?: PointerEvent) => { this.drag = null; if (!e || e.button === 0) this.kit?.attack(false); };
     const wheel = (e: WheelEvent) => {
       e.preventDefault(); e.stopPropagation();
       this.speed = Math.max(1, Math.min(400, this.speed * (e.deltaY < 0 ? 1.25 : 0.8)));
@@ -196,7 +216,7 @@ export class Flyer {
   }
 
   /** True when something held means the next frames move (the stage keeps drawing). */
-  busy() { return this.on && this.player.busy(); }
+  busy() { return this.on && (this.player.busy() || (this.fov !== null && this.sprinting)); }
 
   /**
    * One step: moves the eye (the one Player on the stage's World), then puts the camera there looking along yaw/pitch,
@@ -205,11 +225,33 @@ export class Flyer {
    */
   step(dt: number, cam: THREE.PerspectiveCamera, target: THREE.Vector3, world: World | ((x: number, z: number) => number | null), water?: (x: number, z: number) => number | null) {
     if (!this.on) return;
-    const w = typeof world === "function" ? looseWorld(world, water) : world;
-    this.player.step(dt, w);
-    this.ground = w.heightAt(this.player.x, this.player.z);
-    this.pos.set(this.player.x, this.player.y, this.player.z);
-    if (this.fov !== null && Math.abs(cam.fov - this.fov) > 0.01) { cam.fov = this.fov; cam.updateProjectionMatrix(); }
+    const w0 = typeof world === "function" ? looseWorld(world, water) : world;
+    /* ✋ PLAYHAND: the World with the holes you dug and the blocks you placed; placed blocks stop you. */
+    const P = this.player;
+    const w = this.kit ? this.kit.worldFor(w0, () => P.y - EYE) : w0;
+    const bx = P.x, bz = P.z;
+    /* ✋ PLAYHAND: double-tap forward sprints (fly fast in the air), as a held Ctrl does; it ends when forward is let go. */
+    const fwd = P.keys.has("KeyW") || P.keys.has("ArrowUp") || P.held.has("KeyW");
+    if (!fwd) this.moves.sprint = false;
+    const ctrl = P.keys.has("ControlLeft") || P.keys.has("ControlRight") || P.held.has("ControlLeft");
+    const add = this.moves.sprint && !ctrl;
+    if (add) P.keys.add("ControlLeft");
+    P.step(dt, w);
+    if (add) P.keys.delete("ControlLeft");
+    if (this.kit && this.kit.edits.blocks(P.x, P.y - EYE, P.z)) {
+      if (!this.kit.edits.blocks(bx, P.y - EYE, P.z)) P.x = bx;
+      else if (!this.kit.edits.blocks(P.x, P.y - EYE, bz)) P.z = bz;
+      else { P.x = bx; P.z = bz; }
+    }
+    this.sprinting = (this.moves.sprint || ctrl) && fwd;
+    this.ground = w.heightAt(P.x, P.z);
+    this.pos.set(P.x, P.y, P.z);
+    /* ✋ PLAYHAND (J: "my running physics and fov changing"): the view widens while you sprint or fly, eased the game's way. */
+    if (this.fov !== null) {
+      const want = fovFor(this.fov, { sprinting: this.sprinting, flying: P.mode === "fly", moving: fwd });
+      const f = easeFov(cam.fov, want, dt);
+      if (Math.abs(cam.fov - f) > 0.001) { cam.fov = f; cam.updateProjectionMatrix(); }
+    }
     cam.position.copy(this.pos);
     const d = this.dir();
     target.copy(this.pos).addScaledVector(d, 10);
@@ -218,6 +260,6 @@ export class Flyer {
 
   state(): FlyState {
     const r = (v: number) => Math.round(v * 1000) / 1000;
-    return { on: this.on, mode: this.mode, speed: r(this.speed), pos: this.pos.toArray().map(r) as [number, number, number], yaw: r(this.yaw), pitch: r(this.pitch), onGround: this.onGround, start: this.start, moved: r(this.moved), play: this.play, look: this.lookNow(), fov: this.fov, menu: this.menu, swimming: this.player.swimming, hand: this.hand, ground: this.ground !== null && Number.isFinite(this.ground) ? r(this.ground) : null };
+    return { on: this.on, mode: this.mode, speed: r(this.speed), pos: this.pos.toArray().map(r) as [number, number, number], yaw: r(this.yaw), pitch: r(this.pitch), onGround: this.onGround, start: this.start, moved: r(this.moved), play: this.play, look: this.lookNow(), fov: this.fov, menu: this.menu, swimming: this.player.swimming, hand: this.hand, sprinting: this.sprinting, fastFly: this.sprinting && this.player.mode === "fly", ground: this.ground !== null && Number.isFinite(this.ground) ? r(this.ground) : null };
   }
 }

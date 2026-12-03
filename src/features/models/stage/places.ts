@@ -267,9 +267,14 @@ export function rideWorld(this: ModelStage, dt = 0) {
   /* 🕷 SPIDERACT (J, 3 Dec: "when i get far i can hardly see anything, i dont want fog like this … i want the bckground i
      actually choose in the top right!!"): on the board the canvas stays clear above water, so the background J picks
      (top right) shows behind the world, and there is no haze over land; under water keeps its deep colour and murk. */
-  const bg = under ? w.deep : this.floating ? null : w.sky;
+  /* 🌿 SHADELOOK (J, 3 Dec, his game as the reference): the game sky with its border haze in Play/Fly/Held (or always,
+     as the World pane says); on the board without it, the background J picks still shows, with no haze over land. */
+  const skyUp = !under && !!this.shade?.skyOn(!!this.flyer?.on || !!this.follow);
+  if (skyUp && this.shade) this.shade.setReach(this.gen ? this.gen.radius * 32 + 16 : 160);
+  this.skyUp = skyUp;
+  const bg = under ? w.deep : skyUp || this.floating ? null : w.sky;
   if (bg ? !(this.scene.background instanceof THREE.Color) || !this.scene.background.equals(bg) : this.scene.background !== null) { this.scene.background = bg ? bg.clone() : null; this.dirty = true; }
-  const fog = under ? w.under : null;
+  const fog = under ? w.under : skyUp ? this.shade!.haze : null;
   if (this.scene.fog !== fog) { this.scene.fog = fog; this.dirty = true; }
   if (w.props.length && this.mixer) {
     const acts = (m: THREE.AnimationMixer) => (m as unknown as { _actions: THREE.AnimationAction[] })._actions;

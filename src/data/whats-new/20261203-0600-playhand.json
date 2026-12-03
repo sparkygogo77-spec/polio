@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-03T06:00:00Z",
+  "added": [
+    {
+      "words": "✋ Play in your sandbox now feels like your game: your hand sways, bobs and swings, the lantern hangs and swings lower left, double-tap W sprints and the view widens, double-tap W while flying flies fast, keys 1 to 0 are a hotbar (1 cycles the items under test, 2 is Mark up), and holding the left button breaks blocks while a held block places with the right",
+      "where": "[data-model-game]",
+      "open": [],
+      "in": "Model view (a creature's sandbox), Play",
+      "explain": "Before, Play in the sandbox had a still arm, no sprint or hotbar, and the world could not be dug or built on."
+    }
+  ],
+  "removed": []
+}
