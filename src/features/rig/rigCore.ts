@@ -69,7 +69,9 @@ const e1 = new THREE.Euler();
 
 export class Rig {
   readonly root: THREE.Object3D;
-  readonly bones: THREE.Bone[] = [];
+  /** What is posed: the skeleton's bones, or, in a model with no skeleton (J's block creatures), its moving parts. */
+  readonly bones: THREE.Object3D[] = [];
+  kind: "skeleton" | "parts" = "skeleton";
   readonly meshes: THREE.SkinnedMesh[] = [];
   /** Each bone's parent in `bones` (-1: none) and its twin on the other side (-1: a middle bone). */
   readonly parent: number[] = [];
@@ -88,13 +90,14 @@ export class Rig {
   private done: Step[] = [];
   private undone: Step[] = [];
   private held: Float32Array | null = null;
+  private has = new Set<THREE.Object3D>();
   /** Called after anything changes (a pose, a key, an undo): the view redraws. */
   onChange: () => void = () => {};
 
   constructor(root: THREE.Object3D) {
     this.root = root;
     root.updateWorldMatrix(true, true);
-    const bind = new Map<THREE.Bone, THREE.Matrix4>();
+    const bind = new Map<THREE.Object3D, THREE.Matrix4>();
     root.traverse((o) => {
       const m = o as THREE.SkinnedMesh;
       if (!m.isSkinnedMesh || !m.skeleton) return;
@@ -107,6 +110,17 @@ export class Rig {
       });
     });
     root.traverse((o) => { const b = o as THREE.Bone; if (b.isBone && !bind.has(b)) this.bones.push(b); });
+    if (!this.bones.length) {
+      /* No skeleton: every part that holds some of the model is posed like a bone, round its own pivot. Its rest
+         pose is the pose it is in now. A mesh sitting exactly on its parent's pivot is that part's skin, not a part. */
+      this.kind = "parts";
+      const holds = new Set<THREE.Object3D>();
+      root.traverse((o) => { if ((o as THREE.Mesh).isMesh && !o.name.startsWith("rig-")) for (let p: THREE.Object3D | null = o; p && p !== root; p = p.parent) holds.add(p); });
+      for (const o of holds) {
+        const skin = (o as THREE.Mesh).isMesh && !o.children.some((c) => holds.has(c)) && o.parent !== root && o.position.lengthSq() < 1e-10 && Math.abs(o.quaternion.w) > 0.999999;
+        if (!skin) this.bones.push(o);
+      }
+    }
     /* Parents first, so a rest pose can be built going down. */
     const depth = (b: THREE.Object3D) => { let d = 0; for (let p = b.parent; p; p = p.parent) d++; return d; };
     this.bones.sort((a, b) => depth(a) - depth(b));
@@ -114,7 +128,7 @@ export class Rig {
     this.rest = new Float32Array(this.bones.length * N);
     const restP: THREE.Vector3[] = [];
     this.bones.forEach((b, i) => {
-      const pi = at.get(b.parent as THREE.Bone) ?? -1;
+      const pi = (b.parent && at.get(b.parent)) ?? -1;
       this.parent[i] = pi;
       const p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
       const mine = bind.get(b), theirs = pi >= 0 ? bind.get(this.bones[pi]!) : undefined;
@@ -129,6 +143,7 @@ export class Rig {
       restP[i] = wp;
       this.parentRestQ[i] = pi >= 0 ? this.restWorldQ[pi]! : wq.clone().multiply(q.clone().invert());
     });
+    this.has = new Set(this.bones);
     const byName = new Map(this.bones.map((b, i) => [b.name, i] as const));
     this.bones.forEach((b, i) => { const m = mirrorName(b.name); this.twin[i] = m ? byName.get(m) ?? -1 : -1; });
     /* The mirror axis: the one where each left bone's rest place is its right twin's, flipped. */
@@ -274,6 +289,8 @@ export class Rig {
     for (let p = this.parent[i] ?? -1; p >= 0; p = this.parent[p]!) {
       if (want === 0) { if (out.length && !/neck|spine\.?0*[4-9]/.test(this.name(p).toLowerCase())) break; }
       else if (out.length >= want) break;
+      /* A bone that several limbs hang on (hips, a spider's body) is not part of one limb. */
+      if (length <= 0 && out.length && this.children(p).length > 1) break;
       out.push(p);
     }
     return out;
@@ -288,7 +305,7 @@ export class Rig {
    * Bends the chain above bone `i` so that bone reaches `target` (a place in the world). Returns how far it still is.
    * Each joint turns a little toward the target in turn, nearest first, and stays inside its limits.
    */
-  reach(i: number, target: THREE.Vector3, length = 0, rounds = 24): number {
+  reach(i: number, target: THREE.Vector3, length = 0, rounds = 60): number {
     const tip = this.bones[i], chain = this.chain(i, length);
     if (!tip || !chain.length) return Infinity;
     const top = this.bones[chain[chain.length - 1]!]!;
@@ -403,7 +420,7 @@ export class Rig {
 
   /* ---- weights ---- */
   /** Where bone `i` sits in a mesh's own bone list (-1: this mesh does not use it). */
-  slot(mesh: THREE.SkinnedMesh, i: number) { return mesh.skeleton.bones.indexOf(this.bones[i]!); }
+  slot(mesh: THREE.SkinnedMesh, i: number) { return mesh.skeleton.bones.indexOf(this.bones[i] as THREE.Bone); }
   /** How much each point of a mesh follows bone `i` (0 to 1). */
   weights(mesh: THREE.SkinnedMesh, i: number): Float32Array {
     const si = mesh.geometry.attributes.skinIndex, sw = mesh.geometry.attributes.skinWeight, s = this.slot(mesh, i);
@@ -477,7 +494,7 @@ export class Rig {
       let d = Math.hypot(v1.x - x, v1.y - y);
       /* Along the bone too (to each child), a little further off so a joint wins over a bone through it. */
       for (const c of b.children) {
-        if (!(c as THREE.Bone).isBone || !at(c, v2)) continue;
+        if (!this.has.has(c) || !at(c, v2)) continue;
         const dx = v2.x - v1.x, dy = v2.y - v1.y, len = dx * dx + dy * dy;
         const f = len ? Math.min(0.8, Math.max(0, ((x - v1.x) * dx + (y - v1.y) * dy) / len)) : 0;
         d = Math.min(d, Math.hypot(v1.x + dx * f - x, v1.y + dy * f - y) + 3);

@@ -1,0 +1,249 @@
+"use client";
+/**
+ * 🦴 RIGBENCH (J, 3 Dec 2026: "create rigging software … the model viewer sandbox we have now should be our rigging
+ * workspace, make it full fledged but as comprehensive and intuitive as any beginner would want it to be").
+ *
+ * Rig mode's panel, laid over the model's own view: the tools (each with a one-line hint), the picked bone with its
+ * turn, Reset and limits, every bone by its plain name, and the keys that become a clip and a new take.
+ * A first run walks four steps. The rig is rigCore.ts; what is drawn on the model is rigView.ts.
+ */
+import * as React from "react";
+import { createPortal } from "react-dom";
+import { Bone, Brush, ChevronDown, ChevronRight, Diamond, FlaskConical, Hand, Move3d, Pause, Play, Redo2, Rotate3d, RotateCcw, Save, Split, Trash2, Undo2, X } from "lucide-react";
+import type { ModelStage } from "@/features/models/viewer";
+import { RigView, type RigTool, type Saved } from "./rigView";
+
+const ON = "rgba(63,182,255,.38)";
+const key: React.CSSProperties = { height: 22, padding: "0 6px", borderRadius: 5, fontSize: 11, fontWeight: 600, color: "#fff", border: "1px solid rgba(255,255,255,.2)", whiteSpace: "nowrap", background: "rgba(255,255,255,.08)" };
+const card: React.CSSProperties = { background: "rgba(10,6,20,.9)", border: "1px solid rgba(255,255,255,.2)", borderRadius: 8, color: "#fff", pointerEvents: "auto", fontFamily: "Inter, system-ui, sans-serif" };
+const GUIDE_KEY = "polio.rig.guide.v1";
+const AXIS = ["#ff5a6a", "#7dff7a", "#5aa8ff"];
+
+const TOOLS: { id: RigTool; label: string; icon: React.ReactNode; hint: string }[] = [
+  { id: "pose", label: "Pose", icon: <Bone style={{ width: 12, height: 12 }} />, hint: "Press a dot to pick a bone, then drag a coloured ring to turn it." },
+  { id: "reach", label: "Reach", icon: <Hand style={{ width: 12, height: 12 }} />, hint: "Press a green square (a foot, a hand, the head) and drag the arrows: the limb bends to follow." },
+  { id: "weights", label: "Weights", icon: <Brush style={{ width: 12, height: 12 }} />, hint: "Colour shows how much the skin follows the picked bone: red fully, blue not at all. Drag on the model to paint." },
+];
+const STEPS = [
+  "Press a dot on the model. Each dot is a bone: a part you can pose.",
+  "Drag a coloured ring to turn the bone. Undo is always there.",
+  "Press Key to keep this pose. Slide the time on, pose again, press Key again.",
+  "Press Play to watch your clip, then Save take. Your model's own file is never changed.",
+];
+
+declare global { interface Window { __rig?: Record<string, (...a: never[]) => unknown> } }
+
+export function RigBench({ stage, onClose }: { stage: () => ModelStage | null; onClose: () => void }) {
+  const [view, setView] = React.useState<RigView | null>(null);
+  const [, setTick] = React.useState(0);
+  const [why, setWhy] = React.useState<string | null>(null);
+  const [open, setOpen] = React.useState<{ bones: boolean; limits: boolean }>({ bones: false, limits: false });
+  const [step, setStep] = React.useState<number>(() => { try { return localStorage.getItem(GUIDE_KEY) ? -1 : 0; } catch { return 0; } });
+  const [saved, setSaved] = React.useState<Saved | "saving" | null>(null);
+
+  React.useEffect(() => {
+    let v: RigView | null = null, raf = 0, tries = 0;
+    const start = () => {
+      const st = stage();
+      if (!st?.root) { if (++tries < 300) raf = requestAnimationFrame(start); else setWhy("No model is open here yet."); return; }
+      try { v = new RigView(st); } catch (e) { setWhy(String((e as Error).message)); return; }
+      if (!v.rig.count) { v.dispose(); v = null; setWhy("This model has no bones. A rig needs a skeleton: make one in Blender (Blender key in this row), then come back."); return; }
+      let queued = 0;
+      v.onChange = () => { if (!queued) queued = requestAnimationFrame(() => { queued = 0; setTick((n) => n + 1); }); };
+      setView(v);
+    };
+    start();
+    return () => { cancelAnimationFrame(raf); v?.dispose(); setView(null); };
+  }, [stage]);
+
+  /* Ctrl+Z / Ctrl+Y while the pointer is not in a text box. */
+  React.useEffect(() => {
+    if (!view) return;
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable) && (t as HTMLInputElement).type !== "range") return;
+      if ((e.ctrlKey || e.metaKey) && e.code === "KeyZ") { e.preventDefault(); if (e.shiftKey) view.rig.redo(); else view.rig.undo(); view.select(view.rig.selected); }
+      else if ((e.ctrlKey || e.metaKey) && e.code === "KeyY") { e.preventDefault(); view.rig.redo(); view.select(view.rig.selected); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [view]);
+
+  /* A door for tests and chats: the same things the panel does, by name and number. */
+  React.useEffect(() => {
+    if (!view) return;
+    const r = view.rig;
+    const at = (name: string | number) => (typeof name === "number" ? name : r.indexOf(name));
+    const hook = {
+      state: () => ({ kind: r.kind, bones: r.count, selected: r.selected >= 0 ? r.name(r.selected) : null, tool: view.tool, mirror: r.mirror, keys: r.keys.map((k) => k.t), time: view.time, undo: r.canUndo, redo: r.canRedo, last: r.lastStep, handles: r.handles().map((i) => r.name(i)), meshes: r.meshes.length }),
+      bones: () => r.bones.map((b, i) => ({ name: b.name, plain: r.plain(i), parent: r.parent[i], twin: r.twin[i] })),
+      select: (name: string | number) => { view.select(at(name)); return r.selected; },
+      tool: (t: RigTool) => view.setTool(t),
+      mirror: (on: boolean) => { r.mirror = on; view.redraw(); },
+      turn: (name: string | number, x: number, y: number, z: number) => { const i = at(name); r.begin(); r.turn(i, x, y, z); r.commit(`Turn ${r.plain(i)}`); return r.turned(i); },
+      turned: (name: string | number) => r.turned(at(name)),
+      reach: (name: string | number, to: [number, number, number]) => view.reachTo(at(name), to),
+      where: (name: string | number) => { const b = r.bones[at(name)]; return b ? Array.from(b.matrixWorld.elements.slice(12, 15)) : null; },
+      /** Where a point of the mesh is now (the pose counted in): the first mesh's point `v`. */
+      /** Where the part of the model that follows a bone is now: a skinned point, or the middle of the part itself. */
+      follow: (name: string | number) => view.follow(at(name)),
+      point: (v: number) => { const m = r.meshes[0]; if (!m) return null; const p = r.posed(m); return [p[v * 3], p[v * 3 + 1], p[v * 3 + 2]]; },
+      /** The point of the first mesh that follows a bone most. */
+      pointOn: (name: string | number) => { const m = r.meshes[0]; if (!m) return -1; const w = r.weights(m, at(name)); let best = -1, top = 0; w.forEach((x, v) => { if (x > top) { top = x; best = v; } }); return best; },
+      screen: (name: string | number) => { const b = r.bones[at(name)], st = view.stage; if (!b) return null; const c = st.renderer.domElement.getBoundingClientRect(); const p = b.getWorldPosition(st.camera.position.clone()).project(st.camera); return [c.left + ((p.x + 1) / 2) * c.width, c.top + ((1 - p.y) / 2) * c.height]; },
+      reset: (name: string | number) => r.resetBone(at(name)),
+      rest: () => r.resetAll(),
+      limit: (name: string | number, min: [number, number, number] | null, max?: [number, number, number]) => r.setLimit(at(name), min && max ? { min, max } : null),
+      key: (t?: number) => { if (typeof t === "number") view.time = t; return view.key(); },
+      seek: (t: number) => view.seek(t),
+      undo: () => { const l = r.undo(); view.select(r.selected); return l; },
+      redo: () => { const l = r.redo(); view.select(r.selected); return l; },
+      save: (name?: string) => view.save(name),
+      close: () => onClose(),
+    };
+    window.__rig = hook as never;
+    return () => { if (window.__rig === (hook as never)) delete window.__rig; };
+  }, [view, onClose]);
+
+  /* The first run moves on by what J does, not by a Next button. */
+  const r = view?.rig;
+  React.useEffect(() => {
+    if (!r || step < 0) return;
+    if (step === 0 && r.selected >= 0) setStep(1);
+    else if (step === 1 && r.canUndo > 0) setStep(2);
+    else if (step === 2 && r.keys.length >= 2) setStep(3);
+  });
+  const endGuide = () => { setStep(-1); try { localStorage.setItem(GUIDE_KEY, "1"); } catch { /* this tab only */ } };
+
+  const host = stage()?.host ?? null;
+  if (!host) return null;
+  const stop = { onPointerDown: (e: React.PointerEvent) => e.stopPropagation(), onPointerUp: (e: React.PointerEvent) => e.stopPropagation(), onWheel: (e: React.WheelEvent) => e.stopPropagation(), onDoubleClick: (e: React.MouseEvent) => e.stopPropagation() };
+
+  if (!view || !r) {
+    return createPortal(
+      <div data-rig="" data-rig-empty="" {...stop} style={{ ...card, position: "absolute", left: 8, top: 8, zIndex: 6, padding: "6px 8px", fontSize: 12, maxWidth: 360 }} className="flex items-center gap-2">
+        <span>{why ?? "Reading the skeleton…"}</span>
+        <button type="button" data-rig-close="" aria-label="Leave Rig mode" title="Leave Rig mode" className="tactile inline-flex items-center" style={key} onClick={onClose}><X style={{ width: 12, height: 12 }} /></button>
+      </div>, host);
+  }
+
+  const sel = r.selected, tool = TOOLS.find((t) => t.id === view.tool)!;
+  const turned = sel >= 0 ? r.turned(sel) : [0, 0, 0];
+  const limit = sel >= 0 ? r.limits.get(sel) ?? null : null;
+  const span = Math.max(2, Math.ceil(r.duration + 1));
+  const depth = (i: number) => { let d = 0; for (let p = r.parent[i]!; p >= 0; p = r.parent[p]!) d++; return d; };
+  const doSave = async () => { setSaved("saving"); const s = await view.save(); setSaved(s); if (s.ok && step === 3) endGuide(); };
+
+  return createPortal(
+    <div data-rig="" data-rig-tool={view.tool} style={{ position: "absolute", inset: 0, zIndex: 6, pointerEvents: "none", fontFamily: "Inter, system-ui, sans-serif" }}>
+      {/* The tools, top left; a one-line hint under them. */}
+      <div {...stop} style={{ ...card, position: "absolute", left: 8, top: 8, padding: 5, maxWidth: "calc(100% - 16px)" }}>
+        <div role="group" aria-label="Rig tools" className="flex flex-wrap items-center gap-1">
+          {TOOLS.filter((t) => t.id !== "weights" || r.meshes.length > 0).map((t) => (
+            <button key={t.id} type="button" data-rig-tool-key={t.id} aria-pressed={view.tool === t.id} title={t.hint} className="tactile inline-flex items-center gap-1" style={{ ...key, background: view.tool === t.id ? ON : key.background }} onClick={() => view.setTool(t.id)}>{t.icon}{t.label}</button>
+          ))}
+          {view.tool === "pose" ? (
+            <button type="button" data-rig-mode={view.mode} title={view.mode === "rotate" ? "Turning the bone. Press to move it instead." : "Moving the bone. Press to turn it instead."} className="tactile inline-flex items-center gap-1" style={key} onClick={() => view.setMode(view.mode === "rotate" ? "translate" : "rotate")}>
+              {view.mode === "rotate" ? <Rotate3d style={{ width: 12, height: 12 }} /> : <Move3d style={{ width: 12, height: 12 }} />}{view.mode === "rotate" ? "Turn" : "Move"}
+            </button>
+          ) : null}
+          <button type="button" data-rig-mirror={r.mirror ? "on" : "off"} aria-pressed={r.mirror} title="Mirror: what you do to a left bone happens to its right twin (shown green)" className="tactile inline-flex items-center gap-1" style={{ ...key, background: r.mirror ? "rgba(93,255,168,.22)" : key.background, border: `1px solid ${r.mirror ? "rgba(93,255,168,.6)" : "rgba(255,255,255,.2)"}` }} onClick={() => { r.mirror = !r.mirror; view.redraw(); setTick((n) => n + 1); }}>
+            <Split style={{ width: 12, height: 12 }} />Mirror
+          </button>
+          <button type="button" data-rig-undo="" disabled={!r.canUndo} title={r.canUndo ? `Undo: ${r.lastStep} (Ctrl+Z)` : "Nothing to undo"} aria-label="Undo" className="tactile inline-flex items-center" style={{ ...key, opacity: r.canUndo ? 1 : 0.4 }} onClick={() => { r.undo(); view.select(r.selected); }}><Undo2 style={{ width: 12, height: 12 }} /></button>
+          <button type="button" data-rig-redo="" disabled={!r.canRedo} title="Redo (Ctrl+Y)" aria-label="Redo" className="tactile inline-flex items-center" style={{ ...key, opacity: r.canRedo ? 1 : 0.4 }} onClick={() => { r.redo(); view.select(r.selected); }}><Redo2 style={{ width: 12, height: 12 }} /></button>
+          <button type="button" data-rig-rest="" title={r.kind === "parts" ? "Rest pose: every part back to how it was when you opened Rig (one Undo brings your pose back)" : "Rest pose: every bone back to how the model was made (one Undo brings your pose back)"} className="tactile inline-flex items-center gap-1" style={key} onClick={() => { r.resetAll(); view.select(r.selected); }}><RotateCcw style={{ width: 12, height: 12 }} />Rest</button>
+          <button type="button" data-rig-test="" disabled title="Test the rig (drop it, ragdoll it, walk it): arrives with the physics engine, which is still being built" className="inline-flex items-center gap-1" style={{ ...key, opacity: 0.45 }}><FlaskConical style={{ width: 12, height: 12 }} />Test</button>
+          <button type="button" data-rig-close="" aria-label="Leave Rig mode" title="Leave Rig mode: the model plays again. Keys not saved as a take are lost." className="tactile inline-flex items-center" style={{ ...key, background: "rgba(255,146,56,.25)", border: "1px solid rgba(255,146,56,.6)" }} onClick={onClose}><X style={{ width: 12, height: 12 }} /></button>
+        </div>
+        <div data-rig-hint="" style={{ fontSize: 11, marginTop: 4, color: "#cfe9ff", maxWidth: 440 }}>{tool.hint}</div>
+        {view.tool === "weights" ? (
+          <div data-rig-brush="" className="flex flex-wrap items-center gap-2" style={{ fontSize: 11, marginTop: 4 }}>
+            <button type="button" data-rig-brush-add={view.brush.add ? "on" : "off"} title={view.brush.add ? "Painting on: the skin follows this bone more. Press to take away." : "Taking away: the skin follows this bone less. Press to paint on."} className="tactile" style={{ ...key, background: view.brush.add ? "rgba(255,90,60,.35)" : "rgba(60,90,255,.4)" }} onClick={() => { view.brush.add = !view.brush.add; setTick((n) => n + 1); }}>{view.brush.add ? "Paint on" : "Take away"}</button>
+            <label className="inline-flex items-center gap-1" title="How wide the brush is">Size<input data-rig-brush-size="" type="range" min={0.03} max={0.6} step={0.01} value={view.brush.size} style={{ width: 70 }} onChange={(e) => { view.brush.size = Number(e.target.value); setTick((n) => n + 1); }} /></label>
+            <label className="inline-flex items-center gap-1" title="How much one pass changes">Strength<input data-rig-brush-strength="" type="range" min={0.02} max={1} step={0.01} value={view.brush.strength} style={{ width: 70 }} onChange={(e) => { view.brush.strength = Number(e.target.value); setTick((n) => n + 1); }} /></label>
+            <span title="Brush changes show here and undo, but a saved take keeps the model's own weights for now" style={{ color: "#ffd678" }}>Not kept in a saved take yet</span>
+          </div>
+        ) : null}
+      </div>
+
+      {/* The first run: one line at a time, moved on by doing. */}
+      {step >= 0 ? (
+        <div data-rig-guide={step + 1} {...stop} style={{ ...card, position: "absolute", left: "50%", top: 8, transform: "translateX(-50%)", padding: "6px 8px", fontSize: 12, maxWidth: 340, border: "1px solid rgba(93,255,168,.6)" }} className="flex items-center gap-2">
+          <b style={{ color: "#5dffa8", whiteSpace: "nowrap" }}>{step + 1} of {STEPS.length}</b>
+          <span>{STEPS[step]}</span>
+          <button type="button" data-rig-guide-skip="" aria-label="Close the guide" title="Close the guide (it will not come back)" className="tactile inline-flex shrink-0 items-center" style={key} onClick={endGuide}><X style={{ width: 12, height: 12 }} /></button>
+        </div>
+      ) : null}
+
+      {/* The picked bone, right. */}
+      <div {...stop} data-rig-bone={sel >= 0 ? r.name(sel) : ""} style={{ ...card, position: "absolute", left: 8, top: 92, width: 214, padding: 6, fontSize: 11, maxHeight: "calc(100% - 150px)", overflowY: "auto" }}>
+        {sel >= 0 ? (
+          <>
+            <div className="flex items-center gap-1">
+              <b data-rig-bone-name="" title={`In the file: ${r.name(sel)}`} className="min-w-0 flex-1 truncate" style={{ fontSize: 12.5, color: "#ffb672" }}>{r.plain(sel)}</b>
+              <button type="button" data-rig-reset="" title="Reset: this bone back to its rest pose (its twin too while Mirror is on)" className="tactile inline-flex items-center gap-1" style={key} onClick={() => { r.resetBone(sel); view.select(sel); }}><RotateCcw style={{ width: 11, height: 11 }} />Reset</button>
+            </div>
+            {(["Tilt", "Twist", "Swing"] as const).map((label, a) => (
+              <label key={label} className="flex items-center gap-1" style={{ marginTop: 3 }} title={`${label}: degrees away from rest round the ${"xyz"[a]} ring (${["red", "green", "blue"][a]})`}>
+                <span style={{ width: 34, color: AXIS[a], fontWeight: 700 }}>{label}</span>
+                <input data-rig-turn={a} type="range" min={-180} max={180} step={1} value={Math.round(turned[a]!)} style={{ flex: 1, minWidth: 0, accentColor: AXIS[a] }}
+                  onPointerDown={() => r.begin()} onPointerUp={() => { r.commit(`Turn ${r.plain(sel)}`); view.select(sel); }}
+                  onChange={(e) => { const t = r.turned(sel); t[a] = Number(e.target.value); r.setTurned(sel, t[0], t[1], t[2]); }} />
+                <span style={{ width: 30, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{Math.round(turned[a]!)}°</span>
+              </label>
+            ))}
+            <button type="button" data-rig-limits-open="" aria-expanded={open.limits} title="Limits: how far this joint may turn, so a knee cannot bend backwards. Drawn as arcs on the model." className="tactile flex w-full items-center gap-1" style={{ marginTop: 5, fontWeight: 700, color: limit ? "#5dffa8" : "#fff" }} onClick={() => setOpen((o) => ({ ...o, limits: !o.limits }))}>
+              {open.limits ? <ChevronDown style={{ width: 12, height: 12 }} /> : <ChevronRight style={{ width: 12, height: 12 }} />}Limits{limit ? " on" : ""}
+            </button>
+            {open.limits ? (
+              <div data-rig-limits="">
+                <button type="button" data-rig-limit={limit ? "on" : "off"} aria-pressed={!!limit} title={limit ? "This joint is limited. Press to let it turn freely." : "Press to limit this joint (starts at 45° each way; slide to change)"} className="tactile" style={{ ...key, marginTop: 3, background: limit ? "rgba(93,255,168,.22)" : key.background }}
+                  onClick={() => r.setLimit(sel, limit ? null : { min: [-45, -45, -45], max: [45, 45, 45] })}>{limit ? "Limited" : "Free: press to limit"}</button>
+                {limit ? (["Tilt", "Twist", "Swing"] as const).map((label, a) => (
+                  <div key={label} className="flex items-center gap-1" style={{ marginTop: 3 }}>
+                    <span style={{ width: 34, color: AXIS[a], fontWeight: 700 }}>{label}</span>
+                    <input data-rig-limit-min={a} aria-label={`${label}: least`} title="Least" type="range" min={-180} max={0} step={5} value={limit.min[a]} style={{ flex: 1, minWidth: 0, accentColor: AXIS[a] }} onChange={(e) => { const l = { min: [...limit.min], max: [...limit.max] } as typeof limit; l.min[a] = Number(e.target.value); r.setLimit(sel, l); }} />
+                    <input data-rig-limit-max={a} aria-label={`${label}: most`} title="Most" type="range" min={0} max={180} step={5} value={limit.max[a]} style={{ flex: 1, minWidth: 0, accentColor: AXIS[a] }} onChange={(e) => { const l = { min: [...limit.min], max: [...limit.max] } as typeof limit; l.max[a] = Number(e.target.value); r.setLimit(sel, l); }} />
+                    <span style={{ width: 52, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{limit.min[a]}…{limit.max[a]}</span>
+                  </div>
+                )) : null}
+              </div>
+            ) : null}
+          </>
+        ) : <div data-rig-none="" style={{ color: "#cfe9ff" }}>No bone picked. Press a dot on the model, or pick one below.</div>}
+        <button type="button" data-rig-bones-open="" aria-expanded={open.bones} title="Every bone of this model, by name" className="tactile flex w-full items-center gap-1" style={{ marginTop: 5, fontWeight: 700 }} onClick={() => setOpen((o) => ({ ...o, bones: !o.bones }))}>
+          {open.bones ? <ChevronDown style={{ width: 12, height: 12 }} /> : <ChevronRight style={{ width: 12, height: 12 }} />}All {r.count} bones
+        </button>
+        {open.bones ? (
+          <div data-rig-bones="" style={{ maxHeight: 220, overflowY: "auto", marginTop: 2 }}>
+            {r.bones.map((b, i) => (
+              <button key={b.uuid} type="button" data-rig-bone-row={b.name} aria-pressed={i === sel} title={`In the file: ${b.name}`} className="block w-full truncate text-left" style={{ padding: "1px 4px", paddingLeft: 4 + Math.min(8, depth(i)) * 7, borderRadius: 4, background: i === sel ? "rgba(255,146,56,.3)" : i === (r.mirror ? r.twin[sel] : -2) ? "rgba(93,255,168,.18)" : "transparent" }} onClick={() => view.select(i)}>{r.plain(i)}</button>
+            ))}
+          </div>
+        ) : null}
+      </div>
+
+      {/* The keys: a pose kept at a time. Two or more make a clip. */}
+      <div {...stop} data-rig-timeline="" data-keys={r.keys.length} style={{ ...card, position: "absolute", left: 8, right: 8, bottom: 8, padding: 5, fontSize: 11 }} className="flex items-center gap-1.5">
+        <button type="button" data-rig-key="" title="Key: keep the pose as it is now at this time. Two keys or more make a clip." className="tactile inline-flex items-center gap-1" style={{ ...key, background: "rgba(255,214,120,.2)", border: "1px solid rgba(255,214,120,.55)" }} onClick={() => view.key()}><Diamond style={{ width: 11, height: 11 }} />Key</button>
+        <button type="button" data-rig-play={view.playing ? "on" : "off"} disabled={r.keys.length < 2} title={r.keys.length < 2 ? "Play needs two keys" : view.playing ? "Stop" : "Play your clip, round and round"} aria-label={view.playing ? "Stop" : "Play"} className="tactile inline-flex items-center" style={{ ...key, opacity: r.keys.length < 2 ? 0.4 : 1, background: view.playing ? ON : key.background }} onClick={() => view.play()}>{view.playing ? <Pause style={{ width: 12, height: 12 }} /> : <Play style={{ width: 12, height: 12 }} />}</button>
+        <div className="relative min-w-0 flex-1" style={{ height: 22 }}>
+          <input data-rig-time="" aria-label="Time" title="Time: slide to see the clip at that moment. Pose, then Key, to keep a pose here." type="range" min={0} max={span} step={1 / 24} value={Math.min(span, view.time)} style={{ position: "absolute", inset: 0, width: "100%", accentColor: "#3fb6ff" }} onChange={(e) => { view.play(false); if (r.keys.length) view.seek(Number(e.target.value)); else { view.time = Number(e.target.value); setTick((n) => n + 1); } }} />
+          {r.keys.map((k, i) => (
+            <button key={`${k.t}-${i}`} type="button" data-rig-key-at={k.t} aria-label={`Key at ${k.t.toFixed(2)} seconds`} title={`Key at ${k.t.toFixed(2)} s: press to go to it`} style={{ position: "absolute", left: `calc(${(k.t / span) * 100}% - 5px)`, top: -3, width: 10, height: 10, transform: "rotate(45deg)", background: Math.abs(k.t - view.time) < 0.02 ? "#ff9238" : "#ffd678", border: "1px solid #000", pointerEvents: "auto" }} onClick={() => { view.play(false); view.seek(k.t); }} />
+          ))}
+        </div>
+        <span data-rig-time-now="" style={{ width: 40, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{view.time.toFixed(2)} s</span>
+        {(() => { const at = r.keys.findIndex((k) => Math.abs(k.t - view.time) < 0.02); return at >= 0 ? (
+          <button type="button" data-rig-key-drop="" aria-label="Remove this key" title="Remove the key at this time" className="tactile inline-flex items-center" style={key} onClick={() => r.dropKey(at)}><Trash2 style={{ width: 11, height: 11 }} /></button>
+        ) : null; })()}
+        <button type="button" data-rig-save="" disabled={!r.keys.length || saved === "saving"} title={r.keys.length ? "Save take: your keys become a clip in a NEW file beside the model (name.rig-01.glb). The model's own file is never changed." : "Save take needs a key first"} className="tactile inline-flex items-center gap-1" style={{ ...key, opacity: r.keys.length ? 1 : 0.4, background: "rgba(93,255,168,.22)", border: "1px solid rgba(93,255,168,.6)" }} onClick={() => void doSave()}><Save style={{ width: 12, height: 12 }} />{saved === "saving" ? "Saving…" : "Save take"}</button>
+        {saved && saved !== "saving" ? (
+          <span data-rig-saved={saved.ok ? saved.where : "no"} title={saved.ok && saved.skipped ? `${saved.skipped} moving bones were not found in the file and were left out` : undefined} className="truncate" style={{ maxWidth: 240, color: saved.ok ? "#5dffa8" : "#ff8a7a" }}>
+            {saved.ok ? (saved.where === "helper" ? `Saved as ${saved.name} (clip “${saved.clip}”)` : `Downloaded ${saved.name}: put it beside the model`) : saved.error}
+          </span>
+        ) : null}
+      </div>
+    </div>, host);
+}

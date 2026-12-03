@@ -242,5 +242,33 @@ let clipOf;
   check("9 a take of a take is numbered on, not nested", again.ok && again.name === "kraken.rig-03.glb");
 }
 
+/* 10: J's block creatures have no skeleton: their parts are the bones. */
+{
+  const root = new THREE.Group();
+  const part = (name, x, y, z, parent) => { const g = new THREE.Group(); g.name = name; g.position.set(x, y, z); parent.add(g); const m = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshBasicMaterial()); m.name = name + "_mesh"; g.add(m); return g; };
+  const body = part("body", 0, 1, 0, root);
+  const legL = part("leg_L", 0.3, 0, 0, body), shinL = part("shin_L", 0.4, 0, 0, legL), tipL = part("tip_L", 0.4, 0, 0, shinL);
+  const legR = part("leg_R", -0.3, 0, 0, body), shinR = part("shin_R", -0.4, 0, 0, legR), tipR = part("tip_R", -0.4, 0, 0, shinR);
+  root.updateWorldMatrix(true, true);
+  const rig = new Rig(root);
+  check("10 a model with no skeleton: its parts are the bones (a part's own mesh is not one)", rig.kind === "parts" && rig.count === 7 && rig.twin[rig.indexOf("leg_L")] === rig.indexOf("leg_R") && rig.parent[rig.indexOf("shin_L")] === rig.indexOf("leg_L"), `${rig.count} parts`);
+  const before = worldOf(tipL.children[0]);
+  rig.begin(); rig.turn(rig.indexOf("leg_L"), 0, 0, 50); rig.commit("Turn");
+  const l = worldOf(tipL.children[0]), r = worldOf(tipR.children[0]);
+  check("10 turning a part carries what hangs on it, and its twin mirrors", l.distanceTo(before) > 0.3 && near(l.x, -r.x) && near(l.y, r.y) && near(l.z, r.z));
+  rig.mirror = false;
+  const target = worldOf(tipL).add(new THREE.Vector3(-0.2, -0.2, 0.2));
+  rig.begin();
+  const left = rig.reach(rig.indexOf("tip_L"), target);
+  rig.commit("Reach");
+  check("10 reach bends a leg of parts", left < 0.01 && rig.handles().includes(rig.indexOf("tip_L")), `left ${left.toFixed(4)}`);
+  rig.setKey(0);
+  const c = rig.clip("Step");
+  check("10 the clip names the parts that moved", c.tracks.length >= 2 && c.tracks.every((t) => /_L$|_R$/.test(rig.name(t.bone))));
+  rig.undo(); rig.undo(); rig.undo();
+  check("10 undo walks all the way back", worldOf(tipL.children[0]).distanceTo(before) < 1e-6);
+  void shinR; void legR; void shinL;
+}
+
 console.log(`\n${n - failed}/${n} passed`);
 process.exit(failed ? 1 : 0);
