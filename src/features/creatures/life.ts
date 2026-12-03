@@ -22,6 +22,8 @@ export type ClipFacts = {
   rise?: number; tilt?: number; props?: boolean;
   /** 🎞 ANIMAUDIT: its last pose is its first (unset = taken as looping). */
   loops?: boolean;
+  /** 🐊 CROCWALK: the pace (blocks/s at size 1) an in-place walk is moved at when the file has no travelling clip. */
+  stride?: number;
 };
 type TrackLike = { name: string; values: ArrayLike<number> };
 
@@ -115,6 +117,16 @@ export function sortClips(clips: readonly ClipFacts[]): { moves: string[]; rests
     } else if (k === "rest") { rests.push(c.name); if (c.loops === false) once.push(c.name); }
     else if (k === "act") acts.push(c.name);
   }
+  /* 🐊 CROCWALK (J, 3 Dec: "its not moving to my thing"): a file whose walks are all made in place (the croc's walk,
+     belly crawl and swim carry no travel) had no move at all, so it could never be sent anywhere. With no travelling
+     clip, its in-place walks (named a move, not an act) are its moves, at the pace its body size gives (`stride`). */
+  if (!moves.length) for (const c of clips) {
+    const n = c.name.toLowerCase();
+    if (!c.stride || !rests.includes(c.name) || !MOVE.test(n) || ACT.test(n) || STAGE.test(n) || NEVER.test(n)) continue;
+    rests.splice(rests.indexOf(c.name), 1);
+    moves.push(c.name);
+    speed[c.name] = /run|dash|gallop|jet/.test(n) ? c.stride * 2 : c.stride;
+  }
   /* A creature that never travels in place still rests and acts; one with no rest uses its slowest move as its rest. */
   if (!rests.length && moves.length) rests.push(slowest(moves, speed));
   return { moves, rests, acts, forward, speed, dir, once };
@@ -187,7 +199,7 @@ export function strideOf(times: ArrayLike<number>, values: ArrayLike<number>, qT
 export function auditFacts(f: ClipFacts, c: { tracks: readonly { name: string; values: ArrayLike<number>; times: ArrayLike<number> }[] }, motion: string, reach: number): ClipFacts {
   const p = c.tracks.find((t) => t.name === `${motion}.position`), q = c.tracks.find((t) => t.name === `${motion}.quaternion`);
   const loops = clipLoops(c.tracks.filter((t) => !t.name.startsWith(`${motion}.`)).map((t) => ({ name: t.name, values: t.values, size: t.name.endsWith(".quaternion") ? 4 : 3 })), reach);
-  return { ...f, loops, travel: p && p.values.length >= 6 ? strideOf(p.times, p.values, q?.times, q?.values).travel : f.travel };
+  return { ...f, loops, stride: reach * 3, travel: p && p.values.length >= 6 ? strideOf(p.times, p.values, q?.times, q?.values).travel : f.travel };
 }
 
 /**

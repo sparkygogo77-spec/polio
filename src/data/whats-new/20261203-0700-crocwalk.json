@@ -1,0 +1,21 @@
+{
+  "commit": "lane",
+  "at": "2026-12-03T07:00:00Z",
+  "added": [
+    {
+      "words": "🐊 Pausing the sandbox keeps every creature on the ground: a long body (the croc at 3x) no longer floats up while the clock is stopped",
+      "where": "[data-model-play]",
+      "open": [],
+      "in": "Sandbox, the play bar's pause",
+      "explain": "Paused, the body's bend over the land was laid on again every frame and the ground step lifted it higher and higher."
+    },
+    {
+      "words": "🐊 Click the ground to send a creature there and it walks to the spot, stops on it facing the way it came, and stays a moment, even if you had paused; the croc walks now too",
+      "where": "[data-model-play]",
+      "open": [],
+      "in": "Sandbox, click on the ground",
+      "explain": "Before, a paused one stood under its marker, a big or fast one circled the spot until it gave up, and the croc (whose walks are made in place) had no walk at all."
+    }
+  ],
+  "removed": []
+}

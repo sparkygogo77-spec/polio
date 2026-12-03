@@ -55,5 +55,12 @@ export function sandboxHooks(c: HookCtx) {
     revive: (id: string, member: string) => { const st = live.get(id)?.stage; if (member === "main") st?.revive(); else st?.guest(member)?.revive(); },
     spawn: (take: { name: string; url: string }, clip: string) => spawnAsk(take, clip),
     feet: (id: string) => { const st = live.get(id)?.stage; return st ? { main: st.feetNow(), guests: st.guestFeet() } : null; },
+    /* 🐊 CROCWALK (tests/crocwalk-live.mjs): how high each model's root stands over the ground under it, and its heading. */
+    standing: (id: string) => {
+      const st = live.get(id)?.stage, w = st?.world;
+      if (!st || !w || !st.root) return null;
+      const r = (v: number) => Math.round(v * 100) / 100, over = (o: { position: { x: number; y: number; z: number } }) => { const g = st.groundAt(o.position.x, o.position.z); return g === null ? null : r(o.position.y - g); };
+      return { paused: st.paused, swims: w.water && !st.life?.floor, main: { over: over(st.root), heading: r(st.life?.heading ?? 0), state: st.life?.state ?? null, at: [r(w.base.x), r(w.base.z)] }, guests: Object.fromEntries(st.guests.map((g) => [g.id, { over: over(g.root), heading: r(g.heading), state: g.state, at: [r(g.base.x), r(g.base.z)] }])) };
+    },
   };
 }
