@@ -27,7 +27,7 @@ import { clipState, clipWords } from "./hubData";
 import type { SimFor } from "./hubData";
 import { previewUrl, readModelList, usePreview, useModelList } from "@/features/agents/coordpanel/files/data";
 import { poseTile } from "@/features/models/poseTile";
-import { pathOf, swapChoices, withPath, type SwapChoice, type SwapCreature } from "./simStudio";
+import { onlyKept, pathOf, swapChoicesKept, withPath, type SwapChoice, type SwapCreature } from "./simStudio";
 import { useScrapped } from "./scrap";
 import { SourceLine } from "@/features/feed/SourceCard";
 import { useLive } from "@/features/agents/feed";
@@ -90,12 +90,13 @@ function useSwapList(swap?: Swap, anyUrl?: string) {
   React.useEffect(() => { if (url) void readModelList(); }, [url]);
   if (!url) return null;
   const project = (() => { try { return new URL(url).searchParams.get("project") ?? ""; } catch { return ""; } })();
-  const groups = list?.projects.find((p) => p.id === project)?.groups ?? [];
+  const groups = list?.projects.find((p) => p.id === project)?.groups;
   const now = pathOf(url);
-  const all = swapChoices(groups, scrapped.map((s) => s.id));
+  /* 🔮 FABLEVIEW: the same list object while the Helper's list and the Trash are unchanged (this pane re-renders often). */
+  const all = swapChoicesKept(groups, scrapped);
   const mine = all.find((c) => c.choices.some((x) => x.path === now));
   /* 🌊 SIMVIEW (J, 1 Dec ~23:20: "for the model swapping it should be spider models only UNLESS im adding another panel"): only the loaded animal's takes. */
-  const creatures = mine ? [mine] : all;
+  const creatures = mine ? onlyKept(mine) : all;
   const cur = mine?.choices.find((x) => x.path === now) ?? null;
   return { project, now, creatures, all, mine, cur, url, pic: (path: string) => previewUrl(project, path) };
 }

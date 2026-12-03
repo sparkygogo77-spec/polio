@@ -16,6 +16,7 @@
 
 import { GROUND_FRICTION, AIR_FRICTION, GRAVITY, AIR_DRAG_Y, TPS, hitDamage, knockback, mcFallDamage, mcStatsFor, meleeKnock, throughIframes, type McStats } from "./mc.ts";
 import { TUNE } from "./senses.ts";
+import { bodyGap, closeOn, nearFlesh, partToBody, separateBodies, worldCaps, type Cap, type V3c } from "./sensesContact.ts";
 
 export type Phase = "approach" | "circle" | "windup" | "strike" | "recover" | "backoff" | "stagger" | "dead";
 export type Fighter = {
@@ -54,9 +55,18 @@ export type Fighter = {
    *  the front of its circle), how far past that part a strike still lands, and its body as boxes on the ground
    *  ([minX, minZ, maxX, maxZ], world axes, from its centre; none: its circle). The viewer reads them off the model. */
   tip?: [number, number]; reach?: number; body?: [number, number, number, number][];
+  /** 🥊 CONTACT: its striking part's height over its feet, and its body as capsules in 3D (sensesContact.ts `Cap`: x, z
+   *  from its centre, y over its feet), read off the animated bones each frame. */
+  tipY?: number; caps?: Cap[];
+  /** 🥊 CONTACT: the ground under it (world y; its height `y` is over this). */
+  gy?: number;
+  /** 🥊 CONTACT: time left it keeps its grip after a hit landed (it stays on the other's body: a bite, a coil, a clinch). */
+  hold?: number;
+  /** 🥊 CONTACT: it grips what it strikes (a jaw, fang, pincer, a coil): it keeps hold, and its blow does not throw the other up. */
+  grips?: boolean;
 };
 export type FightEvent =
-  | { kind: "hit"; from: string; to: string; at: [number, number]; gap: number; damage: number; knock: number; dir: [number, number]; mass: number; speed: number; blocked: boolean; crit?: boolean; arrow?: boolean }
+  | { kind: "hit"; from: string; to: string; at: [number, number]; at3?: V3c; grip?: boolean; gap: number; damage: number; knock: number; dir: [number, number]; mass: number; speed: number; blocked: boolean; crit?: boolean; arrow?: boolean }
   | { kind: "fall"; from: string; to: string; at: [number, number]; damage: number; blocks: number }
   | { kind: "dodge"; from: string; to: string; at: [number, number] }
   | { kind: "whiff"; from: string; to: string; at: [number, number] }
@@ -130,13 +140,15 @@ const LEAPS = /spider|wolf/i;
 /** The gap between two bodies (negative: they overlap). */
 export const gapOf = (a: { x: number; z: number; r: number }, b: { x: number; z: number; r: number }) => Math.hypot(b.x - a.x, b.z - a.z) - a.r - b.r;
 
-type Shaped = { x: number; z: number; r: number; heading: number; tip?: [number, number]; body?: [number, number, number, number][] };
+type Shaped = { x: number; z: number; r: number; y?: number; gy?: number; heading: number; tip?: [number, number]; tipY?: number; caps?: Cap[]; body?: [number, number, number, number][] };
 /** 👁 SENSES: where its striking part is now (world x, z). */
 export function tipOf(f: Shaped): [number, number] {
   const [side, fwd] = f.tip ?? [0, f.r];
   const s = Math.sin(f.heading), c = Math.cos(f.heading);
   return [f.x + s * fwd + c * side, f.z + c * fwd - s * side];
 }
+/** 🥊 CONTACT: the height of the middle of its body (world). */
+export const midOf = (b: Shaped) => { const c = worldCaps(b); return c.reduce((s, k) => s + (k[1] + k[4]) / 2, 0) / Math.max(1, c.length); };
 /** How far a point is from a body (its boxes, or its circle); 0 inside. */
 export function toBody(b: Shaped, px: number, pz: number): number {
   if (!b.body?.length) return Math.max(0, Math.hypot(px - b.x, pz - b.z) - b.r);
@@ -148,11 +160,32 @@ export function toBody(b: Shaped, px: number, pz: number): number {
   return best;
 }
 /** 👁 SENSES (J: "they dont touch eachother and strike well beyond their range"): its striking part to the other's body. */
-export const strikeGap = (f: Shaped, foe: Shaped) => { const [x, z] = tipOf(f); return toBody(foe, x, z); };
+export const strikeGap = (f: Shaped, foe: Shaped) => contactOf(f, foe).gap;
+/**
+ * 🥊 CONTACT: its striking part to the other's flesh in 3D (a claw above a body does not touch it), and where they
+ * meet. A body known only as boxes on the ground (no capsules) is tested on the ground plane, as before.
+ */
+export function contactOf(f: Shaped, foe: Shaped): { gap: number; at: V3c } {
+  if (foe.caps?.length || !foe.body?.length) return partToBody(f, foe);
+  const [x, z] = tipOf(f);
+  return { gap: toBody(foe, x, z), at: [x, (f.gy ?? 0) + (f.y ?? 0) + (f.tipY ?? f.r), z] };
+}
 /** How far its part must still travel if it faced the other: centre to body, less its part's length (for closing in). */
 export function closeGap(f: Shaped, foe: Shaped): number {
   const [side, fwd] = f.tip ?? [0, f.r];
+  /* 🥊 CONTACT: to the nearest of its flesh (a snake is a long coil, not a circle round its middle). */
+  if (foe.caps?.length) return nearFlesh(foe, aimFrom(f)).d - Math.hypot(side, fwd);
   return toBody(foe, f.x, f.z) - Math.hypot(side, fwd);
+}
+/** 🥊 CONTACT: where it strikes from: its centre at its striking part's height. */
+const aimFrom = (f: Shaped): V3c => [f.x, (f.gy ?? 0) + (f.y ?? 0) + (f.tipY ?? f.r), f.z];
+/** 🥊 CONTACT: which way to face to strike the other: its nearest flesh (else its centre). */
+export function aimAt(f: Shaped, foe: Shaped): number {
+  if (!foe.caps?.length) return Math.atan2(foe.x - f.x, foe.z - f.z);
+  const [side] = f.tip ?? [0, 0], q = nearFlesh(foe, aimFrom(f)).q;
+  /* Its part sits off to one side: turn so the part, not its nose, lines up. */
+  const d = Math.hypot(q[0] - f.x, q[2] - f.z);
+  return Math.atan2(q[0] - f.x, q[2] - f.z) - Math.asin(Math.max(-1, Math.min(1, side / Math.max(1e-6, d))));
 }
 /** The reach past its part a strike lands within (its own, or the contact, by the Settings). */
 export const reachNow = (f: { reach?: number }) => f.reach ?? CONTACT * TUNE.reach;
@@ -168,11 +201,12 @@ export function stepFight(f: Fighter, foe: Fighter, dt: number, rand: () => numb
   const dx = foe.x - f.x, dz = foe.z - f.z;
   /* 👁 SENSES: how far it is from striking distance (its part to the other's body, as if it faced it). */
   const gap = closeGap(f, foe);
-  const toFoe = Math.atan2(dx, dz), range = rangeOf(f.r);
+  const toFoe = aimAt(f, foe), range = rangeOf(f.r);
   const wind = windUpOf(f.mass);
   let want = toFoe, wantSpeed = 0, turnK = 1, accelK = 1;
   f.t -= dt;
   f.inv = Math.max(0, f.inv - dt);
+  if (f.hold) f.hold = f.phase === "recover" ? Math.max(0, f.hold - dt) : 0;
   if (foe.phase === "dead") { f.phase = "recover"; f.t = Math.max(f.t, 0.5); }
   switch (f.phase) {
     case "approach":
@@ -209,10 +243,17 @@ export function stepFight(f: Fighter, foe: Fighter, dt: number, rand: () => numb
     case "strike":
       /* Drives in: lands only when its striking part touches the other's body (👁 SENSES: part to body, not circles). */
       turnK = 0.8; accelK = 6; wantSpeed = f.lunge;
-      const hitGap = strikeGap(f, foe);
-      if (hitGap <= reachNow(f)) {
+      const hit = contactOf(f, foe), hitGap = hit.gap;
+      /* 🥊 CONTACT: a leap that carries it over the other's middle comes down onto it (that blow lands on the way down);
+         one that meets its side lands at once. */
+      const rising = !f.onGround && f.vy > 0 && LEAPS.test(f.mc.as) && (f.gy ?? 0) + f.y > midOf(foe);
+      if (rising && f.t <= 0) f.t = 1 / TPS;
+      if (!rising && hitGap <= reachNow(f)) {
         f.telegraph = 0;
-        out.push(resolveStrike(f, foe, hitGap, rand));
+        const e = resolveStrike(f, foe, hitGap, rand);
+        /* 🥊 CONTACT: where the part met the flesh (the replay's spark); a landed hit keeps its grip a moment. */
+        if (e.kind === "hit") { e.at3 = hit.at.map((v) => Math.round(v * 1000) / 1000) as V3c; if (f.grips) { e.grip = true; f.hold = 0.35 + 0.4 * wind; } }
+        out.push(e);
         f.speed = 0;
         f.phase = "recover"; f.t = 0.35 + 0.4 * wind;
       } else if (f.t <= 0) {
@@ -316,7 +357,7 @@ export function takeHit(t: Fighter, e: Extract<FightEvent, { kind: "hit" }>): bo
     const most = slideCap(t.r, t.scale), h = Math.hypot(v[0], v[2]);
     if (h > most) { v[0] *= most / h; v[2] *= most / h; }
     t.vx = v[0] * k; t.vz = v[2] * k;
-    if (v[1] > 0 && t.onGround) { t.vy = v[1] * k; t.onGround = false; t.peak = t.y; }
+    if (v[1] > 0 && t.onGround && !e.grip) { t.vy = v[1] * k; t.onGround = false; t.peak = t.y; }
   }
   t.fear = clamp(t.fear + 0.12 * (e.mass / (e.mass + t.mass)) * 2, 0, 1);
   t.anger = clamp(t.anger + 0.08, 0, 1);
@@ -355,8 +396,12 @@ export function apartOf(f: { r: number; body?: [number, number, number, number][
   for (const b of f.body) { x0 = Math.min(x0, b[0]); z0 = Math.min(z0, b[1]); x1 = Math.max(x1, b[2]); z1 = Math.max(z1, b[3]); }
   return Math.min(f.r, Math.max(0.15, Math.min(x1 - x0, z1 - z0) / 2));
 }
-/** Two bodies never pass through each other: pushed apart, the lighter one further. */
+/**
+ * Two bodies never pass through each other: pushed apart, the lighter one further. 🥊 CONTACT: with capsules (read off
+ * the model), where their flesh meets in 3D, so a snake's coil and a crab's leg can lie against each other.
+ */
 export function keepApart(a: Fighter, b: Fighter) {
+  if (a.caps?.length || b.caps?.length) { separateBodies(a, b); return; }
   const dx = b.x - a.x, dz = b.z - a.z, d = Math.max(1e-6, Math.hypot(dx, dz)), over = apartOf(a) + apartOf(b) - d;
   if (over <= 0) return;
   const wa = b.mass / (a.mass + b.mass), wb = 1 - wa;
@@ -364,11 +409,27 @@ export function keepApart(a: Fighter, b: Fighter) {
   b.x += (dx / d) * over * wb; b.z += (dz / d) * over * wb;
 }
 
+/** How far apart two bodies' flesh is (3D; negative: overlapping). */
+export const fleshGap = (a: Shaped, b: Shaped) => bodyGap(a, b).gap;
+/** The most a body closes on the other in one step to keep its grip (a grab is lost past this). */
+export const holdReach = (f: Fighter) => 0.5 * f.r + 0.3;
+/**
+ * 🥊 CONTACT: a fighter that just landed a hit keeps its grip (its jaw stays in, its coil stays on): it is drawn back
+ * onto the other's body if a knock pulled them apart, or lets go if the other was thrown out of its reach. Run after
+ * `keepApart`. Returns whether it still holds.
+ */
+export function holdOn(f: Fighter, foe: Fighter): boolean {
+  if (!f.hold || f.phase !== "recover" || foe.phase === "dead") { f.hold = 0; return false; }
+  const g = closeOn(f, foe, holdReach(f));
+  if (g > 0.2) { f.hold = 0; return false; }
+  return true;
+}
+
 /**
  * A whole 1v1 with no world round it (the tests, and a quick sense of who wins): both act each step until one dies or
  * time is up. Every event comes back, with when.
  */
-export function duel(a: Fighter, b: Fighter, o: { seconds?: number; dt?: number; rand?: () => number } = {}): { events: (FightEvent & { time: number })[]; deadAt: number | null; winner: string | null } {
+export function duel(a: Fighter, b: Fighter, o: { seconds?: number; dt?: number; rand?: () => number; onFrame?: (time: number) => void } = {}): { events: (FightEvent & { time: number })[]; deadAt: number | null; winner: string | null } {
   const dt = o.dt ?? 1 / 30, rand = o.rand ?? Math.random, seconds = o.seconds ?? 60;
   const events: (FightEvent & { time: number })[] = [];
   const side = (me: Fighter, other: Fighter, time: number) => {
@@ -382,6 +443,8 @@ export function duel(a: Fighter, b: Fighter, o: { seconds?: number; dt?: number;
     side(a, b, time);
     if (b.phase !== "dead") side(b, a, time);
     keepApart(a, b);
+    holdOn(a, b); holdOn(b, a);
+    o.onFrame?.(time);
     if (a.phase === "dead" || b.phase === "dead") return { events, deadAt: time, winner: a.phase === "dead" ? b.id : a.id };
   }
   return { events, deadAt: null, winner: null };

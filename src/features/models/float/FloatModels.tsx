@@ -164,14 +164,17 @@ function installHook(page: () => Box | null) {
     ping: (id: string, member: string, x: number, z: number) => live.get(id)?.stage.ping(member, x, z) ?? 0,
     pingState: (id: string) => live.get(id)?.stage.pingState() ?? null,
     farState: (id: string) => live.get(id)?.stage.farState() ?? null,
+    /* 🔮 FABLEVIEW: programs compiled ahead of the frame (how many times, and whether one is under way), and frames drawn. */
+    warmState: (id: string) => live.get(id)?.stage.warmState() ?? null,
     pose: (id: string) => live.get(id)?.stage.cameraPose() ?? null,
-    fightSet: (id: string, o: { shake?: "off" | "low" | "full"; rings?: [string, boolean]; slow?: boolean; replay?: boolean }) => {
+    fightSet: (id: string, o: { shake?: "off" | "low" | "full"; rings?: [string, boolean]; slow?: boolean; replay?: boolean; freeze?: boolean; endReplay?: boolean }) => {
       const st = live.get(id)?.stage;
       if (!st) return false;
       if (o.shake) st.setShake(o.shake);
       if (o.rings) st.setRings(o.rings[0], o.rings[1]);
       if (o.slow !== undefined) st.setSlow(o.slow);
-      return o.replay ? st.replayLastHit() : true;
+      if (o.endReplay) st.endReplay();
+      return o.replay ? st.replayLastHit({ freeze: o.freeze }) : true;
     },
     /* 👁 SENSES (tests/senses-live.mjs): one creature's senses, J's values, a handle dragged, the Settings. */
     senseState: (id: string, member = "main") => live.get(id)?.stage.senseState(member) ?? null,
