@@ -34,12 +34,20 @@ try {
   await page.waitForTimeout(600);
   check("2. ← closes the tab", (await page.locator('[data-workspace-tab="/mob"]').count()) === 0 && (await page.locator("[data-mobmaker]").count()) === 0);
 
-  /* 3. Home → New → Mob */
+  /* 3. Home → New → Mob (a fresh visit) */
+  await page.goto(`${BASE}/builder`, { waitUntil: "load", timeout: 240_000 });
+  await page.waitForTimeout(3000);
   await page.locator("[data-home-key]").first().click({ timeout: 20_000 }).catch(() => {});
+  /* Home may already be up (or the press may toggle it shut): press until its New shows, at most three times. */
+  for (let i = 0; i < 3 && !(await page.waitForSelector("[data-hub-new]", { timeout: 8_000 }).then(() => true).catch(() => false)); i++) await page.locator("[data-home-key]").first().click({ timeout: 20_000 }).catch(() => {});
+  const w1 = await page.locator("[data-hub-new]").count();
   await page.locator("[data-hub-new]").first().click({ timeout: 30_000 }).catch(() => {});
-  await page.locator("[data-hub-new-sheet] button", { hasText: /^\s*Mob\b/ }).first().click({ timeout: 20_000 }).catch(() => {});
+  await page.waitForSelector("[data-hub-new-sheet]", { timeout: 20_000 }).catch(() => {});
+  const w2 = await page.locator("[data-hub-new-sheet] button", { hasText: /^\s*Mob(?!\w*\s*model)/ }).count();
+  console.log("     waypoints", JSON.stringify({ hubNew: w1, mobButtons: w2 }));
+  await page.locator("[data-hub-new-sheet] button", { hasText: /^\s*Mob(?!\w*\s*model)/ } /* its words run on: "MobA new creature…" */).first().click({ timeout: 20_000 }).catch(() => {});
   const viaHome = await page.waitForSelector(`${TAB} [data-mobmaker]`, { timeout: 30_000 }).then(() => true).catch(() => false);
-  check("3. Home → New → Mob opens the same tab", viaHome, String(await page.locator("[data-hub-new-sheet]").count()));
+  check("3. Home → New → Mob opens the same tab", viaHome, await page.evaluate(() => JSON.stringify({ sheet: document.querySelectorAll("[data-hub-new-sheet]").length, home: document.querySelector("[data-home-layer]")?.getBoundingClientRect().width ?? 0, tabs: [...document.querySelectorAll("[data-workspace-tab]")].map((t) => t.getAttribute("data-workspace-tab")), pages: document.querySelectorAll("[data-workspace-pages]").length, back: document.querySelectorAll("[data-workspace-pages-back]").length, mob: document.querySelectorAll("[data-mobmaker]").length })));
 
   const real = errors.filter((e) => !/load-manifest|loadManifest|ResizeObserver/.test(e));
   check("no page errors", real.length === 0, real.slice(0, 2).join(" | "));

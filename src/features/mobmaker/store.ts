@@ -8,7 +8,7 @@ import { checkStart, mobBrief, type MobStart } from "./mobBrief";
 
 export const useMobMaker = create<{ open: boolean }>()(() => ({ open: false }));
 /* 🧺 LEFTOVERS: Home → New → Mob opens the console as a workspace tab (`/mob`, `index.ts`); Home steps aside for it. */
-export const openMobMaker = (open = true) => { if (!open) { useMobMaker.setState({ open }); closePage("/mob"); return; } leaveHome(() => openPage("/mob", "🧬 New mob")); };
+export const openMobMaker = (open = true) => { if (!open) { useMobMaker.setState({ open }); closePage("/mob"); return; } leaveHome(); setTimeout(() => openPage("/mob", "🧬 New mob"), 0); };
 
 export type Sent = { ok: true; code: string; brief: string; via: "helper" | "press" } | { ok: false; says: string };
 
