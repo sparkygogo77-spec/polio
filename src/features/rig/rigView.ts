@@ -194,6 +194,7 @@ export class RigView {
     this.drawArcs();
     this.drawHits();
     this.placeGlow();
+    this.tint();
     if (this.tool === "weights") this.colour();
     this.wake();
   }
@@ -258,6 +259,7 @@ export class RigView {
   }
   /** Weights tool: the mesh shows how much it follows the selected bone. */
   private colour() {
+    this.untint();
     const r = this.rig;
     for (const m of r.meshes) {
       const n = m.geometry.attributes.position?.count ?? 0;
@@ -267,6 +269,31 @@ export class RigView {
       m.geometry.setAttribute("color", new THREE.BufferAttribute(col, 3));
     }
   }
+  /**
+   * 🦀 RIGSCROLL (J, 3 Dec: "this one leg is unfortunately controlling three ... i want highlighted portions better, just
+   * make the section blue"): every part that moves with the picked section is solid blue, and what moves with the
+   * section under the pointer a lighter blue, so it is plain which parts a turn will carry.
+   */
+  private tinted = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
+  private blue = new THREE.MeshStandardMaterial({ color: "#1f6bff", emissive: "#0a2f99", roughness: 0.55, metalness: 0 });
+  private paleBlue = new THREE.MeshStandardMaterial({ color: "#7fb4ff", emissive: "#1a3f80", roughness: 0.6, metalness: 0, transparent: true, opacity: 0.92 });
+  private boneOf(o: THREE.Object3D): number { for (let p: THREE.Object3D | null = o; p; p = p.parent) { const i = this.owner.get(p); if (i !== undefined) return i; } return -1; }
+  private tint() {
+    const r = this.rig, sel = new Set<number>(), hov = new Set<number>();
+    if (this.tool !== "weights") {
+      if (r.selected >= 0) { sel.add(r.selected); for (const k of r.after(r.selected)) sel.add(k); }
+      if (this.hover >= 0) { hov.add(this.hover); for (const k of r.after(this.hover)) hov.add(k); }
+    }
+    for (const m of this.bodies) {
+      if ((m as THREE.SkinnedMesh).isSkinnedMesh) continue;
+      const i = this.boneOf(m), want = sel.has(i) ? this.blue : hov.has(i) ? this.paleBlue : null;
+      if (want) { if (!this.tinted.has(m)) this.tinted.set(m, m.material); m.material = want; }
+      else if (this.tinted.has(m)) { m.material = this.tinted.get(m)!; this.tinted.delete(m); }
+    }
+  }
+  /** What is blue now (names), and every body part with its bone and kind (the test hook reads it). */
+  blueNow() { return { blue: [...this.tinted.keys()].map((m) => m.name), bodies: this.bodies.map((m) => `${m.name}:${this.boneOf(m)}${(m as THREE.SkinnedMesh).isSkinnedMesh ? "S" : ""}`) }; }
+  private untint() { for (const [m, was] of this.tinted) m.material = was; this.tinted.clear(); }
   private uncolour() {
     for (const [m, was] of this.worn) { m.material = was.material; if (was.colour) m.geometry.setAttribute("color", was.colour); else m.geometry.deleteAttribute("color"); }
     this.worn.clear();
@@ -678,6 +705,8 @@ export class RigView {
     cancelAnimationFrame(this.glideRaf);
     el.style.cursor = "";
     this.uncolour();
+    this.untint();
+    this.blue.dispose(); this.paleBlue.dispose();
     this.gizmo.detach();
     this.st.scene.remove(this.gizmo.getHelper());
     this.gizmo.dispose();
