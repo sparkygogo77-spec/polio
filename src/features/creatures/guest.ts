@@ -8,7 +8,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { actAfter, kindOf, pick, restFor, rng, sortClips, turnTo, wanderTo, type ClipFacts } from "./life";
 import { actBy, deathClip, fastMove, freshStatus, hit, moveFor, restBy, revive, speedBy, type Mood, type Status } from "./status";
-import { FALL_FROM, bodyParts, clipFor, fallDamage, inPart, type Scene } from "./scenes";
+import { FALL_FROM, bodyParts, clipFor, fallDamage, groundClip, inPart, type Scene } from "./scenes";
 import { wearJSpider } from "./looks";
 import { Mind, natureOf, type Choice, type Needs, type Sense } from "./mind";
 import { mcStatsFor } from "./mc";
@@ -774,7 +774,9 @@ export class Guest {
     const names = this.clips.map((c) => c.name), entered = this.fightPhase !== f.phase;
     this.fightPhase = f.phase;
     const strike = clipFor("strike", names), dur = (n: string | null) => this.clips.find((c) => c.name === n)?.duration ?? 1;
-    const rest = () => { if (!this.sort.rests.includes(this.baseName) || this.action?.loop !== THREE.LoopRepeat) { const r = this.sort.rests[0]; if (r) this.setBase(r); } };
+    /* 👁 SIGHT: a fighter rests and moves only with clips made on the ground (never a climb or a hang). */
+    const rests = this.sort.rests.filter(groundClip);
+    const rest = () => { if (!rests.includes(this.baseName) || this.action?.loop !== THREE.LoopRepeat) { const r = rests[0] ?? this.sort.rests[0]; if (r) this.setBase(r); } };
     switch (f.phase) {
       case "windup":
         /* The draw-back: the strike's first half stretched over the wind-up (a heavy one draws back slowly). */
@@ -796,7 +798,7 @@ export class Guest {
         return;
       default: {
         /* Moving: its walk (or its fastest move when it runs) at the pace it really goes; standing: a rest. */
-        const moves = this.movesHere(this.groundFn);
+        const moves = this.movesHere(this.groundFn).filter(groundClip);
         if (Math.abs(f.speed) < 0.08 || !moves.length) { if (!this.action || !this.action.isRunning() || this.action.loop === THREE.LoopRepeat) rest(); return; }
         const m = moveFor(moves, this.sort.speed, Math.abs(f.speed) > f.walk * 0.6)!;
         if (this.baseName !== m || this.action?.loop !== THREE.LoopRepeat) this.setBase(m);
@@ -919,7 +921,9 @@ export class Guest {
     const swims = this.state !== "dead" && this.swims && (!this.water || this.inWater(ground)) && (sceneOf(this.baseName) === "water" || (this.water && this.state === "move"));
     if (!this.floor && !swims && !this.water) return;
     /* a tree, wall or ceiling clip stands on the ground but keeps its climb (its set piece stands there) */
-    const scene = this.state === "dead" ? "land" : sceneOf(this.baseName);
+    /* 👁 SIGHT: in a fight it stands on the ground (no trunk, no climb onto the other's body); only a leap lifts it. */
+    const fighting = !!this.fighter && this.task?.kind === "fight";
+    const scene = this.state === "dead" || fighting ? "land" : sceneOf(this.baseName);
     this.scenery.show(scene, this.root, this.body, this.props, ground, this.heading);
     if (!swims && this.floor && scene === "land") this.bend.apply(this.root, ground, this.base);
     const gap = contactGap(this.root, this.body, this.props, ground);
