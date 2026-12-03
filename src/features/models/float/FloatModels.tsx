@@ -73,12 +73,15 @@ let pageNow: () => Box | null = () => null;
  */
 function toSandbox(src: FloatSource): string | null {
   const sb = useSandbox.getState();
-  if (!sb.main || !src.url || src.url === sb.main || (src.ext && src.ext !== "glb")) return null;
+  if (!sb.main || !src.url || (src.ext && src.ext !== "glb")) return null;
   const fm = useFloatModels.getState();
   /* 💾 SCENEFILE: the sandbox belongs to one view (its scene), not to every view of the same model. */
   const head = fm.models.find((x) => x.id === sb.view) ?? fm.models.find((x) => x.url === sb.main);
-  if (!head || !fm.columns.some((c) => c.kind === "model" && c.id === head.id) || !live.get(head.id)?.stage.worldState()) return null;
-  const had = sb.guests.find((g) => g.url === src.url);
+  /* 💾 SCENEFILE (J, 3 Dec 01:40: "the models im clicking here are creating new sandboxes instead of adding the models
+     to the existing one"): the sandbox's own view takes it whenever it is open, its world built or not. */
+  if (!head || !live.get(head.id)) return null;
+  if (sameFile(src.url, sb.main)) { sb.select("main"); return head.id; }
+  const had = sb.guests.find((g) => sameFile(g.url, src.url!));
   if (had) sb.select(had.id); else sb.add({ name: src.name, url: src.url });
   return head.id;
 }
@@ -323,7 +326,16 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
     select: (id) => useSandbox.getState().select(id),
     add: (src) => { useSandbox.getState().add(src); },
     swap: (id, src) => useSandbox.getState().swap(id, src),
-    remove: (id) => useSandbox.getState().remove(id),
+    /* 💾 SCENEFILE (J: "make every model deletable including the main first one"): the first one out, the next one
+       leads the sandbox (the view steps to it); the last one out closes the view. */
+    remove: (id) => {
+      const sb = useSandbox.getState();
+      if (id !== "main") { sb.remove(id); return; }
+      const next = inSandbox ? sb.guests[0] : undefined;
+      if (!next) { removeFloating(m.id); return; }
+      sb.remove(next.id);
+      sb.setMain(next.url);
+    },
     guest: (id) => getStage()?.guest(id) ?? null,
     scene: (id, s, part) => { getStage()?.doScene(id, s, part); },
     /* 💾 SCENEFILE: where each creature stands now, the camera and the place, into the scene before a Save or a Send. */

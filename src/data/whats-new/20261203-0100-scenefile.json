@@ -15,6 +15,20 @@
       "open": [],
       "in": "Model view (a creature's sandbox), the pane's head, where 'In this sandbox' was",
       "explain": "You asked for a sandbox you can name, save, reopen and send."
+    },
+    {
+      "words": "A model you press anywhere (the C-Panel's rounds and files) joins the sandbox you are in, every time, instead of opening a sandbox of its own; pressing the sandbox's own first model just selects it",
+      "where": "[data-sandbox-strip]",
+      "open": [],
+      "in": "Model view (a creature's sandbox)",
+      "explain": "You said the models you clicked were creating new sandboxes instead of joining the one you were in."
+    },
+    {
+      "words": "Every model in the sandbox has a ✕ on its tile, the first one too: take the first out and the next one leads the sandbox; the orange model card in the coordinator panel no longer lists the open models (the sandbox pane holds them)",
+      "where": "[data-sandbox-delete]",
+      "open": [],
+      "in": "Model view (a creature's sandbox), In this sandbox; the coordinator panel's top card",
+      "explain": "You asked to remove the orange model count and make every model deletable, the main one included."
     }
   ]
 }

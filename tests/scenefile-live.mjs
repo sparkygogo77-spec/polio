@@ -96,7 +96,23 @@ const st4 = await sandboxOf(other, 1);
 check("4b. Opening the first sandbox here brings its spider back", st4?.guests?.length === 1, JSON.stringify(st4 && st4.members));
 await shot("4-opened.png");
 
-check("5. No page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
+/* 5. J (3 Dec 01:40): a model pressed elsewhere (the C-Panel's view) joins the sandbox in view, no new sandbox. */
+const CRAB = take("spidercrab_clips", "creatures/spidercrab/spidercrab_clips.glb");
+const viewsBefore = await page.evaluate(() => window.__floatModels.list().length);
+const joined = await F("view", CRAB);
+const st5 = await sandboxOf(other, 2);
+const viewsAfter = await page.evaluate(() => window.__floatModels.list().length);
+check("5. A model pressed elsewhere joins this sandbox instead of opening a new one", joined === other && st5?.guests?.length === 2 && viewsAfter === viewsBefore, JSON.stringify({ joined, other, guests: st5?.members, viewsBefore, viewsAfter }));
+
+/* 6. Every model can be taken out, the first one too: the next one leads. */
+const del = await page.click('[data-sandbox-delete="main"]', { timeout: 60_000 }).then(() => true).catch((e) => e.message.split("\n")[0]);
+const st6 = await page.waitForFunction((i) => { const n = window.__floatModels.sceneNow(); const s = window.__floatModels.sandboxState(i); return n?.scene && !/megalodon/.test(n.scene.main) && s && s.guests.length === 1 ? { main: n.scene.main, members: s.members } : null; }, other, { timeout: 300_000, polling: 1000 }).then((h) => h.jsonValue()).catch(() => null);
+check("6. The first model has a delete; taking it out leaves the next one leading", del === true && !!st6, JSON.stringify({ del, st6 }));
+await shot("6-deleted.png");
+const cyclerModels = await page.locator("[data-cpanel-cycler-model-row]").count();
+check("7. The orange model card lists no models (the sandbox holds them)", cyclerModels === 0, String(cyclerModels));
+
+check("8. No page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 clearTimeout(watchdog);
 await browser.close();
 done();
