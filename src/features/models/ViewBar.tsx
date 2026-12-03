@@ -59,14 +59,17 @@ export function ViewBar({ stage, model, style }: { stage: () => ModelStage | nul
   const refs = useRefs((s) => s.all[model]?.refs) ?? [];
   /* 🦅 PLAYIN: flying / walking in this sandbox (read from the stage, which can land by itself). */
   const [flying, setFlying] = React.useState<"fly" | "walk" | null>(null);
+  /* 🌍 ONEWORLD: Held in a sandbox walks the one player through this sandbox's own world (read from the stage). */
+  const [hand, setHand] = React.useState(false);
   /* The stage can leave a game camera by itself (a numpad view, Reset): the keys read it. */
   React.useEffect(() => {
     let raf = 0, last = "";
     const read = () => {
       const st = stage();
       const fl = st?.flyer?.on ? st.flyer.mode : null;
-      const k = `${st?.follow ?? ""}|${st?.ownCameras().join(",") ?? ""}|${fl ?? ""}`;
-      if (k !== last) { last = k; setFollowState(st?.follow ?? null); setOwn(st?.ownCameras() ?? []); setFlying(fl); }
+      const hd = !!(st?.flyer?.on && st.flyer.hand);
+      const k = `${st?.follow ?? ""}|${st?.ownCameras().join(",") ?? ""}|${fl ?? ""}|${hd}`;
+      if (k !== last) { last = k; setFollowState(st?.follow ?? null); setOwn(st?.ownCameras() ?? []); setFlying(fl); setHand(hd); }
       raf = requestAnimationFrame(read);
     };
     raf = requestAnimationFrame(read);
@@ -137,9 +140,18 @@ export function ViewBar({ stage, model, style }: { stage: () => ModelStage | nul
         }}>
         <Gamepad2 style={{ width: 12, height: 12 }} />Play
       </button>
-      <button type="button" data-model-follow="held" aria-pressed={playing && held} title="Held: 1st person with the item in your hand, its clips and takes (charge, construct), 3rd person too" className="tactile inline-flex items-center gap-1"
-        style={{ ...key, background: playing && held ? ON : "rgba(255,255,255,.08)" }} onClick={() => {
+      <button type="button" data-model-follow="held" data-model-held={hand ? "sandbox" : playing && held ? "old" : undefined} aria-pressed={(playing && held) || hand} title="Held: in a sandbox, 1st person in this same world (the creatures go on living; Space twice flies); the old Held world with the item's clips is behind Old world" className="tactile inline-flex items-center gap-1"
+        style={{ ...key, background: (playing && held) || hand ? ON : "rgba(255,255,255,.08)" }} onClick={() => {
           const st = stage();
+          /* 🌍 ONEWORLD (playin.md Not done: "Held still opens Play's own block world"): in a sandbox, Held walks the one
+             player through this sandbox's world from right here; pressed again, it lands. */
+          if (st?.sandboxed) {
+            if (st.flyer?.on && st.flyer.hand) { st.land(); setFlying(null); setHand(false); return; }
+            st.fly("walk");
+            if (st.flyer) st.flyer.hand = true;
+            setFlying("walk"); setHand(true);
+            return;
+          }
           if (st) { st.paused = true; st.dirty = true; }
           setTakeOver(null);
           setHeld(true);
@@ -156,9 +168,16 @@ export function ViewBar({ stage, model, style }: { stage: () => ModelStage | nul
           <button type="button" data-model-fly-back="" title="Back to the view you flew from" className="tactile inline-flex items-center gap-1" style={{ ...key, background: "rgba(255,255,255,.08)" }}
             onClick={() => { stage()?.land(true); setFlying(null); }}><Undo2 style={{ width: 12, height: 12 }} />Back</button>
           <button type="button" data-model-old-world="" title="Play's own block world (flat, tower, pillars, grid, moon) with the take, as before" className="tactile inline-flex items-center" style={{ ...key, background: "rgba(255,255,255,.08)" }}
-            onClick={() => { const st = stage(); st?.land(); setFlying(null); const tl = st?.timeline(); setTakeOver(st?.src && tl ? { url: st.src, name: st.name, at: tl.time } : null); setHeld(false); setPlaying(true); }}>Old world</button>
+            onClick={() => {
+              /* 🌍 ONEWORLD: from Held, Old world opens the old Held (the lab's item, clips and takes) until J retires it */
+              const st = stage(), wasHand = !!st?.flyer?.hand;
+              st?.land(); setFlying(null); setHand(false);
+              const tl = st?.timeline();
+              if (wasHand) { if (st) { st.paused = true; st.dirty = true; } setTakeOver(null); setHeld(true); setPlaying(true); return; }
+              setTakeOver(st?.src && tl ? { url: st.src, name: st.name, at: tl.time } : null); setHeld(false); setPlaying(true);
+            }}>Old world</button>
           <span data-model-fly-help="" style={{ fontSize: 10, color: "rgba(255,255,255,.75)", whiteSpace: "nowrap" }}>
-            {flying === "fly" ? "WASD · mouse · Space/Shift · wheel speed · F lands" : "WASD · mouse · Space jumps · Space twice flies"}
+            {flying === "fly" ? "WASD · mouse · Space/Shift · wheel speed · F lands" : hand ? "Held · WASD · mouse · Space jumps · Space twice flies · Held again lands" : "WASD · mouse · Space jumps · Space twice flies"}
           </span>
         </>
       ) : null}
