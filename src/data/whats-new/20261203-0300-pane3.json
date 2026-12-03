@@ -1,0 +1,19 @@
+{
+  "commit": "lane",
+  "at": "2026-12-03T03:00:00Z",
+  "added": [
+    {
+      "words": "The sandbox pane has three tabs, World · Creature · Fight, instead of one long scrolling strip; it remembers the tab you had open for each sandbox",
+      "where": "[data-pane-tabs]",
+      "in": "Models › a sandbox › the pane on the right",
+      "explain": "The pane had 81 controls in one column, 35 of them too small to hit. Now each tab fits on screen without scrolling, and nothing was taken away: every control is at most two presses away."
+    },
+    {
+      "words": "Rare settings sit under Advanced: the seed, pace and glow",
+      "where": "[data-pane-advanced]",
+      "in": "Models › a sandbox › World and Creature tabs",
+      "explain": "They were always in the way and almost never used; one press on Advanced shows them."
+    }
+  ],
+  "removed": []
+}

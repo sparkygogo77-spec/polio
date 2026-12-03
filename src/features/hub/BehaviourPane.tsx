@@ -17,10 +17,9 @@ import { promptText } from "@/features/creatures/herd";
 import { MOODS, type Mood, type Status } from "@/features/creatures/status";
 import type { Scene } from "@/features/creatures/scenes";
 import { Scenes, SizeSlider, Thoughts } from "@/features/creatures/ScenesPane";
-import { FightPane } from "@/features/creatures/FightPane";
-import { PlacePicker } from "@/features/creatures/PlacePicker";
 import { SceneHead } from "@/features/creatures/SceneHead";
-import { SensesPane } from "@/features/creatures/sensesPane";
+import { PaneLayout } from "./pane/PaneLayout";
+import { Advanced } from "./pane/Advanced";
 import { savedSize } from "@/features/creatures/sizes";
 import { postPress } from "@/features/markup/MarkupLayer";
 import type { ModelStage } from "@/features/models/viewer";
@@ -117,10 +116,10 @@ function PickButton({ s, open, onOpen }: { s: NonNullable<ReturnType<typeof useS
 }
 
 /** The open picker, left of the pane (🕷 MOBSET: each species once, then its Type and Colour; `SpeciesPicker`). */
-function PickGrid({ s, swap, onClose, list, now, onPick, title = "Swap the model" }: { s: NonNullable<ReturnType<typeof useSwapList>>; swap?: Swap; onClose: () => void; list?: SwapCreature[]; now?: string; onPick?: (x: SwapChoice) => void; title?: string }) {
+function PickGrid({ s, swap, onClose, list, now, onPick, title = "Swap the model", multi }: { s: NonNullable<ReturnType<typeof useSwapList>>; swap?: Swap; onClose: () => void; list?: SwapCreature[]; now?: string; onPick?: (x: SwapChoice) => void; title?: string; multi?: boolean }) {
   const here = now ?? s.now;
   return (
-    <SpeciesPicker creatures={list ?? s.creatures} project={s.project} here={here} title={title} onClose={onClose}
+    <SpeciesPicker creatures={list ?? s.creatures} project={s.project} here={here} title={title} onClose={onClose} multi={multi}
       thumb={(path, size) => <Thumb url={s.pic(path)} size={size} />}
       onPick={(x) => { if (onPick) onPick(x); else if (swap) swap.to({ name: x.name, url: withPath(swap.url, x.path), ext: x.ext }); }} />
   );
@@ -151,26 +150,11 @@ function Slider({ label, attr, min, max, step, value, set, shown }: { label: str
   );
 }
 
-/**
- * 🖼 SHOWCASE (J, 2 Dec 22:47 markup of this pane: "this menu is also too long and could be better condensed"): the
- * sandbox pane in folding sections (World · Fights · Senses · This creature), each remembered in this browser. World,
- * Fights and Senses start folded, This creature open. Children stay mounted (their state and hooks keep running).
- * Under a test driver (navigator.webdriver) every section starts open, so other lanes' tests still find their controls.
+/*
+ * 🗂 PANE3: the sections (World, Place, This creature, SensesPane, Clips, Fights, and the SIGHT and MINIMAP slots) are
+ * files under `hub/pane/`, listed once in `pane/sections.tsx`; `pane/PaneLayout.tsx` shows them as tabs (World ·
+ * Creature · Fight), folds or a strip of icons. This file keeps the creature's own parts, which the sections draw.
  */
-const FOLD_KEY = "polio.sandbox.folds.v1";
-function readFolds(): Record<string, boolean> { try { return JSON.parse(localStorage.getItem(FOLD_KEY) ?? "{}") as Record<string, boolean>; } catch { return {}; } }
-function Fold({ id, title, note, start = false, children }: { id: string; title: string; note?: string; start?: boolean; children: React.ReactNode }) {
-  const [on, setOn] = React.useState(() => readFolds()[id] ?? (start || (typeof navigator !== "undefined" && !!navigator.webdriver)));
-  const flip = () => { const v = !on; setOn(v); try { localStorage.setItem(FOLD_KEY, JSON.stringify({ ...readFolds(), [id]: v })); } catch { /* fine */ } };
-  return (
-    <section data-pane-fold={id} data-open={on ? "" : undefined} className="flex flex-col gap-1 rounded-md" style={{ padding: on ? "4px 6px 6px" : "2px 6px", background: "rgba(255,255,255,.03)", border: `1px solid ${EDGE}` }}>
-      <button type="button" data-pane-fold-toggle={id} aria-expanded={on} onClick={flip} className="flex items-center gap-1 text-left" style={{ color: INK, background: "transparent", border: 0, padding: "2px 0", font: "inherit", cursor: "pointer" }}>
-        {on ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}<b style={{ fontSize: 12.5 }}>{title}</b>{note ? <span className="truncate" style={{ color: DIM }}>· {note}</span> : null}
-      </button>
-      <div className="flex flex-col gap-1" style={{ display: on ? "flex" : "none" }}>{children}</div>
-    </section>
-  );
-}
 
 /** The controls, always shown: size and pace of whatever is loaded, and Hurt it in a scene (when its action grid has no Hurt). */
 function Controls({ stage, world, listed, onHurt, url, name, hurtShown = true }: { stage: () => ModelStage | null; world: boolean; listed: boolean; onHurt: () => void; url?: string; name?: string; hurtShown?: boolean }) {
@@ -187,8 +171,11 @@ function Controls({ stage, world, listed, onHurt, url, name, hurtShown = true }:
   return (
     <div data-pane-controls="" className="flex flex-col gap-1 rounded-md" style={{ padding: "6px 8px", background: "rgba(255,255,255,.04)", border: `1px solid ${EDGE}` }}>
       <SizeSlider attr="size" value={size} apply={(v) => stage()?.setSize(v)} url={world ? url : undefined} name={name} />
-      {st && st.glowNow() !== null ? <Slider label="Glow" attr="glow" min={0} max={3} step={0.05} value={glow} shown={`${glow.toFixed(2)}×`} set={(v) => { setGlow(v); stage()?.setGlow(v); }} /> : null}
-      <Slider label="Pace" attr="pace" min={0} max={3} step={0.05} value={pace} shown={`${pace.toFixed(2)}×`} set={(v) => { setPace(v); stage()?.setPace(v); }} />
+      {/* 🗂 PANE3: pace (and glow) are rare: under Advanced */}
+      <Advanced id="controls" note={st && st.glowNow() !== null ? "pace, glow" : "pace"}>
+        {st && st.glowNow() !== null ? <Slider label="Glow" attr="glow" min={0} max={3} step={0.05} value={glow} shown={`${glow.toFixed(2)}×`} set={(v) => { setGlow(v); stage()?.setGlow(v); }} /> : null}
+        <Slider label="Pace" attr="pace" min={0} max={3} step={0.05} value={pace} shown={`${pace.toFixed(2)}×`} set={(v) => { setPace(v); stage()?.setPace(v); }} />
+      </Advanced>
       {st && st.shatterState().blocks ? (
         /* 🎬 SIMONE part 4 (J: "the wall shatter should be instant on collision"): the model's loose blocks burst the moment it touches them. */
         <label data-pane-shatter={st.shatterState().free} className="flex items-center gap-2" style={{ color: DIM }} title="The wall's blocks fly off the moment the creature touches them, and stand again when the clip starts over">
@@ -270,29 +257,6 @@ function StatusGrid({ s, who, onMood, onHurt, onRevive }: { s: Status; who: stri
           className="tactile rounded-md" style={{ height: 24, color: INK, background: "rgba(93,255,168,.14)", border: "1px solid rgba(93,255,168,.5)", font: "inherit", opacity: !s.dead && s.hp === s.maxHp ? 0.5 : 1 }}>{s.dead ? "Revive" : "Heal"}</button>
       </div>
     </div>
-  );
-}
-
-/** J (2 Dec: "generate as big of an area as i need"): how far the generated world reaches, built in chunks round the view. */
-function WorldSize({ stage }: { stage: () => ModelStage | null }) {
-  const st = stage();
-  const now = st?.worldSize?.() ?? null;
-  const [r, setR] = React.useState(now ?? 2);
-  React.useEffect(() => { if (now !== null) setR(now); }, [now]);
-  const [labels, setLabels] = React.useState(() => st?.thoughtsOn?.() ?? true);
-  if (now === null) return null;
-  return (
-    <>
-      <label className="flex items-center gap-2" style={{ color: DIM }} title="How big an area is generated round the view (built in chunks, so far ground costs only while you are near it)">
-        <span style={{ width: 62, flex: "none" }}>World size</span>
-        <input type="range" data-world-size={r} min={1} max={12} step={1} value={r} onChange={(e) => { const v = Number(e.target.value); setR(v); stage()?.setWorldSize(v); }} className="min-w-0 flex-1" />
-        <span style={{ width: 58, flex: "none", textAlign: "right", color: INK }}>{(r * 2 + 1) * 32} blocks</span>
-      </label>
-      {/* 🌊 SIMVIEW3 (J, 03:32: "i want to see the status of what its thinking"): a label over each creature. */}
-      <label className="flex items-center gap-2" style={{ color: DIM }} title="A small label over every creature with what it is thinking now">
-        <input type="checkbox" data-thought-labels="" checked={labels} onChange={(e) => { setLabels(e.target.checked); stage()?.setThoughts(e.target.checked); }} />Thoughts over them
-      </label>
-    </>
   );
 }
 
@@ -387,21 +351,17 @@ function GuestPane({ sb, id, s, onSwap, swapping }: { sb: Sandbox; id: string; s
         <button type="button" data-sandbox-remove={id} aria-label={`Take ${m.name} out of the sandbox`} title="Take it out of the sandbox" onClick={() => sb.remove(id)}
           className="tactile shrink-0 rounded-md p-1.5" style={{ color: INK, background: "rgba(255,60,60,.16)", border: "1px solid rgba(255,90,90,.5)" }}><Trash2 className="size-3.5" /></button>
       </div>
-      <SourceLine name={m.name} />
-      <TakeVerdict name={m.name} />
-      <TakeTweak name={m.name} />
-      <PromptBox name={m.name} url={m.url} others={sb.members.filter((x) => x.id !== id).map((x) => x.name)} />
+      {/* 🗂 PANE3: its source, verdict, Tweak and words are the "Verdict & words" section (`pane/take.tsx`) */}
       {!g || !st ? <span data-guest-loading="" style={{ color: DIM }}>Loading it into the sandbox…</span> : (
         <div data-pane-controls="" className="flex flex-col gap-1 rounded-md" style={{ padding: "6px 8px", background: "rgba(255,255,255,.04)", border: `1px solid ${EDGE}` }}>
           <SizeSlider attr="guest-size" value={size} apply={(v) => { setSize(v); g.setSize(v); }} url={m.url} name={m.name} />
-          <Slider label="Pace" attr="guest-pace" min={0} max={3} step={0.05} value={pace} shown={`${pace.toFixed(2)}×`} set={(v) => { setPace(v); g.pace = v; }} />
+          <Advanced id="guest" note="pace"><Slider label="Pace" attr="guest-pace" min={0} max={3} step={0.05} value={pace} shown={`${pace.toFixed(2)}×`} set={(v) => { setPace(v); g.pace = v; }} /></Advanced>
           <label className="flex items-center gap-2" style={{ color: DIM }} title="Off: it stands and only does what you press here">
             <input type="checkbox" data-guest-auto="" checked={g.auto} onChange={(e) => { g.auto = e.target.checked; }} />Lives on its own
           </label>
           {/* 🖼 SHOWCASE: one Hurt only: the action grid's (with Hurt where) */}
           <StatusGrid s={st.status} who={id} onMood={(md) => g.setMood(md)} onRevive={() => g.revive()} />
-          <Thoughts who={id} needs={st.needs} action={st.action} thinks={st.thinks} />
-          <Scenes who={id} parts={st.parts} now={st.scene} why="" onScene={(sc, part) => sb.scene?.(id, sc, part)} />
+          {/* 🗂 PANE3: its thoughts and scenes are the "Thinking & scenes" section (`pane/creature.tsx` mindSection) */}
           <span data-behaviour-now="" style={{ color: INK }}>Doing now: <b>{st.state === "dead" ? "dead" : st.state === "fall" ? "falling" : now ? clipWords(now.name) : st.state === "move" ? "walking" : "nothing playing"}</b>{st.water ? <span style={{ color: DIM }}> · {st.inWater ? "in water" : "out of water"}</span> : null}</span>
           {g.breath && st.inWater && !st.water ? <span data-guest-air={g.breath.bubbles} style={{ color: g.breath.air > 0 ? DIM : "#ff8a8a" }}>Air: {"●".repeat(g.breath.bubbles)}{"○".repeat(10 - g.breath.bubbles)}{g.breath.air <= 0 ? " · drowning" : ""}</span> : null}
           {list.moves.length ? <span data-guest-moves={list.moves.length} style={{ color: DIM }}>Moves by itself with {list.moves.map(clipWords).join(", ")}; click the ground to send it there.</span> : null}
@@ -441,7 +401,7 @@ export function BehaviourPane({ name, animals, swap, stage, onStep, sandbox }: {
   return (
     <>
       {picking && s && swap && !sel ? <PickGrid s={s} swap={swap} onClose={() => setPicking(false)} /> : null}
-      {adding && s && sandbox ? <PickGrid s={s} list={s.all} now="" title="Add a model to the sandbox" onPick={(x) => sandbox.add({ name: x.name, url: withPath(s.url, x.path) })} onClose={() => setAdding(false)} /> : null}
+      {adding && s && sandbox ? <PickGrid s={s} list={s.all} now="" title="Add a model to the sandbox" multi onPick={(x) => sandbox.add({ name: x.name, url: withPath(s.url, x.path) })} onClose={() => setAdding(false)} /> : null}
       {swapOf && s && sandbox ? (() => {
         const path = pathOf(swapOf.url);
         const mine = s.all.filter((c) => c.choices.some((x) => x.path === path));
@@ -451,25 +411,71 @@ export function BehaviourPane({ name, animals, swap, stage, onStep, sandbox }: {
         onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
         {sandbox ? <SandboxStrip sb={sandbox} s={s} adding={adding} onAdd={() => { setAdding(!adding); setSwapping(null); setPicking(false); }}
           swapOpen={picking ? "main" : swapping} onSwap={(id) => { setAdding(false); if (id === "main") { if (s && swap) setPicking(!picking); } else setSwapping(swapping ? null : id); }} /> : null}
-        {world ? <Fold id="world" title="World" note={stage()?.placeNow?.()?.split(":").pop()?.replace(/_/g, " ") ?? "generated"}><WorldSize stage={stage} /><PlacePicker stage={stage} /></Fold> : null}
-        {/* ⚔ FIGHTS: sides, Brawl, camera shake, rings, slow motion, replay. */}
-        {world && sandbox && sandbox.members.length > 1 ? <Fold id="fights" title="Fights"><FightPane stage={stage} members={sandbox.members} /></Fold> : null}
-        {/* 👁 SENSES: the selected creature's sight, cone width, hearing and reach. */}
-        {world ? <Fold id="senses" title="Senses"><SensesPane key={sel ?? "main"} stage={stage} id={sel ?? "main"} /></Fold> : null}
-        {sel && sandbox ? <GuestPane sb={sandbox} id={sel} s={s} swapping={!!swapping} onSwap={() => { setSwapping(swapping ? null : sel); setAdding(false); }} /> : (
-          <>
-            {s && swap && !sandbox ? <PickButton s={s} open={picking} onOpen={() => { setPicking(!picking); setAdding(false); }} /> : <b data-pane-name="" className="truncate" style={{ fontSize: 13 }} title={name}>{name}</b>}
-            {/* 📡 FEEDIN 5 (J, 1 Dec: the source as one line, the controls after it): what this take recreates, when it is in a round. */}
+        <PaneLayout c={{ stage, sandbox, sel, world, tick, parts: { creature: () => creature(), take: () => take(), mind: () => mind(), behaviour: () => behaviour() } }} />
+      </div>
+    </>
+  );
+
+  /** 🗂 PANE3: what the take is and J's verdict and words on it (the main model's, or the selected guest's). */
+  function take(): React.ReactNode {
+    const m = sel && sandbox ? sandbox.members.find((x) => x.id === sel) : null;
+    if (m && sandbox) return (
+      <>
+        <SourceLine name={m.name} />
+        <TakeVerdict name={m.name} />
+        <TakeTweak name={m.name} />
+        <PromptBox name={m.name} url={m.url} others={sandbox.members.filter((x) => x.id !== m.id).map((x) => x.name)} />
+      </>
+    );
+    return (
+      <>
             <SourceLine name={name} onStep={onStep} />
             <TakeVerdict name={name} />
             <TakeTweak name={name} />
             <TakeDiff name={name} style={{ display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }} />
             {sandbox ? <PromptBox name={name} url={sandbox.members[0]?.url ?? ""} others={sandbox.members.slice(1).map((x) => x.name)} /> : null}
-            <Fold id="creature" title="This creature" start>
+      </>
+    );
+  }
+
+  /** 🗂 PANE3: what the selected creature thinks now, and the scenes it can be put in. */
+  function mind(): React.ReactNode {
+    if (!world || (!(sel && sandbox) && !(life && stage()?.mainNow))) return null;
+    if (sel && sandbox) {
+      const g = sandbox.guest(sel), st = g?.stateNow() ?? null;
+      if (!st) return null;
+      const id = sel;
+      return (
+        <>
+          <Thoughts who={id} needs={st.needs} action={st.action} thinks={st.thinks} />
+          <Scenes who={id} parts={st.parts} now={st.scene} why="" onScene={(sc, part) => sandbox.scene?.(id, sc, part)} />
+        </>
+      );
+    }
+    return (
+      <>
+            {world && life && stage()?.mainNow ? (() => { const mn = stage()!.mainNow(); return (<><Thoughts who="main" needs={mn.needs} action={mn.action} thinks={mn.why || "waking up"} /><Scenes who="main" parts={mn.parts} now={mn.scene} why="" onScene={(sc, part) => { stage()?.doScene("main", sc, part); tick(); }} /></>); })() : null}
+      </>
+    );
+  }
+
+  /** The selected creature: a guest's own pane, or the main model's head, controls, statuses, thoughts and scenes. */
+  function creature(): React.ReactNode {
+    return sel && sandbox ? <GuestPane sb={sandbox} id={sel} s={s} swapping={!!swapping} onSwap={() => { setSwapping(swapping ? null : sel); setAdding(false); }} /> : (
+          <>
+            {s && swap && !sandbox ? <PickButton s={s} open={picking} onOpen={() => { setPicking(!picking); setAdding(false); }} /> : <b data-pane-name="" className="truncate" style={{ fontSize: 13 }} title={name}>{name}</b>}
+            {/* 📡 FEEDIN 5 (J, 1 Dec: the source as one line, the controls after it): what this take recreates, when it is in a round. */}
             <Controls stage={stage} world={world} listed={animals.length > 0} onHurt={tick} url={sandbox?.members[0]?.url} name={name} hurtShown={!(world && life)} />
             {world && life && stage()?.statusNow ? <StatusGrid s={stage()!.statusNow()} who="main" onMood={(md) => { stage()?.setMood(md); tick(); }} onRevive={() => { stage()?.revive(); tick(); }} /> : null}
-            {world && life && stage()?.mainNow ? (() => { const mn = stage()!.mainNow(); return (<><Thoughts who="main" needs={mn.needs} action={mn.action} thinks={mn.why || "waking up"} /><Scenes who="main" parts={mn.parts} now={mn.scene} why="" onScene={(sc, part) => { stage()?.doScene("main", sc, part); tick(); }} /></>); })() : null}
-            </Fold>
+          </>
+        );
+  }
+
+  /** The main model's behaviour list (its clips, each animal folding on its own); none while a guest is selected. */
+  function behaviour(): React.ReactNode {
+    if ((sel && sandbox) || !animals.length) return null;
+    return (
+          <>
             {animals.length ? (
               <div className="flex items-center gap-2">
                 <b style={{ fontSize: 13 }}>Behaviour</b>
@@ -511,8 +517,6 @@ export function BehaviourPane({ name, animals, swap, stage, onStep, sandbox }: {
               );
             })}
           </>
-        )}
-      </div>
-    </>
-  );
+    );
+  }
 }

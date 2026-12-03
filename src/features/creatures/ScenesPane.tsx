@@ -57,12 +57,12 @@ export function Scenes({ who, parts, now, why, onScene }: { who: string; parts: 
   const [part, setPart] = React.useState("");
   return (
     <div data-scenes={who} className="flex flex-col gap-1">
-      <div className="grid gap-1" style={{ gridTemplateColumns: "repeat(4, 1fr)" }}>
+      <div className="grid gap-1" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(72px, 1fr))" }}>
         {SCENES.map((x) => {
           const on = now === x.scene, hurty = x.scene === "die" || x.scene === "hurt";
           return (
             <button type="button" key={x.scene} data-scene={x.scene} aria-pressed={on} title={x.hint} onClick={() => onScene(x.scene, x.scene === "hurt" ? part || undefined : undefined)}
-              className="tactile rounded-md" style={{ minHeight: 24, padding: "2px 3px", color: on ? "#04121c" : INK, background: on ? "#7fd4ff" : hurty ? "rgba(255,60,60,.18)" : "rgba(255,255,255,.06)", border: "1px solid " + (on ? "#7fd4ff" : EDGE), font: "inherit", fontWeight: 700, lineHeight: 1.1 }}>{x.label}</button>
+              className="tactile rounded-md" style={{ height: 26, padding: "0 4px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: on ? "#04121c" : INK, background: on ? "#7fd4ff" : hurty ? "rgba(255,60,60,.18)" : "rgba(255,255,255,.06)", border: "1px solid " + (on ? "#7fd4ff" : EDGE), font: "inherit", fontWeight: 700, lineHeight: 1 }}>{x.scene === "fall" ? "Fall" : x.label}</button>
           );
         })}
       </div>

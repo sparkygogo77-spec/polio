@@ -37,10 +37,12 @@ type Props = {
   thumb: (path: string, size: number | string) => React.ReactNode;
   onPick: (x: SwapChoice) => void;
   onClose: () => void;
+  /** 🗂 PANE3b (J, 3 Dec: "I should be able to control select multiple and add them all"): Ctrl or Shift-click chooses several, Add puts them all in. */
+  multi?: boolean;
 };
 
 /** The open picker, left of the pane: species (once each), then Type and Colour of the chosen one. */
-export function SpeciesPicker({ creatures, project, here, title, thumb, onPick, onClose }: Props) {
+export function SpeciesPicker({ creatures, project, here, title, thumb, onPick, onClose, multi = false }: Props) {
   const species = useSpecies(creatures, project);
   const cur = findVariant(species, here);
   const [sid, setSid] = React.useState<string>(cur?.species.id ?? species[0]?.id ?? "");
@@ -51,6 +53,22 @@ export function SpeciesPicker({ creatures, project, here, title, thumb, onPick, 
   const big = hover ?? (cur && cur.species.id === sp?.id ? cur.variant : sp?.def) ?? null;
   const choose = (s: Species) => { setSid(s.id); setType(s.def.type); };
   const pick = (v: Variant) => { onClose(); if (v.path !== here) onPick(v as unknown as SwapChoice); };
+  /* Several at once: Ctrl (or Cmd) toggles one, Shift takes the run from the last chosen in this colour row. */
+  const [chosen, setChosen] = React.useState<Variant[]>([]);
+  const [last, setLast] = React.useState<string | null>(null);
+  const press = (v: Variant, e: React.MouseEvent) => {
+    if (!multi || !(e.ctrlKey || e.metaKey || e.shiftKey)) { if (chosen.length) setChosen([]); pick(v); return; }
+    const row = ty?.variants ?? [];
+    const from = row.findIndex((x) => x.path === last), to = row.findIndex((x) => x.path === v.path);
+    const add = e.shiftKey && from >= 0 && to >= 0 ? row.slice(Math.min(from, to), Math.max(from, to) + 1) : [v];
+    setChosen((c) => {
+      const on = c.some((x) => x.path === v.path);
+      if (!e.shiftKey && on) return c.filter((x) => x.path !== v.path);
+      return [...c, ...add.filter((x) => !c.some((y) => y.path === x.path))];
+    });
+    setLast(v.path);
+  };
+  const addAll = () => { const list = chosen; setChosen([]); onClose(); for (const v of list) onPick(v as unknown as SwapChoice); };
   return (
     <div data-sim-swap-list="" data-mob-picker={species.length} role="dialog" aria-label={title} className="absolute flex flex-col" style={{ top: 44, bottom: 8, right: paneWidth + 16, width: 360, maxWidth: "calc(100% - " + (paneWidth + 32) + "px)", zIndex: 6, borderRadius: 10, background: BG, border: `1px solid ${EDGE}`, color: INK, font: "500 12px Inter, system-ui, sans-serif" }}
       onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}
@@ -83,8 +101,8 @@ export function SpeciesPicker({ creatures, project, here, title, thumb, onPick, 
             <div data-mob-colours={ty?.variants.length ?? 0} className="grid gap-1" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(76px, 1fr))" }}>
               {(ty?.variants ?? []).map((v) => (
                 <button type="button" key={v.path} data-mob-colour={v.path} data-sim-swap-to={v.path} aria-pressed={v.path === here} title={variantWords(sp, v)}
-                  onPointerEnter={() => setHover(v)} onPointerLeave={() => setHover((h) => (h === v ? null : h))} onClick={() => pick(v)}
-                  className="flex min-w-0 flex-col items-center gap-0.5 rounded-md" style={{ padding: 3, color: v.path === here ? INK : DIM, background: v.path === here ? "rgba(127,212,255,.18)" : "transparent", border: `1px solid ${v.path === here ? "rgba(127,212,255,.6)" : "transparent"}`, font: "500 10px Inter, system-ui, sans-serif", cursor: "pointer" }}>
+                  onPointerEnter={() => setHover(v)} onPointerLeave={() => setHover((h) => (h === v ? null : h))} onClick={(e) => press(v, e)} data-mob-chosen={chosen.some((x) => x.path === v.path) ? "" : undefined}
+                  className="flex min-w-0 flex-col items-center gap-0.5 rounded-md" style={{ padding: 3, color: v.path === here || chosen.some((x) => x.path === v.path) ? INK : DIM, background: chosen.some((x) => x.path === v.path) ? "rgba(93,255,168,.16)" : v.path === here ? "rgba(127,212,255,.18)" : "transparent", border: `1px solid ${chosen.some((x) => x.path === v.path) ? "rgba(93,255,168,.75)" : v.path === here ? "rgba(127,212,255,.6)" : "transparent"}`, font: "500 10px Inter, system-ui, sans-serif", cursor: "pointer" }}>
                   {thumb(v.path, "100%")}
                   <span style={{ width: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "center" }}>{v.colour}{v.age ? ` · ${v.age}` : ""}</span>
                 </button>
@@ -93,6 +111,17 @@ export function SpeciesPicker({ creatures, project, here, title, thumb, onPick, 
           </>
         ) : <span style={{ color: DIM }}>No creature files listed (is the Helper on?)</span>}
       </div>
+      {multi ? (
+        <div data-mob-multi={chosen.length} className="flex shrink-0 items-center gap-1.5" style={{ padding: 6, borderTop: `1px solid ${EDGE}` }}>
+          {chosen.length ? (
+            <>
+              <span className="min-w-0 flex-1 truncate" style={{ color: INK }}>{chosen.length} chosen</span>
+              <button type="button" data-mob-clear="" onClick={() => setChosen([])} className="tactile rounded-md px-2" style={{ height: 26, color: INK, background: "rgba(255,255,255,.08)", border: `1px solid ${EDGE}`, font: "inherit" }}>Clear</button>
+              <button type="button" data-mob-add-many={chosen.length} onClick={addAll} className="tactile rounded-md px-2" style={{ height: 26, color: "#04121c", background: "#5dffa8", border: 0, font: "inherit", fontWeight: 800 }}>Add {chosen.length}</button>
+            </>
+          ) : <span style={{ color: DIM }}>Ctrl-click (or Shift-click a run) to choose several and add them all at once.</span>}
+        </div>
+      ) : null}
     </div>
   );
 }
