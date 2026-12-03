@@ -34,8 +34,8 @@ await page.route("http://127.0.0.1:47821/**", async (route) => {
 const F = (fn, ...a) => page.evaluate(([f, a]) => window.__floatModels[f](...a), [fn, a]);
 const shot = (name) => (SHOTS ? page.screenshot({ path: `${SHOTS}/${name}`, timeout: 90_000, animations: "disabled", caret: "initial" }).catch((e) => console.log("picture not taken:", e.message.split("\n")[0])) : null);
 const ready = async () => {
-  await page.evaluate(() => window.__home?.leave?.());
-  await page.waitForFunction(() => !!window.__floatModels?.sandbox, null, { timeout: 300_000 });
+  /* Home can open a moment after the page does (after a reload it does): keep leaving it until the board is there. */
+  await page.waitForFunction(() => { window.__home?.leave?.(); return !!window.__floatModels?.sandbox; }, null, { timeout: 300_000, polling: 2000 });
   await page.waitForTimeout(1500);
 };
 
@@ -92,7 +92,9 @@ await shot("3-second.png");
 const list = await F("sceneList");
 check("4. Open lists both sandboxes, newest first", list.length >= 2 && list[0].id === s3.scene.id && list.some((e) => e.id === s1.scene.id), JSON.stringify(list.map((e) => e.name)));
 await F("sceneOpen", s1.scene.id);
-const st4 = await sandboxOf(other, 1);
+/* the view steps to the scene's first model (the megalodon): it may come back under another id, the sandbox with it */
+const here = await page.waitForFunction((sid) => { const n = window.__floatModels.sceneNow(); return n?.scene?.id === sid && n.view && /megalodon/.test(n.scene.main) && window.__floatModels.list().some((m) => m.id === n.view && /megalodon/.test(m.url ?? "")) ? n.view : null; }, s1.scene.id, { timeout: 300_000, polling: 1000 }).then((h) => h.jsonValue()).catch(() => other);
+const st4 = await sandboxOf(here, 1);
 check("4b. Opening the first sandbox here brings its spider back", st4?.guests?.length === 1, JSON.stringify(st4 && st4.members));
 await shot("4-opened.png");
 
@@ -100,13 +102,13 @@ await shot("4-opened.png");
 const CRAB = take("spidercrab_clips", "creatures/spidercrab/spidercrab_clips.glb");
 const viewsBefore = await page.evaluate(() => window.__floatModels.list().length);
 const joined = await F("view", CRAB);
-const st5 = await sandboxOf(other, 2);
+const st5 = await sandboxOf(here, 2);
 const viewsAfter = await page.evaluate(() => window.__floatModels.list().length);
-check("5. A model pressed elsewhere joins this sandbox instead of opening a new one", joined === other && st5?.guests?.length === 2 && viewsAfter === viewsBefore, JSON.stringify({ joined, other, guests: st5?.members, viewsBefore, viewsAfter }));
+check("5. A model pressed elsewhere joins this sandbox instead of opening a new one", joined === here && st5?.guests?.length === 2 && viewsAfter === viewsBefore, JSON.stringify({ joined, here, guests: st5?.members, viewsBefore, viewsAfter }));
 
 /* 6. Every model can be taken out, the first one too: the next one leads. */
 const del = await page.click('[data-sandbox-delete="main"]', { timeout: 60_000 }).then(() => true).catch((e) => e.message.split("\n")[0]);
-const st6 = await page.waitForFunction((i) => { const n = window.__floatModels.sceneNow(); const s = window.__floatModels.sandboxState(i); return n?.scene && !/megalodon/.test(n.scene.main) && s && s.guests.length === 1 ? { main: n.scene.main, members: s.members } : null; }, other, { timeout: 300_000, polling: 1000 }).then((h) => h.jsonValue()).catch(() => null);
+const st6 = await page.waitForFunction((i) => { const n = window.__floatModels.sceneNow(); const s = window.__floatModels.sandboxState(i); const s2 = n?.view ? window.__floatModels.sandboxState(n.view) : s; return n?.scene && !/megalodon/.test(n.scene.main) && s2 && s2.guests.length === 1 ? { main: n.scene.main, members: s2.members } : null; }, here, { timeout: 300_000, polling: 1000 }).then((h) => h.jsonValue()).catch(() => null);
 check("6. The first model has a delete; taking it out leaves the next one leading", del === true && !!st6, JSON.stringify({ del, st6 }));
 await shot("6-deleted.png");
 const cyclerModels = await page.locator("[data-cpanel-cycler-model-row]").count();

@@ -38,6 +38,8 @@ type SandboxState = {
   setMain: (url: string) => void;
   select: (id: string) => void;
   clear: () => void;
+  /** a view stepped to another file under a new id: its scene goes with it */
+  carry: (from: string, to: string) => void;
   /** J changed a pick on the stage or in the pane (only what changed) */
   capture: (p: Partial<Picks> & { creatures?: StageCreature[] }) => void;
   rename: (name: string) => void;
@@ -137,6 +139,12 @@ export const useSandbox = create<SandboxState>((set, get) => {
     setMain: (url) => put({ main: url }),
     select: (id) => put({ selected: id }),
     clear: () => put({ guests: [], selected: "main" }),
+    carry: (from, to) => {
+      const s = get(), store = kv();
+      if (s.view !== from || !s.sceneId) return;
+      if (store) try { bindView(store, to, s.sceneId); } catch { /* this visit only */ }
+      set({ view: to });
+    },
     capture: (p) => {
       const { creatures, ...picks } = p;
       put({ picks: { ...get().picks, ...picks }, ...(creatures ? { creatures } : {}) });

@@ -44,7 +44,7 @@ import { simFor } from "@/features/hub/hubData";
 import { pathOf } from "@/features/hub/simStudio";
 import { glowUrl } from "@/features/hub/glow";
 import { linkStep, shareFrames, trioStep, useCompare } from "../split/compare";
-import { addFloating, bringToCentre, centreOf, focusOf, readCameraWith, takeCarried, loadFloating, moveFloating, registerSink, removeFloating, selectFloating, setStageBg, settleFloating, keepView, readView, keepMarks, readMarks, takePendingView, useLostView, STAGE_BGS, bgFill, sourceOf, stepModel, useFloatModels, viewModel, type FloatModel, type FloatSource } from "./store";
+import { addFloating, bringToCentre, centreOf, focusOf, readCameraWith, takeCarried, loadFloating, moveFloating, registerSink, removeFloating, selectFloating, setStageBg, settleFloating, keepView, readView, keepMarks, readMarks, takePendingView, useLostView, STAGE_BGS, bgFill, sourceOf, stepModel, stepHooks, useFloatModels, viewModel, type FloatModel, type FloatSource } from "./store";
 import { boardHooks } from "./hooks/board";
 import { marksHooks } from "./hooks/marks";
 import { flyHooks } from "./hooks/fly";
@@ -87,6 +87,9 @@ function toSandbox(src: FloatSource): string | null {
 }
 
 /** 🧩 STAGESPLIT: what the hook groups in `float/hooks/` borrow from this file. */
+/* 💾 SCENEFILE: a sandbox's view stepped to another take or file keeps its sandbox. */
+if (typeof window !== "undefined" && !stepHooks.length) stepHooks.push((from, to) => useSandbox.getState().carry(from, to));
+
 function hookCtx(page: () => Box | null) {
   return { live, page, toSandbox };
 }
