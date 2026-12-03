@@ -19,6 +19,8 @@ import { SHADE, ShaderChain, loadShade } from "./shaders";
 import { Bench } from "./bench";
 import { craterCells, craterWalls } from "./crater";
 import { Pace } from "@/features/models/engine/sun";
+import { GameArm } from "./arm";
+import { fovNow, keepFov, keptFov } from "./fov";
 
 /** Mouse turn, radians per pixel. */
 const TURN = 0.0024;
@@ -55,7 +57,9 @@ function isPlayerRig(body: THREE.Object3D): boolean {
 export class PlayStage {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene3 = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(110, 1, 0.05, 6000);
+  /** 🎬 ANIMPLAY (J, 3 Dec 2026: "Fov is wrong"): the game's field of view, 70 unless J chose another (30 to 110). */
+  fov = keptFov();
+  readonly camera = new THREE.PerspectiveCamera(this.fov, 1, 0.05, 6000);
   scene: Scene;
   player: Player;
   /** Where the mouse looks. */
@@ -110,6 +114,7 @@ export class PlayStage {
   private hand = new THREE.Vector3();
   /** 🎮 PLAYTAKE: your arm in first person (tests/playtake.mjs reads it). */
   readonly arm: THREE.Group;
+  private gameArm: GameArm;
   /**
    * 🔦 FPLAB3 (J, 2 Dec 2026: "FIRST PERSON LAB SHOULDNT BE ANY DIFFERENT VIEW FROM THE MODEL SANDBOX VIEW, IN PLAY MODE"):
    * the first-person lab rides on Play. Once the eye is placed it may move it (3rd person) and stand its body; after the
@@ -153,15 +158,9 @@ export class PlayStage {
     this.scene3.add(sun, sun.target, this.world, this.far, this.camera);
     /* 🎮 PLAYTAKE (J, 29 Nov 2026: "still cant see my hand"): your right arm in first person, the game's way: a sleeve and
        a hand at the bottom right of the view, raised toward the web while you hold one. */
-    const arm = new THREE.Group();
-    const sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.17, 0.34), new THREE.MeshLambertMaterial({ color: 0x3b6fd6 }));
-    sleeve.position.z = 0.1;
-    const hand = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.15, 0.3), new THREE.MeshLambertMaterial({ color: 0xd8a47f }));
-    hand.position.z = -0.2;
-    arm.add(sleeve, hand);
-    arm.position.set(0.34, -0.3, -0.5);
-    arm.rotation.set(-0.12, 0.22, 0);
-    arm.name = "first-person arm";
+    /* 🎬 ANIMPLAY (J, 3 Dec 2026: "my hand is gone"): the game's own arm, as the Held view has it (arm.ts). */
+    this.gameArm = new GameArm();
+    const arm = this.gameArm.group;
     this.arm = arm;
     this.camera.add(arm);
     loadShade();
@@ -604,6 +603,8 @@ export class PlayStage {
     this.lock();
     return true;
   }
+  /** 🎬 ANIMPLAY: the field of view (30 to 110), kept for every Play. */
+  setFov(v: number) { this.fov = keepFov(v); return this.fov; }
   /** 🎮 PLAYFEEL: a world look (sky, fog, light's time, clouds), kept for next time. */
   setLook(id: WorldLookId) {
     const look = WORLD_LOOKS.find((l) => l.id === id);
@@ -634,9 +635,9 @@ export class PlayStage {
     this.camera.lookAt(eye[0] + f[0], eye[1] + f[1], eye[2] + f[2]);
     /* A flip tips the view forward (or back) by a part of the turn (flipView); 0 keeps the eyes level. */
     if (p.flip) this.camera.rotateX((-p.flip.dir * p.flip.turned * TUNE.flipView * Math.PI) / 180);
-    /* 🎥 FPARM (J, 30 Nov 2026: "is this the same view as quake pro?"): Minecraft's Quake Pro, 110° up and down; sprinting
-       widens it by 15% and flying by 10%, as the game does (126.5° and 121°). */
-    const fov = p.flying ? 121 : p.sprinting ? 126.5 : 110;
+    /* 🎥 FPARM, 🎬 ANIMPLAY: the kept field of view (70, the game's Normal; 110 is its Quake Pro); sprinting widens it
+       by 15% and flying by 10%, as the game does. */
+    const fov = fovNow(this.fov, p);
     /*
      * 🎮 PLAYFEEL: the game eases the field of view half way each tick (×0.5 a tick: 90% there in 0.17 s), at any frame
      * rate; it eased a fifth a frame, slower on a slow PC and quicker on a fast one. And its view bobbing (the game's
@@ -663,9 +664,10 @@ export class PlayStage {
     if (this.rider) { this.rider.view3(this.camera); this.camera.updateMatrixWorld(); }
     /* 🎮 PLAYTAKE: the arm reaches up while a web is held or flying out, and hangs at rest otherwise. */
     const reach = p.line ? 0.75 : 0;
-    this.arm.rotation.x += (reach - 0.12 - this.arm.rotation.x) * 0.25;
+    this.arm.rotation.x += (reach - this.arm.rotation.x) * 0.25;
     this.arm.visible = !this.bench.on && !this.rider;
-    const hand = this.hand.set(0.32, -0.28, -0.5).applyMatrix4(this.camera.matrixWorld);
+    this.gameArm.fit(this.camera.fov);
+    const hand = this.gameArm.fist(this.hand, this.camera);
     const ln = p.line;
     const anchor = ln ? this.tmpA.set(...ln.anchor) : null;
     const zip = p.zip ? this.tmpB.set(...p.zip) : null;
@@ -791,6 +793,7 @@ export class PlayStage {
     for (const t of this.textures) t.dispose();
     if (this.looks) for (const x of [this.looks.cube, this.looks.plane, this.looks.bit, this.looks.stoneA, this.looks.stoneB, this.looks.dirt, this.looks.dirtBit, this.looks.stoneBit]) x.dispose();
     this.dropTake();
+    this.gameArm.dispose();
     this.bench.dispose();
     this.renderer.dispose();
     el.remove();

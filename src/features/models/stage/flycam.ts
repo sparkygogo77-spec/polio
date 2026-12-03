@@ -9,6 +9,8 @@ import { findShots, type AimSample, type AimShot } from "@/features/playtest/aim
 import { PlaceWorld } from "../placeWorld";
 import { tagSpot } from "@/features/creatures/guest";
 import { Flyer, type FlyMode } from "../fly";
+import { GameArm } from "@/features/playtest/arm";
+import { keepFov, keptFov } from "@/features/playtest/fov";
 import { type FollowCode, EYE, type CarriedView, FIRST_FOV, ARM_PART, bodyOf, HEAD_PART, HEAD_SIZE, isEffect, THIRD } from "./common";
 import type { ModelStage } from "../viewer";
 
@@ -30,7 +32,8 @@ export function showcaseState(this: ModelStage) {
 }
 
 export function fly(this: ModelStage, mode: FlyMode = "fly"): boolean {
-  if (this.flyer?.on) { this.flyer.setMode(mode); this.isDirty = true; return true; }
+  /* 🎬 ANIMPLAY: Play (walk) is seen through the game's field of view (70° unless J chose another); Fly keeps the view it left. */
+  if (this.flyer?.on) { this.flyer.setMode(mode); this.flyer.play = mode === "walk"; this.flyer.fov = mode === "walk" ? keptFov() : this.flyer.start?.fov ?? null; this.isDirty = true; this.onChange(); return true; }
   const p = this.camera.position.clone(), q = this.camera.quaternion.clone(), fov = this.camera.fov;
   this.flyFollow = this.follow;
   /* A game camera hands over its place and look; the body's head shows again (you left it). */
@@ -42,6 +45,7 @@ export function fly(this: ModelStage, mode: FlyMode = "fly"): boolean {
   this.controls.enabled = false;
   this.flyer ??= new Flyer(this.renderer.domElement, () => { this.isDirty = true; if (!this.raf) this.wakeLoop(); });
   this.flyer.begin(this.camera, this.controls.target.clone(), mode);
+  this.flyer.fov = mode === "walk" ? keptFov() : null;
   this.rest(false);
   this.isDirty = true;
   this.onChange();
@@ -71,6 +75,45 @@ export function land(this: ModelStage, back = false): boolean {
   this.isDirty = true;
   this.onChange();
   return true;
+}
+
+/**
+ * 🎬 ANIMPLAY (J, 3 Dec 2026: "Fov is wrong and my hand is gone … doesnt look quite right in the simulation box"): each
+ * frame while you Play in the sandbox: your arm on the eye (the game's own, as in the Held view), and no sense rings or
+ * footfall waves across the view unless you ask for them (`setPlayRings`). Out of Play everything shows as before.
+ */
+export function playDress(this: ModelStage) {
+  const playing = !!this.flyer?.on && this.flyer.play;
+  if (playing && !this.playArm) {
+    this.playArm = new GameArm(true);
+    if (!this.camera.parent) this.scene.add(this.camera);
+    this.camera.add(this.playArm.group);
+  }
+  if (this.playArm) { this.playArm.group.visible = playing; if (playing) this.playArm.fit(this.camera.fov); }
+  const hide = playing && !this.playRings;
+  /* (set every frame: the volumes' group is made the first time rings are asked for) */
+  if (this.ringGroup) this.ringGroup.visible = !hide;
+  for (const c of this.scene.children) if (c.name === "sim_senses") c.visible = !hide;
+}
+/** 🎬 ANIMPLAY: Play's field of view (30 to 110, the game's slider), kept for every Play. */
+export function setPlayFov(this: ModelStage, v: number): number {
+  const f = keepFov(v);
+  if (this.flyer?.on && this.flyer.play) { this.flyer.fov = f; this.rest(false); this.isDirty = true; }
+  return f;
+}
+/** 🎬 ANIMPLAY: the rings and waves, shown while you Play only when asked. */
+export function setPlayRings(this: ModelStage, on: boolean) { this.playRings = on; this.playHid = null; this.isDirty = true; }
+/** 🎬 ANIMPLAY (tests, and the bar): Play in this sandbox right now. */
+export function playState(this: ModelStage) {
+  const f = this.flyer, playing = !!f?.on && f.play;
+  let ringsShown = 0;
+  if (this.ringGroup?.visible) ringsShown += this.ringGroup.children.length;
+  for (const c of this.scene.children) if (c.name === "sim_senses" && c.visible) ringsShown += c.children.length;
+  return {
+    playing, flying: !!f?.on, mode: f?.on ? f.mode : null, look: f?.on ? f.lookNow() : null, fov: this.camera.fov, keptFov: keptFov(),
+    arm: !!this.playArm?.group.visible && this.playArm.group.parent === this.camera, hand: playing && this.playArm ? this.playArm.onScreen(this.camera) : null,
+    rings: this.playRings, ringsShown, ringsAsked: this.ringIds.size,
+  };
 }
 
 /** The camera's place and where it looks (unit vector): a test compares it before and after Fly. */

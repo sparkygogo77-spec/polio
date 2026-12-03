@@ -13,6 +13,8 @@ import * as React from "react";
 import { Bird, Camera, Download, Flashlight, Gamepad2, Orbit, Undo2, X, Sun } from "lucide-react";
 import { FOLLOWS, type FollowCode, type ModelStage } from "./viewer";
 import { addRef, removeRef, smallJpeg, useRefs, type ModelRef } from "./refs";
+import { createPortal } from "react-dom";
+import { FOV_MAX, FOV_MIN, keptFov } from "@/features/playtest/fov";
 
 const ON = "rgba(63,182,255,.38)";
 /** 🎮 PLAYTEST: the playable web swing, loaded only when Play is pressed. */
@@ -59,14 +61,19 @@ export function ViewBar({ stage, model, style }: { stage: () => ModelStage | nul
   const refs = useRefs((s) => s.all[model]?.refs) ?? [];
   /* 🦅 PLAYIN: flying / walking in this sandbox (read from the stage, which can land by itself). */
   const [flying, setFlying] = React.useState<"fly" | "walk" | null>(null);
+  /* 🎬 ANIMPLAY: Play in the sandbox: on or not, how the mouse is used, the view's width, rings asked for. */
+  const [play, setPlay] = React.useState<{ on: boolean; look: "mouse" | "cursor" | "drag" | null }>({ on: false, look: null });
+  const [fov, setFov] = React.useState(() => keptFov());
+  const [rings, setRings] = React.useState(false);
   /* The stage can leave a game camera by itself (a numpad view, Reset): the keys read it. */
   React.useEffect(() => {
     let raf = 0, last = "";
     const read = () => {
       const st = stage();
       const fl = st?.flyer?.on ? st.flyer.mode : null;
-      const k = `${st?.follow ?? ""}|${st?.ownCameras().join(",") ?? ""}|${fl ?? ""}`;
-      if (k !== last) { last = k; setFollowState(st?.follow ?? null); setOwn(st?.ownCameras() ?? []); setFlying(fl); }
+      const lk = st?.flyer?.on ? st.flyer.lookNow() : null, pl = !!st?.flyer?.on && st.flyer.play;
+      const k = `${st?.follow ?? ""}|${st?.ownCameras().join(",") ?? ""}|${fl ?? ""}|${lk ?? ""}|${pl}`;
+      if (k !== last) { last = k; setFollowState(st?.follow ?? null); setOwn(st?.ownCameras() ?? []); setFlying(fl); setPlay({ on: pl, look: lk }); setRings(!!st?.playRings); }
       raf = requestAnimationFrame(read);
     };
     raf = requestAnimationFrame(read);
@@ -123,7 +130,7 @@ export function ViewBar({ stage, model, style }: { stage: () => ModelStage | nul
         style={{ ...key, background: shaded ? "rgba(255,214,120,.2)" : "rgba(255,255,255,.08)", border: `1px solid ${shaded ? "rgba(255,214,120,.55)" : "rgba(255,255,255,.2)"}` }} onClick={() => { const st = stage(); const on = !(st ? st.shadersNow() : shaded); st?.setShaders(on); setShaded(on); }}>
         <Sun style={{ width: 12, height: 12, opacity: shaded ? 1 : 0.5 }} />
       </button>
-      <button type="button" data-model-game="" aria-pressed={playing || flying === "walk"} title="Play: in a sandbox, walk in it from right here (WASD, mouse, Space jumps, Space twice flies); else take this take over from the frame it is on" className="tactile inline-flex items-center gap-1"
+      <button type="button" data-model-game="" aria-pressed={playing || play.on} title="Play: in a sandbox, walk in it from right here (WASD, mouse, Space jumps, Space twice flies); else take this take over from the frame it is on" className="tactile inline-flex items-center gap-1"
         style={{ ...key, background: "rgba(93,255,168,.22)", border: "1px solid rgba(93,255,168,.6)" }} onClick={() => {
           /* 🎥 TAKEVIEW part 2 (J: "pressing play should put me in the scenario of the video loop taken over by me"): the take, at the frame it is on. */
           const st = stage(), tl = st?.timeline();
@@ -158,8 +165,36 @@ export function ViewBar({ stage, model, style }: { stage: () => ModelStage | nul
           <button type="button" data-model-old-world="" title="Play's own block world (flat, tower, pillars, grid, moon) with the take, as before" className="tactile inline-flex items-center" style={{ ...key, background: "rgba(255,255,255,.08)" }}
             onClick={() => { const st = stage(); st?.land(); setFlying(null); const tl = st?.timeline(); setTakeOver(st?.src && tl ? { url: st.src, name: st.name, at: tl.time } : null); setHeld(false); setPlaying(true); }}>Old world</button>
           <span data-model-fly-help="" style={{ fontSize: 10, color: "rgba(255,255,255,.75)", whiteSpace: "nowrap" }}>
-            {flying === "fly" ? "WASD · mouse · Space/Shift · wheel speed · F lands" : "WASD · mouse · Space jumps · Space twice flies"}
+            {flying === "fly" ? "WASD · mouse · Space/Shift · wheel speed · Esc frees the mouse · F lands" : "WASD · mouse · Space jumps · Space twice flies · Esc frees the mouse · F free cam"}
           </span>
+          {play.on ? (
+            <>
+              {/* 🎬 ANIMPLAY (J, 3 Dec: "Fov is wrong"): the game's field of view, 70 as in Minecraft, 30 to 110 (Quake Pro). */}
+              <label data-model-play-fov="" className="inline-flex items-center gap-1" title={`Field of view: ${fov}° (Minecraft's Normal is 70, Quake Pro 110; double-click for 70)`} style={{ fontSize: 10, color: "#fff", whiteSpace: "nowrap" }}
+                onDoubleClick={() => setFov(stage()?.setPlayFov(70) ?? 70)}>
+                FOV
+                <input type="range" min={FOV_MIN} max={FOV_MAX} step={1} value={fov} style={{ width: 64, height: 12, accentColor: "#5dffa8" }} onChange={(e) => setFov(stage()?.setPlayFov(Number(e.target.value)) ?? Number(e.target.value))} />
+                <b data-model-play-fov-value="" style={{ width: 26, fontVariantNumeric: "tabular-nums" }}>{fov}°</b>
+              </label>
+              <button type="button" data-model-play-rings="" aria-pressed={rings} title="Show the sense rings and footfall waves while you play (off: nothing drawn across your view)" className="tactile inline-flex items-center" style={{ ...key, background: rings ? ON : "rgba(255,255,255,.08)" }}
+                onClick={() => { const on = !rings; stage()?.setPlayRings(on); setRings(on); }}>Rings</button>
+            </>
+          ) : null}
+          {/* 🎬 ANIMPLAY (J, 3 Dec: "esc should enable cursor mode … esc should make me free cam again?"): which mode you are in, on the view itself. */}
+          {(() => {
+            const host = stage()?.renderer.domElement.parentElement;
+            if (!host || !play.look) return null;
+            const free = play.look !== "mouse";
+            return createPortal(
+              <div data-model-play-mode={play.look} className="pointer-events-none" style={{ position: "absolute", left: "50%", top: 8, transform: "translateX(-50%)", zIndex: 4, padding: "3px 9px", borderRadius: 7, background: "rgba(10,6,20,.78)", border: `1px solid ${free ? "rgba(255,207,93,.7)" : "rgba(93,255,168,.6)"}`, color: "#fff", fontSize: 11.5, whiteSpace: "nowrap", fontFamily: "Inter, system-ui, sans-serif" }}>
+                {play.look === "mouse" ? <><b style={{ color: "#5dffa8" }}>Mouse look</b> · Esc frees the mouse</>
+                  : play.look === "cursor" ? <><b style={{ color: "#ffcf5d" }}>Cursor free</b> · the view holds still · Esc or a press on the view looks again</>
+                  : <><b style={{ color: "#ffcf5d" }}>Cursor free</b> · press the view to look with the mouse</>}
+                {play.on ? <> · <b>F</b> free cam</> : <> · <b>F</b> lands</>}
+              </div>,
+              host,
+            );
+          })()}
         </>
       ) : null}
       {playing ? <React.Suspense fallback={null}><Playtest key={held ? "held" : "play"} take={held ? null : takeOver} lab={held} onClose={() => setPlaying(false)} /></React.Suspense> : null}
