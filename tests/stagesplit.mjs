@@ -30,7 +30,7 @@ const viewer = src(VIEWER);
 const lines = viewer.split("\n").length;
 check(`1. viewer.ts is under 900 lines (${lines})`, lines < 900);
 
-const PARTS = ["kit", "life", "guests", "fights", "senses", "places", "flycam", "thoughts", "look", "camera", "common"];
+const PARTS = ["kit", "life", "guests", "fights", "senses", "places", "flycam", "thoughts", "look", "camera", "common", "gaze"];
 const missing = PARTS.filter((p) => !existsSync(new URL(`src/features/models/stage/${p}.ts`, ROOT)));
 check(`2. Each part exists in stage/ (${missing.join(", ") || "all"}${missing.length ? " missing" : ""})`, !missing.length);
 

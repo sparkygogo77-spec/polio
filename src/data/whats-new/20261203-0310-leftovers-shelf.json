@@ -1,0 +1,18 @@
+{
+  "commit": "lane",
+  "at": "2026-12-03T03:10:00Z",
+  "added": [
+    {
+      "words": "Tag ideas under Pick / Bad attempt / Try again now include phrases you keep using in everything you sent the coordinator, not only notes from this browser",
+      "where": "[data-verdict-line]",
+      "in": "Any option › Try again › the chips under the line",
+      "explain": "Suggested tags read only this browser's notes before (after a Helper restart)."
+    },
+    {
+      "words": "A model with no place word in its name still gets its biome tag from the animal: spider cave, croc and titanoboa swamp, crab reef, orangutan forest",
+      "where": "[data-verdict-line]",
+      "in": "Any option › Try again",
+      "explain": "The biome was read from place words only."
+    }
+  ]
+}

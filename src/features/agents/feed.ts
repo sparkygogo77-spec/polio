@@ -24,6 +24,7 @@ import { onAccessChange, readAccess } from "./panel/connect";
 import { setInbox } from "./inbox/store";
 import { foldAnswers } from "../../../helper/server/answered.ts";
 import { HERE_KEY, addHere, herePresses, readHere, type ChoosePress } from "../hub/askState";
+import { setTagWords } from "@/features/verdict/verdictStore";
 
 const WAIT_MS = 2500;
 const SEEN_KEY = "polio.helper.seen";
@@ -79,7 +80,7 @@ export async function readHelper(): Promise<HelperNow> {
   return helper;
 }
 
-type Kept = { raw: { feed: unknown; beats?: LaneBeat[]; now?: number; inbox?: unknown }; base: string; readAt: number };
+type Kept = { raw: { feed: unknown; beats?: LaneBeat[]; now?: number; inbox?: unknown; tagWords?: unknown }; base: string; readAt: number };
 let kept: Kept | null = null;
 /**
  * ⚡ CPANELPERF (J, 1 Dec 2026): the kept copy is the whole feed, 2.2 MB on J's PC, and writing it to localStorage on
@@ -123,7 +124,7 @@ export function answeredHere(id: string, answer: string) {
   if (k) useLive.setState((s) => ({ lanes: { ...feedOf(k, s.lanes.asked), reached: s.lanes.reached } }));
 }
 
-type Raw = { feed: unknown; beats?: LaneBeat[]; now?: number; inbox?: unknown };
+type Raw = { feed: unknown; beats?: LaneBeat[]; now?: number; inbox?: unknown; tagWords?: unknown };
 async function json(url: string): Promise<{ raw: Raw; text: string } | null> {
   const r = await get(url);
   if (!r?.ok) return null;
@@ -148,6 +149,7 @@ export async function readLanes(): Promise<void> {
   let read = viaHelper ? null : await json("/api/lanes");
   if (!read?.raw.feed) { const h = await json(`${HELPER_ORIGIN}/lanes`); if (h) { read = h; viaHelper = true; } }
   const got = read?.raw ?? null;
+  if (got) setTagWords(got.tagWords);
   const base = viaHelper ? `${HELPER_ORIGIN}/lanes/file` : "/api/lanes/file";
   /* ❓ QFIX2: a judgement or an answer given here changes what is folded in, so it counts as a change too. */
   const parts = read ? sameParts(read.text) + JSON.stringify(hereNow(read.raw.feed)) : "";

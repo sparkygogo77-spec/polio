@@ -22,16 +22,24 @@ export const fallDamage = (blocks: number) => Math.max(0, Math.floor(blocks - 3)
 export const FALL_FROM = 24;
 
 /** Its clip for a scenario (null: it has none, the sandbox acts it out without one). Clips that climb or need a wall are never used. */
+/**
+ * 👁 SIGHT (J via CONTACT's notes, 2 Dec: "the orangutan started climbing the titanaboa to hurt it"): clips made off the
+ * ground (a climb, a tree, a wall, a ceiling, a hang, a drop). A fighter never plays one: it fights standing on the ground.
+ */
+export const OFF_GROUND = /climb|tree|wall|ceiling|hang|drop_from|dragline/i;
+/** A clip a fighter may play on the ground (not one made off it). */
+export const groundClip = (n: string) => !OFF_GROUND.test(n);
+
 export function clipFor(scene: Scene | "strike", names: readonly string[]): string | null {
   const pick = (re: RegExp, not = /wall|ceiling|drop_from|brood|hatch|juvenile/i) => names.find((n) => re.test(n) && !not.test(n)) ?? null;
   switch (scene) {
-    case "die": return pick(/death(?!_roll)|dies|dying|dead/i);
-    case "hurt": return pick(/hurt|hit|flinch|stagger/i);
+    case "die": return pick(/death(?!_roll)|dies|dying|dead/i, /climb|tree|wall|ceiling|hang|drop_from|brood|hatch|juvenile/i) ?? pick(/death(?!_roll)|dies|dying|dead/i);
+    case "hurt": return pick(/hurt|hit|flinch|stagger/i, /climb|tree|wall|ceiling|hang|drop_from|brood|hatch|juvenile/i);
     case "eat": return pick(/(^|_)eat|feed|graze|chew|devour|suck/i) ?? pick(/bite/i);
     case "sleep": return pick(/sleep|dormant|rest|lie/i, /wall|ceiling|drop_from|hall|tunnel|nook|shaft|wake/i) ?? pick(/idle|breath/i);
     case "strike": case "fight": {
       /* The plainest strike first (a strike, an attack, a bite), the showy ones (a charge, a pounce) last. */
-      for (const w of ["strike", "attack", "bite", "swipe", "snap", "lunge", "pinch", "grab", "crush", "tusk", "ram", "charge", "pounce"]) { const n = pick(new RegExp(w, "i"), /wall|ceiling|drop_from|dragline/i); if (n) return n; }
+      for (const w of ["strike", "attack", "bite", "swipe", "snap", "lunge", "pinch", "grab", "crush", "tusk", "ram", "charge", "pounce"]) { const n = pick(new RegExp(w, "i"), OFF_GROUND); if (n) return n; }
       return null;
     }
     default: return null;

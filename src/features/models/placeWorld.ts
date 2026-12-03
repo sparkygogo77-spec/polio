@@ -3,24 +3,17 @@
  * the generated world: per 16 × 16 chunk one InstancedMesh of the blocks you can see (a face open to air, water or a
  * plant), one of leaves, one of plants (crossed planes) and one of water tops. It answers the same questions as
  * `GenWorld` (ground, water, nearest wet or dry spot), so creatures live in it the same way.
+ *
+ * 🌍 ONEWORLD: a drawer of one place `World` (`world/world.ts` placeWorld); the plant cross, water top and water look
+ * come from the shared mesher (`world/mesh.ts`).
  */
 import * as THREE from "three";
 import { Place, colourOf, type PlaceFile } from "@/features/creatures/place";
 import { Standins } from "@/features/creatures/standins";
-import { waterMaterial } from "./genWorld";
+import { CROSS, WATER_TOP as TOP, dropChunk, plantMaterial, waterMaterial, wobble } from "@/features/world/mesh";
+import { placeWorld, type World } from "@/features/world/world";
 import { BLOCK_SHADED, GRASS_BLOCK, blockMaterial } from "./mcLook";
 
-/** 🖼 SHOWCASE: a water top: one flat square at the water's surface (no sides, so neighbours never stack into a dark grid). */
-const TOP = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-const CROSS = (() => {
-  const a = new THREE.PlaneGeometry(0.9, 1).translate(0, 0.5, 0), b = a.clone().rotateY(Math.PI / 2);
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.Float32BufferAttribute([...a.attributes.position!.array, ...b.attributes.position!.array], 3));
-  g.setAttribute("normal", new THREE.Float32BufferAttribute([...a.attributes.normal!.array, ...b.attributes.normal!.array], 3));
-  const idx = Array.from(a.index!.array as ArrayLike<number>), n = a.attributes.position!.count;
-  g.setIndex([...idx, ...idx.map((i) => i + n)]);
-  return g;
-})();
 const CH = 16;
 
 export class PlaceWorld {
@@ -35,14 +28,17 @@ export class PlaceWorld {
   /* 🖼 SHOWCASE (J, 22:55: "more realistic looking landscape like in the game"): the game's cube look (`mcLook.ts`) */
   private blockMat = blockMaterial();
   private leafMat = blockMaterial({ transparent: true, opacity: 0.94 });
-  private plantMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, side: THREE.DoubleSide });
+  private plantMat = plantMaterial();
   /* 🖼 SHOWCASE: the ocean sandbox's own water (`genWorld.ts` WATER), not a darker copy */
   private waterMat = waterMaterial();
 
   readonly mobs: Standins;
+  /** 🌍 ONEWORLD: the one World this draws (the player and the creatures ask it). */
+  readonly world: World;
   /** `mobs`: who lives here (seeded places carry their own); the stand-in kinds walk about, the rest are J's models. */
   constructor(file: PlaceFile, kinds?: string[]) {
     this.place = new Place(file, (file as PlaceFile & { cells?: Uint16Array }).cells);
+    this.world = placeWorld(this.place, (file as PlaceFile & { seed?: number }).seed ?? 0);
     this.group.name = `place_${file.id}`;
     this.radius = Math.ceil(this.place.half / 32);
     const p = this.place;
@@ -64,25 +60,12 @@ export class PlaceWorld {
   /** A place has its own size: the slider leaves it. */
   setRadius(_r: number, _x: number, _z: number): boolean { return false; }
   follow(_x: number, _z: number): boolean { return false; }
-  groundAt(x: number, z: number): number { return this.place.groundAt(x, z); }
-  waterAt(x: number, z: number): number | null { return this.place.waterAt(x, z); }
+  groundAt(x: number, z: number): number { return this.world.heightAt(x, z); }
+  waterAt(x: number, z: number): number | null { return this.world.waterAt(x, z); }
   /** Inside the place (with a margin), so walkers turn back at its edge. */
-  inside(x: number, z: number, margin = 2): boolean { const h = this.place.half - margin; return Math.abs(x) < h && Math.abs(z) < h; }
-  nearestWater(x: number, z: number, deep = 2): [number, number] | null {
-    return this.spiral(x, z, (a, b) => { const t = this.waterAt(a, b); return t !== null && t - this.groundAt(a, b) >= deep; });
-  }
-  nearestDry(x: number, z: number): [number, number] {
-    return this.spiral(x, z, (a, b) => this.waterAt(a, b) === null && this.inside(a, b, 3)) ?? [0, 0];
-  }
-  private spiral(x: number, z: number, ok: (x: number, z: number) => boolean): [number, number] | null {
-    const R = Math.ceil(this.place.half);
-    for (let r = 0; r <= R * 2; r++) for (let a = -r; a <= r; a++) for (const [dx, dz] of [[a, -r], [a, r], [-r, a], [r, a]] as const) {
-      const px = Math.floor(x) + dx + 0.5, pz = Math.floor(z) + dz + 0.5;
-      if (!this.inside(px, pz, 1)) continue;
-      if (ok(px, pz)) return [px, pz];
-    }
-    return null;
-  }
+  inside(x: number, z: number, margin = 2): boolean { return this.world.inside(x, z, margin); }
+  nearestWater(x: number, z: number, deep = 2): [number, number] | null { return this.world.nearestWater(x, z, deep); }
+  nearestDry(x: number, z: number): [number, number] { return this.world.nearestDry(x, z); }
 
   private build(ci: number, ck: number): THREE.Object3D {
     const p = this.place, g = new THREE.Group();
@@ -115,7 +98,7 @@ export class PlaceWorld {
         im.setMatrixAt(q, m);
         if (!tint) continue;
         const nm = p.name(i, j, k);
-        c.set(colourOf(nm)).offsetHSL(0, 0, ((((i * 7 + k * 13 + j * 5) % 5) + 5) % 5 - 2) * 0.012);
+        c.set(colourOf(nm)).offsetHSL(0, 0, wobble(i, j, k));
         /* grass tops: the side of a grass block reads as dirt under its top */
         if (nm === "minecraft:grass_block" && p.kind(i, j + 1, k) === "solid") c.set("#7a5636");
         im.setColorAt(q, c);
@@ -146,7 +129,7 @@ export class PlaceWorld {
   census() { return this.place.census(); }
 
   dispose() {
-    for (const o of this.chunks) { o.removeFromParent(); o.traverse((x) => { const im = x as THREE.InstancedMesh; if (im.isInstancedMesh) im.dispose(); }); }
+    for (const o of this.chunks) dropChunk(o);
     this.chunks = [];
     this.mobs.dispose();
     this.blockMat.dispose(); this.leafMat.dispose(); this.plantMat.dispose(); this.waterMat.dispose();

@@ -5,6 +5,7 @@
  */
 import * as THREE from "three";
 import { tagSpot } from "@/features/creatures/guest";
+import { sayPlain } from "@/features/creatures/plainName";
 import type { ModelStage } from "../viewer";
 
 export function drawThoughts(this: ModelStage) {
@@ -19,6 +20,10 @@ export function drawThoughts(this: ModelStage) {
   const spot = (_id: string, f: () => THREE.Vector3 | null, fb: THREE.Vector3, up: number) => lift(f(), fb, up);
   all.push({ id: "main", at: spot("main", () => (this.root ? tagSpot(this.root, w.look, w.props) : null), w.base, Math.max(1.5, this.mainR * this.sized * 1.8)), text: this.status.dead ? "dead" : this.mainWhy || "waking up" });
   for (const g of this.guests) all.push({ id: g.id, at: spot(g.id, () => g.tagAt(), g.base, Math.max(1.5, g.radius * 1.8)), text: g.thinks() });
+  /* 🎬 ANIMPLAY (J, 3 Dec, on "winding up at creatures-croc-croc-r1-t1-glb"): thoughts say words, never file names. */
+  const names: Record<string, string> = { main: this.name };
+  for (const g of this.guests) names[g.id] = g.name;
+  for (const m of all) m.text = sayPlain(m.text, names, m.id);
   const fov = THREE.MathUtils.degToRad(this.camera.fov);
   const seen = new Set<string>();
   for (const m of all) {

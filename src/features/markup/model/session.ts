@@ -380,6 +380,9 @@ export class Mark3d {
     /* ✏️ MARKBOX: where the take was when it was drawn (the restore keeps the one it was drawn at). */
     const tt = this.stage.takeTime?.();
     if (tt) stroke.take = { time: Number(tt.time.toFixed(3)), frame: tt.frame, frames: tt.frames, fps: tt.fps, paused: tt.paused };
+    /* 👁 SIGHT (J via CONTACT's notes: "markups record the fields"): which shown sense fields the ink crosses. */
+    const touched = this.stage.senseFieldsAt?.(screen);
+    if (touched?.length) stroke.fields = touched;
     if (places) { stroke.adhere = this.adhereNext; stroke.pane = { p: round3(toBlender(places.pane.p)), n: round3(toBlender(places.pane.n), 3) }; this.places.set(stroke.id, places); }
 
     if (armed) {
@@ -933,6 +936,7 @@ export class Mark3d {
         where: c.strokes[0] ? whereWords(c.strokes[0]) : null, parts: [...new Set(c.strokes.flatMap((s) => s.parts))], angle: c.strokes[0]?.camera.stop ?? null,
         joined: c.joined ?? null, stretch: c.stretch ?? null, colour: c.colour ?? null, ink: INKS[(c.n - 1) % INKS.length],
         camera: c.strokes[0]!.camera, strokes: c.strokes, picture, views,
+        fields: [...new Set(c.strokes.flatMap((s) => s.fields ?? []))],
       });
     }
     const m = this.meter();
@@ -942,6 +946,8 @@ export class Mark3d {
       kind: "markup-model", target: "coordinator", note: note.trim() || undefined,
       model: { ...this.model, triangles: this.surface?.triangles ?? 0, parts: this.stage.parts(), box: this.boxB, axes: "blender", unit: "model unit (a Lantern model's is one block)" },
       corrections: out,
+      /* 👁 SIGHT: every sense field shown now (type, owner, origin, size, angle); each correction's `fields` names the ones its ink crosses. */
+      fields: this.stage.senseFields?.() ?? [],
       meter: { score: m.score, angles: m.angles, nudges: m.nudges, unmarkedZones: m.zones.unmarked, unmarkedParts: m.parts.unmarked },
       picture: overview,
       view: { w: el.clientWidth, h: el.clientHeight, page: window.location.pathname },

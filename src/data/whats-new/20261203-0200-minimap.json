@@ -1,0 +1,25 @@
+{
+  "commit": "lane",
+  "at": "2026-12-03T02:00:00Z",
+  "added": [
+    {
+      "words": "A little map in the sandbox's corner of who rules the area: each creature's own picture, true to its size, ringed in its status colour; the ground tinted by who holds it, a crown on the strongest, the top three with their share. Press a creature on it to open its pane",
+      "where": "[data-minimap]",
+      "in": "Any model › its sandbox, top left",
+      "explain": "\"a power structure of who is dominating the area on a little minimap with the icons of the figures size accurate\""
+    },
+    {
+      "words": "Faint see-through outlines on every model in the sandbox, in its status colour from the behaviour pane (calm green, hunting gold, enraged red, none when dead). Outlines on the map turns them off",
+      "where": "[data-minimap-rims]",
+      "in": "Any model › its sandbox",
+      "explain": "\"i want outlines on the silhouettes very mildly and transparently to indicate status over the models\""
+    },
+    {
+      "words": "Mark up keeps the behaviour pane open beside it, and each creature's status from the pane goes with the markup (press one to leave it out)",
+      "where": "[data-mark-statuses]",
+      "open": ["[data-model-board-markup-open]"],
+      "in": "Any model › its sandbox › Mark up",
+      "explain": "\"my markup shouldnt hid the behaviour pane but USE the status i have enabled in it\""
+    }
+  ]
+}
