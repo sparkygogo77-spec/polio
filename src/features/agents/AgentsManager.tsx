@@ -111,7 +111,7 @@ import { ThemedBlock } from "./panel/Themed";
 import { paneFace } from "./panel/paneFace";
 import { LOOKS_CSS } from "./panel/paneLook";
 import { usePaneLooks, useAskLine, type AskHover } from "./panel/PaneNews";
-import { FeedBox, FeedKeyCard } from "./panel/FeedBox";
+import { FeedBox } from "./panel/FeedBox";
 import { oneFeed } from "./panel/oneFeed";
 import { teachOf } from "./panel/teach";
 import { useWatch, useWatching } from "./watch/store";
@@ -461,12 +461,14 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
   const helperBusy = (watchMine?.helpers ?? []).some((h) => !h.finished && now - h.at < BEAT_MS);
   const glow = chat.state === "rest" && helperBusy ? "work" : chat.state;
   const face = paneFace(glow);
-  const [keyOpen, setKeyOpen] = React.useState(false);
   /* 🪟 PANEPOLISH: the take this pane wears ("now" = as it is today). */
   const looks = usePaneLooks();
   /* 🎨 CHATLOOK (J, 29 Nov: "each chat has a unique color and icon"): the frame is the chat's own colour; its state
      stays in the pane's ground (`PANE_BLOCK`) and its words. */
-  const colour = useChatColour(chat) ?? STATE_COLOUR[chat.state];
+  /* 📡 FEEDLINE 4 (J, 3 Dec: "this one is blue outline but hasnt been working"): the frame says the state too, the same
+     colour as the glow, so a card never wears two meanings. The chat's own colour stays on its tone for its other parts. */
+  const own = useChatColour(chat);
+  const colour = STATE_COLOUR[glow];
   const age = ageOf(chat.lastSeen || chat.sentAt, now), steps = stepsOf(chat);
   /* 📡 FEEDLINE 2 (J, 26 Nov, AGENTS mark 1: "clicking on the box it becomes way too large for nothing in it"): the
      pointer over a card, or a press on it, no longer swells it with its whole words and timeline; "▸ more" does. */
@@ -598,7 +600,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
     <>
           {/* Mark 27, then 💠 POLISH2 (16:42, marks 9 and 11): the terminal line, slimmer, one black pill with no box inside
               a box; Note, New chat and Answer are one picture button each, named on hover, beside the send mark. */}
-          <form data-manager-bar="" className="flex items-center" style={{ height: 20, background: "#000", borderRadius: 10, padding: "0 3px 0 9px", gap: 1, textShadow: "none" }} onClick={(e) => { e.stopPropagation(); setPast(true); }} onSubmit={(e) => { e.preventDefault(); void say(); }}>
+          <form data-manager-bar="" className="flex items-center" style={{ height: 20, background: "transparent", borderRadius: 0, padding: "0 3px 0 9px", gap: 1, textShadow: "none" }} onClick={(e) => { e.stopPropagation(); setPast(true); }} onSubmit={(e) => { e.preventDefault(); void say(); }}>
             <span aria-hidden style={{ color: DIM, fontSize: 11.5, fontFamily: mono }}>›</span>
             <input data-manager-say="" aria-label={`Say something to ${chat.name}`} value={text} onChange={(e) => box.change(e.target.value)} onFocus={() => setPast(true)} {...box.keys}
               onKeyDown={(e) => e.stopPropagation()} onKeyUp={(e) => e.stopPropagation()}
@@ -623,11 +625,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
               className="shrink-0 rounded font-bold" style={{ height: 18, padding: "0 6px", fontSize: 10.5, color: "#ffd0d0", background: "rgba(0,0,0,.35)", border: "1px solid rgba(255,140,140,.55)" }}>End</button> : null}
             {/* 🔤 CHATTEXT: the chat text's size, font and how J's lines are told apart, beside End (one setting for every terminal). */}
             {words ? <ChatTextKey compact tone={colour} /> : null}
-            {/* 📡 FEEDLINE 3: the key (what the glow and every feed mark mean). */}
-            <button type="button" data-one-key-open={keyOpen ? "1" : "0"} aria-expanded={keyOpen} title="What the glow and every mark in the feed mean" onClick={(e) => { e.stopPropagation(); setKeyOpen((k) => !k); }}
-              className="shrink-0 rounded font-bold" style={{ height: 18, padding: "0 6px", fontSize: 10.5, color: "#e8e3f6", background: "rgba(0,0,0,.35)", border: "1px solid rgba(255,255,255,.35)" }}>Key</button>
           </div>
-          {keyOpen ? <FeedKeyCard /> : null}
           </>
   );
   const body = (
@@ -673,7 +671,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
           its status lines only; pressed, the same box grows: history above, the news at its foot, then the input line
           and the chat's options. */}
       {words && past ? (
-        <div data-chat-box="open" className="flex min-w-0 flex-col" style={{ gap: 4, background: "rgba(0,0,0,.55)", borderRadius: 10, padding: 4, boxShadow: `inset 0 0 0 1px ${colour}66` }} onClick={(e) => e.stopPropagation()}>
+        <div data-chat-box="open" className="flex min-w-0 flex-col" style={{ gap: 4 }} onClick={(e) => e.stopPropagation()}>
           {/* 📡 FEEDLINE 3: open, the same feed whole (it scrolls, newest at the bottom), its PC use at its foot. */}
           <div style={chatTextStyle(textPrefs, 11 / 13)} data-card-terminal="" data-manager-pane-past={feedLines.length}>
             <FeedBox lines={feedLines} open ask={feedAsk} maxHeight={TERMINAL_H + 60} tail={<li data-card-pills="" className="flex flex-wrap items-center gap-x-1.5 gap-y-1" style={{ marginTop: 3 }}>{pills}</li>} />
@@ -742,7 +740,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
     display: "flex", flexDirection: "column", gap: 4, flexShrink: 0, ["--pane-tone" as string]: colour,
     boxShadow: shown ? `0 0 0 2px #fff, 0 0 22px ${colour}` : "0 2px 5px rgba(0,0,0,.5)",
   };
-  const tell = { "data-pane-look": looks.pane, "data-manager-pane": chat.id, "data-chat-tone": colour, "data-state": chat.state, "data-glow": glow, "data-open": full ? "1" : "0", "data-shown": shown ? "1" : "0", "data-pinned": pinned ? "1" : "0", "data-peek": peek ? "1" : undefined };
+  const tell = { "data-pane-look": looks.pane, "data-manager-pane": chat.id, "data-chat-tone": own ?? colour, "data-state": chat.state, "data-glow": glow, "data-open": full ? "1" : "0", "data-shown": shown ? "1" : "0", "data-pinned": pinned ? "1" : "0", "data-peek": peek ? "1" : undefined };
   const point = { onMouseEnter: () => onPoint(chat.id), onMouseLeave: () => onPoint(null) };
   /* 🪟 PANEPOLISH (J, 29 Nov: "these gray panels need to go"): every state has a glowing face; a parked or idle chat is no grey slab. */
   return <Block boxRef={me} kind={face.kind} turn={face.turn} tone={face.tone} seed={chat.id} at={at} {...tell} {...point} style={frame}>{body}{QUESTIONS_IN_PANES && full && questionCard ? questionCard : null}</Block>;

@@ -8,7 +8,7 @@
  *   need  ember            red: it needs you
  *   work  azure            blue: it is working
  *   done  verdant          green: finished
- *   rest  lantern, turned  amber: idle, waiting for its next turn
+ *   rest  azure, turned    violet: idle, waiting for its next turn (amber read as red: FEEDLINE 4)
  *   park  azure, turned    violet, dimmed: parked (cold, still glowing)
  *
  * Import-free on purpose: node runs it straight in `tests/panepolish-gray.mjs`.
@@ -27,7 +27,8 @@ export const PANE_FACE: Record<PaneFaceState, PaneFace> = {
   need: { kind: "ember", turn: 0 },
   work: { kind: "azure", turn: 0 },
   done: { kind: "verdant", turn: 0 },
-  rest: { kind: "lantern", turn: 42, tone: "saturate(1.25) brightness(1.18)" },
+  /* 📡 FEEDLINE 4 (J, 3 Dec: "its red like other chats"): amber read as red, so idle is violet now; parked is the same, dimmer. */
+  rest: { kind: "azure", turn: 58, tone: "saturate(1.1) brightness(1.05)" },
   park: { kind: "azure", turn: 58, tone: "saturate(.9) brightness(.78)" },
 };
 
