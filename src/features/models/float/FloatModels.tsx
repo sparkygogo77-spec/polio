@@ -194,6 +194,8 @@ function installHook(page: () => Box | null) {
     feet: (id: string) => { const st = live.get(id)?.stage; return st ? { main: st.feetNow(), guests: st.guestFeet() } : null; },
     /* 🌳 BIOMES: the loaded place (its blocks, ground and mobs at a spot), or null in the generated world. */
     place: (id: string, x = 0, z = 0) => live.get(id)?.stage?.placeState(x, z) ?? null,
+    /* 🖼 SHOWCASE: the water now drawn (its look) and each name tag against the top of its creature, for tests */
+    showcase: (id: string) => live.get(id)?.stage?.showcaseState() ?? null,
     worldSize: (id: string, r?: number) => { const st = live.get(id)?.stage; if (st && typeof r === "number") st.setWorldSize(r); return st?.worldSize() ?? null; },
     step: (id: string, by: number) => {
       const m = useFloatModels.getState().models.find((x) => x.id === id);

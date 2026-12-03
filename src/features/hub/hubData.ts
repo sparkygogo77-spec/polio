@@ -247,7 +247,7 @@ const CLIP_WORDS: Record<string, string> = {
 /** A clip's name in plain words: "mega_bite_ambush" → "Bite from ambush"; its creature prefix dropped. */
 export function clipWords(name: string): string {
   const parts = name.toLowerCase().split(/[_\-.\s]+/).filter(Boolean);
-  if (parts.length > 1 && /^(mega|megalodon|shark|mammoth|crab|spidercrab|spider)$/.test(parts[0]!)) parts.shift();
+  if (parts.length > 1 && /^(mega|megalodon|shark|mammoth|crab|spidercrab|spider|croc)$/.test(parts[0]!)) parts.shift();
   const s = parts.map((p) => CLIP_WORDS[p] ?? p).join(" ").replace(/\s+/g, " ").trim();
   return s ? s[0]!.toUpperCase() + s.slice(1) : name;
 }

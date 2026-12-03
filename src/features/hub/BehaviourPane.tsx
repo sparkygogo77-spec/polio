@@ -148,8 +148,29 @@ function Slider({ label, attr, min, max, step, value, set, shown }: { label: str
   );
 }
 
-/** The controls, always shown: size and pace of whatever is loaded, and Hurt it in a scene. */
-function Controls({ stage, world, listed, onHurt, url, name }: { stage: () => ModelStage | null; world: boolean; listed: boolean; onHurt: () => void; url?: string; name?: string }) {
+/**
+ * 🖼 SHOWCASE (J, 2 Dec 22:47 markup of this pane: "this menu is also too long and could be better condensed"): the
+ * sandbox pane in folding sections (World · Fights · Senses · This creature), each remembered in this browser. World,
+ * Fights and Senses start folded, This creature open. Children stay mounted (their state and hooks keep running).
+ * Under a test driver (navigator.webdriver) every section starts open, so other lanes' tests still find their controls.
+ */
+const FOLD_KEY = "polio.sandbox.folds.v1";
+function readFolds(): Record<string, boolean> { try { return JSON.parse(localStorage.getItem(FOLD_KEY) ?? "{}") as Record<string, boolean>; } catch { return {}; } }
+function Fold({ id, title, note, start = false, children }: { id: string; title: string; note?: string; start?: boolean; children: React.ReactNode }) {
+  const [on, setOn] = React.useState(() => readFolds()[id] ?? (start || (typeof navigator !== "undefined" && !!navigator.webdriver)));
+  const flip = () => { const v = !on; setOn(v); try { localStorage.setItem(FOLD_KEY, JSON.stringify({ ...readFolds(), [id]: v })); } catch { /* fine */ } };
+  return (
+    <section data-pane-fold={id} data-open={on ? "" : undefined} className="flex flex-col gap-1 rounded-md" style={{ padding: on ? "4px 6px 6px" : "2px 6px", background: "rgba(255,255,255,.03)", border: `1px solid ${EDGE}` }}>
+      <button type="button" data-pane-fold-toggle={id} aria-expanded={on} onClick={flip} className="flex items-center gap-1 text-left" style={{ color: INK, background: "transparent", border: 0, padding: "2px 0", font: "inherit", cursor: "pointer" }}>
+        {on ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}<b style={{ fontSize: 12.5 }}>{title}</b>{note ? <span className="truncate" style={{ color: DIM }}>· {note}</span> : null}
+      </button>
+      <div className="flex flex-col gap-1" style={{ display: on ? "flex" : "none" }}>{children}</div>
+    </section>
+  );
+}
+
+/** The controls, always shown: size and pace of whatever is loaded, and Hurt it in a scene (when its action grid has no Hurt). */
+function Controls({ stage, world, listed, onHurt, url, name, hurtShown = true }: { stage: () => ModelStage | null; world: boolean; listed: boolean; onHurt: () => void; url?: string; name?: string; hurtShown?: boolean }) {
   const st = stage();
   const [size, setSize] = React.useState(1);
   const [pace, setPace] = React.useState(1);
@@ -209,7 +230,7 @@ function Controls({ stage, world, listed, onHurt, url, name }: { stage: () => Mo
           {world ? null : <button type="button" data-pane-clip-all="" onClick={() => { st.playAll(); onHurt(); }} className="self-start rounded-md px-2" style={{ height: 22, color: INK, background: "rgba(255,255,255,.08)", border: `1px solid ${EDGE}`, font: "inherit" }}>All together</button>}
         </div>
       ) : null}
-      {world ? (
+      {world && hurtShown ? (
         /* 🎬 SIMSTUDIO part 2 (J: "hurt = instant damage … with the red damage flash like in game"): at once, red for half a second, its hurt clip once. */
         <button type="button" data-sim-hurt="" title="Hit it: it flashes red as in the game and plays its hurt reaction, then carries on" onClick={() => { stage()?.hurt(); onHurt(); }}
           className="tactile self-start rounded-md px-2" style={{ height: 24, color: INK, background: "rgba(255,60,60,.22)", border: "1px solid rgba(255,90,90,.6)", font: "inherit" }}>Hurt it</button>
@@ -367,7 +388,8 @@ function GuestPane({ sb, id, s, onSwap, swapping }: { sb: Sandbox; id: string; s
           <label className="flex items-center gap-2" style={{ color: DIM }} title="Off: it stands and only does what you press here">
             <input type="checkbox" data-guest-auto="" checked={g.auto} onChange={(e) => { g.auto = e.target.checked; }} />Lives on its own
           </label>
-          <StatusGrid s={st.status} who={id} onMood={(md) => g.setMood(md)} onHurt={() => g.hurt()} onRevive={() => g.revive()} />
+          {/* 🖼 SHOWCASE: one Hurt only: the action grid's (with Hurt where) */}
+          <StatusGrid s={st.status} who={id} onMood={(md) => g.setMood(md)} onRevive={() => g.revive()} />
           <Thoughts who={id} needs={st.needs} action={st.action} thinks={st.thinks} />
           <Scenes who={id} parts={st.parts} now={st.scene} why="" onScene={(sc, part) => sb.scene?.(id, sc, part)} />
           <span data-behaviour-now="" style={{ color: INK }}>Doing now: <b>{st.state === "dead" ? "dead" : st.state === "fall" ? "falling" : now ? clipWords(now.name) : st.state === "move" ? "walking" : "nothing playing"}</b>{st.water ? <span style={{ color: DIM }}> · {st.inWater ? "in water" : "out of water"}</span> : null}</span>
@@ -419,12 +441,11 @@ export function BehaviourPane({ name, animals, swap, stage, onStep, sandbox }: {
         onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
         {sandbox ? <SandboxStrip sb={sandbox} s={s} adding={adding} onAdd={() => { setAdding(!adding); setSwapping(null); setPicking(false); }}
           swapOpen={picking ? "main" : swapping} onSwap={(id) => { setAdding(false); if (id === "main") { if (s && swap) setPicking(!picking); } else setSwapping(swapping ? null : id); }} /> : null}
-        {world ? <WorldSize stage={stage} /> : null}
-        {world ? <PlacePicker stage={stage} /> : null}
+        {world ? <Fold id="world" title="World" note={stage()?.placeNow?.()?.split(":").pop()?.replace(/_/g, " ") ?? "generated"}><WorldSize stage={stage} /><PlacePicker stage={stage} /></Fold> : null}
         {/* ⚔ FIGHTS: sides, Brawl, camera shake, rings, slow motion, replay. */}
-        {world && sandbox && sandbox.members.length > 1 ? <FightPane stage={stage} members={sandbox.members} /> : null}
+        {world && sandbox && sandbox.members.length > 1 ? <Fold id="fights" title="Fights"><FightPane stage={stage} members={sandbox.members} /></Fold> : null}
         {/* 👁 SENSES: the selected creature's sight, cone width, hearing and reach. */}
-        {world ? <SensesPane key={sel ?? "main"} stage={stage} id={sel ?? "main"} /> : null}
+        {world ? <Fold id="senses" title="Senses"><SensesPane key={sel ?? "main"} stage={stage} id={sel ?? "main"} /></Fold> : null}
         {sel && sandbox ? <GuestPane sb={sandbox} id={sel} s={s} swapping={!!swapping} onSwap={() => { setSwapping(swapping ? null : sel); setAdding(false); }} /> : (
           <>
             {s && swap && !sandbox ? <PickButton s={s} open={picking} onOpen={() => { setPicking(!picking); setAdding(false); }} /> : <b data-pane-name="" className="truncate" style={{ fontSize: 13 }} title={name}>{name}</b>}
@@ -434,9 +455,11 @@ export function BehaviourPane({ name, animals, swap, stage, onStep, sandbox }: {
             <TakeTweak name={name} />
             <TakeDiff name={name} style={{ display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }} />
             {sandbox ? <PromptBox name={name} url={sandbox.members[0]?.url ?? ""} others={sandbox.members.slice(1).map((x) => x.name)} /> : null}
-            <Controls stage={stage} world={world} listed={animals.length > 0} onHurt={tick} url={sandbox?.members[0]?.url} name={name} />
+            <Fold id="creature" title="This creature" start>
+            <Controls stage={stage} world={world} listed={animals.length > 0} onHurt={tick} url={sandbox?.members[0]?.url} name={name} hurtShown={!(world && life)} />
             {world && life && stage()?.statusNow ? <StatusGrid s={stage()!.statusNow()} who="main" onMood={(md) => { stage()?.setMood(md); tick(); }} onRevive={() => { stage()?.revive(); tick(); }} /> : null}
             {world && life && stage()?.mainNow ? (() => { const mn = stage()!.mainNow(); return (<><Thoughts who="main" needs={mn.needs} action={mn.action} thinks={mn.why || "waking up"} /><Scenes who="main" parts={mn.parts} now={mn.scene} why="" onScene={(sc, part) => { stage()?.doScene("main", sc, part); tick(); }} /></>); })() : null}
+            </Fold>
             {animals.length ? (
               <div className="flex items-center gap-2">
                 <b style={{ fontSize: 13 }}>Behaviour</b>

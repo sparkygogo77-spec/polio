@@ -6,9 +6,15 @@
  * water is one plane that rides with the camera.
  */
 import * as THREE from "three";
-import { CHUNK, COLOURS, LAND_WATER, RADIUS, blockAt, chunksAround, columnDepth, heightAt, nearestDry, nearestWater, plantsOf, waterAt, type Ground } from "@/features/creatures/terrain";
+import { CHUNK, COLOURS, LAND_WATER, RADIUS, blockAt, chunksAround, columnDepth, heightAt, nearestDry, nearestWater, plantsOf, treesOf, waterAt, type Ground } from "@/features/creatures/terrain";
+import { BLOCK_SHADED, GRASS_BLOCK, blockMaterial } from "./mcLook";
 
-const BLOCK = new THREE.BoxGeometry(1, 1, 1);
+/**
+ * 🖼 SHOWCASE (J, 2 Dec ~22:45: "also the water isnt the same"): the one water look, the ocean sandbox's, used by every
+ * world (the generated sea and land, and every Load place): see-through blue, smooth on top, seen from both sides.
+ */
+export const WATER = { color: "#2f7fb0", opacity: 0.55, roughness: 0.15 } as const;
+export const waterMaterial = (): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ color: WATER.color, transparent: true, opacity: WATER.opacity, roughness: WATER.roughness, side: THREE.DoubleSide, depthWrite: false });
 /** Two crossed planes, 1 block, standing on y 0. */
 const CROSS = (() => {
   const a = new THREE.PlaneGeometry(0.9, 1).translate(0, 0.5, 0), b = a.clone().rotateY(Math.PI / 2);
@@ -19,13 +25,17 @@ const CROSS = (() => {
   g.setIndex([...idx, ...idx.map((i) => i + n)]);
   return g;
 })();
-const PLANT_COLOUR: Record<string, string> = { kelp: "#3f7a2e", seagrass: "#5aa042", grass: "#6fae46", bush: "#3e7a2c" };
+const PLANT_COLOUR: Record<string, string> = { kelp: "#3f7a2e", seagrass: "#5aa042", grass: "#6fae46", bush: "#3e7a2c", tallgrass: "#68a842", poppy: "#d8352a", dandelion: "#f2d33a", cornflower: "#4a6fe0", oxeye: "#eeeee6" };
+/** 🖼 SHOWCASE: logs and leaves of the game's oak and birch. */
+const TREE_COLOUR = { oak: { log: "#6b5233", leaf: "#4c8a2a" }, birch: { log: "#d9d5c9", leaf: "#6c9c45" } } as const;
 const UNDER: Record<string, string> = { sand: "#c4b47a", gravel: "#6f6a66", clay: "#878f9c", grass: "#7a5636", dirt: "#6b4a2e", stone: "#6c6c6c" };
 
 export class GenWorld {
   readonly group = new THREE.Group();
   private chunks = new Map<string, THREE.Object3D>();
-  private blockMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 });
+  /* 🖼 SHOWCASE: the game's cube look (`mcLook.ts`): face light in the vertex colours, matte */
+  private blockMat = blockMaterial();
+  private leafMat = blockMaterial();
   private plantMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, side: THREE.DoubleSide });
   readonly water: THREE.Mesh | null = null;
   private at = "";
@@ -38,7 +48,7 @@ export class GenWorld {
     /* 🌊 SIMVIEW3: the land has lakes now, so its water plane is drawn too (under dry ground it never shows). */
     this.surface = ground === "sea" ? 0 : LAND_WATER;
     {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(CHUNK, CHUNK).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: "#2f7fb0", transparent: true, opacity: 0.55, roughness: 0.15, side: THREE.DoubleSide, depthWrite: false }));
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(CHUNK, CHUNK).rotateX(-Math.PI / 2), waterMaterial());
       m.name = "gen_water";
       m.scale.set(RADIUS * 2 + 3, 1, RADIUS * 2 + 3);
       this.water = m;
@@ -93,11 +103,16 @@ export class GenWorld {
       cols.push({ x, z, h, d, top: COLOURS[b], under: UNDER[b] ?? COLOURS[b] });
       n += d;
     }
-    const blocks = new THREE.InstancedMesh(BLOCK, this.blockMat, n);
+    /* 🖼 SHOWCASE: a grass top is a real grass block (green top, dirt sides); every other block takes its colour */
+    const grassN = cols.filter((c) => c.top === COLOURS.grass).length;
+    const blocks = new THREE.InstancedMesh(BLOCK_SHADED, this.blockMat, n - grassN);
+    const grass = new THREE.InstancedMesh(GRASS_BLOCK, this.blockMat, Math.max(1, grassN));
+    grass.count = grassN;
     const m = new THREE.Matrix4(), c = new THREE.Color();
-    let j = 0;
+    let j = 0, q = 0;
     for (const col of cols) for (let d = 0; d < col.d; d++) {
       m.makeTranslation(col.x + 0.5, col.h - 0.5 - d, col.z + 0.5);
+      if (d === 0 && col.top === COLOURS.grass) { grass.setMatrixAt(q, m); grass.setColorAt(q++, c.set("#ffffff").offsetHSL(0, 0, (((col.x * 7 + col.z * 13) % 5) - 2) * 0.008)); continue; }
       blocks.setMatrixAt(j, m);
       c.set(d === 0 ? col.top : col.under).offsetHSL(0, 0, (((col.x * 7 + col.z * 13) % 5) - 2) * 0.012);
       blocks.setColorAt(j++, c);
@@ -107,6 +122,19 @@ export class GenWorld {
     blocks.computeBoundingSphere();
     blocks.name = "gen_blocks";
     g.add(blocks);
+    grass.receiveShadow = true; grass.computeBoundingSphere(); grass.name = "gen_grass";
+    g.add(grass);
+    const trees = treesOf(this.ground, cx, cz, this.seed);
+    if (trees.length) {
+      const logN = trees.reduce((s, t) => s + t.logs.length, 0), leafN = trees.reduce((s, t) => s + t.leaves.length, 0);
+      const logs = new THREE.InstancedMesh(BLOCK_SHADED, this.blockMat, logN), leaves = new THREE.InstancedMesh(BLOCK_SHADED, this.leafMat, leafN);
+      let a = 0, b = 0;
+      for (const t of trees) {
+        for (const [x, y, z] of t.logs) { m.makeTranslation(x + 0.5, y + 0.5, z + 0.5); logs.setMatrixAt(a, m); logs.setColorAt(a++, c.set(TREE_COLOUR[t.kind].log)); }
+        for (const [x, y, z] of t.leaves) { m.makeTranslation(x + 0.5, y + 0.5, z + 0.5); leaves.setMatrixAt(b, m); leaves.setColorAt(b++, c.set(TREE_COLOUR[t.kind].leaf).offsetHSL(0, 0, ((((x * 5 + y * 3 + z * 7) % 5) + 5) % 5 - 2) * 0.02)); }
+      }
+      for (const [im, name] of [[logs, "gen_logs"], [leaves, "gen_leaves"]] as const) { im.castShadow = false; im.receiveShadow = true; /* no shadow pass for trees: frames stay as fast as before */ im.computeBoundingSphere(); im.name = name; g.add(im); }
+    }
     const plants = plantsOf(this.ground, cx, cz, this.seed);
     const segs = plants.reduce((s, p) => s + p.tall, 0);
     if (segs) {
@@ -116,6 +144,7 @@ export class GenWorld {
         const wob = ((p.x * 31 + p.z * 17 + s * 7) % 9) / 40;
         m.makeTranslation(p.x + 0.5 + wob, p.y + s, p.z + 0.5 - wob);
         if (p.kind === "seagrass" || p.kind === "grass") m.scale(new THREE.Vector3(0.8, 0.7, 0.8));
+        else if (p.kind === "poppy" || p.kind === "dandelion" || p.kind === "cornflower" || p.kind === "oxeye") m.scale(new THREE.Vector3(0.45, 0.6, 0.45));
         pm.setMatrixAt(q, m);
         c.set(PLANT_COLOUR[p.kind] ?? "#4a8a3a").offsetHSL(0, 0, s * 0.01);
         pm.setColorAt(q++, c);
@@ -138,7 +167,7 @@ export class GenWorld {
   dispose() {
     for (const o of this.chunks.values()) this.drop(o);
     this.chunks.clear();
-    this.blockMat.dispose(); this.plantMat.dispose();
+    this.blockMat.dispose(); this.leafMat.dispose(); this.plantMat.dispose();
     if (this.water) { this.water.geometry.dispose(); (this.water.material as THREE.Material).dispose(); }
     this.group.removeFromParent();
   }

@@ -26,7 +26,7 @@ import { Pace, Sun, SUN_DIR, watchInFrame } from "./engine/sun";
 import { GenWorld } from "./genWorld";
 import { PlaceWorld } from "./placeWorld";
 import type { PlaceFile } from "@/features/creatures/place";
-import { Bend, Guest, HeadLook, STAGE_PIECE, bodyRadius, contactGap, footGap, mergeParts, setPieces, type Blow, type Foe, type GuestState, type Other } from "@/features/creatures/guest";
+import { Bend, Guest, HeadLook, STAGE_PIECE, bodyRadius, contactGap, footGap, tagSpot, mergeParts, setPieces, type Blow, type Foe, type GuestState, type Other } from "@/features/creatures/guest";
 import { CONTACT, SHAKE_MODES, closeGap, contactOf, fleshGap, holdOn, knockOf, makeFighter, massOf, reachNow, ringsOf, shakeAt, strikeGap, tipOf, waveOf, windUpOf, type FightEvent, type Fighter, type ShakeMode } from "@/features/creatures/fight";
 import { MC_TUNE, TUNE, perceive, sensesDefault, sensesOf, setTune, type SenseOverride, type Senses, type Tune } from "@/features/creatures/senses";
 import { rigOf, shapeOf, type Shape } from "@/features/creatures/sensesBody";
@@ -939,9 +939,15 @@ export class ModelStage {
     const w = this.world;
     if (!w || !this.gen) return;
     const r = this.canvasBox();
-    const all: { id: string; at: THREE.Vector3; up: number; text: string }[] = [];
-    all.push({ id: "main", at: w.base, up: Math.max(1.5, this.mainR * this.sized * 0.9), text: this.status.dead ? "dead" : this.mainWhy || "waking up" });
-    for (const g of this.guests) all.push({ id: g.id, at: g.base, up: Math.max(1.5, g.radius * 0.9), text: g.thinks() });
+    /* 🖼 SHOWCASE (J, 2 Dec ~22:50: "make it look like a actual in game minecraft name tag right over its head"): each
+       tag sits just above the top of the creature's body, over its head, and is drawn like the game's: a see-through
+       dark box, white text with its shadow, always facing you, smaller the further it is (its own size in blocks). */
+    const all: { id: string; at: THREE.Vector3; text: string }[] = [];
+    const lift = (v: THREE.Vector3 | null, fb: THREE.Vector3, up: number) => (v ? v.setY(v.y + 0.25) : fb.clone().setY(fb.y + up));
+    const spot = (_id: string, f: () => THREE.Vector3 | null, fb: THREE.Vector3, up: number) => lift(f(), fb, up);
+    all.push({ id: "main", at: spot("main", () => (this.root ? tagSpot(this.root, w.look, w.props) : null), w.base, Math.max(1.5, this.mainR * this.sized * 1.8)), text: this.status.dead ? "dead" : this.mainWhy || "waking up" });
+    for (const g of this.guests) all.push({ id: g.id, at: spot(g.id, () => g.tagAt(), g.base, Math.max(1.5, g.radius * 1.8)), text: g.thinks() });
+    const fov = THREE.MathUtils.degToRad(this.camera.fov);
     const seen = new Set<string>();
     for (const m of all) {
       seen.add(m.id);
@@ -949,18 +955,39 @@ export class ModelStage {
       if (!d) {
         d = document.createElement("div");
         d.dataset.thought = m.id;
-        d.style.cssText = "position:absolute;pointer-events:none;transform:translate(-50%,-100%);padding:2px 6px;border-radius:6px;background:rgba(6,12,24,.72);color:#e8f1ff;font:600 11px Inter,system-ui,sans-serif;white-space:nowrap;z-index:3";
+        d.dataset.nametag = "";
+        d.style.cssText = "position:absolute;pointer-events:none;transform:translate(-50%,-100%);padding:0.1em 0.3em 0;border-radius:0;background:rgba(0,0,0,.25);color:#fff;font-family:Monocraft,Minecraftia,'Courier New',monospace;font-weight:700;line-height:1.15;text-shadow:0.1em 0.1em 0 #3f3f3f;white-space:nowrap;z-index:3";
         this.host.appendChild(d);
         this.labels.set(m.id, d);
       }
-      const p = m.at.clone().setY(m.at.y + m.up * 2).project(this.camera);
+      const dist = this.camera.position.distanceTo(m.at);
+      const p = m.at.clone().project(this.camera);
+      /* the game's tag is a fixed size in the world (~0.3 block of text): it shrinks with distance, kept readable */
+      const px = Math.max(8, Math.min(22, (0.3 / (2 * Math.max(0.1, dist) * Math.tan(fov / 2))) * r.height * 2.2));
       const behind = p.z > 1 || p.z < -1;
       d.style.display = behind ? "none" : "block";
+      d.style.fontSize = `${px.toFixed(1)}px`;
       d.style.left = `${r.left + ((p.x + 1) / 2) * r.width}px`;
       d.style.top = `${r.top + ((1 - p.y) / 2) * r.height}px`;
       if (d.textContent !== m.text) d.textContent = m.text;
     }
     for (const [id, d] of this.labels) if (!seen.has(id)) { d.remove(); this.labels.delete(id); }
+  }
+
+  /** 🖼 SHOWCASE (tests): the water being drawn (colour, see-through, both sides, tinted per block, has sides) and each
+   *  name tag's bottom against the top of its creature on screen (px; + = above), with its font size. */
+  showcaseState() {
+    const meshes: THREE.Mesh[] = [];
+    this.gen?.group.traverse((o) => { if (/water/.test(o.name) && (o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
+    const water = meshes.slice(0, 1).map((m) => { const mat = m.material as THREE.MeshStandardMaterial; return { name: m.name, color: "#" + mat.color.getHexString(), opacity: mat.opacity, both: mat.side === THREE.DoubleSide, tinted: !!(m as THREE.InstancedMesh).instanceColor, sides: m.geometry.type === "BoxGeometry" }; })[0] ?? null;
+    const r = this.renderer.domElement.getBoundingClientRect(), h = this.host.getBoundingClientRect();
+    const tops: Record<string, number | null> = {};
+    const w = this.world;
+    const onScreen = (v: THREE.Vector3 | null) => { if (!v) return null; const p = v.clone().project(this.camera); return r.top - h.top + ((1 - p.y) / 2) * r.height; };
+    if (w && this.root) tops.main = onScreen(tagSpot(this.root, w.look, w.props));
+    for (const g of this.guests) tops[g.id] = onScreen(g.tagAt());
+    const tags = [...this.labels].map(([id, d]) => ({ id, text: d.textContent, nametag: d.dataset.nametag !== undefined, font: parseFloat(d.style.fontSize), bottom: parseFloat(d.style.top), top: tops[id] ?? null, bg: d.style.background, radius: d.style.borderRadius }));
+    return { water, place: this.gen instanceof PlaceWorld ? this.gen.id : null, tags };
   }
 
   /** 🏠 HUB 5: in a scene, play this one clip of the file (looping); the bar's time and scrubber follow it. */

@@ -91,7 +91,7 @@ export function blockAt(ground: Ground, x: number, z: number, seed = 5): Block {
 }
 export const COLOURS: Record<Block, string> = { sand: "#d9cc93", gravel: "#857f7b", clay: "#9aa3b2", grass: "#5f9b3c", dirt: "#7a5636", stone: "#7d7d7d" };
 
-export type Plant = { x: number; z: number; y: number; tall: number; kind: "kelp" | "seagrass" | "grass" | "bush" };
+export type Plant = { x: number; z: number; y: number; tall: number; kind: "kelp" | "seagrass" | "grass" | "bush" | "tallgrass" | "poppy" | "dandelion" | "cornflower" | "oxeye" };
 /** The plants of one chunk (deterministic). */
 export function plantsOf(ground: Ground, cx: number, cz: number, seed = 5): Plant[] {
   const out: Plant[] = [];
@@ -109,9 +109,56 @@ export function plantsOf(ground: Ground, cx: number, cz: number, seed = 5): Plan
     } else if (y <= -1) {
       if (r < 0.08) out.push({ x, z, y, tall: 1, kind: "seagrass" });
     } else {
-      if (r < 0.12) out.push({ x, z, y, tall: 1, kind: "grass" });
-      else if (r > 0.996) out.push({ x, z, y, tall: 2, kind: "bush" });
+      /* 🖼 SHOWCASE (J, 22:55: "more realistic looking landscape like in the game"): plains cover as the game has it:
+         short and tall grass, flowers in patches (poppy, dandelion, cornflower, oxeye), the odd bush */
+      if (blockAt(ground, x, z, seed) !== "grass") continue;
+      const meadow = noise(x / 14, z / 14, seed + 41);
+      if (r < 0.2) out.push({ x, z, y, tall: 1, kind: "grass" });
+      else if (r < 0.26) out.push({ x, z, y, tall: 2, kind: "tallgrass" });
+      else if (r < 0.26 + Math.max(0, meadow - 0.55) * 0.3) { const f = hash(x, z, seed + 43); out.push({ x, z, y, tall: 1, kind: f < 0.35 ? "dandelion" : f < 0.65 ? "poppy" : f < 0.85 ? "oxeye" : "cornflower" }); }
+      else if (r > 0.997) out.push({ x, z, y, tall: 2, kind: "bush" });
     }
+  }
+  return out;
+}
+
+/**
+ * 🖼 SHOWCASE: the trees of one chunk, as the game grows them on grass: oaks (4-6 log trunk, two wide leaf layers of
+ * 5 × 5 with ragged corners, two narrow ones on top) and, in places, birches (white trunk, 5-7 tall). Woods come in
+ * patches; out of them a lone tree here and there. Not in the trunk's own column of plants. Each cell is [x, y, z].
+ */
+export type Tree = { x: number; z: number; y: number; kind: "oak" | "birch"; logs: [number, number, number][]; leaves: [number, number, number][] };
+export function treesOf(ground: Ground, cx: number, cz: number, seed = 5): Tree[] {
+  const out: Tree[] = [];
+  for (let i = 2; i < CHUNK - 2; i++) for (let k = 2; k < CHUNK - 2; k++) {
+    const x = cx * CHUNK + i, z = cz * CHUNK + k;
+    const wood = noise(x / 40, z / 40, seed + 51);
+    const p = wood > 0.62 ? 0.03 : 0.0025;
+    if (hash(x, z, seed + 53) >= p) continue;
+    if (blockAt(ground, x, z, seed) !== "grass") continue;
+    const y = heightAt(ground, x, z, seed);
+    if (y < 0 || waterAt(ground, x, z, seed) !== null) continue;
+    if (ground === "sea" && shoreAt(x, z, seed) < 30) continue;
+    /* no two trunks closer than 3 blocks: the lower-hash one wins */
+    let crowded = false;
+    for (let a = -3; a <= 3 && !crowded; a++) for (let b = -3; b <= 3; b++) if ((a || b) && hash(x + a, z + b, seed + 53) < Math.min(p, hash(x, z, seed + 53))) { crowded = true; break; }
+    if (crowded) continue;
+    const birch = noise(x / 60, z / 60, seed + 57) > 0.68;
+    const h = (birch ? 5 : 4) + Math.floor(hash(x, z, seed + 59) * 3);
+    const logs: [number, number, number][] = [];
+    for (let t = 0; t < h; t++) logs.push([x, y + t, z]);
+    const leaves: [number, number, number][] = [];
+    const top = y + h;
+    for (let ly = top - 3; ly <= top; ly++) {
+      const r = ly >= top - 1 ? 1 : 2;
+      for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) {
+        if (a === 0 && b === 0 && ly < top) continue; /* the trunk */
+        const corner = Math.abs(a) === r && Math.abs(b) === r;
+        if (corner && (ly === top || hash(x + a * 7, z + b * 11 + ly, seed + 61) < 0.5)) continue;
+        leaves.push([x + a, ly, z + b]);
+      }
+    }
+    out.push({ x, z, y, kind: birch ? "birch" : "oak", logs, leaves });
   }
   return out;
 }

@@ -25,7 +25,7 @@ export const FALL_FROM = 24;
 export function clipFor(scene: Scene | "strike", names: readonly string[]): string | null {
   const pick = (re: RegExp, not = /wall|ceiling|drop_from|brood|hatch|juvenile/i) => names.find((n) => re.test(n) && !not.test(n)) ?? null;
   switch (scene) {
-    case "die": return pick(/death|dies|dying|dead/i);
+    case "die": return pick(/death(?!_roll)|dies|dying|dead/i);
     case "hurt": return pick(/hurt|hit|flinch|stagger/i);
     case "eat": return pick(/(^|_)eat|feed|graze|chew|devour|suck/i) ?? pick(/bite/i);
     case "sleep": return pick(/sleep|dormant|rest|lie/i, /wall|ceiling|drop_from|hall|tunnel|nook|shaft|wake/i) ?? pick(/idle|breath/i);
