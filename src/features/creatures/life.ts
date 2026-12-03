@@ -15,7 +15,54 @@
  */
 
 export type ClipKind = "move" | "rest" | "act" | "skip";
-export type ClipFacts = { name: string; duration: number; travel: [number, number, number] };
+export type ClipFacts = {
+  name: string; duration: number; travel: [number, number, number];
+  /** 🕷 SPIDERACT: how far up or down its travel goes (blocks), how far its body tips from upright (degrees), and
+   *  whether it moves a prop (a prey cow, a chunk, a fish). Left out: not known (treated as 0 / false). */
+  rise?: number; tilt?: number; props?: boolean;
+};
+type TrackLike = { name: string; values: ArrayLike<number> };
+
+/**
+ * 🕷 SPIDERACT (J, 3 Dec, on spider_orb in the land sandbox: "oh my?" (legs splayed up, body tipped); "what the hell is it
+ * climbing"; "its eating cows the weird way"): a clip's facts from its tracks. Its travel off the `motion` node, how far
+ * that travel climbs, how far the motion or `body` node tips from upright, and whether it moves a prop.
+ */
+export function factsOf(c: { name: string; duration: number; tracks: readonly TrackLike[] }, motion: string, body: string, props: readonly string[] = []): ClipFacts {
+  const v = c.tracks.find((t) => t.name === `${motion}.position`)?.values;
+  const n = v ? v.length / 3 : 0;
+  let lo = Infinity, hi = -Infinity;
+  if (v) for (let i = 1; i < v.length; i += 3) { lo = Math.min(lo, v[i]!); hi = Math.max(hi, v[i]!); }
+  let tilt = 0;
+  for (const t of c.tracks) {
+    if (t.name !== `${motion}.quaternion` && t.name !== `${body}.quaternion`) continue;
+    /* The node's up after the turn: y of (0,1,0) rotated by (x,y,z,w) is 1 - 2(x² + z²). */
+    for (let i = 0; i + 3 < t.values.length; i += 4) { const x = t.values[i]!, z = t.values[i + 2]!; tilt = Math.max(tilt, Math.acos(Math.max(-1, Math.min(1, 1 - 2 * (x * x + z * z)))) * 180 / Math.PI); }
+  }
+  const moved = (t: TrackLike) => { const s = t.name.endsWith(".quaternion") ? 4 : 3; for (let i = s; i < t.values.length; i++) if (Math.abs(t.values[i]! - t.values[i % s]!) > 1e-4) return true; return false; };
+  const usesProp = props.length > 0 && c.tracks.some((t) => props.includes(t.name.slice(0, t.name.lastIndexOf("."))) && moved(t));
+  return {
+    name: c.name, duration: c.duration,
+    travel: v && n > 1 ? [v[(n - 1) * 3]! - v[0]!, v[(n - 1) * 3 + 1]! - v[1]!, v[(n - 1) * 3 + 2]! - v[2]!] : [0, 0, 0],
+    rise: n > 1 ? Math.round((hi - lo) * 100) / 100 : 0, tilt: Math.round(tilt), props: usesProp,
+  };
+}
+
+/**
+ * 🕷 SPIDERACT: a clip made for a wall, a ceiling, a cave or a prey prop: never one it does by itself on open ground.
+ * - it tips the body past 75° and climbs (sleeps, hammock, kills and tours planned up a cave wall: played in place on
+ *   flat ground they draw the spider on its back with its legs up);
+ * - it is not a move and it ends over 1.5 blocks higher or lower than it began (wakes that start on a ceiling; a pounce
+ *   that lands where it left the ground stays);
+ * - it moves a prop (a kill with its cow: the cow pops up out of nowhere).
+ * The pane can still play any of them.
+ */
+export function needsPlace(c: ClipFacts, kind: ClipKind): boolean {
+  const rise = c.rise ?? 0;
+  if ((c.tilt ?? 0) > 75 && rise > 1.5) return true;
+  if (kind !== "move" && Math.abs(c.travel[1]) > 1.5) return true;
+  return !!c.props;
+}
 
 const STAGE = /hatchling|juvenile|subadult|baby|young|calf|pup|cub|newborn|_egg/i;
 const NEVER = /death|dies|dead|brood|wall|ceiling|drop_from|hang/i;
@@ -41,7 +88,7 @@ export function sortClips(clips: readonly ClipFacts[]): { moves: string[]; rests
   const speed: Record<string, number> = {};
   let forward: number | null = null, best = 0;
   for (const c of clips) {
-    const k = kindOf(c);
+    const k0 = kindOf(c), k = k0 !== "skip" && needsPlace(c, k0) ? "skip" : k0;
     const far = Math.hypot(c.travel[0], c.travel[2]);
     if (k === "move") {
       moves.push(c.name);
