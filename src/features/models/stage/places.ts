@@ -11,8 +11,11 @@ import { PlaceWorld } from "../placeWorld";
 import type { PlaceFile } from "@/features/creatures/place";
 import { HeadLook, bodyRadius, footGap, mergeParts, setPieces } from "@/features/creatures/guest";
 import { wearJSpider } from "@/features/creatures/looks";
+import { isSpider, pickSpider, slotOf, wearLook, type Pick, type SpiderTable } from "@/features/creatures/spiderBiome";
+import SPIDER_TABLE from "@/data/spider-biomes.json";
 import { hit } from "@/features/creatures/status";
 import type { ModelStage } from "../viewer";
+import { looseWorld, type World } from "@/features/world/world";
 
 
 export function makeGrid(this: ModelStage, size: number) {
@@ -154,9 +157,31 @@ export function loadPlace(this: ModelStage, file: PlaceFile | null, kinds?: stri
   this.whole.center.copy(this.controls.target);
   if (file) { this.whole.radius = Math.max(140, (gen as PlaceWorld).place.half * 1.6); this.controls.maxDistance = Math.max(this.controls.maxDistance, this.whole.radius * 2); }
   if (this.fish) this.spawnFish(mx, mz);
+  /* 🕸 SPIDERBIOME (J, 3 Dec: "the spider and its spiderlings … generated according to biome"): the biome's look, or a random existing one. */
+  this.dressSpiders(file);
   this.sun.stale = true;
   this.dirty = true;
   return true;
+}
+
+type Painted = { name: string; color?: THREE.Color };
+/** 🕸 SPIDERBIOME: every spider here (the main one and guests) and its spiderlings wear the place's biome slot, or (an
+ *  empty slot) a random pick of the existing looks; back in the generated world they wear their files' own colours again. */
+export function dressSpiders(this: ModelStage, place: { id?: string; biome?: string } | null, table?: SpiderTable): Pick | null {
+  const roots = [this.root, ...this.guests.map((g) => g.root)].filter((r): r is THREE.Object3D => !!r && isSpider(r as never));
+  const own = this.spiderOwn;
+  for (const r of roots) r.traverse((o) => { const m = (o as THREE.Mesh).material; for (const x of (m ? (Array.isArray(m) ? m : [m]) : []) as Painted[]) if (x.color && !own.has(x)) own.set(x, x.color.getHexString()); });
+  if (!place) {
+    for (const r of roots) r.traverse((o) => { const m = (o as THREE.Mesh).material; for (const x of (m ? (Array.isArray(m) ? m : [m]) : []) as Painted[]) { const h = own.get(x); if (h && x.color) x.color.set(`#${h}`); } });
+    this.spiderPick = null;
+    this.dirty = true;
+    return null;
+  }
+  const pick = pickSpider(slotOf(place), table ?? this.spiderTable ?? (SPIDER_TABLE as unknown as SpiderTable));
+  for (const r of roots) wearLook(r as never, pick.look);
+  this.spiderPick = roots.length ? pick : null;
+  this.dirty = true;
+  return this.spiderPick;
 }
 
 /** Tests: the loaded place's block census and the ground/water/depth at a spot. */
@@ -239,9 +264,12 @@ export function rideWorld(this: ModelStage, dt = 0) {
     m.distance += step.length(); m.time += dt;
   }
   const under = w.water && this.camera.position.y < 0;
-  const bg = under ? w.deep : w.sky;
-  if (!(this.scene.background instanceof THREE.Color) || !this.scene.background.equals(bg)) { this.scene.background = bg.clone(); this.dirty = true; }
-  const fog = under ? w.under : w.water ? null : w.far;
+  /* 🕷 SPIDERACT (J, 3 Dec: "when i get far i can hardly see anything, i dont want fog like this … i want the bckground i
+     actually choose in the top right!!"): on the board the canvas stays clear above water, so the background J picks
+     (top right) shows behind the world, and there is no haze over land; under water keeps its deep colour and murk. */
+  const bg = under ? w.deep : this.floating ? null : w.sky;
+  if (bg ? !(this.scene.background instanceof THREE.Color) || !this.scene.background.equals(bg) : this.scene.background !== null) { this.scene.background = bg ? bg.clone() : null; this.dirty = true; }
+  const fog = under ? w.under : null;
   if (this.scene.fog !== fog) { this.scene.fog = fog; this.dirty = true; }
   if (w.props.length && this.mixer) {
     const acts = (m: THREE.AnimationMixer) => (m as unknown as { _actions: THREE.AnimationAction[] })._actions;
@@ -250,6 +278,15 @@ export function rideWorld(this: ModelStage, dt = 0) {
   }
 }
 
+
+/**
+ * 🌍 ONEWORLD: the one World this sandbox stands in: the seeded world or the place it draws, else (a loaded scene
+ * model) its ground by ray casts. The player (Play, Fly, Held) walks, swims and flies on it.
+ */
+export function oneWorld(this: ModelStage): World {
+  if (this.gen) return this.gen.world;
+  return looseWorld((x, z) => this.groundAt(x, z), () => null);
+}
 
 /** 🎬 SIMSTUDIO part 2: the scene's ground (not water) under a spot, asked once per 2-block cell. */
 export function groundAt(this: ModelStage, x: number, z: number): number | null {

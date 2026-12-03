@@ -32,7 +32,8 @@ export function SensesPane({ stage, id }: { stage: () => ModelStage | null; id: 
   if (!st?.senseState) return null;
   const value = (k: Key) => !ss ? 0 : k === "see" ? ss.see : k === "width" ? ss.half : k === "hear" ? ss.hear : ss.reach;
   const set = (k: Key, v: number) => {
-    const t = ss?.tune, by = !t ? 1 : k === "see" ? t.sight : k === "hear" ? t.hearing : k === "reach" ? t.reach : 1;
+    /* 👁 SIGHT: J's own values are kept at Size 1 (they grow with the Size slider). */
+    const t = ss?.tune, by = (!t ? 1 : k === "see" ? t.sight : k === "hear" ? t.hearing : k === "reach" ? t.reach : 1) * (k === "width" ? 1 : ss?.size ?? 1);
     st.setSense(id, { [k]: Math.round((v / Math.max(0.01, by)) * 100) / 100 });
     setSs(st.senseState(id));
   };

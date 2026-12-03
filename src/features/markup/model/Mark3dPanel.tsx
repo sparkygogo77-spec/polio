@@ -41,12 +41,13 @@ const ANGLE_WORD: Record<(typeof STOPS)[number], string> = { front: "Front", bac
 /**
  * The model board's own panel (`[data-model-board-markup]`, FloatModels) laid as one slim bar along the bottom of the
  * model box, over its play bar (same width), its title and help line folded away, the play bar no longer cut short.
+ * 🗺 MINIMAP: both stop short of the behaviour pane when it is open (`--mark-right`), as Mark up no longer hides it.
  */
 const SLIM_CSS = `
-[data-model-board-markup]{top:auto!important;bottom:46px!important;left:12px!important;right:12px!important;width:auto!important;max-width:900px;margin-inline:auto;flex-direction:row!important;align-items:center!important;gap:6px!important;padding:3px 6px!important;overflow:visible!important;height:auto!important;max-height:40px}
+[data-model-board-markup]{top:auto!important;bottom:46px!important;left:12px!important;right:var(--mark-right,12px)!important;width:auto!important;max-width:900px;margin-inline:auto;flex-direction:row!important;align-items:center!important;gap:6px!important;padding:3px 6px!important;overflow:visible!important;height:auto!important;max-height:40px}
 [data-model-board-markup]>header,[data-model-board-markup]>p{display:none!important}
 [data-model-board-markup]>textarea{min-height:0!important;height:26px!important;flex:0 1 140px;min-width:70px;resize:none;padding:4px 6px!important;font-size:11.5px!important;line-height:16px;overflow:hidden;white-space:nowrap}
-[data-model-board-foot]{right:12px!important}
+[data-model-board-foot]{right:var(--mark-right,12px)!important}
 `;
 
 const fix = (n: number) => Number(n.toFixed(2));

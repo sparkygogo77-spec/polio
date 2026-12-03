@@ -9,7 +9,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { Creature } from "./brain";
 import { modelUrl } from "@/features/agents/coordpanel/files/data";
 
-export const CLIPS_URL = modelUrl("lanterns", "creatures/spider/clips/spider_clips.glb");
+export const CLIPS_URL = modelUrl("lanterns", "creatures/spider/orb/spider_orb.glb");
 /** Each clip's own ground speed (blocks/s at SPIDER's size), from spider_clips.json. */
 const PACE: Record<string, number> = { spider_walk: 7.5, spider_run: 16.1, spider_dash: 19.5, spider_bound: 13.9, spider_ceiling_walk: 9.5 };
 /** What the brain is doing → the clip that shows it. */

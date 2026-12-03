@@ -3,7 +3,7 @@
  * Moved out of `viewer.ts` unchanged: each function runs as a ModelStage method (`this` is the stage), and
  * ModelStage keeps a one-line stand-in that calls it, so callers and test hooks see the same stage as before.
  */
-import { actAfter, isLimb, kindOf, pick, restFor, rng, sortClips, turnTo, wanderTo, type ClipFacts } from "@/features/creatures/life";
+import { actAfter, auditFacts, factsOf, inPlaceTravel, isLimb, kindOf, pick, restFor, rng, sortClips, strideOf, turnTo, wanderTo, type ClipFacts } from "@/features/creatures/life";
 import * as THREE from "three";
 import { chargeOf, ChargePlayer } from "../float/charge";
 import { Bend, contactGap, footGap, type Foe, type Other } from "@/features/creatures/guest";
@@ -183,7 +183,12 @@ export function mainEnact(this: ModelStage, c: Choice) {
     case "rest": this.lifeRest(c.seconds); return;
     case "sleep": this.lifeRest(c.seconds, clipFor("sleep", names) ?? undefined); return;
     case "look": { this.lifeRest(c.seconds); const a = L.r() * Math.PI * 2; this.mainLook = new THREE.Vector3(w.base.x + Math.sin(a) * 10, w.base.y + 1, w.base.z + Math.cos(a) * 10); return; }
-    case "eat": { const e = clipFor("eat", names); this.lifeRest(c.seconds); if (e) this.layerClip(e); this.mainMind?.feel("ate"); return; }
+    case "eat": {
+      /* 🕷 SPIDERACT (J, 3 Dec: "it should MOVE indpendently of EATING"): it walks on at its slowest move and the eat clip
+         plays on top (its legs left to the walk), again and again until the meal is done; standing still only with no move. */
+      eatOnTheMove.call(this, c.seconds);
+      this.mainMind?.feel("ate"); return;
+    }
     case "hunt": case "flee": {
       const o = list.filter((x) => (c.action === "hunt" ? x.radius < me * 1.3 : x.hunter > 0.5 && x.radius > me * 1.2)).sort((a, b) => dist(a) - dist(b))[0];
       if (!o || !this.attack("main", o.id, c.action === "hunt" ? "fight" : "flee")) { this.lifeMove(); return; }
@@ -193,6 +198,16 @@ export function mainEnact(this: ModelStage, c: Choice) {
     }
     case "follow": this.lifeMove(); return;
   }
+}
+
+/** 🕷 SPIDERACT: eats for `seconds` while it walks on at its slowest move (no move: it stands); the eat clip goes on top. */
+function eatOnTheMove(this: ModelStage, seconds: number) {
+  const L = this.life, w = this.world;
+  if (!L || !w) return;
+  const e = clipFor("eat", w.clips.map((x) => x.name)), slow = [...L.sort.moves].sort((a, b) => (L.sort.speed[a] ?? 0) - (L.sort.speed[b] ?? 0))[0];
+  if (slow) this.lifeMove(slow); else this.lifeRest(seconds);
+  L.eat = e ? { clip: e, left: seconds } : null;
+  if (e) this.layerClip(e);
 }
 
 /** The first model's scenario (the guests have their own, `Guest.doScene`). */
@@ -213,7 +228,7 @@ export function doScene(this: ModelStage, id: string, s: Scene, part?: string): 
   if (s === "die") { if (!this.status.dead) { this.status.hp = 0; this.status.dead = true; this.flashHurt(); w.hurtAt = performance.now(); this.dieNow(); } this.mainWhy = "you pressed Dying"; }
   else if (s === "hurt") { this.hurt(); this.mainWhy = `hit on the ${(part ?? "body").toLowerCase()}`; }
   else if (s === "fall") { const g = this.groundAt(w.base.x, w.base.z) ?? w.base.y; this.fallMain = { from: g + 24, vy: 0 }; w.base.y = g + 24; L.target = null; this.lifeRest(30); this.mainWhy = "dropped from 24 blocks"; }
-  else if (s === "eat") { const c = clipFor("eat", names); if (c) this.doClip(c); this.mainWhy = "eating"; }
+  else if (s === "eat") { eatOnTheMove.call(this, 6); this.mainWhy = "eating as it walks"; }
   else if (s === "sleep") { const c = clipFor("sleep", names); this.lifeRest(14, c ?? undefined); this.mainWhy = "sleeping"; }
   else { const n = this.nearest("main"); if (!n) { this.mainWhy = `no one near to ${s}`; return false; } this.attack("main", n, s); }
   this.dirty = true;
@@ -328,11 +343,13 @@ export function startLife(this: ModelStage, floor: boolean) {
   if (prefix) root.traverse((o) => { if (!motion && o.name.toLowerCase() === `${prefix}_motion`) motion = o; });
   if (!motion) { let o: THREE.Object3D = w.look; while (o.parent && o.parent !== root) o = o.parent; motion = o; }
   const mName = THREE.PropertyBinding.sanitizeNodeName((motion as THREE.Object3D).name);
-  const facts: ClipFacts[] = w.clips.map((c) => {
-    const v = c.tracks.find((t) => t.name === `${mName}.position`)?.values;
-    const n = v ? v.length / 3 : 0;
-    return { name: c.name, duration: c.duration, travel: v && n > 1 ? [v[(n - 1) * 3]! - v[0]!, v[(n - 1) * 3 + 1]! - v[1]!, v[(n - 1) * 3 + 2]! - v[2]!] : [0, 0, 0] };
-  });
+  /* 🕷 SPIDERACT: each clip's climb, tip and props too, so a cave clip (a sleep up the wall, a kill with its cow) is never
+     one it does by itself on open ground (J: "oh my?", "what the hell is it climbing"). */
+  const san = THREE.PropertyBinding.sanitizeNodeName;
+  const propNames = w.props.map((o) => san(o.name));
+  /* 🎞 ANIMAUDIT: its stride along its own nose, and whether it ends where it starts. */
+  const reach = Math.max(0.3, new THREE.Box3().setFromObject(w.look).getSize(new THREE.Vector3()).length() * 0.12);
+  const facts: ClipFacts[] = w.clips.map((c) => auditFacts(factsOf(c, mName, san(w.look.name), propNames), c, mName, reach));
   const sort = sortClips(facts);
   if (!sort.moves.length && !sort.rests.length) return;
   const span = new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3());
@@ -341,7 +358,7 @@ export function startLife(this: ModelStage, floor: boolean) {
   this.mixer.stopAllAction();
   this.life = {
     r: rng(seed), sort, motion: mName, floor, home: w.base.clone(), reach: Math.min(40, Math.max(8, Math.max(span.x, span.z) * 2.5)),
-    forward, heading: forward, speed: 0, state: "rest", target: null, restLeft: 1.5, actLeft: 4, base: null, baseName: "",
+    forward, face: forward, heading: forward, speed: 0, state: "rest", target: null, restLeft: 1.5, actLeft: 4, base: null, baseName: "",
     inPlace: new Map(), layer: new THREE.AnimationMixer(root), layers: new Map(), auto: true, travelled: 0,
   };
   this.lifeRest(1.5);
@@ -354,11 +371,11 @@ export function inPlaceOf(this: ModelStage, name: string): THREE.AnimationClip |
   if (!L || !c) return null;
   if (!L.inPlace.has(name)) {
     const k = c.clone();
+    const turn = c.tracks.find((t) => t.name === `${L.motion}.quaternion`);
     k.tracks = k.tracks.filter((t) => t.name !== `${L.motion}.quaternion`).map((t) => {
       if (t.name !== `${L.motion}.position`) return t;
-      const v = t.values.slice();
-      for (let i = 3; i < v.length; i += 3) { v[i] = v[0]!; v[i + 2] = v[2]!; }
-      const nt = t.clone(); nt.values = v; return nt;
+      /* 🎞 ANIMAUDIT: a move keeps the file's own surge and sway about its steady line. */
+      const nt = t.clone(); nt.values = L.sort.moves.includes(name) ? strideOf(t.times, t.values, turn?.times, turn?.values).sway : inPlaceTravel(t.times, t.values, false); return nt;
     });
     L.inPlace.set(name, k);
   }
@@ -372,7 +389,10 @@ export function setBase(this: ModelStage, name: string) {
   if (!L || !clip || !this.mixer) return;
   const next = this.mixer.clipAction(clip);
   if (L.base !== next) {
-    next.reset().setLoop(THREE.LoopRepeat, Infinity).setEffectiveWeight(1);
+    /* 🎞 ANIMAUDIT: a rest whose end is not its start plays once and holds its last pose (no pop every loop). */
+    const once = L.sort.once.includes(name);
+    next.reset().setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity).setEffectiveWeight(1).setEffectiveTimeScale(1);
+    next.clampWhenFinished = once;
     next.fadeIn(L.base ? 0.5 : 0).play();
     if (L.base) L.base.fadeOut(0.5);
     L.base = next;
@@ -463,6 +483,8 @@ export function stepLife(this: ModelStage, dt: number) {
       const turn = turnTo(L.heading, Math.atan2(dx, dz)), most = (1.3 * t) / Math.sqrt(this.sized);
       L.heading += Math.max(-most, Math.min(most, turn));
       const go = L.speed * this.sized * t * (Math.abs(turn) > 1.2 ? 0.35 : 1);
+      /* 🎞 ANIMAUDIT: its walk plays at the pace it really goes (enraged it went 1.35× with the walk at 1: sliding feet). */
+      { const natural = (L.sort.speed[L.baseName] ?? 0) * this.sized; if (natural > 0.01 && t > 0) L.base?.setEffectiveTimeScale(Math.max(0.15, Math.min(1.8, go / t / natural))); }
       p.x += Math.sin(L.heading) * go; p.z += Math.cos(L.heading) * go;
       L.travelled += go;
       if (L.floor && !this.fallMain) { const g = this.groundAt(p.x, p.z); if (g !== null) p.y += (g - p.y) * Math.min(1, t * 6); }
@@ -470,11 +492,14 @@ export function stepLife(this: ModelStage, dt: number) {
   } else if (L.auto && !this.gen) { L.restLeft -= t; if (L.restLeft <= 0) this.lifeMove(); }
   /* 🌊 SIMVIEW3 part B: in a generated world it lives by its mind (needs, a weighted random pick, why). */
   if (L.auto && this.gen) this.stepMainMind(t);
+  if (L.eat) { L.eat.left -= t; if (L.eat.left <= 0 || this.mainTask) L.eat = null; else if (!L.layers.has(L.eat.clip)) this.layerClip(L.eat.clip); }
   if (L.auto && !this.gen) {
     L.actLeft -= t;
     if (L.actLeft <= 0) { L.actLeft = actBy(this.status.mood, actAfter(L.r)); const a = pick(L.r, L.sort.acts); if (a && !L.layers.size) this.layerClip(a); }
   }
-  root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), L.heading - L.forward);
+  /* 🎞 ANIMAUDIT: while a move plays the body is turned so that clip's own stride points where it goes. */
+  { const want = L.state === "move" ? L.sort.dir[L.baseName] ?? L.forward : L.forward; L.face += Math.max(-2.5 * t, Math.min(2.5 * t, turnTo(L.face, want))); }
+  root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), L.heading - L.face);
   /* The layers blend from the pose the base just put on (not the file's rest pose), so a fade never snaps to a T-pose. */
   if (L.layers.size) {
     for (const b of (L.layer as unknown as { _bindings: { saveOriginalState(): void }[] })._bindings) b.saveOriginalState();
@@ -527,10 +552,10 @@ export function reviveStage(this: ModelStage) {
 
 
 /** 🌊 SIMVIEW: what the creature's life is doing now (tests, the pane). */
-export function lifeState(this: ModelStage): { state: string; doing: string; layers: string[]; at: number[]; heading: number; travelled: number; moves: string[]; rests: string[]; acts: string[] } | null {
+export function lifeState(this: ModelStage): { state: string; doing: string; layers: string[]; eating: string | null; at: number[]; heading: number; travelled: number; moves: string[]; rests: string[]; acts: string[] } | null {
   const L = this.life, w = this.world;
   if (!L || !w) return null;
-  return { state: L.state, doing: L.baseName, layers: [...L.layers.keys()], at: w.base.toArray().map((x) => Math.round(x * 100) / 100), heading: Math.round(L.heading * 100) / 100, travelled: Math.round(L.travelled * 100) / 100, moves: L.sort.moves, rests: L.sort.rests, acts: L.sort.acts };
+  return { state: L.state, doing: L.baseName, layers: [...L.layers.keys()], eating: L.eat?.clip ?? null, at: w.base.toArray().map((x) => Math.round(x * 100) / 100), heading: Math.round(L.heading * 100) / 100, travelled: Math.round(L.travelled * 100) / 100, moves: L.sort.moves, rests: L.sort.rests, acts: L.sort.acts };
 }
 
 /** 🦶 GROUNDUP: a model of the sandbox does a clip now ("main" or a guest's id); a guest still loading starts on it. */
@@ -553,6 +578,11 @@ export function standMain(this: ModelStage) {
   if (floor) { this.mainBend ??= new Bend(w.look); this.mainBend.apply(root, ground, w.base); }
   const gap = contactGap(root, w.look, w.props, ground);
   if (gap === null) { this.mainGap = null; return; }
+  /* 👁 SIGHT (GROUNDUP's leftover: "a resting megalodon settles on it"): the view's own swimmer, resting in the sea,
+     sinks onto the bed the way a resting guest fish does (its spot goes down by a share of the gap each frame). */
+  if (!floor && w.water && L?.state === "rest" && gap > 0.02) w.base.y -= gap * 0.08;
+  /* On the move it rises back to its swimming height. */
+  else if (!floor && w.water && L?.state === "move" && w.base.y < L.home.y - 0.01) w.base.y += (L.home.y - w.base.y) * 0.04;
   const d = floor ? -gap : Math.max(0, -gap);
   root.position.y += d; root.updateMatrixWorld(true);
   this.mainGap = Math.round((gap + d) * 100) / 100;
