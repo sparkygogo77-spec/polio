@@ -10,6 +10,7 @@ import type { ModelStage } from "@/features/models/viewer";
 import type { Atlas, AtlasSpot, PlaceFile } from "./place";
 import { slotStates, type Pick, type SpiderTable } from "./spiderBiome";
 import SPIDER_TABLE from "@/data/spider-biomes.json";
+import { Advanced } from "@/features/hub/pane/Advanced";
 import { BIOME_COLOUR, generatePlace, heightAt, seedAtlas, seedOf, SEA } from "./biomegen";
 import { useSandbox } from "./sandbox";
 
@@ -108,6 +109,8 @@ export function PlacePicker({ stage }: { stage: () => ModelStage | null }) {
       </label>
       {!view.real ? (
         /* 🔮 FABLEVIEW: the row wraps (Random and the size were cut off by the pane's right edge, the size out of sight). */
+        /* 🗂 PANE3: the seed is rare: under Advanced */
+        <Advanced id="place" note={`seed ${seed}`}>
         <div data-place-seed-row="" className="flex flex-wrap items-center gap-2" style={{ color: DIM }}>
           <span style={{ width: 62, flex: "none" }}>Seed</span>
           <input data-place-seed="" value={typed} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") reseed(typed); }} onBlur={() => { if (typed !== seed) reseed(typed); }}
@@ -117,6 +120,7 @@ export function PlacePicker({ stage }: { stage: () => ModelStage | null }) {
             {[96, 128, 192, 256].map((n) => <option key={n} value={n}>{n}</option>)}
           </select>
         </div>
+        </Advanced>
       ) : null}
       {busy ? <div style={{ color: DIM }}>Building {view.spots.find((s) => s.id === busy)?.name}…</div>
         : spot ? <div data-place-note="" style={{ color: DIM }}>{spot.note} · at {spot.x}, {spot.z}{spot.mobs.length ? ` · lives here: ${spot.mobs.join(", ")}` : ""}</div> : null}
