@@ -1,0 +1,28 @@
+{
+  "commit": "lane",
+  "at": "2026-12-03T12:00:00Z",
+  "added": [
+    {
+      "words": "Rig: hover a leg and turn the wheel to walk along it, one big section a notch (down toward the foot, up toward the body). A soft ring glides to the part picked, and the camera stays put",
+      "where": "[data-model-rig]",
+      "open": [],
+      "in": "Models › any model › Rig",
+      "explain": "\"i want it to slowly and carefully select and scroll down and up the leg with my scroll wheel each section being one scroll, i like big sections\". Each section is a real joint (hip, upper leg, lower leg, foot); tiny in-between bones fold into the one before."
+    },
+    {
+      "words": "In Rig the right pane shows only the rig's settings, and a click on the ground no longer sends the creature there",
+      "where": "[data-rig-pane]",
+      "open": ["[data-model-rig]"],
+      "in": "Models › any model › Rig",
+      "explain": "\"while im in rigging mode i shouldnt be able to ping this its unnecessary I only really want to see the rigging settings\""
+    },
+    {
+      "words": "The spider crab's hips now hang on its body when Rig works out its legs, so swinging a claw no longer drags a leg with it",
+      "where": "[data-rig-auto]",
+      "open": [],
+      "in": "Models › spidercrab_clips › Rig",
+      "explain": "Its file already holds each leg as hip, lower leg and tip; Auto-rig was chaining the hips to each other."
+    }
+  ],
+  "removed": []
+}

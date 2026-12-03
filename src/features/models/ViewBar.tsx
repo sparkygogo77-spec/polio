@@ -51,7 +51,7 @@ export function goToRef(st: ModelStage, r: ModelRef) {
   st.dirty = true;
 }
 
-export function ViewBar({ stage, model, style }: { stage: () => ModelStage | null; model: string; style?: React.CSSProperties }) {
+export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStage | null; model: string; style?: React.CSSProperties; onRig?: (on: boolean) => void }) {
   const [follow, setFollowState] = React.useState<FollowCode | null>(null);
   const [own, setOwn] = React.useState<FollowCode[]>([]);
   const [open, setOpen] = React.useState(false);
@@ -64,6 +64,9 @@ export function ViewBar({ stage, model, style }: { stage: () => ModelStage | nul
   const [shaded, setShaded] = React.useState(true);
   const [rigging, setRigging] = React.useState(false);
   const endRig = React.useCallback(() => setRigging(false), []);
+  /* 🦀 RIGSCROLL: the sandbox hears when Rig opens and closes (its right pane shows only the rig, the ground takes no pings). */
+  React.useEffect(() => { onRig?.(rigging); }, [rigging, onRig]);
+  React.useEffect(() => () => onRig?.(false), [onRig]);
   const [takeOver, setTakeOver] = React.useState<{ url: string; name: string; at: number } | null>(null);
   const refs = useRefs((s) => s.all[model]?.refs) ?? [];
   /* 🦅 PLAYIN: flying / walking in this sandbox (read from the stage, which can land by itself). */

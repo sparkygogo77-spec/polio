@@ -691,6 +691,10 @@ export class Rig {
           const touch = g.filter((u) => u !== w && reach(u, w).d < this.boxes[u]!.len * 0.25).length;
           if (touch > most || (touch === most && vol(w) > vol(core))) { most = touch; core = w; }
         }
+        /* 🦀 RIGSCROLL: the pieces hang on a part that is itself a body (the spider crab's crab_root holds its shell and
+           every hip): that part is the body, so a hip hangs on it, not on the claw beside it. */
+        const holder = this.bones.indexOf(this.bones[g[0]!]!.parent as THREE.Object3D);
+        if (holder >= 0 && !this.hidden[holder] && this.boxes[holder]?.own && g.filter((u) => reach(u, holder).d < this.boxes[u]!.len * 0.35).length * 2 >= g.length) core = holder;
         const depth = new Map<number, number>([[core, 0]]), free = new Set(g.filter((i) => i !== core));
         while (free.size) {
           let pick: { u: number; w: number; at: number; score: number } | null = null;

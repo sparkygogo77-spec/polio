@@ -34,6 +34,22 @@ const points = (size: number, square = false) => {
   p.raycast = () => {};
   return p;
 };
+/** 🦀 RIGSCROLL: a soft ring (the glow on the picked joint). */
+function ring(): THREE.Texture {
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const g = c.getContext("2d")!, grad = g.createRadialGradient(32, 32, 8, 32, 32, 31);
+  grad.addColorStop(0, "rgba(255,255,255,0)"); grad.addColorStop(0.55, "rgba(255,255,255,.95)"); grad.addColorStop(0.75, "rgba(255,255,255,.45)"); grad.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+/** How long the glow takes to glide from one section to the next (ms): slow and careful. */
+const GLIDE_MS = 320;
+/** Wheel travel (pixels) that makes one step, and the least time between two steps (ms), so a trackpad or a fast
+    spin still walks one section at a time. */
+const NOTCH = 60, NOTCH_GAP = 170;
 /** Blue (does not follow) through green to orange-red (follows fully). */
 function heat(w: number, out: Float32Array, o: number) {
   const stops = [[0.04, 0.07, 0.3], [0.1, 0.75, 0.55], [1, 0.85, 0.2], [1, 0.25, 0.1]];
@@ -86,6 +102,13 @@ export class RigView {
   private pull: { i: number; at: THREE.Vector3; local: THREE.Vector3; plane: THREE.Plane; off: THREE.Vector3; on: boolean; x: number; y: number; id: number } | null = null;
   private hoverRaf = 0;
   private lastMove: PointerEvent | null = null;
+  /** 🦀 RIGSCROLL: the wheel over a limb walks the pick along it, one big section a notch (and the camera stays put). */
+  private wheelSum = 0;
+  private wheelAt = 0;
+  /** A soft ring on the picked joint that glides to the next one when the wheel walks the limb. */
+  private glow: THREE.Points;
+  private glide: { from: THREE.Vector3; t0: number } | null = null;
+  private glideRaf = 0;
 
   constructor(st: ModelStage) {
     if (!st.root) throw new Error("no model on the stage yet");
@@ -97,7 +120,10 @@ export class RigView {
     this.lines.renderOrder = 999; this.lines.frustumCulled = false; this.lines.raycast = () => {};
     this.handles.visible = false;
     this.hits.matrixAutoUpdate = false;
-    this.group.add(this.lines, this.dots, this.handles, this.arcs, this.target, this.hits, this.joint);
+    this.glow = new THREE.Points(new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0], 3)),
+      new THREE.PointsMaterial({ size: 26, sizeAttenuation: false, map: ring(), color: PICKED, transparent: true, opacity: 0.8, depthTest: false, depthWrite: false, toneMapped: false }));
+    this.glow.renderOrder = 1001; this.glow.frustumCulled = false; this.glow.raycast = () => {}; this.glow.visible = false; this.glow.name = "rig-glow";
+    this.group.add(this.lines, this.dots, this.handles, this.arcs, this.target, this.hits, this.joint, this.glow);
     /* J (3 Dec): "the spider here is difficult, I think that should be left to you": a model of loose parts is rigged on opening. */
     if (this.rig.kind === "parts") this.rig.autoRig({ clips: this.clips() });
     this.rig.bones.forEach((b, i) => this.owner.set(b, i));
@@ -116,6 +142,7 @@ export class RigView {
     el.addEventListener("pointermove", this.onPaint);
     el.addEventListener("pointerup", this.onUp);
     el.addEventListener("pointerleave", this.onLeave);
+    el.addEventListener("wheel", this.onWheel, { capture: true, passive: false });
     this.rig.onChange = () => { this.redraw(); this.onChange(); };
     this.redraw();
   }
@@ -166,6 +193,7 @@ export class RigView {
     this.handles.visible = this.tool === "reach";
     this.drawArcs();
     this.drawHits();
+    this.placeGlow();
     if (this.tool === "weights") this.colour();
     this.wake();
   }
@@ -385,6 +413,95 @@ export class RigView {
     this.redraw(); this.onChange();
   }
   private onLeave = () => { this.lastMove = null; if (!this.pull) this.setHover(-1); };
+
+  /* ---- 🦀 RIGSCROLL: the wheel walks a limb ---- */
+  /**
+   * The big sections of the limb bone `i` is on, from the body out to the foot: one per real joint (hip, upper leg,
+   * lower leg, foot). A joint closer to the next one in than a tenth of the limb's length is a small in-between bone
+   * (a skin helper, a twist bone) and is folded into the section before it, so each notch moves a part J can stretch.
+   */
+  sections(i: number): number[] {
+    const r = this.rig;
+    if (i < 0 || i >= r.count) return [];
+    const j = r.limb(i).joints.slice().reverse();
+    if (j.length < 2) return j;
+    const a = new THREE.Vector3(), b = new THREE.Vector3();
+    const at = j.map((k) => r.jointAt(k, new THREE.Vector3()));
+    const tip = r.tipAt(r.limb(i).tip, new THREE.Vector3());
+    let total = 0;
+    for (let k = 0; k < at.length; k++) total += at[k]!.distanceTo(k + 1 < at.length ? at[k + 1]! : tip);
+    const out = [j[0]!];
+    let last = at[0]!;
+    for (let k = 1; k < j.length; k++) {
+      a.copy(at[k]!); b.copy(last);
+      if (a.distanceTo(b) >= total * 0.1) { out.push(j[k]!); last = at[k]!; }
+    }
+    return out;
+  }
+  /** One step along the limb under the pointer: +1 toward the foot, -1 toward the body. Hands back the joint picked. */
+  stepLimb(dir: 1 | -1, on = this.hover): number {
+    const s = this.sections(on);
+    if (!s.length) return this.rig.selected;
+    const now = s.indexOf(this.rig.selected);
+    /* Not on this limb yet: the first notch picks the section under the pointer (or the nearest big one before it). */
+    let to: number;
+    if (now < 0) {
+      const after = this.rig.after.bind(this.rig);
+      to = s.find((k) => k === on) ?? [...s].reverse().find((k) => k === on || after(k).includes(on)) ?? s[0]!;
+    } else to = s[Math.max(0, Math.min(s.length - 1, now + dir))]!;
+    if (to === this.rig.selected) return to;
+    const from = this.rig.selected >= 0 ? this.rig.jointAt(this.rig.selected, new THREE.Vector3()) : this.rig.jointAt(to, new THREE.Vector3());
+    this.select(to);
+    this.glideFrom(from);
+    return to;
+  }
+  private onWheel = (e: WheelEvent) => {
+    if (this.hover < 0 || this.pull || this.stroke || this.tool === "weights") { this.wheelSum = 0; return; }
+    /* Over a limb the wheel is the limb's: the camera does not zoom. */
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const px = e.deltaMode === 1 ? e.deltaY * 40 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+    if (Math.sign(px) !== Math.sign(this.wheelSum)) this.wheelSum = 0;
+    this.wheelSum += px;
+    const now = performance.now();
+    if (Math.abs(this.wheelSum) < NOTCH || now - this.wheelAt < NOTCH_GAP) return;
+    this.wheelAt = now;
+    const dir = this.wheelSum > 0 ? 1 : -1;
+    this.wheelSum = 0;
+    this.stepLimb(dir);
+  };
+  /** The glow eases from where the pick was to the joint now picked. */
+  private glideFrom(from: THREE.Vector3) {
+    this.glide = { from: from.clone(), t0: performance.now() };
+    cancelAnimationFrame(this.glideRaf);
+    const tick = () => {
+      if (this.gone || !this.glide) return;
+      this.placeGlow();
+      this.wake();
+      if (this.glide) this.glideRaf = requestAnimationFrame(tick);
+    };
+    this.glideRaf = requestAnimationFrame(tick);
+  }
+  /** The glow sits on the picked joint (part way there while it glides), slightly bigger mid-glide. */
+  private placeGlow() {
+    const i = this.rig.selected, g = this.glow;
+    if (i < 0 || this.tool === "weights") { g.visible = false; this.glide = null; return; }
+    const to = this.rig.jointAt(i, new THREE.Vector3());
+    let k = 1;
+    if (this.glide) {
+      k = Math.min(1, (performance.now() - this.glide.t0) / GLIDE_MS);
+      const e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+      to.lerpVectors(this.glide.from, to, e);
+      if (k >= 1) this.glide = null;
+    }
+    (g.material as THREE.PointsMaterial).size = 26 + 10 * Math.sin(Math.PI * k);
+    (g.geometry.attributes.position as THREE.BufferAttribute).setXYZ(0, to.x, to.y, to.z);
+    g.geometry.attributes.position!.needsUpdate = true;
+    g.visible = true;
+  }
+  /** Where the glow is now (the test hook reads it). */
+  glowAt(): number[] | null { if (!this.glow.visible) return null; const p = this.glow.geometry.attributes.position!; return [p.getX(0), p.getY(0), p.getZ(0)]; }
+  get gliding() { return !!this.glide; }
   private onDown = (e: PointerEvent) => {
     if (e.button !== 0) return;
     this.down = { x: e.clientX, y: e.clientY };
@@ -556,7 +673,9 @@ export class RigView {
     el.removeEventListener("pointermove", this.onPaint);
     el.removeEventListener("pointerup", this.onUp);
     el.removeEventListener("pointerleave", this.onLeave);
+    el.removeEventListener("wheel", this.onWheel, { capture: true });
     cancelAnimationFrame(this.hoverRaf);
+    cancelAnimationFrame(this.glideRaf);
     el.style.cursor = "";
     this.uncolour();
     this.gizmo.detach();
