@@ -102,6 +102,7 @@ import { readWatch, watchDirsFor } from "./watch.ts";
 import { readKitsFor } from "./kits.ts";
 import { REMOVE_CODE_MS, REMOVE_WORD, RemoveGate, type SelfRemover } from "../remove/self-remove.ts";
 import type { SiteTickets } from "./tickets.ts";
+import { saveTake, TAKE_MAX } from "./takes.ts";
 import { convert, etagMatches, findBlender, listProjects, madeGlbOf, modelAt, modelEtag, modelFoldersFile, previewOf, readModelProjects } from "./projects.ts";
 import { connectRepo, downloadOf, forgetRepo, listLinks, pullRepo, reposFileFor } from "./repos.ts";
 
@@ -367,6 +368,22 @@ export async function startHelperServer(opts: {
         try { rb = await body(req); } catch (e) { return send(res, 400, { ok: false, error: String((e as Error).message) }, cors); }
         const r = path === "/repos/connect" ? await connectRepo(rf, rb) : path === "/repos/pull" ? await pullRepo(rf, rb) : forgetRepo(rf, rb);
         return send(res, r.ok ? 200 : r.status, r, cors);
+      }
+      /* 🦴 RIGBENCH: a pose clip from Rig mode saved as a new take beside its model; never over a file (takes.ts). */
+      if (path === "/projects/take") {
+        if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": "POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); }
+        if (method !== "POST") return send(res, 405, { ok: false, error: "POST" }, cors);
+        const tq = new URL(req.url ?? "/", `http://127.0.0.1:${port}`).searchParams;
+        const model = modelAt(readModelProjects(opts.lanes ? modelFoldersFile(opts.lanes.file) : null, opts.modelHome), tq.get("project"), tq.get("path"));
+        if (!model) return send(res, 404, { ok: false, error: "no such model in that project" }, cors);
+        const parts: Buffer[] = [];
+        let size = 0;
+        try { for await (const c of req) { size += (c as Buffer).length; if (size > TAKE_MAX) return send(res, 413, { ok: false, error: "that take is too big" }, cors); parts.push(c as Buffer); } }
+        catch (e) { return send(res, 400, { ok: false, error: String((e as Error).message) }, cors); }
+        const saved = saveTake(model.file, Buffer.concat(parts));
+        if (!saved.ok) return send(res, saved.status, saved, cors);
+        const rel = (tq.get("path") ?? "").split("/").slice(0, -1).concat(saved.name).join("/");
+        return send(res, 200, { ok: true, name: saved.name, path: rel }, cors);
       }
       /* 📁 CPFILES: J's model folders (Lanterns), read-only, and a .blend opened through Blender in the background (projects.ts). */
       if (path === "/projects/models" || path === "/projects/model" || path === "/projects/blend" || path === "/projects/preview") {
