@@ -30,6 +30,8 @@ export function placesHooks(c: HookCtx) {
     place: (id: string, x = 0, z = 0) => live.get(id)?.stage?.placeState(x, z) ?? null,
     worldSize: (id: string, r?: number) => { const st = live.get(id)?.stage; if (st && typeof r === "number") st.setWorldSize(r); return st?.worldSize() ?? null; },
     bg: (b?: StageBg) => { if (b) setStageBg(b); return useFloatModels.getState().bg; },
+    /* 🕷 SPIDERACT (tests/spideract-page.mjs): what is behind and over the world now: the scene's own background colour (null = clear, so J's picked background shows) and its fog. */
+    air: (id: string) => { const sc = live.get(id)?.stage.scene as unknown as { background: { getHexString?: () => string } | null; fog: object | null } | undefined; return sc ? { background: sc.background?.getHexString ? `#${sc.background.getHexString()}` : null, fog: !!sc.fog } : null; },
     floor: (id: string) => live.get(id)?.stage.floorState() ?? null,
     /** The canvas as it is now (a PNG data URL), drawn fresh. */
     still: (id: string) => { const st = live.get(id)?.stage; if (!st) return null; st.draw(); return st.renderer.domElement.toDataURL("image/png"); },

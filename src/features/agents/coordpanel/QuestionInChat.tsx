@@ -19,6 +19,8 @@ import { iconOf } from "../chatLook";
 import { tweakAnswer } from "../askRow";
 import { useChatColour } from "../chatTone";
 import { DeleteQuestion } from "../inbox/DeleteQuestion";
+import { VerdictButtons } from "@/features/verdict/VerdictButtons";
+import { pickAnswer } from "@/features/verdict/verdictRules";
 
 export interface QuestionInChatProps {
   slides: Slide[];
@@ -141,8 +143,17 @@ function OneQuestion({ s, at, onBoard, tone, onShow, onChoose, onTweak, onDone, 
         </div>
       ) : null}
       <div style={{ display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
-        <button type="button" data-chat-question-choose={active ?? ""} disabled={!active || busy} title={active ? `Choose ${active.toUpperCase()}` : "Press a letter first: it shows on the board"} onClick={() => (multi ? active && flipPick(s.id, active) : void choose())}
-          style={{ ...btn("#46e08a", !!active), opacity: active ? 1 : 0.5 }}>{active ? (multi ? `${picks.includes(active) ? "− Unpick" : "＋ Pick"} ${active.toUpperCase()}` : `Choose ${active.toUpperCase()}`) : multi ? "Pick" : "Choose"}</button>
+        {/* 🧺 LEFTOVERS (👍 VERDICT's next piece): the option in view gets Pick · Bad attempt · Try again, like every
+            other place; a Pick answers through the old Choose path. Several picks keep their own ＋ Pick. */}
+        {active && !multi ? (
+          <VerdictButtons question={s.id} option={active} answer={false} disabled={busy} size="tiny" subject={`${s.title} ${options.find((x) => x.key === active)?.label ?? ""}`}
+            pickAttrs={{ "data-chat-question-choose": active }}
+            onSent={(l, w) => { if (l === "pick") void onChoose(s, s.kind === "question" ? pickAnswer(active, w) : active).then((r) => setSays(r || `Chose ${active.toUpperCase()}. ${chat?.code || "The chat"} hears it next.`)); }} />
+        ) : active && multi && !picks.includes(active) ? null : (
+          <button type="button" data-chat-question-choose={active ?? ""} disabled={!active || busy} title={active ? `Pick ${active.toUpperCase()}` : "Press a letter first: it shows on the board"} onClick={() => (multi ? active && flipPick(s.id, active) : void choose())}
+            style={{ ...btn("#46e08a", !!active), opacity: active ? 1 : 0.5 }}>{active ? `${picks.includes(active) ? "− Unpick" : "＋ Pick"} ${active.toUpperCase()}` : "Pick"}</button>
+        )}
+        {active && multi ? <VerdictButtons question={s.id} option={active} answer={false} disabled={busy} size="tiny" subject={`${s.title} ${options.find((x) => x.key === active)?.label ?? ""}`} onSent={(l) => { if (l === "pick" && !picks.includes(active)) flipPick(s.id, active); }} /> : null}
         {multi && picks.length ? <button type="button" data-chat-question-picks={picksAnswer(picks, keys)} disabled={busy} title="Send every pick as the answer" onClick={() => void sendPicks()} style={btn("#46e08a", true)}>Choose {picksAnswer(picks, keys).toUpperCase()}</button> : null}
         <button type="button" data-chat-question-tweak="" title={`Type in the line: it goes to ${from} with this question${active ? ` and ${active.toUpperCase()}` : ""}`} onClick={() => { setTweakOn((t) => !t); if (!tweakOn) { onTweak(at); setTimeout(() => ownRef.current?.focus(), 60); } }} style={btn(tone)}>Tweak</button>
         <button type="button" data-chat-question-skip="" disabled={busy} title={`Don't answer it: ${chat?.code || "the coordinator"} is told you skipped it`} onClick={() => void skip()} style={btn(tone)}>Skip</button>
