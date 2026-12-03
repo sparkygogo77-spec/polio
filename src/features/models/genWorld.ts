@@ -9,9 +9,10 @@
  */
 import * as THREE from "three";
 import { CHUNK, COLOURS, LAND_WATER, RADIUS, blockAt, chunksAround, columnDepth, heightAt, plantsOf, treesOf, type Ground } from "@/features/creatures/terrain";
-import { BLOCK_SHADED, GRASS_BLOCK, blockMaterial } from "./mcLook";
+import { BLOCK_SHADED, FLOWERS, GRASS_BLOCK, LOG_BOX, blockMaterial, flowerMaterial, leafMaterial } from "./mcLook";
+import { LOOK } from "./gameLook";
 import { genWorld, type World } from "@/features/world/world";
-import { CROSS, dropChunk, plantMaterial, waterMaterial } from "@/features/world/mesh";
+import { CROSS, dropChunk, plantMaterial, waterMaterial, wobble } from "@/features/world/mesh";
 /* 🌍 ONEWORLD: the water look and the plant cross live once in `world/mesh.ts` (placeWorld.ts shares them) */
 export { WATER, waterMaterial } from "@/features/world/mesh";
 
@@ -25,8 +26,10 @@ export class GenWorld {
   private chunks = new Map<string, THREE.Object3D>();
   /* 🖼 SHOWCASE: the game's cube look (`mcLook.ts`): face light in the vertex colours, matte */
   private blockMat = blockMaterial();
-  private leafMat = blockMaterial();
+  /* 🌿 SHADELOOK: cut-out leaves that sway and cast leafy shadows; tufts and flowers cut out too */
+  private leafMat = leafMaterial();
   private plantMat = plantMaterial();
+  private flowerMat = flowerMaterial();
   readonly water: THREE.Mesh | null = null;
   private at = "";
   built = 0;
@@ -121,30 +124,43 @@ export class GenWorld {
     const trees = treesOf(this.ground, cx, cz, this.seed);
     if (trees.length) {
       const logN = trees.reduce((s, t) => s + t.logs.length, 0), leafN = trees.reduce((s, t) => s + t.leaves.length, 0);
-      const logs = new THREE.InstancedMesh(BLOCK_SHADED, this.blockMat, logN), leaves = new THREE.InstancedMesh(BLOCK_SHADED, this.leafMat, leafN);
+      const logs = new THREE.InstancedMesh(LOG_BOX, this.blockMat, logN), leaves = new THREE.InstancedMesh(BLOCK_SHADED, this.leafMat, leafN);
       let a = 0, b = 0;
       for (const t of trees) {
         for (const [x, y, z] of t.logs) { m.makeTranslation(x + 0.5, y + 0.5, z + 0.5); logs.setMatrixAt(a, m); logs.setColorAt(a++, c.set(TREE_COLOUR[t.kind].log)); }
         for (const [x, y, z] of t.leaves) { m.makeTranslation(x + 0.5, y + 0.5, z + 0.5); leaves.setMatrixAt(b, m); leaves.setColorAt(b++, c.set(TREE_COLOUR[t.kind].leaf).offsetHSL(0, 0, ((((x * 5 + y * 3 + z * 7) % 5) + 5) % 5 - 2) * 0.02)); }
       }
-      for (const [im, name] of [[logs, "gen_logs"], [leaves, "gen_leaves"]] as const) { im.castShadow = false; im.receiveShadow = true; /* no shadow pass for trees: frames stay as fast as before */ im.computeBoundingSphere(); im.name = name; g.add(im); }
+      /* 🌿 SHADELOOK (J wants his game's tree shade back): trees cast again; when frames run slow the look steps down and leaves stop casting */
+      for (const [im, name] of [[logs, "gen_logs"], [leaves, "gen_leaves"]] as const) { im.castShadow = LOOK.leafShadows; im.receiveShadow = true; im.computeBoundingSphere(); im.name = name; g.add(im); }
     }
-    const plants = plantsOf(this.ground, cx, cz, this.seed);
-    const segs = plants.reduce((s, p) => s + p.tall, 0);
-    if (segs) {
-      const pm = new THREE.InstancedMesh(CROSS, this.plantMat, segs);
+    const plants: { kind: string; x: number; y: number; z: number; tall: number }[] = [...plantsOf(this.ground, cx, cz, this.seed)];
+    /* 🌿 SHADELOOK (his game's fields are full of short grass): a tuft on about one grass block in five that has nothing on it */
+    if (this.ground === "land") {
+      const taken = new Set(plants.map((p) => `${p.x},${p.z}`));
+      for (const t of trees) for (const [x, , z] of t.logs) taken.add(`${x},${z}`);
+      for (const col of cols) {
+        if (col.top !== COLOURS.grass || taken.has(`${col.x},${col.z}`)) continue;
+        const hsh = ((col.x * 73856093) ^ (col.z * 19349663) ^ this.seed * 83492791) >>> 0;
+        if (hsh % 100 < 20) plants.push({ kind: "grass", x: col.x, y: col.h, z: col.z, tall: 1 });
+      }
+    }
+    for (const [mat, pick, name] of [[this.plantMat, (k: string) => !FLOWERS.has(k), "gen_plants"], [this.flowerMat, (k: string) => FLOWERS.has(k), "gen_flowers"]] as const) {
+      const mine = plants.filter((p) => pick(p.kind));
+      const segs = mine.reduce((s, p) => s + p.tall, 0);
+      if (!segs) continue;
+      const pm = new THREE.InstancedMesh(CROSS, mat, segs);
       let q = 0;
-      for (const p of plants) for (let s = 0; s < p.tall; s++) {
+      for (const p of mine) for (let s = 0; s < p.tall; s++) {
         const wob = ((p.x * 31 + p.z * 17 + s * 7) % 9) / 40;
         m.makeTranslation(p.x + 0.5 + wob, p.y + s, p.z + 0.5 - wob);
         if (p.kind === "seagrass" || p.kind === "grass") m.scale(new THREE.Vector3(0.8, 0.7, 0.8));
-        else if (p.kind === "poppy" || p.kind === "dandelion" || p.kind === "cornflower" || p.kind === "oxeye") m.scale(new THREE.Vector3(0.45, 0.6, 0.45));
+        else if (FLOWERS.has(p.kind)) m.scale(new THREE.Vector3(0.7, 0.75, 0.7));
         pm.setMatrixAt(q, m);
-        c.set(PLANT_COLOUR[p.kind] ?? "#4a8a3a").offsetHSL(0, 0, s * 0.01);
+        c.set(PLANT_COLOUR[p.kind] ?? "#4a8a3a").offsetHSL(0, 0, s * 0.01 + wobble(p.x, s, p.z, 0.02));
         pm.setColorAt(q++, c);
       }
       pm.computeBoundingSphere();
-      pm.name = "gen_plants";
+      pm.name = name;
       g.add(pm);
     }
     this.built++;
@@ -158,7 +174,7 @@ export class GenWorld {
   dispose() {
     for (const o of this.chunks.values()) this.drop(o);
     this.chunks.clear();
-    this.blockMat.dispose(); this.leafMat.dispose(); this.plantMat.dispose();
+    this.blockMat.dispose(); this.leafMat.dispose(); this.plantMat.dispose(); this.flowerMat.dispose();
     if (this.water) { this.water.geometry.dispose(); (this.water.material as THREE.Material).dispose(); }
     this.group.removeFromParent();
   }

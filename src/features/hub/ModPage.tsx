@@ -38,6 +38,8 @@ import { VerdictButtons } from "@/features/verdict/VerdictButtons";
 import { pickAnswer } from "@/features/verdict/verdictRules";
 import mobTable from "@/data/mobset.json";
 import { CARD_PX, poseTile } from "@/features/models/poseTile";
+import { CardPlayer, playOnCard, stopCard, useCardPlay } from "./CardPlayer";
+import { clipLabel, firstClip, playableClips, playableTakes, SCENE_WORD, takeLabel } from "./cardPlay";
 
 const FeedView = React.lazy(() => import("@/features/feed/FeedView").then((m) => ({ default: m.FeedView })));
 
@@ -114,7 +116,7 @@ function openInView(mod: string, modName: string, f: LibFile, set: readonly LibF
 /** The newest .glb of a model (the sandbox draws .glb only). */
 const glbOf = (m: LibModel): LibFile | null => (m.cover?.ext === "glb" ? m.cover : m.anims.flatMap((a) => a.files).filter((f) => f.ext === "glb").sort((a, b) => b.at - a.at)[0] ?? null);
 /** J, 1 Dec: "put everything into a shaded simulation … it should open in the workspace not taking the whole page": the creature opens in the workspace's model window, in its own scene (`viewer.ts` `setWorld`, from the file's address). */
-const openSandbox = (mod: string, modName: string, m: LibModel) => { const s = shownFile(m); const f = s?.ext === "glb" ? s : glbOf(m); if (f) openInView(mod, modName, f, [f]); };
+const openSandbox = (mod: string, modName: string, m: LibModel, playing?: LibFile | null) => { const s = playing ?? shownFile(m); const f = s?.ext === "glb" ? s : glbOf(m); if (f) openInView(mod, modName, f, [f]); };
 
 const press: React.CSSProperties = { cursor: "pointer", transition: "transform 90ms ease, border-color 120ms ease" };
 const down = { onPointerDown: (e: React.PointerEvent<HTMLElement>) => { e.currentTarget.style.transform = "scale(0.97)"; }, onPointerUp: (e: React.PointerEvent<HTMLElement>) => { e.currentTarget.style.transform = ""; }, onPointerLeave: (e: React.PointerEvent<HTMLElement>) => { e.currentTarget.style.transform = ""; } };
@@ -191,6 +193,15 @@ function ModelCard({ mod, modName, m, tint, done, look }: { mod: string; modName
   const scene = sceneOf(m.id);
   /* 🏮 LANTERNWALL part 4: right-click marks it for a prompt (several at once); the tab comes up with its name in the line. */
   const marked = useMarks((s) => s.mod === mod && s.list.some((x) => x.id === m.id));
+  /* 🎬 ANIMPOLISH item 4: the takes play right here, from the picture's pose; one set open at a time shows every take. */
+  const play = useCardPlay((s) => (s.card === m.id ? s : null));
+  const [openSet, setOpenSet] = React.useState<string | null>(null);
+  const allFiles = m.anims.flatMap((a) => a.files);
+  const playingFile = play ? allFiles.find((f) => modelUrl(mod, f.path) === play.url) ?? (shown && modelUrl(mod, shown.path) === play.url ? shown : null) : null;
+  const playTake = (f: LibFile) => playOnCard(m.id, modelUrl(mod, f.path), play?.clip ?? null);
+  const clips = play ? playableClips(play.clips) : [];
+  /* Once a take's clips are known, it starts moving: the one playing now if it has it, else its walk, idle or first. */
+  React.useEffect(() => { if (play && clips.length && (!play.clip || !clips.includes(play.clip))) { const c = firstClip(clips, play.clip); if (c) playOnCard(m.id, play.url!, c); } }, [play?.url, clips.join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
   const onMark = (e: React.MouseEvent) => { e.preventDefault(); e.stopPropagation(); markModel(mod, { id: m.id, name: m.name, ...(m.cover ? { path: m.cover.path } : {}) }, modName); };
   return (
     <div data-hub-model={m.id} data-card-style={look.style} data-marked={marked ? "" : undefined} data-done={done ? "" : undefined} onContextMenu={onMark}
@@ -198,7 +209,7 @@ function ModelCard({ mod, modName, m, tint, done, look }: { mod: string; modName
       style={{ ...frameOf(look), opacity: done ? 0.7 : 1, ...(marked ? { borderColor: LAMP, boxShadow: `0 0 0 2px ${LAMP}, 0 0 22px ${LAMP}66` } : {}) }}>
       <button type="button" data-hub-model-open={m.id} disabled={!m.cover} title={m.cover ? `Open ${m.name} in the Model view` : `${m.name}: no file yet`} onClick={() => shown && openInView(mod, modName, shown, m.anims.flatMap((a) => a.files).length ? m.anims.flatMap((a) => a.files) : [shown])} {...down}
         style={{ ...press, position: "relative", padding: 0, border: "none", background: "transparent", cursor: m.cover ? "pointer" : "default", borderRadius: inner, overflow: "hidden" }}>
-        <CardPic mod={mod} f={shown} tint={tint} />
+        {play?.url ? <CardPlayer url={play.url} clip={play.clip} /> : <CardPic mod={mod} f={shown} tint={tint} />}
         {poster ? (
           <span data-card-poster-name="" style={{ position: "absolute", left: 0, right: 0, bottom: 0, display: "flex", flexDirection: "column", padding: "28px 12px 10px", textAlign: "left", background: "linear-gradient(transparent, rgba(4,3,12,0.92))" }}>
             <span style={{ color: INK, font: `800 16px ${SANS}` }}>{m.name}</span>
@@ -224,18 +235,46 @@ function ModelCard({ mod, modName, m, tint, done, look }: { mod: string; modName
         </div>
       ) : null}
       {m.kind === "Creature" ? (
-        <button type="button" data-hub-scene={m.id} disabled={!glb} title={glb ? `Open ${m.name} in its scene (${scene.label}${scene.wanted ? `; wanted: ${scene.wanted}` : ""}) to judge its size and play it` : `${m.name}: no .glb yet to put in a scene`} onClick={() => openSandbox(mod, modName, m)} {...down}
-          style={{ ...press, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, height: 30, borderRadius: 9, border: `1px solid ${glb ? tint : EDGE}`, background: glb ? `${tint}22` : "transparent", color: glb ? INK : DIM, font: `700 13px ${SANS}`, cursor: glb ? "pointer" : "default" }}><Mountain size={14} />In its scene · {scene.label}</button>
+        <button type="button" data-hub-scene={m.id} disabled={!glb} title={glb ? `Open ${playingFile ? playingFile.name : m.name} in its scene (${scene.label}${scene.wanted ? `; wanted: ${scene.wanted}` : ""}) to judge its size and play it` : `${m.name}: no .glb yet to put in a scene`} onClick={() => openSandbox(mod, modName, m, playingFile)} {...down}
+          style={{ ...press, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, height: 30, borderRadius: 9, border: `1px solid ${glb ? tint : EDGE}`, background: glb ? `${tint}22` : "transparent", color: glb ? INK : DIM, font: `700 13px ${SANS}`, cursor: glb ? "pointer" : "default" }}><Mountain size={14} />{SCENE_WORD}</button>
+      ) : null}
+      {m.kind === "Creature" && play ? (
+        <div data-hub-card-clips={m.id} style={{ display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
+          {clips.length ? clips.map((c) => (
+            <button key={c} type="button" data-hub-card-clip={c} aria-pressed={play.clip === c} title={`Play ${c} here, looping, from the pose it is in now`} onClick={() => playOnCard(m.id, play.url!, c)} {...down}
+              style={{ ...press, height: 22, padding: "0 8px", borderRadius: 11, border: `1px solid ${play.clip === c ? tint : `${tint}44`}`, background: play.clip === c ? `${tint}33` : "transparent", color: play.clip === c ? INK : DIM, font: `600 11px ${SANS}` }}>{clipLabel(c)}</button>
+          )) : <span style={{ color: DIM, font: `500 11px ${SANS}` }}>loading its moves…</span>}
+          <button type="button" data-hub-card-stop={m.id} title="Stop: back to the picture" onClick={stopCard} {...down}
+            style={{ ...press, marginLeft: "auto", height: 22, padding: "0 8px", borderRadius: 11, border: `1px solid ${EDGE}`, background: "transparent", color: DIM, font: `700 11px ${SANS}` }}>Stop</button>
+        </div>
       ) : null}
       {m.kind === "Creature" ? (
-        <div data-hub-model-anims="" className="no-bars" style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 150, overflowY: "auto" }}>
+        <div data-hub-model-anims="" className="no-bars" style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: openSet ? 260 : 150, overflowY: "auto" }}>
           {statesOf(m).map(({ state, sets }) => (
             <div key={state.id} data-hub-state={state.id} data-made={sets.length ? "" : undefined} style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
               <span style={{ width: 78, flex: "none", color: sets.length ? INK : DIM, font: `700 11px ${SANS}` }}>{state.label}</span>
-              {sets.length ? sets.map((a) => (
-                <button key={a.id} type="button" data-hub-anim={a.id} disabled={!a.open} title={`${a.name}: ${a.count} takes; opens the newest`} onClick={() => a.open && openInView(mod, modName, a.open, a.files)} {...down}
-                  style={{ ...press, display: "flex", alignItems: "center", gap: 5, height: 24, padding: "0 8px", borderRadius: 12, border: `1px solid ${tint}55`, background: "rgba(8,6,20,0.55)", color: INK, font: `600 11px ${SANS}` }}><Play size={10} />{a.name}<span style={{ color: DIM }}>{a.count}</span></button>
-              )) : (
+              {sets.length ? sets.map((a) => {
+                const takes = playableTakes(a.files);
+                const isOpen = openSet === a.id;
+                return (
+                  <React.Fragment key={a.id}>
+                    <button type="button" data-hub-anim={a.id} aria-expanded={isOpen} disabled={!takes.length && !a.open} title={takes.length ? `${a.name}: ${takes.length} takes; press to list them all and play the newest here` : `${a.name}: no .glb to play here; opens the newest`}
+                      onClick={() => { if (!takes.length) { if (a.open) openInView(mod, modName, a.open, a.files); return; } setOpenSet(isOpen ? null : a.id); if (!isOpen) playTake(takes[0]!); }} {...down}
+                      style={{ ...press, display: "flex", alignItems: "center", gap: 5, height: 24, padding: "0 8px", borderRadius: 12, border: `1px solid ${isOpen ? tint : `${tint}55`}`, background: "rgba(8,6,20,0.55)", color: INK, font: `600 11px ${SANS}` }}><Play size={10} />{a.name}<span style={{ color: DIM }}>{a.count}</span></button>
+                    {isOpen ? (
+                      <span data-hub-takes={a.id} style={{ display: "flex", flexWrap: "wrap", gap: 4, width: "100%" }}>
+                        {takes.map((f) => {
+                          const on = playingFile?.path === f.path;
+                          return (
+                            <button key={f.path} type="button" data-hub-take={f.path} aria-pressed={on} title={`Play ${f.name} here, from the pose it is in`} onClick={() => playTake(f)} {...down}
+                              style={{ ...press, height: 22, padding: "0 8px", borderRadius: 11, border: `1px solid ${on ? tint : EDGE}`, background: on ? `${tint}33` : "transparent", color: on ? INK : DIM, font: `600 11px ${SANS}` }}>{takeLabel(f.name, m.name)}</button>
+                          );
+                        })}
+                      </span>
+                    ) : null}
+                  </React.Fragment>
+                );
+              }) : (
                 <button type="button" data-hub-state-start={state.id} title={`No ${state.label.toLowerCase()} animation yet: press to ask for one`} onClick={() => ask(`Make the ${m.name} ${state.label.toLowerCase()} animation (Lanterns): `)()} {...down}
                   style={{ ...press, display: "flex", alignItems: "center", gap: 4, height: 24, padding: "0 8px", borderRadius: 12, border: `1px dashed ${EDGE}`, background: "transparent", color: DIM, font: `600 11px ${SANS}` }}><Plus size={10} />not made yet</button>
               )}
