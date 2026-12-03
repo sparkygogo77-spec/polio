@@ -248,7 +248,69 @@ export class Rig {
     v1.copy(b.position).sub(this.restP(i, v2)).applyQuaternion(rp);
     v1.setComponent(this.mirrorAxis, -v1.getComponent(this.mirrorAxis));
     t.position.copy(v1.applyQuaternion(q3.copy(rm).invert())).add(this.restP(j, v2));
+    /* The same resize, measured from each one's own rest size. */
+    for (let c = 0; c < 3; c++) t.scale.setComponent(c, (this.rest[j * N + 7 + c]! * b.scale.getComponent(c)) / (this.rest[i * N + 7 + c] || 1));
     this.clamp(j);
+  }
+  /** How big a bone (and what hangs on it) is beside its rest size: 1 = as made. Along its own x, y, z. */
+  sized(i: number): [number, number, number] {
+    const b = this.bones[i], o = i * N + 7;
+    return b ? [b.scale.x / (this.rest[o] || 1), b.scale.y / (this.rest[o + 1] || 1), b.scale.z / (this.rest[o + 2] || 1)] : [1, 1, 1];
+  }
+  /** Resizes a bone to `x` times its rest size (one number: all three ways the same). */
+  setSized(i: number, x: number, y = x, z = x) {
+    const b = this.bones[i], o = i * N + 7;
+    if (!b) return;
+    const fit = (v: number) => Math.min(20, Math.max(0.05, v));
+    b.scale.set(this.rest[o]! * fit(x), this.rest[o + 1]! * fit(y), this.rest[o + 2]! * fit(z));
+    this.settle(i);
+  }
+  /** The bones whose size is not their rest size now (a saved take writes these into the file). */
+  resized(): { bone: number; scale: [number, number, number] }[] {
+    const out: { bone: number; scale: [number, number, number] }[] = [];
+    this.bones.forEach((b, i) => { if (this.sized(i).some((f) => Math.abs(f - 1) > 1e-4)) out.push({ bone: i, scale: [b.scale.x, b.scale.y, b.scale.z] }); });
+    return out;
+  }
+  /**
+   * The hitbox: one capsule a bone, as the model is now (pose and sizes counted in), in the model's own space (its
+   * root at 0, unturned). The shape ⚙ PHYSICS takes (`BoneSpec` in physics/api.ts: name, parent, a, b, radius), so
+   * `creature.reshape(rig.hitboxes())` makes the solid body match what J resized. A part's capsule wraps its own
+   * meshes; a skeleton's bone runs to its first child, a fifth as thick as it is long.
+   */
+  hitboxes(): { name: string; parent: number; a: [number, number, number]; b: [number, number, number]; radius: number }[] {
+    this.root.updateWorldMatrix(true, true);
+    const inv = new THREE.Matrix4().copy(this.root.matrixWorld).invert();
+    const box = new THREE.Box3(), part = new THREE.Box3(), size = new THREE.Vector3(), mid = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3();
+    const arr = (v: THREE.Vector3) => v.toArray() as [number, number, number];
+    return this.bones.map((bone, i) => {
+      let radius = 0;
+      if (this.kind === "parts") {
+        /* Its own meshes only (what hangs on a child part belongs to that part), measured in the model's space. */
+        box.makeEmpty();
+        const own = (o: THREE.Object3D) => {
+          const m = o as THREE.Mesh;
+          if (m.isMesh && m.geometry) { if (!m.geometry.boundingBox) m.geometry.computeBoundingBox(); part.copy(m.geometry.boundingBox!).applyMatrix4(m1.multiplyMatrices(inv, m.matrixWorld)); box.union(part); }
+          for (const c of o.children) if (!this.has.has(c)) own(c);
+        };
+        own(bone);
+        if (!box.isEmpty()) {
+          box.getSize(size); box.getCenter(mid);
+          const long = size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
+          const across = [0, 1, 2].filter((c) => c !== long).map((c) => size.getComponent(c));
+          radius = Math.max(1e-4, (across[0]! + across[1]!) / 4);
+          const half = Math.max(0, size.getComponent(long) / 2 - radius);
+          a.copy(mid); b.copy(mid);
+          a.setComponent(long, mid.getComponent(long) - half); b.setComponent(long, mid.getComponent(long) + half);
+          return { name: bone.name, parent: this.parent[i]!, a: arr(a), b: arr(b), radius };
+        }
+      }
+      a.setFromMatrixPosition(bone.matrixWorld).applyMatrix4(inv);
+      const kid = this.children(i)[0];
+      if (kid !== undefined) b.setFromMatrixPosition(this.bones[kid]!.matrixWorld).applyMatrix4(inv); else b.copy(a);
+      const s = this.sized(i);
+      radius = Math.max(1e-4, a.distanceTo(b) * 0.2 * ((s[0] + s[1] + s[2]) / 3 || 1));
+      return { name: bone.name, parent: this.parent[i]!, a: arr(a), b: arr(b), radius };
+    });
   }
   /** One bone back to its rest pose (its twin too while Mirror is on). */
   resetBone(i: number) {

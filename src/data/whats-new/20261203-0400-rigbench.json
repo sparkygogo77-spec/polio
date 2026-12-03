@@ -22,6 +22,20 @@
       "open": [],
       "in": "Models › any model › Rig › the bar at the bottom",
       "explain": "Saving beside the model needs the Helper restarted once; until then the take comes down as a download."
+    },
+    {
+      "words": "Live in Rig: the model plays and you watch its skeleton move with it. Press a bone to hold it still and pose",
+      "where": "[data-model-rig]",
+      "open": [],
+      "in": "Models › any model › Rig › Live",
+      "explain": "\"atleast let me see in the workspace the live rigging\""
+    },
+    {
+      "words": "Resize any part in Rig (the Size slider, or the Size handle) and its hitbox follows: Hitbox draws the solid shape in green. Save take keeps the new sizes",
+      "where": "[data-model-rig]",
+      "open": [],
+      "in": "Models › any model › Rig › pick a part › Size",
+      "explain": "\"I should be able to resize any part of a model here once im done, ITS HITBOX SHOULD MATCH IN THE RIGGING SYSTEM\""
     }
   ],
   "removed": []
