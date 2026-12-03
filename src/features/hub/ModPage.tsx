@@ -34,6 +34,8 @@ import { MOD_SECTIONS, modLibrary, questionsFor, sceneOf, statesOf, type AnimSet
 import { openModel as openWorkspaceModel } from "@/features/models/float/open";
 import { groupAnimations, shownSets, type AnimGroup } from "./animGroups";
 import { FirstPersonCard, FpClipLinks, fpClipsFor } from "./FirstPerson";
+import { VerdictButtons } from "@/features/verdict/VerdictButtons";
+import { pickAnswer } from "@/features/verdict/verdictRules";
 import mobTable from "@/data/mobset.json";
 import { CARD_PX, poseTile } from "@/features/models/poseTile";
 
@@ -407,7 +409,11 @@ function AskRow({ q, look, tint, base, open, onFlip }: { q: AskedQ & Partial<Dec
             {options.map((o) => (
               <button key={o.key} type="button" data-hub-letter={o.key} aria-pressed={picks.includes(o.key)} onClick={() => pick(o.key)} {...down} style={{ ...btn(picks.includes(o.key)), width: 30, padding: 0 }}>{o.key.toUpperCase()}</button>
             ))}
-            {options.length ? (
+            {/* 🧺 LEFTOVERS (👍 VERDICT's next piece): one option chosen gets Pick · Bad attempt · Try again; Pick sends it. */}
+            {options.length && !multi && chosen ? (
+              <VerdictButtons question={q.id} option={chosen} answer={false} disabled={busy} size="tiny" subject={`${q.question ?? ""} ${options.find((o) => o.key === chosen)?.label ?? ""}`}
+                pickAttrs={{ "data-hub-choose": chosen }} onSent={(l, w) => { if (l === "pick") void send(pickAnswer(chosen, w)); }} />
+            ) : options.length ? (
               <button type="button" data-hub-choose={chosen} disabled={!chosen || busy} onClick={() => void send(chosen)} {...down} style={{ ...btn(!!chosen), opacity: chosen ? 1 : 0.5 }}>{chosen ? `Choose ${chosen.toUpperCase()}` : multi ? "Pick one or more" : "Pick one"}</button>
             ) : null}
             <button type="button" data-hub-line={q.id} title="Type a line about this one" onClick={() => ask(`About "${q.question || q.id}"${q.about ? ` (${q.about})` : ""}: `)()} {...down} style={btn(false)}>+ line</button>
