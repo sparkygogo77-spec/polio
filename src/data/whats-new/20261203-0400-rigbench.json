@@ -1,0 +1,28 @@
+{
+  "commit": "lane",
+  "at": "2026-12-03T04:00:00Z",
+  "added": [
+    {
+      "words": "Rig: the model viewer is now a rigging workspace. Press Rig, press a dot on the model to pick a bone, drag a ring to turn it",
+      "where": "[data-model-rig]",
+      "open": [],
+      "in": "Models › any model › Rig (bottom row)",
+      "explain": "\"create rigging software … the model viewer sandbox we have now should be our rigging workspace, make it full fledged but as comprehensive and intuitive as any beginner would want it to be\""
+    },
+    {
+      "words": "Rig works on your block creatures too: each moving part is a bone. Reach bends a whole leg from its tip, Mirror poses the other side, Limits stop a joint, Undo is always there",
+      "where": "[data-model-rig]",
+      "open": [],
+      "in": "Models › any model › Rig",
+      "explain": "A four-step guide runs the first time; every tool says what it does in one line."
+    },
+    {
+      "words": "Key keeps a pose at a time; two keys make a clip you can play. Save take writes it into a new file beside the model (name.rig-01.glb). The model's own file is never changed",
+      "where": "[data-model-rig]",
+      "open": [],
+      "in": "Models › any model › Rig › the bar at the bottom",
+      "explain": "Saving beside the model needs the Helper restarted once; until then the take comes down as a download."
+    }
+  ],
+  "removed": []
+}

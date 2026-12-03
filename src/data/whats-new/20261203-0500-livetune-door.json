@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-03T05:00:00Z",
+  "added": [
+    {
+      "words": "🎛 A chat can now change a sandbox setting on your Builder from its own window: you watch it move, Tune shows which chat did it, and Undo takes it back. Needs the Helper updated once",
+      "where": "[data-tune-toggle]",
+      "open": [],
+      "in": "Model view (a creature's sandbox), Tune",
+      "explain": "Before, a chat could only tell you which slider to move. Now it moves it while you look, and you keep the last word."
+    }
+  ],
+  "removed": []
+}

@@ -32,6 +32,7 @@ import { Mind } from "@/features/creatures/mind";
 import { type Fish, type School } from "@/features/creatures/fish";
 import { freshStatus, hit, type Status } from "@/features/creatures/status";
 import { Flyer } from "./fly";
+import type { GameArm } from "@/features/playtest/arm";
 import { type Look, type FollowCode, type ReplayFrame } from "./stage/common";
 import { type Kit, takeKit, giveKit, freeScene } from "./stage/kit";
 import * as camera from "./stage/camera";
@@ -43,6 +44,7 @@ import * as flycam from "./stage/flycam";
 import * as guests from "./stage/guests";
 import * as fights from "./stage/fights";
 import * as senses from "./stage/senses";
+import * as gaze from "./stage/gaze";
 export { type ViewName, type Look, type CameraInfo, type FollowCode, FOLLOWS, type TakeTime, takeTimeOf, EYE, type CarriedView, FIRST_FOV, THIRD, followOfName, fpsOfTimes, partName, fitBox } from "./stage/common";
 
 
@@ -139,7 +141,7 @@ export class ModelStage {
    */
   life: {
     r: () => number; sort: ReturnType<typeof sortClips>; motion: string; floor: boolean; home: THREE.Vector3; reach: number;
-    forward: number; heading: number; speed: number; state: "move" | "rest"; target: [number, number] | null; restLeft: number; actLeft: number;
+    forward: number; face: number; heading: number; speed: number; state: "move" | "rest"; target: [number, number] | null; restLeft: number; actLeft: number;
     base: THREE.AnimationAction | null; baseName: string; inPlace: Map<string, THREE.AnimationClip>; layer: THREE.AnimationMixer;
     layers: Map<string, THREE.AnimationAction>; auto: boolean; travelled: number;
     /** 🕷 SPIDERACT: eating while it walks on (J: "it should MOVE independently of EATING"): the eat clip, seconds left. */
@@ -248,6 +250,8 @@ export class ModelStage {
     this.renderer.domElement.addEventListener("wheel", this.onWheel, { capture: true, passive: false });
     this.renderer.domElement.addEventListener("dblclick", this.onDouble);
     this.renderer.domElement.addEventListener("pointerup", this.onUp);
+    this.renderer.domElement.addEventListener("pointermove", this.onMove);
+    this.renderer.domElement.addEventListener("pointerleave", this.onLeave);
     this.ro = new ResizeObserver(() => { this.canvasAt = null; this.resize(); });
     this.ro.observe(host);
     this.resize();
@@ -285,7 +289,7 @@ export class ModelStage {
       if (this.pingMark) this.stepPing(real);
       if (this.guests.length) this.cullFar();
       /* 🌊 SIMVIEW3: its head turns to face you (or what it fights); the fish school round it. */
-      if (this.world && this.mainHead && this.life && !this.paused) { this.root?.updateMatrixWorld(true); const foe = this.mainTask?.foe.at(); this.mainHead.apply(this.life.heading, foe ?? (this.followId === "main" ? this.camera.position : this.mainLook), real); }
+      if (this.world && this.mainHead && this.life && !this.paused) { this.root?.updateMatrixWorld(true); const foe = this.mainTask?.foe.at(); this.mainHead.apply(this.life.heading, foe ?? this.gazeOf("main") ?? this.mainLook, real); }
       if (this.thoughts) this.drawThoughts();
       if (this.fish && !this.paused) this.stepFishNow(real);
       /* Drawn only when something moved: a pass of two thousand meshes would otherwise hold the page every frame. */
@@ -360,6 +364,11 @@ export class ModelStage {
   mainHold = 0;
   mainWas = "rest";
   mainLook: THREE.Vector3 | null = null;
+  /** 👀 LOOKCURSOR: the pointer over the view (its ground spot found when asked), and who you sent somewhere (looks free until). */
+  cursor: { x: number; y: number; at: number; spot: THREE.Vector3 | null; cam: string } | null = null;
+  freeUntil = new Map<string, number>();
+  private onMove = (e: PointerEvent) => { this.setCursor(e.clientX, e.clientY); };
+  private onLeave = () => { this.setCursor(null); };
   stepMainMind(...a: Parameters<typeof life.stepMainMind>) { return life.stepMainMind.call(this, ...a); }
   mainSense(...a: Parameters<typeof life.mainSense>) { return life.mainSense.call(this, ...a); }
   mainEnact(...a: Parameters<typeof life.mainEnact>) { return life.mainEnact.call(this, ...a); }
@@ -595,6 +604,12 @@ export class ModelStage {
   standMain(...a: Parameters<typeof life.standMain>) { return life.standMain.call(this, ...a); }
   groundAt(...a: Parameters<typeof places.groundAt>) { return places.groundAt.call(this, ...a); }
   oneWorld(...a: Parameters<typeof places.oneWorld>) { return places.oneWorld.call(this, ...a); }
+  setCursor(...a: Parameters<typeof gaze.setCursor>) { return gaze.setCursor.call(this, ...a); }
+  cursorSpot(...a: Parameters<typeof gaze.cursorSpot>) { return gaze.cursorSpot.call(this, ...a); }
+  freeLook(...a: Parameters<typeof gaze.freeLook>) { return gaze.freeLook.call(this, ...a); }
+  lookingFree(...a: Parameters<typeof gaze.lookingFree>) { return gaze.lookingFree.call(this, ...a); }
+  gazeOf(...a: Parameters<typeof gaze.gazeOf>) { return gaze.gazeOf.call(this, ...a); }
+  gazeState(...a: Parameters<typeof gaze.gazeState>) { return gaze.gazeState.call(this, ...a); }
   setSize(...a: Parameters<typeof places.setSize>) { return places.setSize.call(this, ...a); }
   sizeNow(...a: Parameters<typeof places.sizeNow>) { return places.sizeNow.call(this, ...a); }
   setPace(f: number) { if (this.mixer) this.mixer.timeScale = Math.max(0, f); this.dirty = true; }
@@ -648,6 +663,7 @@ export class ModelStage {
   /** Draws one frame: through the true light when floating. */
   draw() {
     this.prepare();
+    this.playDress();
     this.counts.drawn++;
     /* ⚔ FIGHTS: the camera shake, a jolt that dies away (up and down more than sideways, like a heavy footfall). */
     const shaking = this.shakeAmp > 0.001;
@@ -681,6 +697,14 @@ export class ModelStage {
   /** In a sandbox world (Play walks in it; without one Play opens its own block world). */
   get sandboxed() { return !!this.world; }
   cameraPose(...a: Parameters<typeof flycam.cameraPose>) { return flycam.cameraPose.call(this, ...a); }
+  /** 🎬 ANIMPLAY: Play in the sandbox: your arm, the rings asked for or not, and what was hidden last frame. */
+  playArm: GameArm | null = null;
+  playRings = false;
+  playHid: boolean | null = null;
+  playDress(...a: Parameters<typeof flycam.playDress>) { return flycam.playDress.call(this, ...a); }
+  setPlayFov(...a: Parameters<typeof flycam.setPlayFov>) { return flycam.setPlayFov.call(this, ...a); }
+  setPlayRings(...a: Parameters<typeof flycam.setPlayRings>) { return flycam.setPlayRings.call(this, ...a); }
+  playState(...a: Parameters<typeof flycam.playState>) { return flycam.playState.call(this, ...a); }
   setFollow(...a: Parameters<typeof flycam.setFollow>) { return flycam.setFollow.call(this, ...a); }
   body(...a: Parameters<typeof flycam.bodyStage>) { return flycam.bodyStage.call(this, ...a); }
 
@@ -843,6 +867,7 @@ export class ModelStage {
 
   dispose() {
     this.flyer?.end();
+    this.playArm?.dispose();
     for (const d of this.labels.values()) d.remove();
     this.labels.clear();
     this.disposed = true;
@@ -863,6 +888,8 @@ export class ModelStage {
     this.renderer.domElement.removeEventListener("wheel", this.onWheel, { capture: true });
     this.renderer.domElement.removeEventListener("dblclick", this.onDouble);
     this.renderer.domElement.removeEventListener("pointerup", this.onUp);
+    this.renderer.domElement.removeEventListener("pointermove", this.onMove);
+    this.renderer.domElement.removeEventListener("pointerleave", this.onLeave);
     this.controls.dispose();
     this.restoreLooks();
     freeScene(this.scene, this.kit.env);

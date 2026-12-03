@@ -18,6 +18,7 @@ import type { PlayStage } from "./PlayStage";
 import { modelUrl, useModelFolders } from "@/features/agents/coordpanel/files/data";
 import { nextUntested, takesOf, testedTakes, tickTake, type Take } from "./takes";
 import { WORLD_LOOKS, keptLook, type WorldLookId } from "./world";
+import { FOV_MAX, FOV_MIN, keptFov } from "./fov";
 /* 🕷 SPIDERBOX: the creature sandbox opens from the menu, in the same box. */
 const CreatureBox = React.lazy(() => import("@/features/creatures/CreatureBox").then((m) => ({ default: m.CreatureBox })));
 /** 🔦 FPLAB4: the held-item view's panel (item, grip, clips, takes), loaded when that view is on. */
@@ -79,6 +80,7 @@ export function Playtest({ onClose, first = "tower", take, lab = false }: {
   const [labOn, setLabOn] = React.useState(lab);
   const [playStage, setPlayStage] = React.useState<PlayStage | null>(null);
   const [look, setLook] = React.useState<WorldLookId>(() => (typeof window === "undefined" ? "soft" : keptLook()));
+  const [fov, setFov] = React.useState(() => keptFov());
   const wasLocked = React.useRef(false);
   React.useEffect(() => { if (wasLocked.current && !locked) setMenuOn(true); wasLocked.current = locked; }, [locked]);
   /* 💬 QHUB7: "Esc for the menu" while the game does not hold the mouse too (the browser keeps that Esc for itself
@@ -88,8 +90,10 @@ export function Playtest({ onClose, first = "tower", take, lab = false }: {
   menuRef.current = menuOn;
   React.useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || menuRef.current || stage.current?.locked()) return;
+      if (e.key !== "Escape" || stage.current?.locked()) return;
       e.stopImmediatePropagation();
+      /* 🎞 ANIMAUDIT (J, 3 Dec: Esc frees the mouse, Esc again plays on): with the menu up, Esc is its Play button. */
+      if (menuRef.current) { if (!e.repeat) stage.current?.lock(); return; }
       setMenuOn(true);
     };
     window.addEventListener("keydown", key, true);
@@ -239,6 +243,12 @@ export function Playtest({ onClose, first = "tower", take, lab = false }: {
               <button key={l.id} type="button" data-playtest-world={l.id} aria-pressed={look === l.id} className="tactile" style={{ ...chip, background: look === l.id ? ON : "rgba(255,255,255,.08)" }} onClick={() => { stage.current?.setLook(l.id); setLook(l.id); }}>{l.label}</button>
             ))}
           </div>
+          {/* 🎬 ANIMPLAY (J, 3 Dec: "Fov is wrong"): the game's field of view: 70 is Minecraft's Normal, 110 its Quake Pro. */}
+          <label data-playtest-fov="" className="flex items-center gap-2" style={{ marginTop: 8 }} title="Field of view, as in Minecraft's options (double-click for 70)" onDoubleClick={() => setFov(stage.current?.setFov(70) ?? 70)}>
+            <span style={{ opacity: 0.7 }}>FOV</span>
+            <input type="range" data-playtest-fov-slider="" min={FOV_MIN} max={FOV_MAX} step={1} value={fov} style={{ flex: 1, height: 12, accentColor: "#5dffa8" }} onChange={(e) => setFov(stage.current?.setFov(Number(e.target.value)) ?? Number(e.target.value))} />
+            <b data-playtest-fov-value="" style={{ width: 86, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{fov}°{fov === 70 ? " Normal" : fov === 110 ? " Quake Pro" : ""}</b>
+          </label>
           <div className="flex flex-wrap items-center gap-1" style={{ marginTop: 8 }}>
             {(["takes", "controls", "shaders"] as const).map((p) => (
               <button key={p} type="button" data-playtest-page={p} aria-pressed={page === p} className="tactile" style={{ ...chip, background: page === p ? ON : "rgba(255,255,255,.08)" }} onClick={() => setPage(p)}>{p === "takes" ? "Takes" : p === "controls" ? "Controls" : "Shaders"}</button>
