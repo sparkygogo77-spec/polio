@@ -152,3 +152,28 @@ export function nearFlesh(b: Bodied, p: V3c): { d: number; q: V3c } {
   for (const c of worldCaps(b)) { const [a0, a1] = ends(c), k = nearestOnSeg(p, a0, a1), e = dist(p, k) - c[6]; if (e < d) { d = e; q = k; } }
   return { d, q };
 }
+
+/**
+ * 👁 SIGHT (🔮 FABLEVIEW #6: "one Body per creature (capsules from the skeleton) for ground, contact, senses"): a
+ * creature's one body in the world: its capsules (round each bone of its skeleton; round each part when it has none;
+ * one upright capsule when nothing was read), where it is lowest and highest, its middle and its reach across the
+ * ground. Contact (`separateBodies`), sight (what blocks an eye, where another is seen) and the ground gap all read it.
+ */
+export type Body = { id: string; from: "skeleton" | "parts" | "circle"; caps: Cap[]; low: number; high: number; mid: V3c; r: number };
+export function bodyFrom(id: string, f: Bodied, from: Body["from"]): Body {
+  const caps = worldCaps(f);
+  let low = Infinity, high = -Infinity, sx = 0, sy = 0, sz = 0, r = 0;
+  for (const c of caps) {
+    low = Math.min(low, Math.min(c[1], c[4]) - c[6]); high = Math.max(high, Math.max(c[1], c[4]) + c[6]);
+    sx += (c[0] + c[3]) / 2; sy += (c[1] + c[4]) / 2; sz += (c[2] + c[5]) / 2;
+  }
+  const n = Math.max(1, caps.length), mid: V3c = [sx / n, sy / n, sz / n];
+  for (const c of caps) r = Math.max(r, Math.hypot(c[0] - mid[0], c[2] - mid[2]) + c[6], Math.hypot(c[3] - mid[0], c[5] - mid[2]) + c[6]);
+  return { id, from: f.caps?.length ? from : "circle", caps, low, high, mid, r };
+}
+/** How far its lowest flesh is over the ground under each capsule's ends (0: touching; negative: in the ground). */
+export function groundGap(b: Body, ground: (x: number, z: number) => number | null): number | null {
+  let best = Infinity;
+  for (const c of b.caps) for (const [x, y, z] of [[c[0], c[1], c[2]], [c[3], c[4], c[5]]] as V3c[]) { const g = ground(x, z); if (g !== null) best = Math.min(best, y - c[6] - g); }
+  return best === Infinity ? null : best;
+}

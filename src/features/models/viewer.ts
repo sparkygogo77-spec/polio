@@ -486,6 +486,12 @@ export class ModelStage {
     return f;
   }
   perceivedBy(...a: Parameters<typeof senses.perceivedBy>) { return senses.perceivedBy.call(this, ...a); }
+  sightBlock(...a: Parameters<typeof senses.sightBlock>) { return senses.sightBlock.call(this, ...a); }
+  bodyNow(...a: Parameters<typeof senses.bodyNow>) { return senses.bodyNow.call(this, ...a); }
+  bodyState(...a: Parameters<typeof senses.bodyState>) { return senses.bodyState.call(this, ...a); }
+  senseFields(...a: Parameters<typeof senses.senseFields>) { return senses.senseFields.call(this, ...a); }
+  senseFieldsAt(...a: Parameters<typeof senses.senseFieldsAt>) { return senses.senseFieldsAt.call(this, ...a); }
+  sightCut(...a: Parameters<typeof senses.sightCut>) { return senses.sightCut.call(this, ...a); }
   feedShapes(...a: Parameters<typeof senses.feedShapes>) { return senses.feedShapes.call(this, ...a); }
   apartR(...a: Parameters<typeof senses.apartR>) { return senses.apartR.call(this, ...a); }
   touchApart(...a: Parameters<typeof senses.touchApart>) { return senses.touchApart.call(this, ...a); }
