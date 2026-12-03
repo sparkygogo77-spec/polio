@@ -6,7 +6,7 @@
  */
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { actAfter, kindOf, pick, restFor, rng, sortClips, turnTo, wanderTo, type ClipFacts } from "./life";
+import { actAfter, factsOf, kindOf, pick, restFor, rng, sortClips, turnTo, wanderTo, type ClipFacts } from "./life";
 import { actBy, deathClip, fastMove, freshStatus, hit, moveFor, restBy, revive, speedBy, type Mood, type Status } from "./status";
 import { FALL_FROM, bodyParts, clipFor, fallDamage, inPart, type Scene } from "./scenes";
 import { wearJSpider } from "./looks";
@@ -378,12 +378,13 @@ export class Guest {
     if (prefix) root.traverse((o) => { if (!motion && o.name.toLowerCase() === `${prefix}_motion`) motion = o; });
     if (!motion) { let o: THREE.Object3D = body; while (o.parent && o.parent !== root) o = o.parent; motion = o; }
     this.motion = THREE.PropertyBinding.sanitizeNodeName((motion as THREE.Object3D).name);
+    /* A clip whose travel climbs (a sleep that goes up the wall into its hammock) is never one it does by itself;
+       🕷 SPIDERACT: nor one that tips it onto a wall or ceiling, or moves a prey prop (life.ts `needsPlace`). */
+    const san = THREE.PropertyBinding.sanitizeNodeName, propNames = propsOf(root, body).map((o) => san(o.name));
     const facts: ClipFacts[] = clips.map((c) => {
-      const v = c.tracks.find((t) => t.name === `${this.motion}.position`)?.values;
-      const n = v ? v.length / 3 : 0;
-      /* A clip whose travel climbs (a sleep that goes up the wall into its hammock) is never one it does by itself. */
-      if (v && n > 1) { let lo = Infinity, hi = -Infinity; for (let i = 1; i < v.length; i += 3) { lo = Math.min(lo, v[i]!); hi = Math.max(hi, v[i]!); } if (hi - lo > 1.5) this.climbs.add(c.name); }
-      return { name: c.name, duration: c.duration, travel: v && n > 1 ? [v[(n - 1) * 3]! - v[0]!, v[(n - 1) * 3 + 1]! - v[1]!, v[(n - 1) * 3 + 2]! - v[2]!] : [0, 0, 0] };
+      const f = factsOf(c, this.motion, san(body.name), propNames);
+      if ((f.rise ?? 0) > 1.5) this.climbs.add(c.name);
+      return f;
     });
     this.sort = sortClips(facts);
     const keep = (list: string[]) => { const k = list.filter((n) => !this.climbs.has(n)); return k.length ? k : list; };

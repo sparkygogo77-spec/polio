@@ -142,6 +142,8 @@ export class ModelStage {
     forward: number; heading: number; speed: number; state: "move" | "rest"; target: [number, number] | null; restLeft: number; actLeft: number;
     base: THREE.AnimationAction | null; baseName: string; inPlace: Map<string, THREE.AnimationClip>; layer: THREE.AnimationMixer;
     layers: Map<string, THREE.AnimationAction>; auto: boolean; travelled: number;
+    /** 🕷 SPIDERACT: eating while it walks on (J: "it should MOVE independently of EATING"): the eat clip, seconds left. */
+    eat?: { clip: string; left: number } | null;
   } | null = null;
   /** 🌊 SIMVIEW (J: "this button is supposed to toggle shaders"): sun, shadows and reflections on, or plain light. */
   shaded = true;
