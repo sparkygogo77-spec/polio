@@ -1,0 +1,12 @@
+{
+  "commit": "lane",
+  "at": "2026-12-03T03:30:00Z",
+  "added": [
+    {
+      "words": "New mob opens as a tab in the workspace beside the coordinator, not over Home; its ← closes the tab",
+      "where": "[data-workspace-tab='/mob']",
+      "in": "Home › New › Mob",
+      "explain": "The New mob console opened inside Home instead of the workspace."
+    }
+  ]
+}
