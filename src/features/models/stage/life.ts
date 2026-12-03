@@ -569,6 +569,11 @@ export function standMain(this: ModelStage) {
   if (floor) { this.mainBend ??= new Bend(w.look); this.mainBend.apply(root, ground, w.base); }
   const gap = contactGap(root, w.look, w.props, ground);
   if (gap === null) { this.mainGap = null; return; }
+  /* 👁 SIGHT (GROUNDUP's leftover: "a resting megalodon settles on it"): the view's own swimmer, resting in the sea,
+     sinks onto the bed the way a resting guest fish does (its spot goes down by a share of the gap each frame). */
+  if (!floor && w.water && L?.state === "rest" && gap > 0.02) w.base.y -= gap * 0.08;
+  /* On the move it rises back to its swimming height. */
+  else if (!floor && w.water && L?.state === "move" && w.base.y < L.home.y - 0.01) w.base.y += (L.home.y - w.base.y) * 0.04;
   const d = floor ? -gap : Math.max(0, -gap);
   root.position.y += d; root.updateMatrixWorld(true);
   this.mainGap = Math.round((gap + d) * 100) / 100;

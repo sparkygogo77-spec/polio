@@ -87,9 +87,20 @@ const STOP = new Set("a an the it its this that and or but to of in on at for wi
  * Tags to offer: the ready ones J has not kept, then his own short phrases (one to three words, no filler at either
  * end) that come back in two or more of his notes, the most repeated first.
  */
-export function suggestTags(notes: readonly string[], kept: readonly Tag[], max = 6): Tag[] {
+export function suggestTags(notes: readonly string[], kept: readonly Tag[], max = 6, older: readonly string[] = []): Tag[] {
   const have = new Set(kept.map((t) => t.name.toLowerCase()));
   const out: Tag[] = SUGGESTED_TAGS.filter((t) => !have.has(t.name.toLowerCase()));
+  /* 🧺 LEFTOVERS (SHELF's Not done): this browser's notes, then the phrases the Helper found in everything J sent the
+     coordinator (`older`, from console-presses.json), so a new browser or the laptop is offered them too. */
+  for (const p of [...repeatedPhrases(notes), ...older.map((x) => String(x).toLowerCase().trim()).filter(Boolean)]) {
+    if (out.some((t) => t.name.toLowerCase().includes(p) || p.includes(t.name.toLowerCase())) || have.has(p)) continue;
+    out.push({ name: p[0]!.toUpperCase() + p.slice(1), means: `Do what I keep asking: ${p}.` });
+  }
+  return out.slice(0, Math.max(max, SUGGESTED_TAGS.length));
+}
+
+/** J's own short phrases (one to three words, no filler at either end) that come back in `min` or more notes, most repeated first. */
+export function repeatedPhrases(notes: readonly string[], min = 2): string[] {
   const seen = new Map<string, number>();
   for (const n of notes) {
     const words = n.toLowerCase().replace(/[^a-z0-9' ]+/g, " ").split(/\s+/).filter(Boolean);
@@ -101,13 +112,30 @@ export function suggestTags(notes: readonly string[], kept: readonly Tag[], max 
     }
     for (const p of here) seen.set(p, (seen.get(p) ?? 0) + 1);
   }
-  const theirs = [...seen.entries()].filter(([, c]) => c >= 2).sort((a, b) => b[1] - a[1] || b[0].split(" ").length - a[0].split(" ").length);
-  for (const [p] of theirs) {
-    if (out.some((t) => t.name.toLowerCase().includes(p) || p.includes(t.name.toLowerCase())) || have.has(p)) continue;
-    out.push({ name: p[0]!.toUpperCase() + p.slice(1), means: `Do what I keep asking: ${p}.` });
-  }
-  return out.slice(0, Math.max(max, SUGGESTED_TAGS.length));
+  return [...seen.entries()].filter(([, c]) => c >= min).sort((a, b) => b[1] - a[1] || b[0].split(" ").length - a[0].split(" ").length).map(([p]) => p);
 }
+
+/** The words J typed into presses (Pick / Bad attempt / Try again lines, notes, tweaks, says), with the press's own lead-in taken off. */
+export function notesOfPresses(presses: readonly unknown[]): string[] {
+  const out: string[] = [];
+  for (const p of presses) {
+    if (!p || typeof p !== "object") continue;
+    const r = p as { kind?: unknown; text?: unknown };
+    if (typeof r.text !== "string" || !r.text.trim() || !["verdict", "note", "tweak", "say", "pick"].includes(String(r.kind))) continue;
+    out.push(r.text
+      .replace(/^\[[^\]]{1,40}\]\s*[^:]{0,160}:\s*/, "") /* "[Sandbox] crab4 (creatures/…glb): " */
+      .replace(/^J's answer to "[^"]*":\s*/, "")
+      .replace(/^(Pick|Bad attempt|Try again|Tweak|Skipped)\s*:?\s*[A-Za-z0-9]{0,4}\b[.:,]?\s*/i, "")
+      .replace(/Tags \(do these\):.*$/s, ""));
+  }
+  return out;
+}
+
+/** Words about the Builder's own machinery, never a look or a move: a phrase with one of them is not a tag. */
+const SYSTEM = new Set("round rounds pick picks picked option options take takes answer answered question questions mark marks notes note chat chats builder coordinator model models file files from each have already right see seen should also them these those there then when what which where with into from been were thats dont cant im ive submitted recoloured sandbox".split(" "));
+/** What the Helper hands the Builder: only J's repeated two- and three-word phrases (never the notes themselves), at most 12. */
+export const tagWordsOfPresses = (presses: readonly unknown[]): string[] =>
+  repeatedPhrases(notesOfPresses(presses), 3).filter((p) => p.includes(" ") && !p.split(" ").some((w) => SYSTEM.has(w) || /\d/.test(w) || w.length < 3)).slice(0, 12);
 
 /**
  * 🗂 SHELF (J, 1 Dec 21:53: "make it automatic the biome type it is"): the biome a model lives in, read off its own
@@ -126,9 +154,23 @@ const BIOMES: { name: string; words: RegExp }[] = [
   { name: "volcano", words: /volcan|\blava\b|magma|molten/ },
   { name: "space", words: /\bspace\b|nebula|orbit/ },
 ];
+/**
+ * 🧺 LEFTOVERS (SHELF's Not done: "a model with no place word gets no biome tag"): with no place word, the animal says
+ * where it lives. Place words win (a "cave spider" is cave either way; a "reef shark" is reef).
+ */
+const ANIMALS: { name: string; words: RegExp }[] = [
+  { name: "reef", words: /\bcrabs?\b|lobster|octopus|\beels?\b|turtle|starfish|urchin/ },
+  { name: "deep ocean", words: /\bsquid|\bwhales?\b|angler|mosasaur|plesiosaur|leviathan/ },
+  { name: "swamp", words: /\bcrocs?\b|crocodile|alligator|caiman|purussaurus|titanoboa|anaconda|\bfrogs?\b|\btoads?\b|leech/ },
+  { name: "forest", words: /orangutan|\bapes?\b|gorilla|monkey|chimp|\bbears?\b|\bwolf|\bwolves\b|\bdeer\b|\belk\b|\bowls?\b|\bboar\b|jaguar|\btigers?\b|sloth/ },
+  { name: "cave", words: /spider|tarantula|\bbats?\b|scorpion|centipede|\bmoles?\b/ },
+  { name: "steppe", words: /\bbison\b|rhino|\bhorses?\b|sabre|saber|\blions?\b|elephant|giraffe|hyena/ },
+  { name: "ice", words: /penguin|walrus|\bseals?\b|\byeti\b/ },
+  { name: "desert", words: /camel|\bsnakes?\b|cobra|lizard|vulture|jackal/ },
+];
 export function biomeOf(words: string): string {
   const w = words.toLowerCase().replace(/[_\-./\\]+/g, " ");
-  return BIOMES.find((b) => b.words.test(w))?.name ?? "";
+  return BIOMES.find((b) => b.words.test(w))?.name ?? ANIMALS.find((b) => b.words.test(w))?.name ?? "";
 }
 /** The biome as a tag the chat must follow. */
 export const biomeTag = (biome: string): Tag => ({ name: `Biome: ${biome}`, means: `It lives in the ${biome} biome: build its look, colours and surroundings for the ${biome}.` });
