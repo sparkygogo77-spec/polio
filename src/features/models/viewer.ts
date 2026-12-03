@@ -22,6 +22,7 @@ import { type AimShot } from "@/features/playtest/aim";
 import { Pace, Sun, SUN_DIR, watchInFrame } from "./engine/sun";
 import { GenWorld } from "./genWorld";
 import { PlaceWorld } from "./placeWorld";
+import { GameLook, LOOK, WIND, keepLook, type LookState, type SkyWhen } from "./gameLook";
 import { Bend, Guest, HeadLook, contactGap, type Foe, type GuestState, type Other } from "@/features/creatures/guest";
 import { SHAKE_MODES, ringsOf, type FightEvent, type Fighter, type ShakeMode } from "@/features/creatures/fight";
 import { TUNE, setTune, type SenseOverride, type Senses, type Tune } from "@/features/creatures/senses";
@@ -152,6 +153,10 @@ export class ModelStage {
   plainLight: THREE.AmbientLight | null = null;
   /** 🌊 SIMVIEW part 2: the endless generated world round the creature (sea or land). */
   gen: GenWorld | PlaceWorld | null = null;
+  /** 🌿 SHADELOOK: the game look of the sandbox world (sky, haze, wind, motes, frame time); made with the first world. */
+  shade: GameLook | null = null;
+  /** 🌿 SHADELOOK: the game sky is up this frame (rideWorld decides: not under water, and the switch says so). */
+  skyUp = false;
   clips: THREE.AnimationClip[] = [];
   /** 🎬 SIMONE: every clip the file carries (`clips` is what plays now). */
   allClips: THREE.AnimationClip[] = [];
@@ -675,9 +680,51 @@ export class ModelStage {
       this.shakeOff.set(Math.sin(t * 1.3) * a * 0.6, Math.sin(t * 1.9 + 1) * a, Math.sin(t * 1.1 + 2) * a * 0.6);
       this.camera.position.add(this.shakeOff);
     }
+    this.shadeFrame();
     if (this.light) this.light.render(this.scene, this.camera);
     else this.renderer.render(this.scene, this.camera);
     if (shaking) this.camera.position.sub(this.shakeOff);
+  }
+  /** 🌿 SHADELOOK: before each frame of a sandbox world: the sky, wind and motes; the grade on; a step down when slow. */
+  private shadeFrame() {
+    if (!this.world) { if (this.light) this.light.game = false; return; }
+    if (!this.shade) this.shade = new GameLook(this.scene);
+    const before = this.shade.quality;
+    const moving = this.shade.frame(this.camera, this.skyUp, this.sun.light, this.pace.ratio <= this.pace.min + 1e-3);
+    if (this.light) this.light.game = LOOK.on;
+    if (this.shade.quality !== before && this.gen) {
+      this.gen.group.traverse((o) => { if (/_(leaves|logs)$/.test(o.name)) o.castShadow = LOOK.leafShadows; });
+      this.sun.stale = true;
+    }
+    /* wind, clouds and motes move by themselves: keep drawing (the shadow map is not drawn again for them) */
+    if (moving) this.isDirty = true;
+  }
+  /** 🌿 SHADELOOK (the pane and tests): the look's switches, frame time and what is on screen. */
+  gameLookState(): LookState | null { return this.shade?.state() ?? (this.world ? { on: LOOK.on, sky: LOOK.sky, skyShown: false, sway: LOOK.sway, glow: LOOK.glow, leafShadows: LOOK.leafShadows, quality: "full", ms: 0, fps: 0, haze: null } : null); }
+  /** 🌿 SHADELOOK (tests): the look's state, plus what the world's leaves, plants, blocks and sky are drawn with now. */
+  shadeFacts() {
+    const by: Record<string, { n: number; cast: boolean; alphaTest: number; map: boolean; sway: boolean; side: number }> = {};
+    this.gen?.group.traverse((o) => {
+      const m = o as THREE.InstancedMesh;
+      if (!m.isInstancedMesh) return;
+      const kind = o.name.replace(/^(gen|place)_/, "");
+      const mat = m.material as THREE.MeshStandardMaterial;
+      const e = (by[kind] ??= { n: 0, cast: false, alphaTest: mat.alphaTest, map: !!mat.map, sway: /shadelook-/.test(mat.customProgramCacheKey?.() ?? ""), side: mat.side });
+      e.n += m.count; e.cast ||= m.castShadow;
+    });
+    const fog = this.scene.fog as THREE.Fog | null;
+    return {
+      look: this.gameLookState(), meshes: by, grade: !!this.light?.game, sky: !!this.shade?.sky.visible, motes: !!this.shade?.motes.visible,
+      background: this.scene.background ? "colour" : "clear", fog: fog && "near" in fog ? { near: Math.round(fog.near), far: Math.round(fog.far), colour: fog.color.getHexString() } : fog ? "exp" : null,
+      firstPerson: !!this.flyer?.on || !!this.follow, wind: Math.round(WIND.value * 100) / 100,
+    };
+  }
+  /** 🌿 SHADELOOK: change a switch (kept for every sandbox). */
+  setGameLook(patch: Partial<{ on: boolean; sky: SkyWhen; sway: boolean; glow: boolean }>) {
+    Object.assign(LOOK, patch);
+    keepLook();
+    this.isDirty = true;
+    if (this.world) this.rideWorld(0);
   }
   play(...a: Parameters<typeof life.play>) { return life.play.call(this, ...a); }
   timeline(...a: Parameters<typeof life.timelineStage>) { return life.timelineStage.call(this, ...a); }
@@ -708,6 +755,9 @@ export class ModelStage {
   setPlayFov(...a: Parameters<typeof flycam.setPlayFov>) { return flycam.setPlayFov.call(this, ...a); }
   setPlayRings(...a: Parameters<typeof flycam.setPlayRings>) { return flycam.setPlayRings.call(this, ...a); }
   playState(...a: Parameters<typeof flycam.playState>) { return flycam.playState.call(this, ...a); }
+  playKit(...a: Parameters<typeof flycam.playKit>) { return flycam.playKit.call(this, ...a); }
+  onPlayControl(...a: Parameters<typeof flycam.onPlayControl>) { return flycam.onPlayControl.call(this, ...a); }
+  playHand(...a: Parameters<typeof flycam.playHand>) { return flycam.playHand.call(this, ...a); }
   setFollow(...a: Parameters<typeof flycam.setFollow>) { return flycam.setFollow.call(this, ...a); }
   body(...a: Parameters<typeof flycam.bodyStage>) { return flycam.bodyStage.call(this, ...a); }
 
@@ -884,6 +934,9 @@ export class ModelStage {
     for (const g of this.guests) g.dispose();
     this.guests = [];
     this.gen?.dispose(); this.gen = null;
+    /* 🌿 SHADELOOK: the sun and the glow passes go on to the next view: their own colour and Standard grade back */
+    this.shade?.dispose(this.sun.light); this.shade = null;
+    if (this.light) this.light.game = false;
     this.aimOverlay?.dispose();
     this.mixer?.stopAllAction();
     if (this.root) this.mixer?.uncacheRoot(this.root);

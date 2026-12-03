@@ -9,7 +9,8 @@ import { findShots, type AimSample, type AimShot } from "@/features/playtest/aim
 import { PlaceWorld } from "../placeWorld";
 import { tagSpot } from "@/features/creatures/guest";
 import { Flyer, type FlyMode } from "../fly";
-import { GameArm } from "@/features/playtest/arm";
+import { PlayKit, type Creature } from "@/features/play/kit";
+import type { Control } from "@/features/play/hotbar";
 import { chosenFov, keepFov, keptFov } from "@/features/playtest/fov";
 import { type FollowCode, EYE, type CarriedView, FIRST_FOV, ARM_PART, bodyOf, HEAD_PART, HEAD_SIZE, isEffect, THIRD } from "./common";
 import type { ModelStage } from "../viewer";
@@ -84,16 +85,49 @@ export function land(this: ModelStage, back = false): boolean {
  */
 export function playDress(this: ModelStage) {
   const playing = !!this.flyer?.on && this.flyer.play;
-  if (playing && !this.playArm) {
-    this.playArm = new GameArm(true);
+  /* ✋ PLAYHAND (J, 3 Dec 2026: "While im in play mode i need my hand swaying physics the lantern physics …"): the arm
+     rides in the play kit (play/kit.ts): it sways, bobs and swings, holds the item under test, breaks and places. */
+  let kit = kits.get(this);
+  if (playing && !kit) {
+    kit = new PlayKit();
+    kits.set(this, kit);
+    this.playArm = kit.arm;
     if (!this.camera.parent) this.scene.add(this.camera);
-    this.camera.add(this.playArm.group);
+    kit.onControl = (c) => controlHandlers.get(this)?.(c);
   }
-  if (this.playArm) { this.playArm.group.visible = playing; if (playing) this.playArm.fit(this.camera.fov); }
+  if (kit) {
+    kit.show(playing);
+    if (this.flyer) this.flyer.kit = playing ? kit : null;
+  }
+  if (kit && playing && this.flyer) {
+    const now = performance.now(), last = lastFrame.get(this) ?? now;
+    lastFrame.set(this, now);
+    const f = this.flyer;
+    const creatures = (): Creature[] => {
+      const out: Creature[] = [];
+      if (this.root && this.world && !this.status.dead) out.push({ id: "main", root: this.root, hurt: (d) => { this.mainKnock[0] += d[0] * 0.4; this.mainKnock[1] += d[1] * 0.4; this.hurt(1); } });
+      for (const g of this.guests) out.push({ id: g.id, root: g.root, hurt: (d) => { g.hurt(1, undefined, { from: "you", hit: { kind: "hit", from: "you", to: g.id, at: [g.root.position.x, g.root.position.z], gap: 0, damage: 1, knock: 0.4, dir: d, mass: 70, speed: 4, blocked: false } }); } });
+      return out;
+    };
+    const moving = kit.frame({ dt: Math.min(0.1, (now - last) / 1000), camera: this.camera, scene: this.scene, worldRoot: this.gen?.group ?? null, world: this.oneWorld(), look: { yaw: f.yaw, pitch: f.pitch }, eye: f.pos, onGround: f.onGround, creatures });
+    if (moving) { this.isDirty = true; if (!this.raf) this.wakeLoop(); }
+  } else lastFrame.delete(this);
   const hide = playing && !this.playRings;
   /* (set every frame: the volumes' group is made the first time rings are asked for) */
   if (this.ringGroup) this.ringGroup.visible = !hide;
   for (const c of this.scene.children) if (c.name === "sim_senses") c.visible = !hide;
+}
+const kits = new WeakMap<ModelStage, PlayKit>();
+const lastFrame = new WeakMap<ModelStage, number>();
+const controlHandlers = new WeakMap<ModelStage, (c: Control) => void>();
+/** ✋ PLAYHAND: the play kit (hand, hotbar, blocks) while it exists. */
+export function playKit(this: ModelStage): PlayKit | null { return kits.get(this) ?? null; }
+/** ✋ PLAYHAND: what the bar does when a hotbar key (2 to 0) asks for a control. */
+export function onPlayControl(this: ModelStage, fn: ((c: Control) => void) | null) { if (fn) controlHandlers.set(this, fn); else controlHandlers.delete(this); }
+/** ✋ PLAYHAND (tests): the hand, item, blocks and moves now. */
+export function playHand(this: ModelStage) {
+  const k = kits.get(this), f = this.flyer;
+  return k ? { ...k.state(), sprinting: !!f?.sprinting, fastFly: !!f?.sprinting && f?.mode === "fly", fov: Math.round(this.camera.fov * 100) / 100, mode: f?.on ? f.mode : null } : null;
 }
 /** 🎬 ANIMPLAY: Play's field of view (30 to 110, the game's slider), kept for every Play. */
 export function setPlayFov(this: ModelStage, v: number): number {
@@ -113,7 +147,7 @@ export function playState(this: ModelStage) {
   for (const c of this.scene.children) if (c.name === "sim_senses" && c.visible) ringsShown += c.children.length;
   return {
     playing, flying: !!f?.on, mode: f?.on ? f.mode : null, look: f?.on ? f.lookNow() : null, fov: this.camera.fov, keptFov: keptFov(),
-    arm: !!this.playArm?.group.visible && this.playArm.group.parent === this.camera, hand: playing && this.playArm ? this.playArm.onScreen(this.camera) : null,
+    arm: !!this.playArm?.group.visible && !!kits.get(this)?.hand.visible && kits.get(this)?.hand.parent === this.camera, hand: playing && this.playArm ? this.playArm.onScreen(this.camera) : null,
     rings: this.playRings, ringsShown, ringsAsked: this.ringIds.size,
   };
 }

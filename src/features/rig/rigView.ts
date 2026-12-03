@@ -13,7 +13,7 @@ export type RigTool = "pose" | "reach" | "weights";
 export type RigMode = "rotate" | "translate" | "scale";
 export type Saved = { ok: true; name: string; where: "helper" | "download"; clip: string | null; resized: number; skipped: number } | { ok: false; error: string };
 
-const BONE = new THREE.Color("#9fd8ff"), PICKED = new THREE.Color("#ff9238"), TWIN = new THREE.Color("#5dffa8");
+const BONE = new THREE.Color("#9fd8ff"), PICKED = new THREE.Color("#ff9238"), TWIN = new THREE.Color("#5dffa8"), HOVER = new THREE.Color("#fff3a8"), CARRIED = new THREE.Color("#ffc48a");
 const AXES = ["#ff5a6a", "#7dff7a", "#5aa8ff"];
 
 function dot(square = false): THREE.Texture {
@@ -73,6 +73,19 @@ export class RigView {
   private ray = new THREE.Raycaster();
   private raf = 0;
   private gone = false;
+  /** 🦴 RIGFEEL: the handle sits on the joint (not the middle of the piece): it turns this stand-in, the rig swings the limb. */
+  private joint = new THREE.Object3D();
+  private grab: { q0: THREE.Quaternion; b0: THREE.Quaternion; p: THREE.Vector3 } | null = null;
+  /** The joint under the pointer (-1: none) and where the pointer is over the view, for the hint beside it. */
+  hover = -1;
+  hoverAt = { x: 0, y: 0 };
+  /** A drag on the model itself swings the part (Pose) or pulls the whole limb (Reach). */
+  dragBody = true;
+  private bodies: THREE.Mesh[] = [];
+  private owner = new Map<THREE.Object3D, number>();
+  private pull: { i: number; at: THREE.Vector3; local: THREE.Vector3; plane: THREE.Plane; off: THREE.Vector3; on: boolean; x: number; y: number; id: number } | null = null;
+  private hoverRaf = 0;
+  private lastMove: PointerEvent | null = null;
 
   constructor(st: ModelStage) {
     if (!st.root) throw new Error("no model on the stage yet");
@@ -80,11 +93,15 @@ export class RigView {
     this.wasPaused = st.paused;
     st.paused = true;
     this.rig = new Rig(st.root);
-    this.lines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x9fd8ff, transparent: true, opacity: 0.75, depthTest: false, toneMapped: false }));
+    this.lines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.85, depthTest: false, toneMapped: false }));
     this.lines.renderOrder = 999; this.lines.frustumCulled = false; this.lines.raycast = () => {};
     this.handles.visible = false;
     this.hits.matrixAutoUpdate = false;
-    this.group.add(this.lines, this.dots, this.handles, this.arcs, this.target, this.hits);
+    this.group.add(this.lines, this.dots, this.handles, this.arcs, this.target, this.hits, this.joint);
+    /* J (3 Dec): "the spider here is difficult, I think that should be left to you": a model of loose parts is rigged on opening. */
+    if (this.rig.kind === "parts") this.rig.autoRig({ clips: this.clips() });
+    this.rig.bones.forEach((b, i) => this.owner.set(b, i));
+    st.root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && !o.name.startsWith("rig-")) this.bodies.push(m); });
     this.group.name = "rig-view";
     st.scene.add(this.group);
     this.gizmo = new TransformControls(st.camera, st.renderer.domElement);
@@ -98,31 +115,52 @@ export class RigView {
     el.addEventListener("pointerdown", this.onDown, true);
     el.addEventListener("pointermove", this.onPaint);
     el.addEventListener("pointerup", this.onUp);
+    el.addEventListener("pointerleave", this.onLeave);
     this.rig.onChange = () => { this.redraw(); this.onChange(); };
     this.redraw();
   }
 
   get stage() { return this.st; }
+  /** Where the turn handle is in the world (null: no handle shown). */
+  handleAt(): number[] | null { const o = this.gizmo.object; return o ? o.getWorldPosition(new THREE.Vector3()).toArray() : null; }
+  private clips() { return this.st.allClips.length ? this.st.allClips : this.st.clips; }
+  /** Auto-rig: works the limbs, joints, limits and pairs out of the model (again, on a model already rigged). */
+  autoRig() { const r = this.rig.autoRig({ clips: this.clips() }); this.attach(); this.redraw(); this.onChange(); return r; }
   private wake = () => { this.st.dirty = true; this.st.wakeLoop(); };
 
   /* ---- drawing ---- */
   redraw() {
     if (this.gone) return;
     const r = this.rig, n = r.count;
-    const at = new Float32Array(n * 3), col = new Float32Array(n * 3), seg: number[] = [];
-    const v = new THREE.Vector3();
+    const at = new Float32Array(n * 3), dot: number[] = [], col: number[] = [], seg: number[] = [], segCol: number[] = [];
+    const v = new THREE.Vector3(), w = new THREE.Vector3();
     const twin = r.mirror && r.selected >= 0 ? r.twin[r.selected] ?? -1 : -1;
-    r.bones.forEach((b, i) => {
-      v.setFromMatrixPosition(b.matrixWorld).toArray(at, i * 3);
-      (i === r.selected ? PICKED : i === twin ? TWIN : BONE).toArray(col, i * 3);
-      const p = r.parent[i]!;
-      if (p >= 0) seg.push(at[p * 3]!, at[p * 3 + 1]!, at[p * 3 + 2]!, at[i * 3]!, at[i * 3 + 1]!, at[i * 3 + 2]!);
+    /* The picked bone and everything that swings with it read as one limb; so does what is under the pointer. */
+    const tone = new Map<number, THREE.Color>();
+    const paint = (i: number, head: THREE.Color, rest: THREE.Color) => { if (i < 0) return; for (const k of r.after(i)) tone.set(k, rest); tone.set(i, head); };
+    if (twin >= 0) paint(twin, TWIN, TWIN);
+    if (this.hover >= 0 && this.hover !== r.selected) paint(this.hover, HOVER, HOVER);
+    paint(r.selected, PICKED, CARRIED);
+    r.bones.forEach((_, i) => {
+      r.jointAt(i, v).toArray(at, i * 3);
+      if (r.hidden[i]) return;
+      const c = tone.get(i) ?? BONE;
+      if (r.shown(i)) { dot.push(v.x, v.y, v.z); col.push(c.r, c.g, c.b); }
+      if (r.tail[i]) { r.tipAt(i, w); seg.push(v.x, v.y, v.z, w.x, w.y, w.z); segCol.push(c.r, c.g, c.b, c.r, c.g, c.b); }
     });
-    this.dots.geometry.setAttribute("position", new THREE.BufferAttribute(at, 3));
-    this.dots.geometry.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    r.bones.forEach((_, i) => {
+      const p = r.link[i]!;
+      if (p < 0 || r.hidden[i] || r.hidden[p] || r.tail[p]) return;
+      const c = tone.get(i) ?? BONE;
+      seg.push(at[p * 3]!, at[p * 3 + 1]!, at[p * 3 + 2]!, at[i * 3]!, at[i * 3 + 1]!, at[i * 3 + 2]!); segCol.push(c.r, c.g, c.b, c.r, c.g, c.b);
+    });
+    this.dots.geometry.setAttribute("position", new THREE.Float32BufferAttribute(dot, 3));
+    this.dots.geometry.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
     this.lines.geometry.setAttribute("position", new THREE.Float32BufferAttribute(seg, 3));
+    this.lines.geometry.setAttribute("color", new THREE.Float32BufferAttribute(segCol, 3));
     const hs = r.handles(), hat = new Float32Array(hs.length * 3), hcol = new Float32Array(hs.length * 3);
-    hs.forEach((i, k) => { hat.set(at.subarray(i * 3, i * 3 + 3), k * 3); (i === r.selected ? PICKED : TWIN).toArray(hcol, k * 3); });
+    const limb = r.selected >= 0 && r.rigged ? r.limb(r.selected).tip : r.selected;
+    hs.forEach((i, k) => { r.tipAt(i, v).toArray(hat, k * 3); (i === limb ? PICKED : TWIN).toArray(hcol, k * 3); });
     this.handles.geometry.setAttribute("position", new THREE.BufferAttribute(hat, 3));
     this.handles.geometry.setAttribute("color", new THREE.BufferAttribute(hcol, 3));
     this.handles.visible = this.tool === "reach";
@@ -170,11 +208,11 @@ export class RigView {
     const r = this.rig, i = r.selected, b = r.bones[i], l = r.limits.get(i);
     if (!b || !l || !r.limitsOn || !b.parent) return;
     const kid = r.children(i)[0];
-    const len = kid !== undefined ? r.bones[kid]!.position.length() * b.getWorldScale(new THREE.Vector3()).x : 0;
+    const P = r.jointAt(i, new THREE.Vector3());
+    const len = r.tail[i] ? r.tipAt(i, new THREE.Vector3()).distanceTo(P) : kid !== undefined ? r.jointAt(kid, new THREE.Vector3()).distanceTo(P) : 0;
     const rad = Math.max(len * 0.6, this.st.ownFrame.radius * 0.04);
-    const restQ = new THREE.Quaternion().fromArray(r.rest, i * 10 + 3);
-    const frame = new THREE.Matrix4().compose(b.position, restQ, new THREE.Vector3(1, 1, 1)).premultiply(b.parent.matrixWorld);
-    const ws = new THREE.Vector3().setFromMatrixScale(frame).x || 1;
+    const frame = new THREE.Matrix4().compose(P, r.restTurn(i, new THREE.Quaternion()), new THREE.Vector3(1, 1, 1));
+    const ws = 1;
     for (let a = 0; a < 3; a++) {
       if (l.min[a]! <= -179.5 && l.max[a]! >= 179.5) continue;
       const pts: THREE.Vector3[] = [new THREE.Vector3()];
@@ -230,16 +268,27 @@ export class RigView {
       this.target.updateMatrixWorld(true);
       this.gizmo.setMode("translate"); this.gizmo.setSpace("world");
       this.gizmo.attach(this.target);
-    } else {
-      this.gizmo.setMode(this.mode); this.gizmo.setSpace("local");
+    } else if (this.mode === "scale") {
+      this.gizmo.setMode("scale"); this.gizmo.setSpace("local");
       this.gizmo.attach(b);
+    } else {
+      /* On the joint, turned the bone's way: turning it swings the bone round its joint, with all that hangs on it. */
+      this.rig.jointAt(this.rig.selected, this.joint.position);
+      b.getWorldQuaternion(this.joint.quaternion);
+      this.joint.updateMatrixWorld(true);
+      this.gizmo.setMode(this.mode); this.gizmo.setSpace("local");
+      this.gizmo.attach(this.joint);
     }
     this.wake();
   }
   private onDrag = (e: { value: boolean }) => {
     this.st.controls.enabled = !e.value;
-    if (e.value) this.rig.begin();
-    else {
+    if (e.value) {
+      this.rig.begin();
+      const b = this.rig.bones[this.rig.selected];
+      this.grab = b ? { q0: this.joint.quaternion.clone(), b0: b.getWorldQuaternion(new THREE.Quaternion()), p: this.joint.position.clone() } : null;
+    } else {
+      this.grab = null;
       const name = this.rig.plain(this.rig.selected);
       this.rig.commit(this.tool === "reach" ? `Reach ${name}` : this.mode === "rotate" ? `Turn ${name}` : this.mode === "scale" ? `Resize ${name}` : `Move ${name}`);
       this.attach();
@@ -249,8 +298,21 @@ export class RigView {
   private onMove = () => {
     const i = this.rig.selected;
     if (i < 0) return;
+    const b = this.rig.bones[i]!, g = this.grab;
     if (this.tool === "reach") this.rig.reach(i, this.target.position);
-    else this.rig.settle(i);
+    else if (this.mode === "scale") {
+      /* The handle resized the piece round its middle; the rig does it again round the joint, the limb kept joined. */
+      const f = this.rig.sized(i);
+      b.scale.fromArray(this.rig.rest, i * 10 + 7);
+      this.rig.setSized(i, f[0], f[1], f[2]);
+    } else if (!g) this.rig.settle(i);
+    else if (this.mode === "rotate") {
+      const want = this.joint.quaternion.clone().multiply(g.q0.clone().invert()).multiply(g.b0);
+      this.rig.swing(i, want.multiply(b.getWorldQuaternion(new THREE.Quaternion()).invert()));
+    } else {
+      this.rig.shift(i, this.joint.position.clone().sub(g.p));
+      g.p.copy(this.joint.position);
+    }
   };
   /** Where the part of the model that follows a bone is now: its strongest skinned point, or the middle of the part itself. */
   follow(i: number): number[] | null {
@@ -289,9 +351,56 @@ export class RigView {
     this.ray.setFromCamera(new THREE.Vector2((p.x / p.w) * 2 - 1, -(p.y / p.h) * 2 + 1), this.st.camera);
     return this.ray.intersectObjects(this.rig.meshes, false)[0] ?? null;
   }
+  /** The part of the model under the pointer: its joint and the place on it. */
+  private under(e: PointerEvent): { i: number; point: THREE.Vector3 } | null {
+    const p = this.local(e);
+    this.ray.setFromCamera(new THREE.Vector2((p.x / p.w) * 2 - 1, -(p.y / p.h) * 2 + 1), this.st.camera);
+    for (const h of this.ray.intersectObjects(this.bodies, false)) {
+      let i = -1;
+      const m = h.object as THREE.SkinnedMesh;
+      if (m.isSkinnedMesh && h.face) {
+        /* A skinned point belongs to the bone it follows most. */
+        const si = m.geometry.attributes.skinIndex, sw = m.geometry.attributes.skinWeight;
+        let top = 0, slot = -1;
+        if (si && sw) for (let c = 0; c < 4; c++) if (sw.getComponent(h.face.a, c) > top) { top = sw.getComponent(h.face.a, c); slot = si.getComponent(h.face.a, c); }
+        i = slot >= 0 ? this.owner.get(m.skeleton.bones[slot]!) ?? -1 : -1;
+      } else for (let o: THREE.Object3D | null = h.object; o && i < 0; o = o.parent) i = this.owner.get(o) ?? -1;
+      if (i < 0 || this.rig.hidden[i]) continue;
+      i = this.rig.jointOf(i);
+      if (i >= 0) return { i, point: h.point.clone() };
+    }
+    return null;
+  }
+  /** Where the pointer is on the flat sheet through the grabbed place, facing the camera. */
+  private onSheet(e: PointerEvent, plane: THREE.Plane, out: THREE.Vector3) {
+    const p = this.local(e);
+    this.ray.setFromCamera(new THREE.Vector2((p.x / p.w) * 2 - 1, -(p.y / p.h) * 2 + 1), this.st.camera);
+    return this.ray.ray.intersectPlane(plane, out);
+  }
+  private setHover(i: number, e?: PointerEvent) {
+    if (e) { const p = this.local(e); this.hoverAt = { x: p.x, y: p.y }; }
+    if (i === this.hover) { if (i >= 0) this.onChange(); return; }
+    this.hover = i;
+    this.st.renderer.domElement.style.cursor = i >= 0 && this.dragBody && this.tool !== "weights" ? "grab" : "";
+    this.redraw(); this.onChange();
+  }
+  private onLeave = () => { this.lastMove = null; if (!this.pull) this.setHover(-1); };
   private onDown = (e: PointerEvent) => {
     if (e.button !== 0) return;
     this.down = { x: e.clientX, y: e.clientY };
+    /* A press on the model itself takes hold of that part; a press beside it still turns the camera. */
+    if (this.tool !== "weights" && this.dragBody && !this.gizmo.axis && !e.shiftKey && !e.ctrlKey && !e.altKey) {
+      const u = this.under(e);
+      if (u && (this.tool === "pose" || this.rig.chain(u.i).length)) {
+        const b = this.rig.bones[u.i]!, look = this.st.camera.getWorldDirection(new THREE.Vector3());
+        const tipAt = this.rig.tipAt(this.rig.rigged ? this.rig.limb(u.i).tip : u.i, new THREE.Vector3());
+        this.pull = { i: u.i, at: u.point, local: b.worldToLocal(u.point.clone()), plane: new THREE.Plane().setFromNormalAndCoplanarPoint(look, u.point), off: tipAt.sub(u.point), on: false, x: e.clientX, y: e.clientY, id: e.pointerId };
+        e.stopPropagation();
+        this.st.controls.enabled = false;
+        this.st.renderer.domElement.setPointerCapture(e.pointerId);
+        return;
+      }
+    }
     if (this.tool !== "weights" || this.rig.selected < 0 || e.shiftKey || e.ctrlKey || e.altKey) return;
     const h = this.hit(e);
     if (!h) return;
@@ -309,7 +418,42 @@ export class RigView {
     const size = this.brush.size * this.st.ownFrame.radius;
     if (this.rig.paint(s.mesh, this.rig.selected, at, size, this.brush.add ? this.brush.strength : -this.brush.strength, s.posed)) { this.colour(); this.wake(); }
   }
-  private onPaint = (e: PointerEvent) => { if (this.stroke) { const h = this.hit(e); if (h && h.object === this.stroke.mesh) this.dab(h.point); } };
+  private onPaint = (e: PointerEvent) => {
+    if (this.stroke) { const h = this.hit(e); if (h && h.object === this.stroke.mesh) this.dab(h.point); return; }
+    const d = this.pull;
+    if (d) {
+      if (!d.on) {
+        if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5) return;
+        d.on = true;
+        if (this.live) this.setLive(false);
+        this.rig.selected = d.i;
+        this.gizmo.detach();
+        this.rig.begin();
+        this.st.renderer.domElement.style.cursor = "grabbing";
+      }
+      const to = this.onSheet(e, d.plane, new THREE.Vector3());
+      if (!to) return;
+      const b = this.rig.bones[d.i]!;
+      if (this.tool === "reach") this.rig.reach(d.i, to.add(d.off));
+      else {
+        /* The grabbed place swings round the joint toward the pointer (as far as the joint's limits let it). */
+        const P = this.rig.jointAt(d.i, new THREE.Vector3()), from = b.localToWorld(d.local.clone()).sub(P), want = to.sub(P);
+        if (from.lengthSq() < 1e-12 || want.lengthSq() < 1e-12) return;
+        this.rig.swing(d.i, new THREE.Quaternion().setFromUnitVectors(from.normalize(), want.normalize()));
+      }
+      this.setHover(d.i, e);
+      return;
+    }
+    if (e.buttons || this.tool === "weights") return;
+    /* The hint: what is under the pointer, once a frame at most. */
+    this.lastMove = e;
+    if (!this.hoverRaf) this.hoverRaf = requestAnimationFrame(() => {
+      this.hoverRaf = 0;
+      const m = this.lastMove;
+      if (!m || this.gone || this.pull) return;
+      this.setHover(this.gizmo.axis ? -1 : this.under(m)?.i ?? -1, m);
+    });
+  };
   private onUp = (e: PointerEvent) => {
     if (this.stroke) {
       this.rig.endStroke(this.stroke.start, `${this.brush.add ? "Brush on" : "Brush off"} ${this.rig.plain(this.rig.selected)}`);
@@ -318,12 +462,25 @@ export class RigView {
       this.down = null;
       return;
     }
-    const d = this.down;
+    const d = this.down, pull = this.pull;
     this.down = null;
+    this.pull = null;
+    if (pull) {
+      this.st.controls.enabled = true;
+      try { this.st.renderer.domElement.releasePointerCapture(pull.id); } catch { /* already let go */ }
+      this.st.renderer.domElement.style.cursor = this.hover >= 0 ? "grab" : "";
+      if (pull.on) {
+        const name = this.rig.plain(pull.i);
+        this.rig.commit(this.tool === "reach" ? `Reach ${name}` : `Swing ${name}`);
+        this.attach(); this.redraw(); this.onChange();
+        return;
+      }
+    }
     /* A press that did not drag picks the bone under it (a drag was the camera or the handle). */
     if (!d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 5 || this.gizmo.dragging || this.gizmo.axis) return;
     const p = this.local(e);
     let i = this.rig.pick(this.st.camera, p.x, p.y, p.w, p.h, 18);
+    if (i < 0 && pull) i = pull.i;
     if (this.tool === "reach" && i >= 0 && !this.rig.chain(i).length) i = -1;
     if (i >= 0) this.select(i);
   };
@@ -398,6 +555,9 @@ export class RigView {
     el.removeEventListener("pointerdown", this.onDown, true);
     el.removeEventListener("pointermove", this.onPaint);
     el.removeEventListener("pointerup", this.onUp);
+    el.removeEventListener("pointerleave", this.onLeave);
+    cancelAnimationFrame(this.hoverRaf);
+    el.style.cursor = "";
     this.uncolour();
     this.gizmo.detach();
     this.st.scene.remove(this.gizmo.getHelper());

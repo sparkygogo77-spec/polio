@@ -1,0 +1,286 @@
+/**
+ * ✋ PLAYHAND (J, 3 Dec 2026: "I alsoshould be able to hit and swing my hand in every way and break the blocks normally
+ * and place some if i have an item that can be placed!"): breaking and placing blocks in the sandbox's world.
+ *
+ * The world's own drawing is not changed (🌿 SHADELOOK owns it): the blocks you can reach are read from what is drawn
+ * (each instanced block, log, leaf and plant near you, found by its place), a broken one is hidden where it is drawn,
+ * what was under it is drawn by this layer when the world had not drawn it, and placed blocks are this layer's own.
+ * The World the player walks on gets the edits (`world()`), so you fall into a hole you dug and stand on a block you
+ * placed.
+ */
+import * as THREE from "three";
+import type { World } from "../world/world.ts";
+import { breakSeconds, crackStage, rayBlocks } from "./hand.ts";
+import type { HeldItem } from "./hotbar.ts";
+
+const key = (x: number, y: number, z: number) => `${x},${y},${z}`;
+type Drawn = { mesh: THREE.InstancedMesh; i: number; kind: string; colour: THREE.Color };
+type Own = { kind: string; colour: string; top?: string; placed: boolean };
+const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
+/** The game's reach: 4.5 blocks in survival (5 in creative). */
+export const REACH = 4.5;
+
+/** The ten crack pictures, drawn once: lines that grow from the middle, as the game's destroy stages. */
+let cracks: THREE.Texture[] | null = null;
+function crackTextures(): THREE.Texture[] {
+  if (cracks) return cracks;
+  cracks = [];
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const lines: [number, number, number, number][] = [];
+  let ends: [number, number][] = [[8, 8], [8, 8], [8, 8]];
+  for (let s = 0; s < 10; s++) {
+    const next: [number, number][] = [];
+    for (const [x, y] of ends) {
+      for (let b = 0; b < (s < 3 ? 2 : 1); b++) {
+        const nx = Math.max(0, Math.min(16, x + Math.round((rnd() - 0.5) * 6))), ny = Math.max(0, Math.min(16, y + Math.round((rnd() - 0.5) * 6)));
+        lines.push([x, y, nx, ny]); next.push([nx, ny]);
+      }
+    }
+    ends = next.slice(0, 10);
+    const c = document.createElement("canvas");
+    c.width = c.height = 16;
+    const g = c.getContext("2d")!;
+    g.strokeStyle = "rgba(0,0,0,.8)"; g.lineWidth = 1;
+    for (const [a, b, d, e] of lines) { g.beginPath(); g.moveTo(a, b); g.lineTo(d, e); g.stroke(); }
+    const t = new THREE.CanvasTexture(c);
+    t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter;
+    cracks.push(t);
+  }
+  return cracks;
+}
+
+export type Target = { at: [number, number, number]; face: [number, number, number]; dist: number; kind: string };
+
+export class BlockEdits {
+  readonly group = new THREE.Group();
+  /** Blocks broken (hidden or never drawn). */
+  readonly broken = new Set<string>();
+  /** Blocks this layer draws: placed ones and ones uncovered under a broken block. */
+  readonly own = new Map<string, Own>();
+  private drawn = new Map<string, Drawn>();
+  private plants = new Map<string, Drawn[]>();
+  private indexed = new Set<THREE.Object3D>();
+  private ownMesh: THREE.InstancedMesh | null = null;
+  private crack: THREE.Mesh;
+  private outline: THREE.LineSegments;
+  private drops: { mesh: THREE.Mesh; t: number; v: THREE.Vector3 }[] = [];
+  /** Breaking now: which block, for how long. */
+  breaking: { k: string; t: number; total: number } | null = null;
+  /** Counts kept (tests read them). */
+  stats = { broken: 0, placed: 0, picked: 0 };
+  private dirtyOwn = false;
+
+  constructor() {
+    this.group.name = "play_blocks";
+    const crackMat = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    this.crack = new THREE.Mesh(new THREE.BoxGeometry(1.004, 1.004, 1.004), crackMat);
+    this.crack.visible = false; this.crack.name = "play_crack";
+    this.outline = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.004, 1.004, 1.004)), new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.55 }));
+    this.outline.visible = false; this.outline.name = "play_outline";
+    this.group.add(this.crack, this.outline);
+  }
+
+  /** Reads what the world draws near a spot (once per chunk or piece). `root`: the world's group. */
+  index(root: THREE.Object3D | null, near: THREE.Vector3) {
+    if (!root) return;
+    /* The world rebuilt a piece (it went further out and back): read again. */
+    for (const p of this.indexed) if (!p.parent) { this.forget(); break; }
+    for (const piece of root.children) {
+      if (this.indexed.has(piece)) continue;
+      const m = /^gen_chunk_(-?\d+)_(-?\d+)$/.exec(piece.name);
+      if (m) {
+        const cx = Number(m[1]) * 32, cz = Number(m[2]) * 32;
+        if (near.x < cx - 8 || near.x > cx + 40 || near.z < cz - 8 || near.z > cz + 40) continue;
+      }
+      this.indexed.add(piece);
+      piece.traverse((o) => {
+        const im = o as THREE.InstancedMesh;
+        if (!im.isInstancedMesh || /water/.test(im.name)) return;
+        const plant = /plant/.test(im.name);
+        const mat = new THREE.Matrix4(), p = new THREE.Vector3();
+        for (let i = 0; i < im.count; i++) {
+          im.getMatrixAt(i, mat);
+          p.setFromMatrixPosition(mat);
+          const colour = new THREE.Color(1, 1, 1);
+          if (im.instanceColor) im.getColorAt(i, colour);
+          const d: Drawn = { mesh: im, i, kind: KIND_OF[im.name] ?? im.name, colour };
+          if (plant) { const k = key(Math.floor(p.x), Math.floor(p.y + 0.01), Math.floor(p.z)); const l = this.plants.get(k) ?? []; l.push(d); this.plants.set(k, l); }
+          else this.drawn.set(key(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)), d);
+        }
+      });
+    }
+  }
+  /** Forget what was read (the world was rebuilt). */
+  forget() { this.indexed.clear(); this.drawn.clear(); this.plants.clear(); }
+
+  /** Solid here, edits counted: placed, or drawn / in the ground and not broken. */
+  solid(base: Pick<World, "solid">, x: number, y: number, z: number): boolean {
+    const k = key(x, y, z);
+    if (this.own.has(k)) return true;
+    if (this.broken.has(k)) return false;
+    return this.drawn.has(k) || base.solid(x + 0.5, y + 0.5, z + 0.5);
+  }
+  private kindAt(base: Pick<World, "blockAt">, x: number, y: number, z: number): string {
+    const k = key(x, y, z), o = this.own.get(k);
+    if (o) return o.kind;
+    const d = this.drawn.get(k);
+    if (d && d.kind !== "block") return d.kind;
+    try { return base.blockAt(x + 0.5, y + 0.5, z + 0.5); } catch { return "stone"; }
+  }
+
+  /** The World with the edits: the ground under you counts holes dug and blocks placed (`feet`: your feet's height). */
+  world(base: World, feet: () => number): World {
+    if (!this.broken.size && !this.own.size) return base;
+    const solid = (x: number, y: number, z: number) => this.solid(base, Math.floor(x), Math.floor(y), Math.floor(z));
+    return {
+      ...base,
+      solid,
+      heightAt: (x: number, z: number) => {
+        const bx = Math.floor(x), bz = Math.floor(z), h = base.heightAt(x, z);
+        const top = Math.floor(Math.max(Number.isFinite(h) ? h : 0, feet()) + 0.55);
+        for (let y = top; y > top - 48; y--) if (this.solid(base, bx, y - 1, bz)) return y;
+        return Number.isFinite(h) ? h - 48 : h;
+      },
+    } as World;
+  }
+  /** A placed block in the way of a body at (x, feet..feet+1.8, z), radius 0.3. */
+  blocks(x: number, feet: number, z: number): boolean {
+    if (!this.own.size) return false;
+    for (const dx of [-0.3, 0.3]) for (const dz of [-0.3, 0.3]) for (const dy of [0.05, 0.9, 1.75]) {
+      const o = this.own.get(key(Math.floor(x + dx), Math.floor(feet + dy), Math.floor(z + dz)));
+      if (o) return true;
+    }
+    return false;
+  }
+
+  /** The block you look at (within reach), or a plant in front of it. */
+  target(base: World, eye: THREE.Vector3, dir: THREE.Vector3, reach = REACH): Target | null {
+    const hit = rayBlocks([eye.x, eye.y, eye.z], [dir.x, dir.y, dir.z], reach, (x, y, z) => this.solid(base, x, y, z) || (this.plants.has(key(x, y, z)) && !this.broken.has(key(x, y, z))));
+    if (!hit) return null;
+    const [x, y, z] = hit.at, k = key(x, y, z);
+    const plant = !this.solid(base, x, y, z);
+    return { ...hit, kind: plant ? "plant" : this.kindAt(base, x, y, z) };
+  }
+
+  /** Shows the outline on the block looked at. */
+  show(t: Target | null) {
+    this.outline.visible = !!t;
+    if (t) this.outline.position.set(t.at[0] + 0.5, t.at[1] + 0.5, t.at[2] + 0.5);
+  }
+
+  /** Holding the button on `t` for `dt` more seconds. Returns true when it broke. */
+  dig(base: World, t: Target | null, dt: number): boolean {
+    if (!t) { this.stopDig(); return false; }
+    const k = key(...t.at);
+    if (!this.breaking || this.breaking.k !== k) this.breaking = { k, t: 0, total: t.kind === "plant" ? 0 : breakSeconds(t.kind) };
+    this.breaking.t += dt;
+    const done = this.breaking.t >= this.breaking.total;
+    if (!done) {
+      const tex = crackTextures()[crackStage(this.breaking.t, this.breaking.total)]!;
+      const m = this.crack.material as THREE.MeshBasicMaterial;
+      if (m.map !== tex) { m.map = tex; m.needsUpdate = true; }
+      this.crack.position.set(t.at[0] + 0.5, t.at[1] + 0.5, t.at[2] + 0.5);
+      this.crack.visible = true;
+      return false;
+    }
+    this.breakAt(base, t.at, t.kind);
+    this.stopDig();
+    return true;
+  }
+  stopDig() { this.breaking = null; this.crack.visible = false; }
+
+  /** Breaks a block now: hidden where drawn, the ones round it drawn when the world had not, a drop pops out. */
+  breakAt(base: World, at: [number, number, number], kind = "block") {
+    const [x, y, z] = at, k = key(x, y, z);
+    const colour = new THREE.Color("#7d7d7d");
+    const hidePlants = (pk: string) => { for (const d of this.plants.get(pk) ?? []) { d.mesh.setMatrixAt(d.i, HIDDEN); d.mesh.instanceMatrix.needsUpdate = true; } this.plants.delete(pk); };
+    if (kind === "plant") { hidePlants(k); this.stats.broken++; return; }
+    const o = this.own.get(k), d = this.drawn.get(k);
+    if (o) { colour.set(o.top ?? o.colour); this.own.delete(k); this.dirtyOwn = true; }
+    if (d) { colour.copy(d.colour); d.mesh.setMatrixAt(d.i, HIDDEN); d.mesh.instanceMatrix.needsUpdate = true; this.drawn.delete(k); }
+    this.broken.add(k);
+    /* A plant standing on it goes too. */
+    hidePlants(key(x, y + 1, z));
+    /* Uncover: a solid neighbour the world does not draw is drawn here. */
+    for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const) {
+      const nx = x + dx, ny = y + dy, nz = z + dz, nk = key(nx, ny, nz);
+      if (this.own.has(nk) || this.drawn.has(nk) || this.broken.has(nk)) continue;
+      if (!base.solid(nx + 0.5, ny + 0.5, nz + 0.5)) continue;
+      const kind2 = this.kindAt(base, nx, ny, nz);
+      this.own.set(nk, { kind: kind2, colour: KIND_COLOUR[kind2] ?? "#7a5636", placed: false });
+      this.dirtyOwn = true;
+    }
+    this.stats.broken++;
+    this.drop(new THREE.Vector3(x + 0.5, y + 0.5, z + 0.5), colour);
+  }
+
+  /** Places the held block against the face looked at (not inside you). Returns true when placed. */
+  place(t: Target | null, item: HeldItem, body: { x: number; feet: number; z: number }): boolean {
+    if (!t || item.kind !== "block" || t.kind === "plant") return false;
+    const at: [number, number, number] = [t.at[0] + t.face[0], t.at[1] + t.face[1], t.at[2] + t.face[2]];
+    if (at[0] + 1 > body.x - 0.3 && at[0] < body.x + 0.3 && at[2] + 1 > body.z - 0.3 && at[2] < body.z + 0.3 && at[1] + 1 > body.feet && at[1] < body.feet + 1.8) return false;
+    const k = key(...at);
+    this.broken.delete(k);
+    this.own.set(k, { kind: item.id, colour: item.colour ?? "#888", top: item.top, placed: true });
+    this.dirtyOwn = true;
+    this.stats.placed++;
+    return true;
+  }
+
+  private drop(at: THREE.Vector3, colour: THREE.Color) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.25, 0.25), new THREE.MeshLambertMaterial({ color: colour }));
+    m.position.copy(at); m.name = "play_drop";
+    this.group.add(m);
+    this.drops.push({ mesh: m, t: 0, v: new THREE.Vector3((Math.random() - 0.5) * 1.5, 3, (Math.random() - 0.5) * 1.5) });
+  }
+
+  /** Each frame: drops fall, spin and fly to you; the layer's own blocks are drawn again when they changed. */
+  step(dt: number, eye: THREE.Vector3, base: World): boolean {
+    for (const d of [...this.drops]) {
+      d.t += dt;
+      d.mesh.rotation.y += dt * 2;
+      if (d.t < 0.5) {
+        d.v.y -= 20 * dt;
+        d.mesh.position.addScaledVector(d.v, dt);
+        const floor = Math.floor(d.mesh.position.y - 0.125);
+        if (this.solid(base, Math.floor(d.mesh.position.x), floor, Math.floor(d.mesh.position.z))) { d.mesh.position.y = floor + 1.125; d.v.set(0, 0, 0); }
+      } else {
+        const to = eye.clone().add(new THREE.Vector3(0, -0.9, 0)).sub(d.mesh.position);
+        if (to.length() < 0.4 || d.t > 2) { d.mesh.removeFromParent(); d.mesh.geometry.dispose(); (d.mesh.material as THREE.Material).dispose(); this.drops.splice(this.drops.indexOf(d), 1); this.stats.picked++; continue; }
+        d.mesh.position.addScaledVector(to.normalize(), Math.min(to.length(), dt * 9));
+      }
+    }
+    if (this.dirtyOwn) this.drawOwn();
+    return this.drops.length > 0 || !!this.breaking;
+  }
+
+  private drawOwn() {
+    this.dirtyOwn = false;
+    this.ownMesh?.removeFromParent();
+    this.ownMesh?.dispose();
+    const list = [...this.own];
+    const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: 0xffffff }), Math.max(1, list.length));
+    mesh.count = list.length;
+    const m = new THREE.Matrix4(), c = new THREE.Color();
+    list.forEach(([k, o], i) => {
+      const [x, y, z] = k.split(",").map(Number) as [number, number, number];
+      m.makeTranslation(x + 0.5, y + 0.5, z + 0.5);
+      mesh.setMatrixAt(i, m);
+      mesh.setColorAt(i, c.set(o.top ?? o.colour));
+    });
+    mesh.name = "play_own_blocks";
+    mesh.castShadow = mesh.receiveShadow = true;
+    this.ownMesh = mesh;
+    this.group.add(mesh);
+  }
+
+  dispose() {
+    this.group.removeFromParent();
+    this.ownMesh?.dispose();
+    for (const d of this.drops) d.mesh.geometry.dispose();
+  }
+}
+
+const KIND_OF: Record<string, string> = { gen_blocks: "block", gen_grass: "grass", gen_logs: "log", gen_leaves: "leaves", gen_plants: "plant" };
+const KIND_COLOUR: Record<string, string> = { sand: "#d9cc93", gravel: "#857f7b", clay: "#9aa3b2", grass: "#7a5636", dirt: "#7a5636", stone: "#7d7d7d", log: "#6b5233", leaves: "#4c8a2a" };

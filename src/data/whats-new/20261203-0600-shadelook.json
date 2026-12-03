@@ -1,0 +1,21 @@
+{
+  "commit": "lane",
+  "at": "2026-12-03T06:00:00Z",
+  "added": [
+    {
+      "words": "🌿 The sandbox world looks like your shaded game: pixel block pictures (speckled stone and sand, grass blocks with a ragged green edge, bark and log rings), see-through cut-out leaves that cast leafy shadows, short grass tufts and flowers on stems, leaves and grass swaying in the wind, your pack's tone and vignette, and in Play, Fly and Held a soft blue sky with the sun's glow, drifting clouds and haze only at the world's edge",
+      "where": "[data-model-canvas]",
+      "open": [],
+      "in": "Model view (a creature's sandbox)",
+      "explain": "You said your game should look like your shaded game, and that the leaves should not be flat green cubes."
+    },
+    {
+      "words": "World pane: Game look, Sky (in Play only, always, or never so your own background shows), Wind in leaves and grass, Lantern glow (green motes round you), and the time each frame takes; when frames run slow for a while, trees stop casting shadows",
+      "where": "[data-game-look]",
+      "open": [],
+      "in": "Model view (a creature's sandbox) → World",
+      "explain": "So you can switch each part and see whether it keeps 60 frames a second."
+    }
+  ],
+  "removed": []
+}
