@@ -168,7 +168,7 @@ export class Flyer {
       else if (this.hadLock) { this.hadLock = false; this.cursor = true; this.drag = null; this.keys.clear(); }
       this.wake();
     };
-    document.addEventListener("pointerlockchange", lockSeen);
+    document.addEventListener?.("pointerlockchange", lockSeen);
     window.addEventListener("keydown", down, true);
     window.addEventListener("keyup", up, true);
     window.addEventListener("blur", blur);
@@ -177,7 +177,7 @@ export class Flyer {
     window.addEventListener("pointerup", release);
     el.addEventListener("wheel", wheel, { capture: true, passive: false });
     this.off = () => {
-      document.removeEventListener("pointerlockchange", lockSeen);
+      document.removeEventListener?.("pointerlockchange", lockSeen);
       window.removeEventListener("keydown", down, true);
       window.removeEventListener("keyup", up, true);
       window.removeEventListener("blur", blur);
