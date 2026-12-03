@@ -43,13 +43,15 @@ const fly = read("src/features/models/fly.ts");
 const cam = read("src/features/models/stage/flycam.ts") || read("src/features/models/viewer.ts");
 const stage = read("src/features/models/viewer.ts");
 check("7. Play in a sandbox is seen through the kept field of view (it kept the orbit camera's 40°)",
-  cam.includes('this.flyer.fov = mode === "walk" ? keptFov() : null') && fly.includes("cam.fov = this.fov"));
-check("8. Your arm is on the eye while you play in a sandbox", cam.includes("new GameArm(true)") && cam.includes("this.camera.add(this.playArm.group)") && stage.includes("this.playDress();"));
+  cam.includes('this.flyer.fov = mode === "walk" ? keptFov() : null') && (fly.includes("cam.fov = this.fov") || fly.includes("fovFor(this.fov")));
+/* ✋ PLAYHAND: the arm now rides in the play kit (play/kit.ts), on the camera through its swaying hand. */
+const kit = read("src/features/play/kit.ts");
+check("8. Your arm is on the eye while you play in a sandbox", ((cam.includes("new GameArm(true)") && cam.includes("this.camera.add(this.playArm.group)")) || (cam.includes("new PlayKit()") && kit.includes("new GameArm(true)") && kit.includes("camera.add(this.hand)"))) && stage.includes("this.playDress();"));
 check("9. No rings or waves across the view while you play unless asked",
   cam.includes("const hide = playing && !this.playRings") && cam.includes('c.name === "sim_senses") c.visible = !hide') && cam.includes("this.ringGroup.visible = !hide"));
 check("10. Esc frees the mouse and the view holds still; Esc again or a press on the view takes it back",
   fly.includes('e.code === "Escape"') && fly.includes("if (this.cursor) this.takeMouse(); else this.freeMouse();") && fly.includes("if (this.cursor || !this.drag) return;") && fly.includes('"pointerlockchange"')
-  && /const press = [^]{0,200}?this\.cursor = false;/.test(fly));
+  && /const press = [^]{0,900}?this\.cursor = false;/.test(fly));
 const bar = read("src/features/models/ViewBar.tsx");
 check("11. The view says which mode you are in, and the one key back to free cam",
   bar.includes("data-model-play-mode") && bar.includes("Mouse look") && bar.includes("Cursor free") && bar.includes("free cam") && bar.includes("data-model-play-fov") && bar.includes("data-model-play-rings"));
