@@ -124,6 +124,8 @@ import { newsOf } from "./panel/ticker";
 import { InfoLine } from "./panel/InfoLine";
 import { ChatLine, ChatTextKey, chatTextStyle, keepMine, readMine, useChatTextPrefs } from "./panel/ChatText";
 import { MERGE_COLOUR, mergeState, useMergePress, wentLive, type MergeState } from "./panel/merge";
+import { VerdictButtons } from "@/features/verdict/VerdictButtons";
+import { pickAnswer } from "@/features/verdict/verdictRules";
 import { AgeMark, BuildIcons, HEAD_FONT, IconKey, PANE_POLISH_CSS, PcBar, longChip, shortChip, PicturePeek, SolidCube, readPcBarLook, usageOf, type PcBarLook, type PeekPictures } from "./panel/PanePolish";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
@@ -832,7 +834,9 @@ function QuestionPage({ d, at, of, label, who, chat, by, now, width, back = "◂
             ) : null}
             <span style={{ fontSize: 12.5, lineHeight: 1.25 }}><b>{o.key.toUpperCase()}</b> {o.label}{o.pick ? <span data-manager-pick="" className="ml-1 rounded-full px-1.5 font-bold" style={{ fontSize: 10, color: "#04140b", background: STATE_COLOUR.done, textShadow: "none" }}>pick</span> : null}</span>
             {o.desc ? <span style={{ fontSize: 11, lineHeight: 1.3, color: SOFT }}>{o.desc}</span> : null}
-            <button type="button" data-manager-choose={o.key} aria-pressed={multi ? picks.includes(o.key) : undefined} disabled={busy} onClick={() => (multi ? setPicks((p) => togglePick(p, o.key)) : void press(o.key))} className="mt-auto self-start rounded-md font-black" style={{ padding: "3px 12px", fontSize: 12, color: "#04121c", background: multi && picks.includes(o.key) ? STATE_COLOUR.done : "#fff", textShadow: "none" }}>{multi ? (picks.includes(o.key) ? "✓ Picked" : "Pick") : "Choose"}</button>
+            {/* 🧺 LEFTOVERS (👍 VERDICT's next piece): a one-answer question's Choose is Pick · Bad attempt · Try again now. */}
+            {multi ? <button type="button" data-manager-choose={o.key} aria-pressed={picks.includes(o.key)} disabled={busy} onClick={() => setPicks((p) => togglePick(p, o.key))} className="mt-auto self-start rounded-md font-black" style={{ padding: "3px 12px", fontSize: 12, color: "#04121c", background: picks.includes(o.key) ? STATE_COLOUR.done : "#fff", textShadow: "none" }}>{picks.includes(o.key) ? "✓ Picked" : "Pick"}</button>
+              : <span className="mt-auto self-start"><VerdictButtons question={d.id} option={o.key} answer={false} disabled={busy} size="tiny" subject={`${d.question ?? ""} ${o.label}`} pickAttrs={{ "data-manager-choose": o.key }} onSent={(l, w) => { if (l === "pick") void press(pickAnswer(o.key, w)); }} /></span>}
           </Block>
         ))}
       </div>
@@ -1018,10 +1022,11 @@ function CubePage({ feed, chat, asks: waiting, onAsk, base, away, picked = null,
               <React.Fragment key={set.key}>
                 {isMultiSet(r) ? <span data-manager-round-set={set.key} data-manager-round-set-chosen={set.chosen} className="mt-1 flex items-center gap-2" style={{ fontSize: 12, fontWeight: 700, color: "#9fe3ff" }}><span className="min-w-0 flex-1">{set.label}</span><span className="shrink-0" style={{ color: set.chosen ? STATE_COLOUR.done : RED }}>{set.chosen ? `✓ ${set.options.includes(set.chosen) ? set.chosen.toUpperCase() : "answered"}` : "choose one"}</span></span> : null}
                 {r.options.filter((o) => set.options.includes(o.key)).map((o) => { const on = isMultiSet(r) && set.chosen === o.key; return (
-                  <span key={o.key} className="flex items-center gap-2" style={{ fontSize: 12 }}>
-                    <b>{o.key.toUpperCase()}</b><span className="min-w-0 flex-1">{o.label}{(isMultiSet(r) ? set.pick : r.pick) === o.key ? <span className="ml-1 rounded-full px-1.5 font-bold" style={{ fontSize: 10, color: "#04140b", background: STATE_COLOUR.done, textShadow: "none" }}>pick</span> : null}</span>
-                    <button type="button" data-manager-round-choose={o.key} data-round-chosen={on ? "" : undefined} className="shrink-0 rounded-md font-black" style={{ padding: "2px 10px", fontSize: 11.5, color: "#04121c", background: on ? STATE_COLOUR.done : "#fff", textShadow: "none" }}
-                      onClick={() => void onChoose(r.id, o.key).then((x) => setSaid((m) => ({ ...m, [r.id]: x || "Chosen: saved for the coordinator." })))}>{on ? "✓ Chosen" : "Choose"}</button>
+                  <span key={o.key} className="flex flex-wrap items-start gap-2" style={{ fontSize: 12 }}>
+                    <b>{o.key.toUpperCase()}</b><span className="min-w-0 flex-1">{o.label}{(isMultiSet(r) ? set.pick : r.pick) === o.key ? <span className="ml-1 rounded-full px-1.5 font-bold" style={{ fontSize: 10, color: "#04140b", background: STATE_COLOUR.done, textShadow: "none" }}>pick</span> : null}{on ? <span data-round-chosen="" className="ml-1 rounded-full px-1.5 font-bold" style={{ fontSize: 10, color: "#04140b", background: STATE_COLOUR.done, textShadow: "none" }}>✓ Chosen</span> : null}</span>
+                    {/* 🧺 LEFTOVERS (👍 VERDICT's next piece): the C-Panel round box's Choose is Pick · Bad attempt · Try again now; Pick chooses as before. */}
+                    <VerdictButtons question={isMultiSet(r) ? `${r.id}/${set.key}` : r.id} option={o.key} answer={false} size="tiny" subject={`${r.title} ${o.label}`} pickAttrs={{ "data-manager-round-choose": o.key }}
+                      onSent={(l) => { if (l === "pick") void onChoose(r.id, o.key).then((x) => setSaid((m) => ({ ...m, [r.id]: x || "Chosen: saved for the coordinator." }))); }} />
                   </span>
                 ); })}
               </React.Fragment>
