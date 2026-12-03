@@ -67,13 +67,46 @@ void main() {
 /** The picture: scene plus bloom, Standard (clip, sRGB), premultiplied over a clear canvas. */
 const COMPOSE = /* glsl */ `
 uniform sampler2D scene; uniform sampler2D bloom; uniform float strength; uniform float on; varying vec2 vUv;
+uniform float game; uniform float exposure; uniform float contrast; uniform float whitePath; uniform float darkDesat; uniform float saturation; uniform float vibrance;
 vec3 srgb(vec3 c) { c = clamp(c, 0.0, 1.0); return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
+float lum(vec3 c) { return dot(c, vec3(0.2125, 0.7154, 0.0721)); }
+/* 🌿 SHADELOOK: Complementary's tonemap (composite5 DoCompTonemap) + BSL saturation/vibrance, line for line as Play's
+   Shaders page (playtest/shaders.ts GradeShader), J's pack defaults. */
+vec3 grade(vec3 color) {
+  color *= exposure;
+  float initialLuminance = lum(color);
+  vec3 a = vec3(contrast), d = vec3(1.0), hdrMax = vec3(8.0), midIn = vec3(0.25), midOut = vec3(0.25);
+  vec3 a_d = a * d, hdrMaxA = pow(hdrMax, a), hdrMaxAD = pow(hdrMax, a_d), midInA = pow(midIn, a), midInAD = pow(midIn, a_d);
+  vec3 HM1 = hdrMaxA * midOut, HM2 = hdrMaxAD - midInAD;
+  vec3 b = (-midInA + HM1) / (HM2 * midOut);
+  vec3 c = (hdrMaxAD * midInA - HM1 * midInAD) / (HM2 * midOut);
+  vec3 colorOut = pow(max(color, vec3(0.0)), a) / (pow(max(color, vec3(0.0)), a_d) * b + c);
+  float darkLift = 1.0 - smoothstep(0.0, 0.1, initialLuminance);
+  colorOut = mix(colorOut, color, darkLift * 0.75 * max(0.0, 0.55 - abs(1.05 - contrast)) / 0.55);
+  float modifiedLuminance = pow(initialLuminance / 16.0, 2.0 - whitePath) * 16.0;
+  colorOut = mix(colorOut, vec3(1.0), smoothstep(0.0, 16.0, modifiedLuminance));
+  colorOut = mix(colorOut, vec3(lum(colorOut)), darkLift * darkDesat);
+  color = clamp(colorOut, 0.0, 1.0);
+  float sf = saturation + 0.07;
+  float grayV = (color.r + color.g + color.b) / 3.0, grayS = grayV;
+  if (sf < 1.0) grayS = dot(color, vec3(0.299, 0.587, 0.114));
+  float mn = min(color.r, min(color.g, color.b)), mx = max(color.r, max(color.g, color.b));
+  float sat = (1.0 - (mx - mn)) * (1.0 - mx) * grayV * 5.0;
+  vec3 lightness = vec3((mn + mx) * 0.5);
+  color = mix(color, mix(color, lightness, 1.0 - vibrance), sat);
+  color = mix(color, lightness, (1.0 - lightness) * (2.0 - vibrance) / 2.0 * abs(vibrance - 1.0));
+  color = color * sf - grayS * (sf - 1.0);
+  /* the pack's vignette (final.glsl): round darkening, lighter over bright parts */
+  vec2 m = vUv - 0.5;
+  return max(color, vec3(0.0)) * (1.0 - dot(m, m) * (1.0 - lum(clamp(color, 0.0, 1.0))));
+}
 void main() {
   vec4 base = texture2D(scene, vUv);
   vec3 add = on > 0.5 ? texture2D(bloom, vUv).rgb * strength : vec3(0.0);
   vec3 rgb = base.rgb + add;
   float a = clamp(base.a + max(add.r, max(add.g, add.b)), 0.0, 1.0);
   vec3 straight = a > 1e-4 ? rgb / a : vec3(0.0);
+  if (game > 0.5) straight = grade(straight);
   gl_FragColor = vec4(srgb(straight) * a, a);
 }`;
 
@@ -90,7 +123,10 @@ export class TrueLight {
   private extract = mat(EXTRACT, { src: { value: null }, threshold: { value: 1 }, knee: { value: 0.1 } });
   private halve = mat(DOWN, { src: { value: null }, texel: { value: new THREE.Vector2() } });
   private double = mat(UP, { small: { value: null }, here: { value: null }, texel: { value: new THREE.Vector2() } });
-  private compose = mat(COMPOSE, { scene: { value: null }, bloom: { value: null }, strength: { value: 0.35 }, on: { value: 1 } });
+  private compose = mat(COMPOSE, { scene: { value: null }, bloom: { value: null }, strength: { value: 0.35 }, on: { value: 1 }, game: { value: 0 }, exposure: { value: 1 }, contrast: { value: 1.05 }, whitePath: { value: 1 }, darkDesat: { value: 0.25 }, saturation: { value: 1 }, vibrance: { value: 1 } });
+  /** 🌿 SHADELOOK: J's game grade on the picture (Complementary's tonemap, saturation, vignette); off: Blender's Standard. */
+  set game(on: boolean) { this.compose.uniforms.game!.value = on ? 1 : 0; }
+  get game(): boolean { return this.compose.uniforms.game!.value > 0.5; }
   private w = 1;
   private h = 1;
   /** How many halvings the last frame used (for the checks). */
