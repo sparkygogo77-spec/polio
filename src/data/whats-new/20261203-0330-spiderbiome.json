@@ -1,0 +1,12 @@
+{
+  "commit": "lane",
+  "at": "2026-12-03T03:30:00Z",
+  "added": [
+    {
+      "words": "The spider and its spiderlings now take their look from the biome you load: each biome has a slot for its own spider, and a biome with an empty slot gets a random pick of your existing spiders (albino or red)",
+      "where": "[data-spider-slots]",
+      "in": "Models › a spider › its world › World › Spider by biome",
+      "explain": "The spider looked the same in every place."
+    }
+  ]
+}

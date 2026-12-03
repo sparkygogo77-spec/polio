@@ -8,6 +8,8 @@
 import * as React from "react";
 import type { ModelStage } from "@/features/models/viewer";
 import type { Atlas, AtlasSpot, PlaceFile } from "./place";
+import { slotStates, type Pick, type SpiderTable } from "./spiderBiome";
+import SPIDER_TABLE from "@/data/spider-biomes.json";
 import { BIOME_COLOUR, generatePlace, heightAt, seedAtlas, seedOf, SEA } from "./biomegen";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)";
@@ -53,6 +55,7 @@ export function PlacePicker({ stage }: { stage: () => ModelStage | null }) {
   const [now, setNow] = React.useState<string | null>(() => stage()?.placeNow?.() ?? null);
   const [busy, setBusy] = React.useState("");
   const [map, setMap] = React.useState(false);
+  const [pick, setPick] = React.useState<Pick | null>(() => stage()?.spiderPick ?? null);
   React.useEffect(() => { let on = true; void loadAtlas().then((a) => { if (on) setReal(a); }); return () => { on = false; }; }, []);
   const view: View | null = React.useMemo(() => {
     if (real === undefined) return null;
@@ -61,7 +64,7 @@ export function PlacePicker({ stage }: { stage: () => ModelStage | null }) {
   }, [real, seed]);
   if (!view) return null;
   const go = async (id: string) => {
-    if (id === "") { stage()?.loadPlace(null); setNow(null); return; }
+    if (id === "") { stage()?.loadPlace(null); setNow(null); setPick(null); return; }
     const s = view.spots.find((x) => x.id === id);
     if (!s) return;
     setBusy(id);
@@ -73,7 +76,7 @@ export function PlacePicker({ stage }: { stage: () => ModelStage | null }) {
       f = generatePlace(view.seed, s.x, s.z, size, { id: `${view.seed}:${id}`, name: s.name, note: s.note, floor: cave ? Math.min(SEA - 20, heightAt(sd, s.x, s.z) - 60) : undefined });
     }
     setBusy("");
-    if (f && stage()?.loadPlace(f, view.real ? s.mobs : undefined)) setNow(id);
+    if (f && stage()?.loadPlace(f, view.real ? s.mobs : undefined)) { setNow(id); setPick(stage()?.spiderPick ?? null); }
   };
   const reseed = (v: string) => { const t = v.trim() || DEFAULT_SEED; setSeed(t); setTyped(t); setNow(null); try { localStorage.setItem(SEED_KEY, t); } catch { /* private window */ } };
   const spot = view.spots.find((s) => s.id === now);
@@ -103,6 +106,7 @@ export function PlacePicker({ stage }: { stage: () => ModelStage | null }) {
       ) : null}
       {busy ? <div style={{ color: DIM }}>Building {view.spots.find((s) => s.id === busy)?.name}…</div>
         : spot ? <div data-place-note="" style={{ color: DIM }}>{spot.note} · at {spot.x}, {spot.z}{spot.mobs.length ? ` · lives here: ${spot.mobs.join(", ")}` : ""}</div> : null}
+      <SpiderSlots pick={pick} />
       {map && view.map ? (
         <div data-place-map="" style={{ position: "relative", width: "100%", aspectRatio: "1", borderRadius: 6, overflow: "hidden", border: `1px solid ${EDGE}` }}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -114,5 +118,29 @@ export function PlacePicker({ stage }: { stage: () => ModelStage | null }) {
         </div>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * 🕸 SPIDERBIOME (J, 3 Dec: "put that in the sandbox that its expecting variations for each biome"): which biome slots
+ * have their own spider look (filled) and which are empty (a random existing look there), and what the spider here wears.
+ */
+function SpiderSlots({ pick }: { pick: Pick | null }) {
+  const slots = slotStates(SPIDER_TABLE as unknown as SpiderTable);
+  const filled = slots.filter((s) => s.filled).length;
+  return (
+    <details data-spider-slots="" style={{ color: DIM }}>
+      <summary style={{ cursor: "pointer" }} title="Each biome can have its own spider and spiderlings (src/data/spider-biomes.json). An empty one gets a random existing look (albino or red).">
+        Spider by biome · {filled} of {slots.length} filled{pick ? ` · here: ${pick.look.name}${pick.from === "random" ? " (random, slot empty)" : ""}` : ""}
+      </summary>
+      <div className="flex flex-wrap gap-1" style={{ marginTop: 4 }}>
+        {slots.map((s) => (
+          <span key={s.id} data-spider-slot={s.id} data-filled={s.filled ? "1" : "0"} title={s.filled ? `${s.name}: ${s.look}` : `${s.name}: empty, a random existing look`}
+            className="rounded-md" style={{ padding: "1px 6px", border: `1px ${s.filled ? "solid" : "dashed"} ${pick?.slot === s.id ? "#5dffa8" : EDGE}`, color: s.filled ? INK : DIM, background: s.filled ? "rgba(93,255,168,.12)" : "transparent" }}>
+            {s.filled ? "● " : "○ "}{s.name}
+          </span>
+        ))}
+      </div>
+    </details>
   );
 }

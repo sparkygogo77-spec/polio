@@ -3,6 +3,7 @@
  * Moved out of `viewer.ts` unchanged: each function runs as a ModelStage method (`this` is the stage), and
  * ModelStage keeps a one-line stand-in that calls it, so callers and test hooks see the same stage as before.
  */
+import { isSpider, wearLook } from "@/features/creatures/spiderBiome";
 import * as THREE from "three";
 import { Guest, type Other } from "@/features/creatures/guest";
 import { massOf } from "@/features/creatures/fight";
@@ -48,6 +49,8 @@ export async function applyGuests(this: ModelStage, list: { id: string; name: st
     this.scene.add(g.root);
     this.sun.dress(g.root);
     this.guests.push(g);
+    /* 🕸 SPIDERBIOME: a spider that comes into a place wears the look the place's spiders wear. */
+    if (this.spiderPick && isSpider(g.root as never)) wearLook(g.root as never, this.spiderPick.look);
     const gen = this.gen;
     if (gen) g.wet = { water: (x, z) => gen.waterAt(x, z), nearest: (x, z, deep) => gen.nearestWater(x, z, deep) };
     const first = this.startClips.get(g.id);
