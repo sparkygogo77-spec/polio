@@ -1,0 +1,7 @@
+{
+  "at": "2026-12-02T16:10:00Z",
+  "added": [
+    { "text": "A model you open again loads from the browser's copy when it hasn't changed; a changed take still shows at once.", "where": "[data-float-model]", "open": [] }
+  ],
+  "removed": []
+}
