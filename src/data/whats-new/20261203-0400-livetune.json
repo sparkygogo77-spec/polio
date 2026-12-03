@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-03T04:00:00Z",
+  "added": [
+    {
+      "words": "🎛 Tune in a sandbox: one panel with every setting (the creature's size, pace, glow and mood, the world, fights, senses, the camera and field of view, Play's moves). Find one by typing, move it and the sandbox follows at once; a changed setting is lit green with its own reset; Undo, Redo and reset All at the top; the last changes say who made them, you or a chat. Each sandbox keeps its own",
+      "where": "[data-tune-toggle]",
+      "open": [],
+      "in": "Model view (a creature's sandbox), the control row, beside View",
+      "explain": "The settings were spread over several panes and a chat could not touch them. Now they are in one list, and a chat can change one on your Builder while you watch, with every change logged and undoable."
+    }
+  ],
+  "removed": []
+}
