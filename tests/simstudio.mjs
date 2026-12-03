@@ -9,6 +9,7 @@
  */
 import fs from "node:fs";
 import { checker } from "./header-lib.mjs";
+import { withParts } from "./stagesplit-src.mjs";
 const { check, done } = checker();
 
 const { swapChoices, pathOf, withPath, scrapIn, unscrapIn, notScrapped, creatureOf } = await import("../src/features/hub/simStudio.ts");
@@ -55,7 +56,7 @@ check("13. Scrapped creatures leave the picker", swapChoices(groups, trash.map((
 
 /* 4. Wired in: the sim's pane has the picker for every creature model, the models screen has Scrap with a confirm and the Trash. */
 const pane = fs.readFileSync(new URL("../src/features/hub/BehaviourPane.tsx", import.meta.url), "utf8");
-const float = fs.readFileSync(new URL("../src/features/models/float/FloatModels.tsx", import.meta.url), "utf8");
+const float = withParts(new URL("../", import.meta.url), "src/features/models/float/FloatModels.tsx");
 const mod = fs.readFileSync(new URL("../src/features/hub/ModPage.tsx", import.meta.url), "utf8");
 check("14. The sim's pane has the Model picker", /data-sim-swap=""/.test(pane) && /swapChoices\(/.test(pane));
 check("15. The model window swaps in place (same column) and shows the pane for any creature", /swap=\{[^]{0,120}?\{ url: m\.url, to: \(src\) => stepModel\(m\.id/.test(float) && /\^creatures\\\//.test(float));

@@ -8,10 +8,11 @@ import { readFileSync } from "node:fs";
 import { checker } from "./header-lib.mjs";
 import { glowLevels, glowUrl } from "../src/features/hub/glow.ts";
 import { fly, isLooseBlock, seeded, throwFrom, touches, wentBack } from "../src/features/hub/shatter.ts";
+import { withParts } from "./stagesplit-src.mjs";
 
 const src = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 const { check, done } = checker();
-const pane = src("src/features/hub/BehaviourPane.tsx"), fm = src("src/features/models/float/FloatModels.tsx"), v = src("src/features/models/viewer.ts");
+const pane = src("src/features/hub/BehaviourPane.tsx"), fm = withParts(new URL("../", import.meta.url), "src/features/models/float/FloatModels.tsx"), v = withParts(new URL("../", import.meta.url), "src/features/models/viewer.ts");
 
 check("1. The picker is one small button; the grid is a separate box beside the pane, never inside it", /function PickButton/.test(pane) && /function PickGrid/.test(pane) && /right: paneWidth \+ 16/.test(pane) && /* 🌊 SIMVIEW2: the sandbox's Add and guest Swap grids sit beside the pane too (between the picker and the pane). */
   /\{picking && s && swap(?: && !sel)? \? <PickGrid [^]{0,1400}?<div data-behaviour-pane=""/.test(pane));

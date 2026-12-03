@@ -1,0 +1,655 @@
+/**
+ * 🧩 STAGESPLIT: The first creature's own life: its brain (task, mind, senses, acts), its fall, clips it plays and moods.
+ * Moved out of `viewer.ts` unchanged: each function runs as a ModelStage method (`this` is the stage), and
+ * ModelStage keeps a one-line stand-in that calls it, so callers and test hooks see the same stage as before.
+ */
+import { actAfter, isLimb, kindOf, pick, restFor, rng, sortClips, turnTo, wanderTo, type ClipFacts } from "@/features/creatures/life";
+import * as THREE from "three";
+import { chargeOf, ChargePlayer } from "../float/charge";
+import { Bend, contactGap, footGap, type Foe, type Other } from "@/features/creatures/guest";
+import { CONTACT, closeGap, contactOf, knockOf, makeFighter, massOf, reachNow, tipOf, windUpOf, type FightEvent } from "@/features/creatures/fight";
+import { TUNE } from "@/features/creatures/senses";
+import { type V3c } from "@/features/creatures/sensesContact";
+import { Mind, natureOf, type Choice } from "@/features/creatures/mind";
+import { makeSchools, stepFish } from "@/features/creatures/fish";
+import { bodyParts, clipFor, type Scene } from "@/features/creatures/scenes";
+import { actBy, deathClip, fastMove, moveFor, restBy, revive, speedBy, type Mood } from "@/features/creatures/status";
+import { groupKey } from "../clipGroups";
+import { type TakeTime, fpsOfTimes } from "./common";
+import type { ModelStage } from "../viewer";
+
+/** J (03:16: "can i have realistically populated fish simmed"): schools by the water there is, one instanced mesh. */
+export function spawnFish(this: ModelStage, x: number, z: number) {
+  const gen = this.gen;
+  if (this.fish) { this.fish.mesh.removeFromParent(); this.fish.mesh.geometry.dispose(); (this.fish.mesh.material as THREE.Material).dispose(); this.fish = null; }
+  if (!gen) return;
+  const r = rng(17 + Math.round(x) * 7 + Math.round(z) * 13);
+  const w = { water: (a: number, b: number) => gen.waterAt(a, b), ground: (a: number, b: number) => gen.groundAt(a, b) };
+  const { fish, schools } = makeSchools(w, x, z, r, 64);
+  if (!fish.length) return;
+  const geo = new THREE.BoxGeometry(0.16, 0.3, 0.62);
+  const mesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45, metalness: 0.2 }), fish.length);
+  mesh.name = "sim_fish";
+  const c = new THREE.Color();
+  fish.forEach((f, i) => { c.set(schools[f.school]!.colour).offsetHSL(0, 0, ((i % 5) - 2) * 0.02); mesh.setColorAt(i, c); });
+  mesh.frustumCulled = false;
+  this.scene.add(mesh);
+  this.fish = { list: fish, schools, mesh, r, at: new THREE.Vector3(x, 0, z), fleeing: 0 };
+  this.placeFish();
+}
+
+export function placeFish(this: ModelStage) {
+  const f = this.fish!, m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
+  f.list.forEach((x, i) => { q.setFromAxisAngle(up, Math.atan2(x.v[0], x.v[2])); m.compose(new THREE.Vector3(...x.p), q, s); f.mesh.setMatrixAt(i, m); });
+  f.mesh.instanceMatrix.needsUpdate = true;
+}
+
+export function stepFishNow(this: ModelStage, dt: number) {
+  const f = this.fish!, gen = this.gen;
+  if (!gen) return;
+  /* The schools stay round what you look at: far behind, they are set out again round it. */
+  const t = this.controls.target;
+  if (Math.hypot(t.x - f.at.x, t.z - f.at.z) > 90) { this.spawnFish(t.x, t.z); return; }
+  const threats = [...this.guests.filter((g) => g.water).map((g) => ({ x: g.base.x, y: g.base.y, z: g.base.z, r: g.radius })), ...(this.world?.water && this.world ? [{ x: this.world.base.x, y: this.world.base.y, z: this.world.base.z, r: this.mainR * this.sized }] : [])];
+  f.fleeing = stepFish(f.list, f.schools, { water: (a, b) => gen.waterAt(a, b), ground: (a, b) => gen.groundAt(a, b) }, threats, dt, f.r);
+  this.placeFish();
+  this.dirty = true;
+}
+
+/** Tests: how many fish, how many fleeing, and the worst one out of the water (blocks over the surface; ≤ 0 = all in it). */
+export function fishState(this: ModelStage): { count: number; schools: number; fleeing: number; worstOut: number; underBed: number } | null {
+  const f = this.fish, gen = this.gen;
+  if (!f || !gen) return null;
+  let worst = -Infinity, under = 0;
+  for (const x of f.list) { const top = gen.waterAt(x.p[0], x.p[2]); worst = Math.max(worst, top === null ? 99 : x.p[1] - top); if (x.p[1] < gen.groundAt(x.p[0], x.p[2])) under++; }
+  return { count: f.list.length, schools: f.schools.length, fleeing: f.fleeing, worstOut: Math.round(worst * 100) / 100, underBed: under };
+}
+
+
+/** Any model of the sandbox as a foe (to fight, chase or flee). */
+export function foeStage(this: ModelStage, id: string): Foe | null {
+  if (id === "main") {
+    if (!this.world) return null;
+    return {
+      id: "main", at: () => (this.world ? this.world.base.clone() : null), radius: () => this.mainR * this.sized, hurt: (by, blow) => this.hurtMain(by, blow), dead: () => this.status.dead,
+      fighter: () => { const f = this.mainFighter(); return f ? this.shaped("main", f) : null; }, parts: () => this.mainNow().parts,
+      dodge: (from) => { const w = this.world; if (!w) return; const nx = w.base.x - from.x, nz = w.base.z - from.z, n = Math.max(1e-6, Math.hypot(nx, nz)); this.mainKnock[0] += (-nz / n) * 3; this.mainKnock[1] += (nx / n) * 3; },
+    };
+  }
+  const g = this.guest(id);
+  return g ? {
+    id, at: () => (this.guests.includes(g) ? g.base.clone() : null), radius: () => g.radius, hurt: (by, blow) => g.hurt(by, blow?.part, blow), dead: () => g.status.dead,
+    /* Not fighting: it stands ready (it can still dodge or block). */
+    fighter: () => g.fighter ? this.shaped(id, g.fighter) : this.shaped(id, { ...makeFighter({ id, name: g.name + " " + g.url, x: g.base.x, z: g.base.z, heading: g.heading, r: g.radius, walk: 0, hp: g.status.hp, maxHp: g.status.maxHp, fear: 0.2, anger: 0.4 }, () => 0.5), phase: g.status.dead ? "dead" as const : "circle" as const }),
+    parts: () => g.parts(), dodge: (from) => g.dodge(from),
+  } : null;
+}
+
+/** The nearest other model alive (null: it is alone). */
+export function nearest(this: ModelStage, id: string): string | null {
+  const me = this.whereIs(id);
+  if (!me) return null;
+  let best: string | null = null, d = Infinity;
+  for (const o of ["main", ...this.guests.map((g) => g.id)]) {
+    if (o === id) continue;
+    const at = this.whereIs(o), f = this.foe(o);
+    if (!at || !f || f.dead()) continue;
+    const k = Math.hypot(at[0] - me[0], at[2] - me[2]);
+    if (k < d) { d = k; best = o; }
+  }
+  return best;
+}
+
+/** J (03:28: "if i click on something while on its pane it should attack and try to kill it"). */
+export function attack(this: ModelStage, id: string, target: string, kind: "fight" | "chase" | "flee" = "fight"): boolean {
+  const foe = this.foe(target);
+  if (!foe || target === id) return false;
+  if (id !== "main") { const g = this.guest(id); if (!g || g.status.dead) return false; g.go(kind, foe); return true; }
+  if (!this.life || this.status.dead) return false;
+  this.mainTask = { kind, foe, left: kind === "fight" ? 60 : kind === "chase" ? 14 : 9, strike: 0 };
+  this.dirty = true;
+  return true;
+}
+
+/** The first model's fight, chase or flee, each frame (its life walks it; strikes are layered on). */
+export function stepMainTask(this: ModelStage, dt: number) {
+  const T = this.mainTask, L = this.life, w = this.world;
+  if (!T || !L || !w) return;
+  T.left -= dt;
+  const at = T.foe.at();
+  if (!at || T.left <= 0 || this.status.dead || (T.kind !== "flee" && T.foe.dead())) { this.mainTask = null; this.mainWhy = at && T.foe.dead() ? `killed ${T.foe.id}` : ""; return; }
+  const dx = at.x - w.base.x, dz = at.z - w.base.z, far = Math.hypot(dx, dz);
+  /* 👁 SENSES: in reach when its striking part (facing the foe) is within its reach of the foe's body. */
+  const meF = this.mainFighter(), themF = T.foe.fighter?.() ?? null;
+  if (meF) this.shaped("main", meF);
+  const reach = meF && themF ? reachNow(meF) : CONTACT, close = meF && themF ? closeGap(meF, themF) : far - this.mainR * this.sized - T.foe.radius();
+  if (T.kind === "flee") { const k = 12 / Math.max(0.1, far); this.walkTo("main", w.base.x - dx * k, w.base.z - dz * k); this.mainWhy = `fleeing ${T.foe.id}`; return; }
+  if (close > reach) { if (L.state !== "move" || !L.target || Math.hypot(L.target[0] - at.x, L.target[1] - at.z) > 1) this.walkTo("main", at.x, at.z); this.mainWhy = `${T.kind === "fight" ? "going for" : "chasing"} ${T.foe.id}`; return; }
+  if (T.kind !== "fight") return;
+  if (L.state === "move") this.lifeRest(30);
+  L.heading += Math.max(-0.2, Math.min(0.2, turnTo(L.heading, Math.atan2(dx, dz))));
+  /* ⚔ FIGHTS: in contact it winds up (slower the heavier), then the blow lands with knockback by mass. */
+  const mass = massOf(this.mainR * this.sized), wind = windUpOf(mass);
+  if (T.strike <= 0 && !T.winding) { T.winding = true; T.strike = wind; const s = clipFor("strike", (w.clips ?? []).map((c) => c.name)); if (s) this.layerClip(s); this.mainWhy = `winding up at ${T.foe.id}`; return; }
+  T.strike -= dt;
+  if (T.strike <= 0 && T.winding) {
+    T.winding = false; T.strike = 0.4 + wind * 0.6;
+    const them = T.foe.fighter?.(), tm = them?.mass ?? massOf(T.foe.radius()), n = Math.max(1e-6, far);
+    /* 👁 SENSES: the blow lands only if its striking part touches the foe's body now (it may have moved away). */
+    const me = this.mainFighter(); if (me) { this.shaped("main", me); me.heading = Math.atan2(dx, dz); }
+    const touch = me && them ? contactOf(me, them) : null, gap = touch ? touch.gap : close;
+    if (me && them && gap > reachNow(me)) { this.fightEvent({ kind: "whiff", from: "main", to: T.foe.id, at: tipOf(me) }); this.mainWhy = "missed"; return; }
+    const e: Extract<FightEvent, { kind: "hit" }> = { kind: "hit", from: "main", to: T.foe.id, at: me ? tipOf(me) : [w.base.x + (dx / n) * (n - T.foe.radius()), w.base.z + (dz / n) * (n - T.foe.radius())], gap, damage: Math.round((1.5 + 2.5 * Math.cbrt(mass)) * TUNE.damage * 10) / 10, knock: knockOf(mass, tm) * TUNE.knock, dir: [dx / n, dz / n], mass, speed: 1, blocked: false, ...(touch ? { at3: touch.at.map((v) => Math.round(v * 1000) / 1000) as V3c } : {}) };
+    this.fightEvent(e);
+    const parts = T.foe.parts?.() ?? [];
+    const killed = T.foe.hurt(e.damage, { from: "main", part: parts.length ? parts[Math.floor(Math.random() * parts.length)] : undefined, hit: e });
+    if (killed) this.fightEvent({ kind: "death", from: "main", to: T.foe.id, at: [at.x, at.z] });
+    this.mainWhy = killed ? `killed ${T.foe.id}` : `hit ${T.foe.id}`;
+  }
+}
+
+export function stepMainMind(this: ModelStage, t: number) {
+  const L = this.life, w = this.world;
+  if (!L || !w) return;
+  if (!this.mainMind) this.mainMind = new Mind(natureOf(w.look.name || "creature", this.mainR), rng(41));
+  const M = this.mainMind;
+  if (!this.guests.length) this.othersNow = this.sandboxOthers();
+  const arrived = this.mainWas === "move" && L.state === "rest";
+  this.mainWas = L.state;
+  if (this.mainTask || this.fallMain) { M.held = true; return; }
+  if (this.mainHold > 0) { this.mainHold -= t; if (arrived) this.mainHold = 0; M.tick(t, this.mainSense()); if (this.mainHold > 0) return; this.mainScene = ""; M.left = 0; }
+  M.held = false;
+  const c = M.tick(t, this.mainSense(), arrived);
+  if (c) this.mainEnact(c);
+}
+
+export function mainSense(this: ModelStage) {
+  const w = this.world!, me = this.mainR * this.sized, L = this.life!;
+  const list = this.othersNow.filter((o) => o.id !== "main" && !o.dead);
+  const near = (o: Other, d: number) => Math.hypot(o.at.x - w.base.x, o.at.z - w.base.z) < d;
+  const names = w.clips.map((c) => c.name);
+  return { prey: list.some((o) => o.radius < me * 1.3 && near(o, 60)), threat: list.some((o) => o.hunter > 0.5 && o.radius > me * 1.5 && near(o, 14 + o.radius * 2)), kin: false, canEat: !!clipFor("eat", names), canSleep: L.sort.rests.length > 0, canMove: L.sort.moves.length > 0 };
+}
+
+export function mainEnact(this: ModelStage, c: Choice) {
+  const L = this.life!, w = this.world!, names = w.clips.map((x) => x.name);
+  this.mainWhy = c.why; this.mainLook = null;
+  const list = this.othersNow.filter((o) => o.id !== "main" && !o.dead);
+  const dist = (o: Other) => Math.hypot(o.at.x - w.base.x, o.at.z - w.base.z);
+  const me = this.mainR * this.sized;
+  switch (c.action) {
+    case "wander": this.lifeMove(); return;
+    case "explore": this.lifeMove(); if (L.target) L.target = [w.base.x + (L.target[0] - w.base.x) * 2.2, w.base.z + (L.target[1] - w.base.z) * 2.2]; return;
+    case "rest": this.lifeRest(c.seconds); return;
+    case "sleep": this.lifeRest(c.seconds, clipFor("sleep", names) ?? undefined); return;
+    case "look": { this.lifeRest(c.seconds); const a = L.r() * Math.PI * 2; this.mainLook = new THREE.Vector3(w.base.x + Math.sin(a) * 10, w.base.y + 1, w.base.z + Math.cos(a) * 10); return; }
+    case "eat": { const e = clipFor("eat", names); this.lifeRest(c.seconds); if (e) this.layerClip(e); this.mainMind?.feel("ate"); return; }
+    case "hunt": case "flee": {
+      const o = list.filter((x) => (c.action === "hunt" ? x.radius < me * 1.3 : x.hunter > 0.5 && x.radius > me * 1.2)).sort((a, b) => dist(a) - dist(b))[0];
+      if (!o || !this.attack("main", o.id, c.action === "hunt" ? "fight" : "flee")) { this.lifeMove(); return; }
+      if (this.mainTask) this.mainTask.left = c.seconds;
+      this.mainWhy = c.why + ` (${o.name})`;
+      return;
+    }
+    case "follow": this.lifeMove(); return;
+  }
+}
+
+/** The first model's scenario (the guests have their own, `Guest.doScene`). */
+export function doScene(this: ModelStage, id: string, s: Scene, part?: string): boolean {
+  if (id !== "main") {
+    const g = this.guest(id);
+    if (!g) return false;
+    const near = s === "fight" || s === "chase" || s === "flee" ? this.nearest(id) : null;
+    g.doScene(s, { part, foe: near ? this.foe(near) : null });
+    return true;
+  }
+  const L = this.life, w = this.world;
+  if (!L || !w) return false;
+  const names = w.clips.map((c) => c.name);
+  if (s !== "die" && this.status.dead) this.revive();
+  this.mainScene = s;
+  this.mainHold = s === "sleep" ? 14 : 6;
+  if (s === "die") { if (!this.status.dead) { this.status.hp = 0; this.status.dead = true; this.flashHurt(); w.hurtAt = performance.now(); this.dieNow(); } this.mainWhy = "you pressed Dying"; }
+  else if (s === "hurt") { this.hurt(); this.mainWhy = `hit on the ${(part ?? "body").toLowerCase()}`; }
+  else if (s === "fall") { const g = this.groundAt(w.base.x, w.base.z) ?? w.base.y; this.fallMain = { from: g + 24, vy: 0 }; w.base.y = g + 24; L.target = null; this.lifeRest(30); this.mainWhy = "dropped from 24 blocks"; }
+  else if (s === "eat") { const c = clipFor("eat", names); if (c) this.doClip(c); this.mainWhy = "eating"; }
+  else if (s === "sleep") { const c = clipFor("sleep", names); this.lifeRest(14, c ?? undefined); this.mainWhy = "sleeping"; }
+  else { const n = this.nearest("main"); if (!n) { this.mainWhy = `no one near to ${s}`; return false; } this.attack("main", n, s); }
+  this.dirty = true;
+  return true;
+}
+
+/** A fall of the first model, each frame: down at Minecraft's pull, the fall damage when it lands. */
+export function stepMainFall(this: ModelStage, dt: number) {
+  const F = this.fallMain, w = this.world;
+  if (!F || !w) return;
+  F.vy -= 32 * dt; w.base.y += F.vy * dt;
+  const g = this.groundAt(w.base.x, w.base.z) ?? 0;
+  if (w.base.y > g) return;
+  w.base.y = g; this.fallMain = null;
+  const dmg = Math.max(0, Math.floor(F.from - g - 3));
+  this.mainWhy = `fell ${Math.round(F.from - g)} blocks: ${dmg} damage`;
+  for (let k = dmg; k > 0 && !this.status.dead; k -= 4) this.hurt();
+  if (this.status.dead) this.mainWhy += ", it died";
+}
+
+/** What the first model is up to (the pane's line): its scenario or task, and why. */
+export function mainNow(this: ModelStage): { scene: string; why: string; foe: string | null; parts: string[]; headYaw: number | null; needs: Record<string, number> | null; action: string | null; log: { t: number; action: string; why: string }[] } {
+  const nodes: string[] = [];
+  this.world?.look.traverse((o) => { if (o.name) nodes.push(o.name); });
+  return { scene: this.mainTask?.kind ?? this.mainScene, why: this.status.dead ? "dead" : this.mainWhy, foe: this.mainTask?.foe.id ?? null, parts: bodyParts(nodes), headYaw: this.mainHead?.head ? Math.round(this.mainHead.yaw * 100) / 100 : null, needs: this.mainMind?.now() ?? null, action: this.mainTask?.kind ?? this.mainMind?.action ?? null, log: this.mainMind?.log.slice(-40) ?? [] };
+}
+
+export function canvasBox(this: ModelStage): { left: number; top: number; width: number; height: number } {
+  const now = performance.now();
+  if (!this.canvasAt || now - this.canvasAt.t > 500) {
+    const r = this.renderer.domElement.getBoundingClientRect(), h = this.host.getBoundingClientRect();
+    this.canvasAt = { t: now, left: r.left - h.left, top: r.top - h.top, width: r.width, height: r.height };
+  }
+  return this.canvasAt;
+}
+
+
+/** 🏠 HUB 5: in a scene, play this one clip of the file (looping); the bar's time and scrubber follow it. */
+export function playOnly(this: ModelStage, name: string) {
+  /* 🌊 SIMVIEW (J: "when I press one of the animations in the panel it does it like it's doing it in game, along with whatever it's doing"). */
+  if (this.life) { this.doClip(name); return; }
+  const w = this.world;
+  /* 🎬 SIMONE: outside a scene too, so a file with several clips (walk, threat, crush …) plays one at a time. */
+  const c = (w?.clips ?? this.allClips).find((x) => x.name === name);
+  if (!c || !this.mixer) return;
+  this.mixer.stopAllAction();
+  this.clips = [c];
+  this.mixer.clipAction(c).reset().setLoop(THREE.LoopRepeat, Infinity).play();
+  this.mixer.update(0);
+  this.paused = false;
+  if (w) w.look.getWorldPosition(w.last);
+  this.dirty = true;
+}
+
+
+/**
+ * 🐙 KRAKENVIEW: one animation with all its parts (every clip named `key` or `key|part`, clipGroups.ts), looping
+ * together: what "Kill quick bite" means when the export split it into one clip per moving part.
+ */
+export function playGroup(this: ModelStage, key: string) {
+  const w = this.world;
+  const cs = (w?.clips ?? this.allClips).filter((x) => groupKey(x.name) === key);
+  if (!cs.length || !this.mixer) return;
+  if (cs.length === 1) return this.playOnly(cs[0]!.name);
+  this.mixer.stopAllAction();
+  this.clips = cs;
+  for (const c of cs) this.mixer.clipAction(c).reset().setLoop(THREE.LoopRepeat, Infinity).play();
+  this.mixer.update(0);
+  this.paused = false;
+  if (w) w.look.getWorldPosition(w.last);
+  this.dirty = true;
+}
+
+
+/** 🎬 SIMONE: every clip of the file again, together (as it opens). */
+export function playAll(this: ModelStage) {
+  if (!this.mixer || this.world) return;
+  this.mixer.stopAllAction();
+  this.clips = [...this.allClips];
+  for (const c of this.clips) this.mixer.clipAction(c).reset().setLoop(THREE.LoopRepeat, Infinity).play();
+  this.mixer.update(0);
+  this.dirty = true;
+}
+
+
+/** 🎬 SIMONE: the file's clips, and which play now (the pane). */
+export function clipList(this: ModelStage): { name: string; duration: number; running: boolean }[] {
+  const on = this.runningNames();
+  return (this.world?.clips ?? this.allClips).map((c) => ({ name: c.name, duration: c.duration, running: on.has(c.name) }));
+}
+
+
+/** What plays now, by name: the base clip and every act layered on it. */
+export function runningNames(this: ModelStage): Set<string> {
+  const s = new Set(this.clips.map((c) => c.name));
+  if (this.life) for (const n of this.life.layers.keys()) s.add(n);
+  return s;
+}
+
+
+/**
+ * 🌊 SIMVIEW: starts the creature's life in its world. The node that carries its travel is `<name>_motion` (else the
+ * body's top node); each clip's travel is read off that node's track, so the brain knows which clips move it, how fast
+ * and which way its front is. No clips: nothing to live by, it stays as the file has it.
+ */
+export function startLife(this: ModelStage, floor: boolean) {
+  const w = this.world, root = this.root;
+  this.life = null;
+  if (!w || !root || !this.mixer || !w.clips.length) return;
+  const prefix = (w.look.name.split("_")[0] ?? "").toLowerCase();
+  let motion: THREE.Object3D | null = null;
+  if (prefix) root.traverse((o) => { if (!motion && o.name.toLowerCase() === `${prefix}_motion`) motion = o; });
+  if (!motion) { let o: THREE.Object3D = w.look; while (o.parent && o.parent !== root) o = o.parent; motion = o; }
+  const mName = THREE.PropertyBinding.sanitizeNodeName((motion as THREE.Object3D).name);
+  const facts: ClipFacts[] = w.clips.map((c) => {
+    const v = c.tracks.find((t) => t.name === `${mName}.position`)?.values;
+    const n = v ? v.length / 3 : 0;
+    return { name: c.name, duration: c.duration, travel: v && n > 1 ? [v[(n - 1) * 3]! - v[0]!, v[(n - 1) * 3 + 1]! - v[1]!, v[(n - 1) * 3 + 2]! - v[2]!] : [0, 0, 0] };
+  });
+  const sort = sortClips(facts);
+  if (!sort.moves.length && !sort.rests.length) return;
+  const span = new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3());
+  const forward = sort.forward ?? 0;
+  const seed = [...this.name].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 7) ^ Math.floor(performance.now());
+  this.mixer.stopAllAction();
+  this.life = {
+    r: rng(seed), sort, motion: mName, floor, home: w.base.clone(), reach: Math.min(40, Math.max(8, Math.max(span.x, span.z) * 2.5)),
+    forward, heading: forward, speed: 0, state: "rest", target: null, restLeft: 1.5, actLeft: 4, base: null, baseName: "",
+    inPlace: new Map(), layer: new THREE.AnimationMixer(root), layers: new Map(), auto: true, travelled: 0,
+  };
+  this.lifeRest(1.5);
+}
+
+
+/** A clip played where the creature is: its travel and heading taken off (the brain moves and turns it). */
+export function inPlaceOf(this: ModelStage, name: string): THREE.AnimationClip | null {
+  const L = this.life, c = this.world?.clips.find((x) => x.name === name);
+  if (!L || !c) return null;
+  if (!L.inPlace.has(name)) {
+    const k = c.clone();
+    k.tracks = k.tracks.filter((t) => t.name !== `${L.motion}.quaternion`).map((t) => {
+      if (t.name !== `${L.motion}.position`) return t;
+      const v = t.values.slice();
+      for (let i = 3; i < v.length; i += 3) { v[i] = v[0]!; v[i + 2] = v[2]!; }
+      const nt = t.clone(); nt.values = v; return nt;
+    });
+    L.inPlace.set(name, k);
+  }
+  return L.inPlace.get(name)!;
+}
+
+
+/** The base clip, faded in over what it was doing. */
+export function setBase(this: ModelStage, name: string) {
+  const L = this.life, clip = this.inPlaceOf(name);
+  if (!L || !clip || !this.mixer) return;
+  const next = this.mixer.clipAction(clip);
+  if (L.base !== next) {
+    next.reset().setLoop(THREE.LoopRepeat, Infinity).setEffectiveWeight(1);
+    next.fadeIn(L.base ? 0.5 : 0).play();
+    if (L.base) L.base.fadeOut(0.5);
+    L.base = next;
+  }
+  L.baseName = name;
+  this.clips = [clip];
+}
+
+
+export function lifeMove(this: ModelStage, name?: string) {
+  const L = this.life, w = this.world;
+  if (!L || !w) return;
+  if (this.status.dead) return;
+  const m = name ?? (fastMove(this.status.mood) ? moveFor(L.sort.moves, L.sort.speed, true) : L.r() < 0.7 ? [...L.sort.moves].sort((a, b) => (L.sort.speed[a] ?? 0) - (L.sort.speed[b] ?? 0))[0] : pick(L.r, L.sort.moves));
+  if (!m) { this.lifeRest(); return; }
+  L.state = "move";
+  L.speed = (L.sort.speed[m] ?? 1) * speedBy(this.status.mood);
+  /* An endless world: each leg sets off from where it is, so it roams on (never walks off: the ground is made as it goes). */
+  if (this.gen) L.home.copy(w.base);
+  L.target = wanderTo(L.r, L.home.toArray(), w.base.toArray(), { min: w.bounds.min, max: w.bounds.max }, w.margin + 1, L.reach);
+  this.setBase(m);
+}
+
+
+export function lifeRest(this: ModelStage, seconds?: number, name?: string) {
+  const L = this.life;
+  if (!L) return;
+  const r = name ?? pick(L.r, L.sort.rests);
+  if (!r) { this.lifeMove(); return; }
+  L.state = "rest";
+  L.target = null;
+  L.restLeft = seconds ?? restBy(this.status.mood, restFor(L.r));
+  this.setBase(r);
+}
+
+
+/**
+ * 🌊 SIMVIEW: an act ON TOP of what the creature is doing, where it is (J: "eating while moving … multiple behaviours
+ * and animations at once"): its travel taken off, parts it never moves left alone, and while it travels its legs left
+ * to the walk. It plays once and fades, and the creature carries on. Several at once mix where they share a part.
+ */
+export function layerClip(this: ModelStage, name: string) {
+  const L = this.life, c = this.world?.clips.find((x) => x.name === name);
+  if (!L || !c) return;
+  const old = L.layers.get(name);
+  if (old) { old.stop(); L.layer.uncacheAction(old.getClip()); L.layers.delete(name); }
+  const moving = L.state === "move";
+  const k = c.clone();
+  k.tracks = k.tracks.filter((t) => {
+    const node = t.name.slice(0, t.name.lastIndexOf("."));
+    if (node === L.motion || (moving && isLimb(node))) return false;
+    const v = t.values, s = t.getValueSize();
+    for (let i = s; i < v.length; i++) if (Math.abs(v[i]! - v[i % s]!) > 1e-4) return true;
+    return false;
+  });
+  const a = L.layer.clipAction(k);
+  a.reset().setLoop(THREE.LoopOnce, 1);
+  a.clampWhenFinished = false;
+  a.fadeIn(0.25).play();
+  L.layers.set(name, a);
+  this.dirty = true;
+}
+
+
+/** A clip pressed in the pane: a move or a rest becomes what it does now; anything else is layered on top. */
+export function doClip(this: ModelStage, name: string) {
+  const L = this.life, c = this.world?.clips.find((x) => x.name === name);
+  if (!L || !c) return;
+  const kind = kindOf({ name, duration: c.duration, travel: [0, 0, 0] });
+  if (L.sort.moves.includes(name)) this.lifeMove(name);
+  else if (L.sort.rests.includes(name) && kind !== "act") this.lifeRest(8, name);
+  else this.layerClip(name);
+  this.paused = false;
+  this.dirty = true;
+}
+
+
+/** Each frame: the brain walks, turns and rests the creature; acts come on their own now and then; the layers play on top. */
+export function stepLife(this: ModelStage, dt: number) {
+  const L = this.life, w = this.world, root = this.root;
+  if (!L || !w || !root || this.status.dead) return;
+  const pace = this.mixer?.timeScale ?? 1, t = dt * pace;
+  if (L.state === "move" && L.target) {
+    const p = w.base, dx = L.target[0] - p.x, dz = L.target[1] - p.z, far = Math.hypot(dx, dz);
+    if (far < 1.2) this.lifeRest();
+    else {
+      /* J: "models should act according to their size": travel scales with the size, a big one turns slower. */
+      const turn = turnTo(L.heading, Math.atan2(dx, dz)), most = (1.3 * t) / Math.sqrt(this.sized);
+      L.heading += Math.max(-most, Math.min(most, turn));
+      const go = L.speed * this.sized * t * (Math.abs(turn) > 1.2 ? 0.35 : 1);
+      p.x += Math.sin(L.heading) * go; p.z += Math.cos(L.heading) * go;
+      L.travelled += go;
+      if (L.floor && !this.fallMain) { const g = this.groundAt(p.x, p.z); if (g !== null) p.y += (g - p.y) * Math.min(1, t * 6); }
+    }
+  } else if (L.auto && !this.gen) { L.restLeft -= t; if (L.restLeft <= 0) this.lifeMove(); }
+  /* 🌊 SIMVIEW3 part B: in a generated world it lives by its mind (needs, a weighted random pick, why). */
+  if (L.auto && this.gen) this.stepMainMind(t);
+  if (L.auto && !this.gen) {
+    L.actLeft -= t;
+    if (L.actLeft <= 0) { L.actLeft = actBy(this.status.mood, actAfter(L.r)); const a = pick(L.r, L.sort.acts); if (a && !L.layers.size) this.layerClip(a); }
+  }
+  root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), L.heading - L.forward);
+  /* The layers blend from the pose the base just put on (not the file's rest pose), so a fade never snaps to a T-pose. */
+  if (L.layers.size) {
+    for (const b of (L.layer as unknown as { _bindings: { saveOriginalState(): void }[] })._bindings) b.saveOriginalState();
+    L.layer.timeScale = pace;
+    L.layer.update(dt);
+    for (const [n, a] of [...L.layers]) {
+      const d = a.getClip().duration;
+      if (!a.isRunning() && a.time >= d - 1e-3) { a.stop(); L.layer.uncacheAction(a.getClip()); L.layers.delete(n); }
+      else if (a.time > d - 0.3 && a.getEffectiveWeight() >= 1) a.fadeOut(0.3);
+    }
+  }
+  this.dirty = true;
+}
+
+/** Its lowest foot's height above the ground under it now (tests: 0 = standing on it). */
+export function feetNow(this: ModelStage): number | null {
+  const w = this.world, root = this.root;
+  if (!w || !root || !this.gen) return null;
+  const g = this.gen.groundAt(w.base.x, w.base.z);
+  return Math.round((root.position.y + footGap(root, w.look, w.props) - g) * 100) / 100;
+}
+
+export function setMood(this: ModelStage, m: Mood) {
+  this.status.mood = m;
+  const L = this.life;
+  if (L) { if (L.state === "rest") L.restLeft = Math.min(L.restLeft, restBy(m, 3)); L.actLeft = Math.min(L.actLeft, actBy(m, 4)); }
+  this.dirty = true;
+}
+
+/** Its death clip once (it stays on the last frame), its life stopped; nothing more moves it. */
+export function dieNow(this: ModelStage) {
+  const L = this.life, w = this.world;
+  if (!L || !w || !this.mixer) return;
+  for (const a of L.layers.values()) a.stop();
+  L.layers.clear();
+  this.mixer.stopAllAction();
+  L.base = null; L.target = null;
+  const d = deathClip(w.clips.map((c) => c.name));
+  const clip = d ? this.inPlaceOf(d) : null;
+  if (clip) { const a = this.mixer.clipAction(clip).reset().setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; a.play(); this.clips = [clip]; L.baseName = d!; }
+  else L.baseName = "";
+}
+
+export function reviveStage(this: ModelStage) {
+  revive(this.status);
+  const L = this.life;
+  if (L) { this.mixer?.stopAllAction(); L.base = null; this.lifeRest(2); }
+  this.dirty = true;
+}
+
+
+/** 🌊 SIMVIEW: what the creature's life is doing now (tests, the pane). */
+export function lifeState(this: ModelStage): { state: string; doing: string; layers: string[]; at: number[]; heading: number; travelled: number; moves: string[]; rests: string[]; acts: string[] } | null {
+  const L = this.life, w = this.world;
+  if (!L || !w) return null;
+  return { state: L.state, doing: L.baseName, layers: [...L.layers.keys()], at: w.base.toArray().map((x) => Math.round(x * 100) / 100), heading: Math.round(L.heading * 100) / 100, travelled: Math.round(L.travelled * 100) / 100, moves: L.sort.moves, rests: L.sort.rests, acts: L.sort.acts };
+}
+
+/** 🦶 GROUNDUP: a model of the sandbox does a clip now ("main" or a guest's id); a guest still loading starts on it. */
+export function startWith(this: ModelStage, id: string, clip: string) {
+  if (id === "main") { this.doClip(clip); return; }
+  const g = this.guest(id);
+  if (g) g.play(clip); else this.startClips.set(id, clip);
+  this.dirty = true;
+}
+
+/**
+ * 🦶 GROUNDUP (J, 2 Dec: "these snakes ( they are floating at some point in their animations"): in a generated world the
+ * first model stands on the ground under its contact parts every frame (its long body bent over the hills), its lowest
+ * contact touching; one that swims is only kept out of the bed. Falling, it is left to fall.
+ */
+export function standMain(this: ModelStage) {
+  const w = this.world, root = this.root, L = this.life;
+  if (!w || !root || !this.gen || this.fallMain) return;
+  const ground = (x: number, z: number) => this.groundAt(x, z), floor = !!L?.floor;
+  if (floor) { this.mainBend ??= new Bend(w.look); this.mainBend.apply(root, ground, w.base); }
+  const gap = contactGap(root, w.look, w.props, ground);
+  if (gap === null) { this.mainGap = null; return; }
+  const d = floor ? -gap : Math.max(0, -gap);
+  root.position.y += d; root.updateMatrixWorld(true);
+  this.mainGap = Math.round((gap + d) * 100) / 100;
+}
+
+
+/** 🏠 HUB 5: each clip's speed and distance as measured while it played here (blocks/s, blocks per run of the clip). */
+export function clipMoves(this: ModelStage): Record<string, { speed: number; distance: number }> {
+  const out: Record<string, { speed: number; distance: number }> = {};
+  for (const [name, m] of Object.entries(this.world?.moves ?? {})) {
+    if (m.time < 0.3) continue;
+    const len = this.world?.clips.find((c) => c.name === name)?.duration ?? 0;
+    out[name] = { speed: m.distance / m.time, distance: (m.distance / m.time) * len };
+  }
+  return out;
+}
+
+
+/**
+ * 💡 LIGHTLOOP: what the file carries plays by itself, on a loop, with no button (J has approved none): every glTF
+ * animation (LoopRepeat, so a clip whose last key is its first never jumps), and a baked light timeline when the
+ * file has one (`extras.polioCharge`, the Dark Lantern's G3 charge; `float/charge.ts`).
+ */
+export function play(this: ModelStage, gltf: { animations: THREE.AnimationClip[]; scene: THREE.Object3D; parser?: { json?: unknown } }) {
+  this.mixer?.stopAllAction();
+  this.mixer = null;
+  this.clips = gltf.animations ?? [];
+  this.allClips = [...this.clips];
+  if (this.clips.length) {
+    this.mixer = new THREE.AnimationMixer(gltf.scene);
+    for (const c of this.clips) this.mixer.clipAction(c).setLoop(THREE.LoopRepeat, Infinity).play();
+  }
+  const timeline = chargeOf(gltf.parser?.json);
+  this.charge = timeline ? new ChargePlayer(timeline, gltf.scene) : null;
+  this.dirty = true;
+}
+
+
+/** 🏮 MODELBOARD: the loop's length and where it is (seconds): the longest clip, else the charge. Null when nothing moves. */
+export function timelineStage(this: ModelStage): { time: number; duration: number; paused: boolean } | null {
+  /* 🦶 GROUNDUP (J: "the dock is disconnected when i rewind it while im on the titanaboa pane"): with another model's
+     pane open the dock follows what that one plays. */
+  const g = this.followId !== "main" ? this.guest(this.followId) : null;
+  if (g) { const c = g.clipTime(); if (c) return { ...c, paused: this.paused }; }
+  const longest = this.clips.reduce<THREE.AnimationClip | null>((a, c) => (!a || c.duration > a.duration ? c : a), null);
+  if (longest && longest.duration > 0) return { time: this.mixer?.existingAction(longest)?.time ?? 0, duration: longest.duration, paused: this.paused };
+  if (this.charge) return { time: (this.charge.state() as unknown as { time: number }).time, duration: this.charge.duration, paused: this.paused };
+  return null;
+}
+
+
+/** 🎞 VIEWER: the frame rate the take was recorded at (its keys), 24 for a baked light timeline, null for a still. */
+export function fpsStage(this: ModelStage): number | null {
+  const tracks = this.clips.flatMap((c) => c.tracks.map((t) => t.times));
+  return fpsOfTimes(tracks) ?? (this.clips.length || this.charge ? 24 : null);
+}
+
+
+/**
+ * 🎞 VIEWER (coordinator 37 for ✏️ MARKBOX: "J pauses a take with space, then draws marks, and wants the chats to know
+ * the frame he paused on"): where the take is now. `frame` is 1-based at the take's own rate (as the play bar shows
+ * it); null for a model that does not move. Mark up saves this on each mark.
+ */
+export function takeTime(this: ModelStage): TakeTime | null {
+  const t = this.timeline();
+  if (!t) return null;
+  const fps = this.fps() ?? 24;
+  const frames = Math.max(1, Math.round(t.duration * fps));
+  return { time: Math.round(t.time * 1000) / 1000, frame: Math.min(frames, Math.floor(t.time * fps) + 1), frames, fps, duration: Math.round(t.duration * 1000) / 1000, paused: t.paused };
+}
+
+
+/** 🏮 MODELBOARD: puts every clip (and the charge) at one time, playing or paused. */
+export function seek(this: ModelStage, seconds: number) {
+  /* 🦶 GROUNDUP (J: "it is reversing only for hte crab which it should be associated or ALL of them i shoud be able to
+     toggle"): "This one" moves only the model whose pane is open; "All" moves every model of the sandbox together. */
+  const ground = (x: number, z: number) => this.groundAt(x, z);
+  const one = this.followId !== "main" ? this.guest(this.followId) : null;
+  if (this.rewindAll) for (const g of this.guests) g.seekTo(seconds, ground);
+  else if (one) { one.seekTo(seconds, ground); this.dirty = true; return; }
+  if (this.mixer) {
+    for (const c of this.clips) {
+      const a = this.mixer.existingAction(c);
+      if (a) a.time = c.duration > 0 ? ((seconds % c.duration) + c.duration) % c.duration : 0;
+    }
+    this.mixer.update(0);
+  }
+  if (this.loose.length) this.stepLoose(0);
+  this.charge?.seek(seconds);
+  this.dirty = true;
+}
+
+
+/** What is playing, for the checks: the file's clips (name, seconds, where it is) and the charge's place. */
+export function playing(this: ModelStage): { clips: { name: string; duration: number; time: number }[]; charge: ReturnType<ChargePlayer["state"]> | null } {
+  return {
+    clips: this.clips.map((c) => ({ name: c.name, duration: c.duration, time: this.mixer?.existingAction(c)?.time ?? 0 })),
+    charge: this.charge?.state() ?? null,
+  };
+}

@@ -9,6 +9,7 @@
  */
 import { checker } from "./header-lib.mjs";
 import { readFileSync } from "node:fs";
+import { withParts } from "./stagesplit-src.mjs";
 
 const { check, done } = checker();
 const ROOT = new URL("..", import.meta.url);
@@ -58,6 +59,6 @@ const hits = d.events.filter((e) => e.kind === "hit");
 const okDmg = hits.every((e) => e.from === "spider" ? (e.damage === MC.hitDamage(2, !!e.crit, 2) ) : e.damage === 3);
 check("14. In a duel health is the mob's and each hit does the mob's damage (the spider's 2 through the crab's 2 armour, × 1.5 when critical)", A.maxHp === 16 && B.maxHp === 20 && hits.length > 3 && okDmg && d.deadAt !== null, JSON.stringify(hits.slice(0, 6).map((e) => [e.from, e.damage, e.crit])));
 check("15. The spider leaps (LeapAtTargetGoal) and lands critical hits from the leap", hits.some((e) => e.from === "spider" && e.crit));
-const viewer = readFileSync(new URL("src/features/models/viewer.ts", ROOT), "utf8");
+const viewer = withParts(new URL("../", import.meta.url), "src/features/models/viewer.ts");
 check("16. Each hit shows its damage as a number and in hearts", /damageLabel\(/.test(viewer) && /♥/.test(viewer));
 done();

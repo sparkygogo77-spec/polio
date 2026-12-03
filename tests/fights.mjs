@@ -10,6 +10,7 @@
  */
 import { readFileSync } from "node:fs";
 import { checker } from "./header-lib.mjs";
+import { withParts } from "./stagesplit-src.mjs";
 
 const { check, done } = checker();
 const ROOT = new URL("..", import.meta.url);
@@ -54,7 +55,7 @@ const rs = ringsOf(0.5, 1), rm = ringsOf(3, 1), rmRun = ringsOf(3, 4);
 check("9. Rings from mass: sees, hears, can be heard, shake wave all grow with size; heard grows with speed", rm.sees > rs.sees && rm.hears > rs.hears && rm.heard > rs.heard && rm.wave > rs.wave && rmRun.heard > rm.heard, JSON.stringify({ spider: rs, mammoth: rm }));
 
 /* Wiring in the sandbox (source). */
-const guest = src("src/features/creatures/guest.ts"), viewer = src("src/features/models/viewer.ts"), fm = src("src/features/models/float/FloatModels.tsx"), pane = src("src/features/creatures/FightPane.tsx");
+const guest = src("src/features/creatures/guest.ts"), viewer = withParts(new URL("../", import.meta.url), "src/features/models/viewer.ts"), fm = withParts(new URL("../", import.meta.url), "src/features/models/float/FloatModels.tsx"), pane = src("src/features/creatures/FightPane.tsx");
 check("10. Guests fight with the engine (stepFight / takeHit) and their strikes no longer reach 0.8 blocks", /stepFight\(/.test(guest) && /takeHit\(/.test(guest) && !/foe\.radius\(\) \+ 0\.8/.test(guest));
 check("11. The viewer shakes the camera, draws rings and waves, matches fights, brawls, slow motion and replay", ["setShake", "setRings", "matchup", "brawl", "setSlow", "replayLastHit"].every((k) => new RegExp(`\\b${k}\\(`).test(viewer)) && /shakeAt\(/.test(viewer) && /ringsOf\(/.test(viewer));
 check("12. The pane has the Fight picker, Brawl, Camera shake (off/low/full), rings, slow motion and replay", /data-fight-pick/.test(pane) && /data-brawl/.test(pane) && /data-shake/.test(pane) && /data-rings/.test(pane) && /data-slowmo/.test(pane) && /data-replay/.test(pane));

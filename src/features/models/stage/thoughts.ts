@@ -1,0 +1,47 @@
+/**
+ * 🧩 STAGESPLIT: The words over each creature's head (what it thinks).
+ * Moved out of `viewer.ts` unchanged: each function runs as a ModelStage method (`this` is the stage), and
+ * ModelStage keeps a one-line stand-in that calls it, so callers and test hooks see the same stage as before.
+ */
+import * as THREE from "three";
+import { tagSpot } from "@/features/creatures/guest";
+import type { ModelStage } from "../viewer";
+
+export function drawThoughts(this: ModelStage) {
+  const w = this.world;
+  if (!w || !this.gen) return;
+  const r = this.canvasBox();
+  /* 🖼 SHOWCASE (J, 2 Dec ~22:50: "make it look like a actual in game minecraft name tag right over its head"): each
+     tag sits just above the top of the creature's body, over its head, and is drawn like the game's: a see-through
+     dark box, white text with its shadow, always facing you, smaller the further it is (its own size in blocks). */
+  const all: { id: string; at: THREE.Vector3; text: string }[] = [];
+  const lift = (v: THREE.Vector3 | null, fb: THREE.Vector3, up: number) => (v ? v.setY(v.y + 0.25) : fb.clone().setY(fb.y + up));
+  const spot = (_id: string, f: () => THREE.Vector3 | null, fb: THREE.Vector3, up: number) => lift(f(), fb, up);
+  all.push({ id: "main", at: spot("main", () => (this.root ? tagSpot(this.root, w.look, w.props) : null), w.base, Math.max(1.5, this.mainR * this.sized * 1.8)), text: this.status.dead ? "dead" : this.mainWhy || "waking up" });
+  for (const g of this.guests) all.push({ id: g.id, at: spot(g.id, () => g.tagAt(), g.base, Math.max(1.5, g.radius * 1.8)), text: g.thinks() });
+  const fov = THREE.MathUtils.degToRad(this.camera.fov);
+  const seen = new Set<string>();
+  for (const m of all) {
+    seen.add(m.id);
+    let d = this.labels.get(m.id);
+    if (!d) {
+      d = document.createElement("div");
+      d.dataset.thought = m.id;
+      d.dataset.nametag = "";
+      d.style.cssText = "position:absolute;pointer-events:none;transform:translate(-50%,-100%);padding:0.1em 0.3em 0;border-radius:0;background:rgba(0,0,0,.25);color:#fff;font-family:Monocraft,Minecraftia,'Courier New',monospace;font-weight:700;line-height:1.15;text-shadow:0.1em 0.1em 0 #3f3f3f;white-space:nowrap;z-index:3";
+      this.host.appendChild(d);
+      this.labels.set(m.id, d);
+    }
+    const dist = this.camera.position.distanceTo(m.at);
+    const p = m.at.clone().project(this.camera);
+    /* the game's tag is a fixed size in the world (~0.3 block of text): it shrinks with distance, kept readable */
+    const px = Math.max(8, Math.min(22, (0.3 / (2 * Math.max(0.1, dist) * Math.tan(fov / 2))) * r.height * 2.2));
+    const behind = p.z > 1 || p.z < -1;
+    d.style.display = behind ? "none" : "block";
+    d.style.fontSize = `${px.toFixed(1)}px`;
+    d.style.left = `${r.left + ((p.x + 1) / 2) * r.width}px`;
+    d.style.top = `${r.top + ((1 - p.y) / 2) * r.height}px`;
+    if (d.textContent !== m.text) d.textContent = m.text;
+  }
+  for (const [id, d] of this.labels) if (!seen.has(id)) { d.remove(); this.labels.delete(id); }
+}

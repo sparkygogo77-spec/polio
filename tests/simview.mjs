@@ -9,10 +9,11 @@ import { checker } from "./header-lib.mjs";
 import { isLimb, kindOf, rng, sortClips, turnTo, wanderTo } from "../src/features/creatures/life.ts";
 import { sceneOf, simFor } from "../src/features/hub/hubData.ts";
 import { CHUNK, chunksAround, columnDepth, heightAt, plantsOf, SEA_FLOOR } from "../src/features/creatures/terrain.ts";
+import { withParts } from "./stagesplit-src.mjs";
 
 const src = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 const { check, done } = checker();
-const v = src("src/features/models/viewer.ts"), bar = src("src/features/models/ViewBar.tsx");
+const v = withParts(new URL("../", import.meta.url), "src/features/models/viewer.ts"), bar = src("src/features/models/ViewBar.tsx");
 const c = (name, travel = [0, 0, 0], duration = 4) => ({ name, duration, travel });
 
 /* The kraken_t2 file's clips (travel of kraken_motion, glTF y up). */

@@ -13,6 +13,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { checker } from "./header-lib.mjs";
+import { withParts } from "./stagesplit-src.mjs";
 
 const { check, done } = checker();
 const ROOT = new URL("..", import.meta.url);
@@ -77,8 +78,8 @@ check("9. Ending lets go", !f.on);
 const vb = read("src/features/models/ViewBar.tsx");
 check("10. The view bar has Fly (button and F key)", vb.includes("data-model-fly=") && vb.includes('e.code !== "KeyF"'));
 check("11. Play in a sandbox walks in it; the old block world is only behind 'Old world'", /if \(st\?\.sandboxed\) \{ toggleFly\("walk"\); return; \}/.test(vb) && vb.includes("data-model-old-world="));
-const vw = read("src/features/models/viewer.ts");
+const vw = withParts(new URL("../", import.meta.url), "src/features/models/viewer.ts");
 check("12. The stage steps the flyer in its own loop (creatures, fights and fish go on) and lands to the orbit", vw.includes("this.flyer.step(dt, this.camera, this.controls.target") && /land\(back = false\)[^]{0,200}?this\.controls\.enabled = true/.test(vw));
-check("13. A click on the ground pings: a marker, and the others head there too (J 03:03)", vw.includes("ping(id: string, x: number, z: number): number") && read("src/features/models/float/FloatModels.tsx").includes("st.ping(inSandbox ? sbSel"));
+check("13. A click on the ground pings: a marker, and the others head there too (J 03:03)", vw.includes("ping(id: string, x: number, z: number): number") && withParts(new URL("../", import.meta.url), "src/features/models/float/FloatModels.tsx").includes("st.ping(inSandbox ? sbSel"));
 check("14. Far creatures are not drawn but go on living (J 19:54)", vw.includes("private cullFar()") && vw.includes("if (this.guests.length) this.cullFar();"));
 process.exit(done());

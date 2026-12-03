@@ -11,6 +11,7 @@
  */
 import { readFileSync } from "node:fs";
 import { checker } from "./header-lib.mjs";
+import { withParts } from "./stagesplit-src.mjs";
 
 const { check, done } = checker();
 const ROOT = new URL("..", import.meta.url);
@@ -34,7 +35,7 @@ check("7. One creature alone is the same list of one each time", S.onlyKept(d[0]
 
 const pane = src("src/features/hub/BehaviourPane.tsx");
 check("8. The pane uses the kept list, and no longer builds one per render", /swapChoicesKept\(groups, scrapped\)/.test(pane) && !/\bswapChoices\(/.test(pane) && /onlyKept\(mine\)/.test(pane));
-const stage = src("src/features/models/viewer.ts");
+const stage = withParts(new URL("../", import.meta.url), "src/features/models/viewer.ts");
 check("9. The thought labels no longer ask the page where the canvas is on every frame (kept half a second, and after a resize)",
   stage.includes("private canvasBox()") && /private drawThoughts\(\) \{[^]{0,160}?const r = this\.canvasBox\(\);/.test(stage) && stage.includes("this.canvasAt = null; this.resize()"));
 check("10. On the live site a program's log is not read back after every link", stage.includes('checkShaderErrors = process.env.NODE_ENV !== "production"'));
