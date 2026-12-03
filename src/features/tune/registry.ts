@@ -126,7 +126,7 @@ export function change(key: string, value: unknown, who = "J"): Result {
   if (err) return { ok: false, key, error: err };
   const now = Date.now(), by = String(who || "J").slice(0, 40), prev = log[log.length - 1];
   /* A slider dragged is one change, not sixty: the same key by the same hand within a second folds into the last line. */
-  if (prev && prev.key === key && prev.who === by && now - prev.at < 1000) { prev.to = v; prev.at = now; }
+  if (prev && prev.key === key && prev.who === by && now - prev.at < 1000) { prev.to = v; prev.at = now; if (same(prev.from, v)) log.pop(); }
   else log.push({ at: now, who: by, key, from: was, to: v });
   if (log.length > LOG_MOST) log.splice(0, log.length - LOG_MOST);
   undone.length = 0;
