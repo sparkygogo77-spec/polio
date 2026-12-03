@@ -26,6 +26,7 @@
 import * as React from "react";
 import { PlainOption } from "@/features/verdict/OptionCard";
 import { VerdictButtons } from "@/features/verdict/VerdictButtons";
+import { pickAnswer } from "@/features/verdict/verdictRules";
 import { createPortal } from "react-dom";
 import { HELPER_ORIGIN } from "./context";
 import { ASK_URL } from "./Decisions";
@@ -690,7 +691,15 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
         ) : null}
         {said ? <span data-swap-said="" role="status" className="truncate" style={{ maxWidth: 320, color: /^Not/.test(said) ? "#ffc9c9" : "#b8f5c8" }}>{said}</span> : null}
         {o && modelTake(o, HELPER_ORIGIN) ? <button type="button" data-swap-model={o.key} title="This option in the model view (pause and slider)" onClick={() => setSaid(openTake(o))} style={modelKey}>▶ Model view</button> : null}
-        <button type="button" data-swap-choose={o?.key ?? ""} aria-pressed={multi && o ? picks.includes(o.key) : undefined} disabled={busy} onClick={() => (multi ? o && flipPick(slide.id, o.key) : void choose())} style={{ ...btn, color: "#04121c", background: multi && o && picks.includes(o.key) ? "#3dffae" : "#fff", borderColor: "#fff", fontWeight: 900 }}>{multi ? `${o && picks.includes(o.key) ? "✓ Picked" : "＋ Pick"} ${o?.key.toUpperCase() ?? ""}` : `Choose ${o?.key.toUpperCase()}`}</button>
+        {/* 🧺 LEFTOVERS (👍 VERDICT's next piece): one pick gets Pick · Bad attempt · Try again; the words line opens above the strip. */}
+        {o && !multi ? (
+          <span data-swap-verdict={o.key} className="relative shrink-0" style={{ width: 196, height: 22 }}>
+            <span className="absolute" style={{ left: 0, bottom: 0, minWidth: 196, width: "max-content", maxWidth: 360, padding: 2, borderRadius: 8, background: "rgba(10,6,18,.96)" }}>
+              <VerdictButtons key={`${slide.id}:${o.key}`} up question={o.set ? `${slide.id}/${o.set}` : slide.id} option={o.key} answer={false} disabled={busy} size="tiny" subject={`${slide.title ?? ""} ${o.label} ${o.desc ?? ""}`}
+                pickAttrs={{ "data-swap-choose": o.key }} onSent={(l, w) => { if (l === "pick") { setBusy(true); void onChoose(slide, slide.kind === "question" ? pickAnswer(o.key, w) : o.key).then((r) => { setBusy(false); setSaid(r || `Chose ${o.key.toUpperCase()}.`); }); } }} />
+            </span>
+          </span>
+        ) : <button type="button" data-swap-choose={o?.key ?? ""} aria-pressed={multi && o ? picks.includes(o.key) : undefined} disabled={busy} onClick={() => (multi ? o && flipPick(slide.id, o.key) : void choose())} style={{ ...btn, color: "#04121c", background: multi && o && picks.includes(o.key) ? "#3dffae" : "#fff", borderColor: "#fff", fontWeight: 900 }}>{multi ? `${o && picks.includes(o.key) ? "✓ Picked" : "＋ Pick"} ${o?.key.toUpperCase() ?? ""}` : `Choose ${o?.key.toUpperCase()}`}</button>}
         {multi && picks.length ? <button type="button" data-swap-send-picks={picksAnswer(picks, options.map((x) => x.key))} disabled={busy} onClick={() => void sendPicks()} style={{ ...btn, color: "#04140b", background: "#3dffae", borderColor: "#3dffae", fontWeight: 900 }}>Choose {picksAnswer(picks, options.map((x) => x.key)).toUpperCase()}</button> : null}
         {canAdd ? <button type="button" data-swap-add={o?.key ?? ""} aria-pressed={!!o && staged.includes(o.key)} disabled={busy} onClick={add} title="Put this picture on your answer line, to choose two or combine them" style={{ ...btn, ...(o && staged.includes(o.key) ? { color: "#04121c", background: "#3dffae", borderColor: "#3dffae" } : null) }}>{o && staged.includes(o.key) ? `✓ ${o.key.toUpperCase()} added` : `＋ Add ${o?.key.toUpperCase()}`}</button> : null}
         <button type="button" data-swap-tweak={o?.key ?? ""} aria-pressed={tweaking} onClick={() => setTweaking((t) => !t)} style={btn}>Tweak</button>
