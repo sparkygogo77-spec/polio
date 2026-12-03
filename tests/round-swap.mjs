@@ -188,7 +188,7 @@ try {
 
   const label = ((await page.textContent("[data-swap-label]")) ?? "").trim();
   check("4: the strip shows the letter and a short label of the option in view", label === "C Rounded", label);
-  check("4: Choose and Tweak are for the option in view", (await page.getAttribute("[data-swap-choose]", "data-swap-choose")) === "c" && (await page.textContent("[data-swap-choose]"))?.trim() === "Choose C" && (await page.getAttribute("[data-swap-tweak]", "data-swap-tweak")) === "c");
+  check("4: Choose and Tweak are for the option in view", (await page.getAttribute("[data-swap-choose]", "data-swap-choose")) === "c" && (await page.textContent("[data-swap-choose]"))?.trim() === "Pick" && (await page.getAttribute("[data-swap-tweak]", "data-swap-tweak")) === "c");
   await page.locator("[data-swap-tweak]").click();
   await page.locator("[data-swap-tweak-words]").fill("the corners less round");
   await page.keyboard.press("Enter");
@@ -272,7 +272,7 @@ try {
   const straight = await page.waitForSelector("[data-swap]", { timeout: 5000 }).then(() => true).catch(() => false);
   check("5: ticked, the Rounds tab opens the round straight full screen", straight);
   await page.keyboard.press("2");
-  await page.locator("[data-swap-choose]").click();
+  await page.locator("[data-swap-choose]").dblclick(); /* 🧺 LEFTOVERS: the verdict Pick sends on its second press. */
   await page.waitForTimeout(400);
   const ch = posts.find((p) => p.path === "/lanes/press" && p.kind === "choose");
   check("4: Choose sends the round's own answer (choose, the round, B)", !!ch && ch.target === "qbar-look-1" && ch.option === "b", JSON.stringify(ch ?? null));

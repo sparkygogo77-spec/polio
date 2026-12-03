@@ -18,6 +18,8 @@ import { ClipSounds } from "@/features/sound/ClipSounds";
 import { QuestionRow, useAskTone } from "@/features/agents/QuestionRow";
 import { useAsks } from "@/features/agents/askStore";
 import { paneWidth } from "@/features/hub/simRules";
+import { Minimap } from "@/features/creatures/minimap/Minimap";
+import { MarkStatuses } from "@/features/creatures/minimap/MarkStatuses";
 import { ViewBar } from "../ViewBar";
 import { CloseMenu } from "../split/CloseMenu";
 import { readCycle, stepFrom } from "../CycleBar";
@@ -36,6 +38,7 @@ import type { Adhere } from "@/features/markup/model/correction";
 import { SplitStage } from "../split/SplitStage";
 import { takePending } from "./open";
 import { BlenderTools } from "./BlenderTools";
+import { TuneButton } from "@/features/tune/TunePanel";
 import { BehaviourPane, type Sandbox } from "@/features/hub/BehaviourPane";
 import { useSandbox } from "@/features/creatures/sandbox";
 import { fileName as sceneFileName } from "@/features/creatures/scenefile";
@@ -288,8 +291,10 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       if (t && o !== round.option) { stepModel(m.id, { name: t.name, url: t.url, project: m.project, ext: "glb" }, pageNow()); return; }
     }
   }, [round, m.id, m.project]);
-  /* 🎬 SIMONE: the one right-hand pane, except while Mark up or Round fill that side. */
-  const paneOn = ctrl && !panel && !desk;
+  /* 🎬 SIMONE: the one right-hand pane, except while Round fills that side. 🗺 MINIMAP (J, 3 Dec: "my markup shouldnt hid
+     the behaviour pane"): Mark up opens beside it instead, and takes the statuses set there with the markup. */
+  const paneOn = ctrl && !desk;
+  const [statusLine, setStatusLine] = React.useState("");
   /* 🌊 SIMVIEW2 step 0: the sandbox this model heads (its guests live in its world), and its behaviour panes. */
   const sbView = useSandbox((x) => x.view), sbGuests = useSandbox((x) => x.guests), sbSel = useSandbox((x) => x.selected), sbRev = useSandbox((x) => x.rev);
   /* 💾 SCENEFILE (J: "my megaladon from another interface is bleeding into my sandbox"): the view in control holds its
@@ -463,6 +468,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       <div ref={host} data-float-canvas="" className="h-full w-full" />
       {/* 🎬 SIMONE (J: "too many views we need to merge"): ONE right-hand pane for every model in view: picker, source, verdict, controls, behaviour. */}
       {paneOn ? <BehaviourPane name={m.name} stage={getStage} onStep={stepRound} animals={m.url && simFor(m.url) ? [{ sim: simFor(m.url)!, stage: getStage }] : []} swap={m.url && (simFor(m.url) || /^creatures\//i.test(pathOf(m.url))) ? { url: m.url, to: (src) => { if (inSandbox) useSandbox.getState().setMain(src.url); stepModel(m.id, { ...src, project: m.project }, pageNow()); } } : undefined} sandbox={sandbox} /> : null}
+      {/* 🗺 MINIMAP (J, 3 Dec): who rules the area, in the sandbox's corner; it also keeps the faint status rims on the models. */}
+      {inSandbox && session && sandbox ? <Minimap stage={getStage} urls={Object.fromEntries(sandbox.members.map((x) => [x.id, x.url]))} onPick={sandbox.select} style={{ top: 40, left: 8 }} /> : null}
       {side ? (
         /* 🎥 TAKEVIEW (J: "you have to swap to use the controls there"): a press brings this take to the centre. */
         <button type="button" data-take-to-centre={m.id} aria-label={`Bring ${m.name} to the front`} title={`${m.name}: press to bring it to the front (Alt + ← / → turns the ring)`}
@@ -533,7 +540,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       {ctrl ? (
         /* 🏮 MODELBOARD 2 (J: "put the mark up buttons, 236 model cycler in the bottom in a slim format with the play button being much smaller"): one slim bar. */
         <div data-model-board-foot="" data-model-bar="" data-markup-pass="" className="absolute bottom-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg px-2 py-[5px]"
-          style={{ left: 12, right: panel || desk ? 324 : paneOn ? paneWidth + 16 : 12, marginInline: "auto", maxWidth: 900, minHeight: 34, background: "rgba(10,6,20,.84)", border: `1px solid ${askTone ?? "rgba(255,255,255,.18)"}`, boxShadow: askTone ? `0 0 10px ${askTone}55` : undefined, zIndex: 4, fontFamily: "Inter, system-ui, sans-serif" }}
+          style={{ left: 12, right: desk ? 324 : paneOn ? paneWidth + 16 : 12, ["--mark-right" as string]: `${paneOn ? paneWidth + 16 : 12}px`, marginInline: "auto", maxWidth: 900, minHeight: 34, background: "rgba(10,6,20,.84)", border: `1px solid ${askTone ?? "rgba(255,255,255,.18)"}`, boxShadow: askTone ? `0 0 10px ${askTone}55` : undefined, zIndex: 4, fontFamily: "Inter, system-ui, sans-serif" }}
           onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
           {/* 📡 FEEDIN 5 (J: "integrate it into the centre console … a singular line"): the take's source, one line above the controls; ‹ › step the round. */}
           {session ? (
@@ -564,6 +571,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
           ) : null}
           <ViewBar stage={getStage} model={m.url ?? m.name} />
           <BlenderTools stage={getStage} />
+          <TuneButton stage={getStage} id={m.id} />
           <PlayBar stage={getStage} slim style={{ flex: 1, minWidth: 230 }} onEvent={(k, f) => notePlay(m.id, k, f)} marks={session} />
           <ClipSounds stage={getStage} model={m.name} style={{ width: 22, height: 22 }} />
           {/* 💬 QHUB6: every chat's question one press away. 🎬 SIMONE (J: "too many views"): folded behind one button, opened on press. */}
@@ -575,15 +583,16 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
         </div>
       ) : null}
       {ctrl && session && panel ? (
-        <aside data-model-board-markup="" data-markup-pass="" aria-label="Mark up for the modeller" className="absolute bottom-2 right-2 flex w-[300px] flex-col gap-2 overflow-y-auto rounded-lg p-3"
-          style={{ top: 40, background: "rgba(10,6,20,.9)", border: "1px solid rgba(255,255,255,.18)", color: "#f6f1ff", cursor: "default", zIndex: 3 }}
+        <aside data-model-board-markup="" data-markup-pass="" aria-label="Mark up for the modeller" className="absolute bottom-2 flex w-[300px] flex-col gap-2 overflow-y-auto rounded-lg p-3"
+          style={{ top: 40, right: paneOn ? paneWidth + 16 : 8, ["--mark-right" as string]: `${paneOn ? paneWidth + 16 : 12}px`, background: "rgba(10,6,20,.9)", border: "1px solid rgba(255,255,255,.18)", color: "#f6f1ff", cursor: "default", zIndex: 3 }}
           onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
           <header className="flex items-center gap-2">
             <b className="flex-1 text-[13px]">Mark up for the modeller</b>
             <button type="button" data-model-board-markup-close="" aria-label="Close the mark-up panel" title="Close (Esc)" className="rounded p-0.5 hover:bg-white/10" onClick={() => { setPanel(false); closeMarkup(); }}><X className="size-3.5" /></button>
           </header>
           <p className="m-0 text-[11.5px] text-white/60">Draw with Mark up: the strokes land on the model. Then send them.</p>
-          <Mark3dPanel session={session} note={note} onSent={() => setNote("")} />
+          {inSandbox ? <MarkStatuses stage={getStage} onLine={setStatusLine} /> : null}
+          <Mark3dPanel session={session} note={inSandbox && statusLine ? (note.trim() ? `${note.trim()}\n\n${statusLine}` : statusLine) : note} onSent={() => setNote("")} />
           <textarea className="min-h-14 rounded-md border border-white/20 bg-transparent p-2 text-[12.5px]" placeholder="Anything else for the modeller (optional)" aria-label="Note for the modeller" value={note} onChange={(e) => setNote(e.target.value)} />
         </aside>
       ) : null}

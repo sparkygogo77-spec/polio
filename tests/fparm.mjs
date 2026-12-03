@@ -75,7 +75,7 @@ try {
   await page.waitForFunction(() => !!window.__playtest, null, { timeout: 60_000 }).catch(() => {});
   await page.waitForTimeout(800);
   const pf = await page.evaluate(() => window.__playtest?.camera.fov ?? 0);
-  check("5. Play's own view is 110° too", Math.abs(pf - 110) < 1, `fov ${pf.toFixed(1)}`);
+  check("5. Play's own view is the kept field of view (70, the game's Normal, since ANIMPLAY)", Math.abs(pf - 70) < 1, `fov ${pf.toFixed(1)}`);
   check("6. no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 } finally {
   await browser.close();

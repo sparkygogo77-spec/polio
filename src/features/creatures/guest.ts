@@ -6,9 +6,9 @@
  */
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { actAfter, kindOf, pick, restFor, rng, sortClips, turnTo, wanderTo, type ClipFacts } from "./life";
+import { actAfter, auditFacts, factsOf, inPlaceTravel, kindOf, pick, strideOf, restFor, rng, sortClips, turnTo, wanderTo, type ClipFacts } from "./life";
 import { actBy, deathClip, fastMove, freshStatus, hit, moveFor, restBy, revive, speedBy, type Mood, type Status } from "./status";
-import { FALL_FROM, bodyParts, clipFor, fallDamage, inPart, type Scene } from "./scenes";
+import { FALL_FROM, bodyParts, clipFor, fallDamage, groundClip, inPart, type Scene } from "./scenes";
 import { wearJSpider } from "./looks";
 import { Mind, natureOf, type Choice, type Needs, type Sense } from "./mind";
 import { mcStatsFor } from "./mc";
@@ -292,6 +292,8 @@ export class Guest {
   private sort: Sort;
   private motion: string;
   private forward: number;
+  /** 🎞 ANIMAUDIT: the way its body is turned against where it goes: its front at rest, a move's own line while it plays (eased). */
+  private face = 0;
   heading: number;
   private own: { r: number };
   private props: THREE.Object3D[];
@@ -378,17 +380,21 @@ export class Guest {
     if (prefix) root.traverse((o) => { if (!motion && o.name.toLowerCase() === `${prefix}_motion`) motion = o; });
     if (!motion) { let o: THREE.Object3D = body; while (o.parent && o.parent !== root) o = o.parent; motion = o; }
     this.motion = THREE.PropertyBinding.sanitizeNodeName((motion as THREE.Object3D).name);
+    /* A clip whose travel climbs (a sleep that goes up the wall into its hammock) is never one it does by itself;
+       🕷 SPIDERACT: nor one that tips it onto a wall or ceiling, or moves a prey prop (life.ts `needsPlace`). */
+    const san = THREE.PropertyBinding.sanitizeNodeName, propNames = propsOf(root, body).map((o) => san(o.name));
+    const reach = Math.max(0.3, new THREE.Box3().setFromObject(body).getSize(new THREE.Vector3()).length() * 0.12);
     const facts: ClipFacts[] = clips.map((c) => {
-      const v = c.tracks.find((t) => t.name === `${this.motion}.position`)?.values;
-      const n = v ? v.length / 3 : 0;
-      /* A clip whose travel climbs (a sleep that goes up the wall into its hammock) is never one it does by itself. */
-      if (v && n > 1) { let lo = Infinity, hi = -Infinity; for (let i = 1; i < v.length; i += 3) { lo = Math.min(lo, v[i]!); hi = Math.max(hi, v[i]!); } if (hi - lo > 1.5) this.climbs.add(c.name); }
-      return { name: c.name, duration: c.duration, travel: v && n > 1 ? [v[(n - 1) * 3]! - v[0]!, v[(n - 1) * 3 + 1]! - v[1]!, v[(n - 1) * 3 + 2]! - v[2]!] : [0, 0, 0] };
+      const f = factsOf(c, this.motion, san(body.name), propNames);
+      if ((f.rise ?? 0) > 1.5) this.climbs.add(c.name);
+      /* 🎞 ANIMAUDIT: its stride along its own nose, and whether it ends where it starts. */
+      return auditFacts(f, c, this.motion, reach);
     });
     this.sort = sortClips(facts);
     const keep = (list: string[]) => { const k = list.filter((n) => !this.climbs.has(n)); return k.length ? k : list; };
     this.sort.rests = keep(this.sort.rests); this.sort.acts = this.sort.acts.filter((n) => !this.climbs.has(n));
     this.forward = this.sort.forward ?? 0;
+    this.face = this.forward;
     this.heading = this.forward;
     this.body = body;
     this.bend = new Bend(body);
@@ -470,12 +476,12 @@ export class Guest {
     if (!c) return null;
     if (!this.inPlace.has(name)) {
       const k = c.clone();
+      const turn = c.tracks.find((t) => t.name === `${this.motion}.quaternion`);
       k.tracks = k.tracks.filter((t) => t.name !== `${this.motion}.quaternion`).map((t) => {
         if (t.name !== `${this.motion}.position`) return t;
-        const v = t.values.slice();
-        /* In place: no travel and (🌊 SIMVIEW3) no climb either, so a sleep clip never lifts it into the air. */
-        for (let i = 3; i < v.length; i += 3) { v[i] = v[0]!; v[i + 2] = v[2]!; if (this.climbs.has(name)) v[i + 1] = v[1]!; }
-        const nt = t.clone(); nt.values = v; return nt;
+        /* In place: no travel and (🌊 SIMVIEW3) no climb either, so a sleep clip never lifts it into the air.
+           🎞 ANIMAUDIT: a move keeps the file's own surge and sway about its steady line (`inPlaceTravel`). */
+        const nt = t.clone(); nt.values = this.sort.moves.includes(name) && !this.climbs.has(name) ? strideOf(t.times, t.values, turn?.times, turn?.values).sway : inPlaceTravel(t.times, t.values, false, this.climbs.has(name)); return nt;
       });
       this.inPlace.set(name, k);
     }
@@ -497,7 +503,8 @@ export class Guest {
     const r = name ?? pick(this.r, this.sort.rests);
     this.state = "rest"; this.target = null; this.cur = 0;
     this.restLeft = seconds ?? restBy(this.status.mood, restFor(this.r));
-    if (r) this.setBase(r);
+    /* 🎞 ANIMAUDIT: a rest whose end is not its start (a constrict, a shed) plays once and holds its last pose. */
+    if (r) this.setBase(r, this.sort.once.includes(r));
   }
 
   /** Its moves that fit where it is: swims in water, walks on land (J: "a swimming clip never plays on land"). */
@@ -774,7 +781,9 @@ export class Guest {
     const names = this.clips.map((c) => c.name), entered = this.fightPhase !== f.phase;
     this.fightPhase = f.phase;
     const strike = clipFor("strike", names), dur = (n: string | null) => this.clips.find((c) => c.name === n)?.duration ?? 1;
-    const rest = () => { if (!this.sort.rests.includes(this.baseName) || this.action?.loop !== THREE.LoopRepeat) { const r = this.sort.rests[0]; if (r) this.setBase(r); } };
+    /* 👁 SIGHT: a fighter rests and moves only with clips made on the ground (never a climb or a hang). */
+    const rests = this.sort.rests.filter(groundClip);
+    const rest = () => { if (!rests.includes(this.baseName) || this.action?.loop !== THREE.LoopRepeat) { const r = rests[0] ?? this.sort.rests[0]; if (r) this.setBase(r); } };
     switch (f.phase) {
       case "windup":
         /* The draw-back: the strike's first half stretched over the wind-up (a heavy one draws back slowly). */
@@ -796,7 +805,7 @@ export class Guest {
         return;
       default: {
         /* Moving: its walk (or its fastest move when it runs) at the pace it really goes; standing: a rest. */
-        const moves = this.movesHere(this.groundFn);
+        const moves = this.movesHere(this.groundFn).filter(groundClip);
         if (Math.abs(f.speed) < 0.08 || !moves.length) { if (!this.action || !this.action.isRunning() || this.action.loop === THREE.LoopRepeat) rest(); return; }
         const m = moveFor(moves, this.sort.speed, Math.abs(f.speed) > f.walk * 0.6)!;
         if (this.baseName !== m || this.action?.loop !== THREE.LoopRepeat) this.setBase(m);
@@ -815,7 +824,7 @@ export class Guest {
     if (this.redLeft > 0 && (this.redLeft -= dt) <= 0) this.unflash();
     if (this.state === "dead") {
       this.root.position.copy(this.base); if (this.floor) this.root.position.y += this.lift * this.size;
-      if (this.topple > 0) { this.topple = Math.min(1, this.topple + dt * 1.6); this.root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.heading - this.forward).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), (Math.PI / 2) * this.topple * this.topple)); }
+      if (this.topple > 0) { this.topple = Math.min(1, this.topple + dt * 1.6); this.root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.heading - this.face).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), (Math.PI / 2) * this.topple * this.topple)); }
       this.mixer.timeScale = pace; this.bend.undo(); this.mixer.update(dt); this.keepFeetUp(dt, ground); return;
     }
     if (this.state === "fall") {
@@ -842,7 +851,10 @@ export class Guest {
         this.heading += Math.max(-most, Math.min(most, turn));
         const want = Math.max(0.3, this.speed) * this.size * (Math.abs(turn) > 1.2 ? 0.35 : 1);
         this.cur += Math.max(-accelOf(this.mass) * t, Math.min(accelOf(this.mass) * t, want - this.cur));
-        this.action?.setEffectiveTimeScale(Math.max(0.15, Math.min(1, this.cur / Math.max(0.05, want))));
+        /* 🎞 ANIMAUDIT: against the clip's OWN speed, not the speed asked for: hunting (×1.25) or enraged (×1.35) it
+           went faster while its walk played at 1, so every step slid a quarter of its length. */
+        const natural = Math.max(0.05, (this.sort.speed[this.baseName] ?? this.speed) * this.size);
+        this.action?.setEffectiveTimeScale(Math.max(0.15, Math.min(1.8, this.cur / natural)));
         const go = this.cur * t;
         if ((this.strideLeft -= go) <= 0) { this.strideLeft = 0.9 + 0.9 * this.radius; this.events.push({ kind: "step", from: this.id, at: [p.x, p.z], mass: this.mass, speed: this.cur }); }
         const nx = p.x + Math.sin(this.heading) * go, nz = p.z + Math.cos(this.heading) * go;
@@ -879,7 +891,9 @@ export class Guest {
     this.root.position.copy(this.base);
     if (this.floor) this.root.position.y += this.lift * this.size;
     if (this.fighter) this.root.position.y += this.fighter.y;
-    this.root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.heading - this.forward);
+    /* 🎞 ANIMAUDIT: while a move plays the body is turned so that clip's own stride points where it goes. */
+    { const want = this.state === "move" && !this.fighter ? this.sort.dir[this.baseName] ?? this.forward : this.forward; this.face += Math.max(-2.5 * t, Math.min(2.5 * t, turnTo(this.face, want))); }
+    this.root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.heading - this.face);
     this.mixer.timeScale = pace;
     this.bend.undo();
     this.mixer.update(dt);
@@ -919,7 +933,9 @@ export class Guest {
     const swims = this.state !== "dead" && this.swims && (!this.water || this.inWater(ground)) && (sceneOf(this.baseName) === "water" || (this.water && this.state === "move"));
     if (!this.floor && !swims && !this.water) return;
     /* a tree, wall or ceiling clip stands on the ground but keeps its climb (its set piece stands there) */
-    const scene = this.state === "dead" ? "land" : sceneOf(this.baseName);
+    /* 👁 SIGHT: in a fight it stands on the ground (no trunk, no climb onto the other's body); only a leap lifts it. */
+    const fighting = !!this.fighter && this.task?.kind === "fight";
+    const scene = this.state === "dead" || fighting ? "land" : sceneOf(this.baseName);
     this.scenery.show(scene, this.root, this.body, this.props, ground, this.heading);
     if (!swims && this.floor && scene === "land") this.bend.apply(this.root, ground, this.base);
     const gap = contactGap(this.root, this.body, this.props, ground);

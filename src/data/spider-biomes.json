@@ -1,0 +1,16 @@
+{
+  "_note": "🕸 SPIDERBIOME: one slot per biome for the spider and its spiderlings. Fill a slot with { \"name\": \"…\", \"colours\": { \"spider dark\": \"#rrggbb\", … }, \"spiderlings\": \"#rrggbb\" }. An empty slot (null) gets a random pick of the existing looks (albino, red).",
+  "plains": null,
+  "forest": null,
+  "jungle": null,
+  "desert": null,
+  "savanna": null,
+  "taiga": null,
+  "swamp": null,
+  "steppe": null,
+  "mountains": null,
+  "cave": null,
+  "beach": null,
+  "ocean": null,
+  "reef": null
+}

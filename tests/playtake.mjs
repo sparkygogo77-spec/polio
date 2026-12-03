@@ -75,7 +75,7 @@ try {
   await playOn("webswing_r6c_f3", 1.5);
   const a = await stand();
   check("1. Play on a web swing: no menu, J in the take at 1.5 s (its place, speed and web), on his feet, 120°, his arm showing",
-    !!a && !a.menu && a.take === "webswing_r6c_f3" && !!a.over && Math.abs(a.over.at - 1.5) < 0.05 && a.over.line && Math.hypot(...a.over.vel) > 2 && !a.flying && a.fov >= 105 && a.arm,
+    !!a && !a.menu && a.take === "webswing_r6c_f3" && !!a.over && Math.abs(a.over.at - 1.5) < 0.05 && a.over.line && Math.hypot(...a.over.vel) > 2 && !a.flying && a.fov >= 69 && a.arm,
     JSON.stringify(a));
   await page.screenshot({ path: "C:/Users/Josh/Downloads/Pleo/handovers/open/takeview/playtake-swing.png" });
 

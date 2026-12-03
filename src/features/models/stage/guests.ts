@@ -3,6 +3,7 @@
  * Moved out of `viewer.ts` unchanged: each function runs as a ModelStage method (`this` is the stage), and
  * ModelStage keeps a one-line stand-in that calls it, so callers and test hooks see the same stage as before.
  */
+import { isSpider, wearLook } from "@/features/creatures/spiderBiome";
 import * as THREE from "three";
 import { Guest, type Other } from "@/features/creatures/guest";
 import { massOf } from "@/features/creatures/fight";
@@ -48,6 +49,8 @@ export async function applyGuests(this: ModelStage, list: { id: string; name: st
     this.scene.add(g.root);
     this.sun.dress(g.root);
     this.guests.push(g);
+    /* 🕸 SPIDERBIOME: a spider that comes into a place wears the look the place's spiders wear. */
+    if (this.spiderPick && isSpider(g.root as never)) wearLook(g.root as never, this.spiderPick.look);
     const gen = this.gen;
     if (gen) g.wet = { water: (x, z) => gen.waterAt(x, z), nearest: (x, z, deep) => gen.nearestWater(x, z, deep) };
     const first = this.startClips.get(g.id);
@@ -108,10 +111,10 @@ export function stepGuests(this: ModelStage, dt: number) {
   this.othersNow = this.sandboxOthers();
   const led = this.followId === "main" ? null : this.guest(this.followId);
   const from = led ? led.base.clone() : null;
-  const sel = this.followId;
   /* 👁 SENSES: each notices only what it sees, hears or feels; a fighter strikes with its real striking part. */
   this.feedShapes();
-  for (const g of this.guests) { g.lookAt = g.id === sel ? () => this.camera.position : null; g.others = () => this.perceivedBy(g.id); g.foeOf ??= (id) => this.foe(id); g.step(dt, ground); }
+  /* 👀 LOOKCURSOR (J: "make them look at the cursor … dont consider my camera at all"): the pointer's ground spot, unless sent somewhere */
+  for (const g of this.guests) { g.lookAt = () => this.gazeOf(g.id); g.others = () => this.perceivedBy(g.id); g.foeOf ??= (id) => this.foe(id); g.step(dt, ground); }
   const w = this.world;
   /* ⚔ FIGHTS: what they sent out (hits, dodges, footfalls) shakes the camera and rings out; the first model is carried
      by a knockback; bodies that touch are pushed apart by weight (the lighter further), never through each other. */
@@ -171,8 +174,10 @@ export function who(this: ModelStage, clientX: number, clientY: number): { id: s
 
 /** J (0g: "click on the sandbox on the floor and it will travel to it"): the model walks there with its own move. */
 export function walkTo(this: ModelStage, id: string, x: number, z: number): boolean {
-  if (id !== "main") { const g = this.guest(id); if (!g) return false; const ok = g.walkTo(x, z); if (ok) { g.mind.held = true; g.why = "you sent it there"; } return ok; }
+  if (id !== "main") { const g = this.guest(id); if (!g) return false; const ok = g.walkTo(x, z); if (ok) { g.mind.held = true; g.why = "you sent it there"; this.freeLook(id); } return ok; }
   this.mainHold = 30;
+  /* 👀 LOOKCURSOR (J: "unless i give them a destination then let them look where they want randomly") */
+  this.freeLook("main");
   this.mainWhy = "you sent it there";
   const L = this.life;
   if (!L || !L.sort.moves.length) return false;

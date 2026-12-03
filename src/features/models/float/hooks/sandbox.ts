@@ -11,6 +11,8 @@ export function sandboxHooks(c: HookCtx) {
   return {
     /* 🏠 HUB 5: the creature's own scene round it, and each clip's measured speed. */
     world: (id: string) => live.get(id)?.stage.worldState() ?? null,
+    /* 👀 LOOKCURSOR (tests/lookcursor-live.mjs): each creature's look (foe, cursor or own) and the pointer's ground spot. */
+    gaze: (id: string) => live.get(id)?.stage.gazeState() ?? null,
     /* 🎬 SIMONE: the size the pane set (tests). */
     size: (id: string) => live.get(id)?.stage.sizeNow() ?? null,
     shatter: (id: string) => live.get(id)?.stage.shatterState() ?? null,

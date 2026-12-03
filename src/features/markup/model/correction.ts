@@ -49,6 +49,8 @@ export type Stroke = {
   faces: FaceHit[];
   parts: string[]; zones: string[];
   camera: Camera;
+  /** 👁 SIGHT: the sense fields shown in the sandbox that this stroke's ink crosses (ids as in the payload's `fields`). */
+  fields?: string[];
   /**
    * 🎯 MARKVIEW (J, 28 Nov 2026: "ADDS the angle of the line and image that i am currently looking at it from to give a
    * 2nd layer of depth"): more views J added to this mark from turned cameras, in the order added. `screen`: the mark's
