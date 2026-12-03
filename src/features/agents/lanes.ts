@@ -188,7 +188,7 @@ export interface PictureRound { id: string; lane: string; title: string; options
 /** BAM mark 40: one line of the merges list (`merges[]` in lanes.json): its number, title and state ("ready", "sent", "live", …). */
 export interface MergeLine { n: number; title: string; state: string; at: string; note: string; lane?: string }
 export interface LanesFeed { coordinators: LaneCoordinator[]; decisions: number; questions: Decision[]; checks?: Check[]; rounds?: PictureRound[]; merges?: MergeLine[] }
-export interface LaneBeat { session: string; name: string; at: number }
+export interface LaneBeat { session: string; name: string; at: number; /** 📡 FEEDLINE 3: the desktop chat id (`local_…`) the beat came from, when the hooks know it. */ host?: string }
 
 /** Amber for resting (J, 26 Nov: "blue only while theyre working"): warm, bright on the purple nebula, not red, green, blue or grey. */
 export const STATE_COLOUR: Record<ChatState, string> = { need: "#ff4d4d", work: "#35c8ff", done: "#3dffae", park: "#6f7f99", rest: "#ffb547" };
@@ -516,7 +516,8 @@ export function withBeats(feed: LanesFeed, beats: LaneBeat[] | undefined, now: n
   const fresh = beats.filter((b) => now - b.at < BEAT_MS);
   const sessions = new Set(fresh.map((b) => b.session));
   const names = new Set(fresh.map((b) => plain(b.name)).filter(Boolean));
-  const beating = (x: LaneChat) => sessions.has(x.id) || names.has(plain(x.lane || x.name));
+  const hosts = new Set(fresh.map((b) => b.host).filter(Boolean));
+  const beating = (x: LaneChat) => sessions.has(x.id) || hosts.has(x.id) || names.has(plain(x.lane || x.name)) || (!!x.code && names.has(plain(x.code)));
   const drawn = (x: LaneChat): LaneChat => {
     if (x.state === "need") return x;
     if (beating(x)) return x.state === "work" ? x : { ...x, state: "work" };

@@ -93,7 +93,7 @@ export function liveWords(at: number | null, now: number, working: boolean): { w
 /* ------------------------------------------------------------ what the Helper adds (GET /lanes/watch) */
 
 export interface Spent { total: number; out: number; calls: number; at: number; compactions?: number; /** 📟 TICKER: the parts, when the Helper is new enough to say them. */ in?: number; cacheRead?: number; cacheMade?: number }
-export interface HelperRow { id: string; what: string; type: string; model: string; tokens: number; out: number; at: number; finished: boolean }
+export interface HelperRow { id: string; what: string; type: string; model: string; tokens: number; out: number; at: number; finished: boolean; /** 📡 FEEDLINE 3: its steps (requests) so far; missing from an older Helper. */ calls?: number }
 export interface JobRow { chat: string | null; lane: string; purpose: string; port: number | null; created: number | null }
 /** 🔤 CHATTEXT Part 2: the question a chat ended its turn on and its answer buttons, open until a message reaches it. */
 export interface TurnAsk { ask: string; recap: string; options: string[]; at: number }
@@ -112,7 +112,7 @@ export function readWatch(raw: unknown): WatchRead | null {
     const sp = v.spent;
     chats[id] = {
       spent: sp && typeof sp === "object" ? { total: n0(sp.total), out: n0(sp.out), calls: n0(sp.calls), at: n0(sp.at), ...(typeof sp.compactions === "number" ? { compactions: n0(sp.compactions) } : {}), ...(typeof sp.in === "number" ? { in: n0(sp.in), cacheRead: n0(sp.cacheRead), cacheMade: n0(sp.cacheMade) } : {}) } : null,
-      helpers: Array.isArray(v.helpers) ? (v.helpers as Record<string, unknown>[]).flatMap((h) => (h && typeof h.id === "string" ? [{ id: h.id, what: s0(h.what), type: s0(h.type), model: s0(h.model), tokens: n0(h.tokens), out: n0(h.out), at: n0(h.at), finished: h.finished === true }] : [])) : [],
+      helpers: Array.isArray(v.helpers) ? (v.helpers as Record<string, unknown>[]).flatMap((h) => (h && typeof h.id === "string" ? [{ id: h.id, what: s0(h.what), type: s0(h.type), model: s0(h.model), tokens: n0(h.tokens), out: n0(h.out), at: n0(h.at), finished: h.finished === true, ...(typeof h.calls === "number" ? { calls: n0(h.calls) } : {}) }] : [])) : [],
       ...(v.ask && typeof v.ask === "object" && typeof v.ask.ask === "string" && v.ask.ask ? { ask: { ask: s0(v.ask.ask), recap: s0(v.ask.recap), options: Array.isArray(v.ask.options) ? (v.ask.options as unknown[]).filter((o): o is string => typeof o === "string" && !!o).slice(0, 4) : [], at: n0(v.ask.at) } } : {}),
     };
   }
@@ -140,7 +140,7 @@ export function compactionsOf(chat: Pick<LaneChat, "compactions">, spent: Spent 
 /** Mark 9 ("delete the start date line"): a note that only says when and by whom the chat was started. */
 export const isStartLine = (s: string | undefined): boolean => /^\s*started\b[^.]*\bby\b[^.]*\.?\s*$/i.test(s ?? "");
 
-export interface TermLine { at: number; text: string; kind: "message" | "step" | "timeline" }
+export interface TermLine { at: number; text: string; kind: "message" | "step" | "timeline"; /** 📡 FEEDLINE 3: a step's own kind from the log ("edit", "run"). */ log?: string }
 /**
  * Marks 1 and 7: the chat's own terminal, oldest first: its messages, its timeline and its steps ("Edited header.md")
  * in one list, newest at the foot. The box scrolls; nothing here is cut.
@@ -156,7 +156,7 @@ export function terminalOf(chat: Pick<LaneChat, "messages" | "history" | "whole"
     const at = Date.parse(h.at);
     if (h.text?.trim() && Number.isFinite(at) && !out.some((o) => o.at === at && o.text === h.text.trim())) out.push({ at, text: h.text.trim(), kind: "timeline" });
   }
-  for (const l of logOf(chat)) out.push({ at: l.at, text: l.text, kind: "step" });
+  for (const l of logOf(chat)) out.push({ at: l.at, text: l.text, kind: "step", log: l.kind });
   return out.sort((a, b) => a.at - b.at);
 }
 

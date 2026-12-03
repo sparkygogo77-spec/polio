@@ -23,7 +23,7 @@ import { dirname, join } from "node:path";
 import { turnAskOf, type TurnAsk } from "./turnAsk.ts";
 
 export interface Spent { total: number; out: number; calls: number; at: number; in: number; cacheRead: number; cacheMade: number }
-export interface HelperRow { id: string; what: string; type: string; model: string; tokens: number; out: number; at: number; finished: boolean }
+export interface HelperRow { id: string; what: string; type: string; model: string; tokens: number; out: number; at: number; finished: boolean; calls: number }
 export interface JobRow { chat: string | null; lane: string; purpose: string; port: number | null; created: number | null }
 export interface WatchRead { ok: true; now: number; chats: Record<string, { spent: Spent | null; helpers: HelperRow[]; ask?: TurnAsk | null }>; jobs: JobRow[] }
 export type WatchDirs = { pleo: string; projects: string };
@@ -102,7 +102,7 @@ function helpersOf(transcript: string, now: number): HelperRow[] {
     const meta = json(join(dir, `agent-${id}.meta.json`)) ?? {};
     const finished = meta.finished === true;
     if (finished && now - got.at > HELPER_KEEP_MS) continue;
-    out.push({ id, what: plainWords(str(meta.description, 80)), type: str(meta.agentType, 40), model: str(meta.model, 60) || got.tally.model, tokens: got.tally.total, out: got.tally.out, at: got.at, finished });
+    out.push({ id, what: plainWords(str(meta.description, 80)), type: str(meta.agentType, 40), model: str(meta.model, 60) || got.tally.model, tokens: got.tally.total, out: got.tally.out, at: got.at, finished, calls: got.tally.calls }); // 📡 FEEDLINE 3: its step count, beside its tokens
   }
   return out.sort((a, b) => b.at - a.at).slice(0, HELPERS_MAX);
 }
