@@ -85,7 +85,9 @@ const CONTACT = { id: uid(71), name: "CONTACT", code: "CONTACT", emoji: "🥊", 
 /* OVERSEE waits on its helpers: the feed calls it idle, its helper wrote 20 s ago. */
 const OVERSEE = { id: uid(72), name: "OVERSEE", code: "OVERSEE", emoji: "🧠", lane: "fableview", kind: "lane", runBy: C.id, state: "work", lastSeen: ago(9), history: [], messages: [],
   log: [log(12, "Inspect per-frame viewer functions", "run"), log(11, "Exports and globals in engines", "run"), log(10, "Check brain cast raymarch and globals", "run")] };
-const FEED = { decisions: [], merges: [], checks: [], iterations: [], coordinators: [{ id: "c", name: "Coordinator", chats: [C, CONTACT, OVERSEE] }] };
+/* CRAB5 has not worked in 21 h: idle, violet, frame and glow alike (J, 3 Dec: "this one is blue outline but hasnt been working"). */
+const CRAB5 = { id: uid(73), name: "CRAB5", code: "CRAB5", emoji: "🦀", lane: "crab5", kind: "lane", runBy: C.id, state: "work", lastSeen: ago(1260), history: [], messages: [], log: [log(1260, "Started with kit modelling-lane.", "run")] };
+const FEED = { decisions: [], merges: [], checks: [], iterations: [], coordinators: [{ id: "c", name: "Coordinator", chats: [C, CONTACT, OVERSEE, CRAB5] }] };
 const BEATS = [{ session: "7a64fdf4-d3bf-494b-b5b3-fc9f3f58e050", name: "fights", host: CONTACT.id, at: Date.now() - 15_000 }];
 const WATCH = { ok: true, now: Date.now(), jobs: [], chats: { [OVERSEE.id]: { spent: { total: 9_000_000, out: 50_000, calls: 80, at: Date.now() }, helpers: [
   { id: "a1", what: "Survey sandbox code architecture", type: "general-purpose", model: "Opus 5.5", tokens: 4_800_000, out: 9000, at: Date.now() - 20_000, finished: false, calls: 31 },
@@ -134,12 +136,22 @@ check("2f. one box only: no separate helper rows, black box or status ladder", o
 check("4d. the helper lines show spend and steps", (open?.meta ?? []).some((m) => /spent 4\.8M/.test(m) && /31 steps/.test(m)), JSON.stringify(open?.meta));
 if (SHOTS) await page.locator(P(OVERSEE)).screenshot({ path: `${SHOTS}/oversee-open.png` });
 
-/* The key. */
-await page.locator(`${P(OVERSEE)} [data-one-key-open]`).click().catch(() => {});
-await page.waitForTimeout(300);
-const key = await page.evaluate((p) => ({ states: document.querySelectorAll(`${p} [data-one-key-state]`).length, kinds: document.querySelectorAll(`${p} [data-one-key-kind]`).length }), P(OVERSEE));
-check("5. the key names the five glows and every mark", key.states === 5 && key.kinds >= 17, JSON.stringify(key));
-if (SHOTS) await page.locator(P(OVERSEE)).screenshot({ path: `${SHOTS}/oversee-key.png` });
+/* 📡 FEEDLINE 4 (J, 3 Dec): no key graphic (a one-line hover); one tall box (no inner box or divider); frame = glow. */
+const four = await page.evaluate(({ o, c, r }) => {
+  const q = (p) => document.querySelector(p);
+  const feed = q(`${o} [data-one-feed="open"]`), box = q(`${o} [data-chat-box="open"]`), bar = q(`${o} [data-manager-bar]`);
+  const cs = (el) => el ? getComputedStyle(el) : null;
+  const frame = (p) => cs(q(p))?.borderTopColor ?? "";
+  return { key: document.querySelectorAll(`${o} [data-one-key-open], ${o} [data-one-key]`).length, hover: feed?.getAttribute("title") ?? "",
+    feedBorder: cs(feed)?.borderTopWidth, feedBg: cs(feed)?.backgroundColor, boxBg: cs(box)?.backgroundColor, boxShadow: cs(box)?.boxShadow, barBg: cs(bar)?.backgroundColor,
+    contact: frame(c), crab: frame(r), crabBlock: q(r)?.getAttribute("data-manager-block"), crabTurn: q(r)?.getAttribute("data-turn") };
+}, { o: P(OVERSEE), c: P(CONTACT), r: P(CRAB5) });
+check("5a. no key graphic on the card; the glow is told in a one-line hover", four.key === 0 && /blue working/.test(four.hover) && /violet idle/.test(four.hover), JSON.stringify({ key: four.key, hover: four.hover }));
+check("5b. one tall box: the feed, the open part and the input line have no box of their own", four.feedBorder === "0px" && four.feedBg === "rgba(0, 0, 0, 0)" && four.boxBg === "rgba(0, 0, 0, 0)" && four.boxShadow === "none" && four.barBg === "rgba(0, 0, 0, 0)", JSON.stringify(four));
+check("1e. a working chat's frame is the working blue", four.contact === "rgb(53, 200, 255)", four.contact);
+check("1f. an idle chat's frame and glow are violet, never amber or red", four.crab === "rgb(169, 139, 255)" && four.crabBlock === "azure" && four.crabTurn === "58", JSON.stringify({ crab: four.crab, block: four.crabBlock, turn: four.crabTurn }));
+if (SHOTS) await page.locator(P(OVERSEE)).screenshot({ path: `${SHOTS}/oversee-open.png` });
+if (SHOTS) await page.locator(P(CRAB5)).screenshot({ path: `${SHOTS}/crab5-shut.png` });
 if (SHOTS) await page.locator(P(CONTACT)).screenshot({ path: `${SHOTS}/contact-shut.png` });
 
 await b.close();

@@ -191,7 +191,7 @@ export interface LanesFeed { coordinators: LaneCoordinator[]; decisions: number;
 export interface LaneBeat { session: string; name: string; at: number; /** 📡 FEEDLINE 3: the desktop chat id (`local_…`) the beat came from, when the hooks know it. */ host?: string }
 
 /** Amber for resting (J, 26 Nov: "blue only while theyre working"): warm, bright on the purple nebula, not red, green, blue or grey. */
-export const STATE_COLOUR: Record<ChatState, string> = { need: "#ff4d4d", work: "#35c8ff", done: "#3dffae", park: "#6f7f99", rest: "#ffb547" };
+export const STATE_COLOUR: Record<ChatState, string> = { need: "#ff4d4d", work: "#35c8ff", done: "#3dffae", park: "#6f7f99", rest: "#a98bff" };
 export const STATE_WORD: Record<ChatState, string> = { need: "needs you", work: "working", done: "done", park: "parked", rest: "idle" };
 /** A chat is working while it has called a tool this recently. */
 export const BEAT_MS = 2 * 60_000;
