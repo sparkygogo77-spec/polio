@@ -24,7 +24,26 @@ import { turnAskOf, type TurnAsk } from "./turnAsk.ts";
 
 export interface Spent { total: number; out: number; calls: number; at: number; in: number; cacheRead: number; cacheMade: number }
 export interface HelperRow { id: string; what: string; type: string; model: string; tokens: number; out: number; at: number; finished: boolean; calls: number }
-export interface JobRow { chat: string | null; lane: string; purpose: string; port: number | null; created: number | null }
+/** 🌡 PCLOAD (3 Dec): `kind` server / test / job; `mb` its memory; `cpu` its share of the whole PC in %; null when the
+ *  tray's load file (agents/running/load-now.jsonl, every 10 s) is not fresh. */
+export interface JobRow { chat: string | null; lane: string; purpose: string; port: number | null; created: number | null; kind?: "server" | "test" | "job"; mb?: number | null; cpu?: number | null }
+/** The tray's load file counts while it is this fresh; older, jobs are listed from their labels alone, as before. */
+export const LOAD_FRESH_MS = 90_000;
+type Load = { file: string | null; lane: string; purpose: string; port: number | null; kind: string; mb: number; cpu: number | null; created: number | null };
+/** agents/running/load-now.jsonl, written by the tray: every live job (labelled, or a test aimed at a chat's server). */
+export function readLoad(pleo: string, now = Date.now()): Load[] | null {
+  try {
+    const f = join(pleo, "agents", "running", "load-now.jsonl");
+    const j = JSON.parse(readFileSync(f, "utf8").replace(/^﻿/, "").trim().split("\n").pop() || "null") as { at?: unknown; jobs?: unknown } | null;
+    if (!j || typeof j.at !== "number" || now - j.at > LOAD_FRESH_MS || !Array.isArray(j.jobs)) return null;
+    const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+    return (j.jobs as Record<string, unknown>[]).filter((x) => x && typeof x === "object").map((x) => ({
+      file: str(x.file, 80) || null, lane: str(x.lane, 60), purpose: plainWords(str(x.purpose, 160)), port: num(x.port) && Number.isInteger(x.port) ? (x.port as number) : null,
+      kind: str(x.kind, 10), mb: Math.round(num(x.mb) ?? 0), cpu: num(x.cpu) === null ? null : Math.round(num(x.cpu)!), created: num(x.created),
+    }));
+  } catch { return null; }
+}
+const kindOf = (k: string, port: number | null): "server" | "test" | "job" => (k === "server" || k === "test" || k === "job" ? k : port ? "server" : "job");
 export interface WatchRead { ok: true; now: number; chats: Record<string, { spent: Spent | null; helpers: HelperRow[]; ask?: TurnAsk | null }>; jobs: JobRow[] }
 export type WatchDirs = { pleo: string; projects: string };
 
@@ -126,13 +145,22 @@ export function readWatch(dirs: WatchDirs, now = Date.now()): WatchRead {
   }
   const jobs: JobRow[] = [];
   const running = join(dirs.pleo, "agents", "running");
+  // 🌡 PCLOAD: with a fresh load file, only what is alive is listed (a label whose process ended, or a file that is no
+  // label at all, like chats-now.json, is not a job), each with its memory and share of the PC.
+  const load = readLoad(dirs.pleo, now);
+  const byFile = new Map((load ?? []).filter((l) => l.file).map((l) => [l.file!, l]));
   for (const n of names(running)) {
     if (!n.endsWith(".json")) continue;
     const j = json(join(running, n));
-    if (!j) continue;
+    if (!j || !(typeof j.pid === "number" && j.pid > 4)) continue;
+    const l = byFile.get(n);
+    if (load && !l) continue;
     const port = typeof j.port === "number" && Number.isInteger(j.port) ? j.port : null;
     const created = typeof j.created === "number" && j.created > 0 ? j.created : null;
-    jobs.push({ chat: rowOf.get(str(j.session_id, 80)) ?? null, lane: str(j.session, 60), purpose: plainWords(str(j.purpose, 160)), port, created });
+    jobs.push({ chat: rowOf.get(str(j.session_id, 80)) ?? null, lane: str(j.session, 60), purpose: plainWords(str(j.purpose, 160)), port, created,
+      kind: kindOf(l?.kind ?? (j.by === "pw-args" ? "test" : ""), port), mb: l ? l.mb : null, cpu: l ? l.cpu : null });
   }
+  // tests and servers no label names, whose chat is known (aimed at its server): listed under that chat too
+  for (const l of load ?? []) if (!l.file && l.lane) jobs.push({ chat: null, lane: l.lane, purpose: l.purpose, port: l.port, created: l.created, kind: kindOf(l.kind, l.port), mb: l.mb, cpu: l.cpu });
   return { ok: true, now, chats, jobs };
 }

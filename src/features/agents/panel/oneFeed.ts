@@ -53,11 +53,26 @@ export interface FeedLine {
   hover: string;
   /** A helper's line: its model, tokens and steps, shown after its words. */
   meta?: string;
+  /** 🌡 PCLOAD: where a press on its meta goes (a server's page, or the chat a test belongs to). */
+  href?: string;
 }
 
 export interface FeedStep { at: number; text: string; kind: string }
 export interface FeedHelper { id: string; what: string; model: string; tokens: number; out: number; at: number; finished: boolean; calls?: number }
-export interface FeedJob { purpose: string; port: number | null; created: number | null }
+export interface FeedJob { purpose: string; port: number | null; created: number | null; chat?: string | null; kind?: "server" | "test" | "job"; mb?: number | null; cpu?: number | null }
+/** 🌡 PCLOAD (J, 3 Dec: "make it more obvious in the chat pane of what is doing it for what and maybe make it jumpable"):
+ *  a job's weight ("1.2 GB · 74% CPU", the CPU as a share of the whole PC) and where a press on it goes. */
+export function jobWeight(j: FeedJob): string {
+  const mem = typeof j.mb === "number" ? (j.mb >= 1024 ? `${(j.mb / 1024).toFixed(1)} GB` : `${j.mb} MB`) : "";
+  const cpu = typeof j.cpu === "number" ? `${j.cpu}% CPU` : "";
+  return [mem, cpu].filter(Boolean).join(" · ");
+}
+export function jobHref(j: FeedJob): string | undefined {
+  if (j.port && j.port > 0 && j.port < 65536) return `http://localhost:${j.port}`;
+  if (j.chat && /^local_[A-Za-z0-9-]{1,64}$/.test(j.chat)) return `claude://code/continue?session=${encodeURIComponent(j.chat)}`;
+  return undefined;
+}
+const JOB_WORD = { server: "Server", test: "Test", job: "Job" } as const;
 export interface FeedMine { at: number; text: string; kind: string }
 
 const PLACE = /([A-Za-z0-9_.\-/\\]+\.(?:tsx?|mjs|cjs|js|json|md|css|html|py|ps1|glb|blend|png|webp|jpe?g|svg|txt|log))\b/;
@@ -139,7 +154,11 @@ export function oneFeed(
   (input.helpers ?? []).forEach((h) => out.push({ key: `h${h.id}`, at: h.at, kind: h.finished ? "helperDone" : "helper", words: h.what || "a helper", depth: 1, hover: helperHover(h, input.now), meta: helperMeta(h) }));
   (input.jobs ?? []).forEach((j, i) => {
     const at = j.created ?? input.now;
-    out.push({ key: `j${i}`, at, kind: "server", words: j.purpose || (j.port ? `a server on port ${j.port}` : "a script"), depth: 1, hover: `Server: ${j.purpose || "a script"}${j.port ? `\nWhere: port ${j.port}` : ""}\nUp since ${clock(at)}; it spends no tokens.`, meta: j.port ? `port ${j.port}` : undefined });
+    const kind = j.kind ?? (j.port ? "server" : "job"), weight = jobWeight(j), href = jobHref(j);
+    const jump = href ? (href.startsWith("http") ? `\nPress its weight to open its page (port ${j.port}).` : "\nPress its weight to open the chat running it.") : "";
+    out.push({ key: `j${i}`, at, kind: "server", words: j.purpose || (j.port ? `a server on port ${j.port}` : "a script"), depth: 1,
+      hover: `${JOB_WORD[kind]}: ${j.purpose || "a script"}${j.port ? `\nWhere: port ${j.port}` : ""}${weight ? `\nNow: ${weight}` : ""}\nUp since ${clock(at)}; it spends no tokens.${jump}`,
+      meta: [weight, j.port ? `port ${j.port}` : ""].filter(Boolean).join(" · ") || undefined, href });
   });
   return out.sort((a, b) => a.at - b.at || a.depth - b.depth);
 }
