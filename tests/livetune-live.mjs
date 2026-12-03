@@ -11,6 +11,10 @@
 import { chromium } from "playwright-core";
 import { checker } from "./header-lib.mjs";
 import { readBoard, seedBoard } from "./lib/board.mjs";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { addTuneAsk, tuneAsksAfter, tuneReply } from "../helper/server/tune.ts";
 
 const BASE = (process.argv[2] ?? "http://localhost:3383").replace(/\/$/, "");
 const H = "http://127.0.0.1:47821/projects/model?project=lanterns&path=";
@@ -26,6 +30,14 @@ await page.route("http://127.0.0.1:47821/**", async (route) => {
     const r = await fetch(route.request().url(), { headers: { Origin: "https://polio-two.vercel.app" } });
     await route.fulfill({ status: r.status, headers: { "content-type": r.headers.get("content-type") ?? "application/octet-stream", "access-control-allow-origin": "*" }, body: Buffer.from(await r.arrayBuffer()) });
   } catch { await route.abort(); }
+});
+/* The Helper's tune door, stood in for by its own code over a folder of this run (the real Helper answers the live Builder only). */
+const TUNE = mkdtempSync(join(tmpdir(), "livetune-"));
+await page.route("http://127.0.0.1:47821/lanes/tune**", async (route) => {
+  const rq = route.request(), cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type" };
+  if (rq.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+  const out = rq.method() === "POST" ? tuneReply(TUNE, JSON.parse(rq.postData() ?? "null")) : tuneAsksAfter(TUNE, Number(new URL(rq.url()).searchParams.get("after") ?? 0));
+  await route.fulfill({ status: 200, headers: { ...cors, "content-type": "application/json" }, body: JSON.stringify(out) });
 });
 await page.goto(`${BASE}/api/version`, { waitUntil: "load", timeout: 300_000 });
 await seedBoard(page, readBoard("pst"));
@@ -86,7 +98,19 @@ const scope = await T("scope");
 const kept = await page.evaluate((k) => localStorage.getItem(k), `polio.livetune.${scope.id}.v1`);
 check("11. A change is kept under this sandbox's own key", scope.id === id && JSON.parse(kept ?? "{}")["creature.pace"] === 0.5, `${scope.id} ${kept}`);
 await T("reset", "creature.pace");
-check("12. No page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
+/* A chat outside the browser: its ask goes through the Helper, the Builder does it and answers. */
+const sent = () => { try { return JSON.parse(readFileSync(join(TUNE, "state.json"), "utf8")); } catch { return null; } };
+const t0 = Date.now(); while (!sent() && Date.now() - t0 < 20_000) await page.waitForTimeout(300);
+check("12. The Builder sends its settings to the Helper for chats to read", (sent()?.settings?.length ?? 0) >= 25 && sent().scope === id, `${sent()?.settings?.length} settings`);
+const ask = addTuneAsk(TUNE, { who: ME, op: "set", key: "creature.size", value: 1.5 });
+const t1 = Date.now(); while (!sent()?.results?.[String(ask.id)] && Date.now() - t1 < 20_000) await page.waitForTimeout(300);
+const res = sent()?.results?.[String(ask.id)];
+check("13. A chat's ask left with the Helper is done on the Builder: the creature is that size, logged with who", !!res?.ok && Math.abs((await F("size", id)) - 1.5) < 1e-6 && (await T("log")).at(-1)?.who === ME, JSON.stringify(res));
+const bad2 = addTuneAsk(TUNE, { who: ME, op: "set", key: "no.such", value: 1 });
+const t2 = Date.now(); while (!sent()?.results?.[String(bad2.id)] && Date.now() - t2 < 20_000) await page.waitForTimeout(300);
+check("14. An ask for a setting that isn't there comes back refused, in words", sent()?.results?.[String(bad2.id)]?.ok === false, JSON.stringify(sent()?.results?.[String(bad2.id)]));
+await T("reset", "creature.size");
+check("15. No page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 clearTimeout(watchdog);
 await browser.close();
 process.exit(done());

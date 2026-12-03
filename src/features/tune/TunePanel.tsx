@@ -13,6 +13,7 @@ import type { ModelStage } from "@/features/models/viewer";
 import { bindScope, canRedo, canUndo, change, changed, groups, history, read, redo, reset, resetAll, search, subscribe, undo, versionNow, type Setting, type TuneValue } from "./registry";
 import { bindStage, registerStageSettings } from "./stageSettings";
 import { installDoor } from "./door";
+import { listenForChats } from "./remote";
 
 const chip: React.CSSProperties = { height: 24, color: "#fff", background: "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.2)", fontSize: 11.5, fontWeight: 600, borderRadius: 6, padding: "0 6px", display: "inline-flex", alignItems: "center", gap: 4 };
 const on = (v: boolean): React.CSSProperties => (v ? { ...chip, background: "rgba(63,182,255,.3)", border: "1px solid #3fb6ff" } : chip);
@@ -30,11 +31,12 @@ export function TuneButton({ stage, id }: { stage: () => ModelStage | null; id: 
     registerStageSettings();
     installDoor();
     const off = bindStage(stage);
+    const deaf = listenForChats();
     bindScope(id);
     /* The model loads after the row shows: put this sandbox's kept values on once it is there. */
     let tries = 0;
     const t = setInterval(() => { tries++; if (stage()) { bindScope(id); clearInterval(t); } else if (tries > 60) clearInterval(t); }, 500);
-    return () => { clearInterval(t); off(); };
+    return () => { clearInterval(t); off(); deaf(); };
   }, [stage, id]);
   React.useEffect(() => {
     if (!open) return;
