@@ -160,8 +160,13 @@ export class Rig {
       this.kind = "parts";
       const holds = new Set<THREE.Object3D>();
       root.traverse((o) => { if ((o as THREE.Mesh).isMesh && !o.name.startsWith("rig-")) for (let p: THREE.Object3D | null = o; p && p !== root; p = p.parent) holds.add(p); });
+      /* The same for a whole bundle of skins (a part drawn in several materials loads as a group of meshes, all
+         sitting on the part's pivot): 🦴 RIGFEEL, J's spider read as 466 parts for its 61. */
+      const onPivot = (o: THREE.Object3D) => o.position.lengthSq() < 1e-10 && Math.abs(o.quaternion.w) > 0.999999;
+      const bundle = (o: THREE.Object3D): boolean => onPivot(o) && o.children.every((c) => !holds.has(c) || bundle(c));
       for (const o of holds) {
-        const skin = (o as THREE.Mesh).isMesh && !o.children.some((c) => holds.has(c)) && o.parent !== root && o.position.lengthSq() < 1e-10 && Math.abs(o.quaternion.w) > 0.999999;
+        let skin = false;
+        for (let p: THREE.Object3D | null = o; p && p !== root && !skin; p = p.parent) skin = p.parent !== root && bundle(p);
         if (!skin) this.bones.push(o);
       }
     }
@@ -254,6 +259,8 @@ export class Rig {
     const w = this.worldQ(b, new THREE.Quaternion());
     return this.frameQ(i, out).invert().multiply(w);
   }
+  /** The way a bone points at rest, in the world as its limb is posed now (the frame its limits are drawn in). */
+  restTurn(i: number, out: THREE.Quaternion) { return this.frameQ(i, out).multiply(this.restRel[i]!); }
   private linkRestQ(i: number) { const l = this.link[i]!; return this.flat(i) && l >= 0 ? this.restWorldQ[l]! : this.parentRestQ[i]!; }
   /** A world turn of bone `i` round its joint; everything after it comes along, still joined. No limits, no twin. */
   private swingRaw(i: number, R: THREE.Quaternion) {

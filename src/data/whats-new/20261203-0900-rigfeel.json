@@ -1,0 +1,28 @@
+{
+  "commit": "lane",
+  "at": "2026-12-03T09:00:00Z",
+  "added": [
+    {
+      "words": "Rig: turning a part now swings it from its joint and everything after it comes along, still joined. Drag the part itself, no dot needed",
+      "where": "[data-model-rig]",
+      "open": [],
+      "in": "Models › any model › Rig",
+      "explain": "\"am i wrong in assuming that my turning would have began a turn from the joint forward and it staying connected?\" You were right. Your spider's file keeps every leg piece loose, so a turn spun one box round its middle."
+    },
+    {
+      "words": "Your spider is rigged for you when Rig opens: 8 legs, a hip and a knee each, bends kept natural, left and right paired. Reach: drag a foot and the whole leg follows",
+      "where": "[data-rig-auto]",
+      "open": [],
+      "in": "Models › any model › Rig › Rigged (the wand)",
+      "explain": "\"the spider here is difficult, I think that should be left to you\". It works the limbs out from where the pieces meet and from the model's own clips, for any creature made of parts."
+    },
+    {
+      "words": "Rig says what you are about to do: the limb under the pointer lights up with its name, the sliders read Lift, Swing and Twist, and the picked part says how many parts follow it",
+      "where": "[data-model-rig]",
+      "open": [],
+      "in": "Models › any model › Rig",
+      "explain": "\"ive never used a rigging platform before so it needs to be bleeding edge and intuitive\""
+    }
+  ],
+  "removed": []
+}

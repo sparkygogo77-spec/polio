@@ -15,8 +15,9 @@ function on(s: Omit<Setting, "get" | "set" | "group" | "owner">, get: (v: RigVie
 
 export function rigSettings(): Setting[] {
   return [
-    on({ key: "rig.live", label: "Live skeleton", hint: "The model plays and its skeleton moves with it.", kind: "toggle", def: false }, (v) => v.live, (v, x) => v.setLive(!!x)),
+    on({ key: "rig.live", label: "Watch the rig live", hint: "The creature is alive and its rig moves with it.", kind: "toggle", def: false }, (v) => v.live, (v, x) => v.setLive(!!x)),
     on({ key: "rig.hitbox", label: "Show the hitbox", hint: "The solid shape of each part, as the physics takes it.", kind: "toggle", def: false }, (v) => v.showHit, (v, x) => v.setHit(!!x)),
+    on({ key: "rig.dragBody", label: "Drag the model to pose", hint: "A drag on a part swings it from its joint (Pose) or pulls its limb (Reach). Off: only the dots and rings pose.", kind: "toggle", def: true }, (v) => v.dragBody, (v, x) => { v.dragBody = !!x; }),
     on({ key: "rig.mirror", label: "Mirror left and right", hint: "What you do to a left bone happens to its right twin.", kind: "toggle", def: true }, (v) => v.rig.mirror, (v, x) => { v.rig.mirror = !!x; }),
     on({ key: "rig.limits", label: "Joint limits hold", hint: "Off: every joint turns freely, limits are only drawn.", kind: "toggle", def: true }, (v) => v.rig.limitsOn, (v, x) => { v.rig.limitsOn = !!x; }),
     on({ key: "rig.handle", label: "Handle size", hint: "How big the turn, move and size handle is drawn.", kind: "number", min: 0.3, max: 2, step: 0.05, unit: "×", def: 0.75 }, (v) => v.gizmo.size, (v, x) => { v.gizmo.setSize(Number(x)); }),
