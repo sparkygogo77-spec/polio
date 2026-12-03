@@ -5,6 +5,8 @@ import { type Scene } from "@/features/creatures/scenes";
 import { sizeCalls } from "@/features/creatures/sizes";
 import { spawnAsk } from "../../spawn";
 import type { HookCtx } from "../FloatModels";
+import type { Venom } from "@/features/creatures/venom";
+import { GenWorld } from "../../genWorld";
 
 export function sandboxHooks(c: HookCtx) {
   const { live, page, toSandbox } = c;
@@ -18,6 +20,12 @@ export function sandboxHooks(c: HookCtx) {
     playOnly: (id: string, name: string) => live.get(id)?.stage.playOnly(name),
     moves: (id: string) => live.get(id)?.stage.clipMoves() ?? {},
     /* 🌊 SIMVIEW (tests/simview-live.mjs): the creature's life in its world, and the ☀ shaders. */
+    /* 🕷 SPIDERACT (tests/spideract2-page.mjs): the acid spit and the legs of a sandbox member ("main" or a guest's id). */
+    venom: (id: string, who = "main") => live.get(id)?.stage.venomState(who) ?? null,
+    setVenom: (id: string, v: Partial<Venom>) => live.get(id)?.stage.setVenom(v) ?? null,
+    spit: (id: string, who = "main", at?: string) => live.get(id)?.stage.spit(who, at) ?? false,
+    ripLeg: (id: string, who = "main", key?: string) => live.get(id)?.stage.ripLeg(who, key) ?? false,
+    melted: (id: string, x: number, z: number) => { const g = live.get(id)?.stage.gen; return g instanceof GenWorld ? g.meltedAt(x, z) : 0; },
     life: (id: string) => live.get(id)?.stage.lifeState() ?? null,
     /* 🏮 MODELBOARD: open one in view (the C-Panel's press), step on, play / pause, the background round. */
     view: (src: FloatSource) => toSandbox(src) ?? viewModel(src, page()),

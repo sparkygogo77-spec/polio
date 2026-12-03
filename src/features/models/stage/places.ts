@@ -48,6 +48,8 @@ export async function setWorld(this: ModelStage, w: { envUrl: string; water: boo
   /* 🌊 SIMVIEW part 2 (J: "they were walking off the generated area … I should have an entire optimally generated sea"):
      an endless generated world (sea or land) built in chunks round the creature as it goes, instead of a fixed patch. */
   this.gen?.dispose();
+  for (const o of this.severed) o.removeFromParent();
+  this.severed.length = 0;
   const gen = new GenWorld(w.water ? "sea" : "land");
   this.gen = gen;
   const env = gen.group;

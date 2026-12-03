@@ -6,6 +6,7 @@
  */
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { LegLoss, legWords, ripChance, type LegKey } from "./legloss";
 import { actAfter, factsOf, kindOf, pick, restFor, rng, sortClips, turnTo, wanderTo, type ClipFacts } from "./life";
 import { actBy, deathClip, fastMove, freshStatus, hit, moveFor, restBy, revive, speedBy, type Mood, type Status } from "./status";
 import { FALL_FROM, bodyParts, clipFor, fallDamage, inPart, type Scene } from "./scenes";
@@ -347,6 +348,10 @@ export class Guest {
   /** The others round it and a foe for one of them (set by the viewer). */
   others: (() => Other[]) | null = null;
   foeOf: ((id: string) => Foe | null) | null = null;
+  /** 🕷 SPIDERACT: its legs (a blow can tear one off for good), where a torn-off leg goes, and a venom's slow (1 = none). */
+  legs!: LegLoss;
+  onRip: ((leg: THREE.Object3D, key: LegKey) => void) | null = null;
+  slow = 1;
   private arrived = false;
   private lookSpot: THREE.Vector3 | null = null;
   private threatSeen = false;
@@ -394,6 +399,7 @@ export class Guest {
     this.body = body;
     this.bend = new Bend(body);
     this.props = propsOf(root, body);
+    this.legs = new LegLoss(body);
     for (const p of setPieces(root, body, clips)) p.visible = false;
     this.own = { r: bodyRadius(body, this.props) };
     for (const p of this.props) p.visible = false;
@@ -548,10 +554,20 @@ export class Guest {
     }
     const killed = hit(this.status, by);
     if (this.fighter) this.fighter.hp = this.status.hp;
+    /* 🕷 SPIDERACT (J: "croc should be acapable of taking off the spiders leg and ripping it off"): jaws and claws, or a heavy blow, can tear off the leg nearest the hit. */
+    if (blow && this.legs.any) { const ch = ripChance(blow.from, by, this.status.maxHp, part ?? blow.part); if (ch > 0 && this.r() < ch) this.loseLeg(this.legs.nearest(blow.hit?.at3 ? new THREE.Vector3(...blow.hit.at3) : null, this.r), blow.from); }
     if (killed) { this.die(); return true; }
     const h = clipFor("hurt", this.clips.map((c) => c.name));
     if (h && !this.task) { this.state = "act"; this.target = null; this.setBase(h, true); }
     return false;
+  }
+  /** 🕷 SPIDERACT: a leg torn off for good (it never grows back; `revive` leaves it off). True when it had that leg. */
+  loseLeg(key: LegKey | null, by = ""): boolean {
+    const off = key ? this.legs.rip(key) : null;
+    if (!off || !key) return false;
+    this.onRip?.(off, key);
+    this.why = `${by ? `${by} tore off` : "lost"} its ${legWords(key, this.legs.pairs)}`;
+    return true;
   }
   /** ⚔ FIGHTS: it saw a strike coming and hopped aside. */
   dodge(from: { x: number; z: number }) { if (this.fighter) takeDodge(this.fighter, from, this.r); this.why = "dodged"; }
@@ -817,7 +833,7 @@ export class Guest {
     if (this.state === "dead") {
       this.root.position.copy(this.base); if (this.floor) this.root.position.y += this.lift * this.size;
       if (this.topple > 0) { this.topple = Math.min(1, this.topple + dt * 1.6); this.root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.heading - this.forward).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), (Math.PI / 2) * this.topple * this.topple)); }
-      this.mixer.timeScale = pace; this.bend.undo(); this.mixer.update(dt); this.keepFeetUp(dt, ground); return;
+      this.mixer.timeScale = pace; this.bend.undo(); this.legs.undo(); this.mixer.update(dt); this.legs.apply(dt, false, true); this.keepFeetUp(dt, ground); return;
     }
     if (this.state === "fall") {
       this.vy -= 32 * t; this.base.y += this.vy * t;
@@ -841,7 +857,7 @@ export class Guest {
            at the pace it really goes (feet planted, no sliding); each footfall goes out as a step (the shake). */
         const turn = turnTo(this.heading, Math.atan2(dx, dz)), most = Math.min((1.3 * t) / Math.sqrt(this.size), turnRateOf(this.mass) * 0.6 * t);
         this.heading += Math.max(-most, Math.min(most, turn));
-        const want = Math.max(0.3, this.speed) * this.size * (Math.abs(turn) > 1.2 ? 0.35 : 1);
+        const want = Math.max(0.3, this.speed) * this.size * (Math.abs(turn) > 1.2 ? 0.35 : 1) * this.legs.speed() * this.slow;
         this.cur += Math.max(-accelOf(this.mass) * t, Math.min(accelOf(this.mass) * t, want - this.cur));
         this.action?.setEffectiveTimeScale(Math.max(0.15, Math.min(1, this.cur / Math.max(0.05, want))));
         const go = this.cur * t;
@@ -883,7 +899,9 @@ export class Guest {
     this.root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.heading - this.forward);
     this.mixer.timeScale = pace;
     this.bend.undo();
+    this.legs.undo();
     this.mixer.update(dt);
+    this.legs.apply(dt, this.state === "move" || !!this.fighter?.speed);
     if (this.state !== "fall") this.keepFeetUp(dt, ground);
     this.root.updateMatrixWorld(true);
     /* 🕷 MOBSET: a land creature under water holds its breath, bubbles rising, then drowns (`breath.ts`). */

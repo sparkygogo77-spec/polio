@@ -67,7 +67,36 @@ export class GenWorld {
   }
 
   /** The ground's top under a spot (a block's top face; whole blocks). */
-  groundAt(x: number, z: number): number { return heightAt(this.ground, Math.floor(x), Math.floor(z), this.seed); }
+  groundAt(x: number, z: number): number { return this.top(Math.floor(x), Math.floor(z)); }
+  /* 🕷 SPIDERACT (J, 3 Dec: "spit an acidic venom that melts the ground"): blocks eaten off a column's top, by column.
+     The ground everything stands on and the drawn blocks both follow it; the scorched top takes the venom's colour. */
+  private dug = new Map<string, number>();
+  private stale = new Set<string>();
+  scorch = "#4a4f22";
+  private top(x: number, z: number): number { const h = heightAt(this.ground, x, z, this.seed); return this.dug.size ? h - (this.dug.get(`${x},${z}`) ?? 0) : h; }
+  /** How many blocks are eaten off this column. */
+  meltedAt(x: number, z: number): number { return this.dug.get(`${Math.floor(x)},${Math.floor(z)}`) ?? 0; }
+  /** Eats `by` blocks off a column's top (8 at most in all); drawn at the next `flush`. */
+  melt(x: number, z: number, by = 1): boolean {
+    const i = Math.floor(x), k = Math.floor(z), key = `${i},${k}`, was = this.dug.get(key) ?? 0;
+    if (was >= 8) return false;
+    this.dug.set(key, Math.min(8, was + by));
+    for (const [a, b] of [[i, k], [i + 1, k], [i - 1, k], [i, k + 1], [i, k - 1]] as const) this.stale.add(`${Math.floor(a / CHUNK)},${Math.floor(b / CHUNK)}`);
+    return true;
+  }
+  /** Redraws the chunks whose ground was eaten since the last call; true when any was. */
+  flush(): boolean {
+    if (!this.stale.size) return false;
+    for (const k of this.stale) {
+      const old = this.chunks.get(k);
+      if (!old) continue;
+      const [a, b] = k.split(",").map(Number) as [number, number];
+      this.drop(old);
+      const c = this.build(a, b); this.chunks.set(k, c); this.group.add(c);
+    }
+    this.stale.clear();
+    return true;
+  }
   /** 🌊 SIMVIEW3: the water's top (y) everywhere it is wet. */
   surface = 0;
   /** The water's top over a spot, or null where it is dry. */
@@ -99,8 +128,16 @@ export class GenWorld {
     const cols: { x: number; z: number; h: number; d: number; top: string; under: string }[] = [];
     let n = 0;
     for (let i = 0; i < CHUNK; i++) for (let k = 0; k < CHUNK; k++) {
-      const x = cx * CHUNK + i, z = cz * CHUNK + k, h = heightAt(this.ground, x, z, this.seed), d = columnDepth(this.ground, x, z, this.seed), b = blockAt(this.ground, x, z, this.seed);
-      cols.push({ x, z, h, d, top: COLOURS[b], under: UNDER[b] ?? COLOURS[b] });
+      const x = cx * CHUNK + i, z = cz * CHUNK + k, b = blockAt(this.ground, x, z, this.seed);
+      let h = heightAt(this.ground, x, z, this.seed), d = columnDepth(this.ground, x, z, this.seed), top: string = COLOURS[b];
+      if (this.dug.size) {
+        /* An eaten column: its top lower and scorched, drawn down to its lowest neighbour as it is now (the hole's walls). */
+        const own = this.dug.get(`${x},${z}`) ?? 0, low = Math.min(this.top(x + 1, z), this.top(x - 1, z), this.top(x, z + 1), this.top(x, z - 1));
+        const bottom = Math.min(h - d, low - 1);
+        h -= own; d = Math.max(1, h - bottom);
+        if (own) top = this.scorch;
+      }
+      cols.push({ x, z, h, d, top, under: UNDER[b] ?? COLOURS[b] });
       n += d;
     }
     /* 🖼 SHOWCASE: a grass top is a real grass block (green top, dirt sides); every other block takes its colour */
@@ -124,7 +161,7 @@ export class GenWorld {
     g.add(blocks);
     grass.receiveShadow = true; grass.computeBoundingSphere(); grass.name = "gen_grass";
     g.add(grass);
-    const trees = treesOf(this.ground, cx, cz, this.seed);
+    const trees = treesOf(this.ground, cx, cz, this.seed).filter((t) => !this.dug.size || !this.dug.has(`${t.x},${t.z}`));
     if (trees.length) {
       const logN = trees.reduce((s, t) => s + t.logs.length, 0), leafN = trees.reduce((s, t) => s + t.leaves.length, 0);
       const logs = new THREE.InstancedMesh(BLOCK_SHADED, this.blockMat, logN), leaves = new THREE.InstancedMesh(BLOCK_SHADED, this.leafMat, leafN);
@@ -135,7 +172,7 @@ export class GenWorld {
       }
       for (const [im, name] of [[logs, "gen_logs"], [leaves, "gen_leaves"]] as const) { im.castShadow = false; im.receiveShadow = true; /* no shadow pass for trees: frames stay as fast as before */ im.computeBoundingSphere(); im.name = name; g.add(im); }
     }
-    const plants = plantsOf(this.ground, cx, cz, this.seed);
+    const plants = plantsOf(this.ground, cx, cz, this.seed).filter((p) => !this.dug.size || !this.dug.has(`${p.x},${p.z}`));
     const segs = plants.reduce((s, p) => s + p.tall, 0);
     if (segs) {
       const pm = new THREE.InstancedMesh(CROSS, this.plantMat, segs);

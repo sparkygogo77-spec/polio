@@ -40,6 +40,7 @@ export function mainFighter(this: ModelStage): Fighter | null {
 export function hurtMain(this: ModelStage, by: number, blow?: Blow): boolean {
   if (blow?.hit) { this.mainKnock[0] += blow.hit.dir[0] * blow.hit.knock; this.mainKnock[1] += blow.hit.dir[1] * blow.hit.knock; }
   this.hurt(by);
+  this.mainBlow(by, blow);
   if (!this.status.dead && blow && !this.mainTask && this.life) { this.attack("main", blow.from); this.mainWhy = `hit by ${blow.from}: fighting back`; }
   return this.status.dead;
 }

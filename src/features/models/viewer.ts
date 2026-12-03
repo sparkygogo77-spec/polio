@@ -43,6 +43,8 @@ import * as flycam from "./stage/flycam";
 import * as guests from "./stage/guests";
 import * as fights from "./stage/fights";
 import * as senses from "./stage/senses";
+import * as venomPart from "./stage/venom";
+import type { LegLoss } from "@/features/creatures/legloss";
 export { type ViewName, type Look, type CameraInfo, type FollowCode, FOLLOWS, type TakeTime, takeTimeOf, EYE, type CarriedView, FIRST_FOV, THIRD, followOfName, fpsOfTimes, partName, fitBox } from "./stage/common";
 
 
@@ -270,9 +272,11 @@ export class ModelStage {
       if (this.replaying) this.stepReplay(real / this.slowBy);
       this.mainHead?.restore();
       const held = this.paused || !!this.replaying;
-      if (this.mixer && !held) { this.mainBend?.undo(); this.mixer.update(real); this.dirty = true; }
+      if (this.mixer && !held) { this.mainBend?.undo(); this.mainLegs?.undo(); this.mixer.update(real); this.dirty = true; }
       if (this.life && !held) { this.stepLife(real); this.stepMainTask(real); this.stepMainFall(real); }
       if (this.guests.length && !held) this.stepGuests(real);
+      /* 🕷 SPIDERACT: lost legs put on the pose, acid spits flown and drawn. */
+      if (this.world && !held) this.stepVenom(real);
       if (this.world && (this.ringIds.size || this.waves.length || this.shakeAmp > 0.001)) this.drawFightRings(held ? 0 : real);
       if (this.loose.length) this.stepLoose(this.paused ? 0 : real * (this.mixer?.timeScale ?? 1));
       if (this.charge && !this.paused) { this.charge.tick(real); this.dirty = true; }
@@ -351,6 +355,17 @@ export class ModelStage {
   foe(...a: Parameters<typeof life.foeStage>) { return life.foeStage.call(this, ...a); }
   nearest(...a: Parameters<typeof life.nearest>) { return life.nearest.call(this, ...a); }
 
+  /* 🕷 SPIDERACT (`stage/venom.ts`): the acid spit, the first model's legs, torn-off legs lying about. */
+  venom: venomPart.VenomPart | null = null;
+  mainLegs: LegLoss | null = null;
+  severed: THREE.Object3D[] = [];
+  spit(...a: Parameters<typeof venomPart.spit>) { return venomPart.spit.call(this, ...a); }
+  venomHolds(...a: Parameters<typeof venomPart.venomHolds>) { return venomPart.venomHolds.call(this, ...a); }
+  setVenom(...a: Parameters<typeof venomPart.setVenom>) { return venomPart.setVenom.call(this, ...a); }
+  ripLeg(...a: Parameters<typeof venomPart.ripLeg>) { return venomPart.ripLeg.call(this, ...a); }
+  mainBlow(...a: Parameters<typeof venomPart.mainBlow>) { return venomPart.mainBlow.call(this, ...a); }
+  stepVenom(...a: Parameters<typeof venomPart.stepVenom>) { return venomPart.stepVenom.call(this, ...a); }
+  venomState(...a: Parameters<typeof venomPart.venomState>) { return venomPart.venomState.call(this, ...a); }
   mainTask: { kind: "fight" | "chase" | "flee"; foe: Foe; left: number; strike: number; winding?: boolean } | null = null;
   attack(...a: Parameters<typeof life.attack>) { return life.attack.call(this, ...a); }
   private stepMainTask(...a: Parameters<typeof life.stepMainTask>) { return life.stepMainTask.call(this, ...a); }
@@ -830,6 +845,7 @@ export class ModelStage {
   snapshot(...a: Parameters<typeof camera.snapshot>) { return camera.snapshot.call(this, ...a); }
 
   dispose() {
+    venomPart.disposeVenom.call(this);
     this.flyer?.end();
     for (const d of this.labels.values()) d.remove();
     this.labels.clear();

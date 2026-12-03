@@ -119,6 +119,8 @@ export function stepMainTask(this: ModelStage, dt: number) {
   const at = T.foe.at();
   if (!at || T.left <= 0 || this.status.dead || (T.kind !== "flee" && T.foe.dead())) { this.mainTask = null; this.mainWhy = at && T.foe.dead() ? `killed ${T.foe.id}` : ""; return; }
   const dx = at.x - w.base.x, dz = at.z - w.base.z, far = Math.hypot(dx, dz);
+  /* 🕷 SPIDERACT: it holds still while it spits. */
+  if (this.venomHolds("main")) return;
   /* 👁 SENSES: in reach when its striking part (facing the foe) is within its reach of the foe's body. */
   const meF = this.mainFighter(), themF = T.foe.fighter?.() ?? null;
   if (meF) this.shaped("main", meF);
@@ -477,7 +479,7 @@ export function stepLife(this: ModelStage, dt: number) {
       /* J: "models should act according to their size": travel scales with the size, a big one turns slower. */
       const turn = turnTo(L.heading, Math.atan2(dx, dz)), most = (1.3 * t) / Math.sqrt(this.sized);
       L.heading += Math.max(-most, Math.min(most, turn));
-      const go = L.speed * this.sized * t * (Math.abs(turn) > 1.2 ? 0.35 : 1);
+      const go = L.speed * this.sized * t * (Math.abs(turn) > 1.2 ? 0.35 : 1) * (this.mainLegs?.speed() ?? 1) * (this.venom?.sim.paceOf("main") ?? 1);
       p.x += Math.sin(L.heading) * go; p.z += Math.cos(L.heading) * go;
       L.travelled += go;
       if (L.floor && !this.fallMain) { const g = this.groundAt(p.x, p.z); if (g !== null) p.y += (g - p.y) * Math.min(1, t * 6); }

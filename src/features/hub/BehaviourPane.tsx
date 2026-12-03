@@ -17,6 +17,7 @@ import { promptText } from "@/features/creatures/herd";
 import { MOODS, type Mood, type Status } from "@/features/creatures/status";
 import type { Scene } from "@/features/creatures/scenes";
 import { Scenes, SizeSlider, Thoughts } from "@/features/creatures/ScenesPane";
+import { VenomPane, hasVenomPane } from "@/features/creatures/VenomPane";
 import { FightPane } from "@/features/creatures/FightPane";
 import { PlacePicker } from "@/features/creatures/PlacePicker";
 import { SensesPane } from "@/features/creatures/sensesPane";
@@ -445,6 +446,8 @@ export function BehaviourPane({ name, animals, swap, stage, onStep, sandbox }: {
         {/* ⚔ FIGHTS: sides, Brawl, camera shake, rings, slow motion, replay. */}
         {world && sandbox && sandbox.members.length > 1 ? <Fold id="fights" title="Fights"><FightPane stage={stage} members={sandbox.members} /></Fold> : null}
         {/* 👁 SENSES: the selected creature's sight, cone width, hearing and reach. */}
+        {/* 🕷 SPIDERACT: the selected spider's venom settings and its legs */}
+        {world && hasVenomPane(stage(), sel ?? "main") ? <Fold id="venom" title="Venom and legs"><VenomPane key={sel ?? "main"} stage={stage} id={sel ?? "main"} /></Fold> : null}
         {world ? <Fold id="senses" title="Senses"><SensesPane key={sel ?? "main"} stage={stage} id={sel ?? "main"} /></Fold> : null}
         {sel && sandbox ? <GuestPane sb={sandbox} id={sel} s={s} swapping={!!swapping} onSwap={() => { setSwapping(swapping ? null : sel); setAdding(false); }} /> : (
           <>
