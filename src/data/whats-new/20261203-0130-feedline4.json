@@ -1,0 +1,27 @@
+{
+  "commit": "lane",
+  "at": "2026-12-03T01:30:00Z",
+  "added": [
+    {
+      "words": "A chat card's frame and glow now say the same thing, its state: blue working, red needs you, violet idle, green finished. Idle is violet now, never amber that read as red",
+      "where": "[data-manager-pane]",
+      "open": ["[data-agents-key]"],
+      "in": "Agents › any chat card",
+      "explain": "You saw a blue frame on a chat idle for 21 hours, and red-looking cards that were blue elsewhere."
+    },
+    {
+      "words": "An open chat is one tall box: head, feed and input line together, with no inner boxes or dividers",
+      "where": "[data-chat-box='open']",
+      "open": ["[data-agents-key]", "[data-one-feed]"],
+      "in": "An open chat card",
+      "explain": "\"SEE THE CHAT BE EXTENDED AS ONE BIG BOX TOGETHER\""
+    }
+  ],
+  "removed": [
+    {
+      "words": "The Key button and its big key card: the colours are told in a one-line hover on the feed",
+      "in": "An open chat card",
+      "explain": "\"its self explanatory and i dont need the graphic\""
+    }
+  ]
+}
