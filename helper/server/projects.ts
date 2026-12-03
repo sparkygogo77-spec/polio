@@ -315,3 +315,15 @@ export function convert(src: string, to: "glb" | "blend" | "png", opts: { blende
   running.set(out, job);
   return job;
 }
+
+/** 🪶 SLIMMODELS: a model's ETag from its file's size and time (weak: same bytes, same tag). */
+export function modelEtag(size: number, mtimeMs: number): string {
+  return `W/"${size.toString(36)}-${Math.floor(mtimeMs).toString(36)}"`;
+}
+
+/** True when a request's If-None-Match names this tag (a list, `*`, or the strong form all count). */
+export function etagMatches(header: string | string[] | undefined, etag: string): boolean {
+  if (!header) return false;
+  const bare = etag.replace(/^W\//, "");
+  return (Array.isArray(header) ? header.join(",") : header).split(",").some((t) => { const s = t.trim(); return s === "*" || s.replace(/^W\//, "") === bare; });
+}

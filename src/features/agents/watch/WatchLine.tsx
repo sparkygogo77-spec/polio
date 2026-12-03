@@ -73,7 +73,7 @@ function SubJob({ j, now, priv }: { j: JobRow; now: number; priv: boolean }) {
 
 /** 📡 FEEDLINE: which of the line's parts J's checklist turned off (all shown when not given). */
 export interface WatchHide { model?: boolean; context?: boolean; compacted?: boolean; spent?: boolean }
-function Row({ chat, now, priv, open: full = false, inline = false, hide = {}, steps = true }: { chat: LaneChat; now: number; priv: boolean; open?: boolean; inline?: boolean; hide?: WatchHide; steps?: boolean }) {
+function Row({ chat, now, priv, open: full = false, inline = false, hide = {}, steps = true, under = true }: { chat: LaneChat; now: number; priv: boolean; open?: boolean; inline?: boolean; hide?: WatchHide; steps?: boolean; under?: boolean }) {
   const [open, setOpen] = React.useState(false);
   const mine = useWatch((s) => s.read?.chats[chat.id] ?? null);
   const read = useWatch((s) => s.read);
@@ -132,7 +132,7 @@ function Row({ chat, now, priv, open: full = false, inline = false, hide = {}, s
           {old ? <p data-watch-old="" className="m-0" style={{ color: DIM }}>Tokens spent, helpers and background jobs stay unseen until the Helper on the PC is updated. Everything else on this line is live.</p> : null}
         </div>
       ) : null}
-      {helpers.length || jobs.length ? (
+      {under && (helpers.length || jobs.length) ? (
         <ul data-watch-under={helpers.length + jobs.length} className="m-0 flex list-none flex-col gap-0.5 p-0" style={{ marginLeft: 10, paddingLeft: 7, borderLeft: "1px solid rgba(255,255,255,.2)" }}>
           {helpers.map((h) => <SubHelper key={h.id} h={h} now={now} priv={priv} />)}
           {jobs.map((j, k) => <SubJob key={`${j.port}:${k}`} j={j} now={now} priv={priv} />)}
@@ -144,7 +144,8 @@ function Row({ chat, now, priv, open: full = false, inline = false, hide = {}, s
 
 /** The chat card's watch line. `open`: the card is open, so its model chip names the model and this line does not. */
 /** `steps` false: the pane's news line already shows its steps, so this line does not repeat them. */
-export function WatchLine({ chat, now, priv = false, open = false, inline = false, hide, steps = true }: { chat: LaneChat; now: number; priv?: boolean; open?: boolean; inline?: boolean; hide?: WatchHide; steps?: boolean }) {
+/** `under` false (📡 FEEDLINE 3): its helpers and servers are lines in the card's one feed, not rows under this line. */
+export function WatchLine({ chat, now, priv = false, open = false, inline = false, hide, steps = true, under = true }: { chat: LaneChat; now: number; priv?: boolean; open?: boolean; inline?: boolean; hide?: WatchHide; steps?: boolean; under?: boolean }) {
   useWatching();
-  return <Row chat={chat} now={now} priv={priv} open={open} inline={inline} hide={hide} steps={steps} />;
+  return <Row chat={chat} now={now} priv={priv} open={open} inline={inline} hide={hide} steps={steps} under={under} />;
 }
