@@ -1,11 +1,14 @@
 "use client";
 /** 🧬 MOBMAKER: whether the New mob console is open (Home → Lanterns → New → Mob), and the Helper calls it makes. */
 import { create } from "zustand";
+import { closePage, openPage } from "@/core/shell/workspacePages";
+import { leaveHome } from "@/features/home/store";
 import { HELPER_ORIGIN } from "@/features/agents/context";
 import { checkStart, mobBrief, type MobStart } from "./mobBrief";
 
 export const useMobMaker = create<{ open: boolean }>()(() => ({ open: false }));
-export const openMobMaker = (open = true) => useMobMaker.setState({ open });
+/* 🧺 LEFTOVERS: Home → New → Mob opens the console as a workspace tab (`/mob`, `index.ts`); Home steps aside for it. */
+export const openMobMaker = (open = true) => { if (!open) { useMobMaker.setState({ open }); closePage("/mob"); return; } leaveHome(() => openPage("/mob", "🧬 New mob")); };
 
 export type Sent = { ok: true; code: string; brief: string; via: "helper" | "press" } | { ok: false; says: string };
 

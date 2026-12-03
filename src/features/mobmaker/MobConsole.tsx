@@ -42,7 +42,7 @@ const box: React.CSSProperties = { display: "flex", flexDirection: "column", gap
 const head: React.CSSProperties = { color: INK, font: `800 13px ${SANS}` };
 const about: React.CSSProperties = { color: DIM, font: `500 11.5px ${SANS}` };
 
-export function MobConsole() {
+export function MobConsole({ onClose }: { /** 🧺 LEFTOVERS: in its workspace tab, ← closes the tab. */ onClose?: () => void } = {}) {
   const [name, setName] = React.useState("");
   const [line, setLine] = React.useState("");
   const [tags, setTags] = React.useState<string[]>([]);
@@ -80,7 +80,7 @@ export function MobConsole() {
   return (
     <section data-mobmaker="" style={{ position: "absolute", left: 0, right: 0, top: 0, minHeight: "100%", zIndex: 2, display: "flex", flexDirection: "column", gap: 12, padding: "16px 36px 40px", background: "#07051a", fontFamily: SANS }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-        <button type="button" aria-label="Back" data-mobmaker-close="" onClick={() => openMobMaker(false)} {...down}
+        <button type="button" aria-label="Back" data-mobmaker-close="" onClick={() => (onClose ? onClose() : openMobMaker(false))} {...down}
           style={{ ...press, width: 30, height: 30, borderRadius: 8, border: `1px solid ${EDGE}`, background: "transparent", color: DIM, display: "grid", placeItems: "center" }}><ArrowLeft size={16} /></button>
         <span style={{ color: INK, font: `800 18px ${SANS}` }}>🧬 New mob</span>
         <span style={about}>Tick what it should be; hover a tag to see what it changes. Start writes the brief for a modelling chat.</span>
