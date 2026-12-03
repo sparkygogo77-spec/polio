@@ -26,7 +26,7 @@ check("1. A staged fight or kill is a scene for the pane, never a walk or a rest
   k("crab_fight_shark_shark_wins", [5, 0, -9], 12) === "skip" && k("crab_fight_shark_crab_wins") === "skip" && k("spider_kill_floor_wrap", [50, 0, 10], 36) === "skip" && k("spider_travel_tour", [-20, 0, 3], 28) === "skip",
   [k("crab_fight_shark_shark_wins", [5, 0, -9], 12), k("crab_fight_shark_crab_wins"), k("spider_kill_floor_wrap", [50, 0, 10], 36), k("spider_travel_tour", [-20, 0, 3], 28)].join(" "));
 check("2. An overlay clip (a tongue flick, an eye lid) is never a rest",
-  ["titanoboa_layer_tongue_flick", "titanoboa_layer_head_scan", "titanoboa_layer_spine_breathe", "spider_layer_spin_wrap", "spider_layer_fangs_feed"].every((n) => k(n) === "skip"));
+  ["titanoboa_layer_tongue_flick", "titanoboa_layer_head_scan", "titanoboa_layer_spine_breathe"].every((n) => k(n) === "skip") && k("spider_layer_fangs_feed") === "act");
 check("3. A snake's slither, creep and concertina are moves (creep and concertina were rests, played on the spot)",
   k("titanoboa_slither", [0, 0, -4.4], 3.2) === "move" && k("titanoboa_creep", [0, 0, -0.47], 1.58) === "move" && k("titanoboa_concertina", [0.45, 0, -1.24], 4) === "move");
 check("4. A mammoth's swat, swing and sweep are acts (they were rests and a walk)",
@@ -86,6 +86,11 @@ check("17. Esc with Play's menu up plays on (it did nothing)", /if \(menuRef\.cu
   check("19. A walk filed along a curve is measured along the body's own nose (15.7 blocks, not the 14.1 straight across), with no side-step left in place",
     Math.abs(st.travel[2] - 15.7) < 0.05 && Math.abs(st.travel[0]) < 0.05 && Math.abs(Math.hypot(flat.travel[0], flat.travel[2]) - 14.14) < 0.05 && [...st.sway].every((v) => Math.abs(v) < 0.02), JSON.stringify(st.travel.map((v) => Math.round(v * 100) / 100)));
 }
+
+const flySrc = src("src/features/models/fly.ts"), barSrc = src("src/features/models/ViewBar.tsx");
+check("20. J's pick C: a right press while you play frees the mouse (cursor mode) and puts the common buttons in the middle of the view; looking again puts them away",
+  flySrc.includes("if (e.button === 2 && this.play) { e.preventDefault(); e.stopPropagation(); this.menu = true; this.freeMouse(); return; }") && flySrc.split(/\s+/).join(" ").includes("takeMouse() { this.cursor = false; this.menu = false;") &&flySrc.includes('"contextmenu", noMenu')
+  && barSrc.includes('data-model-play-menu=""') && ["look", "rings", "free", "fov"].every((n) => barSrc.includes(`data-model-play-menu-${n}=""`)) && barSrc.includes("if (!host || !play.on || !playMenu) return null;"));
 
 const store = new Map();
 globalThis.localStorage = { getItem: (key) => (store.has(key) ? store.get(key) : null), setItem: (key, v) => void store.set(key, String(v)), removeItem: (key) => void store.delete(key) };

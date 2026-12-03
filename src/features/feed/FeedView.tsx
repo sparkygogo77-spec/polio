@@ -9,6 +9,7 @@
 import * as React from "react";
 import { useTextZoom } from "@/features/agents/inbox/BoardLookBar";
 import { PlainOption, sameSizeGrid } from "@/features/verdict/OptionCard";
+import { VerdictButtons } from "@/features/verdict/VerdictButtons";
 import { Box, Check, Play, RefreshCw } from "lucide-react";
 import { Inspiration, readRefs, useRefs } from "./Inspiration";
 import { creatureWord, FEED_PROJECTS, refCreature, statusLine, type FeedItem, type FeedOption, type FeedState } from "./feedData";
@@ -67,7 +68,7 @@ function Recreates({ o, snap, base }: { o: FeedOption; snap: boolean; base: stri
   );
 }
 
-function OptionBox({ o, on, item, snap, base, tint, onPick, say }: { o: FeedOption; on: boolean; item: FeedItem; snap: boolean; base: string; tint: string; onPick: () => void; say: (s: string) => void }) {
+function OptionBox({ o, on, item, snap, base, tint, onPick, onVerdictPick, say }: { o: FeedOption; on: boolean; item: FeedItem; snap: boolean; base: string; tint: string; onPick: () => void; /** 🧺 LEFTOVERS: a verdict Pick answers at once. */ onVerdictPick: (answer: string) => void; say: (s: string) => void }) {
   const pic = o.picture ? (snap ? o.picture : pcPicture(base, o.picture)) : "";
   return (
     <div data-feed-option={o.key} data-on={on ? "" : undefined} style={{ display: "flex", flexDirection: "column", minWidth: 0, borderRadius: 10, overflow: "hidden", border: `1px solid ${on ? GOOD : EDGE}`, boxShadow: on ? `0 0 0 1px ${GOOD}` : undefined, background: "rgba(10,8,26,0.55)" }}>
@@ -78,7 +79,12 @@ function OptionBox({ o, on, item, snap, base, tint, onPick, say }: { o: FeedOpti
         {o.ref ? <Recreates o={o} snap={snap} base={base} /> : item.options.some((x) => x.ref) ? <span data-feed-free="" style={{ color: DIM, font: `600 11px ${SANS}` }}>own idea{o.inspired ? `: ${o.inspired.replace(/^(own idea|free variation)\s*[:,-]?\s*/i, "")}` : ""}</span> : o.inspired ? <span style={{ color: DIM, font: `500 12px ${SANS}` }}>{o.inspired}</span> : null}
         <span style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: "auto" }}>
           {o.glb ? <button type="button" data-feed-3d={o.key} onClick={() => void open3d(o.label, o.glb!, snap, tint).then((w) => w && say(w))} style={btn}><Box size={12} />Open in 3D</button> : null}
-          {item.open ? <button type="button" data-feed-pick={o.key} aria-pressed={on} onClick={onPick} style={{ ...btn, borderColor: on ? GOOD : EDGE, background: on ? `${GOOD}22` : "transparent" }}>{on ? <><Check size={12} />Picked</> : "Pick"}</button> : null}
+          {/* 🧺 LEFTOVERS (👍 VERDICT's next piece): on the PC (a Helper to send to) each option has Pick · Bad attempt ·
+              Try again; a Pick saves the answer. The phone copy, with no Helper, keeps its Pick and Save answer. */}
+          {item.open && !snap && !item.multi ? <VerdictButtons question={item.id} option={o.key} answer={false} size="tiny" subject={`${item.title} ${o.label}`} pickAttrs={{ "data-feed-pick": o.key }}
+            onSent={(l) => { if (l === "pick") onVerdictPick(o.key); }} /> : null}
+          {item.open && !snap && item.multi ? <VerdictButtons question={item.id} option={o.key} answer={false} size="tiny" subject={`${item.title} ${o.label}`} onSent={(l) => { if (l === "pick" && !on) onPick(); }} /> : null}
+          {item.open && (snap || (item.multi && on)) ? <button type="button" data-feed-pick={o.key} aria-pressed={on} onClick={onPick} style={{ ...btn, borderColor: on ? GOOD : EDGE, background: on ? `${GOOD}22` : "transparent" }}>{on ? <><Check size={12} />Picked</> : "Pick"}</button> : null}
         </span>
       </div>
     </div>
@@ -112,7 +118,7 @@ function Card({ item, from, base, tint }: { item: FeedItem; from: FeedState["fro
       {item.what ? <span style={{ color: DIM, font: `500 13px ${SANS}` }}>{item.what}</span> : null}
       {item.options.length ? (
         <div data-feed-options="" style={sameSizeGrid(210)}>
-          {item.options.map((o) => <OptionBox key={o.key} o={o} on={picks.includes(o.key)} item={item} snap={snap} base={base} tint={tint} onPick={() => pick(o.key)} say={setLine} />)}
+          {item.options.map((o) => <OptionBox key={o.key} o={o} on={picks.includes(o.key)} item={item} snap={snap} base={base} tint={tint} onPick={() => pick(o.key)} onVerdictPick={(a) => { setPicks([o.key]); setBusy(true); void saveAnswer(item, [a], note, from).then((why) => { setBusy(false); setLine(why || "Saved. It shows answered everywhere in the Builder."); }); }} say={setLine} />)}
         </div>
       ) : null}
       {item.open ? (

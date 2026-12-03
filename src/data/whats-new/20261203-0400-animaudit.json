@@ -39,6 +39,13 @@
       "where": "[data-model-game]",
       "open": [],
       "in": "Any model › 1st"
+    },
+    {
+      "words": "While you play, a right click frees the mouse and puts the common buttons (Look again, Rings, Free cam, FOV) in the middle of the view; Look again, Esc or a press on the view puts them away",
+      "where": "[data-model-game]",
+      "open": [],
+      "in": "Any sandbox › Play › right click",
+      "explain": "You picked C for where the cursor is after Esc, as the right-click menu, in cursor mode."
     }
   ],
   "removed": []

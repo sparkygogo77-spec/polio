@@ -20,7 +20,9 @@ const STRIKE = /claw|pincer|chela|cheliped|jaw|mouth|fang|tusk|beak|teeth|tooth|
  *  (bind units) and the bone's world scale when bound (so a model sized later scales its capsules too). */
 type Seg = { a: THREE.Object3D; b: THREE.Object3D | null; rad: number; bindScale: number };
 export type Rig = { eyes: THREE.Object3D[]; ears: THREE.Object3D[]; head: THREE.Object3D | null; strikers: THREE.Object3D[]; parts: THREE.Object3D[]; skinned: boolean;
-  segs: Seg[]; headRest: THREE.Quaternion | null; headMesh: THREE.Object3D | null };
+  segs: Seg[]; headRest: THREE.Quaternion | null; headMesh: THREE.Object3D | null;
+  /** 👁 SIGHT: each eye node's rest turn against its mesh (bind pose when it is a bone), and that mesh. */
+  eyeRest: Map<THREE.Object3D, { q: THREE.Quaternion; mesh: THREE.Object3D }> };
 
 /**
  * 🥊 CONTACT: the body's capsules from its skin, measured once in the bind pose: each vertex belongs to the bone that
@@ -58,6 +60,31 @@ function skinSegs(meshes: THREE.SkinnedMesh[], most = 40): Seg[] {
 }
 const rigs = new WeakMap<THREE.Object3D, Rig>();
 
+/** 👁 SIGHT: a node's rest turn against its mesh: from the bind pose when it is a bone of a skin, else as it stands now against the model. */
+function restOf(o: THREE.Object3D, skins: THREE.SkinnedMesh[], root: THREE.Object3D): { q: THREE.Quaternion; mesh: THREE.Object3D } {
+  const sm = skins.find((s) => s.skeleton?.bones.includes(o as THREE.Bone));
+  const m4 = new THREE.Matrix4(), p = new THREE.Vector3(), sc = new THREE.Vector3(), qo = new THREE.Quaternion(), qm = new THREE.Quaternion();
+  if (sm) {
+    m4.copy(sm.skeleton.boneInverses[sm.skeleton.bones.indexOf(o as THREE.Bone)]!).invert().decompose(p, qo, sc);
+    sm.bindMatrix.decompose(p, qm, sc);
+    return { q: qm.invert().multiply(qo), mesh: sm };
+  }
+  root.getWorldQuaternion(qm); o.getWorldQuaternion(qo);
+  return { q: qm.invert().multiply(qo), mesh: root };
+}
+
+/**
+ * 👁 SIGHT (J via CONTACT's notes: "cones from the eye nodes along each eye's gaze"): an eye's gaze now: its rest gaze
+ * (`rest`, world, for a body facing as it does now) turned the way the eye node has turned since rest (a nod, a head
+ * turn, the eye's own roll in its clip), measured in its mesh's frame.
+ */
+export function gazeOf(rest: V3, eye: THREE.Object3D, r: { q: THREE.Quaternion; mesh: THREE.Object3D }): V3 {
+  const qm = r.mesh.getWorldQuaternion(new THREE.Quaternion()), qe = eye.getWorldQuaternion(new THREE.Quaternion());
+  const turn = qm.clone().invert().multiply(qe).multiply(r.q.clone().invert());
+  const d = new THREE.Vector3(...rest).applyQuaternion(qm.clone().invert()).applyQuaternion(turn).applyQuaternion(qm).normalize();
+  return [d.x, d.y, d.z];
+}
+
 /** What senses it has, found once per model (`skip`: props and set pieces that are not its body). */
 export function rigOf(root: THREE.Object3D, skip: (o: THREE.Object3D) => boolean = () => false): Rig {
   const had = rigs.get(root);
@@ -93,7 +120,10 @@ export function rigOf(root: THREE.Object3D, skip: (o: THREE.Object3D) => boolean
       headRest = qm.invert().multiply(qh); headMesh = sm;
     } else { root.getWorldQuaternion(qm); h.getWorldQuaternion(qh); headRest = qm.invert().multiply(qh); headMesh = root; }
   }
-  const rig: Rig = { eyes, ears, head, strikers, parts: skinned ? step(bones, 72) : step(meshes, 60), skinned, segs: skinned ? skinSegs(skins) : [], headRest, headMesh };
+  /* 👁 SIGHT: each eye's rest turn the same way, so its gaze now is the rest gaze turned as the eye node turned. */
+  const eyeRest: Rig["eyeRest"] = new Map();
+  for (const e of eyes) eyeRest.set(e, restOf(e, skins, root));
+  const rig: Rig = { eyes, ears, head, strikers, parts: skinned ? step(bones, 72) : step(meshes, 60), skinned, segs: skinned ? skinSegs(skins) : [], headRest, headMesh, eyeRest };
   rigs.set(root, rig);
   return rig;
 }
@@ -174,9 +204,19 @@ export function shapeOf(rig: Rig, root: THREE.Object3D, at: { x: number; y: numb
   const pitch = pitchOf(rig, heading);
   const [dl, dr] = eyeDirs(heading + headYaw, axis, pitch);
   let eyeAt: V3[];
-  const found = rig.eyes.map((o) => arr(o.getWorldPosition(v))).sort((a, b) => local(b)[0] - local(a)[0]);
-  if (found.length >= 2) eyeAt = [found[0]!, found[found.length - 1]!];
-  else {
+  const nodes = rig.eyes.map((o) => ({ o, p: arr(o.getWorldPosition(v)) })).sort((a, b) => local(b.p)[0] - local(a.p)[0]);
+  const found = nodes.map((n) => n.p);
+  if (found.length >= 2) {
+    /* 👁 SIGHT: two eye nodes: each cone from its eye along that eye's own gaze (the head turn is in the node already). */
+    const L = nodes[0]!, R = nodes[nodes.length - 1]!, [rl, rr] = eyeDirs(heading, axis, 0);
+    const gl = rig.eyeRest.get(L.o), gr = rig.eyeRest.get(R.o);
+    if (gl && gr && local(L.p)[0] > local(R.p)[0] + 1e-6) {
+      const eyes = [{ at: L.p, dir: gazeOf(rl, L.o, gl) }, { at: R.p, dir: gazeOf(rr, R.o, gr) }];
+      const ear: V3 = rig.ears.length ? arr(rig.ears[0]!.getWorldPosition(v)) : headP;
+      return finish(eyes, ear);
+    }
+    eyeAt = [found[0]!, found[found.length - 1]!];
+  } else {
     const w = Math.max(0.05, Math.min(core, 0.12 * r + 0.05)), h = heading + headYaw, hs = Math.sin(h), hc = Math.cos(h);
     const mid = found[0] ?? headP;
     eyeAt = [[mid[0] + hc * w, mid[1], mid[2] - hs * w], [mid[0] - hc * w, mid[1], mid[2] + hs * w]];
@@ -184,6 +224,8 @@ export function shapeOf(rig: Rig, root: THREE.Object3D, at: { x: number; y: numb
   /* The eye on its left (positive side) looks out to the left. */
   const eyes = local(eyeAt[0]!)[0] >= local(eyeAt[1]!)[0] ? [{ at: eyeAt[0]!, dir: dl }, { at: eyeAt[1]!, dir: dr }] : [{ at: eyeAt[0]!, dir: dr }, { at: eyeAt[1]!, dir: dl }];
   const ear: V3 = rig.ears.length ? arr(rig.ears[0]!.getWorldPosition(v)) : headP;
+  return finish(eyes, ear);
+  function finish(eyes: { at: V3; dir: V3 }[], ear: V3): Shape {
   /* 🥊 CONTACT: its body as capsules where the bones are now (skinned), else one round each mesh's longest side. */
   const caps: Cap[] = [];
   const cap = (a: THREE.Vector3, b: THREE.Vector3, r: number) => caps.push([a.x - at.x, a.y - at.y, a.z - at.z, b.x - at.x, b.y - at.y, b.z - at.z, Math.max(0.03, r)]);
@@ -200,4 +242,5 @@ export function shapeOf(rig: Rig, root: THREE.Object3D, at: { x: number; y: numb
     cap(w0, w1, r);
   }
   return { eyes, ear, feet: [at.x, at.y, at.z], tipAt, tip: local(tipAt), body, core, headY: Math.max(0, headP[1] - at.y) || top - at.y, tipY: tipAt[1] - at.y, caps, pitch, grips: rig.strikers.some((o) => GRIP.test(o.name)) };
+  }
 }

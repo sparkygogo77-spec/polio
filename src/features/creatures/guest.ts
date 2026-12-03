@@ -6,9 +6,9 @@
  */
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { actAfter, clipLoops, inPlaceTravel, kindOf, pick, strideOf, restFor, rng, sortClips, turnTo, wanderTo, type ClipFacts } from "./life";
+import { actAfter, auditFacts, factsOf, inPlaceTravel, kindOf, pick, strideOf, restFor, rng, sortClips, turnTo, wanderTo, type ClipFacts } from "./life";
 import { actBy, deathClip, fastMove, freshStatus, hit, moveFor, restBy, revive, speedBy, type Mood, type Status } from "./status";
-import { FALL_FROM, bodyParts, clipFor, fallDamage, inPart, type Scene } from "./scenes";
+import { FALL_FROM, bodyParts, clipFor, fallDamage, groundClip, inPart, type Scene } from "./scenes";
 import { wearJSpider } from "./looks";
 import { Mind, natureOf, type Choice, type Needs, type Sense } from "./mind";
 import { mcStatsFor } from "./mc";
@@ -380,16 +380,15 @@ export class Guest {
     if (prefix) root.traverse((o) => { if (!motion && o.name.toLowerCase() === `${prefix}_motion`) motion = o; });
     if (!motion) { let o: THREE.Object3D = body; while (o.parent && o.parent !== root) o = o.parent; motion = o; }
     this.motion = THREE.PropertyBinding.sanitizeNodeName((motion as THREE.Object3D).name);
+    /* A clip whose travel climbs (a sleep that goes up the wall into its hammock) is never one it does by itself;
+       🕷 SPIDERACT: nor one that tips it onto a wall or ceiling, or moves a prey prop (life.ts `needsPlace`). */
+    const san = THREE.PropertyBinding.sanitizeNodeName, propNames = propsOf(root, body).map((o) => san(o.name));
     const reach = Math.max(0.3, new THREE.Box3().setFromObject(body).getSize(new THREE.Vector3()).length() * 0.12);
     const facts: ClipFacts[] = clips.map((c) => {
-      const v = c.tracks.find((t) => t.name === `${this.motion}.position`)?.values;
-      const n = v ? v.length / 3 : 0;
-      /* A clip whose travel climbs (a sleep that goes up the wall into its hammock) is never one it does by itself. */
-      if (v && n > 1) { let lo = Infinity, hi = -Infinity; for (let i = 1; i < v.length; i += 3) { lo = Math.min(lo, v[i]!); hi = Math.max(hi, v[i]!); } if (hi - lo > 1.5) this.climbs.add(c.name); }
-      /* 🎞 ANIMAUDIT: a clip whose end is not its start (the travel node aside) is never looped. */
-      const loops = clipLoops(c.tracks.filter((t) => !t.name.startsWith(`${this.motion}.`)).map((t) => ({ name: t.name, values: t.values, size: t.getValueSize() })), reach);
-      const q = c.tracks.find((t) => t.name === `${this.motion}.quaternion`);
-      return { name: c.name, duration: c.duration, loops, travel: v && n > 1 ? strideOf(c.tracks.find((t) => t.name === `${this.motion}.position`)!.times, v, q?.times, q?.values).travel : [0, 0, 0] };
+      const f = factsOf(c, this.motion, san(body.name), propNames);
+      if ((f.rise ?? 0) > 1.5) this.climbs.add(c.name);
+      /* 🎞 ANIMAUDIT: its stride along its own nose, and whether it ends where it starts. */
+      return auditFacts(f, c, this.motion, reach);
     });
     this.sort = sortClips(facts);
     const keep = (list: string[]) => { const k = list.filter((n) => !this.climbs.has(n)); return k.length ? k : list; };
@@ -782,7 +781,9 @@ export class Guest {
     const names = this.clips.map((c) => c.name), entered = this.fightPhase !== f.phase;
     this.fightPhase = f.phase;
     const strike = clipFor("strike", names), dur = (n: string | null) => this.clips.find((c) => c.name === n)?.duration ?? 1;
-    const rest = () => { if (!this.sort.rests.includes(this.baseName) || this.action?.loop !== THREE.LoopRepeat) { const r = this.sort.rests[0]; if (r) this.setBase(r); } };
+    /* 👁 SIGHT: a fighter rests and moves only with clips made on the ground (never a climb or a hang). */
+    const rests = this.sort.rests.filter(groundClip);
+    const rest = () => { if (!rests.includes(this.baseName) || this.action?.loop !== THREE.LoopRepeat) { const r = rests[0] ?? this.sort.rests[0]; if (r) this.setBase(r); } };
     switch (f.phase) {
       case "windup":
         /* The draw-back: the strike's first half stretched over the wind-up (a heavy one draws back slowly). */
@@ -804,7 +805,7 @@ export class Guest {
         return;
       default: {
         /* Moving: its walk (or its fastest move when it runs) at the pace it really goes; standing: a rest. */
-        const moves = this.movesHere(this.groundFn);
+        const moves = this.movesHere(this.groundFn).filter(groundClip);
         if (Math.abs(f.speed) < 0.08 || !moves.length) { if (!this.action || !this.action.isRunning() || this.action.loop === THREE.LoopRepeat) rest(); return; }
         const m = moveFor(moves, this.sort.speed, Math.abs(f.speed) > f.walk * 0.6)!;
         if (this.baseName !== m || this.action?.loop !== THREE.LoopRepeat) this.setBase(m);
@@ -932,7 +933,9 @@ export class Guest {
     const swims = this.state !== "dead" && this.swims && (!this.water || this.inWater(ground)) && (sceneOf(this.baseName) === "water" || (this.water && this.state === "move"));
     if (!this.floor && !swims && !this.water) return;
     /* a tree, wall or ceiling clip stands on the ground but keeps its climb (its set piece stands there) */
-    const scene = this.state === "dead" ? "land" : sceneOf(this.baseName);
+    /* 👁 SIGHT: in a fight it stands on the ground (no trunk, no climb onto the other's body); only a leap lifts it. */
+    const fighting = !!this.fighter && this.task?.kind === "fight";
+    const scene = this.state === "dead" || fighting ? "land" : sceneOf(this.baseName);
     this.scenery.show(scene, this.root, this.body, this.props, ground, this.heading);
     if (!swims && this.floor && scene === "land") this.bend.apply(this.root, ground, this.base);
     const gap = contactGap(this.root, this.body, this.props, ground);

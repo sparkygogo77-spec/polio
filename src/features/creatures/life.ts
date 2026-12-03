@@ -15,21 +15,75 @@
  */
 
 export type ClipKind = "move" | "rest" | "act" | "skip";
-/** `loops`: its last pose is its first (🎞 ANIMAUDIT; unset = taken as looping). */
-export type ClipFacts = { name: string; duration: number; travel: [number, number, number]; loops?: boolean };
+export type ClipFacts = {
+  name: string; duration: number; travel: [number, number, number];
+  /** 🕷 SPIDERACT: how far up or down its travel goes (blocks), how far its body tips from upright (degrees), and
+   *  whether it moves a prop (a prey cow, a chunk, a fish). Left out: not known (treated as 0 / false). */
+  rise?: number; tilt?: number; props?: boolean;
+  /** 🎞 ANIMAUDIT: its last pose is its first (unset = taken as looping). */
+  loops?: boolean;
+};
+type TrackLike = { name: string; values: ArrayLike<number> };
+
+/**
+ * 🕷 SPIDERACT (J, 3 Dec, on spider_orb in the land sandbox: "oh my?" (legs splayed up, body tipped); "what the hell is it
+ * climbing"; "its eating cows the weird way"): a clip's facts from its tracks. Its travel off the `motion` node, how far
+ * that travel climbs, how far the motion or `body` node tips from upright, and whether it moves a prop.
+ */
+export function factsOf(c: { name: string; duration: number; tracks: readonly TrackLike[] }, motion: string, body: string, props: readonly string[] = []): ClipFacts {
+  const v = c.tracks.find((t) => t.name === `${motion}.position`)?.values;
+  const n = v ? v.length / 3 : 0;
+  let lo = Infinity, hi = -Infinity;
+  if (v) for (let i = 1; i < v.length; i += 3) { lo = Math.min(lo, v[i]!); hi = Math.max(hi, v[i]!); }
+  let tilt = 0;
+  for (const t of c.tracks) {
+    if (t.name !== `${motion}.quaternion` && t.name !== `${body}.quaternion`) continue;
+    /* The node's up after the turn: y of (0,1,0) rotated by (x,y,z,w) is 1 - 2(x² + z²). */
+    for (let i = 0; i + 3 < t.values.length; i += 4) { const x = t.values[i]!, z = t.values[i + 2]!; tilt = Math.max(tilt, Math.acos(Math.max(-1, Math.min(1, 1 - 2 * (x * x + z * z)))) * 180 / Math.PI); }
+  }
+  const moved = (t: TrackLike) => { const s = t.name.endsWith(".quaternion") ? 4 : 3; for (let i = s; i < t.values.length; i++) if (Math.abs(t.values[i]! - t.values[i % s]!) > 1e-4) return true; return false; };
+  const usesProp = props.length > 0 && c.tracks.some((t) => props.includes(t.name.slice(0, t.name.lastIndexOf("."))) && moved(t));
+  return {
+    name: c.name, duration: c.duration,
+    travel: v && n > 1 ? [v[(n - 1) * 3]! - v[0]!, v[(n - 1) * 3 + 1]! - v[1]!, v[(n - 1) * 3 + 2]! - v[2]!] : [0, 0, 0],
+    rise: n > 1 ? Math.round((hi - lo) * 100) / 100 : 0, tilt: Math.round(tilt), props: usesProp,
+  };
+}
+
+/**
+ * 🕷 SPIDERACT: a clip made for a wall, a ceiling, a cave or a prey prop: never one it does by itself on open ground.
+ * - it tips the body past 75° and climbs (sleeps, hammock, kills and tours planned up a cave wall: played in place on
+ *   flat ground they draw the spider on its back with its legs up);
+ * - it is not a move and it ends over 1.5 blocks higher or lower than it began (wakes that start on a ceiling; a pounce
+ *   that lands where it left the ground stays);
+ * - it moves a prop (a kill with its cow: the cow pops up out of nowhere).
+ * The pane can still play any of them.
+ */
+export function needsPlace(c: ClipFacts, kind: ClipKind): boolean {
+  const rise = c.rise ?? 0;
+  if ((c.tilt ?? 0) > 75 && rise > 1.5) return true;
+  if (kind !== "move" && Math.abs(c.travel[1]) > 1.5) return true;
+  return !!c.props;
+}
 
 const STAGE = /hatchling|juvenile|subadult|baby|young|calf|pup|cub|newborn|_egg/i;
 /* 🎞 ANIMAUDIT (3 Dec 2026, every creature file measured): a staged fight or kill ("crab_fight_shark_shark_wins" was
    taken for a WALK, "…_crab_wins" for a REST, the spider's "kill_…_wrap" scenes for walks) is a scene for the pane, and
    a "…_layer_…" clip (a tongue flick, an eye lid: two parts keyed) is an overlay, never a rest that would leave the
    whole body in its file pose. */
-const NEVER = /death|dies|dead|brood|wall|ceiling|drop_from|hang|_layer_|fight|_wins|kill|_wrap|_tour/i;
-const ACT = /bite|strike|attack|pounce|tear|feed|(^|_)eat|sink|strangle|hunt|threat|swipe|crush|hurt|leap|ink|retreat|breach|lunge|grab|pinch|squeeze|charge|trumpet|rear|shake|roll|thrash|snap|wake|haul|dragline|bound|turn|hide|den|swat|swing|sweep|constrict|shed|spin/i;
+const NEVER = /death|dies|dead|brood|wall|ceiling|drop_from|hang|fight|_wins|kill|_wrap|_tour/i;
+const ACT = /bite|strike|attack|pounce|tear|feed|(^|_)eat|sink|strangle|hunt|threat|swipe|crush|hurt|leap|ink|retreat|breach|lunge|grab|pinch|squeeze|charge|trumpet|rear|shake|roll|thrash|snap|wake|haul|dragline|bound|turn|hide|den|swat|swing|sweep|constrict|shed|_spin_/i;
 const MOVE = /walk|swim|crawl|roam|run|drift|glide|cruise|jet|travel|patrol|scuttle|dash|trot|gallop|stalk|propel|slither|creep|concertina/i;
 const REST = /idle|rest|breath|dormant|sleep|hover|stand|graze|wait|float/i;
 
 /** What a clip is for the brain (see the top of this file). */
 export function kindOf(c: ClipFacts): ClipKind {
+  /* 🎞 ANIMAUDIT: an overlay ("…_layer_…": two or three parts keyed) may be an act on top (the spider's fangs feed), never
+     a rest or a move that would leave the rest of the body in its file pose. */
+  const k = kindByName(c);
+  return /_layer_/i.test(c.name) && (k === "rest" || k === "move") ? "skip" : k;
+}
+function kindByName(c: ClipFacts): ClipKind {
   const n = c.name.toLowerCase();
   if (STAGE.test(n) || NEVER.test(n)) return "skip";
   const far = Math.hypot(c.travel[0], c.travel[2]);
@@ -50,7 +104,7 @@ export function sortClips(clips: readonly ClipFacts[]): { moves: string[]; rests
   const dir: Record<string, number> = {}, once: string[] = [];
   let forward: number | null = null, best = 0;
   for (const c of clips) {
-    const k = kindOf(c);
+    const k0 = kindOf(c), k = k0 !== "skip" && needsPlace(c, k0) ? "skip" : k0;
     const far = Math.hypot(c.travel[0], c.travel[2]);
     if (k === "move") {
       moves.push(c.name);
@@ -124,6 +178,16 @@ export function strideOf(times: ArrayLike<number>, values: ArrayLike<number>, qT
     sway[i * 3 + 2] = values[2]! + lz[i]! - tz * u;
   }
   return { travel: [tx, values[(n - 1) * 3 + 1]! - values[1]!, tz], sway };
+}
+
+/**
+ * 🎞 ANIMAUDIT: a clip's facts with its stride measured along the body's own nose (`strideOf`) and whether it ends
+ * where it starts (`clipLoops`), on top of what `factsOf` read.
+ */
+export function auditFacts(f: ClipFacts, c: { tracks: readonly { name: string; values: ArrayLike<number>; times: ArrayLike<number> }[] }, motion: string, reach: number): ClipFacts {
+  const p = c.tracks.find((t) => t.name === `${motion}.position`), q = c.tracks.find((t) => t.name === `${motion}.quaternion`);
+  const loops = clipLoops(c.tracks.filter((t) => !t.name.startsWith(`${motion}.`)).map((t) => ({ name: t.name, values: t.values, size: t.name.endsWith(".quaternion") ? 4 : 3 })), reach);
+  return { ...f, loops, travel: p && p.values.length >= 6 ? strideOf(p.times, p.values, q?.times, q?.values).travel : f.travel };
 }
 
 /**

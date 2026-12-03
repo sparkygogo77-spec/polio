@@ -143,6 +143,8 @@ export class ModelStage {
     forward: number; face: number; heading: number; speed: number; state: "move" | "rest"; target: [number, number] | null; restLeft: number; actLeft: number;
     base: THREE.AnimationAction | null; baseName: string; inPlace: Map<string, THREE.AnimationClip>; layer: THREE.AnimationMixer;
     layers: Map<string, THREE.AnimationAction>; auto: boolean; travelled: number;
+    /** 🕷 SPIDERACT: eating while it walks on (J: "it should MOVE independently of EATING"): the eat clip, seconds left. */
+    eat?: { clip: string; left: number } | null;
   } | null = null;
   /** 🌊 SIMVIEW (J: "this button is supposed to toggle shaders"): sun, shadows and reflections on, or plain light. */
   shaded = true;
@@ -279,7 +281,7 @@ export class ModelStage {
       if (this.show) { const tl = this.timeline(); if (tl && (tl.time > this.show.to || tl.time < this.show.from - 0.05)) this.seek(this.show.from); this.trackShow(); }
       if (this.follow) this.ride();
       /* 🦅 PLAYIN: flying or walking in the sandbox moves the camera; everything else keeps living. */
-      if (this.flyer?.on) { this.flyer.step(dt, this.camera, this.controls.target, (x, z) => this.groundAt(x, z), (x, z) => this.gen?.waterAt(x, z) ?? null); if (this.flyer.busy()) this.isDirty = true; }
+      if (this.flyer?.on) { this.flyer.step(dt, this.camera, this.controls.target, this.oneWorld()); if (this.flyer.busy()) this.isDirty = true; }
       if (this.world) this.rideWorld(this.paused ? 0 : real);
       if (this.pingMark) this.stepPing(real);
       if (this.guests.length) this.cullFar();
@@ -485,6 +487,12 @@ export class ModelStage {
     return f;
   }
   perceivedBy(...a: Parameters<typeof senses.perceivedBy>) { return senses.perceivedBy.call(this, ...a); }
+  sightBlock(...a: Parameters<typeof senses.sightBlock>) { return senses.sightBlock.call(this, ...a); }
+  bodyNow(...a: Parameters<typeof senses.bodyNow>) { return senses.bodyNow.call(this, ...a); }
+  bodyState(...a: Parameters<typeof senses.bodyState>) { return senses.bodyState.call(this, ...a); }
+  senseFields(...a: Parameters<typeof senses.senseFields>) { return senses.senseFields.call(this, ...a); }
+  senseFieldsAt(...a: Parameters<typeof senses.senseFieldsAt>) { return senses.senseFieldsAt.call(this, ...a); }
+  sightCut(...a: Parameters<typeof senses.sightCut>) { return senses.sightCut.call(this, ...a); }
   feedShapes(...a: Parameters<typeof senses.feedShapes>) { return senses.feedShapes.call(this, ...a); }
   apartR(...a: Parameters<typeof senses.apartR>) { return senses.apartR.call(this, ...a); }
   touchApart(...a: Parameters<typeof senses.touchApart>) { return senses.touchApart.call(this, ...a); }
@@ -582,6 +590,7 @@ export class ModelStage {
   mainGap: number | null = null;
   standMain(...a: Parameters<typeof life.standMain>) { return life.standMain.call(this, ...a); }
   groundAt(...a: Parameters<typeof places.groundAt>) { return places.groundAt.call(this, ...a); }
+  oneWorld(...a: Parameters<typeof places.oneWorld>) { return places.oneWorld.call(this, ...a); }
   setSize(...a: Parameters<typeof places.setSize>) { return places.setSize.call(this, ...a); }
   sizeNow(...a: Parameters<typeof places.sizeNow>) { return places.sizeNow.call(this, ...a); }
   setPace(f: number) { if (this.mixer) this.mixer.timeScale = Math.max(0, f); this.dirty = true; }

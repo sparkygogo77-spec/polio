@@ -38,6 +38,7 @@
   "files": {
     "creatures/spider/clips/spider_clips.glb": { "colour": "Your colours" },
     "creatures/spider/legs/spiderlegs_orb_weaver.glb": { "colour": "Your colours" },
-    "creatures/spider/orb/spider_orb.glb": { "colour": "Your colours" }
+    "creatures/spider/orb/spider_orb.glb": { "colour": "Albino (your 2 Dec recolour)" },
+    "creatures/spider/orb/spider_orb_red.glb": { "colour": "Red" }
   }
 }
