@@ -25,9 +25,13 @@ export function jSpiderColour(material: string): string | null {
 }
 
 type Mat = { name: string; color?: { set: (hex: string) => unknown }; needsUpdate?: boolean };
-type Node = { material?: Mat | Mat[]; traverse: (f: (o: Node) => void) => void };
+type Node = { material?: Mat | Mat[]; userData?: Record<string, unknown>; children?: Node[]; traverse: (f: (o: Node) => void) => void };
+/** 🕷 SPIDERACT (from 🪶 SLIMMODELS): a file that carries its own colours (scene extras `jColours`, e.g. J's 2 Dec albino
+ *  `spider_orb.glb` and its `spider_orb_red.glb`) keeps them; GLTFLoader puts scene extras on the scene's userData. */
+export const ownColours = (root: Node): boolean => !!root.userData?.jColours || !!root.children?.some((c) => !!c.userData?.jColours);
 /** Puts J's spider colours on a model (a spider's materials only); hands back how many materials changed. */
 export function wearJSpider(root: Node): number {
+  if (ownColours(root)) return 0;
   const seen = new Set<Mat>();
   let n = 0;
   root.traverse((o) => {

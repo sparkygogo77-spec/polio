@@ -23,7 +23,7 @@ export const CLIPS: Record<string, number> = {
   spider_dragline_strike: 2.42, spider_strike: 0.75, spider_hurt: 0.88, spider_death: 2.67, spider_brood_burst: 4, spider_bite_a: 6.62, spider_bite_b: 7.75,
 };
 /** The model file (in the mod's project folder) that carries a creature's clips. */
-export const MODELS: Record<string, string> = { spider: "creatures/spider/clips/spider_clips.glb" };
+export const MODELS: Record<string, string> = { spider: "creatures/spider/orb/spider_orb.glb" };
 
 export const PRESETS: Sound[] = [
   sound("spider-bite", "Bite", "spider", "bite", [{ clip: "spider_strike", at: 0.17 }, { clip: "spider_bite_a", at: 4.5 }, { clip: "spider_bite_b", at: 5.29 }], [

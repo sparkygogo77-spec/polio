@@ -1,0 +1,12 @@
+{
+  "commit": "lane",
+  "at": "2026-12-03T03:00:00Z",
+  "added": [
+    {
+      "words": "Pick · Bad attempt · Try again everywhere a question still had the old Choose: the chat's own question, the swap view's bottom strip, the Feed, the hub's question box and the C-Panel's round boxes and question page",
+      "where": "[data-verdict]",
+      "in": "Any question or picture round",
+      "explain": "The three buttons were only on some places; the rest still had a one-press Choose."
+    }
+  ]
+}
