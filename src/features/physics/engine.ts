@@ -9,7 +9,7 @@
  */
 import RAPIER from "@dimforge/rapier3d-compat";
 import type { Collider, ImpulseJoint, RigidBody, World } from "@dimforge/rapier3d-compat";
-import { DEFAULT_SETTINGS, clampSetting } from "./api.ts";
+import { DEFAULT_SETTINGS, clampSetting, sizedBones } from "./api.ts";
 import type {
   BodyId, BodySpec, BodyState, BonePose, BoneSpec, ColliderSpec, Creature, CreatureSpec, JointId, JointSpec, JointState,
   Physics, PhysicsEvent, Quat, RayHit, RayOptions, SettingKey, Settings, Stats, Vec3, Water,
@@ -309,19 +309,19 @@ export async function createPhysics(start: Partial<Settings> = {}): Promise<Phys
   const capOf = (b: BoneSpec, density: number): ColliderSpec => ({ shape: { kind: "capsule", a: b.a, b: b.b, radius: b.radius }, density, friction: 0, bounce: 0, tag: b.tag ?? b.name });
   function stand(c: CreatureRec, at: Vec3, heading: number, vel: Vec3 = [0, 0, 0]) {
     const d = c.spec.density ?? 0.95;
-    c.alive = addBody({ kind: "dynamic", at, rot: qyaw(heading), vel, owner: c.spec.id, name: c.spec.id, bullet: true, events: true, angularDamping: 0, colliders: c.spec.bones.map((b) => capOf(b, d)) });
+    c.alive = addBody({ kind: "dynamic", at, rot: qyaw(heading), vel, owner: c.spec.id, name: c.spec.id, bullet: true, events: true, angularDamping: 0, colliders: sizedBones(c.spec.bones).map((b) => capOf(b, d)) });
     bodies.get(c.alive)!.rb.lockRotations(true, true);
     c.heading = heading;
   }
   function limp(c: CreatureRec, hit?: { impulse: Vec3; at?: Vec3 }) {
     const rec = bodies.get(c.alive!)!, at = V(rec.rb.translation()), vel = V(rec.rb.linvel()), q0 = qyaw(c.heading), d = c.spec.density ?? 0.95;
     removeBody(c.alive!); c.alive = null; c.q0 = q0; c.origin = at;
-    c.bones = c.spec.bones.map((b) => {
+    c.bones = sizedBones(c.spec.bones).map((b) => {
       const mid = mul(add(b.a, b.b), 0.5), half = mul(sub(b.b, b.a), 0.5);
       return addBody({ kind: "dynamic", at: add(at, qrot(q0, mid)), rot: q0, vel, owner: c.spec.id, name: b.name, events: true, angularDamping: 0.4, linearDamping: 0.02,
         colliders: [{ shape: { kind: "capsule", a: mul(half, -1), b: half, radius: b.radius }, density: d, tag: b.tag ?? b.name }] });
     });
-    c.jointIds = c.spec.bones.map((b, i) => {
+    c.jointIds = sizedBones(c.spec.bones).map((b, i) => {
       if (b.parent < 0 || b.parent >= i) return null;
       const A = c.bones[b.parent]!, B = c.bones[i]!, where = add(at, qrot(q0, b.a)), kind = b.joint ?? "ball";
       if (kind === "hinge") return addJoint({ kind: "hinge", a: A, b: B, at: where, axis: qrot(q0, b.axis ?? [0, 0, 1]), min: b.min ?? -1.2, max: b.max ?? 1.2 });
@@ -361,7 +361,7 @@ export async function createPhysics(start: Partial<Settings> = {}): Promise<Phys
       vel: () => V(rbOf().linvel()),
       grounded: () => { const p = V(rbOf().translation()); return !!raycast(add(p, [0, 0.25, 0]), [0, -1, 0], 0.4, { skipOwners: [spec.id] }); },
       ragdoll(on, hit) { if (on === (c.alive === null)) return; if (on) limp(c, hit); else rise(c); emit({ type: "ragdoll", owner: spec.id, on }); },
-      bones: (): BonePose[] => c.spec.bones.map((b, i) => {
+      bones: (): BonePose[] => sizedBones(c.spec.bones).map((b, i) => {
         if (c.alive !== null) { const rb = rbOf(), p = V(rb.translation()), q = Q(rb.rotation()); return { name: b.name, a: add(p, qrot(q, b.a)), b: add(p, qrot(q, b.b)), rot: q, body: c.alive }; }
         const rb = bodies.get(c.bones[i]!)!.rb, p = V(rb.translation()), q = Q(rb.rotation()), half = qrot(q, mul(sub(b.b, b.a), 0.5));
         return { name: b.name, a: sub(p, half), b: add(p, half), rot: q, body: c.bones[i]! };
@@ -371,6 +371,7 @@ export async function createPhysics(start: Partial<Settings> = {}): Promise<Phys
         c.spec = { ...c.spec, bones }; if (c.alive === null) return;
         const rb = rbOf(), at = V(rb.translation()), vel = V(rb.linvel()); removeBody(c.alive); stand(c, at, c.heading, vel);
       },
+      resize(bone, scale) { c.api.reshape(c.spec.bones.map((b) => (b.name === bone ? { ...b, scale } : b))); },
       bodies: () => (c.alive !== null ? [c.alive] : [...c.bones]),
     };
     creatures.set(spec.id, c);

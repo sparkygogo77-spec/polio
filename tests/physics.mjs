@@ -196,6 +196,20 @@ const world = async (set = {}) => { const p = await E.createPhysics(set); p.setB
   check("5h. bounce is live: 0 lands dead, 0.9 bounces back up", dead < 0.5 && lively > 1.5, `dead ${dead.toFixed(2)}, lively ${lively.toFixed(2)}`);
 }
 
+/* ── 5½. A resized part's hitbox (🦴 RIGBENCH) ── */
+{
+  const p = await world(); const c = p.addCreature({ id: "c", at: [0, 0, 0], bones: beast() }); p.step(1 / 60);
+  const top = () => p.raycast([0.9, 6, 0], [0, -1, 0], 30)?.point[1], before = top(), head0 = c.bones()[3];
+  c.resize("head", 2); p.step(1 / 60);
+  const head = c.bones()[3], lenOf = (b) => Math.hypot(b.b[0] - b.a[0], b.b[1] - b.a[1], b.b[2] - b.a[2]), after = top();
+  /* The head's capsule: radius 0.17 → 0.34, so a ray down onto it lands 0.17 higher (plus the tip's rise). */
+  check("5i. a part resized ×2 has a hitbox twice as long and twice as thick, its joint where it was", near(lenOf(head), 2 * lenOf(head0), 1e-3) && Math.hypot(head.a[0] - head0.a[0], head.a[1] - head0.a[1]) < 1e-3 && after > before + 0.15 && after < before + 0.3, `ray lands ${before?.toFixed(3)} → ${after?.toFixed(3)}`);
+  const sized = A.sizedBones(beast().map((b) => (b.name === "frontL" ? { ...b, scale: [1.5, 1] } : b))), plain = beast(), i = plain.findIndex((b) => b.name === "frontLshin");
+  check("5j. what hangs off a lengthened part moves with its tip and grows with it (a longer thigh carries a longer shin)", near(sized[i].a[1], plain[i].a[1] - 0.2, 1e-6) && near(sized[i].a[1] - sized[i].b[1], 0.36 * 1.5, 1e-6) && sized[i].radius === plain[i].radius);
+  c.resize("head", 1); c.ragdoll(true); c.resize("hips", [1, 2]); c.ragdoll(false); p.step(1 / 60);
+  check("5k. resized while limp, the new size is there when it stands", !c.ragdolled && p.stats().bodies === 1);
+}
+
 /* ── 6. Speed: 8 creatures on a block world ── */
 {
   const p = await E.createPhysics();

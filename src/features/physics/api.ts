@@ -90,7 +90,33 @@ export type BoneSpec = {
   min?: number;
   max?: number;
   tag?: string;
+  /**
+   * 🦴 RIGBENCH resizes a part (J, 3 Dec: "I should be able to resize any part of a model ... ITS HITBOX SHOULD MATCH
+   * IN THE RIGGING SYSTEM"): one number for the whole part, or [along the bone, across it]. The same numbers the
+   * bone's own scale has on the model. Its joint (a) stays; everything hanging off it moves with its tip and grows
+   * with it, as children of a scaled bone do.
+   */
+  scale?: number | [number, number];
 };
+
+/**
+ * The bones as they are once every part's `scale` is applied: what the engine builds its hitboxes from, and what a
+ * drawn hitbox should show. A bone's scale also reaches its children (a scaled bone scales what hangs off it).
+ */
+export function sizedBones(bones: BoneSpec[]): BoneSpec[] {
+  if (!bones.some((b) => b.scale !== undefined)) return bones;
+  const out: BoneSpec[] = [], grow: [number, number][] = [];
+  bones.forEach((b, i) => {
+    const p = b.parent >= 0 && b.parent < i ? b.parent : -1, own: [number, number] = typeof b.scale === "number" ? [b.scale, b.scale] : b.scale ?? [1, 1];
+    const pg = p >= 0 ? grow[p]! : [1, 1] as [number, number], g: [number, number] = [pg[0] * own[0], pg[1] * own[1]];
+    grow.push(g);
+    /* Where its joint is now: carried by its parent (offsets from the parent's joint grow with the parent). */
+    let a = b.a;
+    if (p >= 0) { const pa = bones[p]!.a, na = out[p]!.a; a = [na[0] + (b.a[0] - pa[0]) * pg[0], na[1] + (b.a[1] - pa[1]) * pg[0], na[2] + (b.a[2] - pa[2]) * pg[0]]; }
+    out.push({ ...b, a, b: [a[0] + (b.b[0] - b.a[0]) * g[0], a[1] + (b.b[1] - b.a[1]) * g[0], a[2] + (b.b[2] - b.a[2]) * g[0]], radius: b.radius * g[1], scale: undefined });
+  });
+  return out;
+}
 
 export type CreatureSpec = {
   id: string;
@@ -133,6 +159,8 @@ export interface Creature {
   joints(): JointState[];
   /** New capsules for the same bones (the animation moved them); alive only. */
   reshape(bones: BoneSpec[]): void;
+  /** Resize one part by name (see `BoneSpec.scale`); its hitbox follows at once (ragdolled: when it next stands). */
+  resize(bone: string, scale: number | [number, number]): void;
   bodies(): BodyId[];
 }
 
