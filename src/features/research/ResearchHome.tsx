@@ -1,5 +1,6 @@
 "use client";
 import type { RouteProps } from "@/core/types";
+import { AskPaper } from "./AskPaper";
 import { useResearchList } from "./live";
 import { Ring, Styles } from "./parts";
 
@@ -9,7 +10,10 @@ export function ResearchHome(_: RouteProps) {
   return (
     <div className="rs-page rs-desk">
       <Styles />
-      <div className="rs-sheet" data-paper="" style={{ padding: 20, maxWidth: 820 }}>
+      <div className="rs-sheet" data-paper="" style={{ padding: 20 }}>
+      <div className="rs-two">
+      <AskPaper rows={rows} />
+      <div style={{ minWidth: 0 }}>
       <div className="rs-h" style={{ fontSize: 20, marginBottom: 12 }}>Library</div>
       <div style={{ display: "grid", gap: 8 }}>
         {rows.map((r) => (
@@ -24,6 +28,8 @@ export function ResearchHome(_: RouteProps) {
           </a>
         ))}
         {!rows.length && <div style={{ color: "var(--fg-muted)" }}>Reading…</div>}
+      </div>
+      </div>
       </div>
       </div>
     </div>
