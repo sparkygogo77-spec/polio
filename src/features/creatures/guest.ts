@@ -15,6 +15,11 @@ import { mcStatsFor } from "./mc";
 import { accelOf, makeFighter, massOf, stepFight, takeDodge, takeHit, turnRateOf, windUpOf, type FightEvent, type Fighter } from "./fight";
 import { fillClips, swimsHere, swimBob } from "./clipshare";
 import { Breath } from "./breath";
+import { MOVE_TUNE, moveSettings, strideCadence, swimFor, type ClipNow } from "./moveTune";
+import { registerSettings } from "@/features/tune/registry";
+
+/* 🏃 MOBMOVE: the movement sliders, in the Tune panel as soon as creatures are loaded. */
+registerSettings(moveSettings());
 
 type Sort = ReturnType<typeof sortClips>;
 
@@ -526,9 +531,11 @@ export class Guest {
     /* A creature of the water goes to the water nearest the spot: never onto land. */
     if (this.water && this.wet && this.wet.water(x, z) === null) { const w = this.wet.nearest(x, z, this.deepNeed); if (!w) return false; [x, z] = w; }
     const fast = fastMove(this.status.mood) || !!this.task;
-    const m = move ?? moveFor(this.movesHere(this.groundFn), this.sort.speed, fast);
+    /* 🏃 MOBMOVE (J: "its speed should be depending on distance"): a swimmer not told which swim picks it by how far. */
+    const swim = !move && this.swims ? swimFor(this.movesHere(this.groundFn), this.sort.speed, Math.hypot(x - this.base.x, z - this.base.z)) : null;
+    const m = move ?? swim?.move ?? moveFor(this.movesHere(this.groundFn), this.sort.speed, fast);
     if (!m) { this.target = null; return false; }
-    this.state = "move"; this.speed = (this.sort.speed[m] ?? 1) * speedBy(this.status.mood) * (this.task ? 1.25 : 1); this.target = [x, z];
+    this.state = "move"; this.speed = (swim?.speed ?? this.sort.speed[m] ?? 1) * speedBy(this.status.mood) * (this.task ? 1.25 : 1); this.target = [x, z];
     if (this.baseName !== m || this.action?.loop !== THREE.LoopRepeat) this.setBase(m);
     return true;
   }
@@ -740,7 +747,7 @@ export class Guest {
   /** Its top speed (blocks/s): its fastest move at its size (0: it has no walk, it strikes only what comes to it). */
   private walkTop(): number {
     const m = moveFor(this.movesHere(this.groundFn), this.sort.speed, true);
-    return m ? Math.max(0.3, this.sort.speed[m] ?? 1) * this.size * speedBy(this.status.mood) : 0;
+    return m ? strideCadence(this.size, Math.max(0.3, this.sort.speed[m] ?? 1)).speed * speedBy(this.status.mood) : 0;
   }
 
   /**
@@ -813,8 +820,8 @@ export class Guest {
         if (Math.abs(f.speed) < 0.08 || !moves.length) { if (!this.action || !this.action.isRunning() || this.action.loop === THREE.LoopRepeat) rest(); return; }
         const m = moveFor(moves, this.sort.speed, Math.abs(f.speed) > f.walk * 0.6)!;
         if (this.baseName !== m || this.action?.loop !== THREE.LoopRepeat) this.setBase(m);
-        const natural = Math.max(0.3, this.sort.speed[m] ?? 1) * this.size;
-        this.action?.setEffectiveTimeScale(Math.max(0.15, Math.min(1.6, Math.abs(f.speed) / natural)));
+        const natural = Math.max(0.3, this.sort.speed[m] ?? 1) * this.size * MOVE_TUNE.stride;
+        this.action?.setEffectiveTimeScale(Math.max(0.15, Math.min(4, Math.abs(f.speed) / natural)));
       }
     }
   }
@@ -853,15 +860,15 @@ export class Guest {
            at the pace it really goes (feet planted, no sliding); each footfall goes out as a step (the shake). */
         const turn = turnTo(this.heading, Math.atan2(dx, dz)), most = Math.min((1.3 * t) / Math.sqrt(this.size), turnRateOf(this.mass) * 0.6 * t);
         this.heading += Math.max(-most, Math.min(most, turn));
-        const want = Math.max(0.3, this.speed) * this.size * (Math.abs(turn) > 1.2 ? 0.35 : 1);
+        const want = strideCadence(this.size, Math.max(0.3, this.speed)).speed * (Math.abs(turn) > 1.2 ? 0.35 : 1);
         this.cur += Math.max(-accelOf(this.mass) * t, Math.min(accelOf(this.mass) * t, want - this.cur));
         /* 🎞 ANIMAUDIT: against the clip's OWN speed, not the speed asked for: hunting (×1.25) or enraged (×1.35) it
            went faster while its walk played at 1, so every step slid a quarter of its length. */
-        const natural = Math.max(0.05, (this.sort.speed[this.baseName] ?? this.speed) * this.size);
-        this.action?.setEffectiveTimeScale(Math.max(0.15, Math.min(1.8, this.cur / natural)));
+        const natural = Math.max(0.05, (this.sort.speed[this.baseName] ?? this.speed) * this.size * MOVE_TUNE.stride);
+        this.action?.setEffectiveTimeScale(Math.max(0.15, Math.min(4, this.cur / natural)));
         /* 🐊 CROCWALK: near the spot it slows so its turning circle fits in what is left (else it circles the spot). */
         const go = Math.min(this.cur * t, most * far * 0.5);
-        if ((this.strideLeft -= go) <= 0) { this.strideLeft = 0.9 + 0.9 * this.radius; this.events.push({ kind: "step", from: this.id, at: [p.x, p.z], mass: this.mass, speed: this.cur }); }
+        if ((this.strideLeft -= go) <= 0) { this.strideLeft = (0.9 + 0.9 * this.radius) * MOVE_TUNE.stride; this.events.push({ kind: "step", from: this.id, at: [p.x, p.z], mass: this.mass, speed: this.cur }); }
         const nx = p.x + Math.sin(this.heading) * go, nz = p.z + Math.cos(this.heading) * go;
         /* A creature of the water never swims onto land: it turns back and picks somewhere else. */
         if (this.wet && (this.water ? this.depthAt(nx, nz, ground) < this.deepNeed * 0.75 : this.keepsDry && this.depthAt(nx, nz, ground) > 0.5)) { if (!this.task) { const [x, z] = this.wanderSpot(); this.target = [x, z]; } }
@@ -899,6 +906,7 @@ export class Guest {
     /* 🎞 ANIMAUDIT: while a move plays the body is turned so that clip's own stride points where it goes. */
     { const want = this.state === "move" && !this.fighter ? this.sort.dir[this.baseName] ?? this.forward : this.forward; this.face += Math.max(-2.5 * t, Math.min(2.5 * t, turnTo(this.face, want))); }
     this.root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.heading - this.face);
+    if (this.state === "rest" && !this.fighter) this.action?.setEffectiveTimeScale(MOVE_TUNE.animSpeed);
     this.mixer.timeScale = pace;
     this.bend.undo();
     this.mixer.update(dt);
@@ -907,7 +915,7 @@ export class Guest {
     /* 🕷 MOBSET: a land creature under water holds its breath, bubbles rising, then drowns (`breath.ts`). */
     if (!this.water && this.wet) { const head = this.body.getWorldPosition(new THREE.Vector3()); head.y += this.radius * 0.4; const top = this.wet.water(head.x, head.z); const d = this.breath.step(dt, top !== null && head.y < top, head, top, this.root.parent, this.size); if (d) this.hurt(d); }
     const foeAt = this.foe?.at() ?? null;
-    this.headLook.apply(this.heading, foeAt ? foeAt.clone().setY(foeAt.y + this.foe!.radius() * 0.5) : this.lookAt?.() ?? this.lookSpot, dt);
+    this.headLook.apply(this.heading, foeAt ? foeAt.clone().setY(foeAt.y + this.foe!.radius() * 0.5) : this.lookAt?.() ?? this.lookSpot, dt * MOVE_TUNE.animSpeed);
     if (this.props.length) {
       const on = (this.mixer as unknown as { _actions: THREE.AnimationAction[] })._actions.filter((a) => a.isRunning()).map((a) => a.getClip());
       for (const o of this.props) { const n = THREE.PropertyBinding.sanitizeNodeName(o.name); o.visible = on.some((c) => c.tracks.some((t) => t.name.startsWith(`${n}.`))); }
@@ -951,6 +959,11 @@ export class Guest {
     this.root.position.y += this.dip;
     if (swims && this.settling) this.base.y -= Math.max(0, gap) * Math.min(1, dt * 1.5);
     this.lastGap = Math.round((gap + this.dip) * 100) / 100;
+  }
+  /** 🏃 MOBMOVE: which clip it plays, how fast, and where in it. */
+  clipNow(): ClipNow {
+    const a = this.action, c = this.clipTime();
+    return { name: this.name, clip: a ? this.baseName : "", rate: a ? a.getEffectiveTimeScale() * this.pace : 0, time: c?.time ?? 0, duration: c?.duration ?? 0 };
   }
   /** 🦶 GROUNDUP: what it plays now, for the dock (its base clip, or the act on top). */
   clipTime(): { time: number; duration: number } | null {
