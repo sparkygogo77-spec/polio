@@ -70,6 +70,7 @@ import { AgentsLeftPanel } from "@/features/agents/AgentsLeft";
 import { MergeNews } from "@/features/whatsnew/MergeNews";
 import { openDock, useAgents } from "@/features/agents/store";
 import { PagesHost } from "@/features/agents/pages/PagesHost";
+import { FloatPaperSlot } from "@/features/research/FloatPaperSlot";
 import { PlaceOrbs } from "@/features/placeorbs/PlaceOrbs";
 import { ControlConsole } from "@/features/console/ControlConsole";
 import { HomeLayer } from "@/features/home/HomeLayer";
@@ -488,6 +489,8 @@ export function StudioPage() {
           <UndoDeletes />
           {/* 🪟 WORKSPACE4: pages opened beside the coordinator, as closable tabs over the board's column. */}
           <PagesHost />
+          {/* 📄 PAPERVIEW: a report floating beside other work. */}
+          <FloatPaperSlot />
           {/* 🧬 MOBMAKER: a modelling chat's three-card pick, live over whatever is open. */}
           <MobPicks />
           {/*

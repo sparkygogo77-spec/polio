@@ -4,7 +4,8 @@ import type { RouteProps } from "@/core/types";
 import { progressOf, type ResearchDoc, type Section } from "./format";
 import { Glossary, LibraryProvider, Models, NextQueue, SectionQuotes, SourceList, TermText } from "./LibraryView";
 import { useResearchDoc } from "./live";
-import { useWorkspaceOwner } from "@/core/shell/workspacePages";
+import { closePage, useInWorkspace, useWorkspaceOwner } from "@/core/shell/workspacePages";
+import { useFloat } from "./float";
 import { chatOf } from "./format";
 import { Closing, Header, SourceChip, Styles, Switch, ThoughtLine, useLook, useReplay } from "./parts";
 
@@ -25,13 +26,17 @@ export function ReportPage({ params }: RouteProps) {
   const [look, setLook] = useLook("polio.research.reportLook", 2);
   /* 🪟 WORKSPACE4: in the workspace, marks on this report go to the chat that writes it. */
   useWorkspaceOwner(chatOf(live), live?.title);
+  const docked = useInWorkspace();
+  const float = () => { useFloat.setState({ path: `/research/${id}` }); closePage(`/research/${id}`); };
   if (!doc) return <div className="rs-page" style={{ padding: 24, color: "var(--fg-muted)" }}><Styles />{reached ? `No report called ${id} yet.` : "Reading the report…"}</div>;
   const p = progressOf(doc);
   return (
-    <div className="rs-page" data-report={doc.id} data-look={look} style={{ padding: "4px 8px 40px" }}>
+    <div className="rs-page rs-desk">
       <Styles />
+      <div className="rs-sheet" data-paper="" data-report={doc.id} data-look={look} style={{ padding: "4px 8px 24px" }}>
       <Header doc={doc} p={p} right={
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {docked && <button className="rs-btn" data-float-open="" onClick={float} title="Float this report over the board, to read while you work">Float beside work</button>}
           {live?.status === "done" && <button className="rs-btn" onClick={playing ? stop : play}>{playing ? "Show finished" : "Watch it compile"}</button>}
           <Switch label="Look" value={look} options={REPORT_LOOKS} onPick={setLook} />
         </div>
@@ -50,6 +55,7 @@ export function ReportPage({ params }: RouteProps) {
           </div>
         </>
       )}</LibraryProvider>
+      </div>
     </div>
   );
 }
@@ -71,7 +77,7 @@ function Body({ s, doc, numbered }: { s: Section; doc: ResearchDoc; numbered?: M
 function Paper({ doc }: { doc: ResearchDoc }) {
   const [lit, setLit] = useState<string | undefined>();
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 300px", gap: 16, padding: "0 16px" }}>
+    <div data-columns="" style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 300px", gap: 16, padding: "0 16px" }}>
       <article className="rs-pane" style={{ padding: "22px 30px", maxWidth: 820 }}>
         {doc.sections.map((s) => (
           <section key={s.id} data-section={s.id} className={`rs-in ${lit === s.id ? "rs-glow" : ""}`} style={{ borderRadius: 8, padding: "2px 8px", margin: "0 -8px 14px" }}>
@@ -96,7 +102,7 @@ function ThinkingFirst({ doc }: { doc: ResearchDoc }) {
   useEffect(() => { feed.current?.scrollTo({ top: feed.current.scrollHeight, behavior: "smooth" }); }, [doc.thinking.length]);
   const now = doc.status === "working" ? doc.thinking[doc.thinking.length - 1] : undefined;
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "minmax(320px,420px) minmax(0,1fr)", gap: 16, padding: "0 16px" }}>
+    <div data-columns="" style={{ display: "grid", gridTemplateColumns: "minmax(320px,420px) minmax(0,1fr)", gap: 16, padding: "0 16px" }}>
       <div className="rs-pane" style={{ padding: 14, display: "flex", flexDirection: "column", maxHeight: "calc(100vh - 150px)", position: "sticky", top: 8 }}>
         <div className="rs-h" style={{ fontSize: 13, marginBottom: 8 }}>Thinking, as it compiles</div>
         <div ref={feed} className="rs-noscroll" style={{ overflow: "auto", display: "grid", gap: 8, alignContent: "start" }}>
@@ -123,7 +129,7 @@ function Cards({ doc }: { doc: ResearchDoc }) {
   return (
     <div style={{ padding: "0 16px", display: "grid", gap: 10, maxWidth: 980 }}>
       {last && <div className="rs-pane" style={{ padding: "8px 12px" }}><ThoughtLine t={last} doc={doc} /></div>}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(300px,1fr))", gap: 10 }}>
+      <div data-columns="" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(300px,1fr))", gap: 10 }}>
         {doc.sections.map((s) => {
           const isOpen = open[s.id] ?? s.status === "writing";
           const thoughts = doc.thinking.filter((t) => t.fills === s.id);
@@ -148,7 +154,7 @@ function Cards({ doc }: { doc: ResearchDoc }) {
 function SourcesMap({ doc, lit }: { doc: ResearchDoc; lit?: string }) {
   const numbered = new Map<string, number>(doc.sources.map((s, i) => [s.id, i + 1]));
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(320px,400px)", gap: 16, padding: "0 16px" }}>
+    <div data-columns="" style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(320px,400px)", gap: 16, padding: "0 16px" }}>
       <article className="rs-pane" style={{ padding: "20px 28px" }}>
         {doc.sections.map((s) => (
           <section key={s.id} data-section={s.id} className="rs-in" style={{ marginBottom: 14 }}>

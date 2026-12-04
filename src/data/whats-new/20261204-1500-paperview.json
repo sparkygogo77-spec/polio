@@ -1,0 +1,21 @@
+{
+  "commit": "lane",
+  "at": "2026-12-04T15:00:00Z",
+  "added": [
+    {
+      "words": "Research is a paper over your nebula now, with the coordinator and console still beside it",
+      "where": "[data-workspace-pages] [data-paper]",
+      "open": [],
+      "in": "Workspace",
+      "explain": "Open a report from the Research card on Home."
+    },
+    {
+      "words": "Float beside work lifts a report off its tab: drag it, resize it, or dock it left or right over the board",
+      "where": "[data-float-open]",
+      "open": [],
+      "in": "Research report",
+      "explain": "Dock means fixed to one side."
+    }
+  ],
+  "removed": []
+}
