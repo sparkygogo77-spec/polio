@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-03T23:30:00Z",
+  "added": [
+    {
+      "words": "Folio: one small paper you can read as a page, as slides, or turn round as a 3D object built from its own structure. Click words on the page to edit them",
+      "where": "[data-folio]",
+      "open": [],
+      "in": "Folio",
+      "explain": "The file holds only what the paper says, so the object costs no extra bytes."
+    }
+  ],
+  "removed": []
+}
