@@ -17,6 +17,7 @@ import { markup } from "./markup";
 import { pasteup } from "./pasteup";
 import { models } from "./models";
 import { showcase } from "./showcase";
+import { helix } from "./helix";
 import { studio } from "./studio";
 import { tour } from "./tour";
 import { tweets } from "./tweets";
@@ -26,4 +27,4 @@ import { liveRenders } from "./agents/renders";
 import { sound } from "./sound";
 import { fplab } from "./fplab";
 
-export const modules: FeatureModule[] = [builds, studio, showcase, tweets, keys, account, tour, whatsnew, agents, markup, pasteup, audit, models, bench, choices, research, liveRenders, sound, fplab, mobmaker];
+export const modules: FeatureModule[] = [builds, studio, showcase, tweets, keys, account, tour, whatsnew, agents, markup, pasteup, audit, models, bench, choices, research, liveRenders, sound, fplab, mobmaker, helix];
