@@ -681,8 +681,10 @@ export class ModelStage {
       this.camera.position.add(this.shakeOff);
     }
     this.shadeFrame();
+    this.chargeFrame();
     if (this.light) this.light.render(this.scene, this.camera);
     else this.renderer.render(this.scene, this.camera);
+    this.chargeOverlay();
     if (shaking) this.camera.position.sub(this.shakeOff);
   }
   /** 🌿 SHADELOOK: before each frame of a sandbox world: the sky, wind and motes; the grade on; a step down when slow. */
@@ -751,6 +753,9 @@ export class ModelStage {
   playArm: GameArm | null = null;
   playRings = false;
   playHid: boolean | null = null;
+  chargeFrame(...a: Parameters<typeof flycam.chargeFrame>) { return flycam.chargeFrame.call(this, ...a); }
+  chargeOverlay(...a: Parameters<typeof flycam.chargeOverlay>) { return flycam.chargeOverlay.call(this, ...a); }
+  chargeRig(...a: Parameters<typeof flycam.chargeRig>) { return flycam.chargeRig.call(this, ...a); }
   playDress(...a: Parameters<typeof flycam.playDress>) { return flycam.playDress.call(this, ...a); }
   setPlayFov(...a: Parameters<typeof flycam.setPlayFov>) { return flycam.setPlayFov.call(this, ...a); }
   setPlayRings(...a: Parameters<typeof flycam.setPlayRings>) { return flycam.setPlayRings.call(this, ...a); }
