@@ -15,7 +15,7 @@ export const MOODS: { mood: Mood; label: string; hint: string; tint: string }[] 
   { mood: "hunting", label: "Hunting", hint: "Rests little, travels with its fastest move, acts twice as often", tint: "#ffd479" },
   { mood: "enraged", label: "Enraged", hint: "Hardly rests, fastest move a third quicker, acts all the time", tint: "#ff5a5a" },
 ];
-export type Status = { mood: Mood; hp: number; maxHp: number; dead: boolean };
+export type Status = { mood: Mood; hp: number; maxHp: number; dead: boolean; parts?: Record<string, number> };
 
 export const freshStatus = (maxHp = 20): Status => ({ mood: "calm", hp: maxHp, maxHp, dead: false });
 /** How long it rests, from a calm rest. */
@@ -35,7 +35,12 @@ export function hit(s: Status, by = 4): boolean {
   s.dead = true;
   return true;
 }
-export function revive(s: Status) { s.hp = s.maxHp; s.dead = false; }
+export function revive(s: Status) { s.hp = s.maxHp; s.dead = false; delete s.parts; }
+/** 🐘 MOBMASS: one part takes a hit. A part is only in the record once hurt (nothing to show for the rest). */
+export function hitPart(s: Status, part: string, by = 4): number {
+  const parts = (s.parts ??= {});
+  return (parts[part] = Math.max(0, (parts[part] ?? s.maxHp) - by));
+}
 
 /** The file's death clip (death, dies, dead, dying), else null. */
 export function deathClip(names: readonly string[]): string | null {
