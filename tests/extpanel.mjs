@@ -84,7 +84,7 @@ try {
   }
 
   if (Sv) {
-    h = await Sv.startHelperServer({ runner: { control: async () => ({ ok: false }), subscribe: () => () => {}, snapshot: () => [], submit: () => ({}) }, pairing: new Pa.Pairing({ show: () => {} }), port: 0, builderOrigin: ORIGIN, lanes: { file: join(pleo, "handovers", "lanes.json"), beats: join(pleo, "beats") }, ext: { spawn: (script, args) => { spawned.push(args); return 4242; }, env: { GEMINI_API_KEY: "x" }, home: join(pleo, "home") } });
+    h = await Sv.startHelperServer({ runner: { control: async () => ({ ok: false }), subscribe: () => () => {}, snapshot: () => [], submit: () => ({}) }, pairing: new Pa.Pairing({ show: () => {} }), port: 0, builderOrigin: ORIGIN, lanes: { file: join(pleo, "handovers", "lanes.json"), beats: join(pleo, "beats") }, ext: { spawn: (script, args) => { spawned.push(args); return 4242; }, env: { GEMINI_API_KEY: "x", AWS_PROFILE: "x" }, home: join(pleo, "home") } });
     port = h.port ?? h.address?.().port;
     const g = await call(port, "GET", "/ext", { origin: ORIGIN });
     check("GET /ext answers the Builder", g.status === 200 && g.body?.agents?.length === 2 && g.headers["access-control-allow-origin"] === ORIGIN, String(g.status));
@@ -153,6 +153,7 @@ try {
       await openBoard(page, BASE, "solface");
       await page.locator("[data-agents-key]").click();
       const chips = await page.locator("[data-ext-chip]").first().waitFor({ timeout: 25_000 }).then(() => true).catch(() => false);
+      /* 🏛 LIBRARY (J, 4 Dec): only a connected model (key and runner) has a chip. */
       check("the docked C-Panel shows a chip per outside model", chips && (await page.locator("[data-ext-chip]").count()) === 2, String(await page.locator("[data-ext-chip]").count()));
       await page.locator('[data-ext-chip="ergo"]').click();
       const panel = '[data-ext-panel="ergo"]';
@@ -180,7 +181,7 @@ try {
       await page.locator(`${panel} [data-ext-part="frame"]`).click();
       const lookNow = await page.evaluate(() => localStorage.getItem("polio.ext.look"));
       check("its look is J's: size and parts kept, the frame hidden on a press", (await page.locator(`${panel} [data-ext-frame]`).count()) === 0 && /"size":"l"/.test(lookNow ?? ""), lookNow ?? "");
-      check("key set / not set shows, never a key", (await page.locator(`${panel} [data-ext-key]`).getAttribute("data-ext-key")) === "unset");
+      check("the panel says the key is set, never the key", (await page.locator(`${panel} [data-ext-key]`).getAttribute("data-ext-key")) === "set");
       await page.locator(`${panel} [data-ext-part="frame"]`).click();
       await page.screenshot({ path: process.env.EXTPANEL_SHOTS ? join(process.env.EXTPANEL_SHOTS, "extpanel-panel.png") : join(tmpdir(), "extpanel-panel.png") });
       await page.locator(`${panel} [data-ext-bench-open]`).click();

@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import type { RouteProps } from "@/core/types";
-import { progressOf, sourceUse, type ResearchDoc, type Section, type Source } from "./format";
+import { progressOf, type ResearchDoc, type Section } from "./format";
+import { Glossary, LibraryProvider, Models, NextQueue, SectionQuotes, SourceList, TermText } from "./LibraryView";
 import { useResearchDoc } from "./live";
 import { useWorkspaceOwner } from "@/core/shell/workspacePages";
 import { chatOf } from "./format";
@@ -35,10 +36,20 @@ export function ReportPage({ params }: RouteProps) {
           <Switch label="Look" value={look} options={REPORT_LOOKS} onPick={setLook} />
         </div>
       } />
-      {look === 1 && <Paper doc={doc} />}
-      {look === 2 && <ThinkingFirst doc={doc} />}
-      {look === 3 && <Cards doc={doc} />}
-      {look === 4 && <SourcesMap doc={doc} />}
+      <LibraryProvider doc={doc}>{(lit) => (
+        <>
+          {look === 1 && <Paper doc={doc} />}
+          {look === 2 && <ThinkingFirst doc={doc} />}
+          {look === 3 && <Cards doc={doc} />}
+          {look === 4 && <SourcesMap doc={doc} lit={lit} />}
+          <div style={{ display: "grid", gap: 16, padding: "16px 16px 0", maxWidth: 980 }}>
+            <Models />
+            {look !== 4 && <section className="rs-pane" style={{ padding: 16 }}><SourceList lit={lit} /></section>}
+            <Glossary />
+            <NextQueue />
+          </div>
+        </>
+      )}</LibraryProvider>
     </div>
   );
 }
@@ -48,10 +59,9 @@ const srcOf = (doc: ResearchDoc, id: string) => doc.sources.find((s) => s.id ===
 function Body({ s, doc, numbered }: { s: Section; doc: ResearchDoc; numbered?: Map<string, number> }) {
   return (
     <>
-      <p className={s.status === "writing" ? "rs-writing" : undefined} style={{ lineHeight: 1.65, margin: "6px 0 8px", fontSize: 14.5 }}>
-        {s.body}
-        {numbered && [...new Set(s.claims.flatMap((c) => c.sources))].map((id) => <sup key={id} style={{ color: "var(--accent)", marginLeft: 2 }}>[{numbered.get(id)}]</sup>)}
-      </p>
+      <TermText text={s.body} className={s.status === "writing" ? "rs-writing" : undefined} />
+      {numbered && <div>{[...new Set(s.claims.flatMap((c) => c.sources))].map((id) => <sup key={id} style={{ color: "var(--accent)", marginRight: 3 }}>[{numbered.get(id)}]</sup>)}</div>}
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginBottom: 4 }}><SectionQuotes claims={s.claims.flatMap((c) => c.id ?? [])} sources={s.claims.flatMap((c) => c.sources)} /></div>
       {!numbered && <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>{[...new Set(s.claims.flatMap((c) => c.sources))].map((id) => <SourceChip key={id} s={srcOf(doc, id)} />)}</div>}
     </>
   );
@@ -135,12 +145,10 @@ function Cards({ doc }: { doc: ResearchDoc }) {
 }
 
 /** Look 4: numbered citations in the text; the sources list shows how much leans on each. */
-function SourcesMap({ doc }: { doc: ResearchDoc }) {
-  const use = sourceUse(doc);
+function SourcesMap({ doc, lit }: { doc: ResearchDoc; lit?: string }) {
   const numbered = new Map<string, number>(doc.sources.map((s, i) => [s.id, i + 1]));
-  const max = Math.max(1, ...use.map((u) => u.uses));
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 320px", gap: 16, padding: "0 16px" }}>
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(320px,400px)", gap: 16, padding: "0 16px" }}>
       <article className="rs-pane" style={{ padding: "20px 28px" }}>
         {doc.sections.map((s) => (
           <section key={s.id} data-section={s.id} className="rs-in" style={{ marginBottom: 14 }}>
@@ -150,23 +158,10 @@ function SourcesMap({ doc }: { doc: ResearchDoc }) {
         ))}
         <Closing doc={doc} style={{ marginTop: 18 }} />
       </article>
-      <aside className="rs-pane" style={{ padding: 12, alignSelf: "start", position: "sticky", top: 8 }}>
-        <div className="rs-h" style={{ fontSize: 13, marginBottom: 8 }}>Sources ({doc.sources.length})</div>
-        <div style={{ display: "grid", gap: 6 }}>
-          {use.map(({ source, uses }) => <SourceRow key={source.id} s={source} n={numbered.get(source.id) ?? 0} uses={uses} max={max} />)}
-        </div>
+      <aside className="rs-pane" style={{ padding: 12, alignSelf: "start", position: "sticky", top: 8, maxHeight: "calc(100vh - 150px)", overflow: "auto" }}>
+        <SourceList lit={lit} />
       </aside>
     </div>
   );
 }
 
-function SourceRow({ s, n, uses, max }: { s: Source; n: number; uses: number; max: number }) {
-  return (
-    <a href={s.url || undefined} target="_blank" rel="noreferrer noopener" data-source={s.id} style={{ display: "grid", gridTemplateColumns: "22px 1fr", gap: 6, textDecoration: "none", color: "var(--fg)" }}>
-      <b style={{ color: "var(--accent)", fontSize: 12 }}>{n}</b>
-      <span style={{ fontSize: 12.5 }}>{s.title} <span style={{ color: "var(--fg-faint)" }}>· {s.publisher}</span>
-        <span style={{ display: "block", height: 3, borderRadius: 2, marginTop: 3, width: `${(uses / max) * 100}%`, minWidth: 3, background: "var(--accent)" }} />
-      </span>
-    </a>
-  );
-}

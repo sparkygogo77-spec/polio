@@ -5,9 +5,11 @@
  * decorated, opens what can be made. Four takes on the arrangement (P1-P4), one press each, until J keeps one.
  */
 import * as React from "react";
+import { openPage } from "@/core/shell/workspacePages";
 import {
   AppWindow, Box, Brush, Clapperboard, Dna, Flame, Gem, Globe, Image as ImageIcon, Lamp, Map as MapIcon, Menu, MonitorDot, Music, Plus,
   Settings2, SquareTerminal, Volume2, Wand2, X,
+  BookOpen,
 } from "lucide-react";
 import { useBuilds, kindOf } from "@/features/builds/store";
 import { focusFloating } from "@/features/models/float/store";
@@ -35,7 +37,7 @@ export const setProjectTake = (take: ProjectTake) => { useProjectsTier.setState(
 const toggleNew = () => useProjectsTier.setState((s) => ({ newOpen: !s.newOpen }));
 
 const PICS: Record<string, React.ComponentType<{ size?: number }>> = {
-  lantern: Lamp, mod: Gem, site: Globe, builder: AppWindow, console: SquareTerminal, tray: MonitorDot,
+  lantern: Lamp, mod: Gem, site: Globe, builder: AppWindow, console: SquareTerminal, tray: MonitorDot, research: BookOpen,
   model: Box, animation: Clapperboard, sound: Volume2, vfx: Wand2, menu: Menu, settings: Settings2, texture: Brush, music: Music,
   item: Gem, world: MapIcon, poster: ImageIcon, fire: Flame, mob: Dna,
 };
@@ -47,6 +49,7 @@ function openProject(p: HubProject) {
   /* A mod opens its own page here in Home (brief item 2); its files stay in the C-Panel's Files too. */
   if (kind === "mod") { openInterface(null); return openMod(id); }
   if (kind === "site") return leaveHome(() => { focusFloating(null); void useBuilds.getState().open(id); });
+  if (id === "research") return leaveHome(() => openPage("/research"));
   if (id === "builder") return leaveHome(() => focusFloating(null));
   /* 🏠 HOMEFIX item 4: the Console helper and the tray icon open their own page here, not what was under Home. */
   if (id === "console" || id === "tray") { openMod(null); return openInterface(id); }
