@@ -7,7 +7,7 @@ export function researchDir(): string {
   return process.env.RESEARCH_DIR || join(process.cwd(), "..", "handovers", "open", "research");
 }
 
-export type ResearchRow = { id: string; kind: ResearchDoc["kind"]; title: string; status: ResearchDoc["status"]; updatedAt: number; progress: number; by?: ResearchDoc["by"] };
+export type ResearchRow = { id: string; kind: ResearchDoc["kind"]; title: string; status: ResearchDoc["status"]; updatedAt: number; progress: number; by?: ResearchDoc["by"]; question?: string; thesis?: string };
 
 export function readResearch(dir: string, id: string): ResearchDoc | null {
   const safe = safeId(id);
@@ -23,7 +23,7 @@ export function listResearch(dir: string): ResearchRow[] {
   const rows: ResearchRow[] = [];
   for (const n of names) {
     const doc = readResearch(dir, n.slice(0, -5));
-    if (doc) rows.push({ id: doc.id, kind: doc.kind, title: doc.title, status: doc.status, updatedAt: doc.updatedAt, progress: progressOf(doc), by: doc.by });
+    if (doc) rows.push({ id: doc.id, kind: doc.kind, title: doc.title, status: doc.status, updatedAt: doc.updatedAt, progress: progressOf(doc), by: doc.by, question: doc.question, thesis: doc.closing.thesis });
   }
   return rows.sort((a, b) => b.updatedAt - a.updatedAt);
 }

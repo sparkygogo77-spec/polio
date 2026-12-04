@@ -15,8 +15,21 @@
 
 export type ThoughtKind = "plan" | "search" | "read" | "found" | "doubt" | "wrote" | "check";
 export type Thought = { at: number; kind: ThoughtKind; text: string; fills?: string; sources?: string[]; learn?: string };
-export type Source = { id: string; title: string; url: string; publisher?: string; date?: string; note?: string };
-export type Claim = { text: string; sources: string[] };
+export type Stance = "supports" | "contradicts" | "complicates" | "neutral";
+export type Excerpt = { id: string; text: string; where: string; claims: string[] };
+export type Reach = { level: number; audiences: string[]; evidence: string; measured: boolean };
+export type Source = {
+  id: string; title: string; url: string; publisher?: string; date?: string; note?: string;
+  /* v2 (handovers/open/research-format-v2.md): every one optional. */
+  published?: string; publishedGuess?: boolean; publisherKind?: string; gist?: string; forYou?: string;
+  stance?: Stance; stanceOn?: string; stanceWhy?: string; reach?: Reach; excerpts?: Excerpt[];
+};
+export type Premise = { id: string; text: string };
+export type Term = { id: string; term: string; aliases: string[]; def: string; field: string; see: string[]; sources: string[] };
+export type Score = { bench: string; value: number; unit: string; source: string };
+export type Model = { id: string; name: string; maker: string; released: string; scores: Score[]; sources: string[]; note: string };
+export type NextQuestion = { question: string; why: string };
+export type Claim = { id?: string; text: string; sources: string[] };
 export type Section = { id: string; heading: string; body: string; claims: Claim[]; status: "planned" | "writing" | "done" };
 export type TimelineEvent = {
   id: string; year: number; end?: number; date?: string; title: string; body: string;
@@ -54,6 +67,10 @@ export type ResearchDoc = {
   eras: { id: string; name: string; from: number; to: number }[];
   matrix: Matrix;
   closing: Closing;
+  premises: Premise[];
+  glossary: Term[];
+  models: Model[];
+  next: NextQuestion[];
 };
 
 export const MATRIX_DEFAULT: Matrix = { scale: "time", group: "era", depth: 3, axis: "down" };
@@ -78,6 +95,21 @@ export function safeId(id: unknown): string {
   return /^[a-z0-9][a-z0-9-]{0,80}$/i.test(s) ? s : "";
 }
 
+/** A source's v2 fields, only the ones it has, so an old report comes through as it was. */
+function sourceExtras(s: Record<string, unknown>): Partial<Source> {
+  const r = obj(s.reach);
+  const excerpts = arr(s.excerpts).map(obj).filter((x) => str(x.text)).map((x, i) => ({ id: str(x.id, `x${i + 1}`), text: str(x.text), where: str(x.where), claims: ids(x.claims) }));
+  const all: Partial<Source> = {
+    published: str(s.published) || undefined, publishedGuess: s.publishedGuess === true || undefined,
+    publisherKind: str(s.publisherKind) || undefined, gist: str(s.gist) || undefined, forYou: str(s.forYou) || undefined,
+    stance: pick<Stance | "">(s.stance, ["supports", "contradicts", "complicates", "neutral"], "") || undefined,
+    stanceOn: str(s.stanceOn) || undefined, stanceWhy: str(s.stanceWhy) || undefined,
+    reach: typeof r.level === "number" ? { level: Math.max(1, Math.min(5, Math.round(num(r.level, 1)))), audiences: ids(r.audiences), evidence: str(r.evidence), measured: r.measured !== false } : undefined,
+    excerpts: excerpts.length ? excerpts : undefined,
+  };
+  return Object.fromEntries(Object.entries(all).filter(([, v]) => v !== undefined));
+}
+
 /** Whatever the chat wrote, made whole: missing parts get defaults, bad parts are dropped, never thrown. */
 export function readDoc(raw: unknown): ResearchDoc | null {
   const o = obj(raw);
@@ -87,6 +119,7 @@ export function readDoc(raw: unknown): ResearchDoc | null {
   const c = obj(o.closing);
   const sources: Source[] = arr(o.sources).map(obj).filter((s) => safeId(s.id)).map((s) => ({
     id: str(s.id), title: str(s.title, str(s.url)), url: safeUrl(s.url), publisher: str(s.publisher) || undefined, date: str(s.date) || undefined, note: str(s.note) || undefined,
+    ...sourceExtras(s),
   }));
   return {
     version: 1,
@@ -104,7 +137,7 @@ export function readDoc(raw: unknown): ResearchDoc | null {
     })),
     sections: arr(o.sections).map(obj).filter((s) => safeId(s.id)).map((s) => ({
       id: str(s.id), heading: str(s.heading), body: str(s.body), status: pick(s.status, ["planned", "writing", "done"] as const, "done"),
-      claims: arr(s.claims).map(obj).filter((k) => str(k.text)).map((k) => ({ text: str(k.text), sources: ids(k.sources) })),
+      claims: arr(s.claims).map(obj).filter((k) => str(k.text)).map((k) => ({ ...(str(k.id) ? { id: str(k.id) } : {}), text: str(k.text), sources: ids(k.sources) })),
     })),
     sources,
     events: arr(o.events).map(obj).filter((e) => safeId(e.id) && typeof e.year === "number").map((e) => ({
@@ -121,6 +154,15 @@ export function readDoc(raw: unknown): ResearchDoc | null {
       axis: pick(m.axis, ["down", "across", "deep"] as const, MATRIX_DEFAULT.axis),
     },
     closing: { summary: str(c.summary), consensus: str(c.consensus), thesis: str(c.thesis) },
+    premises: arr(o.premises).map(obj).filter((p) => str(p.id) && str(p.text)).map((p) => ({ id: str(p.id), text: str(p.text) })),
+    glossary: arr(o.glossary).map(obj).filter((t) => safeId(t.id) && str(t.term)).map((t) => ({
+      id: str(t.id), term: str(t.term), aliases: ids(t.aliases), def: str(t.def), field: str(t.field), see: ids(t.see), sources: ids(t.sources),
+    })),
+    models: arr(o.models).map(obj).filter((x) => safeId(x.id) && str(x.name)).map((x) => ({
+      id: str(x.id), name: str(x.name), maker: str(x.maker), released: str(x.released), note: str(x.note), sources: ids(x.sources),
+      scores: arr(x.scores).map(obj).filter((k) => str(k.bench) && str(k.source) && typeof k.value === "number").map((k) => ({ bench: str(k.bench), value: num(k.value), unit: str(k.unit), source: str(k.source) })),
+    })),
+    next: arr(o.next).map(obj).filter((n) => str(n.question)).map((n) => ({ question: str(n.question), why: str(n.why) })),
   };
 }
 

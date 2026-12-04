@@ -20,11 +20,12 @@ export const research = defineFeature({
   tags: ["research", "report", "timeline", "sources"],
   /* 🪟 WORKSPACE4 (J, 1 Dec): all three open as tabs beside the coordinator, closable, Mark up on them (`workspace`). */
   routes: [
-    { path: "/research", component: ResearchHome, title: "Research", workspace: true },
+    { path: "/research", component: ResearchHome, title: "Library", workspace: true },
     { path: "/research/:id", component: ReportPage, title: "Report", fullBleed: true, workspace: true },
     { path: "/timeline/:id", component: TimelinePage, title: "Timeline", fullBleed: true, workspace: true },
   ],
-  nav: [{ label: "Research", href: "/research", icon: BookOpen, group: "Studio", placement: "top" }],
+  /* 🏛 LIBRARY (J, 4 Dec): no nav entry of its own; it opens from its project card on Home. */
+  nav: [],
   commands: [
     { id: "research.open", label: "Open research reports and timelines", group: "Navigate", icon: BookOpen, keywords: ["research", "report", "timeline", "sources"], run: (c) => c.navigate("/research") },
   ],

@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-04T00:45:00Z",
+  "added": [
+    {
+      "words": "Research is a project on Home: your reports open in the workspace, sources show who, when and which way they point, quoted passages and linked terms open in place",
+      "where": "[data-hub-project=\"ui:research\"]",
+      "open": [],
+      "in": "Home",
+      "explain": "Excerpt means the quoted paragraph a claim rests on; glossary means the list of terms."
+    }
+  ],
+  "removed": []
+}

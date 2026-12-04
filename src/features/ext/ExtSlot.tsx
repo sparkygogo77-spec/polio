@@ -14,11 +14,11 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { ExtBench } from "./ExtBench";
 import { ExtPanel } from "./ExtPanel";
-import { lookOf, SIZE_W, STATE_COLOUR, useExt, useExtPoll, useLooks, type ExtAgent } from "./extData";
+import { isConnected, lookOf, SIZE_W, STATE_COLOUR, useExt, useExtPoll, useLooks, type ExtAgent } from "./extData";
 
 export function ExtColumns({ stacked }: { stacked?: boolean }) {
   useExtPoll();
-  const agents = useExt((s) => s.agents);
+  const agents = useExt((s) => s.agents).filter(isConnected);
   const reached = useExt((s) => s.reached);
   const looks = useLooks((s) => s.looks);
   const [bench, setBench] = React.useState(false);
@@ -36,7 +36,7 @@ const stepWord = (a: ExtAgent) => (a.state === "working" && a.steps ? `${a.step}
 
 export function ExtDock({ Stage }: { Stage: React.ComponentType<{ wide: boolean; children: React.ReactNode }> }) {
   useExtPoll();
-  const agents = useExt((s) => s.agents);
+  const agents = useExt((s) => s.agents).filter(isConnected);
   const reached = useExt((s) => s.reached);
   const looks = useLooks((s) => s.looks);
   const [open, setOpen] = React.useState<string | null>(null);
