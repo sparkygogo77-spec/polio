@@ -13,6 +13,7 @@
 import * as React from "react";
 import { Box, ChevronDown, ChevronRight, ChevronsDownUp, Plus, Send, Trash2, X } from "lucide-react";
 import type { Guest } from "@/features/creatures/guest";
+import { clipLine, clipReadout, type ClipNow } from "@/features/creatures/moveTune";
 import { promptText } from "@/features/creatures/herd";
 import { MOODS, type Mood, type Status } from "@/features/creatures/status";
 import type { Scene } from "@/features/creatures/scenes";
@@ -332,6 +333,17 @@ export function paneClips<T extends { name: string }>(clips: readonly T[], moves
   return { shown: clips.filter((c) => !moves.includes(c.name)), moves: clips.filter((c) => moves.includes(c.name)).map((c) => c.name) };
 }
 
+/** 🏃 MOBMOVE (J: "I cant tell if they are all doing the same animation or not"): who plays what, in one line. */
+function ClipSummary({ sb, stage }: { sb: Sandbox; stage: () => ModelStage | null }) {
+  const all: ClipNow[] = [];
+  const st = stage(), L = st?.life, a = L?.base, main = sb.members.find((x) => x.id === "main") ?? sb.members[0];
+  if (L && a && main) all.push({ name: main.name, clip: L.baseName, rate: a.getEffectiveTimeScale() * (st?.paceNow() ?? 1), time: a.time, duration: a.getClip().duration });
+  for (const m of sb.members) { const g = m.id === "main" ? null : sb.guest(m.id); if (g) all.push(g.clipNow()); }
+  if (!all.length) return null;
+  const r = clipReadout(all);
+  return <span data-clip-summary={r.same ? "same" : "different"} title={r.lines.join("\n")} style={{ color: DIM }}>{all.length > 1 ? `${r.summary} · ${all[0]!.name}: ${r.lines[0]}` : `Clip: ${r.lines[0]}`}</span>;
+}
+
 /** One guest's behaviour pane: its picture (Swap), Remove, the verdict, J's words, its own size and pace, its clips. */
 function GuestPane({ sb, id, s, onSwap, swapping }: { sb: Sandbox; id: string; s: ReturnType<typeof useSwapList>; onSwap: () => void; swapping: boolean }) {
   const m = sb.members.find((x) => x.id === id)!;
@@ -363,6 +375,7 @@ function GuestPane({ sb, id, s, onSwap, swapping }: { sb: Sandbox; id: string; s
           <StatusGrid s={st.status} who={id} onMood={(md) => g.setMood(md)} onRevive={() => g.revive()} />
           {/* 🗂 PANE3: its thoughts and scenes are the "Thinking & scenes" section (`pane/creature.tsx` mindSection) */}
           <span data-behaviour-now="" style={{ color: INK }}>Doing now: <b>{st.state === "dead" ? "dead" : st.state === "fall" ? "falling" : now ? clipWords(now.name) : st.state === "move" ? "walking" : "nothing playing"}</b>{st.water ? <span style={{ color: DIM }}> · {st.inWater ? "in water" : "out of water"}</span> : null}</span>
+          <span data-clip-now="" style={{ color: DIM }}>Clip: {clipLine(g.clipNow())}</span>
           {g.breath && st.inWater && !st.water ? <span data-guest-air={g.breath.bubbles} style={{ color: g.breath.air > 0 ? DIM : "#ff8a8a" }}>Air: {"●".repeat(g.breath.bubbles)}{"○".repeat(10 - g.breath.bubbles)}{g.breath.air <= 0 ? " · drowning" : ""}</span> : null}
           {list.moves.length ? <span data-guest-moves={list.moves.length} style={{ color: DIM }}>Moves by itself with {list.moves.map(clipWords).join(", ")}; click the ground to send it there.</span> : null}
           <details data-all-clips="" style={{ color: DIM }}><summary style={{ cursor: "pointer" }}>All clips · {st.clips.length}</summary>
@@ -411,6 +424,7 @@ export function BehaviourPane({ name, animals, swap, stage, onStep, sandbox }: {
         onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
         {sandbox ? <SandboxStrip sb={sandbox} s={s} adding={adding} onAdd={() => { setAdding(!adding); setSwapping(null); setPicking(false); }}
           swapOpen={picking ? "main" : swapping} onSwap={(id) => { setAdding(false); if (id === "main") { if (s && swap) setPicking(!picking); } else setSwapping(swapping ? null : id); }} /> : null}
+        {sandbox ? <ClipSummary sb={sandbox} stage={stage} /> : null}
         <PaneLayout c={{ stage, sandbox, sel, world, tick, parts: { creature: () => creature(), take: () => take(), mind: () => mind(), behaviour: () => behaviour() } }} />
       </div>
     </>
