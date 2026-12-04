@@ -20,6 +20,7 @@ import {
 } from "@/core/shell/workspacePages";
 import { ringShown, ringSpot, ringStyle, ringWheel, useRingKeys } from "@/core/ui/focusRing";
 import { openDock, useAgents } from "../store";
+import { Workspace } from "@/features/studio/Workspace";
 
 /** The page a tab shows, drawn by its route's own component. */
 function PageBody({ path }: { path: string }) {
@@ -89,8 +90,10 @@ export function PagesHost() {
   const ring = tabs.length >= 2;
   return (
     <section data-workspace-pages="" aria-label="Pages in the workspace"
-      style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: "var(--console-h, 0px)", zIndex: 46, display: "flex", flexDirection: "column", background: "var(--bg)", color: "var(--fg)" }}>
-      <div role="tablist" data-workspace-tabs="" style={{ display: "flex", gap: 4, padding: "6px 8px 0", borderBottom: "1px solid var(--border, rgba(255,255,255,0.12))", overflowX: "auto", flex: "none" }}>
+      style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: "var(--console-h, 0px)", zIndex: 46, display: "flex", flexDirection: "column", background: "#06030c", color: "var(--fg)" }}>
+      {/* 📄 PAPERVIEW (J, 4 Dec: "like all workspaces should"): the board's own nebula under every page, never a page of its own. */}
+      <Workspace />
+      <div role="tablist" data-workspace-tabs="" style={{ position: "relative", display: "flex", gap: 4, padding: "6px 8px 0", borderBottom: "1px solid var(--border, rgba(255,255,255,0.12))", overflowX: "auto", flex: "none" }}>
         {tabs.map((t) => {
           const on = t.path === front.path;
           return (
@@ -123,7 +126,7 @@ export function PagesHost() {
           );
         }) : null}
         <div key={front.path} data-workspace-page={front.path} data-workspace-owner={front.owner || undefined} data-ring-spot={ring ? 0 : undefined}
-          style={ring ? { ...ringStyle(0), position: "absolute", overflow: "auto", background: "var(--bg)", borderRadius: 12, border: "1px solid var(--border, rgba(255,255,255,0.14))", boxShadow: "0 18px 60px rgba(0,0,0,.45)" } : { position: "absolute", inset: 0, overflow: "auto" }}>
+          style={ring ? { ...ringStyle(0), position: "absolute", overflow: "auto", borderRadius: 12, border: "1px solid var(--border, rgba(255,255,255,0.14))", boxShadow: "0 18px 60px rgba(0,0,0,.45)" } : { position: "absolute", inset: 0, overflow: "auto" }}>
           <WorkspacePageContext.Provider value={front.path}>
             <PageBody path={front.path} />
           </WorkspacePageContext.Provider>

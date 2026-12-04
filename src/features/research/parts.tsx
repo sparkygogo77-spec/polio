@@ -11,6 +11,12 @@ export const bandColour = (i: number, a = 1) => `oklch(0.78 0.14 ${(200 + i * 67
 export const CSS = `
 .rs-page{min-height:100%;color:var(--fg);font-size:calc(14px*var(--font-scale));}
 .rs-page *{box-sizing:border-box}
+.rs-desk{height:100%;display:flex;justify-content:center;padding:14px 18px;min-height:0}
+.rs-sheet{width:100%;max-width:1180px;max-height:100%;overflow:auto;align-self:flex-start;container-type:inline-size;border:1px solid var(--border);border-radius:14px;background:oklch(0.14 0.02 var(--void-h) / .78);box-shadow:0 18px 60px rgba(0,0,0,.55),0 0 24px oklch(0.7 0.12 var(--accent-h) / .08)}
+.rs-float{display:flex;flex-direction:column;overflow:hidden;min-width:340px;min-height:240px;border:1px solid var(--border);border-radius:14px;background:oklch(0.13 0.02 var(--void-h) / .94);box-shadow:0 18px 60px rgba(0,0,0,.6)}
+.rs-float .rs-desk{display:block;padding:0}
+.rs-float .rs-sheet{max-height:none;overflow:visible;border:0;box-shadow:none;background:none;border-radius:0}
+.rs-float [data-columns]{grid-template-columns:minmax(0,1fr)!important}
 .rs-page ::-webkit-scrollbar{width:6px;height:0}
 .rs-page ::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
 .rs-pane{border:1px solid var(--border);border-radius:10px;background:oklch(0.15 0.02 var(--void-h) / .72);box-shadow:0 0 24px oklch(0.7 0.12 var(--accent-h) / .06)}
