@@ -15,6 +15,13 @@
       "open": [],
       "in": "Research report",
       "explain": "Dock means fixed to one side."
+    },
+    {
+      "words": "Ask for research: a big box on the Research home for a long note and pictures, with a list of what you asked and how far each one is",
+      "where": "[data-ask-paper]",
+      "open": [],
+      "in": "Research home",
+      "explain": "Send goes to the coordinator."
     }
   ],
   "removed": []

@@ -48,6 +48,8 @@ export type Matrix = {
 export type Closing = { summary: string; consensus: string; thesis: string };
 
 export type ResearchDoc = {
+  /** Which of J's asks this report answers. */
+  ask?: string;
   version: 1;
   kind: "report" | "timeline";
   id: string;
@@ -125,6 +127,8 @@ export function readDoc(raw: unknown): ResearchDoc | null {
     version: 1,
     kind: o.kind === "timeline" ? "timeline" : "report",
     id,
+    /* 📄 PAPERVIEW: which of J's asks this report answers (optional). */
+    ...(safeId(o.ask) ? { ask: str(o.ask) } : {}),
     title: str(o.title, id),
     subject: str(o.subject),
     question: str(o.question),
