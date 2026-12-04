@@ -16,6 +16,7 @@ import { addRef, removeRef, smallJpeg, useRefs, type ModelRef } from "./refs";
 import { createPortal } from "react-dom";
 import { FOV_MAX, FOV_MIN, keptFov } from "@/features/playtest/fov";
 import { PlayHotbar } from "@/features/play/PlayBar";
+import { ChargePane } from "./hub/pane/charge";
 import type { Control } from "@/features/play/hotbar";
 import { openMarkup, useMarkup } from "@/features/markup/store";
 
@@ -250,7 +251,7 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
           ) : null}
           {(() => {
             const host = stage()?.renderer.domElement.parentElement;
-            return host && play.on ? <PlayHotbar host={host} read={readHotbar} press={(i) => stage()?.playKit()?.slot(i)} /> : null;
+            return host && play.on ? <><PlayHotbar host={host} read={readHotbar} press={(i) => stage()?.playKit()?.slot(i)} /><ChargePane host={host} rig={() => stage()?.chargeRig() ?? null} /></> : null;
           })()}
           {/* 🎞 ANIMAUDIT (J, 3 Dec, on where the cursor is after Esc: "Pick: C. make this the right click menu instead and
               it should put me in cursor mode"): a right press while you play frees the mouse and puts the common buttons

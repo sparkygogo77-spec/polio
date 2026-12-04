@@ -10,6 +10,7 @@ import { PlaceWorld } from "../placeWorld";
 import { tagSpot } from "@/features/creatures/guest";
 import { Flyer, type FlyMode } from "../fly";
 import { PlayKit, type Creature } from "@/features/play/kit";
+import { ChargeRig } from "@/features/play/chargeRig";
 import type { Control } from "@/features/play/hotbar";
 import { chosenFov, keepFov, keptFov } from "@/features/playtest/fov";
 import { type FollowCode, EYE, type CarriedView, FIRST_FOV, ARM_PART, bodyOf, HEAD_PART, HEAD_SIZE, isEffect, THIRD } from "./common";
@@ -117,6 +118,24 @@ export function playDress(this: ModelStage) {
   if (this.ringGroup) this.ringGroup.visible = !hide;
   for (const c of this.scene.children) if (c.name === "sim_senses") c.visible = !hide;
 }
+/** 🏮 CHARGE: after the look is set and before the world is drawn: the charge rig poses the player and lantern. */
+export function chargeFrame(this: ModelStage) {
+  const f = this.flyer, kit = kits.get(this), playing = !!f?.on && f.play && !!kit;
+  let rig = charges.get(this);
+  if (!rig && playing) {
+    rig = new ChargeRig(this.scene, this.camera);
+    charges.set(this, rig);
+    rig.wake = () => { this.isDirty = true; if (!this.raf) this.wakeLoop(); };
+  }
+  if (!rig) return;
+  if (f) { const r = rig; f.charge = playing ? (down) => r.button(down) : null; }
+  if (rig.frame(playing ? { kit: kit!, flyer: f!, motes: this.shade?.motes ?? null } : null)) rig.wake();
+}
+/** 🏮 CHARGE: after the world: the hand pass. */
+export function chargeOverlay(this: ModelStage) { charges.get(this)?.overlay(this.renderer); }
+/** 🏮 CHARGE: the rig, for the pane and tests. */
+export function chargeRig(this: ModelStage): ChargeRig | null { return charges.get(this) ?? null; }
+const charges = new WeakMap<ModelStage, ChargeRig>();
 const kits = new WeakMap<ModelStage, PlayKit>();
 const lastFrame = new WeakMap<ModelStage, number>();
 const controlHandlers = new WeakMap<ModelStage, (c: Control) => void>();

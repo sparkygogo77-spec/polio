@@ -17,6 +17,8 @@ export function flyHooks(c: HookCtx) {
     playFov: (id: string, v: number) => live.get(id)?.stage.setPlayFov(v) ?? null,
     playRings: (id: string, on: boolean) => live.get(id)?.stage.setPlayRings(on),
     /* ✋ PLAYHAND (tests/playhand-live.mjs): the hand, item and blocks; a hotbar key; the mouse buttons; where you look. */
+    charge: (id: string) => live.get(id)?.stage.chargeRig()?.state() ?? null,
+    chargeButton: (id: string, down: boolean) => { const st = live.get(id)?.stage; const took = st?.chargeRig()?.button(down) ?? false; st?.rest(false); return took; },
     playHand: (id: string) => live.get(id)?.stage.playHand() ?? null,
     playSlot: (id: string, i: number) => live.get(id)?.stage.playKit()?.slot(i) ?? null,
     playAttack: (id: string, down: boolean) => { const st = live.get(id)?.stage; st?.playKit()?.attack(down); st?.rest(false); return !!st; },

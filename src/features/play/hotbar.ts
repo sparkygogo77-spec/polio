@@ -48,6 +48,8 @@ export function slotOfCode(code: string): number {
 export class Hotbar {
   item = 0;
   selected = 0;
+  /** 🏮 CHARGE: take this item in hand (an id not in the list leaves it as it is). */
+  pick(id: string) { const i = ITEMS.findIndex((x) => x.id === id); if (i >= 0) this.item = i; }
   get held(): HeldItem { return ITEMS[this.item]!; }
   /** A press of slot `i` (0-based). Returns the control to run; every press of slot 1 moves to the next item. */
   press(i: number): Control | null {
