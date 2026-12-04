@@ -1,0 +1,13 @@
+{
+  "commit": "lane",
+  "at": "2026-12-04T02:00:00Z",
+  "added": [
+    {
+      "words": "Lantern charging in Play: hold right click with the lantern to charge it, see it first person or over your shoulder, and set it with the slim Charge pane's sliders",
+      "where": "[data-charge-pane]",
+      "open": ["[data-model-game]"],
+      "in": "Builder"
+    }
+  ],
+  "removed": []
+}

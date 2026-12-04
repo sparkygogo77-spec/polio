@@ -206,7 +206,7 @@ export class LabRig implements PlayRider {
   readonly handCam = new THREE.PerspectiveCamera(HAND_FOV, 1, 0.02, 50);
   /** The lantern's light in the world (Play's blocks) and its twin in the hand pass. */
   readonly light = new THREE.PointLight(0xffb060, 0, 14, 2);
-  private handLight = new THREE.PointLight(0xffb060, 0, 3, 2);
+  readonly handLight = new THREE.PointLight(0xffb060, 0, 3, 2);
   readonly cLight = new THREE.PointLight(HARD_LIGHT.getHex(), 0, 14, 2);
   private armR: THREE.Group;
   private armL: THREE.Group;
@@ -230,6 +230,9 @@ export class LabRig implements PlayRider {
   private gripTpTurn = new THREE.Quaternion();
   private gripTpPos = new THREE.Vector3();
   hang = true;
+  /** 🏮 CHARGE: the caller's 3rd-person camera (player space) over the take's own, and a move of the item in a left-hand grip. */
+  camAt: [V3, V3] | null = null;
+  readonly nudge = { p: new THREE.Vector3(), turn: 0 };
   private itemHand: "R" | "L" = "R";
   private fpGripS = 0.6;
   private fpHangS: number | null = null;
@@ -315,6 +318,9 @@ export class LabRig implements PlayRider {
   }
 
   setView(v: View) { this.view = v; }
+
+  /** 🏮 CHARGE: the lantern's light colour, on both lamps and the item's own glow. */
+  tint(hex: string) { this.light.color.set(hex); this.handLight.color.set(hex); for (const m of this.itemMats) m.emissive.set(hex); }
 
   /** Puts a model in both hands (one copy each), scaled to ITEM_HEIGHT with its bottom at the grip. */
   async setItem(url: string | null) {
@@ -485,9 +491,10 @@ export class LabRig implements PlayRider {
     this.body.visible = this.view === "tp";
     if (this.view === "tp") {
       const toWorld = (v: V3) => new THREE.Vector3(...v).applyAxisAngle(Y, this.yaw).add(this.body.position);
-      cam.position.copy(toWorld(this.takeCam[0]));
+      const at = this.camAt ?? this.takeCam;
+      cam.position.copy(toWorld(at[0]));
       cam.up.set(0, 1, 0);
-      cam.lookAt(toWorld(this.takeCam[1]));
+      cam.lookAt(toWorld(at[1]));
       cam.updateMatrixWorld();
     }
     this.handCam.aspect = cam.aspect;
@@ -510,7 +517,8 @@ export class LabRig implements PlayRider {
       const hs = (this.fpHangS ?? this.fpGripS) * this.kL;
       this.gripFp.scale.setScalar(hs);
       this.gripFpL.position.copy(this.handL.position).add(this.v.set(0.1 * this.kL, -ITEM_HEIGHT * hs * 0.92, 0));
-      this.gripFpL.rotation.set(D(10), D(RAISED_YAW), 0);
+      this.gripFpL.position.add(this.nudge.p);
+      this.gripFpL.rotation.set(D(10), D(RAISED_YAW + this.nudge.turn), 0);
       this.gripFp.position.set(0, 0, 0);
       this.gripFp.rotation.set(0, 0, 0);
       this.gripFpL.visible = this.armL.visible;
