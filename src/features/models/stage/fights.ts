@@ -8,7 +8,8 @@ import * as THREE from "three";
 import { type Blow } from "@/features/creatures/guest";
 import { contactOf, fleshGap, makeFighter, massOf, ringsOf, shakeAt, waveOf, type FightEvent, type Fighter, type ShakeMode } from "@/features/creatures/fight";
 import { type V3c } from "@/features/creatures/sensesContact";
-import { hit } from "@/features/creatures/status";
+import { hit, hitPart } from "@/features/creatures/status";
+import "@/features/creatures/massTune";
 import { type ReplayFrame } from "./common";
 import { ModelStage } from "../viewer";
 
@@ -39,7 +40,7 @@ export function mainFighter(this: ModelStage): Fighter | null {
 /** A blow on the first model: health, the knockback, and (not busy) it turns on the one that hit it. */
 export function hurtMain(this: ModelStage, by: number, blow?: Blow): boolean {
   if (blow?.hit) { this.mainKnock[0] += blow.hit.dir[0] * blow.hit.knock; this.mainKnock[1] += blow.hit.dir[1] * blow.hit.knock; }
-  this.hurt(by);
+  if (this.hurt(by) && blow?.hit) { const part = blow.part ?? nearestPart(this.root, blow.hit.at); if (part) hitPart(this.status, part, by); }
   if (!this.status.dead && blow && !this.mainTask && this.life) { this.attack("main", blow.from); this.mainWhy = `hit by ${blow.from}: fighting back`; }
   return this.status.dead;
 }
@@ -323,6 +324,36 @@ export function hurt(this: ModelStage, by = 4): boolean {
 }
 
 
+/** 🐘 MOBMASS: the named mesh whose middle is nearest where the blow landed (x, z). */
+function nearestPart(root: THREE.Object3D | null, at: readonly number[]): string | null {
+  let best: string | null = null, gap = Infinity;
+  const box = new THREE.Box3(), c = new THREE.Vector3();
+  root?.traverse((o) => {
+    if (!(o as THREE.Mesh).isMesh || !o.name) return;
+    box.setFromObject(o).getCenter(c);
+    const d = Math.hypot(c.x - at[0]!, c.z - at[1]!);
+    if (d < gap) { gap = d; best = o.name; }
+  });
+  return best;
+}
+
+/** 🐘 MOBMASS (J: "the damage box highlighted red should be the whole animal"): one box round all of it while hurt. */
+const hurtBoxes = new WeakMap<ModelStage, THREE.Box3Helper>();
+function hurtBox(stage: ModelStage, root: THREE.Object3D, red: number) {
+  let helper = hurtBoxes.get(stage);
+  if (red === 0) {
+    if (helper) { stage.scene.remove(helper); helper.dispose(); hurtBoxes.delete(stage); }
+    return;
+  }
+  if (!helper) {
+    helper = new THREE.Box3Helper(new THREE.Box3(), 0xff1a1a);
+    helper.name = "sim_hurt_box";
+    hurtBoxes.set(stage, helper);
+  }
+  if (helper.parent !== stage.scene) stage.scene.add(helper);
+  helper.box.setFromObject(root);
+}
+
 /** The red of a hurt, on every material of the model (put back as it was once the half second is over). */
 export function flashHurt(this: ModelStage) {
   const w = this.world;
@@ -339,6 +370,7 @@ export function flashHurt(this: ModelStage) {
       mat.emissiveIntensity = was.i + (1 - was.i) * red;
     }
   });
+  hurtBox(this, this.root, red);
   if (red === 0) { w.hurtAt = -1; w.reds.clear(); }
   this.dirty = true;
 }
