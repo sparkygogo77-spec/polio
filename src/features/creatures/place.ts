@@ -66,6 +66,12 @@ export function colourOf(name: string): string {
   return "#8a8a8a";
 }
 
+/** Tree trunks and giant mushrooms: solid, but not ground (nothing walks up a tree by walking). Stripped wood is building. */
+export function isTrunk(name: string): boolean {
+  const n = name.replace(/^minecraft:/, "").split("|")[0]!;
+  return !n.startsWith("stripped_") && /_log$|_wood$|_stem$|mushroom_block$/.test(n);
+}
+
 /** A decoded place: one byte per block (palette index), ordered y, z, x. */
 export class Place {
   readonly cells: Uint16Array;
@@ -97,11 +103,11 @@ export class Place {
   kind(i: number, j: number, k: number): Kind { return this.kinds[this.at(i, j, k)]!; }
   /** Sandbox y of place layer j (sea level is 0). */
   yOf(j: number): number { return j + this.f.y0 - this.f.sea; }
-  /** The ground's top (sandbox y of the top face of the highest solid block) at a sandbox spot; leaves and plants are not ground. */
+  /** The ground's top (sandbox y of the top face of the highest solid block) at a sandbox spot; leaves, plants and tree trunks are not ground. */
   groundAt(x: number, z: number): number {
     const i = Math.floor(x) + this.ox, k = Math.floor(z) + this.oz;
     const ci = Math.max(0, Math.min(this.f.w - 1, i)), ck = Math.max(0, Math.min(this.f.d - 1, k));
-    for (let j = this.f.h - 1; j >= 0; j--) if (this.kind(ci, j, ck) === "solid") return this.yOf(j) + 1;
+    for (let j = this.f.h - 1; j >= 0; j--) if (this.kind(ci, j, ck) === "solid" && !isTrunk(this.name(ci, j, ck))) return this.yOf(j) + 1;
     return this.yOf(0);
   }
   /** The top of anything (trees too) over a spot, sandbox y; for the camera. */

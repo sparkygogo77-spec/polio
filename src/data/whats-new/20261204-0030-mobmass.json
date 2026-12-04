@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-04T00:30:00Z",
+  "added": [
+    {
+      "words": "Sandbox creatures no longer walk up tree trunks, and a hit draws one red box round the whole animal",
+      "where": "[data-tune-toggle]",
+      "open": [],
+      "in": "Sandbox",
+      "explain": "Two weight settings (flattening, dragging through mountains) are in the Tune panel; nothing is flattened yet."
+    }
+  ],
+  "removed": []
+}
