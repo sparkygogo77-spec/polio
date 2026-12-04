@@ -180,35 +180,32 @@ export function Models() {
   const [bench, setBench] = useState<string>();
   const [picked, setPicked] = useState<string>();
   if (!doc.models.length) return null;
-  const on = bench && benches.includes(bench) ? bench : benches[0];
+  /* 📄 PAPERVIEW: one benchmark at a time from a list (the one most models were scored on first), as ranked bars. */
+  const count = (b: string) => doc.models.filter((m) => m.scores.some((x) => x.bench === b)).length;
+  const ranked = [...benches].sort((a, b) => count(b) - count(a));
+  const on = bench && benches.includes(bench) ? bench : ranked[0];
   const makers = [...new Set(doc.models.map((m) => m.maker))];
   const colour = (maker: string) => MAKER_COLOURS[makers.indexOf(maker) % MAKER_COLOURS.length]!;
-  const pts = doc.models.map((m) => ({ m, score: m.scores.find((s) => s.bench === on), t: Date.parse(m.released) })).filter((p) => p.score && Number.isFinite(p.t));
-  const t0 = Math.min(...pts.map((p) => p.t)), t1 = Math.max(...pts.map((p) => p.t));
-  const top = Math.max(1, ...pts.map((p) => p.score!.value)) * 1.15;
-  const x = (t: number) => 50 + (t1 === t0 ? 0.5 : (t - t0) / (t1 - t0)) * 520;
-  const y = (v: number) => 190 - (v / top) * 170;
+  const pts = doc.models.map((m) => ({ m, score: m.scores.find((s) => s.bench === on) })).filter((p) => p.score).sort((a, b) => b.score!.value - a.score!.value);
+  const top = Math.max(1, ...pts.map((p) => p.score!.value));
   const model = doc.models.find((m) => m.id === picked);
-  const unit = pts[0]?.score?.unit ?? "";
   return (
     <section className="rs-pane" data-models style={{ padding: 16 }}>
       <h2 className="rs-h" style={{ fontSize: 15, margin: "0 0 8px" }}>Models</h2>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginBottom: 6 }}>{benches.map((b) => <button key={b} type="button" className="rs-btn" aria-pressed={b === on} onClick={() => setBench(b)}>{b}</button>)}</div>
-      {!pts.length ? <div style={{ color: "var(--fg-muted)" }}>No scores recorded.</div> : (
-        <svg viewBox="0 0 620 220" style={{ width: "100%", maxWidth: 680 }} role="img" aria-label={`${on} by release date`}>
-          {[0, 0.5, 1].map((f) => <g key={f}><line x1={40} x2={600} y1={y(top * f)} y2={y(top * f)} stroke="var(--border)" /><text x={34} y={y(top * f) + 3} textAnchor="end" fontSize={10} fill="var(--fg-faint)">{Math.round(top * f)}{unit}</text></g>)}
-          {pts.map(({ m, score, t }) => (
-            <g key={m.id} data-point={m.id} tabIndex={0} role="button" onClick={() => setPicked(m.id)} onKeyDown={(e) => { if (e.key === "Enter") setPicked(m.id); }} style={{ cursor: "pointer" }}>
-              <title>{`${m.name} · ${m.maker} · ${score!.value}${score!.unit} · ${m.released}`}</title>
-              <circle cx={x(t)} cy={y(score!.value)} r={12} fill="transparent" />
-              <circle cx={x(t)} cy={y(score!.value)} r={picked === m.id ? 7 : 5} fill={colour(m.maker)} stroke="var(--elevated)" strokeWidth={2} />
-              <text x={x(t)} y={y(score!.value) - 10} textAnchor="middle" fontSize={11} fill="var(--fg)">{m.name}</text>
-              <text x={x(t)} y={208} textAnchor="middle" fontSize={10} fill="var(--fg-faint)">{shortDate({ published: m.released })}</text>
-            </g>
-          ))}
-        </svg>
-      )}
-      <div style={{ display: "flex", gap: 12, fontSize: 11.5, color: "var(--fg-muted)" }}>{makers.map((m) => <span key={m}><i style={{ display: "inline-block", width: 8, height: 8, borderRadius: 9, marginRight: 4, background: colour(m) }} />{m}</span>)}</div>
+      <label style={{ fontSize: 12, color: "var(--fg-muted)", display: "flex", gap: 6, alignItems: "center", marginBottom: 10 }}>Test
+        <select data-bench value={on} onChange={(e) => setBench(e.target.value)} className="rs-btn" style={{ background: "var(--elevated)", color: "var(--fg)", minWidth: 0, maxWidth: "100%" }}>
+          {ranked.map((b) => <option key={b} value={b}>{b} · {count(b)} model{count(b) === 1 ? "" : "s"}</option>)}
+        </select>
+      </label>
+      {!pts.length ? <div style={{ color: "var(--fg-muted)" }}>No scores recorded.</div> : pts.map(({ m, score }) => (
+        <button key={m.id} type="button" data-point={m.id} aria-pressed={picked === m.id} onClick={() => setPicked(m.id)} title={`${m.maker} · released ${shortDate({ published: m.released })}`}
+          style={{ all: "unset", cursor: "pointer", display: "grid", gridTemplateColumns: "minmax(0,160px) minmax(0,1fr) 64px", gap: 8, alignItems: "center", width: "100%", fontSize: 12.5, padding: "3px 0" }}>
+          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: picked === m.id ? 700 : 400 }}>{m.name}</span>
+          <span style={{ height: 10, borderRadius: 5, background: "rgba(255,255,255,.06)" }}><i style={{ display: "block", height: "100%", borderRadius: 5, width: `${(score!.value / top) * 100}%`, background: colour(m.maker) }} /></span>
+          <span style={{ textAlign: "right" }}>{score!.value}{score!.unit}</span>
+        </button>
+      ))}
+      <div style={{ display: "flex", gap: 12, fontSize: 11.5, color: "var(--fg-muted)", marginTop: 8 }}>{makers.map((m) => <span key={m}><i style={{ display: "inline-block", width: 8, height: 8, borderRadius: 9, marginRight: 4, background: colour(m) }} />{m}</span>)}</div>
       {model && (
         <div data-model-card style={{ marginTop: 8, fontSize: 12.5 }}>
           <b>{model.name}</b> {model.note}
