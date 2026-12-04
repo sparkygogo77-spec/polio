@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-04T00:30:00Z",
+  "added": [
+    {
+      "words": "Creatures: sliders for idle and look speed, stride length and step pace; swimmers go faster the farther they are sent; the pane says which clip each one plays",
+      "where": "[data-clip-summary]",
+      "open": [],
+      "in": "Sandbox",
+      "explain": "The sliders are in Tune, under Creature. A bigger creature now steps a little slower and covers more ground per step."
+    }
+  ],
+  "removed": []
+}

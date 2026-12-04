@@ -14,6 +14,7 @@ import { Mind, natureOf, type Choice } from "@/features/creatures/mind";
 import { makeSchools, stepFish } from "@/features/creatures/fish";
 import { bodyParts, clipFor, type Scene } from "@/features/creatures/scenes";
 import { actBy, deathClip, fastMove, moveFor, restBy, revive, speedBy, type Mood } from "@/features/creatures/status";
+import { MOVE_TUNE, strideCadence, swimFor } from "@/features/creatures/moveTune";
 import { groupKey } from "../clipGroups";
 import { type TakeTime, fpsOfTimes } from "./common";
 import type { ModelStage } from "../viewer";
@@ -462,13 +463,17 @@ export function doClip(this: ModelStage, name: string) {
   const L = this.life, c = this.world?.clips.find((x) => x.name === name);
   if (!L || !c) return;
   const kind = kindOf({ name, duration: c.duration, travel: [0, 0, 0] });
-  if (L.sort.moves.includes(name)) this.lifeMove(name);
+  if (L.sort.moves.includes(name)) { this.lifeMove(name); if (L.target) swimSet.add(L.target); }
   else if (L.sort.rests.includes(name) && kind !== "act") this.lifeRest(8, name);
   else this.layerClip(name);
   this.paused = false;
   this.dirty = true;
 }
 
+
+/* 🏃 MOBMOVE: targets whose swim was already chosen (by distance, or pressed in the pane). */
+const swimSet = new WeakSet<object>();
+const SWIM = /swim|paddle|glide|cruise|jet|propel|drift/i;
 
 /** Each frame: the brain walks, turns and rests the creature; acts come on their own now and then; the layers play on top. */
 export function stepLife(this: ModelStage, dt: number) {
@@ -479,19 +484,25 @@ export function stepLife(this: ModelStage, dt: number) {
     const p = w.base, dx = L.target[0] - p.x, dz = L.target[1] - p.z, far = Math.hypot(dx, dz);
     if (far < 1.2) this.lifeRest();
     else {
+      /* 🏃 MOBMOVE: a swimmer picks its swim by how far it is going, and slows as it nears. */
+      if (SWIM.test(L.baseName)) {
+        const swim = swimFor(L.sort.moves.filter((n) => SWIM.test(n)), L.sort.speed, far);
+        if (swim) { if (!swimSet.has(L.target)) { swimSet.add(L.target); if (swim.move !== L.baseName) this.setBase(swim.move); } L.speed = swim.speed * speedBy(this.status.mood); }
+      }
       /* J: "models should act according to their size": travel scales with the size, a big one turns slower. */
       const turn = turnTo(L.heading, Math.atan2(dx, dz)), most = (1.3 * t) / Math.sqrt(this.sized);
       L.heading += Math.max(-most, Math.min(most, turn));
       /* 🐊 CROCWALK (J: "its not moving to my thing"): near the spot it slows so its turning circle fits in what is left
          (most / t per second, so the circle is go / most): faster than that it circled the spot until it gave up. */
-      const go = Math.min(L.speed * this.sized * t * (Math.abs(turn) > 1.2 ? 0.35 : 1), most * far * 0.5);
+      const go = Math.min(strideCadence(this.sized, L.speed).speed * t * (Math.abs(turn) > 1.2 ? 0.35 : 1), most * far * 0.5);
       /* 🎞 ANIMAUDIT: its walk plays at the pace it really goes (enraged it went 1.35× with the walk at 1: sliding feet). */
-      { const natural = (L.sort.speed[L.baseName] ?? 0) * this.sized; if (natural > 0.01 && t > 0) L.base?.setEffectiveTimeScale(Math.max(0.15, Math.min(1.8, go / t / natural))); }
+      { const natural = (L.sort.speed[L.baseName] ?? 0) * this.sized * MOVE_TUNE.stride; if (natural > 0.01 && t > 0) L.base?.setEffectiveTimeScale(Math.max(0.15, Math.min(4, go / t / natural))); }
       p.x += Math.sin(L.heading) * go; p.z += Math.cos(L.heading) * go;
       L.travelled += go;
       if (L.floor && !this.fallMain) { const g = this.groundAt(p.x, p.z); if (g !== null) p.y += (g - p.y) * Math.min(1, t * 6); }
     }
   } else if (L.auto && !this.gen) { L.restLeft -= t; if (L.restLeft <= 0) this.lifeMove(); }
+  if (L.state === "rest") L.base?.setEffectiveTimeScale(MOVE_TUNE.animSpeed);
   /* 🌊 SIMVIEW3 part B: in a generated world it lives by its mind (needs, a weighted random pick, why). */
   if (L.auto && this.gen) this.stepMainMind(t);
   if (L.eat) { L.eat.left -= t; if (L.eat.left <= 0 || this.mainTask) L.eat = null; else if (!L.layers.has(L.eat.clip)) this.layerClip(L.eat.clip); }
