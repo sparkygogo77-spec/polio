@@ -22,7 +22,22 @@
       "open": [],
       "in": "Research home",
       "explain": "Send goes to the coordinator."
+    },
+    {
+      "words": "Research papers are about one screen tall, in four layouts to switch between",
+      "where": "[data-paper] [aria-label=\"Layout\"]",
+      "open": [],
+      "in": "Research report",
+      "explain": "Side rail, two-page spread, booklet or narrow column."
     }
   ],
-  "removed": []
+  "removed": [
+    {
+      "words": "The old Paper, Thinking first, Cards and Sources map looks; the long column under the report",
+      "where": "[data-paper]",
+      "open": [],
+      "in": "Research report",
+      "explain": "Thinking, Models and Glossary are tabs now."
+    }
+  ]
 }
