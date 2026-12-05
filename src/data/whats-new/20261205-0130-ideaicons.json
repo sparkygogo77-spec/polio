@@ -1,0 +1,21 @@
+{
+  "commit": "lane",
+  "at": "2026-12-05T01:30:00Z",
+  "added": [
+    {
+      "words": "Build ideas in a report are icon boxes now: check one and it turns green and is queued for the coordinator",
+      "where": "[data-ideas=\"report\"]",
+      "open": [],
+      "in": "Research report",
+      "explain": "Point at a box to read the idea. Press again to take it off."
+    },
+    {
+      "words": "Research home has an Ideas grid: every idea from every report, queued ones first",
+      "where": "[data-ideas=\"all\"]",
+      "open": [],
+      "in": "Research home",
+      "explain": "Grouped by report."
+    }
+  ],
+  "removed": []
+}
