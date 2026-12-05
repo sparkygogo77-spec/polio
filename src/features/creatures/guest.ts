@@ -15,6 +15,7 @@ import { mcStatsFor } from "./mc";
 import { accelOf, makeFighter, massOf, stepFight, takeDodge, takeHit, turnRateOf, windUpOf, type FightEvent, type Fighter } from "./fight";
 import { fillClips, swimsHere, swimBob } from "./clipshare";
 import { Breath } from "./breath";
+import { runs } from "./gait";
 import { MOVE_TUNE, moveSettings, strideCadence, swimFor, type ClipNow } from "./moveTune";
 import { registerSettings } from "@/features/tune/registry";
 
@@ -818,7 +819,8 @@ export class Guest {
         /* Moving: its walk (or its fastest move when it runs) at the pace it really goes; standing: a rest. */
         const moves = this.movesHere(this.groundFn).filter(groundClip);
         if (Math.abs(f.speed) < 0.08 || !moves.length) { if (!this.action || !this.action.isRunning() || this.action.loop === THREE.LoopRepeat) rest(); return; }
-        const m = moveFor(moves, this.sort.speed, Math.abs(f.speed) > f.walk * 0.6)!;
+        /* 🐾 GAITRESEARCH: it runs when its Froude number passes the walk-run line for its own leg, not at 0.6 of every body's walk. */
+        const m = moveFor(moves, this.sort.speed, runs(f.speed, this.radius, MOVE_TUNE.runFroude))!;
         if (this.baseName !== m || this.action?.loop !== THREE.LoopRepeat) this.setBase(m);
         const natural = Math.max(0.3, this.sort.speed[m] ?? 1) * this.size * MOVE_TUNE.stride;
         this.action?.setEffectiveTimeScale(Math.max(0.15, Math.min(4, Math.abs(f.speed) / natural)));
