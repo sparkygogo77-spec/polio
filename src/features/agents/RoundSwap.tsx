@@ -349,6 +349,7 @@ export function RoundGrid({ slide, base, onChoose, onAnswer }: { slide: Slide; b
   const ringed = !sets.length && options.length > RING_MAX;
   const fit = setFit ?? (ringed ? (() => { const pw = Math.floor(Math.max(0, Math.min((size.w - GAP * 2) / 3, (size.h - UNDER - 8) * aspect))); return { cols: 3, pw, ph: Math.floor(pw / aspect) }; })() : gridFit(options.length, aspect, size.w, size.h, UNDER, GAP));
   const drawing = drawingOf(slide);
+  const gridPicks = usePicks();
   const cell = (o: Option, side?: () => void) => {
     const i = options.indexOf(o), kind = pictureKind(o.picture), src = kind ? pictureUrl(base, o.picture) : "";
     return (
@@ -367,7 +368,7 @@ export function RoundGrid({ slide, base, onChoose, onAnswer }: { slide: Slide; b
           {o.chosen ? <span data-round-chosen="" className="shrink-0 rounded-full px-2 font-bold" style={{ fontSize: 11, color: "#04140b", background: "#3dffae", textShadow: "none" }}>✓ Chosen</span> : null}
         </div>
         {/* 👍 VERDICT: Pick, Bad attempt, Try again on every take; a Pick chooses it the way Choose did. */}
-        <VerdictButtons question={o.set ? `${slide.id}/${o.set}` : slide.id} option={o.key} answer={false} size="tiny" subject={`${slide.title ?? ""} ${o.label} ${o.desc ?? ""}`} pickAttrs={{ "data-manager-slide-choose": o.key }} onSent={(l) => { if (l === "pick") void onChoose(slide, o.key).then(setSaid); }} />
+        <VerdictButtons question={o.set ? `${slide.id}/${o.set}` : slide.id} option={o.key} answer={false} size="tiny" subject={`${slide.title ?? ""} ${o.label} ${o.desc ?? ""}`} pickAttrs={{ "data-manager-slide-choose": o.key }} toggle={slide.kind === "question" && slide.d.multi !== false ? { on: gridPicks.id === slide.id && gridPicks.keys.includes(o.key), flip: () => flipPick(slide.id, o.key) } : undefined} onSent={(l) => { if (l === "pick") void onChoose(slide, o.key).then(setSaid); }} />
       </div>
     );
   };
@@ -420,6 +421,7 @@ export function RoundGrid({ slide, base, onChoose, onAnswer }: { slide: Slide; b
           )
         )}
       </div>
+      {slide.kind === "question" && slide.d.multi !== false && gridPicks.id === slide.id && gridPicks.keys.length ? <button type="button" data-round-send-picks={picksAnswer(gridPicks.keys, options.map((o) => o.key))} onClick={() => { void onChoose(slide, picksAnswer(gridPicks.keys, options.map((o) => o.key))).then(setSaid); clearPicks(); }} className="self-center rounded-md font-black" style={{ padding: "4px 14px", fontSize: 12.5, color: "#04121c", background: "#3dffae" }}>Choose {picksAnswer(gridPicks.keys, options.map((o) => o.key)).toUpperCase()}</button> : null}
       {said ? <p data-manager-slide-said="" role="status" className="m-0" style={{ fontSize: 12, color: /^(Not|Off)/.test(said) ? "#ffc9c9" : "#b8f5c8" }}>{said}</p> : null}
       {/* 🎨 ICONS (J, 28 Nov 01:38: "they should be singled out in the workspace so they can be zoomed in … puts me in a
           void i dont like to be in"): a pressed picture opens alone on the board it was pressed on, zoomable, not on black. */}

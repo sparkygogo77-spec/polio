@@ -8,6 +8,20 @@
       "open": [],
       "in": "Workspace",
       "explain": "Press a name to swap pages. Alt and the arrow keys still step through them."
+    },
+    {
+      "words": "Questions full screen sit on your nebula instead of black",
+      "where": "[data-swap]",
+      "open": [],
+      "in": "Questions",
+      "explain": "Same for the phone picture view."
+    },
+    {
+      "words": "A question that takes several now sends every pick: choose them, then press Choose",
+      "where": "[data-inbox-send-picks]",
+      "open": [],
+      "in": "Questions",
+      "explain": "Pick adds or takes off; nothing is sent until Choose."
     }
   ],
   "removed": [

@@ -23,6 +23,7 @@
 import * as React from "react";
 import { Info } from "lucide-react";
 import { HELPER_ORIGIN } from "./context";
+import { picksAnswer, togglePick } from "./shownOption";
 import { setDockTab, useAgents } from "./store";
 import { STATE_COLOUR, STATE_WORD, ageOf, agoOf, carriedWords, isOpen, pictureKind, pictureUrl, whenOf, type Decision, type DecisionOption, type LaneChat } from "./lanes";
 
@@ -176,6 +177,8 @@ function Question({ d, answer, chats, base, busy, said, onPress, onFocus, open, 
   expanded: boolean; onExpand: () => void;
 }) {
   const [text, setText] = React.useState("");
+  /* 📄 PAPERVIEW2: a question takes several unless it says `multi: false`; they are sent together. */
+  const [picks, setPicks] = React.useState<string[]>([]);
   const me = React.useRef<HTMLElement>(null);
   React.useEffect(() => {
     if (!lit || !expanded) return;
@@ -224,8 +227,9 @@ function Question({ d, answer, chats, base, busy, said, onPress, onFocus, open, 
       {d.context ? <details data-decision-context="" className="mt-1 text-[12px] leading-snug" style={{ color: "#d8d0ee" }}><summary className="cursor-pointer" style={{ color: BLUE }}>Background</summary><p className="m-0 mt-1 whitespace-pre-wrap">{d.context}</p></details> : null}
       {open ? <Details d={d} chat={who ?? null} base={base} busy={busy} shown={shown} onShown={onShown} askSaid={askSaid} onAsk={onAsk} now={now} /> : null}
       <div className={pictured ? "mt-2.5 grid grid-cols-2 gap-2" : "mt-2.5 flex flex-wrap gap-1.5"}>
-        {d.options.map((o) => <Option key={o.key} o={o} base={base} picked={answer === o.key} busy={busy} pictured={pictured} onPress={() => onPress(o.key)} />)}
+        {d.options.map((o) => <Option key={o.key} o={o} base={base} picked={d.multi !== false && picks.length ? picks.includes(o.key) : answer.split(", ").includes(o.key)} busy={busy} pictured={pictured} onPress={() => (d.multi !== false ? setPicks((p) => togglePick(p, o.key)) : onPress(o.key))} />)}
       </div>
+      {picks.length ? <button type="button" data-decision-send-picks={picksAnswer(picks, d.options.map((o) => o.key))} disabled={busy} onClick={() => { onPress(picksAnswer(picks, d.options.map((o) => o.key))); setPicks([]); }} className="mt-2 self-start rounded-md font-black" style={{ padding: "4px 14px", fontSize: 12.5, color: "#04121c", background: "#3dffae" }}>Choose {picksAnswer(picks, d.options.map((o) => o.key)).toUpperCase()}</button> : null}
       <form className="mt-2.5 flex gap-1.5" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { onPress(text); setText(""); } }}>
         <input
           data-decision-type={d.id}
