@@ -1,6 +1,7 @@
 "use client";
 import type { RouteProps } from "@/core/types";
 import { AskPaper } from "./AskPaper";
+import { IdeaGrid } from "./IdeaTiles";
 import { useResearchList } from "./live";
 import { Ring, Styles } from "./parts";
 
@@ -31,6 +32,7 @@ export function ResearchHome(_: RouteProps) {
       </div>
       </div>
       </div>
+      <IdeaGrid rows={rows} />
       </div>
     </div>
   );

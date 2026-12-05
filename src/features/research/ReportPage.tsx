@@ -6,6 +6,7 @@ import { Glossary, LibraryProvider, Models, NextQueue, SectionQuotes, SourceList
 import { useResearchDoc } from "./live";
 import { closePage, useInWorkspace, useWorkspaceOwner } from "@/core/shell/workspacePages";
 import { useFloat } from "./float";
+import { ReportIdeas } from "./IdeaTiles";
 import { chatOf } from "./format";
 import { Closing, Header, SourceChip, Styles, Switch, ThoughtLine, useLook, useReplay } from "./parts";
 
@@ -94,7 +95,7 @@ function Reading({ doc, numbered }: { doc: ResearchDoc; numbered?: Map<string, n
       <div className="rs-tabs">{shown.map((t) => <button key={t} type="button" className="rs-btn" data-part={t} aria-pressed={t === tab} onClick={() => setTab(t)}>{t}</button>)}</div>
       {now && tab === "Report" && <div style={{ padding: "6px 22px 0" }}><ThoughtLine t={now} doc={doc} /></div>}
       <div className="rs-scroll" style={{ padding: "6px 22px 16px" }}>
-        {tab === "Report" && <><Sections doc={doc} numbered={numbered} chips={!numbered} /><Closing doc={doc} style={{ marginTop: 18 }} /></>}
+        {tab === "Report" && <><ReportIdeas doc={doc} /><Sections doc={doc} numbered={numbered} chips={!numbered} /><Closing doc={doc} style={{ marginTop: 18 }} /></>}
         {tab === "Thinking" && <div style={{ display: "grid", gap: 8 }}>{doc.thinking.map((t, i) => <ThoughtLine key={i} t={t} doc={doc} big />)}</div>}
         {tab === "Models" && <Models />}
         {tab === "Glossary" && <Glossary />}
