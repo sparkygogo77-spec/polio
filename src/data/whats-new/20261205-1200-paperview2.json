@@ -1,0 +1,22 @@
+{
+  "commit": "lane",
+  "at": "2026-12-05T12:00:00Z",
+  "added": [
+    {
+      "words": "The open workspace pages are a narrow rail down the left side now, so the board gets the whole height and ends right on the console",
+      "where": "[data-workspace-tabs]",
+      "open": [],
+      "in": "Workspace",
+      "explain": "Press a name to swap pages. Alt and the arrow keys still step through them."
+    }
+  ],
+  "removed": [
+    {
+      "words": "The far-back cards behind a workspace page and the outline round the research paper (they slowed it down)",
+      "where": "[data-workspace-pages]",
+      "open": [],
+      "in": "Workspace",
+      "explain": "Every open page is in the side rail."
+    }
+  ]
+}
