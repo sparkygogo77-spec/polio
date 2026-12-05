@@ -44,6 +44,20 @@ export const CSS = `
 @keyframes rs-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 .rs-in{animation:rs-in var(--motion-slow) ease-out}
 .rs-glow{box-shadow:0 0 0 1px var(--accent),0 0 18px var(--accent-soft)}
+.rs-ring{transition:stroke-dasharray .9s cubic-bezier(.2,.8,.2,1)}
+@keyframes rs-pop{0%{opacity:0;transform:scale(.7)}60%{transform:scale(1.06)}100%{opacity:1;transform:none}}
+.rs-chip{animation:rs-pop .35s ease-out both}
+@keyframes rs-slide{from{opacity:0;transform:translateX(-10px)}to{opacity:1;transform:none}}
+[data-thought]{animation:rs-slide .4s ease-out both}
+@keyframes rs-rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+.rs-rise{animation:rs-rise .6s cubic-bezier(.2,.8,.2,1) both}
+@keyframes rs-page{from{opacity:0;transform:translateX(22px) rotateY(-6deg)}to{opacity:1;transform:none}}
+.rs-pageflip{animation:rs-page .45s cubic-bezier(.2,.8,.2,1) both;transform-origin:left center}
+@keyframes rs-sweep{from{background-position:-200% 0}to{background-position:200% 0}}
+.rs-glow{background-image:linear-gradient(100deg,transparent 30%,oklch(0.8 0.12 var(--accent-h) / .10) 50%,transparent 70%);background-size:200% 100%;animation:rs-in var(--motion-slow) ease-out,rs-sweep 2.4s linear infinite}
+.rs-btn{transition:transform var(--motion-fast),background .2s,border-color .2s,color .2s}
+.rs-btn:hover{transform:translateY(-1px)}
+@media (prefers-reduced-motion:reduce){.rs-ring,.rs-chip,[data-thought],.rs-rise,.rs-pageflip,.rs-in,.rs-glow,.rs-writing::after{animation:none!important;transition:none!important}}
 .rs-noscroll{scrollbar-width:none}
 .rs-noscroll::-webkit-scrollbar{display:none}
 `;
@@ -84,7 +98,7 @@ export function Ring({ p, size = 34 }: { p: number; size?: number }) {
   return (
     <svg width={size} height={size} aria-label={`${Math.round(p * 100)}% compiled`}>
       <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--border)" strokeWidth={3} />
-      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--accent)" strokeWidth={3} strokeDasharray={`${c * p} ${c}`} strokeLinecap="round" transform={`rotate(-90 ${size / 2} ${size / 2})`} />
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--accent)" strokeWidth={3} className="rs-ring" strokeDasharray={`${c * p} ${c}`} strokeLinecap="round" transform={`rotate(-90 ${size / 2} ${size / 2})`} />
       <text x="50%" y="54%" textAnchor="middle" dominantBaseline="middle" fontSize={size * 0.28} fill="var(--fg)">{Math.round(p * 100)}</text>
     </svg>
   );
@@ -158,7 +172,7 @@ export function Closing({ doc, style }: { doc: ResearchDoc; style?: CSSPropertie
   );
   return (
     <div className="rs-pane rs-in" data-closing style={{ padding: 16, display: "grid", gap: 12, ...style }}>
-      {row("Summary", c.summary, 220)}{row("Consensus", c.consensus, 150)}{row("Thesis", c.thesis, 330)}
+      {[row("Summary", c.summary, 220), row("Consensus", c.consensus, 150), row("Thesis", c.thesis, 330)].map((r, i) => r && <div key={i} className="rs-rise" style={{ animationDelay: `${i * 160}ms` }}>{r}</div>)}
     </div>
   );
 }

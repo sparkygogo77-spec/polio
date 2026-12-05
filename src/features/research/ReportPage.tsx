@@ -71,8 +71,8 @@ const numbersOf = (doc: ResearchDoc) => new Map<string, number>(doc.sources.map(
 function Sections({ doc, only, numbered, chips }: { doc: ResearchDoc; only?: Section[]; numbered?: Map<string, number>; chips?: boolean }) {
   return (
     <>
-      {(only ?? doc.sections).map((s) => (
-        <section key={s.id} data-section={s.id} className={`rs-in ${s.status === "writing" ? "rs-glow" : ""}`} style={{ borderRadius: 8, marginBottom: 14 }}>
+      {(only ?? doc.sections).map((s, i) => (
+        <section key={s.id} data-section={s.id} className={`rs-rise ${s.status === "writing" ? "rs-glow" : ""}`} style={{ borderRadius: 8, marginBottom: 14, animationDelay: `${Math.min(i, 6) * 90}ms` }}>
           <h2 className="rs-h" style={{ fontSize: 17, margin: "8px 0 0" }}>{s.heading}</h2>
           <Body s={s} doc={doc} numbered={chips ? undefined : numbered} />
         </section>
@@ -135,7 +135,7 @@ function Booklet({ doc }: { doc: ResearchDoc }) {
   return (
     <div className="rs-body" style={{ gridTemplateColumns: "minmax(0,760px)", justifyContent: "center" }}>
       <article className="rs-pane rs-col" data-reading="">
-        <div className="rs-scroll" key={i} style={{ padding: "8px 30px 12px" }}>
+        <div className="rs-scroll rs-pageflip" key={i} style={{ padding: "8px 30px 12px" }}>
           {p.body}
           {p.notes.length > 0 && (
             <ol data-footnotes="" style={{ borderTop: "1px solid var(--border)", marginTop: 16, paddingTop: 8, listStyle: "none", paddingLeft: 0, fontSize: 12 }}>

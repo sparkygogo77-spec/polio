@@ -5,6 +5,7 @@ import { readDoc, type ResearchDoc } from "./format";
 import type { ResearchRow } from "./disk";
 import { SAMPLES } from "./sample";
 import { SAMPLE_LIBRARY } from "./sampleLibrary.ts";
+import { SAMPLE_BUILDER } from "./sampleBuilder.ts";
 
 /**
  * A report or timeline, read again every 2 s while its chat works (every 15 s
@@ -24,7 +25,7 @@ export async function fetchDoc(id: string): Promise<ResearchDoc | null> {
   if (own?.doc) return readDoc(own.doc);
   const viaHelper = await get(`${HELPER_ORIGIN}/lanes/file/open/research/${encodeURIComponent(id)}.json`);
   if (viaHelper) return readDoc(viaHelper);
-  const s = [...SAMPLES, SAMPLE_LIBRARY].find((d) => (d as { id?: string }).id === id);
+  const s = [...SAMPLES, SAMPLE_LIBRARY, SAMPLE_BUILDER].find((d) => (d as { id?: string }).id === id);
   return s ? readDoc(s) : null;
 }
 
@@ -57,7 +58,7 @@ export function useResearchList(): ResearchRow[] {
       let list = own?.list ?? [];
       if (!list.length) { const idx = (await get(`${HELPER_ORIGIN}/lanes/file/open/research/index.json`)) as { list?: ResearchRow[] } | null; list = idx?.list ?? []; }
       const seen = new Set(list.map((r) => r.id));
-      const samples = SAMPLES.map(readDoc).filter((d): d is ResearchDoc => !!d && !seen.has(d.id))
+      const samples = [...SAMPLES, SAMPLE_BUILDER].map(readDoc).filter((d): d is ResearchDoc => !!d && !seen.has(d.id))
         .map((d) => ({ id: d.id, kind: d.kind, title: d.title, status: d.status, updatedAt: d.updatedAt, progress: 1, by: d.by, question: d.question, thesis: d.closing.thesis }));
       if (live) setRows([...list, ...samples]);
     })();
