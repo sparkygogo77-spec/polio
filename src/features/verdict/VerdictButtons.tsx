@@ -25,6 +25,8 @@ export interface VerdictButtonsProps {
   onSent?: (level: Level, words: string, tags: Tag[]) => void;
   /** Extra attributes for the Pick button (older tests and callers find it by them). */
   pickAttrs?: Record<string, string>;
+  /** 📄 PAPERVIEW2: on a question that takes several, Pick only adds or takes off this option; the caller sends them all together. */
+  toggle?: { on: boolean; flip: () => void };
   size?: "small" | "tiny";
   /** 🗂 SHELF: the model's own words (name, folder), read for its biome tag. */
   subject?: string;
@@ -32,7 +34,7 @@ export interface VerdictButtonsProps {
   up?: boolean;
 }
 
-export function VerdictButtons({ question, option, answer, disabled, onSent, pickAttrs, size = "small", subject = "", up = false }: VerdictButtonsProps) {
+export function VerdictButtons({ question, option, answer, disabled, onSent, pickAttrs, size = "small", subject = "", up = false, toggle }: VerdictButtonsProps) {
   const mine = useVerdicts((s) => s.all[question]?.[option]);
   const [open, setOpen] = React.useState<Level | null>(null);
   const [words, setWords] = React.useState("");
@@ -69,7 +71,8 @@ export function VerdictButtons({ question, option, answer, disabled, onSent, pic
     <span data-verdict={option} data-verdict-for={question} data-verdict-level={mine?.level ?? ""} className={`flex min-w-0 ${up ? "flex-col-reverse" : "flex-col"} gap-1`} onClick={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
       <span className="flex flex-wrap gap-1">
         {LEVELS.map((l) => {
-          const lit = mine?.level === l, on = open === l;
+          const picks = l === "pick" ? toggle : undefined;
+          const lit = picks ? picks.on : mine?.level === l, on = open === l;
           return (
             <button
               key={l}
@@ -78,12 +81,12 @@ export function VerdictButtons({ question, option, answer, disabled, onSent, pic
               aria-pressed={lit}
               disabled={disabled || busy}
               title={lit && mine?.words ? `${LEVEL_WORDS[l]}: ${mine.words}` : `${LEVEL_WORDS[l]} ${option.toUpperCase()}${on ? " (press again to send with no words)" : ""}`}
-              onClick={() => press(l)}
+              onClick={() => (picks ? picks.flip() : press(l))}
               {...(l === "pick" ? pickAttrs : undefined)}
               className="shrink-0 rounded-md font-black"
               style={{ padding: pad, fontSize: font, whiteSpace: "nowrap", cursor: "pointer", color: lit || on ? "#04121c" : LEVEL_COLOUR[l], background: lit ? LEVEL_COLOUR[l] : on ? "#fff" : "rgba(255,255,255,.07)", border: `1px solid ${LEVEL_COLOUR[l]}` }}
             >
-              {LEVEL_WORDS[l]}
+              {picks?.on ? "✓ Picked" : LEVEL_WORDS[l]}
             </button>
           );
         })}
