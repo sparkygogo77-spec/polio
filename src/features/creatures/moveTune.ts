@@ -3,8 +3,7 @@
  * takes a mob against its pace; a shark faster the farther it goes). Import-free so node tests run it
  * (tests/mobmove-pace.mjs); `guest.ts` registers `moveSettings()` with the Tune panel.
  */
-import { CADENCE_EXPONENT, RUN_FROUDE } from "./gait.ts";
-export const MOVE_TUNE = { animSpeed: 1, stride: 1, cadence: 1, runFroude: RUN_FROUDE, sharkNear: 4, sharkFar: 40 };
+export const MOVE_TUNE = { animSpeed: 1, stride: 1, cadence: 1, sharkNear: 4, sharkFar: 40 };
 type Key = keyof typeof MOVE_TUNE;
 
 export function moveSettings() {
@@ -16,7 +15,6 @@ export function moveSettings() {
     one("animSpeed", "Idle and look speed", "How fast idle clips and head turns play.", 0.25, 3, 0.05, "×"),
     one("stride", "Stride length", "Ground covered per step cycle.", 0.5, 2, 0.05, "×"),
     one("cadence", "Step pace", "Step cycles per second.", 0.5, 2, 0.05, "×"),
-    one("runFroude", "Walk to run", "Froude number where a walk becomes a run (about 0.5 for people and birds, by body size).", 0.1, 2, 0.05, "Fr"),
     one("sharkNear", "Swim: near distance", "A target this close is swum to slowly.", 1, 30, 1, "blocks"),
     one("sharkFar", "Swim: far distance", "A target this far gets the fastest swim.", 10, 120, 1, "blocks"),
   ];
@@ -27,7 +25,7 @@ export function moveSettings() {
  * of clip time, `cadence` how fast the clip plays. A bigger body takes a longer stride and, by default, a slower pace.
  */
 export function strideCadence(size: number, speed: number, strideMul = MOVE_TUNE.stride, cadenceMul = MOVE_TUNE.cadence) {
-  const s = Math.max(0.05, size), stride = speed * s * strideMul, cadence = Math.pow(s, CADENCE_EXPONENT) * cadenceMul;
+  const s = Math.max(0.05, size), stride = speed * s * strideMul, cadence = Math.pow(s, -0.25) * cadenceMul;
   return { stride, cadence, speed: stride * cadence };
 }
 
