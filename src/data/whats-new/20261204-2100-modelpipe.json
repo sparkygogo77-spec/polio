@@ -1,0 +1,28 @@
+{
+  "commit": "lane",
+  "at": "2026-12-05T10:00:00Z",
+  "added": [
+    {
+      "words": "A spider in the sandbox now has Research and In the game buttons that open its report beside the view",
+      "where": "[data-research-link]",
+      "open": [],
+      "in": "Model view",
+      "explain": "Pick the spider; the buttons sit on the camera bar."
+    },
+    {
+      "words": "New model in the sandbox: draw its size or shape over your view, name it, tick Realism, Send",
+      "where": "[data-new-model-start]",
+      "open": [],
+      "in": "Model view",
+      "explain": "A research round comes before anything is made."
+    },
+    {
+      "words": "Each new model has a card with its research state, the queue as a checklist and an In-depth round button",
+      "where": "[data-new-models]",
+      "open": [],
+      "in": "Model view",
+      "explain": "The numbered button beside New model, once you have sent one."
+    }
+  ],
+  "removed": []
+}
