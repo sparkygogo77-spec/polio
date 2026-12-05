@@ -230,6 +230,8 @@ const remover = SR.selfRemover({
 server = await Sv.startHelperServer({ runner: fakeRunner, pairing, port: 0, remove: remover });
 const port = server.port;
 const DOCK = `http://127.0.0.1:${port}`;
+// 🛡 SCRUB: the Helper sends this home folder as ~, so it is read back here.
+const full = (t) => t.replace(/"~(?=\\\\)/g, () => JSON.stringify(homedir()).slice(0, -1));
 const call = (path, { origin, token, body = {}, method = "POST" } = {}) => new Promise((ok, bad) => {
   const text = JSON.stringify(body);
   const req = httpRequest({ host: "127.0.0.1", port, path, method, headers: {
@@ -238,7 +240,7 @@ const call = (path, { origin, token, body = {}, method = "POST" } = {}) => new P
   } }, (res) => {
     let out = "";
     res.on("data", (c) => { out += c; });
-    res.on("end", () => { let json = {}; try { json = JSON.parse(out); } catch { /* not JSON */ } ok({ status: res.statusCode, ...json }); });
+    res.on("end", () => { let json = {}; try { json = JSON.parse(full(out)); } catch { /* not JSON */ } ok({ status: res.statusCode, ...json }); });
   });
   req.on("error", bad);
   req.end(text);
@@ -304,7 +306,9 @@ console.log("3. who may remove the helper");
 console.log("4. what the list names");
 const plan = await call("/remove/plan", { origin: DOCK, token, body: { by: "j" } });
 {
-  const has = (kind, target) => (plan.removes ?? []).some((r) => r.kind === kind && r.target.toLowerCase() === target.toLowerCase());
+  // 🛡 SCRUB: the Helper sends home folders as ~, so the wanted path is read the same way.
+  const { scrub } = await import("../helper/server/scrub.ts");
+  const has = (kind, target) => (plan.removes ?? []).some((r) => r.kind === kind && scrub(r.target).toLowerCase() === scrub(target).toLowerCase());
   const all = (plan.removes ?? []).map((r) => `${r.kind} ${r.target}`);
   check("the program folder, its settings and its link (the record's own lines)", has("folder", root) && has("state", state) && has("registry", `${classes}\\polio-helper`), all.join(" | "));
   check("the desktop shortcut and the desktop Update file, which the record leaves out", has("desktop", join(desktop, "Polio Helper.lnk")) && has("desktop", join(desktop, "Update Polio Helper.cmd")), all.join(" | "));

@@ -74,6 +74,7 @@
  *   Every call is logged, accepted or refused (bridgeLog.ts); a refusal also
  *   goes down the dock's stream as a `{kind: "site-log", entry}` line.
  */
+import { scrubbed, scrubRoots } from "./scrub.ts";
 import { liveFileFor, pressesFileFor, readLive } from "./livework.ts";
 import { heavyLockFor, readRenders, renderDirFor, renderPictureAt } from "./renders.ts";
 import { readUsage } from "./usage.ts";
@@ -170,6 +171,7 @@ export async function startHelperServer(opts: {
   /** 🛰 EXTPANEL: a test's stand-ins for starting the runner and the environment the key check reads. */
   ext?: { spawn?: Spawner; env?: NodeJS.ProcessEnv; home?: string };
 }): Promise<HelperServer> {
+  if (opts.lanes) scrubRoots(dirname(dirname(opts.lanes.file)));
   const removeGate = new RemoveGate();
   let removing = false;
   const builder = opts.builderOrigin ?? BUILDER_ORIGIN;
@@ -588,6 +590,7 @@ export async function startHelperServer(opts: {
   }
 
   const server = createServer((req, res) => {
+    scrubbed(res);
     handle(req, res).catch((e) => { if (!res.headersSent) refuse(res, 400, String(e?.message ?? e)); else res.end(); });
   });
   await new Promise<void>((resolve, reject) => {

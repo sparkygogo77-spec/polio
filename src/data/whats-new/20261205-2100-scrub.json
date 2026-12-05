@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-05T21:00:00Z",
+  "added": [
+    {
+      "words": "The Helper no longer sends or logs your user name, PC name or full folder paths, and its file doors are tighter. Press Update Polio Helper on each PC to get it",
+      "where": "[data-install-helper]",
+      "open": [],
+      "in": "Agents",
+      "explain": "Folders under your home show as ~."
+    }
+  ],
+  "removed": []
+}

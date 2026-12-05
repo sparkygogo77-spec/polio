@@ -13,10 +13,10 @@ const MB = 1024 * 1024;
 const NOW = Date.UTC(2026, 9, 25, 19, 30, 0);
 const min = 60_000;
 const APP = '"C:\\Program Files\\WindowsApps\\Claude_3.6556.2.0_x64__pzs8sxrjxfjjc\\app\\Claude.exe"';
-const CLI = "C:\\Users\\Josh\\AppData\\Roaming\\Claude\\claude-code\\2.1.308\\c17a819afb40\\claude.exe --output-format stream-json --verbose --input-format stream-json --model=claude-opus-5-5";
+const CLI = "C:\\Users\\You\\AppData\\Roaming\\Claude\\claude-code\\2.1.308\\c17a819afb40\\claude.exe --output-format stream-json --verbose --input-format stream-json --model=claude-opus-5-5";
 const NODE = '"C:\\Program Files\\nodejs\\node.exe"';
-const PLEO = "C:\\Users\\Josh\\Downloads\\Pleo";
-const SHELL = "C:\\Users\\Josh\\AppData\\Local\\ms-playwright\\chromium_headless_shell-1200\\chrome-win\\headless_shell.exe";
+const PLEO = "C:\\Users\\You\\Downloads\\Pleo";
+const SHELL = "C:\\Users\\You\\AppData\\Local\\ms-playwright\\chromium_headless_shell-1200\\chrome-win\\headless_shell.exe";
 
 export const FAKE_PIDS = {
   appMain: 4732, renderer: 17268, gpu: 16848, network: 16856, nodeService: 17516,
@@ -36,7 +36,7 @@ export function fakeProcs(): RawProc[] {
   return [
     proc(P.explorer, 4, "explorer.exe", "C:\\Windows\\Explorer.EXE", 600, 120),
     proc(P.appMain, P.explorer, "claude.exe", APP, 360, 289),
-    proc(P.renderer, P.appMain, "claude.exe", `${APP} --type=renderer --user-data-dir="C:\\Users\\Josh\\AppData\\Roaming\\Claude"`, 359, 746),
+    proc(P.renderer, P.appMain, "claude.exe", `${APP} --type=renderer --user-data-dir="C:\\Users\\You\\AppData\\Roaming\\Claude"`, 359, 746),
     proc(P.gpu, P.appMain, "claude.exe", `${APP} --type=gpu-process`, 359, 185),
     proc(P.network, P.appMain, "claude.exe", `${APP} --type=utility --utility-sub-type=network.mojom.NetworkService`, 359, 88),
     proc(P.nodeService, P.appMain, "claude.exe", `${APP} --type=utility --utility-sub-type=node.mojom.NodeService`, 359, 108),
@@ -45,7 +45,7 @@ export function fakeProcs(): RawProc[] {
 
     proc(P.sessionResume, P.appMain, "claude.exe", `${CLI} --resume=fe98a469-ea90-4e77-8526-6413bc11e141 --permission-mode=auto`, 120, 325),
     proc(P.testNode, P.sessionResume, "node.exe", `${NODE} ${PLEO}\\work-whats-new\\tests\\builder-whats-new.mjs`, 3, 90),
-    proc(P.browser, P.testNode, "headless_shell.exe", `${SHELL} --disable-gpu --headless --user-data-dir=C:\\Users\\Josh\\AppData\\Local\\Temp\\playwright_chromiumdev_profile-x`, 3, 140),
+    proc(P.browser, P.testNode, "headless_shell.exe", `${SHELL} --disable-gpu --headless --user-data-dir=C:\\Users\\You\\AppData\\Local\\Temp\\playwright_chromiumdev_profile-x`, 3, 140),
     proc(P.browserRenderer, P.browser, "headless_shell.exe", `${SHELL} --type=renderer --headless`, 3, 210),
 
     proc(P.sessionNew, P.appMain, "claude.exe", `${CLI} --permission-mode=auto`, 0, 302, 90_000, NEW_AT + 800),

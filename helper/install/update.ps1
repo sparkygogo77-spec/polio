@@ -9,7 +9,9 @@ try {
   # The installer comes from the Builder itself (the repository is private: GitHub's raw address answers 404).
   function ReadWeb([string]$u) { try { Invoke-RestMethod $u } catch { throw "$u did not answer: $($_.Exception.Message)" } }
   $scriptUrl = if ($mine.scriptUrl) { $mine.scriptUrl } else { $mine.versionUrl -replace '/api/version$', '/api/helper/install.ps1' }
+  foreach ($u in @($mine.versionUrl, $scriptUrl)) { if ($u -notmatch '^(https://|http://(127\.0\.0\.1|localhost)[:/])') { throw "$u is not an https address; run setup again." } }
   $v = ReadWeb $mine.versionUrl
+  if ($v.commit -notmatch '^[0-9a-f]{40}$') { throw 'The Builder did not say which version is live.' }
   if ($old -eq $v.commit) { Write-Host "`nPolio Helper is already on the live version ($($v.short)). Nothing to do." -ForegroundColor Green }
   else {
     Write-Host "The live Builder is $($v.short). Updating Polio Helper to it."

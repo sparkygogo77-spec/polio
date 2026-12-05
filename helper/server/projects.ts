@@ -17,7 +17,7 @@
  */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
@@ -147,12 +147,14 @@ export function listProjects(projects: ModelProject[], blender: string | null): 
 /** The file a request names, only when it is a model inside that project's folder (no "..", no other drive). */
 export function modelAt(projects: ModelProject[], id: string | null, rel: string | null): { file: string; ext: "blend" | "glb"; project: ModelProject } | null {
   const p = projects.find((x) => x.id === id);
-  if (!p || !rel || rel.includes("\0") || !MODEL.test(rel)) return null;
+  if (!p || !rel || !MODEL.test(rel)) return null;
+  if (rel.includes("\0") || rel.includes(":") || /^[\\/]/.test(rel)) return null;
   const file = resolve(p.root, rel);
   const back = relative(p.root, file);
   if (!back || back.startsWith("..") || resolve(p.root, back) !== file || /^[a-zA-Z]:/.test(back)) return null;
   if (back.split(sep).some((s) => s.startsWith(".") )) return null;
-  try { if (!statSync(file).isFile()) return null; } catch { return null; }
+  // A junction or link inside the folder must not lead out of it.
+  try { if (!statSync(file).isFile() || !realpathSync(file).startsWith(realpathSync(p.root).replace(/[\\/]?$/, sep))) return null; } catch { return null; }
   return { file, ext: file.toLowerCase().endsWith(".glb") ? "glb" : "blend", project: p };
 }
 

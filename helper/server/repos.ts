@@ -129,6 +129,7 @@ export async function connectRepo(file: string, b: unknown, opts: { git?: Git; h
     }
     link = { project: f.project, name: f.name, dir, url: `https://github.com/${gh.owner}/${gh.repo}`, at: Date.now() };
   } else {
+    if (/^[\\/]{2}/.test(f.source)) return { ok: false, status: 400, error: "a folder on this PC, not a network share" };
     if (!isAbsolute(f.source)) return { ok: false, status: 400, error: "a folder must be a full path (C:\\…) or a GitHub address" };
     const dir = resolve(f.source);
     let isDir = false;

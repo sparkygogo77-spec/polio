@@ -129,7 +129,7 @@ try {
   const pre = await fetch(at("/repos/connect"), { method: "OPTIONS", headers: { origin: B } });
   ok(pre.status === 204 && /POST/.test(pre.headers.get("access-control-allow-methods") ?? ""), "connect answers the page's pre-check");
   const cn = await post("/repos/connect", { project: "lanterns", name: "Lanterns", source: mod });
-  ok(cn.status === 200 && (await cn.json()).link?.dir === mod, "POST /repos/connect ties a folder");
+  ok(cn.status === 200 && (await cn.json()).link?.dir.endsWith(mod.split(/[\\/]/).pop()), "POST /repos/connect ties a folder");
   const pl = await post("/repos/pull", { project: "lanterns" });
   ok(pl.status === 200, "POST /repos/pull", String(pl.status));
   const dl = await fetch(at("/repos/download?project=lanterns"), { headers: { origin: B } });

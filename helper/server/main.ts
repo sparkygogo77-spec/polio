@@ -35,6 +35,7 @@
  * - Ctrl+C, `quit` or the tray's Quit stops every lane the helper started,
  *   and nothing else.
  */
+import { scrubConsole, scrubRoots } from "./scrub.ts";
 import { execFile, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -289,6 +290,9 @@ if (import.meta.main) {
   const port = values.port ? Number(values.port) : HELPER_PORT;
   // Lane jobs keep their compiled launcher here, not in a fixed folder (helper/jobs/job.ts).
   process.env.POLIO_HELPER_STATE = stateDir;
+  // 🛡 SCRUB: from here on nothing printed or sent names this machine (scrub.ts).
+  scrubRoots(dirname(repo), stateDir, values.install);
+  scrubConsole();
   const installed = readInstalled(values.install, repo);
   console.log(`${installed.name} ${installed.version ?? "(not installed by setup)"}, commit ${installed.commit?.slice(0, 7) ?? "unknown"}`);
   // helper.json's path first; if the desktop app moved its copy, look again (find-claude.ts).

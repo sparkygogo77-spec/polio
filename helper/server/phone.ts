@@ -23,6 +23,7 @@ import { dirname, join } from "node:path";
 import { Pairing } from "./pairing.ts";
 import { lanesFileAt, lanesFileHeaders, pressLanes } from "./lanes.ts";
 import { PHONE_PAGE } from "./phonePage.ts";
+import { scrubbed } from "./scrub.ts";
 
 export const PHONE_PORT = 47822;
 export const COOKIE = "polio_phone";
@@ -154,7 +155,7 @@ export class PhoneLink {
     const ip = (this.opts.findIp ?? tailscaleIp)();
     if (!ip) throw new Error("Tailscale isn't on this PC (or isn't signed in): install it and sign in, then press again");
     if (!bindAllowed(ip, this.opts.testLoopback)) throw new Error(`refused to listen on ${ip}: only a Tailscale address`);
-    const server = createServer((req, res) => { void this.handle(req, res).catch(() => { if (!res.headersSent) { res.writeHead(500); res.end(); } }); });
+    const server = createServer((req, res) => { scrubbed(res); void this.handle(req, res).catch(() => { if (!res.headersSent) { res.writeHead(500); res.end(); } }); });
     await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(this.port, ip, () => resolve()); });
     this.server = server; this.addr = ip;
   }

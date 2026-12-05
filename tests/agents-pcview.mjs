@@ -55,7 +55,7 @@ check("no part of the desktop app is stoppable", !!app && app.items.every((i) =>
 check("a renderer reads as an app window", /window/i.test(item(P.renderer)?.label ?? ""), item(P.renderer)?.label);
 
 const coord = pc.groups.find((g) => g.items[0]?.pid === P.sessionResume);
-check("a session matched by --resume carries its title and folder", coord?.kind === "session" && coord.title === "Polio coordinator #3" && coord.folder === "C:\\Users\\Josh\\Downloads\\Pleo" && coord.match === "resume", JSON.stringify(coord && { t: coord.title, m: coord.match }));
+check("a session matched by --resume carries its title and folder", coord?.kind === "session" && coord.title === "Polio coordinator #3" && coord.folder === "C:\\Users\\You\\Downloads\\Pleo" && coord.match === "resume", JSON.stringify(coord && { t: coord.title, m: coord.match }));
 const lane = pc.groups.find((g) => g.items[0]?.pid === P.sessionNew);
 check("a new session is matched by its start time", lane?.title === "export: send to repo" && lane.match === "start-time", JSON.stringify(lane && { t: lane.title, m: lane.match }));
 check("a session's idle time comes from its last activity", lane?.idleMinutes === 25, `${lane?.idleMinutes}`);
