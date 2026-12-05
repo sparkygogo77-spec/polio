@@ -41,7 +41,6 @@ import { EditsButton, NotePrompt } from "@/features/markup/NotePrompt";
 import { GraphsKey } from "./graphs/GraphsPage";
 import { DriveKeys, DriveWatch } from "./drive/Drive";
 import { inkOf, skillsOf } from "./panel/skills";
-import { SkillIcons } from "./panel/StatusBits";
 import { clearKept, pressOf, refusedRename, sentWords, useKept, withoutRenames } from "@/features/markup/kept";
 import { keepSent } from "@/features/markup/pending";
 import { toPage } from "@/features/markup/register";
@@ -72,6 +71,8 @@ import { LineCard, LineQueue } from "./coordpanel/LineQueue";
 import { TopEdge, useTopHeight } from "./coordpanel/TopEdge";
 import { FilesPanel } from "./coordpanel/files/FilesPanel";
 import { KitBadge } from "./skilltree/KitIcon";
+import { paneFill } from "./panel/paneFill";
+import { kitById, kitsOf, useKits } from "./skilltree/kits";
 import { KitText } from "./skilltree/KitText";
 import { useFiles } from "./coordpanel/files/store";
 import { useWorkspaceSlot } from "./workspace";
@@ -471,6 +472,9 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
      colour as the glow, so a card never wears two meanings. The chat's own colour stays on its tone for its other parts. */
   const own = useChatColour(chat);
   const colour = STATE_COLOUR[glow];
+  /* 🎨 PANERIM (J, 4 Dec: "the color of the whole pane except the rim ... just the rim to indicate ... status"). */
+  useKits((st) => st.kits);
+  const kitTone = kitById(kitsOf(chat.kit)[0] ?? "")?.colour;
   const age = ageOf(chat.lastSeen || chat.sentAt, now), steps = stepsOf(chat);
   /* 📡 FEEDLINE 2 (J, 26 Nov, AGENTS mark 1: "clicking on the box it becomes way too large for nothing in it"): the
      pointer over a card, or a press on it, no longer swells it with its whole words and timeline; "▸ more" does. */
@@ -626,7 +630,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
             {onEnd ? <button type="button" data-manager-end={chat.id} title="End this chat: it leaves the ring at once (to the archive, not erased); the coordinator stops or retires it" onClick={(e) => { e.stopPropagation(); onEnd(); }}
               className="shrink-0 rounded font-bold" style={{ height: 18, padding: "0 6px", fontSize: 10.5, color: "#ffd0d0", background: "rgba(0,0,0,.35)", border: "1px solid rgba(255,140,140,.55)" }}>End</button> : null}
             {/* 🔤 CHATTEXT: the chat text's size, font and how J's lines are told apart, beside End (one setting for every terminal). */}
-            {words ? <ChatTextKey compact tone={colour} /> : null}
+            {words ? <ChatTextKey compact tone={kitTone ?? "#f6f1ff"} /> : null}
           </div>
           </>
   );
@@ -683,7 +687,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
           {meta}
         </div>
       ) : <div data-chat-box="shut" className="flex min-w-0 flex-col">{newsLine}</div>}
-      <SkillIcons skills={skillsOf(chat)} />
+      {/* 🎨 PANERIM (J, 4 Dec: "two icons ... keep the one at the top"): no second icon row; the kit badge after the name is the one. */}
       {card ? (() => {
         const sm = summaryOf(chat);
         return (
@@ -705,14 +709,14 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
               in one place at the bottom of the most recent message of the coordinator right below its text"): no question
               in the pane; every one sits under the coordinator's newest message. (Mark 27's in-place question was here.) */}
           {QUESTIONS_IN_PANES && q ? (
-            <div data-manager-pane-question={q.id} data-in-place="1" onClick={(e) => e.stopPropagation()} style={{ background: "rgba(0,0,0,.34)", borderRadius: 8, padding: "8px 9px", borderLeft: `3px solid ${RED}` }}>
+            <div data-manager-pane-question={q.id} data-in-place="1" onClick={(e) => e.stopPropagation()} style={{ background: "rgba(0,0,0,.34)", borderRadius: 8, padding: "8px 9px", borderLeft: "3px solid #fff" }}>
               <QuestionPage key={q.id} d={q} at={list.indexOf(q)} of={list.length} label={chat.code || chat.name} who={labelOf(chat)} by={chat} now={now} width={width} back="▴ Fold"
                 onBack={() => onFold?.()} onStep={(by) => { const n = list[list.indexOf(q) + by]; if (n) onAsk(n.id); }} onAnswered={(d) => onAnswered?.(d)} onSlides={onSlides ? () => onSlides(q.id) : undefined} onDelete={onDelete} />
             </div>
           ) : newest ? (
             <span className="flex items-start gap-1.5">
             <button type="button" data-manager-pane-question={newest.id} title="Open this question here" onClick={(e) => { e.stopPropagation(); onAsk(newest.id); }}
-              className="m-0 min-w-0 flex-1 text-left font-bold" style={{ fontSize: 12.5, lineHeight: 1.3, color: "#fff", background: "rgba(0,0,0,.28)", borderRadius: 6, padding: "4px 8px", borderLeft: `3px solid ${RED}`, overflowWrap: "anywhere" }}>
+              className="m-0 min-w-0 flex-1 text-left font-bold" style={{ fontSize: 12.5, lineHeight: 1.3, color: "#fff", background: "rgba(0,0,0,.28)", borderRadius: 6, padding: "4px 8px", borderLeft: "3px solid #fff", overflowWrap: "anywhere" }}>
               {newest.question}
             </button>
             {/* 🏠 HOMEFIX item 3: Delete (with Undo) here too. */}
@@ -738,14 +742,14 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
     </>
   );
   const frame: React.CSSProperties = {
-    boxSizing: "border-box", borderRadius: RING.paneRadius, border: `${RING.pane}px solid ${colour}`, padding: full ? "10px 12px 10px" : "7px 12px",
-    display: "flex", flexDirection: "column", gap: 4, flexShrink: 0, ["--pane-tone" as string]: colour,
+    boxSizing: "border-box", borderRadius: RING.paneRadius, border: `${RING.pane + 1}px solid ${colour}`, padding: full ? "10px 12px 10px" : "7px 12px",
+    display: "flex", flexDirection: "column", gap: 4, flexShrink: 0, ["--pane-tone" as string]: kitTone ?? "#f6f1ff",
     boxShadow: shown ? `0 0 0 2px #fff, 0 0 22px ${colour}` : "0 2px 5px rgba(0,0,0,.5)",
   };
   const tell = { "data-pane-look": looks.pane, "data-manager-pane": chat.id, "data-chat-tone": own ?? colour, "data-state": chat.state, "data-glow": glow, "data-open": full ? "1" : "0", "data-shown": shown ? "1" : "0", "data-pinned": pinned ? "1" : "0", "data-peek": peek ? "1" : undefined };
   const point = { onMouseEnter: () => onPoint(chat.id), onMouseLeave: () => onPoint(null) };
   /* 🪟 PANEPOLISH (J, 29 Nov: "these gray panels need to go"): every state has a glowing face; a parked or idle chat is no grey slab. */
-  return <Block boxRef={me} kind={face.kind} turn={face.turn} tone={face.tone} seed={chat.id} at={at} {...tell} {...point} style={frame}>{body}{QUESTIONS_IN_PANES && full && questionCard ? questionCard : null}</Block>;
+  return <Block boxRef={me} kind={face.kind} turn={face.turn} tone={face.tone} fill={paneFill(kitTone)} seed={chat.id} at={at} {...tell} {...point} style={frame}>{body}{QUESTIONS_IN_PANES && full && questionCard ? questionCard : null}</Block>;
 }
 
 /**
