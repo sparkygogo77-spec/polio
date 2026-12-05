@@ -28,6 +28,8 @@ export type Premise = { id: string; text: string };
 export type Term = { id: string; term: string; aliases: string[]; def: string; field: string; see: string[]; sources: string[] };
 export type Score = { bench: string; value: number; unit: string; source: string };
 export type Model = { id: string; name: string; maker: string; released: string; scores: Score[]; sources: string[]; note: string };
+/** 🧩 IDEAICONS: one thing a report says we could build. */
+export type ForUs = { text: string; action: string };
 export type NextQuestion = { question: string; why: string };
 export type Claim = { id?: string; text: string; sources: string[] };
 export type Section = { id: string; heading: string; body: string; claims: Claim[]; status: "planned" | "writing" | "done" };
@@ -73,6 +75,7 @@ export type ResearchDoc = {
   glossary: Term[];
   models: Model[];
   next: NextQuestion[];
+  forUs: ForUs[];
 };
 
 export const MATRIX_DEFAULT: Matrix = { scale: "time", group: "era", depth: 3, axis: "down" };
@@ -166,6 +169,7 @@ export function readDoc(raw: unknown): ResearchDoc | null {
       id: str(x.id), name: str(x.name), maker: str(x.maker), released: str(x.released), note: str(x.note), sources: ids(x.sources),
       scores: arr(x.scores).map(obj).filter((k) => str(k.bench) && str(k.source) && typeof k.value === "number").map((k) => ({ bench: str(k.bench), value: num(k.value), unit: str(k.unit), source: str(k.source) })),
     })),
+    forUs: arr(o.forUs).map(obj).filter((f) => str(f.text)).map((f) => ({ text: str(f.text), action: str(f.action, "none") })),
     next: arr(o.next).map(obj).filter((n) => str(n.question)).map((n) => ({ question: str(n.question), why: str(n.why) })),
   };
 }

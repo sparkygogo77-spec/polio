@@ -17,6 +17,8 @@ import { createPortal } from "react-dom";
 import { FOV_MAX, FOV_MIN, keptFov } from "@/features/playtest/fov";
 import { PlayHotbar } from "@/features/play/PlayBar";
 import { ChargePane } from "./hub/pane/charge";
+import { ResearchLink } from "@/features/modelpipe/ResearchLink";
+import { NewModels } from "@/features/modelpipe/Models";
 import type { Control } from "@/features/play/hotbar";
 import { openMarkup, useMarkup } from "@/features/markup/store";
 
@@ -173,6 +175,8 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
           {own.includes(f.code) ? <span aria-hidden style={{ position: "absolute", top: 2, right: 2, width: 4, height: 4, borderRadius: 4, background: "#ff9238" }} /> : null}
         </button>
       ))}
+      <NewModels stage={stage} style={{ ...key, background: "rgba(255,210,63,.2)", border: "1px solid rgba(255,210,63,.6)" }} />
+      <ResearchLink model={model} style={{ ...key, background: "rgba(120,170,255,.22)", border: "1px solid rgba(120,170,255,.6)" }} />
       <button type="button" data-model-sun="" data-model-shaders={shaded ? "on" : "off"} aria-pressed={shaded} aria-label={shaded ? "Shaders on: press for plain light" : "Shaders off: press for the sun, shadows and reflections"}
         title={shaded ? "Shaders on (sun, shadows, reflections): press for plain light. The camera stays where it is." : "Shaders off (plain light): press for the sun, shadows and reflections. The camera stays where it is."} className="tactile inline-flex items-center"
         style={{ ...key, background: shaded ? "rgba(255,214,120,.2)" : "rgba(255,255,255,.08)", border: `1px solid ${shaded ? "rgba(255,214,120,.55)" : "rgba(255,255,255,.2)"}` }} onClick={() => { const st = stage(); const on = !(st ? st.shadersNow() : shaded); st?.setShaders(on); setShaded(on); }}>
