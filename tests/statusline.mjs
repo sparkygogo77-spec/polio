@@ -104,7 +104,7 @@ try {
   /* 📟 TICKER2 (J, 29 Nov): the line's words are coloured by what the chat is telling J (red, white, blue, green), no longer by its skills; the skill icons stay under it. */
   const ink = await page.locator(`${pane(V)} [data-feed-newest]`).first().evaluate((el) => ({ kind: el.getAttribute("data-news-item"), color: getComputedStyle(el).color }));
   check("3. the line's newest words take their news colour", !!ink.kind && /^rgb/.test(ink.color), JSON.stringify(ink));
-  check("3. the skill icons sit ^ under the line", (await page.locator(`${pane(V)} [data-skill-icons] [data-skill="builder-lane"]`).count()) === 1);
+  check("3. one kit icon, after the name (PANERIM, J 4 Dec: keep the one at the top)", (await page.locator(`${pane(V)} [data-kit-badge~="builder-lane"]`).count()) === 1 && (await page.locator(`${pane(V)} [data-skill-icons]`).count()) === 0);
   check("3. no time column in the dropped-down list", (await page.locator(`${pane(V)} [data-manager-pane-past] [data-chat-line-lead]`).count()) === 0);
   if (SHOTS) {
     const clip = await page.locator(`${L}[data-manager-column]`).first().evaluate((el) => { const r = el.getBoundingClientRect(); return { x: Math.max(0, Math.floor(r.left) - 4), y: Math.max(0, Math.floor(r.top) - 4), width: Math.ceil(r.width) + 8, height: Math.ceil(Math.min(r.height, innerHeight - r.top)) + 8 }; }).catch(() => null);
