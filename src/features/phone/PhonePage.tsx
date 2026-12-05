@@ -90,7 +90,7 @@ function Full({ r, at, base, onClose }: { r: PictureRound; at: number; base: str
   React.useLayoutEffect(() => { const s = strip.current; if (s) s.scrollLeft = at * s.clientWidth; }, [at]);
   React.useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; addEventListener("keydown", k); return () => removeEventListener("keydown", k); }, [onClose]);
   return (
-    <div data-phone-full={r.id} role="dialog" style={{ position: "fixed", inset: 0, zIndex: 50, background: "rgba(0,0,0,0.94)", display: "flex", flexDirection: "column" }}>
+    <div data-phone-full={r.id} role="dialog" style={{ position: "fixed", inset: 0, zIndex: 50, background: "radial-gradient(120% 70% at 70% 0%, #2a1650 0%, #120a2a 45%, #05040d 100%)", display: "flex", flexDirection: "column" }}>
       <button type="button" onClick={onClose} aria-label="Close" style={{ alignSelf: "flex-end", margin: 10, width: 44, height: 44, borderRadius: 999, border: `1px solid ${EDGE}`, background: "rgba(255,255,255,0.08)", color: "#fff", fontSize: 20 }}>×</button>
       <div ref={strip} style={{ flex: 1, display: "flex", overflowX: "auto", scrollSnapType: "x mandatory" }}>
         {r.options.map((o) => (
