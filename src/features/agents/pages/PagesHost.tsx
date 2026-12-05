@@ -18,7 +18,7 @@ import { resolveRoute } from "@/core/registry";
 import {
   closePage, isWorkspacePath, openPage, pickPage, showPages, useWorkspacePages, WorkspacePageContext,
 } from "@/core/shell/workspacePages";
-import { ringShown, ringSpot, ringStyle, ringWheel, useRingKeys } from "@/core/ui/focusRing";
+import { useRingKeys } from "@/core/ui/focusRing";
 import { openDock, useAgents } from "../store";
 import { Workspace } from "@/features/studio/Workspace";
 
@@ -57,10 +57,10 @@ export function PagesHost() {
   }, []);
 
   /*
-   * 🪟 WORKSPACE5 (J, 1 Dec 2026: "I only want THREE on one screen max … to view or manipulate another you cycle to it"):
-   * two pages or more stand as a ring (`core/ui/focusRing.ts`): the one in front takes most of the view, the tabs either
-   * side of it stand far back as dim cards (not drawn: they read nothing), Alt + ← / →, the wheel or a press on a card
-   * turns it. The tab strip stays.
+   * 📄 PAPERVIEW2 (J, 4 Dec 2026, marked up: "put the swapper off to the side", "this library butto seems weird nad ot
+   * of place"): the open pages are one narrow rail down the left edge, so the page in front has the whole height and
+   * nothing stands behind it. WORKSPACE5's ring of far-back cards went with it (they also cost the frames). Alt + ← / →
+   * still goes to the next page.
    */
   const turn = React.useCallback((by: 1 | -1) => {
     const s = useWorkspacePages.getState();
@@ -70,7 +70,6 @@ export function PagesHost() {
     pickPage(s.tabs[(at + by + n) % n]!.path);
   }, []);
   useRingKeys(shown && tabs.length >= 2, turn);
-  const toward = React.useMemo(() => ringWheel(turn), [turn]);
 
   /* The tabs are read from this browser: drawn after the first paint, so the server's page and the first client one match. */
   const [mounted, setMounted] = React.useState(false);
@@ -86,22 +85,22 @@ export function PagesHost() {
     );
   }
   const front = tabs.find((t) => t.path === active) ?? tabs[0]!;
-  const at = tabs.indexOf(front);
-  const ring = tabs.length >= 2;
   return (
     <section data-workspace-pages="" aria-label="Pages in the workspace"
-      style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: "var(--console-h, 0px)", zIndex: 46, display: "flex", flexDirection: "column", background: "#06030c", color: "var(--fg)" }}>
+      style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: "var(--console-h, 0px)", zIndex: 46, display: "flex", flexDirection: "row", background: "#06030c", color: "var(--fg)" }}>
       {/* 📄 PAPERVIEW (J, 4 Dec: "like all workspaces should"): the board's own nebula under every page, never a page of its own. */}
       <Workspace />
-      <div role="tablist" data-workspace-tabs="" style={{ position: "relative", display: "flex", gap: 4, padding: "6px 8px 0", borderBottom: "1px solid var(--border, rgba(255,255,255,0.12))", overflowX: "auto", flex: "none" }}>
+      <div role="tablist" aria-orientation="vertical" data-workspace-tabs="" className="no-bars"
+        style={{ position: "relative", display: "flex", flexDirection: "column", gap: 6, padding: "6px 3px", width: 34, flex: "none", overflowY: "auto", overflowX: "hidden" }}>
         {tabs.map((t) => {
           const on = t.path === front.path;
+          const name = t.owner ? `${t.title} · ${t.owner}` : t.title;
           return (
             <div key={t.path} data-workspace-tab={t.path} data-on={on ? "" : undefined}
-              style={{ display: "flex", alignItems: "center", gap: 2, maxWidth: 280, borderRadius: "8px 8px 0 0", padding: "0 2px 0 10px", background: on ? "var(--accent-soft, rgba(124,92,255,0.18))" : "transparent", border: "1px solid var(--border, rgba(255,255,255,0.12))", borderBottom: "none" }}>
-              <button type="button" role="tab" aria-selected={on} onClick={() => pickPage(t.path)} title={t.path}
-                style={{ all: "unset", cursor: "pointer", fontSize: 12.5, padding: "6px 0", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}>
-                {t.title}{t.owner ? <span style={{ color: "var(--fg-muted)" }}> · {t.owner}</span> : null}
+              style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2, flex: "none", borderRadius: 8, padding: "8px 0 2px", background: on ? "var(--accent-soft, rgba(124,92,255,0.18))" : "transparent", border: "1px solid var(--border, rgba(255,255,255,0.12))" }}>
+              <button type="button" role="tab" aria-selected={on} onClick={() => pickPage(t.path)} title={name}
+                style={{ all: "unset", cursor: "pointer", fontSize: 12.5, writingMode: "vertical-rl", transform: "rotate(180deg)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxHeight: 150 }}>
+                {t.title}
               </button>
               <button type="button" data-workspace-close={t.path} aria-label={`Close ${t.title}`} title="Close this page" onClick={() => closePage(t.path)}
                 style={{ all: "unset", cursor: "pointer", display: "grid", placeItems: "center", width: 22, height: 22, borderRadius: 6, color: "var(--fg-muted)" }}>
@@ -111,22 +110,9 @@ export function PagesHost() {
           );
         })}
       </div>
-      {/* Only the page in front is drawn: the others keep their place in the tabs and read nothing meanwhile. */}
-      <div data-workspace-ring={ring ? at : undefined} style={{ flex: 1, minHeight: 0, position: "relative", overflow: "hidden" }}>
-        {ring ? tabs.map((t, i) => {
-          const d = ringSpot(i, at, tabs.length);
-          if (d === 0 || !ringShown(d)) return null;
-          return (
-            <button key={t.path} type="button" data-ring-card={t.path} data-ring-spot={d} aria-label={`Bring ${t.title} to the front`}
-              title={`${t.title}: press to bring it to the front (Alt + ← / → turns the ring)`}
-              onClick={() => pickPage(t.path)} onWheel={() => toward(d)}
-              style={{ ...ringStyle(d), position: "absolute", cursor: "pointer", borderRadius: 12, border: "1px solid var(--border, rgba(255,255,255,0.14))", background: "var(--bg-subtle, rgba(255,255,255,0.04))", color: "var(--fg)", display: "flex", alignItems: "flex-start", justifyContent: "center", padding: 28, fontSize: 30, fontWeight: 600, overflow: "hidden" }}>
-              <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%" }}>{t.title}</span>
-            </button>
-          );
-        }) : null}
-        <div key={front.path} data-workspace-page={front.path} data-workspace-owner={front.owner || undefined} data-ring-spot={ring ? 0 : undefined}
-          style={ring ? { ...ringStyle(0), position: "absolute", overflow: "auto", borderRadius: 12, border: "1px solid var(--border, rgba(255,255,255,0.14))", boxShadow: "0 18px 60px rgba(0,0,0,.45)" } : { position: "absolute", inset: 0, overflow: "auto" }}>
+      {/* Only the page in front is drawn: the others keep their place in the rail and read nothing meanwhile. */}
+      <div style={{ flex: 1, minWidth: 0, minHeight: 0, position: "relative", overflow: "hidden" }}>
+        <div key={front.path} data-workspace-page={front.path} data-workspace-owner={front.owner || undefined} style={{ position: "absolute", inset: 0, overflow: "auto" }}>
           <WorkspacePageContext.Provider value={front.path}>
             <PageBody path={front.path} />
           </WorkspacePageContext.Provider>
