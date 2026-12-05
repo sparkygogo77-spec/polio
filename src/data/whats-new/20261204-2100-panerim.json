@@ -1,0 +1,15 @@
+{
+  "commit": "lane",
+  "at": "2026-12-04T21:00:00Z",
+  "added": [
+    {
+      "words": "Each chat pane has one kit icon, is filled with its kit's colour, and only its rim says the state: red needs you, blue working, violet idle",
+      "where": "[data-manager-pane]",
+      "open": [
+        "[data-agents-key]"
+      ],
+      "in": "Agents › any chat card",
+      "explain": "You saw two kit icons on each pane and rims that always looked blue."
+    }
+  ]
+}
