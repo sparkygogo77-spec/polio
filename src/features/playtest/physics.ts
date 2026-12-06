@@ -296,7 +296,7 @@ export type Player = {
   /** Highest point since leaving the ground (the drop sizes the crater). */
   peak: number;
   /** A landing under way (E1 crater, DISSOLVE slide, D0 stop, L4 soft, H6 slam): seconds still held, crater radius. */
-  landing: { kind: "crater" | "slide" | "stop" | "soft" | "slam"; left: number; crater: number; at: Vec3 } | null;
+  landing: { kind: "crater" | "slide" | "stop" | "soft" | "slam"; left: number; crater: number; at: Vec3; dig?: number } | null;
   /** The L4 soft landing's drop while it runs. */
   soft: { left: number; down: number; carry: Vec3 } | null;
   /** The S2A take-off's spring while it runs: the height it settles at. */
@@ -477,7 +477,8 @@ export function step(world: World, p: Player, input: Input, dt: number) {
   }
   p.wasFly = flyNow;
   p.flying = flyNow && !p.flightEnded;
-  if (p.landing) { p.landing.left -= dt; if (p.landing.left <= 0) p.landing = null; }
+  /* 🏃 ONESTEP: the landing's note goes with it (it stayed on screen, "landing slide 3.8 blocks", standing still). */
+  if (p.landing) { p.landing.left -= dt; if (p.landing.left <= 0) { if (/^(landing slide|super landing|flight slam|soft landing)/.test(p.note)) p.note = ""; p.landing = null; } }
   p.shakeNow = p.landing ? T.shake * Math.max(0, p.landing.left / Math.max(0.05, T.landHold)) : 0;
 
   /* Crouch: Shift on the ground or in the air (not while flying, where Shift is down). Standing up needs headroom. */
@@ -682,13 +683,50 @@ function land(p: Player, v: Vec3) {
   if (along >= T.slideFrom) {
     const len = Math.min(T.slideMost, (T.slideMost * along) / 28);
     /* The slowing that stops `along` in `len` blocks: v² / 2len. */
-    p.landing = { kind: "slide", left: T.landHold, crater: (along * along) / (2 * Math.max(0.1, len)), at: [...p.pos] as Vec3 };
+    /* 🏃 ONESTEP (J, 29 Nov: "no crater formed on my landing in the play area"): a hard landing at a run slid and dug
+       nothing; it now leaves the same crater where it touched down (`dig`), then slides on. */
+    p.landing = { kind: "slide", left: T.landHold, crater: (along * along) / (2 * Math.max(0.1, len)), at: [...p.pos] as Vec3, dig: crater };
     p.note = `landing slide ${len.toFixed(1)} blocks (DISSOLVE)`;
   } else {
     p.landing = { kind: "crater", left: T.landHold, crater, at: [...p.pos] as Vec3 };
     p.vel = [0, 0, 0];
     p.note = `super landing E1 · crater ${crater.toFixed(1)}`;
   }
+}
+
+/*
+ * 🏃 ONESTEP (J, 6 Dec 2026: "the running is different from thsi play mode to the sandbox"): the pieces Play, the
+ * First-person lab and the sandbox player share, so every place runs, jumps, bobs and keeps time the same way.
+ */
+
+/** The most game time one drawn frame may add, seconds. Below 4 fps the game slows; above it no time is ever dropped
+ *  (the lab used to cap a frame at 0.1 s, so under 10 fps it ran in slow motion). */
+export const FRAME_CAP = 0.25;
+
+/** Adds a drawn frame's time to `acc` (capped at FRAME_CAP) and runs whole fixed steps of 1/STEPS_PER_SECOND from it.
+ *  Returns what is left over for the next frame. */
+export function catchUp(acc: number, frameSeconds: number, run: (dt: number) => void): number {
+  const dt = 1 / STEPS_PER_SECOND;
+  acc += Math.max(0, Math.min(FRAME_CAP, frameSeconds));
+  while (acc >= dt) { run(dt); acc -= dt; }
+  return acc;
+}
+
+/**
+ * 🎮 PLAYFEEL's view bob (the game's `bobView`), at full strength and tipping DOWN: `walk` is the walked distance
+ * (0.6 of the ground covered), `size` the bob's size (blocks a tick, at most 0.1, eased 0.4 a tick). Moves the eye
+ * `x` sideways and `y` down (blocks), rolls it `rz` and tips it `rx` (radians, about the camera's own z then x).
+ */
+export function bobView(walk: number, size: number): { x: number; y: number; rz: number; rx: number } {
+  const g = walk * Math.PI, h = size;
+  return { x: Math.sin(g) * h * 0.5, y: -Math.abs(Math.cos(g) * h), rz: (Math.sin(g) * h * 3 * Math.PI) / 180, rx: (-Math.abs(Math.cos(g - 0.2) * h) * 5 * Math.PI) / 180 };
+}
+
+/** The landing shake (`shakeNow`, degrees) as a turn of the view at time `t` seconds: two quick, unrelated wobbles. */
+export function shakeView(t: number, degrees: number): { rx: number; rz: number } {
+  if (!(degrees > 0)) return { rx: 0, rz: 0 };
+  const k = (degrees * Math.PI) / 180;
+  return { rx: k * Math.sin(t * 47), rz: k * Math.sin(t * 31 + 1.3) };
 }
 
 /** Runs `seconds` of play at STEPS_PER_SECOND with one input held. */

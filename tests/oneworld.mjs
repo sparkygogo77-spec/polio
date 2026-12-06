@@ -106,7 +106,8 @@ check("7. In deep water (waterAt) it swims: eyes just over the top, not on the s
 p.place(dx, land.heightAt(dx, dz) + EYE, dz);
 p.setMode("walk");
 for (let i = 0; i < 10; i++) p.step(1 / 60, land);
-p.press("Space", 1000); p.release("Space");
+/* 🏃 ONESTEP: the jump is Play's, taken on the next step (the press queues it). */
+p.press("Space", 1000); p.release("Space"); p.step(1 / 60, land);
 const jumped = p.vy > 0;
 p.press("Space", 1500); p.release("Space");
 const stillWalk = p.mode === "walk";

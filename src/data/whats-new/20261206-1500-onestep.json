@@ -1,0 +1,21 @@
+{
+  "commit": "lane",
+  "at": "2026-12-06T15:00:00Z",
+  "added": [
+    {
+      "words": "Walking in the sandbox now runs and jumps exactly like Play: the same speed-up and stop, sprint-jump push, super speed, super jump and hard landings",
+      "where": "canvas",
+      "open": [],
+      "in": "Sandbox",
+      "explain": "The sandbox's view also bobs like Play's now, at full strength and tipping down, and a hard landing shakes the view in both."
+    },
+    {
+      "words": "A hard landing at a run digs a crater in Play, and the First-person lab keeps real time on a slow PC",
+      "where": "canvas",
+      "open": [],
+      "in": "Play",
+      "explain": "The lab's own arm reaches up to the web line, and the old 'landing slide' note clears when the landing ends."
+    }
+  ],
+  "removed": []
+}
