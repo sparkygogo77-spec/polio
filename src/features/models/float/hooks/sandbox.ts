@@ -17,6 +17,7 @@ export function sandboxHooks(c: HookCtx) {
     size: (id: string) => live.get(id)?.stage.sizeNow() ?? null,
     shatter: (id: string) => live.get(id)?.stage.shatterState() ?? null,
     glow: (id: string) => live.get(id)?.stage.glowNow() ?? null,
+    glowShown: (id: string) => live.get(id)?.stage.glowShown() ?? null,
     playOnly: (id: string, name: string) => live.get(id)?.stage.playOnly(name),
     moves: (id: string) => live.get(id)?.stage.clipMoves() ?? {},
     /* 🌊 SIMVIEW (tests/simview-live.mjs): the creature's life in its world, and the ☀ shaders. */
