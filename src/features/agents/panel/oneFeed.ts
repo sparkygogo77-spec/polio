@@ -60,6 +60,23 @@ export interface FeedLine {
   files?: string[];
 }
 
+/**
+ * 🖥 CPANEL5c (J, 6 Dec 21:54: "condense these said lines, no need for the 'said' on the left, a more efficient paragraph,
+ * I don't need specifics or numbers, even just a line for every new physic I should know"): what a chat said, short and
+ * plain: no code, paths or numbers, the first two sentences, about 170 letters at most.
+ */
+export function condenseSaid(text: string): string {
+  const plain = text
+    .replace(/`[^`]*`/g, "").replace(/\([^)]*\)/g, "")
+    .replace(/[A-Za-z0-9_.\-/\\]+\.(?:tsx?|mjs|cjs|js|json|md|css|html|py|ps1|glb|blend|png|webp|jpe?g|svg|txt|log)\b/g, "")
+    .replace(/\b\S*\d\S*\b/g, "").replace(/[*#>_]+/g, " ").replace(/\s+/g, " ").replace(/\s+([,.;:!?])/g, "$1").trim();
+  const sentences = plain.match(/[^.!?]+[.!?]?/g)?.map((s) => s.trim()).filter((s) => s.length > 2) ?? [];
+  let out = "";
+  for (const s of sentences.slice(0, 2)) { if ((out + " " + s).trim().length > 170 && out) break; out = (out + " " + s).trim(); }
+  if (out.length > 170) out = out.slice(0, 169).replace(/\s+\S*$/, "") + "…";
+  return out || text.trim().slice(0, 170);
+}
+
 /** 🖥 CPANEL5b (J, 6 Dec 10:34: "combine these lines so its one reading status since theyre back to back, a counter on the icon, and the link is the linked files in order of read separated by commas"). */
 export function combineReads(lines: FeedLine[]): FeedLine[] {
   const out: FeedLine[] = [];
@@ -166,7 +183,7 @@ export function oneFeed(
     if (!words) return;
     const kind: FeedKind = s.source === "message" || s.source === "timeline" ? "message" : stepKind(words, s.kind, kindOf);
     const where = placeOf(words);
-    out.push({ key: `s${i}`, at: s.at, kind, words, depth: 0, hover: [`${FEED_KINDS[kind].word}: ${s.text.length > 400 ? `${s.text.slice(0, 400)}…` : s.text}`, where ? `Where: ${where}` : "", `At ${clock(s.at)}`].filter(Boolean).join("\n") });
+    out.push({ key: `s${i}`, at: s.at, kind, words: kind === "message" ? condenseSaid(s.text) : words, depth: 0, hover: [`${FEED_KINDS[kind].word}: ${s.text.length > 400 ? `${s.text.slice(0, 400)}…` : s.text}`, where ? `Where: ${where}` : "", `At ${clock(s.at)}`].filter(Boolean).join("\n") });
   });
   (input.mine ?? []).forEach((m, i) => out.push({ key: `y${i}`, at: m.at, kind: "you", words: m.text, depth: 0, hover: `${m.kind === "note" ? "Your note" : "You said"}: ${m.text}\nAt ${clock(m.at)}` }));
   (input.helpers ?? []).forEach((h) => out.push({ key: `h${h.id}`, at: h.at, kind: h.finished ? "helperDone" : "helper", words: h.what || "a helper", depth: 1, hover: helperHover(h, input.now), meta: helperMeta(h) }));

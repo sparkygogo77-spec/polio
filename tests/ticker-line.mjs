@@ -24,7 +24,7 @@ const ago = (m) => new Date(Date.now() - m * 60_000).toISOString();
 const T = await import("../src/features/agents/panel/ticker.ts");
 const now = Date.now();
 const t = T.timersOf({ begun: now - 4 * 60_000, lastSeen: ago(1), messages: [{ at: ago(9) }, { at: ago(2) }] }, now);
-check("2. it has run 4m; its newest message was 2m ago", t.ran === "4m" && t.since === "2m", JSON.stringify(t));
+check("2. it has run 4m; its newest sign of life (a heartbeat 1m ago, CPANEL5c) beats its newest message", t.ran === "4m" && t.since === "1m", JSON.stringify(t));
 check("2. with no messages the second timer is its last step", T.timersOf({ lastSeen: ago(7) }, now).since === "7m");
 const pic = T.tokenParts({ total: 2_200_000, out: 40_000, in: 10_000, cacheRead: 2_000_000, cacheMade: 150_000 }, { contextTokens: 124_000, contextPct: 31 });
 check("3. the picture names input, cache written, cache read and output, and they add up to the total", pic.known && pic.parts.map((p) => p.key).join() === "input,cacheMade,cacheRead,output" && pic.parts.reduce((a, p) => a + p.n, 0) === 2_200_000);
