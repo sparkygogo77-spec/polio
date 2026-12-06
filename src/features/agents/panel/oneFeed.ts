@@ -55,6 +55,24 @@ export interface FeedLine {
   meta?: string;
   /** 🌡 PCLOAD: where a press on its meta goes (a server's page, or the chat a test belongs to). */
   href?: string;
+  /** 🖥 CPANEL5b (J, 6 Dec 10:34): back-to-back Reading lines are one; the count of what it read, and the files in the order read. */
+  count?: number;
+  files?: string[];
+}
+
+/** 🖥 CPANEL5b (J, 6 Dec 10:34: "combine these lines so its one reading status since theyre back to back, a counter on the icon, and the link is the linked files in order of read separated by commas"). */
+export function combineReads(lines: FeedLine[]): FeedLine[] {
+  const out: FeedLine[] = [];
+  for (const l of lines) {
+    const last = out[out.length - 1];
+    if (l.kind === "read" && l.depth === 0 && last && last.kind === "read" && last.depth === 0) {
+      const files = [...(last.files ?? [last.words]), l.words].map((w) => w);
+      last.files = files; last.count = files.length; last.at = l.at; last.key = last.key.replace(/\+\d+$/, "") + "+" + l.key;
+      last.words = files.map((w) => placeOf(w) || w).join(", ");
+      last.hover = `Reading ${files.length} things, in order:\n${files.join("\n")}\nLast at ${clock(l.at)}`;
+    } else out.push(l.kind === "read" && l.depth === 0 ? { ...l, files: [l.words], count: 1 } : { ...l });
+  }
+  return out.map((l) => (l.kind === "read" && l.count === 1 ? { ...l, files: undefined, count: undefined } : l));
 }
 
 export interface FeedStep { at: number; text: string; kind: string }
@@ -160,5 +178,5 @@ export function oneFeed(
       hover: `${JOB_WORD[kind]}: ${j.purpose || "a script"}${j.port ? `\nWhere: port ${j.port}` : ""}${weight ? `\nNow: ${weight}` : ""}\nUp since ${clock(at)}; it spends no tokens.${jump}`,
       meta: [weight, j.port ? `port ${j.port}` : ""].filter(Boolean).join(" · ") || undefined, href });
   });
-  return out.sort((a, b) => a.at - b.at || a.depth - b.depth);
+  return combineReads(out.sort((a, b) => a.at - b.at || a.depth - b.depth));
 }
