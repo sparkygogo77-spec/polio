@@ -1,0 +1,182 @@
+[
+ {
+  "set": "questions",
+  "id": "q01",
+  "name": "Amber orb",
+  "file": "/icons/questions/q01.svg"
+ },
+ {
+  "set": "questions",
+  "id": "q02",
+  "name": "Red speech bubble",
+  "file": "/icons/questions/q02.svg"
+ },
+ {
+  "set": "questions",
+  "id": "q03",
+  "name": "Neon ring",
+  "file": "/icons/questions/q03.svg"
+ },
+ {
+  "set": "questions",
+  "id": "q04",
+  "name": "Cyan hexagon",
+  "file": "/icons/questions/q04.svg"
+ },
+ {
+  "set": "questions",
+  "id": "q05",
+  "name": "Bare glow mark",
+  "file": "/icons/questions/q05.svg"
+ },
+ {
+  "set": "questions",
+  "id": "q06",
+  "name": "Amber chat bubble",
+  "file": "/icons/questions/q06.svg"
+ },
+ {
+  "set": "questions",
+  "id": "q07",
+  "name": "Violet gem tile",
+  "file": "/icons/questions/q07.svg"
+ },
+ {
+  "set": "questions",
+  "id": "q08",
+  "name": "Starburst",
+  "file": "/icons/questions/q08.svg"
+ },
+ {
+  "set": "questions",
+  "id": "q09",
+  "name": "Two bubbles",
+  "file": "/icons/questions/q09.svg"
+ },
+ {
+  "set": "questions",
+  "id": "q10",
+  "name": "Coral capsule",
+  "file": "/icons/questions/q10.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h01",
+  "name": "Candy red + yellow, diagonal (J's)",
+  "file": "/icons/helix/h01.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h02",
+  "name": "Candy red + yellow, upright",
+  "file": "/icons/helix/h02.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h03",
+  "name": "Cyan + magenta, upright, glow",
+  "file": "/icons/helix/h03.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h04",
+  "name": "Green + lime, diagonal",
+  "file": "/icons/helix/h04.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h05",
+  "name": "Violet + pink, upright",
+  "file": "/icons/helix/h05.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h06",
+  "name": "Orange + blue, diagonal",
+  "file": "/icons/helix/h06.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h07",
+  "name": "Gold + white, beads",
+  "file": "/icons/helix/h07.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h08",
+  "name": "Teal + coral, thin",
+  "file": "/icons/helix/h08.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h09",
+  "name": "Ice blue mono, glow",
+  "file": "/icons/helix/h09.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h10",
+  "name": "Mint + purple, dots",
+  "file": "/icons/helix/h10.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h11",
+  "name": "Red + cyan, beads, diagonal",
+  "file": "/icons/helix/h11.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h12",
+  "name": "Pink + gold, bold",
+  "file": "/icons/helix/h12.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h13",
+  "name": "Lime + blue, no rungs",
+  "file": "/icons/helix/h13.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h14",
+  "name": "Amber + violet, bars",
+  "file": "/icons/helix/h14.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h15",
+  "name": "Neon green + white, glow, diagonal",
+  "file": "/icons/helix/h15.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h16",
+  "name": "Sunset red + violet",
+  "file": "/icons/helix/h16.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h17",
+  "name": "Ocean teal + navy, no edge",
+  "file": "/icons/helix/h17.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h18",
+  "name": "Rose + mint, wide",
+  "file": "/icons/helix/h18.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h19",
+  "name": "Rainbow-ish: yellow + green, beads",
+  "file": "/icons/helix/h19.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h20",
+  "name": "White ghost + cyan, glow, thin",
+  "file": "/icons/helix/h20.svg"
+ }
+]

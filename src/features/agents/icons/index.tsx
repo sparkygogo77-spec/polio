@@ -69,11 +69,13 @@ export function PicturesIcon({ size = 24, title, style }: P) {
 }
 
 export function QuestionsIcon({ size = 24, title, style }: P) {
-  const c = ICON_COLOUR.questions;
+  const c = ICON_COLOUR.questions, gid = React.useId().replace(/:/g, "");
   return (
     <svg data-icon="questions" width={size} height={size} viewBox="0 0 24 24" role={title ? "img" : undefined} aria-hidden={title ? undefined : true} style={{ display: "block", ...style }}>
       {title ? <title>{title}</title> : null}
-      <circle cx="12" cy="12" r="9.6" fill={c} stroke={EDGE} strokeWidth=".9" />
+      <defs><radialGradient id={`${gid}-q`} cx="35%" cy="30%" r="75%"><stop offset="0" stopColor="#ffe29a" /><stop offset=".6" stopColor={c} /><stop offset="1" stopColor="#c97800" /></radialGradient></defs>
+      <circle cx="12" cy="12" r="9.6" fill={`url(#${gid}-q)`} stroke={EDGE} strokeWidth=".9" />
+      <ellipse cx="9" cy="6.6" rx="4" ry="2" fill="#fff" opacity=".4" />
       <path d="M9.1 9.3a3 3 0 0 1 5.8.9c0 2-2.9 2.4-2.9 4.3" fill="none" stroke="#3a1f00" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
       <circle cx="12" cy="17.6" r="1.3" fill="#3a1f00" />
     </svg>
