@@ -35,7 +35,8 @@ check("…and you cannot walk off while it holds", Math.hypot(j.vel[0], j.vel[2]
 
 /* 3. Landing fast along the ground is the DISSOLVE slide, at most slideMost long. */
 const sl = at();
-sl.pos = [0, 30, 0]; sl.vel = [0, -30, -20]; sl.onGround = false; sl.peak = 30;
+/* 🔁 SAMEFEEL: thrown as from a super jump (the mod's own air: the game's 0.91 a tick would stop a plain throw). */
+sl.pos = [0, 30, 0]; sl.vel = [0, -30, -20]; sl.onGround = false; sl.peak = 30; sl.superAir = true;
 let slideAt = null;
 for (let i = 0; i < 480 * 4; i++) { P.step(flat.world, sl, { yaw: 0, pitch: 0 }, 1 / 480); if (!slideAt && sl.landing) slideAt = { kind: sl.landing.kind, z: sl.pos[2] }; }
 const slid = slideAt ? slideAt.z - sl.pos[2] : 0;

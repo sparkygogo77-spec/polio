@@ -22,11 +22,11 @@ export const DEFAULTS = {
   /** Crouching (Shift), blocks/s: 0.3 of the walk. */
   crouch: 1.295,
   /**
-   * Jump speed straight up, blocks/s. 🎮 PLAYFEEL: the game's jump is 0.42 a tick with gravity 0.08 and drag 0.98 a
-   * tick, which peaks at 1.2522 blocks and lands in 12 ticks; 9.29 is the speed that peaks at the same 1.2522 here
-   * (8.4, the game's 0.42 × 20 taken straight, only reached 1.10).
+   * Jump speed straight up, blocks/s. The game's jump: 0.42 a tick (× 20). 🔁 SAMEFEEL: the Builder now runs the game's
+   * own ticks, so 0.42 peaks at the game's 1.2522 blocks and lands in 12 ticks (PLAYFEEL's 9.29 made up for a smooth
+   * curve that no longer runs).
    */
-  jump: 9.29,
+  jump: 8.4,
   /** Steering in the air, blocks/s². */
   airSteer: 6,
   /** Air drag: speed kept each game tick (the takes: 0.99; Minecraft: 0.98). */
@@ -306,6 +306,22 @@ export type Player = {
   /** How hard the view shakes now, degrees. */
   shakeNow: number;
   wasFly: boolean;
+  /** 🔁 SAMEFEEL: the game's own speed (deltaMovement), blocks a tick, as the last tick left it (after its drag). */
+  dm: Vec3;
+  /** The tick clock: seconds into this tick, the feet at the last two ticks (`pos` is shown between them, as the game
+   *  draws), and what the last step showed (a change since is someone else's: a respawn, a hand-over). */
+  clock: { acc: number; prev: Vec3; at: Vec3; shownPos: Vec3; shownVel: Vec3 };
+  /** Keys seen down since the last tick. */
+  seen: { fire: boolean; zip: boolean; flip: boolean; jump: boolean; crouch: boolean };
+  /** Ticks before holding Space jumps again (the game's noJumpDelay). */
+  jumpDelay: number;
+  /** 🛝 The mod's Titanfall slide: sliding, or carried through the air after it (ticks left), its way and speed a tick. */
+  slide: { state: "slide" | "carry"; dir: Vec3; speed: number; carry: number } | null;
+  wasShift: boolean; wasSprint: boolean;
+  /** How far the last tick moved the feet. */
+  moved: Vec3;
+  /** Ticks a zip that arrived still holds you on the surface; ticks the line has pulled; blocks the zip line has still to fly. */
+  perch: number; pulling: number; zipFly: number;
 };
 
 /** A moon over the scene: where its middle is and how big. */
@@ -435,6 +451,9 @@ export function newPlayer(pos: Vec3, yaw = 0, pitch = 0): Player {
     frame: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], onMoon: false,
     was: { fire: false, zip: false, flip: false, jump: false }, note: "", time: 0,
     sprintTime: 0, peak: pos[1], landing: null, soft: null, takeoff: null, flightEnded: false, shakeNow: 0, wasFly: false,
+    dm: [0, 0, 0], clock: { acc: 0, prev: [...pos] as Vec3, at: [...pos] as Vec3, shownPos: [...pos] as Vec3, shownVel: [0, 0, 0] },
+    seen: { fire: false, zip: false, flip: false, jump: false, crouch: false }, jumpDelay: 0, slide: null, wasShift: false, wasSprint: false,
+    moved: [0, 0, 0], perch: 0, pulling: 0, zipFly: 0,
   };
 }
 
@@ -443,7 +462,79 @@ export function flySpeedAt(height: number): number {
   return TUNE.flySpeed * Math.min(TUNE.moonBoostCap, Math.max(1, 1 + (height - TUNE.moonBoostFrom) / TUNE.moonBoostK));
 }
 
-/** Moves the player one step of `dt` seconds. */
+/*
+ * 🔁 SAMEFEEL (J, 6 Dec 2026: "the physics are also not 1 to 1 in the builder to the game"). The game moves the player
+ * once a tick (20 a second) and draws it between its last two ticks. The Builder now does the same: step() may be called
+ * at any rate; whole ticks run inside it (tick(), Minecraft's LivingEntity.aiStep and the mod's afterMove hooks, in their
+ * order), and `pos` is shown between the last two ticks, as the game draws it. So the feet at every tick are the game's.
+ */
+
+/** One game tick, seconds. */
+export const TICK = 1 / 20;
+/** The tick's numbers that are the game's own, blocks a tick (sliders in blocks/s turn into these). */
+export const VANILLA = {
+  /** Block slipperiness under the feet (any ordinary block) × 0.91: ground speed kept a tick. */
+  groundKeep: 0.6 * 0.91,
+  /** Air speed kept a tick. */
+  airKeep: 0.91,
+  /** Up-and-down speed kept a tick. */
+  fallKeep: 0.98,
+  /** Keys give 0.98 of a step (LivingEntity.aiStep: xxa, zza × 0.98); crouching takes 0.3 of it. */
+  input: 0.98, sneak: 0.3,
+  /** The air push, walking and sprinting (Player.getFlyingSpeed). */
+  airPush: 0.02, airPushSprint: 0.026,
+  /** Holding Space jumps again only this many ticks after the last jump (noJumpDelay). */
+  jumpDelay: 10,
+  /** Speeds under this, blocks a tick, are taken to 0 (LivingEntity.aiStep). */
+  tiny: 0.003,
+} as const;
+/** 🛝 The mod's Titanfall slide (slide/SlidePhysics.java), blocks a tick. */
+export const SLIDE = {
+  /** A sprint's speed over the ground. */
+  sprint: 0.286,
+  /** Dropping into a slide: this much faster than you came in. */
+  entry: 1.3,
+  /** Kept each tick on flat ground. */
+  friction: 0.98,
+  /** Speed gained per block dropped (lost per block climbed). */
+  slope: 0.08,
+  /** The slide ends under this. */
+  end: 0.12,
+  /** Jumping out adds this (the slide-hop). */
+  hop: 0.06,
+  /** The fastest a slide or slide-hop goes (18 b/s). */
+  most: 0.9,
+  /** The least speed over the ground that starts a slide (without a sprint). */
+  start: 0.2,
+  /** After a slide-hop the air keeps this a tick sideways (the game's keeps 0.91), for up to `carry` ticks. */
+  airKeep: 0.99, carry: 60,
+  /** Steering toward the look, most radians a tick (2.5°). */
+  steer: 0.044,
+} as const;
+/** 🕸 The mod's web lines (web/WebRope.java, WebShooterClient.afterMove). */
+export const WEB = {
+  /** On a line in the air everything keeps this a tick (the game's air: 0.91 sideways, 0.98 up and down). */
+  drag: 0.99,
+  /** A held swing line pulls you along itself, blocks/s² (AUTO_PULL). */
+  swingPull: 40,
+  /** A zip that arrives holds you on the surface this many ticks (PERCH). */
+  perch: 10,
+  /** A zip that moves under this a tick after 4 ticks of pulling has stalled, blocks. */
+  stall: 0.05,
+} as const;
+
+/** The push a tick the keys give: the game's input vector (0.98 a key, 0.3 crouched, cut to length 1) × `speed`. */
+function pushOf(fwd: Vec3, right: Vec3, input: Input, crouched: boolean, speed: number): Vec3 {
+  const k = VANILLA.input * (crouched ? VANILLA.sneak : 1);
+  const z = ((input.forward ? 1 : 0) - (input.back ? 1 : 0)) * k, x = ((input.right ? 1 : 0) - (input.left ? 1 : 0)) * k;
+  const l2 = x * x + z * z;
+  const s = l2 > 1 ? speed / Math.sqrt(l2) : speed;
+  return add(scale(fwd, z * s), scale(right, x * s));
+}
+/** A ground speed slider (blocks/s, the top speed) as the game's movement-speed attribute (0.1 walking). */
+const attributeOf = (topSpeed: number) => (topSpeed / 20) * (1 - VANILLA.groundKeep) / VANILLA.input;
+
+/** Moves the player one step of `dt` seconds: whole game ticks are run inside, and the feet are shown between ticks. */
 export function step(world: World, p: Player, input: Input, dt: number) {
   const T = TUNE;
   p.yaw = input.yaw;
@@ -451,7 +542,8 @@ export function step(world: World, p: Player, input: Input, dt: number) {
   p.time += dt;
 
   /* Which way is up. Near the moon (within moonPull of its ground) down is towards the moon; the frame turns over in
-     moonTurn seconds, carried round the shortest way (straight under the moon: a forward roll). */
+     moonTurn seconds, carried round the shortest way (straight under the moon: a forward roll). Per step: it is how the
+     view turns. */
   const moon = world.moon;
   const toMoon = moon ? sub(moon.centre, p.pos) : null;
   p.onMoon = !!(moon && toMoon && length(toMoon) < moon.radius + T.moonPull);
@@ -462,6 +554,41 @@ export function step(world: World, p: Player, input: Input, dt: number) {
     const a = Math.min(off, (Math.PI / Math.max(0.05, T.moonTurn)) * dt);
     p.frame = [unit(turn(p.frame[0], axis, a)), unit(turn(p.frame[1], axis, a)), unit(turn(p.frame[2], axis, a))];
   }
+  /* A flip turns the body round its own middle; it is only drawn, so it turns every step. */
+  if (p.flip) { p.flip.turned += T.flipSpin * dt; if (p.flip.turned >= 360 || p.onGround) p.flip = null; }
+
+  /* Keys seen down at any step since the last tick count at the next tick (a quick tap between ticks is not lost). */
+  const s = p.seen;
+  s.fire ||= !!input.fire; s.zip ||= !!input.zip; s.flip ||= !!input.flip; s.jump ||= !!input.jump; s.crouch ||= !!input.crouch;
+
+  /* Anything outside that moved the feet or set a speed since the last step (a respawn, a hand-over, the sandbox's
+     smooth ground) moves the tick state with it. */
+  const c = p.clock;
+  const dPos = sub(p.pos, c.shownPos);
+  if (dPos[0] || dPos[1] || dPos[2]) { c.at = add(c.at, dPos); c.prev = add(c.prev, dPos); }
+  for (const i of [0, 1, 2] as const) if (p.vel[i] !== c.shownVel[i]) p.dm[i] = p.vel[i] * TICK;
+  p.pos = [...c.at] as Vec3;
+
+  c.acc += dt;
+  while (c.acc >= TICK - 1e-9) {
+    c.acc -= TICK;
+    c.prev = [...p.pos] as Vec3;
+    tick(world, p, { ...input, fire: s.fire, zip: s.zip, flip: s.flip, jump: s.jump, crouch: s.crouch });
+    s.fire = s.zip = s.flip = s.jump = s.crouch = false;
+  }
+  c.at = [...p.pos] as Vec3;
+  const k = Math.max(0, Math.min(1, c.acc / TICK));
+  p.pos = add(c.prev, scale(sub(c.at, c.prev), k));
+  c.shownPos = [...p.pos] as Vec3;
+  c.shownVel = [...p.vel] as Vec3;
+  p.shakeNow = p.landing ? T.shake * Math.max(0, p.landing.left / Math.max(0.05, T.landHold)) : 0;
+}
+
+/** One game tick: the game's LivingEntity.aiStep (jump, push, move, gravity and drag), then the mod's afterMove hooks
+ *  (the web lines, then the slide), in the game's order. `p.pos` is the tick's own place here. */
+function tick(world: World, p: Player, input: Input) {
+  const T = TUNE, dt = TICK;
+  const moon = world.moon;
   const look = lookOf(p);
 
   /* Flight on or off (the page toggles input.fly); landing does not end it, as in the mod ("fly once im flying").
@@ -479,46 +606,40 @@ export function step(world: World, p: Player, input: Input, dt: number) {
   p.flying = flyNow && !p.flightEnded;
   /* 🏃 ONESTEP: the landing's note goes with it (it stayed on screen, "landing slide 3.8 blocks", standing still). */
   if (p.landing) { p.landing.left -= dt; if (p.landing.left <= 0) { if (/^(landing slide|super landing|flight slam|soft landing)/.test(p.note)) p.note = ""; p.landing = null; } }
-  p.shakeNow = p.landing ? T.shake * Math.max(0, p.landing.left / Math.max(0.05, T.landHold)) : 0;
 
   /* Crouch: Shift on the ground or in the air (not while flying, where Shift is down). Standing up needs headroom. */
   const wantCrouch = !!input.crouch && !p.flying;
   if (wantCrouch) p.crouching = true;
   else if (p.crouching && (p.onMoon || !boxHits(world, p.pos, PLAYER_HEIGHT))) p.crouching = false;
 
-  /* Web swing: a press shoots at the crosshair; letting go drops the line and you keep your speed. */
+  /* Web swing: a press shoots at the crosshair; letting go drops the line and you keep your speed. The line flies
+     lineSpeed blocks/s and holds once it reaches (the mod's flight, before the move). */
   const fire = !!input.fire;
   if (fire && !p.was.fire) {
     const hit = raycast(world, eyeOf(p), look, T.lineRange);
     if (!hit) p.note = `nothing within ${T.lineRange} blocks`;
     else if (hit.distance < T.lineShortest) p.note = `too close (under ${T.lineShortest} blocks)`;
-    else { p.line = { kind: "flying", anchor: hit.point, distance: length(sub(hit.point, handOf(p))), flown: 0 }; p.note = ""; }
+    else { p.line = { kind: "flying", anchor: hit.point, distance: length(sub(hit.point, handOf(p))), flown: 0 }; p.note = ""; p.pulling = 0; }
   }
   if (!fire) p.line = null;
   if (p.line?.kind === "flying") {
     p.line.flown += T.lineSpeed * dt;
     if (p.line.flown >= p.line.distance) p.line = { kind: "held", anchor: p.line.anchor, length: length(sub(p.line.anchor, handOf(p))) };
   }
-  if (p.line?.kind === "held") {
-    if (input.reel) p.line.length = Math.max(LINE_MIN_LENGTH, p.line.length - T.reel * dt);
-    if (T.slackTakeUp >= 0.5) p.line.length = Math.max(LINE_MIN_LENGTH, Math.min(p.line.length, length(sub(handOf(p), p.line.anchor))));
-  }
 
-  /* Web zip: a right press shoots; while held the line pulls you to the anchor and lets go on arrival. */
+  /* Web zip: a right press shoots (the line flies the same way); while held and stuck it pulls you to the anchor. */
   const zip = !!input.zip;
   if (zip && !p.was.zip) {
     const hit = raycast(world, eyeOf(p), look, T.zipRange);
-    if (hit) { p.zip = hit.point; p.note = ""; } else p.note = `nothing within ${T.zipRange} blocks`;
+    if (hit) { p.zip = hit.point; p.zipFly = length(sub(hit.point, handOf(p))); p.note = ""; p.pulling = 0; } else p.note = `nothing within ${T.zipRange} blocks`;
   }
   if (!zip) p.zip = null;
-  if (p.zip && length(sub(p.zip, handOf(p))) < ZIP_ARRIVE) p.zip = null;
+  if (p.zip && p.zipFly > 0) p.zipFly = Math.max(0, p.zipFly - T.lineSpeed * dt);
 
-  /* Flip: Q in the air starts one whole turn (backwards with S held). The path does not change: a flip turns the body
-     round its own middle. */
+  /* Flip: Q in the air starts one whole turn (backwards with S held). */
   if (input.flip && !p.was.flip && !p.onGround && !p.flip && !p.flying) p.flip = { dir: input.back ? -1 : 1, turned: 0 };
-  if (p.flip) { p.flip.turned += T.flipSpin * dt; if (p.flip.turned >= 360 || p.onGround) p.flip = null; }
 
-  /* What the feet want: forward is where you look, flattened to the ground you stand on. */
+  /* Forward is where you look, flattened to the ground you stand on. */
   const upNow = p.frame[1];
   const flat = sub(look, scale(upNow, dot(look, upNow)));
   const fwd = length(flat) > 1e-6 ? unit(flat) : scale(p.frame[2], -1);
@@ -529,13 +650,18 @@ export function step(world: World, p: Player, input: Input, dt: number) {
   if (input.right) wish = add(wish, right);
   if (input.left) wish = sub(wish, right);
   if (length(wish) > 0) wish = unit(wish);
+  const locked = !!p.landing;
   const jumpPress = !!input.jump && !p.was.jump;
 
   /* Super jump: crouching on the ground charges it; Space while armed lets it go (height by how long it charged). */
   p.charge = p.crouching && p.onGround ? p.charge + dt : 0;
   const armed = p.charge >= T.superArmed;
 
-  const g = T.gravity * (p.onMoon ? T.moonGravity : 1);
+  const g = (T.gravity * (p.onMoon ? T.moonGravity : 1)) / 400;
+  const onLine = p.line?.kind === "held" || (!!p.zip && p.zipFly <= 0);
+  let dm: Vec3 = [...p.dm] as Vec3;
+  /* The tick's drag: speed kept along the ground and up-and-down (null: the move keeps its speed, a control rule). */
+  let keepH: number | null = null, keepY: number = VANILLA.fallKeep, gravityOn = true;
   if (p.flying) {
     /* Flight: the ring holds a speed (a control rule, not free fall). W flies where you look, Space up, Shift down. */
     let want: Vec3 = [0, 0, 0];
@@ -546,79 +672,86 @@ export function step(world: World, p: Player, input: Input, dt: number) {
     if (input.jump) want = add(want, upNow);
     if (input.crouch) want = sub(want, upNow);
     const speed = flySpeedAt(p.pos[1]);
-    p.vel = towards(p.vel, length(want) > 0 ? scale(unit(want), speed) : [0, 0, 0], T.flyPush * dt);
-    /* S2A take-off: a fast critically damped spring to takeoffHeight, never over it; any steering ends it. */
+    let v = towards(scale(dm, 20), length(want) > 0 ? scale(unit(want), speed) : [0, 0, 0], T.flyPush * dt);
+    /* S2A take-off: a fast spring to takeoffHeight, never over it; any steering ends it. */
     if (p.takeoff) {
       p.takeoff.left -= dt;
       if (p.takeoff.left <= 0 || length(want) > 0) p.takeoff = null;
-      else { const w = 2.3 / Math.max(0.02, T.takeoffTime); p.vel[1] = Math.max(0, (p.takeoff.to - p.pos[1]) * w); }
+      else { const w = 2.3 / Math.max(0.02, T.takeoffTime); v = [v[0], (Math.max(0, p.takeoff.to - p.pos[1]) * (1 - Math.exp(-w * dt))) / dt, v[2]]; }
     }
     /* H6 flight slam: a steep, fast dive this near the ground ends the flight in a slam. */
-    const sp = length(p.vel);
-    if (!p.onMoon && sp >= T.slamSpeed && p.vel[1] < 0 && -p.vel[1] / sp >= Math.sin((T.slamPitch * Math.PI) / 180) && raycast(world, p.pos, [0, -1, 0], T.slamHeight)) {
+    const sp = length(v);
+    if (!p.onMoon && sp >= T.slamSpeed && v[1] < 0 && -v[1] / sp >= Math.sin((T.slamPitch * Math.PI) / 180) && raycast(world, p.pos, [0, -1, 0], T.slamHeight)) {
       p.flightEnded = true; p.flying = false; p.peak = Math.max(p.peak, p.pos[1] + 28); p.note = "flight slam (H6)";
     }
-    p.sprinting = false; p.sprintTime = 0;
-  } else {
+    dm = scale(v, dt);
+    gravityOn = false; keepY = 1;
+    p.sprinting = false; p.sprintTime = 0; p.slide = null;
+  } else if (p.soft) {
     /* L4 soft landing: brake, carry softCarry forward and drop the measured height in softTime. */
-    if (p.soft) {
-      p.soft.left -= dt;
-      p.vel = [p.soft.carry[0] / T.softTime, -p.soft.down / T.softTime, p.soft.carry[2] / T.softTime];
-      if (p.soft.left <= 0) p.soft = null;
-    }
-    p.sprinting = !!input.sprint && !!input.forward && !p.crouching && !p.landing;
+    p.soft.left -= dt;
+    dm = [p.soft.carry[0] / T.softTime * dt, -p.soft.down / T.softTime * dt, p.soft.carry[2] / T.softTime * dt];
+    if (p.soft.left <= 0) p.soft = null;
+    gravityOn = false; keepY = 1;
+  } else {
+    p.sprinting = !!input.sprint && !!input.forward && !p.crouching && !locked;
     p.sprintTime = p.sprinting ? p.sprintTime + dt : 0;
-    if (p.landing) wish = [0, 0, 0];
-    if (p.onGround && p.landing?.kind === "slide") {
-      /* DISSOLVE: the slide runs out over its length; you halt on the block at its end. */
-      const h: Vec3 = [p.vel[0], 0, p.vel[2]];
-      p.vel = towards(h, [0, 0, 0], (p.landing.crater || 1) * dt);
-    } else if (p.onGround) {
-      const speed = p.crouching ? T.crouch : p.sprinting ? superSpeedOf(p) : T.walk;
-      /* Only the speed along the ground is steered; the speed up and down is left alone. */
-      const vUp = dot(p.vel, upNow), along = sub(p.vel, scale(upNow, vUp));
-      /* 🎮 PLAYFEEL: the game's ground friction (see MC): quick to speed, quick to stop, the same at any frame rate. */
-      /* Super speed (FAST, J's mod) still builds on its own ramp: the game has no such speed. */
-      p.vel = add(speed > T.sprint + 1e-6 ? towards(along, scale(wish, speed), GROUND_ACCEL * dt) : easeTo(along, scale(wish, speed), MC.groundRate, dt), scale(upNow, vUp));
-      if (jumpPress || (input.jump && !p.crouching)) {
-        let v = T.jump;
-        if (p.crouching && armed) {
-          const k = Math.max(0, Math.min(1, (p.charge - T.superArmed) / Math.max(0.01, T.superFull - T.superArmed)));
-          v = Math.sqrt(2 * g * (T.superMin + (T.superHeight - T.superMin) * k));
-          p.note = `super jump ${(v * v / (2 * g)).toFixed(0)} blocks`;
-          p.superAir = true;
-        }
-        p.vel = add(sub(p.vel, scale(upNow, dot(p.vel, upNow))), scale(upNow, v));
-        /* A sprinting jump pushes 4 blocks/s forward, as in the game. */
-        if (p.sprinting && !(p.crouching && armed) && speed <= T.sprint + 1e-6) p.vel = add(p.vel, scale(fwd, MC.sprintJump));
-        p.onGround = false; p.charge = 0;
+    for (const i of [0, 1, 2] as const) if (Math.abs(dm[i]) < VANILLA.tiny) dm[i] = 0;
+    /* Jumping (LivingEntity.jumpFromGround): 0.42 up, and a sprinting jump 0.2 forward. Holding Space jumps again
+       after noJumpDelay ticks. */
+    if (!input.jump) p.jumpDelay = 0; else if (p.jumpDelay > 0) p.jumpDelay--;
+    const speed = p.crouching ? T.crouch : p.sprinting ? superSpeedOf(p) : T.walk;
+    const fast = p.sprinting && speed > T.sprint + 1e-6;
+    if (p.onGround && !locked && p.jumpDelay === 0 && (jumpPress || (input.jump && !p.crouching))) {
+      let v = T.jump;
+      if (p.crouching && armed) {
+        const k = Math.max(0, Math.min(1, (p.charge - T.superArmed) / Math.max(0.01, T.superFull - T.superArmed)));
+        v = Math.sqrt(2 * g * 400 * (T.superMin + (T.superHeight - T.superMin) * k));
+        p.note = `super jump ${(v * v / (2 * g * 400)).toFixed(0)} blocks`;
+        p.superAir = true;
       }
-    } else if (ownAir(p, upNow)) p.vel = add(p.vel, scale(wish, T.airSteer * dt));
-    else {
-      /* 🎮 PLAYFEEL: an ordinary jump or fall: the game's air (see MC). */
-      const vUp = dot(p.vel, upNow), along = sub(p.vel, scale(upNow, vUp));
-      const top = ((p.sprinting ? MC.airPushSprint : MC.airPush) / (1 - MC.airKeep)) * 20;
-      p.vel = add(easeTo(along, scale(wish, top), MC.airRate, dt), scale(upNow, vUp));
+      const vUp = dot(dm, upNow);
+      dm = add(dm, scale(upNow, Math.max(v * dt, vUp) - vUp));
+      if (p.sprinting && !(p.crouching && armed) && !fast) dm = add(dm, scale(fwd, MC.sprintJump * dt));
+      p.jumpDelay = VANILLA.jumpDelay; p.charge = 0;
     }
-    /* Gravity (a tenth of it while a zip pulls), the zip's pull, air drag. */
-    p.vel = sub(p.vel, scale(upNow, g * (p.zip ? T.zipWeight : 1) * dt));
-    if (p.zip) {
-      const dir = unit(sub(p.zip, handOf(p)));
-      p.vel = add(p.vel, scale(dir, T.zipPull * dt));
-      const sp = length(p.vel);
-      if (sp > T.zipTop) p.vel = scale(p.vel, T.zipTop / sp);
-    }
-    if (!p.onGround) {
-      if (ownAir(p, upNow)) p.vel = scale(p.vel, Math.exp(Math.log(T.dragPerTick) * 20 * dt));
-      else { const vUp = dot(p.vel, upNow); p.vel = add(p.vel, scale(upNow, vUp * (Math.exp(-MC.fallRate * dt) - 1))); }
+    if (locked) {
+      if (p.onGround && p.landing?.kind === "slide") {
+        /* DISSOLVE: the slide runs out over its length; you halt on the block at its end. */
+        const h: Vec3 = sub(dm, scale(upNow, dot(dm, upNow)));
+        dm = add(scale(towards(scale(h, 20), [0, 0, 0], (p.landing.crater || 1) * dt), dt), scale(upNow, dot(dm, upNow)));
+        keepH = 1;
+      } else if (p.onGround) keepH = VANILLA.groundKeep;
+      else keepH = VANILLA.airKeep;
+    } else if (p.onGround && fast) {
+      /* Super speed (FAST, J's mod) builds on its own ramp above the sprint: the game has no such speed. */
+      const vUp = dot(dm, upNow), along = sub(dm, scale(upNow, vUp));
+      dm = add(scale(towards(scale(along, 20), scale(wish, speed), GROUND_ACCEL * dt), dt), scale(upNow, vUp));
+      keepH = 1;
+    } else if (!p.onGround && (p.superAir || p.onMoon) && !onLine) {
+      /* The mod's own air after a super jump (and near the moon): steer airSteer, drag dragPerTick. */
+      dm = add(dm, scale(wish, T.airSteer * dt * dt));
+      keepH = T.dragPerTick; keepY = T.dragPerTick;
+    } else {
+      /* The game's push (LivingEntity.travel → moveRelative): on the ground the movement speed, in the air 0.02 (0.026
+         sprinting), along the keys; then the drag of the ground under you (or the air) after the move. */
+      const push = p.onGround ? attributeOf(speed) : p.sprinting ? VANILLA.airPushSprint : VANILLA.airPush;
+      /* On the ground the crouch slider already holds the game's 0.3; in the air the keys are cut to 0.3 crouched. */
+      dm = add(dm, pushOf(fwd, right, input, p.crouching && !p.onGround, push));
+      keepH = p.onGround ? VANILLA.groundKeep : VANILLA.airKeep;
+      /* On a web line in the air the mod keeps 0.99 a tick every way (WebShooterClient.afterMove). */
+      if (!p.onGround && onLine) { keepH = WEB.drag; keepY = WEB.drag; }
     }
   }
 
-  const vBefore: Vec3 = [...p.vel];
-  let hitY = 0;
+  /* The move (Entity.move): blocks stop the axes they hit; a 0.6 ledge is stepped onto. */
+  const vBefore: Vec3 = scale(dm, 20);
+  p.vel = [...vBefore] as Vec3;
+  const from: Vec3 = [...p.pos] as Vec3;
+  let hitY = 0, hitSide = false;
   if (p.onMoon && moon) {
     /* On and near the moon there are no blocks: only the ball. Touching it stops the speed into it. */
-    p.pos = add(p.pos, scale(p.vel, dt));
+    p.pos = add(p.pos, dm);
     const d = sub(p.pos, moon.centre), dl = length(d);
     if (dl < moon.radius) {
       const n = scale(d, 1 / dl);
@@ -628,35 +761,107 @@ export function step(world: World, p: Player, input: Input, dt: number) {
       hitY = -1;
     }
   } else {
-    const r = moveBox(world, p, scale(p.vel, dt), p.crouching && p.onGround);
-    hitY = r.hitY;
+    const r = moveBox(world, p, dm, p.crouching && p.onGround);
+    hitY = r.hitY; hitSide = r.hitSide;
     /* Sprint ends on a wall (the page lets its latch go when it sees this). */
     if (r.hitSide && p.sprinting) { p.sprinting = false; p.note = "sprint stopped (wall)"; }
   }
+  const moved = sub(p.pos, from);
+  /* What the move left of the speed, then gravity and the drag (LivingEntity.travel's end). */
+  dm = scale(p.vel, dt);
+  {
+    const vUp = dot(dm, upNow), along = sub(dm, scale(upNow, vUp));
+    const yNext = ((gravityOn ? vUp - g : vUp) * keepY);
+    dm = add(keepH === null ? along : scale(along, keepH), scale(upNow, yNext));
+  }
+  p.onGround = hitY < 0 || (!p.onMoon && p.vel[1] <= 0 && boxHits(world, [p.pos[0], p.pos[1] - 0.001, p.pos[2]], 0.5));
 
-  /* The rope only pulls: past its length the hand is put back on the circle and the outward speed is taken away. */
+  /* The mod's web (WebShooterClient.afterMove): a zip that arrived perches; a stuck line pulls you along itself (a zip
+     hard, with most of gravity taken away; a swing gently); the rope only pulls. */
+  if (p.perch > 0) { p.perch--; dm = [0, 0, 0]; }
+  else if (onLine) {
+    const isZip = !!p.zip && p.zipFly <= 0;
+    const anchor = isZip ? p.zip! : (p.line as { anchor: Vec3 }).anchor;
+    p.pulling++;
+    const dir = sub(anchor, handOf(p));
+    const stalled = isZip && p.pulling > 4 && length(moved) < WEB.stall;
+    if (length(dir) < ZIP_ARRIVE || stalled) {
+      if (isZip) { p.zip = null; p.perch = WEB.perch; dm = [0, 0, 0]; } else p.line = null;
+    } else {
+      const accel = isZip ? T.zipPull : WEB.swingPull, weight = isZip ? T.zipWeight : 1;
+      dm = add(add(dm, scale(unit(dir), accel / 400)), scale(upNow, g * VANILLA.fallKeep * (1 - weight)));
+      const top = T.zipTop / 20, sp = length(dm);
+      if (sp > top) dm = scale(dm, top / sp);
+    }
+  }
   if (p.line?.kind === "held") {
+    if (T.slackTakeUp >= 0.5) p.line.length = Math.max(LINE_MIN_LENGTH, Math.min(p.line.length, length(sub(handOf(p), p.line.anchor))));
+    if (input.reel) p.line.length = Math.max(LINE_MIN_LENGTH, p.line.length - T.reel * dt);
     const d = sub(handOf(p), p.line.anchor), dl = length(d);
     if (dl > p.line.length) {
       const n = scale(d, 1 / dl), back = scale(n, -(dl - p.line.length));
-      if (p.onMoon) p.pos = add(p.pos, back); else moveBox(world, p, back);
-      const out = dot(p.vel, n);
-      if (out > 0) p.vel = sub(p.vel, scale(n, out));
+      if (p.onMoon) p.pos = add(p.pos, back); else { const keep = [...p.vel] as Vec3; moveBox(world, p, back); p.vel = keep; }
+      const out = dot(dm, n);
+      if (out > 0) dm = sub(dm, scale(n, out));
     }
   }
-  p.onGround = hitY < 0 || (!p.onMoon && p.vel[1] <= 0 && boxHits(world, [p.pos[0], p.pos[1] - 0.001, p.pos[2]], 0.5));
+
+  /* 🛝 The mod's Titanfall slide (SlideSlamClient.afterMove): crouch while sprinting (or moving ≥ 0.2 a tick) drops you
+     into a slide a little faster than you came in that bleeds off slowly; jump out and the speed is kept, plus a push. */
+  const flatMoved = Math.hypot(moved[0], moved[2]);
+  const shift = !!input.crouch;
+  const free = !p.flying && !p.landing && !p.onMoon;
+  const startSlide = (at: number) => {
+    const way: Vec3 = [moved[0], 0, moved[2]];
+    const dir = way[0] * way[0] + way[2] * way[2] < 1e-4 ? unit([look[0], 0, look[2]]) : unit(way);
+    p.slide = { state: "slide", dir, speed: Math.min(SLIDE.most, at), carry: 0 };
+    dm = [dir[0] * p.slide.speed, dm[1], dir[2] * p.slide.speed];
+  };
+  if (!free) p.slide = null;
+  else if (!p.slide) {
+    if (p.onGround && shift && !p.wasShift && (p.wasSprint || flatMoved >= SLIDE.start)) startSlide(Math.min(SLIDE.most, Math.max(flatMoved, SLIDE.sprint) * SLIDE.entry));
+  } else if (p.slide.state === "slide") {
+    const sl = p.slide;
+    if (!p.onGround) {
+      /* Jumped out (a slide-hop) or slid off an edge: the air keeps it. */
+      if (dm[1] > 0.2) sl.speed = Math.min(SLIDE.most, sl.speed + SLIDE.hop);
+      dm = [sl.dir[0] * sl.speed, dm[1], sl.dir[2] * sl.speed];
+      sl.state = "carry"; sl.carry = SLIDE.carry;
+    } else if (!shift || hitSide) p.slide = null;
+    else {
+      sl.speed = Math.max(0, Math.min(SLIDE.most, sl.speed * SLIDE.friction - moved[1] * SLIDE.slope));
+      if (sl.speed < SLIDE.end) p.slide = null;
+      else {
+        const want = unit([look[0], 0, look[2]]);
+        const cr = sl.dir[0] * want[2] - sl.dir[2] * want[0];
+        const a = Math.max(-SLIDE.steer, Math.min(SLIDE.steer, Math.atan2(cr, dot(sl.dir, want))));
+        const cs = Math.cos(a), sn = Math.sin(a);
+        sl.dir = unit([sl.dir[0] * cs - sl.dir[2] * sn, 0, sl.dir[0] * sn + sl.dir[2] * cs]);
+        dm = [sl.dir[0] * sl.speed, dm[1], sl.dir[2] * sl.speed];
+      }
+    }
+  } else {
+    const sl = p.slide;
+    if (p.onGround) {
+      p.slide = null;
+      /* Landing with crouch held slides on at the speed you carried: hops build momentum. */
+      if (shift && flatMoved >= SLIDE.start) startSlide(flatMoved);
+    } else if (onLine || hitSide || --sl.carry <= 0) p.slide = null;
+    else {
+      const fl = Math.hypot(dm[0], dm[2]), k = Math.min(SLIDE.most / Math.max(1e-6, fl), SLIDE.airKeep / VANILLA.airKeep);
+      dm = [dm[0] * k, dm[1], dm[2] * k];
+    }
+  }
+  p.wasShift = shift;
+  p.wasSprint = p.sprinting;
+
+  p.dm = dm;
+  p.moved = moved;
   p.was = { fire, zip, flip: !!input.flip, jump: !!input.jump };
   if (!p.onGround) p.peak = Math.max(p.peak, p.pos[1]);
-  else if (!wasGround) land(p, vBefore);
+  else if (!wasGround) { land(p, vBefore); if (p.landing && (p.landing.kind === "crater" || p.landing.kind === "slam")) p.dm = [0, 0, 0]; }
   if (p.onGround) p.superAir = false;
   if (p.onGround && !p.landing) p.peak = p.pos[1];
-}
-
-/** 🎮 PLAYFEEL: the mod's own air (a line, a zip, a soft landing, or a carry faster than a sprinting jump), else the game's. */
-function ownAir(p: Player, up: Vec3): boolean {
-  if (p.line || p.zip || p.soft || p.onMoon || p.superAir) return true;
-  const vUp = dot(p.vel, up), along = sub(p.vel, scale(up, vUp));
-  return length(along) > MC.ownAirAbove;
 }
 
 /** Super speed (FAST): the sprint builds from its own speed to superSprint over superSprintBuild seconds. */
@@ -739,7 +944,8 @@ export function run(world: World, p: Player, input: Input, seconds: number) {
 
 export type Readout = { speed: number; height: number; line: number | null; swingDeg: number | null };
 export function readout(p: Player): Readout {
-  const r: Readout = { speed: length(p.vel), height: p.pos[1], line: null, swingDeg: null };
+  /* On the ground the game's speed holds a small fall into the floor each tick: only the speed along it is shown. */
+  const r: Readout = { speed: p.onGround ? Math.hypot(p.vel[0], p.vel[2]) : length(p.vel), height: p.pos[1], line: null, swingDeg: null };
   if (p.line?.kind === "held") {
     const d = sub(handOf(p), p.line.anchor);
     r.line = length(d);

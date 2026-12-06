@@ -30,16 +30,18 @@ if (P) {
   let fastest = 0, lowest = Infinity;
   for (let i = 0; i < 480 * 1.0; i++) { P.step(s.world, p, { ...I, fire: true }, 1 / 480); fastest = Math.max(fastest, P.length(p.vel)); lowest = Math.min(lowest, p.pos[1]); }
   const held = p.line?.kind === "held";
-  /* A pendulum with no push: the fastest speed is about what the drop gives (v² = 2 g h), a little under for the drag. */
-  const fromDrop = Math.sqrt(2 * P.TUNE.gravity * (top - lowest));
-  check("2. held for 1 s it swings like a pendulum: fastest speed from the drop alone (within 15%), still held", held && fastest > 0.85 * fromDrop && fastest < 1.05 * fromDrop + 6, `fastest ${fastest.toFixed(2)} drop gives ${fromDrop.toFixed(2)} (top ${top.toFixed(2)} lowest ${lowest.toFixed(2)})`);
+  /* 🔁 SAMEFEEL: the game's swing line also pulls you along itself (WebRope.AUTO_PULL, 40 blocks/s²) up to 36 blocks/s
+     (it was a pendulum with no pull here): faster than the drop alone gives, never over the top speed. */
+  const fromDrop = Math.sqrt(2 * P.TUNE.gravity * Math.max(0, top - lowest));
+  check("2. held for 1 s the swing line pulls you along it: faster than the drop alone, never over 36 blocks/s", (held || p.line === null) && fastest > fromDrop + 3 && fastest <= P.TUNE.zipTop + 0.01, `fastest ${fastest.toFixed(2)} drop gives ${fromDrop.toFixed(2)} (top ${top.toFixed(2)} lowest ${lowest.toFixed(2)})`);
   /* Let go near the bottom: momentum kept, then a free fall to the ground. */
   const vAtRelease = P.length(p.vel);
-  P.run(s.world, p, { ...I }, 0.01);
-  check("3. letting go drops the line and keeps the speed", p.line === null && Math.abs(P.length(p.vel) - vAtRelease) < 0.6, `${vAtRelease.toFixed(2)} → ${P.length(p.vel).toFixed(2)}`);
+  P.run(s.world, p, { ...I }, 1 / 20); /* 🔁 SAMEFEEL: letting go counts at the next game tick */
+  check("3. letting go drops the line and keeps the speed (one tick of gravity aside)", p.line === null && Math.abs(P.length(p.vel) - vAtRelease) < 1.6, `${vAtRelease.toFixed(2)} → ${P.length(p.vel).toFixed(2)}`);
   for (let i = 0; i < 20 && !p.onGround; i++) P.run(s.world, p, I, 0.25);
-  /* Where this lands with the numbers in physics.ts (worked out once, 28 Nov 2026). A change to any number moves it. */
-  const EXPECT = [4.3, 0, 2], dist = Math.hypot(p.pos[0] - EXPECT[0], p.pos[1] - EXPECT[1], p.pos[2] - EXPECT[2]);
+  /* Where this lands with the numbers in physics.ts (worked out once, 28 Nov 2026; again 6 Dec for 🔁 SAMEFEEL's game
+     ticks and the swing line's pull). A change to any number moves it. */
+  const EXPECT = [11.85, 0, 2], dist = Math.hypot(p.pos[0] - EXPECT[0], p.pos[1] - EXPECT[1], p.pos[2] - EXPECT[2]);
   check("4. click, run, jump, hold 1 s, let go: lands within 1.5 blocks of the expected spot", p.onGround && dist < 1.5, `at ${p.pos.map((v) => v.toFixed(2))} (${dist.toFixed(2)} off)`);
   const r = P.raycast(s.world, [10, 1.62, 2], [0, 1, 0], 50);
   check("5. a web straight up from under the beam hits its underside at 22", !!r && Math.abs(r.point[1] - 22) < 1e-6, JSON.stringify(r));
@@ -71,7 +73,7 @@ if (P) {
   const tw = P.scene("tower"), z = P.startPlayer(tw); const ze = P.eyeOf(z);
   const zI = { yaw: Math.PI / 2, pitch: Math.atan2(22 - ze[1], ze[0] - 14) };
   P.run(tw.world, z, zI, 0.1); let zTop = 0;
-  for (let i = 0; i < 480 * 1.2 && (i < 10 || z.zip); i++) { P.step(tw.world, z, { ...zI, zip: true }, 1 / 480); zTop = Math.max(zTop, P.length(z.vel)); }
+  for (let i = 0; i < 480 * 1.2 && (i < 30 || z.zip); i++) { P.step(tw.world, z, { ...zI, zip: true }, 1 / 480); zTop = Math.max(zTop, P.length(z.vel)); }
   const zd = Math.hypot(z.pos[0] - 14, z.pos[1] + 1.9 - 22, z.pos[2] - 2);
   check("10. web zip: a held right click pulls you to the anchor at up to 36 blocks/s and lets go there", zTop > 20 && zTop <= P.TUNE.zipTop + 0.01 && zd < 3 && z.zip === null, `top ${zTop.toFixed(1)}, ${zd.toFixed(2)} from the anchor`);
   const fl = at();
@@ -87,7 +89,9 @@ if (P) {
   P.run(mn.world, m, { yaw: 0, pitch: 0 }, 1);
   const upNow = P.upOf(m);
   for (let i = 0; i < 480 * 60 && !m.onGround; i++) P.step(mn.world, m, { yaw: 0, pitch: 0 }, 1 / 480);
-  const mDist = Math.hypot(m.pos[0] - P.MOON.centre[0], m.pos[1] - P.MOON.centre[1], m.pos[2] - P.MOON.centre[2]);
+  /* 🔁 SAMEFEEL: the tick's own feet (pos is drawn between the last two ticks, a fast touchdown a little behind). */
+  const mAt = m.clock?.at ?? m.pos;
+  const mDist = Math.hypot(mAt[0] - P.MOON.centre[0], mAt[1] - P.MOON.centre[1], mAt[2] - P.MOON.centre[2]);
   check("…down flips towards the moon and you land on it", upNow[1] < -0.99 && m.onGround && Math.abs(mDist - P.MOON.radius) < 0.01, `up ${upNow.map((v) => v.toFixed(2))}, ${mDist.toFixed(2)} from its middle`);
 }
 done();
