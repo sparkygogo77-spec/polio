@@ -6,7 +6,7 @@
 import { type V3 } from "@/features/hub/simRules";
 import * as THREE from "three";
 import { STAGE_PIECE, type Other } from "@/features/creatures/guest";
-import { holdOn, massOf, ringsOf, SHAKE_MODES, type ShakeMode } from "@/features/creatures/fight";
+import { holdOn, massOf, ringsOf, shakeAt, SHAKE_MODES, type ShakeMode } from "@/features/creatures/fight";
 import { MC_TUNE, TUNE, perceive, sensesDefault, sensesOf, setTune, type Blockers, type SenseOverride, type Senses, type Tune } from "@/features/creatures/senses";
 import { PlaceWorld } from "../placeWorld";
 import { rigOf, shapeOf, type Shape } from "@/features/creatures/sensesBody";
@@ -215,6 +215,14 @@ export function senseFieldsAt(this: ModelStage, screen: [number, number][]): str
 export function sightCut(this: ModelStage, id: string): number[] | null { return this.senseView?.cut(id) ?? null; }
 
 /** Each frame with rings on: every shown creature's volumes. */
+/** 🐊 BITEFIGHT: one mob's ground rings (blocks): sees and hears (👁 SIGHT's numbers, as its volumes), how far it is
+ *  heard and its shake wave's reach (`ringsOf`), and how hard its steps shake right beside it (0…1.5). */
+export function senseRadii(this: ModelStage, id: string): { sees: number; hears: number; heard: number; wave: number; shake: number } | null {
+  const s = this.shapeNow(id, true), c = this.creatureOf(id);
+  if (!s || !c) return null;
+  const rings = ringsOf(c.r, c.speed), r2 = (n: number) => Math.round(n * 100) / 100;
+  return { sees: r2(s.senses.see), hears: r2(s.senses.hear), heard: r2(rings.heard), wave: r2(rings.wave), shake: r2(shakeAt(massOf(c.r), c.speed, 0, "step")) };
+}
 export function drawSenses(this: ModelStage) {
   if (!this.senseView) this.senseView = new SenseView(this.scene, this.camera, this.renderer.domElement, this.controls, (id, k, v) => this.senseDragged(id, k, v));
   const shown = new Set<string>();

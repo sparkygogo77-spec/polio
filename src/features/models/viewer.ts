@@ -25,6 +25,7 @@ import { GenWorld } from "./genWorld";
 import { PlaceWorld } from "./placeWorld";
 import { GameLook, LOOK, WIND, keepLook, type LookState, type SkyWhen } from "./gameLook";
 import { Bend, Guest, HeadLook, contactGap, type Foe, type GuestState, type Other } from "@/features/creatures/guest";
+import { Stitch, chainOpening, pairsOpening } from "@/features/creatures/stitch";
 import { SHAKE_MODES, ringsOf, type FightEvent, type Fighter, type ShakeMode } from "@/features/creatures/fight";
 import { TUNE, setTune, type SenseOverride, type Senses, type Tune } from "@/features/creatures/senses";
 import { type Shape } from "@/features/creatures/sensesBody";
@@ -280,7 +281,7 @@ export class ModelStage {
       if (this.replaying) this.stepReplay(real / this.slowBy);
       this.mainHead?.restore();
       const held = this.paused || !!this.replaying;
-      if (this.mixer && !held) { this.mainBend?.undo(); this.mixer.update(real); this.dirty = true; }
+      if (this.mixer && !held) { this.mainBend?.undo(); this.mainStitch?.undo(); this.mixer.update(real); this.knitMain(); this.dirty = true; }
       if (this.life && !held) { this.stepLife(real); this.stepMainTask(real); this.stepMainFall(real); }
       if (this.guests.length && !held) this.stepGuests(real);
       if (this.world && (this.ringIds.size || this.waves.length || this.shakeAmp > 0.001)) this.drawFightRings(held ? 0 : real);
@@ -295,7 +296,7 @@ export class ModelStage {
       if (this.pingMark) this.stepPing(real);
       if (this.guests.length) this.cullFar();
       /* 🌊 SIMVIEW3: its head turns to face you (or what it fights); the fish school round it. */
-      if (this.world && this.mainHead && this.life && !this.paused) { this.root?.updateMatrixWorld(true); const foe = this.mainTask?.foe.at(); this.mainHead.apply(this.life.heading, foe ?? this.gazeOf("main") ?? this.mainLook, real * MOVE_TUNE.animSpeed); }
+      if (this.world && this.mainHead && this.life && !this.paused) { this.root?.updateMatrixWorld(true); const foe = this.mainTask?.foe.at(); this.mainHead.apply(this.life.heading, foe ?? this.gazeOf("main") ?? this.mainLook, real * MOVE_TUNE.animSpeed); if (this.mainHead.yaw) this.mainStitch?.rejoin(this.mainHead.head); }
       if (this.thoughts) this.drawThoughts();
       if (this.fish && !this.paused) this.stepFishNow(real);
       /* Drawn only when something moved: a pass of two thousand meshes would otherwise hold the page every frame. */
@@ -521,6 +522,9 @@ export class ModelStage {
   lookAtSense(...a: Parameters<typeof senses.lookAtSense>) { return senses.lookAtSense.call(this, ...a); }
   dragSense(...a: Parameters<typeof senses.dragSense>) { return senses.dragSense.call(this, ...a); }
   drawSenses(...a: Parameters<typeof senses.drawSenses>) { return senses.drawSenses.call(this, ...a); }
+  senseRadii(...a: Parameters<typeof senses.senseRadii>) { return senses.senseRadii.call(this, ...a); }
+  /** 🐊 BITEFIGHT (tests): the tears each guest's jaw made (a croc's squeeze and roll, a shark's shake). */
+  biteLog(): Record<string, { kind: string; damage: number; to: string }[]> { return Object.fromEntries(this.guests.map((g) => [g.id, g.bites])); }
   mainFighter(...a: Parameters<typeof fights.mainFighter>) { return fights.mainFighter.call(this, ...a); }
   hurtMain(...a: Parameters<typeof fights.hurtMain>) { return fights.hurtMain.call(this, ...a); }
   fightEvent(...a: Parameters<typeof fights.fightEvent>) { return fights.fightEvent.call(this, ...a); }
@@ -608,6 +612,20 @@ export class ModelStage {
   hasGuests() { return this.guests.length > 0; }
   /** 🦶 GROUNDUP: the first model's long body bends over the hills (made with its world). */
   mainBend: Bend | null = null;
+  /** 🐊 BITEFIGHT: the first model's loose body (the croc's segments) joined again after every pose (`stitch.ts`). */
+  mainStitch: Stitch | null = null;
+  knitMain() {
+    const st = this.mainStitch, m = this.mixer as unknown as { _actions: THREE.AnimationAction[]; _nActiveActions: number } | null;
+    if (!st?.on || !m) return;
+    st.blend(m._actions.slice(0, m._nActiveActions).map((a) => ({ clip: a.getClip(), time: a.time, weight: a.getEffectiveWeight() })));
+    st.apply();
+  }
+  /** 🐊 BITEFIGHT (tests): the widest opening between the loose body parts of the first model and of each guest (blocks). */
+  bodyGaps(): { main: { gap: number; at: string; pairs: number } | null; guests: Record<string, { gap: number; at: string; pairs: number }> } {
+    const r = (o: { gap: number; at: string; pairs: number }) => ({ ...o, gap: Math.round(o.gap * 1000) / 1000 });
+    const s = this.mainStitch, main = s ? (() => { const c = chainOpening(s.chain), p = pairsOpening(s.pairs); return { ...(p.gap > c.gap ? p : c), pairs: s.pairs.length }; })() : null;
+    return { main: main ? r(main) : null, guests: Object.fromEntries(this.guests.map((g) => [g.id, r(g.bodyGap())])) };
+  }
   /** 🦶 GROUNDUP: its lowest contact's height above the ground under that part, after it was stood (tests). */
   mainGap: number | null = null;
   standMain(...a: Parameters<typeof life.standMain>) { return life.standMain.call(this, ...a); }

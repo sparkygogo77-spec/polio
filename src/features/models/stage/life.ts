@@ -7,6 +7,7 @@ import { actAfter, auditFacts, factsOf, inPlaceTravel, isLimb, kindOf, pick, res
 import * as THREE from "three";
 import { chargeOf, ChargePlayer } from "../float/charge";
 import { Bend, contactGap, footGap, type Foe, type Other } from "@/features/creatures/guest";
+import { Stitch } from "@/features/creatures/stitch";
 import { CONTACT, closeGap, contactOf, knockOf, makeFighter, massOf, reachNow, tipOf, windUpOf, type FightEvent } from "@/features/creatures/fight";
 import { TUNE } from "@/features/creatures/senses";
 import { type V3c } from "@/features/creatures/sensesContact";
@@ -624,6 +625,8 @@ export function play(this: ModelStage, gltf: { animations: THREE.AnimationClip[]
   this.mixer = null;
   this.clips = gltf.animations ?? [];
   this.allClips = [...this.clips];
+  /* 🐊 BITEFIGHT: its loose body's joints, read now while it stands as the file made it */
+  this.mainStitch = new Stitch(gltf.scene);
   if (this.clips.length) {
     this.mixer = new THREE.AnimationMixer(gltf.scene);
     for (const c of this.clips) this.mixer.clipAction(c).setLoop(THREE.LoopRepeat, Infinity).play();

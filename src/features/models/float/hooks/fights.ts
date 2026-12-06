@@ -19,5 +19,11 @@ export function fightsHooks(c: HookCtx) {
     },
     /* J (2 Dec: "why is the spider still floating"): each model's lowest foot above the ground under it (0 = standing). */
     contacts: (id: string) => live.get(id)?.stage?.contacts() ?? null,
+    /* 🐊 BITEFIGHT (tests/bitefight.mjs): the widest opening in each loose body (the croc's segments), in blocks. */
+    bodyGaps: (id: string) => live.get(id)?.stage?.bodyGaps() ?? null,
+    /* 🐊 BITEFIGHT: a mob's ground rings (its sense numbers) and the bites made so far. */
+    senseRadii: (id: string, member: string) => live.get(id)?.stage?.senseRadii(member) ?? null,
+    ringRadii: (id: string, member: string) => { const st = live.get(id)?.stage; return st ? (st.ringMeshes.get(member) ?? []).map((l) => [l.name, Math.round(((l.userData.radius as number) ?? 0) * 100) / 100]) : null; },
+    bites: (id: string) => live.get(id)?.stage?.biteLog() ?? null,
   };
 }
