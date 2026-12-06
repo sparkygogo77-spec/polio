@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-05T14:00:00Z",
+  "added": [
+    {
+      "words": "In the creature sandbox the spider's body is now carried by its planted feet: it pushes itself along, tips over blocks and steps up low ones",
+      "where": "",
+      "open": [],
+      "in": "Sandbox",
+      "explain": "Choose Live legs to see the feet that do the carrying."
+    }
+  ],
+  "removed": []
+}
