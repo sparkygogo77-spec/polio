@@ -53,6 +53,7 @@ export function fightEvent(this: ModelStage, e: FightEvent) {
   let amp = 0;
   if (e.kind === "hit") amp = shakeAt(e.mass, e.speed, dist, "hit", this.shakeMode);
   else if (e.kind === "step") amp = shakeAt(e.mass, e.speed, dist, "step", this.shakeMode);
+  else if (e.kind === "land") amp = shakeAt(e.mass, e.speed, dist, "hit", this.shakeMode);
   else if (e.kind === "death") amp = shakeAt(massOf(this.radiusOf(e.to)), 2, dist, "hit", this.shakeMode) * 0.8;
   this.shakeAmp = Math.min(1.5, Math.max(this.shakeAmp, amp));
   if (e.kind === "hit" || e.kind === "death" || (e.kind === "step" && e.mass > 0.6)) this.wave(p, e.kind === "step" ? e.mass : e.kind === "hit" ? e.mass : massOf(this.radiusOf(e.to)), e.kind === "step" ? 0.45 : 1);
@@ -61,9 +62,29 @@ export function fightEvent(this: ModelStage, e: FightEvent) {
     const a3: V3c = e.at3 ?? [e.at[0], y + this.radiusOf(e.to) * 0.5, e.at[1]];
     this.lastHit = { t: this.fightClock, from: e.from, to: e.to, at3: a3, dir: e.dir, knock: e.knock, gap: Math.round(e.gap * 1000) / 1000, slid: null };
   }
+  /* 🎬 MOBMOVE2: the crash landing: a wave and a puff of dust (🐘 MOBMASS's thrown dirt blocks hook in here). */
+  if (e.kind === "land") { this.wave(p, e.mass, 1); dustPuff(this, p, this.radiusOf(e.from)); }
   if (e.kind === "fall") this.damageLabel(p, e.damage, false);
   this.fightLog.push({ ...e, t: Math.round(this.fightClock * 100) / 100, shake: Math.round(amp * 1000) / 1000, dist: Math.round(dist * 10) / 10 });
   if (this.fightLog.length > 200) this.fightLog.splice(0, this.fightLog.length - 200);
+}
+
+/** 🎬 MOBMOVE2: dust thrown out round a crash: spreads, lifts and fades in 0.8 s. */
+function dustPuff(stage: ModelStage, at: THREE.Vector3, r: number) {
+  const n = 60, from = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2, d = r * (0.3 + 0.5 * Math.random()); from.set([Math.cos(a) * d, Math.random() * r * 0.3, Math.sin(a) * d], i * 3); }
+  const geo = new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(from, 3));
+  const mat = new THREE.PointsMaterial({ color: 0x9a8566, size: Math.max(0.15, r * 0.2), transparent: true, depthWrite: false });
+  const dust = new THREE.Points(geo, mat);
+  dust.name = "sim_crash_dust"; dust.position.copy(at); stage.scene.add(dust);
+  const start = performance.now();
+  const frame = () => {
+    const k = (performance.now() - start) / 800;
+    if (k >= 1) { stage.scene.remove(dust); geo.dispose(); mat.dispose(); stage.dirty = true; return; }
+    dust.scale.set(1 + k, 1 + 2 * k, 1 + k); mat.opacity = 0.85 * (1 - k); stage.dirty = true;
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
 }
 
 /** ⚔ FIGHTS 2: the damage of a hit, as a number and in hearts, rising over where it landed and fading (1.2 s). */

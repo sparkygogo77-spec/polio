@@ -12,6 +12,7 @@ import { FALL_FROM, bodyParts, clipFor, fallDamage, groundClip, inPart, type Sce
 import { wearJSpider } from "./looks";
 import { Mind, natureOf, type Choice, type Needs, type Sense } from "./mind";
 import { mcStatsFor } from "./mc";
+import { GETUP_S } from "./charge";
 import { accelOf, makeFighter, massOf, stepFight, takeDodge, takeHit, turnRateOf, windUpOf, type FightEvent, type Fighter } from "./fight";
 import { fillClips, swimsHere, swimBob } from "./clipshare";
 import { Breath } from "./breath";
@@ -554,9 +555,10 @@ export class Guest {
        that hit it (or runs, when it is the more afraid). */
     if (blow?.hit) {
       const foe = this.foeOf?.(blow.from) ?? null;
-      if (!this.fighter && foe && !this.task) {
+      /* 🎬 MOBMOVE2: a blow that throws it takes it off whatever else it was doing: it must fly and land. */
+      if (!this.fighter && foe && (!this.task || blow.hit.launch)) {
         const n = this.mind.now() as Record<string, number>;
-        const scared = (n.fear ?? 0) > 0.6 && (foe.radius() > this.radius * 1.3);
+        const scared = !blow.hit.launch && (n.fear ?? 0) > 0.6 && (foe.radius() > this.radius * 1.3);
         this.go(scared ? "flee" : "fight", foe, true);
         this.why = scared ? `hit by ${blow.from}: running` : `hit by ${blow.from}: fighting back`;
       }
@@ -759,12 +761,14 @@ export class Guest {
     const task = this.task!, foe = this.foe!, f = this.fighter!;
     task.left -= t;
     const at = foe.at();
-    if (!at || task.left <= 0 || foe.dead()) {
+    /* 🎬 MOBMOVE2: a thrown or downed one finishes its fall and gets up before the fight can end. */
+    const thrown = !!f.air || f.phase === "down" || f.phase === "getup";
+    if (!thrown && (!at || task.left <= 0 || foe.dead())) {
       this.task = null; this.foe = null; this.fighter = null; this.scene = ""; this.mind.held = false; this.mind.left = 0;
       this.why = at && foe.dead() ? `killed ${foe.id}` : ""; if (at && foe.dead()) this.mind.feel("kill");
       this.restNow(1); return;
     }
-    const them = foe.fighter?.() ?? { ...makeFighter({ id: foe.id, x: at.x, z: at.z, r: foe.radius(), walk: 0 }), phase: "recover" as const };
+    const them = foe.fighter?.() ?? { ...makeFighter({ id: foe.id, x: at?.x ?? this.base.x, z: at?.z ?? this.base.z, r: foe.radius(), walk: 0 }), phase: "recover" as const };
     f.x = this.base.x; f.z = this.base.z; f.r = this.radius; f.mass = this.mass; f.hp = this.status.hp; f.maxHp = this.status.maxHp;
     f.walk = this.walkTop();
     const was = [f.x, f.z];
@@ -776,7 +780,7 @@ export class Guest {
       if (e.kind === "hit") {
         const parts = foe.parts?.() ?? [];
         const part = parts.length ? parts[Math.floor(this.r() * parts.length)] : undefined;
-        if (foe.hurt(e.damage, { from: this.id, part, hit: e })) { this.events.push({ kind: "death", from: this.id, to: foe.id, at: [at.x, at.z] }); }
+        if (foe.hurt(e.damage, { from: this.id, part, hit: e })) { this.events.push({ kind: "death", from: this.id, to: foe.id, at: [e.at[0], e.at[1]] }); }
         this.why = `${e.blocked ? "blocked by" : "hit"} ${foe.id}${part ? " on the " + part.toLowerCase() : ""}`;
       } else if (e.kind === "dodge") { foe.dodge?.({ x: f.x, z: f.z }); this.why = `${foe.id} dodged`; }
       else if (e.kind === "whiff") this.why = "missed";
@@ -796,7 +800,33 @@ export class Guest {
     const rests = this.sort.rests.filter(groundClip);
     const rest = () => { if (!rests.includes(this.baseName) || this.action?.loop !== THREE.LoopRepeat) { const r = rests[0] ?? this.sort.rests[0]; if (r) this.setBase(r); } };
     switch (f.phase) {
+      case "charge": {
+        const m = names.find((n) => /charge|dash|gallop|(^|_)run/i.test(n) && groundClip(n)) ?? moveFor(this.movesHere(this.groundFn).filter(groundClip), this.sort.speed, true);
+        if (!m) return;
+        if (this.baseName !== m || this.action?.loop !== THREE.LoopRepeat) this.setBase(m);
+        const natural = Math.max(0.3, this.sort.speed[m] ?? 1) * this.size * MOVE_TUNE.stride;
+        this.action?.setEffectiveTimeScale(Math.max(0.15, Math.min(4, Math.abs(f.speed) / natural)));
+        this.why = `charging ${this.foe?.id ?? "it"}`;
+        return;
+      }
+      case "impact":
+        if (entered && strike) { this.setBase(strike, true); this.action?.setEffectiveTimeScale(dur(strike) / Math.max(0.1, f.charger?.impact ?? 0.5)); }
+        return;
+      case "launched": case "down": case "getup": {
+        const h = clipFor("hurt", names);
+        if (f.phase === "launched" && entered) { if (h) this.setBase(h, true); else rest(); }
+        else if (f.phase !== "launched" && entered) rest();
+        this.why = f.phase === "launched" ? "thrown" : f.phase === "down" ? "crashed down" : `getting up (${GETUP_S} s)`;
+        return;
+      }
       case "windup":
+        if (f.charging) {
+          /* The tell: its roar or trumpet over the wind-up (the strike's draw-back when it has none). */
+          const roar = names.find((n) => /roar|trumpet|bellow|threat|rear/i.test(n) && groundClip(n)) ?? null, c = roar ?? strike;
+          if (entered && c) { this.setBase(c, true); this.action?.setEffectiveTimeScale((dur(c) * (roar ? 1 : 0.45)) / (f.charger?.wind ?? 1)); }
+          this.why = `about to charge ${this.foe?.id ?? "it"}`;
+          return;
+        }
         /* The draw-back: the strike's first half stretched over the wind-up (a heavy one draws back slowly). */
         if (entered && strike) { this.setBase(strike, true); this.action?.setEffectiveTimeScale((dur(strike) * 0.45) / windUpOf(f.mass)); }
         this.why = `winding up at ${this.foe?.id ?? "it"}`;
@@ -906,6 +936,12 @@ export class Guest {
     /* 🎞 ANIMAUDIT: while a move plays the body is turned so that clip's own stride points where it goes. */
     { const want = this.state === "move" && !this.fighter ? this.sort.dir[this.baseName] ?? this.forward : this.forward; this.face += Math.max(-2.5 * t, Math.min(2.5 * t, turnTo(this.face, want))); }
     this.root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.heading - this.face);
+    if (this.fighter?.tumble) {
+      /* 🎬 MOBMOVE2: it rolls about its own middle, not its feet. */
+      const mid = new THREE.Vector3(0, this.radius * 0.5, 0), q = this.root.quaternion.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), this.fighter.tumble));
+      this.root.position.add(mid.clone().applyQuaternion(this.root.quaternion)).sub(mid.clone().applyQuaternion(q));
+      this.root.quaternion.copy(q);
+    }
     if (this.state === "rest" && !this.fighter) this.action?.setEffectiveTimeScale(MOVE_TUNE.animSpeed);
     this.mixer.timeScale = pace;
     this.bend.undo();
