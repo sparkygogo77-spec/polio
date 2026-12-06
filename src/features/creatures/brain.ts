@@ -8,10 +8,13 @@
  * an edge either wraps round it, leaps the gap, or drops on a silk line, by what the target is and the creature's mood.
  * The legs follow 🕷 SPIDER's movement rules (handovers/open/spider.md section 3, sizes scaled to this spider): each
  * leg steps when it needs to, neighbours hold it down, a landing wakes the leg in front.
+ * 🕸 SPIDERSTEP: on a surface the legs carry the body (spiderStep.ts); the brain only says how fast and which way.
  *
- * Import-free on purpose: Node runs it directly in tests/spiderbox-brain.mjs.
+ * Imports only spiderStep.ts (itself import-free): Node runs it directly in tests/spiderbox-brain.mjs.
  * Units are blocks; time is seconds.
  */
+
+import { seat, stepSpider, type StepShape } from "./spiderStep.ts";
 
 export type Vec = [number, number, number];
 export type Box = { min: Vec; max: Vec; kind: "rock" | "ledge" | "pillar" | "block"; mat?: string };
@@ -26,6 +29,8 @@ export type Course = { id: string; label: string; what: string; boxes: Box[]; in
 export type Leg = {
   side: 1 | -1; k: number; foot: Vec; from: Vec; to: Vec; t: number; dur: number; lift: number;
   lifted: boolean; trigger: number; wake: number; gone: boolean; settle: number;
+  /** 🕸 SPIDERSTEP: where the planted foot should be in body space. */
+  pose?: [number, number];
 };
 export type Creature = {
   /** 🕳 SIMROOM: its build from the sliders (none: as drawn). */
@@ -38,6 +43,8 @@ export type Creature = {
   timer: number; dashLeft: number; stuckT: number; stuckAt: Vec; strikeT: number; cool: number; sink: number; deadT: number; burst: boolean;
   silk: { anchor: Vec; len: number; brake: number; spin: number } | null;
   goal: Vec | null; seen: string | null; legs: Leg[];
+  /** 🕸 SPIDERSTEP: the heading it wants (the legs turn it) and what the legs last left behind. */
+  aim?: Vec | null; carried?: { pos: Vec; n: Vec; face: Vec } | null;
 };
 export type Player = { pos: Vec; yaw: number; pitch: number; vel: Vec; hp: number; maxHp: number; hurt: number; onGround: boolean; flying: boolean };
 export type World = {
@@ -214,20 +221,37 @@ export function bodyPos(c: Creature): Vec {
 }
 const local = (c: Creature, x: number, y: number, z: number): Vec => { const { r, u, f } = frame(c); return add(bodyPos(c), add(add(mul(r, x * c.size), mul(u, y * c.size)), mul(f, z * c.size))); };
 export const hipOf = (c: Creature, l: Leg) => local(c, l.side * 0.55, 0, HIP_Z[l.k]!);
-/** Where a leg would like its foot: its rest spot, ahead by the speed, put down on the surface under it. */
-function want(w: World | null, c: Creature, l: Leg, lead: number): Vec {
-  const { f } = frame(c), n = c.n ?? c.up;
-  const ls = legScale(buildOf(c));
-  let p = add(local(c, l.side * REST_X[l.k]! * ls, 0, REST_Z[l.k]! * (0.6 + 0.4 * ls)), mul(f, c.speed * lead));
+/** The highest rise it walks over on its legs; anything taller is a wall to climb. */
+const stepUp = (c: Creature) => 1.3 * c.size;
+/** The solid point for a wanted foot spot: down onto the surface, or back under a lip. */
+function footAt(w: World | null, c: Creature, p: Vec): Vec | null {
+  const n = c.n ?? c.up;
   p = sub(p, mul(n, dot(sub(p, c.pos), n)));
   if (!w) return p;
-  const down = cast(w.boxes, add(p, mul(n, 1.6)), mul(n, -1), 3.2, 0.1);
+  /* From as high above as is open (under a low roof, lower). */
+  const high = [1.6, 0.9, 0.35].find((h) => !solidAt(w.boxes, add(p, mul(n, h * c.size)))) ?? 1.6;
+  const down = cast(w.boxes, add(p, mul(n, high * c.size)), mul(n, -1), (high + 1.6) * c.size, 0.1);
   if (down) return down.point;
   /* Past an edge: the foot hooks the lip (cast back toward the body under the surface). */
-  const back = cast(w.boxes, sub(p, mul(n, 0.3)), sub(c.pos, p), 4, 0.1);
-  return back ? back.point : p;
+  const back = cast(w.boxes, sub(p, mul(n, 0.3)), sub(c.pos, p), 4 * c.size, 0.1);
+  return back ? back.point : null;
 }
-function plantAll(c: Creature, w: World | null) { for (const l of c.legs) { l.foot = want(w, c, l, 0); l.lifted = false; l.t = 0; } }
+function shapeOf(w: World | null, c: Creature): StepShape {
+  const ls = legScale(buildOf(c)), s = c.size;
+  return {
+    S: 8 * s * ls, reach: 4.6 * s * ls,
+    home: (l) => [l.side * REST_X[l.k]! * ls * s, REST_Z[l.k]! * (0.6 + 0.4 * ls) * s],
+    hip: (l) => [l.side * 0.55 * s, HIP_Z[l.k]! * s],
+    foothold: (p) => footAt(w, c, p),
+    solid: (p) => !!w && !!solidAt(w.boxes, p),
+  };
+}
+function plantAll(c: Creature, w: World | null) {
+  const n = c.n ?? c.up;
+  seat({ ...c, n, legs: c.legs }, shapeOf(w, c));
+  c.carried = null; c.aim = null;
+  for (const l of c.legs) l.pose = undefined;
+}
 
 /* ---------- the world's situations (J: "pressing a certain button instantly puts it in a situation") ---------- */
 export const SITUATIONS: Spot[] = [
@@ -376,7 +400,7 @@ function choose(w: World, c: Creature, goal: Vec | null, dist: number, dt: numbe
 
 /** One step of one creature. */
 export function think(w: World, c: Creature, dt: number) {
-  c.note = "";
+  c.note = ""; c.aim = null;
   c.cool = Math.max(0, c.cool - dt);
   if (c.hurt > 0) c.hurt -= dt;
   if (c.state === "dead") return dying(w, c, dt);
@@ -404,7 +428,7 @@ export function think(w: World, c: Creature, dt: number) {
   const other = w.creatures.find((o) => o !== c && o.state !== "dead");
   if (other && !c.enemy && w.seeEachOther && !c.blind && sight(w.boxes, bodyPos(c), bodyPos(other))) {
     const d = len(sub(other.pos, c.pos));
-    if (d < 9) { c.doing = d < 6 ? "backing off" : "threat"; turnTo(c, sub(other.pos, c.pos), dt); c.speed += ((d < 6 ? -3 : 0) - c.speed) * Math.min(1, dt * 4); moveOn(w, c, dt); return legs(w, c, dt); }
+    if (d < 9) { c.doing = d < 6 ? "backing off" : "threat"; turnTo(c, sub(other.pos, c.pos)); c.speed += ((d < 6 ? -3 : 0) - c.speed) * Math.min(1, dt * 4); moveOn(w, c, dt); return legs(w, c, dt); }
   }
 
   /* Big decisions first. */
@@ -425,7 +449,7 @@ export function think(w: World, c: Creature, dt: number) {
     let dir = flat(g, n);
     /* The goal is straight off this surface (above or below it): head for the nearest wall to climb. */
     if (len(dir) < 1.5 && dist > 3) dir = flat(sub(nearestWallUp(w, c), c.pos), n);
-    if (len(dir) > 0.01) turnTo(c, dir, dt);
+    if (len(dir) > 0.01) turnTo(c, dir);
     if (dist < REACH && c.mood !== "calm") want = Math.min(want, 0.5);
   }
   /* Speed changes like a mass (7-16 blocks/s², faster when angry). */
@@ -457,35 +481,32 @@ function unstick(w: World, c: Creature, goal: Vec | null, want: number, dt: numb
   return true;
 }
 
-function turnTo(c: Creature, dir: Vec, dt: number) {
-  const n = c.n ?? c.up, f = frame(c).f, d = norm(flat(dir, n));
+function turnTo(c: Creature, dir: Vec) {
+  const n = c.n ?? c.up, d = norm(flat(dir, n));
   if (len(d) < 0.5) return;
-  /* A turn spring: quick when angry, slower at speed. */
-  const rate = (c.mood === "enraged" ? 7 : 4.5) / (1 + Math.abs(c.speed) / 25);
-  c.face = norm(lerpV(f, d, Math.min(1, dt * rate)));
-  if (dot(c.face, d) < -0.9) c.face = norm(add(f, mul(cross(n, f), 0.3)));
+  c.aim = d;
 }
 
-/** Moves along the surface; climbs into walls ahead, and at an edge decides: wrap, leap the gap, or silk down. */
+/** Looks where it is going (the legs do the moving): climbs into walls ahead, and at an edge decides: wrap, leap the gap, or silk down. */
 function moveOn(w: World, c: Creature, dt: number, goal: Vec | null = null) {
   const n = c.n!, f = norm(flat(c.face, n));
   const step = c.speed * dt;
-  if (Math.abs(step) < 1e-6) { smoothUp(c, dt); return; }
+  if (Math.abs(step) < 1e-6) return;
   const dir = step >= 0 ? f : mul(f, -1);
   /* A wall ahead: climb onto it. */
-  const ahead = cast(w.boxes, add(c.pos, mul(n, 0.4)), dir, Math.abs(step) + 1.1 * c.size, 0.05);
+  const ahead = cast(w.boxes, add(c.pos, mul(n, stepUp(c))), dir, Math.abs(step) + 1.1 * c.size, 0.05);
   if (ahead && step > 0) {
-    c.pos = sub(ahead.point, mul(n, 0.4 - 0.001));
+    c.pos = sub(ahead.point, mul(n, stepUp(c) - 0.001));
     c.pos = add(sub(c.pos, mul(ahead.n, 0)), mul(ahead.n, 0.001));
     const oldN = n; c.n = ahead.n; c.face = oldN; c.speed *= 0.85;
     snapTo(w, c);
-    return smoothUp(c, dt);
+    return;
   }
-  if (ahead && step < 0) { c.speed = 0; return smoothUp(c, dt); }
+  if (ahead && step < 0) { c.speed = 0; return; }
   const next = add(c.pos, mul(dir, Math.abs(step)));
-  /* Still something under it? */
-  if (solidAt(w.boxes, sub(next, mul(n, 0.15)))) { c.pos = next; snapTo(w, c); return smoothUp(c, dt); }
-  if (step < 0) { c.speed = 0; return smoothUp(c, dt); }
+  /* Still something under it, or a step down its legs can reach? */
+  if (cast(w.boxes, add(next, mul(n, 0.4)), mul(n, -1), 0.4 + stepUp(c), 0.05)) return;
+  if (step < 0) { c.speed = 0; return; }
   /* An edge. On a top surface it decides. */
   if (n[1] > 0.5 && goal && !c.force && c.mood !== "calm") {
     const gap = gapAhead(w, c, f);
@@ -498,7 +519,7 @@ function moveOn(w: World, c: Creature, dt: number, goal: Vec | null = null) {
   } else if (n[1] > 0.5 && c.force === "bound") { const gap = gapAhead(w, c, f); if (gap !== null && gap < 14) { leapTo(w, c, add(c.pos, mul(f, gap + 3)), false); return; } }
   /* Wrap round the edge onto the face below it. */
   const round = cast(w.boxes, sub(next, mul(n, 0.3)), mul(dir, -1), 1.5, 0.02);
-  if (round) { c.pos = round.point; const oldN = n; c.n = round.n; c.face = mul(oldN, -1); snapTo(w, c); return smoothUp(c, dt); }
+  if (round) { c.pos = round.point; const oldN = n; c.n = round.n; c.face = mul(oldN, -1); snapTo(w, c); return; }
   /* Nothing to hold: it falls. */
   fall(c, add(mul(dir, c.speed), [0, 0, 0]));
 }
@@ -605,49 +626,20 @@ function dying(w: World, c: Creature, dt: number) {
   }
 }
 
-/* ---------- legs (🕷 SPIDER's section 3 rules, sized to this spider) ---------- */
-function neighbours(c: Creature, l: Leg) {
-  return c.legs.filter((o) => o !== l && ((o.side === l.side && Math.abs(o.k - l.k) === 1) || (o.side !== l.side && o.k === l.k)));
-}
+/* ---------- legs (🕷 SPIDER's step-on-need rules; 🕸 SPIDERSTEP: the planted feet carry the body) ---------- */
 export function legs(w: World, c: Creature, dt: number) {
-  const s = Math.abs(c.speed), lifted = () => c.legs.filter((l) => l.lifted && !l.gone).length;
-  for (const l of c.legs) {
-    if (l.gone) continue;
-    l.wake = Math.max(0, l.wake - dt);
-    if (l.lifted) {
-      l.t += dt / l.dur;
-      /* Re-aim the swing at where the foot wants to be now (the body kept moving). */
-      l.to = lerpV(l.to, want(w, c, l, 0.32), Math.min(1, dt * 10));
-      const t = Math.min(1, l.t), e = t < 0.7 ? (t / 0.7) * (t / 0.7) * (3 - 2 * (t / 0.7)) * 0.92 : 0.92 + 0.08 * Math.sin(((t - 0.7) / 0.3) * Math.PI / 2);
-      const up = c.n ?? c.up;
-      l.foot = add(lerpV(l.from, l.to, e), mul(up, Math.sin(Math.min(1, t * 1.15) * Math.PI) * l.lift));
-      if (l.t >= 1) {
-        l.lifted = false; l.foot = l.to;
-        /* A landing wakes the leg in front. */
-        const front = c.legs.find((o) => o.side === l.side && o.k === l.k - 1);
-        if (front) front.wake = 0.3;
-      }
-      continue;
-    }
-    const target = want(w, c, l, 0.45), off = len(sub(l.foot, target));
-    if (!l.trigger || l.trigger < 0.5) l.trigger = range(w, 0.75, 1.15);
-    const hip = hipOf(c, l), reach = len(sub(l.foot, hip));
-    const need = off > l.trigger * (l.wake > 0 ? 0.65 : 1) || reach > 4.6 * c.size * legScale(buildOf(c)) || (s > 0.2 && off > 0.4 && dot(sub(l.foot, c.pos), frame(c).f) < -3.6);
-    const urgent = off > l.trigger * 2.2;
-    const held = neighbours(c, l).some((o) => o.lifted && (!urgent || o.side === l.side));
-    if (need && !held && lifted() < 4) {
-      l.lifted = true; l.t = 0; l.from = l.foot; l.to = target; l.trigger = range(w, 0.75, 1.15);
-      l.dur = range(w, 0.26, 0.46) / (1 + s / 12);
-      l.lift = range(w, 0.45, 0.8) * (l.k === 0 ? 1.5 : 1);
-    } else if (!need && s < 0.2) {
-      /* Standing still is not frozen: a foot re-settles now and then. */
-      l.settle -= dt;
-      if (l.settle <= 0) { l.settle = range(w, 0.6, 1.6); if (off > 0.25 && !held) { l.lifted = true; l.t = 0; l.from = l.foot; l.to = target; l.dur = 0.3; l.lift = 0.35; } }
-    }
-  }
-  smoothUp(c, dt);
+  if (!c.n) return;
+  const body = { pos: c.pos, n: c.n, up: c.up, face: frameFlat(c), legs: c.legs, carried: c.carried };
+  /* A turn spring: quick when angry, slower at speed. */
+  const turnRate = (c.mood === "enraged" ? 7 : 4.5) / (1 + Math.abs(c.speed) / 25);
+  stepSpider(body, shapeOf(w, c), { speed: c.speed, aim: c.aim ?? null, turnRate, rand: () => rand(w) }, dt);
+  c.pos = body.pos; c.up = body.up; c.face = body.face; c.carried = body.carried;
+  c.sink *= Math.exp(-dt * 5);
 }
+/** Its heading laid along the surface it is on. */
+const frameFlat = (c: Creature): Vec => { const n = c.n!, f = norm(flat(c.face, n)); return len(f) > 0.1 ? f : norm(flat([1, 0, 0.01], n)); };
 function legsAir(c: Creature, dt: number) {
+  c.carried = null;
   /* In the air the legs reach forward and down (a leap) or spread (a drop). */
   for (const l of c.legs) {
     if (l.gone) continue;
