@@ -94,6 +94,7 @@ export function RigBench({ stage, onClose }: { stage: () => ModelStage | null; o
       sections: (name: string | number) => view.sections(at(name)).map((k) => r.name(k)),
       step: (dir: 1 | -1, name?: string | number) => r.name(view.stepLimb(dir, name === undefined ? view.hover : at(name))),
       glow: () => ({ at: view.glowAt(), gliding: view.gliding }),
+      blue: () => view.blueNow(),
       words: (name: string | number) => r.axisWords(at(name)),
       gap: () => { const a = view.stage.camera.position.clone(), b = a.clone(); let worst = 0; r.bones.forEach((_, i) => { const l = r.link[i]!; if (l >= 0 && l !== r.parent[i] && r.tail[l] && !r.hidden[i]) worst = Math.max(worst, r.jointAt(i, a).distanceTo(r.tipAt(l, b))); }); return worst; },
       /** Where a place in the world is on screen (client pixels). */
