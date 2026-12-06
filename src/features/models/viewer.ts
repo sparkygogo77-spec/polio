@@ -25,6 +25,7 @@ import { GenWorld } from "./genWorld";
 import { PlaceWorld } from "./placeWorld";
 import { GameLook, LOOK, WIND, keepLook, type LookState, type SkyWhen } from "./gameLook";
 import { Bend, Guest, HeadLook, contactGap, type Foe, type GuestState, type Other } from "@/features/creatures/guest";
+import type { LegStand } from "@/features/creatures/legReach";
 import { Stitch, chainOpening, pairsOpening } from "@/features/creatures/stitch";
 import { SHAKE_MODES, ringsOf, type FightEvent, type Fighter, type ShakeMode } from "@/features/creatures/fight";
 import { TUNE, setTune, type SenseOverride, type Senses, type Tune } from "@/features/creatures/senses";
@@ -618,6 +619,8 @@ export class ModelStage {
   hasGuests() { return this.guests.length > 0; }
   /** 🦶 GROUNDUP: the first model's long body bends over the hills (made with its world). */
   mainBend: Bend | null = null;
+  /** 🦵 LEGFIX: its legs, stood on the ground under each foot (null until it first stands; none: no legs found). */
+  mainLegs: LegStand | null = null;
   /** 🐊 BITEFIGHT: the first model's loose body (the croc's segments) joined again after every pose (`stitch.ts`). */
   mainStitch: Stitch | null = null;
   knitMain() {

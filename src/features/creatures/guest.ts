@@ -20,6 +20,7 @@ import { MOVE_TUNE, moveSettings, strideCadence, swimFor, type ClipNow } from ".
 import { registerSettings } from "@/features/tune/registry";
 import { Stitch, chainOpening, pairsOpening } from "./stitch";
 import { BITE, biteStyleOf, startBite, stepBite, type Bite } from "./bite";
+import { LegStand } from "./legReach";
 
 /* 🏃 MOBMOVE: the movement sliders, in the Tune panel as soon as creatures are loaded. */
 registerSettings(moveSettings());
@@ -1049,10 +1050,17 @@ export class Guest {
     const scene = this.state === "dead" || fighting ? "land" : sceneOf(this.baseName);
     this.scenery.show(scene, this.root, this.body, this.props, ground, this.heading);
     if (!swims && this.floor && scene === "land") this.bend.apply(this.root, ground, this.base);
+    const up = swims || (this.fighter && this.fighter.y > 0.05) || scene === "tree" || scene === "wall" || scene === "ceiling";
+    /* 🦵 LEGFIX: a guest on legs stands on all of them (tipped with the ground, each foot on its own ground), as the first model does. */
+    this.legs?.undo(this.root);
+    if (!up && this.floor && scene === "land") {
+      this.legs ??= new LegStand(this.root, this.props);
+      const g = this.legs.on ? this.legs.stand(this.root, ground) : null;
+      if (g !== null) { this.dip = 0; this.lastGap = Math.round(g * 100) / 100; return; }
+    }
     const gap = contactGap(this.root, this.body, this.props, ground);
     this.dip = 0;
     if (gap === null) return;
-    const up = swims || (this.fighter && this.fighter.y > 0.05) || scene === "tree" || scene === "wall" || scene === "ceiling";
     this.dip = up ? Math.max(0, -gap) : -gap;
     this.root.position.y += this.dip;
     if (swims && this.settling) this.base.y -= Math.max(0, gap) * Math.min(1, dt * 1.5);
@@ -1092,6 +1100,8 @@ export class Guest {
   /** Its lowest contact's height above the ground under that part, after it was stood (tests: 0 = touching). */
   lastGap: number | null = null;
   private readonly bend: Bend;
+  /** 🦵 LEGFIX: its legs (found the first time it stands; none: it stands by its lowest part). */
+  private legs: LegStand | null = null;
   /** 🐊 BITEFIGHT: a long body of loose parts (the croc's segments) joined again after every pose (`stitch.ts`). */
   private readonly stitch: Stitch;
   private knit() {

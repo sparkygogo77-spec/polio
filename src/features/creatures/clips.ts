@@ -6,7 +6,8 @@
  */
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import type { Creature } from "./brain";
+import { buildOf, legScale, type Creature } from "./brain";
+import { LegReach, pairLegs } from "./legReach";
 import { modelUrl } from "@/features/agents/coordpanel/files/data";
 
 export const CLIPS_URL = modelUrl("lanterns", "creatures/spider/orb/spider_orb.glb");
@@ -55,6 +56,11 @@ export class ClipBody {
   private mixer: THREE.AnimationMixer;
   private now = "";
   private action: THREE.AnimationAction | null = null;
+  /** 🦵 LEGFIX: its drawn legs, bent onto the feet the step engine plants (brain leg i → drawn leg pair[i]). */
+  private legs: LegReach | null = null;
+  private pair: number[] = [];
+  /** Its shortest leg's length at scale 1. */
+  private unit = 0;
   constructor(private lib: Library) {
     this.inner = lib.scene.clone(true);
     this.inner.traverse((o) => { if (/spiderling|dragline/.test(o.name)) o.visible = false; });
@@ -81,7 +87,28 @@ export class ClipBody {
     }
     const pace = PACE[this.now];
     if (this.action) this.action.timeScale = pace ? Math.max(0.3, Math.min(3, Math.abs(c.speed) / (pace * this.lib.scale))) * Math.sign(c.speed || 1) : 1;
+    this.legs?.undo();
     this.mixer.update(dt);
+    this.reachFeet(c);
+  }
+  /**
+   * 🦵 LEGFIX (SPIDERSTEP's Not done: "its drawn feet are still the recording, so they do not match the planted feet"):
+   * each drawn leg is bent from its own hip onto its foot in the step engine, planted or swinging; the clip still sets
+   * how the knees bend. Dead or dying, or a leg torn off, it keeps the clip.
+   */
+  reachFeet(c: Creature) {
+    this.holder.updateMatrixWorld(true);
+    if (!this.legs) { this.legs = LegReach.of(this.inner); this.unit = this.legs.on ? this.legs.shortest() / this.inner.scale.x : 0; }
+    const legs = this.legs;
+    if (!legs.on || this.unit <= 0) return;
+    /* sized so its shortest leg reaches as far as the engine ever puts a foot from its hip (and with the creature's size) */
+    this.inner.scale.setScalar((4.6 * c.size * legScale(buildOf(c)) * 1.03) / this.unit);
+    this.holder.updateMatrixWorld(true);
+    if (c.state === "dead" || c.doing === "dying" || c.legs.length === 0) return;
+    if (this.pair.length !== c.legs.length) this.pair = pairLegs(legs, c.legs, c.legs.map((l) => new THREE.Vector3(...l.foot)));
+    const targets: (THREE.Vector3 | null)[] = legs.legs.map(() => null);
+    c.legs.forEach((l, i) => { const j = this.pair[i]!; if (j >= 0 && !l.gone) targets[j] = new THREE.Vector3(...l.foot); });
+    legs.reach(targets);
   }
   dispose() { this.mixer.stopAllAction(); this.holder.removeFromParent(); }
 }
