@@ -57,7 +57,9 @@ export function placeSunDisc(disc: THREE.Object3D, camera: THREE.PerspectiveCame
   disc.updateMatrixWorld();
 }
 
-export type SunStats = { shadowDraws: number; mapSize: number; half: number; casting: number };
+/** 🧹 SANDFIX: the shortest time between two draws of the shadow map (about 20 a second). */
+export const SHADOW_GAP = 50;
+export type SunStats ={ shadowDraws: number; mapSize: number; half: number; casting: number };
 
 export class Sun {
   readonly light = new THREE.DirectionalLight(0xffffff, 1);
@@ -150,9 +152,18 @@ export class Sun {
   frame(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera) {
     placeSunDisc(this.disc, camera);
     renderer.shadowMap.autoUpdate = false;
-    if (this.stale && this.light.castShadow) { renderer.shadowMap.needsUpdate = true; this.shadowDraws++; }
+    /* 🧹 SANDFIX (J, 6 Dec: "find whats making the sandbox so laggy its not even many creatures"): the map was drawn
+       again on every frame something moved (a second full pass of the world and every body, 60 times a second). It is
+       drawn at most every SHADOW_GAP ms; a draw held back stays `stale` and `pending` tells the view to come back for it. */
+    const now = performance.now();
+    if (this.stale && this.light.castShadow && now - this.lastShadow < SHADOW_GAP) { this.pending = true; return; }
+    if (this.stale && this.light.castShadow) { renderer.shadowMap.needsUpdate = true; this.shadowDraws++; this.lastShadow = now; }
     this.stale = false;
+    this.pending = false;
   }
+  /** A shadow draw was held back by the gap: the view keeps drawing frames until it goes through. */
+  pending = false;
+  private lastShadow = 0;
 
   stats(): SunStats { return { shadowDraws: this.shadowDraws, mapSize: this.mapSize, half: this.half, casting: this.casting }; }
 

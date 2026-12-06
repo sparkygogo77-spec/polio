@@ -82,13 +82,25 @@ export function tagSpot(root: THREE.Object3D, body: THREE.Object3D, skip: readon
 
 type Ground = (x: number, z: number) => number | null;
 /** Its parts' boxes as posed now (body meshes only: props, set pieces and hanging lines left out). */
+/* 🧹 SANDFIX (J, 6 Dec: "sandbox so laggy"): this runs for every creature several times a frame. Whether a mesh counts
+   (not a hanging line, not under a prop) is asked once per mesh and prop list, not by walking its parents and testing
+   a regex on each every frame; the boxes are a shared pool the caller reads at once (never kept across calls). */
+const counts = new WeakMap<THREE.Object3D, { skip: readonly THREE.Object3D[]; n: number; ok: boolean }>();
+const pool: THREE.Box3[] = [];
 function partBoxes(root: THREE.Object3D, body: THREE.Object3D, skip: readonly THREE.Object3D[]): THREE.Box3[] {
   root.updateMatrixWorld(true);
   const out: THREE.Box3[] = [];
   body.traverseVisible((o) => {
-    if (!(o as THREE.Mesh).isMesh || HANGS.test(o.name)) return;
-    for (let p: THREE.Object3D | null = o; p && p !== root; p = p.parent) if (skip.includes(p) || HANGS.test(p.name)) return;
-    const b = new THREE.Box3().setFromObject(o, false);
+    if (!(o as THREE.Mesh).isMesh) return;
+    let c = counts.get(o);
+    if (!c || c.skip !== skip || c.n !== skip.length) {
+      let ok = !HANGS.test(o.name);
+      for (let p: THREE.Object3D | null = o; ok && p && p !== root; p = p.parent) if (skip.includes(p) || HANGS.test(p.name)) ok = false;
+      c = { skip, n: skip.length, ok };
+      counts.set(o, c);
+    }
+    if (!c.ok) return;
+    const b = (pool[out.length] ??= new THREE.Box3()).setFromObject(o, false);
     if (!b.isEmpty()) out.push(b);
   });
   return out;
