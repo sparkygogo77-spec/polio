@@ -147,7 +147,9 @@ export function drawFightRings(this: ModelStage, dt: number) {
   this.shakeT += dt;
   this.shakeAmp *= Math.exp(-dt * 5);
   if (this.shakeAmp < 0.001) this.shakeAmp = 0;
-  this.dirty = true;
+  /* 🧹 SANDFIX: held (paused / replay hold: dt is 0) nothing here moved: marking the scene changed drew the world and
+     its shadows again on every frame of a paused sandbox. */
+  if (dt > 0) this.dirty = true;
 }
 
 

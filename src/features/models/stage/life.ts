@@ -25,7 +25,9 @@ export function spawnFish(this: ModelStage, x: number, z: number) {
   if (this.fish) { this.fish.mesh.removeFromParent(); this.fish.mesh.geometry.dispose(); (this.fish.mesh.material as THREE.Material).dispose(); this.fish = null; }
   if (!gen) return;
   const r = rng(17 + Math.round(x) * 7 + Math.round(z) * 13);
-  const w = { water: (a: number, b: number) => gen.waterAt(a, b), ground: (a: number, b: number) => gen.groundAt(a, b) };
+  /* 🧹 SANDFIX (J, 6 Dec: "no point generating these fish all the way outside the rendered world size area"): the water
+     only counts where the world is built and drawn; past its edge there is no water, so no school is set out there and none swims out. */
+  const w = { water: (a: number, b: number) => (gen.onMap(a, b) ? gen.waterAt(a, b) : null), ground: (a: number, b: number) => gen.groundAt(a, b) };
   const { fish, schools } = makeSchools(w, x, z, r, 64);
   if (!fish.length) return;
   const geo = new THREE.BoxGeometry(0.16, 0.3, 0.62);
@@ -52,7 +54,7 @@ export function stepFishNow(this: ModelStage, dt: number) {
   const t = this.controls.target;
   if (Math.hypot(t.x - f.at.x, t.z - f.at.z) > 90) { this.spawnFish(t.x, t.z); return; }
   const threats = [...this.guests.filter((g) => g.water).map((g) => ({ x: g.base.x, y: g.base.y, z: g.base.z, r: g.radius })), ...(this.world?.water && this.world ? [{ x: this.world.base.x, y: this.world.base.y, z: this.world.base.z, r: this.mainR * this.sized }] : [])];
-  f.fleeing = stepFish(f.list, f.schools, { water: (a, b) => gen.waterAt(a, b), ground: (a, b) => gen.groundAt(a, b) }, threats, dt, f.r);
+  f.fleeing = stepFish(f.list, f.schools, { water: (a, b) => (gen.onMap(a, b) ? gen.waterAt(a, b) : null), ground: (a, b) => gen.groundAt(a, b) }, threats, dt, f.r);
   this.placeFish();
   this.dirty = true;
 }
