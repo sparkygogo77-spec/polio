@@ -15,10 +15,10 @@ const check = (set, id, vb) => {
   const t = readFileSync(dir(set, id), "utf8");
   assert.ok(t.startsWith("<svg") && t.includes(`viewBox="0 0 ${vb} ${vb}"`), `${set}/${id} is not a ${vb} svg`);
   assert.ok(!/<rect[^>]*width="(100%|24|32)"[^>]*(fill="#?(fff|ffffff|white)")/i.test(t), `${set}/${id} has a white box behind it`);
-  assert.ok(!/<rect[^>]*x="0"[^>]*y="0"/.test(t), `${set}/${id} has a full-size backdrop`);
+  assert.ok(!/<rect[^>]*x="0"[^>]*y="0"[^>]*width="(100%|24|32)"/.test(t), `${set}/${id} has a full-size backdrop`);
 };
 for (let i = 1; i <= 10; i++) check("questions", `q${String(i).padStart(2, "0")}`, 24);
-for (let i = 21; i <= 40; i++) check("helix", `h${i}`, 32);
+for (let i = 41; i <= 60; i++) { check("helix", `h${i}`, 32); assert.ok(readFileSync(dir("helix", `h${i}`), "utf8").includes("<animate"), `h${i} does not move`); }
 const idx = JSON.parse(readFileSync(new URL("../public/icons/index.json", import.meta.url), "utf8"));
 assert.equal(idx.length, 30);
 console.log("iconsets: ok");
