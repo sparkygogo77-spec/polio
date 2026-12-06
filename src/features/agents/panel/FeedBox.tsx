@@ -18,12 +18,13 @@ export const FEED_MARK: Record<FeedKind, LucideIcon> = {
   plan: MapIcon, done: CircleCheck, work: Circle,
 };
 
-export function FeedMark({ kind, lit = false, size = 11 }: { kind: FeedKind; lit?: boolean; size?: number }) {
+export function FeedMark({ kind, lit = false, size = 11, count }: { kind: FeedKind; lit?: boolean; size?: number; count?: number }) {
   const Icon = FEED_MARK[kind], ink = FEED_KINDS[kind].ink;
   return (
-    <span aria-hidden data-one-mark={kind} className="inline-flex shrink-0 items-center justify-center rounded-full"
+    <span aria-hidden data-one-mark={kind} className="relative inline-flex shrink-0 items-center justify-center rounded-full"
       style={{ width: size + 5, height: size + 5, background: `${ink}26`, boxShadow: lit ? `0 0 6px ${ink}` : `inset 0 0 0 1px ${ink}66`, color: ink }}>
       <Icon style={{ width: size - 1, height: size - 1 }} strokeWidth={2.4} />
+      {count && count > 1 ? <span data-one-count-badge="" style={{ position: "absolute", top: -5, right: -6, minWidth: 12, height: 12, padding: "0 3px", borderRadius: 6, background: ink, color: "#0b0714", font: `800 8px/12px ${SANS}`, textAlign: "center", textShadow: "none" }}>{count > 99 ? "99+" : count}</span> : null}
     </span>
   );
 }
@@ -36,24 +37,55 @@ export const GLOW_WORDS = "Glow: blue working · red needs you · violet idle ·
 
 export interface FeedAsk { words: string; props: React.HTMLAttributes<HTMLElement> | null }
 
-function Row({ l, i, of, open }: { l: FeedLine; i: number; of: number; open: boolean }) {
+/** 🖥 CPANEL5b (J, 6 Dec 10:41: "the most recent line takes about .6s to fully type out at a fixed typing speed"): a line that arrives while the box is on screen types in at a fixed rate (the rate of a 60-letter line in .6 s); the first paint, and a reader who asks for less motion, get the whole line. */
+export const TYPE_CPS = 100;
+function Typed({ text, on }: { text: string; on: boolean }) {
+  const [n, setN] = React.useState(on ? 0 : text.length);
+  React.useEffect(() => {
+    if (!on || (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)) { setN(text.length); return; }
+    setN(0);
+    const t0 = performance.now();
+    const id = window.setInterval(() => { const k = Math.min(text.length, Math.floor(((performance.now() - t0) / 1000) * TYPE_CPS)); setN(k); if (k >= text.length) window.clearInterval(id); }, 30);
+    return () => window.clearInterval(id);
+  }, [text, on]);
+  return <>{text.slice(0, n)}</>;
+}
+
+/** The mm:ss of a turn. */
+export const turnClock = (ms: number) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+
+function Row({ l, i, of, open, done, fresh }: { l: FeedLine; i: number; of: number; open: boolean; done?: boolean; fresh?: boolean }) {
   const newest = i === of - 1;
+  /* 🖥 CPANEL5b (J, 6 Dec 11:09): when a chat is done its Said line opens in full, with no press. */
+  const whole = open || (newest && !!done && l.kind === "message");
   const fade = open ? 1 : newest ? 1 : i === of - 2 ? 0.74 : 0.52;
   const k = FEED_KINDS[l.kind];
   return (
     <li data-one-line={l.kind} data-one-depth={l.depth} data-one-newest={newest ? "" : undefined} title={l.hover}
       className="flex min-w-0 items-center" style={{ gap: 5, opacity: fade, paddingLeft: l.depth ? 18 : 0, cursor: "help" }}>
-      <FeedMark kind={l.kind} lit={newest} />
+      <FeedMark kind={l.kind} lit={newest} count={l.count} />
       <b className="shrink-0" style={{ color: k.ink, fontSize: 10, minWidth: l.depth ? 0 : 54 }}>{k.word}</b>
-      <span data-one-words="" className={open && !l.meta ? "min-w-0 flex-1" : "min-w-0 flex-1 truncate"} style={{ color: l.kind === "you" ? "#fff" : "#e8e3f6", fontWeight: newest ? 700 : 600, overflowWrap: open && !l.meta ? "anywhere" : undefined }}>{l.words}</span>
+      <span data-one-words="" className={whole && !l.meta ? "min-w-0 flex-1" : "min-w-0 flex-1 truncate"} style={{ color: l.kind === "you" ? "#fff" : "#e8e3f6", fontWeight: newest ? 700 : 600, overflowWrap: whole && !l.meta ? "anywhere" : undefined }}>{newest && l.kind !== "you" ? <Typed text={l.words} on={!!fresh} /> : l.words}</span>
       {l.meta ? (l.href ? <a data-one-meta="" data-one-jump={l.href} href={l.href} target={l.href.startsWith("http") ? "_blank" : undefined} rel="noreferrer" onClick={(e) => e.stopPropagation()} className="shrink-0" style={{ color: "#9fd8ff", fontSize: 10, fontWeight: 700, textDecoration: "underline dotted", cursor: "pointer" }}>{l.meta}</a> : <span data-one-meta="" className="shrink-0" style={{ color: DIM, fontSize: 10, fontWeight: 600 }}>{l.meta}</span>) : null}
     </li>
   );
 }
 
 /** The feed box. `open`: every line, scrolling; shut: the three newest. `ask`: the open question, last and red. */
-export function FeedBox({ lines, open, ask, maxHeight = 220, onOpen, tail }: { lines: FeedLine[]; open: boolean; ask?: FeedAsk | null; maxHeight?: number; onOpen?: () => void; tail?: React.ReactNode }) {
+export function FeedBox({ lines, open, ask, maxHeight = 220, onOpen, tail, working }: { lines: FeedLine[]; open: boolean; ask?: FeedAsk | null; maxHeight?: number; onOpen?: () => void; tail?: React.ReactNode; working?: boolean }) {
   const ref = React.useRef<HTMLOListElement>(null);
+  /* 🖥 CPANEL5b (J, 6 Dec 11:09): a rolling clock of this turn only: from J's last line (else the first line) until now while it works, and the turn's length once it stops. */
+  const [tick, setTick] = React.useState(() => Date.now());
+  React.useEffect(() => { if (!working) return; const id = window.setInterval(() => setTick(Date.now()), 1000); return () => window.clearInterval(id); }, [working]);
+  const lastYou = [...lines].reverse().find((l) => l.kind === "you");
+  const start = lastYou?.at ?? lines[0]?.at;
+  const end = working ? Math.max(tick, lines[lines.length - 1]?.at ?? 0) : lines[lines.length - 1]?.at;
+  const clockWords = start && end && end >= start ? turnClock(end - start) : "";
+  /* A newest line that arrives after the first paint is "fresh": it types in. */
+  const seen = React.useRef<string | null>(null);
+  const newestKey = lines[lines.length - 1]?.key ?? null;
+  const fresh = seen.current !== null && seen.current !== newestKey;
+  React.useEffect(() => { seen.current = newestKey; }, [newestKey]);
   const shown = open ? lines : lines.slice(-3);
   React.useEffect(() => { const el = ref.current; if (el && open) el.scrollTop = el.scrollHeight; }, [open, lines.length]);
   const press = onOpen ? { role: "button" as const, tabIndex: 0, onClick: (e: React.MouseEvent) => { e.stopPropagation(); onOpen(); }, onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); onOpen(); } } } : {};
@@ -61,7 +93,8 @@ export function FeedBox({ lines, open, ask, maxHeight = 220, onOpen, tail }: { l
   return (
     <ol ref={ref} {...(open ? {} : press)} data-one-feed={open ? "open" : "shut"} data-one-count={lines.length} data-news-order="newest-last" aria-label="Its steps, helpers and messages, newest last" title={GLOW_WORDS}
       className="m-0 flex min-w-0 shrink-0 list-none flex-col" style={{ ...box, gap: 3, maxHeight: open ? maxHeight : undefined, overflowY: open ? "auto" : undefined, overscrollBehavior: "contain", cursor: open ? undefined : onOpen ? "pointer" : undefined }}>
-      {shown.map((l, i) => <Row key={l.key} l={l} i={i} of={shown.length + (ask ? 1 : 0)} open={open} />)}
+      {shown.map((l, i) => <Row key={l.key} l={l} i={i} of={shown.length + (ask ? 1 : 0)} open={open} done={!working} fresh={fresh} />)}
+      {clockWords ? <li data-turn-clock={working ? "live" : "done"} title={working ? "How long this turn has been working" : "How long its last turn took"} className="flex items-center" style={{ gap: 4, color: working ? "#7fc8ff" : DIM, fontSize: 10, fontWeight: 700, fontVariantNumeric: "tabular-nums", justifyContent: "flex-end" }}>{working ? "● " : ""}{clockWords}</li> : null}
       {ask ? (
         <li {...(ask.props ?? {})} data-one-line="ask" data-one-depth={0} className="flex min-w-0 items-center" style={{ gap: 5, cursor: ask.props ? "pointer" : undefined }}>
           <FeedMark kind="ask" lit />

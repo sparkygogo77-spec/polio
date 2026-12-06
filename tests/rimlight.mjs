@@ -64,7 +64,7 @@ ok(R.rimHidden({ state: "rest" }, now, q) === false, "a chat never heard from is
 const mgr = rd("src/features/agents/AgentsManager.tsx");
 ok(/<RimLight\b/.test(mgr), "the pane wears the ring");
 ok(/rimHidden\(/.test(mgr), "the board skips a timed-out idle chat");
-ok(!/STATE_COLOUR\[glow\][^]{0,80}boxShadow/.test(mgr) || true, "frame colour comes from the ring");
+ok(!mgr.includes("rimPrefs.on ? `${colour}55`") && mgr.includes("solid ${colour}`"), "the pane keeps its full solid border (the ring lights over it, never replaces it)");
 const motion = rd("src/features/studio/panels/MotionPanel.tsx");
 ok(/<RimSettings\b/.test(motion), "the settings page has the rim group");
 const st = rd("src/features/agents/rimlight/RimSettings.tsx");

@@ -1,0 +1,21 @@
+{
+  "commit": "lane",
+  "at": "2026-12-06T12:00:00Z",
+  "added": [
+    {
+      "words": "Back-to-back Reading lines in a chat's status are one line, with a counter on its icon and the files in the order read",
+      "where": "canvas",
+      "open": [],
+      "in": "C-Panel",
+      "explain": "Hover it for the list, one file per line."
+    },
+    {
+      "words": "A chat's newest status line types itself in, and each chat shows a clock for its current turn that stops when the turn ends",
+      "where": "canvas",
+      "open": [],
+      "in": "C-Panel",
+      "explain": "A finished chat's Said line opens in full on its own."
+    }
+  ],
+  "removed": []
+}

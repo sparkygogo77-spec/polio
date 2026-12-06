@@ -605,7 +605,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
   /* Shut, no housekeeping (INFOLINE, J: "without these lines that always mention merging"); open, every line. */
   const shutLines = feedLines.filter((l) => !isHousekeeping(l.words));
   const newsLine = shutLines.length || feedAsk
-    ? <FeedBox lines={shutLines} open={false} ask={feedAsk} onOpen={words ? () => setPast((p) => !p) : undefined} />
+    ? <FeedBox lines={shutLines} open={false} working={glow === "work"} ask={feedAsk} onOpen={words ? () => setPast((p) => !p) : undefined} />
     : <FeedLine chat={chat} priv={priv} age={age} say={act || calm} act={!!act} news={news} open={past} onOpen={words ? () => setPast((p) => !p) : undefined} />;
   const bar = (
     <>
@@ -685,7 +685,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
         <div data-chat-box="open" className="flex min-w-0 flex-col" style={{ gap: 4 }} onClick={(e) => e.stopPropagation()}>
           {/* 📡 FEEDLINE 3: open, the same feed whole (it scrolls, newest at the bottom), its PC use at its foot. */}
           <div style={chatTextStyle(textPrefs, 11 / 13)} data-card-terminal="" data-manager-pane-past={feedLines.length}>
-            <FeedBox lines={feedLines} open ask={feedAsk} maxHeight={TERMINAL_H + 60} tail={<li data-card-pills="" className="flex flex-wrap items-center gap-x-1.5 gap-y-1" style={{ marginTop: 3 }}>{pills}</li>} />
+            <FeedBox lines={feedLines} open working={glow === "work"} ask={feedAsk} maxHeight={TERMINAL_H + 60} tail={<li data-card-pills="" className="flex flex-wrap items-center gap-x-1.5 gap-y-1" style={{ marginTop: 3 }}>{pills}</li>} />
           </div>
           {bar}
           {said ? <div data-manager-said="" role="status" style={{ fontSize: 10.5, color: DIM }}>{said}</div> : null}
@@ -747,7 +747,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
     </>
   );
   const frame: React.CSSProperties = {
-    boxSizing: "border-box", borderRadius: RING.paneRadius, border: `${RING.pane + 1}px solid ${rimPrefs.on ? `${colour}55` : colour}`, padding: full ? "10px 12px 10px" : "7px 12px",
+    boxSizing: "border-box", borderRadius: RING.paneRadius, border: `${RING.pane + 1}px solid ${colour}`, padding: full ? "10px 12px 10px" : "7px 12px",
     display: "flex", flexDirection: "column", gap: 4, flexShrink: 0, ["--pane-tone" as string]: kitTone ?? "#f6f1ff",
     boxShadow: shown ? `0 0 0 2px #fff, 0 0 22px ${colour}` : "0 2px 5px rgba(0,0,0,.5)",
   };
