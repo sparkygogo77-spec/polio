@@ -1,7 +1,7 @@
 // 🔣 ICONSETS: writes public/icons/questions/q01..q10.svg and public/icons/helix/h01..h20.svg (transparent, no box),
 // and, with --png <dir>, a 512px picture of each on the dark nebula for the picture round.
 //   node public/icons/_make-icons.mjs [--png <dir>]
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -118,12 +118,10 @@ const H = [
 ];
 
 mkdirSync(path.join(here, "questions"), { recursive: true });
-rmSync(path.join(here, "helix"), { recursive: true, force: true });
-mkdirSync(path.join(here, "helix"), { recursive: true });
 const all = [];
 for (const [k, [name, s]] of Object.entries(questions)) { writeFileSync(path.join(here, "questions", `${k}.svg`), s); all.push({ set: "questions", id: k, name, svg: s }); }
-H.forEach(([name, o], i) => { const id = `h${String(i + 21)}`; const s = helix2(o); writeFileSync(path.join(here, "helix", `${id}.svg`), s); all.push({ set: "helix", id, name, svg: s }); });
-writeFileSync(path.join(here, "index.json"), JSON.stringify(all.map(({ set, id, name }) => ({ set, id, name, file: `/icons/${set}/${id}.svg` })), null, 1));
+const keep = existsSync(path.join(here, "index.json")) ? JSON.parse(readFileSync(path.join(here, "index.json"), "utf8")).filter((x) => x.set === "helix") : []; // the helix rows belong to _make-helix-anim.mjs
+writeFileSync(path.join(here, "index.json"), JSON.stringify([...all.map(({ set, id, name }) => ({ set, id, name, file: `/icons/${set}/${id}.svg` })), ...keep], null, 1));
 if (png) {
   mkdirSync(png, { recursive: true });
   const sharp = (await import("sharp")).default;
