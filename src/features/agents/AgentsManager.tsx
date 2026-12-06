@@ -747,7 +747,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
     </>
   );
   const frame: React.CSSProperties = {
-    boxSizing: "border-box", borderRadius: RING.paneRadius, border: `${RING.pane + 1}px solid ${rimPrefs.on ? `${colour}55` : colour}`, padding: full ? "10px 12px 10px" : "7px 12px",
+    boxSizing: "border-box", borderRadius: RING.paneRadius, border: `${RING.pane + 1}px solid ${colour}`, padding: full ? "10px 12px 10px" : "7px 12px",
     display: "flex", flexDirection: "column", gap: 4, flexShrink: 0, ["--pane-tone" as string]: kitTone ?? "#f6f1ff",
     boxShadow: shown ? `0 0 0 2px #fff, 0 0 22px ${colour}` : "0 2px 5px rgba(0,0,0,.5)",
   };
