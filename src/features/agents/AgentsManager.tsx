@@ -375,7 +375,7 @@ function NameLabel({ x, size, href }: { x: LaneChat; size: number; href?: string
 function CubeButton({ count, checks = 0, label, onOpen }: { count: number; checks?: number; label: string; onOpen: () => void }) {
   if (!count && !checks) return null;
   /* 🧩 SETPICK 4 part G3: the number is the questions and rounds only, so the cubes add up to the Questions count; things to tick show as ✓. */
-  const words = `${count} ${count === 1 ? "round" : "rounds"} of pictures or models${checks ? `, ${checks} to tick` : ""} for ${label}`;
+  const words = `${count} ${count === 1 ? "thing" : "things"} waiting (questions, pictures, models)${checks ? `, ${checks} to tick` : ""} for ${label}`;
   return (
     <button type="button" data-manager-cube={count} data-manager-cube-checks={checks || undefined} title={words} aria-label={words} onClick={(e) => { e.stopPropagation(); onOpen(); }}
       className="inline-flex shrink-0 items-center gap-1 font-black" style={{ height: 18, padding: 0, border: 0, background: "transparent", color: "#fff", fontSize: 11.5, textShadow: EDGE }}>
@@ -1477,8 +1477,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   const tones = React.useMemo(() => chatColours(cols.flatMap((c) => [...c.panes, ...c.foot])), [cols]);
   const toneOf = (x?: { id: string } | null) => (x ? tones.get(x.id) ?? null : null);
   /* 🧩 SETPICK 4 part G: every open question and round on one cube, newest first; none left behind. */
-  /* 🔠 QBOARD (J, 1 Dec): the cube is picture and model rounds only; written questions are behind ?. */
-  const cubes = React.useMemo(() => cubesOf(feed, cols, "round"), [feed, cols]);
+  /* 🧪 SANDBOXQ (J, 6 Dec 10:51: "questions are not being added to the cube"): the cube holds every open question and round of its chat, as before QBOARD split them. */
+  const cubes = React.useMemo(() => cubesOf(feed, cols), [feed, cols]);
   const slides = React.useMemo(() => slidesOf(feed, cols), [feed, cols]);
   /* 💬 QHUB5 Part 2: every open question, the picture ones (slides) and the word-only ones, for the one card under the coordinator's newest message. */
   const askedAll = React.useMemo(() => withWordQuestions(slides, cols.flatMap((c) => c.questions), (d) => (feed ? chatsAbout(feed, d.about)[0] : undefined)), [slides, cols, feed]);

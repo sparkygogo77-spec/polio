@@ -25,3 +25,6 @@ assert.match(fs.readFileSync("src/features/agents/panel/MessageVoid.tsx", "utf8"
 // sandbox store opens takes side by side
 assert.match(fs.readFileSync("src/features/creatures/sandbox.ts", "utf8"), /compareTakes/);
 console.log("sandboxq ok");
+
+assert.match(fs.readFileSync("src/features/agents/AgentsManager.tsx", "utf8"), /cubesOf\(feed, cols\), \[feed, cols\]/);
+console.log("sandboxq2 ok");
