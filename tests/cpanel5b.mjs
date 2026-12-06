@@ -28,5 +28,5 @@ check("a rolling clock of the current turn, live and final", /data-turn-clock=\{
 check("a done chat's Said line opens in full on its own", /newest && !!done && l\.kind === "message"/.test(box));
 check("the counter sits on the icon", /data-one-count-badge/.test(box));
 const wheel = read("src/features/studio/radial/WheelPopup.tsx");
-check("Hue has an All choice that turns box, text and icon colours together", /id: "*"/.test(wheel) && /for (const r of ROLES)/.test(wheel));
+check("Hue has an All choice that turns box, text and icon colours together", wheel.includes('id: "*"') && wheel.includes("for (const r of ROLES)"));
 process.exit(bad ? 1 : 0);
