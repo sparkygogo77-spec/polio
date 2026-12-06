@@ -13,6 +13,9 @@ import { PICKED, pickedOnce } from "../picks.ts";
 export const CHAT_TEXT_KEY = "polio.chatText.v1";
 
 export const CHAT_FONTS = {
+  /* 🖥 CPANEL6 (J, 6 Dec: "the chat font is ugly"): two rounder faces that ship with Windows and Mac; "round" is the new default. */
+  round: { label: "Round", family: "'Trebuchet MS', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif", weight: 500 },
+  clear: { label: "Clear", family: "Verdana, 'Segoe UI', system-ui, sans-serif", weight: 400 },
   mono: { label: "Mono", family: "ui-monospace, 'JetBrains Mono', 'Cascadia Mono', Menlo, Consolas, monospace", weight: 400 },
   thick: { label: "Thick", family: "'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif", weight: 600 },
   sans: { label: "Sans", family: "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif", weight: 400 },
@@ -37,7 +40,7 @@ export const YOU_TINT = "#ffd98a";
 export const SIZE_MIN = 10, SIZE_MAX = 20, SIZE_STEP = 1, SIZE_DEFAULT = 13;
 
 export interface ChatTextPrefs { size: number; font: ChatFont; tell: TellApart }
-export const DEFAULT_PREFS: ChatTextPrefs = { size: SIZE_DEFAULT, font: "mono", tell: "sides" }; // J picked Sides, 29 Nov
+export const DEFAULT_PREFS: ChatTextPrefs = { size: SIZE_DEFAULT, font: "round", tell: "sides" }; // J picked Sides, 29 Nov; Round is the 6 Dec default (CPANEL6)
 
 /** A kept value read back safely: anything odd falls back to the default, a size is held in range. */
 export function cleanPrefs(raw: unknown): ChatTextPrefs {
@@ -60,6 +63,8 @@ export function loadChatText() {
     const kept = cleanPrefs(JSON.parse(window.localStorage.getItem(CHAT_TEXT_KEY) ?? "null"));
     const now = pickedOnce("chattext-tell") ? { ...kept, tell: PICKED["chattext-tell"] } : kept;
     if (now !== kept) window.localStorage.setItem(CHAT_TEXT_KEY, JSON.stringify(now));
+    /* One time: a browser that kept the old Mono default moves to Round; a font J chooses after that stays. */
+    if (pickedOnce("chattext-font-cpanel6") && now.font === "mono") { now.font = "round"; window.localStorage.setItem(CHAT_TEXT_KEY, JSON.stringify(now)); }
     useChatText.setState(now);
   } catch { /* the default */ }
   window.addEventListener("storage", (e) => {

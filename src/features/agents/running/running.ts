@@ -141,3 +141,10 @@ export function nameWords(c: Pick<RunChat, "name">, who: Who | null, priv: boole
   const badge = who ? [who.emoji, who.code].filter(Boolean).join(" ") : "";
   return badge || (priv ? "a chat" : who?.name || c.name);
 }
+
+/** 🖥 CPANEL6: one chat's program memory in MB (all its programs), or null when the Helper lists none for it. */
+export function mbOfChat(now: RunningNow | null, chatId: string): number | null {
+  if (!now || !chatId) return null;
+  const hit = now.chats.filter((c) => c.chat === chatId);
+  return hit.length ? hit.reduce((n, c) => n + c.mb, 0) : null;
+}

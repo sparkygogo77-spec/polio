@@ -78,6 +78,33 @@ export function ChatTextKey({ tone = "#9fe3ff", compact = false }: { tone?: stri
 }
 
 /**
+ * 🖥 CPANEL6 (J, 6 Dec: "i need the customization settings whenever an interface is open to become extremely easy to use and maybe always on the screen"):
+ * the same setting as the Aa key's menu, laid out flat with the bigger buttons of the blue stage: always shown, one press each.
+ */
+export function ChatTextBar({ tone = "#9fe3ff" }: { tone?: string }) {
+  const p = useChatTextPrefs();
+  const btn = (on: boolean): React.CSSProperties => ({ height: 28, minWidth: 28, padding: "0 10px", borderRadius: 8, fontSize: 12.5, fontWeight: 800, color: on ? "#04121c" : INK, background: on ? tone : "rgba(255,255,255,.07)", border: `1px solid ${on ? tone : "rgba(255,255,255,.28)"}`, cursor: "pointer", whiteSpace: "nowrap" });
+  return (
+    <div data-chat-text-bar="" role="group" aria-label="Chat text" onClick={(e) => e.stopPropagation()}
+      style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, padding: "6px 8px", margin: "0 0 4px", borderRadius: 10, background: "rgba(0,0,0,.35)", border: "1px solid rgba(255,255,255,.14)", color: INK, fontSize: 12 }}>
+      <b style={{ color: DIM, fontSize: 11 }}>Aa</b>
+      <button type="button" data-chat-bar-smaller="" aria-label="Smaller text" disabled={p.size <= SIZE_MIN} onClick={() => setChatText({ size: p.size - SIZE_STEP })} style={{ ...btn(false), opacity: p.size <= SIZE_MIN ? 0.4 : 1 }}>A−</button>
+      <b data-chat-bar-size={p.size} style={{ minWidth: 24, textAlign: "center" }}>{p.size}</b>
+      <button type="button" data-chat-bar-bigger="" aria-label="Bigger text" disabled={p.size >= SIZE_MAX} onClick={() => setChatText({ size: p.size + SIZE_STEP })} style={{ ...btn(false), fontSize: 15, opacity: p.size >= SIZE_MAX ? 0.4 : 1 }}>A+</button>
+      <span style={{ width: 1, height: 18, background: "rgba(255,255,255,.2)" }} />
+      {FONT_ORDER.map((f) => (
+        <button key={f} type="button" data-chat-bar-font={f} aria-pressed={p.font === f} onClick={() => setChatText({ font: f })}
+          style={{ ...btn(p.font === f), fontFamily: CHAT_FONTS[f].family, fontWeight: Math.max(700, CHAT_FONTS[f].weight) }}>{CHAT_FONTS[f].label}</button>
+      ))}
+      <span style={{ width: 1, height: 18, background: "rgba(255,255,255,.2)" }} />
+      {TELL_APART.map((t) => (
+        <button key={t} type="button" data-chat-bar-tell={t} aria-pressed={p.tell === t} onClick={() => setChatText({ tell: t })} style={btn(p.tell === t)}>{TELL_WORDS[t]}</button>
+      ))}
+    </div>
+  );
+}
+
+/**
  * J's message, one numbered line each. ✉ MSGBOX (J, 27 Nov: "the prompts shouldnt fold without me and each line
  * should clearly have its pictures on the same line just aligned right"): every line is whole until he presses it to
  * fold it (and again to open it); the pictures that went with a line sit at that line's right end.
