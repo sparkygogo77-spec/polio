@@ -357,7 +357,7 @@ function DeleteButton({ id, what, onDelete }: { id: string; what: string; onDele
  */
 function Emoji({ e, size, tone }: { e: string; size: number; tone?: string | null }) {
   if (!e) return null;
-  return <span data-manager-emoji="" data-chat-tone={tone ?? ""} aria-hidden className="inline-flex shrink-0 items-center justify-center" style={{ fontSize: size + 2, lineHeight: 1, padding: "2px 3px", borderRadius: 6, background: tone ? tint(tone, 0.3) : "rgba(255,255,255,.86)", boxShadow: tone ? `0 0 0 1px ${tone}` : "0 0 0 1px rgba(0,0,0,.3)", textShadow: "none", verticalAlign: "middle" }}>{iconOf(e)}</span>;
+  return <span data-manager-emoji="" data-chat-tone={tone ?? ""} aria-hidden className="inline-flex shrink-0 items-center justify-center" style={{ fontSize: size + 2, lineHeight: 1, padding: "2px 3px", borderRadius: 6, background: tone ? tint(tone, 0.3) : "transparent", boxShadow: tone ? `0 0 0 1px ${tone}` : "none", textShadow: "none", verticalAlign: "middle" }}>{iconOf(e)}</span>;
 }
 /** "🎛️ STAGE · Console stage", the emoji on its chip. */
 function NameLabel({ x, size, href }: { x: LaneChat; size: number; href?: string | null }) {
@@ -567,7 +567,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
     .map((n) => ({ ...n, words: scrub(priv, n.words) })), [chat, newest, full, cube, earlier, priv]);
   const leadKeys = (
     <>
-      {feeds.questions ? <QuestionsButton count={asks.length} words="" label={labelOf(chat)} onOpen={() => { if (q) onFold?.(); else if (newest) onAsk(newest.id); }} /> : null}
+      {/* 🔣 ICONSETS (J, 6 Dec: "no need for two question buttons"): the head button, next to the name, is the only one. */}
       {/* 💬 QHUB6 (J, 29 Nov 18:52: "duplicate cube buttons on each panel, keep the one in the top"): the cube is the head's only, next to the name. */}
     </>
   );
