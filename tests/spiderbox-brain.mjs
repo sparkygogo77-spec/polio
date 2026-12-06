@@ -67,7 +67,7 @@ if (B) {
   }
   /* 9 */
   {
-    const go = (scale) => { const w = B.world(4); const c = w.creatures[0]; c.force = "walk"; w.marker = [26, 0, 2]; w.timeScale = scale; const x0 = c.pos[0]; run(w, 2); return c.pos[0] - x0; };
+    const go = (scale) => { const w = B.world(4); const c = w.creatures[0]; c.force = "walk"; w.marker = [26, 0, 2]; w.timeScale = scale; let far = 0, at = [...c.pos]; run(w, 2, () => { far += Math.hypot(...c.pos.map((v, i) => v - at[i])); at = [...c.pos]; return false; }); return far; };
     const slow = go(0.5), fast = go(2);
     check("9. the speed slider; the dash is the fastest move", fast > slow * 2 && B.SPEED.dash > B.SPEED.bound && B.SPEED.dash >= 20, `2 s at ×0.5 ${slow.toFixed(1)} · at ×2 ${fast.toFixed(1)} · dash ${B.SPEED.dash} blocks/s`);
   }
