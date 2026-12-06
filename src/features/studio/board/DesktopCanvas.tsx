@@ -927,7 +927,8 @@ export function DesktopCanvas() {
       const pane = el.closest("[data-studio-pane]");
       const d = wheelPixels(e, pane instanceof HTMLElement ? pane.clientHeight : 800);
       /* 🎯 BOARDIN (J, 27 Nov: "while working on a interface the scroll wheel shouldnt need ctrl pressed to do its work and i should be able to scroll from off the actual board"): on an Interface the plain wheel zooms as Ctrl+wheel does, anywhere over the board's ground. Shift keeps it sideways; a list or text box under the pointer that still scrolls keeps its wheel. */
-      const ifaceZoom = !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && interfaceOpen() && Math.abs(d.y) >= Math.abs(d.x) && !!d.y && !ownScroller(e.target, el, 0, d.y);
+      /* ⌨️ CPANEL5 (J, 6 Dec 09:43: "scroll wheel on the builder board should only zoom when holding ctrl otherwise it should just go up and down vertically"): the plain wheel no longer zooms an Interface. */
+      const ifaceZoom = false;
       if (e.ctrlKey || e.metaKey || ifaceZoom) {
         /* 🖐️ PAN: a pinch (a trackpad sends it as ctrl+wheel) or ctrl+wheel zooms about the pointer, by as much as the fingers moved; a mouse notch is the 8% it was. */
         e.preventDefault();
