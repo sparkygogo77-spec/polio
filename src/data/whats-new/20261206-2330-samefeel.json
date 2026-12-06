@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-06T23:30:00Z",
+  "added": [
+    {
+      "words": "Play moves exactly like the game now: walking, sprinting, jumping and falling run on the game's own 20 ticks a second, so every step lands where the game's would",
+      "where": "canvas",
+      "open": [],
+      "in": "Play",
+      "explain": "Crouch while sprinting for the mod's slide (jump out of it to keep the speed); web lines pull you in like the game's; a zip perches you on the wall."
+    }
+  ],
+  "removed": []
+}

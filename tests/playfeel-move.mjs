@@ -10,7 +10,8 @@
  *   6. in the air with no key held you slow as the game (0.91 a tick): after 1 s under 20% of the run left;
  *   7. a ledge 0.5 high is stepped onto without a jump (the game steps 0.6);
  *   8. a full block is not (it needs a jump);
- *   9. a swing's fast carry still keeps the mod's own air (0.99 drag): after 1 s over 70% of 20 blocks/s left.
+ *   9. 🔁 SAMEFEEL: a swing let go at 20 blocks/s has the game's air (0.91 a tick): the mod keeps 0.99 only on a line
+ *      (WebShooterClient.afterMove) or after a fling, so after 1 s under 4 blocks/s are left (0.91^20 × 20 = 3.0).
  *
  *   node tests/playfeel-move.mjs          (PHYSICS=C:/path/physics.ts to hold another copy to it, e.g. the base's)
  *
@@ -59,7 +60,8 @@ const settle = (p, w = flat) => P.run(w, p, I, 0.3);
 {
   const p = P.newPlayer([0.5, 0, 0.5]); settle(p);
   P.run(flat, p, { ...I, forward: true, sprint: true }, 1.2);
-  P.step(flat, p, { ...I, forward: true, sprint: true, jump: true }, dt);
+  /* 🔁 SAMEFEEL: a press counts at the next game tick (as in the game), so the jump is held one tick. */
+  P.run(flat, p, { ...I, forward: true, sprint: true, jump: true }, 1 / 20);
   check("5. a sprinting jump pushes 4 blocks/s forward: over 9 blocks/s just after", hs(p) > 9, `${hs(p).toFixed(2)} blocks/s`);
 }
 
@@ -96,6 +98,6 @@ const settle = (p, w = flat) => P.run(w, p, I, 0.3);
 {
   const p = P.newPlayer([0.5, 200, 0.5]); p.onGround = false; p.vel = [0, 0, -20];
   P.run(flat, p, I, 1);
-  check("9. a swing's carry keeps the mod's own air: over 70% of 20 blocks/s after 1 s", hs(p) > 14, `${hs(p).toFixed(2)} blocks/s`);
+  check("9. a swing let go has the game's air (0.91 a tick): under 4 of 20 blocks/s after 1 s", hs(p) < 4 && hs(p) > 2, `${hs(p).toFixed(2)} blocks/s`);
 }
 done();

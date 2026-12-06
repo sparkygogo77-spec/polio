@@ -107,7 +107,8 @@ p.place(dx, land.heightAt(dx, dz) + EYE, dz);
 p.setMode("walk");
 for (let i = 0; i < 10; i++) p.step(1 / 60, land);
 /* 🏃 ONESTEP: the jump is Play's, taken on the next step (the press queues it). */
-p.press("Space", 1000); p.release("Space"); p.step(1 / 60, land);
+/* 🔁 SAMEFEEL: taken at the next game tick (within 50 ms, as in the game): three 60 fps frames. */
+p.press("Space", 1000); p.release("Space"); for (let i = 0; i < 3; i++) p.step(1 / 60, land);
 const jumped = p.vy > 0;
 p.press("Space", 1500); p.release("Space");
 const stillWalk = p.mode === "walk";
