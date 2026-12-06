@@ -37,7 +37,7 @@ check("2. the folder press opens the panel's Files, not the PC folder", /onClick
 
 /* 3a */
 const mgr = src("src/features/agents/manager.ts");
-check("3. no confirmation checks gathered for a cube", /const checks: Check\[\] = \[\];/.test(mgr));
+check("3. no confirmation checks gathered for a cube", /const checks: Check\[\] = \(feed\.checks \?\? \[\]\)\.filter\(\(c\) => c\.id\.startsWith\("try:"\)/.test(mgr));
 check("3. no Looks right button", !src("src/features/agents/AgentsManager.tsx").includes(">Looks right<"));
 
 const f = results.filter((r) => !r).length;
