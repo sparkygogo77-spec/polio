@@ -421,12 +421,25 @@ function Spectrum({ colour, onChange, onEnd }: { colour: { l: number; c: number;
 /** The part's own colours, one role at a time, as the Hue slabs do (`HueQuads`). */
 function HuePopup({ node, palette, shape, wheel, onClose }: BodyProps) {
   const [role, setRole] = React.useState<RoleId>("bg");
+  /* 🖥 CPANEL5b (J, 6 Dec: "hue is only changing the box color here, I want to change icon and color fonts"): "All" turns every one of the part's colours (box, text, icon accent …) to the hue picked, each keeping its own lightness and strength. */
+  const [all, setAll] = React.useState(false);
   const write = React.useMemo(() => writer(node.id), [node.id]);
   const colour = node.colour ?? null;
   const current = colour?.[role] ?? "";
   const named = isRole(current);
   const set = (value: string | null) => write((n) => {
     const next: Record<string, string> = { ...(n.colour ?? {}) };
+    if (all && value !== null) {
+      const to = parseColor(value);
+      if (to) {
+        for (const r of ROLES) {
+          const own = next[r] && !isRole(next[r]!) ? next[r]! : palette[(next[r] as RoleId) ?? r] ?? palette[r];
+          const base = parseColor(own as string);
+          if (base) next[r] = oklchCss({ ...base, h: to.h });
+        }
+        return { colour: next };
+      }
+    }
     if (value === null) delete next[role];
     else next[role] = value;
     return { colour: Object.values(next).some(Boolean) ? next : null };
@@ -439,8 +452,8 @@ function HuePopup({ node, palette, shape, wheel, onClose }: BodyProps) {
     <PopupShell which="hue" shape={shape} wheel={wheel} title="Hue" onClose={onClose} onCloseSmall={() => {}} small={null}>
       <Say>Painting</Say>
       <Swatches
-        value={role} onPick={(id) => setRole(id as RoleId)}
-        items={ROLES.map((r) => ({ id: r, label: `${ROLE_LABEL[r]} on this part`, colour: (colour?.[r] && !isRole(colour[r]) ? colour[r]! : palette[(colour?.[r] as RoleId) ?? r] ?? palette[r]) as string }))}
+        value={all ? "*" : role} onPick={(id) => { if (id === "*") setAll(true); else { setAll(false); setRole(id as RoleId); } }}
+        items={[{ id: "*", label: "Every colour on this part: box, text and icon together", colour: "conic-gradient(#f55, #fd5, #5d5, #5df, #a5f, #f55)", glyph: <span className="text-[7px] font-bold" style={{ color: "#fff", textShadow: "0 0 2px #000" }}>ALL</span> }, ...ROLES.map((r) => ({ id: r as string, label: `${ROLE_LABEL[r]} on this part`, colour: (colour?.[r] && !isRole(colour[r]) ? colour[r]! : palette[(colour?.[r] as RoleId) ?? r] ?? palette[r]) as string }))]}
       />
       <Say>{ROLE_LABEL[role]}: set it to</Say>
       <Swatches

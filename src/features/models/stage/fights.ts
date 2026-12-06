@@ -123,19 +123,22 @@ export function drawFightRings(this: ModelStage, dt: number) {
   /* 👁 SENSES: 3D sight cones, hearing and sound spheres, the ground field and the reach (sensesView.ts). */
   this.drawSenses();
   for (const [id, loops] of this.ringMeshes) if (!this.ringIds.has(id)) { for (const l of loops) { l.removeFromParent(); l.geometry.dispose(); (l.material as THREE.Material).dispose(); } this.ringMeshes.delete(id); }
-  for (const id of [] as string[]) {
+  /* 🐊 BITEFIGHT (J, 6 Dec: "Ring = sense radius"): with its senses, each mob shown has its rings on the ground, from
+     its own sense numbers (👁 SIGHT's): how far it sees, how far it hears, how far it is heard, and its shake wave's
+     reach, the orange one, brighter the harder its steps shake (its weight and speed). */
+  for (const id of this.ringIds) {
     const gg = id === "main" ? null : this.guest(id);
     const at = id === "main" ? w?.base : gg?.base;
     if (!at || (id !== "main" && !gg)) continue;
-    const r = id === "main" ? this.mainR * this.sized : gg!.radius, speed = id === "main" ? (this.life?.state === "move" ? 1.5 : 0) : gg!.speedNow();
-    const radii = ringsOf(r, speed);
+    const radii = this.senseRadii(id);
+    if (!radii) continue;
     let loops = this.ringMeshes.get(id);
     if (!loops) {
       const circle = new THREE.BufferGeometry().setFromPoints(Array.from({ length: 96 }, (_, i) => new THREE.Vector3(Math.sin((i / 96) * Math.PI * 2), 0, Math.cos((i / 96) * Math.PI * 2))));
       loops = ModelStage.RING_LOOK.map(([k, color]) => { const l = new THREE.LineLoop(circle, new THREE.LineDashedMaterial({ color, transparent: true, opacity: k === "wave" ? 0.5 : 0.85, dashSize: 0.6, gapSize: 0.35, depthWrite: false })); l.name = `sim_ring_${k}`; l.renderOrder = 5; g.add(l); return l; });
       this.ringMeshes.set(id, loops);
     }
-    ModelStage.RING_LOOK.forEach(([k], i) => { const l = loops![i]!; l.position.set(at.x, at.y + 0.08 + i * 0.02, at.z); l.scale.setScalar(radii[k]); l.userData.radius = radii[k]; });
+    ModelStage.RING_LOOK.forEach(([k], i) => { const l = loops![i]!; l.position.set(at.x, at.y + 0.08 + i * 0.02, at.z); l.scale.setScalar(Math.max(0.01, radii[k])); l.userData.radius = radii[k]; if (k === "wave") (l.material as THREE.LineDashedMaterial).opacity = 0.3 + 0.6 * Math.min(1, radii.shake / 1.5); });
   }
   for (const v of [...this.waves]) {
     v.age += dt;

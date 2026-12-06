@@ -1,0 +1,28 @@
+{
+  "commit": "lane",
+  "at": "2026-12-06T04:00:00Z",
+  "added": [
+    {
+      "words": "Long creatures like the croc stay in one piece: no more gaps between body parts, at the neck or the legs",
+      "where": "canvas",
+      "open": [],
+      "in": "Sandbox",
+      "explain": "Their body parts are joined back up after every pose, also while one animation fades into the next and on bumpy ground."
+    },
+    {
+      "words": "In a fight the croc clamps its jaws on and death-rolls, and the shark bites back and shakes its head",
+      "where": "canvas",
+      "open": [],
+      "in": "Sandbox",
+      "explain": "The bigger biter tears harder, and something much heavier can break free of a croc's grip."
+    },
+    {
+      "words": "A mob's rings now show on the ground too: how far it sees, how far it hears, how far it can be heard, and its shake",
+      "where": "canvas",
+      "open": [],
+      "in": "Sandbox",
+      "explain": "Turn them on with the rings button in the fight pane. The orange ring is its shake: the brighter it is, the harder its steps shake."
+    }
+  ],
+  "removed": []
+}
