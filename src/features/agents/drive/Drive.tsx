@@ -17,7 +17,7 @@
  * as a show (run.ts). `DriveKeys` is J's Stop key in the C-Panel head.
  */
 import * as React from "react";
-import { OctagonX } from "lucide-react";
+import { Hexagon } from "lucide-react";
 import { useLiveOn } from "../livework/LiveSwitch";
 import { colourOf, CURSOR_MS } from "./model";
 import { listenDrive, pressStop, useDrive, watchPane, type DriveCursor } from "./run";
@@ -136,8 +136,8 @@ export function DriveKeys({ lit }: { lit: (on: boolean) => React.CSSProperties }
   const stopped = useDrive((s) => s.stopped);
   if (!helper && !stopped) return null;
   return (
-    <button type="button" data-drive-stop={stopped ? "on" : "off"} data-panel-icon="drive-stop" aria-pressed={stopped} style={{ ...lit(stopped), ...(stopped ? { background: "#ff6b6b", color: "#1a0606" } : {}) }}
+    <button type="button" data-drive-stop={stopped ? "on" : "off"} data-panel-icon="drive-stop" aria-pressed={stopped} style={{ ...lit(false), background: "#7a1111", color: "#ff5a5a", borderColor: "#ff5a5a", ...(stopped ? { background: "#ff6b6b", color: "#1a0606" } : {}) }}
       title={stopped ? "Stopped: no chat acts in your Builder. Press to let them again." : "Stop every chat acting in your Builder, at once"} aria-label={stopped ? "Chats stopped" : "Stop chats"}
-      onClick={() => void pressStop(!stopped)}><OctagonX aria-hidden style={{ width: 14, height: 14 }} /></button>
+      onClick={() => void pressStop(!stopped)}><Hexagon aria-hidden fill="currentColor" style={{ width: 14, height: 14 }} /></button>
   );
 }

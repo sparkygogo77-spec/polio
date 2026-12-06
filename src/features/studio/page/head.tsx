@@ -1,5 +1,4 @@
 "use client";
-import { QueueBars } from "@/features/queuebar/QueueBars";
 import { closePanelsPage, openPanelsPage, usePanelsPageOpen } from "../states/ui";
 import { useSceneKeys } from "../states/ui";
 import * as React from "react";
@@ -93,10 +92,10 @@ function KindHop() {
         aria-label={want === "interface" ? `Back to the Interface ${to.name}` : `Back to the site ${to.name}`}
         disabled={busy}
         onClick={() => void go()}
-        className="max-w-36 shrink-0 gap-1"
+        className="shrink-0 gap-1"
       >
         <Icon />
-        <span className="truncate">{want === "interface" ? "Interface" : "Site"}</span>
+        <span className="sr-only">{want === "interface" ? "Interface" : "Site"}</span>
       </Button>
     </Tooltip>
   );
@@ -153,7 +152,6 @@ export function BuilderLead() {
         </Button>
       </Tooltip>
       <AgentsKey />
-      <QueueBars />
     </span>
   );
 }

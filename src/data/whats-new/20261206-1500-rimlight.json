@@ -1,0 +1,21 @@
+{
+  "commit": "lane",
+  "at": "2026-12-06T15:00:00Z",
+  "added": [
+    {
+      "words": "A chat pane's edge ring now says its state: red blinks slowly while it waits on you, blue breathes while it works, green counts down its time-out; the idle purple is gone",
+      "where": "[data-rim-group]",
+      "open": ["motion"],
+      "in": "Settings › Motion › Chat light ring",
+      "explain": "Six takes from a thin line to a bold lit band; the first is the ring as it was."
+    },
+    {
+      "words": "Set the blink's length and brightness, the breath's speed, how fast a ring loads in and from which points and ways (several at once), and how long an idle chat stays green before it hides",
+      "where": "[data-rim-group]",
+      "open": ["motion"],
+      "in": "Settings › Motion › Chat light ring",
+      "explain": "A chat with a question or a stop reason never hides."
+    }
+  ],
+  "removed": []
+}

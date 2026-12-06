@@ -110,7 +110,7 @@ export function playDress(this: ModelStage) {
       for (const g of this.guests) out.push({ id: g.id, root: g.root, hurt: (d) => { g.hurt(1, undefined, { from: "you", hit: { kind: "hit", from: "you", to: g.id, at: [g.root.position.x, g.root.position.z], gap: 0, damage: 1, knock: 0.4, dir: d, mass: 70, speed: 4, blocked: false } }); } });
       return out;
     };
-    const moving = kit.frame({ dt: Math.min(0.1, (now - last) / 1000), camera: this.camera, scene: this.scene, worldRoot: this.gen?.group ?? null, world: this.oneWorld(), look: { yaw: f.yaw, pitch: f.pitch }, eye: f.pos, onGround: f.onGround, creatures });
+    const moving = kit.frame({ dt: Math.min(0.1, (now - last) / 1000), camera: this.camera, scene: this.scene, worldRoot: this.gen?.group ?? null, world: this.oneWorld(), look: { yaw: f.yaw, pitch: f.pitch }, eye: f.pos, onGround: f.onGround, creatures, shake: { deg: f.player.body.shakeNow, t: f.player.body.time } });
     if (moving) { this.isDirty = true; if (!this.raf) this.wakeLoop(); }
   } else lastFrame.delete(this);
   const hide = playing && !this.playRings;

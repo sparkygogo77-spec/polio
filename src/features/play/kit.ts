@@ -11,6 +11,7 @@ import type { World } from "../world/world.ts";
 import { HandMotion, type HandPose } from "./hand.ts";
 import { Hotbar, type Control, type HeldItem } from "./hotbar.ts";
 import { BlockEdits, type Target } from "./blocks.ts";
+import { bobView, shakeView } from "../playtest/physics.ts";
 
 const D = THREE.MathUtils.degToRad;
 /** The lantern's place in the view (70° hand pass, metres in front of the eye), measured off J's screenshot: lower
@@ -30,6 +31,8 @@ export type PlayCtx = {
   eye: THREE.Vector3;
   onGround: boolean;
   creatures: () => Creature[];
+  /** 🏃 ONESTEP: the landing shake now (degrees) and the body's clock (seconds), as Play shows it. */
+  shake?: { deg: number; t: number };
 };
 
 export class PlayKit {
@@ -195,8 +198,12 @@ export class PlayKit {
     this.lantern.rotation.set(p.lantern[0], 0, p.lantern[1]);
     /* The view bobs too (the game's bobView moves the whole view): taken off again before the next step. */
     this.bobOn = p.bob;
-    camera.translateX(p.bob.x * 0.6); camera.translateY(p.bob.y * 0.6);
-    camera.rotateZ(p.bob.rz * 0.6); camera.rotateX(p.bob.rx * 0.6);
+    /* 🏃 ONESTEP (J, 6 Dec: "the sprinting stomping feels more real in the play area"): Play's bob, at full strength and
+       tipping down (it was 0.6 of it, tipping up), and Play's landing shake. */
+    const vb = bobView(this.motion.walk, this.motion.bob);
+    camera.translateX(vb.x); camera.translateY(vb.y);
+    camera.rotateZ(vb.rz); camera.rotateX(vb.rx);
+    if (ctx.shake && ctx.shake.deg > 0) { const s = shakeView(ctx.shake.t, ctx.shake.deg); camera.rotateX(s.rx); camera.rotateZ(s.rz); }
     camera.updateMatrixWorld();
     const settling = Math.abs(p.sway[0]) + Math.abs(p.sway[1]) > 1e-4 || Math.abs(p.lantern[0]) + Math.abs(p.lantern[1]) > 1e-3 || p.swing > 0 || this.motion.bob > 1e-3;
     return settling || busyBlocks || this.attacking;

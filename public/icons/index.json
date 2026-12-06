@@ -1,0 +1,182 @@
+[
+ {
+  "set": "questions",
+  "id": "q01",
+  "name": "Amber orb",
+  "file": "/icons/questions/q01.svg"
+ },
+ {
+  "set": "questions",
+  "id": "q02",
+  "name": "Red speech bubble",
+  "file": "/icons/questions/q02.svg"
+ },
+ {
+  "set": "questions",
+  "id": "q03",
+  "name": "Neon ring",
+  "file": "/icons/questions/q03.svg"
+ },
+ {
+  "set": "questions",
+  "id": "q04",
+  "name": "Cyan hexagon",
+  "file": "/icons/questions/q04.svg"
+ },
+ {
+  "set": "questions",
+  "id": "q05",
+  "name": "Bare glow mark",
+  "file": "/icons/questions/q05.svg"
+ },
+ {
+  "set": "questions",
+  "id": "q06",
+  "name": "Amber chat bubble",
+  "file": "/icons/questions/q06.svg"
+ },
+ {
+  "set": "questions",
+  "id": "q07",
+  "name": "Violet gem tile",
+  "file": "/icons/questions/q07.svg"
+ },
+ {
+  "set": "questions",
+  "id": "q08",
+  "name": "Starburst",
+  "file": "/icons/questions/q08.svg"
+ },
+ {
+  "set": "questions",
+  "id": "q09",
+  "name": "Two bubbles",
+  "file": "/icons/questions/q09.svg"
+ },
+ {
+  "set": "questions",
+  "id": "q10",
+  "name": "Coral capsule",
+  "file": "/icons/questions/q10.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h21",
+  "name": "Ribbon, ice blue + violet",
+  "file": "/icons/helix/h21.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h22",
+  "name": "Ribbon, pink + orange, tilted",
+  "file": "/icons/helix/h22.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h23",
+  "name": "Ribbon, mint + deep blue",
+  "file": "/icons/helix/h23.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h24",
+  "name": "Wide ribbon, white + cyan",
+  "file": "/icons/helix/h24.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h25",
+  "name": "Ribbon, gold + magenta, diagonal",
+  "file": "/icons/helix/h25.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h26",
+  "name": "Ribbon, coral + teal, loose",
+  "file": "/icons/helix/h26.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h27",
+  "name": "Thin ladder, cyan, glow",
+  "file": "/icons/helix/h27.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h28",
+  "name": "Thin ladder, white + pink",
+  "file": "/icons/helix/h28.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h29",
+  "name": "Thin ladder, amber + blue, tilted",
+  "file": "/icons/helix/h29.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h30",
+  "name": "Tall ladder, green + violet",
+  "file": "/icons/helix/h30.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h31",
+  "name": "Bold ladder, red + white",
+  "file": "/icons/helix/h31.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h32",
+  "name": "Ladder, neon violet, glow, diagonal",
+  "file": "/icons/helix/h32.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h33",
+  "name": "Glossy orbs, sky + rose",
+  "file": "/icons/helix/h33.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h34",
+  "name": "Glossy orbs, emerald + gold, big",
+  "file": "/icons/helix/h34.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h35",
+  "name": "Glossy orbs, violet + cyan, many",
+  "file": "/icons/helix/h35.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h36",
+  "name": "Glossy orbs, white pearls",
+  "file": "/icons/helix/h36.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h37",
+  "name": "Ribbon, rainbow-warm: rose + amber, glow",
+  "file": "/icons/helix/h37.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h38",
+  "name": "Ribbon, teal outline-light, upright slim",
+  "file": "/icons/helix/h38.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h39",
+  "name": "Ribbon, navy + sky, diagonal flip",
+  "file": "/icons/helix/h39.svg"
+ },
+ {
+  "set": "helix",
+  "id": "h40",
+  "name": "Ribbon, lilac + peach, soft",
+  "file": "/icons/helix/h40.svg"
+ }
+]

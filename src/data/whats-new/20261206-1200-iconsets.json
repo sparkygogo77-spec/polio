@@ -1,0 +1,21 @@
+{
+  "commit": "lane",
+  "at": "2026-12-06T12:00:00Z",
+  "added": [
+    {
+      "words": "A chat's card has one question button, next to its name, instead of two",
+      "where": "agents",
+      "open": [],
+      "in": "Coordinator panel",
+      "explain": "The second one in the info line is gone; the head's button opens the chat's newest question."
+    },
+    {
+      "words": "A chat's emoji no longer sits on a white square",
+      "where": "agents",
+      "open": [],
+      "in": "Coordinator panel",
+      "explain": "The chip is clear unless the chat has its own colour."
+    }
+  ],
+  "removed": []
+}

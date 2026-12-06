@@ -4,23 +4,44 @@
  * world's `playtest/physics.ts` and the Creatures box's `brain.ts`).
  *
  * Fly: WASD, Space up, Shift down, creative speed (10.92 blocks a second), Ctrl doubles it; never under the ground.
- * Walk: the same keys on the ground at 4.317 blocks a second, eyes 1.62 up, Space jumps, Space twice flies.
+ * Walk: Play's own physics (🏃 ONESTEP, J 6 Dec 2026: "the running is different from thsi play mode to the sandbox"):
+ *   the body is a `playtest/physics.ts` player and every step is its `step()`, at its 480 steps a second: the game's
+ *   ground friction and air, the sprinting jump's push, super speed, the super jump (hold Shift, then Space), hard
+ *   landings, walls and the 0.6 step up. Where the world is blocks the box walks on them; where the ground is a smooth
+ *   height map (a loaded scene's mesh) the feet are kept on `heightAt`. Space jumps, Space twice flies.
  * Swim: in water deeper than the eyes you float with your eyes just over the top; Space swims up.
  *
  * Import-free (no three.js, no DOM): keys come in as codes, the stage turns `eye()` and `dir()` into its camera.
  */
 import type { World } from "./world.ts";
+import { DEFAULTS, catchUp, newPlayer, step as bodyStep, type Input, type Player as Body, type World as BodyWorld } from "../playtest/physics.ts";
 
 /** Minecraft's creative flight: 10.92 blocks a second; walking 4.317; jump 1.25 blocks. */
 export const FLY_SPEED = 10.92;
-export const WALK_SPEED = 4.317;
-export const GRAVITY = 32;
-export const JUMP_V = 9;
+export const WALK_SPEED = DEFAULTS.walk;
+export const GRAVITY = DEFAULTS.gravity;
+export const JUMP_V = DEFAULTS.jump;
 export const EYE = 1.62;
 /** Two Space presses closer than this toggle flight. */
 export const DOUBLE_SPACE_MS = 300;
 
 export type PlayerMode = "fly" | "walk";
+type Ground = Pick<World, "heightAt" | "waterAt"> & Partial<Pick<World, "solid">>;
+
+/**
+ * The blocks Play's box walks on, from a World: its own solid blocks, except the part-filled top block of a smooth
+ * height map (heightAt 3.4 must not stand you on 4); the feet are then kept on heightAt after each step.
+ */
+export function blocksOf(world: Ground): BodyWorld {
+  const solid = world.solid?.bind(world) ?? ((x: number, y: number, z: number) => y < world.heightAt(x, z));
+  return {
+    solid(x, y, z) {
+      if (!solid(x + 0.5, y + 0.5, z + 0.5)) return false;
+      const h = world.heightAt(x + 0.5, z + 0.5);
+      return !(Number.isFinite(h) && y < h && h < y + 1 - 1e-6 && y + 1 > h);
+    },
+  };
+}
 
 export class Player {
   mode: PlayerMode = "fly";
@@ -36,26 +57,30 @@ export class Player {
   swimming = false;
   /** How far the eye has gone (tests read it). */
   moved = 0;
-  /** Keys pressed (from the page) and held (from a test or a script). */
+  /** Keys pressed (from the page) and held (from a test or a script). Held "Mouse0" swings a web, "Mouse2" zips. */
   keys = new Set<string>();
   held = new Set<string>();
+  /** 🏃 ONESTEP: the walking body, a Play player (feet, speed, landing, shake); `x, y, z` is its eye. */
+  body: Body = newPlayer([0, 0, 0]);
+  private acc = 0;
   private lastSpace = 0;
+  private jumpQueued = false;
 
-  place(x: number, y: number, z: number, yaw = this.yaw, pitch = this.pitch) { this.x = x; this.y = y; this.z = z; this.yaw = yaw; this.pitch = pitch; this.vy = 0; this.onGround = false; this.moved = 0; }
-  setMode(m: PlayerMode) { this.mode = m; this.vy = 0; }
+  place(x: number, y: number, z: number, yaw = this.yaw, pitch = this.pitch) { this.x = x; this.y = y; this.z = z; this.yaw = yaw; this.pitch = pitch; this.vy = 0; this.onGround = false; this.moved = 0; this.body = newPlayer([x, y - EYE, z], yaw, pitch); this.acc = 0; }
+  setMode(m: PlayerMode) { this.mode = m; this.vy = 0; this.body.vel = [0, 0, 0]; this.body.pos = [this.x, this.y - EYE, this.z]; this.body.onGround = false; }
 
   /** A key went down at `now` (ms). Space twice within 300 ms toggles flight; once, walking on the ground, jumps. */
   press(code: string, now: number, repeat = false): void {
     if (code === "Space" && !repeat) {
-      if (now - this.lastSpace < DOUBLE_SPACE_MS) { this.setMode(this.mode === "fly" ? "walk" : "fly"); this.lastSpace = 0; }
-      else { this.lastSpace = now; if (this.mode === "walk" && this.onGround) { this.vy = JUMP_V; this.onGround = false; } }
+      if (now - this.lastSpace < DOUBLE_SPACE_MS) { this.setMode(this.mode === "fly" ? "walk" : "fly"); this.lastSpace = 0; this.jumpQueued = false; }
+      else { this.lastSpace = now; if (this.mode === "walk" && this.onGround) this.jumpQueued = true; }
     }
     this.keys.add(code);
   }
   release(code: string): boolean { return this.keys.delete(code); }
   clear() { this.keys.clear(); }
   /** True when something held means the next steps move. */
-  busy() { return this.keys.size > 0 || this.held.size > 0 || (this.mode === "walk" && !this.onGround); }
+  busy() { return this.keys.size > 0 || this.held.size > 0 || (this.mode === "walk" && (!this.onGround || Math.hypot(...this.body.vel) > 0.01 || !!this.body.landing)); }
 
   /** Where the eye looks (unit vector). */
   dir(): [number, number, number] {
@@ -67,18 +92,30 @@ export class Player {
     this.pitch = Math.max(-1.55, Math.min(1.55, this.pitch - dy * 0.0025));
   }
 
-  /** One step on a world. */
-  step(dt: number, world: Pick<World, "heightAt" | "waterAt">): void {
-    dt = Math.min(dt, 0.1);
+  /** What the keys ask of Play's body this step. */
+  input(): Input {
     const k = (c: string) => this.keys.has(c) || this.held.has(c);
-    const fwd = (k("KeyW") || k("ArrowUp") ? 1 : 0) - (k("KeyS") || k("ArrowDown") ? 1 : 0);
-    const side = (k("KeyD") || k("ArrowRight") ? 1 : 0) - (k("KeyA") || k("ArrowLeft") ? 1 : 0);
-    const fast = k("ControlLeft") || k("ControlRight") ? 2 : 1;
+    const jump = k("Space") || this.jumpQueued;
+    return {
+      forward: k("KeyW") || k("ArrowUp"), back: k("KeyS") || k("ArrowDown"), left: k("KeyA") || k("ArrowLeft"), right: k("KeyD") || k("ArrowRight"),
+      jump, sprint: k("ControlLeft") || k("ControlRight"), crouch: k("ShiftLeft") || k("ShiftRight"),
+      fire: this.held.has("Mouse0"), zip: this.held.has("Mouse2"), reel: this.held.has("KeyE"), flip: this.held.has("KeyQ"),
+      yaw: this.yaw, pitch: this.pitch,
+    };
+  }
+
+  /** One step on a world. */
+  step(dt: number, world: Ground): void {
+    const k = (c: string) => this.keys.has(c) || this.held.has(c);
     const bx = this.x, by = this.y, bz = this.z;
-    const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
-    const mx = -sy * fwd + cy * side, mz = -cy * fwd - sy * side;
-    const len = Math.hypot(mx, mz) || 1, go = fwd || side ? 1 : 0;
     if (this.mode === "fly") {
+      dt = Math.min(dt, 0.1);
+      const fwd = (k("KeyW") || k("ArrowUp") ? 1 : 0) - (k("KeyS") || k("ArrowDown") ? 1 : 0);
+      const side = (k("KeyD") || k("ArrowRight") ? 1 : 0) - (k("KeyA") || k("ArrowLeft") ? 1 : 0);
+      const fast = k("ControlLeft") || k("ControlRight") ? 2 : 1;
+      const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
+      const mx = -sy * fwd + cy * side, mz = -cy * fwd - sy * side;
+      const len = Math.hypot(mx, mz) || 1, go = fwd || side ? 1 : 0;
       const v = this.speed * fast * dt;
       this.x += (mx / len) * v * go;
       this.z += (mz / len) * v * go;
@@ -86,20 +123,43 @@ export class Player {
       const g = world.heightAt(this.x, this.z);
       if (Number.isFinite(g) && this.y < g + 0.3) this.y = g + 0.3;
       this.swimming = false;
+      this.body.pos = [this.x, this.y - EYE, this.z];
+      this.body.vel = [0, 0, 0];
     } else {
-      const v = WALK_SPEED * (fast > 1 ? 1.3 : 1) * dt;
-      this.x += (mx / len) * v * go;
-      this.z += (mz / len) * v * go;
-      const gh = world.heightAt(this.x, this.z);
-      const g = Number.isFinite(gh) ? gh : 0;
-      const w = world.waterAt(this.x, this.z);
+      const w = world.waterAt(this.x, this.z), gh = world.heightAt(this.x, this.z), g0 = Number.isFinite(gh) ? gh : 0;
       /* Water deeper than the eyes: you float with your eyes just over the top. */
-      this.swimming = w !== null && w - g > EYE;
-      const floor = this.swimming ? w! - EYE + 0.3 : g;
-      if (this.swimming && k("Space")) this.vy = Math.max(this.vy, 2);
-      this.vy -= GRAVITY * dt;
-      this.y += this.vy * dt;
-      if (this.y <= floor + EYE) { this.y = floor + EYE; this.vy = 0; this.onGround = true; } else this.onGround = false;
+      this.swimming = w !== null && w - g0 > EYE;
+      if (this.swimming) {
+        dt = Math.min(dt, 0.1);
+        const fwd = (k("KeyW") || k("ArrowUp") ? 1 : 0) - (k("KeyS") || k("ArrowDown") ? 1 : 0);
+        const side = (k("KeyD") || k("ArrowRight") ? 1 : 0) - (k("KeyA") || k("ArrowLeft") ? 1 : 0);
+        const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
+        const mx = -sy * fwd + cy * side, mz = -cy * fwd - sy * side;
+        const len = Math.hypot(mx, mz) || 1, v = DEFAULTS.walk * dt * (fwd || side ? 1 : 0);
+        this.x += (mx / len) * v; this.z += (mz / len) * v;
+        const floor = w! - EYE + 0.3;
+        if (k("Space")) this.vy = Math.max(this.vy, 2);
+        this.vy -= DEFAULTS.gravity * dt;
+        this.y += this.vy * dt;
+        if (this.y <= floor + EYE) { this.y = floor + EYE; this.vy = 0; this.onGround = true; } else this.onGround = false;
+        this.body.pos = [this.x, this.y - EYE, this.z];
+        this.body.vel = [0, 0, 0];
+      } else {
+        /* 🏃 ONESTEP: Play's step, at Play's rate, on the world's blocks, with the smooth ground under it. */
+        const blocks = blocksOf(world), b = this.body;
+        b.pos = [this.x, this.y - EYE, this.z];
+        this.acc = catchUp(this.acc, dt, (h) => {
+          bodyStep(blocks, b, this.input(), h);
+          this.jumpQueued = false;
+          const f = world.heightAt(b.pos[0], b.pos[2]);
+          /* Only the part-filled top block is followed (under a roof heightAt is the roof's top: never lift onto it). */
+          if (Number.isFinite(f) && b.pos[1] < f && f - b.pos[1] < 1) { b.pos[1] = f; if (b.vel[1] < 0) b.vel[1] = 0; b.onGround = true; }
+          else if (b.onGround && Number.isFinite(f) && b.pos[1] - f < 2e-3) b.pos[1] = f;
+        });
+        this.x = b.pos[0]; this.y = b.pos[1] + EYE; this.z = b.pos[2];
+        this.vy = b.vel[1];
+        this.onGround = b.onGround;
+      }
     }
     this.moved += Math.hypot(this.x - bx, this.y - by, this.z - bz);
   }

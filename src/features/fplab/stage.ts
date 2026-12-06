@@ -179,7 +179,7 @@ function box(w: number, h: number, d: number, color: number) {
 export interface PlayHost {
   scene3: THREE.Scene;
   camera: THREE.PerspectiveCamera;
-  player: { pos: [number, number, number] };
+  player: { pos: [number, number, number]; line?: unknown };
   input: { pitch: number };
   rider: PlayRider | null;
 }
@@ -409,8 +409,25 @@ export class LabRig implements PlayRider {
 
   setConstruct(t: number, alpha: number, formed: number) { this.constructNow = { t, alpha, formed }; }
 
+  /** 🏃 ONESTEP: how far the right arm is raised to a web line now, radians (Play's 0.75 while a line is out). */
+  private reach = 0;
+  private reachAt = 0;
+
   pose(p: Pose) {
     this.place(this.armR, this.handR, this.restR, this.c0R, this.kR, p.fp, 1);
+    /* 🏃 ONESTEP (J, 6 Dec: "physics here are messed up its missing"): the arm reaches up to the line as in Play, whose
+       own arm is hidden while the lab rides on it. Eased a quarter of the way each 60th of a second, at any frame rate. */
+    const now = performance.now(), dt = this.reachAt ? Math.min(0.25, (now - this.reachAt) / 1000) : 0;
+    this.reachAt = now;
+    this.reach += ((this.play.player.line ? 0.75 : 0) - this.reach) * (1 - Math.exp(-17.3 * dt));
+    if (this.reach > 1e-3) {
+      const root = rootAt(this.restR), up = new THREE.Matrix4().makeRotationX(this.reach);
+      const about = new THREE.Matrix4().makeTranslation(root.x, root.y, root.z).multiply(up).multiply(new THREE.Matrix4().makeTranslation(-root.x, -root.y, -root.z));
+      this.armR.matrix.premultiply(about);
+      this.armR.matrixWorldNeedsUpdate = true;
+      this.handR.position.applyMatrix4(about);
+      this.handR.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), this.reach));
+    }
     this.armL.visible = !!p.fpL;
     if (p.fpL) this.place(this.armL, this.handL, this.restL, this.c0L, this.kL, p.fpL, -1);
     /* Keys are in the game's ModelPart convention; the model's space is ours turned half round z (x and y flip). */
