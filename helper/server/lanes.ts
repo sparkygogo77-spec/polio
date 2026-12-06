@@ -40,6 +40,7 @@ import { MARKUP_KINDS, markupRow } from "./markup.ts";
 import { MODEL_KIND, markupModelRow } from "./markup-model.ts";
 import { readInbox, type InboxRead } from "./inbox.ts";
 import { foldAnswers } from "./answered.ts";
+import { triesOf } from "./tries.ts";
 import { tagWordsOfPresses } from "../../src/features/verdict/verdictRules.ts";
 
 export type LanesFiles = { file: string; beats: string };
@@ -52,6 +53,8 @@ const KEEP_MS = 10 * 60_000;
 export function readLanes(at: LanesFiles, now = Date.now()): LanesRead {
   let feed: unknown = null;
   try { feed = blankKeys(forBuilder(JSON.parse(readFileSync(at.file, "utf8")))); } catch { /* not there, or caught mid-write: the board keeps what it has */ }
+  /* 🧪 SANDBOXQ 3: every <lane>-try.json under handovers/open/ joins the feed's checks, so it reaches its chat's cube. */
+  if (feed && typeof feed === "object") { const f = feed as { checks?: unknown }; f.checks = [...(Array.isArray(f.checks) ? f.checks : []), ...triesOf(join(dirname(at.file), "open"))]; }
   /* ❓ QFIX item 7: J's own answer presses close their rounds and questions in what the Builder reads (`answered.ts`). */
   let tagWords: string[] = [];
   if (feed) { try { const presses = JSON.parse(readFileSync(join(dirname(at.file), "console-presses.json"), "utf8")); if (Array.isArray(presses)) { feed = foldAnswers(feed, presses); tagWords = tagWordsOfPresses(presses); } } catch { /* no presses yet, or caught mid-write */ } }

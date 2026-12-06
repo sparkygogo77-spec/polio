@@ -375,7 +375,7 @@ function NameLabel({ x, size, href }: { x: LaneChat; size: number; href?: string
 function CubeButton({ count, checks = 0, label, onOpen }: { count: number; checks?: number; label: string; onOpen: () => void }) {
   if (!count && !checks) return null;
   /* 🧩 SETPICK 4 part G3: the number is the questions and rounds only, so the cubes add up to the Questions count; things to tick show as ✓. */
-  const words = `${count} ${count === 1 ? "round" : "rounds"} of pictures or models${checks ? `, ${checks} to tick` : ""} for ${label}`;
+  const words = `${count} ${count === 1 ? "thing" : "things"} waiting (questions, pictures, models)${checks ? `, ${checks} to tick` : ""} for ${label}`;
   return (
     <button type="button" data-manager-cube={count} data-manager-cube-checks={checks || undefined} title={words} aria-label={words} onClick={(e) => { e.stopPropagation(); onOpen(); }}
       className="inline-flex shrink-0 items-center gap-1 font-black" style={{ height: 18, padding: 0, border: 0, background: "transparent", color: "#fff", fontSize: 11.5, textShadow: EDGE }}>
@@ -1006,7 +1006,13 @@ function CubePage({ feed, chat, asks: waiting, onAsk, base, away, picked = null,
   return (
     <article data-manager-cube-page={chat.id} className="flex flex-col gap-2" style={{ color: INK }}>
       <div className="flex items-center gap-2"><button type="button" data-manager-back="" style={small} onClick={onBack}>◂ Back to the chats</button><span data-manager-cube-owner="" style={{ fontSize: 11.5, color: SOFT }}>To look at · <NameLabel x={chat} size={11} /></span></div>
-      {/* 💬 CARDLINE item 3: the "Looks right" confirmation checks are gone (cubeOf no longer gathers them). */}
+      {/* 💬 CARDLINE item 3: the "Looks right" confirmation checks are gone; 🧪 SANDBOXQ 3: a lane's own try list (a jar, Blender takes) shows here as things to try. */}
+      {checks.length ? (
+        <Block kind="lantern" seed={`try-${chat.id}`} at={0} data-manager-tries={checks.length} className="flex flex-col gap-1 rounded-lg" style={{ padding: "9px 12px" }}>
+          <b style={{ fontSize: 12.5 }}>To try ({checks.length})</b>
+          {checks.map((c) => <span key={c.id} data-manager-try={c.id} style={{ fontSize: 12, lineHeight: 1.35 }}>✓ {c.what}</span>)}
+        </Block>
+      ) : null}
       {/* 🔀 SWAP (J, 7:55 pm: "they should match the one open … the images also shouldnt stay within the coordinator panel"):
           docked, a round is one line here and opens in place of the board, the same view as everywhere else. */}
       {away && stack && boxes.length ? <QuestionStack boxes={boxes} open={stack.pinned} onPreview={stack.onPreview} onOpen={(id) => { const sl = boxSlides.get(id); if (sl) stack.onOpen(sl); }}
@@ -1471,8 +1477,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   const tones = React.useMemo(() => chatColours(cols.flatMap((c) => [...c.panes, ...c.foot])), [cols]);
   const toneOf = (x?: { id: string } | null) => (x ? tones.get(x.id) ?? null : null);
   /* 🧩 SETPICK 4 part G: every open question and round on one cube, newest first; none left behind. */
-  /* 🔠 QBOARD (J, 1 Dec): the cube is picture and model rounds only; written questions are behind ?. */
-  const cubes = React.useMemo(() => cubesOf(feed, cols, "round"), [feed, cols]);
+  /* 🧪 SANDBOXQ (J, 6 Dec 10:51: "questions are not being added to the cube"): the cube holds every open question and round of its chat, as before QBOARD split them. */
+  const cubes = React.useMemo(() => cubesOf(feed, cols), [feed, cols]);
   const slides = React.useMemo(() => slidesOf(feed, cols), [feed, cols]);
   /* 💬 QHUB5 Part 2: every open question, the picture ones (slides) and the word-only ones, for the one card under the coordinator's newest message. */
   const askedAll = React.useMemo(() => withWordQuestions(slides, cols.flatMap((c) => c.questions), (d) => (feed ? chatsAbout(feed, d.about)[0] : undefined)), [slides, cols, feed]);

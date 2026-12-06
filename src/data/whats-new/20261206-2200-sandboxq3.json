@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-06T22:00:00Z",
+  "added": [
+    {
+      "words": "A lane's list of things to try (a mod, Blender takes) now shows on its chat's cube, so work that skips the Builder can still be reviewed",
+      "where": "canvas",
+      "open": [],
+      "in": "Coordinator panel",
+      "explain": "Read from each lane's try list; the cube shows a tick count and a To try list."
+    }
+  ],
+  "removed": []
+}

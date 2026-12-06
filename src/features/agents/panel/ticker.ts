@@ -9,7 +9,7 @@
  */
 
 export interface SpentParts { total: number; out: number; in?: number; cacheRead?: number; cacheMade?: number }
-export interface TimerRow { begun?: number; lastSeen?: string; messages?: { at: string }[] }
+export interface TimerRow { begun?: number; lastSeen?: string; messages?: { at: string }[]; history?: { at: string }[] }
 
 /** "45s", "4m", "2h", "3d": the same short span the line used before. */
 export function span(ms: number): string {
@@ -23,10 +23,11 @@ export function span(ms: number): string {
 
 /** When the chat last said something: its newest message, else its last step. */
 export function lastSaidAt(row: TimerRow): number | null {
-  const ts = (row.messages ?? []).map((m) => Date.parse(m.at)).filter(Number.isFinite);
-  if (ts.length) return Math.max(...ts);
+  /* 🖥 CPANEL5c (J, 6 Dec 21:55: "the uptime is wrong about the chats"): the newest sign of life, not only the newest message: a chat that works on quietly (steps, a heartbeat) was read as "4h ago" from its last words. */
+  const ts = [...(row.messages ?? []), ...(row.history ?? [])].map((m) => Date.parse(m.at)).filter(Number.isFinite);
   const seen = Date.parse(row.lastSeen ?? "");
-  return Number.isFinite(seen) ? seen : null;
+  if (Number.isFinite(seen)) ts.push(seen);
+  return ts.length ? Math.max(...ts) : null;
 }
 
 /** The two timers, each null when the row cannot say it. */
