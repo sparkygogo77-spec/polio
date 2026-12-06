@@ -15,7 +15,7 @@
  */
 import * as React from "react";
 import { create } from "zustand";
-import { SlidersHorizontal } from "lucide-react";
+import { Cog } from "lucide-react";
 
 type SettingsDoor = { has: boolean; open: boolean; set: ((open: boolean) => void) | null; keys: number; body: React.ReactNode };
 export const useSettingsDoor = create<SettingsDoor>(() => ({ has: false, open: false, set: null, keys: 0, body: null }));
@@ -42,7 +42,7 @@ export function SettingsHeadKey({ style }: { style: React.CSSProperties }) {
   return (
     <button type="button" data-cpanel-settings-open="" data-settings-head-key="" data-panel-icon="settings" aria-pressed={open} title={words} aria-label={open ? "Settings open" : "Settings"}
       onClick={() => useSettingsDoor.getState().set?.(!open)} style={style}>
-      <SlidersHorizontal aria-hidden style={{ width: 14, height: 14 }} />
+      <Cog aria-hidden style={{ width: 14, height: 14 }} />
     </button>
   );
 }

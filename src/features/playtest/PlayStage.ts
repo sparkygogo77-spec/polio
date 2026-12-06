@@ -12,7 +12,7 @@ import { blockMaterial } from "./blocks";
 import { WorldSky, keepLook, keptLook, WORLD_LOOKS, type WorldLookId } from "./world";
 import {
   type Input, type Player, type Scene, type SceneName, type Vec3,
-  MOON, STEPS_PER_SECOND, TUNE, eyeOf, lookDir, lookOf, raycast, readout, scene, startPlayer, step, upOf, worldOf,
+  MOON, TUNE, bobView, catchUp, eyeOf, shakeView, lookDir, lookOf, raycast, readout, scene, startPlayer, step, upOf, worldOf,
 } from "./physics";
 import { blocksOf, filledBlocks, takeClipsToPlay, type SetBox } from "./takes";
 import { SHADE, ShaderChain, loadShade } from "./shaders";
@@ -196,8 +196,8 @@ export class PlayStage {
     this.last = performance.now();
     const tick = (now: number) => {
       if (this.disposed) return;
-      this.acc += Math.min(0.1, (now - this.last) / 1000);
-      const dt = 1 / STEPS_PER_SECOND;
+      /* 🏃 ONESTEP: the frame's time, capped at FRAME_CAP (0.25 s), never at 0.1: the lab ran slow below 10 fps. */
+      const span = (now - this.last) / 1000;
       if (this.frozen || this.bench.on) this.acc = 0;
       const frame = now - this.last;
       if (this.lastFrame && frame > 50) { this.hitches.push(Math.round(now)); if (this.hitches.length > 40) this.hitches.shift(); }
@@ -206,7 +206,7 @@ export class PlayStage {
       if (this.take?.mixer && !this.frozen) this.shaders.stale = true;
       if (!this.bench.on && this.pace.tick(this.lastFrame ? frame : 0)) { this.renderer.setPixelRatio(this.pace.ratio); this.resize(); }
       this.flyBits(Math.min(0.1, frame / 1000));
-      while (this.acc >= dt) { step(this.scene.world, this.player, this.script ?? this.heldInput(), dt); this.acc -= dt; this.craterCheck(); }
+      if (!this.frozen && !this.bench.on) this.acc = catchUp(this.acc, span, (dt) => { step(this.scene.world, this.player, this.script ?? this.heldInput(), dt); this.craterCheck(); });
       /* Minecraft's sprint ends when W is let go or a wall is hit. */
       if (this.player.flightEnded && this.flyOn) this.flyOn = false;
       if (this.sprintOn && !this.script && (!this.keys.has("KeyW") || /wall/.test(this.player.note))) this.sprintOn = false;
@@ -431,7 +431,9 @@ export class PlayStage {
     const l = this.player.landing;
     if (!l || l === this.dugFor) return;
     this.dugFor = l;
-    if ((l.kind === "crater" || l.kind === "slam") && l.crater > 0) this.dig(l.at, l.crater);
+    /* 🏃 ONESTEP: a landing at a run digs too (its `dig`), where it touched down. */
+    const r = l.kind === "slide" ? l.dig ?? 0 : l.kind === "crater" || l.kind === "slam" ? l.crater : 0;
+    if (r > 0) this.dig(l.at, r);
   }
   /** Digs a bowl of `radius` at `at`: the blocks go, dirt bits fly. Returns how many blocks it took. */
   dig(at: readonly [number, number, number], radius: number) {
@@ -665,12 +667,15 @@ export class PlayStage {
     const per = dtv > 0 && ground ? Math.min(0.1, moved / (dtv * 20)) : 0;
     this.bob.size = per + (this.bob.size - per) * Math.exp(-10.22 * dtv);
     if (TUNE.viewBob >= 0.5 && this.bob.size > 1e-4 && !p.flip) {
-      const g = this.bob.walk * Math.PI, h = this.bob.size;
-      this.camera.translateX(Math.sin(g) * h * 0.5);
-      this.camera.translateY(-Math.abs(Math.cos(g) * h));
-      this.camera.rotateZ((Math.sin(g) * h * 3 * Math.PI) / 180);
-      this.camera.rotateX((-Math.abs(Math.cos(g - 0.2) * h) * 5 * Math.PI) / 180);
+      /* 🏃 ONESTEP: the one bob (physics.ts `bobView`), the sandbox's too. */
+      const b = bobView(this.bob.walk, this.bob.size);
+      this.camera.translateX(b.x);
+      this.camera.translateY(b.y);
+      this.camera.rotateZ(b.rz);
+      this.camera.rotateX(b.rx);
     }
+    /* 🏃 ONESTEP: the landing shake (`shakeNow`, worked out since PLAYTEST3 but never shown). */
+    if (p.shakeNow > 0) { const s = shakeView(p.time, p.shakeNow); this.camera.rotateX(s.rx); this.camera.rotateZ(s.rz); }
     this.camera.updateMatrixWorld();
     if (this.rider) { this.rider.view3(this.camera); this.camera.updateMatrixWorld(); }
     /* 🎮 PLAYTAKE: the arm reaches up while a web is held or flying out, and hangs at rest otherwise. */
