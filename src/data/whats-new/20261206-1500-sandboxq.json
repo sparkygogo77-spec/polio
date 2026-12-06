@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-06T15:00:00Z",
+  "added": [
+    {
+      "words": "Picking Iterations again after a send puts the line back, so more attempts can be asked for every time",
+      "where": "canvas",
+      "open": [],
+      "in": "Coordinator panel",
+      "explain": "Before, a 6 left on after a send could not be picked again."
+    }
+  ],
+  "removed": []
+}

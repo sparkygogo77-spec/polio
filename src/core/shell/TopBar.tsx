@@ -139,14 +139,14 @@ function MoreFold({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("pointerdown", off, true);
   }, [open]);
   return (
-    <div className="relative ml-auto flex shrink-0 items-center">
+    <div data-topbar-more-wrap="" className="relative mx-auto flex shrink-0 items-center">
       <Tooltip content={open ? "Fold the tools" : "Every other tool"}>
         <Button variant={open ? "subtle" : "ghost"} size="icon" data-topbar-more-toggle="" aria-label="More" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
           <MoreHorizontal />
         </Button>
       </Tooltip>
       <div data-topbar-more="" data-open={open ? "" : undefined} role="group" aria-label="Every other tool"
-        className={cn("absolute right-0 top-full z-[80] mt-1 w-[min(760px,96vw)] flex-col gap-2 rounded-lg border border-border bg-panel p-2 shadow-lg", open ? "flex" : "hidden")}>
+        className={cn("absolute left-1/2 top-full z-[80] mt-1 -translate-x-1/2 w-[min(760px,96vw)] flex-col gap-2 rounded-lg border border-border bg-panel p-2 shadow-lg", open ? "flex" : "hidden")}>
         <div className="flex flex-wrap items-center gap-1">{children}</div>
         <div data-topbar-more-tools="" className="flex flex-wrap items-center gap-1 empty:hidden" />
       </div>

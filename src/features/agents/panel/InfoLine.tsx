@@ -44,6 +44,7 @@ const STATE: Record<string, { Icon: IconT; tone: Tone; words: string }> = { work
 const TURNS = 5;
 
 /** Every ticked fact this card can say now, in one fixed order (so the same fact sits in the same place on every card). */
+const SHOW_STARTED_BY: boolean = false;
 export function marksOf(chat: LaneChat, picks: FeedPicks, x: { now: number; age: string; spent: Spent | null; helpers: number; jobs: number; askedAt: (string | number)[]; coordName?: (id: string) => string }): Mark[] {
   const out: Mark[] = [];
   if (picks.state) { const s = STATE[chat.state] ?? STATE.park!; out.push({ key: "state", Icon: s.Icon, short: s.words, words: `It is ${s.words}`, tone: s.tone }); }
@@ -55,7 +56,8 @@ export function marksOf(chat: LaneChat, picks: FeedPicks, x: { now: number; age:
   if (picks.spent && x.spent) out.push({ key: "spent", Icon: Coins, short: tokens(x.spent.total), words: `${tokens(x.spent.total)} tokens spent so far`, tone: "plain" });
   const sq = picks.compacted ? compactionsOf(chat, x.spent) : null;
   if (sq !== null) out.push({ key: "compacted", Icon: Minimize2, short: `${sq}×`, words: `Its context was compacted ${sq} ${sq === 1 ? "time" : "times"}`, tone: sq > 0 ? "warn" : "dim" });
-  if (picks.coordinator && chat.runBy) { const n = x.coordName?.(chat.runBy) ?? ""; if (n) out.push({ key: "coordinator", Icon: Flag, short: n, words: `Started by ${n}`, tone: "plain" }); }
+  /* 🖥 CPANEL5 (J, 6 Dec: "I dont like seeing the started by coordinator line, its redundant"): never drawn. */
+  if (SHOW_STARTED_BY && picks.coordinator && chat.runBy) { const n = x.coordName?.(chat.runBy) ?? ""; if (n) out.push({ key: "coordinator", Icon: Flag, short: n, words: `Started by ${n}`, tone: "plain" }); }
   if (picks.files && chat.files?.length) out.push({ key: "files", Icon: FileDown, short: String(chat.files.length), words: `${chat.files.length} finished for you`, tone: "good" });
   if (picks.made && chat.products?.length) out.push({ key: "made", Icon: Package, short: String(chat.products.length), words: `Made ${chat.products.length} before`, tone: "plain" });
   if (picks.merge && chat.toMerge) out.push({ key: "merge", Icon: GitMerge, short: "merge", words: "Ready to merge", tone: "good" });

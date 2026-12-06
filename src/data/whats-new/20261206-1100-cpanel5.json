@@ -1,0 +1,23 @@
+{
+  "commit": "lane",
+  "at": "2026-12-06T11:00:00Z",
+  "added": [
+    {
+      "words": "The C-Panel has a cog wheel at the top for its settings, and a red hexagon stops every chat at once",
+      "where": "canvas",
+      "open": [],
+      "in": "C-Panel",
+      "explain": "The settings button at the bottom of the panel is gone; the cog sits first among the head icons."
+    },
+    {
+      "words": "Five chat panes fill the C-Panel: each shut pane is a fifth of its height",
+      "where": "canvas",
+      "open": [],
+      "in": "C-Panel",
+      "explain": "Open panes still grow to fit what they show."
+    }
+  ],
+  "removed": [
+    { "words": "The run-age, the 'Started by coordinator' mark, the waiting-changes bar and the text icon beside a chat's time", "where": "canvas", "open": [], "in": "C-Panel", "explain": "Hover the time for the extra detail." }
+  ]
+}
