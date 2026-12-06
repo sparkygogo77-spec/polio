@@ -115,6 +115,8 @@ export function prepare(this: ModelStage) {
   const at = half >= w.radius ? w.center : this.follow ? cam.position : this.controls.target;
   this.sun.fit(at, half, w.radius + at.distanceTo(w.center));
   this.sun.frame(this.renderer, cam);
+  /* 🧹 SANDFIX: a shadow draw held back by the gap (engine/sun.ts) needs one more frame, even if nothing else moved. */
+  if (this.sun.pending) this.isDirty = true;
 }
 
 
@@ -152,14 +154,33 @@ export async function addGlow(this: ModelStage, url: string): Promise<boolean> {
   root.add(light);
   this.glowLayer = { obj: gltf.scene, mats, light, f: 1 };
   this.setGlow(1);
+  /* 🧹 SANDFIX (J, 6 Dec, on dark_lantern from kl_assets: "why wasnt my pick acknowledged i still cant watch the glow
+     animation here"): that file carries no baked charge (only dark_lantern_g3.glb does), so the glow stood still. A
+     lantern with a glow layer and no charge of its own plays the G3 charge on its glow, on a loop, with no button. */
+  if (!this.charge) void fetch("/models/lantern-charge.json").then((r) => (r.ok ? r.json() : null)).then((j: { fps: number; frames: number; peak: number; charge: number[] } | null) => {
+    if (!j || this.root !== root || this.charge || !this.glowLayer) return;
+    this.glowLoop = { t: 0, dur: j.frames / j.fps, fps: j.fps, charge: j.charge, peak: j.peak };
+    this.stepGlowLoop(0);
+  }).catch(() => {});
   return true;
+}
+
+/** 🧹 SANDFIX: the glow layer follows the G3 charge: 12% at rest, 1.5 times its strength at the climax (LIGHTLOOP's reading of the Lantern Ring rules). */
+export function stepGlowLoop(this: ModelStage, dt: number) {
+  const L = this.glowLoop;
+  if (!L) return;
+  L.t = (L.t + dt) % L.dur;
+  const f = (L.t * L.fps) % L.charge.length, i = Math.floor(f), k = f - i;
+  const c = L.charge[i]! * (1 - k) + L.charge[(i + 1) % L.charge.length]! * k;
+  this.glowMul = 0.12 + (1.5 - 0.12) * Math.max(0, Math.min(1, c / L.peak));
+  this.setGlow(this.glowLayer?.f ?? 1);
 }
 
 export function setGlow(this: ModelStage, f: number) {
   const g = this.glowLayer;
   if (!g) return;
   g.f = Math.max(0, f);
-  const l = glowLevels(g.f);
+  const l = glowLevels(g.f * (this.glowLoop ? this.glowMul : 1));
   for (const m of g.mats) m.opacity = l.opacity;
   g.obj.visible = g.f > 0;
   g.light.intensity = l.light;
@@ -168,6 +189,8 @@ export function setGlow(this: ModelStage, f: number) {
 
 /** The glow's strength, or null when the model has no glow layer. */
 export function glowNow(this: ModelStage): number | null { return this.glowLayer ? this.glowLayer.f : null; }
+/** 🧹 SANDFIX (tests/sandfix.mjs): the strength it is drawn at now (the slider's strength times the loop's turn), and where the loop is. */
+export function glowShown(this: ModelStage): { shown: number; loop: number | null } | null { return this.glowLayer ? { shown: Math.round(this.glowLayer.f * (this.glowLoop ? this.glowMul : 1) * 1000) / 1000, loop: this.glowLoop ? Math.round(this.glowLoop.t * 100) / 100 : null } : null; }
 
 
 /** 🎥 TAKEVIEW (tests/takeview-firstperson.mjs): the parts hidden for first person now. */

@@ -72,6 +72,9 @@ export class ModelStage {
   shatterOn = true;
   /** 🎬 SIMONE part 3: a lantern's glow layer (its own file), its light and its strength. */
   glowLayer: { obj: THREE.Object3D; mats: THREE.MeshBasicMaterial[]; light: THREE.PointLight; f: number } | null = null;
+  /** 🧹 SANDFIX (J, 6 Dec: "i still cant watch the glow animation here"): the lantern's charge, playing on its glow layer on a loop (stage/look.ts). */
+  glowLoop: { t: number; dur: number; fps: number; charge: number[]; peak: number } | null = null;
+  glowMul = 1;
   looseBones: THREE.Object3D[] = [];
   looseGap = Infinity;
   looseNear = "";
@@ -287,6 +290,7 @@ export class ModelStage {
       if (this.world && (this.ringIds.size || this.waves.length || this.shakeAmp > 0.001)) this.drawFightRings(held ? 0 : real);
       if (this.loose.length) this.stepLoose(this.paused ? 0 : real * (this.mixer?.timeScale ?? 1));
       if (this.charge && !this.paused) { this.charge.tick(real); this.dirty = true; }
+      if (this.glowLoop && this.glowLayer && !this.paused) this.stepGlowLoop(real);
       /* 🎥 TAKEVIEW: a side take plays its climax round and round. */
       if (this.show) { const tl = this.timeline(); if (tl && (tl.time > this.show.to || tl.time < this.show.from - 0.05)) this.seek(this.show.from); this.trackShow(); }
       if (this.follow) this.ride();
@@ -391,6 +395,8 @@ export class ModelStage {
    */
   private thoughts = true;
   labels = new Map<string, HTMLDivElement>();
+  /** 🧹 SANDFIX: where each name tag floats (world spot), measured at most every 60 ms: boxing every body part per frame was a top cost. */
+  tagSpots = new Map<string, { at: THREE.Vector3; t: number }>();
   setThoughts(on: boolean) { this.thoughts = on; if (!on) { for (const d of this.labels.values()) d.remove(); this.labels.clear(); } this.dirty = true; }
   thoughtsOn(): boolean { return this.thoughts; }
   /**
@@ -647,6 +653,8 @@ export class ModelStage {
   stepLoose(...a: Parameters<typeof places.stepLoose>) { return places.stepLoose.call(this, ...a); }
   looseReach(...a: Parameters<typeof places.looseReach>) { return places.looseReach.call(this, ...a); }
   addGlow(...a: Parameters<typeof look.addGlow>) { return look.addGlow.call(this, ...a); }
+  glowShown(...a: Parameters<typeof look.glowShown>) { return look.glowShown.call(this, ...a); }
+  stepGlowLoop(...a: Parameters<typeof look.stepGlowLoop>) { return look.stepGlowLoop.call(this, ...a); }
   setGlow(...a: Parameters<typeof look.setGlow>) { return look.setGlow.call(this, ...a); }
   glowNow(...a: Parameters<typeof look.glowNow>) { return look.glowNow.call(this, ...a); }
 

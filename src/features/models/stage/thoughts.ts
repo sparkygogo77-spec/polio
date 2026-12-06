@@ -17,7 +17,14 @@ export function drawThoughts(this: ModelStage) {
      dark box, white text with its shadow, always facing you, smaller the further it is (its own size in blocks). */
   const all: { id: string; at: THREE.Vector3; text: string }[] = [];
   const lift = (v: THREE.Vector3 | null, fb: THREE.Vector3, up: number) => (v ? v.setY(v.y + 0.25) : fb.clone().setY(fb.y + up));
-  const spot = (_id: string, f: () => THREE.Vector3 | null, fb: THREE.Vector3, up: number) => lift(f(), fb, up);
+  const clock = performance.now();
+  const spot = (id: string, f: () => THREE.Vector3 | null, fb: THREE.Vector3, up: number) => {
+    const kept = this.tagSpots.get(id);
+    if (kept && clock - kept.t < 60) return kept.at;
+    const at = lift(f(), fb, up);
+    this.tagSpots.set(id, { at, t: clock });
+    return at;
+  };
   all.push({ id: "main", at: spot("main", () => (this.root ? tagSpot(this.root, w.look, w.props) : null), w.base, Math.max(1.5, this.mainR * this.sized * 1.8)), text: this.status.dead ? "dead" : this.mainWhy || "waking up" });
   for (const g of this.guests) all.push({ id: g.id, at: spot(g.id, () => g.tagAt(), g.base, Math.max(1.5, g.radius * 1.8)), text: g.thinks() });
   /* 🎬 ANIMPLAY (J, 3 Dec, on "winding up at creatures-croc-croc-r1-t1-glb"): thoughts say words, never file names. */

@@ -63,6 +63,8 @@ export class GenWorld {
     return this.follow(x, z);
   }
 
+  /** 🧹 SANDFIX (J, 6 Dec: fish "all the way outside the rendered world size area"): is this spot on a chunk that is built and drawn? */
+  onMap(x: number, z: number): boolean { return this.chunks.has(`${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`); }
   /** The ground's top under a spot (a block's top face; whole blocks). */
   groundAt(x: number, z: number): number { return this.world.heightAt(x, z); }
   /** 🌊 SIMVIEW3: the water's top (y) everywhere it is wet. */
