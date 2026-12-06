@@ -18,7 +18,7 @@ const check = (set, id, vb) => {
   assert.ok(!/<rect[^>]*x="0"[^>]*y="0"/.test(t), `${set}/${id} has a full-size backdrop`);
 };
 for (let i = 1; i <= 10; i++) check("questions", `q${String(i).padStart(2, "0")}`, 24);
-for (let i = 1; i <= 20; i++) check("helix", `h${String(i).padStart(2, "0")}`, 32);
+for (let i = 21; i <= 40; i++) check("helix", `h${i}`, 32);
 const idx = JSON.parse(readFileSync(new URL("../public/icons/index.json", import.meta.url), "utf8"));
 assert.equal(idx.length, 30);
 console.log("iconsets: ok");

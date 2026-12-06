@@ -69,15 +69,12 @@ export function PicturesIcon({ size = 24, title, style }: P) {
 }
 
 export function QuestionsIcon({ size = 24, title, style }: P) {
-  const c = ICON_COLOUR.questions, gid = React.useId().replace(/:/g, "");
+  /* 🔣 ICONSETS (J, 6 Dec: "Pick B"): the red speech bubble, from public/icons/questions/q02.svg. */
   return (
     <svg data-icon="questions" width={size} height={size} viewBox="0 0 24 24" role={title ? "img" : undefined} aria-hidden={title ? undefined : true} style={{ display: "block", ...style }}>
       {title ? <title>{title}</title> : null}
-      <defs><radialGradient id={`${gid}-q`} cx="35%" cy="30%" r="75%"><stop offset="0" stopColor="#ffe29a" /><stop offset=".6" stopColor={c} /><stop offset="1" stopColor="#c97800" /></radialGradient></defs>
-      <circle cx="12" cy="12" r="9.6" fill={`url(#${gid}-q)`} stroke={EDGE} strokeWidth=".9" />
-      <ellipse cx="9" cy="6.6" rx="4" ry="2" fill="#fff" opacity=".4" />
-      <path d="M9.1 9.3a3 3 0 0 1 5.8.9c0 2-2.9 2.4-2.9 4.3" fill="none" stroke="#3a1f00" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="12" cy="17.6" r="1.3" fill="#3a1f00" />
+      <path d="M12 2.6c5.2 0 9.4 3.6 9.4 8.2s-4.2 8.2-9.4 8.2c-1 0-2-.1-2.9-.4L4.6 21l1.2-4.1C4 15.4 2.6 13.3 2.6 10.8 2.6 6.2 6.8 2.6 12 2.6z" fill="#ff4d4d" stroke={EDGE} strokeWidth=".9" strokeLinejoin="round" />
+      <g transform="translate(0 -1)"><path d="M9.1 9.3a3 3 0 0 1 5.8.9c0 2-2.9 2.4-2.9 4.3" fill="none" stroke="#fff" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" /><circle cx="12" cy="17.6" r="1.3" fill="#fff" /></g>
     </svg>
   );
 }

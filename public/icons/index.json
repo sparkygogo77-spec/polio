@@ -61,122 +61,122 @@
  },
  {
   "set": "helix",
-  "id": "h01",
-  "name": "Candy red + yellow, diagonal (J's)",
-  "file": "/icons/helix/h01.svg"
+  "id": "h21",
+  "name": "Ribbon, ice blue + violet",
+  "file": "/icons/helix/h21.svg"
  },
  {
   "set": "helix",
-  "id": "h02",
-  "name": "Candy red + yellow, upright",
-  "file": "/icons/helix/h02.svg"
+  "id": "h22",
+  "name": "Ribbon, pink + orange, tilted",
+  "file": "/icons/helix/h22.svg"
  },
  {
   "set": "helix",
-  "id": "h03",
-  "name": "Cyan + magenta, upright, glow",
-  "file": "/icons/helix/h03.svg"
+  "id": "h23",
+  "name": "Ribbon, mint + deep blue",
+  "file": "/icons/helix/h23.svg"
  },
  {
   "set": "helix",
-  "id": "h04",
-  "name": "Green + lime, diagonal",
-  "file": "/icons/helix/h04.svg"
+  "id": "h24",
+  "name": "Wide ribbon, white + cyan",
+  "file": "/icons/helix/h24.svg"
  },
  {
   "set": "helix",
-  "id": "h05",
-  "name": "Violet + pink, upright",
-  "file": "/icons/helix/h05.svg"
+  "id": "h25",
+  "name": "Ribbon, gold + magenta, diagonal",
+  "file": "/icons/helix/h25.svg"
  },
  {
   "set": "helix",
-  "id": "h06",
-  "name": "Orange + blue, diagonal",
-  "file": "/icons/helix/h06.svg"
+  "id": "h26",
+  "name": "Ribbon, coral + teal, loose",
+  "file": "/icons/helix/h26.svg"
  },
  {
   "set": "helix",
-  "id": "h07",
-  "name": "Gold + white, beads",
-  "file": "/icons/helix/h07.svg"
+  "id": "h27",
+  "name": "Thin ladder, cyan, glow",
+  "file": "/icons/helix/h27.svg"
  },
  {
   "set": "helix",
-  "id": "h08",
-  "name": "Teal + coral, thin",
-  "file": "/icons/helix/h08.svg"
+  "id": "h28",
+  "name": "Thin ladder, white + pink",
+  "file": "/icons/helix/h28.svg"
  },
  {
   "set": "helix",
-  "id": "h09",
-  "name": "Ice blue mono, glow",
-  "file": "/icons/helix/h09.svg"
+  "id": "h29",
+  "name": "Thin ladder, amber + blue, tilted",
+  "file": "/icons/helix/h29.svg"
  },
  {
   "set": "helix",
-  "id": "h10",
-  "name": "Mint + purple, dots",
-  "file": "/icons/helix/h10.svg"
+  "id": "h30",
+  "name": "Tall ladder, green + violet",
+  "file": "/icons/helix/h30.svg"
  },
  {
   "set": "helix",
-  "id": "h11",
-  "name": "Red + cyan, beads, diagonal",
-  "file": "/icons/helix/h11.svg"
+  "id": "h31",
+  "name": "Bold ladder, red + white",
+  "file": "/icons/helix/h31.svg"
  },
  {
   "set": "helix",
-  "id": "h12",
-  "name": "Pink + gold, bold",
-  "file": "/icons/helix/h12.svg"
+  "id": "h32",
+  "name": "Ladder, neon violet, glow, diagonal",
+  "file": "/icons/helix/h32.svg"
  },
  {
   "set": "helix",
-  "id": "h13",
-  "name": "Lime + blue, no rungs",
-  "file": "/icons/helix/h13.svg"
+  "id": "h33",
+  "name": "Glossy orbs, sky + rose",
+  "file": "/icons/helix/h33.svg"
  },
  {
   "set": "helix",
-  "id": "h14",
-  "name": "Amber + violet, bars",
-  "file": "/icons/helix/h14.svg"
+  "id": "h34",
+  "name": "Glossy orbs, emerald + gold, big",
+  "file": "/icons/helix/h34.svg"
  },
  {
   "set": "helix",
-  "id": "h15",
-  "name": "Neon green + white, glow, diagonal",
-  "file": "/icons/helix/h15.svg"
+  "id": "h35",
+  "name": "Glossy orbs, violet + cyan, many",
+  "file": "/icons/helix/h35.svg"
  },
  {
   "set": "helix",
-  "id": "h16",
-  "name": "Sunset red + violet",
-  "file": "/icons/helix/h16.svg"
+  "id": "h36",
+  "name": "Glossy orbs, white pearls",
+  "file": "/icons/helix/h36.svg"
  },
  {
   "set": "helix",
-  "id": "h17",
-  "name": "Ocean teal + navy, no edge",
-  "file": "/icons/helix/h17.svg"
+  "id": "h37",
+  "name": "Ribbon, rainbow-warm: rose + amber, glow",
+  "file": "/icons/helix/h37.svg"
  },
  {
   "set": "helix",
-  "id": "h18",
-  "name": "Rose + mint, wide",
-  "file": "/icons/helix/h18.svg"
+  "id": "h38",
+  "name": "Ribbon, teal outline-light, upright slim",
+  "file": "/icons/helix/h38.svg"
  },
  {
   "set": "helix",
-  "id": "h19",
-  "name": "Rainbow-ish: yellow + green, beads",
-  "file": "/icons/helix/h19.svg"
+  "id": "h39",
+  "name": "Ribbon, navy + sky, diagonal flip",
+  "file": "/icons/helix/h39.svg"
  },
  {
   "set": "helix",
-  "id": "h20",
-  "name": "White ghost + cyan, glow, thin",
-  "file": "/icons/helix/h20.svg"
+  "id": "h40",
+  "name": "Ribbon, lilac + peach, soft",
+  "file": "/icons/helix/h40.svg"
  }
 ]
