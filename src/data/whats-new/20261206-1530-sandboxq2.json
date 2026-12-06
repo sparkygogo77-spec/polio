@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-06T15:30:00Z",
+  "added": [
+    {
+      "words": "Every chat's cube now holds its questions too, not just rounds",
+      "where": "canvas",
+      "open": [],
+      "in": "Coordinator panel",
+      "explain": "The cube's number counts open questions and rounds together."
+    }
+  ],
+  "removed": []
+}
