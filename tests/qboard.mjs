@@ -46,7 +46,7 @@ for (const k of ["data-qboard-smaller", "data-qboard-bigger", "data-qboard-custo
 const head = src("src/features/agents/inbox/HeadButtons.tsx");
 check("? counts the written questions only", /const asks = questionsWaiting\(feed\);/.test(head));
 const am = src("src/features/agents/AgentsManager.tsx");
-check("cubes hold rounds only", /cubesOf\(feed, cols, "round"\)/.test(am));
+check("cubes hold questions and rounds (SANDBOXQ)", /cubesOf\(feed, cols\)/.test(am));
 const mgr = src("src/features/agents/manager.ts");
 check("cubesOf takes an only filter", /filter\(\(a\) => !only \|\| a\.kind === only\)/.test(mgr));
 
