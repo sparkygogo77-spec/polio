@@ -18,7 +18,7 @@ export function IterPick({ tone, ink, edge, glyph = false, buttonStyle, children
     window.addEventListener("pointerdown", off);
     return () => window.removeEventListener("pointerdown", off);
   }, [open]);
-  const pick = (n: Iterations) => { useIterations.setState({ n }); setOpen(false); };
+  const pick = (n: Iterations) => { useIterations.setState((s) => ({ n, at: s.at + 1 })); setOpen(false); };
   return (
     <span ref={box} data-void-iter-pick={open ? "open" : "shut"} style={{ position: "relative", display: "inline-flex", ...(glyph ? { alignSelf: "flex-end" } : {}) }}>
       <button type="button" data-void-iter={iter} aria-pressed={iter > 0} aria-expanded={open}
