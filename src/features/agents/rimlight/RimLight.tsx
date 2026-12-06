@@ -102,7 +102,7 @@ export function RimLight({ state, lastSeen, sentAt, prefs, now, size: fixed, id 
       <svg width="100%" height="100%" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" style={{ position: "absolute", inset: 0, overflow: "visible" }}>
         <g ref={group} style={{ filter: glow }}>
           {/* The settled ring: lit through green's time left, the whole ring otherwise. */}
-          <path ref={settled} d={SEG(w, h, "cw")} pathLength={100} fill="none" stroke={colour} strokeWidth={stroke} strokeDasharray={`${rest.len} ${100 - rest.len}`} strokeDashoffset={0} strokeLinecap="butt" opacity={0} />
+          <path ref={settled} d={SEG(w, h, "cw")} pathLength={100} fill="none" stroke={kind === "wait" ? "#d8ffee" : colour} strokeWidth={stroke} strokeDasharray={`${rest.len} ${100 - rest.len}`} strokeDashoffset={0} strokeLinecap="butt" opacity={0} />
           {/* The sweep, one run per start point (a bright head when the take has one). */}
           {runs.map((r, i) => (
             <path key={i} ref={(el) => { segs.current[i] = el; }} d={SEG(w, h, r.dir)} pathLength={100} fill="none" stroke={take.head ? "#fff" : colour} strokeOpacity={take.head ? 0.9 : 1} strokeWidth={stroke} strokeDasharray="0 100" strokeDashoffset={-r.start} strokeLinecap="round" opacity={0} />
