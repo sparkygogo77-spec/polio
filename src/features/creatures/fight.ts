@@ -71,7 +71,8 @@ export type Fighter = {
   grips?: boolean;
 };
 export type FightEvent =
-  | { kind: "hit"; from: string; to: string; at: [number, number]; at3?: V3c; grip?: boolean; gap: number; damage: number; knock: number; dir: [number, number]; mass: number; speed: number; blocked: boolean; crit?: boolean; arrow?: boolean; launch?: { up: number; back: number } }
+  /* 🐊 BITEFIGHT: `bite`: a tear from a jaw that is in (a croc's squeeze or death roll, a shark's shake; `bite.ts`) */
+  | { kind: "hit"; from: string; to: string; at: [number, number]; at3?: V3c; grip?: boolean; bite?: "clamp" | "roll" | "shake"; gap: number; damage: number; knock: number; dir: [number, number]; mass: number; speed: number; blocked: boolean; crit?: boolean; arrow?: boolean; launch?: { up: number; back: number } }
   /* 🎬 MOBMOVE2: a thrown body crashes down (dust and shake; 🐘 MOBMASS can throw its dirt blocks from here). */
   | { kind: "land"; from: string; at: [number, number]; mass: number; speed: number }
   | { kind: "fall"; from: string; to: string; at: [number, number]; damage: number; blocks: number }
@@ -429,7 +430,7 @@ export function takeHit(t: Fighter, e: Extract<FightEvent, { kind: "hit" }>): bo
     t.phase = t.hp <= 0 ? "dead" : "launched";
     return t.hp <= 0;
   }
-  if (r.knock) {
+  if (r.knock && !e.bite) {
     const k = t.scale * TPS, v = knockback([t.vx / k, t.vy / k, t.vz / k], e.dir[0], e.dir[1], e.knock, t.mc.kbRes, t.onGround);
     /* 👁 SENSES (J, 21:10: "the titanaboa sent it insanely far"): never slides further than KNOCK_SLIDE of its own radius. */
     const most = slideCap(t.r, t.scale), h = Math.hypot(v[0], v[2]);
@@ -441,7 +442,8 @@ export function takeHit(t: Fighter, e: Extract<FightEvent, { kind: "hit" }>): bo
   t.anger = clamp(t.anger + 0.08, 0, 1);
   t.telegraph = 0;
   if (t.hp <= 0) { t.phase = "dead"; t.speed = 0; return true; }
-  if (r.knock) { t.phase = "stagger"; t.t = 0.5; t.speed = 0; }
+  /* 🐊 BITEFIGHT: a held one is not staggered by the jaw's tears: it keeps fighting (the shark bites back) */
+  if (r.knock && !e.bite) { t.phase = "stagger"; t.t = 0.5; t.speed = 0; }
   return false;
 }
 /** The most a knock-back slides a body: this many times its radius (a hard Minecraft hit throws a mob a few of its widths). */

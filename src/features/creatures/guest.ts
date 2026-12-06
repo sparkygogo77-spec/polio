@@ -18,6 +18,8 @@ import { fillClips, swimsHere, swimBob } from "./clipshare";
 import { Breath } from "./breath";
 import { MOVE_TUNE, moveSettings, strideCadence, swimFor, type ClipNow } from "./moveTune";
 import { registerSettings } from "@/features/tune/registry";
+import { Stitch, chainOpening, pairsOpening } from "./stitch";
+import { BITE, biteStyleOf, startBite, stepBite, type Bite } from "./bite";
 
 /* 🏃 MOBMOVE: the movement sliders, in the Tune panel as soon as creatures are loaded. */
 registerSettings(moveSettings());
@@ -135,9 +137,18 @@ export class Bend {
     body.traverse((o) => { if (/_seg_?\d+$/i.test(o.name)) s.push(o); });
     s.sort((a, b) => Number(/(\d+)$/.exec(a.name)![1]) - Number(/(\d+)$/.exec(b.name)![1]));
     this.segs = s.length >= 8 && s.every((o) => o.parent === s[0]!.parent) ? s : [];
+    /* 🐊 BITEFIGHT: the head, legs and tail beside the segments go up and down with the segment nearest them (bent
+       alone, the segments left the head behind: 0.29 blocks open at the neck on a bumpy bed) */
+    if (this.segs.length) for (const o of this.segs[0]!.parent!.children) {
+      if (this.segs.includes(o) || /silk|dragline|web|thread|strand|rope|blood|chunk|fish|prey|cave|hammock|larder|lantern/i.test(o.name)) continue;
+      let best = 0, far = Infinity;
+      this.segs.forEach((g, i) => { const d = g.position.distanceTo(o.position); if (d < far) { far = d; best = i; } });
+      this.ride.push([o, best]);
+    }
   }
+  private ride: [THREE.Object3D, number][] = [];
   get on() { return this.segs.length > 0; }
-  undo() { this.segs.forEach((o, i) => { o.position.y -= this.put[i] ?? 0; }); this.put = []; }
+  undo() { this.segs.forEach((o, i) => { o.position.y -= this.put[i] ?? 0; }); for (const [o, i] of this.ride) o.position.y -= this.put[i] ?? 0; this.put = []; }
   apply(root: THREE.Object3D, ground: Ground, at: THREE.Vector3) {
     if (!this.segs.length) return;
     /* 🐊 CROCWALK (J, 3 Dec: "my croc starts flying for some reason when i pause?"): paused, the clip never re-poses the
@@ -152,6 +163,7 @@ export class Bend {
     /* eased over 5 segments either side: a block's step becomes a ramp along the body */
     this.put = raw.map((_, i) => { let s = 0, n = 0; for (let k = Math.max(0, i - 5); k <= Math.min(raw.length - 1, i + 5); k++) { s += raw[k]!; n++; } return s / n / scale; });
     this.segs.forEach((o, i) => { o.position.y += this.put[i]!; });
+    for (const [o, i] of this.ride) o.position.y += this.put[i]!;
     root.updateMatrixWorld(true);
   }
 }
@@ -420,6 +432,7 @@ export class Guest {
     this.heading = this.forward;
     this.body = body;
     this.bend = new Bend(body);
+    this.stitch = new Stitch(body);
     this.props = propsOf(root, body);
     for (const p of setPieces(root, body, clips)) p.visible = false;
     this.own = { r: bodyRadius(body, this.props) };
@@ -784,6 +797,8 @@ export class Guest {
     f.x = this.base.x; f.z = this.base.z; f.r = this.radius; f.mass = this.mass; f.hp = this.status.hp; f.maxHp = this.status.maxHp;
     f.walk = this.walkTop();
     const was = [f.x, f.z];
+    /* 🐊 BITEFIGHT: its jaw is in: it holds and rolls, or shakes, instead of fighting on */
+    if (this.bite && this.biting(f, them, foe, t)) return;
     /* In small steps, so a slow frame never carries a lunge through the foe (and a hit still needs contact). */
     const n = Math.min(20, Math.ceil(t / 0.04)), out: FightEvent[] = [];
     for (let k = 0; k < n && f.phase !== "dead"; k++) out.push(...stepFight(f, them, t / n, this.r));
@@ -794,6 +809,9 @@ export class Guest {
         const part = parts.length ? parts[Math.floor(this.r() * parts.length)] : undefined;
         if (foe.hurt(e.damage, { from: this.id, part, hit: e })) { this.events.push({ kind: "death", from: this.id, to: foe.id, at: [e.at[0], e.at[1]] }); }
         this.why = `${e.blocked ? "blocked by" : "hit"} ${foe.id}${part ? " on the " + part.toLowerCase() : ""}`;
+        /* 🐊 BITEFIGHT: a croc's or a shark's bite that lands stays in */
+        const style = biteStyleOf(`${this.name} ${this.url}`);
+        if (style && !e.blocked && !foe.dead() && !this.bite) { this.bite = startBite(style); this.why = `bit ${foe.id}`; }
       } else if (e.kind === "dodge") { foe.dodge?.({ x: f.x, z: f.z }); this.why = `${foe.id} dodged`; }
       else if (e.kind === "whiff") this.why = "missed";
     }
@@ -802,6 +820,33 @@ export class Guest {
     this.base.x = f.x; this.base.z = f.z; this.heading = f.heading; this.travelled += Math.hypot(f.x - was[0]!, f.z - was[1]!);
     this.state = "act"; this.target = null;
     this.fightClips(f);
+  }
+
+  /** 🐊 BITEFIGHT: the bite it is in now (`bite.ts`), and the tears it made (tests). */
+  private bite: Bite | null = null;
+  bites: { kind: string; damage: number; to: string }[] = [];
+  /** 🐊 BITEFIGHT: one step of its bite: tears to the held one, its roll and head shake drawn, its clip. False when it let go. */
+  private biting(f: Fighter, them: Fighter, foe: Foe, t: number): boolean {
+    const b = this.bite!;
+    const s = stepBite(b, { mass: f.mass, damage: f.mc.damage }, { mass: them.mass }, t, this.r);
+    const dx = them.x - f.x, dz = them.z - f.z, n = Math.max(1e-6, Math.hypot(dx, dz));
+    for (const h of s.hits) {
+      const e: Extract<FightEvent, { kind: "hit" }> = { kind: "hit", bite: h.kind, grip: true, from: this.id, to: foe.id, at: [them.x - (dx / n) * them.r, them.z - (dz / n) * them.r], gap: 0, damage: h.damage, knock: 0, dir: [dx / n, dz / n], mass: f.mass, speed: 0, blocked: false };
+      this.events.push(e);
+      this.bites.push({ kind: h.kind, damage: h.damage, to: foe.id });
+      if (this.bites.length > 40) this.bites.shift();
+      if (foe.hurt(e.damage, { from: this.id, hit: e })) { this.events.push({ kind: "death", from: this.id, to: foe.id, at: e.at }); b.done = true; }
+      this.why = h.kind === "roll" ? `death-rolling ${foe.id}` : h.kind === "clamp" ? `clamped on ${foe.id}` : `shaking ${foe.id}`;
+    }
+    if (b.done) { this.bite = null; f.tumble = 0; f.phase = "recover"; f.t = 0.6; f.hold = 0; if (b.freed) this.why = `${foe.id} broke free`; return false; }
+    f.phase = "recover"; f.t = 0.3; f.hold = 0.5; f.speed = 0; f.tumble = s.roll || undefined;
+    f.heading = Math.atan2(dx, dz);
+    this.heading = f.heading + s.yaw;
+    const names = this.clips.map((c) => c.name);
+    const want = b.style === "clamp" && b.t >= BITE.rollAfter ? names.find((x) => /death_?roll|roll/i.test(x)) : names.find((x) => /bite|shake|thrash|tear/i.test(x));
+    if (want && this.baseName !== want) this.setBase(want);
+    this.state = "act"; this.target = null;
+    return true;
   }
 
   private fightClips(f: Fighter) {
@@ -878,7 +923,7 @@ export class Guest {
     if (this.state === "dead") {
       this.root.position.copy(this.base); if (this.floor) this.root.position.y += this.lift * this.size;
       if (this.topple > 0) { this.topple = Math.min(1, this.topple + dt * 1.6); this.root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.heading - this.face).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), (Math.PI / 2) * this.topple * this.topple)); }
-      this.mixer.timeScale = pace; this.bend.undo(); this.mixer.update(dt); this.keepFeetUp(dt, ground); return;
+      this.mixer.timeScale = pace; this.bend.undo(); this.stitch.undo(); this.mixer.update(dt); this.knit(); this.keepFeetUp(dt, ground); return;
     }
     if (this.state === "fall") {
       this.vy -= 32 * t; this.base.y += this.vy * t;
@@ -950,20 +995,25 @@ export class Guest {
     this.root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.heading - this.face);
     if (this.fighter?.tumble) {
       /* 🎬 MOBMOVE2: it rolls about its own middle, not its feet. */
-      const mid = new THREE.Vector3(0, this.radius * 0.5, 0), q = this.root.quaternion.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), this.fighter.tumble));
+      /* 🐊 BITEFIGHT: a death roll turns it about its own length (its nose's way in the file), a throw about its side */
+      const axis = this.bite ? new THREE.Vector3(Math.sin(this.face), 0, Math.cos(this.face)) : new THREE.Vector3(0, 0, 1);
+      const mid = new THREE.Vector3(0, this.radius * 0.5, 0), q = this.root.quaternion.clone().multiply(new THREE.Quaternion().setFromAxisAngle(axis, this.fighter.tumble));
       this.root.position.add(mid.clone().applyQuaternion(this.root.quaternion)).sub(mid.clone().applyQuaternion(q));
       this.root.quaternion.copy(q);
     }
     if (this.state === "rest" && !this.fighter) this.action?.setEffectiveTimeScale(MOVE_TUNE.animSpeed);
     this.mixer.timeScale = pace;
     this.bend.undo();
+    this.stitch.undo();
     this.mixer.update(dt);
+    this.knit();
     if (this.state !== "fall") this.keepFeetUp(dt, ground);
     this.root.updateMatrixWorld(true);
     /* 🕷 MOBSET: a land creature under water holds its breath, bubbles rising, then drowns (`breath.ts`). */
     if (!this.water && this.wet) { const head = this.body.getWorldPosition(new THREE.Vector3()); head.y += this.radius * 0.4; const top = this.wet.water(head.x, head.z); const d = this.breath.step(dt, top !== null && head.y < top, head, top, this.root.parent, this.size); if (d) this.hurt(d); }
     const foeAt = this.foe?.at() ?? null;
     this.headLook.apply(this.heading, foeAt ? foeAt.clone().setY(foeAt.y + this.foe!.radius() * 0.5) : this.lookAt?.() ?? this.lookSpot, dt * MOVE_TUNE.animSpeed);
+    if (this.headLook.yaw) this.stitch.rejoin(this.headLook.head);
     if (this.props.length) {
       const on = (this.mixer as unknown as { _actions: THREE.AnimationAction[] })._actions.filter((a) => a.isRunning()).map((a) => a.getClip());
       for (const o of this.props) { const n = THREE.PropertyBinding.sanitizeNodeName(o.name); o.visible = on.some((c) => c.tracks.some((t) => t.name.startsWith(`${n}.`))); }
@@ -1030,7 +1080,9 @@ export class Guest {
     this.root.position.copy(this.base);
     if (this.floor) this.root.position.y += this.lift * this.size;
     this.bend.undo();
+    this.stitch.undo();
     this.mixer.update(0);
+    this.knit();
     this.keepFeetUp(0, ground);
   }
   /** 🦶 GROUNDUP (tests): its contact gap on the pose drawn now. */
@@ -1040,6 +1092,16 @@ export class Guest {
   /** Its lowest contact's height above the ground under that part, after it was stood (tests: 0 = touching). */
   lastGap: number | null = null;
   private readonly bend: Bend;
+  /** 🐊 BITEFIGHT: a long body of loose parts (the croc's segments) joined again after every pose (`stitch.ts`). */
+  private readonly stitch: Stitch;
+  private knit() {
+    if (!this.stitch.on) return;
+    const m = this.mixer as unknown as { _actions: THREE.AnimationAction[]; _nActiveActions: number }, on = m._actions.slice(0, m._nActiveActions);
+    this.stitch.blend(on.map((a) => ({ clip: a.getClip(), time: a.time, weight: a.getEffectiveWeight() })));
+    this.stitch.apply();
+  }
+  /** 🐊 BITEFIGHT (tests): the widest opening between its body's loose parts now, in blocks (0 = whole). */
+  bodyGap(): { gap: number; at: string; pairs: number } { const c = chainOpening(this.stitch.chain), p = pairsOpening(this.stitch.pairs), w = p.gap > c.gap ? p : c; return { ...w, pairs: this.stitch.pairs.length }; }
   /** 🦶 GROUNDUP: the clip you pressed (or spawned it on): kept even where the world would pick another move. */
   private pressed = "";
   private readonly scenery = new Scenery();

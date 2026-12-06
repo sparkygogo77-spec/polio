@@ -357,7 +357,7 @@ function DeleteButton({ id, what, onDelete }: { id: string; what: string; onDele
  */
 function Emoji({ e, size, tone }: { e: string; size: number; tone?: string | null }) {
   if (!e) return null;
-  return <span data-manager-emoji="" data-chat-tone={tone ?? ""} aria-hidden className="inline-flex shrink-0 items-center justify-center" style={{ fontSize: size + 2, lineHeight: 1, padding: "2px 3px", borderRadius: 6, background: tone ? tint(tone, 0.3) : "rgba(255,255,255,.86)", boxShadow: tone ? `0 0 0 1px ${tone}` : "0 0 0 1px rgba(0,0,0,.3)", textShadow: "none", verticalAlign: "middle" }}>{iconOf(e)}</span>;
+  return <span data-manager-emoji="" data-chat-tone={tone ?? ""} aria-hidden className="inline-flex shrink-0 items-center justify-center" style={{ fontSize: size + 2, lineHeight: 1, padding: "2px 3px", borderRadius: 6, background: tone ? tint(tone, 0.3) : "transparent", boxShadow: tone ? `0 0 0 1px ${tone}` : "none", textShadow: "none", verticalAlign: "middle" }}>{iconOf(e)}</span>;
 }
 /** "🎛️ STAGE · Console stage", the emoji on its chip. */
 function NameLabel({ x, size, href }: { x: LaneChat; size: number; href?: string | null }) {
@@ -567,7 +567,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
     .map((n) => ({ ...n, words: scrub(priv, n.words) })), [chat, newest, full, cube, earlier, priv]);
   const leadKeys = (
     <>
-      {feeds.questions ? <QuestionsButton count={asks.length} words="" label={labelOf(chat)} onOpen={() => { if (q) onFold?.(); else if (newest) onAsk(newest.id); }} /> : null}
+      {/* 🔣 ICONSETS (J, 6 Dec: "no need for two question buttons"): the head button, next to the name, is the only one. */}
       {/* 💬 QHUB6 (J, 29 Nov 18:52: "duplicate cube buttons on each panel, keep the one in the top"): the cube is the head's only, next to the name. */}
     </>
   );
@@ -605,7 +605,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
   /* Shut, no housekeeping (INFOLINE, J: "without these lines that always mention merging"); open, every line. */
   const shutLines = feedLines.filter((l) => !isHousekeeping(l.words));
   const newsLine = shutLines.length || feedAsk
-    ? <FeedBox lines={shutLines} open={false} ask={feedAsk} onOpen={words ? () => setPast((p) => !p) : undefined} />
+    ? <FeedBox lines={shutLines} open={false} working={glow === "work"} ask={feedAsk} onOpen={words ? () => setPast((p) => !p) : undefined} />
     : <FeedLine chat={chat} priv={priv} age={age} say={act || calm} act={!!act} news={news} open={past} onOpen={words ? () => setPast((p) => !p) : undefined} />;
   const bar = (
     <>
@@ -685,7 +685,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
         <div data-chat-box="open" className="flex min-w-0 flex-col" style={{ gap: 4 }} onClick={(e) => e.stopPropagation()}>
           {/* 📡 FEEDLINE 3: open, the same feed whole (it scrolls, newest at the bottom), its PC use at its foot. */}
           <div style={chatTextStyle(textPrefs, 11 / 13)} data-card-terminal="" data-manager-pane-past={feedLines.length}>
-            <FeedBox lines={feedLines} open ask={feedAsk} maxHeight={TERMINAL_H + 60} tail={<li data-card-pills="" className="flex flex-wrap items-center gap-x-1.5 gap-y-1" style={{ marginTop: 3 }}>{pills}</li>} />
+            <FeedBox lines={feedLines} open working={glow === "work"} ask={feedAsk} maxHeight={TERMINAL_H + 60} tail={<li data-card-pills="" className="flex flex-wrap items-center gap-x-1.5 gap-y-1" style={{ marginTop: 3 }}>{pills}</li>} />
           </div>
           {bar}
           {said ? <div data-manager-said="" role="status" style={{ fontSize: 10.5, color: DIM }}>{said}</div> : null}
@@ -747,7 +747,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
     </>
   );
   const frame: React.CSSProperties = {
-    boxSizing: "border-box", borderRadius: RING.paneRadius, border: `${RING.pane + 1}px solid ${rimPrefs.on ? `${colour}55` : colour}`, padding: full ? "10px 12px 10px" : "7px 12px",
+    boxSizing: "border-box", borderRadius: RING.paneRadius, border: `${RING.pane + 1}px solid ${colour}`, padding: full ? "10px 12px 10px" : "7px 12px",
     display: "flex", flexDirection: "column", gap: 4, flexShrink: 0, ["--pane-tone" as string]: kitTone ?? "#f6f1ff",
     boxShadow: shown ? `0 0 0 2px #fff, 0 0 22px ${colour}` : "0 2px 5px rgba(0,0,0,.5)",
   };
