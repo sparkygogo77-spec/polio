@@ -69,6 +69,8 @@ export class PlaceWorld {
   waterAt(x: number, z: number): number | null { return this.world.waterAt(x, z); }
   /** Inside the place (with a margin), so walkers turn back at its edge. */
   inside(x: number, z: number, margin = 2): boolean { return this.world.inside(x, z, margin); }
+  /** 🧹 SANDFIX: is this spot on the place's drawn ground? */
+  onMap(x: number, z: number): boolean { return this.world.inside(x, z, 0); }
   nearestWater(x: number, z: number, deep = 2): [number, number] | null { return this.world.nearestWater(x, z, deep); }
   nearestDry(x: number, z: number): [number, number] { return this.world.nearestDry(x, z); }
 

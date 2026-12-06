@@ -1,0 +1,27 @@
+{
+  "commit": "lane",
+  "at": "2026-12-06T15:30:00Z",
+  "added": [
+    {
+      "words": "The sandbox runs lighter: the shadows are drawn about 20 times a second instead of every frame, a paused sandbox no longer redraws the world, and the name tags and the map do less work",
+      "where": "[data-model-canvas]",
+      "open": [],
+      "in": "The sandbox (any model view with a world)",
+      "explain": "You said the sandbox was laggy even with few creatures."
+    },
+    {
+      "words": "Fish are only set out and kept inside the drawn map, none out in the empty space beyond it",
+      "where": "[data-model-canvas]",
+      "open": [],
+      "in": "A sandbox with water",
+      "explain": "You circled small things floating off the map."
+    },
+    {
+      "words": "The Dark Lantern opened from the sandbox plays its glow on a loop by itself (rest, charge, climax, fade), at the strength you set",
+      "where": "[data-model-canvas]",
+      "open": [],
+      "in": "The sandbox, dark_lantern",
+      "explain": "You could not watch the glow animation in the sandbox."
+    }
+  ]
+}
