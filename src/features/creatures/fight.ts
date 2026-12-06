@@ -16,9 +16,12 @@
 
 import { GROUND_FRICTION, AIR_FRICTION, GRAVITY, AIR_DRAG_Y, TPS, hitDamage, knockback, mcFallDamage, mcStatsFor, meleeKnock, throughIframes, type McStats } from "./mc.ts";
 import { TUNE } from "./senses.ts";
+import { CHARGE_MOST, DOWN_S, GETUP_S, MAKE_ROOM_S, chargeFor, chargeRoomOf, chargeSpeedOf, flightOf, heightAt, rollAt, type ChargeSpec, type Flight } from "./charge.ts";
 import { bodyGap, closeOn, nearFlesh, partToBody, separateBodies, worldCaps, type Cap, type V3c } from "./sensesContact.ts";
 
-export type Phase = "approach" | "circle" | "windup" | "strike" | "recover" | "backoff" | "stagger" | "dead";
+export type Phase = "approach" | "circle" | "windup" | "strike" | "recover" | "backoff" | "stagger" | "dead"
+  /* 🎬 MOBMOVE2: the run-up and its impact; thrown, lying where it crashed, getting up. */
+  | "charge" | "impact" | "launched" | "down" | "getup";
 export type Fighter = {
   id: string;
   x: number; z: number;
@@ -62,11 +65,15 @@ export type Fighter = {
   gy?: number;
   /** 🥊 CONTACT: time left it keeps its grip after a hit landed (it stays on the other's body: a bite, a coil, a clinch). */
   hold?: number;
+  /** 🎬 MOBMOVE2: how it charges (none: it doesn't), whether this attack is a charge, its throw, its roll (radians). */
+  charger?: ChargeSpec; charging?: boolean; air?: Flight; tumble?: number;
   /** 🥊 CONTACT: it grips what it strikes (a jaw, fang, pincer, a coil): it keeps hold, and its blow does not throw the other up. */
   grips?: boolean;
 };
 export type FightEvent =
-  | { kind: "hit"; from: string; to: string; at: [number, number]; at3?: V3c; grip?: boolean; gap: number; damage: number; knock: number; dir: [number, number]; mass: number; speed: number; blocked: boolean; crit?: boolean; arrow?: boolean }
+  | { kind: "hit"; from: string; to: string; at: [number, number]; at3?: V3c; grip?: boolean; gap: number; damage: number; knock: number; dir: [number, number]; mass: number; speed: number; blocked: boolean; crit?: boolean; arrow?: boolean; launch?: { up: number; back: number } }
+  /* 🎬 MOBMOVE2: a thrown body crashes down (dust and shake; 🐘 MOBMASS can throw its dirt blocks from here). */
+  | { kind: "land"; from: string; at: [number, number]; mass: number; speed: number }
   | { kind: "fall"; from: string; to: string; at: [number, number]; damage: number; blocks: number }
   | { kind: "dodge"; from: string; to: string; at: [number, number] }
   | { kind: "whiff"; from: string; to: string; at: [number, number] }
@@ -94,6 +101,15 @@ export const accelOf = (mass: number) => 10 / (1 + cbrt(mass));
 export function knockOf(striker: number, target: number, power = 1): number {
   return clamp(9 * power * (striker / (striker + target)) * (0.6 + 0.4 * cbrt(striker)), 0, 14);
 }
+/** 🎬 MOBMOVE2: the throw of a hit: up and back by `knockOf` (the hitter's mass against the target's) and its speed. */
+export function launchOf(striker: number, target: number, speed: number): { up: number; back: number } {
+  const v = knockOf(striker, target, 0.6 + 0.4 * clamp(Math.abs(speed) / 8, 0, 1));
+  return { up: clamp(v * 0.8, 3, 9), back: clamp(v * 0.5, 1.5, 7) };
+}
+/** A hitter this many times heavier throws its target even without a charge. */
+export const THROWS_AT = 3;
+/** A charge throws one up to twice the charger's own mass; a far heavier one only staggers. */
+export const CHARGE_THROWS_AT = 0.5;
 /** How far it stands off while it circles (the gap between bodies). */
 export const rangeOf = (r: number) => 0.6 + 0.3 * r;
 
@@ -128,7 +144,7 @@ export function makeFighter(o: { id: string; x: number; z: number; heading?: num
     id: o.id, x: o.x, z: o.z, heading: o.heading ?? 0, speed: 0, vx: 0, vz: 0, r: o.r, mass, hp: o.hp ?? maxHp, maxHp,
     walk: Math.max(0, o.walk), phase: "approach", t: 0, fear: clamp(o.fear ?? 0.2, 0, 1), anger: clamp(o.anger ?? 0.5, 0, 1),
     circleDir: rand() < 0.5 ? 1 : -1, telegraph: 0, feint: 0, strideLeft: 0.9 + 0.9 * o.r, lunge: 0,
-    mc, scale: scaleOf(o.r, mc), y: 0, vy: 0, onGround: true, peak: 0, inv: 0, lastDmg: 0, lastTaken: 0, acc: 0,
+    mc, scale: scaleOf(o.r, mc), charger: chargeFor(o.name ?? o.id), y: 0, vy: 0, onGround: true, peak: 0, inv: 0, lastDmg: 0, lastTaken: 0, acc: 0,
   };
 }
 
@@ -197,7 +213,17 @@ const turnTo = (from: number, to: number) => { let d = (to - from) % (Math.PI * 
  */
 export function stepFight(f: Fighter, foe: Fighter, dt: number, rand: () => number = Math.random): FightEvent[] {
   const out: FightEvent[] = [];
-  if (f.phase === "dead" || dt <= 0) return out;
+  if (dt <= 0) return out;
+  /* 🎬 MOBMOVE2: thrown: it flies its arc (even when the blow killed it) and crashes. */
+  if (f.air) { fly(f, dt, out); return out; }
+  if (f.phase === "dead") return out;
+  if (f.phase === "down" || f.phase === "getup") {
+    f.t -= dt; f.speed = 0; f.inv = Math.max(0, f.inv - dt);
+    if (f.phase === "down" && f.t <= 0) { f.phase = "getup"; f.t = GETUP_S; }
+    else if (f.phase === "getup" && f.t <= 0) { f.phase = "recover"; f.t = 0.25; }
+    f.tumble = f.phase === "down" ? Math.PI / 2 : f.phase === "getup" ? (Math.PI / 2) * (f.t / GETUP_S) : 0;
+    return out;
+  }
   const dx = foe.x - f.x, dz = foe.z - f.z;
   /* 👁 SENSES: how far it is from striking distance (its part to the other's body, as if it faced it). */
   const gap = closeGap(f, foe);
@@ -208,7 +234,32 @@ export function stepFight(f: Fighter, foe: Fighter, dt: number, rand: () => numb
   f.inv = Math.max(0, f.inv - dt);
   if (f.hold) f.hold = f.phase === "recover" ? Math.max(0, f.hold - dt) : 0;
   if (foe.phase === "dead") { f.phase = "recover"; f.t = Math.max(f.t, 0.5); }
+  /* 🎬 MOBMOVE2: with room for a run-up, a charger charges instead of walking in. */
+  if (f.charger && f.phase === "approach" && foe.phase !== "dead" && f.walk > 0 && gap >= chargeRoomOf(f.r) && gap <= chargeSpeedOf(f.walk) * CHARGE_MOST * 0.8) {
+    f.phase = "windup"; f.charging = true; f.t = f.charger.wind; f.telegraph = 0; f.feint = 0;
+  }
   switch (f.phase) {
+    case "charge": {
+      /* The run-up: flat out at it; the footfalls go out as steps (the shake). */
+      wantSpeed = chargeSpeedOf(f.walk); turnK = 1.2; accelK = 3;
+      const hit = contactOf(f, foe);
+      if (f.charger?.leaps && gap <= Math.max(1, 1.5 * f.r)) {
+        f.charging = false; f.phase = "windup"; f.t = 0;
+      } else if (hit.gap <= Math.max(reachNow(f), f.speed * dt)) {
+        const e = resolveStrike(f, foe, Math.max(0, hit.gap), rand, true);
+        if (e.kind === "hit") e.at3 = hit.at.map((v) => Math.round(v * 1000) / 1000) as V3c;
+        out.push(e);
+        f.speed = 0; f.charging = false; f.phase = "impact"; f.t = f.charger!.impact;
+      } else if (f.t <= 0) {
+        out.push({ kind: "whiff", from: f.id, to: foe.id, at: [f.x, f.z] });
+        f.charging = false; f.phase = "recover"; f.t = f.charger!.recover;
+      }
+      break;
+    }
+    case "impact":
+      wantSpeed = 0; turnK = 0; accelK = 4;
+      if (f.t <= 0) { f.phase = "recover"; f.t = f.charger?.recover ?? 0.5; }
+      break;
     case "approach":
       wantSpeed = f.walk * (gap > range * 3 ? 1 : 0.7);
       if (gap <= range * 1.1) {
@@ -230,8 +281,9 @@ export function stepFight(f: Fighter, foe: Fighter, dt: number, rand: () => numb
     case "windup":
       /* Faces it and draws back (the clip draws back; the body holds still): the telegraph. */
       turnK = 1.6; wantSpeed = 0;
-      f.telegraph = clamp(1 - f.t / wind, 0, 1);
-      if (f.t <= 0) {
+      f.telegraph = clamp(1 - f.t / (f.charging ? f.charger!.wind : wind), 0, 1);
+      if (f.t <= 0 && f.charging) { f.phase = "charge"; f.t = CHARGE_MOST; f.telegraph = 0; }
+      else if (f.t <= 0) {
         f.phase = "strike"; f.telegraph = 1;
         const lungeT = 0.22 + 0.08 * cbrt(f.mass);
         f.t = lungeT;
@@ -265,14 +317,16 @@ export function stepFight(f: Fighter, foe: Fighter, dt: number, rand: () => numb
     case "recover":
       wantSpeed = 0; turnK = 0.6;
       if (f.t <= 0 && foe.phase !== "dead") {
-        if (f.anger + rand() * 0.35 >= f.fear + 0.1) { f.phase = gap > range * 1.5 ? "approach" : "circle"; f.t = 0.3 + rand() * 0.8; f.circleDir = rand() < 0.5 ? 1 : -1; }
+        /* 🎬 MOBMOVE2: a heavy charger goes back for a run-up. */
+        if (f.charger && !f.charger.leaps && gap < chargeRoomOf(f.r)) { f.phase = "backoff"; f.t = MAKE_ROOM_S; }
+        else if (f.anger + rand() * 0.35 >= f.fear + 0.1) { f.phase = gap > range * 1.5 ? "approach" : "circle"; f.t = 0.3 + rand() * 0.8; f.circleDir = rand() < 0.5 ? 1 : -1; }
         else { f.phase = "backoff"; f.t = 0.8 + rand() * 0.8; }
       }
       break;
     case "backoff":
       /* Arcs away, then comes again. */
       want = toFoe + Math.PI - f.circleDir * 0.7; wantSpeed = f.walk * 0.6;
-      if (f.t <= 0) { f.phase = "approach"; f.fear = Math.max(0, f.fear - 0.1); }
+      if (f.t <= 0 || (f.charger && !f.charger.leaps && gap >= chargeRoomOf(f.r) * 1.15)) { f.phase = "approach"; f.fear = Math.max(0, f.fear - 0.1); }
       break;
     case "stagger":
       /* Knocked: no control while it is carried; then it recovers. */
@@ -287,6 +341,17 @@ export function stepFight(f: Fighter, foe: Fighter, dt: number, rand: () => numb
   }
   move(f, want, wantSpeed, dt, turnK, accelK, out);
   return out;
+}
+
+/** 🎬 MOBMOVE2: one step of a thrown body: along its arc, rolling, until it crashes and lies there. */
+function fly(f: Fighter, dt: number, out: FightEvent[]) {
+  const a = f.air!, step = Math.min(dt, a.time - a.t);
+  a.t += step; f.x += a.vx * step; f.z += a.vz * step;
+  f.y = heightAt(a, a.t); f.tumble = rollAt(a, a.t); f.onGround = false; f.speed = 0;
+  if (a.t < a.time - 1e-6) return;
+  f.air = undefined; f.y = 0; f.vy = 0; f.vx = f.vz = 0; f.peak = 0; f.onGround = true; f.tumble = Math.PI / 2;
+  if (f.phase !== "dead") { f.phase = "down"; f.t = DOWN_S; }
+  out.push({ kind: "land", from: f.id, at: [f.x, f.z], mass: f.mass, speed: a.vy });
 }
 
 /** Turns toward `want` and eases its speed toward `wantSpeed`, by its weight; carried by any knockback; counts strides. */
@@ -325,8 +390,8 @@ function move(f: Fighter, want: number, wantSpeed: number, dt: number, turnK: nu
 }
 
 /** A strike that touched: the foe dodges (small and afraid), blocks (big and angry), or takes it. */
-function resolveStrike(f: Fighter, foe: Fighter, gap: number, rand: () => number): FightEvent {
-  const ready = foe.phase !== "windup" && foe.phase !== "strike" && foe.phase !== "stagger" && foe.phase !== "dead";
+function resolveStrike(f: Fighter, foe: Fighter, gap: number, rand: () => number, charged = false): FightEvent {
+  const ready = !["windup", "strike", "stagger", "dead", "charge", "launched", "down", "getup"].includes(foe.phase);
   const nx = (foe.x - f.x), nz = (foe.z - f.z), n = Math.max(1e-6, Math.hypot(nx, nz));
   const dir: [number, number] = [nx / n, nz / n];
   const at: [number, number] = [f.x + dir[0] * (n - foe.r), f.z + dir[1] * (n - foe.r)];
@@ -337,7 +402,8 @@ function resolveStrike(f: Fighter, foe: Fighter, gap: number, rand: () => number
     if (rand() < dodge) return { kind: "dodge", from: f.id, to: foe.id, at };
   }
   const crit = !f.onGround && f.vy < 0;
-  return { kind: "hit", from: f.id, to: foe.id, at: f.tip || foe.body ? tipOf(f) : at, gap, damage: Math.round(hitDamage(f.mc.damage, crit, foe.mc.armor, foe.mc.toughness) * TUNE.damage * 100) / 100, knock: hitKnock(f.mc.attackKb, f.mass, foe.mass, f.speed, f.walk), dir, mass: f.mass, speed: f.speed, blocked: false, crit };
+  const launch = !f.grips && f.mass >= foe.mass * (charged ? CHARGE_THROWS_AT : THROWS_AT) ? launchOf(f.mass, foe.mass, f.speed) : undefined;
+  return { kind: "hit", launch, from: f.id, to: foe.id, at: f.tip || foe.body ? tipOf(f) : at, gap, damage: Math.round(hitDamage(f.mc.damage, crit, foe.mc.armor, foe.mc.toughness) * TUNE.damage * 100) / 100, knock: hitKnock(f.mc.attackKb, f.mass, foe.mass, f.speed, f.walk), dir, mass: f.mass, speed: f.speed, blocked: false, crit };
 }
 
 /**
@@ -351,6 +417,18 @@ export function takeHit(t: Fighter, e: Extract<FightEvent, { kind: "hit" }>): bo
   t.inv = r.left; t.lastDmg = r.last; t.lastTaken = r.take;
   if (r.take <= 0) return false;
   t.hp = Math.max(0, Math.round((t.hp - r.take) * 100) / 100);
+  /* 🎬 MOBMOVE2: a charge is not stopped by a lighter one's blow; one already thrown or down is not knocked again. */
+  if ((t.charging && e.mass < t.mass) || t.air || t.phase === "down" || t.phase === "getup") {
+    if (t.hp <= 0) { t.phase = "dead"; t.speed = 0; return true; }
+    return false;
+  }
+  t.charging = false;
+  if (e.launch && r.knock) {
+    t.air = flightOf(e.dir, e.launch.up, e.launch.back);
+    t.vx = t.vz = t.vy = 0; t.speed = 0; t.telegraph = 0; t.onGround = false; t.hold = 0;
+    t.phase = t.hp <= 0 ? "dead" : "launched";
+    return t.hp <= 0;
+  }
   if (r.knock) {
     const k = t.scale * TPS, v = knockback([t.vx / k, t.vy / k, t.vz / k], e.dir[0], e.dir[1], e.knock, t.mc.kbRes, t.onGround);
     /* 👁 SENSES (J, 21:10: "the titanaboa sent it insanely far"): never slides further than KNOCK_SLIDE of its own radius. */

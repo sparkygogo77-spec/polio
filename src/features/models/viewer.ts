@@ -11,6 +11,7 @@
  */
 import { hurtRed, type V3 } from "@/features/hub/simRules";
 import { rng, sortClips } from "@/features/creatures/life";
+import { MOVE_TUNE } from "@/features/creatures/moveTune";
 import { seeded, type Vec } from "@/features/hub/shatter";
 import * as THREE from "three";
 import { type PartPalette } from "./partPalette";
@@ -294,7 +295,7 @@ export class ModelStage {
       if (this.pingMark) this.stepPing(real);
       if (this.guests.length) this.cullFar();
       /* 🌊 SIMVIEW3: its head turns to face you (or what it fights); the fish school round it. */
-      if (this.world && this.mainHead && this.life && !this.paused) { this.root?.updateMatrixWorld(true); const foe = this.mainTask?.foe.at(); this.mainHead.apply(this.life.heading, foe ?? this.gazeOf("main") ?? this.mainLook, real); }
+      if (this.world && this.mainHead && this.life && !this.paused) { this.root?.updateMatrixWorld(true); const foe = this.mainTask?.foe.at(); this.mainHead.apply(this.life.heading, foe ?? this.gazeOf("main") ?? this.mainLook, real * MOVE_TUNE.animSpeed); }
       if (this.thoughts) this.drawThoughts();
       if (this.fish && !this.paused) this.stepFishNow(real);
       /* Drawn only when something moved: a pass of two thousand meshes would otherwise hold the page every frame. */

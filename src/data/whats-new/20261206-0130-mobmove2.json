@@ -1,0 +1,21 @@
+{
+  "commit": "lane",
+  "at": "2026-12-06T01:30:00Z",
+  "added": [
+    {
+      "words": "In a sandbox fight the mammoth, shark and spider charge: a tell, a run-up, the hit, then a recovery",
+      "where": "canvas",
+      "open": [],
+      "in": "Sandbox",
+      "explain": "Their footfalls shake the camera as they run, when shake is on."
+    },
+    {
+      "words": "A charge, or a hit from something far heavier, throws the target: it flies, rolls, crashes in a puff of dust and gets back up",
+      "where": "canvas",
+      "open": [],
+      "in": "Sandbox",
+      "explain": "The first model in the sandbox is not thrown yet."
+    }
+  ],
+  "removed": []
+}
