@@ -125,7 +125,9 @@ import { FeedKey, FeedLine, useFeedPicks, useFeeds } from "./panel/FeedLine";
 import { calmLine, isHousekeeping, plainWords, runningLine } from "./panel/feedWords";
 import { newsOf } from "./panel/ticker";
 import { InfoLine } from "./panel/InfoLine";
-import { ChatLine, ChatTextKey, chatTextStyle, keepMine, readMine, useChatTextPrefs } from "./panel/ChatText";
+import { ChatLine, ChatTextBar, ChatTextKey, chatTextStyle, keepMine, readMine, useChatTextPrefs } from "./panel/ChatText";
+import { useRunMb } from "./running/useRunMb";
+import { mbWords } from "./running/running";
 import { MERGE_COLOUR, mergeState, useMergePress, wentLive, type MergeState } from "./panel/merge";
 import { VerdictButtons } from "@/features/verdict/VerdictButtons";
 import { pickAnswer } from "@/features/verdict/verdictRules";
@@ -627,10 +629,13 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
           </form>
     </>
   );
+  /* 🖥 CPANEL6 (J, 6 Dec: "i want the MB information to run in each chat"): this chat program's memory, live. */
+  const mbNow = useRunMb(chat.id);
   const meta = (
           <>
           <div data-manager-meta="" className="flex flex-wrap items-center gap-x-1.5 gap-y-1" onClick={(e) => e.stopPropagation()}>
             {feeds.model ? <ModelChip chat={chat} asked={asked} priv={priv} onAsk={onModel} /> : null}
+            {mbNow !== null ? <span data-manager-mb={Math.round(mbNow)} title="This chat's program memory on this PC" className="shrink-0 rounded font-bold" style={{ height: 18, padding: "0 6px", fontSize: 10.5, lineHeight: "16px", color: "#c9f7ff", background: "rgba(0,0,0,.35)", border: "1px solid rgba(120,220,255,.45)" }}>{mbWords(mbNow)}</span> : null}
             {/* Mark 43: End this chat: its orb leaves the ring at once; the coordinator stops or retires it. */}
             {onEnd ? <button type="button" data-manager-end={chat.id} title="End this chat: it leaves the ring at once (to the archive, not erased); the coordinator stops or retires it" onClick={(e) => { e.stopPropagation(); onEnd(); }}
               className="shrink-0 rounded font-bold" style={{ height: 18, padding: "0 6px", fontSize: 10.5, color: "#ffd0d0", background: "rgba(0,0,0,.35)", border: "1px solid rgba(255,140,140,.55)" }}>End</button> : null}
@@ -2165,6 +2170,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     <ProductsPage coord={col.coord} feed={feed} colour={cc} priv={priv} base={base || undefined} onBack={() => setProducts(false)} style={{ flex: 1, minHeight: 0 }} />
                   </div>
                 ) : null}
+                {/* 🖥 CPANEL6 (J, 6 Dec: "customization settings whenever an interface is open ... always on the screen"): the chat text's size, font and sides, big buttons, always at the column's head: no right-click to reach it. */}
+                <ChatTextBar tone="#9fe3ff" />
                 <div data-manager-column-body="" data-fifth={isDocked ? "" : undefined} hidden={isDocked && (products || filesOpen || settingsHere)} aria-hidden={isDocked && termOpen ? true : undefined} className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto" style={{ padding: RING.pad, paddingBottom: isDocked ? (termOpen ? TERM_LINE_H + RING.pad : `calc(var(--void-h, ${TERM_LINE_H}px) + ${RING.pad}px)`) : RING.pad }}>
                   {q && feed ? (
                     <QuestionPage key={q.id} d={q} at={Math.max(0, qList.indexOf(q))} of={Math.max(1, qList.length)} label={page?.kind === "question" ? page.label : ""} who={chatsAbout(feed, q.about)[0] ? labelOf(chatsAbout(feed, q.about)[0]!) : ""} chat={chatsAbout(feed, q.about)[0]} now={now} width={colW - 2 * (RING.outer + RING.inner + RING.pad)}
