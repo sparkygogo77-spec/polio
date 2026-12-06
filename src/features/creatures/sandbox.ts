@@ -38,6 +38,11 @@ type SandboxState = {
   setMain: (url: string) => void;
   select: (id: string) => void;
   clear: () => void;
+  /** 🧪 SANDBOXQ: every take of a round side by side in this sandbox (one row, same angle), for comparing. */
+  compareTakes: (takes: { name: string; url: string }[]) => void;
+  /** 🧪 SANDBOXQ: guests still being laser-traced in, by id, with the time they arrived. */
+  arriving: Record<string, number>;
+  markArrived: (id: string) => void;
   /** a view stepped to another file under a new id: its scene goes with it */
   carry: (from: string, to: string) => void;
   /** J changed a pick on the stage or in the pane (only what changed) */
@@ -97,7 +102,7 @@ export const useSandbox = create<SandboxState>((set, get) => {
       picks: { seed: f.seed, place: f.place, worldSize: sc.world.size, tune: f.tune, shake: f.shake, senses: f.senses, camera: f.camera }, rev: get().rev + 1 });
   };
   return {
-    sceneId: null, view: null, name: "", main: null, guests: [], selected: "main", picks: NO_PICKS, rev: 0, creatures: [],
+    sceneId: null, view: null, name: "", main: null, guests: [], selected: "main", picks: NO_PICKS, rev: 0, creatures: [], arriving: {},
     bind: (view, url, name) => {
       const s = get(), store = kv();
       if (s.view === view && s.sceneId) {
@@ -139,6 +144,20 @@ export const useSandbox = create<SandboxState>((set, get) => {
     setMain: (url) => put({ main: url }),
     select: (id) => put({ selected: id }),
     clear: () => put({ guests: [], selected: "main" }),
+    compareTakes: (takes) => {
+      const s = get();
+      if (!s.main) return;
+      const guests: Member[] = [...s.guests];
+      const arriving = { ...s.arriving };
+      for (const t of takes) {
+        if (sameModel(t.url, s.main) || guests.some((g) => sameModel(g.url, t.url))) continue;
+        const id = freshId(t.url, guests.map((x) => x.id));
+        guests.push({ id, name: t.name, url: t.url });
+        arriving[id] = Date.now();
+      }
+      put({ guests, arriving });
+    },
+    markArrived: (id) => { const { [id]: _gone, ...rest } = get().arriving; set({ arriving: rest }); },
     carry: (from, to) => {
       const s = get(), store = kv();
       if (s.view !== from || !s.sceneId) return;
@@ -175,3 +194,5 @@ export const useSandbox = create<SandboxState>((set, get) => {
 
 /** A scene from the Helper put back in this browser (Open shows it then). */
 export function keepScene(sc: Scene) { const store = kv(); if (store) try { putScene(store, sc); } catch { /* full */ } }
+
+export { sideBySide, laserProgress, laserPlane, cycle, grounded, arrive } from "@/features/models/takeLayout";
