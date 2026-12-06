@@ -42,11 +42,12 @@ export function Minimap({ stage, urls, onPick, style }: { stage: () => ModelStag
     if (st) setOutlines(st, saved.rims);
   }, [stage, saved.rims]);
   React.useEffect(() => {
-    let alive = true;
+    let alive = true, lastKey = "";
     const step = () => {
       if (!alive) return;
       const st = stage();
-      if (st) { stepOutlines(st); setNow(minimapNow(st)); }
+      /* 🧹 SANDFIX: the map is drawn again only when its numbers changed (a paused sandbox re-drew the whole svg four times a second). */
+      if (st) { stepOutlines(st); const n = minimapNow(st), k = JSON.stringify(n); if (k !== lastKey) { lastKey = k; setNow(n); } }
     };
     step();
     const t = window.setInterval(step, 250);
