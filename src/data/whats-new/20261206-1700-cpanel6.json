@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-06T17:00:00Z",
+  "added": [
+    {
+      "words": "Every column of your C-Panel now has the chat text controls always on show (size, font, sides) with big buttons, a rounder default chat font, and each chat pane shows its own memory in MB",
+      "where": "[data-chat-text-bar]",
+      "open": ["[data-agents-key]"],
+      "in": "Builder → the Agents key (the C-Panel), top of each column",
+      "explain": "Pick Round or Clear for a nicer font. The ⋯ menu now stays on screen, and an Interface's board scrolls up and down with the plain wheel."
+    }
+  ],
+  "removed": []
+}

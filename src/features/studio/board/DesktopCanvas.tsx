@@ -939,6 +939,13 @@ export function DesktopCanvas() {
       /* Straight down (every mouse wheel): the pane's, untouched: no
          preventDefault, no clamp, no handover. Falling through to the
          browser is the fix. */
+      /* 🖥 CPANEL6 (J, 6 Dec: "scrolling up and down with my scroll wheel doesnt go up and down like it should"): an Interface's board stands in a pane as tall as itself (nothing to scroll), so its plain wheel moves the board by its pan, down and up (Shift: sideways). A list or text box under the pointer that still scrolls keeps its wheel. */
+      if (liftRef.current.on && (d.x || d.y) && !ownScroller(e.target, el, d.x, d.y)) {
+        e.preventDefault();
+        const s2 = useStudio.getState();
+        s2.setPan({ x: s2.pan.x - d.x, y: s2.pan.y - d.y });
+        return;
+      }
       if (!d.x) return;
       /* 📐 FIT: an Interface's pane scrolls across on its own (Shift turns the wheel sideways in the browser). */
       if (interfaceOpen()) return;

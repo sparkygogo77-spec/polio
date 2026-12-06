@@ -132,6 +132,14 @@ const KEEPS_OPEN = "[data-topbar-more], [data-topbar-more-toggle], [data-radix-p
  */
 function MoreFold({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = React.useState(false);
+  /* 🖥 CPANEL6 (J, 6 Dec: the ⋯ forced a bottom scroll bar, half off screen): the popup is fixed to the window's right edge, never wider than it. */
+  const wrapRef = React.useRef<HTMLDivElement>(null);
+  const [top, setTop] = React.useState(44);
+  React.useEffect(() => {
+    if (!open) return;
+    const r = wrapRef.current?.getBoundingClientRect();
+    if (r) setTop(Math.round(r.bottom + 4));
+  }, [open]);
   React.useEffect(() => {
     if (!open) return;
     const off = (e: PointerEvent) => { if (!(e.target as Element | null)?.closest?.(KEEPS_OPEN)) setOpen(false); };
@@ -139,14 +147,14 @@ function MoreFold({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("pointerdown", off, true);
   }, [open]);
   return (
-    <div data-topbar-more-wrap="" className="relative mx-auto flex shrink-0 items-center">
+    <div ref={wrapRef} data-topbar-more-wrap="" className="relative mx-auto flex shrink-0 items-center">
       <Tooltip content={open ? "Fold the tools" : "Every other tool"}>
         <Button variant={open ? "subtle" : "ghost"} size="icon" data-topbar-more-toggle="" aria-label="More" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
           <MoreHorizontal />
         </Button>
       </Tooltip>
-      <div data-topbar-more="" data-open={open ? "" : undefined} role="group" aria-label="Every other tool"
-        className={cn("absolute left-1/2 top-full z-[80] mt-1 -translate-x-1/2 w-[min(760px,96vw)] flex-col gap-2 rounded-lg border border-border bg-panel p-2 shadow-lg", open ? "flex" : "hidden")}>
+      <div data-topbar-more="" data-open={open ? "" : undefined} role="group" aria-label="Every other tool" style={{ top: top }}
+        className={cn("fixed right-2 z-[80] w-[min(760px,calc(100vw-16px))] max-h-[calc(100vh-56px)] overflow-y-auto overflow-x-hidden flex-col gap-2 rounded-lg border border-border bg-panel p-2 shadow-lg", open ? "flex" : "hidden")}>
         <div className="flex flex-wrap items-center gap-1">{children}</div>
         <div data-topbar-more-tools="" className="flex flex-wrap items-center gap-1 empty:hidden" />
       </div>
