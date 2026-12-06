@@ -1006,7 +1006,13 @@ function CubePage({ feed, chat, asks: waiting, onAsk, base, away, picked = null,
   return (
     <article data-manager-cube-page={chat.id} className="flex flex-col gap-2" style={{ color: INK }}>
       <div className="flex items-center gap-2"><button type="button" data-manager-back="" style={small} onClick={onBack}>◂ Back to the chats</button><span data-manager-cube-owner="" style={{ fontSize: 11.5, color: SOFT }}>To look at · <NameLabel x={chat} size={11} /></span></div>
-      {/* 💬 CARDLINE item 3: the "Looks right" confirmation checks are gone (cubeOf no longer gathers them). */}
+      {/* 💬 CARDLINE item 3: the "Looks right" confirmation checks are gone; 🧪 SANDBOXQ 3: a lane's own try list (a jar, Blender takes) shows here as things to try. */}
+      {checks.length ? (
+        <Block kind="lantern" seed={`try-${chat.id}`} at={0} data-manager-tries={checks.length} className="flex flex-col gap-1 rounded-lg" style={{ padding: "9px 12px" }}>
+          <b style={{ fontSize: 12.5 }}>To try ({checks.length})</b>
+          {checks.map((c) => <span key={c.id} data-manager-try={c.id} style={{ fontSize: 12, lineHeight: 1.35 }}>✓ {c.what}</span>)}
+        </Block>
+      ) : null}
       {/* 🔀 SWAP (J, 7:55 pm: "they should match the one open … the images also shouldnt stay within the coordinator panel"):
           docked, a round is one line here and opens in place of the board, the same view as everywhere else. */}
       {away && stack && boxes.length ? <QuestionStack boxes={boxes} open={stack.pinned} onPreview={stack.onPreview} onOpen={(id) => { const sl = boxSlides.get(id); if (sl) stack.onOpen(sl); }}

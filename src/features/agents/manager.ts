@@ -262,7 +262,8 @@ export function isAbout(chat: LaneChat, lane: string): boolean {
 export function cubeOf(feed: LanesFeed, chat: LaneChat): { checks: Check[]; rounds: PictureRound[]; count: number } {
   /* 💬 CARDLINE item 3 (J, 29 Nov 2026, via WORKSPACE's plan): no "does it look right" confirmation checks; a chat that
      wants J's eyes asks a question or posts a round. Checks in lanes.json stay on file but no longer reach a cube. */
-  const checks: Check[] = [];
+  /* 🧪 SANDBOXQ 3: only the lanes' own try lists (`try:` ids, from handovers/open/<lane>-try.json) reach a cube: creations the Builder never shows. */
+  const checks: Check[] = (feed.checks ?? []).filter((c) => c.id.startsWith("try:") && !c.checked && isAbout(chat, c.lane));
   const rounds = (feed.rounds ?? []).filter((r) => !r.chosen && isAbout(chat, r.lane));
   return { checks, rounds, count: checks.length + rounds.length };
 }

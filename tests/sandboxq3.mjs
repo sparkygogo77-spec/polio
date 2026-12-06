@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+const T = await import("../helper/server/tries.ts");
+const c = T.triesFromText("modmobs", '[{"try":"Summon it","expect":"It stands"},{"try":"Walk"},{"nope":1}]');
+assert.equal(c.length, 2);
+assert.equal(c[0].id, "try:modmobs:1");
+assert.match(c[0].what, /expect: It stands/);
+assert.equal(T.triesFromText("x", "not json").length, 0);
+assert.match(fs.readFileSync("helper/server/lanes.ts", "utf8"), /triesOf\(join\(dirname\(at\.file\), "open"\)\)/);
+assert.match(fs.readFileSync("src/features/agents/manager.ts", "utf8"), /startsWith\("try:"\)/);
+assert.match(fs.readFileSync("src/features/agents/AgentsManager.tsx", "utf8"), /data-manager-tries/);
+console.log("sandboxq3 ok");
