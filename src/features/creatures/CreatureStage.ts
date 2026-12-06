@@ -333,7 +333,9 @@ export class CreatureStage {
     const clips = this.look === "clips" && !!this.lib;
     if (clips && !r.clip) { r.clip = new ClipBody(this.lib!); this.scene.add(r.clip.holder); }
     if (!clips && r.clip) { r.clip.dispose(); r.clip = undefined; }
-    if (r.clip) { r.clip.holder.position.copy(V(c.pos)); r.clip.holder.quaternion.copy(q); r.clip.update(c, dt); }
+    /* 🦵 LEGFIX: (right, up, forward) is a mirror, not a turn: the clip spider is turned by (left, up, forward), so its
+       head points where it walks and its left legs are on its left (it was drawn turned sideways). */
+    if (r.clip) { r.clip.holder.position.copy(V(c.pos)); r.clip.holder.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(R.clone().negate(), U, F)); r.clip.update(c, dt); }
     for (const o of [r.body, r.abdomen, r.head]) o.visible = !clips;
     for (const L of r.legs) { L.femur.visible = !clips; L.tibia.visible = !clips; }
     r.body.position.copy(B); r.body.quaternion.copy(q);

@@ -93,6 +93,7 @@ export async function setWorld(this: ModelStage, w: { envUrl: string; water: boo
   this.mainHead = new HeadLook(body);
   this.mainR = bodyRadius(body, props);
   this.mainBend = null;
+  this.mainLegs = null;
   this.world = { env, person, look: body, last: restAt.clone(), base: root.position.clone(), bounds, margin: Math.min(6, Math.max(1, Math.max(span.x, span.z) * 0.35)), low: Math.max(0.2, Math.min(restAt.y - own.min.y, span.y * 0.5)), grounds: new Map(), follow: restAt.toArray() as V3, sway: Math.min(6, Math.max(1.5, Math.max(span.x, span.y, span.z) * 0.4)), hurtAt: -1, back: null, reds: new Map(), water: w.water, props, clips: mergeParts(this.clips), moves: {}, sky, deep, under: new THREE.FogExp2(deep.getHex(), 0.014), far: new THREE.Fog(sky.getHex(), 90, 320) };
   const at = body.getWorldPosition(new THREE.Vector3());
   const size = Math.min(60, Math.max(4, new THREE.Box3().setFromObject(body).getSize(new THREE.Vector3()).length()));

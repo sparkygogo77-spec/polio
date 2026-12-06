@@ -7,6 +7,7 @@ import { actAfter, auditFacts, factsOf, inPlaceTravel, isLimb, kindOf, pick, res
 import * as THREE from "three";
 import { chargeOf, ChargePlayer } from "../float/charge";
 import { Bend, contactGap, footGap, type Foe, type Other } from "@/features/creatures/guest";
+import { LegStand } from "@/features/creatures/legReach";
 import { Stitch } from "@/features/creatures/stitch";
 import { CONTACT, closeGap, contactOf, knockOf, makeFighter, massOf, reachNow, tipOf, windUpOf, type FightEvent } from "@/features/creatures/fight";
 import { TUNE } from "@/features/creatures/senses";
@@ -589,9 +590,17 @@ export function startWith(this: ModelStage, id: string, clip: string) {
  */
 export function standMain(this: ModelStage) {
   const w = this.world, root = this.root, L = this.life;
+  if (root) this.mainLegs?.undo(root);
   if (!w || !root || !this.gen || this.fallMain) return;
   const ground = (x: number, z: number) => this.groundAt(x, z), floor = !!L?.floor;
   if (floor) { this.mainBend ??= new Bend(w.look); this.mainBend.apply(root, ground, w.base); }
+  /* 🦵 LEGFIX (J, 6 Dec, the crab on the slope: "its body is floating when its legs should be its support points … it can
+     be on multiple y levels"): a creature on legs stands on all of them: tipped with the ground under its feet, at the
+     middle of it, each foot bent onto its own ground (the lowest part no longer sets the height for the whole body). */
+  if (floor) {
+    this.mainLegs ??= new LegStand(root, w.props);
+    if (this.mainLegs.on) { const g = this.mainLegs.stand(root, ground); if (g !== null) { this.mainGap = Math.round(g * 100) / 100; return; } }
+  }
   const gap = contactGap(root, w.look, w.props, ground);
   if (gap === null) { this.mainGap = null; return; }
   /* 👁 SIGHT (GROUNDUP's leftover: "a resting megalodon settles on it"): the view's own swimmer, resting in the sea,

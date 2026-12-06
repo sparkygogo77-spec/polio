@@ -1,0 +1,21 @@
+{
+  "commit": "lane",
+  "at": "2026-12-06T23:00:00Z",
+  "added": [
+    {
+      "words": "The crab (and any creature on legs) stands on all its feet: on a slope its body tips with the ground and each leg reaches its own ground, instead of hanging from its highest foot",
+      "where": "",
+      "open": [],
+      "in": "Sandbox",
+      "explain": "Open the crab in its ocean and walk it up a slope of the seabed."
+    },
+    {
+      "words": "In the creature sandbox, with SPIDER's clips, the orb weaver's drawn legs now land on the feet that carry it, and it faces the way it walks",
+      "where": "",
+      "open": [],
+      "in": "Sandbox",
+      "explain": "Choose SPIDER's clips and walk it over a block."
+    }
+  ],
+  "removed": []
+}
