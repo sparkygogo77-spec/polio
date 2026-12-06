@@ -51,6 +51,12 @@ function Typed({ text, on }: { text: string; on: boolean }) {
   return <>{text.slice(0, n)}</>;
 }
 
+/** 🖥 CPANEL5c (J, 21:54: "the font should be different to indicate its a verdict and i still cant swap the font"): Said lines are in their own face; pressing the Said mark swaps it (kept in this browser). */
+export const SAID_FONTS = ["Georgia, 'Times New Roman', serif", "'Palatino Linotype', Palatino, serif", "'Segoe Print', 'Comic Sans MS', cursive", "'Cascadia Mono', Consolas, monospace"] as const;
+const SAID_KEY = "polio-said-font";
+export function saidFont(): string { try { return SAID_FONTS[Number(localStorage.getItem(SAID_KEY)) % SAID_FONTS.length] ?? SAID_FONTS[0]; } catch { return SAID_FONTS[0]; } }
+function swapSaidFont() { try { localStorage.setItem(SAID_KEY, String((Number(localStorage.getItem(SAID_KEY)) + 1) % SAID_FONTS.length)); window.dispatchEvent(new Event("polio-said-font")); } catch { /* no store: the face stays */ } }
+
 /** The mm:ss of a turn. */
 export const turnClock = (ms: number) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 
@@ -63,9 +69,9 @@ function Row({ l, i, of, open, done, fresh }: { l: FeedLine; i: number; of: numb
   return (
     <li data-one-line={l.kind} data-one-depth={l.depth} data-one-newest={newest ? "" : undefined} title={l.hover}
       className="flex min-w-0 items-center" style={{ gap: 5, opacity: fade, paddingLeft: l.depth ? 18 : 0, cursor: "help" }}>
-      <FeedMark kind={l.kind} lit={newest} count={l.count} />
-      <b className="shrink-0" style={{ color: k.ink, fontSize: 10, minWidth: l.depth ? 0 : 54 }}>{k.word}</b>
-      <span data-one-words="" className={whole && !l.meta ? "min-w-0 flex-1" : "min-w-0 flex-1 truncate"} style={{ color: l.kind === "you" ? "#fff" : "#e8e3f6", fontWeight: newest ? 700 : 600, overflowWrap: whole && !l.meta ? "anywhere" : undefined }}>{newest && l.kind !== "you" ? <Typed text={l.words} on={!!fresh} /> : l.words}</span>
+      {l.kind === "message" ? <button type="button" data-said-font="" title="Swap the font of its Said lines" aria-label="Swap the Said font" onClick={(e) => { e.stopPropagation(); swapSaidFont(); }} style={{ display: "contents", cursor: "pointer" }}><FeedMark kind={l.kind} lit={newest} count={l.count} /></button> : <FeedMark kind={l.kind} lit={newest} count={l.count} />}
+      {l.kind === "message" ? null : <b className="shrink-0" style={{ color: k.ink, fontSize: 10, minWidth: l.depth ? 0 : 54 }}>{k.word}</b>}
+      <span data-one-words="" className={whole && !l.meta ? "min-w-0 flex-1" : "min-w-0 flex-1 truncate"} style={{ color: l.kind === "you" ? "#fff" : l.kind === "message" ? k.ink : "#e8e3f6", fontWeight: newest ? 700 : 600, ...(l.kind === "message" ? { fontFamily: saidFont(), fontStyle: "italic", fontSize: 11.5 } : {}), overflowWrap: whole && !l.meta ? "anywhere" : undefined }}>{newest && l.kind !== "you" ? <Typed text={l.words} on={!!fresh} /> : l.words}</span>
       {l.meta ? (l.href ? <a data-one-meta="" data-one-jump={l.href} href={l.href} target={l.href.startsWith("http") ? "_blank" : undefined} rel="noreferrer" onClick={(e) => e.stopPropagation()} className="shrink-0" style={{ color: "#9fd8ff", fontSize: 10, fontWeight: 700, textDecoration: "underline dotted", cursor: "pointer" }}>{l.meta}</a> : <span data-one-meta="" className="shrink-0" style={{ color: DIM, fontSize: 10, fontWeight: 600 }}>{l.meta}</span>) : null}
     </li>
   );
