@@ -52,7 +52,7 @@ export const noteAsked = () => useNoteAsk.setState({ id: null, first: "" });
 /* 💬 QHUB6 (J, 29 Nov 19:11: "when i click iterations the options should be 3 6 or 9"): off, 3, 6 or 9. */
 export type Iterations = 0 | 3 | 6 | 9;
 export const ITERATIONS: Iterations[] = [0, 3, 6, 9];
-export const useIterations = create<{ n: Iterations }>(() => ({ n: 0 }));
+export const useIterations = create<{ n: Iterations; at: number }>(() => ({ n: 0, at: 0 }));
 export const iterLine = (n: Iterations) => (n ? `Iterations wanted: ${n} attempts, from close to bold` : "");
 /** The words with the Iterations line under them (alone when there are no words), or the words as they are. */
 export const withIterations = (words: string, n: Iterations = useIterations.getState().n) => (n ? `${words ? `${words}

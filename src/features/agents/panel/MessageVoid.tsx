@@ -335,7 +335,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
       const tags = picTags(next);
       const isNew = new Set(added.map((p) => p.tag));
       const goneIter = tokensIn(before).some((t) => t.kind === "iterations") && !tokensIn(next).some((t) => t.kind === "iterations");
-      if (goneIter && useIterations.getState().n) useIterations.setState({ n: 0 as Iterations });
+      if (goneIter && useIterations.getState().n) useIterations.setState((s) => ({ n: 0 as Iterations, at: s.at + 1 }));
       setDrop((d) => d.filter((p) => typeof p.tag !== "number" || tags.has(p.tag) || isNew.has(p.tag)).map((p) => ({ ...p, line: typeof p.tag === "number" ? lineOfTag(next, p.tag) ?? p.line : lineAfter(p.line ?? 0, before, next) })));
       setPickLine((m) => Object.fromEntries(Object.entries(m).map(([id, l]) => [id, lineAfter(l, before, next)])));
     }
@@ -348,7 +348,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   /* ✏ MARKPROMPT (J: "the same thing for some buttons i press like the iterations button I want a matching icon"): a press of Iterations sets its chip in the words at the caret (one chip; off takes it out). */
   /* Any Iterations key (💬 QHUB6's 3/6/9 pick) sets the count; the chip follows each change of it, never the count already on at load. */
   React.useEffect(() => useIterations.subscribe((s, was) => {
-    if (s.n === was.n) return;
+    if (s.n === was.n && s.at === was.at) return;
     const at = setIterations(textRef.current, typing.current?.selectionStart ?? textRef.current.length, s.n);
     if (at.text === textRef.current) return;
     textRef.current = at.text;
