@@ -108,6 +108,8 @@ export function launchOf(striker: number, target: number, speed: number): { up: 
 }
 /** A hitter this many times heavier throws its target even without a charge. */
 export const THROWS_AT = 3;
+/** A charge throws one up to twice the charger's own mass; a far heavier one only staggers. */
+export const CHARGE_THROWS_AT = 0.5;
 /** How far it stands off while it circles (the gap between bodies). */
 export const rangeOf = (r: number) => 0.6 + 0.3 * r;
 
@@ -400,7 +402,7 @@ function resolveStrike(f: Fighter, foe: Fighter, gap: number, rand: () => number
     if (rand() < dodge) return { kind: "dodge", from: f.id, to: foe.id, at };
   }
   const crit = !f.onGround && f.vy < 0;
-  const launch = !f.grips && (charged || f.mass >= foe.mass * THROWS_AT) ? launchOf(f.mass, foe.mass, f.speed) : undefined;
+  const launch = !f.grips && f.mass >= foe.mass * (charged ? CHARGE_THROWS_AT : THROWS_AT) ? launchOf(f.mass, foe.mass, f.speed) : undefined;
   return { kind: "hit", launch, from: f.id, to: foe.id, at: f.tip || foe.body ? tipOf(f) : at, gap, damage: Math.round(hitDamage(f.mc.damage, crit, foe.mc.armor, foe.mc.toughness) * TUNE.damage * 100) / 100, knock: hitKnock(f.mc.attackKb, f.mass, foe.mass, f.speed, f.walk), dir, mass: f.mass, speed: f.speed, blocked: false, crit };
 }
 

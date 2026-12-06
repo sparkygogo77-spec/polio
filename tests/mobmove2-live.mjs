@@ -11,7 +11,7 @@ const { check, done } = checker();
 const browser = await chromium.launch();
 const watchdog = setTimeout(() => { console.log("watchdog"); void browser.close(); process.exit(1); }, 1_500_000);
 const errors = [];
-const page = await browser.newPage({ viewport: { width: 1280, height: 760 } });
+const page = await browser.newPage({ viewport: { width: 640, height: 400 } });
 page.on("pageerror", (e) => errors.push(e.message));
 await page.route("http://127.0.0.1:47821/**", async (route) => {
   try {
@@ -29,18 +29,18 @@ await page.waitForTimeout(1500);
 
 const take = (name, path) => ({ name, url: H + encodeURIComponent(path), ext: "glb" });
 const F = (fn, ...a) => page.evaluate(([f, a]) => window.__floatModels[f](...a), [fn, a]);
-const id = await F("sandbox", [take("spiderlegs_orb_weaver", "creatures/spider/legs/spiderlegs_orb_weaver.glb"), take("mammoth_r1_t1", "creatures/mammoth/mammoth_r1_t1.glb"), take("croc_r1_t1", "creatures/croc/croc_r1_t1.glb")]);
+const id = await F("sandbox", [take("croc_r1_t1", "creatures/croc/croc_r1_t1.glb"), take("mammoth_r1_t1", "creatures/mammoth/mammoth_r1_t1.glb"), take("spiderlegs_orb_weaver", "creatures/spider/legs/spiderlegs_orb_weaver.glb")]);
 const st = await page.waitForFunction((i) => { const s = window.__floatModels.sandboxState(i); return s && s.guests.length === 2 && s.mainAt ? s : null; }, id, { timeout: 300_000, polling: 1000 }).then((h) => h.jsonValue());
-const [mam, croc] = st.guests.map((g) => g.id);
-await F("matchup", id, [mam], [croc]);
+const [mam, prey] = st.guests.map((g) => g.id);
+await F("matchup", id, [mam], [prey]);
 console.log("start", JSON.stringify((await F("fightState", id)).fighters.map((f) => [f.id.slice(0, 10), f.r, f.at])));
 await page.evaluate(() => { const g = (window.__ft = []); let last = performance.now(); const f = (n) => { g.push(n - last); last = n; requestAnimationFrame(f); }; requestAnimationFrame(f); });
-const seen = new Set(); let land = null;
+const seen = new Set(), log = new Set(); let land = null;
 for (let i = 0; i < 2000 && !land; i++) {
   const s = await F("fightState", id);
-  for (const f of s.fighters) if (f.id !== "main") seen.add((f.id === mam ? "mammoth:" : "croc:") + f.phase);
+  for (const f of s.fighters) if (f.id !== "main") seen.add((f.id === mam ? "mammoth:" : "prey:") + f.phase);
   land = s.events.find((e) => e.kind === "land");
-  if (i % 60 === 0) console.log("at", i, JSON.stringify(s.fighters.slice(1).map((f) => [f.phase, f.at, f.hp])), [...seen].join(" "));
+  for (const e of s.events) if (["hit","land","whiff","death"].includes(e.kind)) { const k = e.kind + " " + (e.from === mam ? "mammoth" : "prey") + " t" + e.t + (e.launch ? " launch " + JSON.stringify(e.launch) : ""); if (!log.has(k)) { log.add(k); console.log(k); } }
   await page.waitForTimeout(400);
 }
 const ft = (await page.evaluate(() => window.__ft)).sort((a, b) => a - b);

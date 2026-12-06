@@ -35,4 +35,10 @@ assert.ok(arc.every((y) => y >= 0), "never below ground");
 assert.ok(landAt !== null && croc.y === 0, "it lands");
 assert.ok(upAt !== null && upAt - landAt <= 2, "it stands up within 2 s");
 assert.equal(croc.tumble, 0, "upright again");
+/* A charge does not throw something far heavier than the charger. */
+const small = makeFighter({ id: "mammoth", x: 0, z: 0, r: 2, walk: 4 }, rand), huge = makeFighter({ id: "croc", x: 0, z: 30, r: 8, walk: 0, hp: 500, maxHp: 500 }, rand);
+huge.phase = "recover"; huge.t = 1e9;
+let big = null;
+for (let t = 0; t < 12 && !big; t += dt) big = stepFight(small, huge, dt, rand).find((e) => e.kind === "hit") ?? null;
+assert.ok(big && !big.launch, "a far heavier target is not thrown");
 console.log(`mobmove2 ok: wind ${spans.windup.toFixed(2)} run ${spans.charge.toFixed(2)} recover ${spans.recover.toFixed(2)} peak ${Math.max(...arc).toFixed(2)} up after ${(upAt - landAt).toFixed(2)}`);
