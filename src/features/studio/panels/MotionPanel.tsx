@@ -28,6 +28,7 @@
  * the identical timing, and it goes into the blueprint.
  */
 import { SeeOnShelf } from "../ShelfCards";
+import { RimSettings } from "@/features/agents/rimlight/RimSettings";
 import * as React from "react";
 import { useShallow } from "zustand/react/shallow";
 import {
@@ -177,6 +178,12 @@ export function MotionPanel() {
           </p>
         )}
       </section>
+      </details>
+
+      {/* 💡 RIMLIGHT: the chat panes' light ring (red blink, blue breath, green time-out), every part of it set here. */}
+      <details data-rim-group="" className="rounded-md border border-border">
+        <summary className="cursor-pointer select-none p-2 text-small font-semibold text-fg">Chat light ring</summary>
+        <RimSettings />
       </details>
 
       <Dialog

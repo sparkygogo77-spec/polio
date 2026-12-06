@@ -107,6 +107,8 @@ import { chatColour as ownColour } from "./chatLook";
 import { setAskChips, setAskOn, setRoundFiles, useAskAnswer, useAsks } from "./askStore";
 import { ChatColours, useChatColour } from "./chatTone";
 import { onRing as ridesRing } from "./ringtidy";
+import { RimLight, useRimPrefs } from "./rimlight/RimLight";
+import { RIM_COLOUR, rimHidden } from "./rimlight/rim";
 import type { Ask } from "./inbox/inbox";
 import { ThemedBlock } from "./panel/Themed";
 import { paneFace } from "./panel/paneFace";
@@ -471,7 +473,9 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
   /* 📡 FEEDLINE 4 (J, 3 Dec: "this one is blue outline but hasnt been working"): the frame says the state too, the same
      colour as the glow, so a card never wears two meanings. The chat's own colour stays on its tone for its other parts. */
   const own = useChatColour(chat);
-  const colour = STATE_COLOUR[glow];
+  const rimPrefs = useRimPrefs();
+  /* 💡 RIMLIGHT (J, 6 Dec: "all the edge rings are purple"): red, blue and green say the state; the ring on the edge is `RimLight`. */
+  const colour = RIM_COLOUR[glow];
   /* 🎨 PANERIM (J, 4 Dec: "the color of the whole pane except the rim ... just the rim to indicate ... status"). */
   useKits((st) => st.kits);
   const kitTone = kitById(kitsOf(chat.kit)[0] ?? "")?.colour;
@@ -742,14 +746,14 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
     </>
   );
   const frame: React.CSSProperties = {
-    boxSizing: "border-box", borderRadius: RING.paneRadius, border: `${RING.pane + 1}px solid ${colour}`, padding: full ? "10px 12px 10px" : "7px 12px",
+    boxSizing: "border-box", borderRadius: RING.paneRadius, border: `${RING.pane + 1}px solid ${rimPrefs.on ? `${colour}55` : colour}`, padding: full ? "10px 12px 10px" : "7px 12px",
     display: "flex", flexDirection: "column", gap: 4, flexShrink: 0, ["--pane-tone" as string]: kitTone ?? "#f6f1ff",
     boxShadow: shown ? `0 0 0 2px #fff, 0 0 22px ${colour}` : "0 2px 5px rgba(0,0,0,.5)",
   };
   const tell = { "data-pane-look": looks.pane, "data-manager-pane": chat.id, "data-chat-tone": own ?? colour, "data-state": chat.state, "data-glow": glow, "data-open": full ? "1" : "0", "data-shown": shown ? "1" : "0", "data-pinned": pinned ? "1" : "0", "data-peek": peek ? "1" : undefined };
   const point = { onMouseEnter: () => onPoint(chat.id), onMouseLeave: () => onPoint(null) };
   /* 🪟 PANEPOLISH (J, 29 Nov: "these gray panels need to go"): every state has a glowing face; a parked or idle chat is no grey slab. */
-  return <Block boxRef={me} kind={face.kind} turn={face.turn} tone={face.tone} fill={paneFill(kitTone)} seed={chat.id} at={at} {...tell} {...point} style={frame}>{body}{QUESTIONS_IN_PANES && full && questionCard ? questionCard : null}</Block>;
+  return <Block boxRef={me} kind={face.kind} turn={face.turn} tone={face.tone} fill={paneFill(kitTone)} seed={chat.id} at={at} {...tell} {...point} style={frame}>{rimPrefs.on ? <span aria-hidden style={{ position: "absolute", inset: full ? "-10px -12px" : "-7px -12px", pointerEvents: "none", zIndex: 0 }}><RimLight state={glow} lastSeen={chat.lastSeen} sentAt={chat.sentAt} prefs={rimPrefs} now={now} id={chat.id} /></span> : null}{body}{QUESTIONS_IN_PANES && full && questionCard ? questionCard : null}</Block>;
 }
 
 /**
@@ -1393,6 +1397,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   const floatOn = useFloat((s) => s.on);
   /* 📨 INBOX: the shelf page open over the chats (Since, Questions, Guides, Pictures), from a press on the shelf only. */
   const now = useNow();
+  const rimAll = useRimPrefs();
   React.useEffect(() => managerShown(), []);
 
   const [gone, setGone] = React.useState<Record<string, boolean>>(() => kept(GONE_KEY, {}));
@@ -2167,7 +2172,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                       {peek && feed ? <Pane key={`peek:${peek.id}`} peek chat={peek} asks={[]} cube={0} cost={costOf(pc, peek)} heaviest={heaviest} now={now} priv={priv} at={0} open shown pinned={pin === peek.id} asked={models[peek.id] ?? null}
                         onFlip={() => setPin(null)} onPoint={() => {}} onAsk={openQuestionHere} onCube={() => {}} onModel={(m, e) => askModel(peek, m, e)} /> : null}
                       {/* 💠 POLISH2 (16:42, marks 5 and 6): no area chips; every chat shows, and the head's folders say the builds. */}
-                      {col.panes.filter((x) => paneShown(x, ringView)).map((x, i) => {
+                      {col.panes.filter((x) => paneShown(x, ringView) && !rimHidden({ state: x.state, lastSeen: x.lastSeen, sentAt: x.sentAt, asks: feed ? asksOf(feed, col, x).length : 0, stuck: x.stuck }, now, rimAll)).map((x, i) => {
                         /* Mark 20: a pane opens at its full size unless J folded it. */
                         const openNow = flipped[x.id] ?? true;
                         const asks = feed ? asksOf(feed, col, x) : [];
