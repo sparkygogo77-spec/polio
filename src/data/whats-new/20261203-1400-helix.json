@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-03T14:00:00Z",
+  "added": [
+    {
+      "words": "Helix: a report's sources as rungs on a turning 3D helix. Press a rung and it opens beside the helix, with the one before and after a press away",
+      "where": "[data-helix]",
+      "open": [],
+      "in": "Helix",
+      "explain": "\"a helix where every line is another strand of information… the helix would be rotatable\". Order them by most support or oldest first; Esc or empty space closes."
+    }
+  ],
+  "removed": []
+}

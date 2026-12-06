@@ -22,6 +22,9 @@ export const OWN_INTERFACES: readonly HubProject[] = [
 /** Lanterns shows even while the Helper is off (it is J's mod, not a file the Helper happens to find). */
 export const LANTERNS = { id: "lanterns", name: "Lanterns", count: 0 };
 
+/** 🏛 LIBRARY (J, 4 Dec: "just as easy as any of my other creations"): the reports, as a project of his. */
+export const RESEARCH_PROJECT: HubProject = { id: "ui:research", name: "Research", what: "Interface", icon: "research", colour: "#ffd166", hint: "Your research reports, opened in the workspace" };
+
 export function myProjects(
   mods: readonly { id: string; name: string; count: number }[] | null,
   sites: readonly { id: string; name: string; updatedAt: number }[],
@@ -30,7 +33,7 @@ export function myProjects(
   const modList = mods && mods.length ? mods : [LANTERNS];
   const out: HubProject[] = modList.map((m) => ({ id: `mod:${m.id}`, name: m.name, what: "Mod", icon: m.id === "lanterns" ? "lantern" : "mod", colour: colour(`models:${m.id}`), count: m.count || undefined, hint: "Its models, animations, sounds, menus and settings" }));
   for (const s of [...sites].sort((a, b) => b.updatedAt - a.updatedAt)) out.push({ id: `site:${s.id}`, name: s.name, what: "Site", icon: "site", colour: colour(`build:${s.id}`), hint: "Open this website on the board" });
-  out.push(...OWN_INTERFACES);
+  out.push(RESEARCH_PROJECT, ...OWN_INTERFACES);
   return out;
 }
 

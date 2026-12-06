@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-03T15:00:00Z",
+  "added": [
+    {
+      "words": "Loadout: a create-a-class demo. Five classes you can rename, with a floating item turning over a workbench as you move through the menu by keys or mouse",
+      "where": "[data-loadout]",
+      "open": [],
+      "in": "Commands › Open Loadout",
+      "explain": "\"I want a create a class cod style workbench of a floating item and a create a class type menu\". All names and shapes are made up."
+    }
+  ],
+  "removed": []
+}

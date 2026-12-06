@@ -1,0 +1,36 @@
+{
+  "commit": "lane",
+  "at": "2026-12-05T12:00:00Z",
+  "added": [
+    {
+      "words": "The open workspace pages are a narrow rail down the left side now, so the board gets the whole height and ends right on the console",
+      "where": "[data-workspace-tabs]",
+      "open": [],
+      "in": "Workspace",
+      "explain": "Press a name to swap pages. Alt and the arrow keys still step through them."
+    },
+    {
+      "words": "Questions full screen sit on your nebula instead of black",
+      "where": "[data-swap]",
+      "open": [],
+      "in": "Questions",
+      "explain": "Same for the phone picture view."
+    },
+    {
+      "words": "A question that takes several now sends every pick: choose them, then press Choose",
+      "where": "[data-inbox-send-picks]",
+      "open": [],
+      "in": "Questions",
+      "explain": "Pick adds or takes off; nothing is sent until Choose."
+    }
+  ],
+  "removed": [
+    {
+      "words": "The far-back cards behind a workspace page and the outline round the research paper (they slowed it down)",
+      "where": "[data-workspace-pages]",
+      "open": [],
+      "in": "Workspace",
+      "explain": "Every open page is in the side rail."
+    }
+  ]
+}

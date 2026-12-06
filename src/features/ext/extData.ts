@@ -106,6 +106,9 @@ export const stepShare = (a: Pick<ExtAgent, "step" | "steps">) => (a.steps > 0 ?
 export const waitWords = (a: Pick<ExtAgent, "state" | "blockedReason" | "keySet" | "runner" | "name">) =>
   !a.keySet ? `${a.name} has no key on this PC yet` : a.state === "blocked" ? a.blockedReason || "waiting on something outside" : !a.runner ? "the runner isn't on this PC yet" : "";
 
+/** 🏛 LIBRARY (J, 4 Dec: "i dont have them connected and its in the way"): a model with no key or no runner is not shown. */
+export const isConnected = (a: Pick<ExtAgent, "keySet" | "runner">) => a.keySet && a.runner;
+
 /* ---------- J's look, per browser ---------- */
 export type Parts = { frame: boolean; log: boolean; task: boolean; stats: boolean };
 export type Look = { colour: string; size: "s" | "m" | "l"; show: Parts };

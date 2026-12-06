@@ -28,6 +28,7 @@ import { PlainOption } from "@/features/verdict/OptionCard";
 import { VerdictButtons } from "@/features/verdict/VerdictButtons";
 import { pickAnswer } from "@/features/verdict/verdictRules";
 import { createPortal } from "react-dom";
+import { Workspace } from "@/features/studio/Workspace";
 import { HELPER_ORIGIN } from "./context";
 import { ASK_URL } from "./Decisions";
 import { STATE_COLOUR, chosenKeys, isMultiSet, pictureKind, pictureUrl, setOf, type Crop, type RoundSet } from "./lanes";
@@ -348,6 +349,7 @@ export function RoundGrid({ slide, base, onChoose, onAnswer }: { slide: Slide; b
   const ringed = !sets.length && options.length > RING_MAX;
   const fit = setFit ?? (ringed ? (() => { const pw = Math.floor(Math.max(0, Math.min((size.w - GAP * 2) / 3, (size.h - UNDER - 8) * aspect))); return { cols: 3, pw, ph: Math.floor(pw / aspect) }; })() : gridFit(options.length, aspect, size.w, size.h, UNDER, GAP));
   const drawing = drawingOf(slide);
+  const gridPicks = usePicks();
   const cell = (o: Option, side?: () => void) => {
     const i = options.indexOf(o), kind = pictureKind(o.picture), src = kind ? pictureUrl(base, o.picture) : "";
     return (
@@ -366,7 +368,7 @@ export function RoundGrid({ slide, base, onChoose, onAnswer }: { slide: Slide; b
           {o.chosen ? <span data-round-chosen="" className="shrink-0 rounded-full px-2 font-bold" style={{ fontSize: 11, color: "#04140b", background: "#3dffae", textShadow: "none" }}>✓ Chosen</span> : null}
         </div>
         {/* 👍 VERDICT: Pick, Bad attempt, Try again on every take; a Pick chooses it the way Choose did. */}
-        <VerdictButtons question={o.set ? `${slide.id}/${o.set}` : slide.id} option={o.key} answer={false} size="tiny" subject={`${slide.title ?? ""} ${o.label} ${o.desc ?? ""}`} pickAttrs={{ "data-manager-slide-choose": o.key }} onSent={(l) => { if (l === "pick") void onChoose(slide, o.key).then(setSaid); }} />
+        <VerdictButtons question={o.set ? `${slide.id}/${o.set}` : slide.id} option={o.key} answer={false} size="tiny" subject={`${slide.title ?? ""} ${o.label} ${o.desc ?? ""}`} pickAttrs={{ "data-manager-slide-choose": o.key }} toggle={slide.kind === "question" && slide.d.multi !== false ? { on: gridPicks.id === slide.id && gridPicks.keys.includes(o.key), flip: () => flipPick(slide.id, o.key) } : undefined} onSent={(l) => { if (l === "pick") void onChoose(slide, o.key).then(setSaid); }} />
       </div>
     );
   };
@@ -419,6 +421,7 @@ export function RoundGrid({ slide, base, onChoose, onAnswer }: { slide: Slide; b
           )
         )}
       </div>
+      {slide.kind === "question" && slide.d.multi !== false && gridPicks.id === slide.id && gridPicks.keys.length ? <button type="button" data-round-send-picks={picksAnswer(gridPicks.keys, options.map((o) => o.key))} onClick={() => { void onChoose(slide, picksAnswer(gridPicks.keys, options.map((o) => o.key))).then(setSaid); clearPicks(); }} className="self-center rounded-md font-black" style={{ padding: "4px 14px", fontSize: 12.5, color: "#04121c", background: "#3dffae" }}>Choose {picksAnswer(gridPicks.keys, options.map((o) => o.key)).toUpperCase()}</button> : null}
       {said ? <p data-manager-slide-said="" role="status" className="m-0" style={{ fontSize: 12, color: /^(Not|Off)/.test(said) ? "#ffc9c9" : "#b8f5c8" }}>{said}</p> : null}
       {/* 🎨 ICONS (J, 28 Nov 01:38: "they should be singled out in the workspace so they can be zoomed in … puts me in a
           void i dont like to be in"): a pressed picture opens alone on the board it was pressed on, zoomable, not on black. */}
@@ -609,7 +612,9 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
   const btn: React.CSSProperties = { height: 28, padding: "0 12px", borderRadius: 7, fontSize: 12, fontWeight: 700, color: INK, background: "rgba(255,255,255,.12)", border: "1px solid rgba(255,255,255,.28)", fontFamily: mono, cursor: "pointer" };
   const view = (
     <div data-swap={slide.id} data-swap-in-stage={inStage ? "1" : undefined} data-swap-at={options[at]?.key ?? ""} data-swap-shown={o?.key ?? ""} data-swap-held={held ? "1" : "0"} role="dialog" aria-modal="true" aria-label={`${slide.title}, full screen`}
-      className={inStage ? "absolute inset-0" : "fixed inset-0"} style={{ zIndex: inStage ? 6 : 2147483646, background: inStage ? "transparent" : "#000", color: INK, fontFamily: mono, textShadow: "none" }} onWheel={(e) => e.stopPropagation()}>
+      className={inStage ? "absolute inset-0" : "fixed inset-0"} style={{ zIndex: inStage ? 6 : 2147483646, background: inStage ? "transparent" : "#06030c", color: INK, fontFamily: mono, textShadow: "none" }} onWheel={(e) => e.stopPropagation()}>
+      {/* 📄 PAPERVIEW2 (J, 4 Dec: "even the questions i want over the nebula"): full screen stands on the workspace ground; in the stage the board already has it. */}
+      {inStage ? null : <Workspace />}
       {/* 📋 QHUB (J, 29 Nov: "i cannot switch options"): the options not in view stay hidden inside too, or live and clip options all showed at once. */}
       {/* 🎨 ICONS: on the board, the round's grid, bar and words step out of sight while one picture is singled out. */}
       {inStage ? <style data-swap-veil="">{"[data-slide-main] *{visibility:hidden}[data-swap-in-stage],[data-swap-in-stage] *{visibility:visible}[data-swap-in-stage] [data-on='0'],[data-swap-in-stage] [data-on='0'] *{visibility:hidden}"}</style> : null}

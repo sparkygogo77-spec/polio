@@ -20,12 +20,12 @@ export const THEMED_EDGE = "0 1px 2px rgba(0,0,0,.95), 0 0 3px rgba(0,0,0,.7)";
  * temperature asked for. A colour no temperature has is the nearest one with
  * its hue turned, on the face only (the words above it keep their own colour).
  */
-export function ThemedBlock({ kind, turn = 0, tone, seed, at, boxRef, className, style, children, ...rest }: { kind: MoltenKind; turn?: number; tone?: string; seed: string; at?: number; boxRef?: React.Ref<HTMLDivElement> } & React.HTMLAttributes<HTMLDivElement>) {
+export function ThemedBlock({ kind, turn = 0, tone, fill, seed, at, boxRef, className, style, children, ...rest }: { kind: MoltenKind; turn?: number; tone?: string; /** A flat ground in place of the molten face and its rim (a chat pane: its kit's colour). */ fill?: string; seed: string; at?: number; boxRef?: React.Ref<HTMLDivElement> } & React.HTMLAttributes<HTMLDivElement>) {
   /* 🔤 CHATTEXT Part 3: one shape for every colour. It used to be another shape with no turn or tone, so a colour
      change that crossed it remounted everything inside (the colour menu shut, and its picker, mid-drag). */
   return (
     <div {...rest} ref={boxRef} data-manager-block={kind} data-turn={turn} data-tone={tone} className={cn("relative isolate overflow-hidden", className)} style={{ color: THEMED_INK, textShadow: THEMED_EDGE, ...style }}>
-      <div aria-hidden className={moltenClass(kind)} style={{ ...(moltenSeed(seed, at) as React.CSSProperties), position: "absolute", inset: 0, borderRadius: "inherit", filter: [turn ? `hue-rotate(${turn}deg)` : "", tone ?? ""].join(" ").trim() || undefined }}><span data-molten="" /></div>
+      {fill ? <div aria-hidden data-pane-fill="" style={{ position: "absolute", inset: 0, borderRadius: "inherit", background: fill }} /> : <div aria-hidden className={moltenClass(kind)} style={{ ...(moltenSeed(seed, at) as React.CSSProperties), position: "absolute", inset: 0, borderRadius: "inherit", filter: [turn ? `hue-rotate(${turn}deg)` : "", tone ?? ""].join(" ").trim() || undefined }}><span data-molten="" /></div>}
       <div className="relative" style={{ zIndex: 2 }}>{children}</div>
     </div>
   );

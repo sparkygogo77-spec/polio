@@ -11,6 +11,21 @@ export const bandColour = (i: number, a = 1) => `oklch(0.78 0.14 ${(200 + i * 67
 export const CSS = `
 .rs-page{min-height:100%;color:var(--fg);font-size:calc(14px*var(--font-scale));}
 .rs-page *{box-sizing:border-box}
+.rs-desk{height:100%;display:flex;justify-content:center;padding:0 18px 0 6px;min-height:0}
+.rs-sheet{width:100%;max-width:1180px;max-height:100%;overflow:auto;align-self:stretch;container-type:inline-size;background:oklch(0.14 0.02 var(--void-h) / .78);transform:translateZ(0);contain:paint}
+.rs-fit{display:flex;flex-direction:column;align-self:stretch;overflow:hidden}
+.rs-body{flex:1;min-height:340px;display:grid;grid-template-rows:minmax(0,1fr);gap:14px;padding:0 10px}
+.rs-col{display:flex;flex-direction:column;min-height:0;height:100%;overflow:hidden}
+.rs-scroll{flex:1;min-height:0;overflow:auto}
+.rs-tabs{display:flex;gap:4px;flex:none;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--border)}
+.rs-drawer{position:absolute;top:0;bottom:34px;right:0;width:min(380px,92%);background:oklch(0.12 0.02 var(--void-h) / .98);box-shadow:-12px 0 40px rgba(0,0,0,.6);border-radius:10px;z-index:2}
+.rs-float .rs-fit{height:100%;overflow:auto}
+@container (max-width: 760px){.rs-body[data-columns]{grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(300px,1fr) minmax(220px,1fr)}.rs-fit{overflow:auto}}
+.rs-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}
+@container (max-width: 760px){.rs-two{grid-template-columns:minmax(0,1fr)}}
+.rs-float{display:flex;flex-direction:column;overflow:hidden;min-width:340px;min-height:240px;border:1px solid var(--border);border-radius:14px;background:oklch(0.13 0.02 var(--void-h) / .94);box-shadow:0 18px 60px rgba(0,0,0,.6)}
+.rs-float .rs-desk{display:block;padding:0;height:100%}
+.rs-float .rs-sheet{max-height:none;overflow:visible;border:0;box-shadow:none;background:none;border-radius:0}
 .rs-page ::-webkit-scrollbar{width:6px;height:0}
 .rs-page ::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
 .rs-pane{border:1px solid var(--border);border-radius:10px;background:oklch(0.15 0.02 var(--void-h) / .72);box-shadow:0 0 24px oklch(0.7 0.12 var(--accent-h) / .06)}
