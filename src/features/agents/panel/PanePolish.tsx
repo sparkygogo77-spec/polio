@@ -74,6 +74,9 @@ function useTrail(id: string, mem: number | null): number[] {
 export const PANE_POLISH_CSS = `@keyframes pane-usage-pulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(.72);opacity:.55}}
 @media (prefers-reduced-motion: reduce){[data-manager-usage]{animation:none!important}}
 [data-manager-column-body]{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.28) transparent}
+/* 🖥 CPANEL5 (J, 6 Dec 09:44: "the default chat pane a fifth of the coordinator panel, so the 5 that can be running fill it"): docked, a shut pane is at least a fifth of the body (the gaps between five taken off). */
+[data-manager-column-body][data-fifth]{container-type:size}
+[data-manager-column-body][data-fifth] [data-manager-pane]:not([data-open="1"]){min-height:calc(20cqh - 7px)}
 [data-agents-left] *{scrollbar-width:none!important}
 [data-agents-left] *::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}
 @keyframes pane-caret{0%,49%{opacity:1}50%,100%{opacity:0}}

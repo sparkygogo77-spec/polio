@@ -15,12 +15,12 @@ const fmt = (n: number) => (n >= 999_500 ? `${(n / 1e6).toFixed(n >= 9_950_000 ?
 /** How long it has run, then the time since its newest message: the far right of the line. */
 export function Timers({ row, now }: { row: TimerRow; now: number }) {
   const t = timersOf(row, now);
-  if (!t.ran && !t.since) return null;
+  /* 🖥 CPANEL5 (J, 6 Dec: "remove this age time indicator" and "remove the text icon, on hover provide some info"): the run age is gone; the newest-message time stands alone, brighter. */
+  if (!t.since) return null;
   const ico = { width: 11, height: 11, opacity: 0.85 } as const;
   return (
     <span data-info="timers" className="inline-flex shrink-0 items-center" style={{ gap: 7, marginLeft: "auto" }}>
-      {t.ran ? <span data-info="ran" title={`It has run ${t.ran}`} className="inline-flex items-center" style={{ gap: 2, color: INK }}><Hourglass aria-hidden style={ico} strokeWidth={2.4} /><span>{t.ran}</span></span> : null}
-      {t.since ? <span data-info="since" title={`Its newest message was ${t.since} ago`} className="inline-flex items-center" style={{ gap: 2, color: DIM }}><MessageSquare aria-hidden style={ico} strokeWidth={2.4} /><span>{t.since}</span></span> : null}
+      <span data-info="since" title={`Its newest message was ${t.since} ago${t.ran ? `. It has run ${t.ran}.` : ""}`} className="inline-flex items-center" style={{ color: INK, fontWeight: 700 }}><span>{t.since}</span></span>
     </span>
   );
 }
