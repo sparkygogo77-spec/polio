@@ -15,6 +15,7 @@ import { FOLLOWS, type FollowCode, type ModelStage } from "./viewer";
 import { addRef, removeRef, smallJpeg, useRefs, type ModelRef } from "./refs";
 import { createPortal } from "react-dom";
 import { FOV_MAX, FOV_MIN, keptFov } from "@/features/playtest/fov";
+import { FeelSwitch } from "@/features/playtest/feel/FeelSwitch";
 import { PlayHotbar } from "@/features/play/PlayBar";
 import { ChargePane } from "./hub/pane/charge";
 import { ResearchLink } from "@/features/modelpipe/ResearchLink";
@@ -274,6 +275,7 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
                   <input type="range" min={FOV_MIN} max={FOV_MAX} step={1} value={fov} style={{ width: 120, height: 14, accentColor: "#5dffa8" }} onChange={(e) => setFov(stage()?.setPlayFov(Number(e.target.value)) ?? Number(e.target.value))} />
                   <b style={{ width: 30, fontVariantNumeric: "tabular-nums" }}>{fov}°</b>
                 </label>
+                <FeelSwitch size={12} />
               </div>,
               host,
             );

@@ -19,6 +19,7 @@ import { modelUrl, useModelFolders } from "@/features/agents/coordpanel/files/da
 import { nextUntested, takesOf, testedTakes, tickTake, type Take } from "./takes";
 import { WORLD_LOOKS, keptLook, type WorldLookId } from "./world";
 import { FOV_MAX, FOV_MIN, keptFov } from "./fov";
+import { FeelSwitch } from "./feel/FeelSwitch";
 /* 🕷 SPIDERBOX: the creature sandbox opens from the menu, in the same box. */
 const CreatureBox = React.lazy(() => import("@/features/creatures/CreatureBox").then((m) => ({ default: m.CreatureBox })));
 /** 🔦 FPLAB4: the held-item view's panel (item, grip, clips, takes), loaded when that view is on. */
@@ -249,6 +250,7 @@ export function Playtest({ onClose, first = "tower", take, lab = false }: {
             <input type="range" data-playtest-fov-slider="" min={FOV_MIN} max={FOV_MAX} step={1} value={fov} style={{ flex: 1, height: 12, accentColor: "#5dffa8" }} onChange={(e) => setFov(stage.current?.setFov(Number(e.target.value)) ?? Number(e.target.value))} />
             <b data-playtest-fov-value="" style={{ width: 86, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{fov}°{fov === 70 ? " Normal" : fov === 110 ? " Quake Pro" : ""}</b>
           </label>
+          <div style={{ marginTop: 8 }}><FeelSwitch /></div>
           <div className="flex flex-wrap items-center gap-1" style={{ marginTop: 8 }}>
             {(["takes", "controls", "shaders"] as const).map((p) => (
               <button key={p} type="button" data-playtest-page={p} aria-pressed={page === p} className="tactile" style={{ ...chip, background: page === p ? ON : "rgba(255,255,255,.08)" }} onClick={() => setPage(p)}>{p === "takes" ? "Takes" : p === "controls" ? "Controls" : "Shaders"}</button>

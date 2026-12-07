@@ -11,6 +11,7 @@ import { type V3c } from "@/features/creatures/sensesContact";
 import { hit, hitPart } from "@/features/creatures/status";
 import "@/features/creatures/massTune";
 import { type ReplayFrame } from "./common";
+import { feelIfAny, footfallByWeight } from "@/features/playtest/feel";
 import { ModelStage } from "../viewer";
 
 /** Camera shake: off, low or full (kept for every sandbox). */
@@ -52,7 +53,16 @@ export function fightEvent(this: ModelStage, e: FightEvent) {
   const p = new THREE.Vector3(e.at[0], y, e.at[1]), dist = p.distanceTo(this.camera.position);
   let amp = 0;
   if (e.kind === "hit") amp = shakeAt(e.mass, e.speed, dist, "hit", this.shakeMode);
-  else if (e.kind === "step") amp = shakeAt(e.mass, e.speed, dist, "step", this.shakeMode);
+  else if (e.kind === "step") {
+    /* 🌪 PLAYFEEL2: while you Play in the sandbox a footfall is the game's (feel.json "footfall": by the creature's weight
+       and how far it is from you, leaning away from its side), in place of the sandbox's own step shake. */
+    const fk = this.flyer?.on && this.flyer.play ? feelIfAny(this) : null;
+    if (fk && this.shakeMode !== "off") {
+      const me = this.flyer!.pos, d3 = Math.hypot(p.x - me.x, p.z - me.z), yaw = this.flyer!.yaw;
+      const right = (p.x - me.x) * Math.cos(yaw) - (p.z - me.z) * Math.sin(yaw);
+      footfallByWeight(fk.feel, d3, this.radiusOf(e.from), right);
+    } else amp = shakeAt(e.mass, e.speed, dist, "step", this.shakeMode);
+  }
   else if (e.kind === "land") amp = shakeAt(e.mass, e.speed, dist, "hit", this.shakeMode);
   else if (e.kind === "death") amp = shakeAt(massOf(this.radiusOf(e.to)), 2, dist, "hit", this.shakeMode) * 0.8;
   this.shakeAmp = Math.min(1.5, Math.max(this.shakeAmp, amp));

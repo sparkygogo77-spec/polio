@@ -8,6 +8,7 @@ import * as React from "react";
 import { Flashlight } from "lucide-react";
 import lanternCharge from "@/features/fplab/clips/lantern-charge.json";
 import ringConstruct from "@/features/fplab/clips/ring-construct.json";
+import { FeelSwitch } from "@/features/playtest/feel/FeelSwitch";
 
 type ClipLite = { id: string; name: string; item: string; takes: { id: string; label: string }[] };
 export const FP_CLIPS: ClipLite[] = [lanternCharge as unknown as ClipLite, ringConstruct as unknown as ClipLite];
@@ -44,6 +45,8 @@ export function FirstPersonCard({ tint, where }: { tint: string; where: "feed" |
       <span style={{ display: "flex", alignItems: "center", gap: 8, font: `800 14px ${SANS}` }}><Flashlight size={16} style={{ color: tint }} />First person</span>
       <span style={{ color: DIM, font: `500 11px ${SANS}` }}>{FP_CLIPS.length} clips · held in your hand, 1st and 3rd person</span>
       <FpClipLinks clips={FP_CLIPS} tint={tint} />
+      {/* 🌪 PLAYFEEL2: motion comfort, kept for every Play (the play lab, the sandbox's Play, this lab). */}
+      <FeelSwitch />
     </div>
   );
 }
