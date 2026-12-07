@@ -20,7 +20,8 @@ import type { LanesFeed } from "../lanes";
 import { readRunningNow } from "../running/RunningOnPc";
 import { groupRunning, mbWords, stateWords, type RunningNow } from "../running/running";
 import { CORE, chatKits, kitsOf, useKits, usesOf, wordsLabel } from "../skilltree/kits";
-import { KitIcon } from "../skilltree/KitIcon";
+import { KitIcon, pickKitSet, useKitSet } from "../skilltree/KitIcon";
+import { SETS, SET_IDS } from "../skilltree/kitShapes";
 import { NowGraph } from "./NowGraph";
 import { CostGraph } from "./CostGraph";
 import { ChatTree } from "./ChatTree";
@@ -201,16 +202,29 @@ function KitsSection({ feed, addOns }: { feed: LanesFeed | null; addOns: Record<
   const uses = usesOf(feed, addOns);
   return (
     <section data-usage-section="kits" style={{ marginTop: 18 }}>
-      <h3 className="m-0" style={{ fontSize: 14, fontWeight: 800 }}>Kits</h3>
+      <h3 className="m-0 flex items-center" style={{ fontSize: 14, fontWeight: 800, gap: 8 }}>Kits <KitSetPicker /></h3>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))", gap: 6, marginTop: 6 }}>
         {kits.map((k) => { const on = uses[k.id]?.now ?? []; return (
           <div key={k.id} data-usage-kit={k.id} title={k.does} style={{ padding: "6px 9px", borderRadius: 8, border: `1px solid ${k.colour}55`, background: "rgba(14,8,30,.6)", fontSize: 11.5 }}>
-            <div className="flex items-center" style={{ gap: 6 }}><KitIcon id={k.id} size={14} /><b>{k.name}</b><span style={{ color: MUTED }}>{wordsLabel(k.words)}</span></div>
+            <div className="flex items-center" style={{ gap: 6 }}><KitIcon id={k.id} size={14} drawn /><b>{k.name}</b><span style={{ color: MUTED }}>{wordsLabel(k.words)}</span></div>
             <div style={{ color: MUTED, marginTop: 2 }}>{on.length ? `On it now: ${on.map((c) => `${c.emoji ?? ""} ${c.code ?? c.name}`).join(", ")}` : "No chat on it now"}</div>
           </div>
         ); })}
       </div>
     </section>
+  );
+}
+
+/* ── 📊 USAGEKITS: the four drawn icon sets, one key each; the pick stays on this browser. ── */
+function KitSetPicker() {
+  const set = useKitSet((st) => st.set);
+  return (
+    <span data-kit-set-picker={set} style={{ display: "inline-flex", gap: 4, fontWeight: 400 }}>
+      {SET_IDS.map((s) => (
+        <button key={s} type="button" data-kit-set-key={s} aria-pressed={set === s} title={`${SETS[s].name}: ${SETS[s].words}`} onClick={() => pickKitSet(s)}
+          style={{ padding: "0 7px", borderRadius: 6, fontSize: 11, cursor: "pointer", color: INK, border: `1px solid ${set === s ? INK : LINE}`, background: set === s ? "rgba(255,255,255,.12)" : "transparent" }}>{s}</button>
+      ))}
+    </span>
   );
 }
 
