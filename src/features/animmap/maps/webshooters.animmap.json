@@ -1,0 +1,63 @@
+{
+  "id": "webshooters",
+  "name": "Webshooters",
+  "project": "lanterns",
+  "kind": "webshooters",
+  "fp": true,
+  "source": "WEB3 web3-states.json (WebState.java): each state's arm, its enter / leave ticks and its sound",
+  "anims": [
+    { "id": "idle", "label": "Idle", "icon": "idle", "universal": true, "chain": [
+      { "id": "web-idle", "role": "loop", "label": "Nothing out: arm low, palm in", "seconds": 1 }
+    ] },
+    {
+      "id": "shoot", "label": "Web shot", "icon": "web", "universal": false, "fp": true,
+      "explain": "A unique rope action: the wrist flips palm up, the line leaves the wrist and bites where it lands.",
+      "chain": [
+        { "id": "web-fired", "role": "enter", "label": "Line shot, flying", "seconds": 0.5, "sounds": [{ "at": 0, "name": "slime squish (small)" }] },
+        { "id": "web-attached", "role": "leave", "label": "Line stuck: a small recoil", "seconds": 0.4, "sounds": [{ "at": 0, "name": "slime block step" }] }
+      ]
+    },
+    {
+      "id": "swing", "label": "Swing", "icon": "swing", "universal": false, "fp": true,
+      "explain": "Hanging on the line: the arm reaches along it to the anchor.",
+      "chain": [ { "id": "web-swinging", "role": "loop", "label": "Swinging on the line", "seconds": 2 } ]
+    },
+    {
+      "id": "slingshot", "label": "Slingshot", "icon": "slingshot", "universal": false, "fp": true,
+      "explain": "Pull back on the line until it is armed, then let go and get flung over the wall.",
+      "chain": [
+        { "id": "web-pulling", "role": "enter", "label": "Pulling back (wrist rolls in)", "seconds": 1.2, "sounds": [{ "at": 0, "name": "crossbow loading start" }] },
+        { "id": "web-armed", "role": "loop", "label": "Armed (tension 0.85+)", "seconds": 0.6, "sounds": [{ "at": 0, "name": "crossbow loading end" }] },
+        { "id": "web-launched", "role": "leave", "label": "Let go: flung", "seconds": 1, "sounds": [{ "at": 0, "name": "crossbow shoot" }] }
+      ]
+    },
+    {
+      "id": "zip", "label": "Zip", "icon": "zip", "universal": false, "fp": true,
+      "explain": "Reel yourself to the surface the line hit (or reel a mob in).",
+      "chain": [ { "id": "web-zip", "role": "loop", "label": "Zipping to a surface", "seconds": 1, "sounds": [{ "at": 0, "name": "fishing bobber retrieve" }] } ]
+    },
+    {
+      "id": "slam", "label": "Ground slam", "icon": "slam", "universal": false, "fp": true,
+      "explain": "The line drags you down into a slam on the ground.",
+      "chain": [ { "id": "web-slam", "role": "loop", "label": "Dragged down, slam", "seconds": 0.8, "sounds": [{ "at": 0, "name": "trident riptide" }] } ]
+    },
+    {
+      "id": "grab", "label": "Grab and throw", "icon": "grab", "universal": false, "fp": true,
+      "explain": "Hold something on the line, then throw it.",
+      "chain": [
+        { "id": "web-grab", "role": "loop", "label": "Holding it on the line", "seconds": 1.5, "sounds": [{ "at": 0, "name": "lead tied" }] },
+        { "id": "web-throw", "role": "leave", "label": "Throwing what it held", "seconds": 0.6, "sounds": [{ "at": 0, "name": "trident throw" }] }
+      ]
+    }
+  ],
+  "links": [
+    { "from": "web-idle", "to": "shoot", "type": "follows" },
+    { "from": "web-attached", "to": "swing", "type": "follows", "guessed": true },
+    { "from": "web-attached", "to": "zip", "type": "can-follow", "guessed": true },
+    { "from": "web-attached", "to": "grab", "type": "can-follow", "guessed": true },
+    { "from": "web-swinging", "to": "slingshot", "type": "can-follow", "guessed": true },
+    { "from": "web-swinging", "to": "slam", "type": "can-follow", "guessed": true },
+    { "from": "web-launched", "to": "shoot", "type": "can-follow", "guessed": true },
+    { "from": "web-armed", "to": "grab", "type": "never", "guessed": true }
+  ]
+}

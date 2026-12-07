@@ -1,0 +1,367 @@
+"use client";
+/**
+ * 🎞 ANIMMAP (J, 6 Dec 2026, drawing 11.webp): the animation map, an interface. From the top: the kinds of the project
+ * (rings, lanterns, webshooters …), the things of the picked kind (the lantern lit beside the ring: same level), the
+ * row of animation orbs (universal motions with one shared icon, then the model's own with a line of explanation; a
+ * first-person badge on every first-person one), the wavy rule, the picked animation's box, its chain down the middle
+ * (enter, loop, leave; variations stacked and cycled with the wheel or the arrows; the middle one plays, the others
+ * fade), branches out to the side (box → line → box → circle) in the line style of their relation, a small key, then
+ * the queue and a thin sound track. Orbs drag to reorder, a press on a line corrects its relation, a press on a box or
+ * an orb queues it. "Float" lifts the whole map over whatever is under it (the sandbox), "Dock" puts it back.
+ */
+import * as React from "react";
+import {
+  ArrowDownToLine, Boxes, ChevronDown, ChevronUp, Eye, Footprints, Hand, HeartCrack, Moon, MoveUpRight, Pause,
+  PictureInPicture2, Play, Repeat, RotateCw, Send, Spline, Square, Swords, Trash2, Utensils, Volume2, VolumeX, Waves, Wind, X, Zap, ArrowRightToLine, PanelBottom,
+} from "lucide-react";
+import { create } from "zustand";
+import {
+  KINDS, RELATIONS, anchorOf, branchesOf, cycle, guessLinks, linkKey, moveBefore, nextRelation, orderedAnims, playingAt, queueAnim, queueItem, relationOf, soundTrack,
+  withOverrides, type Anim, type ChainNode, type QItem, type Relation, type SoundEdit,
+} from "./mapRules";
+import { MAPS, THINGS, partnerOf } from "./maps";
+import { DURATIONS, Puppet } from "./Puppet";
+import { fpHref } from "@/features/hub/FirstPerson";
+
+const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)";
+const SANS = "Inter, system-ui, sans-serif";
+const press: React.CSSProperties = { cursor: "pointer", transition: "transform 90ms ease" };
+const down = { onPointerDown: (e: React.PointerEvent<HTMLElement>) => { e.currentTarget.style.transform = "scale(.96)"; }, onPointerUp: (e: React.PointerEvent<HTMLElement>) => { e.currentTarget.style.transform = ""; }, onPointerLeave: (e: React.PointerEvent<HTMLElement>) => { e.currentTarget.style.transform = ""; } };
+
+/** One icon per motion, the same on every model (J line 1); the model's own get theirs (line 2). */
+const ICONS: Record<string, React.ComponentType<{ size?: number; style?: React.CSSProperties }>> = {
+  idle: Pause, walk: Footprints, run: Wind, eat: Utensils, attack: Swords, hurt: HeartCrack, sleep: Moon, swim: Waves, turn: RotateCw,
+  "pick-up": Hand, use: Zap, "walk-bob": Footprints,
+  charge: Zap, construct: Boxes, web: Spline, swing: Spline, slingshot: MoveUpRight, zip: ArrowRightToLine, slam: ArrowDownToLine, grab: Hand, throw: Send,
+};
+const IconOf = ({ icon, size = 18, colour }: { icon: string; size?: number; colour: string }) => { const I = ICONS[icon] ?? Repeat; return <I size={size} style={{ color: colour }} />; };
+
+/* ---------- what J sets, kept across reloads ---------- */
+type Saved = {
+  thing: string; kind: string; anim: Record<string, string>; variant: Record<string, number>; order: Record<string, string[]>;
+  overrides: Record<string, Record<string, Relation>>; queue: QItem[]; edits: Record<string, SoundEdit>; float: boolean; at: { x: number; y: number; w: number; h: number };
+};
+const KEY = "polio.animmap.v1";
+const START: Saved = { thing: "green-ring", kind: "rings", anim: { "green-ring": "charge", webshooters: "shoot" }, variant: {}, order: {}, overrides: {}, queue: [], edits: {}, float: false, at: { x: 80, y: 80, w: 760, h: 680 } };
+const read = (): Saved => { try { return { ...START, ...(JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Saved>) }; } catch { return START; } };
+type Store = Saved & { loaded: boolean; set: (p: Partial<Saved>) => void; load: () => void };
+export const useAnimMap = create<Store>((set, get) => ({
+  ...START, loaded: false,
+  load: () => { if (!get().loaded) set({ ...read(), loaded: true }); },
+  set: (p) => { set(p); try { const { loaded: _l, set: _s, load: _o, ...rest } = { ...get() }; localStorage.setItem(KEY, JSON.stringify(rest)); } catch { /* full storage: keep it in memory */ } },
+}));
+
+/* ---------- the pane ---------- */
+export function AnimMap({ tint }: { tint: string }) {
+  const st = useAnimMap();
+  React.useEffect(() => { st.load(); }, [st]);
+  const body = <MapBody tint={tint} />;
+  if (!st.float) return <div data-animmap="" data-animmap-mode="docked" style={{ display: "flex", flexDirection: "column", gap: 10, padding: 12, borderRadius: 14, border: `1px solid ${EDGE}`, background: "rgba(10,8,26,0.45)" }}>{body}</div>;
+  return (
+    <>
+      <div data-animmap-placeholder="" style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderRadius: 12, border: `1px dashed ${EDGE}`, color: DIM, font: `600 13px ${SANS}` }}>
+        The animation map is floating over the screen.
+        <button type="button" data-animmap-dock-here="" onClick={() => st.set({ float: false })} {...down} style={{ ...press, height: 26, padding: "0 10px", borderRadius: 8, border: `1px solid ${EDGE}`, background: "rgba(255,255,255,.08)", color: INK, font: `700 12px ${SANS}` }}>Dock it here</button>
+      </div>
+      <Floating tint={tint}>{body}</Floating>
+    </>
+  );
+}
+
+/** The map as an interface over whatever is underneath: drag it by its top edge, stretch it from its corner. */
+function Floating({ tint, children }: { tint: string; children: React.ReactNode }) {
+  const st = useAnimMap();
+  const box = React.useRef<HTMLDivElement>(null);
+  const drag = React.useRef<{ x: number; y: number; ox: number; oy: number } | null>(null);
+  const keepSize = () => { const b = box.current; if (b) st.set({ at: { ...useAnimMap.getState().at, w: b.offsetWidth, h: b.offsetHeight } }); };
+  return (
+    <div ref={box} data-animmap="" data-animmap-mode="float" onPointerUp={keepSize}
+      style={{ position: "fixed", left: st.at.x, top: st.at.y, width: st.at.w, height: st.at.h, zIndex: 2147483000, overflow: "auto", resize: "both", display: "flex", flexDirection: "column", gap: 10, padding: "0 12px 12px", borderRadius: 16, border: `1px solid ${tint}66`, boxShadow: `0 0 24px ${tint}33, 0 18px 60px rgba(0,0,0,.6)`, background: "rgba(10,8,26,0.82)", backdropFilter: "blur(6px)" }}>
+      <div data-animmap-grip="" title="Drag to move"
+        onPointerDown={(e) => { drag.current = { x: e.clientX, y: e.clientY, ox: st.at.x, oy: st.at.y }; e.currentTarget.setPointerCapture(e.pointerId); }}
+        onPointerMove={(e) => { const d = drag.current; if (d) st.set({ at: { ...useAnimMap.getState().at, x: Math.max(0, d.ox + e.clientX - d.x), y: Math.max(0, d.oy + e.clientY - d.y) } }); }}
+        onPointerUp={() => { drag.current = null; }}
+        style={{ position: "sticky", top: 0, zIndex: 2, height: 14, margin: "0 -12px", cursor: "grab", background: "linear-gradient(rgba(10,8,26,.95), transparent)" }}>
+        <div style={{ width: 46, height: 4, borderRadius: 2, margin: "5px auto 0", background: `${tint}aa` }} />
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function MapBody({ tint: modTint }: { tint: string }) {
+  const st = useAnimMap();
+  const thing = THINGS.find((t) => t.id === st.thing) ?? THINGS[0]!;
+  const map = thing.map ? MAPS[thing.map] : undefined;
+  const tint = thing.colour ?? modTint;
+  const partner = partnerOf(thing.id);
+  const things = THINGS.filter((t) => t.kind === st.kind || t.id === partner);
+  return (
+    <>
+      {/* line 7: the rows above (kinds of the project, things of the kind, the picked one centred) */}
+      <div data-animmap-head="" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <span style={{ color: DIM, font: `700 11px ${SANS}`, letterSpacing: ".08em", textTransform: "uppercase" }}>Animation map</span>
+        <span style={{ flex: 1 }} />
+        <button type="button" data-animmap-float="" aria-pressed={st.float} onClick={() => st.set({ float: !st.float })} {...down} title={st.float ? "Put it back in the page" : "Float it over the screen (the sandbox) as an interface"}
+          style={{ ...press, display: "flex", alignItems: "center", gap: 6, height: 26, padding: "0 10px", borderRadius: 8, border: `1px solid ${EDGE}`, background: "rgba(255,255,255,.06)", color: INK, font: `700 12px ${SANS}` }}>
+          {st.float ? <PanelBottom size={13} /> : <PictureInPicture2 size={13} />}{st.float ? "Dock" : "Float"}
+        </button>
+      </div>
+      <Row data="kinds">
+        {KINDS.map((k) => <Chip key={k.id} data={`kind:${k.id}`} on={st.kind === k.id} tint={tint} onClick={() => { const first = THINGS.find((t) => t.kind === k.id); st.set({ kind: k.id, thing: first?.id ?? st.thing }); }}>{k.label}</Chip>)}
+      </Row>
+      <Row data="things" centre>
+        {things.map((t) => (
+          <Chip key={t.id} data={`thing:${t.id}`} on={t.id === thing.id} lit={t.id === partner} big={t.id === thing.id} tint={t.colour ?? tint} onClick={() => st.set({ thing: t.id })}>
+            {t.label}{t.map ? "" : " · no map yet"}
+          </Chip>
+        ))}
+      </Row>
+      {map ? <TheMap key={map.id} mapId={map.id} tint={tint} /> : (
+        <div data-animmap-empty={thing.id} style={{ padding: 18, borderRadius: 12, border: `1px dashed ${EDGE}`, color: DIM, font: `600 13px ${SANS}`, textAlign: "center" }}>
+          {thing.label} has no animation map yet: its animations are not recorded with their in-betweens.
+        </div>
+      )}
+      <QueueBar tint={tint} />
+    </>
+  );
+}
+
+function Row({ data, centre, children }: { data: string; centre?: boolean; children: React.ReactNode }) {
+  return <div data-animmap-row={data} style={{ display: "flex", flexWrap: "wrap", gap: 6, justifyContent: centre ? "center" : "flex-start", alignItems: "center" }}>{children}</div>;
+}
+function Chip({ data, on, lit, big, tint, onClick, children }: { data: string; on: boolean; lit?: boolean; big?: boolean; tint: string; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button type="button" data-animmap-chip={data} aria-pressed={on} data-lit={lit ? "" : undefined} onClick={onClick} {...down}
+      style={{ ...press, height: big ? 34 : 26, padding: big ? "0 16px" : "0 10px", borderRadius: 999, border: `1px solid ${on ? tint : lit ? `${tint}88` : EDGE}`, background: on ? `${tint}26` : "rgba(255,255,255,.04)", boxShadow: on || lit ? `0 0 12px ${tint}${on ? "55" : "33"}` : "none", color: on ? INK : lit ? INK : DIM, font: `${big ? 800 : 700} ${big ? 14 : 12}px ${SANS}` }}>
+      {children}
+    </button>
+  );
+}
+
+/* ---------- the map of one model ---------- */
+function TheMap({ mapId, tint }: { mapId: string; tint: string }) {
+  const st = useAnimMap();
+  const map = MAPS[mapId]!;
+  const anims = orderedAnims(map, st.order[mapId]);
+  const links = withOverrides(guessLinks(map), st.overrides[mapId] ?? {});
+  const picked = anims.find((a) => a.id === st.anim[mapId]) ?? anims.find((a) => !a.universal && a.chain.length) ?? anims[0]!;
+  const pick = (id: string) => st.set({ anim: { ...st.anim, [mapId]: id } });
+  const dragId = React.useRef<string | null>(null);
+  const onDrop = (before: string | null) => { const id = dragId.current; dragId.current = null; if (id && id !== before) st.set({ order: { ...st.order, [mapId]: moveBefore(anims.map((a) => a.id), id, before) } }); };
+  const flip = (k: string, t: Relation) => st.set({ overrides: { ...st.overrides, [mapId]: { ...(st.overrides[mapId] ?? {}), [k]: nextRelation(t) } } });
+  const universal = anims.filter((a) => a.universal), own = anims.filter((a) => !a.universal);
+  const branches = branchesOf(map, picked, links);
+  return (
+    <div data-animmap-map={mapId} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      {/* line 1 + 2: the orbs; universal ones first, the model's own after a gap */}
+      <div data-animmap-orbs="" onDragOver={(e) => e.preventDefault()} onDrop={() => onDrop(null)} style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", justifyContent: "center", gap: 10 }}>
+        {universal.map((a) => <Orb key={a.id} a={a} on={a.id === picked.id} tint={tint} onPick={() => pick(a.id)} onDrag={() => { dragId.current = a.id; }} onDrop={() => onDrop(a.id)} />)}
+        {universal.length && own.length ? <span aria-hidden style={{ width: 1, height: 34, margin: "0 6px", background: EDGE }} /> : null}
+        {own.map((a) => <Orb key={a.id} a={a} on={a.id === picked.id} tint={tint} onPick={() => pick(a.id)} onDrag={() => { dragId.current = a.id; }} onDrop={() => onDrop(a.id)} />)}
+      </div>
+      <svg data-animmap-wave="" viewBox="0 0 600 12" preserveAspectRatio="none" style={{ width: "100%", height: 12 }} aria-hidden>
+        <path d="M0 6 Q 25 0 50 6 T 100 6 T 150 6 T 200 6 T 250 6 T 300 6 T 350 6 T 400 6 T 450 6 T 500 6 T 550 6 T 600 6" fill="none" stroke={`${tint}66`} strokeWidth="1.2" />
+      </svg>
+      {/* the picked animation's box */}
+      <div data-animmap-picked={picked.id} style={{ alignSelf: "center", display: "flex", alignItems: "center", gap: 12, maxWidth: 520, padding: "10px 16px", borderRadius: 16, border: `1px solid ${tint}88`, boxShadow: `0 0 16px ${tint}33`, background: "rgba(0,0,0,.25)" }}>
+        <IconOf icon={picked.icon} size={22} colour={tint} />
+        <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+          <span style={{ color: INK, font: `800 15px ${SANS}` }}>{picked.label}{picked.fp ? <Eye size={12} style={{ color: DIM, marginLeft: 6 }} aria-label="first person" /> : null}</span>
+          <span style={{ color: DIM, font: `500 12px ${SANS}` }}>{picked.explain ?? (picked.universal ? "A universal motion: the same icon on every model." : "")}{picked.chain.length ? "" : " Not made yet."}</span>
+        </span>
+        {picked.chain.length ? (
+          <button type="button" data-animmap-queue-anim={picked.id} title="Add the whole chain to the queue" onClick={() => st.set({ queue: [...st.queue, ...queueAnim(picked, st.variant, DURATIONS)] })} {...down}
+            style={{ ...press, marginLeft: 6, height: 26, padding: "0 10px", borderRadius: 8, border: `1px solid ${EDGE}`, background: "rgba(255,255,255,.06)", color: INK, font: `700 12px ${SANS}` }}>+ Queue</button>
+        ) : null}
+      </div>
+      {/* line 3 + 4 + 5: the chain down the middle, branches out to the right */}
+      <div data-animmap-chain={picked.id} style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
+        {picked.chain.map((n, i) => (
+          <React.Fragment key={n.id}>
+            {i ? <Joint tint={tint} /> : <Joint tint={tint} short />}
+            <div style={{ display: "grid", gridTemplateColumns: "1fr auto 1fr", alignItems: "center", width: "100%" }}>
+              <span />
+              <Step anim={picked} node={n} tint={tint} mapId={mapId} />
+              <span data-animmap-branches={n.id} style={{ display: "flex", flexDirection: "column", gap: 6, paddingLeft: 4 }}>
+                {branches.filter((b) => anchorOf(picked, b.fromNode) === n.id).map((b) => (
+                  <Branch key={linkKey(b.link)} b={b} tint={tint} onFlip={() => flip(linkKey(b.link), b.link.type)} onPick={() => pick(b.target.id)} onQueue={() => b.targetNode && st.set({ queue: [...st.queue, queueItem(b.target, b.targetNode, st.variant[b.targetNode.id] ?? 0, DURATIONS)] })} />
+                ))}
+              </span>
+            </div>
+          </React.Fragment>
+        ))}
+      </div>
+      <Key />
+    </div>
+  );
+}
+
+function Orb({ a, on, tint, onPick, onDrag, onDrop }: { a: Anim; on: boolean; tint: string; onPick: () => void; onDrag: () => void; onDrop: () => void }) {
+  const made = a.chain.length > 0;
+  return (
+    <button type="button" draggable data-animmap-orb={a.id} data-universal={a.universal ? "" : undefined} aria-pressed={on} title={`${a.label}${a.explain ? `: ${a.explain}` : ""}${made ? "" : " (not made yet)"}`}
+      onClick={onPick} onDragStart={onDrag} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.stopPropagation(); onDrop(); }} {...down}
+      style={{ ...press, position: "relative", display: "flex", flexDirection: "column", alignItems: "center", gap: 4, padding: 0, border: "none", background: "transparent", opacity: made ? 1 : 0.45 }}>
+      <span style={{ display: "grid", placeItems: "center", width: a.universal ? 40 : 48, height: a.universal ? 40 : 48, borderRadius: 999, border: `1px solid ${on ? tint : EDGE}`, background: on ? `${tint}2a` : "rgba(255,255,255,.04)", boxShadow: on ? `0 0 14px ${tint}66` : "none" }}>
+        <IconOf icon={a.icon} size={a.universal ? 16 : 20} colour={on ? INK : a.universal ? DIM : tint} />
+      </span>
+      {a.fp ? <Eye size={11} aria-label="first person" style={{ position: "absolute", top: -2, right: -2, color: tint }} /> : null}
+      <span style={{ color: on ? INK : DIM, font: `700 11px ${SANS}`, whiteSpace: "nowrap" }}>{a.label}</span>
+    </button>
+  );
+}
+
+const Joint = ({ tint, short }: { tint: string; short?: boolean }) => <span aria-hidden style={{ width: 2, height: short ? 10 : 18, background: `${tint}99`, borderRadius: 1 }} />;
+
+/** One box of the chain; a step with variations is a vertical stack you cycle (the middle one plays, the others fade). */
+function Step({ anim, node, tint, mapId }: { anim: Anim; node: ChainNode; tint: string; mapId: string }) {
+  const st = useAnimMap();
+  const vs = node.variants ?? [];
+  const v = Math.min(st.variant[node.id] ?? 0, Math.max(0, vs.length - 1));
+  const setV = (dir: number) => st.set({ variant: { ...st.variant, [node.id]: cycle(v, vs.length, dir) } });
+  const clip = vs[v]?.clip ?? node.clip;
+  const queue = () => st.set({ queue: [...st.queue, queueItem(anim, node, v, DURATIONS)] });
+  const roleWord = node.role === "enter" ? "begins" : node.role === "leave" ? "ends" : node.role === "loop" ? "loop" : "";
+  const card = (
+    <div data-animmap-step={node.id} data-role={node.role} data-variant={vs.length ? v : undefined} data-guessed={node.guessed ? "" : undefined}
+      style={{ display: "flex", alignItems: "center", gap: 10, padding: 8, borderRadius: 12, border: `1px ${node.guessed ? "dashed" : "solid"} ${tint}77`, background: "rgba(0,0,0,.3)", width: 330 }}>
+      <button type="button" data-animmap-step-queue={node.id} onClick={queue} title="Add to the queue" {...down} style={{ ...press, padding: 0, border: "none", background: "transparent", borderRadius: 8, overflow: "hidden" }}>
+        <Puppet clip={clip} tint={tint} role={node.role} />
+      </button>
+      <span style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0, flex: 1 }}>
+        <span style={{ color: DIM, font: `700 10px ${SANS}`, letterSpacing: ".08em", textTransform: "uppercase" }}>{roleWord}{node.guessed ? " · guessed" : ""}</span>
+        <span style={{ color: INK, font: `700 13px ${SANS}` }}>{vs[v]?.label ?? node.label}</span>
+        {vs.length ? <span style={{ color: DIM, font: `500 11px ${SANS}` }}>{node.label} · {v + 1} of {vs.length}</span> : null}
+        {clip ? <a href={fpHref(clip.file)} data-animmap-lab={clip.file} style={{ color: tint, font: `600 11px ${SANS}`, textDecoration: "none" }}>Open in the lab</a> : null}
+      </span>
+    </div>
+  );
+  if (vs.length < 2) return card;
+  const faded = (dir: number) => (
+    <button type="button" data-animmap-cycle={`${node.id}:${dir}`} onClick={() => setV(dir)} {...down} title={dir < 0 ? "Previous variation" : "Next variation"}
+      style={{ ...press, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, width: 300, height: 24, borderRadius: 9, border: `1px solid ${EDGE}`, background: "rgba(0,0,0,.2)", color: DIM, opacity: 0.55, font: `600 11px ${SANS}` }}>
+      {dir < 0 ? <ChevronUp size={12} /> : <ChevronDown size={12} />}{vs[cycle(v, vs.length, dir)]!.label}
+    </button>
+  );
+  return (
+    <div data-animmap-stack={node.id} onWheel={(e) => { if (Math.abs(e.deltaY) > 4) setV(e.deltaY > 0 ? 1 : -1); }} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 3 }}>
+      {faded(-1)}{card}{faded(1)}
+    </div>
+  );
+}
+
+/** A branch to another animation: line (its relation) → box (the step it reaches) → line → circle (that animation). */
+function Branch({ b, tint, onFlip, onPick, onQueue }: { b: ReturnType<typeof branchesOf>[number]; tint: string; onFlip: () => void; onPick: () => void; onQueue: () => void }) {
+  const r = relationOf(b.link.type);
+  const line = (w: number) => (
+    <svg width={w} height={14} aria-hidden style={{ flex: "none", overflow: "visible" }}>
+      <line x1={0} y1={7} x2={w} y2={7} stroke={tint} strokeOpacity={r.fade} strokeWidth={r.width} strokeDasharray={r.dash} />
+      {r.id === "variant" ? <line x1={0} y1={11} x2={w} y2={11} stroke={tint} strokeOpacity={r.fade * 0.6} strokeWidth={1} strokeDasharray={r.dash} /> : null}
+      {r.id === "never" ? <line x1={w / 2 - 4} y1={2} x2={w / 2 + 4} y2={12} stroke="#ff6b7a" strokeWidth={1.4} /> : null}
+    </svg>
+  );
+  return (
+    <span data-animmap-branch={linkKey(b.link)} data-relation={b.link.type} data-guessed={b.link.guessed ? "" : undefined} style={{ display: "flex", alignItems: "center", opacity: r.id === "never" ? 0.6 : 1 }}>
+      <button type="button" data-animmap-line={linkKey(b.link)} onClick={onFlip} title={`${r.label}${b.link.guessed ? " (guessed)" : ""}. Press to change it`} style={{ ...press, display: "flex", alignItems: "center", padding: "6px 0", border: "none", background: "transparent", position: "relative" }}>
+        {line(34)}{b.link.guessed ? <span style={{ position: "absolute", top: -4, left: 13, color: DIM, font: `700 9px ${SANS}` }}>?</span> : null}
+      </button>
+      <button type="button" data-animmap-branch-box={b.targetNode?.id ?? b.target.id} onClick={onQueue} title="Add to the queue" {...down}
+        style={{ ...press, maxWidth: 140, padding: "5px 9px", borderRadius: 8, border: `1px solid ${EDGE}`, background: "rgba(0,0,0,.3)", color: INK, font: `600 11px ${SANS}`, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+        {b.targetNode?.label ?? b.target.label}
+      </button>
+      {line(18)}
+      <button type="button" data-animmap-branch-orb={b.target.id} onClick={onPick} title={`Open ${b.target.label}`} {...down}
+        style={{ ...press, display: "grid", placeItems: "center", width: 28, height: 28, borderRadius: 999, border: `1px solid ${tint}88`, background: "rgba(255,255,255,.04)" }}>
+        <IconOf icon={b.target.icon} size={13} colour={tint} />
+      </button>
+    </span>
+  );
+}
+
+/** A small key, not a legend wall. */
+function Key() {
+  return (
+    <div data-animmap-key="" style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 14, color: DIM, font: `600 10px ${SANS}` }}>
+      {RELATIONS.map((r) => (
+        <span key={r.id} style={{ display: "flex", alignItems: "center", gap: 5 }}>
+          <svg width={22} height={8} aria-hidden><line x1={0} y1={4} x2={22} y2={4} stroke={DIM} strokeOpacity={r.fade} strokeWidth={r.width} strokeDasharray={r.dash} /></svg>{r.label}
+        </span>
+      ))}
+      <span>? guessed</span>
+    </div>
+  );
+}
+
+/* ---------- line 5 + 6: the queue and its sound track ---------- */
+function QueueBar({ tint }: { tint: string }) {
+  const st = useAnimMap();
+  const q = st.queue;
+  const [t, setT] = React.useState<number | null>(null);
+  const track = soundTrack(q, st.edits);
+  React.useEffect(() => {
+    if (t == null) return;
+    let raf = 0; const t0 = performance.now() - t * 1000;
+    const tick = (now: number) => { const nt = (now - t0) / 1000; if (nt >= track.total) { setT(null); return; } setT(nt); raf = requestAnimationFrame(tick); };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [t == null, track.total]);
+  const now = t == null ? null : playingAt(q, t);
+  const playing = now && now.index >= 0 ? q[now.index]! : null;
+  const dragKey = React.useRef<string | null>(null);
+  const reorder = (before: string) => { const k = dragKey.current; dragKey.current = null; if (!k || k === before) return; const order = moveBefore(q.map((x) => x.key), k, before); st.set({ queue: order.map((key) => q.find((x) => x.key === key)!) }); };
+  return (
+    <div data-animmap-queue="" data-count={q.length} data-playing={playing ? playing.key : undefined} style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 4 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 6, minHeight: 40, padding: "4px 6px", borderRadius: 10, border: `1px solid ${EDGE}`, background: "rgba(0,0,0,.28)" }}>
+        <button type="button" data-animmap-play="" disabled={!q.length} onClick={() => setT(t == null ? 0 : null)} {...down} title={t == null ? "Play the queue" : "Stop"}
+          style={{ ...press, display: "grid", placeItems: "center", width: 30, height: 30, flex: "none", borderRadius: 999, border: `1px solid ${tint}`, background: `${tint}22`, color: INK, opacity: q.length ? 1 : 0.4 }}>
+          {t == null ? <Play size={14} /> : <Square size={12} />}
+        </button>
+        {playing ? <span style={{ flex: "none", borderRadius: 8, overflow: "hidden", border: `1px solid ${tint}66` }}><Puppet clip={playing.clip} tint={tint} role="loop" w={66} h={46} t={now?.into ?? 0} /></span> : null}
+        <div data-animmap-queue-items="" style={{ display: "flex", gap: 4, flex: 1, minWidth: 0, overflowX: "auto" }}>
+          {q.length ? q.map((x) => (
+            <span key={x.key} draggable data-animmap-queued={x.node} data-on={playing?.key === x.key ? "" : undefined} onDragStart={() => { dragKey.current = x.key; }} onDragOver={(e) => e.preventDefault()} onDrop={() => reorder(x.key)}
+              style={{ display: "flex", alignItems: "center", gap: 4, flex: "none", height: 26, padding: "0 4px 0 9px", borderRadius: 7, border: `1px solid ${playing?.key === x.key ? tint : EDGE}`, background: playing?.key === x.key ? `${tint}30` : "rgba(255,255,255,.05)", color: INK, font: `600 11px ${SANS}`, cursor: "grab", whiteSpace: "nowrap" }}>
+              {x.label}<span style={{ color: DIM }}>{x.seconds.toFixed(1)}s</span>
+              <button type="button" data-animmap-unqueue={x.key} onClick={() => st.set({ queue: q.filter((y) => y.key !== x.key) })} title="Take it out" style={{ ...press, display: "grid", placeItems: "center", width: 16, height: 16, padding: 0, border: "none", background: "transparent", color: DIM }}><X size={11} /></button>
+            </span>
+          )) : <span style={{ color: DIM, font: `500 12px ${SANS}`, paddingLeft: 4 }}>Press a box or + Queue to line animations up here.</span>}
+        </div>
+        {q.length ? <button type="button" data-animmap-clear="" onClick={() => { setT(null); st.set({ queue: [], edits: {} }); }} title="Empty the queue" style={{ ...press, display: "grid", placeItems: "center", width: 26, height: 26, flex: "none", border: "none", background: "transparent", color: DIM }}><Trash2 size={13} /></button> : null}
+      </div>
+      {q.length ? <SoundStrip track={track} t={t} tint={tint} /> : null}
+    </div>
+  );
+}
+
+/** The thin sound track: each sound a tick on the queue's time line; drag to move, press to mute, double-press to swap. */
+function SoundStrip({ track, t, tint }: { track: ReturnType<typeof soundTrack>; t: number | null; tint: string }) {
+  const st = useAnimMap();
+  const bar = React.useRef<HTMLDivElement>(null);
+  const names = Array.from(new Set(st.queue.flatMap((q) => q.sounds.map((s) => s.name))));
+  const total = Math.max(0.1, track.total);
+  const edit = (id: string, p: SoundEdit) => st.set({ edits: { ...st.edits, [id]: { ...(st.edits[id] ?? {}), ...p } } });
+  return (
+    <div ref={bar} data-animmap-sounds="" data-count={track.sounds.length} style={{ position: "relative", height: 22, borderRadius: 6, border: `1px solid ${EDGE}`, background: "rgba(0,0,0,.22)" }}>
+      {track.starts.slice(1).map((s, i) => <span key={i} aria-hidden style={{ position: "absolute", left: `${(s / total) * 100}%`, top: 3, bottom: 3, width: 1, background: EDGE }} />)}
+      {t != null ? <span aria-hidden style={{ position: "absolute", left: `${(t / total) * 100}%`, top: 0, bottom: 0, width: 2, background: tint }} /> : null}
+      {track.sounds.map((s) => {
+        const near = t != null && Math.abs(t - s.at) < 0.15 && !s.muted;
+        return (
+          <span key={s.id} data-animmap-sound={s.id} data-muted={s.muted ? "" : undefined} title={`${s.name} at ${s.at.toFixed(1)} s. Drag to move, press to ${s.muted ? "unmute" : "mute"}, double-press to swap`}
+            onPointerDown={(e) => {
+              const el = e.currentTarget; const x0 = e.clientX; const w = bar.current?.offsetWidth ?? 1; const dt0 = st.edits[s.id]?.dt ?? 0; let moved = false;
+              el.setPointerCapture(e.pointerId);
+              el.onpointermove = (m) => { const dx = m.clientX - x0; if (Math.abs(dx) > 3) { moved = true; edit(s.id, { dt: dt0 + (dx / w) * total }); } };
+              el.onpointerup = () => { el.onpointermove = null; el.onpointerup = null; if (!moved) edit(s.id, { mute: !s.muted }); };
+            }}
+            onDoubleClick={() => { const i = names.indexOf(s.name); edit(s.id, { name: names[(i + 1) % names.length] }); }}
+            style={{ position: "absolute", left: `calc(${(s.at / total) * 100}% - 7px)`, top: 3, display: "flex", alignItems: "center", gap: 3, height: 16, padding: "0 4px", borderRadius: 4, cursor: "ew-resize", background: near ? tint : s.muted ? "transparent" : `${tint}33`, border: `1px solid ${s.muted ? EDGE : `${tint}88`}`, color: s.muted ? DIM : INK, font: `600 9px ${SANS}`, whiteSpace: "nowrap", userSelect: "none" }}>
+            {s.muted ? <VolumeX size={9} /> : <Volume2 size={9} />}{s.name}
+          </span>
+        );
+      })}
+    </div>
+  );
+}

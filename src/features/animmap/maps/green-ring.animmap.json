@@ -1,0 +1,44 @@
+{
+  "id": "green-ring",
+  "name": "Green lantern ring",
+  "project": "lanterns",
+  "kind": "rings",
+  "partner": "dark-lantern",
+  "fp": true,
+  "anims": [
+    { "id": "idle", "label": "Idle", "icon": "idle", "universal": true, "chain": [] },
+    { "id": "pick-up", "label": "Pick up", "icon": "pick-up", "universal": true, "chain": [] },
+    { "id": "use", "label": "Use", "icon": "use", "universal": true, "chain": [] },
+    { "id": "walk-bob", "label": "Walk bob", "icon": "walk-bob", "universal": true, "chain": [] },
+    {
+      "id": "charge", "label": "Charging", "icon": "charge", "universal": false, "fp": true,
+      "explain": "The ring drinks the lantern's light: lantern up, ring lined up on the port, the light fills, the ring jumps off.",
+      "chain": [
+        { "id": "charge-in", "role": "enter", "label": "Lantern up, ring lined up", "seconds": 3, "clip": { "file": "lantern-charge", "take": "game", "from": 0, "to": 3 }, "guessed": true, "sounds": [{ "at": 0.5, "name": "lantern lift" }] },
+        { "id": "charge-loop", "role": "loop", "label": "Light builds", "variants": [
+          { "id": "charge-game", "label": "Game (as in the mod)", "clip": { "file": "lantern-charge", "take": "game" } },
+          { "id": "charge-slow", "label": "Slow hold-up", "clip": { "file": "lantern-charge", "take": "slow-hold" } },
+          { "id": "charge-pump", "label": "Quick pump", "clip": { "file": "lantern-charge", "take": "quick-pump" } },
+          { "id": "charge-cradle", "label": "Two-handed cradle", "clip": { "file": "lantern-charge", "take": "two-hand-cradle" } }
+        ], "sounds": [{ "at": 0, "name": "charge buzz" }] },
+        { "id": "charge-out", "role": "leave", "label": "Ring jumps off, arms settle", "seconds": 0.8, "clip": { "file": "lantern-charge", "take": "game", "from": 15.2, "to": 16 }, "guessed": true, "sounds": [{ "at": 0, "name": "ring snap" }] }
+      ]
+    },
+    {
+      "id": "construct", "label": "Construct", "icon": "construct", "universal": false, "fp": true,
+      "explain": "The ring builds a shape of green light out of blocks: a wall, a shield, a hammer round the fist.",
+      "chain": [
+        { "id": "construct-loop", "role": "loop", "label": "The shape forms", "variants": [
+          { "id": "construct-wall", "label": "Game: the Wall", "clip": { "file": "ring-construct", "take": "game-wall" } },
+          { "id": "construct-shield", "label": "Shield in front", "clip": { "file": "ring-construct", "take": "shield" } },
+          { "id": "construct-hammer", "label": "Hammer round the fist", "clip": { "file": "ring-construct", "take": "fist-hammer" } }
+        ], "sounds": [{ "at": 0.2, "name": "construct hum" }] }
+      ]
+    }
+  ],
+  "links": [
+    { "from": "charge-out", "to": "construct", "type": "can-follow", "guessed": true },
+    { "from": "idle", "to": "charge", "type": "can-follow", "guessed": true },
+    { "from": "charge-loop", "to": "construct-loop", "type": "never", "guessed": true }
+  ]
+}
