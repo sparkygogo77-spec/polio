@@ -8,6 +8,10 @@
 import * as THREE from "three";
 import { MOODS, type Status } from "@/features/creatures/status";
 import type { Dot } from "@/features/creatures/minimap/power";
+import { paintTop, type Rect } from "@/features/creatures/minimap/view";
+import { colourOf, kindOf } from "@/features/creatures/place";
+import { PlaceWorld } from "../placeWorld";
+import { GenWorld } from "../genWorld";
 import type { ModelStage } from "../viewer";
 
 /** How strong the rim is at the very edge (J: "very mildly"); it fades to nothing toward the middle of the body. */
@@ -137,7 +141,30 @@ export function outlineState(st: ModelStage): { on: boolean; bodies: { id: strin
 }
 
 /** What the minimap draws: every creature where it stands, its size and status, and where the camera looks from. */
-export function minimapNow(st: ModelStage): { dots: Dot[]; cam: { x: number; z: number; tx: number; tz: number } } | null {
+/** 🗺 MAP2: the generated ground the map shows: its square, a key that changes when the ground does, and a picture of it from above (one pixel a block). */
+export type MapWorld = { key: string; rect: Rect; paint: () => { w: number; h: number; data: Uint8ClampedArray } };
+function worldOf(st: ModelStage): MapWorld | null {
+  const g = st.gen;
+  if (g instanceof GenWorld) {
+    const rect = g.extent();
+    return rect ? { key: `${g.ground}${g.seed}|${rect.x0},${rect.z0},${rect.x1},${rect.z1}`, rect, paint: () => paintTop(g.ground, rect, g.seed) } : null;
+  }
+  if (g instanceof PlaceWorld) {
+    const p = g.place, rect = { x0: -p.ox, z0: -p.oz, x1: p.w - p.ox, z1: p.d - p.oz };
+    return { key: `place${g.place.f.id}`, rect, paint: () => {
+      const data = new Uint8ClampedArray(p.w * p.d * 4);
+      for (let k = 0; k < p.d; k++) for (let i = 0; i < p.w; i++) {
+        let hex = "#6f8f4f";
+        for (let j = p.h - 1; j >= 0; j--) { const n = p.name(i, j, k); if (kindOf(n) === "air") continue; hex = kindOf(n) === "water" ? "#3a74c9" : colourOf(n); break; }
+        const o = (k * p.w + i) * 4; data[o] = parseInt(hex.slice(1, 3), 16); data[o + 1] = parseInt(hex.slice(3, 5), 16); data[o + 2] = parseInt(hex.slice(5, 7), 16); data[o + 3] = 255;
+      }
+      return { w: p.w, h: p.d, data };
+    } };
+  }
+  return null;
+}
+
+export function minimapNow(st: ModelStage): { dots: Dot[]; cam: { x: number; z: number; tx: number; tz: number }; world: MapWorld | null } | null {
   const w = st.world;
   if (!w) return null;
   const dots: Dot[] = [];
@@ -145,5 +172,5 @@ export function minimapNow(st: ModelStage): { dots: Dot[]; cam: { x: number; z: 
   dots.push({ id: "main", name: w.look.name || "main", x: w.base.x, z: w.base.z, r: st.mainR * st.sized, mood: s.mood, hp: s.hp, maxHp: s.maxHp, dead: s.dead, heading: st.life?.heading ?? 0 });
   for (const g of st.guests) dots.push({ id: g.id, name: g.name, x: g.base.x, z: g.base.z, r: g.radius, mood: g.status.mood, hp: g.status.hp, maxHp: g.status.maxHp, dead: g.status.dead, heading: g.heading });
   const c = st.camera.position, t = st.controls.target;
-  return { dots, cam: { x: c.x, z: c.z, tx: t.x, tz: t.z } };
+  return { dots, cam: { x: c.x, z: c.z, tx: t.x, tz: t.z }, world: worldOf(st) };
 }

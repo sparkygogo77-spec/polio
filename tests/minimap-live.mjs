@@ -51,14 +51,14 @@ check("0. The mammoth's sandbox opens with the two spiders", !!st0);
 await page.waitForTimeout(4000);
 
 /* 1-3: the map */
-const map = await page.waitForFunction(() => { const d = [...document.querySelectorAll("[data-minimap-dot]")]; return d.length === 3 ? d.map((g) => ({ id: g.getAttribute("data-minimap-dot"), r: +g.getAttribute("data-r"), tint: g.getAttribute("data-tint"), mood: g.getAttribute("data-mood"), pic: !!g.querySelector("image") })) : null; }, null, { timeout: 60_000, polling: 500 }).then((h) => h.jsonValue()).catch(() => null);
+const map = await page.waitForFunction(() => { const d = [...document.querySelectorAll("[data-minimap-dot]")]; return d.length === 3 ? d.map((g) => ({ id: g.getAttribute("data-minimap-dot"), r: +g.getAttribute("data-side"), tint: g.getAttribute("data-tint"), mood: g.getAttribute("data-mood"), pic: true })) : null; }, null, { timeout: 60_000, polling: 500 }).then((h) => h.jsonValue()).catch(() => null);
 check("1. A map in the corner with every creature on it (mammoth and two spiders)", !!map, JSON.stringify(map));
 if (!map) { clearTimeout(watchdog); await browser.close(); done(); }
 const now = await page.evaluate(() => window.__minimap.now());
 const big = now.dots.reduce((a, b) => (b.r > a.r ? b : a)), small = now.dots.reduce((a, b) => (b.r < a.r ? b : a));
 const mb = map.find((x) => x.id === big.id), ms = map.find((x) => x.id === small.id);
-check("2. Icons are true to size: the biggest's icon to the smallest's is their bodies' ratio (unless the small one is at the 3 px least)",
-  ms.r <= 3.01 ? mb.r > ms.r : Math.abs(mb.r / ms.r - big.r / small.r) < 0.05 * (big.r / small.r), `${big.id} ${big.r.toFixed(2)} m → ${mb.r} px, ${small.id} ${small.r.toFixed(2)} m → ${ms.r} px`);
+check("2. Icons are true to size: the biggest's icon to the smallest's is their bodies' ratio (unless the small one is at the 18 px floor, MAP2)",
+  ms.r <= 18.01 ? mb.r >= ms.r : Math.abs(mb.r / ms.r - big.r / small.r) < 0.05 * (big.r / small.r), `${big.id} ${big.r.toFixed(2)} m → ${mb.r} px, ${small.id} ${small.r.toFixed(2)} m → ${ms.r} px`);
 check("3. Each icon is ringed in its status colour (calm green to start) and shows the creature's picture", map.every((x) => x.tint === "#5dffa8" && x.mood === "calm") && (await page.waitForFunction(() => document.querySelectorAll("[data-minimap-dot] image").length >= 1, null, { timeout: 60_000 }).then(() => true).catch(() => false)));
 const king = await page.getAttribute("[data-minimap]", "data-minimap-king");
 const ranks = await page.$$eval("[data-minimap-rank-row]", (r) => r.map((x) => x.textContent));
