@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-07T00:00:00Z",
+  "added": [
+    {
+      "words": "The Usage page shows each chat's model, how long it has been up and when it last did a step, and its kits as a set of drawn icons you can hover for the name",
+      "where": "[data-usage-section=now]",
+      "open": [],
+      "in": "Usage",
+      "explain": "Under Kits, the keys A to D redraw every kit icon in a different set: A thin lines, B heavy lines, C hexagon plate, D twin lines. The colour never changes."
+    }
+  ],
+  "removed": []
+}

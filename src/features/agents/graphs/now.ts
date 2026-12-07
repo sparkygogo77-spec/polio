@@ -14,7 +14,7 @@ import { chatLabel, colourOfChat, coordLabel, type UsageChat } from "./model.ts"
 
 /** What "Running on this PC" knows about one chat program (running.ts's RunChat, the parts the bar shows). */
 export type RunInfo = { status: string; idleMin: number; mb: number; stopsAt: number | null; running: string[] };
-export type NowBar = { id: string; label: string; emoji: string; colour: string; tokens: number; measured: boolean; kits: string[]; run: RunInfo | null; uptime: number | null };
+export type NowBar = { id: string; label: string; emoji: string; colour: string; tokens: number; measured: boolean; kits: string[]; run: RunInfo | null; uptime: number | null; model: string; effort: string; lastSeen: string };
 export type NowStack = { id: string; label: string; emoji: string; colour: string; live: boolean; tokens: number; bars: NowBar[] };
 
 /** How many coordinators the graph holds at most: the newest ones (the live ones are always among them). */
@@ -30,7 +30,7 @@ export function nowStacks(chats: UsageChat[], o: { kits?: (id: string, coordinat
   const coords = chats.filter((c) => c.kind === "coordinator").sort((p, q) => at(p) - at(q));
   const bar = (c: UsageChat): NowBar => ({
     id: c.id, label: c.kind === "coordinator" ? coordLabel(c) : chatLabel(c), emoji: c.emoji, colour: colourOfChat(c),
-    tokens: c.tokens ?? 0, measured: c.tokens !== null, kits: kits(c.id, c.kind === "coordinator"), run: run.get(c.id) ?? null, uptime: uptime(c.id),
+    tokens: c.tokens ?? 0, measured: c.tokens !== null, kits: kits(c.id, c.kind === "coordinator"), run: run.get(c.id) ?? null, uptime: uptime(c.id), model: c.model ?? "", effort: c.effort ?? "", lastSeen: c.lastSeen ?? "",
   });
   const stacks = coords.map((k): NowStack => {
     const bars = [k, ...chats.filter((c) => c.kind === "lane" && c.runBy === k.id)].map(bar).sort((p, q) => p.tokens - q.tokens);

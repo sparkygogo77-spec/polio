@@ -21,6 +21,8 @@ export type UsageChat = {
   compactions: number; tokens: number | null; live: boolean;
   /** 📊 USAGEVIEW4: the kit(s) its lanes.json row names ("builder-lane + drawing-loop"); "" when it is not on the list. */
   kit: string;
+  /** 📊 USAGEKITS: the model its row names ("Opus 5.5"), its effort ("medium"), and when it last did a step (ISO); "" when the row has none. */
+  model: string; effort: string; lastSeen: string;
 };
 export type UsageRead = { ok: true; updated: string | null; chats: UsageChat[] } | { ok: false; error: string };
 
@@ -28,6 +30,14 @@ const str = (v: unknown) => (typeof v === "string" ? v.slice(0, 120) : "");
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
 const KEYISH = /(sk-[a-z0-9_-]{8,}|[A-Za-z0-9_-]{32,})/;
 const clean = (s: string) => (KEYISH.test(s) ? "" : s);
+
+/** A row's model and effort: "Opus 5.5 medium" is split, an `effort` field wins; the note after a bracket ("(J, 24 Nov)") is dropped. */
+export function meta(row: Record<string, unknown>): { model: string; effort: string; lastSeen: string } {
+  const words = clean(str(row.model)).replace(/\s*\(.*$/, "").trim();
+  const m = /^(.*?)(?:\s+(low|medium|high|xhigh|max))?$/i.exec(words);
+  const seen = str(row.lastSeen);
+  return { model: (m?.[1] ?? words).trim(), effort: clean(str(row.effort)).toLowerCase() || (m?.[2] ?? "").toLowerCase(), lastSeen: Number.isFinite(Date.parse(seen)) ? seen : "" };
+}
 
 export const usageFilesFor = (handovers: string) => ({ usage: join(handovers, "usage.json"), lanes: join(handovers, "lanes.json") });
 
@@ -55,7 +65,7 @@ export function readUsage(handovers: string): UsageRead {
     chats.push({
       id, kind: c.kind === "coordinator" ? "coordinator" : "lane", n: num(c.n), code: clean(str(c.code)), name: clean(str(c.name)), emoji: str(c.emoji).slice(0, 8),
       colour: str(row.colour) || str(c.colour), runBy: str(c.runBy) || str(row.runBy) || null, from: str(c.from) || null, to: str(c.to) || null,
-      contextEnd: num(c.contextEnd), contextPeak: num(c.contextPeak), compactions: num(c.compactions) ?? 0, tokens: num(t?.total), live: false, kit: clean(str(row.kit)),
+      contextEnd: num(c.contextEnd), contextPeak: num(c.contextPeak), compactions: num(c.compactions) ?? 0, tokens: num(t?.total), live: false, kit: clean(str(row.kit)), ...meta(row),
     });
   }
   /* A chat on lanes.json that usage.json has not read yet: its live context only (no spend measured). */
@@ -63,7 +73,7 @@ export function readUsage(handovers: string): UsageRead {
     if (seen.has(id) || !id.startsWith("local_") || num(r.contextTokens) === null) continue;
     chats.push({
       id, kind: r.kind === "coordinator" ? "coordinator" : "lane", n: num(r.num), code: clean(str(r.code)), name: clean(str(r.name)), emoji: str(r.emoji).slice(0, 8),
-      colour: str(r.colour), runBy: str(r.runBy) || null, from: null, to: null, contextEnd: num(r.contextTokens), contextPeak: null, compactions: 0, tokens: null, live: true, kit: clean(str(r.kit)),
+      colour: str(r.colour), runBy: str(r.runBy) || null, from: null, to: null, contextEnd: num(r.contextTokens), contextPeak: null, compactions: 0, tokens: null, live: true, kit: clean(str(r.kit)), ...meta(r),
     });
   }
   return { ok: true, updated: str(u.updated) || null, chats };

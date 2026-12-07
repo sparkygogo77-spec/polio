@@ -13,6 +13,8 @@ export type UsageChat = {
   compactions: number; tokens: number | null; live: boolean;
   /** 📊 USAGEVIEW4: the kit(s) its lanes.json row names; missing from an older Helper. */
   kit?: string;
+  /** 📊 USAGEKITS: its model, effort and last step (ISO); missing from an older Helper. */
+  model?: string; effort?: string; lastSeen?: string;
 };
 export type UsageRead = { ok: true; updated: string | null; chats: UsageChat[] } | { ok: false; error: string };
 
