@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-07T01:00:00Z",
+  "added": [
+    {
+      "words": "In the sandbox the lab (Charge, Timing, Light, Arm, View) now sits in its own column beside the take panel and never covers it, and the Mark up bar keeps a full-size prompt box with the creature chips on their own row",
+      "where": "[data-charge-pane]",
+      "open": [],
+      "in": "Sandbox",
+      "explain": "Play in a sandbox, open Mark up, and make the window narrow or wide: the lab, the take panel, the hotbar and the bars each keep their own space."
+    }
+  ],
+  "removed": []
+}
