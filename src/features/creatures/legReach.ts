@@ -64,6 +64,21 @@ function axisEnds(pts: readonly THREE.Vector3[]): [THREE.Vector3, THREE.Vector3]
 
 const worldOf = (node: THREE.Object3D, local: THREE.Vector3, out = new THREE.Vector3()) => out.copy(local).applyMatrix4(node.matrixWorld);
 
+/** Where two parts touch (world): the middle of their nearest vertices (within a little of the nearest pair). */
+function touchOf(a: THREE.Object3D, b: THREE.Object3D, others: readonly THREE.Object3D[]): THREE.Vector3 | null {
+  const thin = (pts: THREE.Vector3[], n: number) => (pts.length <= n ? pts : pts.filter((_, i) => i % Math.ceil(pts.length / n) === 0));
+  const pa = thin(ownPoints(a, others), 500).map((v) => v.applyMatrix4(a.matrixWorld));
+  const pb = thin(ownPoints(b, others), 500).map((v) => v.applyMatrix4(b.matrixWorld));
+  if (!pa.length || !pb.length) return null;
+  let best = Infinity;
+  for (const p of pa) for (const q of pb) best = Math.min(best, p.distanceToSquared(q));
+  const size = Math.min(new THREE.Box3().setFromPoints(pa).getSize(new THREE.Vector3()).length(), new THREE.Box3().setFromPoints(pb).getSize(new THREE.Vector3()).length());
+  const lim = (Math.sqrt(best) + size * 0.05) ** 2, m = new THREE.Vector3();
+  let n = 0;
+  for (const p of pa) for (const q of pb) if (p.distanceToSquared(q) <= lim) { m.add(p).add(q); n += 2; }
+  return n ? m.divideScalar(n) : null;
+}
+
 /** The legs of a model, each from its hip to its foot. Read in the pose the model is in now (any pose works). */
 export function findLegs(root: THREE.Object3D, skip: readonly THREE.Object3D[] = []): LegChain[] {
   root.updateMatrixWorld(true);
@@ -130,6 +145,17 @@ export function findLegs(root: THREE.Object3D, skip: readonly THREE.Object3D[] =
       if (next) { const n = next.getWorldPosition(new THREE.Vector3()); if (w(a).distanceTo(n) < w(b).distanceTo(n)) [a, b] = [b, a]; }
       else if (prev) { const p = prev.getWorldPosition(new THREE.Vector3()); if (w(b).distanceTo(p) < w(a).distanceTo(p)) [a, b] = [b, a]; }
       segs.push({ node, a, b });
+    }
+    /* 🦑 CREATURESIM (J, 7 Dec: "disconnections of the spiders joints"): two loose parts join where their meshes touch,
+       not at the middle of their long axes' ends (a blocky leg's axis ends sat up to a tenth of a leg off the touch, so
+       a bend turned each part about a different point and the leg came apart). */
+    for (let i = 1; i < segs.length; i++) {
+      const p = segs[i - 1]!, s = segs[i]!;
+      if (isAncestor(p.node, s.node) || isAncestor(s.node, p.node)) continue;
+      const m = touchOf(p.node, s.node, order);
+      if (!m) continue;
+      p.b = m.clone().applyMatrix4(p.node.matrixWorld.clone().invert());
+      s.a = m.clone().applyMatrix4(s.node.matrixWorld.clone().invert());
     }
     out.push({ name: k, side: k[0] as "L" | "R", n: Number(k.slice(1)), segs });
   }
