@@ -128,7 +128,7 @@ export function chargeFrame(this: ModelStage) {
     rig.wake = () => { this.isDirty = true; if (!this.raf) this.wakeLoop(); };
   }
   if (!rig) return;
-  if (f) { const r = rig; f.charge = playing ? (down) => r.button(down) : null; }
+  if (f) { const r = rig; f.charge = playing ? (down, b) => r.button(down, b) : null; }
   if (rig.frame(playing ? { kit: kit!, flyer: f!, motes: this.shade?.motes ?? null } : null)) rig.wake();
 }
 /** 🏮 CHARGE: after the world: the hand pass. */

@@ -1,0 +1,225 @@
+{
+ "from": {
+  "repo": "site-10",
+  "ref": "origin/claude/slideslam2",
+  "commit": "558f6fd0"
+ },
+ "numbers": {
+  "charge_hold": {
+   "value": 0.5,
+   "at": "RingTuning.java:156"
+  },
+  "charge_reach": {
+   "value": 2.5,
+   "at": "RingTuning.java:162"
+  },
+  "charge_time": {
+   "value": 12,
+   "at": "RingTuning.java:158"
+  },
+  "lantern_settle": {
+   "value": 0.6,
+   "at": "RingTuning.java:170"
+  },
+  "lantern_summon": {
+   "value": 0.6,
+   "at": "RingTuning.java:176"
+  },
+  "SETTLE": {
+   "value": 16,
+   "at": "LanternCharge.java:26"
+  },
+  "SNAP": {
+   "value": 2,
+   "at": "ChargeMotion.java:26"
+  },
+  "HOVER": {
+   "value": 0.13,
+   "at": "ChargeMotion.java:24"
+  },
+  "SHOW_END": {
+   "value": 0.45,
+   "at": "ChargeMotion.java:20"
+  },
+  "LINE_START": {
+   "value": 0.28,
+   "at": "ChargeMotion.java:20"
+  },
+  "LINE_END": {
+   "value": 0.76,
+   "at": "ChargeMotion.java:20"
+  },
+  "PULL_START": {
+   "value": 0.7,
+   "at": "ChargeMotion.java:20"
+  },
+  "RAISE_END": {
+   "value": 0.55,
+   "at": "ChargeMotion.java:22"
+  },
+  "FORWARD_FIST": {
+   "value": [
+    0.32,
+    -0.32,
+    -0.8
+   ],
+   "at": "RingFirstPerson.java:73"
+  },
+  "FORWARD_ELBOW": {
+   "value": [
+    0.55,
+    -0.75,
+    -0.1
+   ],
+   "at": "RingFirstPerson.java:74"
+  },
+  "FORWARD_BACK": {
+   "value": [
+    0,
+    1,
+    0
+   ],
+   "at": "RingFirstPerson.java:75"
+  },
+  "SHOW_FIST": {
+   "value": [
+    0.32,
+    -0.26,
+    -0.98
+   ],
+   "at": "RingFirstPerson.java:88"
+  },
+  "SHOW_ELBOW": {
+   "value": [
+    0.45,
+    -1,
+    -0.82
+   ],
+   "at": "RingFirstPerson.java:89"
+  },
+  "SHOW_BACK": {
+   "value": [
+    0,
+    0.3,
+    -1
+   ],
+   "at": "RingFirstPerson.java:90"
+  },
+  "GRIP": {
+   "value": [
+    -0.4,
+    0.15,
+    -1
+   ],
+   "at": "LanternFirstPerson.java:47"
+  },
+  "SHOULDER": {
+   "value": [
+    -0.75,
+    -0.5,
+    -0.35
+   ],
+   "at": "LanternFirstPerson.java:48"
+  },
+  "GRIP_RAISED": {
+   "value": [
+    -0.02,
+    -0.04,
+    -1.3
+   ],
+   "at": "LanternFirstPerson.java:49"
+  },
+  "SHOULDER_RAISED": {
+   "value": [
+    -0.55,
+    -0.95,
+    -0.4
+   ],
+   "at": "LanternFirstPerson.java:54"
+  },
+  "GRIP_LIFT": {
+   "value": [
+    -0.32,
+    0.1,
+    -1.2
+   ],
+   "at": "LanternFirstPerson.java:59"
+  },
+  "raisedYaw": {
+   "value": 40,
+   "at": "LanternFirstPerson.java:75"
+  },
+  "SLOT_REST": {
+   "value": [
+    -0.48,
+    -0.06,
+    -1.1
+   ],
+   "at": "LanternFirstPerson.java:184"
+  },
+  "SLOT_FROM": {
+   "value": [
+    -0.75,
+    -0.45,
+    -1.9
+   ],
+   "at": "LanternFirstPerson.java:186"
+  },
+  "IDLE": {
+   "value": 0.6,
+   "at": "LanternGlare.java:34"
+  },
+  "PEAK": {
+   "value": 4,
+   "at": "LanternGlare.java:36"
+  },
+  "lanternX": {
+   "value": -1.25,
+   "at": "ChargePoses.java:21"
+  },
+  "lanternY": {
+   "value": 0.5,
+   "at": "ChargePoses.java:21"
+  },
+  "lanternZ": {
+   "value": 0.2,
+   "at": "ChargePoses.java:21"
+  },
+  "showX": {
+   "value": -2.1,
+   "at": "ChargePoses.java:23"
+  },
+  "showY": {
+   "value": 0.05,
+   "at": "ChargePoses.java:23"
+  },
+  "showZ": {
+   "value": 0.25,
+   "at": "ChargePoses.java:23"
+  },
+  "lineX": {
+   "value": -1.3,
+   "at": "ChargePoses.java:28"
+  },
+  "lineY": {
+   "value": -0.25,
+   "at": "ChargePoses.java:28"
+  },
+  "lineZ": {
+   "value": 0,
+   "at": "ChargePoses.java:28"
+  },
+  "pressX": {
+   "value": -1.4,
+   "at": "ChargePoses.java:30"
+  },
+  "pressY": {
+   "value": -0.4,
+   "at": "ChargePoses.java:30"
+  },
+  "pressZ": {
+   "value": 0,
+   "at": "ChargePoses.java:30"
+  }
+ }
+}
