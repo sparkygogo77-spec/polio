@@ -1,0 +1,57 @@
+/**
+ * 🧱 SANDFIX2: "overlapping layouts should be an instant no no" (J, 6 Dec). Any lane that adds a panel to the sandbox (or
+ * any other workspace) calls this: it reads the box of every VISIBLE panel inside a root and returns the pairs that share
+ * pixels. Nothing is allowed to cover another panel at any window width.
+ *
+ *   import { panelBoxes, overlaps, SANDBOX_PANELS } from "./lib/no-overlap.mjs";
+ *   const boxes = await panelBoxes(page, SANDBOX_PANELS);
+ *   const bad = overlaps(boxes);            // [] when every panel has its own pixels
+ *
+ * A panel is a selector; `inside` lists panels that are meant to sit inside another one (a chip row in a bar), which are not
+ * compared with their parent. Two boxes overlap when the shared area is wider and taller than `slack` px (default 2).
+ */
+
+/** Every panel a sandbox shows over its view: [name, selector]. Add yours here when you add a panel. */
+export const SANDBOX_PANELS = [
+  ["take panel", "[data-behaviour-pane]"],
+  ["lab (Charge)", "[data-charge-pane]"],
+  ["hotbar", "[data-play-hotbar]"],
+  ["model bar", "[data-model-board-foot]"],
+  ["mark bar", "[data-model-board-markup]"],
+  ["focus head", "[data-float-focus-head]"],
+  ["background picker", "[data-model-bg-picker]"],
+  ["map", "[data-minimap]"],
+  ["picker", "[data-sim-swap-list]"],
+  ["play menu", "[data-model-play-menu]"],
+];
+
+/** The visible boxes for the panels in `list` (one entry per matching visible element). */
+export async function panelBoxes(page, list = SANDBOX_PANELS) {
+  return page.evaluate((list) => {
+    const out = [];
+    for (const [name, sel] of list) {
+      document.querySelectorAll(sel).forEach((el, i) => {
+        const r = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        if (r.width < 4 || r.height < 4 || cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) return;
+        out.push({ name: i ? `${name} #${i + 1}` : name, x: r.left, y: r.top, w: r.width, h: r.height });
+      });
+    }
+    return out;
+  }, list);
+}
+
+/** Pairs of boxes that share more than `slack` px both ways. */
+export function overlaps(boxes, slack = 2) {
+  const bad = [];
+  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+    const a = boxes[i], b = boxes[j];
+    const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+    const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+    if (w > slack && h > slack) bad.push({ a: a.name, b: b.name, w: Math.round(w), h: Math.round(h) });
+  }
+  return bad;
+}
+
+/** A readable line per overlapping pair, for a check's detail. */
+export const describe = (bad) => bad.map((p) => `${p.a} × ${p.b} (${p.w}×${p.h}px)`).join("; ");

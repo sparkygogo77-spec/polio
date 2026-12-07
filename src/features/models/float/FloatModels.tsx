@@ -456,7 +456,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       role="img"
       aria-label={`${m.name}, a model floating on the board${m.takes > 1 ? `, take ${m.take} of ${m.takes}` : ""}. Drag to turn it.`}
       className="pointer-events-auto absolute"
-      style={{ ...box, touchAction: "none" }}
+      style={{ ...box, touchAction: "none", ["--pane-right" as string]: `${paneOn ? paneWidth + 16 : 8}px` }}
       /* Its own board: a press here turns the model and never starts a drag on the board under it. */
       onPointerDown={(e) => { e.stopPropagation(); selectFloating(m.id); downAt.current = { x: e.clientX, y: e.clientY }; }}
       onPointerUp={(e) => { e.stopPropagation(); const d = downAt.current; pickPart(e); sandboxClick(e, d); }}

@@ -35,13 +35,33 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
   );
 }
 
+/** The lab's slot: its width and how far down it starts (under the focus head, which sits at top 38). */
+const LAB_W = 208;
+const LAB_TOP = 72;
+
 export function ChargePane({ host, rig }: { host: HTMLElement; rig: () => ChargeRig | null }) {
   const [, tick] = React.useReducer((n: number) => n + 1, 0);
   const [folded, setFolded] = React.useState(false);
+  /* 🧱 SANDFIX2 (J: "overlapping layouts should be an instant no no"): the lab has its own slot, the column left of the take
+     pane (`--pane-right` on the model's box), under the focus head. It tells the box how wide it is (`--lab-w`: the hotbar
+     centres in what is left) and stops short of the bars along the bottom, so it never lies over another panel. */
+  const [maxH, setMaxH] = React.useState(360);
   React.useEffect(() => {
-    const off = onCharge(tick), timer = window.setInterval(tick, 200);
-    return () => { off(); window.clearInterval(timer); };
-  }, []);
+    const root = host.closest<HTMLElement>("[data-float-model]") ?? host;
+    const fit = () => {
+      const h = host.getBoundingClientRect();
+      let low = h.bottom;
+      root.querySelectorAll<HTMLElement>("[data-model-board-foot],[data-model-board-markup]").forEach((b) => { const r = b.getBoundingClientRect(); if (r.height > 0) low = Math.min(low, r.top); });
+      setMaxH(Math.max(120, Math.floor(low - h.top - LAB_TOP - 8)));
+    };
+    fit();
+    const off = onCharge(tick), timer = window.setInterval(() => { tick(); fit(); }, 200);
+    return () => { off(); window.clearInterval(timer); root.style.removeProperty("--lab-w"); };
+  }, [host]);
+  React.useEffect(() => {
+    const root = host.closest<HTMLElement>("[data-float-model]") ?? host;
+    root.style.setProperty("--lab-w", `${(folded ? 96 : LAB_W) + 8}px`);
+  }, [host, folded]);
   const s: ChargeSettings = chargeSettings();
   const take = TAKES.find((t) => t.id === s.take) ?? TAKES[0]!;
   const t = times(take, s);
@@ -51,7 +71,7 @@ export function ChargePane({ host, rig }: { host: HTMLElement; rig: () => Charge
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
   return createPortal(
     <div data-charge-pane="" onPointerDown={stop} onWheel={stop} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}
-      style={{ position: "absolute", top: 40, right: 6, width: folded ? "auto" : 208, maxHeight: "calc(100% - 100px)", overflowY: "auto", zIndex: 30, padding: "4px 8px", borderRadius: 8, background: "rgba(10,14,18,.82)", color: "#e8f2ec", fontSize: 11 }}>
+      style={{ position: "absolute", top: LAB_TOP, right: "var(--pane-right, 8px)", width: folded ? 96 : LAB_W, maxHeight: maxH, overflowY: "auto", zIndex: 30, padding: "4px 8px", borderRadius: 8, background: "rgba(10,14,18,.82)", color: "#e8f2ec", fontSize: 11 }}>
       <button type="button" data-charge-fold="" aria-expanded={!folded} style={{ fontWeight: 700 }} onClick={() => setFolded((f) => !f)}>🏮 Charge {folded ? "▸" : "▾"}</button>
       {folded ? null : (
         <>

@@ -44,9 +44,11 @@ const ANGLE_WORD: Record<(typeof STOPS)[number], string> = { front: "Front", bac
  * 🗺 MINIMAP: both stop short of the behaviour pane when it is open (`--mark-right`), as Mark up no longer hides it.
  */
 const SLIM_CSS = `
-[data-model-board-markup]{top:auto!important;bottom:46px!important;left:12px!important;right:var(--mark-right,12px)!important;width:auto!important;max-width:900px;margin-inline:auto;flex-direction:row!important;align-items:center!important;gap:6px!important;padding:3px 6px!important;overflow:visible!important;height:auto!important;max-height:40px}
+[data-model-board-markup]{top:auto!important;bottom:46px!important;left:12px!important;right:var(--mark-right,12px)!important;width:auto!important;max-width:900px;margin-inline:auto;flex-direction:row!important;flex-wrap:wrap!important;align-items:center!important;gap:4px 6px!important;padding:3px 6px!important;overflow:visible!important;height:auto!important;max-height:none}
 [data-model-board-markup]>header,[data-model-board-markup]>p{display:none!important}
-[data-model-board-markup]>textarea{min-height:0!important;height:26px!important;flex:0 1 140px;min-width:70px;resize:none;padding:4px 6px!important;font-size:11.5px!important;line-height:16px;overflow:hidden;white-space:nowrap}
+[data-model-board-markup]>[data-mark-statuses]{flex:1 1 100%!important;flex-wrap:wrap!important;min-width:0}
+[data-model-board-markup]>[data-mark3d-panel]{flex:0 1 auto!important;min-width:0}
+[data-model-board-markup]>textarea{min-height:0!important;height:26px!important;flex:1 1 320px;min-width:min(320px,100%);resize:none;padding:4px 6px!important;font-size:11.5px!important;line-height:16px;overflow:hidden;white-space:nowrap}
 [data-model-board-foot]{right:var(--mark-right,12px)!important}
 `;
 
