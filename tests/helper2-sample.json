@@ -1,0 +1,161 @@
+{
+ "updated": "2026-12-07T20:12:33.471Z",
+ "decisions": [
+  {
+   "id": "c72-opus-coordinator",
+   "about": "COORDINATOR",
+   "question": "Who should you talk to day to day: an Opus coordinator, with Fable only for thin",
+   "options": [
+    {
+     "label": "A · You open an Opus coordinator yourself"
+    },
+    {
+     "label": "B · Fable starts an Opus coordinator now"
+    }
+   ]
+  },
+  {
+   "id": "trainmodel-first",
+   "about": "🧬 TRAINMODEL",
+   "question": "Which first test of training our own picture model on Replicate should we run?",
+   "options": [
+    {
+     "label": "A · Block-texture style model"
+    },
+    {
+     "label": "B · Creature concept model"
+    }
+   ]
+  }
+ ],
+ "iterations": [
+  {
+   "id": "iconsets-art-style",
+   "title": "🧬 20 helix art styles"
+  }
+ ],
+ "coordinators": [
+  {
+   "id": "local_d7a54b34-02c1-4d79-b37b-ebca4f917fcf",
+   "name": "Coordinator 60",
+   "chats": [
+    {
+     "id": "local_b6f9b6a8-f05a-4eba-a9bc-676e12de5ca3",
+     "name": "TESTBOX",
+     "code": "TESTBOX",
+     "emoji": "📺",
+     "state": "work",
+     "kind": "lane",
+     "runBy": "local_f875b8d3-1f4a-4092-886f-22ad4791417c",
+     "model": "Opus 5.5",
+     "effort": "medium",
+     "kit": "builder-lane",
+     "lane": "testbox",
+     "title": "A Builder box to watch a game test: resize, full screen, freeze, mark up",
+     "steps": 44,
+     "budget": 120,
+     "log": [
+      {
+       "at": "2026-12-07T20:11:47.807Z",
+       "text": "Wrote place.ts",
+       "kind": "edit"
+      },
+      {
+       "at": "2026-12-07T20:12:18.601Z",
+       "text": "Wrote View3D.tsx",
+       "kind": "edit"
+      },
+      {
+       "at": "2026-12-07T20:12:28.537Z",
+       "text": "Skim J's design taste rules",
+       "kind": "run"
+      }
+     ]
+    },
+    {
+     "id": "local_4d82466c-dced-481b-ab75-a5f9b88545be",
+     "name": "MOBSTATES",
+     "code": "MOBSTATES",
+     "emoji": "🦈",
+     "state": "done",
+     "lastSeen": "2026-12-07T19:57:14.840Z",
+     "kind": "lane",
+     "runBy": "local_f875b8d3-1f4a-4092-886f-22ad4791417c",
+     "model": "Sonnet 5.5",
+     "effort": "medium",
+     "kit": "modelling-lane",
+     "lane": "mobstates",
+     "title": "Every 'not made yet' on the shark, mammoth and kraken gets made",
+     "steps": 93,
+     "budget": 100,
+     "log": [
+      {
+       "at": "2026-12-07T18:29:37.631Z",
+       "text": "Wrote mobstates2-brief.md",
+       "kind": "edit"
+      },
+      {
+       "at": "2026-12-07T18:29:42.311Z",
+       "text": "Post the milestone row",
+       "kind": "run"
+      },
+      {
+       "at": "2026-12-07T18:29:51.781Z",
+       "text": "Started chat 🐙 MOBSTATES2: the kraken's 7 missing states",
+       "kind": "chat"
+      }
+     ]
+    },
+    {
+     "id": "local_45bdb44e-3dbd-4fd8-83f1-3b4d86c7fbfb",
+     "name": "MOBSTATES2",
+     "code": "MOBSTATES2",
+     "emoji": "🐙",
+     "state": "work",
+     "kind": "lane",
+     "runBy": "local_f875b8d3-1f4a-4092-886f-22ad4791417c",
+     "model": "Sonnet 5.5",
+     "effort": "medium",
+     "kit": "modelling-lane",
+     "lane": "mobstates2",
+     "title": "The kraken's 7 missing states get made",
+     "steps": 53,
+     "budget": 100,
+     "log": [
+      {
+       "at": "2026-12-07T20:10:05.000Z",
+       "text": "Build kraken grid and cut state files",
+       "kind": "run"
+      },
+      {
+       "at": "2026-12-07T20:11:40.644Z",
+       "text": "Find which clips exceed the slim check",
+       "kind": "run"
+      },
+      {
+       "at": "2026-12-07T20:11:54.222Z",
+       "text": "Test slim with tighter rotation tolerance",
+       "kind": "run"
+      }
+     ]
+    },
+    {
+     "id": "pending:ANIMMAP2",
+     "name": "ANIMMAP2",
+     "code": "ANIMMAP2",
+     "emoji": "🎞",
+     "state": "work",
+     "kind": "lane",
+     "runBy": "local_f875b8d3-1f4a-4092-886f-22ad4791417c",
+     "model": "Opus 5.5",
+     "effort": "medium",
+     "kit": "builder-lane",
+     "lane": "animmap2",
+     "title": "ANIMMAP's jobs left: Play runs on the flat stage in the map, , \"Put it on the board\" (only Float / Dock, Sound",
+     "after": "ANIMMAP",
+     "budget": 120
+    }
+   ]
+  }
+ ]
+}
