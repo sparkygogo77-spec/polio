@@ -12,14 +12,15 @@
  *   · × on a kept tag deletes it; a drag puts it somewhere else in the row.
  */
 import * as React from "react";
-import { cleanTag, suggestTags, TAG_MEANS_MAX, TAG_NAME_MAX, type Tag } from "./verdictRules";
+import { cleanTag, suggestTags, tagsFor, TAG_MEANS_MAX, TAG_NAME_MAX, type RoundKind, type Tag } from "./verdictRules";
 import { dropTag, keepTag, placeTag, useTags, useTagWords, useVerdicts } from "./verdictStore";
 
 const TAG = "#a5b4ff", AUTO = "#4ff08f";
 const DRAG = "application/x-polio-tag";
 
-export function TagChips({ ticked, onTicked, font = 11, auto = null }: { ticked: Tag[]; onTicked: (t: Tag[]) => void; font?: number; auto?: Tag | null }) {
-  const tags = useTags((s) => s.tags);
+export function TagChips({ ticked, onTicked, font = 11, auto = null, kind = "mob", only = false }: { ticked: Tag[]; onTicked: (t: Tag[]) => void; font?: number; auto?: Tag | null; /** 🎯 ROUNDS3: the round's kind: mob tags are not offered on an icon round. */ kind?: RoundKind; /** 🎯 ROUNDS3: not hovered: show only the chosen tags (a press takes one off), no + Tag, no ideas. */ only?: boolean }) {
+  const kept = useTags((s) => s.tags);
+  const tags = React.useMemo(() => tagsFor(kind, kept, ticked), [kind, kept, ticked]);
   const all = useVerdicts((s) => s.all);
   const older = useTagWords((s) => s.words);
   const ideas = React.useMemo(() => suggestTags(Object.values(all).flatMap((q) => Object.values(q).map((v) => v.words)).filter(Boolean), tags, 9, older).slice(0, 9), [all, tags, older]);
@@ -38,6 +39,17 @@ export function TagChips({ ticked, onTicked, font = 11, auto = null }: { ticked:
   };
   const field: React.CSSProperties = { padding: "2px 6px", fontSize: font, color: "#fff", background: "rgba(0,0,0,.35)", border: "1px solid rgba(255,255,255,.25)", borderRadius: 6 };
   const chip = (lit: boolean, c: string, dashed = false): React.CSSProperties => ({ padding: "1px 8px", fontSize: font, cursor: "pointer", color: lit ? "#04121c" : c, background: lit ? c : "transparent", border: `1px ${dashed ? "dashed" : "solid"} ${c}` });
+  /* 🎯 ROUNDS3 (J, 6 Dec: "they should only show up on hover so theres not so much clutter"): off hover, only the chosen tags. */
+  if (only) {
+    if (!ticked.length) return null;
+    return (
+      <span data-tag-chips="chosen" className="flex flex-wrap items-center gap-1" style={{ width: 0, minWidth: "100%" }}>
+        {ticked.map((t) => (
+          <button key={t.name} type="button" data-tag={t.name} aria-pressed title={`${t.name}: ${t.means} (press to take it off)`} onClick={() => flip(t)} className="rounded-full font-bold" style={chip(true, TAG)}>✓ {t.name}</button>
+        ))}
+      </span>
+    );
+  }
   return (
     <span data-tag-chips={tags.length} className="flex flex-wrap items-center gap-1" style={{ width: 0, minWidth: "100%" }}>
       {auto ? (

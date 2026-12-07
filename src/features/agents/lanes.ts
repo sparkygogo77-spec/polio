@@ -318,9 +318,12 @@ function readSets(r: Record<string, unknown>, options: RoundOption[], decisions:
     for (const k of mine) taken.add(k);
     sets.push({ key, label, options: mine, pick: mine.includes(pick) ? pick : marked(mine) || (mine.includes(roundPick) ? roundPick : ""), chosen, ...(question ? { question } : {}) });
   };
-  /* 1. The round's own `sets`. */
-  if (Array.isArray(r.sets)) for (const x of r.sets as Record<string, unknown>[]) {
-    if (x && typeof x.key === "string" && Array.isArray(x.options)) add(x.key, words(x.label) || setLabel(x.key), (x.options as unknown[]).filter((k): k is string => typeof k === "string"), words(x.pick), "");
+  /* 1. The round's own `sets`, or its `groups` (🎯 ROUNDS3 item 4: a design group, then "Animations for <the agent's pick>", each picked
+     on its own; `forPick` names the design option the group is for, and its label becomes "Animations for <that option>"). */
+  const given = Array.isArray(r.sets) ? r.sets : Array.isArray(r.groups) ? r.groups : null;
+  if (given) for (const x of given as Record<string, unknown>[]) {
+    const forLabel = typeof x?.forPick === "string" ? `Animations for ${(r.options as Record<string, unknown>[]).find((o) => o?.key === x.forPick)?.label ?? x.forPick}` : "";
+    if (x && typeof x.key === "string" && Array.isArray(x.options)) add(x.key, words(x.label) || forLabel || setLabel(x.key), (x.options as unknown[]).filter((k): k is string => typeof k === "string"), words(x.pick), "");
   }
   /* 2. `set` on each option. */
   if (!sets.length) for (const name of [...new Set(rawOptions.map((o) => words(o.set)).filter(Boolean))]) add(name, setLabel(name), rawOptions.filter((o) => o.set === name).map((o) => o.key as string), "", "");

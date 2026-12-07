@@ -1,0 +1,30 @@
+{
+  "commit": "lane",
+  "at": "2026-12-07T10:00:00Z",
+  "added": [
+    {
+      "words": "One click on Pick, Bad attempt or Try again is the answer: it sends at once, with an undo beside it, no box to fill and no second button",
+      "where": "[data-verdict-button]",
+      "in": "Any round or question option",
+      "explain": "A press opened a words box and needed a second press or Send."
+    },
+    {
+      "words": "The words box is optional: after a Bad attempt or Try again, press \"+ say why\" to add it under the card",
+      "where": "[data-verdict-why]",
+      "in": "Any option you gave a Bad attempt or Try again",
+      "explain": "The box opened on every press."
+    },
+    {
+      "words": "Tags only show when you hover a card (the chosen ones stay), and a round of icons or colours is no longer offered creature tags like Arctic, Collision, life stages or Biome",
+      "where": "[data-verdict-tags]",
+      "in": "Any round option, hover it",
+      "explain": "Six tags sat under every card, and a Biome tag from another card could ride along."
+    },
+    {
+      "words": "A picked option has \"3 new + polish this\": one press asks the round's chat for a new round, the original polished plus 3 new types",
+      "where": "[data-verdict-iterate]",
+      "in": "Any round option you picked",
+      "explain": "Asking for new types of one pick took several steps."
+    }
+  ]
+}

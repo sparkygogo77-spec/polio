@@ -18,12 +18,18 @@ export interface Outgoing {
   answer: boolean;
   /** The press landed; only the question's answer is left (a Pick). */
   pressed?: boolean;
+  /** 🎯 ROUNDS3: this row is the "3 new + polish this" press, not a verdict. */
+  iterate?: boolean;
   tries: number; last?: string;
 }
-export interface SentRow { id: string; at: number; question: string; option: string; level: VLevel; words: string; how: "verdict" | "note" }
+export interface SentRow { id: string; at: number; question: string; option: string; level: VLevel; words: string; how: "verdict" | "note"; iterate?: boolean }
 
 export const OUTBOX_KEY = "polio.verdict.outbox", SENT_KEY = "polio.verdict.sent";
 export const KEEP_SENT = 300;
+
+export function iterateRow(question: string, option: string, tags: readonly VTag[], now: number): Outgoing {
+  return { ...outgoing(question, option, "pick", "", tags, false, now), iterate: true };
+}
 
 export const readList = <T>(raw: string | null): T[] => { try { const v = JSON.parse(raw ?? "[]"); return Array.isArray(v) ? (v as T[]) : []; } catch { return []; } };
 
@@ -47,7 +53,7 @@ export async function sendOne(o: Outgoing, press: (body: Record<string, unknown>
     let r = await press(verdictBody(cur));
     if (!r.ok && r.reached) { how = "note"; r = await press(noteBody(cur)); }
     if (!r.ok) return { left: { ...cur, last: r.says }, sent: null, says: r.says };
-    sent = { id: cur.id, at: now, question: cur.question, option: cur.option, level: cur.level, words: cur.words, how };
+    sent = { id: cur.id, at: now, question: cur.question, option: cur.option, level: cur.level, words: cur.words, how, ...(cur.iterate ? { iterate: true } : {}) };
     cur = { ...cur, pressed: true };
   }
   const a = cur.level === "pick" && cur.answer ? answerOf(cur) : null;

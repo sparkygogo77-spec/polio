@@ -143,7 +143,9 @@ try {
   await page.locator('[data-head-open="questions"]').first().click().catch(() => {});
   const opt = '[data-inbox-question="crab3r2-reef"] [data-inbox-option="a"]';
   await page.waitForSelector(opt, { timeout: 15_000 }).catch(() => {});
+  /* 🎯 ROUNDS3: one press sends; the optional words box opens from "+ say why". */
   await page.locator(`${opt} [data-verdict-button="again"]`).click();
+  await page.locator(`${opt} [data-verdict-why]`).click();
   const note = `${opt} [data-verdict-words]`;
   await page.waitForSelector(note, { timeout: 5_000 }).catch(() => {});
   const line = await page.locator(`${opt} [data-grow-note]`).boundingBox();
@@ -166,9 +168,11 @@ try {
   await page.waitForTimeout(200);
   const shrunk = await page.evaluate((sel) => ({ state: document.querySelector(sel)?.parentElement.getAttribute("data-grow-note"), words: document.querySelector(sel)?.value.length }), note);
   check("2: Esc puts it back on its line, his words kept", shrunk.state === "line" && shrunk.words > 100, JSON.stringify(shrunk));
+  await page.locator(opt).hover();
+  await page.waitForSelector(`${opt} [data-tag-auto]`, { timeout: 5000 }).catch(() => {});
   const auto = await page.locator(`${opt} [data-tag-auto]`).getAttribute("aria-pressed").catch(() => null);
   const autoName = await page.locator(`${opt} [data-tag-auto]`).getAttribute("data-tag-auto").catch(() => null);
-  check("2: the biome tag is filled in from the model and ticked for him", autoName === "Biome: reef" && auto === "true", JSON.stringify({ autoName, auto }));
+  check("2: the biome tag is offered from the model on hover (ROUNDS3: not ticked for him)", autoName === "Biome: reef" && auto === "false", JSON.stringify({ autoName, auto }));
   await page.locator(`${opt} [data-tag-add]`).click();
   const ideaShown = await page.locator(`${opt} [data-tag-idea="More detailed"]`).count();
   await page.locator(`${opt} [data-tag-idea="More detailed"]`).click().catch(() => {});

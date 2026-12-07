@@ -1,14 +1,19 @@
 "use client";
 /**
  * 👍 VERDICT: the three buttons every option J is shown carries (Pick, Bad attempt, Try again), one shared piece so they
- * look, close and send the same everywhere. A press opens a small prompt line for his words (optional): Enter or Send
- * sends it, pressing the same button again sends it with no words, Esc closes the line. The option's verdict stays lit.
+ * look, close and send the same everywhere. The option's verdict stays lit.
+ *
+ * 🎯 ROUNDS3 (J, 6 Dec 2026: "I should be able to one click select for each choice, and if I WANT to add the tags I can,
+ * they should only show up on hover"): one press IS the answer: it sends at once (with the tags he had chosen), and the
+ * undo stays beside it. The words box is optional and opens only from "＋ say why" after a Bad attempt or Try again. The
+ * tag row shows on hover of the card (off hover only the chosen tags stay), and only the tags that fit the round's kind.
+ * A picked option also gets "3 new + polish this" (one press: the original polished plus 3 new types).
  */
 import * as React from "react";
-import { biomeOf, biomeTag, LEVELS, LEVEL_ASK, LEVEL_WORDS, type Level, type Tag } from "./verdictRules";
+import { biomeOf, biomeTag, roundKind, LEVELS, LEVEL_ASK, LEVEL_WORDS, type Level, type Tag } from "./verdictRules";
 import { GrowNote } from "./GrowNote";
 import { TagChips } from "./TagChips";
-import { sendVerdict, useVerdicts, clearVerdict, useVerdictLog } from "./verdictStore";
+import { sendIterate, sendVerdict, useVerdicts, clearVerdict, useVerdictLog } from "./verdictStore";
 import { sentToday } from "./outbox";
 
 export const LEVEL_COLOUR: Record<Level, string> = { pick: "#3dffae", bad: "#ff8a8a", again: "#ffd166" };
@@ -43,32 +48,53 @@ export function VerdictButtons({ question, option, answer, disabled, onSent, pic
   const [said, setSaid] = React.useState("");
   /* ❓ QFIX item 6: what the last press did, said plainly until the next one, and the day's list one press away. */
   const [went, setWent] = React.useState<"" | "sent" | "kept">("");
+  const [iterated, setIterated] = React.useState(false);
+  /* 🎯 ROUNDS3: hover of the card this sits in (or focus inside it) brings the tag row up. */
+  const root = React.useRef<HTMLSpanElement>(null);
+  const [hot, setHot] = React.useState(false);
+  React.useEffect(() => {
+    const el = root.current?.parentElement ?? root.current;
+    if (!el) return;
+    const on = () => setHot(true), off = () => setHot(false);
+    el.addEventListener("pointerenter", on); el.addEventListener("pointerleave", off); el.addEventListener("focusin", on); el.addEventListener("focusout", off);
+    return () => { el.removeEventListener("pointerenter", on); el.removeEventListener("pointerleave", off); el.removeEventListener("focusin", on); el.removeEventListener("focusout", off); };
+  }, []);
+  /* One piece serves several options in turn (a question page): what was ticked or typed for one never rides on to the next. */
+  React.useEffect(() => { setOpen(null); setWords(""); setTicked([]); setWent(""); setSaid(""); setIterated(false); }, [question, option]);
   const [list, setList] = React.useState(false);
   const waiting = useVerdictLog((s) => s.outbox.filter((o) => o.question === question && o.option === option).length);
   const sentRows = useVerdictLog((s) => s.sent);
   const field = React.useRef<HTMLTextAreaElement>(null);
   /* 🗂 SHELF (J: "make it automatic the biome type it is"): the biome read off the model, ticked for him when a line opens. */
-  const auto = React.useMemo(() => { const b = biomeOf(`${subject} ${question} ${option}`); return b ? biomeTag(b) : null; }, [subject, question, option]);
+  const kind = React.useMemo(() => roundKind(`${subject} ${question}`), [subject, question]);
+  const auto = React.useMemo(() => { if (kind !== "mob") return null; const b = biomeOf(`${subject} ${question} ${option}`); return b ? biomeTag(b) : null; }, [kind, subject, question, option]);
   React.useEffect(() => { if (open) field.current?.focus(); }, [open]);
 
-  const send = async (level: Level) => {
+  const send = async (level: Level, text = words, fromBox = false) => {
     if (busy) return;
     setBusy(true); setSaid("");
-    const why = await sendVerdict(question, option, level, words, { answer, tags: ticked });
+    const why = await sendVerdict(question, option, level, text, { answer, tags: ticked });
     setBusy(false);
-    if (why) { setSaid(why); setWent("kept"); setOpen(null); setWords(""); setTicked([]); return; }
+    if (why) { setSaid(why); setWent("kept"); if (fromBox) { setOpen(null); setWords(""); } setTicked([]); return; }
     setWent("sent");
-    setOpen(null); setWords(""); setTicked([]);
-    onSent?.(level, words.trim(), ticked);
+    /* A press that sent at once must not close a words box he opened meanwhile. */
+    if (fromBox) { setOpen(null); setWords(""); }
+    setTicked([]);
+    onSent?.(level, text.trim(), ticked);
   };
-  const press = (level: Level) => {
-    if (open === level) { void send(level); return; }
-    setOpen(level); setSaid(""); setWent("");
-    if (!open && auto) setTicked((t) => (t.some((x) => x.name === auto.name) ? t : [auto, ...t]));
+  /* One press is the answer: it goes at once. */
+  const press = (level: Level) => { setOpen(null); setWords(""); setWent(""); void send(level, ""); };
+  const iterate = async () => {
+    if (busy) return;
+    setBusy(true); setSaid("");
+    const why = await sendIterate(question, option, ticked);
+    setBusy(false);
+    if (why) setSaid(why); else setIterated(true);
+    setTicked([]);
   };
   const pad = size === "tiny" ? "2px 6px" : "4px 9px", font = size === "tiny" ? 10.5 : 11.5;
   return (
-    <span data-verdict={option} data-verdict-for={question} data-verdict-level={mine?.level ?? ""} className={`flex min-w-0 ${up ? "flex-col-reverse" : "flex-col"} gap-1`} onClick={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
+    <span ref={root} data-verdict={option} data-verdict-for={question} data-verdict-level={mine?.level ?? ""} className={`flex min-w-0 ${up ? "flex-col-reverse" : "flex-col"} gap-1`} onClick={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
       <span className="flex flex-wrap gap-1">
         {LEVELS.map((l) => {
           const picks = l === "pick" ? toggle : undefined;
@@ -80,7 +106,7 @@ export function VerdictButtons({ question, option, answer, disabled, onSent, pic
               data-verdict-button={l}
               aria-pressed={lit}
               disabled={disabled || busy}
-              title={lit && mine?.words ? `${LEVEL_WORDS[l]}: ${mine.words}` : `${LEVEL_WORDS[l]} ${option.toUpperCase()}${on ? " (press again to send with no words)" : ""}`}
+              title={lit && mine?.words ? `${LEVEL_WORDS[l]}: ${mine.words}` : `${LEVEL_WORDS[l]} ${option.toUpperCase()}: one press sends it`}
               onClick={() => (picks ? picks.flip() : press(l))}
               {...(l === "pick" ? pickAttrs : undefined)}
               className="shrink-0 rounded-md font-black"
@@ -92,7 +118,7 @@ export function VerdictButtons({ question, option, answer, disabled, onSent, pic
         })}
       </span>
       {open ? (
-        <span className="flex flex-col gap-1"><form data-verdict-line={open} className="flex gap-1" onSubmit={(e) => { e.preventDefault(); void send(open); }}>
+        <span className="flex flex-col gap-1"><form data-verdict-line={open} className="flex gap-1" onSubmit={(e) => { e.preventDefault(); void send(open, words, true); }}>
           {/* 🗂 SHELF (J, 21:51: "this textbox … should be able to float and expand a little over its surrounding menu so I can see the whole prompt"). */}
           <GrowNote
             ref={field}
@@ -105,15 +131,18 @@ export function VerdictButtons({ question, option, answer, disabled, onSent, pic
             onEscape={() => setOpen(null)}
           />
           <button type="submit" data-verdict-send={open} disabled={busy} className="shrink-0 rounded-md font-black" style={{ padding: pad, fontSize: font, color: "#04121c", background: LEVEL_COLOUR[open] }}>
-            {busy ? "…" : `${LEVEL_WORDS[open]} ${option.toUpperCase()}`}
+            {busy ? "…" : "Add"}
           </button>
           {/* 🔠 QBOARD (J, 1 Dec 18:31: "i should be able to delete my line here"): × closes the line, words and all. */}
           <button type="button" data-verdict-close={open} aria-label="Close this line" title="Close this line (Esc)" onClick={() => { setOpen(null); setWords(""); setTicked([]); }}
             className="shrink-0 rounded-md font-black" style={{ padding: pad, fontSize: font, color: "#fff", background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.3)" }}>×</button>
         </form>
-        <TagChips ticked={ticked} onTicked={setTicked} font={font - 1} auto={auto} /></span>
+        </span>
       ) : mine ? <span data-verdict-said="" className="flex items-center gap-1.5" style={{ fontSize: font - 0.5, color: LEVEL_COLOUR[mine.level] }}>
         {mine.words ? <span className="min-w-0">{LEVEL_WORDS[mine.level]}: {mine.words}</span> : null}
+        {/* 🎯 ROUNDS3: the words box is optional and only comes from here, after a Bad attempt or Try again. */}
+        {mine.level !== "pick" ? <button type="button" data-verdict-why={option} onClick={() => { setOpen(mine.level); setWords(mine.words); }} className="shrink-0 rounded" style={{ padding: "0 5px", fontSize: font - 1, color: "#fff", background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.25)" }}>＋ say why</button> : null}
+        {mine.level === "pick" && !toggle ? <button type="button" data-verdict-iterate={option} disabled={busy} title="One press: the round's chat makes a new round, this one polished plus 3 new types" onClick={() => void iterate()} className="shrink-0 rounded font-black" style={{ padding: "0 6px", fontSize: font - 0.5, color: "#04121c", background: iterated ? "#b8f5c8" : "#ffd479", border: 0 }}>{iterated ? "✓ 3 new + polish asked" : "3 new + polish this"}</button> : null}
         {/* …and a verdict already given comes off again here (this browser; the chat keeps what it was sent). */}
         <button type="button" data-verdict-clear={option} aria-label={`Take back ${LEVEL_WORDS[mine.level]} on ${option.toUpperCase()}`} title={`Take back ${LEVEL_WORDS[mine.level]}`} onClick={() => clearVerdict(question, option)}
           className="shrink-0 rounded" style={{ padding: "0 5px", fontSize: font - 1, color: "#fff", background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.25)" }}>× {mine.words ? "delete" : `undo ${LEVEL_WORDS[mine.level]}`}</button>
@@ -133,6 +162,10 @@ export function VerdictButtons({ question, option, answer, disabled, onSent, pic
           ) : null}
         </span>
       ) : null}
+      {/* 🎯 ROUNDS3: tags only on hover (the chosen ones stay), and only the tags that fit this round. */}
+      <span data-verdict-tags={hot ? "hover" : ticked.length ? "chosen" : "hidden"} className="block min-w-0">
+        {hot || ticked.length ? <TagChips ticked={ticked} onTicked={setTicked} font={font - 1} auto={auto} kind={kind} only={!hot} /> : null}
+      </span>
     </span>
   );
 }
