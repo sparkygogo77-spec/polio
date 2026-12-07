@@ -69,6 +69,7 @@ import { RenameLabel } from "./coordpanel/RenameLabel";
 import { useOrbitState } from "./coordpanel/orbit";
 import { LineCard, LineQueue } from "./coordpanel/LineQueue";
 import { TopEdge, useTopHeight } from "./coordpanel/TopEdge";
+import { PaneQueue, QueueLine } from "./queue/QueueLine";
 import { FilesPanel } from "./coordpanel/files/FilesPanel";
 import { KitBadge } from "./skilltree/KitIcon";
 import { paneFill } from "./panel/paneFill";
@@ -642,6 +643,8 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
             {/* Mark 43: End this chat: its orb leaves the ring at once; the coordinator stops or retires it. */}
             {onEnd ? <button type="button" data-manager-end={chat.id} title="End this chat: it leaves the ring at once (to the archive, not erased); the coordinator stops or retires it" onClick={(e) => { e.stopPropagation(); onEnd(); }}
               className="shrink-0 rounded font-bold" style={{ height: 18, padding: "0 6px", fontSize: 10.5, color: "#ffd0d0", background: "rgba(0,0,0,.35)", border: "1px solid rgba(255,140,140,.55)" }}>End</button> : null}
+            {/* 🚀 STARTER: Stop while it works; "next: …" with Start once a follow-on is prepared; Start on a prepared pane. */}
+            <PaneQueue chat={chat} />
             {/* 🔤 CHATTEXT: the chat text's size, font and how J's lines are told apart, beside End (one setting for every terminal). */}
             {words ? <ChatTextKey compact chatId={chat.id} tone={kitTone ?? "#f6f1ff"} /> : null}
           </div>
@@ -1991,6 +1994,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
       {isDocked ? null : <div aria-hidden data-manager-nebula="workspace" className="pointer-events-none absolute inset-0"><Workspace /></div>}
       <style data-pane-polish="">{PANE_POLISH_CSS}{LOOKS_CSS}</style>
       <PicturePeek peek={peekPics} />
+      {/* 🚀 STARTER: the status line at the very top: prepared, working of the limit, each prepared chat with Start. */}
+      <QueueLine feed={feed} />
       {isDocked ? (
         /* 🪐 SKY (J, 18 Nov, edit 4): the whole ring board at the top left, above the coordinator, on the nebula. */
         feed ? (
