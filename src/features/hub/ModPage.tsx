@@ -39,7 +39,11 @@ import { VerdictButtons } from "@/features/verdict/VerdictButtons";
 import { pickAnswer } from "@/features/verdict/verdictRules";
 import mobTable from "@/data/mobset.json";
 import { CARD_PX, poseTile } from "@/features/models/poseTile";
-import { CardPlayer, playOnCard, stopCard, useCardPlay } from "./CardPlayer";
+import { CardPlayer, hoverCard, leaveCard, playOnCard, stopCard, useCardPlay } from "./CardPlayer";
+import { PolishBar } from "./polish/PolishBar";
+import { KindBadge, KindBar, useKindPick } from "./polish/KindBar";
+import { inGroup } from "./polish/kinds";
+import { SUN_TILE } from "./polish/sun";
 import { clipLabel, firstClip, playableClips, playableTakes, SCENE_WORD, takeLabel } from "./cardPlay";
 
 const FeedView = React.lazy(() => import("@/features/feed/FeedView").then((m) => ({ default: m.FeedView })));
@@ -68,7 +72,7 @@ export const setLook = (p: Partial<CardLook>) => {
 };
 
 /** The strip above Models: four card styles, one press each, and two sliders that move one pixel at a time. */
-function LookBar() {
+function LookBar({ children }: { children?: React.ReactNode }) {
   const look = useLook();
   const slider = (id: "round" | "size", label: string, r: { min: number; max: number; step: number }) => (
     <label data-look-slider={id} title={`${label}: ${look[id]} px (arrow keys move it one pixel)`} style={{ display: "flex", alignItems: "center", gap: 8, color: DIM, font: `700 12px ${SANS}` }}>
@@ -81,12 +85,14 @@ function LookBar() {
     <div data-look-bar="" style={{ display: "flex", alignItems: "center", gap: 18, flexWrap: "wrap" }}>
       <span data-look-styles="" style={{ display: "flex", gap: 4 }}>
         {CARD_STYLES.map((c) => (
-          <button key={c.id} type="button" data-look-style={c.id} aria-pressed={look.style === c.id} title={c.hint} onClick={() => setLook({ style: c.id })} {...down}
+          <button key={c.id} type="button" data-look-style={c.id} aria-pressed={look.style === c.id} title={`${c.label} cards`} onClick={() => setLook({ style: c.id })} {...down}
             style={{ ...press, height: 26, padding: "0 10px", borderRadius: 7, border: `1px solid ${look.style === c.id ? LAMP : EDGE}`, background: look.style === c.id ? `${LAMP}22` : "transparent", color: look.style === c.id ? INK : DIM, font: `700 12px ${SANS}` }}>{c.label}</button>
         ))}
       </span>
       {slider("round", "Roundness", ROUND)}
       {slider("size", "Card size", SIZE)}
+      {/* 🏠 HUBPOLISH item 3 (J, 7 Dec 00:40): the Trash sits in the look box, after Card size. */}
+      {children}
     </div>
   );
 }
@@ -152,7 +158,7 @@ export function shownFile(m: LibModel): LibFile | null {
 function CardPic({ mod, f, tint }: { mod: string; f: LibFile | null; tint: string }) {
   const url = f && f.ext === "glb" ? modelUrl(mod, f.path) : null;
   const [src, setSrc] = React.useState<string | null>(null);
-  React.useEffect(() => { let gone = false; setSrc(null); if (url) void poseTile(url, CARD_PX).then((x) => { if (!gone) setSrc(x); }); return () => { gone = true; }; }, [url]);
+  React.useEffect(() => { let gone = false; setSrc(null); if (url) void poseTile(url, CARD_PX, SUN_TILE).then((x) => { if (!gone) setSrc(x); }); return () => { gone = true; }; }, [url]);
   if (!src) return <Pic mod={mod} f={f} size="100%" tint={tint} />;
   return <span data-hub-pic="pose" style={{ ...picBox("100%"), background: "radial-gradient(circle at 50% 42%, rgba(120,140,190,0.28), rgba(10,12,24,0.9) 72%)" }}><img src={src} alt="" draggable={false} style={{ width: "100%", height: "100%", objectFit: "contain" }} /></span>;
 }
@@ -202,15 +208,21 @@ function ModelCard({ mod, modName, m, tint, done, look }: { mod: string; modName
   const playTake = (f: LibFile) => playOnCard(m.id, modelUrl(mod, f.path), play?.clip ?? null);
   const clips = play ? playableClips(play.clips) : [];
   /* Once a take's clips are known, it starts moving: the one playing now if it has it, else its walk, idle or first. */
-  React.useEffect(() => { if (play && clips.length && (!play.clip || !clips.includes(play.clip))) { const c = firstClip(clips, play.clip); if (c) playOnCard(m.id, play.url!, c); } }, [play?.url, clips.join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
+  React.useEffect(() => { if (play && clips.length && (!play.clip || !clips.includes(play.clip))) { const c = firstClip(clips, play.clip); if (c) playOnCard(m.id, play.url!, c, play.by); } }, [play?.url, clips.join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* 🏠 HUBPOLISH 1c: the pointer anywhere on the card plays its loop (a creature's walk or idle; a still model turns in the sun). */
+  const hoverFile = shown?.ext === "glb" ? shown : glb;
+  const pressed = play?.by === "press";
   const onMark = (e: React.MouseEvent) => { e.preventDefault(); e.stopPropagation(); markModel(mod, { id: m.id, name: m.name, ...(m.cover ? { path: m.cover.path } : {}) }, modName); };
   return (
     <div data-hub-model={m.id} data-card-style={look.style} data-marked={marked ? "" : undefined} data-done={done ? "" : undefined} onContextMenu={onMark}
+      onPointerEnter={() => { if (hoverFile) hoverCard(m.id, modelUrl(mod, hoverFile.path)); }} onPointerLeave={() => leaveCard(m.id)} data-hover-loop={hoverFile ? "" : undefined}
       title={marked ? "Marked for your prompt: right-click to unmark" : "Right-click to mark it for a prompt (several at once)"}
       style={{ ...frameOf(look), opacity: done ? 0.7 : 1, ...(marked ? { borderColor: LAMP, boxShadow: `0 0 0 2px ${LAMP}, 0 0 22px ${LAMP}66` } : {}) }}>
       <button type="button" data-hub-model-open={m.id} disabled={!m.cover} title={m.cover ? `Open ${m.name} in the Model view` : `${m.name}: no file yet`} onClick={() => shown && openInView(mod, modName, shown, m.anims.flatMap((a) => a.files).length ? m.anims.flatMap((a) => a.files) : [shown])} {...down}
         style={{ ...press, position: "relative", padding: 0, border: "none", background: "transparent", cursor: m.cover ? "pointer" : "default", borderRadius: inner, overflow: "hidden" }}>
-        {play?.url ? <CardPlayer url={play.url} clip={play.clip} /> : <CardPic mod={mod} f={shown} tint={tint} />}
+        <CardPic mod={mod} f={shown} tint={tint} />
+        {/* The player lies over the still picture and shows once its first frame is drawn (no blank while it loads). */}
+        {play?.url ? <span style={{ position: "absolute", inset: 0 }}><CardPlayer url={play.url} clip={play.clip} /></span> : null}
         {poster ? (
           <span data-card-poster-name="" style={{ position: "absolute", left: 0, right: 0, bottom: 0, display: "flex", flexDirection: "column", padding: "28px 12px 10px", textAlign: "left", background: "linear-gradient(transparent, rgba(4,3,12,0.92))" }}>
             <span style={{ color: INK, font: `800 16px ${SANS}` }}>{m.name}</span>
@@ -219,6 +231,7 @@ function ModelCard({ mod, modName, m, tint, done, look }: { mod: string; modName
         ) : null}
       </button>
       <div style={{ display: "flex", alignItems: "center", gap: 8, ...(poster ? { padding: "8px 10px 10px" } : {}) }}>
+        <KindBadge thing={{ name: m.name, kind: m.kind, path: shown?.path ?? m.cover?.path }} />
         <span style={{ display: poster ? "none" : "flex", flexDirection: "column", minWidth: 0 }}>
           <span style={{ color: INK, font: `800 16px ${SANS}` }}>{m.name}</span>
           <span style={{ color: DIM, font: `500 11px ${SANS}` }}>{m.kind}{m.count ? ` · ${m.count} files` : " · not started"}</span>
@@ -228,6 +241,7 @@ function ModelCard({ mod, modName, m, tint, done, look }: { mod: string; modName
         <button type="button" data-hub-scrap={m.id} title={`Scrap ${m.name}: it goes to the Trash (its files stay; put it back any time)`} aria-label={`Scrap ${m.name}`} onClick={() => setSure(true)} {...down}
           style={{ ...press, display: "grid", placeItems: "center", width: 24, height: 24, borderRadius: 7, border: `1px solid ${EDGE}`, background: "transparent", color: DIM }}><Trash2 size={12} /></button>
       </div>
+      <PolishBar project={modName} model={{ id: m.id, name: m.name, path: shown?.path ?? m.cover?.path ?? null }} tint={tint} onMap={() => useMod.setState({ section: "animations" })} />
       {sure ? (
         <div data-hub-scrap-sure={m.id} style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 8px", borderRadius: 9, border: "1px solid #ff6b6b88", background: "rgba(255,80,80,.1)", color: INK, font: `600 12px ${SANS}` }}>
           Scrap {m.name}?
@@ -239,7 +253,7 @@ function ModelCard({ mod, modName, m, tint, done, look }: { mod: string; modName
         <button type="button" data-hub-scene={m.id} disabled={!glb} title={glb ? `Open ${playingFile ? playingFile.name : m.name} in its scene (${scene.label}${scene.wanted ? `; wanted: ${scene.wanted}` : ""}) to judge its size and play it` : `${m.name}: no .glb yet to put in a scene`} onClick={() => openSandbox(mod, modName, m, playingFile)} {...down}
           style={{ ...press, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, height: 30, borderRadius: 9, border: `1px solid ${glb ? tint : EDGE}`, background: glb ? `${tint}22` : "transparent", color: glb ? INK : DIM, font: `700 13px ${SANS}`, cursor: glb ? "pointer" : "default" }}><Mountain size={14} />{SCENE_WORD}</button>
       ) : null}
-      {m.kind === "Creature" && play ? (
+      {m.kind === "Creature" && play && pressed ? (
         <div data-hub-card-clips={m.id} style={{ display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
           {clips.length ? clips.map((c) => (
             <button key={c} type="button" data-hub-card-clip={c} aria-pressed={play.clip === c} title={`Play ${c} here, looping, from the pose it is in now`} onClick={() => playOnCard(m.id, play.url!, c)} {...down}
@@ -495,6 +509,8 @@ export function ModPage() {
   const scrapped = useScrapped((s) => s.list);
   const [trash, setTrash] = React.useState(false);
   const look = useLook();
+  const pick = useKindPick();
+  const shownModels = React.useMemo(() => notScrapped(lib.models, scrapped), [lib, scrapped]);
   if (!mod) return null;
   const name = project?.name ?? "Lanterns";
   const tint = colourOf(`models:${mod}`);
@@ -522,20 +538,22 @@ export function ModPage() {
       </div>
       {section === "models" ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        {scrapped.length ? (
-          <div data-hub-trash="" data-open={trash ? "" : undefined} style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-            <button type="button" data-hub-trash-toggle="" aria-expanded={trash} onClick={() => setTrash(!trash)} {...down}
-              style={{ ...press, display: "flex", alignItems: "center", gap: 6, height: 26, padding: "0 10px", borderRadius: 7, border: `1px solid ${EDGE}`, background: "transparent", color: DIM, font: `700 12px ${SANS}` }}><Trash2 size={12} />Trash · {scrapped.length}</button>
-            {trash ? scrapped.map((s) => (
-              <button key={s.id} type="button" data-hub-unscrap={s.id} title={`Put ${s.name} back`} onClick={() => unscrap(s.id)} {...down}
-                style={{ ...press, display: "flex", alignItems: "center", gap: 5, height: 26, padding: "0 10px", borderRadius: 13, border: `1px solid ${tint}55`, background: "rgba(8,6,20,0.55)", color: INK, font: `600 12px ${SANS}` }}><Undo2 size={12} />{s.name}</button>
-            )) : null}
-          </div>
-        ) : null}
         <style>{LOOK_CSS}</style>
-        <LookBar />
+        <LookBar>
+          {scrapped.length ? (
+            <div data-hub-trash="" data-open={trash ? "" : undefined} style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+              <button type="button" data-hub-trash-toggle="" aria-expanded={trash} onClick={() => setTrash(!trash)} {...down}
+                style={{ ...press, display: "flex", alignItems: "center", gap: 6, height: 26, padding: "0 10px", borderRadius: 7, border: `1px solid ${EDGE}`, background: "transparent", color: DIM, font: `700 12px ${SANS}` }}><Trash2 size={12} />Trash · {scrapped.length}</button>
+              {trash ? scrapped.map((s) => (
+                <button key={s.id} type="button" data-hub-unscrap={s.id} title={`Put ${s.name} back`} onClick={() => unscrap(s.id)} {...down}
+                  style={{ ...press, display: "flex", alignItems: "center", gap: 5, height: 26, padding: "0 10px", borderRadius: 13, border: `1px solid ${tint}55`, background: "rgba(8,6,20,0.55)", color: INK, font: `600 12px ${SANS}` }}><Undo2 size={12} />{s.name}</button>
+              )) : null}
+            </div>
+          ) : null}
+        </LookBar>
+        <KindBar list={shownModels.map((m) => ({ name: m.name, kind: m.kind, path: m.cover?.path }))} tint={tint} />
         <div data-hub-models="" data-card-size={look.size} style={{ display: "grid", gridTemplateColumns: `repeat(auto-fill, ${look.size}px)`, gap: 14 }}>
-          {notScrapped(lib.models, scrapped).map((m) => <ModelCard key={m.id} mod={mod} modName={name} m={m} tint={LAMP} done={done.includes(m.id)} look={look} />)}
+          {shownModels.filter((m) => inGroup({ name: m.name, kind: m.kind, path: m.cover?.path }, pick)).map((m) => <ModelCard key={m.id} mod={mod} modName={name} m={m} tint={LAMP} done={done.includes(m.id)} look={look} />)}
         </div>
         </div>
       ) : section === "animations" ? (

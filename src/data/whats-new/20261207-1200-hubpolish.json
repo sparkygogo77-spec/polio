@@ -1,0 +1,33 @@
+{
+  "commit": "lane",
+  "at": "2026-12-07T12:00:00Z",
+  "added": [
+    {
+      "words": "Every model card on Home has polish icons: texture, detail and lines, or animation smoothness; a press opens a one-line prompt on that card and Send queues the polish with your coordinator. The map icon opens the animation map",
+      "where": "[data-hub-polish]",
+      "open": [],
+      "in": "Home → a project (Lanterns) → Models → under each card's name",
+      "explain": "Several cards can queue at once; a green dot marks a kind already queued."
+    },
+    {
+      "words": "The model cards are lit as in the game, out in the sun with a soft shadow, and the whole card plays its loop when you point at it (a creature walks, a lantern turns)",
+      "where": "[data-hub-models]",
+      "open": [],
+      "in": "Home → a project (Lanterns) → Models",
+      "explain": "A take you press keeps playing after the pointer leaves."
+    },
+    {
+      "words": "Things of one kind share an icon: lanterns, rings, constructs, forges, relics, creatures; a row of them above the cards (with colours like red or green lantern) shows only that kind",
+      "where": "[data-hub-kinds]",
+      "open": [],
+      "in": "Home → a project (Lanterns) → Models → above the cards",
+      "explain": "The icon on a card does the same."
+    }
+  ],
+  "removed": [
+    {
+      "words": "The description lines under the card looks (Glass, Poster, Lamp, Bare); the Trash now sits in the look box after Card size",
+      "in": "Home → a project → Models"
+    }
+  ]
+}
