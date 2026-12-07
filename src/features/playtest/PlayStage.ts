@@ -21,6 +21,8 @@ import { craterCells, craterWalls } from "./crater";
 import { Pace } from "@/features/models/engine/sun";
 import { GameArm } from "./arm";
 import { fovNow, keepFov, keptFov } from "./fov";
+import { applyFeel, comfortAmount, makeFeel, viewAxes, WindStreaks } from "./feel";
+import { fovModifier } from "./feel/feel";
 
 /** Mouse turn, radians per pixel. */
 const TURN = 0.0024;
@@ -69,6 +71,11 @@ export class PlayStage {
   /** Latched by double-taps. */
   sprintOn = false;
   flyOn = false;
+  /** 🌪 PLAYFEEL2: the game's feel (feel.json): events, their sums, the watch on the player; the wind streaks over the view. */
+  readonly feel = makeFeel(TUNE.superFull);
+  private wind!: WindStreaks;
+  /** The view eased toward the kept one (sprint, fly), before the feel's widening. */
+  private viewFov = 0;
   private keys = new Set<string>();
   private buttons = 0;
   private lastTap: Record<string, number> = {};
@@ -151,6 +158,7 @@ export class PlayStage {
     el.style.cssText = "display:block;width:100%;height:100%;cursor:crosshair";
     el.setAttribute("data-playtest-canvas", "");
     host.appendChild(el);
+    this.wind = new WindStreaks(host);
     const hemi = new THREE.HemisphereLight(0xcfd8ff, 0x3a2f55, 1.7);
     this.scene3.add(hemi);
     const sun = new THREE.DirectionalLight(0xffffff, 1.5);
@@ -207,6 +215,8 @@ export class PlayStage {
       if (!this.bench.on && this.pace.tick(this.lastFrame ? frame : 0)) { this.renderer.setPixelRatio(this.pace.ratio); this.resize(); }
       this.flyBits(Math.min(0.1, frame / 1000));
       if (!this.frozen && !this.bench.on) this.acc = catchUp(this.acc, span, (dt) => { step(this.scene.world, this.player, this.script ?? this.heldInput(), dt); this.craterCheck(); });
+      /* 🌪 PLAYFEEL2: the game's feel, a game tick at a time: its sums, then what the player did posts the next events. */
+      if (!this.frozen && !this.bench.on) this.feel.feel.advance(span, () => this.feel.watch.tick(this.player));
       /* Minecraft's sprint ends when W is let go or a wall is hit. */
       if (this.player.flightEnded && this.flyOn) this.flyOn = false;
       if (this.sprintOn && !this.script && (!this.keys.has("KeyW") || /wall/.test(this.player.note))) this.sprintOn = false;
@@ -484,7 +494,13 @@ export class PlayStage {
   readout() {
     const p = this.player;
     const b = this.bench;
-    return { ...readout(p), bench: { on: b.on, near: b.near(p.pos), model: b.current()?.name ?? null, index: b.index, count: b.models.length, marks: b.marks.length, marking: b.marking, playing: b.clips.length ? !b.paused : null, seeThrough: b.seeThrough, turned: Math.round((b.angle * 180) / Math.PI), status: b.status }, frozen: this.frozen, craters: this.craters, take: this.take?.name ?? null, hitches: this.hitches.length, note: p.note, held: p.line?.kind ?? null, sprinting: p.sprinting, crouching: p.crouching, flying: p.flying, onMoon: p.onMoon, charge: p.charge, flip: p.flip?.turned ?? null, zip: !!p.zip, superSpeed: p.sprinting && p.sprintTime >= TUNE.superSprintBuild, landing: p.landing?.kind ?? null };
+    return { ...readout(p), bench: { on: b.on, near: b.near(p.pos), model: b.current()?.name ?? null, index: b.index, count: b.models.length, marks: b.marks.length, marking: b.marking, playing: b.clips.length ? !b.paused : null, seeThrough: b.seeThrough, turned: Math.round((b.angle * 180) / Math.PI), status: b.status }, frozen: this.frozen, craters: this.craters, take: this.take?.name ?? null, hitches: this.hitches.length, note: p.note, held: p.line?.kind ?? null, sprinting: p.sprinting, crouching: p.crouching, flying: p.flying, onMoon: p.onMoon, charge: p.charge, flip: p.flip?.turned ?? null, zip: !!p.zip, superSpeed: p.sprinting && p.sprintTime >= TUNE.superSprintBuild, landing: p.landing?.kind ?? null, feel: this.feelReadout() };
+  }
+
+  /** 🌪 PLAYFEEL2 (tests/playfeel2-live.mjs): the live feel events and what they do to the view now. */
+  feelReadout() {
+    const F = this.feel.feel, s = F.sample(), r = (v: number) => Math.round(v * 1000) / 1000;
+    return { live: F.liveKinds(), clock: F.clock, fov: r(s.fov), pitch: r(s.pitch), roll: r(s.roll + s.slideRoll), streak: r(s.streak), bps: r(F.bps), streaksDrawn: this.wind?.count ?? 0, viewFov: r(this.camera.fov), missing: [...F.missing] };
   }
   locked() { return document.pointerLockElement === this.renderer.domElement; }
   /** ⚙ ENGINE (tests/engine.mjs): how the stage is working. */
@@ -659,7 +675,12 @@ export class PlayStage {
      */
     const tNow = performance.now(), dtv = this.bob.at ? Math.min(0.1, (tNow - this.bob.at) / 1000) : 0;
     this.bob.at = tNow;
-    if (Math.abs(this.camera.fov - fov) > 0.05) { this.camera.fov = fov + (this.camera.fov - fov) * Math.exp(-13.86 * dtv); this.camera.updateProjectionMatrix(); }
+    /* 🌪 PLAYFEEL2: the eased view, then the feel's widening (the slide's, every event's) multiplied on, as the game does. */
+    if (!this.viewFov) this.viewFov = fov;
+    if (Math.abs(this.viewFov - fov) > 0.05) this.viewFov = fov + (this.viewFov - fov) * Math.exp(-13.86 * dtv);
+    const fs = this.feel.feel.sample();
+    const mod = fovNow(1, p), fovFelt = (this.viewFov / mod) * fovModifier(mod, fs);
+    if (Math.abs(this.camera.fov - fovFelt) > 0.01) { this.camera.fov = fovFelt; this.camera.updateProjectionMatrix(); }
     const moved = Math.hypot(p.pos[0] - this.bob.x, p.pos[2] - this.bob.z);
     this.bob.x = p.pos[0]; this.bob.z = p.pos[2];
     const ground = p.onGround && !p.flying && moved < 2;
@@ -675,8 +696,12 @@ export class PlayStage {
       this.camera.rotateX(b.rx);
     }
     /* 🏃 ONESTEP: the landing shake (`shakeNow`, worked out since PLAYTEST3 but never shown). */
-    if (p.shakeNow > 0) { const s = shakeView(p.time, p.shakeNow); this.camera.rotateX(s.rx); this.camera.rotateZ(s.rz); }
+    if (p.shakeNow > 0 && comfortAmount() > 0) { const s = shakeView(p.time, p.shakeNow * comfortAmount()); this.camera.rotateX(s.rx); this.camera.rotateZ(s.rz); }
+    /* 🌪 PLAYFEEL2: the feel's nod, turn and roll (and the slide's steady tilt into the turn). */
+    applyFeel(this.camera, fs);
     this.camera.updateMatrixWorld();
+    const ax = viewAxes(this.camera);
+    this.wind.draw(this.feel.feel, fs.streak, p.vel, ax.fwd, ax.up, ax.left, this.feel.feel.clock + this.feel.feel.partial);
     if (this.rider) { this.rider.view3(this.camera); this.camera.updateMatrixWorld(); }
     /* 🎮 PLAYTAKE: the arm reaches up while a web is held or flying out, and hangs at rest otherwise. */
     const reach = p.line ? 0.75 : 0;
@@ -792,6 +817,7 @@ export class PlayStage {
 
   dispose() {
     this.sky.dispose();
+    this.wind.dispose();
     this.disposed = true;
     cancelAnimationFrame(this.raf);
     if (this.locked()) document.exitPointerLock();
