@@ -322,12 +322,15 @@ export type Player = {
   moved: Vec3;
   /** Ticks a zip that arrived still holds you on the surface; ticks the line has pulled; blocks the zip line has still to fly. */
   perch: number; pulling: number; zipFly: number;
+  /** 🏊 SAMEFEEL2: water on the box (the game's isInWater), the eyes under it, and the sprint-swim (box 0.6, eyes 0.4). */
+  inWater?: boolean; eyesUnder?: boolean; swimming?: boolean;
 };
 
 /** A moon over the scene: where its middle is and how big. */
 export type Moon = { centre: Vec3; radius: number };
-/** The world: which blocks are solid (the ground, y below 0, always is), and its moon if it has one. */
-export type World = { solid(x: number, y: number, z: number): boolean; moon?: Moon };
+/** The world: which blocks are solid (the ground, y below 0, always is), and its moon if it has one; `water` gives the
+ *  water's top at a column (null: no water there), as the sandbox's sea. */
+export type World = { solid(x: number, y: number, z: number): boolean; moon?: Moon; water?(x: number, z: number): number | null };
 
 /* ───────────────────────── Small vector helpers ───────────────────────── */
 
@@ -358,7 +361,9 @@ const inFrame = (p: Player, v: Vec3): Vec3 => add(add(scale(p.frame[0], v[0]), s
 /** Where the player looks, in the world (the crosshair). */
 export const lookOf = (p: Player): Vec3 => inFrame(p, lookDir(p.yaw, p.pitch));
 export const upOf = (p: Player): Vec3 => p.frame[1];
-export const eyeHeightOf = (p: Player) => (p.crouching ? CROUCH_EYE : EYE_HEIGHT);
+export const eyeHeightOf = (p: Player) => (p.swimming ? WATER.swimEye : p.crouching ? CROUCH_EYE : EYE_HEIGHT);
+/** The box's height now: swimming 0.6, crouching 1.5, else 1.8. */
+export const heightOf = (p: Player) => (p.swimming ? WATER.swimHeight : p.crouching ? CROUCH_HEIGHT : PLAYER_HEIGHT);
 export const eyeOf = (p: Player): Vec3 => add(p.pos, scale(p.frame[1], eyeHeightOf(p)));
 export const handOf = (p: Player): Vec3 => add(p.pos, scale(p.frame[1], HAND_HEIGHT));
 
@@ -411,7 +416,7 @@ function boxHits(world: World, pos: Vec3, height: number): boolean {
  * the ground) a sideways step that would leave nothing under the feet is not taken: you cannot walk off a block.
  */
 function moveBox(world: World, p: Player, delta: Vec3, edge = false): { hitY: number; hitSide: boolean } {
-  const height = p.crouching ? CROUCH_HEIGHT : PLAYER_HEIGHT;
+  const height = heightOf(p);
   let hitY = 0, hitSide = false;
   for (const i of [1, 0, 2] as const) {
     if (delta[i] === 0) continue;
@@ -453,7 +458,7 @@ export function newPlayer(pos: Vec3, yaw = 0, pitch = 0): Player {
     sprintTime: 0, peak: pos[1], landing: null, soft: null, takeoff: null, flightEnded: false, shakeNow: 0, wasFly: false,
     dm: [0, 0, 0], clock: { acc: 0, prev: [...pos] as Vec3, at: [...pos] as Vec3, shownPos: [...pos] as Vec3, shownVel: [0, 0, 0] },
     seen: { fire: false, zip: false, flip: false, jump: false, crouch: false }, jumpDelay: 0, slide: null, wasShift: false, wasSprint: false,
-    moved: [0, 0, 0], perch: 0, pulling: 0, zipFly: 0,
+    moved: [0, 0, 0], perch: 0, pulling: 0, zipFly: 0, inWater: false, eyesUnder: false, swimming: false,
   };
 }
 
@@ -487,6 +492,31 @@ export const VANILLA = {
   jumpDelay: 10,
   /** Speeds under this, blocks a tick, are taken to 0 (LivingEntity.aiStep). */
   tiny: 0.003,
+} as const;
+/**
+ * 🏊 SAMEFEEL2 (J, 6 Dec 2026: "I cant swim and go under the water"): Minecraft 26.3's water, blocks a tick, read from
+ * the game's own classes (handovers/open/samefeel2.md ## Numbers has each one's class and line).
+ */
+export const WATER = {
+  /** Kept a tick sideways (getWaterSlowDown), sprinting 0.9; up and down 0.8 (LivingEntity.travelInWater). */
+  drag: 0.8, dragSprint: 0.9, dragY: 0.8,
+  /** The keys' push in water (travelInWater → moveRelative). */
+  push: 0.02,
+  /** Space adds this up a tick (jumpInLiquid); Shift takes it away (LocalPlayer → goDownInWater). */
+  up: 0.04, down: 0.04,
+  /** Gravity in water: gravity ÷ 16 after the drag, none while sprinting (getFluidFallingAdjustedMovement). */
+  sinkPart: 1 / 16,
+  /** Water over the feet deeper than this: Space swims up even standing on the floor (getFluidJumpThreshold). */
+  jumpThreshold: 0.4,
+  /** Pushing into a wall in water: up speed 0.3 if the box fits 0.6 higher (jumpOutOfFluid). */
+  climbOut: 0.3, climbRoom: 0.6,
+  /** The eyes count as under water this far under their place (Entity.updateFluidOnEyes). */
+  eyeDip: 0.11111111,
+  /** Sprint-swim follows the look (Player.travel): q 0.085 looking down past −0.2, else 0.06; water this far over the
+   *  feet counts as "water above". */
+  lookDown: -0.2, followDown: 0.085, follow: 0.06, above: 0.9,
+  /** The swimming pose: box 0.6 high, eyes 0.4. */
+  swimHeight: 0.6, swimEye: 0.4,
 } as const;
 /** 🛝 The mod's Titanfall slide (slide/SlidePhysics.java), blocks a tick. */
 export const SLIDE = {
@@ -604,6 +634,15 @@ function tick(world: World, p: Player, input: Input) {
   }
   p.wasFly = flyNow;
   p.flying = flyNow && !p.flightEnded;
+  /* 🏊 SAMEFEEL2: water, as the game sees it at the start of the tick (Entity.baseTick): water on the box, the eyes under.
+     A fall into water lands nothing; the mod has no slide or super jump in water. */
+  const top = p.onMoon ? null : world.water?.(p.pos[0], p.pos[2]) ?? null;
+  const depth = top === null ? 0 : top - p.pos[1];
+  const wet = depth > 0.001;
+  const under = top !== null && p.pos[1] + eyeHeightOf(p) - WATER.eyeDip < top;
+  p.inWater = wet; p.eyesUnder = under;
+  if (wet) { p.peak = p.pos[1]; p.superAir = false; p.slide = null; if (p.landing) { p.landing = null; p.note = ""; } }
+  else p.swimming = false;
   /* 🏃 ONESTEP: the landing's note goes with it (it stayed on screen, "landing slide 3.8 blocks", standing still). */
   if (p.landing) { p.landing.left -= dt; if (p.landing.left <= 0) { if (/^(landing slide|super landing|flight slam|soft landing)/.test(p.note)) p.note = ""; p.landing = null; } }
 
@@ -654,14 +693,14 @@ function tick(world: World, p: Player, input: Input) {
   const jumpPress = !!input.jump && !p.was.jump;
 
   /* Super jump: crouching on the ground charges it; Space while armed lets it go (height by how long it charged). */
-  p.charge = p.crouching && p.onGround ? p.charge + dt : 0;
+  p.charge = p.crouching && p.onGround && !wet ? p.charge + dt : 0;
   const armed = p.charge >= T.superArmed;
 
   const g = (T.gravity * (p.onMoon ? T.moonGravity : 1)) / 400;
   const onLine = p.line?.kind === "held" || (!!p.zip && p.zipFly <= 0);
   let dm: Vec3 = [...p.dm] as Vec3;
   /* The tick's drag: speed kept along the ground and up-and-down (null: the move keeps its speed, a control rule). */
-  let keepH: number | null = null, keepY: number = VANILLA.fallKeep, gravityOn = true;
+  let keepH: number | null = null, keepY: number = VANILLA.fallKeep, gravityOn = true, sink = 0;
   if (p.flying) {
     /* Flight: the ring holds a speed (a control rule, not free fall). W flies where you look, Space up, Shift down. */
     let want: Vec3 = [0, 0, 0];
@@ -693,6 +732,28 @@ function tick(world: World, p: Player, input: Input) {
     dm = [p.soft.carry[0] / T.softTime * dt, -p.soft.down / T.softTime * dt, p.soft.carry[2] / T.softTime * dt];
     if (p.soft.left <= 0) p.soft = null;
     gravityOn = false; keepY = 1;
+  } else if (wet) {
+    /* 🏊 SAMEFEEL2: the game's water (LivingEntity.aiStep's jump, Player.travel's swim, LivingEntity.travelInWater). In
+       water you sprint only with the eyes under (or already swimming); sprinting with the eyes under swims (box 0.6). */
+    p.sprinting = !!input.sprint && !!input.forward && !p.crouching && (!!p.swimming || under);
+    p.swimming = p.swimming ? p.sprinting : p.sprinting && under;
+    p.sprintTime = 0;
+    for (const i of [0, 1, 2] as const) if (Math.abs(dm[i]) < VANILLA.tiny) dm[i] = 0;
+    if (!input.jump) p.jumpDelay = 0; else if (p.jumpDelay > 0) p.jumpDelay--;
+    /* Shift goes down (goDownInWater); Space goes up (jumpInLiquid), or jumps from the floor in shallow water. */
+    if (input.crouch) dm[1] -= WATER.down;
+    if (input.jump) {
+      if (!p.onGround || depth > WATER.jumpThreshold) dm[1] += WATER.up;
+      else if (p.jumpDelay === 0) { dm[1] = Math.max(T.jump * dt, dm[1]); p.jumpDelay = VANILLA.jumpDelay; }
+    }
+    /* Sprint-swimming follows the look up and down (Player.travel). */
+    if (p.swimming) {
+      const ly = look[1], q = ly < WATER.lookDown ? WATER.followDown : WATER.follow;
+      if (ly <= 0 || input.jump || depth > WATER.above) dm[1] += (ly - dm[1]) * q;
+    }
+    dm = add(dm, pushOf(fwd, right, input, p.crouching, WATER.push));
+    keepH = p.sprinting ? WATER.dragSprint : WATER.drag; keepY = WATER.dragY; gravityOn = false;
+    sink = p.sprinting ? 0 : g * WATER.sinkPart;
   } else {
     p.sprinting = !!input.sprint && !!input.forward && !p.crouching && !locked;
     p.sprintTime = p.sprinting ? p.sprintTime + dt : 0;
@@ -771,9 +832,11 @@ function tick(world: World, p: Player, input: Input) {
   dm = scale(p.vel, dt);
   {
     const vUp = dot(dm, upNow), along = sub(dm, scale(upNow, vUp));
-    const yNext = ((gravityOn ? vUp - g : vUp) * keepY);
+    const yNext = ((gravityOn ? vUp - g : vUp) * keepY) - sink;
     dm = add(keepH === null ? along : scale(along, keepH), scale(upNow, yNext));
   }
+  /* 🏊 Pushing into a wall in water climbs out where the box fits 0.6 higher (LivingEntity.jumpOutOfFluid). */
+  if (wet && hitSide && !boxHits(world, add(p.pos, [dm[0], dm[1] + WATER.climbRoom - moved[1], dm[2]]), heightOf(p))) dm[1] = WATER.climbOut;
   p.onGround = hitY < 0 || (!p.onMoon && p.vel[1] <= 0 && boxHits(world, [p.pos[0], p.pos[1] - 0.001, p.pos[2]], 0.5));
 
   /* The mod's web (WebShooterClient.afterMove): a zip that arrived perches; a stuck line pulls you along itself (a zip
@@ -810,7 +873,7 @@ function tick(world: World, p: Player, input: Input) {
      into a slide a little faster than you came in that bleeds off slowly; jump out and the speed is kept, plus a push. */
   const flatMoved = Math.hypot(moved[0], moved[2]);
   const shift = !!input.crouch;
-  const free = !p.flying && !p.landing && !p.onMoon;
+  const free = !p.flying && !p.landing && !p.onMoon && !wet;
   const startSlide = (at: number) => {
     const way: Vec3 = [moved[0], 0, moved[2]];
     const dir = way[0] * way[0] + way[2] * way[2] < 1e-4 ? unit([look[0], 0, look[2]]) : unit(way);
@@ -859,7 +922,7 @@ function tick(world: World, p: Player, input: Input) {
   p.moved = moved;
   p.was = { fire, zip, flip: !!input.flip, jump: !!input.jump };
   if (!p.onGround) p.peak = Math.max(p.peak, p.pos[1]);
-  else if (!wasGround) { land(p, vBefore); if (p.landing && (p.landing.kind === "crater" || p.landing.kind === "slam")) p.dm = [0, 0, 0]; }
+  else if (!wasGround && !wet) { land(p, vBefore); if (p.landing && (p.landing.kind === "crater" || p.landing.kind === "slam")) p.dm = [0, 0, 0]; }
   if (p.onGround) p.superAir = false;
   if (p.onGround && !p.landing) p.peak = p.pos[1];
 }
