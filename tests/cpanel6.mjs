@@ -16,7 +16,7 @@ check("every pane draws its MB chip", /useRunMb\(chat\.id\)/.test(mgr) && /data-
 // 1. font + always-on customising
 check("default chat font is no longer Mono", DEFAULT_PREFS.font !== "mono" && "round" in CHAT_FONTS && "clear" in CHAT_FONTS);
 check("a kept font still reads back", cleanPrefs({ font: "serif" }).font === "serif");
-check("the customise bar sits at every column's head", /<ChatTextBar /.test(mgr) && /data-chat-text-bar/.test(rd("src/features/agents/panel/ChatText.tsx")));
+check("the always-on bar was taken out again by CPANEL6b (J, 7 Dec); the Aa key stays", !/<ChatTextBar /.test(mgr) && /ChatTextKey/.test(mgr));
 
 // 2. the ⋯ popup is fixed to the window, never wider than it
 const bar = rd("src/core/shell/TopBar.tsx");

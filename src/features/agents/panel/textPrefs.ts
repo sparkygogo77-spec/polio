@@ -31,6 +31,8 @@ export const FONT_ORDER = Object.keys(CHAT_FONTS) as ChatFont[];
  * - `sides`: his lines on the right in a soft bubble, the chat's on the left (as a phone's messages).
  */
 export const TELL_APART = ["icons", "tint", "sides"] as const;
+/** 🖥 CPANEL6b (J, 7 Dec: remove "Sides"): the ways he can pick; a kept "sides" reads as Colour. */
+export const TELL_PICKS = ["icons", "tint"] as const;
 export type TellApart = (typeof TELL_APART)[number];
 export const TELL_WORDS: Record<TellApart, string> = { icons: "Icons", tint: "Colour", sides: "Sides" };
 
@@ -40,19 +42,42 @@ export const YOU_TINT = "#ffd98a";
 export const SIZE_MIN = 10, SIZE_MAX = 20, SIZE_STEP = 1, SIZE_DEFAULT = 13;
 
 export interface ChatTextPrefs { size: number; font: ChatFont; tell: TellApart }
-export const DEFAULT_PREFS: ChatTextPrefs = { size: SIZE_DEFAULT, font: "round", tell: "sides" }; // J picked Sides, 29 Nov; Round is the 6 Dec default (CPANEL6)
+export const DEFAULT_PREFS: ChatTextPrefs = { size: SIZE_DEFAULT, font: "round", tell: "tint" }; // J picked Sides, 29 Nov; Round is the 6 Dec default (CPANEL6)
 
 /** A kept value read back safely: anything odd falls back to the default, a size is held in range. */
 export function cleanPrefs(raw: unknown): ChatTextPrefs {
   const v = (raw && typeof raw === "object" ? raw : {}) as Partial<Record<keyof ChatTextPrefs, unknown>>;
   const size = typeof v.size === "number" && Number.isFinite(v.size) ? clampSize(v.size) : SIZE_DEFAULT;
   const font = typeof v.font === "string" && v.font in CHAT_FONTS ? (v.font as ChatFont) : DEFAULT_PREFS.font;
-  const tell = typeof v.tell === "string" && (TELL_APART as readonly string[]).includes(v.tell) ? (v.tell as TellApart) : DEFAULT_PREFS.tell;
+  const tell = typeof v.tell === "string" && (TELL_APART as readonly string[]).includes(v.tell) ? (v.tell === "sides" ? "tint" : (v.tell as TellApart)) : DEFAULT_PREFS.tell;
   return { size, font, tell };
 }
 export const clampSize = (n: number) => Math.min(SIZE_MAX, Math.max(SIZE_MIN, Math.round(n * 2) / 2));
 
 export const useChatText = create<ChatTextPrefs>(() => ({ ...DEFAULT_PREFS }));
+
+/**
+ * 🖥 CPANEL6b (J, 7 Dec: "i should be able to change the font here ... it universally would be one's setting when i need it individually"):
+ * size and font can be set for one chat's pane; a pane with no own setting follows the everywhere one.
+ */
+export const OWN_KEY = "polio.chatText.own.v1";
+export type OwnPrefs = Partial<Pick<ChatTextPrefs, "size" | "font">>;
+export const useOwnText = create<Record<string, OwnPrefs>>(() => ({}));
+export function loadOwnText() {
+  try { const v = JSON.parse(window.localStorage.getItem(OWN_KEY) ?? "null"); if (v && typeof v === "object") useOwnText.setState(v); } catch { /* none */ }
+}
+export function setOwnText(chatId: string, change: OwnPrefs) {
+  const cur = useOwnText.getState()[chatId] ?? {};
+  const merged = cleanPrefs({ ...DEFAULT_PREFS, ...cur, ...change });
+  const next = { ...useOwnText.getState(), [chatId]: { size: merged.size, font: merged.font } };
+  useOwnText.setState(next, true);
+  try { window.localStorage.setItem(OWN_KEY, JSON.stringify(next)); } catch { /* shown, not kept */ }
+}
+export function clearOwnText(chatId: string) {
+  const { [chatId]: _gone, ...rest } = useOwnText.getState();
+  useOwnText.setState(rest, true);
+  try { window.localStorage.setItem(OWN_KEY, JSON.stringify(rest)); } catch { /* shown, not kept */ }
+}
 
 let loaded = false;
 /** Read the kept setting once, and follow it when another tab changes it. */
