@@ -82,7 +82,7 @@ export function FeedLine({ chat, priv = false, age = "", say, act = false, tail,
       role={onOpen ? "button" : undefined} tabIndex={onOpen ? 0 : undefined} aria-expanded={onOpen ? !!open : undefined}
       onClick={(e) => { e.stopPropagation(); onOpen?.(); }} onKeyDown={(e) => { if (onOpen && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); e.stopPropagation(); onOpen(); } }}
       className="flex min-w-0 shrink-0 items-center overflow-hidden whitespace-nowrap"
-      style={{ height: TRACK_H, boxSizing: "border-box", gap: 6, padding: "0 9px 0 5px", borderRadius: 999, background: "rgba(4,6,12,.74)", border: "1px solid rgba(255,255,255,.34)", textShadow: "none", font: `700 11px/1 ${SANS}` }}>
+      style={{ height: TRACK_H, boxSizing: "border-box", gap: 6, padding: "0 9px 0 5px", borderRadius: 999, background: "rgba(4,6,12,.74)", border: "1px solid rgba(255,255,255,.34)", textShadow: "none", fontFamily: `var(--pane-font, ${SANS})`, fontSize: "calc(11px * var(--pane-scale, 1))", fontWeight: 700, lineHeight: 1 }}>
       <span data-feed-state={chat.state} role="img" aria-label={st.words} className="inline-flex shrink-0 items-center justify-center rounded-full" style={{ width: 14, height: 14, color: st.tint }}>
         <st.Icon style={{ width: 13, height: 13 }} strokeWidth={2.4} />
       </span>
