@@ -1,0 +1,21 @@
+{
+  "commit": "lane",
+  "at": "2026-12-07T01:00:00Z",
+  "added": [
+    {
+      "words": "You can swim and go under the water in the sandbox's Play: you sink slowly, Space swims up, Shift goes down, and the view goes under the water",
+      "where": "canvas",
+      "open": [],
+      "in": "Play",
+      "explain": "The game's own water numbers: hold Ctrl with your eyes under water to sprint-swim where you look; push into a wall to climb out; a fall into water lands soft."
+    },
+    {
+      "words": "The lantern charges with the game's control now: hold left and right click together (right click alone no longer starts it), and the charge runs on the game's own timings, full at 15 seconds",
+      "where": "canvas",
+      "open": [],
+      "in": "Play",
+      "explain": "Read straight from the mod's files: 0.5 s hold, 2.5 s for the ring hand to reach the port, 12 s for the light to build. The old Charge on right click switch is gone."
+    }
+  ],
+  "removed": []
+}

@@ -125,7 +125,7 @@ import { FeedKey, FeedLine, useFeedPicks, useFeeds } from "./panel/FeedLine";
 import { calmLine, isHousekeeping, plainWords, runningLine } from "./panel/feedWords";
 import { newsOf } from "./panel/ticker";
 import { InfoLine } from "./panel/InfoLine";
-import { ChatLine, ChatTextBar, ChatTextKey, chatTextStyle, keepMine, readMine, useChatTextPrefs } from "./panel/ChatText";
+import { ChatLine, ChatTextKey, chatTextStyle, keepMine, readMine, useChatTextPrefs } from "./panel/ChatText";
 import { useRunMb } from "./running/useRunMb";
 import { mbWords } from "./running/running";
 import { MERGE_COLOUR, mergeState, useMergePress, wentLive, type MergeState } from "./panel/merge";
@@ -517,7 +517,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
   const earlier = React.useMemo(() => terminalOf(chat), [chat]);
   /* 🔤 CHATTEXT (J, 27 Nov, mark 2 by "End this chat"): J's own lines to this chat sit in its terminal too, told apart
      from the chat's as he chose, at the size and font he set. */
-  const textPrefs = useChatTextPrefs();
+  const textPrefs = useChatTextPrefs(chat.id);
   const [mineAt, setMineAt] = React.useState(0);
   const mine = React.useMemo(() => (typeof window === "undefined" ? [] : readMine(chat.id)), [chat.id, mineAt]); // eslint-disable-line react-hooks/exhaustive-deps
   const termLines = React.useMemo(() => [
@@ -640,7 +640,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
             {onEnd ? <button type="button" data-manager-end={chat.id} title="End this chat: it leaves the ring at once (to the archive, not erased); the coordinator stops or retires it" onClick={(e) => { e.stopPropagation(); onEnd(); }}
               className="shrink-0 rounded font-bold" style={{ height: 18, padding: "0 6px", fontSize: 10.5, color: "#ffd0d0", background: "rgba(0,0,0,.35)", border: "1px solid rgba(255,140,140,.55)" }}>End</button> : null}
             {/* 🔤 CHATTEXT: the chat text's size, font and how J's lines are told apart, beside End (one setting for every terminal). */}
-            {words ? <ChatTextKey compact tone={kitTone ?? "#f6f1ff"} /> : null}
+            {words ? <ChatTextKey compact chatId={chat.id} tone={kitTone ?? "#f6f1ff"} /> : null}
           </div>
           </>
   );
@@ -2170,8 +2170,6 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     <ProductsPage coord={col.coord} feed={feed} colour={cc} priv={priv} base={base || undefined} onBack={() => setProducts(false)} style={{ flex: 1, minHeight: 0 }} />
                   </div>
                 ) : null}
-                {/* 🖥 CPANEL6 (J, 6 Dec: "customization settings whenever an interface is open ... always on the screen"): the chat text's size, font and sides, big buttons, always at the column's head: no right-click to reach it. */}
-                <ChatTextBar tone="#9fe3ff" />
                 <div data-manager-column-body="" data-fifth={isDocked ? "" : undefined} hidden={isDocked && (products || filesOpen || settingsHere)} aria-hidden={isDocked && termOpen ? true : undefined} className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto" style={{ padding: RING.pad, paddingBottom: isDocked ? (termOpen ? TERM_LINE_H + RING.pad : `calc(var(--void-h, ${TERM_LINE_H}px) + ${RING.pad}px)`) : RING.pad }}>
                   {q && feed ? (
                     <QuestionPage key={q.id} d={q} at={Math.max(0, qList.indexOf(q))} of={Math.max(1, qList.length)} label={page?.kind === "question" ? page.label : ""} who={chatsAbout(feed, q.about)[0] ? labelOf(chatsAbout(feed, q.about)[0]!) : ""} chat={chatsAbout(feed, q.about)[0]} now={now} width={colW - 2 * (RING.outer + RING.inner + RING.pad)}

@@ -6,6 +6,10 @@
 import { readFileSync, writeFileSync } from "node:fs";
 
 const here = new URL(".", import.meta.url);
+// 🏊 SAMEFEEL2: every charge number comes from game-numbers.json, which mod-numbers.mjs READS out of the mod's Java files
+// (with each one's file:line): no hand-kept copy here. Run mod-numbers.mjs, then this.
+const GAME = JSON.parse(readFileSync(new URL("game-numbers.json", here), "utf8"));
+const N = (k) => { const n = GAME.numbers[k]; if (!n) throw new Error(`${k} missing from game-numbers.json`); return n.value; };
 const r2 = (x) => Math.round(x * 1000) / 1000;
 const v = (a) => a.map(r2);
 const deg = (rad) => r2((rad * 180) / Math.PI);
@@ -16,15 +20,16 @@ const lerp3 = (a, b, k) => a.map((x, i) => lerp(x, b[i], k));
 const TICK = 0.05;
 
 // ---- the charge timeline (ticks) ---------------------------------------------------------------------------------
-const HOLD = 10; //    RingTuning.java:148  charge_hold 0.5 s (LanternCharge.hold())
-const REACH = 18; //   RingTuning.java:154  charge_reach 0.9 s (LanternCharge.reach())
-const CHARGE = 120; // RingTuning.java:150  charge_time 6.0 s (LanternCharge.charge())
-const DONE = HOLD + CHARGE; // LanternCharge.java:59 done() = hold() + charge()
-const SETTLE = 16; //  LanternCharge.java:26
-const SNAP = 2; //     ChargeMotion.java:23
-const SHOW_END = 0.45, LINE_START = 0.28, LINE_END = 0.76, PULL_START = 0.7; // ChargeMotion.java:17
-const RAISE_END = 0.55; //                                                    ChargeMotion.java:19
-const HOVER = 0.13; //                                                         ChargeMotion.java:21
+const ticks = (s) => Math.max(1, Math.round(s / TICK));
+const HOLD = ticks(N("charge_hold")); //   LanternCharge.hold()
+const REACH = Math.max(4, ticks(N("charge_reach"))); // LanternCharge.reach() (min 4)
+const CHARGE = REACH + Math.max(10, ticks(N("charge_time"))); // LanternCharge.charge() = reach + charge_time
+const DONE = HOLD + CHARGE; // LanternCharge.done() = hold() + charge()
+const SETTLE = N("SETTLE");
+const SNAP = N("SNAP");
+const SHOW_END = N("SHOW_END"), LINE_START = N("LINE_START"), LINE_END = N("LINE_END"), PULL_START = N("PULL_START");
+const RAISE_END = N("RAISE_END");
+const HOVER = N("HOVER");
 
 /** ChargeMotion.at (ChargeMotion.java:37-57): show, line, pull, raise weights `t` ticks in. */
 function weights(t) {
@@ -42,14 +47,14 @@ function weights(t) {
 const built = (t) => clamp((t - HOLD - REACH) / Math.max(1, DONE - HOLD - REACH), 0, 1);
 
 // ---- 1st person, ring hand (right): RingFirstPerson ---------------------------------------------------------------
-const FORWARD = [[0.32, -0.32, -0.8], [0.55, -0.75, -0.1], [0, 1, 0]]; // RingFirstPerson.java:73-75 (default RING_FORWARD, LabSettings.java:79)
-const SHOW = [[0.32, -0.26, -0.98], [0.45, -1.0, -0.82], [0, 0.3, -1]]; // RingFirstPerson.java:88-90
+const FORWARD = [N("FORWARD_FIST"), N("FORWARD_ELBOW"), N("FORWARD_BACK")]; // RingFirstPerson.java:73-75 (default RING_FORWARD, LabSettings.java:79)
+const SHOW = [N("SHOW_FIST"), N("SHOW_ELBOW"), N("SHOW_BACK")]; // RingFirstPerson.java:88-90
 const AIM = [[0.17, -0.2, -0.95], [0.4, -0.5, -0.2], [0, 1, 0]]; //       RingFirstPerson.java:81-83
 const GUARD = [[0.2, -0.24, -0.74], [0.42, -0.46, -0.32], [0, 0.7, 1]]; // RingFirstPerson.java:99-101
 // The lens: the lab has no lens point, so it is placed off the raised lantern (BELIEVED, see fplab2.md): the raised
 // handle top GRIP_RAISED (LanternFirstPerson.java:46), the lantern hanging below it, its port turned
 // raisedYaw = 40 deg toward the ring hand (LanternFirstPerson.java:72), the lens ~0.08 out along that normal.
-const yaw = (40 * Math.PI) / 180;
+const yaw = (N("raisedYaw") * Math.PI) / 180;
 const NORMAL = [Math.sin(yaw), 0, Math.cos(yaw)];
 // It hangs hangSide = 0.1 toward the middle from the fist (LanternFirstPerson.java:79, 230); centre ~0.15 under the top.
 const LENS = [-0.02 + 0.1 + 0.08 * NORMAL[0], -0.04 - 0.15, -1.3 + 0.08 * NORMAL[2]];
@@ -62,21 +67,21 @@ const LINE = atLens(HOVER), PRESS = atLens(0);
 const blendAim = (a, b, w) => (w <= 0 ? a : w >= 1 ? b : [lerp3(a[0], b[0], w), lerp3(a[1], b[1], w), lerp3(a[2], b[2], w)]);
 
 // ---- 1st person, lantern hand (left): LanternFirstPerson ----------------------------------------------------------
-const GRIP = [-0.4, 0.15, -1.0], SHOULDER = [-0.75, -0.5, -0.35]; //            LanternFirstPerson.java:44-45
-const GRIP_RAISED = [-0.02, -0.04, -1.3], SHOULDER_RAISED = [-0.55, -0.95, -0.4]; // LanternFirstPerson.java:46, 51
-const GRIP_LIFT = [-0.32, 0.1, -1.2]; //                                          LanternFirstPerson.java:56
+const GRIP = N("GRIP"), SHOULDER = N("SHOULDER"); //            LanternFirstPerson.java:44-45
+const GRIP_RAISED = N("GRIP_RAISED"), SHOULDER_RAISED = N("SHOULDER_RAISED"); // LanternFirstPerson.java:46, 51
+const GRIP_LIFT = N("GRIP_LIFT"); //                                          LanternFirstPerson.java:56
 const curve = (a, m, b, t) => a.map((x, i) => (1 - t) * (1 - t) * x + 2 * (1 - t) * t * m[i] + t * t * b[i]); // LanternFirstPerson.java:510-513
 const LANTERN_BACK = [0, 1, 0.6]; //                                                LanternFirstPerson.java:203
 
 // ---- 3rd person: ChargePoses (radians, right-handed player) -------------------------------------------------------
-const lanternX = -1.25, lanternY = 0.5, lanternZ = 0.2; // ChargePoses.java:13 (left arm of a right-handed player: y = -fl*lanternY, z = fl*-lanternZ, fl = -1)
-const showX = -2.1, showY = 0.05, showZ = 0.25; //        ChargePoses.java:15
-const lineX = -1.3, lineY = -0.25, lineZ = 0; //          ChargePoses.java:20
-const pressX = -1.4, pressY = -0.4, pressZ = 0; //        ChargePoses.java:22
+const lanternX = N("lanternX"), lanternY = N("lanternY"), lanternZ = N("lanternZ"); // ChargePoses.java:13 (left arm of a right-handed player: y = -fl*lanternY, z = fl*-lanternZ, fl = -1)
+const showX = N("showX"), showY = N("showY"), showZ = N("showZ"); //        ChargePoses.java:15
+const lineX = N("lineX"), lineY = N("lineY"), lineZ = N("lineZ"); //          ChargePoses.java:20
+const pressX = N("pressX"), pressY = N("pressY"), pressZ = N("pressZ"); //        ChargePoses.java:22
 
 // ---- the lantern's light: LanternGlare.light (LanternGlare.java:109-127) ------------------------------------------
-const IDLE = 0.6, PEAK = 4; //   LanternGlare.java:34, 36
-const LANTERN_SETTLE = 12; //    RingTuning.java:162 lantern_settle 0.6 s
+const IDLE = N("IDLE"), PEAK = N("PEAK"); //   LanternGlare.java:34, 36
+const LANTERN_SETTLE = ticks(N("lantern_settle")); //    RingTuning.java:162 lantern_settle 0.6 s
 function light(t) {
   if (t < HOLD) return IDLE + 0.25 * (t / HOLD); // LanternFirstPerson.glow (java:529-533), flicker left out
   if (t < DONE) { const x = (t - HOLD) / (DONE - HOLD); return 1 + 1.4 * x + 2.6 * x * x; } // java:117 without the flicker
@@ -115,7 +120,7 @@ function gameCharge() {
   return {
     id: "game",
     label: "Game (as in the mod)",
-    note: "The mod's own charge: 0.5 s hold, the lantern rises in the off hand, the ring hand shows the ring, lines up off the port and the port pulls it on (0.9 s), the light builds over 6 s to 5 with a buzz, the ring jumps off and the arms settle (0.8 s). Numbers from ChargeMotion, ChargePoses, RingFirstPerson, LanternFirstPerson, LanternGlare.",
+    note: `The mod's own charge, numbers read from its files (${GAME.from.ref} ${GAME.from.commit}): ${HOLD * TICK} s hold, the lantern rises in the off hand, the ring hand shows the ring, lines up off the port and the port pulls it on (${REACH * TICK} s), the light builds over ${r2((DONE - HOLD - REACH) * TICK)} s to 5 with a buzz, the ring jumps off and the arms settle (${SETTLE * TICK} s). ChargeMotion, ChargePoses, RingFirstPerson, LanternFirstPerson, LanternGlare, RingTuning.`,
     duration: r2(end * TICK),
     itemHand: "L",
     ring: true,

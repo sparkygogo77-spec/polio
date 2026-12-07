@@ -66,11 +66,17 @@ const wide = await set("reach", 28);
 check("6. Reach and glow sliders act at once", wide.reach === 28 && wide.light > back.light, `${back.light} -> ${wide.light}`);
 const cv = await page.locator("[data-charge-pane]").first().evaluate((e) => { const c = e.parentElement.querySelector("canvas").getBoundingClientRect(); return { x: c.x + c.width / 2, y: c.y + c.height / 2 }; });
 await page.mouse.move(cv.x, cv.y);
+/* 🏊 SAMEFEEL2 (J: "it is NOT how we have it ingame"): the game charges a lantern in hand on left + right held together
+   (playtest/controls.ts); right alone does not. */
 await page.mouse.down({ button: "right" });
+await page.waitForTimeout(1500);
+const rightOnly = await C();
+await page.mouse.down({ button: "left" });
 const byMouse = await until(async () => { const c = await C(); return c.mode === "press" ? c : null; }, 15000);
+await page.mouse.up({ button: "left" });
 await page.mouse.up({ button: "right" });
 const let2 = await until(async () => { const c = await C(); return c.mode !== "press" ? c : null; }, 15000);
-check("6b. A real right button hold charges and letting go releases", !!byMouse && !!let2, `${byMouse?.mode} -> ${let2?.mode}`);
+check("6b. Right alone does not charge; left + right held charges (the game's control) and letting go releases", rightOnly.mode !== "press" && !!byMouse && !!let2, `right only ${rightOnly.mode}, both ${byMouse?.mode} -> ${let2?.mode}`);
 await pane.locator('[data-charge-view="shoulder"]').click();
 await page.waitForTimeout(2500);
 const a = await C();

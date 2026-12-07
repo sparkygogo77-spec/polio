@@ -10,6 +10,7 @@ import type { Take } from "@/features/fplab/clip";
 import clip from "@/features/fplab/clips/lantern-charge.json";
 import grips from "@/features/fplab/grips.json";
 import { EYE } from "../world/player.ts";
+import { chargeHeld } from "../playtest/controls.ts";
 import type { Flyer } from "../models/fly.ts";
 import type { PlayKit } from "./kit.ts";
 import { Charger, chargeSettings, onCharge, poseAt, shoulderCam, times } from "./charge.ts";
@@ -47,10 +48,15 @@ export class ChargeRig {
 
   get take(): Take { return TAKES.find((t) => t.id === chargeSettings().take) ?? TAKES[0]!; }
 
-  /** Right button down / up. True when the charge took the press (a lantern in hand and the switch on). */
-  button(down: boolean): boolean {
-    if (!down) { if (!this.holding) return false; this.holding = false; this.charger.release(); this.wake(); return true; }
-    if (!this.on || !chargeSettings().rightClick) return false;
+  /** 🏊 SAMEFEEL2: a mouse button went down or up; `buttons` is what is held now. The game's control
+   *  (playtest/controls.ts): a lantern in hand charges on left + right held together; letting either go lets go. True
+   *  when the press was the charge's (a right press with a lantern in hand waits for the left: also taken). */
+  button(down: boolean, buttons: { left: boolean; right: boolean } = { left: true, right: down }): boolean {
+    if (!down || !chargeHeld(buttons)) {
+      if (this.holding) { this.holding = false; this.charger.release(); this.wake(); return true; }
+      return down && this.on && buttons.right && !buttons.left;
+    }
+    if (!this.on) return false;
     this.holding = true;
     this.charger.press();
     this.last = 0;
@@ -87,7 +93,8 @@ export class ChargeRig {
       cam.lookAt(flyer.pos.clone().add(flyer.dir()));
       cam.updateMatrixWorld();
     }
-    this.host.player.pos = [flyer.pos.x, flyer.pos.y - EYE, flyer.pos.z];
+    /* 🏊 SAMEFEEL2: the eye sits lower crouched or swimming (the player's own eyeLift), so the feet are under it by that. */
+    this.host.player.pos = [flyer.pos.x, flyer.pos.y - (flyer.player.eyeLift ?? EYE), flyer.pos.z];
     this.rig.setView(outside ? "tp" : "fp");
     this.rig.camAt = shoulderCam(s.dist, s.side);
     this.rig.glowStrength = 1;
