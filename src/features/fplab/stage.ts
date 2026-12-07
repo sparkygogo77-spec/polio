@@ -3,11 +3,20 @@
  * the arm, the clip's pose, the constructs and a 3rd-person body. The page (`FpLab.tsx`) feeds it a pose each frame.
  */
 import * as THREE from "three";
-import { type ConstructSpec, type Take, type V3, constructTimeline, sampleTake } from "./clip";
+import { type ConstructSpec, type LanternPose, type Take, type V3, constructTimeline, sampleTake } from "./clip";
+import gameNumbers from "./clips/game-numbers.json";
 
 export type View = "fp" | "tp";
 export interface Grip { p: V3; r: V3; s: number }
-export interface Pose { fp: { p: V3; r: V3 }; fpL: { p: V3; r: V3 } | null; tpR: { p: V3; r: V3 }; tpL: { p: V3; r: V3 }; glow: number }
+export interface Pose { fp: { p: V3; r: V3 }; fpL: { p: V3; r: V3 } | null; tpR: { p: V3; r: V3 }; tpL: { p: V3; r: V3 }; glow: number; lantern?: LanternPose | null }
+
+/** 🏊 SAMEFEEL3: the summoned lantern's float, from the mod (LanternFirstPerson.java:184-186, 293-303; game-numbers.json). */
+const GN = (gameNumbers as unknown as { numbers: Record<string, { value: number | number[] }> }).numbers;
+const SLOT_REST = GN.SLOT_REST!.value as V3;
+const SLOT_FROM = GN.SLOT_FROM!.value as V3;
+/** LanternCarry.java:32 (3rd person, model px from the body's pivot at the neck): floatX 2, floatY -1, floatZ -10. */
+const TP_FLOAT: V3 = [-2 / 16, 1.5 + 1 / 16, -10 / 16];
+const smooth01 = (x: number) => { const k = Math.min(1, Math.max(0, x)); return k * k * (3 - 2 * k); };
 
 /** Construct green: the game's hard light, `ConstructParticle.tinted(0.3f, 1f, 0.4f)` (ConstructParticle.java:34). */
 const HARD_LIGHT = new THREE.Color(0.3, 1, 0.4);
@@ -234,6 +243,11 @@ export class LabRig implements PlayRider {
   camAt: [V3, V3] | null = null;
   readonly nudge = { p: new THREE.Vector3(), turn: 0 };
   private itemHand: "R" | "L" = "R";
+  /** 🏊 SAMEFEEL3: the lantern floats (summoned with Shift + R): drawn by itself in front of you, never in a hand. */
+  private floating = false;
+  /** 0..1: how far the summoned lantern has formed (LanternSlotFx.appear: 0.6 s in on Shift + R, out on dismiss). */
+  summon = 1;
+  private lanternNow: LanternPose | null = null;
   private fpGripS = 0.6;
   private fpHangS: number | null = null;
   private ringFp = makeRing(0.034, 0.009);
@@ -370,11 +384,13 @@ export class LabRig implements PlayRider {
   /** What a take brings besides its keys: which hand holds the item, the ring, the construct, the 3rd-person camera. */
   setTake(take: Take) {
     this.itemHand = take.itemHand ?? "R";
-    if (this.itemHand === "L") { this.gripFpL.add(this.gripFp); this.tpHandL.add(this.gripTp); }
+    this.floating = take.lantern?.at === "float";
+    if (this.floating) { this.gripFpL.add(this.gripFp); this.body.add(this.gripTp); }
+    else if (this.itemHand === "L") { this.gripFpL.add(this.gripFp); this.tpHandL.add(this.gripTp); }
     else { this.handR.add(this.gripFp); this.tpHandR.add(this.gripTp); }
     this.ringFp.visible = this.ringTp.visible = !!take.ring;
-    this.fpHangS = take.itemHand === "L" ? GAME_LANTERN_S : null;
-    const lc = take.ring && !take.itemHand ? HARD_LIGHT.getHex() : 0xffb060;
+    this.fpHangS = take.itemHand === "L" || this.floating ? GAME_LANTERN_S : null;
+    const lc = take.ring && !take.itemHand && !this.floating ? HARD_LIGHT.getHex() : 0xffb060;
     this.light.color.setHex(lc); this.handLight.color.setHex(lc);
     /* The take's first key is the arm's rest: the game's rest pose stands there, and the keys move it from there. */
     const at = sampleTake(take, 0);
@@ -435,6 +451,7 @@ export class LabRig implements PlayRider {
     this.shL.rotation.set(-D(p.tpL.r[0]), -D(p.tpL.r[1]), D(p.tpL.r[2]));
     this.tpKeys = [p.tpR.r[0], p.tpR.r[1], p.tpR.r[2]];
     this.glowNow = p.glow;
+    this.lanternNow = p.lantern ?? null;
   }
 
   /**
@@ -521,7 +538,7 @@ export class LabRig implements PlayRider {
 
   private update(cam: THREE.PerspectiveCamera) {
     this.body.updateMatrixWorld(true);
-    if (this.hang && this.gripTp.parent) {
+    if (this.hang && this.gripTp.parent && !this.floating) {
       const parentQ = this.gripTp.parent.getWorldQuaternion(new THREE.Quaternion());
       const want = this.body.getWorldQuaternion(new THREE.Quaternion()).multiply(this.gripTpTurn);
       const parent = this.gripTp.parent;
@@ -529,14 +546,23 @@ export class LabRig implements PlayRider {
       this.gripTp.quaternion.copy(parentQ.invert().multiply(want));
       this.gripTp.position.copy(parent.worldToLocal(at));
     }
-    if (this.itemHand === "L") {
-      /* Hangs from the left fist: handle top at the fist, keeps the view's up, port turned RAISED_YAW to the ring hand. */
+    if (this.floating) this.placeFloat();
+    else if (this.itemHand === "L") {
+      /* Hangs from the left fist: handle top at the fist, keeps the view's up, port turned RAISED_YAW to the ring hand.
+         🏊 SAMEFEEL3: with a lantern track it moves as the game's does after contact (LanternFirstPerson.java:253-263):
+         drawn to the ring hand, toward you, tipped back by the knock and propped, leaned onto the ring; pivot at the
+         handle top as in the game. */
       const hs = (this.fpHangS ?? this.fpGripS) * this.kL;
+      const L = this.lanternNow;
       this.gripFp.scale.setScalar(hs);
-      this.gripFpL.position.copy(this.handL.position).add(this.v.set(0.1 * this.kL, -ITEM_HEIGHT * hs * 0.92, 0));
+      this.gripFpL.position.copy(this.handL.position).add(this.v.set(0.1 * this.kL, 0, 0));
       this.gripFpL.position.add(this.nudge.p);
-      this.gripFpL.rotation.set(D(10), D(RAISED_YAW + this.nudge.turn), 0);
-      this.gripFp.position.set(0, 0, 0);
+      if (L) {
+        this.gripFpL.position.add(this.v.set(L.p[0], L.p[1], L.p[2]));
+        this.gripFpL.rotation.set(D(L.r[0]), D(L.r[1] + this.nudge.turn), D(L.r[2]), "XZY");
+      } else this.gripFpL.rotation.set(D(10), D(RAISED_YAW + this.nudge.turn), 0);
+      this.gripFpL.scale.setScalar(1);
+      this.gripFp.position.set(0, -ITEM_HEIGHT * hs * 0.92, 0);
       this.gripFp.rotation.set(0, 0, 0);
       this.gripFpL.visible = this.armL.visible;
     }
@@ -575,6 +601,46 @@ export class LabRig implements PlayRider {
     for (const m of this.armMats) m.emissive.copy(GLOW).multiplyScalar(0.05 * Math.min(3, g));
   }
 
+  /**
+   * 🏊 SAMEFEEL3 (J, 6 Dec 2026: "pressing right click is … changing it from the floating to the one in the hand? the
+   * floating one"): the summoned lantern as LanternFirstPerson draws it (java:283-307). Handle top at SLOT_REST, gliding
+   * to GRIP_RAISED by the raise (the take's track), bobbing 0.025 and rolling 3 deg on the world's clock while low,
+   * swung back on its handle when the ring hits; Shift + R floats it in from SLOT_FROM growing from 35% and unspinning
+   * 90 deg. No arm holds it. In 3rd person it floats before the chest (LanternCarry.java:32, 106, 123).
+   */
+  private placeFloat() {
+    const L = this.lanternNow, raise = L?.raise ?? 0, low = 1 - raise;
+    const time = performance.now() / 50;
+    const a = smooth01(this.summon);
+    const p = L ? L.p : SLOT_REST;
+    const at = new THREE.Vector3(...p).add(this.v.set(SLOT_FROM[0] - SLOT_REST[0], SLOT_FROM[1] - SLOT_REST[1], SLOT_FROM[2] - SLOT_REST[2]).multiplyScalar((1 - a) * low));
+    at.y += 0.025 * Math.sin(time * 0.08) * low;
+    at.add(this.nudge.p);
+    const q = new THREE.Quaternion();
+    const turn = (axis: THREE.Vector3, deg: number) => q.multiply(new THREE.Quaternion().setFromAxisAngle(axis, D(deg)));
+    turn(Z, 3 * Math.sin(time * 0.05) * low);
+    turn(Y, 90 * (1 - a));
+    turn(X, L ? L.r[0] : 0);
+    turn(Y, (L ? L.r[1] : 0) + this.nudge.turn);
+    this.gripFpL.position.copy(at);
+    this.gripFpL.quaternion.copy(q);
+    this.gripFpL.scale.setScalar(0.35 + 0.65 * a);
+    const hs = GAME_LANTERN_S;
+    this.gripFp.scale.setScalar(hs);
+    this.gripFp.position.set(0, -ITEM_HEIGHT * hs * 0.92, 0);
+    this.gripFp.rotation.set(0, 0, 0);
+    this.gripFpL.visible = a > 0.01;
+    /* 3rd person: before the chest, bobbing 0.6 px, turned to the ring as it rises (lens toward you at the top). */
+    this.gripTp.position.set(TP_FLOAT[0], TP_FLOAT[1] - ITEM_HEIGHT * this.gripTp.scale.y * 0.92 + (0.6 / 16) * Math.sin(time * 0.08) * low, TP_FLOAT[2]);
+    this.gripTp.rotation.set(L ? D(L.r[0]) : 0, Math.PI * low, 0);
+    this.gripTp.visible = a > 0.01;
+  }
+
+  /** The floating lantern's handle top and size, in 1st-person hand space (tests). */
+  floatState() {
+    return this.floating ? { p: this.gripFpL.position.toArray().map((x) => Math.round(x * 1000) / 1000), size: Math.round(this.gripFpL.scale.x * 1000) / 1000, visible: this.gripFpL.visible, leftArm: this.armL.visible, swing: Math.round((this.lanternNow?.r[0] ?? 0) * 10) / 10 } : null;
+  }
+
   /** After the world: the hand pass on top (1st person only), depth cleared so the arm never sinks into a block. */
   overlay(renderer: THREE.WebGLRenderer) {
     if (this.view !== "fp") return;
@@ -595,6 +661,8 @@ export class LabRig implements PlayRider {
 }
 
 const Y = new THREE.Vector3(0, 1, 0);
+const X = new THREE.Vector3(1, 0, 0);
+const Z = new THREE.Vector3(0, 0, 1);
 /** The game's hand view (GameRenderer.renderItemInHand: getFov(camera, delta, false) = 70). */
 export const HAND_FOV = 70;
 /** 3rd person when a take names no camera: in front of you and to the right, looking back at the held item. */

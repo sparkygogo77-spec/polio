@@ -31,15 +31,17 @@ const SHOW_END = N("SHOW_END"), LINE_START = N("LINE_START"), LINE_END = N("LINE
 const RAISE_END = N("RAISE_END");
 const HOVER = N("HOVER");
 
-/** ChargeMotion.at (ChargeMotion.java:37-57): show, line, pull, raise weights `t` ticks in. */
-function weights(t) {
+/** ChargeMotion.at (ChargeMotion.java:37-57): show, line, pull, raise weights `t` ticks in; `pin` ticks the ring stays
+ * seated after full (ChargeMotion.pin: the Dark Lantern G3's afterglow, 0 for the others). */
+function weights(t, pin = 0) {
   if (t < HOLD) return { show: 0, line: 0, pull: 0, raise: 0.12 * smooth(t / HOLD) };
   if (t < DONE) {
     const u = (t - HOLD) / REACH;
     const x = clamp((u - PULL_START) / (1 - PULL_START), 0, 1);
     return { show: smooth(u / SHOW_END), line: smooth((u - LINE_START) / (LINE_END - LINE_START)), pull: x * x * x, raise: 0.12 + 0.88 * smooth(u / RAISE_END) };
   }
-  const a = t - DONE;
+  const a = t - DONE - pin;
+  if (a < 0) return { show: 1, line: 1, pull: 1, raise: 1 };
   const pop = 1 - smooth(a / SNAP), back = 1 - smooth((a - 1) / (SETTLE - 1));
   return { show: back, line: back, pull: pop, raise: back };
 }
@@ -91,19 +93,99 @@ function light(t) {
   return IDLE + (4 - IDLE) * (1 - s) ** 3;
 }
 
-function gameCharge() {
-  const end = DONE + SETTLE + 4;
-  const armR = [], armL = [], tpR = [], tpL = [], glow = [], shake = [];
-  for (let t = 0; t <= end; t += 2) {
-    const w = weights(t);
+// ---- 🏊 SAMEFEEL3: the lantern after the ring touches the port (ChargeMotion.java:119-200) --------------------------
+const SWING = N("SWING"), SWING_REST = N("SWING_REST"), LEAN = N("LEAN"), TILT = N("TILT"), MEET = N("MEET"), PROP = N("PROP"), KNOCK = N("KNOCK");
+const SLOT_REST = N("SLOT_REST");
+/** ChargeMotion.pin (java:66-68): the Dark Lantern G3 keeps the ring seated through its afterglow (LanternFirstPerson
+ * CLIMAX + HOLD + FLASH + UNDO, java:492-494) less PIN_BEFORE: it pulls out a second before the glow has ended. */
+const AFTERGLOW = N("CLIMAX") + N("HOLD") + N("FLASH") + N("UNDO");
+const PIN = AFTERGLOW - N("PIN_BEFORE");
+/** Ticks since the ring hit the port (ChargeMotion.onPort, java:109-112), -1 off it. */
+const onPort = (t) => { const c = t - HOLD - REACH; return t < 0 || c < 0 || t >= DONE ? -1 : c; };
+/** ChargeMotion.swing (java:186-193): the floating / hanging lantern knocked back on its handle, a dying pendulum. */
+function swing(t) {
+  const c = t - HOLD - REACH;
+  if (t < 0 || c < 0) return 0;
+  const a = t - DONE;
+  if (a >= 0) return SWING_REST * (1 - smooth(a / 6)) - 0.45 * SWING * Math.exp(-a / 6) * Math.sin(a * 0.6);
+  return SWING_REST * smooth(c / 4) + SWING * Math.exp(-c / 6) * Math.sin(c * 0.6);
+}
+/** ChargeMotion.tilt (java:146-154): top tipped toward you; knocked away when the ring sticks, springs back propped. */
+function tilt(t, raise, pull) {
+  const base = TILT * raise, c = t - HOLD - REACH, a = t - DONE;
+  if (a >= 0) return base + PROP * (1 - smooth(a / (SETTLE * 0.6)));
+  if (c < 0) return base + MEET * pull;
+  return base + PROP + Math.exp(-c / 3) * ((MEET - PROP) * Math.cos(c) - KNOCK * Math.sin(c));
+}
+/** ChargeMotion.shift (java:157-164): blocks toward you as the ring comes on. */
+function shift(t, pull) {
+  const c = t - HOLD - REACH, a = t - DONE;
+  if (a >= 0) return 0.025 * (1 - smooth(a / (SETTLE * 0.6)));
+  if (c < 0) return 0.045 * pull;
+  return 0.025 + 0.02 * (1 - smooth(c / 5));
+}
+/** ChargeMotion.lean (java:170-177): 0..1 tipped over onto the ring. */
+function lean(t) {
+  const c = t - HOLD - REACH, a = t - DONE;
+  if (c < 0) return 0;
+  if (a < 0) return smooth(c / 6);
+  return 1 - smooth(a / (SETTLE * 0.6));
+}
+/** ChargeMotion.lanternPull (java:124-128): drawn toward the ring hand, knocked back a little as it hits. */
+function lanternPull(c) {
+  if (c < 0) return 0;
+  return 0.022 * smooth(built(c + HOLD + REACH)) - 0.018 * Math.exp(-c / 2.2) * Math.sin(c * 1.4);
+}
+/** Rotations about x then y, as the lab applies the float's swing and turn (degrees). */
+function turnXY(v, xDeg, yDeg) {
+  const y = (yDeg * Math.PI) / 180, x = (xDeg * Math.PI) / 180;
+  const a = [v[0] * Math.cos(y) + v[2] * Math.sin(y), v[1], -v[0] * Math.sin(y) + v[2] * Math.cos(y)];
+  return [a[0], a[1] * Math.cos(x) - a[2] * Math.sin(x), a[1] * Math.sin(x) + a[2] * Math.cos(x)];
+}
+
+/**
+ * The floating lantern (LanternFirstPerson.java:283-304, summoned from its slot: always FLOAT, java:194): its handle top
+ * glides SLOT_REST → GRIP_RAISED by the raise, the lens turns raisedYaw by the raise, it swings on contact. The lens the
+ * ring hand docks on follows it (RingFirstPerson.java:193 reads the drawn lantern's lens), so the swing moves the fist.
+ */
+function floatAt(t, w) {
+  const p = lerp3(SLOT_REST, GRIP_RAISED, w.raise);
+  const sw = swing(t), turn = N("raisedYaw") * w.raise;
+  // The lens: ~0.15 under the handle top and 0.08 out on the port's face (BELIEVED as for the held one, fplab2.md).
+  const off = turnXY([0, -0.15, 0.08], sw, turn), normal = turnXY([0, 0, 1], sw, turn);
+  return { p, r: [sw, turn, 0], lens: p.map((x, i) => x + off[i]), normal };
+}
+const aimAt = (lens, normal, off) => {
+  const fist = lens.map((x, i) => x + normal[i] * off);
+  return [fist, fist.map((x, i) => x + normal[i] * 0.6), [normal[2], 0, -normal[0]].map((x) => -x)];
+};
+
+/** `at` "hand": the lantern in the off hand (two buttons); "float": summoned (Shift + R, right button). `g3`: the Dark
+ * Lantern G3's afterglow, the ring seated through it. */
+function gameCharge({ at = "hand", g3 = false } = {}) {
+  const pin = g3 ? PIN : 0;
+  const end = DONE + pin + SETTLE + 4;
+  const armR = [], armL = [], tpR = [], tpL = [], glow = [], shake = [], lantern = [];
+  for (let t = 0; t <= end; t++) {
+    const w = weights(t, pin);
     const s = r2(t * TICK);
+    if (at === "float") {
+      const f = floatAt(t, w);
+      lantern.push({ t: s, p: v(f.p), r: v(f.r), raise: r2(w.raise) });
+    } else {
+      // LanternFirstPerson.java:253-263: drawn in to the ring hand (+x), toward you (+z), tipped, leaned, turned.
+      const turn = N("raisedYaw") * smooth((w.raise - 0.3) / 0.7);
+      lantern.push({ t: s, p: v([lanternPull(onPort(t)), 0, shift(t, w.pull)]), r: v([tilt(t, w.raise, w.pull), turn, LEAN * lean(t)]), raise: r2(w.raise) });
+    }
+    if (t % 2) continue;
     // RingFirstPerson.render (java:183-191): rest → show → line → press, one blend after another.
+    const f = at === "float" ? floatAt(t, w) : null;
     let a = blendAim(FORWARD, SHOW, w.show);
-    a = blendAim(a, LINE, w.line);
-    a = blendAim(a, PRESS, w.pull);
+    a = blendAim(a, f ? aimAt(f.lens, f.normal, HOVER) : LINE, w.line);
+    a = blendAim(a, f ? aimAt(f.lens, f.normal, 0) : PRESS, w.pull);
     armR.push({ t: s, aim: [v(a[0]), v(a[1]), v(a[2])] });
     const grip = curve(GRIP, GRIP_LIFT, GRIP_RAISED, w.raise);
-    armL.push({ t: s, aim: [v(grip), v(lerp3(SHOULDER, SHOULDER_RAISED, w.raise)), LANTERN_BACK] });
+    if (at === "hand") armL.push({ t: s, aim: [v(grip), v(lerp3(SHOULDER, SHOULDER_RAISED, w.raise)), LANTERN_BACK] });
     // ChargePoses.pose (java:44-59), right-handed: fl = -1, fr = 1; the buzz is left to the shake track.
     const lift = -0.45 * Math.sin(clamp(w.raise * 1.15, 0, 1) * Math.PI);
     tpL.push({ t: s, r: [deg(lerp(0, lanternX + lift, w.raise)), deg(lerp(0, lanternY, w.raise)), deg(lerp(0, lanternZ, w.raise))] });
@@ -111,24 +193,86 @@ function gameCharge() {
     sx = lerp(sx, pressX, w.pull); sy = lerp(sy, pressY, w.pull); sz = lerp(sz, pressZ, w.pull);
     const reach = Math.max(w.show, w.line);
     tpR.push({ t: s, r: [deg(lerp(0, sx, reach)), deg(lerp(0, sy, reach)), deg(lerp(0, sz, reach))] });
-    glow.push({ t: s, v: r2(light(t)) });
+    glow.push({ t: s, v: r2(g3 && t >= DONE ? darkGlow(t - DONE) : light(t)) });
     // ChargeMotion.buzz (java:167-171): 0.0025 * built^2, x6 in 3rd person (ChargePoses.java:45) = 0.86 deg at full;
     // the lab's shake 1 = 3 deg, so full buzz is shake 0.29. Gone the moment the ring jumps off.
     const b = t < DONE ? built(t) : 0;
     shake.push({ t: s, v: r2(0.29 * b * b) });
   }
+  const lanternTrack = { at, keys: thin(lantern) };
+  if (at === "float") return {
+    ...thinned({ armR, armL, tpR, tpL, glow, shake }),
+    id: g3 ? "game-float-g3" : "game-float",
+    label: g3 ? "Game: floating, Dark Lantern G3" : "Game: floating (Shift + R)",
+    note: `The summoned lantern as the mod draws it (${GAME.from.ref} ${GAME.from.commit}): it floats beside you and never goes into a hand (LanternFirstPerson.java:194). Hold right click: in ${HOLD * TICK} s it starts to rise, glides in front of you and turns its port to the ring hand while the ring hand shows the ring, lines up and is pulled on (${REACH * TICK} s); the ring knocks it back on its handle and it swings like a pendulum (${SWING} deg, dying), the light builds over ${r2((DONE - HOLD - REACH) * TICK)} s, ${g3 ? `then the G3's afterglow (${r2(AFTERGLOW * TICK)} s): the ring stays seated until a second before it ends` : "the ring jumps off, the lantern swings forward a little"} and it floats back down.`,
+    duration: r2(end * TICK),
+    ring: true,
+    lantern: lanternTrack,
+  };
   return {
     id: "game",
     label: "Game (as in the mod)",
+    ...thinned({ armR, armL, tpR, tpL, glow, shake }),
     note: `The mod's own charge, numbers read from its files (${GAME.from.ref} ${GAME.from.commit}): ${HOLD * TICK} s hold, the lantern rises in the off hand, the ring hand shows the ring, lines up off the port and the port pulls it on (${REACH * TICK} s), the light builds over ${r2((DONE - HOLD - REACH) * TICK)} s to 5 with a buzz, the ring jumps off and the arms settle (${SETTLE * TICK} s). ChargeMotion, ChargePoses, RingFirstPerson, LanternFirstPerson, LanternGlare, RingTuning.`,
     duration: r2(end * TICK),
     itemHand: "L",
     ring: true,
-    fp: { arm: armR, armL },
-    tp: { armR: tpR, armL: tpL },
-    glow,
-    shake,
+    lantern: lanternTrack,
   };
+}
+
+/** The tracks with the keys a straight line between their neighbours gives back dropped (the arm's aim within 2 mm,
+ * the 3rd-person arm within 0.25 deg, glow 0.001, shake 0.003). */
+function thinned(k) {
+  return {
+    fp: k.armL.length ? { arm: thinBy(k.armR, 0.002), armL: thinBy(k.armL, 0.002) } : { arm: thinBy(k.armR, 0.002) },
+    tp: { armR: thinBy(k.tpR, 0.25), armL: thinBy(k.tpL, 0.25) },
+    glow: thinBy(k.glow, 0.001),
+    shake: thinBy(k.shake, 0.003),
+  };
+}
+/** Drops the keys a straight line between the kept ones gives back within `tol` (every number of a key but its time). */
+function thinBy(keys, tol) {
+  if (keys.length < 3) return keys;
+  const nums = (k) => Object.entries(k).filter(([n]) => n !== "t").flatMap(([, x]) => (Array.isArray(x) ? x.flat() : [x]));
+  const out = [keys[0]];
+  let from = 0;
+  for (let i = 1; i < keys.length - 1; i++) {
+    const a = keys[from], c = keys[i + 1], na = nums(a), nc = nums(c);
+    let ok = true;
+    for (let j = from + 1; j <= i && ok; j++) {
+      const k = (keys[j].t - a.t) / (c.t - a.t);
+      ok = nums(keys[j]).every((x, n) => Math.abs(x - (na[n] + (nc[n] - na[n]) * k)) < tol);
+    }
+    if (!ok) { out.push(keys[i]); from = i; }
+  }
+  out.push(keys[keys.length - 1]);
+  return out;
+}
+/** Drops the keys a straight line between the kept ones gives back within 0.002 blocks / 0.25 deg / 0.005 raise. */
+function thin(keys) {
+  const out = [keys[0]];
+  for (let i = 1; i < keys.length - 1; i++) {
+    const a = out[out.length - 1], c = keys[i + 1];
+    // Keep key i if any key between the last kept one and i + 1 is off the straight line between them.
+    let ok = true;
+    for (let j = keys.indexOf(a) + 1; j <= i && ok; j++) {
+      const b = keys[j], k = (b.t - a.t) / (c.t - a.t), m = (x, y) => x + (y - x) * k;
+      ok = b.p.every((x, n) => Math.abs(x - m(a.p[n], c.p[n])) < 0.002) && b.r.every((x, n) => Math.abs(x - m(a.r[n], c.r[n])) < 0.25) && Math.abs(b.raise - m(a.raise, c.raise)) < 0.005;
+    }
+    if (!ok) out.push(keys[i]);
+  }
+  out.push(keys[keys.length - 1]);
+  return out;
+}
+
+/** The Dark Lantern G3's light after full (LanternFirstPerson.darkLight, java:519-535): charge 1 → 1.4 over CLIMAX, held
+ * through HOLD + FLASH, then "the colour coming undone" over UNDO. The lab's glow is 5 at full: 5 x the charge
+ * (BELIEVED: the G3 draws charge frames, not a brightness; the flash pulse is left out so the full plateau stays flat). */
+function darkGlow(a) {
+  const CLIMAX = N("CLIMAX"), HELD = N("HOLD") + N("FLASH"), UNDO = N("UNDO");
+  const c = a < CLIMAX + HELD ? 1 + 0.4 * smooth(a / CLIMAX) : 1.4 * (1 - smooth((a - CLIMAX - HELD) / UNDO));
+  return Math.max(IDLE, 5 * c);
 }
 
 // ---- the ring construct --------------------------------------------------------------------------------------------
@@ -182,8 +326,9 @@ function ringConstruct() {
 
 const chargePath = new URL("lantern-charge.json", here);
 const charge = JSON.parse(readFileSync(chargePath, "utf8"));
-charge.takes = [gameCharge(), ...charge.takes.filter((t) => t.id !== "game")];
-const compact = (o) => JSON.stringify(o, null, 2).replace(/\[\s+([-\d.,\s]+?)\s+\]/g, (_, x) => `[${x.split(/,\s*/).join(", ")}]`).replace(/\{\s+"t": ([^{}\[\]]+?|[^{}]*?\]\]?)\s+\}/g, (m) => m.replace(/\s*\n\s*/g, " "));
+const GAME_IDS = ["game", "game-float", "game-float-g3"];
+charge.takes = [gameCharge(), gameCharge({ at: "float" }), gameCharge({ at: "float", g3: true }), ...charge.takes.filter((t) => !GAME_IDS.includes(t.id))];
+const compact = (o) => JSON.stringify(o, null, 2).replace(/\[\s+([-\d.,\s]+?)\s+\]/g, (_, x) => `[${x.split(/,\s*/).join(", ")}]`).replace(/\{\s+"t": ([^{}]*?)\s+\}/g, (m) => m.replace(/\s*\n\s*/g, " "));
 writeFileSync(chargePath, compact(charge) + "\n");
 writeFileSync(new URL("ring-construct.json", here), compact(ringConstruct()) + "\n");
 console.log("wrote lantern-charge.json (game take first) and ring-construct.json");

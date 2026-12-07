@@ -159,6 +159,36 @@ export interface Take {
   construct?: ConstructSpec;
   /** 3rd-person camera for this take, in the player's space: [eye, target]. */
   tpCam?: [V3, V3];
+  /** 🏊 SAMEFEEL3: the lantern's own track (the game moves the lantern itself, not only the arm holding it). */
+  lantern?: LanternTrack;
+}
+
+/**
+ * 🏊 SAMEFEEL3 (J, 6 Dec 2026: "changing it from the floating to the one in the hand"): where the lantern is, a key a
+ * tick, from LanternFirstPerson / ChargeMotion.
+ *   - "float": the summoned lantern (Shift + R), never in a hand. `p` is its handle top in first-person hand space
+ *     (x right, y up, -z ahead, blocks); `r` = [swing about x, turn about y, 0] degrees, applied roll (live) → x → y;
+ *     `raise` 0..1 fades the idle bob and roll (both run on the world's clock, so the rig adds them live).
+ *   - "hand": the lantern hanging from the off-hand fist. `p` moves it from its hanging place (pull to the ring, buzz,
+ *     shift toward you); `r` = [tilt about x, turn about y, lean about z] degrees, applied x → z → y.
+ */
+export interface LanternKey { t: number; p: V3; r: V3; raise: number }
+export interface LanternTrack { at: "float" | "hand"; keys: LanternKey[] }
+export type LanternPose = { at: "float" | "hand"; p: V3; r: V3; raise: number };
+
+/** The lantern at `t` (straight between keys), or null for a take without a lantern track. */
+export function sampleLantern(track: LanternTrack | undefined, t: number): LanternPose | null {
+  const ks = track?.keys;
+  if (!track || !ks?.length) return null;
+  const at = (k: LanternKey): LanternPose => ({ at: track.at, p: [...k.p] as V3, r: [...k.r] as V3, raise: k.raise });
+  if (t <= ks[0]!.t) return at(ks[0]!);
+  const last = ks[ks.length - 1]!;
+  if (t >= last.t) return at(last);
+  let i = 1;
+  while (ks[i]!.t < t) i++;
+  const a = ks[i - 1]!, b = ks[i]!, k = (t - a.t) / Math.max(1e-6, b.t - a.t);
+  const m = (x: number, y: number) => x + (y - x) * k;
+  return { at: track.at, p: [m(a.p[0], b.p[0]), m(a.p[1], b.p[1]), m(a.p[2], b.p[2])], r: [m(a.r[0], b.r[0]), m(a.r[1], b.r[1]), m(a.r[2], b.r[2])], raise: m(a.raise, b.raise) };
 }
 
 export interface Clip {
@@ -227,6 +257,7 @@ export function sampleTake(take: Take, t: number) {
     glow: sampleValue(take.glow, t),
     shake,
     construct: sampleConstruct(take.construct, t),
+    lantern: sampleLantern(take.lantern, t),
   };
 }
 

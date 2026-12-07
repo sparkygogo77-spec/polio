@@ -79,6 +79,8 @@ export class Flyer {
   /** 🏮 CHARGE: a mouse button down / up while you hold a lantern, with the buttons held now (🏊 SAMEFEEL2: the game
    *  charges on left + right together, playtest/controls.ts); true when it took the press. */
   charge: ((down: boolean, buttons: { left: boolean; right: boolean }) => boolean) | null = null;
+  /** 🏊 SAMEFEEL3: Shift + R, the game's lantern key (summon it to float / dismiss it); true when it took the key. */
+  lanternKey: (() => boolean) | null = null;
   /** ✋ PLAYHAND: sprinting (double-tap W or Ctrl) and moving forward, after the last step. */
   sprinting = false;
 
@@ -155,6 +157,7 @@ export class Flyer {
         return;
       }
       /* ✋ PLAYHAND (J: "I need the controls to be my buttons 1-10"): keys 1 to 0 are the hotbar while you Play. */
+      if (e.code === "KeyR" && e.shiftKey && this.play && !e.repeat && this.lanternKey?.()) { e.preventDefault(); e.stopPropagation(); this.wake(); return; }
       const slot = this.play && this.kit && !e.ctrlKey ? slotOfCode(e.code) : -1;
       if (slot >= 0) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) this.kit!.slot(slot); this.wake(); return; }
       if (!MOVE_KEYS.has(e.code)) return;

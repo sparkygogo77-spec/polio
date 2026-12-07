@@ -1,0 +1,21 @@
+{
+  "commit": "lane",
+  "at": "2026-12-07T10:00:00Z",
+  "added": [
+    {
+      "words": "The lantern floats beside you in the sandbox's Play, as in the game: hold right click and it rises in front of you, still floating, and never jumps into your hand",
+      "where": "canvas",
+      "open": [],
+      "in": "Play",
+      "explain": "Shift + R sends it back to your off hand (there, left and right together charge it) and summons it again: it floats in from further off, growing as it comes."
+    },
+    {
+      "words": "When the ring touches the lantern's port, the lantern reacts as it does in the game: it is knocked back and swings on its handle, and your ring hand follows it",
+      "where": "canvas",
+      "open": [],
+      "in": "Play",
+      "explain": "Held in the hand it is knocked back, then leans onto the ring and is drawn in. With the Dark Lantern G3 the ring stays in the port through its whole afterglow. All from the mod's own files."
+    }
+  ],
+  "removed": []
+}
