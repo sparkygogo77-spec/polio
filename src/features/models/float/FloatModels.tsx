@@ -11,7 +11,7 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { Camera, ChevronLeft, ChevronRight, Circle, GripHorizontal, Palette, PenLine, Square, X } from "lucide-react";
-import { closeMarkup, openMarkup } from "@/features/markup/store";
+import { closeMarkup, openMarkup, useMarkup } from "@/features/markup/store";
 import { noteCamera, notePlay, noteStill, noteStroke, startRecording, stopRecording, useRecording } from "./record";
 import { PlayBar } from "../PlayBar";
 import { ClipSounds } from "@/features/sound/ClipSounds";
@@ -221,7 +221,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       /* 🎥 KEEPZOOM: stepped to from another file: J's zoom, angle and aim come with him. */
       const carry = takeCarried(m.id);
       if (carry) stage.applyView(carry);
-      if (back?.markup) { setPanel(true); openMarkup(); }
+      if (back?.markup) { setPanel(true); openMarkup("model"); }
       if (back) {
         if (back.cam) stage.setViewAt(back.cam.p, back.cam.t);
         if (typeof back.frame === "number") stage.seek((back.frame - 1) / (stage.fps() ?? 24));
@@ -265,7 +265,6 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
   }, [m.id, focused, side]);
 
   /* In view, the background J picked, with the faint red and green axes under the model; on the board, alone. */
-  React.useEffect(() => { live.get(m.id)?.stage.setFloor(focused); }, [m.id, focused, bg, session]);
   React.useEffect(() => { if (!ctrl) setPanel(false); }, [ctrl]);
   React.useEffect(() => {
     if (!panel) return;
@@ -304,6 +303,12 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
      own scene; another view (another interface) starts with only its own model. */
   React.useEffect(() => { if (ctrl && m.url) useSandbox.getState().bind(m.id, m.url, m.name); }, [ctrl, m.id, m.url, m.name]);
   const inSandbox = ctrl && !!m.url && sbView === m.id;
+  /* 🧱 SANDFIX2 (J, 7 Dec: "remove these horizontal red lines why are they here"): Blender's red and green axis lines under a lone
+     model are a guide; in the sandbox the world is the floor, and the red X axis ran across it as a long horizontal line. */
+  React.useEffect(() => { live.get(m.id)?.stage.setFloor(focused && !inSandbox); }, [m.id, focused, bg, session, inSandbox]);
+  /* The two Mark ups never run together: the Builder's takes the screen, the models' panel steps back. */
+  const markingBuilder = useMarkup((s) => s.on && s.mode === "builder");
+  React.useEffect(() => { if (markingBuilder) setPanel(false); }, [markingBuilder]);
   /* 💾 A scene opened here whose first model is another file: the view steps to that file (its creatures stay). */
   const sbMain = useSandbox((x) => x.main);
   React.useEffect(() => {
@@ -550,7 +555,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
           {session ? (
             <button type="button" data-model-board-markup-open="" aria-pressed={panel} aria-label="Mark up for the modeller" title="Mark up: draw on the model, then send it to the coordinator"
               className="tactile inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 text-[11.5px] font-semibold" style={{ height: 24, color: "#fff", background: panel ? "rgba(255,59,107,.35)" : "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.2)" }}
-              onClick={() => { if (panel) { setPanel(false); closeMarkup(); } else { setDesk(false); setPanel(true); openMarkup(); } }}><PenLine className="size-3.5" />Mark up</button>
+              onClick={() => { if (panel) { setPanel(false); closeMarkup(); } else { setDesk(false); setPanel(true); openMarkup("model"); } }}><PenLine className="size-3.5" />Mark models</button>
           ) : null}
           <button type="button" data-model-round-desk-open="" aria-pressed={desk && !panel} aria-label="Round: pick a part, recolour it, mix and submit" title="Round: press a part to pick it, recolour it, put it in your mix, submit the round"
             className="tactile inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 text-[11.5px] font-semibold" style={{ height: 24, color: "#fff", background: desk && !panel ? "rgba(79,240,143,.35)" : "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.2)" }}
@@ -639,14 +644,22 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
  * 🔭 MODELFOCUS: where the focused models and pieces stand, side by side (`split/SplitStage.tsx`). The board's pane, above the console (`--console-h`, set by the
  * console), fixed: the board steps out of sight so the model sits alone on the nebula.
  */
-function useFocusStage(on: boolean): HTMLDivElement | null {
+/** 🧱 SANDFIX2: the strip under the sandbox pane for the Builder's own Mark up (height in px; 0 when no sandbox is up). */
+const STRIP_H = 30;
+let stripReserve = 0;
+function useFocusStage(on: boolean): { stage: HTMLDivElement | null; strip: HTMLDivElement | null } {
   const [stage, setStage] = React.useState<HTMLDivElement | null>(null);
+  const [strip, setStrip] = React.useState<HTMLDivElement | null>(null);
   React.useEffect(() => {
     if (!on) return;
     const el = document.createElement("div");
     el.setAttribute("data-model-focus-stage", "");
     Object.assign(el.style, { position: "fixed", zIndex: "46", overflow: "hidden" });
     document.body.append(el);
+    const bar = document.createElement("div");
+    bar.setAttribute("data-model-builder-strip", "");
+    Object.assign(bar.style, { position: "fixed", zIndex: "46", display: "none" });
+    document.body.append(bar);
     const veil = document.createElement("style");
     veil.setAttribute("data-model-focus-veil", "");
     veil.textContent = "[data-studio-scroll]{visibility:hidden!important}";
@@ -660,20 +673,40 @@ function useFocusStage(on: boolean): HTMLDivElement | null {
       if (pane !== watched) { if (watched) ro.unobserve(watched); watched = pane; if (pane) ro.observe(pane); }
       const r = pane?.getBoundingClientRect() ?? { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
       const below = parseFloat(getComputedStyle(pane ?? document.documentElement).getPropertyValue("--console-h")) || 0;
-      const now = `${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)},${Math.max(80, Math.round(r.height - below))}`;
+      const h = Math.max(80, Math.round(r.height - below)), res = stripReserve;
+      const now = `${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)},${h - res},${res}`;
       if (now !== was) {
         was = now;
-        const [l, t, w, h] = now.split(",");
-        Object.assign(el.style, { left: `${l}px`, top: `${t}px`, width: `${w}px`, height: `${h}px` });
+        const [l, t, w, hh, rs] = now.split(",");
+        Object.assign(el.style, { left: `${l}px`, top: `${t}px`, width: `${w}px`, height: `${hh}px` });
+        Object.assign(bar.style, { left: `${l}px`, top: `${Number(t) + Number(hh)}px`, width: `${w}px`, height: `${rs}px`, display: Number(rs) ? "flex" : "none" });
       }
     };
     fit();
     const iv = window.setInterval(fit, 500);
     window.addEventListener("resize", fit);
-    setStage(el);
-    return () => { window.clearInterval(iv); window.removeEventListener("resize", fit); ro.disconnect(); veil.remove(); el.remove(); setStage(null); };
+    setStage(el); setStrip(bar);
+    return () => { window.clearInterval(iv); window.removeEventListener("resize", fit); ro.disconnect(); veil.remove(); el.remove(); bar.remove(); setStage(null); setStrip(null); };
   }, [on]);
-  return stage;
+  return { stage, strip };
+}
+
+/**
+ * 🧱 SANDFIX2 (J, 7 Dec: "I NEED A SEPERATE MARKUP THAT LETS ME MARKUP MY BUILDER UI ... make it the console liner under this sandbox pane"):
+ * the Builder's own Mark up, as a line under the sandbox pane. Its tool row (the same one the rest of the Builder uses) fills this
+ * strip; what it sends is a `markup` of the Builder. The sandbox's own button, "Mark models", marks the models and the world.
+ */
+function BuilderMarkStrip({ strip }: { strip: HTMLDivElement }) {
+  const on = useMarkup((s) => s.on && s.mode === "builder");
+  return createPortal(
+    <div data-builder-markup-strip={on ? "on" : "off"} data-markup-pass="" className="flex w-full items-center gap-2 px-2" style={{ background: "rgba(10,6,20,.92)", borderTop: "1px solid rgba(255,255,255,.18)", fontFamily: "Inter, system-ui, sans-serif" }}>
+      <button type="button" data-builder-markup-open="" aria-pressed={on} title="Mark up the Builder itself: draw on its panels, buttons and layout, then send it to the coordinator (the sandbox's own Mark models marks the models)"
+        className="tactile inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 text-[11.5px] font-semibold" style={{ height: 22, color: "#fff", background: on ? "rgba(255,59,107,.35)" : "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.2)" }}
+        onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); if (on) closeMarkup(); else openMarkup("builder"); }} onClick={(e) => { if (e.detail === 0) { if (on) closeMarkup(); else openMarkup("builder"); } }}><PenLine className="size-3.5" />Mark the Builder</button>
+      {on ? <div data-markup-dock="open" className="min-w-0 flex-1" style={{ minHeight: 24 }} /> : <span className="text-[11px] text-white/50">Marks on the Builder's own panels, buttons and layout</span>}
+    </div>,
+    strip,
+  );
 }
 
 /**
@@ -701,7 +734,9 @@ export function FloatModels({ zoom, page }: { zoom: number; page: Box }) {
   const models = useFloatModels((s) => s.models);
   const selected = useFloatModels((s) => s.selected);
   const columns = useFloatModels((s) => s.columns);
-  const stage = useFocusStage(columns.length > 0);
+  const { stage, strip } = useFocusStage(columns.length > 0);
+  const sandboxUp = useSandbox((s) => !!s.view);
+  React.useEffect(() => { stripReserve = sandboxUp ? STRIP_H : 0; return () => { stripReserve = 0; }; }, [sandboxUp]);
   /* Each model column's box, where its viewer is moved in. */
   const [hosts, setHosts] = React.useState<Record<string, HTMLDivElement>>({});
   const onHost = React.useCallback((id: string, el: HTMLDivElement | null) => {
@@ -822,6 +857,7 @@ export function FloatModels({ zoom, page }: { zoom: number; page: Box }) {
       {lost ? createPortal(<p data-model-view-lost="" role="status" className="fixed left-1/2 top-16 m-0 -translate-x-1/2 rounded-md px-3 py-1.5 text-[12.5px] text-white" style={{ zIndex: 60, background: "rgba(10,6,20,.92)", border: "1px solid rgba(255,146,56,.6)" }}>{lost} could not come back: its file is gone. Open it again from Files.</p>, document.body) : null}
       {stage ? createPortal(<SplitStage onHost={onHost} />, stage) : null}
       <div ref={anchor} data-float-anchor="" aria-hidden className="pointer-events-none absolute left-0 top-0" style={{ width: 0, height: 0 }} />
+      {strip && sandboxUp ? <BuilderMarkStrip strip={strip} /> : null}
       {models.length ? (
         <div data-float-models={models.length} className="pointer-events-none absolute left-0 top-0">
           {models.map((m) => <Slot key={m.id} m={m} zoom={zoom} selected={selected === m.id} focused={standing.has(m.id)} stage={stage ? hosts[m.id] ?? null : null} side={sideIds.has(m.id)} />)}

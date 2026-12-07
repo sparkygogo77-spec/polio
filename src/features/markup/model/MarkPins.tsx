@@ -46,6 +46,12 @@ export function MarkPins({ session, frames }: { session: Mark3d; frames: number 
               <span style={{ minWidth: 13, height: 13, padding: "0 3px", borderRadius: 4, fontSize: 9.5, fontWeight: 900, lineHeight: "13px", textAlign: "center", color: "#0a0614", background: p.color, boxShadow: open === key ? `0 0 0 1.5px #fff, 0 0 8px ${p.color}` : "0 0 0 1px rgba(10,6,20,.8)" }}>{p.correction}</span>
               <span aria-hidden style={{ width: 0, height: 0, borderLeft: "4px solid transparent", borderRight: "4px solid transparent", borderTop: `5px solid ${p.color}` }} />
             </button>
+            {/* 🧱 SANDFIX2 (J, 7 Dec: "i need delete buttons here"): beside the pin while it is hovered or focused (it sits in the bar, which the layer leaves pressable): the mark, its ink and its words go. */}
+            {open === key ? (
+              <button type="button" data-mark-pin-delete={p.correction} aria-label={`Delete mark ${p.correction}`} title={`Delete mark ${p.correction} (its ink and words)`}
+                onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); session.remove(p.correction); }}
+                style={{ position: "absolute", left: "100%", top: 0, marginLeft: 1, width: 14, height: 14, padding: 0, borderRadius: 4, fontSize: 11, lineHeight: "12px", fontWeight: 800, color: "#fff", background: "rgba(255,59,107,.85)", border: 0, cursor: "pointer" }}>×</button>
+            ) : null}
             {open === key ? <PinCard session={session} n={p.correction} frame={f} time={p.time} words={words} color={p.color} /> : null}
           </span>
         );

@@ -2014,7 +2014,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
           <button type="button" data-manager-merges={feed?.merges?.length ?? 0} aria-expanded={mergesOpen} style={head} onClick={() => setMergesOpen((o) => !o)}>Merges{feed?.merges?.[0] ? ` · ${feed.merges[0].n} ${feed.merges[0].state}` : ""}</button>
           {/* 🧹 SWEEP: every Claude chat program and test server on this PC; the list opens on a press. */}
           <RunningOnPc who={whoRuns} priv={priv} look="head" side="right" keyStyle={head} />
-          <button type="button" data-manager-markup="" style={head} title="Mark up: draw on the screen to show the coordinator what is wrong; each stroke names what it touches" onClick={openMarkup}>✍️ Mark up</button>
+          <button type="button" data-manager-markup="" style={head} title="Mark up: draw on the screen to show the coordinator what is wrong; each stroke names what it touches" onClick={() => openMarkup()}>✍️ Mark up</button>
           <button type="button" data-manager-private={priv ? "on" : "off"} aria-pressed={priv} style={head} title={priv ? "Private: names are badges, memory and models are hidden. Press to show them." : "Private is off: press to hide names, memory and models for a screenshot."} onClick={() => setPrivate(!priv)}>{priv ? "🫥 Private" : "Private off"}</button>
           <button type="button" data-manager-to-dock="" style={head} title="Back to the coordinator's panel beside the board" onClick={closeManager}><PanelLeft className="mr-1 inline size-3.5" />Panel</button>
           <button type="button" data-manager-close="" aria-label="Close agents" style={{ ...head, padding: "0 6px" }} onClick={closeDock}><X className="size-3.5" /></button>

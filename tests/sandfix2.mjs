@@ -53,6 +53,49 @@ for (const w of [1100, 1500, 2000]) {
   const ta = await page.evaluate(() => { const t = document.querySelector("[data-model-board-markup]>textarea"); const r = t?.getBoundingClientRect(); return r ? { w: Math.round(r.width), h: Math.round(r.height) } : null; });
   check(`2. at ${w} px the prompt box is at least 320 px wide`, !!ta && ta.w >= 318, JSON.stringify(ta));
 }
+await page.setViewportSize({ width: 1500, height: 850 });
+await page.waitForTimeout(1000);
+
+/* 5. no red axis line across the sandbox */
+const floor = await page.evaluate((i) => window.__floatModels.floor(i), id);
+check("5. the Blender floor axes (the long red line) are not drawn in the sandbox", !!floor && floor.on === false, JSON.stringify(floor));
+
+/* 4. in the sandbox's own Mark up, the Builder's tool row stays away */
+check("4. Mark models (the sandbox's own) shows no Builder tool row", (await page.locator("[data-markup-bar]").count()) === 0);
+
+/* 3. draw a mark on the sandbox, then delete it from its chip and from its timeline card */
+const draw = async () => {
+  const c = await page.locator("[data-float-canvas] canvas").first().boundingBox();
+  const x = c.x + c.width * 0.45, y = c.y + c.height * 0.4;
+  await page.mouse.move(x, y); await page.mouse.down();
+  for (let k = 1; k <= 16; k++) await page.mouse.move(x + 50 * Math.cos(k / 2.5), y + 30 * Math.sin(k / 2.5), { steps: 2 });
+  await page.mouse.up();
+  await page.waitForTimeout(800);
+};
+await draw();
+const chips = () => page.locator("[data-mark-words-3d]").count();
+check("3. a stroke on the sandbox makes a mark chip", (await chips()) >= 1, String(await chips()));
+await page.locator("[data-mark-words-delete]").first().click();
+await page.waitForTimeout(500);
+check("3. the chip's delete takes the mark away (chip and Send count)", (await chips()) === 0 && (await page.locator("[data-mark3d-send]").first().getAttribute("data-mark3d-send")) === "0");
+await draw();
+const pin = page.locator("[data-mark-pin]").first();
+await pin.hover();
+await page.waitForTimeout(400);
+await page.locator("[data-mark-pin-delete]").first().hover();
+await page.locator("[data-mark-pin-delete]").first().click();
+await page.waitForTimeout(500);
+check("3. the timeline card's Delete takes the mark away", (await page.locator("[data-mark-pin]").count()) === 0 && (await chips()) === 0);
+
+/* 4. the Builder's own Mark up, in the strip under the sandbox pane */
+const stripBox = await page.locator("[data-model-builder-strip]").boundingBox();
+const paneBox = await page.locator("[data-model-focus-stage]").boundingBox();
+check("4. a strip for the Builder's Mark up sits under the sandbox pane", !!stripBox && !!paneBox && stripBox.y >= paneBox.y + paneBox.height - 1, JSON.stringify({ stripBox, paneBox }));
+await page.locator("[data-builder-markup-open]").click();
+await page.waitForTimeout(1200);
+const bar = await page.locator("[data-markup-bar]").first().boundingBox().catch(() => null);
+check("4. pressing it puts the Builder's tool row in that strip, and the models' panel steps back",
+  !!bar && !!stripBox && bar.y >= stripBox.y - 2 && bar.y + bar.height <= stripBox.y + stripBox.height + 4 && (await page.locator("[data-model-board-markup]").count()) === 0, JSON.stringify({ bar, stripBox }));
 await page.screenshot({ path: "tests/sandfix2-last.png" });
 await browser.close();
 done();
