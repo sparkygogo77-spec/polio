@@ -90,11 +90,17 @@ const visible = (el: Element) => {
   return cs.visibility !== "hidden" && cs.display !== "none" && cs.opacity !== "0";
 };
 
+/**
+ * 🖥 CPANEL7 (J, 6 Dec 23:35: "i dont like how many seperate boxes i can grab of the same thing"): a part that marks itself
+ * `data-part-atomic` (one line of chat text) is ONE thing to grab: its marks and words inside it are not parts of their own.
+ */
+export const atomOf = (e: Element): Element => e.closest("[data-part-atomic]") ?? e;
+
 /** The part under the pointer: the element itself when it names itself, else the nearest one around it that does. */
 export function partAt(el: Element | null, idx: HookIndex): Element | null {
   for (let e = el; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
     if (e.closest("[data-dissect-ui]")) return null;
-    if (namingAttrs(e, idx.noise).length && visible(e)) return e;
+    if (namingAttrs(e, idx.noise).length && visible(e)) return atomOf(e);
   }
   return el && el !== document.body && !el.closest("[data-dissect-ui]") ? el : null;
 }
@@ -161,6 +167,7 @@ export function dissect(el: Element, idx: HookIndex, els?: Element[]): Dissected
   for (const e of el.querySelectorAll("*")) {
     if (sections.length >= MAX_PARTS) break;
     if (e.closest(`[data-dissect-ui], [${COVERED}]`)) continue;
+    if (e.parentElement?.closest("[data-part-atomic]")) continue;
     const hooks = namingAttrs(e, idx.noise);
     if (!hooks.length || !visible(e)) continue;
     /* a list of forty rows: the first few place it */
@@ -172,7 +179,7 @@ export function dissect(el: Element, idx: HookIndex, els?: Element[]): Dissected
     take(e);
   }
   /* A part with no named parts inside still comes apart: its visible children, each tied to the code around them. */
-  if (!sections.length) for (const c of el.children) if (visible(c) && !c.hasAttribute(COVERED) && sections.length < MAX_PARTS) take(c);
+  if (!sections.length && !el.hasAttribute("data-part-atomic")) for (const c of el.children) if (visible(c) && !c.hasAttribute(COVERED) && sections.length < MAX_PARTS) take(c);
   return { id: `pick${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, name: nameOf(el, idx.noise), w, h, code: codeOf(el, idx), sections };
 }
 

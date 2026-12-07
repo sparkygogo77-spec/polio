@@ -47,6 +47,8 @@ export interface Flow {
    */
   dress(by: ReadonlyMap<string, Dress>): void;
   undress(): void;
+  /** The stable name of the live part inner part `n` is (or stands in): `data-part-look`, e.g. `line:read`; null for a part with none. */
+  look(n: string): string | null;
   /** The words of inner part `n`, when it is a run of words and nothing else. */
   words(n: string): string | null;
   /** For each inner part, the inner parts it stands inside (nearest first). */
@@ -122,6 +124,10 @@ function build(text: string): Flow | null {
       return out;
     },
     natural: heightOf,
+    look(n) {
+      const el = stage.querySelector(`[data-dissect-n="${n}"]`);
+      return el?.closest("[data-part-look]")?.getAttribute("data-part-look") ?? null;
+    },
     words(n) {
       const el = stage.querySelector(`[data-dissect-n="${n}"]`) as HTMLElement | null;
       if (!el) return null;

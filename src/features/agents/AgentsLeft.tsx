@@ -42,6 +42,7 @@ import { HELPER_COLOUR } from "./lanes";
 import { columnsOf, coordLabel, paneCount, type Column } from "./manager";
 import { veilFeed } from "./lanes";
 import { badgeOf } from "./privacy";
+import { PartLookPanel } from "./panel/PartLookPanel";
 import { OFF_WORDS, askWords, blockedWords, pressAllow, reachCase, rowsFromWords, rowsStale, useAllow } from "./panel/connect";
 import { NOT_PAIRED_WORDS, QuoteButton, QuoteComposer, canSend, hearPairing, needsPair, sendWords, startPairing, stopPairing, useConnect } from "./panel";
 
@@ -409,6 +410,7 @@ export function AgentsLeftPanel({ settings, settingsOpen = false, onSettings }: 
     <aside ref={panel} data-agents-left="" data-agents-orbit={orbit ? "open" : "shut"} data-agents-stale={stale ? "1" : "0"} data-coord={col?.id ?? ""} data-colour={col?.colours.outer ?? ""} aria-label={`Agents · ${col ? coordLabel(col) : "coordinator"}`}
       className="relative flex min-h-0 shrink-0 flex-col" style={{ width, background: "transparent" }}>
       <style data-agents-slim="">{SLIM_CSS}</style>
+      <PartLookPanel />
       {/* 🪐 SKY (J, 18 Nov, edit 1): no section of its own: the board's nebula (mounted once under this panel and the
           board, StudioPage) shows round the coordinator's ring. */}
       <SideEdge width={width} onWidth={setWidth} min={LEFT_MIN} max={leftMax()} dflt={LEFT_DEFAULT} label="Agents panel width" />

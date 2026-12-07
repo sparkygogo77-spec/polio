@@ -41,6 +41,8 @@ import { EditsButton, NotePrompt } from "@/features/markup/NotePrompt";
 import { GraphsKey } from "./graphs/GraphsPage";
 import { DriveKeys, DriveWatch } from "./drive/Drive";
 import { inkOf, skillsOf } from "./panel/skills";
+import { usePartLook } from "./panel/partLook";
+import { LookedB } from "./panel/LookedB";
 import { clearKept, pressOf, refusedRename, sentWords, useKept, withoutRenames } from "@/features/markup/kept";
 import { keepSent } from "@/features/markup/pending";
 import { toPage } from "@/features/markup/register";
@@ -492,6 +494,8 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
   /* 📡 FEEDLINE 2 (J, 26 Nov, AGENTS mark 1: "clicking on the box it becomes way too large for nothing in it"): a press
      on the head only folds or opens the card; the terminal box opens from the terminal line alone. */
   const flipHere = () => onFlip();
+  /* 🖥 CPANEL7: the pane's name wears its look (colour, font) by name, live: the right-click hue / font menu writes it. */
+  const headLook = usePartLook(`head:${chat.id}`);
   const peekAt = (on: boolean) => {
     if (!onPeek) return;
     const el = me.current, col = el?.closest("[data-manager-column]");
@@ -657,7 +661,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
         onMouseEnter={() => peekAt(true)} onMouseLeave={() => peekAt(false)} onFocus={() => peekAt(true)} onBlur={() => peekAt(false)}
         className="flex cursor-pointer items-stretch gap-x-2">
         <span data-manager-head-line={full ? "open" : "one"} className={cn("flex min-w-0 flex-1 items-center gap-x-1.5 gap-y-1", full ? "flex-wrap" : "flex-nowrap overflow-hidden")} style={{ minHeight: 20 }}>
-          <b data-manager-name="" data-manager-product={productNow(chat).code ?? ""} className={cn("min-w-0", !full && "shrink-0 whitespace-nowrap")} style={{ fontSize: 14, color: "#fff", overflowWrap: full ? "anywhere" : undefined }}
+          <b data-manager-name="" data-part-look={`head:${chat.id}`} data-manager-product={productNow(chat).code ?? ""} className={cn("min-w-0", !full && "shrink-0 whitespace-nowrap")} style={{ fontSize: 14, color: "#fff", overflowWrap: full ? "anywhere" : undefined, ...headLook }}
             onMouseEnter={(e) => { const r = e.currentTarget.getBoundingClientRect(); setCard({ x: r.left, y: r.bottom + 4 }); }} onMouseLeave={() => setCard(null)}><NameLabel x={productNow(chat, priv)} size={14} href={link} /><KitBadge kit={chat.kit} />
             {/* 🧾 PRODUCTS (J, 20 Nov): what the chat made before, oldest first, small icons right after its name (on its line); the name on hover. */}
             {productsBefore(chat).map((p, k) => {
@@ -2098,7 +2102,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     {/* 🕹 CONSOLE3 (J, 28 Nov: "The coordinator name here should be the same one as the C"): the name is the C
                         badge's alone (`coordName`); the head keeps the coordinator's emoji after it, not a second name. */}
                     {col.coord ? (col.coord.emoji && !isDocked ? (
-                      <b data-manager-head-name="" data-manager-coord-label={coordLabel(col)} className="min-w-0" style={{ fontSize: 15, color: "#fff" }}><Emoji e={col.coord.emoji} size={15} /></b>
+                      <LookedB look="head:coordinator" data-manager-head-name="" data-manager-coord-label={coordLabel(col)} className="min-w-0" style={{ fontSize: 15, color: "#fff" }}><Emoji e={col.coord.emoji} size={15} /></LookedB>
                     ) : null) : nameTwice ? null : (
                       <b data-manager-head-name="" data-manager-coord-label={coordLabel(col)} className="min-w-0" style={{ fontSize: 15, color: "#fff", overflowWrap: "anywhere" }}>
                         {col.name}
@@ -2281,7 +2285,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                 {/* The foot: finished chats by age, newest first; the archived ones, findable, never deleted. */}
                 <Block kind={cc.block} turn={cc.turn} tone={cc.filter} seed={`${col.id}:foot`} at={ci + 1} data-manager-foot={col.id} hidden={isDocked} data-open={foot ? "1" : "0"} className="shrink-0" style={{ borderTop: `${RING.inner}px solid ${cc.inner}`, padding: "10px 13px 10px" }}>
                   <button type="button" data-manager-foot-toggle="" aria-expanded={foot} className="flex w-full items-baseline gap-2 text-left" style={{ fontSize: 12, color: INK }} onClick={() => (isDocked ? setProducts(true) : setFootOpen((f) => ({ ...f, [col.id]: !foot })))}>
-                    <b style={{ color: cc.inner, fontSize: 14 }}>{isDocked ? "What it made" : "Age"}</b>
+                    <LookedB look="foot:coordinator" style={{ color: cc.inner, fontSize: 14 }}>{isDocked ? "What it made" : "Age"}</LookedB>
                     <span>{foot ? "▾" : "▸"} {col.foot.length} finished{ages.length ? ` · newest ${ages[0]}, oldest ${ages[ages.length - 1]}` : ""}{col.retired.length ? ` · ${col.retired.length} retired ${col.retired.length === 1 ? "coordinator" : "coordinators"}` : ""}{col.archived.length ? ` · ${col.archived.length} archived` : ""}</span>
                   </button>
                   {foot ? (
