@@ -25,6 +25,7 @@ export function setPartLook(name: string, change: PartLook | null) {
   usePart.setState(cur, true);
   try { window.localStorage.setItem(KEY, JSON.stringify(cur)); } catch { /* shown, not kept */ }
 }
+export const getPartLook = (name: string): PartLook | undefined => { load(); return usePart.getState()[name]; };
 /** The style that puts a part's own look on its words: text colour and font family, nothing else. */
 export function lookStyle(l: PartLook | undefined): React.CSSProperties {
   const s: React.CSSProperties = {};

@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-07T11:00:00Z",
+  "added": [
+    {
+      "words": "Changing the hue or font of a C-Panel part on an Interface board now recolours its words, live and kept after a reload, instead of laying a coloured box behind them; a line of chat text is one thing to grab",
+      "where": "[data-one-line]",
+      "open": ["[data-agents-key]"],
+      "in": "Builder → the Agents key (the C-Panel) → a chat pane's status lines",
+      "explain": "Pane names, question lines and the coordinator column's head and foot take the same look by name."
+    }
+  ],
+  "removed": []
+}
