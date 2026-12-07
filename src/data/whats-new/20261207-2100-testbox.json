@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-07T21:00:00Z",
+  "added": [
+    {
+      "words": "A test box over any page: the game tests with their last result, one played tick by tick (play, pause, step, scrub), resized by its corner or full screen, and Mark up on the frozen tick sends the test and the tick to the coordinator",
+      "where": "[data-testbox]",
+      "open": [],
+      "in": "Command menu: Test box",
+      "explain": "Until a recording exists it replays the test from its own script in the Builder (it says Simulated: the Builder's look, not your shaders); a recording made in your game plays instead and says so."
+    }
+  ],
+  "removed": []
+}
