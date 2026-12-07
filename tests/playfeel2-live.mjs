@@ -39,7 +39,9 @@ check(slam.live.includes("slam") && slam.viewFov > slam.base * 1.01 && Math.abs(
 const wind = await page.evaluate(async () => {
   const st = window.__playtest, F = st.feel.feel;
   for (let i = 0; i < 30; i++) { F.tick(); F.windTick(1.2); }
-  st.player.vel = [0, 0, -24];
+  /* Along the view, so the streaks radiate from the middle of the screen (heading sideways sends most off it). */
+  const e = st.camera.matrixWorld.elements;
+  st.player.vel = [-24 * e[8], -24 * e[9], -24 * e[10]];
   for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(() => r()));
   return st.feelReadout();
 });
