@@ -176,7 +176,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   const lines = React.useMemo(() => voidLines(coord, said), [coord, said]);
   const heads = React.useMemo(() => headersOf(lines), [lines]);
   const list = React.useRef<HTMLOListElement>(null);
-  const textPrefs = useChatTextPrefs();
+  const textPrefs = useChatTextPrefs(coord?.id);
   /* Stuck to the bottom until J scrolls up; back at the bottom, stuck again. */
   const stuck = React.useRef(true);
   const [unseen, setUnseen] = React.useState(0);
@@ -680,7 +680,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
               button, font size and the note button. the note button shouldnt be a button" … "keep iterations buttons too"):
               gone: the model, Park, Note, the questions key and the help line. Kept: Aa and Iterations (IterPick)
               here; and, at the right end, just over the terminal button, where Send goes and Send. A note is still Ctrl+Enter. */}
-          <ChatTextKey tone={colour.outer} />
+          <ChatTextKey chatId={coord?.id} tone={colour.outer} />
           <IterPick tone={colour.outer} ink={INK} edge={EDGE} />
           <span style={{ flex: "1 1 auto" }} />
           <span data-void-near-line="" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
