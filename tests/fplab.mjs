@@ -9,7 +9,7 @@ const { sampleTake, samplePose, sampleValue, sampleConstruct, constructTimeline,
 const clip = JSON.parse(readFileSync(new URL("../src/features/fplab/clips/lantern-charge.json", import.meta.url), "utf8"));
 assert.equal(clip.item, "dark_lantern");
 assert.equal(clip.slot, "charge");
-assert.equal(clip.takes.length, 4, "the game's take and three more to judge");
+assert.equal(clip.takes.length, 6, "the game's take, its two floating takes (🏊 SAMEFEEL3: summoned, and the Dark Lantern G3) and three more to judge");
 assert.equal(clip.takes[0].id, "game", "🔦 FPLAB2: the game's charge comes first");
 assert.equal(clip.takes[0].itemHand, "L", "the game holds the lantern in the off hand");
 /* 🏊 SAMEFEEL2: the mod's numbers today (read by mod-numbers.mjs): 0.5 s hold + 2.5 s reach + 12 s charge + 0.8 s settle (+0.2). */

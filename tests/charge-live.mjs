@@ -54,6 +54,12 @@ if (!c0) { await browser.close(); process.exit(1); }
 const box = await pane.boundingBox();
 check("2. The pane is slim and at the side", !!box && box.width <= 230, JSON.stringify(box));
 await until(async () => (await C())?.item?.has, 30000);
+/* 🏊 SAMEFEEL3: Play starts with the lantern summoned (floating, as J plays the game); Shift + R puts it in the off hand,
+   where these checks (the Play hand returning, the two-button charge) are about. tests/samefeel3-live.mjs does the float. */
+if ((await C()).lantern === "float") {
+  await page.evaluate(() => window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyR", key: "R", shiftKey: true })));
+  await until(async () => (await C()).lantern === "hand", 30000);
+}
 const rest = await C();
 check("3. Right button takes the charge", (await F("chargeButton", id, true)) === true);
 const mid = await until(async () => { const c = await C(); return c.glow > rest.rest * 2 ? c : null; }, 30000);

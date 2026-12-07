@@ -153,6 +153,8 @@ export class Charger {
       fp: mixPose(a.fp, b.fp, k), fpL: a.fpL && b.fpL ? mixPose(a.fpL, b.fpL, k) : a.fpL,
       tpR: mixPose(a.tpR, b.tpR, k), tpL: mixPose(a.tpL, b.tpL, k),
       glow: mix(a.glow, b.glow, k), shake: mix(a.shake, 0, k),
+      /* 🏊 SAMEFEEL3: the lantern eases back with the arms (ChargeMotion.local: letting go early eases over SETTLE). */
+      lantern: a.lantern && b.lantern ? { ...a.lantern, p: mix3(a.lantern.p, b.lantern.p, k), r: mix3(a.lantern.r, b.lantern.r, k), raise: mix(a.lantern.raise, b.lantern.raise, k) } : a.lantern,
     };
   }
 }

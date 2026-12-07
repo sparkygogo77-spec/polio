@@ -79,6 +79,8 @@ export class Flyer {
   /** 🏮 CHARGE: a mouse button down / up while you hold a lantern, with the buttons held now (🏊 SAMEFEEL2: the game
    *  charges on left + right together, playtest/controls.ts); true when it took the press. */
   charge: ((down: boolean, buttons: { left: boolean; right: boolean }) => boolean) | null = null;
+  /** 🏊 SAMEFEEL3: Shift + R, the game's lantern key (summon it to float / dismiss it); true when it took the key. */
+  lanternKey: (() => boolean) | null = null;
   /** ✋ PLAYHAND: sprinting (double-tap W or Ctrl) and moving forward, after the last step. */
   sprinting = false;
 
@@ -155,6 +157,7 @@ export class Flyer {
         return;
       }
       /* ✋ PLAYHAND (J: "I need the controls to be my buttons 1-10"): keys 1 to 0 are the hotbar while you Play. */
+      if (e.code === "KeyR" && e.shiftKey && this.play && !e.repeat && this.lanternKey?.()) { e.preventDefault(); e.stopPropagation(); this.wake(); return; }
       const slot = this.play && this.kit && !e.ctrlKey ? slotOfCode(e.code) : -1;
       if (slot >= 0) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) this.kit!.slot(slot); this.wake(); return; }
       if (!MOVE_KEYS.has(e.code)) return;
@@ -180,6 +183,14 @@ export class Flyer {
       this.drag = { x: e.clientX, y: e.clientY };
     };
     const move = (e: PointerEvent) => {
+      /* 🏊 SAMEFEEL3: a second button pressed or let go while another is held comes as a pointermove with `button` set
+         (Pointer Events' chorded buttons), never as a pointerdown / pointerup: right held, then left, is the game's
+         lantern charge, so it is a press (or a release) here too. */
+      if (e.button === 0 || e.button === 2) {
+        const bit = e.button === 0 ? 1 : 2;
+        if (e.buttons & bit) press(e); else release(e);
+        if (document.pointerLockElement !== el) return;
+      }
       if (document.pointerLockElement === el) { this.look(e.movementX, e.movementY); return; }
       if (this.cursor || !this.drag) return;
       this.look(e.clientX - this.drag.x, e.clientY - this.drag.y);
