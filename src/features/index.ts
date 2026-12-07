@@ -28,5 +28,6 @@ import { research } from "./research";
 import { liveRenders } from "./agents/renders";
 import { sound } from "./sound";
 import { fplab } from "./fplab";
+import { sessions } from "./sessions";
 
-export const modules: FeatureModule[] = [builds, studio, showcase, tweets, keys, account, tour, whatsnew, agents, markup, pasteup, audit, models, bench, choices, research, liveRenders, sound, fplab, mobmaker, helix, folio, loadout];
+export const modules: FeatureModule[] = [builds, studio, showcase, tweets, keys, account, tour, whatsnew, agents, markup, pasteup, audit, models, bench, choices, research, liveRenders, sound, fplab, mobmaker, helix, folio, loadout, sessions];

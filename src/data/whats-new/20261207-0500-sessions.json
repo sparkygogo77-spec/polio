@@ -1,0 +1,13 @@
+{
+  "commit": "lane",
+  "at": "2026-12-07T05:00:00Z",
+  "added": [
+    {
+      "words": "Start session on Home: one press starts a working session; while it runs it shows how long, and a press opens its summary page",
+      "where": "[data-session-start]",
+      "open": [],
+      "in": "Builder → Home, top right"
+    }
+  ],
+  "removed": []
+}

@@ -16,6 +16,7 @@ import { InterfacePage, useInterfacePage } from "@/features/hub/InterfacePage";
 import { LAYOUTS, leaveHome, openHome, setLayout, toggleHome, useHome, type Layout } from "./store";
 import { boardEmpty, somethingUnder, startPlace } from "./place";
 import { useStudio } from "@/features/studio/board/store";
+import { StartSession } from "@/features/sessions/StartSession";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)";
 const SANS = "Inter, system-ui, sans-serif";
@@ -218,6 +219,8 @@ export function HomeLayer() {
       </button> : null}
       {/* The four takes on C (round homepage-2), one press each, until J keeps one. */}
       <div data-home-layouts="" style={{ position: "absolute", top: 12, right: 50, zIndex: 1, display: "flex", gap: 4 }}>
+        {/* 🎬 SESSIONS: the one Start session control (a running one shows how long and opens its page). */}
+        <StartSession />
         {LAYOUTS.map((L) => (
           <button key={L} type="button" data-home-layout={L} aria-pressed={L === layout} title={`Layout ${L}`} onClick={() => setLayout(L)} {...down}
             style={{ ...press, minWidth: 30, height: 28, borderRadius: 7, border: `1px solid ${L === layout ? "#ffcf6a" : EDGE}`, background: "transparent", color: L === layout ? "#ffcf6a" : DIM, font: `800 12px ${SANS}` }}>{L}</button>

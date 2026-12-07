@@ -1,0 +1,2780 @@
+{
+ "format": 1,
+ "id": "2026-12-06-1524",
+ "name": "6 Dec: coordinators 71 and 72",
+ "startedAt": "2026-12-06T23:24:22.548Z",
+ "closedAt": null,
+ "status": "open",
+ "updatedAt": "2026-12-07T04:44:55.601Z",
+ "counts": {
+  "chats": 33,
+  "coordinators": 2,
+  "finished": 26,
+  "merges": 25,
+  "picks": 3,
+  "models": 2,
+  "clips": 37,
+  "learned": 79,
+  "carried": 39
+ },
+ "projects": [
+  {
+   "name": "Builder",
+   "created": 26,
+   "animated": 0,
+   "learned": 35
+  },
+  {
+   "name": "Mod",
+   "created": 9,
+   "animated": 0,
+   "learned": 26
+  },
+  {
+   "name": "Models",
+   "created": 4,
+   "animated": 1,
+   "learned": 3
+  },
+  {
+   "name": "Research",
+   "created": 4,
+   "animated": 0,
+   "learned": 12
+  },
+  {
+   "name": "Tools",
+   "created": 1,
+   "animated": 0,
+   "learned": 3
+  }
+ ],
+ "chats": [
+  {
+   "id": "local_fee05d57-9518-4cd6-96bf-1729fc8a12e8",
+   "emoji": "🧭",
+   "code": "C71",
+   "title": "Coordinator 71: runs All of Polio",
+   "project": "Coordinator",
+   "model": "Opus 5.5 high",
+   "started": "2026-12-06T23:24:22.548Z",
+   "ended": "2026-12-07T01:29:17.257Z",
+   "finished": true
+  },
+  {
+   "id": "local_6ccb8119-fc68-476c-8569-aee7dd2342a2",
+   "emoji": "📸",
+   "code": "MCPANEL2",
+   "title": "Your in-game tools: one-key screenshot to clipboard, freeze + free-camera markup, the book as a one-button side panel with the Ring Lab inside",
+   "project": "Mod",
+   "model": "Sonnet 5.5",
+   "started": "2026-12-06T23:27:48.467Z",
+   "ended": null,
+   "finished": true
+  },
+  {
+   "id": "local_b647a750-7a29-4701-803a-e45a768dfc2b",
+   "emoji": "🦣",
+   "code": "MODMOBS2",
+   "title": "Your mobs: spawn eggs for every Lantern Ring mob, /summon that works, a mammoth that looks right",
+   "project": "Mod",
+   "model": "Sonnet 5.5",
+   "started": "2026-12-06T23:28:05.598Z",
+   "ended": null,
+   "finished": true
+  },
+  {
+   "id": "local_070647ef-a62d-4672-b1a5-fd611f4873a4",
+   "emoji": "🛝",
+   "code": "SLIDESLAM2",
+   "title": "Your slide: view tilts, starts above a speed, glides smoothly down blocks, never up, real 3rd-person slide",
+   "project": "Mod",
+   "model": "Opus 5.5",
+   "started": "2026-12-06T23:28:05.745Z",
+   "ended": null,
+   "finished": true
+  },
+  {
+   "id": "local_7e39b5df-3e28-4ace-a7ef-9fa9dd24ca28",
+   "emoji": "🔁",
+   "code": "SAMEFEEL",
+   "title": "Your Builder playtest moves exactly like the game",
+   "project": "Builder",
+   "model": "Opus 5.5",
+   "started": "2026-12-06T23:28:05.895Z",
+   "ended": "2026-12-07T01:25:03.077Z",
+   "finished": true
+  },
+  {
+   "id": "local_64ebc8ee-86de-4d0f-b762-320852e11ec1",
+   "emoji": "🖥",
+   "code": "CPANEL6",
+   "title": "Your C-Panel notes: easy always-on customising, nicer chat font, ⋯ scroll bar, boards scroll up/down, MB on each chat",
+   "project": "Builder",
+   "model": "Sonnet 5.5",
+   "started": "2026-12-06T23:28:06.034Z",
+   "ended": "2026-12-07T01:25:03.077Z",
+   "finished": true
+  },
+  {
+   "id": "local_a2a32178-55c8-4a95-a789-56e6a3e6f68b",
+   "emoji": "📊",
+   "code": "USAGEKITS",
+   "title": "Your Usage page: each chat's model, uptime and kits as icons",
+   "project": "Builder",
+   "model": "Sonnet 5.5",
+   "started": "2026-12-06T23:28:06.171Z",
+   "ended": "2026-12-07T01:42:33.173Z",
+   "finished": true
+  },
+  {
+   "id": "local_69f57883-0c02-44ba-b756-4df5164eb724",
+   "emoji": "🔬",
+   "code": "ROUNDD",
+   "title": "Spider research round, Sonnet at low effort (your pick B)",
+   "project": "Research",
+   "model": "Sonnet 5.5",
+   "started": "2026-12-06T23:30:31.747Z",
+   "ended": "2026-12-07T01:42:33.173Z",
+   "finished": true
+  },
+  {
+   "id": "local_cb31b7c8-06c9-4615-a990-6a2624c566fb",
+   "emoji": "🔬",
+   "code": "ROUNDE",
+   "title": "Spider research round, Opus at high effort (your pick D)",
+   "project": "Research",
+   "model": "Opus 5.5",
+   "started": "2026-12-06T23:30:31.905Z",
+   "ended": "2026-12-07T01:42:33.173Z",
+   "finished": true
+  },
+  {
+   "id": "local_f875b8d3-1f4a-4092-886f-22ad4791417c",
+   "emoji": "🧭",
+   "code": "C72",
+   "title": "Coordinator 72: runs All of Polio",
+   "project": "Coordinator",
+   "model": "Fable 5.2",
+   "started": "2026-12-07T01:29:08.967Z",
+   "ended": null,
+   "finished": false
+  },
+  {
+   "id": "local_35ca3692-397e-4b83-8d14-cebc93a41135",
+   "emoji": "📦",
+   "code": "AUTOJAR",
+   "title": "Newest Lantern Ring jar always in your game; reload without a restart",
+   "project": "Mod",
+   "model": "Sonnet 5.5",
+   "started": "2026-12-07T01:38:31.363Z",
+   "ended": "2026-12-07T02:04:04.222Z",
+   "finished": true
+  },
+  {
+   "id": "local_b37ce92d-1faf-44bc-b6ad-fe1314f57042",
+   "emoji": "🧱",
+   "code": "SANDFIX2",
+   "title": "Sandbox panels never overlap; prompt box full size; delete marks",
+   "project": "Builder",
+   "model": "Sonnet 5.5",
+   "started": "2026-12-07T01:38:31.494Z",
+   "ended": null,
+   "finished": true
+  },
+  {
+   "id": "local_40348b0f-b917-4c6e-9972-aa250f83a07c",
+   "emoji": "🎛",
+   "code": "GAMEPANEL",
+   "title": "In-game panel like your C-Panel: one chat, clickable, no book",
+   "project": "Mod",
+   "model": "Sonnet 5.5",
+   "started": "2026-12-07T01:38:31.628Z",
+   "ended": null,
+   "finished": false
+  },
+  {
+   "id": "local_dee115ef-78f1-4372-9210-2abdf14014f8",
+   "emoji": "🏊",
+   "code": "SAMEFEEL2",
+   "title": "Swim and dive in Play; the game's controls; the game's lantern charge",
+   "project": "Builder",
+   "model": "Opus 5.5",
+   "started": "2026-12-07T01:38:31.748Z",
+   "ended": null,
+   "finished": true
+  },
+  {
+   "id": "local_cb35dd0f-59ac-475b-90df-214e9d8ec6bc",
+   "emoji": "🕸",
+   "code": "WEB3",
+   "title": "Web-shooters as one finished item: wrist model, every state animated",
+   "project": "Mod",
+   "model": "Opus 5.5",
+   "started": "2026-12-07T01:38:31.870Z",
+   "ended": null,
+   "finished": true
+  },
+  {
+   "id": "local_86e30cfa-65ba-434d-9d76-d91e8ac1f72f",
+   "emoji": "🏫",
+   "code": "SCHOOLS",
+   "title": "Every philosophy you have stated, folded into the kits all chats load",
+   "project": "Tools",
+   "model": "Opus 5.5",
+   "started": "2026-12-07T01:38:57.238Z",
+   "ended": "2026-12-07T02:34:54.956Z",
+   "finished": true
+  },
+  {
+   "id": "local_122d39f7-bb5a-4064-9582-f796270637c6",
+   "emoji": "🧬",
+   "code": "TRAINMODEL",
+   "title": "Can we train our own model on Replicate now: what, cost, first test",
+   "project": "Research",
+   "model": "Opus 5.5",
+   "started": "2026-12-07T01:38:57.387Z",
+   "ended": null,
+   "finished": false
+  },
+  {
+   "id": "local_4275c5fa-994d-47b0-b2cf-1432df9e0a4a",
+   "emoji": "⚖",
+   "code": "VERDICT2",
+   "title": "The Sonnet or Opus verdict, from lanes since 3 Dec and the spider rounds",
+   "project": "Research",
+   "model": "Sonnet 5.5",
+   "started": "2026-12-07T01:38:57.528Z",
+   "ended": "2026-12-07T04:42:08.194Z",
+   "finished": true
+  },
+  {
+   "id": "local_792924887435",
+   "emoji": "🗺",
+   "code": "MAP2",
+   "title": "Sandbox map turns with your view, whole world, creatures as icons",
+   "project": "Builder",
+   "model": "Sonnet 5.5",
+   "started": "2026-12-07T01:38:57.708Z",
+   "ended": null,
+   "finished": true
+  },
+  {
+   "id": "local_372511277899",
+   "emoji": "🖼",
+   "code": "PROMPTPICS",
+   "title": "Paste or drop a picture into every prompt box in the Builder",
+   "project": "Builder",
+   "model": "Sonnet 5.5",
+   "started": "2026-12-07T01:38:57.889Z",
+   "ended": null,
+   "finished": false
+  },
+  {
+   "id": "local_565cc385-47b9-4326-97bd-15267a492d77",
+   "emoji": "🎬",
+   "code": "SESSIONS",
+   "title": "Start a session in the Builder; closing it closes tasks and makes a summary page",
+   "project": "Builder",
+   "model": "Sonnet 5.5",
+   "started": "2026-12-07T01:38:58.069Z",
+   "ended": null,
+   "finished": false
+  },
+  {
+   "id": "local_402bd5eb-ac1d-4cb6-b080-6766cc949699",
+   "emoji": "🏠",
+   "code": "HUBPOLISH",
+   "title": "Home model cards: polish buttons, sunlit loops on hover, animation map, kind icons",
+   "project": "Builder",
+   "model": "Sonnet 5.5",
+   "started": "2026-12-07T01:38:58.248Z",
+   "ended": null,
+   "finished": true
+  },
+  {
+   "id": "local_cc9e373a-e14c-4194-bce8-3eb4e5ef69f7",
+   "emoji": "🦑",
+   "code": "CREATURESIM",
+   "title": "Sandbox creatures: joints joined, nothing floats, weight shown on the rig",
+   "project": "Builder",
+   "model": "Opus 5.5",
+   "started": "2026-12-07T01:38:58.405Z",
+   "ended": null,
+   "finished": true
+  },
+  {
+   "id": "local_f18d8f3a-51dd-4bd3-b992-7bcb30eb4803",
+   "emoji": "⚡",
+   "code": "SANDPERF",
+   "title": "Why the old sandbox runs better; make the main one as fast; remove the unused",
+   "project": "Builder",
+   "model": "Opus 5.5",
+   "started": "2026-12-07T01:38:58.541Z",
+   "ended": null,
+   "finished": false
+  },
+  {
+   "id": "local_409497614669",
+   "emoji": "🌬",
+   "code": "FEEL",
+   "title": "Every change in the game is felt: FOV, wind streaks, tilt, shake, water",
+   "project": "Mod",
+   "model": "Opus 5.5",
+   "started": "2026-12-07T01:38:58.678Z",
+   "ended": null,
+   "finished": true
+  },
+  {
+   "id": "local_0c79cb96-9f52-41a0-bcfb-e8d89cd267fc",
+   "emoji": "🦀",
+   "code": "CRAB6",
+   "title": "Boat crab variations for the reef, with their animations in the same round",
+   "project": "Models",
+   "model": "Sonnet 5.5",
+   "started": "2026-12-07T01:38:58.809Z",
+   "ended": null,
+   "finished": false
+  },
+  {
+   "id": "local_3f785a60-f322-4725-8982-846e74c8936e",
+   "emoji": "🎯",
+   "code": "ROUNDS3",
+   "title": "Rounds: one click per choice, tags on hover, 3 new + polish button",
+   "project": "Builder",
+   "model": "Sonnet 5.5",
+   "started": "2026-12-07T01:38:58.948Z",
+   "ended": null,
+   "finished": true
+  },
+  {
+   "id": "local_44a9804d-9b72-44b4-b7ad-94473df740e2",
+   "emoji": "🎥",
+   "code": "TESTVIEW",
+   "title": "Watch the agents' game tests live: your shaders, freeze, mark up, no restart",
+   "project": "Mod",
+   "model": "Opus 5.5",
+   "started": "2026-12-07T01:59:09.560Z",
+   "ended": null,
+   "finished": true
+  },
+  {
+   "id": "local_eb542a1a-38da-440e-8b08-c5a519b03eff",
+   "emoji": "🕸",
+   "code": "WEB4",
+   "title": "Web-shooters: real rope, the item model everywhere, web into water",
+   "project": "Mod",
+   "model": "Opus 5.5",
+   "started": "2026-12-07T03:06:53.581Z",
+   "ended": null,
+   "finished": true
+  },
+  {
+   "id": "local_cec68b54-d40b-4637-b8e2-0c36865a3aba",
+   "emoji": "🏊",
+   "code": "SAMEFEEL3",
+   "title": "The floating lantern and after-contact reactions, as the game does them",
+   "project": "Builder",
+   "model": "Opus 5.5",
+   "started": "2026-12-07T03:06:53.707Z",
+   "ended": null,
+   "finished": true
+  },
+  {
+   "id": "local_7d9561dd-bdd9-4ef6-a3a3-8989e6ab3a2a",
+   "emoji": "🖥",
+   "code": "CPANEL7",
+   "title": "Right-click hue and font work at once on any part; status lines as chains",
+   "project": "Builder",
+   "model": "Sonnet 5.5",
+   "started": "2026-12-07T03:06:53.837Z",
+   "ended": null,
+   "finished": true
+  },
+  {
+   "id": "local_85e82639-95e7-4b66-9d27-dec795c288d2",
+   "emoji": "🚀",
+   "code": "STARTER",
+   "title": "Every prepared chat listed in your C-Panel; start and stop with one press",
+   "project": "Builder",
+   "model": "Opus 5.5",
+   "started": "2026-12-07T03:06:53.961Z",
+   "ended": null,
+   "finished": true
+  },
+  {
+   "id": "local_c3f13cc6-6850-4a4a-bf5c-629efeff14bb",
+   "emoji": "🎞",
+   "code": "ANIMMAP",
+   "title": "The animation map from your drawing: chains, connections, a play queue",
+   "project": "Builder",
+   "model": "Opus 5.5",
+   "started": "2026-12-07T03:06:54.080Z",
+   "ended": null,
+   "finished": true
+  },
+  {
+   "id": "local_7cc39511-4518-4b61-9c3d-bef1f159c184",
+   "emoji": "🦖",
+   "code": "TREX",
+   "title": "The T-rex made whole: design round, every animation mapped and made, savanna",
+   "project": "Models",
+   "model": "Opus 5.5",
+   "started": "2026-12-07T03:06:54.430Z",
+   "ended": "2026-12-07T03:56:44.571Z",
+   "finished": true
+  },
+  {
+   "id": "local_4afaa43d-f023-4ba5-8bfc-9777ddd07fb9",
+   "emoji": "🏡",
+   "code": "MODHOME",
+   "title": "The mod project opens on its sandbox; panels over it; the jar download",
+   "project": "Builder",
+   "model": "Sonnet 5.5",
+   "started": "2026-12-07T03:06:54.564Z",
+   "ended": null,
+   "finished": false
+  }
+ ],
+ "items": [
+  {
+   "what": "created",
+   "project": "Mod",
+   "title": "F8 screenshot to clipboard, F7 freeze with free-camera markup, one-key side panel with the Lab inside",
+   "by": {
+    "emoji": "📸",
+    "code": "MCPANEL2"
+   },
+   "picture": null,
+   "at": "2026-12-06T23:37:51.929Z",
+   "done": true
+  },
+  {
+   "what": "learned",
+   "project": "Mod",
+   "title": "Gradle needs `JAVA_HOME` = Lunar's `java-runtime-epsilon` (Java 25); javap lives there too. Unobfuscated 26.3 jars in `~/.gradle/caches/fabric-loom/26.3` answer signature questions fast.",
+   "by": {
+    "emoji": "📸",
+    "code": "MCPANEL2"
+   },
+   "at": "2026-12-06T23:27:48.467Z"
+  },
+  {
+   "what": "learned",
+   "project": "Mod",
+   "title": "A plain-Java `main` test works for client classes if you add netty, authlib, gson, slf4j jars by hand; `WhatsNewClient.tell` needed a null-Minecraft guard.",
+   "by": {
+    "emoji": "📸",
+    "code": "MCPANEL2"
+   },
+   "at": "2026-12-06T23:27:48.467Z"
+  },
+  {
+   "what": "learned",
+   "project": "Mod",
+   "title": "Redo count 0 (one compile fix round); green first try for compile (2 trivial errors), unit test needed 3 classpath/guard fixes.",
+   "by": {
+    "emoji": "📸",
+    "code": "MCPANEL2"
+   },
+   "at": "2026-12-06T23:27:48.467Z"
+  },
+  {
+   "what": "created",
+   "project": "Mod",
+   "title": "A spawn egg for each Lantern Ring mob and a warmer, brighter mammoth with thick tusks",
+   "by": {
+    "emoji": "🦣",
+    "code": "MODMOBS2"
+   },
+   "picture": "open/modmobs2-egg-tab.png",
+   "at": "2026-12-06T23:54:50.956Z",
+   "done": true
+  },
+  {
+   "what": "learned",
+   "project": "Mod",
+   "title": "/kill leaves the mammoth playing its 75-tick death: discard() between shots. A NoAI mob keeps its born body turn: set yBodyRot/yBodyRotO yourself.",
+   "by": {
+    "emoji": "🦣",
+    "code": "MODMOBS2"
+   },
+   "at": "2026-12-06T23:28:05.598Z"
+  },
+  {
+   "what": "learned",
+   "project": "Mod",
+   "title": "Lower encode exponent = brighter (pow(v, e)); 1/2.2 -> 1/2.6 brightens.",
+   "by": {
+    "emoji": "🦣",
+    "code": "MODMOBS2"
+   },
+   "at": "2026-12-06T23:28:05.598Z"
+  },
+  {
+   "what": "learned",
+   "project": "Mod",
+   "title": "Never `python - <<EOF < /dev/null` (hangs Bash); write the script with Write.",
+   "by": {
+    "emoji": "🦣",
+    "code": "MODMOBS2"
+   },
+   "at": "2026-12-06T23:28:05.598Z"
+  },
+  {
+   "what": "created",
+   "project": "Mod",
+   "title": "Your slide tilts the view, starts from any speed past a Ring Lab setting, stops at steps, glides smoothly down stairs, and looks like a real slide in third person and to other players",
+   "by": {
+    "emoji": "🛝",
+    "code": "SLIDESLAM2"
+   },
+   "picture": null,
+   "at": "2026-12-06T23:41:27.282Z",
+   "done": true
+  },
+  {
+   "what": "learned",
+   "project": "Mod",
+   "title": "26.3 PoseStack has no `mulPose(Quaternionf)`: use `poseStack.rotateDegrees(Axis.XP, deg)`. Positive XP after `setupRotations` leans the body back (vanilla swim is −90 = face-down forward).",
+   "by": {
+    "emoji": "🛝",
+    "code": "SLIDESLAM2"
+   },
+   "at": "2026-12-06T23:28:05.745Z"
+  },
+  {
+   "what": "learned",
+   "project": "Mod",
+   "title": "Gametest space is 8×8×8 with walls: keep test builds under y 8 and x 8 (a 6-high staircase hit the ceiling, the run-out hit the wall).",
+   "by": {
+    "emoji": "🛝",
+    "code": "SLIDESLAM2"
+   },
+   "at": "2026-12-06T23:28:05.745Z"
+  },
+  {
+   "what": "learned",
+   "project": "Mod",
+   "title": "`Blocks.WHITE_CARPET` does not exist in 26.3 (`MOSS_CARPET` does).",
+   "by": {
+    "emoji": "🛝",
+    "code": "SLIDESLAM2"
+   },
+   "at": "2026-12-06T23:28:05.745Z"
+  },
+  {
+   "what": "created",
+   "project": "Builder",
+   "title": "Play moves exactly like the game: its own 20 ticks a second, plus the mod's slide and web pulls",
+   "by": {
+    "emoji": "🔁",
+    "code": "SAMEFEEL"
+   },
+   "picture": null,
+   "at": "2026-12-06T23:43:04.782Z",
+   "done": true
+  },
+  {
+   "what": "learned",
+   "project": "Builder",
+   "title": "In a hand-written reference model, pass a copy into `move()`: zeroing `dm[1]` inside it also zeroed the caller's view",
+   "by": {
+    "emoji": "🔁",
+    "code": "SAMEFEEL"
+   },
+   "at": "2026-12-07T01:25:03.077Z"
+  },
+  {
+   "what": "learned",
+   "project": "Builder",
+   "title": "Key latches for a tick: OR each step into `seen`, use it at the tick, then reset to false (resetting to the current",
+   "by": {
+    "emoji": "🔁",
+    "code": "SAMEFEEL"
+   },
+   "at": "2026-12-07T01:25:03.077Z"
+  },
+  {
+   "what": "learned",
+   "project": "Builder",
+   "title": "The crouch slider already holds the game's 0.3; the input's 0.3 applies again only in the air.",
+   "by": {
+    "emoji": "🔁",
+    "code": "SAMEFEEL"
+   },
+   "at": "2026-12-07T01:25:03.077Z"
+  },
+  {
+   "what": "created",
+   "project": "Builder",
+   "title": "Always-on chat text bar, rounder default font, MB on each chat pane, ⋯ menu stays on screen, Interface board wheel up/down",
+   "by": {
+    "emoji": "🖥",
+    "code": "CPANEL6"
+   },
+   "picture": null,
+   "at": "2026-12-06T23:33:30.952Z",
+   "done": true
+  },
+  {
+   "what": "created",
+   "project": "Builder",
+   "title": "The Usage page shows each chat's model, uptime, last step and kits as icons, with four icon sets to pick from.",
+   "by": {
+    "emoji": "📊",
+    "code": "USAGEKITS"
+   },
+   "picture": "open/usagekits/round-1/b-row-D.png",
+   "at": "2026-12-07T01:34:13.009Z",
+   "done": true
+  },
+  {
+   "what": "learned",
+   "project": "Builder",
+   "title": "A stray `python - <<EOF < /dev/null` hangs Bash 2 min; write scripts to the scratchpad with Write, not into `New folder` (own-folder hook blocks after 3 warnings).",
+   "by": {
+    "emoji": "📊",
+    "code": "USAGEKITS"
+   },
+   "at": "2026-12-06T23:28:06.171Z"
+  },
+  {
+   "what": "learned",
+   "project": "Builder",
+   "title": "Backslashes in regexes written through a JS template in an edit script were lost: use the Edit tool for regexes.",
+   "by": {
+    "emoji": "📊",
+    "code": "USAGEKITS"
+   },
+   "at": "2026-12-06T23:28:06.171Z"
+  },
+  {
+   "what": "learned",
+   "project": "Builder",
+   "title": "Redo count 2 (regex, a type error); not green first try on tsc.",
+   "by": {
+    "emoji": "📊",
+    "code": "USAGEKITS"
+   },
+   "at": "2026-12-06T23:28:06.171Z"
+  },
+  {
+   "what": "created",
+   "project": "Research",
+   "title": "Spider research round, Sonnet at low effort (your pick B)",
+   "by": {
+    "emoji": "🔬",
+    "code": "ROUNDD"
+   },
+   "picture": null,
+   "at": "2026-12-06T23:30:31.747Z",
+   "done": true
+  },
+  {
+   "what": "learned",
+   "project": "Research",
+   "title": "Web search returns summaries only; the brief should say how to open pages (curl to text), excerpts need real page text.",
+   "by": {
+    "emoji": "🔬",
+    "code": "ROUNDD"
+   },
+   "at": "2026-12-06T23:30:31.747Z"
+  },
+  {
+   "what": "learned",
+   "project": "Research",
+   "title": "15-source cap was never the limit; 45 calls was fine.",
+   "by": {
+    "emoji": "🔬",
+    "code": "ROUNDD"
+   },
+   "at": "2026-12-06T23:30:31.747Z"
+  },
+  {
+   "what": "learned",
+   "project": "Research",
+   "title": "Say up front whether borrowed non-huntsman evidence (gait) is allowed.",
+   "by": {
+    "emoji": "🔬",
+    "code": "ROUNDD"
+   },
+   "at": "2026-12-06T23:30:31.747Z"
+  },
+  {
+   "what": "created",
+   "project": "Research",
+   "title": "Spider research round, Opus at high effort (your pick D)",
+   "by": {
+    "emoji": "🔬",
+    "code": "ROUNDE"
+   },
+   "picture": null,
+   "at": "2026-12-06T23:30:31.905Z",
+   "done": true
+  },
+  {
+   "what": "learned",
+   "project": "Research",
+   "title": "**Premises before stances:** `write.mjs source --stance` refuses until the premises exist. The brief should say: write the premises with `patch` first, or put stances in the patch.",
+   "by": {
+    "emoji": "🔬",
+    "code": "ROUNDE"
+   },
+   "at": "2026-12-06T23:30:31.905Z"
+  },
+  {
+   "what": "learned",
+   "project": "Research",
+   "title": "**start.mjs can fail with EPERM** renaming `lanes.json` when several ROUND chats start at once. A retry worked. The script could retry on its own.",
+   "by": {
+    "emoji": "🔬",
+    "code": "ROUNDE"
+   },
+   "at": "2026-12-06T23:30:31.905Z"
+  },
+  {
+   "what": "learned",
+   "project": "Research",
+   "title": "**The game wiki (minecraft.wiki) blocks scripted reads.** If a round needs the game's own mob size or speed, give those numbers in the brief or in a repo file.",
+   "by": {
+    "emoji": "🔬",
+    "code": "ROUNDE"
+   },
+   "at": "2026-12-06T23:30:31.905Z"
+  },
+  {
+   "what": "created",
+   "project": "Mod",
+   "title": "Newest Lantern Ring jar always in your game; reload without a restart",
+   "by": {
+    "emoji": "📦",
+    "code": "AUTOJAR"
+   },
+   "picture": null,
+   "at": "2026-12-07T02:04:04.222Z",
+   "done": true
+  },
+  {
+   "what": "learned",
+   "project": "Mod",
+   "title": "For `kit-builder-lane` Java notes (one line for the coordinator to fold): \"After your branch is pushed, add its name to `agents/jar/heads.json`; J's game gets it with `node agents/jar/swap.mjs` (take the heavy lock first); a resources-only change reloads in game with F3+T or /reload.\"",
+   "by": {
+    "emoji": "📦",
+    "code": "AUTOJAR"
+   },
+   "at": "2026-12-07T02:04:04.222Z"
+  },
+  {
+   "what": "learned",
+   "project": "Mod",
+   "title": "Windows keeps a running mod jar locked: never rename it; park `.new`. A built jar in `build/libs` is named `...-dev+26.3.jar`: filter on `-sources`/`-javadoc` only.",
+   "by": {
+    "emoji": "📦",
+    "code": "AUTOJAR"
+   },
+   "at": "2026-12-07T02:04:04.222Z"
+  },
+  {
+   "what": "learned",
+   "project": "Mod",
+   "title": "Minecraft 26.3 names: `mc.gui.screen()`, `setScreenAndShow`, `createWorldOpenFlows().openWorld(id, onFail)`; javap the deobf jar in `~/.gradle/caches/fabric-loom/minecraftMaven`. Backslashes in Git-Bash heredocs/sed vanish: write regexes without them.",
+   "by": {
+    "emoji": "📦",
+    "code": "AUTOJAR"
+   },
+   "at": "2026-12-07T02:04:04.222Z"
+  },
+  {
+   "what": "created",
+   "project": "Builder",
+   "title": "Sandbox marks have delete buttons, the Builder's own Mark up is a line under the sandbox, and the red line is gone",
+   "by": {
+    "emoji": "🧱",
+    "code": "SANDFIX2"
+   },
+   "picture": null,
+   "at": "2026-12-07T02:53:02.657Z",
+   "done": true
+  },
+  {
+   "what": "learned",
+   "project": "Builder",
+   "title": "The layer's clip-path uses even-odd: two overlapping holes (a bar and a panel line over it) fill each other back in and the press falls on the layer (real mouse press ended on the layer; a synthetic `.click()` passed). `disjoint()` fixes it; any new `data-markup-pass` panel gets this for free.",
+   "by": {
+    "emoji": "🧱",
+    "code": "SANDFIX2"
+   },
+   "at": "2026-12-07T01:38:31.494Z"
+  },
+  {
+   "what": "learned",
+   "project": "Builder",
+   "title": "A button the layer's hole refresh may cut: act on `pointerdown` (plus `click` with detail 0 for keys).",
+   "by": {
+    "emoji": "🧱",
+    "code": "SANDFIX2"
+   },
+   "at": "2026-12-07T01:38:31.494Z"
+  },
+  {
+   "what": "learned",
+   "project": "Builder",
+   "title": "`node script.cjs < /dev/null` with a heredoc feeds node nothing: Write the script, run it.",
+   "by": {
+    "emoji": "🧱",
+    "code": "SANDFIX2"
+   },
+   "at": "2026-12-07T01:38:31.494Z"
+  },
+  {
+   "what": "created",
+   "project": "Mod",
+   "title": "In-game panel like your C-Panel: one chat, clickable, no book",
+   "by": {
+    "emoji": "🎛",
+    "code": "GAMEPANEL"
+   },
+   "picture": null,
+   "at": "2026-12-07T01:38:31.628Z",
+   "done": false
+  },
+  {
+   "what": "learned",
+   "project": "Mod",
+   "title": "`python - <<EOF … < /dev/null` hangs the Bash tool (REPL) twice: write the script file and run it. Exact-string edits of CRLF/LF Java through node need `\\r\\n` normalised first; a silent `String.replace` miss left one compile error.",
+   "by": {
+    "emoji": "🎛",
+    "code": "GAMEPANEL"
+   },
+   "at": "2026-12-07T01:38:31.628Z"
+  },
+  {
+   "what": "learned",
+   "project": "Mod",
+   "title": "A trimmed real feed (JSON, 32 KB) next to the test is a better check than a hand-made fake: it showed `owner` is absent on decisions and `code` differs from `name` (GAMEPANEL vs MCPANEL3).",
+   "by": {
+    "emoji": "🎛",
+    "code": "GAMEPANEL"
+   },
+   "at": "2026-12-07T01:38:31.628Z"
+  },
+  {
+   "what": "learned",
+   "project": "Mod",
+   "title": "Gradle: `JAVA_HOME=C:/Users/Josh/.lunarclient/shared/runtime/java-runtime-epsilon/windows-x64`; an init script with `sourceSets.client.runtimeClasspath` prints the classpath for plain-Java tests (`--no-configuration-cache`).",
+   "by": {
+    "emoji": "🎛",
+    "code": "GAMEPANEL"
+   },
+   "at": "2026-12-07T01:38:31.628Z"
+  },
+  {
+   "what": "created",
+   "project": "Builder",
+   "title": "The lantern charges with the game's control (left + right together) and the game's own timings, read from the mod's files",
+   "by": {
+    "emoji": "🏊",
+    "code": "SAMEFEEL2"
+   },
+   "picture": null,
+   "at": "2026-12-07T02:03:51.454Z",
+   "done": true
+  },
+  {
+   "what": "learned",
+   "project": "Builder",
+   "title": "Minecraft 26.x jars are unobfuscated: `~/.gradle/caches/fabric-loom/26.3/minecraft-*.jar` + a 90-line class reader",
+   "by": {
+    "emoji": "🏊",
+    "code": "SAMEFEEL2"
+   },
+   "at": "2026-12-07T01:38:31.748Z"
+  },
+  {
+   "what": "learned",
+   "project": "Builder",
+   "title": "Read the mod's current numbers before trusting a port: RingTuning keeps OLD_DEFAULTS beside the new ones.",
+   "by": {
+    "emoji": "🏊",
+    "code": "SAMEFEEL2"
+   },
+   "at": "2026-12-07T01:38:31.748Z"
+  },
+  {
+   "what": "learned",
+   "project": "Builder",
+   "title": "Redo count 2 (base-run test lib copy; two old timing asserts). Line 1 green first try.",
+   "by": {
+    "emoji": "🏊",
+    "code": "SAMEFEEL2"
+   },
+   "at": "2026-12-07T01:38:31.748Z"
+  },
+  {
+   "what": "created",
+   "project": "Mod",
+   "title": "You get: web-shooters worn on both wrists that flip palm up on the shot and roll in as you pull the slingshot, with a move, sound and view change for every web state",
+   "by": {
+    "emoji": "🕸",
+    "code": "WEB3"
+   },
+   "picture": null,
+   "at": "2026-12-07T02:12:40.908Z",
+   "done": true
+  },
+  {
+   "what": "learned",
+   "project": "Mod",
+   "title": "A Java worktree merge: grep the whole `src` for `^<<<<<<<` before committing; an Edit that resolves only the middle of a conflict leaves the opening marker (cost one build).",
+   "by": {
+    "emoji": "🕸",
+    "code": "WEB3"
+   },
+   "at": "2026-12-07T01:38:31.870Z"
+  },
+  {
+   "what": "learned",
+   "project": "Mod",
+   "title": "Check that every branch a brief stacks carries the parent lane's LAST commit: webgrab/slideslam2 sat on webshooter c85efdb6, missing round 2 (19826a43).",
+   "by": {
+    "emoji": "🕸",
+    "code": "WEB3"
+   },
+   "at": "2026-12-07T01:38:31.870Z"
+  },
+  {
+   "what": "learned",
+   "project": "Mod",
+   "title": "Never type a `python - <<EOF … < /dev/null` placeholder even as a no-op: it hangs 2 min.",
+   "by": {
+    "emoji": "🕸",
+    "code": "WEB3"
+   },
+   "at": "2026-12-07T01:38:31.870Z"
+  },
+  {
+   "what": "created",
+   "project": "Tools",
+   "title": "Every philosophy you have stated, folded into the kits all chats load",
+   "by": {
+    "emoji": "🏫",
+    "code": "SCHOOLS"
+   },
+   "picture": null,
+   "at": "2026-12-07T01:38:57.238Z",
+   "done": true
+  },
+  {
+   "what": "learned",
+   "project": "Tools",
+   "title": "A side session cannot edit `.claude/skills/*` (the app blocks Edit there; a shell write slips past the block and must not be used): a kit-changing lane stages copies under `handovers/open/<code>/staged/skills/` with an apply script, or the coordinator gives it the folder's own session.",
+   "by": {
+    "emoji": "🏫",
+    "code": "SCHOOLS"
+   },
+   "at": "2026-12-07T01:38:57.238Z"
+  },
+  {
+   "what": "learned",
+   "project": "Tools",
+   "title": "Check kits with `node agents/kits/tools/check-kits.mjs` (`--base <backups>`, `--staged <dir>`): it prints each kit's per-call token cost before → after.",
+   "by": {
+    "emoji": "🏫",
+    "code": "SCHOOLS"
+   },
+   "at": "2026-12-07T01:38:57.238Z"
+  },
+  {
+   "what": "learned",
+   "project": "Tools",
+   "title": "J's newest philosophies are mostly in `console-presses.json` `sentences` (markup lines) and the c70 Part 4 in `handovers/archive/coordinator-history.md`, not in any *j-words* file.",
+   "by": {
+    "emoji": "🏫",
+    "code": "SCHOOLS"
+   },
+   "at": "2026-12-07T01:38:57.238Z"
+  },
+  {
+   "what": "created",
+   "project": "Research",
+   "title": "Can we train our own model on Replicate now: what, cost, first test",
+   "by": {
+    "emoji": "🧬",
+    "code": "TRAINMODEL"
+   },
+   "picture": null,
+   "at": "2026-12-07T01:38:57.387Z",
+   "done": false
+  },
+  {
+   "what": "learned",
+   "project": "Research",
+   "title": "File counts lie when folders are copies: dedupe by hash before calling it a dataset (22,796 PNGs → ~500 unique textures).",
+   "by": {
+    "emoji": "🧬",
+    "code": "TRAINMODEL"
+   },
+   "at": "2026-12-07T01:38:57.387Z"
+  },
+  {
+   "what": "learned",
+   "project": "Research",
+   "title": "Replicate model pages render client-side; WebFetch gets little. Grab raw HTML and grep \"Trainings for this model run on\" for hardware and price.",
+   "by": {
+    "emoji": "🧬",
+    "code": "TRAINMODEL"
+   },
+   "at": "2026-12-07T01:38:57.387Z"
+  },
+  {
+   "what": "learned",
+   "project": "Research",
+   "title": "Game picks mostly happen in chat, not in lanes.json; recording them would make future training data.",
+   "by": {
+    "emoji": "🧬",
+    "code": "TRAINMODEL"
+   },
+   "at": "2026-12-07T01:38:57.387Z"
+  },
+  {
+   "what": "created",
+   "project": "Research",
+   "title": "The Sonnet or Opus verdict, from lanes since 3 Dec and the spider rounds",
+   "by": {
+    "emoji": "⚖",
+    "code": "VERDICT2"
+   },
+   "picture": null,
+   "at": "2026-12-07T04:42:08.194Z",
+   "done": true
+  },
+  {
+   "what": "learned",
+   "project": "Research",
+   "title": "The lanes.json `model` is what a chat was started as, not what ran. Read the transcript (`agents/lane-cost.mjs#findFile`; for laptop lanes, the `cli` in usage.json) before comparing models.",
+   "by": {
+    "emoji": "⚖",
+    "code": "VERDICT2"
+   },
+   "at": "2026-12-07T04:42:08.194Z"
+  },
+  {
+   "what": "learned",
+   "project": "Research",
+   "title": "Handovers that state `Redo count` and `Green first try` made this possible; about half the lanes since 3 Dec still lack them (ICONSETS, CPANEL5/6, MCPANEL, GAMEPANEL, AUTOJAR, MODHOME).",
+   "by": {
+    "emoji": "⚖",
+    "code": "VERDICT2"
+   },
+   "at": "2026-12-07T04:42:08.194Z"
+  },
+  {
+   "what": "learned",
+   "project": "Research",
+   "title": "When a successor lane starts, put J's notes on the predecessor in a short, labelled list (fix / taste / missed) in the brief. Counting them afterwards takes judgement and a helper.",
+   "by": {
+    "emoji": "⚖",
+    "code": "VERDICT2"
+   },
+   "at": "2026-12-07T04:42:08.194Z"
+  },
+  {
+   "what": "created",
+   "project": "Builder",
+   "title": "The sandbox map turns with your view, shows the whole world's real blocks under the ruler colours, creatures as icons",
+   "by": {
+    "emoji": "🗺",
+    "code": "MAP2"
+   },
+   "picture": null,
+   "at": "2026-12-07T04:29:44.491Z",
+   "done": true
+  },
+  {
+   "what": "learned",
+   "project": "Builder",
+   "title": "Redo count 0; green first try except one (a canvas created inside Minimap.tsx tripped my own \"no canvas\" test; moved to icons.ts).",
+   "by": {
+    "emoji": "🗺",
+    "code": "MAP2"
+   },
+   "at": "2026-12-07T01:38:57.708Z"
+  },
+  {
+   "what": "learned",
+   "project": "Builder",
+   "title": "Hook `own-folder` blocks writes to the folder root (tsc output went there once): send outputs to the scratchpad.",
+   "by": {
+    "emoji": "🗺",
+    "code": "MAP2"
+   },
+   "at": "2026-12-07T01:38:57.708Z"
+  },
+  {
+   "what": "learned",
+   "project": "Builder",
+   "title": "`work-map2` did not exist: made with `git clone --reference work-sandfix2 --dissociate` + junction.",
+   "by": {
+    "emoji": "🗺",
+    "code": "MAP2"
+   },
+   "at": "2026-12-07T01:38:57.708Z"
+  },
+  {
+   "what": "created",
+   "project": "Builder",
+   "title": "Paste or drop a picture into every prompt box in the Builder",
+   "by": {
+    "emoji": "🖼",
+    "code": "PROMPTPICS"
+   },
+   "picture": null,
+   "at": "2026-12-07T01:38:57.889Z",
+   "done": false
+  },
+  {
+   "what": "created",
+   "project": "Builder",
+   "title": "Start a session in the Builder; closing it closes tasks and makes a summary page",
+   "by": {
+    "emoji": "🎬",
+    "code": "SESSIONS"
+   },
+   "picture": null,
+   "at": "2026-12-07T01:38:58.069Z",
+   "done": false
+  },
+  {
+   "what": "created",
+   "project": "Builder",
+   "title": "Home model cards have polish icons with a prompt line, sunlit pictures, loops on hover and kind icons that filter",
+   "by": {
+    "emoji": "🏠",
+    "code": "HUBPOLISH"
+   },
+   "picture": "open/hubpolish/round-1/item-small.png",
+   "at": "2026-12-07T04:36:34.443Z",
+   "done": true
+  },
+  {
+   "what": "learned",
+   "project": "Builder",
+   "title": "`git clone --reference work-editable-fix` fails (it is a linked worktree): reference `work-editable` instead.",
+   "by": {
+    "emoji": "🏠",
+    "code": "HUBPOLISH"
+   },
+   "at": "2026-12-07T01:38:58.248Z"
+  },
+  {
+   "what": "learned",
+   "project": "Builder",
+   "title": "A card that swaps its picture for a 3D player on hover blanks while the .glb loads: overlay the player and keep the picture under it.",
+   "by": {
+    "emoji": "🏠",
+    "code": "HUBPOLISH"
+   },
+   "at": "2026-12-07T01:38:58.248Z"
+  },
+  {
+   "what": "learned",
+   "project": "Builder",
+   "title": "Kind words from a path must use the file's own name: folders like `lanterns_drill` mislabel what is in them.",
+   "by": {
+    "emoji": "🏠",
+    "code": "HUBPOLISH"
+   },
+   "at": "2026-12-07T01:38:58.248Z"
+  },
+  {
+   "what": "created",
+   "project": "Builder",
+   "title": "The kraken stays in the sea and the spider's legs stay joined when it walks",
+   "by": {
+    "emoji": "🦑",
+    "code": "CREATURESIM"
+   },
+   "picture": null,
+   "at": "2026-12-07T03:50:55.828Z",
+   "done": true
+  },
+  {
+   "what": "learned",
+   "project": "Builder",
+   "title": "Node 24's type stripping refuses TypeScript parameter properties (guest.ts): `tests/lib/node-ts.mjs` transpiles with typescript in a load hook, so a whole creature (Guest) runs headless in Node with J's .glb and a made-up ground and sea in seconds.",
+   "by": {
+    "emoji": "🦑",
+    "code": "CREATURESIM"
+   },
+   "at": "2026-12-07T01:38:58.405Z"
+  },
+  {
+   "what": "learned",
+   "project": "Builder",
+   "title": "Measure leg joints mesh to mesh (closest vertices), never from axis ends: a blocky part's axis ends can sit a tenth of a leg from where it touches its neighbour.",
+   "by": {
+    "emoji": "🦑",
+    "code": "CREATURESIM"
+   },
+   "at": "2026-12-07T01:38:58.405Z"
+  },
+  {
+   "what": "created",
+   "project": "Builder",
+   "title": "Why the old sandbox runs better; make the main one as fast; remove the unused",
+   "by": {
+    "emoji": "⚡",
+    "code": "SANDPERF"
+   },
+   "picture": null,
+   "at": "2026-12-07T01:38:58.541Z",
+   "done": false
+  },
+  {
+   "what": "created",
+   "project": "Mod",
+   "title": "Every move in the game is felt: the view widens, nods, tilts and shakes with sprints, slides, landings, swims, flights, web moves, charges, hits and big creatures' footsteps; wind streaks at speed; quiet block water rings round your legs; a Feel tab in the Ring Lab to calm or switch it off",
+   "by": {
+    "emoji": "🌬",
+    "code": "FEEL"
+   },
+   "picture": null,
+   "at": "2026-12-07T03:26:31.624Z",
+   "done": true
+  },
+  {
+   "what": "learned",
+   "project": "Mod",
+   "title": "The Lantern Ring JDK is `C:/Users/Josh/Documents/LanternLive/_jdk/jdk-25.0.4.1+1` (from `agents/jar/heads.json`): set JAVA_HOME to it for gradlew and use its `javap` on `~/.gradle/caches/fabric-loom/minecraftMaven/net/minecraft/minecraft-*-deobf/26.3/*.jar` to read 26.3 names (`GameRenderer.mainCamera()`, `EntityTypes.ZOMBIE`, `GuiGraphicsExtractor.fillGradient`). Cost me ~8 calls to find.",
+   "by": {
+    "emoji": "🌬",
+    "code": "FEEL"
+   },
+   "at": "2026-12-07T01:38:58.678Z"
+  },
+  {
+   "what": "learned",
+   "project": "Mod",
+   "title": "Brief said \"from slideslam2\" but the web hooks were on web3 (which contains slideslam2): base a lane on the branch with the hooks it must listen to.",
+   "by": {
+    "emoji": "🌬",
+    "code": "FEEL"
+   },
+   "at": "2026-12-07T01:38:58.678Z"
+  },
+  {
+   "what": "created",
+   "project": "Models",
+   "title": "Boat crab variations for the reef, with their animations in the same round",
+   "by": {
+    "emoji": "🦀",
+    "code": "CRAB6"
+   },
+   "picture": null,
+   "at": "2026-12-07T01:38:58.809Z",
+   "done": false
+  },
+  {
+   "what": "created",
+   "project": "Builder",
+   "title": "One click answers each choice, tags only on hover, a 3 new + polish button on a pick",
+   "by": {
+    "emoji": "🎯",
+    "code": "ROUNDS3"
+   },
+   "picture": null,
+   "at": "2026-12-07T04:18:28.114Z",
+   "done": true
+  },
+  {
+   "what": "learned",
+   "project": "Builder",
+   "title": "A bash heredoc eats `\\\\` in a regex (`[\\\\]` came out `[\\]` and broke the file): write source with Write/Edit, or check with tsc right after.",
+   "by": {
+    "emoji": "🎯",
+    "code": "ROUNDS3"
+   },
+   "at": "2026-12-07T01:38:58.948Z"
+  },
+  {
+   "what": "learned",
+   "project": "Builder",
+   "title": "A round with no picture or glb on its options is dropped by `readRounds`; test rounds need `picture`.",
+   "by": {
+    "emoji": "🎯",
+    "code": "ROUNDS3"
+   },
+   "at": "2026-12-07T01:38:58.948Z"
+  },
+  {
+   "what": "learned",
+   "project": "Builder",
+   "title": "One shared component serving several options (question page) must reset its own state when its `option` prop changes.",
+   "by": {
+    "emoji": "🎯",
+    "code": "ROUNDS3"
+   },
+   "at": "2026-12-07T01:38:58.948Z"
+  },
+  {
+   "what": "created",
+   "project": "Mod",
+   "title": "You get: tests play beside you in your own game, freeze with F7, step a tick, mark up, no restart",
+   "by": {
+    "emoji": "🎥",
+    "code": "TESTVIEW"
+   },
+   "picture": null,
+   "at": "2026-12-07T02:32:07.868Z",
+   "done": true
+  },
+  {
+   "what": "learned",
+   "project": "Mod",
+   "title": "A stray `python - <<'EOF' … EOF` with an empty body still starts the Python REPL and hangs Bash 2 min: never leave an empty heredoc.",
+   "by": {
+    "emoji": "🎥",
+    "code": "TESTVIEW"
+   },
+   "at": "2026-12-07T01:59:09.560Z"
+  },
+  {
+   "what": "learned",
+   "project": "Mod",
+   "title": "26.3 names: `EntityTypes.MANNEQUIN` (not `EntityType`), no `setInvulnerable` on Mannequin's path; `ServerPlayer.sendOverlayMessage`, `ClickEvent.RunCommand`, `TickRateManager.stepGameIfPaused`. `GameTestHelper` has no per-tick hook: schedule `runAtTickTime(t)` for each tick.",
+   "by": {
+    "emoji": "🎥",
+    "code": "TESTVIEW"
+   },
+   "at": "2026-12-07T01:59:09.560Z"
+  },
+  {
+   "what": "learned",
+   "project": "Mod",
+   "title": "A plain-Java unit test of Gson-only classes compiles and runs in seconds with javac + the gson jar, no gradle and no lock.",
+   "by": {
+    "emoji": "🎥",
+    "code": "TESTVIEW"
+   },
+   "at": "2026-12-07T01:59:09.560Z"
+  },
+  {
+   "what": "created",
+   "project": "Mod",
+   "title": "Web lines are a real rope (sag, taut, whip), the shooter is a 3D cuff on the ground and in the slot, shots into water just splash, web slams leave mobs dizzy",
+   "by": {
+    "emoji": "🕸",
+    "code": "WEB4"
+   },
+   "picture": null,
+   "at": "2026-12-07T03:29:15.781Z",
+   "done": true
+  },
+  {
+   "what": "learned",
+   "project": "Mod",
+   "title": "Mod gametests run in parallel: a test-only static (`lastX`) gets overwritten by another test; keep per-player/per-grab numbers for tests.",
+   "by": {
+    "emoji": "🕸",
+    "code": "WEB4"
+   },
+   "at": "2026-12-07T03:06:53.581Z"
+  },
+  {
+   "what": "learned",
+   "project": "Mod",
+   "title": "The 8x8 gametest box has walls (and the ray tests hit something above it): put physics tests at relative y 40+ in open air, building what they need there (as the cow throw test does). A mob spawned at z 9.5 sat inside the wall and could not move.",
+   "by": {
+    "emoji": "🕸",
+    "code": "WEB4"
+   },
+   "at": "2026-12-07T03:06:53.581Z"
+  },
+  {
+   "what": "learned",
+   "project": "Mod",
+   "title": "Plain-Java check of a common maths class before the 1-min gametest build: strip package/imports, a 10-line Vec3 stand-in, `_jdk/.../javac.exe` (found 2.7 % rope stretch and the energy creep in one run each).",
+   "by": {
+    "emoji": "🕸",
+    "code": "WEB4"
+   },
+   "at": "2026-12-07T03:06:53.581Z"
+  },
+  {
+   "what": "created",
+   "project": "Builder",
+   "title": "The lantern floats beside you in Play as in the game: right click charges it without it jumping into your hand, and the ring's touch knocks it swinging",
+   "by": {
+    "emoji": "🏊",
+    "code": "SAMEFEEL3"
+   },
+   "picture": null,
+   "at": "2026-12-07T04:13:48.624Z",
+   "done": true
+  },
+  {
+   "what": "learned",
+   "project": "Builder",
+   "title": "A bash heredoc line `python - <<'EOF'` with an empty body still starts Python's REPL and hangs 2 min: never leave one.",
+   "by": {
+    "emoji": "🏊",
+    "code": "SAMEFEEL3"
+   },
+   "at": "2026-12-07T03:06:53.707Z"
+  },
+  {
+   "what": "learned",
+   "project": "Builder",
+   "title": "The mod's formulas are inline literals, not constants: `mod-numbers.mjs` now checks the exact source lines",
+   "by": {
+    "emoji": "🏊",
+    "code": "SAMEFEEL3"
+   },
+   "at": "2026-12-07T03:06:53.707Z"
+  },
+  {
+   "what": "learned",
+   "project": "Builder",
+   "title": "Tracks sampled a key a tick grew the takes file 5×; thinning to the keys a line can't give back brought it under base.",
+   "by": {
+    "emoji": "🏊",
+    "code": "SAMEFEEL3"
+   },
+   "at": "2026-12-07T03:06:53.707Z"
+  },
+  {
+   "what": "created",
+   "project": "Builder",
+   "title": "Hue and font recolour the words of any C-Panel part live; status lines hang in chains with file links and change icons; right-click a part to edit it in the C-Panel",
+   "by": {
+    "emoji": "🖥",
+    "code": "CPANEL7"
+   },
+   "picture": null,
+   "at": "2026-12-07T03:54:06.036Z",
+   "done": true
+  },
+  {
+   "what": "learned",
+   "project": "Builder",
+   "title": "A heredoc/`node -e` eats backslashes in regexes: Edit the file, check `replace(/\\/g` after.",
+   "by": {
+    "emoji": "🖥",
+    "code": "CPANEL7"
+   },
+   "at": "2026-12-07T03:06:53.837Z"
+  },
+  {
+   "what": "learned",
+   "project": "Builder",
+   "title": "Stand-in Helper steps come from the row's top-level `log: [{at,text,kind}]` (not `whole`); `history` makes Said lines.",
+   "by": {
+    "emoji": "🖥",
+    "code": "CPANEL7"
+   },
+   "at": "2026-12-07T03:06:53.837Z"
+  },
+  {
+   "what": "learned",
+   "project": "Builder",
+   "title": "Hook own-folder blocks writes to the root `New folder/` (stray `probe7.txt`, `tsc7.txt` there from me: delete them).",
+   "by": {
+    "emoji": "🖥",
+    "code": "CPANEL7"
+   },
+   "at": "2026-12-07T03:06:53.837Z"
+  },
+  {
+   "what": "created",
+   "project": "Builder",
+   "title": "You get: every prepared chat in one line at the top of the C-Panel with Start, Stop on working panes, and a finished chat's follow-on as next",
+   "by": {
+    "emoji": "🚀",
+    "code": "STARTER"
+   },
+   "picture": null,
+   "at": "2026-12-07T03:30:01.617Z",
+   "done": true
+  },
+  {
+   "what": "learned",
+   "project": "Builder",
+   "title": "A `python - <<'EOF'` left empty before a `node -e` hangs Bash for 2 min in the Python REPL: never chain them; use Edit.",
+   "by": {
+    "emoji": "🚀",
+    "code": "STARTER"
+   },
+   "at": "2026-12-07T03:06:53.961Z"
+  },
+  {
+   "what": "learned",
+   "project": "Builder",
+   "title": "The app runs more than five chats (12 busy measured 7 Dec): five is the per-chat start cap and J's slider, not the app.",
+   "by": {
+    "emoji": "🚀",
+    "code": "STARTER"
+   },
+   "at": "2026-12-07T03:06:53.961Z"
+  },
+  {
+   "what": "learned",
+   "project": "Builder",
+   "title": "Never open a window or link on J's screen to test (it worried him, 7 Dec): read the docs, or write \"untested: needs J to press it once\" with the exact link.",
+   "by": {
+    "emoji": "🚀",
+    "code": "STARTER"
+   },
+   "at": "2026-12-07T03:06:53.961Z"
+  },
+  {
+   "what": "created",
+   "project": "Builder",
+   "title": "You get: the animation map from your drawing on the Lanterns Animations tab (orbs, chains you cycle, relation lines, a queue with a sound strip, Float over the screen)",
+   "by": {
+    "emoji": "🎞",
+    "code": "ANIMMAP"
+   },
+   "picture": "open/animmap/round-2/float.png",
+   "at": "2026-12-07T03:51:31.006Z",
+   "done": true
+  },
+  {
+   "what": "learned",
+   "project": "Builder",
+   "title": "Never name a rules file `animmap.ts` beside `AnimMap.tsx`: Windows tsc fails TS1149/TS1261 (the kit says so; I still did it once).",
+   "by": {
+    "emoji": "🎞",
+    "code": "ANIMMAP"
+   },
+   "at": "2026-12-07T03:06:54.080Z"
+  },
+  {
+   "what": "learned",
+   "project": "Builder",
+   "title": "The idle watcher stops a dev server between calls: server, warm-up and the test in one script (`run_in_background`).",
+   "by": {
+    "emoji": "🎞",
+    "code": "ANIMMAP"
+   },
+   "at": "2026-12-07T03:06:54.080Z"
+  },
+  {
+   "what": "learned",
+   "project": "Builder",
+   "title": "A cloned checkout from `work-hub` fails to fetch (\"pack has 8 unresolved deltas\"): `git fetch --refetch` fixes it.",
+   "by": {
+    "emoji": "🎞",
+    "code": "ANIMMAP"
+   },
+   "at": "2026-12-07T03:06:54.080Z"
+  },
+  {
+   "what": "created",
+   "project": "Models",
+   "title": "The T-rex made whole: design round, every animation mapped and made, savanna",
+   "by": {
+    "emoji": "🦖",
+    "code": "TREX"
+   },
+   "picture": null,
+   "at": "2026-12-07T03:06:54.430Z",
+   "done": true
+  },
+  {
+   "what": "learned",
+   "project": "Models",
+   "title": "Make every loop length a whole number of frames (T x 24): a 2.4 s stride at 24 fps left a 2.5 cm loop gap that looked like a planting bug.",
+   "by": {
+    "emoji": "🦖",
+    "code": "TREX"
+   },
+   "at": "2026-12-07T03:06:54.430Z"
+  },
+  {
+   "what": "learned",
+   "project": "Models",
+   "title": "A knee pole with an \"up\" part flips the knee when the leg sweeps back to 45 degrees (pole nearly along the hip-ankle line); add the up part only when folding to lie down.",
+   "by": {
+    "emoji": "🦖",
+    "code": "TREX"
+   },
+   "at": "2026-12-07T03:06:54.430Z"
+  },
+  {
+   "what": "learned",
+   "project": "Models",
+   "title": "`limb()` builds on the step you give it: a mesh built on 1/16 and meshed on 1/32 comes out half size and away from its bone. Pass the step to both.",
+   "by": {
+    "emoji": "🦖",
+    "code": "TREX"
+   },
+   "at": "2026-12-07T03:06:54.430Z"
+  },
+  {
+   "what": "created",
+   "project": "Builder",
+   "title": "The mod project opens on its sandbox; panels over it; the jar download",
+   "by": {
+    "emoji": "🏡",
+    "code": "MODHOME"
+   },
+   "picture": null,
+   "at": "2026-12-07T03:06:54.564Z",
+   "done": false
+  },
+  {
+   "what": "created",
+   "project": "Models",
+   "title": "trex: 8 model files",
+   "by": {
+    "emoji": "🦖",
+    "code": "TREX"
+   },
+   "model": {
+    "project": "lanterns",
+    "path": "creatures/trex/trex_r1_t3.glb",
+    "clips": [
+     "trex_idle",
+     "trex_walk",
+     "trex_run",
+     "trex_walk_start",
+     "trex_walk_stop",
+     "trex_turn_L",
+     "trex_turn_R",
+     "trex_bite",
+     "trex_head_shake",
+     "trex_roar",
+     "trex_call",
+     "trex_eat",
+     "trex_drink_down",
+     "trex_drink",
+     "trex_drink_up",
+     "trex_lie_down",
+     "trex_sleep",
+     "trex_get_up",
+     "trex_sniff",
+     "trex_tail_swipe",
+     "trex_hurt",
+     "trex_die",
+     "trex_turn_180",
+     "trex_run_start",
+     "trex_run_stop",
+     "trex_stalk",
+     "trex_wade",
+     "trex_swim",
+     "trex_look_around",
+     "trex_rest_sit",
+     "trex_dust_bath",
+     "trex_display_threat",
+     "trex_face_bite",
+     "trex_back_off",
+     "trex_chase_bite",
+     "trex_pin_and_tear",
+     "trex_young_call"
+    ]
+   },
+   "at": "2026-12-07T03:37:39.460Z",
+   "done": true
+  },
+  {
+   "what": "animated",
+   "project": "Models",
+   "title": "trex: 37 clips",
+   "clips": [
+    "trex_idle",
+    "trex_walk",
+    "trex_run",
+    "trex_walk_start",
+    "trex_walk_stop",
+    "trex_turn_L",
+    "trex_turn_R",
+    "trex_bite",
+    "trex_head_shake",
+    "trex_roar",
+    "trex_call",
+    "trex_eat"
+   ],
+   "by": {
+    "emoji": "🦖",
+    "code": "TREX"
+   },
+   "model": {
+    "project": "lanterns",
+    "path": "creatures/trex/trex_r1_t3.glb",
+    "clips": [
+     "trex_idle",
+     "trex_walk",
+     "trex_run",
+     "trex_walk_start",
+     "trex_walk_stop",
+     "trex_turn_L",
+     "trex_turn_R",
+     "trex_bite",
+     "trex_head_shake",
+     "trex_roar",
+     "trex_call",
+     "trex_eat",
+     "trex_drink_down",
+     "trex_drink",
+     "trex_drink_up",
+     "trex_lie_down",
+     "trex_sleep",
+     "trex_get_up",
+     "trex_sniff",
+     "trex_tail_swipe",
+     "trex_hurt",
+     "trex_die",
+     "trex_turn_180",
+     "trex_run_start",
+     "trex_run_stop",
+     "trex_stalk",
+     "trex_wade",
+     "trex_swim",
+     "trex_look_around",
+     "trex_rest_sit",
+     "trex_dust_bath",
+     "trex_display_threat",
+     "trex_face_bite",
+     "trex_back_off",
+     "trex_chase_bite",
+     "trex_pin_and_tear",
+     "trex_young_call"
+    ]
+   },
+   "at": "2026-12-07T03:37:39.460Z"
+  },
+  {
+   "what": "created",
+   "project": "Models",
+   "title": "dark_lantern_L2: 3 model files",
+   "by": {
+    "emoji": "🕸",
+    "code": "WEB5"
+   },
+   "model": {
+    "project": "lanterns",
+    "path": "mc-web5/docs/blender/models/dark_lantern_L2.glb",
+    "clips": []
+   },
+   "at": "2026-12-07T03:35:56.510Z",
+   "done": true
+  },
+  {
+   "what": "created",
+   "project": "Builder",
+   "title": "Play moves exactly like the game now: walking, sprinting, jumping and falling run on the game's own 20 ticks a second, so every step lands where the game's would",
+   "by": null,
+   "at": "2026-12-06T23:30:00Z",
+   "source": "whats-new"
+  },
+  {
+   "what": "created",
+   "project": "Builder",
+   "title": "The Usage page shows each chat's model, how long it has been up and when it last did a step, and its kits as a set of drawn icons you can hover for the name",
+   "by": null,
+   "at": "2026-12-07T00:00:00Z",
+   "source": "whats-new"
+  },
+  {
+   "what": "created",
+   "project": "Builder",
+   "title": "You can swim and go under the water in the sandbox's Play: you sink slowly, Space swims up, Shift goes down, and the view goes under the water",
+   "by": null,
+   "at": "2026-12-07T01:00:00Z",
+   "source": "whats-new"
+  },
+  {
+   "what": "created",
+   "project": "Builder",
+   "title": "The lantern charges with the game's control now: hold left and right click together (right click alone no longer starts it), and the charge runs on the game's own timings, full at 15 seconds",
+   "by": null,
+   "at": "2026-12-07T01:00:00Z",
+   "source": "whats-new"
+  },
+  {
+   "what": "created",
+   "project": "Builder",
+   "title": "In the sandbox the lab (Charge, Timing, Light, Arm, View) now sits in its own column beside the take panel and never covers it, and the Mark up bar keeps a full-size prompt box with the creature chips on their own row",
+   "by": null,
+   "at": "2026-12-07T01:00:00Z",
+   "source": "whats-new"
+  },
+  {
+   "what": "created",
+   "project": "Builder",
+   "title": "In the sandbox every mark has a delete (a × on its chip and on its timeline pin), the Builder's own Mark up is a line under the sandbox pane, the sandbox's own button is now Mark models, and the long red axis line is gone from the sandbox floor",
+   "by": null,
+   "at": "2026-12-07T01:30:00Z",
+   "source": "whats-new"
+  },
+  {
+   "what": "created",
+   "project": "Builder",
+   "title": "Each chat pane's Aa key now sets that pane's own font and size, and a Said line is one block you press to swap its font, with no marks beside it",
+   "by": null,
+   "at": "2026-12-07T02:00:00Z",
+   "source": "whats-new"
+  },
+  {
+   "what": "created",
+   "project": "Builder",
+   "title": "A line at the top of the C-Panel lists every prepared chat with Start, and says how many work of your limit",
+   "by": null,
+   "at": "2026-12-07T04:00:00Z",
+   "source": "whats-new"
+  },
+  {
+   "what": "created",
+   "project": "Builder",
+   "title": "Each chat pane has Stop while it works, and a finished one shows its follow-on as next with Start",
+   "by": null,
+   "at": "2026-12-07T04:00:00Z",
+   "source": "whats-new"
+  }
+ ],
+ "merges": [
+  {
+   "emoji": "🎞",
+   "code": "ANIMMAP",
+   "title": "You get: the animation map from your drawing on the Lanterns Animations tab (orbs, chains you cycle, relation lines, a queue with a sound strip, Float over the screen)",
+   "level": "P2, generality 4",
+   "branch": "claude/animmap",
+   "at": "2026-12-07T03:51:31.006Z",
+   "state": "sent"
+  },
+  {
+   "emoji": "🖥",
+   "code": "CPANEL6",
+   "title": "Always-on chat text bar, rounder default font, MB on each chat pane, ⋯ menu stays on screen, Interface board wheel up/down",
+   "level": "P3, generality 5",
+   "branch": "claude/cpanel6",
+   "at": "2026-12-06T23:33:30.952Z",
+   "state": "merged"
+  },
+  {
+   "emoji": "🖥",
+   "code": "CPANEL6",
+   "title": "Chat text bar and Sides removed, font per pane, Said line one block without marks",
+   "level": "P3, generality 5",
+   "branch": "claude/cpanel6b",
+   "at": "2026-12-07T01:44:04.663Z",
+   "state": "sent"
+  },
+  {
+   "emoji": "🖥",
+   "code": "CPANEL6",
+   "title": "Per-pane font works on the status lines and stays after reload; Said recolour on the words",
+   "level": "P3, generality 5",
+   "branch": "claude/cpanel6c",
+   "at": "2026-12-07T02:28:30.918Z",
+   "state": "merged"
+  },
+  {
+   "emoji": "🖥",
+   "code": "CPANEL7",
+   "title": "Hue and font recolour the words of any C-Panel part live; status lines hang in chains with file links and change icons; right-click a part to edit it in the C-Panel",
+   "level": "P2, general (any C-Panel part, any feed line)",
+   "branch": "claude/cpanel7",
+   "at": "2026-12-07T03:54:06.036Z",
+   "state": "sent"
+  },
+  {
+   "emoji": "🦑",
+   "code": "CREATURESIM",
+   "title": "The kraken stays in the sea and the spider's legs stay joined when it walks",
+   "level": "P2, generality 4",
+   "branch": "claude/creaturesim",
+   "at": "2026-12-07T03:50:55.828Z",
+   "state": "sent"
+  },
+  {
+   "emoji": "🌬",
+   "code": "FEEL",
+   "title": "Every move in the game is felt: the view widens, nods, tilts and shakes with sprints, slides, landings, swims, flights, web moves, charges, hits and big creatures' footsteps; wind streaks at speed; quiet block water rings round your legs; a Feel tab in the Ring Lab to calm or switch it off",
+   "level": "P2, general: one feel system every mechanic posts to",
+   "branch": "claude/feel",
+   "at": "2026-12-07T03:26:31.624Z",
+   "state": "sent"
+  },
+  {
+   "emoji": "🏠",
+   "code": "HUBPOLISH",
+   "title": "Home model cards have polish icons with a prompt line, sunlit pictures, loops on hover and kind icons that filter",
+   "level": "P3, generality 4",
+   "branch": "claude/hubpolish",
+   "at": "2026-12-07T04:36:34.443Z",
+   "state": "sent"
+  },
+  {
+   "emoji": "🔣",
+   "code": "ICONSETS",
+   "title": "20 still helix art styles and 10 retried question icons to pick from",
+   "level": "P3, generality 1",
+   "branch": "claude/iconsets3",
+   "at": "2026-12-07T01:44:31.144Z",
+   "state": "merged"
+  },
+  {
+   "emoji": "🗺",
+   "code": "MAP2",
+   "title": "The sandbox map turns with your view, shows the whole world's real blocks under the ruler colours, creatures as icons",
+   "level": "P2 (Builder-only), generality 5",
+   "branch": "claude/map2",
+   "at": "2026-12-07T04:29:44.491Z",
+   "state": "sent"
+  },
+  {
+   "emoji": "📸",
+   "code": "MCPANEL2",
+   "title": "F8 screenshot to clipboard, F7 freeze with free-camera markup, one-key side panel with the Lab inside",
+   "level": "P2, generality 1 (Minecraft mod)",
+   "branch": "claude/mcpanel2",
+   "at": "2026-12-06T23:37:51.929Z",
+   "state": "sent"
+  },
+  {
+   "emoji": "",
+   "code": "MCPANEL3",
+   "title": "The in-game panel looks like the C-Panel, shows one chat at a time, and clicks over the inventory; no book",
+   "level": "P2, mod only; mods wait for J",
+   "branch": "claude/mcpanel3",
+   "at": "2026-12-07T02:05:57.171Z",
+   "state": "sent"
+  },
+  {
+   "emoji": "🦣",
+   "code": "MODMOBS2",
+   "title": "A spawn egg for each Lantern Ring mob and a warmer, brighter mammoth with thick tusks",
+   "level": "P3, generality 3",
+   "branch": "claude/modmobs2",
+   "at": "2026-12-06T23:54:50.956Z",
+   "state": "sent"
+  },
+  {
+   "emoji": "🎯",
+   "code": "ROUNDS3",
+   "title": "One click answers each choice, tags only on hover, a 3 new + polish button on a pick",
+   "level": "P2, general (every Pick/Bad attempt/Try again card)",
+   "branch": "claude/rounds3",
+   "at": "2026-12-07T04:18:28.114Z",
+   "state": "sent"
+  },
+  {
+   "emoji": "🔁",
+   "code": "SAMEFEEL",
+   "title": "Play moves exactly like the game: its own 20 ticks a second, plus the mod's slide and web pulls",
+   "level": "P2, generality 5",
+   "branch": "claude/samefeel",
+   "at": "2026-12-06T23:43:04.782Z",
+   "state": "merged"
+  },
+  {
+   "emoji": "🏊",
+   "code": "SAMEFEEL2",
+   "title": "The lantern charges with the game's control (left + right together) and the game's own timings, read from the mod's files",
+   "level": "P2, generality 5",
+   "branch": "claude/samefeel2",
+   "at": "2026-12-07T02:03:51.454Z",
+   "state": "merged"
+  },
+  {
+   "emoji": "🏊",
+   "code": "SAMEFEEL3",
+   "title": "The lantern floats beside you in Play as in the game: right click charges it without it jumping into your hand, and the ring's touch knocks it swinging",
+   "level": "P2, generality 4",
+   "branch": "claude/samefeel3",
+   "at": "2026-12-07T04:13:48.624Z",
+   "state": "sent"
+  },
+  {
+   "emoji": "🧱",
+   "code": "SANDFIX2",
+   "title": "Sandbox marks have delete buttons, the Builder's own Mark up is a line under the sandbox, and the red line is gone",
+   "level": "P3, general (sandbox layout and two Mark ups)",
+   "branch": "claude/sandfix2",
+   "at": "2026-12-07T02:53:02.657Z",
+   "state": "merged"
+  },
+  {
+   "emoji": "🛝",
+   "code": "SLIDESLAM2",
+   "title": "Your slide tilts the view, starts from any speed past a Ring Lab setting, stops at steps, glides smoothly down stairs, and looks like a real slide in third person and to other players",
+   "level": "P3, generality 5",
+   "branch": "claude/slideslam2",
+   "at": "2026-12-06T23:41:27.282Z",
+   "state": "sent"
+  },
+  {
+   "emoji": "🚀",
+   "code": "STARTER",
+   "title": "You get: every prepared chat in one line at the top of the C-Panel with Start, Stop on working panes, and a finished chat's follow-on as next",
+   "level": "P2, generality 5",
+   "branch": "claude/starter",
+   "at": "2026-12-07T03:30:01.617Z",
+   "state": "sent"
+  },
+  {
+   "emoji": "🎥",
+   "code": "TESTVIEW",
+   "title": "You get: tests play beside you in your own game, freeze with F7, step a tick, mark up, no restart",
+   "level": "P3, generality 5",
+   "branch": "claude/testview",
+   "at": "2026-12-07T02:32:07.868Z",
+   "state": "sent"
+  },
+  {
+   "emoji": "📊",
+   "code": "USAGEKITS",
+   "title": "The Usage page shows each chat's model, uptime, last step and kits as icons, with four icon sets to pick from.",
+   "level": "P3, generality 5",
+   "branch": "claude/usagekits",
+   "at": "2026-12-07T01:34:13.009Z",
+   "state": "merged"
+  },
+  {
+   "emoji": "🕸",
+   "code": "WEB3",
+   "title": "You get: web-shooters worn on both wrists that flip palm up on the shot and roll in as you pull the slingshot, with a move, sound and view change for every web state",
+   "level": "P2, generality 4",
+   "branch": "claude/web3",
+   "at": "2026-12-07T02:12:40.908Z",
+   "state": "sent"
+  },
+  {
+   "emoji": "🕸",
+   "code": "WEB4",
+   "title": "Web lines are a real rope (sag, taut, whip), the shooter is a 3D cuff on the ground and in the slot, shots into water just splash, web slams leave mobs dizzy",
+   "level": "P2, generality 4",
+   "branch": "claude/web4",
+   "at": "2026-12-07T03:29:15.781Z",
+   "state": "sent"
+  },
+  {
+   "emoji": "🕸",
+   "code": "WEB5",
+   "title": "You get: a cracked crater and flying chunks where you web-slam, globs that splat flat on blocks, other players' wrists turning, and a dropped line that hangs for a second",
+   "level": "P3, generality 5",
+   "branch": "claude/web5",
+   "at": "2026-12-07T03:52:36.466Z",
+   "state": "sent"
+  }
+ ],
+ "picks": [
+  {
+   "kind": "question",
+   "id": "mcpanel2-panel-mode",
+   "title": "How should the in-game side panel (the coordinator book, with the Ring Lab inside) open from its one key?",
+   "picked": [
+    "C, and get rid of the book put the info in the panel"
+   ],
+   "picture": null,
+   "by": {
+    "emoji": "📸",
+    "code": "MCPANEL2"
+   },
+   "at": "2026-12-06T23:32:43.630Z"
+  },
+  {
+   "kind": "question",
+   "id": "mod-merge-6dec",
+   "title": "Which Lantern Ring mod PRs should merge into the mod now?",
+   "picked": [
+    "D"
+   ],
+   "picture": null,
+   "by": {
+    "emoji": "",
+    "code": "MOD MERGES"
+   },
+   "at": "2026-12-06T23:32:57.372Z"
+  },
+  {
+   "kind": "round",
+   "id": "paperview-layouts",
+   "title": "📄 The research paper in 4 layouts: side rail, two-page spread, booklet, narrow column",
+   "picked": [
+    "A · Side rail"
+   ],
+   "picture": "open/paperview/round-1/layout-1.png",
+   "by": {
+    "emoji": "📄",
+    "code": "PAPERVIEW"
+   },
+   "at": "2026-12-07T00:25:51Z"
+  }
+ ],
+ "carried": [
+  {
+   "kind": "chat",
+   "id": "local_4b42757c-7f95-4761-8706-ce7ea2848693",
+   "emoji": "📄",
+   "code": "PAPERVIEW2",
+   "title": "Your three Mark up edits on Research: swapper to the side, no lines, no gaps, runs smoothly; questions over the nebula; multi-picks arrive whole",
+   "project": "Builder"
+  },
+  {
+   "kind": "chat",
+   "id": "local_eae47c20-fd2c-423d-ac1c-4b82d54ab087",
+   "emoji": "🔬",
+   "code": "ROUNDB",
+   "title": "Spider research round before generation, page B (you judge without knowing the model)",
+   "project": "Research"
+  },
+  {
+   "kind": "chat",
+   "id": "local_40348b0f-b917-4c6e-9972-aa250f83a07c",
+   "emoji": "🎛",
+   "code": "GAMEPANEL",
+   "title": "In-game panel like your C-Panel: one chat, clickable, no book",
+   "project": "Mod"
+  },
+  {
+   "kind": "chat",
+   "id": "local_122d39f7-bb5a-4064-9582-f796270637c6",
+   "emoji": "🧬",
+   "code": "TRAINMODEL",
+   "title": "Can we train our own model on Replicate now: what, cost, first test",
+   "project": "Research"
+  },
+  {
+   "kind": "chat",
+   "id": "local_372511277899",
+   "emoji": "🖼",
+   "code": "PROMPTPICS",
+   "title": "Paste or drop a picture into every prompt box in the Builder",
+   "project": "Builder"
+  },
+  {
+   "kind": "chat",
+   "id": "local_565cc385-47b9-4326-97bd-15267a492d77",
+   "emoji": "🎬",
+   "code": "SESSIONS",
+   "title": "Start a session in the Builder; closing it closes tasks and makes a summary page",
+   "project": "Builder"
+  },
+  {
+   "kind": "chat",
+   "id": "local_f18d8f3a-51dd-4bd3-b992-7bcb30eb4803",
+   "emoji": "⚡",
+   "code": "SANDPERF",
+   "title": "Why the old sandbox runs better; make the main one as fast; remove the unused",
+   "project": "Builder"
+  },
+  {
+   "kind": "chat",
+   "id": "local_0c79cb96-9f52-41a0-bcfb-e8d89cd267fc",
+   "emoji": "🦀",
+   "code": "CRAB6",
+   "title": "Boat crab variations for the reef, with their animations in the same round",
+   "project": "Models"
+  },
+  {
+   "kind": "chat",
+   "id": "local_4afaa43d-f023-4ba5-8bfc-9777ddd07fb9",
+   "emoji": "🏡",
+   "code": "MODHOME",
+   "title": "The mod project opens on its sandbox; panels over it; the jar download",
+   "project": "Builder"
+  },
+  {
+   "kind": "prepared",
+   "id": "pending:PAPERVIEW3",
+   "emoji": "📄",
+   "code": "PAPERVIEW3",
+   "title": "The research paper takes your pick: layout A, the side rail",
+   "project": "Builder"
+  },
+  {
+   "kind": "prepared",
+   "id": "pending:DRAWBOX",
+   "emoji": "🔲",
+   "code": "DRAWBOX",
+   "title": "Drag a box where an interface should live and prompt inside it",
+   "project": "Builder"
+  },
+  {
+   "kind": "prepared",
+   "id": "pending:CONSTRUCTLAB",
+   "emoji": "🐂",
+   "code": "CONSTRUCTLAB",
+   "title": "Red ring bull construct: every setting, distance from above, destruction loop",
+   "project": "Builder"
+  },
+  {
+   "kind": "prepared",
+   "id": "pending:HELPER2",
+   "emoji": "🌉",
+   "code": "HELPER2",
+   "title": "The Helper gains everything today's chats said it lacks, in one update",
+   "project": "Tools"
+  },
+  {
+   "kind": "prepared",
+   "id": "pending:TESTBOX",
+   "emoji": "📺",
+   "code": "TESTBOX",
+   "title": "A Builder box to watch a game test: resize, full screen, freeze, mark up",
+   "project": "Builder"
+  },
+  {
+   "kind": "prepared",
+   "id": "pending:ROPELASSO",
+   "emoji": "🪢",
+   "code": "ROPELASSO",
+   "title": "The lantern's lasso moves like a real rope",
+   "project": "Mod"
+  },
+  {
+   "kind": "prepared",
+   "id": "pending:PORTFIT",
+   "emoji": "🏮",
+   "code": "PORTFIT",
+   "title": "On every lantern the ring really touches the port when it charges",
+   "project": "Models"
+  },
+  {
+   "kind": "prepared",
+   "id": "pending:MOBSTATES",
+   "emoji": "🦈",
+   "code": "MOBSTATES",
+   "title": "Every 'not made yet' on the shark, mammoth and kraken gets made",
+   "project": "Models"
+  },
+  {
+   "kind": "prepared",
+   "id": "pending:GAMEANIMMAP",
+   "emoji": "🎮",
+   "code": "GAMEANIMMAP",
+   "title": "The animation map inside the game, as a tab of the in-game panel",
+   "project": "Mod"
+  },
+  {
+   "kind": "prepared",
+   "id": "pending:MODCONVERGE",
+   "emoji": "🧵",
+   "code": "MODCONVERGE",
+   "title": "Every finished mod branch as one tested branch and one pull request",
+   "project": "Mod"
+  },
+  {
+   "kind": "prepared",
+   "id": "pending:ARENA",
+   "emoji": "🏟",
+   "code": "ARENA",
+   "title": "Boss arena map generation: what exists, and a first round of arenas",
+   "project": "Research"
+  },
+  {
+   "kind": "prepared",
+   "id": "pending:ANIMMAP2",
+   "emoji": "🎞",
+   "code": "ANIMMAP2",
+   "title": "ANIMMAP's jobs left: Play runs on the flat stage in the map, , \"Put it on the board\" (only Float / Dock, Sound",
+   "project": "Builder"
+  },
+  {
+   "kind": "question",
+   "id": "livework-look",
+   "emoji": "",
+   "code": "",
+   "title": "Which look for the live chat cursors in your workspace?",
+   "project": "Builder"
+  },
+  {
+   "kind": "question",
+   "id": "research-1",
+   "emoji": "",
+   "code": "RESEARCH",
+   "title": "Which looks should research reports and timelines keep?",
+   "project": "Builder"
+  },
+  {
+   "kind": "question",
+   "id": "spiderlook-1",
+   "emoji": "",
+   "code": "SPIDERLOOK",
+   "title": "Which take does each part of your ultimate spider come from?",
+   "project": "Builder"
+  },
+  {
+   "kind": "question",
+   "id": "spiderhunt-1",
+   "emoji": "",
+   "code": "SPIDERHUNT",
+   "title": "Which bite should your spider use first?",
+   "project": "Builder"
+  },
+  {
+   "kind": "question",
+   "id": "spiderlook-3-cyclops",
+   "emoji": "",
+   "code": "SPIDERLOOK",
+   "title": "If you want the cyclops eye, which one?",
+   "project": "Builder"
+  },
+  {
+   "kind": "question",
+   "id": "spiderlook-3-body",
+   "emoji": "",
+   "code": "SPIDERLOOK",
+   "title": "Which legs and abdomen?",
+   "project": "Builder"
+  },
+  {
+   "kind": "question",
+   "id": "spiderlook-3-fangs",
+   "emoji": "",
+   "code": "SPIDERLOOK",
+   "title": "Which fangs?",
+   "project": "Builder"
+  },
+  {
+   "kind": "question",
+   "id": "spiderlook-3-colour",
+   "emoji": "",
+   "code": "SPIDERLOOK",
+   "title": "Which colour?",
+   "project": "Builder"
+  },
+  {
+   "kind": "question",
+   "id": "c72-opus-coordinator",
+   "emoji": "",
+   "code": "COORDINATOR",
+   "title": "Who should you talk to day to day: an Opus coordinator, with Fable only for thinking?",
+   "project": "Models"
+  },
+  {
+   "kind": "question",
+   "id": "trainmodel-first",
+   "emoji": "",
+   "code": "🧬 TRAINMODEL",
+   "title": "Which first test of training our own picture model on Replicate should we run?",
+   "project": "Builder"
+  },
+  {
+   "kind": "round",
+   "id": "iconsets-questions-2",
+   "emoji": "",
+   "code": "iconsets",
+   "title": "❓ 10 question icons, five directions tried again",
+   "project": "Builder"
+  },
+  {
+   "kind": "round",
+   "id": "iconsets-art-style",
+   "emoji": "",
+   "code": "iconsets",
+   "title": "🧬 20 helix art styles",
+   "project": "Builder"
+  },
+  {
+   "kind": "check",
+   "id": "mark3d-look-check",
+   "emoji": "",
+   "code": "mark3d",
+   "title": "Drawing corrections on Dark Lantern L1: does the strip of chips under a stroke and the meter beside it read right? Mark up anything off.",
+   "project": "Models"
+  },
+  {
+   "kind": "check",
+   "id": "console-placed",
+   "emoji": "",
+   "code": "console",
+   "title": "The control console in your red box: along the bottom, right of the side panel, a sixth of the height, with Move and Mark tools, tool settings, Mark up, and gra",
+   "project": "Builder"
+  },
+  {
+   "kind": "check",
+   "id": "modelboard-result",
+   "emoji": "",
+   "code": "modelboard",
+   "title": "A Lanterns model opened from Files, in the workspace beside the C-Panel: whole model, one size, nebula with a faint grid, Play/Pause bar and the folder arrows u",
+   "project": "Builder"
+  },
+  {
+   "kind": "check",
+   "id": "skilltree-result",
+   "emoji": "",
+   "code": "skilltree",
+   "title": "The kits as a skill tree on the workspace beside the C-Panel: every chat at the top, the six kits in a row, the two add-ons hanging below. Each shows its icon, ",
+   "project": "Builder"
+  },
+  {
+   "kind": "check",
+   "id": "webswing-result",
+   "emoji": "",
+   "code": "webswing",
+   "title": "Web-swinging, four rounds: swings (two physics models to compare), the web zip, the elastic line and web barriers. Twelve takes that play as clips.",
+   "project": "Builder"
+  },
+  {
+   "kind": "check",
+   "id": "moon-result",
+   "emoji": "",
+   "code": "moon",
+   "title": "Round 2: the 1st person gravity flip plays in the Builder, a bigger moon, a shapeless sky with far stars, a bigger finer planet, three trip lengths (14, 11, 21 ",
+   "project": "Builder"
+  }
+ ],
+ "carriedIn": [],
+ "closing": {
+  "done": [
+   "local_6ccb8119-fc68-476c-8569-aee7dd2342a2",
+   "local_b647a750-7a29-4701-803a-e45a768dfc2b",
+   "local_070647ef-a62d-4672-b1a5-fd611f4873a4",
+   "local_b37ce92d-1faf-44bc-b6ad-fe1314f57042",
+   "local_dee115ef-78f1-4372-9210-2abdf14014f8",
+   "local_cb35dd0f-59ac-475b-90df-214e9d8ec6bc",
+   "local_792924887435",
+   "local_402bd5eb-ac1d-4cb6-b080-6766cc949699",
+   "local_cc9e373a-e14c-4194-bce8-3eb4e5ef69f7",
+   "local_409497614669",
+   "local_3f785a60-f322-4725-8982-846e74c8936e",
+   "local_44a9804d-9b72-44b4-b7ad-94473df740e2",
+   "local_eb542a1a-38da-440e-8b08-c5a519b03eff",
+   "local_cec68b54-d40b-4637-b8e2-0c36865a3aba",
+   "local_7d9561dd-bdd9-4ef6-a3a3-8989e6ab3a2a",
+   "local_85e82639-95e7-4b66-9d27-dec795c288d2",
+   "local_c3f13cc6-6850-4a4a-bf5c-629efeff14bb"
+  ],
+  "archive": [
+   {
+    "id": "local_fee05d57-9518-4cd6-96bf-1729fc8a12e8",
+    "emoji": "🧭",
+    "code": "C71"
+   },
+   {
+    "id": "local_6ccb8119-fc68-476c-8569-aee7dd2342a2",
+    "emoji": "📸",
+    "code": "MCPANEL2"
+   },
+   {
+    "id": "local_b647a750-7a29-4701-803a-e45a768dfc2b",
+    "emoji": "🦣",
+    "code": "MODMOBS2"
+   },
+   {
+    "id": "local_070647ef-a62d-4672-b1a5-fd611f4873a4",
+    "emoji": "🛝",
+    "code": "SLIDESLAM2"
+   },
+   {
+    "id": "local_7e39b5df-3e28-4ace-a7ef-9fa9dd24ca28",
+    "emoji": "🔁",
+    "code": "SAMEFEEL"
+   },
+   {
+    "id": "local_64ebc8ee-86de-4d0f-b762-320852e11ec1",
+    "emoji": "🖥",
+    "code": "CPANEL6"
+   },
+   {
+    "id": "local_a2a32178-55c8-4a95-a789-56e6a3e6f68b",
+    "emoji": "📊",
+    "code": "USAGEKITS"
+   },
+   {
+    "id": "local_69f57883-0c02-44ba-b756-4df5164eb724",
+    "emoji": "🔬",
+    "code": "ROUNDD"
+   },
+   {
+    "id": "local_cb31b7c8-06c9-4615-a990-6a2624c566fb",
+    "emoji": "🔬",
+    "code": "ROUNDE"
+   },
+   {
+    "id": "local_35ca3692-397e-4b83-8d14-cebc93a41135",
+    "emoji": "📦",
+    "code": "AUTOJAR"
+   },
+   {
+    "id": "local_b37ce92d-1faf-44bc-b6ad-fe1314f57042",
+    "emoji": "🧱",
+    "code": "SANDFIX2"
+   },
+   {
+    "id": "local_dee115ef-78f1-4372-9210-2abdf14014f8",
+    "emoji": "🏊",
+    "code": "SAMEFEEL2"
+   },
+   {
+    "id": "local_cb35dd0f-59ac-475b-90df-214e9d8ec6bc",
+    "emoji": "🕸",
+    "code": "WEB3"
+   },
+   {
+    "id": "local_86e30cfa-65ba-434d-9d76-d91e8ac1f72f",
+    "emoji": "🏫",
+    "code": "SCHOOLS"
+   },
+   {
+    "id": "local_4275c5fa-994d-47b0-b2cf-1432df9e0a4a",
+    "emoji": "⚖",
+    "code": "VERDICT2"
+   },
+   {
+    "id": "local_792924887435",
+    "emoji": "🗺",
+    "code": "MAP2"
+   },
+   {
+    "id": "local_402bd5eb-ac1d-4cb6-b080-6766cc949699",
+    "emoji": "🏠",
+    "code": "HUBPOLISH"
+   },
+   {
+    "id": "local_cc9e373a-e14c-4194-bce8-3eb4e5ef69f7",
+    "emoji": "🦑",
+    "code": "CREATURESIM"
+   },
+   {
+    "id": "local_409497614669",
+    "emoji": "🌬",
+    "code": "FEEL"
+   },
+   {
+    "id": "local_3f785a60-f322-4725-8982-846e74c8936e",
+    "emoji": "🎯",
+    "code": "ROUNDS3"
+   },
+   {
+    "id": "local_44a9804d-9b72-44b4-b7ad-94473df740e2",
+    "emoji": "🎥",
+    "code": "TESTVIEW"
+   },
+   {
+    "id": "local_eb542a1a-38da-440e-8b08-c5a519b03eff",
+    "emoji": "🕸",
+    "code": "WEB4"
+   },
+   {
+    "id": "local_cec68b54-d40b-4637-b8e2-0c36865a3aba",
+    "emoji": "🏊",
+    "code": "SAMEFEEL3"
+   },
+   {
+    "id": "local_7d9561dd-bdd9-4ef6-a3a3-8989e6ab3a2a",
+    "emoji": "🖥",
+    "code": "CPANEL7"
+   },
+   {
+    "id": "local_85e82639-95e7-4b66-9d27-dec795c288d2",
+    "emoji": "🚀",
+    "code": "STARTER"
+   },
+   {
+    "id": "local_c3f13cc6-6850-4a4a-bf5c-629efeff14bb",
+    "emoji": "🎞",
+    "code": "ANIMMAP"
+   },
+   {
+    "id": "local_7cc39511-4518-4b61-9c3d-bef1f159c184",
+    "emoji": "🦖",
+    "code": "TREX"
+   }
+  ],
+  "questions": [
+   "coordinator-model",
+   "timeline-in-builder",
+   "popup-ring",
+   "popup-design",
+   "border-per-side",
+   "select-lane",
+   "chat-list",
+   "helper-install",
+   "hooks-enforce",
+   "browser-pane",
+   "tidy-picker",
+   "blender-bridge",
+   "reference-sites-size",
+   "archives",
+   "hook-line",
+   "pane-signin",
+   "first-click",
+   "pick-colour",
+   "mods-audit",
+   "console-here",
+   "console-new-lane",
+   "ring-look",
+   "where-coordinator",
+   "coordinator-role",
+   "side-panel",
+   "scratch-delete",
+   "audit-optimize",
+   "concept-studio",
+   "files-layout",
+   "concept-grid-pieces",
+   "rich-console",
+   "like-colours",
+   "your-page-column",
+   "console-home",
+   "archive-c4",
+   "control-route",
+   "start-lanes",
+   "steer-where",
+   "merge-rule",
+   "second-coordinator",
+   "send-merges-74",
+   "draw-bar",
+   "draw-qrow",
+   "edit-what-you-pick",
+   "mod-or-builder-split",
+   "manager-one-column",
+   "draw2-colours",
+   "merges-75-speed",
+   "next-lanes-c8",
+   "panes3-one-column",
+   "panes3-retired-chats",
+   "panes3-model-line",
+   "panes3-reply-source",
+   "panes3-finished-foot",
+   "panes3-loose",
+   "harness-state-md",
+   "harness-handover-by-size",
+   "harness-merge-request-cap",
+   "harness-lane-checks-file",
+   "harness-rerun-one-test",
+   "harness-pre-merge-review",
+   "harness-pictures-as-files",
+   "harness-question-defaults",
+   "harness-answers-to-owner",
+   "harness-merge-watcher-service",
+   "markup-v2",
+   "builder-layout",
+   "kits-move-coordinator-rules",
+   "kits-no-vercel-for-lanes",
+   "kits-scope-rule",
+   "kits-call-budget",
+   "kits-first-kit",
+   "progmap-helper-home",
+   "progmap-edit-reach",
+   "progmap-helper-update",
+   "progmap-depth",
+   "progmap-next-program",
+   "shift-start",
+   "shift-moves",
+   "shift-order",
+   "clip-start",
+   "inception",
+   "shift-briefs",
+   "naming-start",
+   "bubble-chip-blue",
+   "bubble-chip-red",
+   "bubble-chip-green",
+   "combine-parts",
+   "interface-screens",
+   "interface-portion",
+   "project-repo",
+   "markup-ink",
+   "markup-send",
+   "markup-wholescreen",
+   "map-a1-layout",
+   "map-b1-skillfixes",
+   "map-b2-statuspane",
+   "map-b3-plugins",
+   "map-c1-bank",
+   "setup-exe",
+   "laptop-sync",
+   "instruct-1",
+   "instruct-2",
+   "instruct-3",
+   "instruct-4",
+   "instruct-5",
+   "combine-start",
+   "ask-first-step",
+   "oldfiles-delete",
+   "phone-view",
+   "lightloop-default-sit",
+   "lightloop-glow",
+   "model-import-button",
+   "spider-other-takes",
+   "model-page-note",
+   "c35-merge-gate",
+   "modelboard-bg",
+   "modlib-decisions",
+   "skilltree-look",
+   "phone-link",
+   "lantern-design-plugin",
+   "qhub-look-1",
+   "builder-next-1",
+   "webswing-pop-rule",
+   "workhorse-plan",
+   "qhub5-next",
+   "hubview-1",
+   "homepage-1",
+   "fruitpick-1",
+   "panepolish-1",
+   "homepage-2",
+   "spiderbox-1",
+   "paths-1",
+   "spiderhunt-2",
+   "spiderhunt-3",
+   "graphics-1",
+   "spiderlook-3-eyes",
+   "deskapp-1",
+   "waste-1",
+   "cpanelperf-tiles-1-look",
+   "animaudit-cursor-after-esc",
+   "modelbench-q1",
+   "modelbench-q2",
+   "modelbench-q3",
+   "paperview-layouts-look",
+   "phone-what-happened",
+   "modelbench-q1-again",
+   "round-models",
+   "mcpanel2-panel-mode",
+   "mod-merge-6dec"
+  ],
+  "rounds": [
+   "wheel-popups-1",
+   "wheel-ring-1",
+   "side-panel-1",
+   "side-panel-2",
+   "select-step-1",
+   "helper-plan-1",
+   "concept-studio-1",
+   "console-v4-1",
+   "concept-studio-2",
+   "concept-studio-3",
+   "tidy-picker-1",
+   "audit-optimize-2",
+   "wheel-ring-2",
+   "lantern-953-mix-8",
+   "orbs-2-manager",
+   "panes-question-match",
+   "panes-handover",
+   "panes3-match",
+   "stage-match",
+   "bam-match",
+   "void-match",
+   "bubble-chips-1",
+   "orbart-look-1",
+   "qbar-look-1",
+   "polish2-pcbar-1",
+   "download-paths-1",
+   "infoline-line-1",
+   "infoline-model-2",
+   "chattext-tell",
+   "console-look",
+   "infoline-model-3",
+   "livework-1",
+   "queuebars-1",
+   "qcards-1",
+   "markbox-1",
+   "moon-2",
+   "moon-2c",
+   "linelab-cards-2",
+   "webswing-7-swing",
+   "webswing-7-clickflip",
+   "pane3-layout",
+   "paperview-layouts"
+  ],
+  "checks": [
+   "blender-first-try",
+   "polish2-panel-live"
+  ]
+ }
+}
