@@ -5,11 +5,12 @@
  * How the Models cards look: one of four styles (none pink; Glass is the default), their corner roundness and the
  * grid's card size, each slider in 1 px steps, kept in this browser for this person. Import-free (tests load it in Node).
  */
+/* 🏠 HUBPOLISH item 3 (J, 7 Dec 00:40): the description lines under the looks are gone; the names say it. */
 export const CARD_STYLES = [
-  { id: "glass", label: "Glass", hint: "Thin edge, a dark glass card, the name under the picture" },
-  { id: "poster", label: "Poster", hint: "The picture fills the card; the name sits on it at the bottom" },
-  { id: "lamp", label: "Lamp", hint: "The model stands in a warm lantern glow; the edge lights on hover" },
-  { id: "bare", label: "Bare", hint: "No card at all: the model and its name on the nebula" },
+  { id: "glass", label: "Glass" },
+  { id: "poster", label: "Poster" },
+  { id: "lamp", label: "Lamp" },
+  { id: "bare", label: "Bare" },
 ] as const;
 export type CardStyle = (typeof CARD_STYLES)[number]["id"];
 export type CardLook = { style: CardStyle; round: number; size: number };
