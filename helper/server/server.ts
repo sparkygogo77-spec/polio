@@ -94,6 +94,7 @@ import { tuneAsksAfter, tuneDirFor, tuneReply } from "./tune.ts";
 import { answerPick, MOB_MAX_BODY, openPicks, startMob } from "./mobmaker.ts";
 import { answerLanes, archiveLanes, askLanes, costFor, downloadFileAt, downloadHeaders, lanesFileAt, lanesFileHeaders, nameLanes, pressLanes, readLanes, readMarks, type LanesFiles } from "./lanes.ts";
 import { MARKUP_MAX_BODY } from "./markup.ts";
+import { DOORS, PRESS_EXTRA, jarFileAt, jarsDirDefault, readJarsIndex, readJarswapLog, readRunning, readTestRun, readTestRuns, startLane, stopLane, testFrameAt, testviewDirFor, type AgentsLister, type Opener } from "./bridge.ts";
 import { readScenes, saveScene, SCENE_MAX_BODY } from "./scenes.ts";
 import { handlePack } from "../pack/route.ts";
 import { benchRoute } from "./bench.ts";
@@ -159,6 +160,8 @@ export async function startHelperServer(opts: {
   pc?: PcReader;
   /** Which Helper this is (helper/install/version.ts); GET /health says it, so an old one shows. */
   installed?: { version: string | null; commit: string | null };
+  /** 🌉 HELPER2: LanternLive\jars (default under Documents), and a test's stand-ins for opening a start link and listing the app's chats. */
+  jarsDir?: string; opener?: Opener; agentsLister?: AgentsLister;
   /** This install taking itself off the PC; without it (a helper run from a work folder) /remove says so. */
   remove?: SelfRemover;
   /** 📁 CPFILES: a test's stand-ins: the home Lanterns is looked for under, Blender (null = none), the cache, the run. */
@@ -252,6 +255,24 @@ export async function startHelperServer(opts: {
       return void createReadStream(at.file).on("error", () => res.destroy()).pipe(res);
     }
 
+    // 🌉 HELPER2 (🏡 MODHOME): one built jar from LanternLive\jars, always as an attachment (a link sends no Origin).
+    if (method === "GET" && path.startsWith("/jars/") && path !== "/jars/log") {
+      let name = "";
+      try { name = decodeURIComponent(path.slice("/jars/".length)); } catch { /* a broken escape: no such jar */ }
+      const at = jarFileAt(opts.jarsDir ?? jarsDirDefault(), name);
+      if (!at) return refuse(res, 404, "no such jar");
+      res.writeHead(200, { ...downloadHeaders({ type: "application/java-archive", size: at.size, name: at.name }), ...(who === "builder" ? { "access-control-allow-origin": builder, vary: "Origin" } : {}) });
+      return void createReadStream(at.path).on("error", () => res.destroy()).pipe(res);
+    }
+    // 🌉 HELPER2 (📺 TESTVIEW): one recorded frame of a test run (an <img> sends no Origin).
+    if (method === "GET" && /^\/testview\/runs\/[^/]+\/frame\/\d+$/.test(path)) {
+      const [, , , id = "", , n = ""] = path.split("/");
+      const at = opts.lanes ? testFrameAt(testviewDirFor(opts.lanes.file), id, n) : null;
+      if (!at) return refuse(res, 404, "no such frame");
+      res.writeHead(200, { ...lanesFileHeaders("image/jpeg", builder), "content-length": String(at.size), ...(who === "builder" ? { "access-control-allow-origin": builder, vary: "Origin" } : {}) });
+      return void createReadStream(at.path).on("error", () => res.destroy()).pipe(res);
+    }
+
     // 📥 DOWNLOAD: a chat's finished file, only one named on a row's `files` list, under handovers/open/, always as an attachment.
     if (method === "GET" && path.startsWith("/lanes/download/")) {
       let rel = "";
@@ -296,6 +317,27 @@ export async function startHelperServer(opts: {
         }
         return send(res, 405, { ok: false, error: stop ? "POST" : "GET" }, cors);
       }
+      /* 🌉 HELPER2: the doors today's chats asked for (bridge.ts): jars, start / stop / running, test runs. */
+      if (path === "/jars" || path === "/jars/log" || path === "/lanes/running" || path === "/testview/runs" || path.startsWith("/testview/runs/")) {
+        if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": "GET", "access-control-max-age": "600" }); return res.end(); }
+        if (method !== "GET") return send(res, 405, { ok: false, error: "GET" }, cors);
+        if (path === "/jars") { const j = readJarsIndex(opts.jarsDir ?? jarsDirDefault()); return send(res, j.status, j.body, cors); }
+        if (path === "/lanes/running") { const r = await readRunning(opts.agentsLister); return send(res, r.ok ? 200 : r.status, r, cors); }
+        if (!opts.lanes) return send(res, 404, { ok: false, error: "this helper has no Pleo folder" }, cors);
+        if (path === "/jars/log") { const r = readJarswapLog(dirname(opts.lanes.file)); return send(res, r.ok ? 200 : r.status, r, cors); }
+        if (path === "/testview/runs") return send(res, 200, readTestRuns(testviewDirFor(opts.lanes.file)), cors);
+        const r = readTestRun(testviewDirFor(opts.lanes.file), path.slice("/testview/runs/".length));
+        return send(res, r.ok ? 200 : r.status, r, cors);
+      }
+      if (path === "/lanes/start" || path === "/lanes/stop") {
+        if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": "POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); }
+        if (method !== "POST") return send(res, 405, { ok: false, error: "POST" }, cors);
+        if (!opts.lanes) return send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
+        let sb: unknown;
+        try { sb = await body(req); } catch (e) { return send(res, 400, { ok: false, error: String((e as Error).message) }, cors); }
+        const r = path === "/lanes/start" ? await startLane(opts.lanes.file, sb, opts.opener) : stopLane(opts.lanes.file, sb);
+        return send(res, r.ok ? 200 : r.status, r, cors);
+      }
       const WRITES = ["/lanes/answer", "/lanes/ask", "/lanes/archive", "/lanes/press", "/lanes/name", "/lanes/tune", "/lanes/scene"];
       if (WRITES.includes(path) && method === "OPTIONS") {
         res.writeHead(204, { ...cors, "access-control-allow-methods": "POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" });
@@ -335,7 +377,7 @@ export async function startHelperServer(opts: {
         return send(res, 405, { ok: false, error: "no such mobmaker door" }, cors);
       }
       if (path === "/feed/status" && method === "GET") return send(res, 200, opts.feed ? { ok: true, ...opts.feed.status() } : { ok: false, error: "this Helper does not send the feed" }, cors);
-      if (path === "/health" && method === "GET") return send(res, 200, { helper: true, paired: opts.pairing.paired, version: opts.installed?.version ?? null, commit: opts.installed?.commit ?? null }, cors);
+      if (path === "/health" && method === "GET") return send(res, 200, { helper: true, paired: opts.pairing.paired, version: opts.installed?.version ?? null, commit: opts.installed?.commit ?? null, doors: DOORS, presses: PRESS_EXTRA }, cors);
       if (path === "/lanes" && method === "GET") return send(res, 200, opts.lanes ? readLanes(opts.lanes) : { feed: null, beats: [], now: Date.now() }, cors);
       /* 🌱 GROW: the coordinator's grouping of J's Mark up sends, read-only. */
       if (path === "/lanes/marks" && method === "GET") {
