@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-07T02:00:00Z",
+  "added": [
+    {
+      "words": "Each chat pane's Aa key now sets that pane's own font and size, and a Said line is one block you press to swap its font, with no marks beside it",
+      "where": "[data-chat-text-key]",
+      "open": ["[data-agents-key]"],
+      "in": "Builder → the Agents key (the C-Panel) → a chat pane → Aa",
+      "explain": "The Chat text bar under the coordinator pane and the Sides choice are gone."
+    }
+  ],
+  "removed": []
+}
