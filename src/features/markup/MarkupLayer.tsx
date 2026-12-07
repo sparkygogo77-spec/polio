@@ -97,6 +97,23 @@ export const BOX_SEND = "[data-void-input] [data-void-send='say'], [data-void-in
 function boxSendOnScreen(): Element | null {
   return [...document.querySelectorAll(BOX_SEND)].find((e) => { const r = e.getBoundingClientRect(); return onScreen(r) && uncovered(e); }) ?? null;
 }
+/** 🧱 SANDFIX2: the clip path cuts its holes with even-odd, so two holes that overlap (a bar and a panel line over it) filled each other
+ *  back in and the press fell on the layer. The holes are cut as one shape: split into rectangles that share no pixel. */
+function disjoint(boxes: Box[]): Box[] {
+  const ys = [...new Set(boxes.flatMap((b) => [b.y, b.y + b.h]))].sort((p, q) => p - q);
+  const out: Box[] = [];
+  for (let i = 0; i + 1 < ys.length; i++) {
+    const y0 = ys[i]!, y1 = ys[i + 1]!;
+    const spans = boxes.filter((b) => b.y <= y0 && b.y + b.h >= y1 && b.w > 0).map((b) => [b.x, b.x + b.w] as const).sort((p, q) => p[0] - q[0]);
+    let cur: [number, number] | null = null;
+    for (const [l, r] of spans) {
+      if (cur && l <= cur[1]) cur[1] = Math.max(cur[1], r);
+      else { if (cur) out.push({ x: cur[0], y: y0, w: cur[1] - cur[0], h: y1 - y0 }); cur = [l, r]; }
+    }
+    if (cur) out.push({ x: cur[0], y: y0, w: cur[1] - cur[0], h: y1 - y0 });
+  }
+  return out;
+}
 function passHoles(holes: Box[]) {
   for (const el of document.querySelectorAll<HTMLElement>("[data-markup-pass]")) { const r = rectOf(el); if (r && uncovered(el)) holes.push(r); }
 }
@@ -516,6 +533,8 @@ function gripBox(g: AreaGrip, x: number, y: number): Box {
 }
 
 function Layer() {
+  /* 🧱 SANDFIX2: in the sandbox's own Mark up (marks on the models) the Builder's tool row and list stay away. */
+  const mode = useMarkup((s) => s.mode);
   /* 💭 BUBBLE: the edits live in `kept.ts`, so they outlast this layer, the page and a Helper that is off. */
   const edits = useKept((s) => s.edits);
   const pics = useKept((s) => s.pics);
@@ -977,7 +996,7 @@ function Layer() {
   );
   const nOf = (id: number) => shownN(edits.findIndex((e) => e.id === id), first);
   /* 🧰 MBAR: the list and the row go into the slot above the message box; with no box on screen they float under the top bar. */
-  const place = (ui: React.ReactNode) => home
+  const place = (ui: React.ReactNode) => mode === "model" ? null : home
     ? createPortal(<div data-markup-ui="dock" style={{ position: "relative", display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>{ui}</div>, home.slot)
     : <div data-markup-ui="floating" className="absolute left-1/2 flex -translate-x-1/2 flex-col items-center gap-1.5" style={{ top: "calc(var(--topbar-h, 48px) + 44px)", maxWidth: "calc(100% - 16px)", cursor: "default" }}>{ui}</div>;
   const strokesNow = edits.filter((e): e is StrokeEdit => e.kind === "stroke");
@@ -990,7 +1009,7 @@ function Layer() {
   return (
     <>
     <div ref={layer} data-markup-layer="" className="fixed inset-0" data-markup-hole={home ? `${home.hole.x},${home.hole.y},${home.hole.w},${home.hole.h}` : undefined} data-markup-holes={home ? home.holes.length : undefined}
-      style={{ zIndex: 90, cursor: tool === "move" ? "grab" : "crosshair", touchAction: "none", clipPath: home || free.length ? `path(evenodd, "M0 0H${view.w}V${view.h}H0Z${(home?.holes ?? free).map((h) => ` M${h.x} ${h.y}h${h.w}v${h.h}h${-h.w}Z`).join("")}")` : undefined }} onKeyDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}
+      style={{ zIndex: 90, cursor: tool === "move" ? "grab" : "crosshair", touchAction: "none", clipPath: home || free.length ? `path(evenodd, "M0 0H${view.w}V${view.h}H0Z${disjoint(home?.holes ?? free).map((h) => ` M${h.x} ${h.y}h${h.w}v${h.h}h${-h.w}Z`).join("")}")` : undefined }} onKeyDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}
       /* 🧊 FREEZE: a hover popup under the layer does not hear Mark up's presses as presses outside it. */
       onPointerDown={holdOutside} onMouseDown={holdOutside} onFocus={holdOutside}>
       <svg data-markup-ink={strokesNow.length} className="absolute inset-0 h-full w-full" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}

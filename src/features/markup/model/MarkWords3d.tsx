@@ -46,6 +46,10 @@ export function MarkWords3d({ session, spots, width }: { session: Mark3d; spots:
               onChange={(e) => session.setWords(c.n, e.target.value)}
               {...keepKeys}
               style={{ flex: "1 1 auto", minWidth: 0, height: 20, padding: "0 3px", border: 0, borderBottom: `1px solid ${s.color}88`, background: "transparent", color: s.color, caretColor: s.color, font: `11.5px ${mono}`, outline: "none" }} />
+            {/* 🧱 SANDFIX2 (J, 7 Dec: "i need delete buttons here"): take this mark away, its ink and its words with it. */}
+            <button type="button" data-mark-words-delete={c.n} aria-label={`Delete mark ${c.n}`} title={`Delete mark ${c.n}`}
+              onClick={(e) => { e.stopPropagation(); session.remove(c.n); }}
+              style={{ flex: "none", width: 18, height: 18, padding: 0, borderRadius: 5, fontSize: 12, lineHeight: "16px", fontWeight: 800, color: "#ff8a9d", background: "rgba(255,59,107,.14)", border: "1px solid rgba(255,59,107,.5)", cursor: "pointer" }}>×</button>
           </div>
         );
       })}

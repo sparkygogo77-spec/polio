@@ -13,20 +13,23 @@ import { freeze, unfreeze } from "./freeze";
 
 /** `sent`: ✍️ WORDS: what the tool row's last Send carried, whole (J's words and every edit's line and note), so the
  *  Agents panel shows J what went, as he reads his chats there (J, 18 Nov 2026). */
-export const useMarkup = create<{ on: boolean; openedDock: boolean; words: string; sentAt: number; sent: string }>(() => ({ on: false, openedDock: false, words: "", sentAt: 0, sent: "" }));
+/** 🧱 SANDFIX2 (J, 7 Dec): two Mark ups, kept apart. `builder`: marks on the Builder (its panels, buttons, layout), sent as `markup`.
+ *  `model`: the sandbox's own, marks on the models and the world, drawn and sent by the model's panel (`markup-model`); the Builder's tool row stays away. */
+export type MarkMode = "builder" | "model";
+export const useMarkup = create<{ on: boolean; mode: MarkMode; openedDock: boolean; words: string; sentAt: number; sent: string }>(() => ({ on: false, mode: "builder", openedDock: false, words: "", sentAt: 0, sent: "" }));
 /* 🖍️ MARKUP4 Part 1 (J, 24 Nov 2026: "markup also shouldnt force the coordinator page open i cant mark the side
    panel"): Mark up opens over the screen as it is. The tool row lives in the Add bar; with the coordinator panel
    already open, it sits above that panel's message box as before. `openedDock` stays false (kept for closeMarkup). */
-export const openMarkup = () => {
-  if (useMarkup.getState().on) return;
+export const openMarkup = (mode: MarkMode = "builder") => {
+  if (useMarkup.getState().on) { if (useMarkup.getState().mode !== mode) useMarkup.setState({ mode }); return; }
   /* 🧊 FREEZE: before the layer is drawn, so a hover popup under the pointer has not left yet. */
   freeze();
-  useMarkup.setState({ on: true, openedDock: false });
+  useMarkup.setState({ on: true, mode, openedDock: false });
 };
 export const closeMarkup = () => {
   const a = useAgents.getState();
   if (useMarkup.getState().openedDock && a.open && !a.manager && !a.action) closeDock();
-  useMarkup.setState({ on: false, openedDock: false });
+  useMarkup.setState({ on: false, mode: "builder", openedDock: false });
   unfreeze();
 };
 export const toggleMarkup = () => (useMarkup.getState().on ? closeMarkup() : openMarkup());

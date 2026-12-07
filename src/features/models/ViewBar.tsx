@@ -139,7 +139,7 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
       if (c === "markup") {
         s.paused = true; s.isDirty = true;
         s.flyer?.freeMouse();
-        openMarkup();
+        openMarkup("model");
         const off = useMarkup.subscribe((m) => { if (!m.on) { off(); s.paused = false; s.isDirty = true; } });
       } else if (c === "still") click("[data-model-still]");
       else if (c === "rings") click("[data-model-play-rings]");
