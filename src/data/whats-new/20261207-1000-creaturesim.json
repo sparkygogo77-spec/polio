@@ -1,0 +1,19 @@
+{
+  "commit": "lane",
+  "at": "2026-12-07T10:00:00Z",
+  "added": [
+    {
+      "words": "The kraken stays in the sea: in shallow water it crawls the sea floor, in deep water it jets with its whole body under the surface (its jet swim stood it 30 blocks tall and poked 24 blocks into the air)",
+      "where": "[data-model-pane]",
+      "in": "Sandbox with the kraken in it, near the shore and out at sea",
+      "explain": "A creature of the water only swims with a pose that fits the water where it is; otherwise it walks the bed."
+    },
+    {
+      "words": "The spider's legs stay joined when its feet are planted on the ground: each leg part now turns about the point where it really touches the next one",
+      "where": "[data-model-pane]",
+      "in": "Sandbox with the spider walking, on flat ground, a slope or steps",
+      "explain": "Joints sat at a guess a tenth of a leg away from where the parts touch, so bending a leg pulled it apart."
+    }
+  ],
+  "removed": []
+}

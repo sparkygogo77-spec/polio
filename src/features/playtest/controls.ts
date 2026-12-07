@@ -9,6 +9,7 @@
  *   - a lantern SUMMONED from its slot (Shift + R) floats beside you and charges on a RIGHT hold alone; it never goes
  *     into a hand;
  *   - Shift + right click is the next ring mode; right click alone fires the ring's mode.
+ * 🏊 SAMEFEEL3: the sandbox's lantern starts summoned (floating), as J plays; Shift + R dismisses / summons it.
  */
 
 /** Where the lantern is: in the off hand, or summoned and floating. */
@@ -20,11 +21,11 @@ export type Control = { input: string; when: string; does: string; source: strin
 export const CONTROLS: Control[] = [
   /* The lantern and its charge. */
   { input: "Left + right click held", when: "lantern in the off hand, ring in the main hand", does: "charge (0.5 s hold, then the lantern rises); let go of left before 0.5 s: no charge, no power", source: "M/LanternCharge.java:10-16, C/LanternChargeInput.java:11-20, 80-86", builder: "same" },
-  { input: "Right click held", when: "lantern summoned (floating)", does: "charge; the lantern rises in front of you, still floating", source: "M/LanternCharge.java:131-157, C/LanternChargeInput.java:78-79", builder: "none" },
+  { input: "Right click held", when: "lantern summoned (floating)", does: "charge; the lantern rises in front of you, still floating", source: "M/LanternCharge.java:131-157, C/LanternChargeInput.java:78-79", builder: "same" },
   { input: "Right click", when: "ring in the main hand, lantern in hand or none", does: "the ring's current mode (no charge)", source: "M/item/PowerRingItem.java:200-235", builder: "none" },
   { input: "Shift + right click", when: "ring", does: "next ring mode", source: "M/item/PowerRingItem.java:220-223", builder: "none" },
   { input: "Shift + right click held on a block 0.5 s", when: "lantern in the off hand", does: "sets the lantern down", source: "C/LanternPlaceInput.java:50-57, 96-108", builder: "none" },
-  { input: "Shift + R", when: "lantern in a hand or summoned", does: "summon it to float beside you (0.6 s) / dismiss it", source: "C/LanternKeyInput.java:30-35, M/LanternSlot.java:83-111", builder: "none" },
+  { input: "Shift + R", when: "lantern in a hand or summoned", does: "summon it to float beside you (0.6 s) / dismiss it (the Builder puts it back in the off hand; the game keeps it in its slot)", source: "C/LanternKeyInput.java:30-35, M/LanternSlot.java:83-111", builder: "same" },
   { input: "R held 0.4 s", when: "lantern summoned", does: "the lantern's corps power", source: "C/LanternKeyInput.java:44-48", builder: "none" },
   { input: "Keep holding past full", when: "charging", does: "0.5 s grace, then overcharge over 1.5 s", source: "M/LanternCharge.java:64-84", builder: "none" },
   /* Mouse alone, ring. */

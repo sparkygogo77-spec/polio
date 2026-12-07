@@ -41,6 +41,8 @@ import { EditsButton, NotePrompt } from "@/features/markup/NotePrompt";
 import { GraphsKey } from "./graphs/GraphsPage";
 import { DriveKeys, DriveWatch } from "./drive/Drive";
 import { inkOf, skillsOf } from "./panel/skills";
+import { usePartLook } from "./panel/partLook";
+import { LookedB } from "./panel/LookedB";
 import { clearKept, pressOf, refusedRename, sentWords, useKept, withoutRenames } from "@/features/markup/kept";
 import { keepSent } from "@/features/markup/pending";
 import { toPage } from "@/features/markup/register";
@@ -69,6 +71,7 @@ import { RenameLabel } from "./coordpanel/RenameLabel";
 import { useOrbitState } from "./coordpanel/orbit";
 import { LineCard, LineQueue } from "./coordpanel/LineQueue";
 import { TopEdge, useTopHeight } from "./coordpanel/TopEdge";
+import { PaneQueue, QueueLine } from "./queue/QueueLine";
 import { FilesPanel } from "./coordpanel/files/FilesPanel";
 import { KitBadge } from "./skilltree/KitIcon";
 import { paneFill } from "./panel/paneFill";
@@ -491,6 +494,8 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
   /* 📡 FEEDLINE 2 (J, 26 Nov, AGENTS mark 1: "clicking on the box it becomes way too large for nothing in it"): a press
      on the head only folds or opens the card; the terminal box opens from the terminal line alone. */
   const flipHere = () => onFlip();
+  /* 🖥 CPANEL7: the pane's name wears its look (colour, font) by name, live: the right-click hue / font menu writes it. */
+  const headLook = usePartLook(`head:${chat.id}`);
   const peekAt = (on: boolean) => {
     if (!onPeek) return;
     const el = me.current, col = el?.closest("[data-manager-column]");
@@ -642,6 +647,8 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
             {/* Mark 43: End this chat: its orb leaves the ring at once; the coordinator stops or retires it. */}
             {onEnd ? <button type="button" data-manager-end={chat.id} title="End this chat: it leaves the ring at once (to the archive, not erased); the coordinator stops or retires it" onClick={(e) => { e.stopPropagation(); onEnd(); }}
               className="shrink-0 rounded font-bold" style={{ height: 18, padding: "0 6px", fontSize: 10.5, color: "#ffd0d0", background: "rgba(0,0,0,.35)", border: "1px solid rgba(255,140,140,.55)" }}>End</button> : null}
+            {/* 🚀 STARTER: Stop while it works; "next: …" with Start once a follow-on is prepared; Start on a prepared pane. */}
+            <PaneQueue chat={chat} />
             {/* 🔤 CHATTEXT: the chat text's size, font and how J's lines are told apart, beside End (one setting for every terminal). */}
             {words ? <ChatTextKey compact chatId={chat.id} tone={kitTone ?? "#f6f1ff"} /> : null}
           </div>
@@ -654,7 +661,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
         onMouseEnter={() => peekAt(true)} onMouseLeave={() => peekAt(false)} onFocus={() => peekAt(true)} onBlur={() => peekAt(false)}
         className="flex cursor-pointer items-stretch gap-x-2">
         <span data-manager-head-line={full ? "open" : "one"} className={cn("flex min-w-0 flex-1 items-center gap-x-1.5 gap-y-1", full ? "flex-wrap" : "flex-nowrap overflow-hidden")} style={{ minHeight: 20 }}>
-          <b data-manager-name="" data-manager-product={productNow(chat).code ?? ""} className={cn("min-w-0", !full && "shrink-0 whitespace-nowrap")} style={{ fontSize: 14, color: "#fff", overflowWrap: full ? "anywhere" : undefined }}
+          <b data-manager-name="" data-part-look={`head:${chat.id}`} data-manager-product={productNow(chat).code ?? ""} className={cn("min-w-0", !full && "shrink-0 whitespace-nowrap")} style={{ fontSize: 14, color: "#fff", overflowWrap: full ? "anywhere" : undefined, ...headLook }}
             onMouseEnter={(e) => { const r = e.currentTarget.getBoundingClientRect(); setCard({ x: r.left, y: r.bottom + 4 }); }} onMouseLeave={() => setCard(null)}><NameLabel x={productNow(chat, priv)} size={14} href={link} /><KitBadge kit={chat.kit} />
             {/* 🧾 PRODUCTS (J, 20 Nov): what the chat made before, oldest first, small icons right after its name (on its line); the name on hover. */}
             {productsBefore(chat).map((p, k) => {
@@ -1991,6 +1998,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
       {isDocked ? null : <div aria-hidden data-manager-nebula="workspace" className="pointer-events-none absolute inset-0"><Workspace /></div>}
       <style data-pane-polish="">{PANE_POLISH_CSS}{LOOKS_CSS}</style>
       <PicturePeek peek={peekPics} />
+      {/* 🚀 STARTER: the status line at the very top: prepared, working of the limit, each prepared chat with Start. */}
+      <QueueLine feed={feed} />
       {isDocked ? (
         /* 🪐 SKY (J, 18 Nov, edit 4): the whole ring board at the top left, above the coordinator, on the nebula. */
         feed ? (
@@ -2093,7 +2102,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     {/* 🕹 CONSOLE3 (J, 28 Nov: "The coordinator name here should be the same one as the C"): the name is the C
                         badge's alone (`coordName`); the head keeps the coordinator's emoji after it, not a second name. */}
                     {col.coord ? (col.coord.emoji && !isDocked ? (
-                      <b data-manager-head-name="" data-manager-coord-label={coordLabel(col)} className="min-w-0" style={{ fontSize: 15, color: "#fff" }}><Emoji e={col.coord.emoji} size={15} /></b>
+                      <LookedB look="head:coordinator" data-manager-head-name="" data-manager-coord-label={coordLabel(col)} className="min-w-0" style={{ fontSize: 15, color: "#fff" }}><Emoji e={col.coord.emoji} size={15} /></LookedB>
                     ) : null) : nameTwice ? null : (
                       <b data-manager-head-name="" data-manager-coord-label={coordLabel(col)} className="min-w-0" style={{ fontSize: 15, color: "#fff", overflowWrap: "anywhere" }}>
                         {col.name}
@@ -2276,7 +2285,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                 {/* The foot: finished chats by age, newest first; the archived ones, findable, never deleted. */}
                 <Block kind={cc.block} turn={cc.turn} tone={cc.filter} seed={`${col.id}:foot`} at={ci + 1} data-manager-foot={col.id} hidden={isDocked} data-open={foot ? "1" : "0"} className="shrink-0" style={{ borderTop: `${RING.inner}px solid ${cc.inner}`, padding: "10px 13px 10px" }}>
                   <button type="button" data-manager-foot-toggle="" aria-expanded={foot} className="flex w-full items-baseline gap-2 text-left" style={{ fontSize: 12, color: INK }} onClick={() => (isDocked ? setProducts(true) : setFootOpen((f) => ({ ...f, [col.id]: !foot })))}>
-                    <b style={{ color: cc.inner, fontSize: 14 }}>{isDocked ? "What it made" : "Age"}</b>
+                    <LookedB look="foot:coordinator" style={{ color: cc.inner, fontSize: 14 }}>{isDocked ? "What it made" : "Age"}</LookedB>
                     <span>{foot ? "▾" : "▸"} {col.foot.length} finished{ages.length ? ` · newest ${ages[0]}, oldest ${ages[ages.length - 1]}` : ""}{col.retired.length ? ` · ${col.retired.length} retired ${col.retired.length === 1 ? "coordinator" : "coordinators"}` : ""}{col.archived.length ? ` · ${col.archived.length} archived` : ""}</span>
                   </button>
                   {foot ? (

@@ -220,6 +220,136 @@
   "pressZ": {
    "value": 0,
    "at": "ChargePoses.java:30"
+  },
+  "SWING": {
+   "value": 26,
+   "at": "ChargeMotion.java:179"
+  },
+  "SWING_REST": {
+   "value": 6,
+   "at": "ChargeMotion.java:179"
+  },
+  "LEAN": {
+   "value": 8,
+   "at": "ChargeMotion.java:131"
+  },
+  "TILT": {
+   "value": 10,
+   "at": "ChargeMotion.java:133"
+  },
+  "MEET": {
+   "value": 7,
+   "at": "ChargeMotion.java:135"
+  },
+  "PROP": {
+   "value": 5,
+   "at": "ChargeMotion.java:135"
+  },
+  "KNOCK": {
+   "value": 15,
+   "at": "ChargeMotion.java:137"
+  },
+  "PIN_BEFORE": {
+   "value": 20,
+   "at": "ChargeMotion.java:59"
+  },
+  "CLIMAX": {
+   "value": 40,
+   "at": "LanternFirstPerson.java:492"
+  },
+  "HOLD": {
+   "value": 26,
+   "at": "LanternFirstPerson.java:492"
+  },
+  "FLASH": {
+   "value": 14,
+   "at": "LanternFirstPerson.java:492"
+  },
+  "UNDO": {
+   "value": 150,
+   "at": "LanternFirstPerson.java:492"
+  },
+  "hangSide": {
+   "value": 0.1,
+   "at": "LanternFirstPerson.java:82"
+  }
+ },
+ "formulas": {
+  "float_bob": {
+   "value": "at.y += 0.025f * Mth.sin(time * 0.08f) * (1f - raise);",
+   "at": "LanternFirstPerson.java:298"
+  },
+  "float_roll": {
+   "value": "poseStack.rotateDegrees(Axis.ZP, 3f * Mth.sin(time * 0.05f) * (1f - raise));",
+   "at": "LanternFirstPerson.java:300"
+  },
+  "float_swing": {
+   "value": "poseStack.rotateDegrees(Axis.XP, ChargeMotion.swing(held(partialTick)));",
+   "at": "LanternFirstPerson.java:303"
+  },
+  "float_turn": {
+   "value": "float turn = held ? smooth((raise - 0.3f) / 0.7f) : raise;",
+   "at": "LanternFirstPerson.java:306"
+  },
+  "float_summon": {
+   "value": "size = 0.35f + 0.65f * in;",
+   "at": "LanternFirstPerson.java:293"
+  },
+  "float_spin": {
+   "value": "spin = 90f * (1f - in);",
+   "at": "LanternFirstPerson.java:294"
+  },
+  "slot_is_float": {
+   "value": "LabSettings.ChargeStyle style = slot ? LabSettings.ChargeStyle.FLOAT : LabSettings.get().chargeStyle;",
+   "at": "LanternFirstPerson.java:194"
+  },
+  "swing_on": {
+   "value": "return SWING_REST * smooth(c / 4f) + SWING * (float) Math.exp(-c / 6f) * Mth.sin(c * 0.6f);",
+   "at": "ChargeMotion.java:192"
+  },
+  "swing_off": {
+   "value": "if (a >= 0) return SWING_REST * (1f - smooth(a / 6f)) - 0.45f * SWING * (float) Math.exp(-a / 6f) * Mth.sin(a * 0.6f);",
+   "at": "ChargeMotion.java:191"
+  },
+  "pull_knock": {
+   "value": "float knock = 0.018f * (float) Math.exp(-c / 2.2f) * Mth.sin(c * 1.4f);",
+   "at": "ChargeMotion.java:126"
+  },
+  "pull_built": {
+   "value": "return 0.022f * smooth(built(c)) - knock;",
+   "at": "ChargeMotion.java:127"
+  },
+  "tilt_on": {
+   "value": "return base + PROP + decay * ((MEET - PROP) * Mth.cos(c) - KNOCK * Mth.sin(c));",
+   "at": "ChargeMotion.java:152"
+  },
+  "tilt_off": {
+   "value": "if (a >= 0) return base + PROP * (1f - smooth(a / (LanternCharge.SETTLE * 0.6f)));",
+   "at": "ChargeMotion.java:149"
+  },
+  "shift_on": {
+   "value": "return 0.025f + 0.02f * (1f - smooth(c / 5f));",
+   "at": "ChargeMotion.java:162"
+  },
+  "lean_on": {
+   "value": "if (a < 0) return smooth(c / 6f);",
+   "at": "ChargeMotion.java:174"
+  },
+  "buzz": {
+   "value": "return 0.0025f * b * b * (Mth.sin(time * 4.1f) + Mth.sin(time * 6.7f)) * 0.5f;",
+   "at": "ChargeMotion.java:199"
+  },
+  "pin": {
+   "value": "return LanternFirstPerson.g3() ? LanternFirstPerson.AFTERGLOW - PIN_BEFORE : 0f;",
+   "at": "ChargeMotion.java:67"
+  },
+  "held_place": {
+   "value": "poseStack.translate(grip.x - f * hangSide - f * pull + buzz, grip.y + buzz * 0.7f, grip.z + ChargeMotion.shift(t, w.pull()));",
+   "at": "LanternFirstPerson.java:253"
+  },
+  "seat": {
+   "value": "dock.z += (look == DARK ? 0.5f : 1f) / 16f * seated;",
+   "at": "LanternFirstPerson.java:330"
   }
  }
 }

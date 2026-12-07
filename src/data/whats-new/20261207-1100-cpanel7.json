@@ -1,0 +1,25 @@
+{
+  "commit": "lane",
+  "at": "2026-12-07T11:00:00Z",
+  "added": [
+    {
+      "words": "Changing the hue or font of a C-Panel part on an Interface board now recolours its words, live and kept after a reload, instead of laying a coloured box behind them; a line of chat text is one thing to grab",
+      "where": "[data-one-line]",
+      "open": [
+        "[data-agents-key]"
+      ],
+      "in": "Builder → the Agents key (the C-Panel) → a chat pane's status lines",
+      "explain": "Pane names, question lines and the coordinator column's head and foot take the same look by name."
+    },
+    {
+      "words": "Status lines hang in chains: a step that came of the one above sits under it, file names are short links, and a chain ends in small coloured icons for what changed",
+      "where": "[data-chain-guide]",
+      "open": [
+        "[data-agents-key]"
+      ],
+      "in": "Builder → the Agents key (the C-Panel) → a chat pane's status lines",
+      "explain": "Right-click a line, a pane name or a question in the C-Panel to edit its colour, font and size."
+    }
+  ],
+  "removed": []
+}

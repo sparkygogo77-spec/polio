@@ -19,7 +19,9 @@
 import { useStudio, type StudioNode } from "@/features/studio/board/store";
 import type { Picture } from "@/features/studio/pictures/pictures";
 import { useKept } from "@/features/markup/kept";
-import { flowNow, keepFlow, openFlow, type Dress } from "./reflow";
+import { flowNow, keepFlow, openFlow, type Dress, type Flow } from "./reflow";
+import { getPartLook, setPartLook } from "@/features/agents/panel/partLook";
+import { wordsLook } from "@/features/agents/panel/wordsLook";
 
 type Part = StudioNode & { hooks?: Record<string, string> | null; flow?: Picture; picture?: Picture; own?: Picture };
 
@@ -39,6 +41,32 @@ export function colourCss(colour: Record<string, string> | null | undefined): Re
   return out;
 }
 
+/**
+ * 🖥 CPANEL7 (J, 7 Dec: "i need my hue settings right click menu on interfaces to properly work … insta updatable for
+ * anything really"): a part that is a live C-Panel part (it carries `data-part-look`) is recoloured on its WORDS, never
+ * as a box behind them: the colour J gave it (its words' colour, else its fill's) and its font go to the live part by
+ * name (`setPartLook`), at once, kept after a reload (`wordsLook.ts` says what the colour and font mean).
+ */
+const wornLook = new Map<string, string>();
+/** Put every named part's look on the live part it is a copy of; one a hand took the look off goes back to its own. */
+export function applyPartLooks(secs: readonly Part[], flow: Flow): void {
+  const by = new Map<string, { color?: string; font?: string }>();
+  for (const s of secs) {
+    const n = s.hooks?.["data-flow-n"];
+    const name = n == null ? null : flow.look(n);
+    if (!name) continue;
+    const l = wordsLook(s);
+    if (l.color || l.font || !by.has(name)) by.set(name, l);
+  }
+  for (const [name, l] of by) {
+    const sig = JSON.stringify(l);
+    if (l.color || l.font) {
+      const cur = getPartLook(name);
+      if (wornLook.get(name) !== sig || cur?.color !== l.color || cur?.font !== l.font) { wornLook.set(name, sig); setPartLook(name, { color: l.color, font: l.font }); }
+    } else if (wornLook.has(name)) { wornLook.delete(name); setPartLook(name, null); }
+  }
+}
+
 const busy = new Set<string>();
 let again = false;
 
@@ -48,6 +76,7 @@ async function dressPick(shot: Part, secs: Part[]): Promise<void> {
   const flow = flowNow(pic) ?? (await openFlow(pic));
   if (!flow) return;
   const byN = new Map(secs.filter((s) => s.hooks?.["data-flow-n"] != null).map((s) => [s.hooks!["data-flow-n"]!, s]));
+  applyPartLooks(secs, flow);
   /* The parts that were here when the piece was first seen: only those can be missed. */
   const known = shot.hooks?.["data-real"] != null ? shot.hooks["data-real"].split(" ").filter(Boolean) : null;
   flow.size(shot.w, shot.h);
@@ -86,7 +115,9 @@ async function dressPick(shot: Part, secs: Part[]): Promise<void> {
     if (own || px || py) { if (dx || dy) { d.dx = dx; d.dy = dy; } }
     const text = s.hooks?.["data-text"];
     if (text != null && flow.words(n) != null) { d.text = text; d.edited = s.hooks?.["data-text-sent"] !== text; }
-    const css = colourCss(s.colour as Record<string, string> | null);
+    let css = colourCss(s.colour as Record<string, string> | null);
+    /* A live C-Panel part wears its colour on its words only: no fill behind them. */
+    if (flow.look(n)) css = Object.fromEntries(Object.entries(css).filter(([k]) => k === "color" || k === "-webkit-text-fill-color"));
     if (Object.keys(css).length) d.css = css;
     if (Object.keys(d).length) by.set(n, d);
   }
@@ -144,7 +175,17 @@ let stop: (() => void) | null = null;
 /** Watch the board while the Builder is open: a part moved, deleted, worded or coloured is real a moment after. */
 export function watchRealParts(): () => void {
   if (++watchers === 1) {
-    const un = useStudio.subscribe((s, old) => { if (s.nodes !== old.nodes) soon(); });
+    const un = useStudio.subscribe((s, old) => {
+      if (s.nodes === old.nodes) return;
+      /* The live parts take a new look the moment it changes (also mid-drag), before the piece is written out. */
+      const all = s.nodes as readonly Part[];
+      for (const shot of all) {
+        const key = shot.hooks?.["data-pick-key"];
+        const flow = key && shot.flow ? flowNow(shot.flow) : null;
+        if (flow) applyPartLooks(all.filter((m) => m.hooks?.["data-in"] === key), flow);
+      }
+      soon();
+    });
     const hyd = useStudio.persist.hasHydrated() ? (soon(), () => {}) : useStudio.persist.onFinishHydration(soon);
     /* Not while a hand is on the board: the piece is written out once the part is let go. */
     const press = () => { down = true; }, lift = () => { down = false; };

@@ -9,8 +9,9 @@ import { LabRig, type PlayHost } from "@/features/fplab/stage";
 import type { Take } from "@/features/fplab/clip";
 import clip from "@/features/fplab/clips/lantern-charge.json";
 import grips from "@/features/fplab/grips.json";
+import gameNumbers from "@/features/fplab/clips/game-numbers.json";
 import { EYE } from "../world/player.ts";
-import { chargeHeld } from "../playtest/controls.ts";
+import { chargeHeld, type LanternAt } from "../playtest/controls.ts";
 import type { Flyer } from "../models/fly.ts";
 import type { PlayKit } from "./kit.ts";
 import { Charger, chargeSettings, onCharge, poseAt, shoulderCam, times } from "./charge.ts";
@@ -24,6 +25,8 @@ export const MODELS = [
 ];
 type Grip = { p: [number, number, number]; r: [number, number, number]; s: number };
 const GRIPS = grips as unknown as Record<string, { fp: Grip; tp: Grip }>;
+/** RingTuning lantern_summon (0.6 s): the summoned lantern floats in / breaks up over this. */
+const SUMMON_S = (gameNumbers as unknown as { numbers: Record<string, { value: number }> }).numbers.lantern_summon!.value;
 
 export class ChargeRig {
   readonly charger = new Charger();
@@ -37,6 +40,13 @@ export class ChargeRig {
   private dirty = true;
   private shown = false;
   private on = false;
+  /** 🏊 SAMEFEEL3 (J, 6 Dec 2026: "changing it from the floating to the one in the hand? the floating one"): where the
+   *  lantern is. It starts summoned, floating, as J plays the game; Shift + R dismisses it to the off hand (the game puts
+   *  it in its slot; the Builder keeps it in hand so the two-button charge stays testable) and summons it again. */
+  at: LanternAt = "float";
+  /** 0..1 formed (LanternSlotFx.appear), and which way it is going. */
+  private appear = 1;
+  private appearTo: 0 | 1 = 1;
   private off: () => void;
   wake: () => void = () => {};
 
@@ -46,17 +56,44 @@ export class ChargeRig {
     this.off = onCharge(() => { this.dirty = true; this.wake(); });
   }
 
-  get take(): Take { return TAKES.find((t) => t.id === chargeSettings().take) ?? TAKES[0]!; }
+  get take(): Take {
+    if (this.at === "float") return TAKES.find((t) => t.id === (chargeSettings().model === "dark_lantern_g3" ? "game-float-g3" : "game-float")) ?? TAKES[0]!;
+    const picked = TAKES.find((t) => t.id === chargeSettings().take);
+    return picked && picked.lantern?.at !== "float" ? picked : TAKES[0]!;
+  }
+
+  /** 🏊 SAMEFEEL3: Shift + R (C/LanternKeyInput.java:30-35): summon the lantern to float, or dismiss it (breaking up
+   *  over 0.6 s; a running charge stops, M/LanternSlot.java:146-148). True when it took the key. */
+  lanternKey(): boolean {
+    if (!this.on) return false;
+    if (this.at === "float" && this.appearTo === 1) {
+      this.appearTo = 0;
+      if (this.charger.active) this.charger.stop();
+      this.holding = false;
+    } else {
+      if (this.at !== "float") this.appear = 0;
+      this.at = "float";
+      this.appearTo = 1;
+      if (this.charger.active) this.charger.stop();
+      this.holding = false;
+    }
+    this.last = 0;
+    this.wake();
+    return true;
+  }
 
   /** 🏊 SAMEFEEL2: a mouse button went down or up; `buttons` is what is held now. The game's control
    *  (playtest/controls.ts): a lantern in hand charges on left + right held together; letting either go lets go. True
    *  when the press was the charge's (a right press with a lantern in hand waits for the left: also taken). */
   button(down: boolean, buttons: { left: boolean; right: boolean } = { left: true, right: down }): boolean {
-    if (!down || !chargeHeld(buttons)) {
+    /* 🏊 SAMEFEEL3: the summoned lantern charges on right alone (M/LanternCharge.java:131-157); not while it breaks up. */
+    const floating = this.at === "float" && this.appearTo === 1;
+    if (!down || !chargeHeld(buttons, floating ? "float" : "hand")) {
       if (this.holding) { this.holding = false; this.charger.release(); this.wake(); return true; }
-      return down && this.on && buttons.right && !buttons.left;
+      return down && this.on && buttons.right && !buttons.left && !floating;
     }
     if (!this.on) return false;
+    if (this.holding) return true;
     this.holding = true;
     this.charger.press();
     this.last = 0;
@@ -80,11 +117,18 @@ export class ChargeRig {
     if (take.id !== this.takeId) { this.takeId = take.id; this.rig.setTake(take); this.dirty = true; }
     const now = performance.now(), dt = this.last ? Math.min(0.25, (now - this.last) / 1000) : 0;
     this.last = now;
+    if (this.appear !== this.appearTo) {
+      this.appear = this.appearTo ? Math.min(1, this.appear + dt / SUMMON_S) : Math.max(0, this.appear - dt / SUMMON_S);
+      if (this.appear <= 0 && !this.appearTo) { this.at = "hand"; this.dirty = true; }
+    }
     this.charger.step(dt, take, s);
     const pose = this.charger.pose(take, s);
 
     const outside = s.view === "shoulder";
-    this.shown = outside || this.charger.active;
+    /* Floating, the rig draws the lantern (and your ring arm) at all times: no hand ever holds it. */
+    const floating = this.at === "float";
+    this.shown = outside || this.charger.active || floating;
+    this.rig.summon = floating ? this.appear : 1;
     if (this.dirty) this.dress();
     const cam = this.host.camera;
     if (outside) {
@@ -106,7 +150,7 @@ export class ChargeRig {
     this.rig.light.intensity *= (s.reach / 14) ** 2;
     kit.hand.visible = !this.shown;
     this.motesFor(ctx.motes, s.motes, Math.min(1, pose.glow / 5));
-    return this.charger.mode !== "idle" && this.charger.mode !== "paused";
+    return (this.charger.mode !== "idle" && this.charger.mode !== "paused") || (floating && this.appear !== this.appearTo);
   }
 
   overlay(renderer: THREE.WebGLRenderer) { if (this.on && this.shown) this.rig.overlay(renderer); }
@@ -164,7 +208,7 @@ export class ChargeRig {
     return {
       mode: this.charger.mode, at: r(this.charger.at), progress: r(this.charger.progress(take, s)), seconds: r(times(take, s).total),
       glow: r(p.glow), rest: r(poseAt(take, s, 0).glow), light: r(this.rig.light.intensity), reach: this.rig.light.distance,
-      on: this.on, shown: this.shown, view: s.view, take: take.id, model: this.model, item: this.on ? this.rig.itemOnScreen() : null,
+      on: this.on, shown: this.shown, lantern: this.at, appear: r(this.appear), float: this.rig.floatState(), view: s.view, take: take.id, model: this.model, item: this.on ? this.rig.itemOnScreen() : null,
       camera: this.host.camera.position.toArray().map(r), player: this.host.player.pos.map(r),
     };
   }

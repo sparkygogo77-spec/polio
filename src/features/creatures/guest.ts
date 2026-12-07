@@ -125,6 +125,16 @@ export function contactGap(root: THREE.Object3D, body: THREE.Object3D, skip: rea
   return best === Infinity ? null : best;
 }
 /**
+ * 🦑 CREATURESIM (J, 7 Dec 01:04: "floating damn kraken wth"): how far its highest part stays under the water's top, as
+ * posed now: the smallest (surface − part top) over its parts that are over water. The kraken's jet swim stands its arms
+ * up 31 blocks, so swimming at mid depth it stuck 24 blocks out of the sea. Negative = out of the water; null = no water.
+ */
+export function surfaceGap(root: THREE.Object3D, body: THREE.Object3D, skip: readonly THREE.Object3D[], water: Ground): number | null {
+  let best = Infinity;
+  for (const b of partBoxes(root, body, skip)) { const top = water((b.min.x + b.max.x) / 2, (b.min.z + b.max.z) / 2); if (top !== null) best = Math.min(best, top - b.max.y); }
+  return best === Infinity ? null : best;
+}
+/**
  * 🦶 GROUNDUP: a long body made of many segments (a snake's `_seg_N` parts, siblings under one motion node) follows the
  * land: after the clip has posed it, each segment is raised or lowered by the land's rise under it (against the ground
  * under the whole body's middle), eased along the chain, so the clip's own shape (a raised head) rides on the hills.
@@ -450,6 +460,7 @@ export class Guest {
     /* 🕷 MOBSET: the species' whole movement set (borrowed from a same-rig sibling, else made). */
     const clips = await fillClips(url, gltf.scene, mergeParts(gltf.animations ?? [])).catch(() => gltf.animations ?? []);
     const g = new Guest(id, name, url, gltf.scene, clips, opts.floor, opts.y, seed, !!opts.water);
+    g.measureSwims();
     g.restNow(1 + g.r() * 2);
     g.mixer.update(0);
     g.lift = -footGap(g.root, g.body, g.props);
@@ -546,9 +557,29 @@ export class Guest {
   /** Its moves that fit where it is: swims in water, walks on land (J: "a swimming clip never plays on land"). */
   private movesHere(ground: ((x: number, z: number) => number | null) | null): string[] {
     const all = this.sort.moves, swim = all.filter((n) => SWIM.test(n)), walk = all.filter((n) => !SWIM.test(n));
+    /* 🦑 CREATURESIM: a creature of the sea bed only swims with a pose that fits the water here (the kraken's jet is 35
+       blocks tall, the sea 3 to 29 deep): else it crawls the bed. */
+    if (this.swims && this.floor && this.water && ground && walk.length) { const fit = this.fitting(swim, ground); return fit.length ? fit : walk; }
     if (this.swims) return swim.length ? swim : all;
     const wet = ground ? this.inWater(ground) : false;
     return wet ? (swim.length ? swim : walk) : walk;
+  }
+  /** 🦑 CREATURESIM: how tall each swim stands it (at size 1, in place), measured once when it loads. */
+  private tall = new Map<string, number>();
+  private measureSwims() {
+    const m = new THREE.AnimationMixer(this.root), box = new THREE.Box3();
+    for (const n of this.sort.moves.filter((x) => SWIM.test(x))) {
+      const c = this.inPlaceOf(n); if (!c) continue;
+      const a = m.clipAction(c).play(); let h = 0;
+      for (const f of [0, 0.25, 0.5, 0.75]) { m.setTime(c.duration * f); box.makeEmpty(); for (const b of partBoxes(this.root, this.body, this.props)) box.union(b); if (!box.isEmpty()) h = Math.max(h, (box.max.y - box.min.y) / Math.max(1e-6, this.root.scale.y)); }
+      a.stop(); m.uncacheAction(c); this.tall.set(n, h);
+    }
+    m.uncacheRoot(this.root);
+  }
+  /** The swims whose pose fits the water where it is now. */
+  private fitting(swims: string[], ground: (x: number, z: number) => number | null): string[] {
+    const d = this.depthAt(this.base.x, this.base.z, ground);
+    return swims.filter((n) => (this.tall.get(n) ?? 0) * this.size <= d * 0.95);
   }
   private groundFn: ((x: number, z: number) => number | null) | null = null;
 
@@ -1042,7 +1073,7 @@ export class Guest {
    */
   private keepFeetUp(dt: number, ground: (x: number, z: number) => number | null) {
     /* off the bed only while it really swims (a swim clip, or a fish of the sea on the move); a crab acting in water stands on the bed */
-    const swims = this.state !== "dead" && this.swims && (!this.water || this.inWater(ground)) && (sceneOf(this.baseName) === "water" || (this.water && this.state === "move"));
+    const swims = this.state !== "dead" && this.swims && (!this.water || this.inWater(ground)) && (sceneOf(this.baseName) === "water" || (this.water && this.state === "move" && (!this.floor || SWIM.test(this.baseName))));
     if (!this.floor && !swims && !this.water) return;
     /* a tree, wall or ceiling clip stands on the ground but keeps its climb (its set piece stands there) */
     /* 👁 SIGHT: in a fight it stands on the ground (no trunk, no climb onto the other's body); only a leap lifts it. */
@@ -1058,11 +1089,15 @@ export class Guest {
       const g = this.legs.on ? this.legs.stand(this.root, ground) : null;
       if (g !== null) { this.dip = 0; this.lastGap = Math.round(g * 100) / 100; return; }
     }
+    /* 🦑 CREATURESIM: a creature of the water swims inside it: its posed body is held under the top (the bed still wins below). */
+    let under = 0;
+    if (swims && this.water && this.wet) { const s = surfaceGap(this.root, this.body, this.props, this.wet.water), keep = Math.min(0.5, this.radius * 0.05); if (s !== null && s < keep) { under = s - keep; this.root.position.y += under; } }
     const gap = contactGap(this.root, this.body, this.props, ground);
     this.dip = 0;
-    if (gap === null) return;
+    if (gap === null) { this.dip = under; return; }
     this.dip = up ? Math.max(0, -gap) : -gap;
     this.root.position.y += this.dip;
+    this.dip += under;
     if (swims && this.settling) this.base.y -= Math.max(0, gap) * Math.min(1, dt * 1.5);
     this.lastGap = Math.round((gap + this.dip) * 100) / 100;
   }
