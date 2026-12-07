@@ -10,7 +10,7 @@ const L = "[data-agents-left] ";
 const ago = (m) => new Date(Date.now() - m * 60_000).toISOString();
 const C25 = { id: "local_00000025-0000-4000-8000-000000000000", name: "Coordinator 25", lane: "coordinator-25", state: "work", kind: "coordinator", code: "C25", emoji: "🧭", lastSeen: ago(2), turns: 1,
   messages: [{ at: ago(30), text: "**You get:** the folder grid is in the C-Panel." }] };
-const CHAT = { history: [{ at: ago(5), text: "Read the brief" }, { at: ago(4), text: "Edited header.md" }], id: "local_00000030-0000-4000-8000-000000000000", name: "DOWNLOAD", code: "DOWNLOAD", lane: "download", state: "work", kind: "lane", runBy: C25.id, area: "Builder", note: "Working on download.", lastSeen: ago(3), turns: 1, steps: 40, budget: 120 };
+const CHAT = { history: [], messages: [], log: [{ at: ago(6), text: "Read src/features/x/Panel.tsx", kind: "read" }, { at: ago(5), text: "Edited src/features/x/Panel.tsx", kind: "edit" }, { at: ago(4), text: "Ran the type check", kind: "run" }], id: "local_00000030-0000-4000-8000-000000000000", name: "DOWNLOAD", code: "DOWNLOAD", lane: "download", state: "work", kind: "lane", runBy: C25.id, area: "Builder", note: "Working on download.", lastSeen: ago(3), turns: 1, steps: 40, budget: 120 };
 const FEED = { decisions: [], merges: [], checks: [], iterations: [], coordinators: [{ id: "c", name: "Coordinator", chats: [C25, CHAT] }] };
 const feedBody = JSON.stringify({ feed: FEED, beats: [], now: Date.now() });
 await page.route("http://127.0.0.1:47821/lanes", (r) => r.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": new URL(BASE).origin, vary: "Origin" }, body: feedBody }));
@@ -32,6 +32,23 @@ try {
   const line = pane.locator("[data-one-line]").first();
   const kind = await line.getAttribute("data-one-line");
   check("a line of chat text is one part (marked atomic) with its own name", (await line.getAttribute("data-part-atomic")) !== null && (await line.getAttribute("data-part-look")) === `line:${kind}`, String(kind));
+  const guides = await pane.locator("[data-chain-guide]").count();
+  check("a step that came of the one above hangs under it by a drawn line", guides >= 1, String(guides));
+  const fl = pane.locator("[data-one-file]").first();
+  check("a file is a short name, its whole path on hover", (await fl.count()) === 1 && (await fl.textContent()) === "Panel.tsx" && ((await fl.getAttribute("title")) ?? "").includes("features/x/Panel"));
+  check("the end of a chain shows an icon for what changed", (await pane.locator("[data-chain-end=interface]").count()) === 1);
+  /* The Builder's panel in the C-Panel: right-click a line, edit it there. */
+  await line.locator("[data-one-words]").first().click({ button: "right" });
+  const pnl = page.locator("[data-part-look-panel]");
+  await pnl.waitFor({ timeout: 10000 });
+  check("a right-click on a C-Panel part opens the edit panel for that part", (await pnl.getAttribute("data-part-look-panel")) === "line:" + kind);
+  await pnl.locator("[data-part-look-size]").fill("20");
+  await pnl.locator("[data-part-look-font]").selectOption("mono");
+  await page.waitForTimeout(200);
+  const ed = await line.locator("[data-one-words]").first().evaluate((el) => ({ s: getComputedStyle(el).fontSize, f: getComputedStyle(el).fontFamily }));
+  check("the panel's size and font change that line's words at once", ed.s === "20px" && /mono/i.test(ed.f), JSON.stringify(ed));
+  await pnl.locator("[data-part-look-reset]").click();
+  await page.keyboard.press("Escape");
   const name = pane.locator("[data-manager-name]").first();
   const headName = await name.getAttribute("data-part-look");
   check("the pane's name is a named part", /^head:/.test(headName ?? ""), String(headName));

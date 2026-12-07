@@ -8,7 +8,7 @@
 import * as React from "react";
 import { create } from "zustand";
 
-export type PartLook = { color?: string; font?: string };
+export type PartLook = { color?: string; font?: string; /** Text size in px. */ size?: number };
 const KEY = "polio.partLook.v1";
 const usePart = create<Record<string, PartLook>>(() => ({}));
 let loaded = false;
@@ -31,7 +31,13 @@ export function lookStyle(l: PartLook | undefined): React.CSSProperties {
   const s: React.CSSProperties = {};
   if (l?.color) s.color = l.color;
   if (l?.font) s.fontFamily = l.font;
+  if (l?.size) s.fontSize = l.size;
   return s;
+}
+/** The look as given (not as a style): for the panel that edits it. */
+export function usePartLookRaw(name: string): PartLook | undefined {
+  React.useEffect(load, []);
+  return usePart((s) => s[name]);
 }
 export function usePartLook(name: string): React.CSSProperties {
   React.useEffect(load, []);

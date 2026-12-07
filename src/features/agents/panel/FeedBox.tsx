@@ -9,6 +9,8 @@ import * as React from "react";
 import { BookOpen, Bot, Circle, CircleCheck, CircleHelp, FlaskConical, GitMerge, Hammer, Image as ImageIcon, Lock, Map as MapIcon, MessageSquare, Pencil, Server, SquareTerminal, User, type LucideIcon } from "lucide-react";
 import { FEED_KINDS, type FeedKind, type FeedLine } from "./oneFeed";
 import { usePartLook } from "./partLook";
+import { ChainGuide, ChainEnds, FileWords } from "./ChainBits";
+import type { Chained } from "./chain.ts";
 
 const SANS = "'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif";
 const DIM = "#a59fb8";
@@ -70,11 +72,14 @@ function Row({ l, i, of, open, done, fresh }: { l: FeedLine; i: number; of: numb
   const look = usePartLook(`line:${l.kind}`);
   return (
     <li data-one-line={l.kind} data-part-atomic="" data-part-look={`line:${l.kind}`} data-one-depth={l.depth} data-one-newest={newest ? "" : undefined} title={l.hover}
-      className="flex min-w-0 items-center" style={{ gap: 5, opacity: fade, paddingLeft: l.depth ? 18 : 0, cursor: "help" }}>
+      className="flex min-w-0 items-center" style={{ gap: 5, opacity: fade, cursor: "help" }}>
+      {/* 🖥 CPANEL7: a step that came of the one above it hangs under it by a line, like a sub-file. */}
+      <ChainGuide depth={l.depth} />
       {/* 🖥 CPANEL6b (J, 7 Dec 00:40: remove the two message-mark svgs): a Said line has no mark; its words are the one thing to press (swaps the face). */}
       {l.kind === "message" ? null : <FeedMark kind={l.kind} lit={newest} count={l.count} />}
       {l.kind === "message" ? null : <b className="shrink-0" style={{ color: k.ink, fontSize: 10, minWidth: l.depth ? 0 : 54 }}>{k.word}</b>}
-      <span data-one-words="" data-said-font={l.kind === "message" ? "" : undefined} title={l.kind === "message" ? "Press to swap the font of its Said lines" : undefined} onClick={l.kind === "message" ? (e) => { e.stopPropagation(); swapSaidFont(); } : undefined} className={whole && !l.meta ? "min-w-0 flex-1" : "min-w-0 flex-1 truncate"} style={{ color: l.kind === "you" ? "#fff" : l.kind === "message" ? k.ink : "#e8e3f6", fontWeight: newest ? 700 : 600, ...(l.kind === "message" ? { fontFamily: `var(--pane-font-own, ${saidFont()})`, fontStyle: "italic", fontSize: "calc(11.5px * var(--pane-scale, 1))", cursor: "pointer" } : {}), ...look, overflowWrap: whole && !l.meta ? "anywhere" : undefined }}>{newest && l.kind !== "you" ? <Typed text={l.words} on={!!fresh} /> : l.words}</span>
+      <span data-one-words="" data-said-font={l.kind === "message" ? "" : undefined} title={l.kind === "message" ? "Press to swap the font of its Said lines" : undefined} onClick={l.kind === "message" ? (e) => { e.stopPropagation(); swapSaidFont(); } : undefined} className={whole && !l.meta ? "min-w-0 flex-1" : "min-w-0 flex-1 truncate"} style={{ color: l.kind === "you" ? "#fff" : l.kind === "message" ? k.ink : "#e8e3f6", fontWeight: newest ? 700 : 600, ...(l.kind === "message" ? { fontFamily: `var(--pane-font-own, ${saidFont()})`, fontStyle: "italic", fontSize: "calc(11.5px * var(--pane-scale, 1))", cursor: "pointer" } : {}), ...look, overflowWrap: whole && !l.meta ? "anywhere" : undefined }}>{(l as Chained).file && !l.files ? <FileWords words={l.words} file={(l as Chained).file!} /> : newest && l.kind !== "you" ? <Typed text={l.words} on={!!fresh} /> : l.words}</span>
+      <ChainEnds ends={(l as Chained).ends} />
       {l.meta ? (l.href ? <a data-one-meta="" data-one-jump={l.href} href={l.href} target={l.href.startsWith("http") ? "_blank" : undefined} rel="noreferrer" onClick={(e) => e.stopPropagation()} className="shrink-0" style={{ color: "#9fd8ff", fontSize: 10, fontWeight: 700, textDecoration: "underline dotted", cursor: "pointer" }}>{l.meta}</a> : <span data-one-meta="" className="shrink-0" style={{ color: DIM, fontSize: 10, fontWeight: 600 }}>{l.meta}</span>) : null}
     </li>
   );
