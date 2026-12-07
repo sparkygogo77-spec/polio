@@ -34,6 +34,7 @@ import { MOD_SECTIONS, modLibrary, questionsFor, sceneOf, statesOf, type AnimSet
 import { openModel as openWorkspaceModel } from "@/features/models/float/open";
 import { groupAnimations, shownSets, type AnimGroup } from "./animGroups";
 import { FirstPersonCard, FpClipLinks, fpClipsFor } from "./FirstPerson";
+import { AnimMap } from "@/features/animmap/AnimMap";
 import { VerdictButtons } from "@/features/verdict/VerdictButtons";
 import { pickAnswer } from "@/features/verdict/verdictRules";
 import mobTable from "@/data/mobset.json";
@@ -538,7 +539,11 @@ export function ModPage() {
         </div>
         </div>
       ) : section === "animations" ? (
-        <AnimGroups mod={mod} modName={name} lib={lib} tint={tint} />
+        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          {/* 🎞 ANIMMAP: the animation map from J's drawing (6 Dec), above the cards of every set. */}
+          <AnimMap tint={tint} />
+          <AnimGroups mod={mod} modName={name} lib={lib} tint={tint} />
+        </div>
       ) : section === "feed" ? (
         <React.Suspense fallback={<span style={{ color: DIM, font: `600 13px ${SANS}` }}>Opening the Feed…</span>}>
           <FeedView tint={tint} pcCreatures={lib.models.filter((m) => m.kind === "Creature").map((m) => ({ id: m.id, name: m.name, note: `${m.anims.length} animation sets · ${m.count} files`, url: m.cover ? modelUrl(mod, m.cover.path) : null, picture: m.cover ? previewUrl(mod, m.cover.path) : null }))} />
