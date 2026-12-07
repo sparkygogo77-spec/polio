@@ -61,6 +61,7 @@ try {
   await page.waitForSelector("[data-animmap-map='webshooters']");
   await page.click("[data-animmap-orb='slingshot']");
   check("7. Rows above: kinds → things; webshooters open their map", (await page.$$("[data-animmap-chain='slingshot'] [data-animmap-step]")).length === 3);
+  check("4b. What leads in sits on the left (swing → slingshot), what it leads to on the right", (await page.$("[data-animmap-branches='in:web-pulling'] [data-animmap-branch='web-swinging>slingshot']")) !== null);
   await shot("webshooters", "[data-animmap]");
   await page.click("[data-animmap-chip='kind:rings']");
   check("7b. The lantern is lit beside the ring", (await page.getAttribute("[data-animmap-chip='thing:dark-lantern']", "data-lit")) === "");

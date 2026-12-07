@@ -72,16 +72,16 @@ export function withOverrides(links: readonly Link[], overrides: Readonly<Record
   return links.map((l) => (overrides[linkKey(l)] ? { ...l, type: overrides[linkKey(l)]!, guessed: false } : l));
 }
 
-/** The side branches of one anim: links leaving its orb or its chain for another anim (box → line → box → circle). */
-export function branchesOf(map: AnimMap, anim: Anim, links: readonly Link[]): { link: Link; fromNode: string; target: Anim; targetNode: ChainNode | null }[] {
+/** The side branches of one anim: links between its orb or chain and another anim (box → line → box → circle); incoming ones (the other leads into this) sit on the left. */
+export function branchesOf(map: AnimMap, anim: Anim, links: readonly Link[]): { link: Link; fromNode: string; target: Anim; targetNode: ChainNode | null; incoming: boolean }[] {
   const mine = new Set([anim.id, ...anim.chain.map((c) => c.id)]);
-  const out: { link: Link; fromNode: string; target: Anim; targetNode: ChainNode | null }[] = [];
+  const out: { link: Link; fromNode: string; target: Anim; targetNode: ChainNode | null; incoming: boolean }[] = [];
   for (const l of links) {
     const fromMine = mine.has(l.from), toMine = mine.has(l.to);
     if (fromMine === toMine) continue;
     const other = findNode(map, fromMine ? l.to : l.from);
     if (!other || other.anim.id === anim.id) continue;
-    out.push({ link: l, fromNode: fromMine ? l.from : l.to, target: other.anim, targetNode: other.node ?? other.anim.chain[0] ?? null });
+    out.push({ link: l, fromNode: fromMine ? l.from : l.to, target: other.anim, targetNode: other.node ?? other.anim.chain[0] ?? null, incoming: !fromMine });
   }
   return out;
 }

@@ -181,10 +181,14 @@ function TheMap({ mapId, tint }: { mapId: string; tint: string }) {
           <React.Fragment key={n.id}>
             {i ? <Joint tint={tint} /> : <Joint tint={tint} short />}
             <div style={{ display: "grid", gridTemplateColumns: "1fr auto 1fr", alignItems: "center", width: "100%" }}>
-              <span />
+              <span data-animmap-branches={`in:${n.id}`} style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "flex-end", paddingRight: 4 }}>
+                {branches.filter((b) => b.incoming && anchorOf(picked, b.fromNode) === n.id).map((b) => (
+                  <Branch key={linkKey(b.link)} b={b} tint={tint} onFlip={() => flip(linkKey(b.link), b.link.type)} onPick={() => pick(b.target.id)} onQueue={() => b.targetNode && st.set({ queue: [...st.queue, queueItem(b.target, b.targetNode, st.variant[b.targetNode.id] ?? 0, DURATIONS)] })} />
+                ))}
+              </span>
               <Step anim={picked} node={n} tint={tint} mapId={mapId} />
               <span data-animmap-branches={n.id} style={{ display: "flex", flexDirection: "column", gap: 6, paddingLeft: 4 }}>
-                {branches.filter((b) => anchorOf(picked, b.fromNode) === n.id).map((b) => (
+                {branches.filter((b) => !b.incoming && anchorOf(picked, b.fromNode) === n.id).map((b) => (
                   <Branch key={linkKey(b.link)} b={b} tint={tint} onFlip={() => flip(linkKey(b.link), b.link.type)} onPick={() => pick(b.target.id)} onQueue={() => b.targetNode && st.set({ queue: [...st.queue, queueItem(b.target, b.targetNode, st.variant[b.targetNode.id] ?? 0, DURATIONS)] })} />
                 ))}
               </span>
@@ -262,7 +266,7 @@ function Branch({ b, tint, onFlip, onPick, onQueue }: { b: ReturnType<typeof bra
     </svg>
   );
   return (
-    <span data-animmap-branch={linkKey(b.link)} data-relation={b.link.type} data-guessed={b.link.guessed ? "" : undefined} style={{ display: "flex", alignItems: "center", opacity: r.id === "never" ? 0.6 : 1 }}>
+    <span data-animmap-branch={linkKey(b.link)} data-relation={b.link.type} data-guessed={b.link.guessed ? "" : undefined} style={{ display: "flex", flexDirection: b.incoming ? "row-reverse" : "row", alignItems: "center", opacity: r.id === "never" ? 0.6 : 1 }}>
       <button type="button" data-animmap-line={linkKey(b.link)} onClick={onFlip} title={`${r.label}${b.link.guessed ? " (guessed)" : ""}. Press to change it`} style={{ ...press, display: "flex", alignItems: "center", padding: "6px 0", border: "none", background: "transparent", position: "relative" }}>
         {line(34)}{b.link.guessed ? <span style={{ position: "absolute", top: -4, left: 13, color: DIM, font: `700 9px ${SANS}` }}>?</span> : null}
       </button>
