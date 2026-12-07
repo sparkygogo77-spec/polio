@@ -127,6 +127,8 @@ import { newsOf } from "./panel/ticker";
 import { InfoLine } from "./panel/InfoLine";
 import { ChatLine, ChatTextKey, chatTextStyle, keepMine, readMine, useChatTextPrefs } from "./panel/ChatText";
 import { useRunMb } from "./running/useRunMb";
+import { useOwnText } from "./panel/textPrefs";
+import { CHAT_FONTS } from "./panel/textPrefs";
 import { mbWords } from "./running/running";
 import { MERGE_COLOUR, mergeState, useMergePress, wentLive, type MergeState } from "./panel/merge";
 import { VerdictButtons } from "@/features/verdict/VerdictButtons";
@@ -518,6 +520,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
   /* 🔤 CHATTEXT (J, 27 Nov, mark 2 by "End this chat"): J's own lines to this chat sit in its terminal too, told apart
      from the chat's as he chose, at the size and font he set. */
   const textPrefs = useChatTextPrefs(chat.id);
+  const ownText = useOwnText((s) => !!s[chat.id]?.font);
   const [mineAt, setMineAt] = React.useState(0);
   const mine = React.useMemo(() => (typeof window === "undefined" ? [] : readMine(chat.id)), [chat.id, mineAt]); // eslint-disable-line react-hooks/exhaustive-deps
   const termLines = React.useMemo(() => [
@@ -754,6 +757,8 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
   const frame: React.CSSProperties = {
     boxSizing: "border-box", borderRadius: RING.paneRadius, border: `${RING.pane + 1}px solid ${colour}`, padding: full ? "10px 12px 10px" : "7px 12px",
     display: "flex", flexDirection: "column", gap: 4, flexShrink: 0, ["--pane-tone" as string]: kitTone ?? "#f6f1ff",
+    /* 🖥 CPANEL6c: this pane's font and size reach every line in it. */
+    ["--pane-font" as string]: CHAT_FONTS[textPrefs.font].family, ["--pane-scale" as string]: String(textPrefs.size / 13), ...(ownText ? { ["--pane-font-own" as string]: CHAT_FONTS[textPrefs.font].family } : {}),
     boxShadow: shown ? `0 0 0 2px #fff, 0 0 22px ${colour}` : "0 2px 5px rgba(0,0,0,.5)",
   };
   const tell = { "data-pane-look": looks.pane, "data-manager-pane": chat.id, "data-chat-tone": own ?? colour, "data-state": chat.state, "data-glow": glow, "data-open": full ? "1" : "0", "data-shown": shown ? "1" : "0", "data-pinned": pinned ? "1" : "0", "data-peek": peek ? "1" : undefined };
