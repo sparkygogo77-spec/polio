@@ -12,7 +12,7 @@
 import * as React from "react";
 import {
   ArrowDownToLine, Boxes, ChevronDown, ChevronUp, Eye, Footprints, Hand, HeartCrack, Moon, MoveUpRight, Pause,
-  PictureInPicture2, Play, Repeat, RotateCw, Send, Spline, Square, Swords, Trash2, Utensils, Volume2, VolumeX, Waves, Wind, X, Zap, ArrowRightToLine, PanelBottom,
+  PictureInPicture2, Play, Repeat, RotateCw, Send, Spline, Square, Swords, Trash2, Utensils, Waves, Wind, X, Zap, ArrowRightToLine, PanelBottom,
 } from "lucide-react";
 import { create } from "zustand";
 import {
@@ -22,6 +22,7 @@ import {
 import { MAPS, THINGS, partnerOf } from "./maps";
 import { DURATIONS, Puppet } from "./Puppet";
 import { fpHref } from "@/features/hub/FirstPerson";
+import { SoundTrack } from "@/features/sound/SoundTrack";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)";
 const SANS = "Inter, system-ui, sans-serif";
@@ -334,38 +335,7 @@ function QueueBar({ tint }: { tint: string }) {
         </div>
         {q.length ? <button type="button" data-animmap-clear="" onClick={() => { setT(null); st.set({ queue: [], edits: {} }); }} title="Empty the queue" style={{ ...press, display: "grid", placeItems: "center", width: 26, height: 26, flex: "none", border: "none", background: "transparent", color: DIM }}><Trash2 size={13} /></button> : null}
       </div>
-      {q.length ? <SoundStrip track={track} t={t} tint={tint} /> : null}
-    </div>
-  );
-}
-
-/** The thin sound track: each sound a tick on the queue's time line; drag to move, press to mute, double-press to swap. */
-function SoundStrip({ track, t, tint }: { track: ReturnType<typeof soundTrack>; t: number | null; tint: string }) {
-  const st = useAnimMap();
-  const bar = React.useRef<HTMLDivElement>(null);
-  const names = Array.from(new Set(st.queue.flatMap((q) => q.sounds.map((s) => s.name))));
-  const total = Math.max(0.1, track.total);
-  const edit = (id: string, p: SoundEdit) => st.set({ edits: { ...st.edits, [id]: { ...(st.edits[id] ?? {}), ...p } } });
-  return (
-    <div ref={bar} data-animmap-sounds="" data-count={track.sounds.length} style={{ position: "relative", height: 22, borderRadius: 6, border: `1px solid ${EDGE}`, background: "rgba(0,0,0,.22)" }}>
-      {track.starts.slice(1).map((s, i) => <span key={i} aria-hidden style={{ position: "absolute", left: `${(s / total) * 100}%`, top: 3, bottom: 3, width: 1, background: EDGE }} />)}
-      {t != null ? <span aria-hidden style={{ position: "absolute", left: `${(t / total) * 100}%`, top: 0, bottom: 0, width: 2, background: tint }} /> : null}
-      {track.sounds.map((s) => {
-        const near = t != null && Math.abs(t - s.at) < 0.15 && !s.muted;
-        return (
-          <span key={s.id} data-animmap-sound={s.id} data-muted={s.muted ? "" : undefined} title={`${s.name} at ${s.at.toFixed(1)} s. Drag to move, press to ${s.muted ? "unmute" : "mute"}, double-press to swap`}
-            onPointerDown={(e) => {
-              const el = e.currentTarget; const x0 = e.clientX; const w = bar.current?.offsetWidth ?? 1; const dt0 = st.edits[s.id]?.dt ?? 0; let moved = false;
-              el.setPointerCapture(e.pointerId);
-              el.onpointermove = (m) => { const dx = m.clientX - x0; if (Math.abs(dx) > 3) { moved = true; edit(s.id, { dt: dt0 + (dx / w) * total }); } };
-              el.onpointerup = () => { el.onpointermove = null; el.onpointerup = null; if (!moved) edit(s.id, { mute: !s.muted }); };
-            }}
-            onDoubleClick={() => { const i = names.indexOf(s.name); edit(s.id, { name: names[(i + 1) % names.length] }); }}
-            style={{ position: "absolute", left: `calc(${(s.at / total) * 100}% - 7px)`, top: 3, display: "flex", alignItems: "center", gap: 3, height: 16, padding: "0 4px", borderRadius: 4, cursor: "ew-resize", background: near ? tint : s.muted ? "transparent" : `${tint}33`, border: `1px solid ${s.muted ? EDGE : `${tint}88`}`, color: s.muted ? DIM : INK, font: `600 9px ${SANS}`, whiteSpace: "nowrap", userSelect: "none" }}>
-            {s.muted ? <VolumeX size={9} /> : <Volume2 size={9} />}{s.name}
-          </span>
-        );
-      })}
+      {q.length ? <SoundTrack queue={q} t={t} tint={tint} /> : null}
     </div>
   );
 }
