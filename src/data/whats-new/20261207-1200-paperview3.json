@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-06T12:00:00Z",
+  "added": [],
+  "removed": [
+    {
+      "words": "The research paper keeps your pick, the side rail: the text with its sources beside it. The Layout switch is gone",
+      "where": "[data-paper]",
+      "open": [],
+      "in": "Research",
+      "explain": "The other three layouts (spread, booklet, column) were taken out."
+    }
+  ]
+}
