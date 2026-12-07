@@ -12,6 +12,7 @@ import * as React from "react";
 import { ExternalLink, MessageCircleQuestion } from "lucide-react";
 import { useWatch, useWatching } from "../watch/store";
 import type { TurnAsk } from "../watch/watch";
+import { usePartLook } from "./partLook";
 
 const INK = "#f6f1ff", DIM = "#9aa6b8";
 export const ANSWERED_KEY = "polio.turnAsk.answered.v1";
@@ -87,6 +88,8 @@ export function useTurnAsks(who: readonly AskWho[], onAnswer: (id: string, words
 /** One open question in the terminal's flow: who asks, the question, its recap and the chat's reply, every answer a button. */
 export function AskCard({ item, tone, busy, says, onPress }: { item: AskItem; tone: string; busy: string; says?: string; onPress: (item: AskItem, words: string) => void }) {
   const { who: w, ask, key } = item;
+  /* 🖥 CPANEL7: a question line is one part, `ask:question`; its words wear the look J gave it. */
+  const look = usePartLook("ask:question");
   return (
     <li data-turn-ask={w.id} data-turn-ask-key={key} role="group" aria-label={`${w.label} asks`}
       style={{ listStyle: "none", display: "flex", flexDirection: "column", gap: 5, padding: "7px 9px", borderRadius: 9, background: "rgba(255,255,255,.05)", border: `1px solid ${tone}88`, boxShadow: `0 0 10px ${tone}33`, color: INK, fontSize: 12, lineHeight: 1.35, scrollMarginTop: 12 }}>
@@ -94,7 +97,7 @@ export function AskCard({ item, tone, busy, says, onPress }: { item: AskItem; to
         <MessageCircleQuestion aria-hidden style={{ width: 14, height: 14, flexShrink: 0, marginTop: 1, color: tone }} />
         <span style={{ minWidth: 0 }}>
           <b data-turn-ask-who="" style={{ color: tone, marginRight: 6 }}>{w.label}</b>
-          <span data-turn-ask-question="" style={{ fontWeight: 700 }}>{ask.ask}</span>
+          <span data-turn-ask-question="" data-part-atomic="" data-part-look="ask:question" style={{ fontWeight: 700, ...look }}>{ask.ask}</span>
           {/* P4.3: the end-of-turn recap whole, then (for a chat) its newest message, folded to two lines until pressed. */}
           {ask.recap ? <span data-turn-ask-recap="" style={{ display: "block", marginTop: 2, fontSize: 11, color: DIM, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{ask.recap}</span> : null}
           {w.reply ? <Reply text={w.reply} /> : null}

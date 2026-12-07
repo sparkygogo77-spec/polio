@@ -11,6 +11,7 @@
 import * as React from "react";
 import { moltenClass, moltenKeyClass, moltenSeed } from "@/core/ui/molten";
 import { HELPER_ORIGIN } from "../context";
+import { appLink, newCoordinatorPrompt } from "../queue/queue";
 import { ANSWER_URL } from "../Decisions";
 import { STATE_COLOUR, isOpen, whenOf, type Decision, type LanesFeed } from "../lanes";
 import { CircleHelp } from "lucide-react";
@@ -275,6 +276,17 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     if (busy || !words || !toNew) return;
     setBusy(true); setSays("");
     const [model, effort] = newRuns.split("|");
+    /* 🚀 STARTER line 5: on the PC the next coordinator starts at once through the app's new-chat link (J presses Send);
+       it runs the hand-over itself, so no press waits for the old coordinator's turn. The phone keeps the press. */
+    if (!/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)) {
+      const n = Number((/\d+/.exec(`${coord?.code ?? ""} ${coord?.name ?? ""}`) ?? [""])[0]) || null;
+      window.location.href = appLink(newCoordinatorPrompt({ oldId: coord?.id ?? "", oldN: n, model: model ?? "", effort: effort ?? "", words, mode: toNew }));
+      const row: SaidLine = { at: new Date().toISOString(), kind: "new-coordinator", text: words, to: coord?.id ?? "" };
+      const next = [...readSaid(), row].slice(-60);
+      keepSaid(next); setSaid(next); setText(""); setToNew(false); setBusy(false);
+      setSays(`Opened in the app: pick ${model} if it shows another, then press Send. It runs the hand-over itself.`);
+      return;
+    }
     const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "new-coordinator", target: "new", mode: toNew, text: words, model, effort }, true);
     setBusy(false);
     if (!r.ok) { setSays(`${r.says} Your words are kept.`); return; }

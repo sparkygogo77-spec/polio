@@ -94,7 +94,7 @@ export async function openBoard(page, base, name, { path = "/builder" } = {}) {
   /* Any page of the same origin will do to reach its storage; the version route is the lightest. */
   await page.goto(`${base}/api/version`, { waitUntil: "load" });
   await seedBoard(page, board);
-  await page.goto(`${base}${path}`, { waitUntil: "networkidle" });
+  await page.goto(`${base}${path}`, { waitUntil: "load" });
   for (let i = 0; i < 60; i++) {
     if (await page.evaluate(() => (window.__studioNodes?.()?.length ?? 0) > 0 && document.querySelectorAll("[data-node-id]").length > 0)) break;
     await page.waitForTimeout(250);

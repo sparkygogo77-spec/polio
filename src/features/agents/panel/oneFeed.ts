@@ -12,6 +12,8 @@
  * card passes `teach.ts`'s `teachOf`), so this file needs nothing else.
  */
 
+import { chainOf } from "./chain.ts";
+
 export type FeedKind =
   | "read" | "edit" | "test" | "build" | "server" | "picture" | "merge" | "ask" | "lock"
   | "helper" | "helperDone" | "message" | "you" | "plan" | "run" | "done" | "work";
@@ -47,8 +49,8 @@ export interface FeedLine {
   at: number;
   kind: FeedKind;
   words: string;
-  /** 0 = the chat's own line; 1 = a helper or server of it, drawn indented under it. */
-  depth: 0 | 1;
+  /** 0 = the start of a chain (or the chat's own line); 1 to 3 = a step that came of the one above it, a helper or a server, drawn indented under it (`chain.ts`). */
+  depth: 0 | 1 | 2 | 3;
   /** Hover: what it is and where (the file or place it names), and when. */
   hover: string;
   /** A helper's line: its model, tokens and steps, shown after its words. */
@@ -195,5 +197,5 @@ export function oneFeed(
       hover: `${JOB_WORD[kind]}: ${j.purpose || "a script"}${j.port ? `\nWhere: port ${j.port}` : ""}${weight ? `\nNow: ${weight}` : ""}\nUp since ${clock(at)}; it spends no tokens.${jump}`,
       meta: [weight, j.port ? `port ${j.port}` : ""].filter(Boolean).join(" · ") || undefined, href });
   });
-  return combineReads(out.sort((a, b) => a.at - b.at || a.depth - b.depth));
+  return chainOf(combineReads(out.sort((a, b) => a.at - b.at || a.depth - b.depth)));
 }
