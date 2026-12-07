@@ -101,7 +101,9 @@ p.place(deep[0], 5, deep[1]);
 p.setMode("walk");
 for (let i = 0; i < 300; i++) p.step(1 / 60, sea);
 const top = sea.waterAt(p.x, p.z);
-check("7. In deep water (waterAt) it swims: eyes just over the top, not on the sea bed", p.swimming && Math.abs(p.y - (top + 0.3)) < 1e-6, `y ${p.y.toFixed(2)} water ${top} bed ${sea.heightAt(p.x, p.z)}`);
+/* 🏊 SAMEFEEL2 (J: "I cant swim and go under the water"): the game's water: you go under and sink slowly (0.5 b/s at
+   most, Minecraft's v = 0.8 v − 0.005 a tick), not float with the eyes over the top. */
+check("7. In deep water (waterAt) it swims the game's way: under the top, sinking slowly, not yet on the sea bed", p.swimming && p.y < top && p.y > sea.heightAt(p.x, p.z) + EYE && p.vy < 0 && p.vy > -0.6, `y ${p.y.toFixed(2)} vy ${p.vy.toFixed(2)} water ${top} bed ${sea.heightAt(p.x, p.z)}`);
 
 p.place(dx, land.heightAt(dx, dz) + EYE, dz);
 p.setMode("walk");

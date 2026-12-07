@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-07T01:00:00Z",
+  "added": [
+    {
+      "words": "You can swim and go under the water in the sandbox's Play: you sink slowly, Space swims up, Shift goes down, and the view goes under the water",
+      "where": "canvas",
+      "open": [],
+      "in": "Play",
+      "explain": "The game's own water numbers: hold Ctrl with your eyes under water to sprint-swim where you look; push into a wall to climb out; a fall into water lands soft."
+    }
+  ],
+  "removed": []
+}

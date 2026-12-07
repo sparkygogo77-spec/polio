@@ -9,12 +9,13 @@
  *   ground friction and air, the sprinting jump's push, super speed, the super jump (hold Shift, then Space), hard
  *   landings, walls and the 0.6 step up. Where the world is blocks the box walks on them; where the ground is a smooth
  *   height map (a loaded scene's mesh) the feet are kept on `heightAt`. Space jumps, Space twice flies.
- * Swim: in water deeper than the eyes you float with your eyes just over the top; Space swims up.
+ * Swim (🏊 SAMEFEEL2, J 6 Dec 2026: "I cant swim and go under the water"): the same body in the game's water: you sink
+ *   slowly, Space swims up, Shift goes down, Ctrl with the eyes under sprint-swims where you look; the eyes go under.
  *
  * Import-free (no three.js, no DOM): keys come in as codes, the stage turns `eye()` and `dir()` into its camera.
  */
 import type { World } from "./world.ts";
-import { DEFAULTS, catchUp, newPlayer, step as bodyStep, type Input, type Player as Body, type World as BodyWorld } from "../playtest/physics.ts";
+import { DEFAULTS, catchUp, eyeHeightOf, newPlayer, step as bodyStep, type Input, type Player as Body, type World as BodyWorld } from "../playtest/physics.ts";
 
 /** Minecraft's creative flight: 10.92 blocks a second; walking 4.317; jump 1.25 blocks. */
 export const FLY_SPEED = 10.92;
@@ -35,6 +36,7 @@ type Ground = Pick<World, "heightAt" | "waterAt"> & Partial<Pick<World, "solid">
 export function blocksOf(world: Ground): BodyWorld {
   const solid = world.solid?.bind(world) ?? ((x: number, y: number, z: number) => y < world.heightAt(x, z));
   return {
+    water: (x, z) => world.waterAt(x, z),
     solid(x, y, z) {
       if (!solid(x + 0.5, y + 0.5, z + 0.5)) return false;
       const h = world.heightAt(x + 0.5, z + 0.5);
@@ -53,8 +55,10 @@ export class Player {
   pitch = 0;
   vy = 0;
   onGround = false;
-  /** In water deeper than the eyes (walking mode floats). */
+  /** In water (the body's own rule: water on the box). */
   swimming = false;
+  /** The eye over the feet now: eases toward the body's (1.62, crouched 1.27, swimming 0.4) half the way a tick. */
+  eyeLift = EYE;
   /** How far the eye has gone (tests read it). */
   moved = 0;
   /** Keys pressed (from the page) and held (from a test or a script). Held "Mouse0" swings a web, "Mouse2" zips. */
@@ -66,8 +70,8 @@ export class Player {
   private lastSpace = 0;
   private jumpQueued = false;
 
-  place(x: number, y: number, z: number, yaw = this.yaw, pitch = this.pitch) { this.x = x; this.y = y; this.z = z; this.yaw = yaw; this.pitch = pitch; this.vy = 0; this.onGround = false; this.moved = 0; this.body = newPlayer([x, y - EYE, z], yaw, pitch); this.acc = 0; }
-  setMode(m: PlayerMode) { this.mode = m; this.vy = 0; this.body.vel = [0, 0, 0]; this.body.pos = [this.x, this.y - EYE, this.z]; this.body.onGround = false; }
+  place(x: number, y: number, z: number, yaw = this.yaw, pitch = this.pitch) { this.x = x; this.y = y; this.z = z; this.yaw = yaw; this.pitch = pitch; this.vy = 0; this.onGround = false; this.moved = 0; this.body = newPlayer([x, y - EYE, z], yaw, pitch); this.acc = 0; this.eyeLift = EYE; }
+  setMode(m: PlayerMode) { this.mode = m; this.vy = 0; this.y += EYE - this.eyeLift; this.eyeLift = EYE; this.body.vel = [0, 0, 0]; this.body.pos = [this.x, this.y - EYE, this.z]; this.body.onGround = false; }
 
   /** A key went down at `now` (ms). Space twice within 300 ms toggles flight; once, walking on the ground, jumps. */
   press(code: string, now: number, repeat = false): void {
@@ -126,28 +130,11 @@ export class Player {
       this.body.pos = [this.x, this.y - EYE, this.z];
       this.body.vel = [0, 0, 0];
     } else {
-      const w = world.waterAt(this.x, this.z), gh = world.heightAt(this.x, this.z), g0 = Number.isFinite(gh) ? gh : 0;
-      /* Water deeper than the eyes: you float with your eyes just over the top. */
-      this.swimming = w !== null && w - g0 > EYE;
-      if (this.swimming) {
-        dt = Math.min(dt, 0.1);
-        const fwd = (k("KeyW") || k("ArrowUp") ? 1 : 0) - (k("KeyS") || k("ArrowDown") ? 1 : 0);
-        const side = (k("KeyD") || k("ArrowRight") ? 1 : 0) - (k("KeyA") || k("ArrowLeft") ? 1 : 0);
-        const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
-        const mx = -sy * fwd + cy * side, mz = -cy * fwd - sy * side;
-        const len = Math.hypot(mx, mz) || 1, v = DEFAULTS.walk * dt * (fwd || side ? 1 : 0);
-        this.x += (mx / len) * v; this.z += (mz / len) * v;
-        const floor = w! - EYE + 0.3;
-        if (k("Space")) this.vy = Math.max(this.vy, 2);
-        this.vy -= DEFAULTS.gravity * dt;
-        this.y += this.vy * dt;
-        if (this.y <= floor + EYE) { this.y = floor + EYE; this.vy = 0; this.onGround = true; } else this.onGround = false;
-        this.body.pos = [this.x, this.y - EYE, this.z];
-        this.body.vel = [0, 0, 0];
-      } else {
-        /* 🏃 ONESTEP: Play's step, at Play's rate, on the world's blocks, with the smooth ground under it. */
+      {
+        /* 🏃 ONESTEP: Play's step, at Play's rate, on the world's blocks, with the smooth ground under it; 🏊 SAMEFEEL2:
+           and in its water (the game's sinking, swimming and drag live in the body, not here). */
         const blocks = blocksOf(world), b = this.body;
-        b.pos = [this.x, this.y - EYE, this.z];
+        b.pos = [this.x, this.y - this.eyeLift, this.z];
         this.acc = catchUp(this.acc, dt, (h) => {
           bodyStep(blocks, b, this.input(), h);
           this.jumpQueued = false;
@@ -156,9 +143,12 @@ export class Player {
           if (Number.isFinite(f) && b.pos[1] < f && f - b.pos[1] < 1) { b.pos[1] = f; if (b.vel[1] < 0) b.vel[1] = 0; b.onGround = true; }
           else if (b.onGround && Number.isFinite(f) && b.pos[1] - f < 2e-3) b.pos[1] = f;
         });
-        this.x = b.pos[0]; this.y = b.pos[1] + EYE; this.z = b.pos[2];
+        /* The camera's eye eases to the body's (Camera.tick: half the way a tick), so diving into a swim drops smoothly. */
+        this.eyeLift += (eyeHeightOf(b) - this.eyeLift) * (1 - Math.pow(0.5, Math.min(dt, 0.25) * 20));
+        this.x = b.pos[0]; this.y = b.pos[1] + this.eyeLift; this.z = b.pos[2];
         this.vy = b.vel[1];
         this.onGround = b.onGround;
+        this.swimming = !!b.inWater;
       }
     }
     this.moved += Math.hypot(this.x - bx, this.y - by, this.z - bz);
