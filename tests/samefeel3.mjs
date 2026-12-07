@@ -104,8 +104,8 @@ const fl = byId("game-float"), hand = byId("game"), g3 = byId("game-float-g3");
   const ok = ctl.chargeHeld({ left: false, right: true }, "float") && !ctl.chargeHeld({ left: false, right: true }, "hand")
     && row("Right click held", "summoned")?.builder === "same" && row("Shift + R", "lantern")?.builder === "same"
     && /at: LanternAt = "float"/.test(rig) && /chargeHeld\(buttons, floating \? "float" : "hand"\)/.test(rig) && /lanternKey\(\)/.test(rig)
-    && /e\.code === "KeyR" && e\.shiftKey/.test(fly) && /placeFloat\(\)/.test(stage) && /SLOT_FROM/.test(stage);
-  check("6. the sandbox starts floating, right alone charges it, Shift + R summons / dismisses, the rig draws it with no arm", ok);
+    && /e\.code === "KeyR" && e\.shiftKey/.test(fly) && /if \(e\.buttons & bit\) press\(e\); else release\(e\);/.test(fly) && /placeFloat\(\)/.test(stage) && /SLOT_FROM/.test(stage);
+  check("6. the sandbox starts floating, right alone charges it, Shift + R summons / dismisses, the rig draws it with no arm; a second button pressed while one is held reaches the charge", ok);
 }
 
 process.exit(done());

@@ -38,7 +38,8 @@ const until = async (fn, ms = 30000) => { const t0 = Date.now(); let v; while (D
 const id = await F("sandbox", [take("mammoth_r3_t2", "creatures/mammoth/mammoth_r3_t2.glb")]);
 await page.waitForFunction((i) => { const s = window.__floatModels.sandboxState(i); return !!(s && s.mainAt); }, id, { timeout: 300_000, polling: 1000 });
 await page.waitForTimeout(2000);
-await page.locator("[data-model-game]:visible").first().click();
+/* A busy page never finishes Playwright's scroll-into-view: press the button through the page. */
+await page.locator("[data-model-game]:visible").first().evaluate((b) => b.click());
 const C = () => F("charge", id);
 const c0 = await until(async () => { const c = await C(); return c?.on && c.item?.has ? c : null; }, 120000);
 if (!c0) { check("0. Play holds the lantern", false); await browser.close(); process.exit(done()); }

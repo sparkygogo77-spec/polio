@@ -183,6 +183,14 @@ export class Flyer {
       this.drag = { x: e.clientX, y: e.clientY };
     };
     const move = (e: PointerEvent) => {
+      /* 🏊 SAMEFEEL3: a second button pressed or let go while another is held comes as a pointermove with `button` set
+         (Pointer Events' chorded buttons), never as a pointerdown / pointerup: right held, then left, is the game's
+         lantern charge, so it is a press (or a release) here too. */
+      if (e.button === 0 || e.button === 2) {
+        const bit = e.button === 0 ? 1 : 2;
+        if (e.buttons & bit) press(e); else release(e);
+        if (document.pointerLockElement !== el) return;
+      }
       if (document.pointerLockElement === el) { this.look(e.movementX, e.movementY); return; }
       if (this.cursor || !this.drag) return;
       this.look(e.clientX - this.drag.x, e.clientY - this.drag.y);
