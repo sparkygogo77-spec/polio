@@ -8,6 +8,7 @@
 import * as React from "react";
 import { BookOpen, Bot, Circle, CircleCheck, CircleHelp, FlaskConical, GitMerge, Hammer, Image as ImageIcon, Lock, Map as MapIcon, MessageSquare, Pencil, Server, SquareTerminal, User, type LucideIcon } from "lucide-react";
 import { FEED_KINDS, type FeedKind, type FeedLine } from "./oneFeed";
+import { usePartLook } from "./partLook";
 
 const SANS = "'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif";
 const DIM = "#a59fb8";
@@ -31,7 +32,7 @@ export function FeedMark({ kind, lit = false, size = 11, count }: { kind: FeedKi
 
 /* 📡 FEEDLINE 4 (J, 3 Dec: "I WANT TO SEE THE CHAT BE EXTENDED AS ONE BIG BOX TOGETHER INSTEAD OF LIKE 3 DIVIDERS AND LINES"):
    the feed is no box of its own: its lines sit straight on the card, under the head, over the input line. */
-const box: React.CSSProperties = { boxSizing: "border-box", font: `700 11px/1.25 ${SANS}`, minWidth: 0, padding: "2px 0" };
+const box: React.CSSProperties = { boxSizing: "border-box", /* 🖥 CPANEL6c: the pane's own font and size (the Aa key) reach the feed lines through two variables; the old fixed shorthand is why the key never changed what he saw. */ fontFamily: `var(--pane-font, ${SANS})`, fontSize: "calc(11px * var(--pane-scale, 1))", fontWeight: 700, lineHeight: 1.25, minWidth: 0, padding: "2px 0" };
 /** The one-line hover that stands in for a key (J: "its self explanatory and i dont need the graphic"). */
 export const GLOW_WORDS = "Glow: blue working · red needs you · violet idle · green finished. Hover a line for what, where and when.";
 
@@ -66,13 +67,14 @@ function Row({ l, i, of, open, done, fresh }: { l: FeedLine; i: number; of: numb
   const whole = open || (newest && !!done && l.kind === "message");
   const fade = open ? 1 : newest ? 1 : i === of - 2 ? 0.74 : 0.52;
   const k = FEED_KINDS[l.kind];
+  const look = usePartLook(`line:${l.kind}`);
   return (
     <li data-one-line={l.kind} data-one-depth={l.depth} data-one-newest={newest ? "" : undefined} title={l.hover}
       className="flex min-w-0 items-center" style={{ gap: 5, opacity: fade, paddingLeft: l.depth ? 18 : 0, cursor: "help" }}>
       {/* 🖥 CPANEL6b (J, 7 Dec 00:40: remove the two message-mark svgs): a Said line has no mark; its words are the one thing to press (swaps the face). */}
       {l.kind === "message" ? null : <FeedMark kind={l.kind} lit={newest} count={l.count} />}
       {l.kind === "message" ? null : <b className="shrink-0" style={{ color: k.ink, fontSize: 10, minWidth: l.depth ? 0 : 54 }}>{k.word}</b>}
-      <span data-one-words="" data-said-font={l.kind === "message" ? "" : undefined} title={l.kind === "message" ? "Press to swap the font of its Said lines" : undefined} onClick={l.kind === "message" ? (e) => { e.stopPropagation(); swapSaidFont(); } : undefined} className={whole && !l.meta ? "min-w-0 flex-1" : "min-w-0 flex-1 truncate"} style={{ color: l.kind === "you" ? "#fff" : l.kind === "message" ? k.ink : "#e8e3f6", fontWeight: newest ? 700 : 600, ...(l.kind === "message" ? { fontFamily: saidFont(), fontStyle: "italic", fontSize: 11.5, cursor: "pointer", background: "oklch(0.145 0.14 309)", borderRadius: 5, padding: "1px 6px" } : {}), overflowWrap: whole && !l.meta ? "anywhere" : undefined }}>{newest && l.kind !== "you" ? <Typed text={l.words} on={!!fresh} /> : l.words}</span>
+      <span data-one-words="" data-said-font={l.kind === "message" ? "" : undefined} title={l.kind === "message" ? "Press to swap the font of its Said lines" : undefined} onClick={l.kind === "message" ? (e) => { e.stopPropagation(); swapSaidFont(); } : undefined} className={whole && !l.meta ? "min-w-0 flex-1" : "min-w-0 flex-1 truncate"} style={{ color: l.kind === "you" ? "#fff" : l.kind === "message" ? k.ink : "#e8e3f6", fontWeight: newest ? 700 : 600, ...(l.kind === "message" ? { fontFamily: `var(--pane-font-own, ${saidFont()})`, fontStyle: "italic", fontSize: "calc(11.5px * var(--pane-scale, 1))", cursor: "pointer" } : {}), ...look, overflowWrap: whole && !l.meta ? "anywhere" : undefined }}>{newest && l.kind !== "you" ? <Typed text={l.words} on={!!fresh} /> : l.words}</span>
       {l.meta ? (l.href ? <a data-one-meta="" data-one-jump={l.href} href={l.href} target={l.href.startsWith("http") ? "_blank" : undefined} rel="noreferrer" onClick={(e) => e.stopPropagation()} className="shrink-0" style={{ color: "#9fd8ff", fontSize: 10, fontWeight: 700, textDecoration: "underline dotted", cursor: "pointer" }}>{l.meta}</a> : <span data-one-meta="" className="shrink-0" style={{ color: DIM, fontSize: 10, fontWeight: 600 }}>{l.meta}</span>) : null}
     </li>
   );

@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-07T09:00:00Z",
+  "added": [
+    {
+      "words": "The Aa key on a chat pane now changes that pane's status lines (font and size), and it is kept after a reload. A Said line's colour is on its words, not a block behind them",
+      "where": "[data-chat-text-key]",
+      "open": ["[data-agents-key]"],
+      "in": "Builder → the Agents key (the C-Panel) → a chat pane → press its status box → Aa",
+      "explain": "The pane's feed lines used a fixed font, which is why the key seemed to do nothing."
+    }
+  ],
+  "removed": []
+}
