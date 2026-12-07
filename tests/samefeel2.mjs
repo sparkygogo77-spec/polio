@@ -113,4 +113,27 @@ function race(start, keysAt, ticks, pitch = 0) {
   for (let i = 0; i < 180; i++) pl.step(1 / 60, sea);
   check(`5. sandbox player in water 3 deep, 3 s: eyes at ${pl.y.toFixed(2)} (under the top ${TOP}), in water`, pl.y < TOP && pl.swimming, { eye: pl.y, feet: pl.body.pos, swimming: pl.swimming });
 }
+/* 6. Line 2: the game's controls live in one file; a lantern in hand charges on left + right, not right alone. */
+{
+  const fs = await import("node:fs");
+  const ctl = fs.existsSync(new URL("../src/features/playtest/controls.ts", import.meta.url)) ? await import("../src/features/playtest/controls.ts") : null;
+  const ok = !!ctl && !ctl.chargeHeld({ left: false, right: true }, "hand") && ctl.chargeHeld({ left: true, right: true }, "hand") && ctl.chargeHeld({ left: false, right: true }, "float")
+    && ctl.CONTROLS.some((c) => /left \+ right/i.test(c.input) && c.builder === "same");
+  const rig = fs.readFileSync(new URL("../src/features/play/chargeRig.ts", import.meta.url), "utf8");
+  const pane = fs.readFileSync(new URL("../src/features/models/hub/pane/charge.tsx", import.meta.url), "utf8");
+  check("6. controls.ts holds the game's table: right alone does not charge a lantern in hand, left + right does; the sandbox asks it; no right-click switch", ok && /chargeHeld\(/.test(rig) && !/rightClick/.test(rig + pane), { controls: !!ctl });
+}
+/* 7. Line 3: the Game take is built from numbers read out of the mod's files (game-numbers.json), today's timings. */
+{
+  const fs = await import("node:fs");
+  const u = (p) => new URL(`../src/features/fplab/clips/${p}`, import.meta.url);
+  const nums = fs.existsSync(u("game-numbers.json")) ? JSON.parse(fs.readFileSync(u("game-numbers.json"), "utf8")) : null;
+  const gen = fs.readFileSync(u("gen-game.mjs"), "utf8");
+  const take = JSON.parse(fs.readFileSync(u("lantern-charge.json"), "utf8")).takes.find((t) => t.id === "game");
+  const n = (k) => nums?.numbers[k]?.value;
+  const full = take.glow.find((k) => k.v >= 5)?.t;
+  const want = n("charge_hold") + n("charge_reach") + n("charge_time");
+  check(`7. the Game take reads the mod's numbers (hold ${n("charge_hold")} s, reach ${n("charge_reach")} s, charge ${n("charge_time")} s from ${nums?.from.commit}): full glow at ${full} s (the game's ${want} s), no hand-kept timings`,
+    !!nums && /RingTuning\.java:\d+/.test(nums.numbers.charge_hold.at) && Math.abs(full - want) < 0.11 && !/const HOLD = \d/.test(gen) && /game-numbers\.json/.test(gen), { full, want, duration: take.duration });
+}
 done();

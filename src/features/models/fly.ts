@@ -76,8 +76,9 @@ export class Flyer {
   readonly moves = new Moves();
   /** ✋ PLAYHAND: your hand, hotbar and blocks while you Play (the stage hands it in). */
   kit: PlayKit | null = null;
-  /** 🏮 CHARGE: right button down / up while you hold a lantern; true when it took the press. */
-  charge: ((down: boolean) => boolean) | null = null;
+  /** 🏮 CHARGE: a mouse button down / up while you hold a lantern, with the buttons held now (🏊 SAMEFEEL2: the game
+   *  charges on left + right together, playtest/controls.ts); true when it took the press. */
+  charge: ((down: boolean, buttons: { left: boolean; right: boolean }) => boolean) | null = null;
   /** ✋ PLAYHAND: sprinting (double-tap W or Ctrl) and moving forward, after the last step. */
   sprinting = false;
 
@@ -163,11 +164,11 @@ export class Flyer {
       this.wake();
     };
     const up = (e: KeyboardEvent) => { this.moves.release(e.code); if (this.player.release(e.code)) { e.stopPropagation(); } };
-    const blur = () => { this.player.clear(); this.moves.clear(); this.kit?.attack(false); this.charge?.(false); };
+    const blur = () => { this.player.clear(); this.moves.clear(); this.kit?.attack(false); this.charge?.(false, { left: false, right: false }); };
     const press = (e: PointerEvent) => {
       /* ✋ PLAYHAND: with a block in your hand a right press places it; with anything else it is the cursor menu (pick C). */
       if (e.button === 2 && this.play && this.locked() && this.kit?.use({ x: this.player.x, feet: this.player.y - EYE, z: this.player.z })) { e.preventDefault(); e.stopPropagation(); this.wake(); return; }
-      if (e.button === 2 && this.play && !this.cursor && this.charge?.(true)) { e.preventDefault(); e.stopPropagation(); this.wake(); return; }
+      if ((e.button === 2 || e.button === 0) && this.play && !this.cursor && this.charge?.(true, { left: (e.buttons & 1) === 1, right: (e.buttons & 2) === 2 })) { e.preventDefault(); e.stopPropagation(); this.wake(); return; }
       if (e.button === 2 && this.play) { e.preventDefault(); e.stopPropagation(); this.menu = true; this.freeMouse(); return; }
       if (e.button !== 0) return;
       /* ✋ PLAYHAND: with the mouse taken, a left press swings (hits, and held, breaks the block looked at). */
@@ -184,7 +185,7 @@ export class Flyer {
       this.look(e.clientX - this.drag.x, e.clientY - this.drag.y);
       this.drag = { x: e.clientX, y: e.clientY };
     };
-    const release = (e?: PointerEvent) => { this.drag = null; if (!e || e.button === 0) this.kit?.attack(false); if (!e || e.button === 2) { this.charge?.(false); this.wake(); } };
+    const release = (e?: PointerEvent) => { this.drag = null; if (!e || e.button === 0) this.kit?.attack(false); if (!e || e.button === 2 || e.button === 0) { this.charge?.(false, { left: !!e && (e.buttons & 1) === 1, right: !!e && (e.buttons & 2) === 2 }); this.wake(); } };
     const wheel = (e: WheelEvent) => {
       e.preventDefault(); e.stopPropagation();
       this.speed = Math.max(1, Math.min(400, this.speed * (e.deltaY < 0 ? 1.25 : 0.8)));

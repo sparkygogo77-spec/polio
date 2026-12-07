@@ -11,12 +11,13 @@ const run = (c, secs, set = s) => { for (let i = 0; i < Math.round(secs * 20); i
 
 ok(take.id === "game", "the Game charge take is first");
 const T = times(take, s);
-ok(Math.abs(T.charge - 6.5) < 0.01, `the mod's charge time (${T.charge} s)`);
+/* 🏊 SAMEFEEL2: the mod's charge today (RingTuning: hold 0.5 + reach 2.5 + charge_time 12 = full at 15 s; was 6.5 s from old numbers). */
+ok(Math.abs(T.charge - 15) < 0.11, `the mod's charge time (${T.charge} s)`);
 
 const c = new Charger();
 const rest = c.pose(take, s).glow;
 c.press();
-const levels = [1, 2, 2, 2].map((d) => run(c, d).glow);
+const levels = [2, 4, 4, 3].map((d) => run(c, d).glow);
 ok(levels.every((v, i) => v > (i ? levels[i - 1] : rest)), `glow rises while held: ${[rest, ...levels].map((v) => v.toFixed(2))}`);
 const full = run(c, 3).glow;
 ok(Math.abs(full - 5) < 0.01, `reaches full (${full})`);
