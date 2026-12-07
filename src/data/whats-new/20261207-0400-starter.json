@@ -1,0 +1,21 @@
+{
+  "commit": "lane",
+  "at": "2026-12-07T04:00:00Z",
+  "added": [
+    {
+      "words": "A line at the top of the C-Panel lists every prepared chat with Start, and says how many work of your limit",
+      "where": "[data-queue-line]",
+      "open": ["[data-agents-key]"],
+      "in": "Builder → the Agents key (the C-Panel) → the top line",
+      "explain": "Start opens a new chat in the app with its brief typed in: press Send there. No message to the coordinator needed. On the phone it waits for the coordinator's next turn."
+    },
+    {
+      "words": "Each chat pane has Stop while it works, and a finished one shows its follow-on as next with Start",
+      "where": "[data-queue-stop]",
+      "open": ["[data-agents-key]"],
+      "in": "Builder → the C-Panel → a chat pane's top row",
+      "explain": "Stop asks the chat to finish its line, hand over and stop. A chat that stops with jobs left now prepares its own follow-on."
+    }
+  ],
+  "removed": []
+}
