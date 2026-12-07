@@ -7,8 +7,8 @@
  */
 import { create } from "zustand";
 import { HELPER_ORIGIN } from "@/features/agents/context";
-import { addTag, moveTag, removeTag, giveVerdict, pickAnswer, tagsLine, tagsOrSeed, verdictNote, verdictPress, type Level, type Tag, type Verdicts } from "./verdictRules";
-import { keepSent, OUTBOX_KEY, outgoing, readList, SENT_KEY, sendOne, type Outgoing, type SentRow, type Step } from "./outbox";
+import { iteratePress, iterateNote, addTag, moveTag, removeTag, giveVerdict, pickAnswer, tagsLine, tagsOrSeed, verdictNote, verdictPress, type Level, type Tag, type Verdicts } from "./verdictRules";
+import { iterateRow, keepSent, OUTBOX_KEY, outgoing, readList, SENT_KEY, sendOne, type Outgoing, type SentRow, type Step } from "./outbox";
 
 const KEY = "polio.verdicts", TAGS_KEY = "polio.verdict.tags";
 
@@ -74,8 +74,8 @@ const store = (k: string) => { try { return typeof window === "undefined" ? null
 const save = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* this page only */ } };
 export const useVerdictLog = create<{ outbox: Outgoing[]; sent: SentRow[]; sending: boolean }>()(() => ({ outbox: readList<Outgoing>(store(OUTBOX_KEY)), sent: readList<SentRow>(store(SENT_KEY)), sending: false }));
 const setLog = (p: { outbox?: Outgoing[]; sent?: SentRow[] }) => { useVerdictLog.setState(p); if (p.outbox) save(OUTBOX_KEY, p.outbox); if (p.sent) save(SENT_KEY, p.sent); };
-const verdictBody = (o: Outgoing) => verdictPress(o.question, o.option, o.level, o.words, o.tags);
-const noteBody = (o: Outgoing) => ({ kind: "note", target: o.question, text: verdictNote(o.option, o.level, o.words, o.tags) });
+const verdictBody = (o: Outgoing) => o.iterate ? iteratePress(o.question, o.option, o.tags) : verdictPress(o.question, o.option, o.level, o.words, o.tags);
+const noteBody = (o: Outgoing) => ({ kind: "note", target: o.question, text: o.iterate ? iterateNote(o.option, o.tags) : verdictNote(o.option, o.level, o.words, o.tags) });
 const answerOf = (o: Outgoing) => ({ id: o.question, answer: [pickAnswer(o.option, o.words), tagsLine(o.tags)].filter(Boolean).join("\n") });
 const press = (b: Record<string, unknown>) => post("/lanes/press", b);
 const answerPost = (b: Record<string, unknown>) => post("/lanes/answer", b);
@@ -122,6 +122,13 @@ if (typeof window !== "undefined") {
   window.addEventListener("online", again);
   setTimeout(again, 3000);
   (window as unknown as { __verdicts?: unknown }).__verdicts = { log: () => useVerdictLog.getState(), flush: flushVerdicts };
+}
+
+/** 🎯 ROUNDS3: "3 new + polish this": one press on a picked option; returns "" when it went, else the words to show. */
+export async function sendIterate(question: string, option: string, tags: readonly Tag[] = []): Promise<string> {
+  const o = iterateRow(question, option, tags, Date.now());
+  setLog({ outbox: [...useVerdictLog.getState().outbox, o] });
+  return deliver(o);
 }
 
 /** Takes J's verdict off an option (kept in this browser only: the coordinator has the rows it was sent). */

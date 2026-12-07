@@ -194,3 +194,28 @@ export function verdictNote(option: string, level: Level, words: string, tags: r
 
 /** The answer a Pick writes on its question: the option's key, then J's words when he gave some. */
 export const pickAnswer = (option: string, words: string): string => (words.trim() ? `${option}: ${words.trim()}` : option);
+
+/**
+ * 🎯 ROUNDS3 (J, 6 Dec 2026, his "Bad attempt: J" on the question icons went out with "Biome: reef" stuck to it): what a
+ * round is about decides which tags fit it. A round of icons, colours, layouts or words is "other"; anything else is a
+ * creature or item ("mob"). Mob tags (Arctic, Collision, life stages, Biome: …) are offered only on a "mob" round.
+ */
+export type RoundKind = "mob" | "other";
+export const roundKind = (words: string): RoundKind => (/\bicons?\b|iconsets?|\blogos?\b|\bfonts?\b|palette|colou?rs?\b|layout|\bbuttons?\b|\bpanels?\b|\bui\b|typograph|wording|\bwords\b/i.test(words.replace(/[_\-./\\]+/g, " ")) ? "other" : "mob");
+export const isMobTag = (name: string): boolean => /arctic|collision|life stages?|biome|habitat|\bstages?\b/i.test(name);
+/** The tags offered on a round of this kind (a ticked tag always stays in view). */
+export const tagsFor = (kind: RoundKind, tags: readonly Tag[], ticked: readonly Tag[] = []): Tag[] => tags.filter((t) => kind === "mob" || !isMobTag(t.name) || ticked.some((x) => x.name === t.name));
+
+/**
+ * 🎯 ROUNDS3 item 3 (J, 7 Dec 00:28: "give me a one button option for iterations that gives me 3 new types on top of the
+ * original which should also be polished and included"): one press on a picked option. The round's chat reads it as:
+ * make a new round = the original, polished, plus 3 new types.
+ */
+export function iteratePress(question: string, option: string, tags: readonly Tag[] = []): Record<string, unknown> {
+  return { kind: "iterate", target: question, option, round: question, new: 3, polishOriginal: true, ...(tags.length ? { tags: tags.map((t) => ({ name: t.name, means: t.means })) } : {}) };
+}
+/** The same press as plain words, for the note an older Helper (one with no `iterate` press) takes. */
+export function iterateNote(option: string, tags: readonly Tag[] = []): string {
+  const t = tagsLine(tags);
+  return `Iterate: ${option.toUpperCase()}. Make a new round: the original ${option.toUpperCase()} polished, plus 3 new types.${t ? `\n${t}` : ""}`;
+}
