@@ -62,7 +62,7 @@ export function ChargePane({ host, rig }: { host: HTMLElement; rig: () => Charge
               onChange={(e) => act((c) => c.scrub(take, s, Number(e.target.value)))} onPointerUp={(e) => e.currentTarget.blur()} />
           </div>
           <Slide id="speed" label="Speed" value={s.speed} unit="×" />
-          <label style={row}><input type="checkbox" data-charge="rightClick" checked={s.rightClick} onChange={(e) => { setCharge({ rightClick: e.target.checked }); e.target.blur(); }} />Charge on right click hold</label>
+          <span style={row} data-charge-controls="">Charge as in the game: hold left + right click together (playtest/controls.ts)</span>
           <label style={row}><span style={name}>Take</span>
             <select data-charge="take" value={take.id} style={{ flex: 1, minWidth: 0, background: "#141b20" }} onChange={(e) => { act((c) => c.stop()); setCharge({ take: e.target.value, charge: null, hold: null, release: null }); e.target.blur(); }}>
               {TAKES.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}

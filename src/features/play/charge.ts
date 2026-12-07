@@ -29,14 +29,13 @@ export interface ChargeSettings {
   side: number;
   speed: number;
   loop: boolean;
-  rightClick: boolean;
 }
 
 export const GAME_VALUES: ChargeSettings = {
   model: "dark_lantern", take: "game", charge: null, hold: null, release: null,
   glow: 1, colour: "#ffb060", reach: 14, motes: 0.5, shake: 1, raise: 0,
   gripX: 0, gripY: 0, gripZ: 0, turn: 0,
-  view: "fp", dist: 2.6, side: 0.9, speed: 1, loop: true, rightClick: true,
+  view: "fp", dist: 2.6, side: 0.9, speed: 1, loop: true,
 };
 
 export const RANGES = {

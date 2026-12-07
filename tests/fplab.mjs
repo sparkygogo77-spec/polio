@@ -12,7 +12,8 @@ assert.equal(clip.slot, "charge");
 assert.equal(clip.takes.length, 4, "the game's take and three more to judge");
 assert.equal(clip.takes[0].id, "game", "🔦 FPLAB2: the game's charge comes first");
 assert.equal(clip.takes[0].itemHand, "L", "the game holds the lantern in the off hand");
-assert.ok(Math.abs(clip.takes[0].duration - 7.5) < 0.01, "game timeline: 0.5 s hold + 6 s charge + 0.8 s settle (+0.2)");
+/* 🏊 SAMEFEEL2: the mod's numbers today (read by mod-numbers.mjs): 0.5 s hold + 2.5 s reach + 12 s charge + 0.8 s settle (+0.2). */
+assert.ok(Math.abs(clip.takes[0].duration - 16) < 0.01, "game timeline: 0.5 s hold + 2.5 s reach + 12 s charge + 0.8 s settle (+0.2)");
 for (const tk of clip.takes) {
   const a = sampleTake(tk, 0), m = sampleTake(tk, tk.duration / 2);
   assert.ok(m.glow > a.glow + 0.5, `${tk.id}: the glow is higher mid-charge (${a.glow} → ${m.glow})`);
@@ -28,7 +29,7 @@ assert.ok(sampleTake(clip.takes.find((t) => t.id === "two-hand-cradle"), 2).fpL,
   const rest = sampleTake(g, 0).fp.p, on = sampleTake(g, 3).fp.p;
   assert.ok(on[0] < rest[0] - 0.15 && on[2] < rest[2] - 0.3, `game: the ring hand reaches the port (${rest} → ${on})`);
   assert.ok(sampleTake(g, 3).tpR.r[0] < -60 && sampleTake(g, 3).tpL.r[0] < -60, "game: both arms up in 3rd person mid-charge");
-  assert.ok(sampleTake(g, 6.55).glow >= 4.9, "game: the light peaks at 5 when full");
+  assert.ok(sampleTake(g, 15.05).glow >= 4.9, "game: the light peaks at 5 when full (15 s, SAMEFEEL2: the mod's numbers today)");
 }
 /* aimToPose: an arm pointing straight ahead with the back of the hand up is the unturned arm. */
 assert.deepEqual(aimToPose([0.3, -0.3, -0.8], [0.3, -0.3, 0], [0, 1, 0]).r.map((x) => Math.round(x) + 0), [0, 0, 0]);
