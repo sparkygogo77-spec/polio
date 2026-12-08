@@ -26,8 +26,9 @@ import { tweets } from "./tweets";
 import { whatsnew } from "./whatsnew";
 import { research } from "./research";
 import { liveRenders } from "./agents/renders";
+import { genfeed } from "./agents/gen";
 import { sound } from "./sound";
 import { fplab } from "./fplab";
 import { testbox } from "./testbox";
 
-export const modules: FeatureModule[] = [builds, studio, showcase, tweets, keys, account, tour, whatsnew, agents, markup, pasteup, audit, models, bench, choices, research, liveRenders, sound, fplab, mobmaker, helix, folio, loadout, testbox];
+export const modules: FeatureModule[] = [builds, studio, showcase, tweets, keys, account, tour, whatsnew, agents, markup, pasteup, audit, models, bench, choices, research, liveRenders, genfeed, sound, fplab, mobmaker, helix, folio, loadout, testbox];

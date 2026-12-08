@@ -1,0 +1,31 @@
+{
+  "commit": "lane",
+  "at": "2026-12-08T05:00:00Z",
+  "added": [
+    {
+      "words": "Mark up has a Create tool: drag out a space for a new item, draw inside it, move it by its top bar, size it by its corner and recolour it from a colour spectrum; it is sent with your marks as \"new item here\"",
+      "where": "[data-line-markup]",
+      "explain": "Press the small pencil on top of the coordinator's +, pick ⊞ and drag a rectangle. Press inside it to draw in it; the spectrum beside ⊞ recolours the space you picked.",
+      "in": "Builder → C-Panel → the line at the bottom, right end",
+      "open": ["agents"]
+    },
+    {
+      "words": "Mark up starts from a small pencil on top of the coordinator's +: its tools take the place right of your words and the + turns into Back",
+      "where": "[data-line-markup]",
+      "in": "Builder → C-Panel → the line at the bottom, right end",
+      "open": ["agents"]
+    },
+    {
+      "words": "The crosshair (pick a part onto a board) sits in the bottom right beside Iterations",
+      "where": "[data-line-crosshair]",
+      "in": "Builder → C-Panel → the line at the bottom, right end",
+      "open": ["agents"]
+    },
+    {
+      "words": "Mark the Builder no longer shuts the Mark models pane: it stays open under your marks, and its own Mark up comes back when you finish",
+      "where": "[data-builder-markup-open]",
+      "in": "Builder → a model's sandbox → the line under it"
+    }
+  ],
+  "removed": []
+}

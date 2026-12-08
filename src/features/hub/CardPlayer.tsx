@@ -1,8 +1,9 @@
 "use client";
 /**
  * 🎬 ANIMPOLISH item 4: the Home creature card's own player. It opens on the very pose the card's picture shows
- * (`poseTile.ts` signature pose, same camera), then fades into the clip J pressed and loops it; the next press fades
- * from wherever the body is. One card plays at a time (one small renderer); the picture comes back when it stops.
+ * (`poseTile.ts` signature pose, same camera). A hover loops that very clip from that moment; a press fades into the
+ * pressed clip and loops it. One card plays at a time (one small renderer); the still is hidden while it draws.
+ * 🔁 HUBLOOPS (J, 7 Dec): moving off freezes the card on that frame; the next hover goes on from it.
  */
 import * as React from "react";
 import * as THREE from "three";
@@ -15,15 +16,25 @@ import { sunRenderer, sunRig } from "./polish/sun";
 /** Radians a second a still model turns while the pointer is on its card. */
 const TURN = 0.6;
 
-/** Which card plays which take and clip (null: every card shows its picture). `by`: a press keeps playing; a hover
- *  (🏠 HUBPOLISH 1c: "the animation loops play on hover of the entire card") stops when the pointer leaves. */
-export const useCardPlay = create<{ card: string | null; url: string | null; clip: string | null; clips: string[]; by: "press" | "hover" }>(() => ({ card: null, url: null, clip: null, clips: [], by: "press" }));
-export const playOnCard = (card: string, url: string, clip: string | null, by: "press" | "hover" = "press") => useCardPlay.setState((s) => ({ card, url, clip, clips: s.url === url ? s.clips : [], by }));
-export const stopCard = () => useCardPlay.setState({ card: null, url: null, clip: null, clips: [], by: "press" });
+/** Where a card stopped: its picture of that frame, and what the next play needs to go on from it. */
+export type Frozen = { url: string; img: string; clip: string | null; time: number; offset: number[]; mid: number[] };
+/** Which card plays which take and clip (null: no card plays). `by`: a press keeps playing; a hover
+ *  (🏠 HUBPOLISH 1c: "the animation loops play on hover of the entire card") stops when the pointer leaves.
+ *  `drawn`: the file the player has on screen (the still hides); `frozen`: each stopped card's last frame. */
+export const useCardPlay = create<{ card: string | null; url: string | null; clip: string | null; clips: string[]; by: "press" | "hover"; drawn: string | null; frozen: Record<string, Frozen> }>(() => ({ card: null, url: null, clip: null, clips: [], by: "press", drawn: null, frozen: {} }));
+/** The one player's "keep this frame" (null while nothing is drawn). */
+let keep: (() => Frozen) | null = null;
+const kept = (card: string | null) => { const s = useCardPlay.getState(); return card && keep && s.drawn ? { ...s.frozen, [card]: keep() } : s.frozen; };
+export const playOnCard = (card: string, url: string, clip: string | null, by: "press" | "hover" = "press") => {
+  const s = useCardPlay.getState();
+  useCardPlay.setState({ card, url, clip, clips: s.url === url ? s.clips : [], by, drawn: s.card === card && s.url === url ? s.drawn : null, frozen: s.card !== card ? kept(s.card) : s.frozen });
+};
+/** Stop: back to the card's own picture. */
+export const stopCard = () => useCardPlay.setState((s) => { const frozen = { ...s.frozen }; if (s.card) delete frozen[s.card]; return { card: null, url: null, clip: null, clips: [], by: "press", drawn: null, frozen }; });
 /** The pointer came onto a card: its loop plays, unless another card was started by a press. */
 export const hoverCard = (card: string, url: string) => { const s = useCardPlay.getState(); if (s.card === card || (s.card && s.by === "press")) return; playOnCard(card, url, null, "hover"); };
-/** The pointer left a card: a hover loop stops (a pressed one keeps going). */
-export const leaveCard = (card: string) => { const s = useCardPlay.getState(); if (s.card === card && s.by === "hover") stopCard(); };
+/** The pointer left a card: a hover loop freezes on the frame it is on (a pressed one keeps going). */
+export const leaveCard = (card: string) => { const s = useCardPlay.getState(); if (s.card === card && s.by === "hover") useCardPlay.setState({ card: null, url: null, clip: null, clips: [], by: "press", drawn: null, frozen: kept(card) }); };
 
 const files = new Map<string, Promise<GLTF>>();
 const load = (url: string) => { let p = files.get(url); if (!p) { p = new GLTFLoader().loadAsync(url); p.catch(() => files.delete(url)); files.set(url, p); } return p; };
@@ -43,7 +54,9 @@ export function CardPlayer({ url, clip }: { url: string; clip: string | null }) 
       const root = gltf.scene.clone(true);
       const clips = gltf.animations ?? [];
       const mixer = new THREE.AnimationMixer(root);
-      const held = holdPose(mixer, signaturePose(url, root, clips));
+      /* The card's still is framed on the signature pose; a frozen card goes on from where it stopped. */
+      const pose = signaturePose(url, root, clips);
+      let held = holdPose(mixer, pose);
       const box = bodyBox(root);
       if (box.isEmpty()) { setState("off"); return; }
       const scene = new THREE.Scene();
@@ -52,6 +65,15 @@ export function CardPlayer({ url, clip }: { url: string; clip: string | null }) 
       const cam = new THREE.PerspectiveCamera(30, 1, 0.01, 1e4);
       const offset = frameCamera(root, box, cam);
       const mid = box.getCenter(new THREE.Vector3());
+      const from = Object.values(useCardPlay.getState().frozen).find((f) => f.url === url);
+      if (from) {
+        mixer.stopAllAction();
+        held = holdPose(mixer, { clip: clips.find((c) => c.name === from.clip) ?? pose.clip, time: from.time });
+        offset.fromArray(from.offset);
+        mid.fromArray(from.mid);
+      }
+      /* The whole clip, round and round, from the frame it starts on. */
+      if (held) held.paused = false;
       try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true }); } catch { setState("off"); return; }
       const px = Math.max(120, Math.round(host.current.clientWidth || 300));
       renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
@@ -63,7 +85,6 @@ export function CardPlayer({ url, clip }: { url: string; clip: string | null }) 
       host.current.appendChild(renderer.domElement);
       live.current = { mixer, clips, now: held };
       useCardPlay.setState((s) => (s.url === url ? { clips: clips.map((c) => c.name) } : s));
-      setState("on");
       const clock = new THREE.Clock();
       let n = 0;
       const up = new THREE.Vector3(0, 1, 0);
@@ -80,17 +101,26 @@ export function CardPlayer({ url, clip }: { url: string; clip: string | null }) 
         renderer!.render(scene, cam);
       };
       tick();
+      keep = () => {
+        renderer!.render(scene, cam);
+        const now = live.current?.now ?? null;
+        return { url, img: renderer!.domElement.toDataURL("image/png"), clip: now?.getClip().name ?? null, time: now?.time ?? 0, offset: offset.toArray(), mid: mid.toArray() };
+      };
+      setState("on");
+      useCardPlay.setState((s) => (s.url === url ? { drawn: url } : s));
     }).catch(() => { if (!gone) setState("off"); });
     return () => {
       gone = true;
+      keep = null;
       cancelAnimationFrame(raf);
+      useCardPlay.setState((s) => (s.drawn === url ? { drawn: null } : s));
       live.current?.mixer.stopAllAction();
       live.current = null;
       if (renderer) { renderer.domElement.remove(); renderer.dispose(); renderer.forceContextLoss(); }
     };
   }, [url]);
 
-  /* A press: the pressed clip fades in from the pose the body is in now (the preview's on the first press), and loops. */
+  /* A press: the pressed clip fades in from the pose the body is in now, and loops. */
   React.useEffect(() => {
     const l = live.current;
     if (!l || state !== "on" || !clip) return;

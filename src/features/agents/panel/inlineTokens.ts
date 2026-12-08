@@ -9,13 +9,27 @@
  * Plain strings in and out (no React, no DOM): tests/markprompt-tokens.mjs runs it under Node.
  */
 
-export type Token = { kind: "pic"; tag: number; raw: string; at: number } | { kind: "iterations"; n: number; raw: string; at: number };
+/**
+ * 📎 NOTEAT (J, 7 Dec 20:26: "make each note @ able as a mention and lines as well"; 21:17: "I want a research button
+ * as well"): three more chips. `[note 12]` is one of J's notes (his own lines, numbered and coloured as the terminal
+ * shows them), `[line NOTEAT]` a chat's status line, `[research]` the C-Panel's Research key. The send spells each one
+ * out (`expandRefs`) so the chat reading it has the words, not only the number.
+ */
+export type Token =
+  | { kind: "pic"; tag: number; raw: string; at: number }
+  | { kind: "iterations"; n: number; raw: string; at: number }
+  | { kind: "note"; n: number; raw: string; at: number }
+  | { kind: "line"; code: string; raw: string; at: number }
+  | { kind: "research"; raw: string; at: number };
 export type Part = { kind: "text"; text: string } | Token;
 
-const RE = /\[(pic|iterations) (\d{1,4})\]/g;
+const RE = /\[(?:(pic|iterations|note) (\d{1,4})|line ([A-Za-z0-9-]{1,24})|(research))\]/g;
 
 export const picToken = (tag: number) => `[pic ${tag}]`;
 export const iterToken = (n: number) => `[iterations ${n}]`;
+export const noteToken = (n: number) => `[note ${n}]`;
+export const lineToken = (code: string) => `[line ${code.replace(/[^A-Za-z0-9-]/g, "").slice(0, 24)}]`;
+export const RESEARCH_TOKEN = "[research]";
 /** 🔠 QBOARD: an answer whose pictures went ahead as a note names each one where it stood, so no bare `[pic N]` is left. */
 export const answerWithPictures = (text: string): string => text.replace(/\[pic (\d{1,4})\]\s*/g,"[picture $1, in the note sent with this answer] ").trim();
 
@@ -23,8 +37,13 @@ export const answerWithPictures = (text: string): string => text.replace(/\[pic 
 export function tokensIn(text: string): Token[] {
   const out: Token[] = [];
   for (const m of String(text ?? "").matchAll(RE)) {
-    const n = Number(m[2]);
-    out.push(m[1] === "pic" ? { kind: "pic", tag: n, raw: m[0], at: m.index! } : { kind: "iterations", n, raw: m[0], at: m.index! });
+    const raw = m[0], at = m.index!;
+    if (m[3]) out.push({ kind: "line", code: m[3], raw, at });
+    else if (m[4]) out.push({ kind: "research", raw, at });
+    else {
+      const n = Number(m[2]);
+      out.push(m[1] === "pic" ? { kind: "pic", tag: n, raw, at } : m[1] === "note" ? { kind: "note", n, raw, at } : { kind: "iterations", n, raw, at });
+    }
   }
   return out;
 }
@@ -82,6 +101,48 @@ export function setIterations(text: string, caret: number, n: number): { text: s
   return n > 0 ? insertAt(text, caret, iterToken(n)) : { text, caret };
 }
 
+/** 📎 NOTEAT: the Research chip, one in the words at most: on puts it at the caret (or leaves the one there), off takes it out. */
+export function setResearch(text: string, caret: number, on: boolean): { text: string; caret: number } {
+  const had = tokensIn(text).find((t) => t.kind === "research");
+  if (had && !on) { const next = removeToken(text, had.raw); return { text: next, caret: Math.min(caret, next.length) }; }
+  if (had || !on) return { text, caret };
+  return insertAt(text, caret, RESEARCH_TOKEN);
+}
+
+/**
+ * 📎 NOTEAT: what an `@` typed just before the caret is asking for: the words after it (`@not` → "not"), and where the
+ * `@` stands, so a pick replaces `@not` whole. Null when the caret is not in an `@` word (an e-mail's `a@b` is not one).
+ */
+export function mentionAt(text: string, caret: number): { query: string; from: number } | null {
+  const before = String(text ?? "").slice(0, Math.max(0, caret));
+  const m = /(^|\s)@([A-Za-z0-9-]{0,24})$/.exec(before);
+  return m ? { query: m[2]!, from: before.length - m[2]!.length - 1 } : null;
+}
+
+/** 📎 NOTEAT: a pick from the `@` list put in place of the `@word` it was found by. */
+export function putMention(text: string, from: number, caret: number, token: string): { text: string; caret: number } {
+  return insertAt(text.slice(0, from) + text.slice(caret), from, token);
+}
+
+/**
+ * 📎 NOTEAT: for the send, each chip spelled out so the chat reading the message has its words. `refs` names what a
+ * `[note N]` or `[line CODE]` was when J picked it (`mention/refs.ts` keeps them); one it does not know stays as it is.
+ * `[research]` becomes the ask for a research chat on the message, which the coordinator turns into a brief.
+ */
+/** Where `expandRefs` and `numberPics` read picked chips from when none are passed (`mention/refs.ts` sets it in the browser). */
+let refSource: () => Readonly<Record<string, string>> = () => ({});
+export const readRefsFrom = (f: () => Readonly<Record<string, string>>) => { refSource = f; };
+export const RESEARCH_ASK = "[research: J asks for a research chat on this message (Kit: research-chat); write its brief from these words]";
+export function expandRefs(text: string, refs: ReadonlyMap<string, string> | Readonly<Record<string, string>> = refSource()): string {
+  const get = (k: string) => (refs instanceof Map ? refs.get(k) : (refs as Record<string, string>)[k]);
+  return String(text ?? "").replace(RE, (raw, kind: string | undefined, n: string | undefined, code: string | undefined, research: string | undefined) => {
+    if (research) return RESEARCH_ASK;
+    if (code) { const w = get(raw); return w ? `[status line of ${code}: "${w}"]` : raw; }
+    if (kind === "note") { const w = get(raw); return w ? `[note ${n}: "${w}"]` : raw; }
+    return raw;
+  });
+}
+
 /**
  * A key press that cut into a token (Backspace on its last bracket, a letter typed inside it) takes the whole token:
  * the change from `before` to `next` is widened to every token it touched. Typing outside tokens comes back unchanged.
@@ -109,9 +170,12 @@ export function retag(text: string, tags: readonly number[], first: number): { t
   return { text: text.replace(/\[pic (\d{1,4})\]/g, (m, d: string) => (map.has(Number(d)) ? picToken(map.get(Number(d))!) : m)), map };
 }
 
-/** For the send: each `[pic tag]` named by the number its row has in the message; a token with no picture is left out. */
-export function numberPics(text: string, number: ReadonlyMap<number, number>): string {
-  return text.replace(/ ?\[pic (\d{1,4})\]/g, (m, d: string) => {
+/**
+ * For the send: each `[pic tag]` named by the number its row has in the message; a token with no picture is left out.
+ * 📎 NOTEAT: `refs` spells out note, line and research chips too (`expandRefs`).
+ */
+export function numberPics(text: string, number: ReadonlyMap<number, number>, refs?: ReadonlyMap<string, string> | Readonly<Record<string, string>>): string {
+  return expandRefs(text, refs ?? refSource()).replace(/ ?\[pic (\d{1,4})\]/g, (m, d: string) => {
     const n = number.get(Number(d));
     return n ? m.replace(/\[pic \d+\]/, `[picture ${n}]`) : "";
   });

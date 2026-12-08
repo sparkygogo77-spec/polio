@@ -292,10 +292,10 @@ export function BuildIcons({ areas }: { areas: { area: string; count: number }[]
 }
 
 /** Marks 9 and 11: one small picture button on a chat's message line; its hover label says what it does. */
-export function IconKey({ label, on = true, tint = "#9fe3ff", children, ...rest }: { label: string; on?: boolean; tint?: string; children: React.ReactNode } & Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "title" | "aria-label">) {
+export function IconKey({ label, on = true, tint = "#9fe3ff", look, children, ...rest }: { label: string; on?: boolean; tint?: string; /** 🎨 HUEFONT: J's own colours for one key (any CSS colour): its icon, its edge, its fill. */ look?: { ink?: string; edge?: string; fill?: string }; children: React.ReactNode } & Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "title" | "aria-label">) {
   return (
     <button type="button" data-manager-icon-key="" data-press-key="" title={label} aria-label={label} {...pressKeyProps<HTMLButtonElement>()} {...rest}
-      className="inline-flex shrink-0 items-center justify-center" style={{ width: 22, height: 22, borderRadius: 6, border: `1px solid ${on ? tint : "#5b6472"}88`, background: on ? `${tint}26` : "transparent", color: on ? tint : "#5b6472", boxShadow: on ? `0 1px 0 ${tint}40, inset 0 1px 0 rgba(255,255,255,.12)` : "none" }}>
+      className="inline-flex shrink-0 items-center justify-center" style={{ width: 22, height: 22, borderRadius: 6, border: `1px solid ${on ? tint : "#5b6472"}88`, background: on ? `${tint}26` : "transparent", color: on ? tint : "#5b6472", boxShadow: on ? `0 1px 0 ${tint}40, inset 0 1px 0 rgba(255,255,255,.12)` : "none", ...(look?.edge ? { borderColor: look.edge } : {}), ...(look?.fill ? { background: `color-mix(in oklch, ${look.fill} ${on ? 30 : 14}%, transparent)` } : {}), ...(look?.ink ? { color: look.ink, opacity: on ? 1 : 0.55 } : {}) }}>
       {children}
     </button>
   );

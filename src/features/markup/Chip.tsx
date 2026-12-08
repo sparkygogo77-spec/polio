@@ -36,6 +36,7 @@ export function ChipMark({ edit, size = 10 }: { edit: Edit; size?: number }) {
   if (edit.kind === "remove") return <svg data-chip-mark="remove" {...p}><path d="M5 5l14 14M19 5L5 19" /></svg>;
   if (edit.kind === "reshape") return <svg data-chip-mark="reshape" {...p}><path d="M4 5h16M4 12h16M4 19h16" /></svg>;
   if (edit.kind === "edge") return <svg data-chip-mark="edge" {...p}><circle cx="10" cy="10" r="6" /><path d="M15 15l6 6" /></svg>;
+  if (edit.kind === "create") return <svg data-chip-mark="create" {...p}><rect x="3" y="5" width="18" height="14" rx="1.5" fill={edit.fill} fillOpacity={0.55} /><path d="M12 9v6M9 12h6" /></svg>;
   if (edit.kind === "area") return <svg data-chip-mark="area" {...p} strokeDasharray="3 2.4"><rect x="3" y="5" width="18" height="14" rx="1.5" /></svg>;
   if (edit.shape === "circle") return <svg data-chip-mark="circle" {...p}><ellipse cx="12" cy="12" rx="9" ry="7" /></svg>;
   if (edit.shape === "arrow") return <svg data-chip-mark="arrow" {...p}><path d="M4 20L20 4M11 4h9v9" /></svg>;
@@ -44,6 +45,7 @@ export function ChipMark({ edit, size = 10 }: { edit: Edit; size?: number }) {
 
 /** What a chip names, for its picture's stand-in and its title. */
 export function chipName(e: Edit): string {
+  if (e.kind === "create") return "new item";
   if (e.kind !== "stroke" && e.kind !== "area") return nameOf(e.target);
   const els = e.kind === "area" ? e.elements : e.elements.length ? e.elements : e.near;
   return els[0] ? nameOf(els[0]) : e.kind;

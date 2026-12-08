@@ -318,9 +318,15 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
   /* 🧱 SANDFIX2 (J, 7 Dec: "remove these horizontal red lines why are they here"): Blender's red and green axis lines under a lone
      model are a guide; in the sandbox the world is the floor, and the red X axis ran across it as a long horizontal line. */
   React.useEffect(() => { live.get(m.id)?.stage.setFloor(focused && !inSandbox); }, [m.id, focused, bg, session, inSandbox]);
-  /* The two Mark ups never run together: the Builder's takes the screen, the models' panel steps back. */
+  /* ✏️ MARKCREATE (J, 8 Dec 02:03: "pressing mark the builder closes my mark models pane which is what im trying to edit, it should
+     never affect the workspace"): the Builder's Mark up lies over the screen as it is; the Mark models pane stays open under it, to be
+     marked like any other part. When the Builder's Mark up ends with the pane still open, the pane's own Mark up takes up again. */
   const markingBuilder = useMarkup((s) => s.on && s.mode === "builder");
-  React.useEffect(() => { if (markingBuilder) setPanel(false); }, [markingBuilder]);
+  const wasBuilder = React.useRef(false);
+  React.useEffect(() => {
+    if (wasBuilder.current && !markingBuilder && panel && !useMarkup.getState().on) openMarkup("model");
+    wasBuilder.current = markingBuilder;
+  }, [markingBuilder, panel]);
   /* 💾 A scene opened here whose first model is another file: the view steps to that file (its creatures stay). */
   const sbMain = useSandbox((x) => x.main);
   React.useEffect(() => {

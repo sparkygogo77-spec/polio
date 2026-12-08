@@ -50,13 +50,9 @@ try {
       await page.evaluate(() => { const [id] = window.__floatModels.add([{ name: "Web swing", url: "/homepage-test/swing.glb", ext: "glb" }]); return id; });
       await page.waitForTimeout(1500);
     }
-    for (const L of ["C1", "C2", "C3", "C4"]) {
-      await page.evaluate((l) => window.__home.layout(l), L);
-      await page.evaluate(() => window.__home.kind("models"));
-      await page.waitForTimeout(400);
-      await page.locator("[data-home-layer]").screenshot({ path: `${SHOTS}/${L.toLowerCase()}.png` });
-    }
-    await page.evaluate(() => window.__home.layout("C1"));
+    await page.evaluate(() => window.__home.kind("models"));
+    await page.waitForTimeout(400);
+    await page.locator("[data-home-layer]").screenshot({ path: `${SHOTS}/home.png` });
   }
 
   /* Re-open on the same page for the swaps (the reload above built a fresh one). */
@@ -119,14 +115,12 @@ try {
   const afterMs = await page.evaluate(async () => { window.__home.leave(); for (let i = 0; i < 50 && window.__home.state().lastSwapMs == null; i++) await new Promise((r) => requestAnimationFrame(r)); return window.__home.state().lastSwapMs; });
   check("7. swapping to the board: Home is faster than the old route change", afterMs != null && afterMs < before, `before (Builds page to board) ${before} ms, after (Home to board) ${afterMs} ms`);
 
-  /* 8. The four layouts are one press each on Home. */
+  /* 8. Home has one look (J's C3): no take keys, every way to start shown. */
   await page.evaluate(() => window.__home.open());
-  await page.click('[data-home-layout="C3"]');
-  const lay = await page.evaluate(() => document.querySelector("[data-home-layer]")?.getAttribute("data-layout"));
+  const keys = await page.evaluate(() => document.querySelectorAll("[data-home-layout]").length);
   const every = await page.evaluate(() => !!document.querySelector('[data-home-step="sites:capture"]'));
-  await page.click('[data-home-layout="C1"]');
   await page.evaluate(() => window.__home.leave());
-  check("8. the C1-C4 keys on Home swap its take; C3 shows every way to start (Import by address too)", lay === "C3" && every, String(lay) + " " + every);
+  check("8. no C1-C4 keys on Home; its C3 look shows every way to start (Import by address too)", keys === 0 && every, keys + " " + every);
 
   check("6. no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 } finally {

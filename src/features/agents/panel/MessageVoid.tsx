@@ -42,7 +42,10 @@ import { AskCard, AskDone, AskJump, askingChats, useTurnAsks, type AskItem, type
 import { StripDrop } from "./StripDrop";
 import { BigPicture, LinePicture } from "./LinePicture";
 import { lineColours } from "./textPrefs";
-import { answerWithPictures, healTokens, insertAt, lineOfTag, partsOf, picTags, picToken, retag, setIterations, tokensIn } from "./inlineTokens";
+import { answerWithPictures, expandRefs, healTokens, insertAt, lineOfTag, partsOf, picTags, picToken, retag, setIterations, tokensIn } from "./inlineTokens";
+import { ResearchKey } from "./mention/ResearchKey";
+import { TokenChip, isRefToken } from "./mention/TokenChip";
+import "./mention/refs";
 import { questionContext, useShownOption } from "../shownOption";
 
 
@@ -444,7 +447,8 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   const iter = useIterations((s) => s.n);
   const send = async (kind: "say" | "note" | "new-chat" | "answer", answerId: string | null = null) => {
     const typed = text.trim();
-    const words = withIterations(typed, iter);
+    /* 📎 NOTEAT: note, line and research chips spelled out, so the chat reading it has their words. */
+    const words = withIterations(expandRefs(typed), iter);
     /* 🖍️ PICKMARK 2: the folded lines go first, each with its own pictures, then what is in the box: one message. */
     if ((kind === "say" || kind === "note") && foldedLines.length && coord && !busy && !toNew) {
       const d = draftOf();
@@ -495,7 +499,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   const chatCode = toChat ? toChat.chat.code || toChat.chat.name : "";
   const forChat = !!toChat && !kept.length && !pictureCount && !toNew && !foldedLines.length;
   const sendToChat = async () => {
-    const words = text.trim();
+    const words = expandRefs(text.trim());
     if (!toChat || !words || busy) return;
     setBusy(true); setSays("");
     const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "say", target: toChat.chat.id, text: `${chatCode}, ${questionContext(toChat.about, useShownOption.getState().shown)}: ${words}` }, true);
@@ -698,6 +702,8 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
               here; and, at the right end, just over the terminal button, where Send goes and Send. A note is still Ctrl+Enter. */}
           <ChatTextKey chatId={coord?.id} tone={colour.outer} />
           <IterPick tone={colour.outer} ink={INK} edge={EDGE} />
+          {/* 📎 NOTEAT: Research beside Iterations; it also holds the page's `@` list of notes and status lines. */}
+          <ResearchKey tone={colour.outer} ink={INK} edge={EDGE} />
           <span style={{ flex: "1 1 auto" }} />
           <span data-void-near-line="" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
           {toNew ? (
@@ -758,6 +764,7 @@ function InlineParts({ line, pics, tone }: { line: string; pics: readonly LinePi
     <>
       {partsOf(line).map((p, k) => {
         if (p.kind === "text") return <React.Fragment key={k}>{p.text}</React.Fragment>;
+        if (isRefToken(p)) return <TokenChip key={k} part={p} tone={tone} />;
         const pic = p.kind === "pic" ? pics.find((x) => x.tag === p.tag) : undefined;
         return (
           <span key={k} data-void-inline={p.kind} data-void-inline-tag={p.kind === "pic" ? p.tag : p.n} style={{ position: "relative", color: "transparent" }}>

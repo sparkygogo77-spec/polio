@@ -1,0 +1,100 @@
+"use client";
+/**
+ * 📎 NOTEAT (J, 7 Dec 20:26: "Add cpanel ability to @ and reference notes"; "make each note @ able as a mention and
+ * lines as well"): typing `@` in any prompt box of the Builder opens a short list over that box: J's notes (number and
+ * colour, newest first) and each chat's status line (emoji and code word). More letters narrow it (`@12`, `@hub`,
+ * `@line`); ↑ ↓ choose, Enter or Tab or a click puts the chip in place of the `@word`, Esc shuts it. The chip's words
+ * are kept (`refs.ts`) so Send spells them out for the chat.
+ *
+ * One listener for the whole page (mounted once by the C-Panel's keys): it reads the box being typed in, so every
+ * prompt box gets it without changing that box.
+ */
+import * as React from "react";
+import { createPortal } from "react-dom";
+import { useLive } from "../../feed";
+import { SAID_KEY } from "../voidFeed";
+import { lineColour } from "../textPrefs";
+import { mentionAt, putMention } from "../inlineTokens";
+import { mentionOptions, type MentionOption, type SaidLike } from "./options";
+import { changeBox, watchPromptFocus } from "./focus";
+import { keepRef } from "./refs";
+
+const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
+const readSaid = (): SaidLike[] => { try { const v = JSON.parse(localStorage.getItem(SAID_KEY) ?? "[]") as unknown; return Array.isArray(v) ? (v as SaidLike[]) : []; } catch { return []; } };
+
+interface Open { box: HTMLTextAreaElement; from: number; query: string; list: MentionOption[]; at: number; rect: DOMRect }
+
+let mounted = 0;
+
+export function MentionMenu() {
+  const [open, setOpen] = React.useState<Open | null>(null);
+  const openRef = React.useRef<Open | null>(null); openRef.current = open;
+  const [mine, setMine] = React.useState(false);
+
+  React.useEffect(() => {
+    /* One host per page, however many C-Panels draw the keys. */
+    if (mounted++) return () => { mounted--; };
+    setMine(true);
+    watchPromptFocus();
+    const look = (box: HTMLTextAreaElement) => {
+      const m = box.selectionStart === box.selectionEnd ? mentionAt(box.value, box.selectionStart ?? 0) : null;
+      if (!m) { if (openRef.current) setOpen(null); return; }
+      const chats = useLive.getState().lanes.feed?.coordinators.flatMap((c) => c.chats) ?? [];
+      const list = mentionOptions(readSaid(), chats, m.query);
+      const was = openRef.current;
+      setOpen({ box, from: m.from, query: m.query, list, at: was && was.box === box && was.from === m.from ? Math.min(was.at, Math.max(0, list.length - 1)) : 0, rect: box.getBoundingClientRect() });
+    };
+    const onInput = (e: Event) => { const t = e.target; if (t instanceof HTMLTextAreaElement && !t.readOnly) look(t); };
+    const onKey = (e: KeyboardEvent) => {
+      const o = openRef.current;
+      if (!o || e.target !== o.box) return;
+      const stop = () => { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); };
+      if (e.key === "Escape") { stop(); setOpen(null); return; }
+      if (!o.list.length) return;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { stop(); setOpen({ ...o, at: (o.at + (e.key === "ArrowDown" ? 1 : o.list.length - 1)) % o.list.length }); return; }
+      if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") { stop(); pickRef.current(o, o.list[o.at]!); }
+    };
+    const onCaret = (e: Event) => { const o = openRef.current; if (o && e.target === o.box) look(o.box); };
+    const onDown = (e: PointerEvent) => { const o = openRef.current; if (o && e.target !== o.box && !(e.target as Element | null)?.closest?.("[data-noteat-menu]")) setOpen(null); };
+    document.addEventListener("input", onInput, true);
+    window.addEventListener("keydown", onKey, true);
+    const onSelect = () => { const a = document.activeElement; if (a instanceof HTMLTextAreaElement) onCaret({ target: a } as unknown as Event); };
+    document.addEventListener("selectionchange", onSelect);
+    document.addEventListener("pointerdown", onDown, true);
+    return () => {
+      mounted--;
+      document.removeEventListener("input", onInput, true);
+      window.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("pointerdown", onDown, true);
+      document.removeEventListener("selectionchange", onSelect);
+    };
+  }, []);
+
+  const pick = (o: Open, opt: MentionOption) => {
+    keepRef(opt.token, opt.words);
+    setOpen(null);
+    changeBox(o.box, (text, caret) => putMention(text, o.from, Math.max(o.from, caret), opt.token));
+  };
+  const pickRef = React.useRef(pick); pickRef.current = pick;
+
+  if (!mine || !open || typeof document === "undefined") return null;
+  const { rect, list } = open;
+  const width = Math.max(240, Math.min(420, rect.width));
+  const left = Math.max(6, Math.min(rect.left, window.innerWidth - width - 6));
+  const bottom = Math.max(6, window.innerHeight - rect.top + 4);
+  return createPortal(
+    <div data-noteat-menu={list.length} role="listbox" aria-label="Notes and status lines to put in the words"
+      style={{ position: "fixed", left, bottom, width, zIndex: 2147483000, maxHeight: 280, overflowY: "auto", padding: 4, borderRadius: 8, background: "rgba(8,6,16,.97)", border: "1px solid rgba(255,255,255,.22)", boxShadow: "0 6px 24px rgba(0,0,0,.6)", font: `12px/1.3 ${mono}`, color: "#f6f1ff" }}>
+      {list.length ? list.map((o, i) => (
+        <div key={o.token} role="option" aria-selected={i === open.at} data-noteat-option={o.token} title={o.words}
+          onPointerDown={(e) => { e.preventDefault(); pick(open, o); }}
+          onPointerEnter={() => setOpen({ ...open, at: i })}
+          style={{ display: "flex", alignItems: "center", gap: 7, padding: "4px 6px", borderRadius: 6, cursor: "pointer", background: i === open.at ? "rgba(255,255,255,.12)" : "transparent" }}>
+          <span style={{ flex: "none", minWidth: 26, padding: "1px 5px", borderRadius: 4, textAlign: "center", fontSize: 10.5, fontWeight: 900, color: "#04121c", background: o.kind === "note" ? lineColour(o.n - 1) : "#e8edf5" }}>{o.label}</span>
+          <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: o.kind === "note" ? lineColour(o.n - 1) : "#c9d4e4" }}>{o.words}</span>
+        </div>
+      )) : <div data-noteat-none="" style={{ padding: "4px 6px", color: "#9aa6b8" }}>No note or status line matches “{open.query}”.</div>}
+    </div>,
+    document.body,
+  );
+}
