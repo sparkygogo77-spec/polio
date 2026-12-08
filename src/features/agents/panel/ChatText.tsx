@@ -6,9 +6,10 @@
  */
 import * as React from "react";
 import { Bot, User } from "lucide-react";
-import { CHAT_FONTS, FONT_ORDER, SIZE_MAX, SIZE_MIN, SIZE_STEP, TELL_PICKS, TELL_WORDS, clearOwnText, loadOwnText, setOwnText, useOwnText, type ChatFont, YOU_TINT, lineColour, loadChatText, noteLines, setChatText, useChatText, type ChatTextPrefs } from "./textPrefs";
+import { CHAT_FONTS, FONT_ORDER, SIZE_MAX, SIZE_MIN, SIZE_STEP, TELL_PICKS, TELL_WORDS, NOTE_LABELS, clearOwnText, loadOwnText, setOwnText, useOwnText, type ChatFont, YOU_TINT, lineColour, loadChatText, noteLines, setChatText, useChatText, type ChatTextPrefs } from "./textPrefs";
 import { SECTION_INK, boldRuns, sectionsOf } from "./sections";
 import { BigPicture } from "./LinePicture";
+import { noteLabel } from "../park/lines";
 
 const INK = "#f6f1ff", DIM = "#9aa6b8";
 const MENU_W = 214;
@@ -19,6 +20,12 @@ export function useChatTextPrefs(chatId?: string): ChatTextPrefs {
   const size = useChatText((s) => s.size), font = useChatText((s) => s.font), tell = useChatText((s) => s.tell);
   const own = useOwnText((s) => (chatId ? s[chatId] : undefined));
   return { size: own?.size ?? size, font: own?.font ?? font, tell };
+}
+
+/** 🌈 NOTELINES: notes labelled A B C instead of 1 2 3 (the Aa menu's Notes row). */
+export function useNoteAbc(): boolean {
+  React.useEffect(() => { loadChatText(); }, []);
+  return useChatText((s) => s.labels === "abc");
 }
 
 /** The style a terminal's list takes from the setting: size, font and weight (a line's own size is relative to it). */
@@ -33,6 +40,7 @@ export function ChatTextKey({ tone = "#9fe3ff", compact = false, chatId }: { ton
   /* With a chat given, size and font are set for THIS pane only; Tell stays the one setting. */
   const put = (c: { size?: number; font?: ChatFont }) => (chatId ? setOwnText(chatId, c) : setChatText(c));
   const [open, setOpen] = React.useState(false);
+  const abc = useNoteAbc();
   /* The menu opens toward the side with room: leftward from the key, or rightward when the key is near the left edge. */
   const [toRight, setToRight] = React.useState(false);
   const me = React.useRef<HTMLSpanElement>(null);
@@ -75,6 +83,13 @@ export function ChatTextKey({ tone = "#9fe3ff", compact = false, chatId }: { ton
               <button key={t} type="button" data-chat-text-tell={t} aria-pressed={p.tell === t} onClick={() => setChatText({ tell: t })} style={pill(p.tell === t)}>{TELL_WORDS[t]}</button>
             ))}
           </span>
+          {/* 🌈 NOTELINES (J, 7 Dec: "the option of maybe making it ABC in the settings (settings showing all the time are tacky)"): here, under Aa, not on screen. */}
+          <span style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
+            <span style={{ color: DIM, width: 38 }}>Notes</span>
+            {NOTE_LABELS.map((l) => (
+              <button key={l} type="button" data-chat-text-labels={l} aria-pressed={abc === (l === "abc")} onClick={() => setChatText({ labels: l })} style={pill(abc === (l === "abc"))}>{l === "abc" ? "A B C" : "1 2 3"}</button>
+            ))}
+          </span>
         </span>
       ) : null}
     </span>
@@ -101,6 +116,7 @@ function SentPicture({ src, name }: { src: string; name?: string }) {
 
 export function NoteLines({ text, tint: _tint, pics = [] }: { text: string; tint: string; pics?: readonly { line: number; src: string; name?: string }[] }) {
   const lines = React.useMemo(() => noteLines(text), [text]);
+  const abc = useNoteAbc();
   const [folded, setFolded] = React.useState<Set<number>>(() => new Set());
   /* Which line each picture sits on: the line that holds its row (a row folded into the line before goes with it). */
   const picsOf = React.useMemo(() => {
@@ -123,7 +139,7 @@ export function NoteLines({ text, tint: _tint, pics = [] }: { text: string; tint
           <button key={i} type="button" data-you-line={l.n} data-you-open={whole ? "1" : "0"} data-you-pics={own.length || undefined} title={whole ? "Fold this line" : l.text}
             onClick={(e) => { e.stopPropagation(); setFolded((s) => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n; }); }}
             data-you-colour={lineColour(i)} style={{ display: "flex", alignItems: "baseline", gap: 6, minWidth: 0, width: "100%", padding: 0, border: 0, background: "transparent", color: lineColour(i), font: "inherit", textAlign: "left", cursor: "pointer" }}>
-            {many ? <b data-you-n="" style={{ flexShrink: 0, minWidth: "1.4em", textAlign: "right", color: lineColour(i), opacity: 0.75 }}>{l.n}</b> : null}
+            {many ? <b data-you-n="" style={{ flexShrink: 0, minWidth: "1.4em", textAlign: "right", color: lineColour(i), opacity: 0.75 }}>{noteLabel(l.n, abc)}</b> : null}
             <span data-you-text="" style={whole ? { flex: "1 1 auto", minWidth: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" } : { flex: "1 1 auto", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{l.text}</span>
             {own.length ? (
               <span data-you-line-pics={own.length} style={{ flexShrink: 0, alignSelf: "flex-start", display: "inline-flex", gap: 3, marginLeft: "auto", paddingLeft: 6 }}>

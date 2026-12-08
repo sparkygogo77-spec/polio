@@ -9,6 +9,7 @@
  * `void-match`); `question` turns Send into Answer while one is open.
  */
 import * as React from "react";
+import { useDraft } from "@/features/agents/park/promptPictures";
 import { moltenClass, moltenKeyClass, moltenSeed } from "@/core/ui/molten";
 import { HELPER_ORIGIN } from "../context";
 import { appLink, newCoordinatorPrompt } from "../queue/queue";
@@ -26,7 +27,7 @@ import { Boxes, boxItems, type BoxPicture } from "./Boxes";
 import { rowWords } from "@/features/markup/edits";
 import { keepSent } from "@/features/markup/pending";
 import { toPage } from "@/features/markup/register";
-import { clearKept, loadKept, pressOf, refusedRename, removeKept, sentWords, useKept, withoutRenames } from "@/features/markup/kept";
+import { clearKept, loadKept, pressOf, readUpTo, refusedRename, removeKept, sentWords, useKept, withoutRenames } from "@/features/markup/kept";
 import { IterPick } from "./IterPick";
 import { ITERATIONS, iterLine, openMarkup, setMarkupWords, useIterations, useMarkup, withIterations, type Iterations } from "@/features/markup/store";
 import { NotePrompt } from "@/features/markup/NotePrompt";
@@ -179,6 +180,10 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   React.useEffect(() => setSaid(readSaid()), []);
   const lines = React.useMemo(() => voidLines(coord, said), [coord, said]);
   const heads = React.useMemo(() => headersOf(lines), [lines]);
+  /* 🌈 NOTELINES (J, 7 Dec: "counting only every turn that the agent hasnt consumed as a note yet"): a message from the
+     coordinator after the last send means it has read those notes, so the waiting ones count from 1 again. */
+  const lastThem = React.useMemo(() => lines.reduce((m, l) => (l.who === "them" && l.at > m ? l.at : m), ""), [lines]);
+  React.useEffect(() => { if (lastThem) readUpTo(lastThem); }, [lastThem]);
   const list = React.useRef<HTMLOListElement>(null);
   const textPrefs = useChatTextPrefs(coord?.id);
   /* Stuck to the bottom until J scrolls up; back at the bottom, stuck again. */
@@ -199,7 +204,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   };
   const toBottom = () => { const el = list.current; if (!el) return; stuck.current = true; el.scrollTo({ top: el.scrollHeight, behavior: "smooth" }); setUnseen(0); seenCount.current = lines.length; };
 
-  const [text, setText] = React.useState("");
+  const [text, setText] = useDraft(coord ? `void:${coord.id}` : null);
   const lineColoured = React.useMemo(() => lineColours(text), [text]);
   const [busy, setBusy] = React.useState(false);
   const [says, setSays] = React.useState("");
@@ -217,8 +222,9 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   const markupSent = useMarkup((s) => s.sentAt);
   React.useEffect(() => { if (marking) setMarkupWords(text); }, [marking, text]);
   /* ✍️ WORDS: a Send from the tool row shows here whole, as every other thing J sends does (he reads his chats here). */
+  const sentSeen = React.useRef(markupSent);
   React.useEffect(() => {
-    if (!markupSent) return;
+    if (!markupSent || markupSent === sentSeen.current) return;
     setText("");
     const sent = useMarkup.getState().sent;
     if (!sent || !coord) return;
@@ -307,7 +313,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   /* ✉ MSGBOX (J, 27 Nov: "i wanted to add a 2nd image from another interface in the same prompt"): a picture pasted,
      dropped or picked joins the prompt being written, on the line being typed (the caret's line). Nothing folds or
      parks on its own; only Park parks. Each picture keeps its line as lines are added or taken out above it. */
-  const [drop, setDrop] = React.useState<LinePic[]>([]);
+  const [drop, setDrop] = useDraft<LinePic[]>(coord ? `void:${coord.id}:pics` : null, []);
   const caretRef = React.useRef(0); caretRef.current = caretLine;
   /* ✏ MARKPROMPT (J, 29 Nov: "insert it relevantly directly in between the text like I would want it here"): a picture
      pasted or dropped on the words goes in at the caret as `[pic N]`, drawn as the picture; the words stay around it. */
@@ -315,6 +321,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   const addPictures = async (files: Iterable<File>, inWords = false) => {
     const got: LinePic[] = [];
     const line = caretRef.current;
+    tagNext.current = Math.max(tagNext.current, ...drop.map((p) => p.tag ?? 0));
     for (const f of files) if (f.type.startsWith("image/")) { const p = await readPicture(f); if (p) got.push({ ...p, line, ...(inWords ? { tag: ++tagNext.current } : {}) }); }
     if (!got.length) return 0;
     if (inWords) {
@@ -685,7 +692,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         ) : null}
         {toChat ? <QuestionAttached about={toChat.about} /> : null}
         {/* 🔤 CHATTEXT Part 5: the questions are in the messages above now (where each was asked), not over the box. */}
-        <NotePrompt tone={colour.outer} stacked={bare} />
+        <NotePrompt tone={colour.outer} stacked={bare} floating={bare && !open} />
         {/* ✏️ MARKBOX (J, 28 Nov: "put these prompt lines as colored matched IN the coordinator terminal"): each mark on a model, the red cube where the number is. */}
         {/* 📍 MARKTIME: marks on a moving model are pins on its timeline now; only a still model's marks are lines here. */}
         <ModelLines stillOnly />

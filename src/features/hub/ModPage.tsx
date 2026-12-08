@@ -10,6 +10,7 @@
  * with one press to start each, until their studios exist. A press on a model opens it in the Model view.
  */
 import * as React from "react";
+import { useDraft } from "@/features/agents/park/promptPictures";
 import { ArrowLeft, Box, Check, Clapperboard, Lamp, MessageCircleQuestion, Mountain, Play, Plus, Trash2, Undo2 } from "lucide-react";
 import { scrap, unscrap, useScrapped } from "./scrap";
 import { DeleteQuestion } from "@/features/agents/inbox/DeleteQuestion";
@@ -407,7 +408,7 @@ function AskRow({ q, look, tint, base, open, onFlip }: { q: AskedQ & Partial<Dec
   const multi = q.multi !== false;
   const keys = options.map((o) => o.key);
   const [picks, setPicks] = React.useState<string[]>([]);
-  const [own, setOwn] = React.useState("");
+  const [own, setOwn] = useDraft(`modq:${q.id}`);
   const [busy, setBusy] = React.useState(false);
   const [said, setSaid] = React.useState("");
   const pick = (k: string) => setPicks((p) => (multi ? togglePick(p, k) : p[0] === k ? [] : [k]));

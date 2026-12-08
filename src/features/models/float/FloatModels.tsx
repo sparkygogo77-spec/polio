@@ -58,6 +58,7 @@ import { placesHooks } from "./hooks/places";
 import { takesHooks } from "./hooks/takes";
 import { fightsHooks } from "./hooks/fights";
 import { sensesHooks } from "./hooks/senses";
+import { useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 
 type Live = { stage: ModelStage; mark: Mark3d };
 const live = new Map<string, Live>();
@@ -117,7 +118,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
   const [panel, setPanel] = React.useState(false);
   const panelOpen = React.useRef(false);
   panelOpen.current = panel;
-  const [note, setNote] = React.useState("");
+  const [note, setNote] = useDraft("mark3d");
+  const notePics = usePromptPictures(note, setNote, "mark3d");
   /* 🧊 ONESANDBOX: the attempts asked for with this mark-up (off, 3, 6, 9). */
   const [iters, setIters] = React.useState<Iterations>(0);
   /* 🧊 ONESANDBOX: the box's size, so the sandbox map can fill its corner. */
@@ -619,8 +621,9 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
           </header>
           <p className="m-0 text-[11.5px] text-white/60">Draw with Mark up: the strokes land on the model. Then send them.</p>
           {inSandbox ? <MarkStatuses stage={getStage} onLine={setStatusLine} /> : null}
-          <Mark3dPanel session={session} note={withIterations(inSandbox && statusLine ? (note.trim() ? `${note.trim()}\n\n${statusLine}` : statusLine) : note, iters)} onSent={() => { setNote(""); setIters(0); }} />
-          <textarea className="min-h-14 rounded-md border border-white/20 bg-transparent p-2 text-[12.5px]" placeholder="Anything else for the modeller (optional)" aria-label="Note for the modeller" value={note} onChange={(e) => setNote(e.target.value)} />
+          <Mark3dPanel session={session} note={withIterations(inSandbox && statusLine ? (note.trim() ? `${note.trim()}\n\n${statusLine}` : statusLine) : note, iters)} onSent={() => { setNote(""); notePics.clear(); setIters(0); }} shape={notePics.attach} />
+          <textarea className="min-h-14 rounded-md border border-white/20 bg-transparent p-2 text-[12.5px]" placeholder="Anything else for the modeller (optional)" aria-label="Note for the modeller" value={note} onChange={(e) => setNote(e.target.value)} {...notePics.field} />
+          {notePics.row}
           <IterPick value={iters} set={setIters} where="markup" />
         </aside>
       ) : null}

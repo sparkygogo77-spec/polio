@@ -42,6 +42,7 @@ import { paneWidth } from "./simRules";
 import { groupClips } from "@/features/models/clipGroups";
 import { SpeciesPicker, speciesWords, useSpecies } from "./SpeciesPicker";
 import { clipSources } from "@/features/creatures/clipshare";
+import { useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)", BG = "rgba(10,8,26,0.86)";
 
@@ -266,21 +267,22 @@ function StatusGrid({ s, who, onMood, onHurt, onRevive }: { s: Status; who: stri
 
 /** 🌊 SIMVIEW2 step 0: J's words about one model, sent to the coordinator as a Builder send (which model, which file). */
 function PromptBox({ name, url, others }: { name: string; url: string; others: string[] }) {
-  const [words, setWords] = React.useState("");
+  const [words, setWords] = useDraft(`sandbox:${url}`);
   const [said, setSaid] = React.useState("");
   const [busy, setBusy] = React.useState(false);
+  const pp = usePromptPictures(words, setWords, `sandbox:${url}`);
   /* 🧊 ONESANDBOX (J, 8 Dec: "i should be able to request iteration count from this prompt"): attempts asked for. */
   const [iters, setIters] = React.useState<Iterations>(0);
-  React.useEffect(() => { setWords(""); setSaid(""); }, [url]);
+  React.useEffect(() => { setSaid(""); }, [url]); // eslint-disable-line react-hooks/exhaustive-deps
   const send = async () => {
     if (!words.trim() || busy) return;
     setBusy(true); setSaid("Sending…");
-    const r = await postPress({ kind: "say", target: "coordinator", text: withIterations(promptText(name, pathOf(url), words, others), iters) });
+    const r = await postPress(pp.press({ kind: "say", target: "coordinator", text: withIterations(promptText(name, pathOf(url), words, others), iters) }) as never);
     setBusy(false);
-    if (r) setSaid(r); else { setWords(""); setIters(0); setSaid(`Sent: the coordinator gets it with ${name} named${iters ? `, ${iters} attempts asked for` : ""}.`); }
+    if (r) setSaid(r); else { setWords(""); pp.clear(); setIters(0); setSaid(`Sent: the coordinator gets it with ${name} named${iters ? `, ${iters} attempts asked for` : ""}.`); }
   };
   return (
-    <form data-sandbox-prompt={name} className="flex flex-col gap-1" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+    <form data-sandbox-prompt={name} className="flex flex-col gap-1" onSubmit={(e) => { e.preventDefault(); void send(); }} {...pp.field}>
       <div className="flex items-end gap-1">
         <textarea data-sandbox-prompt-words="" rows={2} value={words} placeholder={`Your words for ${name}: what to change…`} onChange={(e) => setWords(e.target.value)}
           onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }}
@@ -289,6 +291,7 @@ function PromptBox({ name, url, others }: { name: string; url: string; others: s
           className="tactile inline-flex shrink-0 items-center gap-1 rounded-md px-2" style={{ height: 26, color: "#04121c", background: words.trim() ? "#7fd4ff" : "rgba(127,212,255,.35)", border: 0, font: "inherit", fontWeight: 800 }}><Send className="size-3.5" />Send</button>
       </div>
       <IterPick value={iters} set={setIters} where="sandbox-prompt" />
+      {pp.row}
       {said ? <span data-sandbox-prompt-said="" style={{ color: DIM }}>{said}</span> : null}
     </form>
   );

@@ -30,6 +30,7 @@ import { dropClip, tickClip, titleOf, useClip, watchClip, type ClipPick } from "
 import { watchBoardEdits } from "@/features/markup/boardEdits";
 import { picSrc } from "../park/park";
 import { scrub } from "../privacy";
+import { InfoTip } from "../queue/InfoTip";
 
 export const LINE_SHOWN = 6;
 
@@ -149,13 +150,14 @@ export function LineQueue({ tone, priv = false, lineTone = tone, shapeTone = tur
   return (
       <span data-line-queue={items.length} data-mark-queue={edits.length || undefined} data-clip-strip={picks.length || undefined} data-clip-ticked={ticked} role="group" aria-label="Your changes, waiting to send"
         className="flex shrink-0 items-center" style={{ gap: 3, marginRight: 4, maxWidth: all ? "62%" : undefined, flexWrap: all ? "wrap" : "nowrap", justifyContent: "flex-end" }} onClick={(e) => e.stopPropagation()}>
-        {more > 0 ? <button type="button" data-line-more={more} title={`${more} more: show them all`} aria-label={`${more} more changes`} onClick={() => setAll(true)} style={{ ...chip, width: "auto", padding: "0 5px", fontSize: 10.5, fontWeight: 800, fontFamily: mono }}>+{more}</button> : null}
+        {more > 0 ? <InfoTip words={`${more} more: show them all`}><button type="button" data-line-more={more} aria-label={`${more} more changes`} onClick={() => setAll(true)} style={{ ...chip, width: "auto", padding: "0 5px", fontSize: 10.5, fontWeight: 800, fontFamily: mono }}>+{more}</button></InfoTip> : null}
         {shown.map((x) => {
           const words = scrub(priv, x.pick ? titleOf(x.pick) : `${x.n}. ${rowWords(x.edit!)}`);
           const on = open === x.key;
           return (
-            <button key={x.key} type="button" data-line-chip={x.key} data-mark-symbol={x.kind === "pick" ? undefined : x.kind === "move" ? "pick" : "pencil"} data-clip-pick={x.pick?.id} data-clip-on={x.pick?.ticked ? "" : undefined}
-              aria-expanded={x.pick ? undefined : on} aria-pressed={x.pick ? true : undefined} title={x.pick ? `${words}: goes with your next message. Press to take it off.` : words} aria-label={x.pick ? `${words}: goes with your next message. Press to take it off.` : words}
+            <InfoTip key={x.key} words={x.pick ? `${words}: goes with your next message. Press to take it off.` : words}>
+            <button type="button" data-line-chip={x.key} data-mark-symbol={x.kind === "pick" ? undefined : x.kind === "move" ? "pick" : "pencil"} data-clip-pick={x.pick?.id} data-clip-on={x.pick?.ticked ? "" : undefined}
+              aria-expanded={x.pick ? undefined : on} aria-pressed={x.pick ? true : undefined} aria-label={x.pick ? `${words}: goes with your next message. Press to take it off.` : words}
               /* 🖍️ PICKMARK 2: a pick is in the message from the click that made it; a press here takes it off. No card, no menu. */
               onClick={() => (x.pick ? dropClip(x.pick.id) : setOpen(on ? null : x.key))} data-press-key="" data-pencil={pencilOf(x)} {...pressKeyProps<HTMLButtonElement>()}
               style={{ ...chip, ...inkOf(x), ...(on && isMove(x) ? { boxShadow: `0 0 0 1px ${tone}` } : on ? { borderColor: tone, boxShadow: `0 0 0 1px ${tone}` } : x.pick?.ticked ? { borderColor: TICK, boxShadow: `0 0 6px ${TICK}aa` } : {}) }}>
@@ -166,6 +168,7 @@ export function LineQueue({ tone, priv = false, lineTone = tone, shapeTone = tur
                   : <span aria-hidden style={{ fontSize: 9, color: DIM }}>…</span>
               ) : x.edit?.model ? <ChipMark edit={x.edit} size={13} /> : isMove(x) ? <MoveChip src={pics[x.edit!.id]?.chip ?? null} /> : x.kind === "move" ? <Move data-move-icon="" style={{ width: 13, height: 13 }} /> : <Pencil style={{ width: 12, height: 12 }} />}
             </button>
+            </InfoTip>
           );
         })}
       </span>

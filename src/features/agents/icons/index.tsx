@@ -101,5 +101,36 @@ export function IterationsIcon({ size = 24, title, style }: P) {
   );
 }
 
+/**
+ * 🔀 STARTSWAP (J, 7 Dec 2026: "instead of including the s5.5m for sonnet medium give it the sonnet icon and display that
+ * expanded information on hover"): a model as a small mark, its effort as dots under it. Our own marks, not a brand's:
+ * Opus a warm eight-ray star, Sonnet a blue wave in a circle, Fable an open green book, Haiku a small leaf; any other a
+ * grey ring. Words (model, version, effort) belong to the hover, never on the mark.
+ */
+export const MODEL_COLOUR = { opus: "#ff9a3c", sonnet: "#4fb2ff", fable: "#46d68c", haiku: "#d6c24a", other: "#a9a3bd" } as const;
+export type ModelKind = keyof typeof MODEL_COLOUR;
+const EFFORT_DOTS: Record<string, number> = { low: 1, medium: 2, high: 3, xhigh: 4, max: 5 };
+export function ModelIcon({ kind, effort, size = 16, title, style }: P & { kind: ModelKind; effort?: string }) {
+  const c = MODEL_COLOUR[kind];
+  const dots = EFFORT_DOTS[(effort ?? "").trim().toLowerCase()] ?? 0;
+  return (
+    <svg data-icon="model" data-model-kind={kind} data-model-effort={dots || undefined} width={size} height={size} viewBox="0 0 24 24" role={title ? "img" : undefined} aria-hidden={title ? undefined : true} style={{ display: "block", overflow: "visible", ...style }}>
+      {title ? <title>{title}</title> : null}
+      {kind === "opus" ? (
+        <path d="M12 1.8l1.9 5.6 5.3-2.6-2.6 5.3 5.6 1.9-5.6 1.9 2.6 5.3-5.3-2.6L12 22.2l-1.9-5.6-5.3 2.6 2.6-5.3L1.8 12l5.6-1.9-2.6-5.3 5.3 2.6z" fill={c} stroke={EDGE} strokeWidth=".9" strokeLinejoin="round" transform="translate(12 10) scale(.82) translate(-12 -12)" />
+      ) : kind === "sonnet" ? (
+        <g transform="translate(0 -2)"><circle cx="12" cy="12" r="9" fill={c} stroke={EDGE} strokeWidth=".9" /><path d="M6.4 13.2c1.6-3 3.2-3 4.6-.6s3 2.4 4.6-.6 2.4-1.2 2.4-1.2" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" /></g>
+      ) : kind === "fable" ? (
+        <g transform="translate(0 -2)" stroke={EDGE} strokeWidth=".9" strokeLinejoin="round"><path d="M12 6.2C9.6 4.6 6.4 4.2 3 4.8v13c3.4-.6 6.6-.2 9 1.4z" fill={c} /><path d="M12 6.2c2.4-1.6 5.6-2 9-1.4v13c-3.4-.6-6.6-.2-9 1.4z" fill="#9af0c2" /></g>
+      ) : kind === "haiku" ? (
+        <path d="M5 18.5C5 10 10.5 4.5 19.5 4c-.4 9-6 14.5-14.5 14.5zm0 0l7-7" fill={c} stroke={EDGE} strokeWidth=".9" strokeLinejoin="round" transform="translate(0 -2)" />
+      ) : (
+        <circle cx="12" cy="10" r="7.5" fill="none" stroke={c} strokeWidth="3" />
+      )}
+      {Array.from({ length: dots }, (_, i) => <circle key={i} data-effort-dot="" cx={12 + (i - (dots - 1) / 2) * 4} cy="22" r="1.5" fill="#fff" stroke={EDGE} strokeWidth=".5" />)}
+    </svg>
+  );
+}
+
 export const ICONS = { files: FilesIcon, pictures: PicturesIcon, questions: QuestionsIcon, iterations: IterationsIcon } as const;
 export type IconKind = keyof typeof ICONS;
