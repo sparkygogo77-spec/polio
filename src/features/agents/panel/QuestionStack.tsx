@@ -8,7 +8,7 @@
  */
 import * as React from "react";
 import { SendHorizontal, Trash2 } from "lucide-react";
-import { useDraft } from "@/features/agents/park/promptPictures";
+import { sendPicturesAfter, useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 import { useBoardLook } from "../inbox/BoardLookBar";
 import { sizesOf } from "../inbox/qboardLook";
 import { SHOWN_OPTIONS, flipPick, judgedOf, picksWords, scrapWords, type Judge, type Judged } from "../../hub/askState";
@@ -37,6 +37,8 @@ function Box({ b, j, hot, open, onHot, onOpenOne, onChoose, onScrap }: { b: QBox
   const [picks, setPicks] = React.useState<string[]>([]);
   const [more, setMore] = React.useState(false);
   const [own, setOwn] = useDraft(`qbox:${b.id}`);
+  /* 🖼 PROMPTPICS3: pictures pasted on the answer line go after the answer to the chat that asked. */
+  const pp = usePromptPictures(own, setOwn, `qbox:${b.id}`);
   const [scrap, setScrap] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [said, setSaid] = React.useState("");
@@ -95,10 +97,10 @@ function Box({ b, j, hot, open, onHot, onOpenOne, onChoose, onScrap }: { b: QBox
         </div>
       ) : null}
       {extra ? <button type="button" data-qbox-more={extra} aria-expanded={more} onClick={() => setMore((m) => !m)} style={{ ...btn(false), alignSelf: "flex-start" }}>{more ? "Fewer" : `More (${extra})`}</button> : null}
-      <form data-qbox-controls="" className="flex min-w-0 items-center gap-1" onSubmit={(e) => { e.preventDefault(); if (own.trim()) void send(() => onChoose(own.trim()), "Answered in your words."); else if (picks.length) void send(() => onChoose(answer), `Sent ${answer}.`); }}>
+      <form data-qbox-controls="" className="flex min-w-0 items-center gap-1" onSubmit={(e) => { e.preventDefault(); if (own.trim()) { const w = own.trim(); void send(async () => (await onChoose(w)) || (await sendPicturesAfter(pp, b.chat, `Pictures with J's answer to "${b.title}": ${w}`)), "Answered in your words."); } else if (picks.length) void send(() => onChoose(answer), `Sent ${answer}.`); }}>
         <span data-qbox-terminal="" className="flex min-w-0 flex-1 items-center gap-1 rounded-md" style={{ height: 26, padding: "0 8px", border: "1px solid rgba(255,255,255,.22)", background: "rgba(0,0,0,.55)", fontFamily: "ui-monospace, Consolas, monospace" }}>
           <span aria-hidden style={{ color: PICKED, fontSize: 12, fontWeight: 900 }}>›</span>
-          <input data-qbox-own-words="" aria-label={`Or type your answer to: ${b.title}`} placeholder={b.title} value={own} onChange={(e) => setOwn(e.target.value)} onKeyDown={(e) => e.stopPropagation()}
+          <input data-qbox-own-words="" aria-label={`Or type your answer to: ${b.title}`} placeholder={b.title} value={own} onChange={(e) => setOwn(e.target.value)} onKeyDown={(e) => e.stopPropagation()} {...pp.field}
             style={{ flex: 1, minWidth: 0, border: 0, outline: "none", background: "transparent", color: "#fff", fontSize: 11 }} />
         </span>
         <button type="submit" data-qbox-choose={answer} disabled={busy || (!picks.length && !own.trim())} title={own.trim() ? "Send your words as the answer" : picks.length ? `Send ${answer}` : "Press options to pick, or type an answer"} aria-label={own.trim() || !picks.length ? "Send your answer" : `Send ${answer}`}
@@ -106,6 +108,7 @@ function Box({ b, j, hot, open, onHot, onOpenOne, onChoose, onScrap }: { b: QBox
         <button type="button" data-qbox-scrap="" aria-expanded={scrap !== null} title="Scrap all: none of these, close it and ask for new ones" aria-label="Scrap all: none of these" onClick={() => setScrap((s) => (s === null ? "" : null))}
           className="grid shrink-0 place-items-center" style={{ ...btn(false), width: 28, height: 26, padding: 0, color: "#ffc9c9", borderColor: "rgba(255,140,140,.45)" }}><Trash2 size={14} /></button>
       </form>
+      {pp.row}
       {scrap !== null ? (
         <form data-qbox-scrap-form="" className="flex min-w-0 flex-wrap items-center gap-1" onSubmit={(e) => { e.preventDefault(); void send(() => onScrap(scrap), "Scrapped: its chat will try again."); }}>
           <input data-qbox-scrap-why="" aria-label="Why none of these (optional)" placeholder="Why none of these? (optional)" value={scrap} onChange={(e) => setScrap(e.target.value)} onKeyDown={(e) => e.stopPropagation()} autoFocus

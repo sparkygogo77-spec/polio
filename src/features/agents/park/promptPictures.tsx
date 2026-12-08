@@ -3,6 +3,7 @@ import { insertAt, lineOfTag, numberPics, picTags, picToken, removeToken } from 
 import { asNote } from "../panel/notePress";
 import { pressFor, readPicture, picSrc, type LinePic } from "./park";
 import { LinePicture } from "../panel/LinePicture";
+import { HELPER_ORIGIN } from "../context";
 
 /**
  * 🖼 PROMPTPICS (J, 6 Dec 2026: "i should beable to input images in EVERY prompt box in the builder like in the cpanel
@@ -86,6 +87,53 @@ export function useDraft<T = string>(key: string | null, empty: T = "" as T): [T
     });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return [held.key === key ? held.v : blank, set];
+}
+
+/**
+ * 🖼 PROMPTPICS3: paste and drop handlers for a box whose pictures live somewhere else than a draft (a 3D mark keeps its
+ * own): `add` gets the image files and the text field they landed on.
+ */
+export function picturesField(add: (files: File[], el: HTMLTextAreaElement | HTMLInputElement | null) => void | Promise<void>): PromptPictures["field"] {
+  const target = (e: { target: EventTarget }) => (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement ? e.target : null);
+  return {
+    onPaste: (e) => { const files = [...e.clipboardData.files]; if (files.some((f) => f.type.startsWith("image/"))) { e.preventDefault(); void add(files, target(e)); } },
+    onDragOver: (e) => { if ([...e.dataTransfer.types].includes("Files")) e.preventDefault(); },
+    onDrop: (e) => { const files = [...e.dataTransfer.files]; if (files.some((f) => f.type.startsWith("image/"))) { e.preventDefault(); e.stopPropagation(); void add(files, target(e)); } },
+  };
+}
+
+/** 🖼 PROMPTPICS3: the small previews (bigger on hover), each with a cross, for pictures held anywhere. */
+export function PictureRow({ pics, onDrop, attrs }: { pics: readonly { tag: number; mime: string; data: string }[]; onDrop: (tag: number) => void; attrs?: Record<string, string> }) {
+  if (!pics.length) return null;
+  return (
+    <span data-prompt-pics={pics.length} {...attrs} className="flex flex-wrap items-center gap-1">
+      {pics.map((p, i) => (
+        <span key={p.tag} data-prompt-pic={p.tag} title={`Picture ${i + 1} (${picToken(p.tag)}): it goes with the words`} style={{ position: "relative", display: "inline-block", lineHeight: 0 }}>
+          <LinePicture src={picSrc(p)} n={i + 1} edge="rgba(255,255,255,.3)" onDelete={() => onDrop(p.tag)} />
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** 🖼 PROMPTPICS3: the pictures alone, the way a Helper door takes them ({mime, data} in base64). */
+export const picturesBody = (pics: readonly LinePic[]) => pics.map((p) => ({ mime: p.mime, data: p.data }));
+
+/**
+ * 🖼 PROMPTPICS3: a line whose words go their own way (a question's answer, a line copied to a chat) sends its pictures
+ * after them, as a note press with the same words to `target` (the chat). "" when sent or there are none; else what
+ * went wrong (the words already went, so the pictures stay on the line to send again).
+ */
+export async function sendPicturesAfter(pp: Pick<PromptPictures, "count" | "press" | "clear">, target: string, text: string): Promise<string> {
+  if (!pp.count) return "";
+  try {
+    const r = await fetch(`${HELPER_ORIGIN}/lanes/press`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(pp.press({ kind: "note", target, text })), cache: "no-store" });
+    const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+    if (r.ok && j?.ok) { pp.clear(); return ""; }
+    return `Your words went; the pictures did not (${j?.error ?? `the Helper answered ${r.status}`}).`;
+  } catch {
+    return "Your words went; the pictures did not: the Helper on your PC is not answering.";
+  }
 }
 
 export function usePromptPictures(text: string, setText: (v: string) => void, key: string | null = null): PromptPictures {

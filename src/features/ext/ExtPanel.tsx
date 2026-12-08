@@ -5,7 +5,7 @@
  * Folded under it: a task to give it (a brief, a $ cap, steps, Start) and ⚙ its look and settings.
  */
 import * as React from "react";
-import { useDraft } from "@/features/agents/park/promptPictures";
+import { picturesBody, useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 import {
   clock, frameUrl, KIND_MARK, lookOf, money, postExt, SIZE_W, STATE_COLOUR, STATE_WORDS, stepShare, tokens, useExt, useLooks, waitWords,
   type ExtAgent, type Look,
@@ -104,21 +104,24 @@ function Log({ a, colour }: { a: ExtAgent; colour: string }) {
 /** One line to talk to it, like the coordinator's terminal: a blinking cursor, Enter sends. */
 function SayLine({ a, colour, onSaid }: { a: ExtAgent; colour: string; onSaid: (s: string) => void }) {
   const [text, setText] = useDraft(`ext:${a.agent}`);
+  /* 🖼 PROMPTPICS3: pictures pasted on the line go with it; the Helper saves them and the runner shows them to the model. */
+  const pp = usePromptPictures(text, setText, `ext:${a.agent}`);
   const [busy, setBusy] = React.useState(false);
   const send = async () => {
     const t = text.trim();
-    if (!t || busy) return;
+    if ((!t && !pp.count) || busy) return;
     setBusy(true);
-    const r = await postExt(`/ext/${a.agent}/say`, { text: t });
+    const r = await postExt(`/ext/${a.agent}/say`, { text: t, ...(pp.count ? { pictures: picturesBody(pp.pics) } : {}) });
     setBusy(false);
-    if (r.ok) { setText(""); onSaid(a.state === "working" ? `${a.name} reads it before its next step.` : `${a.name} reads it when it next works.`); } else onSaid(r.says);
+    if (r.ok) { setText(""); pp.clear(); onSaid(a.state === "working" ? `${a.name} reads it before its next step.` : `${a.name} reads it when it next works.`); } else onSaid(r.says);
   };
   return (
-    <label data-ext-say={a.agent} className="mx-2.5 my-1.5 flex shrink-0 items-center gap-1.5 rounded-md px-2" style={{ height: 30, background: "rgba(0,0,0,.5)", border: `1px solid ${colour}66`, caretColor: colour }}>
+    <label data-ext-say={a.agent} className="mx-2.5 my-1.5 flex shrink-0 items-center gap-1.5 rounded-md px-2" style={{ minHeight: 30, background: "rgba(0,0,0,.5)", border: `1px solid ${colour}66`, caretColor: colour }}>
       <span aria-hidden style={{ color: colour, fontWeight: 900 }}>›</span>
-      <input data-ext-say-input="" value={text} disabled={busy} placeholder={`say to ${a.name}…`} aria-label={`Say to ${a.name}`} onChange={(e) => setText(e.target.value)}
+      <input data-ext-say-input="" value={text} disabled={busy} placeholder={`say to ${a.name}…`} aria-label={`Say to ${a.name}`} onChange={(e) => setText(e.target.value)} {...pp.field}
         onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void send(); } }}
         className="min-w-0 flex-1 bg-transparent outline-none" style={{ fontFamily: mono, fontSize: 12, color: INK, border: 0 }} />
+      {pp.row}
     </label>
   );
 }
@@ -127,15 +130,17 @@ function TaskBox({ a, colour, onSaid }: { a: ExtAgent; colour: string; onSaid: (
   const briefs = useExt((s) => s.briefs);
   const [pick, setPick] = React.useState("");
   const [typed, setTyped] = useDraft(`ext:${a.agent}:brief`);
+  /* 🖼 PROMPTPICS3: pictures pasted on a typed brief go with the task. */
+  const pp = usePromptPictures(typed, setTyped, `ext:${a.agent}:brief`);
   const [cap, setCap] = React.useState(String(a.settings.capUSD ?? 2));
   const [steps, setSteps] = React.useState(String(a.settings.steps ?? 40));
   const [busy, setBusy] = React.useState(false);
   const start = async () => {
     setBusy(true);
-    const r = await postExt(`/ext/${a.agent}/start`, { ...(typed.trim() ? { brief: typed } : { briefName: pick }), capUSD: Number(cap), steps: Number(steps) });
+    const r = await postExt(`/ext/${a.agent}/start`, { ...(typed.trim() ? { brief: typed } : { briefName: pick }), ...(typed.trim() && pp.count ? { pictures: picturesBody(pp.pics) } : {}), capUSD: Number(cap), steps: Number(steps) });
     setBusy(false);
     onSaid(r.ok ? (typeof r.j.says === "string" ? r.j.says : `${a.name} starts on it.`) : r.says);
-    if (r.ok) setTyped("");
+    if (r.ok) { setTyped(""); pp.clear(); }
   };
   const can = !busy && a.state !== "working" && (!!typed.trim() || !!pick);
   return (
@@ -146,7 +151,8 @@ function TaskBox({ a, colour, onSaid }: { a: ExtAgent; colour: string; onSaid: (
           <option value="">{briefs.length ? "pick a brief…" : "no saved briefs: type one"}</option>
           {briefs.map((b) => <option key={b} value={b}>{b.replace(/\.md$/, "")}</option>)}
         </select>
-        <textarea data-ext-brief-typed="" value={typed} onChange={(e) => setTyped(e.target.value)} rows={3} placeholder="or type one: what to model, how it should look" style={{ ...field, resize: "vertical" }} />
+        <textarea data-ext-brief-typed="" value={typed} onChange={(e) => setTyped(e.target.value)} rows={3} placeholder="or type one: what to model, how it should look (paste pictures too)" style={{ ...field, resize: "vertical" }} {...pp.field} />
+        {pp.row}
         <span className="flex items-center gap-2">
           <label className="flex items-center gap-1">$ cap <input data-ext-cap="" type="number" min={0.01} max={50} step={0.5} value={cap} onChange={(e) => setCap(e.target.value)} style={{ ...field, width: 64 }} /></label>
           <label className="flex items-center gap-1">steps <input data-ext-steps="" type="number" min={1} max={500} value={steps} onChange={(e) => setSteps(e.target.value)} style={{ ...field, width: 56 }} /></label>
