@@ -153,6 +153,7 @@ export function shownFile(m: LibModel): LibFile | null {
   const all = m.anims.flatMap((a) => a.files);
   return (def ? all.find((f) => f.path === def) : undefined) ?? glbOf(m) ?? m.cover;
 }
+const PIC_SKY = "radial-gradient(circle at 50% 42%, rgba(120,140,190,0.28), rgba(10,12,24,0.9) 72%)";
 /** A creature card's picture: the model itself drawn shaded, close, from its best angle, in its signature pose
  *  (GROUNDUP's tile renderer, bigger); the Helper's picture while it draws or when it cannot. */
 function CardPic({ mod, f, tint }: { mod: string; f: LibFile | null; tint: string }) {
@@ -160,7 +161,7 @@ function CardPic({ mod, f, tint }: { mod: string; f: LibFile | null; tint: strin
   const [src, setSrc] = React.useState<string | null>(null);
   React.useEffect(() => { let gone = false; setSrc(null); if (url) void poseTile(url, CARD_PX, SUN_TILE).then((x) => { if (!gone) setSrc(x); }); return () => { gone = true; }; }, [url]);
   if (!src) return <Pic mod={mod} f={f} size="100%" tint={tint} />;
-  return <span data-hub-pic="pose" style={{ ...picBox("100%"), background: "radial-gradient(circle at 50% 42%, rgba(120,140,190,0.28), rgba(10,12,24,0.9) 72%)" }}><img src={src} alt="" draggable={false} style={{ width: "100%", height: "100%", objectFit: "contain" }} /></span>;
+  return <span data-hub-pic="pose" style={{ ...picBox("100%"), background: PIC_SKY }}><img src={src} alt="" draggable={false} style={{ width: "100%", height: "100%", objectFit: "contain" }} /></span>;
 }
 
 /** The head: his models turning on one ring round the mod's lantern (transform only: nothing repaints). */
@@ -203,12 +204,16 @@ function ModelCard({ mod, modName, m, tint, done, look }: { mod: string; modName
   /* 🎬 ANIMPOLISH item 4: the takes play right here, from the picture's pose; one set open at a time shows every take. */
   const play = useCardPlay((s) => (s.card === m.id ? s : null));
   const [openSet, setOpenSet] = React.useState<string | null>(null);
+  /* 🔁 HUBLOOPS: one model on the card: the player, else the frame it froze on, else the still. */
+  const frozen = useCardPlay((s) => s.frozen[m.id] ?? null);
+  const drawn = !!play?.drawn;
   const allFiles = m.anims.flatMap((a) => a.files);
   const playingFile = play ? allFiles.find((f) => modelUrl(mod, f.path) === play.url) ?? (shown && modelUrl(mod, shown.path) === play.url ? shown : null) : null;
   const playTake = (f: LibFile) => playOnCard(m.id, modelUrl(mod, f.path), play?.clip ?? null);
   const clips = play ? playableClips(play.clips) : [];
-  /* Once a take's clips are known, it starts moving: the one playing now if it has it, else its walk, idle or first. */
-  React.useEffect(() => { if (play && clips.length && (!play.clip || !clips.includes(play.clip))) { const c = firstClip(clips, play.clip); if (c) playOnCard(m.id, play.url!, c, play.by); } }, [play?.url, clips.join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* Once a pressed take's clips are known, it starts moving: the one playing now if it has it, else its walk, idle or first.
+     A hover keeps the clip its picture is posed in (`CardPlayer` loops it). */
+  React.useEffect(() => { if (play?.by === "press" && clips.length && (!play.clip || !clips.includes(play.clip))) { const c = firstClip(clips, play.clip); if (c) playOnCard(m.id, play.url!, c, play.by); } }, [play?.url, play?.by, clips.join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
   /* 🏠 HUBPOLISH 1c: the pointer anywhere on the card plays its loop (a creature's walk or idle; a still model turns in the sun). */
   const hoverFile = shown?.ext === "glb" ? shown : glb;
   const pressed = play?.by === "press";
@@ -220,8 +225,9 @@ function ModelCard({ mod, modName, m, tint, done, look }: { mod: string; modName
       style={{ ...frameOf(look), opacity: done ? 0.7 : 1, ...(marked ? { borderColor: LAMP, boxShadow: `0 0 0 2px ${LAMP}, 0 0 22px ${LAMP}66` } : {}) }}>
       <button type="button" data-hub-model-open={m.id} disabled={!m.cover} title={m.cover ? `Open ${m.name} in the Model view` : `${m.name}: no file yet`} onClick={() => shown && openInView(mod, modName, shown, m.anims.flatMap((a) => a.files).length ? m.anims.flatMap((a) => a.files) : [shown])} {...down}
         style={{ ...press, position: "relative", padding: 0, border: "none", background: "transparent", cursor: m.cover ? "pointer" : "default", borderRadius: inner, overflow: "hidden" }}>
-        <CardPic mod={mod} f={shown} tint={tint} />
-        {/* The player lies over the still picture and shows once its first frame is drawn (no blank while it loads). */}
+        <span data-card-still="" style={{ display: "block", visibility: drawn || frozen ? "hidden" : "visible" }}><CardPic mod={mod} f={shown} tint={tint} /></span>
+        {frozen && !drawn ? <span data-card-frozen="" style={{ position: "absolute", inset: 0, borderRadius: 12, overflow: "hidden", background: PIC_SKY }}><img src={frozen.img} alt="" draggable={false} style={{ width: "100%", height: "100%", objectFit: "contain" }} /></span> : null}
+        {/* The player lies over the picture and takes its place once its first frame is drawn (no blank while it loads). */}
         {play?.url ? <span style={{ position: "absolute", inset: 0 }}><CardPlayer url={play.url} clip={play.clip} /></span> : null}
         {poster ? (
           <span data-card-poster-name="" style={{ position: "absolute", left: 0, right: 0, bottom: 0, display: "flex", flexDirection: "column", padding: "28px 12px 10px", textAlign: "left", background: "linear-gradient(transparent, rgba(4,3,12,0.92))" }}>

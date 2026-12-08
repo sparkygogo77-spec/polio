@@ -32,6 +32,6 @@ const tile = read("src/features/models/poseTile.ts");
 check("6. The card button no longer reads \"In its scene ·\"", page.length > 0 && !/In its scene · \{scene\.label\}<\/button>/.test(page) && /\{SCENE_WORD\}<\/button>/.test(page));
 check("7. The card's picture becomes the player while a take plays", /<CardPlayer url=\{play\.url\}/.test(page));
 check("8. A set's press lists every take on the card (no hidden other takes) and each plays here", /data-hub-takes=/.test(page) && /data-hub-take=/.test(page) && /playTake\(f\)/.test(page));
-check("9. The player starts from the picture's own pose and fades into the pressed clip, looping", /holdPose\(mixer, signaturePose\(url, root, clips\)\)/.test(player) && /crossFadeFrom\(l\.now, FADE/.test(player) && /LoopRepeat/.test(player));
+check("9. The player starts from the picture's own pose and fades into the pressed clip, looping", /const pose = signaturePose\(url, root, clips\);\s+let held = holdPose\(mixer, pose\)/.test(player) && /crossFadeFrom\(l\.now, FADE/.test(player) && /LoopRepeat/.test(player));
 check("10. The picture and the player share one pose and one camera", /export function signaturePose/.test(tile) && /export function frameCamera/.test(tile) && /holdPose\(mixer, signaturePose\(url, root, gltf\.animations/.test(tile));
 done();
