@@ -1,0 +1,14 @@
+{
+  "commit": "lane",
+  "at": "2026-12-07T06:00:00Z",
+  "added": [
+    {
+      "words": "Ten new question icons from the five you said to try again (amber orb, coin, neon rings, broken ring, glowing hexagon) and six new helix art styles built on soft clay and halftone print, ready to pick in two rounds",
+      "where": "[data-manager-questions]",
+      "open": [],
+      "in": "Agents",
+      "explain": "Nothing in the app changes until you pick one: the rounds show each icon big and in a chat card."
+    }
+  ],
+  "removed": []
+}
