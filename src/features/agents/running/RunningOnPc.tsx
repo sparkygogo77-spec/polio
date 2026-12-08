@@ -201,7 +201,7 @@ export function RunningOnPc({ who, priv = false, look = "icon", side = "left", k
               {count === 0 ? <li data-running-none="" style={{ fontSize: 12, color: SOFT }}>{totalWords(known)}</li> : null}
             </ul>
           ) : null}
-          {known ? <p data-running-watch={known.watcher} className="m-0 px-3 py-1.5" style={{ fontSize: 10.5, lineHeight: 1.35, color: known.watcher === "on" ? SOFT : AMBER, borderTop: "1px solid rgba(255,255,255,.12)" }}>{watcherWords(known)}</p> : null}
+          {known ? <p data-running-watch={known.watcher} className="m-0 px-3 py-1.5" style={{ fontSize: 10.5, lineHeight: 1.35, color: known.watcher === "on" || known.watcher === "rest" ? SOFT : AMBER, borderTop: "1px solid rgba(255,255,255,.12)" }}>{watcherWords(known)}</p> : null}
         </div>, document.body,
       ) : null}
     </span>
