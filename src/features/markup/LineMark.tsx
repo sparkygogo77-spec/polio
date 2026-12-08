@@ -5,7 +5,8 @@
  * move and other options including a color spectrum"; 02:03: "move my cross hair next to my iterations button … this bottom right
  * corner").
  *
- * The right end of the coordinator's line. At rest: the crosshair (pick a part onto a board) beside Iterations, the line's own chips,
+ * 🎛 CPANELBAR: at rest the line's own chips, then one grid of equal squares (LineGrid): crosshair, Mark up, Notes; Research, Iterations, +.
+ * Before it (MARKCREATE): the crosshair (pick a part onto a board) beside Iterations, the line's own chips,
  * and Mark up as a small key stacked on top of the +. Marking the Builder: Mark up's tool row (its tools, ⊞ Create and its colour
  * spectrum, Send, Done) takes the place of the chips (`[data-markup-dock="line"]`, which the layer prefers over every other dock),
  * and the + is Back: it leaves Mark up. The words typed in the line stay the mark-up's note.
