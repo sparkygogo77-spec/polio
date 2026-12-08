@@ -77,6 +77,7 @@
 import { liveFileFor, pressesFileFor, readLive } from "./livework.ts";
 import { heavyLockFor, readRenders, renderDirFor, renderPictureAt } from "./renders.ts";
 import { readUsage } from "./usage.ts";
+import { readTokens } from "../feeds/tokens.ts";
 import { handleExt, type Spawner } from "./ext.ts";
 import { DriveHub, driveGrantsFileFor, driveKey, driveKeyFileFor, handleDrive } from "./drive.ts";
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from "node:http";
@@ -286,7 +287,7 @@ export async function startHelperServer(opts: {
     // The Builder page may only ask whether a helper is here, read the lanes, and answer a question or ask for new options on it.
     if (who === "builder") {
       const cors = { "access-control-allow-origin": builder, vary: "Origin" };
-      if ((path === "/health" || path === "/lanes" || path === "/lanes/pc" || path === "/lanes/marks" || path === "/lanes/watch" || path === "/lanes/live" || path === "/lanes/renders" || path === "/lanes/usage" || path === "/lanes/kits") && method === "OPTIONS") {
+      if ((path === "/health" || path === "/lanes" || path === "/lanes/pc" || path === "/lanes/marks" || path === "/lanes/watch" || path === "/lanes/live" || path === "/lanes/renders" || path === "/lanes/usage" || path === "/lanes/tokens" || path === "/lanes/kits") && method === "OPTIONS") {
         res.writeHead(204, { ...cors, "access-control-allow-methods": "GET", "access-control-max-age": "600" });
         return res.end();
       }
@@ -390,6 +391,8 @@ export async function startHelperServer(opts: {
       /* 👁️ WATCH: tokens spent, helpers and background jobs, as sums, times and short words (watch.ts). */
       if (path === "/lanes/watch" && method === "GET") return opts.lanes ? send(res, 200, readWatch(watchDirsFor(opts.lanes.file)), cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
       /* 📈 GRAPHS: each chat's context and tokens from handovers/usage.json, names and sums only (usage.ts). */
+      /* 📈 TOKENGRAPH: each chat's tokens step by step, its turns and what each step did; sums and short words only (feeds/tokens.ts). */
+      if (path === "/lanes/tokens" && method === "GET") return opts.lanes ? send(res, 200, readTokens(watchDirsFor(opts.lanes.file)), cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
       if (path === "/lanes/usage" && method === "GET") { if (!opts.lanes) return send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors); const u = readUsage(dirname(opts.lanes.file)); return send(res, u.ok ? 200 : 404, u, cors); }
       /* 👾 LIVEWORK: what each chat is changing now, for the Builder's live cursors (livework.ts). */
       if (path === "/lanes/live" && method === "GET") return opts.lanes ? send(res, 200, readLive(liveFileFor(opts.lanes.file), Date.now(), pressesFileFor(opts.lanes.file)), cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
