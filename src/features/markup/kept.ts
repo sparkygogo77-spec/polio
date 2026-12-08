@@ -15,6 +15,7 @@
 import { create } from "zustand";
 import { doOrder, pressEdits, summaryOf, type Edit } from "./edits.ts";
 import type { Box } from "./geometry.ts";
+import { readRestarts } from "../agents/park/lines.ts";
 
 export type Pic = { mime: string; data: string };
 /** What an edit's pictures were made from: a new move, a resized area or a re-dragged copy makes them again. */
@@ -33,6 +34,8 @@ type State = {
    *  first waiting edit wears. It moves on by as many edits as leave the list (sent or parked), so numbers run on
    *  across Sends, closing Mark up, other pages and a reload. */
   first: number;
+  /** 🌈 NOTELINES: when the last edits left the list (sent or parked); a coordinator line after it means they were read. */
+  sentAt?: string;
   /** ✏️ MARKBOX Part 2 A: the whole view with every waiting edit on it (in this tab only, not kept in the browser). */
   view?: { sig: string; picture: Pic | null; missing: string[] } | null;
 };
@@ -63,7 +66,7 @@ export function loadKept() {
 /* Written on every change; a browser too full for the pictures keeps the edits and their chips without them. */
 useKept.subscribe((s) => {
   if (!loaded || typeof window === "undefined") return;
-  const out = { edits: s.edits, pics: s.pics, focus: s.focus, zoom: s.zoom, failed: s.failed, first: s.first };
+  const out = { edits: s.edits, pics: s.pics, focus: s.focus, zoom: s.zoom, failed: s.failed, first: s.first, ...(s.sentAt ? { sentAt: s.sentAt } : {}) };
   try { window.localStorage.setItem(KEY, JSON.stringify(out)); }
   catch {
     try { window.localStorage.setItem(KEY, JSON.stringify({ ...out, pics: Object.fromEntries(Object.entries(s.pics).map(([k, p]) => [k, { ...p, picture: null, missing: [...p.missing, "this browser was too full to keep the edit's picture"] }])) })); }
@@ -82,7 +85,9 @@ export const setFocus = (focus: Box | null) => useKept.setState({ focus });
 export const setZoom = (zoom: boolean) => useKept.setState({ zoom });
 export const removeKept = (id: number) => setEdits((all) => all.filter((e) => e.id !== id).map((e) => (e.after.includes(id) ? { ...e, after: e.after.filter((a) => a !== id) } : e)));
 /** After a send went through: nothing waits any more. */
-export const clearKept = () => useKept.setState((s) => ({ edits: [], pics: {}, failed: "", first: s.first + s.edits.length, view: null }));
+export const clearKept = () => useKept.setState((s) => ({ edits: [], pics: {}, failed: "", first: s.first + s.edits.length, view: null, ...(s.edits.length ? { sentAt: new Date().toISOString() } : {}) }));
+/** 🌈 NOTELINES: the coordinator wrote at `at`; if that is after the last send, what was sent is read and the numbers start at 1 again. */
+export const readUpTo = (at: string | undefined) => useKept.setState((s) => (readRestarts(s.sentAt, at, s.first) ? { first: 1, sentAt: undefined } : {}));
 export const setViewPic = (v: NonNullable<State["view"]>) => useKept.setState({ view: v });
 /** An edit's number as J sees it: its place in the waiting list, counted on from the edits that went before. */
 export const shownN = (index: number, first = useKept.getState().first) => first + index;
