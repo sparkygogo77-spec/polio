@@ -185,6 +185,12 @@ const STATES: Record<string, MobState[]> = {
     { id: "travel", label: "Crawling", words: ["walk", "crawl", "scuttle", "move"] },
     { id: "eat", label: "Eating", words: ["eat", "feed", "fish"] },
   ],
+  /* 🧺 BUILDERBITS (🐙 MOBSTATES2, 7 Dec): the kraken's swim/ grab/ rest/ folders. */
+  kraken: [
+    { id: "swim", label: "Swimming", words: ["swim", "jet"] },
+    { id: "grab", label: "Grab", words: ["grab", "hunt"] },
+    { id: "rest", label: "Resting", words: ["rest", "hide", "den"] },
+  ],
 };
 /** The states of a creature, each with the animation sets that show it (empty: not made yet). Every set lands somewhere: unmatched ones go under "Other". */
 export function statesOf(m: LibModel): { state: MobState; sets: AnimSet[] }[] {
