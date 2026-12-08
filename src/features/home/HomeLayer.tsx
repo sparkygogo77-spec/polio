@@ -2,7 +2,7 @@
 /**
  * 🏠 HOMEPAGE: the Home layer (`store.ts` says what and why). It stands over the board's column, on the same nebula
  * (no backdrop of its own), with the five kinds to start from and what is open now; a press on an open thing lifts
- * Home and shows it, already drawn. Four takes on layout C (round homepage-2); the store remembers which.
+ * Home and shows it, already drawn. One look: J's pick, take C3 of layout C.
  */
 import * as React from "react";
 import { Box, Clapperboard, Globe, Home, Image as ImageIcon, Sparkles, X } from "lucide-react";
@@ -13,7 +13,7 @@ import { KINDS, type Kind } from "./kinds";
 import { ProjectsTier } from "@/features/hub/Projects";
 import { ModPage, useMod } from "@/features/hub/ModPage";
 import { InterfacePage, useInterfacePage } from "@/features/hub/InterfacePage";
-import { LAYOUTS, leaveHome, openHome, setLayout, toggleHome, useHome, type Layout } from "./store";
+import { leaveHome, openHome, toggleHome, useHome } from "./store";
 import { boardEmpty, somethingUnder, startPlace } from "./place";
 import { useStudio } from "@/features/studio/board/store";
 
@@ -98,32 +98,6 @@ const Row = ({ k, children, top }: { k: Kind; children: React.ReactNode; top?: b
   </div>
 );
 
-/* C1 · Close: round 1's C, with what each step does written under it. Kinds down the left, open things down the right. */
-function LayoutC1({ things }: { things: OpenThing[] }) {
-  return (
-    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.6fr) minmax(0, 1fr)", gap: 32, padding: "28px 36px", minHeight: "100%", alignContent: "center" }}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        <Title>Start something new</Title>
-        {KINDS.map((k) => <Row key={k.id} k={k}><Steps kind={k} row hints /></Row>)}
-      </div>
-      <OpenList things={things} />
-    </div>
-  );
-}
-
-/* C2 · Every option: the same rows, each with every way to start it (not only the first steps), wrapping to a second line. */
-function LayoutC2({ things }: { things: OpenThing[] }) {
-  return (
-    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 2fr) minmax(0, 1fr)", gap: 28, padding: "28px 36px", minHeight: "100%", alignContent: "center" }}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        <Title>Every way to start</Title>
-        {KINDS.map((k) => <Row key={k.id} k={k} top><Steps kind={k} row all /></Row>)}
-      </div>
-      <OpenList things={things} />
-    </div>
-  );
-}
-
 /* C3 · Matrix: what is open in one strip along the top; the five kinds as five columns, every option stacked in each. */
 function LayoutC3({ things }: { things: OpenThing[] }) {
   return (
@@ -136,26 +110,6 @@ function LayoutC3({ things }: { things: OpenThing[] }) {
             <Steps kind={k} all hints />
           </div>
         ))}
-      </div>
-    </div>
-  );
-}
-
-/* C4 · Launchpad (bold): every option a big key on one board, a band per kind in its colour; what is open a dock of tiles along the foot. */
-function LayoutC4({ things }: { things: OpenThing[] }) {
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16, padding: "22px 36px 16px", minHeight: "100%" }}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 8, flex: 1, justifyContent: "center" }}>
-        {KINDS.map((k) => (
-          <div key={k.id} data-home-kind={k.id} style={{ display: "flex", alignItems: "stretch", gap: 14 }}>
-            <div style={{ width: 200, flex: "none", display: "flex", alignItems: "center", paddingLeft: 12, borderLeft: `3px solid ${k.colour}` }}><KindHead k={k} /></div>
-            <Steps kind={k} all big />
-          </div>
-        ))}
-      </div>
-      <div data-home-dock="" className="no-bars" style={{ display: "flex", gap: 10, alignItems: "stretch", overflowX: "auto", padding: "10px 12px", borderRadius: 14, border: `1px solid ${EDGE}`, background: "rgba(10,8,26,0.5)" }}>
-        <div style={{ display: "flex", alignItems: "center", paddingRight: 6 }}><Title>Open now</Title></div>
-        {things.map((t, i) => <OpenChip key={t.id} t={t} n={i + 1} tile />)}
       </div>
     </div>
   );
@@ -174,7 +128,6 @@ export function HomeKey() {
 
 export function HomeLayer() {
   const open = useHome((s) => s.open);
-  const layout = useHome((s) => s.layout);
   const mod = useMod((s) => s.mod);
   const iface = useInterfacePage((s) => s.open);
   const things = useOpenThings();
@@ -204,27 +157,14 @@ export function HomeLayer() {
   }, []);
 
   if (!open) return null;
-  const body: Record<Layout, React.ReactNode> = {
-    C1: <LayoutC1 things={things} />,
-    C2: <LayoutC2 things={things} />,
-    C3: <LayoutC3 things={things} />,
-    C4: <LayoutC4 things={things} />,
-  };
   return (
-    <div data-home-layer="" data-layout={layout} style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: "var(--console-h, 0px)", zIndex: 40, overflow: "auto", fontFamily: SANS, visibility: "visible" }} className="no-bars">
+    <div data-home-layer="" data-layout="C3" style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: "var(--console-h, 0px)", zIndex: 40, overflow: "auto", fontFamily: SANS, visibility: "visible" }} className="no-bars">
       {canLeave ? <button type="button" aria-label="Back to what was open" data-home-close="" onClick={() => leaveHome()} {...down}
         style={{ ...press, position: "absolute", top: 12, right: 14, zIndex: 1, width: 28, height: 28, borderRadius: 8, border: `1px solid ${EDGE}`, background: "transparent", color: DIM, display: "grid", placeItems: "center" }}>
         <X size={15} />
       </button> : null}
-      {/* The four takes on C (round homepage-2), one press each, until J keeps one. */}
-      <div data-home-layouts="" style={{ position: "absolute", top: 12, right: 50, zIndex: 1, display: "flex", gap: 4 }}>
-        {LAYOUTS.map((L) => (
-          <button key={L} type="button" data-home-layout={L} aria-pressed={L === layout} title={`Layout ${L}`} onClick={() => setLayout(L)} {...down}
-            style={{ ...press, minWidth: 30, height: 28, borderRadius: 7, border: `1px solid ${L === layout ? "#ffcf6a" : EDGE}`, background: "transparent", color: L === layout ? "#ffcf6a" : DIM, font: `800 12px ${SANS}` }}>{L}</button>
-        ))}
-      </div>
       {/* 🏠 HUB: My projects first, every project one tier (round hub-1); then the kinds to start from. */}
-      {iface ? <InterfacePage /> : mod ? <ModPage /> : <><ProjectsTier />{body[layout]}</>}
+      {iface ? <InterfacePage /> : mod ? <ModPage /> : <><ProjectsTier /><LayoutC3 things={things} /></>}
     </div>
   );
 }

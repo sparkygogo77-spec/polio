@@ -1,0 +1,15 @@
+{
+  "commit": "lane",
+  "at": "2026-12-08T05:00:00Z",
+  "added": [
+    {
+      "words": "A model card you point at loops its whole animation with nothing behind it, and stays on the frame you left it on",
+      "where": "[data-hub-models]",
+      "in": "Builder → Home → a project → Models",
+      "open": []
+    }
+  ],
+  "removed": [
+    { "words": "The C1 to C4 keys on Home: your C3 look is the only one" }
+  ]
+}
