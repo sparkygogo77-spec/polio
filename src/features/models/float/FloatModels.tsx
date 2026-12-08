@@ -11,7 +11,7 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { Camera, ChevronLeft, ChevronRight, Circle, GripHorizontal, Palette, PenLine, Square, X } from "lucide-react";
-import { closeMarkup, openMarkup, useMarkup, withIterations, type Iterations } from "@/features/markup/store";
+import { closeMarkup, openMarkup, useIterations, useMarkup, withIterations, type Iterations } from "@/features/markup/store";
 import { IterPick } from "./IterPick";
 import { noteCamera, notePlay, noteStill, noteStroke, startRecording, stopRecording, useRecording } from "./record";
 import { PlayBar } from "../PlayBar";
@@ -62,6 +62,8 @@ import { sensesHooks } from "./hooks/senses";
 type Live = { stage: ModelStage; mark: Mark3d };
 const live = new Map<string, Live>();
 const MIN = 120;
+/** ✏️ MARKUP3: a right-click that moved under 5 px is a click (the menu), not a right-drag (moving the model). */
+export const stayedPut = (d: { x: number; y: number } | null, e: { clientX: number; clientY: number }) => !!d && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5;
 /** What a model tile in the C-Panel's files carries (`agents/coordpanel/files/data.ts`, MODEL_DRAG). */
 const MODEL_DRAG = "application/x-polio-model";
 
@@ -120,6 +122,9 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
   const [note, setNote] = React.useState("");
   /* 🧊 ONESANDBOX: the attempts asked for with this mark-up (off, 3, 6, 9). */
   const [iters, setIters] = React.useState<Iterations>(0);
+  /* ✏️ MARKUP3 (J, 8 Dec 02:17: "iterations button doesnt work unless im in this chat mode"): a pick on the coordinator's
+     Iterations key reaches this prompt too, so it works while marking a model, not only in the chat. */
+  React.useEffect(() => useIterations.subscribe((st, was) => { if (st.at !== was.at) setIters(st.n); }), []);
   /* 🧊 ONESANDBOX: the box's size, so the sandbox map can fill its corner. */
   const [boxSize, setBoxSize] = React.useState({ w: 0, h: 0 });
   React.useEffect(() => {
@@ -139,6 +144,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
   deskOpen.current = desk && !panel;
   const [part, setPart] = React.useState<PickedPart | null>(null);
   const downAt = React.useRef<{ x: number; y: number } | null>(null);
+  /* ✏️ MARKUP3: where the right button went down, kept past pointer-up (the context menu comes after it). */
+  const rightAt = React.useRef<{ x: number; y: number } | null>(null);
   React.useEffect(() => { if (!ctrl) setDesk(false); }, [ctrl]);
   React.useEffect(() => { if (!desk) { setPart(null); getStage()?.mark(null); } }, [desk, getStage]);
   /* The colours J gave this take's parts come back with it. */
@@ -481,9 +488,11 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       className="pointer-events-auto absolute"
       style={{ ...box, touchAction: "none", ["--pane-right" as string]: `${paneOn ? paneWidth + 16 : 8}px` }}
       /* Its own board: a press here turns the model and never starts a drag on the board under it. */
-      onPointerDown={(e) => { e.stopPropagation(); selectFloating(m.id); downAt.current = { x: e.clientX, y: e.clientY }; }}
+      onPointerDown={(e) => { e.stopPropagation(); selectFloating(m.id); downAt.current = { x: e.clientX, y: e.clientY }; if (e.button === 2) rightAt.current = { x: e.clientX, y: e.clientY }; }}
       onPointerUp={(e) => { e.stopPropagation(); const d = downAt.current; pickPart(e); sandboxClick(e, d); }}
-      onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}
+      /* ✏️ MARKUP3 (J, 8 Dec 20:01: "cant open this menu over the sandbox, this is a re occuring issue"): a right-drag
+         moves the model and opens nothing; a right-click that stayed put opens the one menu, as everywhere else. */
+      onContextMenu={(e) => { e.preventDefault(); if (!stayedPut(rightAt.current, e)) e.stopPropagation(); }}
       onDragOver={(e) => e.stopPropagation()}
       onPointerEnter={() => setHover(true)}
       onPointerLeave={() => setHover(false)}
@@ -620,7 +629,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
           <p className="m-0 text-[11.5px] text-white/60">Draw with Mark up: the strokes land on the model. Then send them.</p>
           {inSandbox ? <MarkStatuses stage={getStage} onLine={setStatusLine} /> : null}
           <Mark3dPanel session={session} note={withIterations(inSandbox && statusLine ? (note.trim() ? `${note.trim()}\n\n${statusLine}` : statusLine) : note, iters)} onSent={() => { setNote(""); setIters(0); }} />
-          <textarea className="min-h-14 rounded-md border border-white/20 bg-transparent p-2 text-[12.5px]" placeholder="Anything else for the modeller (optional)" aria-label="Note for the modeller" value={note} onChange={(e) => setNote(e.target.value)} />
+          {/* ✏️ MARKUP3 (J, 8 Dec 17:37: "delete this box in the markup console it takes away from the other prompt box"): the mark's own prompt is the one box. */}
           <IterPick value={iters} set={setIters} where="markup" />
         </aside>
       ) : null}
