@@ -12,6 +12,7 @@
 import type { Box, Pt } from "./geometry";
 import type { Registered, Shape } from "./register";
 import type { EdgeKind, Line, Look, LookKey } from "./looks";
+import { createWords } from "./create";
 
 export type Relation = "before" | "after" | "inside";
 /** A part as the press names it: what `register.ts` read, plus where it sat among the parts beside it. */
@@ -32,6 +33,8 @@ export type Landing = { relation: Relation; of: string; ofName?: string; words: 
 type Base = { id: number; note: string; after: number[]; said?: string; board?: "line" | "saved"; boardOf?: string; model?: "blend" | "glb" };
 export type StrokeEdit = Base & { kind: "stroke"; shape: Shape; points: Pt[]; elements: Registered[]; near: Registered[] };
 export type AreaEdit = Base & { kind: "area"; box: Box; elements: Registered[] };
+/** ✏️ MARKCREATE: a space for a new item: a rectangle J dragged out, its colour, and the ink he drew inside it (screen points). */
+export type CreateEdit = Base & { kind: "create"; box: Box; fill: string; ink: Pt[][]; elements: Registered[] };
 export type MoveEdit = Base & { kind: "move"; target: Part; from: Box; drop: Box; landing: Landing };
 export type SwapEdit = Base & { kind: "swap"; target: Part; other: Part; from: Box; drop: Box };
 /** 💭 BUBBLE: words renamed in place in Mark up (the page itself is unchanged): "Change 'X' to 'Y'". */
@@ -49,7 +52,7 @@ export type ReshapeEdit = Base & { kind: "reshape"; target: Part; box: Box; shap
 export const EDGE_ACTIONS = ["remove", "soften", "note"] as const;
 export type EdgeAction = (typeof EDGE_ACTIONS)[number];
 export type EdgeEdit = Base & { kind: "edge"; target: Part; box: Box; line: Line; action: EdgeAction };
-export type Edit = StrokeEdit | AreaEdit | MoveEdit | SwapEdit | RenameEdit | LookEdit | RemoveEdit | ReshapeEdit | EdgeEdit;
+export type Edit = StrokeEdit | AreaEdit | CreateEdit | MoveEdit | SwapEdit | RenameEdit | LookEdit | RemoveEdit | ReshapeEdit | EdgeEdit;
 /** The kinds that name one part and stand on its box (a rename and MARKUP4's four). */
 export type PartEdit = RenameEdit | LookEdit | RemoveEdit | ReshapeEdit | EdgeEdit;
 export const isPartEdit = (e: Edit): e is PartEdit => e.kind === "rename" || e.kind === "look" || e.kind === "remove" || e.kind === "reshape" || e.kind === "edge";
@@ -179,6 +182,7 @@ export function editWords(e: Edit, nOf: (id: number) => number, inArea?: number,
   else if (e.kind === "remove") s = `Remove ${partSay(e.target)}`;
   else if (e.kind === "reshape") s = e.shape === "smaller" || e.shape === "bigger" ? `Make ${partSay(e.target)} ${e.shape}` : `Reshape ${partSay(e.target)} ${reshapeWords(e.shape)}`;
   else if (e.kind === "edge") s = `${edgeSay(e, partSay(e.target))} (${e.line.css})`;
+  else if (e.kind === "create") s = createWords(e, listNames(e.elements, 2));
   else if (e.kind === "area") s = `Area over ${listNames(e.elements) || "empty board"} (${Math.round(e.box.w)} × ${Math.round(e.box.h)} on screen)`;
   else {
     /* 🧰 MBAR: a circle with nothing inside it names what it was drawn on ("under"), and what is beside it there. */
@@ -218,6 +222,7 @@ export function rowWords(e: Edit): string {
   if (e.kind === "move") return `Move "${nameOf(e.target)}" ${e.landing.words}`;
   if (e.kind === "swap") return `Swap "${nameOf(e.target)}" ↔ "${nameOf(e.other)}"`;
   if (e.kind === "area") return `Area: ${listNames(e.elements, 2) || "empty board"}`;
+  if (e.kind === "create") return `New item here (${Math.round(e.box.w)} × ${Math.round(e.box.h)})${e.ink.length ? `, ${e.ink.length} drawn` : ""}`;
   if (e.kind === "rename") return renameWords(e);
   if (e.kind === "look") return `Make "${nameOf(e.target)}" look like "${nameOf(e.source)}"`;
   if (e.kind === "remove") return `Remove "${nameOf(e.target)}"${e.target.place ? ` (${e.target.place})` : ""}`;
@@ -230,7 +235,7 @@ export function rowWords(e: Edit): string {
 
 /** The box an edit takes on screen. */
 export function boxOfEdit(e: Edit): Box {
-  if (e.kind === "area" || isPartEdit(e)) return e.box;
+  if (e.kind === "area" || e.kind === "create" || isPartEdit(e)) return e.box;
   if (e.kind === "move" || e.kind === "swap") return e.from;
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const [x, y] of e.points) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
@@ -293,6 +298,7 @@ export function pressEdits(edits: readonly Edit[], toPageBox: (b: Box) => Box | 
     if (e.kind === "reshape") row.shape = e.shape;
     if (e.kind === "edge") { row.line = { kind: e.line.kind, side: e.line.side, css: e.line.css, box: rbox(e.line.box), ...(e.line.layer ? { layer: e.line.layer } : {}) }; row.action = e.action; }
     if (e.kind === "stroke") { row.shape = e.shape; row.points = e.points; if (area) row.in = nOf(area.id); }
+    if (e.kind === "create") { row.fill = e.fill; row.ink = e.ink; }
     return row;
   });
 }

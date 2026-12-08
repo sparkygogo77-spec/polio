@@ -18,7 +18,7 @@ import type { Box } from "./geometry.ts";
 
 export type Pic = { mime: string; data: string };
 /** What an edit's pictures were made from: a new move, a resized area or a re-dragged copy makes them again. */
-export const sigOf = (e: Edit): string => JSON.stringify(e.kind === "stroke" ? [e.kind, e.points.length, e.points[0], e.points[e.points.length - 1]] : e.kind === "area" ? [e.kind, e.box] : e.kind === "rename" ? [e.kind, e.box, e.to] : e.kind === "move" || e.kind === "swap" ? [e.kind, e.from, e.drop] : [e.kind, e.box, e.kind === "look" ? e.from : e.kind === "reshape" ? e.shape : e.kind === "edge" ? [e.line.kind, e.line.side, e.action] : 0]);
+export const sigOf = (e: Edit): string => JSON.stringify(e.kind === "stroke" ? [e.kind, e.points.length, e.points[0], e.points[e.points.length - 1]] : e.kind === "area" ? [e.kind, e.box] : e.kind === "create" ? [e.kind, e.box, e.fill, e.ink.length, e.ink.at(-1)?.length ?? 0] : e.kind === "rename" ? [e.kind, e.box, e.to] : e.kind === "move" || e.kind === "swap" ? [e.kind, e.from, e.drop] : [e.kind, e.box, e.kind === "look" ? e.from : e.kind === "reshape" ? e.shape : e.kind === "edge" ? [e.line.kind, e.line.side, e.action] : 0]);
 /** One edit's pictures: the edit drawn on its part of the screen (for the chat), and a small picture of the part (for its chip). */
 export type Pics = { sig: string; picture: Pic | null; chip: string | null; missing: string[] };
 

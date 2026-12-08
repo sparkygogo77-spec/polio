@@ -29,7 +29,7 @@ import { HELPER_ORIGIN } from "@/features/agents/context";
 import { shootBoard, type Crop } from "@/features/agents/shot";
 import { wordsElement } from "@/features/studio/WordsInPlace";
 import { BoardChip, CHIP, chipColour, chipKind } from "./Chip";
-import { areaHolding, boxOfEdit, doOrder, isPartEdit, lineWords, nextOf, pressEdits, reorder, RESHAPES, reshapeWords, rowWords, summaryOf, toggleAfter, without, type AreaEdit, type Edit, type EdgeAction, type Reshape, type StrokeEdit } from "./edits";
+import { areaHolding, boxOfEdit, doOrder, isPartEdit, lineWords, nextOf, pressEdits, reorder, RESHAPES, reshapeWords, rowWords, summaryOf, toggleAfter, without, type AreaEdit, type CreateEdit, type Edit, type EdgeAction, type Reshape, type StrokeEdit } from "./edits";
 import { edgeAt, edgeLines, lookOf, type EdgeFind, type Side } from "./looks";
 import { keepSent } from "./pending";
 import { clearKept, shownN, loadKept, nextIdOf, overlapOf, refusedRename, sentWords, setEdits as keepEdits, setFocus, setPics, setViewPic, setZoom, sigOf, useKept, withoutRenames, type Pic, type Pics } from "./kept";
@@ -42,9 +42,10 @@ import { landOnModels } from "@/features/models/float/store";
 import { canvasesIn } from "./canvasShots";
 import { layerPaints, rowsWithPictures, rowWords as pasteRowWords } from "@/features/pasteup/compose";
 import { markTarget } from "./markTarget";
+import { bigEnough, clampTo, createAt, CREATE_FILL, dragBox, hueHex, NEUTRALS, shiftCreate, sizeCreate, SPECTRUM } from "./create";
 
-type Tool = "auto" | "arrow" | "area" | "move" | "focus" | "rename" | "edges";
-const TOOLS_BY_ID: Tool[] = ["auto", "arrow", "area", "move", "focus", "rename", "edges"];
+type Tool = "auto" | "arrow" | "area" | "create" | "move" | "focus" | "rename" | "edges";
+const TOOLS_BY_ID: Tool[] = ["auto", "arrow", "area", "create", "move", "focus", "rename", "edges"];
 type Paint = (g: CanvasRenderingContext2D, map: (p: Pt) => Pt, k: number) => void;
 
 /* 🖍️ MARKUP4 Part 0 (J, 24 Nov, markup-ink: "White with a dark edge"): strokes, arrows and numbers are white, each
@@ -118,22 +119,24 @@ function passHoles(holes: Box[]) {
   for (const el of document.querySelectorAll<HTMLElement>("[data-markup-pass]")) { const r = rectOf(el); if (r && uncovered(el)) holes.push(r); }
 }
 function findHome(): Home | null {
-  const dock = [...document.querySelectorAll<HTMLElement>("[data-markup-dock]")].find((d) => uncovered(d));
+  /* ✏️ MARKCREATE: the coordinator's line (Mark up pressed on its +) comes first, wherever it is in the page. */
+  const docks = [...document.querySelectorAll<HTMLElement>("[data-markup-dock]")];
+  const dock = [...docks.filter((d) => d.dataset.markupDock === "line"), ...docks.filter((d) => d.dataset.markupDock !== "line")].find((d) => uncovered(d));
   if (!dock) return null;
   const hole = rectOf(dock)!;
   const holes = [hole];
   /* Folded, "⋯" pops the list up above the strip: it takes presses too. */
   const pop = dock.querySelector("[data-markup-list]");
-  const popBox = pop && dock.dataset.markupDock === "folded" ? rectOf(pop) : null;
+  const popBox = pop && dock.dataset.markupDock !== "open" ? rectOf(pop) : null;
   if (popBox) holes.push(popBox);
   /* 🏮 MODELBOARD 2: a model's slim bar and its Mark up panel take presses through the layer (Send, ×, Rec, Play). */
   passHoles(holes);
   const typing = typingHoles(holes);
-  return { slot: dock, hole, holes, tint: SOFT, folded: dock.dataset.markupDock === "folded", typing };
+  return { slot: dock, hole, holes, tint: SOFT, folded: dock.dataset.markupDock === "folded" || dock.dataset.markupDock === "line", typing };
 }
 /** The tools J used last, newest first, kept in this browser: the folded Add bar shows these. */
 const RECENT_KEY = "polio.markup.recent.v1";
-const ALL_TOOLS: Tool[] = ["auto", "arrow", "area", "move", "edges", "rename", "focus"];
+const ALL_TOOLS: Tool[] = ["auto", "arrow", "area", "create", "move", "edges", "rename", "focus"];
 function readRecent(): Tool[] {
   try { const v = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "null"); if (Array.isArray(v)) { const ok = v.filter((t): t is Tool => ALL_TOOLS.includes(t as Tool)); if (ok.length) return ok.slice(0, 4); } } catch { /* the default */ }
   return ["auto", "area", "move", "arrow"];
@@ -145,12 +148,13 @@ function keepRecent(t: Tool): Tool[] {
 }
 /** 🧹 PANEL3: the bundling tip by Send (one Send is one turn of the coordinator's, so marks sent together are read together). */
 export const BUNDLE_WORDS = "Mark everything first, then send once: one turn reads it all.";
-const TOOL_ICON: Record<Tool, string> = { auto: "✎", arrow: "→", area: "▭", move: "✥", edges: "🔍", rename: "Aa", focus: "⌖" };
-const TOOL_WORDS: Record<Tool, string> = { auto: "✎ Draw", arrow: "→", area: "▭ Area", move: "✥ Move", edges: "🔍 Edges", rename: "Aa Rename", focus: "⌖ Focus" };
+const TOOL_ICON: Record<Tool, string> = { auto: "✎", arrow: "→", area: "▭", create: "⊞", move: "✥", edges: "🔍", rename: "Aa", focus: "⌖" };
+const TOOL_WORDS: Record<Tool, string> = { auto: "✎ Draw", arrow: "→", area: "▭ Area", create: "⊞ Create", move: "✥ Move", edges: "🔍 Edges", rename: "Aa Rename", focus: "⌖ Focus" };
 const TOOL_TITLE: Record<Tool, string> = {
   auto: "Draw: a line over things, or a loop round them",
   arrow: "Arrow: draw an arrow, its head names what it points at",
   area: "Area: box a small area; Send's picture is the area only, and it lists only what is inside it",
+  create: "Create: drag out a space for a new item, then draw inside it; drag its top bar to move it, its corner to size it, and pick its colour on the spectrum",
   move: "Move and swap: drag any part to where it should go; drop it right on another part to swap them. Point at a part for Remove and Reshape; switch to Copy look to drag one part's look onto another",
   edges: "Edges close-up: point near any part's edge for a magnified look and a list of every line on it; click to hold it, then pick a line to remove or soften",
   rename: "Rename: click (or double-click with any tool) on words and type new ones; the page is not changed",
@@ -285,6 +289,7 @@ function paintEdit(e: Edit, n: number): Paint {
   return (g, map, k) => {
     const w = Math.max(2, 3 * k);
     if (e.kind === "stroke") drawStroke(g, e, map, w);
+    else if (e.kind === "create") paintCreate(g, e, map, w, n);
     else if (e.kind === "area") { rect(g, e.box, map, AMBER, w, [8, 5]); const [x, y] = map([e.box.x, e.box.y]); label(g, `#${n}`, [x + 3, y + 21], AMBER); }
     else if (e.kind === "rename") { rect(g, e.box, map, CHIP.green, w); label(g, `#${n} → ${e.to.slice(0, 40)}`, map([e.box.x, e.box.y]), CHIP.green); }
     /* 🖍️ MARKUP4: a look as A (dashed) to B (solid) with an arrow; a remove greyed and crossed; a reshape and an edge line boxed. */
@@ -398,8 +403,27 @@ async function pictureOf(area: Box, paint: Paint[], named: Registered[], missing
   return toPic(c);
 }
 
+/** ✏️ MARKCREATE: a new item's space on a picture: its colour, see-through, its edge, what J drew in it, and its number. */
+function paintCreate(g: CanvasRenderingContext2D, e: CreateEdit, map: (p: Pt) => Pt, w: number, n: number) {
+  const [x0, y0] = map([e.box.x, e.box.y]), [x1, y1] = map([e.box.x + e.box.w, e.box.y + e.box.h]);
+  g.save(); g.globalAlpha = 0.72; g.fillStyle = e.fill; g.fillRect(x0, y0, x1 - x0, y1 - y0); g.globalAlpha = 1;
+  g.strokeStyle = e.fill; g.lineWidth = w; g.strokeRect(x0, y0, x1 - x0, y1 - y0);
+  g.beginPath(); g.rect(x0, y0, x1 - x0, y1 - y0); g.clip();
+  g.lineCap = "round"; g.lineJoin = "round";
+  for (const s of e.ink) {
+    if (s.length < 2) continue;
+    for (const [c, k] of [[INK_EDGE, 2] as const, [INK, 1] as const]) {
+      g.strokeStyle = c; g.lineWidth = w * k; g.beginPath();
+      s.forEach((p, i) => { const [x, y] = map(p); if (i) g.lineTo(x, y); else g.moveTo(x, y); });
+      g.stroke();
+    }
+  }
+  g.restore();
+  label(g, `#${n} new item`, [x0, y0], e.fill);
+}
+
 /** What an edit names, for a picture drawn off the board. */
-const namedIn = (e: Edit): Registered[] => e.kind === "look" ? [e.target, e.source] : e.kind === "move" || isPartEdit(e) ? [e.target] : e.kind === "swap" ? [e.target, e.other] : e.kind === "area" ? e.elements : [...e.elements, ...e.near];
+const namedIn = (e: Edit): Registered[] => e.kind === "look" ? [e.target, e.source] : e.kind === "move" || isPartEdit(e) ? [e.target] : e.kind === "swap" ? [e.target, e.other] : e.kind === "area" || e.kind === "create" ? e.elements : [...e.elements, ...e.near];
 /** The boxes an edit covers on screen. */
 const boxesOf = (e: Edit): Box[] => (e.kind === "move" || e.kind === "swap" ? [e.from, e.drop] : e.kind === "look" ? [e.from, e.box] : e.kind === "edge" ? [e.box, e.line.box] : [boxOfEdit(e)]);
 
@@ -582,6 +606,10 @@ function Layer() {
   const [lookDrag, setLookDrag] = React.useState<{ el: Element; at: Pt; grab: Pt; size: { w: number; h: number }; over: Element | null } | null>(null);
   const [edge, setEdge] = React.useState<(EdgeFind & { at: Pt; pinned: boolean; name: string }) | null>(null);
   const [litLine, setLitLine] = React.useState<number | null>(null);
+  /* ✏️ MARKCREATE: the colour a new space starts with (the spectrum's last pick), the space being drawn in, and the one the spectrum recolours. */
+  const [fill, setFill] = React.useState(CREATE_FILL);
+  const inkInto = React.useRef<number | null>(null);
+  const [picked, setPicked] = React.useState<number | null>(null);
   const looking = React.useRef(0);
 
   React.useEffect(() => freeze(), []);
@@ -772,6 +800,34 @@ function Layer() {
     window.addEventListener("pointermove", mv, true); window.addEventListener("pointerup", up, true); window.addEventListener("pointercancel", up, true);
   };
 
+  /* ---------------------------------------------------------------- ✏️ MARKCREATE: a new item's space: drag it out, move it by its bar, size it by its corner */
+  const gripCreate = (e: React.PointerEvent, how: "draw" | "move" | "corner", id?: number) => {
+    e.preventDefault(); e.stopPropagation();
+    const start: Pt = [e.clientX, e.clientY];
+    const was = id === undefined ? undefined : editsRef.current.find((x): x is CreateEdit => x.id === id && x.kind === "create");
+    const made = how === "draw" ? add({ kind: "create", box: dragBox(start, start), fill, ink: [], elements: [] }) : id!;
+    setPicked(made);
+    const mv = (ev: PointerEvent) => {
+      const at: Pt = [ev.clientX, ev.clientY];
+      patch(made, (c) => c.kind !== "create" ? c : how === "draw" ? { ...c, box: dragBox(start, at) } : how === "move" && was ? shiftCreate(was, Math.round(at[0] - start[0]), Math.round(at[1] - start[1])) : was ? sizeCreate(was, [was.box.x + was.box.w + at[0] - start[0], was.box.y + was.box.h + at[1] - start[1]]) : c);
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", mv, true); window.removeEventListener("pointerup", up, true); window.removeEventListener("pointercancel", up, true);
+      const c = editsRef.current.find((x): x is CreateEdit => x.id === made && x.kind === "create");
+      if (!c) return;
+      if (!bigEnough(c.box)) { if (how === "draw") { remove(c.id); setPicked(null); } return; }
+      const r = register(ringOf(c.box), "circle");
+      patch(c.id, (x) => (x.kind === "create" ? { ...x, elements: r.elements.map((el) => ({ ...el, how: "in-area" as const })) } : x));
+    };
+    window.addEventListener("pointermove", mv, true); window.addEventListener("pointerup", up, true); window.addEventListener("pointercancel", up, true);
+  };
+  /* The spectrum's pick: the space J picked (or the newest) takes it, and the next space starts with it. */
+  const recolour = (c: string) => {
+    setFill(c);
+    const all = editsRef.current, id = picked ?? [...all].reverse().find((x) => x.kind === "create")?.id;
+    if (id !== undefined) patch(id, (x) => (x.kind === "create" ? { ...x, fill: c } : x));
+  };
+
   /* ---------------------------------------------------------------- 💭 BUBBLE: Focus, the same hand as an area (draw, move by its middle, size by its corners) */
   const gripFocus = (e: React.PointerEvent, g: Omit<AreaGrip, "id">) => {
     e.preventDefault(); e.stopPropagation();
@@ -882,6 +938,16 @@ function Layer() {
       setEdge((was) => (was?.pinned ? f : f ? { ...f, pinned: true } : was ? { ...was, pinned: true } : null));
       return;
     }
+    /* ✏️ MARKCREATE: on a space, the pen draws inside it; anywhere else, a new space is dragged out. */
+    if (tool === "create") {
+      const c = createAt(editsRef.current, [e.clientX, e.clientY]);
+      if (!c) { gripCreate(e, "draw"); return; }
+      setPicked(c.id); inkInto.current = c.id;
+      (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+      pointer.current = e.pointerId;
+      setDrawing([[e.clientX, e.clientY]]);
+      return;
+    }
     if (tool === "area") {
       const id = add({ kind: "area", box: { x: e.clientX, y: e.clientY, w: 0, h: 0 }, elements: [] });
       gripArea(e, { id, kind: "draw", ax: e.clientX, ay: e.clientY, dx: 0, dy: 0, from: { x: e.clientX, y: e.clientY, w: 0, h: 0 } });
@@ -903,6 +969,13 @@ function Layer() {
     pointer.current = null;
     const pts = drawing;
     setDrawing(null);
+    const into = inkInto.current;
+    inkInto.current = null;
+    if (into !== null) {
+      if (!pts || pts.length < 2) return;
+      patch(into, (c) => (c.kind === "create" ? { ...c, ink: [...c.ink, pts.map((p) => clampTo(c.box, p))] } : c));
+      return;
+    }
     if (!pts || pts.length < 2 || Math.hypot(boxOf(pts).w, boxOf(pts).h) < 4) return;
     const shape: Shape = tool === "arrow" ? "arrow" : isClosed(pts) ? "circle" : "line";
     /* 🪐 FLOATMODEL: over a floating model, the stroke lands on its surface as a MARK3D correction that turns with it.
@@ -1043,6 +1116,26 @@ function Layer() {
             <div key={k} data-markup-corner={k} className="absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-[2px] border border-white" style={{ left: `${fx * 100}%`, top: `${fy * 100}%`, background: AMBER, cursor: k === "nw" || k === "se" ? "nwse-resize" : "nesw-resize" }}
               onPointerDown={(e) => gripArea(e, { id: a.id, kind: "corner", ax, ay, dx: 0, dy: 0, from: a.box })} />
           )) : null}
+        </div>
+      ))}
+      {/* ✏️ MARKCREATE: each new item's space: its colour, the ink inside it, a bar to move it and a corner to size it (with ⊞ Create). */}
+      {edits.map((c) => c.kind !== "create" ? null : (
+        <div key={`n${c.id}`} data-markup-create={nOf(c.id)} data-markup-create-fill={c.fill} data-markup-create-ink={c.ink.length} data-markup-create-picked={picked === c.id ? "" : undefined} className="pointer-events-none absolute"
+          style={{ left: c.box.x, top: c.box.y, width: c.box.w, height: c.box.h, background: `${c.fill}b8`, outline: `2px solid ${c.fill}`, boxShadow: picked === c.id && tool === "create" ? "0 0 0 1px #fff, 0 0 10px rgba(255,255,255,.35)" : undefined, overflow: "hidden" }}>
+          <svg className="absolute inset-0 h-full w-full overflow-visible" aria-hidden>
+            <g transform={`translate(${-c.box.x} ${-c.box.y})`}>
+              {c.ink.map((s, k) => <InkPath key={k} d={pathOf(s)} arrow={false} />)}
+              {live && inkInto.current === c.id ? <InkPath d={pathOf(live.map((p) => clampTo(c.box, p)))} arrow={false} /> : null}
+            </g>
+          </svg>
+          {tool === "create" ? (
+            <>
+              <div data-markup-create-grip={nOf(c.id)} title="Drag to move this space" className="pointer-events-auto absolute inset-x-0 top-0 flex items-center justify-center" style={{ height: 12, cursor: "move", background: "rgba(0,0,0,.35)", color: "#fff", fontSize: 9, lineHeight: "12px" }}
+                onPointerDown={(e) => gripCreate(e, "move", c.id)}>⠿</div>
+              <div data-markup-create-corner={nOf(c.id)} title="Drag to size this space" className="pointer-events-auto absolute size-3 rounded-[2px] border border-white" style={{ right: -1, bottom: -1, background: c.fill, cursor: "nwse-resize" }}
+                onPointerDown={(e) => gripCreate(e, "corner", c.id)} />
+            </>
+          ) : null}
         </div>
       ))}
       {/* Moves: the see-through copy where J left it (a swap: both copies trade places). Drag a copy again to change your mind. */}
@@ -1203,10 +1296,19 @@ function Layer() {
         {/* The row: the tools, Send, Snapshot, Done. Above the message box the words typed in the box are its note. */}
         <div data-markup-bar={home ? "dock" : "floating"} data-markup-folded={home?.folded ? "" : undefined} role="toolbar" aria-label="Mark up tools" className="flex items-center rounded-lg" style={{ gap: 2, maxWidth: "100%", color: "#f6f1ff", fontFamily: "ui-monospace, monospace", flexWrap: home?.folded ? "nowrap" : "wrap", ...(home ? {} : { background: "rgba(10,6,18,.94)", border: `1px solid ${LINE}`, padding: "5px 7px" }) }}>
           {/* ✍️ WORDS: in the Add bar, icons only (names on hover); folded, only the tools used last. */}
-          {(home?.folded && !more ? ALL_TOOLS.filter((t) => recent.includes(t) || t === tool) : ALL_TOOLS).map((t) => <React.Fragment key={t}>{toolBtn(t, home ? TOOL_ICON[t] : TOOL_WORDS[t], TOOL_TITLE[t])}{t === "move" && tool === "move" ? (
+          {(home?.folded && !more ? ALL_TOOLS.filter((t) => recent.includes(t) || t === tool || t === "create" || (home.slot.dataset.markupDock === "line" && t === "move")) : ALL_TOOLS).map((t) => <React.Fragment key={t}>{toolBtn(t, home ? TOOL_ICON[t] : TOOL_WORDS[t], TOOL_TITLE[t])}{t === "move" && tool === "move" ? (
             /* 🖍️ MARKUP4: ✥'s switch: Move (as before), or Copy look (press part A, drop it on part B). */
             <span data-markup-move-switch={moveMode} className="flex" style={{ gap: 1 }}>
               {(["move", "look"] as const).map((m) => <button key={m} type="button" data-markup-move-mode={m} aria-pressed={moveMode === m} title={m === "move" ? "Move: drag a part to where it should go" : "Copy look: press a part, drop it on another: that one should look like it"} style={{ ...btn, ...(moveMode === m ? lit : {}) }} onClick={() => setMoveMode(m)}>{m === "move" ? (home ? "⇢" : "Move") : (home ? "⧉" : "⧉ Copy look")}</button>)}
+            </span>
+          ) : null}{t === "create" && tool === "create" ? (
+            /* ✏️ MARKCREATE (J, 8 Dec: "adding my move and other options including a color spectrum"): the space's colour. */
+            <span data-markup-spectrum={fill} className="flex items-center" style={{ gap: 2 }}>
+              <span role="slider" aria-label="Colour of the new item" aria-valuemin={0} aria-valuemax={360} aria-valuenow={0} tabIndex={0} data-markup-spectrum-bar="" title="Pick the new item's colour"
+                style={{ width: home ? 84 : 120, height: 16, borderRadius: 4, background: SPECTRUM, border: `1px solid ${LINE}`, cursor: "crosshair", flex: "none" }}
+                onPointerDown={(e) => { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); recolour(hueHex((e.clientX - r.left) / Math.max(1, r.width))); }} />
+              {NEUTRALS.map((c) => <button key={c} type="button" data-markup-swatch={c} aria-label={`Colour ${c}`} title={c} style={{ width: 14, height: 16, borderRadius: 3, background: c, border: `1px solid ${LINE}`, flex: "none" }} onClick={() => recolour(c)} />)}
+              <span aria-hidden data-markup-fill-now="" style={{ width: 16, height: 16, borderRadius: 4, background: fill, boxShadow: "0 0 0 1px #fff inset", flex: "none" }} />
             </span>
           ) : null}</React.Fragment>)}
           {focus ? (

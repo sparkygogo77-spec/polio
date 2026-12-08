@@ -37,6 +37,7 @@ import { AppWindow, Archive, ChevronDown, ChevronUp, ChevronsDownUp, ChevronsUpD
 import { cn } from "@/core/lib/cn";
 import { moltenClass, moltenKeyClass, moltenSeed, type MoltenKind } from "@/core/ui/molten";
 import { openMarkup, useMarkup, withIterations } from "@/features/markup/store";
+import { LineMarkKeys } from "@/features/markup/LineMark";
 import { EditsButton, NotePrompt } from "@/features/markup/NotePrompt";
 import { GraphsKey } from "./graphs/GraphsPage";
 import { DriveKeys, DriveWatch } from "./drive/Drive";
@@ -2294,12 +2295,11 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                       lineStart={<EditsButton tone={cc.outer} />}
                       lineEnd={(
                         <>
-                          <LineQueue tone={cc.inner} lineTone={cc.outer} priv={priv} edits={false} />
-                          <span className="flex shrink-0 items-center pr-2" style={{ gap: 2, height: TERM_LINE_H }}>
-                            {/* J, 22 Nov: no Mark up button in the panel ("having to see the coordinator panel to make a change is a design flaw"): the Builder's top-right pencil is the one. */}
+                          {/* ✏️ MARKCREATE (J, 8 Dec): the crosshair beside Iterations, Mark up on top of the +; marking, the tool row takes the chips' place and the + is Back. */}
+                          {/* J, 22 Nov: no Mark up button in the panel ("having to see the coordinator panel to make a change is a design flaw"): the Builder's top-right pencil is the one. */}
                             {/* 🎛️ PANEL2 (J, 24 Nov: "combine the + and ^ button … make it the plus one"): one +. It opens the send screen over the chats (the messages, Send, where Send goes, the model); a new coordinator is one choice there, typed in this same line. Open, it turns to × and shuts it. */}
-                            <IconKey data-terminal-toggle="" data-terminal-plus="" aria-expanded={termOpen} label={termOpen ? "Shut the send screen (Esc)" : "Open the send screen: messages, a new coordinator, the model"} tint={cc.outer} onClick={() => setTermOpen((o) => !o)}><Plus style={{ width: 14, height: 14, transition: "transform .15s", transform: termOpen ? "rotate(45deg)" : undefined }} /></IconKey>
-                          </span>
+                          <LineMarkKeys tint={cc.outer} height={TERM_LINE_H} queue={<LineQueue tone={cc.inner} lineTone={cc.outer} priv={priv} edits={false} />}
+                            plus={<IconKey data-terminal-toggle="" data-terminal-plus="" aria-expanded={termOpen} label={termOpen ? "Shut the send screen (Esc)" : "Open the send screen: messages, a new coordinator, the model"} tint={cc.outer} onClick={() => setTermOpen((o) => !o)}><Plus style={{ width: 14, height: 14, transition: "transform .15s", transform: termOpen ? "rotate(45deg)" : undefined }} /></IconKey>} />
                         </>
                       )}
                       card={col.current && !isDocked ? cardFor(askedAll, cc.outer, true) : null}
