@@ -1,0 +1,23 @@
+{
+  "commit": "lane",
+  "at": "2026-12-08T05:00:00Z",
+  "added": [
+    {
+      "words": "Chats can ask for pictures, animations and 3D models: the ask shows in that chat's pane, Iterations queues samples, and Run makes them on your Replicate key from Keys",
+      "where": "[data-gen-feed]",
+      "in": "Agents → a chat's pane → Generate",
+      "explain": "Nothing is spent until you press Run, which shows how many and about what it costs. The key stays in your Builder: a chat only writes what it wants."
+    },
+    {
+      "words": "A sample box wraps your own words round the chat's prompt (the chat's part is highlighted), and the 3D models land as a floating grid you can turn, with no background",
+      "where": "[data-gen-feed]",
+      "in": "Agents → a chat's pane → Generate → Sample box"
+    }
+  ],
+  "removed": [
+    {
+      "words": "Draw is hidden now that chats' panes generate: turn it back on in Settings → Behaviour → Hide Draw, or the command Draw: bring it back",
+      "in": "Builder → side panel tabs"
+    }
+  ]
+}
