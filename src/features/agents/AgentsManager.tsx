@@ -71,10 +71,10 @@ import { RenameLabel } from "./coordpanel/RenameLabel";
 import { useOrbitState } from "./coordpanel/orbit";
 import { LineCard, LineQueue } from "./coordpanel/LineQueue";
 import { TopEdge, useTopHeight } from "./coordpanel/TopEdge";
-import { PaneQueue, QueueLine } from "./queue/QueueLine";
+import { PaneQueue, QueueLine, StartCards, useStartSwap } from "./queue/QueueLine";
 import { FilesPanel } from "./coordpanel/files/FilesPanel";
 import { KitBadge } from "./skilltree/KitIcon";
-import { paneFill } from "./panel/paneFill";
+import { PANE_DEEP, paneFill } from "./panel/paneFill";
 import { kitById, kitsOf, useKits } from "./skilltree/kits";
 import { KitText } from "./skilltree/KitText";
 import { useFiles } from "./coordpanel/files/store";
@@ -771,7 +771,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
   const tell = { "data-pane-look": looks.pane, "data-manager-pane": chat.id, "data-chat-tone": own ?? colour, "data-state": chat.state, "data-glow": glow, "data-open": full ? "1" : "0", "data-shown": shown ? "1" : "0", "data-pinned": pinned ? "1" : "0", "data-peek": peek ? "1" : undefined };
   const point = { onMouseEnter: () => onPoint(chat.id), onMouseLeave: () => onPoint(null) };
   /* 🪟 PANEPOLISH (J, 29 Nov: "these gray panels need to go"): every state has a glowing face; a parked or idle chat is no grey slab. */
-  return <Block boxRef={me} kind={face.kind} turn={face.turn} tone={face.tone} fill={paneFill(kitTone)} seed={chat.id} at={at} {...tell} {...point} style={frame}>{rimPrefs.on ? <span aria-hidden style={{ position: "absolute", inset: full ? "-10px -12px" : "-7px -12px", pointerEvents: "none", zIndex: 0 }}><RimLight state={glow} lastSeen={chat.lastSeen} sentAt={chat.sentAt} prefs={rimPrefs} now={now} id={chat.id} /></span> : null}{body}{QUESTIONS_IN_PANES && full && questionCard ? questionCard : null}</Block>;
+  return <Block boxRef={me} kind={face.kind} turn={face.turn} tone={face.tone} fill={paneFill(own ?? kitTone, PANE_DEEP)} seed={chat.id} at={at} {...tell} {...point} style={frame}>{rimPrefs.on ? <span aria-hidden style={{ position: "absolute", inset: full ? "-10px -12px" : "-7px -12px", pointerEvents: "none", zIndex: 0 }}><RimLight state={glow} lastSeen={chat.lastSeen} sentAt={chat.sentAt} prefs={rimPrefs} now={now} id={chat.id} /></span> : null}{body}{QUESTIONS_IN_PANES && full && questionCard ? questionCard : null}</Block>;
 }
 
 /**
@@ -1493,6 +1493,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   /* 🎨 CHATLOOK: one colour per chat across every column (`chatLook.ts`), handed to every pane, icon and question. */
   const tones = React.useMemo(() => chatColours(cols.flatMap((c) => [...c.panes, ...c.foot])), [cols]);
   const toneOf = (x?: { id: string } | null) => (x ? tones.get(x.id) ?? null : null);
+  /* 🔀 STARTSWAP: one button (on the queue line) swaps every column's panes for its start cards, and back. */
+  const startSwap = useStartSwap();
   /* 🧩 SETPICK 4 part G: every open question and round on one cube, newest first; none left behind. */
   /* 🧪 SANDBOXQ (J, 6 Dec 10:51: "questions are not being added to the cube"): the cube holds every open question and round of its chat, as before QBOARD split them. */
   const cubes = React.useMemo(() => cubesOf(feed, cols), [feed, cols]);
@@ -2200,7 +2202,9 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                       {peek && feed ? <Pane key={`peek:${peek.id}`} peek chat={peek} asks={[]} cube={0} cost={costOf(pc, peek)} heaviest={heaviest} now={now} priv={priv} at={0} open shown pinned={pin === peek.id} asked={models[peek.id] ?? null}
                         onFlip={() => setPin(null)} onPoint={() => {}} onAsk={openQuestionHere} onCube={() => {}} onModel={(m, e) => askModel(peek, m, e)} /> : null}
                       {/* 💠 POLISH2 (16:42, marks 5 and 6): no area chips; every chat shows, and the head's folders say the builds. */}
-                      {col.panes.filter((x) => paneShown(x, ringView) && !rimHidden({ state: x.state, lastSeen: x.lastSeen, sentAt: x.sentAt, asks: feed ? asksOf(feed, col, x).length : 0, stuck: x.stuck }, now, rimAll)).map((x, i) => {
+                      {/* 🔀 STARTSWAP: swapped, the column shows its prepared chats as start cards, newest at the bottom, in place of its panes. */}
+                      {startSwap ? <StartCards chats={[...col.panes, ...col.foot]} /> : null}
+                      {(startSwap ? [] : col.panes).filter((x) => paneShown(x, ringView) && !rimHidden({ state: x.state, lastSeen: x.lastSeen, sentAt: x.sentAt, asks: feed ? asksOf(feed, col, x).length : 0, stuck: x.stuck }, now, rimAll)).map((x, i) => {
                         /* Mark 20: a pane opens at its full size unless J folded it. */
                         const openNow = flipped[x.id] ?? true;
                         const asks = feed ? asksOf(feed, col, x) : [];
