@@ -236,7 +236,7 @@ export async function startHelperServer(opts: {
 
     if (path === "/drive" || path.startsWith("/drive/")) return handleDrive(req, res, { who, builder, method, path, hub: drive, key: driveKeyNow, paired: opts.pairing.paired, lanesFile: opts.lanes?.file ?? null, grantsFile: opts.lanes ? driveGrantsFileFor(opts.lanes.file) : null }); // 🛞 DRIVE: all of it in drive.ts
     if (path === "/pack" || path.startsWith("/pack/")) return handlePack(req, res, { who, builder, method, path, lanesFile: opts.lanes?.file }); // 📦 GO: all of it in helper/pack/
-    if (path === "/ext" || path.startsWith("/ext/")) return handleExt(req, res, { who, builder, method, path, url: new URL(req.url ?? "/", `http://127.0.0.1:${port}`), lanesFile: opts.lanes?.file ?? null, send, body: (r) => body(r), ...opts.ext }); // 🛰 EXTPANEL: the outside models (ext.ts)
+    if (path === "/ext" || path.startsWith("/ext/")) return handleExt(req, res, { who, builder, method, path, url: new URL(req.url ?? "/", `http://127.0.0.1:${port}`), lanesFile: opts.lanes?.file ?? null, send, body: (r, max) => body(r, max), ...opts.ext }); // 🛰 EXTPANEL: the outside models (ext.ts)
 
     // A decision's picture: read-only, for whoever may load it (an <img> or a frame sends no Origin).
     if (method === "GET" && path.startsWith("/lanes/file/")) {
@@ -309,7 +309,7 @@ export async function startHelperServer(opts: {
         const stop = path.endsWith("/stop");
         if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": stop ? "POST" : "GET", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); }
         if (!opts.lanes || !keeper) return send(res, 404, { ok: false, error: "this helper has no Pleo folder" }, cors);
-        if (!stop && method === "GET") return send(res, 200, readChatsNow(chatsNowFileFor(opts.lanes.file), keeper.check()), cors);
+        if (!stop && method === "GET") return send(res, 200, readChatsNow(chatsNowFileFor(opts.lanes.file), opts.chats?.keep ? keeper.check() : keeper.look()), cors);
         if (stop && method === "POST") {
           let sb: unknown;
           try { sb = await body(req); } catch (e) { return send(res, 400, { ok: false, error: String((e as Error).message) }, cors); }

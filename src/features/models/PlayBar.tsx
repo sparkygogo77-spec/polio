@@ -28,14 +28,29 @@ export function spaceTaken(t: EventTarget | null): boolean {
 export function PlayBar({ stage, className, style, slim, onEvent, marks }: { stage: () => ModelStage | null; className?: string; style?: React.CSSProperties; slim?: boolean; onEvent?: (kind: "play" | "pause" | "seek", frame: number) => void; marks?: Mark3d | null }) {
   const [line, setLine] = React.useState<Line | null>(null);
   const [all, setAll] = React.useState(false);
+  /* ⚡ SANDPERF2 (J, 6 Dec: "optimize" the sandbox): the bar (and its mark pins) re-rendered on every frame the take
+     moved, about 24 times a second. Now it renders when play / pause, the length, the rate or the guests change; the
+     frame itself goes straight into the scrubber, the "n / m" text and data-frame. */
+  const frameNow = React.useRef(1);
+  const boxRef = React.useRef<HTMLDivElement>(null), scrubRef = React.useRef<HTMLInputElement>(null), textRef = React.useRef<HTMLSpanElement>(null);
   React.useEffect(() => {
-    let raf = 0, last = "";
+    let raf = 0, last = "", lastFrame = -1;
     const read = () => {
       const st = stage();
       const t = st?.timeline() ?? null;
       const fps = st?.fps() ?? 24;
-      const key = t ? `${Math.floor(t.time * fps)}|${t.duration}|${t.paused}|${fps}` : "";
-      if (key !== last) { last = key; setLine(t ? { ...t, fps } : null); }
+      const key = t ? `${t.duration}|${t.paused}|${fps}|${!!st?.hasGuests?.()}` : "";
+      if (t) {
+        const frames = Math.max(1, Math.round(t.duration * fps)), f = Math.min(frames, Math.floor(t.time * fps) + 1);
+        frameNow.current = f;
+        if (f !== lastFrame) {
+          lastFrame = f;
+          if (boxRef.current) boxRef.current.dataset.frame = String(f);
+          if (scrubRef.current) scrubRef.current.value = String(f);
+          if (textRef.current) textRef.current.textContent = `${f} / ${frames}`;
+        }
+      }
+      if (key !== last) { last = key; lastFrame = -1; setLine(t ? { ...t, fps } : null); }
       raf = requestAnimationFrame(read);
     };
     raf = requestAnimationFrame(read);
@@ -72,16 +87,16 @@ export function PlayBar({ stage, className, style, slim, onEvent, marks }: { sta
   const scope = (all: boolean) => { const st = stage(); if (st) { st.rewindAll = all; setAll(all); } };
   const FPS = line.fps;
   const frames = Math.max(1, Math.round(line.duration * FPS));
-  const frame = Math.min(frames, Math.floor(line.time * FPS) + 1);
-  const toggle = () => { const st = stage(); if (st) { st.paused = !st.paused; st.dirty = true; onEvent?.(st.paused ? "pause" : "play", frame); } };
-  const seekTo = (f: number) => { stage()?.seek((f - 1) / FPS); onEvent?.("seek", f); };
+  const frame = Math.min(frames, frameNow.current);
+  const toggle = () => { const st = stage(); if (st) { st.paused = !st.paused; st.dirty = true; onEvent?.(st.paused ? "pause" : "play", Math.min(frames, frameNow.current)); } };
+  const seekTo = (f: number) => { frameNow.current = f; stage()?.seek((f - 1) / FPS); onEvent?.("seek", f); };
   /* 🏮 MODELBOARD 2 (J: "the play button being much smaller as well instead of this circular format"): inside the slim bar, no pill of its own. */
   const box: React.CSSProperties = slim ? { display: "flex", alignItems: "center", gap: 6, color: "#fff", fontFamily: "Inter, system-ui, sans-serif", ...style }
     : { display: "flex", alignItems: "center", gap: 8, padding: "4px 10px 4px 4px", borderRadius: 999, background: "rgba(10,6,20,.82)", border: "1px solid rgba(255,255,255,.22)", boxShadow: "0 0 14px rgba(255,146,56,.22)", color: "#fff", fontFamily: "Inter, system-ui, sans-serif", ...style };
   const key = slim ? { width: 22, height: 22, borderRadius: 5 } : { width: 32, height: 32, borderRadius: 999 };
   const ic = slim ? 12 : 16;
   return (
-    <div data-model-play={line.paused ? "paused" : "playing"} data-frame={frame} data-frames={frames} role="group" aria-label="Play the animation"
+    <div ref={boxRef} data-model-play={line.paused ? "paused" : "playing"} data-frame={frame} data-frames={frames} role="group" aria-label="Play the animation"
       className={className} onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}
       data-slim={slim ? "" : undefined} style={box}>
       <button type="button" data-model-play-toggle="" aria-label={line.paused ? "Play" : "Pause"} title={line.paused ? "Play (it loops) · Space" : "Pause on this frame · Space"}
@@ -91,7 +106,7 @@ export function PlayBar({ stage, className, style, slim, onEvent, marks }: { sta
       </button>
       {/* 📍 MARKTIME: the scrubber in a box of its own, so J's marks sit on it at the frames they were drawn on. */}
       <span data-model-play-track="" style={{ position: "relative", flex: 1, minWidth: slim ? 80 : 120, display: "flex", alignItems: "center" }}>
-        <input type="range" data-model-play-scrub="" aria-label="Frame" min={1} max={frames} step={1} value={frame}
+        <input type="range" data-model-play-scrub="" aria-label="Frame" min={1} max={frames} step={1} ref={scrubRef} key={frames} defaultValue={frame}
           style={{ flex: 1, width: "100%", minWidth: 0, margin: 0, height: slim ? 14 : undefined, accentColor: "#ff9238" }}
           onChange={(e) => seekTo(Number(e.target.value))} />
         {marks ? <MarkPins session={marks} frames={frames} /> : null}
@@ -105,7 +120,7 @@ export function PlayBar({ stage, className, style, slim, onEvent, marks }: { sta
         </span>
       ) : null}
       <span data-model-play-fps={FPS} title={`Recorded at ${FPS} frames a second (read from the take's keys)`} style={{ fontSize: 10, color: "#a99fc4", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{FPS} fps</span>
-      <span data-model-play-frame="" style={{ fontSize: 11.5, color: "#d9d0ee", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{frame} / {frames}</span>
+      <span ref={textRef} data-model-play-frame="" style={{ fontSize: 11.5, color: "#d9d0ee", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{`${frame} / ${frames}`}</span>
     </div>
   );
 }

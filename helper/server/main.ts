@@ -335,7 +335,10 @@ if (import.meta.main) {
     child.on("error", () => { rebuilding = false; });
   };
   rebuildOwners();
-  const every = setInterval(rebuildOwners, 15 * 60_000);
+  // 🪶 HELPERLIGHT (J, 8 Dec: "i have not run the coordiantor or started a task since yesterday why do i have cpu
+  // usage"): the rebuild runs git against every branch on GitHub (600+, minutes of git programs), so the 15-minute
+  // one runs only while a lane is held or running in this Helper. Once at start and when a lane ends, as before.
+  const every = setInterval(() => { if (coordinator.busy()) rebuildOwners(); }, 15 * 60_000);
   coordinator.subscribe((m) => { if (m.kind === "lane" && (m.state === "done" || m.stepNow === "merge")) rebuildOwners(); });
 
   const runner = withMerges(coordinator, {
@@ -371,7 +374,9 @@ if (import.meta.main) {
     runner, pairing, tickets, port, installed, siteLog: new BridgeLog(stateDir), phone,
     remove: install ? selfRemover({ root: install.root, program: install.name, script: fileURLToPath(new URL("../install/uninstall.ps1", import.meta.url)) }) : undefined,
     lanes: { file: join(handoversDir, "lanes.json"), beats: join(agentsDir, "lanes") },
-    chats: { keep: true }, // 🧹 SWEEP: this Helper keeps Pleo's idle watch running
+    // 🪶 HELPERLIGHT (J, 8 Dec: "whatever this idle watcher is i dont think it does shit so i dont want it running with
+    // the polio helper"): the Helper no longer starts or keeps Pleo's idle watch; /lanes/chats only reads its file.
+    chats: { keep: false },
     caps: {
       get: () => ({ tokensPerDay: spend.opts.caps?.tokensPerDay ?? null, tokensPerRequest: spend.opts.caps?.tokensPerRequest ?? null, today: spend.today() }),
       set: ({ tokensPerDay }) => {

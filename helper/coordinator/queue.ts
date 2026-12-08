@@ -150,6 +150,9 @@ export class Coordinator {
   /** The branch a handed lane started from. */
   startOf(lane: string): string | null { return this.lanes.get(lane)?.from ?? null; }
 
+  /** 🪶 HELPERLIGHT: true while any lane is held or running here (main.ts rebuilds owners.json only then). */
+  busy(): boolean { return this.live().length > 0; }
+
   /** The lanes the lead must plan around: held or running here now. */
   private live(): LiveLane[] {
     return [...this.lanes.values()].filter((q) => q.status === "held" || q.status === "handed")

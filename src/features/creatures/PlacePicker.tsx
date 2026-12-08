@@ -13,6 +13,7 @@ import SPIDER_TABLE from "@/data/spider-biomes.json";
 import { Advanced } from "@/features/hub/pane/Advanced";
 import { BIOME_COLOUR, generatePlace, heightAt, seedAtlas, seedOf, SEA } from "./biomegen";
 import { useSandbox } from "./sandbox";
+import { ARENA_SPOTS } from "./arenas";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)";
 export const DEFAULT_SEED = "18";
@@ -47,7 +48,7 @@ function seededView(seed: string): View {
     g.putImageData(img, 0, 0);
     map = c.toDataURL();
   } catch { /* no canvas: list only */ }
-  return { seed: String(a.seed), real: false, spots: a.spots, map, x0: a.x0, z0: a.z0, size: a.size };
+  return { seed: String(a.seed), real: false, spots: [...a.spots, ...ARENA_SPOTS], map, x0: a.x0, z0: a.z0, size: a.size };
 }
 
 export function PlacePicker({ stage }: { stage: () => ModelStage | null }) {
@@ -65,7 +66,8 @@ export function PlacePicker({ stage }: { stage: () => ModelStage | null }) {
   React.useEffect(() => { const p = useSandbox.getState().picks; setSeed(p.seed || DEFAULT_SEED); setTyped(p.seed || DEFAULT_SEED); if (p.worldSize) setSize(p.worldSize); }, [rev, sceneSeed]);
   const view: View | null = React.useMemo(() => {
     if (real === undefined) return null;
-    if (real) return { seed: real.seed, real: true, spots: real.spots, map: `/places/${real.map.file}`, x0: real.map.x0, z0: real.map.z0, size: real.map.size };
+    /* 🏟 ARENA2: the T-rex arenas come after the seed's places, whichever world is loaded */
+    if (real) return { seed: real.seed, real: true, spots: [...real.spots, ...ARENA_SPOTS], map: `/places/${real.map.file}`, x0: real.map.x0, z0: real.map.z0, size: real.map.size };
     return seededView(seed);
   }, [real, seed]);
   /* 💾 the scene's place comes back when it is reopened (or the page reloaded) */
@@ -84,13 +86,14 @@ export function PlacePicker({ stage }: { stage: () => ModelStage | null }) {
     setBusy(id);
     await new Promise((r) => setTimeout(r, 30));
     let f: PlaceFile | null = null;
-    if (view.real) f = await loadPlaceFile(id);
+    const arena = s.group === "arena";
+    if (view.real || arena) f = await loadPlaceFile(id);
     else {
       const cave = s.group === "cave", sd = seedOf(view.seed);
       f = generatePlace(view.seed, s.x, s.z, size, { id: `${view.seed}:${id}`, name: s.name, note: s.note, floor: cave ? Math.min(SEA - 20, heightAt(sd, s.x, s.z) - 60) : undefined });
     }
     setBusy("");
-    if (f && stage()?.loadPlace(f, view.real ? s.mobs : undefined)) { setNow(id); setPick(stage()?.spiderPick ?? null); useSandbox.getState().capture({ place: id, worldSize: size }); }
+    if (f && stage()?.loadPlace(f, view.real && !arena ? s.mobs : undefined)) { setNow(id); setPick(stage()?.spiderPick ?? null); useSandbox.getState().capture({ place: id, worldSize: size }); }
   };
   goRef.current = go;
   const reseed = (v: string) => { const t = v.trim() || DEFAULT_SEED; setSeed(t); setTyped(t); setNow(null); useSandbox.getState().capture({ seed: t }); try { localStorage.setItem(SEED_KEY, t); } catch { /* private window */ } };
@@ -102,7 +105,10 @@ export function PlacePicker({ stage }: { stage: () => ModelStage | null }) {
         <span style={{ width: 62, flex: "none" }}>Load place</span>
         <select data-place-select="" value={now ?? ""} onChange={(e) => void go(e.target.value)} className="min-w-0 flex-1 rounded-md" style={box}>
           <option value="">Generated world</option>
-          {view.spots.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          {view.spots.filter((s) => s.group !== "arena").map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          <optgroup label="T-rex arenas (round arena-1)" data-place-arenas="">
+            {view.spots.filter((s) => s.group === "arena").map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </optgroup>
         </select>
         <button type="button" data-place-map-toggle="" onClick={() => setMap((v) => !v)} title="The seed's map: click a dot to load that place"
           className="tactile rounded-md" style={{ ...box, padding: "0 6px", background: map ? "rgba(93,255,168,.14)" : box.background }}>Map</button>
@@ -123,13 +129,13 @@ export function PlacePicker({ stage }: { stage: () => ModelStage | null }) {
         </Advanced>
       ) : null}
       {busy ? <div style={{ color: DIM }}>Building {view.spots.find((s) => s.id === busy)?.name}…</div>
-        : spot ? <div data-place-note="" style={{ color: DIM }}>{spot.note} · at {spot.x}, {spot.z}{spot.mobs.length ? ` · lives here: ${spot.mobs.join(", ")}` : ""}</div> : null}
+        : spot ? <div data-place-note="" style={{ color: DIM }}>{spot.note}{spot.group === "arena" ? " · 192 x 192 blocks" : ` · at ${spot.x}, ${spot.z}`}{spot.mobs.length ? ` · lives here: ${spot.mobs.join(", ")}` : ""}</div> : null}
       <SpiderSlots pick={pick} />
       {map && view.map ? (
         <div data-place-map="" style={{ position: "relative", width: "100%", aspectRatio: "1", borderRadius: 6, overflow: "hidden", border: `1px solid ${EDGE}` }}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={view.map} alt={`Map of seed ${view.seed}`} style={{ width: "100%", height: "100%", imageRendering: "pixelated", display: "block" }} />
-          {view.spots.map((s) => (
+          {view.spots.filter((s) => s.group !== "arena").map((s) => (
             <button key={s.id} type="button" data-place-dot={s.id} title={`${s.name}: ${s.note}`} onClick={() => void go(s.id)}
               style={{ position: "absolute", left: `${((s.x - view.x0) / view.size) * 100}%`, top: `${((s.z - view.z0) / view.size) * 100}%`, transform: "translate(-50%,-50%)", width: 12, height: 12, borderRadius: 6, padding: 0, cursor: "pointer", background: s.id === now ? "#5dffa8" : "#fff", border: "2px solid #111" }} />
           ))}

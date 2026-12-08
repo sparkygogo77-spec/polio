@@ -1,0 +1,26 @@
+{
+  "commit": "lane",
+  "at": "2026-12-07T23:00:00Z",
+  "added": [
+    {
+      "words": "One button at the top of the C-Panel swaps every chat pane for the start cards, the newest at the bottom; press it again for the chats",
+      "where": "[data-queue-swap]",
+      "open": ["[data-agents-key]"],
+      "in": "Builder → the C-Panel → the top line → ⇅ Start cards",
+      "explain": "Each card is a prepared chat in the colour its pane will have, with its model as a small mark and Start beside it."
+    },
+    {
+      "words": "Each chat pane's background is now a very dark shade of the colour round its icon, so every chat is easy to tell apart",
+      "where": "[data-pane-fill]",
+      "open": ["[data-agents-key]"],
+      "in": "Builder → the C-Panel → every chat pane",
+      "explain": "Hover boxes on the queue line, the start cards, Stop, your change chips and the rings' drag edge now look like the part they open from, not black words on white."
+    }
+  ],
+  "removed": [
+    {
+      "words": "The \"0 working of 5\" count on the top line",
+      "in": "Builder → the C-Panel → the top line"
+    }
+  ]
+}
