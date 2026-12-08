@@ -1,0 +1,30 @@
+{
+  "commit": "lane",
+  "at": "2026-12-08T13:00:00Z",
+  "added": [
+    {
+      "words": "Every chat pane has one status sentence on its head, right of the name, like a Claude desktop row: what it needs from you, else what it is doing now; hover it for the whole sentence",
+      "where": "[data-pane-status]",
+      "in": "Builder → C-Panel → each chat pane's head",
+      "open": ["agents"]
+    },
+    {
+      "words": "The stop sign and the chat's MB sit on the pane's head, open or folded; the stop sign lights brighter red on hover and press, and MB is read every 10 s",
+      "where": "[data-pane-stop]",
+      "in": "Builder → C-Panel → each chat pane's head, at the right",
+      "open": ["agents"]
+    },
+    {
+      "words": "A chat with a question waiting on you is red again, so the red filter dot hides and shows those chats",
+      "where": "[data-rings-filter]",
+      "in": "Builder → C-Panel → the coordinator's head, the three colour dots",
+      "open": ["agents"]
+    }
+  ],
+  "removed": [
+    {
+      "words": "The rotating status line under a pane and the sentence at its bottom (the head's sentence says it); the turn clock on chats that are not running a turn",
+      "in": "Builder → C-Panel → each chat pane"
+    }
+  ]
+}

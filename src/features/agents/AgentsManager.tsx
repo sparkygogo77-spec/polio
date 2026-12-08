@@ -132,7 +132,9 @@ import { GenFeed } from "./gen/GenFeed";
 import { PaneContextKey } from "./panel/context/PaneContext";
 import { FeedKey, FeedLine, useFeedPicks, useFeeds } from "./panel/FeedLine";
 import { calmLine, isHousekeeping, plainWords, runningLine } from "./panel/feedWords";
-import { newsOf } from "./panel/ticker";
+import { newsOf, statusSentence } from "./panel/ticker";
+import { MbChip, StatusSentence, StopSign } from "./panel/TickerBits";
+import { isWorkingChat, stopPress } from "./queue/queue";
 import { InfoLine } from "./panel/InfoLine";
 import { ChatLine, chatTextStyle, keepMine, readMine, useChatTextPrefs } from "./panel/ChatText";
 import { useRunMb } from "./running/useRunMb";
@@ -578,11 +580,6 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
      housekeeping (pushed, waits to merge, tests pass). */
   /* Open, the card shows its newest question right under the line, so the line does not say it a second time. */
   const act = newest ? (full ? "" : cutAt(scrub(priv, newest.question), 110).words) : cube ? `${cube} to look at` : "";
-  const calm = scrub(priv, calmLine(chat));
-  /* 📟 TICKER2 items 4-5: the news line: what the chat needs J to do first (its question while folded, pictures, a
-     reply, its report when done), then its newest real steps, each coloured by kind. */
-  const news = React.useMemo(() => newsOf(chat, { question: newest && !full ? newest.question : undefined, pictures: cube }, earlier, { quiet: isHousekeeping, plain: plainWords })
-    .map((n) => ({ ...n, words: scrub(priv, n.words) })), [chat, newest, full, cube, earlier, priv]);
   const leadKeys = (
     <>
       {/* 🔣 ICONSETS (J, 6 Dec: "no need for two question buttons"): the head button, next to the name, is the only one. */}
@@ -622,9 +619,25 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
   const feedAsk = act ? { words: act, props: newest ? askProps : null } : null;
   /* Shut, no housekeeping (INFOLINE, J: "without these lines that always mention merging"); open, every line. */
   const shutLines = feedLines.filter((l) => !isHousekeeping(l.words));
+  /* 🪧 PANESTATUS item 1 (J, 7 Dec: "why is this old status rotating line here instead of the new updating 3"): no
+     rotating line any more; with no feed lines the head's status sentence says it. */
   const newsLine = shutLines.length || feedAsk
     ? <FeedBox lines={shutLines} open={false} working={glow === "work"} ask={feedAsk} onOpen={words ? () => setPast((p) => !p) : undefined} />
-    : <FeedLine chat={chat} priv={priv} age={age} say={act || calm} act={!!act} news={news} open={past} onOpen={words ? () => setPast((p) => !p) : undefined} />;
+    : null;
+  /* 🪧 PANESTATUS item 1: the one status sentence on the head (what J must do, else its newest real step, else its job). */
+  const status = React.useMemo(() => {
+    const s = statusSentence({ state: glow, toMerge: chat.toMerge, sentAt: chat.sentAt, report: chat.report, last: chat.last, note: isStartLine(chat.note) ? "" : chat.note }, { question: newest?.question, pictures: cube }, earlier, { quiet: isHousekeeping, plain: plainWords });
+    return { ...s, words: scrub(priv, s.words) };
+  }, [glow, chat, newest, cube, earlier, priv]);
+  /* 🪧 PANESTATUS item 2: the stop sign on the head, open or shut: while the chat works (or waits on J) it asks it to
+     stop (it finishes its line and hands over); otherwise it ends the chat (to the archive, as End did). */
+  const [stopSaid, setStopSaid] = React.useState("");
+  const mbNow = useRunMb(chat.id);
+  const stopsNow = isWorkingChat(chat);
+  const stopSign = stopsNow || onEnd ? (
+    <StopSign label={stopsNow ? `Stop ${chat.name}: it finishes the line it is on, hands over and stops` : `End ${chat.name}: it leaves the ring at once (to the archive, not erased)`} said={stopSaid}
+      onPress={() => { if (stopsNow) void post(`${HELPER_ORIGIN}/lanes/press`, stopPress(chat), true).then((r) => setStopSaid(r.ok ? "stopping" : r.says)); else onEnd?.(); }} />
+  ) : null;
   const bar = (
     <>
           {/* Mark 27, then 💠 POLISH2 (16:42, marks 9 and 11): the terminal line, slimmer, one black pill with no box inside
@@ -646,17 +659,13 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
     </>
   );
   /* 🖥 CPANEL6 (J, 6 Dec: "i want the MB information to run in each chat"): this chat program's memory, live. */
-  const mbNow = useRunMb(chat.id);
   const meta = (
           <>
           <div data-manager-meta="" className="flex flex-wrap items-center gap-x-1.5 gap-y-1" onClick={(e) => e.stopPropagation()}>
             {feeds.model ? <ModelChip chat={chat} asked={asked} priv={priv} onAsk={onModel} /> : null}
-            {mbNow !== null ? <span data-manager-mb={Math.round(mbNow)} title="This chat's program memory on this PC" className="shrink-0 rounded font-bold" style={{ height: 18, padding: "0 6px", fontSize: 10.5, lineHeight: "16px", color: "#c9f7ff", background: "rgba(0,0,0,.35)", border: "1px solid rgba(120,220,255,.45)" }}>{mbWords(mbNow)}</span> : null}
-            {/* Mark 43: End this chat: its orb leaves the ring at once; the coordinator stops or retires it. */}
-            {onEnd ? <button type="button" data-manager-end={chat.id} title="End this chat: it leaves the ring at once (to the archive, not erased); the coordinator stops or retires it" onClick={(e) => { e.stopPropagation(); onEnd(); }}
-              className="shrink-0 rounded font-bold" style={{ height: 18, padding: "0 6px", fontSize: 10.5, color: "#ffd0d0", background: "rgba(0,0,0,.35)", border: "1px solid rgba(255,140,140,.55)" }}>End</button> : null}
+            {/* 🪧 PANESTATUS item 2: the MB count and the stop sign sit on the head now, open or shut. */}
             {/* 🚀 STARTER: Stop while it works; "next: …" with Start once a follow-on is prepared; Start on a prepared pane. */}
-            <PaneQueue chat={chat} />
+            <PaneQueue chat={chat} noStop />
             {/* 🔤 CHATTEXT: the chat text's size, font and how J's lines are told apart, beside End (one setting for every terminal). */}
             {/* 🎨 HUEFONT: J removed this key from the chat panes (7 Dec 05:59, 06:00, 06:02); the side board (right-click a part) has its settings. */}
           </div>
@@ -687,8 +696,12 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
           {/* 🎛️ PANEL2 (J, 24 Nov: "dont keep these up consuming space at all times … at the very bottom of the converstaion"): the memory bar and its kinds sit at the foot of this chat's own conversation now (`pills`). */}
           <QuestionsButton count={asks.length} words="" label={labelOf(chat)} onOpen={() => { if (q) onFold?.(); else if (newest) onAsk(newest.id); }} />
           <CubeButton count={cube} checks={checks} label={chat.name} onOpen={onCube} />
+          {/* 🪧 PANESTATUS item 1: one status sentence, one line, the whole of it on hover. */}
+          <StatusSentence item={status} />
         </span>
-        <span className="inline-flex shrink-0 items-end gap-1.5" style={{ minHeight: 20 }}>
+        <span className="inline-flex shrink-0 items-center gap-1.5" style={{ minHeight: 20 }}>
+          {mbNow !== null ? <MbChip mb={mbNow} words={mbWords(mbNow)} /> : null}
+          {stopSign}
           {/* 📋 PANECONTEXT (J, 7 Dec: "in its own small distinct pane I drew"): context used, environment, connectors, outputs. */}
           <PaneContextKey chat={chat} priv={priv} />
         </span>
@@ -755,8 +768,7 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
             <DeleteQuestion id={newest.id} title={newest.question} />
             </span>
           ) : null}
-          {words && one.words && !isHousekeeping(one.words) ? <p data-manager-line="1" className="m-0" style={{ fontSize: 12, lineHeight: 1.3, color: INK }}><KitText text={one.words} />{one.more ? <button type="button" data-manager-more="" className="ml-1 font-bold" style={{ color: "#9fe3ff" }} onClick={() => setMore(true)}>▸ more</button> : null}</p> : null}
-          {words && two.words && !isHousekeeping(two.words) ? <p data-manager-line="2" className="m-0" style={{ fontSize: 11.5, lineHeight: 1.3, color: SOFT }}><KitText text={two.words} />{two.more ? <button type="button" className="ml-1 font-bold" style={{ color: "#9fe3ff" }} onClick={() => setMore(true)}>▸ more</button> : null}</p> : null}
+          {/* 🪧 PANESTATUS item 1 (J: "the status sentence on the bottom is poor and its in the wrong place"): it is the head's sentence now. */}
           {/* 📥 DOWNLOAD: the files this chat finished, one card each; it asks before saving. */}
           {chat.files?.length ? <DownloadCard files={chat.files} from={labelOf(chat)} /> : null}
           {/* 🎞 GENFEED: what this chat asked to have generated, queued and run from here; results feed in below. */}

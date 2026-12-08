@@ -252,7 +252,7 @@ export function readFeed(raw: unknown): LanesFeed | null {
   const decisions = Array.isArray(r.decisions) ? questions.filter(isOpen).length : typeof r.decisions === "number" ? r.decisions : need;
   const r2 = raw as { checks?: unknown; iterations?: unknown; merges?: unknown };
   const rounds = readRounds(r2.iterations, r.decisions);
-  return settleAnswered({ coordinators, decisions, questions: withRoundPictures(questions, rounds), checks: readChecks(r2.checks), rounds, merges: readMerges(r2.merges) });
+  return raiseAsked(settleAnswered({ coordinators, decisions, questions: withRoundPictures(questions, rounds), checks: readChecks(r2.checks), rounds, merges: readMerges(r2.merges) }));
 }
 
 /** The feed's `merges[]`, newest first; a line without a number is left out. */
@@ -905,6 +905,26 @@ export function settleAnswered(feed: LanesFeed): LanesFeed {
     if (!about.length || about.some(isOpen)) return x;
     changed = true;
     return { ...x, state: "work" as const, answered: true };
+  }) }));
+  return changed ? { ...feed, coordinators } : feed;
+}
+
+/**
+ * 🪧 PANESTATUS item 4 (J, 7 Dec: "the status filters dont work because all the chats are only green or blue and this
+ * shouldnt have disconnected"): the coordinators stopped writing "need" on a row; they write "work" while its question
+ * waits. So no chat read red, and the red filter (and the red ring, and the red pane) had nothing to act on. A chat
+ * that is not finished and has an open question about it waits on J: it reads "need". A finished chat keeps its green
+ * (it left the column; `leftovers` still finds its question).
+ */
+export function raiseAsked(feed: LanesFeed): LanesFeed {
+  const open = feed.questions.filter(isOpen);
+  if (!open.length) return feed;
+  const asked = new Set(open.flatMap((d) => chatsAbout(feed, d.about).map((x) => x.id)));
+  let changed = false;
+  const coordinators = feed.coordinators.map((c) => ({ ...c, chats: c.chats.map((x) => {
+    if (x.state === "need" || x.state === "done" || x.toMerge || !asked.has(x.id)) return x;
+    changed = true;
+    return { ...x, state: "need" as const };
   }) }));
   return changed ? { ...feed, coordinators } : feed;
 }
