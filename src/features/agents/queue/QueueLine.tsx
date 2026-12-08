@@ -75,7 +75,7 @@ export function QueueLine({ feed }: { feed: QueueFeed | null }) {
 }
 
 /** A pane's slot: Stop while its chat works; "next: …" with Start when it finished and a follow-on waits. */
-export function PaneQueue({ chat }: { chat: QueueChat }) {
+export function PaneQueue({ chat, noStop = false }: { chat: QueueChat; /** 🪧 PANESTATUS: the pane's head has the stop sign. */ noStop?: boolean }) {
   const feed = useShared();
   const [said, setSaid] = React.useState<Said>({});
   const [stopped, setStopped] = React.useState("");
@@ -83,7 +83,7 @@ export function PaneQueue({ chat }: { chat: QueueChat }) {
   if (chat.id.startsWith("pending:")) return <StartBox x={chat} said={said[codeOf(chat)]} onSaid={(c, w) => setSaid((m) => ({ ...m, [c]: w }))} />;
   return (
     <>
-      {isWorkingChat(chat) ? (
+      {!noStop && isWorkingChat(chat) ? (
         <button type="button" data-queue-stop={chat.id} title="Stop: the chat finishes the line it is on, hands over (with its follow-on if jobs are left) and stops"
           onClick={(e) => { e.stopPropagation(); void post(`${HELPER_ORIGIN}/lanes/press`, stopPress(chat), true).then((r) => setStopped(r.ok ? "stopping" : r.says)); }}
           className="shrink-0 rounded font-bold" style={{ height: 18, padding: "0 6px", fontSize: 10.5, color: "#ffe0b0", background: "rgba(0,0,0,.35)", border: "1px solid rgba(255,190,120,.55)" }}>{stopped ? `⏹ ${stopped}` : "⏹ Stop"}</button>

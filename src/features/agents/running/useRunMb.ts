@@ -8,7 +8,11 @@ import * as React from "react";
 import { readRunningNow } from "./RunningOnPc";
 import { mbOfChat } from "./running";
 
-const EVERY_MS = 15_000;
+/* 🪧 PANESTATUS (J, 7 Dec: "it should update as fast as possible before getting unnecessary"): the numbers come from
+   chats-now.json, which Pleo's idle watch writes once a minute; a read every 10 s shows a new minute's number within
+   10 s for one small local GET (the Helper reads one file, a few KB), shared by every pane. Faster reads would only
+   read the same file again. */
+export const EVERY_MS = 10_000;
 let latest: Awaited<ReturnType<typeof readRunningNow>> = null;
 let timer: ReturnType<typeof setInterval> | null = null;
 const subs = new Set<() => void>();

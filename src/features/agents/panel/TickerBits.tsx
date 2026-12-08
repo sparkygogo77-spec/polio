@@ -6,9 +6,9 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { ChartPie, Hourglass, MessageSquare } from "lucide-react";
-import { timersOf, tokenParts, type SpentParts, type TimerRow } from "./ticker";
+import { NEWS_INK, timersOf, tokenParts, type NewsItem, type SpentParts, type TimerRow } from "./ticker";
 
-const INK = "#f6f1ff", DIM = "#a9b6c8";
+const INK = "#f6f1ff", DIM = "#a9b6c8", SOFT = "#d9d0ee";
 const SANS = "'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif";
 const fmt = (n: number) => (n >= 999_500 ? `${(n / 1e6).toFixed(n >= 9_950_000 ? 0 : 1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(Math.round(n)));
 
@@ -23,6 +23,50 @@ export function Timers({ row, now }: { row: TimerRow; now: number }) {
       <span data-info="since" title={`Its newest message was ${t.since} ago${t.ran ? `. It has run ${t.ran}.` : ""}`} className="inline-flex items-center" style={{ color: INK, fontWeight: 700 }}><span>{t.since}</span></span>
     </span>
   );
+}
+
+/**
+ * 🪧 PANESTATUS item 1: the pane's one status sentence, on its head right of the name. One line, cut with "…"; on hover
+ * (or focus) the whole sentence opens under it in place, as Claude desktop's rows do. Red when it is J's to act on,
+ * green when it is done news, else the pane's plain ink.
+ */
+export function StatusSentence({ item }: { item: NewsItem }) {
+  const [at, setAt] = React.useState<{ x: number; y: number; w: number } | null>(null);
+  const ref = React.useRef<HTMLSpanElement>(null);
+  const show = () => { const r = ref.current?.getBoundingClientRect(); if (r && ref.current && ref.current.scrollWidth > ref.current.clientWidth + 1) setAt({ x: r.left - 6, y: r.top - 4, w: Math.max(r.width + 12, 240) }); };
+  const tint = item.kind === "ask" ? NEWS_INK.ask : item.kind === "done" ? NEWS_INK.done : SOFT;
+  return (
+    <>
+      <span ref={ref} data-pane-status={item.kind} tabIndex={0} aria-label={item.words} onMouseEnter={show} onMouseLeave={() => setAt(null)} onFocus={show} onBlur={() => setAt(null)}
+        className="min-w-0 flex-1 truncate" style={{ color: tint, fontFamily: SANS, fontSize: 11.5, fontWeight: 600, lineHeight: "20px", cursor: "default" }}>{item.words}</span>
+      {at && typeof document !== "undefined" ? createPortal(
+        <div data-pane-status-whole="" role="tooltip" className="pointer-events-none" style={{ position: "fixed", left: Math.max(8, Math.min(at.x, window.innerWidth - Math.min(at.w, 420) - 8)), top: at.y, width: Math.min(at.w, 420), zIndex: 90, background: "rgba(8,10,18,.97)", border: "1px solid rgba(255,255,255,.28)", borderRadius: 6, padding: "4px 6px", color: tint, font: `600 11.5px/1.4 ${SANS}`, boxShadow: "0 6px 20px rgba(0,0,0,.55)", overflowWrap: "anywhere" }}>
+          {item.words}
+        </div>, document.body) : null}
+    </>
+  );
+}
+
+/**
+ * 🪧 PANESTATUS item 2 (J, 7 Dec: "make this a stop sign instead tactile to press and highlights the same but brighter
+ * red"; "THE stop button needs to be there regardless of expanding the pane"): an octagon, on the head of every pane.
+ */
+export function StopSign({ label, onPress, said = "" }: { label: string; onPress: () => void; said?: string }) {
+  return (
+    <button type="button" data-pane-stop="" title={said ? `${label} · ${said}` : label} aria-label={label} onClick={(e) => { e.stopPropagation(); onPress(); }}
+      className="polio-stop-sign inline-flex shrink-0 items-center justify-center" style={{ width: 20, height: 20, padding: 0, border: 0, background: "transparent", cursor: "pointer" }}>
+      <svg width={18} height={18} viewBox="0 0 24 24" aria-hidden>
+        <polygon points="7,1 17,1 23,7 23,17 17,23 7,23 1,17 1,7" fill="var(--stop-fill, #c8102e)" stroke="#fff" strokeWidth={1.8} />
+        <rect x={7.5} y={7.5} width={9} height={9} rx={1} fill="#fff" />
+      </svg>
+      <style>{".polio-stop-sign{transition:transform .08s,filter .12s;filter:drop-shadow(0 1px 1px rgba(0,0,0,.7))}.polio-stop-sign:hover,.polio-stop-sign:focus-visible{--stop-fill:#ff2a4a;filter:drop-shadow(0 0 5px #ff2a4a)}.polio-stop-sign:active{--stop-fill:#ff4d66;transform:scale(.88) translateY(1px);filter:drop-shadow(0 0 7px #ff4d66)}"}</style>
+    </button>
+  );
+}
+
+/** 🪧 PANESTATUS item 2: the chat program's memory, on the head of every pane (open or shut). */
+export function MbChip({ mb, words }: { mb: number; words: string }) {
+  return <span data-manager-mb={Math.round(mb)} title="This chat's program memory on this PC (read every 10 s)" className="shrink-0 rounded font-bold" style={{ height: 18, padding: "0 5px", fontSize: 10, lineHeight: "16px", color: "#c9f7ff", background: "rgba(0,0,0,.35)", border: "1px solid rgba(120,220,255,.45)", alignSelf: "center" }}>{words}</span>;
 }
 
 /** One icon; hover (or focus) shows the chat's tokens as one picture: context now, then what the total is made of. */
