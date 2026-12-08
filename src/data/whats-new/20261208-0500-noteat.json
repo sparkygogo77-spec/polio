@@ -1,0 +1,25 @@
+{
+  "commit": "lane",
+  "at": "2026-12-08T05:00:00Z",
+  "added": [
+    {
+      "words": "Type @ in any prompt box to pick one of your notes (by its number and colour) or a chat's status line; it sits in your words as a small chip, and Send gives the chat its words",
+      "where": "[data-void-text-input]",
+      "in": "Builder → C-Panel → the coordinator's line, and every other prompt box",
+      "open": ["agents"]
+    },
+    {
+      "words": "Iterations now puts its chip, with the count you pick, into whichever prompt or note you were typing in, not only the coordinator's line",
+      "where": "[data-void-iter]",
+      "in": "Builder → C-Panel → under the line, beside Aa",
+      "open": ["agents"]
+    },
+    {
+      "words": "A Research key beside Iterations puts a research chip where you are typing; Send asks the coordinator to start a research chat on those words",
+      "where": "[data-noteat-research]",
+      "in": "Builder → C-Panel → under the line, beside Iterations",
+      "open": ["agents"]
+    }
+  ],
+  "removed": []
+}
