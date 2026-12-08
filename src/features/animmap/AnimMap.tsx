@@ -13,12 +13,15 @@ import * as React from "react";
 import {
   ArrowDownToLine, Boxes, ChevronDown, ChevronUp, Eye, Footprints, Hand, HeartCrack, Moon, MoveUpRight, Pause,
   PictureInPicture2, Play, Repeat, RotateCw, Send, Spline, Square, Swords, Trash2, Utensils, Waves, Wind, X, Zap, ArrowRightToLine, PanelBottom,
+  Skull, Rabbit, Bug, Pin, PinOff, Box,
 } from "lucide-react";
+import { createPortal } from "react-dom";
 import { create } from "zustand";
 import {
-  KINDS, RELATIONS, anchorOf, branchesOf, cycle, guessLinks, linkKey, moveBefore, nextRelation, orderedAnims, playingAt, queueAnim, queueItem, relationOf, soundTrack,
-  withOverrides, type Anim, type ChainNode, type QItem, type Relation, type SoundEdit,
+  KINDS, RELATIONS, allLinks, anchorOf, branchesOf, cycle, drawLink, linkKey, moveBefore, nextRelation, orderedAnims, playingAt, queueAnim, queueItem, relationOf, soundTrack,
+  type Anim, type ChainNode, type Link, type QItem, type Relation, type SoundEdit,
 } from "./mapRules";
+import { labQueueHref } from "./LabQueue";
 import { MAPS, THINGS, partnerOf } from "./maps";
 import { DURATIONS, Puppet } from "./Puppet";
 import { fpHref } from "@/features/hub/FirstPerson";
@@ -34,6 +37,7 @@ const ICONS: Record<string, React.ComponentType<{ size?: number; style?: React.C
   idle: Pause, walk: Footprints, run: Wind, eat: Utensils, attack: Swords, hurt: HeartCrack, sleep: Moon, swim: Waves, turn: RotateCw,
   "pick-up": Hand, use: Zap, "walk-bob": Footprints,
   charge: Zap, construct: Boxes, web: Spline, swing: Spline, slingshot: MoveUpRight, zip: ArrowRightToLine, slam: ArrowDownToLine, grab: Hand, throw: Send,
+  death: Skull, bound: Rabbit, brood: Bug,
 };
 const IconOf = ({ icon, size = 18, colour }: { icon: string; size?: number; colour: string }) => { const I = ICONS[icon] ?? Repeat; return <I size={size} style={{ color: colour }} />; };
 
@@ -41,9 +45,11 @@ const IconOf = ({ icon, size = 18, colour }: { icon: string; size?: number; colo
 type Saved = {
   thing: string; kind: string; anim: Record<string, string>; variant: Record<string, number>; order: Record<string, string[]>;
   overrides: Record<string, Record<string, Relation>>; queue: QItem[]; edits: Record<string, SoundEdit>; float: boolean; at: { x: number; y: number; w: number; h: number };
+  /** 🎞 ANIMMAP2: on the board (its place in the board's own coordinates, so it scrolls with the board), and J's drawn lines per map. */
+  board: boolean; boardAt: { x: number; y: number; w: number; h: number }; added: Record<string, Link[]>;
 };
 const KEY = "polio.animmap.v1";
-const START: Saved = { thing: "green-ring", kind: "rings", anim: { "green-ring": "charge", webshooters: "shoot" }, variant: {}, order: {}, overrides: {}, queue: [], edits: {}, float: false, at: { x: 80, y: 80, w: 760, h: 680 } };
+const START: Saved = { thing: "green-ring", kind: "rings", anim: { "green-ring": "charge", webshooters: "shoot" }, variant: {}, order: {}, overrides: {}, queue: [], edits: {}, float: false, at: { x: 80, y: 80, w: 760, h: 680 }, board: false, boardAt: { x: 40, y: 40, w: 760, h: 680 }, added: {} };
 const read = (): Saved => { try { return { ...START, ...(JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Saved>) }; } catch { return START; } };
 type Store = Saved & { loaded: boolean; set: (p: Partial<Saved>) => void; load: () => void };
 export const useAnimMap = create<Store>((set, get) => ({
@@ -57,6 +63,12 @@ export function AnimMap({ tint }: { tint: string }) {
   const st = useAnimMap();
   React.useEffect(() => { st.load(); }, [st]);
   const body = <MapBody tint={tint} />;
+  if (st.board) return (
+    <div data-animmap-placeholder="" data-animmap-on-board="" style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderRadius: 12, border: `1px dashed ${EDGE}`, color: DIM, font: `600 13px ${SANS}` }}>
+      The animation map is on the board: open the board to see it there.
+      <button type="button" data-animmap-dock-here="" onClick={() => st.set({ board: false, float: false })} {...down} style={{ ...press, height: 26, padding: "0 10px", borderRadius: 8, border: `1px solid ${EDGE}`, background: "rgba(255,255,255,.08)", color: INK, font: `700 12px ${SANS}` }}>Bring it back here</button>
+    </div>
+  );
   if (!st.float) return <div data-animmap="" data-animmap-mode="docked" style={{ display: "flex", flexDirection: "column", gap: 10, padding: 12, borderRadius: 14, border: `1px solid ${EDGE}`, background: "rgba(10,8,26,0.45)" }}>{body}</div>;
   return (
     <>
@@ -90,6 +102,55 @@ function Floating({ tint, children }: { tint: string; children: React.ReactNode 
   );
 }
 
+/* ---------- 🎞 ANIMMAP2 job 2: put it on the board ---------- */
+const boardPane = () => (typeof document === "undefined" ? null : document.querySelector<HTMLElement>("[data-studio-pane]"));
+/** Lays the map on the board where it is now (floating: the same spot on screen; docked: the board's visible corner). */
+export function putOnBoard() {
+  const s = useAnimMap.getState(), p = boardPane();
+  const r = p?.getBoundingClientRect();
+  const at = s.float && p && r
+    ? { ...s.at, x: Math.round(s.at.x - r.left + p.scrollLeft), y: Math.round(s.at.y - r.top + p.scrollTop) }
+    : { ...s.boardAt, x: Math.round((p?.scrollLeft ?? 0) + 40), y: Math.round((p?.scrollTop ?? 0) + 40) };
+  s.set({ board: true, float: false, boardAt: at });
+}
+/** Lifts it off the board: it floats at the same spot on screen. */
+function liftOff() {
+  const s = useAnimMap.getState(), p = boardPane(), r = p?.getBoundingClientRect();
+  const at = p && r ? { ...s.boardAt, x: Math.max(0, Math.round(s.boardAt.x + r.left - p.scrollLeft)), y: Math.max(0, Math.round(s.boardAt.y + r.top - p.scrollTop)) } : s.at;
+  s.set({ board: false, float: true, at });
+}
+
+/**
+ * The map standing on the board's surface (mounted once beside the board, `StudioPage`): it scrolls with the board,
+ * moves by its top edge, stretches from its corner; Float lifts it off, Dock puts it back in the mod's page.
+ */
+export function AnimMapOnBoard() {
+  const st = useAnimMap();
+  React.useEffect(() => { st.load(); }, [st]);
+  const [host, setHost] = React.useState<HTMLElement | null>(null);
+  React.useEffect(() => { if (st.board) setHost(boardPane()); }, [st.board]);
+  const box = React.useRef<HTMLDivElement>(null);
+  const drag = React.useRef<{ x: number; y: number; ox: number; oy: number } | null>(null);
+  if (!st.board || !host) return null;
+  const thing = THINGS.find((t) => t.id === st.thing);
+  const tint = thing?.colour ?? "#3ddc84";
+  const keepSize = () => { const b = box.current; if (b) st.set({ boardAt: { ...useAnimMap.getState().boardAt, w: b.offsetWidth, h: b.offsetHeight } }); };
+  return createPortal(
+    <div ref={box} data-animmap="" data-animmap-mode="board" onPointerUp={keepSize} onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}
+      style={{ position: "absolute", left: st.boardAt.x, top: st.boardAt.y, width: st.boardAt.w, height: st.boardAt.h, zIndex: 30, overflow: "auto", resize: "both", display: "flex", flexDirection: "column", gap: 10, padding: "0 12px 12px", borderRadius: 16, border: `1px solid ${tint}66`, boxShadow: `0 0 18px ${tint}26, 0 10px 30px rgba(0,0,0,.5)`, background: "rgba(10,8,26,0.9)" }}>
+      <div data-animmap-grip="" title="Drag to move it on the board"
+        onPointerDown={(e) => { drag.current = { x: e.clientX, y: e.clientY, ox: st.boardAt.x, oy: st.boardAt.y }; e.currentTarget.setPointerCapture(e.pointerId); }}
+        onPointerMove={(e) => { const d = drag.current; if (d) st.set({ boardAt: { ...useAnimMap.getState().boardAt, x: Math.max(0, d.ox + e.clientX - d.x), y: Math.max(0, d.oy + e.clientY - d.y) } }); }}
+        onPointerUp={() => { drag.current = null; }}
+        style={{ position: "sticky", top: 0, zIndex: 2, height: 14, margin: "0 -12px", cursor: "grab", background: "linear-gradient(rgba(10,8,26,.95), transparent)" }}>
+        <div style={{ width: 46, height: 4, borderRadius: 2, margin: "5px auto 0", background: `${tint}aa` }} />
+      </div>
+      <MapBody tint={tint} />
+    </div>,
+    host,
+  );
+}
+
 function MapBody({ tint: modTint }: { tint: string }) {
   const st = useAnimMap();
   const thing = THINGS.find((t) => t.id === st.thing) ?? THINGS[0]!;
@@ -103,10 +164,17 @@ function MapBody({ tint: modTint }: { tint: string }) {
       <div data-animmap-head="" style={{ display: "flex", alignItems: "center", gap: 8 }}>
         <span style={{ color: DIM, font: `700 11px ${SANS}`, letterSpacing: ".08em", textTransform: "uppercase" }}>Animation map</span>
         <span style={{ flex: 1 }} />
-        <button type="button" data-animmap-float="" aria-pressed={st.float} onClick={() => st.set({ float: !st.float })} {...down} title={st.float ? "Put it back in the page" : "Float it over the screen (the sandbox) as an interface"}
-          style={{ ...press, display: "flex", alignItems: "center", gap: 6, height: 26, padding: "0 10px", borderRadius: 8, border: `1px solid ${EDGE}`, background: "rgba(255,255,255,.06)", color: INK, font: `700 12px ${SANS}` }}>
-          {st.float ? <PanelBottom size={13} /> : <PictureInPicture2 size={13} />}{st.float ? "Dock" : "Float"}
-        </button>
+        {/* 🎞 ANIMMAP2: three places, one press each: in the page (Dock), over the screen (Float), on the board (Board). */}
+        {([
+          ["dock", "Dock", PanelBottom, "Put it back in the mod's page", !st.float && !st.board, () => st.set({ float: false, board: false })],
+          ["float", "Float", PictureInPicture2, "Float it over the screen (the sandbox) as an interface", st.float, () => (st.board ? liftOff() : st.set({ float: true }))],
+          ["board", st.board ? "Off board" : "Board", st.board ? PinOff : Pin, st.board ? "Lift it off the board: it floats" : "Put it on the board: it stands on the board's surface and scrolls with it", st.board, () => (st.board ? liftOff() : putOnBoard())],
+        ] as const).map(([id, label, I, title, here, go]) => (id === "dock" && here) || (id === "float" && here) ? null : (
+          <button key={id} type="button" data-animmap-float={id === "float" || (id === "dock" && st.float) ? "" : undefined} data-animmap-place={id} aria-pressed={here} onClick={go} {...down} title={title}
+            style={{ ...press, display: "flex", alignItems: "center", gap: 6, height: 26, padding: "0 10px", borderRadius: 8, border: `1px solid ${EDGE}`, background: "rgba(255,255,255,.06)", color: INK, font: `700 12px ${SANS}` }}>
+            <I size={13} />{label}
+          </button>
+        ))}
       </div>
       <Row data="kinds">
         {KINDS.map((k) => <Chip key={k.id} data={`kind:${k.id}`} on={st.kind === k.id} tint={tint} onClick={() => { const first = THINGS.find((t) => t.kind === k.id); st.set({ kind: k.id, thing: first?.id ?? st.thing }); }}>{k.label}</Chip>)}
@@ -145,7 +213,27 @@ function TheMap({ mapId, tint }: { mapId: string; tint: string }) {
   const st = useAnimMap();
   const map = MAPS[mapId]!;
   const anims = orderedAnims(map, st.order[mapId]);
-  const links = withOverrides(guessLinks(map), st.overrides[mapId] ?? {});
+  const added = st.added[mapId] ?? [];
+  const links = allLinks(map, added, st.overrides[mapId] ?? {});
+  /* 🎞 ANIMMAP2 job 4: J drags a new line from a step's dot to another animation (its orb) or one of its steps. */
+  const [line, setLine] = React.useState<{ from: string; x0: number; y0: number; x: number; y: number } | null>(null);
+  const startLine = (from: string, e: React.PointerEvent) => {
+    e.preventDefault(); e.stopPropagation();
+    const r = e.currentTarget.getBoundingClientRect();
+    const x0 = r.left + r.width / 2, y0 = r.top + r.height / 2;
+    setLine({ from, x0, y0, x: e.clientX, y: e.clientY });
+    const move = (ev: PointerEvent) => setLine((l) => (l ? { ...l, x: ev.clientX, y: ev.clientY } : l));
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up);
+      setLine(null);
+      const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>("[data-animmap-orb],[data-animmap-step],[data-animmap-branch-box],[data-animmap-branch-orb]");
+      const to = el?.dataset.animmapOrb ?? el?.dataset.animmapStep ?? el?.dataset.animmapBranchBox ?? el?.dataset.animmapBranchOrb;
+      if (!to) return;
+      const next = drawLink(map, useAnimMap.getState().added[mapId] ?? [], from, to);
+      if (next) { const s = useAnimMap.getState(); s.set({ added: { ...s.added, [mapId]: next } }); }
+    };
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+  };
   const picked = anims.find((a) => a.id === st.anim[mapId]) ?? anims.find((a) => !a.universal && a.chain.length) ?? anims[0]!;
   const pick = (id: string) => st.set({ anim: { ...st.anim, [mapId]: id } });
   const dragId = React.useRef<string | null>(null);
@@ -187,7 +275,7 @@ function TheMap({ mapId, tint }: { mapId: string; tint: string }) {
                   <Branch key={linkKey(b.link)} b={b} tint={tint} onFlip={() => flip(linkKey(b.link), b.link.type)} onPick={() => pick(b.target.id)} onQueue={() => b.targetNode && st.set({ queue: [...st.queue, queueItem(b.target, b.targetNode, st.variant[b.targetNode.id] ?? 0, DURATIONS)] })} />
                 ))}
               </span>
-              <Step anim={picked} node={n} tint={tint} mapId={mapId} />
+              <Step anim={picked} node={n} tint={tint} mapId={mapId} onLine={startLine} />
               <span data-animmap-branches={n.id} style={{ display: "flex", flexDirection: "column", gap: 6, paddingLeft: 4 }}>
                 {branches.filter((b) => !b.incoming && anchorOf(picked, b.fromNode) === n.id).map((b) => (
                   <Branch key={linkKey(b.link)} b={b} tint={tint} onFlip={() => flip(linkKey(b.link), b.link.type)} onPick={() => pick(b.target.id)} onQueue={() => b.targetNode && st.set({ queue: [...st.queue, queueItem(b.target, b.targetNode, st.variant[b.targetNode.id] ?? 0, DURATIONS)] })} />
@@ -198,6 +286,11 @@ function TheMap({ mapId, tint }: { mapId: string; tint: string }) {
         ))}
       </div>
       <Key />
+      {line && typeof document !== "undefined" ? createPortal(
+        <svg data-animmap-drawing={line.from} aria-hidden style={{ position: "fixed", inset: 0, width: "100vw", height: "100vh", pointerEvents: "none", zIndex: 2147483600 }}>
+          <line x1={line.x0} y1={line.y0} x2={line.x} y2={line.y} stroke={tint} strokeWidth={2} strokeLinecap="round" />
+          <circle cx={line.x} cy={line.y} r={4} fill={tint} />
+        </svg>, document.body) : null}
     </div>
   );
 }
@@ -220,7 +313,7 @@ function Orb({ a, on, tint, onPick, onDrag, onDrop }: { a: Anim; on: boolean; ti
 const Joint = ({ tint, short }: { tint: string; short?: boolean }) => <span aria-hidden style={{ width: 2, height: short ? 10 : 18, background: `${tint}99`, borderRadius: 1 }} />;
 
 /** One box of the chain; a step with variations is a vertical stack you cycle (the middle one plays, the others fade). */
-function Step({ anim, node, tint, mapId }: { anim: Anim; node: ChainNode; tint: string; mapId: string }) {
+function Step({ anim, node, tint, mapId, onLine }: { anim: Anim; node: ChainNode; tint: string; mapId: string; onLine: (from: string, e: React.PointerEvent) => void }) {
   const st = useAnimMap();
   const vs = node.variants ?? [];
   const v = Math.min(st.variant[node.id] ?? 0, Math.max(0, vs.length - 1));
@@ -230,7 +323,9 @@ function Step({ anim, node, tint, mapId }: { anim: Anim; node: ChainNode; tint: 
   const roleWord = node.role === "enter" ? "begins" : node.role === "leave" ? "ends" : node.role === "loop" ? "loop" : "";
   const card = (
     <div data-animmap-step={node.id} data-role={node.role} data-variant={vs.length ? v : undefined} data-guessed={node.guessed ? "" : undefined}
-      style={{ display: "flex", alignItems: "center", gap: 10, padding: 8, borderRadius: 12, border: `1px ${node.guessed ? "dashed" : "solid"} ${tint}77`, background: "rgba(0,0,0,.3)", width: 330 }}>
+      style={{ position: "relative", display: "flex", alignItems: "center", gap: 10, padding: 8, borderRadius: 12, border: `1px ${node.guessed ? "dashed" : "solid"} ${tint}77`, background: "rgba(0,0,0,.3)", width: 330 }}>
+      <span data-animmap-handle={node.id} title="Drag a line from here to another animation (or one of its steps): it follows this one" onPointerDown={(e) => onLine(node.id, e)}
+        style={{ position: "absolute", right: -6, top: "50%", width: 11, height: 11, marginTop: -6, borderRadius: 999, border: `2px solid ${tint}`, background: "rgba(10,8,26,1)", cursor: "crosshair", touchAction: "none" }} />
       <button type="button" data-animmap-step-queue={node.id} onClick={queue} title="Add to the queue" {...down} style={{ ...press, padding: 0, border: "none", background: "transparent", borderRadius: 8, overflow: "hidden" }}>
         <Puppet clip={clip} tint={tint} role={node.role} />
       </button>
@@ -333,6 +428,12 @@ function QueueBar({ tint }: { tint: string }) {
             </span>
           )) : <span style={{ color: DIM, font: `500 12px ${SANS}`, paddingLeft: 4 }}>Press a box or + Queue to line animations up here.</span>}
         </div>
+        {q.length ? (
+          <a href={labQueueHref()} data-animmap-on-model="" title="Play this queue on the 3D model in the sandbox (the held-item view: the real arm, lantern and ring), with its sounds" {...down}
+            style={{ ...press, display: "flex", alignItems: "center", gap: 5, flex: "none", height: 26, padding: "0 9px", borderRadius: 8, border: `1px solid ${tint}88`, background: `${tint}18`, color: INK, font: `700 11px ${SANS}`, textDecoration: "none" }}>
+            <Box size={12} />On the model
+          </a>
+        ) : null}
         {q.length ? <button type="button" data-animmap-clear="" onClick={() => { setT(null); st.set({ queue: [], edits: {} }); }} title="Empty the queue" style={{ ...press, display: "grid", placeItems: "center", width: 26, height: 26, flex: "none", border: "none", background: "transparent", color: DIM }}><Trash2 size={13} /></button> : null}
       </div>
       {q.length ? <SoundTrack queue={q} t={t} tint={tint} /> : null}

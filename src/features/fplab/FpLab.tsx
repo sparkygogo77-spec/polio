@@ -18,6 +18,7 @@ import type { PlayStage } from "@/features/playtest/PlayStage";
 import lanternCharge from "./clips/lantern-charge.json";
 import ringConstruct from "./clips/ring-construct.json";
 import gripDefaults from "./grips.json";
+import { LabQueue } from "@/features/animmap/LabQueue";
 
 const CHARGE = lanternCharge as unknown as Clip;
 const RING = ringConstruct as unknown as Clip;
@@ -160,6 +161,15 @@ export function LabPanel({ play }: { play: PlayStage }) {
   const resetGrip = () => { const next = { ...grips }; delete next[item]; setGrips(next); writeJson(GRIP_KEY, next); };
   const seek = (x: number) => { live.current.t = x; setT(x); };
   const pickTake = (clipOf: string, id: string) => { setClipId(clipOf); setTakeId(id); seek(0); setPlaying(true); };
+  /* 🎞 ANIMMAP2: the animation map's queue drives the take (its clip, its time); the lab's own clock stays still. */
+  const driveQueue = React.useCallback((c: { file: string; take: string } | null, x: number) => {
+    if (!c) return;
+    const k = CLIPS.find((cl) => cl.id === c.file);
+    if (!k) return;
+    setPlaying(false);
+    setClipId(k.id); setTakeId(c.take);
+    live.current.t = x;
+  }, []);
   const mark = (id: string, v: string) => { const next = { ...verdicts, [id]: verdicts[id] === v ? "" : v }; setVerdicts(next); writeJson(VERDICT_KEY, next); };
 
   const slider = (label: string, value: number, min: number, max: number, step: number, set: (v: number) => void, key?: string) => (
@@ -173,6 +183,7 @@ export function LabPanel({ play }: { play: PlayStage }) {
   return (
       <aside data-fplab-panel="" data-fplab={ready ? "ready" : "loading"} data-fplab-view={view} className="flex h-full w-[300px] shrink-0 flex-col gap-4 overflow-y-auto border-l border-border bg-panel p-3 text-sm">
         <div className="text-base font-bold text-fg">🔦 First-person lab</div>
+        <LabQueue drive={driveQueue} />
 
         <section className="flex gap-1.5" data-fplab-views="">
           {(["fp", "tp"] as const).map((v) => (
