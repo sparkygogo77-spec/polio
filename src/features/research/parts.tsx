@@ -18,7 +18,6 @@ export const CSS = `
 .rs-col{display:flex;flex-direction:column;min-height:0;height:100%;overflow:hidden}
 .rs-scroll{flex:1;min-height:0;overflow:auto}
 .rs-tabs{display:flex;gap:4px;flex:none;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--border)}
-.rs-drawer{position:absolute;top:0;bottom:34px;right:0;width:min(380px,92%);background:oklch(0.12 0.02 var(--void-h) / .98);box-shadow:-12px 0 40px rgba(0,0,0,.6);border-radius:10px;z-index:2}
 .rs-float .rs-fit{height:100%;overflow:auto}
 @container (max-width: 760px){.rs-body[data-columns]{grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(300px,1fr) minmax(220px,1fr)}.rs-fit{overflow:auto}}
 .rs-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}

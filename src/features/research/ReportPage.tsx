@@ -8,22 +8,18 @@ import { closePage, useInWorkspace, useWorkspaceOwner } from "@/core/shell/works
 import { useFloat } from "./float";
 import { ReportIdeas } from "./IdeaTiles";
 import { chatOf } from "./format";
-import { Closing, Header, SourceChip, Styles, Switch, ThoughtLine, useLook, useReplay } from "./parts";
+import { Closing, Header, SourceChip, Styles, ThoughtLine, useReplay } from "./parts";
 
 /**
  * A research chat's report (📚 RESEARCH, J 29 Nov). 📄 PAPERVIEW (J, 4 Dec: "make the paper less long or atleast more
- * symmetrical"): the paper stands about one screen tall in four layouts; long parts have their own tab and scroll
+ * symmetrical"): the paper stands about one screen tall (side rail, J's pick); long parts have their own tab and scroll
  * inside their pane, never down the whole page.
  */
-export const REPORT_LOOKS = [
-  { id: 1, name: "Side rail" }, { id: 2, name: "Spread" }, { id: 3, name: "Booklet" }, { id: 4, name: "Column" },
-];
 
 export function ReportPage({ params }: RouteProps) {
   const id = params.id || "sample-bicycle-report";
   const { doc: live, reached } = useResearchDoc(id);
   const { view: doc, playing, play, stop } = useReplay(live);
-  const [look, setLook] = useLook("polio.research.paperLayout", 1);
   /* 🪟 WORKSPACE4: in the workspace, marks on this report go to the chat that writes it. */
   useWorkspaceOwner(chatOf(live), live?.title);
   const docked = useInWorkspace();
@@ -33,21 +29,15 @@ export function ReportPage({ params }: RouteProps) {
   return (
     <div className="rs-page rs-desk">
       <Styles />
-      <div className="rs-sheet rs-fit" data-paper="" data-report={doc.id} data-look={look} style={{ padding: "4px 8px 12px" }}>
+      <div className="rs-sheet rs-fit" data-paper="" data-report={doc.id} data-look="1" style={{ padding: "4px 8px 12px" }}>
       <Header doc={doc} p={p} right={
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {docked && <button className="rs-btn" data-float-open="" onClick={float} title="Float this report over the board, to read while you work">Float beside work</button>}
           {live?.status === "done" && <button className="rs-btn" onClick={playing ? stop : play}>{playing ? "Show finished" : "Watch it compile"}</button>}
-          <Switch label="Layout" value={look} options={REPORT_LOOKS} onPick={setLook} />
         </div>
       } />
       <LibraryProvider doc={doc}>{(lit) => (
-        <>
-          {look === 1 && <Rail doc={doc} lit={lit} />}
-          {look === 2 && <Spread doc={doc} lit={lit} />}
-          {look === 3 && <Booklet doc={doc} />}
-          {look === 4 && <Column doc={doc} lit={lit} />}
-        </>
+        <Rail doc={doc} lit={lit} />
       )}</LibraryProvider>
       </div>
     </div>
@@ -109,63 +99,7 @@ function Sources({ lit }: { lit?: string }) {
   return <aside className="rs-pane rs-col" data-rail=""><div className="rs-scroll" style={{ padding: 12 }}><SourceList lit={lit} /></div></aside>;
 }
 
-/** Layout 1: one sheet, the text with a rail of sources the same height. */
+/** The research paper's layout (J picked A, the side rail, 6 Dec): one sheet, the text with a rail of sources the same height. */
 function Rail({ doc, lit }: { doc: ResearchDoc; lit?: string }) {
   return <div className="rs-body" data-columns="" style={{ gridTemplateColumns: "minmax(0,1fr) 320px" }}><Reading doc={doc} numbered={numbersOf(doc)} /><Sources lit={lit} /></div>;
-}
-
-/** Layout 2: two equal pages, text left, sources right. */
-function Spread({ doc, lit }: { doc: ResearchDoc; lit?: string }) {
-  return <div className="rs-body" data-columns="" style={{ gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)" }}><Reading doc={doc} numbered={numbersOf(doc)} /><Sources lit={lit} /></div>;
-}
-
-/** Layout 3: a booklet, one section a page, that page's sources as its footnotes; the back pages hold the rest. */
-function Booklet({ doc }: { doc: ResearchDoc }) {
-  const [at, setAt] = useState(0);
-  const numbered = numbersOf(doc);
-  const pages: { name: string; body: React.ReactNode; notes: string[] }[] = [
-    ...doc.sections.map((s) => ({ name: s.heading, body: <Sections doc={doc} only={[s]} numbered={numbered} />, notes: [...new Set(s.claims.flatMap((c) => c.sources))] })),
-    { name: "Closing", body: <Closing doc={doc} />, notes: [] },
-    ...(doc.models.length ? [{ name: "Models", body: <Models />, notes: [] }] : []),
-    ...(doc.glossary.length ? [{ name: "Glossary", body: <Glossary />, notes: [] }] : []),
-    { name: "All sources", body: <SourceList />, notes: [] },
-    { name: "Next", body: <NextQueue />, notes: [] },
-  ];
-  const i = Math.min(at, pages.length - 1);
-  const p = pages[i]!;
-  return (
-    <div className="rs-body" style={{ gridTemplateColumns: "minmax(0,760px)", justifyContent: "center" }}>
-      <article className="rs-pane rs-col" data-reading="">
-        <div className="rs-scroll" key={i} style={{ padding: "8px 30px 12px" }}>
-          {p.body}
-          {p.notes.length > 0 && (
-            <ol data-footnotes="" style={{ borderTop: "1px solid var(--border)", marginTop: 16, paddingTop: 8, listStyle: "none", paddingLeft: 0, fontSize: 12 }}>
-              {p.notes.map((id) => <li key={id} style={{ marginBottom: 4 }}>[{numbered.get(id)}] <SourceChip s={srcOf(doc, id)} /></li>)}
-            </ol>
-          )}
-        </div>
-        <div className="rs-tabs" style={{ justifyContent: "space-between", alignItems: "center", borderTop: "1px solid var(--border)", borderBottom: 0 }}>
-          <button type="button" className="rs-btn" data-page-prev="" disabled={i === 0} onClick={() => setAt(i - 1)}>← Back</button>
-          <select data-page="" aria-label="Page" className="rs-btn" value={i} onChange={(e) => setAt(Number(e.target.value))} style={{ background: "var(--elevated)", maxWidth: 360 }}>
-            {pages.map((x, n) => <option key={n} value={n}>{n + 1} of {pages.length} · {x.name}</option>)}
-          </select>
-          <button type="button" className="rs-btn" data-page-next="" disabled={i === pages.length - 1} onClick={() => setAt(i + 1)}>Next →</button>
-        </div>
-      </article>
-    </div>
-  );
-}
-
-/** Layout 4: a narrow column like a menu; the sources are a drawer that slides over it. */
-function Column({ doc, lit }: { doc: ResearchDoc; lit?: string }) {
-  const [drawer, setDrawer] = useState(false);
-  return (
-    <div className="rs-body" style={{ gridTemplateColumns: "minmax(0,520px)", justifyContent: "center" }}>
-      <div className="rs-col" style={{ position: "relative" }}>
-        <Reading doc={doc} numbered={numbersOf(doc)} />
-        <button type="button" className="rs-btn" data-drawer="" aria-expanded={drawer} onClick={() => setDrawer(!drawer)} style={{ marginTop: 6, flex: "none" }}>{drawer ? "Close sources" : `Sources (${doc.sources.length})`}</button>
-        {drawer && <div className="rs-drawer"><Sources lit={lit} /></div>}
-      </div>
-    </div>
-  );
 }

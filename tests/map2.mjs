@@ -1,0 +1,89 @@
+#!/usr/bin/env node
+/**
+ * 🗺 MAP2 (J, 6 Dec): the sandbox map turns with the view, holds the whole world, draws icons. No server.
+ *   node tests/map2.mjs
+ * Red on base: src/features/creatures/minimap/view.ts does not exist.
+ */
+import { readFileSync } from "node:fs";
+import { checker } from "./header-lib.mjs";
+
+const { check, done } = checker();
+const ROOT = new URL("..", import.meta.url);
+const src = (p) => { try { return readFileSync(new URL(p, ROOT), "utf8"); } catch { return ""; } };
+const V = await import(new URL("src/features/creatures/minimap/view.ts", ROOT).href).catch((e) => ({ __err: e.message }));
+check("1. The map's view module is there", !V.__err && typeof V.project === "function", V.__err ?? "ok");
+if (V.__err) done();
+
+const rect = { x0: -64, z0: -64, x1: 96, z1: 96 }, SIZE = 156;
+const near = (a, b, e = 0.01) => Math.abs(a - b) <= e;
+
+/* 2. "Up" is where the camera looks, at three headings: a spot ahead of the camera lands straight above the middle. */
+for (const [name, tx, tz] of [["+z", 10, 40], ["-x", -30, 10], ["+x diagonal", 40, -40]]) {
+  const cam = { x: 10, z: 10, tx, tz }, v = V.viewOf(rect, cam, SIZE), d = Math.hypot(tx - 10, tz - 10);
+  const [sx, sy] = V.project(v, 10 + ((tx - 10) / d) * 20, 10 + ((tz - 10) / d) * 20), [mx, my] = V.project(v, 10, 10);
+  check(`2. Looking ${name}: the spot ahead is straight up from the middle`, near(sx, SIZE / 2, 0.05) && sy < SIZE / 2 - 5 && near(mx, SIZE / 2) && near(my, SIZE / 2), `${sx.toFixed(2)},${sy.toFixed(2)}`);
+}
+{ /* a spot to the camera's right lands on the right of the map (looking +z, right is -x) */
+  const v = V.viewOf(rect, { x: 0, z: 0, tx: 0, tz: 10 }, SIZE);
+  check("3. A spot on your right is on the map's right", V.project(v, -10, 0)[0] > SIZE / 2 && V.project(v, 10, 0)[0] < SIZE / 2);
+  const v2 = V.viewOf(rect, { x: 0, z: 0, tx: 0, tz: -10 }, SIZE);
+  check("4. Looking -z (the old map): +x is on the right, -z is up", V.project(v2, 10, 0)[0] > SIZE / 2 && V.project(v2, 0, -10)[1] < SIZE / 2);
+  const m = V.matrixOf(v).match(/matrix\(([^)]*)\) translate\(([^)]*)\)/), n = m[1].split(" ").map(Number), o = m[2].split(" ").map(Number);
+  const wx = 12, wz = -5, dx = wx + o[0], dz = wz + o[1];
+  check("5. The SVG matrix agrees with project()", near(n[0] * dx + n[2] * dz + n[4], V.project(v, wx, wz)[0], 1e-6) && near(n[1] * dx + n[3] * dz + n[5], V.project(v, wx, wz)[1], 1e-6));
+}
+
+/* 6. The world's 4 corners are inside the map at every heading, camera anywhere in the world. */
+{
+  let ok = true, worst = 0;
+  for (const cam of [{ x: 16, z: 16 }, { x: -60, z: 90 }, { x: 90, z: -60 }])
+    for (let a = 0; a < 360; a += 15) {
+      const h = (a * Math.PI) / 180, v = V.viewOf(rect, { ...cam, tx: cam.x + Math.sin(h), tz: cam.z + Math.cos(h) }, SIZE);
+      for (const [x, z] of V.corners(rect)) { const [sx, sy] = V.project(v, x, z); worst = Math.max(worst, Math.abs(sx - SIZE / 2), Math.abs(sy - SIZE / 2)); if (sx < 0 || sy < 0 || sx > SIZE || sy > SIZE) ok = false; }
+    }
+  check("6. All 4 corners of the world are inside the map at 24 headings and 3 camera spots", ok, `farthest ${worst.toFixed(1)} of ${SIZE / 2}`);
+  const vz = V.viewOf(rect, { x: 16, z: 16, tx: 16, tz: 30 }, SIZE, 2);
+  check("7. A zoom step in magnifies (never the default)", near(vz.k, V.viewOf(rect, { x: 16, z: 16, tx: 16, tz: 30 }, SIZE).k * 2, 1e-9));
+}
+
+/* 8. A known sand column draws sand; water, leaves and grass draw as themselves. */
+{
+  const T = await import(new URL("src/features/creatures/terrain.ts", ROOT).href);
+  let sand = null, water = null, grass = null;
+  for (let x = 0; x < 200 && !(sand && water); x++) for (let z = -60; z < 60; z++) {
+    const t = V.topOf("sea", x, z, 5);
+    if (t.kind === "sand" && !sand) sand = [x, z, t];
+    if (t.kind === "water" && !water) water = [x, z, t];
+  }
+  for (let x = 40; x < 400 && !grass; x += 7) { const t = V.topOf("sea", x, 3, 5); if (t.kind === "grass") grass = [x, 3, t]; }
+  check("8. A sand column on the beach draws sand, exactly the block colour", !!sand && sand[2].colour === V.TOP.sand && T.blockAt("sea", sand[0], sand[1], 5) === "sand", JSON.stringify(sand));
+  check("9. The sea draws blue (water over the bed) and the land's grass draws grass", !!water && water[2].colour !== V.TOP.sand && !!grass && grass[2].colour === V.TOP.grass);
+  const leafy = V.leafColumns("land", { x0: -160, z0: -160, x1: 160, z1: 160 }, 5);
+  const [lx, lz] = [...leafy][0]?.split(",").map(Number) ?? [];
+  check("10. A column under a tree's leaves draws leaves", leafy.size > 0 && V.topOf("land", lx, lz, 5, leafy).kind === "leaves", `${leafy.size} leaf columns`);
+  const px = V.paintTop("sea", { x0: 0, z0: -64, x1: 128, z1: 64 }, 5), i = (sand[1] + 64) * 128 + sand[0];
+  const hex = (r, g, b) => "#" + [r, g, b].map((n) => n.toString(16).padStart(2, "0")).join("");
+  check("11. The painted picture has the sand column's colour at its pixel (one pixel a block)", px.w === 128 && px.h === 128 && (hex(px.data[i * 4], px.data[i * 4 + 1], px.data[i * 4 + 2]) === V.TOP.sand), `pixel ${i}`);
+}
+
+/* 12. Icons: none under the floor, however small the creature or the zoom; a big one grows. */
+{
+  const v = V.viewOf(rect, { x: 0, z: 0, tx: 0, tz: 1 }, SIZE);
+  let least = Infinity;
+  for (const r of [0.05, 0.3, 1, 2]) for (const z of [1, 2, 4]) least = Math.min(least, V.iconSide(V.viewOf(rect, { x: 0, z: 0, tx: 0, tz: 1 }, SIZE, z), r));
+  check("12. No icon under 18 px, whatever the creature's size or the zoom", least >= 18 && V.ICON_FLOOR === 18, `least ${least}`);
+  check("13. A bigger creature gets a bigger icon once past the floor", V.iconSide(V.viewOf(rect, { x: 0, z: 0, tx: 0, tz: 1 }, SIZE, 4), 12) > V.iconSide(V.viewOf(rect, { x: 0, z: 0, tx: 0, tz: 1 }, SIZE, 4), 8));
+}
+
+/* 14. The map has no canvas, no model and no round ring. */
+{
+  const mm = src("src/features/creatures/minimap/Minimap.tsx"), code = mm.replace(/\/\*[^]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  check("14. No canvas element, 3D model or WebGL in the map's file", !/<canvas|<model-viewer|WebGLRenderer|createElement\("canvas"\)|poseTile|from "three"/.test(code));
+  check("15. No round container: no circle, clipPath ring or border-radius ring on the icons", !/<circle|<clipPath|strokeDasharray/.test(code));
+  const ic = src("src/features/creatures/minimap/icons.ts");
+  check("16. The icon is a silhouette cut from the model's picture (cached once per file)", /poseTile/.test(ic) && /new Map/.test(ic) && /alpha|\[o \+ 3\]/.test(ic));
+  check("17. The map draws the blocks under the dominance colours (blocks image first, then the ruler patches at see-through)", /data-minimap-blocks[^]{0,400}data-minimap-ground/.test(code) && /opacity=\{0\.[1-5]\d*\}/.test(code));
+  check("18. The map turns each frame with the camera (matrixOf on the world group)", /matrixOf\(v\)/.test(code) && /requestAnimationFrame/.test(code));
+  check("19. The map's outer box is untouched: same width, same corner style prop", /width: saved\.open \? SIZE \+ 12/.test(code) && /const SIZE = 156/.test(code));
+}
+done();

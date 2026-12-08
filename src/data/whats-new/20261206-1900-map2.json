@@ -1,0 +1,21 @@
+{
+  "commit": "lane",
+  "at": "2026-12-06T19:00:00Z",
+  "added": [
+    {
+      "words": "🗺 The sandbox map turns with your view: whatever way you look is up, you are in the middle, and the whole generated world fits in it, drawn as the real blocks seen from above (sand, grass, water, leaves) with the \"Who rules here\" colours laid see-through over them; + and − zoom in a step",
+      "where": "[data-minimap]",
+      "open": [],
+      "in": "Model view (a creature's sandbox), top left",
+      "explain": "You asked for the map to rotate with your view, hold the whole world and keep the block pattern readable under the dominance colours."
+    },
+    {
+      "words": "Creatures on the map are plain silhouette icons in their status colour, never smaller than a readable size, and the round container with the model in it is gone",
+      "where": "[data-minimap-dot]",
+      "open": [],
+      "in": "Model view (a creature's sandbox), top left map",
+      "explain": "You asked for icons instead of the model in the round ring."
+    }
+  ],
+  "removed": []
+}

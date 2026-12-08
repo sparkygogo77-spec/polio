@@ -2,7 +2,7 @@ import { AudioLines } from "lucide-react";
 import { defineFeature, type RouteProps } from "@/core/types";
 import dynamic from "next/dynamic";
 
-const SoundStudio = dynamic<RouteProps>(() => import("./SoundStudio").then((m) => m.SoundStudio), { ssr: false });
+const SoundStudio = dynamic<RouteProps>(() => import("./SoundMapPage").then((m) => m.SoundRoute), { ssr: false });
 
 /**
  * 🔊 SOUNDSTUDIO: the one way in, for the hub's New and a mod project's Sounds page. `project` is the mod's id

@@ -13,6 +13,8 @@ import { PlayKit, type Creature } from "@/features/play/kit";
 import { ChargeRig } from "@/features/play/chargeRig";
 import type { Control } from "@/features/play/hotbar";
 import { chosenFov, keepFov, keptFov } from "@/features/playtest/fov";
+import { applyFeel, comfortAmount, feelIfAny, feelOf, viewAxes, WindStreaks } from "@/features/playtest/feel";
+import { fovModifier } from "@/features/playtest/feel/feel";
 import { type FollowCode, EYE, type CarriedView, FIRST_FOV, ARM_PART, bodyOf, HEAD_PART, HEAD_SIZE, isEffect, THIRD } from "./common";
 import type { ModelStage } from "../viewer";
 
@@ -110,9 +112,20 @@ export function playDress(this: ModelStage) {
       for (const g of this.guests) out.push({ id: g.id, root: g.root, hurt: (d) => { g.hurt(1, undefined, { from: "you", hit: { kind: "hit", from: "you", to: g.id, at: [g.root.position.x, g.root.position.z], gap: 0, damage: 1, knock: 0.4, dir: d, mass: 70, speed: 4, blocked: false } }); } });
       return out;
     };
-    const moving = kit.frame({ dt: Math.min(0.1, (now - last) / 1000), camera: this.camera, scene: this.scene, worldRoot: this.gen?.group ?? null, world: this.oneWorld(), look: { yaw: f.yaw, pitch: f.pitch }, eye: f.pos, onGround: f.onGround, creatures, shake: { deg: f.player.body.shakeNow, t: f.player.body.time } });
-    if (moving) { this.isDirty = true; if (!this.raf) this.wakeLoop(); }
-  } else lastFrame.delete(this);
+    const moving = kit.frame({ dt: Math.min(0.1, (now - last) / 1000), camera: this.camera, scene: this.scene, worldRoot: this.gen?.group ?? null, world: this.oneWorld(), look: { yaw: f.yaw, pitch: f.pitch }, eye: f.pos, onGround: f.onGround, creatures, shake: { deg: f.player.body.shakeNow * comfortAmount(), t: f.player.body.time } });
+    /* 🌪 PLAYFEEL2: the game's feel in the sandbox walk too (the same body, the same events): FOV, nod, roll, shake, streaks. */
+    const fk = feelOf(this), body = f.player.body;
+    const felt = fk.feel.advance(Math.min(0.25, (now - last) / 1000), () => fk.watch.tick(body));
+    const fs = fk.feel.sample(felt);
+    f.feelFov = fovModifier(1, fs);
+    applyFeel(this.camera, fs);
+    this.camera.updateMatrixWorld();
+    const host = this.renderer.domElement.parentElement;
+    let wind = winds.get(this);
+    if (!wind && host) { wind = new WindStreaks(host); winds.set(this, wind); }
+    if (wind) { const ax = viewAxes(this.camera); wind.draw(fk.feel, fs.streak, body.vel, ax.fwd, ax.up, ax.left, fk.feel.clock + felt); }
+    if (moving || fk.feel.liveKinds().length || fs.streak > 0.01 || fs.slideW > 0) { this.isDirty = true; if (!this.raf) this.wakeLoop(); }
+  } else { lastFrame.delete(this); const w = winds.get(this); if (w) { w.dispose(); winds.delete(this); } feelIfAny(this)?.feel.clear(); feelIfAny(this)?.watch.reset(); }
   const hide = playing && !this.playRings;
   /* (set every frame: the volumes' group is made the first time rings are asked for) */
   if (this.ringGroup) this.ringGroup.visible = !hide;
@@ -137,6 +150,7 @@ export function chargeOverlay(this: ModelStage) { charges.get(this)?.overlay(thi
 export function chargeRig(this: ModelStage): ChargeRig | null { return charges.get(this) ?? null; }
 const charges = new WeakMap<ModelStage, ChargeRig>();
 const kits = new WeakMap<ModelStage, PlayKit>();
+const winds = new WeakMap<ModelStage, WindStreaks>();
 const lastFrame = new WeakMap<ModelStage, number>();
 const controlHandlers = new WeakMap<ModelStage, (c: Control) => void>();
 /** ✋ PLAYHAND: the play kit (hand, hotbar, blocks) while it exists. */

@@ -63,6 +63,13 @@ export class GenWorld {
     return this.follow(x, z);
   }
 
+  /** 🗺 MAP2: the square of ground that is built, in metres (the chunks round the one the camera is in), or null before the first build. */
+  extent(): { x0: number; z0: number; x1: number; z1: number } | null {
+    if (!this.at) return null;
+    const [a, b] = this.at.split(",").map(Number) as [number, number], r = this.radius;
+    return { x0: (a - r) * CHUNK, z0: (b - r) * CHUNK, x1: (a + r + 1) * CHUNK, z1: (b + r + 1) * CHUNK };
+  }
+
   /** 🧹 SANDFIX (J, 6 Dec: fish "all the way outside the rendered world size area"): is this spot on a chunk that is built and drawn? */
   onMap(x: number, z: number): boolean { return this.chunks.has(`${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`); }
   /** The ground's top under a spot (a block's top face; whole blocks). */
