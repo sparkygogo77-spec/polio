@@ -12,6 +12,8 @@
 import * as React from "react";
 import { HELPER_ORIGIN } from "../context";
 import { post } from "../panel/MessageVoid";
+import { NextIcon } from "./next/NextCard";
+import type { NextFeed } from "./next/next";
 import { codeOf, followOns, isWorkingChat, preparedOf, queueWords, startLink, startPress, stopPress, workingOf, type QueueChat, type QueueFeed } from "./queue";
 
 const SLOTS_KEY = "polio.chatSlots";
@@ -86,11 +88,9 @@ export function PaneQueue({ chat }: { chat: QueueChat }) {
           onClick={(e) => { e.stopPropagation(); void post(`${HELPER_ORIGIN}/lanes/press`, stopPress(chat), true).then((r) => setStopped(r.ok ? "stopping" : r.says)); }}
           className="shrink-0 rounded font-bold" style={{ height: 18, padding: "0 6px", fontSize: 10.5, color: "#ffe0b0", background: "rgba(0,0,0,.35)", border: "1px solid rgba(255,190,120,.55)" }}>{stopped ? `⏹ ${stopped}` : "⏹ Stop"}</button>
       ) : null}
-      {next.map((x) => (
-        <span key={x.id} data-queue-next={codeOf(x)} className="inline-flex items-center gap-1" style={{ fontSize: 10.5, color: "#c9f7ff" }}>
-          next:<StartBox x={x} said={said[codeOf(x)]} onSaid={(c, w) => setSaid((m) => ({ ...m, [c]: w }))} />
-        </span>
-      ))}
+      {/* ⏭ NEXTCARDS: the follow-ons (and a second choice) as one icon that opens a task card: note, Start, Close, rate. */}
+      <NextIcon chat={chat} feed={feed as NextFeed | null} />
+      {next.length ? <span hidden data-queue-next={next.map(codeOf).join(" ")} /> : null}
     </>
   );
 }
