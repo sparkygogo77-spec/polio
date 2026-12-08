@@ -1,0 +1,19 @@
+{
+  "commit": "lane",
+  "at": "2026-12-08T04:30:00Z",
+  "added": [
+    {
+      "words": "One switch in the coordinator's head flips between your day-to-day coordinator (green) and your thinking one (blue): its column shows, and your questions and sends go to it",
+      "where": "[data-seat-switch]",
+      "in": "Builder → C-Panel → the head, top right",
+      "open": ["agents"]
+    },
+    {
+      "words": "A gauge key in the coordinator's head sets how full a chat may get before it is warned and before it hands over, for lanes and coordinators, with what one call costs at that size",
+      "where": "[data-chat-size]",
+      "in": "Builder → C-Panel → the head, top right",
+      "open": ["agents"]
+    }
+  ],
+  "removed": []
+}

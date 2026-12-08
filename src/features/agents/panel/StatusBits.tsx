@@ -16,6 +16,7 @@ import { useFiles } from "../coordpanel/files/store";
 import { projectFor, type ChatHints } from "./projectFor";
 import { PER_STEP, big, depthTone, depthWords, pct, type Depth, type DepthLook } from "./depth";
 import type { SkillLook } from "./skills";
+import { KitIcons } from "../skilltree/KitIcons";
 
 const TONE = { plain: "#f6f1ff", warn: "#ffb84d", need: "#ff8a8a" } as const;
 const DIM = "#a9b6c8";
@@ -66,7 +67,7 @@ export async function openChatProject(chat: ChatHints): Promise<string> {
   return id ? folders.find((f) => f.id === id)?.name ?? "" : "";
 }
 
-export function FolderKey({ lane, tint, chat = {}, priv = false }: { lane: string; tint: string; chat?: ChatHints; priv?: boolean }) {
+function FolderButton({ lane, tint, chat = {}, priv = false }: { lane: string; tint: string; chat?: ChatHints; priv?: boolean }) {
   const [said, setSaid] = React.useState("");
   const label = said ? `Opened ${priv ? "its project" : said} in the panel` : "Open the project this chat makes things for, in the panel";
   return (
@@ -77,6 +78,8 @@ export function FolderKey({ lane, tint, chat = {}, priv = false }: { lane: strin
     </button>
   );
 }
+/** 🧿 PANEICONS: the folder, then one icon per kit of the chat (its sentence on hover; a press opens its kit map in the pane). */
+export const FolderKey = (p: React.ComponentProps<typeof FolderButton>) => <><FolderButton {...p} /><KitIcons chat={p.chat ?? {}} /></>;
 
 /** The skills under the line: a small ^ then each skill's icon in its colour, named on hover. */
 export function SkillIcons({ skills }: { skills: readonly SkillLook[] }) {

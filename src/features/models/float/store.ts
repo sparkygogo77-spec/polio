@@ -17,6 +17,7 @@
  * No three.js in this file: the board and Mark up import it, and three.js loads only with a model (`FloatModels`).
  */
 import { create } from "zustand";
+import { simFor } from "@/features/hub/hubData";
 import type { CarriedView } from "../viewer";
 
 export type FloatModel = {
@@ -117,8 +118,11 @@ export async function loadFloating() {
   try { was = JSON.parse(localStorage.getItem(KEY) ?? "[]") as FloatModel[]; } catch { was = []; }
   if (!Array.isArray(was) || !was.length) { restoreView(); return; }
   const back: FloatModel[] = [];
+  /* 🧊 ONESANDBOX: a sandbox left on the board last time goes; only the one that was in view comes back. */
+  const inView = readView()?.id;
   for (const m of was) {
     if (!m || typeof m.id !== "string" || ![m.x, m.y, m.w, m.h].every(Number.isFinite)) continue;
+    if (isSandbox(m) && (m.id !== inView || back.some(isSandbox))) { void forget(m.id); continue; }
     const blob = await kept(m.id);
     if (!blob) continue;
     sources.set(m.id, URL.createObjectURL(blob));
@@ -175,7 +179,15 @@ export function modelsIn(files: readonly File[]): FloatSource[] {
  * Float these models on the board as one model's takes, side by side, centred on `at` (board units). `page` is the
  * page's box, so nothing lands over it. Hands back the new ids.
  */
-export function addFloating(list: readonly FloatSource[], at: { x: number; y: number }, page: Box | null): string[] {
+/**
+ * 🧊 ONESANDBOX (J, 7 Dec 2026: "i dont like that multiple can be open at once fr, it should be one that is seperate
+ * from this board i dont have an interest in putting a sandbox on a board ever maybe singular models yes"): a creature
+ * that opens in its world is a sandbox. It never floats on the board: it stands in view, and only one is open (a
+ * second replaces it; closing it takes it away, its scene stays under Open).
+ */
+export const isSandbox = (m: { url?: string }) => !!m.url && !!simFor(m.url);
+
+export function addFloating(list: readonly FloatSource[], at: { x: number; y: number }, page: Box | null, stay = false): string[] {
   if (!list.length) return [];
   const st = useFloatModels.getState();
   const boxes = rowAt(list.length, at, page, st.models);
@@ -195,6 +207,9 @@ export function addFloating(list: readonly FloatSource[], at: { x: number; y: nu
   });
   useFloatModels.setState((s) => ({ models: [...s.models, ...made], selected: made[0]!.id }));
   save();
+  /* 🧊 ONESANDBOX: a sandbox put on the board opens in view instead, alone (`stay`: the caller places it itself). */
+  const sb = stay ? undefined : made.find(isSandbox);
+  if (sb) setColumns([{ kind: "model", id: sb.id }]);
   return made.map((m) => m.id);
 }
 
@@ -256,7 +271,7 @@ export function stepModel(from: string, next: FloatSource, page: Box | null): st
   const old = st.models.find((m) => m.id === from);
   const at = st.columns.findIndex((c) => c.kind === "model" && c.id === from);
   const had = next.url ? st.models.find((m) => m.url === next.url) : undefined;
-  const id = had?.id ?? addFloating([next], old ? { x: old.x + old.w / 2, y: old.y + old.h / 2 } : { x: 300, y: 260 }, page)[0] ?? null;
+  const id = had?.id ?? addFloating([next], old ? { x: old.x + old.w / 2, y: old.y + old.h / 2 } : { x: 300, y: 260 }, page, true)[0] ?? null;
   if (!id) return null;
   if (view && id !== from) carried.set(id, view);
   if (id !== from) for (const h of stepHooks) h(from, id);
@@ -311,7 +326,16 @@ export function bringToCentre(i: number) {
 }
 
 export function setColumns(columns: Column[], sizes?: number[]) {
-  const c = columns.slice(0, MAX_COLUMNS);
+  /* 🧊 ONESANDBOX: one sandbox in view (the takes of one set count as one: the last one put there wins). */
+  const models = useFloatModels.getState().models;
+  const modelOf = (col: Column) => (col.kind === "model" ? models.find((m) => m.id === col.id) : undefined);
+  const lastSand = [...columns].reverse().map(modelOf).find((m) => !!m && isSandbox(m));
+  let c = columns.slice(0, MAX_COLUMNS);
+  if (lastSand) {
+    const n = c.length;
+    c = c.filter((col) => { const m = modelOf(col); return !m || !isSandbox(m) || m.set === lastSand.set; });
+    if (c.length !== n) sizes = undefined;
+  }
   const mid = centreOf(c);
   const at = focusOf(c);
   const first = (at >= 0 && c[at]!.kind === "model" ? c[at] : c.find((x) => x.kind === "model")) as Extract<Column, { kind: "model" }> | undefined;
@@ -323,6 +347,8 @@ export function setColumns(columns: Column[], sizes?: number[]) {
     if (!first) { if (was) keepView(null); }
     else if (readView()?.id !== first.id) keepView({ id: first.id, name: useFloatModels.getState().models.find((m) => m.id === first.id)?.name ?? "the model" });
   }
+  /* 🧊 ONESANDBOX: a sandbox out of view never drops back onto the board: it goes. */
+  for (const m of useFloatModels.getState().models) if (isSandbox(m) && !c.some((col) => col.kind === "model" && col.id === m.id)) removeFloating(m.id);
 }
 
 /**

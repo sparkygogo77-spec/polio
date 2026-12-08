@@ -20,6 +20,9 @@ import { MOVE_TUNE, strideCadence, swimFor } from "@/features/creatures/moveTune
 import { groupKey } from "../clipGroups";
 import { type TakeTime, fpsOfTimes } from "./common";
 import type { ModelStage } from "../viewer";
+import { Patrol, mayBe, sheetOf } from "@/features/creatures/behave";
+import { preyFieldOf } from "@/features/creatures/prey";
+import { stepPrey } from "./guests";
 
 /** J (03:16: "can i have realistically populated fish simmed"): schools by the water there is, one instanced mesh. */
 export function spawnFish(this: ModelStage, x: number, z: number) {
@@ -81,6 +84,8 @@ export function foeStage(this: ModelStage, id: string): Foe | null {
       dodge: (from) => { const w = this.world; if (!w) return; const nx = w.base.x - from.x, nz = w.base.z - from.z, n = Math.max(1e-6, Math.hypot(nx, nz)); this.mainKnock[0] += (-nz / n) * 3; this.mainKnock[1] += (nx / n) * 3; },
     };
   }
+  /* 🦖 BEHAVE: a prey animal (`prey.ts`). */
+  if (id.startsWith("prey:")) return preyFieldOf(this.scene).foe(id);
   const g = this.guest(id);
   return g ? {
     id, at: () => (this.guests.includes(g) ? g.base.clone() : null), radius: () => g.radius, hurt: (by, blow) => g.hurt(by, blow?.part, blow), dead: () => g.status.dead,
@@ -158,7 +163,7 @@ export function stepMainMind(this: ModelStage, t: number) {
   if (!L || !w) return;
   if (!this.mainMind) this.mainMind = new Mind(natureOf(w.look.name || "creature", this.mainR), rng(41));
   const M = this.mainMind;
-  if (!this.guests.length) this.othersNow = this.sandboxOthers();
+  if (!this.guests.length) { stepPrey.call(this, t); this.othersNow = this.sandboxOthers(); }
   const arrived = this.mainWas === "move" && L.state === "rest";
   this.mainWas = L.state;
   if (this.mainTask || this.fallMain) { M.held = true; return; }
@@ -195,7 +200,8 @@ export function mainEnact(this: ModelStage, c: Choice) {
       this.mainMind?.feel("ate"); return;
     }
     case "hunt": case "flee": {
-      const o = list.filter((x) => (c.action === "hunt" ? x.radius < me * 1.3 : x.hunter > 0.5 && x.radius > me * 1.2)).sort((a, b) => dist(a) - dist(b))[0];
+      const food = sheetOf(w.look.name || "")?.food ?? [];
+      const o = list.filter((x) => (c.action === "hunt" ? food.includes(x.name) || (!food.length && x.radius < me * 1.3) : x.hunter > 0.5 && x.radius > me * 1.2)).sort((a, b) => dist(a) - dist(b))[0];
       if (!o || !this.attack("main", o.id, c.action === "hunt" ? "fight" : "flee")) { this.lifeMove(); return; }
       if (this.mainTask) this.mainTask.left = c.seconds;
       this.mainWhy = c.why + ` (${o.name})`;
@@ -418,6 +424,14 @@ export function lifeMove(this: ModelStage, name?: string) {
   /* An endless world: each leg sets off from where it is, so it roams on (never walks off: the ground is made as it goes). */
   if (this.gen) L.home.copy(w.base);
   L.target = wanderTo(L.r, L.home.toArray(), w.base.toArray(), { min: w.bounds.min, max: w.bounds.max }, w.margin + 1, L.reach);
+  /* 🦖 BEHAVE (J: "it needs to patrol"): with a behaviour sheet it walks its patrol round, stop after stop; and a
+     creature of the water (a reef crab: "shouldnt be able to leave water") is only ever sent where the water is. */
+  const sh = sheetOf(w.look.name || ""), ok = (x: number, z: number) => mainMay.call(this, x, z);
+  if (sh && !name && this.gen) {
+    let p = patrols.get(this); if (!p) { p = new Patrol(w.base.toArray(), this.mainR * this.sized, sh, L.r, ok); patrols.set(this, p); }
+    for (let k = 0; k < p.stops.length; k++) { const s = p.next(); if (ok(s[0], s[1])) { L.target = s; break; } }
+  }
+  if (L.target && !ok(L.target[0], L.target[1])) { const gen = this.gen; const wet = (sh?.habitat === "water" || w.water) && gen ? gen.nearestWater(L.target[0], L.target[1], 1.5) : null; L.target = wet && ok(wet[0], wet[1]) ? wet : [w.base.x, w.base.z]; }
   this.setBase(m);
 }
 
@@ -479,6 +493,18 @@ export function doClip(this: ModelStage, name: string) {
 const swimSet = new WeakSet<object>();
 const SWIM = /swim|paddle|glide|cruise|jet|propel|drift/i;
 
+/** 🦖 BEHAVE: each first model's patrol round. */
+const patrols = new WeakMap<object, Patrol>();
+/** 🦖 BEHAVE: may the first model be here, by its sheet (or the world it came in: water)? */
+function mainMay(this: ModelStage, x: number, z: number): boolean {
+  const gen = this.gen, w = this.world, L = this.life;
+  if (!gen || !w || !L) return true;
+  const sh = sheetOf(w.look.name || ""), habitat = sh?.habitat ?? (w.water ? "water" : null);
+  if (!habitat) return true;
+  const top = gen.waterAt(x, z), depth = top === null ? 0 : top - gen.groundAt(x, z);
+  return mayBe(habitat, depth, 1, L.sort.moves.some((n) => SWIM.test(n)));
+}
+
 /** Each frame: the brain walks, turns and rests the creature; acts come on their own now and then; the layers play on top. */
 export function stepLife(this: ModelStage, dt: number) {
   const L = this.life, w = this.world, root = this.root;
@@ -501,8 +527,9 @@ export function stepLife(this: ModelStage, dt: number) {
       const go = Math.min(strideCadence(this.sized, L.speed).speed * t * (Math.abs(turn) > 1.2 ? 0.35 : 1), most * far * 0.5);
       /* 🎞 ANIMAUDIT: its walk plays at the pace it really goes (enraged it went 1.35× with the walk at 1: sliding feet). */
       { const natural = (L.sort.speed[L.baseName] ?? 0) * this.sized * MOVE_TUNE.stride; if (natural > 0.01 && t > 0) L.base?.setEffectiveTimeScale(Math.max(0.15, Math.min(4, go / t / natural))); }
-      p.x += Math.sin(L.heading) * go; p.z += Math.cos(L.heading) * go;
-      L.travelled += go;
+      const nx = p.x + Math.sin(L.heading) * go, nz = p.z + Math.cos(L.heading) * go;
+      /* 🦖 BEHAVE: it never steps where it may not be (out of the water for a crab, into the sea for a land animal). */
+      if (mainMay.call(this, nx, nz) || !mainMay.call(this, p.x, p.z)) { p.x = nx; p.z = nz; L.travelled += go; } else this.lifeMove();
       if (L.floor && !this.fallMain) { const g = this.groundAt(p.x, p.z); if (g !== null) p.y += (g - p.y) * Math.min(1, t * 6); }
     }
   } else if (L.auto && !this.gen) { L.restLeft -= t; if (L.restLeft <= 0) this.lifeMove(); }

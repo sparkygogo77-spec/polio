@@ -19,10 +19,13 @@ import { MOODS, type Mood, type Status } from "@/features/creatures/status";
 import type { Scene } from "@/features/creatures/scenes";
 import { Scenes, SizeSlider, Thoughts } from "@/features/creatures/ScenesPane";
 import { SceneHead } from "@/features/creatures/SceneHead";
+import { SheetLines } from "@/features/creatures/SheetPane";
 import { PaneLayout } from "./pane/PaneLayout";
 import { Advanced } from "./pane/Advanced";
 import { savedSize } from "@/features/creatures/sizes";
 import { postPress } from "@/features/markup/MarkupLayer";
+import { withIterations, type Iterations } from "@/features/markup/store";
+import { IterPick } from "@/features/models/float/IterPick";
 import type { ModelStage } from "@/features/models/viewer";
 import { clipState, clipWords } from "./hubData";
 import type { SimFor } from "./hubData";
@@ -266,13 +269,15 @@ function PromptBox({ name, url, others }: { name: string; url: string; others: s
   const [words, setWords] = React.useState("");
   const [said, setSaid] = React.useState("");
   const [busy, setBusy] = React.useState(false);
+  /* 🧊 ONESANDBOX (J, 8 Dec: "i should be able to request iteration count from this prompt"): attempts asked for. */
+  const [iters, setIters] = React.useState<Iterations>(0);
   React.useEffect(() => { setWords(""); setSaid(""); }, [url]);
   const send = async () => {
     if (!words.trim() || busy) return;
     setBusy(true); setSaid("Sending…");
-    const r = await postPress({ kind: "say", target: "coordinator", text: promptText(name, pathOf(url), words, others) });
+    const r = await postPress({ kind: "say", target: "coordinator", text: withIterations(promptText(name, pathOf(url), words, others), iters) });
     setBusy(false);
-    if (r) setSaid(r); else { setWords(""); setSaid(`Sent: the coordinator gets it with ${name} named.`); }
+    if (r) setSaid(r); else { setWords(""); setIters(0); setSaid(`Sent: the coordinator gets it with ${name} named${iters ? `, ${iters} attempts asked for` : ""}.`); }
   };
   return (
     <form data-sandbox-prompt={name} className="flex flex-col gap-1" onSubmit={(e) => { e.preventDefault(); void send(); }}>
@@ -283,6 +288,7 @@ function PromptBox({ name, url, others }: { name: string; url: string; others: s
         <button type="submit" data-sandbox-prompt-send="" disabled={!words.trim() || busy} title="Send these words about this model to the coordinator"
           className="tactile inline-flex shrink-0 items-center gap-1 rounded-md px-2" style={{ height: 26, color: "#04121c", background: words.trim() ? "#7fd4ff" : "rgba(127,212,255,.35)", border: 0, font: "inherit", fontWeight: 800 }}><Send className="size-3.5" />Send</button>
       </div>
+      <IterPick value={iters} set={setIters} where="sandbox-prompt" />
       {said ? <span data-sandbox-prompt-said="" style={{ color: DIM }}>{said}</span> : null}
     </form>
   );
@@ -420,7 +426,7 @@ export function BehaviourPane({ name, animals, swap, stage, onStep, sandbox }: {
         const mine = s.all.filter((c) => c.choices.some((x) => x.path === path));
         return <PickGrid s={s} list={mine.length ? mine : s.all} now={path} onPick={(x) => sandbox.swap(swapOf.id, { name: x.name, url: withPath(swapOf.url, x.path) })} onClose={() => setSwapping(null)} />;
       })() : null}
-      <div data-behaviour-pane="" data-model-pane="" data-pane-for={sel ?? "main"} className="absolute right-2 flex flex-col gap-1.5" style={{ top: 44, zIndex: 4, width: paneWidth, maxHeight: "calc(100% - 52px)", overflowY: "auto", overflowX: "hidden", padding: 8, borderRadius: 10, background: BG, border: `1px solid ${EDGE}`, color: INK, font: "500 12px Inter, system-ui, sans-serif" }}
+      <div data-behaviour-pane="" data-model-pane="" data-markup-pass="" data-pane-for={sel ?? "main"} className="absolute right-2 flex flex-col gap-1.5" style={{ top: 44, zIndex: 4, width: paneWidth, maxHeight: "calc(100% - 52px)", overflowY: "auto", overflowX: "hidden", padding: 8, borderRadius: 10, background: BG, border: `1px solid ${EDGE}`, color: INK, font: "500 12px Inter, system-ui, sans-serif" }}
         onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
         {sandbox ? <SandboxStrip sb={sandbox} s={s} adding={adding} onAdd={() => { setAdding(!adding); setSwapping(null); setPicking(false); }}
           swapOpen={picking ? "main" : swapping} onSwap={(id) => { setAdding(false); if (id === "main") { if (s && swap) setPicking(!picking); } else setSwapping(swapping ? null : id); }} /> : null}
@@ -462,13 +468,14 @@ export function BehaviourPane({ name, animals, swap, stage, onStep, sandbox }: {
       return (
         <>
           <Thoughts who={id} needs={st.needs} action={st.action} thinks={st.thinks} />
+          {g ? <SheetLines name={g.name + " " + g.url} /> : null}
           <Scenes who={id} parts={st.parts} now={st.scene} why="" onScene={(sc, part) => sandbox.scene?.(id, sc, part)} />
         </>
       );
     }
     return (
       <>
-            {world && life && stage()?.mainNow ? (() => { const mn = stage()!.mainNow(); return (<><Thoughts who="main" needs={mn.needs} action={mn.action} thinks={mn.why || "waking up"} /><Scenes who="main" parts={mn.parts} now={mn.scene} why="" onScene={(sc, part) => { stage()?.doScene("main", sc, part); tick(); }} /></>); })() : null}
+            {world && life && stage()?.mainNow ? (() => { const mn = stage()!.mainNow(); return (<><Thoughts who="main" needs={mn.needs} action={mn.action} thinks={mn.why || "waking up"} /><SheetLines name={stage()?.world?.look.name ?? ""} /><Scenes who="main" parts={mn.parts} now={mn.scene} why="" onScene={(sc, part) => { stage()?.doScene("main", sc, part); tick(); }} /></>); })() : null}
       </>
     );
   }

@@ -1,0 +1,19 @@
+{
+  "commit": "lane",
+  "at": "2026-12-07T22:00:00Z",
+  "added": [
+    {
+      "words": "Each chat's questions sit in its own pane: pick, then the send icon, or type on the line at the bottom; the bin scraps them all",
+      "where": "[data-pane-asks]",
+      "open": []
+    },
+    {
+      "words": "Background in the top-right ⋯: Nebula, Off, or a plain colour, for the board and the coordinator column",
+      "where": "[data-backdrop-pick]",
+      "open": ["[data-topbar-more-toggle]"]
+    }
+  ],
+  "removed": [
+    { "words": "The coordinator's Questions page and its sort; the question box's head row, + line and Mark answered" }
+  ]
+}
