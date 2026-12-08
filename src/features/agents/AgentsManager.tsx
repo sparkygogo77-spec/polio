@@ -68,7 +68,7 @@ import { closeDock, closeManager, useAgents } from "./store";
 import { ColourDrop } from "./coordpanel/ColourDrop";
 import { OrbitPress, RingsFilter } from "./coordpanel/HeadRight";
 import { RenameLabel } from "./coordpanel/RenameLabel";
-import { useOrbitState } from "./coordpanel/orbit";
+import { setOrbitEmpty, useOrbitState } from "./coordpanel/orbit";
 import { LineCard, LineQueue } from "./coordpanel/LineQueue";
 import { TopEdge, useTopHeight } from "./coordpanel/TopEdge";
 import { PaneQueue, QueueLine } from "./queue/QueueLine";
@@ -110,7 +110,7 @@ import { ColumnInspiration } from "@/features/feed/Inspiration";
 import { chatColour as ownColour } from "./chatLook";
 import { setAskChips, setAskOn, setRoundFiles, useAskAnswer, useAsks } from "./askStore";
 import { ChatColours, useChatColour } from "./chatTone";
-import { onRing as ridesRing } from "./ringtidy";
+import { onRing as ridesRing, ringCount } from "./ringtidy";
 import { RimLight, useRimPrefs } from "./rimlight/RimLight";
 import { RIM_COLOUR, rimHidden } from "./rimlight/rim";
 import type { Ask } from "./inbox/inbox";
@@ -125,6 +125,7 @@ import { useWatch, useWatching } from "./watch/store";
 import { openNaming } from "./naming/store";
 import { MessageVoid, Parts, ProductsPage, emptyWords, keepUnit, readUnit, stepParts, useConnect, withWholeLines, type ContextUnit, type VoidLook } from "./panel";
 import { DownloadCard } from "./panel/DownloadCard";
+import { PaneContextKey } from "./panel/context/PaneContext";
 import { FeedKey, FeedLine, useFeedPicks, useFeeds } from "./panel/FeedLine";
 import { calmLine, isHousekeeping, plainWords, runningLine } from "./panel/feedWords";
 import { newsOf } from "./panel/ticker";
@@ -139,6 +140,7 @@ import { VerdictButtons } from "@/features/verdict/VerdictButtons";
 import { pickAnswer } from "@/features/verdict/verdictRules";
 import { SettingsHeadKey } from "@/features/console/settingsKey";
 import { AgeMark, BuildIcons, HEAD_FONT, IconKey, PANE_POLISH_CSS, PcBar, longChip, shortChip, PicturePeek, SolidCube, readPcBarLook, usageOf, type PcBarLook, type PeekPictures } from "./panel/PanePolish";
+import { PaneAdds } from "@/features/whatsnew/PaneAdds";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 /** 🪪 CARD mark 1: the chat's terminal box at most this tall (about ten lines); it scrolls past that. */
@@ -683,6 +685,8 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
           <CubeButton count={cube} checks={checks} label={chat.name} onOpen={onCube} />
         </span>
         <span className="inline-flex shrink-0 items-end gap-1.5" style={{ minHeight: 20 }}>
+          {/* 📋 PANECONTEXT (J, 7 Dec: "in its own small distinct pane I drew"): context used, environment, connectors, outputs. */}
+          <PaneContextKey chat={chat} priv={priv} />
         </span>
       </div>
       {/* 📡 FEEDLINE (J, 26 Nov: "collapsed or not i should always see a line from the terminal describing its work"): one
@@ -709,6 +713,8 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
           {meta}
         </div>
       ) : <div data-chat-box="shut" className="flex min-w-0 flex-col">{newsLine}</div>}
+      {/* ✨ NEWSHOVER (J, 8 Dec: "whats new updates ... from the chat panes that on hover ... highlights the changed part"). */}
+      <PaneAdds code={chat.code || chat.lane} />
       {/* 🎨 PANERIM (J, 4 Dec: "two icons ... keep the one at the top"): no second icon row; the kit badge after the name is the one. */}
       {card ? (() => {
         const sm = summaryOf(chat);
@@ -1481,7 +1487,6 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     /* 🧩 SETPICK: a several-set round shows each choice J pressed at once, and closes only when every set has one. */
     return f && f.rounds?.some((r) => setPicks[r.id]) ? { ...f, rounds: f.rounds.map((r) => withSetPicks(r, setPicks[r.id])) } : f;
   }, [read, priv, deleted, setPicks]);
-  const onRing = feed ? feed.coordinators.filter((c) => !c.retired).reduce((n, c) => n + c.chats.filter((x) => !isArchived(x)).length, 0) : 0;
   React.useEffect(() => {
     if (!read) return;
     const there = new Set([...read.questions.map((d) => d.id), ...(read.rounds ?? []).map((r) => r.id)]);
@@ -1574,6 +1579,9 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
       slots,
     };
   }, [feed, cols, inNucleus]);
+  /* 🧿 PANEICONS: the orbit counts the chats its rings draw (this coordinator's, working or waiting on J); with none it folds away. */
+  const ringN = ringCount(beside.feed?.coordinators, docked);
+  React.useEffect(() => { if (isDocked && feed) setOrbitEmpty(ringN === 0); }, [isDocked, feed, ringN]);
 
   const colOf = React.useCallback((id: string | null) => (id ? cols.find((c) => c.id === id || c.coord?.id === id || c.panes.some((x) => x.id === id) || c.foot.some((x) => x.id === id)) ?? null : null), [cols]);
   /**
@@ -2126,7 +2134,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     </div>
                     {/* 🎨 The coordinators' colours: one dropdown box, top right of the panel. */}
                     {/* 🎛️ PANEL2 (J's e3, e9): top right, Show chats by colour and the orbit's fold (no row of their own above the panel). */}
-                    {isDocked ? <span data-head-right="" className="inline-flex shrink-0 items-center" style={{ gap: 6, minHeight: 30 }}><RingsFilter /><OrbitPress count={onRing} /></span> : null}
+                    {isDocked ? <span data-head-right="" className="inline-flex shrink-0 items-center" style={{ gap: 6, minHeight: 30 }}><RingsFilter /><OrbitPress count={ringN} /></span> : null}
                   </div>
                   {col.coord ? (
                     <>
