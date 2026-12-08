@@ -38,6 +38,8 @@ import { AnimMap } from "@/features/animmap/AnimMap";
 import { VerdictButtons } from "@/features/verdict/VerdictButtons";
 import { pickAnswer } from "@/features/verdict/verdictRules";
 import mobTable from "@/data/mobset.json";
+/* 🐂 CONSTRUCTLAB: a construct page (Lanterns → Red ring → Rage Bull), loaded when opened. */
+const ConstructLab = React.lazy(() => import("@/features/constructlab/ConstructLab"));
 import { CARD_PX, poseTile } from "@/features/models/poseTile";
 import { CardPlayer, hoverCard, leaveCard, playOnCard, stopCard, useCardPlay } from "./CardPlayer";
 import { PolishBar } from "./polish/PolishBar";
@@ -517,6 +519,7 @@ export function ModPage() {
   const look = useLook();
   const pick = useKindPick();
   const shownModels = React.useMemo(() => notScrapped(lib.models, scrapped), [lib, scrapped]);
+  const [lab, setLab] = React.useState<string | null>(null);
   if (!mod) return null;
   const name = project?.name ?? "Lanterns";
   const tint = colourOf(`models:${mod}`);
@@ -538,11 +541,18 @@ export function ModPage() {
                 style={{ ...press, height: 30, padding: "0 12px", borderRadius: 8, border: `1px solid ${s.id === section ? tint : EDGE}`, background: s.id === section ? `${tint}22` : "transparent", color: s.id === section ? INK : DIM, font: `700 13px ${SANS}` }}>{s.label}</button>
             ))}
             {/* 🔦 FPLAB: the first-person lab, where the lantern is held and its charge plays in 1st and 3rd person. */}
+            {/* 🐂 CONSTRUCTLAB: the Red ring's Rage Bull, every setting, its run from above and its ram on loop. */}
+            <button type="button" data-hub-constructlab="rage_bull" aria-pressed={lab === "rage_bull"} onClick={() => setLab(lab ? null : "rage_bull")} {...down}
+              style={{ ...press, display: "flex", alignItems: "center", height: 30, padding: "0 12px", borderRadius: 8, border: `1px solid ${lab ? "#ff3b3b" : EDGE}`, background: lab ? "#ff3b3b22" : "transparent", color: lab ? INK : DIM, font: `700 13px ${SANS}` }}>🐂 Red ring · Rage Bull</button>
             <a data-hub-fplab="" href="/fplab" {...down} style={{ ...press, display: "flex", alignItems: "center", height: 30, padding: "0 12px", borderRadius: 8, border: `1px solid ${EDGE}`, color: DIM, font: `700 13px ${SANS}`, textDecoration: "none" }}>🔦 First-person lab</a>
           </div>
         </div>
       </div>
-      {section === "models" ? (
+      {lab ? (
+        <React.Suspense fallback={<span style={{ color: DIM, font: `600 13px ${SANS}` }}>Opening the bull…</span>}>
+          <ConstructLab id={lab} onBack={() => setLab(null)} />
+        </React.Suspense>
+      ) : section === "models" ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <style>{LOOK_CSS}</style>
         <LookBar>
