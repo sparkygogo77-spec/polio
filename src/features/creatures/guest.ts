@@ -21,6 +21,9 @@ import { registerSettings } from "@/features/tune/registry";
 import { Stitch, chainOpening, pairsOpening } from "./stitch";
 import { BITE, biteStyleOf, startBite, stepBite, type Bite } from "./bite";
 import { LegStand } from "./legReach";
+import { Patrol, mayBe, sheetOf, type Sheet } from "./behave";
+import { Ragdoll } from "./ragdoll";
+import { Drips } from "./drip";
 
 /* 🏃 MOBMOVE: the movement sliders, in the Tune panel as soon as creatures are loaded. */
 registerSettings(moveSettings());
@@ -325,7 +328,9 @@ export type Other = { id: string; name: string; at: THREE.Vector3; radius: numbe
 /** The water of the world it lives in (the viewer's generated world). */
 export type Wet = { water: (x: number, z: number) => number | null; nearest: (x: number, z: number, deep?: number) => [number, number] | null };
 
-export type GuestState = { status: Status; id: string; name: string; state: string; doing: string; at: number[]; heading: number; travelled: number; radius: number; size: number; clips: { name: string; duration: number; running: boolean }[]; moves: string[]; rests: string[]; acts: string[]; water: boolean; inWater: boolean; scene: string; foe: string | null; parts: string[]; why: string; pieces: number; headYaw: number | null; y: number; feet: number | null; needs: Needs; action: string | null; thinks: string; log: { t: number; action: string; why: string }[] };
+export type GuestState = { status: Status; id: string; name: string; state: string; doing: string; at: number[]; heading: number; travelled: number; radius: number; size: number; clips: { name: string; duration: number; running: boolean }[]; moves: string[]; rests: string[]; acts: string[]; water: boolean; inWater: boolean; scene: string; foe: string | null; parts: string[]; why: string; pieces: number; headYaw: number | null; y: number; feet: number | null; needs: Needs; action: string | null; thinks: string; log: { t: number; action: string; why: string }[]; behave: BehaveState };
+/** 🦖 BEHAVE: its sheet, where it is on its patrol, how wet it is, its ragdoll. */
+export type BehaveState = { sheet: string | null; habitat: string | null; stop: number | null; stops: number; home: number[] | null; wet: number; drops: number; shed: number; ragdoll: "loading" | "falling" | "settled" | null };
 
 const SWIM = /swim|paddle|glide|cruise|jet|propel|drift/i;
 
@@ -367,6 +372,13 @@ export class Guest {
   auto = true;
   /** 🌊 SIMVIEW3: it lives in water (a shark, a fish, a crab of the sea floor): placed in water and kept there. */
   readonly water: boolean;
+  /** 🦖 BEHAVE: its researched behaviour sheet (`behave.ts`), its patrol round, its ragdoll once dead, the water running off it. */
+  readonly sheet: Sheet | null;
+  private patrol: Patrol | null = null;
+  private patrolGoal: [number, number] | null = null;
+  private rag: Ragdoll | null = null;
+  private ragging = false;
+  private drips: Drips | null = null;
   /** The world's water (set by the viewer). */
   wet: Wet | null = null;
   /** 🕷 MOBSET: its air under water (a creature of the land; `breath.ts`). */
@@ -407,7 +419,9 @@ export class Guest {
 
   private constructor(readonly id: string, public name: string, readonly url: string, root: THREE.Object3D, clips: THREE.AnimationClip[], readonly floor: boolean, readonly y: number, seed: number, water = false) {
     this.root = root;
-    this.water = water;
+    /* 🦖 BEHAVE: its behaviour sheet; one of the water (a reef crab: J, "shouldnt be able to leave water") is never let out of it. */
+    this.sheet = sheetOf(name + " " + url);
+    this.water = water || this.sheet?.habitat === "water";
     this.breath = new Breath(id);
     clips = mergeParts(clips);
     this.clips = clips;
@@ -624,7 +638,7 @@ export class Guest {
     }
     const killed = hit(this.status, by);
     if (this.fighter) this.fighter.hp = this.status.hp;
-    if (killed) { this.die(); return true; }
+    if (killed) { const h = blow?.hit; this.die(h ? [h.dir[0] * h.knock * this.mass * 0.3, this.mass * 0.5, h.dir[1] * h.knock * this.mass * 0.3] : undefined); return true; }
     const h = clipFor("hurt", this.clips.map((c) => c.name));
     if (h && !this.task) { this.state = "act"; this.target = null; this.setBase(h, true); }
     return false;
@@ -645,13 +659,22 @@ export class Guest {
   }
   private unflash() { for (const r of this.reds) r.mesh.material = r.was; this.reds = []; }
 
-  private die() {
+  private die(push?: [number, number, number]) {
     this.state = "dead"; this.target = null; this.task = null; this.foe = null; this.fighter = null;
+    /* 🦖 BEHAVE (J: "I need proper dead physics"): it goes limp from the pose it died in and falls by physics (`ragdoll.ts`); its
+       death clip only while the engine loads, or if it cannot. */
+    if (this.groundFn && !this.ragging) {
+      this.ragging = true;
+      const ground = this.groundFn, water = this.wet?.water ?? null, dens = this.sheet?.habitat === "water" ? 1.6 : 0.95;
+      /* Its clip is left where it was (not stopped: a stopped clip snaps the parts back to the file's pose); the mixer is no longer run. */
+      void Ragdoll.start(this.id, this.root, this.body, this.props, ground, water, { density: dens, push }).then((r) => { if (this.state !== "dead") { r.undo(); return; } if (r.failed) { this.ragging = false; this.topple = 0.0001; this.why = "dead (no physics: " + r.failed + ")"; } else this.rag = r; });
+      return;
+    }
     const d = deathClip(this.clips.map((c) => c.name));
     if (d) this.setBase(d, true); else { this.mixer.stopAllAction(); this.action = null; this.baseName = ""; this.topple = 0.0001; }
   }
 
-  revive() { revive(this.status); this.fighter = null; this.topple = 0; this.scene = ""; this.task = null; this.foe = null; this.mind.held = false; this.mind.left = 0; this.restNow(2); }
+  revive() { this.rag?.undo(); this.rag = null; this.ragging = false; revive(this.status); this.fighter = null; this.topple = 0; this.scene = ""; this.task = null; this.foe = null; this.mind.held = false; this.mind.left = 0; this.restNow(2); }
 
   /** The pane's parts of its body a hit can land on. */
   parts(): string[] { return bodyParts(this.nodes); }
@@ -720,7 +743,16 @@ export class Guest {
   }
 
   /** Somewhere to wander: water spots only for a creature of the water. */
-  private wanderSpot(): [number, number] {
+  private wanderSpot(free = false): [number, number] {
+    /* 🦖 BEHAVE: with a sheet it walks its patrol, stop after stop (a nest at the end of each round), never a random spot. */
+    if (this.sheet && !free && this.sort.moves.length) {
+      const ok = (x: number, z: number) => !this.wet || !this.groundFn || mayBe(this.sheet!.habitat, this.depthAt(x, z, this.groundFn), this.deepNeed, !this.keepsDry);
+      this.patrol ??= new Patrol(this.base.toArray(), this.radius, this.sheet, this.r, ok);
+      /* A stop not yet reached stays its goal (a fresh choice of "patrol" does not skip it). */
+      const g = this.patrolGoal;
+      if (g && Math.hypot(g[0] - this.base.x, g[1] - this.base.z) > Math.max(1.2, this.radius * 0.6) && ok(g[0], g[1])) return g;
+      for (let k = 0; k < this.patrol.stops.length; k++) { const s = this.patrol.next(); if (ok(s[0], s[1])) { this.patrolGoal = s; return s; } }
+    }
     const reach = Math.max(6, this.radius * 4);
     for (let k = 0; k < 8; k++) {
       const s = wanderTo(this.r, this.base.toArray(), this.base.toArray(), { min: [-1e4, -1e4, -1e4], max: [1e4, 1e4, 1e4] }, 1, reach);
@@ -756,7 +788,7 @@ export class Guest {
     switch (c.action) {
       case "wander": { const [x, z] = this.wanderSpot(); if (!this.walkTo(x, z)) this.restNow(c.seconds); return; }
       case "explore": {
-        const [x, z] = this.wanderSpot();
+        const [x, z] = this.wanderSpot(true);
         const k = 2.2, tx = this.base.x + (x - this.base.x) * k, tz = this.base.z + (z - this.base.z) * k;
         const okHere = !this.wet || !this.groundFn || (this.water ? this.depthAt(tx, tz, this.groundFn) >= this.deepNeed : !this.keepsDry || this.depthAt(tx, tz, this.groundFn) < 0.5);
         if (!this.walkTo(okHere ? tx : x, okHere ? tz : z)) this.restNow(c.seconds);
@@ -772,7 +804,8 @@ export class Guest {
       }
       case "eat": { const e = clipFor("eat", names); if (e) { this.state = "act"; this.target = null; this.setBase(e, true); } else this.restNow(c.seconds); this.mind.feel("ate"); return; }
       case "hunt": case "flee": {
-        const o = c.action === "hunt" ? nearestBy((x) => x.radius < this.radius * 1.3) : nearestBy((x) => x.hunter > 0.5 && x.radius > this.radius * 1.2);
+        const food = this.sheet?.food ?? [];
+        const o = c.action === "hunt" ? nearestBy((x) => food.includes(x.name)) ?? nearestBy((x) => x.radius < this.radius * 1.3 && !x.id.startsWith("prey:")) : nearestBy((x) => x.hunter > 0.5 && x.radius > this.radius * 1.2);
         const foe = o ? this.foeOf?.(o.id) ?? null : null;
         if (!foe) { const [x, z] = this.wanderSpot(); if (!this.walkTo(x, z)) this.restNow(c.seconds); return; }
         this.go(c.action === "hunt" ? "fight" : "flee", foe, true);
@@ -952,6 +985,12 @@ export class Guest {
     const pace = this.pace, t = dt * pace;
     this.headLook.restore();
     if (this.redLeft > 0 && (this.redLeft -= dt) <= 0) this.unflash();
+    if (this.state === "dead" && (this.rag || this.ragging)) {
+      this.rag?.step(dt * pace);
+      if (!this.rag?.failed) return;
+      /* The engine gave up on it (a pose it could not hold): it topples as before. */
+      this.why = "dead (" + this.rag.failed + ")"; this.rag = null; this.topple = 0.0001;
+    }
     if (this.state === "dead") {
       this.root.position.copy(this.base); if (this.floor) this.root.position.y += this.lift * this.size;
       if (this.topple > 0) { this.topple = Math.min(1, this.topple + dt * 1.6); this.root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.heading - this.face).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), (Math.PI / 2) * this.topple * this.topple)); }
@@ -1041,6 +1080,12 @@ export class Guest {
     this.knit();
     if (this.state !== "fall") this.keepFeetUp(dt, ground);
     this.root.updateMatrixWorld(true);
+    /* 🦖 BEHAVE (J: "water being carried up over it as it comes out the water"): wet parts out of the water shed drops. */
+    if (this.wet && this.root.parent) {
+      this.drips ??= new Drips(Math.max(0.06, this.radius * 0.035));
+      if (this.drips.points.parent !== this.root.parent) this.root.parent.add(this.drips.points);
+      this.drips.step(dt, partBoxes(this.root, this.body, this.props), this.wet.water, ground, this.r);
+    }
     /* 🕷 MOBSET: a land creature under water holds its breath, bubbles rising, then drowns (`breath.ts`). */
     if (!this.water && this.wet) { const head = this.body.getWorldPosition(new THREE.Vector3()); head.y += this.radius * 0.4; const top = this.wet.water(head.x, head.z); const d = this.breath.step(dt, top !== null && head.y < top, head, top, this.root.parent, this.size); if (d) this.hurt(d); }
     const foeAt = this.foe?.at() ?? null;
@@ -1160,10 +1205,12 @@ export class Guest {
       travelled: Math.round(this.travelled * 100) / 100, radius: Math.round(this.radius * 100) / 100, size: this.size,
       clips: this.clips.map((c) => ({ name: c.name, duration: c.duration, running: running.has(c.name) })), moves: this.sort.moves, rests: this.sort.rests, acts: this.sort.acts,
       water: this.water, inWater: this.groundFn ? this.inWater(this.groundFn) : false, scene: this.scene, foe: this.foe?.id ?? null, parts: this.parts(), why: this.why, pieces: this.piecesShown(), headYaw: this.headYaw(), y: Math.round(this.root.position.y * 100) / 100, feet: this.groundFn ? this.feet(this.groundFn) : null, needs: this.mind.now(), action: this.task ? this.task.kind : this.mind.action, thinks: this.thinks(), log: this.mind.log.slice(-40),
+      behave: { sheet: this.sheet?.id ?? null, habitat: this.sheet?.habitat ?? null, stop: this.patrol?.at ?? null, stops: this.patrol?.stops.length ?? 0, home: this.patrol ? [...this.patrol.home] : null, wet: Math.round((this.drips?.wetness ?? 0) * 100) / 100, drops: this.drips?.count ?? 0, shed: this.drips?.shed ?? 0, ragdoll: this.rag ? (this.rag.settled ? "settled" : "falling") : this.ragging ? "loading" : null },
     };
   }
 
   dispose() {
+    this.rag?.undo(); this.drips?.dispose();
     this.breath.dispose(this.id);
     this.scenery.dispose();
     this.unflash();

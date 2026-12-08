@@ -11,6 +11,7 @@ import { natureOf } from "@/features/creatures/mind";
 import { savedSize } from "@/features/creatures/sizes";
 import { separate, spots, type Body } from "@/features/creatures/herd";
 import { ModelStage } from "../viewer";
+import { preyFieldOf } from "@/features/creatures/prey";
 
 
 /**
@@ -102,12 +103,26 @@ export function sandboxOthers(this: ModelStage): Other[] {
   const hunter = (key: string, name: string, r: number) => { let h = this.hunterOf.get(key); if (h === undefined) { h = natureOf(name, r).hunter; this.hunterOf.set(key, h); } return h; };
   if (w) { const n = w.look.name || "main"; out.push({ id: "main", name: n, at: w.base.clone(), radius: this.mainR * this.sized, dead: this.status.dead, hunter: hunter("main:" + n, n, this.mainR) }); }
   for (const g of this.guests) out.push({ id: g.id, name: g.name, at: g.base.clone(), radius: g.radius, dead: g.status.dead, hunter: hunter(g.id + g.url, g.name + " " + g.url, g.radius) });
+  /* 🦖 BEHAVE: the prey animals set out for the hunters (`prey.ts`). */
+  out.push(...preyFieldOf(this.scene).others());
   return out;
+}
+
+/** 🦖 BEHAVE: the prey animals: set out by each hunter's sheet (about once a second), then they graze, run and fall. */
+export function stepPrey(this: ModelStage, dt: number) {
+  const pf = preyFieldOf(this.scene), gen = this.gen;
+  if (!gen) return;
+  const world = { ground: (x: number, z: number) => this.groundAt(x, z), water: (x: number, z: number) => gen.waterAt(x, z) };
+  const w = this.world;
+  const hunters = [...(w ? [{ id: "main", name: w.look.name || "main", at: w.base, radius: this.mainR * this.sized, dead: this.status.dead }] : []), ...this.guests.map((g) => ({ id: g.id, name: g.name + " " + g.url, at: g.base, radius: g.radius, dead: g.status.dead }))];
+  if (!pf.list.length || Math.random() < dt) pf.sync(hunters, world);
+  pf.step(dt, world, hunters);
 }
 
 
 export function stepGuests(this: ModelStage, dt: number) {
   const ground = (x: number, z: number) => this.groundAt(x, z);
+  stepPrey.call(this, dt);
   this.othersNow = this.sandboxOthers();
   const led = this.followId === "main" ? null : this.guest(this.followId);
   const from = led ? led.base.clone() : null;

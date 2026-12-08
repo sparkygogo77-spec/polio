@@ -1,0 +1,30 @@
+{
+  "commit": "lane",
+  "at": "2026-12-08T03:30:00Z",
+  "added": [
+    {
+      "words": "Sandbox creatures live by a short researched behaviour sheet: the T-rex patrols a round of stops and comes back to its nest, rests only when tired, and hunts duckbills set out for it; crabs, the kraken, the spider, sharks, mammoths and crocs have their own",
+      "where": "[data-behave-sheet]",
+      "in": "Builder → a creature's sandbox → the behaviour pane, under its thoughts",
+      "explain": "Open the folded line to read the sheet and its sources. Hunters get a few prey animals round them (duckbills, fish, clams, beetles) that graze, run and can be killed."
+    },
+    {
+      "words": "A crab, the kraken or a shark never leaves the water, whatever folder its model came from",
+      "where": "[data-behave-sheet]",
+      "in": "Builder → a creature's sandbox",
+      "explain": "Its sheet says it lives in water: it is only ever sent where the water is deep enough, and turns back at the shore."
+    },
+    {
+      "words": "A creature that dies goes limp and falls by physics: its parts drop loose from the pose it died in and settle on the ground (or sink in water)",
+      "where": "[data-behave-sheet]",
+      "in": "Builder → a creature's sandbox → Dying, or kill it in a fight",
+      "explain": "Each part of its model becomes a jointed physics body for a few seconds, then it lies still where it fell."
+    },
+    {
+      "words": "Water runs off a creature as it comes out of the water: drops fall from its wet sides for a few seconds until it dries",
+      "where": "[data-behave-sheet]",
+      "in": "Builder → a sandbox with water → walk or swim a creature out of it"
+    }
+  ],
+  "removed": []
+}
