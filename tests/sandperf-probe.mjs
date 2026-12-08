@@ -118,6 +118,21 @@ async function measure(label, { page, cdp }, extra) {
     for (const s of profile.samples) { const n = byId.get(s); const cf = n.callFrame; const k = `${cf.functionName || "(anon)"} ${cf.url.split("/").slice(-2).join("/").split("?")[0]}:${cf.lineNumber + 1}`; self.set(k, (self.get(k) ?? 0) + dt); }
     const top = [...self].sort((a, b) => b[1] - a[1]).slice(0, 30).map(([k, v]) => `${(v / Math.max(1, ticks.length)).toFixed(2)}ms/frame ${k}`);
     console.log(JSON.stringify({ profile: label, top }));
+    /* ⚡ SANDPERF2: who calls updateMatrixWorld (its whole time, children included, by the first caller outside three). */
+    const kids = new Map(profile.nodes.map((n) => [n.id, n.children ?? []]));
+    const parent = new Map(); for (const n of profile.nodes) for (const c of n.children ?? []) parent.set(c, n.id);
+    const hits = new Map(); for (const s of profile.samples) hits.set(s, (hits.get(s) ?? 0) + 1);
+    const total = (id) => (hits.get(id) ?? 0) + kids.get(id).reduce((a, c) => a + total(c), 0);
+    const umw = new Map();
+    for (const n of profile.nodes) {
+      if (n.callFrame.functionName !== "updateMatrixWorld") continue;
+      let p = parent.get(n.id); if (p && byId.get(p).callFrame.functionName === "updateMatrixWorld") continue;
+      while (p && /three\.core|three\.module/.test(byId.get(p).callFrame.url)) p = parent.get(p);
+      const cf = p ? byId.get(p).callFrame : { functionName: "?", url: "", lineNumber: -1 };
+      const k = `${cf.functionName || "(anon)"} ${cf.url.split("/").slice(-2).join("/").split("?")[0]}:${cf.lineNumber + 1}`;
+      umw.set(k, (umw.get(k) ?? 0) + total(n.id) * dt);
+    }
+    console.log(JSON.stringify({ updateMatrixWorldBy: label, top: [...umw].sort((a, b) => b[1] - a[1]).slice(0, 15).map(([k, v]) => `${(v / Math.max(1, ticks.length)).toFixed(2)}ms/frame ${k}`) }));
   }
   const gaps = ticks.slice(1).map((t, i) => t[0] - ticks[i][0]);
   const drawn = ticks.filter((t) => t[1] > 0);
