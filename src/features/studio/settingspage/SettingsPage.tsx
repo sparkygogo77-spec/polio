@@ -16,6 +16,8 @@
 import * as React from "react";
 import { ToggleGroup } from "radix-ui";
 import { ChevronDown, SlidersHorizontal } from "lucide-react";
+import { useSettingValue } from "@/core/settings/useSetting";
+import { HIDE_DRAW } from "@/features/agents/gen";
 import { cn } from "@/core/lib/cn";
 import { play } from "@/core/audio/engine";
 import { HEAD_FONT } from "@/features/agents/panel/PanePolish";
@@ -48,10 +50,12 @@ ${GROUP.split(", ").map((g) => `${g}::before`).join(", ")}{content:"";position:a
 function GroupKeys({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const lit = tabOf(value);
   const iface = useInterfaceOpen();
+  /* 🎞 GENFEED: Draw is phased out for the chats' pane feeds, behind a switch (Settings › Behaviour, or the command "Draw: bring it back"). */
+  const hideDraw = useSettingValue<boolean>(HIDE_DRAW) !== false;
   return (
     <ToggleGroup.Root type="single" value={lit} onValueChange={(v) => { if (!v) return; play("select"); onChange(v); }}
       aria-label="Side panel" data-side-tabs="" data-settings-keys="" className="mt-1.5">
-      {SIDE_TABS.filter((t) => !iface || !SITE_ONLY_TABS.includes(t.value)).map((t) => (
+      {SIDE_TABS.filter((t) => (!iface || !SITE_ONLY_TABS.includes(t.value)) && !(hideDraw && t.value === "pictures")).map((t) => (
         <ToggleGroup.Item key={t.value} value={t.value} title={t.label} aria-label={t.label} data-side-tab={t.value}
           className={cn(
             "tactile flex h-9 min-w-0 flex-col items-center justify-center gap-0.5 rounded-md border px-0.5 [&_svg]:size-3.5 [&_svg]:shrink-0",

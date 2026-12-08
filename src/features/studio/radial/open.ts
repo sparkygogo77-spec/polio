@@ -2,6 +2,7 @@ import * as React from "react";
 import { useStudio } from "../board/store";
 import { BOARD_R, GREEN_RINGS } from "../menuGeometry";
 import { TRAY_DROP, SlotId } from "./choices";
+import { clearSpot } from "./clearSpot";
 
 /**
  * `seq` counts openings, not moves. Right-clicking somewhere else — a
@@ -78,9 +79,20 @@ export function keepOnScreen(x: number, y: number): [number, number] {
   ];
 }
 
+/** How far the wheel reaches from its middle, at its widest level (the square's corners can turn to any side). */
+export function wheelSpread(): number {
+  return useStudio.getState().menuShape === "square" ? GREEN_RINGS.reach * Math.SQRT2 : GREEN_RINGS.reach;
+}
 /** Open the wheel about a part or the page. `at` is the same spot in canvas space, where the page's Add lands a part. */
 export function openRadial(nodeId: string, x: number, y: number, at: { x: number; y: number } | null = null, slot: SlotId | null = null) {
-  const [px, py] = keepOnScreen(x, y);
+  let sx = x, sy = y;
+  const el = typeof document !== "undefined" && nodeId ? document.querySelector(`[data-node-id="${CSS.escape(nodeId)}"]`) : null;
+  if (el) {
+    const R = wheelSpread() + 4;
+    const below = Math.max(R, BOARD_R + TRAY_DROP + 28);
+    [sx, sy] = clearSpot({ x, y }, el.getBoundingClientRect(), el.closest("[data-frame]")?.getBoundingClientRect() ?? null, R, { w: window.innerWidth, h: window.innerHeight, below });
+  }
+  const [px, py] = keepOnScreen(sx, sy);
   current = { nodeId, x: px, y: py, seq: ++opened, hand: { x, y }, at, slot };
   openedAt = performance.now();
   listeners.forEach((l) => l(current));

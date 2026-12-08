@@ -1,0 +1,75 @@
+import { NextResponse } from "next/server";
+import { keyFor } from "@/app/api/keyFor";
+import { allowed, outputsOf } from "@/features/agents/gen/genCore";
+
+/**
+ * 🎞 GENFEED: one sample a chat asked for, run on Replicate with the key from Keys.
+ *
+ * The key rides on this call only (`x-replicate-key`, `keyFor.ts`), is used for the call and nothing else, never
+ * stored, logged or echoed. A chat never reaches this route: the Builder calls it when J presses Run in the chat's
+ * pane. Short calls only (start, look, stop), so a slow video never holds a function open: the pane asks again.
+ *
+ *   POST { start: { model, input } }  → { ok, id }          only a model on the GENFEED list (genCore.ts)
+ *   POST { look: id }                 → { ok, status, outputs, error?, seconds? }
+ *   POST { stop: id }                 → { ok }
+ */
+export const runtime = "nodejs";
+export const maxDuration = 30;
+
+const API = "https://api.replicate.com/v1";
+const ID = /^[a-z0-9]{8,64}$/i;
+const versions = new Map<string, string>();
+
+const scrub = (s: string, key: string) => s.split(key).join("…").slice(0, 300);
+
+async function call(key: string, path: string, init?: RequestInit) {
+  const r = await fetch(`${API}${path}`, { ...init, headers: { authorization: `Bearer ${key}`, "content-type": "application/json", ...(init?.headers ?? {}) }, cache: "no-store" });
+  const body = (await r.json().catch(() => ({}))) as Record<string, unknown>;
+  return { status: r.status, body };
+}
+
+/** An official model takes `/models/<slug>/predictions`; a community one needs its newest version. */
+async function start(key: string, slug: string, input: Record<string, unknown>) {
+  const known = versions.get(slug);
+  if (!known) {
+    const r = await call(key, `/models/${slug}/predictions`, { method: "POST", body: JSON.stringify({ input }) });
+    if (r.status !== 404) return r;
+    const m = await call(key, `/models/${slug}`);
+    const v = (m.body.latest_version as { id?: string } | undefined)?.id;
+    if (!v) return r;
+    versions.set(slug, v);
+  }
+  return call(key, `/predictions`, { method: "POST", body: JSON.stringify({ version: versions.get(slug), input }) });
+}
+
+export async function POST(request: Request) {
+  const picked = keyFor(request, "x-replicate-key");
+  if (!picked) return NextResponse.json({ ok: false, reason: "no-key", message: "No Replicate key: add it in Keys (top bar)." });
+  const key = picked.key;
+  let b: Record<string, unknown>;
+  try { b = (await request.json()) as Record<string, unknown>; } catch { return NextResponse.json({ ok: false, reason: "bad-request" }, { status: 400 }); }
+  try {
+    if (b.start && typeof b.start === "object") {
+      const { model, input } = b.start as { model?: unknown; input?: unknown };
+      if (typeof model !== "string" || !allowed(model)) return NextResponse.json({ ok: false, reason: "model", message: "That model is not on the list a chat may ask for." }, { status: 400 });
+      if (!input || typeof input !== "object") return NextResponse.json({ ok: false, reason: "bad-request" }, { status: 400 });
+      const r = await start(key, model, input as Record<string, unknown>);
+      const id = typeof r.body.id === "string" ? r.body.id : "";
+      if (!id) return NextResponse.json({ ok: false, reason: r.status === 429 ? "busy" : "failed", message: scrub(String(r.body.detail ?? r.body.title ?? `Replicate said ${r.status}`), key) });
+      return NextResponse.json({ ok: true, id });
+    }
+    if (typeof b.look === "string" && ID.test(b.look)) {
+      const r = await call(key, `/predictions/${b.look}`);
+      const status = String(r.body.status ?? "unknown");
+      const metrics = r.body.metrics as { predict_time?: number } | undefined;
+      return NextResponse.json({ ok: true, status, outputs: status === "succeeded" ? outputsOf(r.body.output) : [], error: r.body.error ? scrub(String(r.body.error), key) : undefined, seconds: metrics?.predict_time });
+    }
+    if (typeof b.stop === "string" && ID.test(b.stop)) {
+      await call(key, `/predictions/${b.stop}/cancel`, { method: "POST" });
+      return NextResponse.json({ ok: true });
+    }
+  } catch (e) {
+    return NextResponse.json({ ok: false, reason: "failed", message: scrub(e instanceof Error ? e.message : "unknown", key) });
+  }
+  return NextResponse.json({ ok: false, reason: "bad-request" }, { status: 400 });
+}

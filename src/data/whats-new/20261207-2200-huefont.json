@@ -1,0 +1,36 @@
+{
+  "commit": "lane",
+  "at": "2026-12-07T22:00:00Z",
+  "added": [
+    {
+      "words": "Hue, font, size and align made on an Interface board now show on that board's copy at once; the live C-Panel takes them only when you press Confirm on the bar that appears",
+      "where": "[data-huefont-confirm]",
+      "open": [
+        "[data-agents-key]"
+      ],
+      "in": "Builder → an Interface board with a C-Panel piece → right-click a part → Looks or Font",
+      "explain": "Every font family on the wheel works now; before, only Serif and Monospace reached the live part."
+    },
+    {
+      "words": "Right-click a C-Panel part and a settings board opens beside the C-Panel: a colour spectrum, 500 fonts to search (each loads when you see it), size, weight and align",
+      "where": "[data-huefont-board]",
+      "open": [
+        "[data-agents-key]"
+      ],
+      "in": "Builder → the Agents key (the C-Panel) → right-click a line, a pane name or a question",
+      "explain": "It stays open beside your work until you close it or press Esc."
+    },
+    {
+      "words": "The green level of the right-click wheel is cut the same size as the blue one, and the wheel opens clear of the part you right-clicked, outside the board's edge when there is room",
+      "where": "[data-radial]",
+      "open": [],
+      "in": "Builder → right-click any part on a board",
+      "explain": "Where there is no room outside the board it opens beside the part instead."
+    }
+  ],
+  "removed": [
+    {
+      "words": "The chat panes' Aa text key (size, font, yours and the chat's): its settings are on the right-click settings board"
+    }
+  ]
+}
