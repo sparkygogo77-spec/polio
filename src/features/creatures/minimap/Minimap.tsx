@@ -55,7 +55,9 @@ function useGround(world: MapWorld | null): string | null {
   return pic && pic.key === key ? pic.src : null;
 }
 
-export function Minimap({ stage, urls, onPick, style }: { stage: () => ModelStage | null; urls: Record<string, string>; onPick?: (id: string) => void; style?: React.CSSProperties }) {
+export function Minimap({ stage, urls, onPick, style, side }: { stage: () => ModelStage | null; urls: Record<string, string>; onPick?: (id: string) => void; style?: React.CSSProperties; side?: number }) {
+  /* 🧊 ONESANDBOX: the map drawn `side` px across (its own units stay SIZE, so it only scales). */
+  const px = Math.max(SIZE, Math.round(side ?? SIZE));
   const [saved, setSaved] = React.useState<Saved>(() => readSaved());
   const [now, setNow] = React.useState<ReturnType<typeof minimapNow>>(null);
   const icons = useIcons(urls);
@@ -135,7 +137,7 @@ export function Minimap({ stage, urls, onPick, style }: { stage: () => ModelStag
 
   return (
     <aside data-minimap="" data-minimap-open={saved.open ? "" : undefined} data-minimap-king={king ?? ""} aria-label="Who rules the area" className="absolute flex flex-col gap-1 rounded-lg"
-      style={{ padding: 6, width: saved.open ? SIZE + 12 : undefined, background: "rgba(10,8,26,.78)", border: `1px solid ${EDGE}`, boxShadow: "0 0 10px rgba(127,212,255,.12)", color: INK, font: "500 10.5px Inter, system-ui, sans-serif", zIndex: 3, ...style }}
+      style={{ padding: 6, width: saved.open ? px + 12 : undefined, background: "rgba(10,8,26,.78)", border: `1px solid ${EDGE}`, boxShadow: "0 0 10px rgba(127,212,255,.12)", color: INK, font: "500 10.5px Inter, system-ui, sans-serif", zIndex: 3, ...style }}
       onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
       <header className="flex items-center gap-1">
         <button type="button" data-minimap-fold="" aria-expanded={saved.open} title={saved.open ? "Fold the map" : "Who rules the area: open the map"} onClick={() => flip("open")}
@@ -152,7 +154,7 @@ export function Minimap({ stage, urls, onPick, style }: { stage: () => ModelStag
         ) : null}
       </header>
       {saved.open ? <>
-        <svg data-minimap-map="" data-minimap-up={v0.heading.toFixed(4)} width={SIZE} height={SIZE} viewBox={`0 0 ${SIZE} ${SIZE}`} style={{ display: "block", borderRadius: 6, background: "rgba(0,0,0,.35)", overflow: "hidden" }}>
+        <svg data-minimap-map="" data-minimap-up={v0.heading.toFixed(4)} width={px} height={px} data-minimap-side={px} viewBox={`0 0 ${SIZE} ${SIZE}`} style={{ display: "block", borderRadius: 6, background: "rgba(0,0,0,.35)", overflow: "hidden" }}>
           {/* The world, turned so the way you look is up: the real blocks from above, then who rules each patch over them. */}
           <g ref={worldG} data-minimap-world="" transform={matrixOf(v0)}>
             {rect && ground ? <image data-minimap-blocks="" href={ground} x={rect.x0} y={rect.z0} width={rect.x1 - rect.x0} height={rect.z1 - rect.z0} preserveAspectRatio="none" style={{ imageRendering: "pixelated" }} /> : null}

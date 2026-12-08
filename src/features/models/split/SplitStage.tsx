@@ -9,7 +9,7 @@
 import * as React from "react";
 import { Box, Link2, Unlink2, X } from "lucide-react";
 import { setLinked, useCompare } from "./compare";
-import { bringToCentre, centreOf, closeColumn, cycleColumns, focusOf, moveDivider, useFloatModels, type Column } from "../float/store";
+import { bringToCentre, centreOf, closeColumn, cycleColumns, focusOf, isSandbox, moveDivider, useFloatModels, type Column } from "../float/store";
 import { CloseMenu } from "./CloseMenu";
 import { ringShown, ringSpot, ringStyle, ringWheel, useRingKeys } from "@/core/ui/focusRing";
 import { pick, usePicked } from "./picked";
@@ -122,7 +122,7 @@ export function SplitStage({ onHost }: { onHost: (id: string, el: HTMLDivElement
                     {linked ? <Link2 style={{ width: 12, height: 12 }} /> : <Unlink2 style={{ width: 12, height: 12 }} />}{linked ? "In step" : "Apart"}
                   </button>
                 ) : null}
-                <CloseMenu label={many ? `Close ${name}` : "Close, back to the board"} color={INK} onClose={() => closeColumn(i)}
+                <CloseMenu label={many || (c.kind === "model" && isSandbox(models.find((m) => m.id === c.id) ?? {})) ? `Close ${name}` : "Close, back to the board"} color={INK} onClose={() => closeColumn(i)} one={c.kind === "model"}
                   item={{ "data-split-close": String(i), ...(c.kind === "model" ? { "data-float-unfocus": "" } : {}) }} />
               </header>
               {ring && far && ringShown(spot) && c.kind !== "model" ? (
