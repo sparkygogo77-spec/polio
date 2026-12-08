@@ -7,6 +7,7 @@
  * Previous / Next through every open question, one at a time. The board shows the option big (the strip across it).
  */
 import React from "react";
+import { useDraft } from "@/features/agents/park/promptPictures";
 import { useTextZoom } from "../inbox/BoardLookBar";
 import type { Slide } from "../manager";
 import { optionsOf } from "../RoundSwap";
@@ -65,7 +66,7 @@ function OneQuestion({ s, at, onBoard, tone, onShow, onChoose, onTweak, onDone, 
   const [busy, setBusy] = React.useState(false);
   /* 💬 QHUB5 Part 2: the letter pressed here (a question with no pictures has no big view to say which one is in view), and J's own words as the answer. */
   const [sel, setSel] = React.useState<string | null>(null);
-  const [own, setOwn] = React.useState("");
+  const [own, setOwn] = useDraft(`chatq:${s.id}`);
   const [tweakOn, setTweakOn] = React.useState(false);
   const ownRef = React.useRef<HTMLInputElement>(null);
   /* 💬 QHUB4 Part 2 (J, 29 Nov: "make it multi selectable"): a question takes more than one pick; Send answers with all. */

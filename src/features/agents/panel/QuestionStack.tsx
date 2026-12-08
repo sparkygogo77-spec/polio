@@ -8,6 +8,7 @@
  */
 import * as React from "react";
 import { SendHorizontal, Trash2 } from "lucide-react";
+import { useDraft } from "@/features/agents/park/promptPictures";
 import { useBoardLook } from "../inbox/BoardLookBar";
 import { sizesOf } from "../inbox/qboardLook";
 import { SHOWN_OPTIONS, flipPick, judgedOf, picksWords, scrapWords, type Judge, type Judged } from "../../hub/askState";
@@ -35,7 +36,7 @@ function Box({ b, j, hot, open, onHot, onOpenOne, onChoose, onScrap }: { b: QBox
   const [at, setAt] = React.useState<string | null>(null);
   const [picks, setPicks] = React.useState<string[]>([]);
   const [more, setMore] = React.useState(false);
-  const [own, setOwn] = React.useState("");
+  const [own, setOwn] = useDraft(`qbox:${b.id}`);
   const [scrap, setScrap] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [said, setSaid] = React.useState("");

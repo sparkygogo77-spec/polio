@@ -15,6 +15,7 @@
  * new options goes to `POST /lanes/ask`.
  */
 import * as React from "react";
+import { useDraft } from "@/features/agents/park/promptPictures";
 import { ANSWER_URL, ASK_URL } from "../Decisions";
 import { STATE_COLOUR, ageOf, carriedWords, isMultiSet, pictureKind, pictureUrl, whenOf, type Decision, type PictureRound } from "../lanes";
 import { SafePicture, hoverTake } from "../RoundSwap";
@@ -136,7 +137,7 @@ export function QuestionCard({ d, who, colour, now, onAnswered, base = "", onPic
   const full = look.detail === "full" || more;
   const [busy, setBusy] = React.useState(false);
   const [said, setSaid] = React.useState("");
-  const [text, setText] = React.useState("");
+  const [text, setText] = useDraft(`inbox:${d.id}`);
   const [tweak, setTweak] = React.useState(false);
   const [askedFor, setAskedFor] = React.useState(d.ask);
   /* 📄 PAPERVIEW2 (J picked 3 of 4 on modelbench-q1 and one arrived): a question takes several unless it says `multi: false`. */

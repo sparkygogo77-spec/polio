@@ -9,6 +9,7 @@ import { ChevronDown } from "lucide-react";
 import { keepScene, sceneToHelper, scenesFromHelper, useSandbox } from "./sandbox";
 import { sendText, type SceneEntry } from "./scenefile";
 import { postPress } from "@/features/markup/MarkupLayer";
+import { useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)";
 const box = { height: 22, color: INK, background: "rgba(255,255,255,.06)", border: `1px solid ${EDGE}`, font: "inherit" } as const;
@@ -23,7 +24,7 @@ export function SceneHead({ count, snap }: { count: number; snap?: () => void })
   const [typed, setTyped] = React.useState(name);
   const [menu, setMenu] = React.useState<null | "menu" | "save" | "open" | "send">(null);
   const [list, setList] = React.useState<SceneEntry[]>([]);
-  const [words, setWords] = React.useState("");
+  const [words, setWords] = useDraft(`scene:${sceneId}`);
   const [said, setSaid] = React.useState("");
   React.useEffect(() => { setTyped(name); }, [name]);
   React.useEffect(() => { setSaid(""); }, [sceneId]);
@@ -47,14 +48,15 @@ export function SceneHead({ count, snap }: { count: number; snap?: () => void })
     setMenu(null);
     setSaid(sc ? `Saved as "${sc.name}".` : "Not saved: no sandbox here.");
   };
+  const pp = usePromptPictures(words, setWords, `scene:${sceneId}`);
   const send = async () => {
     snap?.();
     const sc = useSandbox.getState().scene();
     if (!sc) return;
     sceneToHelper(sc);
     setSaid("Sending…");
-    const r = await postPress({ kind: "say", target: "coordinator", text: sendText(sc, words) });
-    if (r) setSaid(r); else { setWords(""); setMenu(null); setSaid(`Sent "${sc.name}" to the coordinator.`); }
+    const r = await postPress(pp.press({ kind: "say", target: "coordinator", text: sendText(sc, words) }) as never);
+    if (r) setSaid(r); else { setWords(""); pp.clear(); setMenu(null); setSaid(`Sent "${sc.name}" to the coordinator.`); }
   };
   return (
     <div data-scene-head={sceneId ?? ""} className="flex min-w-0 flex-col gap-1" style={{ flex: "1 1 auto" }}>
@@ -95,13 +97,14 @@ export function SceneHead({ count, snap }: { count: number; snap?: () => void })
         </div>
       ) : null}
       {menu === "send" ? (
-        <form className="flex items-end gap-1" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+        <form className="flex items-end gap-1" onSubmit={(e) => { e.preventDefault(); void send(); }} {...pp.field}>
           <textarea data-scene-send-words="" rows={2} value={words} placeholder="Your words with this sandbox…" onChange={(e) => setWords(e.target.value)}
             onKeyDown={(e) => { stop(e); if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }}
             className="min-w-0 flex-1 resize-y rounded-md" style={{ padding: "3px 6px", color: INK, background: "rgba(255,255,255,.06)", border: `1px solid ${EDGE}`, font: "inherit" }} />
           <button type="submit" data-scene-send-go="" className="tactile rounded-md px-2" style={{ ...box, height: 26, color: "#04121c", background: "#7fd4ff", border: 0, fontWeight: 800 }}>Send</button>
         </form>
       ) : null}
+      {menu === "send" ? pp.row : null}
       {said ? <span data-scene-said="" style={{ color: DIM }}>{said}</span> : null}
     </div>
   );

@@ -5,6 +5,7 @@
  * Folded under it: a task to give it (a brief, a $ cap, steps, Start) and ⚙ its look and settings.
  */
 import * as React from "react";
+import { useDraft } from "@/features/agents/park/promptPictures";
 import {
   clock, frameUrl, KIND_MARK, lookOf, money, postExt, SIZE_W, STATE_COLOUR, STATE_WORDS, stepShare, tokens, useExt, useLooks, waitWords,
   type ExtAgent, type Look,
@@ -102,7 +103,7 @@ function Log({ a, colour }: { a: ExtAgent; colour: string }) {
 
 /** One line to talk to it, like the coordinator's terminal: a blinking cursor, Enter sends. */
 function SayLine({ a, colour, onSaid }: { a: ExtAgent; colour: string; onSaid: (s: string) => void }) {
-  const [text, setText] = React.useState("");
+  const [text, setText] = useDraft(`ext:${a.agent}`);
   const [busy, setBusy] = React.useState(false);
   const send = async () => {
     const t = text.trim();
@@ -125,7 +126,7 @@ function SayLine({ a, colour, onSaid }: { a: ExtAgent; colour: string; onSaid: (
 function TaskBox({ a, colour, onSaid }: { a: ExtAgent; colour: string; onSaid: (s: string) => void }) {
   const briefs = useExt((s) => s.briefs);
   const [pick, setPick] = React.useState("");
-  const [typed, setTyped] = React.useState("");
+  const [typed, setTyped] = useDraft(`ext:${a.agent}:brief`);
   const [cap, setCap] = React.useState(String(a.settings.capUSD ?? 2));
   const [steps, setSteps] = React.useState(String(a.settings.steps ?? 40));
   const [busy, setBusy] = React.useState(false);

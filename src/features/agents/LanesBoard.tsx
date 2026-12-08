@@ -22,6 +22,7 @@
  * filter: a filter on something that moves repaints every frame on the CPU.
  */
 import * as React from "react";
+import { useDraft } from "@/features/agents/park/promptPictures";
 import { MERGE_COLOUR, type MergeLook } from "./panel/merge";
 import { Archive, ChevronDown, ChevronUp, Sliders } from "lucide-react";
 import { openQuestion, setDockTab, useAgents } from "./store";
@@ -826,7 +827,7 @@ function ChatPanel({ chat, coord, retired, revived, onRevive, questions, priv, n
 }
 
 function ChatBody({ chat, questions, priv, now, said, onSaid }: { chat: LaneChat; questions: Decision[]; priv: boolean; now: number; said: string; onSaid: (s: string) => void }) {
-  const [text, setText] = React.useState("");
+  const [text, setText] = useDraft(`lanes:${chat.id}`);
   const link = chatLink(chat.id);
   const send = async () => {
     const words = text.trim();
