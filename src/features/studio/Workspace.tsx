@@ -20,6 +20,7 @@
  */
 import * as React from "react";
 import { useGround } from "./ground";
+import { backdropColour, useBackdrop } from "@/core/ui-state/backdrop";
 
 /**
  * How far back the weather sits here.
@@ -34,6 +35,13 @@ import { useGround } from "./ground";
 const DIM = 0.5;
 
 export function Workspace() {
+  const flat = useBackdrop(backdropColour);
+  /* ❓ PANEQ: off or plain: one still colour, and the weather is not drawn at all. */
+  if (flat) return <div data-workspace-ground="flat" aria-hidden className="pointer-events-none absolute inset-0" style={{ background: flat }} />;
+  return <Nebula />;
+}
+
+function Nebula() {
   const host = React.useRef<HTMLDivElement>(null);
   const cloud = React.useRef<HTMLDivElement>(null);
   const spark = React.useRef<HTMLCanvasElement>(null);
