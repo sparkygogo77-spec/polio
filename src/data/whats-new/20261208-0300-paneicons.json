@@ -1,0 +1,21 @@
+{
+  "commit": "lane",
+  "at": "2026-12-08T03:00:00Z",
+  "added": [
+    {
+      "words": "Every chat's status line shows its kits as icons right after the folder; hover one for the kit's sentence, press it to open the chat's kit map inside its own pane",
+      "where": "[data-kit-icons]",
+      "open": [],
+      "in": "Coordinator panel: each chat's status line",
+      "explain": "The map lists the rules every chat keeps, then its kit, then its add-ons, with what each does; All kits opens the Kits page there. Esc or the X closes it."
+    },
+    {
+      "words": "The orbit's count is the chats its rings draw (working or waiting on you), not every chat; with none, the orbit folds away and comes back by itself when a chat works",
+      "where": "[data-agents-orbit-press]",
+      "open": [],
+      "in": "Coordinator panel: the orbit button at the top right",
+      "explain": "A press on the button still shows an empty orbit until the next press; your kept open or shut choice is left as it was."
+    }
+  ],
+  "removed": []
+}
