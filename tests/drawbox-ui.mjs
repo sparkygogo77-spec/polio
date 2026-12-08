@@ -14,7 +14,9 @@ const BASE = (process.argv[2] ?? "http://localhost:3644").replace(/\/$/, "");
 let pass = 0, fail = 0;
 const check = (name, cond, info = "") => { if (process.env.STEP) console.log("step", name); if (cond) { pass++; console.log(`ok - ${name}`); } else { fail++; console.log(`not ok - ${name} ${info}`); } };
 
+const t0 = Date.now(); const log = (w) => process.env.STEP && console.log(((Date.now() - t0) / 1000).toFixed(1), w);
 const browser = await chromium.launch();
+log("launched");
 const page = await browser.newPage({ viewport: { width: 1400, height: 860 } });
 page.setDefaultTimeout(30_000);
 const sent = [];
@@ -26,16 +28,16 @@ await page.route("http://127.0.0.1:47821/**", async (route) => {
 });
 try {
   await page.goto(`${BASE}/api/version`, { waitUntil: "load", timeout: 300_000 });
-  await seedBoard(page, readBoard("pst"));
+  log("version"); await seedBoard(page, readBoard("pst")); log("seeded");
   await page.evaluate(() => { try { localStorage.removeItem("polio.drawbox.v1"); } catch { /* fresh */ } });
   await page.goto(`${BASE}/builder`, { waitUntil: "load", timeout: 300_000 });
-  await page.evaluate(() => window.__home?.leave?.());
+  log("builder"); await page.evaluate(() => { window.__home?.leave?.(); }); log("left home");
   const button = page.locator("[data-drawbox-button]").first();
   await button.waitFor({ state: "attached", timeout: 120_000 });
   /* At narrower widths the Builder's tools sit in the top bar's More menu, Mark up's pencil with them. */
   if (!(await button.isVisible())) await page.locator("[data-topbar-more-toggle]").first().click();
   check("the Draw a box button is in the top bar beside Mark up", await button.isVisible() && Math.abs((await button.boundingBox()).y - (await page.locator("[data-markup-button]").first().boundingBox()).y) < 4);
-  await button.click();
+  await button.click(); log("tool on");
   await page.locator('[data-drawbox-layer="on"]').waitFor({ timeout: 10_000 });
 
   /* 1. Centre-out drag. */
