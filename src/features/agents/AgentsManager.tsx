@@ -139,6 +139,7 @@ import { VerdictButtons } from "@/features/verdict/VerdictButtons";
 import { pickAnswer } from "@/features/verdict/verdictRules";
 import { SettingsHeadKey } from "@/features/console/settingsKey";
 import { AgeMark, BuildIcons, HEAD_FONT, IconKey, PANE_POLISH_CSS, PcBar, longChip, shortChip, PicturePeek, SolidCube, readPcBarLook, usageOf, type PcBarLook, type PeekPictures } from "./panel/PanePolish";
+import { PaneAdds } from "@/features/whatsnew/PaneAdds";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 /** 🪪 CARD mark 1: the chat's terminal box at most this tall (about ten lines); it scrolls past that. */
@@ -709,6 +710,8 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
           {meta}
         </div>
       ) : <div data-chat-box="shut" className="flex min-w-0 flex-col">{newsLine}</div>}
+      {/* ✨ NEWSHOVER (J, 8 Dec: "whats new updates ... from the chat panes that on hover ... highlights the changed part"). */}
+      <PaneAdds code={chat.code || chat.lane} />
       {/* 🎨 PANERIM (J, 4 Dec: "two icons ... keep the one at the top"): no second icon row; the kit badge after the name is the one. */}
       {card ? (() => {
         const sm = summaryOf(chat);
