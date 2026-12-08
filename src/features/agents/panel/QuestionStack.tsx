@@ -5,6 +5,15 @@
  * question or round, inside the pane of the chat that asked, newest first. No head row, no "+ line", no "Mark answered".
  * The box ends in one terminal line (the question's words are its placeholder; type an answer there), with Send and
  * Scrap all as icons at its right. A press on an option picks it (several OK); 🧊 opens a model take.
+ *
+ * ❓ PANEQ2 (J, 8 Dec):
+ *   · 02:33 / 02:59: no chat name and icon in front of the question ("already obvious"); the box sits with the status
+ *     lines, not as a whole new box; a press on the terminal line opens the question whole, typing shrinks it back.
+ *   · 20:21 picture 3: pointing at a question opens its full view in the workspace (the view he only reached through
+ *     the folder); a press keeps it open, a press again lets it go.
+ *   · 20:30: each question shows its age.
+ *   · 02:28 / 20:28: the pictures a question names show inline, right-aligned, at full size; pink kept, less blue.
+ *   · 17:44 / 20:38: six looks, close to bold (`paneQuestionText.ts` Q_LOOKS), picked by J's round; kept in this browser.
  */
 import * as React from "react";
 import { SendHorizontal, Trash2 } from "lucide-react";
@@ -14,14 +23,36 @@ import { SHOWN_OPTIONS, flipPick, judgedOf, picksWords, scrapWords, type Judge, 
 import { useVerdicts } from "../../verdict/verdictStore";
 import { VerdictButtons } from "../../verdict/VerdictButtons";
 import { sameFile, spawnAsk, useSpawn } from "../../models/spawn";
+import { Q_LOOKS, ageWords, bareQuestion, lookOf, type QLook } from "./paneQuestionText";
 
 export type QOption = { key: string; label: string; desc: string; still: string; take: { name: string; url: string } | null; /** 🦶 GROUNDUP: the clip this option shows. */ clip?: string };
 /** ❓ QFIX2: `old` when its chat is over (done, archived, or its coordinator retired): it folds under "Old chats". */
-export type QBox = { id: string; kind: "question" | "round"; title: string; chat: string; code: string; icon: string; tone: string; at: number; multi: boolean; old?: boolean; options: QOption[] };
+/** ❓ PANEQ2: `words` the question whole (its pictures' names taken out), `pictures` the addresses of the pictures it names. */
+export type QBox = { id: string; kind: "question" | "round"; title: string; chat: string; code: string; icon: string; tone: string; at: number; multi: boolean; old?: boolean; options: QOption[]; words?: string; pictures?: string[] };
 
-const INK = "#f6f1ff", SOFT = "#cfc6e6", PICKED = "#3dffae";
+const SOFT = "#d9cfe8";
 /* ❓ QFIX2 item 8: a take's judgement, as the model view and the round view gave it. */
 const JUDGE: Record<Judge, { mark: string; word: string; tone: string }> = { pick: { mark: "✓", word: "Pick", tone: "#3dffae" }, bad: { mark: "✗", word: "Bad", tone: "#ff8a8a" }, again: { mark: "↻", word: "Try again", tone: "#ffd166" } };
+
+/* ❓ PANEQ2 job 5: the box look, kept in this browser; `?qlook=q3` on the address shows one look (pictures for the round). */
+const LOOK_KEY = "polio.paneq.look";
+const lookSubs = new Set<() => void>();
+function readLook(): string {
+  try { const q = new URLSearchParams(window.location.search).get("qlook"); if (q && Q_LOOKS.some((l) => l.id === q)) return q; return localStorage.getItem(LOOK_KEY) ?? "q1"; } catch { return "q1"; }
+}
+/** Set the question boxes' look (one of Q_LOOKS' ids). */
+export function setQuestionLook(id: string) { try { localStorage.setItem(LOOK_KEY, id); } catch { /* this page only */ } lookSubs.forEach((f) => f()); }
+export function useQuestionLook(): QLook {
+  const id = React.useSyncExternalStore((f) => { lookSubs.add(f); return () => { lookSubs.delete(f); }; }, readLook, () => "q1");
+  return lookOf(id);
+}
+
+/* Ages tick once a minute, all boxes from one clock. */
+function useMinute(): number {
+  const [now, setNow] = React.useState(() => Date.now());
+  React.useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(t); }, []);
+  return now;
+}
 
 /**
  * ❓ QFIX2 (J, 2 Dec 03:14: "every one i hover over changes my answer and clicking does nothing … too many options and
@@ -31,7 +62,7 @@ const JUDGE: Record<Judge, { mark: string; word: string; tone: string }> = { pic
  * show; any more fold under "More (n)". Scrap all (03:19: "I didnt like any of them, it should be a scrap all") closes
  * it with "none of these, try again" and J's optional why.
  */
-function Box({ b, j, hot, open, onHot, onOpenOne, onChoose, onScrap }: { b: QBox; /** ❓ QFIX2 item 8: its takes' judgements from the one store. */ j: Judged; hot: boolean; open: boolean; onHot: (on: boolean) => void; onOpenOne: (key: string) => void; onChoose: (answer: string) => Promise<string>; onScrap: (why: string) => Promise<string> }) {
+function Box({ b, j, hot, open, now, look, onHot, onPin, onOpenOne, onChoose, onScrap }: { b: QBox; /** ❓ QFIX2 item 8: its takes' judgements from the one store. */ j: Judged; hot: boolean; open: boolean; now: number; look: QLook; onHot: (on: boolean) => void; onPin: () => void; onOpenOne: (key: string) => void; onChoose: (answer: string) => Promise<string>; onScrap: (why: string) => Promise<string> }) {
   const [at, setAt] = React.useState<string | null>(null);
   const [picks, setPicks] = React.useState<string[]>([]);
   const [more, setMore] = React.useState(false);
@@ -39,10 +70,16 @@ function Box({ b, j, hot, open, onHot, onOpenOne, onChoose, onScrap }: { b: QBox
   const [scrap, setScrap] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [said, setSaid] = React.useState("");
+  /* ❓ PANEQ2 job 2: a press on the terminal line opens the question whole; typing shrinks it back. */
+  const [wide, setWide] = React.useState(false);
   const z = sizesOf(useBoardLook());
   const keys = b.options.map((x) => x.key);
   const extra = Math.max(0, b.options.length - SHOWN_OPTIONS);
   const shown = more ? b.options : b.options.slice(0, SHOWN_OPTIONS);
+  const bare = bareQuestion(b.words || b.title, b.code);
+  const short = bareQuestion(b.title, b.code);
+  const age = ageWords(b.at, now);
+  const pics = b.pictures ?? [];
   const send = async (go: () => Promise<string>, done: string) => {
     if (busy) return;
     setBusy(true);
@@ -52,15 +89,29 @@ function Box({ b, j, hot, open, onHot, onOpenOne, onChoose, onScrap }: { b: QBox
     if (!r) { setPicks([]); setOwn(""); setScrap(null); }
   };
   const pick = (key: string) => setPicks((p) => flipPick(p, key, keys));
-  const btn = (on: boolean): React.CSSProperties => ({ height: Math.round(z.fs(24)), padding: "0 9px", borderRadius: 6, fontSize: z.fs(11.5), fontWeight: 800, color: on ? "#04121c" : INK, background: on ? "#fff" : "rgba(255,255,255,.1)", border: `1px solid ${on ? "#fff" : "rgba(255,255,255,.26)"}`, cursor: "pointer", textShadow: "none" });
+  const ink = look.option;
+  const btn = (on: boolean): React.CSSProperties => ({ height: Math.round(z.fs(24)), padding: "0 9px", borderRadius: 6, fontSize: z.fs(11.5), fontWeight: 800, color: on ? "#14030f" : ink, background: on ? "#fff" : "rgba(255,255,255,.1)", border: `1px solid ${on ? "#fff" : "rgba(255,255,255,.26)"}`, cursor: "pointer", textShadow: "none" });
   const answer = picksWords(picks.map((k) => k.toUpperCase()));
+  /* The words show whole when the question has no options, or once the terminal line was pressed. */
+  const wordsShown = !b.options.length || wide;
+  /* A hover in the box opens the full view; a press on the box (not on an option, a button or the line) keeps it. */
+  const onBoxClick = (e: React.MouseEvent) => { if ((e.target as HTMLElement).closest("[data-qbox-option],form,button,input,a")) return; onPin(); };
+  const flat = look.id === "q1" || look.id === "q3";
   return (
-    <div data-qbox={b.id} data-qbox-kind={b.kind} data-qbox-chat={b.code} data-qbox-hot={hot ? "1" : "0"} data-qbox-open={open ? "1" : "0"} data-qbox-at={at ?? ""} data-qbox-picks={picks.join(",")} data-qbox-old={b.old ? "1" : "0"}
-      title={b.title} onMouseEnter={() => onHot(true)} onMouseLeave={() => { onHot(false); setAt(null); }}
-      className="flex flex-col gap-1.5 rounded-lg" style={{ padding: 8, background: "rgba(0,0,0,.38)", border: `1px solid ${open ? b.tone : hot ? `${b.tone}aa` : "rgba(255,255,255,.16)"}`, boxShadow: open ? `0 0 10px ${b.tone}66` : "none" }}>
-      {/* A question with no options has only its words to show. */}
-      {b.options.length ? null : <span data-qbox-words="" style={{ fontSize: 12, lineHeight: 1.3, color: "#fff", fontWeight: 700 }}>{b.title}</span>}
-      {j.done ? <span data-qbox-done="" role="status" style={{ fontSize: 11.5, fontWeight: 800, color: PICKED }}>Done: waiting for the chat to make the next grid.</span> : null}
+    <div data-qbox={b.id} data-qbox-kind={b.kind} data-qbox-chat={b.code} data-qbox-hot={hot ? "1" : "0"} data-qbox-open={open ? "1" : "0"} data-qbox-at={at ?? ""} data-qbox-picks={picks.join(",")} data-qbox-old={b.old ? "1" : "0"} data-qbox-look={look.id} data-qbox-wide={wide ? "1" : "0"}
+      title={short} onMouseEnter={() => onHot(true)} onMouseLeave={() => { onHot(false); setAt(null); }} onClick={onBoxClick}
+      className="relative flex flex-col gap-1.5" style={{ padding: look.pad, borderRadius: look.radius, background: look.box, cursor: "pointer",
+        border: flat ? "0" : `1px solid ${open || hot ? look.edgeHot : look.edge}`,
+        borderLeft: flat ? `3px solid ${open ? look.caret : hot ? look.edgeHot : "rgba(255,111,216,.32)"}` : undefined,
+        boxShadow: open ? `0 0 12px ${look.caret}55` : "none" }}>
+      {/* ❓ PANEQ2 job 4: the pictures the question names, inline at the right, full size (a press opens the file). */}
+      {pics.length ? (
+        <div data-qbox-pics={pics.length} className="flex flex-col items-end gap-1">
+          {pics.map((src) => <a key={src} href={src} target="_blank" rel="noreferrer" data-qbox-pic="" onClick={(e) => e.stopPropagation()} style={{ display: "block", maxWidth: "100%", marginLeft: "auto" }}><img src={src} alt="" draggable={false} style={{ display: "block", maxWidth: "100%", height: "auto", borderRadius: 6, border: `1px solid ${look.edgeHot}` }} /></a>)}
+        </div>
+      ) : null}
+      {wordsShown ? <span data-qbox-words="" style={{ fontSize: 12.5, lineHeight: 1.35, color: look.words, fontWeight: look.weight, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{bare}</span> : null}
+      {j.done ? <span data-qbox-done="" role="status" style={{ fontSize: 11.5, fontWeight: 800, color: look.picked }}>Done: waiting for the chat to make the next grid.</span> : null}
       <ul data-qbox-lines={b.options.length} data-qbox-shown={shown.length} className="m-0 flex list-none flex-col gap-1 p-0">
         {shown.map((x) => {
           const on = picks.includes(x.key), lit = at === x.key;
@@ -70,14 +121,14 @@ function Box({ b, j, hot, open, onHot, onOpenOne, onChoose, onScrap }: { b: QBox
               onMouseEnter={() => setAt(x.key)} onClick={() => pick(x.key)}
               onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); e.stopPropagation(); pick(x.key); } }}
               className="flex cursor-pointer select-none items-center gap-2 rounded-md"
-              style={{ padding: "3px 5px", background: on ? "rgba(61,255,174,.16)" : lit ? "rgba(255,255,255,.08)" : "transparent", border: `1px solid ${on ? PICKED : "transparent"}` }}>
-              <span aria-hidden data-qbox-tick={x.key} className="grid shrink-0 place-items-center rounded" style={{ width: 16, height: 16, fontSize: 11, fontWeight: 900, color: "#04140b", background: on ? PICKED : "transparent", border: `1.5px solid ${on ? PICKED : "rgba(255,255,255,.45)"}` }}>{on ? "✓" : ""}</span>
+              style={{ padding: "3px 5px", background: on ? look.pickedBg : lit ? "rgba(255,255,255,.08)" : "transparent", border: `1px solid ${on ? look.picked : "transparent"}` }}>
+              <span aria-hidden data-qbox-tick={x.key} className="grid shrink-0 place-items-center rounded" style={{ width: 16, height: 16, fontSize: 11, fontWeight: 900, color: "#14030f", background: on ? look.picked : "transparent", border: `1.5px solid ${on ? look.picked : "rgba(255,255,255,.45)"}` }}>{on ? "✓" : ""}</span>
               {x.still || x.take ? (
-                <span data-qbox-thumb={x.key} className="relative shrink-0 overflow-hidden rounded" style={{ width: Math.round(z.fs(56)), height: Math.round(z.fs(35)), border: `1px solid ${on ? PICKED : "rgba(255,255,255,.25)"}`, background: "#000" }}>
+                <span data-qbox-thumb={x.key} className="relative shrink-0 overflow-hidden rounded" style={{ width: Math.round(z.fs(56)), height: Math.round(z.fs(35)), border: `1px solid ${on ? look.picked : "rgba(255,255,255,.25)"}`, background: "#000" }}>
                   {x.still ? <img data-qbox-still={x.key} src={x.still} alt="" draggable={false} style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }} /> : null}
                 </span>
               ) : null}
-              <span className="min-w-0 flex-1 truncate" style={{ fontSize: z.fs(12), color: SOFT }}><b data-qbox-letter={x.key} style={{ color: "#fff" }}>{x.key.toUpperCase()}</b> {x.label}</span>
+              <span className="min-w-0 flex-1 truncate" style={{ fontSize: z.fs(12), color: look.id === "q6" ? look.option : SOFT, fontWeight: look.id === "q6" ? 700 : 400 }}><b data-qbox-letter={x.key} style={{ color: look.id === "q6" ? "#000" : "#fff", fontSize: look.id === "q5" ? z.fs(14) : undefined }}>{x.key.toUpperCase()}</b> {x.label}</span>
               {j.marks[x.key] ? <span data-qbox-judged={j.marks[x.key]} title={`You judged it: ${JUDGE[j.marks[x.key]!].word}`} className="shrink-0 rounded" style={{ padding: "1px 5px", fontSize: 10.5, fontWeight: 900, color: "#04140b", background: JUDGE[j.marks[x.key]!].tone }}>{JUDGE[j.marks[x.key]!].mark} {JUDGE[j.marks[x.key]!].word}</span> : null}
               {/* 🦶 GROUNDUP (J: "force the crab to do one of the questions or spawn in a model starting with the animation i clicked on"). */}
               {x.take && x.clip ? <SpawnButton take={x.take} clip={x.clip} k={x.key} label={x.label} style={btn(false)} onOpen={() => onOpenOne(x.key)} /> : null}
@@ -95,10 +146,13 @@ function Box({ b, j, hot, open, onHot, onOpenOne, onChoose, onScrap }: { b: QBox
       ) : null}
       {extra ? <button type="button" data-qbox-more={extra} aria-expanded={more} onClick={() => setMore((m) => !m)} style={{ ...btn(false), alignSelf: "flex-start" }}>{more ? "Fewer" : `More (${extra})`}</button> : null}
       <form data-qbox-controls="" className="flex min-w-0 items-center gap-1" onSubmit={(e) => { e.preventDefault(); if (own.trim()) void send(() => onChoose(own.trim()), "Answered in your words."); else if (picks.length) void send(() => onChoose(answer), `Sent ${answer}.`); }}>
-        <span data-qbox-terminal="" className="flex min-w-0 flex-1 items-center gap-1 rounded-md" style={{ height: 26, padding: "0 8px", border: "1px solid rgba(255,255,255,.22)", background: "rgba(0,0,0,.55)", fontFamily: "ui-monospace, Consolas, monospace" }}>
-          <span aria-hidden style={{ color: PICKED, fontSize: 12, fontWeight: 900 }}>›</span>
-          <input data-qbox-own-words="" aria-label={`Or type your answer to: ${b.title}`} placeholder={b.title} value={own} onChange={(e) => setOwn(e.target.value)} onKeyDown={(e) => e.stopPropagation()}
+        <span data-qbox-terminal="" className="flex min-w-0 flex-1 items-center gap-1 rounded-md" onClick={() => { if (!own) setWide((w) => !w); }}
+          style={{ height: 26, padding: "0 8px", border: `1px solid ${look.termEdge}`, background: look.term, fontFamily: "ui-monospace, Consolas, monospace", cursor: "text" }}>
+          <span aria-hidden style={{ color: look.caret, fontSize: 12, fontWeight: 900 }}>›</span>
+          <input data-qbox-own-words="" aria-label={`Or type your answer to: ${short}`} placeholder={short} value={own}
+            onChange={(e) => { setOwn(e.target.value); if (e.target.value) setWide(false); }} onKeyDown={(e) => e.stopPropagation()}
             style={{ flex: 1, minWidth: 0, border: 0, outline: "none", background: "transparent", color: "#fff", fontSize: 11 }} />
+          {age ? <span data-qbox-age={age} title={`Asked ${age === "now" ? "just now" : `${age} ago`}`} className="shrink-0" style={{ fontSize: 10.5, fontWeight: 700, color: look.age, fontFamily: "Inter, system-ui, sans-serif" }}>{age}</span> : null}
         </span>
         <button type="submit" data-qbox-choose={answer} disabled={busy || (!picks.length && !own.trim())} title={own.trim() ? "Send your words as the answer" : picks.length ? `Send ${answer}` : "Press options to pick, or type an answer"} aria-label={own.trim() || !picks.length ? "Send your answer" : `Send ${answer}`}
           className="grid shrink-0 place-items-center" style={{ ...btn(!!picks.length || !!own.trim()), width: 28, height: 26, padding: 0, opacity: picks.length || own.trim() ? 1 : 0.5 }}><SendHorizontal size={14} /></button>
@@ -128,17 +182,33 @@ function SpawnButton({ take, clip, k, label, style, onOpen }: { take: { name: st
   );
 }
 
-export function QuestionStack({ boxes, open, onOpenOne, onChoose, onScrap }: { boxes: QBox[]; open: string | null; /** 🔍 ONE TAKE: a 🧊 on an option opens that one take only. */ onOpenOne: (id: string, key: string) => void; onChoose: (id: string, answer: string) => Promise<string>; /** ❓ QFIX2: none of these, try again. */ onScrap: (id: string, why: string) => Promise<string> }) {
+/**
+ * ❓ PANEQ2 job 3 (J, 20:21: "this view needs to come up whenever there is any question hovered over in the chat panes …
+ * expand or stay open on click"): `onShow(id, true)` after a short dwell on a box opens its full view; leaving it
+ * `onShow(id, false)` takes it away unless a press kept it (`onPin`, a press again lets it go).
+ */
+export function QuestionStack({ boxes, open, onOpenOne, onChoose, onScrap, onShow, onPin }: { boxes: QBox[]; open: string | null; /** 🔍 ONE TAKE: a 🧊 on an option opens that one take only. */ onOpenOne: (id: string, key: string) => void; onChoose: (id: string, answer: string) => Promise<string>; /** ❓ QFIX2: none of these, try again. */ onScrap: (id: string, why: string) => Promise<string>; onShow?: (id: string, on: boolean) => void; onPin?: (id: string) => void }) {
   const verdicts = useVerdicts((s) => s.all);
   const [hot, setHot] = React.useState<string | null>(null);
+  const look = useQuestionLook();
+  const now = useMinute();
+  const dwell = React.useRef<number | null>(null);
+  const shownId = React.useRef<string | null>(null);
+  const point = (id: string, on: boolean) => {
+    setHot(on ? id : null);
+    if (dwell.current) { window.clearTimeout(dwell.current); dwell.current = null; }
+    if (on) dwell.current = window.setTimeout(() => { dwell.current = null; shownId.current = id; onShow?.(id, true); }, 220);
+    else if (shownId.current === id) { shownId.current = null; onShow?.(id, false); }
+  };
+  React.useEffect(() => () => { if (dwell.current) window.clearTimeout(dwell.current); }, []);
   if (!boxes.length) return null;
   return (
-    <div data-question-stack={boxes.length} className="flex flex-col gap-2">
+    <div data-question-stack={boxes.length} data-question-look={look.id} className="flex flex-col gap-2">
       {/* ❓ QFIX item 2: pointing at an option's picture only makes it bigger, in place. */}
       <style>{"[data-qbox-thumb]{transition:transform 140ms ease;transform-origin:left center}[data-qbox-option]:hover [data-qbox-thumb]{transform:scale(2.4);z-index:5;box-shadow:0 8px 28px rgba(0,0,0,.75)}"}</style>
       {[...boxes].sort((a, b) => b.at - a.at).map((b) => (
-        <Box key={b.id} b={b} j={judgedOf(b.id, b.options.map((x) => x.key), verdicts)} hot={hot === b.id} open={open === b.id}
-          onHot={(on) => setHot(on ? b.id : null)} onOpenOne={(key) => onOpenOne(b.id, key)} onChoose={(a) => onChoose(b.id, a)} onScrap={(why) => onScrap(b.id, why)} />
+        <Box key={b.id} b={b} j={judgedOf(b.id, b.options.map((x) => x.key), verdicts)} hot={hot === b.id} open={open === b.id} now={now} look={look}
+          onHot={(on) => point(b.id, on)} onPin={() => { shownId.current = null; onPin?.(b.id); }} onOpenOne={(key) => onOpenOne(b.id, key)} onChoose={(a) => onChoose(b.id, a)} onScrap={(why) => onScrap(b.id, why)} />
       ))}
     </div>
   );
