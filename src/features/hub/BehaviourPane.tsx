@@ -405,7 +405,48 @@ function GuestPane({ sb, id, s, onSwap, swapping }: { sb: Sandbox; id: string; s
   );
 }
 
-export function BehaviourPane({ name, animals, swap, stage, onStep, sandbox }: { name: string; animals: Animal[]; swap?: Swap; stage: () => ModelStage | null; onStep?: (by: number) => void; sandbox?: Sandbox }) {
+type PaneProps = { name: string; animals: Animal[]; swap?: Swap; stage: () => ModelStage | null; onStep?: (by: number) => void; sandbox?: Sandbox };
+/** The last value while `same` says nothing changed (so a memo below sees the same object). */
+function useSame<T>(v: T, same: (a: T, b: T) => boolean): T {
+  const r = React.useRef(v);
+  if (!same(r.current, v)) r.current = v;
+  return r.current;
+}
+const sameList = <T,>(a: readonly T[], b: readonly T[], eq: (x: T, y: T) => boolean) => a.length === b.length && a.every((x, i) => eq(x, b[i]!));
+/**
+ * ⚡ SANDPERF2 (J, 6 Dec: "optimize" the sandbox): the model view re-rendered this whole pane (strip, scene, sliders,
+ * pickers) about 17 times a second with new functions and lists that meant the same thing. Here the props keep their
+ * identity while what they say is the same (functions reach the newest ones through a ref), so the pane draws on its
+ * own 0.4 s clock or when its models, selection or swap change.
+ */
+export function BehaviourPane(p: PaneProps) {
+  const latest = React.useRef(p);
+  latest.current = p;
+  const stage = React.useCallback(() => latest.current.stage(), []);
+  const step = React.useCallback((by: number) => latest.current.onStep?.(by), []);
+  const animalsNow = useSame(p.animals, (a, b) => sameList(a, b, (x, y) => x.sim === y.sim));
+  const animals = React.useMemo(() => animalsNow.map((a) => ({ sim: a.sim, stage })), [animalsNow, stage]);
+  const swapUrl = p.swap?.url;
+  const swap = React.useMemo<Swap | undefined>(() => (swapUrl === undefined ? undefined : { url: swapUrl, to: (src) => latest.current.swap?.to(src) }), [swapUrl]);
+  const sb = p.sandbox;
+  const members = useSame(sb?.members ?? null, (a, b) => a === b || (!!a && !!b && sameList(a, b, (x, y) => x.id === y.id && x.name === y.name && x.url === y.url)));
+  const selected = sb?.selected, hasScene = !!sb?.scene, hasSnap = !!sb?.snap;
+  const sandbox = React.useMemo<Sandbox | undefined>(() => {
+    if (!members) return undefined;
+    const now = () => latest.current.sandbox;
+    return {
+      members, selected: selected ?? "main",
+      select: (id) => now()?.select(id), add: (src) => now()?.add(src), swap: (id, src) => now()?.swap(id, src), remove: (id) => now()?.remove(id),
+      guest: (id) => now()?.guest(id) ?? null,
+      scene: hasScene ? (id, s, part) => now()?.scene?.(id, s, part) : undefined,
+      snap: hasSnap ? () => now()?.snap?.() : undefined,
+    };
+  }, [members, selected, hasScene, hasSnap]);
+  return <PaneMemo name={p.name} animals={animals} swap={swap} stage={stage} onStep={p.onStep ? step : undefined} sandbox={sandbox} />;
+}
+const PaneMemo = React.memo(PaneBody);
+
+function PaneBody({ name, animals, swap, stage, onStep, sandbox }: PaneProps) {
   const [open, setOpen] = React.useState<Record<string, boolean>>(() => Object.fromEntries(animals.map((a) => [a.sim.id, true])));
   const [picking, setPicking] = React.useState(false);
   const [adding, setAdding] = React.useState(false);

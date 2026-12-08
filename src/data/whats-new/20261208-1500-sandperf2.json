@@ -1,0 +1,11 @@
+{
+  "commit": "lane",
+  "at": "2026-12-08T15:00:00Z",
+  "added": [
+    {
+      "words": "The sandbox runs lighter with several creatures: the play bar no longer redraws itself every frame, the behaviour pane redraws only when something in it changes, sight checks skip body parts a look never comes near, and each creature's pose is worked out once a frame instead of up to four times",
+      "where": "[data-model-play]",
+      "in": "Builder → a creature's model view (the sandbox) → the play bar and the behaviour pane"
+    }
+  ]
+}
