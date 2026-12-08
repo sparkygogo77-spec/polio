@@ -47,7 +47,7 @@ const lookBar = page.slice(page.indexOf("<LookBar>"), page.indexOf("</LookBar>")
 check("3b. The Trash sits inside the look box (after Card size)", /data-hub-trash/.test(lookBar) && /Card size[^]{0,200}?\{children\}/.test(page));
 check("1a-iv. Each card has the polish bar; Send is a say press to the coordinator", /<PolishBar /.test(page) && /lanes\/press[^]{0,80}?kind: "say"/.test(bar));
 check("1b. Stills and the hover player draw in one sun rig with a ground shadow", /poseTile\(url, CARD_PX, SUN_TILE\)/.test(page) && /sunRig\(scene, root, box\)/.test(player) && /castShadow = true/.test(sun) && /ShadowMaterial/.test(sun));
-check("1c. The whole card plays its loop on hover and stops on leave (a pressed take keeps going)", /onPointerEnter=\{[^]{0,120}?hoverCard\(/.test(page) && /onPointerLeave=\{\(\) => leaveCard\(/.test(page) && /by === "hover"\) stopCard/.test(player));
+check("1c. The whole card plays its loop on hover and freezes on leave (a pressed take keeps going)", /onPointerEnter=\{[^]{0,120}?hoverCard\(/.test(page) && /onPointerLeave=\{\(\) => leaveCard\(/.test(page) && /by === "hover"\) useCardPlay\.setState\([^]{0,120}?frozen: kept\(card\)/.test(player));
 check("1c-ii. A model with no moves turns in the sun while hovered", /if \(!clips\.length\) \{ offset\.applyAxisAngle/.test(player));
 check("2g. A kind badge on every card and the kind chips above the grid", /<KindBadge /.test(page) && /<KindBar /.test(page) && /inGroup\(/.test(page));
 
