@@ -1,0 +1,38 @@
+{
+  "commit": "lane",
+  "at": "2026-12-08T04:00:00Z",
+  "added": [
+    {
+      "words": "Only one sandbox is open at a time, and never on the board: opening another replaces it, and a creature put on the board opens in view instead",
+      "where": "[data-split-col]",
+      "open": [],
+      "in": "Sandbox"
+    },
+    {
+      "words": "Every floating model and every model in view closes with one press on its ×, no menu first",
+      "where": "[data-close-one]",
+      "open": [],
+      "in": "Sandbox"
+    },
+    {
+      "words": "The sandbox prompt can be typed in while Mark models is on, and both it and the mark-up ask for Iterations: off, 3, 6 or 9",
+      "where": "[data-iter-pick]",
+      "open": [],
+      "in": "Sandbox"
+    },
+    {
+      "words": "The sandbox map fills its top-left corner, about half the height on a big screen",
+      "where": "[data-minimap]",
+      "open": [],
+      "in": "Sandbox"
+    }
+  ],
+  "removed": [
+    {
+      "words": "The ⋯ menu that a floating model or a model in view had to be closed from",
+      "where": "[data-close-one]",
+      "open": [],
+      "in": "Sandbox"
+    }
+  ]
+}

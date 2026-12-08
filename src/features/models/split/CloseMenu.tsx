@@ -6,15 +6,25 @@
 import * as React from "react";
 import { MoreHorizontal, X } from "lucide-react";
 
-export function CloseMenu({ label, onClose, color, item }: { label: string; onClose: () => void; color?: string; item?: Record<string, string> }) {
+export function CloseMenu({ label, onClose, color, item, one = false }: { label: string; onClose: () => void; color?: string; item?: Record<string, string>; one?: boolean }) {
   const [open, setOpen] = React.useState(false);
   const box = React.useRef<HTMLSpanElement>(null);
   React.useEffect(() => {
-    if (!open) return;
+    if (!open || one) return;
     const off = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
     window.addEventListener("pointerdown", off, true);
     return () => window.removeEventListener("pointerdown", off, true);
-  }, [open]);
+  }, [open, one]);
+  /* 🧊 ONESANDBOX (J, 7 Dec 2026: "I need one button deletes for these"): a floating model or sandbox closes with one press. */
+  if (one) {
+    return (
+      <span className="relative ml-auto inline-flex" onPointerDown={(e) => e.stopPropagation()}>
+        <button type="button" data-close-one="" {...item} aria-label={label} title={label} className="tactile rounded p-0.5 hover:bg-white/10" style={{ color }} onClick={onClose}>
+          <X style={{ width: 14, height: 14 }} />
+        </button>
+      </span>
+    );
+  }
   return (
     <span ref={box} className="relative ml-auto inline-flex" onPointerDown={(e) => e.stopPropagation()}>
       <button type="button" data-close-menu="" aria-expanded={open} aria-label={`More for ${label}`} title="More" className="rounded p-0.5 hover:bg-white/10" style={{ color }} onClick={() => setOpen((v) => !v)}>

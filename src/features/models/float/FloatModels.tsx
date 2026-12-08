@@ -11,7 +11,8 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { Camera, ChevronLeft, ChevronRight, Circle, GripHorizontal, Palette, PenLine, Square, X } from "lucide-react";
-import { closeMarkup, openMarkup, useMarkup } from "@/features/markup/store";
+import { closeMarkup, openMarkup, useMarkup, withIterations, type Iterations } from "@/features/markup/store";
+import { IterPick } from "./IterPick";
 import { noteCamera, notePlay, noteStill, noteStroke, startRecording, stopRecording, useRecording } from "./record";
 import { PlayBar } from "../PlayBar";
 import { ClipSounds } from "@/features/sound/ClipSounds";
@@ -117,6 +118,17 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
   const panelOpen = React.useRef(false);
   panelOpen.current = panel;
   const [note, setNote] = React.useState("");
+  /* 🧊 ONESANDBOX: the attempts asked for with this mark-up (off, 3, 6, 9). */
+  const [iters, setIters] = React.useState<Iterations>(0);
+  /* 🧊 ONESANDBOX: the box's size, so the sandbox map can fill its corner. */
+  const [boxSize, setBoxSize] = React.useState({ w: 0, h: 0 });
+  React.useEffect(() => {
+    const el = wrap.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => { const r = el.getBoundingClientRect(); setBoxSize((b) => (Math.abs(b.w - r.width) < 2 && Math.abs(b.h - r.height) < 2 ? b : { w: r.width, h: r.height })); });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const [session, setSession] = React.useState<Mark3d | null>(null);
   const bg = useFloatModels((s) => s.bg);
   const getStage = React.useCallback(() => live.get(m.id)?.stage ?? null, [m.id]);
@@ -478,7 +490,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       {paneOn && rigOn ? <RigPane name={m.name} /> : null}
       {paneOn && !rigOn ? <BehaviourPane name={m.name} stage={getStage} onStep={stepRound} animals={m.url && simFor(m.url) ? [{ sim: simFor(m.url)!, stage: getStage }] : []} swap={m.url && (simFor(m.url) || /^creatures\//i.test(pathOf(m.url))) ? { url: m.url, to: (src) => { if (inSandbox) useSandbox.getState().setMain(src.url); stepModel(m.id, { ...src, project: m.project }, pageNow()); } } : undefined} sandbox={sandbox} /> : null}
       {/* 🗺 MINIMAP (J, 3 Dec): who rules the area, in the sandbox's corner; it also keeps the faint status rims on the models. */}
-      {inSandbox && session && sandbox ? <Minimap stage={getStage} urls={Object.fromEntries(sandbox.members.map((x) => [x.id, x.url]))} onPick={sandbox.select} style={{ top: 40, left: 8 }} /> : null}
+      {inSandbox && session && sandbox ? <Minimap stage={getStage} urls={Object.fromEntries(sandbox.members.map((x) => [x.id, x.url]))} onPick={sandbox.select} style={{ top: 40, left: 8 }} side={mapSide(boxSize, paneOn)} /> : null}
       {side ? (
         /* 🎥 TAKEVIEW (J: "you have to swap to use the controls there"): a press brings this take to the centre. */
         <button type="button" data-take-to-centre={m.id} aria-label={`Bring ${m.name} to the front`} title={`${m.name}: press to bring it to the front (Alt + ← / → turns the ring)`}
@@ -601,8 +613,9 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
           </header>
           <p className="m-0 text-[11.5px] text-white/60">Draw with Mark up: the strokes land on the model. Then send them.</p>
           {inSandbox ? <MarkStatuses stage={getStage} onLine={setStatusLine} /> : null}
-          <Mark3dPanel session={session} note={inSandbox && statusLine ? (note.trim() ? `${note.trim()}\n\n${statusLine}` : statusLine) : note} onSent={() => setNote("")} />
+          <Mark3dPanel session={session} note={withIterations(inSandbox && statusLine ? (note.trim() ? `${note.trim()}\n\n${statusLine}` : statusLine) : note, iters)} onSent={() => { setNote(""); setIters(0); }} />
           <textarea className="min-h-14 rounded-md border border-white/20 bg-transparent p-2 text-[12.5px]" placeholder="Anything else for the modeller (optional)" aria-label="Note for the modeller" value={note} onChange={(e) => setNote(e.target.value)} />
+          <IterPick value={iters} set={setIters} where="markup" />
         </aside>
       ) : null}
       {ctrl && desk && !panel ? <RoundDesk stage={getStage} name={m.name} picked={part} onClose={() => setDesk(false)} /> : null}
@@ -621,8 +634,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
         <span className="truncate">{m.name}</span>
         {marks.count ? <AdhereChips value={marks.adhere} set={(v) => live.get(m.id)?.mark.setAdhere(v)} /> : null}
         {m.takes > 1 ? <span data-float-take-code="" className="shrink-0 rounded px-1 text-[10px]" style={{ background: "rgba(160,140,255,.22)" }}>{m.take}/{m.takes}</span> : null}
-        {/* 🧭 ONEBAR: closed from its ⋯ menu, never a bare × one slip away. */}
-        <CloseMenu label="Take it off the board" onClose={() => removeFloating(m.id)} item={{ "data-float-remove": "" }} />
+        {/* 🧊 ONESANDBOX (J, 7 Dec: "I need one button deletes for these"): one press takes it off the board. */}
+        <CloseMenu label="Take it off the board" onClose={() => removeFloating(m.id)} item={{ "data-float-remove": "" }} one />
       </div>
       <div
         data-float-model-size=""
@@ -644,6 +657,16 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
  * 🔭 MODELFOCUS: where the focused models and pieces stand, side by side (`split/SplitStage.tsx`). The board's pane, above the console (`--console-h`, set by the
  * console), fixed: the board steps out of sight so the model sits alone on the nebula.
  */
+/**
+ * 🧊 ONESANDBOX (J, 8 Dec 02:05: "the map in the sandbox here should take up the", a loop round the top-left corner):
+ * the map fills that corner: up to half the height under the head and a third of the width left of the pane.
+ */
+export function mapSide(box: { w: number; h: number }, paneOn: boolean): number {
+  if (!box.w || !box.h) return 156;
+  const tall = box.h * 0.5 - 60, wide = (box.w - (paneOn ? paneWidth + 16 : 0)) * 0.34;
+  return Math.round(Math.max(156, Math.min(440, tall, wide)));
+}
+
 /** 🧱 SANDFIX2: the strip under the sandbox pane for the Builder's own Mark up (height in px; 0 when no sandbox is up). */
 const STRIP_H = 30;
 let stripReserve = 0;
@@ -735,7 +758,8 @@ export function FloatModels({ zoom, page }: { zoom: number; page: Box }) {
   const selected = useFloatModels((s) => s.selected);
   const columns = useFloatModels((s) => s.columns);
   const { stage, strip } = useFocusStage(columns.length > 0);
-  const sandboxUp = useSandbox((s) => !!s.view);
+  /* 🧊 ONESANDBOX: the strip is up only while the sandbox's own model is still there (closing it takes it away). */
+  const sandboxUp = useSandbox((s) => !!s.view && models.some((m) => m.id === s.view));
   React.useEffect(() => { stripReserve = sandboxUp ? STRIP_H : 0; return () => { stripReserve = 0; }; }, [sandboxUp]);
   /* Each model column's box, where its viewer is moved in. */
   const [hosts, setHosts] = React.useState<Record<string, HTMLDivElement>>({});
