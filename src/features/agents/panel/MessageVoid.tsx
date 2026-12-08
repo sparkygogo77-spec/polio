@@ -26,7 +26,7 @@ import { Boxes, boxItems, type BoxPicture } from "./Boxes";
 import { rowWords } from "@/features/markup/edits";
 import { keepSent } from "@/features/markup/pending";
 import { toPage } from "@/features/markup/register";
-import { clearKept, loadKept, pressOf, refusedRename, removeKept, sentWords, useKept, withoutRenames } from "@/features/markup/kept";
+import { clearKept, loadKept, pressOf, readUpTo, refusedRename, removeKept, sentWords, useKept, withoutRenames } from "@/features/markup/kept";
 import { IterPick } from "./IterPick";
 import { ITERATIONS, iterLine, openMarkup, setMarkupWords, useIterations, useMarkup, withIterations, type Iterations } from "@/features/markup/store";
 import { NotePrompt } from "@/features/markup/NotePrompt";
@@ -176,6 +176,10 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   React.useEffect(() => setSaid(readSaid()), []);
   const lines = React.useMemo(() => voidLines(coord, said), [coord, said]);
   const heads = React.useMemo(() => headersOf(lines), [lines]);
+  /* 🌈 NOTELINES (J, 7 Dec: "counting only every turn that the agent hasnt consumed as a note yet"): a message from the
+     coordinator after the last send means it has read those notes, so the waiting ones count from 1 again. */
+  const lastThem = React.useMemo(() => lines.reduce((m, l) => (l.who === "them" && l.at > m ? l.at : m), ""), [lines]);
+  React.useEffect(() => { if (lastThem) readUpTo(lastThem); }, [lastThem]);
   const list = React.useRef<HTMLOListElement>(null);
   const textPrefs = useChatTextPrefs(coord?.id);
   /* Stuck to the bottom until J scrolls up; back at the bottom, stuck again. */
@@ -681,7 +685,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         ) : null}
         {toChat ? <QuestionAttached about={toChat.about} /> : null}
         {/* 🔤 CHATTEXT Part 5: the questions are in the messages above now (where each was asked), not over the box. */}
-        <NotePrompt tone={colour.outer} stacked={bare} />
+        <NotePrompt tone={colour.outer} stacked={bare} floating={bare && !open} />
         {/* ✏️ MARKBOX (J, 28 Nov: "put these prompt lines as colored matched IN the coordinator terminal"): each mark on a model, the red cube where the number is. */}
         {/* 📍 MARKTIME: marks on a moving model are pins on its timeline now; only a still model's marks are lines here. */}
         <ModelLines stillOnly />

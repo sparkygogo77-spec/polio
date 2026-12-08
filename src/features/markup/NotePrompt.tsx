@@ -12,11 +12,15 @@
  * click on the line itself. `useNoteAsk` carries the ask; the panel opens its box and this puts the caret in the line.
  */
 import * as React from "react";
+import { createPortal } from "react-dom";
 import { CHIP, chipKind, MoveChip, ChipMark } from "./Chip";
 import { markWord, nextOf, rowWords, type Edit } from "./edits";
 import { removeKept, setEdits, shownN, useKept } from "./kept";
-import { noteAsked, pointStack, useEditStack, useNoteAsk } from "./store";
+import { noteAsked, useEditStack, useNoteAsk } from "./store";
 import { pressKeyProps } from "@/features/agents/panel/PanePolish";
+import { LINE_COLOURS } from "@/features/agents/panel/textPrefs";
+import { useNoteAbc } from "@/features/agents/panel/ChatText";
+import { noteColour, noteLabel } from "@/features/agents/park/lines";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 const DIM = "#9aa6b8";
@@ -24,33 +28,79 @@ const DIM = "#9aa6b8";
 /** 🪟 BEZEL item 14 (J, 23 Nov): the number's colour says the kind: blue a move or an edit, red a drawing, green the rest. */
 export const tagOf = (e: Edit) => (e.kind === "move" || e.kind === "swap" || e.kind === "rename" ? CHIP.blue : e.kind === "stroke" ? CHIP.red : CHIP.green);
 
+/** 🌈 NOTELINES (J, 7 Dec: "all the notes have a different color and number"): each note's own colour, by its number. */
+export const noteTint = (n: number) => noteColour(n, LINE_COLOURS);
+
 /**
- * 🪟 BEZEL part 3: the one key at the left of the panel's line for every edit waiting, "+N". Pointed at, the edits
- * stack up from the line; pressed, they stay until it is pressed again.
+ * 🪟 BEZEL part 3: the one key at the left of the panel's line for every edit waiting, "+N".
+ * 🌈 NOTELINES (J, 7 Dec: "the notes should only open above my most recent prompt if i toggle the left button"): only a
+ * press opens the stack and only a press shuts it; pointing at the key does nothing (that opening and shutting under
+ * the pointer was part of the notes moving about).
  */
 export function EditsButton({ tone }: { tone: string }) {
   const n = useKept((s) => s.edits.length);
   /* 🏮 MODELBOARD 2 (J: "I want the file to popup with a little design icon"): the newest line from a model shows its cube on the key. */
   const model = useKept((s) => [...s.edits].reverse().find((e) => e.model) ?? null);
-  const pinned = useEditStack((s) => s.pinned);
-  const open = useEditStack((s) => s.hover || s.pinned);
+  const open = useEditStack((s) => s.pinned);
   if (!n) return null;
-  const words = `${n} ${n === 1 ? "edit" : "edits"} waiting: point to see ${n === 1 ? "it" : "them"}, press to keep ${n === 1 ? "it" : "them"} open`;
+  const words = `${n} ${n === 1 ? "note" : "notes"} not sent yet: press to ${open ? "fold" : "show"} ${n === 1 ? "it" : "them"} above the line`;
   return (
-    <button type="button" data-line-edits={n} data-press-key="" aria-expanded={open} aria-pressed={pinned} title={words} aria-label={words} {...pressKeyProps<HTMLButtonElement>()}
-      onPointerEnter={() => pointStack(true)} onPointerLeave={() => pointStack(false)} onClick={() => useEditStack.setState((s) => ({ pinned: !s.pinned }))}
+    <button type="button" data-line-edits={n} data-press-key="" aria-expanded={open} aria-pressed={open} title={words} aria-label={words} {...pressKeyProps<HTMLButtonElement>()}
+      onClick={() => useEditStack.setState((s) => ({ pinned: !s.pinned }))}
       style={{ flex: "none", alignSelf: "flex-end", height: 22, minWidth: 28, margin: "5px 0", padding: "0 6px", borderRadius: 6, fontSize: 11.5, fontWeight: 800, fontFamily: mono, color: open ? "#04121c" : tone, background: open ? tone : `${tone}26`, border: `1px solid ${tone}aa`, boxShadow: `0 1px 0 ${tone}44, inset 0 1px 0 rgba(255,255,255,.14)` }}>
       {model ? <span data-line-edits-cube={model.model} style={{ display: "inline-flex", verticalAlign: "-2px", marginRight: 3 }}><ChipMark edit={model} size={13} /></span> : null}+{n}
     </button>
   );
 }
 
-export function NotePrompt({ tone, stacked = false }: { tone: string; stacked?: boolean }) {
+/**
+ * 🌈 NOTELINES (J, 7 Dec: "i want my colored prompts to extend upward as many as there are up to the green cpanel top,
+ * but without the pitch black background … the bottom line of the builder should always stay the black line"): with
+ * the send screen shut, the stack floats over the chats from the top of the black line up to the top of the panel's
+ * stage, on no ground, newest at the bottom by the line. Where it stands is measured from the line and the stage only,
+ * so nothing else that comes and goes in the panel moves it.
+ */
+function useFloatBox(anchor: React.RefObject<HTMLSpanElement | null>, on: boolean) {
+  const [box, setBox] = React.useState<{ host: HTMLElement; bottom: number; max: number } | null>(null);
+  React.useLayoutEffect(() => {
+    const el = anchor.current;
+    if (!on || !el) { setBox(null); return; }
+    const host = el.closest<HTMLElement>("[data-docked-stage]"), slot = el.closest<HTMLElement>("[data-panel-slot]");
+    if (!host || !slot) { setBox(null); return; }
+    const measure = () => {
+      const h = host.getBoundingClientRect(), t = slot.getBoundingClientRect();
+      const bottom = Math.round(h.bottom - t.top), max = Math.max(0, Math.round(t.top - h.top - 4));
+      setBox((b) => (b && b.host === host && b.bottom === bottom && b.max === max ? b : { host, bottom, max }));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(host); ro.observe(slot);
+    window.addEventListener("resize", measure);
+    return () => { ro.disconnect(); window.removeEventListener("resize", measure); };
+  }, [anchor, on]);
+  return box;
+}
+
+export function NotePrompt({ tone, stacked = false, floating = false }: { tone: string; stacked?: boolean; floating?: boolean }) {
   const edits = useKept((s) => s.edits);
   const pics = useKept((s) => s.pics);
   const ask = useNoteAsk();
-  const shown = useEditStack((s) => s.hover || s.pinned);
+  const shown = useEditStack((s) => s.pinned);
+  const abc = useNoteAbc();
   const inputs = React.useRef(new Map<number, HTMLInputElement>());
+  const anchor = React.useRef<HTMLSpanElement>(null);
+  const list = React.useRef<HTMLOListElement>(null);
+  const float = useFloatBox(anchor, stacked && floating && edits.length > 0);
+  /* 🌈 NOTELINES ("the notes move a lot and dont stick with where i originally put them"): the list keeps where J scrolled
+     it. It goes to the newest line only when it opens or a note is added while he was already at the bottom. */
+  const atEnd = React.useRef(true);
+  const count = React.useRef(0);
+  React.useLayoutEffect(() => {
+    const el = list.current;
+    if (!el || !shown) { count.current = 0; return; }
+    if (!count.current || (edits.length > count.current && atEnd.current)) el.scrollTop = el.scrollHeight;
+    count.current = edits.length;
+  }, [shown, edits.length, float]);
   /* An ask for a line: the caret goes to its end, with the key J pressed on the board already in it. */
   React.useEffect(() => {
     if (ask.id === null) return;
@@ -69,28 +119,37 @@ export function NotePrompt({ tone, stacked = false }: { tone: string; stacked?: 
     return () => window.clearTimeout(t);
   }, [ask.id, ask.at, ask.first, stacked]);
   React.useEffect(() => { if (!edits.length) useEditStack.setState({ pinned: false, hover: false }); }, [edits.length]);
-  if (!edits.length || (stacked && !shown)) return null;
+  const anchorEl = stacked && floating ? <span ref={anchor} aria-hidden data-note-anchor="" style={{ display: "block", height: 0 }} /> : null;
+  if (!edits.length || (stacked && !floating && !shown)) return anchorEl;
   const nOf = (id: number) => shownN(edits.findIndex((e) => e.id === id));
-  return (
-    <ol data-note-prompt={edits.length} data-edit-stack={stacked ? "" : undefined} aria-label="Your marks, one line each: type a note on any of them"
-      onPointerEnter={stacked ? () => pointStack(true) : undefined} onPointerLeave={stacked ? () => pointStack(false) : undefined}
-      style={{ listStyle: "none", margin: 0, padding: stacked ? "6px 10px 4px 0" : "2px 0", display: "flex", flexDirection: "column", gap: 4, fontFamily: mono, fontSize: 12.5, lineHeight: 1.4, ...(stacked ? { maxHeight: 220, overflowY: "auto", borderBottom: `1px solid ${tone}33` } : {}) }}>
+  const floats = stacked && floating;
+  if (floats && !float) return anchorEl;
+  /* On no ground the words keep a dark edge so they read over whatever chat is behind them. */
+  const edge = floats ? "0 0 3px #000, 0 0 6px #000, 0 1px 1px #000" : undefined;
+  const ol = (
+    <ol ref={list} data-note-prompt={edits.length} data-edit-stack={stacked ? "" : undefined} data-note-float={floats ? "" : undefined} data-note-labels={abc ? "abc" : "123"}
+      aria-label="Your marks, one line each: type a note on any of them" aria-hidden={floats && !shown ? true : undefined}
+      onScroll={(ev) => { const el = ev.currentTarget; atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 6; }}
+      style={{ listStyle: "none", margin: 0, padding: stacked ? "6px 10px 4px 0" : "2px 0", display: "flex", flexDirection: "column", gap: 4, fontFamily: mono, fontSize: 12.5, lineHeight: 1.4,
+        ...(floats ? { position: "absolute", zIndex: 21, left: 0, right: 0, bottom: float!.bottom, maxHeight: float!.max, overflowY: "auto", padding: "6px 10px 4px 8px", background: "transparent", scrollbarWidth: "thin", scrollbarColor: `${tone} transparent`, visibility: shown ? "visible" : "hidden", pointerEvents: shown ? "auto" : "none" }
+          : stacked ? { maxHeight: 220, overflowY: "auto", borderBottom: `1px solid ${tone}33` } : {}) }}>
       {edits.map((e, i) => {
-        const n = shownN(i), c = tagOf(e), linked = nextOf(e, edits);
+        const n = shownN(i), c = noteTint(n), linked = nextOf(e, edits);
         return (
-          <li key={e.id} data-note-line={n} data-note-id={e.id} data-note-next={linked !== undefined ? nOf(linked) : undefined} title={`${markWord(e)}: ${rowWords(e)}`}
-            style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
-            {/* 🪟 BEZEL item 14: the number alone, larger, in its kind's colour on no ground; no "(area)" word (the kind is on hover). */}
-            <span data-note-tag={n} data-note-kind={e.kind} aria-hidden style={{ flex: "none", minWidth: 16, textAlign: "right", fontSize: 15, fontWeight: 900, lineHeight: 1, color: c, background: "transparent" }}>{n}</span>
+          <li key={e.id} data-note-line={n} data-note-id={e.id} data-note-colour={c} data-note-next={linked !== undefined ? nOf(linked) : undefined} title={`${markWord(e)}: ${rowWords(e)}`}
+            style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, textShadow: edge }}>
+            {/* 🌈 NOTELINES: the number (or letter) in the note's own colour; the kind's colour is a small dot beside it. */}
+            <span data-note-tag={n} data-note-label={noteLabel(n, abc)} data-note-kind={e.kind} aria-hidden style={{ flex: "none", minWidth: 16, textAlign: "right", fontSize: 15, fontWeight: 900, lineHeight: 1, color: c, background: "transparent" }}>{noteLabel(n, abc)}</span>
+            <span data-note-kind-dot={e.kind} aria-hidden title={markWord(e)} style={{ flex: "none", width: 5, height: 5, borderRadius: 9, background: tagOf(e) }} />
             {/* 🖍️ PICKMARK 3 (J's pick "blue 2"): a move wears its chip here, the part in a blue ring with four arrowheads. */}
             {chipKind(e) === "move" ? <span style={{ flex: "none", display: "inline-flex" }}><MoveChip src={pics[e.id]?.chip ?? null} size={20} /></span> : null}
             {/* 🏮 MODELBOARD 2 (J: "give it the cube"): a line from a model wears the cube, Blender orange for a .blend. */}
             {e.model ? <span data-note-cube={e.model} style={{ flex: "none", display: "inline-flex" }}><ChipMark edit={e} size={16} /></span> : null}
-            {linked !== undefined ? <b data-note-link={`${n}→${nOf(linked)}`} style={{ flex: "none", color: c, fontSize: 11 }}>→ {nOf(linked)}</b> : null}
+            {linked !== undefined ? <b data-note-link={`${n}→${nOf(linked)}`} style={{ flex: "none", color: c, fontSize: 11 }}>→ {noteLabel(nOf(linked), abc)}</b> : null}
             {/* 🖍️ PICKMARK: a change made on the board says itself (what changed, which chat and question it reaches); its note stays beside it. */}
             {e.said ? <span data-note-said={n} title={e.said} style={{ flex: "3 1 0", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "#fff", fontSize: 12 }}>{rowWords(e)}</span> : null}
             <input data-note-input={n} ref={(el) => { if (el) inputs.current.set(e.id, el); else inputs.current.delete(e.id); }}
-              aria-label={`Note on mark ${n}, the ${markWord(e)}`} value={e.note} placeholder={linked === undefined && i === edits.length - 1 ? "what to change here (^ links it to your next mark)" : "what to change here"}
+              aria-label={`Note on mark ${noteLabel(n, abc)}, the ${markWord(e)}`} value={e.note} placeholder={linked === undefined && i === edits.length - 1 ? "what to change here (^ links it to your next mark)" : "what to change here"}
               onChange={(ev) => { const v = ev.target.value; setEdits((all) => all.map((x) => (x.id === e.id ? { ...x, note: v } : x))); }}
               onKeyDown={(ev) => {
                 ev.stopPropagation();
@@ -103,11 +162,12 @@ export function NotePrompt({ tone, stacked = false }: { tone: string; stacked?: 
                 else if (to >= edits.length) ev.currentTarget.closest("[data-void-input]")?.querySelector<HTMLTextAreaElement>("[data-void-text-input]")?.focus();
               }}
               onKeyUp={(ev) => ev.stopPropagation()}
-              style={{ flex: "1 1 auto", minWidth: 0, height: 24, padding: "0 4px", border: 0, borderBottom: `1px solid ${c}55`, background: "transparent", color: "#fff", font: `12px ${mono}`, outline: "none" }} />
+              style={{ flex: "1 1 auto", minWidth: 0, height: 24, padding: "0 4px", border: 0, borderBottom: `1px solid ${c}${floats ? "99" : "55"}`, background: "transparent", color: floats ? c : "#fff", font: `12px ${mono}`, outline: "none", textShadow: edge }} />
             {stacked ? <button type="button" data-note-remove={n} aria-label={`Drop mark ${n}`} title="Drop this edit" onClick={() => removeKept(e.id)} style={{ flex: "none", width: 18, height: 18, borderRadius: 4, color: DIM, fontWeight: 900, lineHeight: "16px" }}>×</button> : null}
           </li>
         );
       })}
     </ol>
   );
+  return floats ? <>{anchorEl}{createPortal(ol, float!.host)}</> : ol;
 }
