@@ -15,7 +15,7 @@
  * new options goes to `POST /lanes/ask`.
  */
 import * as React from "react";
-import { useDraft } from "@/features/agents/park/promptPictures";
+import { sendPicturesAfter, useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 import { ANSWER_URL, ASK_URL } from "../Decisions";
 import { STATE_COLOUR, ageOf, carriedWords, isMultiSet, pictureKind, pictureUrl, whenOf, type Decision, type PictureRound } from "../lanes";
 import { SafePicture, hoverTake } from "../RoundSwap";
@@ -138,6 +138,8 @@ export function QuestionCard({ d, who, colour, now, onAnswered, base = "", onPic
   const [busy, setBusy] = React.useState(false);
   const [said, setSaid] = React.useState("");
   const [text, setText] = useDraft(`inbox:${d.id}`);
+  /* 🖼 PROMPTPICS3: pictures pasted on the line go after the answer (or the ask for new options), to its chat. */
+  const pp = usePromptPictures(text, setText, `inbox:${d.id}`);
   const [tweak, setTweak] = React.useState(false);
   const [askedFor, setAskedFor] = React.useState(d.ask);
   /* 📄 PAPERVIEW2 (J picked 3 of 4 on modelbench-q1 and one arrived): a question takes several unless it says `multi: false`. */
@@ -149,6 +151,8 @@ export function QuestionCard({ d, who, colour, now, onAnswered, base = "", onPic
     const r = tweak ? await send(ASK_URL, { id: d.id, ask: answer }) : await send(ANSWER_URL, { id: d.id, answer });
     setBusy(false);
     if (!r.ok) { setSaid(r.says); return; }
+    const late = await sendPicturesAfter(pp, d.owner ?? d.id, `Pictures with J's ${tweak ? "ask for new options on" : "answer to"} "${d.question}": ${answer.trim()}`);
+    if (late) setSaid(late);
     setText("");
     if (tweak) { setAskedFor(answer.trim()); setTweak(false); } else onAnswered(d, answer.trim());
   };
@@ -260,12 +264,13 @@ export function QuestionCard({ d, who, colour, now, onAnswered, base = "", onPic
         style={at("reply")}
         onSubmit={(e) => { e.preventDefault(); void press(text); }}
       >
-        <input data-inbox-type={d.id} aria-label={tweak ? "New options, because" : `Or type an answer to: ${d.question}`} placeholder={tweak ? "New options, because…" : "Or type an answer"} value={text} onChange={(e) => setText(e.target.value)} style={field} />
+        <input data-inbox-type={d.id} aria-label={tweak ? "New options, because" : `Or type an answer to: ${d.question}`} placeholder={tweak ? "New options, because…" : "Or type an answer"} value={text} onChange={(e) => setText(e.target.value)} style={field} {...pp.field} />
         <button type="submit" data-inbox-send={d.id} data-label="Send" disabled={busy || !text.trim()} style={{ ...small, flex: "none", opacity: busy || !text.trim() ? 0.5 : 1 }}>{tweak ? "Ask" : "Send"}</button>
         <button type="button" data-inbox-tweak={tweak ? "on" : "off"} aria-pressed={tweak} title="Ask the coordinator for new options instead of answering" style={{ ...small, flex: "none", whiteSpace: "nowrap", background: tweak ? BLUE : small.background, color: tweak ? "#04121c" : INK }} onClick={() => setTweak((t) => !t)}>New options</button>
         <button type="button" data-inbox-delete={d.id} title="Delete this question: Undo for a few seconds, then the coordinator closes it" style={{ ...small, flex: "none", color: "#ffc9c9" }}
           onClick={() => dismissQuestion(d.id, () => { void fetch(`${HELPER_ORIGIN}/lanes/press`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: "delete", target: d.id }) }).catch(() => undefined); })}>Delete</button>
       </form>
+      {pp.row ? <div data-inbox-pics={d.id} style={at("reply")}>{pp.row}</div> : null}
       {askedFor ? <p data-inbox-asked-for="" data-label="Asked for new options" className="m-0" style={{ fontSize: 11.5, color: BLUE, order: 98 }}>Asked for new options: <span style={{ color: SOFT }}>{askedFor}</span></p> : null}
       {said ? <p data-inbox-said={d.id} role="status" className="m-0" style={{ fontSize: 12, color: "#ffc9c9", order: 99 }}>{said}</p> : null}
     </article>
