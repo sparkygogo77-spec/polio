@@ -9,8 +9,9 @@ check("only a fill given: the hue goes on the words, not a box", wordsLook({ col
 check("font family goes to the words", wordsLook({ font: { stack: "Verdana, sans-serif" } }).font === "Verdana, sans-serif");
 check("nothing given, nothing set", Object.keys(wordsLook({ colour: null, font: null })).length === 0 && !wordsLook({ colour: { text: "not a colour" } }).color);
 const real = rd("src/features/studio/interface/pick/realParts.ts"), box = rd("src/features/agents/panel/FeedBox.tsx"), dis = rd("src/features/studio/interface/pick/dissect.ts"), flow = rd("src/features/studio/interface/pick/reflow.ts");
-check("a live part's hue is sent to setPartLook by name, live (not only after the debounce)", /setPartLook\(name, \{ color: l\.color, font: l\.font \}\)/.test(real) && /applyPartLooks\(all\.filter/.test(real));
-check("a live part's copy gets no fill behind the words", /flow\.look\(n\)\) css = Object\.fromEntries/.test(real));
+/* 🎨 HUEFONT (J, 7 Dec 06:00): the live part takes a board look only on Confirm; it is staged by name, live (not only after the debounce). */
+check("a live part's hue is staged for it by name, live (not only after the debounce)", /stagePartLook\(name, l as PartLook\)/.test(real) && /applyPartLooks\(all\.filter/.test(real));
+check("a live part's copy gets no fill behind the words", /if \(live\) css = Object\.fromEntries/.test(real));
 check("the board part knows the live part's name", /look\(n\) \{[^]{0,200}data-part-look/.test(flow));
 check("a feed line carries its name and is one part", /data-part-atomic="" data-part-look=\{`line:\$\{l\.kind\}`\}/.test(box));
 check("inner marks and words of an atomic line are not parts; the pointer lands on the whole line", /parentElement\?\.closest\("\[data-part-atomic\]"\)\) continue/.test(dis) && /return atomOf\(e\)/.test(dis));

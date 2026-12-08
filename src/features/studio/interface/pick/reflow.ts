@@ -22,7 +22,13 @@ import { FLOW_ROOT, FLOW_STAGE, flowSvg } from "./snapshot";
 
 export interface FlowBox { x: number; y: number; w: number; h: number }
 
-export interface Dress { dx?: number; dy?: number; gone?: boolean; text?: string; edited?: boolean; css?: Record<string, string> }
+export interface Dress {
+  dx?: number; dy?: number; gone?: boolean; text?: string; edited?: boolean; css?: Record<string, string>;
+  /** 🎨 HUEFONT: a words look (colour, font, weight, align) worn by the part AND everything inside it, so an inner run's own inline style cannot keep the old look. */
+  words?: Record<string, string>;
+  /** 🎨 HUEFONT: every run of words in the part drawn this many times its own size. */
+  scale?: number;
+}
 
 export interface Flow {
   /** Whether the part was as tall as its contents when it was opened: then its height follows them. */
@@ -164,6 +170,16 @@ function build(text: string): Flow | null {
           if (getComputedStyle(el).display === "inline") el.style.setProperty("display", "inline-block");
         }
         for (const [k, v] of Object.entries(d.css ?? {})) el.style.setProperty(k, v);
+        if (d.words || (d.scale && d.scale !== 1)) {
+          const all = [el, ...el.querySelectorAll<HTMLElement>("*")].filter((e) => e.style && !e.hasAttribute("data-edit-mark"));
+          /* Sizes read before any is changed: an inner run's own size is scaled once, not on top of its parent's. */
+          const px = d.scale && d.scale !== 1 ? all.map((e) => parseFloat(getComputedStyle(e).fontSize) || 0) : null;
+          all.forEach((e, i) => {
+            if (!e.hasAttribute("data-dress-was")) e.setAttribute("data-dress-was", e.style.cssText);
+            for (const [k, v] of Object.entries(d.words ?? {})) e.style.setProperty(k, v, "important");
+            if (px && px[i]) e.style.setProperty("font-size", `${Math.round(px[i]! * d.scale! * 100) / 100}px`, "important");
+          });
+        }
         if (d.text != null) {
           if (!el.hasAttribute("data-dress-text")) el.setAttribute("data-dress-text", el.textContent ?? "");
           el.textContent = d.text;
