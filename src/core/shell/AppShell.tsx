@@ -30,6 +30,8 @@ const TweetConsole = dynamic(() => import("@/features/tweets/TweetConsole").then
 const Tour = dynamic(() => import("@/features/tour/Tour").then((m) => m.Tour), { ssr: false });
 /* New controls pointed out once after an update (`features/whatsnew`): the one place it is mounted. */
 const WhatsNew = dynamic(() => import("@/features/whatsnew/WhatsNew").then((m) => m.WhatsNew), { ssr: false });
+/* 📺 TESTBOX: the game-test box, over any page; nothing drawn until it is opened. */
+const TestBoxMount = dynamic(() => import("@/features/testbox/Mount").then((m) => m.TestBoxMount), { ssr: false });
 
 function Shortcuts() {
   useShortcuts();
@@ -61,6 +63,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <KeysPanel />
           <Tour />
           <WhatsNew />
+          <TestBoxMount />
           <CommandPalette />
           <ShortcutsSheet />
           <ConfirmDialog />

@@ -1,0 +1,21 @@
+{
+  "commit": "lane",
+  "at": "2026-12-08T03:00:00Z",
+  "added": [
+    {
+      "words": "Each unfinished chat pane has a ⏭ icon that opens its next task as a card: start it (or its second choice, or both), add a note that goes with it, or close it",
+      "where": "[data-next-icon]",
+      "open": ["[data-agents-key]"],
+      "in": "Builder → the C-Panel → a chat pane's top row, beside Stop",
+      "explain": "The card has two short lines per task: what it builds and why now. With no follow-on written yet, Ask it for one tells the chat to write it."
+    },
+    {
+      "words": "The card shows the guess the chat rests on, and you rate it: Right, Right but smaller, Wrong reading, Not worth it",
+      "where": "[data-next-assume]",
+      "open": ["[data-agents-key]", "[data-next-icon]"],
+      "in": "Builder → the C-Panel → a pane's ⏭ card → the bottom",
+      "explain": "Your rating (and the note, if you wrote one) is saved as your answer to that chat's question, so the coordinator reads it."
+    }
+  ],
+  "removed": []
+}

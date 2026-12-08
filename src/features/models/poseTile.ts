@@ -39,11 +39,13 @@ const PX = 192;
 const HEAD = /(^|_)head$|_head_|cephalo|carapace$/i;
 
 /** The tile's picture (a data URL), drawn once per file; null when it cannot be drawn (no WebGL, the file refused). */
-export function poseTile(url: string, px = PX): Promise<string | null> {
-  const key = `${px}|${url}`;
+/** A light rig to draw in instead of this file's own (🏠 HUBPOLISH: Home's cards draw in the sun, `hub/polish/sun.ts`). */
+export type TileRig = { scene: (scene: THREE.Scene, root: THREE.Object3D, box: THREE.Box3) => void; renderer: (r: THREE.WebGLRenderer) => void; id: string };
+export function poseTile(url: string, px = PX, rig?: TileRig): Promise<string | null> {
+  const key = `${px}|${rig?.id ?? ""}|${url}`;
   let p = made.get(key);
   if (!p) {
-    p = chain.then(() => draw(url, px)).catch(() => null);
+    p = chain.then(() => draw(url, px, rig)).catch(() => null);
     chain = p;
     made.set(key, p);
   }
@@ -136,7 +138,7 @@ export function frameCamera(root: THREE.Object3D, box: THREE.Box3, cam: THREE.Pe
   return cam.position.clone().sub(mid);
 }
 
-async function draw(url: string, px: number): Promise<string | null> {
+async function draw(url: string, px: number, rig?: TileRig): Promise<string | null> {
   if (typeof document === "undefined") return null;
   const gltf = await new GLTFLoader().loadAsync(url);
   const root = gltf.scene;
@@ -146,7 +148,7 @@ async function draw(url: string, px: number): Promise<string | null> {
   if (box.isEmpty()) return null;
   const scene = new THREE.Scene();
   scene.add(root);
-  lightFor(scene, box);
+  if (rig) rig.scene(scene, root, box); else lightFor(scene, box);
   const cam = new THREE.PerspectiveCamera(30, 1, 0.01, 1e4);
   frameCamera(root, box, cam);
   try {
@@ -156,6 +158,9 @@ async function draw(url: string, px: number): Promise<string | null> {
   renderer.setSize(px, px, false);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1;
+  renderer.shadowMap.enabled = false;
+  if (rig) rig.renderer(renderer);
   renderer.setClearColor(0x000000, 0);
   renderer.render(scene, cam);
   const out = renderer.domElement.toDataURL("image/png");

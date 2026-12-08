@@ -49,6 +49,7 @@ import * as guests from "./stage/guests";
 import * as fights from "./stage/fights";
 import * as senses from "./stage/senses";
 import * as gaze from "./stage/gaze";
+import { comfortAmount } from "@/features/playtest/feel/comfort";
 export { type ViewName, type Look, type CameraInfo, type FollowCode, FOLLOWS, type TakeTime, takeTimeOf, EYE, type CarriedView, FIRST_FOV, THIRD, followOfName, fpsOfTimes, partName, fitBox } from "./stage/common";
 
 
@@ -704,9 +705,10 @@ export class ModelStage {
     this.playDress();
     this.counts.drawn++;
     /* ⚔ FIGHTS: the camera shake, a jolt that dies away (up and down more than sideways, like a heavy footfall). */
-    const shaking = this.shakeAmp > 0.001;
+    /* 🌪 PLAYFEEL2: motion comfort (Feel Calm halves it, Off stops it). */
+    const shaking = this.shakeAmp > 0.001 && comfortAmount() > 0;
     if (shaking) {
-      const a = this.shakeAmp * 0.12 * Math.max(0.5, Math.min(4, this.camera.position.distanceTo(this.controls.target) / 10)), t = this.shakeT * 38;
+      const a = comfortAmount() * this.shakeAmp * 0.12 * Math.max(0.5, Math.min(4, this.camera.position.distanceTo(this.controls.target) / 10)), t = this.shakeT * 38;
       this.shakeOff.set(Math.sin(t * 1.3) * a * 0.6, Math.sin(t * 1.9 + 1) * a, Math.sin(t * 1.1 + 2) * a * 0.6);
       this.camera.position.add(this.shakeOff);
     }

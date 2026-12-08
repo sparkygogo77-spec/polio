@@ -20,8 +20,9 @@ import { useStudio, type StudioNode } from "@/features/studio/board/store";
 import type { Picture } from "@/features/studio/pictures/pictures";
 import { useKept } from "@/features/markup/kept";
 import { flowNow, keepFlow, openFlow, type Dress, type Flow } from "./reflow";
-import { getPartLook, setPartLook } from "@/features/agents/panel/partLook";
-import { wordsLook } from "@/features/agents/panel/wordsLook";
+import { stagePartLook, type PartLook } from "@/features/agents/panel/partLook";
+import { wordsCss, wordsLook, type Words } from "@/features/agents/panel/wordsLook";
+import { FAMILY } from "@/features/studio/shelf/parts/theme";
 
 type Part = StudioNode & { hooks?: Record<string, string> | null; flow?: Picture; picture?: Picture; own?: Picture };
 
@@ -47,23 +48,30 @@ export function colourCss(colour: Record<string, string> | null | undefined): Re
  * as a box behind them: the colour J gave it (its words' colour, else its fill's) and its font go to the live part by
  * name (`setPartLook`), at once, kept after a reload (`wordsLook.ts` says what the colour and font mean).
  */
+/*
+ * 🎨 HUEFONT (J, 7 Dec 06:00: "...which it only should once i confirm changes after seeing it in the interface"): the
+ * look is STAGED for the live part (`stagePartLook`), shown at once on the board's copy (`dressPick`), and reaches the
+ * live part only on Confirm (the bar `fontboard/ConfirmBar.tsx` shows while anything waits).
+ */
 const wornLook = new Map<string, string>();
-/** Put every named part's look on the live part it is a copy of; one a hand took the look off goes back to its own. */
+const has = (l: Words) => Object.keys(l).length > 0;
+/** The board's words look of a part, family names read as their stacks. */
+export const boardWords = (s: Part): Words => wordsLook(s as { colour?: unknown; font?: unknown; text?: unknown }, FAMILY);
+/** Stage every named part's look for the live part it is a copy of; one a hand took the look off waits to go back to its own. */
 export function applyPartLooks(secs: readonly Part[], flow: Flow): void {
-  const by = new Map<string, { color?: string; font?: string }>();
+  const by = new Map<string, Words>();
   for (const s of secs) {
     const n = s.hooks?.["data-flow-n"];
     const name = n == null ? null : flow.look(n);
     if (!name) continue;
-    const l = wordsLook(s);
-    if (l.color || l.font || !by.has(name)) by.set(name, l);
+    const l = boardWords(s);
+    if (has(l) || !by.has(name)) by.set(name, l);
   }
   for (const [name, l] of by) {
     const sig = JSON.stringify(l);
-    if (l.color || l.font) {
-      const cur = getPartLook(name);
-      if (wornLook.get(name) !== sig || cur?.color !== l.color || cur?.font !== l.font) { wornLook.set(name, sig); setPartLook(name, { color: l.color, font: l.font }); }
-    } else if (wornLook.has(name)) { wornLook.delete(name); setPartLook(name, null); }
+    if (has(l)) {
+      if (wornLook.get(name) !== sig) { wornLook.set(name, sig); stagePartLook(name, l as PartLook); }
+    } else if (wornLook.has(name)) { wornLook.delete(name); stagePartLook(name, null); }
   }
 }
 
@@ -116,9 +124,16 @@ async function dressPick(shot: Part, secs: Part[]): Promise<void> {
     const text = s.hooks?.["data-text"];
     if (text != null && flow.words(n) != null) { d.text = text; d.edited = s.hooks?.["data-text-sent"] !== text; }
     let css = colourCss(s.colour as Record<string, string> | null);
+    const live = !!flow.look(n);
     /* A live C-Panel part wears its colour on its words only: no fill behind them. */
-    if (flow.look(n)) css = Object.fromEntries(Object.entries(css).filter(([k]) => k === "color" || k === "-webkit-text-fill-color"));
+    if (live) css = Object.fromEntries(Object.entries(css).filter(([k]) => k === "color" || k === "-webkit-text-fill-color"));
     if (Object.keys(css).length) d.css = css;
+    /* 🎨 HUEFONT: colour, font, weight, size and align shown on the copy at once, inner runs and all (J: "it doesnt match on the interface"). */
+    const w = boardWords(s);
+    if (!live) { if (css.color) w.color = css.color; else delete w.color; }
+    const wc = wordsCss(w);
+    if (Object.keys(wc).length) d.words = wc;
+    if (w.scale) d.scale = w.scale;
     if (Object.keys(d).length) by.set(n, d);
   }
   /* Which parts draw their own picture now, and which go back to the piece drawing them. */

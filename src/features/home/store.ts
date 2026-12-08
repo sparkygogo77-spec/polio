@@ -11,21 +11,13 @@
  */
 import { create } from "zustand";
 
-/** J kept layout C (homepage-1, 29 Nov 23:20: "i like being able to see all the options for everything in one place"); C1-C4 are its four takes (round homepage-2, close to bold), C1 on until he picks. A kept A, B, C or D from round 1 reads as C1. */
-export const LAYOUTS = ["C1", "C2", "C3", "C4"] as const;
-export type Layout = (typeof LAYOUTS)[number];
-const LAYOUT_KEY = "polio.home.layout";
+/* J kept layout C (homepage-1) and then its take C3 (7 Dec: "already made my choice"): Home has that one look. */
 const OPEN_KEY = "polio.home.open";
 
-const readLayout = (): Layout => {
-  try { const v = localStorage.getItem(LAYOUT_KEY); return (LAYOUTS as readonly string[]).includes(v ?? "") ? (v as Layout) : "C1"; } catch { return "C1"; }
-};
-
 /** `boardReady`: the site's page has been shown once, so its canvas is built (🏠 HOMEFALL, `place.ts`). */
-export const useHome = create<{ open: boolean; layout: Layout; kind: string | null; lastSwapMs: number | null; boardReady: boolean }>()(() => ({
+export const useHome = create<{ open: boolean; kind: string | null; lastSwapMs: number | null; boardReady: boolean }>()(() => ({
   open: false,
   boardReady: false,
-  layout: typeof window === "undefined" ? "C1" : readLayout(),
   kind: null,
   lastSwapMs: null,
 }));
@@ -71,7 +63,6 @@ export function leaveHome(then?: () => void) {
 }
 
 export const toggleHome = () => (useHome.getState().open ? leaveHome() : openHome());
-export const setLayout = (layout: Layout) => { useHome.setState({ layout }); try { localStorage.setItem(LAYOUT_KEY, layout); } catch { /* this visit */ } };
 export const pickKind = (kind: string | null) => useHome.setState((s) => ({ kind: s.kind === kind ? null : kind }));
 
 /** For the check (tests/homepage.mjs). */
@@ -80,7 +71,6 @@ if (typeof window !== "undefined") {
     open: openHome,
     leave: leaveHome,
     state: () => ({ ...useHome.getState(), veiled: !!document.querySelector("style[data-home-veil]") }),
-    layout: setLayout,
     kind: (k: string | null) => useHome.setState({ kind: k }),
   };
 }

@@ -87,11 +87,37 @@ export function publicHistory(raw: unknown): { at: unknown; text: unknown }[] {
 export const STEP_KEYS = ["steps", "budget", "contextTokens", "contextPct"] as const;
 const plainNumber = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
 /** What a chat shows the Builder. Since piece G its note and latest line too; since VOID (15 Nov) its log, each line as its time, words and kind only; anything else on it (a pid) stays here. */
-const CHAT_KEYS = ["id", "name", "lane", "code", "emoji", "state", "sentAt", "lastSeen", "helper", "note", "last", "kind", "runBy", "turns", "model", "effort", "hidden", "archived", "archivedAt", "report", "messages", "area", "log", "naming", "badge", "namedAt", "colour", "seat", "products", "kit", "stuck", ...STEP_KEYS]; // 🚨 STUCK: what stops the chat (Pleo hooks, lib.markStuck). 🌳 SKILLTREE: kit. 🪑 SEAT (28 Nov): the green seat makes a coordinator current in the Builder (manager.ts columnsOf)
+const CHAT_KEYS = ["id", "name", "lane", "code", "emoji", "state", "sentAt", "lastSeen", "helper", "note", "last", "kind", "runBy", "turns", "model", "effort", "hidden", "archived", "archivedAt", "report", "messages", "area", "log", "naming", "badge", "namedAt", "colour", "seat", "products", "kit", "stuck", "statusAt", "title", "after", "toMerge", "assume", "alt", ...STEP_KEYS]; // 🌉 HELPER2: statusAt (MCPANEL3), title / after / toMerge (STARTER's queue line). ⏭ NEXTCARDS: assume / alt (the task card). 🚨 STUCK: what stops the chat (Pleo hooks, lib.markStuck). 🌳 SKILLTREE: kit. 🪑 SEAT (28 Nov): the green seat makes a coordinator current in the Builder (manager.ts columnsOf)
 /** A chat's log (ECHO writes one short line per step): each line as its time, words and kind, nothing else. */
 export function logLines(raw: unknown): { at: unknown; text: unknown; kind: unknown }[] {
   if (!Array.isArray(raw)) return [];
-  return (raw as unknown[]).flatMap((l) => (l && typeof l === "object" ? [{ at: (l as { at?: unknown }).at, text: (l as { text?: unknown }).text, kind: (l as { kind?: unknown }).kind }] : []));
+  return (raw as unknown[]).flatMap((l) => (l && typeof l === "object" ? [{ at: (l as { at?: unknown }).at, text: (l as { text?: unknown }).text, kind: (l as { kind?: unknown }).kind, ...chainOf(l as Record<string, unknown>) }] : []));
+}
+/**
+ * 🌉 HELPER2 (CPANEL6 / CPANEL7's spec, `cpanel7-helper-spec.md`): what makes a status line's chain exact. Each field
+ * only when written and of its shape (a short word, a repo-relative path, one of the known kinds); `cause: null`
+ * starts a chain. `kind: "thought"` needs nothing here: the kind already passes as written.
+ */
+export const LOG_TOOLS = ["read", "edit", "bash", "test", "build", "agent"];
+export const LOG_CHANGED = ["document", "model", "animation", "interface"];
+export function chainOf(l: Record<string, unknown>): Record<string, unknown> {
+  const short = (v: unknown, max = 80) => (typeof v === "string" && v.trim() && v.length <= max && !/[\r\n\0]/.test(v) ? v.trim() : undefined);
+  const out: Record<string, unknown> = {};
+  const id = short(l.id); if (id) out.id = id;
+  if (l.cause === null) out.cause = null; else { const c = short(l.cause); if (c) out.cause = c; }
+  const file = short(l.file, 300);
+  if (file && !file.includes("\\") && !/^[a-z]:/i.test(file) && !file.startsWith("/") && !file.split("/").includes("..")) out.file = file;
+  if (typeof l.tool === "string" && LOG_TOOLS.includes(l.tool)) out.tool = l.tool;
+  const helper = short(l.helper); if (helper) out.helper = helper;
+  if (typeof l.changed === "string" && LOG_CHANGED.includes(l.changed)) out.changed = l.changed;
+  return out;
+}
+/** 🌉 HELPER2 (MCPANEL3): when a chat's status last changed: `statusAt` as written, else the newest of `lastSeen` and its log's times; absent when none is a time. */
+export function statusAtOf(x: Record<string, unknown>): string | undefined {
+  const t = (v: unknown) => (typeof v === "string" || typeof v === "number" ? (Number.isFinite(new Date(v).getTime()) ? new Date(v).getTime() : NaN) : NaN);
+  if (Number.isFinite(t(x.statusAt))) return new Date(t(x.statusAt)).toISOString();
+  const all = [t(x.lastSeen), ...(Array.isArray(x.log) ? (x.log as { at?: unknown }[]).map((l) => t(l?.at)) : [])].filter(Number.isFinite);
+  return all.length ? new Date(Math.max(...all)).toISOString() : undefined;
 }
 /** The whole timeline (piece G): every line, as its time and words. */
 export function allHistory(raw: unknown): { at: unknown; text: unknown }[] {
@@ -122,7 +148,7 @@ export function forBuilder(raw: unknown): unknown {
     coordinators: (r.coordinators as unknown[]).map((c) => {
       if (!c || typeof c !== "object") return c;
       const k = c as Record<string, unknown>;
-      return { ...pick(k, ["id", "name", "note", "retired"]), chats: Array.isArray(k.chats) ? k.chats.map((x) => (x && typeof x === "object" ? { ...pick(x as Record<string, unknown>, CHAT_KEYS), ...Object.fromEntries(STEP_KEYS.filter((s) => s in x).map((s) => [s, plainNumber((x as Record<string, unknown>)[s])])), ...("history" in x ? { history: allHistory((x as { history?: unknown }).history) } : {}), ...("log" in x ? { log: logLines((x as { log?: unknown }).log) } : {}), ...("files" in x ? { files: filesOf((x as { files?: unknown }).files) } : {}) } : x)) : k.chats };
+      return { ...pick(k, ["id", "name", "note", "retired"]), chats: Array.isArray(k.chats) ? k.chats.map((x) => (x && typeof x === "object" ? { ...pick(x as Record<string, unknown>, CHAT_KEYS), ...Object.fromEntries(STEP_KEYS.filter((s) => s in x).map((s) => [s, plainNumber((x as Record<string, unknown>)[s])])), ...("history" in x ? { history: allHistory((x as { history?: unknown }).history) } : {}), ...("log" in x ? { log: logLines((x as { log?: unknown }).log) } : {}), ...("files" in x ? { files: filesOf((x as { files?: unknown }).files) } : {}), ...withStatusAt(x as Record<string, unknown>) } : x)) : k.chats };
     }),
   };
 }
@@ -187,6 +213,8 @@ export function downloadHeaders(at: { type: string; size: number; name: string }
   };
 }
 
+const withStatusAt = (x: Record<string, unknown>) => { const s = statusAtOf(x); return s ? { statusAt: s } : {}; };
+
 /** The old name: the board reads `forBuilder` now. */
 export const namesOnly = (raw: unknown): unknown => blankKeys(forBuilder(raw));
 
@@ -209,7 +237,8 @@ export function lanesFileAt(handovers: string, rel: string): { path: string; typ
   if (!rel || rel.includes("\0") || rel.includes("\\") || rel.includes(":") || rel.startsWith("/")) return null;
   if (rel.split("/").some((s) => !s || s === "." || s === ".." || s.startsWith("."))) return null;
   /* 📚 RESEARCH: the research chats' reports and timelines, one JSON file each, only from their own folder. */
-  const type = LANES_FILE_TYPES[extname(rel).toLowerCase()] ?? (/^open\/research\/[a-z0-9][a-z0-9-]*\.json$/i.test(rel) ? "application/json; charset=utf-8" : undefined);
+  /* 🌉 HELPER2 (🎬 SESSIONS): a session's record and their index, `handovers/sessions/<id>.json`, the same way. */
+  const type = LANES_FILE_TYPES[extname(rel).toLowerCase()] ?? (/^open\/research\/[a-z0-9][a-z0-9-]*\.json$/i.test(rel) || /^sessions\/[a-z0-9][a-z0-9-]*\.json$/i.test(rel) ? "application/json; charset=utf-8" : undefined);
   if (!type) return null;
   try {
     const root = realpathSync(resolve(handovers));
@@ -334,7 +363,7 @@ export function archiveLanes(file: string, body: unknown, now = new Date()): Arc
  * check ticked; and, from the manager's terminal (BAM, J 2026-11-11: "a terminal … is how you chat"), words: said
  * to the coordinator, a note on a question or a chat, or the brief of a new chat.
  */
-export const PRESS_KINDS = ["model", "choose", "check", "say", "note", "new-chat", "delete", "end", "continue", "new-coordinator", "merge", "name", "colour", "rehash", "verdict", "new-mob", ...MARKUP_KINDS, MODEL_KIND] as const;
+export const PRESS_KINDS = ["model", "choose", "check", "say", "note", "new-chat", "delete", "end", "continue", "new-coordinator", "merge", "name", "colour", "rehash", "verdict", "new-mob", "iterate", "session-start", ...MARKUP_KINDS, MODEL_KIND] as const; // 🌉 HELPER2: iterate (ROUNDS3), session-start (🎬 SESSIONS)
 /**
  * BAM (J, 2026-11-11: "I should be able to delete questions and end the orbs from the builder"): `delete` a question or
  * a picture round (the coordinator closes it in lanes.json with a backup), `end` a chat (the coordinator stops or
@@ -386,6 +415,19 @@ export function pressLanes(file: string, body: unknown, now = new Date()): Press
     row.option = option; row.level = b.level;
     const text = typeof b.text === "string" ? b.text.replace(/\r\n?/g, "\n").replace(/\0/g, "").trim() : "";
     if (text.length > MAX_SAY) return { ok: false, status: 400, error: `at most ${MAX_SAY} characters` };
+    if (text) row.text = text;
+  }
+  /* 🌉 HELPER2 (ROUNDS3): "3 new + polish this" on one picked option: new options for the round, the picked one polished. */
+  if (kind === "iterate") {
+    const option = word(b.option, 40), round = b.round === undefined ? target : word(b.round);
+    const n = b.new === undefined ? 3 : b.new;
+    if (!option || !round || typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > 9 || (b.polishOriginal !== undefined && typeof b.polishOriginal !== "boolean")) return { ok: false, status: 400, error: "an iterate press names the option, and may give the round, new (1 to 9) and polishOriginal (true or false)" };
+    row.option = option; row.round = round; row.new = n; row.polishOriginal = b.polishOriginal !== false;
+  }
+  /* 🌉 HELPER2 (🎬 SESSIONS): Start a session; its optional words (at most 120 characters) go on the row like continue's. */
+  if (kind === "session-start") {
+    const text = typeof b.text === "string" ? b.text.replace(/\s+/g, " ").trim() : "";
+    if (text.length > 120) return { ok: false, status: 400, error: "a session's words are at most 120 characters" };
     if (text) row.text = text;
   }
   if (kind === "say" || kind === "note" || kind === "new-chat" || kind === "new-mob") {

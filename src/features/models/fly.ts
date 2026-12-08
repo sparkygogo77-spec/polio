@@ -62,6 +62,9 @@ export class Flyer {
   play = false;
   /** 🎬 ANIMPLAY: the field of view to hold while this is on (Play's kept one); null leaves the camera's own. */
   fov: number | null = null;
+  /** 🌪 PLAYFEEL2: the feel's view widening to multiply on (set each frame by the sandbox's Play), and what is on now. */
+  feelFov = 1;
+  private fovMult = 1;
   /** 🎬 ANIMPLAY (J, 3 Dec 2026: "pressing esc should enable cursor mode … instead of my cursor also moving the camera"):
    *  Esc frees the mouse and the view stops turning; Esc again, or a press on the view, takes it back. */
   cursor = false;
@@ -264,9 +267,11 @@ export class Flyer {
     /* ✋ PLAYHAND (J: "my running physics and fov changing"): the view widens while you sprint or fly, eased the game's way. */
     if (this.fov !== null) {
       const want = fovFor(this.fov, { sprinting: this.sprinting, flying: P.mode === "fly", moving: fwd });
-      const f = easeFov(cam.fov, want, dt);
+      /* 🌪 PLAYFEEL2: the ease runs on the view without the feel's widening, which multiplies on after (the game's way). */
+      const f = easeFov(cam.fov / this.fovMult, want, dt) * this.feelFov;
+      this.fovMult = this.feelFov;
       if (Math.abs(cam.fov - f) > 0.001) { cam.fov = f; cam.updateProjectionMatrix(); }
-    }
+    } else if (this.fovMult !== 1) { cam.fov /= this.fovMult; this.fovMult = this.feelFov = 1; cam.updateProjectionMatrix(); }
     cam.position.copy(this.pos);
     const d = this.dir();
     target.copy(this.pos).addScaledVector(d, 10);

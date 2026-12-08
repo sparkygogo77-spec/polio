@@ -39,7 +39,8 @@ import { AgentsManager } from "./AgentsManager";
 import { listen } from "./bridge";
 import { dockShown, readHelper, readLanes, startLive, useLive, usePrivate } from "./feed";
 import { HELPER_COLOUR } from "./lanes";
-import { columnsOf, coordLabel, paneCount, type Column } from "./manager";
+import { columnsOf, currentOf, coordLabel, paneCount, type Column } from "./manager";
+import { useSeatPick } from "./limits/SeatSwitch";
 import { veilFeed } from "./lanes";
 import { badgeOf } from "./privacy";
 import { PartLookPanel } from "./panel/PartLookPanel";
@@ -86,7 +87,8 @@ export const heardWords = (at: number | null, now: number) => {
 export function useCoordinators(): Column[] {
   const read = useLive((s) => s.lanes.feed);
   const priv = usePrivate((s) => s.on);
-  return React.useMemo(() => columnsOf(read ? veilFeed(read, priv, badgeOf) : null), [read, priv]);
+  const seat = useSeatPick();
+  return React.useMemo(() => columnsOf(read ? veilFeed(read, priv, badgeOf) : null, {}, seat), [read, priv, seat]);
 }
 
 /* ------------------------------------------------------------ the key and its tabs */
@@ -394,7 +396,7 @@ export function AgentsLeftPanel({ settings, settingsOpen = false, onSettings }: 
   const manager = useAgents((s) => s.manager);
   const compare = useAgents((s) => s.compare);
   const cols = useCoordinators();
-  const col = cols.find((c) => c.id === left) ?? cols[0] ?? null;
+  const col = cols.find((c) => c.id === left) ?? currentOf(cols) ?? null;
   React.useEffect(() => dockShown(), []);
   /* 🪶 SLIM: the rows are an old copy while the Helper is off: dimmed, so they do not look live. */
   const now = useNow(5000);
