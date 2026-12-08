@@ -77,7 +77,8 @@ function Timeline({ doc }: { doc: SessionDoc }) {
     const lanes: { end: number; bars: { c: (typeof sorted)[number]; left: number; width: number }[] }[] = [];
     for (const c of sorted) {
       const b = barOf(c, doc);
-      const lane = lanes.find((l) => l.end <= b.left - 0.004) ?? (lanes.push({ end: 0, bars: [] }), lanes[lanes.length - 1]);
+      let lane = lanes.find((l) => l.end <= b.left - 0.004);
+      if (!lane) { lane = { end: 0, bars: [] }; lanes.push(lane); }
       lane.bars.push({ c, ...b });
       lane.end = b.left + b.width;
     }
