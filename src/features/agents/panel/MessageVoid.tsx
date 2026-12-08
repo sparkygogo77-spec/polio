@@ -27,12 +27,16 @@ import { rowWords } from "@/features/markup/edits";
 import { keepSent } from "@/features/markup/pending";
 import { toPage } from "@/features/markup/register";
 import { clearKept, loadKept, pressOf, readUpTo, refusedRename, removeKept, sentWords, useKept, withoutRenames } from "@/features/markup/kept";
-import { IterPick } from "./IterPick";
+import { IterPick, IterSquare } from "./IterPick";
+import { LineKeys, cellStyle } from "./LineGrid";
+import { cellSize, dollars, messageCosts, numberNotes } from "./cpanelBits";
+import { useWatch, useWatching } from "../watch/store";
+import { RATE_PER_MTOK } from "./orb/size";
 import { ITERATIONS, iterLine, openMarkup, setMarkupWords, useIterations, useMarkup, withIterations, type Iterations } from "@/features/markup/store";
 import { NotePrompt } from "@/features/markup/NotePrompt";
 import { ModelLines } from "@/features/markup/model/ModelLines";
-import { OrbColumn, SizeReadLine } from "./orb/Orb";
-import { sizeRead, ventures } from "./orb/size";
+import { OrbColumn } from "./orb/Orb";
+import { ventures } from "./orb/size";
 import { ParkTray } from "../park/ParkTray";
 import { lineAfter, loadPark, park, picSrc, pressFor, readPicture, saidPicsOf, thumbOf, unpark, usePark, type LinePic, type Parked } from "../park/park";
 import { clearClip, tickClip, titleOf, useClip } from "../clip/clip";
@@ -75,7 +79,12 @@ export async function post(url: string, body: Record<string, unknown>, newer = f
 }
 
 const readSaid = (): SaidLine[] => { try { const v = JSON.parse(localStorage.getItem(SAID_KEY) ?? "[]"); return Array.isArray(v) ? (v as SaidLine[]) : []; } catch { return []; } };
-const keepSaid = (v: SaidLine[]) => {
+/* 🎛 CPANELBAR (J, 8 Dec 20:27: "ive sent atleast 20 messages here and i need to know how much"): each line J sends is
+   stamped with the coordinator's tokens spent so far, so what it cost is the spend from it to his next one. */
+let spentNow: { id: string; total: number } | null = null;
+const stampSpent = (v: SaidLine[]) => v.map((r) => (r.spent === undefined && spentNow && r.to === spentNow.id && Date.now() - Date.parse(r.at) < 60_000 ? { ...r, spent: spentNow.total } : r));
+const keepSaid = (raw: SaidLine[]) => {
+  const v = stampSpent(raw);
   try { localStorage.setItem(SAID_KEY, JSON.stringify(v)); return; } catch { /* too full: try with only the newest line's pictures */ }
   try { localStorage.setItem(SAID_KEY, JSON.stringify(v.map((r, i) => (i === v.length - 1 ? r : { ...r, pics: undefined })))); } catch { /* not kept, still shown */ }
 };
@@ -147,6 +156,8 @@ export interface MessageVoidProps {
   lineEnd?: React.ReactNode;
   lineH?: number;
   onEscape?: () => void;
+  /** 🎛 CPANELBAR: open the send screen (the Notes key opens it on J's notes). */
+  onOpen?: () => void;
   /**
    * 🧩 SETPICK 4 part F1 (J's mark 1, 27 Nov: "the terminal should be inside this coordinator box not under the
    * question"): while a chat's round or picture question is open, this box talks to that chat: its emoji and code in
@@ -165,7 +176,7 @@ export interface MessageVoidProps {
 /** 💬 QHUB5 Part 2: the index of the newest line by `who`, or -1. */
 export const lastFrom = (lines: { who: string }[], who: string): number => { for (let i = lines.length - 1; i >= 0; i--) if (lines[i]!.who === who) return i; return -1; };
 
-export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", question = null, name, pictures = [], onPicture, asked = null, onModel, bare = false, open = true, lineStart = null, lineEnd = null, lineH = 32, onEscape, toChat = null, card = null, answerTo = null, className, style }: MessageVoidProps) {
+export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", question = null, name, pictures = [], onPicture, asked = null, onModel, bare = false, open = true, lineStart = null, lineEnd = null, lineH = 32, onEscape, onOpen, toChat = null, card = null, answerTo = null, className, style }: MessageVoidProps) {
   const typing = React.useRef<HTMLTextAreaElement>(null);
   const tint = React.useRef<HTMLDivElement>(null);
   /* 🪟 BEZEL part 3: docked, the line grows upward with the words (up to about seven lines), and back down. */
@@ -177,6 +188,16 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   }, [bare, lineH]);
   const [said, setSaid] = React.useState<SaidLine[]>([]);
   React.useEffect(() => setSaid(readSaid()), []);
+  /* 🎛 CPANELBAR (J, 8 Dec 17:49: "I want the coordinator chat text, specifically able to toggle between my notes … another
+     button stacked on top of the plus button"): the send screen shows the chat or J's own lines, numbered by their place
+     now (one taken out moves the rest up), each with what it cost. */
+  const [view, setView] = React.useState<"chat" | "notes">("chat");
+  useWatching();
+  const spentTotal = useWatch((s) => (coord ? s.read?.chats[coord.id]?.spent?.total ?? null : null));
+  React.useEffect(() => { spentNow = coord && typeof spentTotal === "number" ? { id: coord.id, total: spentTotal } : null; }, [coord, spentTotal]);
+  const mine = React.useMemo(() => said.filter((x) => x && coord && x.to === coord.id && x.kind !== "answer"), [said, coord]);
+  const mineCost = React.useMemo(() => messageCosts(mine, typeof spentTotal === "number" ? spentTotal : null), [mine, spentTotal]);
+  const dropMine = (at: string, text: string) => { const next = readSaid().filter((x) => !(x.at === at && x.text === text && x.to === coord?.id)); keepSaid(next); setSaid(readSaid()); };
   const lines = React.useMemo(() => voidLines(coord, said), [coord, said]);
   const heads = React.useMemo(() => headersOf(lines), [lines]);
   /* 🌈 NOTELINES (J, 7 Dec: "counting only every turn that the agent hasnt consumed as a note yet"): a message from the
@@ -227,7 +248,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     const sent = useMarkup.getState().sent;
     if (!sent || !coord) return;
     const next = [...readSaid(), { at: new Date(markupSent).toISOString(), kind: "say", text: sent, to: coord.id } as SaidLine].slice(-60);
-    keepSaid(next); setSaid(next); stuck.current = true;
+    keepSaid(next); setSaid(readSaid()); stuck.current = true;
   }, [markupSent]); // eslint-disable-line react-hooks/exhaustive-deps
   /* 🔆 ORB: each line of the box is its own venture, a new chat with its own orb; Send sends each line to a new chat. */
   const [caretLine, setCaretLine] = React.useState(0);
@@ -236,7 +257,6 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   /* 🔤 CHATTEXT Part 2 (J, 27 Nov: "shift enter a new line … enter should regularly send"): every line is a line of one
      message (numbered and coloured), so Send no longer turns each line into a new chat (🔆 ORB). */
   const many = false as boolean;
-  const past = React.useMemo(() => said.filter((s) => s.to === coord?.id && s.kind !== "answer").slice(-20).map((s) => sizeRead(s.text).tokens), [said, coord?.id]);
   const sendLines = async () => {
     if (busy || !coord || ventureList.length < 2) return;
     setBusy(true); setSays("");
@@ -248,7 +268,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
       done.push({ at: new Date().toISOString(), kind: "new-chat", text: v.text, to: coord.id });
     }
     setBusy(false);
-    if (done.length) { const next = [...readSaid(), ...done].slice(-60); keepSaid(next); setSaid(next); stuck.current = true; }
+    if (done.length) { const next = [...readSaid(), ...done].slice(-60); keepSaid(next); setSaid(readSaid()); stuck.current = true; }
     setText(ventureList.slice(done.length).map((v) => v.text).join("\n"));
     setSays(failed ? `${failed} ${done.length ? `${done.length} sent; the rest are` : "Your lines are"} kept: press Send again.` : `${done.length} new chats asked for. ${SAY_WHEN}`);
   };
@@ -266,7 +286,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     const next = [...readSaid(), row].slice(-60);
     /* 🌱 GROW: the edits that went stay on the board as ghosts until they are built. */
     keepSent(kept, r.at, (bx) => toPage(bx));
-    keepSaid(next); setSaid(next); setText(""); clearKept();
+    keepSaid(next); setSaid(readSaid()); setText(""); clearKept();
     if (ask === "new-coordinator") setToNew(false);
     stuck.current = true;
     setSays(ask === "new-coordinator" ? "Saved: the coordinator starts a new coordinator with every edit on its next turn." : SAY_WHEN);
@@ -290,7 +310,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
       window.location.href = appLink(newCoordinatorPrompt({ oldId: coord?.id ?? "", oldN: n, model: model ?? "", effort: effort ?? "", words, mode: toNew }));
       const row: SaidLine = { at: new Date().toISOString(), kind: "new-coordinator", text: words, to: coord?.id ?? "" };
       const next = [...readSaid(), row].slice(-60);
-      keepSaid(next); setSaid(next); setText(""); setToNew(false); setBusy(false);
+      keepSaid(next); setSaid(readSaid()); setText(""); setToNew(false); setBusy(false);
       setSays(`Opened in the app: pick ${model} if it shows another, then press Send. It runs the hand-over itself.`);
       return;
     }
@@ -299,7 +319,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     if (!r.ok) { setSays(`${r.says} Your words are kept.`); return; }
     const row: SaidLine = { at: new Date().toISOString(), kind: "new-coordinator", text: words, to: coord?.id ?? "" };
     const next = [...readSaid(), row].slice(-60);
-    keepSaid(next); setSaid(next); setText(""); setToNew(false);
+    keepSaid(next); setSaid(readSaid()); setText(""); setToNew(false);
     stuck.current = true;
     setSays("Saved: the coordinator starts a new coordinator with it on its next turn.");
     /* 🏷️ NAMETAG: the new coordinator gets its naming card, as the old New coordinator box gave it. */
@@ -439,16 +459,20 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     /* ✉ MSGBOX: with the pictures drawn on their lines, the rows that only name them are left out of what J sees. */
     const shown = pics ? words.split("\n").filter((r) => !/^\(pictures? [\d, ]+ below\)$/.test(r.trim()) && !/^\d+\. Picture J added\b/.test(r.trim())).join("\n") : words;
     const next = [...readSaid(), { at: new Date().toISOString(), kind: note ? "note" : "say", text: shown, to: items[0]!.target, ...(pics ? { pics } : {}) } as SaidLine].slice(-60);
-    keepSaid(next); setSaid(next); stuck.current = true;
+    keepSaid(next); setSaid(readSaid()); stuck.current = true;
     setSays(note ? `Saved as a note${made.press.kind === "markup" ? " with its pictures" : ""}. ${SAY_WHEN}` : items.length > 1 ? `Saved: ${items.length} parked prompts went as one message. ${SAY_WHEN}` : SAY_WHEN);
     return true;
   };
   /* 🪟 BEZEL: the Iterations toggle by Send; on, the words carry one plain line asking for that many attempts. */
   const iter = useIterations((s) => s.n);
+  /* 🎛 CPANELBAR (J, 8 Dec 17:44: the count "never stays at 6 after sending"): the count lives in the line as its chip;
+     once the words are gone (sent, or cleared) the store goes back to off. */
+  React.useEffect(() => { if (!tokensIn(text).some((t) => t.kind === "iterations") && useIterations.getState().n) useIterations.setState((s) => ({ n: 0 as Iterations, at: s.at + 1 })); }, [text]);
   const send = async (kind: "say" | "note" | "new-chat" | "answer", answerId: string | null = null) => {
     const typed = text.trim();
     /* 📎 NOTEAT: note, line and research chips spelled out, so the chat reading it has their words. */
-    const words = withIterations(expandRefs(typed), iter);
+    const chip = tokensIn(typed).find((t) => t.kind === "iterations");
+    const words = withIterations(expandRefs(typed), (chip && chip.kind === "iterations" ? chip.n : 0) as Iterations);
     /* 🖍️ PICKMARK 2: the folded lines go first, each with its own pictures, then what is in the box: one message. */
     if ((kind === "say" || kind === "note") && foldedLines.length && coord && !busy && !toNew) {
       const d = draftOf();
@@ -490,7 +514,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     if (!r.ok) { setSays(r.says); return; }
     const row: SaidLine = { at: new Date().toISOString(), kind, text: words, to: coord.id };
     const next = [...readSaid(), row].slice(-60);
-    keepSaid(next); setSaid(next); setText("");
+    keepSaid(next); setSaid(readSaid()); setText("");
     stuck.current = true;
     setSays(kind === "answer" ? "Answered. The coordinator reads it on its next turn." : SAY_WHEN);
   };
@@ -506,7 +530,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     setBusy(false);
     if (!r.ok) { setSays(r.says); return; }
     const next = [...readSaid(), { at: new Date().toISOString(), kind: "say", text: words, to: toChat.chat.id } as SaidLine].slice(-60);
-    keepSaid(next); setSaid(next); setText("");
+    keepSaid(next); setSaid(readSaid()); setText("");
     setSays(`Sent. The coordinator relays it to ${chatCode}.`);
   };
   React.useEffect(() => { if (toChat?.focus) typing.current?.focus(); }, [toChat?.focus]);
@@ -520,7 +544,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "say", target: id, text: words }, true);
     if (!r.ok) return r.says;
     const next = [...readSaid(), { at: new Date().toISOString(), kind: "say", text: words, to: id } as SaidLine].slice(-60);
-    keepSaid(next); setSaid(next); stuck.current = true;
+    keepSaid(next); setSaid(readSaid()); stuck.current = true;
     setSays(id === coord?.id ? SAY_WHEN : "Sent. The chat reads your answer on its next turn.");
     return null;
   };
@@ -562,6 +586,34 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
      docked (`bare`), this row IS the panel's bottom line: +N at its left, the typing box, the line's own keys at its
      right. A click types at once (a real caret), the box grows upward with the words, Esc shuts the panel. */
   React.useLayoutEffect(() => growLine(), [text, growLine]);
+  /* 🎛 CPANELBAR: the message box's three squares in the line's grid (LineGrid): Research, Iterations and Notes. */
+  const side = cellSize(lineH);
+  const notesOn = view === "notes" && open;
+  const gridKeys = React.useMemo(() => ({
+    research: <ResearchKey tone={colour.outer} ink={INK} edge={EDGE} square={side} />,
+    iterations: <IterSquare size={side} />,
+    notes: (
+      <button type="button" data-void-view={view} data-line-notes="" aria-pressed={notesOn}
+        aria-label={notesOn ? "Show the coordinator's chat" : "Show your notes and messages, with what each cost"}
+        title={notesOn ? "Back to the coordinator's chat" : "Your notes: every line you sent here, numbered, with what each cost"}
+        onClick={() => { if (notesOn) { setView("chat"); return; } setView("notes"); if (!open) onOpen?.(); }} style={cellStyle("notes", side, notesOn)}>
+        <svg aria-hidden width={side - 4} height={side - 4} viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth={1.3} strokeLinecap="round"><path d="M2 1.5h6v7H2z M3.5 3.5h3 M3.5 5h3 M3.5 6.5h2" /></svg>
+      </button>
+    ),
+  }), [colour.outer, side, view, notesOn, open, onOpen]);
+  const notesList = numberNotes(mine).map(({ n, note }, i) => {
+    const c = mineCost[i] ?? null;
+    return (
+      <li key={`${note.at}:${i}`} data-void-note={n} data-void-note-kind={note.kind} style={{ display: "flex", alignItems: "baseline", gap: 8, listStyle: "none" }}>
+        <b style={{ flexShrink: 0, minWidth: 18, textAlign: "right", color: colour.outer }}>{n}</b>
+        <span style={{ flex: "1 1 auto", minWidth: 0, color: "#fff", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{scrub(priv, note.text)}</span>
+        <span data-void-note-cost={c ?? ""} title={c === null ? "Sent before costs were kept: no measure" : `The coordinator spent ${c.toLocaleString()} tokens from this message to your next (about ${dollars(c, RATE_PER_MTOK)} at $${RATE_PER_MTOK} a million)`}
+          style={{ flexShrink: 0, fontSize: 10.5, fontWeight: 800, color: c === null ? DIM : "#ffd98a" }}>{c === null ? "·" : `${dollars(c, RATE_PER_MTOK)}`}</span>
+        <button type="button" data-void-note-remove={n} aria-label={`Take out note ${n}`} title="Take it out of this list (the coordinator already has it)" onClick={() => dropMine(note.at, note.text)}
+          style={{ flexShrink: 0, padding: "0 5px", borderRadius: 4, fontSize: 11, color: "#fff", background: "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.22)", cursor: "pointer" }}>×</button>
+      </li>
+    );
+  });
   const typeRow = (
         <span data-void-type="" data-terminal-row={bare ? "" : undefined} style={{ display: "flex", alignItems: bare ? "flex-end" : "flex-start", gap: bare ? 4 : 6, ...(bare ? { minHeight: lineH } : {}) }}>
           {bare ? lineStart : null}
@@ -628,8 +680,8 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
           {/* ✉ MSGBOX Part 3, P3.2 (J, 28 Nov: "the iterations button which Id prefer stayed to the right of the prompt
               since its unnecessarily on top of it … a button that has a sphere cone and cube icon the three in one"): at
               the line's right; the glyph is a placeholder until 🔵 ICONS draws the real one. */}
-          <IterKey iter={iter} tone={colour.outer} />
-          {bare ? lineEnd : null}
+          {bare ? null : <IterKey iter={iter} tone={colour.outer} />}
+          {bare ? <LineKeys.Provider value={gridKeys}>{lineEnd}</LineKeys.Provider> : null}
         </span>
   );
 
@@ -645,15 +697,17 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         {!lines.length ? <li data-void-empty="" style={{ color: DIM, textShadow: EDGE }}>{coord ? "Nothing from the coordinator yet. Its messages land here as it writes them." : "No live coordinator."}</li> : null}
         {/* 🔤 CHATTEXT: J's size, font and how his lines and the coordinator's are told apart; no line down the side;
             his lines numbered, each folded to one line until pressed. */}
-        {(askAfter.get(-1) ?? []).map(askRow)}
-        {lines.map((l, i) => (<React.Fragment key={l.key}>
+        {notesOn ? <li data-void-notes-head="" style={{ listStyle: "none", fontSize: 11, color: DIM }}>{mine.length ? `Your ${mine.length} ${mine.length === 1 ? "line" : "lines"} to ${coord?.code || "this coordinator"}; the cost is what it spent from each to your next.` : "Nothing sent here yet."}</li> : null}
+        {notesOn ? notesList : null}
+        {notesOn ? null : (askAfter.get(-1) ?? []).map(askRow)}
+        {notesOn ? null : lines.map((l, i) => (<React.Fragment key={l.key}>
           <ChatLine key={l.key} who={l.who} prefs={textPrefs} ink={INK} log={LOG} text={scrub(priv, l.text)} pics={l.pics}
             dataAttrs={{ "data-void-line": l.who, "data-void-at": l.at }}
             head={heads[i] ? <span data-void-who="">{heads[i]}</span> : undefined} />
           {i === cardAfter && card ? <li data-void-card-under={l.key} style={{ listStyle: "none" }}>{card}</li> : null}
           {(askAfter.get(i) ?? []).map(askRow)}
         </React.Fragment>))}
-        {cardAfter < 0 && card ? <li data-void-card-under="" style={{ listStyle: "none" }}>{card}</li> : null}
+        {!notesOn && cardAfter < 0 && card ? <li data-void-card-under="" style={{ listStyle: "none" }}>{card}</li> : null}
       </ol>
       {/* 🔤 CHATTEXT Part 2, P2.2 (J, 27 Nov: "remove the queue line of images/questions to the very top of the black
           terminal box … a collapsible dropdown from the top that floats over the terminal instead of shoving space for
@@ -694,7 +748,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         {/* 📍 MARKTIME: marks on a moving model are pins on its timeline now; only a still model's marks are lines here. */}
         <ModelLines stillOnly />
         {bare ? null : typeRow}
-        {bare && !open ? null : <SizeReadLine text={text} caretLine={caretLine} past={past} />}
+        {/* 🎛 CPANELBAR (J, 8 Dec 20:27: "i dont want the tokens est thing anymore"): the words · tokens · cost line is gone. */}
         <span data-void-keys="" hidden={bare && !open} style={{ display: bare && !open ? "none" : "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
           {/* 🎨 CHATLOOK (J, 29 Nov, his marks and his words: "delete except the ones i dragged down to near the terminal
               button, font size and the note button. the note button shouldnt be a button" … "keep iterations buttons too"):

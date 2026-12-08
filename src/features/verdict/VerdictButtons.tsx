@@ -118,7 +118,8 @@ export function VerdictButtons({ question, option, answer, disabled, onSent, pic
         })}
       </span>
       {open ? (
-        <span className="flex flex-col gap-1"><form data-verdict-line={open} className="flex gap-1" onSubmit={(e) => { e.preventDefault(); void send(open, words, true); }}>
+        <span className="flex flex-col gap-1">{/* 🎛 CPANELBAR (J, 8 Dec 20:35: "i dont have to press it twice to send the note right it auto saves?"): words typed here save on their own when he clicks away or presses Esc; Add is only the quick way. */}<form data-verdict-line={open} data-verdict-autosave="" className="flex gap-1" onSubmit={(e) => { e.preventDefault(); void send(open, words, true); }}
+          onBlur={(e) => { if (e.currentTarget.contains(e.relatedTarget as Node | null)) return; if (words.trim() && !busy) void send(open, words, true); }}>
           {/* 🗂 SHELF (J, 21:51: "this textbox … should be able to float and expand a little over its surrounding menu so I can see the whole prompt"). */}
           <GrowNote
             ref={field}
@@ -128,7 +129,7 @@ export function VerdictButtons({ question, option, answer, disabled, onSent, pic
             value={words}
             onChange={setWords}
             font={font}
-            onEscape={() => setOpen(null)}
+            onEscape={() => { if (words.trim() && !busy) void send(open, words, true); else setOpen(null); }}
           />
           <button type="submit" data-verdict-send={open} disabled={busy} className="shrink-0 rounded-md font-black" style={{ padding: pad, fontSize: font, color: "#04121c", background: LEVEL_COLOUR[open] }}>
             {busy ? "…" : "Add"}

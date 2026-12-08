@@ -8,12 +8,20 @@
  * in … the iterations button should add an iterations icon with a count i choose … to that prompt like the images do
  * inline"): the pick goes to the box J typed in last. The coordinator's own line keeps the store (its Send adds the
  * line, as before); any other box gets the `[iterations N]` chip in its words, and the store is left alone.
+ *
+ * 🎛 CPANELBAR (J, 8 Dec 17:44: "one button that cycles its number from its icon image to the amount of iterations …
+ * make it a smooth nice gold … it should be square and the icon goes away once pressed the first time unless you cycle
+ * all the wayback around"; 17:45: "it should send with whatever prompt the chip is in line with!"): `IterSquare`, the
+ * grid's Iterations key. Each press goes icon → 3 → 6 → 9 → icon, no menu; the count is the chip in the box J typed in
+ * last (the coordinator's line through the store, as before), so it goes with that prompt and leaves with it. Six looks
+ * for J's round (`polio.iterlook`).
  */
 import * as React from "react";
 import { useIterations, type Iterations } from "@/features/markup/store";
 import { ITER_STEPS, iterCost } from "../askRow";
 import { setIterations, tokensIn } from "./inlineTokens";
 import { changeBox, isCoordinatorBox, lastPromptBox, watchPromptFocus } from "./mention/focus";
+import { CELL_COLOUR, ITER_LOOK_KEY, isIterLook, nextIter, type IterLook } from "./cpanelBits";
 
 /** The Iterations count in a box's words (0 when it has no chip). */
 const countIn = (el: HTMLTextAreaElement) => { const t = tokensIn(el.value).find((x) => x.kind === "iterations"); return t && t.kind === "iterations" ? t.n : 0; };
@@ -63,5 +71,75 @@ export function IterPick({ tone, ink, edge, glyph = false, buttonStyle, children
         </span>
       ) : null}
     </span>
+  );
+}
+
+/** The look J picked for the Iterations square (i1 until he picks). */
+export const readIterLook = (): IterLook => { try { const v = localStorage.getItem(ITER_LOOK_KEY); return isIterLook(v) ? v : "i1"; } catch { return "i1"; } };
+
+/** The Iterations key's own glyph: a sphere, a cone and a cube in one. */
+export function IterGlyphMark({ size }: { size: number }) {
+  return (
+    <svg aria-hidden data-iter-glyph="" width={size} height={size * 0.7} viewBox="0 0 20 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
+      <circle cx="4.5" cy="9" r="3.6" />
+      <path d="M10 1.6 L13.6 12.4 L6.4 12.4 Z" />
+      <path d="M13.2 5.6 h4.6 v6.8 h-4.6 z" />
+    </svg>
+  );
+}
+
+const GOLD = CELL_COLOUR.iterations;
+/** The square's look by J's pick: `n` 0 shows the icon. */
+export function iterSquareStyle(look: IterLook, size: number, n: number): React.CSSProperties {
+  const base: React.CSSProperties = { width: size, height: size, boxSizing: "border-box", padding: 0, display: "inline-flex", alignItems: "center", justifyContent: "center", borderRadius: 4, cursor: "pointer", fontWeight: 900, fontSize: Math.round(size * 0.72), lineHeight: 1, fontFamily: "'Inter', 'Segoe UI', system-ui, sans-serif" };
+  switch (look) {
+    case "i2": return { ...base, color: "#2a1a00", background: "linear-gradient(160deg, #fff1b0 0%, #ffd25a 38%, #d99a12 100%)", border: "1px solid #fff3c4", boxShadow: "inset 0 -1px 0 rgba(0,0,0,.3), 0 0 5px #ffc83d88" };
+    case "i3": return { ...base, color: GOLD, background: "rgba(255,200,61,.08)", border: `1.5px solid ${GOLD}`, boxShadow: `0 0 7px ${GOLD}, inset 0 0 5px ${GOLD}66`, textShadow: `0 0 4px ${GOLD}` };
+    case "i4": return { ...base, borderRadius: "50%", color: "#2a1a00", background: "radial-gradient(circle at 35% 30%, #fff6cf, #ffc83d 55%, #b37800)", border: "1px solid #ffe28a", boxShadow: "0 0 6px #ffc83d99" };
+    case "i5": return { ...base, color: n ? "#1d1200" : GOLD, background: n ? GOLD : "#0b0903", border: `1px solid ${GOLD}`, boxShadow: n ? `0 0 6px ${GOLD}` : "none" };
+    case "i6": return { ...base, color: "#2a1a00", background: "linear-gradient(180deg, #ffe08a, #ffbf2e)", border: "1px solid #ffe9a8", boxShadow: "0 0 4px #ffc83d77", flexDirection: "column", gap: 1 };
+    default: return { ...base, color: "#2a1a00", background: GOLD, border: "1px solid #ffe08a", boxShadow: "0 0 5px #ffc83d88" };
+  }
+}
+
+/**
+ * 🎛 CPANELBAR: the grid's Iterations key. One square, gold; a press cycles icon → 3 → 6 → 9 → icon on the box J typed
+ * in last (another prompt or note: its chip; the coordinator's line: the store, whose chip the line keeps).
+ */
+export function IterSquare({ size }: { size: number }) {
+  const stored = useIterations((s) => s.n);
+  const [look, setLook] = React.useState<IterLook>("i1");
+  const [shown, setShown] = React.useState<number>(0);
+  React.useEffect(() => {
+    watchPromptFocus(); setLook(readIterLook());
+    const read = () => { const box = lastPromptBox(); setShown(box && !isCoordinatorBox(box) ? countIn(box) : useIterations.getState().n); };
+    const onLook = () => setLook(readIterLook());
+    read();
+    document.addEventListener("input", read); document.addEventListener("focusin", read); window.addEventListener("polio-iterlook", onLook);
+    return () => { document.removeEventListener("input", read); document.removeEventListener("focusin", read); window.removeEventListener("polio-iterlook", onLook); };
+  }, []);
+  React.useEffect(() => { const box = lastPromptBox(); if (!box || isCoordinatorBox(box)) setShown(stored); }, [stored]);
+  const press = () => {
+    const box = lastPromptBox();
+    if (box && !isCoordinatorBox(box) && box.isConnected) {
+      const n = nextIter(countIn(box)) as Iterations;
+      changeBox(box, (text, caret) => setIterations(text, caret, n));
+      setShown(n);
+      return;
+    }
+    const n = nextIter(useIterations.getState().n) as Iterations;
+    useIterations.setState((s) => ({ n, at: s.at + 1 }));
+    setShown(n);
+  };
+  const said = shown ? `Iterations: ${shown} takes (${iterCost(shown as Iterations)} estimated) on the prompt you typed in last. Press for ${nextIter(shown) || "off"}.` : "Iterations: press for 3 takes on the prompt you typed in last; press again for 6, 9, then off";
+  return (
+    <button type="button" data-void-iter={shown} data-iter-square={look} aria-pressed={shown > 0} aria-label={said} title={said}
+      onPointerDown={(e) => e.preventDefault()} onClick={press} style={iterSquareStyle(look, size, shown)}>
+      {shown ? (
+        look === "i6"
+          ? <span data-iter-n={shown} style={{ display: "grid", gridTemplateColumns: "repeat(3, 2px)", gap: 1 }}>{Array.from({ length: shown }, (_, i) => <i key={i} style={{ width: 2, height: 2, borderRadius: 1, background: "#2a1a00" }} />)}</span>
+          : <span data-iter-n={shown} style={{ fontSize: Math.round(size * 0.68) }}>{shown}</span>
+      ) : <IterGlyphMark size={size - 3} />}
+    </button>
   );
 }

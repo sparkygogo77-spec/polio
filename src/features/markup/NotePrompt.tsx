@@ -130,7 +130,7 @@ export function NotePrompt({ tone, stacked = false, floating = false }: { tone: 
     <ol ref={list} data-note-prompt={edits.length} data-edit-stack={stacked ? "" : undefined} data-note-float={floats ? "" : undefined} data-note-labels={abc ? "abc" : "123"}
       aria-label="Your marks, one line each: type a note on any of them" aria-hidden={floats && !shown ? true : undefined}
       onScroll={(ev) => { const el = ev.currentTarget; atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 6; }}
-      style={{ listStyle: "none", margin: 0, padding: stacked ? "6px 10px 4px 0" : "2px 0", display: "flex", flexDirection: "column", gap: 4, fontFamily: mono, fontSize: 12.5, lineHeight: 1.4,
+      style={{ listStyle: "none", margin: 0, ...(floats ? {} : { padding: stacked ? "6px 10px 4px 0" : "2px 0" }), display: "flex", flexDirection: "column", gap: 4, fontFamily: mono, fontSize: 12.5, lineHeight: 1.4,
         ...(floats ? { position: "absolute", zIndex: 21, left: 0, right: 0, bottom: float!.bottom, maxHeight: float!.max, overflowY: "auto", padding: "6px 10px 4px 8px", background: "transparent", scrollbarWidth: "thin", scrollbarColor: `${tone} transparent`, visibility: shown ? "visible" : "hidden", pointerEvents: shown ? "auto" : "none" }
           : stacked ? { maxHeight: 220, overflowY: "auto", borderBottom: `1px solid ${tone}33` } : {}) }}>
       {edits.map((e, i) => {
