@@ -5,6 +5,7 @@
 import * as THREE from "three";
 import { type ConstructSpec, type LanternPose, type Take, type V3, constructTimeline, sampleTake } from "./clip";
 import gameNumbers from "./clips/game-numbers.json";
+import { portShift } from "../play/ports.ts";
 
 export type View = "fp" | "tp";
 export interface Grip { p: V3; r: V3; s: number }
@@ -263,6 +264,8 @@ export class LabRig implements PlayRider {
   private armMats: THREE.MeshLambertMaterial[] = [];
   private glowNow = 0;
   private loadToken = 0;
+  /** 🧺 BUILDERBITS: this lantern's port less the Dark Lantern's (the charge path's), item space, metres. */
+  private portMove = new THREE.Vector3();
   private pose0: Pose | null = null;
   private tpKeys: V3 = [0, 0, 0];
   private yaw = 0;
@@ -350,6 +353,11 @@ export class LabRig implements PlayRider {
     const size = bb.getSize(new THREE.Vector3());
     const k = ITEM_HEIGHT / Math.max(1e-6, size.y);
     const centre = bb.getCenter(new THREE.Vector3());
+    /* 🧺 BUILDERBITS (PORTFIT): the lantern's anchor, its own `port` node if the .glb has one, else its row. */
+    root.updateMatrixWorld(true);
+    const node = root.getObjectByName("port");
+    const own = node ? node.getWorldPosition(new THREE.Vector3()).sub(new THREE.Vector3(centre.x, bb.min.y, centre.z)).multiplyScalar(k).toArray() as V3 : null;
+    this.portMove.set(...portShift(url, ITEM_HEIGHT, own));
     const make = () => {
       const inner = root.clone(true);
       inner.position.set(-centre.x * k, -bb.min.y * k, -centre.z * k);
@@ -425,11 +433,22 @@ export class LabRig implements PlayRider {
 
   setConstruct(t: number, alpha: number, formed: number) { this.constructNow = { t, alpha, formed }; }
 
+  /** 🧺 BUILDERBITS: where the ring fist moves to meet this lantern's port (the hand pass's space), as it charges. */
+  private toPort = new THREE.Vector3();
+  private ringToPort(glow: number) {
+    this.toPort.set(0, 0, 0);
+    const held = this.floating || this.itemHand === "L";
+    if (!held || !this.ringFp.visible || this.portMove.lengthSq() < 1e-10 || !this.gripFp.parent) return;
+    const a = this.gripFp.localToWorld(new THREE.Vector3()), b = this.gripFp.localToWorld(this.portMove.clone());
+    this.toPort.copy(b.sub(a)).multiplyScalar(Math.min(1, Math.max(0, glow)));
+  }
+
   /** 🏃 ONESTEP: how far the right arm is raised to a web line now, radians (Play's 0.75 while a line is out). */
   private reach = 0;
   private reachAt = 0;
 
   pose(p: Pose) {
+    this.ringToPort(p.glow);
     this.place(this.armR, this.handR, this.restR, this.c0R, this.kR, p.fp, 1);
     /* 🏃 ONESTEP (J, 6 Dec: "physics here are messed up its missing"): the arm reaches up to the line as in Play, whose
        own arm is hidden while the lab rides on it. Eased a quarter of the way each 60th of a second, at any frame rate. */
@@ -464,6 +483,7 @@ export class LabRig implements PlayRider {
     const c = keyMatrix(key);
     const fist0 = handAt(rest), root = rootAt(rest);
     const fist = new THREE.Vector3().setFromMatrixPosition(c).sub(new THREE.Vector3().setFromMatrixPosition(c0)).multiplyScalar(k).add(fist0);
+    if (f > 0) fist.add(this.toPort);
     const hangs = this.itemHand === (f > 0 ? "R" : "L") && (f < 0 || this.fpHangS != null);
     /* A lantern standing on the fist needs room above it; one hanging from it needs room below. */
     const holds = this.itemHand === (f > 0 ? "R" : "L") && !this.ringFp.visible;
