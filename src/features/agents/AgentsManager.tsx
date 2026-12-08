@@ -124,6 +124,7 @@ import { useWatch, useWatching } from "./watch/store";
 import { openNaming } from "./naming/store";
 import { MessageVoid, Parts, ProductsPage, emptyWords, keepUnit, readUnit, stepParts, useConnect, withWholeLines, type ContextUnit, type VoidLook } from "./panel";
 import { DownloadCard } from "./panel/DownloadCard";
+import { PaneContextKey } from "./panel/context/PaneContext";
 import { FeedKey, FeedLine, useFeedPicks, useFeeds } from "./panel/FeedLine";
 import { calmLine, isHousekeeping, plainWords, runningLine } from "./panel/feedWords";
 import { newsOf } from "./panel/ticker";
@@ -681,6 +682,8 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
           <CubeButton count={cube} checks={checks} label={chat.name} onOpen={onCube} />
         </span>
         <span className="inline-flex shrink-0 items-end gap-1.5" style={{ minHeight: 20 }}>
+          {/* 📋 PANECONTEXT (J, 7 Dec: "in its own small distinct pane I drew"): context used, environment, connectors, outputs. */}
+          <PaneContextKey chat={chat} priv={priv} />
         </span>
       </div>
       {/* 📡 FEEDLINE (J, 26 Nov: "collapsed or not i should always see a line from the terminal describing its work"): one

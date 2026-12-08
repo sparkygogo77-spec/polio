@@ -1,0 +1,21 @@
+{
+  "commit": "lane",
+  "at": "2026-12-07T23:00:00Z",
+  "added": [
+    {
+      "words": "Each chat pane has a small context key at the right of its head (a thin bar and the % used); press it for a small pane like Claude's own: context used in its parts, Environment, Connectors and every file it wrote, each with its own icon",
+      "where": "[data-pane-context-key]",
+      "open": [],
+      "in": "Agents: any chat pane's head",
+      "explain": "The parts, folder, connectors and files written come from the chat's transcript once the Helper's context door is built; until then it shows the total from the chat's row and says so."
+    },
+    {
+      "words": "Picture → interface: paste or drop a screenshot and it is cut into sections and rows, the icon at each row's left cut out, as a list you can edit and copy",
+      "where": "[data-pane-context-picture]",
+      "open": ["[data-pane-context-key]"],
+      "in": "The context pane's foot",
+      "explain": "First version: it does not read the words yet (you type them) and only reads top-to-bottom lists."
+    }
+  ],
+  "removed": []
+}
