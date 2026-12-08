@@ -1,202 +1,104 @@
 [
  {
   "set": "questions",
-  "id": "q21",
-  "name": "A · Glass amber orb",
-  "file": "/icons/questions/q21.svg"
+  "id": "q31",
+  "name": "A · Deep glass orb, white mark",
+  "file": "/icons/questions/q31.svg"
  },
  {
   "set": "questions",
-  "id": "q22",
-  "name": "A · Coin with rim",
-  "file": "/icons/questions/q22.svg"
+  "id": "q32",
+  "name": "A · Amber orb lit from inside",
+  "file": "/icons/questions/q32.svg"
  },
  {
   "set": "questions",
-  "id": "q23",
-  "name": "B · Rounded bubble, soft shadow",
-  "file": "/icons/questions/q23.svg"
+  "id": "q33",
+  "name": "B · Minted coin, ridged edge",
+  "file": "/icons/questions/q33.svg"
  },
  {
   "set": "questions",
-  "id": "q24",
-  "name": "B · Thought bubble",
-  "file": "/icons/questions/q24.svg"
+  "id": "q34",
+  "name": "B · Tilted coin, thick edge",
+  "file": "/icons/questions/q34.svg"
  },
  {
   "set": "questions",
-  "id": "q25",
-  "name": "C · Double neon ring",
-  "file": "/icons/questions/q25.svg"
+  "id": "q35",
+  "name": "E · Neon rings on a lit disc",
+  "file": "/icons/questions/q35.svg"
  },
  {
   "set": "questions",
-  "id": "q26",
-  "name": "C · Broken HUD ring",
-  "file": "/icons/questions/q26.svg"
+  "id": "q36",
+  "name": "E · Wide double ring",
+  "file": "/icons/questions/q36.svg"
  },
  {
   "set": "questions",
-  "id": "q27",
-  "name": "D · Beveled hexagon",
-  "file": "/icons/questions/q27.svg"
+  "id": "q37",
+  "name": "F · HUD ring with tick marks",
+  "file": "/icons/questions/q37.svg"
  },
  {
   "set": "questions",
-  "id": "q28",
-  "name": "D · Outline hexagon, glow",
-  "file": "/icons/questions/q28.svg"
+  "id": "q38",
+  "name": "F · Two broken rings, offset",
+  "file": "/icons/questions/q38.svg"
  },
  {
   "set": "questions",
-  "id": "q29",
-  "name": "E · Bold gradient mark",
-  "file": "/icons/questions/q29.svg"
+  "id": "q39",
+  "name": "H · Double outline hexagon",
+  "file": "/icons/questions/q39.svg"
  },
  {
   "set": "questions",
-  "id": "q30",
-  "name": "E · Mark with spark dot",
-  "file": "/icons/questions/q30.svg"
+  "id": "q40",
+  "name": "H · Hexagon with lit corners",
+  "file": "/icons/questions/q40.svg"
  },
  {
   "set": "helix",
-  "id": "h61",
-  "name": "Flat ribbon",
-  "style": "flat",
-  "file": "/icons/helix/h61.svg"
+  "id": "h81",
+  "name": "Soft clay, shiny top",
+  "style": "clayshine",
+  "file": "/icons/helix/h81.svg"
  },
  {
   "set": "helix",
-  "id": "h62",
-  "name": "Hairline",
-  "style": "line",
-  "file": "/icons/helix/h62.svg"
+  "id": "h82",
+  "name": "Soft clay, bead rungs",
+  "style": "claypegs",
+  "file": "/icons/helix/h82.svg"
  },
  {
   "set": "helix",
-  "id": "h63",
-  "name": "Glossy beads",
-  "style": "glossy",
-  "file": "/icons/helix/h63.svg"
+  "id": "h83",
+  "name": "Puffy clay, two tones",
+  "style": "claytwo",
+  "file": "/icons/helix/h83.svg"
  },
  {
   "set": "helix",
-  "id": "h64",
-  "name": "Neon tube",
-  "style": "neon",
-  "file": "/icons/helix/h64.svg"
+  "id": "h84",
+  "name": "Fine halftone",
+  "style": "dotsfine",
+  "file": "/icons/helix/h84.svg"
  },
  {
   "set": "helix",
-  "id": "h65",
-  "name": "Pixel art",
-  "style": "pixel",
-  "file": "/icons/helix/h65.svg"
+  "id": "h85",
+  "name": "Two-ink print, off register",
+  "style": "dotsoff",
+  "file": "/icons/helix/h85.svg"
  },
  {
   "set": "helix",
-  "id": "h66",
-  "name": "Hand-drawn pen",
-  "style": "sketch",
-  "file": "/icons/helix/h66.svg"
- },
- {
-  "set": "helix",
-  "id": "h67",
-  "name": "Paper cut",
-  "style": "paper",
-  "file": "/icons/helix/h67.svg"
- },
- {
-  "set": "helix",
-  "id": "h68",
-  "name": "Shiny tube",
-  "style": "tube",
-  "file": "/icons/helix/h68.svg"
- },
- {
-  "set": "helix",
-  "id": "h69",
-  "name": "Stipple dots",
-  "style": "stipple",
-  "file": "/icons/helix/h69.svg"
- },
- {
-  "set": "helix",
-  "id": "h70",
-  "name": "Cartoon sticker",
-  "style": "sticker",
-  "file": "/icons/helix/h70.svg"
- },
- {
-  "set": "helix",
-  "id": "h71",
-  "name": "Hollow outline",
-  "style": "hollow",
-  "file": "/icons/helix/h71.svg"
- },
- {
-  "set": "helix",
-  "id": "h72",
-  "name": "Chrome",
-  "style": "chrome",
-  "file": "/icons/helix/h72.svg"
- },
- {
-  "set": "helix",
-  "id": "h73",
-  "name": "Glass",
-  "style": "glass",
-  "file": "/icons/helix/h73.svg"
- },
- {
-  "set": "helix",
-  "id": "h74",
-  "name": "Low-poly facets",
-  "style": "lowpoly",
-  "file": "/icons/helix/h74.svg"
- },
- {
-  "set": "helix",
-  "id": "h75",
-  "name": "Ink brush",
-  "style": "ink",
-  "file": "/icons/helix/h75.svg"
- },
- {
-  "set": "helix",
-  "id": "h76",
-  "name": "Cross-stitch",
-  "style": "stitch",
-  "file": "/icons/helix/h76.svg"
- },
- {
-  "set": "helix",
-  "id": "h77",
-  "name": "Halftone print",
-  "style": "halftone",
-  "file": "/icons/helix/h77.svg"
- },
- {
-  "set": "helix",
-  "id": "h78",
-  "name": "Soft clay",
-  "style": "clay",
-  "file": "/icons/helix/h78.svg"
- },
- {
-  "set": "helix",
-  "id": "h79",
-  "name": "Crayon",
-  "style": "crayon",
-  "file": "/icons/helix/h79.svg"
- },
- {
-  "set": "helix",
-  "id": "h80",
-  "name": "Engraving hatch",
-  "style": "engraving",
-  "file": "/icons/helix/h80.svg"
+  "id": "h86",
+  "name": "Clay with print dots",
+  "style": "claydots",
+  "file": "/icons/helix/h86.svg"
  }
 ]
