@@ -81,6 +81,8 @@ import { useFiles } from "./coordpanel/files/store";
 import { useWorkspaceSlot } from "./workspace";
 import { PanelCycler } from "./coordpanel/cycler/Cycler";
 import { ChatRoom, StuckMark } from "./limits/ChatRoom";
+import { ChatSize } from "./limits/ChatSize";
+import { SeatSwitch, useSeatPick } from "./limits/SeatSwitch";
 import { RunningOnPc } from "./running/RunningOnPc";
 import type { Who } from "./running/running";
 import { WatchLine } from "./watch/WatchLine";
@@ -1518,7 +1520,9 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     setGone((g) => { const n = Object.fromEntries(Object.entries(g).filter(([id, v]) => all.has(id) && (all.get(id)!.archived === true) !== v)); if (Object.keys(n).length === Object.keys(g).length) return g; keep(GONE_KEY, n); return n; });
     setModels((m) => { const n = Object.fromEntries(Object.entries(m).filter(([id, a]) => { const x = all.get(id), is = x ? modelOf(x) : null; return x && !(is && is.model === a.model && is.effort === a.effort); })); if (Object.keys(n).length === Object.keys(m).length) return m; keep(MODEL_KEY, n); return n; });
   }, [read]);
-  const cols = React.useMemo(() => columnsOf(feed, gone), [feed, gone]);
+  /* 🎚 COORDSWITCH: the seat J shows is the current coordinator (questions and sends follow it). */
+  const seat = useSeatPick();
+  const cols = React.useMemo(() => columnsOf(feed, gone, seat), [feed, gone, seat]);
   /* 🎨 CHATLOOK: one colour per chat across every column (`chatLook.ts`), handed to every pane, icon and question. */
   const tones = React.useMemo(() => chatColours(cols.flatMap((c) => [...c.panes, ...c.foot])), [cols]);
   const toneOf = (x?: { id: string } | null) => (x ? tones.get(x.id) ?? null : null);
@@ -2151,7 +2155,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     </div>
                     {/* 🎨 The coordinators' colours: one dropdown box, top right of the panel. */}
                     {/* 🎛️ PANEL2 (J's e3, e9): top right, Show chats by colour and the orbit's fold (no row of their own above the panel). */}
-                    {isDocked ? <span data-head-right="" className="inline-flex shrink-0 items-center" style={{ gap: 6, minHeight: 30 }}><RingsFilter /><OrbitPress count={ringN} /></span> : null}
+                    {isDocked ? <span data-head-right="" className="inline-flex shrink-0 items-center" style={{ gap: 6, minHeight: 30 }}><SeatSwitch cols={cols} /><ChatSize tone={cc.outer} /><RingsFilter /><OrbitPress count={ringN} /></span> : null}
                   </div>
                   {col.coord ? (
                     <>
