@@ -145,7 +145,7 @@ const STATE_RANK: Record<ChatState, number> = { need: 0, work: 1, rest: 2, done:
  * `gone` is what this browser archived (true) or put back (false) since the
  * feed was read.
  */
-export function columnsOf(feed: LanesFeed | null, gone: Record<string, boolean> = {}): Column[] {
+export function columnsOf(feed: LanesFeed | null, gone: Record<string, boolean> = {}, seat = ""): Column[] {
   if (!feed) return [];
   const every = feed.coordinators.flatMap((c) => c.chats);
   const coords = every.filter(isCoordinatorChat);
@@ -174,7 +174,11 @@ export function columnsOf(feed: LanesFeed | null, gone: Record<string, boolean> 
     /* 🎯 BOARDIN (J, 27 Nov, by picture: two identical C32 columns side by side): one coordinator is one column. Two live rows with the same number (an old row and the seat's) make one column: the seated row, else the one heard from last. */
     live = live.filter((x, i) => !live.some((y, j) => j !== i && num(y) === num(x) && (y === green || (x !== green && (seen(y) > seen(x) || (seen(y) === seen(x) && j < i))))));
     cols = live.map((x) => blank(x.id, num(x), x.name, x));
-    cols[0]!.current = true;
+    /* 🎚 COORDSWITCH (J, 7 Dec: "a 2nd coordinator that i can switch between in the builder"): the seat J shows (green =
+       day to day, blue = thinking) is the current one: unowned questions and the terminal follow it. Chats with no
+       runBy still stand under the green seat (cols[0]): switching never moves a chat. */
+    const want = seat.toLowerCase();
+    (cols.find((c) => !!want && (c.coord?.seat ?? "").toLowerCase() === want) ?? cols[0]!).current = true;
     const runs = (col: Column, by: string) => { const p = plain(by); return !!p && (by === col.id || p === plain(col.label) || p === plain(col.coord?.code ?? "") || p === plain(col.coord?.realName ?? col.name) || p === String(col.n)); };
     const ids = new Set(coords.map((x) => x.id));
     const rest = every.filter((x) => !ids.has(x.id));
@@ -192,7 +196,7 @@ export function columnsOf(feed: LanesFeed | null, gone: Record<string, boolean> 
     const about = chatsAbout(feed, d.about);
     const col = cols.find((c) => about.some((x) => c.panes.some((p) => p.id === x.id) || c.foot.some((p) => p.id === x.id)))
       ?? cols.find((c) => c.coord && about.some((x) => x.id === c.coord!.id))
-      ?? cols[0];
+      ?? cols.find((c) => c.current) ?? cols[0];
     if (!col) continue;
     col.questions.push(d);
     if (!about.some((x) => col.panes.some((p) => p.id === x.id))) col.own.push(d);
