@@ -25,23 +25,23 @@ try {
   const ROW = P + "[data-terminal-row]", KEY = P + "[data-line-edits]", STACK = P + "[data-edit-stack]";
   const key = await rectOf(KEY), line = await rectOf(P + "[data-terminal-line]"), foot0 = (await rectOf(ROW)).b;
   check("1. +N says the two edits waiting, at the line's left", (await page.locator(KEY).textContent()) === "+2" && key.x < line.x, `${key?.x} / ${line?.x}`);
-  check("1. no edit chips or boxes elsewhere", (await page.locator(P + "[data-line-chip][data-mark-symbol]").count()) === 0 && (await page.locator(STACK).count()) === 0);
+  /* 🌈 NOTELINES (J, 7 Dec): the stack opens only on a press now, and floats (kept, hidden) while shut. */
+  const seen = () => page.evaluate((s) => [...document.querySelectorAll(s)].some((e) => getComputedStyle(e).visibility === "visible" && e.getBoundingClientRect().height > 0), STACK);
+  check("1. no edit chips or boxes elsewhere", (await page.locator(P + "[data-line-chip][data-mark-symbol]").count()) === 0 && !(await seen()));
 
   await page.locator(KEY).hover();
+  await page.waitForTimeout(400);
+  check("2. pointed at, nothing opens (NOTELINES)", !(await seen()));
+  await page.locator(KEY).click();
   await page.waitForTimeout(250);
   const rows = await page.evaluate((s) => [...document.querySelectorAll(`${s} [data-note-line]`)].map((li) => { const r = li.getBoundingClientRect(); return { n: li.getAttribute("data-note-line"), y: r.y, kind: li.querySelector("[data-note-tag]")?.getAttribute("data-note-kind"), words: !!li.querySelector("[data-note-input]"), x: !!li.querySelector("[data-note-remove]") }; }), STACK);
   const stack = await rectOf(STACK);
   await shoot("edits-1-stack");
-  check("2. pointed at, the edits stack vertically", rows.length === 2 && rows[1].y > rows[0].y && rows.every((r) => r.words && r.x && ["stroke", "area"].includes(r.kind ?? "")), JSON.stringify(rows));
+  check("2. pressed, the edits stack vertically", rows.length === 2 && rows[1].y > rows[0].y && rows.every((r) => r.words && r.x && ["stroke", "area"].includes(r.kind ?? "")), JSON.stringify(rows));
   check("2. the stack sits above the line, the line's foot unmoved", !!stack && stack.b <= (await rectOf(ROW)).y + 0.6 && Math.abs((await rectOf(ROW)).b - foot0) < 0.6);
   await page.mouse.move(900, 200);
   await page.waitForTimeout(600);
-  check("2. pointer away, the stack goes", (await page.locator(STACK).count()) === 0);
-
-  await page.locator(KEY).click();
-  await page.mouse.move(900, 200);
-  await page.waitForTimeout(600);
-  check("3. pressed, the stack stays", (await page.locator(STACK).count()) === 1);
+  check("3. pressed, the stack stays with the pointer away", await seen());
   await page.locator(P + "[data-note-remove='1']").click();
   await page.waitForTimeout(200);
   check("3. × drops one; +N counts down", (await page.locator(`${STACK} [data-note-line]`).count()) === 1 && (await page.locator(KEY).textContent()) === "+1");

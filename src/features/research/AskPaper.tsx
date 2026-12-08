@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { useDraft } from "@/features/agents/park/promptPictures";
 import { HELPER_ORIGIN } from "@/features/agents/context";
 import { pressFor, readPicture, picSrc, type LinePic } from "@/features/agents/park/park";
 import { ASKS_KEY, DRAFT_KEY, askId, askWords, readAsks, stateOfAsk, type Ask, type AskKind } from "./asks";
@@ -34,7 +35,7 @@ export function AskPaper({ rows }: { rows: ResearchRow[] }) {
   const [text, setText] = useState("");
   const [kind, setKind] = useState<AskKind>("paper");
   const [base, setBase] = useState("");
-  const [pics, setPics] = useState<LinePic[]>([]);
+  const [pics, setPics] = useDraft<LinePic[]>("research:pics", []);
   const [asks, setAsks] = useState<Ask[]>([]);
   const [said, setSaid] = useState("");
   const [busy, setBusy] = useState(false);

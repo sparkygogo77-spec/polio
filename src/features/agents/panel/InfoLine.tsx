@@ -24,6 +24,8 @@ import { inkOf, skillsOf } from "./skills";
 import { DepthMark, FolderKey } from "./StatusBits";
 import { PICKED, pickedOnce } from "@/features/agents/picks";
 import { Timers, TokensKey } from "./TickerBits";
+import { TokenLine } from "./TokenLine";
+import { colourFor } from "../livework/live";
 
 export type MarkSet = "p1" | "p2" | "p3" | "p4" | "p5" | "p6" | "q1" | "q2" | "q3" | "q4" | "q5" | "q6";
 export const MARK_SETS: readonly MarkSet[] = ["p1", "p2", "p3", "p4", "p5", "p6", "q1", "q2", "q3", "q4", "q5", "q6"];
@@ -247,7 +249,7 @@ export function InfoLine({ chat, picks, set, now, age, askedAt, lead, coordName,
           <m.Icon aria-hidden style={{ width: 11, height: 11, opacity: 0.85 }} strokeWidth={2.4} /><span>{m.short}</span>
         </span></React.Fragment>
       ))}
-      {toks}{folder}{timers}
+      {toks}{/* 📈 TOKENGRAPH: its token line, step by step, in the look J picks */}<TokenLine id={chat.id} colour={colourFor(chat.id, chat.colour)} />{folder}{timers}
     </div>
   );
 }

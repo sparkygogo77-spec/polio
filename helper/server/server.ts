@@ -77,6 +77,7 @@
 import { liveFileFor, pressesFileFor, readLive } from "./livework.ts";
 import { heavyLockFor, readRenders, renderDirFor, renderPictureAt } from "./renders.ts";
 import { readUsage } from "./usage.ts";
+import { readTokens } from "../feeds/tokens.ts";
 import { handleExt, type Spawner } from "./ext.ts";
 import { DriveHub, driveGrantsFileFor, driveKey, driveKeyFileFor, handleDrive } from "./drive.ts";
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from "node:http";
@@ -235,7 +236,7 @@ export async function startHelperServer(opts: {
 
     if (path === "/drive" || path.startsWith("/drive/")) return handleDrive(req, res, { who, builder, method, path, hub: drive, key: driveKeyNow, paired: opts.pairing.paired, lanesFile: opts.lanes?.file ?? null, grantsFile: opts.lanes ? driveGrantsFileFor(opts.lanes.file) : null }); // 🛞 DRIVE: all of it in drive.ts
     if (path === "/pack" || path.startsWith("/pack/")) return handlePack(req, res, { who, builder, method, path, lanesFile: opts.lanes?.file }); // 📦 GO: all of it in helper/pack/
-    if (path === "/ext" || path.startsWith("/ext/")) return handleExt(req, res, { who, builder, method, path, url: new URL(req.url ?? "/", `http://127.0.0.1:${port}`), lanesFile: opts.lanes?.file ?? null, send, body: (r) => body(r), ...opts.ext }); // 🛰 EXTPANEL: the outside models (ext.ts)
+    if (path === "/ext" || path.startsWith("/ext/")) return handleExt(req, res, { who, builder, method, path, url: new URL(req.url ?? "/", `http://127.0.0.1:${port}`), lanesFile: opts.lanes?.file ?? null, send, body: (r, max) => body(r, max), ...opts.ext }); // 🛰 EXTPANEL: the outside models (ext.ts)
 
     // A decision's picture: read-only, for whoever may load it (an <img> or a frame sends no Origin).
     if (method === "GET" && path.startsWith("/lanes/file/")) {
@@ -286,7 +287,7 @@ export async function startHelperServer(opts: {
     // The Builder page may only ask whether a helper is here, read the lanes, and answer a question or ask for new options on it.
     if (who === "builder") {
       const cors = { "access-control-allow-origin": builder, vary: "Origin" };
-      if ((path === "/health" || path === "/lanes" || path === "/lanes/pc" || path === "/lanes/marks" || path === "/lanes/watch" || path === "/lanes/live" || path === "/lanes/renders" || path === "/lanes/usage" || path === "/lanes/kits") && method === "OPTIONS") {
+      if ((path === "/health" || path === "/lanes" || path === "/lanes/pc" || path === "/lanes/marks" || path === "/lanes/watch" || path === "/lanes/live" || path === "/lanes/renders" || path === "/lanes/usage" || path === "/lanes/tokens" || path === "/lanes/kits") && method === "OPTIONS") {
         res.writeHead(204, { ...cors, "access-control-allow-methods": "GET", "access-control-max-age": "600" });
         return res.end();
       }
@@ -308,7 +309,7 @@ export async function startHelperServer(opts: {
         const stop = path.endsWith("/stop");
         if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": stop ? "POST" : "GET", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); }
         if (!opts.lanes || !keeper) return send(res, 404, { ok: false, error: "this helper has no Pleo folder" }, cors);
-        if (!stop && method === "GET") return send(res, 200, readChatsNow(chatsNowFileFor(opts.lanes.file), keeper.check()), cors);
+        if (!stop && method === "GET") return send(res, 200, readChatsNow(chatsNowFileFor(opts.lanes.file), opts.chats?.keep ? keeper.check() : keeper.look()), cors);
         if (stop && method === "POST") {
           let sb: unknown;
           try { sb = await body(req); } catch (e) { return send(res, 400, { ok: false, error: String((e as Error).message) }, cors); }
@@ -390,6 +391,8 @@ export async function startHelperServer(opts: {
       /* 👁️ WATCH: tokens spent, helpers and background jobs, as sums, times and short words (watch.ts). */
       if (path === "/lanes/watch" && method === "GET") return opts.lanes ? send(res, 200, readWatch(watchDirsFor(opts.lanes.file)), cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
       /* 📈 GRAPHS: each chat's context and tokens from handovers/usage.json, names and sums only (usage.ts). */
+      /* 📈 TOKENGRAPH: each chat's tokens step by step, its turns and what each step did; sums and short words only (feeds/tokens.ts). */
+      if (path === "/lanes/tokens" && method === "GET") return opts.lanes ? send(res, 200, readTokens(watchDirsFor(opts.lanes.file)), cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
       if (path === "/lanes/usage" && method === "GET") { if (!opts.lanes) return send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors); const u = readUsage(dirname(opts.lanes.file)); return send(res, u.ok ? 200 : 404, u, cors); }
       /* 👾 LIVEWORK: what each chat is changing now, for the Builder's live cursors (livework.ts). */
       if (path === "/lanes/live" && method === "GET") return opts.lanes ? send(res, 200, readLive(liveFileFor(opts.lanes.file), Date.now(), pressesFileFor(opts.lanes.file)), cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);

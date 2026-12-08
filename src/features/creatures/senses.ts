@@ -153,6 +153,30 @@ function capGap(p: V3, c: number[]): number {
   return len(sub(p, add3(a, ab, t))) - c[6]!;
 }
 /**
+ * ⚡ SANDPERF2: the exact nearest distance between the ray's piece from → from + d·k and a capsule's axis (Ericson,
+ * Real-Time Collision Detection 5.1.9), with no arrays made: it runs for every capsule on every sight ray.
+ */
+function segAxisGap(from: V3, d: V3, k: number, c: number[]): number {
+  const d1x = d[0] * k, d1y = d[1] * k, d1z = d[2] * k;
+  const d2x = c[3]! - c[0]!, d2y = c[4]! - c[1]!, d2z = c[5]! - c[2]!;
+  const rx = from[0] - c[0]!, ry = from[1] - c[1]!, rz = from[2] - c[2]!;
+  const a = d1x * d1x + d1y * d1y + d1z * d1z, e = d2x * d2x + d2y * d2y + d2z * d2z, f = d2x * rx + d2y * ry + d2z * rz;
+  let s = 0, t = 0;
+  if (a < 1e-12 && e < 1e-12) { s = 0; t = 0; }
+  else if (a < 1e-12) t = clamp(f / e, 0, 1);
+  else {
+    const cc = d1x * rx + d1y * ry + d1z * rz;
+    if (e < 1e-12) s = clamp(-cc / a, 0, 1);
+    else {
+      const bb = d1x * d2x + d1y * d2y + d1z * d2z, den = a * e - bb * bb;
+      s = den > 1e-12 ? clamp((bb * f - cc * e) / den, 0, 1) : 0;
+      t = (bb * s + f) / e;
+      if (t < 0) { t = 0; s = clamp(-cc / a, 0, 1); } else if (t > 1) { t = 1; s = clamp((bb - cc) / a, 0, 1); }
+    }
+  }
+  return Math.hypot(rx + d1x * s - d2x * t, ry + d1y * s - d2y * t, rz + d1z * s - d2z * t);
+}
+/**
  * How far along from → to (0..1) the sight gets before its own body or a block stops it (1: clear all the way).
  * A capsule the eye sits in or on (its own head round it) does not block that eye.
  */
@@ -163,6 +187,9 @@ export function sightClear(from: V3, to: V3, b?: Blockers | null): number {
   let best = 1;
   for (const c of b.caps ?? []) {
     if (capGap(from, c) < 0.35 * c[6]!) continue;
+    /* ⚡ SANDPERF2: the ray (as far as it still goes) never comes within the radius of this capsule's axis: it cannot
+       block, and the search below would find the same (it never finds a gap smaller than the true nearest). */
+    if (segAxisGap(from, d, best, c) > c[6]! + 1e-9) continue;
     /* The gap along the ray is convex: find its lowest point, then the first point inside by halving. */
     let lo = 0, hi = best;
     for (let i = 0; i < 24; i++) { const m1 = lo + (hi - lo) / 3, m2 = hi - (hi - lo) / 3; if (capGap(add3(from, d, m1), c) < capGap(add3(from, d, m2), c)) hi = m2; else lo = m1; }

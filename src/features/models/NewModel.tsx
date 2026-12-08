@@ -14,6 +14,8 @@
 import * as React from "react";
 import { Box, Send, X } from "lucide-react";
 import { HELPER_ORIGIN } from "@/features/agents/context";
+import { usePromptPictures } from "@/features/agents/park/promptPictures";
+import { answerWithPictures } from "@/features/agents/panel/inlineTokens";
 
 export const BASE_PATH = "movement/base/base_standing.glb";
 export const KINDS = [
@@ -42,7 +44,7 @@ export function newModelRequest(o: { ready: boolean; with: Companion[]; prompt: 
   return { kind: "model-new", target: "coordinator", base: { path: BASE_PATH, ready: o.ready }, with: o.with, prompt: o.prompt.trim(), page: typeof window === "undefined" ? "" : window.location.pathname };
 }
 
-async function send(body: NewModelRequest): Promise<string> {
+async function send(body: NewModelRequest | Record<string, unknown>): Promise<string> {
   try {
     const r = await fetch(`${HELPER_ORIGIN}/lanes/press`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store" });
     const j = (await r.json().catch(() => null)) as { ok?: boolean } | null;
@@ -59,6 +61,7 @@ export function NewModel({ base, onOpenBase, onClose }: { base: string | null; o
   const [prompt, setPrompt] = React.useState(kept?.prompt ?? "");
   const [said, setSaid] = React.useState("");
   const [busy, setBusy] = React.useState(false);
+  const pp = usePromptPictures(prompt, setPrompt, "newmodel");
   React.useEffect(() => { try { localStorage.setItem(DRAFT, JSON.stringify({ with: list, prompt })); } catch { /* not kept */ } }, [list, prompt]);
   const add = (kind: Companion["kind"]) => setList((l) => [...l, { kind, what: "", blocks: kind === "structure" || kind === "dragon" ? 12 : 3, side: "in front", facing: "toward me", size: 1 }]);
   const set = (i: number, p: Partial<Companion>) => setList((l) => l.map((c, j) => (j === i ? { ...c, ...p } : c)));
@@ -66,12 +69,17 @@ export function NewModel({ base, onOpenBase, onClose }: { base: string | null; o
     if (busy) return;
     if (!prompt.trim() && !list.length) { setSaid("Say what the new model is, or add what stands with you."); return; }
     setBusy(true);
-    const body = newModelRequest({ ready: !!base, with: list, prompt });
+    /* 🖼 PROMPTPICS: pictures on the prompt go ahead as a note (the terminal line's way); the request names them. */
+    if (pp.count) {
+      const bad = await send(pp.press({ kind: "note", target: "coordinator", text: `Pictures for my new-model prompt: ${prompt}` }));
+      if (bad) { setBusy(false); setSaid(bad); return; }
+    }
+    const body = newModelRequest({ ready: !!base, with: list, prompt: pp.count ? answerWithPictures(prompt) : prompt });
     (window as unknown as { __newModelLast?: unknown }).__newModelLast = body;
     const r = await send(body);
     setBusy(false);
     setSaid(r || "Sent: it shows in the queue bars, and the builder tells you there when it is made.");
-    if (!r) { setList([]); setPrompt(""); }
+    if (!r) { setList([]); setPrompt(""); pp.clear(); }
   };
   return (
     <div data-new-model="" role="dialog" aria-label="New model" style={{ gridColumn: "1 / -1", display: "flex", flexDirection: "column", gap: 6, padding: 8, borderRadius: 9, border: "1px solid rgba(63,182,255,.45)", background: "rgba(8,6,18,.75)", color: INK, fontFamily: "Inter, system-ui, sans-serif", fontSize: 12 }}>
@@ -100,8 +108,9 @@ export function NewModel({ base, onOpenBase, onClose }: { base: string | null; o
           <button type="button" aria-label="Take it out" title="Take it out" className="rounded p-0.5 hover:bg-white/10" onClick={() => setList((l) => l.filter((_, j) => j !== i))}><X style={{ width: 12, height: 12 }} /></button>
         </div>
       ))}
-      <textarea data-new-model-prompt="" aria-label="What the new model is" placeholder="What is the new model? (Mark up the base after opening it; this goes with it)" value={prompt} onChange={(e) => setPrompt(e.target.value)}
+      <textarea data-new-model-prompt="" aria-label="What the new model is" placeholder="What is the new model? (Mark up the base after opening it; this goes with it)" value={prompt} onChange={(e) => setPrompt(e.target.value)} {...pp.field}
         style={{ minHeight: 48, borderRadius: 6, border: "1px solid rgba(255,255,255,.22)", background: "rgba(255,255,255,.05)", color: INK, fontSize: 12.5, padding: 6 }} />
+      {pp.row}
       <div className="flex items-center gap-2">
         <span data-new-model-said="" style={{ flex: 1, color: DIM, fontSize: 11.5 }}>{said}</span>
         <button type="button" data-new-model-send="" disabled={busy} className="tactile inline-flex items-center gap-1 rounded px-2" style={{ height: 24, fontSize: 12, fontWeight: 700, color: "#1a0d02", background: "#ff9238", border: 0 }} onClick={() => void go()}><Send style={{ width: 12, height: 12 }} />Send to the builder</button>

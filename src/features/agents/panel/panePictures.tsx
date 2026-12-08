@@ -6,19 +6,21 @@
  * the words as one press: the chat gets the picture and where it sits in the words (`park.ts` `pressFor`).
  */
 import * as React from "react";
+import { useDraft } from "@/features/agents/park/promptPictures";
 import { pressFor, picSrc, readPicture, type LinePic } from "../park/park";
 import { asNote } from "./notePress";
 import { healTokens, insertAt, picTags, picToken, removeToken } from "./inlineTokens";
 
 const imagesOf = (list: FileList | null | undefined) => [...(list ?? [])].filter((f) => f.type.startsWith("image/"));
 
-export function usePanePictures(text: string, setText: (t: string) => void) {
-  const [pics, setPics] = React.useState<LinePic[]>([]);
+export function usePanePictures(text: string, setText: (t: string) => void, key: string | null = null) {
+  const [pics, setPics] = useDraft<LinePic[]>(key ? `${key}:pics` : null, []);
   const tag = React.useRef(0);
   const textRef = React.useRef(text); textRef.current = text;
 
   const add = async (files: File[], el: HTMLInputElement | null) => {
     const got: LinePic[] = [];
+    tag.current = Math.max(tag.current, ...pics.map((p) => p.tag ?? 0));
     for (const f of files) { const p = await readPicture(f); if (p) got.push({ ...p, line: 0, tag: ++tag.current }); }
     if (!got.length) return;
     let at = { text: textRef.current, caret: el?.selectionStart ?? textRef.current.length };

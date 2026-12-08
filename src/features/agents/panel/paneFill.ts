@@ -39,11 +39,17 @@ export function contrast(a: Rgb, b: Rgb): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-/** The strongest share of the kit colour (from half, down) that still keeps icon and words readable. */
-export function paneFill(kitColour: string | null | undefined): string {
+/**
+ * 🔀 STARTSWAP line 3 (J, 7 Dec: "use a very dark colored version of the color here surrounding the icon of each chat
+ * pane so each chat is easily identifiable"): the share of the colour a pane's ground takes at most.
+ */
+export const PANE_DEEP = 0.24;
+
+/** The strongest share of the kit colour (from `most`, half by default, down) that still keeps icon and words readable. */
+export function paneFill(kitColour: string | null | undefined, most = 0.5): string {
   const kit = kitColour ? rgbOf(kitColour) : null;
   if (!kit) return NO_KIT_FILL;
-  for (let share = 0.5; share > 0; share -= 0.02) {
+  for (let share = most; share > 0; share -= 0.02) {
     const fill = kit.map((v, i) => Math.round(v * share + INK_BLACK[i]! * (1 - share))) as Rgb;
     if (contrast(kit, fill) >= ICON_RATIO && contrast([255, 255, 255], fill) >= WORDS_RATIO) return `rgb(${fill.join(", ")})`;
   }

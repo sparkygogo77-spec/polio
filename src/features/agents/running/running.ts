@@ -11,7 +11,7 @@ export type RunChat = { pid: number; chat: string | null; name: string; status: 
  * `mb` all of them. `owner` = the chat program's pid when the watch knows whose it is; `stopsAt` = when the watch stops it.
  */
 export type RunServer = { pid: number; port: number | null; ageMin: number; orphan: boolean; mb: number; parts: number; owner: number | null; session: string | null; inUse: boolean; unusedMin: number; keep: boolean; stopsAt: number | null };
-export type Watcher = "on" | "started" | "off";
+export type Watcher = "on" | "started" | "off" | "rest";
 export type RunningNow = { now: number; stale: boolean; watcher: Watcher; idleLimitMin: number; idleWithWorkLimitMin: number; chats: RunChat[]; servers: RunServer[] };
 
 /** Who a chat program is on the lanes board: its badge and its coordinator's colour. */
@@ -50,7 +50,7 @@ export function readRunning(raw: unknown): RunningNow | null {
     });
   }
   const w = text(r.watcher);
-  return { now: num(r.now) || Date.now(), stale: r.stale === true, watcher: w === "on" || w === "started" ? w : "off", idleLimitMin: num(r.idleLimitMin) || 10, idleWithWorkLimitMin: num(r.idleWithWorkLimitMin) || 60, chats, servers };
+  return { now: num(r.now) || Date.now(), stale: r.stale === true, watcher: w === "on" || w === "started" || w === "rest" ? w : "off", idleLimitMin: num(r.idleLimitMin) || 10, idleWithWorkLimitMin: num(r.idleWithWorkLimitMin) || 60, chats, servers };
 }
 
 /** "339 MB", "1.8 GB". */
@@ -130,6 +130,8 @@ export function groupRunning(r: Pick<RunningNow, "chats" | "servers">): { chats:
 /** The foot's one line: what stops idle programs, and whether it is running. */
 export function watcherWords(r: Pick<RunningNow, "watcher" | "idleLimitMin" | "idleWithWorkLimitMin">): string {
   if (r.watcher === "started") return "The idle-stopper wasn't running: the Helper has started it";
+  // 🪶 HELPERLIGHT (J, 8 Dec): the Helper no longer runs the idle-stopper; nothing to fix, so said quietly.
+  if (r.watcher === "rest") return "The idle-stopper is off: the Helper no longer runs it (you asked, 8 Dec)";
   if (r.watcher === "off") return "The idle-stopper isn't running, and the Helper can't find it to start it";
   return `An idle program stops after ${r.idleLimitMin} min (${r.idleWithWorkLimitMin} with something still running under it). The chat stays; it starts again when you type in it.`;
 }
