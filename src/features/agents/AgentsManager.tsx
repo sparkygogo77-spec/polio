@@ -127,6 +127,7 @@ import { useWatch, useWatching } from "./watch/store";
 import { openNaming } from "./naming/store";
 import { MessageVoid, Parts, ProductsPage, emptyWords, keepUnit, readUnit, stepParts, useConnect, withWholeLines, type ContextUnit, type VoidLook } from "./panel";
 import { DownloadCard } from "./panel/DownloadCard";
+import { GenFeed } from "./gen/GenFeed";
 import { PaneContextKey } from "./panel/context/PaneContext";
 import { FeedKey, FeedLine, useFeedPicks, useFeeds } from "./panel/FeedLine";
 import { calmLine, isHousekeeping, plainWords, runningLine } from "./panel/feedWords";
@@ -757,6 +758,8 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
           {words && two.words && !isHousekeeping(two.words) ? <p data-manager-line="2" className="m-0" style={{ fontSize: 11.5, lineHeight: 1.3, color: SOFT }}><KitText text={two.words} />{two.more ? <button type="button" className="ml-1 font-bold" style={{ color: "#9fe3ff" }} onClick={() => setMore(true)}>▸ more</button> : null}</p> : null}
           {/* 📥 DOWNLOAD: the files this chat finished, one card each; it asks before saving. */}
           {chat.files?.length ? <DownloadCard files={chat.files} from={labelOf(chat)} /> : null}
+          {/* 🎞 GENFEED: what this chat asked to have generated, queued and run from here; results feed in below. */}
+          {chat.helper ? null : <GenFeed lane={(chat.code ?? chat.lane ?? "").toUpperCase()} />}
           <div className="flex flex-wrap items-start gap-x-2 gap-y-1" style={{ display: chat.history.length && more ? undefined : "none" }}>
             {chat.history.length && more ? (
               <details data-manager-history="" style={{ fontSize: 11, color: SOFT }} onClick={(e) => e.stopPropagation()}>
