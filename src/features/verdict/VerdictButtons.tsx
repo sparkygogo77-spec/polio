@@ -15,7 +15,7 @@ import { GrowNote } from "./GrowNote";
 import { TagChips } from "./TagChips";
 import { sendIterate, sendVerdict, useVerdicts, clearVerdict, useVerdictLog } from "./verdictStore";
 import { sentToday } from "./outbox";
-import { usePromptPictures } from "@/features/agents/park/promptPictures";
+import { useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 import { answerWithPictures } from "@/features/agents/panel/inlineTokens";
 import { postPress } from "@/features/markup/MarkupLayer";
 
@@ -44,9 +44,9 @@ export interface VerdictButtonsProps {
 
 export function VerdictButtons({ question, option, answer, disabled, onSent, pickAttrs, size = "small", subject = "", up = false, toggle }: VerdictButtonsProps) {
   const mine = useVerdicts((s) => s.all[question]?.[option]);
-  const [open, setOpen] = React.useState<Level | null>(null);
-  const [words, setWords] = React.useState("");
-  const pp = usePromptPictures(words, setWords);
+  const [open, setOpen] = useDraft<Level | null>(`verdict:${question}:${option}:open`, null);
+  const [words, setWords] = useDraft(`verdict:${question}:${option}`);
+  const pp = usePromptPictures(words, setWords, `verdict:${question}:${option}`);
   const [ticked, setTicked] = React.useState<Tag[]>([]);
   const [busy, setBusy] = React.useState(false);
   const [said, setSaid] = React.useState("");
@@ -64,7 +64,7 @@ export function VerdictButtons({ question, option, answer, disabled, onSent, pic
     return () => { el.removeEventListener("pointerenter", on); el.removeEventListener("pointerleave", off); el.removeEventListener("focusin", on); el.removeEventListener("focusout", off); };
   }, []);
   /* One piece serves several options in turn (a question page): what was ticked or typed for one never rides on to the next. */
-  React.useEffect(() => { setOpen(null); setWords(""); pp.clear(); setTicked([]); setWent(""); setSaid(""); setIterated(false); }, [question, option]); // eslint-disable-line react-hooks/exhaustive-deps
+  React.useEffect(() => { setTicked([]); setWent(""); setSaid(""); setIterated(false); }, [question, option]); // eslint-disable-line react-hooks/exhaustive-deps
   const [list, setList] = React.useState(false);
   const waiting = useVerdictLog((s) => s.outbox.filter((o) => o.question === question && o.option === option).length);
   const sentRows = useVerdictLog((s) => s.sent);
@@ -95,7 +95,7 @@ export function VerdictButtons({ question, option, answer, disabled, onSent, pic
     onSent?.(level, text.trim(), ticked);
   };
   /* One press is the answer: it goes at once. */
-  const press = (level: Level) => { setOpen(null); setWords(""); setWent(""); void send(level, ""); };
+  const press = (level: Level) => { setOpen(null); setWent(""); void send(level, ""); };
   const iterate = async () => {
     if (busy) return;
     setBusy(true); setSaid("");
@@ -155,7 +155,7 @@ export function VerdictButtons({ question, option, answer, disabled, onSent, pic
       ) : mine ? <span data-verdict-said="" className="flex items-center gap-1.5" style={{ fontSize: font - 0.5, color: LEVEL_COLOUR[mine.level] }}>
         {mine.words ? <span className="min-w-0">{LEVEL_WORDS[mine.level]}: {mine.words}</span> : null}
         {/* 🎯 ROUNDS3: the words box is optional and only comes from here, after a Bad attempt or Try again. */}
-        {mine.level !== "pick" ? <button type="button" data-verdict-why={option} onClick={() => { setOpen(mine.level); setWords(mine.words); }} className="shrink-0 rounded" style={{ padding: "0 5px", fontSize: font - 1, color: "#fff", background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.25)" }}>＋ say why</button> : null}
+        {mine.level !== "pick" ? <button type="button" data-verdict-why={option} onClick={() => { setOpen(mine.level); setWords((w) => w || mine.words); }} className="shrink-0 rounded" style={{ padding: "0 5px", fontSize: font - 1, color: "#fff", background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.25)" }}>＋ say why</button> : null}
         {mine.level === "pick" && !toggle ? <button type="button" data-verdict-iterate={option} disabled={busy} title="One press: the round's chat makes a new round, this one polished plus 3 new types" onClick={() => void iterate()} className="shrink-0 rounded font-black" style={{ padding: "0 6px", fontSize: font - 0.5, color: "#04121c", background: iterated ? "#b8f5c8" : "#ffd479", border: 0 }}>{iterated ? "✓ 3 new + polish asked" : "3 new + polish this"}</button> : null}
         {/* …and a verdict already given comes off again here (this browser; the chat keeps what it was sent). */}
         <button type="button" data-verdict-clear={option} aria-label={`Take back ${LEVEL_WORDS[mine.level]} on ${option.toUpperCase()}`} title={`Take back ${LEVEL_WORDS[mine.level]}`} onClick={() => clearVerdict(question, option)}

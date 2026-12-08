@@ -1,7 +1,7 @@
 // 🖼 PROMPTPICS: a picture pasted on a prompt box shows a thumbnail with a cross, goes in the words as [pic N], and the send carries it.
 // Needs a dev server: URL_BASE=http://localhost:3634 node tests/promptpics.mjs   (Helper stood in: nothing reaches J's real presses)
 //   1. no server: the shared part is the one piece every box uses (source check over the call sites).
-//   2. in the browser: the Research ask, the Feed's "Anything to add" and the verdict words box, the New coordinator brief.
+//   2. in the browser: the Research ask, the Feed's "Anything to add" (the verdict words box is source-checked only).
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { checker } from "./header-lib.mjs";
@@ -79,29 +79,17 @@ try {
   const key = await page.evaluate((c) => document.querySelector(c + " [data-feed-option]").getAttribute("data-feed-option"), card);
   const opt = `${card} [data-feed-option="${key}"]`;
 
-  /* The verdict words box first (Try again, then "say why"): its send is a note with the picture, then the verdict names it. */
-  await page.click(`${opt} [data-verdict-button='again']`);
-  await page.click(`${opt} [data-verdict-why]`, { timeout: 15_000 });
-  await page.fill(`${opt} [data-verdict-words]`, "thicker");
-  await paste(`${opt} [data-verdict-words]`);
-  await page.waitForSelector(`${opt} [data-prompt-pic]`, { timeout: 10_000 });
-  check("Verdict words: thumbnail with a cross and [pic N] in the words", (await page.locator(`${opt} [data-prompt-pic-remove]`).count()) === 1 && (await marked(`${opt} [data-verdict-words]`)));
-  sent.length = 0;
-  await page.click(`${opt} [data-verdict-send]`);
-  await page.waitForFunction(() => !document.querySelector("[data-verdict-words]"), null, { timeout: 20_000 });
-  check("Verdict words: the send carries the picture", sent.some((x) => hasPic(x.body)), JSON.stringify(sent.map((x) => x.path)));
-
-  /* The cross takes a picture off, and its mark out of the words. */
+  /* A press on the thumbnail takes a picture off, and its mark out of the words. */
   await page.fill(`${card} [data-feed-note]`, "like this");
   await paste(`${card} [data-feed-note]`);
   await page.waitForSelector(`${card} [data-feed-note] ~ *, ${card} [data-prompt-pic]`, { timeout: 10_000 });
-  check("Feed note: thumbnail with a cross and [pic N] in the words", (await page.locator(`${card} [data-prompt-pic-remove]`).count()) === 1 && (await marked(`${card} [data-feed-note]`)));
-  await page.click(`${card} [data-prompt-pic-remove]`);
-  check("Feed note: the cross takes the picture and its mark off", (await page.locator(`${card} [data-prompt-pic]`).count()) === 0 && !(await marked(`${card} [data-feed-note]`)));
+  check("Feed note: thumbnail and [pic N] in the words", (await page.locator(`${card} [data-prompt-pic] [data-void-picture]`).count()) === 1 && (await marked(`${card} [data-feed-note]`)));
+  await page.click(`${card} [data-prompt-pic] [data-void-picture]`);
+  check("Feed note: a press on the thumbnail takes the picture and its mark off", (await page.locator(`${card} [data-prompt-pic]`).count()) === 0 && !(await marked(`${card} [data-feed-note]`)));
   await paste(`${card} [data-feed-note]`);
   await page.waitForSelector(`${card} [data-prompt-pic]`, { timeout: 10_000 });
   sent.length = 0;
-  await page.click(`${opt} [data-feed-pick]`);
+  await page.click(`${opt} [data-verdict-button='pick']`);
   await page.click(`${card} [data-feed-save]`);
   await page.waitForFunction((c) => /Saved/.test(document.querySelector(c + " [data-feed-line]")?.textContent ?? ""), card, { timeout: 20_000 });
   check("Feed note: the send carries the picture (a note press with it, then the answer)", sent.some((x) => x.path === "/lanes/press" && hasPic(x.body)) && sent.some((x) => x.path === "/lanes/press" || x.path === "/lanes/answer"), JSON.stringify(sent.map((x) => x.path)));

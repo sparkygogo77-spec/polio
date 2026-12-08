@@ -57,7 +57,7 @@ import { placesHooks } from "./hooks/places";
 import { takesHooks } from "./hooks/takes";
 import { fightsHooks } from "./hooks/fights";
 import { sensesHooks } from "./hooks/senses";
-import { usePromptPictures } from "@/features/agents/park/promptPictures";
+import { useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 
 type Live = { stage: ModelStage; mark: Mark3d };
 const live = new Map<string, Live>();
@@ -117,8 +117,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
   const [panel, setPanel] = React.useState(false);
   const panelOpen = React.useRef(false);
   panelOpen.current = panel;
-  const [note, setNote] = React.useState("");
-  const notePics = usePromptPictures(note, setNote);
+  const [note, setNote] = useDraft("mark3d");
+  const notePics = usePromptPictures(note, setNote, "mark3d");
   const [session, setSession] = React.useState<Mark3d | null>(null);
   const bg = useFloatModels((s) => s.bg);
   const getStage = React.useCallback(() => live.get(m.id)?.stage ?? null, [m.id]);

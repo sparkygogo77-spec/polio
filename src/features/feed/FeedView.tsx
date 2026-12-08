@@ -15,7 +15,7 @@ import { Inspiration, readRefs, useRefs } from "./Inspiration";
 import { creatureWord, FEED_PROJECTS, refCreature, statusLine, type FeedItem, type FeedOption, type FeedState } from "./feedData";
 import { usePreview } from "@/features/agents/coordpanel/files/data";
 import { FirstPersonCard } from "@/features/hub/FirstPerson";
-import { usePromptPictures } from "@/features/agents/park/promptPictures";
+import { useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 import { answerWithPictures } from "@/features/agents/panel/inlineTokens";
 import { postPress } from "@/features/markup/MarkupLayer";
 import { openModel, pcModel, pcPicture, refreshFeed, saveAnswer, snapFile, useFeed, useSnap } from "./source";
@@ -97,13 +97,13 @@ function OptionBox({ o, on, item, snap, base, tint, onPick, onVerdictPick, say }
 function Card({ item, from, base, tint }: { item: FeedItem; from: FeedState["from"]; base: string; tint: string }) {
   const sent = useSnap((s) => s.sent[item.id]);
   const [picks, setPicks] = React.useState<string[]>([]);
-  const [note, setNote] = React.useState("");
-  const [line, setLine] = React.useState("");
+  const [note, setNote] = useDraft(`feed:${item.id}`);
+  const [line, setLine] = useDraft(`feed:${item.id}:line`);
   const [busy, setBusy] = React.useState(false);
   const snap = from === "snapshot";
   const waiting = item.open && !sent;
   const pick = (k: string) => setPicks((p) => (p.includes(k) ? p.filter((x) => x !== k) : item.multi ? [...p, k] : [k]));
-  const pp = usePromptPictures(note, setNote);
+  const pp = usePromptPictures(note, setNote, `feed:${item.id}`);
   const save = async () => {
     setBusy(true); setLine("Saving…");
     /* 🖼 PROMPTPICS: pictures on the note go ahead as a note on the question (the terminal line's way), then the answer names them. */

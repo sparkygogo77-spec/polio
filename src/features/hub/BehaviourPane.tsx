@@ -39,7 +39,7 @@ import { paneWidth } from "./simRules";
 import { groupClips } from "@/features/models/clipGroups";
 import { SpeciesPicker, speciesWords, useSpecies } from "./SpeciesPicker";
 import { clipSources } from "@/features/creatures/clipshare";
-import { usePromptPictures } from "@/features/agents/park/promptPictures";
+import { useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)", BG = "rgba(10,8,26,0.86)";
 
@@ -264,11 +264,11 @@ function StatusGrid({ s, who, onMood, onHurt, onRevive }: { s: Status; who: stri
 
 /** 🌊 SIMVIEW2 step 0: J's words about one model, sent to the coordinator as a Builder send (which model, which file). */
 function PromptBox({ name, url, others }: { name: string; url: string; others: string[] }) {
-  const [words, setWords] = React.useState("");
+  const [words, setWords] = useDraft(`sandbox:${url}`);
   const [said, setSaid] = React.useState("");
   const [busy, setBusy] = React.useState(false);
-  const pp = usePromptPictures(words, setWords);
-  React.useEffect(() => { setWords(""); setSaid(""); pp.clear(); }, [url]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pp = usePromptPictures(words, setWords, `sandbox:${url}`);
+  React.useEffect(() => { setSaid(""); }, [url]); // eslint-disable-line react-hooks/exhaustive-deps
   const send = async () => {
     if (!words.trim() || busy) return;
     setBusy(true); setSaid("Sending…");

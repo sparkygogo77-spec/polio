@@ -61,7 +61,7 @@ export function NewModel({ base, onOpenBase, onClose }: { base: string | null; o
   const [prompt, setPrompt] = React.useState(kept?.prompt ?? "");
   const [said, setSaid] = React.useState("");
   const [busy, setBusy] = React.useState(false);
-  const pp = usePromptPictures(prompt, setPrompt);
+  const pp = usePromptPictures(prompt, setPrompt, "newmodel");
   React.useEffect(() => { try { localStorage.setItem(DRAFT, JSON.stringify({ with: list, prompt })); } catch { /* not kept */ } }, [list, prompt]);
   const add = (kind: Companion["kind"]) => setList((l) => [...l, { kind, what: "", blocks: kind === "structure" || kind === "dragon" ? 12 : 3, side: "in front", facing: "toward me", size: 1 }]);
   const set = (i: number, p: Partial<Companion>) => setList((l) => l.map((c, j) => (j === i ? { ...c, ...p } : c)));

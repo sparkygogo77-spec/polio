@@ -12,6 +12,8 @@
  * click on the line itself. `useNoteAsk` carries the ask; the panel opens its box and this puts the caret in the line.
  */
 import * as React from "react";
+import { picSrc, readPicture } from "@/features/agents/park/park";
+import { LinePicture } from "@/features/agents/panel/LinePicture";
 import { CHIP, chipKind, MoveChip, ChipMark } from "./Chip";
 import { markWord, nextOf, rowWords, type Edit } from "./edits";
 import { removeKept, setEdits, shownN, useKept } from "./kept";
@@ -43,6 +45,23 @@ export function EditsButton({ tone }: { tone: string }) {
       {model ? <span data-line-edits-cube={model.model} style={{ display: "inline-flex", verticalAlign: "-2px", marginRight: 3 }}><ChipMark edit={model} size={13} /></span> : null}+{n}
     </button>
   );
+}
+
+/** 🖼 PROMPTPICS2 (J, 7 Dec: "images that i paste into the note lines … look like the little expandable on hover preview"):
+ *  a note line takes a pasted or dropped picture itself, so it never becomes a floating layer. */
+export function noteShotField(id: number) {
+  const take = async (list: FileList) => {
+    for (const f of [...list]) {
+      const p = f.type.startsWith("image/") ? await readPicture(f) : null;
+      if (p) setEdits((all) => all.map((x) => (x.id === id ? { ...x, shots: [...(x.shots ?? []), { mime: p.mime, data: p.data }] } : x)));
+    }
+  };
+  const has = (list: FileList) => [...list].some((f) => f.type.startsWith("image/"));
+  return {
+    onPaste: (e: React.ClipboardEvent) => { if (has(e.clipboardData.files)) { e.preventDefault(); void take(e.clipboardData.files); } },
+    onDragOver: (e: React.DragEvent) => { if ([...e.dataTransfer.types].includes("Files")) e.preventDefault(); },
+    onDrop: (e: React.DragEvent) => { if (has(e.dataTransfer.files)) { e.preventDefault(); e.stopPropagation(); void take(e.dataTransfer.files); } },
+  };
 }
 
 export function NotePrompt({ tone, stacked = false }: { tone: string; stacked?: boolean }) {
@@ -89,7 +108,7 @@ export function NotePrompt({ tone, stacked = false }: { tone: string; stacked?: 
             {linked !== undefined ? <b data-note-link={`${n}→${nOf(linked)}`} style={{ flex: "none", color: c, fontSize: 11 }}>→ {nOf(linked)}</b> : null}
             {/* 🖍️ PICKMARK: a change made on the board says itself (what changed, which chat and question it reaches); its note stays beside it. */}
             {e.said ? <span data-note-said={n} title={e.said} style={{ flex: "3 1 0", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "#fff", fontSize: 12 }}>{rowWords(e)}</span> : null}
-            <input data-note-input={n} ref={(el) => { if (el) inputs.current.set(e.id, el); else inputs.current.delete(e.id); }}
+            <input data-note-input={n} {...noteShotField(e.id)} ref={(el) => { if (el) inputs.current.set(e.id, el); else inputs.current.delete(e.id); }}
               aria-label={`Note on mark ${n}, the ${markWord(e)}`} value={e.note} placeholder={linked === undefined && i === edits.length - 1 ? "what to change here (^ links it to your next mark)" : "what to change here"}
               onChange={(ev) => { const v = ev.target.value; setEdits((all) => all.map((x) => (x.id === e.id ? { ...x, note: v } : x))); }}
               onKeyDown={(ev) => {
@@ -104,6 +123,7 @@ export function NotePrompt({ tone, stacked = false }: { tone: string; stacked?: 
               }}
               onKeyUp={(ev) => ev.stopPropagation()}
               style={{ flex: "1 1 auto", minWidth: 0, height: 24, padding: "0 4px", border: 0, borderBottom: `1px solid ${c}55`, background: "transparent", color: "#fff", font: `12px ${mono}`, outline: "none" }} />
+            {e.shots?.map((s, j) => <LinePicture key={j} src={picSrc(s)} n={j + 1} edge={c} onDelete={() => setEdits((all) => all.map((x) => (x.id === e.id ? { ...x, shots: x.shots?.filter((_, k) => k !== j) } : x)))} />)}
             {stacked ? <button type="button" data-note-remove={n} aria-label={`Drop mark ${n}`} title="Drop this edit" onClick={() => removeKept(e.id)} style={{ flex: "none", width: 18, height: 18, borderRadius: 4, color: DIM, fontWeight: 900, lineHeight: "16px" }}>×</button> : null}
           </li>
         );

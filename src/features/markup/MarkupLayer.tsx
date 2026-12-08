@@ -32,7 +32,8 @@ import { BoardChip, CHIP, chipColour, chipKind } from "./Chip";
 import { areaHolding, boxOfEdit, doOrder, isPartEdit, lineWords, nextOf, pressEdits, reorder, RESHAPES, reshapeWords, rowWords, summaryOf, toggleAfter, without, type AreaEdit, type Edit, type EdgeAction, type Reshape, type StrokeEdit } from "./edits";
 import { edgeAt, edgeLines, lookOf, type EdgeFind, type Side } from "./looks";
 import { keepSent } from "./pending";
-import { clearKept, shownN, loadKept, nextIdOf, overlapOf, refusedRename, sentWords, setEdits as keepEdits, setFocus, setPics, setViewPic, setZoom, sigOf, useKept, withoutRenames, type Pic, type Pics } from "./kept";
+import { clearKept, shownN, loadKept, nextIdOf, overlapOf, refusedRename, sentWords, setEdits as keepEdits, setFocus, setPics, setViewPic, setZoom, sigOf, useKept, withNoteShots, withoutRenames, type Pic, type Pics } from "./kept";
+import { noteShotField } from "./NotePrompt";
 import { boardParents, boxOfEl, copyOf, landingAt, landingFrom, partOf, pickAt, scaleOf, type Over } from "./moves";
 import { boardFrame, boxOf, describe, elementMap, isClosed, LAYER, register, subjectOf, toPage, type Box, type Pt, type Registered, type Shape } from "./register";
 import { nameOf } from "./edits";
@@ -957,7 +958,7 @@ function Layer() {
     const all = await pictureOf(whole, drawn.map(([e, i]) => paintEdit(e, shownN(i, first))), drawn.flatMap(([e]) => namedIn(e)), missing, 1100);
     /* 🪟 WORKSPACE4: marks all on one chat's page in the workspace go to that chat (the coordinator passes them on). */
     const to = markTarget(out);
-    const r = await postPress({ kind: "markup", format: 3, target: to.target, note: wordsNow() || undefined, summary: summaryOf(out, first), order: doOrder(out).map((i) => i + 1), edits: rows, picture: all, missing: [...missing], view: viewOf() });
+    const r = await postPress(withNoteShots({ kind: "markup", format: 3, target: to.target, note: wordsNow() || undefined, summary: summaryOf(out, first), order: doOrder(out).map((i) => i + 1), edits: rows, picture: all, missing: [...missing], view: viewOf() }, out, first));
     setBusy(false);
     /* 💭 BUBBLE: a send that fails keeps every edit (here and in this browser) for Send again. */
     if (r) { setSaid(`${r} Your edits are kept: press Send again when it's ready.`); useKept.setState({ failed: r }); return; }
@@ -1177,7 +1178,7 @@ function Layer() {
                   <b style={{ color: chipColour(chipKind(e)), width: 18, textAlign: "right" }}>{n}</b>
                   <span data-markup-row-words="" style={{ flex: "0 1 auto", minWidth: 40, maxWidth: 300, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{rowWords(e)}</span>
                   {editing === e.id && !home ? (
-                    <input data-markup-edit-note={n} autoFocus value={e.note} placeholder="A note (Enter)"
+                    <input data-markup-edit-note={n} {...noteShotField(e.id)} autoFocus value={e.note} placeholder="A note (Enter)"
                       onChange={(ev) => { const v = ev.target.value; patch(e.id, (x) => ({ ...x, note: v })); }}
                       onKeyDown={(ev) => { ev.stopPropagation(); if (ev.key === "Enter" || ev.key === "Escape") { ev.preventDefault(); setEditing(null); } }}
                       onBlur={() => setEditing(null)}

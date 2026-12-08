@@ -137,7 +137,7 @@ import { MERGE_COLOUR, mergeState, useMergePress, wentLive, type MergeState } fr
 import { VerdictButtons } from "@/features/verdict/VerdictButtons";
 import { pickAnswer } from "@/features/verdict/verdictRules";
 import { SettingsHeadKey } from "@/features/console/settingsKey";
-import { usePromptPictures } from "./park/promptPictures";
+import { useDraft, usePromptPictures } from "./park/promptPictures";
 import { answerWithPictures } from "./panel/inlineTokens";
 import { AgeMark, BuildIcons, HEAD_FONT, IconKey, PANE_POLISH_CSS, PcBar, longChip, shortChip, PicturePeek, SolidCube, readPcBarLook, usageOf, type PcBarLook, type PeekPictures } from "./panel/PanePolish";
 
@@ -459,9 +459,9 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
   /* 🪪 CARD mark 2: the name's hover card, small and short, placed under the name. */
   const [card, setCard] = React.useState<{ x: number; y: number } | null>(null);
   const [more, setMore] = React.useState(false);
-  const [text, setText] = React.useState("");
+  const [text, setText] = useDraft(`pane:${chat.id}`);
   /* ✏ MARKPROMPT (J, 19:44: "dont think my image sent with the prompt"): pictures pasted or dropped on the line go with the words. */
-  const box = usePanePictures(text, setText);
+  const box = usePanePictures(text, setText, `pane:${chat.id}`);
   const [said, setSaid] = React.useState("");
   const me = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => { if (shown) me.current?.scrollIntoView({ block: "nearest" }); }, [shown]);
@@ -800,8 +800,8 @@ function AskedBy({ chat, who, children }: { chat?: LaneChat; who: string; childr
 function QuestionPage({ d, at, of, label, who, chat, by, now, width, back = "◂ Back to the chats", base = "", onBack, onStep, onAnswered, onSlides, onDelete }: { d: Decision; at: number; of: number; label: string; who: string; /** 🎨 CHATLOOK: the chat that asks, for the "asked by" line only (in its own pane). */ by?: LaneChat; /** 🧩 SETPICK: shown away from its chat's pane, the question sits in that chat's pane here. */ chat?: LaneChat; now: number; width: number; back?: string; /** 💬 QHUB3: where pictures are read; with it each option shows its picture. */ base?: string; onBack: () => void; onStep: (by: number) => void; onAnswered: (d: Decision) => void; /** Open the pictures full screen on the board, on option `key` when given. */ onSlides?: (key?: string) => void; onDelete?: (id: string) => void }) {
   const [busy, setBusy] = React.useState(false);
   const [said, setSaid] = React.useState("");
-  const [text, setText] = React.useState("");
-  const [ask, setAsk] = React.useState("");
+  const [text, setText] = useDraft(`qpage:${d.id}`);
+  const [ask, setAsk] = useDraft(`qpage:${d.id}:ask`);
   const [askedFor, setAskedFor] = React.useState(d.ask);
   /* 💬 QHUB4 Part 2 (J, 29 Nov: "make it multi selectable"): Choose adds to the picks; one Send answers with all of them. */
   const multi = d.multi !== false;
@@ -1192,7 +1192,7 @@ type Said = { at: string; kind: SayKind | "answer"; text: string; to: string };
  * Answer answers it. Every press is saved through the Helper and read on the coordinator's next turn.
  */
 function Terminal({ coord, name: named, question, qLabel, priv, now, onAnswered }: { coord: LaneChat | null; name: string; question: Decision | null; qLabel: string; priv: boolean; now: number; onAnswered: (d: Decision) => void }) {
-  const [text, setText] = React.useState("");
+  const [text, setText] = useDraft(coord ? `manager:${coord.id}` : null);
   const [busy, setBusy] = React.useState(false);
   const [says, setSays] = React.useState("");
   const [mine, setMine] = React.useState<Said[]>(() => { const v = kept<Said[]>(SAID_KEY, []); return Array.isArray(v) ? v : []; });
@@ -1222,7 +1222,7 @@ function Terminal({ coord, name: named, question, qLabel, priv, now, onAnswered 
     return [...theirs, ...ours].sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0)).slice(-40);
   }, [coord, mine]);
   React.useEffect(() => { const el = list.current; if (el) el.scrollTop = el.scrollHeight; }, [lines.length]);
-  const pp = usePromptPictures(text, setText);
+  const pp = usePromptPictures(text, setText, coord ? `manager:${coord.id}` : null);
   const send = async (kind: SayKind | "answer") => {
     const words = text.trim();
     if ((kind === "say" || kind === "new-chat") && marks.length) return sendMarks(words, kind === "new-chat" ? "new-chat" : undefined);
@@ -1302,8 +1302,8 @@ function Terminal({ coord, name: named, question, qLabel, priv, now, onAnswered 
  * one press that saves `{kind: "new-coordinator", mode, text, model, effort}` for the coordinator to start it.
  */
 function NewCoordinator() {
-  const [text, setText] = React.useState("");
-  const pp = usePromptPictures(text, setText);
+  const [text, setText] = useDraft("newcoord");
+  const pp = usePromptPictures(text, setText, "newcoord");
   const [mode, setMode] = React.useState<"fresh" | "carry">("carry");
   const [model, setModel] = React.useState<string>("Opus 5.5");
   const [effort, setEffort] = React.useState<string>("medium");

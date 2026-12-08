@@ -29,7 +29,7 @@ export type Landing = { relation: Relation; of: string; ofName?: string; words: 
  * `said` is its whole words (what changed, and which chat and question it reaches); `board` says it came from the
  * board ("line": one part's change, `boardOf` its part; "saved": Save changes' one line with the one picture).
  */
-type Base = { id: number; note: string; after: number[]; said?: string; board?: "line" | "saved"; boardOf?: string; model?: "blend" | "glb" };
+type Base = { id: number; note: string; after: number[]; said?: string; shots?: { mime: string; data: string }[]; board?: "line" | "saved"; boardOf?: string; model?: "blend" | "glb" };
 export type StrokeEdit = Base & { kind: "stroke"; shape: Shape; points: Pt[]; elements: Registered[]; near: Registered[] };
 export type AreaEdit = Base & { kind: "area"; box: Box; elements: Registered[] };
 export type MoveEdit = Base & { kind: "move"; target: Part; from: Box; drop: Box; landing: Landing };

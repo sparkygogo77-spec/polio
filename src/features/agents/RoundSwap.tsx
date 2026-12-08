@@ -24,6 +24,7 @@
  * behind "Your drawing".
  */
 import * as React from "react";
+import { useDraft } from "@/features/agents/park/promptPictures";
 import { PlainOption } from "@/features/verdict/OptionCard";
 import { VerdictButtons } from "@/features/verdict/VerdictButtons";
 import { pickAnswer } from "@/features/verdict/verdictRules";
@@ -466,7 +467,7 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
   const [held, setHeld] = React.useState(false);
   const [first, setFirst] = React.useState(readFirst);
   const [tweaking, setTweaking] = React.useState(false);
-  const [words, setWords] = React.useState("");
+  const [words, setWords] = useDraft(`swap:${slide.id}:tweak`);
   const [said, setSaid] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [stage, size] = useSize<HTMLDivElement>();
@@ -549,7 +550,7 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
 
   /* 🧩 SETPICK 3: the answer line. `staged`: the pictures J added to his answer and has not sent yet, in the order added. */
   const [staged, setStaged] = React.useState<string[]>([]);
-  const [line, setLine] = React.useState("");
+  const [line, setLine] = useDraft(`swap:${slide.id}:line`);
   const round = slide.kind === "round" ? slide.r : null;
   const saved = round ? round.sets.flatMap((x) => chosenKeys(x)) : [];
   const canAdd = !!round && !!onAnswer && !!o;

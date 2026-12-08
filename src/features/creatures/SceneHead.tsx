@@ -9,7 +9,7 @@ import { ChevronDown } from "lucide-react";
 import { keepScene, sceneToHelper, scenesFromHelper, useSandbox } from "./sandbox";
 import { sendText, type SceneEntry } from "./scenefile";
 import { postPress } from "@/features/markup/MarkupLayer";
-import { usePromptPictures } from "@/features/agents/park/promptPictures";
+import { useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)";
 const box = { height: 22, color: INK, background: "rgba(255,255,255,.06)", border: `1px solid ${EDGE}`, font: "inherit" } as const;
@@ -24,7 +24,7 @@ export function SceneHead({ count, snap }: { count: number; snap?: () => void })
   const [typed, setTyped] = React.useState(name);
   const [menu, setMenu] = React.useState<null | "menu" | "save" | "open" | "send">(null);
   const [list, setList] = React.useState<SceneEntry[]>([]);
-  const [words, setWords] = React.useState("");
+  const [words, setWords] = useDraft(`scene:${sceneId}`);
   const [said, setSaid] = React.useState("");
   React.useEffect(() => { setTyped(name); }, [name]);
   React.useEffect(() => { setSaid(""); }, [sceneId]);
@@ -48,7 +48,7 @@ export function SceneHead({ count, snap }: { count: number; snap?: () => void })
     setMenu(null);
     setSaid(sc ? `Saved as "${sc.name}".` : "Not saved: no sandbox here.");
   };
-  const pp = usePromptPictures(words, setWords);
+  const pp = usePromptPictures(words, setWords, `scene:${sceneId}`);
   const send = async () => {
     snap?.();
     const sc = useSandbox.getState().scene();
