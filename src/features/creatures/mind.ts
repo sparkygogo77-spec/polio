@@ -16,7 +16,9 @@ export type Need = "hunger" | "tiredness" | "fear" | "curiosity" | "aggression";
 export type Action = "wander" | "explore" | "rest" | "sleep" | "look" | "hunt" | "eat" | "flee" | "follow";
 export const ACTIONS: Action[] = ["wander", "explore", "rest", "sleep", "look", "hunt", "eat", "flee", "follow"];
 export type Needs = Record<Need, number>;
-export type Nature = { hunter: number; social: number; timid: number; rates: Needs; base: Needs };
+/** 🦖 BEHAVE: `sheet` is its researched behaviour sheet (`behave.ts`), when it has one. */
+export type Nature = { hunter: number; social: number; timid: number; rates: Needs; base: Needs; sheet?: Sheet | null };
+import { sheetOf, type Sheet } from "./behave";
 /** What it notices round it now (the viewer works it out). */
 export type Sense = { prey: boolean; threat: boolean; kin: boolean; canEat: boolean; canSleep: boolean; canMove: boolean };
 export type Choice = { action: Action; why: string; seconds: number; score: number };
@@ -25,15 +27,17 @@ const clamp = (x: number) => Math.max(0, Math.min(1, x));
 
 /** Its nature from what it is and its size (radius in blocks). */
 export function natureOf(name: string, radius: number): Nature {
-  const n = name.toLowerCase();
-  const hunter = /spider|shark|megalodon|titanoboa|boa|snake|kraken|croc|wolf|orca/.test(n) ? 0.85 : /crab/.test(n) ? 0.55 : /mammoth|elephant|cow|deer|sheep|fish/.test(n) ? 0.12 : 0.4;
-  const social = /mammoth|elephant|cow|sheep|fish|deer/.test(n) ? 0.7 : /spider|shark|kraken|titanoboa/.test(n) ? 0.12 : 0.35;
+  const n = name.toLowerCase(), sheet = sheetOf(name);
+  const hunter = sheet ? sheet.hunter : /spider|shark|megalodon|titanoboa|boa|snake|kraken|croc|wolf|orca/.test(n) ? 0.85 : /crab/.test(n) ? 0.55 : /mammoth|elephant|cow|deer|sheep|fish/.test(n) ? 0.12 : 0.4;
+  const social = sheet ? sheet.social : /mammoth|elephant|cow|sheep|fish|deer/.test(n) ? 0.7 : /spider|shark|kraken|titanoboa/.test(n) ? 0.12 : 0.35;
   const big = clamp((radius - 1) / 10);
   const timid = clamp(0.6 - big * 0.7 - hunter * 0.25);
+  /* 🦖 BEHAVE: one that sleeps much of its day tires sooner (a shark that must keep swimming hardly at all). */
+  const tire = sheet ? 0.0015 + sheet.sleep * 0.008 : 0.004;
   return {
-    hunter, social, timid,
+    hunter, social, timid, sheet,
     /* Per second: hunger fills in ~2-3 minutes (a hunter sooner), tiredness in ~4, curiosity in ~1. */
-    rates: { hunger: 0.006 + hunter * 0.004, tiredness: 0.004, fear: -0.06, curiosity: 0.012 + (1 - big) * 0.006, aggression: 0.004 * hunter },
+    rates: { hunger: 0.006 + hunter * 0.004, tiredness: tire, fear: -0.06, curiosity: 0.012 + (1 - big) * 0.006, aggression: 0.004 * hunter },
     base: { hunger: 0.25, tiredness: 0.2, fear: 0, curiosity: 0.45, aggression: 0.15 + hunter * 0.45 },
   };
 }
@@ -86,7 +90,21 @@ export class Mind {
 
   /** Every action's score from its needs and what it senses (0 = it cannot). */
   scores(s: Sense): Record<Action, number> {
-    const N = this.needs, nat = this.nature;
+    const N = this.needs, nat = this.nature, sh = nat.sheet;
+    /* 🦖 BEHAVE (J: "it needs to patrol … inaccurately wandering and randomly resting"): with a sheet, "wander" is its
+       patrol (a round of set stops, `behave.ts`), walked more the hungrier it is (looking for food); it rests when
+       tired, not at random; sleep comes when it is tired, sooner for one that sleeps much of its day. */
+    if (sh) return {
+      wander: s.canMove ? 0.35 + N.hunger * 0.45 + N.curiosity * 0.1 : 0,
+      explore: s.canMove ? N.curiosity * 0.3 * (1 - N.tiredness * 0.6) : 0,
+      rest: 0.02 + Math.max(0, N.tiredness - 0.25) * 0.6,
+      sleep: s.canSleep && N.tiredness > 0.55 - sh.sleep * 0.2 ? N.tiredness * (0.8 + sh.sleep) : 0,
+      look: 0.05 + N.curiosity * 0.15 + N.fear * 0.3,
+      hunt: s.prey && s.canMove ? (N.hunger * 1.1 + N.aggression * 0.5) * nat.hunter : 0,
+      eat: s.canEat && sh.preyUpTo === 0 ? N.hunger * N.hunger * 0.9 : 0,
+      flee: s.threat && s.canMove ? N.fear * 1.6 : 0,
+      follow: s.kin && s.canMove ? nat.social * 0.45 : 0,
+    };
     return {
       wander: s.canMove ? 0.22 + N.curiosity * 0.25 : 0,
       explore: s.canMove ? N.curiosity * 0.75 * (1 - N.tiredness * 0.6) : 0,
@@ -104,6 +122,9 @@ export class Mind {
   reason(a: Action): string {
     const N = this.needs, f = (k: Need) => `${k === "tiredness" ? "tired" : k === "hunger" ? "hungry" : k === "fear" ? "afraid" : k === "curiosity" ? "curious" : "angry"} ${N[k].toFixed(2)}`;
     const by: Record<Action, Need> = { wander: "curiosity", explore: "curiosity", rest: "tiredness", sleep: "tiredness", look: N.fear > N.curiosity ? "fear" : "curiosity", hunt: N.hunger > N.aggression ? "hunger" : "aggression", eat: "hunger", flee: "fear", follow: "curiosity" };
+    const sh = this.nature.sheet;
+    if (sh && a === "wander") return N.hunger > 0.45 && sh.food.length ? `${f("hunger")} → patrols for ${sh.food[0]}` : `patrols its ground`;
+    if (sh && a === "sleep" && sh.patrol.nest) return `${f("tiredness")} → sleeps at its nest`;
     return a === "follow" ? `keeps with its kind → follow` : `${f(by[a])} → ${a}`;
   }
 

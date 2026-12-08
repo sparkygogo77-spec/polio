@@ -19,6 +19,7 @@ import { MOODS, type Mood, type Status } from "@/features/creatures/status";
 import type { Scene } from "@/features/creatures/scenes";
 import { Scenes, SizeSlider, Thoughts } from "@/features/creatures/ScenesPane";
 import { SceneHead } from "@/features/creatures/SceneHead";
+import { SheetLines } from "@/features/creatures/SheetPane";
 import { PaneLayout } from "./pane/PaneLayout";
 import { Advanced } from "./pane/Advanced";
 import { savedSize } from "@/features/creatures/sizes";
@@ -465,13 +466,14 @@ export function BehaviourPane({ name, animals, swap, stage, onStep, sandbox }: {
       return (
         <>
           <Thoughts who={id} needs={st.needs} action={st.action} thinks={st.thinks} />
+          {g ? <SheetLines name={g.name + " " + g.url} /> : null}
           <Scenes who={id} parts={st.parts} now={st.scene} why="" onScene={(sc, part) => sandbox.scene?.(id, sc, part)} />
         </>
       );
     }
     return (
       <>
-            {world && life && stage()?.mainNow ? (() => { const mn = stage()!.mainNow(); return (<><Thoughts who="main" needs={mn.needs} action={mn.action} thinks={mn.why || "waking up"} /><Scenes who="main" parts={mn.parts} now={mn.scene} why="" onScene={(sc, part) => { stage()?.doScene("main", sc, part); tick(); }} /></>); })() : null}
+            {world && life && stage()?.mainNow ? (() => { const mn = stage()!.mainNow(); return (<><Thoughts who="main" needs={mn.needs} action={mn.action} thinks={mn.why || "waking up"} /><SheetLines name={stage()?.world?.look.name ?? ""} /><Scenes who="main" parts={mn.parts} now={mn.scene} why="" onScene={(sc, part) => { stage()?.doScene("main", sc, part); tick(); }} /></>); })() : null}
       </>
     );
   }

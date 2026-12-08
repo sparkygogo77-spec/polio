@@ -1,0 +1,13 @@
+{
+  "commit": "lane",
+  "at": "2026-12-08T04:00:00Z",
+  "added": [
+    {
+      "words": "Each chat pane lists what that chat added: hover a line and its part opens and glows on the workspace, then goes back when you move off",
+      "where": "[data-pane-adds]",
+      "in": "Builder → C-Panel → a chat's pane",
+      "open": ["agents"]
+    }
+  ],
+  "removed": []
+}

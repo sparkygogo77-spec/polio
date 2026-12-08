@@ -13,6 +13,7 @@ import { play } from "@/core/audio/engine";
 import { Button } from "@/core/ui/button";
 import { Tooltip } from "@/core/ui/tooltip";
 import { Kbd } from "@/core/ui/kbd";
+import { setBackdrop, useBackdrop } from "@/core/ui-state/backdrop";
 import { Badge } from "@/core/ui/badge";
 
 export function TopBar() {
@@ -106,6 +107,8 @@ export function TopBar() {
           </Button>
         </Tooltip>
 
+        <BackdropPick />
+
         {/* What the modules put here: the repository, the keys panel. The bar
             knows none of them by name. */}
         {items.filter((i) => i.slot !== "status" && i.slot !== "lead").map((i) => (
@@ -119,6 +122,22 @@ export function TopBar() {
         </Tooltip>
       </MoreFold>
     </header>
+  );
+}
+
+/** ❓ PANEQ: Background = nebula / off / plain colour, for the board and the coordinator column alike. */
+function BackdropPick() {
+  const { mode, colour } = useBackdrop();
+  return (
+    <div data-backdrop-pick={mode} role="radiogroup" aria-label="Background" className="flex items-center gap-1 text-plain text-fg-muted">
+      <span>Background</span>
+      {(["nebula", "off", "plain"] as const).map((m) => (
+        <Button key={m} variant={mode === m ? "subtle" : "ghost"} size="sm" role="radio" aria-checked={mode === m} data-backdrop={m} onClick={() => setBackdrop({ mode: m })}>
+          {m === "nebula" ? "Nebula" : m === "off" ? "Off" : "Plain"}
+        </Button>
+      ))}
+      {mode === "plain" ? <input type="color" data-backdrop-colour="" aria-label="Plain background colour" value={colour} onChange={(e) => setBackdrop({ colour: e.target.value })} className="h-6 w-8 cursor-pointer rounded border border-border bg-transparent" /> : null}
+    </div>
   );
 }
 
