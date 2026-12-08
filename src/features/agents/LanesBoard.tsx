@@ -29,6 +29,7 @@ import { Decisions } from "./Decisions";
 import { boardShown, readLanes, useLive, usePrivate } from "./feed";
 import { badgeOf, scrub } from "./privacy";
 import { BOARD_TUNE, IDLE_FPS, type BoardLook } from "./boardTune";
+import { wantsDraw } from "./ring/frameGate";
 import { clearRing, colourOn, pressRing, useRingView } from "./ringView";
 import { placeLabels, stripUrl, sunFrameAt, SUN_LOOP, type Box, type LabelAsk } from "./orbArt";
 import { createPortal } from "react-dom";
@@ -121,7 +122,7 @@ const fmt = (n: number) => n.toFixed(1);
 const shade = (c: Rgb, z: number, R: number): string => rgbText(mixRgb(mixRgb(c, [0, 0, 0], 0.35), mixRgb(c, [255, 255, 255], 0.25), (Math.max(-1, Math.min(1, z / Math.max(60, R))) + 1) / 2));
 
 /** The draw count, for the tests' frame-rate check and a look in the console. */
-const meter = { draws: 0, moving: false };
+const meter = { draws: 0, frames: 0, moving: false };
 if (typeof window !== "undefined") (window as unknown as { __lanesBoard?: typeof meter }).__lanesBoard = meter;
 
 /** "now", ticking once a second while it shows, for the live ages (piece H). */
@@ -1033,7 +1034,7 @@ const OrreryBoard = React.memo(function OrreryBoard({ beside, latest: besideRef 
     return () => ro.disconnect();
   }, []);
   const [, draw] = React.useReducer((n: number) => n + 1, 0);
-  const clock = React.useRef({ t: 0, last: 0, still: false, busy: true, over: false });
+  const clock = React.useRef({ t: 0, last: 0, still: false, busy: true, over: false, dirty: false });
   React.useEffect(() => boardShown(), []);
   React.useEffect(() => {
     const c = clock.current;
@@ -1041,13 +1042,12 @@ const OrreryBoard = React.memo(function OrreryBoard({ beside, latest: besideRef 
     let raf = 0;
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
-      if (c.still) { c.last = now; if (turn.current) draw(); return; }
-      /* 💍 RINGS: at rest (no chat at work) or out of sight, nothing is drawn and the clock stands; a drag draws for itself. */
-      if (!c.busy || document.hidden) { c.last = now; return; }
-      /* The pointer elsewhere: a slow drift, IDLE_FPS frames a second, at the same speed (time is what passed, not a frame). */
-      if (!c.over && !turn.current && now - c.last < 1000 / IDLE_FPS - 2) return;
-      const dt = c.last ? Math.min(0.25, (now - c.last) / 1000) : 0;
-      c.last = now; c.t += dt; draw();
+      /* 🦖 MODELGRID job 5 (`ring/frameGate.ts`): one draw a frame at most; a drag draws when it moved, hover drifts at
+         HOVER_FPS, idle at IDLE_FPS; at rest (no chat at work) or out of sight the clock stands. */
+      const go = wantsDraw({ now, last: c.last, still: c.still, busy: c.busy, hidden: document.hidden, over: c.over, dragging: !!turn.current, dirty: c.dirty, idleFps: IDLE_FPS });
+      if (!go) { if (c.still || !c.busy || document.hidden) c.last = now; return; }
+      const dt = c.last && !c.still && c.busy ? Math.min(0.25, (now - c.last) / 1000) : 0;
+      c.last = now; c.t += dt; c.dirty = false; meter.frames++; draw();
     };
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
@@ -1279,7 +1279,8 @@ const OrreryBoard = React.memo(function OrreryBoard({ beside, latest: besideRef 
       if (!moved && Math.hypot(ev.clientX - t0.x, ev.clientY - t0.y) < 4) return;
       if (!moved) { moved = true; window.getSelection?.()?.removeAllRanges(); }
       turn.current = { x: t0.x, y: t0.y, yaw: wrapTurn(t0.yaw + (ev.clientX - t0.x) * 0.5), pitch: wrapTurn(t0.pitch + (ev.clientY - t0.y) * 0.5) };
-      draw();
+      /* 🦖 MODELGRID job 5: marked, drawn by the frame loop once a frame (each move used to draw on its own). */
+      clock.current.dirty = true;
     };
     const up = (ev: PointerEvent) => {
       window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up);
