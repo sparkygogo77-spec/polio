@@ -1,0 +1,172 @@
+/**
+ * 🦖 BEHAVE (J, 7 Dec 04:20 on the T-rex: "ALGORITHM for its movement iis weird it needs to patrol … its inaccurately
+ * wandering and randomly resting, we need slight reserach per creature on behavior because a t rex would be looking for
+ * food or sleeping or eggs"; 8 Dec 02:06 on crab5_reef: "shouldnt be able to leave water"): a short behaviour sheet per
+ * creature, read from research, that the sandbox follows instead of a random wander.
+ *
+ * A sheet says where it may go (land, water only, or the shore between), how far it patrols from its home and whether
+ * that home is a nest it goes back to, what it eats and how big a meal it will go for, how much of its day it sleeps,
+ * and when it is about. `mind.ts` weighs its choices by it; `guest.ts` and the first model's life walk its patrol.
+ * Import-free, so node tests read it.
+ */
+
+export type Habitat = "land" | "water" | "shore";
+export type Sheet = {
+  id: string;
+  label: string;
+  /** Matched against the model's name and file. */
+  match: RegExp;
+  /** land: keeps out of water deeper than its knees (unless it has a swim); water: never leaves it; shore: either. */
+  habitat: Habitat;
+  hunter: number;
+  social: number;
+  /** Its patrol: how far from home (in its own body lengths), how many stops a round, and whether home is a nest it
+   *  comes back to (rests and sleeps there). */
+  patrol: { lengths: number; stops: number; nest: boolean };
+  /** What it eats, in plain words (prey animals of these kinds are set out for it: `prey.ts`). */
+  food: string[];
+  /** The biggest prey it goes for, against its own size (radius). */
+  preyUpTo: number;
+  /** Share of a day it spends asleep or lying up (0..1). */
+  sleep: number;
+  /** When it is about. */
+  active: "day" | "night" | "dusk" | "any";
+  /** The sheet in a few lines (the behaviour pane shows them). */
+  lines: string[];
+  sources: string[];
+};
+
+export const SHEETS: Sheet[] = [
+  {
+    id: "trex", label: "T-rex", match: /t-?rex|tyranno/i, habitat: "land", hunter: 0.9, social: 0.2,
+    patrol: { lengths: 4, stops: 5, nest: true }, food: ["duckbill"], preyUpTo: 1.2, sleep: 0.55, active: "any",
+    lines: [
+      "Walks a beat round its ground at about 1.3 m/s; a slow walker, no long chases.",
+      "Hunts big plant-eaters (duckbills: healed bite marks on Edmontosaurus tails) and scavenges what it finds.",
+      "Rests most of the day, crouched like a bird on its shins; comes back to its nest to lie up and guard eggs.",
+      "Stays on land; it can swim but does not go into deep water by choice.",
+    ],
+    sources: [
+      "https://en.wikipedia.org/wiki/Tyrannosaurus",
+      "https://pmc.ncbi.nlm.nih.gov/articles/PMC8059583 (van Bijlert et al. 2021, walking 1.28 m/s)",
+      "https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0004591 (Milner et al. 2009, theropod resting trace)",
+      "https://en.wikipedia.org/wiki/Lion (big predators lie up ~20 h a day)",
+      "handovers/open/research/trex.json (84 facts, 🦖 TREX)",
+    ],
+  },
+  {
+    id: "spidercrab", label: "Spider crab", match: /spidercrab|spider_?crab|crab5|crab/i, habitat: "water", hunter: 0.35, social: 0.3,
+    patrol: { lengths: 6, stops: 4, nest: false }, food: ["clam", "carrion"], preyUpTo: 0.6, sleep: 0.4, active: "night",
+    lines: [
+      "Lives on the sea floor and breathes with gills: it never leaves the water.",
+      "Picks its way over the bed at night, scavenging dead animals and picking at shellfish and weed.",
+      "Shelters still by day; slow, small patrols near where it lives.",
+      "Comes up to shallower water only to spawn.",
+    ],
+    sources: [
+      "https://en.wikipedia.org/wiki/Japanese_spider_crab",
+      "https://en.wikipedia.org/wiki/Crab",
+    ],
+  },
+  {
+    id: "kraken", label: "Kraken (giant squid)", match: /kraken|squid|architeuth/i, habitat: "water", hunter: 0.85, social: 0.1,
+    patrol: { lengths: 10, stops: 4, nest: false }, food: ["fish"], preyUpTo: 0.8, sleep: 0.25, active: "any",
+    lines: [
+      "A deep-sea animal (hundreds of metres down): it never leaves the water and keeps under the surface.",
+      "Drifts and hunts fish and other squid, grabbing with its two long tentacles (filmed attacking bait at 900 m).",
+      "Roams the open water alone; no nest.",
+    ],
+    sources: [
+      "https://en.wikipedia.org/wiki/Giant_squid",
+      "https://doi.org/10.1098/rspb.2005.3158 (Kubodera & Mori 2005, first live pictures)",
+    ],
+  },
+  {
+    id: "spider", label: "Orb spider", match: /spider(?!crab|_?crab)/i, habitat: "land", hunter: 0.85, social: 0.05,
+    patrol: { lengths: 5, stops: 3, nest: true }, food: ["beetle"], preyUpTo: 0.5, sleep: 0.5, active: "dusk",
+    lines: [
+      "Keeps to its web: builds it at dusk and sits at the hub or in a retreat at its edge.",
+      "Eats insects caught in the web; goes out from the web only a short way.",
+      "Hides still in its retreat through the day.",
+      "A land animal: keeps out of water.",
+    ],
+    sources: [
+      "https://en.wikipedia.org/wiki/Orb-weaver_spider",
+      "https://en.wikipedia.org/wiki/Araneus",
+    ],
+  },
+  {
+    id: "shark", label: "Shark", match: /shark|megalodon/i, habitat: "water", hunter: 0.9, social: 0.1,
+    patrol: { lengths: 14, stops: 5, nest: false }, food: ["fish"], preyUpTo: 1, sleep: 0.05, active: "any",
+    lines: [
+      "Must keep swimming to breathe (water over its gills): almost never rests.",
+      "Patrols a long beat, coming back past the same feeding spots.",
+      "Never leaves the water.",
+    ],
+    sources: ["https://en.wikipedia.org/wiki/Great_white_shark"],
+  },
+  {
+    id: "mammoth", label: "Mammoth", match: /mammoth|elephant/i, habitat: "land", hunter: 0.05, social: 0.8,
+    patrol: { lengths: 8, stops: 5, nest: false }, food: ["grass"], preyUpTo: 0, sleep: 0.1, active: "any",
+    lines: [
+      "Grazes on the move most of the day with its herd.",
+      "Sleeps only about two hours a day (wild elephants), often standing.",
+      "A land animal; wades but does not live in water.",
+    ],
+    sources: ["https://doi.org/10.1371/journal.pone.0171903 (Gravett et al. 2017, wild elephants sleep ~2 h)"],
+  },
+  {
+    id: "croc", label: "Crocodile", match: /croc|gator|alligator/i, habitat: "shore", hunter: 0.85, social: 0.3,
+    patrol: { lengths: 6, stops: 3, nest: true }, food: ["duckbill", "fish"], preyUpTo: 1, sleep: 0.5, active: "any",
+    lines: [
+      "Lives at the water's edge: basks on the bank, hunts from the water.",
+      "Ambushes animals that come to drink; also eats fish.",
+      "Stays near the water; a nest on the bank.",
+    ],
+    sources: ["https://en.wikipedia.org/wiki/Nile_crocodile"],
+  },
+];
+
+/** The sheet for a model (by its name and file), or null: it lives by its plain needs. */
+export function sheetOf(name: string): Sheet | null {
+  for (const s of SHEETS) if (s.match.test(name)) return s;
+  return null;
+}
+
+/** May it be where the water is this deep (0: dry land)? `need`: the depth a water creature needs to swim there. */
+export function mayBe(habitat: Habitat, depth: number, need: number, swims = false): boolean {
+  if (habitat === "water") return depth >= need;
+  if (habitat === "land") return swims || depth < 0.5;
+  return true;
+}
+
+/**
+ * Its patrol: a loop of stops round its home, walked in order (not a random spot each time). With a nest, every round
+ * ends back at the nest. Stops where it may not be (the sea for a land animal, land for a crab) are moved toward home
+ * until they fit, or dropped.
+ */
+export class Patrol {
+  readonly home: [number, number];
+  readonly stops: [number, number][] = [];
+  private i = 0;
+  constructor(home: readonly number[], radius: number, sheet: Sheet, r: () => number, ok: (x: number, z: number) => boolean = () => true) {
+    this.home = [home[0]!, home[home.length === 3 ? 2 : 1]!];
+    /* In the sandbox a round is a few body lengths (a real T-rex walked tens of km): big enough to see it go, small enough to see it come back. */
+    const reach = Math.min(60, Math.max(6, sheet.patrol.lengths * radius)), n = Math.max(3, sheet.patrol.stops), a0 = r() * Math.PI * 2;
+    for (let k = 0; k < n; k++) {
+      const a = a0 + (k / n) * Math.PI * 2 + (r() - 0.5) * 0.6, d = reach * (0.6 + r() * 0.4);
+      for (let f = 1; f > 0.15; f -= 0.2) {
+        const x = this.home[0] + Math.sin(a) * d * f, z = this.home[1] + Math.cos(a) * d * f;
+        if (ok(x, z)) { this.stops.push([x, z]); break; }
+      }
+    }
+    if (sheet.patrol.nest) this.stops.push([this.home[0], this.home[1]]);
+    if (!this.stops.length) this.stops.push([this.home[0], this.home[1]]);
+  }
+  /** The next stop of the round. */
+  next(): [number, number] { const s = this.stops[this.i % this.stops.length]!; this.i++; return [s[0], s[1]]; }
+  /** Which stop it walks to next (0-based). */
+  get at(): number { return this.i % this.stops.length; }
+  /** How far its farthest stop is from home. */
+  get reach(): number { return Math.max(0, ...this.stops.map(([x, z]) => Math.hypot(x - this.home[0], z - this.home[1]))); }
+}
