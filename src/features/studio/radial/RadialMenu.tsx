@@ -86,7 +86,7 @@ import { canTrade, tradePlaces } from "../board/tradePlaces";
 import { hasOwnHover, hoverFill, hoverLift } from "../hoverLook";
 import { openSection } from "../panels/PartTreePanel";
 import { openAsk } from "@/features/agents/store";
-import { PULL_FROM, PULL_LOCK, TRAY_DROP, PullStage, Pull, SlotId, Slot, SLOTS, GREEN, GREEN_SHRINK, ANIM_SLAB, Choice, choicesFor, bgSlots, bgChoicesFor, motionOptions } from "./choices";
+import { PULL_FROM, PULL_LOCK, TRAY_DROP, PullStage, Pull, SlotId, Slot, SLOTS, GREEN, ANIM_SLAB, Choice, choicesFor, bgSlots, bgChoicesFor, motionOptions } from "./choices";
 import { PullLine, PullEnds, RingPiece, inkOn, Ring, HueSwatch, textureWear, AuraSwatch, Editor } from "./ring";
 
 /* ------------------------------------------------------------------ */
@@ -727,7 +727,8 @@ export function RadialMenu() {
   const outerCount = Math.ceil(choices.length * 0.55);
   const innerCount = choices.length - outerCount;
   const span = greenTo - greenFrom;
-  const G = GREEN_RINGS;
+  /* 🎨 HUEFONT (J, 7 Dec 05:59: "make the green menu the exact same as the blue menu"): cut on the blue rings, no shrink. */
+  const G = BLUE_RINGS;
   const greenPieces = choices.map((c, i) => {
     const outer = i >= innerCount;
     const n = outer ? outerCount : innerCount;
@@ -741,11 +742,11 @@ export function RadialMenu() {
       // Cut a shade smaller than the level it sits on. It used to reach five
       // pixels past the console's slabs and that is enough to read as a
       // mistake — the two levels are the same object, one on top of the other.
-      d: piece(a, b, rIn, rOut, shape, G, GREEN_SHRINK),
+      d: piece(a, b, rIn, rOut, shape, G),
       at: middleOf(a, b, rIn, rOut, shape, G),
       // The same piece cut out to just inside its own face, for a choice that
       // shows what it would set rather than a picture of it.
-      fill: piece(a, b, rIn, rOut, shape, G, GREEN_SHRINK - ROUND + 2),
+      fill: piece(a, b, rIn, rOut, shape, G, -ROUND + 2),
     };
   });
 
@@ -1008,7 +1009,7 @@ export function RadialMenu() {
 
         {pull ? <PullEnds pull={pull} /> : null}
       </div>
-      {popupOn ? <WheelPopup key={editing} which={editing as PopupId} shape={popupShape(shape)} node={node!} palette={palette} cx={px} cy={py} angle={popupWay + spin * Math.PI * 2} reach={GREEN_RINGS.reach} top={levelTop(py, greenFrom, greenTo, GREEN_RINGS.hole, GREEN_RINGS.reach, shape === "square", spin)} onClose={closePopup} /> : null}
+      {popupOn ? <WheelPopup key={editing} which={editing as PopupId} shape={popupShape(shape)} node={node!} palette={palette} cx={px} cy={py} angle={popupWay + spin * Math.PI * 2} reach={G.reach} top={levelTop(py, greenFrom, greenTo, G.hole, G.reach, shape === "square", spin)} onClose={closePopup} /> : null}
     </div>
   );
 }

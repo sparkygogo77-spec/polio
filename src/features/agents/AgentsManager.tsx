@@ -128,7 +128,7 @@ import { FeedKey, FeedLine, useFeedPicks, useFeeds } from "./panel/FeedLine";
 import { calmLine, isHousekeeping, plainWords, runningLine } from "./panel/feedWords";
 import { newsOf } from "./panel/ticker";
 import { InfoLine } from "./panel/InfoLine";
-import { ChatLine, ChatTextKey, chatTextStyle, keepMine, readMine, useChatTextPrefs } from "./panel/ChatText";
+import { ChatLine, chatTextStyle, keepMine, readMine, useChatTextPrefs } from "./panel/ChatText";
 import { useRunMb } from "./running/useRunMb";
 import { useOwnText } from "./panel/textPrefs";
 import { CHAT_FONTS } from "./panel/textPrefs";
@@ -627,13 +627,13 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
               onKeyDown={(e) => e.stopPropagation()} onKeyUp={(e) => e.stopPropagation()}
               className="min-w-0 flex-1" style={{ boxSizing: "border-box", height: 18, padding: "0 6px", border: 0, background: "transparent", color: "#fff", font: `11.5px ${mono}` }} />
             {box.strip}
-            <IconKey data-manager-say-as="note" label="Save as a note" on={!!text.trim() && !!onPress} disabled={!text.trim() || !onPress}
+            <IconKey data-manager-say-as="note" label="Save as a note" look={{ ink: "oklch(0.9500 0.1400 0.00)", edge: "oklch(0.9800 0.1600 278.00)", fill: "oklch(0.8200 0.2600 336.00)" }} on={!!text.trim() && !!onPress} disabled={!text.trim() || !onPress}
               onClick={() => { const w = text.trim(); const withPics = box.press(w, chat.id, chat.name, true); void (withPics ? sendPress(withPics) : onPress!("note", w)).then((r) => { setSaid(r || SAY_WHEN); if (!r) { setText(""); box.clear(); keptMine("note", w); } }); }}><StickyNote style={{ width: 12, height: 12 }} /></IconKey>
             <IconKey data-manager-say-as="new-chat" label="Start a new chat with it" on={!!text.trim() && !!onPress} disabled={!text.trim() || !onPress}
               onClick={() => void onPress?.("new-chat", text.trim()).then((r) => { setSaid(r || SAY_WHEN); if (!r) setText(""); })}><MessageSquarePlus style={{ width: 12, height: 12 }} /></IconKey>
             {q ? <IconKey data-manager-say-as="answer" label="Answer the open question with it" on={!!text.trim()} disabled={!text.trim()}
               onClick={() => void post(ANSWER_URL, { id: q.id, answer: text.trim() }).then((r) => { if (!r.ok) { setSaid(r.says); return; } setSaid("Answered. The coordinator reads it on its next turn."); setText(""); onAnswered?.(q); })}><Reply style={{ width: 12, height: 12 }} /></IconKey> : null}
-            <IconKey type="submit" data-manager-say-send="" label="Send: saved for this chat, read on its next turn" on={!!text.trim()} disabled={!text.trim()}><CornerDownLeft style={{ width: 12, height: 12 }} /></IconKey>
+            <IconKey type="submit" data-manager-say-send="" label="Send: saved for this chat, read on its next turn" look={{ ink: "oklch(0.6200 0.1400 271.00)" }} on={!!text.trim()} disabled={!text.trim()}><CornerDownLeft style={{ width: 12, height: 12 }} /></IconKey>
           </form>
     </>
   );
@@ -650,7 +650,7 @@ function Pane({ chat, asks, cube, checks = 0, cost, heaviest, now, priv, at, ope
             {/* 🚀 STARTER: Stop while it works; "next: …" with Start once a follow-on is prepared; Start on a prepared pane. */}
             <PaneQueue chat={chat} />
             {/* 🔤 CHATTEXT: the chat text's size, font and how J's lines are told apart, beside End (one setting for every terminal). */}
-            {words ? <ChatTextKey compact chatId={chat.id} tone={kitTone ?? "#f6f1ff"} /> : null}
+            {/* 🎨 HUEFONT: J removed this key from the chat panes (7 Dec 05:59, 06:00, 06:02); the side board (right-click a part) has its settings. */}
           </div>
           </>
   );

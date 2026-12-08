@@ -63,6 +63,12 @@ function swapSaidFont() { try { localStorage.setItem(SAID_KEY, String((Number(lo
 /** The mm:ss of a turn. */
 export const turnClock = (ms: number) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 
+/* 🎨 HUEFONT: J's own recolours (7 Dec 05:59, 06:00, 06:02 sends, "Pane look: p3"), applied as sent: a Changing line on
+   oklch(0.145 0.14 294), a line's words on oklch(0.145 0.14 299), a Said line's words in oklch(0.95 0.32 269). */
+const J_CHANGING: React.CSSProperties = { background: "oklch(0.1450 0.1400 294.00)", borderRadius: 4 };
+const J_WORDS: React.CSSProperties = { background: "oklch(0.1450 0.1400 299.00)", borderRadius: 3 };
+const J_SAID_INK = "oklch(0.9500 0.3200 269.00)";
+
 function Row({ l, i, of, open, done, fresh }: { l: FeedLine; i: number; of: number; open: boolean; done?: boolean; fresh?: boolean }) {
   const newest = i === of - 1;
   /* 🖥 CPANEL5b (J, 6 Dec 11:09): when a chat is done its Said line opens in full, with no press. */
@@ -72,13 +78,13 @@ function Row({ l, i, of, open, done, fresh }: { l: FeedLine; i: number; of: numb
   const look = usePartLook(`line:${l.kind}`);
   return (
     <li data-one-line={l.kind} data-part-atomic="" data-part-look={`line:${l.kind}`} data-one-depth={l.depth} data-one-newest={newest ? "" : undefined} title={l.hover}
-      className="flex min-w-0 items-center" style={{ gap: 5, opacity: fade, cursor: "help" }}>
+      className="flex min-w-0 items-center" style={{ gap: 5, opacity: fade, cursor: "help", ...(l.kind === "edit" ? J_CHANGING : {}) }}>
       {/* 🖥 CPANEL7: a step that came of the one above it hangs under it by a line, like a sub-file. */}
       <ChainGuide depth={l.depth} />
       {/* 🖥 CPANEL6b (J, 7 Dec 00:40: remove the two message-mark svgs): a Said line has no mark; its words are the one thing to press (swaps the face). */}
       {l.kind === "message" ? null : <FeedMark kind={l.kind} lit={newest} count={l.count} />}
       {l.kind === "message" ? null : <b className="shrink-0" style={{ color: k.ink, fontSize: 10, minWidth: l.depth ? 0 : 54 }}>{k.word}</b>}
-      <span data-one-words="" data-said-font={l.kind === "message" ? "" : undefined} title={l.kind === "message" ? "Press to swap the font of its Said lines" : undefined} onClick={l.kind === "message" ? (e) => { e.stopPropagation(); swapSaidFont(); } : undefined} className={whole && !l.meta ? "min-w-0 flex-1" : "min-w-0 flex-1 truncate"} style={{ color: l.kind === "you" ? "#fff" : l.kind === "message" ? k.ink : "#e8e3f6", fontWeight: newest ? 700 : 600, ...(l.kind === "message" ? { fontFamily: `var(--pane-font-own, ${saidFont()})`, fontStyle: "italic", fontSize: "calc(11.5px * var(--pane-scale, 1))", cursor: "pointer" } : {}), ...look, overflowWrap: whole && !l.meta ? "anywhere" : undefined }}>{(l as Chained).file && !l.files ? <FileWords words={l.words} file={(l as Chained).file!} /> : newest && l.kind !== "you" ? <Typed text={l.words} on={!!fresh} /> : l.words}</span>
+      <span data-one-words="" data-said-font={l.kind === "message" ? "" : undefined} title={l.kind === "message" ? "Press to swap the font of its Said lines" : undefined} onClick={l.kind === "message" ? (e) => { e.stopPropagation(); swapSaidFont(); } : undefined} className={whole && !l.meta ? "min-w-0 flex-1" : "min-w-0 flex-1 truncate"} style={{ ...J_WORDS, color: l.kind === "you" ? "#fff" : l.kind === "message" ? J_SAID_INK : "#e8e3f6", fontWeight: newest ? 700 : 600, ...(l.kind === "message" ? { fontFamily: `var(--pane-font-own, ${saidFont()})`, fontStyle: "italic", fontSize: "calc(11.5px * var(--pane-scale, 1))", cursor: "pointer" } : {}), ...look, overflowWrap: whole && !l.meta ? "anywhere" : undefined }}>{(l as Chained).file && !l.files ? <FileWords words={l.words} file={(l as Chained).file!} /> : newest && l.kind !== "you" ? <Typed text={l.words} on={!!fresh} /> : l.words}</span>
       <ChainEnds ends={(l as Chained).ends} />
       {l.meta ? (l.href ? <a data-one-meta="" data-one-jump={l.href} href={l.href} target={l.href.startsWith("http") ? "_blank" : undefined} rel="noreferrer" onClick={(e) => e.stopPropagation()} className="shrink-0" style={{ color: "#9fd8ff", fontSize: 10, fontWeight: 700, textDecoration: "underline dotted", cursor: "pointer" }}>{l.meta}</a> : <span data-one-meta="" className="shrink-0" style={{ color: DIM, fontSize: 10, fontWeight: 600 }}>{l.meta}</span>) : null}
     </li>

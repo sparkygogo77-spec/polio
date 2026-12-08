@@ -4,34 +4,79 @@
  * WORDS (text colour, font family) by the part's stable name, live, kept, restored on reload. A part names itself
  * (`pane:<chat id>`, `line:<kind>`, `head:<chat id>`), reads `usePartLook(name)`, and spreads the result on its words;
  * the right-click hue / font menu calls `setPartLook(name, { color, font })`. Never a background: a recolour is the words.
+ *
+ * 🎨 HUEFONT (J, 7 Dec 06:00: "it doesnt work on the interface where im changing it but it does where it comes from which
+ * it only should once i confirm changes after seeing it in the interface"): a look made on the Interface board is STAGED
+ * (`stagePartLook`): the board's copy wears it at once, the live part only after Confirm (`confirmStaged`). Weight, size
+ * (a multiple of the part's own) and align ride with colour and font.
  */
 import * as React from "react";
 import { create } from "zustand";
+import { loadStack } from "./fontboard/loadFont";
 
-export type PartLook = { color?: string; font?: string; /** Text size in px. */ size?: number };
+export type PartLook = {
+  color?: string; font?: string; /** Text size in px. */ size?: number;
+  /** Text size as a multiple of the part's own (the board's Font size). */ scale?: number;
+  weight?: number; align?: "left" | "center" | "right" | "justify";
+};
 const KEY = "polio.partLook.v1";
 const usePart = create<Record<string, PartLook>>(() => ({}));
+/** Looks made on the Interface board, waiting for Confirm: a name to its look, or null for "back to its own". */
+export const useStaged = create<Record<string, PartLook | null>>(() => ({}));
 let loaded = false;
 function load() {
   if (loaded || typeof window === "undefined") return;
   loaded = true;
-  try { const v = JSON.parse(window.localStorage.getItem(KEY) ?? "null"); if (v && typeof v === "object") usePart.setState(v); } catch { /* none */ }
+  try { const v = JSON.parse(window.localStorage.getItem(KEY) ?? "null"); if (v && typeof v === "object") { usePart.setState(v); for (const l of Object.values(v as Record<string, PartLook>)) loadStack(l?.font); } } catch { /* none */ }
   window.addEventListener("storage", (e) => { if (e.key === KEY) { try { usePart.setState(JSON.parse(e.newValue ?? "{}"), true); } catch { /* keep */ } } });
 }
 export function setPartLook(name: string, change: PartLook | null) {
   load();
   const cur = { ...usePart.getState() };
   if (change === null) delete cur[name]; else cur[name] = { ...cur[name], ...change };
+  loadStack(change?.font);
   usePart.setState(cur, true);
   try { window.localStorage.setItem(KEY, JSON.stringify(cur)); } catch { /* shown, not kept */ }
 }
 export const getPartLook = (name: string): PartLook | undefined => { load(); return usePart.getState()[name]; };
-/** The style that puts a part's own look on its words: text colour and font family, nothing else. */
+
+const same = (a: PartLook | null | undefined, b: PartLook | null | undefined) => JSON.stringify(a ?? {}) === JSON.stringify(b ?? {});
+/** A look made on the board, for the live part once J confirms; one equal to what the live part wears is not waiting. */
+export function stagePartLook(name: string, look: PartLook | null): void {
+  load();
+  loadStack(look?.font);
+  const cur = { ...useStaged.getState() };
+  const live = usePart.getState()[name];
+  const want = look && Object.values(look).some((v) => v !== undefined) ? look : null;
+  if (same(want, live)) delete cur[name]; else cur[name] = want;
+  useStaged.setState(cur, true);
+}
+/** Put every waiting look on its live part. */
+export function confirmStaged(): number {
+  const all = Object.entries(useStaged.getState());
+  for (const [name, l] of all) {
+    if (l === null) { setPartLook(name, null); continue; }
+    const clean = Object.fromEntries(Object.entries(l).filter(([, v]) => v !== undefined)) as PartLook;
+    load();
+    const cur = { ...usePart.getState(), [name]: clean };
+    usePart.setState(cur, true);
+    try { window.localStorage.setItem(KEY, JSON.stringify(cur)); } catch { /* shown, not kept */ }
+  }
+  useStaged.setState({}, true);
+  return all.length;
+}
+/** Forget the waiting looks (the board keeps them; they wait again on its next change). */
+export const dropStaged = () => useStaged.setState({}, true);
+
+/** The style that puts a part's own look on its words: colour, font, weight, size and align, never a fill. */
 export function lookStyle(l: PartLook | undefined): React.CSSProperties {
   const s: React.CSSProperties = {};
-  if (l?.color) s.color = l.color;
+  if (l?.color) { s.color = l.color; s.WebkitTextFillColor = l.color; }
   if (l?.font) s.fontFamily = l.font;
+  if (l?.weight) s.fontWeight = l.weight;
   if (l?.size) s.fontSize = l.size;
+  else if (l?.scale && l.scale !== 1) s.fontSize = `${l.scale}em`;
+  if (l?.align) s.textAlign = l.align;
   return s;
 }
 /** The look as given (not as a style): for the panel that edits it. */
