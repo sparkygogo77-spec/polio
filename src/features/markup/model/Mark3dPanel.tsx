@@ -147,7 +147,7 @@ function UnderBox({ session, from }: { session: Mark3d; from: HTMLElement | null
   );
 }
 
-export function Mark3dPanel({ session, note, onSent }: { session: Mark3d; note: string; onSent: () => void }) {
+export function Mark3dPanel({ session, note, onSent, shape }: { session: Mark3d; note: string; onSent: () => void; /** 🖼 PROMPTPICS: the note box's pictures ride on the press. */ shape?: (body: Record<string, unknown>) => Record<string, unknown> }) {
   React.useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
   const [said, setSaid] = React.useState("");
   const [busy, setBusy] = React.useState(false);
@@ -175,7 +175,8 @@ export function Mark3dPanel({ session, note, onSent }: { session: Mark3d; note: 
     setBusy(true);
     setSaid("Saving…");
     try {
-      const body = await session.payload(note);
+      const made = await session.payload(note);
+      const body = shape ? (shape(made as Record<string, unknown>) as typeof made) : made;
       (window as unknown as { __mark3dLastPress?: unknown }).__mark3dLastPress = body;
       const r = await post(body);
       if (r) { setSaid(r); return; }

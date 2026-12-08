@@ -20,9 +20,11 @@ export interface GrowNoteProps {
   onEscape?: () => void;
   "aria-label"?: string;
   "data-verdict-words"?: string;
+  /** 🖼 PROMPTPICS: paste and drop of pictures (usePromptPictures().field). */
+  pictures?: Pick<React.TextareaHTMLAttributes<HTMLTextAreaElement>, "onPaste" | "onDragOver" | "onDrop">;
 }
 
-export const GrowNote = React.forwardRef<HTMLTextAreaElement, GrowNoteProps>(function GrowNote({ value, onChange, placeholder, font = 11.5, onEscape, ...rest }, outer) {
+export const GrowNote = React.forwardRef<HTMLTextAreaElement, GrowNoteProps>(function GrowNote({ value, onChange, placeholder, font = 11.5, onEscape, pictures, ...rest }, outer) {
   const slot = React.useRef<HTMLSpanElement>(null);
   const area = React.useRef<HTMLTextAreaElement>(null);
   React.useImperativeHandle(outer, () => area.current!, []);
@@ -82,6 +84,7 @@ export const GrowNote = React.forwardRef<HTMLTextAreaElement, GrowNoteProps>(fun
       <textarea
         ref={area}
         {...rest}
+        {...pictures}
         rows={1}
         cols={1}
         value={value}

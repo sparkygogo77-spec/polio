@@ -39,6 +39,7 @@ import { paneWidth } from "./simRules";
 import { groupClips } from "@/features/models/clipGroups";
 import { SpeciesPicker, speciesWords, useSpecies } from "./SpeciesPicker";
 import { clipSources } from "@/features/creatures/clipshare";
+import { usePromptPictures } from "@/features/agents/park/promptPictures";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)", BG = "rgba(10,8,26,0.86)";
 
@@ -266,16 +267,17 @@ function PromptBox({ name, url, others }: { name: string; url: string; others: s
   const [words, setWords] = React.useState("");
   const [said, setSaid] = React.useState("");
   const [busy, setBusy] = React.useState(false);
-  React.useEffect(() => { setWords(""); setSaid(""); }, [url]);
+  const pp = usePromptPictures(words, setWords);
+  React.useEffect(() => { setWords(""); setSaid(""); pp.clear(); }, [url]); // eslint-disable-line react-hooks/exhaustive-deps
   const send = async () => {
     if (!words.trim() || busy) return;
     setBusy(true); setSaid("Sending…");
-    const r = await postPress({ kind: "say", target: "coordinator", text: promptText(name, pathOf(url), words, others) });
+    const r = await postPress(pp.press({ kind: "say", target: "coordinator", text: promptText(name, pathOf(url), words, others) }) as never);
     setBusy(false);
-    if (r) setSaid(r); else { setWords(""); setSaid(`Sent: the coordinator gets it with ${name} named.`); }
+    if (r) setSaid(r); else { setWords(""); pp.clear(); setSaid(`Sent: the coordinator gets it with ${name} named.`); }
   };
   return (
-    <form data-sandbox-prompt={name} className="flex flex-col gap-1" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+    <form data-sandbox-prompt={name} className="flex flex-col gap-1" onSubmit={(e) => { e.preventDefault(); void send(); }} {...pp.field}>
       <div className="flex items-end gap-1">
         <textarea data-sandbox-prompt-words="" rows={2} value={words} placeholder={`Your words for ${name}: what to change…`} onChange={(e) => setWords(e.target.value)}
           onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }}
@@ -283,6 +285,7 @@ function PromptBox({ name, url, others }: { name: string; url: string; others: s
         <button type="submit" data-sandbox-prompt-send="" disabled={!words.trim() || busy} title="Send these words about this model to the coordinator"
           className="tactile inline-flex shrink-0 items-center gap-1 rounded-md px-2" style={{ height: 26, color: "#04121c", background: words.trim() ? "#7fd4ff" : "rgba(127,212,255,.35)", border: 0, font: "inherit", fontWeight: 800 }}><Send className="size-3.5" />Send</button>
       </div>
+      {pp.row}
       {said ? <span data-sandbox-prompt-said="" style={{ color: DIM }}>{said}</span> : null}
     </form>
   );

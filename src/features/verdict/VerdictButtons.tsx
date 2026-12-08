@@ -15,6 +15,9 @@ import { GrowNote } from "./GrowNote";
 import { TagChips } from "./TagChips";
 import { sendIterate, sendVerdict, useVerdicts, clearVerdict, useVerdictLog } from "./verdictStore";
 import { sentToday } from "./outbox";
+import { usePromptPictures } from "@/features/agents/park/promptPictures";
+import { answerWithPictures } from "@/features/agents/panel/inlineTokens";
+import { postPress } from "@/features/markup/MarkupLayer";
 
 export const LEVEL_COLOUR: Record<Level, string> = { pick: "#3dffae", bad: "#ff8a8a", again: "#ffd166" };
 
@@ -43,6 +46,7 @@ export function VerdictButtons({ question, option, answer, disabled, onSent, pic
   const mine = useVerdicts((s) => s.all[question]?.[option]);
   const [open, setOpen] = React.useState<Level | null>(null);
   const [words, setWords] = React.useState("");
+  const pp = usePromptPictures(words, setWords);
   const [ticked, setTicked] = React.useState<Tag[]>([]);
   const [busy, setBusy] = React.useState(false);
   const [said, setSaid] = React.useState("");
@@ -60,7 +64,7 @@ export function VerdictButtons({ question, option, answer, disabled, onSent, pic
     return () => { el.removeEventListener("pointerenter", on); el.removeEventListener("pointerleave", off); el.removeEventListener("focusin", on); el.removeEventListener("focusout", off); };
   }, []);
   /* One piece serves several options in turn (a question page): what was ticked or typed for one never rides on to the next. */
-  React.useEffect(() => { setOpen(null); setWords(""); setTicked([]); setWent(""); setSaid(""); setIterated(false); }, [question, option]);
+  React.useEffect(() => { setOpen(null); setWords(""); pp.clear(); setTicked([]); setWent(""); setSaid(""); setIterated(false); }, [question, option]); // eslint-disable-line react-hooks/exhaustive-deps
   const [list, setList] = React.useState(false);
   const waiting = useVerdictLog((s) => s.outbox.filter((o) => o.question === question && o.option === option).length);
   const sentRows = useVerdictLog((s) => s.sent);
@@ -73,7 +77,15 @@ export function VerdictButtons({ question, option, answer, disabled, onSent, pic
   const send = async (level: Level, text = words, fromBox = false) => {
     if (busy) return;
     setBusy(true); setSaid("");
+    /* 🖼 PROMPTPICS: pictures on the words go ahead as a note on the option (the terminal line's way); the verdict names them. */
+    const pics = fromBox && pp.count;
+    if (pics) {
+      const bad = await postPress(pp.press({ kind: "note", target: "coordinator", text: `Pictures for my ${LEVEL_WORDS[level]} on ${option.toUpperCase()} of ${question}: ${text}` }) as never);
+      if (bad) { setBusy(false); setSaid(`Not sent: the pictures did not go (${bad}).`); setWent("kept"); return; }
+      text = answerWithPictures(text);
+    }
     const why = await sendVerdict(question, option, level, text, { answer, tags: ticked });
+    if (pics) pp.clear();
     setBusy(false);
     if (why) { setSaid(why); setWent("kept"); if (fromBox) { setOpen(null); setWords(""); } setTicked([]); return; }
     setWent("sent");
@@ -127,6 +139,7 @@ export function VerdictButtons({ question, option, answer, disabled, onSent, pic
             placeholder={LEVEL_ASK[open]}
             value={words}
             onChange={setWords}
+            pictures={pp.field}
             font={font}
             onEscape={() => setOpen(null)}
           />
@@ -137,6 +150,7 @@ export function VerdictButtons({ question, option, answer, disabled, onSent, pic
           <button type="button" data-verdict-close={open} aria-label="Close this line" title="Close this line (Esc)" onClick={() => { setOpen(null); setWords(""); setTicked([]); }}
             className="shrink-0 rounded-md font-black" style={{ padding: pad, fontSize: font, color: "#fff", background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.3)" }}>×</button>
         </form>
+        {pp.row}
         </span>
       ) : mine ? <span data-verdict-said="" className="flex items-center gap-1.5" style={{ fontSize: font - 0.5, color: LEVEL_COLOUR[mine.level] }}>
         {mine.words ? <span className="min-w-0">{LEVEL_WORDS[mine.level]}: {mine.words}</span> : null}

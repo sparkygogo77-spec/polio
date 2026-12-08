@@ -137,6 +137,8 @@ import { MERGE_COLOUR, mergeState, useMergePress, wentLive, type MergeState } fr
 import { VerdictButtons } from "@/features/verdict/VerdictButtons";
 import { pickAnswer } from "@/features/verdict/verdictRules";
 import { SettingsHeadKey } from "@/features/console/settingsKey";
+import { usePromptPictures } from "./park/promptPictures";
+import { answerWithPictures } from "./panel/inlineTokens";
 import { AgeMark, BuildIcons, HEAD_FONT, IconKey, PANE_POLISH_CSS, PcBar, longChip, shortChip, PicturePeek, SolidCube, readPcBarLook, usageOf, type PcBarLook, type PeekPictures } from "./panel/PanePolish";
 
 const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
@@ -1220,17 +1222,24 @@ function Terminal({ coord, name: named, question, qLabel, priv, now, onAnswered 
     return [...theirs, ...ours].sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0)).slice(-40);
   }, [coord, mine]);
   React.useEffect(() => { const el = list.current; if (el) el.scrollTop = el.scrollHeight; }, [lines.length]);
+  const pp = usePromptPictures(text, setText);
   const send = async (kind: SayKind | "answer") => {
     const words = text.trim();
     if ((kind === "say" || kind === "new-chat") && marks.length) return sendMarks(words, kind === "new-chat" ? "new-chat" : undefined);
     if (busy || !words || !coord) return;
     if (kind === "answer" && !question) return;
     setBusy(true); setSays("");
+    /* 🖼 PROMPTPICS: pictures on the words go with them (an answer: ahead as a note, the answer naming them). */
+    if (pp.count && kind === "answer") {
+      const n = await post(`${HELPER_ORIGIN}/lanes/press`, pp.press({ kind: "note", target: coord.id, text: `Pictures for my answer to ${question!.id}: ${words}` }), true);
+      if (!n.ok) { setBusy(false); setSays(n.says); return; }
+    }
     const r = kind === "answer"
-      ? await post(ANSWER_URL, { id: question!.id, answer: words })
-      : await post(`${HELPER_ORIGIN}/lanes/press`, { kind, target: kind === "note" && question ? question.id : coord.id, text: words }, true);
+      ? await post(ANSWER_URL, { id: question!.id, answer: pp.count ? answerWithPictures(words) : words })
+      : await post(`${HELPER_ORIGIN}/lanes/press`, pp.press({ kind, target: kind === "note" && question ? question.id : coord.id, text: words }), true);
     setBusy(false);
     if (!r.ok) { setSays(r.says); return; }
+    pp.clear();
     const row: Said = { at: new Date().toISOString(), kind, text: words, to: coord.id };
     setMine((m) => { const n = [...m, row].slice(-30); keep(SAID_KEY, n); return n; });
     setText("");
@@ -1271,11 +1280,12 @@ function Terminal({ coord, name: named, question, qLabel, priv, now, onAnswered 
         <span data-void-type="" className="flex items-start gap-1.5">
           <span aria-hidden style={{ color: "#9fe3ff", fontSize: 13, lineHeight: "26px" }}>›</span>
           <textarea data-manager-term-input="" data-void-text-input="" aria-label={question ? `Answer, or say something to ${name}` : `Say something to ${name}`} placeholder={question ? "Type an answer, a note, or a new chat's brief" : `Say something to ${coord?.code || "the coordinator"}`}
-            value={text} rows={2} onChange={(e) => setText(e.target.value)}
+            value={text} rows={2} onChange={(e) => setText(e.target.value)} {...pp.field}
             onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(question ? "answer" : "say"); } }}
             onKeyUp={(e) => e.stopPropagation()}
             className="min-w-0 flex-1 resize-none" style={{ boxSizing: "border-box", minHeight: 44, maxHeight: 140, padding: "5px 8px", borderRadius: 6, border: "1px solid rgba(255,255,255,.22)", background: "#040208", color: "#fff", font: `12.5px ${mono}`, outlineOffset: -1 }} />
         </span>
+        {pp.row}
         <span data-void-keys="" className="flex flex-wrap items-center justify-end gap-1.5">
           {question ? button("answer", "Answer", true) : button("say", `Send to ${coord?.code || "coordinator"}${marks.length ? ` · ${marks.length}` : ""}`, true)}
           {button("note", "Note")}
@@ -1293,23 +1303,30 @@ function Terminal({ coord, name: named, question, qLabel, priv, now, onAnswered 
  */
 function NewCoordinator() {
   const [text, setText] = React.useState("");
+  const pp = usePromptPictures(text, setText);
   const [mode, setMode] = React.useState<"fresh" | "carry">("carry");
   const [model, setModel] = React.useState<string>("Opus 5.5");
   const [effort, setEffort] = React.useState<string>("medium");
   const [says, setSays] = React.useState("");
   const pick = (on: boolean): React.CSSProperties => ({ height: 20, padding: "0 7px", borderRadius: 999, fontSize: 10.5, fontWeight: 700, color: on ? "#04121c" : INK, background: on ? "#9fe3ff" : "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.3)" });
   const start = async () => {
-    const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "new-coordinator", target: "new", mode, text: text.trim(), model, effort }, true);
+    /* 🖼 PROMPTPICS: pictures on the brief go ahead as a note; the brief names them. */
+    if (pp.count) {
+      const n = await post(`${HELPER_ORIGIN}/lanes/press`, pp.press({ kind: "note", target: "coordinator", text: `Pictures for the new coordinator's brief: ${text.trim()}` }), true);
+      if (!n.ok) { setSays(n.says); return; }
+    }
+    const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "new-coordinator", target: "new", mode, text: pp.count ? answerWithPictures(text.trim()) : text.trim(), model, effort }, true);
     setSays(r.ok ? "Saved: the coordinator starts the new one on its next turn." : r.says);
-    if (r.ok) setText("");
+    if (r.ok) { setText(""); pp.clear(); }
     /* 🏷️ NAMETAG: the new coordinator gets its naming card too, beside the saved press. */
     if (r.ok) openNaming({ key: `press:${String(r.j.at)}`, task: text.trim() || "A new coordinator", coordinator: "a new coordinator seat", options: [], target: { kind: "press", at: String(r.j.at) }, at: Date.now() });
   };
   return (
     <section data-manager-new-coord="" className="flex shrink-0 flex-col gap-1.5 rounded-xl p-2" style={{ background: "rgba(3,2,8,.86)", border: "1px solid rgba(159,227,255,.25)", fontSize: 11 }}>
       <b style={{ color: "#fff", fontSize: 11.5 }}>New coordinator</b>
-      <textarea data-manager-new-coord-text="" aria-label="The new coordinator's brief (optional)" rows={2} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.stopPropagation()} onKeyUp={(e) => e.stopPropagation()}
+      <textarea data-manager-new-coord-text="" aria-label="The new coordinator's brief (optional)" rows={2} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.stopPropagation()} onKeyUp={(e) => e.stopPropagation()} {...pp.field}
         className="resize-none" style={{ boxSizing: "border-box", padding: "4px 7px", borderRadius: 6, border: "1px solid rgba(255,255,255,.22)", background: "#000", color: "#fff", font: `11.5px ${mono}` }} />
+      {pp.row}
       <span className="flex flex-wrap items-center gap-1">
         {(["fresh", "carry"] as const).map((m) => <button key={m} type="button" data-manager-new-coord-mode={m} aria-pressed={mode === m} style={pick(mode === m)} onClick={() => setMode(m)}>{m === "fresh" ? "Fresh" : "Carry"}</button>)}
         <span style={{ color: DIM }}>·</span>
