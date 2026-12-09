@@ -109,12 +109,15 @@ function Row({ chat, now, priv, open: full = false, inline = false, hide = {}, s
   /* 🪟 PANEPOLISH3 (J, 30 Nov 02:44: "these three lines in the chat panel should be in the one pane where changing is,
      no need for duplicate lines"): where the pane's own news line already shows the steps (`steps` false), this line
      shows no "On now", no step list and no note about steps; it opens only for what the news line does not say. */
+  /* 🗳 ROUNDTIDY (J, 9 Dec: "tnis little dropdown is usless"): in a chat pane (no steps here) the line has no ▾ of its
+     own; what it opened (the whole spend, the Helper note) is the line's hover words now. */
   const more = !!spent || old;
-  const press = steps || more;
+  const press = steps;
+  const hoverWords = !steps && more ? [spent ? `Spent so far ${tokens(spent.total)} over ${spent.calls} requests; it wrote ${tokens(spent.out)} of them.` : "", old ? "Tokens spent, helpers and background jobs stay unseen until the Helper on the PC is updated." : ""].filter(Boolean).join(" ") : undefined;
   return (
     <div data-watch={chat.id} data-watch-type={type} data-watch-open={open ? "1" : "0"} data-watch-steps={steps ? "1" : "0"} onClick={(e) => e.stopPropagation()}
       className="flex flex-col gap-0.5" style={{ fontSize: 10.5, lineHeight: 1.45, color: DIM }}>
-      <div className="flex flex-wrap items-center gap-x-1.5">
+      <div className="flex flex-wrap items-center gap-x-1.5" title={hoverWords}>
         {parts.map((p, k) => <React.Fragment key={k}>{k ? sep : null}{p}</React.Fragment>)}
         {press ? <button type="button" data-watch-press="" aria-expanded={open} aria-label={open ? (steps ? "Put its newest steps away" : "Put this away") : (steps ? "Show its newest steps" : "Show more on what it spent")} title={open ? (steps ? "Put its newest steps away" : "Put this away") : (steps ? "Show its newest steps and what it is on now" : "Show more on what it spent")} onClick={() => setOpen((o) => !o)}
           className="ml-auto inline-flex h-4 shrink-0 items-center rounded px-1" style={{ color: SOFT, background: "rgba(255,255,255,.1)" }}>{open ? "▾" : "▸"}</button> : null}
