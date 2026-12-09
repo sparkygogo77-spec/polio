@@ -32,6 +32,8 @@ import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { homedir } from "node:os";
 import { basename, dirname, join, normalize, sep } from "node:path";
+import { doorAgent, handleDoor, keyNow, loadKey, runJob, windowsKeyStore, type DoorDeps } from "./gemini.ts";
+import { benchState, PRICE, runBench, type StartRunner } from "./geminiBench.ts";
 
 export const AGENT_RE = /^[a-z][a-z0-9_-]{0,23}$/;
 /** The log lines sent per agent (from its last start). */
@@ -82,7 +84,7 @@ export type ExtAgent = {
 /** Whether the key this model needs is in the Helper's environment (never the key itself). */
 export function keySetFor(agent: string, env: NodeJS.ProcessEnv = process.env, home = homedir()): boolean {
   const k = KNOWN[agent]?.key;
-  if (k === "gemini") return !!(env.GEMINI_API_KEY || env.GOOGLE_API_KEY);
+  if (k === "gemini") return !!keyNow(env); // 🔌 GEMINIDOOR: the key J typed in the door counts too
   if (k === "aws") {
     if (env.AWS_ACCESS_KEY_ID || env.AWS_PROFILE || env.AWS_BEARER_TOKEN_BEDROCK) return true;
     const cfg = join(home, ".aws");
@@ -115,7 +117,7 @@ export function readSettings(dir: string): ExtSettings {
 /** The agents: every folder under agents/ext with a status.json, the known ones even before, never the bench-only Claude. */
 export function listAgents(extDir: string): string[] {
   const out = new Set<string>(Object.keys(KNOWN));
-  try { for (const n of readdirSync(extDir)) if (AGENT_RE.test(n) && n !== "claude" && existsSync(join(extDir, n, "status.json"))) out.add(n); } catch { /* no folder yet */ }
+  try { for (const n of readdirSync(extDir)) if (AGENT_RE.test(n) && n !== "claude" && n !== "door" && existsSync(join(extDir, n, "status.json"))) out.add(n); } catch { /* no folder yet */ }
   const list = json(join(extDir, "agents.json"));
   if (Array.isArray(list)) for (const n of list) if (typeof n === "string" && AGENT_RE.test(n) && n !== "claude") out.add(n);
   return [...out];
@@ -125,6 +127,7 @@ export function readAgent(pleo: string, agent: string, env: NodeJS.ProcessEnv = 
   const dir = join(pleo, "agents", "ext", agent);
   const s = (json(join(dir, "status.json")) ?? {}) as Record<string, unknown>;
   const known = KNOWN[agent];
+  const door = doorAgent(pleo, agent); // 🔌 GEMINIDOOR: a model J turned on in the door; the Helper answers for it
   const settings = readSettings(dir);
   const states: ExtState[] = ["idle", "working", "blocked", "done"];
   const all = tailJsonl(join(dir, "log.jsonl")) as Record<string, unknown>[];
@@ -140,14 +143,14 @@ export function readAgent(pleo: string, agent: string, env: NodeJS.ProcessEnv = 
     .map((l) => ({ at: typeof l?.at === "string" ? l.at : "", from: clean(l?.from, 30), text: clean(l?.text, SAY_MAX) }));
   const updated = typeof s.updatedAt === "string" ? Date.parse(s.updatedAt) : mtime(join(dir, "status.json"));
   return {
-    agent, name: known?.name ?? agent[0]!.toUpperCase() + agent.slice(1), colour: known?.colour ?? "#22d3ee",
+    agent, name: known?.name ?? door?.name ?? agent[0]!.toUpperCase() + agent.slice(1), colour: known?.colour ?? door?.colour ?? "#22d3ee",
     model: clean(s.model, 80) || settings.model, state: states.includes(s.state as ExtState) ? (s.state as ExtState) : "idle",
     task: typeof s.task === "string" ? clean(basename(s.task.replace(/\\/g, "/")), 120) : "",
     step: num(s.step) ?? 0, steps: num(s.steps) ?? 0, tokensIn: num(s.tokensIn) ?? 0, tokensOut: num(s.tokensOut) ?? 0,
     costUSD: num(s.costUSD) ?? 0, capUSD: num(s.capUSD) ?? settings.capUSD, startedAt: typeof s.startedAt === "string" ? s.startedAt : null,
     updatedAt: Number.isFinite(updated) ? updated : null, lastMessage: clean(s.lastMessage, 300), blockedReason: clean(s.blockedReason, 200),
     frameV: mtime(join(pleo, "agents", "running", "render", agent, "latest.png")),
-    log, inbox, settings, keySet: keySetFor(agent, env, home), runner: existsSync(join(pleo, "agents", "ext-agent.mjs")),
+    log, inbox, settings, keySet: door ? !!keyNow(env) : keySetFor(agent, env, home), runner: !!door || existsSync(join(pleo, "agents", "ext-agent.mjs")),
   };
 }
 
@@ -179,7 +182,7 @@ const relPic = (pleo: string, p: unknown): string | null => {
 };
 /** Only pictures in the render folders or the benchmark's own folder are ever served. */
 export function picAllowed(pleo: string, abs: string): boolean {
-  const n = normalize(abs), roots = [join(pleo, "agents", "running", "render"), join(pleo, "handovers", "open", "extbench")].map((r) => normalize(r) + sep);
+  const n = normalize(abs), roots = [join(pleo, "agents", "running", "render"), join(pleo, "handovers", "open", "extbench"), join(pleo, "agents", "ext", "door-bench")].map((r) => normalize(r) + sep);
   return roots.some((r) => n.toLowerCase().startsWith(r.toLowerCase())) && /\.(png|jpe?g|webp)$/i.test(n) && !n.includes("..");
 }
 export function readBench(pleo: string) {
@@ -256,14 +259,14 @@ export function sayTo(pleo: string, agent: string, body: unknown, now = new Date
   return { ok: true, line };
 }
 
-export type Spawner = (script: string, args: string[], cwd: string) => number | null;
-const realSpawn: Spawner = (script, args, cwd) => {
-  const p = spawn(process.execPath, [script, ...args], { cwd, detached: true, stdio: "ignore", windowsHide: true });
+export type Spawner = (script: string, args: string[], cwd: string, env?: NodeJS.ProcessEnv) => number | null;
+const realSpawn: Spawner = (script, args, cwd, env) => {
+  const p = spawn(process.execPath, [script, ...args], { cwd, detached: true, stdio: "ignore", windowsHide: true, env: env ?? process.env });
   p.unref();
   return p.pid ?? null;
 };
 
-export function startTask(pleo: string, agent: string, body: unknown, now = new Date(), run: Spawner = realSpawn): Done {
+export function startTask(pleo: string, agent: string, body: unknown, now = new Date(), run: Spawner = realSpawn, env?: NodeJS.ProcessEnv): Done {
   const b = (body ?? {}) as { brief?: unknown; briefName?: unknown; capUSD?: unknown; steps?: unknown; pictures?: unknown };
   const pics = picturesOf(b.pictures);
   if (typeof pics === "string") return { ok: false, status: 400, error: pics };
@@ -285,7 +288,7 @@ export function startTask(pleo: string, agent: string, body: unknown, now = new 
   try { const stop = join(dir, "stop.json"); if (existsSync(stop)) renameSync(stop, `${stop}.old`); } catch { /* the runner clears it too */ }
   const script = join(pleo, "agents", "ext-agent.mjs");
   if (!existsSync(script)) return { ok: true, task: basename(file), started: false, says: "Saved the task. The runner is not on this PC yet, so it waits." };
-  const pid = run(script, [agent, file], pleo);
+  const pid = run(script, [agent, file], pleo, env);
   return { ok: true, task: basename(file), started: pid !== null, pid };
 }
 
@@ -317,7 +320,13 @@ export type ExtCtx = {
   send: (res: ServerResponse, status: number, body: unknown, extra?: Record<string, string>) => void;
   body: (req: IncomingMessage, max?: number) => Promise<unknown>;
   spawn?: Spawner; env?: NodeJS.ProcessEnv; home?: string;
+  /** 🔌 GEMINIDOOR: a test's key store and Google stand-in. */
+  door?: Partial<DoorDeps>;
 };
+/** The door's key store and Google, real unless a test hands its own. */
+export const doorDeps = (c: Pick<ExtCtx, "door" | "env">): DoorDeps => ({ store: c.door?.store ?? (c.env ? NO_STORE : windowsKeyStore()), fetch: c.door?.fetch, apiBase: c.door?.apiBase, env: c.env ?? c.door?.env });
+/** A test that hands its own environment never reads J's real Credential Manager. */
+const NO_STORE: DoorDeps["store"] = { read: async () => null, write: async () => false, clear: async () => false };
 
 export async function handleExt(req: IncomingMessage, res: ServerResponse, c: ExtCtx): Promise<void> {
   const cors: Record<string, string> = c.who === "builder" ? { "access-control-allow-origin": c.builder, vary: "Origin" } : {};
@@ -344,13 +353,47 @@ export async function handleExt(req: IncomingMessage, res: ServerResponse, c: Ex
   }
   if (c.who !== "builder") return c.send(res, 403, { ok: false, error: "the Builder only" });
   if (c.method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return void res.end(); }
+  const deps = doorDeps(c);
+  await loadKey(deps.store, deps.env);
+  if (parts[1] === "door" && parts[2] === "bench" && parts.length === 3) { // 🔌 GEMINIDOOR bench: our jobs rerun through Gemini (geminiBench.ts)
+    if (c.method === "GET") return c.send(res, 200, { ok: true, ...benchState(pleo) }, cors);
+    if (c.method !== "POST") return c.send(res, 404, { ok: false, error: "no such door" }, cors);
+    let b: unknown = {};
+    try { b = await c.body(req, 1 << 20); } catch (e) { return c.send(res, 400, { ok: false, error: String((e as Error).message) }, cors); }
+    const start: StartRunner = (agent, brief, model) => {
+      if (model) { const dir = join(pleo, "agents", "ext", agent); const was = (json(join(dir, "settings.json")) ?? {}) as Record<string, unknown>; writeAtomic(join(dir, "settings.json"), JSON.stringify({ ...was, model, savedAt: new Date().toISOString() }, null, 2) + "\n"); }
+      const key = agent === "gemini" ? keyNow(deps.env) : null;
+      const r = startTask(pleo, agent, { brief, capUSD: PRICE.modellingCap, steps: 30 }, new Date(), c.spawn, key ? { ...process.env, GEMINI_API_KEY: key } : undefined);
+      return r.ok ? { ok: true, task: String(r.task) } : { ok: false, error: r.error };
+    };
+    const r = await runBench(pleo, b, deps, start);
+    return c.send(res, r.status, r.body, cors);
+  }
+  if (parts[1] === "door") { // 🔌 GEMINIDOOR: the key, the model list, turning models on, compare (gemini.ts)
+    let b: unknown = {};
+    if (c.method === "POST") { try { b = await c.body(req, 1 << 20); } catch (e) { return c.send(res, 400, { ok: false, error: String((e as Error).message) }, cors); } }
+    const r = await handleDoor(pleo, c.method, parts, b, deps);
+    return c.send(res, r.status, r.body, cors);
+  }
   if (c.method === "GET" && c.path === "/ext") return c.send(res, 200, readExt(pleo, c.env, c.home), cors);
   if (c.method === "GET" && c.path === "/ext/bench") return c.send(res, 200, readBench(pleo), cors);
   if (c.method === "POST" && agent && parts.length === 3) {
     let b: unknown = {};
     try { b = await c.body(req, EXT_MAX_BODY); } catch (e) { return c.send(res, 400, { ok: false, error: String((e as Error).message) }, cors); }
     const door = parts[2];
-    const r: Done = door === "say" ? sayTo(pleo, agent, b) : door === "start" ? startTask(pleo, agent, b, new Date(), c.spawn) : door === "stop" ? stopTask(pleo, agent) : door === "settings" ? saveSettings(pleo, agent, b) : { ok: false, status: 404, error: "no such door" };
+    const own = doorAgent(pleo, agent);
+    if (own && (door === "say" || door === "start")) { // 🔌 GEMINIDOOR: the Helper answers a door model itself, no runner
+      const said = door === "say" ? sayTo(pleo, agent, b) : null;
+      if (said && !said.ok) return c.send(res, said.status, said, cors);
+      const bb = (b ?? {}) as { text?: unknown; brief?: unknown; briefName?: unknown };
+      const prompt = door === "say" ? String((said as unknown as { line: { text: string } }).line.text) : typeof bb.brief === "string" ? bb.brief.trim() : (() => { const f = typeof bb.briefName === "string" ? briefFile(pleo, bb.briefName) : null; return f ? readFileSync(f, "utf8") : ""; })();
+      if (!prompt) return c.send(res, 400, { ok: false, error: "pick a brief or type one" }, cors);
+      if (hasKey(prompt)) return c.send(res, 400, { ok: false, error: "that looks like a key: keys stay in the door" }, cors);
+      void runJob(pleo, agent, prompt.slice(0, 30_000), "J", deps).catch(() => null);
+      return c.send(res, 200, { ok: true, answering: true, says: `${own.name} is answering.` }, cors);
+    }
+    const key = agent === "gemini" ? keyNow(deps.env) : null; // the Blender runner gets the door's key without a restart
+    const r: Done = door === "say" ? sayTo(pleo, agent, b) : door === "start" ? startTask(pleo, agent, b, new Date(), c.spawn, key ? { ...process.env, GEMINI_API_KEY: key } : undefined) : door === "stop" ? stopTask(pleo, agent) : door === "settings" ? saveSettings(pleo, agent, b) : { ok: false, status: 404, error: "no such door" };
     return c.send(res, r.ok ? 200 : r.status, r, cors);
   }
   return c.send(res, 404, { ok: false, error: "no such door" }, cors);
