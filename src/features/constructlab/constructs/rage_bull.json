@@ -1,0 +1,69 @@
+{
+  "id": "rage_bull",
+  "name": "Rage Bull",
+  "ring": "Red ring",
+  "emoji": "🐂",
+  "level": "Blast level 4",
+  "sim": "ram",
+  "modFiles": [
+    "src/main/java/com/sparky/lanternring/ally/RageBull.java",
+    "src/main/java/com/sparky/lanternring/BlastDrills.java",
+    "src/main/java/com/sparky/lanternring/HeldConstructs.java",
+    "src/main/java/com/sparky/lanternring/RingTuning.java"
+  ],
+  "tuningFile": "%APPDATA%\\.minecraft\\config\\lanternring-tuning.json",
+  "gameRead": "2026-12-08",
+  "model": {
+    "file": "src/main/resources/assets/lanternring/bbmodel/rage_bull.bbmodel",
+    "px": 16,
+    "noseIsMinusZ": true,
+    "boxNote": "each box is [x0, z0, x1, z1, top, bottom] in model px, rotations left out",
+    "boxes": [[-7,-9,7,11,25,11],[-7.5,-8,7.5,9,23,13],[-8,-15,8,-6,26,10],[-5,-15,5,-8,12,8],[-6,-13,6,-3,30,26],[-4,-11,4,-5,31,30],[-7,10,7,15,24,12],[-6,6,6,14,25,24],[-6,-19,6,-14,26,15],[-2,-19,2,-14,16,11],[-5,-24,5,-18,27,18],[-5.5,-24,5.5,-20,26,22],[-4,-25,4,-19,18,13],[-4.5,-28,4.5,-23,16,11],[-3,-27,3,-21,12,10],[-3,-23,3,-19,28,26],[5,-20,8,-18,24,22],[-8,-20,-5,-18,24,22],[5,-23,6,-21,23,21],[-6,-23,-5,-21,23,21],[1,-29,3,-28,15,13],[-3,-29,-1,-28,15,13],[4.5,-23.5,10.5,-19.5,26.5,22.5],[9.6,-23.4,14.6,-20.4,26.5,23.5],[13.3,-24.5,17.3,-21.5,28.2,25.2],[15.5,-25.6,19.5,-23.6,29.7,27.7],[16.9,-27.2,19.9,-26.2,31.5,30.5],[-10.5,-23.5,-4.5,-19.5,26.5,22.5],[-14.6,-23.4,-9.6,-20.4,26.5,23.5],[-17.3,-24.5,-13.3,-21.5,28.2,25.2],[-19.5,-25.6,-15.5,-23.6,29.7,27.7],[-19.9,-27.2,-16.9,-26.2,31.5,30.5],[-1,14,1,16,25,22],[-0.5,15,0.5,16,22,9],[-1.5,14,1.5,17,10,5],[1.5,-12,7.5,-6,20,10],[2.5,-11,6.5,-7,10,3],[2,-11.5,7,-6.5,4,2],[2,-12,7,-7,2,0],[-7.5,-12,-1.5,-6,20,10],[-6.5,-11,-2.5,-7,10,3],[-7,-11.5,-2,-6.5,4,2],[-7,-12,-2,-7,2,0],[1,6.5,8,13.5,21,11],[2.5,8,6.5,12,10,3],[2,7.5,7,12.5,4,2],[2,7,7,12,2,0],[-8,6.5,-1,13.5,21,11],[-6.5,8,-2.5,12,10,3],[-7,7.5,-2,12.5,4,2],[-7,7,-2,12,2,0]]
+  },
+  "groups": [
+    { "id": "summon", "label": "Summon" },
+    { "id": "run", "label": "Run" },
+    { "id": "hit", "label": "Hit" },
+    { "id": "destruction", "label": "Destruction" },
+    { "id": "cooldown", "label": "Cooldown" },
+    { "id": "look", "label": "Look" }
+  ],
+  "settings": [
+    { "key": "chargeTime", "group": "summon", "label": "Charge to full", "unit": "s", "min": 0.25, "max": 10, "step": 0.25, "modDefault": 3, "game": 0.5, "where": "file", "fileKey": "blast_charge", "explain": "Hold right-click this long for the longest run (shared with every Blast)." },
+    { "key": "hold", "group": "summon", "label": "Your hold", "unit": "%", "min": 0, "max": 100, "step": 1, "modDefault": 100, "game": 100, "where": "page", "explain": "How much of a full charge this run had: a tap is 0, held to full is 100." },
+    { "key": "costMin", "group": "summon", "label": "Ring charge, tap", "unit": "%", "min": 0, "max": 20, "step": 0.5, "modDefault": 3, "game": 3, "where": "code", "code": "BlastDrills.cost (30 of 1000)", "explain": "How much ring charge a tapped bull takes." },
+    { "key": "costMax", "group": "summon", "label": "Ring charge, full", "unit": "%", "min": 0, "max": 30, "step": 0.5, "modDefault": 6, "game": 6, "where": "code", "code": "BlastDrills.cost (30 + 30)", "explain": "How much ring charge a fully held bull takes." },
+
+    { "key": "runTime", "group": "run", "label": "Time for the full run", "unit": "s", "min": 2, "max": 60, "step": 1, "modDefault": 20, "game": 10, "where": "file", "fileKey": "rage_bull_run", "explain": "Seconds it takes to trot the longest run; shorter is faster." },
+    { "key": "minRun", "group": "run", "label": "Shortest run", "unit": "blocks", "min": 4, "max": 200, "step": 1, "modDefault": 24, "game": 24, "where": "code", "code": "RageBull.MIN_RUN", "explain": "How far a tapped bull runs." },
+    { "key": "maxRun", "group": "run", "label": "Longest run", "unit": "blocks", "min": 8, "max": 300, "step": 1, "modDefault": 80, "game": 80, "where": "code", "code": "RageBull.MAX_RUN", "explain": "How far a fully charged bull runs." },
+    { "key": "fade", "group": "run", "label": "Fade when it stops", "unit": "ticks", "min": 0, "max": 100, "step": 1, "modDefault": 20, "game": 20, "where": "code", "code": "RageBull.FADE", "explain": "How long it stands fading after the run (20 ticks = 1 s)." },
+
+    { "key": "damage", "group": "hit", "label": "Damage", "unit": "hp", "min": 0, "max": 100, "step": 1, "modDefault": 14, "game": 14, "where": "code", "code": "RageBull.DAMAGE", "explain": "Health a mob loses each hit (a zombie has 20)." },
+    { "key": "hitAgain", "group": "hit", "label": "Hit again after", "unit": "ticks", "min": 1, "max": 60, "step": 1, "modDefault": 10, "game": 10, "where": "code", "code": "RageBull.trample (now + 10)", "explain": "How soon the same mob can be hit again while it is still in the way." },
+    { "key": "flingForward", "group": "hit", "label": "Throw forward", "unit": "blocks/tick", "min": 0, "max": 5, "step": 0.1, "modDefault": 1.1, "game": 1.1, "where": "code", "code": "RageBull.trample fling dir 1.1", "explain": "How hard a hit mob is thrown the way the bull runs." },
+    { "key": "flingSide", "group": "hit", "label": "Throw aside", "unit": "blocks/tick", "min": 0, "max": 5, "step": 0.1, "modDefault": 0.9, "game": 0.9, "where": "code", "code": "RageBull.trample fling side 0.9", "explain": "How hard it is tossed out to the side it was on, off the horns." },
+    { "key": "flingUp", "group": "hit", "label": "Throw up", "unit": "blocks/tick", "min": 0, "max": 5, "step": 0.1, "modDefault": 0.7, "game": 0.7, "where": "code", "code": "RageBull.trample fling up 0.7", "explain": "How high a hit mob is tossed." },
+    { "key": "knockback", "group": "hit", "label": "Knockback", "unit": "×", "min": 0, "max": 5, "step": 0.1, "modDefault": 1, "game": 1, "where": "new", "explain": "Multiplies all three throws at once." },
+    { "key": "mobFire", "group": "hit", "label": "Sets mobs alight", "unit": "on/off", "min": 0, "max": 1, "step": 1, "modDefault": 0, "game": 0, "where": "new", "bool": true, "explain": "Mobs it hits catch fire." },
+
+    { "key": "diameter", "group": "destruction", "label": "Tunnel width", "unit": "blocks", "min": 2, "max": 40, "step": 1, "modDefault": 20, "game": 20, "where": "code", "code": "RageBull.DIAMETER", "explain": "The round hole it carves, across and up; also how wide it hits mobs." },
+    { "key": "depth", "group": "destruction", "label": "Digs below its hooves", "unit": "blocks", "min": 0, "max": 10, "step": 1, "modDefault": 0, "game": 0, "where": "new", "explain": "Lowers the tunnel so it cuts a trench under the floor it walks on." },
+    { "key": "hardness", "group": "destruction", "label": "Hardest block it breaks", "unit": "hardness", "min": 0, "max": 60, "step": 0.5, "modDefault": 60, "game": 60, "where": "new", "explain": "Blocks harder than this stay (dirt 0.5, stone 1.5, ores 3, obsidian 50). 60 breaks all but bedrock, like the game." },
+    { "key": "explosive", "group": "destruction", "label": "Explosiveness", "unit": "power", "min": 0, "max": 40, "step": 0.5, "modDefault": 0, "game": 0, "where": "new", "explain": "A blast where the run ends, by Minecraft's own explosion rule (TNT is 4)." },
+    { "key": "blastEvery", "group": "destruction", "label": "Blast along the way", "unit": "blocks", "min": 0, "max": 40, "step": 1, "modDefault": 0, "game": 0, "where": "new", "explain": "Also blast (at the explosiveness above) every this many blocks while running; 0 is only at the end." },
+    { "key": "debrisShare", "group": "destruction", "label": "Blocks that throw debris", "unit": "share", "min": 0, "max": 1, "step": 0.05, "modDefault": 0.25, "game": 0.25, "where": "code", "code": "RageBull.DEBRIS_SHARE", "explain": "Of the blocks it breaks, how many throw debris at all." },
+    { "key": "debrisChance", "group": "destruction", "label": "Debris chance", "unit": "share", "min": 0, "max": 1, "step": 0.05, "modDefault": 0.3, "game": 0.3, "where": "code", "code": "HeldConstructs.DEBRIS_CHANCE", "explain": "A second roll on top (shared with every held construct)." },
+    { "key": "debrisCount", "group": "destruction", "label": "Debris per block", "unit": "bits", "min": 0, "max": 20, "step": 1, "modDefault": 5, "game": 5, "where": "code", "code": "HeldConstructs.debris (5 particles)", "explain": "How many bits fly from one block." },
+    { "key": "debrisThrow", "group": "destruction", "label": "Debris throw", "unit": "blocks/tick", "min": 0, "max": 2, "step": 0.05, "modDefault": 0.05, "game": 0.05, "where": "code", "code": "HeldConstructs.debris (speed 0.05)", "explain": "How fast the bits fly out; in the game they barely move." },
+    { "key": "debrisLands", "group": "destruction", "label": "Debris lands as blocks", "unit": "on/off", "min": 0, "max": 1, "step": 1, "modDefault": 0, "game": 0, "where": "new", "bool": true, "explain": "Thrown bits land and stay as blocks instead of vanishing." },
+    { "key": "fire", "group": "destruction", "label": "Leaves fire", "unit": "on/off", "min": 0, "max": 1, "step": 1, "modDefault": 0, "game": 0, "where": "new", "bool": true, "explain": "Grass and dirt it breaks or blasts can be left burning." },
+
+    { "key": "cooldown", "group": "cooldown", "label": "Cooldown", "unit": "s", "min": 0, "max": 10, "step": 0.25, "modDefault": 0, "game": 0.25, "where": "file", "fileKey": "cooldown.blast", "explain": "Wait before the next Blast (shared with every Blast level)." },
+    { "key": "afterglow", "group": "cooldown", "label": "Tunnel glows", "unit": "s", "min": 0, "max": 60, "step": 1, "modDefault": 12, "game": 14, "where": "file", "fileKey": "blast_afterglow", "explain": "How long the red lights it leaves in the tunnel last; 0 leaves none." },
+    { "key": "lightEvery", "group": "cooldown", "label": "Light every", "unit": "blocks", "min": 2, "max": 30, "step": 1, "modDefault": 6, "game": 6, "where": "code", "code": "RageBull.lightTunnel (+= 6)", "explain": "How far apart those lights sit down the tunnel." },
+
+    { "key": "scale", "group": "look", "label": "Size", "unit": "×", "min": 1, "max": 20, "step": 0.5, "modDefault": 8.5, "game": 8.5, "where": "code", "code": "RageBull.SCALE", "explain": "How many times bigger than its model it is drawn; also sets where its nose and rump are." },
+    { "key": "simSpeed", "group": "look", "label": "Loop speed", "unit": "×", "min": 0.25, "max": 4, "step": 0.25, "modDefault": 1, "game": 1, "where": "page", "explain": "Plays the loop slower or faster; changes nothing in the game." }
+  ]
+}

@@ -7,7 +7,8 @@
  *
  *   · readChatsNow: the file as the Builder gets it (GET /lanes/chats): each field as a plain number or short words,
  *     anything else dropped; rows the watch has already stopped are left out. Never a path, a command or a key.
- *   · WatcherKeeper: the file older than three minutes means the watch is not running, so the Helper starts it
+ *   · WatcherKeeper: only for a Helper told to keep the watch (main.ts no longer does: 🪶 HELPERLIGHT, 8 Dec, so
+ *     look() just reports "on" or "rest"). The file older than three minutes means the watch is not running, so it starts it
  *     (hidden, detached; the script itself exits if another copy is alive). At most one start every two minutes.
  *   · stopProgram: J's Stop on one row (POST /lanes/chats/stop {pid}). The pid has to be on the list AND still be a
  *     Claude Code program (or, for a server row, a `next` server) when looked at now: a pid that has moved on to
@@ -37,7 +38,8 @@ export type ChatProgram = { pid: number; chat: string | null; name: string; stat
  * `owner` is the chat program's pid when the watch knows whose it is; `stopsAt` when the watch will stop it.
  */
 export type TestServer = { pid: number; port: number | null; ageMin: number; orphan: boolean; mb: number; parts: number; owner: number | null; session: string | null; inUse: boolean; unusedMin: number; keep: boolean; stopsAt: string | null };
-export type WatcherState = "on" | "started" | "off";
+/** "rest": the Helper does not keep the watch (🪶 HELPERLIGHT, J 8 Dec: "i dont want it running with the polio helper") and its file is old. */
+export type WatcherState = "on" | "started" | "off" | "rest";
 export type ChatsNow = {
   ok: true; now: number;
   /** When the watch last wrote the file; null when there is no file yet. */
@@ -124,6 +126,12 @@ export class WatcherKeeper {
   constructor(lanesFile: string, start: Starter = startHidden, clock: () => number = Date.now) { this.lanesFile = lanesFile; this.start = start; this.clock = clock; }
 
   /** "on": the file is fresh. "started": it was old and the Helper started the watch (now or just before). "off": old, and there is no watch script here. */
+  /** Only looks: "on" when the file is fresh, else "rest". Never starts anything (a Helper that does not keep the watch). */
+  look(): WatcherState {
+    const age = ageOfFile(chatsNowFileFor(this.lanesFile), this.clock());
+    return age !== null && age <= STALE_MS ? "on" : "rest";
+  }
+
   check(): WatcherState {
     const now = this.clock();
     const age = ageOfFile(chatsNowFileFor(this.lanesFile), now);

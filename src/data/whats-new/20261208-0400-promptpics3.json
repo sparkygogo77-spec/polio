@@ -1,0 +1,25 @@
+{
+  "commit": "lane",
+  "at": "2026-12-08T04:00:00Z",
+  "added": [
+    {
+      "words": "Paste pictures on an outside model's say line or typed task: they go to the model with your words",
+      "where": "[data-ext-say-input]",
+      "open": [],
+      "in": "An outside model's panel → its say line"
+    },
+    {
+      "words": "Paste pictures on a question's answer line: they go to the chat that asked, right after your answer, and stay through a reload until sent",
+      "where": "[data-qbox-own-words]",
+      "open": [],
+      "in": "A chat's pane → a question's answer line"
+    },
+    {
+      "words": "Paste pictures on a 3D mark's words: each mark keeps its own pictures, through a reload too, and sends them with the mark",
+      "where": "[data-mark3d-box]",
+      "open": [],
+      "in": "3D mark up → a mark's words"
+    }
+  ],
+  "removed": []
+}

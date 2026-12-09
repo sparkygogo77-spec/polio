@@ -1,0 +1,18 @@
+{
+  "commit": "lane",
+  "at": "2026-12-09T01:00:00Z",
+  "added": [
+    {
+      "words": "The Polio Helper keeps your PC usable on its own: it stops test servers nobody uses (a minute after their chat is gone, five otherwise) and shells and browsers a finished chat left behind, and when memory runs low it stops the biggest idle server first (run Update Polio Helper once)",
+      "where": "[data-running-watch]",
+      "in": "Builder → Agents → the running-programs key, its bottom line",
+      "open": ["agents"]
+    },
+    {
+      "words": "Free memory, the heavy jobs running against the limit, who waits for a turn and the last thing the Helper stopped, at the foot of the running-programs list",
+      "where": "[data-running-guard]",
+      "in": "Builder → Agents → the running-programs key, above its bottom line",
+      "open": ["agents"]
+    }
+  ]
+}

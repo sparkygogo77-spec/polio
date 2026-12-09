@@ -728,6 +728,7 @@ export class Mark3d {
         if (was.sentence) c.sentence = was.sentence;
         if (was.stretch) c.stretch = was.stretch;
         if (was.colour) c.colour = was.colour;
+        if (was.pics?.length) c.pics = was.pics;
       }
     } finally {
       this.laying = false;
@@ -852,6 +853,9 @@ export class Mark3d {
   setAmount(n: number, a: Amount | undefined) { this.edit(n, (c) => { c.amount = a; }); }
   setToward(n: number, t: Toward | undefined) { this.edit(n, (c) => { c.toward = t; }); }
   setWords(n: number, w: string) { this.edit(n, (c) => { c.words = w.slice(0, 500); }); }
+  /** 🖼 PROMPTPICS3: J's pictures on a mark's words. */
+  addPics(n: number, pics: NonNullable<Correction["pics"]>) { this.edit(n, (c) => { c.pics = [...(c.pics ?? []), ...pics].slice(0, 4); }); }
+  dropPic(n: number, tag: number) { this.edit(n, (c) => { const left = (c.pics ?? []).filter((p) => p.tag !== tag); if (left.length) c.pics = left; else delete c.pics; }); }
   /** J's own wording of the sentence; empty puts the made one back. */
   setSentence(n: number, s: string) { this.edit(n, (c) => { c.sentence = s.trim() && s.trim() !== autoSentence(c) ? s.slice(0, 600) : undefined; }); }
   select(n: number | null) { this.current = n; this.armed = null; this.changed(); }
@@ -977,6 +981,8 @@ export class Mark3d {
         where: c.strokes[0] ? whereWords(c.strokes[0]) : null, parts: [...new Set(c.strokes.flatMap((s) => s.parts))], angle: c.strokes[0]?.camera.stop ?? null,
         joined: c.joined ?? null, stretch: c.stretch ?? null, colour: c.colour ?? null, ink: INKS[(c.n - 1) % INKS.length],
         camera: c.strokes[0]!.camera, strokes: c.strokes, picture, views,
+        /* 🖼 PROMPTPICS3: J's own pictures on this mark, in the order their `[pic N]` were added. */
+        ...(c.pics?.length ? { pictures: c.pics.map((p) => ({ mime: p.mime, data: p.data, tag: p.tag })) } : {}),
         fields: [...new Set(c.strokes.flatMap((s) => s.fields ?? []))],
       });
     }

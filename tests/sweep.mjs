@@ -74,10 +74,10 @@ function fakes() {
   return { started, stopped, looked, start: (script) => { started.push(script); return true; }, stopper: { look: async (pid) => { looked.push(pid); return procs[pid] ?? null; }, stop: async (pid) => { stopped.push(pid); return true; } } };
 }
 
-async function startHelper(lanesFile, fake, builderOrigin = B) {
+async function startHelper(lanesFile, fake, builderOrigin = B, keep = false) {
   const Sv = await import("../helper/server/server.ts");
   const Pa = await import("../helper/server/pairing.ts");
-  return Sv.startHelperServer({ runner: { control: async () => ({ ok: false }), subscribe: () => () => {}, snapshot: () => [], submit: () => ({}) }, pairing: new Pa.Pairing({ show: () => {} }), port: 0, builderOrigin, lanes: { file: lanesFile, beats: join(lanesFile, "..", "beats") }, chats: { start: fake.start, stopper: fake.stopper } });
+  return Sv.startHelperServer({ runner: { control: async () => ({ ok: false }), subscribe: () => () => {}, snapshot: () => [], submit: () => ({}) }, pairing: new Pa.Pairing({ show: () => {} }), port: 0, builderOrigin, lanes: { file: lanesFile, beats: join(lanesFile, "..", "beats") }, chats: { keep, start: fake.start, stopper: fake.stopper } });
 }
 
 async function partOne() {
@@ -136,9 +136,23 @@ async function partOne() {
     check("the checks: a Claude Code program by its folder, a next server by its command", C.isChatProgram({ name: "claude.exe", path: "C:\\a\\claude-code\\x\\claude.exe", cmd: null }) && !C.isChatProgram({ name: "claude.exe", path: "C:\\Program Files\\Claude\\claude.exe", cmd: null }) && C.isNextServer({ name: "node.exe", path: null, cmd: "node next dev -p 3000" }) && !C.isNextServer({ name: "node.exe", path: null, cmd: "node server.js" }));
   } finally { await helper.close(); rmSync(dir, { recursive: true, force: true }); }
 
-  /* The file gone old: the Helper starts the watch, once. */
+  /* 🪶 HELPERLIGHT (J, 8 Dec: "i dont want it running with the polio helper"): the real Helper (main.ts) no longer keeps
+     the watch, so an old file reads "rest" and nothing is started, however often the Builder asks. */
+  const mainSrc = readFileSync(new URL("../helper/server/main.ts", import.meta.url), "utf8");
+  check("the Helper (main.ts) does not keep the idle watch", /chats: { keep: false }/.test(mainSrc) && !/chats: { keep: true }/.test(mainSrc));
+  const rest = makePleo(4 * 60_000), fake3 = fakes();
+  const helper3 = await startHelper(rest.lanesFile, fake3);
+  try {
+    for (let i = 0; i < 3; i++) await call(helper3.port, "GET", "/lanes/chats", B);
+    const g = await call(helper3.port, "GET", "/lanes/chats", B);
+    check("not kept: an old file reads \"rest\" and nothing is started", g.body?.watcher === "rest" && g.body?.stale === true && fake3.started.length === 0, `${g.body?.watcher} ${fake3.started.length}`);
+    const run = R.readRunning(g.body);
+    check("the Builder says it quietly and does not light the key for it", run.watcher === "rest" && /no longer runs it/.test(R.watcherWords(run)) && !R.worthALook({ ...run, chats: [], servers: [] }), R.watcherWords(run));
+  } finally { await helper3.close(); rmSync(rest.dir, { recursive: true, force: true }); }
+
+  /* A Helper told to keep it (keep: true): the file gone old, it starts the watch, once. */
   const old = makePleo(4 * 60_000), fake2 = fakes();
-  const helper2 = await startHelper(old.lanesFile, fake2);
+  const helper2 = await startHelper(old.lanesFile, fake2, B, true);
   try {
     const g = await call(helper2.port, "GET", "/lanes/chats", B);
     check("a file 4 minutes old: the Helper starts the watch", fake2.started.length === 1 && fake2.started[0] === join(old.dir, "agents", "idle-watch.mjs"), JSON.stringify(fake2.started));

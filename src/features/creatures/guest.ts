@@ -91,8 +91,8 @@ type Ground = (x: number, z: number) => number | null;
    a regex on each every frame; the boxes are a shared pool the caller reads at once (never kept across calls). */
 const counts = new WeakMap<THREE.Object3D, { skip: readonly THREE.Object3D[]; n: number; ok: boolean }>();
 const pool: THREE.Box3[] = [];
-function partBoxes(root: THREE.Object3D, body: THREE.Object3D, skip: readonly THREE.Object3D[]): THREE.Box3[] {
-  root.updateMatrixWorld(true);
+function partBoxes(root: THREE.Object3D, body: THREE.Object3D, skip: readonly THREE.Object3D[], fresh = false): THREE.Box3[] {
+  if (!fresh) root.updateMatrixWorld(true);
   const out: THREE.Box3[] = [];
   body.traverseVisible((o) => {
     if (!(o as THREE.Mesh).isMesh) return;
@@ -122,10 +122,23 @@ function groundUnder(b: THREE.Box3, ground: Ground): number | null {
  * stand above the ground under each of them, as posed now: the smallest gap over its parts (feet, belly segments, tail),
  * each against the ground under that part, not under the origin. 0 = the lowest contact touches; null = no ground found.
  */
-export function contactGap(root: THREE.Object3D, body: THREE.Object3D, skip: readonly THREE.Object3D[], ground: Ground): number | null {
+export function contactGap(root: THREE.Object3D, body: THREE.Object3D, skip: readonly THREE.Object3D[], ground: Ground, fresh = false): number | null {
   let best = Infinity;
-  for (const b of partBoxes(root, body, skip)) { const g = groundUnder(b, ground); if (g !== null) best = Math.min(best, b.min.y - g); }
+  for (const b of partBoxes(root, body, skip, fresh)) { const g = groundUnder(b, ground); if (g !== null) best = Math.min(best, b.min.y - g); }
   return best === Infinity ? null : best;
+}
+/**
+ * ⚡ SANDPERF2 (J, 6 Dec: "optimize" the sandbox): lifts a creature whose world matrices are up to date by `dy` and keeps
+ * them up to date: a lift of its root only moves every part's world spot by the same step, so that step is added to
+ * each part's matrix instead of working out the whole skeleton again (one full update per creature per frame, not four).
+ */
+export function liftFresh(root: THREE.Object3D, dy: number) {
+  if (!dy) return;
+  root.position.y += dy;
+  root.updateMatrix();
+  const p = root.parent?.matrixWorld.elements;
+  const sx = p ? p[4]! * dy : 0, sy = p ? p[5]! * dy : dy, sz = p ? p[6]! * dy : 0;
+  root.traverse((o) => { const e = o.matrixWorld.elements; e[12] += sx; e[13] += sy; e[14] += sz; });
 }
 /**
  * 🦑 CREATURESIM (J, 7 Dec 01:04: "floating damn kraken wth"): how far its highest part stays under the water's top, as
@@ -1078,13 +1091,13 @@ export class Guest {
     this.stitch.undo();
     this.mixer.update(dt);
     this.knit();
-    if (this.state !== "fall") this.keepFeetUp(dt, ground);
-    this.root.updateMatrixWorld(true);
+    const fresh = this.state !== "fall" && this.keepFeetUp(dt, ground);
+    if (!fresh) this.root.updateMatrixWorld(true);
     /* 🦖 BEHAVE (J: "water being carried up over it as it comes out the water"): wet parts out of the water shed drops. */
     if (this.wet && this.root.parent) {
       this.drips ??= new Drips(Math.max(0.06, this.radius * 0.035));
       if (this.drips.points.parent !== this.root.parent) this.root.parent.add(this.drips.points);
-      this.drips.step(dt, partBoxes(this.root, this.body, this.props), this.wet.water, ground, this.r);
+      this.drips.step(dt, partBoxes(this.root, this.body, this.props, true), this.wet.water, ground, this.r);
     }
     /* 🕷 MOBSET: a land creature under water holds its breath, bubbles rising, then drowns (`breath.ts`). */
     if (!this.water && this.wet) { const head = this.body.getWorldPosition(new THREE.Vector3()); head.y += this.radius * 0.4; const top = this.wet.water(head.x, head.z); const d = this.breath.step(dt, top !== null && head.y < top, head, top, this.root.parent, this.size); if (d) this.hurt(d); }
@@ -1116,10 +1129,10 @@ export class Guest {
    * hills, then the whole is moved so its lowest contact touches (a clip made floating comes down, a crouch comes up).
    * A swimmer is only kept out of the bed (and a resting fish of the sea settles on it); a leap in a fight stays up.
    */
-  private keepFeetUp(dt: number, ground: (x: number, z: number) => number | null) {
+  private keepFeetUp(dt: number, ground: (x: number, z: number) => number | null): boolean {
     /* off the bed only while it really swims (a swim clip, or a fish of the sea on the move); a crab acting in water stands on the bed */
     const swims = this.state !== "dead" && this.swims && (!this.water || this.inWater(ground)) && (sceneOf(this.baseName) === "water" || (this.water && this.state === "move" && (!this.floor || SWIM.test(this.baseName))));
-    if (!this.floor && !swims && !this.water) return;
+    if (!this.floor && !swims && !this.water) return false;
     /* a tree, wall or ceiling clip stands on the ground but keeps its climb (its set piece stands there) */
     /* 👁 SIGHT: in a fight it stands on the ground (no trunk, no climb onto the other's body); only a leap lifts it. */
     const fighting = !!this.fighter && this.task?.kind === "fight";
@@ -1132,19 +1145,21 @@ export class Guest {
     if (!up && this.floor && scene === "land") {
       this.legs ??= new LegStand(this.root, this.props);
       const g = this.legs.on ? this.legs.stand(this.root, ground) : null;
-      if (g !== null) { this.dip = 0; this.lastGap = Math.round(g * 100) / 100; return; }
+      if (g !== null) { this.dip = 0; this.lastGap = Math.round(g * 100) / 100; return false; }
     }
     /* 🦑 CREATURESIM: a creature of the water swims inside it: its posed body is held under the top (the bed still wins below). */
-    let under = 0;
-    if (swims && this.water && this.wet) { const s = surfaceGap(this.root, this.body, this.props, this.wet.water), keep = Math.min(0.5, this.radius * 0.05); if (s !== null && s < keep) { under = s - keep; this.root.position.y += under; } }
-    const gap = contactGap(this.root, this.body, this.props, ground);
+    /* ⚡ SANDPERF2: the pose is worked out once (the first gap below); the lifts after it move the matrices along. */
+    let under = 0, fresh = false;
+    if (swims && this.water && this.wet) { const s = surfaceGap(this.root, this.body, this.props, this.wet.water), keep = Math.min(0.5, this.radius * 0.05); fresh = true; if (s !== null && s < keep) { under = s - keep; liftFresh(this.root, under); } }
+    const gap = contactGap(this.root, this.body, this.props, ground, fresh);
     this.dip = 0;
-    if (gap === null) { this.dip = under; return; }
+    if (gap === null) { this.dip = under; return true; }
     this.dip = up ? Math.max(0, -gap) : -gap;
-    this.root.position.y += this.dip;
+    liftFresh(this.root, this.dip);
     this.dip += under;
     if (swims && this.settling) this.base.y -= Math.max(0, gap) * Math.min(1, dt * 1.5);
     this.lastGap = Math.round((gap + this.dip) * 100) / 100;
+    return true;
   }
   /** 🏃 MOBMOVE: which clip it plays, how fast, and where in it. */
   clipNow(): ClipNow {

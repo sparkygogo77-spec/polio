@@ -19,6 +19,7 @@ import { ownWords, STOPS } from "./correction";
 import { INKS, type Mark3d } from "./session";
 import { keepKeys, ModelLines } from "./ModelLines";
 import { ModelCube } from "./ModelCube";
+import { markPictures } from "./markPictures";
 
 const LIVE_BUILDER = "https://polio-two.vercel.app";
 
@@ -69,6 +70,7 @@ function Tools({ session }: { session: Mark3d }) {
   const [typing, setTyping] = React.useState(false);
   const box = React.useRef<HTMLInputElement>(null);
   const live = waiting || !!c;
+  const mp = markPictures(session, c);
   return (
     <>
       <button type="button" data-mark3d-undo="" aria-label="Undo the last stroke (a joined line comes apart first)" title="Undo the last stroke: a joined line comes apart first"
@@ -81,9 +83,10 @@ function Tools({ session }: { session: Mark3d }) {
         onChange={(e) => { if (waiting) session.setPendingWords(e.target.value); else if (c) session.setWords(c.n, e.target.value); }}
         onFocus={() => setTyping(true)} onBlur={() => setTyping(false)}
         onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter" && e.shiftKey) { e.preventDefault(); session.nextNote(); } }}
-        onKeyUp={keepKeys.onKeyUp} onKeyPress={keepKeys.onKeyPress}
+        onKeyUp={keepKeys.onKeyUp} onKeyPress={keepKeys.onKeyPress} {...mp.field}
         className="min-w-0 flex-1 rounded-md bg-transparent px-1.5 text-[12px] outline-none disabled:opacity-60"
         style={{ height: 26, color: live ? ink : "#fff", caretColor: ink, border: `1px solid ${live ? `${ink}aa` : "rgba(255,255,255,.2)"}`, boxShadow: live ? `0 0 8px ${ink}66, inset 0 0 6px ${ink}22` : undefined, textShadow: live ? `0 0 6px ${ink}55` : undefined }} />
+      {mp.row}
       {typing ? <NoteStack session={session} from={box.current} /> : null}
       {c ? (
         <label data-mark3d-colour={c.colour ?? ""} title={c.colour ? `Colour ${c.colour} (double-click to clear)` : "Pick a colour for the marked part"} onDoubleClick={() => session.setColour(c.n, undefined)}
@@ -163,7 +166,7 @@ function UnderBox({ session, from }: { session: Mark3d; from: HTMLElement | null
   );
 }
 
-export function Mark3dPanel({ session, note, onSent }: { session: Mark3d; note: string; onSent: () => void }) {
+export function Mark3dPanel({ session, note, onSent, shape }: { session: Mark3d; note: string; onSent: () => void; /** 🖼 PROMPTPICS: the note box's pictures ride on the press. */ shape?: (body: Record<string, unknown>) => Record<string, unknown> }) {
   React.useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
   const [said, setSaid] = React.useState("");
   const [busy, setBusy] = React.useState(false);
@@ -191,7 +194,8 @@ export function Mark3dPanel({ session, note, onSent }: { session: Mark3d; note: 
     setBusy(true);
     setSaid("Saving…");
     try {
-      const body = await session.payload(note);
+      const made = await session.payload(note);
+      const body = shape ? (shape(made as Record<string, unknown>) as typeof made) : made;
       (window as unknown as { __mark3dLastPress?: unknown }).__mark3dLastPress = body;
       const r = await post(body);
       if (r) { setSaid(r); return; }
