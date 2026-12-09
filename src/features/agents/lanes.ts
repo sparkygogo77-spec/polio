@@ -12,6 +12,7 @@
  */
 import { readDiff, type DiffPart } from "./askRow.ts";
 import { kindFields, readWays, type Way } from "./kinds/kinds.ts";
+import { dropSuperseded } from "../rounds/supersede.ts";
 
 /** ⏹️ AUTOEND part 2: `rest` is a local chat the feed calls working that has not beaten in `BEAT_MS` (unfinished, idle now). */
 export type ChatState = "need" | "work" | "done" | "park" | "rest";
@@ -248,10 +249,12 @@ export function readFeed(raw: unknown): LanesFeed | null {
   }
   const need = coordinators.reduce((n, c) => n + c.chats.filter((x) => x.state === "need").length, 0);
   /* The questions themselves, or (as the feed began) only their count, or else the red chats. */
-  const questions = readDecisions(r.decisions);
-  const decisions = Array.isArray(r.decisions) ? questions.filter(isOpen).length : typeof r.decisions === "number" ? r.decisions : need;
+  /* 🗳 ROUNDTIDY (J, 9 Dec: "the old ones should automatically go away if there is a new one"): an open round a newer take replaces leaves the feed, with its open questions. */
   const r2 = raw as { checks?: unknown; iterations?: unknown; merges?: unknown };
-  const rounds = readRounds(r2.iterations, r.decisions);
+  const tidy = dropSuperseded(r2.iterations, r.decisions);
+  const questions = readDecisions(tidy.decisions);
+  const decisions = Array.isArray(tidy.decisions) ? questions.filter(isOpen).length : typeof r.decisions === "number" ? r.decisions : need;
+  const rounds = readRounds(tidy.iterations, tidy.decisions);
   return raiseAsked(settleAnswered({ coordinators, decisions, questions: withRoundPictures(questions, rounds), checks: readChecks(r2.checks), rounds, merges: readMerges(r2.merges) }));
 }
 
@@ -376,7 +379,7 @@ export function readRounds(raw: unknown, decisions?: unknown): PictureRound[] {
       const crop = readCrop(o?.crop), variant = livePart ? words(o?.variant).trim() : "";
       /* 🧩 SETPICK 4 item 8: in a live round an option with a variant counts even before its picture is made. */
       const glb = /\.(glb|gltf)$/i.test(words(o?.glb).trim()) ? words(o?.glb).trim() : "";
-      return o && typeof o.key === "string" && (pictureKind(picture) || variant || glb) ? [{ key: o.key, label: words(o.label) || o.key, picture, ...(crop ? { crop } : {}), ...(variant ? { variant } : {}), ...(glb ? { glb, ...(words(o?.model).trim() ? { model: words(o?.model).trim() } : {}), ...(words(o?.clip).trim() ? { clip: words(o?.clip).trim() } : {}) } : {}), ...roundWords(o) }] : [];
+      return o && typeof o.key === "string" && (pictureKind(picture) || variant || glb) ? [{ key: o.key, label: words(o.label) || o.key, picture, ...(crop ? { crop } : {}), ...(variant ? { variant } : {}), ...(glb ? { glb, ...(words(o?.model).trim() ? { model: words(o?.model).trim() } : {}) } : {}), /* 🗳 ROUNDTIDY: an option's clip counts with or without a model take (its emote shows from it). */ ...(words(o?.clip).trim() ? { clip: words(o?.clip).trim() } : {}), ...roundWords(o) }] : [];
     });
     /* The pick is the round's `pick`, or (lane rules, 18 Nov) the option marked `pick: true`. */
     const marked = (r.options as Record<string, unknown>[]).find((o) => o && o.pick === true && typeof o.key === "string");

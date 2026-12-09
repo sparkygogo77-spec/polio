@@ -750,6 +750,10 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
       ) : <div data-chat-box="shut" className="flex min-w-0 flex-col">{newsLine}</div>}
       {/* ❓ PANEQ2 job 2 (J, 02:59: "more integrated with the status lines above it though so it doesnt look like a whole new
           box"): the questions sit right under the status lines. */}
+      {/* 🗳 ROUNDTIDY (J, 9 Dec: "tnis little dropdown is usless, make a pane that is clickable do one thing, close the
+          questions or open them, status line should always be visible"): one bar the width of the pane, under the status
+          lines (which never fold away); a press anywhere on it opens or closes this chat's questions, nothing else. */}
+      {full && boxes ? <QuestionsBar count={cube} open={!qHide} onFlip={() => setQHide((h) => !h)} /> : null}
       {full && boxes && !qHide ? <div data-pane-asks-under="status">{boxes}</div> : null}
       {/* ✨ NEWSHOVER (J, 8 Dec: "whats new updates ... from the chat panes that on hover ... highlights the changed part"). */}
       <PaneAdds code={chat.code || chat.lane} />
@@ -847,6 +851,20 @@ function askSlide(a: Ask, chat: LaneChat, feed: LanesFeed | null, slides: Slide[
   if (sl) return sl;
   const who = (feed ? chatsAbout(feed, a.kind === "round" ? a.r.lane : (a.d.askedBy || a.d.about))[0] : undefined) ?? chat;
   return a.kind === "question" ? { kind: "question", id: a.id, title: a.d.question, who: who.name, chat: who, d: a.d } : { kind: "round", id: a.id, title: a.r.title, who: who.name, chat: who, r: a.r };
+}
+
+/** 🗳 ROUNDTIDY: the pane-wide bar that opens or closes a chat's questions (its whole width is the button). */
+function QuestionsBar({ count, open, onFlip }: { count: number; open: boolean; onFlip: () => void }) {
+  const words = `${count} ${count === 1 ? "question" : "questions"} for you`;
+  return (
+    <button type="button" data-pane-asks-bar={open ? "open" : "shut"} aria-expanded={open} title={open ? "Close these questions" : "Open these questions"}
+      onClick={(e) => { e.stopPropagation(); onFlip(); }}
+      className="flex w-full min-w-0 items-center gap-2 rounded-md text-left"
+      style={{ minHeight: 26, padding: "3px 9px", cursor: "pointer", fontFamily: "Inter, system-ui, sans-serif", fontSize: 11.5, fontWeight: 800, color: "#ffd6f3", background: open ? "rgba(255,111,216,.16)" : "rgba(255,111,216,.08)", border: "1px solid rgba(255,111,216,.45)", borderLeft: "3px solid #ff6fd8" }}>
+      <span className="min-w-0 flex-1 truncate">{words}</span>
+      <span className="shrink-0" style={{ fontSize: 10.5, color: "#ff9fe6" }}>{open ? "Close ▴" : "Open ▾"}</span>
+    </button>
+  );
 }
 
 /** ❓ PANEQ (J, 8 Dec 02:03: "put these questions fit into each chat pane"): one box per open question or round of this chat. */

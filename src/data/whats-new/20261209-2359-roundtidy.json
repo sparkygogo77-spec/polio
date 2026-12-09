@@ -1,0 +1,36 @@
+{
+  "commit": "lane",
+  "at": "2026-12-09T23:59:00Z",
+  "added": [
+    {
+      "words": "🗳 One bar in each chat pane opens or closes its questions; the little ▾ on the watch line is gone and the status lines always show",
+      "explain": "Press anywhere on the pink '… questions for you' bar under a pane's status lines. What the ▾ used to open (spend, the Helper note) is the watch line's hover words now.",
+      "where": "[data-pane-asks-bar]",
+      "in": "C-Panel → a chat pane"
+    },
+    {
+      "words": "Old takes go away by themselves: when a chat posts take 2 of a design, take 1 and its animations leave your panes",
+      "explain": "Designs and animations stay apart: a newer design replaces an older take of the same design; a newer animations round replaces an older one with the same clips. Anything you already answered stays.",
+      "where": "[data-pane-asks-under]",
+      "in": "C-Panel → a chat pane's questions"
+    },
+    {
+      "words": "Mark every option of a question (judge each, or tick each) and it sends by itself",
+      "explain": "A moment after the last mark the answer goes to the chat; take a mark back in that moment and it waits.",
+      "where": "[data-qbox]",
+      "in": "C-Panel → a question box"
+    },
+    {
+      "words": "Animations show a big coloured emote (🚶 walk, 🏃 run, 🏊 swim, 🗣️ roar …) in place of the pale grey still, the same on every animal",
+      "explain": "Unnamed motions get the walking person. Four looks are in a round for you to pick; ?emote=e1…e4 shows one.",
+      "where": "[data-qbox-emote]",
+      "in": "C-Panel → an animations question"
+    },
+    {
+      "words": "Tags (Judge, Pick, Bad attempt, Try again) open only when you press an option, one set at a time",
+      "explain": "Pointing only lights the row. Pressing another option, in any pane, moves the tags there; × or a second press puts them away.",
+      "where": "[data-qbox-judge]",
+      "in": "C-Panel → a question box"
+    }
+  ]
+}

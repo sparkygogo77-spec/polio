@@ -131,7 +131,7 @@ export function roundsByChat(rounds: readonly RoundIn[], chatOf: (lane: string) 
     }
     const n = roundNo(r) || i + 1;
     const open = (r as { open?: boolean }).open;
-    g.rounds.push({ id: r.id, n, title: r.title, at: r.at ?? "", takes: r.options.map((o) => ({ key: o.key, label: o.label, ...(o.model ? { model: o.model } : {}), ...(o.glb ? { glb: o.glb } : {}), ...(o.picture ? { picture: o.picture } : {}), ...(o.clip ? { clip: o.clip } : {}) })), ...(typeof open === "boolean" ? { open } : {}) });
+    g.rounds.push({ id: r.id, n, title: r.title, at: r.at ?? "", takes: r.options.map((o) => ({ key: o.key, label: o.label, ...(o.model ? { model: o.model } : {}), ...(o.glb ? { glb: o.glb } : {}), ...(o.picture ? { picture: o.picture } : {}), ...(o.clip && o.glb ? { clip: o.clip } : {}) })), ...(typeof open === "boolean" ? { open } : {}) });
   });
   const when = (r: FileRound) => Date.parse(r.at) || 0;
   const out = [...by.values()];
