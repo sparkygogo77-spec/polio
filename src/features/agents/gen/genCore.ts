@@ -10,7 +10,9 @@
  * that pane. The key never leaves the Builder: a chat only ever names what, how many and which model.
  */
 
-export type GenKind = "picture" | "animation" | "model";
+import { FAL_MODELS } from "./falModels.ts";
+
+export type GenKind = "picture" | "animation" | "model" | "material";
 
 export interface GenModel {
   slug: string;
@@ -37,6 +39,7 @@ export const GEN_MODELS: readonly GenModel[] = [
   { slug: "google/veo-3.1-fast", name: "Veo 3.1 Fast", kind: "animation", about: 1.2, input: (prompt, seed) => ({ prompt, aspect_ratio: "16:9", seed }) },
   { slug: "minimax/hailuo-02", name: "Hailuo 02", kind: "animation", about: 0.27, input: (prompt) => ({ prompt, duration: 6, resolution: "768p" }) },
   { slug: "wan-video/wan-2.5-t2v", name: "Wan 2.5", kind: "animation", about: 0.25, input: (prompt, seed) => ({ prompt, duration: 5, seed }) },
+  ...FAL_MODELS,
   { slug: "tencent/hunyuan3d-2mv", name: "Hunyuan3D 2 (from a FLUX.2 picture)", kind: "model", about: 0.2, input: (image) => ({ front_image: image, file_type: "glb", remove_background: true }) },
 ];
 
@@ -59,7 +62,7 @@ export const MAX_N = 8;
 /** At most this many asks are read from one file (an odd file never floods the pane). */
 export const MAX_ASKS = 20;
 
-const KINDS: readonly GenKind[] = ["picture", "animation", "model"];
+const KINDS: readonly GenKind[] = ["picture", "animation", "model", "material"];
 const LANE = /^[A-Za-z0-9_-]{1,40}$/;
 export const laneOk = (lane: string) => LANE.test(lane);
 /** Where a chat's request file is, under handovers/ (the Helper serves `open/research/<name>.json` already). */
@@ -94,6 +97,7 @@ export const DEFAULT_BOX: Record<GenKind, SampleBox> = {
   picture: { before: "", after: "" },
   animation: { before: "", after: "Smooth, looping motion." },
   model: { before: "", after: "" },
+  material: { before: "", after: "" },
 };
 export const wrap = (box: SampleBox | undefined, prompt: string): string => [box?.before?.trim(), prompt.trim(), box?.after?.trim()].filter(Boolean).join(" ");
 

@@ -1,0 +1,25 @@
+{
+  "commit": "lane",
+  "at": "2026-12-09T18:00:00Z",
+  "added": [
+    {
+      "words": "A chat can ask for a material now: fal's PATINA makes a seamless tiling set (colour, bumps, roughness, shine, height) for about 8¢, run from the chat's Generate feed like a picture",
+      "where": "[data-gen-feed]",
+      "in": "Builder → C-Panel → a chat's pane → 🎞 Generate (when the chat has asked for a material)",
+      "open": ["agents"]
+    },
+    {
+      "words": "Each finished material shows its five maps as small squares, the colour tiled 3×3 so a seam would show, and a download for each map named like mossy_stone_basecolor.png",
+      "where": "[data-gen-material]",
+      "in": "Builder → C-Panel → a chat's pane → 🎞 Generate",
+      "open": ["agents"]
+    },
+    {
+      "words": "Keys has a fal key beside Replicate; only the Builder's generate route uses it and a chat never sees it",
+      "where": "[data-keys-panel]",
+      "in": "Builder → Keys (top bar)",
+      "open": []
+    }
+  ],
+  "removed": []
+}
