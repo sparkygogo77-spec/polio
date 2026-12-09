@@ -8,13 +8,18 @@ const kindOf = (p: Pick<Project, "kind">): BuildKind => p.kind ?? "site";
 
 /** 🏮 MODELBOARD 2: frames, vertices, faces and clips, read by the Helper off the model's .glb (none for an unopened .blend). */
 export interface ModelStats { frames: number; verts: number; faces: number; clips: number }
-export interface ModelFile { name: string; path: string; ext: "blend" | "glb"; size: number; at: number; stats?: ModelStats }
+/** 📦 GITSHELF: a .glb's card in short (its `<name>.card.json`). */
+export interface ModelCard { title: string; species?: string; clips: string[] }
+export interface ModelFile { name: string; path: string; ext: "blend" | "glb"; size: number; at: number; stats?: ModelStats; card?: ModelCard }
 export interface ModelGroup { name: string; models: ModelFile[] }
-export interface ModelProject { id: string; name: string; groups: ModelGroup[]; count: number }
-export interface ModelList { ok: true; projects: ModelProject[]; blender: boolean }
+/** 📦 GITSHELF: an uploaded folder on the GitHub shelf and what it is missing, in words. */
+export interface ShelfProblem { folder: string; says: string[] }
+export interface ShelfState { url: string; there: boolean; at: number | null; head: string | null; error: string | null; pulling: boolean }
+export interface ModelProject { id: string; name: string; groups: ModelGroup[]; count: number; problems?: ShelfProblem[] }
+export interface ModelList { ok: true; projects: ModelProject[]; blender: boolean; shelf?: ShelfState }
 
 export type Folder =
-  | { kind: "models"; id: string; name: string; colour: string; count: number; groups: ModelGroup[] }
+  | { kind: "models"; id: string; name: string; colour: string; count: number; groups: ModelGroup[]; problems?: ShelfProblem[] }
   | { kind: "builds"; id: string; name: string; colour: string; count: number; builds: Project[] };
 
 /** Vivid, apart from each other (taste rule 5), one per project, the same every time. */
@@ -32,7 +37,8 @@ const KIND_FOLDER: Record<BuildKind, string> = { site: "Sites", interface: "Inte
 /** Every folder, in the order J meets them: model assets first, then projects, then the builds in none. */
 export function projectFolders(builds: readonly Project[], groups: readonly ProjectGroup[], models: ModelList | null): Folder[] {
   const out: Folder[] = [];
-  for (const p of models?.projects ?? []) if (p.count) out.push({ kind: "models", id: `models:${p.id}`, name: p.name, colour: colourOf(`models:${p.id}`), count: p.count, groups: p.groups });
+  /* 📦 GITSHELF: the shelf shows with nothing that opens yet too, so what its folders are missing is seen. */
+  for (const p of models?.projects ?? []) if (p.count || p.problems?.length) out.push({ kind: "models", id: `models:${p.id}`, name: p.name, colour: colourOf(`models:${p.id}`), count: p.count, groups: p.groups, ...(p.problems ? { problems: p.problems } : {}) });
   for (const g of groups) {
     const inIt = builds.filter((b) => b.group === g.id).sort((a, b) => b.updatedAt - a.updatedAt);
     out.push({ kind: "builds", id: g.id, name: g.name, colour: colourOf(g.id), count: inIt.length, builds: inIt });

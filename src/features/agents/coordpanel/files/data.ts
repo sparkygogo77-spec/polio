@@ -35,12 +35,13 @@ type Read = { list: ModelList | null; state: "idle" | "reading" | "ok" | "off" |
 export const usePreviewsOld = create<{ old: boolean }>()(() => ({ old: false }));
 export const useModelList = create<Read>()(() => ({ list: null, state: "idle", at: 0 }));
 
-export async function readModelList(force = false): Promise<void> {
+/** `refresh`: 📦 GITSHELF, the Helper brings the GitHub shelf up to date first (Refresh in the Models list). */
+export async function readModelList(force = false, refresh = false): Promise<void> {
   const s = useModelList.getState();
   if (s.state === "reading" || (!force && s.state === "ok" && Date.now() - s.at < 30_000)) return;
   useModelList.setState({ state: "reading" });
   try {
-    const r = await fetch(`${HELPER_ORIGIN}/projects/models`, { cache: "no-store" });
+    const r = await fetch(`${HELPER_ORIGIN}/projects/models${refresh ? "?refresh=1" : ""}`, { cache: "no-store" });
     if (r.status === 403 || r.status === 404) {
       /* The Helper is there (it answered) but does not know the route: an older one. */
       useModelList.setState({ state: "old", at: Date.now() });

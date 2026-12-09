@@ -14,7 +14,8 @@ export type Role = "enter" | "loop" | "leave" | "step";
 export type ClipRef = { file: string; take: string; from?: number; to?: number };
 export type Sound = { at: number; name: string };
 export type Variant = { id: string; label: string; seconds?: number; clip?: ClipRef };
-export type ChainNode = { id: string; role: Role; label: string; seconds?: number; clip?: ClipRef; variants?: Variant[]; sounds?: Sound[]; guessed?: boolean };
+/** `model`: the step plays that model small in its box (🐂 BULLMAP: "rage_bull"), not a first-person take. */
+export type ChainNode = { id: string; role: Role; label: string; seconds?: number; clip?: ClipRef; variants?: Variant[]; sounds?: Sound[]; guessed?: boolean; model?: string };
 export type Anim = { id: string; label: string; icon: string; universal: boolean; fp?: boolean; explain?: string; chain: ChainNode[] };
 export type Link = { from: string; to: string; type: Relation; guessed?: boolean };
 export type AnimMap = { id: string; name: string; project: string; kind: string; partner?: string; fp?: boolean; source?: string; anims: Anim[]; links: Link[] };
@@ -89,7 +90,7 @@ export function branchesOf(map: AnimMap, anim: Anim, links: readonly Link[]): { 
 /** Where a chain node attaches a branch: its own id, or the anim's first node when the link names the anim. */
 export const anchorOf = (anim: Anim, id: string) => (anim.chain.some((c) => c.id === id) ? id : anim.chain[0]?.id ?? id);
 
-export type QItem = { key: string; anim: string; node: string; variant: number; label: string; seconds: number; clip?: ClipRef; sounds: Sound[] };
+export type QItem = { key: string; anim: string; node: string; variant: number; label: string; seconds: number; clip?: ClipRef; sounds: Sound[]; model?: string; role?: Role };
 
 /** Seconds of one node (variant `v`): its own, its clip's window, else the take's duration from `durations`. */
 export function secondsOf(node: ChainNode, v: number, durations: Readonly<Record<string, number>> = {}): number {
@@ -106,7 +107,7 @@ let seq = 0;
 /** One queue item for a node (a chain box) at variant `v`. */
 export function queueItem(anim: Anim, node: ChainNode, v: number, durations?: Readonly<Record<string, number>>): QItem {
   const va = node.variants?.[v];
-  return { key: `${node.id}#${v}#${++seq}`, anim: anim.id, node: node.id, variant: v, label: va ? `${anim.label}: ${va.label}` : `${anim.label}: ${node.label}`, seconds: secondsOf(node, v, durations), clip: va?.clip ?? node.clip, sounds: node.sounds ?? [] };
+  return { key: `${node.id}#${v}#${++seq}`, anim: anim.id, node: node.id, variant: v, label: va ? `${anim.label}: ${va.label}` : `${anim.label}: ${node.label}`, seconds: secondsOf(node, v, durations), clip: va?.clip ?? node.clip, sounds: node.sounds ?? [], ...(node.model ? { model: node.model, role: node.role } : {}) };
 }
 /** A press on an orb queues its whole chain (enter, loop at the shown variant, leave). */
 export function queueAnim(anim: Anim, variants: Readonly<Record<string, number>>, durations?: Readonly<Record<string, number>>): QItem[] {
@@ -140,6 +141,39 @@ export function playingAt(queue: readonly QItem[], t: number): { index: number; 
     s += queue[i]!.seconds;
   }
   return { index: -1, into: 0 };
+}
+
+/**
+ * 🎞 ANIMMAP2 (Play on the model): where the 3D take stands at queue time `t`. `clip` null: this item has no recorded
+ * take (a webshooter state, a mob clip), so the model holds still while the flat stage plays it. `tt` is seconds into
+ * the take (from its window's start, looping inside the window when the item lasts longer than it).
+ */
+export function labAt(queue: readonly QItem[], t: number, durations: Readonly<Record<string, number>> = {}): { index: number; clip: ClipRef | null; tt: number } | null {
+  const p = playingAt(queue, t);
+  if (p.index < 0) return null;
+  const q = queue[p.index]!;
+  if (!q.clip) return { index: p.index, clip: null, tt: 0 };
+  const from = q.clip.from ?? 0;
+  const end = q.clip.to ?? durations[`${q.clip.file}/${q.clip.take}`] ?? from + q.seconds;
+  return { index: p.index, clip: q.clip, tt: from + (p.into % Math.max(0.1, end - from)) };
+}
+
+/**
+ * 🎞 ANIMMAP2 (drag a line): J draws a line from a step to another animation, or to one of its steps. A drawn line is
+ * "follows directly" and never guessed; drawn again onto the same pair it is taken back (the file's own links stay).
+ * Lines inside one animation are not relations between animations: refused (null).
+ */
+export function drawLink(map: AnimMap, added: readonly Link[], from: string, to: string): Link[] | null {
+  const a = findNode(map, from), b = findNode(map, to);
+  if (!a || !b || a.anim.id === b.anim.id) return null;
+  const k = linkKey({ from, to });
+  if (added.some((l) => linkKey(l) === k)) return added.filter((l) => linkKey(l) !== k);
+  return [...added, { from, to, type: "follows" }];
+}
+/** The file's links (and guesses), then J's drawn ones (a drawn line over a file's link replaces it), then his presses. */
+export function allLinks(map: AnimMap, added: readonly Link[], overrides: Readonly<Record<string, Relation>>): Link[] {
+  const drawn = new Set(added.map(linkKey));
+  return withOverrides([...guessLinks(map).filter((l) => !drawn.has(linkKey(l))), ...added], overrides);
 }
 
 /**
