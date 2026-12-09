@@ -9,7 +9,10 @@
 
 export type StepKind = "think" | "tool" | "reply";
 export interface TokenStep { at: number; tokens: number; out: number; kind: StepKind; what: string; turn: number }
-export interface TokenTurn { n: number; at: number; by: "J" | "wake"; tokens: number; steps: number }
+/** 🕸 CHATGRAPH: what woke a turn and which chats it came from (helper/feeds/tokens.ts; absent on an older Helper). */
+export type WakeKind = "report" | "message" | "merge" | "job" | "other";
+export interface TurnWake { kind: WakeKind; from: string[] }
+export interface TokenTurn { n: number; at: number; by: "J" | "wake"; tokens: number; steps: number; wake?: TurnWake }
 export interface TokenChat { id: string; total: number; out: number; at: number; turns: TokenTurn[]; steps: TokenStep[] }
 export type TokensRead = { ok: true; now: number; chats: TokenChat[] } | { ok: false; error: string };
 export type ChatName = { label: string; emoji: string; colour: string };
