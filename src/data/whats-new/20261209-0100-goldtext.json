@@ -1,0 +1,24 @@
+{
+  "commit": "lane",
+  "at": "2026-12-09T01:00:00Z",
+  "added": [
+    {
+      "words": "A chat pane's Added lines are gold with no header; press one to clear it and every line above it",
+      "where": "[data-pane-adds]",
+      "open": []
+    },
+    {
+      "words": "Each chat's name is in its own colour and thicker; no colour chip behind its icon or colour fill on its pane",
+      "where": "[data-manager-name-words]",
+      "open": []
+    },
+    {
+      "words": "A coordinator answer written one line per point shows each line in its chat's colour; press a line to open that chat's pane",
+      "where": "[data-point-lines]",
+      "open": []
+    }
+  ],
+  "removed": [
+    { "words": "The \"Added · hover to see it\" header, the box behind a hovered line and the glowing outline it drew on the workspace" }
+  ]
+}
