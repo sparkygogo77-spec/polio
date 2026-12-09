@@ -1,0 +1,13 @@
+{
+  "commit": "lane",
+  "at": "2026-12-09T19:30:00Z",
+  "added": [
+    {
+      "words": "The orb weaver's two front legs no longer flick forward: the jolts in its recording are eased out while its feet stay on the spots it plants them",
+      "where": "[data-creatures-model]",
+      "in": "Builder → Models → the spider in its world",
+      "open": []
+    }
+  ],
+  "removed": []
+}
