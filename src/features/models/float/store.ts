@@ -442,12 +442,23 @@ export function registerSink(s: Sink) { sinks.set(s.id, s); return () => { if (s
  * that model's surface through MARK3D (a correction that turns with the model). Hands back the model's id, or
  * null when the stroke is over none.
  */
+/** ✏️ MARKUP3: the consoles, bars, menus and boxes that sit over a model; ink over them is ink on them. */
+export const CONSOLE = "[data-markup-pass], [data-model-bar], [data-model-board-markup], [data-mark3d-panel], button, input, textarea, select, [role=menu], [role=dialog], [role=toolbar]";
+/** ✏️ MARKUP3: the model is the top thing at a point (under Mark up's own layer), not a pane over it. */
+export function showsAt(el: Element, x: number, y: number): boolean {
+  if (typeof document === "undefined" || !document.elementsFromPoint) return true;
+  const top = document.elementsFromPoint(x, y).find((e) => !e.closest("[data-markup-layer]"));
+  if (!top || top === el) return true;
+  return el.contains(top) && !top.closest(CONSOLE);
+}
 export function landOnModels(points: readonly [number, number][], tool: "draw" | "arrow"): string | null {
   if (points.length < 2 || !sinks.size) return null;
   let best: Sink | null = null, most = 0;
   for (const s of sinks.values()) {
     const r = s.el.getBoundingClientRect();
-    const n = points.filter(([x, y]) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom).length;
+    /* ✏️ MARKUP3 (J, 8 Dec 17:32: "tried drawing over the console hub with the markup tool and it goes into the sandbox
+       whenever its under"): a point counts only where the model is what shows there, not a console or menu over it. */
+    const n = points.filter(([x, y]) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom && showsAt(s.el, x, y)).length;
     if (n > most) { most = n; best = s; }
   }
   if (!best || most < points.length / 2) return null;

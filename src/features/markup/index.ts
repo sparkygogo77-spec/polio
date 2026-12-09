@@ -5,6 +5,8 @@ import { MarkupLayer } from "./MarkupLayer";
 import { openMarkup } from "./store";
 import { FREEZE_SETTING } from "./freeze";
 import { MARKUP_KEY, PICK_KEY } from "./startKeys";
+import { readKept, universalEntries } from "./menu";
+import { togglePick } from "@/features/studio/interface/pick/PickMode";
 
 const onSiteRoutes = ["/builder", "/builder/*", "/studio", "/studio/*"];
 
@@ -28,6 +30,10 @@ export const markup = defineFeature({
     { id: "markup.layer", order: 98.8, component: MarkupLayer, routes: onSiteRoutes },
     /* 🖍️ MARKUP4 Part 5 (J, 25 Nov 2026: "delete the changes live building not started floating thing entirely"): the
        sent edits' floating Queued changes box and its ghosts are gone; the queue data (pending.ts) stays. */
+  ],
+  /* ✏️ MARKUP3: the one right-click menu ends, everywhere, with Mark up, the crosshair and J's kept controls (menu.ts). */
+  contextMenus: [
+    { scope: "*", order: 900, items: () => universalEntries(readKept(), { markup: () => openMarkup(), pick: togglePick }) },
   ],
   commands: [
     { id: "markup.open", label: "Mark up: draw what is wrong", group: "Builder", icon: PenLine, keywords: ["mark", "draw", "snapshot", "annotate", "coordinator"], run: () => openMarkup() },

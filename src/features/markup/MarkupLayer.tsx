@@ -116,8 +116,15 @@ function disjoint(boxes: Box[]): Box[] {
   }
   return out;
 }
+/** ✏️ MARKUP3 (J, 8 Dec 16:08: "i cannot mark onto this console which is what i want to do"): in a console only its
+ *  keys, boxes and sliders take presses through the layer; the rest of it takes ink like any other part of the page. */
+export const PASS_KEYS = "button, a[href], input, textarea, select, label, [role=button], [role=slider], [role=radio], [role=menuitem], [contenteditable=true], [data-markup-press]";
 function passHoles(holes: Box[]) {
-  for (const el of document.querySelectorAll<HTMLElement>("[data-markup-pass]")) { const r = rectOf(el); if (r && uncovered(el)) holes.push(r); }
+  for (const el of document.querySelectorAll<HTMLElement>("[data-markup-pass]")) {
+    if (!uncovered(el)) continue;
+    if (el.dataset.markupPass === "whole") { const r = rectOf(el); if (r) holes.push(r); continue; }
+    for (const k of el.querySelectorAll<HTMLElement>(PASS_KEYS)) { const r = rectOf(k); if (r && r.w > 0 && r.h > 0) holes.push(r); }
+  }
 }
 function findHome(): Home | null {
   /* ✏️ MARKCREATE: the coordinator's line (Mark up pressed on its +) comes first, wherever it is in the page. */

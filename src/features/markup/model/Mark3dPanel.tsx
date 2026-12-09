@@ -53,52 +53,41 @@ const SLIM_CSS = `
 [data-model-board-foot]{right:var(--mark-right,12px)!important}
 `;
 
-const fix = (n: number) => Number(n.toFixed(2));
 
-/** One axis's stretch: drag sideways (or ← →), double-click puts it back to ×1. */
-function StretchHandle({ axis, value, set }: { axis: "x" | "y" | "z"; value: number; set: (v: number | undefined) => void }) {
-  const drag = React.useRef<{ x: number; v: number } | null>(null);
-  const word = { x: "left–right", y: "front–back", z: "up–down" }[axis];
-  const on = value !== 1;
-  return (
-    <button type="button" data-mark3d-stretch={axis} data-value={value} aria-label={`Stretch ${word}: ×${value}. Drag sideways; double-click resets`} title={`Stretch ${word} (Blender ${axis.toUpperCase()}): drag sideways, double-click for ×1`}
-      onPointerDown={(e) => { e.stopPropagation(); e.currentTarget.setPointerCapture(e.pointerId); drag.current = { x: e.clientX, v: value }; }}
-      onPointerMove={(e) => { const d = drag.current; if (d) set(fix(d.v * Math.exp((e.clientX - d.x) / 150))); }}
-      onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}
-      onDoubleClick={() => set(undefined)}
-      onKeyDown={(e) => { e.stopPropagation(); if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return; e.preventDefault(); set(fix(value * Math.exp(e.key === "ArrowRight" ? 0.05 : -0.05))); }}
-      className="tactile inline-flex shrink-0 items-center gap-0.5 rounded-md px-1 tabular-nums"
-      style={{ height: 24, cursor: "ew-resize", touchAction: "none", fontSize: 11, fontWeight: 700, color: on ? "#120814" : "#f4eef8", background: on ? "#ffd23f" : "rgba(255,255,255,.08)", border: `1px solid ${on ? "#ffd23f" : "rgba(255,255,255,.2)"}` }}>
-      <span style={{ color: on ? "#120814" : axis === "x" ? "#ff6b6b" : axis === "y" ? "#7dff9a" : "#7fb6ff" }}>{axis.toUpperCase()}</span>
-      {on ? `×${value}` : "⟷"}
-    </button>
-  );
-}
 
-/** Undo, the mark's words, stretch, colour: the slim bar's tools for the mark that is on. */
+/** Undo, the note's words, colour: the slim bar's tools for the note that is on.
+ *  ✏️ MARKUP3 (J, 8 Dec 17:37: "delete the xyz buttons they dont work and instead i want all the controls to be dynamic on
+ *  the models itself"): the x / y / z stretch keys are gone from this bar.
+ *  ✏️ MARKUP3 (J, 8 Dec 19:58: "one prompt that I can turn into multiple notes with shift enter only … COLOR MATCHING
+ *  EVERYTHING, font, markup stroke color, move outline highlight box glow color"): one box; Shift+Enter starts the next
+ *  note in the next colour (the next drawing is its); the words, the caret, the edge and the glow wear the note's colour;
+ *  while J types, every note so far stacks upward out of the bar, each in its colour (`NoteStack`). */
 function Tools({ session }: { session: Mark3d }) {
   const n = session.current;
-  const c = n !== null ? session.get(n) : undefined;
-  const ink = c ? INKS[(c.n - 1) % INKS.length]! : "#9aa6b8";
-  const s = c?.stretch ?? { x: 1, y: 1, z: 1 };
+  const waiting = session.noteNext;
+  const c = !waiting && n !== null ? session.get(n) : undefined;
+  const ink = waiting ? session.nextColour() : c ? INKS[(c.n - 1) % INKS.length]! : "#9aa6b8";
+  const [typing, setTyping] = React.useState(false);
+  const box = React.useRef<HTMLInputElement>(null);
+  const live = waiting || !!c;
   const mp = markPictures(session, c);
   return (
     <>
       <button type="button" data-mark3d-undo="" aria-label="Undo the last stroke (a joined line comes apart first)" title="Undo the last stroke: a joined line comes apart first"
         disabled={!session.corrections.length} onClick={() => session.undo()}
         className="tactile inline-flex size-6 shrink-0 items-center justify-center rounded-md text-white disabled:opacity-40" style={{ background: "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.2)" }}><Undo2 className="size-3.5" /></button>
-      <span className="inline-flex shrink-0" title={c ? `Mark ${c.n}` : "No mark yet"} style={{ borderRadius: 4, boxShadow: c ? `0 0 0 1.5px ${ink}` : undefined, padding: 1 }}><ModelCube size={16} /></span>
-      <input data-mark3d-box={c?.n ?? ""} disabled={!c} value={c ? ownWords(c) : ""} maxLength={500}
-        placeholder={c ? "what to change here" : "draw on the model first"} aria-label={c ? `What to change at mark ${c.n}` : "Draw on the model first"}
-        onChange={(e) => c && session.setWords(c.n, e.target.value)} {...keepKeys} {...mp.field}
+      <span className="inline-flex shrink-0" title={c ? `Note ${c.n}` : waiting ? "The next note: draw for it" : "No mark yet"} style={{ borderRadius: 4, boxShadow: live ? `0 0 0 1.5px ${ink}` : undefined, padding: 1 }}><ModelCube size={16} /></span>
+      <input ref={box} data-mark3d-box={c?.n ?? (waiting ? "next" : "")} data-mark3d-ink={ink} disabled={!live} value={waiting ? session.pendingWords : c ? ownWords(c) : ""} maxLength={500}
+        placeholder={waiting ? "the next note: type, then draw for it" : c ? "what to change here (Shift+Enter: next note)" : "draw on the model first"}
+        aria-label={waiting ? "The next note" : c ? `What to change at note ${c.n}` : "Draw on the model first"}
+        onChange={(e) => { if (waiting) session.setPendingWords(e.target.value); else if (c) session.setWords(c.n, e.target.value); }}
+        onFocus={() => setTyping(true)} onBlur={() => setTyping(false)}
+        onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter" && e.shiftKey) { e.preventDefault(); session.nextNote(); } }}
+        onKeyUp={keepKeys.onKeyUp} onKeyPress={keepKeys.onKeyPress} {...mp.field}
         className="min-w-0 flex-1 rounded-md bg-transparent px-1.5 text-[12px] outline-none disabled:opacity-60"
-        style={{ height: 26, color: c ? ink : "#fff", caretColor: ink, border: `1px solid ${c ? `${ink}88` : "rgba(255,255,255,.2)"}` }} />
+        style={{ height: 26, color: live ? ink : "#fff", caretColor: ink, border: `1px solid ${live ? `${ink}aa` : "rgba(255,255,255,.2)"}`, boxShadow: live ? `0 0 8px ${ink}66, inset 0 0 6px ${ink}22` : undefined, textShadow: live ? `0 0 6px ${ink}55` : undefined }} />
       {mp.row}
-      {c ? (
-        <span role="group" aria-label="Stretch the marked part" className="inline-flex shrink-0 items-center gap-0.5" data-mark3d-stretches="">
-          {(["x", "y", "z"] as const).map((a) => <StretchHandle key={a} axis={a} value={s[a]} set={(v) => session.setStretch(c.n, a, v)} />)}
-        </span>
-      ) : null}
+      {typing ? <NoteStack session={session} from={box.current} /> : null}
       {c ? (
         <label data-mark3d-colour={c.colour ?? ""} title={c.colour ? `Colour ${c.colour} (double-click to clear)` : "Pick a colour for the marked part"} onDoubleClick={() => session.setColour(c.n, undefined)}
           className="tactile relative inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md"
@@ -108,6 +97,33 @@ function Tools({ session }: { session: Mark3d }) {
         </label>
       ) : null}
     </>
+  );
+}
+
+/**
+ * ✏️ MARKUP3 (J, 8 Dec 19:58: "extend the box upward when im typing in it … like our box in the cpanel currently does,
+ * except make the box extend upward outside of the pane, onto the nebula and whatever is above it when its open to
+ * showcase all the color coded notes"): the C-Panel's dark box, grown up out of the bar over whatever is above it
+ * (drawn on the page's top layer so no pane clips it), one line per note in its own colour, the note being written lit.
+ */
+function NoteStack({ session, from }: { session: Mark3d; from: HTMLElement | null }) {
+  const [at, setAt] = React.useState<DOMRect | null>(null);
+  React.useLayoutEffect(() => { if (from) setAt(from.getBoundingClientRect()); }, [from, session.corrections.length]);
+  if (!at || typeof document === "undefined") return null;
+  const notes = session.corrections.map((c) => ({ n: c.n, ink: INKS[(c.n - 1) % INKS.length]!, words: ownWords(c), on: !session.noteNext && c.n === session.current }));
+  if (session.noteNext) notes.push({ n: notes.length ? notes[notes.length - 1]!.n + 1 : 1, ink: session.nextColour(), words: session.pendingWords, on: true });
+  if (!notes.length) return null;
+  return createPortal(
+    <ol data-mark3d-note-stack={notes.length} aria-label="Your notes on the model, one colour each"
+      style={{ position: "fixed", left: at.left, bottom: window.innerHeight - at.top + 4, width: Math.max(at.width, 260), maxHeight: Math.max(120, at.top - 16), overflowY: "auto", zIndex: 95, listStyle: "none", margin: 0, padding: "8px 10px", display: "flex", flexDirection: "column", gap: 3, borderRadius: 10, background: "rgba(10,6,20,.94)", border: "1px solid rgba(190,200,255,.28)", boxShadow: "0 -8px 24px rgba(0,0,0,.45)", fontFamily: "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace", fontSize: 12.5, lineHeight: 1.4, pointerEvents: "none" }}>
+      {notes.map((x) => (
+        <li key={x.n} data-mark3d-note={x.n} data-mark3d-note-ink={x.ink} style={{ display: "flex", gap: 6, color: x.ink, textShadow: `0 0 6px ${x.ink}55`, opacity: x.on ? 1 : 0.78 }}>
+          <b style={{ flex: "none", minWidth: 14, textAlign: "right", fontWeight: 900 }}>{x.n}</b>
+          <span style={{ minWidth: 0, whiteSpace: "pre-wrap", wordBreak: "break-word", fontWeight: x.on ? 700 : 500 }}>{x.words || (x.on ? "…" : "(no words yet)")}</span>
+        </li>
+      ))}
+    </ol>,
+    document.body,
   );
 }
 
