@@ -1,0 +1,12 @@
+{
+  "commit": "lane",
+  "at": "2026-12-09T18:00:00Z",
+  "added": [
+    {
+      "words": "GPT Image 2.5 (Flare and Sunburst) can make the pictures a chat asks for, on your Replicate key: about 5¢ each at high quality (an estimate, Replicate shows no price)",
+      "where": "[data-gen-feed]",
+      "in": "Builder → C-Panel → the pane of a chat that asked for GPT Image 2.5 pictures",
+      "open": ["agents"]
+    }
+  ]
+}

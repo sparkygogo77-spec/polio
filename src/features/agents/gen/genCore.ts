@@ -24,11 +24,17 @@ export interface GenModel {
   input: (prompt: string, seed: number) => Record<string, unknown>;
 }
 
+/** GPT Image 2.5's own fields (each model's schema on replicate.com, 8 Dec). It takes no seed; the size goes in `aspect_ratio`. */
+const gptImage = (prompt: string) => ({ prompt, aspect_ratio: "1024x1024", quality: "high", output_format: "png", background: "auto" });
+
 /** The leading models per kind, first is the default. A 3D sample is a picture first, then this mesh model. */
 export const GEN_MODELS: readonly GenModel[] = [
   { slug: "black-forest-labs/flux-2-pro", name: "FLUX.2 Pro", kind: "picture", about: 0.03, input: (prompt, seed) => ({ prompt, aspect_ratio: "1:1", output_format: "png", seed }) },
   { slug: "google/nano-banana-pro", name: "Nano Banana Pro", kind: "picture", about: 0.15, input: (prompt) => ({ prompt, aspect_ratio: "1:1", output_format: "png" }) },
   { slug: "bytedance/seedream-4", name: "Seedream 4", kind: "picture", about: 0.03, input: (prompt) => ({ prompt, aspect_ratio: "1:1" }) },
+  /* 🖼 GENIMG25: `about` is about right only: fal's price for high quality at 1024² (Sept 2026); Replicate shows none. */
+  { slug: "openai/gpt-image-2.5-flare", name: "GPT Image 2.5 Flare", kind: "picture", about: 0.053, input: (prompt) => gptImage(prompt) },
+  { slug: "openai/gpt-image-2.5-sunburst", name: "GPT Image 2.5 Sunburst", kind: "picture", about: 0.053, input: (prompt) => gptImage(prompt) },
   { slug: "kwaivgi/kling-v2.5-turbo-pro", name: "Kling 2.5 Turbo Pro", kind: "animation", about: 0.35, input: (prompt) => ({ prompt, duration: 5, aspect_ratio: "1:1" }) },
   { slug: "google/veo-3.1-fast", name: "Veo 3.1 Fast", kind: "animation", about: 1.2, input: (prompt, seed) => ({ prompt, aspect_ratio: "16:9", seed }) },
   { slug: "minimax/hailuo-02", name: "Hailuo 02", kind: "animation", about: 0.27, input: (prompt) => ({ prompt, duration: 6, resolution: "768p" }) },
