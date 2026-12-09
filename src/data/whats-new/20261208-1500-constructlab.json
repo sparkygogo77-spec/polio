@@ -1,0 +1,30 @@
+{
+  "commit": "lane",
+  "at": "2026-12-08T15:00:00Z",
+  "added": [
+    {
+      "words": "🐂 The Red ring's Rage Bull has its own page: every number that drives it as a slider (summon, run, hit, destruction, cooldown, look), each saying if it is in your game file, in the mod's code or new",
+      "where": "[data-construct-lab]",
+      "in": "Builder → Lanterns mod → 🐂 Red ring · Rage Bull",
+      "open": ["hub", "[data-hub-constructlab]"]
+    },
+    {
+      "words": "How far the bull runs, from above, in blocks: the bull to scale in the middle, the old run dashed while you drag",
+      "where": "[data-cl-strip]",
+      "in": "Builder → Lanterns mod → 🐂 Red ring · Rage Bull, top right",
+      "open": ["hub", "[data-hub-constructlab]"]
+    },
+    {
+      "words": "The bull rams a natural hillside on loop (grass, dirt, stone, ores, gravel that falls); explosiveness, hardness, debris, fire and knockback all change it and the loop starts again",
+      "where": "[data-cl-loop]",
+      "in": "Builder → Lanterns mod → 🐂 Red ring · Rage Bull, bottom right",
+      "open": ["hub", "[data-hub-constructlab]"]
+    },
+    {
+      "words": "Save to game downloads your lanternring-tuning.json with the bull's game-file numbers in it (open your own file first so your other durations stay); Wish list holds the rest for a mod chat",
+      "where": "[data-cl-save]",
+      "in": "Builder → Lanterns mod → 🐂 Red ring · Rage Bull, top bar",
+      "open": ["hub", "[data-hub-constructlab]"]
+    }
+  ]
+}
