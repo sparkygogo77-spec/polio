@@ -18,7 +18,10 @@ import { join } from "node:path";
 
 export type StepKind = "think" | "tool" | "reply";
 export interface TokenStep { at: number; tokens: number; out: number; kind: StepKind; what: string; turn: number }
-export interface TokenTurn { n: number; at: number; by: "J" | "wake"; tokens: number; steps: number }
+/** 🕸 CHATGRAPH: what woke a turn: a finished lane's report, a message from another chat, a merge, the chat's own job. */
+export type WakeKind = "report" | "message" | "merge" | "job" | "other";
+export interface TurnWake { kind: WakeKind; from: string[] }
+export interface TokenTurn { n: number; at: number; by: "J" | "wake"; tokens: number; steps: number; wake?: TurnWake }
 export interface TokenChat { id: string; total: number; out: number; at: number; turns: TokenTurn[]; steps: TokenStep[] }
 export type TokensRead = { ok: true; now: number; chats: TokenChat[] } | { ok: false; error: string };
 export type TokenDirs = { pleo: string; projects: string };
@@ -39,8 +42,33 @@ const base = (p: unknown) => str(p, 300).split(/[\\/]/).pop() ?? "";
 
 /* ------------------------------------------------------------ one transcript, folded line by line */
 
-export interface Fold { steps: TokenStep[]; turns: TokenTurn[]; byId: Map<string, number>; turn: number }
+export interface Fold { steps: TokenStep[]; turns: TokenTurn[]; byId: Map<string, number>; turn: number; mid?: boolean }
 export const newFold = (): Fold => ({ steps: [], turns: [], byId: new Map(), turn: 0 });
+
+const ID = "local_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+/**
+ * 🕸 CHATGRAPH: who opened a turn, read from the whole message (the app's notes included). J's own typing, a slash
+ * command or a paste is J; a tag the app puts there is a wake, and the wake says what it was and which chats (their
+ * `local_` ids) it came from. Only the kind and the ids leave the PC, never the words.
+ */
+export function wakeOf(text: string): { by: "J" | "wake"; wake?: TurnWake } {
+  const body = text.replace(/<system-reminder>[^]*?<\/system-reminder>/g, "").trimStart();
+  const msg = body.match(/^(?:[^<]{0,80})<cross-session-message\b([^>]*)>([^]*?)(?:<\/cross-session-message>|$)/);
+  if (msg) {
+    const from = msg[1]!.match(new RegExp(`from="(${ID})"`))?.[1];
+    const name = msg[1]!.match(/from-name="([^"]*)"/)?.[1] ?? "";
+    const merge = /\bmerge\b/i.test(name) || /\bmerged\b|\bMerges \d+\b|\bmerge (?:is )?(?:live|done|sent|landed)\b/i.test(msg[2]!);
+    return { by: "wake", wake: { kind: merge ? "merge" : "message", from: from ? [from] : [] } };
+  }
+  if (!body.startsWith("<") || /^<(?:command-name|command-message|local-command|pasted_content)\b/.test(body)) return { by: "J" };
+  if (body.startsWith("<side-sessions-event")) {
+    const from = [...new Set([...text.matchAll(new RegExp(`\\((${ID})\\) finished a turn`, "g"))].map((m) => m[1]!))];
+    return { by: "wake", wake: { kind: "report", from } };
+  }
+  if (body.startsWith("<ci-monitor-event")) return { by: "wake", wake: { kind: "merge", from: [] } };
+  if (body.startsWith("<task-notification")) return { by: "wake", wake: { kind: "job", from: [] } };
+  return { by: "wake", wake: { kind: "other", from: [] } };
+}
 
 /** What a tool call did, in the chat's own short words (its description), else the file or skill it names. */
 export function toolWords(name: string, input: Record<string, unknown> | undefined): string {
@@ -61,16 +89,19 @@ export function foldLine(f: Fold, line: string): void {
   const at = Date.parse(str(row.timestamp, 40)) || 0;
   const content = row.message?.content;
   if (row.type === "user") {
-    if (row.isMeta === true) return;
-    const text = typeof content === "string" ? content : Array.isArray(content) && content.length && content.every((c) => c && (c as { type?: unknown }).type === "text") ? str((content[0] as { text?: unknown }).text, 200) : null;
+    const text = typeof content === "string" ? content : Array.isArray(content) && content.length && content.every((c) => c && (c as { type?: unknown }).type === "text") ? content.map((c) => String((c as { text?: unknown }).text ?? "")).join("\n") : null;
     if (text === null) return;
+    /* 🕸 CHATGRAPH: another chat's message arrives as a meta line; it opens a turn unless it lands mid-turn (a tool call waiting). */
+    if (row.isMeta === true && (!text.includes("<cross-session-message") || f.mid)) return;
     /* A wake is a turn no person started: it opens on a tag (a session's note, a job ending), once the system notes are set aside. */
-    const wake = /^\s*</.test(text.replace(/<system-reminder>[^]*?<\/system-reminder>/g, ""));
+    const who = wakeOf(text);
     f.turn += 1;
-    f.turns.push({ n: f.turn, at, by: wake ? "wake" : "J", tokens: 0, steps: 0 });
+    f.mid = false;
+    f.turns.push({ n: f.turn, at, by: who.by, tokens: 0, steps: 0, ...(who.wake ? { wake: who.wake } : {}) });
     return;
   }
   if (row.type !== "assistant") return;
+  f.mid = (row.message as { stop_reason?: unknown } | undefined)?.stop_reason === "tool_use";
   const id = str(row.message?.id, 80), u = row.message?.usage;
   if (!id || !u) return;
   if (!f.turns.length) { f.turn = 1; f.turns.push({ n: 1, at, by: "J", tokens: 0, steps: 0 }); }

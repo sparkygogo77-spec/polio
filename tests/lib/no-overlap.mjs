@@ -29,6 +29,7 @@ export const SANDBOX_PANELS = [
 export const USAGE_PANELS = [
   ["race", '[data-usage-section="rise"]'],
   ["live tokens", '[data-usage-section="tokens"]'],
+  ["chat graph", '[data-usage-section="chatgraph"]'], // 🕸 CHATGRAPH
   ["now", '[data-usage-section="now"]'],
   ["cost", '[data-usage-section="cost"]'],
   ["lengths", '[data-usage-section="lengths"]'],
