@@ -14,6 +14,11 @@
  *   Chats: agents/ext/nano/jobs/<id>.json {prompt, pictures?: [paths], fresh?} → <id>.answer.json {ok, pictures, text}
  *   (agents/nano.mjs writes one and waits). One job at a time; the rest wait their turn.
  *
+ *   Background (J, 9 Dec: "i would want it to seamlessly run in the back within builder"): on by default. The window is
+ *   minimised once Gemini is signed in and stays minimised while it works (started with Chromium's no-throttling switches,
+ *   so a minimised page keeps going); it comes forward only to sign in, or when J presses Show. The port is kept in
+ *   agents/ext/nano/window.json, so a Helper restart finds the same window instead of opening a second one.
+ *
  * Unofficial: Google can change its page and break a step; the step that broke is named in the error.
  */
 import { spawn } from "node:child_process";
@@ -37,6 +42,15 @@ export type NanoRun = {
 
 export const nanoDir = (pleo: string) => join(pleo, "agents", "ext", "nano");
 const runsFile = (pleo: string) => join(nanoDir(pleo), "runs.jsonl");
+const settingsFile = (pleo: string) => join(nanoDir(pleo), "settings.json");
+const windowFile = (pleo: string) => join(nanoDir(pleo), "window.json");
+const readJson = (file: string): Record<string, unknown> => { try { return JSON.parse(readFileSync(file, "utf8")) ?? {}; } catch { return {}; } };
+/** Background is on unless J turned it off. */
+export const nanoBackground = (pleo: string) => readJson(settingsFile(pleo)).background !== false;
+export function setNanoBackground(pleo: string, on: boolean) {
+  mkdirSync(nanoDir(pleo), { recursive: true });
+  writeAtomic(settingsFile(pleo), JSON.stringify({ ...readJson(settingsFile(pleo)), background: on, savedAt: new Date().toISOString() }, null, 2) + "\n");
+}
 const writeAtomic = (file: string, text: string) => { const tmp = `${file}.${process.pid}.tmp`; writeFileSync(tmp, text); renameSync(tmp, file); };
 
 /** Pictures the Builder may show: only ours, only pictures. */
@@ -77,13 +91,14 @@ export type NanoDeps = {
   now?: () => Date;
 };
 
-type Link = { page: NanoPage | null; port: number | null; opening: Promise<NanoPage> | null; signedIn: boolean | null; queue: NanoRun[]; current: NanoRun | null; said: string };
+type Link = { pleo: string; hidden: boolean; page: NanoPage | null; port: number | null; opening: Promise<NanoPage> | null; signedIn: boolean | null; queue: NanoRun[]; current: NanoRun | null; said: string };
 const links = new Map<string, Link>();
-const linkFor = (pleo: string): Link => { let l = links.get(pleo); if (!l) { l = { page: null, port: null, opening: null, signedIn: null, queue: [], current: null, said: "" }; links.set(pleo, l); } return l; };
+const linkFor = (pleo: string): Link => { let l = links.get(pleo); if (!l) { l = { pleo, hidden: false, page: null, port: null, opening: null, signedIn: null, queue: [], current: null, said: "" }; links.set(pleo, l); } return l; };
 
 async function openReal(link: Link, deps: NanoDeps): Promise<NanoPage> {
   const pw = await import("playwright-core");
   const env = deps.env ?? process.env;
+  if (!link.port) { const w = readJson(windowFile(link.pleo)); if (typeof w.port === "number") link.port = w.port; } // a Helper restart: the same window
   if (link.port) { // the window may still be open from before
     try { const b = await pw.chromium.connectOverCDP(`http://127.0.0.1:${link.port}`, { timeout: 4000 }); return await pickPage(b, deps); } catch { link.port = null; }
   }
@@ -92,9 +107,11 @@ async function openReal(link: Link, deps: NanoDeps): Promise<NanoPage> {
   const port = await freePort();
   const dir = profileDir(env);
   mkdirSync(dir, { recursive: true });
-  const child = spawn(exe, [`--remote-debugging-port=${port}`, "--remote-debugging-address=127.0.0.1", `--user-data-dir=${dir}`, "--no-first-run", "--no-default-browser-check", deps.url ?? GEMINI_URL], { detached: true, stdio: "ignore" });
+  const child = spawn(exe, [`--remote-debugging-port=${port}`, "--remote-debugging-address=127.0.0.1", `--user-data-dir=${dir}`, "--no-first-run", "--no-default-browser-check",
+    "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows", deps.url ?? GEMINI_URL] /* no throttling: a minimised Gemini keeps working */, { detached: true, stdio: "ignore" });
   child.unref();
   link.port = port;
+  try { mkdirSync(nanoDir(link.pleo), { recursive: true }); writeAtomic(windowFile(link.pleo), JSON.stringify({ port, at: new Date().toISOString() }) + "\n"); } catch { /* still works, just not across restarts */ }
   const until = Date.now() + 30_000;
   for (;;) {
     try { const b = await pw.chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 3000 }); return await pickPage(b, deps); } catch (e) {
@@ -120,6 +137,23 @@ export async function nanoPage(pleo: string, deps: NanoDeps = {}): Promise<NanoP
   link.page = await link.opening;
   link.page.on("close", () => { if (links.get(pleo) === link) link.page = null; });
   return link.page;
+}
+
+/** Minimise or bring back the Gemini window (best effort: a test's headless page has no window). */
+export async function showWindow(page: NanoPage, show: boolean): Promise<boolean> {
+  try {
+    const cdp = await page.context().newCDPSession(page);
+    const { windowId } = (await cdp.send("Browser.getWindowForTarget")) as { windowId: number };
+    if (show) { await cdp.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "normal" } }); await page.bringToFront().catch(() => null); }
+    else await cdp.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "minimized" } });
+    await cdp.detach().catch(() => null);
+    return true;
+  } catch { if (show) await page.bringToFront().catch(() => null); return false; }
+}
+/** Hide it if J wants it in the background and it is signed in (signing in needs the window). */
+async function tuck(link: Link, page: NanoPage): Promise<void> {
+  if (!nanoBackground(link.pleo) || link.signedIn === false) return;
+  await showWindow(page, false); link.hidden = true;
 }
 
 /** Signed in = Gemini's box is there and no "Sign in" button. */
@@ -293,6 +327,7 @@ async function pump(pleo: string, deps: NanoDeps): Promise<void> {
   const t0 = Date.now();
   try {
     const page = await nanoPage(pleo, deps);
+    if (nanoBackground(pleo) && !link.hidden) await tuck(link, page);
     const abs = run.picturesIn.map((p) => checkPicture(pleo, p)).filter((p): p is string => !!p);
     const got = await driveOnce(page, { prompt: run.prompt, pictures: abs, fresh: run.fresh }, deps.url ?? GEMINI_URL, (s) => { run.step = s; });
     link.signedIn = true;
@@ -303,7 +338,7 @@ async function pump(pleo: string, deps: NanoDeps): Promise<void> {
     if (!run.pictures.length) run.step = "Gemini answered in words only (ask it to make or edit a picture)";
   } catch (e) {
     run.state = "failed"; run.error = String((e as Error).message ?? e).split("\n")[0]!.slice(0, 400);
-    if (/not signed in/.test(run.error)) link.signedIn = false;
+    if (/not signed in/.test(run.error)) { link.signedIn = false; if (link.page) { await showWindow(link.page, true); link.hidden = false; } } // sign-in needs the window
   }
   run.ms = Date.now() - t0;
   if (run.state === "done") run.step = run.pictures.length ? undefined : run.step;
@@ -321,18 +356,26 @@ export async function nanoState(pleo: string, deps: NanoDeps = {}, check = false
   if (check && open && !link.current) link.signedIn = await signedIn(link.page!);
   const strip = (r: NanoRun) => { const { _done, ...x } = r as NanoRun & { _done?: unknown }; void _done; return x; };
   return {
-    ok: true as const, open, signedIn: link.signedIn, browser: !!(deps.openPage || browserExe(deps.env ?? process.env)),
+    ok: true as const, open, signedIn: link.signedIn, background: nanoBackground(pleo), hidden: open && link.hidden, browser: !!(deps.openPage || browserExe(deps.env ?? process.env)),
     now: link.current ? strip(link.current) : null, waiting: link.queue.map(strip), runs: readRuns(pleo), said: link.said,
   };
 }
 
-/** Opens (or brings back) the Gemini window so J can sign in. */
-export async function nanoOpen(pleo: string, deps: NanoDeps = {}) {
+/** Opens (or brings back) the Gemini window: show = in front (to sign in or watch), else started and tucked away. */
+export async function nanoOpen(pleo: string, deps: NanoDeps = {}, show = true) {
   const page = await nanoPage(pleo, deps);
-  await page.bringToFront().catch(() => null);
   const link = linkFor(pleo);
   link.signedIn = await signedIn(page);
-  return { ok: true as const, signedIn: link.signedIn, says: link.signedIn ? "Gemini is open and signed in." : "The Gemini window is open: sign in to Google there (once), then come back." };
+  if (show || !link.signedIn) { await showWindow(page, true); link.hidden = false; } else await tuck(link, page);
+  return { ok: true as const, signedIn: link.signedIn, hidden: link.hidden,
+    says: !link.signedIn ? "The Gemini window is open: sign in to Google there (once), then come back." : link.hidden ? "Gemini is running in the background, signed in." : "Gemini is open in front, signed in." };
+}
+/** Hides the window again (background), or turns background on/off. */
+export async function nanoWindow(pleo: string, b: { hide?: unknown; background?: unknown }) {
+  const link = linkFor(pleo);
+  if (typeof b.background === "boolean") setNanoBackground(pleo, b.background);
+  if (b.hide === true && link.page && !link.page.isClosed()) { if (link.signedIn === false) return { ok: false as const, error: "sign in first: the window stays up until Gemini is signed in" }; await showWindow(link.page, false); link.hidden = true; }
+  return { ok: true as const, background: nanoBackground(pleo), hidden: link.hidden };
 }
 
 /* ---------- chats: jobs as files ---------- */

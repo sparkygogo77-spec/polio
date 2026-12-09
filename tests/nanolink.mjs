@@ -9,6 +9,8 @@
  *      served to an <img>
  *   3. Keep going with that picture (Edit this): same Gemini chat (no reload), the picture goes back in
  *   4. a chat's job file with a picture path gets an answer file with the picture made
+ *   6. background (J: "seamlessly run in the back within builder"): on by default, a job tucks the window away, Hide and
+ *      the switch are kept
  *   5. a signed-out page fails with "not signed in"; a key-like prompt and another origin are refused
  * Optional part 2 (a dev server): the 🍌 chip opens the panel docked; a picture added, Make, the result, Edit this.
  *
@@ -108,6 +110,18 @@ try {
   const answers = await gpage.locator("model-response").count();
   check("3 Keep going: same chat (two answers on the page), the picture went back in", run?.state === "done" && answers === 2 && /got 1 pictures: same, but deeper blue/.test(run.text ?? "") && run.fresh === false, `${answers} answers · ${run?.text}`);
 
+  // 6
+  r = await call(p, "GET", "/ext/nano");
+  check("6 background is on by default and the window was tucked away by the job", r.body?.background === true && r.body?.hidden === true, JSON.stringify({ b: r.body?.background, h: r.body?.hidden }));
+  r = await call(p, "POST", "/ext/nano/open", { show: true });
+  check("6 Show brings it forward", r.body?.ok && r.body.hidden === false && (await call(p, "GET", "/ext/nano")).body?.hidden === false, r.text.slice(0, 160));
+  r = await call(p, "POST", "/ext/nano/window", { hide: true });
+  check("6 Hide puts it back behind the Builder", r.body?.ok && r.body.hidden === true && /background/.test((await call(p, "GET", "/ext/nano")).body?.background === true ? "background" : ""), r.text.slice(0, 160));
+  r = await call(p, "POST", "/ext/nano/window", { background: false });
+  const kept = JSON.parse(readFileSync(join(pleo, "agents", "ext", "nano", "settings.json"), "utf8"));
+  check("6 the switch is kept in settings.json", r.body?.background === false && kept.background === false, JSON.stringify(kept));
+  await call(p, "POST", "/ext/nano/window", { background: true });
+
   // 4
   const jobs = join(pleo, "agents", "ext", "nano", "jobs"); mkdirSync(jobs, { recursive: true });
   const ref = join(pleo, "spider.png"); writeFileSync(ref, PNG);
@@ -165,7 +179,7 @@ if (BASE && h) {
     if (shown) {
       await chip.click();
       const panel = page.locator("[data-nano-panel]");
-      check("B the panel opens and says ready (signed in)", await page.locator("[data-nano-state='ready']").waitFor({ timeout: 15_000 }).then(() => true).catch(() => false));
+      check("B the panel opens and says ready (signed in)", await page.locator("[data-nano-state^='ready']").waitFor({ timeout: 15_000 }).then(() => true).catch(() => false));
       const before = await panel.locator("[data-nano-run]").count();
       await panel.locator("input[type=file]").setInputFiles({ name: "ref.png", mimeType: "image/png", buffer: PNG });
       check("B a picture added sits in the prompt's tray", await panel.locator("[data-nano-tray='1']").waitFor({ timeout: 5000 }).then(() => true).catch(() => false));
@@ -175,6 +189,7 @@ if (BASE && h) {
       check("B Make: the result shows with its picture, newest first", !!made && /kraken on magma floor/.test(await panel.locator("[data-nano-run]").first().innerText()));
       await panel.locator("[data-nano-edit]").first().click();
       check("B Edit this: the picture goes in the tray and Keep going is picked", (await panel.locator("[data-nano-tray='1']").count()) === 1 && (await panel.locator("[data-nano-fresh='0']").getAttribute("aria-checked")) === "true");
+      check("B the background switch is there and on, and the state says so", (await panel.locator("[data-nano-background]").isChecked()) && (await page.locator("[data-nano-state='ready · in the background']").count()) === 1);
       const box = await panel.boundingBox();
       check("B the panel sits inside the window", !!box && box.x >= 0 && box.x + box.width <= 1500 && box.width > 300, JSON.stringify(box));
       await page.screenshot({ path: join(process.cwd(), "..", "handovers", "open", "nanolink-panel.png") }).catch(() => null);

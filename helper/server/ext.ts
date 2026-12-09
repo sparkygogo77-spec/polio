@@ -34,7 +34,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, normalize, sep } from "node:path";
 import { doorAgent, handleDoor, keyNow, loadKey, runJob, windowsKeyStore, type DoorDeps } from "./gemini.ts";
 import { benchState, PRICE, runBench, type StartRunner } from "./geminiBench.ts";
-import { nanoOpen, nanoPicAllowed, nanoState, NANO_PROMPT_MAX, queueNano, savePasted, type NanoDeps } from "./nanolink.ts";
+import { nanoOpen, nanoWindow, nanoPicAllowed, nanoState, NANO_PROMPT_MAX, queueNano, savePasted, type NanoDeps } from "./nanolink.ts";
 
 export const AGENT_RE = /^[a-z][a-z0-9_-]{0,23}$/;
 /** The log lines sent per agent (from its last start). */
@@ -381,7 +381,8 @@ export async function handleExt(req: IncomingMessage, res: ServerResponse, c: Ex
     const nd = c.nano ?? {};
     try {
       if (c.method === "GET" && parts.length === 2) return c.send(res, 200, await nanoState(pleo, nd, c.url.searchParams.has("check")), cors);
-      if (c.method === "POST" && parts[2] === "open" && parts.length === 3) return c.send(res, 200, await nanoOpen(pleo, nd), cors);
+      if (c.method === "POST" && parts[2] === "open" && parts.length === 3) { const b = ((await c.body(req)) ?? {}) as { show?: unknown }; return c.send(res, 200, await nanoOpen(pleo, nd, b.show !== false), cors); }
+      if (c.method === "POST" && parts[2] === "window" && parts.length === 3) { const r = await nanoWindow(pleo, ((await c.body(req)) ?? {}) as Record<string, unknown>); return c.send(res, r.ok ? 200 : 400, r, cors); }
       if (c.method === "POST" && parts[2] === "make" && parts.length === 3) {
         const b = ((await c.body(req, 80 << 20)) ?? {}) as { prompt?: unknown; pictures?: unknown; fresh?: unknown };
         const prompt = typeof b.prompt === "string" ? b.prompt.trim().slice(0, NANO_PROMPT_MAX) : "";
