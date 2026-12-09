@@ -1,0 +1,124 @@
+"use client";
+/**
+ * 🦖 MODELGRID job 1 (J, 8 Dec 2026 20:05: "i dont like having to open the menu to add a model every time instead when i
+ * click add turn the existing right side model view grid into a grid of models that we dont have only … allow me to
+ * single icon button clone existing models on each ones cards, lets remove the box they are in as well i want the models
+ * free but act as one big clickable button with maybe a row of buttons aligned in a row underneath each for its close
+ * clone and other button settings etc. no left pannel anymore"; 20:21: "make these icons instead different for every
+ * model/ iteration on the board, single icon buttons").
+ *
+ * The sandbox's models as free tiles (no box): the picture and name are one big button, a row of single-icon buttons
+ * under it (close, clone, settings), and each model wears its own glyph. Add turns the same grid into the models the
+ * sandbox does not have yet, in place: no picker opens on the left.
+ *
+ * Job 2 ("allow me to resize EVERY box … confirm immediately uploads it"): `useBoxResize` gives a box an edge to drag;
+ * the size is kept the moment the hand lets go, no Confirm.
+ */
+import * as React from "react";
+import { Copy, Plus, Settings2, X } from "lucide-react";
+import { missingModels, memberGlyph, clampBox, readBox, saveBox, type BoxSize, type GridCreature } from "@/features/models/modelGrid";
+
+const INK = "#f6f1ff", DIM = "#a9b6c8";
+
+type Member = { id: string; name: string; url: string };
+type Props<C extends GridCreature & { choices: { path: string; name: string }[] }> = {
+  members: Member[];
+  all: readonly C[];
+  adding: boolean;
+  selected: string;
+  swapOpen: string | null;
+  pathOf: (url: string) => string;
+  nameOf: (m: Member) => string;
+  memberThumb: (m: Member, size: number) => React.ReactNode;
+  pathThumb: (path: string, size: number) => React.ReactNode;
+  onSelect: (id: string) => void;
+  onSwap: (id: string) => void;
+  onRemove: (id: string) => void;
+  onClone: (m: Member) => void;
+  onAdd: (c: C, take: C["choices"][number]) => void;
+  onTakes: (c: C) => void;
+};
+
+const icon = (on = false): React.CSSProperties => ({ display: "inline-grid", placeItems: "center", width: 22, height: 22, padding: 0, borderRadius: 7, color: on ? INK : DIM, background: on ? "rgba(127,212,255,.22)" : "rgba(255,255,255,.06)", border: 0, cursor: "pointer" });
+const tile: React.CSSProperties = { display: "flex", flexDirection: "column", alignItems: "center", gap: 2, width: "100%", padding: 0, border: 0, background: "transparent", color: INK, font: "600 10.5px Inter, system-ui, sans-serif", cursor: "pointer" };
+const glow = (on: boolean): React.CSSProperties => ({ borderRadius: 12, transition: "transform .12s, filter .12s", transform: on ? "scale(1.04)" : undefined, filter: on ? "drop-shadow(0 0 8px rgba(127,212,255,.75))" : "drop-shadow(0 3px 6px rgba(0,0,0,.55))" });
+const label: React.CSSProperties = { width: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "center" };
+
+export function ModelGrid<C extends GridCreature & { choices: { path: string; name: string }[] }>(p: Props<C>) {
+  const paths = p.members.map((m) => p.pathOf(m.url));
+  const missing = p.adding ? missingModels(p.all, paths) : [];
+  if (p.adding) return (
+    <div data-model-grid="add" data-grid-count={missing.length} className="grid gap-x-2 gap-y-3" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(76px, 1fr))", paddingTop: 4 }}>
+      {missing.map((c) => {
+        const take = c.choices[0];
+        if (!take) return null;
+        return (
+          <div key={c.id} data-grid-missing={c.id} className="flex min-w-0 flex-col items-center gap-1">
+            <button type="button" data-grid-add={c.id} title={`Put ${c.name} in the sandbox (its newest take)`} onClick={() => p.onAdd(c, take)} className="tactile" style={tile}>
+              <span style={glow(false)}>{p.pathThumb(take.path, 64)}</span>
+              <span style={label}>{c.name}</span>
+            </button>
+            <span className="flex items-center gap-1">
+              <button type="button" data-grid-add-icon={c.id} aria-label={`Add ${c.name}`} title={`Add ${c.name}`} onClick={() => p.onAdd(c, take)} className="tactile" style={icon()}><Plus className="size-3.5" /></button>
+              <button type="button" data-grid-takes={c.id} aria-label={`${c.name}: pick a take`} title={`${c.name}: pick which take, type and colour to add`} onClick={() => p.onTakes(c)} className="tactile" style={icon()}><Settings2 className="size-3.5" /></button>
+            </span>
+          </div>
+        );
+      })}
+      {!missing.length ? <span data-grid-none="" style={{ color: DIM, gridColumn: "1 / -1" }}>Every model is in the sandbox already: clone one with its ⧉.</span> : null}
+    </div>
+  );
+  return (
+    <div data-model-grid="members" className="grid gap-x-2 gap-y-3" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(76px, 1fr))", paddingTop: 4 }}>
+      {p.members.map((m, i) => {
+        const on = m.id === p.selected || (i === 0 && !p.members.some((x) => x.id === p.selected));
+        const id = i === 0 ? "main" : m.id, open = p.swapOpen === id;
+        const g = memberGlyph(i), name = p.nameOf(m);
+        return (
+          <div key={m.id} data-grid-member={m.id} className="flex min-w-0 flex-col items-center gap-1">
+            <button type="button" data-sandbox-member={m.id} data-sandbox-swap={on && i > 0 ? m.id : undefined} data-sim-swap={on && i === 0 ? "" : undefined} aria-pressed={on} aria-expanded={on ? open : undefined}
+              title={on ? `${name}: press to swap it for another take of the same animal (it keeps its place)` : `${name}: its pane (or click it in the sandbox)`} onClick={() => (on ? p.onSwap(id) : p.onSelect(m.id))} className="tactile relative" style={{ ...tile, color: on ? INK : DIM }}>
+              <span style={glow(on)}>{p.memberThumb(m, 64)}</span>
+              <span data-grid-glyph={g.glyph} aria-hidden style={{ position: "absolute", top: -2, left: 2, font: "700 13px system-ui", color: g.colour, textShadow: "0 1px 3px #000" }}>{g.glyph}</span>
+              <span style={label}>{name}</span>
+            </button>
+            <span className="flex items-center gap-1">
+              <button type="button" data-sandbox-delete={id} aria-label={`Take ${name} out of the sandbox`} title={i === 0 ? `Take ${name} out (the next model leads the sandbox; the last one closes it)` : `Take ${name} out of the sandbox`} onClick={() => p.onRemove(id)} className="tactile" style={icon()}><X className="size-3.5" /></button>
+              <button type="button" data-grid-clone={m.id} aria-label={`Clone ${name}`} title={`Another ${name}, the same take, beside it`} onClick={() => p.onClone(m)} className="tactile" style={icon()}><Copy className="size-3.5" /></button>
+              <button type="button" data-grid-settings={m.id} aria-label={`${name}: its settings`} aria-pressed={on} title={`${name}: its pane (size, pace, moods, clips)`} onClick={() => p.onSelect(m.id)} className="tactile" style={icon(on)}><Settings2 className="size-3.5" /></button>
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Job 2: a box J can drag wider (its left edge, for a box pinned right) and taller (its bottom edge); kept on let go. */
+export function useBoxResize(id: string, fallback: BoxSize) {
+  const [box, setBox] = React.useState<BoxSize>(fallback);
+  React.useEffect(() => setBox(readBox(id, fallback)), [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const start = (edge: "left" | "bottom" | "corner") => (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    const el = (e.currentTarget as HTMLElement).parentElement;
+    const r = el?.getBoundingClientRect();
+    const x0 = e.clientX, y0 = e.clientY, w0 = r?.width ?? box.w, h0 = r?.height ?? box.h ?? 400;
+    let now = box;
+    const move = (ev: PointerEvent) => {
+      now = clampBox({ w: edge === "bottom" ? w0 : w0 - (ev.clientX - x0), h: edge === "left" ? box.h : h0 + (ev.clientY - y0) }, window.innerHeight);
+      setBox(now);
+    };
+    const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); saveBox(id, now); };
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+  };
+  const reset = () => { setBox(fallback); saveBox(id, fallback); };
+  const handles = (
+    <>
+      <span data-box-resize="left" title="Drag to resize; double-click puts it back" onPointerDown={start("left")} onDoubleClick={reset} style={{ position: "absolute", left: 0, top: 10, bottom: 10, width: 6, cursor: "ew-resize", zIndex: 5 }} />
+      <span data-box-resize="bottom" title="Drag to resize; double-click puts it back" onPointerDown={start("bottom")} onDoubleClick={reset} style={{ position: "absolute", left: 10, right: 10, bottom: 0, height: 6, cursor: "ns-resize", zIndex: 5 }} />
+      <span data-box-resize="corner" title="Drag to resize; double-click puts it back" onPointerDown={start("corner")} onDoubleClick={reset} style={{ position: "absolute", left: 0, bottom: 0, width: 12, height: 12, cursor: "nesw-resize", zIndex: 6, borderLeft: "2px solid rgba(127,212,255,.5)", borderBottom: "2px solid rgba(127,212,255,.5)", borderBottomLeftRadius: 8 }} />
+    </>
+  );
+  return { box, handles };
+}
