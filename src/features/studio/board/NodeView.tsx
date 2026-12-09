@@ -35,6 +35,7 @@ import { HANDLE_CURSOR,HANDLES } from "./ShapeView";
 import { isPointed,subscribePointed } from "./pointed";
 import { exactBox } from "../exactBox";
 import { heldRowsGrow } from "../growToWords";
+import { readsFor } from "../radial/selectionEdit";
 
 /**
  * Fill: a tab under the selected part that opens, on hover, into the four
@@ -369,9 +370,11 @@ export const NodeView = React.memo(function NodeView({ node, name, selected, man
         if (e.button !== 2) return;
         e.preventDefault();
         e.stopPropagation();
-        /* A part already in a picked set keeps the set: the wheel's edits go to every picked part (RadialMenu's applyToSelection). */
+        /* A part already in a set picked by hand keeps the set: the wheel's edits go to every picked part (RadialMenu's applyToSelection).
+           🖱 RIGHTMENU3: a picked chat pane takes everything on it; one part of a pick that just landed is that part alone (`readsFor`). */
         const st = useStudio.getState();
-        if (!st.selection.includes(node.id)) st.setSelection([node.id]);
+        const reads = readsFor(st.nodes as never, st.selection, node as never);
+        if (reads.length !== st.selection.length || reads.some((id) => !st.selection.includes(id))) st.setSelection(reads);
         openRadial(node.id, e.clientX, e.clientY);
       }}
       onContextMenu={(e) => {

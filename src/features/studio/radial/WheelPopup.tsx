@@ -18,7 +18,8 @@
  * it. `tests/wheel-popups.mjs`, `tests/wheel-ring.mjs`.
  */
 import * as React from "react";
-import { Activity, Blend, CircleDot, Grid2x2, ImagePlus, Layers, MoveRight, Scan, Shuffle, Sparkles, SquareRoundCorner, Slash } from "lucide-react";
+import { Activity, Blend, CircleDot, Grid2x2, ImagePlus, Layers, MoveRight, Palette as PaletteIcon, Scan, Shuffle, Sparkles, SquareDashed, SquareRoundCorner, Slash, Type } from "lucide-react";
+import { FAMILY, type NodeFont } from "../shelf/run";
 import { play } from "@/core/audio/engine";
 import { SCREEN, VOID } from "@/core/ui/void";
 import { endGesture, startGesture, useStudio, type StudioNode } from "../board/store";
@@ -28,20 +29,24 @@ import {
   type AuraStyle, type Palette, type RoleId, type TextureLayer,
 } from "../look";
 import { LOOK_SLOTS } from "../LookFields";
-import { PICKED, keyOf } from "../RingConsole";
+
 import { readShadow, writeShadow, type ShadowKind } from "../RingEditors";
 import { readPicture, refusal } from "../ImageIntake";
 import {
-  arcPath, frameStyle, placeBeside, placePopup, placeRing, placeRingBeside, RIM, RING_FACE, ringGlow, ringStyle, TITLE,
+  arcPath, BLUE_FACE, BLUE_RIM, frameStyle, placeBeside, placePopup, placeRing, placeRingBeside, RIM, RING_FACE, ringGlow, ringStyle, TITLE,
   type Arc, type Box, type Placed, type PopupShape,
 } from "./popupPlace";
-import { applyToSelection } from "./selectionEdit";
+import { applyToKind, applyToSelection } from "./selectionEdit";
 
 /** The green choices that open a pop-up instead of the slabs. */
-export const POPUP_IDS = ["edge", "texture", "aura", "hue"] as const;
+export const POPUP_IDS = ["edge", "texture", "aura", "hue", "font"] as const;
 export type PopupId = (typeof POPUP_IDS)[number];
 export const isPopup = (id: string | null | undefined): id is PopupId => !!id && (POPUP_IDS as readonly string[]).includes(id);
 
+/* 🖱 RIGHTMENU3: a picked key or swatch wears a white ring and the wheel's blue glow, as a lit piece of the wheel does. */
+const PICKED = `0 0 0 2px oklch(0.99 0 0), 0 0 8px 1px oklch(0.7 0.16 205 / 0.8)`;
+/** A key in the first level's blue: its face, its darker rim, lighter when it is the one picked. */
+const blueKey = (on: boolean): React.CSSProperties => ({ background: on ? "oklch(0.74 0.17 205)" : BLUE_FACE, color: "oklch(0.99 0 0)", border: `1.5px solid ${BLUE_RIM}` });
 const FIELD: React.CSSProperties = { background: VOID.well, color: SCREEN.ink, boxShadow: `inset 0 0 0 1px ${VOID.rim}`, borderRadius: 9, fontFamily: "ui-monospace, Consolas, monospace", fontSize: 11, fontWeight: 600 };
 
 /**
@@ -95,7 +100,7 @@ function Slide({ label, value, max, min = 0, unit = "px", onChange, onEnd, track
       {/* 🧪 REDCPANEL (9 Dec): a HandRange like every slider that writes the board (one undo step and one save a drag, a preview once a frame). */}
       <HandRange
         min={Math.min(min, value)} max={Math.max(max, value)} step={1} value={value} aria-label={label}
-        className="mt-1 block w-full cursor-pointer" style={{ accentColor: SCREEN.ink, height: 14, ...(track ? { background: track, borderRadius: 7 } : {}) }}
+        className="mt-1 block w-full cursor-pointer" style={{ accentColor: BLUE_FACE, height: 14, ...(track ? { background: track, borderRadius: 7 } : {}) }}
         onPointerDown={() => { down.current = true; startGesture(); }}
         onChange={onChange}
       />
@@ -121,13 +126,13 @@ function Num({ label, value, glyph, onChange }: { label: string; value: number; 
 }
 
 /** An icon key in its own colour, lit with the one mark a picked thing wears. */
-function Key({ i, label, on, onPress, children, size = 30, disabled }: { i: number; label: string; on?: boolean; onPress: () => void; children: React.ReactNode; size?: number; disabled?: boolean }) {
+function Key({ label, on, onPress, children, size = 30, disabled }: { i?: number; label: string; on?: boolean; onPress: () => void; children: React.ReactNode; size?: number; disabled?: boolean }) {
   return (
     <button
       type="button" aria-label={label} aria-pressed={!!on} title={label} data-popup-key={label} disabled={disabled}
       onClick={() => { play("tap"); onPress(); }}
       className="tactile inline-flex shrink-0 items-center justify-center disabled:opacity-40"
-      style={{ ...keyOf(i), width: size, height: size, borderRadius: 9, boxShadow: on ? PICKED : undefined }}
+      style={{ ...blueKey(!!on), width: size, height: size, borderRadius: 9, boxShadow: on ? PICKED : undefined }}
     >
       {children}
     </button>
@@ -142,8 +147,8 @@ function Swatches({ items, value, onPick }: { items: { id: string; label: string
         <button
           key={c.id || "none"} type="button" aria-label={c.label} title={c.label} data-popup-swatch={c.label}
           onClick={() => { play("tap"); onPick(c.id); }}
-          className="tactile inline-flex size-5 items-center justify-center rounded-md"
-          style={{ background: c.colour ?? VOID.box, outline: `1px solid ${VOID.rim}`, boxShadow: value === c.id ? PICKED : undefined, color: VOID.text, ...c.style }}
+          className="tactile inline-flex size-6 items-center justify-center rounded-md"
+          style={{ background: c.colour ?? VOID.box, outline: `1px solid ${BLUE_RIM}`, boxShadow: value === c.id ? PICKED : undefined, color: VOID.text, ...c.style }}
         >
           {c.glyph ?? (c.colour || c.style ? null : <Slash className="size-3" />)}
         </button>
@@ -177,6 +182,8 @@ function RingFrame({ arc, which, id }: { arc: Arc; which: "main" | "small"; id: 
     </svg>
   );
 }
+
+const TITLE_ICON: Record<PopupId, typeof Type> = { hue: PaletteIcon, font: Type, edge: SquareDashed, texture: Grid2x2, aura: Sparkles };
 
 function PopupShell({ which, shape, wheel, title, small, onCloseSmall, onClose, children }: {
   which: PopupId; shape: PopupShape; wheel: Wheel; title: string;
@@ -247,7 +254,13 @@ function PopupShell({ which, shape, wheel, title, small, onCloseSmall, onClose, 
         className="pointer-events-auto fixed z-[2] text-[12px]" style={{ ...dress("main", 238), ...stand(at) }}
         onKeyDown={keepKeys}
       >
-        <div className="mb-2 font-mono text-[13px] font-bold" style={{ color: TITLE.main }}>{title}</div>
+        {ring ? <div className="mb-2 font-mono text-[13px] font-bold" style={{ color: TITLE.main }}>{title}</div> : (
+          <div data-popup-title="" className="-mx-3 mb-2 flex items-center gap-1.5 px-3 py-1.5 text-[12.5px] font-bold tracking-tight"
+            style={{ background: BLUE_FACE, color: TITLE.main, borderBottom: `2px solid ${BLUE_RIM}`, textShadow: "0 1px 2px oklch(0.25 0.08 205 / 0.75)" }}>
+            {React.createElement(TITLE_ICON[which], { className: "size-[14px]", strokeWidth: 2.1 })}
+            {title}
+          </div>
+        )}
         {children}
       </div>
 
@@ -259,7 +272,7 @@ function PopupShell({ which, shape, wheel, title, small, onCloseSmall, onClose, 
             className="pointer-events-auto fixed z-[3] text-[12px]" style={{ ...dress("small", 164), ...stand(atSmall) }}
             onKeyDown={keepKeys}
           >
-            <div className="mb-1.5 font-mono text-[12px] font-bold" style={{ color: TITLE.small }}>{small.title}</div>
+            <div className={ring ? "mb-1.5 font-mono text-[12px] font-bold" : "-mx-2.5 mb-1.5 px-2.5 py-1 text-[11.5px] font-bold"} style={{ color: TITLE.small, ...(ring ? {} : { background: BLUE_FACE, borderBottom: `2px solid ${BLUE_RIM}` }) }}>{small.title}</div>
             {small.body}
           </div>
         </>
@@ -448,12 +461,12 @@ function HuePopup({ node, palette, shape, wheel, onClose }: BodyProps) {
 
   return (
     <PopupShell which="hue" shape={shape} wheel={wheel} title="Hue" onClose={onClose} onCloseSmall={() => {}} small={null}>
-      <Say>Painting</Say>
+      <Say>Which colour on it</Say>
       <Swatches
         value={all ? "*" : role} onPick={(id) => { if (id === "*") setAll(true); else { setAll(false); setRole(id as RoleId); } }}
         items={[{ id: "*", label: "Every colour on this part: box, text and icon together", colour: "conic-gradient(#f55, #fd5, #5d5, #5df, #a5f, #f55)", glyph: <span className="text-[7px] font-bold" style={{ color: "#fff", textShadow: "0 0 2px #000" }}>ALL</span> }, ...ROLES.map((r) => ({ id: r as string, label: `${ROLE_LABEL[r]} on this part`, colour: (colour?.[r] && !isRole(colour[r]) ? colour[r]! : palette[(colour?.[r] as RoleId) ?? r] ?? palette[r]) as string }))]}
       />
-      <Say>{ROLE_LABEL[role]}: set it to</Say>
+      <Say>{all ? "Every colour" : ROLE_LABEL[role]}: swap it for</Say>
       <Swatches
         value={named ? current : current ? "~" : ""} onPick={(id) => set(id === "" ? null : id)}
         items={[
@@ -462,6 +475,90 @@ function HuePopup({ node, palette, shape, wheel, onClose }: BodyProps) {
         ]}
       />
       <Spectrum colour={c} onChange={set} onEnd={remember} />
+    </PopupShell>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Font                                                                */
+/* ------------------------------------------------------------------ */
+
+const WEIGHTS = [300, 400, 500, 600, 700, 800] as const;
+
+/**
+ * 🖱 RIGHTMENU3 (J, 9 Dec: "this font selection subsection is massively outdated too please update it and overhaul
+ * completely from scratch based on my current blue menu design"; "i should be able to customize font ANYWHERE I CLICK
+ * WITH MY RIGHT CLICK"). The old three dark screens with arc sliders are gone: one blue pop-up beside the wheel with the
+ * family as chips each set in its own face, the weight as six keys, size, spacing and line height as sliders, and the
+ * words' colour with the same spectrum Hue has. Every write goes through `applyToSelection`.
+ */
+function FontPopup({ node, palette, shape, wheel, onClose }: BodyProps) {
+  /* Every box of the same kind on the page takes the font edit too (`applyToKind`). */
+  const write = React.useMemo(() => (patch: (n: StudioNode) => Partial<StudioNode>) => { const n = fresh(node.id); if (n) applyToKind(n, patch(n)); }, [node.id]);
+  const font = node.font ?? null;
+  const set = (patch: Partial<NodeFont>) => write((n) => ({ font: { ...(n.font ?? {}), ...patch } }));
+  const carried = useStudio((st) => st.look.fonts);
+  const recent = useStudio((st) => st.recentColours);
+  const faces = [...new Set((carried ?? []).map((x) => x.family))];
+  const families = [
+    { id: "", label: "Site's type", css: "inherit" },
+    ...faces.map((name) => ({ id: `face:${name}`, label: name, css: `"${name}"` })),
+    ...Object.keys(FAMILY).map((k) => ({ id: k, label: k, css: FAMILY[k]! })),
+  ];
+  const facing = font?.face && faces.includes(font.face) ? `face:${font.face}` : (font?.family ?? "");
+  const size = font?.size ?? 1;
+  const weight = font?.weight ?? 400;
+  const spacing = font?.spacing ?? 0;
+  const leading = font?.leading ?? 1.55;
+  const ink = node.colour?.text;
+  const inkShown = ink && !isRole(ink) ? ink : palette[(ink as RoleId) ?? "text"] ?? palette.text;
+  const c = parseColor(inkShown) ?? { l: 0.9, c: 0.02, h: 265 };
+  const setInk = (value: string | null) => write((n) => {
+    const next: Record<string, string> = { ...(n.colour ?? {}) };
+    if (value === null) delete next.text; else next.text = value;
+    return { colour: Object.values(next).some(Boolean) ? next : null };
+  });
+  const remember = () => { const v = fresh(node.id)?.colour?.text; if (v && !isRole(v)) useStudio.getState().rememberColour(v); };
+  const familyCss = families.find((x) => x.id === facing)?.css ?? "inherit";
+
+  return (
+    <PopupShell which="font" shape={shape} wheel={wheel} title="Font" onClose={onClose} onCloseSmall={() => {}} small={null}>
+      <div data-font-sample="" className="truncate rounded-md px-2 py-1.5 text-center"
+        style={{ background: VOID.well, outline: `1px solid ${BLUE_RIM}`, color: inkShown, fontFamily: familyCss, fontWeight: weight, letterSpacing: `${spacing}em`, fontSize: Math.round(13 * Math.min(size, 1.5)) }}>
+        The quick brown fox
+      </div>
+      <Say>Family</Say>
+      <div className="mt-1 grid max-h-[88px] grid-cols-2 gap-1 overflow-y-auto pr-0.5">
+        {families.map((x) => (
+          <button key={x.id || "site"} type="button" data-font-family={x.id || "site"} aria-pressed={facing === x.id} title={x.label}
+            onClick={() => { play("tap"); if (x.id.startsWith("face:")) set({ face: x.id.slice(5) }); else set({ family: x.id || undefined, face: undefined }); }}
+            className="tactile truncate rounded-md px-1.5 py-1 text-left text-[11px]"
+            style={{ ...blueKey(facing === x.id), fontFamily: x.css, boxShadow: facing === x.id ? PICKED : undefined }}>
+            {x.label}
+          </button>
+        ))}
+      </div>
+      <Say>Weight</Say>
+      <div className="mt-1 flex gap-1">
+        {WEIGHTS.map((w) => (
+          <Key key={w} size={30} label={`Weight ${w}`} on={weight === w} onPress={() => set({ weight: w })}>
+            <span className="text-[12px]" style={{ fontWeight: w, fontFamily: familyCss }}>Aa</span>
+          </Key>
+        ))}
+      </div>
+      <Slide label="Size" unit="%" value={Math.round(size * 100)} min={60} max={200} onChange={(v) => set({ size: Math.round(v) / 100 })} />
+      <Slide label="Letter spacing" unit="" value={Math.round(spacing * 100)} min={-5} max={30} onChange={(v) => set({ spacing: Math.round(v) / 100 })} />
+      <Slide label="Line height" unit="%" value={Math.round(leading * 100)} min={100} max={200} onChange={(v) => set({ leading: Math.round(v) / 100 })} />
+      <Say>Words' colour</Say>
+      <Swatches
+        value={ink && isRole(ink) ? ink : ink ? "~" : ""} onPick={(id) => setInk(id === "" ? null : id)}
+        items={[
+          { id: "", label: "Follow the site", colour: palette.text as string, glyph: <span className="text-[7px] font-bold" style={{ color: VOID.text, mixBlendMode: "difference" }}>SITE</span> },
+          ...recent.slice(0, 4).map((col) => ({ id: col, label: `Recent colour ${col}`, colour: col })),
+          ...ROLES.map((r) => ({ id: r as string, label: `The site's ${ROLE_LABEL[r].toLowerCase()}`, colour: palette[r] as string })),
+        ]}
+      />
+      <Spectrum colour={c} onChange={setInk} onEnd={remember} />
     </PopupShell>
   );
 }
@@ -591,5 +688,6 @@ export function WheelPopup({ which, shape, node, palette, cx, cy, angle, reach, 
   if (which === "hue") return <HuePopup {...props} />;
   if (which === "aura") return <AuraPopup {...props} />;
   if (which === "texture") return <TexturePopup {...props} />;
+  if (which === "font") return <FontPopup {...props} />;
   return <EdgePopup {...props} />;
 }
