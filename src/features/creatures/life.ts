@@ -85,7 +85,19 @@ export function kindOf(c: ClipFacts): ClipKind {
   const k = kindByName(c);
   return /_layer_/i.test(c.name) && (k === "rest" || k === "move") ? "skip" : k;
 }
+/* 🐾 MOBWALK (J, 9 Dec: "theres something freakishly wrong with the way the mobs move in the builder sandbox"): the brain
+   walked a creature on its SLOWEST travelling clip, and the slowest was a one-off: the mammoth roamed on `back_up` (its
+   rear first), the croc on `walk_stop`, the kraken on `swim_land`, the megalodon on `spy_hop` and `yawn`. A way into or
+   out of a gait (start, stop, enter, leave, land, surface, dive, back up) is never a gait: the pane still plays it. A
+   show made on the move (inspect, bump, slap, spy hop, yawn, startle) is an act, played once now and then. */
+const TRANSIT = /(^|_)(start|stop|enter|exit|leave|land|surface|emerge|dive|back_?up|reverse)(_|$)/i;
+const SHOW = /(^|_)(inspect|bump|test|slap|spy_?hop|yawn|startle)(_|$)/i;
 function kindByName(c: ClipFacts): ClipKind {
+  const k = kindByWord(c);
+  if (k !== "skip" && TRANSIT.test(c.name)) return "skip";
+  return k === "move" && SHOW.test(c.name) ? "act" : k;
+}
+function kindByWord(c: ClipFacts): ClipKind {
   const n = c.name.toLowerCase();
   if (STAGE.test(n) || NEVER.test(n)) return "skip";
   const far = Math.hypot(c.travel[0], c.travel[2]);

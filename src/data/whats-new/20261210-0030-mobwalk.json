@@ -1,0 +1,16 @@
+{
+  "commit": "lane",
+  "at": "2026-12-10T00:30:00Z",
+  "added": [
+    {
+      "words": "Mobs in the sandbox walk on their real gait: the mammoth no longer roams backwards on its back-up clip, the croc no longer creeps along on its stop step, the megalodon swims instead of spy-hopping about; start, stop, dive and land clips stay for the pane, and shows like a yawn or a bump play now and then",
+      "where": "body",
+      "in": "Sandbox → any mob"
+    },
+    {
+      "words": "The kraken and every sea creature stay under the water line in every pose, resting too, and keep to water as deep as they stand: a kraken never crawls into a shallow lake",
+      "where": "body",
+      "in": "Sandbox → any sea"
+    }
+  ]
+}

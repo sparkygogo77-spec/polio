@@ -357,6 +357,8 @@ export class ModelStage {
   private onMove = (e: PointerEvent) => { this.setCursor(e.clientX, e.clientY); };
   private onLeave = () => { this.setCursor(null); };
   stepMainMind(...a: Parameters<typeof life.stepMainMind>) { return life.stepMainMind.call(this, ...a); }
+  mainNeed() { return life.mainNeed.call(this); }
+  waterGaps() { return life.waterGaps.call(this); }
   mainSense(...a: Parameters<typeof life.mainSense>) { return life.mainSense.call(this, ...a); }
   mainEnact(...a: Parameters<typeof life.mainEnact>) { return life.mainEnact.call(this, ...a); }
   mainScene = "";

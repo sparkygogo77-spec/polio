@@ -42,23 +42,23 @@ else for (const BED of [-20, -45]) {
   const gltf = await loadGlb(krakenFile), TOP = 0;
   const ground = () => BED, water = () => TOP;
   const g = new G.Guest("k", "kraken", "kraken_t6.glb", gltf.scene, gltf.animations, true, 0, 7, true);
-  g.measureSwims?.(); g.mixer.update(0);
+  g.measureSwims?.(); g.mixer.update(0); g.measureTall?.();
   g.wet = { water, nearest: (x, z) => [x, z] };
   g.place(0, 0, ground);
   new THREE.Scene().add(g.root);
   const box = new THREE.Box3();
-  let out = 0, swimOut = 0, under = 0, restLift = 0, jets = 0, frames = 0;
+  let out = 0, swimOut = 0, under = 0, restLift = 0, jets = 0, frames = 0, tallest = 0;
   for (let i = 0; i < 600; i++) {
     g.step(0.1, ground); g.root.updateMatrixWorld(true);
     box.setFromObject(g.body);
     const swimming = /swim|jet/.test(g.baseName);
     if (swimming) { jets++; swimOut = Math.max(swimOut, box.max.y - TOP); } else restLift = Math.max(restLift, box.min.y - BED);
-    out = Math.max(out, box.max.y - TOP); under = Math.min(under, box.min.y - BED); frames++;
+    tallest = Math.max(tallest, box.max.y - box.min.y); out = Math.max(out, box.max.y - TOP); under = Math.min(under, box.min.y - BED); frames++;
   }
   const deep = BED < -30;
-  check(`A${deep ? 2 : 1}. kraken, ${-BED}-deep sea: ${deep ? "jets with its whole body under the surface" : "crawls the bed (its 30-tall jet does not fit)"}; never into the bed; on the bed when not swimming`,
-    (deep ? jets > 0 && swimOut <= 0.05 : jets === 0) && under >= -0.05 && restLift <= 0.05,
-    `${jets} of ${frames} frames jetting · most out of the water while jetting ${swimOut === 0 ? "-" : swimOut.toFixed(2)} (any pose ${out.toFixed(2)}) · into the bed ${(-under).toFixed(2)} · lowest part over the bed when not swimming ${restLift.toFixed(2)}`);
+  check(`A${deep ? 2 : 1}. kraken, ${-BED}-deep sea: ${deep ? "jets with its whole body under the surface" : "crawls the bed (its 30-tall jet does not fit)"}; never out of the water (🐾 MOBWALK: in any pose); into the bed only where a pose stands taller than the sea is deep; on the bed when not swimming`,
+    (deep ? jets > 0 && swimOut <= 0.05 : jets === 0) && out <= 0.05 && (under >= -0.05 || tallest > -BED) && -under <= Math.max(0, tallest + BED) + 0.55 && restLift <= 0.05,
+    `${jets} of ${frames} frames jetting · most out of the water while jetting ${swimOut === 0 ? "-" : swimOut.toFixed(2)} (any pose ${out.toFixed(2)}) · into the bed ${(-under).toFixed(2)} (it needs ${g.needDepth?.toFixed(1)} deep; tallest pose ${tallest.toFixed(1)}) · lowest part over the bed when not swimming ${restLift.toFixed(2)}`);
 }
 
 /* B. joints */

@@ -132,10 +132,11 @@ export function loadPlace(this: ModelStage, file: PlaceFile | null, kinds?: stri
   w.env = gen.group;
   w.grounds.clear();
   gen.follow(0, 0);
-  const spot = (water: boolean, x: number, z: number, deep = 2): [number, number] => (water ? gen.nearestWater(x, z, deep) : null) ?? gen.nearestDry(x, z);
+  /* 🐾 MOBWALK: a creature of the water starts where the water is deep enough for its whole body (else as deep as before). */
+  const spot = (water: boolean, x: number, z: number, deep = 2, need = deep): [number, number] => (water ? gen.nearestWater(x, z, need) ?? gen.nearestWater(x, z, deep) : null) ?? gen.nearestDry(x, z);
   /* 🌊 DEEPSEA2: in the deep dark sea the creature starts where the take's first creature lives (over 50+ deep water) */
   const first = file?.biome === "deepsea" ? (file as PlaceFile & { mobs?: { x: number; z: number }[] }).mobs?.[0] : undefined;
-  const [mx, mz] = first ? [first.x, first.z] : spot(w.water, 0, 0, Math.min(4, Math.max(2, this.mainR * this.sized * 0.5)));
+  const [mx, mz] = first ? [first.x, first.z] : spot(w.water, 0, 0, Math.min(4, Math.max(2, this.mainR * this.sized * 0.5)), w.water ? this.mainNeed() : 2);
   const dx = mx - w.base.x, dz = mz - w.base.z;
   root.position.x += dx; root.position.z += dz;
   /* 🌊 DEEPSEA2: in the deep dark sea a swimmer starts well down, over the floor (not at the top of 80 blocks of water) */
@@ -151,7 +152,7 @@ export function loadPlace(this: ModelStage, file: PlaceFile | null, kinds?: stri
   this.guests.forEach((g, i) => {
     g.wet = { water: (x, z) => gen.waterAt(x, z), nearest: (x, z, deep) => gen.nearestWater(x, z, deep) };
     const a = (i + 1) * 2.4, r = 4 + i * 1.5;
-    const [x, z] = spot(!!g.water, mx + Math.cos(a) * r, mz + Math.sin(a) * r, Math.min(4, Math.max(2, g.radius * 0.5)));
+    const [x, z] = spot(!!g.water, mx + Math.cos(a) * r, mz + Math.sin(a) * r, Math.min(4, Math.max(2, g.radius * 0.5)), g.needDepth);
     g.place(x, z, ground);
   });
   if (this.life) this.life.home.copy(w.base);

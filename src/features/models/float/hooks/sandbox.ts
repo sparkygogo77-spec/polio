@@ -29,6 +29,8 @@ export function sandboxHooks(c: HookCtx) {
     sandbox: (list: FloatSource[]) => { const [first, ...rest] = list; if (!first?.url) return null; useSandbox.getState().open(first.url, rest.filter((x) => !!x.url).map((x) => ({ name: x.name, url: x.url! }))); return viewModel(first, page()); },
     /* 🌿 SHADELOOK (tests/shadelook.mjs): the game look's switches (a patch changes them) and what the world is drawn with */
     shadeLook: (id: string, patch?: Parameters<NonNullable<ReturnType<typeof live.get>>["stage"]["setGameLook"]>[0]) => { const st = live.get(id)?.stage; if (!st) return null; if (patch) st.setGameLook(patch); return st.shadeFacts(); },
+    /* 🐾 MOBWALK (tests/mobwalk-probe.mjs): each model's highest part under the water's top (negative: out of it). */
+    waterGaps: (id: string) => live.get(id)?.stage.waterGaps() ?? null,
     sandboxState: (id: string) => { const st = live.get(id)?.stage; const sb = useSandbox.getState(); return st ? { main: sb.main, selected: sb.selected, members: sb.guests.map((g) => g.id), mainAt: st.whereIs("main"), mainRadius: st.mainRadius(), guests: st.guestsState() } : null; },
     /* 💾 SCENEFILE: the scene in view, the saved list, Save as / Open / rename (tests/scenefile-live.mjs). */
     sceneNow: () => { const sb = useSandbox.getState(); return { view: sb.view, scene: sb.scene() }; },
