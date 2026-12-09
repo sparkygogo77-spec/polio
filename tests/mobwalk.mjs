@@ -61,7 +61,7 @@ else {
   const run = async (x0) => {
     const gltf = await loadGlb(krakenFile);
     const g = new G.Guest("k", "kraken", "kraken_a100.glb", gltf.scene, gltf.animations, true, 0, 7, true);
-    g.mixer.update(0); g.measureTall();
+    g.mixer.update(0); g.measureTall?.();
     g.wet = { water, nearest };
     g.place(x0, 0, ground);
     new THREE.Scene().add(g.root);
@@ -77,7 +77,7 @@ else {
     return { need: g.needDepth, out, outRest, lakeFrames, frames, x: g.base.x, tall };
   };
   const shallow = await run(-20), deep = await run(20);
-  check("B1. the kraken needs water as deep as it stands (more than the 6-deep lake)", shallow.need > TOP - LAKE && shallow.need >= 12, `needs ${shallow.need.toFixed(1)} blocks · stands up to ${shallow.tall.toFixed(1)}`);
+  check("B1. the kraken needs water as deep as it stands (more than the 6-deep lake)", shallow.need > TOP - LAKE && shallow.need >= 12, `needs ${shallow.need?.toFixed(1)} blocks · stands up to ${shallow.tall.toFixed(1)}`);
   check("B2. started in the 6-deep lake: never out of the water in any pose, and it heads out into the deep sea", shallow.out <= 0.05 && shallow.lakeFrames < 150,
     `highest part over the surface ${shallow.out.toFixed(2)} (resting ${shallow.outRest === -Infinity ? "-" : shallow.outRest.toFixed(2)}) · in the lake ${shallow.lakeFrames} of the last 299 frames · ends at x ${shallow.x.toFixed(1)}`);
   check("B3. started in the 30-deep sea: never out of the water, never into the lake", deep.out <= 0.05 && deep.lakeFrames === 0,
