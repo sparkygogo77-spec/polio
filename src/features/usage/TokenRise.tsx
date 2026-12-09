@@ -37,7 +37,7 @@ const useRiseSeed = create<{ seed: Seed | null }>(() => ({ seed: null }));
 /** One chat's programs, summed: memory, the chat's own part, its jobs by kind, CPU. */
 type Agg = { mb: number; ownMb: number; parts: LoadPart[]; cpu: number | null };
 /** "live": the Helper's /lanes/load; "file": an older Helper's chats-now.json (memory only, about once a minute). */
-type Load = { from: "live" | "file"; at: number; by: Map<string, Agg> };
+export type Load = { from: "live" | "file"; at: number; by: Map<string, Agg> };
 
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
 function aggLive(chats: unknown[]): Map<string, Agg> {
@@ -82,7 +82,7 @@ async function readLoad(): Promise<Load | "old" | null> {
 }
 
 /** Memory and CPU per chat, every 3 s while the race is on the page and the tab is in front. */
-function useLoadLive(): Load | null {
+export function useLoadLive(): Load | null {
   const [got, setGot] = React.useState<Load | null>(null);
   React.useEffect(() => {
     let live = true, old = false, busy = false;

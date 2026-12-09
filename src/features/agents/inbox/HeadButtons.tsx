@@ -174,7 +174,7 @@ export function RightSpace({ feed, chats, base, now, tone, onAnswered, rounds = 
  * The board's own box, on the nebula right of the panel, as picture rounds use: it follows the board as the panel is
  * sized or the window changes, and the board steps out of sight while a view is open.
  */
-function Stage({ children }: { children: React.ReactNode }) {
+export function Stage({ children }: { children: React.ReactNode }) {
   const [at, setAt] = React.useState<{ left: number; top: number; width: number; height: number } | null>(null);
   React.useEffect(() => {
     const board = document.querySelector<HTMLElement>("[data-studio-scroll]");

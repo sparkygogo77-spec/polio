@@ -8,7 +8,7 @@
 import * as React from "react";
 import { bumpWords, isLook, LOOK_WORDS, spentWithin, tok, turnBars, type Look, type TokenChat } from "../graph/tokenLay";
 import { useTokenStore, useTokensLive } from "../graph/useTokens";
-import { openGraphs } from "../graphs/GraphsPage";
+import { toggleUsageOne } from "../../usage/UsageStrip";
 
 const KEY = "polio.tokenLook";
 const W = 64, H = 14;
@@ -35,10 +35,10 @@ export function TokenLine({ id, colour = "#c9b8ff", look: forced }: { id: string
   const look = forced ?? picked;
   if (!c || !c.steps.length) return null;
   const last = c.steps.length - 1;
-  const title = `${tok(c.total)} tokens in ${c.steps.length} steps over ${c.turns.length} turn${c.turns.length === 1 ? "" : "s"} · ${LOOK_WORDS[look]}\nLast step:\n${bumpWords(c, last)}\nPress: every chat's line on one graph`;
+  const title = `${tok(c.total)} tokens in ${c.steps.length} steps over ${c.turns.length} turn${c.turns.length === 1 ? "" : "s"} · ${LOOK_WORDS[look]}\nLast step:\n${bumpWords(c, last)}\nPress: this chat's usage, right of the panel`;
   return (
     <button type="button" data-token-line-pane={id} data-token-look={look} title={title} aria-label={`${tok(c.total)} tokens`}
-      onClick={(e) => { e.stopPropagation(); openGraphs(true); }}
+      onClick={(e) => { e.stopPropagation(); toggleUsageOne(id); }}
       className="inline-flex shrink-0 items-center" style={{ gap: 4, height: 16, padding: 0, border: 0, background: "transparent", color: colour, cursor: "pointer", font: "inherit" }}>
       <Shape c={c} look={look} colour={colour} all={all} />
       {look === "ring" || look === "pulse" || look === "turns" || look === "spark" || look === "strip" ? <span data-token-line-total="">{tok(c.total)}</span> : null}

@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { readTokens } from "../../../../../helper/feeds/tokens.ts";
 import { watchDirsFor } from "../../../../../helper/server/watch.ts";
@@ -8,5 +9,8 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   const file = process.env.LANES_FILE || join(process.cwd(), "..", "handovers", "lanes.json");
-  return Response.json(readTokens(watchDirsFor(file)), { headers: { "cache-control": "no-store" } });
+  const dirs = watchDirsFor(file);
+  /* 📊 USAGEPANES: where no chat runs (the live site) say so, so the page asks the Helper on J's PC instead. */
+  if (!existsSync(join(dirs.pleo, "agents", "hooks", "sessions"))) return Response.json({ ok: false, error: "no chats run where this Builder runs" }, { status: 404, headers: { "cache-control": "no-store" } });
+  return Response.json(readTokens(dirs), { headers: { "cache-control": "no-store" } });
 }
