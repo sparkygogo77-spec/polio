@@ -19,8 +19,11 @@ export const OWN_INTERFACES: readonly HubProject[] = [
   { id: "ui:tray", name: "Helper tray icon", what: "Interface", icon: "tray", colour: "#7dff8a", hint: "The Polio icon by the clock and its menu" },
 ];
 
-/** Lanterns shows even while the Helper is off (it is J's mod, not a file the Helper happens to find). */
-export const LANTERNS = { id: "lanterns", name: "Lanterns", count: 0 };
+/*
+ * 🔌 HELPERPROJ (J, 9 Dec 2026: "the lanterns mod shouldnt be there for every person that load s the builder it should
+ * load through the helper your projects"): a mod is a project only when this browser's Helper lists it. With no Helper
+ * there is no Lanterns card (HUB's built-in one went); My projects shows the Connect card instead (HelperConnect.tsx).
+ */
 
 /** 🏛 LIBRARY (J, 4 Dec: "just as easy as any of my other creations"): the reports, as a project of his. */
 export const RESEARCH_PROJECT: HubProject = { id: "ui:research", name: "Research", what: "Interface", icon: "research", colour: "#ffd166", hint: "Your research reports, opened in the workspace" };
@@ -30,8 +33,7 @@ export function myProjects(
   sites: readonly { id: string; name: string; updatedAt: number }[],
   colour: (id: string) => string,
 ): HubProject[] {
-  const modList = mods && mods.length ? mods : [LANTERNS];
-  const out: HubProject[] = modList.map((m) => ({ id: `mod:${m.id}`, name: m.name, what: "Mod", icon: m.id === "lanterns" ? "lantern" : "mod", colour: colour(`models:${m.id}`), count: m.count || undefined, hint: "Its models, animations, sounds, menus and settings" }));
+  const out: HubProject[] = (mods ?? []).map((m) => ({ id: `mod:${m.id}`, name: m.name, what: "Mod", icon: m.id === "lanterns" ? "lantern" : "mod", colour: colour(`models:${m.id}`), count: m.count || undefined, hint: "Its models, animations, sounds, menus and settings" }));
   for (const s of [...sites].sort((a, b) => b.updatedAt - a.updatedAt)) out.push({ id: `site:${s.id}`, name: s.name, what: "Site", icon: "site", colour: colour(`build:${s.id}`), hint: "Open this website on the board" });
   out.push(RESEARCH_PROJECT, ...OWN_INTERFACES);
   return out;
