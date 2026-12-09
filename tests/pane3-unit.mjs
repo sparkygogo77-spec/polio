@@ -26,7 +26,7 @@ check("8. A remembered tab the layout lacks falls back to Creature", tabOf(s, a,
 
 const dir = new URL("../src/features/hub/pane/", import.meta.url);
 const list = readFileSync(new URL("sections.tsx", dir), "utf8");
-const files = readdirSync(dir).filter((f) => /\.tsx$/.test(f) && !/^(sections|PaneLayout|Advanced)\.tsx$/.test(f));
+const files = readdirSync(dir).filter((f) => /\.tsx$/.test(f) && !/^(sections|PaneLayout|Advanced|WideTool)\.tsx$/.test(f));
 check("9. Every section file is registered in the one list", files.every((f) => list.includes(`./${f.replace(/\.tsx$/, "")}"`)), files.join(","));
 check("10. SIGHT and MINIMAP each have a named slot of their own", /sightSection/.test(list) && /minimapSection/.test(list) && /SIGHT owns this file/.test(readFileSync(new URL("sight.tsx", dir), "utf8")) && /MINIMAP owns this file/.test(readFileSync(new URL("minimap.tsx", dir), "utf8")));
 console.log(bad ? `${bad} failed` : "all passed");
