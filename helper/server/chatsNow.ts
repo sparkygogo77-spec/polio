@@ -32,7 +32,11 @@ export const chatsNowFileFor = (lanesFile: string) => join(pleoOf(lanesFile), "a
 export const watcherScriptFor = (lanesFile: string) => join(pleoOf(lanesFile), "agents", "idle-watch.mjs");
 export const watcherLogFor = (lanesFile: string) => join(pleoOf(lanesFile), "agents", "running", "idle-watch.log");
 
-export type ChatProgram = { pid: number; chat: string | null; name: string; status: string; idleMin: number; mb: number; running: string[]; startedAt: string | null; stopsAt: string | null };
+/**
+ * 🛑 RUNSTOP: `since` = when its last step began or ended (the chat's own status time), so the Builder can put the most
+ * recent first; `coord` = a coordinator (🧭 or "Coordinator" in its name), never stopped from the list.
+ */
+export type ChatProgram = { pid: number; chat: string | null; name: string; status: string; idleMin: number; mb: number; running: string[]; startedAt: string | null; stopsAt: string | null; since?: string | null; coord?: boolean };
 /**
  * 🧹 SWEEP3: one test server = one tree (its starter, the server and its build workers), `pid` its top, `mb` all of it.
  * `owner` is the chat program's pid when the watch knows whose it is; `stopsAt` when the watch will stop it.
@@ -46,7 +50,49 @@ export type ChatsNow = {
   updated: string | null; stale: boolean; watcher: WatcherState;
   idleLimitMin: number; idleWithWorkLimitMin: number;
   chats: ChatProgram[]; servers: TestServer[];
+  /** 🛑 RUNSTOP: true when the chats' states were read just now (not from the file). */
+  live?: boolean;
 };
+
+/* ------------------------------------------------------------ 🛑 RUNSTOP: the chats as they are now */
+
+/** A coordinator's program: never stopped from the list (J, 9 Dec: "the active and busy chats are protected"). */
+export const isCoordinatorName = (name: string) => /🧭|\bcoordinator\b/i.test(name);
+/** Only an idle chat may be stopped from the list; a busy or waiting one is working. */
+export const isWorking = (status: string) => status !== "idle";
+/** One chat program's own status file, as the guard reads it (helper/pcguard/guard.ts readSessions). */
+export type LiveSession = { pid: number; chat: string | null; name: string; status: string; since: number };
+/**
+ * What the Helper knows now: every chat's status file read this moment, which pids its last look saw alive (null before
+ * the first look), and the pids J stopped since that look (gone at once, without waiting for the next look).
+ */
+export type LiveChats = { sessions: LiveSession[]; alive: Set<number> | null; gone: Set<number> };
+
+/**
+ * 🛑 RUNSTOP (J, 9 Dec: "i need these tasks to update properly"): the file only says what was running at the last look
+ * (up to 90 s ago; with the old idle watch, hours ago). Each chat's state, how long it is idle and when it last moved are
+ * read now from its own status file; a chat that has ended or that J just stopped is gone from the list at once.
+ * Memory and what runs under it stay from the last look. No chat row carries a stop time: nothing stops chats on its own.
+ */
+export function freshen(base: ChatsNow, live: LiveChats, now = base.now): ChatsNow {
+  const rows = new Map(base.chats.map((c) => [c.pid, c]));
+  const chats: ChatProgram[] = [];
+  const seen = new Set<number>();
+  for (const s of live.sessions) {
+    if (seen.has(s.pid) || live.gone.has(s.pid)) continue;
+    const row = rows.get(s.pid);
+    if (live.alive ? !live.alive.has(s.pid) : !row) continue;
+    seen.add(s.pid);
+    const status = words(s.status, 20) || "unknown";
+    chats.push({
+      pid: s.pid, chat: s.chat && /^[\w-]{1,80}$/.test(s.chat) ? s.chat : row?.chat ?? null, name: words(s.name, 200) || row?.name || "(unnamed)", status,
+      idleMin: status === "idle" && s.since ? Math.max(0, Math.floor((now - s.since) / 60_000)) : 0,
+      mb: row?.mb ?? 0, running: row?.running ?? [], startedAt: row?.startedAt ?? null, stopsAt: null,
+      since: s.since ? new Date(s.since).toISOString() : null, coord: isCoordinatorName(s.name),
+    });
+  }
+  return { ...base, chats, servers: base.servers.filter((x) => !live.gone.has(x.pid) && !(x.owner !== null && live.gone.has(x.owner))), live: true };
+}
 
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.round(v) : 0);
 const pidOf = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : null);
@@ -69,7 +115,7 @@ function readRaw(file: string): Raw | null {
     chats.push({
       pid, chat: /^[\w-]{1,80}$/.test(words(x.chat, 81)) ? words(x.chat, 80) : null, name: words(x.name, 200) || "(unnamed)", status,
       idleMin: num(x.idleMin), mb: num(x.mb), running: Array.isArray(x.running) ? x.running.map(image).filter(Boolean).slice(0, 12) : [],
-      startedAt: when(x.startedAt), stopsAt: when(x.stopsAt),
+      startedAt: when(x.startedAt), stopsAt: when(x.stopsAt), coord: isCoordinatorName(words(x.name, 200)),
     });
   }
   const servers: TestServer[] = [];
@@ -149,9 +195,10 @@ export class WatcherKeeper {
 
 /** One process as looked at now; null when it is gone. */
 export type Looked = { name: string; path: string | null; cmd: string | null } | null;
-export type StopDeps = { look(pid: number): Promise<Looked>; stop(pid: number): Promise<boolean> };
+export type StopDeps = { look(pid: number): Promise<Looked>; stop(pid: number): Promise<boolean>; /** 🛑 RUNSTOP: many pids in one look (one PowerShell, not one each). */ lookMany?(pids: number[]): Promise<Map<number, Looked>> };
 export type StopResult =
   | { ok: true; pid: number; kind: "chat" | "server"; stopped: boolean; gone: boolean }
+  | { ok: true; many: true; results: OneStop[]; stopped: number }
   | { ok: false; status: number; error: string };
 
 /** The same two tests the idle watch uses. */
@@ -176,22 +223,67 @@ const stopTree = (pid: number) => new Promise<boolean>((done) => {
   if (process.platform !== "win32") return done(false);
   execFile("taskkill.exe", ["/PID", String(pid), "/T", "/F"], { windowsHide: true }, (err) => done(!err));
 });
-export const REAL_STOP: StopDeps = { look: lookNow, stop: stopTree };
+/** 🛑 RUNSTOP: every pid asked for in one PowerShell call (a pid missing from the map is gone). */
+const lookManyNow = (pids: number[]) => new Promise<Map<number, Looked>>((done) => {
+  const out = new Map<number, Looked>();
+  if (process.platform !== "win32" || !pids.length) return done(out);
+  const filter = pids.map((p) => `ProcessId=${p}`).join(" OR ");
+  const ps = `@(Get-CimInstance Win32_Process -Filter "${filter}" | Select-Object ProcessId,Name,ExecutablePath,CommandLine) | ConvertTo-Json -Compress`;
+  execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps], { windowsHide: true, maxBuffer: 8 << 20 }, (err, text) => {
+    if (err) return done(out);
+    try {
+      const raw = JSON.parse(text.trim() || "[]") as unknown;
+      for (const p of (Array.isArray(raw) ? raw : [raw]) as { ProcessId?: unknown; Name?: unknown; ExecutablePath?: unknown; CommandLine?: unknown }[]) {
+        if (typeof p?.ProcessId === "number" && typeof p.Name === "string") out.set(p.ProcessId, { name: p.Name, path: typeof p.ExecutablePath === "string" ? p.ExecutablePath : null, cmd: typeof p.CommandLine === "string" ? p.CommandLine : null });
+      }
+    } catch { /* unreadable: every pid counts as gone, so nothing is stopped by mistake */ }
+    done(out);
+  });
+});
+export const REAL_STOP: StopDeps = { look: lookNow, stop: stopTree, lookMany: lookManyNow };
 
-export async function stopProgram(lanesFile: string, body: unknown, deps: StopDeps = REAL_STOP): Promise<StopResult> {
-  const pid = pidOf((body as { pid?: unknown } | null)?.pid);
-  if (pid === null) return { ok: false, status: 400, error: "pid must be a whole number" };
-  if (pid === process.pid || pid === process.ppid) return { ok: false, status: 409, error: "that is the Helper itself: not stopped" };
-  const raw = readRaw(chatsNowFileFor(lanesFile));
-  const chat = raw?.chats.find((c) => c.pid === pid), server = raw?.servers.find((s) => s.pid === pid);
-  if (!chat && !server) return { ok: false, status: 404, error: "that program isn't on the list" };
-  const kind = chat ? "chat" as const : "server" as const;
-  const p = await deps.look(pid);
-  if (!p) return { ok: true, pid, kind, stopped: false, gone: true };
-  if (!(kind === "chat" ? isChatProgram(p) : isNextServer(p) || isServerStarter(p))) return { ok: false, status: 409, error: "that number now belongs to another program: not stopped" };
-  const stopped = await deps.stop(pid);
-  const what = chat ? `chat "${chat.name}" (${chat.chat ?? "no id"}), ${chat.status}, ${chat.mb} MB` : `test server${server!.port ? ` on port ${server!.port}` : ""}${server!.session ? ` (${server!.session})` : ""}, ${server!.parts} programs, ${server!.mb} MB`;
-  try { appendFileSync(watcherLogFor(lanesFile), `${new Date().toISOString()} ${stopped ? "STOPPED" : "FAILED"} ${pid} ${what}: J pressed Stop in the Builder\n`); } catch { /* no log folder: the stop still stands */ }
-  if (!stopped) return { ok: false, status: 500, error: "Windows would not stop it" };
-  return { ok: true, pid, kind, stopped: true, gone: false };
+/** A list as stopProgram sees it: the file, or the chats read now (🛑 RUNSTOP). */
+export type StopList = Pick<ChatsNow, "chats" | "servers">;
+export type OneStop = { ok: true; pid: number; kind: "chat" | "server"; stopped: boolean; gone: boolean } | { ok: false; pid: number | null; status: number; error: string };
+
+/** 🛑 RUNSTOP: the words a refused Stop answers with, the same the Builder shows on the greyed key. */
+export const WORKING_WORDS = "working: stop it from its chat";
+export const COORDINATOR_WORDS = "a coordinator: stop it from its chat";
+
+/**
+ * J's Stop on one row ({pid}) or on every idle row at once ({pids: [...]}, 🛑 RUNSTOP "Stop all idle"). Each pid has to be
+ * on the list, not be a working or coordinator chat, and still be the same kind of program when looked at now; then its
+ * whole tree goes (taskkill /T /F). All the pids are looked at and stopped together, so many take as long as one.
+ * `list` is the chats read now (the guard's); without it, the file. `onStopped` tells the guard the pid is gone.
+ */
+export async function stopProgram(lanesFile: string, body: unknown, deps: StopDeps = REAL_STOP, list?: StopList, onStopped?: (pid: number) => void): Promise<StopResult> {
+  const b = body as { pid?: unknown; pids?: unknown } | null;
+  const many = Array.isArray(b?.pids);
+  const asked = many ? [...new Set((b!.pids as unknown[]).map(pidOf))] : [pidOf(b?.pid)];
+  if (!asked.length || asked.length > 64) return { ok: false, status: 400, error: "pids must be 1 to 64 whole numbers" };
+  const rows = list ?? readRaw(chatsNowFileFor(lanesFile));
+  const ok = asked.filter((p): p is number => p !== null);
+  const looked = many && deps.lookMany ? await deps.lookMany(ok) : null;
+  const one = async (pid: number | null): Promise<OneStop> => {
+    if (pid === null) return { ok: false, pid, status: 400, error: "pid must be a whole number" };
+    if (pid === process.pid || pid === process.ppid) return { ok: false, pid, status: 409, error: "that is the Helper itself: not stopped" };
+    const chat = rows?.chats.find((c) => c.pid === pid), server = rows?.servers.find((s) => s.pid === pid);
+    if (!chat && !server) return { ok: false, pid, status: 404, error: "that program isn't on the list" };
+    if (chat && (chat.coord || isCoordinatorName(chat.name))) return { ok: false, pid, status: 409, error: COORDINATOR_WORDS };
+    if (chat && isWorking(chat.status)) return { ok: false, pid, status: 409, error: WORKING_WORDS };
+    const kind = chat ? "chat" as const : "server" as const;
+    const p = looked ? looked.get(pid) ?? null : await deps.look(pid);
+    if (!p) { onStopped?.(pid); return { ok: true, pid, kind, stopped: false, gone: true }; }
+    if (!(kind === "chat" ? isChatProgram(p) : isNextServer(p) || isServerStarter(p))) return { ok: false, pid, status: 409, error: "that number now belongs to another program: not stopped" };
+    const stopped = await deps.stop(pid);
+    const what = chat ? `chat "${chat.name}" (${chat.chat ?? "no id"}), ${chat.status}, ${chat.mb} MB` : `test server${server!.port ? ` on port ${server!.port}` : ""}${server!.session ? ` (${server!.session})` : ""}, ${server!.parts} programs, ${server!.mb} MB`;
+    try { appendFileSync(watcherLogFor(lanesFile), `${new Date().toISOString()} ${stopped ? "STOPPED" : "FAILED"} ${pid} ${what}: J pressed ${many ? "Stop all idle" : "Stop"} in the Builder\n`); } catch { /* no log folder: the stop still stands */ }
+    if (!stopped) return { ok: false, pid, status: 500, error: "Windows would not stop it" };
+    onStopped?.(pid);
+    return { ok: true, pid, kind, stopped: true, gone: false };
+  };
+  const done = await Promise.all(asked.map(one));
+  if (many) return { ok: true, many: true, results: done, stopped: done.filter((r) => r.ok && r.stopped).length };
+  const r = done[0]!;
+  return r.ok ? r : { ok: false, status: r.status, error: r.error };
 }

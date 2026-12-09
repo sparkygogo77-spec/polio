@@ -5,7 +5,8 @@
  * list is where he sees them first now, with when each one stops.
  */
 
-export type RunChat = { pid: number; chat: string | null; name: string; status: string; idleMin: number; mb: number; running: string[]; stopsAt: number | null };
+/** 🛑 RUNSTOP: `since` = when its last step began or ended (ms; null from an older Helper), `coord` = a coordinator's program. */
+export type RunChat = { pid: number; chat: string | null; name: string; status: string; idleMin: number; mb: number; running: string[]; stopsAt: number | null; since?: number | null; coord?: boolean };
 /**
  * 🧹 SWEEP3 (J, 27 Nov: "Yes, group them"): one test server is one row: its starter, the server and its build workers,
  * `mb` all of them. `owner` = the chat program's pid when the watch knows whose it is; `stopsAt` = when the watch stops it.
@@ -18,10 +19,11 @@ export type Watcher = "on" | "started" | "off" | "rest";
  * the last few things it stopped. Null from a Helper without the guard.
  */
 export type GuardNow = { freeMb: number; totalMb: number; floorMb: number; paused: boolean; slots: number; used: number; waiting: { kind: string; what: string; waitedMin: number }[]; stopped: { at: number; why: string }[] };
-export type RunningNow = { now: number; stale: boolean; watcher: Watcher; idleLimitMin: number; idleWithWorkLimitMin: number; chats: RunChat[]; servers: RunServer[]; guard?: GuardNow | null };
+/** 🛑 RUNSTOP: `live` = the chats' states were read just now; `updated` = when the file under it was written (ms). */
+export type RunningNow = { now: number; stale: boolean; live?: boolean; updated?: number | null; watcher: Watcher; idleLimitMin: number; idleWithWorkLimitMin: number; chats: RunChat[]; servers: RunServer[]; guard?: GuardNow | null };
 
 /** Who a chat program is on the lanes board: its badge and its coordinator's colour. */
-export type Who = { emoji: string; code: string; name: string; colour: string };
+export type Who = { emoji: string; code: string; name: string; colour: string; /** 🛑 RUNSTOP: a coordinator: never stopped here. */ coord?: boolean; /** finished, archived or retired on the board. */ done?: boolean };
 
 export const TITLE = "Running on this PC";
 export const NO_HELPER_WORDS = "Start the Polio Helper to see what runs on this PC";
@@ -41,8 +43,8 @@ export function readRunning(raw: unknown): RunningNow | null {
   for (const x of r.chats as Record<string, unknown>[]) {
     const p = pid(x?.pid);
     if (p === null) continue;
-    const stops = Date.parse(text(x.stopsAt));
-    chats.push({ pid: p, chat: text(x.chat) || null, name: text(x.name) || "(unnamed)", status: text(x.status) || "unknown", idleMin: Math.floor(num(x.idleMin)), mb: num(x.mb), running: Array.isArray(x.running) ? x.running.filter((n): n is string => typeof n === "string" && !!n) : [], stopsAt: Number.isFinite(stops) ? stops : null });
+    const stops = Date.parse(text(x.stopsAt)), since = Date.parse(text(x.since));
+    chats.push({ pid: p, chat: text(x.chat) || null, name: text(x.name) || "(unnamed)", status: text(x.status) || "unknown", idleMin: Math.floor(num(x.idleMin)), mb: num(x.mb), running: Array.isArray(x.running) ? x.running.filter((n): n is string => typeof n === "string" && !!n) : [], stopsAt: Number.isFinite(stops) ? stops : null, since: Number.isFinite(since) ? since : null, coord: x.coord === true || isCoordName(text(x.name)) });
   }
   const servers: RunServer[] = [];
   for (const x of r.servers as Record<string, unknown>[]) {
@@ -56,7 +58,8 @@ export function readRunning(raw: unknown): RunningNow | null {
     });
   }
   const w = text(r.watcher);
-  return { now: num(r.now) || Date.now(), stale: r.stale === true, watcher: w === "on" || w === "started" || w === "rest" ? w : "off", idleLimitMin: num(r.idleLimitMin) || 10, idleWithWorkLimitMin: num(r.idleWithWorkLimitMin) || 60, chats, servers, guard: readGuard(r.guard) };
+  const updated = Date.parse(text(r.updated));
+  return { now: num(r.now) || Date.now(), stale: r.stale === true, live: r.live === true, updated: Number.isFinite(updated) ? updated : null, watcher: w === "on" || w === "started" || w === "rest" ? w : "off", idleLimitMin: num(r.idleLimitMin) || 10, idleWithWorkLimitMin: num(r.idleWithWorkLimitMin) || 60, chats, servers, guard: readGuard(r.guard) };
 }
 
 function readGuard(raw: unknown): GuardNow | null {
@@ -149,7 +152,7 @@ export function groupRunning(r: Pick<RunningNow, "chats" | "servers">): { chats:
 export function watcherWords(r: Pick<RunningNow, "watcher" | "idleLimitMin" | "idleWithWorkLimitMin" | "guard">): string {
   if (r.guard) {
     if (r.watcher === "started") return "The Helper's stopper had stopped: started again just now";
-    return `The Helper stops a test server nobody used for ${r.idleLimitMin} min (1 min once its chat is gone), and shells, builds and browsers a finished chat left. Chat programs are not stopped.`;
+    return `The Helper stops a test server nobody used for ${r.idleLimitMin} min (1 min once its chat is gone), and shells, builds and browsers a finished chat left. Chats are never stopped on their own: an idle one stops here, at once.`;
   }
   if (r.watcher === "started") return "The idle-stopper wasn't running: the Helper has started it";
   // 🪶 HELPERLIGHT (J, 8 Dec): the Helper no longer runs the idle-stopper; nothing to fix, so said quietly.
@@ -190,4 +193,59 @@ export function mbOfChat(now: RunningNow | null, chatId: string): number | null 
   if (!now || !chatId) return null;
   const hit = now.chats.filter((c) => c.chat === chatId);
   return hit.length ? hit.reduce((n, c) => n + c.mb, 0) : null;
+}
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * 🛑 RUNSTOP (J, 9 Dec: "sort by most recent, put all idle chats at the bottom, make sure stopping is instantaneous and
+ * the active and busy chats are protected and accurately indcated for so i can clear all the ones making my pc
+ * unbearable to use"). Pure: the order, who may be stopped, the words on a kept row, and "Stop all idle".
+ * ------------------------------------------------------------------------------------------------------------------ */
+
+/** A coordinator by its name (🧭 or "Coordinator"), for a Helper that does not say. */
+export const isCoordName = (name: string) => /🧭|coordinator/i.test(name);
+/** Working = a turn running now or waiting on J: anything but idle. */
+export const isWorkingChat = (c: Pick<RunChat, "status">) => c.status !== "idle";
+export const WORKING_WORDS = "working: stop it from its chat";
+export const COORD_WORDS = "a coordinator: stop it from its chat";
+export type Kept = "working" | "coordinator" | null;
+/** Why a chat is kept (its Stop greyed), or null when J may stop it. */
+export function keptWhy(c: Pick<RunChat, "status" | "name" | "coord">, who: Who | null): Kept {
+  if (c.coord || who?.coord || isCoordName(c.name)) return "coordinator";
+  if (isWorkingChat(c)) return "working";
+  return null;
+}
+export const keptWords = (k: Kept) => (k === "coordinator" ? COORD_WORDS : k === "working" ? WORKING_WORDS : "");
+
+/** Its place: 0 working, 1 idle, 2 finished (idle, its chat done on the board). */
+export function rankOf(c: Pick<RunChat, "status">, who: Who | null): 0 | 1 | 2 { return isWorkingChat(c) ? 0 : who?.done ? 2 : 1; }
+/** When it last moved (ms): its own status time, else now less its idle minutes. */
+const lastMoved = (c: Pick<RunChat, "since" | "idleMin">, now: number) => c.since ?? now - c.idleMin * 60_000;
+/** Working chats first, then idle, then finished; most recent first inside each. */
+export function orderChats<G extends { chat: RunChat }>(groups: G[], who: (chat: string | null) => Who | null, now: number): G[] {
+  return groups.map((g) => ({ g, r: rankOf(g.chat, who(g.chat.chat)), t: lastMoved(g.chat, now) })).sort((a, b) => a.r - b.r || b.t - a.t || a.g.chat.pid - b.g.chat.pid).map((x) => x.g);
+}
+/** The row's state: "working now", "waiting for you", "idle 23 min", "finished · idle 2 h". */
+export function stateNow(c: Pick<RunChat, "status" | "idleMin">, who: Who | null): string {
+  if (c.status === "busy") return "working now";
+  if (c.status === "waiting") return "waiting for you";
+  if (c.status !== "idle") return c.status;
+  return who?.done ? `finished · idle ${span(c.idleMin)}` : `idle ${span(c.idleMin)}`;
+}
+/** What one row holds, said plainly: "still using 300 MB" for a finished chat, else the memory alone. */
+export const memNow = (mb: number, who: Who | null, c: Pick<RunChat, "status">) => (who?.done && c.status === "idle" ? `still using ${mbWords(mb)}` : mbWords(mb));
+/** Every chat J may stop now (idle, not a coordinator), with what stopping them all frees (their test servers too). */
+export function idleToStop(groups: ChatGroup[], who: (chat: string | null) => Who | null): { pids: number[]; mb: number } {
+  const pick = groups.filter((g) => keptWhy(g.chat, who(g.chat.chat)) === null);
+  return { pids: pick.map((g) => g.chat.pid), mb: pick.reduce((a, g) => a + g.mb, 0) };
+}
+/** "Stop all 21 idle · frees 6.2 GB". */
+export const stopAllWords = (n: number, mb: number) => `Stop all ${n} idle · frees ${mbWords(mb)}`;
+/**
+ * An old Helper reads a file nobody writes any more (🪶 HELPERLIGHT ended Pleo's idle watch; a Helper from before
+ * 🛡 PCGUARD still restarts it, and it exits at once): its rows are as old as the file. Said, never shown as now.
+ */
+export function staleWords(r: Pick<RunningNow, "stale" | "live" | "updated" | "now">): string {
+  if (r.live || !r.stale) return "";
+  const min = r.updated ? Math.max(1, Math.floor((r.now - r.updated) / 60_000)) : null;
+  return `This list is ${min ? `${span(min)} old` : "old"}: run Update Polio Helper for a live one. Stop still works.`;
 }

@@ -1611,8 +1611,9 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     if (!id) return null;
     for (const c of cols) {
       const x = [...(c.coord ? [c.coord] : []), ...c.panes, ...c.foot, ...c.archived, ...c.retired].find((y) => y.id === id);
-      if (x) return { emoji: x.emoji ?? "", code: x.code ?? (x === c.coord ? c.label : ""), name: x.realName ?? x.name, colour: c.colours.inner };
-      if (c.id === id) return { emoji: "", code: c.label, name: c.name, colour: c.colours.inner };
+      /* 🛑 RUNSTOP: a coordinator is never stopped from Running on this PC; a finished, archived or retired chat sits at its bottom. */
+      if (x) return { emoji: x.emoji ?? "", code: x.code ?? (x === c.coord ? c.label : ""), name: x.realName ?? x.name, colour: c.colours.inner, coord: x === c.coord || c.retired.includes(x), done: c.foot.includes(x) || c.archived.includes(x) || c.retired.includes(x) };
+      if (c.id === id) return { emoji: "", code: c.label, name: c.name, colour: c.colours.inner, coord: true };
     }
     return null;
   }, [cols]);

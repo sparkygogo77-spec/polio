@@ -60,6 +60,7 @@ import { mergeStep, type MergeJob, type MergeStep } from "../merge/route.ts";
 import { readGithubToken } from "../merge/token.ts";
 import { FeedSync } from "./feedSnapshot.ts";
 import { findInstall, selfRemover } from "../remove/self-remove.ts";
+import { SelfUpdate } from "./selfUpdate.ts";
 import { Pairing } from "./pairing.ts";
 import { readInstalled } from "../install/version.ts";
 import { PhoneLink } from "./phone.ts";
@@ -379,6 +380,8 @@ if (import.meta.main) {
     guard,
     feed: { status: () => feedSync.status },
     runner, pairing, tickets, port, installed, siteLog: new BridgeLog(stateDir), phone,
+    // 🔄 HELPERBUTTON: Home's one-press update runs this install's update.ps1 (only an install made by setup has one).
+    update: new SelfUpdate({ installDir: install?.root ?? null }),
     remove: install ? selfRemover({ root: install.root, program: install.name, script: fileURLToPath(new URL("../install/uninstall.ps1", import.meta.url)) }) : undefined,
     lanes: { file: join(handoversDir, "lanes.json"), beats: join(agentsDir, "lanes") },
     // 🪶 HELPERLIGHT (J, 8 Dec: "whatever this idle watcher is i dont think it does shit so i dont want it running with
